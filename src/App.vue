@@ -5,7 +5,7 @@
       Generate Initial Population
     </button>
     <p>Population size: {{ population.length }}</p>
-    <div class="inline-grid grid-cols-3 gap-2">
+    <div v-if="population" class="inline-grid grid-cols-3 gap-2">
       <div v-for="(genotype, index) in population" :key="index">
         <!-- Render flower based on genotype -->
         <FlowerRenderer class="w-4  h-4" :genotype="genotype" />
@@ -21,13 +21,14 @@ import HelloWorld from "./components/HelloWorld.vue";
 
 const store = useStore();
 console.log("store", store);
-const population = store.getPopulation;
+let population = store.getPopulation;
 
 const generatePopulation = () => {
   if (population.length > 0) {
     return;
   }
   store.generateInitialPopulation();
-  console.log("gen");
+  population = store.getPopulation;
+  console.log("population", population);
 };
 </script>
