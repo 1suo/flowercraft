@@ -16,19 +16,20 @@
 
 <script setup>
 import { useStore } from "./store";
+import { ref } from "vue";
 import FlowerRenderer from "./components/FlowerRenderer.vue";
 import HelloWorld from "./components/HelloWorld.vue";
 
 const store = useStore();
 console.log("store", store);
-let population = store.getPopulation;
+const population = ref(store.getPopulation);
 
 const generatePopulation = () => {
-  if (population.length > 0) {
+  if (population.value.length > 0) {
     return;
   }
   store.generateInitialPopulation();
-  population = store.getPopulation;
+  population.value = store.getPopulation;
   console.log("population", population);
 };
 </script>
