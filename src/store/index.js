@@ -1,36 +1,27 @@
-// src/store/index.js
-import { defineStore } from 'pinia';
+import { defineStore } from "pinia";
+import Genotype from "./genotype.js";
 
-export const useStore = defineStore('main', {
+export const useStore = defineStore("main", {
   state: () => ({
-    population: []
+    population: [],
+    activeGenotype: null,
   }),
   actions: {
-    generateInitialPopulation() {
-      // Logic to generate the initial population
-      this.population = generateInitialPopulation();
+    generatePopulation(numGenotypes, numGenes) {
+      this.population = [];
+      for (let i = 0; i < numGenotypes; i++) {
+        const genotype = new Genotype();
+        genotype.generate(numGenes);
+        this.population.push(genotype);
+      }
     },
     mutateGenotype(genotype, mutationRate) {
-      // Logic to mutate a genotype
-      return genotype.map(gene => Math.random() < mutationRate ? Math.random() : gene);
-    }
+      return genotype.map((gene) =>
+        Math.random() < mutationRate ? Math.random() : gene
+      );
+    },
   },
   getters: {
-    getPopulation: (state) => state.population
-  }
+    getPopulation: (state) => state.population,
+  },
 });
-
-// Utility function to generate initial population
-function generateInitialPopulation() {
-  const size = 9;
-  const geneLength = 20;
-  let population = [];
-  for (let i = 0; i < size; i++) {
-    let genotype = [];
-    for (let j = 0; j < geneLength; j++) {
-      genotype.push(Math.random());
-    }
-    population.push(genotype);
-  }
-  return population;
-}
