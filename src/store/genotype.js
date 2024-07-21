@@ -16,7 +16,7 @@ class Gene {
       parameters: {
 	form: {
 	  length: [5, 10],
-	    width: [1, 3],
+	    width: [0.3, 0.3],
 	},
         color: {},
       },
