@@ -2,35 +2,46 @@
   <div class="flex flex-wrap h-full justify-center content-between p-4 z-50">
     <div v-if="tab === 0" class="w-full">
       <div class="p-4 m-2 bg-base-100 rounded-[24px]">
-	<div class="w-full bg-purple-900 rounded-lg p-4">
-	  <div class="">TASK PROGRESS</div>
-	  <progress
-	    class="progress progress-error"
-	    :value="Dzo"
-	    max="10"
-	  ></progress>
-	</div>
-	<div class="w-full" >
-	  <button class="btn m-2 bg-fuchsia-900" @click="Dzo-=1">
-	    Dzo <div class="badge " >
-	      {{Dzo}}</div>
-	  </button>
-	  <button class="btn m-2 bg-blue-900" @click="Dzo+=1">
-	    Bai <div class="badge bg-cyan-500 text-base-100 border-0" >{{Bai}}</div>
-	  </button>
-	</div>
+	  <h1 class="text-2xl font-bold my-4">TASKS</h1>
+        <div class="w-full bg-purple-900 rounded-lg p-4">
+          <div class="">TASK PROGRESS</div>
+          <progress
+            class="progress progress-error"
+            :value="Dzo"
+            max="10"
+          ></progress>
+        </div>
+        <div class="w-full">
+          <button class="btn m-2 bg-fuchsia-900" @click="Dzo -= 1">
+            Dzo
+            <div class="badge">
+              {{ Dzo }}
+            </div>
+          </button>
+          <button class="btn m-2 bg-blue-900" @click="Dzo += 1">
+            Bai
+            <div class="badge bg-cyan-500 text-base-100 border-0">
+              {{ Bai }}
+            </div>
+          </button>
+        </div>
       </div>
     </div>
-    <div v-else-if="tab === 1" class="w-full">
+    <div v-else-if="tab === 1" class="w-full flex flex-wrap content-between">
       <div class="w-full">
-	<button class="btn m-2" @click="population_modal.showModal()">
-	  Tso 
-	</button>
-	<button class="btn m-2" @click="population_modal.showModal()">
-	  Pai 
-	</button>
+        <button class="btn m-2" @click="population_modal.showModal()">
+          Tso
+        </button>
+        <button class="btn m-2" @click="population_modal.showModal()">
+          Pai
+        </button>
       </div>
-      <div class="mask mask-squircle">
+      <div class="mask mask-squircle ">
+        <img
+          src="./assets/bg-test.jpg"
+          alt="background"
+          class="object-cover w-full"
+        />
       </div>
     </div>
     <div v-else-if="tab === 2" class="w-full">
@@ -41,7 +52,7 @@
             class="bg-base-300 rounded-box text-neutral-content flex flex-col p-4"
           >
             <span class="countdown font-mono text-5xl">
-	      <span style="--value:${counter};"></span>
+              <span style="--value:${counter};"></span>
             </span>
             seconds
           </div>
@@ -83,9 +94,9 @@
           :key="index"
         >
           <FlowerRenderer
-	    v-if="genotype"
+            v-if="genotype"
             :genotype="genotype"
-	    :bg="'#000000'"
+            :bg="'#000000'"
             @click="activeGenotype = genotype"
           />
           <div
@@ -96,7 +107,7 @@
       </div>
     </div>
   </dialog>
-  <div id="background" class="bg-neutral absolute w-full h-full z-0"></div>
+  <div id="background" :style="{ backgroundColor: '#8AC0C2' }"  class="bg-neutral absolute w-full h-full z-0"></div>
 </template>
 
 <script setup>
