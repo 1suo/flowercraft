@@ -1,32 +1,54 @@
 <template>
   <div class="flex flex-wrap h-full justify-center content-between p-4 z-50">
-    <div v-if="tab === 0" class="w-full"><div class="">TASKS TAB</div></div>
+    <div v-if="tab === 0" class="w-full">
+      <div class="p-4 m-2 bg-base-100 rounded-[24px]">
+	<div class="w-full bg-purple-900 rounded-lg p-4">
+	  <div class="">TASK PROGRESS</div>
+	  <progress
+	    class="progress progress-error"
+	    value="70"
+	    max="100"
+	  ></progress>
+	</div>
+	<div class="w-full" v-if="Dzo>0&&Bai>0">
+	  <button class="btn m-2 bg-fuchsia-900" @click="Dzo-=1">
+	    Dzo <div class="badge " >
+	      {{Dzo}}</div>
+	  </button>
+	  <button class="btn m-2 bg-blue-900" @click="Bai-=1">
+	    Bai <div class="badge bg-cyan-500 text-base-100 border-0" >{{Bai}}</div>
+	  </button>
+	</div>
+	<div class="w-full p-8 text-800" v-else> LOL! </div>
+      </div>
+    </div>
     <div v-else-if="tab === 1" class="w-full">
-      <dialog class="modal overflow-hidden" ref="population_modal">
-        <div class="modal-backdrop" @click="population_modal.close()"></div>
-        <div
-          class="modal-box overflow-visible p-4 rounded-[48px] bg-primary m-4"
-        >
-          <h2 class="text-2xl font-bold m-4">Select a flower to breed</h2>
-          <div class="inline-grid grid-cols-3 gap-2">
-            <div
-              v-for="(genotype, index) in population"
-              class="mask mask-squircle"
-              :key="index"
-            >
-              <FlowerRenderer
-                :genotype="genotype"
-                @click="activeGenotype = genotype"
-              />
-            </div>
+      <div class="w-full">
+	<button class="btn m-2" @click="population_modal.showModal()">
+	  Tso 
+	</button>
+	<button class="btn m-2" @click="population_modal.showModal()">
+	  Pai 
+	</button>
+      </div>
+      <div class="mask mask-squircle">
+      </div>
+    </div>
+    <div v-else-if="tab === 2" class="w-full">
+      <div class="m-4">
+        <div class="">BOOST TAB</div>
+        <div class="grid auto-cols-max grid-flow-col gap-5 text-center">
+          <div
+            class="bg-base-300 rounded-box text-neutral-content flex flex-col p-4"
+          >
+            <span class="countdown font-mono text-5xl">
+	      <span style="--value:${counter};"></span>
+            </span>
+            seconds
           </div>
         </div>
-      </dialog>
-      <button class="btn m-2" @click="population_modal.showModal()">
-        Tsopai brat
-      </button>
+      </div>
     </div>
-    <div v-else-if="tab === 2" class="w-full"><div class="">BOOST TAB</div></div>
     <div role="tablist" class="tabs tabs-boxed tabs-lg justify-self-end">
       <a
         role="tab"
@@ -51,7 +73,31 @@
       >
     </div>
   </div>
-  <div id="background" class="bg-primary absolute w-full h-full z-0"></div>
+  <dialog class="modal overflow-hidden" ref="population_modal">
+    <div class="modal-backdrop" @click="population_modal.close()"></div>
+    <div class="modal-box overflow-visible p-4 rounded-[48px] bg-primary m-4">
+      <h2 class="text-2xl font-bold m-4">Select a flower to breed</h2>
+      <div class="inline-grid grid-cols-3 gap-2">
+        <div
+          v-for="(genotype, index) in population"
+          class="mask mask-squircle btn w-auto h-auto p-0 m-0"
+          :key="index"
+        >
+          <FlowerRenderer
+	    v-if="genotype"
+            :genotype="genotype"
+	    :bg="'#000000'"
+            @click="activeGenotype = genotype"
+          />
+          <div
+            v-else
+            class="skeleton w-full h-full skeleton-effect-pulse"
+          ></div>
+        </div>
+      </div>
+    </div>
+  </dialog>
+  <div id="background" class="bg-neutral absolute w-full h-full z-0"></div>
 </template>
 
 <script setup>
@@ -64,6 +110,9 @@ const setTab = (index) => {
   tab.value = index;
 };
 
+const Dzo = ref(10);
+const Bai = ref(10);
+
 const population_modal = ref(null);
 
 const store = useStore();
@@ -72,12 +121,14 @@ const activeGenotype = ref({});
 
 const generatePopulation = () => {
   store.generatePopulation(9, 10);
+  activeGenotype.value = store.population[0];
   population.value = store.population;
+  console.log("population", population.value);
 };
 
 onMounted(() => {
   generatePopulation();
-  generatePopulation();
+  activeGenotype.value = store.population[0];
   console.log("population", population);
 });
 </script>

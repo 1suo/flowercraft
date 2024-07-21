@@ -1,7 +1,6 @@
 <template>
-  <div @click="console.log('clicked')" ref="rendererContainer" class="w-full"></div>
-  <!-- Format population JSON to readable -->
-  <pre class="text-xs">{{ JSON.stringify(population, null, 2) }}</pre>
+  <div @click="console.log('clicked')" ref="rendererContainer" class="w-full ">
+  </div>
 </template>
 
 <script setup>
@@ -10,6 +9,7 @@ import * as THREE from "three";
 
 const props = defineProps({
   genotype: Object,
+  bg: String,
 });
 
 const rendererContainer = ref(null);
@@ -21,10 +21,11 @@ onMounted(() => {
     rendererContainer.value.clientWidth,
     rendererContainer.value.clientWidth
   );
-  renderer.domElement.style.width = "100%";
-  renderer.domElement.style.height = "100%";
 
   const scene = new THREE.Scene();
+  scene.background = props.bg
+		? new THREE.Color(props.bg)
+		: new THREE.Color(0x000000);
   const camera = new THREE.PerspectiveCamera(
     75,
     renderer.domElement.clientWidth / renderer.domElement.clientHeight,
