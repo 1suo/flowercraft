@@ -6,20 +6,19 @@
 	  <div class="">TASK PROGRESS</div>
 	  <progress
 	    class="progress progress-error"
-	    value="70"
-	    max="100"
+	    :value="Dzo"
+	    max="10"
 	  ></progress>
 	</div>
-	<div class="w-full" v-if="Dzo>0&&Bai>0">
+	<div class="w-full" >
 	  <button class="btn m-2 bg-fuchsia-900" @click="Dzo-=1">
 	    Dzo <div class="badge " >
 	      {{Dzo}}</div>
 	  </button>
-	  <button class="btn m-2 bg-blue-900" @click="Bai-=1">
+	  <button class="btn m-2 bg-blue-900" @click="Dzo+=1">
 	    Bai <div class="badge bg-cyan-500 text-base-100 border-0" >{{Bai}}</div>
 	  </button>
 	</div>
-	<div class="w-full p-8 text-800" v-else> LOL! </div>
       </div>
     </div>
     <div v-else-if="tab === 1" class="w-full">
@@ -111,7 +110,6 @@ const setTab = (index) => {
 };
 
 const Dzo = ref(10);
-const Bai = ref(10);
 
 const population_modal = ref(null);
 
