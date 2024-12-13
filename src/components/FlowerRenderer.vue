@@ -1,6 +1,10 @@
 <template>
-  <div @click="console.log('clicked')" ref="rendererContainer" class="w-full ">
-  </div>
+  <div
+    @click="console.log('clicked')"
+    ref="rendererContainer"
+    class="w-full"
+  ></div>
+  <span>{{genotype}}</span>
 </template>
 
 <script setup>
@@ -24,17 +28,17 @@ onMounted(() => {
 
   const scene = new THREE.Scene();
   scene.background = props.bg
-		? new THREE.Color(props.bg)
-		: new THREE.Color(0x000000);
+    ? new THREE.Color(props.bg)
+    : new THREE.Color(0x000000);
   const camera = new THREE.PerspectiveCamera(
     75,
     renderer.domElement.clientWidth / renderer.domElement.clientHeight,
     0.1,
     1000
   );
-  camera.position.x = 30;
+  camera.position.x = 0;
   camera.position.y = 30;
-  camera.position.z = 30;
+  camera.position.z = 0;
   camera.lookAt(0, 0, 0);
 
   const genotype = props.genotype;
@@ -49,18 +53,6 @@ onMounted(() => {
   function createGeometryForGene(gene) {
     let geometry, material, mesh;
     switch (gene.type) {
-      case "trunk":
-        geometry = new THREE.CylinderGeometry(
-          gene.parameters.form.width,
-          gene.parameters.form.width,
-          gene.parameters.form.length,
-          32
-        );
-        material = new THREE.MeshBasicMaterial({ color: 0x458b13 }); // Placeholder color
-        break;
-      case "split":
-        // for each entry in gene.parameters.number, process a branch from gene.parameters.childBranches, according to gene.parameters.pattern. Use gene.parameters.angle as the angle between branches
-        break;
       case "petals":
         geometry = new THREE.BoxGeometry(
           gene.parameters.form.maxWidth,
@@ -87,11 +79,6 @@ onMounted(() => {
         );
         material = new THREE.MeshBasicMaterial({ color: 0xffff00 }); // Placeholder color
         break;
-      case "fruit":
-        geometry = new THREE.SphereGeometry(gene.parameters.form.width, 4, 6);
-        material = new THREE.MeshBasicMaterial({ color: 0xffa500 }); // Placeholder color
-        geometry.translate(0, 0, gene.parameters.form.length / 2);
-        break;
       default:
         return null;
     }
@@ -100,65 +87,14 @@ onMounted(() => {
   }
 
   function processGene(gene, parentPosition, parentDirection) {
-    if (gene.type === "split") {
-      for (let i in gene.parameters.pattern) {
-        let branch = gene.parameters.childBranches[i];
-        let angle = gene.parameters.angle * i;
-        let direction = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle));
-        let result;
-        if (branch) {
-          result = processGenotype(branch, parentPosition, direction);
-        }
-      }
-      return;
-    }
-
     let mesh = createGeometryForGene(gene);
     if (!mesh) return;
-    if (mesh.geometry.position) {
-      mesh.geometry.position.y += gene.parameters.form.length  ;
-    }
-
-    // Calculate new position and direction for child genes or branches
-    const length = gene.parameters.form ? gene.parameters.form.length : 0;
-    let newPosition = new THREE.Vector3()
-      .copy(parentPosition)
-      .add(parentDirection.clone().normalize().multiplyScalar(length));
-    let newDirection = parentDirection
-      .clone()
-      .normalize()
-      .multiplyScalar(length);
-
-    // Position and orient the mesh based on parentPosition and parentDirection
-    mesh.position.copy(parentPosition);
-    mesh.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), Math.PI / 2);
-    // This is a simplified positioning logic. You may need to adjust orientation based on parentDirection
     scene.add(mesh);
-
-    // If the gene has child branches, process them
-    if (gene.childBranches) {
-      Object.values(gene.childBranches).forEach((branch) => {
-        branch.genes.forEach((childGene) =>
-          processGene(childGene, newPosition, newDirection)
-        );
-      });
-    }
-    return { newPosition, newDirection };
   }
 
-  function processGenotype(
-    genotype,
-    parentPosition = new THREE.Vector3(),
-    parentDirection = new THREE.Vector3(0, 1, 0)
-  ) {
-    let currentPos = parentPosition;
-    let currentDir = parentDirection;
+  function processGenotype(genotype) {
     genotype.genes.forEach((gene) => {
       let result = processGene(gene, currentPos, currentDir);
-      if (result) {
-        currentPos = result.newPosition;
-        currentDir = result.newDirection;
-      }
     });
   }
 

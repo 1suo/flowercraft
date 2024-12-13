@@ -36,7 +36,14 @@
           Pai
         </button>
       </div>
-	<GardenRenderer />
+      {{population}}
+      <FlowerRenderer
+	v-if="activeGenotype"
+	:genotype="activeGenotype"
+	:bg="'#8Aa0C2'"
+	@click="activeGenotype = genotype"
+      />
+      <span v-else> No activeGenotype </span>
     </div>
     <div v-else-if="tab === 2" class="w-full">
       <div class="m-4">
@@ -103,7 +110,7 @@
   </dialog>
   <div
     id="background"
-    :style="{ backgroundColor: '#8AC0C2' }"
+    :style="{ backgroundColor: '#000000' }"
     class="bg-neutral absolute w-full h-full z-0"
   ></div>
 </template>

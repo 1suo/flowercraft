@@ -1,26 +1,5 @@
 class Gene {
   static SCHEMES = {
-    split: {
-      parameters: {
-        number: [2, 8],
-        angle: [15, 165],
-        length: [1, 10],
-        angleVariance: [0, 1],
-        lengthVariance: [0, 1],
-        pattern: new Array(),
-        childBranches: new Array(),
-      },
-      isFinalGene: false,
-    },
-    trunk: {
-      parameters: {
-	form: {
-	  length: [5, 10],
-	    width: [0.3, 0.3],
-	},
-        color: {},
-      },
-    },
     pistil: {
       parameters: {
         number: [1, 16],
@@ -173,37 +152,12 @@ class Genotype {
   }
 
   generate(maxLength) {
-    this._populateBranch(
-      this.rootBranch,
-      Object.keys(Gene.SCHEMES),
-      [0],
-      0,
-      maxLength
-    );
-  }
+    const branch = this.rootBranch;
+    const availableGene = sObject.keys(Gene.SCHEMES);
+    const pattern = [0];
+    const currentLength = 0;
+    maxLength;
 
-  _generatePattern(numBranches) {
-    const pattern = [];
-    const seqLength = Math.floor(Math.random() * numBranches) + 1; // Ensure seqLength is at least 1 and at most numGenes.
-
-    let baseSequence = [];
-    for (let i = 0; i < seqLength; i++) {
-      baseSequence.push(i); // This ensures the sequence is within the range of available genes.
-    }
-
-    while (pattern.length < numBranches) {
-      pattern.push(
-        ...baseSequence.slice(
-          0,
-          Math.min(seqLength, numBranches - pattern.length)
-        )
-      );
-    }
-
-    return pattern;
-  }
-
-  _populateBranch(branch, availableGenes, pattern, currentLength, maxLength) {
     branch.addGene(new Gene("trunk"));
 
     for (let i = 0; i < maxLength; i++) {
@@ -247,6 +201,27 @@ class Genotype {
         }
       }
     }
+  }
+
+  _generatePattern(numBranches) {
+    const pattern = [];
+    const seqLength = Math.floor(Math.random() * numBranches) + 1; // Ensure seqLength is at least 1 and at most numGenes.
+
+    let baseSequence = [];
+    for (let i = 0; i < seqLength; i++) {
+      baseSequence.push(i); // This ensures the sequence is within the range of available genes.
+    }
+
+    while (pattern.length < numBranches) {
+      pattern.push(
+        ...baseSequence.slice(
+          0,
+          Math.min(seqLength, numBranches - pattern.length)
+        )
+      );
+    }
+
+    return pattern;
   }
 }
 
