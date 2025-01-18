@@ -2,9 +2,9 @@
   <div
     @click="console.log('clicked')"
     ref="rendererContainer"
-    class="w-full"
+    class="w-full h-full"
   ></div>
-  <span>{{genotype}}</span>
+  <!-- <span>{{genotype}}</span> -->
 </template>
 
 <script setup>
@@ -23,7 +23,7 @@ onMounted(() => {
   rendererContainer.value.appendChild(renderer.domElement);
   renderer.setSize(
     rendererContainer.value.clientWidth,
-    rendererContainer.value.clientWidth
+    rendererContainer.value.clientHeight
   );
 
   const scene = new THREE.Scene();

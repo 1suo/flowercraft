@@ -29,22 +29,39 @@
         </div>
       </div>
     </div>
-    <div v-else-if="tab === 1" class="w-full flex flex-wrap content-between">
-      <div class="w-full h-max overflow-visible">
-        <button class="btn m-2" @click="population_modal.showModal()">
-          Tso
-        </button>
-        <button class="btn m-2" @click="population_modal.showModal()">
-          Pai
-        </button>
+    <div v-else-if="tab === 1" class="w-full">
+      <div class="w-full overflow-hidden mb-2">
+        <Stats />
       </div>
-      <div class="bg-cyan-500">
+      <div class="bg-cyan-500 w-full h-4/6 rounded-2xl">
         <FlowerRenderer
           v-if="activeGenotype"
           :genotype="activeGenotype"
           :bg="'#8Aa0C2'"
           @click="activeGenotype = genotype"
         />
+      </div>
+      <div class="w-full flex justify-between">
+        <label class="mt-2 swap swap-flip text-4xl">
+          <!-- this hidden checkbox controls the state -->
+          <input type="checkbox" />
+          <div class="swap-on">🌚</div>
+          <div class="swap-off">🌞</div>
+        </label>
+        <button
+          class="btn mt-6 btn-lg bg-primary"
+          @click="population_modal.showModal()"
+        >
+          Breed
+        </button>
+        <button class="btn mt-6 btn-lg bg-primary">Sell</button>
+        <label class="mt-2 swap swap-flip text-4xl">
+          <!-- this hidden checkbox controls the state -->
+          <input type="checkbox" />
+
+          <div class="swap-on">😈</div>
+          <div class="swap-off">😇</div>
+        </label>
       </div>
     </div>
     <div v-else-if="tab === 2" class="w-full">
@@ -121,6 +138,7 @@
 import { useStore } from "./store";
 import { ref, onMounted } from "vue";
 import FlowerRenderer from "./components/FlowerRenderer.vue";
+import Stats from "./components/Stats.vue";
 
 const tab = ref(1);
 const setTab = (index) => {
