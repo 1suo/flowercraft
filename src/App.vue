@@ -1,5 +1,7 @@
 <template>
-  <div class="flex flex-wrap h-full w-full justify-center content-between p-4 z-50">
+  <div
+    class="flex flex-wrap h-full w-full justify-center content-between p-4 z-50"
+  >
     <div v-if="tab === 0" class="w-full">
       <div class="p-4 m-2 bg-base-100 rounded-[24px]">
         <h1 class="text-2xl font-bold my-4">TASKS</h1>
@@ -36,14 +38,14 @@
           Pai
         </button>
       </div>
-      {{population}}
-      <FlowerRenderer
-	v-if="activeGenotype"
-	:genotype="activeGenotype"
-	:bg="'#8Aa0C2'"
-	@click="activeGenotype = genotype"
-      />
-      <span v-else> No activeGenotype </span>
+      <div class="bg-cyan-500">
+        <FlowerRenderer
+          v-if="activeGenotype"
+          :genotype="activeGenotype"
+          :bg="'#8Aa0C2'"
+          @click="activeGenotype = genotype"
+        />
+      </div>
     </div>
     <div v-else-if="tab === 2" class="w-full">
       <div class="m-4">
@@ -119,7 +121,6 @@
 import { useStore } from "./store";
 import { ref, onMounted } from "vue";
 import FlowerRenderer from "./components/FlowerRenderer.vue";
-import GardenRenderer from "./components/GardenRenderer.vue";
 
 const tab = ref(1);
 const setTab = (index) => {
@@ -134,17 +135,8 @@ const store = useStore();
 const population = ref([]);
 const activeGenotype = ref({});
 
-const generatePopulation = () => {
-  store.generatePopulation(9, 10);
-  activeGenotype.value = store.population[0];
-  population.value = store.population;
-  console.log("population", population.value);
-};
-
 onMounted(() => {
-  generatePopulation();
-  activeGenotype.value = store.population[0];
-  console.log("population", population);
+  activeGenotype.value = [3, 3.2, 1.4];
 });
 </script>
 

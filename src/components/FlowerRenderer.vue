@@ -29,7 +29,7 @@ onMounted(() => {
   const scene = new THREE.Scene();
   scene.background = props.bg
     ? new THREE.Color(props.bg)
-    : new THREE.Color(0x000000);
+    : new THREE.Color(0x999900);
   const camera = new THREE.PerspectiveCamera(
     75,
     renderer.domElement.clientWidth / renderer.domElement.clientHeight,
