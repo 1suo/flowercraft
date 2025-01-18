@@ -5,6 +5,7 @@ export const useStore = defineStore("main", {
   state: () => ({
     population: [],
     activeGenotype: null,
+    userData: {},
   }),
   actions: {
     generatePopulation(numGenotypes, numGenes) {
