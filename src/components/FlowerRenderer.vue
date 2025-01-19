@@ -1,6 +1,5 @@
 <template>
   <div
-    @click="console.log('clicked')"
     ref="rendererContainer"
     class="w-full h-full"
   ></div>

@@ -1,15 +1,21 @@
 <template>
-  <div class="stats stats-vertical ">
-    <div class="stats bg-inherit overflow-hidden">
+  <div class="stats stats-vertical w-full bg-transparent p-0">
+    <div class="stats overflow-hidden ">
       <div class="stat">
-        <div class="stat-title">Account balance</div>
-        <div class="stat-value">$89,400</div>
+        <div class="stat-value m-0 items-baseline align-middle">
+          <label class="swap swap-flip text-4xl">
+            <!-- this hidden checkbox controls the state -->
+            <input type="checkbox" />
+            <div class="swap-on">🌼</div>
+            <div class="swap-off">👨</div>
+          </label>
+          $89,400
+        </div>
       </div>
 
       <div class="stat border-none">
-        <div class="stat-actions">
-          <button class="btn btn-sm">Withdrawal</button>
-          <button class="btn btn-sm">Deposit</button>
+        <div class="stat-actions ">
+          <button class="btn btn-sm">GET</button>
         </div>
       </div>
     </div>

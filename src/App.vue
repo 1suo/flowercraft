@@ -29,11 +29,11 @@
         </div>
       </div>
     </div>
-    <div v-else-if="tab === 1" class="w-full">
+    <div v-else-if="tab === 1" class="w-full h-full pb-8 flex flex-col justify-between">
       <div class="w-full overflow-hidden mb-2">
         <Stats />
       </div>
-      <div class="bg-cyan-500 w-full h-4/6 rounded-2xl">
+      <div class="bg-cyan-500 w-full h-auto rounded-2xl">
         <FlowerRenderer
           v-if="activeGenotype"
           :genotype="activeGenotype"
@@ -41,7 +41,7 @@
           @click="activeGenotype = genotype"
         />
       </div>
-      <div class="w-full flex justify-between">
+      <div class="flex gap-8 justify-between justify-self-center self-center mb-12">
         <label class="mt-2 swap swap-flip text-4xl">
           <!-- this hidden checkbox controls the state -->
           <input type="checkbox" />
@@ -79,7 +79,7 @@
         </div>
       </div>
     </div>
-    <div role="tablist" class="tabs tabs-boxed tabs-lg justify-self-end">
+    <div role="tablist" class="tabs tabs-boxed tabs-lg justify-self-end absolute bottom-4">
       <a
         role="tab"
         class="tab"
