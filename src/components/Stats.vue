@@ -1,9 +1,9 @@
 <template>
   <div class="stats stats-vertical w-full bg-transparent p-0">
-    <div class="stats overflow-hidden ">
-      <div class="stat">
-        <div class="stat-value m-0 items-baseline align-middle">
-          <label class="swap swap-flip text-4xl">
+    <div class="stats w-full">
+      <div class="stat w-1/2">
+        <div class="stat-value m-0 items-baseline align-middle sm:text-sm">
+          <label class="swap swap-flip text-4xl sm:text-lg">
             <!-- this hidden checkbox controls the state -->
             <input type="checkbox" />
             <div class="swap-on">🌼</div>
@@ -19,8 +19,8 @@
         </div>
       </div>
     </div>
-    <div class="stats overflow-hidden bg-inherit border-none">
-      <div class="stat">
+    <div class="stats w-full bg-inherit border-none">
+      <div class="stat w-1/2">
         <div class="stat-figure text-primary">
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -49,7 +49,7 @@
         </div>
       </div>
 
-      <div class="stat border-none">
+      <div class="stat w-1/2 border-none">
         <div class="stat-figure text-warning">
           <svg
             xmlns="http://www.w3.org/2000/svg"

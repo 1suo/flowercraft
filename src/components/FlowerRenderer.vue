@@ -1,9 +1,5 @@
 <template>
-  <div
-    ref="rendererContainer"
-    class="w-full h-full"
-  ></div>
-  <!-- <span>{{genotype}}</span> -->
+  <div ref="rendererContainer" class="w-full h-full"></div>
 </template>
 
 <script setup>
@@ -11,14 +7,15 @@ import { ref, onMounted } from "vue";
 import * as THREE from "three";
 
 const props = defineProps({
-  genotype: Object,
+  flower: Object,
   bg: String,
+  transparent: Boolean,
 });
 
 const rendererContainer = ref(null);
 
 onMounted(() => {
-  const renderer = new THREE.WebGLRenderer();
+  const renderer = new THREE.WebGLRenderer( { alpha: true } );
   rendererContainer.value.appendChild(renderer.domElement);
   renderer.setSize(
     rendererContainer.value.clientWidth,
@@ -29,6 +26,10 @@ onMounted(() => {
   scene.background = props.bg
     ? new THREE.Color(props.bg)
     : new THREE.Color(0x999900);
+  if (props.transparent) {
+    scene.background = null;
+    renderer.setClearColor(0x000000, 0);
+  }
   const camera = new THREE.PerspectiveCamera(
     75,
     renderer.domElement.clientWidth / renderer.domElement.clientHeight,
@@ -36,84 +37,30 @@ onMounted(() => {
     1000
   );
   camera.position.x = 0;
-  camera.position.y = 30;
+  camera.position.y = 10;
   camera.position.z = 0;
   camera.lookAt(0, 0, 0);
-
-  const genotype = props.genotype;
 
   const animate = function () {
     requestAnimationFrame(animate);
     renderer.render(scene, camera);
   };
 
-  let points = [];
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+  scene.add(ambientLight);
 
-  function createGeometryForGene(gene) {
-    let geometry, material, mesh;
-    switch (gene.type) {
-      case "petals":
-        geometry = new THREE.BoxGeometry(
-          gene.parameters.form.maxWidth,
-          gene.parameters.form.maxHeight,
-          0.1
-        );
-        material = new THREE.MeshBasicMaterial({ color: 0xff1493 }); // Placeholder color
-        break;
-      case "pistil":
-        geometry = new THREE.CylinderGeometry(
-          0.5 * gene.parameters.form.width,
-          gene.parameters.form.width,
-          gene.parameters.form.length,
-          32
-        );
-        material = new THREE.MeshBasicMaterial({ color: 0xffff00 }); // Placeholder color
-        break;
-      case "stamen":
-        geometry = new THREE.CylinderGeometry(
-          0.5 * gene.parameters.form.width,
-          gene.parameters.form.width,
-          gene.parameters.form.length,
-          32
-        );
-        material = new THREE.MeshBasicMaterial({ color: 0xffff00 }); // Placeholder color
-        break;
-      default:
-        return null;
-    }
-    mesh = new THREE.Mesh(geometry, material);
-    return mesh;
-  }
+  const testGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const testMaterial = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
+  const testCube = new THREE.Mesh(testGeometry, testMaterial);
+  scene.add(testCube);
 
-  function processGene(gene, parentPosition, parentDirection) {
-    let mesh = createGeometryForGene(gene);
-    if (!mesh) return;
-    scene.add(mesh);
-  }
-
-  function processGenotype(genotype) {
-    genotype.genes.forEach((gene) => {
-      let result = processGene(gene, currentPos, currentDir);
-    });
-  }
-
-  function generateFlower(genotype) {
-    processGenotype(genotype.rootBranch);
-    let line = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(points),
-      new THREE.LineBasicMaterial({ color: 0x0000ff })
-    );
-    scene.add(line);
-  }
-  generateFlower(genotype);
+  const flowerGeometry = new THREE.BufferGeometry();
+  const flowerMaterial = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+  const flowerMesh = new THREE.Mesh(flowerGeometry, flowerMaterial);
+  scene.add(flowerMesh);
 
   animate();
 });
 </script>
 
-<style scoped>
-div {
-  width: 100%;
-  height: 100%;
-}
-</style>
+<style scoped></style>
