@@ -17,7 +17,7 @@
     </div>
     <div
       role="tablist"
-      class="tabs tabs-boxed justify-self-end absolute bottom-4"
+      class="tabs tabs-bordered tabs-lg justify-self-end absolute bottom-4 w-svw"
     >
       <a
         role="tab"
