@@ -61,8 +61,6 @@ const labTab = ref(null);
 const gardenTab = ref(null);
 const boostTab = ref(null);
 
-const Dzo = ref(10);
-
 const population_modal = ref(null);
 const store = useStore();
 

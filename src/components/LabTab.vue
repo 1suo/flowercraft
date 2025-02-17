@@ -74,4 +74,6 @@ const mainFlowerRenderer = ref(null);
 const flowerStore = useFlowerStore();
 const activeFlower = ref(flowerStore.activeFlower);
 
+
+
 </script>

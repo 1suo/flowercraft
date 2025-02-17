@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
-import { Flower } from "./flower/flower";
+import { Flower } from "../flower/flower";
 
 export const useFlowerStore = defineStore("flower", () => {
   const flowers = ref([]);
