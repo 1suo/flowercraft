@@ -4,12 +4,8 @@
     FLOWER: {{ activeFlower }}
   </div>
   <div class="w-full h-1/2 rounded-2xl border border-green-400">
-    <FlowerRenderer
-      ref="mainFlowerRenderer"
-      :flower="activeFlower"
-      :bg="'#000000'"
-      :transparent="true"
-      @click="activeGenotype = genotype"
+    <TestRenderer
+      ref="testRenderer"
     />
   </div>
   <div
@@ -47,15 +43,12 @@
           :key="index"
         >
           <FlowerRenderer
-            v-if="genotype"
-            :genotype="genotype"
-            :bg="'#8AC0C2'"
+            ref="mainFlowerRenderer"
+            :flower="activeFlower"
+            :bg="'#000000'"
+            :transparent="true"
             @click="activeGenotype = genotype"
           />
-          <div
-            v-else
-            class="skeleton w-full h-full skeleton-effect-pulse"
-          ></div>
         </div>
       </div>
     </div>
@@ -64,16 +57,17 @@
 
 <script setup>
 import FlowerRenderer from "./FlowerRenderer.vue";
+
+import TestRenderer from "./TestRenderer.vue";
 import Stats from "./Stats.vue";
 import { ref, onMounted } from "vue";
 import { useFlowerStore } from "../store/flowerStore.js";
 
 const population_modal = ref(null);
 const mainFlowerRenderer = ref(null);
+const testRenderer = ref(null);
 
 const flowerStore = useFlowerStore();
 const activeFlower = ref(flowerStore.activeFlower);
-
-
-
+const graph = ref(null);
 </script>

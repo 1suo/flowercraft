@@ -1,10 +1,10 @@
-import { HyperGraph } from './hypergraph.js';
+import { Hypergraph } from './hypergraph.js';
 import { Cell } from './cell.js';
 
 export class Flower {
   constructor(genotype) {
     this.genotype = genotype;
-    this.graph = new HyperGraph();
+    this.graph = new Hypergraph();
     this.initializeRootCell();
   }
 
