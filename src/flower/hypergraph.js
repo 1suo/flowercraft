@@ -1,75 +1,94 @@
 export class Hypergraph {
-  constructor() {
-    this.rules = [
-      {
-        match: [2, 4, 5],
-        replace: [5, "new", 1],
+  static rules = [
+    // Shared Vertex Rule: Finds a common vertex and expands it
+    {
+      patternFunc: (edges) => {
+        const vertices = new Map();
+        for (const edge of edges) {
+          for (const v of edge) {
+            vertices.set(v, (vertices.get(v) || 0) + 1);
+          }
+        }
+        return [...vertices.entries()].find(([_, count]) => count > 1)?.[0] || null;
       },
-    ];
-    this.hyperedges = [];
-    this.addHyperedge([1, 2, 3]);
-    this.nextVertexId = 1;
-  }
+      transformFunc: (graph, sharedVertex) => {
+        if (!sharedVertex) return;
 
-  // Add a new hyperedge to the hypergraph
-  addHyperedge(edge) {
-    this.hyperedges.push(edge);
-  }
+        let newVertex = Math.max(...graph.getAllVertices()) + 1;
+        const newEdges = new Set([...graph.edges]);
 
-  // Apply a transformation rule to the hypergraph
-  applyRule(index) {
-    const { match, replace } = this.rules[index];
-    let applied = false;
-
-    this.hyperedges = this.hyperedges.flatMap((edge) => {
-      const matchIndex = this.findMatch(edge, match);
-      if (matchIndex !== -1) {
-        applied = true;
-        return this.replaceEdge(edge, matchIndex, match, replace);
+        for (const edge of graph.edges) {
+          if (edge.has(sharedVertex)) {
+            newEdges.add(graph.normalizeEdge([...edge, newVertex])); // Expanding edge with new vertex
+          }
+        }
+        graph.edges = newEdges;
       }
-      return [edge];
-    });
+    },
 
-    return applied;
-  }
+    // Edge Expansion Rule: Adds a new vertex to every edge
+    {
+      patternFunc: () => true, // Always applicable
+      transformFunc: (graph) => {
+        let newEdges = new Set();
+        let maxVertex = Math.max(...graph.getAllVertices()) + 1;
 
-  // Find the starting index of a match within an edge
-  findMatch(edge, match) {
-    for (let i = 0; i <= edge.length - match.length; i++) {
-      if (this.isMatch(edge.slice(i, i + match.length), match)) {
-        return i;
+        for (const edge of graph.edges) {
+          newEdges.add(graph.normalizeEdge([...edge, maxVertex++])); // Expands every edge uniquely
+        }
+        graph.edges = newEdges;
       }
     }
-    return -1;
+  ];
+
+  constructor() {
+    this.edges = new Set([
+      this.normalizeEdge([1, 2, 3]),
+      this.normalizeEdge([2, 4, 5])
+    ]);
   }
 
-  // Check if a segment of an edge matches the pattern
-  isMatch(segment, match) {
-    return JSON.stringify(segment) === JSON.stringify(match);
+  // Ensures edges are stored in sorted, unique sets
+  normalizeEdge(edgeArray) {
+    return new Set([...edgeArray].sort((a, b) => a - b));
   }
 
-  // Replace the matched segment within an edge
-  replaceEdge(edge, index, match, replace) {
-    const newVertex = this.nextVertexId++;
-    const newEdge = [
-      ...edge.slice(0, index),
-      ...replace.map((v) => (v === "new" ? newVertex : v)),
-      ...edge.slice(index + match.length),
-    ];
-    return [newEdge];
+  getAllVertices() {
+    return [...this.edges].flatMap(edge => [...edge]);
+  }
+
+  applyRule(ruleIndex) {
+    if (ruleIndex < 0 || ruleIndex >= Hypergraph.rules.length) return;
+
+    const rule = Hypergraph.rules[ruleIndex];
+    const match = rule.patternFunc(this.edges);
+
+    if (!match) return; // No match, do nothing
+
+    rule.transformFunc(this, match); // Apply the transformation
   }
 
   toGraphData() {
-    const nodes = Array.from(new Set(this.hyperedges.flat())).map((id) => ({
-      id,
-    }));
-    const links = this.hyperedges.flatMap((edge) =>
-      edge
-        .map((node, i) =>
-          i > 0 ? { source: edge[i - 1], target: node } : null
-        )
-        .filter(Boolean)
-    );
-    return { nodes, links };
+  const nodes = Array.from(
+    new Set([...this.edges].flatMap(edge => [...edge]))
+  ).map(id => ({ id }));
+
+  const links = new Set();
+
+  for (const edge of this.edges) {
+    const edgeArray = [...edge].sort((a, b) => a - b); // Ensure order consistency
+
+    for (let i = 1; i < edgeArray.length; i++) {
+      const link = JSON.stringify({ source: edgeArray[i - 1], target: edgeArray[i] });
+
+      if (!links.has(link)) {
+        links.add(link);
+      }
+    }
   }
+
+  return { nodes, links: [...links].map(link => JSON.parse(link)) };
 }
+
+}
+
