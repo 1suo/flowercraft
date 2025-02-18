@@ -58,8 +58,10 @@ onMounted(() => {
       const nodeEl = document.createElement("div");
       nodeEl.textContent = node.id;
       nodeEl.className = "text-xs text-red-400";
-      return new CSS2DObject(nodeEl);
+      //return new CSS2DObject(nodeEl);
+      return new THREE.Mesh();
     })
+    .linkWidth(0)
     .backgroundColor("#000000")
 });
 </script>
