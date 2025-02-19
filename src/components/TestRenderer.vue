@@ -107,6 +107,8 @@ function createMesh() {
   const geometry = new THREE.BufferGeometry();
   const material = new THREE.MeshBasicMaterial({
     color: 0xff0000,
+    transparent: true,
+    opacity: 0.2,
     wireframe: false,
     side: THREE.DoubleSide,
   });
