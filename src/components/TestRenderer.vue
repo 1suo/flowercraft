@@ -1,5 +1,5 @@
 <template>
-  <div ref="rendererContainer" class="w-full h-full mask mask-squircle"></div>
+  <div ref="rendererContainer" class="w-full h-full"></div>
   <div class="btn" @click="applyRule(0)">expVertex</div>
   <div class="btn" @click="applyRule(1)">expEdge</div>
 </template>
@@ -7,16 +7,13 @@
 <script setup>
 import { ref, onMounted, watch } from "vue";
 import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as d3 from "d3-force-3d";
-
 import { Hypergraph } from "../flower/hypergraph.js";
-// Optionally import CSS2DRenderer/CSS2DObject if needed
 
 const rendererContainer = ref(null);
 const hypergraph = ref(new Hypergraph());
 const graphData = ref(hypergraph.value.toGraphData());
-
-const updateGraph = () => hypergraph.value.toGraphData();
 
 function applyRule(index) {
   // Store positions of existing nodes
@@ -49,139 +46,48 @@ function applyRule(index) {
   });
 
   graphData.value = newGraph;
+  updateMesh();
 }
 
+let scene, camera, controls, renderer, mesh, graph;
+
 onMounted(() => {
-  // Create Three.js renderer, scene, and camera
-  const renderer = new THREE.WebGLRenderer({ alpha: true });
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   rendererContainer.value.appendChild(renderer.domElement);
   renderer.setSize(
     rendererContainer.value.clientWidth,
     rendererContainer.value.clientHeight
   );
 
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x000000);
-  const camera = new THREE.PerspectiveCamera(
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(
     75,
-    renderer.domElement.clientWidth / renderer.domElement.clientHeight,
+    rendererContainer.value.clientWidth / rendererContainer.value.clientHeight,
     0.1,
     1000
   );
-  camera.position.set(0, 0, 300);
+  camera.position.set(0, 300, 300);
   camera.lookAt(0, 0, 0);
 
-  // Add ambient light
+  controls = new OrbitControls(camera, renderer.domElement);
+
   const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
   scene.add(ambientLight);
 
-  // Create maps/arrays for Three.js objects.
-  const nodeMeshes = new Map();
-  const linkMeshes = [];
-  const nodeGeometry = new THREE.SphereGeometry(4, 16, 16);
-  const nodeMaterial = new THREE.MeshBasicMaterial({ color: 0xff0000 });
-
-  // Function to (re)create visualization objects from graphData
-  function updateVisualization(data) {
-    // Update node meshes:
-    data.nodes.forEach((node) => {
-      if (!nodeMeshes.has(node.id)) {
-        // Create new node mesh
-        const mesh = new THREE.Mesh(nodeGeometry, nodeMaterial);
-        // Start at a random position; simulation will update it soon
-        mesh.position.set(
-          Math.random() * 100 - 50,
-          Math.random() * 100 - 50,
-          Math.random() * 100 - 50
-        );
-        scene.add(mesh);
-        nodeMeshes.set(node.id, mesh);
-      }
-    });
-    // Optionally, remove meshes for nodes no longer in data.nodes
-
-    // Remove and re-create link meshes:
-    linkMeshes.forEach(({ line }) => {
-      scene.remove(line);
-    });
-    linkMeshes.length = 0;
-    data.links.forEach((link) => {
-      const material = new THREE.LineBasicMaterial({ color: 0x0000ff });
-      const geometry = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(),
-        new THREE.Vector3(),
-      ]);
-      const line = new THREE.Line(geometry, material);
-      scene.add(line);
-      linkMeshes.push({ line, link });
-    });
-  }
-
-  // Create initial visualization from current graphData
-  updateVisualization(graphData.value);
-
-  // Set up d3-force-3d simulation.
-  // Note: d3 will add x,y, and z to each node object.
   let simulation = d3
     .forceSimulation(graphData.value.nodes)
+    .numDimensions(3)
     .force("charge", d3.forceManyBody().strength(-50))
     .force(
       "link",
       d3
         .forceLink(graphData.value.links)
         .id((d) => d.id)
-        .distance(60)
+        .distance(50)
     )
     .force("center", d3.forceCenter(0, 0, 0))
-    .force("collision", d3.forceCollide(10))
     .on("tick", ticked);
 
-  // Update Three.js objects on every simulation tick
-  function ticked() {
-    // Update node positions
-    graphData.value.nodes.forEach((node) => {
-      let mesh = nodeMeshes.get(node.id);
-      if (!mesh) {
-        mesh = new THREE.Mesh(nodeGeometry, nodeMaterial);
-        scene.add(mesh);
-        nodeMeshes.set(node.id, mesh);
-      }
-      mesh.position.set(node.x, node.y, node.z || 0);
-    });
-
-    // Update link positions using your method
-    linkMeshes.forEach(({ line, link }) => {
-      const source =
-        typeof link.source === "object"
-          ? link.source
-          : graphData.value.nodes.find((n) => n.id === link.source);
-      const target =
-        typeof link.target === "object"
-          ? link.target
-          : graphData.value.nodes.find((n) => n.id === link.target);
-
-      if (source && target) {
-        const positions = new Float32Array([
-          source.x,
-          source.y,
-          source.z || 0,
-          target.x,
-          target.y,
-          target.z || 0,
-        ]);
-        line.geometry.setAttribute(
-          "position",
-          new THREE.BufferAttribute(positions, 3)
-        );
-        line.geometry.attributes.position.needsUpdate = true;
-      }
-    });
-
-    // Render scene
-    renderer.render(scene, camera);
-  }
-
-  // Watch for changes to graphData, then update simulation and visualization
   watch(
     graphData,
     (newGraphData) => {
@@ -189,18 +95,95 @@ onMounted(() => {
       simulation.nodes(newGraphData.nodes);
       simulation.force("link").links(newGraphData.links);
       simulation.alpha(1).restart();
-
-      // Update Three.js visualization (e.g. add new nodes/links)
-      updateVisualization(newGraphData);
     },
     { deep: true }
   );
 
-  // Continuous Three.js render loop (in addition to simulation ticks)
-  function animate() {
-    requestAnimationFrame(animate);
-    renderer.render(scene, camera);
-  }
+  createMesh();
   animate();
 });
+
+function createMesh() {
+  const geometry = new THREE.BufferGeometry();
+  const material = new THREE.MeshBasicMaterial({
+    color: 0xff0000,
+    transparent: true,
+    opacity: 0.2,
+    wireframe: false,
+    side: THREE.DoubleSide,
+  });
+  mesh = new THREE.Mesh(geometry, material);
+  scene.add(mesh);
+
+  const graphGeometry = new THREE.BufferGeometry();
+  const graphMaterial = new THREE.MeshBasicMaterial({
+    color: 0x00ff00,
+    wireframe: true,
+  });
+  graph = new THREE.Mesh(graphGeometry, graphMaterial);
+  scene.add(graph);
+
+  updateMesh();
+}
+
+function updateMesh() {
+  if (!mesh) return;
+  const { nodes, links, indices } = graphData.value;
+
+  // Convert nodes to a flat vertex position array
+  const vertices = new Float32Array(nodes.length * 3);
+  const nodeIndexMap = new Map();
+  nodes.forEach((node, i) => {
+    nodeIndexMap.set(node.id, i);
+    vertices[i * 3] = node.x || Math.random() * 100 - 50;
+    vertices[i * 3 + 1] = node.y || Math.random() * 100 - 50;
+    vertices[i * 3 + 2] = node.z || 0;
+  });
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
+  geometry.setIndex(indices);
+  mesh.geometry.dispose();
+  mesh.geometry = geometry;
+
+  // Convert links to indexed triangles
+  const lines = [];
+  links.forEach(({ source, target }) => {
+    const i1 = nodeIndexMap.get(source);
+    const i2 = nodeIndexMap.get(target);
+    if (i1 !== undefined && i2 !== undefined) {
+      lines.push(i1, i2, i1); // Forms degenerate triangles for now
+    }
+  });
+
+  const graphGeometry = new THREE.BufferGeometry();
+  graphGeometry.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
+  graphGeometry.setIndex(lines);
+  graph.geometry.dispose();
+  graph.geometry = graphGeometry;
+}
+
+function ticked() {
+  const positions = mesh.geometry.attributes.position.array;
+  const graphPositions = graph.geometry.attributes.position.array;
+
+  graphData.value.nodes.forEach((node, i) => {
+    const index = i * 3;
+    positions[index] = node.x;
+    positions[index + 1] = node.y;
+    positions[index + 2] = node.z || 0;
+    graphPositions[index] = node.x;
+    graphPositions[index + 1] = node.y;
+    graphPositions[index + 2] = node.z || 0;
+  });
+
+  mesh.geometry.attributes.position.needsUpdate = true;
+  graph.geometry.attributes.position.needsUpdate = true;
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
 </script>

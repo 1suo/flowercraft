@@ -74,6 +74,8 @@ export class Hypergraph {
   ).map(id => ({ id }));
 
   const links = new Set();
+  const indices = [];
+
 
   for (const edge of this.edges) {
     const edgeArray = [...edge].sort((a, b) => a - b); // Ensure order consistency
@@ -84,10 +86,12 @@ export class Hypergraph {
       if (!links.has(link)) {
         links.add(link);
       }
+
+      indices.push(edgeArray[i]);
     }
   }
 
-  return { nodes, links: [...links].map(link => JSON.parse(link)) };
+  return { nodes, links: [...links].map(link => JSON.parse(link)), indices };
 }
 
 }
