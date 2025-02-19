@@ -53,6 +53,7 @@ let scene, camera, controls, renderer, mesh, graph;
 
 onMounted(() => {
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
   rendererContainer.value.appendChild(renderer.domElement);
   renderer.setSize(
     rendererContainer.value.clientWidth,
@@ -105,13 +106,13 @@ onMounted(() => {
 
 function createMesh() {
   const geometry = new THREE.BufferGeometry();
-  const material = new THREE.MeshBasicMaterial({
+  const material = new THREE.MeshPhongMaterial({
     color: 0xff0000,
     transparent: true,
     opacity: 0.2,
     wireframe: false,
     side: THREE.DoubleSide,
-    precision: 'mediump',
+    precision: "mediump",
   });
   mesh = new THREE.Mesh(geometry, material);
   scene.add(mesh);
@@ -158,7 +159,10 @@ function updateMesh() {
   });
 
   const graphGeometry = new THREE.BufferGeometry();
-  graphGeometry.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
+  graphGeometry.setAttribute(
+    "position",
+    new THREE.BufferAttribute(vertices, 3)
+  );
   graphGeometry.setIndex(lines);
   graph.geometry.dispose();
   graph.geometry = graphGeometry;
