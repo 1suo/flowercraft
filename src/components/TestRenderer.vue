@@ -65,7 +65,7 @@ onMounted(() => {
     75,
     rendererContainer.value.clientWidth / rendererContainer.value.clientHeight,
     0.1,
-    1000
+    10000
   );
   camera.position.set(0, 300, 300);
   camera.lookAt(0, 0, 0);
