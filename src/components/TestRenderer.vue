@@ -111,6 +111,7 @@ function createMesh() {
     opacity: 0.2,
     wireframe: false,
     side: THREE.DoubleSide,
+    precision: 'mediump',
   });
   mesh = new THREE.Mesh(geometry, material);
   scene.add(mesh);
