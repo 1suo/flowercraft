@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "3d-force-graph": "^1.76.1",
+    "d3-force-3d": "^3.0.5",
     "firebase": "^10.12.3",
     "pinia": "^2.1.7",
     "three": "^0.166.1",
