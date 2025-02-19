@@ -1,5 +1,5 @@
 <template>
-  <div class="flex flex-wrap h-full w-full justify-center content-between z-50 ">
+  <div class="flex flex-wrap h-full w-full justify-center content-between z-50 sm:w-[384px] p-1">
     <div v-if="tab === 0" class="w-full h-full flex flex-col ">
       <GardenTab ref="gardenTab" />
     </div>
@@ -17,7 +17,7 @@
     </div>
     <div
       role="tablist"
-      class="tabs tabs-bordered tabs-lg justify-self-end absolute bottom-4 w-svw"
+      class="tabs tabs-bordered tabs-lg justify-self-end absolute bottom-4 w-svw sm:w-[384px] p-1"
     >
       <a
         role="tab"
@@ -75,6 +75,5 @@ onMounted(() => {});
   height: 100dvh;
 
   margin: 0 auto;
-  padding: 1rem;
 }
 </style>

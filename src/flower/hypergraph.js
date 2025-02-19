@@ -43,8 +43,8 @@ export class Hypergraph {
 
   constructor() {
     this.edges = new Set([
-      this.normalizeEdge([1, 2, 3]),
-      this.normalizeEdge([2, 4, 5])
+      [1, 2, 3],
+      [2, 2, 5]
     ]);
   }
 

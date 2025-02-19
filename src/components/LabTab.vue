@@ -18,11 +18,11 @@
       <div class="swap-off">🌞</div>
     </label>
     <button
-      class="btn mt-6 btn-lg bg-green-900 border-green-600 border text-green-300 text-2xl font-bold inline-block w-1/2 h-auto p-4 rounded-[48px]"
+      class="btn mt-6 bg-green-900 border-green-600 border text-green-300 font-bold inline-block w-1/2 h-auto p-2 rounded-[48px]"
       @click="population_modal.showModal()"
     >
       BREED
-      <div class="badge badge-lg m-1 border-0 bg-green-600">🌱 103</div>
+      <div class="badge m-1 border-0 bg-green-600">🌱 103</div>
     </button>
     <label class="mt-2 swap swap-flip text-4xl sm:text-lg">
       <input type="checkbox" />

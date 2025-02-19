@@ -1,16 +1,7 @@
 <template>
-  <div
-    ref="rendererContainer"
-    class="w-full h-full"
-  ></div>
-  <div
-      class="btn"
-      @click="apply0"
-    >expVertex</div>
-  <div
-      class="btn"
-      @click="apply1"
-    >expEdge</div>
+  <div ref="rendererContainer" class="w-full h-full mask mask-squircle"></div>
+  <div class="btn" @click="applyRule(0)">expVertex</div>
+  <div class="btn" @click="applyRule(1)">expEdge</div>
 </template>
 
 <script setup>
@@ -23,26 +14,18 @@ import {
   CSS2DObject,
 } from "https://esm.sh/three/examples/jsm/renderers/CSS2DRenderer.js";
 
-console.log("CSS2DRenderer", CSS2DRenderer);
-
 const rendererContainer = ref(null);
 const hypergraph = ref(new Hypergraph());
 const Graph = ref(null);
 
 const updateGraph = () => {
   const { nodes, links } = hypergraph.value.toGraphData();
-  console.log("graphData", {nodes, links});
+  console.log("graphData", { nodes, links });
   return { nodes, links };
 };
 
-function apply0 () {
-  hypergraph.value.applyRule(0);
-  const data = updateGraph();
-  Graph.value.graphData(data);
-}
-
-function apply1 () {
-  hypergraph.value.applyRule(1);
+function applyRule(index) {
+  hypergraph.value.applyRule(index);
   const data = updateGraph();
   Graph.value.graphData(data);
 }
@@ -62,9 +45,8 @@ onMounted(() => {
       return new THREE.Mesh();
     })
     .linkWidth(0)
-    .backgroundColor("#000000")
+    .backgroundColor("#000000");
 });
 </script>
 
-<style scoped>
-</style>
+<style scoped></style>
