@@ -115,7 +115,6 @@ function createMesh() {
     transparent: true,
     opacity: 0.9,
     side: THREE.DoubleSide,
-    precision: "mediump",
   });
   mesh = new THREE.Mesh(geometry, material);
   scene.add(mesh);
@@ -209,6 +208,7 @@ function updateMesh() {
 
   const colors = [];
   const _color = new THREE.Color();
+  const normals = [];
 
   // Convert nodes to a flat vertex position array
   const vertices = new Float32Array(nodes.length * 3);
@@ -225,11 +225,13 @@ function updateMesh() {
 
     _color.setRGB(r, g, b, THREE.SRGBColorSpace);
     colors.push(_color.r, _color.g, _color.b);
+    normals.push(0, 0, 1);
   });
 
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
   geometry.setIndex(indices);
   mesh.geometry.dispose();
   mesh.geometry = geometry;
@@ -247,7 +249,7 @@ function updateMesh() {
   const graphGeometry = new THREE.BufferGeometry();
   graphGeometry.setAttribute(
     "position",
-    new THREE.BufferAttribute(vertices, 3)
+    new THREE.Float32BufferAttribute(vertices, 3)
   );
   graphGeometry.setIndex(lines);
   graph.geometry.dispose();
