@@ -182,8 +182,7 @@ export class Hypergraph {
 
         for (const he of hyperedges) {
           const edges = getEdges(he);
-          let uniqueCount = 0;
-          let uniqueEdge = null;
+          let uniqueEdges = [];
 
           // Check uniqueness of each edge
           edgeLoop: for (const [a, b] of edges) {
@@ -199,30 +198,24 @@ export class Hypergraph {
                 }
               }
             }
-            uniqueCount++;
-            uniqueEdge = [a, b];
+            uniqueEdges.push([a, b]);
           }
 
-          if (uniqueCount === 1) {
-            // Find the third vertex not in the unique edge
-            const third = he.find(
-              (v) => v !== uniqueEdge[0] && v !== uniqueEdge[1]
-            );
-            selectedHyperedges.push({ hyperedge: he, uniqueEdge, third });
+	  if (uniqueEdges.length > 0) {
+            selectedHyperedges.push(uniqueEdges);
           }
         }
+	console.log("selectedHyperedges", selectedHyperedges);
         return selectedHyperedges;
       },
 
       transformFunc: (graph, hyperedges) => {
         for (const he of hyperedges) {
-          const { hyperedge, uniqueEdge, third } = he;
-          const newVertex = Math.max(...graph.getAllVertices()) + 1;
-
-          const newHe = [uniqueEdge[0], uniqueEdge[1], newVertex];
-
-          graph.edges.add(newHe.sort());
-	  console.log("graph", graph);
+          for (const edge of he) {
+            const newVertex = Math.max(...graph.getAllVertices()) + 1;
+            const newHe = [edge[0], edge[1], newVertex];
+            graph.edges.add(newHe.sort());
+          }
         }
       },
     },
@@ -278,7 +271,7 @@ export class Hypergraph {
       // Create links for graph edges
       for (let i = 1; i <= edgeArray.length; i++) {
         const source = edgeArray[i - 1];
-        const target = edgeArray[i]||edgeArray[0];
+        const target = edgeArray[i] || edgeArray[0];
 
         links.push({ source, target });
       }
