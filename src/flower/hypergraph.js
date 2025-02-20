@@ -42,17 +42,18 @@ export class Hypergraph {
       },
     },
 
+    // Hyperedge with one open (unique) edge split into two connected hyperedges
     {
       patternFunc: (hyperedges) => {
-        // Helper to get all edges in a hyperedge (sorted pairs)
         const getEdges = (he) => {
           const edges = [];
           for (let i = 0; i < he.length; i++) {
             edges.push([he[i], he[i + 1] || he[0]].sort());
           }
-          console.log("edges", edges);
           return edges;
         };
+
+        const selectedHyperedges = [];
 
         for (const he of hyperedges) {
           const edges = getEdges(he);
@@ -82,23 +83,147 @@ export class Hypergraph {
             const third = he.find(
               (v) => v !== uniqueEdge[0] && v !== uniqueEdge[1]
             );
-            console.log("third", third);
-            return { hyperedge: he, uniqueEdge, third };
+            selectedHyperedges.push({ hyperedge: he, uniqueEdge, third });
           }
         }
-        return null;
+        return selectedHyperedges;
       },
 
-      transformFunc: (graph, { hyperedge, uniqueEdge, third }) => {
-        const newVertex = Math.max(...graph.getAllVertices()) + 1;
+      transformFunc: (graph, hyperedges) => {
+        for (const he of hyperedges) {
+          const { hyperedge, uniqueEdge, third } = he;
+          const newVertex = Math.max(...graph.getAllVertices()) + 1;
 
-        // Create new hyperedges preserving original structure
-        const newHe1 = [uniqueEdge[0], third, newVertex];
-        const newHe2 = [uniqueEdge[0], third, newVertex];
+          // Create new hyperedges preserving original structure
+          const newHe1 = [uniqueEdge[0], third, newVertex];
+          const newHe2 = [uniqueEdge[1], third, newVertex];
 
-        graph.edges.delete(hyperedge);
-        graph.edges.add(newHe1.sort());
-        graph.edges.add(newHe2.sort());
+          graph.edges.delete(hyperedge);
+          graph.edges.add(newHe1.sort());
+          graph.edges.add(newHe2.sort());
+        }
+      },
+    },
+    // Hyperedge with one open (unique) edge split into two disconnected hyperedges
+    {
+      patternFunc: (hyperedges) => {
+        const getEdges = (he) => {
+          const edges = [];
+          for (let i = 0; i < he.length; i++) {
+            edges.push([he[i], he[i + 1] || he[0]].sort());
+          }
+          return edges;
+        };
+
+        const selectedHyperedges = [];
+
+        for (const he of hyperedges) {
+          const edges = getEdges(he);
+          let uniqueCount = 0;
+          let uniqueEdge = null;
+
+          // Check uniqueness of each edge
+          edgeLoop: for (const [a, b] of edges) {
+            for (const otherHe of hyperedges) {
+              if (otherHe === he) continue;
+
+              for (let i = 0; i < otherHe.length; i++) {
+                for (let j = i + 1; j < otherHe.length; j++) {
+                  const [oa, ob] = [otherHe[i], otherHe[j]].sort(
+                    (x, y) => x - y
+                  );
+                  if (oa === a && ob === b) continue edgeLoop;
+                }
+              }
+            }
+            uniqueCount++;
+            uniqueEdge = [a, b];
+          }
+
+          if (uniqueCount === 1) {
+            // Find the third vertex not in the unique edge
+            const third = he.find(
+              (v) => v !== uniqueEdge[0] && v !== uniqueEdge[1]
+            );
+            selectedHyperedges.push({ hyperedge: he, uniqueEdge, third });
+          }
+        }
+        return selectedHyperedges;
+      },
+
+      transformFunc: (graph, hyperedges) => {
+        for (const he of hyperedges) {
+          const { hyperedge, uniqueEdge, third } = he;
+          const newVertex1 = Math.max(...graph.getAllVertices()) + 1;
+          const newVertex2 = Math.max(...graph.getAllVertices()) + 2;
+
+          // Create new hyperedges preserving original structure
+          const newHe1 = [uniqueEdge[0], third, newVertex1];
+          const newHe2 = [uniqueEdge[1], third, newVertex2];
+
+          graph.edges.delete(hyperedge);
+          graph.edges.add(newHe1.sort());
+          graph.edges.add(newHe2.sort());
+        }
+      },
+    },
+    // Hyperedge with one open (unique) edge grows with adding new HE connected to it
+    {
+      patternFunc: (hyperedges) => {
+        const getEdges = (he) => {
+          const edges = [];
+          for (let i = 0; i < he.length; i++) {
+            edges.push([he[i], he[i + 1] || he[0]].sort());
+          }
+          return edges;
+        };
+
+        const selectedHyperedges = [];
+
+        for (const he of hyperedges) {
+          const edges = getEdges(he);
+          let uniqueCount = 0;
+          let uniqueEdge = null;
+
+          // Check uniqueness of each edge
+          edgeLoop: for (const [a, b] of edges) {
+            for (const otherHe of hyperedges) {
+              if (otherHe === he) continue;
+
+              for (let i = 0; i < otherHe.length; i++) {
+                for (let j = i + 1; j < otherHe.length; j++) {
+                  const [oa, ob] = [otherHe[i], otherHe[j]].sort(
+                    (x, y) => x - y
+                  );
+                  if (oa === a && ob === b) continue edgeLoop;
+                }
+              }
+            }
+            uniqueCount++;
+            uniqueEdge = [a, b];
+          }
+
+          if (uniqueCount === 1) {
+            // Find the third vertex not in the unique edge
+            const third = he.find(
+              (v) => v !== uniqueEdge[0] && v !== uniqueEdge[1]
+            );
+            selectedHyperedges.push({ hyperedge: he, uniqueEdge, third });
+          }
+        }
+        return selectedHyperedges;
+      },
+
+      transformFunc: (graph, hyperedges) => {
+        for (const he of hyperedges) {
+          const { hyperedge, uniqueEdge, third } = he;
+          const newVertex = Math.max(...graph.getAllVertices()) + 1;
+
+          const newHe = [uniqueEdge[0], uniqueEdge[1], newVertex];
+
+          graph.edges.add(newHe.sort());
+	  console.log("graph", graph);
+        }
       },
     },
   ];
@@ -127,9 +252,9 @@ export class Hypergraph {
     const rule = Hypergraph.rules[ruleIndex];
     const match = rule.patternFunc(this.edges);
 
-    if (!match) return; // No match, do nothing
+    if (!match) return;
 
-    rule.transformFunc(this, match); // Apply the transformation
+    rule.transformFunc(this, match);
   }
 
   toGraphData() {
@@ -151,9 +276,9 @@ export class Hypergraph {
       const edgeArray = Array.from(edge).sort((a, b) => a - b); // Ensure consistency
 
       // Create links for graph edges
-      for (let i = 1; i < edgeArray.length; i++) {
+      for (let i = 1; i <= edgeArray.length; i++) {
         const source = edgeArray[i - 1];
-        const target = edgeArray[i];
+        const target = edgeArray[i]||edgeArray[0];
 
         links.push({ source, target });
       }
