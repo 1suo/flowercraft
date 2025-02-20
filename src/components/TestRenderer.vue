@@ -104,17 +104,14 @@ onMounted(() => {
   );
 
   createMesh();
-  createTestMesh();
   animate();
 });
 
 function createMesh() {
   const geometry = new THREE.BufferGeometry();
   const material = new THREE.MeshPhongMaterial({
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.9,
     side: THREE.DoubleSide,
+    vertexColors: true,
   });
   mesh = new THREE.Mesh(geometry, material);
   scene.add(mesh);
@@ -235,9 +232,6 @@ function updateMesh() {
   geometry.setIndex(indices);
   mesh.geometry.dispose();
   mesh.geometry = geometry;
-  mesh.geometry.attributes.color.needsUpdate = true;
-  mesh.geometry.attributes.normal.needsUpdate = true;
-  mesh.geometry.attributes.position.needsUpdate = true;
 
   // Convert links to indexed triangles
   const lines = [];

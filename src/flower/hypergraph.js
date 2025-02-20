@@ -48,9 +48,9 @@ export class Hypergraph {
         const getEdges = (he) => {
           const edges = [];
           for (let i = 0; i < he.length; i++) {
-	    edges.push([he[i], he[i+1]||he[0]].sort());
+            edges.push([he[i], he[i + 1] || he[0]].sort());
           }
-	  console.log("edges", edges);
+          console.log("edges", edges);
           return edges;
         };
 
@@ -82,7 +82,7 @@ export class Hypergraph {
             const third = he.find(
               (v) => v !== uniqueEdge[0] && v !== uniqueEdge[1]
             );
-	    console.log("third",third);
+            console.log("third", third);
             return { hyperedge: he, uniqueEdge, third };
           }
         }
@@ -133,34 +133,49 @@ export class Hypergraph {
   }
 
   toGraphData() {
-    const nodes = Array.from(
-      new Set([...this.edges].flatMap((edge) => [...edge]))
-    ).map((id) => ({ id }));
+    // Step 1: Collect all unique node IDs
+    const uniqueNodeIds = new Set();
+    this.edges.forEach((edge) =>
+      edge.forEach((nodeId) => uniqueNodeIds.add(nodeId))
+    );
 
-    const links = new Set();
+    // Step 2: Create the nodes array and an ID-to-index map
+    const nodes = Array.from(uniqueNodeIds).map((id) => ({ id }));
+    const nodeIdToIndex = new Map(nodes.map((node, index) => [node.id, index]));
+
+    // Step 3: Generate both links and indices
+    const links = [];
     const indices = [];
 
     for (const edge of this.edges) {
-      const edgeArray = [...edge].sort((a, b) => a - b); // Ensure order consistency
+      const edgeArray = Array.from(edge).sort((a, b) => a - b); // Ensure consistency
 
+      // Create links for graph edges
       for (let i = 1; i < edgeArray.length; i++) {
-        const link = JSON.stringify({
-          source: edgeArray[i - 1],
-          target: edgeArray[i],
-        });
+        const source = edgeArray[i - 1];
+        const target = edgeArray[i];
 
-        if (!links.has(link)) {
-          links.add(link);
+        links.push({ source, target });
+      }
+
+      // Create triangles for hypergraph visualization
+      if (edgeArray.length >= 3) {
+        for (let i = 1; i < edgeArray.length - 1; i++) {
+          const index0 = nodeIdToIndex.get(edgeArray[0]);
+          const index1 = nodeIdToIndex.get(edgeArray[i]);
+          const index2 = nodeIdToIndex.get(edgeArray[i + 1]);
+
+          if (
+            index0 !== undefined &&
+            index1 !== undefined &&
+            index2 !== undefined
+          ) {
+            indices.push(index0, index1, index2);
+          }
         }
-
-        indices.push(edgeArray[i]);
       }
     }
 
-    return {
-      nodes,
-      links: [...links].map((link) => JSON.parse(link)),
-      indices,
-    };
+    return { nodes, links, indices };
   }
 }
