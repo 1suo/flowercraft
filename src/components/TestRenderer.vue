@@ -1,7 +1,6 @@
 <template>
   <div ref="rendererContainer" class="w-full h-full"></div>
-  <div class="btn" @click="applyRule(0)">expVertex</div>
-  <div class="btn" @click="applyRule(1)">expEdge</div>
+  <div v-for="i in range(rulesNum)" class="btn" @click="applyRule(i - 1)">{{ i }}</div>
 </template>
 
 <script setup>
@@ -14,6 +13,7 @@ import { Hypergraph } from "../flower/hypergraph.js";
 const rendererContainer = ref(null);
 const hypergraph = ref(new Hypergraph());
 const graphData = ref(hypergraph.value.toGraphData());
+const rulesNum = Hypergraph.rules.length;
 
 function applyRule(index) {
   // Store positions of existing nodes
@@ -50,6 +50,7 @@ function applyRule(index) {
 }
 
 let scene, camera, controls, renderer, mesh, graph;
+let THROTTLE = 0;
 
 onMounted(() => {
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -107,10 +108,9 @@ onMounted(() => {
 function createMesh() {
   const geometry = new THREE.BufferGeometry();
   const material = new THREE.MeshPhongMaterial({
-    color: 0xff0000,
+    vertexColors: true,
     transparent: true,
-    opacity: 0.2,
-    wireframe: false,
+    opacity: 0.9,
     side: THREE.DoubleSide,
     precision: "mediump",
   });
@@ -132,6 +132,9 @@ function updateMesh() {
   if (!mesh) return;
   const { nodes, links, indices } = graphData.value;
 
+  const colors = [];
+  const _color = new THREE.Color();
+
   // Convert nodes to a flat vertex position array
   const vertices = new Float32Array(nodes.length * 3);
   const nodeIndexMap = new Map();
@@ -140,10 +143,18 @@ function updateMesh() {
     vertices[i * 3] = node.x || Math.random() * 100 - 50;
     vertices[i * 3 + 1] = node.y || Math.random() * 100 - 50;
     vertices[i * 3 + 2] = node.z || 0;
+
+    const r = Math.random();
+    const g = Math.random();
+    const b = Math.random();
+
+    _color.setRGB(r, g, b, THREE.SRGBColorSpace);
+    colors.push(_color.r, _color.g, _color.b);
   });
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(indices);
   mesh.geometry.dispose();
   mesh.geometry = geometry;
@@ -169,6 +180,7 @@ function updateMesh() {
 }
 
 function ticked() {
+
   const positions = mesh.geometry.attributes.position.array;
   const graphPositions = graph.geometry.attributes.position.array;
 
@@ -190,5 +202,9 @@ function animate() {
   requestAnimationFrame(animate);
   controls.update();
   renderer.render(scene, camera);
+}
+
+function range(n) {
+  return Array.from({ length: n }, (_, i) => i + 1);
 }
 </script>
