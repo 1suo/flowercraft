@@ -1,11 +1,12 @@
 import { Hypergraph } from './hypergraph.js';
 import { Cell } from './cell.js';
+import { Genotype } from './genotype.js';
 
 export class Flower {
   constructor(genotype) {
     this.genotype = genotype;
     this.graph = new Hypergraph();
-    this.initializeRootCell();
+    // this.initializeRootCell();
   }
 
   initializeRootCell() {
@@ -28,11 +29,5 @@ export class Flower {
       cell.expressGenes(this.genotype);
       this.graph.addHyperedge('adjacent', [cell.parent, cell]);
     });
-  }
-
-  divideCell(parent) {
-    const newCell = new Cell();
-    this.graph.addCell(newCell);
-    return newCell;
   }
 }

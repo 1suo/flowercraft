@@ -68,6 +68,10 @@ const mainFlowerRenderer = ref(null);
 const testRenderer = ref(null);
 
 const flowerStore = useFlowerStore();
-const activeFlower = ref(flowerStore.activeFlower);
+const activeFlower = ref(flowerStore.flowers);
 const graph = ref(null);
+
+onMounted(() => {
+flowerStore.createFlower(flowerStore.generateGenotype());
+})
 </script>

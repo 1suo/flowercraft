@@ -2,36 +2,24 @@ import { Gene } from './gene.js';
 
 export class Genotype {
   constructor() {
-    this.genes = new Map();
-    this.mutationRate = 0.05;
+    this.genes = this.generateRandomGenes()
+    this.regulatoryNetwork = new GeneNetwork(this.genes)
   }
 
-  addGene(gene) {
-    this.genes.set(gene.id, gene);
-  }
+  generateRandomGenes() {
+    const numGenes = 100 + Math.floor(Math.random() * 400) // 100 to 500 genes
+    const genes = []
 
-  createRandomGene() {
-    const types = Object.values(Gene.TYPES);
-    const type = types[Math.floor(Math.random() * types.length)];
-    return new Gene(type, this.getRandomParameters(type));
-  }
-
-  getRandomParameters(type) {
-    const params = {};
-    switch(type) {
-      case Gene.TYPES.REGULATORY:
-        params.spatialContext = Math.random();
-        break;
-      case Gene.TYPES.HORMONAL:
-        params.chemicalType = ['auxin', 'cytokinin'][Math.floor(Math.random() * 2)];
-        break;
+    for (let i = 0; i < numGenes; i++) {
+      const sequence = this.randomDNASequence(10 + Math.floor(Math.random() * 50)) // Variable length
+      genes.push(new Gene(sequence))
     }
-    return params;
+
+    return genes
   }
 
-  mutate() {
-    this.genes.forEach(gene => {
-      if(Math.random() < this.mutationRate) gene.mutate();
-    });
+  randomDNASequence(length) {
+    const bases = ['A', 'T', 'G', 'C']
+    return Array.from({ length }, () => bases[Math.floor(Math.random() * 4)]).join('')
   }
 }
