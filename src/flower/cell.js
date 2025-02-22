@@ -169,7 +169,7 @@ export class Cell {
       this.position,
       this.environment,
       this.modifyGraph,
-      this.activeGeneIndex
+      this.activeGeneIndex + 1
     );
 
     daughter.metrics.size = this.metrics.size / 2;
@@ -179,8 +179,8 @@ export class Cell {
     daughter.chemicals = {};
     for (let key in this.chemicals) {
       const treshold = Math.random() > 0.4;
-      let halfAmount = this.chemicals[key] / 2;
-      daughter.chemicals[key] = treshold ? halfAmount : Math.random();
+      let amount = this.chemicals[key] * 0.2;
+      daughter.chemicals[key] = treshold ? amount : Math.random();
       this.chemicals[key] -= daughter.chemicals[key];
     }
 
@@ -191,7 +191,9 @@ export class Cell {
   update() {
     this.metrics.age++;
     this.chlorophyll *= this.environment.light;
-    this.executeGene();
+    // if (this.metrics.age % 10 === 0) {
+      this.executeGene();
+    // }
     // this.updateActiveGenes();
   }
 }

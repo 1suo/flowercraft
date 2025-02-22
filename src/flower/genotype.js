@@ -1,7 +1,7 @@
 export class Genotype {
   constructor() {
     this.genes = this.generateInitialGenes(8, 8);
-    // this.genes.push(...this.generateRandomGenes());
+    this.genes.push(...this.generateRandomGenes());
     console.log("genes", this.genes);
   }
 
@@ -10,7 +10,7 @@ export class Genotype {
     const genes = [];
     for (let i = 0; i < numGenes; i++) {
       const sequence = this.randomDNASequence(
-        10 + Math.floor(Math.random() * 50)
+        6 + Math.floor(Math.random() * 8)
 	, ""
       );
       genes.push(new Gene(sequence));
@@ -40,9 +40,9 @@ export class Genotype {
     initialGenes.push(zygoteGene);
 
     for (let i = 0; i < bands; i++) {
-      // initialGenes.push(new Gene("CCCGGG"));
-      let geneSeq = "CCCGGG";
-      initialGenes.push(new Gene(this.randomDNASequence(16, geneSeq)));
+      initialGenes.push(new Gene("CCCGGG"));
+      // let geneSeq = "CCCGGG";
+      // initialGenes.push(new Gene(this.randomDNASequence(16, geneSeq)));
     }
 
     for (let i = 0; i < meridians; i++) {

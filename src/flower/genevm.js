@@ -94,7 +94,7 @@ export class GeneVM {
           args: {
             id: cell.id,
             match: "0404",
-            action: "1110",
+            action: "1100",
           },
         });
         break;
