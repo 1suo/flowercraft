@@ -36,17 +36,18 @@ export class Genotype {
     let initialGenes = [];
 
     // First gene: Splits initial cell into a vertical line
-    let zygoteGene = new Gene("AATTGG"); // Read auxin, compare, grow, divide
+    let zygoteGene = new Gene("CCCGGG");
     initialGenes.push(zygoteGene);
 
     for (let i = 0; i < bands; i++) {
-      let geneSeq = "AATTGT";
-      initialGenes.push(new Gene(this.randomDNASequence(10, geneSeq)));
+      // initialGenes.push(new Gene("CCCGGG"));
+      let geneSeq = "CCCGGG";
+      initialGenes.push(new Gene(this.randomDNASequence(16, geneSeq)));
     }
 
     for (let i = 0; i < meridians; i++) {
-      let geneSeq = "AATTGT";
-      initialGenes.push(new Gene(this.randomDNASequence(10, geneSeq)));
+      let geneSeq = "AA";
+      initialGenes.push(new Gene(this.randomDNASequence(16, geneSeq)));
     }
 
     return initialGenes;

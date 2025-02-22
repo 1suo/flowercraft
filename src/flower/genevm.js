@@ -12,7 +12,6 @@ export class GeneVM {
   // Run the gene program on the given cell.
   run(cell) {
     // Simple loop: interpret 2-letter opcodes until the end of the sequence.
-    console.log("run", this.sequence);
     while (this.pointer < this.sequence.length) {
       let opcode = this.sequence.substr(this.pointer, 2);
       this.pointer += 2;
@@ -23,6 +22,8 @@ export class GeneVM {
       }
     }
     this.pointer = 0;
+    this.register = null;
+    this.flag = false;
   }
 
   executeOpcode(opcode, cell) {
@@ -41,8 +42,11 @@ export class GeneVM {
         this.register = cell.environment.light || 0;
         break;
       case "AC": // Produce pigment based on gene expression
-        cell.chemicals.pigment =
-          (cell.chemicals.pigment || 0) + this.register * 0.2;
+        this.chemical = Object.keys(cell.chemicals)[
+          this.register * Object.keys(cell.chemicals).length
+        ];
+        cell.chemicals[this.chemical] =
+          (cell.chemicals[this.chemical] || 0) + this.register * 0.2;
         break;
 
       // ─── CELL GROWTH & MORPHOLOGY ─────────────────────
@@ -55,7 +59,7 @@ export class GeneVM {
         }
         break;
       case "TC": // If flag is true, increase cell activeGeneIndex
-	cell.activeGeneIndex += 1;
+        cell.activeGeneIndex += this.register;
         break;
       case "TA": // Differentiate cell into a specific organ type
         if (this.flag) {
@@ -66,49 +70,70 @@ export class GeneVM {
       // ─── HYPERGRAPH MODIFICATIONS ─────────────────────
       case "GG":
         cell.modifyGraph({
-          type: "extendVertex",
-          id: cell.id,
+          type: "applyProceduralRule",
+          args: {
+            id: cell.id,
+            match: "0404",
+            action: "0110",
+          },
         });
         break;
       case "GC":
         cell.modifyGraph({
-          type: "growVertexFromOpenEdge",
-          id: cell.id,
+          type: "applyProceduralRule",
+          args: {
+            id: cell.id,
+            match: "0404",
+            action: "0110",
+          },
         });
         break;
       case "GT":
         cell.modifyGraph({
-          type: "extendVertexToTriangle",
-          id: cell.id,
+          type: "applyProceduralRule",
+          args: {
+            id: cell.id,
+            match: "0404",
+            action: "1110",
+          },
         });
         break;
-      case "GA":
+      case "GA": // temporary disabled "removeVertex"
         cell.modifyGraph({
-          type: "removeVertex",
-          id: cell.id,
+          type: "applyProceduralRule",
+          args: {
+            id: cell.id,
+            match: "0414",
+            action: "0111",
+          },
         });
+        // this.pointer = this.sequence.length;
         break;
 
       // ─── CONTROL FLOW ─────────────────────────────────
       case "CC": // Update epigenetic marker (methylation, etc.)
-        cell.epigenetics.methylation = this.register;
+        this.register += 1;
         break;
       case "CA": // Jump to a specific gene sequence position
-        // this.pointer = this.register;
+	if (this.flag) {
+          this.pointer = this.register % this.sequence.length;
+	}
+	this.flag = false;
         break;
       case "CT": // Activate another gene from the genotype
-        // cell.activateGene(this.register);
+        cell.activeGeneIndex = this.register % cell.genotype.genes.length;
         break;
-      case "CG": // Random mutation event
-        if (Math.random() < 0.01) {
-          // cell.mutateGene();
-        }
+      case "CG": // Shift active gene index
+	cell.activeGeneIndex += this.register;
         break;
       case "CD": // Deactivate the current gene
         this.pointer = this.sequence.length;
         break;
       case "DC": // Loop back to the start of the gene
-        // this.pointer = 0;
+	if (this.flag) {
+	  this.pointer = 0;
+	}
+	this.flag = false;
         break;
 
       default:

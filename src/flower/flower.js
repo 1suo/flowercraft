@@ -30,17 +30,17 @@ export class Flower {
   }
 
   modifyGraph(data) {
-    const newIds = this.graph[data.type](data.id);
-    if (newIds.removed) {
-      for (let id of newIds.removed) {
-	this.cells = this.cells.filter((c) => c.id !== id);
+    const newIds = this.graph[data.type](data.args);
+    if (newIds.added) {
+      const cell = this.cells.find((c) => c.id === data.args.id);
+      for (let newId of newIds.added) {
+        const newCell = cell.divide(newId);
+        this.cells.push(newCell);
       }
     }
-    if (newIds.added){
-      const cell = this.cells.find((c) => c.id === data.id);
-      for (let newId of newIds.added) {
-	const newCell = cell.divide(newId);
-	this.cells.push(newCell);
+    if (newIds.removed) {
+      for (let id of newIds.removed) {
+        this.cells = this.cells.filter((c) => c.id !== id);
       }
     }
   }

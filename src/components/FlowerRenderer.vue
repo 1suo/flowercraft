@@ -28,7 +28,10 @@ let scene, camera, controls, renderer, mesh, graph;
 let THROTTLE = 0;
 
 onMounted(() => {
-  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: props.transparent });
+  renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: props.transparent,
+  });
   renderer.setPixelRatio(window.devicePixelRatio);
   rendererContainer.value.appendChild(renderer.domElement);
   renderer.setSize(
@@ -102,7 +105,7 @@ function createMesh() {
   updateMesh();
 }
 
-function grow(){
+function grow() {
   flower.value.grow();
   graphData.value = flower.value.getGraphData();
   updateMesh();
@@ -125,9 +128,8 @@ function updateMesh() {
     vertices[i * 3 + 1] = node.y || Math.random() * 100 - 50;
     vertices[i * 3 + 2] = node.z || 0;
 
-    const r = Math.random();
-    const g = Math.random();
-    const b = Math.random();
+    const cell = flower.value.cells.find((c) => c.id === node.id);
+    const [r, g, b] = cell ? cell.getColor() : [0.5, 0.5, 0.5];
 
     _color.setRGB(r, g, b, THREE.SRGBColorSpace);
     colors.push(_color.r, _color.g, _color.b);
@@ -135,7 +137,10 @@ function updateMesh() {
   });
 
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(vertices, 3)
+  );
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
   geometry.setIndex(indices);
@@ -158,7 +163,10 @@ function updateMesh() {
     new THREE.Float32BufferAttribute(vertices, 3)
   );
   graphGeometry.setIndex(lines);
-  graphGeometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  graphGeometry.setAttribute(
+    "color",
+    new THREE.Float32BufferAttribute(colors, 3)
+  );
   graph.geometry.dispose();
   graph.geometry = graphGeometry;
 }
