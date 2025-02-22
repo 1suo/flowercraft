@@ -74,7 +74,7 @@ export class GeneVM {
           args: {
             id: cell.id,
             match: "0404",
-            action: "0110",
+            action: "1110",
           },
         });
         break;
@@ -84,7 +84,7 @@ export class GeneVM {
           args: {
             id: cell.id,
             match: "0404",
-            action: "0110",
+            action: "0100",
           },
         });
         break;
@@ -103,7 +103,7 @@ export class GeneVM {
           type: "applyProceduralRule",
           args: {
             id: cell.id,
-            match: "0414",
+            match: "5900",
             action: "0111",
           },
         });

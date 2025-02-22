@@ -178,10 +178,10 @@ export class Cell {
 
     daughter.chemicals = {};
     for (let key in this.chemicals) {
-      const treshold = Math.random() > 0.4;
-      let amount = this.chemicals[key] * 0.2;
-      daughter.chemicals[key] = treshold ? amount : Math.random();
-      this.chemicals[key] -= daughter.chemicals[key];
+      const treshold = Math.random() > 0.8;
+      let amount = this.chemicals[key] * 0.5;
+      daughter.chemicals[key] = treshold ? amount :  Math.random() ;
+      this.chemicals[key] -= amount
     }
 
     return daughter;
