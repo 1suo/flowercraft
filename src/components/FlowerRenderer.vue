@@ -1,66 +1,193 @@
 <template>
   <div ref="rendererContainer" class="w-full h-full"></div>
+  <div class="btn" @click="grow">
+    grow
+    <div class="badge">{{ flower.age }}</div>
+  </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, onMounted, watch } from "vue";
 import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import * as d3 from "d3-force-3d";
+import { Hypergraph } from "../flower/hypergraph.js";
+import { Flower } from "../flower/flower.js";
 
 const props = defineProps({
-  flower: Object,
+  flower: Flower,
   bg: String,
   transparent: Boolean,
 });
 
 const rendererContainer = ref(null);
+const flower = ref(props.flower);
+const graphData = ref(flower.value.getGraphData());
+
+let scene, camera, controls, renderer, mesh, graph;
+let THROTTLE = 0;
 
 onMounted(() => {
-  const renderer = new THREE.WebGLRenderer( { alpha: true } );
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: props.transparent });
+  renderer.setPixelRatio(window.devicePixelRatio);
   rendererContainer.value.appendChild(renderer.domElement);
   renderer.setSize(
     rendererContainer.value.clientWidth,
     rendererContainer.value.clientHeight
   );
 
-  const scene = new THREE.Scene();
-  scene.background = props.bg
-    ? new THREE.Color(props.bg)
-    : new THREE.Color(0x999900);
-  if (props.transparent) {
-    scene.background = null;
-    renderer.setClearColor(0x000000, 0);
-  }
-  const camera = new THREE.PerspectiveCamera(
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(
     75,
-    renderer.domElement.clientWidth / renderer.domElement.clientHeight,
+    rendererContainer.value.clientWidth / rendererContainer.value.clientHeight,
     0.1,
-    1000
+    10000
   );
-  camera.position.x = 0;
-  camera.position.y = 10;
-  camera.position.z = 0;
+  camera.position.set(0, 300, 300);
   camera.lookAt(0, 0, 0);
 
-  const animate = function () {
-    requestAnimationFrame(animate);
-    renderer.render(scene, camera);
-  };
+  controls = new OrbitControls(camera, renderer.domElement);
 
   const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
   scene.add(ambientLight);
 
-  const testGeometry = new THREE.BoxGeometry(1, 1, 1);
-  const testMaterial = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
-  const testCube = new THREE.Mesh(testGeometry, testMaterial);
-  scene.add(testCube);
+  let simulation = d3
+    .forceSimulation(graphData.value.nodes)
+    .numDimensions(3)
+    .force("charge", d3.forceManyBody().strength(-50))
+    .force(
+      "link",
+      d3
+        .forceLink(graphData.value.links)
+        .id((d) => d.id)
+        .distance(50)
+    )
+    .force("center", d3.forceCenter(0, 0, 0))
+    .on("tick", ticked);
 
-  const flowerGeometry = new THREE.BufferGeometry();
-  const flowerMaterial = new THREE.MeshBasicMaterial({ color: 0xff0000 });
-  const flowerMesh = new THREE.Mesh(flowerGeometry, flowerMaterial);
-  scene.add(flowerMesh);
+  watch(
+    graphData,
+    (newGraphData) => {
+      // Update simulation: reset nodes and links
+      simulation.nodes(newGraphData.nodes);
+      simulation.force("link").links(newGraphData.links);
+      simulation.alpha(1).restart();
+    },
+    { deep: true }
+  );
 
+  createMesh();
   animate();
 });
-</script>
 
-<style scoped></style>
+function createMesh() {
+  const geometry = new THREE.BufferGeometry();
+  const material = new THREE.MeshPhongMaterial({
+    side: THREE.DoubleSide,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.5,
+  });
+  mesh = new THREE.Mesh(geometry, material);
+  scene.add(mesh);
+
+  const graphGeometry = new THREE.BufferGeometry();
+  const graphMaterial = new THREE.MeshBasicMaterial({
+    wireframe: true,
+    vertexColors: true,
+  });
+  graph = new THREE.Mesh(graphGeometry, graphMaterial);
+  scene.add(graph);
+
+  updateMesh();
+}
+
+function grow(){
+  flower.value.grow();
+  graphData.value = flower.value.getGraphData();
+  updateMesh();
+}
+
+function updateMesh() {
+  if (!mesh) return;
+  const { nodes, links, indices } = graphData.value;
+
+  const colors = [];
+  const _color = new THREE.Color();
+  const normals = [];
+
+  // Convert nodes to a flat vertex position array
+  const vertices = new Float32Array(nodes.length * 3);
+  const nodeIndexMap = new Map();
+  nodes.forEach((node, i) => {
+    nodeIndexMap.set(node.id, i);
+    vertices[i * 3] = node.x || Math.random() * 100 - 50;
+    vertices[i * 3 + 1] = node.y || Math.random() * 100 - 50;
+    vertices[i * 3 + 2] = node.z || 0;
+
+    const r = Math.random();
+    const g = Math.random();
+    const b = Math.random();
+
+    _color.setRGB(r, g, b, THREE.SRGBColorSpace);
+    colors.push(_color.r, _color.g, _color.b);
+    normals.push(0, 0, 1);
+  });
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setIndex(indices);
+  mesh.geometry.dispose();
+  mesh.geometry = geometry;
+
+  // Convert links to indexed triangles
+  const lines = [];
+  links.forEach(({ source, target }) => {
+    const i1 = nodeIndexMap.get(source);
+    const i2 = nodeIndexMap.get(target);
+    if (i1 !== undefined && i2 !== undefined) {
+      lines.push(i1, i2, i1); // Forms degenerate triangles for now
+    }
+  });
+
+  const graphGeometry = new THREE.BufferGeometry();
+  graphGeometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(vertices, 3)
+  );
+  graphGeometry.setIndex(lines);
+  graphGeometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  graph.geometry.dispose();
+  graph.geometry = graphGeometry;
+}
+
+function ticked() {
+  const positions = mesh.geometry.attributes.position.array;
+  const graphPositions = graph.geometry.attributes.position.array;
+
+  graphData.value.nodes.forEach((node, i) => {
+    const index = i * 3;
+    positions[index] = node.x;
+    positions[index + 1] = node.y;
+    positions[index + 2] = node.z || 0;
+    graphPositions[index] = node.x;
+    graphPositions[index + 1] = node.y;
+    graphPositions[index + 2] = node.z || 0;
+  });
+
+  mesh.geometry.attributes.position.needsUpdate = true;
+  graph.geometry.attributes.position.needsUpdate = true;
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+function range(n) {
+  return Array.from({ length: n }, (_, i) => i + 1);
+}
+</script>

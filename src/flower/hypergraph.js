@@ -201,11 +201,11 @@ export class Hypergraph {
             uniqueEdges.push([a, b]);
           }
 
-	  if (uniqueEdges.length > 0) {
+          if (uniqueEdges.length > 0) {
             selectedHyperedges.push(uniqueEdges);
           }
         }
-	console.log("selectedHyperedges", selectedHyperedges);
+        console.log("selectedHyperedges", selectedHyperedges);
         return selectedHyperedges;
       },
 
@@ -222,12 +222,7 @@ export class Hypergraph {
   ];
 
   constructor() {
-    this.edges = new Set([
-      [1, 2, 3],
-      [1, 3, 4],
-      [1, 4, 5],
-      [1, 5, 2],
-    ]);
+    this.edges = new Set([[0, 1]]);
   }
 
   // Ensures edges are stored in sorted, unique sets
@@ -237,6 +232,97 @@ export class Hypergraph {
 
   getAllVertices() {
     return [...this.edges].flatMap((edge) => [...edge]);
+  }
+
+  extendVertex(vertex) {
+    const newVertex = Math.max(...this.getAllVertices()) + 1;
+    this.edges.add([vertex, newVertex]);
+    return { added: [newVertex] };
+  }
+
+  extendVertexToTriangle(vertex) {
+    const newVertex1 = Math.max(...this.getAllVertices()) + 1;
+    const newVertex2 = Math.max(...this.getAllVertices()) + 2;
+
+    this.edges.add([vertex, newVertex1, newVertex2]);
+    return { added: [newVertex1, newVertex2] };
+  }
+
+  growVertexFromOpenEdge(vertex) {
+    const connectedEdges = [...this.edges].filter((edge) =>
+      edge.includes(vertex)
+    );
+    const uniquePairs = new Set();
+
+    // Collect unique 2-element edges
+    for (const edge of connectedEdges) {
+      for (let i = 0; i < edge.length; i++) {
+        for (let j = i + 1; j < edge.length; j++) {
+          uniquePairs.add(JSON.stringify([edge[i], edge[j]].sort()));
+        }
+      }
+    }
+
+    // If only two unique pairs, perform the split
+    if (uniquePairs.size === 2) {
+      const newVertex = Math.max(...this.getAllVertices()) + 1;
+
+      for (const edge of connectedEdges) {
+        this.edges.delete(edge);
+        this.edges.add([...edge, newVertex]); // Extend hyperedges
+      }
+      return { added: [newVertex] };
+    }
+
+    return {};
+  }
+
+  removeVertex(vertex) {
+    const removedVertices = new Set([vertex]); // Start with the initial vertex
+
+    // Remove the vertex from edges
+    this.edges = new Set(
+      [...this.edges]
+        .map((edge) => edge.filter((v) => v !== vertex)) // Remove occurrences
+        .filter((edge) => edge.length > 1) // Remove single-vertex edges
+    );
+
+    // Find all connected vertices starting from vertex 0
+    const connectedVertices = this.getConnectedVertices(0);
+
+    // Get all vertices in the graph
+    const allVertices = new Set([...this.edges].flat());
+
+    // Find and remove loose vertices
+    for (const v of allVertices) {
+      if (!connectedVertices.has(v)) {
+        removedVertices.add(v);
+        this.edges = new Set(
+          [...this.edges].filter((edge) => !edge.includes(v))
+        );
+      }
+    }
+
+    return { removed: Array.from(removedVertices) };
+  }
+
+  getConnectedVertices(startVertex) {
+    const visited = new Set();
+    const stack = [startVertex];
+
+    while (stack.length > 0) {
+      const vertex = stack.pop();
+      if (!visited.has(vertex)) {
+        visited.add(vertex);
+        for (const edge of this.edges) {
+          if (edge.includes(vertex)) {
+            stack.push(...edge.filter((v) => !visited.has(v)));
+          }
+        }
+      }
+    }
+
+    return visited;
   }
 
   applyRule(ruleIndex) {
@@ -259,6 +345,10 @@ export class Hypergraph {
 
     // Step 2: Create the nodes array and an ID-to-index map
     const nodes = Array.from(uniqueNodeIds).map((id) => ({ id }));
+    //Add fx fy fz =0 to node 0
+    nodes[0].fx = 0;
+    nodes[0].fy = 0;
+    nodes[0].fz = 0;
     const nodeIdToIndex = new Map(nodes.map((node, index) => [node.id, index]));
 
     // Step 3: Generate both links and indices

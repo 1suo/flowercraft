@@ -1,11 +1,14 @@
 <template>
   <div class="w-full overflow-hidden mb-2">
     <Stats class="hidden" />
-    FLOWER: {{ activeFlower }}
   </div>
   <div class="w-full h-1/2 rounded-2xl border border-green-400">
-    <TestRenderer
-      ref="testRenderer"
+    <!-- <TestRenderer ref="testRenderer" /> -->
+    <FlowerRenderer
+      ref="mainFlowerRenderer"
+      :flower="activeFlower"
+      :bg="'#000000'"
+      :transparent="true"
     />
   </div>
   <div
@@ -43,7 +46,6 @@
           :key="index"
         >
           <FlowerRenderer
-            ref="mainFlowerRenderer"
             :flower="activeFlower"
             :bg="'#000000'"
             :transparent="true"
@@ -57,7 +59,6 @@
 
 <script setup>
 import FlowerRenderer from "./FlowerRenderer.vue";
-
 import TestRenderer from "./TestRenderer.vue";
 import Stats from "./Stats.vue";
 import { ref, onMounted } from "vue";
@@ -68,10 +69,9 @@ const mainFlowerRenderer = ref(null);
 const testRenderer = ref(null);
 
 const flowerStore = useFlowerStore();
-const activeFlower = ref(flowerStore.flowers);
-const graph = ref(null);
+flowerStore.createFlower(flowerStore.generateGenotype());
+const activeFlower = ref(flowerStore.activeFlower);
 
 onMounted(() => {
-flowerStore.createFlower(flowerStore.generateGenotype());
-})
+});
 </script>

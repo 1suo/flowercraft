@@ -24,14 +24,19 @@ export const useFlowerStore = defineStore("flower", () => {
   };
 
   const activeFlower = computed(() => {
-    return flowers.value[0] || { dna: 'null' };
+    return flowers.value[0] || { data: 'null' };
   });
+
+  const getFlowers = () => {
+    return flowers;
+  }
 
   return {
     flowers,
     activeFlower,
     addFlower,
     createFlower,
+    getFlowers,
     mutateFlowerDNA,
     generateGenotype,
   };

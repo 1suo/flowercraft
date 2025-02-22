@@ -1,40 +1,93 @@
-import { Gene } from './gene.js';
+import { GeneVM } from "./genevm";
 
 export class Cell {
-  constructor() {
-    this.id = crypto.randomUUID();
-    this.chemicals = new Map([['auxin', 0], ['cytokinin', 0]]);
-    this.activeGenes = new Set();
-    this.hyperedges = new Map();
+  constructor(
+    id,
+    genotype,
+    position,
+    environment,
+    modifyGraph,
+    activeGeneIndex
+  ) {
+    this.id = id;
+    this.genotype = genotype;
+    this.activeGeneIndex = activeGeneIndex || 0;
+    this.chemicals = {
+      auxin: 0.0,
+      cytokinin: 0.0,
+      pigment: 0.0,
+      growth: 0.0,
+    };
+    this.metrics = {
+      age: 0,
+      organ: null,
+      growthStage: 0,
+      size: 0.0,
+    };
+    this.epigenetics = {
+      chromatinState: {},
+      methylation: null,
+    };
+    this.environment = environment || {
+      light: 1.0,
+      temperature: 25,
+    };
+    this.position = position;
+
+    this.vm = new GeneVM();
+    this.modifyGraph = modifyGraph;
   }
 
-  expressGenes(genotype) {
-    this.activeGenes.clear();
-    
-    genotype.genes.forEach(gene => {
-      if(this.evaluateGeneActivation(gene)) {
-        this.activeGenes.add(gene);
-        this.applyGeneEffects(gene);
-      }
-    });
+  // Update the list of active genes based on current cell state.
+  // For a realistic simulation, this could be based on epigenetic marks,
+  // chemical gradients, and the cell's developmental phase.
+  updateActiveGenes() {
+    // Example: filter genotype genes based on a condition function provided by each gene.
+    this.activeGeneIndices = this.genotype.genes.reduce(
+      (active, gene, index) => {
+        // Each gene may define its own isActive method.
+        if (typeof gene.isActive === "function" && gene.isActive(this)) {
+          active.push(index);
+        }
+        return active;
+      },
+      []
+    );
   }
 
-  evaluateGeneActivation(gene) {
-    switch(gene.type) {
-      case Gene.TYPES.REGULATORY:
-        return this.chemicals.get('auxin') > gene.parameters.activationThreshold;
-      case Gene.TYPES.HORMONAL:
-        return Math.random() < gene.parameters.expressionStrength;
-      default:
-        return true;
+  executeGene() {
+    if (this.activeGeneIndex >= this.genotype.genes.length) {
+      return;
+    }
+    const gene = this.genotype.genes[this.activeGeneIndex];
+    if (gene) {
+      this.vm.sequence = gene.sequence;
+      this.vm.run(this);
     }
   }
 
-  applyGeneEffects(gene) {
-    if(gene.type === Gene.TYPES.HORMONAL) {
-      const current = this.chemicals.get(gene.parameters.chemicalType) || 0;
-      this.chemicals.set(gene.parameters.chemicalType, 
-        current + gene.parameters.expressionStrength);
-    }
+  divide(newId) {
+    let daughter = new Cell(
+      newId,
+      this.genotype,
+      this.position,
+      this.environment,
+      this.modifyGraph,
+      this.activeGeneIndex + 1
+    );
+    daughter.metrics.size = this.metrics.size / 2;
+    daughter.metrics.age = 0;
+    daughter.metrics.organ = this.metrics.organ;
+    this.metrics.age = 0;
+    this.metrics.size /= 2;
+    this.activeGeneIndex += 1;
+    return daughter;
+  }
+
+  // The main update cycle for the cell.
+  update() {
+    this.metrics.age++;
+    this.executeGene();
+    // this.updateActiveGenes();
   }
 }
