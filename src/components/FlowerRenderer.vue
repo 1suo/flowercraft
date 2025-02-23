@@ -44,7 +44,7 @@ onMounted(() => {
     75,
     rendererContainer.value.clientWidth / rendererContainer.value.clientHeight,
     0.1,
-    100000
+    10000
   );
   camera.position.set(0, 300, 300);
   camera.lookAt(0, 0, 0);
@@ -126,7 +126,7 @@ function grow() {
 }
 
 function findClosestNode(node, positions) {
-  let closestNode = { x: Math.random() * 10, y: Math.random() * 10, z: Math.random() * 10 };
+  let closestNode = { x: 0, y: 0, z: 0 };
   let closestDistance = Infinity;
 
   for (let i = 0; i < positions.length; i += 3) {
@@ -145,7 +145,7 @@ function findClosestNode(node, positions) {
       closestDistance = distance;
     }
   }
-  return [closestNode.x, closestNode.y, closestNode.z];
+  return [closestNode.x + (Math.random()-0.5) * 10, closestNode.y + (Math.random()-0.5) * 10, closestNode.z + (Math.random()-0.5) * 10];
 }
 
 function updateMesh() {
