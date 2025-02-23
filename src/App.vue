@@ -73,6 +73,7 @@ onMounted(() => {});
   flex-direction: column;
   align-items: center;
   height: 100dvh;
+  background-color: #000000 !important;
 
   margin: 0 auto;
 }

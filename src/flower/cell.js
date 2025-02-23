@@ -48,7 +48,7 @@ export class Cell {
     const { pH } = this.epigenetics;
     const { light, temperature } = this.environment;
 
-    let r = 0, g = 0, b = 0;
+    let r = 0.5, g = 0.5, b = 0.5;
 
     // Anthocyanin: pH-dependent color
     if (anthocyanin > 0) {
