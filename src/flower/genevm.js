@@ -8,31 +8,34 @@ export class GeneVM {
       X: 0,
       F: false,
       P: 0,
+      L: 0,
     };
+    this.maxL = 16;
 
     this.cell = cell;
     this.sequence = "";
 
     this.getMatch = () =>
       [
-        Math.min(4, Math.floor(this.reg.R * 10) % 5),
-        Math.min(4, Math.floor(this.reg.R * 100) % 5),
-        Math.min(4, this.reg.X % 5),
-        Math.min(4, Math.floor(this.reg.X / 10) % 5),
+        Math.floor(this.reg.R * 10) % 5, // 0-4 from R
+        Math.floor(this.reg.R * 100) % 5, // 0-4 from R
+        this.reg.X % 5, // 0-4 from X
+        Math.floor(this.reg.X / 2) % 5, // 0-4 (e.g., 0-1→0, 2-3→1, 4-5→2, 6-7→3, 8-10→4)
       ].join("");
 
     this.getAction = () =>
       [
-        this.reg.F ? "1" : "0",
-        this.reg.R > 0.5 ? "1" : "0",
+        this.reg.F ? "0" : "1",
+        this.reg.R > 0.5 ? "0" : "1",
         this.reg.X % 2 ? "1" : "0",
-        this.reg.X > 10 ? "1" : "0",
+        this.reg.X > 5 ? "1" : "0",
       ].join("");
 
-    this.getEncodedCellAction = () => {
+    this.getCellAction = () => {
       return [
         this.reg.F ? "1" : "0",
-        Math.min(3, Math.floor(this.reg.R * 4)), // Encodes chemical type
+        Math.floor(this.reg.R * 10) % 6, // 0-5
+        Math.floor(this.reg.R * 100) % 3, // 0-5
       ].join("");
     };
   }
@@ -56,79 +59,97 @@ export class GeneVM {
       X: 0,
       F: false,
       P: 0,
+      L: 0,
     };
   }
-
   executeOpcode(opcode) {
-    console.log("opcode", opcode);
+    console.log("opcode", opcode, { ...this.reg });
     switch (opcode) {
-      // ─── REGISTER OPERATIONS ─────────────────────────
-      case "AA": // Move X to R
-        this.reg.R = this.reg.X;
+      case "AA": // Move X to R (scaled to 0-1)
+        this.reg.R = Math.abs(this.reg.X % 10) / 10.0; // Scale X to 0-0.9
         break;
-      case "AT": // Move R to X
-        this.reg.X = this.reg.R;
+      case "AT": // Move R to X (cast double to int)
+        this.reg.X = Math.floor(this.reg.R); // Still 0 or 1
         break;
-      case "AG": // Add X to R (bounded)
-        this.reg.R = Math.min(1.0, this.reg.R + this.reg.X);
+      case "AG": // Add scaled X to R (clamped)
+        this.reg.R = Math.min(
+          1.0,
+          this.reg.R + Math.abs(this.reg.X % 10) / 10.0
+        );
         break;
-      case "AC": // Subtract X from R (bounded)
-        this.reg.R = Math.max(0.0, this.reg.R - this.reg.X);
+      case "AC": // Subtract scaled X from R (clamped)
+        this.reg.R = Math.max(
+          0.0,
+          this.reg.R - Math.abs(this.reg.X % 10) / 10.0
+        );
+        break;
+      case "TT": // Compare R to X, set flag
+        this.reg.F = this.reg.R < this.reg.X;
+        break;
+      case "TG": // Increment X
+        this.reg.X += 1;
+        break;
+      case "TC": // Increment R (bounded)
+        this.reg.R = Math.min(1.0, this.reg.R + 0.1);
+        break;
+      case "TA": // Decrement R
+        this.reg.R = Math.max(0.0, this.reg.R - 0.1);
         break;
 
-      case "TT": // Compare R to 0.5, set flag
-        this.reg.F = this.reg.R > 0.5;
+      // ─── CONTROL FLOW ───────────────────────────────
+      case "CC": // Jump forward by X opcodes
+        if (this.reg.L < this.maxL) {
+          this.reg.P = (this.reg.P + this.reg.X * 2) % this.sequence.length;
+          this.reg.L += 1;
+        }
         break;
-      case "TG": // Bitwise shift right (scale down)
-        this.reg.R = this.reg.R / 2;
+      case "CA": // Conditional jump forward if F
+        if (this.reg.F && this.reg.L < this.maxL) {
+          this.reg.P = (this.reg.P + this.reg.X * 2) % this.sequence.length;
+          this.reg.L += 1;
+        }
+        this.reg.F = false; // Reset flag after use
         break;
-      case "TC": // Bitwise shift left (scale up)
-        this.reg.X = this.reg.X * 2;
+      case "CT": // Jump backward by X opcodes
+        if (this.reg.L < this.maxL) {
+          this.reg.P =
+            (this.reg.P - this.reg.X * 2 + this.sequence.length) %
+            this.sequence.length;
+          this.reg.L += 1;
+        }
         break;
-      case "TA": // Bitwise NOT (flip binary structure)
-        this.reg.X = ~this.reg.X;
+      case "CG": // Set P to X (direct jump)
+        if (this.reg.L < this.maxL) {
+          this.reg.P = (this.reg.X * 2) % this.sequence.length;
+          this.reg.L += 1;
+        }
         break;
 
-      // ─── ENCAPSULATED ACTIONS ────────────────────────
-      case "GG": // Modify hypergraph based on encoded match/action
+      // ─── REGISTER MANAGEMENT ────────────────────────
+      case "GC": // Read epigenetic mark by index mapped from X to X
+        this.reg.R =
+          this.cell.epigenetics[
+            Math.floor(this.reg.X) % this.cell.epigenetics.length
+          ] || 0.0;
+        break;
+      case "GT": // Zero R and X
+        this.reg.R = 0.0;
+        this.reg.X = 0;
+        break;
+
+      // ─── EXTERNAL INTERACTIONS ──────────────────────
+      case "GG": // Modify hypergraph
         this.cell.modifyGraph({
           type: "applyProceduralRule",
           args: {
             id: this.cell.id,
-            match: "0404",
-            action: "1110",
+            match: "0909",
+            action: this.getAction(),
           },
         });
-	console.log("match",this.getMatch());
-	console.log("Action",this.getAction());
-        break;
-      case "GC": // 
-        //this.reg.R = this.readGraphProperties();
-        break;
-      case "GT": // Modify cell chemicals/structure based on encoding
-        // this.modifyCell(this.getEncodedCellAction());
         break;
       case "GA": // Modify epigenetics
-        this.cell.activeGeneIndex += 1;
-        break;
-
-      // ─── CONTROL FLOW & EXECUTION MANAGEMENT ────────
-      case "CC": // Increment R (simple counter)
-        this.reg.R = (this.reg.R + 1) % 1.0;
-        break;
-      case "CA": // Conditional Jump (P = R if F is true)
-        if (this.reg.F) {
-          this.pointer = this.reg.R % this.sequence.length;
-        }
-        this.reg.F = false; // Reset flag after jump
-        break;
-      case "CT": // Move forward in sequence by R (bounded)
-        this.pointer = (this.pointer + this.reg.R) % this.sequence.length;
-        break;
-      case "CG": // Swap R and X if F is true
-        if (this.reg.F) {
-          [this.reg.R, this.reg.X] = [this.reg.X, this.reg.R];
-        }
+        this.cell.executeCellAction(this.getCellAction());
         break;
 
       default:

@@ -28,7 +28,7 @@ export class Hypergraph {
   executeAction(vertex, encodedAction) {
     if (Math.max(...this.getAllVertices()) + 1 > this.MAX_VERTICES) {
       console.log("HALT");
-return { added: [], removed: [] }; 
+      return { added: [], removed: [] };
     }
 
     let added = [];
@@ -42,7 +42,7 @@ return { added: [], removed: [] };
       removed.push(vertex);
       this.removeVertex(vertex);
       if (B && this.getVertexInfo(vertex).neighbors.length === 3) {
-        const edge = [...getVertexInfo(vertex).neighbors];
+        const edge = [...this.getVertexInfo(vertex).neighbors];
         this.edges.add(edge);
         this.updateVertexInfo(edge);
       }
@@ -52,47 +52,47 @@ return { added: [], removed: [] };
     let newVertex1 = Math.max(...this.getAllVertices()) + 1;
     added.push(newVertex1);
 
-    // 0 = 1 child, 1 = 2
     if (A) {
       let newVertex2 = newVertex1 + 1;
       added.push(newVertex2);
     }
 
-    // Connect children to open edges
     if (B) {
       let openEdges = [
         ...this.getVertexInfo(vertex).edgeTypes.entries(),
       ].filter((e) => e[1] === 1);
       openEdges = openEdges.map((e) => e[0].split("-").map((v) => parseInt(v)));
+
       if (added.length === 2 && openEdges.length === 2) {
-        const edge1 = [added[0], openEdges[0][0], vertex];
-        const edge2 = [added[1], openEdges[1][0], vertex];
+        const neighbor1 =
+          openEdges[0][0] === vertex ? openEdges[0][1] : openEdges[0][0];
+        const neighbor2 =
+          openEdges[1][0] === vertex ? openEdges[1][1] : openEdges[1][0];
+        const edge1 = [added[0], neighbor1, vertex];
+        const edge2 = [added[1], neighbor2, vertex];
         this.edges.add(edge1);
         this.edges.add(edge2);
         this.updateVertexInfo(edge1, 1);
         this.updateVertexInfo(edge2, 1);
-        // console.log("edges1", edge1, edge2);
       } else {
         for (let e of openEdges) {
-          const edge = [added[0], e.filter((v) => v !== vertex)[0], vertex];
+          const neighbor = e[0] === vertex ? e[1] : e[0];
+          const edge = [added[0], neighbor, vertex];
           this.edges.add(edge);
           this.updateVertexInfo(edge, 1);
         }
       }
     }
 
-    // Connect children to each other, or to original only
     if (C && added.length === 2) {
       const edge = [added[0], added[1], vertex];
       this.edges.add(edge);
       this.updateVertexInfo(edge, 1);
-      // console.log("edges2", edge);
     } else {
       for (let newV of added) {
         const edge = [vertex, newV];
         this.edges.add(edge);
         this.updateVertexInfo(edge, 1);
-        // console.log("edges3", edge);
       }
     }
 

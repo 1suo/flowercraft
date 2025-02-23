@@ -1,17 +1,12 @@
-import { GeneVM } from "./genevm";
+import { GeneVM } from "./genevm.js";
 
 export class Cell {
-  constructor(
-    id,
-    genotype,
-    position,
-    environment,
-    modifyGraph,
-    activeGeneIndex
-  ) {
+  constructor(id, genotype, position, environment, modifyGraph, activeGeneIndex) {
     this.id = id;
     this.genotype = genotype;
     this.activeGeneIndex = activeGeneIndex || 0;
+
+    // Chemicals with initial values (0-1 range where applicable)
     this.chemicals = {
       auxin: 1.0,
       cytokinin: 1.0,
@@ -21,18 +16,22 @@ export class Cell {
       betalain: 1.0,
       flavonol: 1.0,
       metal_ions: 1.0,
+      ATP: 1.0, // Added ATP as an energy resource
     };
+
     this.metrics = {
       age: 0,
       organ: null,
       growthStage: 0,
       size: 0.0,
     };
+
     this.epigenetics = {
       chromatinState: {},
-      methylation: null,
+      methylation: 0.0, // Initialized as a float (0-1 range)
       pH: 7.0,
     };
+
     this.environment = environment || {
       light: 1.1,
       temperature: 25,
@@ -43,125 +42,83 @@ export class Cell {
     this.modifyGraph = modifyGraph;
   }
 
+  // Calculate RGB color based on pigments and environmental factors
   getColor() {
-    // Extract pigment concentrations (default to 0 if undefined)
-    const anthocyanin = this.chemicals.anthocyanin || 0;
-    const carotenoid = this.chemicals.carotenoid || 0;
-    const chlorophyll = this.chemicals.chlorophyll || 0;
-    const betalain = this.chemicals.betalain || 0;
-    const flavonol = this.chemicals.flavonol || 0;
+    const { anthocyanin, carotenoid, chlorophyll, betalain, flavonol, metal_ions } = this.chemicals;
+    const { pH } = this.epigenetics;
+    const { light, temperature } = this.environment;
 
-    // Environmental factors
-    const pH = this.epigenetics.pH || 7.5; // Neutral by default
-    const metal = this.chemicals.metal_ions || 0; // Low by default
-    const light = this.environment.light || 1; // Normal light level
-    const temp = this.environment.temperature || 25; // Normal temp
+    let r = 0, g = 0, b = 0;
 
-    // **RGB Contribution from Pigments (0-1 range)**
-    let r = 0,
-      g = 0,
-      b = 0;
-
-    // Anthocyanin - color depends on pH & metals
+    // Anthocyanin: pH-dependent color
     if (anthocyanin > 0) {
-      if (pH < 6) {
-        // Acidic → Red
-        r += anthocyanin;
-      } else if (pH > 7.5) {
-        // Alkaline → Blue
-        b += anthocyanin;
-      } else {
-        // Neutral → Purple
-        r += anthocyanin * 0.5;
-        b += anthocyanin * 0.5;
-      }
+      if (pH < 6) r += anthocyanin;           // Red in acidic
+      else if (pH > 7.5) b += anthocyanin;    // Blue in alkaline
+      else { r += anthocyanin * 0.5; b += anthocyanin * 0.5; } // Purple in neutral
     }
 
-    // Carotenoid - produces yellow, orange, red
+    // Carotenoid: Yellow-orange
     r += carotenoid;
-    g += carotenoid * 0.6; // Carotenoid has some green component
+    g += carotenoid * 0.6;
 
-    // Betalain - similar to anthocyanin but more vivid
+    // Betalain: Vivid red-purple
     if (betalain > 0) {
       r += betalain * 0.8;
       b += betalain * 0.4;
     }
 
-    // Chlorophyll - Green influence (dominates if strong)
+    // Chlorophyll: Green dominance
     if (chlorophyll > anthocyanin + carotenoid) {
       r *= 0.5;
       b *= 0.5;
       g += chlorophyll;
     }
 
-    // Flavonol - Brightness enhancer
+    // Flavonol: Brightness boost
     const brightness = 1 + flavonol * 0.5;
     r *= brightness;
     g *= brightness;
     b *= brightness;
 
-    // **Environmental Adjustments**
-    // Metal ions deepen anthocyanin colors
-    r *= 1 + metal * 0.2;
-    b *= 1 + metal * 0.2;
-
-    // High light boosts saturation
+    // Environmental adjustments
+    r *= 1 + metal_ions * 0.2; // Metal ions deepen reds
+    b *= 1 + metal_ions * 0.2; // and blues
     const lightFactor = Math.min(1.5, 0.8 + light * 0.5);
     r *= lightFactor;
     g *= lightFactor;
     b *= lightFactor;
+    if (temperature < 10) b *= 1.2;        // Cold → blue shift
+    else if (temperature > 30) r *= 1.2;   // Hot → red shift
 
-    // Temperature shifts color balance
-    if (temp < 10) {
-      // Cold → more blue
-      b *= 1.2;
-    } else if (temp > 30) {
-      // Hot → more red
-      r *= 1.2;
-    }
-
-    // Normalize values to max 1.0
-    const maxChannel = Math.max(r, g, b, 1); // Avoid division by 0
-    r /= maxChannel;
-    g /= maxChannel;
-    b /= maxChannel;
-
-    return [r, g, b]; // Return array with 0-1 values
+    // Normalize to 0-1
+    const maxChannel = Math.max(r, g, b, 1);
+    return [r / maxChannel, g / maxChannel, b / maxChannel];
   }
 
-  // Update the list of active genes based on current cell state.
-  // For a realistic simulation, this could be based on epigenetic marks,
-  // chemical gradients, and the cell's developmental phase.
+  // Update active genes (unchanged for now, but simplified)
   updateActiveGenes() {
-    // Example: filter genotype genes based on a condition function provided by each gene.
-    this.activeGeneIndices = this.genotype.genes.reduce(
-      (active, gene, index) => {
-        // Each gene may define its own isActive method.
-        if (typeof gene.isActive === "function" && gene.isActive(this)) {
-          active.push(index);
-        }
-        return active;
-      },
-      []
-    );
+    this.activeGeneIndices = this.genotype.genes.reduce((active, gene, index) => {
+      if (typeof gene.isActive === "function" && gene.isActive(this)) {
+        active.push(index);
+      }
+      return active;
+    }, []);
   }
 
+  // Execute the current gene
   executeGene() {
-    if (this.activeGeneIndex >= this.genotype.genes.length) {
-      return;
-    }
+    if (this.activeGeneIndex >= this.genotype.genes.length) return;
     const gene = this.genotype.genes[this.activeGeneIndex];
-    if (gene) {
-      this.vm.run(gene);
-    }
+    if (gene) this.vm.run(gene);
   }
 
+  // Cell division with chemical distribution
   divide(newId) {
     this.metrics.age = 0;
     this.metrics.size /= 2;
-    this.activeGeneIndex += 1;
+    this.activeGeneIndex++;
 
-    let daughter = new Cell(
+    const daughter = new Cell(
       newId,
       this.genotype,
       this.position,
@@ -170,87 +127,111 @@ export class Cell {
       this.activeGeneIndex + 1
     );
 
-    daughter.metrics.size = this.metrics.size / 2;
+    daughter.metrics.size = this.metrics.size;
     daughter.metrics.age = 0;
     daughter.metrics.organ = this.metrics.organ;
 
     daughter.chemicals = {};
     for (let key in this.chemicals) {
-      const treshold = Math.random() > 0.8;
-      let amount = this.chemicals[key] * 0.5;
-      daughter.chemicals[key] = treshold ? amount : Math.random();
-      this.chemicals[key] -= amount;
+      const amount = this.chemicals[key] * Math.random() * 0.8;
+      daughter.chemicals[key] = amount;
+      // this.chemicals[key] -= amount;
     }
 
     return daughter;
   }
 
+  // Execute cell action based on encodedAction (2-bit string from getEncodedCellAction)
   executeCellAction(encodedAction) {
-    let A = parseInt(encodedAction[0]); // Target
-    let B = parseInt(encodedAction[1]); // Action
+    const A = parseInt(encodedAction[0]); // Amount (0-1 mapped to - 0.5 )
+    const B = parseInt(encodedAction[1]); // Target (0-3)
 
-    let target;
-    
-    // Map target type
-    switch (A) {
-        case 1: target = "chemicals.auxin"; break;
-        case 2: target = "epigenetics.methylation"; break;
-        case 3: target = "metrics.growthStage"; break;
-        case 4: target = "metrics.organ"; break;
-        case 5: target = "cellDivision"; break;
-        case 6: target = "apoptosis"; break;
-        case 7: target = "chemicals.chlorophyll"; break;
-        case 8: target = "chemicals.betalain"; break;
-        case 9: target = "chemicals.metal_ions"; break;
+    // Map target based on B (chemical or action)
+    const targets = [
+      "chemicals.auxin",
+      "chemicals.chlorophyll",
+      "chemicals.betalain",
+      "chemicals.metal_ions"
+    ];
+    const target = B <= 3 ? targets[B] : null;
+
+    if (!target && B > 3) {
+      // Special actions for B > 3
+      // if (B === 8 && A) this.divide(Math.max(...this.getAllVertices()) + 1);
+      // if (B === 9 && A) this.apoptosis(); // Define apoptosis below
+      return B === 8 || B === 9;
     }
 
     if (!target) return false;
 
-    let interaction = interactionMap[target.split(".")[1]];
-    if (!interaction) return false;
+    const interaction = Cell.interactionMap[target.split(".")[1]];
+    if (!interaction || (interaction.requires && this.chemicals[interaction.requires] <= 0)) {
+      return false;
+    }
 
-    let required = interaction.requires;
-    let effect = interaction.effect;
-
-    // Check if required resource is available
-    if (required && this.chemicals[required] <= 0) return false;
-
-    // Apply action
-    switch (B) {
-        case 1: this.chemicals[target] += effect; break;
-        case 2: this.chemicals[target] = Math.max(0, this[target] - effect); break;
-        case 3: this.chemicals[target] = 1.0; break;
-        case 4: this.blockResource(target); break;
-        case 5: this.chemicals[target] = "leaf"; break; // Example differentiation
-        case 6: this.storeForLater(target); break;
-        case 7: this.signalNeighbors(target); break;
-        case 8: this.transferToNeighbor(target); break;
-        case 9: this.convertResource(target, required); break;
+    // Apply effect based on A (0 = decrease, 1 = increase)
+    const effect = interaction.effect * (A - 0.5) * Math.random() * 10;
+    if (A === 1) {
+      this.chemicals[target.split(".")[1]] = Math.min(1.0, this.chemicals[target.split(".")[1]] + effect);
+      if (interaction.requires) this.chemicals[interaction.requires] -= 0.1; // Consume resource
+    } else {
+      this.chemicals[target.split(".")[1]] = Math.max(0.0, this.chemicals[target.split(".")[1]] - effect);
     }
 
     return true;
-}
-
-
-  // The main update cycle for the cell.
-  update() {
-    this.metrics.age++;
-    this.chlorophyll *= this.environment.light;
-    // if (this.metrics.age % 10 === 0) {
-    this.executeGene();
-    // }
-    // this.updateActiveGenes();
   }
 
+  // Main update cycle
+  update() {
+    this.metrics.age++;
+    this.metrics.size += 0.01; // Gradual growth
+
+    // Chemical updates based on environment and epigenetics
+    const { light, temperature } = this.environment;
+    const { pH, methylation } = this.epigenetics;
+
+    // Photosynthesis: Light boosts chlorophyll and ATP
+    if (light > 0.5) {
+      this.chemicals.chlorophyll = Math.min(1.0, this.chemicals.chlorophyll + light * 0.002);
+      this.chemicals.ATP = Math.min(1.0, this.chemicals.ATP + light * 0.03);
+    }
+
+    // Temperature affects auxin and cytokinin
+    if (temperature > 23) {
+      this.chemicals.auxin = Math.min(1.0, this.chemicals.auxin + 0.02); // Heat boosts auxin
+      this.chemicals.cytokinin -= 0.01; // Cytokinin degrades
+    } else if (temperature < 15) {
+      this.chemicals.cytokinin = Math.min(1.0, this.chemicals.cytokinin + 0.02); // Cold boosts cytokinin
+    }
+
+    // pH influences anthocyanin and betalain
+    if (pH < 6.5) this.chemicals.anthocyanin = Math.min(1.0, this.chemicals.anthocyanin + 0.03); // Acidic
+    if (pH > 7.5) this.chemicals.betalain = Math.min(1.0, this.chemicals.betalain + 0.03);       // Alkaline
+
+    // Methylation suppresses flavonol production
+    this.chemicals.flavonol = Math.max(0.0, this.chemicals.flavonol - methylation * 0.02);
+
+    // ATP decay over time
+    this.chemicals.ATP = Math.max(0.0, this.chemicals.ATP - 0.01);
+
+    // Execute gene periodically (e.g., every 10 ticks)
+    if (this.metrics.age % 1 === 0) {
+      this.executeGene();
+    }
+  }
+
+  // Placeholder for apoptosis (cell death)
+  apoptosis() {
+    this.metrics.size = 0;
+    this.activeGeneIndex = this.genotype.genes.length; // Stop execution
+    console.log(`Cell ${this.id} underwent apoptosis`);
+  }
+
+  // Static interaction map for executeCellAction
   static interactionMap = {
-    auxin: { requires: "ATP", effect: +0.1 },
-    methylation: { requires: "cytokinin", effect: -0.1 },
-    growthStage: { requires: "auxin", effect: +1 },
-    differentiation: { requires: "hormones", effect: "organ change" },
-    cellDivision: { requires: "ATP", effect: "new cell" },
-    apoptosis: { requires: "low auxin", effect: "cell death" },
-    chlorophyll: { requires: "light", effect: +0.1 },
-    betalain: { requires: "metal ions", effect: +0.1 },
-    metalIons: { requires: "soil nutrients", effect: +0.1 },
+    auxin: { requires: "ATP", effect: 0.1 },
+    chlorophyll: { requires: "light", effect: 0.1 },
+    betalain: { requires: "metal_ions", effect: 0.1 },
+    metal_ions: { requires: "ATP", effect: 0.1 }, // Assume ATP for uptake
   };
 }
