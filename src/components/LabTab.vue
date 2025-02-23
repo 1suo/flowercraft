@@ -3,7 +3,6 @@
     <Stats class="hidden" />
   </div>
   <div class="w-full h-1/2 rounded-2xl border border-green-400">
-    <!-- <TestRenderer ref="testRenderer" /> -->
     <FlowerRenderer
       ref="mainFlowerRenderer"
       :flower="activeFlower"
@@ -22,10 +21,12 @@
     </label>
     <button
       class="btn mt-6 bg-green-900 border-green-600 border text-green-300 font-bold inline-block w-1/2 h-auto p-2 rounded-[48px]"
-      @click="population_modal.showModal()"
+      @click="newFlower"
     >
       BREED
-      <div class="badge m-1 border-0 bg-green-600">🌱 103</div>
+      <div class="badge m-1 border-0 bg-green-600">
+        🌱 103
+      </div>
     </button>
     <label class="mt-2 swap swap-flip text-4xl sm:text-lg">
       <input type="checkbox" />
@@ -72,6 +73,10 @@ const flowerStore = useFlowerStore();
 flowerStore.createFlower(flowerStore.generateGenotype());
 const activeFlower = ref(flowerStore.activeFlower);
 
-onMounted(() => {
-});
+const newFlower = () => {
+  flowerStore.createFlower(flowerStore.generateGenotype());
+  activeFlower.value = flowerStore.activeFlower;
+};
+
+onMounted(() => {});
 </script>

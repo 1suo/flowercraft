@@ -5,6 +5,7 @@ export class Hypergraph {
     for (const edge of this.edges) {
       this.updateVertexInfo(edge, 1);
     }
+    this.MAX_VERTICES = 300;
   }
 
   matchVertex(vertex, encodedCondition) {
@@ -25,6 +26,11 @@ export class Hypergraph {
   }
 
   executeAction(vertex, encodedAction) {
+    if (Math.max(...this.getAllVertices()) + 1 > this.MAX_VERTICES) {
+      console.log("HALT");
+return { added: [], removed: [] }; 
+    }
+
     let added = [];
     let removed = [];
     let A = encodedAction[0] === "1"; // Add 2 or 1 vertex

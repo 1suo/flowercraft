@@ -44,7 +44,7 @@ onMounted(() => {
     75,
     rendererContainer.value.clientWidth / rendererContainer.value.clientHeight,
     0.1,
-    10000
+    100000
   );
   camera.position.set(0, 300, 300);
   camera.lookAt(0, 0, 0);
@@ -57,13 +57,13 @@ onMounted(() => {
   let simulation = d3
     .forceSimulation(graphData.value.nodes)
     .numDimensions(3)
-    .force("charge", d3.forceManyBody().strength(-50))
+    .force("charge", d3.forceManyBody().strength(-100))
     .force(
       "link",
       d3
         .forceLink(graphData.value.links)
         .id((d) => d.id)
-        .distance(50)
+        .distance(200)
     )
     .force("center", d3.forceCenter(0, 0, 0))
     .on("tick", ticked);
@@ -82,6 +82,20 @@ onMounted(() => {
   createMesh();
   animate();
 });
+
+watch(
+  () => props.flower,
+  (newFlower, oldFlower) => {
+    console.log("Flower changed:", oldFlower, "=>", newFlower);
+    flower.value = newFlower;
+
+    if (newFlower) {
+      graphData.value = newFlower.getGraphData();
+      updateMesh();
+    }
+  },
+  { immediate: true }
+);
 
 function createMesh() {
   const geometry = new THREE.BufferGeometry();
@@ -111,23 +125,55 @@ function grow() {
   updateMesh();
 }
 
+function findClosestNode(node, positions) {
+  let closestNode = { x: Math.random() * 10, y: Math.random() * 10, z: Math.random() * 10 };
+  let closestDistance = Infinity;
+
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = positions[i] || 0;
+    const y = positions[i + 1] || 0;
+    const z = positions[i + 2] || 0;
+
+    const distance = Math.sqrt(
+      Math.pow(node[0] - x, 2) +
+        Math.pow(node[1] - y, 2) +
+        Math.pow(node[2] - z, 2)
+    );
+
+    if (distance < closestDistance) {
+      closestNode = { x, y, z };
+      closestDistance = distance;
+    }
+  }
+  return [closestNode.x, closestNode.y, closestNode.z];
+}
+
 function updateMesh() {
-  if (!mesh) return;
+  if (!mesh && !graph) return;
   const { nodes, links, indices } = graphData.value;
 
   const colors = [];
   const _color = new THREE.Color();
   const normals = [];
 
+  const positions = mesh.geometry?.attributes.position?.array || [];
+
   // Convert nodes to a flat vertex position array
   const vertices = new Float32Array(nodes.length * 3);
   const nodeIndexMap = new Map();
   nodes.forEach((node, i) => {
     nodeIndexMap.set(node.id, i);
-    vertices[i * 3] = node.x || Math.random() * 100 - 50;
-    vertices[i * 3 + 1] = node.y || Math.random() * 100 - 50;
-    vertices[i * 3 + 2] = node.z || 0;
 
+    const targetNode = graphData.value.nodes.find((n) => n.id === node.id);
+    const position = [positions[i * 3] || 0, positions[i * 3 + 1] || 0, positions[i * 3 + 2] || 0];
+    const [x, y, z] = findClosestNode(position, positions);
+    targetNode.x = x;
+    targetNode.y = y;
+    targetNode.z = z;
+
+    vertices[i * 3] = x;
+    vertices[i * 3 + 1] = y;
+    vertices[i * 3 + 2] = z;
     const cell = flower.value.cells.find((c) => c.id === node.id);
     const [r, g, b] = cell ? cell.getColor() : [0.5, 0.5, 0.5];
 
@@ -162,13 +208,18 @@ function updateMesh() {
     "position",
     new THREE.Float32BufferAttribute(vertices, 3)
   );
-  graphGeometry.setIndex(lines);
   graphGeometry.setAttribute(
     "color",
     new THREE.Float32BufferAttribute(colors, 3)
   );
+  graphGeometry.setIndex(lines);
   graph.geometry.dispose();
   graph.geometry = graphGeometry;
+
+  mesh.geometry.attributes.position.needsUpdate = true;
+  graph.geometry.attributes.position.needsUpdate = true;
+  mesh.geometry.attributes.color.needsUpdate = true;
+  graph.geometry.attributes.color.needsUpdate = true;
 }
 
 function ticked() {
@@ -193,9 +244,5 @@ function animate() {
   requestAnimationFrame(animate);
   controls.update();
   renderer.render(scene, camera);
-}
-
-function range(n) {
-  return Array.from({ length: n }, (_, i) => i + 1);
 }
 </script>

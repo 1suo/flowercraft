@@ -10,7 +10,8 @@ export class Genotype {
     const genes = [];
     for (let i = 0; i < numGenes; i++) {
       const sequence = this.randomDNASequence(
-        6 + Math.floor(Math.random() * 8)
+	// ensure even
+        6 + Math.floor(Math.random() * 4) * 2
 	, ""
       );
       genes.push(new Gene(sequence));
@@ -22,7 +23,7 @@ export class Genotype {
     const bases = ["A", "T", "G", "C"];
 
     // Ensure generated length is non-negative
-    const generatedLength = Math.max(0, length - base.length);
+    const generatedLength = Math.max(0, length - base.length) ;
 
     const generatedPart = Array.from(
       { length: generatedLength },

@@ -39,7 +39,7 @@ export class Cell {
     };
     this.position = position;
 
-    this.vm = new GeneVM();
+    this.vm = new GeneVM(this);
     this.modifyGraph = modifyGraph;
   }
 
@@ -152,8 +152,7 @@ export class Cell {
     }
     const gene = this.genotype.genes[this.activeGeneIndex];
     if (gene) {
-      this.vm.sequence = gene.sequence;
-      this.vm.run(this);
+      this.vm.run(gene);
     }
   }
 
@@ -161,7 +160,6 @@ export class Cell {
     this.metrics.age = 0;
     this.metrics.size /= 2;
     this.activeGeneIndex += 1;
-    console.log("activeGeneIndex", this.activeGeneIndex);
 
     let daughter = new Cell(
       newId,

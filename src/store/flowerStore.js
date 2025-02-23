@@ -24,7 +24,7 @@ export const useFlowerStore = defineStore("flower", () => {
   };
 
   const activeFlower = computed(() => {
-    return flowers.value[0] || { data: 'null' };
+    return flowers.value[flowers.value.length - 1];
   });
 
   const getFlowers = () => {
