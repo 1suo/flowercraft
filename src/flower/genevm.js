@@ -3,13 +3,38 @@
 // It reads a gene’s nucleotide sequence as opcodes to modify the cell.
 export class GeneVM {
   constructor(cell) {
-    this.R = 0.0;
-    this.X = 0;
-    this.F = false;
-    this.P = 0;
+    this.reg = {
+      R: 0.0,
+      X: 0,
+      F: false,
+      P: 0,
+    };
 
     this.cell = cell;
     this.sequence = "";
+
+    this.getMatch = () =>
+      [
+        Math.min(4, Math.floor(this.reg.R * 10) % 5),
+        Math.min(4, Math.floor(this.reg.R * 100) % 5),
+        Math.min(4, this.reg.X % 5),
+        Math.min(4, Math.floor(this.reg.X / 10) % 5),
+      ].join("");
+
+    this.getAction = () =>
+      [
+        this.reg.F ? "1" : "0",
+        this.reg.R > 0.5 ? "1" : "0",
+        this.reg.X % 2 ? "1" : "0",
+        this.reg.X > 10 ? "1" : "0",
+      ].join("");
+
+    this.getEncodedCellAction = () => {
+      return [
+        this.reg.F ? "1" : "0",
+        Math.min(3, Math.floor(this.reg.R * 4)), // Encodes chemical type
+      ].join("");
+    };
   }
 
   // Run the gene program on the given cell.
@@ -17,64 +42,55 @@ export class GeneVM {
     // Simple loop: interpret 2-letter opcodes until the end of the sequence.
     this.sequence = gene.sequence;
 
-    while (this.P < this.sequence.length) {
-      let opcode = this.sequence.substr(this.P, 2);
-      this.P += 2;
+    while (this.reg.P < this.sequence.length) {
+      let opcode = this.sequence.substr(this.reg.P, 2);
+      this.reg.P += 2;
       if (opcode.length === 2) {
         this.executeOpcode(opcode);
       } else {
         console.warn("Invalid opcode:", opcode);
       }
     }
-    this.R = 0.0;
-    this.X = 0;
-    this.F = false;
-    this.P = 0;
+    this.reg = {
+      R: 0.0,
+      X: 0,
+      F: false,
+      P: 0,
+    };
   }
 
   executeOpcode(opcode) {
+    console.log("opcode", opcode);
     switch (opcode) {
-      // ─── CHEMICAL INTERACTIONS ────────────────────────
-      case "AA":
-        this.R = this.cell.chemicals.auxin || 0;
+      // ─── REGISTER OPERATIONS ─────────────────────────
+      case "AA": // Move X to R
+        this.reg.R = this.reg.X;
         break;
-      case "AT":
-        this.cell.chemicals.auxin = Math.min(
-          1.0,
-          (this.cell.chemicals.auxin || 0) + 0.05
-        );
+      case "AT": // Move R to X
+        this.reg.X = this.reg.R;
         break;
-      case "AG":
-        this.R = this.cell.environment.light || 0;
+      case "AG": // Add X to R (bounded)
+        this.reg.R = Math.min(1.0, this.reg.R + this.reg.X);
         break;
-      case "AC": // Produce pigment based on gene expression
-        this.chemical = Object.keys(this.cell.chemicals)[
-          this.R * Object.keys(this.cell.chemicals).length
-        ];
-        this.cell.chemicals[this.chemical] =
-          (this.cell.chemicals[this.chemical] || 0) + this.R * 0.2;
+      case "AC": // Subtract X from R (bounded)
+        this.reg.R = Math.max(0.0, this.reg.R - this.reg.X);
         break;
 
-      // ─── CELL GROWTH & MORPHOLOGY ─────────────────────
-      case "TT": // Compare the register to a threshold (default 0.5)
-        this.F = this.R > 0.5;
+      case "TT": // Compare R to 0.5, set flag
+        this.reg.F = this.reg.R > 0.5;
         break;
-      case "TG": // If flag is true, increase cell size
-        if (this.F) {
-          this.cell.metrics.size *= 1.2;
-        }
+      case "TG": // Bitwise shift right (scale down)
+        this.reg.R = this.reg.R / 2;
         break;
-      case "TC": // If flag is true, increase cell activeGeneIndex
-        this.cell.activeGeneIndex -= 1;
+      case "TC": // Bitwise shift left (scale up)
+        this.reg.X = this.reg.X * 2;
         break;
-      case "TA": // Differentiate cell into a specific organ type
-        if (this.F) {
-          this.cell.metrics.organ = "petal"; // Example: specialization
-        }
+      case "TA": // Bitwise NOT (flip binary structure)
+        this.reg.X = ~this.reg.X;
         break;
 
-      // ─── HYPERGRAPH MODIFICATIONS ─────────────────────
-      case "GG":
+      // ─── ENCAPSULATED ACTIONS ────────────────────────
+      case "GG": // Modify hypergraph based on encoded match/action
         this.cell.modifyGraph({
           type: "applyProceduralRule",
           args: {
@@ -83,63 +99,36 @@ export class GeneVM {
             action: "1110",
           },
         });
+	console.log("match",this.getMatch());
+	console.log("Action",this.getAction());
         break;
-      case "GC":
-        this.cell.modifyGraph({
-          type: "applyProceduralRule",
-          args: {
-            id: this.cell.id,
-            match: "0404",
-            action: "0100",
-          },
-        });
+      case "GC": // 
+        //this.reg.R = this.readGraphProperties();
         break;
-      case "GT":
-        this.cell.modifyGraph({
-          type: "applyProceduralRule",
-          args: {
-            id: this.cell.id,
-            match: "0404",
-            action: "1100",
-          },
-        });
+      case "GT": // Modify cell chemicals/structure based on encoding
+        // this.modifyCell(this.getEncodedCellAction());
         break;
-      case "GA": // temporary disabled "removeVertex"
-        this.cell.modifyGraph({
-          type: "applyProceduralRule",
-          args: {
-            id: this.cell.id,
-            match: "5900",
-            action: "0111",
-          },
-        });
-        // this.pointer = this.sequence.length;
+      case "GA": // Modify epigenetics
+        this.cell.activeGeneIndex += 1;
         break;
 
-      // ─── CONTROL FLOW ─────────────────────────────────
-      case "CC": // Update epigenetic marker (methylation, etc.)
-        this.R += 1;
+      // ─── CONTROL FLOW & EXECUTION MANAGEMENT ────────
+      case "CC": // Increment R (simple counter)
+        this.reg.R = (this.reg.R + 1) % 1.0;
         break;
-      case "CA": // Jump to a specific gene sequence position
-        if (this.F) {
-          // this.P = this.R % this.sequence.length;
+      case "CA": // Conditional Jump (P = R if F is true)
+        if (this.reg.F) {
+          this.pointer = this.reg.R % this.sequence.length;
         }
-        this.F = false;
+        this.reg.F = false; // Reset flag after jump
         break;
-      case "CT": // Activate another gene from the genotype
-        this.cell.activeGeneIndex = this.R % this.cell.genotype.genes.length;
+      case "CT": // Move forward in sequence by R (bounded)
+        this.pointer = (this.pointer + this.reg.R) % this.sequence.length;
         break;
-      case "CG": // Shift active gene index
-        this.cell.activeGeneIndex += this.R;
-        break;
-      case "CD": // Deactivate the current gene
-        this.P = this.sequence.length;
-        break;
-      case "DC": // Loop back to the start of the gene
-        if (this.F) {
-          //this.P = 0;
+      case "CG": // Swap R and X if F is true
+        if (this.reg.F) {
+          [this.reg.R, this.reg.X] = [this.reg.X, this.reg.R];
         }
-        this.F = false;
         break;
 
       default:

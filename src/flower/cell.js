@@ -178,20 +178,79 @@ export class Cell {
     for (let key in this.chemicals) {
       const treshold = Math.random() > 0.8;
       let amount = this.chemicals[key] * 0.5;
-      daughter.chemicals[key] = treshold ? amount :  Math.random() ;
-      this.chemicals[key] -= amount
+      daughter.chemicals[key] = treshold ? amount : Math.random();
+      this.chemicals[key] -= amount;
     }
 
     return daughter;
   }
+
+  executeCellAction(encodedAction) {
+    let A = parseInt(encodedAction[0]); // Target
+    let B = parseInt(encodedAction[1]); // Action
+
+    let target;
+    
+    // Map target type
+    switch (A) {
+        case 1: target = "chemicals.auxin"; break;
+        case 2: target = "epigenetics.methylation"; break;
+        case 3: target = "metrics.growthStage"; break;
+        case 4: target = "metrics.organ"; break;
+        case 5: target = "cellDivision"; break;
+        case 6: target = "apoptosis"; break;
+        case 7: target = "chemicals.chlorophyll"; break;
+        case 8: target = "chemicals.betalain"; break;
+        case 9: target = "chemicals.metal_ions"; break;
+    }
+
+    if (!target) return false;
+
+    let interaction = interactionMap[target.split(".")[1]];
+    if (!interaction) return false;
+
+    let required = interaction.requires;
+    let effect = interaction.effect;
+
+    // Check if required resource is available
+    if (required && this.chemicals[required] <= 0) return false;
+
+    // Apply action
+    switch (B) {
+        case 1: this.chemicals[target] += effect; break;
+        case 2: this.chemicals[target] = Math.max(0, this[target] - effect); break;
+        case 3: this.chemicals[target] = 1.0; break;
+        case 4: this.blockResource(target); break;
+        case 5: this.chemicals[target] = "leaf"; break; // Example differentiation
+        case 6: this.storeForLater(target); break;
+        case 7: this.signalNeighbors(target); break;
+        case 8: this.transferToNeighbor(target); break;
+        case 9: this.convertResource(target, required); break;
+    }
+
+    return true;
+}
+
 
   // The main update cycle for the cell.
   update() {
     this.metrics.age++;
     this.chlorophyll *= this.environment.light;
     // if (this.metrics.age % 10 === 0) {
-      this.executeGene();
+    this.executeGene();
     // }
     // this.updateActiveGenes();
   }
+
+  static interactionMap = {
+    auxin: { requires: "ATP", effect: +0.1 },
+    methylation: { requires: "cytokinin", effect: -0.1 },
+    growthStage: { requires: "auxin", effect: +1 },
+    differentiation: { requires: "hormones", effect: "organ change" },
+    cellDivision: { requires: "ATP", effect: "new cell" },
+    apoptosis: { requires: "low auxin", effect: "cell death" },
+    chlorophyll: { requires: "light", effect: +0.1 },
+    betalain: { requires: "metal ions", effect: +0.1 },
+    metalIons: { requires: "soil nutrients", effect: +0.1 },
+  };
 }
