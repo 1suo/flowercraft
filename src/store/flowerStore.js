@@ -17,6 +17,7 @@ export const useFlowerStore = defineStore("flower", () => {
   const createFlower = (genotype) => {
     const flower = new Flower(genotype);
     addFlower(flower);
+    return flower;
   };
 
   const mutateFlowerDNA = (flower) => {

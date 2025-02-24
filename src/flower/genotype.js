@@ -1,6 +1,6 @@
 export class Genotype {
   constructor() {
-    this.genes = this.generateInitialGenes(8, 8);
+    this.genes = this.generateInitialGenes(128, 0);
     // this.genes.push(...this.generateRandomGenes());
     console.log("genes", this.genes);
   }
@@ -9,23 +9,55 @@ export class Genotype {
     const numGenes = 100 + Math.floor(Math.random() * 400); // 100 to 500 genes
     const genes = [];
     for (let i = 0; i < numGenes; i++) {
-      const sequence = this.randomDNASequence(
-        6 + Math.floor(Math.random() * 4) * 2,
-        ""
-      );
-      genes.push(new Gene(sequence));
+      genes.push(new Gene(16));
     }
     return genes;
   }
 
-  randomDNASequence(length, base = "") {
+  generateInitialGenes(bands, meridians) {
+    let initialGenes = [];
+
+    // First gene: Splits initial cell into a vertical line
+    initialGenes.push(new Gene(16));
+
+    for (let i = 0; i < bands; i++) {
+      initialGenes.push(new Gene(16));
+    }
+
+    for (let i = 0; i < meridians; i++) {
+      initialGenes.push(new Gene(16));
+    }
+
+    return initialGenes;
+  }
+
+  // Mutate genes with probability rate1, each gene mutates opcodes with rate2
+  mutate(rate1 = 0.1, rate2 = 0.1) {
+    for (const i = 0; i < this.genes.length; i++ ) {
+      if (i === 0) break;
+      const gene = this.genes[i];
+      if (Math.random() < rate1) {
+        gene.mutate(rate2); // Delegate to Gene’s mutate with opcode-level rate
+      }
+    }
+    return this;
+  }
+}
+
+class Gene {
+  constructor(length, sequence = "", base = 2) {
+    this.sequence = sequence || this.randomDNASequence(length, base);
+    this.base = base;
+  }
+
+  randomDNASequence(length, base) {
     const setupOps = ["AA", "AT", "TA"];
     const adjustOps = ["AG", "AC", "TG", "TC"];
     const controlOps = ["CC", "CA", "CT", "CG"];
     const actionOps = ["GG", "GA"];
 
-    const totalLength = Math.max(base.length, length) + (length % 2);
-    const totalPairs = Math.max(0, (totalLength - base.length) / 2);
+    const totalLength = length + (length % base);
+    const totalPairs = totalLength / base;
     const usablePairs = totalPairs - 1; // Reserve 1 for final action
 
     const sequence = [];
@@ -95,36 +127,57 @@ export class Genotype {
     sequence.push(pickRandom(actionOps));
 
     // Trim to exact length
-    return base + sequence.slice(0, totalPairs).join("");
+    return  sequence.slice(0, totalPairs).join("");
 
     function pickRandom(arr) {
       return arr[Math.floor(Math.random() * arr.length)];
     }
   }
 
-  generateInitialGenes(bands, meridians) {
-    let initialGenes = [];
+  // Mutate opcodes within this gene based on a per-opcode rate
+  mutate(rate = 0.2) {
+    const opcodeCategories = {
+      setup: ["AA", "AT", "TA"],
+      adjust: ["AG", "AC", "TG", "TC"],
+      control: ["CC", "CA", "CT", "CG"],
+      action: ["GG", "GA"],
+      compare: ["TT"],
+    };
 
-    // First gene: Splits initial cell into a vertical line
-    let zygoteGene = new Gene(this.randomDNASequence(16, ""));
-    initialGenes.push(zygoteGene);
+    const getCategory = (opcode) => {
+      for (const [category, opcodes] of Object.entries(opcodeCategories)) {
+        if (opcodes.includes(opcode)) return category;
+      }
+      return null;
+    };
 
-    for (let i = 0; i < bands; i++) {
-      let geneSeq = "";
-      initialGenes.push(new Gene(this.randomDNASequence(16, geneSeq)));
+    const opcodes = this.sequence.match(/.{1,2}/g);
+    let mutated = false;
+
+    for (let i = 0; i < opcodes.length; i++) {
+      if (Math.random() < rate) {
+        const oldOpcode = opcodes[i];
+        const category = getCategory(oldOpcode);
+
+        // Skip mutation if it’s the last position and an action opcode
+        if (i === opcodes.length - 1 && category === "action") continue;
+
+        const replacements = opcodeCategories[category];
+        if (!replacements || replacements.length <= 1) continue;
+
+        let newOpcode;
+        do {
+          newOpcode =
+            replacements[Math.floor(Math.random() * replacements.length)];
+        } while (newOpcode === oldOpcode);
+
+        opcodes[i] = newOpcode;
+        mutated = true;
+      }
     }
 
-    for (let i = 0; i < meridians; i++) {
-      let geneSeq = "";
-      initialGenes.push(new Gene(this.randomDNASequence(16, geneSeq)));
+    if (mutated) {
+      this.sequence = opcodes.join("");
     }
-
-    return initialGenes;
-  }
-}
-
-class Gene {
-  constructor(sequence) {
-    this.sequence = sequence;
   }
 }

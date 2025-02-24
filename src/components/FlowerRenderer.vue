@@ -1,9 +1,9 @@
 <template>
-  <div ref="rendererContainer" class="w-full h-full"></div>
-  <div class="btn" @click="grow">
+  <div class="btn absolute text-xs min-h-6 h-2 px-2" @click="grow">
     grow
-    <div class="badge">{{ flower.age }}</div>
+    <div class="badge px-0">{{ flower.age }}</div>
   </div>
+  <div ref="rendererContainer" class="w-full h-full"></div>
 </template>
 
 <script setup>
@@ -103,7 +103,7 @@ function createMesh() {
     side: THREE.DoubleSide,
     vertexColors: true,
     transparent: true,
-    opacity: 0.5,
+    opacity: 0.6,
   });
   mesh = new THREE.Mesh(geometry, material);
   scene.add(mesh);
