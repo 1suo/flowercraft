@@ -83,6 +83,7 @@ onMounted(() => {
   );
 
   createMesh();
+  grow();
   animate();
 });
 

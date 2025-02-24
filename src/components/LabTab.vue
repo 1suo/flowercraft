@@ -76,7 +76,6 @@ const testRenderer = ref(null);
 const flowerStore = useFlowerStore();
 const genotype = ref(flowerStore.generateGenotype());
 const activeFlower = ref(flowerStore.createFlower(genotype.value));
-activeFlower.value.grow();
 
 const newFlower = () => {
   genotype.value = flowerStore.generateGenotype();
