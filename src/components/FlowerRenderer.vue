@@ -1,8 +1,11 @@
 <template>
-  <div class="btn absolute text-xs min-h-6 h-2 px-2" @click="grow">
+  <div class="btn absolute text-xs min-h-6 h-2 px-2 bottom-auto" @click="grow">
     grow
     <div class="badge px-0">{{ flower.age }}</div>
   </div>
+  <span class="absolute text-xs right-0 bottom-0">
+    {{ flower.genotype.genes[0].sequence }}
+  </span>
   <div ref="rendererContainer" class="w-full h-full"></div>
 </template>
 

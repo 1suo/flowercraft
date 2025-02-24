@@ -8,6 +8,7 @@
       :flower="activeFlower"
       :bg="'#000000'"
       :transparent="true"
+      @click="grow"
     />
   </div>
   <div
@@ -24,7 +25,9 @@
       @click="openModal"
     >
       BREED
-      <div class="badge m-1 border-0 bg-green-600">🌱 {{ population.length }}</div>
+      <div class="badge m-1 border-0 bg-green-600">
+        🌱 {{ population.length }}
+      </div>
     </button>
     <label class="mt-2 swap swap-flip text-4xl sm:text-lg">
       <input type="checkbox" />
@@ -36,21 +39,23 @@
 
   <dialog class="modal overflow-hidden" ref="population_modal">
     <div class="modal-backdrop" @click="population_modal.close()"></div>
-    <div class="modal-box overflow-visible rounded-[32px] m-1 p-1 h-auto">
-      <div class="flex flex-wrap gap-1 justify-center">
+    <div class="modal-box rounded-[32px] m-1 p-1 h-auto">
+      <div class="carousel carousel-center rounded-box pb-16">
         <div
           v-for="g in population"
-          class="size-[180px] rounded-[16px] p-0 m-0 relative"
+          class="carousel-item relative h-80 w-64 rounded-[32px] m-1"
         >
           <FlowerRenderer
-            :flower="flowerStore.createFlower(genotype.mutate(0.2, 0.2))"
+            :flower="flowerStore.createFlower(g)"
             :bg="'#000000'"
             :transparent="false"
           />
-	  <div class="btn absolute text-xs min-h-6 h-2 px-2 right-0 top-0"
-	    @click="activeFlower = flowerStore.createFlower(g)"
-	    >pick
-	  </div>
+          <div
+            class="btn absolute text-xs min-h-6 h-2 px-2 right-0 top-0"
+            @click="pick(g)"
+          >
+            pick
+          </div>
         </div>
       </div>
     </div>
@@ -70,11 +75,12 @@ const testRenderer = ref(null);
 
 const flowerStore = useFlowerStore();
 const genotype = ref(flowerStore.generateGenotype());
-const activeFlower = ref(flowerStore.createFlower(genotype));
+const activeFlower = ref(flowerStore.createFlower(genotype.value));
+activeFlower.value.grow();
 
 const newFlower = () => {
-  flowerStore.createFlower(flowerStore.generateGenotype());
-  activeFlower.value = flowerStore.activeFlower;
+  genotype.value = flowerStore.generateGenotype();
+  activeFlower.value = flowerStore.createFlower(genotype.value);
   activeFlower.value.grow();
 };
 
@@ -82,17 +88,20 @@ const population = ref([]);
 const openModal = () => {
   population.value = [];
   for (let i = 0; i < 4; i++) {
-    population.value.push(
-      genotype.value.mutate(0.2, 0.2)
-    );
+    population.value.push(genotype.value.mutate(0.4, 0.1));
   }
   population_modal.value.showModal();
 };
 
-const mutate = () => {
-  activeFlower.value = flowerStore.createFlower(
-    genotype.value.mutate(0.1, 0.1)
-  );
+const grow = () => {
+  activeFlower.value.grow();
+};
+
+const pick = (g) => {
+  genotype.value = g;
+  activeFlower.value = flowerStore.createFlower(g);
+  activeFlower.value.grow();
+  population_modal.value.close();
 };
 
 onMounted(() => {});

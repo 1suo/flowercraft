@@ -1,6 +1,6 @@
 export class Genotype {
-  constructor() {
-    this.genes = this.generateInitialGenes(128, 0);
+  constructor(genes) {
+    this.genes = genes || this.generateInitialGenes(128, 0);
     // this.genes.push(...this.generateRandomGenes());
     console.log("genes", this.genes);
   }
@@ -31,16 +31,20 @@ export class Genotype {
     return initialGenes;
   }
 
-  // Mutate genes with probability rate1, each gene mutates opcodes with rate2
-  mutate(rate1 = 0.1, rate2 = 0.1) {
-    for (const i = 0; i < this.genes.length; i++ ) {
-      if (i === 0) break;
-      const gene = this.genes[i];
+  mutate(rate1 = 0.2, rate2 = 0.2) {
+    // Create deep copy of genes array with new Gene instances
+    const newGenes = this.genes.map((gene) => new Gene(gene.sequence.length, gene.sequence, gene.base));
+
+    // Mutate the copies
+    for (const gene of newGenes) {
       if (Math.random() < rate1) {
-        gene.mutate(rate2); // Delegate to Gene’s mutate with opcode-level rate
+        const mutatedGene = gene.mutate(rate2);
+        // Replace with mutated version (even if unchanged, it’s a new instance)
+        gene.sequence = mutatedGene.sequence;
       }
     }
-    return this;
+
+    return new Genotype(newGenes);
   }
 }
 
@@ -127,7 +131,7 @@ class Gene {
     sequence.push(pickRandom(actionOps));
 
     // Trim to exact length
-    return  sequence.slice(0, totalPairs).join("");
+    return sequence.slice(0, totalPairs).join("");
 
     function pickRandom(arr) {
       return arr[Math.floor(Math.random() * arr.length)];
@@ -151,7 +155,7 @@ class Gene {
       return null;
     };
 
-    const opcodes = this.sequence.match(/.{1,2}/g);
+    const opcodes = this.sequence.match(/.{1,2}/g).slice(); // Copy array
     let mutated = false;
 
     for (let i = 0; i < opcodes.length; i++) {
@@ -179,5 +183,7 @@ class Gene {
     if (mutated) {
       this.sequence = opcodes.join("");
     }
+
+    return new Gene(mutated ? opcodes.join("") : this.sequence);
   }
 }
