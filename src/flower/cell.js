@@ -6,7 +6,6 @@ export class Cell {
     this.genotype = genotype;
     this.activeGeneIndex = activeGeneIndex || 0;
 
-    // Chemicals with initial values (0-1 range where applicable)
     this.chemicals = {
       auxin: 1.0,
       cytokinin: 1.0,
@@ -16,7 +15,7 @@ export class Cell {
       betalain: 1.0,
       flavonol: 1.0,
       metal_ions: 1.0,
-      ATP: 1.0, // Added ATP as an energy resource
+      ATP: 1.0,
     };
 
     this.metrics = {
@@ -28,7 +27,7 @@ export class Cell {
 
     this.epigenetics = {
       chromatinState: {},
-      methylation: 0.0, // Initialized as a float (0-1 range)
+      methylation: 0.0,
       pH: 7.0,
     };
 
@@ -42,60 +41,82 @@ export class Cell {
     this.modifyGraph = modifyGraph;
   }
 
-  // Calculate RGB color based on pigments and environmental factors
+  // Enhanced getColor with more chemical involvement and variability
   getColor() {
-    const { anthocyanin, carotenoid, chlorophyll, betalain, flavonol, metal_ions } = this.chemicals;
-    const { pH } = this.epigenetics;
+    const { auxin, cytokinin, anthocyanin, carotenoid, chlorophyll, betalain, flavonol, metal_ions, ATP } = this.chemicals;
+    const { pH, methylation } = this.epigenetics;
     const { light, temperature } = this.environment;
 
-    let r = 0.5, g = 0.5, b = 0.5;
+    // Start with a variable baseline (0.1-0.5 range for subtle diversity)
+    let r = 0.5
+    let g = 0.5
+    let b = 0.5
 
-    // Anthocyanin: pH-dependent color
+    // Pigment contributions with interactions
+    // Anthocyanin: pH-dependent, enhanced by metal_ions
     if (anthocyanin > 0) {
-      if (pH < 6) r += anthocyanin;           // Red in acidic
-      else if (pH > 7.5) b += anthocyanin;    // Blue in alkaline
-      else { r += anthocyanin * 0.5; b += anthocyanin * 0.5; } // Purple in neutral
+      const metalBoost = 1 + metal_ions * 0.3;
+      if (pH < 6) r += anthocyanin * metalBoost;           // Red in acidic
+      else if (pH > 7.5) b += anthocyanin * metalBoost;    // Blue in alkaline
+      else { r += anthocyanin * 0.6 * metalBoost; b += anthocyanin * 0.6 * metalBoost; } // Purple
     }
 
-    // Carotenoid: Yellow-orange
-    r += carotenoid;
-    g += carotenoid * 0.6;
+    // Carotenoid: Yellow-orange, suppressed by high cytokinin
+    const carotenoidEffect = carotenoid * (1 - cytokinin * 0.5); // Cytokinin reduces yellow
+    r += carotenoidEffect;
+    g += carotenoidEffect * 0.7;
 
-    // Betalain: Vivid red-purple
+    // Betalain: Red-purple, boosted by ATP (energy for synthesis)
     if (betalain > 0) {
-      r += betalain * 0.8;
-      b += betalain * 0.4;
+      const atpBoost = 1 + ATP * 0.2;
+      r += betalain * 0.9 * atpBoost;
+      b += betalain * 0.5 * atpBoost;
     }
 
-    // Chlorophyll: Green dominance
-    if (chlorophyll > anthocyanin + carotenoid) {
-      r *= 0.5;
-      b *= 0.5;
-      g += chlorophyll;
+    // Chlorophyll: Green, enhanced by light, suppressed by auxin
+    const chlorophyllEffect = chlorophyll * (1 - auxin * 0.4) * (1 + light * 0.3);
+    if (chlorophyllEffect > anthocyanin + carotenoid) {
+      r *= 0.6; // Tone down red/blue if green dominates
+      b *= 0.6;
     }
+    g += chlorophyllEffect;
 
-    // Flavonol: Brightness boost
-    const brightness = 1 + flavonol * 0.5;
+    // Flavonol: Brightness and subtle yellow, influenced by methylation
+    const flavonolEffect = flavonol * (1 - methylation * 0.3); // Methylation dims
+    r += flavonolEffect * 0.3; // Slight yellow tint
+    g += flavonolEffect * 0.3;
+    const brightness = 1 + flavonolEffect * 0.6;
     r *= brightness;
     g *= brightness;
     b *= brightness;
 
+    // Auxin: Subtle red boost (growth signal), temperature synergy
+    r += auxin * 0.2 * (temperature > 23 ? 1.2 : 1.0);
+
+    // Cytokinin: Subtle blue boost (cell division signal), cold synergy
+    b += cytokinin * 0.2 * (temperature < 15 ? 1.2 : 1.0);
+
+    // ATP: Energy-driven vibrancy
+    const energyFactor = 1 + ATP * 0.4;
+    r *= energyFactor;
+    g *= energyFactor;
+    b *= energyFactor;
+
     // Environmental adjustments
-    r *= 1 + metal_ions * 0.2; // Metal ions deepen reds
-    b *= 1 + metal_ions * 0.2; // and blues
     const lightFactor = Math.min(1.5, 0.8 + light * 0.5);
     r *= lightFactor;
     g *= lightFactor;
     b *= lightFactor;
-    if (temperature < 10) b *= 1.2;        // Cold → blue shift
-    else if (temperature > 30) r *= 1.2;   // Hot → red shift
+
+    if (temperature < 10) b *= 1.3;       // Cold → stronger blue
+    else if (temperature > 30) r *= 1.3;  // Hot → stronger red
 
     // Normalize to 0-1
     const maxChannel = Math.max(r, g, b, 1);
     return [r / maxChannel, g / maxChannel, b / maxChannel];
   }
 
-  // Update active genes (unchanged for now, but simplified)
+  // Unchanged methods (for brevity)
   updateActiveGenes() {
     this.activeGeneIndices = this.genotype.genes.reduce((active, gene, index) => {
       if (typeof gene.isActive === "function" && gene.isActive(this)) {
@@ -105,14 +126,12 @@ export class Cell {
     }, []);
   }
 
-  // Execute the current gene
   executeGene() {
     if (this.activeGeneIndex >= this.genotype.genes.length) return;
     const gene = this.genotype.genes[this.activeGeneIndex];
     if (gene) this.vm.run(gene);
   }
 
-  // Cell division with chemical distribution
   divide(newId) {
     this.metrics.age = 0;
     this.metrics.size /= 2;
@@ -135,18 +154,15 @@ export class Cell {
     for (let key in this.chemicals) {
       const amount = this.chemicals[key] * Math.random() * 0.8;
       daughter.chemicals[key] = amount;
-      // this.chemicals[key] -= amount;
     }
 
     return daughter;
   }
 
-  // Execute cell action based on encodedAction (2-bit string from getEncodedCellAction)
   executeCellAction(encodedAction) {
-    const A = parseInt(encodedAction[0]); // Amount (0-1 mapped to - 0.5 )
-    const B = parseInt(encodedAction[1]); // Target (0-3)
+    const A = parseInt(encodedAction[0]);
+    const B = parseInt(encodedAction[1]);
 
-    // Map target based on B (chemical or action)
     const targets = [
       "chemicals.auxin",
       "chemicals.chlorophyll",
@@ -156,9 +172,6 @@ export class Cell {
     const target = B <= 3 ? targets[B] : null;
 
     if (!target && B > 3) {
-      // Special actions for B > 3
-      // if (B === 8 && A) this.divide(Math.max(...this.getAllVertices()) + 1);
-      // if (B === 9 && A) this.apoptosis(); // Define apoptosis below
       return B === 8 || B === 9;
     }
 
@@ -169,11 +182,10 @@ export class Cell {
       return false;
     }
 
-    // Apply effect based on A (0 = decrease, 1 = increase)
     const effect = interaction.effect * (A - 0.5) * Math.random() * 10;
     if (A === 1) {
       this.chemicals[target.split(".")[1]] = Math.min(1.0, this.chemicals[target.split(".")[1]] + effect);
-      if (interaction.requires) this.chemicals[interaction.requires] -= 0.1; // Consume resource
+      if (interaction.requires) this.chemicals[interaction.requires] -= 0.1;
     } else {
       this.chemicals[target.split(".")[1]] = Math.max(0.0, this.chemicals[target.split(".")[1]] - effect);
     }
@@ -181,57 +193,46 @@ export class Cell {
     return true;
   }
 
-  // Main update cycle
   update() {
     this.metrics.age++;
-    this.metrics.size += 0.01; // Gradual growth
+    this.metrics.size += 0.01;
 
-    // Chemical updates based on environment and epigenetics
     const { light, temperature } = this.environment;
     const { pH, methylation } = this.epigenetics;
 
-    // Photosynthesis: Light boosts chlorophyll and ATP
     if (light > 0.5) {
       this.chemicals.chlorophyll = Math.min(1.0, this.chemicals.chlorophyll + light * 0.002);
       this.chemicals.ATP = Math.min(1.0, this.chemicals.ATP + light * 0.03);
     }
 
-    // Temperature affects auxin and cytokinin
     if (temperature > 23) {
-      this.chemicals.auxin = Math.min(1.0, this.chemicals.auxin + 0.02); // Heat boosts auxin
-      this.chemicals.cytokinin -= 0.01; // Cytokinin degrades
+      this.chemicals.auxin = Math.min(1.0, this.chemicals.auxin + 0.02);
+      this.chemicals.cytokinin -= 0.01;
     } else if (temperature < 15) {
-      this.chemicals.cytokinin = Math.min(1.0, this.chemicals.cytokinin + 0.02); // Cold boosts cytokinin
+      this.chemicals.cytokinin = Math.min(1.0, this.chemicals.cytokinin + 0.02);
     }
 
-    // pH influences anthocyanin and betalain
-    if (pH < 6.5) this.chemicals.anthocyanin = Math.min(1.0, this.chemicals.anthocyanin + 0.03); // Acidic
-    if (pH > 7.5) this.chemicals.betalain = Math.min(1.0, this.chemicals.betalain + 0.03);       // Alkaline
+    if (pH < 6.5) this.chemicals.anthocyanin = Math.min(1.0, this.chemicals.anthocyanin + 0.03);
+    if (pH > 7.5) this.chemicals.betalain = Math.min(1.0, this.chemicals.betalain + 0.03);
 
-    // Methylation suppresses flavonol production
     this.chemicals.flavonol = Math.max(0.0, this.chemicals.flavonol - methylation * 0.02);
-
-    // ATP decay over time
     this.chemicals.ATP = Math.max(0.0, this.chemicals.ATP - 0.01);
 
-    // Execute gene periodically (e.g., every 10 ticks)
     if (this.metrics.age % 1 === 0) {
       this.executeGene();
     }
   }
 
-  // Placeholder for apoptosis (cell death)
   apoptosis() {
     this.metrics.size = 0;
-    this.activeGeneIndex = this.genotype.genes.length; // Stop execution
+    this.activeGeneIndex = this.genotype.genes.length;
     console.log(`Cell ${this.id} underwent apoptosis`);
   }
 
-  // Static interaction map for executeCellAction
   static interactionMap = {
     auxin: { requires: "ATP", effect: 0.1 },
     chlorophyll: { requires: "light", effect: 0.1 },
     betalain: { requires: "metal_ions", effect: 0.1 },
-    metal_ions: { requires: "ATP", effect: 0.1 }, // Assume ATP for uptake
+    metal_ions: { requires: "ATP", effect: 0.1 },
   };
 }

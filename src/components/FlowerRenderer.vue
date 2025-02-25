@@ -27,7 +27,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from "vue";
+import { ref, onMounted, onUnmounted, watch } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Hypergraph } from "../flower/hypergraph.js";
@@ -116,7 +116,7 @@ onMounted(() => {
       });
       ticked(); // Update Three.js meshes
     } else if (type === "end") {
-      console.log("Simulation ended naturally");
+      stopped.value = true;
     }
   };
 
@@ -124,6 +124,17 @@ onMounted(() => {
   animate();
 
   worker.value.postMessage({ type: "tick", data: { times: 10 } });
+});
+
+onUnmounted(() => {
+  if (worker.value) {
+    worker.value.terminate();
+  }
+  if (renderer) {
+    renderer.dispose();
+    scene.clear();
+  }
+  if (controls) controls.dispose();
 });
 
 watch(

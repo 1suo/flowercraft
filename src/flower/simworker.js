@@ -19,11 +19,12 @@ self.onmessage = (event) => {
           d3
             .forceLink(links)
             .id((d) => d.id)
-            .distance(200)
+            .distance(100)
         )
         .force("center", d3.forceCenter(0, 0, 0))
+        .alphaDecay(0.01) // Slower decay (default 0.0228)
+        .alphaMin(0.0001) // Stricter threshold (default 0.001)
         .on("tick", () => {
-          // Send updated node positions back to main thread
           self.postMessage({
             type: "tick",
             nodes: simulation.nodes().map((n) => ({
@@ -36,6 +37,7 @@ self.onmessage = (event) => {
         })
         .on("end", () => {
           self.postMessage({ type: "end" });
+          console.log("Simulation ended naturally", simulation.alpha);
         });
       break;
 
@@ -50,7 +52,7 @@ self.onmessage = (event) => {
       break;
 
     case "restart":
-      simulation.alpha(1).restart();
+      simulation.restart();
       break;
 
     case "tick":
