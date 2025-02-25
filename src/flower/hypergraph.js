@@ -5,7 +5,7 @@ export class Hypergraph {
     for (const edge of this.edges) {
       this.updateVertexInfo(edge, 1);
     }
-    this.MAX_VERTICES = 300;
+    this.MAX_VERTICES = 500;
   }
 
   matchVertex(vertex, encodedCondition) {
