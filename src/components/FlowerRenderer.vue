@@ -8,17 +8,17 @@
   </div>
   <div
     class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto right-0 mr-4 mt-4"
-    @click="stop"
+    @click="stopSimulation"
     v-if="!stopped"
   >
-  stop
+    stop
   </div>
   <div
     class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto right-0 mr-4 mt-4"
-    @click="simulation.restart"
+    @click="restartSimulation"
     v-else
   >
-  run
+    run
   </div>
   <span class="absolute text-xs right-0 bottom-0">
     {{ flower.genotype.genes[0].sequence }}
@@ -30,7 +30,6 @@
 import { ref, onMounted, watch } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import * as d3 from "d3-force-3d";
 import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
 
@@ -43,8 +42,8 @@ const props = defineProps({
 const rendererContainer = ref(null);
 const flower = ref(props.flower);
 const graphData = ref(flower.value.getGraphData());
-const simulation = ref();
 const stopped = ref();
+const worker = ref(null);
 
 let scene, camera, controls, renderer, mesh, graph;
 let THROTTLE = 0;
@@ -76,34 +75,55 @@ onMounted(() => {
   const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
   scene.add(ambientLight);
 
-  simulation.value = d3
-    .forceSimulation(graphData.value.nodes)
-    .numDimensions(3)
-    .force("charge", d3.forceManyBody().strength(-100))
-    .force(
-      "link",
-      d3
-        .forceLink(graphData.value.links)
-        .id((d) => d.id)
-        .distance(200)
-    )
-    .force("center", d3.forceCenter(0, 0, 0))
-    .on("tick", ticked)
-    .on("end", () => {stopped.value = true});
-
-  watch(
-    graphData,
-    (newGraphData) => {
-      // Update simulation: reset nodes and links
-      simulation.value.nodes(newGraphData.nodes);
-      simulation.value.force("link").links(newGraphData.links);
-      simulation.value.alpha(1).restart();
-    },
-    { deep: true }
+  worker.value = new Worker(
+    new URL("../flower/simworker.js", import.meta.url),
+    {
+      type: "module",
+    }
   );
+
+  // Initialize simulation in worker
+  worker.value.postMessage({
+    type: "init",
+    data: {
+      nodes: graphData.value.nodes.map((n) => ({
+        id: n.id,
+        x: n.x,
+        y: n.y,
+        z: n.z,
+      })),
+      links: graphData.value.links.map((l) => ({
+        source: l.source,
+        target: l.target,
+      })),
+    },
+  });
+
+  // Listen for updates from worker
+  worker.value.onmessage = (event) => {
+    const { type, nodes } = event.data;
+    if (type === "tick") {
+      // Update graphData nodes with worker-provided positions
+      nodes.forEach((workerNode) => {
+        const localNode = graphData.value.nodes.find(
+          (n) => n.id === workerNode.id
+        );
+        if (localNode) {
+          localNode.x = workerNode.x;
+          localNode.y = workerNode.y;
+          localNode.z = workerNode.z;
+        }
+      });
+      ticked(); // Update Three.js meshes
+    } else if (type === "end") {
+      console.log("Simulation ended naturally");
+    }
+  };
 
   createMesh();
   animate();
+
+  worker.value.postMessage({ type: "tick", data: { times: 10 } });
 });
 
 watch(
@@ -146,6 +166,23 @@ function grow() {
   flower.value.grow();
   graphData.value = flower.value.getGraphData();
   updateMesh();
+  if (worker.value) {
+    worker.value.postMessage({
+      type: "update",
+      data: {
+        nodes: graphData.value.nodes.map((n) => ({
+          id: n.id,
+          x: n.x,
+          y: n.y,
+          z: n.z,
+        })),
+        links: graphData.value.links.map((l) => ({
+          source: l.source,
+          target: l.target,
+        })),
+      },
+    });
+  }
 }
 
 function findClosestNode(node, positions) {
@@ -298,10 +335,18 @@ function ticked() {
   //camera.lookAt(center);
 }
 
-function stop() {
-  simulation.value.stop();
+function stopSimulation() {
   stopped.value = true;
+  worker.value.postMessage({ type: "stop" });
 }
+
+function restartSimulation() {
+  stopped.value = false;
+  worker.value.postMessage({ type: "restart" });
+}
+
+// Expose methods for template
+defineExpose({ stopSimulation, restartSimulation });
 
 function animate() {
   requestAnimationFrame(animate);
