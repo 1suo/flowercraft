@@ -8,15 +8,17 @@
   </div>
   <div
     class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto right-0 mr-4 mt-4"
-    @click="simulation.stop"
+    @click="stop"
+    v-if="!stopped"
   >
-    stop
+  stop
   </div>
   <div
-    class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto right-0 mr-20 mt-4"
+    class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto right-0 mr-4 mt-4"
     @click="simulation.restart"
+    v-else
   >
-    restart
+  run
   </div>
   <span class="absolute text-xs right-0 bottom-0">
     {{ flower.genotype.genes[0].sequence }}
@@ -42,6 +44,7 @@ const rendererContainer = ref(null);
 const flower = ref(props.flower);
 const graphData = ref(flower.value.getGraphData());
 const simulation = ref();
+const stopped = ref();
 
 let scene, camera, controls, renderer, mesh, graph;
 let THROTTLE = 0;
@@ -85,7 +88,8 @@ onMounted(() => {
         .distance(200)
     )
     .force("center", d3.forceCenter(0, 0, 0))
-    .on("tick", ticked);
+    .on("tick", ticked)
+    .on("end", () => {stopped.value = true});
 
   watch(
     graphData,
@@ -250,6 +254,9 @@ function updateMesh() {
 }
 
 function ticked() {
+  if (!mesh) return;
+  stopped.value = false;
+
   const positions = mesh.geometry.attributes.position.array;
   const graphPositions = graph.geometry.attributes.position.array;
 
@@ -289,6 +296,11 @@ function ticked() {
   //// Position the camera
   //camera.position.set(center.x, center.y, center.z + cameraZ);
   //camera.lookAt(center);
+}
+
+function stop() {
+  simulation.value.stop();
+  stopped.value = true;
 }
 
 function animate() {
