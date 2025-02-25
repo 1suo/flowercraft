@@ -184,6 +184,6 @@ class Gene {
       this.sequence = opcodes.join("");
     }
 
-    return new Gene(mutated ? opcodes.join("") : this.sequence);
+    return new Gene(this.sequence.length, mutated ? opcodes.join("") : this.sequence, this.base);
   }
 }

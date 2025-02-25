@@ -101,6 +101,7 @@ const pick = (g) => {
   activeFlower.value = flowerStore.createFlower(g);
   activeFlower.value.grow();
   population_modal.value.close();
+  population.value = [];
 };
 
 onMounted(() => {});
