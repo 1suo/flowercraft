@@ -1,7 +1,22 @@
 <template>
-  <div class="btn absolute text-xs min-h-6 h-2 px-2 bottom-auto" @click="grow">
+  <div
+    class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto ml-4 mt-4"
+    @click="grow"
+  >
     grow
     <div class="badge px-0">{{ flower.age }}</div>
+  </div>
+  <div
+    class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto right-0 mr-4 mt-4"
+    @click="simulation.stop"
+  >
+    stop
+  </div>
+  <div
+    class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto right-0 mr-20 mt-4"
+    @click="simulation.restart"
+  >
+    restart
   </div>
   <span class="absolute text-xs right-0 bottom-0">
     {{ flower.genotype.genes[0].sequence }}
@@ -26,6 +41,7 @@ const props = defineProps({
 const rendererContainer = ref(null);
 const flower = ref(props.flower);
 const graphData = ref(flower.value.getGraphData());
+const simulation = ref();
 
 let scene, camera, controls, renderer, mesh, graph;
 let THROTTLE = 0;
@@ -57,7 +73,7 @@ onMounted(() => {
   const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
   scene.add(ambientLight);
 
-  let simulation = d3
+  simulation.value = d3
     .forceSimulation(graphData.value.nodes)
     .numDimensions(3)
     .force("charge", d3.forceManyBody().strength(-100))
@@ -75,9 +91,9 @@ onMounted(() => {
     graphData,
     (newGraphData) => {
       // Update simulation: reset nodes and links
-      simulation.nodes(newGraphData.nodes);
-      simulation.force("link").links(newGraphData.links);
-      simulation.alpha(1).restart();
+      simulation.value.nodes(newGraphData.nodes);
+      simulation.value.force("link").links(newGraphData.links);
+      simulation.value.alpha(1).restart();
     },
     { deep: true }
   );
@@ -93,7 +109,7 @@ watch(
 
     if (newFlower) {
       graphData.value = newFlower.getGraphData();
-      grow()
+      grow();
       updateMesh();
     }
   },
