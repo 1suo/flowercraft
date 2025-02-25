@@ -3,8 +3,8 @@
     <Stats class="hidden" />
     <div class="h-full w-[220px] rounded-2xl border border-green-400">
       <FlowerRenderer
-	v-if="reservedGenotype"
-        :flower="flowerStore.createFlower(reservedGenotype)"
+	v-if="reservedFlower"
+        :flower="reservedFlower"
         :bg="'#000000'"
         :transparent="true"
       />
@@ -61,7 +61,7 @@ const flowerStore = useFlowerStore();
 const genotype = ref(flowerStore.generateGenotype());
 const activeFlower = ref(flowerStore.createFlower(genotype.value));
 const reservedGenotype = ref(genotype.value.mutate(0, 0));
-const reservedGenCopy = ref(reservedGenotype.value.mutate(0,0));
+const reservedFlower = ref(flowerStore.createFlower(JSON.parse(JSON.stringify(reservedGenotype.value))));
 const generation = ref(0);
 
 const newFlower = () => {
@@ -83,7 +83,7 @@ const restoreActiveFlower = () => {
 const pickMutated = () => {
   generation.value += 1;
   reservedGenotype.value = genotype.value.mutate(0, 0);
-  reservedGenCopy.value = reservedGenotype.value.mutate(0,0);
+  reservedFlower.value = flowerStore.createFlower(JSON.parse(JSON.stringify(reservedGenotype.value)));
 };
 
 onMounted(() => {});
