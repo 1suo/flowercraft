@@ -49,7 +49,7 @@ onMounted(() => {
     0.1,
     10000
   );
-  camera.position.set(0, 300, 300);
+  camera.position.set(0, 700, 700);
   camera.lookAt(0, 0, 0);
 
   controls = new OrbitControls(camera, renderer.domElement);
@@ -83,7 +83,6 @@ onMounted(() => {
   );
 
   createMesh();
-  grow();
   animate();
 });
 
@@ -94,6 +93,7 @@ watch(
 
     if (newFlower) {
       graphData.value = newFlower.getGraphData();
+      grow()
       updateMesh();
     }
   },
