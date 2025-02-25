@@ -1,7 +1,7 @@
 <template>
-  <div class="w-full overflow-hidden mb-0 flex gap-5 items-center">
+  <div class="w-full h-1/4 overflow-hidden mb-0 flex gap-5 items-center">
     <Stats class="hidden" />
-    <div class="size-[128px] rounded-2xl border border-green-400">
+    <div class="h-full w-[220px] rounded-2xl border border-green-400">
       <FlowerRenderer
 	v-if="reservedGenotype"
         :flower="flowerStore.createFlower(reservedGenotype)"
