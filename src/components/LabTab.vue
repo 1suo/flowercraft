@@ -10,15 +10,19 @@
       :transparent="true"
       @click="grow"
     />
+    <div class="w-full flex justify-between">
+      <button class="btn" @click="restoreActiveFlower">🌀restore</button>
+      <button class="btn" @click="pickMutated">keep🔒</button>
+    </div>
   </div>
   <div
     class="flex flex-wrap gap-5 justify-between justify-self-center self-center mb-24 overflow-hidden"
   >
     <label class="mt-2 swap swap-flip text-4xl sm:text-lg">
-      <!-- this hidden checkbox controls the state -->
       <input type="checkbox" />
-      <div class="swap-on">🌚</div>
-      <div class="swap-off">🌞</div>
+
+      <div class="swap-on" @click="newFlower">🧬</div>
+      <div class="swap-off" @click="newFlower">🧬</div>
     </label>
     <button
       class="btn mt-6 bg-green-900 border-green-600 border text-green-300 font-bold inline-block w-1/2 h-auto p-2 rounded-[48px]"
@@ -30,10 +34,10 @@
       </div>
     </button>
     <label class="mt-2 swap swap-flip text-4xl sm:text-lg">
+      <!-- this hidden checkbox controls the state -->
       <input type="checkbox" />
-
-      <div class="swap-on" @click="newFlower">🧬</div>
-      <div class="swap-off" @click="newFlower">🧬</div>
+      <div class="swap-on" @click="mutateActiveFlower">👽</div>
+      <div class="swap-off" @click="mutateActiveFlower">👽</div>
     </label>
   </div>
 
@@ -76,6 +80,7 @@ const testRenderer = ref(null);
 const flowerStore = useFlowerStore();
 const genotype = ref(flowerStore.generateGenotype());
 const activeFlower = ref(flowerStore.createFlower(genotype.value));
+const reservedGenotype = ref(genotype.value.mutate(0,0));
 
 const newFlower = () => {
   genotype.value = flowerStore.generateGenotype();
@@ -96,8 +101,31 @@ const grow = () => {
   activeFlower.value.grow();
 };
 
+const mutateActiveFlower = () => {
+  console.log("before pick", reservedGenotype.value.genes[0].sequence, genotype.value.genes[0].sequence);
+  genotype.value = genotype.value.mutate(0.4, 0.1);
+  activeFlower.value = flowerStore.createFlower(genotype.value);
+  activeFlower.value.grow();
+  console.log("before pick", reservedGenotype.value.genes[0].sequence, genotype.value.genes[0].sequence);
+};
+
+const restoreActiveFlower = () => {
+  console.log("before restoring", reservedGenotype.value.genes[0].sequence, genotype.value.genes[0].sequence);
+  genotype.value = reservedGenotype.value;
+  activeFlower.value = flowerStore.createFlower(genotype.value);
+  activeFlower.value.grow();
+  console.log("after restoring", reservedGenotype.value.genes[0].sequence, genotype.value.genes[0].sequence);
+}
+
+const pickMutated = () => {
+  console.log("before pick", reservedGenotype.value.genes[0].sequence, genotype.value.genes[0].sequence);
+  reservedGenotype.value = genotype.value.mutate(0, 0);
+  console.log("after pick", reservedGenotype.value.genes[0].sequence, genotype.value.genes[0].sequence);
+}
+
 const pick = (g) => {
   genotype.value = g;
+  reservedGenotype.value = g;
   activeFlower.value = flowerStore.createFlower(g);
   activeFlower.value.grow();
   population_modal.value.close();

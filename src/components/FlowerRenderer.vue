@@ -90,7 +90,6 @@ onMounted(() => {
 watch(
   () => props.flower,
   (newFlower, oldFlower) => {
-    console.log("Flower changed:", oldFlower, "=>", newFlower);
     flower.value = newFlower;
 
     if (newFlower) {
@@ -149,7 +148,11 @@ function findClosestNode(node, positions) {
       closestDistance = distance;
     }
   }
-  return [closestNode.x + (Math.random()-0.5) * 10, closestNode.y + (Math.random()-0.5) * 10, closestNode.z + (Math.random()-0.5) * 10];
+  return [
+    closestNode.x + (Math.random() - 0.5) * 10,
+    closestNode.y + (Math.random() - 0.5) * 10,
+    closestNode.z + (Math.random() - 0.5) * 10,
+  ];
 }
 
 function updateMesh() {
@@ -169,7 +172,11 @@ function updateMesh() {
     nodeIndexMap.set(node.id, i);
 
     const targetNode = graphData.value.nodes.find((n) => n.id === node.id);
-    const position = [positions[i * 3] || 0, positions[i * 3 + 1] || 0, positions[i * 3 + 2] || 0];
+    const position = [
+      positions[i * 3] || 0,
+      positions[i * 3 + 1] || 0,
+      positions[i * 3 + 2] || 0,
+    ];
     const [x, y, z] = findClosestNode(position, positions);
     targetNode.x = x;
     targetNode.y = y;
@@ -242,6 +249,30 @@ function ticked() {
 
   mesh.geometry.attributes.position.needsUpdate = true;
   graph.geometry.attributes.position.needsUpdate = true;
+
+  //// Calculate the bounding box of the mesh
+  //const boundingBox = new THREE.Box3().setFromObject(mesh);
+  //const center = boundingBox.getCenter(new THREE.Vector3());
+  //const size = boundingBox.getSize(new THREE.Vector3());
+
+  //// Ensure the camera's aspect ratio is set correctly (e.g., matches the renderer)
+  //const aspect = camera.aspect; // Should be set to canvas.width / canvas.height or window.innerWidth / window.innerHeight
+
+  //// Convert FOV to radians
+  //const fov = camera.fov * (Math.PI / 180);
+  //const tanFov = Math.tan(fov / 2);
+
+  //// Calculate required distances for vertical and horizontal fit
+  //const dVertical = size.y / (2 * tanFov);
+  //const dHorizontal = size.x / (2 * aspect * tanFov);
+
+  //// Use the larger distance to ensure the entire mesh fits
+  //let cameraZ = Math.max(dVertical, dHorizontal);
+  //cameraZ *= 1.5; // Zoom out multiplier for better visibility
+
+  //// Position the camera
+  //camera.position.set(center.x, center.y, center.z + cameraZ);
+  //camera.lookAt(center);
 }
 
 function animate() {

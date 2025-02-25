@@ -2,7 +2,7 @@ export class Genotype {
   constructor(genes) {
     this.genes = genes || this.generateInitialGenes(128, 0);
     // this.genes.push(...this.generateRandomGenes());
-    console.log("genes", this.genes);
+    // console.log("genes", this.genes);
   }
 
   generateRandomGenes() {

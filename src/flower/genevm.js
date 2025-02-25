@@ -63,7 +63,7 @@ export class GeneVM {
     };
   }
   executeOpcode(opcode) {
-    console.log("opcode", opcode, { ...this.reg });
+    // console.log("opcode", opcode, { ...this.reg });
     switch (opcode) {
       case "AA": // Move X to R (scaled to 0-1)
         this.reg.R = Math.abs(this.reg.X % 10) / 10.0; // Scale X to 0-0.9
