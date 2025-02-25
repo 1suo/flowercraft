@@ -16,8 +16,9 @@
     </div>
   </div>
   <div
-    class="flex flex-wrap gap-5 justify-between justify-self-center self-center mb-24 overflow-hidden"
+    class="flex flex-wrap w-full gap-4 justify-around justify-self-center self-center mb-24 overflow-hidden"
   >
+      <span class="text-xs mt-8">new</span>
     <label class="mt-2 swap swap-flip text-4xl sm:text-lg">
       <input type="checkbox" />
 
@@ -39,6 +40,7 @@
       <div class="swap-on" @click="mutateActiveFlower">👽</div>
       <div class="swap-off" @click="mutateActiveFlower">👽</div>
     </label>
+      <span class="text-xs mt-8">mut</span>
   </div>
 
   <dialog class="modal overflow-hidden" ref="population_modal">
@@ -103,7 +105,7 @@ const grow = () => {
 
 const mutateActiveFlower = () => {
   console.log("before pick", reservedGenotype.value.genes[0].sequence, genotype.value.genes[0].sequence);
-  genotype.value = genotype.value.mutate(0.4, 0.1);
+  genotype.value = reservedGenotype.value.mutate(0.4, 0.1);
   activeFlower.value = flowerStore.createFlower(genotype.value);
   activeFlower.value.grow();
   console.log("before pick", reservedGenotype.value.genes[0].sequence, genotype.value.genes[0].sequence);
