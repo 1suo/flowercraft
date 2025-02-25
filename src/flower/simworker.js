@@ -11,33 +11,40 @@ self.onmessage = (event) => {
       const { nodes, links } = data;
 
       simulation = d3
-        .forceSimulation(nodes)
-        .numDimensions(3)
-        .force("charge", d3.forceManyBody().strength(-100))
+        .forceSimulation(data.nodes)
+        .numDimensions(3) // 3D for your plant mesh
+        .force(
+          "charge",
+          d3
+            .forceManyBody()
+            .strength(-50) // Repulsion to spread petals/tissues
+            .distanceMax(100) // Limit repulsion range for local relaxation
+        )
         .force(
           "link",
           d3
-            .forceLink(links)
+            .forceLink(data.links)
             .id((d) => d.id)
-            .distance(100)
+            .distance(20) // Short distance for tissue cohesion
+            .strength(0.5) // Moderate elasticity
         )
-        .force("center", d3.forceCenter(0, 0, 0))
-        .alphaDecay(0.01) // Slower decay (default 0.0228)
-        .alphaMin(0.0001) // Stricter threshold (default 0.001)
+        .force(
+          "center",
+          d3.forceCenter(0, 0, 0).strength(0.05) // Gentle pull to origin (plant base)
+        )
+        .alpha(1) // Start with full energy
+        .alphaDecay(0.015) // Gradual cooling for smooth relaxation
+        .alphaMin(0.001) // Default threshold for "end"
         .on("tick", () => {
           self.postMessage({
             type: "tick",
-            nodes: simulation.nodes().map((n) => ({
-              id: n.id,
-              x: n.x,
-              y: n.y,
-              z: n.z,
-            })),
+            nodes: simulation
+              .nodes()
+              .map((n) => ({ id: n.id, x: n.x, y: n.y, z: n.z })),
           });
         })
         .on("end", () => {
           self.postMessage({ type: "end" });
-          console.log("Simulation ended naturally", simulation.alpha);
         });
       break;
 
