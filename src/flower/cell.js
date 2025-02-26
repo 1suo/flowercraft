@@ -101,7 +101,7 @@ export class Cell {
     const flavonolEffect = flavonol * (1 - methylation * 0.3);
     r += flavonolEffect * 0.3;
     g += flavonolEffect * 0.3;
-    const brightness = 0.8 + flavonolEffect * 0.2;
+    const brightness = 0.8 + flavonolEffect * 0.2 ;
     r *= brightness;
     g *= brightness;
     b *= brightness;
@@ -137,6 +137,13 @@ export class Cell {
     r = r / maxChannel;
     g = g / maxChannel;
     b = b / maxChannel;
+
+    const ageEffect = Math.pow(Math.min( this.metrics.age / 20 , 1 ), 2); //TODO replace with longevity 
+    const avg = ( r + g + b) / 3;
+    r -= (r-avg) * ageEffect / 2;
+    g -= (g-avg) * ageEffect / 2;
+    b -= (b-avg) * ageEffect;
+
 
     return [r, g, b, a];
   }
