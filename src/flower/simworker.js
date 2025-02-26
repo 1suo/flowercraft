@@ -21,14 +21,14 @@ self.onmessage = (event) => {
             .strength(-10)
             .distanceMax(20) // Limit repulsion range for local relaxation
         )
-        // .force(
-        //   "gravity",
-        //   d3
-        //     .forceY()
-        //     .strength(0.0005)
-        //     // .strength(d => 0.0005  (1 + d.size))
-        //     .y(1000)
-        // )
+        .force(
+          "gravity",
+          d3
+            .forceY()
+            .strength(0.0005)
+            // .strength(d => 0.0005  (1 + d.size))
+            .y(1000)
+        )
         .force(
           "link",
           d3
@@ -39,7 +39,7 @@ self.onmessage = (event) => {
         )
         .force(
           "center",
-          d3.forceCenter(0, 0, 0).strength(-0.0008).y(-100) // Gentle push from origin
+          d3.forceCenter(0, 0, 0).strength(-0.0003) // Gentle push from origin
         )
         .alpha(1) // Start with full energy
         .alphaDecay(0.015) // Gradual cooling for smooth relaxation
