@@ -67,20 +67,24 @@ onMounted(() => {
     0.1,
     10000
   );
-  camera.position.set(0, 700, 700);
+  camera.position.set(0, 100, 100);
   camera.lookAt(0, 0, 0);
 
   controls = new OrbitControls(camera, renderer.domElement);
+  controls.enablePan = false;
 
   const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
   scene.add(ambientLight);
 
   const boxsize = 20;
-  const geometry = new THREE.BoxGeometry(boxsize, boxsize, boxsize)
+  const geometry = new THREE.BoxGeometry(boxsize, boxsize, boxsize);
   const material = new THREE.MeshBasicMaterial({ color: 0x222222 });
   const box = new THREE.Mesh(geometry, material);
   box.position.y -= boxsize / 2;
-  const wirematerial = new THREE.MeshBasicMaterial({ color: 0x444444, wireframe: true });
+  const wirematerial = new THREE.MeshBasicMaterial({
+    color: 0x444444,
+    wireframe: true,
+  });
   const wirebox = new THREE.Mesh(geometry, wirematerial);
   wirebox.position.y -= boxsize / 2;
   scene.add(box);
@@ -99,7 +103,7 @@ onMounted(() => {
     data: {
       nodes: graphData.value.nodes.map((n) => ({
         id: n.id,
-        x: n.x,
+	x: n.x,
         y: n.y,
         z: n.z,
         fx: n.fx,
@@ -281,10 +285,12 @@ function updateMesh() {
       positions[i * 3 + 1] || 0,
       positions[i * 3 + 2] || 0,
     ];
+
     const [x, y, z] = findClosestNode(position, positions);
-    targetNode.x = x;
-    targetNode.y = y;
-    targetNode.z = z;
+    console.log("cn", [x, y, z]);
+    targetNode.x = x + 1;
+    targetNode.y = y + 1;
+    targetNode.z = z + 1;
 
     vertices[i * 3] = x;
     vertices[i * 3 + 1] = y;
@@ -357,6 +363,8 @@ function ticked() {
   const positions = mesh.geometry.attributes.position.array;
   const graphPositions = graph.geometry.attributes.position.array;
 
+  const box = new THREE.Box3();
+
   graphData.value.nodes.forEach((node, i) => {
     const index = i * 3;
     positions[index] = node.x;
@@ -365,10 +373,23 @@ function ticked() {
     graphPositions[index] = node.x;
     graphPositions[index + 1] = node.y;
     graphPositions[index + 2] = node.z || 0;
+
+    const point = new THREE.Vector3(
+      positions[index],
+      positions[index + 1],
+      positions[index + 2]
+    );
+    box.expandByPoint(point);
   });
 
   mesh.geometry.attributes.position.needsUpdate = true;
   graph.geometry.attributes.position.needsUpdate = true;
+
+  const center = new THREE.Vector3();
+  box.getCenter(center);
+  if (center.y) {
+    controls.target = new THREE.Vector3(0, center.y, 0);
+  }
 }
 
 function stopSimulation() {

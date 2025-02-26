@@ -1,15 +1,15 @@
 export class Genotype {
   constructor(genes) {
-    this.genes = genes || this.generateInitialGenes(256, 0);
-    // this.genes.push(...this.generateRandomGenes());
+    this.genes = genes || this.generateInitialGenes(64, 0);
+    // this.genes = this.generateRandomGenes();
     // console.log("genes", this.genes);
   }
 
   generateRandomGenes() {
-    const numGenes = 100 + Math.floor(Math.random() * 400); // 100 to 500 genes
+    const numGenes = 10 + Math.floor(Math.random() * 100); // 100 to 500 genes
     const genes = [];
     for (let i = 0; i < numGenes; i++) {
-      genes.push(new Gene(16));
+      genes.push(new Gene(Math.floor(Math.random() * 128)));
     }
     return genes;
   }
@@ -18,16 +18,11 @@ export class Genotype {
     let initialGenes = [];
 
     // First gene: Splits initial cell into a vertical line
-    initialGenes.push(new Gene(16));
+    initialGenes.push(new Gene(64));
 
     for (let i = 0; i < bands; i++) {
       initialGenes.push(new Gene(16));
     }
-
-    for (let i = 0; i < meridians; i++) {
-      initialGenes.push(new Gene(16));
-    }
-
     return initialGenes;
   }
 

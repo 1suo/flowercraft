@@ -138,7 +138,7 @@ export class Cell {
     g = g / maxChannel;
     b = b / maxChannel;
 
-    const ageEffect = Math.pow(Math.min( this.metrics.age / 20 , 1 ), 2); //TODO replace with longevity 
+    const ageEffect = Math.pow(Math.min( this.metrics.age / 15 , 1 ), 2); //TODO replace with longevity 
     const avg = ( r + g + b) / 3;
     r -= (r-avg) * ageEffect / 2;
     g -= (g-avg) * ageEffect / 2;
