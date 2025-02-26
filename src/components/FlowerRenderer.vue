@@ -153,11 +153,29 @@ watch(
 
 function createMesh() {
   const geometry = new THREE.BufferGeometry();
-  const material = new THREE.MeshPhongMaterial({
-    side: THREE.DoubleSide,
+  const material = new THREE.ShaderMaterial({
+    vertexShader: `
+      attribute float alpha;
+      varying vec3 vColor;
+      varying float vAlpha;
+     
+      void main() {
+        vColor = color;
+        vAlpha = alpha;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      varying float vAlpha;
+     
+      void main() {
+        gl_FragColor = vec4(vColor, vAlpha);
+      }
+    `,
     vertexColors: true,
     transparent: true,
-    opacity: 0.6,
+    side: THREE.DoubleSide,
   });
   mesh = new THREE.Mesh(geometry, material);
   scene.add(mesh);
@@ -230,7 +248,7 @@ function updateMesh() {
   const colors = [];
   const _color = new THREE.Color();
   const normals = [];
-
+  const alphas = [];
   const positions = mesh.geometry?.attributes.position?.array || [];
 
   // Convert nodes to a flat vertex position array
@@ -254,11 +272,13 @@ function updateMesh() {
     vertices[i * 3 + 1] = y;
     vertices[i * 3 + 2] = z;
     const cell = flower.value.cells.find((c) => c.id === node.id);
-    const [r, g, b] = cell ? cell.getColor() : [0.5, 0.5, 0.5];
+    const [r, g, b, a] = cell ? cell.getColor() : [0.5, 0.5, 0.5, 0.5];
 
     _color.setRGB(r, g, b, THREE.SRGBColorSpace);
     colors.push(_color.r, _color.g, _color.b);
     normals.push(0, 0, 1);
+
+    alphas.push(a);
   });
 
   const geometry = new THREE.BufferGeometry();
@@ -268,6 +288,7 @@ function updateMesh() {
   );
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("alpha", new THREE.Float32BufferAttribute(alphas, 1));
   geometry.setIndex(indices);
   mesh.geometry.dispose();
   mesh.geometry = geometry;
@@ -299,6 +320,7 @@ function updateMesh() {
   graph.geometry.attributes.position.needsUpdate = true;
   mesh.geometry.attributes.color.needsUpdate = true;
   graph.geometry.attributes.color.needsUpdate = true;
+  mesh.geometry.attributes.alpha.needsUpdate = true;
 }
 
 function ticked() {
@@ -320,30 +342,6 @@ function ticked() {
 
   mesh.geometry.attributes.position.needsUpdate = true;
   graph.geometry.attributes.position.needsUpdate = true;
-
-  //// Calculate the bounding box of the mesh
-  //const boundingBox = new THREE.Box3().setFromObject(mesh);
-  //const center = boundingBox.getCenter(new THREE.Vector3());
-  //const size = boundingBox.getSize(new THREE.Vector3());
-
-  //// Ensure the camera's aspect ratio is set correctly (e.g., matches the renderer)
-  //const aspect = camera.aspect; // Should be set to canvas.width / canvas.height or window.innerWidth / window.innerHeight
-
-  //// Convert FOV to radians
-  //const fov = camera.fov * (Math.PI / 180);
-  //const tanFov = Math.tan(fov / 2);
-
-  //// Calculate required distances for vertical and horizontal fit
-  //const dVertical = size.y / (2 * tanFov);
-  //const dHorizontal = size.x / (2 * aspect * tanFov);
-
-  //// Use the larger distance to ensure the entire mesh fits
-  //let cameraZ = Math.max(dVertical, dHorizontal);
-  //cameraZ *= 1.5; // Zoom out multiplier for better visibility
-
-  //// Position the camera
-  //camera.position.set(center.x, center.y, center.z + cameraZ);
-  //camera.lookAt(center);
 }
 
 function stopSimulation() {

@@ -26,7 +26,7 @@ self.onmessage = (event) => {
             .forceLink(data.links)
             .id((d) => d.id)
             .distance(20) // Short distance for tissue cohesion
-            .strength(0.5) // Moderate elasticity
+            .strength(0.8) // Moderate elasticity
         )
         .force(
           "center",

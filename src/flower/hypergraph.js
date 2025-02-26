@@ -38,13 +38,56 @@ export class Hypergraph {
     let C = encodedAction[2] === "1"; // Connect children to each other
     let D = encodedAction[3] === "1"; // Remove original
 
+    let E = encodedAction[4] === "1";
+    let F = encodedAction[5]; // Stich neighbors
+
+    let vInfo = this.getVertexInfo(vertex);
+    let openEdges = [...vInfo.edgeTypes.entries()].filter((e) => e[1] === 1);
+    openEdges = openEdges.map((e) => e[0].split("-").map((v) => parseInt(v)));
+
+    if (F === 2 && openEdges.length === 2) {
+      // Stich neighbors with hyperedge
+      console.log("F2 OL2");
+      const neighbor1 =
+        openEdges[0][0] === vertex ? openEdges[0][1] : openEdges[0][0];
+      const neighbor2 =
+        openEdges[1][0] === vertex ? openEdges[1][1] : openEdges[1][0];
+      const edge = [neighbor2, neighbor1, vertex];
+
+      this.edges.add(edge);
+      this.updateVertexInfo(edge, 1);
+
+      return { added, removed };
+    } else if (F === 1 && openEdges.length === 2) {
+      // Merge neighbors
+      console.log("F1 OL2");
+      const neighbor1 =
+        openEdges[0][0] === vertex ? openEdges[0][1] : openEdges[0][0];
+      const neighbor2 =
+        openEdges[1][0] === vertex ? openEdges[1][1] : openEdges[1][0];
+
+      this.edges.forEach((edge) => {
+        if (edge.includes(neighbor2) && !edge.includes(neighbor1)) {
+          const newEdge = edge.map((v) => (v === neighbor2 ? neighbor1 : v));
+          this.edges.delete(edge);
+          this.updateVertexInfo(edge, 0);
+          this.edges.add(newEdge);
+          this.updateVertexInfo(newEdge, 1);
+        }
+      });
+      removed.push(neighbor2);
+      this.removeVertex(neighbor2);
+
+      return { added, removed };
+    }
+
     if (D) {
       removed.push(vertex);
       this.removeVertex(vertex);
-      if (B && this.getVertexInfo(vertex).neighbors.length === 3) {
-        const edge = [...this.getVertexInfo(vertex).neighbors];
+      if (F && vInfo.neighbors.length === 3) {
+        const edge = [...vInfo.neighbors];
         this.edges.add(edge);
-        this.updateVertexInfo(edge);
+        this.updateVertexInfo(edge, 1);
       }
       return { added, removed };
     }
@@ -58,11 +101,6 @@ export class Hypergraph {
     }
 
     if (B) {
-      let openEdges = [
-        ...this.getVertexInfo(vertex).edgeTypes.entries(),
-      ].filter((e) => e[1] === 1);
-      openEdges = openEdges.map((e) => e[0].split("-").map((v) => parseInt(v)));
-
       if (added.length === 2 && openEdges.length === 2) {
         const neighbor1 =
           openEdges[0][0] === vertex ? openEdges[0][1] : openEdges[0][0];
@@ -95,6 +133,28 @@ export class Hypergraph {
         this.updateVertexInfo(edge, 1);
       }
     }
+
+    if (E) {
+      //Subdivide all connected hyperedges
+      this.edges.forEach((edge) => {
+        if (edge.includes(vertex) && Math.max(...this.getAllVertices()) + 1 > this.MAX_VERTICES) {
+          let newV = Math.max(...this.getAllVertices()) + 1;
+          added.push(newV);
+          const newEdge1 = [edge[0], edge[1], newV];
+          const newEdge2 = [edge[0], edge[2], newV];
+          const newEdge3 = [edge[2], edge[1], newV];
+          this.edges.delete(edge);
+          this.updateVertexInfo(edge, 0);
+          this.edges.add(newEdge1);
+          this.updateVertexInfo(newEdge1, 1);
+          this.edges.add(newEdge2);
+          this.updateVertexInfo(newEdge2, 1);
+          this.edges.add(newEdge3);
+          this.updateVertexInfo(newEdge3, 1);
+        }
+      });
+    }
+
 
     return { added, removed };
   }
@@ -154,46 +214,6 @@ export class Hypergraph {
 
   getAllVertices() {
     return [...this.edges].flatMap((edge) => [...edge]);
-  }
-
-  extendVertex(vertex) {
-    const newVertex = Math.max(...this.getAllVertices()) + 1;
-    this.edges.add([vertex, newVertex]);
-
-    this.updateVertexInfo([vertex, newVertex], 1);
-
-    return { added: [newVertex] };
-  }
-
-  extendVertexToTriangle(vertex) {
-    const newVertex1 = Math.max(...this.getAllVertices()) + 1;
-    const newVertex2 = Math.max(...this.getAllVertices()) + 2;
-
-    const newEdge = [vertex, newVertex1, newVertex2];
-
-    this.edges.add(newEdge);
-    this.updateVertexInfo(newEdge, 1);
-
-    return { added: [newVertex1, newVertex2] };
-  }
-
-  growVertexFromOpenEdge(vertex) {
-    const vertexInfo = this.getVertexInfo(vertex);
-
-    if (vertexInfo.neighbors.size === 2) {
-      const newVertex = Math.max(...this.getAllVertices()) + 1;
-
-      for (const edge of connectedEdges) {
-        this.edges.delete(edge);
-        this.edges.add([...edge, newVertex]);
-        this.updateVertexInfo(edge, -1);
-        this.updateVertexInfo([...edge, newVertex], 1);
-      }
-
-      return { added: [newVertex] };
-    }
-
-    return {};
   }
 
   removeVertex(vertex) {

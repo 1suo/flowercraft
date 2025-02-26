@@ -1,7 +1,14 @@
 import { GeneVM } from "./genevm.js";
 
 export class Cell {
-  constructor(id, genotype, position, environment, modifyGraph, activeGeneIndex) {
+  constructor(
+    id,
+    genotype,
+    position,
+    environment,
+    modifyGraph,
+    activeGeneIndex
+  ) {
     this.id = id;
     this.genotype = genotype;
     this.activeGeneIndex = activeGeneIndex || 0;
@@ -13,7 +20,7 @@ export class Cell {
       carotenoid: 0.5,
       chlorophyll: 0.0,
       betalain: 1.0,
-      flavonol: 1.0,
+      flavonol: 0.5,
       metal_ions: 1.0,
       ATP: 1.0,
     };
@@ -27,7 +34,7 @@ export class Cell {
 
     this.epigenetics = {
       chromatinState: {},
-      methylation: 0.0,
+      methylation: 1.0,
       pH: 7.0,
     };
 
@@ -43,87 +50,110 @@ export class Cell {
 
   // Enhanced getColor with more chemical involvement and variability
   getColor() {
-    const { auxin, cytokinin, anthocyanin, carotenoid, chlorophyll, betalain, flavonol, metal_ions, ATP } = this.chemicals;
+    const {
+      auxin,
+      cytokinin,
+      anthocyanin,
+      carotenoid,
+      chlorophyll,
+      betalain,
+      flavonol,
+      metal_ions,
+      ATP,
+    } = this.chemicals;
     const { pH, methylation } = this.epigenetics;
     const { light, temperature } = this.environment;
+    const { age } = this.metrics;
 
     // Start with a variable baseline (0.1-0.5 range for subtle diversity)
-    let r = 0.5
-    let g = 0.5
-    let b = 0.5
+    let r = 0.5;
+    let g = 0.5;
+    let b = 0.5;
+    let a = 0.5; // Initial alpha baseline
 
     // Pigment contributions with interactions
-    // Anthocyanin: pH-dependent, enhanced by metal_ions
     if (anthocyanin > 0) {
       const metalBoost = 1 + metal_ions * 0.3;
-      if (pH < 6) r += anthocyanin * metalBoost;           // Red in acidic
-      else if (pH > 7.5) b += anthocyanin * metalBoost;    // Blue in alkaline
-      else { r += anthocyanin * 0.6 * metalBoost; b += anthocyanin * 0.6 * metalBoost; } // Purple
+      if (pH < 6) r += anthocyanin * metalBoost; // Red in acidic
+      else if (pH > 7.5) b += anthocyanin * metalBoost; // Blue in alkaline
+      else {
+        r += anthocyanin * 0.6 * metalBoost;
+        b += anthocyanin * 0.6 * metalBoost;
+      } // Purple
     }
 
-    // Carotenoid: Yellow-orange, suppressed by high cytokinin
-    const carotenoidEffect = carotenoid * (1 - cytokinin * 0.5); // Cytokinin reduces yellow
+    const carotenoidEffect = carotenoid * (1 - cytokinin * 0.5);
     r += carotenoidEffect;
     g += carotenoidEffect * 0.7;
 
-    // Betalain: Red-purple, boosted by ATP (energy for synthesis)
     if (betalain > 0) {
       const atpBoost = 1 + ATP * 0.2;
       r += betalain * 0.9 * atpBoost;
       b += betalain * 0.5 * atpBoost;
     }
 
-    // Chlorophyll: Green, enhanced by light, suppressed by auxin
-    const chlorophyllEffect = chlorophyll * (1 - auxin * 0.4) * (1 + light * 0.3);
+    const chlorophyllEffect =
+      chlorophyll * (1 - auxin * 0.4) * (1 + light * 0.3);
     if (chlorophyllEffect > anthocyanin + carotenoid) {
-      r *= 0.6; // Tone down red/blue if green dominates
+      r *= 0.6;
       b *= 0.6;
     }
     g += chlorophyllEffect;
 
-    // Flavonol: Brightness and subtle yellow, influenced by methylation
-    const flavonolEffect = flavonol * (1 - methylation * 0.3); // Methylation dims
-    r += flavonolEffect * 0.3; // Slight yellow tint
+    const flavonolEffect = flavonol * (1 - methylation * 0.3);
+    r += flavonolEffect * 0.3;
     g += flavonolEffect * 0.3;
-    const brightness = 1 + flavonolEffect * 0.6;
+    const brightness = 0.8 + flavonolEffect * 0.2;
     r *= brightness;
     g *= brightness;
     b *= brightness;
 
-    // Auxin: Subtle red boost (growth signal), temperature synergy
     r += auxin * 0.2 * (temperature > 23 ? 1.2 : 1.0);
-
-    // Cytokinin: Subtle blue boost (cell division signal), cold synergy
     b += cytokinin * 0.2 * (temperature < 15 ? 1.2 : 1.0);
 
-    // ATP: Energy-driven vibrancy
     const energyFactor = 1 + ATP * 0.4;
     r *= energyFactor;
     g *= energyFactor;
     b *= energyFactor;
 
-    // Environmental adjustments
     const lightFactor = Math.min(1.5, 0.8 + light * 0.5);
     r *= lightFactor;
     g *= lightFactor;
     b *= lightFactor;
 
-    if (temperature < 10) b *= 1.3;       // Cold → stronger blue
-    else if (temperature > 30) r *= 1.3;  // Hot → stronger red
+    if (temperature < 10) b *= 1.3;
+    else if (temperature > 30) r *= 1.3;
 
-    // Normalize to 0-1
-    const maxChannel = Math.max(r, g, b, 1);
-    return [r / maxChannel, g / maxChannel, b / maxChannel];
+    // Calculate opacity (0-1 range initially)
+    // Factors: health (ATP), activity (auxin/cytokinin), age (methylation), light exposure
+    a += ATP * 0.3; // Higher energy → more opaque
+    a += (auxin + cytokinin) * 0.1; // Growth activity → more opaque
+    a *= 1 - methylation * 0.5; // Methylation (aging) → more translucent
+    a *= 0.5 + light * 0.5; // More light → more opaque (active tissue)
+
+    // Normalize RGB to 0-1
+    const maxChannel = Math.max(r, g, b, a, 1);
+    r = r / maxChannel;
+    g = g / maxChannel;
+    b = b / maxChannel;
+    a = b / maxChannel;
+
+    // Map opacity from 0-1 to 0.2-1.0
+    a = 0.4 + (a / Math.max(a, 1)) * 0.6; // Scale 0-1 to 0.2-1.0
+
+    return [r, g, b, a];
   }
-
   // Unchanged methods (for brevity)
   updateActiveGenes() {
-    this.activeGeneIndices = this.genotype.genes.reduce((active, gene, index) => {
-      if (typeof gene.isActive === "function" && gene.isActive(this)) {
-        active.push(index);
-      }
-      return active;
-    }, []);
+    this.activeGeneIndices = this.genotype.genes.reduce(
+      (active, gene, index) => {
+        if (typeof gene.isActive === "function" && gene.isActive(this)) {
+          active.push(index);
+        }
+        return active;
+      },
+      []
+    );
   }
 
   executeGene() {
@@ -167,7 +197,7 @@ export class Cell {
       "chemicals.auxin",
       "chemicals.chlorophyll",
       "chemicals.betalain",
-      "chemicals.metal_ions"
+      "chemicals.metal_ions",
     ];
     const target = B <= 3 ? targets[B] : null;
 
@@ -178,16 +208,25 @@ export class Cell {
     if (!target) return false;
 
     const interaction = Cell.interactionMap[target.split(".")[1]];
-    if (!interaction || (interaction.requires && this.chemicals[interaction.requires] <= 0)) {
+    if (
+      !interaction ||
+      (interaction.requires && this.chemicals[interaction.requires] <= 0)
+    ) {
       return false;
     }
 
     const effect = interaction.effect * (A - 0.5) * Math.random() * 10;
     if (A === 1) {
-      this.chemicals[target.split(".")[1]] = Math.min(1.0, this.chemicals[target.split(".")[1]] + effect);
+      this.chemicals[target.split(".")[1]] = Math.min(
+        1.0,
+        this.chemicals[target.split(".")[1]] + effect
+      );
       if (interaction.requires) this.chemicals[interaction.requires] -= 0.1;
     } else {
-      this.chemicals[target.split(".")[1]] = Math.max(0.0, this.chemicals[target.split(".")[1]] - effect);
+      this.chemicals[target.split(".")[1]] = Math.max(
+        0.0,
+        this.chemicals[target.split(".")[1]] - effect
+      );
     }
 
     return true;
@@ -201,7 +240,10 @@ export class Cell {
     const { pH, methylation } = this.epigenetics;
 
     if (light > 0.5) {
-      this.chemicals.chlorophyll = Math.min(1.0, this.chemicals.chlorophyll + light * 0.002);
+      this.chemicals.chlorophyll = Math.min(
+        1.0,
+        this.chemicals.chlorophyll + light * 0.002
+      );
       this.chemicals.ATP = Math.min(1.0, this.chemicals.ATP + light * 0.03);
     }
 
@@ -212,10 +254,18 @@ export class Cell {
       this.chemicals.cytokinin = Math.min(1.0, this.chemicals.cytokinin + 0.02);
     }
 
-    if (pH < 6.5) this.chemicals.anthocyanin = Math.min(1.0, this.chemicals.anthocyanin + 0.03);
-    if (pH > 7.5) this.chemicals.betalain = Math.min(1.0, this.chemicals.betalain + 0.03);
+    if (pH < 6.5)
+      this.chemicals.anthocyanin = Math.min(
+        1.0,
+        this.chemicals.anthocyanin + 0.03
+      );
+    if (pH > 7.5)
+      this.chemicals.betalain = Math.min(1.0, this.chemicals.betalain + 0.03);
 
-    this.chemicals.flavonol = Math.max(0.0, this.chemicals.flavonol - methylation * 0.02);
+    this.chemicals.flavonol = Math.max(
+      0.0,
+      this.chemicals.flavonol - methylation * 0.02
+    );
     this.chemicals.ATP = Math.max(0.0, this.chemicals.ATP - 0.01);
 
     if (this.metrics.age % 1 === 0) {
