@@ -65,9 +65,9 @@ export class Cell {
     const { light, temperature } = this.environment;
 
     // Start with a variable baseline (0.1-0.5 range for subtle diversity)
-    let r = 0.5;
-    let g = 0.5;
-    let b = 0.5;
+    let r = 0.3;
+    let g = 0.3;
+    let b = 0.3;
 
     // Pigment contributions with interactions
     if (anthocyanin > 0) {
@@ -75,8 +75,8 @@ export class Cell {
       if (pH < 6) r += anthocyanin * metalBoost; // Red in acidic
       else if (pH > 7.5) b += anthocyanin * metalBoost; // Blue in alkaline
       else {
-        r += anthocyanin * 0.6 * metalBoost;
-        b += anthocyanin * 0.6 * metalBoost;
+        r += anthocyanin * 0.3 * metalBoost;
+        b += anthocyanin * 0.3 * metalBoost;
       } // Purple
     }
 
@@ -96,7 +96,7 @@ export class Cell {
       r *= 0.6;
       b *= 0.6;
     }
-    g += chlorophyllEffect;
+    g += chlorophyllEffect * 0.5;
 
     const flavonolEffect = flavonol * (1 - methylation * 0.3);
     r += flavonolEffect * 0.3;
@@ -125,20 +125,18 @@ export class Cell {
     // Calculate opacity (0-1 range initially)
     // Factors: health (ATP), activity (auxin/cytokinin), age (methylation), light exposure
     let a = 0.5; // Initial alpha baseline
-    a += ATP * 0.3; // Higher energy → more opaque
-    a += (auxin + cytokinin) * 0.1; // Growth activity → more opaque
-    a *= 1 - methylation * 0.5; // Methylation (aging) → more translucent
+    a += ATP * 0.5; // Higher energy → more opaque
+    a += (auxin + cytokinin) * 0.5; // Growth activity → more opaque
+    a *= 1 - methylation * 0.1; // Methylation (aging) → more translucent
+    a *= 1 + this.metrics.size * 2
     a *= 0.5 + light * 0.5; // More light → more opaque (active tissue)
+    a = 0.4 + (a / Math.max(a, 1)) * 0.6; // Scale 0-1 to 0.2-1.0
 
     // Normalize RGB to 0-1
-    const maxChannel = Math.max(r, g, b, a, 1);
+    const maxChannel = Math.max(r, g, b, 1);
     r = r / maxChannel;
     g = g / maxChannel;
     b = b / maxChannel;
-    a = a / maxChannel;
-
-    // Map opacity from 0-1 to 0.2-1.0
-    a = 0.4 + (a / Math.max(a, 1)) * 0.6; // Scale 0-1 to 0.2-1.0
 
     return [r, g, b, a];
   }
@@ -184,6 +182,9 @@ export class Cell {
       const amount = this.chemicals[key] * Math.random() * 0.8;
       daughter.chemicals[key] = amount;
     }
+    
+    daughter.environment = this.environment;
+    daughter.epigenetics = this.epigenetics;
 
     return daughter;
   }

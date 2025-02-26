@@ -21,6 +21,14 @@ self.onmessage = (event) => {
             .strength(-10)
             .distanceMax(20) // Limit repulsion range for local relaxation
         )
+        // .force(
+        //   "gravity",
+        //   d3
+        //     .forceY()
+        //     .strength(0.0005)
+        //     // .strength(d => 0.0005  (1 + d.size))
+        //     .y(1000)
+        // )
         .force(
           "link",
           d3
@@ -29,10 +37,10 @@ self.onmessage = (event) => {
             .distance(10) // Short distance for tissue cohesion
             .strength(0.5) // Moderate elasticity
         )
-        // .force(
-        //   "center",
-        //   d3.forceCenter(0, 0, 0).strength(0.05) // Gentle pull to origin (plant base)
-        // )
+        .force(
+          "center",
+          d3.forceCenter(0, 0, 0).strength(-0.0008).y(-100) // Gentle push from origin
+        )
         .alpha(1) // Start with full energy
         .alphaDecay(0.015) // Gradual cooling for smooth relaxation
         .alphaMin(0.001) // Default threshold for "end"
@@ -72,6 +80,9 @@ self.onmessage = (event) => {
           x: n.x,
           y: n.y,
           z: n.z,
+          fx: n.fx,
+          fy: n.fy,
+          fz: n.fz,
         })),
       });
       break;

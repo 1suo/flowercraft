@@ -75,6 +75,17 @@ onMounted(() => {
   const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
   scene.add(ambientLight);
 
+  const boxsize = 20;
+  const geometry = new THREE.BoxGeometry(boxsize, boxsize, boxsize)
+  const material = new THREE.MeshBasicMaterial({ color: 0x222222 });
+  const box = new THREE.Mesh(geometry, material);
+  box.position.y -= boxsize / 2;
+  const wirematerial = new THREE.MeshBasicMaterial({ color: 0x444444, wireframe: true });
+  const wirebox = new THREE.Mesh(geometry, wirematerial);
+  wirebox.position.y -= boxsize / 2;
+  scene.add(box);
+  scene.add(wirebox);
+
   worker.value = new Worker(
     new URL("../flower/simworker.js", import.meta.url),
     {
@@ -91,6 +102,9 @@ onMounted(() => {
         x: n.x,
         y: n.y,
         z: n.z,
+        fx: n.fx,
+        fy: n.fy,
+        fz: n.fz,
         size: flower.value.cells.find((c) => c.id === n.id).metrics.size,
       })),
       links: graphData.value.links.map((l) => ({
@@ -123,8 +137,6 @@ onMounted(() => {
 
   createMesh();
   animate();
-
-  worker.value.postMessage({ type: "tick", data: { times: 10 } });
 });
 
 onUnmounted(() => {
@@ -205,7 +217,10 @@ function grow() {
           x: n.x,
           y: n.y,
           z: n.z,
-          size: flower.value.cells.find((c) => c.id ===n.id).metrics.size,
+          fx: n.fx,
+          fy: n.fy,
+          fz: n.fz,
+          size: flower.value.cells.find((c) => c.id === n.id).metrics.size,
         })),
         links: graphData.value.links.map((l) => ({
           source: l.source,
@@ -248,6 +263,7 @@ function updateMesh() {
   const { nodes, links, indices } = graphData.value;
 
   const colors = [];
+  const darkencolors = [];
   const _color = new THREE.Color();
   const normals = [];
   const alphas = [];
@@ -277,7 +293,13 @@ function updateMesh() {
     const [r, g, b, a] = cell ? cell.getColor() : [0.5, 0.5, 0.5, 0.5];
 
     _color.setRGB(r, g, b, THREE.SRGBColorSpace);
-    colors.push(_color.r, _color.g, _color.b);
+    const darken = 0.5;
+    colors.push(
+      _color.r * darken * 1.5,
+      _color.g * darken * 1.5,
+      _color.b * darken * 1.5
+    );
+    darkencolors.push(_color.r * darken, _color.g * darken, _color.b * darken);
     normals.push(0, 0, 1);
 
     alphas.push(a);
@@ -288,7 +310,10 @@ function updateMesh() {
     "position",
     new THREE.Float32BufferAttribute(vertices, 3)
   );
-  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute(
+    "color",
+    new THREE.Float32BufferAttribute(darkencolors, 3)
+  );
   geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
   geometry.setAttribute("alpha", new THREE.Float32BufferAttribute(alphas, 1));
   geometry.setIndex(indices);
