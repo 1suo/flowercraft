@@ -25,8 +25,8 @@ self.onmessage = (event) => {
           "gravity",
           d3
             .forceY()
-            .strength(0.0005)
-            // .strength(d => 0.0005 - 0.0005 * (0.3 - d.size))
+            // .strength(0.0005)
+            .strength(d => 0.0005 - 0.0005 * d.size)
             .y(1000)
         )
         .force(
