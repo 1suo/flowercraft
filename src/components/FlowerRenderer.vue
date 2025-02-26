@@ -91,6 +91,7 @@ onMounted(() => {
         x: n.x,
         y: n.y,
         z: n.z,
+        size: flower.value.cells.find((c) => c.id === n.id).metrics.size,
       })),
       links: graphData.value.links.map((l) => ({
         source: l.source,
@@ -204,6 +205,7 @@ function grow() {
           x: n.x,
           y: n.y,
           z: n.z,
+          size: flower.value.cells.find((c) => c.id ===n.id).metrics.size,
         })),
         links: graphData.value.links.map((l) => ({
           source: l.source,

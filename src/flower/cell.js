@@ -29,7 +29,7 @@ export class Cell {
       age: 0,
       organ: null,
       growthStage: 0,
-      size: 0.0,
+      size: 0.1,
     };
 
     this.epigenetics = {
@@ -233,7 +233,7 @@ export class Cell {
 
   update() {
     this.metrics.age++;
-    this.metrics.size += 0.01;
+    this.metrics.size += this.chemicals.auxin / 2;
 
     const { light, temperature } = this.environment;
     const { pH, methylation } = this.epigenetics;

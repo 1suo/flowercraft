@@ -17,21 +17,22 @@ self.onmessage = (event) => {
           "charge",
           d3
             .forceManyBody()
-            .strength(-50) // Repulsion to spread petals/tissues
-            .distanceMax(100) // Limit repulsion range for local relaxation
+            // .strength(d => -50 * d.size)
+            .strength(-10)
+            .distanceMax(20) // Limit repulsion range for local relaxation
         )
         .force(
           "link",
           d3
             .forceLink(data.links)
             .id((d) => d.id)
-            .distance(20) // Short distance for tissue cohesion
-            .strength(0.8) // Moderate elasticity
+            .distance(10) // Short distance for tissue cohesion
+            .strength(0.5) // Moderate elasticity
         )
-        .force(
-          "center",
-          d3.forceCenter(0, 0, 0).strength(0.05) // Gentle pull to origin (plant base)
-        )
+        // .force(
+        //   "center",
+        //   d3.forceCenter(0, 0, 0).strength(0.05) // Gentle pull to origin (plant base)
+        // )
         .alpha(1) // Start with full energy
         .alphaDecay(0.015) // Gradual cooling for smooth relaxation
         .alphaMin(0.001) // Default threshold for "end"
