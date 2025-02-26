@@ -26,7 +26,7 @@ self.onmessage = (event) => {
           d3
             .forceY()
             // .strength(0.0005)
-            .strength(d => 0.0005 - 0.0005 * d.size)
+            .strength(d => 0.0005 - 0.0005 * Math.min(1.5, d.size))
             .y(1000)
         )
         .force(
