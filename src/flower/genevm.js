@@ -28,8 +28,8 @@ export class GeneVM {
         this.reg.F ? "0" : "1", // A: 1 (add vertices), 0 (none)
         this.reg.R > 0.5 ? "0" : "1", // B: 1 (connect to open edges), 0 (none)
         this.reg.X % 2 ? "1" : "0", // C: 1 (connect children), 0 (none)
-        this.reg.X > 5 ? "1" : "0", // D: 1 (remove original), 0 (keep)
-	this.reg.L % 5 && this.reg.R > 0.5 ? "1" : "0", // E: 1 (subdiv connected HEs) (odd L), 0 (even L)
+        this.reg.X > 4 ? "1" : "0", // D: 1 (remove original), 0 (keep)
+	this.reg.L % 3 && this.reg.R > 0.5 ? "1" : "0", // E: 1 (subdiv connected HEs) (odd L), 0 (even L)
         String(2 - this.reg.L % 3), // F: 0, 1, or 2 (L mod 3) (stich neighbors)
       ].join("");
 

@@ -14,14 +14,14 @@ export class Cell {
     this.activeGeneIndex = activeGeneIndex || 0;
 
     this.chemicals = {
-      auxin: 1.0,
-      cytokinin: 1.0,
-      anthocyanin: 0.0,
-      carotenoid: 0.5,
-      chlorophyll: 0.0,
-      betalain: 1.0,
-      flavonol: 0.5,
-      metal_ions: 1.0,
+      auxin: Math.random(),
+      cytokinin: Math.random(),
+      anthocyanin: Math.random(),
+      carotenoid: Math.random(),
+      chlorophyll: Math.random(),
+      betalain: Math.random(),
+      flavonol: Math.random(),
+      metal_ions: Math.random(),
       ATP: 1.0,
     };
 
@@ -34,13 +34,13 @@ export class Cell {
 
     this.epigenetics = {
       chromatinState: {},
-      methylation: 1.0,
-      pH: 7.0,
+      methylation: Math.random(),
+      pH: 8.0,
     };
 
     this.environment = environment || {
-      light: 1.1,
-      temperature: 25,
+      light: Math.random()+0.5,
+      temperature: Math.random()*30+10,
     };
     this.position = position;
 
@@ -63,13 +63,11 @@ export class Cell {
     } = this.chemicals;
     const { pH, methylation } = this.epigenetics;
     const { light, temperature } = this.environment;
-    const { age } = this.metrics;
 
     // Start with a variable baseline (0.1-0.5 range for subtle diversity)
     let r = 0.5;
     let g = 0.5;
     let b = 0.5;
-    let a = 0.5; // Initial alpha baseline
 
     // Pigment contributions with interactions
     if (anthocyanin > 0) {
@@ -108,7 +106,7 @@ export class Cell {
     g *= brightness;
     b *= brightness;
 
-    r += auxin * 0.2 * (temperature > 23 ? 1.2 : 1.0);
+    r += auxin * 0.2 * (temperature > 25 ? 1.2 : 1.0);
     b += cytokinin * 0.2 * (temperature < 15 ? 1.2 : 1.0);
 
     const energyFactor = 1 + ATP * 0.4;
@@ -126,6 +124,7 @@ export class Cell {
 
     // Calculate opacity (0-1 range initially)
     // Factors: health (ATP), activity (auxin/cytokinin), age (methylation), light exposure
+    let a = 0.5; // Initial alpha baseline
     a += ATP * 0.3; // Higher energy → more opaque
     a += (auxin + cytokinin) * 0.1; // Growth activity → more opaque
     a *= 1 - methylation * 0.5; // Methylation (aging) → more translucent
@@ -136,7 +135,7 @@ export class Cell {
     r = r / maxChannel;
     g = g / maxChannel;
     b = b / maxChannel;
-    a = b / maxChannel;
+    a = a / maxChannel;
 
     // Map opacity from 0-1 to 0.2-1.0
     a = 0.4 + (a / Math.max(a, 1)) * 0.6; // Scale 0-1 to 0.2-1.0

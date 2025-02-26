@@ -71,7 +71,7 @@ const newFlower = () => {
 };
 
 const mutateActiveFlower = () => {
-  genotype.value = reservedGenotype.value.mutate(0.4, 0.1);
+  genotype.value = reservedGenotype.value.mutate(Math.random(), Math.random());
   activeFlower.value = flowerStore.createFlower(genotype.value);
 };
 
