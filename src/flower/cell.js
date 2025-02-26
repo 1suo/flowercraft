@@ -234,7 +234,7 @@ export class Cell {
 
   update() {
     this.metrics.age++;
-    this.metrics.size += this.chemicals.auxin / 2;
+    this.metrics.size += this.chemicals.auxin * 0.2;
 
     const { light, temperature } = this.environment;
     const { pH, methylation } = this.epigenetics;
