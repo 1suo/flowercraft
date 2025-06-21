@@ -13,7 +13,9 @@
     "firebase": "^10.12.3",
     "pinia": "^2.1.7",
     "three": "^0.166.1",
-    "vue": "^3.4.29"
+    "vue": "^3.4.29",
+    "@townsquarelabs/ui-vue": "2.0.7"
+
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.0.5",

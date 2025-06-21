@@ -1,4 +1,9 @@
 <template>
+  <TonConnectUIProvider :options="options">
+    <SDKProvider>
+      <App></App>
+    </SDKProvider>
+  </TonConnectUIProvider>
   <div class="flex flex-wrap h-full w-full justify-center content-between z-50 sm:w-[384px] p-1">
     <div v-if="tab === 0" class="w-full h-full flex flex-col ">
       <GardenTab ref="gardenTab" />
@@ -51,6 +56,12 @@ import { ref, onMounted } from "vue";
 import BoostTab from "./components/BoostTab.vue";
 import GardenTab from "./components/GardenTab.vue";
 import LabTab from "./components/LabTab.vue";
+
+import { TonConnectUIProvider } from '@townsquarelabs/ui-vue'
+const options = {
+  manifestUrl: "https://ton-connect.github.io/demo-dapp-with-react-ui/tonconnect-manifest.json",
+};
+app.use(TonConnectUIPlugin,{ manifestUrl: "https://flowercraft.vercel.app/tonconnect-manifest.json" })
 
 const tab = ref(1);
 const setTab = (index) => {
