@@ -33,10 +33,9 @@
     300</div>
   </div>
   <div class="dna-market">
-    <TonConnectButton />
     <h2>DNA Marketplace</h2>
     <div v-if="wallet">
-      <button @click="listDnaForSale">List My DNA for Sale</button>
+      <div class="btn btn-xs btn-secondary" @click="listDnaForSale">List My DNA for Sale</div>
       <h3>DNAs for Sale</h3>
       <div v-if="dnas.length">
         <div v-for="dna in dnas" :key="dna.id" class="dna-card">
@@ -44,7 +43,7 @@
           <p>Owner: {{ dna.owner }}</p>
           <p>DNA Data: {{ dna.dnaData }}</p>
           <p>Price: {{ dna.price / 1e9 }} TON</p>
-          <button @click="buyDna(dna.id, dna.price)">Buy</button>
+          <div class="btn btn-secondary" @click="buyDna(dna.id, dna.price)">Buy</div>
         </div>
       </div>
       <p v-else>No DNAs listed for sale.</p>
@@ -56,10 +55,13 @@
 <script>
 import { ref, watch } from 'vue';
 import { TonConnectButton, useTonAddress, useTonWallet, useTonConnectUI } from '@townsquarelabs/ui-vue';
+import { useFlowerStore } from "../store/flowerStore.js";
 
 export default {
   components: { TonConnectButton },
   setup() {
+    const flowerStore = useFlowerStore();
+
     const userFriendlyAddress = useTonAddress();
     const wallet = useTonWallet();
     const { tonConnectUI } = useTonConnectUI();
@@ -127,7 +129,8 @@ export default {
 
     // List DNA for sale
     const listDnaForSale = async () => {
-      const dnaId = prompt('Enter DNA ID to list:');
+      // const dnaId = prompt('Enter DNA ID to list:');
+      const dnaId = flowerStore.activeGenotype.toBigInt();
       const price = prompt('Enter price in TON:');
       if (!dnaId || !price) {
         popup.open({
@@ -198,7 +201,7 @@ export default {
 
     watch(wallet, fetchDnas, { immediate: true });
 
-    return { userFriendlyAddress, wallet, dnas, buyDna, listDnaForSale };
+    return { userFriendlyAddress, wallet, dnas, buyDna, listDnaForSale, flowerStore };
   }
 };
 </script>

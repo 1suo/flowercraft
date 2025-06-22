@@ -1,14 +1,24 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
 import { Flower } from "../flower/flower";
-import { Genotype } from '../flower/genotype';
+import { Genotype } from "../flower/genotype";
 
 export const useFlowerStore = defineStore("flower", () => {
   const flowers = ref([]);
+  const activeGenotype = ref(null); // Track active genotype
 
   const generateGenotype = () => {
     return new Genotype();
-  }
+  };
+
+  const setActiveGenotype = (genotype) => {
+    activeGenotype.value = genotype; // Set active genotype
+    console.log("ag=",activeGenotype.value);
+  };
+
+  const getActiveGenotype = () => {
+    return activeGenotype.value; // Get active genotype
+  };
 
   const createFlower = (genotype) => {
     const flower = new Flower(genotype);
@@ -17,12 +27,15 @@ export const useFlowerStore = defineStore("flower", () => {
 
   const getFlowers = () => {
     return flowers;
-  }
+  };
 
   return {
     flowers,
+    activeGenotype: computed(() => activeGenotype.value), // Expose as computed for reactivity
     createFlower,
-    getFlowers,
     generateGenotype,
+    setActiveGenotype,
+    getActiveGenotype,
+    getFlowers,
   };
 });

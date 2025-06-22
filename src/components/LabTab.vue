@@ -58,7 +58,8 @@ import { useFlowerStore } from "../store/flowerStore.js";
 const mainFlowerRenderer = ref(null);
 
 const flowerStore = useFlowerStore();
-const genotype = ref(flowerStore.generateGenotype());
+const genotype = ref(flowerStore.activeGenotype || flowerStore.generateGenotype());
+flowerStore.setActiveGenotype(genotype.value);
 const activeFlower = ref(flowerStore.createFlower(genotype.value));
 const reservedGenotype = ref(genotype.value.mutate(0, 0));
 const reservedFlower = ref(flowerStore.createFlower(JSON.parse(JSON.stringify(reservedGenotype.value))));
@@ -83,6 +84,7 @@ const restoreActiveFlower = () => {
 const pickMutated = () => {
   generation.value += 1;
   reservedGenotype.value = genotype.value.mutate(0, 0);
+  flowerStore.setActiveGenotype(reservedGenotype.value);
   reservedFlower.value = flowerStore.createFlower(JSON.parse(JSON.stringify(reservedGenotype.value)));
 };
 

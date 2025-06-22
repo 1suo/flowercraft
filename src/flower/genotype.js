@@ -28,7 +28,9 @@ export class Genotype {
 
   mutate(rate1 = 0.2, rate2 = 0.2) {
     // Create deep copy of genes array with new Gene instances
-    const newGenes = this.genes.map((gene) => new Gene(gene.sequence.length, gene.sequence, gene.base));
+    const newGenes = this.genes.map(
+      (gene) => new Gene(gene.sequence.length, gene.sequence, gene.base),
+    );
 
     // Mutate the copies
     for (const gene of newGenes) {
@@ -40,6 +42,19 @@ export class Genotype {
     }
 
     return new Genotype(newGenes);
+  }
+
+  toBigInt() {
+    let binary = "";
+    const nucleotideMap = { A: "00", T: "01", C: "10", G: "11" };
+
+    for (const gene of this.genes) {
+      for (const nucleotide of gene.sequence) {
+        binary += nucleotideMap[nucleotide];
+      }
+    }
+
+    return BigInt("0b" + binary);
   }
 }
 
@@ -114,7 +129,7 @@ class Gene {
       const templateKey = pickRandom(templateKeys);
       const targetLength = Math.min(
         Math.floor(Math.random() * 5) + 2,
-        pairsLeft
+        pairsLeft,
       ); // 2-6 pairs
       const block = templates[templateKey](targetLength);
       const blockLength = Math.min(block.length, pairsLeft);
@@ -179,6 +194,10 @@ class Gene {
       this.sequence = opcodes.join("");
     }
 
-    return new Gene(this.sequence.length, mutated ? opcodes.join("") : this.sequence, this.base);
+    return new Gene(
+      this.sequence.length,
+      mutated ? opcodes.join("") : this.sequence,
+      this.base,
+    );
   }
 }
