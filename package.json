@@ -9,13 +9,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@telegram-apps/sdk-vue": "^2.0.26",
+    "@townsquarelabs/ui-vue": "2.0.7",
     "d3-force-3d": "^3.0.5",
     "firebase": "^10.12.3",
     "pinia": "^2.1.7",
     "three": "^0.166.1",
-    "vue": "^3.4.29",
-    "@townsquarelabs/ui-vue": "2.0.7"
-
+    "vue": "^3.4.29"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.0.5",

@@ -1,8 +1,7 @@
 <template>
-  <TonConnectUIProvider :options="options">
-  <TonConnectButton
-  ></TonConnectButton>
-  </TonConnectUIProvider>
+  <TonConnectUIProvider :options="options" class="h-full">
+    <TonConnectButton
+    ></TonConnectButton>
   <div class="flex flex-wrap h-full w-full justify-center content-between z-50 sm:w-[384px] p-1">
     <div v-if="tab === 0" class="w-full h-full flex flex-col ">
       <GardenTab ref="gardenTab" />
@@ -47,6 +46,7 @@
       </a>
     </div>
   </div>
+  </TonConnectUIProvider>
 </template>
 
 <script setup>
@@ -56,7 +56,7 @@ import BoostTab from "./components/BoostTab.vue";
 import GardenTab from "./components/GardenTab.vue";
 import LabTab from "./components/LabTab.vue";
 
-import { TonConnectButton, useTonWallet, TonConnectUIProvider } from '@townsquarelabs/ui-vue'
+import { TonConnectButton, useTonWallet, useTonAddress, TonConnectUIProvider } from '@townsquarelabs/ui-vue'
 const options = {
   manifestUrl: "https://flowercraft.vercel.app/tonconnect-manifest.json",
 };
