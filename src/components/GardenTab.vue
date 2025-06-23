@@ -129,7 +129,7 @@ export default {
 
       // Payload for SetDnaPrice: { queryId: uint66, dnaId: Int, newPrice: Int }
       const setPricePayload = btoa(String.fromCharCode(...new Uint8Array([
-        0x23, 0x31, 0x66, 0xDF, // SetDnaPrice opcode (replace with Tact-generated)
+        0x7a, 0x8b, 0x9c, 0x3d, // SetDnaPrice opcode (replace with Tact-generated)
         ...new Array(8).fill(0), // queryId
         ...new Uint8Array(new BigInt64Array([BigInt(dnaId)]).buffer), // dnaId
         ...new Uint8Array(new BigInt64Array([BigInt(price * 1e9)]).buffer) // newPrice
