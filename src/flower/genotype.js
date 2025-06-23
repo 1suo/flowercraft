@@ -43,19 +43,6 @@ export class Genotype {
 
     return new Genotype(newGenes);
   }
-
-  toBigInt() {
-    let binary = "";
-    const nucleotideMap = { A: "00", T: "01", C: "10", G: "11" };
-
-    for (const gene of this.genes) {
-      for (const nucleotide of gene.sequence) {
-        binary += nucleotideMap[nucleotide];
-      }
-    }
-
-    return BigInt("0b" + binary);
-  }
 }
 
 class Gene {
