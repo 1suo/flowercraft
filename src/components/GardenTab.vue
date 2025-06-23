@@ -64,7 +64,9 @@ export default {
 
     const userFriendlyAddress = useTonAddress();
     const wallet = useTonWallet();
-    const { tonConnectUI } = useTonConnectUI();
+    const [ tonConnectUI, setOptions ] = useTonConnectUI();
+    console.log("tonConnectUI ",tonConnectUI );
+    console.log("tonTonWallet ",wallet  );
     const dnas = ref([]);
     const contractAddress = 'kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0'; // Your testnet address
 
@@ -86,11 +88,7 @@ export default {
           dnas.value = dnasMap.filter(dna => dna.isForSale);
         }
       } catch (error) {
-        popup.open({
-          title: 'Error',
-          message: 'Failed to fetch DNAs.',
-          buttons: [{ id: 'ok', type: 'ok' }]
-        });
+        alert(error);
       }
     };
 
@@ -112,18 +110,10 @@ export default {
       };
       try {
         await tonConnectUI.sendTransaction(transaction);
-        popup.open({
-          title: 'Success',
-          message: 'DNA purchased!',
-          buttons: [{ id: 'ok', type: 'ok' }]
-        });
+        alert(transaction);
         await fetchDnas();
       } catch (error) {
-        popup.open({
-          title: 'Error',
-          message: 'Purchase failed.',
-          buttons: [{ id: 'ok', type: 'ok' }]
-        });
+        alert(error);
       }
     };
 
@@ -133,11 +123,7 @@ export default {
       const dnaId = flowerStore.activeGenotype.toBigInt();
       const price = prompt('Enter price in TON:');
       if (!dnaId || !price) {
-        popup.open({
-          title: 'Error',
-          message: 'Invalid input.',
-          buttons: [{ id: 'ok', type: 'ok' }]
-        });
+        alert('dna: ', dnaId, 'price', price);
         return;
       }
 
@@ -159,11 +145,7 @@ export default {
       try {
         await tonConnectUI.sendTransaction(setPriceTx);
       } catch (error) {
-        popup.open({
-          title: 'Error',
-          message: 'Failed to set price.',
-          buttons: [{ id: 'ok', type: 'ok' }]
-        });
+        alert(error);
         return;
       }
 
@@ -184,18 +166,10 @@ export default {
       };
       try {
         await tonConnectUI.sendTransaction(toggleSaleTx);
-        popup.open({
-          title: 'Success',
-          message: 'DNA listed for sale!',
-          buttons: [{ id: 'ok', type: 'ok' }]
-        });
+        alert('DNA listed for sale!');
         await fetchDnas();
       } catch (error) {
-        popup.open({
-          title: 'Error',
-          message: 'Failed to list DNA.',
-          buttons: [{ id: 'ok', type: 'ok' }]
-        });
+        alert(error);
       }
     };
 

@@ -1,6 +1,6 @@
 <template>
   <TonConnectUIProvider :options="options" class="flex flex-wrap h-full w-full justify-center content-between z-50 sm:w-[384px] p-1">
-    <TonConnectButton
+    <TonConnectButton class="absolute"
     ></TonConnectButton>
       <div v-if="tab === 0" class="w-full h-full flex flex-col ">
 	<GardenTab ref="gardenTab" />
