@@ -1,51 +1,49 @@
 <template>
-  <TonConnectUIProvider :options="options" class="h-full">
+  <TonConnectUIProvider :options="options" class="flex flex-wrap h-full w-full justify-center content-between z-50 sm:w-[384px] p-1">
     <TonConnectButton
     ></TonConnectButton>
-  <div class="flex flex-wrap h-full w-full justify-center content-between z-50 sm:w-[384px] p-1">
-    <div v-if="tab === 0" class="w-full h-full flex flex-col ">
-      <GardenTab ref="gardenTab" />
-    </div>
-    <div
-      v-else-if="tab === 1"
-      class="w-full h-full flex flex-col justify-between"
-    >
-      <LabTab ref="labTab" />
-    </div>
-    <div
-      v-else-if="tab === 2"
-      class="w-full h-full flex flex-col justify-between"
-    >
-      <BoostTab ref="boostTab" />
-    </div>
-    <div
-      role="tablist"
-      class="tabs tabs-bordered tabs-lg justify-self-end absolute bottom-4 w-svw sm:w-[384px] p-1"
-    >
-      <a
-        role="tab"
-        class="tab"
-        :class="{ 'tab-active': tab === 0 }"
-        @click="setTab(0)"
-        >GARDEN</a
+      <div v-if="tab === 0" class="w-full h-full flex flex-col ">
+	<GardenTab ref="gardenTab" />
+      </div>
+      <div
+	v-else-if="tab === 1"
+	class="w-full h-full flex flex-col justify-between"
       >
-      <a
-        role="tab"
-        class="tab"
-        :class="{ 'tab-active': tab === 1 }"
-        @click="setTab(1)"
-        >LAB</a
+	<LabTab ref="labTab" />
+      </div>
+      <div
+	v-else-if="tab === 2"
+	class="w-full h-full flex flex-col justify-between"
       >
-      <a
-        role="tab"
-        class="tab"
-        :class="{ 'tab-active': tab === 2 }"
-        @click="setTab(2)"
-        >BOOST
-        <span class="ml-1 badge badge-xs badge-error"></span>
-      </a>
-    </div>
-  </div>
+	<BoostTab ref="boostTab" />
+      </div>
+      <div
+	role="tablist"
+	class="tabs tabs-bordered tabs-lg justify-self-end absolute bottom-4 w-svw sm:w-[384px] p-1"
+      >
+	<a
+	  role="tab"
+	  class="tab"
+	  :class="{ 'tab-active': tab === 0 }"
+	  @click="setTab(0)"
+	  >GARDEN</a
+	>
+	<a
+	  role="tab"
+	  class="tab"
+	  :class="{ 'tab-active': tab === 1 }"
+	  @click="setTab(1)"
+	  >LAB</a
+	>
+	<a
+	  role="tab"
+	  class="tab"
+	  :class="{ 'tab-active': tab === 2 }"
+	  @click="setTab(2)"
+	  >BOOST
+	  <span class="ml-1 badge badge-xs badge-error"></span>
+	</a>
+      </div>
   </TonConnectUIProvider>
 </template>
 

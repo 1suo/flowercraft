@@ -287,7 +287,6 @@ function updateMesh() {
     ];
 
     const [x, y, z] = findClosestNode(position, positions);
-    console.log("cn", [x, y, z]);
     targetNode.x = x + 1;
     targetNode.y = y + 1;
     targetNode.z = z + 1;

@@ -141,7 +141,7 @@ export class GeneVM {
 
       // ─── EXTERNAL INTERACTIONS ──────────────────────
       case "GG": // Modify hypergraph
-	console.log("action", this.getAction());
+	// console.log("action", this.getAction());
         this.cell.modifyGraph({
           type: "applyProceduralRule",
           args: {
