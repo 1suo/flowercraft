@@ -36,8 +36,8 @@
   <div class="dna-market">
     <h2>DNA Marketplace</h2>
     <div v-if="wallet">
-      <div class="btn btn-xs btn-secondary" @click="listDnaForSale">
-        List My DNA for Sale
+      <div class="btn btn-xs btn-secondary" @click="deployDna">
+        Deploy DNA
       </div>
       <h3>DNAs for Sale</h3>
       <div v-if="dnas.length">
@@ -58,7 +58,7 @@
 </template>
 
 <script>
-import { ref, watch } from "vue";
+import { ref, watch, onMounted } from "vue";
 import {
   TonConnectButton,
   useTonAddress,
@@ -66,43 +66,42 @@ import {
   useTonConnectUI,
 } from "@townsquarelabs/ui-vue";
 import { useFlowerStore } from "../store/flowerStore.js";
-import { Address, Cell, toNano, beginCell } from "@ton/core"; // ALL from @ton/core
+import {
+  Address,
+  Cell,
+  toNano,
+  beginCell,
+  Dictionary,
+  TonClient,
+} from "@ton/ton";
 
 export default {
   components: { TonConnectButton },
   setup() {
     const flowerStore = useFlowerStore();
 
-    const userFriendlyAddress = useTonAddress();
+    const connectedAddress = useTonAddress();
     const wallet = useTonWallet();
     const [tonConnectUI, setOptions] = useTonConnectUI();
-    console.log("tonConnectUI ", tonConnectUI);
-    console.log("tonTonWallet ", wallet);
     const dnas = ref([]);
-    const contractAddress = "kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0"; // Your testnet address
+    const loadingDnas = ref(false);
+    const deployLoading = ref(false);
+    const error = ref(null);
 
-    // Fetch DNAs for sale via TON Center API
-    const fetchDnas = async () => {
-      if (!wallet) return;
-      try {
-        const response = await fetch(
-          `https://testnet.toncenter.com/api/v2/runGetMethod?address=${contractAddress}&method=getAllDnas`,
-        );
-        const result = await response.json();
-        if (result.ok) {
-          const dnasMap = result.result.stack.map(([id, dna]) => ({
-            id: parseInt(id[1], 16),
-            owner: dna[1].fields[1][1], // Address
-            dnaData: dna[1].fields[2][1], // String
-            parentDnaIds: dna[1].fields[3][1], // Dict
-            price: parseInt(dna[1].fields[4][1], 16), // Int
-            isForSale: dna[1].fields[5][1] === "0x1", // Bool
-          }));
-          dnas.value = dnasMap.filter((dna) => dna.isForSale);
-        }
-      } catch (error) {
-        alert(error);
-      }
+    const contractAddress = "kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0"; // Your testnet address
+    const DnaStore_opcodes = {
+      Deploy: 2490013878,
+      DeployOk: 2952335191,
+      FactoryDeploy: 1829761339,
+      DeployDna: 16439539,
+      BuyDna: 3645363015,
+      SetDnaPrice: 590440159,
+      ToggleDnaSale: 1717284578,
+    };
+    const DnaStore_getters = {
+      getDnaById: 84322,
+      getAllDnas: 103948,
+      getNextDnaId: 83756,
     };
 
     // Buy DNA
@@ -271,14 +270,200 @@ export default {
 
       return storeBytesRecursively(uint8Array);
     }
+    function parseDnaEntryFromSlice(slice) {
+      // Define serializers for nested map<Int, Bool> for parsing
+      const intKeySerializer = {
+        serialize: (src, builder) => {
+          builder.storeInt(src, 257);
+        }, // Not used for parsing
+        parse: (src) => {
+          return src.loadInt(257);
+        },
+      };
+      const boolValueSerializer = {
+        serialize: (src, builder) => {
+          builder.storeBit(src);
+        }, // Not used for parsing
+        parse: (src) => {
+          return src.loadBit();
+        },
+      };
 
-    watch(wallet, fetchDnas, { immediate: true });
+      const id = slice.loadInt(257); // id: Int
+      const owner = slice.loadAddress(); // owner: Address
+      const dnaData = slice.loadStringRefTail(); // dnaData: String (assumes stored as ref)
+
+      // parentDnaIds: map<Int, Bool> is stored as a reference to a dictionary cell
+      const parentDnaIdsDict = slice.loadDict(
+        intKeySerializer,
+        boolValueSerializer,
+      );
+
+      const parentDnaIdsMap = new Map();
+      parentDnaIdsDict.forEach((value, key) => {
+        parentDnaIdsMap.set(key, value);
+      });
+
+      const price = slice.loadInt(257); // price: Int
+      const isForSale = slice.loadBit(); // isForSale: Bool
+
+      return {
+        id: id.toString(), // Convert BigInt to string for display
+        owner: owner.toString(), // Convert Address to string
+        dnaData: dnaData,
+        parentDnaIds: parentDnaIdsMap,
+        price: price.toString(), // Convert BigInt to string
+        isForSale: isForSale,
+      };
+    }
+
+    const deployDna = async () => {
+
+      deployLoading.value = true;
+      error.value = null;
+
+      try {
+	const dnaIdCell = convertGenotypeToRecursiveCell(
+	  flowerStore.activeGenotype,
+	);
+
+        // Define serializers for map<Int, Bool>
+        const intKeySerializer = {
+          serialize: (src, builder) => {
+            builder.storeInt(src, 257);
+          },
+          parse: (src) => {
+            return src.loadInt(257);
+          },
+        };
+        const boolValueSerializer = {
+          serialize: (src, builder) => {
+            builder.storeBit(src);
+          },
+          parse: (src) => {
+            return src.loadBit();
+          },
+        };
+
+        // Convert JavaScript Map to @ton/core Dictionary
+        const dnaIdDict = Dictionary.empty(
+          intKeySerializer,
+          boolValueSerializer,
+        );
+
+        const messageBody = beginCell()
+          .storeUint(DnaStore_opcodes.DeployDna, 32)
+          .storeUint(0, 64) // queryId
+          .storeRef(dnaIdCell) // dnaData (String)
+          // .storeDict(dnaIdDict) // parentDnaIds (map)
+          .endCell();
+
+        const payloadBase64 = messageBody.toBoc().toString("base64");
+
+        const transaction = {
+          validUntil: Math.floor(Date.now() / 1000) + 360,
+          messages: [
+            {
+              address: contractAddress,
+              amount: toNano("0.05").toString(), // Amount for gas/storage
+              payload: payloadBase64,
+            },
+          ],
+        };
+
+        console.log("Sending DeployDna transaction...");
+        const result = await tonConnectUI.sendTransaction(transaction);
+        console.log("DeployDna transaction sent:", result);
+        alert("DNA deployed successfully! TX Hash: " + result.boc);
+
+        // Refresh the list of DNAs after successful deployment
+        await fetchAllDnas();
+      } catch (err) {
+        console.error("DeployDna transaction failed:", err);
+        error.value = "Deployment failed: " + (err.message || "Unknown error");
+      } finally {
+        deployLoading.value = false;
+      }
+    };
+
+    const fetchAllDnas = async () => {
+      loadingDnas.value = true;
+      error.value = null;
+      dnas.value = []; // Clear previous list
+
+      try {
+        const client = new TonClient({
+          endpoint: "https://toncenter.com/api/v2/jsonRPC",
+        });
+
+        const contractAddr = Address.parse(contractAddress);
+
+        console.log("Calling getAllDnas method...");
+        // get_all_dna_entries has no arguments
+        const { stack } = await client.callGetMethod(
+          contractAddr,
+          "getAllDnas",
+          [],
+        );
+
+        const dnaEntriesDictCell = stack.readCell();
+
+        // Define the value parser for the DnaEntry struct within the dictionary
+        const dnaEntryValueParser = {
+          serialize: (src, builder) => {
+            /* Not used for parsing */
+          },
+          parse: (src) => {
+            return parseDnaEntryFromSlice(src);
+          },
+        };
+
+        // Define the key parser for the dictionary (Int key)
+        const intKeyParser = {
+          serialize: (src, builder) => {
+            builder.storeInt(src, 257);
+          },
+          parse: (src) => {
+            return src.loadInt(257);
+          },
+        };
+
+        const allDnasMap = Dictionary.loadOf(
+          intKeyParser,
+          dnaEntryValueParser,
+          dnaEntriesDictCell.beginParse(),
+        );
+
+        const fetchedDnas = [];
+        allDnasMap.forEach((dnaEntry, dnaId) => {
+          // Note: dnaEntry.id is already available from parseDnaEntryFromSlice
+          // We can add the map key dnaId if needed, but it should be consistent with dnaEntry.id
+          fetchedDnas.push(dnaEntry);
+        });
+
+        dnas.value = fetchedDnas;
+        console.log("Fetched DNAs:", dnas.value);
+      } catch (err) {
+        console.error("Failed to fetch DNA entries:", err);
+        error.value =
+          "Failed to fetch DNAs: " + (err.message || "Unknown error");
+      } finally {
+        loadingDnas.value = false;
+      }
+    };
+
+    onMounted(async () => {
+      await fetchAllDnas();
+    });
+
+    //watch(wallet, fetchAllDnas, { immediate: true });
 
     return {
-      userFriendlyAddress,
+      connectedAddress,
       wallet,
       dnas,
       buyDna,
+      deployDna,
       listDnaForSale,
       flowerStore,
     };
