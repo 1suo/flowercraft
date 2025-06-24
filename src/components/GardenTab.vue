@@ -36,22 +36,31 @@
   <div class="dna-market">
     <h2>DNA Marketplace</h2>
     <div v-if="wallet">
-      <div class="btn btn-xs btn-secondary" @click="deployDna">
-        Deploy DNA
-      </div>
-      <h3>DNAs for Sale</h3>
-      <div v-if="dnas.length">
-        <div v-for="dna in dnas" :key="dna.id" class="dna-card">
-          <p>ID: {{ dna.id }}</p>
-          <p>Owner: {{ dna.owner }}</p>
-          <p>DNA Data: {{ dna.dnaData }}</p>
-          <p>Price: {{ dna.price / 1e9 }} TON</p>
-          <div class="btn btn-secondary" @click="buyDna(dna.id, dna.price)">
-            Buy
-          </div>
-        </div>
-      </div>
-      <p v-else>No DNAs listed for sale.</p>
+      <div class="btn btn-xs btn-secondary" @click="deployDna">Deploy DNA</div>
+
+      <h3>All Deployed DNAs</h3>
+      <button @click="fetchAllDnas" :disabled="loadingDnas">
+        {{ loadingDnas ? "Loading..." : "Refresh DNAs" }}
+      </button>
+
+      <p v-if="loadingDnas" class="status-message">
+        Loading DNAs from blockchain...
+      </p>
+      <p v-if="error" class="error-message">Error: {{ error }}</p>
+
+      <ul v-if="dnas.length > 0">
+        <li v-for="dna in dnas" :key="dna.id">
+          <strong>ID:</strong> {{ dna.id }}<br />
+          <strong>Owner:</strong> {{ dna.owner }}<br />
+          <strong>DNA Data:</strong> {{ dna.dnaData.slice(0, 50) }}...<br />
+          <strong>Price:</strong> {{ dna.price / 1e9 }} TON<br />
+          <strong>For Sale:</strong> {{ dna.isForSale ? "Yes" : "No" }}<br />
+          <strong>Parents:</strong>
+          {{ JSON.stringify(Object.fromEntries(dna.parentDnaIds)) }}
+          <br /><br />
+        </li>
+      </ul>
+      <p v-else-if="!loadingDnas && !error">No DNAs deployed yet.</p>
     </div>
     <p v-else>Please connect your wallet.</p>
   </div>
@@ -88,7 +97,7 @@ export default {
     const deployLoading = ref(false);
     const error = ref(null);
 
-    const contractAddress = "kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0"; // Your testnet address
+    const contractAddress = Address.parse( "kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0" ); // Your testnet address
     const DnaStore_opcodes = {
       Deploy: 2490013878,
       DeployOk: 2952335191,
@@ -318,14 +327,13 @@ export default {
     }
 
     const deployDna = async () => {
-
       deployLoading.value = true;
       error.value = null;
 
       try {
-	const dnaIdCell = convertGenotypeToRecursiveCell(
-	  flowerStore.activeGenotype,
-	);
+        const dnaIdCell = convertGenotypeToRecursiveCell(
+          flowerStore.activeGenotype,
+        );
 
         // Define serializers for map<Int, Bool>
         const intKeySerializer = {
@@ -396,15 +404,14 @@ export default {
           endpoint: "https://toncenter.com/api/v2/jsonRPC",
         });
 
-        const contractAddr = Address.parse(contractAddress);
-
         console.log("Calling getAllDnas method...");
         // get_all_dna_entries has no arguments
-        const { stack } = await client.callGetMethod(
-          contractAddr,
+        const stack = await client.callGetMethod(
+          contractAddress,
           "getAllDnas",
           [],
         );
+        console.log("stack", stack);
 
         const dnaEntriesDictCell = stack.readCell();
 
@@ -464,6 +471,7 @@ export default {
       dnas,
       buyDna,
       deployDna,
+      fetchAllDnas,
       listDnaForSale,
       flowerStore,
     };
