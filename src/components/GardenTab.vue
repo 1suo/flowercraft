@@ -401,19 +401,38 @@ export default {
 
       try {
         const client = new TonClient({
-          endpoint: "https://toncenter.com/api/v2/jsonRPC",
+          endpoint: "https://testnet.toncenter.com/api/v2/jsonRPC",
         });
 
         console.log("Calling getAllDnas method...");
         // get_all_dna_entries has no arguments
-        const stack = await client.callGetMethod(
+        const state = await client.getContractState(
+          Address.parse(contractAddress),
+        );
+        console.log("State: ", state);
+
+        const { stack } = await client.callGetMethod(
           Address.parse(contractAddress),
           "getAllDnas",
           [],
         );
-        console.log("stack", stack);
+        console.log("Stack: ", stack);
 
-        const dnaEntriesDictCell = stack.readCell();
+        let dnaEntriesDictCell;
+        try {
+          dnaEntriesDictCell = stack.readCell();
+        } catch (e) {
+          console.warn(
+            "Stack top is not a Cell or stack is empty, assuming empty dictionary:",
+            e,
+          );
+          // If it's not a cell, it means the dictionary is empty or not returned as expected.
+          // We'll treat this as an empty dictionary.
+          dnas.value = [];
+          loadingDnas.value = false;
+          return; // Exit early as there are no DNAs to parse
+        }
+        console.log("dnaEntriesDictCell", dnaEntriesDictCell);
 
         // Define the value parser for the DnaEntry struct within the dictionary
         const dnaEntryValueParser = {
