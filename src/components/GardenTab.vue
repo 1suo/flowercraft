@@ -97,7 +97,7 @@ export default {
     const deployLoading = ref(false);
     const error = ref(null);
 
-    const contractAddress = Address.parse( "kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0" ); // Your testnet address
+    const contractAddress = "kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0"; // Your testnet address
     const DnaStore_opcodes = {
       Deploy: 2490013878,
       DeployOk: 2952335191,
@@ -407,7 +407,7 @@ export default {
         console.log("Calling getAllDnas method...");
         // get_all_dna_entries has no arguments
         const stack = await client.callGetMethod(
-          contractAddress,
+          Address.parse(contractAddress),
           "getAllDnas",
           [],
         );
