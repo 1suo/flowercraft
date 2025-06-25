@@ -42,7 +42,7 @@
       <p v-if="error" class="error-message">Error: {{ error }}</p>
 
       <ul v-if="dnas.length > 0" class="list h-96 my-4 overflow-auto">
-        <li v-for="dna in dnas.reverse()" :key="dna.id" class="list-row my-1">
+        <li v-for="dna in dnas" :key="dna.id" class="list-row my-1">
           <strong>{{ dna.id }}:</strong>
           <strong>Owner:</strong> {{ dna.owner.toString().slice(0, 10) }}...
           <!-- <strong>DNA Data:</strong> {{ dna.dnaData.slice(0, 50) }}...<br /> -->
@@ -188,7 +188,7 @@ export default {
       dnasRaw.keys().forEach((key) => {
         dnas.value[key.toString()] = dnasRaw.get(key);
       });
-      console.log("Parsed dictionary:", dnas.value);
+      dnas.value = dnas.value.reverse();
     });
 
     //watch(wallet, fetchAllDnas, { immediate: true });
