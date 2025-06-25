@@ -10,9 +10,10 @@ export const useFlowerStore = defineStore("flower", () => {
   const generateGenotype = (genes) => {
     return new Genotype(genes);
   };
-  const generateGene = (length, sequence, base = 2) => {
-    return new Gene(length, sequence, base)
-  }
+
+  const genotypeFromHexString = (hex) => {
+    return Genotype.fromHexString(hex);
+  };
 
   const setActiveGenotype = (genotype) => {
     activeGenotype.value = genotype; // Set active genotype
@@ -37,7 +38,7 @@ export const useFlowerStore = defineStore("flower", () => {
     activeGenotype: computed(() => activeGenotype.value), // Expose as computed for reactivity
     createFlower,
     generateGenotype,
-    generateGene,
+    genotypeFromHexString,
     setActiveGenotype,
     getActiveGenotype,
     getFlowers,

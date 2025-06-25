@@ -43,6 +43,133 @@ export class Genotype {
 
     return new Genotype(newGenes);
   }
+
+  toHexString() {
+    const TOTAL_EXPECTED_BITS = 2176;
+    const nucleotideMap = { A: "00", T: "01", C: "10", G: "11" };
+
+    let fullBinaryString = "";
+
+    for (const gene of this.genes) {
+      for (const nucleotide of gene.sequence) {
+        fullBinaryString += nucleotideMap[nucleotide];
+      }
+    }
+
+    const paddedBinaryString = fullBinaryString.padStart(
+      TOTAL_EXPECTED_BITS,
+      "0",
+    );
+
+    const bigIntValue = BigInt("0b" + paddedBinaryString);
+
+    const byteLength = Math.ceil(TOTAL_EXPECTED_BITS / 8);
+    const hexString = bigIntValue.toString(16).padStart(byteLength * 2, "0");
+
+    return hexString;
+  }
+
+  static fromHexString(hexString) {
+    const TOTAL_EXPECTED_BITS = 2176;
+    const reverseNucleotideMap = { "00": "A", "01": "T", 10: "C", 11: "G" };
+    const FIRST_GENE_NUCLEOTIDE_LENGTH = 64;
+    const SUBSEQUENT_GENE_COUNT = 64;
+    const SUBSEQUENT_GENE_NUCLEOTIDE_LENGTH = 16;
+
+    if (!hexString || hexString.length === 0) {
+      return new Genotype([]); // Return an empty Genotype if input is empty
+    }
+
+    // Convert the hexadecimal string to a BigInt
+    let bigIntValue;
+    try {
+      bigIntValue = BigInt("0x" + hexString);
+    } catch (e) {
+      // If conversion fails, throw an error to signal invalid input
+      throw new Error(
+        `Failed to convert hex string to BigInt: ${e.message}. Input: ${hexString}`,
+      );
+    }
+
+    // Convert BigInt back to a padded binary string
+    const binaryString = bigIntValue
+      .toString(2)
+      .padStart(TOTAL_EXPECTED_BITS, "0");
+
+    // Reconstruct Gene objects from the binary string
+    const reconstructedGenes = [];
+    let currentBitIndex = 0;
+
+    // First gene (64 nucleotides)
+    const firstGeneSequence = [];
+    for (let i = 0; i < FIRST_GENE_NUCLEOTIDE_LENGTH; i++) {
+      if (currentBitIndex + 2 <= binaryString.length) {
+        const nucleotideBits = binaryString.substring(
+          currentBitIndex,
+          currentBitIndex + 2,
+        );
+        if (reverseNucleotideMap[nucleotideBits]) {
+          firstGeneSequence.push(reverseNucleotideMap[nucleotideBits]);
+        } else {
+          throw new Error(
+            `Invalid nucleotide bits found for first gene: ${nucleotideBits} at index ${currentBitIndex}.`,
+          );
+        }
+        currentBitIndex += 2;
+      } else {
+        throw new Error(
+          "Incomplete first gene sequence encountered during deserialization. Not enough bits.",
+        );
+      }
+    }
+    reconstructedGenes.push(
+      new Gene(FIRST_GENE_NUCLEOTIDE_LENGTH, firstGeneSequence.join("")),
+    );
+
+    // Subsequent 64 genes (16 nucleotides each)
+    for (let geneIdx = 0; geneIdx < SUBSEQUENT_GENE_COUNT; geneIdx++) {
+      const subsequentGeneSequence = [];
+      for (let i = 0; i < SUBSEQUENT_GENE_NUCLEOTIDE_LENGTH; i++) {
+        if (currentBitIndex + 2 <= binaryString.length) {
+          const nucleotideBits = binaryString.substring(
+            currentBitIndex,
+            currentBitIndex + 2,
+          );
+          if (reverseNucleotideMap[nucleotideBits]) {
+            subsequentGeneSequence.push(reverseNucleotideMap[nucleotideBits]);
+          } else {
+            throw new Error(
+              `Invalid nucleotide bits found for subsequent gene ${geneIdx}: ${nucleotideBits} at index ${currentBitIndex}.`,
+            );
+          }
+          currentBitIndex += 2;
+        } else {
+          throw new Error(
+            `Incomplete subsequent gene ${
+              geneIdx + 1
+            } sequence encountered during deserialization. Not enough bits.`,
+          );
+        }
+      }
+      reconstructedGenes.push(
+        new Gene(
+          SUBSEQUENT_GENE_NUCLEOTIDE_LENGTH,
+          subsequentGeneSequence.join(""),
+        ),
+      );
+    }
+
+    if (currentBitIndex < binaryString.length) {
+      console.warn(
+        `Warning: Not all bits were consumed during genotype deserialization. Remaining bits: ${
+          binaryString.length - currentBitIndex
+        }`,
+      );
+    }
+
+    // Returns a new Genotype instance using the reconstructed genes
+    return new Genotype(reconstructedGenes);
+  }
 }
 
 export class Gene {
