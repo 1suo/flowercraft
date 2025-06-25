@@ -34,20 +34,17 @@
     </div>
   </div>
   <div class="dna-market">
-    <h2>DNA Marketplace</h2>
-    <div v-if="wallet">
-      <div class="btn btn-xs btn-secondary" @click="deployDna">Deploy DNA</div>
-
-      <h3>All Deployed DNAs</h3>
+    <div v-if="wallet" class="">
+      <h3>Latest DNAs</h3>
       <p v-if="loadingDnas" class="status-message">
         Loading DNAs from blockchain...
       </p>
       <p v-if="error" class="error-message">Error: {{ error }}</p>
 
-      <ul v-if="dnas.length > 0" class="list">
-        <li v-for="dna in dnas" :key="dna.id" class="list-row">
+      <ul v-if="dnas.length > 0" class="list h-96 my-4 overflow-auto">
+        <li v-for="dna in dnas.reverse()" :key="dna.id" class="list-row my-1">
           <strong>{{ dna.id }}:</strong>
-          <!-- <strong>Owner:</strong> {{ dna.owner }}<br /> -->
+          <strong>Owner:</strong> {{ dna.owner.toString().slice(0, 10) }}...
           <!-- <strong>DNA Data:</strong> {{ dna.dnaData.slice(0, 50) }}...<br /> -->
           <!-- <strong>Price:</strong> {{ dna.price / 1e9 }} TON<br /> -->
           <!-- <strong>For Sale:</strong> {{ dna.isForSale ? "Yes" : "No" }}<br /> -->
@@ -67,9 +64,10 @@
         </li>
       </ul>
       <p v-else-if="!loadingDnas && !error">No DNAs deployed yet.</p>
-      <button @click="fetchAllDnas" :disabled="loadingDnas" class="btn">
-        {{ loadingDnas ? "Loading..." : "Refresh Marketplace" }}
-      </button>
+      <div @click="fetchAllDnas" :disabled="loadingDnas" class="btn m-2">
+        {{ loadingDnas ? "Loading..." : "Refresh" }}
+      </div>
+      <div class="btn btn-secondary m-2" @click="deployDna">Upload DNA</div>
     </div>
     <p v-else>Please connect your wallet.</p>
   </div>
