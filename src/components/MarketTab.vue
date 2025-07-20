@@ -71,28 +71,12 @@ import {
 } from "@townsquarelabs/ui-vue";
 import { CHAIN } from "@tonconnect/protocol";
 import { useFlowerStore } from "../store/flowerStore.js";
-import {
-  Address,
-  Cell,
-  toNano,
-  beginCell,
-  Dictionary,
-  TonClient,
-} from "@ton/ton";
-import { DnaStore } from "../store/DnaStore_DnaStore.ts";
 
 export default {
   components: { TonConnectButton },
   setup() {
-    const contractAddress = "kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0";
-    const client = new TonClient({
-      endpoint: "https://testnet.toncenter.com/api/v2/jsonRPC",
-    });
-    const contract = client.open(
-      DnaStore.fromAddress(Address.parse(contractAddress)),
-    );
-
     const flowerStore = useFlowerStore();
+    const { contract, deployActiveDna } = flowerStore;
 
     const connectedAddress = useTonAddress();
     const wallet = useTonWallet();
@@ -115,58 +99,18 @@ export default {
     const deployDna = async () => {
       deployLoading.value = true;
       error.value = null;
-
       try {
-        const intKeySerializer = {
-          serialize: (src, builder) => {
-            builder.storeInt(src, 257);
-          },
-          parse: (src) => {
-            return src.loadInt(257);
-          },
-        };
-        const boolValueSerializer = {
-          serialize: (src, builder) => {
-            builder.storeBit(src);
-          },
-          parse: (src) => {
-            return src.loadBit();
-          },
-        };
-
-        const parentDnaIdsMap = new Map();
-
-        const dnaIdDict = Dictionary.empty(
-          intKeySerializer,
-          boolValueSerializer,
-        );
-
-        const messageBody = beginCell()
-          .storeUint(16439539, 32)
-          .storeUint(0n, 66) // queryId
-          .storeStringRefTail(flowerStore.activeGenotype.toHexString()) // dnaData (String)
-          .storeDict(dnaIdDict) // parentDnaIds (map)
-          .endCell();
-
-        const payloadBase64 = messageBody.toBoc().toString("base64");
-
-        const transaction = {
-          validUntil: Math.floor(Date.now() / 1000) + 360,
-          messages: [
-            {
-              address: contractAddress,
-              amount: toNano("0.05").toString(), // Amount for gas/storage
-              payload: payloadBase64,
-            },
-          ],
-        };
-
+        if (!flowerStore.activeGenotype) {
+          alert("Please select a flower in the Lab tab to make it active before deploying.");
+          deployLoading.value = false;
+          return;
+        }
+        
         console.log("Sending DeployDna transaction...");
-        const result = await tonConnectUI.sendTransaction(transaction);
+        const result = await deployActiveDna(tonConnectUI);
         console.log("DeployDna transaction sent:", result);
         alert("DNA deployed successfully! TX Hash: " + result.boc);
 
-        // Refresh the list of DNAs after successful deployment
         await fetchAllDnas();
       } catch (err) {
         console.error("DeployDna transaction failed:", err);
@@ -218,6 +162,7 @@ export default {
       loadingDnas,
       error,
       fetchAllDnas,
+      deployLoading,
     };
   },
 };

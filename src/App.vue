@@ -3,7 +3,10 @@
     :options="options"
     class="flex flex-col h-full w-full z-50 sm:w-[384px] p-1"
   >
-    <TonConnectButton class="mb-1 flex-shrink-0"></TonConnectButton>
+    <!-- Top Header section -->
+    <div class="flex-shrink-0">
+      <TonConnectButton class="mb-1"></TonConnectButton>
+    </div>
 
     <!-- Scrollable Content Area -->
     <div class="flex-grow w-full overflow-y-auto">
