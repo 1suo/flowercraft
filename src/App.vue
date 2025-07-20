@@ -1,30 +1,30 @@
 <template>
   <TonConnectUIProvider
     :options="options"
-    class="flex flex-wrap h-full w-full justify-center content-between z-50 sm:w-[384px] p-1"
+    class="flex flex-col h-full w-full z-50 sm:w-[384px] p-1"
   >
-    <TonConnectButton class="mb-1"></TonConnectButton>
-    <div v-if="tab === 0" class="w-full h-full flex flex-col">
-      <GardenTab ref="gardenTab" />
+    <TonConnectButton class="mb-1 flex-shrink-0"></TonConnectButton>
+
+    <!-- Scrollable Content Area -->
+    <div class="flex-grow w-full overflow-y-auto">
+      <div v-if="tab === 0" class="w-full h-full">
+        <GardenTab ref="gardenTab" />
+      </div>
+      <div v-else-if="tab === 1" class="w-full h-full flex flex-col">
+        <LabTab />
+      </div>
+      <div v-else-if="tab === 2" class="w-full h-full">
+        <MarketTab ref="marketTab" />
+      </div>
+      <div v-else-if="tab === 3" class="w-full h-full">
+        <GenotypeExplorer />
+      </div>
     </div>
-    <div class="w-full h-full flex flex-col justify-between" v-else-if="tab === 1">
-      <LabTab />
-    </div>
-    <div
-      v-else-if="tab === 2"
-      class="w-full h-full flex flex-col justify-between"
-    >
-      <BoostTab ref="boostTab" />
-    </div>
-    <div
-      v-else-if="tab === 3"
-      class="w-full h-full flex flex-col justify-between"
-    >
-      <GenotypeExplorer />
-    </div>
+
+    <!-- Bottom Tabs -->
     <div
       role="tablist"
-      class="tabs tabs-bordered tabs-lg justify-self-end absolute bottom-4 w-svw sm:w-[384px] p-1"
+      class="tabs tabs-bordered tabs-lg w-full flex-shrink-0"
     >
       <a
         role="tab"
@@ -45,8 +45,7 @@
         class="tab"
         :class="{ 'tab-active': tab === 2 }"
         @click="setTab(2)"
-        >BOOST
-        <!-- <span class="ml-1 badge badge-xs badge-error"></span> -->
+        >MARKET
       </a>
       <a
         role="tab"
@@ -62,7 +61,7 @@
 <script setup>
 import { useStore } from "./store";
 import { ref, onMounted } from "vue";
-import BoostTab from "./components/BoostTab.vue";
+import MarketTab from "./components/MarketTab.vue";
 import GardenTab from "./components/GardenTab.vue";
 import GenotypeExplorer from "./components/GenotypeExplorer.vue";
 import LabTab from "./components/LabTab.vue";
@@ -84,7 +83,7 @@ const setTab = (index) => {
 
 const labTab = ref(null);
 const gardenTab = ref(null);
-const boostTab = ref(null);
+const marketTab = ref(null);
 
 const population_modal = ref(null);
 const store = useStore();
@@ -99,7 +98,8 @@ onMounted(() => {});
   align-items: center;
   height: 100dvh;
   background-color: #000000 !important;
-
   margin: 0 auto;
+  /* Prevent body scrolling on mobile */
+  overflow: hidden;
 }
 </style>
