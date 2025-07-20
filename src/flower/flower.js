@@ -2,11 +2,14 @@ import { Hypergraph } from "./hypergraph.js";
 import { Cell } from "./cell.js";
 
 export class Flower {
+  static currentId = 0
+
   constructor(genotype) {
     this.genotype = genotype;
     this.graph = new Hypergraph();
     this.cells = [];
     this.age = 0;
+    this.id = Flower.currentId++;
     this.initializeRootCell();
   }
 

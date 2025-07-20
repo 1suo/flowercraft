@@ -1,29 +1,22 @@
 <template>
-  <div
-    class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto ml-4 mt-4"
-    @click="grow"
-  >
-    grow
-    <div class="badge px-0">{{ flower.age }}</div>
+  <div class="relative w-full h-full">
+    <div class="absolute top-4 left-4 flex flex-col space-y-2">
+          <button class="btn btn-xs" @click="grow">GROW</button>
+          <button class="btn btn-xs" @click="stop">STOP</button>
+          <button class="btn btn-xs" @click="$emit('select', flower)">
+            SELECT
+          </button>
+        </div>
+    <div
+      class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto right-0 mr-4 mt-4"
+      @click="restartSimulation"
+    >
+      run
+    </div>
+    <span class="absolute text-xs right-0 bottom-0">
+    </span>
+    <div ref="rendererContainer" class="w-full h-full"></div>
   </div>
-  <div
-    class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto right-0 mr-4 mt-4"
-    @click="stopSimulation"
-    v-if="!stopped"
-  >
-    stop
-  </div>
-  <div
-    class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto right-0 mr-4 mt-4"
-    @click="restartSimulation"
-    v-else
-  >
-    run
-  </div>
-  <span class="absolute text-xs right-0 bottom-0">
-    {{ flower.genotype.genes[0].sequence }}
-  </span>
-  <div ref="rendererContainer" class="w-full h-full"></div>
 </template>
 
 <script setup>
@@ -38,6 +31,8 @@ const props = defineProps({
   bg: String,
   transparent: Boolean,
 });
+
+const emit = defineEmits(["select"]);
 
 const rendererContainer = ref(null);
 const flower = ref(props.flower);

@@ -1,3 +1,5 @@
+import { config } from '../config.js';
+
 export class Genotype {
   constructor(genes) {
     this.genes = genes || this.generateInitialGenes(64, 0);
@@ -39,6 +41,17 @@ export class Genotype {
         // Replace with mutated version (even if unchanged, it’s a new instance)
         gene.sequence = mutatedGene.sequence;
       }
+    }
+
+    return new Genotype(newGenes);
+  }
+
+  crossover(otherGenotype) {
+    const newGenes = [];
+    const shorterGeneCount = Math.min(this.genes.length, otherGenotype.genes.length);
+
+    for (let i = 0; i < shorterGeneCount; i++) {
+      newGenes.push(Math.random() < 0.5 ? this.genes[i] : otherGenotype.genes[i]);
     }
 
     return new Genotype(newGenes);
@@ -179,10 +192,10 @@ export class Gene {
   }
 
   randomDNASequence(length, base) {
-    const setupOps = ["AA", "AT", "TA"];
-    const adjustOps = ["AG", "AC", "TG", "TC"];
-    const controlOps = ["CC", "CA", "CT", "CG"];
-    const actionOps = ["GG", "GA"];
+    const setupOps = config.vm.opcodes.setup;
+    const adjustOps = config.vm.opcodes.adjust;
+    const controlOps = config.vm.opcodes.control;
+    const actionOps = config.vm.opcodes.action;
 
     const totalLength = length + (length % base);
     const totalPairs = totalLength / base;
@@ -191,50 +204,7 @@ export class Gene {
     const sequence = [];
 
     // Template definitions with length control
-    const templates = {
-      accumulate: (targetLength) => {
-        const block = [];
-        block.push(pickRandom(setupOps.concat(adjustOps))); // Start with setup or adjust
-        let pairs = 1;
-        while (pairs < targetLength - 1 && Math.random() < 0.7) {
-          // Random extension
-          block.push(pickRandom(adjustOps));
-          pairs++;
-        }
-        block.push(pickRandom(actionOps));
-        return block;
-      },
-      branch: (targetLength) => {
-        const block = [pickRandom(setupOps.concat(adjustOps)), "TT"];
-        if (targetLength > 2) block.push(pickRandom(controlOps));
-        if (targetLength > 3) block.push(pickRandom(actionOps));
-        return block;
-      },
-      loop: (targetLength) => {
-        const block = [pickRandom(setupOps), pickRandom(adjustOps), "TT", "CT"];
-        if (targetLength > 4) block.push(pickRandom(actionOps));
-        return block;
-      },
-      toggle: (targetLength) => {
-        const block = [pickRandom(adjustOps), "TT", pickRandom(["CA", "CC"])];
-        if (targetLength > 3) {
-          // Nested evaluation
-          const nested = templates.evaluate(2); // Embed mini-eval
-          block.push(...nested);
-        }
-        if (targetLength > 5) block.push(pickRandom(actionOps));
-        return block;
-      },
-      evaluate: (targetLength) => {
-        // Mini-template for nesting
-        const block = [];
-        for (let i = 0; i < Math.min(targetLength, 3); i++) {
-          block.push(pickRandom(adjustOps));
-        }
-        block.push("TT");
-        return block;
-      },
-    };
+    const templates = config.genotype.templates;
 
     // Generate sequence
     let pairsLeft = usablePairs;
@@ -264,13 +234,7 @@ export class Gene {
 
   // Mutate opcodes within this gene based on a per-opcode rate
   mutate(rate = 0.2) {
-    const opcodeCategories = {
-      setup: ["AA", "AT", "TA"],
-      adjust: ["AG", "AC", "TG", "TC"],
-      control: ["CC", "CA", "CT", "CG"],
-      action: ["GG", "GA"],
-      compare: ["TT"],
-    };
+    const opcodeCategories = config.vm.opcodes;
 
     const getCategory = (opcode) => {
       for (const [category, opcodes] of Object.entries(opcodeCategories)) {

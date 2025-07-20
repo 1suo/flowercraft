@@ -1,3 +1,5 @@
+import { config } from '../config.js';
+
 export class Hypergraph {
   constructor() {
     this.edges = new Set([[0]]);
@@ -5,7 +7,7 @@ export class Hypergraph {
     for (const edge of this.edges) {
       this.updateVertexInfo(edge, 1);
     }
-    this.MAX_VERTICES = 500;
+    this.MAX_VERTICES = config.hypergraph.maxVertices;
   }
 
   matchVertex(vertex, encodedCondition) {

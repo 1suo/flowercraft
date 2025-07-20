@@ -1,3 +1,5 @@
+import { config } from '../config.js';
+
 // --- Gene Virtual Machine ---
 // This class acts as a mini interpreter.
 // It reads a gene’s nucleotide sequence as opcodes to modify the cell.
@@ -10,7 +12,7 @@ export class GeneVM {
       P: 0,
       L: 0,
     };
-    this.maxL = 16;
+    this.maxL = config.vm.maxLoops;
 
     this.cell = cell;
     this.sequence = "";
