@@ -1,20 +1,20 @@
 <template>
   <div class="p-2 space-y-4">
     <!-- Boosts Section -->
-    <div>
-      <h2 class="text-xl font-bold mb-2">Boosts</h2>
-      <div class="flex overflow-x-auto space-x-2 p-1">
-        <div v-for="boost in boosts" :key="boost.title" class="card card-compact w-48 bg-base-200 shadow flex-shrink-0">
-          <div class="card-body">
-            <h3 class="card-title text-md">{{ boost.title }}</h3>
-            <p class="text-xs">{{ boost.description }}</p>
-            <div class="card-actions justify-end">
-              <button class="btn btn-primary btn-sm">{{ boost.price }}</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <!-- <div> -->
+    <!--   <h2 class="text-xl font-bold mb-2">Boosts</h2> -->
+    <!--   <div class="flex overflow-x-auto space-x-2 p-1"> -->
+    <!--     <div v-for="boost in boosts" :key="boost.title" class="card card-compact w-48 bg-base-200 shadow flex-shrink-0"> -->
+    <!--       <div class="card-body"> -->
+    <!--         <h3 class="card-title text-md">{{ boost.title }}</h3> -->
+    <!--         <p class="text-xs">{{ boost.description }}</p> -->
+    <!--         <div class="card-actions justify-end"> -->
+    <!--           <button class="btn btn-primary btn-sm">{{ boost.price }}</button> -->
+    <!--         </div> -->
+    <!--       </div> -->
+    <!--     </div> -->
+    <!--   </div> -->
+    <!-- </div> -->
 
     <!-- DNA Market -->
     <div class="dna-market">

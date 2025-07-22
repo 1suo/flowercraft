@@ -1,8 +1,8 @@
 <template>
   <div class="flex flex-col h-full" ref="lineageContainer">
     <!-- Scrollable Lineage Area -->
-    <div class="flex-grow w-full overflow-y-auto px-4 pb-0 pt-4 ">
-      <div class="flex flex-col items-center">
+    <div class="flex-grow w-full overflow-y-auto px-4 pb-0 pt-4 flex flex-col">
+      <div class="flex flex-col items-center w-full mt-auto">
         <div v-for="(generation, genIndex) in lineage" :key="generation.id" class="flex flex-col items-center w-full">
           <!-- Render the lightweight ancestor card -->
           <div v-if="genIndex < lineage.length - 1" class="card card-compact w-full bg-base-100/5 border border-green-700/50 shadow-md p-3 ">
@@ -16,14 +16,14 @@
           </div>
 
           <!-- Render the full active flower card -->
-          <div v-else class="card w-full bg-transparent border border-green-700/50 shadow-xl h-[66vh] relative">
+          <div v-else class="card w-full bg-transparent border border-green-700/50 shadow-xl h-[50vh] relative">
             <!-- Full-size Background Renderer -->
             <figure class="absolute inset-0 z-0 rounded-2xl overflow-hidden">
               <FlowerRenderer
                 :flower="generation.flowers[generation.activeIndex]"
                 :bg="'#000000'"
                 :transparent="true"
-                :showControls="false"
+                :showControls="true"
               />
             </figure>
 
@@ -35,16 +35,19 @@
 
             <!-- Overlay Content -->
             <div class="relative z-10 flex flex-col justify-between h-full p-4 text-white pointer-events-none">
-              <div class="flex justify-between items-center">
+              <!-- Top Section -->
+              <div class="flex justify-between items-start">
                 <span class="text-lg font-bold bg-black/40 p-1 px-2 rounded-lg">Generation {{ generation.generationNum }}</span>
                 <span v-if="generation.flowers.length > 1" class="text-sm bg-black/40 p-1 px-2 rounded-lg">{{ generation.activeIndex + 1 }} / {{ generation.flowers.length }}</span>
               </div>
-              <div class="card-body p-3 bg-black/40 rounded-lg pointer-events-auto">
-                <div class="flex justify-between text-sm mb-4">
-                  <span>CELLS: {{ generation.flowers[generation.activeIndex].cells.length }}</span>
-                  <span>TISSUE SIZE: 0</span>
+
+              <!-- Bottom Section -->
+              <div class="flex flex-col items-center gap-2">
+                <div class="flex justify-between text-sm w-full px-2">
+                  <span class="bg-black/40 p-1 px-2 rounded-lg">CELLS: {{ generation.flowers[generation.activeIndex].cells.length }}</span>
+                  <span class="bg-black/40 p-1 px-2 rounded-lg">TISSUE SIZE: 0</span>
                 </div>
-                <div class="card-actions justify-around">
+                <div class="card-actions justify-around w-full pointer-events-auto">
                   <button class="btn btn-outline btn-accent btn-sm" @click="handleMint">MINT</button>
                   <button class="btn btn-outline btn-accent btn-sm" @click="mutateActiveFlower">MUTATE</button>
                 </div>

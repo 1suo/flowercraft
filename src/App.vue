@@ -29,13 +29,13 @@
       role="tablist"
       class="tabs tabs-bordered tabs-lg w-full flex-shrink-0"
     >
-      <a
-        role="tab"
-        class="tab"
-        :class="{ 'tab-active': tab === 0 }"
-        @click="setTab(0)"
-        >GARDEN</a
-      >
+      <!-- <a -->
+      <!--   role="tab" -->
+      <!--   class="tab" -->
+      <!--   :class="{ 'tab-active': tab === 0 }" -->
+      <!--   @click="setTab(0)" -->
+      <!--   >GARDEN</a -->
+      <!-- > -->
       <a
         role="tab"
         class="tab"
@@ -50,13 +50,13 @@
         @click="setTab(2)"
         >MARKET
       </a>
-      <a
-        role="tab"
-        class="tab"
-        :class="{ 'tab-active': tab === 3 }"
-        @click="setTab(3)"
-        >EXPLORER</a
-      >
+      <!-- <a -->
+      <!--   role="tab" -->
+      <!--   class="tab" -->
+      <!--   :class="{ 'tab-active': tab === 3 }" -->
+      <!--   @click="setTab(3)" -->
+      <!--   >EXPLORER</a -->
+      <!-- > -->
     </div>
   </TonConnectUIProvider>
 </template>
