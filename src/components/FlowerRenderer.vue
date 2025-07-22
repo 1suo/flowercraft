@@ -1,6 +1,6 @@
 <template>
   <div class="relative w-full h-full">
-    <div class="absolute top-4 left-4 flex flex-col space-y-2">
+    <div v-if="showControls" class="absolute top-4 left-4 flex flex-col space-y-2">
           <button class="btn btn-xs" @click="grow">GROW</button>
           <button class="btn btn-xs" @click="stop">STOP</button>
           <button class="btn btn-xs" @click="$emit('select', flower)">
@@ -8,6 +8,7 @@
           </button>
         </div>
     <div
+      v-if="showControls"
       class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto right-0 mr-4 mt-4"
       @click="restartSimulation"
     >
@@ -30,6 +31,10 @@ const props = defineProps({
   flower: Flower,
   bg: String,
   transparent: Boolean,
+  showControls: {
+    type: Boolean,
+    default: true,
+  },
 });
 
 const emit = defineEmits(["select"]);

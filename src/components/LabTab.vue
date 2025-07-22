@@ -1,47 +1,65 @@
 <template>
   <div class="flex flex-col h-full" ref="lineageContainer">
     <!-- Scrollable Lineage Area -->
-    <div class="flex-grow w-full overflow-y-auto p-4 space-y-4">
-      <div v-for="(flower, index) in lineage" :key="flower.generation" class="flex flex-col items-center">
-        <!-- Render the lightweight ancestor card -->
-        <div v-if="index < lineage.length - 1" class="card w-full bg-base-100/5 border border-green-700/50 shadow-md p-3">
-          <div class="flex justify-between items-center">
-            <span class="font-bold">Generation {{ flower.generation }}</span>
-            <span class="text-xs">CELLS: {{ flower.cells.length }}</span>
-          </div>
-        </div>
-
-        <!-- Render the full active flower card -->
-        <div v-else class="card w-full bg-base-100/5 border border-green-700/50 shadow-xl p-4">
-          <div class="flex justify-between items-center mb-2">
-            <span class="text-lg font-bold">Generation {{ flower.generation }}</span>
-          </div>
-          <figure class="w-full h-48 rounded-lg overflow-hidden">
-            <FlowerRenderer
-              :flower="flower"
-              :bg="'#000000'"
-              :transparent="true"
-            />
-          </figure>
-          <div class="card-body p-2">
-            <div class="flex justify-between text-sm mb-4">
-              <span>CELLS: {{ flower.cells.length }}</span>
-              <span>TISSUE SIZE: 0</span>
-            </div>
-            <div class="card-actions justify-around">
-              <button class="btn btn-outline btn-accent btn-sm" @click="handleMint">MINT</button>
-              <button class="btn btn-outline btn-accent btn-sm" @click="mutateActiveFlower">MUTATE</button>
+    <div class="flex-grow w-full overflow-y-auto px-4 pb-0 pt-4 ">
+      <div class="flex flex-col items-center">
+        <div v-for="(generation, genIndex) in lineage" :key="generation.id" class="flex flex-col items-center w-full">
+          <!-- Render the lightweight ancestor card -->
+          <div v-if="genIndex < lineage.length - 1" class="card card-compact w-full bg-base-100/5 border border-green-700/50 shadow-md p-3 ">
+            <div class="flex justify-between items-center">
+              <span class="font-bold">Generation {{ generation.generationNum }}</span>
+              <div class="flex items-center gap-2">
+                <span class="text-xs">CELLS: {{ generation.flowers[0].cells.length }}</span>
+                <button class="btn btn-xs btn-outline btn-accent" @click="restoreAncestor(genIndex)">Restore</button>
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- Connecting Line -->
-        <div v-if="index < lineage.length - 1" class="w-px h-4 bg-green-700/50 my-2"></div>
+          <!-- Render the full active flower card -->
+          <div v-else class="card w-full bg-transparent border border-green-700/50 shadow-xl h-[66vh] relative">
+            <!-- Full-size Background Renderer -->
+            <figure class="absolute inset-0 z-0 rounded-2xl overflow-hidden">
+              <FlowerRenderer
+                :flower="generation.flowers[generation.activeIndex]"
+                :bg="'#000000'"
+                :transparent="true"
+                :showControls="false"
+              />
+            </figure>
+
+            <!-- Sibling Navigation -->
+            <div v-if="generation.flowers.length > 1" class="absolute top-1/2 -translate-y-1/2 left-0 right-0 flex justify-between px-2 pointer-events-none">
+              <button class="btn btn-circle btn-sm pointer-events-auto" @click="prevSibling(genIndex)">❮</button>
+              <button class="btn btn-circle btn-sm pointer-events-auto" @click="nextSibling(genIndex)">❯</button>
+            </div>
+
+            <!-- Overlay Content -->
+            <div class="relative z-10 flex flex-col justify-between h-full p-4 text-white pointer-events-none">
+              <div class="flex justify-between items-center">
+                <span class="text-lg font-bold bg-black/40 p-1 px-2 rounded-lg">Generation {{ generation.generationNum }}</span>
+                <span v-if="generation.flowers.length > 1" class="text-sm bg-black/40 p-1 px-2 rounded-lg">{{ generation.activeIndex + 1 }} / {{ generation.flowers.length }}</span>
+              </div>
+              <div class="card-body p-3 bg-black/40 rounded-lg pointer-events-auto">
+                <div class="flex justify-between text-sm mb-4">
+                  <span>CELLS: {{ generation.flowers[generation.activeIndex].cells.length }}</span>
+                  <span>TISSUE SIZE: 0</span>
+                </div>
+                <div class="card-actions justify-around">
+                  <button class="btn btn-outline btn-accent btn-sm" @click="handleMint">MINT</button>
+                  <button class="btn btn-outline btn-accent btn-sm" @click="mutateActiveFlower">MUTATE</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Connecting Line -->
+          <div class="w-px h-4 bg-green-700/50 "></div>
+        </div>
       </div>
     </div>
 
     <!-- Breed Button -->
-    <div class="p-4 flex-shrink-0">
+    <div class="px-4 pb-4 pt-0 flex-shrink-0">
       <button class="btn btn-primary bg-green-400 text-black rounded-full w-full" @click="handleBreed">
         BREED!
       </button>
@@ -54,41 +72,39 @@ import FlowerRenderer from "./FlowerRenderer.vue";
 import { ref, onMounted, nextTick } from "vue";
 import { useFlowerStore } from "../store/flowerStore.js";
 import { useTonConnectUI } from "@townsquarelabs/ui-vue";
+import { v4 as uuidv4 } from 'uuid';
 
 const flowerStore = useFlowerStore();
 const { deployActiveDna } = flowerStore;
 const [tonConnectUI] = useTonConnectUI();
 
 const lineageContainer = ref(null);
-const lineage = ref([]);
+const lineage = ref([]); // Array of Generation objects: { id, generationNum, flowers, activeIndex }
 
-const createNewGeneration = (parentGeno) => {
+const createNewFlower = (parentGeno) => {
   const newGeno = parentGeno ? parentGeno.mutate(0, 0) : flowerStore.generateGenotype();
-  flowerStore.setActiveGenotype(newGeno);
-  
   const newFlower = flowerStore.createFlower(newGeno);
-  // Manually add generation and genotype to the flower object for the lineage history
-  newFlower.generation = parentGeno ? lineage.value[lineage.value.length - 1].generation + 1 : 0;
   newFlower.genotype = newGeno;
-
   return newFlower;
 };
 
 const mutateActiveFlower = () => {
   if (lineage.value.length === 0) return;
-  const currentFlower = lineage.value[lineage.value.length - 1];
-  const mutatedGeno = currentFlower.genotype.mutate(Math.random(), Math.random());
+  const currentGeneration = lineage.value[lineage.value.length - 1];
+  const activeFlower = currentGeneration.flowers[currentGeneration.activeIndex];
   
+  const mutatedGeno = activeFlower.genotype.mutate(Math.random(), Math.random());
   const mutatedFlower = flowerStore.createFlower(mutatedGeno);
-  mutatedFlower.generation = currentFlower.generation;
   mutatedFlower.genotype = mutatedGeno;
 
-  // Replace the last element
-  lineage.value.splice(lineage.value.length - 1, 1, mutatedFlower);
+  // Replace the current flower with its mutated version
+  currentGeneration.flowers.splice(currentGeneration.activeIndex, 1, mutatedFlower);
   flowerStore.setActiveGenotype(mutatedGeno);
 };
 
 const handleMint = async () => {
+  const activeGenotype = lineage.value[lineage.value.length - 1].flowers[lineage.value[lineage.value.length - 1].activeIndex].genotype;
+  flowerStore.setActiveGenotype(activeGenotype);
   try {
     await deployActiveDna(tonConnectUI);
     alert("Flower DNA minted successfully!");
@@ -99,40 +115,73 @@ const handleMint = async () => {
 };
 
 const handleBreed = async () => {
-  const parentFlower = lineage.value[lineage.value.length - 1];
-  const newFlower = createNewGeneration(parentFlower.genotype);
-  lineage.value.push(newFlower);
+  const parentGeneration = lineage.value[lineage.value.length - 1];
+  const parentFlower = parentGeneration.flowers[parentGeneration.activeIndex];
+  const newFlower = createNewFlower(parentFlower.genotype);
 
-  // Wait for DOM to update, then scroll to bottom
+  // Check if the next generation already exists from a previous breed of this parent
+  const nextGenerationIndex = lineage.value.findIndex(gen => gen.generationNum === parentGeneration.generationNum + 1);
+
+  if (nextGenerationIndex > -1 && lineage.value.length > nextGenerationIndex) {
+      // A generation for these children already exists. Add a sibling.
+      lineage.value[nextGenerationIndex].flowers.push(newFlower);
+  } else {
+      // This is the first child of this parent, create a new generation.
+      // Any subsequent generations are forks and should be truncated.
+      lineage.value = lineage.value.slice(0, parentGeneration.generationNum + 1);
+      const newGeneration = {
+          id: uuidv4(),
+          generationNum: parentGeneration.generationNum + 1,
+          flowers: [newFlower],
+          activeIndex: 0,
+      };
+      lineage.value.push(newGeneration);
+  }
+  
+  flowerStore.setActiveGenotype(newFlower.genotype);
+  await scrollToBottom();
+};
+
+const restoreAncestor = async (genIndex) => {
+  lineage.value = lineage.value.slice(0, genIndex + 1);
+  const lastGen = lineage.value[lineage.value.length - 1];
+  flowerStore.setActiveGenotype(lastGen.flowers[lastGen.activeIndex].genotype);
+  await scrollToBottom();
+};
+
+const nextSibling = (genIndex) => {
+  const generation = lineage.value[genIndex];
+  generation.activeIndex = (generation.activeIndex + 1) % generation.flowers.length;
+  flowerStore.setActiveGenotype(generation.flowers[generation.activeIndex].genotype);
+};
+
+const prevSibling = (genIndex) => {
+  const generation = lineage.value[genIndex];
+  generation.activeIndex = (generation.activeIndex - 1 + generation.flowers.length) % generation.flowers.length;
+  flowerStore.setActiveGenotype(generation.flowers[generation.activeIndex].genotype);
+};
+
+const scrollToBottom = async () => {
   await nextTick();
   if (lineageContainer.value) {
     const scrollableDiv = lineageContainer.value.querySelector('.overflow-y-auto');
     if (scrollableDiv) {
-      scrollableDiv.scrollTo({
-        top: scrollableDiv.scrollHeight,
-        behavior: 'smooth'
-      });
+      scrollableDiv.scrollTo({ top: scrollableDiv.scrollHeight, behavior: 'smooth' });
     }
   }
 };
 
 onMounted(() => {
-  // Initialize the lineage with the first flower
   if (lineage.value.length === 0) {
-    const firstFlower = createNewGeneration(null);
-    lineage.value.push(firstFlower);
+    const firstGeneration = {
+      id: uuidv4(),
+      generationNum: 0,
+      flowers: [createNewFlower(null)],
+      activeIndex: 0,
+    };
+    lineage.value.push(firstGeneration);
+    flowerStore.setActiveGenotype(firstGeneration.flowers[0].genotype);
   }
 });
 </script>
-
-<style scoped>
-/* Add some padding to the scrollbar if needed */
-.overflow-y-auto::-webkit-scrollbar {
-  width: 4px;
-}
-.overflow-y-auto::-webkit-scrollbar-thumb {
-  background-color: #22c55e; /* green-500 */
-  border-radius: 20px;
-}
-</style>
 
