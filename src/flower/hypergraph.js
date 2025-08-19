@@ -29,7 +29,6 @@ export class Hypergraph {
 
   executeAction(vertex, encodedAction) {
     if (Math.max(...this.getAllVertices()) + 1 > this.MAX_VERTICES) {
-      console.log("HALT");
       return { added: [], removed: [] };
     }
 
@@ -49,7 +48,6 @@ export class Hypergraph {
 
     if (F === 2 && openEdges.length === 2) {
       // Stich neighbors with hyperedge
-      console.log("F2 OL2");
       const neighbor1 =
         openEdges[0][0] === vertex ? openEdges[0][1] : openEdges[0][0];
       const neighbor2 =
@@ -62,7 +60,6 @@ export class Hypergraph {
       return { added, removed };
     } else if (F === 1 && openEdges.length === 2) {
       // Merge neighbors
-      console.log("F1 OL2");
       const neighbor1 =
         openEdges[0][0] === vertex ? openEdges[0][1] : openEdges[0][0];
       const neighbor2 =
@@ -549,7 +546,6 @@ export class Hypergraph {
             selectedHyperedges.push(uniqueEdges);
           }
         }
-        console.log("selectedHyperedges", selectedHyperedges);
         return selectedHyperedges;
       },
 

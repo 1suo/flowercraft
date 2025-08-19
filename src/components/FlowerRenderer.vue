@@ -291,18 +291,17 @@ function updateMesh() {
     vertices[i * 3 + 1] = y;
     vertices[i * 3 + 2] = z;
     const cell = flower.value.cells.find((c) => c.id === node.id);
-    const [r, g, b, a] = cell ? cell.getColor() : [0.5, 0.5, 0.5, 0.5];
+    const [r, g, b, a] = cell ? cell.getColorAndAlpha() : [0.1, 0.1, 0.1, 1.0];
 
+    // Base color for the polygon
     _color.setRGB(r, g, b, THREE.SRGBColorSpace);
-    const darken = 0.5;
-    colors.push(
-      _color.r * darken * 1.5,
-      _color.g * darken * 1.5,
-      _color.b * darken * 1.5
-    );
-    darkencolors.push(_color.r * darken, _color.g * darken, _color.b * darken);
-    normals.push(0, 0, 1);
+    darkencolors.push(_color.r, _color.g, _color.b);
+    
+    // For edges, use the same color but make it brighter
+    const edgeColor = _color.clone().multiplyScalar(1.0);
+    colors.push(edgeColor.r, edgeColor.g, edgeColor.b);
 
+    normals.push(0, 0, 1);
     alphas.push(a);
   });
 
