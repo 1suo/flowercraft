@@ -537,7 +537,7 @@ function updateChemicalMesh(group, chem) {
   molDiv.textContent = `Mol ${chem.id}`;
   const molLabel = new CSS2DObject(molDiv);
   molLabel.position.set(cx, cy - 2, cz);
-  group.add(molLabel);
+  // group.add(molLabel);
 
   // Atom labels (multi-line)
   chem.nodes.forEach((n) => {
