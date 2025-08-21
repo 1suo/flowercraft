@@ -1,8 +1,7 @@
 <template>
   <div class="flex flex-col h-full" ref="lineageContainer">
-    <ChemicalRenderer/>
     <!-- Scrollable Lineage Area -->
-    <div v-if="false" class="flex-grow w-full overflow-y-auto px-4 pb-0 pt-4 flex flex-col">
+    <div class="flex-grow w-full overflow-y-auto px-4 pb-0 pt-4 flex flex-col">
       <div class="flex flex-col items-center w-full mt-auto">
         <div v-for="(generation, genIndex) in lineage" :key="generation.id" class="flex flex-col items-center w-full">
           <!-- Render the lightweight ancestor card -->
@@ -72,7 +71,6 @@
 </template>
 
 <script setup>
-import ChemicalRenderer from "./ChemicalRenderer.vue"
 import FlowerRenderer from "./FlowerRenderer.vue";
 import { ref, onMounted, nextTick } from "vue";
 import { useFlowerStore } from "../store/flowerStore.js";

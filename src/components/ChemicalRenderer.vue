@@ -1,24 +1,22 @@
 <template>
-  <div class="relative w-full h-full">
+  <div class="relative w-full h-full overflow-hidden">
     <!-- Controls -->
-    <div class="absolute top-4 left-4 flex w-full flex-col space-y-2 z-10">
-      <div class="flex space-x-2">
-        <button class="btn btn-xs" @click="generateChemical">
-          Generate Chemical
-        </button>
+    <div
+      class="absolute top-4 left-4 flex flex-col gap-3 z-10 pointer-events-auto bg-gray-900 p-4 rounded-lg shadow-lg min-w-[300px]"
+    >
+      <div class="flex flex-wrap gap-2 items-center">
+        <button class="btn btn-xs" @click="generateChemical">+ Chemical</button>
         <button
           class="btn btn-xs"
           :disabled="chemicals.length < 2"
           @click="initiateReaction"
         >
-          Initiate Reaction
+          Reaction
         </button>
         <button class="btn btn-xs" @click="runSeriesReaction">Run 10</button>
-        <button class="btn btn-xs" @click="cleanEverything">
-          Clean Everything
-        </button>
+        <button class="btn btn-xs" @click="cleanEverything">Clean</button>
       </div>
-      <div class="flex space-x-2 items-center">
+      <div class="flex flex-wrap gap-2 items-center">
         <label class="label">A</label>
         <select v-model="molecule1Id" class="select select-xs">
           <option :value="null" disabled>Select A</option>
@@ -39,7 +37,7 @@
     <!-- Reaction Panel -->
     <div
       v-if="reactionPanel"
-      class="absolute top-4 right-4 bg-gray-900 p-4 rounded text-white text-xs space-y-2 w-80 z-10"
+      class="absolute top-4 right-4 bg-gray-900 p-4 rounded-lg text-white text-xs space-y-2 w-80 z-10 shadow-lg"
     >
       <h3 class="font-bold text-sm">Reaction Details</h3>
       <p>
@@ -74,7 +72,10 @@
       <button class="btn btn-xs" @click="reactionPanel = false">Close</button>
     </div>
 
-    <div ref="container" class="w-full h-full"></div>
+    <div
+      ref="container"
+      class="absolute inset-0 w-full h-full overflow-hidden"
+    ></div>
   </div>
 </template>
 
@@ -82,9 +83,10 @@
 import { onMounted, onUnmounted, ref } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { TextGeometry } from "three/addons/geometries/TextGeometry.js";
-import { FontLoader } from "three/addons/loaders/FontLoader.js";
-import * as d3 from "d3-force-3d";
+import {
+  CSS2DRenderer,
+  CSS2DObject,
+} from "three/addons/renderers/CSS2DRenderer.js";
 
 /* =========================
    Persistent atom identity
@@ -99,15 +101,12 @@ class Chemical {
     this.id = id;
     this.nodes = nodes ?? []; // { atomId, type, id (local), valence, charge, x,y,z }
     this.edges = edges ?? []; // [srcLocalId, dstLocalId, bondType]
-    this.simulation = null; // live d3 simulation (optional)
     if (!nodes || !edges) {
       this.generateGraph();
     }
-    this.layoutGraph(); // initial placement
   }
 
   static fromFragment(id, allNodes, nodeIds, allEdges) {
-    // Map old local id -> new local id for this fragment
     const idMap = new Map();
     nodeIds.forEach((nid, i) => idMap.set(nid, i));
 
@@ -119,9 +118,9 @@ class Chemical {
         id: i,
         valence: src.valence,
         charge: src.charge,
-        x: src.x,
-        y: src.y,
-        z: src.z,
+        x: src.x || 0,
+        y: src.y || 0,
+        z: src.z || 0,
       };
     });
 
@@ -132,13 +131,12 @@ class Chemical {
     return new Chemical(id, nodes, edges);
   }
 
-  // Generate a compact random molecule; allow some radicals but we will split later
   generateGraph() {
     const nodeCount = 4 + Math.floor(Math.random() * 6); // 4-9 atoms
     for (let i = 0; i < nodeCount; i++) {
       const type = Math.floor(Math.random() * 256);
-      const valence = Math.max(1, type % 4); // tighter valence to reduce loose nodes
-      const charge = ((type >> 3) % 5) - 2; // clamp -2..+2 for nicer colors
+      const valence = Math.max(1, type % 4);
+      const charge = ((type >> 3) % 5) - 2;
       this.nodes.push({
         atomId: atomCounter++,
         type,
@@ -151,73 +149,31 @@ class Chemical {
       });
     }
 
-    // Build edges preferring valence satisfaction
     const degree = new Map(this.nodes.map((n) => [n.id, 0]));
     const tryConnect = (a, b) => {
       if (a === b) return false;
       if (degree.get(a) >= this.nodes[a].valence) return false;
       if (degree.get(b) >= this.nodes[b].valence) return false;
-      // avoid duplicate
       if (
         this.edges.some(
           (e) => (e[0] === a && e[1] === b) || (e[0] === b && e[1] === a),
         )
       )
         return false;
-      this.edges.push([a, b, Math.random() < 0.2 ? 1 : 0]); // occasional double-ish bond
+      this.edges.push([a, b, Math.random() < 0.2 ? 1 : 0]);
       degree.set(a, degree.get(a) + 1);
       degree.set(b, degree.get(b) + 1);
       return true;
     };
 
-    // First pass: chain to ensure connectivity baseline
     for (let i = 1; i < this.nodes.length; i++) {
       tryConnect(i - 1, i);
     }
-    // Second pass: add a few extra bonds respecting valence
     for (let k = 0; k < this.nodes.length * 2; k++) {
       const a = Math.floor(Math.random() * this.nodes.length);
       const b = Math.floor(Math.random() * this.nodes.length);
       tryConnect(a, b);
     }
-  }
-
-  layoutGraph() {
-    this.nodes.forEach((n) => {
-      n.x = 0;
-      n.y = 0;
-      n.z = 0;
-    }); // Reset to avoid NaN
-    this.simulation = d3
-      .forceSimulation(this.nodes)
-      .numDimensions(3)
-      .force(
-        "link",
-        d3
-          .forceLink(this.edges.map((e) => ({ source: e[0], target: e[1] })))
-          .distance(2)
-          .strength(2),
-      )
-      .force("charge", d3.forceManyBody().strength(-0.10)) // Stronger repulsion
-      .force("collide", d3.forceCollide().radius(1).strength(0.5)) // Stronger, larger collision
-      .stop();
-    this.simulation.tick(10);
-  }
-
-  startLiveSimulation() {
-    this.simulation = d3
-      .forceSimulation(this.nodes)
-      .numDimensions(3)
-      .force(
-        "link",
-        d3
-          .forceLink(this.edges.map((e) => ({ source: e[0], target: e[1] })))
-          .distance(2)
-          .strength(2),
-      )
-      .force("charge", d3.forceManyBody().strength(-0.10))
-      .force("collide", d3.forceCollide().radius(1).strength(0.5))
-      .stop();
   }
 
   getMeshData() {
@@ -237,7 +193,6 @@ class Chemical {
     return { positions, colors, indices };
   }
 
-  // Richer palette: type → R, valence → G, charge → B
   getNodeColor(n) {
     const r = (n.type % 8) / 7;
     const g = Math.min(1, n.valence / 4);
@@ -247,10 +202,14 @@ class Chemical {
 
   getLabel(n) {
     const char = String.fromCharCode(65 + (n.type % 26));
-    return `${char} id:${n.atomId} V:${n.valence} C:${n.charge}`;
+    return {
+      type: char,
+      id: n.atomId,
+      valence: n.valence,
+      charge: n.charge,
+    };
   }
 
-  // Fragment detection (connected components by local id)
   getFragments() {
     const adj = new Map();
     this.nodes.forEach((n) => adj.set(n.id, []));
@@ -282,12 +241,10 @@ class Chemical {
     return frags;
   }
 
-  // Live reaction: merge, mutate bonds, run a simulation we can tick in animate()
   reactWith(other) {
-    // Combine nodes (preserve atomId). We must re-index locals in merged space.
     const mergedNodes = [
-      ...this.nodes.map((n) => ({ ...n, id: n.id })), // A side: 0..A-1
-      ...other.nodes.map((n) => ({ ...n, id: n.id + this.nodes.length })), // B side shifted
+      ...this.nodes.map((n) => ({ ...n, id: n.id })),
+      ...other.nodes.map((n) => ({ ...n, id: n.id + this.nodes.length })),
     ];
 
     const mergedEdges = [
@@ -299,18 +256,15 @@ class Chemical {
       ]),
     ];
 
-    // Track initial bond set for diff later
     const edgeKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
     const initialSet = new Set(mergedEdges.map(([a, b]) => edgeKey(a, b)));
 
-    // Attempt to form/break bonds based on valence and proximity-ish randomness
     const degree = new Map(mergedNodes.map((n) => [n.id, 0]));
     mergedEdges.forEach(([a, b]) => {
       degree.set(a, (degree.get(a) ?? 0) + 1);
       degree.set(b, (degree.get(b) ?? 0) + 1);
     });
 
-    // Possible new bonds between random cross-pairs A↔B
     const tryBond = (ai, bi) => {
       if (ai === bi) return false;
       if (degree.get(ai) >= mergedNodes[ai].valence) return false;
@@ -327,7 +281,6 @@ class Chemical {
       return true;
     };
 
-    // Randomly try to form some cross-bonds
     const tries = Math.min(mergedNodes.length * 2, 24);
     for (let i = 0; i < tries; i++) {
       const a = Math.floor(Math.random() * this.nodes.length);
@@ -336,7 +289,6 @@ class Chemical {
       if (Math.random() < 0.55) tryBond(a, b);
     }
 
-    // Randomly break a few weak bonds
     let broken = 0;
     for (let i = mergedEdges.length - 1; i >= 0; i--) {
       if (Math.random() < 0.08) {
@@ -345,29 +297,24 @@ class Chemical {
       }
     }
 
-    // New set after edits
     const finalSet = new Set(mergedEdges.map(([a, b]) => edgeKey(a, b)));
     const bondsFormed = [...finalSet].filter((k) => !initialSet.has(k)).length;
     const bondsBroken =
-      [...initialSet].filter((k) => !finalSet.has(k)).length + broken; // include random removals
+      [...initialSet].filter((k) => !finalSet.has(k)).length + broken;
 
-    // Build a transient Chemical for splitting into fragments
     const tempMerged = new Chemical(
       -1,
       mergedNodes.map((n, i) => ({ ...n, id: i })),
       mergedEdges.map((e) => [...e]),
     );
-    tempMerged.layoutGraph(); // stabilize pre-split
 
-    // Split into connected fragments (each becomes its own Chemical)
     const fragments = tempMerged
       .getFragments()
-      .sort((a, b) => b.length - a.length); // biggest first
+      .sort((a, b) => b.length - a.length);
     const products = fragments.map((frag, idx) =>
       Chemical.fromFragment(idx, tempMerged.nodes, frag, tempMerged.edges),
     );
 
-    // Energy: arbitrary function of bonds formed/broken
     const energy = Math.max(
       0,
       bondsFormed * 0.2 - bondsBroken * 0.1 + Math.random() * 0.2,
@@ -380,30 +327,19 @@ class Chemical {
       energy,
     };
   }
-
-  tickOnce() {
-    if (!this.simulation) return false;
-    this.simulation.tick();
-    this._ticksLeft--;
-    if (this._ticksLeft <= 0) {
-      this.simulation.stop();
-      this.simulation = null;
-      return false;
-    }
-    return true;
-  }
 }
 
 /* =========================
    Three.js / Vue glue
    ========================= */
 const container = ref(null);
-let scene, camera, renderer, controls, font;
-const chemicals = ref([]); // array<Chemical>
-let groups = []; // parallel array<THREE.Group>
+let scene, camera, renderer, labelRenderer, controls;
+const worker = ref(null);
+let atomIndex = new Map();
+const chemicals = ref([]);
+let groups = [];
 const molecule1Id = ref(null);
 const molecule2Id = ref(null);
-
 const reactionPanel = ref(false);
 const reactionDetails = ref({
   chem1: null,
@@ -428,27 +364,105 @@ onMounted(async () => {
 
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(container.value.clientWidth, container.value.clientHeight);
+  renderer.domElement.style.display = "block";
   container.value.appendChild(renderer.domElement);
+
+  labelRenderer = new CSS2DRenderer();
+  labelRenderer.setSize(
+    container.value.clientWidth,
+    container.value.clientHeight,
+  );
+  labelRenderer.domElement.style.position = "absolute";
+  labelRenderer.domElement.style.top = "0px";
+  labelRenderer.domElement.style.pointerEvents = "none";
+  container.value.appendChild(labelRenderer.domElement);
 
   controls = new OrbitControls(camera, renderer.domElement);
 
-  const loader = new FontLoader();
-  font = await loader.loadAsync(
-    "https://threejs.org/examples/fonts/helvetiker_regular.typeface.json",
+  worker.value = new Worker(
+    new URL("../flower/simworker.js", import.meta.url),
+    { type: "module" },
   );
+  worker.value.postMessage({ type: "init", data: { nodes: [], links: [] } });
+  worker.value.onmessage = (event) => {
+    const { type, nodes } = event.data || {};
+    if (type === "tick" && Array.isArray(nodes)) {
+      for (const wn of nodes) {
+        const loc = atomIndex.get(wn.id);
+        if (loc) {
+          loc.x = wn.x || 0;
+          loc.y = wn.y || 0;
+          loc.z = wn.z || 0;
+        }
+      }
+      for (let i = 0; i < chemicals.value.length; i++) {
+        updateChemicalMesh(groups[i], chemicals.value[i]);
+      }
+    }
+  };
 
   animate();
+  window.addEventListener("resize", onResize);
+  onResize();
 });
 
 onUnmounted(() => {
+  window.removeEventListener("resize", onResize);
+  if (worker.value) {
+    worker.value.terminate();
+    worker.value = null;
+  }
   renderer.dispose();
+  if (labelRenderer) labelRenderer.domElement.remove();
 });
 
-/* =========================
-   Helpers
-   ========================= */
+function onResize() {
+  if (!container.value) return;
+  const w = container.value.clientWidth;
+  const h = container.value.clientHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  if (labelRenderer) labelRenderer.setSize(w, h);
+}
+
+function rebuildAtomIndex() {
+  atomIndex = new Map();
+  for (const chem of chemicals.value) {
+    for (const n of chem.nodes) {
+      atomIndex.set(n.atomId, n);
+    }
+  }
+}
+
+function buildGlobalGraph() {
+  const nodes = [];
+  const links = [];
+  for (const chem of chemicals.value) {
+    for (const n of chem.nodes) {
+      nodes.push({
+        id: n.atomId,
+        x: n.x || 0,
+        y: n.y || 0,
+        z: n.z || 0,
+        fx: n.fx || null,
+        fy: n.fy || null,
+        fz: n.fz || null,
+        size: 1,
+      });
+    }
+    for (const [s, t] of chem.edges) {
+      const sn = chem.nodes[s];
+      const tn = chem.nodes[t];
+      if (sn && tn) {
+        links.push({ source: sn.atomId, target: tn.atomId });
+      }
+    }
+  }
+  return { nodes, links };
+}
+
 function placeGroupNearOrigin(group) {
-  // Keep molecules in a compact cluster
   const angle = Math.random() * Math.PI * 2;
   const radius = 5 + Math.random() * 2.5;
   group.position.set(
@@ -460,11 +474,13 @@ function placeGroupNearOrigin(group) {
 
 function updateChemicalMesh(group, chem) {
   if (!group) return;
-  // Clear previous children
+
+  // Clear all children
   while (group.children.length) {
-    const child = group.children.pop();
-    if (child.geometry) child.geometry.dispose?.();
-    if (child.material) child.material.dispose?.();
+    const child = group.children[0];
+    group.remove(child);
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) child.material.dispose();
   }
 
   const { positions, colors, indices } = chem.getMeshData();
@@ -481,7 +497,7 @@ function updateChemicalMesh(group, chem) {
   );
   const nodeMaterial = new THREE.PointsMaterial({
     vertexColors: true,
-    size: 0.45,
+    size: 1.45,
   });
   const points = new THREE.Points(nodeGeometry, nodeMaterial);
   group.add(points);
@@ -497,24 +513,50 @@ function updateChemicalMesh(group, chem) {
     color: 0xffffff,
     transparent: true,
     opacity: 0.9,
+    linewidth: 2,
   });
   const lines = new THREE.LineSegments(bondGeometry, bondMaterial);
   group.add(lines);
 
-  // Labels
-  chem.nodes.forEach((n, i) => {
-    const labelGeo = new TextGeometry(chem.getLabel(n), {
-      font,
-      size: 0.18,
-      depth: 0.01,
-    });
-    const labelMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const label = new THREE.Mesh(labelGeo, labelMat);
-    label.position.set(
-      positions[i * 3] + 0.1,
-      positions[i * 3 + 1] + 0.1,
-      positions[i * 3 + 2],
-    );
+  // Molecule label
+  let cx = 0,
+    cy = 0,
+    cz = 0;
+  if (chem.nodes.length) {
+    for (const n of chem.nodes) {
+      cx += n.x || 0;
+      cy += n.y || 0;
+      cz += n.z || 0;
+    }
+    cx /= chem.nodes.length;
+    cy /= chem.nodes.length;
+    cz /= chem.nodes.length;
+  }
+  const molDiv = document.createElement("div");
+  molDiv.className = "label2d";
+  molDiv.textContent = `Mol ${chem.id}`;
+  const molLabel = new CSS2DObject(molDiv);
+  molLabel.position.set(cx, cy - 2, cz);
+  group.add(molLabel);
+
+  // Atom labels (multi-line)
+  chem.nodes.forEach((n) => {
+    const labelData = chem.getLabel(n);
+    const div = document.createElement("div");
+    div.className = "atom-label";
+    // <b>${labelData.type}</b><br>
+    // ID:${labelData.id}<br>
+    // V:${labelData.valence}<br>
+    // C:${labelData.charge}
+    div.innerHTML = `
+      <b>${labelData.type}</b><br>
+    `;
+    const [r, g, b] = chem.getNodeColor(n);
+    div.style.backgroundColor = `rgba(${r * 255}, ${g * 255}, ${b * 255}, 1)`;
+    div.style.color = r * 0.299 + g * 0.587 + b * 0.114 > 0.5 ? "#000" : "#fff";
+    const label = new CSS2DObject(div);
+    label.position.set((n.x || 0) , (n.y || 0) , n.z || 0);
+    // label.position.set((n.x || 0) + 2, (n.y || 0) - 2.5, n.z || 0);
     group.add(label);
   });
 }
@@ -523,9 +565,6 @@ function reindexMoleculeIds() {
   chemicals.value.forEach((c, i) => (c.id = i));
 }
 
-/* =========================
-   Generation & Scene
-   ========================= */
 function addChemicalToScene(chem) {
   const group = new THREE.Group();
   updateChemicalMesh(group, chem);
@@ -533,10 +572,29 @@ function addChemicalToScene(chem) {
   scene.add(group);
   groups.push(group);
   chemicals.value.push(chem);
+  rebuildAtomIndex();
+  if (worker.value) {
+    const g = buildGlobalGraph();
+    worker.value.postMessage({
+      type: "update",
+      data: {
+        nodes: g.nodes,
+        links: g.links,
+        params: {
+          chargeStrength: -1,
+          chargeDistanceMax: 20,
+          linkDistance: 18,
+          linkStrength: 1,
+          centerStrength: 0,
+          gravityStrength: 0.00000000001,
+          alpha: 1.2,
+        },
+      },
+    });
+  }
 }
 
 function splitAndAdd(chem) {
-  // Break any internal fragments into separate molecules
   const frags = chem.getFragments().sort((a, b) => b.length - a.length);
   if (frags.length <= 1) {
     addChemicalToScene(chem);
@@ -554,9 +612,6 @@ function generateChemical() {
   splitAndAdd(chem);
 }
 
-/* =========================
-   Reaction
-   ========================= */
 function initiateReaction() {
   const idx1 = chemicals.value.findIndex((c) => c.id === molecule1Id.value);
   const idx2 = chemicals.value.findIndex((c) => c.id === molecule2Id.value);
@@ -566,40 +621,39 @@ function initiateReaction() {
   const A = chemicals.value[idx1];
   const B = chemicals.value[idx2];
 
-  // Run reaction on data
   const { products, bondsFormed, bondsBroken, energy } = A.reactWith(B);
 
-  // Remove old groups from scene
-  const toRemove = [idx1, idx2].sort((a, b) => b - a); // remove higher index first
+  // Remove old groups
+  const toRemove = [idx1, idx2].sort((a, b) => b - a);
   toRemove.forEach((i) => {
-    scene.remove(groups[i]);
+    const group = groups[i];
+    while (group.children.length) {
+      const child = group.children[0];
+      group.remove(child);
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) child.material.dispose();
+    }
+    scene.remove(group);
     groups.splice(i, 1);
     chemicals.value.splice(i, 1);
   });
 
-  // Add all products (main + byproducts) to scene; start live simulations
   const main = products[0];
   addChemicalToScene(main);
-  main.startLiveSimulation();
 
   const byproducts = [];
   for (let i = 1; i < products.length; i++) {
     const p = products[i];
     addChemicalToScene(p);
-    p.startLiveSimulation();
     byproducts.push(p);
   }
 
-  // Reindex molecule ids to align with dropdowns
   reindexMoleculeIds();
-
-  // Reset selection if it referenced removed ids
   molecule1Id.value = null;
   molecule2Id.value = null;
 
-  // Reaction panel info
   reactionDetails.value = {
-    chem1: idx1, // original indices for context
+    chem1: idx1,
     chem2: idx2,
     mainProductId: chemicals.value.find((c) => c === main)?.id ?? null,
     mainProductAtoms: main.nodes.length,
@@ -609,18 +663,35 @@ function initiateReaction() {
     energy,
   };
   reactionPanel.value = true;
+  rebuildAtomIndex();
+  if (worker.value) {
+    const g = buildGlobalGraph();
+    worker.value.postMessage({ type: "update", data: g });
+  }
 }
 
-/* =========================
-   Cleanup
-   ========================= */
 function cleanEverything() {
+  while (groups.length) {
+    const group = groups[0];
+    while (group.children.length) {
+      const child = group.children[0];
+      group.remove(child);
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) child.material.dispose();
+    }
+    scene.remove(group);
+    groups.splice(0, 1);
+  }
   chemicals.value = [];
-  groups.forEach((g) => scene.remove(g));
-  groups = [];
   molecule1Id.value = null;
   molecule2Id.value = null;
   reactionPanel.value = false;
+  rebuildAtomIndex();
+  if (worker.value)
+    worker.value.postMessage({
+      type: "update",
+      data: { nodes: [], links: [] },
+    });
 }
 
 function runSeriesReaction() {
@@ -633,41 +704,36 @@ function runSeriesReaction() {
     const A = chemicals.value[idx1];
     const B = chemicals.value[idx2];
 
-    // Run reaction
     const { products, bondsFormed, bondsBroken, energy } = A.reactWith(B);
 
-    // Remove reactants from scene and chemicals list
+    // Remove reactants
     [idx2, idx1].forEach((i) => {
-      // remove higher index first
-      scene.remove(groups[i]);
+      const group = groups[i];
+      while (group.children.length) {
+        const child = group.children[0];
+        group.remove(child);
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) child.material.dispose();
+      }
+      scene.remove(group);
       groups.splice(i, 1);
       chemicals.value.splice(i, 1);
     });
 
-    // Add all products to scene and start simulations
     const main = products[0];
     addChemicalToScene(main);
-    main.startLiveSimulation();
 
     const byproducts = [];
     for (let i = 1; i < products.length; i++) {
       const p = products[i];
       addChemicalToScene(p);
-      p.startLiveSimulation();
       byproducts.push(p);
     }
 
-    // Add products to chemicals list
-    chemicals.value.push(main, ...byproducts);
-
-    // Reindex molecule ids
     reindexMoleculeIds();
-
-    // Reset selection if it referenced removed ids
     molecule1Id.value = null;
     molecule2Id.value = null;
 
-    // Log reaction info
     console.log(
       `Step ${
         step + 1
@@ -675,27 +741,18 @@ function runSeriesReaction() {
         products.length
       }`,
     );
+    rebuildAtomIndex();
+    if (worker.value) {
+      const g = buildGlobalGraph();
+      worker.value.postMessage({ type: "update", data: g });
+    }
   }
 }
 
-/* =========================
-   Render Loop
-   ========================= */
 function animate() {
   requestAnimationFrame(animate);
   controls.update();
-
-  // Advance live simulations & update meshes
-  for (let i = 0; i < chemicals.value.length; i++) {
-    const chem = chemicals.value[i];
-    let needsUpdate = false;
-    if (chem.simulation) {
-      needsUpdate = chem.tickOnce();
-      // Even if tickOnce() ended the sim this frame, we still refresh once
-      updateChemicalMesh(groups[i], chem);
-    }
-  }
-
+  labelRenderer.render(scene, camera);
   renderer.render(scene, camera);
 }
 </script>
@@ -718,6 +775,7 @@ function animate() {
   color: black;
   padding: 5px;
   border-radius: 6px;
+  min-width: 100px;
 }
 .select:disabled {
   opacity: 0.5;
@@ -728,5 +786,23 @@ function animate() {
   background: #111827;
   padding: 2px 6px;
   border-radius: 6px;
+}
+.label2d {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(17, 24, 39, 0.8);
+  color: #fff;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+.atom-label {
+  font-size: 8px;
+  line-height: 8px;
+  padding: 2px 4px;
+  border-radius: 3px;
+  color: #fff;
+  text-align: left;
+  white-space: normal;
 }
 </style>

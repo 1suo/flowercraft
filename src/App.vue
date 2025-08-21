@@ -22,6 +22,9 @@
       <div v-else-if="tab === 3" class="w-full h-full">
         <GenotypeExplorer />
       </div>
+      <div v-if="tab === 4" class="w-full h-full">
+        <ChemicalRenderer ref="chemTab" />
+      </div>
     </div>
 
     <!-- Bottom Tabs -->
@@ -36,6 +39,13 @@
       <!--   @click="setTab(0)" -->
       <!--   >GARDEN</a -->
       <!-- > -->
+      <a
+        role="tab"
+        class="tab"
+        :class="{ 'tab-active': tab === 1 }"
+        @click="setTab(4)"
+        >CHEM</a
+      >
       <a
         role="tab"
         class="tab"
@@ -68,6 +78,7 @@ import MarketTab from "./components/MarketTab.vue";
 import GardenTab from "./components/GardenTab.vue";
 import GenotypeExplorer from "./components/GenotypeExplorer.vue";
 import LabTab from "./components/LabTab.vue";
+import ChemicalRenderer from "./components/ChemicalRenderer.vue"
 
 import {
   TonConnectButton,
@@ -84,6 +95,7 @@ const setTab = (index) => {
   tab.value = index;
 };
 
+const chemTab = ref(null);
 const labTab = ref(null);
 const gardenTab = ref(null);
 const marketTab = ref(null);
