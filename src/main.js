@@ -1,6 +1,6 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import { swipeBehavior } from '@telegram-apps/sdk-vue';
+import { init, swipeBehavior } from '@telegram-apps/sdk-vue';
 
 import App from './App.vue'
 import './assets/tailwind.css'
@@ -8,6 +8,7 @@ import './assets/tailwind.css'
 const app = createApp(App);
 const pinia = createPinia();
 
+init();
 if (swipeBehavior.mount.isAvailable()) {
   swipeBehavior.mount();
 }
