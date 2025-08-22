@@ -1,6 +1,5 @@
 import { GeneVM } from "./genevm.js";
 import { Chemical } from './chemical.js';
-import { IDS as CHEMICAL_IDS, REACTION_COST, REACTION_YIELD } from './chemical-registry.js';
 
 // A cache to avoid creating new Chemical instances for the same ID repeatedly.
 const chemicalCache = new Map();

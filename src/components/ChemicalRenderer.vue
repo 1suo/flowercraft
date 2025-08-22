@@ -251,7 +251,7 @@ function updateChemicalMesh(group, chem) {
     molDiv.textContent = `Mol ${chem.id}`;
     const molLabel = new CSS2DObject(molDiv);
     molLabel.position.set(cx, cy, cz);
-    group.add(molLabel);
+    // group.add(molLabel);
     chem.nodes.forEach((n, i) => {
       if (!n) return;
       const labelData = getLabel(chem, n);
@@ -259,8 +259,8 @@ function updateChemicalMesh(group, chem) {
       div.className = 'atom-label';
       div.innerHTML = `
         <span class="type">${labelData.type}</span>
-        <div class="valence-bar">
-          <div class="used-valence" style="width: ${(labelData.usedValence / labelData.valence) * 100}%"></div>
+	<div class="valence-dots">
+          ${Array(labelData.valence).fill().map((_, i) => `<span class="dot ${i < labelData.usedValence ? 'filled' : ''}"></span>`).join('')}
         </div>
         <div class="charge-indicator">${labelData.charge !== 0 ? (labelData.charge > 0 ? '+' : '−') + Math.abs(labelData.charge) : ''}</div>
       `;
@@ -602,17 +602,19 @@ function animate() {
 .type {
   font-weight: bold;
 }
-.valence-bar {
-  width: 20px;
-  height: 4px;
-  background: #555;
-  border-radius: 2px;
-  overflow: hidden;
+.valence-dots {
+  display: flex;
+  gap: 2px;
 }
-.used-valence {
-  height: 100%;
+.dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  border: 1px solid #fff;
+  background: transparent;
+}
+.dot.filled {
   background: #fff;
-  transition: width 0.3s;
 }
 .charge-indicator {
   font-size: 6px;
