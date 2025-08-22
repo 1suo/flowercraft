@@ -46,20 +46,20 @@
         @click="setTab(4)"
         >CHEM</a
       >
-      <a
-        role="tab"
-        class="tab"
-        :class="{ 'tab-active': tab === 1 }"
-        @click="setTab(1)"
-        >LAB</a
-      >
-      <a
-        role="tab"
-        class="tab"
-        :class="{ 'tab-active': tab === 2 }"
-        @click="setTab(2)"
-        >MARKET
-      </a>
+      <!-- <a -->
+      <!--   role="tab" -->
+      <!--   class="tab" -->
+      <!--   :class="{ 'tab-active': tab === 1 }" -->
+      <!--   @click="setTab(1)" -->
+      <!--   >LAB</a -->
+      <!-- > -->
+      <!-- <a -->
+      <!--   role="tab" -->
+      <!--   class="tab" -->
+      <!--   :class="{ 'tab-active': tab === 2 }" -->
+      <!--   @click="setTab(2)" -->
+      <!--   >MARKET -->
+      <!-- </a> -->
       <!-- <a -->
       <!--   role="tab" -->
       <!--   class="tab" -->
@@ -90,7 +90,7 @@ const options = {
   manifestUrl: "https://flowercraft.vercel.app/tonconnect-manifest.json",
 };
 
-const tab = ref(1);
+const tab = ref(4);
 const setTab = (index) => {
   tab.value = index;
 };
