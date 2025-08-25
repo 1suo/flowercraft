@@ -16,6 +16,57 @@ export class Chemical {
     }
   }
 
+  applyOpcode(vm, r) {
+    // Map 'r' to an atomic/bond operation or property modification
+    switch (r) {
+      case 0:
+        // Add a random atom based on VM state
+        this.executeOpcodes([
+          { code: OPCODES.ADD_ATOM, params: { type: Math.floor(vm.R * 256) } },
+        ]);
+        break;
+      case 1:
+        // Form a bond between two existing nodes if possible
+        if (this.nodes.length >= 2) {
+          const src = 0,
+            dst = 1;
+          this.executeOpcodes([
+            {
+              code: OPCODES.FORM_BOND,
+              params: { srcId: src, dstId: dst, bondType: 0 },
+            },
+          ]);
+        }
+        break;
+      case 2:
+        // Set property (charge, type, etc.) based on VM.R
+        if (this.nodes.length > 0) {
+          this.executeOpcodes([
+            {
+              code: OPCODES.SET_PROPERTY,
+              params: { nodeId: 0, prop: "charge", value: vm.R },
+            },
+          ]);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  readMetric(r, vm) {
+    switch (r) {
+      case 0:
+        return this.nodes.length; // Number of atoms
+      case 1:
+        return this.edges.length; // Number of bonds
+      case 2:
+        return this.nodes.reduce((sum, n) => sum + n.charge, 0); // Total charge
+      default:
+        return 0.0;
+    }
+  }
+
   static extractValence(type) {
     return (type & 0b00000011) + 1; // 2 bits: 1-4 valence
   }
@@ -57,14 +108,48 @@ export class Chemical {
     this.edges = [];
 
     for (let i = 0; i < nodeCount; i++) {
-      // const type = (atomCounter * 31) % 256; // Deterministic type based on counter
+      // Weighted distribution mimicking organic chemistry
+      const rand = Math.random();
+      let valence, enValue, radius;
 
-      const cycle = atomCounter + i;
-      const enBucket = (cycle % 10) < 7 ? 0 : (cycle % 10) < 9 ? 1 : 2;
-      const enValue = enBucket === 0 ? (cycle % 4) / 3.75 : enBucket === 1 ? 1 + ((cycle % 4) / 3.75) : 2 + ((cycle % 8) / 3.75);
-      const valence = (cycle % 4) & 0b11; // 2 bits: 1-4 valence
-      const radius = ((cycle % 4) >> 2) & 0b11; // 2 bits: 1-2.5 radius
-      const type = ((Math.floor(enValue * 3.75) << 2) | valence | (radius << 6)) % 256;
+      // Valence: ~50% valence 4 (C), 35% valence 1 (H), 10% valence 2 (O), 5% valence 3 (N)
+      if (rand < 0.5) {
+        valence = 3; // Valence 4 (C)
+      } else if (rand < 0.85) {
+        valence = 0; // Valence 1 (H)
+      } else if (rand < 0.95) {
+        valence = 1; // Valence 2 (O)
+      } else {
+        valence = 2; // Valence 3 (N)
+      }
+
+      // Electronegativity: Favor C, H, O, N (2.0-3.5)
+      // ~60% in 2.0-3.0 (C, H), 30% in 3.0-3.5 (O, N), 10% in 3.5-4.0 (halogens)
+      const enRand = Math.random();
+      if (enRand < 0.6) {
+        enValue = 2.0 + Math.random() * 1.0; // 2.0-3.0
+      } else if (enRand < 0.9) {
+        enValue = 3.0 + Math.random() * 0.5; // 3.0-3.5
+      } else {
+        enValue = 3.5 + Math.random() * 0.5; // 3.5-4.0
+      }
+
+      // Radius: Favor 0.6-1.0 Å (C, H, O, N)
+      // ~80% in 0.6-1.0 Å, 15% in 1.0-1.5 Å, 5% in 0.3-0.6 Å
+      const radiusRand = Math.random();
+      if (radiusRand < 0.8) {
+        radius = 0.6 + Math.random() * 0.4; // 0.6-1.0 Å
+      } else if (radiusRand < 0.95) {
+        radius = 1.0 + Math.random() * 0.5; // 1.0-1.5 Å
+      } else {
+        radius = 0.3 + Math.random() * 0.3; // 0.3-0.6 Å
+      }
+
+      // Encode into 8-bit type
+      const valenceBits = valence & 0b11;
+      const enBits = Math.floor(enValue * 3.75) & 0b1111;
+      const radiusBits = Math.floor((radius - 1) / 0.5) & 0b11;
+      const type = ((radiusBits << 6) | (enBits << 2) | valenceBits) % 256;
 
       this.nodes.push({
         atomId: atomCounter++,
