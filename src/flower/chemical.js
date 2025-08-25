@@ -102,6 +102,38 @@ export class Chemical {
     );
   }
 
+  static getAtomSymbol(node) {
+    if (!node) return "X";
+    const en = Chemical.extractEN(node.type);
+    const typeIndex = Math.floor(en * 10) % 26;
+    return (
+      String.fromCharCode(65 + typeIndex) +
+      String.fromCharCode(97 + (node.type % 26))
+    );
+  }
+
+  getAtomLabel(node) {
+    const usedValence = Chemical.getUsedValence(node, this.edges);
+    return {
+      type: Chemical.getAtomSymbol(node),
+      valence: Chemical.extractValence(node.type),
+      usedValence,
+      charge: node.charge || 0,
+    };
+  }
+
+  static getNodeColor(n) {
+    const en = Chemical.extractEN(n.type);
+    const charge = n.charge || 0;
+    const r = Math.min(1, en / 4 + (charge > 0 ? charge * 0.2 : 0));
+    const g = Math.min(1, Chemical.extractValence(n.type) / 4);
+    const b = Math.min(
+      1,
+      Chemical.extractRadius(n.type) / 2.5 + (charge < 0 ? -charge * 0.2 : 0),
+    );
+    return [r, g, b];
+  }
+
   generateRationalNotation() {
     if (!this || !Array.isArray(this.nodes) || !Array.isArray(this.edges) || this.nodes.length === 0) return "[X]";
 
@@ -117,9 +149,7 @@ export class Chemical {
     const N = this.nodes.length;
     const getSym = (idx) => {
       const n = indexToNode[idx];
-      if (!n) return "[X]";
-      const lbl = (typeof getLabel === "function") ? getLabel(this, n) : null;
-      return (lbl && lbl.type) ? lbl.type : (n.type ? String(n.type) : `X${idx}`);
+      return n ? Chemical.getAtomSymbol(n) : "X";
     };
 
     // Special case: all atoms same symbol
@@ -151,8 +181,8 @@ export class Chemical {
     if (bondMap.size === 0) {
       const counts = new Map();
       for (let i = 0; i < N; i++) {
-	const sym = getSym(i);
-	counts.set(sym, (counts.get(sym) || 0) + 1);
+        const sym = getSym(i);
+        counts.set(sym, (counts.get(sym) || 0) + 1);
       }
       return Array.from(counts.entries()).sort().map(([sym, cnt]) => sym + (cnt > 1 ? cnt : "")).join("");
     }
@@ -170,22 +200,22 @@ export class Chemical {
       parent[node] = par;
       path.push(node);
       if (path.length > maxChainLength || (path.length === maxChainLength && getSym(path[0]) < getSym(maxChain[0]))) {
-	maxChainLength = path.length;
-	maxChain = [...path];
-	isRing = false;
+        maxChainLength = path.length;
+        maxChain = [...path];
+        isRing = false;
       }
       for (const { to: next, bt } of adj[node]) {
-	if (bt !== 0) continue;
-	if (next !== par && !visited[next]) {
-	  dfsChain(next, node, path, depth + 1);
-	} else if (next !== par && path.includes(next) && path.length - path.indexOf(next) >= 3) {
-	  const cycle = path.slice(path.indexOf(next));
-	  if (cycle.length > maxChainLength || (cycle.length === maxChainLength && getSym(cycle[0]) < getSym(maxChain[0]))) {
-	    maxChainLength = cycle.length;
-	    maxChain = cycle;
-	    isRing = true;
-	  }
-	}
+        if (bt !== 0) continue; // Only single bonds for main chain
+        if (next !== par && !visited[next]) {
+          dfsChain(next, node, path, depth + 1);
+        } else if (next !== par && path.includes(next) && path.length - path.indexOf(next) >= 3) {
+          const cycle = path.slice(path.indexOf(next));
+          if (cycle.length > maxChainLength || (cycle.length === maxChainLength && getSym(cycle[0]) < getSym(maxChain[0]))) {
+            maxChainLength = cycle.length;
+            maxChain = cycle;
+            isRing = true;
+          }
+        }
       }
       path.pop();
       visited[node] = false;
@@ -195,7 +225,7 @@ export class Chemical {
       dfsChain(i, -1, [], 0);
     }
 
-    // --- tree edges
+    // --- tree edges for branches
     const treeEdges = new Set();
     for (let i = 1; i < maxChain.length; i++) {
       treeEdges.add(edgeKey(maxChain[i - 1], maxChain[i]));
@@ -235,55 +265,56 @@ export class Chemical {
       let out = "";
       const branchGroups = new Map();
 
+      // Mark main structure nodes as consumed
       for (const node of nodes) {
-	consumed.add(node);
+        consumed.add(node);
       }
 
       // Build main chain or ring
       for (let i = 0; i < nodes.length; i++) {
-	const node = nodes[i];
-	const sym = getSym(node);
-	out += sym;
+        const node = nodes[i];
+        const sym = getSym(node);
+        out += sym;
 
-	// Handle ring closures
-	const closures = ringClosures[node].filter(c => !consumed.has(c.other));
-	closures.sort((p, q) => getSym(p.other).localeCompare(getSym(q.other)) || p.other - q.other);
-	for (const c of closures) {
-	  out += bondPref(c.bt) + c.digit;
-	  if (!isRing || i < nodes.length - 1) consumed.add(c.other);
-	}
+        // Handle ring closures
+        const closures = ringClosures[node].filter(c => !consumed.has(c.other));
+        closures.sort((p, q) => getSym(p.other).localeCompare(getSym(q.other)) || p.other - q.other);
+        for (const c of closures) {
+          out += bondPref(c.bt) + c.digit;
+          if (!isRing || i < nodes.length - 1) consumed.add(c.other);
+        }
 
-	// Collect branches
-	const branches = adj[node].filter(e => e.to !== parent[node] && !consumed.has(e.to) && !nodes.includes(e.to));
-	branches.sort((a, b) => getSym(a.to).localeCompare(getSym(b.to)) || a.to - b.to);
-	for (const { to: ch, bt } of branches) {
-	  const branchNodes = [ch];
-	  let cur = ch;
-	  let curParent = node;
-	  while (true) {
-	    const children = adj[cur].filter(e => e.to !== curParent && !consumed.has(e.to) && !nodes.includes(e.to));
-	    if (children.length !== 1 || children[0].bt !== 0 || getSym(children[0].to) !== getSym(cur)) break;
-	    curParent = cur;
-	    cur = children[0].to;
-	    branchNodes.push(cur);
-	  }
-	  const branchStr = formatStructure(branchNodes);
-	  if (branchStr) {
-	    const hash = hashBranch(ch, node);
-	    branchGroups.set(hash, (branchGroups.get(hash) || []).concat([{ str: branchStr, bt }]));
-	  }
-	  for (const n of branchNodes) consumed.add(n);
-	}
+        // Collect branches
+        const branches = adj[node].filter(e => e.to !== parent[node] && !consumed.has(e.to) && !nodes.includes(e.to));
+        branches.sort((a, b) => getSym(a.to).localeCompare(getSym(b.to)) || a.to - b.to);
+        for (const { to: ch, bt } of branches) {
+          const branchNodes = [ch];
+          let cur = ch;
+          let curParent = node;
+          while (true) {
+            const children = adj[cur].filter(e => e.to !== curParent && !consumed.has(e.to) && !nodes.includes(e.to));
+            if (children.length !== 1 || children[0].bt !== 0 || getSym(children[0].to) !== getSym(cur)) break;
+            curParent = cur;
+            cur = children[0].to;
+            branchNodes.push(cur);
+          }
+          const branchStr = formatStructure(branchNodes);
+          if (branchStr) {
+            const hash = hashBranch(ch, node);
+            branchGroups.set(hash, (branchGroups.get(hash) || []).concat([{ str: branchStr, bt }]));
+          }
+          for (const n of branchNodes) consumed.add(n);
+        }
       }
 
       // Append grouped branches
       for (const [hash, branches] of [...branchGroups.entries()].sort()) {
-	if (branches.length === 1 && branches[0].bt === 0 && !branches[0].str.match(/[=\(\)]/)) {
-	  out += branches[0].str;
-	} else {
-	  const branchStr = branches.map(b => bondPref(b.bt) + b.str).join("");
-	  out += branches.length > 1 ? `(${branchStr})${branches.length}` : `(${branchStr})`;
-	}
+        if (branches.length === 1 && branches[0].bt === 0 && !branches[0].str.match(/[=\(\)]/)) {
+          out += branches[0].str;
+        } else {
+          const branchStr = branches.map(b => bondPref(b.bt) + b.str).join("");
+          out += branches.length > 1 ? `(${branchStr})${branches.length}` : `(${branchStr})`;
+        }
       }
 
       return out;
@@ -296,17 +327,17 @@ export class Chemical {
     const remaining = [];
     for (let i = 0; i < N; i++) {
       if (!consumed.has(i)) {
-	const component = [i];
-	let cur = i;
-	while (true) {
-	  const children = adj[cur].filter(e => !consumed.has(e.to) && e.bt === 0 && getSym(e.to) === getSym(cur));
-	  if (children.length !== 1) break;
-	  cur = children[0].to;
-	  component.push(cur);
-	}
-	const compStr = formatStructure(component);
-	if (compStr) remaining.push(compStr);
-	for (const n of component) consumed.add(n);
+        const component = [i];
+        let cur = i;
+        while (true) {
+          const children = adj[cur].filter(e => !consumed.has(e.to) && e.bt === 0 && getSym(e.to) === getSym(cur));
+          if (children.length !== 1) break;
+          cur = children[0].to;
+          component.push(cur);
+        }
+        const compStr = formatStructure(component);
+        if (compStr) remaining.push(compStr);
+        for (const n of component) consumed.add(n);
       }
     }
     mainStr += remaining.join("");
@@ -317,38 +348,39 @@ export class Chemical {
       let out = "";
       let i = 0;
       while (i < str.length) {
-	if (breakers.has(str[i])) {
-	  out += str[i];
-	  i++;
-	  continue;
-	}
-	let currentSym = "";
-	let currentCount = 0;
-	while (i < str.length && !breakers.has(str[i])) {
-	  let j = i + 1;
-	  while (j < str.length && /[a-z]/.test(str[j])) j++;
-	  const sym = str.slice(i, j);
-	  i = j;
-	  let countStr = "";
-	  while (i < str.length && /\d/.test(str[i])) {
-	    countStr += str[i];
-	    i++;
-	  }
-	  const count = countStr ? parseInt(countStr) : 1;
-	  if (currentSym && currentSym === sym) {
-	    currentCount += count;
-	  } else {
-	    if (currentSym) {
-	      out += currentSym + (currentCount > 1 ? String(currentCount) : "");
-	    }
-	    currentSym = sym;
-	    currentCount = count;
-	  }
-	}
-	if (currentSym) {
-	  out += currentSym + (currentCount > 1 ? String(currentCount) : "");
-	}
+        if (breakers.has(str[i])) {
+          out += str[i];
+          i++;
+          continue;
+        }
+        let currentSym = "";
+        let currentCount = 0;
+        while (i < str.length && !breakers.has(str[i])) {
+          let j = i + 1;
+          while (j < str.length && /[a-z]/.test(str[j])) j++;
+          const sym = str.slice(i, j);
+          i = j;
+          let countStr = "";
+          while (i < str.length && /\d/.test(str[i])) {
+            countStr += str[i];
+            i++;
+          }
+          const count = countStr ? parseInt(countStr) : 1;
+          if (currentSym && currentSym === sym) {
+            currentCount += count;
+          } else {
+            if (currentSym) {
+              out += currentSym + (currentCount > 1 ? String(currentCount) : "");
+            }
+            currentSym = sym;
+            currentCount = count;
+          }
+        }
+        if (currentSym) {
+          out += currentSym + (currentCount > 1 ? String(currentCount) : "");
+        }
       }
+      // Simplify single atom parentheses and remove "1"
       return out.replace(/\((\w+)\)/g, '$1').replace(/1(?=\D|$)/g, "");
     }
 
@@ -407,17 +439,17 @@ export class Chemical {
       parent[node] = par;
       path.push(node);
       for (const { to: next, bt } of adj[node]) {
-	if (bt !== 0) continue;
-	if (next !== par && !visited[next]) {
-	  findCycles(next, node, path);
-	} else if (next !== par && path.includes(next)) {
-	  const cycle = path.slice(path.indexOf(next));
-	  if (cycle.length >= 3) {
-	    cycles.push(cycle);
-	    const cycleType = cycle.length === 3 ? "triangle" : cycle.length === 4 ? "square" : `cycle${cycle.length}`;
-	    functionalGroups.push({ type: cycleType, nodes: cycle });
-	  }
-	}
+        if (bt !== 0) continue;
+        if (next !== par && !visited[next]) {
+          findCycles(next, node, path);
+        } else if (next !== par && path.includes(next)) {
+          const cycle = path.slice(path.indexOf(next));
+          if (cycle.length >= 3) {
+            cycles.push(cycle);
+            const cycleType = cycle.length === 3 ? "triangle" : cycle.length === 4 ? "square" : `cycle${cycle.length}`;
+            functionalGroups.push({ type: cycleType, nodes: cycle });
+          }
+        }
       }
       path.pop();
       visited[node] = false;
@@ -430,14 +462,14 @@ export class Chemical {
     // Detect terminal atoms ("hair")
     for (let i = 0; i < N; i++) {
       if (adj[i].length === 1) {
-	functionalGroups.push({ type: "terminal", nodes: [i] });
+        functionalGroups.push({ type: "terminal", nodes: [i] });
       }
     }
 
     // Detect tetrahedra (node with 4 neighbors)
     for (let i = 0; i < N; i++) {
       if (adj[i].length === 4) {
-	functionalGroups.push({ type: "tetrahedron", nodes: [i, ...adj[i].map(e => e.to)] });
+        functionalGroups.push({ type: "tetrahedron", nodes: [i, ...adj[i].map(e => e.to)] });
       }
     }
 
@@ -464,15 +496,15 @@ export class Chemical {
     stability = Math.max(0, 10 - stability); // Normalize to 0-10 scale
 
     // --- generate notation
-    const notation = generateRationalNotation(this);
+    const notation = this.generateRationalNotation();
 
     return {
       polarity: polarity.toFixed(2),
       stability: stability.toFixed(2),
       functionalGroups: functionalGroups.map(g => ({
-	type: g.type,
-	atoms: g.nodes.map(i => getSym(i)),
-	size: g.nodes.length
+        type: g.type,
+        atoms: g.nodes.map(i => Chemical.getAtomSymbol(indexToNode[i])),
+        size: g.nodes.length
       })),
       notation
     };
