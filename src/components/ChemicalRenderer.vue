@@ -1020,6 +1020,7 @@ function animate() {
   display: flex;
   flex-direction: column;
   align-items: center;
+  top: 5px;
   gap: 2px;
 }
 .type-container {
@@ -1042,10 +1043,12 @@ function animate() {
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: #ccc;
+  border-color: #aaa;
+  border-width: 1px;
+  background: #000;
 }
 .dot.filled {
-  background: #000;
+  background: #aaa;
 }
 .slider {
   accent-color: #4caf50;
