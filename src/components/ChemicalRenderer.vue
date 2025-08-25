@@ -6,7 +6,9 @@
       <div class="flex flex-wrap gap-2 items-center">
         <button class="btn btn-xs" @click="generateChemical">+1</button>
         <button class="btn btn-xs" @click="addTenChemicals">+10</button>
-        <button class="btn btn-xs" @click="reactAllCompatible">React All</button>
+        <button class="btn btn-xs" @click="reactAllCompatible">
+          React All
+        </button>
         <button class="btn btn-xs" @click="reactCompatible">React 2</button>
         <button class="btn btn-xs" @click="toggleLabels">
           {{ showLabels ? "Labels" : "Labels" }}
@@ -325,33 +327,40 @@ function updateChemicalMesh(group, chem) {
     group.add(lines);
   }
 
-if (showLabels.value) {
-  let cx = 0, cy = 0, cz = 0;
-  if (chem.nodes && chem.nodes.length) {
-    for (const n of chem.nodes) {
-      if (n) {
-        cx += n.x || 0;
-        cy += n.y || 0;
-        cz += n.z || 0;
+  if (showLabels.value) {
+    let cx = 0,
+      cy = 0,
+      cz = 0;
+    if (chem.nodes && chem.nodes.length) {
+      for (const n of chem.nodes) {
+        if (n) {
+          cx += n.x || 0;
+          cy += n.y || 0;
+          cz += n.z || 0;
+        }
       }
+      cx /= chem.nodes.length;
+      cy /= chem.nodes.length;
+      cz /= chem.nodes.length;
     }
-    cx /= chem.nodes.length;
-    cy /= chem.nodes.length;
-    cz /= chem.nodes.length;
-  }
-  const molDiv = document.createElement("div");
-  molDiv.className = "label2d";
-  molDiv.innerHTML = generateRationalNotation(chem);
-  const molLabel = new CSS2DObject(molDiv);
-  molLabel.position.set(cx, cy, cz);
-  group.add(molLabel);
+    const molDiv = document.createElement("div");
+    molDiv.className = "label2d";
+    molDiv.innerHTML = generateRationalNotation(chem);
+    const molLabel = new CSS2DObject(molDiv);
+    molLabel.position.set(cx, cy, cz);
+    group.add(molLabel);
 
-  (chem.nodes || []).forEach((n, i) => {
-    if (!n) return;
-    const labelData = getLabel(chem, n) || { type: "[X]", charge: 0, valence: 0, usedValence: 0 };
-    const div = document.createElement("div");
-    div.className = "atom-label";
-    div.innerHTML = `
+    (chem.nodes || []).forEach((n, i) => {
+      if (!n) return;
+      const labelData = getLabel(chem, n) || {
+        type: "[X]",
+        charge: 0,
+        valence: 0,
+        usedValence: 0,
+      };
+      const div = document.createElement("div");
+      div.className = "atom-label";
+      div.innerHTML = `
       <div class="type-container">
         <span class="type">${labelData.type}</span>
         <sup class="charge-indicator">${
@@ -363,112 +372,285 @@ if (showLabels.value) {
       <div class="valence-dots">
         ${Array(labelData.valence || 0)
           .fill()
-          .map((_, i) => `<span class="dot ${i < (labelData.usedValence || 0) ? "filled" : ""}"></span>`)
+          .map(
+            (_, i) =>
+              `<span class="dot ${
+                i < (labelData.usedValence || 0) ? "filled" : ""
+              }"></span>`,
+          )
           .join("")}
       </div>
     `;
-    const [r, g, b] = getNodeColor({ type: n.type, charge: n.charge });
-    div.style.backgroundColor = "transparent"; // Background on type-container only
-    const typeContainer = div.querySelector(".type-container");
-    typeContainer.style.backgroundColor = `rgba(${r * 255}, ${g * 255}, ${b * 255}, 0.7)`;
-    typeContainer.style.color = r * 0.299 + g * 0.587 + b * 0.114 > 0.5 ? "#000" : "#fff";
+      const [r, g, b] = getNodeColor({ type: n.type, charge: n.charge });
+      div.style.backgroundColor = "transparent"; // Background on type-container only
+      const typeContainer = div.querySelector(".type-container");
+      typeContainer.style.backgroundColor = `rgba(${r * 255}, ${g * 255}, ${
+        b * 255
+      }, 0.7)`;
+      typeContainer.style.color =
+        r * 0.299 + g * 0.587 + b * 0.114 > 0.5 ? "#000" : "#fff";
 
-    const label = new CSS2DObject(div);
-    label.position.set((n.x || 0) + 0.5, n.y || 0, n.z || 0);
-    group.add(label);
-  });
-}
+      const label = new CSS2DObject(div);
+      label.position.set((n.x || 0) + 0.5, n.y || 0, n.z || 0);
+      group.add(label);
+    });
+  }
 }
 
 function generateRationalNotation(chem) {
-  if (!chem || !chem.nodes || !chem.edges) return "[X]";
+  if (!chem || !Array.isArray(chem.nodes) || !Array.isArray(chem.edges) || chem.nodes.length === 0) return "[X]";
 
-  const atomSymbols = chem.nodes.map((n, i) => {
+  // --- id<->index mapping
+  const idToIndex = new Map();
+  const indexToNode = [];
+  for (let i = 0; i < chem.nodes.length; i++) {
+    const node = chem.nodes[i];
+    const nid = (node && (node.id ?? node.atomId ?? i));
+    idToIndex.set(nid, i);
+    indexToNode[i] = node;
+  }
+  const N = chem.nodes.length;
+  const getSym = (idx) => {
+    const n = indexToNode[idx];
     if (!n) return "[X]";
-    const labelData = getLabel(chem, n);
-    return labelData && labelData.type ? labelData.type : "[X]";
-  });
+    const lbl = (typeof getLabel === "function") ? getLabel(chem, n) : null;
+    return (lbl && lbl.type) ? lbl.type : (n.type ? String(n.type) : `X${idx}`);
+  };
 
-  const adjList = Array(chem.nodes.length).fill().map(() => []);
-  chem.edges.forEach(edge => {
-    if (
-      edge &&
-      edge.source >= 0 &&
-      edge.source < chem.nodes.length &&
-      edge.target >= 0 &&
-      edge.target < chem.nodes.length &&
-      chem.nodes[edge.source] &&
-      chem.nodes[edge.target]
-    ) {
-      adjList[edge.source].push({ target: edge.target, bondType: edge.bondType || 0 });
-      adjList[edge.target].push({ target: edge.source, bondType: edge.bondType || 0 });
+  // Special case: all atoms same symbol
+  const allSyms = new Set();
+  for (let i = 0; i < N; i++) allSyms.add(getSym(i));
+  if (allSyms.size === 1) {
+    const sym = getSym(0);
+    return sym + (N > 1 ? String(N) : "");
+  }
+
+  // --- adjacency and bond map
+  const adj = Array.from({ length: N }, () => []);
+  const bondMap = new Map();
+  const edgeKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+  for (const e of chem.edges) {
+    let aId, bId, bt;
+    if (Array.isArray(e)) [aId, bId, bt] = e;
+    else { aId = e.source; bId = e.target; bt = e.bondType; }
+    if (aId == null || bId == null) continue;
+    const a = idToIndex.has(aId) ? idToIndex.get(aId) : aId;
+    const b = idToIndex.has(bId) ? idToIndex.get(bId) : bId;
+    if (a < 0 || a >= N || b < 0 || b >= N) continue;
+    bt = bt == null ? 0 : bt;
+    adj[a].push({ to: b, bt });
+    adj[b].push({ to: a, bt });
+    bondMap.set(edgeKey(a, b), bt);
+  }
+
+  if (bondMap.size === 0) {
+    const counts = new Map();
+    for (let i = 0; i < N; i++) {
+      const sym = getSym(i);
+      counts.set(sym, (counts.get(sym) || 0) + 1);
     }
-  });
+    return Array.from(counts.entries()).sort().map(([sym, cnt]) => sym + (cnt > 1 ? cnt : "")).join("");
+  }
 
-  const visited = new Set();
-  const parent = new Map();
-  const ringClosures = new Map();
-  let ringId = 1;
-  const notation = [];
+  // --- find longest chain or ring
+  let maxChain = [];
+  let maxChainLength = 0;
+  let isRing = false;
+  const parent = Array(N).fill(-1);
+  const visited = Array(N).fill(false);
 
-  function dfs(node, par = -1) {
-    if (node < 0 || node >= chem.nodes.length || !chem.nodes[node]) return;
-    visited.add(node);
-    parent.set(node, par);
-
-    // Count consecutive atoms of same type
-    let count = 1;
-    while (
-      node + count < chem.nodes.length &&
-      chem.nodes[node + count] &&
-      atomSymbols[node + count] === atomSymbols[node] &&
-      !visited.has(node + count)
-    ) {
-      visited.add(node + count);
-      parent.set(node + count, node);
-      count++;
+  // DFS to find longest chain or ring
+  function dfsChain(node, par, path, depth) {
+    visited[node] = true;
+    parent[node] = par;
+    path.push(node);
+    if (path.length > maxChainLength || (path.length === maxChainLength && getSym(path[0]) < getSym(maxChain[0]))) {
+      maxChainLength = path.length;
+      maxChain = [...path];
+      isRing = false;
     }
-    notation.push(atomSymbols[node] + (count > 1 ? `<sub>${count}</sub>` : ""));
-
-    const edges = adjList[node]
-      .filter(e => !visited.has(e.target))
-      .sort((a, b) => (b.bondType || 0) - (a.bondType || 0));
-
-    for (const { target, bondType } of edges) {
-      notation.push(bondType === 1 ? "=" : "");
-      dfs(target, node);
-    }
-
-    // Detect rings
-    for (const { target, bondType } of adjList[node]) {
-      if (target !== par && visited.has(target)) {
-        const key = `${Math.min(node, target)}-${Math.max(node, target)}`;
-        if (!ringClosures.has(key)) {
-          ringClosures.set(key, ringId);
-          // Calculate ring size by tracing back to target
-          let ringSize = 1;
-          let curr = node;
-          while (curr !== target && curr !== -1) {
-            curr = parent.get(curr);
-            ringSize++;
-          }
-          if (curr === target) {
-            const ringStart = notation.lastIndexOf(atomSymbols[node] + (count > 1 ? `<sub>${count}</sub>` : ""));
-            notation[ringStart] = `(${notation[ringStart]})<sub>${ringSize}</sub>`;
-          }
-          ringId++;
+    for (const { to: next, bt } of adj[node]) {
+      if (bt !== 0) continue; // Only single bonds for main chain
+      if (next !== par && !visited[next]) {
+        dfsChain(next, node, path, depth + 1);
+      } else if (next !== par && path.includes(next) && path.length - path.indexOf(next) >= 3) {
+        const cycle = path.slice(path.indexOf(next));
+        if (cycle.length > maxChainLength || (cycle.length === maxChainLength && getSym(cycle[0]) < getSym(maxChain[0]))) {
+          maxChainLength = cycle.length;
+          maxChain = cycle;
+          isRing = true;
         }
       }
     }
+    path.pop();
+    visited[node] = false;
   }
 
-  for (let i = 0; i < chem.nodes.length; i++) {
-    if (!visited.has(i) && chem.nodes[i]) {
-      dfs(i);
+  for (let i = 0; i < N; i++) {
+    dfsChain(i, -1, [], 0);
+  }
+
+  // --- tree edges for branches
+  const treeEdges = new Set();
+  for (let i = 1; i < maxChain.length; i++) {
+    treeEdges.add(edgeKey(maxChain[i - 1], maxChain[i]));
+  }
+  if (isRing && maxChain.length >= 3) {
+    treeEdges.add(edgeKey(maxChain[0], maxChain[maxChain.length - 1]));
+  }
+
+  // --- ring closures
+  const ringClosures = Array.from({ length: N }, () => []);
+  let nextDigit = 1;
+  for (const [k, bt] of bondMap.entries()) {
+    if (treeEdges.has(k)) continue;
+    const [a, b] = k.split("-").map(Number);
+    const digit = nextDigit++;
+    ringClosures[a].push({ digit, bt, other: b });
+    ringClosures[b].push({ digit, bt, other: a });
+  }
+
+  // --- helper bond prefix
+  const bondPref = (bt) => (bt === 1 ? "=" : bt === 2 ? "≡" : "");
+
+  // --- consumed set
+  const consumed = new Set();
+
+  // --- hash branches for grouping
+  function hashBranch(node, parent) {
+    const children = adj[node].filter(e => e.to !== parent && !consumed.has(e.to) && !maxChain.includes(e.to));
+    children.sort((a, b) => getSym(a.to).localeCompare(getSym(b.to)) || a.to - b.to);
+    const childHashes = children.map(c => hashBranch(c.to, node));
+    return `${getSym(node)}[${childHashes.join(",")}]`;
+  }
+
+  // format structure
+  function formatStructure(nodes, isRing = false) {
+    if (!nodes.length) return "";
+    let out = "";
+    const branchGroups = new Map();
+
+    // Mark main structure nodes as consumed
+    for (const node of nodes) {
+      consumed.add(node);
+    }
+
+    // Build main chain or ring
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      const sym = getSym(node);
+      out += sym;
+
+      // Handle ring closures
+      const closures = ringClosures[node].filter(c => !consumed.has(c.other));
+      closures.sort((p, q) => getSym(p.other).localeCompare(getSym(q.other)) || p.other - q.other);
+      for (const c of closures) {
+        out += bondPref(c.bt) + c.digit;
+        if (!isRing || i < nodes.length - 1) consumed.add(c.other);
+      }
+
+      // Collect branches
+      const branches = adj[node].filter(e => e.to !== parent[node] && !consumed.has(e.to) && !nodes.includes(e.to));
+      branches.sort((a, b) => getSym(a.to).localeCompare(getSym(b.to)) || a.to - b.to);
+      for (const { to: ch, bt } of branches) {
+        const branchNodes = [ch];
+        let cur = ch;
+        let curParent = node;
+        while (true) {
+          const children = adj[cur].filter(e => e.to !== curParent && !consumed.has(e.to) && !nodes.includes(e.to));
+          if (children.length !== 1 || children[0].bt !== 0 || getSym(children[0].to) !== getSym(cur)) break;
+          curParent = cur;
+          cur = children[0].to;
+          branchNodes.push(cur);
+        }
+        const branchStr = formatStructure(branchNodes);
+        if (branchStr) {
+          const hash = hashBranch(ch, node);
+          branchGroups.set(hash, (branchGroups.get(hash) || []).concat([{ str: branchStr, bt }]));
+        }
+        for (const n of branchNodes) consumed.add(n);
+      }
+    }
+
+    // Append grouped branches
+    for (const [hash, branches] of [...branchGroups.entries()].sort()) {
+      if (branches.length === 1 && branches[0].bt === 0 && !branches[0].str.match(/[=\(\)]/)) {
+        out += branches[0].str;
+      } else {
+        const branchStr = branches.map(b => bondPref(b.bt) + b.str).join("");
+        out += branches.length > 1 ? `(${branchStr})${branches.length}` : `(${branchStr})`;
+      }
+    }
+
+    return out;
+  }
+
+  // --- generate notation
+  let mainStr = formatStructure(maxChain, isRing);
+
+  // Add remaining unconsumed nodes
+  const remaining = [];
+  for (let i = 0; i < N; i++) {
+    if (!consumed.has(i)) {
+      const component = [i];
+      let cur = i;
+      while (true) {
+        const children = adj[cur].filter(e => !consumed.has(e.to) && e.bt === 0 && getSym(e.to) === getSym(cur));
+        if (children.length !== 1) break;
+        cur = children[0].to;
+        component.push(cur);
+      }
+      const compStr = formatStructure(component);
+      if (compStr) remaining.push(compStr);
+      for (const n of component) consumed.add(n);
     }
   }
+  mainStr += remaining.join("");
 
-  return notation.length > 0 ? notation.join("") : "[X]";
+  // Final pass: compress runs and simplify
+  function compressRuns(str) {
+    const breakers = new Set(["=", "≡", "(", ")", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+    let out = "";
+    let i = 0;
+    while (i < str.length) {
+      if (breakers.has(str[i])) {
+        out += str[i];
+        i++;
+        continue;
+      }
+      let currentSym = "";
+      let currentCount = 0;
+      while (i < str.length && !breakers.has(str[i])) {
+        let j = i + 1;
+        while (j < str.length && /[a-z]/.test(str[j])) j++;
+        const sym = str.slice(i, j);
+        i = j;
+        let countStr = "";
+        while (i < str.length && /\d/.test(str[i])) {
+          countStr += str[i];
+          i++;
+        }
+        const count = countStr ? parseInt(countStr) : 1;
+        if (currentSym && currentSym === sym) {
+          currentCount += count;
+        } else {
+          if (currentSym) {
+            out += currentSym + (currentCount > 1 ? String(currentCount) : "");
+          }
+          currentSym = sym;
+          currentCount = count;
+        }
+      }
+      if (currentSym) {
+        out += currentSym + (currentCount > 1 ? String(currentCount) : "");
+      }
+    }
+    // Simplify single atom parentheses and remove "1"
+    return out.replace(/\((\w+)\)/g, '$1').replace(/1(?=\D|$)/g, "");
+  }
+
+  mainStr = compressRuns(mainStr);
+  return mainStr || "[X]";
 }
 
 function getNodeColor(n) {
