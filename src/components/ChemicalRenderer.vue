@@ -118,7 +118,7 @@ onMounted(async () => {
     75,
     container.value.clientWidth / container.value.clientHeight,
     0.1,
-    1000,
+    10000,
   );
   camera.position.z = 30;
   renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -343,7 +343,7 @@ if (showLabels.value) {
   molDiv.className = "label2d";
   molDiv.innerHTML = generateRationalNotation(chem);
   const molLabel = new CSS2DObject(molDiv);
-  molLabel.position.set(cx, cy + 20, cz);
+  molLabel.position.set(cx, cy, cz);
   group.add(molLabel);
 
   (chem.nodes || []).forEach((n, i) => {
@@ -352,31 +352,29 @@ if (showLabels.value) {
     const div = document.createElement("div");
     div.className = "atom-label";
     div.innerHTML = `
-      <span class="type">${labelData.type}</span>
-      <sup class="charge-indicator">${
-        labelData.charge !== 0
-          ? (labelData.charge > 0 ? "+" : "−") + Math.abs(labelData.charge)
-          : ""
-      }</sup>
+      <div class="type-container">
+        <span class="type">${labelData.type}</span>
+        <sup class="charge-indicator">${
+          labelData.charge !== 0
+            ? (labelData.charge > 0 ? "+" : "−") + Math.abs(labelData.charge)
+            : ""
+        }</sup>
+      </div>
+      <div class="valence-dots">
+        ${Array(labelData.valence || 0)
+          .fill()
+          .map((_, i) => `<span class="dot ${i < (labelData.usedValence || 0) ? "filled" : ""}"></span>`)
+          .join("")}
+      </div>
     `;
     const [r, g, b] = getNodeColor({ type: n.type, charge: n.charge });
-    div.style.backgroundColor = `rgba(${r * 255}, ${g * 255}, ${b * 255}, 0.7)`;
-    div.style.color = r * 0.299 + g * 0.587 + b * 0.114 > 0.5 ? "#000" : "#fff";
-
-    const dotDiv = document.createElement("div");
-    dotDiv.className = "valence-dots";
-    dotDiv.innerHTML = Array(labelData.valence || 0)
-      .fill()
-      .map((_, i) => `<span class="dot ${i < (labelData.usedValence || 0) ? "filled" : ""}"></span>`)
-      .join("");
-    dotDiv.style.position = "absolute";
-    dotDiv.style.bottom = "-12px";
-    dotDiv.style.left = "50%";
-    dotDiv.style.transform = "translateX(-50%)";
+    div.style.backgroundColor = "transparent"; // Background on type-container only
+    const typeContainer = div.querySelector(".type-container");
+    typeContainer.style.backgroundColor = `rgba(${r * 255}, ${g * 255}, ${b * 255}, 0.7)`;
+    typeContainer.style.color = r * 0.299 + g * 0.587 + b * 0.114 > 0.5 ? "#000" : "#fff";
 
     const label = new CSS2DObject(div);
     label.position.set((n.x || 0) + 0.5, n.y || 0, n.z || 0);
-    label.add(new CSS2DObject(dotDiv));
     group.add(label);
   });
 }
@@ -1002,45 +1000,49 @@ function animate() {
   color: #fff;
   padding: 2px 6px;
 }
-.mol-label {
+.label2d {
   font-size: 10px;
   padding: 2px 6px;
   border-radius: 6px;
   background: rgba(17, 24, 39, 0.8);
   color: #fff;
-  transform: translate(-50%, -50%);
+  position: relative;
+  top: -25px;
   white-space: nowrap;
+}
+.label2d sub {
+  font-size: 8px;
+  vertical-align: sub;
 }
 .atom-label {
   font-size: 10px;
   line-height: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.type-container {
   padding: 2px 4px;
   border-radius: 3px;
-  text-align: center;
-  display: inline-block;
-  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 .charge-indicator {
   font-size: 8px;
   line-height: 8px;
-  vertical-align: super;
 }
 .valence-dots {
-  position: absolute;
-  bottom: -8px;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
-  gap: 1px;
-  padding: 0;
-  margin: 0;
+  gap: 2px;
+  background: none;
 }
 .dot {
-  width: 3px;
-  height: 3px;
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
   background: #ccc;
-  display: inline-block;
 }
 .dot.filled {
   background: #000;
