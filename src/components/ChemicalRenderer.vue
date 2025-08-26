@@ -6,10 +6,8 @@
       <div class="flex flex-wrap gap-2 items-center">
         <button class="btn btn-xs" @click="generateChemical">+1</button>
         <button class="btn btn-xs" @click="addTenChemicals">+10</button>
-        <button class="btn btn-xs" @click="reactAllCompatible">
-          React All
-        </button>
-        <button class="btn btn-xs" @click="reactCompatible">React 2</button>
+        <button class="btn btn-xs" @click="reactAllCompatible">React</button>
+        <!-- <button class="btn btn-xs" @click="reactCompatible">React 2</button> -->
         <button class="btn btn-xs" @click="toggleLabels">
           Labels:
           {{
@@ -31,16 +29,17 @@
           />
         </div>
         <div class="flex items-center gap-2">
-          <label class="label">Light (%): {{ env.light }}</label>
-          <input
-            type="range"
-            v-model.number="env.light"
-            min="0"
-            max="100"
-            step="5"
-            class="slider w-32"
-          />
+          <!-- <label class="label">Light (%): {{ env.light }}</label> -->
+          <!-- <input -->
+          <!--   type="range" -->
+          <!--   v-model.number="env.light" -->
+          <!--   min="0" -->
+          <!--   max="100" -->
+          <!--   step="5" -->
+          <!--   class="slider w-32" -->
+          <!-- /> -->
         </div>
+	<!-- <div class="text-xs max-h-40 overflow-auto"> {{ chemicalContext }}</div> -->
       </div>
     </div>
     <div
@@ -87,7 +86,7 @@
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, ref } from "vue";
+import { onMounted, onUnmounted, ref, computed } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
@@ -101,6 +100,57 @@ let scene, camera, renderer, labelRenderer, controls;
 const worker = ref(null);
 let atomIndex = new Map();
 const chemicals = ref([]);
+const chemicalContext = ref({});
+
+const getCellChemicalContext = (() => {
+  const context = {
+    totalMolecules: chemicals.value.length,
+    totalReactiveMolecules: 0,
+    moleculeTypes: new Map(), // type => count
+    maxEnergyMolecule: null,
+    minEnergyMolecule: null,
+    averagePolarity: 0,
+    totalCharge: 0,
+    molecules: [],
+  };
+
+  let polaritySum = 0;
+
+  for (const chem of chemicals.value) {
+    // Collect molecule-level properties
+    const props = {
+      id: chem.id,
+      formula: chem.getFormula(),       // your notation function
+      mass: chem.getMass(),             // molecular mass
+      polarity: chem.getPolarity(),     // polarity/electron distribution
+      energy: chem.getTotalBondEnergy(),// sum of bond energies
+      reactiveSites: chem.getReactiveSiteCount(),
+      charge: chem.getNetCharge(),
+    };
+
+    // Track max/min energy molecules
+    if (!context.maxEnergyMolecule || props.energy > context.maxEnergyMolecule.energy)
+      context.maxEnergyMolecule = props;
+    if (!context.minEnergyMolecule || props.energy < context.minEnergyMolecule.energy)
+      context.minEnergyMolecule = props;
+
+    // Track types count
+    const type = chem.type || 'unknown';
+    context.moleculeTypes.set(type, (context.moleculeTypes.get(type) || 0) + 1);
+
+    // Track reactive molecules
+    if (props.reactiveSites > 0) context.totalReactiveMolecules++;
+
+    polaritySum += props.polarity;
+    context.totalCharge += props.charge;
+    context.molecules.push(props);
+  }
+
+  context.averagePolarity = polaritySum / chemicals.value.length;
+
+  chemicalContext.value = context;
+})
+
 let groups = [];
 const reactionPanel = ref(false);
 const reactionDetails = ref({
@@ -114,7 +164,7 @@ const reactionDetails = ref({
   energy: 0,
 });
 const env = ref({ temperature: 298, light: 50 });
-const showLabels = ref(1); // 0: off, 1: molecular, 2: atomic
+const showLabels = ref(2); // 0: off, 1: molecular, 2: atomic
 let simulationTimeout = null;
 
 onMounted(async () => {
@@ -351,12 +401,13 @@ function updateChemicalMesh(group, chem) {
       const molDiv = document.createElement("div");
       molDiv.className = "label2d";
       const molecularProps = chem.deriveMolecularProperties();
-      molDiv.innerHTML = `
-        <div>Formula: ${molecularProps.notation}</div>
-        <div>Polarity: ${molecularProps.polarity}</div>
-        <div>Stability: ${molecularProps.stability}</div>
-        <div>Groups: ${JSON.stringify( molecularProps.functionalGroups )}</div>
-      `;
+      // molDiv.innerHTML = `
+        // <div>Formula: ${molecularProps.notation}</div>
+        // <div>Polarity: ${molecularProps.polarity}</div>
+        // <div>Stability: ${molecularProps.stability}</div>
+        // <div>Groups: ${JSON.stringify( molecularProps.functionalGroups )}</div>
+      // `;
+      molDiv.innerHTML = JSON.stringify(molecularProps).split(",").join(",\n");
       const molLabel = new CSS2DObject(molDiv);
       molLabel.position.set(cx, cy, cz);
       group.add(molLabel);
@@ -443,6 +494,7 @@ function addChemicalToScene(chem) {
   groups.push(group);
   chemicals.value.push(chem);
   rebuildAtomIndex();
+  // getCellChemicalContext();
   if (worker.value) {
     const g = buildGlobalGraph();
     worker.value.postMessage({
@@ -918,7 +970,9 @@ function animate() {
   padding: 2px 6px;
   border-radius: 6px;
   background: rgba(17, 24, 39, 0.8);
-  max-width: 200px;
+  max-width: 300px;
+  max-height: 500px;
+  overflow: auto;
   color: #fff;
   position: relative;
   top: -25px;
