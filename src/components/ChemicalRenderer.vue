@@ -7,7 +7,7 @@
         <button class="btn btn-xs" @click="generateChemical">+1</button>
         <button class="btn btn-xs" @click="addTenChemicals">+10</button>
         <button class="btn btn-xs" @click="reactAllCompatible">React</button>
-        <!-- <button class="btn btn-xs" @click="reactCompatible">React 2</button> -->
+        <!-- <button class="btn btn-xs" @click="updateWorker">Sim</button> -->
         <button class="btn btn-xs" @click="toggleLabels">
           Labels:
           {{
@@ -537,9 +537,9 @@ function splitAndAdd(chem) {
   reindexMoleculeIds();
 }
 
-function generateChemical() {
+function generateChemical(num) {
   const chem = new Chemical(chemicals.value.length, []);
-  chem.generateRandom(4 + (chemicals.value.length % 3));
+  chem.generateRandom(24);
   splitAndAdd(chem);
 }
 
@@ -558,89 +558,31 @@ function reactAllCompatible() {
       c.nodes.length >= 1 &&
       c.nodes.every((n) => n && n.atomId !== undefined),
   );
-  const reactedPairs = new Set();
-  const pairs = [];
 
-  // Find all compatible pairs
+  const reacted = new Set();
+  const productsAll = [];
+
   for (let i = 0; i < chemList.length; i++) {
     for (let j = i + 1; j < chemList.length; j++) {
-      if (chemList[i].canReactWith(chemList[j], env.value)) {
-        pairs.push([chemList[i], chemList[j], i, j]);
+      if (reacted.has(i) || reacted.has(j)) continue;
+      const chem1 = chemList[i];
+      const chem2 = chemList[j];
+
+      if (chem1.canReactWith(chem2, env.value)) {
+        const { products, bondsFormed, bondsBroken } = chem1.reactWith(
+          chem2,
+          env.value,
+        );
+        reacted.add(i);
+        reacted.add(j);
+        productsAll.push({ products, bondsFormed, bondsBroken, idx1: i, idx2: j });
       }
     }
   }
 
-  // Sort pairs by potential bond energy to maximize reactions
-  pairs.sort((a, b) => {
-    const [chem1A, chem2A] = a;
-    const [chem1B, chem2B] = b;
-    const scoreA = Math.max(
-      ...chem1A.nodes.map((n1) =>
-        chem2A.nodes
-          .map((n2) => Chemical.bondEnergy(n1, n2))
-          .reduce((max, e) => Math.max(max, e), 0),
-      ),
-    );
-    const scoreB = Math.max(
-      ...chem1B.nodes.map((n1) =>
-        chem2B.nodes
-          .map((n2) => Chemical.bondEnergy(n1, n2))
-          .reduce((max, e) => Math.max(max, e), 0),
-      ),
-    );
-    return scoreB - scoreA;
-  });
-
-  // Process reactions
-  const toRemove = new Set();
-  const productsAll = [];
-  for (const [chem1, chem2, idx1, idx2] of pairs) {
-    if (toRemove.has(idx1) || toRemove.has(idx2)) continue;
-    const reactiveNodes1 = chem1.nodes
-      .map((n, i) => ({ n, i }))
-      .filter(({ n }) => Chemical.getUnsaturatedSlots(n, chem1.edges) > 0);
-    const reactiveNodes2 = chem2.nodes
-      .map((n, i) => ({ n, i: i + chem1.nodes.length }))
-      .filter(({ n }) => Chemical.getUnsaturatedSlots(n, chem2.edges) > 0);
-    const bondPairs = [];
-    for (const n1 of reactiveNodes1) {
-      for (const n2 of reactiveNodes2) {
-        if (n1 && n2 && n1.i !== n2.i && n1.n && n2.n) {
-          const energy = Chemical.bondEnergy(n1.n, n2.n);
-          const enDiff = Math.abs(
-            Chemical.extractEN(n1.n.type) - Chemical.extractEN(n2.n.type),
-          );
-          if (energy > 0.3 && enDiff < 2.0) {
-            bondPairs.push({ n1: n1.i, n2: n2.i, score: energy });
-          }
-        }
-      }
-    }
-    if (bondPairs.length === 0) continue;
-    bondPairs.sort((a, b) => b.score - a.score);
-    const instructions = [];
-    for (let i = 0; i < Math.min(2, bondPairs.length); i++) {
-      instructions.push({
-        code: OPCODES.FORM_BOND,
-        params: {
-          srcId: bondPairs[i].n1,
-          dstId: bondPairs[i].n2,
-          bondType: bondPairs[i].score > 0.7 ? 1 : 0,
-        },
-      });
-    }
-    const { products, bondsFormed, bondsBroken } = chem1.reactWith(
-      chem2,
-      env.value,
-    );
-    toRemove.add(idx1);
-    toRemove.add(idx2);
-    productsAll.push({ products, bondsFormed, bondsBroken, idx1, idx2 });
-  }
-
-  // Remove reacted chemicals
-  const sortedToRemove = Array.from(toRemove).sort((a, b) => b - a);
-  sortedToRemove.forEach((i) => {
+  // remove old groups
+  const toRemove = [...reacted].sort((a, b) => b - a);
+  toRemove.forEach((i) => {
     const group = groups[i];
     if (group) {
       while (group.children.length) {
@@ -655,7 +597,7 @@ function reactAllCompatible() {
     chemicals.value.splice(i, 1);
   });
 
-  // Add products to scene
+  // add products
   for (const { products } of productsAll) {
     const main = products.sort((a, b) => b.nodes.length - a.nodes.length)[0];
     if (
@@ -678,220 +620,9 @@ function reactAllCompatible() {
 
   reindexMoleculeIds();
   rebuildAtomIndex();
-
-  // Update simulation
-  if (worker.value) {
-    const g = buildGlobalGraph();
-    worker.value.postMessage({
-      type: "update",
-      data: {
-        nodes: g.nodes,
-        links: g.links,
-        params: {
-          chargeStrength: -1,
-          chargeDistanceMax: 20,
-          linkDistance: 18,
-          linkStrength: 1,
-          centerStrength: 0,
-          gravityStrength: 0.00000000001,
-          alpha: 1.2,
-        },
-      },
-    });
-    clearTimeout(simulationTimeout);
-    simulationTimeout = setTimeout(() => {
-      worker.value.postMessage({ type: "stop" });
-    }, 10000);
-  }
 }
 
-function reactCompatible() {
-  if (chemicals.value.length < 2) {
-    const chemList = chemicals.value.filter(
-      (c) => c instanceof Chemical && c.nodes.length >= 1,
-    );
-    if (chemList.length === 0) return;
-    chemList.sort((a, b) => b.nodes.length - a.nodes.length);
-    const chem = chemList[0];
-    if (chem.nodes.length < 2) return;
-    const idx = chemicals.value.findIndex((c) => c === chem);
-    const { products, bondsFormed, bondsBroken } = chem.reactWith(
-      new Chemical(-1),
-      env.value,
-    );
-    const group = groups[idx];
-    if (group) {
-      while (group.children.length) {
-        const child = group.children[0];
-        group.remove(child);
-        if (child.geometry) child.geometry.dispose();
-        if (child.material) child.material.dispose();
-      }
-      scene.remove(group);
-      groups.splice(idx, 1);
-    }
-    chemicals.value.splice(idx, 1);
-    const main = products.sort((a, b) => b.nodes.length - a.nodes.length)[0];
-    if (main && main.nodes.length >= 1) addChemicalToScene(main);
-    const byproducts = products
-      .slice(1)
-      .filter((p) => p && p.nodes.length >= 1);
-    byproducts.forEach((bp) => addChemicalToScene(bp));
-    reindexMoleculeIds();
-    reactionDetails.value = {
-      chem1: idx,
-      chem2: "self",
-      mainProductId: main
-        ? chemicals.value.find((c) => c === main)?.id ?? null
-        : null,
-      mainProductAtoms: main ? main.nodes.length : 0,
-      byproducts: byproducts.map((bp) => ({
-        id: bp.id,
-        atoms: bp.nodes.length,
-      })),
-      bondsFormed,
-      bondsBroken,
-      energy: bondsFormed * 0.4 - bondsBroken * 0.2,
-    };
-    reactionPanel.value = !!main && main.nodes.length >= 1;
-    rebuildAtomIndex();
-    if (worker.value) {
-      const g = buildGlobalGraph();
-      worker.value.postMessage({
-        type: "update",
-        data: {
-          nodes: g.nodes,
-          links: g.links,
-          params: {
-            chargeStrength: -1,
-            chargeDistanceMax: 20,
-            linkDistance: 18,
-            linkStrength: 1,
-            centerStrength: 0,
-            gravityStrength: 0.00000000001,
-            alpha: 1.2,
-          },
-        },
-      });
-      clearTimeout(simulationTimeout);
-      simulationTimeout = setTimeout(() => {
-        worker.value.postMessage({ type: "stop" });
-      }, 10000);
-    }
-    return;
-  }
-  const chemList = chemicals.value.filter(
-    (c) =>
-      c instanceof Chemical &&
-      c.nodes.length >= 1 &&
-      c.nodes.every((n) => n && n.atomId !== undefined),
-  );
-  let chem1 = null,
-    chem2 = null;
-  for (let i = 0; i < chemList.length; i++) {
-    for (let j = i + 1; j < chemList.length; j++) {
-      if (
-        chemList[i] &&
-        chemList[j] &&
-        chemList[i].canReactWith(chemList[j], env.value)
-      ) {
-        chem1 = chemList[i];
-        chem2 = chemList[j];
-        break;
-      }
-    }
-    if (chem1 && chem2) break;
-  }
-  if (!chem1 || !chem2) return;
-  const idx1 = chemicals.value.findIndex((c) => c === chem1);
-  const idx2 = chemicals.value.findIndex((c) => c === chem2);
-  if (idx1 === -1 || idx2 === -1) return;
-  const instructions = [];
-  const reactiveNodes1 = chem1.nodes
-    .map((n, i) => ({ n, i }))
-    .filter(({ n }) => Chemical.getUnsaturatedSlots(n, chem1.edges) > 0);
-  const reactiveNodes2 = chem2.nodes
-    .map((n, i) => ({ n, i: i + chem1.nodes.length }))
-    .filter(({ n }) => Chemical.getUnsaturatedSlots(n, chem2.edges) > 0);
-  const bondPairs = [];
-  for (const n1 of reactiveNodes1) {
-    for (const n2 of reactiveNodes2) {
-      if (n1 && n2 && n1.i !== n2.i && n1.n && n2.n) {
-        const energy = Chemical.bondEnergy(n1.n, n2.n);
-        const enDiff = Math.abs(
-          Chemical.extractEN(n1.n.type) - Chemical.extractEN(n2.n.type),
-        );
-        if (energy > 0.3 && enDiff < 2.0) {
-          bondPairs.push({ n1: n1.i, n2: n2.i, score: energy });
-        }
-      }
-    }
-  }
-  bondPairs.sort((a, b) => b.score - a.score);
-  for (let i = 0; i < Math.min(2, bondPairs.length); i++) {
-    instructions.push({
-      code: OPCODES.FORM_BOND,
-      params: {
-        srcId: bondPairs[i].n1,
-        dstId: bondPairs[i].n2,
-        bondType: bondPairs[i].score > 0.7 ? 1 : 0,
-      },
-    });
-  }
-  const { products, bondsFormed, bondsBroken } = chem1.reactWith(
-    chem2,
-    env.value,
-  );
-  const toRemove = [idx1, idx2].sort((a, b) => b - a);
-  toRemove.forEach((i) => {
-    const group = groups[i];
-    if (group) {
-      while (group.children.length) {
-        const child = group.children[0];
-        group.remove(child);
-        if (child.geometry) child.geometry.dispose();
-        if (child.material) child.material.dispose();
-      }
-      scene.remove(group);
-      groups.splice(i, 1);
-    }
-    chemicals.value.splice(i, 1);
-  });
-  const main = products.sort((a, b) => b.nodes.length - a.nodes.length)[0];
-  if (
-    main instanceof Chemical &&
-    main.nodes.length >= 1 &&
-    main.nodes.every((n) => n && n.atomId !== undefined)
-  ) {
-    addChemicalToScene(main);
-  }
-  const byproducts = [];
-  for (const p of products.slice(1)) {
-    if (
-      p instanceof Chemical &&
-      p.nodes.length >= 1 &&
-      p.nodes.every((n) => n && n.atomId !== undefined)
-    ) {
-      addChemicalToScene(p);
-      byproducts.push(p);
-    }
-  }
-  reindexMoleculeIds();
-  reactionDetails.value = {
-    chem1: idx1,
-    chem2: idx2,
-    mainProductId:
-      main && main instanceof Chemical
-        ? chemicals.value.find((c) => c === main)?.id ?? null
-        : null,
-    mainProductAtoms: main && main instanceof Chemical ? main.nodes.length : 0,
-    byproducts: byproducts.map((bp) => ({ id: bp.id, atoms: bp.nodes.length })),
-    bondsFormed,
-    bondsBroken,
-    energy: bondsFormed * 0.4 - bondsBroken * 0.2,
-  };
-  reactionPanel.value = !!main && main.nodes.length >= 1;
-  rebuildAtomIndex();
+function updateWorker() {
   if (worker.value) {
     const g = buildGlobalGraph();
     worker.value.postMessage({

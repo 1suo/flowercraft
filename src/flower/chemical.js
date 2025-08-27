@@ -1,4 +1,3 @@
-// chemical.js
 let atomCounter = 0;
 
 export const OPCODES = {
@@ -12,7 +11,7 @@ export class Chemical {
     this.id = id;
     this.nodes = [];
     this.edges = []; // [aIndex, bIndex, bondType]
-    this.topology = new Map(); // atomId/index -> { slotsFree, adj: Set(index) }
+    this.topology = new Map(); // atomId/index -> { slotsFree, adj: Set(index), angles: Set([i,j]), hybridization: string }
     this._cache = { valid: false, value: null }; // cached derived properties / notation
 
     if (instructions?.length) {
@@ -28,15 +27,18 @@ export class Chemical {
   }
 
   static extractValence(type) {
-    return (type & 0b00000011) + 1; // 2 bits: 1-4 valence
+    // return (type & 0b00000011) + 1; // 2 bits: 1-4 valence
+    return type & 0b00000111; // 3 bits: 0-7 valence
   }
 
   static extractEN(type) {
-    return ((type >> 2) & 0b00001111) / 3.75; // 4 bits: 0-4 electronegativity
+    // return ((type >> 2) & 0b00001111) / 3.75; // 4 bits: 0-4 electronegativity
+    return ((type >> 3) & 0b00001111) / 4.5; // 4 bits: 0-4 electronegativity
   }
 
   static extractRadius(type) {
-    return ((type >> 6) & 0b00000011) * 0.5 + 1; // 2 bits: 1-2.5 radius
+    // return ((type >> 6) & 0b00000011) * 0.5 + 1; // 2 bits: 1-2.5 radius
+    return ((type >> 7) & 0b00000011) * 0.75 + 1; // 2 bits: 1-3.25 radius
   }
 
   static _valenceOf(type) {
@@ -56,7 +58,7 @@ export class Chemical {
     const steric =
       Chemical.extractRadius(a.type) + Chemical.extractRadius(b.type);
     return (
-      (1 / (1 + polarity * 1.2)) * (1 / (1 + steric * 0.3)) * (bondOrder + 1)
+      (1 / (1 + polarity * 0.8)) * (1 / (1 + steric * 0.3)) * (bondOrder + 1)
     );
   }
 
@@ -73,100 +75,230 @@ export class Chemical {
   }
 
   static getAtomSymbol(node) {
-    // Two-letter deterministic symbol derived from 8-bit type:
-    // First char: A-Z (high-part), Second char: a-z (low-part).
-    // Covers 26*26 = 676 variants, readable and stable.
     if (!node) return "Xx";
     const t = (node.type ?? 0) & 0xff;
-    const high = Math.floor(t / 16) % 26; // 0..15 mapped into first letters A..P (but modulo 26 keeps it safe)
-    const low = t % 26; // 0..25 => a..z
+    const high = Math.floor(t / 16) % 26;
+    const low = t % 26;
     const first = String.fromCharCode(65 + high);
     const second = String.fromCharCode(97 + low);
     return `${first}${second}`;
   }
 
   static _sym(n) {
-    if (
-      typeof Chemical.getAtomSymbol === "function" &&
-      Chemical.getAtomSymbol !== Chemical.getAtomSymbol
-    ) {
-      // defensive but fallback
-    }
     return String(n.type ?? "X");
   }
 
   // -----------------------
-  // Topology incremental helpers
+  // Topology and angle management
   // -----------------------
-  // Initialize topology structures for all nodes (call after nodes set or fragment created)
   initTopology() {
     this.topology = new Map();
     for (let i = 0; i < this.nodes.length; i++) {
       const node = this.nodes[i];
       const val = Chemical.extractValence(node.type);
-      // slotsFree = valence (we track as integer)
-      this.topology.set(i, { slotsFree: val, adj: new Set() });
+      const degree = this.edges
+        .filter((e) => e[0] === i || e[1] === i)
+        .reduce((sum, e) => sum + (e[2] === 0 ? 1 : e[2] === 1 ? 2 : 3), 0);
+      const hybridization = this._inferHybridization(val, degree);
+      this.topology.set(i, {
+        slotsFree: Math.max(0, val - degree),
+        adj: new Set(),
+        angles: new Set(),
+        hybridization,
+      });
     }
-    // populate from edges
     for (const [a, b, bt] of this.edges) {
-      if (!this.topology.has(a) || !this.topology.has(b)) continue;
-      this.topology.get(a).adj.add(b);
-      this.topology.get(b).adj.add(a);
-      // we don't decrement slotsFree here because we assume edges already reflect used valence,
-      // so recompute slotsFree by subtracting weighted degree:
-    }
-    // Recompute slotsFree from edges (weighted)
-    for (let i = 0; i < this.nodes.length; i++) {
-      let used = 0;
-      for (const nb of this.topology.get(i)?.adj ?? []) {
-        const key = Chemical._edgeKey(i, nb);
-        // find bond order in edges array
-        const e = this.edges.find((ee) => {
-          const k = Chemical._edgeKey(ee[0], ee[1]);
-          return k === key;
-        });
-        const bt = e ? e[2] : 0;
-        used += bt === 0 ? 1 : bt === 1 ? 2 : 3;
+      if (this.topology.has(a) && this.topology.has(b)) {
+        this.topology.get(a).adj.add(b);
+        this.topology.get(b).adj.add(a);
       }
-      const val = Chemical.extractValence(this.nodes[i].type);
-      const slotsFree = Math.max(0, val - used);
-      const topo = this.topology.get(i);
-      if (topo) topo.slotsFree = slotsFree;
     }
+    this._updateAngles();
     this._cache.valid = false;
   }
 
-  // Edge addition: call to add physical edge and update topology incrementally
-  // Add a bond using virtual-slot geometry bias. Returns true if bond was created.
+  _inferGeometry(valence, usedSlots = 0) {
+    // Instead of angle labels, return slot vectors and free count
+    const slots = this._valenceSlots(valence);
+    const occupied = usedSlots;
+    return {
+      slots,
+      free: Math.max(0, slots.length - occupied),
+    };
+  }
+
+  _inferHybridization(valence, degree) {
+    if (valence === 1) return "s";
+    if (valence === 2 && degree <= 2) return "sp";
+    if (valence === 3 && degree <= 3) return "sp2";
+    if (valence === 4 && degree <= 4) return "sp3";
+    return "sp3"; // Default to sp3 for over-coordinated cases
+  }
+
+  _updateAngles() {
+    for (let i = 0; i < this.nodes.length; i++) {
+      const topo = this.topology.get(i);
+      topo.angles.clear();
+      const neighbors = [...topo.adj];
+      for (let j = 0; j < neighbors.length; j++) {
+        for (let k = j + 1; k < neighbors.length; k++) {
+          const angleKey = Chemical._edgeKey(neighbors[j], neighbors[k]);
+          topo.angles.add(angleKey);
+        }
+      }
+    }
+  }
+
+  _isPlanar(aIdx, bIdx, topo = this.topology) {
+    const adjList = new Map();
+    for (let i = 0; i < this.nodes.length; i++) {
+      adjList.set(i, new Set(topo.get(i)?.adj || []));
+    }
+    if (!adjList.has(aIdx)) adjList.set(aIdx, new Set());
+    if (!adjList.has(bIdx)) adjList.set(bIdx, new Set());
+    adjList.get(aIdx).add(bIdx);
+    adjList.get(bIdx).add(aIdx);
+
+    const vertices = [...adjList.keys()];
+    const n = vertices.length;
+    const stack = [];
+    const low = new Array(n).fill(0);
+    const num = new Array(n).fill(0);
+    const parent = new Array(n).fill(-1);
+    let time = 0;
+    const components = [];
+
+    function bcc(v) {
+      num[v] = low[v] = ++time;
+      stack.push(v);
+      for (const w of adjList.get(v) || []) {
+        if (num[w] === 0) {
+          parent[w] = v;
+          bcc(w);
+          low[v] = Math.min(low[v], low[w]);
+          if (low[w] >= num[v]) {
+            const component = new Set();
+            while (stack.length && stack[stack.length - 1] !== w) {
+              component.add(stack.pop());
+            }
+            component.add(stack.pop());
+            component.add(v);
+            components.push(component);
+          }
+        } else if (w !== parent[v]) {
+          low[v] = Math.min(low[v], num[w]);
+        }
+      }
+    }
+
+    for (const v of vertices) {
+      if (num[v] === 0) bcc(v);
+    }
+
+    for (const comp of components) {
+      const vCount = comp.size;
+      let eCount = 0;
+      for (const v of comp) {
+        for (const w of adjList.get(v) || []) {
+          if (comp.has(w) && v < w) eCount++;
+        }
+      }
+      if (vCount >= 3 && eCount > 3 * vCount - 6) return false;
+    }
+    return true;
+  }
+
+  _valenceSlots(valence) {
+    // Return canonical 3D vectors for given valence
+    switch (valence) {
+      case 1:
+        return [[1, 0, 0]];
+      case 2:
+        return [
+          [1, 0, 0],
+          [-1, 0, 0],
+        ];
+      case 3:
+        return [
+          [1, 0, 0],
+          [-0.5, Math.sqrt(3) / 2, 0],
+          [-0.5, -Math.sqrt(3) / 2, 0],
+        ];
+      case 4: // tetrahedron corners
+        return [
+          [1, 1, 1],
+          [1, -1, -1],
+          [-1, 1, -1],
+          [-1, -1, 1],
+        ].map((v) => {
+          const n = Math.hypot(...v);
+          return [v[0] / n, v[1] / n, v[2] / n];
+        });
+      case 5: // trigonal bipyramid: axial ±z, equatorial 120°
+        return [
+          [0, 0, 1],
+          [0, 0, -1],
+          [1, 0, 0],
+          [-0.5, Math.sqrt(3) / 2, 0],
+          [-0.5, -Math.sqrt(3) / 2, 0],
+        ];
+      case 6: // octahedron
+        return [
+          [1, 0, 0],
+          [-1, 0, 0],
+          [0, 1, 0],
+          [0, -1, 0],
+          [0, 0, 1],
+          [0, 0, -1],
+        ];
+      default:
+        // fallback: just put valence vectors around a circle in XY plane
+        return Array.from({ length: valence }, (_, i) => {
+          const a = (2 * Math.PI * i) / valence;
+          return [Math.cos(a), Math.sin(a), 0];
+        });
+    }
+  }
+
   addEdgeIncremental(aIdx, bIdx, bt = 0) {
-    if (aIdx === bIdx) return false;
     if (
+      aIdx === bIdx ||
       aIdx < 0 ||
       bIdx < 0 ||
       aIdx >= this.nodes.length ||
       bIdx >= this.nodes.length
     )
       return false;
-
     if (
       this.edges.some(
-        (e) =>
-          (e[0] === aIdx && e[1] === bIdx) || (e[0] === bIdx && e[1] === aIdx),
+        (e) => Chemical._edgeKey(e[0], e[1]) === Chemical._edgeKey(aIdx, bIdx),
       )
     )
       return false;
 
     const aNode = this.nodes[aIdx];
     const bNode = this.nodes[bIdx];
+    const topoA = this.topology.get(aIdx) || {
+      slotsFree: Chemical.extractValence(aNode.type),
+      adj: new Set(),
+      angles: new Set(),
+      hybridization: this._inferHybridization(
+        Chemical.extractValence(aNode.type),
+        0,
+      ),
+    };
+    const topoB = this.topology.get(bIdx) || {
+      slotsFree: Chemical.extractValence(bNode.type),
+      adj: new Set(),
+      angles: new Set(),
+      hybridization: this._inferHybridization(
+        Chemical.extractValence(bNode.type),
+        0,
+      ),
+    };
+    const w = bt === 0 ? 1 : bt === 1 ? 2 : 3;
 
-    const valA = Chemical.extractValence(aNode.type);
-    const valB = Chemical.extractValence(bNode.type);
-    const freeA = (aNode.slots || []).filter((s) => !s.used).length;
-    const freeB = (bNode.slots || []).filter((s) => !s.used).length;
-
-    if (!freeA || !freeB) return false;
-
-    // EN filter
+    if (topoA.slotsFree < w || topoB.slotsFree < w) return false;
     if (
       Math.abs(
         Chemical.extractEN(aNode.type) - Chemical.extractEN(bNode.type),
@@ -174,62 +306,34 @@ export class Chemical {
     )
       return false;
 
-    // Geometry: find best anti-parallel slot pair
-    let best = null,
-      bestAlign = -Infinity;
-    for (let i = 0; i < valA; i++) {
-      const sa = aNode.slots[i];
-      if (sa.used) continue;
-      for (let j = 0; j < valB; j++) {
-        const sb = bNode.slots[j];
-        if (sb.used) continue;
-        const dot =
-          sa.vec[0] * sb.vec[0] + sa.vec[1] * sb.vec[1] + sa.vec[2] * sb.vec[2];
-        const align = (1 - dot) / 2;
-        if (align > bestAlign) {
-          bestAlign = align;
-          best = { ia: i, ib: j, align };
-        }
-      }
-    }
+    if (!this._checkAngleConstraints(aIdx, bIdx, bt)) return false;
 
-    if (!best) return false;
+    const energy = Chemical.bondEnergy(aNode, bNode, bt);
+    if (energy < 0.22) return false;
 
-    const baseEnergy = Chemical.bondEnergy(aNode, bNode, bt);
-    const effectiveEnergy =
-      baseEnergy * (1 + Math.pow(bestAlign, 1.8) * 1.4) +
-      (this.detectCycle(aIdx, bIdx) ? 0.3 : 0);
-    if (effectiveEnergy < 0.22) return false;
-
-    // Commit edge
     this.edges.push([aIdx, bIdx, bt]);
-    aNode.slots[best.ia].used = true;
-    bNode.slots[best.ib].used = true;
-
-    // Update topology incrementally
-    if (!this.topology) this.topology = new Map();
-    if (!this.topology.has(aIdx))
-      this.topology.set(aIdx, { slotsFree: 0, adj: new Set() });
-    if (!this.topology.has(bIdx))
-      this.topology.set(bIdx, { slotsFree: 0, adj: new Set() });
-    this.topology.get(aIdx).adj.add(bIdx);
-    this.topology.get(bIdx).adj.add(aIdx);
-    this.topology.get(aIdx).slotsFree = Math.max(
-      0,
-      valA - aNode.slots.filter((s) => s.used).length,
+    topoA.adj.add(bIdx);
+    topoB.adj.add(aIdx);
+    topoA.slotsFree = Math.max(0, topoA.slotsFree - w);
+    topoB.slotsFree = Math.max(0, topoB.slotsFree - w);
+    topoA.hybridization = this._inferHybridization(
+      Chemical.extractValence(aNode.type),
+      topoA.adj.size,
     );
-    this.topology.get(bIdx).slotsFree = Math.max(
-      0,
-      valB - bNode.slots.filter((s) => s.used).length,
+    topoB.hybridization = this._inferHybridization(
+      Chemical.extractValence(bNode.type),
+      topoB.adj.size,
     );
 
+    if (!this.topology.has(aIdx)) this.topology.set(aIdx, topoA);
+    if (!this.topology.has(bIdx)) this.topology.set(bIdx, topoB);
+
+    this._updateAngles();
     this.adjustCharges(aNode, bNode, bt);
-    if (!this._cache) this._cache = { valid: false, value: null };
     this._cache.valid = false;
     return true;
   }
 
-  // Edge removal: remove from edges array and update topology
   removeEdgeIncremental(aIdx, bIdx) {
     const key = Chemical._edgeKey(aIdx, bIdx);
     const i = this.edges.findIndex(
@@ -239,34 +343,106 @@ export class Chemical {
     const [aa, bb, bt] = this.edges[i];
     this.edges.splice(i, 1);
 
-    if (this.topology.has(aa)) {
-      this.topology.get(aa).adj.delete(bb);
-      // restore slots: increment slotsFree by weight but bounded by valence
-      const w = bt === 0 ? 1 : bt === 1 ? 2 : 3;
-      const val = Chemical.extractValence(this.nodes[aa].type);
-      this.topology.get(aa).slotsFree = Math.min(
-        val,
-        this.topology.get(aa).slotsFree + w,
+    const topoA = this.topology.get(aa);
+    const topoB = this.topology.get(bb);
+    if (topoA) {
+      topoA.adj.delete(bb);
+      topoA.slotsFree += bt === 0 ? 1 : bt === 1 ? 2 : 3;
+      topoA.hybridization = this._inferHybridization(
+        Chemical.extractValence(this.nodes[aa].type),
+        topoA.adj.size,
       );
     }
-    if (this.topology.has(bb)) {
-      this.topology.get(bb).adj.delete(aa);
-      const w = bt === 0 ? 1 : bt === 1 ? 2 : 3;
-      const val = Chemical.extractValence(this.nodes[bb].type);
-      this.topology.get(bb).slotsFree = Math.min(
-        val,
-        this.topology.get(bb).slotsFree + w,
+    if (topoB) {
+      topoB.adj.delete(aa);
+      topoB.slotsFree += bt === 0 ? 1 : bt === 1 ? 2 : 3;
+      topoB.hybridization = this._inferHybridization(
+        Chemical.extractValence(this.nodes[bb].type),
+        topoB.adj.size,
       );
     }
 
+    this._updateAngles();
     this._cache.valid = false;
     return true;
   }
 
-  // Bounded BFS to detect whether adding edge (a,b) closes a small cycle <= maxLen
-  _detectCycleBounded(aIdx, bIdx, maxLen = 12) {
-    // BFS from a to find b without using the direct link (we assume edge already exists in edges array
-    // but since we call this after adding, we need to temporarily ignore the direct adjacency between a and b)
+  _checkAngleConstraints(
+    aIdx,
+    bIdx,
+    bondType = 0,
+    nodes = this.nodes,
+    topo = this.topology,
+  ) {
+    // Defensive: nodes/topo may be merged copies from reactWith
+    const nodeA = nodes[aIdx];
+    const nodeB = nodes[bIdx];
+    if (!nodeA || !nodeB) return false; // invalid indices -> reject
+
+    const aVal = Chemical.extractValence(nodeA.type);
+    const bVal = Chemical.extractValence(nodeB.type);
+
+    const topoA = topo.get(aIdx) || { adj: new Set() };
+    const topoB = topo.get(bIdx) || { adj: new Set() };
+
+    // bond order contribution (0=>1, 1=>2, 2=>3)
+    const w = bondType === 0 ? 1 : bondType === 1 ? 2 : 3;
+    const aDeg = (topoA.adj?.size ?? 0) + w;
+    const bDeg = (topoB.adj?.size ?? 0) + w;
+
+    // Strict valence check: can't exceed valence
+    if (aDeg > aVal || bDeg > bVal) return false;
+
+    // no self-edge / duplicate
+    if (aIdx === bIdx) return false;
+    if (
+      (topoA.adj && topoA.adj.has(bIdx)) ||
+      (topoB.adj && topoB.adj.has(aIdx))
+    )
+      return false;
+
+    // forbid trivial cycles (2-cycles)
+    const cycleLen = this._detectCycleBounded(aIdx, bIdx, 12, topo);
+    if (cycleLen > 0 && cycleLen < 3) return false;
+
+    // local fused-triangle / crowding proxy
+    const badLocal = (centerIdx, centerVal) => {
+      const neighbors = [...(topo.get(centerIdx)?.adj ?? new Set())].filter(
+        (n) => n !== (centerIdx === aIdx ? bIdx : aIdx),
+      );
+      if (neighbors.length < 2) return false;
+      let pairConn = 0;
+      for (let i = 0; i < neighbors.length; i++) {
+        for (let j = i + 1; j < neighbors.length; j++) {
+          if (topo.get(neighbors[i])?.adj?.has(neighbors[j])) pairConn++;
+        }
+      }
+      // small-valence centers shouldn't be in many fused triangles
+      return centerVal <= 3 && pairConn >= 2;
+    };
+
+    if (badLocal(aIdx, aVal) || badLocal(bIdx, bVal)) return false;
+
+    // use torsion/steric check if available (pass nodes through)
+    if (this._checkTorsionStrain(aIdx, bIdx, topo, nodes)) return false;
+
+    return true;
+  }
+
+  _estimateAngle(center, n1, n2) {
+    const valence = Chemical.extractValence(this.nodes[center].type);
+    const degree = this.topology.get(center).adj.size + (n1 !== n2 ? 1 : 0);
+    const hyb = this._inferHybridization(valence, degree);
+    return hyb === "sp"
+      ? 180
+      : hyb === "sp2"
+      ? 120
+      : hyb === "sp3"
+      ? 109.5
+      : 180;
+  }
+
+  _detectCycleBounded(aIdx, bIdx, maxLen = 12, topo = this.topology) {
     const q = [aIdx];
     const dist = new Int16Array(this.nodes.length).fill(-1);
     dist[aIdx] = 0;
@@ -276,40 +452,28 @@ export class Chemical {
       const v = q[qi++];
       const d = dist[v];
       if (d >= maxLen) continue;
-      const adjSet = this.topology.get(v)?.adj ?? new Set();
+      const adjSet = topo.get(v)?.adj ?? new Set();
       for (const nb of adjSet) {
-        // ignore direct edge if v==aIdx and nb==bIdx (the newly added edge)
         if ((v === aIdx && nb === bIdx) || (v === bIdx && nb === aIdx))
           continue;
         if (dist[nb] === -1) {
           dist[nb] = d + 1;
           parent[nb] = v;
           if (nb === bIdx) {
-            // found path a..b without the direct edge -> cycle exists
-            const path = [];
-            let cur = bIdx;
-            while (cur !== -1) {
-              path.push(cur);
-              if (cur === aIdx) break;
-              cur = parent[cur];
-            }
-            // path length = dist[bIdx], cycle length = path length + 1
-            return path.length + 0 > 0; // true
+            return dist[nb] + 1;
           }
           q.push(nb);
         }
       }
     }
-    return false;
+    return 0;
   }
 
   detectCycle(arg1, arg2) {
-    // Legacy mode: (nodes, edges)
     if (Array.isArray(arg1) && Array.isArray(arg2)) {
       const nodes = arg1;
       const edges = arg2;
       if (!Array.isArray(nodes) || !Array.isArray(edges)) return false;
-      // Build adjacency map
       const adj = new Map();
       for (const n of nodes) adj.set(n.id, []);
       for (const e of edges) {
@@ -343,17 +507,14 @@ export class Chemical {
       return false;
     }
 
-    // Closure-check mode: (aIdx, bIdx)
     const aIdx = arg1,
       bIdx = arg2;
     if (typeof aIdx !== "number" || typeof bIdx !== "number") return false;
     if (!this.topology || !this.topology.size) {
-      // fallback build from edges if topology missing
       this.initTopology();
     }
     if (!this.topology.has(aIdx) || !this.topology.has(bIdx)) return false;
 
-    // BFS limited by maxDepth to avoid pathological searches
     const maxDepth = Math.max(12, Math.ceil((this.nodes.length || 1) * 1.5));
     const q = [aIdx];
     const dist = new Int16Array(Math.max(1, this.nodes.length)).fill(-1);
@@ -365,7 +526,7 @@ export class Chemical {
       if (d >= maxDepth) continue;
       const adjSet = this.topology.get(v)?.adj ?? new Set();
       for (const nb of adjSet) {
-        if (nb === bIdx) return true; // found path: adding a-b would close a cycle
+        if (nb === bIdx) return true;
         if (dist[nb] === -1) {
           dist[nb] = d + 1;
           q.push(nb);
@@ -374,233 +535,230 @@ export class Chemical {
     }
     return false;
   }
-generateRandom(nodeCount = 5, opts = {}) {
-  // Deterministic pseudo-random generator (LCG)
-  const seedBase = (nodeCount * 9973 + (atomCounter & 0xffff)) >>> 0;
-  let lcg = seedBase;
-  const rand = () => {
-    // Simple 32-bit LCG
-    lcg = (lcg * 1664525 + 1013904223) >>> 0;
-    return (lcg / 0x100000000);
-  };
 
-  const ringBias = typeof opts.ringBias === "number" ? opts.ringBias : 1.0;
-  const alignWeight = typeof opts.alignWeight === "number" ? opts.alignWeight : 1.2;
-
-  nodeCount = Math.max(1, Math.min(opts.sizeLimit || 12, nodeCount));
-
-  // clear previous
-  this.nodes = [];
-  this.edges = [];
-  this.topology = new Map();
-  this._cache = { valid: false, value: null };
-
-  // templates for virtual slot geometry (based on valence)
-  const SLOT_TEMPLATES = {
-    1: [[0, 0, 1]],
-    2: [
-      [1, 0, 0],
-      [-1, 0, 0],
-    ],
-    3: [
-      [1, 0, 0],
-      [-0.5, 0.8660254037844386, 0],
-      [-0.5, -0.8660254037844386, 0],
-    ],
-    4: [
-      [0.5773502691896258, 0.5773502691896258, 0.5773502691896258],
-      [0.5773502691896258, -0.5773502691896258, -0.5773502691896258],
-      [-0.5773502691896258, 0.5773502691896258, -0.5773502691896258],
-      [-0.5773502691896258, -0.5773502691896258, 0.5773502691896258],
-    ],
-  };
-
-  // Deterministic type assignment per node index
-  const makeTypeForIndex = (i) => {
-    // Use pseudo-rand but deterministic; bias towards common valences
-    const r = rand();
-    let valenceIndex;
-    if (r < 0.5) valenceIndex = 3; // valence 4
-    else if (r < 0.85) valenceIndex = 0; // valence 1
-    else if (r < 0.95) valenceIndex = 1; // valence 2
-    else valenceIndex = 2; // valence 3
-
-    // en deterministic
-    const er = rand();
-    let enValue;
-    if (er < 0.6) enValue = 2.0 + rand() * 1.0;
-    else if (er < 0.9) enValue = 3.0 + rand() * 0.5;
-    else enValue = 3.5 + rand() * 0.5;
-
-    // radius deterministic
-    const rr = rand();
-    let radius;
-    if (rr < 0.8) radius = 0.6 + rand() * 0.4;
-    else if (rr < 0.95) radius = 1.0 + rand() * 0.5;
-    else radius = 0.3 + rand() * 0.3;
-
-    const valenceBits = valenceIndex & 0b11;
-    const enBits = Math.floor(enValue * 3.75) & 0b1111;
-    const radiusBits = Math.floor((radius - 1) / 0.5) & 0b11;
-    return ((radiusBits << 6) | (enBits << 2) | valenceBits) & 0xff;
-  };
-
-  // create nodes with deterministic encoded types & slots
-  for (let i = 0; i < nodeCount; i++) {
-    const type = makeTypeForIndex(i);
-    const atom = {
-      atomId: atomCounter++,
-      type,
-      id: i,
-      charge: 0,
-      x: ((i % 3) - 1) * 5,
-      y: ((Math.floor(i / 3) % 3) - 1) * 5,
-      z: ((Math.floor(i / 9) % 3) - 1) * 5,
-      slots: null,
+  generateRandom(nodeCount = 5, opts = {}) {
+    const seedBase = (nodeCount * 9973 + (atomCounter & 0xffff)) >>> 0;
+    let lcg = seedBase;
+    const rand = () => {
+      lcg = (lcg * 1664525 + 1013904223) >>> 0;
+      return lcg / 0x100000000;
     };
-    // init slots template from valence
-    const val = Chemical.extractValence(type);
-    const vecs = SLOT_TEMPLATES[val] || SLOT_TEMPLATES[4];
-    atom.slots = [];
-    for (let s = 0; s < val; s++) {
-      atom.slots.push({ vec: vecs[s % vecs.length].slice(), used: false });
-    }
-    this.nodes.push(atom);
-    this.topology.set(i, { slotsFree: val, adj: new Set() });
-  }
 
-  // helper: compute best alignment score & effective energy for a pair (ia, ib)
-  const pairScore = (ia, ib) => {
-    // no self or already connected
-    if (ia === ib) return -Infinity;
-    if (
-      this.edges.some(
-        (e) => (e[0] === ia && e[1] === ib) || (e[0] === ib && e[1] === ia)
+    const ringBias = opts.ringBias ?? 1.5;
+    const valenceRarity = opts.valenceRarity ?? {
+      // 0: 0.05, // Inert, rare
+      // 1: 0.15, // Halogen-like, terminal
+      // 2: 0.2, // Oxygen-like, chains/rings
+      // 3: 0.25, // Nitrogen-like, branching
+      // 4: 0.3, // Carbon-like, complex networks
+      // 5: 0.03, // Exotic, rare
+      // 6: 0.02, // Hypervalent, very rare
+      // 7: 0.0, // Disabled
+      0: 0.02, // Inert, rare
+      1: 0.2, // Halogen-like, terminal
+      2: 0.1, // Oxygen-like, chains/rings
+      3: 0.05, // Nitrogen-like, branching
+      4: 0.5, // Carbon-like, complex networks
+      5: 0.02, // Exotic, rare
+      6: 0.01, // Hypervalent, very rare
+      7: 0.0, // Disabled
+    };
+    const enRarity = opts.enRarity ?? {
+      // low: 0.4, // [1.0, 2.0]
+      // medium: 0.35, // [2.0, 3.0]
+      // high: 0.2, // [3.0, 3.5]
+      // veryHigh: 0.05, // [3.5, 4.0]
+      low: 0.7, // [1.0, 2.0]
+      medium: 0.1, // [2.0, 3.0]
+      high: 0.07, // [3.0, 3.5]
+      veryHigh: 0.03, // [3.5, 4.0]
+    };
+    const radiusRarity = opts.radiusRarity ?? {
+      // small: 0.5, // [0.5, 1.0]
+      // medium: 0.3, // [1.0, 1.5]
+      // large: 0.15, // [1.5, 2.0]
+      // veryLarge: 0.05, // [2.0, 3.25]
+      small: 0.7, // [0.5, 1.0]
+      medium: 0.1, // [1.0, 1.5]
+      large: 0.07, // [1.5, 2.0]
+      veryLarge: 0.03, // [2.0, 3.25]
+    };
+    nodeCount = Math.max(1, Math.min(opts.sizeLimit || 12, nodeCount));
+
+    this.nodes = [];
+    this.edges = [];
+    this.topology = new Map();
+    this._cache = { valid: false, value: null };
+
+    const makeTypeForIndex = (i) => {
+      // Valence
+      const r = rand();
+      let valenceIndex;
+      let cumulative = 0;
+      const valenceThresholds = [0, 1, 2, 3, 4, 5, 6, 7].map(
+        (v) => (cumulative += valenceRarity[v] || 0),
+      );
+      for (let v = 0; v < 8; v++) {
+        if (r < valenceThresholds[v]) {
+          valenceIndex = v;
+          break;
+        }
+      }
+
+      // Electronegativity
+      const er = rand();
+      let enValue;
+      cumulative = 0;
+      const enThresholds = {
+        low: (cumulative += enRarity.low),
+        medium: (cumulative += enRarity.medium),
+        high: (cumulative += enRarity.high),
+        veryHigh: (cumulative += enRarity.veryHigh),
+      };
+      if (er < enThresholds.low) enValue = 1.0 + rand() * 1.0;
+      else if (er < enThresholds.medium) enValue = 2.0 + rand() * 1.0;
+      else if (er < enThresholds.high) enValue = 3.0 + rand() * 0.5;
+      else enValue = 3.5 + rand() * 0.5;
+
+      // Radius
+      const rr = rand();
+      let radius;
+      cumulative = 0;
+      const radiusThresholds = {
+        small: (cumulative += radiusRarity.small),
+        medium: (cumulative += radiusRarity.medium),
+        large: (cumulative += radiusRarity.large),
+        veryLarge: (cumulative += radiusRarity.veryLarge),
+      };
+      if (rr < radiusThresholds.small) radius = 0.5 + rand() * 0.5;
+      else if (rr < radiusThresholds.medium) radius = 1.0 + rand() * 0.5;
+      else if (rr < radiusThresholds.large) radius = 1.5 + rand() * 0.5;
+      else radius = 2.0 + rand() * 1.25;
+
+      const valenceBits = valenceIndex & 0b111;
+      const enBits = Math.floor(enValue * 4.5) & 0b1111;
+      const radiusBits = Math.floor((radius - 1) / 0.75) & 0b11;
+      return ((radiusBits << 7) | (enBits << 3) | valenceBits) & 0xff;
+    };
+
+    for (let i = 0; i < nodeCount; i++) {
+      const type = makeTypeForIndex(i);
+      const val = Chemical.extractValence(type);
+      const hybridization = this._inferHybridization(val, 0);
+      this.nodes.push({
+        atomId: atomCounter++,
+        type,
+        id: i,
+        charge: 0,
+        x: ((i % 3) - 1) * 5,
+        y: ((Math.floor(i / 3) % 3) - 1) * 5,
+        z: ((Math.floor(i / 9) % 3) - 1) * 5,
+      });
+      this.topology.set(i, {
+        slotsFree: val,
+        adj: new Set(),
+        angles: new Set(),
+        torsions: new Set(),
+        hybridization,
+      });
+    }
+
+    const pairScore = (ia, ib) => {
+      if (
+        ia === ib ||
+        this.edges.some(
+          (e) => Chemical._edgeKey(e[0], e[1]) === Chemical._edgeKey(ia, ib),
+        )
       )
-    )
-      return -Infinity;
+        return -Infinity;
 
-    const A = this.nodes[ia], B = this.nodes[ib];
-    if (!A || !B) return -Infinity;
+      const a = this.nodes[ia],
+        b = this.nodes[ib];
+      if (!a || !b) return -Infinity;
 
-    // EN incompatibility hard fail
-    const enDiff = Math.abs(Chemical.extractEN(A.type) - Chemical.extractEN(B.type));
-    if (enDiff >= 2.0) return -Infinity;
+      const topoA = this.topology.get(ia);
+      const topoB = this.topology.get(ib);
+      if (!topoA || !topoB || topoA.slotsFree < 1 || topoB.slotsFree < 1)
+        return -Infinity;
 
-    // base energy
-    const baseE = Chemical.bondEnergy(A, B, 0);
-    if (baseE <= 0.0) return -Infinity;
+      const enDiff = Math.abs(
+        Chemical.extractEN(a.type) - Chemical.extractEN(b.type),
+      );
+      if (enDiff >= 2.0) return -Infinity;
 
-    // free slots
-    const aFree = (A.slots || []).filter(s => !s.used);
-    const bFree = (B.slots || []).filter(s => !s.used);
-    if (!aFree.length || !bFree.length) return -Infinity;
+      const energy = Chemical.bondEnergy(a, b, 0);
+      if (energy <= 0.0) return -Infinity;
 
-    // best alignment (anti-parallel preferred)
-    let bestAlign = -Infinity;
-    for (const sa of aFree) {
-      for (const sb of bFree) {
-        const dot = sa.vec[0]*sb.vec[0] + sa.vec[1]*sb.vec[1] + sa.vec[2]*sb.vec[2];
-        // align in 0..1, where 1 means anti-parallel (dot=-1)
-        const align = (1 - dot) / 2;
-        if (align > bestAlign) bestAlign = align;
+      if (!this._checkAngleConstraints(ia, ib, 0)) return -Infinity;
+
+      const availFracA =
+        topoA.slotsFree / Math.max(1, Chemical.extractValence(a.type));
+      const availFracB =
+        topoB.slotsFree / Math.max(1, Chemical.extractValence(b.type));
+      const cycleLen = this._detectCycleBounded(ia, ib, 12);
+      const closes = cycleLen > 0;
+      const strainPenalty = closes && cycleLen < 6 ? 0.2 * (6 - cycleLen) : 0;
+      const score =
+        energy * (0.6 + (0.4 * (availFracA + availFracB)) / 2) +
+        (closes ? 0.28 * ringBias : 0) -
+        strainPenalty;
+
+      return score;
+    };
+
+    // Phase A: Chain formation
+    for (let i = 1; i < nodeCount; i++) {
+      let best = -Infinity,
+        bestIdx = -1;
+      for (let j = 0; j < i; j++) {
+        const sc = pairScore(i, j);
+        if (sc > best || (sc === best && j < bestIdx)) {
+          best = sc;
+          bestIdx = j;
+        }
+      }
+      if (bestIdx !== -1 && best > 0.22) {
+        this.addEdgeIncremental(i, bestIdx, 0);
       }
     }
-    bestAlign = Math.max(0, bestAlign);
 
-    // availability fraction: penalize near-saturated nodes
-    const availFracA = aFree.length / Math.max(1, Chemical.extractValence(A.type));
-    const availFracB = bFree.length / Math.max(1, Chemical.extractValence(B.type));
-    const availFactor = 0.5*(availFracA + availFracB);
-
-    // amplify alignment strongly (geometry-first)
-    const alignFactor = (0.35 * Math.pow(bestAlign, 2) + 0.65 * bestAlign) * alignWeight;
-
-    // cycle closure bonus if connecting creates a short cycle (detectCycle uses current topology)
-    // Use a bounded path search to determine whether a path exists between ia and ib.
-    const closes = this.detectCycle(ia, ib);
-    const cycleBonus = closes ? 0.28 * ringBias : 0;
-
-    // effective score value
-    const effective = baseE * (1 + alignFactor * (0.6 + 0.4 * availFactor)) + cycleBonus;
-
-    // return numeric score (higher is better)
-    return effective;
-  };
-
-  // Phase A: sequential attach for each new node i to best earlier node j (deterministic)
-  for (let i = 1; i < this.nodes.length; i++) {
-    let best = -Infinity, bestIdx = -1;
-    for (let j = 0; j < i; j++) {
-      const sc = pairScore(i, j);
-      if (sc > best || (sc === best && j < bestIdx)) {
-        best = sc; bestIdx = j;
+    // Phase B: Additional bonds
+    const candidates = [];
+    for (let i = 0; i < nodeCount; i++) {
+      for (let j = i + 1; j < nodeCount; j++) {
+        const sc = pairScore(i, j);
+        if (sc > 0.18) candidates.push({ i, j, sc });
       }
     }
-    if (bestIdx !== -1 && best > 0.22) {
-      this.addEdgeIncremental(i, bestIdx, 0);
+    candidates.sort((a, b) => b.sc - a.sc || a.i - b.i || a.j - b.j);
+
+    for (const { i, j, sc } of candidates) {
+      const topoA = this.topology.get(i);
+      const topoB = this.topology.get(j);
+      if (
+        topoA.slotsFree > 0 &&
+        topoB.slotsFree > 0 &&
+        sc > (this._detectCycleBounded(i, j, 12) ? 0.16 : 0.22)
+      ) {
+        this.addEdgeIncremental(i, j, 0);
+      }
     }
-  }
 
-  // Phase B: global candidate ranking (deterministic list sorted by score then indices)
-  const candidates = [];
-  for (let i = 0; i < this.nodes.length; i++) {
-    for (let j = i + 1; j < this.nodes.length; j++) {
-      const sc = pairScore(i, j);
-      if (sc > 0.18) candidates.push({ i, j, sc });
+    // Prune high-degree nodes
+    for (let i = 0; i < this.nodes.length; i++) {
+      const topo = this.topology.get(i);
+      if (topo.adj.size > 4) {
+        const toRemove = [...topo.adj].slice(4);
+        for (const j of toRemove) {
+          this.removeEdgeIncremental(i, j);
+        }
+      }
     }
-  }
-  candidates.sort((A,B) => {
-    if (B.sc !== A.sc) return B.sc - A.sc;
-    if (A.i !== B.i) return A.i - B.i;
-    return A.j - B.j;
-  });
 
-  // Phase C: greedily commit best-scored edges while slots exist
-  for (const c of candidates) {
-    // check current availability
-    const A = this.nodes[c.i], B = this.nodes[c.j];
-    const aHas = (A.slots || []).some(s => !s.used);
-    const bHas = (B.slots || []).some(s => !s.used);
-    if (!aHas || !bHas) continue;
-    // recompute score at commit-time
-    const scNow = pairScore(c.i, c.j);
-    const closes = this.detectCycle(c.i, c.j);
-    const threshold = closes ? 0.16 : 0.22;
-    if (scNow > threshold) {
-      this.addEdgeIncremental(c.i, c.j, 0);
-    }
+    this._updateAngles();
+    this._cache.valid = false;
   }
 
-  // finalize topology slotsFree counts
-  for (let i = 0; i < this.nodes.length; i++) {
-    const node = this.nodes[i];
-    const used = (node.slots || []).reduce((s,it) => s + (it.used ? 1 : 0), 0);
-    const val = Chemical.extractValence(node.type);
-    if (!this.topology.has(i)) this.topology.set(i, { slotsFree: Math.max(0, val - used), adj: new Set() });
-    else {
-      this.topology.get(i).slotsFree = Math.max(0, val - used);
-      // make sure adj reflects edges
-      this.topology.get(i).adj = new Set([...(this.topology.get(i).adj || new Set())]);
-    }
-  }
-
-  // ensure topology.adj sets are complete (sometimes addEdgeIncremental already did it)
-  for (const e of this.edges) {
-    const a = e[0], b = e[1];
-    if (!this.topology.has(a)) this.topology.set(a, { slotsFree: Chemical.extractValence(this.nodes[a].type), adj: new Set() });
-    if (!this.topology.has(b)) this.topology.set(b, { slotsFree: Chemical.extractValence(this.nodes[b].type), adj: new Set() });
-    this.topology.get(a).adj.add(b);
-    this.topology.get(b).adj.add(a);
-  }
-
-  // invalidate cache
-  this._cache.valid = false;
-}
-
-  // -----------------------
-  // OpCodes
-  // -----------------------
   executeOpcodes(opcodes) {
     for (const op of opcodes) {
       switch (op.code) {
@@ -617,22 +775,24 @@ generateRandom(nodeCount = 5, opts = {}) {
             y: 0,
             z: 0,
           });
-          // init topology entry for this new index
           const val = Chemical.extractValence(type);
-          this.topology.set(id, { slotsFree: val, adj: new Set() });
+          this.topology.set(id, {
+            slotsFree: val,
+            adj: new Set(),
+            angles: new Set(),
+            hybridization: this._inferHybridization(val, 0),
+          });
           this._cache.valid = false;
           break;
         }
         case OPCODES.FORM_BOND: {
           const { srcId, dstId, bondType } = op.params;
-          // bounds check
           if (
             srcId >= this.nodes.length ||
             dstId >= this.nodes.length ||
             srcId === dstId
           )
             break;
-          // check existing edge
           if (
             this.edges.some(
               (e) =>
@@ -641,14 +801,11 @@ generateRandom(nodeCount = 5, opts = {}) {
             )
           )
             break;
-          // check slots using topology (if topology missing, build it)
-          if (!this.topology || this.topology.size === 0) this.initTopology();
           const topoA = this.topology.get(srcId);
           const topoB = this.topology.get(dstId);
           if (!topoA || !topoB) break;
           const w = bondType === 0 ? 1 : bondType === 1 ? 2 : 3;
           if (topoA.slotsFree < w || topoB.slotsFree < w) break;
-          // energy/EN check to preserve earlier semantics
           const a = this.nodes[srcId],
             b = this.nodes[dstId];
           const enDiff = Math.abs(
@@ -660,13 +817,10 @@ generateRandom(nodeCount = 5, opts = {}) {
           break;
         }
         case OPCODES.SET_PROPERTY: {
-          // setting arbitrary property on node
           const { nodeId, prop, value } = op.params;
           if (this.nodes[nodeId]) {
             this.nodes[nodeId][prop] = value;
-            // if charge or type changed, topology/ cache may need invalidation
             if (prop === "type") {
-              // changing type affects valence -> rebuild topology
               this.initTopology();
             } else {
               this._cache.valid = false;
@@ -678,275 +832,6 @@ generateRandom(nodeCount = 5, opts = {}) {
     }
   }
 
-  // -----------------------
-  // Generate random molecule (slot-based incremental)
-  // -----------------------
-  // --------- Replace generateRandom(...) method with this ---------
-  /**
-   * Deterministic generator that builds geometry-aware molecules.
-   * - No uncontrolled Math.random side-effects: uses a tiny LCG seeded from (nodeCount + atomCounter).
-   * - Strong geometry alignment bias via slot templates and dot-product alignment.
-   * - Strict EN and bond-energy constraints preserved.
-   *
-   * Usage: this.generateRandom(nodeCount)
-   */
-  generateRandom(nodeCount = 5, opts = {}) {
-    // Deterministic pseudo-random generator (LCG)
-    const seedBase = (nodeCount * 9973 + (atomCounter & 0xffff)) >>> 0;
-    let lcg = seedBase;
-    const rand = () => {
-      // Simple 32-bit LCG
-      lcg = (lcg * 1664525 + 1013904223) >>> 0;
-      return lcg / 0x100000000;
-    };
-
-    const ringBias = typeof opts.ringBias === "number" ? opts.ringBias : 1.0;
-    const alignWeight =
-      typeof opts.alignWeight === "number" ? opts.alignWeight : 1.2;
-
-    nodeCount = Math.max(1, Math.min(opts.sizeLimit || 12, nodeCount));
-
-    // clear previous
-    this.nodes = [];
-    this.edges = [];
-    this.topology = new Map();
-    this._cache = { valid: false, value: null };
-
-    // templates for virtual slot geometry (based on valence)
-    const SLOT_TEMPLATES = {
-      1: [[0, 0, 1]],
-      2: [
-        [1, 0, 0],
-        [-1, 0, 0],
-      ],
-      3: [
-        [1, 0, 0],
-        [-0.5, 0.8660254037844386, 0],
-        [-0.5, -0.8660254037844386, 0],
-      ],
-      4: [
-        [0.5773502691896258, 0.5773502691896258, 0.5773502691896258],
-        [0.5773502691896258, -0.5773502691896258, -0.5773502691896258],
-        [-0.5773502691896258, 0.5773502691896258, -0.5773502691896258],
-        [-0.5773502691896258, -0.5773502691896258, 0.5773502691896258],
-      ],
-    };
-
-    // Deterministic type assignment per node index
-    const makeTypeForIndex = (i) => {
-      // Use pseudo-rand but deterministic; bias towards common valences
-      const r = rand();
-      let valenceIndex;
-      if (r < 0.5) valenceIndex = 3; // valence 4
-      else if (r < 0.85) valenceIndex = 0; // valence 1
-      else if (r < 0.95) valenceIndex = 1; // valence 2
-      else valenceIndex = 2; // valence 3
-
-      // en deterministic
-      const er = rand();
-      let enValue;
-      if (er < 0.6) enValue = 2.0 + rand() * 1.0;
-      else if (er < 0.9) enValue = 3.0 + rand() * 0.5;
-      else enValue = 3.5 + rand() * 0.5;
-
-      // radius deterministic
-      const rr = rand();
-      let radius;
-      if (rr < 0.8) radius = 0.6 + rand() * 0.4;
-      else if (rr < 0.95) radius = 1.0 + rand() * 0.5;
-      else radius = 0.3 + rand() * 0.3;
-
-      const valenceBits = valenceIndex & 0b11;
-      const enBits = Math.floor(enValue * 3.75) & 0b1111;
-      const radiusBits = Math.floor((radius - 1) / 0.5) & 0b11;
-      return ((radiusBits << 6) | (enBits << 2) | valenceBits) & 0xff;
-    };
-
-    // create nodes with deterministic encoded types & slots
-    for (let i = 0; i < nodeCount; i++) {
-      const type = makeTypeForIndex(i);
-      const atom = {
-        atomId: atomCounter++,
-        type,
-        id: i,
-        charge: 0,
-        x: ((i % 3) - 1) * 5,
-        y: ((Math.floor(i / 3) % 3) - 1) * 5,
-        z: ((Math.floor(i / 9) % 3) - 1) * 5,
-        slots: null,
-      };
-      // init slots template from valence
-      const val = Chemical.extractValence(type);
-      const vecs = SLOT_TEMPLATES[val] || SLOT_TEMPLATES[4];
-      atom.slots = [];
-      for (let s = 0; s < val; s++) {
-        atom.slots.push({ vec: vecs[s % vecs.length].slice(), used: false });
-      }
-      this.nodes.push(atom);
-      this.topology.set(i, { slotsFree: val, adj: new Set() });
-    }
-
-    // helper: compute best alignment score & effective energy for a pair (ia, ib)
-    const pairScore = (ia, ib) => {
-      // no self or already connected
-      if (ia === ib) return -Infinity;
-      if (
-        this.edges.some(
-          (e) => (e[0] === ia && e[1] === ib) || (e[0] === ib && e[1] === ia),
-        )
-      )
-        return -Infinity;
-
-      const A = this.nodes[ia],
-        B = this.nodes[ib];
-      if (!A || !B) return -Infinity;
-
-      // EN incompatibility hard fail
-      const enDiff = Math.abs(
-        Chemical.extractEN(A.type) - Chemical.extractEN(B.type),
-      );
-      if (enDiff >= 2.0) return -Infinity;
-
-      // base energy
-      const baseE = Chemical.bondEnergy(A, B, 0);
-      if (baseE <= 0.0) return -Infinity;
-
-      // free slots
-      const aFree = (A.slots || []).filter((s) => !s.used);
-      const bFree = (B.slots || []).filter((s) => !s.used);
-      if (!aFree.length || !bFree.length) return -Infinity;
-
-      // best alignment (anti-parallel preferred)
-      let bestAlign = -Infinity;
-      for (const sa of aFree) {
-        for (const sb of bFree) {
-          const dot =
-            sa.vec[0] * sb.vec[0] +
-            sa.vec[1] * sb.vec[1] +
-            sa.vec[2] * sb.vec[2];
-          // align in 0..1, where 1 means anti-parallel (dot=-1)
-          const align = (1 - dot) / 2;
-          if (align > bestAlign) bestAlign = align;
-        }
-      }
-      bestAlign = Math.max(0, bestAlign);
-
-      // availability fraction: penalize near-saturated nodes
-      const availFracA =
-        aFree.length / Math.max(1, Chemical.extractValence(A.type));
-      const availFracB =
-        bFree.length / Math.max(1, Chemical.extractValence(B.type));
-      const availFactor = 0.5 * (availFracA + availFracB);
-
-      // amplify alignment strongly (geometry-first)
-      const alignFactor =
-        (0.35 * Math.pow(bestAlign, 2) + 0.65 * bestAlign) * alignWeight;
-
-      // cycle closure bonus if connecting creates a short cycle (detectCycle uses current topology)
-      // Use a bounded path search to determine whether a path exists between ia and ib.
-      const closes = this.detectCycle(ia, ib);
-      const cycleBonus = closes ? 0.28 * ringBias : 0;
-
-      // effective score value
-      const effective =
-        baseE * (1 + alignFactor * (0.6 + 0.4 * availFactor)) + cycleBonus;
-
-      // return numeric score (higher is better)
-      return effective;
-    };
-
-    // Phase A: sequential attach for each new node i to best earlier node j (deterministic)
-    for (let i = 1; i < this.nodes.length; i++) {
-      let best = -Infinity,
-        bestIdx = -1;
-      for (let j = 0; j < i; j++) {
-        const sc = pairScore(i, j);
-        if (sc > best || (sc === best && j < bestIdx)) {
-          best = sc;
-          bestIdx = j;
-        }
-      }
-      if (bestIdx !== -1 && best > 0.22) {
-        this.addEdgeIncremental(i, bestIdx, 0);
-      }
-    }
-
-    // Phase B: global candidate ranking (deterministic list sorted by score then indices)
-    const candidates = [];
-    for (let i = 0; i < this.nodes.length; i++) {
-      for (let j = i + 1; j < this.nodes.length; j++) {
-        const sc = pairScore(i, j);
-        if (sc > 0.18) candidates.push({ i, j, sc });
-      }
-    }
-    candidates.sort((A, B) => {
-      if (B.sc !== A.sc) return B.sc - A.sc;
-      if (A.i !== B.i) return A.i - B.i;
-      return A.j - B.j;
-    });
-
-    // Phase C: greedily commit best-scored edges while slots exist
-    for (const c of candidates) {
-      // check current availability
-      const A = this.nodes[c.i],
-        B = this.nodes[c.j];
-      const aHas = (A.slots || []).some((s) => !s.used);
-      const bHas = (B.slots || []).some((s) => !s.used);
-      if (!aHas || !bHas) continue;
-      // recompute score at commit-time
-      const scNow = pairScore(c.i, c.j);
-      const closes = this.detectCycle(c.i, c.j);
-      const threshold = closes ? 0.16 : 0.22;
-      if (scNow > threshold) {
-        this.addEdgeIncremental(c.i, c.j, 0);
-      }
-    }
-
-    // finalize topology slotsFree counts
-    for (let i = 0; i < this.nodes.length; i++) {
-      const node = this.nodes[i];
-      const used = (node.slots || []).reduce(
-        (s, it) => s + (it.used ? 1 : 0),
-        0,
-      );
-      const val = Chemical.extractValence(node.type);
-      if (!this.topology.has(i))
-        this.topology.set(i, {
-          slotsFree: Math.max(0, val - used),
-          adj: new Set(),
-        });
-      else {
-        this.topology.get(i).slotsFree = Math.max(0, val - used);
-        // make sure adj reflects edges
-        this.topology.get(i).adj = new Set([
-          ...(this.topology.get(i).adj || new Set()),
-        ]);
-      }
-    }
-
-    // ensure topology.adj sets are complete (sometimes addEdgeIncremental already did it)
-    for (const e of this.edges) {
-      const a = e[0],
-        b = e[1];
-      if (!this.topology.has(a))
-        this.topology.set(a, {
-          slotsFree: Chemical.extractValence(this.nodes[a].type),
-          adj: new Set(),
-        });
-      if (!this.topology.has(b))
-        this.topology.set(b, {
-          slotsFree: Chemical.extractValence(this.nodes[b].type),
-          adj: new Set(),
-        });
-      this.topology.get(a).adj.add(b);
-      this.topology.get(b).adj.add(a);
-    }
-
-    // invalidate cache
-    this._cache.valid = false;
-  }
-
-  // Short bounded shortest-path length using adjacency sets
   _shortestPathLengthBounded(start, target, maxLen = 12) {
     if (start === target) return 0;
     const q = [start];
@@ -954,8 +839,8 @@ generateRandom(nodeCount = 5, opts = {}) {
     dist[start] = 0;
     let qi = 0;
     while (qi < q.length) {
-      const v = q[qi++],
-        d = dist[v];
+      const v = q[qi++];
+      const d = dist[v];
       if (d >= maxLen) continue;
       const adjSet = this.topology.get(v)?.adj ?? new Set();
       for (const nb of adjSet) {
@@ -969,9 +854,6 @@ generateRandom(nodeCount = 5, opts = {}) {
     return Infinity;
   }
 
-  // -----------------------
-  // Adjust charges heuristic
-  // -----------------------
   adjustCharges(a, b, bondType) {
     const enA = Chemical.extractEN(a.type);
     const enB = Chemical.extractEN(b.type);
@@ -1000,9 +882,6 @@ generateRandom(nodeCount = 5, opts = {}) {
     this._cache.valid = false;
   }
 
-  // -----------------------
-  // Adjacency builder (keeps original API)
-  // -----------------------
   _buildAdj() {
     const N = this.nodes.length;
     const idToIdx = new Map();
@@ -1028,9 +907,6 @@ generateRandom(nodeCount = 5, opts = {}) {
     return { adj, bonds, idxToNode };
   }
 
-  // -----------------------
-  // Cycle detection (Johnson's like utility)
-  // -----------------------
   static _cyclesJohnson(adj) {
     const N = adj.length;
     const blocked = new Array(N).fill(false);
@@ -1126,9 +1002,6 @@ generateRandom(nodeCount = 5, opts = {}) {
     return sizeBoost * alternation * (1 - 0.6 * enVar);
   }
 
-  // -----------------------
-  // Notation & representation (kept same semantics but integrated into caching)
-  // -----------------------
   generateRationalNotation() {
     if (!this?.nodes?.length) return "[X]";
     const { adj, bonds, idxToNode } = this._buildAdj();
@@ -1252,7 +1125,6 @@ generateRandom(nodeCount = 5, opts = {}) {
       }
     }
 
-    // compress simple runs: AAAA -> A4 (approx)
     s = s.replace(/([A-Za-z]+)(\1{1,})/g, (m, unit, rest) => {
       const count = 1 + rest.length / unit.length;
       return `${unit}${count}`;
@@ -1260,9 +1132,6 @@ generateRandom(nodeCount = 5, opts = {}) {
     return s || "[X]";
   }
 
-  // -----------------------
-  // Properties derivation (cached)
-  // -----------------------
   deriveMolecularProperties() {
     if (!this?.nodes?.length) {
       return {
@@ -1440,23 +1309,18 @@ generateRandom(nodeCount = 5, opts = {}) {
     return result;
   }
 
-  // -----------------------
-  // Reaction logic (uses topology & incremental updates)
-  // -----------------------
   canReactWith(other, env = { temperature: 298, light: 50 }) {
     if (!(other instanceof Chemical)) return false;
 
+    // Quick early-exit: if either has obvious reactive sites
     const hasReactiveSites = (chem) =>
-      chem.nodes.some((n) => {
-        // try topology first
-        const idx = chem.nodes.indexOf(n);
-        if (chem.topology && chem.topology.has(idx)) {
-          return chem.topology.get(idx).slotsFree > 0;
-        }
-        // fallback
+      chem.nodes.some((n, idx) => {
+        const topo = chem.topology?.get(idx);
+        if (topo) return topo.slotsFree > 0;
         return Chemical.getUnsaturatedSlots(n, chem.edges) > 0;
       });
 
+    // If no reactive sites on either, but some bonds are weak -> allow fragmentation path
     const hasWeakBonds = (chem) => {
       const threshold =
         0.35 * (env.temperature / 298 + (env.light / 100) * 0.2);
@@ -1467,38 +1331,138 @@ generateRandom(nodeCount = 5, opts = {}) {
       });
     };
 
-    if (hasWeakBonds(this) || (other.nodes.length > 0 && hasWeakBonds(other)))
-      return true;
-    if (!hasReactiveSites(this) || !hasReactiveSites(other)) return false;
+    if (!hasReactiveSites(this) && !hasReactiveSites(other)) {
+      // allow reaction only if there are weak bonds (so fragmentation can happen)
+      return (
+        hasWeakBonds(this) || (other.nodes.length > 0 && hasWeakBonds(other))
+      );
+    }
 
-    // pairwise check for feasible bond
-    for (const a of this.nodes) {
-      for (const b of other.nodes) {
-        const ia = this.nodes.indexOf(a);
-        const jb = other.nodes.indexOf(b);
-        const freeA =
-          this.topology?.get(ia)?.slotsFree ??
-          Chemical.getUnsaturatedSlots(a, this.edges);
-        const freeB =
-          other.topology?.get(jb)?.slotsFree ??
-          Chemical.getUnsaturatedSlots(b, other.edges);
-        if (freeA > 0 && freeB > 0) {
-          const energy = Chemical.bondEnergy(a, b);
-          if (
-            energy > 0.3 &&
-            Math.abs(Chemical.extractEN(a.type) - Chemical.extractEN(b.type)) <
-              2.0
-          )
-            return true;
-        }
+    // Build merged temporary topology (like reactWith) but only to test feasibility
+    const offset = this.nodes.length;
+    const mergedNodes = [
+      ...this.nodes.map((n) => ({ ...n })),
+      ...other.nodes.map((n) => ({ ...n, id: n.id + offset })),
+    ];
+    const tempTopo = new Map();
+    for (let i = 0; i < mergedNodes.length; i++) {
+      const n = mergedNodes[i];
+      tempTopo.set(i, {
+        slotsFree: Chemical.extractValence(n.type),
+        adj: new Set(),
+        angles: new Set(),
+      });
+    }
+    for (const [a, b, bt] of this.edges) {
+      const w = bt === 0 ? 1 : bt === 1 ? 2 : 3;
+      if (tempTopo.has(a)) {
+        tempTopo.get(a).adj.add(b);
+        tempTopo.get(a).slotsFree = Math.max(0, tempTopo.get(a).slotsFree - w);
+      }
+      if (tempTopo.has(b)) {
+        tempTopo.get(b).adj.add(a);
+        tempTopo.get(b).slotsFree = Math.max(0, tempTopo.get(b).slotsFree - w);
       }
     }
+    for (const [a, b, bt] of other.edges) {
+      const w = bt === 0 ? 1 : bt === 1 ? 2 : 3;
+      const aa = a + offset,
+        bb = b + offset;
+      if (tempTopo.has(aa)) {
+        tempTopo.get(aa).adj.add(bb);
+        tempTopo.get(aa).slotsFree = Math.max(
+          0,
+          tempTopo.get(aa).slotsFree - w,
+        );
+      }
+      if (tempTopo.has(bb)) {
+        tempTopo.get(bb).adj.add(aa);
+        tempTopo.get(bb).slotsFree = Math.max(
+          0,
+          tempTopo.get(bb).slotsFree - w,
+        );
+      }
+    }
+
+    // Scan candidate cross-molecule pairs
+    for (let i = 0; i < this.nodes.length; i++) {
+      for (let j = 0; j < other.nodes.length; j++) {
+        const aIdx = i;
+        const bIdx = j + offset;
+        if ((tempTopo.get(aIdx)?.slotsFree ?? 0) <= 0) continue;
+        if ((tempTopo.get(bIdx)?.slotsFree ?? 0) <= 0) continue;
+
+        const a = mergedNodes[aIdx],
+          b = mergedNodes[bIdx];
+        if (!a || !b) continue;
+
+        const energy = Chemical.bondEnergy(a, b, 0);
+        const enDiff = Math.abs(
+          Chemical.extractEN(a.type) - Chemical.extractEN(b.type),
+        );
+
+        // looser thresholds than previously (lets feasible pairs through)
+        if (energy < 0.05) continue;
+        if (enDiff >= 3.0) continue;
+
+        // geometry/topology checks using merged arrays
+        if (!this._checkAngleConstraints(aIdx, bIdx, 0, mergedNodes, tempTopo))
+          continue;
+        if (this._checkTorsionStrain(aIdx, bIdx, tempTopo, mergedNodes))
+          continue;
+
+        // Found at least one feasible bond -> molecules can react
+        return true;
+      }
+    }
+
     return false;
+  }
+
+  _checkTorsionStrain(aIdx, bIdx, topo = this.topology, nodes = this.nodes) {
+    // nodes may be mergedNodes (from reactWith); topo is the companion Map
+    const nodeA = nodes[aIdx];
+    const nodeB = nodes[bIdx];
+    if (!nodeA || !nodeB) return true; // cannot confirm safety -> assume strained (conservative)
+
+    const aVal = Math.max(1, Chemical.extractValence(nodeA.type));
+    const bVal = Math.max(1, Chemical.extractValence(nodeB.type));
+
+    const neighA = [...(topo.get(aIdx)?.adj || [])].filter((n) => n !== bIdx);
+    const neighB = [...(topo.get(bIdx)?.adj || [])].filter((n) => n !== aIdx);
+
+    // crowding proxy: if combined neighbor count is too high relative to valences
+    if (neighA.length + neighB.length > aVal + bVal - 2) return true;
+
+    // fused small-ring/tight motif check: neighbor-to-neighbor cross-connection
+    for (const na of neighA) {
+      for (const nb of neighB) {
+        if (topo.get(na)?.adj?.has(nb)) return true;
+      }
+    }
+
+    // adjacent triangles on one center (2+ neighbor-neighbor connections) with low valence -> strained
+    const checkAdjacentTriangles = (centerIdx, neighbors, val) => {
+      if (neighbors.length < 2) return false;
+      let pairConn = 0;
+      for (let i = 0; i < neighbors.length; i++) {
+        for (let j = i + 1; j < neighbors.length; j++) {
+          if (topo.get(neighbors[i])?.adj?.has(neighbors[j])) pairConn++;
+        }
+      }
+      return val <= 3 && pairConn >= 2;
+    };
+    if (
+      checkAdjacentTriangles(aIdx, neighA, aVal) ||
+      checkAdjacentTriangles(bIdx, neighB, bVal)
+    )
+      return true;
+
+    return false; // no obvious torsion/steric problem
   }
 
   reactWith(other, env = { temperature: 298, light: 50 }) {
     if (!this.canReactWith(other, env)) {
-      // allow spontaneous bond breaking if other is empty (as before)
       if (other.nodes.length === 0) {
         const threshold =
           0.35 * (env.temperature / 298 + (env.light / 100) * 0.2);
@@ -1512,7 +1476,6 @@ generateRandom(nodeCount = 5, opts = {}) {
           else newEdges.push(e);
         }
         this.edges = newEdges;
-        // regenerate topology after removals
         this.initTopology();
         const fragments = this.getFragmentsFromGraph(this.nodes, this.edges);
         const products = fragments
@@ -1525,7 +1488,6 @@ generateRandom(nodeCount = 5, opts = {}) {
       return { products: [], bondsFormed: 0, bondsBroken: 0 };
     }
 
-    // Merge graphs (node indices of other shifted by offset)
     const offset = this.nodes.length;
     const mergedNodes = [
       ...this.nodes.map((n) => ({ ...n })),
@@ -1539,90 +1501,174 @@ generateRandom(nodeCount = 5, opts = {}) {
     let bondsFormed = 0;
     let bondsBroken = 0;
 
-    // Attempt to form bonds deterministically using slot info where possible
-    // Build temp topology for merged graph to evaluate unsaturated slots easily
     const tempTopo = new Map();
     for (let i = 0; i < mergedNodes.length; i++) {
       const n = mergedNodes[i];
       tempTopo.set(i, {
         slotsFree: Chemical.extractValence(n.type),
         adj: new Set(),
+        angles: new Set(),
+        hybridization: this._inferHybridization(
+          Chemical.extractValence(n.type),
+          0,
+        ),
       });
     }
     for (const [a, b, bt] of mergedEdges) {
       const w = bt === 0 ? 1 : bt === 1 ? 2 : 3;
-      if (tempTopo.has(a))
-        tempTopo.get(a).adj.add(b),
-          (tempTopo.get(a).slotsFree = Math.max(
-            0,
-            tempTopo.get(a).slotsFree - w,
-          ));
-      if (tempTopo.has(b))
-        tempTopo.get(b).adj.add(a),
-          (tempTopo.get(b).slotsFree = Math.max(
-            0,
-            tempTopo.get(b).slotsFree - w,
-          ));
+      if (tempTopo.has(a)) {
+        tempTopo.get(a).adj.add(b);
+        tempTopo.get(a).slotsFree = Math.max(0, tempTopo.get(a).slotsFree - w);
+      }
+      if (tempTopo.has(b)) {
+        tempTopo.get(b).adj.add(a);
+        tempTopo.get(b).slotsFree = Math.max(0, tempTopo.get(b).slotsFree - w);
+      }
     }
 
-    // pairwise bonding across interface
+    const bondCandidates = [];
     for (let i = 0; i < this.nodes.length; i++) {
       for (let j = 0; j < other.nodes.length; j++) {
-        const a = mergedNodes[i],
-          b = mergedNodes[j + offset];
+        const aIdx = i,
+          bIdx = j + offset;
+        const a = mergedNodes[aIdx],
+          b = mergedNodes[bIdx];
         if (
-          tempTopo.get(i).slotsFree > 0 &&
-          tempTopo.get(j + offset).slotsFree > 0
+          tempTopo.get(aIdx)?.slotsFree > 0 &&
+          tempTopo.get(bIdx)?.slotsFree > 0
         ) {
-          const energy = Chemical.bondEnergy(a, b);
+          const energy = Chemical.bondEnergy(a, b, 0);
           const enDiff = Math.abs(
             Chemical.extractEN(a.type) - Chemical.extractEN(b.type),
           );
-          if (energy > 0.3 && enDiff < 2.0) {
-            mergedEdges.push([a.id, b.id, 0]);
-            tempTopo.get(i).slotsFree = Math.max(
-              0,
-              tempTopo.get(i).slotsFree - 1,
+          if (
+            energy > 0.05 &&
+            enDiff < 2.5 &&
+            this._checkAngleConstraints(aIdx, bIdx, 0, mergedNodes, tempTopo)
+          ) {
+            const cycleLen = this._detectCycleBounded(aIdx, bIdx, 12, tempTopo);
+            const torsionStrain = this._checkTorsionStrain(
+              aIdx,
+              bIdx,
+              tempTopo,
             );
-            tempTopo.get(j + offset).slotsFree = Math.max(
-              0,
-              tempTopo.get(j + offset).slotsFree - 1,
-            );
-            tempTopo.get(i).adj.add(j + offset);
-            tempTopo.get(j + offset).adj.add(i);
-            bondsFormed++;
+            // if (!torsionStrain && (!cycleLen || cycleLen >= 3)) {
+            if ( (!cycleLen || cycleLen >= 3)) {
+              // Entropy penalty based on molecule size
+              const sizePenalty =
+                Math.min(1, (this.nodes.length + other.nodes.length) / 12) *
+                0.02;
+              // Kinetic proxy: penalize based on local crowding (degree and radius)
+              const topoA = tempTopo.get(aIdx),
+                topoB = tempTopo.get(bIdx);
+              const crowdingPenalty =
+                (topoA.adj.size + topoB.adj.size) * 0.1 +
+                (Chemical.extractRadius(a.type) +
+                  Chemical.extractRadius(b.type)) *
+                  0.05;
+              // Cycle penalty to avoid strained rings
+              const cyclePenalty =
+                cycleLen > 0 && cycleLen < 6 ? 0.1 * (6 - cycleLen) : 0;
+              bondCandidates.push({
+                aIdx,
+                bIdx,
+                energy: energy - sizePenalty - crowdingPenalty - cyclePenalty,
+              });
+            }
           }
         }
       }
     }
 
-    // Now apply environment-driven bond breaking
+    bondCandidates.sort((a, b) => b.energy - a.energy);
+    const energyThreshold =
+      0.05 * (env.temperature / 298) * (1 + env.light / 200);
+
+    for (const candidate of bondCandidates) {
+      if (candidate.energy < energyThreshold) break; // Stop if energy falls below threshold
+      const { aIdx, bIdx } = candidate;
+      mergedEdges.push([aIdx, bIdx, 0]);
+      tempTopo.get(aIdx).adj.add(bIdx);
+      tempTopo.get(bIdx).adj.add(aIdx);
+      tempTopo.get(aIdx).slotsFree = Math.max(
+        0,
+        tempTopo.get(aIdx).slotsFree - 1,
+      );
+      tempTopo.get(bIdx).slotsFree = Math.max(
+        0,
+        tempTopo.get(bIdx).slotsFree - 1,
+      );
+      bondsFormed++;
+      this.adjustCharges(mergedNodes[aIdx], mergedNodes[bIdx], 0);
+      // Update topology for next candidate to reflect crowding
+      for (const [i, topo] of tempTopo) {
+        topo.hybridization = this._inferHybridization(
+          Chemical.extractValence(mergedNodes[i].type),
+          topo.adj.size,
+        );
+      }
+    }
+
     const threshold = 0.35 * (env.temperature / 298 + (env.light / 100) * 0.2);
     for (let k = mergedEdges.length - 1; k >= 0; k--) {
       const e = mergedEdges[k];
       const a = mergedNodes[e[0]],
         b = mergedNodes[e[1]];
       const energy = Chemical.bondEnergy(a, b, e[2]);
-      if (energy < threshold) {
+      if (energy < threshold && bondsFormed > 0) {
         mergedEdges.splice(k, 1);
         bondsBroken++;
+        tempTopo.get(e[0]).adj.delete(e[1]);
+        tempTopo.get(e[1]).adj.delete(e[0]);
+        tempTopo.get(e[0]).slotsFree = Math.max(
+          0,
+          tempTopo.get(e[0]).slotsFree + (e[2] === 0 ? 1 : e[2] === 1 ? 2 : 3),
+        );
+        tempTopo.get(e[1]).slotsFree = Math.max(
+          0,
+          tempTopo.get(e[1]).slotsFree + (e[2] === 0 ? 1 : e[2] === 1 ? 2 : 3),
+        );
       }
     }
 
-    // produce fragments & Chemical instances
+    for (let i = 0; i < mergedNodes.length; i++) {
+      const topo = tempTopo.get(i);
+      if (topo.adj.size > 4) {
+        const toRemove = [...topo.adj].slice(4);
+        for (const j of toRemove) {
+          const edgeIdx = mergedEdges.findIndex(
+            (e) => Chemical._edgeKey(e[0], e[1]) === Chemical._edgeKey(i, j),
+          );
+          if (edgeIdx !== -1) {
+            const bt = mergedEdges[edgeIdx][2];
+            mergedEdges.splice(edgeIdx, 1);
+            bondsBroken++;
+            topo.adj.delete(j);
+            tempTopo.get(j).adj.delete(i);
+            topo.slotsFree = Math.max(
+              0,
+              topo.slotsFree + (bt === 0 ? 1 : bt === 1 ? 2 : 3),
+            );
+            tempTopo.get(j).slotsFree = Math.max(
+              0,
+              tempTopo.get(j).slotsFree + (bt === 0 ? 1 : bt === 1 ? 2 : 3),
+            );
+          }
+        }
+      }
+    }
+
     const fragments = this.getFragmentsFromGraph(mergedNodes, mergedEdges);
     const products = fragments
       .map((fragNodes, idx) =>
         Chemical.fromFragment(idx, mergedNodes, fragNodes, mergedEdges),
       )
       .filter((c) => c && c.nodes.length >= 1);
+    console.log("results", products, bondsFormed, bondsBroken);
 
     return { products, bondsFormed, bondsBroken };
   }
 
-  // -----------------------
-  // Fragment utilities & graph splits (kept intact)
-  // -----------------------
   getFragmentsFromGraph(nodes, edges) {
     const adj = new Map();
     nodes.forEach((n) => adj.set(n.id, []));
@@ -1669,9 +1715,6 @@ generateRandom(nodeCount = 5, opts = {}) {
     return chem;
   }
 
-  // -----------------------
-  // Mesh + UI helpers (unchanged)
-  // -----------------------
   getMeshData() {
     return {
       nodes: this.nodes.map((n) => ({
@@ -1712,9 +1755,6 @@ generateRandom(nodeCount = 5, opts = {}) {
     return [r, g, b];
   }
 
-  // -----------------------
-  // Approx main chain helper (kept)
-  // -----------------------
   static _approxMainChain(adj, bonds) {
     const N = adj.length;
     if (N === 0) return [];
@@ -1751,5 +1791,29 @@ generateRandom(nodeCount = 5, opts = {}) {
       cur = b.parent[cur];
     }
     return chain.reverse();
+  }
+
+  findReactivePairs(other, env = {}) {
+    const pairs = [];
+    const reactiveNodes1 = this.nodes
+      .map((n, i) => ({ n, i }))
+      .filter(({ n }) => Chemical.getUnsaturatedSlots(n, this.edges) > 0);
+    const reactiveNodes2 = other.nodes
+      .map((n, i) => ({ n, i }))
+      .filter(({ n }) => Chemical.getUnsaturatedSlots(n, other.edges) > 0);
+
+    for (const n1 of reactiveNodes1) {
+      for (const n2 of reactiveNodes2) {
+        const energy = Chemical.bondEnergy(n1.n, n2.n);
+        const enDiff = Math.abs(
+          Chemical.extractEN(n1.n.type) - Chemical.extractEN(n2.n.type),
+        );
+        if (energy > 0.01 && enDiff < 5.0) {
+          pairs.push({ src: n1.i, dst: n2.i, score: energy });
+        }
+      }
+    }
+    pairs.sort((a, b) => b.score - a.score);
+    return pairs;
   }
 }
