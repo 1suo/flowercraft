@@ -8,7 +8,7 @@ import './assets/tailwind.css'
 const app = createApp(App);
 const pinia = createPinia();
 
-init();
+// init();
 if (swipeBehavior.mount.isAvailable()) {
   swipeBehavior.mount();
 }

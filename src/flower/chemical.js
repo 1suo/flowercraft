@@ -1557,7 +1557,7 @@ export class Chemical {
               // Entropy penalty based on molecule size
               const sizePenalty =
                 Math.min(1, (this.nodes.length + other.nodes.length) / 12) *
-                0.02;
+                0.00;
               // Kinetic proxy: penalize based on local crowding (degree and radius)
               const topoA = tempTopo.get(aIdx),
                 topoB = tempTopo.get(bIdx);
