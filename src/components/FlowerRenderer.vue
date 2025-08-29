@@ -7,6 +7,12 @@
     <div class="badge px-0">{{ flower.age }}</div>
   </div>
   <div
+    class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto ml-20 mt-4"
+    @click="download"
+  >
+    download
+  </div>
+  <div
     class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto right-0 mr-4 mt-4"
     @click="stopSimulation"
     v-if="!stopped"
@@ -30,6 +36,7 @@
 import { ref, onMounted, onUnmounted, watch } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
 import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
 
@@ -75,20 +82,6 @@ onMounted(() => {
 
   const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
   scene.add(ambientLight);
-
-  const boxsize = 20;
-  const geometry = new THREE.BoxGeometry(boxsize, boxsize, boxsize);
-  const material = new THREE.MeshBasicMaterial({ color: 0x222222 });
-  const box = new THREE.Mesh(geometry, material);
-  box.position.y -= boxsize / 2;
-  const wirematerial = new THREE.MeshBasicMaterial({
-    color: 0x444444,
-    wireframe: true,
-  });
-  const wirebox = new THREE.Mesh(geometry, wirematerial);
-  wirebox.position.y -= boxsize / 2;
-  scene.add(box);
-  scene.add(wirebox);
 
   worker.value = new Worker(
     new URL("../flower/simworker.js", import.meta.url),
@@ -287,7 +280,6 @@ function updateMesh() {
     ];
 
     const [x, y, z] = findClosestNode(position, positions);
-    console.log("cn", [x, y, z]);
     targetNode.x = x + 1;
     targetNode.y = y + 1;
     targetNode.z = z + 1;
@@ -390,6 +382,22 @@ function ticked() {
   if (center.y) {
     controls.target = new THREE.Vector3(0, center.y, 0);
   }
+}
+
+function download() {
+  const exporter = new GLTFExporter();
+  exporter.parse(
+    mesh,
+    function (result) {
+      const output = JSON.stringify(result, null, 2);
+      const blob = new Blob([output], { type: "text/plain" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "flower.gltf";
+      link.click();
+    },
+    { binary: false }
+  );
 }
 
 function stopSimulation() {
