@@ -37,7 +37,7 @@ const emit = defineEmits(["select"]);
 
 const rendererContainer = ref(null);
 const flower = ref(props.flower);
-const graphData = ref(flower.value.getGraphData());
+const graphData = ref(null);
 const stopped = ref();
 const worker = ref(null);
 
@@ -72,20 +72,6 @@ onMounted(() => {
   const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
   scene.add(ambientLight);
 
-  const boxsize = 20;
-  const geometry = new THREE.BoxGeometry(boxsize, boxsize, boxsize);
-  const material = new THREE.MeshBasicMaterial({ color: 0x222222 });
-  const box = new THREE.Mesh(geometry, material);
-  box.position.y -= boxsize / 2;
-  const wirematerial = new THREE.MeshBasicMaterial({
-    color: 0x444444,
-    wireframe: true,
-  });
-  const wirebox = new THREE.Mesh(geometry, wirematerial);
-  wirebox.position.y -= boxsize / 2;
-  scene.add(box);
-  scene.add(wirebox);
-
   worker.value = new Worker(
     new URL("../flower/simworker.js", import.meta.url),
     {
@@ -94,25 +80,27 @@ onMounted(() => {
   );
 
   // Initialize simulation in worker
-  worker.value.postMessage({
-    type: "init",
-    data: {
-      nodes: graphData.value.nodes.map((n) => ({
-        id: n.id,
-	x: n.x,
-        y: n.y,
-        z: n.z,
-        fx: n.fx,
-        fy: n.fy,
-        fz: n.fz,
-        size: flower.value.cells.find((c) => c.id === n.id).metrics.size,
-      })),
-      links: graphData.value.links.map((l) => ({
-        source: l.source,
-        target: l.target,
-      })),
-    },
-  });
+  if (graphData.value) {
+    worker.value.postMessage({
+      type: "init",
+      data: {
+        nodes: graphData.value.nodes.map((n) => ({
+          id: n.id,
+          x: n.x,
+          y: n.y,
+          z: n.z,
+          fx: n.fx,
+          fy: n.fy,
+          fz: n.fz,
+          size: flower.value.cells.find((c) => c.id === n.id).metrics.size,
+        })),
+        links: graphData.value.links.map((l) => ({
+          source: l.source,
+          target: l.target,
+        })),
+      },
+    });
+  }
 
   // Listen for updates from worker
   worker.value.onmessage = (event) => {
@@ -153,9 +141,8 @@ onUnmounted(() => {
 watch(
   () => props.flower,
   (newFlower, oldFlower) => {
-    flower.value = newFlower;
-
     if (newFlower) {
+      flower.value = newFlower;
       graphData.value = newFlower.getGraphData();
       grow();
       updateMesh();
@@ -205,6 +192,7 @@ function createMesh() {
 }
 
 function grow() {
+  if (!flower.value) return;
   flower.value.grow();
   graphData.value = flower.value.getGraphData();
   updateMesh();
@@ -259,7 +247,7 @@ function findClosestNode(node, positions) {
 }
 
 function updateMesh() {
-  if (!mesh && !graph) return;
+  if (!mesh && !graph || !graphData.value) return;
   const { nodes, links, indices } = graphData.value;
 
   const colors = [];
@@ -352,7 +340,7 @@ function updateMesh() {
 }
 
 function ticked() {
-  if (!mesh) return;
+  if (!mesh || !graphData.value) return;
   stopped.value = false;
 
   const positions = mesh.geometry.attributes.position.array;
