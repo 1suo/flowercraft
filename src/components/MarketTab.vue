@@ -27,9 +27,9 @@
 
         <div v-if="dnas.length > 0" class="grid grid-cols-2 gap-2">
           <div v-for="dna in dnas" :key="dna.id" class="card card-compact bg-base-100 shadow">
-            <figure class="bg-gray-800 h-24 flex items-center justify-center">
+            <figure class="bg-dark-800 h-24 flex items-center justify-center">
               <!-- Placeholder for Flower Image -->
-              <span class="text-gray-500 text-xs">Flower Placeholder</span>
+              <span class="text-dark-500 text-xs">Flower Placeholder</span>
             </figure>
             <div class="card-body p-2">
               <h2 class="card-title text-sm">DNA #{{ dna.id }}</h2>

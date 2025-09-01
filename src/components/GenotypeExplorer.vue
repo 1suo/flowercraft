@@ -8,7 +8,7 @@
       <div v-for="(flower, index) in flowers" :key="index" class="flower-container" :class="{ 'selected': selectedFlowers && selectedFlowers?.findIndex(f => f.id === flower?.id) > -1 }" >
         <FlowerRenderer
             :flower="flower"
-            :bg="'bg-gray-800'"
+            :bg="'bg-dark-800'"
             :transparent="true"
             @select="toggleSelection(flower)"
           />

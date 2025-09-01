@@ -1,0 +1,40 @@
+<template>
+  <div class="action-buttons">
+    <Button variant="primary" @click="$emit('breed')">BREED</Button>
+    <Button variant="accent" @click="$emit('mutate')">MUTATE</Button>
+    <Button variant="secondary" @click="$emit('mint')">MINT</Button>
+    <Button variant="outline" @click="$emit('random')">RANDOM</Button>
+  </div>
+</template>
+
+<script setup lang="ts">
+import Button from '../ui/Button.vue';
+
+defineEmits(['breed', 'mutate', 'mint', 'random']);
+</script>
+
+<style scoped>
+.action-buttons {
+  @apply flex gap-2 justify-around;
+}
+
+.breed-button {
+  @apply flex-1 h-12 flex flex-col items-center justify-center;
+}
+
+.mutate-button {
+  @apply w-12 h-12 flex flex-col items-center justify-center;
+}
+
+.button-icon {
+  @apply text-sm;
+}
+
+.button-text {
+  @apply font-mono font-bold text-xs;
+}
+
+.button-subtitle {
+  @apply font-mono text-xs opacity-80;
+}
+</style>

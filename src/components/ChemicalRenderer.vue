@@ -44,7 +44,7 @@
     </div>
     <div
       v-if="reactionPanel"
-      class="absolute bottom-4 left-4 bg-gray-900 p-3 rounded-lg text-white text-xs w-80 z-10 pointer-events-auto"
+      class="absolute bottom-4 left-4 bg-dark-900 p-3 rounded-lg text-white text-xs w-80 z-10 pointer-events-auto"
     >
       <p class="text-sm">
         Reaction:

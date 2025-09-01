@@ -130,8 +130,11 @@ export class GeneVM {
         break;
 
       // ─── REGISTER MANAGEMENT ────────────────────────
-      case "GC": // Read epigenetic/chemical state
-        this.reg.R = this.cell.readEpigenetic(this.reg.X % 2); // Simple mapping for now
+      case "GC": // Read epigenetic mark by index mapped from X to X
+        this.reg.R =
+          this.cell.epigenetics[
+            Math.floor(this.reg.X) % this.cell.epigenetics.length
+          ] || 0.0;
         break;
       case "GT": // Zero R and X
         this.reg.R = 0.0;
