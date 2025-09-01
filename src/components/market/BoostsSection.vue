@@ -1,7 +1,6 @@
 <template>
   <div class="boosts-section">
     <div class="section-header">
-      <h2 class="section-title">BOOSTS</h2>
       <p class="section-subtitle">Temporary enhancement items</p>
     </div>
     
@@ -84,7 +83,7 @@ const handlePurchase = (itemId: string) => {
 }
 
 .section-header {
-  @apply text-center space-y-1 mb-6;
+  @apply space-y-1 mb-6;
 }
 
 .section-title {

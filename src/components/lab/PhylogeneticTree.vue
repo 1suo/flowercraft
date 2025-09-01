@@ -18,12 +18,12 @@ const props = defineProps({
   lineage: Array,
 });
 
+const emit = defineEmits(['restore']);
+
 const flowerStore = useFlowerStore();
 
 const handleReveal = (genIndex) => {
-  const generation = props.lineage[genIndex];
-  const flower = generation.flowers[generation.activeIndex];
-  flowerStore.setActiveGenotype(flower.genotype);
+  emit('restore', genIndex);
 };
 
 const isActive = (genIndex) => {
@@ -48,7 +48,7 @@ const isActive = (genIndex) => {
   @apply flex space-x-2 overflow-x-auto p-2;
 }
 .generation-card {
-  @apply flex-shrink-0 w-24 h-24 flex flex-col items-center justify-center p-2 rounded-md border border-membrane;
+  @apply flex-shrink-0 w-18 h-18 flex flex-col items-center justify-center p-2 rounded-xl border border-membrane;
 }
 .generation-card.active {
   @apply border-primary-500;

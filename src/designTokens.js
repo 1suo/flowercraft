@@ -1,6 +1,6 @@
 export const designTokens = {
   colors: {
-    primary: '#00FF88', // Green for growth
+    primary: '#00FF7f', // Green for growth
     danger: '#FF0066', // Red for danger
     mutation: '#6600FF', // Purple for mutation
     warning: '#FFAA00', // Orange for warning

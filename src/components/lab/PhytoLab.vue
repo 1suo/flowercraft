@@ -40,14 +40,6 @@ const activeFlower = computed(() => {
   return null;
 });
 
-watch(() => flowerStore.activeGenotype, (newGenotype) => {
-  if (newGenotype) {
-    const newFlower = flowerStore.createFlower(newGenotype);
-    const newGeneration = { id: uuidv4(), generationNum: 0, flowers: [newFlower], activeIndex: 0 };
-    lineage.value = [newGeneration];
-  }
-});
-
 const createNewFlower = (parentGeno) => {
   const newGeno = parentGeno ? parentGeno.mutate(0, 0) : flowerStore.generateGenotype();
   const newFlower = flowerStore.createFlower(newGeno);

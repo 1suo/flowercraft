@@ -1,5 +1,5 @@
 <template>
-  <Card variant="glow" padding="md" class="dna-item flex items-center">
+  <Card variant="glow" class="dna-item flex items-center">
     <!-- Large DNA Thumbnail -->
     <div class="dna-thumbnail flex-shrink-0 w-24 h-24">
       <div class="thumbnail-icon">
@@ -24,13 +24,8 @@
       </div>
       
       <!-- Pricing & Purchase -->
-      <div class="flex items-center justify-between mt-2">
+      <div class="flex items-center gap-2 justify-between mt-2">
         <div class="dna-pricing flex items-center gap-3">
-          <div class="price-option">
-            <span class="price-label">⭐</span>
-            <span class="price-value">{{ item.starPrice }}</span>
-          </div>
-          <div class="price-divider">or</div>
           <div class="price-option">
             <span class="price-label">TON</span>
             <span class="price-value">{{ item.tonPrice }}</span>
@@ -95,11 +90,11 @@ const rarityGlowClass = computed(() => {
 
 <style scoped>
 .dna-item {
-  @apply space-y-4;
+  @apply space-y-0 p-2;
 }
 
 .dna-thumbnail {
-  @apply relative flex items-center justify-center h-32 bg-dark-900 rounded-lg overflow-hidden;
+  @apply relative flex items-center justify-center bg-dark-900 rounded-lg overflow-hidden;
 }
 
 .thumbnail-icon {
@@ -132,7 +127,7 @@ const rarityGlowClass = computed(() => {
 }
 
 .dna-info {
-  @apply space-y-3;
+  @apply space-y-2;
 }
 
 .dna-header {
@@ -156,7 +151,7 @@ const rarityGlowClass = computed(() => {
 }
 
 .dna-pricing {
-  @apply flex items-center justify-center gap-3 py-2;
+  @apply flex items-center justify-center py-2;
 }
 
 .price-option {

@@ -1,7 +1,6 @@
 <template>
   <div class="dna-market-section">
     <div class="section-header">
-      <h2 class="section-title">DNA FRAGMENTS</h2>
       <p class="section-subtitle">Permanent genetic material</p>
     </div>
     
@@ -37,7 +36,7 @@ interface DnaItem {
 onMounted(async () => {
   try {
     const dnas = await flowerStore.contract.getGetAllDnas();
-    dnaItems.value = dnas.values().map((dna) => ({
+    dnaItems.value = dnas.values().reverse().map((dna) => ({
       id: dna.id.toString(),
       name: `DNA #${dna.id}`,
       rarity: 'common',
@@ -58,11 +57,11 @@ const handlePurchase = (itemId: string) => {
 
 <style scoped>
 .dna-market-section {
-  @apply space-y-4 bg-substrate;
+  @apply space-y-4 ;
 }
 
 .section-header {
-  @apply text-center space-y-1 mb-6;
+  @apply space-y-1 mb-6;
 }
 
 .section-title {
@@ -74,6 +73,6 @@ const handlePurchase = (itemId: string) => {
 }
 
 .dna-items-grid {
-  @apply space-y-6;
+  @apply space-y-4;
 }
 </style>
