@@ -60,6 +60,6 @@ const isActive = (genIndex) => {
   @apply text-primary-500 font-mono font-bold text-sm;
 }
 .restore-button {
-  @apply mt-2 px-2 py-1 text-xs font-mono text-dark-400 hover:text-primary-500 transition-colors bg-substrate rounded;
+  @apply mt-2 px-2 py-1 text-xs font-mono text-dark-400 hover:text-primary-500 transition-colors bg-void rounded;
 }
 </style>

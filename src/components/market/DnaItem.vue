@@ -13,6 +13,13 @@
       <div class="dna-header">
         <h3 class="dna-name">{{ item.name }}</h3>
         <Badge :variant="item.rarity" size="sm" />
+        <div class="dna-pricing flex items-center gap-3">
+          <div class="price-option">
+            <span class="price-label">TON</span>
+            <span class="price-value">{{ item.tonPrice }}</span>
+          </div>
+        </div>
+        
       </div>
       
       <p class="dna-description whitespace-nowrap overflow-hidden text-ellipsis">{{ item.description }}</p>
@@ -25,13 +32,6 @@
       
       <!-- Pricing & Purchase -->
       <div class="flex items-center gap-2 justify-between mt-2">
-        <div class="dna-pricing flex items-center gap-3">
-          <div class="price-option">
-            <span class="price-label">TON</span>
-            <span class="price-value">{{ item.tonPrice }}</span>
-          </div>
-        </div>
-        
         <Button
           variant="secondary"
           size="sm"
@@ -127,7 +127,7 @@ const rarityGlowClass = computed(() => {
 }
 
 .dna-info {
-  @apply space-y-2;
+  @apply space-y-1;
 }
 
 .dna-header {

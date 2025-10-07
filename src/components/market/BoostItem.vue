@@ -25,10 +25,6 @@
             <span class="price-label">⭐</span>
             <span class="price-value">{{ item.starPrice }}</span>
           </div>
-          <div class="price-row">
-            <span class="price-label">TON</span>
-            <span class="price-value">{{ item.tonPrice }}</span>
-          </div>
         </div>
         
         <Button
@@ -78,7 +74,7 @@ defineEmits<{
 }
 
 .boost-layout {
-  @apply flex items-center gap-4;
+  @apply flex gap-4;
 }
 
 .boost-icon {
@@ -102,7 +98,7 @@ defineEmits<{
 }
 
 .boost-actions {
-  @apply flex flex-col items-end gap-2;
+  @apply flex flex-col items-end justify-between gap-2;
 }
 
 .boost-pricing {
