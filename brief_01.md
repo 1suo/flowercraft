@@ -1,9 +1,10 @@
+Integrate chemical.js into cell lifecycle. It will change architecture and processes. Initial cell in a flower need to have starting chemicals set, defined in config for now. 
+
 ### High-Level Architecture
-- Genotype Transcription: instead of genevm, ChemVM.js opcodes deterministically build/modify Chemicals from cell's existing graphs/fragments (no new atoms; reuse via slotsFree/combine).
-- Cell Layer: Cell holds Chemicals, has it's 
-- Chemical Layer: Derive props (connectivity/resonance/polarity); props trigger emergent actions (high unsat slots → seek combine with matching EN graphs).
-- Mesh Layer: Hypergraph; rewrite from aggregate chem connectivity (high cycle count → add edges deterministically).
-- Emergence: VM assembles chems; passive bondEnergy-driven reactions evolve topologies; cell behaviors from prop thresholds (division if sum unsat slots < thresh, rewriting mesh via proceduralRule with topology-derived match/action).
+- Genotype Transcription: instead of genevm, ChemVM.js opcodes deterministically build/modify Chemicals from cell's existing Chemicals (no new atoms; reuse via slotsFree/combine). 
+- Cell Layer: Cell holds Chemicals, has it's state and actions set. State includes age, size, color, neighbors, need to be expandable. Actions are mostly encoded and triggered by computed chemical state, which is average and emergent from Cell's chemicals; can be triggered by signals from other cells.
+- Chemical Layer: Derive props (connectivity/resonance/polarity); props trigger emergent actions (high unsat slots → seek combine with matching EN graphs) on Cell's run chemistry method. Also can trigger Cell's actions like SignalToNeighbors(chem, params)
+- Mesh Layer: Hypergraph; rewrite from aggregate chem connectivity. Triggered from Cell after it's chemical context params computation, and encoded by it procedurally.
 
 ### Low-Level Core Processes/Actions
 - Initialization: Soup with basic graphs (e.g., linear chains for fluidity).
