@@ -1,3 +1,30 @@
+// --- Chemical Property Encoding Configuration ---
+// To experiment, uncomment one of the schemes below. The active scheme will be used by all functions.
+
+const SCHEMES = {
+  A: { // 4-bit EN, 2-bit Radius, 2-bit Valence (range 1-4)
+    valence: { bits: 2, shift: 0, mask: 0b11, offset: 1, rarity: { 1: 0.05, 2: 0.25, 3: 0.4, 4: 0.3 } },
+    en:      { bits: 4, shift: 2, mask: 0b1111, multiplier: 3.75 },
+    radius:  { bits: 2, shift: 6, mask: 0b11, multiplier: 0.75, offset: 1 },
+  },
+  B: { // 3-bit EN, 3-bit Radius, 2-bit Valence (range 1-4)
+    valence: { bits: 2, shift: 0, mask: 0b11, offset: 1, rarity: { 1: 0.05, 2: 0.25, 3: 0.4, 4: 0.3 } },
+    en:      { bits: 3, shift: 2, mask: 0b111, multiplier: 1.75 },
+    radius:  { bits: 3, shift: 5, mask: 0b111, multiplier: 0.32, offset: 1 },
+  },
+  C: { // 3-bit EN, 2-bit Radius, 3-bit Valence (range 1-8)
+    valence: { bits: 3, shift: 0, mask: 0b111, offset: 1, rarity: { 1: 0.2, 2: 0.1, 3: 0.05, 4: 0.5, 5: 0.02, 6: 0.01, 7: 0.0, 8: 0.02 } },
+    en:      { bits: 3, shift: 3, mask: 0b111, multiplier: 1.75 },
+    radius:  { bits: 2, shift: 6, mask: 0b11, multiplier: 0.75, offset: 1 },
+  }
+};
+
+// To experiment, uncomment one of the schemes below.
+const SCHEME_NAME = 'A';
+
+export const ACTIVE_SCHEME = SCHEMES[SCHEME_NAME];
+
+
 let atomCounter = 0;
 
 export const OPCODES = {
@@ -27,18 +54,13 @@ export class Chemical {
   }
 
   static extractValence(type) {
-    // return (type & 0b00000011) + 1; // 2 bits: 1-4 valence
-    return type & 0b00000111; // 3 bits: 0-7 valence
+    return ((type >> ACTIVE_SCHEME.valence.shift) & ACTIVE_SCHEME.valence.mask) + (ACTIVE_SCHEME.valence.offset || 0);
   }
-
   static extractEN(type) {
-    // return ((type >> 2) & 0b00001111) / 3.75; // 4 bits: 0-4 electronegativity
-    return ((type >> 3) & 0b00001111) / 4.5; // 4 bits: 0-4 electronegativity
+    return ((type >> ACTIVE_SCHEME.en.shift) & ACTIVE_SCHEME.en.mask) / ACTIVE_SCHEME.en.multiplier;
   }
-
   static extractRadius(type) {
-    // return ((type >> 6) & 0b00000011) * 0.5 + 1; // 2 bits: 1-2.5 radius
-    return ((type >> 7) & 0b00000011) * 0.75 + 1; // 2 bits: 1-3.25 radius
+    return (((type >> ACTIVE_SCHEME.radius.shift) & ACTIVE_SCHEME.radius.mask) * ACTIVE_SCHEME.radius.multiplier) + ACTIVE_SCHEME.radius.offset;
   }
 
   static _valenceOf(type) {
@@ -635,10 +657,31 @@ export class Chemical {
       else if (rr < radiusThresholds.large) radius = 1.5 + rand() * 0.5;
       else radius = 2.0 + rand() * 1.25;
 
-      const valenceBits = valenceIndex & 0b111;
-      const enBits = Math.floor(enValue * 4.5) & 0b1111;
+      // --- Type Generation Schemes ---
+      // Uncomment the scheme that corresponds to the active extraction scheme above.
+
+      // -- Scheme A (Active): 4-bit EN, 2-bit Radius, 2-bit Valence --
+      const valenceBits = valenceIndex & 0b11;
+      const enBits = Math.floor(enValue * 3.75) & 0b1111;
       const radiusBits = Math.floor((radius - 1) / 0.75) & 0b11;
-      return ((radiusBits << 7) | (enBits << 3) | valenceBits) & 0xff;
+      return ((radiusBits << 6) | (enBits << 2) | valenceBits) & 0xff;
+
+      /*
+      // -- Scheme B: 3-bit EN, 3-bit Radius, 2-bit Valence --
+      const valenceBits = valenceIndex & 0b11;
+      const enBits = Math.floor(enValue * 1.75) & 0b111;
+      const radiusBits = Math.floor((radius - 1) / 0.32) & 0b111;
+      return ((radiusBits << 5) | (enBits << 2) | valenceBits) & 0xff;
+      */
+
+      /*
+      // -- Scheme C: 3-bit EN, 2-bit Radius, 3-bit Valence --
+      // Note: You will need to update `valenceRarity` to include values for valences 0-7.
+      const valenceBits = valenceIndex & 0b111;
+      const enBits = Math.floor(enValue * 1.75) & 0b111;
+      const radiusBits = Math.floor((radius - 1) / 0.75) & 0b11;
+      return ((radiusBits << 6) | (enBits << 3) | valenceBits) & 0xff;
+      */
     };
 
     for (let i = 0; i < nodeCount; i++) {
@@ -1150,10 +1193,29 @@ export class Chemical {
         topology: "isolated",
       };
     }
-    if (this._cache && this._cache.valid) return this._cache.value;
-
     const { adj, bonds, idxToNode } = this._buildAdj();
     const N = idxToNode.length;
+
+    if (N === 1) {
+      const valence = Chemical._valenceOf(idxToNode[0]?.type ?? 0);
+      return {
+        notation: this.generateRationalNotation(),
+        connectivity: "isolated",
+        motifs: [{ type: "isolated_atom", node: 0 }],
+        resonance: 0,
+        phaseAffinity: 0,
+        dispersibility: 1,
+        bindingSites: +(valence || 0).toFixed(3),
+        fieldCoupling: 0,
+        selfAssembly: 0,
+        fluidity: 0.8,
+        compatibility: 1,
+        stability: 0.3,
+        topology: "isolated",
+      };
+    }
+
+    if (this._cache && this._cache.valid) return this._cache.value;
 
     const valence = new Array(N),
       en = new Array(N),
@@ -1267,7 +1329,7 @@ export class Chemical {
       ? "cyclic"
       : maxDegree >= 3
       ? "branched"
-      : edgeNum >= N - 1
+      : N > 1 && edgeNum >= N - 1
       ? "linear"
       : "isolated";
     const connectivity = topology;

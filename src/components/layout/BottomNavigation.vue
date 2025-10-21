@@ -32,6 +32,7 @@ defineEmits<{
 
 const navItems: NavItem[] = [
   { id: 'lab', label: 'LAB' },
+  { id: 'chemistry', label: 'CHEM' },
   { id: 'market', label: 'MARKET' },
   { id: 'social', label: 'SOCIAL' }
 ]

@@ -220,6 +220,7 @@ onMounted(async () => {
   animate();
   window.addEventListener("resize", onResize);
   onResize();
+  addTenChemicals();
 });
 
 onUnmounted(() => {

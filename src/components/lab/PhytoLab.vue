@@ -7,7 +7,7 @@
 
       <!-- Plant Evolution Display -->
       <div class="flex-grow">
-        <PlantEvolution :flower="activeFlower" />
+        <PlantEvolution :flower="displayedFlower" />
       </div>
 
       <!-- Action Buttons -->
@@ -31,13 +31,20 @@ import { Genotype } from '../../flower/genotype.js';
 const flowerStore = useFlowerStore();
 const [tonConnectUI] = useTonConnectUI();
 const lineage = ref([]);
+const displayedFlower = ref(null);
 
-const activeFlower = computed(() => {
+const parentFlower = computed(() => {
   if (lineage.value.length > 0) {
     const lastGen = lineage.value[lineage.value.length - 1];
     return lastGen.flowers[lastGen.activeIndex];
   }
   return null;
+});
+
+watch(parentFlower, (newParent) => {
+  if (newParent) {
+    displayedFlower.value = newParent;
+  }
 });
 
 const createNewFlower = (parentGeno) => {
@@ -57,12 +64,14 @@ onMounted(() => {
     const newGeneration = { id: uuidv4(), generationNum: 0, flowers: [newFlower], activeIndex: 0 };
     lineage.value = [newGeneration];
   }
+  displayedFlower.value = parentFlower.value;
 });
 
 const handleBreed = () => {
+  if (!displayedFlower.value) return;
+
   const parentGeneration = lineage.value[lineage.value.length - 1];
-  const parentFlower = parentGeneration.flowers[parentGeneration.activeIndex];
-  const newFlower = createNewFlower(parentFlower.genotype);
+  const newFlower = displayedFlower.value;
 
   const nextGenerationIndex = lineage.value.findIndex(gen => gen.generationNum === parentGeneration.generationNum + 1);
   if (nextGenerationIndex > -1 && lineage.value.length > nextGenerationIndex) {
@@ -76,18 +85,15 @@ const handleBreed = () => {
 };
 
 const handleMutate = () => {
-  if (!activeFlower.value) return;
-  const mutatedGeno = activeFlower.value.genotype.mutate(Math.random(), Math.random());
+  if (!parentFlower.value) return;
+  const mutatedGeno = parentFlower.value.genotype.mutate(Math.random(), Math.random());
   const newFlower = flowerStore.createFlower(mutatedGeno);
-  
-  const lastGen = lineage.value[lineage.value.length - 1];
-  lastGen.flowers[lastGen.activeIndex] = newFlower;
-  flowerStore.setActiveGenotype(mutatedGeno);
+  displayedFlower.value = newFlower;
 };
 
 const handleMint = async () => {
-  if (!activeFlower.value) return;
-  flowerStore.setActiveGenotype(activeFlower.value.genotype);
+  if (!displayedFlower.value) return;
+  flowerStore.setActiveGenotype(displayedFlower.value.genotype);
   try {
     await flowerStore.deployActiveDna(tonConnectUI);
     alert('Flower DNA minted successfully!');
@@ -102,12 +108,14 @@ const handleRandom = () => {
   const newGeneration = { id: uuidv4(), generationNum: 0, flowers: [newFlower], activeIndex: 0 };
   lineage.value = [newGeneration];
   flowerStore.setActiveGenotype(newFlower.genotype);
+  displayedFlower.value = newFlower;
 };
 
 const restoreAncestor = (genIndex) => {
   lineage.value = lineage.value.slice(0, genIndex + 1);
   const lastGen = lineage.value[lineage.value.length - 1];
   flowerStore.setActiveGenotype(lastGen.flowers[lastGen.activeIndex].genotype);
+  displayedFlower.value = parentFlower.value;
 };
 
 </script>
