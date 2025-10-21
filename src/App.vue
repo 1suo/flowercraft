@@ -22,7 +22,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import AppHeader from './components/layout/AppHeader.vue'
-import LabTab from './components/LabTab.vue'
+import PhytoLab from './components/lab/PhytoLab.vue'
 import ChemistryTab from './components/ChemistryTab.vue'
 import DnaMarket from './components/market/DnaMarket.vue'
 import SocialHub from './components/social/SocialHub.vue'
