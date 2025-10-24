@@ -15,6 +15,10 @@
           }}
         </button>
         <button class="btn btn-xs" @click="cleanEverything">Clean</button>
+        <button class="btn btn-xs" @click="displayContextInsights">
+          Analyze
+        </button>
+        <div class="text-xs">{{ displayContextInsights() }}</div>
       </div>
       <div class="flex flex-col gap-1">
         <div class="flex items-center gap-2">
@@ -39,7 +43,7 @@
           <!--   class="slider w-32" -->
           <!-- /> -->
         </div>
-	<!-- <div class="text-xs max-h-40 overflow-auto"> {{ chemicalContext }}</div> -->
+        <!-- <div class="text-xs max-h-40 overflow-auto"> {{ chemicalContext }}</div> -->
       </div>
     </div>
     <div
@@ -256,6 +260,457 @@ function rebuildAtomIndex() {
     }
   }
 }
+
+// CONTEXT ANALYSIS FUNCTIONS
+
+function analyzeChemicalContext() {
+    const chems = chemicals.value; // array of Chemical instances
+    console.log("chems", chems);
+    if (!chems || chems.length === 0) {
+      return { error: 'No chemicals in context' };
+    }
+
+    // Compute all molecular properties
+    const props = Array.from(chems).map(c => c.deriveMolecularProperties());
+
+    // === DIVERSITY METRICS === [web:31]
+    const notations = props.map(p => p.notation);
+    const uniqueNotations = new Set(notations);
+    const diversity = uniqueNotations.size / chems.length;
+
+    const motifSignatures = new Set();
+    props.forEach(p => {
+      p.motifs?.forEach(m => motifSignatures.add(m.signature));
+    });
+    const motifDiversity = motifSignatures.size / Math.max(1, props.reduce((s, p) => s + (p.motifs?.length || 0), 0));
+
+    // === DISTRIBUTION ANALYSIS ===
+    const distributions = {
+      size: _analyze(props.map(p => p.size)),
+      cycleRank: _analyze(props.map(p => p.cycleRank)),
+      branchRatio: _analyze(props.map(p => p.branchRatio)),
+      avgElectronegativity: _analyze(props.map(p => p.avgElectronegativity)),
+      avgStrain: _analyze(props.map(p => p.avgStrain)),
+      stability: _analyze(props.map(p => p.stability)),
+      reactivity: _analyze(props.map(p => p.reactivity)),
+      bindingCapacity: _analyze(props.map(p => p.bindingCapacity)),
+      diffusibility: _analyze(props.map(p => p.diffusibility)),
+      signalStrength: _analyze(props.map(p => p.signalStrength)),
+      structuralComplexity: _analyze(props.map(p => p.structuralComplexity)),
+
+    // === NEW PROPERTIES ===
+    pHAnalogue: _analyze(props.map(p => p.pHAnalogue || 0)),
+    viscosity: _analyze(props.map(p => p.viscosity || 0)),
+    fluidity: _analyze(props.map(p => p.fluidity || 0)),
+    permeability: _analyze(props.map(p => p.permeability || 0)),
+    polarSolubility: _analyze(props.map(p => p.polarSolubility || 0)),
+    nonpolarSolubility: _analyze(props.map(p => p.nonpolarSolubility || 0)),
+    surfaceTension: _analyze(props.map(p => p.surfaceTension || 0)),
+    boilingPointAnalogue: _analyze(props.map(p => p.boilingPointAnalogue || 0)),
+    flexibility: _analyze(props.map(p => p.flexibility || 0)),
+    chargeSeparation: _analyze(props.map(p => p.chargeSeparation || 0)),
+    aggregationTendency: _analyze(props.map(p => p.aggregationTendency || 0)),
+    catalyticPotential: _analyze(props.map(p => p.catalyticPotential || 0))
+    };
+
+    // === CONNECTIVITY PATTERNS ===
+    const connectivityCounts = { linear: 0, branched: 0, cyclic: 0, none: 0 };
+    props.forEach(p => connectivityCounts[p.connectivity]++);
+    const dominantConnectivity = Object.entries(connectivityCounts)
+      .reduce((max, [k, v]) => v > max.v ? { k, v } : max, { k: 'none', v: 0 });
+
+    // === EMERGENT CLUSTERING [web:24][web:25] ===
+    const clusters = _detectClusters(props);
+
+    // === INFORMATION ENTROPY [web:25] ===
+    const sizeEntropy = _entropy(props.map(p => Math.floor(p.size / 3))); // binned
+    const reactivityEntropy = _entropy(props.map(p => Math.floor(p.reactivity * 10)));
+    const totalEntropy = (sizeEntropy + reactivityEntropy) / 2;
+
+    // === FUNCTIONAL POTENTIAL ===
+    const cellularPotential = {
+      avgSignaling: distributions.signalStrength.mean,
+      diffusionRange: distributions.diffusibility.mean,
+      reactivePool: props.filter(p => p.reactivity > 0.6).length / chems.length,
+      stablePool: props.filter(p => p.stability > 0.7).length / chems.length,
+      complexPool: props.filter(p => p.structuralComplexity > 0.5).length / chems.length
+    };
+
+    // === KEY INSIGHTS ===
+    const insights = [];
+
+    // Diversity insight
+    if (diversity < 0.3) {
+      insights.push({
+        type: 'convergence',
+        message: `Low diversity (${(diversity * 100).toFixed(1)}%): population converging to similar structures`,
+        severity: 'high'
+      });
+    } else if (diversity > 0.7) {
+      insights.push({
+        type: 'exploration',
+        message: `High diversity (${(diversity * 100).toFixed(1)}%): wide structural exploration`,
+        severity: 'medium'
+      });
+    }
+
+    // Connectivity dominance
+    if (dominantConnectivity.v / chems.length > 0.6) {
+      insights.push({
+        type: 'topology',
+        message: `Dominant topology: ${dominantConnectivity.k} (${(dominantConnectivity.v / chems.length * 100).toFixed(1)}%)`,
+        severity: 'medium'
+      });
+    }
+
+    // Reactivity spike
+    if (distributions.reactivity.std > 0.25) {
+      insights.push({
+        type: 'reactivity',
+        message: `High reactivity variance (σ=${distributions.reactivity.std.toFixed(3)}): mixed reactive/stable regime`,
+        severity: 'high'
+      });
+    }
+
+    // Structural complexity emergence
+    if (distributions.structuralComplexity.mean > 0.4) {
+      insights.push({
+        type: 'complexity',
+        message: `Elevated structural complexity (μ=${distributions.structuralComplexity.mean.toFixed(3)}): emergent organization`,
+        severity: 'high'
+      });
+    }
+
+    // Cluster formation [web:24]
+    if (clusters.count > 1 && clusters.largestRatio < 0.8) {
+      insights.push({
+        type: 'clustering',
+        message: `${clusters.count} distinct clusters detected: population segregation`,
+        severity: 'high'
+      });
+    }
+
+    // Binding saturation
+    if (distributions.bindingCapacity.mean < 0.1) {
+      insights.push({
+        type: 'saturation',
+        message: `Low binding capacity (μ=${distributions.bindingCapacity.mean.toFixed(3)}): near saturation`,
+        severity: 'medium'
+      });
+    }
+
+    // Signaling capacity
+    if (cellularPotential.avgSignaling > 0.5) {
+      insights.push({
+        type: 'signaling',
+        message: `High signaling potential (${cellularPotential.avgSignaling.toFixed(3)}): gradient formation likely`,
+        severity: 'medium'
+      });
+    }
+
+    // Entropy insight [web:25]
+    if (totalEntropy < 0.5) {
+      insights.push({
+        type: 'order',
+        message: `Low entropy (${totalEntropy.toFixed(3)}): system showing ordered behavior`,
+        severity: 'medium'
+      });
+    } else if (totalEntropy > 1.5) {
+      insights.push({
+        type: 'disorder',
+        message: `High entropy (${totalEntropy.toFixed(3)}): chaotic regime`,
+        severity: 'high'
+      });
+    }
+
+  // pH regime
+  const avgPH = distributions.pHAnalogue.mean;
+  if (avgPH < 0.4) {
+    insights.push({
+      type: 'acidity',
+      message: `Acidic regime (pH≈${avgPH.toFixed(2)}): high proton donor capacity`,
+      severity: 'high'
+    });
+  } else if (avgPH > 0.6) {
+    insights.push({
+      type: 'basicity',
+      message: `Basic regime (pH≈${avgPH.toFixed(2)}): high proton acceptor capacity`,
+      severity: 'high'
+    });
+  }
+
+  // Viscosity
+  if (distributions.viscosity.mean > 0.6) {
+    insights.push({
+      type: 'viscosity',
+      message: `High viscosity (μ=${distributions.viscosity.mean.toFixed(3)}): slow flow, strong intermolecular forces`,
+      severity: 'medium'
+    });
+  } else if (distributions.fluidity.mean > 0.7) {
+    insights.push({
+      type: 'fluidity',
+      message: `High fluidity (${distributions.fluidity.mean.toFixed(3)}): fast diffusion, weak interactions`,
+      severity: 'medium'
+    });
+  }
+
+  // Solubility split
+  const polarityDiff = Math.abs(distributions.polarSolubility.mean - distributions.nonpolarSolubility.mean);
+  if (polarityDiff > 0.4) {
+    const dominant = distributions.polarSolubility.mean > 0.5 ? 'polar' : 'non-polar';
+    insights.push({
+      type: 'solubility',
+      message: `${dominant} dominant (Δ=${polarityDiff.toFixed(2)}): phase separation likely`,
+      severity: 'high'
+    });
+  }
+
+  // Aggregation
+  if (distributions.aggregationTendency.mean > 0.5) {
+    insights.push({
+      type: 'aggregation',
+      message: `High aggregation tendency (${distributions.aggregationTendency.mean.toFixed(3)}): micelle/cluster formation`,
+      severity: 'high'
+    });
+  }
+
+  // Catalytic environment
+  if (distributions.catalyticPotential.mean > 0.3) {
+    insights.push({
+      type: 'catalysis',
+      message: `Elevated catalytic potential (${distributions.catalyticPotential.mean.toFixed(3)}): reactive centers present`,
+      severity: 'medium'
+    });
+  }
+
+  // Permeability barrier
+  if (distributions.permeability.mean < 0.2) {
+    insights.push({
+      type: 'barrier',
+      message: `Low permeability (${distributions.permeability.mean.toFixed(3)}): membrane transport limited`,
+      severity: 'medium'
+    });
+  }
+
+  // Charge separation (dipole moments)
+  if (distributions.chargeSeparation.mean > 0.4) {
+    insights.push({
+      type: 'electrostatic',
+      message: `High charge separation (${distributions.chargeSeparation.mean.toFixed(3)}): strong dipole interactions`,
+      severity: 'medium'
+    });
+  }
+
+  // Flexibility
+  if (distributions.flexibility.mean > 0.6) {
+    insights.push({
+      type: 'flexibility',
+      message: `Flexible structures (${distributions.flexibility.mean.toFixed(3)}): conformational dynamics active`,
+      severity: 'low'
+    });
+  } else if (distributions.flexibility.mean < 0.3) {
+    insights.push({
+      type: 'rigidity',
+      message: `Rigid structures (${distributions.flexibility.mean.toFixed(3)}): constrained geometry`,
+      severity: 'low'
+    });
+  }
+
+
+
+    return {
+
+      summary: {
+        totalChemicals: chems.length,
+        uniqueStructures: uniqueNotations.size,
+        diversity: +diversity.toFixed(3),
+        motifDiversity: +motifDiversity.toFixed(3),
+        entropy: +totalEntropy.toFixed(3)
+      },
+      distributions,
+      connectivity: connectivityCounts,
+      clusters,
+      cellularPotential,
+      insights: insights.sort((a, b) => {
+        const severity = { high: 3, medium: 2, low: 1 };
+        return (severity[b.severity] || 0) - (severity[a.severity] || 0);
+      })
+    };
+  };
+
+function _analyze(values) {
+    const n = values.length;
+    if (n === 0) return { mean: 0, std: 0, min: 0, max: 0, median: 0 };
+
+    const mean = values.reduce((s, v) => s + v, 0) / n;
+    const variance = values.reduce((s, v) => s + (v - mean) ** 2, 0) / n;
+    const std = Math.sqrt(variance);
+
+    const sorted = [...values].sort((a, b) => a - b);
+    const median = n % 2 === 0
+      ? (sorted[n / 2 - 1] + sorted[n / 2]) / 2
+      : sorted[Math.floor(n / 2)];
+
+    return {
+      mean: +mean.toFixed(3),
+      std: +std.toFixed(3),
+      min: +sorted[0].toFixed(3),
+      max: +sorted[n - 1].toFixed(3),
+      median: +median.toFixed(3)
+    };
+  };
+
+function  _entropy(values) {
+    // Shannon entropy H = -Σ p(x) log2(p(x)) [web:25]
+    const freq = {};
+    values.forEach(v => freq[v] = (freq[v] || 0) + 1);
+
+    const n = values.length;
+    let H = 0;
+    for (const count of Object.values(freq)) {
+      const p = count / n;
+      if (p > 0) H -= p * Math.log2(p);
+    }
+    return H;
+  };
+
+function  _detectClusters(props) {
+    // Simple k-means clustering on (size, reactivity, complexity) [web:24]
+    const points = props.map(p => [
+      p.size / 20, // normalize
+      p.reactivity,
+      p.structuralComplexity
+    ]);
+
+    const k = Math.min(4, Math.floor(props.length / 5)); // dynamic k
+    if (k < 2) return { count: 1, largestRatio: 1, sizes: [props.length] };
+
+    const clusters = _kmeans(points, k, 20);
+    const sizes = new Array(k).fill(0);
+    clusters.forEach(c => sizes[c]++);
+
+    const largest = Math.max(...sizes);
+
+    return {
+      count: sizes.filter(s => s > 0).length,
+      largestRatio: largest / props.length,
+      sizes: sizes.filter(s => s > 0)
+    };
+  };
+
+function  _kmeans(points, k, maxIter) {
+    const n = points.length;
+    const dim = points[0].length;
+
+    // Initialize centroids randomly
+    let centroids = [];
+    const used = new Set();
+    while (centroids.length < k) {
+      const idx = Math.floor(Math.random() * n);
+      if (!used.has(idx)) {
+        used.add(idx);
+        centroids.push([...points[idx]]);
+      }
+    }
+
+    let assignments = new Array(n).fill(0);
+
+    for (let iter = 0; iter < maxIter; iter++) {
+      // Assign to nearest centroid
+      for (let i = 0; i < n; i++) {
+        let minDist = Infinity;
+        let bestCluster = 0;
+
+        for (let c = 0; c < k; c++) {
+          const dist = _euclidean(points[i], centroids[c]);
+          if (dist < minDist) {
+            minDist = dist;
+            bestCluster = c;
+          }
+        }
+        assignments[i] = bestCluster;
+      }
+
+      // Update centroids
+      const newCentroids = Array(k).fill(0).map(() => new Array(dim).fill(0));
+      const counts = new Array(k).fill(0);
+
+      for (let i = 0; i < n; i++) {
+        const c = assignments[i];
+        for (let d = 0; d < dim; d++) {
+          newCentroids[c][d] += points[i][d];
+        }
+        counts[c]++;
+      }
+
+      for (let c = 0; c < k; c++) {
+        if (counts[c] > 0) {
+          for (let d = 0; d < dim; d++) {
+            newCentroids[c][d] /= counts[c];
+          }
+        }
+      }
+
+      centroids = newCentroids;
+    }
+
+    return assignments;
+  };
+
+function  _euclidean(a, b) {
+    return Math.sqrt(a.reduce((s, v, i) => s + (v - b[i]) ** 2, 0));
+  };
+
+function  displayContextInsights() {
+    const analysis = analyzeChemicalContext();
+
+    if (analysis.error) {
+      console.log(analysis.error);
+      return;
+    }
+
+    console.log('=== CHEMICAL CONTEXT ANALYSIS ===');
+    console.log(`Total: ${analysis.summary.totalChemicals}`);
+    console.log(`Unique: ${analysis.summary.uniqueStructures}`);
+    console.log(`Diversity: ${analysis.summary.diversity}`);
+    console.log(`Motif Diversity: ${analysis.summary.motifDiversity}`);
+    console.log(`Entropy: ${analysis.summary.entropy}`);
+    console.log('');
+
+    console.log('=== DISTRIBUTIONS ===');
+    for (const [prop, stats] of Object.entries(analysis.distributions)) {
+      console.log(`${prop}: μ=${stats.mean} σ=${stats.std} [${stats.min}, ${stats.max}]`);
+    }
+    console.log('');
+
+    console.log('=== CONNECTIVITY ===');
+    for (const [type, count] of Object.entries(analysis.connectivity)) {
+      console.log(`${type}: ${count} (${(count / analysis.summary.totalChemicals * 100).toFixed(1)}%)`);
+    }
+    console.log('');
+
+    console.log('=== CLUSTERS ===');
+    console.log(`Count: ${analysis.clusters.count}`);
+    console.log(`Largest: ${(analysis.clusters.largestRatio * 100).toFixed(1)}%`);
+    console.log(`Sizes: ${analysis.clusters.sizes.join(', ')}`);
+    console.log('');
+
+    console.log('=== CELLULAR POTENTIAL ===');
+    for (const [metric, value] of Object.entries(analysis.cellularPotential)) {
+      console.log(`${metric}: ${value.toFixed(3)}`);
+    }
+    console.log('');
+
+    console.log('=== KEY INSIGHTS ===');
+    analysis.insights.forEach((insight, i) => {
+      console.log(`${i + 1}. [${insight.severity.toUpperCase()}] ${insight.message}`);
+    });
+
+    return analysis.insights.map(i => i.message).join(' | ');
+  };
+
+// END OF CONTEXT ANALYSIS FUNCTIONS
+
 
 function buildGlobalGraph() {
   const nodes = [];
