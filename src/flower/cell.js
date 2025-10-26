@@ -1,4 +1,5 @@
-import { GeneVM } from "./genevm.js";
+import { ChemVM } from "./ChemVM.js";
+import { Chemical } from "./chemical.js";
 
 export class Cell {
   constructor(
@@ -7,23 +8,23 @@ export class Cell {
     position,
     environment,
     modifyGraph,
-    activeGeneIndex
+    activeGeneIndex,
   ) {
+    console.log("this", this);
     this.id = id;
     this.genotype = genotype;
     this.activeGeneIndex = activeGeneIndex || 0;
 
-    this.chemicals = {
-      auxin: Math.random(),
-      cytokinin: Math.random(),
-      anthocyanin: Math.random(),
-      carotenoid: Math.random(),
-      chlorophyll: Math.random(),
-      betalain: Math.random(),
-      flavonol: Math.random(),
-      metal_ions: Math.random(),
-      ATP: 1.0,
-    };
+    this.chemicalContext = new Map();
+    // Initialize with a few random chemicals
+    for (let i = 0; i < 100; i++) {
+      const chem = new Chemical(`chem_${this.id}_${i}`);
+      chem.generateRandom(Math.floor(Math.random() * 5) + 2);
+      this.chemicalContext.set(chem.id, {
+        chemical: chem,
+        amount: Math.random(),
+      });
+    }
 
     this.metrics = {
       age: 0,
@@ -39,111 +40,73 @@ export class Cell {
     };
 
     this.environment = environment || {
-      light: Math.random()+0.5,
-      temperature: Math.random()*30+10,
+      light: Math.random() + 0.5,
+      temperature: Math.random() * 30 + 10,
     };
     this.position = position;
 
-    this.vm = new GeneVM(this);
     this.modifyGraph = modifyGraph;
+  }
+
+  _computeAggregateChemicalProperties() {
+    // Cache aggregate properties for ALL chemicals at once
+    if (this._chemPropsCache && this.metrics.age === this._chemPropsCacheAge) {
+      return this._chemPropsCache;
+    }
+
+    let totalAmount = 0;
+    let weightedReactivity = 0;
+    let weightedPolarity = 0;
+    let weightedStability = 0;
+    let weightedPH = 0;
+    let weightedViscosity = 0;
+    let weightedPermeability = 0;
+    let weightedDiffusibility = 0;
+    let weightedSignalStrength = 0;
+
+    for (const item of this.chemicalContext.values()) {
+      const props = item.chemical.deriveMolecularProperties();
+      const w = item.amount;
+
+      totalAmount += w;
+      weightedReactivity += (props.reactivity || 0) * w;
+      weightedPolarity += (props.polarity || 0) * w;
+      weightedStability += (props.stability || 0) * w;
+      weightedPH += (props.pHAnalogue || 0.5) * w;
+      weightedViscosity += (props.viscosity || 0) * w;
+      weightedPermeability += (props.permeability || 0) * w;
+      weightedDiffusibility += (props.diffusibility || 0) * w;
+      weightedSignalStrength += (props.signalStrength || 0) * w;
+    }
+
+    if (totalAmount === 0) totalAmount = 1;
+
+    this._chemPropsCache = {
+      totalAmount,
+      avgReactivity: weightedReactivity / totalAmount,
+      avgPolarity: weightedPolarity / totalAmount,
+      avgStability: weightedStability / totalAmount,
+      avgPH: weightedPH / totalAmount,
+      avgViscosity: weightedViscosity / totalAmount,
+      avgPermeability: weightedPermeability / totalAmount,
+      avgDiffusibility: weightedDiffusibility / totalAmount,
+      avgSignalStrength: weightedSignalStrength / totalAmount,
+      chemCount: this.chemicalContext.size,
+    };
+    this._chemPropsCacheAge = this.metrics.age;
+
+    return this._chemPropsCache;
   }
 
   // Enhanced getColor with more chemical involvement and variability
   getColor() {
-    const {
-      auxin,
-      cytokinin,
-      anthocyanin,
-      carotenoid,
-      chlorophyll,
-      betalain,
-      flavonol,
-      metal_ions,
-      ATP,
-    } = this.chemicals;
-    const { pH, methylation } = this.epigenetics;
-    const { light, temperature } = this.environment;
+    const agg = this._computeAggregateChemicalProperties();
 
-    // Start with a variable baseline (0.1-0.5 range for subtle diversity)
-    let r = 0.3;
-    let g = 0.3;
-    let b = 0.3;
-
-    // Pigment contributions with interactions
-    if (anthocyanin > 0) {
-      const metalBoost = 1 + metal_ions * 0.3;
-      if (pH < 6) r += anthocyanin * metalBoost; // Red in acidic
-      else if (pH > 7.5) b += anthocyanin * metalBoost; // Blue in alkaline
-      else {
-        r += anthocyanin * 0.3 * metalBoost;
-        b += anthocyanin * 0.3 * metalBoost;
-      } // Purple
-    }
-
-    const carotenoidEffect = carotenoid * (1 - cytokinin * 0.5);
-    r += carotenoidEffect;
-    g += carotenoidEffect * 0.7;
-
-    if (betalain > 0) {
-      const atpBoost = 1 + ATP * 0.2;
-      r += betalain * 0.9 * atpBoost;
-      b += betalain * 0.5 * atpBoost;
-    }
-
-    const chlorophyllEffect =
-      chlorophyll * (1 - auxin * 0.4) * (1 + light * 0.3);
-    if (chlorophyllEffect > anthocyanin + carotenoid) {
-      r *= 0.6;
-      b *= 0.6;
-    }
-    g += chlorophyllEffect * 0.5;
-
-    const flavonolEffect = flavonol * (1 - methylation * 0.3);
-    r += flavonolEffect * 0.3;
-    g += flavonolEffect * 0.3;
-    const brightness = 0.8 + flavonolEffect * 0.2 ;
-    r *= brightness;
-    g *= brightness;
-    b *= brightness;
-
-    r += auxin * 0.2 * (temperature > 25 ? 1.2 : 1.0);
-    b += cytokinin * 0.2 * (temperature < 15 ? 1.2 : 1.0);
-
-    const energyFactor = 1 + ATP * 0.4;
-    r *= energyFactor;
-    g *= energyFactor;
-    b *= energyFactor;
-
-    const lightFactor = Math.min(1.5, 0.8 + light * 0.5);
-    r *= lightFactor;
-    g *= lightFactor;
-    b *= lightFactor;
-
-    if (temperature < 10) b *= 1.3;
-    else if (temperature > 30) r *= 1.3;
-
-    // Calculate opacity (0-1 range initially)
-    // Factors: health (ATP), activity (auxin/cytokinin), age (methylation), light exposure
-    let a = 0.5; // Initial alpha baseline
-    a += ATP * 0.5; // Higher energy → more opaque
-    a += (auxin + cytokinin) * 0.5; // Growth activity → more opaque
-    a *= 1 - methylation * 0.1; // Methylation (aging) → more translucent
-    a *= 1 + this.metrics.size * 2
-    a *= 0.5 + light * 0.5; // More light → more opaque (active tissue)
-    a = 0.4 + (a / Math.max(a, 1)) * 0.6; // Scale 0-1 to 0.2-1.0
-
-    // Normalize RGB to 0-1
-    const maxChannel = Math.max(r, g, b, 1);
-    r = r / maxChannel;
-    g = g / maxChannel;
-    b = b / maxChannel;
-
-    const ageEffect = Math.pow(Math.min( this.metrics.age / 15 , 1 ), 2); //TODO replace with longevity 
-    const avg = ( r + g + b) / 3;
-    r -= (r-avg) * ageEffect / 2;
-    g -= (g-avg) * ageEffect / 2;
-    b -= (b-avg) * ageEffect;
-
+    const r = agg.avgReactivity * 0.7 + (1 - agg.avgStability) * 0.3;
+    const g = (1 - Math.abs(agg.avgPH - 0.5) * 2) * 0.8; // Green for neutral pH
+    const b = agg.avgPolarity * 0.6 + agg.avgViscosity * 0.4;
+    // const a = Math.min(1, agg.totalAmount * 0.5 + this.metrics.size * 0.5);
+    const a = 1
 
     return [r, g, b, a];
   }
@@ -156,14 +119,17 @@ export class Cell {
         }
         return active;
       },
-      []
+      [],
     );
   }
 
   executeGene() {
+    // TODO: Rewrite to use ChemVM
+    /*
     if (this.activeGeneIndex >= this.genotype.genes.length) return;
     const gene = this.genotype.genes[this.activeGeneIndex];
     if (gene) this.vm.run(gene);
+    */
   }
 
   divide(newId) {
@@ -174,29 +140,35 @@ export class Cell {
     const daughter = new Cell(
       newId,
       this.genotype,
-      this.position,
+      this.position, // Position should be updated by the caller
       this.environment,
       this.modifyGraph,
-      this.activeGeneIndex + 1
+      this.activeGeneIndex + 1,
     );
 
     daughter.metrics.size = this.metrics.size;
-    daughter.metrics.age = 0;
-    daughter.metrics.organ = this.metrics.organ;
+    daughter.chemicalContext = new Map();
 
-    daughter.chemicals = {};
-    for (let key in this.chemicals) {
-      const amount = this.chemicals[key] * Math.random() * 0.8;
-      daughter.chemicals[key] = amount;
+    for (const [id, item] of this.chemicalContext.entries()) {
+      const parentAmount = item.amount / 2;
+      const daughterAmount = item.amount / 2;
+      item.amount = parentAmount;
+
+      const daughterChemical = item.chemical.clone();
+      daughter.chemicalContext.set(daughterChemical.id, {
+        chemical: daughterChemical,
+        amount: daughterAmount,
+      });
     }
-    
-    daughter.environment = this.environment;
-    daughter.epigenetics = this.epigenetics;
+
+    daughter.epigenetics = { ...this.epigenetics };
 
     return daughter;
   }
 
   executeCellAction(encodedAction) {
+    // TODO: This is probably deprecated
+    /*
     const A = parseInt(encodedAction[0]);
     const B = parseInt(encodedAction[1]);
 
@@ -237,46 +209,54 @@ export class Cell {
     }
 
     return true;
+    */
   }
 
   update() {
     this.metrics.age++;
-    this.metrics.size += this.chemicals.auxin * 0.2;
 
-    const { light, temperature } = this.environment;
-    const { pH, methylation } = this.epigenetics;
-
-    if (light > 0.5) {
-      this.chemicals.chlorophyll = Math.min(
-        1.0,
-        this.chemicals.chlorophyll + light * 0.002
-      );
-      this.chemicals.ATP = Math.min(1.0, this.chemicals.ATP + light * 0.03);
+    // Execute ChemVM for synthesis
+    const vm = new ChemVM(this.chemicalContext);
+    const gene =
+      this.genotype.genes[this.activeGeneIndex % this.genotype.genes.length];
+    if (gene) {
+      vm.loadGene(gene.sequence);
+      // vm.run();
     }
 
-    if (temperature > 23) {
-      this.chemicals.auxin = Math.min(1.0, this.chemicals.auxin + 0.02);
-      this.chemicals.cytokinin -= 0.01;
-    } else if (temperature < 15) {
-      this.chemicals.cytokinin = Math.min(1.0, this.chemicals.cytokinin + 0.02);
+    // Size increase based on chemical amount (use cached aggregates)
+    const agg = this._computeAggregateChemicalProperties();
+    this.metrics.size += agg.totalAmount * 0.01;
+
+    // Check division trigger
+    if (this.shouldDivide()) {
+      // Use cached aggregates instead of recomputing
+      const match = `${Math.floor(agg.avgReactivity * 9)},${Math.max(
+        0,
+        Math.floor(agg.chemCount / 3) - 10,
+      )}`;
+      const action = [
+        agg.avgReactivity > 0.5 ? 1 : 0,
+        agg.avgReactivity > 0.6 ? 1 : 0,
+        agg.chemCount > 5 ? 1 : 0,
+        0,
+        0,
+        0,
+      ].join("");
+
+      // Call modifyGraph (triggers hypergraph rewrite & daughter creation)
+      this.modifyGraph({
+        type: "applyProceduralRule",
+        args: { id: this.id, match, action },
+      });
     }
 
-    if (pH < 6.5)
-      this.chemicals.anthocyanin = Math.min(
-        1.0,
-        this.chemicals.anthocyanin + 0.03
-      );
-    if (pH > 7.5)
-      this.chemicals.betalain = Math.min(1.0, this.chemicals.betalain + 0.03);
-
-    this.chemicals.flavonol = Math.max(
-      0.0,
-      this.chemicals.flavonol - methylation * 0.02
-    );
-    this.chemicals.ATP = Math.max(0.0, this.chemicals.ATP - 0.01);
-
-    if (this.metrics.age % 1 === 0) {
-      this.executeGene();
+    // Apoptosis
+    if (
+      this.metrics.size === 0 ||
+      this.activeGeneIndex >= this.genotype.genes.length
+    ) {
+      console.log(`Cell ${this.id} underwent apoptosis`);
     }
   }
 
@@ -284,6 +264,89 @@ export class Cell {
     this.metrics.size = 0;
     this.activeGeneIndex = this.genotype.genes.length;
     console.log(`Cell ${this.id} underwent apoptosis`);
+  }
+
+  absorbChemicals(externalChemicals, rate) {
+    if (!externalChemicals) return;
+
+    for (const [id, externalItem] of externalChemicals.entries()) {
+      const props = externalItem.chemical.deriveMolecularProperties();
+      const amountToAbsorb = externalItem.amount * props.permeability * rate;
+
+      if (amountToAbsorb > 0) {
+        const existingItem = this.chemicalContext.get(id);
+        if (existingItem) {
+          existingItem.amount += amountToAbsorb;
+        } else {
+          this.chemicalContext.set(id, {
+            chemical: externalItem.chemical.clone(),
+            amount: amountToAbsorb,
+          });
+        }
+        externalItem.amount -= amountToAbsorb;
+      }
+    }
+  }
+
+  signalNeighbors(neighbors) {
+    if (!neighbors || neighbors.length === 0) return;
+
+    for (const [id, item] of this.chemicalContext.entries()) {
+      const props = item.chemical.deriveMolecularProperties();
+      if (props.signalStrength > 0.5) {
+        const amountToTransfer = item.amount * props.diffusibility * 0.1; // 0.1 is a scaling factor
+        if (amountToTransfer > 0) {
+          item.amount -= amountToTransfer;
+          const amountPerNeighbor = amountToTransfer / neighbors.length;
+          for (const neighbor of neighbors) {
+            // Create a map for each neighbor to absorb
+            const transferMap = new Map();
+            transferMap.set(id, {
+              chemical: item.chemical,
+              amount: amountPerNeighbor,
+            });
+            neighbor.absorbChemicals(transferMap, 1.0);
+          }
+        }
+      }
+    }
+  }
+
+  computeType() {
+    const agg = this._computeAggregateChemicalProperties();
+
+    // Generate a type hash from the average properties
+    const hash = [
+      agg.avgReactivity,
+      agg.avgPolarity,
+      agg.avgPH,
+      agg.avgStability,
+      agg.avgSignalStrength,
+      agg.avgViscosity,
+    ]
+      .map((v) => Math.round(v * 10))
+      .join("");
+
+    return `type${hash}`;
+  }
+
+  shouldDivide() {
+    const agg = this._computeAggregateChemicalProperties();
+    return (
+      agg.totalAmount > 1.5 &&
+      agg.avgReactivity > 0.4 &&
+      agg.avgReactivity < 0.7
+    );
+  }
+
+  getDivisionPattern() {
+    const agg = this._computeAggregateChemicalProperties();
+
+    if (agg.avgReactivity > 0.6) {
+      return { type: "radial" }; // Grow outwards
+    } else {
+      return { type: "vertical" }; // Grow upwards
+    }
   }
 
   static interactionMap = {

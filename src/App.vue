@@ -4,7 +4,7 @@
       <!-- <AppHeader :icon="currentPage.charAt(0).toUpperCase()" /> -->
       <!-- Main Content -->
       <main class="main-content">
-        <LabTab v-if="currentPage === 'lab'" />
+        <PhytoLab v-if="currentPage === 'lab'" />
         <ChemistryTab v-else-if="currentPage === 'chemistry'" />
         <DnaMarket v-else-if="currentPage === 'market'" />
         <SocialHub v-else-if="currentPage === 'social'" />
@@ -23,6 +23,7 @@
 import { ref } from 'vue'
 import AppHeader from './components/layout/AppHeader.vue'
 import PhytoLab from './components/lab/PhytoLab.vue'
+import LabTab from './components/LabTab.vue'
 import ChemistryTab from './components/ChemistryTab.vue'
 import DnaMarket from './components/market/DnaMarket.vue'
 import SocialHub from './components/social/SocialHub.vue'

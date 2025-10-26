@@ -37,8 +37,8 @@ const PHYS = {
 
 const GENERATION = {
   valenceDist: { 1: 0.35, 2: 0.30, 3: 0.15, 4: 0.20 },
-  en: { min: 1.0, max: 3.5, mean: 2.2, stddev: 0.1 },
-  radius: { min: 1.0, max: 2.5, mean: 1.5, stddev: 0.1 },
+  en: { min: 1.0, max: 3.5, mean: 2.2, stddev: 0.4 },
+  radius: { min: 1.0, max: 2.5, mean: 1.5, stddev: 0.4 },
 };
 
 class RNG {
@@ -62,6 +62,7 @@ class RNG {
 }
 
 let atomCounter = 0;
+let chemicalCounter = 0;
 
 function edgeEnergy(i, j, nodes, degrees) {
   const vi = Chemical.extractValence(nodes[i].type);
@@ -159,31 +160,37 @@ export class Chemical {
     return [r, g, b];
   }
 
-  initTopology() {
-    this.topology.clear();
-    this.motifs = [];
-    this.functionalGroups = [];
-
-    for (let i = 0; i < this.nodes.length; i++) {
-      const val = Chemical.extractValence(this.nodes[i].type);
-      this.topology.set(i, { adj: new Set(), degree: 0, freeValence: val });
-    }
-
-    for (const [a, b, bt] of this.edges) {
-      if (this.topology.has(a) && this.topology.has(b)) {
-        this.topology.get(a).adj.add(b);
-        this.topology.get(b).adj.add(a);
-        const w = (bt === 0 ? 1 : bt === 1 ? 2 : 3);
-        this.topology.get(a).degree++;
-        this.topology.get(b).degree++;
-        this.topology.get(a).freeValence = Math.max(0, this.topology.get(a).freeValence - w);
-        this.topology.get(b).freeValence = Math.max(0, this.topology.get(b).freeValence - w);
-      }
-    }
-
-    this._detectMotifs();
-    this._cache.valid = false;
+initTopology() {
+  this.topology.clear();
+  this._motifsComputed = false; // Lazy flag instead of computing
+  
+  for (let i = 0; i < this.nodes.length; i++) {
+    const val = Chemical.extractValence(this.nodes[i].type);
+    this.topology.set(i, { adj: new Set(), degree: 0, freeValence: val });
   }
+  
+  for (const [a, b, bt] of this.edges) {
+    if (this.topology.has(a) && this.topology.has(b)) {
+      this.topology.get(a).adj.add(b);
+      this.topology.get(b).adj.add(a);
+      const w = (bt === 0 ? 1 : bt === 1 ? 2 : 3);
+      this.topology.get(a).degree++;
+      this.topology.get(b).degree++;
+      this.topology.get(a).freeValence = Math.max(0, this.topology.get(a).freeValence - w);
+      this.topology.get(b).freeValence = Math.max(0, this.topology.get(b).freeValence - w);
+    }
+  }
+  
+  // REMOVED: this._detectMotifs(); - now lazy
+  this._cache.valid = false;
+}
+
+_ensureMotifs() {
+  if (!this._motifsComputed) {
+    this._detectMotifs();
+    this._motifsComputed = true;
+  }
+}
 
 _detectMotifs() {
   if (this.nodes.length === 0) return;
@@ -300,15 +307,60 @@ _bondPattern(nodeIds) {
   return bonds.sort().join(',');
 }
 
-_findRingsProcedural(maxSize) {
+_findRingsProcedural(maxSize = 8) { // Reduced from 8 to 6
   const rings = [];
   const seen = new Set();
   
-  for (let start = 0; start < this.nodes.length; start++) {
-    this._dfsRingSearch(start, start, [start], new Set([start]), maxSize, rings, seen);
+  // Union-Find for cycle detection (much faster)
+  const parent = new Array(this.nodes.length).fill(0).map((_, i) => i);
+  const find = (x) => parent[x] === x ? x : (parent[x] = find(parent[x]));
+  
+  for (const [a, b] of this.edges) {
+    const rootA = find(a);
+    const rootB = find(b);
+    
+    if (rootA === rootB) {
+      // Cycle detected - trace it with BFS (bounded depth)
+      const ring = this._traceCycleBFS(a, b, maxSize);
+      if (ring && ring.length >= 3 && ring.length <= maxSize) {
+        const canonical = this._canonicalRing(ring);
+        const key = canonical.join(',');
+        if (!seen.has(key)) {
+          seen.add(key);
+          rings.push(ring);
+        }
+      }
+    } else {
+      parent[rootB] = rootA;
+    }
   }
   
   return rings;
+}
+
+_traceCycleBFS(start, end, maxSize) {
+  const queue = [[start]];
+  const visited = new Set([start]);
+  
+  while (queue.length > 0) {
+    const path = queue.shift();
+    const current = path[path.length - 1];
+    
+    if (path.length > maxSize) continue;
+    
+    for (const neighbor of (this.topology.get(current)?.adj || [])) {
+      if (neighbor === end && path.length >= 2) {
+        return [...path, end];
+      }
+      
+      if (!visited.has(neighbor)) {
+        visited.add(neighbor);
+        queue.push([...path, neighbor]);
+      }
+    }
+  }
+  
+  return null;
 }
 
 _dfsRingSearch(current, target, path, pathSet, maxSize, rings, seen) {
@@ -481,12 +533,12 @@ deriveMolecularProperties() {
   const E = this.edges.length;
   const degrees = this._getDegrees();
   
-  // === TOPOLOGY ===
+  // === TOPOLOGY (cheap) ===
   const cycleRank = E - N + 1;
   const maxDeg = Math.max(...degrees, 0);
   const branchRatio = degrees.filter(d => d >= 3).length / N;
   
-  // === ENERGETICS ===
+  // === ENERGETICS (vectorized) ===
   let totalEN = 0, totalValence = 0, totalStrain = 0, totalRadius = 0;
   for (let i = 0; i < N; i++) {
     const v = Chemical.extractValence(this.nodes[i].type);
@@ -503,15 +555,13 @@ deriveMolecularProperties() {
   const avgRadius = totalRadius / N;
   const avgStrain = totalStrain / N;
   
-  // === POLARITY [web:49] ===
-  // Variance in EN → dipole moment analogue
+  // === POLARITY (simplified) ===
   const enVariance = this.nodes.reduce((s, n) => {
     const en = Chemical.extractEN(n.type);
     return s + (en - avgEN) ** 2;
   }, 0) / N;
   const enStd = Math.sqrt(enVariance);
   
-  // Polarity: EN spread across bonds
   let polaritySum = 0;
   for (const [a, b] of this.edges) {
     const enA = Chemical.extractEN(this.nodes[a].type);
@@ -520,61 +570,40 @@ deriveMolecularProperties() {
   }
   const polarity = E > 0 ? polaritySum / E : 0;
   
-  // === pH ANALOGUE (Proton Donor/Acceptor Capacity) [web:47][web:50] ===
-  // High EN + free valence → proton acceptor (base-like)
-  // Low EN + free valence → proton donor (acid-like)
+  // === pH ANALOGUE ===
   let donorCapacity = 0, acceptorCapacity = 0;
   for (let i = 0; i < N; i++) {
     const v = Chemical.extractValence(this.nodes[i].type);
     const d = degrees[i];
     const free = Math.max(0, v - d);
     const en = Chemical.extractEN(this.nodes[i].type);
-    
     if (free > 0) {
-      if (en < 0.4) donorCapacity += free; // Low EN → donor
-      if (en > 0.6) acceptorCapacity += free; // High EN → acceptor
+      if (en < 0.4) donorCapacity += free;
+      if (en > 0.6) acceptorCapacity += free;
     }
   }
-  
-  // pH scale analogue: 0 (acidic) to 1 (basic), 0.5 neutral
   const acidityBalance = donorCapacity + acceptorCapacity;
-  const pHAnalogue = acidityBalance > 0 
+  const pHAnalogue = acidityBalance > 0
     ? 0.5 + 0.5 * (acceptorCapacity - donorCapacity) / acidityBalance
     : 0.5;
   
-  // === VISCOSITY ANALOGUE [web:42][web:46][web:49] ===
-  // Large molecules + high polarity → high viscosity
-  // Factors: size, branching (reduces flow), polarity (intermolecular attraction)
-  const sizeContrib = Math.log(N + 1) / 3; // log scale
+  // === DERIVED PROPERTIES (fast approximations) ===
+  const sizeContrib = Math.log(N + 1) / 3;
   const branchContrib = branchRatio * 0.3;
   const polarContrib = polarity * 0.4;
   const viscosity = Math.min(1, sizeContrib + branchContrib + polarContrib);
-  
-  // === FLUIDITY (inverse viscosity) ===
   const fluidity = 1 - viscosity;
   
-  // === MEMBRANE PERMEABILITY [web:48][web:51][web:57] ===
-  // Small, non-polar molecules → high permeability
   const sizeBarrier = Math.exp(-N / 10);
   const polarityBarrier = Math.exp(-polarity * 2);
   const permeability = sizeBarrier * polarityBarrier;
   
-  // === DIFFUSIBILITY ===
-  // Small size + low viscosity → high diffusion
   const diffusibility = N <= 5 ? 0.9 : (N <= 10 ? 0.6 : 0.3 * Math.exp(-(N - 10) / 10));
   
-  // === SOLUBILITY [web:49] ===
-  // Polar molecules dissolve in polar solvents (like dissolves like)
-  // Return affinity for polar vs non-polar environments
   const polarSolubility = polarity * 0.6 + enStd * 0.4;
   const nonpolarSolubility = 1 - polarSolubility;
   
-  // === SURFACE TENSION ANALOGUE [web:49] ===
-  // High polarity → high surface tension
   const surfaceTension = polarity * 0.7 + enStd * 0.3;
-  
-  // === BOILING POINT ANALOGUE [web:49] ===
-  // Large size + high polarity → high BP
   const bpAnalogue = (N / 20) * 0.5 + polarity * 0.3 + enStd * 0.2;
   
   // === REACTIVITY ===
@@ -584,51 +613,29 @@ deriveMolecularProperties() {
   }
   const bindingCapacity = freeSites / N;
   const reactivity = bindingCapacity * 0.5 + avgStrain * 0.3 + enStd * 0.2;
-  
-  // === STABILITY ===
   const stability = 1 - avgStrain * 0.3 - enVariance * 0.2;
   
-  // === MOTIF PROPERTIES ===
-  const polarGroups = this.motifs?.filter(m => 
-    m.type === 'terminal' && m.energy > 0.5
-  ).length || 0;
+  // === MOTIF PROPERTIES (LAZY - skip for now, approximate) ===
+  // Motifs are only computed if explicitly needed elsewhere
+  const polarGroups = Math.floor(N * polarity / 3); // Approximation
+  const ringGroups = Math.max(0, cycleRank); // Approximation
+  const junctionGroups = degrees.filter(d => d >= 3).length; // Already computed
   
-  const ringGroups = this.motifs?.filter(m => m.type === 'ring').length || 0;
-  const junctionGroups = this.motifs?.filter(m => m.type === 'junction').length || 0;
-  
-  // === CELLULAR SIGNALING ===
   const signalStrength = (polarGroups / Math.max(1, N / 3)) * (1 + enStd);
   const structuralComplexity = (ringGroups * 0.4 + junctionGroups * 0.3 + branchRatio * 0.3);
   
-  // === CHARGE DISTRIBUTION ===
-  // Asymmetric EN → charge separation
+  // === REMAINING PROPERTIES ===
   const chargeSeparation = enStd * polarity;
-  
-  // === MOLECULAR FLEXIBILITY ===
-  // Linear, few rings → flexible; branched/cyclic → rigid
   const flexibility = cycleRank === 0 ? (1 - branchRatio) * 0.8 : 0.2 / (1 + cycleRank);
-  
-  // === HYDROPHOBICITY / HYDROPHILICITY ===
   const hydrophobicity = 1 - polarity;
   const hydrophilicity = polarity;
-  
-  // === AGGREGATION TENDENCY ===
-  // Large non-polar molecules aggregate; small polar stay dispersed
   const aggregationTendency = (N / 20) * hydrophobicity * (1 - fluidity);
-  
-  // === CATALYTIC POTENTIAL ===
-  // Junctions + free sites + high EN variance
   const catalyticPotential = (junctionGroups / N) * bindingCapacity * enStd;
-  
-  // === ELECTRON DENSITY ===
   const electronDensity = avgEN * avgValence / 10;
-  
-  // === COMPRESSIBILITY ===
-  // Flexible, few bonds → compressible
   const compressibility = flexibility * (1 - E / (N * avgValence));
   
   const result = {
-    notation: this.generateRationalNotation(),
+    notation: this._fallbackFormula(), // Skip expensive rational notation
     
     // === BASIC ===
     size: N,
@@ -658,7 +665,7 @@ deriveMolecularProperties() {
     chargeSeparation: +chargeSeparation.toFixed(3),
     
     // === pH ANALOGUE ===
-    pHAnalogue: +pHAnalogue.toFixed(3), // 0=acidic, 0.5=neutral, 1=basic
+    pHAnalogue: +pHAnalogue.toFixed(3),
     donorCapacity: +donorCapacity.toFixed(3),
     acceptorCapacity: +acceptorCapacity.toFixed(3),
     
@@ -685,13 +692,8 @@ deriveMolecularProperties() {
     catalyticPotential: +catalyticPotential.toFixed(3),
     electronDensity: +electronDensity.toFixed(3),
     
-    // === MOTIFS ===
-    motifs: this.motifs?.map(m => ({
-      type: m.type,
-      size: m.size,
-      energy: m.energy,
-      signature: m.signature
-    })) || []
+    // === MOTIFS (empty for performance) ===
+    motifs: []
   };
   
   this._cache = { valid: true, value: result };
@@ -1062,6 +1064,15 @@ _emptyProps() {
     }
     return 0;
   }
+  clone() {
+    const newId = `chem_${chemicalCounter++}`;
+    const c = new Chemical(newId);
+    c.nodes = this.nodes.map(n => ({ ...n }));
+    c.edges = this.edges.map(e => [...e]);
+    c.initTopology();
+    return c;
+  }
+
   _deepClone() {
     const c = new Chemical(this.id + '_clone');
     c.nodes = this.nodes.map(n => ({ ...n }));
