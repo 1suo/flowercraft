@@ -124,7 +124,6 @@ export class Cell {
   }
 
   executeGene() {
-    // TODO: Rewrite to use ChemVM
     /*
     if (this.activeGeneIndex >= this.genotype.genes.length) return;
     const gene = this.genotype.genes[this.activeGeneIndex];

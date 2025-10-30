@@ -186,6 +186,7 @@ function createMesh() {
     vertexColors: true,
   });
   graph = new THREE.Mesh(graphGeometry, graphMaterial);
+  console.log("graph", graph);
   scene.add(graph);
 
   updateMesh();
