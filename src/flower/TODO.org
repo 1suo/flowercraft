@@ -1,0 +1,35 @@
+* Simulation Engine Tasks
+
+** DONE Fix Genotype Serialization Mismatch
+   [2026-01-01]
+   The current `Genotype.js` has a fatal flaw:
+   - `generateRandomGenes()` creates variable length genes.
+   - `toHexString()` expects a fixed schema (1 gene of 64 nucleotides + 64 genes of 16 nucleotides).
+   - This causes data corruption or crashes when interacting with the blockchain.
+   
+   Plan:
+   1. Update `src/config.js` to define the Strict Blockchain Schema (Schema V1). [DONE]
+   2. Refactor `Genotype.generateRandomGenes` to adhere strictly to this schema. [DONE]
+   3. Refactor `Genotype.toHexString` and `fromHexString` to use the config values instead of magic numbers. [DONE]
+   4. Verify round-trip serialization. [DONE]
+
+** DONE Optimize Simulation Performance (Vue Reactivity)
+   [2026-01-01]
+   The `Flower` instances are currently stored in `ref([])` in `flowerStore.js`.
+   This wraps the entire simulation graph (10k+ objects) in Vue Proxies, causing massive overhead.
+   
+   Plan:
+   1. Change `flowers` state in `flowerStore` to `shallowRef`. [DONE]
+   2. Ensure `FlowerRenderer.vue` and `Lab` components correctly trigger updates (using `triggerRef` or a separate `tick` state). [DONE]
+      - Updated `PhytoLab.vue` to use `shallowRef` and `markRaw`.
+      - Updated `GenotypeExplorer.vue` to use `shallowRef` and `markRaw`.
+
+** TODO Fine-tune Collision Physics
+   [2026-01-01]
+   There are a lot of intersections and collisions happening in the simulation.
+   Probably need to modify grow loop so that new vertices added are relaxed against existing geometry to avoid overlaps, and existing geometry is probably relaxed less intensely(?).
+
+** TODO Ensure modularity of all components
+   [2026-01-01]
+   Need to audit all parts of the simulation engine to ensure they have interfaces that allow for easy swapping, extension and heavy independent development.
+   This includes but is not limited to physics engine, chemistry, flower and it's parts, VMs etc.

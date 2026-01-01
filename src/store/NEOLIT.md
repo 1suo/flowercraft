@@ -1,0 +1,37 @@
+# State Management Component
+
+## Scope
+This directory contains the Pinia stores that manage the application's global state, bridging the UI components with the core simulation engine and external services (Blockchain).
+
+## Stores
+
+### 1. Flower Store (`flowerStore.js`)
+**Role:** Main application state.
+- **State:**
+  - `flowers`: Array of active `Flower` simulation instances.
+  - `activeGenotype`: The `Genotype` currently selected or being designed.
+- **Actions:**
+  - `createFlower(genotype)`: Instantiates a new simulation.
+  - `generateGenotype(genes)`: Factory for Genotype objects.
+  - `deployActiveDna(tonConnectUI)`: **Blockchain Transaction**. Serializes the active genotype and sends a transaction to the TON network to mint it as a digital asset.
+- **Dependencies:**
+  - `src/flower/`: Imports `Flower`, `Genotype`.
+  - `@ton/ton`: TON SDK for blockchain interactions.
+
+### 2. Dna Store (`DnaStore_DnaStore.ts`)
+**Role:** Contract Wrapper / Type Definition.
+- Likely a generated or manual wrapper for the specific TON smart contract used for DNA storage.
+- Used by `flowerStore` to format contract calls.
+
+## Key Workflows
+
+### Simulation Bridge
+The store acts as the factory for the simulation. The UI requests a new flower via `createFlower`, and the store returns the instance. The UI then typically holds a reference to this instance for the render loop (managed outside the store in the component, usually).
+
+### Blockchain Integration
+1. **Serialization:** `activeGenotype.toHexString()` converts the DNA to a format suitable for on-chain storage.
+2. **Transaction:** `deployActiveDna` constructs a payload for the specific smart contract (`kQCWM...`) and delegates the signing/sending to `tonConnectUI` (passed from the view layer).
+
+## Conventions
+- **Framework:** Pinia (Vue 3).
+- **Asynchrony:** Blockchain operations are async (`deployActiveDna`).

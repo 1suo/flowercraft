@@ -1,0 +1,28 @@
+# Lab Component
+
+## Scope
+The Lab module is the central hub of the application where the user interacts with their flowers. It allows users to view the simulation, monitor real-time statistics, and manage the evolution of their plants.
+
+## Key Components
+
+### 1. Main View
+- **`PhytoLab.vue`:** The container component for the lab view. Orchestrates the layout between the 3D renderer and the overlay UI.
+
+### 2. Statistics & Monitoring
+- **`LabStats.vue` / `StatsGrid.vue`:** Displays aggregate data about the lab environment.
+- **`ActiveFlowerStats.vue` / `FlowerStats.vue`:** Real-time metrics for the currently selected flower (age, size, health).
+- **`HealthSection.vue`:** Visualizes plant health and vital signs.
+- **`DiscoveredChemicals.vue`:** Shows the list of unique chemicals produced by the current plant.
+
+### 3. Evolution & Control
+- **`PlantEvolution.vue`:** Interface for evolving the plant (mutations, crossover).
+- **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line.
+- **`ActionButtons.vue`:** Contextual actions for the user (e.g., "Harvest", "Breed").
+
+### 4. Layout
+- **`LabHeader.vue`:** specific header for the lab context.
+- **`GenerationTabs.vue`:** Switch between different generations or batches of flowers.
+
+## Dependencies
+- **Simulation:** Heavily relies on `src/flower/` classes (`Flower`, `Cell`, `Chemical`) passed down via props or accessed through the store.
+- **Store:** `flowerStore` for global simulation state.

@@ -1,0 +1,78 @@
+# Simulation Engine Component
+
+## Scope
+This directory contains the core domain logic for the Flowercraft simulation. It implements a biological simulation engine based on emergent chemistry, genetics, and graph topology. It is framework-agnostic (pure JS).
+
+## Core Entities
+
+### 1. Flower (`flower.js`)
+**Role:** Orchestrator / Aggregate Root.
+- **Responsibilities:**
+  - Manages the simulation loop (`grow()`).
+  - Holds the `Hypergraph` (structure) and `Cell` collection.
+  - Manages external environmental chemicals.
+  - Handles cell division via `modifyGraph`.
+- **Key Mechanics:**
+  - **Staggered Updates:** Updates 1/3 of cells per frame to maintain performance.
+  - **Phases:** 1. Absorption (all cells), 2. Signaling & Update (partial batch).
+
+### 2. Chemical (`chemical.js`)
+**Role:** Emergent Matter.
+- **Model:** Graph-based molecules (Nodes=Atoms, Edges=Bonds).
+- **Properties:**
+  - Valence, Electronegativity, Radius derived from 8-bit `type` via schemes (A, B, C).
+  - Properties derived procedurally (stability, pH, reactivity).
+- **Reactions:**
+  - `reactWith(other)`: Graph rewriting based on energetic transitions.
+  - Supports breaking, forming, and crossing (merging) bonds.
+  - Uses `RNG` for deterministic procedural generation from seeds.
+- **Topology:** Detects rings, junctions, and terminal motifs lazily.
+
+### 3. Genotype & Gene (`genotype.js`)
+**Role:** Genetic Code.
+- **Genotype:** Collection of `Gene` objects.
+  - Supports `mutate()` (bit/opcode flips) and `crossover()` (splicing).
+  - Serializes to/from Hex strings for storage (blockchain).
+- **Gene:** Sequence of nucleotides/opcodes.
+  - Interpreted by `GeneVM` (not fully analyzed in this doc, check `genevm.js`).
+
+### 4. Cell (`cell.js`)
+**Role:** Functional Unit.
+- Lives on a `Hypergraph` vertex.
+- Contains a local chemical pool.
+- Executes genetic instructions to metabolize and divide.
+- Signals neighbors via Hypergraph edges.
+
+### 5. Hypergraph (`hypergraph.js`)
+**Role:** Spatial Structure.
+- Manages the topology of the plant.
+- Nodes represent physical locations (occupied by Cells).
+- Edges represent physical connections (neighboring cells).
+
+## Physics Subsystem (`simworker.js`)
+**Role:** Structural Simulation.
+- **Engine:** Custom **Extended Position Based Dynamics (XPBD)** solver.
+- **Architecture:** 
+  - Runs in a Web Worker to keep the UI thread free.
+  - Operates on flat `Float32Array` buffers for maximum cache locality (Zero GC).
+- **Key Algorithms:**
+  - **Spatial Hash Grid:** $O(1)$ neighbor search for collision detection (replacing $O(N^2)$).
+  - **Distance Constraints:** Enforces edge lengths for structural rigidity (stems).
+  - **Expansion Force:** A dynamic "centrifugal" force that unwraps the mesh, preventing collapsed "blobs".
+  - **Phototropism:** Global upward force mimicking plant growth toward light.
+- **Performance:** optimized for 10k+ nodes.
+
+## Data Flow
+1. **Initialization:** `Flower` created with `Genotype`. Root `Cell` initialized.
+2. **Tick:** `Flower.grow()` is called (typically by UI loop).
+3. **Logic:**
+   - Cells absorb external chemicals.
+   - Cells run internal update (GeneVM/Metabolism).
+   - Cells request structural changes (`applyProceduralRule` -> `modifyGraph`).
+   - `Flower` updates `Hypergraph` and spawns new `Cells`.
+4. **Rendering:** `getGraphData()` exports topology for the renderer.
+
+## Architecture Notes
+- **Emergence:** Properties are not hardcoded but emerge from low-level atomic interactions and graph topology.
+- **Deterministic:** `RNG` class ensures reproducible chemistry from seeds.
+- **Performance:** Batching used in `grow()` loop.
