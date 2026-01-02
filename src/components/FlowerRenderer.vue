@@ -38,6 +38,7 @@
 import { ref, onMounted, onUnmounted, watch } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
 import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
@@ -68,7 +69,8 @@ const physicsBackend = ref(null);
 const gpuDebugInfo = ref({ octreeNodes: 0, tickCount: 0, alpha: 1.0, posSum: 0, linkCheck: null, velMag: 0 });
 const gpuError = ref(null);
 
-let scene, camera, controls, renderer, mesh, graph;
+let scene, camera, controls, renderer, labelRenderer, mesh, graph;
+let vertexLabels = [];
 let THROTTLE = 0;
 
 async function initGPU() {
@@ -240,6 +242,17 @@ onMounted(async () => {
     rendererContainer.value.clientWidth,
     rendererContainer.value.clientHeight
   );
+
+  // CSS2D for labels
+  labelRenderer = new CSS2DRenderer();
+  labelRenderer.setSize(
+    rendererContainer.value.clientWidth,
+    rendererContainer.value.clientHeight
+  );
+  labelRenderer.domElement.style.position = 'absolute';
+  labelRenderer.domElement.style.top = '0px';
+  labelRenderer.domElement.style.pointerEvents = 'none';
+  rendererContainer.value.appendChild(labelRenderer.domElement);
 
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(
@@ -511,6 +524,37 @@ function updateMesh() {
   mesh.geometry.attributes.color.needsUpdate = true;
   graph.geometry.attributes.color.needsUpdate = true;
   mesh.geometry.attributes.alpha.needsUpdate = true;
+
+  // Update vertex labels
+  vertexLabels.forEach(label => scene.remove(label));
+  vertexLabels = [];
+
+  nodes.forEach((node, i) => {
+    const div = document.createElement('div');
+    div.className = 'vertex-label';
+    div.style.cssText = 'color: white; font-size: 9px; background: rgba(0,0,0,0.7); padding: 2px 4px; border-radius: 2px; font-family: monospace; line-height: 1.2;';
+    
+    // Calculate connected edge lengths
+    const connectedLinks = links.filter(l => l.source === node.id || l.target === node.id);
+    const edgeLengths = connectedLinks.map(link => {
+      const sourceNode = nodes.find(n => n.id === link.source);
+      const targetNode = nodes.find(n => n.id === link.target);
+      if (sourceNode && targetNode) {
+        const dx = targetNode.x - sourceNode.x;
+        const dy = targetNode.y - sourceNode.y;
+        const dz = targetNode.z - sourceNode.z;
+        return Math.sqrt(dx*dx + dy*dy + dz*dz).toFixed(1);
+      }
+      return '?';
+    });
+    
+    div.innerHTML = `#${i}<br>E:${edgeLengths.join(',')}`;
+    
+    const label = new CSS2DObject(div);
+    label.position.set(node.x || 0, node.y || 0, node.z || 0);
+    scene.add(label);
+    vertexLabels.push(label);
+  });
 }
 
 function ticked() {
@@ -566,5 +610,8 @@ function animate() {
   requestAnimationFrame(animate);
   controls.update();
   renderer.render(scene, camera);
+  if (labelRenderer) {
+    labelRenderer.render(scene, camera);
+  }
 }
 </script>

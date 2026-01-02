@@ -356,3 +356,13 @@ GPU implementation NOW WORKS but mesh explodes/diverges:
     - d3-force resets velocities implicitly because forces are calculated fresh each tick
     - Solution: writeBuffer zero velocities at start of each tick before applying forces
     - Now forces accumulate WITHIN tick (charge + links) but reset BETWEEN ticks
+
+*** Agent Notes
+    [2026-01-02 17:52] Added vertex debug tooltips showing node index and edge lengths
+    Files changed: src/components/FlowerRenderer.vue
+    Notes:
+    - Added CSS2DRenderer for vertex labels overlaid on 3D scene
+    - Each vertex shows: node index (#N) and connected edge lengths (E:10.2,9.8,...)
+    - Target edge length is 10.0 (linkDistance param)
+    - This helps visualize if link forces are working correctly
+    - User reports mesh still stretched, need to see if edge lengths diverge from target
