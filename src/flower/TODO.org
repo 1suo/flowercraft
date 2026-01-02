@@ -192,4 +192,5 @@
     - Fix: Updated `FlowerRenderer.vue` to preserve and pass velocities (`vx, vy, vz`) back to the GPU during `init()`. momentum now persists across `grow` events.
     - Fix: Improved new node initialization in `grow()` using a random spherical distribution with a radius of 2-5 units around the neighbor, preventing massive initial repulsion.
     - Fix: Softened alpha restart in `grow()` to `Math.max(alpha, 0.5)` for smoother transitions.
-    - result: Simulation is now much smoother and retains its structural integrity during growth.
+    - Result: Simulation is now much smoother and retains its structural integrity during growth.
+    - Fixed a syntax error (missing closing brace) in `physicsGPU_octree.js` introduced during refactoring.

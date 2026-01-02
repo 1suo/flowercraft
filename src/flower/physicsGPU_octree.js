@@ -588,7 +588,9 @@ export class PhysicsGPUOctree {
       integratePass.dispatchWorkgroups(Math.ceil(this.nodeCount / 64));
       integratePass.end();
       
-    this.device.queue.submit([commandEncoder.finish()]);
+      this.device.queue.submit([commandEncoder.finish()]);
+    }
+    
     await this.device.queue.onSubmittedWorkDone();
     
     // Rebuild octree for next frame
