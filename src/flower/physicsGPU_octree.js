@@ -94,18 +94,37 @@ export class PhysicsGPUOctree {
               }
             }
           }
-          else if (node.dataIndex != i32(i)) {
-            if (l < params.chargeDistanceMax * params.chargeDistanceMax) {
-              if (dx == 0.0) { dx = 0.000001; l += dx * dx; }
-              if (dy == 0.0) { dy = 0.000001; l += dy * dy; }
-              if (dz == 0.0) { dz = 0.000001; l += dz * dz; }
+          else if (node.isLeaf == 1u) {
+            // For leaf nodes, check all particles in the simulation
+            // to find which ones are in this leaf's bounds
+            for (var j = 0u; j < params.nodeCount; j++) {
+              if (j == i) { continue; }
               
-              if (l < params.distanceMin2) {
-                l = sqrt(params.distanceMin2 * l);
+              let otherPos = positions[j].xyz;
+              
+              // Check if particle is within this leaf's bounds
+              if (otherPos.x >= node.x0 && otherPos.x < node.x1 &&
+                  otherPos.y >= node.y0 && otherPos.y < node.y1 &&
+                  otherPos.z >= node.z0 && otherPos.z < node.z1) {
+                
+                var dx = otherPos.x - pos.x;
+                var dy = otherPos.y - pos.y;
+                var dz = otherPos.z - pos.z;
+                var l = dx*dx + dy*dy + dz*dz;
+                
+                if (l < params.chargeDistanceMax * params.chargeDistanceMax) {
+                  if (dx == 0.0) { dx = 0.000001; l += dx * dx; }
+                  if (dy == 0.0) { dy = 0.000001; l += dy * dy; }
+                  if (dz == 0.0) { dz = 0.000001; l += dz * dz; }
+                  
+                  if (l < params.distanceMin2) {
+                    l = sqrt(params.distanceMin2 * l);
+                  }
+                  
+                  let forceMag = params.chargeStrength * params.alpha / l;
+                  force += vec3f(dx * forceMag, dy * forceMag, dz * forceMag);
+                }
               }
-              
-              let forceMag = params.chargeStrength * params.alpha / l;
-              force += vec3f(dx * forceMag, dy * forceMag, dz * forceMag);
             }
           }
         }
@@ -354,6 +373,15 @@ export class PhysicsGPUOctree {
         entry.x = node.data.x;
         entry.y = node.data.y;
         entry.z = node.data.z;
+        
+        // Handle linked list of co-located points (node.next)
+        let val = -10;
+        let n = node;
+        while (n.next) {
+          val -= 10;
+          n = n.next;
+        }
+        entry.value = val;
       }
       
       return idx;
@@ -373,9 +401,7 @@ export class PhysicsGPUOctree {
     
     for (let i = flatTree.length - 1; i >= 0; i--) {
       const node = flatTree[i];
-      if (node.isLeaf) {
-        node.value = -10;
-      } else {
+      if (!node.isLeaf) {
         let totalValue = 0;
         let totalWeight = 0;
         let wx = 0, wy = 0, wz = 0;
@@ -395,7 +421,6 @@ export class PhysicsGPUOctree {
         }
         
         node.value = totalValue * Math.sqrt(4 / numChildren);
-        
         if (totalWeight > 0) {
           node.x = wx / totalWeight;
           node.y = wy / totalWeight;
