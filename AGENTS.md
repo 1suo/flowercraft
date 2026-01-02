@@ -102,6 +102,7 @@ If any NEOLIT.md is missing or incomplete, create or update it first using "Docu
 5. Must not refactor unrelated code or fix unrelated bugs
 6. Follow existing structures, patterns, conventions, APIs
 7. Do not modify structures and flows without explicit task requirement
+8. Do not run npm build or dev servers
 
 ### Phase 3: Documentation Synchronization
 

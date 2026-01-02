@@ -37,10 +37,10 @@ self.onmessage = (event) => {
             .distance(10) // Short distance for tissue cohesion
             .strength(0.5) // Moderate elasticity
         )
-        .force(
-          "center",
-          d3.forceCenter(0, 0, 0).strength(-0.0003) // Gentle push from origin
-        )
+        // .force(
+        //   "center",
+        //   d3.forceCenter(0, 0, 0).strength(-0.0003) // Gentle push from origin
+        // )
         .alpha(1) // Start with full energy
         .alphaDecay(0.015) // Gradual cooling for smooth relaxation
         .alphaMin(0.001) // Default threshold for "end"

@@ -21,7 +21,7 @@ Reusable, stateless UI components implementing the design system.
 - `IconContainer.vue`: Wrapper for consistent icon sizing/styling.
 
 ## Root Components
-- `FlowerRenderer.vue`: The Three.js wrapper component that renders the 3D flower simulation. It bridges the Vue reactivity system with the `src/flower` simulation engine.
+- `FlowerRenderer.vue`: The Three.js wrapper component that renders the 3D flower simulation. It bridges the Vue reactivity system with the `src/flower` simulation engine and now runs the physics relaxation loop on WebGPU (`PhysicsGPU`) with the worker-based XPBD solver kept as a fallback for devices without WebGPU.
 - `GenotypeExplorer.vue`: Visualizer for the genetic code.
 
 ## Conventions
