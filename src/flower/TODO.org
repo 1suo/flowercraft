@@ -124,3 +124,15 @@
     - When hitting a leaf, iterate all particles and test if they're within leaf bounds
     - Apply force for each particle found in the leaf (excluding self)
     - This ensures ALL nearby particles repel each other, not just one per leaf
+
+*** Agent Notes
+    [2026-01-02] Fixed Barnes-Hut traversal - CRITICAL logic error corrected
+    Files changed: src/flower/physicsGPU_octree.js
+    Notes:
+    - d3 manyBody.js line 88-94: when approximation is used (far enough), it RETURNS to stop traversal
+    - My code was CONTINUING after approximation, causing incorrect force accumulation
+    - Added explicit `continue` after applying approximation force (line 89)
+    - Added explicit `continue` after descending into children (line 101)
+    - Added distance check before processing leaf (line 104-106)
+    - Used dx2/dy2/dz2/l2 for leaf particles to avoid variable shadowing
+    - Now matches d3's control flow exactly
