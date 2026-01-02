@@ -31,11 +31,12 @@ export class PhysicsGPUOctree {
         y: f32,
         z: f32,
         value: f32,
-        x0: f32, y0: f32, z0: f32,
-        x1: f32, y1: f32, z1: f32,
+        x0: f32, y0: f32, z0: f32, pad0: f32,
+        x1: f32, y1: f32, z1: f32, pad1: f32,
         childIndices: array<i32, 8>,
         dataIndex: i32,
         isLeaf: u32,
+        pad2: u32, pad3: u32,
       }
 
       @group(0) @binding(0) var<storage, read_write> positions: array<vec4f>;
@@ -95,35 +96,25 @@ export class PhysicsGPUOctree {
             }
           }
           else if (node.isLeaf == 1u) {
-            // For leaf nodes, check all particles in the simulation
-            // to find which ones are in this leaf's bounds
-            for (var j = 0u; j < params.nodeCount; j++) {
-              if (j == i) { continue; }
+            // Process leaf particle using actual particle position (not leaf center)
+            if (node.dataIndex != i32(i) && l < params.chargeDistanceMax * params.chargeDistanceMax) {
+              let otherPos = positions[u32(node.dataIndex)].xyz;
+              var dx2 = otherPos.x - pos.x;
+              var dy2 = otherPos.y - pos.y;
+              var dz2 = otherPos.z - pos.z;
+              var l2 = dx2*dx2 + dy2*dy2 + dz2*dz2;
               
-              let otherPos = positions[j].xyz;
-              
-              // Check if particle is within this leaf's bounds
-              if (otherPos.x >= node.x0 && otherPos.x < node.x1 &&
-                  otherPos.y >= node.y0 && otherPos.y < node.y1 &&
-                  otherPos.z >= node.z0 && otherPos.z < node.z1) {
+              if (l2 < params.chargeDistanceMax * params.chargeDistanceMax) {
+                if (dx2 == 0.0) { dx2 = 0.000001; l2 += dx2 * dx2; }
+                if (dy2 == 0.0) { dy2 = 0.000001; l2 += dy2 * dy2; }
+                if (dz2 == 0.0) { dz2 = 0.000001; l2 += dz2 * dz2; }
                 
-                var dx = otherPos.x - pos.x;
-                var dy = otherPos.y - pos.y;
-                var dz = otherPos.z - pos.z;
-                var l = dx*dx + dy*dy + dz*dz;
-                
-                if (l < params.chargeDistanceMax * params.chargeDistanceMax) {
-                  if (dx == 0.0) { dx = 0.000001; l += dx * dx; }
-                  if (dy == 0.0) { dy = 0.000001; l += dy * dy; }
-                  if (dz == 0.0) { dz = 0.000001; l += dz * dz; }
-                  
-                  if (l < params.distanceMin2) {
-                    l = sqrt(params.distanceMin2 * l);
-                  }
-                  
-                  let forceMag = params.chargeStrength * params.alpha / l;
-                  force += vec3f(dx * forceMag, dy * forceMag, dz * forceMag);
+                if (l2 < params.distanceMin2) {
+                  l2 = sqrt(params.distanceMin2 * l2);
                 }
+                
+                let forceMag = node.value * params.alpha / l2;
+                force += vec3f(dx2 * forceMag, dy2 * forceMag, dz2 * forceMag);
               }
             }
           }
@@ -429,25 +420,33 @@ export class PhysicsGPUOctree {
       }
     }
     
-    const octreeData = new Float32Array(flatTree.length * 28);
+    const octreeData = new ArrayBuffer(flatTree.length * 24 * 4); // 24 words = 96 bytes
+    const f32View = new Float32Array(octreeData);
+    const i32View = new Int32Array(octreeData);
+    const u32View = new Uint32Array(octreeData);
+    
     for (let i = 0; i < flatTree.length; i++) {
       const node = flatTree[i];
-      const offset = i * 28;
-      octreeData[offset] = node.x;
-      octreeData[offset + 1] = node.y;
-      octreeData[offset + 2] = node.z;
-      octreeData[offset + 3] = node.value;
-      octreeData[offset + 4] = node.x0;
-      octreeData[offset + 5] = node.y0;
-      octreeData[offset + 6] = node.z0;
-      octreeData[offset + 7] = node.x1;
-      octreeData[offset + 8] = node.y1;
-      octreeData[offset + 9] = node.z1;
+      const offset = i * 24;
+      f32View[offset] = node.x;
+      f32View[offset + 1] = node.y;
+      f32View[offset + 2] = node.z;
+      f32View[offset + 3] = node.value;
+      f32View[offset + 4] = node.x0;
+      f32View[offset + 5] = node.y0;
+      f32View[offset + 6] = node.z0;
+      f32View[offset + 7] = 0; // pad0
+      f32View[offset + 8] = node.x1;
+      f32View[offset + 9] = node.y1;
+      f32View[offset + 10] = node.z1;
+      f32View[offset + 11] = 0; // pad1
       for (let j = 0; j < 8; j++) {
-        octreeData[offset + 10 + j] = node.childIndices[j];
+        i32View[offset + 12 + j] = node.childIndices[j];
       }
-      octreeData[offset + 18] = node.dataIndex;
-      octreeData[offset + 19] = node.isLeaf;
+      i32View[offset + 20] = node.dataIndex;
+      u32View[offset + 21] = node.isLeaf;
+      u32View[offset + 22] = 0; // pad2
+      u32View[offset + 23] = 0; // pad3
     }
     
     if (this.octreeBuffer) this.octreeBuffer.destroy();
@@ -456,7 +455,7 @@ export class PhysicsGPUOctree {
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       mappedAtCreation: true,
     });
-    new Float32Array(this.octreeBuffer.getMappedRange()).set(octreeData);
+    new Uint8Array(this.octreeBuffer.getMappedRange()).set(new Uint8Array(octreeData));
     this.octreeBuffer.unmap();
   }
 
