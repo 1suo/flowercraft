@@ -238,3 +238,12 @@
     - Topology might be corrupted
     - Need to verify: edge arrays, indices, sorting
     - Need to verify: forces match simworker exactly
+
+*** User Notes
+    [2026-01-02 17:07] Console.log not visible on mobile (only panel visible)
+
+*** User Notes
+    [2026-01-02 17:09] Link0 shows "0->0 0->0" - SELF-LOOP!
+    - Zero-length links (node to itself)
+    - d3 worker handles this fine
+    - GPU explodes with self-loops

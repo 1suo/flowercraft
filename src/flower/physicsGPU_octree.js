@@ -113,7 +113,7 @@ export class PhysicsGPUOctree {
                   l2 = sqrt(params.distanceMin2 * l2);
                 }
                 
-                let forceMag = node.value * params.alpha / l2;
+                let forceMag = params.chargeStrength * params.alpha / l2;
                 force += vec3f(dx2 * forceMag, dy2 * forceMag, dz2 * forceMag);
               }
             }
@@ -131,6 +131,9 @@ export class PhysicsGPUOctree {
         let edge = edges[edgeIdx];
         let sourceIdx = edge.x;
         let targetIdx = edge.y;
+        
+        // Skip self-loops (node connected to itself)
+        if (sourceIdx == targetIdx) { return; }
         
         let sourcePos = positions[sourceIdx].xyz;
         let targetPos = positions[targetIdx].xyz;
