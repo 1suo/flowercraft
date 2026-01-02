@@ -13,6 +13,19 @@
     <span class="absolute text-xs right-0 bottom-0">
     </span>
     <div ref="rendererContainer" class="w-full h-full"></div>
+    <div class="absolute text-xs left-4 bottom-4 bg-black/80 text-white p-2 rounded font-mono text-[10px] leading-tight">
+      <div>Backend: {{ physicsBackend || 'initializing...' }}</div>
+      <div>Nodes: {{ graphData?.nodes?.length || 0 }}</div>
+      <div>Links: {{ graphData?.links?.length || 0 }}</div>
+      <div>Stopped: {{ stopped }}</div>
+      <div v-if="physicsBackend === 'GPU'" class="text-green-400">✓ GPU Active</div>
+      <div v-if="physicsBackend === 'GPU'" class="mt-1 text-[9px] opacity-75">
+        <div>Octree: {{ gpuDebugInfo.octreeNodes }} nodes</div>
+        <div>Tick: {{ gpuDebugInfo.tickCount }}</div>
+        <div>Alpha: {{ gpuDebugInfo.alpha.toFixed(3) }}</div>
+        <div>PosSum: {{ gpuDebugInfo.posSum }}</div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -22,6 +35,12 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
+import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
+
+const USE_GPU = true;
+
+let physicsGPU = null;
+let gpuDevice = null;
 
 const props = defineProps({
   flower: Flower,
@@ -40,11 +59,139 @@ const flower = ref(props.flower);
 const graphData = ref(null);
 const stopped = ref();
 const worker = ref(null);
+const physicsBackend = ref(null);
+const gpuDebugInfo = ref({ octreeNodes: 0, tickCount: 0, alpha: 1.0, posSum: 0 });
 
 let scene, camera, controls, renderer, mesh, graph;
 let THROTTLE = 0;
 
-onMounted(() => {
+async function initGPU() {
+  if (!USE_GPU || !navigator.gpu) return false;
+  
+  try {
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (!adapter) return false;
+    
+    gpuDevice = await adapter.requestDevice();
+    physicsGPU = new PhysicsGPUOctree(gpuDevice);
+    
+    if (graphData.value) {
+      const gpuNodes = graphData.value.nodes.map((n, i) => ({
+        x: n.x || 0,
+        y: n.y || 0,
+        z: n.z || 0,
+        index: i
+      }));
+      
+      const gpuLinks = graphData.value.links.map(l => ({
+        source: graphData.value.nodes.findIndex(n => n.id === l.source),
+        target: graphData.value.nodes.findIndex(n => n.id === l.target)
+      }));
+      
+      physicsGPU.init(gpuNodes, gpuLinks);
+    }
+    
+    physicsBackend.value = 'GPU';
+    return true;
+  } catch (error) {
+    console.error("GPU init error:", error);
+    return false;
+  }
+}
+
+function runGPULoop() {
+  if (!physicsGPU) return;
+  
+  requestAnimationFrame(async () => {
+    try {
+      await physicsGPU.tick(1);
+      
+      if (physicsGPU.octreeNodeCount !== undefined) {
+        gpuDebugInfo.value.octreeNodes = physicsGPU.octreeNodeCount;
+      }
+      gpuDebugInfo.value.tickCount = physicsGPU.tickCount;
+      gpuDebugInfo.value.alpha = physicsGPU.alpha;
+      
+      const positions = await physicsGPU.readPositions();
+      
+      let posSum = 0;
+      positions.forEach((pos, i) => {
+        posSum += Math.abs(pos.x) + Math.abs(pos.y) + Math.abs(pos.z);
+        if (graphData.value.nodes[i]) {
+          graphData.value.nodes[i].x = pos.x;
+          graphData.value.nodes[i].y = pos.y;
+          graphData.value.nodes[i].z = pos.z;
+        }
+      });
+      gpuDebugInfo.value.posSum = posSum.toFixed(1);
+      
+      ticked();
+      if (!stopped.value) runGPULoop();
+    } catch (error) {
+      console.error("GPU physics error:", error);
+      if (physicsGPU) {
+        physicsGPU = null;
+        physicsBackend.value = 'Worker (GPU fallback)';
+        initWorker();
+      }
+    }
+  });
+}
+
+function initWorker() {
+  if (!graphData.value) return;
+  
+  if (!worker.value) {
+    worker.value = new Worker(
+      new URL("../flower/simworker.js", import.meta.url),
+      { type: "module" }
+    );
+    
+    physicsBackend.value = 'Worker';
+    
+    worker.value.onmessage = (event) => {
+      const { type, nodes } = event.data;
+      if (type === "tick") {
+        nodes.forEach((workerNode) => {
+          const localNode = graphData.value.nodes.find(n => n.id === workerNode.id);
+          if (localNode) {
+            localNode.x = workerNode.x;
+            localNode.y = workerNode.y;
+            localNode.z = workerNode.z;
+          }
+        });
+        ticked();
+      } else if (type === "end") {
+        stopped.value = true;
+      }
+    };
+  }
+  
+  worker.value.postMessage({
+    type: "init",
+    data: {
+      nodes: graphData.value.nodes.map((n) => ({
+        id: n.id,
+        x: n.x,
+        y: n.y,
+        z: n.z,
+        fx: n.fx,
+        fy: n.fy,
+        fz: n.fz,
+        size: flower.value.cells.find((c) => c.id === n.id).metrics.size,
+      })),
+      links: graphData.value.links.map((l) => ({
+        source: l.source,
+        target: l.target,
+      })),
+    },
+  });
+}
+
+onMounted(async () => {
+  // Try GPU physics first
+  const gpuOk = await initGPU();
+  
   renderer = new THREE.WebGLRenderer({
     antialias: true,
     alpha: props.transparent,
@@ -72,56 +219,12 @@ onMounted(() => {
   const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
   scene.add(ambientLight);
 
-  worker.value = new Worker(
-    new URL("../flower/simworker.js", import.meta.url),
-    {
-      type: "module",
-    }
-  );
-
-  // Initialize simulation in worker
-  if (graphData.value) {
-    worker.value.postMessage({
-      type: "init",
-      data: {
-        nodes: graphData.value.nodes.map((n) => ({
-          id: n.id,
-          x: n.x,
-          y: n.y,
-          z: n.z,
-          fx: n.fx,
-          fy: n.fy,
-          fz: n.fz,
-          size: flower.value.cells.find((c) => c.id === n.id).metrics.size,
-        })),
-        links: graphData.value.links.map((l) => ({
-          source: l.source,
-          target: l.target,
-        })),
-      },
-    });
+  // Start physics backend
+  if (!gpuOk) {
+    initWorker();
+  } else {
+    runGPULoop();
   }
-
-  // Listen for updates from worker
-  worker.value.onmessage = (event) => {
-    const { type, nodes } = event.data;
-    if (type === "tick") {
-      // Update graphData nodes with worker-provided positions
-      nodes.forEach((workerNode) => {
-        const localNode = graphData.value.nodes.find(
-          (n) => n.id === workerNode.id
-        );
-        if (localNode) {
-          localNode.x = workerNode.x;
-          localNode.y = workerNode.y;
-          localNode.z = workerNode.z;
-        }
-      });
-      ticked(); // Update Three.js meshes
-    } else if (type === "end") {
-      stopped.value = true;
-    }
-  };
 
   createMesh();
   animate();
@@ -197,6 +300,26 @@ function grow() {
   flower.value.grow();
   graphData.value = flower.value.getGraphData();
   updateMesh();
+  
+  // Update GPU if active
+  if (physicsGPU && physicsBackend.value === 'GPU') {
+    const gpuNodes = graphData.value.nodes.map((n, i) => ({
+      x: n.x || 0,
+      y: n.y || 0,
+      z: n.z || 0,
+      index: i
+    }));
+    
+    const gpuLinks = graphData.value.links.map(l => ({
+      source: graphData.value.nodes.findIndex(n => n.id === l.source),
+      target: graphData.value.nodes.findIndex(n => n.id === l.target)
+    }));
+    
+    physicsGPU.init(gpuNodes, gpuLinks);
+    physicsGPU.alpha = 1.0;
+  }
+  
+  // Update worker if active
   if (worker.value) {
     worker.value.postMessage({
       type: "update",
