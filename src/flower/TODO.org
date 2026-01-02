@@ -257,3 +257,9 @@
     - Added check: if (sourceIdx == targetIdx) return;
     - d3 handles this gracefully via jiggle but GPU needs explicit check
     - This was causing mesh explosion
+
+*** User Notes
+    [2026-01-02 17:11] Self-loop fix doesn't change behavior - still explodes
+    - Need to check: are ALL links self-loops?
+    - Need to check: is link force even being applied?
+    - Need to compare force magnitudes GPU vs worker
