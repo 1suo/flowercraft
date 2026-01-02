@@ -376,3 +376,14 @@ GPU implementation NOW WORKS but mesh explodes/diverges:
     - 0.0 length means colocated nodes causing division by zero in link force
     - Fixed: clamp dist to minimum 0.001 to prevent NaN/Inf forces
     - Large deviations (17+) indicate link forces still not balancing charge forces properly
+
+*** Agent Notes
+    [2026-01-02 17:57] Removed incorrect velocity zeroing - velocities should persist across ticks
+    Files changed: src/flower/physicsGPU_octree.js
+    Notes:
+    - User reports edge lengths up to 30+ (target is 10.0) - link forces too weak
+    - Root cause: I was zeroing velocities at start of each tick
+    - This destroyed the velocity accumulated from previous frame
+    - d3-force lets velocities persist and decay naturally via velocityDecay
+    - Forces ADD to existing velocity (+=), decay handles reduction over time
+    - Removed velocity zeroing - now matches d3 behavior

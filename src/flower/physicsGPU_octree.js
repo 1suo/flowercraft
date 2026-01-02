@@ -480,10 +480,6 @@ export class PhysicsGPUOctree {
   async tick(iterations = 1) {
     this.tickCount++;
     
-    // Zero velocities before applying forces (forces accumulate within tick, not across ticks)
-    const zeroVelocities = new Float32Array(this.nodeCount * 4);
-    this.device.queue.writeBuffer(this.velocityBuffer, 0, zeroVelocities);
-    
     this.alpha += (0 - this.alpha) * this.alphaDecay;
     this.params[2] = this.alpha;
     this.device.queue.writeBuffer(this.paramsBuffer, 8, this.params, 2, 1);
