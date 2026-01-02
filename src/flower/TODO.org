@@ -58,3 +58,6 @@
     - Updated buffer serialization from 20 words (80 bytes) to 24 words (96 bytes).
     - Updated dummy leaf node creation to use correct size (96 bytes) and isLeaf offset (word 21 instead of 19).
     - This fix resolves the Invalid CommandBuffer error caused by GPU reading misaligned data.
+
+*** User Notes
+    [2026-01-02] Same error. Once again, check what's changed from 05ed7b1bc293a638605e7396db294b8af03a9864 and why. 
