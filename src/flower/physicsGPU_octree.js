@@ -44,11 +44,12 @@ export class PhysicsGPUOctree {
 
       @group(0) @binding(0) var<storage, read_write> positions: array<vec4f>;
       @group(0) @binding(1) var<storage, read_write> velocities: array<vec4f>;
-      @group(0) @binding(2) var<storage, read> edges: array<vec2u>;
-      @group(0) @binding(3) var<storage, read> edgeBias: array<f32>;
-      @group(0) @binding(4) var<storage, read> octreeNodes: array<OctreeNode>;
+      @group(0) @binding(2) var<storage, read> halfLinks: array<vec2f>; // neighborIdx, weight
+      @group(0) @binding(3) var<storage, read> nodeLinkOffsets: array<u32>;
+      @group(0) @binding(4) var<storage, read> nodeLinkCounts: array<u32>;
       @group(0) @binding(5) var<uniform> params: Params;
       @group(0) @binding(6) var<storage, read> fixedPositions: array<vec4f>;
+      @group(0) @binding(7) var<storage, read> octreeNodes: array<OctreeNode>;
 
       @compute @workgroup_size(64)
       fn applyChargeOctree(@builtin(global_invocation_id) id: vec3u) {
@@ -131,34 +132,36 @@ export class PhysicsGPUOctree {
 
       @compute @workgroup_size(64)
       fn applyLinks(@builtin(global_invocation_id) id: vec3u) {
-        let edgeIdx = id.x;
-        if (edgeIdx >= params.edgeCount) { return; }
+        let i = id.x;
+        if (i >= params.nodeCount) { return; }
         
-        let edge = edges[edgeIdx];
-        let sourceIdx = edge.x;
-        let targetIdx = edge.y;
+        let pos = positions[i].xyz;
+        let vel = velocities[i].xyz;
+        var force = vec3f(0.0);
         
-        // Skip self-loops (node connected to itself)
-        if (sourceIdx == targetIdx) { return; }
+        let start = nodeLinkOffsets[i];
+        let count = nodeLinkCounts[i];
         
-        let sourcePos = positions[sourceIdx].xyz;
-        let targetPos = positions[targetIdx].xyz;
-        let sourceVel = velocities[sourceIdx].xyz;
-        let targetVel = velocities[targetIdx].xyz;
-        
-        var delta = targetPos + targetVel - sourcePos - sourceVel;
-        if (length(delta) < 0.0001) {
-          delta.x += 0.00001;
+        for (var k = 0u; k < count; k++) {
+          let link = halfLinks[start + k];
+          let j = u32(link.x);
+          let weight = link.y;
+          
+          let otherPos = positions[j].xyz;
+          let otherVel = velocities[j].xyz;
+          
+          var delta = (otherPos + otherVel) - (pos + vel);
+          var dist = length(delta);
+          if (dist < 0.0001) {
+            delta.x += 0.00001;
+            dist = length(delta);
+          }
+          
+          let l = (dist - params.linkDistance) / dist * params.alpha * params.linkStrength;
+          force += delta * l * weight;
         }
         
-        let dist = max(length(delta), 0.001); // Prevent division by zero
-        let l = (dist - params.linkDistance) / dist * params.alpha * params.linkStrength;
-        let force = delta * l;
-        
-        let bias = edgeBias[edgeIdx];
-        
-        velocities[targetIdx] -= vec4f(force * bias, 0.0);
-        velocities[sourceIdx] += vec4f(force * (1.0 - bias), 0.0);
+        velocities[i] += vec4f(force, 0.0);
       }
 
       @compute @workgroup_size(64)
@@ -194,6 +197,7 @@ export class PhysicsGPUOctree {
         { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
         { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 7, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
       ],
     });
 
@@ -279,30 +283,58 @@ export class PhysicsGPUOctree {
     new Float32Array(this.velocityBuffer.getMappedRange()).set(velocities);
     this.velocityBuffer.unmap();
 
-    const edges = new Uint32Array(links.length * 2);
-    const edgeBias = new Float32Array(links.length);
-    
-    for (let i = 0; i < links.length; i++) {
-      edges[i * 2] = links[i].source;
-      edges[i * 2 + 1] = links[i].target;
-      edgeBias[i] = this.linkBias[i];
+    // Prepare node-based links
+    const nodeLinkOffsets = new Uint32Array(this.nodeCount);
+    let currentOffset = 0;
+    for (let i = 0; i < this.nodeCount; i++) {
+      nodeLinkOffsets[i] = currentOffset;
+      currentOffset += count[i];
     }
+    
+    const halfLinks = new ArrayBuffer(Math.max(currentOffset * 8, 8));
+    const hlF32 = new Float32Array(halfLinks);
+    
+    const currentCounts = new Uint32Array(this.nodeCount);
+    links.forEach((link, i) => {
+      const bias = this.linkBias[i];
+      
+      // Source
+      const sIdx = (nodeLinkOffsets[link.source] + currentCounts[link.source]) * 2;
+      hlF32[sIdx] = link.target;
+      hlF32[sIdx + 1] = 1.0 - bias;
+      currentCounts[link.source]++;
+      
+      // Target
+      const tIdx = (nodeLinkOffsets[link.target] + currentCounts[link.target]) * 2;
+      hlF32[tIdx] = link.source;
+      hlF32[tIdx + 1] = bias;
+      currentCounts[link.target]++;
+    });
 
-    this.edgeBuffer = this.device.createBuffer({
-      size: edges.byteLength,
+    this.halfLinkBuffer = this.device.createBuffer({
+      size: halfLinks.byteLength,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       mappedAtCreation: true,
     });
-    new Uint32Array(this.edgeBuffer.getMappedRange()).set(edges);
-    this.edgeBuffer.unmap();
+    new Uint8Array(this.halfLinkBuffer.getMappedRange()).set(new Uint8Array(halfLinks));
+    this.halfLinkBuffer.unmap();
 
-    this.edgeBiasBuffer = this.device.createBuffer({
-      size: edgeBias.byteLength,
+    this.nodeLinkOffsetBuffer = this.device.createBuffer({
+      size: Math.max(nodeLinkOffsets.byteLength, 4),
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       mappedAtCreation: true,
     });
-    new Float32Array(this.edgeBiasBuffer.getMappedRange()).set(edgeBias);
-    this.edgeBiasBuffer.unmap();
+    new Uint32Array(this.nodeLinkOffsetBuffer.getMappedRange()).set(nodeLinkOffsets);
+    this.nodeLinkOffsetBuffer.unmap();
+
+    const nodeLinkCounts = new Uint32Array(count);
+    this.nodeLinkCountBuffer = this.device.createBuffer({
+      size: Math.max(nodeLinkCounts.byteLength, 4),
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      mappedAtCreation: true,
+    });
+    new Uint32Array(this.nodeLinkCountBuffer.getMappedRange()).set(nodeLinkCounts);
+    this.nodeLinkCountBuffer.unmap();
 
     // Create mixed-type params buffer
     // 0: nodeCount (u32)
@@ -487,11 +519,12 @@ export class PhysicsGPUOctree {
       entries: [
         { binding: 0, resource: { buffer: this.positionBuffer } },
         { binding: 1, resource: { buffer: this.velocityBuffer } },
-        { binding: 2, resource: { buffer: this.edgeBuffer } },
-        { binding: 3, resource: { buffer: this.edgeBiasBuffer } },
-        { binding: 4, resource: { buffer: this.octreeBuffer } },
+        { binding: 2, resource: { buffer: this.halfLinkBuffer } },
+        { binding: 3, resource: { buffer: this.nodeLinkOffsetBuffer } },
+        { binding: 4, resource: { buffer: this.nodeLinkCountBuffer } },
         { binding: 5, resource: { buffer: this.paramsBuffer } },
         { binding: 6, resource: { buffer: this.fixedPositionBuffer } },
+        { binding: 7, resource: { buffer: this.octreeBuffer } },
       ],
     });
   }
