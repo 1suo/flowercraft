@@ -49,18 +49,31 @@ This directory contains the core domain logic for the Flowercraft simulation. It
 - Nodes represent physical locations (occupied by Cells).
 - Edges represent physical connections (neighboring cells).
 
-## Physics Subsystem (`simworker.js`)
-**Role:** Structural Simulation.
-- **Engine:** Custom **Extended Position Based Dynamics (XPBD)** solver.
-- **Architecture:** 
-  - Runs in a Web Worker to keep the UI thread free.
-  - Operates on flat `Float32Array` buffers for maximum cache locality (Zero GC).
-- **Key Algorithms:**
-  - **Spatial Hash Grid:** $O(1)$ neighbor search for collision detection (replacing $O(N^2)$).
-  - **Distance Constraints:** Enforces edge lengths for structural rigidity (stems).
-  - **Expansion Force:** A dynamic "centrifugal" force that unwraps the mesh, preventing collapsed "blobs".
-  - **Phototropism:** Global upward force mimicking plant growth toward light.
-- **Performance:** optimized for 10k+ nodes.
+## Physics Subsystem
+
+### CPU Simulation (`simworker.js`)
+**Role:** Structural Simulation (Reference Implementation).
+- **Engine:** `d3-force-3d` (Force-Directed Graph).
+- **Architecture:** Runs in a Web Worker to keep the UI thread free.
+- **Forces:**
+  - **Charge (Many-Body):** Repulsion with max distance (Barnes-Hut approximation).
+  - **Link:** Spring forces maintaining edge lengths.
+  - **Gravity:** Optional vertical force (currently 0).
+
+### GPU Simulation (`physicsGPU_octree.js`)
+**Role:** High-Performance Structural Simulation.
+- **Engine:** Custom WebGPU Compute Shaders.
+- **Architecture:**
+  - Massively parallel compute shaders.
+  - CPU-side Octree generation (`d3-octree`) uploaded to GPU buffers.
+- **Logic:**
+  - Replicates `d3-force-3d` logic and parameters for parity.
+  - **Kernels:** `applyChargeOctree` (Repulsion), `applyLinks` (Springs), `integrate` (Velocity/Position update).
+- **Key Implementation Details:**
+  - `rebuildOctree` recreates the `octreeBuffer` every tick to match the new particle positions.
+  - `createBindGroup` must be called immediately after `rebuildOctree` to bind the new buffer to the compute pipeline.
+  - **Uniform Buffers:** The `params` buffer is padded to 48 bytes (12 floats) to satisfy the WebGPU requirement that uniform buffer bindings be a multiple of 16 bytes.
+  - **Storage Buffers:** `OctreeNode` structure is tightly packed (80 bytes, 20 floats). Ensure JS buffer allocation matches this stride to avoid data corruption.
 
 ## Data Flow
 1. **Initialization:** `Flower` created with `Genotype`. Root `Cell` initialized.
