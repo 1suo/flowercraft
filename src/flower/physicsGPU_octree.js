@@ -32,11 +32,12 @@ export class PhysicsGPUOctree {
         y: f32,
         z: f32,
         value: f32,
-        x0: f32, y0: f32, z0: f32,
-        x1: f32, y1: f32, z1: f32,
+        x0: f32, y0: f32, z0: f32, pad0: f32,
+        x1: f32, y1: f32, z1: f32, pad1: f32,
         childIndices: array<i32, 8>,
         dataIndex: i32,
         isLeaf: u32,
+        pad2: u32, pad3: u32,
       }
 
       @group(0) @binding(0) var<storage, read_write> positions: array<vec4f>;
@@ -479,7 +480,7 @@ export class PhysicsGPUOctree {
     if (flatTree.length === 0) {
       if (this.octreeBuffer) this.octreeBuffer.destroy();
       this.octreeBuffer = this.device.createBuffer({
-        size: 80,
+        size: 96,
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
         mappedAtCreation: true,
       });
@@ -487,7 +488,7 @@ export class PhysicsGPUOctree {
       const buffer = this.octreeBuffer.getMappedRange();
       new Uint8Array(buffer).fill(0);
       const u32 = new Uint32Array(buffer);
-      u32[19] = 1; // isLeaf = 1 (prevents infinite loop 0->0)
+      u32[21] = 1; // isLeaf = 1 at correct offset (prevents infinite loop 0->0)
       
       this.octreeBuffer.unmap();
       return;
@@ -522,15 +523,15 @@ export class PhysicsGPUOctree {
       }
     }
     
-    // Serialize to Mixed-Type Buffer (80 bytes per node)
-    const buffer = new ArrayBuffer(flatTree.length * 80);
+    // Serialize to Mixed-Type Buffer (96 bytes per node with WGSL alignment)
+    const buffer = new ArrayBuffer(flatTree.length * 96);
     const f32 = new Float32Array(buffer);
     const i32 = new Int32Array(buffer);
     const u32 = new Uint32Array(buffer);
     
     for (let i = 0; i < flatTree.length; i++) {
       const node = flatTree[i];
-      const base = i * 20; // 20 words per node
+      const base = i * 24; // 24 words per node (96 bytes)
       
       f32[base + 0] = node.x;
       f32[base + 1] = node.y;
@@ -539,21 +540,25 @@ export class PhysicsGPUOctree {
       f32[base + 4] = node.x0;
       f32[base + 5] = node.y0;
       f32[base + 6] = node.z0;
-      f32[base + 7] = node.x1;
-      f32[base + 8] = node.y1;
-      f32[base + 9] = node.z1;
+      f32[base + 7] = 0; // pad0
+      f32[base + 8] = node.x1;
+      f32[base + 9] = node.y1;
+      f32[base + 10] = node.z1;
+      f32[base + 11] = 0; // pad1
       
       for (let j = 0; j < 8; j++) {
-        i32[base + 10 + j] = node.childIndices[j];
+        i32[base + 12 + j] = node.childIndices[j];
       }
       
-      i32[base + 18] = node.dataIndex;
-      u32[base + 19] = node.isLeaf;
+      i32[base + 20] = node.dataIndex;
+      u32[base + 21] = node.isLeaf;
+      u32[base + 22] = 0; // pad2
+      u32[base + 23] = 0; // pad3
     }
     
     if (this.octreeBuffer) this.octreeBuffer.destroy();
     this.octreeBuffer = this.device.createBuffer({
-      size: Math.max(buffer.byteLength, 80),
+      size: Math.max(buffer.byteLength, 96),
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       mappedAtCreation: true,
     });
