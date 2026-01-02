@@ -394,6 +394,15 @@ function grow() {
       target: graphData.value.nodes.findIndex(n => n.id === l.target)
     }));
     
+    // Debug: log first 5 links
+    if (graphData.value.links.length > 0) {
+      console.log('[GPU] First link:', {
+        original: graphData.value.links[0],
+        mapped: gpuLinks[0],
+        nodeCount: gpuNodes.length
+      });
+    }
+    
     physicsGPU.init(gpuNodes, gpuLinks);
     physicsGPU.alpha = 1.0;
   }
