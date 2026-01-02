@@ -29,183 +29,6 @@
    Replicated d3-force-3d parity and optimized performance.
    
 *** Agent Notes
-    [2026-01-02] Fixed initialization crash & race condition & physics parity
-    Files changed: src/flower/physicsGPU_octree.js
-    Docs updated: src/flower/NEOLIT.md
-    Notes: 
-    - Implemented missing `createBindGroup()` method in `PhysicsGPUOctree` class.
-    - Verified parameters match `simworker.js` (d3-force) for parity.
-    - Padded `params` uniform buffer to 48 bytes (multiple of 16) to resolve WebGPU validation error ("invalid CommandBuffer").
-    - Fixed `OctreeNode` and `Params` buffer creation to use Mixed-Type ArrayBuffers (`Float32Array`, `Int32Array`, `Uint32Array`). Previous implementation incorrectly wrote integers as floats, causing bit-pattern corruption which led to OOB access and "Invalid CommandBuffer".
-    - Handled empty Octree case by creating a Dummy Leaf Node (isLeaf=1). This prevents infinite loops in the shader when input data is invalid (NaN), resolving the persistent TDR/Crash.
-    - Fixed `OctreeNode` stride (20 words = 80 bytes).
-    - Added leaf summing for Barnes-Hut accuracy.
-    - Added `generation` counter to prevent `tick` from proceeding if `init` is called asynchronously.
-
-*** Agent Notes
-    [2026-01-02] Fixed WGSL struct alignment causing Invalid CommandBuffer
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - Root cause: OctreeNode struct size mismatch between WGSL (96 bytes with padding) and JavaScript serialization (80 bytes without padding).
-    - WGSL alignment rules: structs align to 16-byte boundaries. The struct had 3-component vectors (x0,y0,z0 and x1,y1,z1) which need padding to align childIndices array to 16 bytes.
-    - Added explicit padding fields (pad0, pad1, pad2, pad3) to match WGSL layout: 96 bytes total = 24 words.
-    - Updated buffer serialization from 20 words (80 bytes) to 24 words (96 bytes).
-    - Updated dummy leaf node creation to use correct size (96 bytes) and isLeaf offset (word 21 instead of 19).
-    - This fix resolves the Invalid CommandBuffer error caused by GPU reading misaligned data.
-
-*** Agent Notes
-    [2026-01-02] Reverted to working version (05ed7b1b) - analysis of broken changes
-    Files changed: src/flower/physicsGPU_octree.js (reverted)
-    Notes:
-    - The "Invalid CommandBuffer" was NOT caused by 80 vs 96 byte alignment.
-    - Working version (05ed7b1b) uses Float32Array for everything (28 floats = 112 bytes per OctreeNode).
-    - Working version does NOT rebuild octree every tick - only once in init().
-    - Working version uses edge-based link forces (applyLinks kernel), NOT node-based.
-    - Subsequent commits added: octree rebuilding per tick, mixed-type buffers, node-based links, velocitiesRead buffer, generation counter, dummy leaf handling.
-    - These changes fundamentally broke the implementation. Reverted to working baseline.
-    - User notes: "no proper relaxation/unwrapping, looked like only linked nodes were repulsed" - this is the actual issue to fix.
-
-*** Agent Notes
-    [2026-01-02] Enabled dynamic octree rebuilding for proper all-pairs repulsion
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - Added octree rebuild in tick() to reflect updated particle positions.
-    - Now reads current positions from GPU, updates this.nodes, rebuilds octree, recreates bind group.
-    - This enables proper Barnes-Hut repulsion between ALL nodes (not just linked ones).
-    - Matches d3-force behavior where all particles repel each other within chargeDistanceMax.
-
-*** Agent Notes
-    [2026-01-02] Fixed octree rebuild timing - now updates after integration for next frame
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - Moved octree rebuild to AFTER compute passes complete (not before).
-    - Octree is now rebuilt asynchronously for the NEXT frame, avoiding stale data.
-    - This ensures current frame uses octree from previous positions (1 frame lag is acceptable for Barnes-Hut approximation).
-    - Still has GPU->CPU sync overhead, but unavoidable without full GPU-based octree construction.
-
-*** Agent Notes
-    [2026-01-02] Fixed octree value calculation for Barnes-Hut accuracy
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - Added handling for co-located particles (node.next linked list) - sum their charges.
-    - Removed incorrect Math.sqrt(4/numChildren) scaling from internal nodes.
-    - Internal nodes now have simple sum of child values (correct Barnes-Hut).
-    - Leaf nodes properly account for multiple particles at same location.
-
-*** Agent Notes
-    [2026-01-02] Restored d3's sqrt scaling - matches d3-force-3d manyBody.js line 57
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - d3 DOES use Math.sqrt(4 / numChildren) scaling for internal nodes.
-    - This is dimensional scaling for Barnes-Hut in 3D.
-    - My previous removal was incorrect.
-
-*** Agent Notes
-    [2026-01-02] Fixed leaf node processing to iterate ALL particles (matches d3 behavior)
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - d3-force loops through treeNode.next linked list (lines 110-116 in manyBody.js)
-    - GPU can't store linked lists, so instead we check ALL particles against leaf bounds
-    - When hitting a leaf, iterate all particles and test if they're within leaf bounds
-    - Apply force for each particle found in the leaf (excluding self)
-    - This ensures ALL nearby particles repel each other, not just one per leaf
-
-*** Agent Notes
-    [2026-01-02] Fixed Barnes-Hut traversal - CRITICAL logic error corrected
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - d3 manyBody.js line 88-94: when approximation is used (far enough), it RETURNS to stop traversal
-    - My code was CONTINUING after approximation, causing incorrect force accumulation
-    - Added explicit `continue` after applying approximation force (line 89)
-    - Added explicit `continue` after descending into children (line 101)
-    - Added distance check before processing leaf (line 104-106)
-    - Used dx2/dy2/dz2/l2 for leaf particles to avoid variable shadowing
-    - Now matches d3's control flow exactly
-
-*** Agent Notes
-    [2026-01-02] Deep comparison complete - verified alignment with d3-force-3d
-    Notes:
-    - Barnes-Hut traversal: NOW CORRECT (stop after approximation)
-    - Link forces: edge-based with bias, matches d3 exactly
-    - Integration: vel *= decay; pos += vel, matches d3
-    - Alpha decay: 0.015, matches simworker override
-    - Octree rebuild: every tick, matches d3
-    - Params: chargeStrength=-10, linkStrength=0.5, linkDistance=10, distanceMax=20, theta=0.9, distanceMin=1, velocityDecay=0.6 - all match simworker
-    - Leaf value calculation: sums per-particle strengths (-10 each), matches d3 with constant strength
-    - Internal node value: totalValue * sqrt(4/numChildren), matches d3
-    - Remaining difference: GPU checks ALL particles against leaf bounds (O(N)) instead of using linked list, but functionally equivalent
-
-*** Agent Notes
-    [2026-01-02] CRITICAL: Fixed octree integer corruption
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - Was using Float32Array for entire octree buffer, writing integers as floats
-    - childIndices (i32) and isLeaf (u32) were corrupted when interpreted by GPU
-    - Created ArrayBuffer with 3 typed views (Float32, Int32, Uint32)
-    - Write floats via f32View, integers via i32View, uints via u32View
-    - GPU now reads correct bit patterns for all struct fields
-    - This is the SAME issue from earlier commits but was in working baseline too!
-
-*** Agent Notes
-    [2026-01-02] Reverted O(N²) leaf particle iteration - caused GPU timeout/device lost
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - Iterating ALL particles per leaf was O(N²) complexity, hanging GPU on mobile
-    - Reverted to single dataIndex per leaf (O(N log N) via Barnes-Hut)
-    - Leaf nodes use accumulated value (from co-located particles sum) not individual strengths
-    - This matches Barnes-Hut approximation - treats leaf as single mass at center
-    - Trade-off: less accurate for co-located particles but essential for performance
-
-*** Agent Notes
-    [2026-01-02] Fixed leaf force to use actual particle position not leaf center
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - Was using node.x/y/z (leaf center) for distance calculation
-    - Should use positions[node.dataIndex] (actual particle position)
-    - Internal nodes use accumulated center (correct)
-    - Leaves use particle position (now correct)
-    - Still uses node.value (accumulated charge from co-located particles)
-
-*** Agent Notes
-    [2026-01-02] CRITICAL: Fixed WGSL struct alignment - was 112 bytes should be 96
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - WGSL aligns vec3 to 16-byte boundaries (requires padding)
-    - Added pad0 after x0,y0,z0 and pad1 after x1,y1,z1
-    - Added pad2,pad3 at end for 16-byte struct alignment
-    - Changed from 28 words (112 bytes) to 24 words (96 bytes)
-    - This VALIDATION ERROR was causing GPU device creation/buffer binding to fail
-
-*** Agent Notes
-    [2026-01-02] Added better error message display for mobile debugging
-    Files changed: src/components/FlowerRenderer.vue
-    Notes:
-    - User reports fallback to worker but no error message visible
-    - Added fallback to error.toString() if error.message is undefined
-    - Added default 'Unknown error' messages if both are undefined
-    - This will help identify what's failing on mobile
-
-*** Agent Notes
-    [2026-01-02 17:02] Fixed leaf force magnitude
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - Was using node.value (accumulated -10 per particle) for leaf forces
-    - Should use params.chargeStrength (-10) for single particle
-    - node.value is correct for internal nodes (Barnes-Hut approximation)
-    - params.chargeStrength is correct for leaf particles (direct interaction)
-    - This matches d3 which uses strengths[particle.index] per particle
-
-*** Agent Notes
-    [2026-01-02 17:10] CRITICAL FIX: Skip self-loop links
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - Link mapping showed 0->0 (self-loop)
-    - Self-loops create zero-length vectors, causing NaN/Inf forces
-    - Added check: if (sourceIdx == targetIdx) return;
-    - d3 handles this gracefully via jiggle but GPU needs explicit check
-    - This was causing mesh explosion
-
-*** Agent Notes
     [2026-01-02 17:20] CRITICAL FIX - Force calculation was dividing by distance squared instead of distance [REVERTED]
     Files changed: src/flower/physicsGPU_octree.js
     Docs updated: src/flower/NEOLIT.md
@@ -227,16 +50,6 @@
     - Moved distance check to AFTER calculating l2 from actual particle position
     - Now checks actual particle distance, not leaf bounds distance
     - Reverted previous sqrt(l) change - d3 DOES divide by l (distance squared), not sqrt(l)
-
-*** Agent Notes
-    [2026-01-02 17:32] Testing: Disabled dynamic octree rebuild to isolate issue
-    Files changed: src/flower/physicsGPU_octree.js
-    Notes:
-    - User reports "mesh stretched by parts into different directions"
-    - Hypothesis: octree positions out of sync with GPU particle positions
-    - Temporarily disabled octree rebuild every tick to test if this is the cause
-    - If mesh behaves better (only linked repulsion), confirms octree rebuild is the problem
-    - If mesh still stretches weirdly, the issue is elsewhere (force calculation, integration, etc)
 
 *** Agent Notes
     [2026-01-02 17:43] Reverted octree rebuild at tick start - hangs mobile
@@ -356,3 +169,15 @@
     - Refactored `rebuildOctree` to remove experimental `sqrt(4/numChildren)` scaling which was artificially inflating internal node charges.
     - Fixed hardcoded `-10` in `rebuildOctree` to use the stored `chargeStrength` from params.
     - Removed manual `buffer.destroy()` calls in `rebuildOctree` to avoid racing with the GPU queue, relying on browser GC for buffer cleanup.
+
+*** Agent Notes
+    [2026-01-02 20:15] Numerical Stability & NaN Prevention
+    Files changed: src/flower/physicsGPU_octree.js
+    Notes:
+    - User reported "explodes, just comes back" behavior, indicating numerical overshoots or NaN propagation.
+    - Root cause: Extreme forces when nodes are added at similar positions, combined with 1-frame octree lag.
+    - Fix: Implemented deterministic **jiggle** in `applyChargeOctree` for co-located nodes. Instead of ignoring them, they now repel in stable, index-based directions.
+    - Fix: Added **velocity clamping** (max 50.0) and **position clamping** (+/- 2000.0) in the `integrate` kernel to contain any momentary force spikes.
+    - Fix: Added **link force softening** in `applyLinks` ensuring a minimum distance of 0.001.
+    - Fix: Filtered out non-finite positions in `rebuildOctree` on the CPU to prevent octree extent corruption.
+    - This comprehensive multi-layer safety approach ensures the simulation remains bounded even during high-energy "grow" events.

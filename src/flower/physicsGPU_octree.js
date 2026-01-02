@@ -71,17 +71,24 @@ export class PhysicsGPUOctree {
           
           if (node.value == 0.0) { continue; }
           
-          let dx = node.x - pos.x;
-          let dy = node.y - pos.y;
-          let dz = node.z - pos.z;
+          var dx = node.x - pos.x;
+          var dy = node.y - pos.y;
+          var dz = node.z - pos.z;
           var l = dx*dx + dy*dy + dz*dz;
+          
+          // Jiggle for co-located or near co-located nodes
+          if (l < 0.000001) {
+            let combinedIdx = i + u32(abs(node.dataIndex));
+            dx = 0.01 * (f32(combinedIdx % 3u) - 1.0);
+            dy = 0.01 * (f32((combinedIdx + 1u) % 3u) - 1.0);
+            dz = 0.01 * (f32((combinedIdx + 2u) % 3u) - 1.0);
+            l = dx*dx + dy*dy + dz*dz;
+          }
           
           let w = node.x1 - node.x0;
           
           if (w * w / params.theta2 < l) {
             if (l < params.chargeDistanceMax * params.chargeDistanceMax) {
-              if (l < 0.000001) { continue; } // Avoid division by zero/near-zero
-              
               var fl = l;
               if (fl < params.distanceMin2) {
                 fl = sqrt(params.distanceMin2 * fl);
@@ -106,8 +113,6 @@ export class PhysicsGPUOctree {
             }
             
             if (val != 0.0) {
-              if (l < 0.000001) { continue; } // Avoid division by zero/near-zero
-              
               var fl = l;
               if (fl < params.distanceMin2) {
                 fl = sqrt(params.distanceMin2 * fl);
@@ -144,8 +149,8 @@ export class PhysicsGPUOctree {
           
           var delta = (otherPos + otherVel) - (pos + vel);
           var dist = length(delta);
-          if (dist < 0.0001) {
-            delta.x += 0.00001;
+          if (dist < 0.001) {
+            delta.x += 0.001;
             dist = length(delta);
           }
           
@@ -172,8 +177,19 @@ export class PhysicsGPUOctree {
           // Normal integration
           var vel = velocities[i];
           vel *= params.velocityDecay;
+          
+          // Clamp velocity to prevent explosion
+          let maxVel = 50.0; 
+          let vMag = length(vel);
+          if (vMag > maxVel) {
+            vel = vel * (maxVel / vMag);
+          }
+          
           velocities[i] = vel;
           positions[i] += vel;
+          
+          // Clamp position to stay within a sane range
+          positions[i] = clamp(positions[i], vec4f(-2000.0), vec4f(2000.0));
         }
       }
     `;
@@ -370,7 +386,8 @@ export class PhysicsGPUOctree {
   }
 
   rebuildOctree() {
-    const tree = octree(this.nodes, d => d.x, d => d.y, d => d.z);
+    const validNodes = this.nodes.filter(n => isFinite(n.x) && isFinite(n.y) && isFinite(n.z));
+    const tree = octree(validNodes, d => d.x, d => d.y, d => d.z);
     
     const flatTree = [];
     const nodeMap = new Map();
@@ -438,6 +455,15 @@ export class PhysicsGPUOctree {
       this.octreeNodeCount = flatTree.length;
     } else {
       this.octreeNodeCount = 0;
+    }
+
+    if (flatTree.length === 0) {
+      flatTree.push({
+        x: 0, y: 0, z: 0, value: 0,
+        x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0,
+        childIndices: new Array(8).fill(-1),
+        dataIndex: -1, isLeaf: 1
+      });
     }
     
     for (let i = flatTree.length - 1; i >= 0; i--) {
