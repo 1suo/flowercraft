@@ -263,3 +263,10 @@
     - Need to check: are ALL links self-loops?
     - Need to check: is link force even being applied?
     - Need to compare force magnitudes GPU vs worker
+
+*** User Notes
+    [2026-01-02 17:12] Links: 49/50 valid - NOT the issue
+    - 49 valid links, 1 self-loop
+    - Links are correct but mesh still explodes
+    - Must be force balance issue
+    - Repulsion too strong OR attraction too weak
