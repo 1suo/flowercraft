@@ -38,6 +38,7 @@
     - Verified parameters match `simworker.js` (d3-force) for parity.
     - Padded `params` uniform buffer to 48 bytes (multiple of 16) to resolve WebGPU validation error ("invalid CommandBuffer").
     - Fixed `OctreeNode` and `Params` buffer creation to use Mixed-Type ArrayBuffers (`Float32Array`, `Int32Array`, `Uint32Array`). Previous implementation incorrectly wrote integers as floats, causing bit-pattern corruption which led to OOB access and "Invalid CommandBuffer".
+    - Handled empty Octree case by creating a Dummy Leaf Node (isLeaf=1). This prevents infinite loops in the shader when input data is invalid (NaN), resolving the persistent TDR/Crash.
     - Fixed `OctreeNode` stride (20 words = 80 bytes).
     - Added leaf summing for Barnes-Hut accuracy.
     - Added `generation` counter to prevent `tick` from proceeding if `init` is called asynchronously.
