@@ -30,17 +30,15 @@
    Currently: error this.createBindGroup is not a function
 
 *** Agent Notes
-    [2026-01-02] Fixed initialization crash & race condition
+    [2026-01-02] Fixed initialization crash & race condition & physics parity
     Files changed: src/flower/physicsGPU_octree.js
     Docs updated: src/flower/NEOLIT.md
     Notes: 
     - Implemented missing `createBindGroup()` method in `PhysicsGPUOctree` class.
     - Verified parameters match `simworker.js` (d3-force) for parity.
-    - The `octreeBuffer` is recreated every tick, necessitating the bind group update.
-    - Added `generation` counter to prevent `tick` from proceeding if `init` is called (race condition).
-    - Added check for zero nodes in `readPositions` to prevent invalid buffer creation/copy.
     - Padded `params` uniform buffer to 48 bytes (multiple of 16) to resolve WebGPU validation error ("invalid CommandBuffer").
-    - Fixed `OctreeNode` buffer stride mismatch (was allocating 28 floats/node, shader expects 20 floats/node). This caused garbage data reads and OOB access via invalid child indices, leading to "invalid CommandBuffer".
+    - Fixed `OctreeNode` buffer stride mismatch (20 floats/node) and added leaf summing for Barnes-Hut accuracy.
+    - Added `generation` counter to prevent `tick` from proceeding if `init` is called asynchronously.
 
 *** User Notes
     [2026-01-02] Awful, nothing works, same error.

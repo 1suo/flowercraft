@@ -73,7 +73,8 @@ This directory contains the core domain logic for the Flowercraft simulation. It
   - `rebuildOctree` recreates the `octreeBuffer` every tick to match the new particle positions.
   - `createBindGroup` must be called immediately after `rebuildOctree` to bind the new buffer to the compute pipeline.
   - **Uniform Buffers:** The `params` buffer is padded to 48 bytes (12 floats) to satisfy the WebGPU requirement that uniform buffer bindings be a multiple of 16 bytes.
-  - **Storage Buffers:** `OctreeNode` structure is tightly packed (80 bytes, 20 floats). Ensure JS buffer allocation matches this stride to avoid data corruption.
+  - **Storage Buffers:** `OctreeNode` structure is tightly packed (80 bytes, 20 floats). Javascript buffer allocation must match this stride exactly.
+  - **Barnes-Hut:** Octree nodes sum the values of all contained particles (including linked-list leaves for co-located points) to calculate center-of-mass repulsion correctly.
 
 ## Data Flow
 1. **Initialization:** `Flower` created with `Genotype`. Root `Cell` initialized.
