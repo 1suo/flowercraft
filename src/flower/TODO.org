@@ -270,3 +270,19 @@
     - Links are correct but mesh still explodes
     - Must be force balance issue
     - Repulsion too strong OR attraction too weak
+
+*** Agent Notes
+    [2026-01-02 17:14] Hypothesis: Unbalanced forces causing divergence
+    - All particles repel each other (charge force)
+    - Only LINKED particles attract (link force)
+    - Unlinked or weakly-linked particles escape
+    - Need to verify: does simworker have same behavior with same data?
+    - OR: Are force magnitudes 10x too strong due to calculation error?
+
+*** User Notes
+    [2026-01-02 17:14] Worker works perfectly with same data - GPU explodes
+    - SAME graph topology
+    - SAME parameters
+    - Worker: stable relaxation
+    - GPU: mesh explodes
+    - Must be GPU implementation bug in force calculation

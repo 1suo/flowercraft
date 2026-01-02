@@ -304,7 +304,7 @@ export class PhysicsGPUOctree {
       0.6,                // 3 velocityDecay (d3 default)
       0.5,                // 4 linkStrength
       10,                 // 5 linkDistance
-      -10,                // 6 chargeStrength
+      -1,                 // 6 chargeStrength (REDUCED FOR TESTING)
       20,                 // 7 chargeDistanceMax
       0.81,               // 8 theta2
       1.0,                // 9 distanceMin2

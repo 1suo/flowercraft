@@ -28,6 +28,7 @@
         <div>Alpha: {{ gpuDebugInfo.alpha.toFixed(3) }}</div>
         <div>PosSum: {{ gpuDebugInfo.posSum }}</div>
         <div v-if="gpuDebugInfo.linkCheck">Links: {{ gpuDebugInfo.linkCheck }}</div>
+        <div v-if="gpuDebugInfo.velMag">VelMag: {{ gpuDebugInfo.velMag }}</div>
       </div>
     </div>
   </div>
@@ -64,7 +65,7 @@ const graphData = ref(null);
 const stopped = ref();
 const worker = ref(null);
 const physicsBackend = ref(null);
-const gpuDebugInfo = ref({ octreeNodes: 0, tickCount: 0, alpha: 1.0, posSum: 0, linkCheck: null });
+const gpuDebugInfo = ref({ octreeNodes: 0, tickCount: 0, alpha: 1.0, posSum: 0, linkCheck: null, velMag: 0 });
 const gpuError = ref(null);
 
 let scene, camera, controls, renderer, mesh, graph;
