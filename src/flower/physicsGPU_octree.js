@@ -304,26 +304,34 @@ export class PhysicsGPUOctree {
     new Float32Array(this.edgeBiasBuffer.getMappedRange()).set(edgeBias);
     this.edgeBiasBuffer.unmap();
 
-    const params = new Float32Array([
-      this.nodeCount,     // 0
-      this.edgeCount,     // 1
-      this.alpha,         // 2
-      0.6,                // 3 velocityDecay
-      0.5,                // 4 linkStrength
-      10,                 // 5 linkDistance
-      -10,                // 6 chargeStrength
-      20,                 // 7 chargeDistanceMax
-      0.81,               // 8 theta2
-      1.0,                // 9 distanceMin2
-      0, 0                // padding to 12 floats (48 bytes)
-    ]);
+    // Create mixed-type params buffer
+    // 0: nodeCount (u32)
+    // 1: edgeCount (u32)
+    // 2-9: floats
+    // 10-11: pads (u32)
+    const paramsBuffer = new ArrayBuffer(48);
+    const paramsF32 = new Float32Array(paramsBuffer);
+    const paramsU32 = new Uint32Array(paramsBuffer);
+
+    paramsU32[0] = this.nodeCount;
+    paramsU32[1] = this.edgeCount;
+    paramsF32[2] = this.alpha;
+    paramsF32[3] = 0.6;  // velocityDecay
+    paramsF32[4] = 0.5;  // linkStrength
+    paramsF32[5] = 10;   // linkDistance
+    paramsF32[6] = -10;  // chargeStrength
+    paramsF32[7] = 20;   // chargeDistanceMax
+    paramsF32[8] = 0.81; // theta2
+    paramsF32[9] = 1.0;  // distanceMin2
+    paramsU32[10] = 0;   // pad0
+    paramsU32[11] = 0;   // pad1
 
     this.paramsBuffer = this.device.createBuffer({
       size: 48,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       mappedAtCreation: true,
     });
-    new Float32Array(this.paramsBuffer.getMappedRange()).set(params);
+    new Uint8Array(this.paramsBuffer.getMappedRange()).set(new Uint8Array(paramsBuffer));
     this.paramsBuffer.unmap();
 
     this.stagingBuffer = this.device.createBuffer({
@@ -331,7 +339,7 @@ export class PhysicsGPUOctree {
       usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
     });
 
-    this.params = params;
+    this.paramsF32 = paramsF32; // Store reference to update alpha later
     this.createBindGroup();
   }
 
@@ -492,8 +500,8 @@ export class PhysicsGPUOctree {
     this.tickCount++;
     
     this.alpha += (0 - this.alpha) * this.alphaDecay;
-    this.params[2] = this.alpha;
-    this.device.queue.writeBuffer(this.paramsBuffer, 8, this.params, 2, 1);
+    this.paramsF32[2] = this.alpha;
+    this.device.queue.writeBuffer(this.paramsBuffer, 8, this.paramsF32, 2, 1);
     
     for (let i = 0; i < iterations; i++) {
       const commandEncoder = this.device.createCommandEncoder();
