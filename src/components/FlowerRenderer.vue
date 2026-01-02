@@ -80,6 +80,9 @@ async function initGPU() {
         x: n.x || 0,
         y: n.y || 0,
         z: n.z || 0,
+        fx: n.fx,
+        fy: n.fy,
+        fz: n.fz,
         index: i
       }));
       
@@ -115,8 +118,18 @@ function runGPULoop() {
       const positions = await physicsGPU.readPositions();
       
       let posSum = 0;
+      let minPos = { x: Infinity, y: Infinity, z: Infinity };
+      let maxPos = { x: -Infinity, y: -Infinity, z: -Infinity };
+      
       positions.forEach((pos, i) => {
         posSum += Math.abs(pos.x) + Math.abs(pos.y) + Math.abs(pos.z);
+        minPos.x = Math.min(minPos.x, pos.x);
+        minPos.y = Math.min(minPos.y, pos.y);
+        minPos.z = Math.min(minPos.z, pos.z);
+        maxPos.x = Math.max(maxPos.x, pos.x);
+        maxPos.y = Math.max(maxPos.y, pos.y);
+        maxPos.z = Math.max(maxPos.z, pos.z);
+        
         if (graphData.value.nodes[i]) {
           graphData.value.nodes[i].x = pos.x;
           graphData.value.nodes[i].y = pos.y;
@@ -124,6 +137,11 @@ function runGPULoop() {
         }
       });
       gpuDebugInfo.value.posSum = posSum.toFixed(1);
+      
+      // Log first 5 ticks to debug
+      if (physicsGPU.tickCount <= 5) {
+        console.log(`GPU tick ${physicsGPU.tickCount}: node0=(${positions[0].x.toFixed(2)}, ${positions[0].y.toFixed(2)}, ${positions[0].z.toFixed(2)}), bounds Y=[${minPos.y.toFixed(1)}, ${maxPos.y.toFixed(1)}]`);
+      }
       
       ticked();
       if (!stopped.value) runGPULoop();
@@ -307,6 +325,9 @@ function grow() {
       x: n.x || 0,
       y: n.y || 0,
       z: n.z || 0,
+      fx: n.fx,
+      fy: n.fy,
+      fz: n.fz,
       index: i
     }));
     
