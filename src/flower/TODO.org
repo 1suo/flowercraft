@@ -73,3 +73,15 @@
     - Subsequent commits added: octree rebuilding per tick, mixed-type buffers, node-based links, velocitiesRead buffer, generation counter, dummy leaf handling.
     - These changes fundamentally broke the implementation. Reverted to working baseline.
     - User notes: "no proper relaxation/unwrapping, looked like only linked nodes were repulsed" - this is the actual issue to fix.
+
+*** Agent Notes
+    [2026-01-02] Enabled dynamic octree rebuilding for proper all-pairs repulsion
+    Files changed: src/flower/physicsGPU_octree.js
+    Notes:
+    - Added octree rebuild in tick() to reflect updated particle positions.
+    - Now reads current positions from GPU, updates this.nodes, rebuilds octree, recreates bind group.
+    - This enables proper Barnes-Hut repulsion between ALL nodes (not just linked ones).
+    - Matches d3-force behavior where all particles repel each other within chargeDistanceMax.
+
+*** User Notes
+    [2026-01-02] Ok you reverted, so the issue now is mesh isn't unwrapped and relaxed properly, only linked nodes are repulsed.
