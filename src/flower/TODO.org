@@ -85,3 +85,15 @@
 
 *** User Notes
     [2026-01-02] Ok you reverted, so the issue now is mesh isn't unwrapped and relaxed properly, only linked nodes are repulsed.
+
+*** Agent Notes
+    [2026-01-02] Fixed octree rebuild timing - now updates after integration for next frame
+    Files changed: src/flower/physicsGPU_octree.js
+    Notes:
+    - Moved octree rebuild to AFTER compute passes complete (not before).
+    - Octree is now rebuilt asynchronously for the NEXT frame, avoiding stale data.
+    - This ensures current frame uses octree from previous positions (1 frame lag is acceptable for Barnes-Hut approximation).
+    - Still has GPU->CPU sync overhead, but unavoidable without full GPU-based octree construction.
+
+*** User Notes
+    [2026-01-02] Mesh is still self-intersected mess, though edges are repulsed properly. Doesn't look like all vertices are repulsed from each other.
