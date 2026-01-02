@@ -97,7 +97,7 @@ export class PhysicsGPUOctree {
           }
           else if (node.isLeaf == 1u) {
             // Process leaf particle using actual particle position (not leaf center)
-            if (node.dataIndex != i32(i) && l < params.chargeDistanceMax * params.chargeDistanceMax) {
+            if (node.dataIndex != i32(i)) {
               let otherPos = positions[u32(node.dataIndex)].xyz;
               var dx2 = otherPos.x - pos.x;
               var dy2 = otherPos.y - pos.y;
