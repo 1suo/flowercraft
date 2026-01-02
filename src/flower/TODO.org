@@ -61,3 +61,15 @@
 
 *** User Notes
     [2026-01-02] Same error. Once again, check what's changed from 05ed7b1bc293a638605e7396db294b8af03a9864 and why. 
+
+*** Agent Notes
+    [2026-01-02] Reverted to working version (05ed7b1b) - analysis of broken changes
+    Files changed: src/flower/physicsGPU_octree.js (reverted)
+    Notes:
+    - The "Invalid CommandBuffer" was NOT caused by 80 vs 96 byte alignment.
+    - Working version (05ed7b1b) uses Float32Array for everything (28 floats = 112 bytes per OctreeNode).
+    - Working version does NOT rebuild octree every tick - only once in init().
+    - Working version uses edge-based link forces (applyLinks kernel), NOT node-based.
+    - Subsequent commits added: octree rebuilding per tick, mixed-type buffers, node-based links, velocitiesRead buffer, generation counter, dummy leaf handling.
+    - These changes fundamentally broke the implementation. Reverted to working baseline.
+    - User notes: "no proper relaxation/unwrapping, looked like only linked nodes were repulsed" - this is the actual issue to fix.

@@ -453,6 +453,16 @@ export class PhysicsGPUOctree {
   async tick(iterations = 1) {
     this.tickCount++;
     
+    const currentPositions = await this.readPositions();
+    for (let i = 0; i < this.nodeCount; i++) {
+      this.nodes[i].x = currentPositions[i].x;
+      this.nodes[i].y = currentPositions[i].y;
+      this.nodes[i].z = currentPositions[i].z;
+    }
+    
+    this.rebuildOctree();
+    this.createBindGroup();
+    
     this.alpha += (0 - this.alpha) * this.alphaDecay;
     this.params[2] = this.alpha;
     this.device.queue.writeBuffer(this.paramsBuffer, 8, this.params, 2, 1);
