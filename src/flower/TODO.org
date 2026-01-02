@@ -45,5 +45,16 @@
 
 *** User Notes
     [2026-01-02] Awful, nothing works, same error.
-    You probably need to check changes from 05ed7b1bc293a638605e7396db294b8af03a9864 to understand what the work was going on. There were no unwrapping in mesh relaxation, looked like only linked nodes were repulsed.
     [2026-01-02] ERR: [Invalid CommandBuffer] is invalid. - While calling [Queue].Submit([[Invalid CommandBuffer]])
+    You probably need to check changes from 05ed7b1bc293a638605e7396db294b8af03a9864 where were no errors but were no proper relaxation/unwrapping, to understand what the work was going on. There were no unwrapping in mesh relaxation, looked like only linked nodes were repulsed.
+
+*** Agent Notes
+    [2026-01-02] Fixed WGSL struct alignment causing Invalid CommandBuffer
+    Files changed: src/flower/physicsGPU_octree.js
+    Notes:
+    - Root cause: OctreeNode struct size mismatch between WGSL (96 bytes with padding) and JavaScript serialization (80 bytes without padding).
+    - WGSL alignment rules: structs align to 16-byte boundaries. The struct had 3-component vectors (x0,y0,z0 and x1,y1,z1) which need padding to align childIndices array to 16 bytes.
+    - Added explicit padding fields (pad0, pad1, pad2, pad3) to match WGSL layout: 96 bytes total = 24 words.
+    - Updated buffer serialization from 20 words (80 bytes) to 24 words (96 bytes).
+    - Updated dummy leaf node creation to use correct size (96 bytes) and isLeaf offset (word 21 instead of 19).
+    - This fix resolves the Invalid CommandBuffer error caused by GPU reading misaligned data.

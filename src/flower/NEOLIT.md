@@ -72,6 +72,7 @@ This directory contains the core domain logic for the Flowercraft simulation. It
 - **Key Implementation Details:**
   - `rebuildOctree` recreates the `octreeBuffer` every tick to match the new particle positions.
   - `createBindGroup` must be called immediately after `rebuildOctree` to bind the new buffer to the compute pipeline.
+  - **WGSL Struct Alignment:** The `OctreeNode` struct must be 96 bytes (24 words) with explicit padding to match WGSL alignment rules. WGSL aligns structs to 16-byte boundaries, requiring padding after 3-component vectors (x0,y0,z0 and x1,y1,z1) and at the end of the struct. JavaScript serialization must match this layout exactly to prevent "Invalid CommandBuffer" errors.
   - **Mixed-Type Buffers:** The `params` uniform buffer and `octreeNodes` storage buffer contain mixed types (`u32`, `i32`, `f32`). Javascript `ArrayBuffer` with multiple typed views (`Uint32Array`, `Int32Array`, `Float32Array`) MUST be used to write data, ensuring correct bit patterns are sent to the GPU. Using `Float32Array` for everything will corrupt integer data.
   - **Dummy Leaf Node:** If the Octree is empty (e.g. invalid positions), a single valid "Dummy Leaf" (isLeaf=1, value=0) is uploaded. This prevents the shader from entering an infinite recursion loop (Node 0 -> Node 0), which would cause a GPU Timeout (TDR) and "Invalid CommandBuffer" error.
   - **Uniform Buffers:** The `params` buffer is padded to 48 bytes (12 elements) to satisfy WebGPU alignment requirements.
