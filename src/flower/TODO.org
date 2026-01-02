@@ -387,3 +387,14 @@ GPU implementation NOW WORKS but mesh explodes/diverges:
     - d3-force lets velocities persist and decay naturally via velocityDecay
     - Forces ADD to existing velocity (+=), decay handles reduction over time
     - Removed velocity zeroing - now matches d3 behavior
+
+*** Agent Notes
+    [2026-01-02 18:02] Task suspended - need different approach
+    Notes:
+    - Velocity handling now matches d3-force exactly (persist + decay)
+    - Forces ADD to velocity, decay prevents explosion
+    - But mesh still has edge lengths 30+ instead of target 10.0
+    - Multiple reverts, going in circles
+    - Need to: add instrumentation to compare actual force values GPU vs worker
+    - Or: disable octree entirely, use simple O(N²) repulsion to isolate issue
+    - Current state: velocities persist, no octree rebuild (commented out)
