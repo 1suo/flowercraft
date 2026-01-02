@@ -125,34 +125,65 @@ export class PhysicsGPUOctree {
 
       @compute @workgroup_size(64)
       fn applyLinks(@builtin(global_invocation_id) id: vec3u) {
-        let edgeIdx = id.x;
-        if (edgeIdx >= params.edgeCount) { return; }
+        let nodeIdx = id.x;
+        if (nodeIdx >= params.nodeCount) { return; }
         
-        let edge = edges[edgeIdx];
-        let sourceIdx = edge.x;
-        let targetIdx = edge.y;
+        let nodePos = positions[nodeIdx].xyz;
+        let nodeVel = velocities[nodeIdx].xyz;
+        var force = vec3f(0.0);
         
-        // Skip self-loops (node connected to itself)
-        if (sourceIdx == targetIdx) { return; }
-        
-        let sourcePos = positions[sourceIdx].xyz;
-        let targetPos = positions[targetIdx].xyz;
-        let sourceVel = velocities[sourceIdx].xyz;
-        let targetVel = velocities[targetIdx].xyz;
-        
-        var delta = targetPos + targetVel - sourcePos - sourceVel;
-        if (length(delta) < 0.0001) {
-          delta.x += 0.00001;
+        // Iterate through all edges to find ones connected to this node
+        for (var edgeIdx = 0u; edgeIdx < params.edgeCount; edgeIdx++) {
+          let edge = edges[edgeIdx];
+          let sourceIdx = edge.x;
+          let targetIdx = edge.y;
+          
+          // Skip self-loops
+          if (sourceIdx == targetIdx) { continue; }
+          
+          var isSource = false;
+          var isTarget = false;
+          var otherIdx = 0u;
+          var bias = 0.0;
+          
+          if (sourceIdx == nodeIdx) {
+            isSource = true;
+            otherIdx = targetIdx;
+            bias = 1.0 - edgeBias[edgeIdx];
+          } else if (targetIdx == nodeIdx) {
+            isTarget = true;
+            otherIdx = sourceIdx;
+            bias = edgeBias[edgeIdx];
+          } else {
+            continue;
+          }
+          
+          let otherPos = positions[otherIdx].xyz;
+          let otherVel = velocities[otherIdx].xyz;
+          
+          var delta: vec3f;
+          if (isTarget) {
+            delta = nodePos + nodeVel - otherPos - otherVel;
+          } else {
+            delta = otherPos + otherVel - nodePos - nodeVel;
+          }
+          
+          if (length(delta) < 0.0001) {
+            delta.x += 0.00001;
+          }
+          
+          let dist = length(delta);
+          let l = (dist - params.linkDistance) / dist * params.alpha * params.linkStrength;
+          let linkForce = delta * l;
+          
+          if (isTarget) {
+            force -= linkForce * bias;
+          } else {
+            force += linkForce * bias;
+          }
         }
         
-        let dist = length(delta);
-        let l = (dist - params.linkDistance) / dist * params.alpha * params.linkStrength;
-        let force = delta * l;
-        
-        let bias = edgeBias[edgeIdx];
-        
-        velocities[targetIdx] -= vec4f(force * bias, 0.0);
-        velocities[sourceIdx] += vec4f(force * (1.0 - bias), 0.0);
+        velocities[nodeIdx] += vec4f(force, 0.0);
       }
 
       @compute @workgroup_size(64)
@@ -496,7 +527,7 @@ export class PhysicsGPUOctree {
       const linksPass = commandEncoder.beginComputePass();
       linksPass.setPipeline(this.applyLinksPipeline);
       linksPass.setBindGroup(0, this.bindGroup);
-      linksPass.dispatchWorkgroups(Math.ceil(this.edgeCount / 64));
+      linksPass.dispatchWorkgroups(Math.ceil(this.nodeCount / 64));
       linksPass.end();
 
       const integratePass = commandEncoder.beginComputePass();

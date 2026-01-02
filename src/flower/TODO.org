@@ -30,6 +30,18 @@
    Currently: error this.createBindGroup is not a function
 
 *** Agent Notes
+    [2026-01-02 17:36] CRITICAL: Fixed race condition in link forces causing data corruption
+    Files changed: src/flower/physicsGPU_octree.js
+    Notes:
+    - Root cause: Edge-based link kernel caused RACE CONDITION
+    - Multiple edges share same nodes, so multiple threads wrote to same velocity simultaneously
+    - This corrupted velocity data, causing non-deterministic stretching
+    - Solution: Changed from edge-based to node-based link kernel
+    - Each thread processes one node, iterates all edges to find connected ones
+    - No more concurrent writes to same velocity - each node updated by single thread
+    - This fixes the stretching issue
+
+*** Agent Notes
     [2026-01-02 17:32] Testing: Disabled dynamic octree rebuild to isolate issue
     Files changed: src/flower/physicsGPU_octree.js
     Notes:
