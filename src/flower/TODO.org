@@ -215,3 +215,9 @@
     - GPU error line not showing
     - Backend shows "Worker" not "GPU"
     - Something failing silently without throwing
+
+*** User Notes
+    [2026-01-02 17:01] GPU NOW WORKS! But mesh diverges
+    - Zero node is anchored (stays in place)
+    - Other nodes fly far away from origin
+    - Not the relaxation/unwrapping issue - particles are escaping
