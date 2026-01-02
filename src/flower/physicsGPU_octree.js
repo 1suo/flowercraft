@@ -24,6 +24,8 @@ export class PhysicsGPUOctree {
         chargeDistanceMax: f32,
         theta2: f32,
         distanceMin2: f32,
+        pad0: u32,
+        pad1: u32,
       }
 
       struct OctreeNode {
@@ -66,25 +68,28 @@ export class PhysicsGPUOctree {
           
           if (node.value == 0.0) { continue; }
           
-          var dx = node.x - pos.x;
-          var dy = node.y - pos.y;
-          var dz = node.z - pos.z;
+          let dx = node.x - pos.x;
+          let dy = node.y - pos.y;
+          let dz = node.z - pos.z;
           var l = dx*dx + dy*dy + dz*dz;
           
           let w = node.x1 - node.x0;
           
           if (w * w / params.theta2 < l) {
             if (l < params.chargeDistanceMax * params.chargeDistanceMax) {
-              if (dx == 0.0) { dx = 0.000001; l += dx * dx; }
-              if (dy == 0.0) { dy = 0.000001; l += dy * dy; }
-              if (dz == 0.0) { dz = 0.000001; l += dz * dz; }
+              var fdx = dx;
+              var fdy = dy;
+              var fdz = dz;
+              if (fdx == 0.0) { fdx = 0.000001; l += fdx * fdx; }
+              if (fdy == 0.0) { fdy = 0.000001; l += fdy * fdy; }
+              if (fdz == 0.0) { fdz = 0.000001; l += fdz * fdz; }
               
               if (l < params.distanceMin2) {
                 l = sqrt(params.distanceMin2 * l);
               }
               
               let forceMag = node.value * params.alpha / l;
-              force += vec3f(dx * forceMag, dy * forceMag, dz * forceMag);
+              force += vec3f(fdx * forceMag, fdy * forceMag, fdz * forceMag);
             }
           }
           else if (node.isLeaf == 0u) {
@@ -95,27 +100,27 @@ export class PhysicsGPUOctree {
               }
             }
           }
-          else if (node.isLeaf == 1u) {
-            // Process leaf particle using actual particle position (not leaf center)
-            if (node.dataIndex != i32(i)) {
-              let otherPos = positions[u32(node.dataIndex)].xyz;
-              var dx2 = otherPos.x - pos.x;
-              var dy2 = otherPos.y - pos.y;
-              var dz2 = otherPos.z - pos.z;
-              var l2 = dx2*dx2 + dy2*dy2 + dz2*dz2;
+          else {
+            // Leaf node: apply charge from all particles in leaf (except self)
+            var val = node.value;
+            if (node.dataIndex == i32(i)) {
+              val -= params.chargeStrength;
+            }
+            
+            if (val != 0.0) {
+              var fdx = dx;
+              var fdy = dy;
+              var fdz = dz;
+              if (fdx == 0.0) { fdx = 0.000001; l += fdx * fdx; }
+              if (fdy == 0.0) { fdy = 0.000001; l += fdy * fdy; }
+              if (fdz == 0.0) { fdz = 0.000001; l += fdz * fdz; }
               
-              if (l2 < params.chargeDistanceMax * params.chargeDistanceMax) {
-                if (dx2 == 0.0) { dx2 = 0.000001; l2 += dx2 * dx2; }
-                if (dy2 == 0.0) { dy2 = 0.000001; l2 += dy2 * dy2; }
-                if (dz2 == 0.0) { dz2 = 0.000001; l2 += dz2 * dz2; }
-                
-                if (l2 < params.distanceMin2) {
-                  l2 = sqrt(params.distanceMin2 * l2);
-                }
-                
-                let forceMag = params.chargeStrength * params.alpha / l2;
-                force += vec3f(dx2 * forceMag, dy2 * forceMag, dz2 * forceMag);
+              if (l < params.distanceMin2) {
+                l = sqrt(params.distanceMin2 * l);
               }
+              
+              let forceMag = val * params.alpha / l;
+              force += vec3f(fdx * forceMag, fdy * forceMag, fdz * forceMag);
             }
           }
         }
@@ -301,22 +306,28 @@ export class PhysicsGPUOctree {
       this.nodeCount,     // 0
       this.edgeCount,     // 1
       this.alpha,         // 2
-      0.6,                // 3 velocityDecay (d3 default)
+      0.6,                // 3 velocityDecay
       0.5,                // 4 linkStrength
       10,                 // 5 linkDistance
-      -1,                 // 6 chargeStrength (REDUCED FOR TESTING)
+      -10,                // 6 chargeStrength
       20,                 // 7 chargeDistanceMax
       0.81,               // 8 theta2
       1.0,                // 9 distanceMin2
+      0, 0                // padding to 12 floats (48 bytes)
     ]);
 
     this.paramsBuffer = this.device.createBuffer({
-      size: params.byteLength,
+      size: 48,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       mappedAtCreation: true,
     });
     new Float32Array(this.paramsBuffer.getMappedRange()).set(params);
     this.paramsBuffer.unmap();
+
+    this.stagingBuffer = this.device.createBuffer({
+      size: Math.max(this.nodeCount * 16, 16),
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
 
     this.params = params;
     this.createBindGroup();
@@ -399,11 +410,9 @@ export class PhysicsGPUOctree {
         let totalValue = 0;
         let totalWeight = 0;
         let wx = 0, wy = 0, wz = 0;
-        let numChildren = 0;
         
         for (const childIdx of node.childIndices) {
           if (childIdx >= 0) {
-            numChildren++;
             const child = flatTree[childIdx];
             totalValue += child.value;
             const weight = Math.abs(child.value);
@@ -414,7 +423,7 @@ export class PhysicsGPUOctree {
           }
         }
         
-        node.value = totalValue * Math.sqrt(4 / numChildren);
+        node.value = totalValue; // Sum of strengths, matching d3-force
         if (totalWeight > 0) {
           node.x = wx / totalWeight;
           node.y = wy / totalWeight;
@@ -484,9 +493,9 @@ export class PhysicsGPUOctree {
     this.params[2] = this.alpha;
     this.device.queue.writeBuffer(this.paramsBuffer, 8, this.params, 2, 1);
     
-    const commandEncoder = this.device.createCommandEncoder();
-
     for (let i = 0; i < iterations; i++) {
+      const commandEncoder = this.device.createCommandEncoder();
+      
       const chargePass = commandEncoder.beginComputePass();
       chargePass.setPipeline(this.applyChargePipeline);
       chargePass.setBindGroup(0, this.bindGroup);
@@ -504,35 +513,32 @@ export class PhysicsGPUOctree {
       integratePass.setBindGroup(0, this.bindGroup);
       integratePass.dispatchWorkgroups(Math.ceil(this.nodeCount / 64));
       integratePass.end();
+      
+      this.device.queue.submit([commandEncoder.finish()]);
     }
-
-    this.device.queue.submit([commandEncoder.finish()]);
+    
     await this.device.queue.onSubmittedWorkDone();
     
-    // TODO: Octree rebuild disabled for testing
     // Rebuild octree for next frame
-    // const currentPositions = await this.readPositions();
-    // for (let i = 0; i < this.nodeCount; i++) {
-    //   this.nodes[i].x = currentPositions[i].x;
-    //   this.nodes[i].y = currentPositions[i].y;
-    //   this.nodes[i].z = currentPositions[i].z;
-    // }
-    // this.rebuildOctree();
-    // this.createBindGroup();
+    const currentPositions = await this.readPositions();
+    for (let i = 0; i < this.nodeCount; i++) {
+      this.nodes[i].x = currentPositions[i].x;
+      this.nodes[i].y = currentPositions[i].y;
+      this.nodes[i].z = currentPositions[i].z;
+    }
+    this.rebuildOctree();
+    this.createBindGroup();
   }
 
   async readPositions() {
-    const readBuffer = this.device.createBuffer({
-      size: this.nodeCount * 16,
-      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
-    });
+    if (!this.stagingBuffer) return [];
 
     const commandEncoder = this.device.createCommandEncoder();
-    commandEncoder.copyBufferToBuffer(this.positionBuffer, 0, readBuffer, 0, this.nodeCount * 16);
+    commandEncoder.copyBufferToBuffer(this.positionBuffer, 0, this.stagingBuffer, 0, this.nodeCount * 16);
     this.device.queue.submit([commandEncoder.finish()]);
 
-    await readBuffer.mapAsync(GPUMapMode.READ);
-    const data = new Float32Array(readBuffer.getMappedRange());
+    await this.stagingBuffer.mapAsync(GPUMapMode.READ);
+    const data = new Float32Array(this.stagingBuffer.getMappedRange());
     
     const positions = [];
     for (let i = 0; i < this.nodeCount; i++) {
@@ -543,8 +549,7 @@ export class PhysicsGPUOctree {
       });
     }
 
-    readBuffer.unmap();
-    readBuffer.destroy();
+    this.stagingBuffer.unmap();
     return positions;
   }
 }
