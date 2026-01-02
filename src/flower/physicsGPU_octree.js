@@ -8,6 +8,7 @@ export class PhysicsGPUOctree {
     this.alpha = 1.0;
     this.alphaDecay = 0.015;
     this.tickCount = 0;
+    this.generation = 0;
     this.setupPipelines();
   }
 
@@ -219,6 +220,7 @@ export class PhysicsGPUOctree {
   }
 
   init(nodes, links) {
+    this.generation++;
     this.nodeCount = nodes.length;
     this.edgeCount = links.length;
     this.nodes = nodes.map((n, i) => ({...n, index: i}));
@@ -521,24 +523,45 @@ export class PhysicsGPUOctree {
     
     // Rebuild octree for next frame
     const currentPositions = await this.readPositions();
+    
+    // Check if read was aborted due to generation change
+    if (currentPositions.length === 0 && this.nodeCount > 0) {
+      return; 
+    }
+
     for (let i = 0; i < this.nodeCount; i++) {
-      this.nodes[i].x = currentPositions[i].x;
-      this.nodes[i].y = currentPositions[i].y;
-      this.nodes[i].z = currentPositions[i].z;
+      if (currentPositions[i]) {
+        this.nodes[i].x = currentPositions[i].x;
+        this.nodes[i].y = currentPositions[i].y;
+        this.nodes[i].z = currentPositions[i].z;
+      }
     }
     this.rebuildOctree();
     this.createBindGroup();
   }
 
   async readPositions() {
-    if (!this.stagingBuffer) return [];
+    const buffer = this.stagingBuffer;
+    const gen = this.generation;
+    if (!buffer) return [];
 
     const commandEncoder = this.device.createCommandEncoder();
-    commandEncoder.copyBufferToBuffer(this.positionBuffer, 0, this.stagingBuffer, 0, this.nodeCount * 16);
+    commandEncoder.copyBufferToBuffer(this.positionBuffer, 0, buffer, 0, this.nodeCount * 16);
     this.device.queue.submit([commandEncoder.finish()]);
 
-    await this.stagingBuffer.mapAsync(GPUMapMode.READ);
-    const data = new Float32Array(this.stagingBuffer.getMappedRange());
+    try {
+      await buffer.mapAsync(GPUMapMode.READ);
+    } catch (e) {
+      return [];
+    }
+    
+    // Check if generation changed while waiting (buffer was replaced)
+    if (this.generation !== gen) {
+      try { buffer.unmap(); } catch(e) {}
+      return [];
+    }
+
+    const data = new Float32Array(buffer.getMappedRange());
     
     const positions = [];
     for (let i = 0; i < this.nodeCount; i++) {
@@ -549,7 +572,7 @@ export class PhysicsGPUOctree {
       });
     }
 
-    this.stagingBuffer.unmap();
+    buffer.unmap();
     return positions;
   }
 }
