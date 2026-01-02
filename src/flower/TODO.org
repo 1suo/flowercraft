@@ -200,3 +200,18 @@
 
 *** User Notes
     [2026-01-02 16:53] Still falls back to simworker after struct alignment fix
+
+*** Agent Notes
+    [2026-01-02] Added better error message display for mobile debugging
+    Files changed: src/components/FlowerRenderer.vue
+    Notes:
+    - User reports fallback to worker but no error message visible
+    - Added fallback to error.toString() if error.message is undefined
+    - Added default 'Unknown error' messages if both are undefined
+    - This will help identify what's failing on mobile
+
+*** User Notes
+    [2026-01-02 16:59] No error message visible, but falls back to worker
+    - GPU error line not showing
+    - Backend shows "Worker" not "GPU"
+    - Something failing silently without throwing

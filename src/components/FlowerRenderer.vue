@@ -70,17 +70,23 @@ let scene, camera, controls, renderer, mesh, graph;
 let THROTTLE = 0;
 
 async function initGPU() {
-  if (!USE_GPU || !navigator.gpu) return false;
+  if (!USE_GPU || !navigator.gpu) {
+    gpuError.value = 'WebGPU not available';
+    return false;
+  }
   
   try {
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) return false;
+    if (!adapter) {
+      gpuError.value = 'GPU adapter not available';
+      return false;
+    }
     
     gpuDevice = await adapter.requestDevice();
     
     gpuDevice.addEventListener('uncapturederror', (event) => {
       console.error('WebGPU Uncaptured Error:', event.error);
-      gpuError.value = event.error.message || event.error;
+      gpuError.value = event.error.message || event.error.toString() || 'Uncaptured GPU error';
     });
 
     physicsGPU = new PhysicsGPUOctree(gpuDevice);
@@ -108,7 +114,7 @@ async function initGPU() {
     return true;
   } catch (error) {
     console.error("GPU init error:", error);
-    gpuError.value = error.message;
+    gpuError.value = error.message || error.toString() || 'Unknown GPU init error';
     return false;
   }
 }
@@ -158,7 +164,7 @@ function runGPULoop() {
       if (!stopped.value) runGPULoop();
     } catch (error) {
       console.error("GPU physics error:", error);
-      gpuError.value = error.message;
+      gpuError.value = error.message || error.toString() || 'Unknown GPU tick error';
       if (physicsGPU) {
         physicsGPU = null;
         physicsBackend.value = 'Worker (GPU fallback)';
