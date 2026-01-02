@@ -187,3 +187,16 @@
 
 *** User Notes
     [2026-01-02] Still falls back to simworker
+
+*** Agent Notes
+    [2026-01-02] CRITICAL: Fixed WGSL struct alignment - was 112 bytes should be 96
+    Files changed: src/flower/physicsGPU_octree.js
+    Notes:
+    - WGSL aligns vec3 to 16-byte boundaries (requires padding)
+    - Added pad0 after x0,y0,z0 and pad1 after x1,y1,z1
+    - Added pad2,pad3 at end for 16-byte struct alignment
+    - Changed from 28 words (112 bytes) to 24 words (96 bytes)
+    - This VALIDATION ERROR was causing GPU device creation/buffer binding to fail
+
+*** User Notes
+    [2026-01-02 16:53] Still falls back to simworker after struct alignment fix
