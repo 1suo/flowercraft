@@ -83,7 +83,7 @@ export class PhysicsGPUOctree {
                 l = sqrt(params.distanceMin2 * l);
               }
               
-              let forceMag = node.value * params.alpha / l;
+              let forceMag = node.value * params.alpha / sqrt(l);
               force += vec3f(dx * forceMag, dy * forceMag, dz * forceMag);
             }
           }
@@ -113,7 +113,7 @@ export class PhysicsGPUOctree {
                   l2 = sqrt(params.distanceMin2 * l2);
                 }
                 
-                let forceMag = params.chargeStrength * params.alpha / l2;
+                let forceMag = params.chargeStrength * params.alpha / sqrt(l2);
                 force += vec3f(dx2 * forceMag, dy2 * forceMag, dz2 * forceMag);
               }
             }
@@ -304,7 +304,7 @@ export class PhysicsGPUOctree {
       0.6,                // 3 velocityDecay (d3 default)
       0.5,                // 4 linkStrength
       10,                 // 5 linkDistance
-      -1,                 // 6 chargeStrength (REDUCED FOR TESTING)
+      -10,                // 6 chargeStrength
       20,                 // 7 chargeDistanceMax
       0.81,               // 8 theta2
       1.0,                // 9 distanceMin2
