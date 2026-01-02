@@ -356,29 +356,33 @@ export class PhysicsGPUOctree {
     new Uint32Array(this.neighborsBuffer.getMappedRange()).set(neighbors);
     this.neighborsBuffer.unmap();
 
-    const params = new Float32Array([
-      this.nodeCount,     // 0
-      this.edgeCount,     // 1
-      this.alpha,         // 2
-      0.6,                // 3 velocityDecay (d3 default)
-      0.5,                // 4 linkStrength
-      10,                 // 5 linkDistance
-      -10,                // 6 chargeStrength
-      20,                 // 7 chargeDistanceMax
-      0.81,               // 8 theta2
-      1.0,                // 9 distanceMin2
-      0, 0                // Padding to 48 bytes (multiple of 16)
-    ]);
+    // Setup Params buffer with mixed types (u32/f32)
+    // 12 elements (48 bytes)
+    const paramsBuffer = new ArrayBuffer(48);
+    const paramsU32 = new Uint32Array(paramsBuffer);
+    const paramsF32 = new Float32Array(paramsBuffer);
+
+    paramsU32[0] = this.nodeCount;
+    paramsU32[1] = this.edgeCount;
+    paramsF32[2] = this.alpha;
+    paramsF32[3] = 0.6; // velocityDecay
+    paramsF32[4] = 0.5; // linkStrength
+    paramsF32[5] = 10;  // linkDistance
+    paramsF32[6] = -10; // chargeStrength
+    paramsF32[7] = 20;  // chargeDistanceMax
+    paramsF32[8] = 0.81; // theta2
+    paramsF32[9] = 1.0;  // distanceMin2
+    // 10, 11 padding (0)
 
     this.paramsBuffer = this.device.createBuffer({
-      size: params.byteLength,
+      size: paramsBuffer.byteLength,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       mappedAtCreation: true,
     });
-    new Float32Array(this.paramsBuffer.getMappedRange()).set(params);
+    new Uint8Array(this.paramsBuffer.getMappedRange()).set(new Uint8Array(paramsBuffer));
     this.paramsBuffer.unmap();
 
-    this.params = params;
+    this.paramsF32 = paramsF32; // Store for alpha updates
     this.createBindGroup();
   }
 
@@ -471,6 +475,7 @@ export class PhysicsGPUOctree {
       this.octreeNodeCount = 0;
     }
     
+    // Calculate center of mass for internal nodes
     for (let i = flatTree.length - 1; i >= 0; i--) {
       const node = flatTree[i];
       if (!node.isLeaf) {
@@ -499,34 +504,42 @@ export class PhysicsGPUOctree {
       }
     }
     
-    const octreeData = new Float32Array(flatTree.length * 20);
+    // Serialize to Mixed-Type Buffer (80 bytes per node)
+    const buffer = new ArrayBuffer(flatTree.length * 80);
+    const f32 = new Float32Array(buffer);
+    const i32 = new Int32Array(buffer);
+    const u32 = new Uint32Array(buffer);
+    
     for (let i = 0; i < flatTree.length; i++) {
       const node = flatTree[i];
-      const offset = i * 20;
-      octreeData[offset] = node.x;
-      octreeData[offset + 1] = node.y;
-      octreeData[offset + 2] = node.z;
-      octreeData[offset + 3] = node.value;
-      octreeData[offset + 4] = node.x0;
-      octreeData[offset + 5] = node.y0;
-      octreeData[offset + 6] = node.z0;
-      octreeData[offset + 7] = node.x1;
-      octreeData[offset + 8] = node.y1;
-      octreeData[offset + 9] = node.z1;
+      const base = i * 20; // 20 words per node
+      
+      f32[base + 0] = node.x;
+      f32[base + 1] = node.y;
+      f32[base + 2] = node.z;
+      f32[base + 3] = node.value;
+      f32[base + 4] = node.x0;
+      f32[base + 5] = node.y0;
+      f32[base + 6] = node.z0;
+      f32[base + 7] = node.x1;
+      f32[base + 8] = node.y1;
+      f32[base + 9] = node.z1;
+      
       for (let j = 0; j < 8; j++) {
-        octreeData[offset + 10 + j] = node.childIndices[j];
+        i32[base + 10 + j] = node.childIndices[j];
       }
-      octreeData[offset + 18] = node.dataIndex;
-      octreeData[offset + 19] = node.isLeaf;
+      
+      i32[base + 18] = node.dataIndex;
+      u32[base + 19] = node.isLeaf;
     }
     
     if (this.octreeBuffer) this.octreeBuffer.destroy();
     this.octreeBuffer = this.device.createBuffer({
-      size: Math.max(octreeData.byteLength, 80), // Ensure at least 1 node size
+      size: Math.max(buffer.byteLength, 80),
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       mappedAtCreation: true,
     });
-    new Float32Array(this.octreeBuffer.getMappedRange()).set(octreeData);
+    new Uint8Array(this.octreeBuffer.getMappedRange()).set(new Uint8Array(buffer));
     this.octreeBuffer.unmap();
   }
 
@@ -552,8 +565,8 @@ export class PhysicsGPUOctree {
 
     // 3. Update Params (Alpha Decay)
     this.alpha += (0 - this.alpha) * this.alphaDecay;
-    this.params[2] = this.alpha;
-    this.device.queue.writeBuffer(this.paramsBuffer, 8, this.params, 2, 1);
+    this.paramsF32[2] = this.alpha;
+    this.device.queue.writeBuffer(this.paramsBuffer, 8, this.paramsF32.subarray(2, 3));
     
     // 4. Compute Phase
     const commandEncoder = this.device.createCommandEncoder();
