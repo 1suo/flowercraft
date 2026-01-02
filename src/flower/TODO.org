@@ -136,3 +136,16 @@
     - Added distance check before processing leaf (line 104-106)
     - Used dx2/dy2/dz2/l2 for leaf particles to avoid variable shadowing
     - Now matches d3's control flow exactly
+
+*** Agent Notes
+    [2026-01-02] Deep comparison complete - verified alignment with d3-force-3d
+    Notes:
+    - Barnes-Hut traversal: NOW CORRECT (stop after approximation)
+    - Link forces: edge-based with bias, matches d3 exactly
+    - Integration: vel *= decay; pos += vel, matches d3
+    - Alpha decay: 0.015, matches simworker override
+    - Octree rebuild: every tick, matches d3
+    - Params: chargeStrength=-10, linkStrength=0.5, linkDistance=10, distanceMax=20, theta=0.9, distanceMin=1, velocityDecay=0.6 - all match simworker
+    - Leaf value calculation: sums per-particle strengths (-10 each), matches d3 with constant strength
+    - Internal node value: totalValue * sqrt(4/numChildren), matches d3
+    - Remaining difference: GPU checks ALL particles against leaf bounds (O(N)) instead of using linked list, but functionally equivalent
