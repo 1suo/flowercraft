@@ -44,6 +44,7 @@ export class PhysicsGPUOctree {
       @group(0) @binding(3) var<storage, read> edgeBias: array<f32>;
       @group(0) @binding(4) var<storage, read> octreeNodes: array<OctreeNode>;
       @group(0) @binding(5) var<uniform> params: Params;
+      @group(0) @binding(6) var<storage, read> fixedPositions: array<vec4f>;
 
       @compute @workgroup_size(64)
       fn applyChargeOctree(@builtin(global_invocation_id) id: vec3u) {
@@ -146,10 +147,20 @@ export class PhysicsGPUOctree {
         let i = id.x;
         if (i >= params.nodeCount) { return; }
         
-        var vel = velocities[i];
-        vel *= params.velocityDecay;
-        velocities[i] = vel;
-        positions[i] += vel;
+        let fixed = fixedPositions[i];
+        
+        // Check if node has fixed position (w component = 1.0 means fixed)
+        if (fixed.w > 0.5) {
+          // Reset to fixed position and zero velocity
+          positions[i] = vec4f(fixed.xyz, 0.0);
+          velocities[i] = vec4f(0.0);
+        } else {
+          // Normal integration
+          var vel = velocities[i];
+          vel *= params.velocityDecay;
+          velocities[i] = vel;
+          positions[i] += vel;
+        }
       }
     `;
 
@@ -163,6 +174,7 @@ export class PhysicsGPUOctree {
         { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
       ],
     });
 
@@ -206,11 +218,20 @@ export class PhysicsGPUOctree {
     this.rebuildOctree();
 
     const positions = new Float32Array(nodes.length * 4);
+    const fixedPositions = new Float32Array(nodes.length * 4);
+    
     for (let i = 0; i < nodes.length; i++) {
       positions[i * 4] = nodes[i].x || 0;
       positions[i * 4 + 1] = nodes[i].y || 0;
       positions[i * 4 + 2] = nodes[i].z || 0;
       positions[i * 4 + 3] = 0;
+      
+      // Check if node has fixed position
+      const hasFixed = nodes[i].fx !== undefined && nodes[i].fx !== null;
+      fixedPositions[i * 4] = hasFixed ? nodes[i].fx : 0;
+      fixedPositions[i * 4 + 1] = hasFixed ? nodes[i].fy : 0;
+      fixedPositions[i * 4 + 2] = hasFixed ? nodes[i].fz : 0;
+      fixedPositions[i * 4 + 3] = hasFixed ? 1.0 : 0.0; // w=1 means fixed
     }
 
     this.positionBuffer = this.device.createBuffer({
@@ -220,6 +241,14 @@ export class PhysicsGPUOctree {
     });
     new Float32Array(this.positionBuffer.getMappedRange()).set(positions);
     this.positionBuffer.unmap();
+
+    this.fixedPositionBuffer = this.device.createBuffer({
+      size: fixedPositions.byteLength,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      mappedAtCreation: true,
+    });
+    new Float32Array(this.fixedPositionBuffer.getMappedRange()).set(fixedPositions);
+    this.fixedPositionBuffer.unmap();
 
     const velocities = new Float32Array(nodes.length * 4);
     this.velocityBuffer = this.device.createBuffer({
@@ -416,6 +445,7 @@ export class PhysicsGPUOctree {
         { binding: 3, resource: { buffer: this.edgeBiasBuffer } },
         { binding: 4, resource: { buffer: this.octreeBuffer } },
         { binding: 5, resource: { buffer: this.paramsBuffer } },
+        { binding: 6, resource: { buffer: this.fixedPositionBuffer } },
       ],
     });
   }
