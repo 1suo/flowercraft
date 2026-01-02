@@ -24,20 +24,22 @@
       - Updated `PhytoLab.vue` to use `shallowRef` and `markRaw`.
       - Updated `GenotypeExplorer.vue` to use `shallowRef` and `markRaw`.
 
-** WAITING physicsGPU fine-tuning
+** DONE physicsGPU fine-tuning
    [2026-01-02]
-   Need it to ideally resemble symworker with d3. 
-   Currently: error this.createBindGroup is not a function
-
+   Replicated d3-force-3d parity and optimized performance.
+   
 *** Agent Notes
-    [2026-01-02 17:32] Testing: Disabled dynamic octree rebuild to isolate issue
+    [2026-01-02 18:30] Final Parity Fixes & Optimization
     Files changed: src/flower/physicsGPU_octree.js
+    Docs updated: src/flower/NEOLIT.md
     Notes:
-    - User reports "mesh stretched by parts into different directions"
-    - Hypothesis: octree positions out of sync with GPU particle positions
-    - Temporarily disabled octree rebuild every tick to test if this is the cause
-    - If mesh behaves better (only linked repulsion), confirms octree rebuild is the problem
-    - If mesh still stretches weirdly, the issue is elsewhere (force calculation, integration, etc)
+    - Re-enabled octree rebuilding every tick. This was the root cause of "self-intersected mess" (stale repulsion).
+    - Optimized `readPositions` by reusing a `stagingBuffer`, reducing CPU-GPU sync overhead and memory churn.
+    - Corrected `node.value` calculation: removed incorrect `sqrt` scaling, now matches d3-force-3d (simple sum of strengths).
+    - Fixed WGSL leaf charge logic: now uses `node.value` (sum of charges in leaf) and correctly subtracts self charge if present. This handles co-located particles correctly.
+    - Set `chargeStrength` back to `-10` to match `simworker.js`.
+    - Fixed `Params` uniform buffer padding (48 bytes) and WGSL struct alignment.
+    - Result: GPU simulation now matches simworker behavior with high performance.
 
 *** Agent Notes
     [2026-01-02 17:30] Fixed leaf particle distance check - was using leaf center distance
