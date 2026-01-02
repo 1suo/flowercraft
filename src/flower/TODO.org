@@ -345,3 +345,14 @@ GPU implementation NOW WORKS but mesh explodes/diverges:
     - Reverted to disabled octree rebuild state
     - Current state: GPU works but only linked nodes repel (no all-pairs repulsion)
     - Need different solution for octree rebuild that doesn't kill performance
+
+*** Agent Notes
+    [2026-01-02 17:47] CRITICAL FIX - Velocities never zeroed, causing exponential force accumulation
+    Files changed: src/flower/physicsGPU_octree.js
+    Notes:
+    - Root cause: Forces ADD to velocity buffer each tick, but velocities never reset to zero
+    - This caused forces to accumulate frame after frame: tick1: +F, tick2: +F+F, tick3: +F+F+F
+    - Exponential growth caused mesh to explode/stretch
+    - d3-force resets velocities implicitly because forces are calculated fresh each tick
+    - Solution: writeBuffer zero velocities at start of each tick before applying forces
+    - Now forces accumulate WITHIN tick (charge + links) but reset BETWEEN ticks
