@@ -18,6 +18,9 @@
       <div>Nodes: {{ graphData?.nodes?.length || 0 }}</div>
       <div>Links: {{ graphData?.links?.length || 0 }}</div>
       <div>Stopped: {{ stopped }}</div>
+      <div v-if="gpuError" class="text-red-500 font-bold mt-1 border-t border-red-500 pt-1">
+        ERR: {{ gpuError }}
+      </div>
       <div v-if="physicsBackend === 'GPU'" class="text-green-400">✓ GPU Active</div>
       <div v-if="physicsBackend === 'GPU'" class="mt-1 text-[9px] opacity-75">
         <div>Octree: {{ gpuDebugInfo.octreeNodes }} nodes</div>
@@ -61,6 +64,7 @@ const stopped = ref();
 const worker = ref(null);
 const physicsBackend = ref(null);
 const gpuDebugInfo = ref({ octreeNodes: 0, tickCount: 0, alpha: 1.0, posSum: 0 });
+const gpuError = ref(null);
 
 let scene, camera, controls, renderer, mesh, graph;
 let THROTTLE = 0;
@@ -73,6 +77,12 @@ async function initGPU() {
     if (!adapter) return false;
     
     gpuDevice = await adapter.requestDevice();
+    
+    gpuDevice.addEventListener('uncapturederror', (event) => {
+      console.error('WebGPU Uncaptured Error:', event.error);
+      gpuError.value = event.error.message || event.error;
+    });
+
     physicsGPU = new PhysicsGPUOctree(gpuDevice);
     
     if (graphData.value) {
@@ -98,6 +108,7 @@ async function initGPU() {
     return true;
   } catch (error) {
     console.error("GPU init error:", error);
+    gpuError.value = error.message;
     return false;
   }
 }
@@ -147,6 +158,7 @@ function runGPULoop() {
       if (!stopped.value) runGPULoop();
     } catch (error) {
       console.error("GPU physics error:", error);
+      gpuError.value = error.message;
       if (physicsGPU) {
         physicsGPU = null;
         physicsBackend.value = 'Worker (GPU fallback)';
@@ -316,7 +328,47 @@ function createMesh() {
 function grow() {
   if (!flower.value) return;
   flower.value.grow();
-  graphData.value = flower.value.getGraphData();
+  
+  const newGraphData = flower.value.getGraphData();
+  
+  // Merge positions: Preserve old positions for existing nodes
+  if (graphData.value && graphData.value.nodes) {
+    const oldNodeMap = new Map(graphData.value.nodes.map(n => [n.id, n]));
+    
+    newGraphData.nodes.forEach(newNode => {
+      const oldNode = oldNodeMap.get(newNode.id);
+      if (oldNode) {
+        newNode.x = oldNode.x;
+        newNode.y = oldNode.y;
+        newNode.z = oldNode.z;
+        newNode.fx = oldNode.fx;
+        newNode.fy = oldNode.fy;
+        newNode.fz = oldNode.fz;
+      } else {
+        // Initialize new node near a neighbor if possible
+        const connectedLink = newGraphData.links.find(l => l.source === newNode.id || l.target === newNode.id);
+        if (connectedLink) {
+          const neighborId = connectedLink.source === newNode.id ? connectedLink.target : connectedLink.source;
+          const neighbor = oldNodeMap.get(neighborId);
+          if (neighbor) {
+            newNode.x = neighbor.x + (Math.random() - 0.5);
+            newNode.y = neighbor.y + (Math.random() - 0.5);
+            newNode.z = neighbor.z + (Math.random() - 0.5);
+          } else {
+             newNode.x = (Math.random() - 0.5) * 10;
+             newNode.y = (Math.random() - 0.5) * 10;
+             newNode.z = (Math.random() - 0.5) * 10;
+          }
+        } else {
+           newNode.x = (Math.random() - 0.5) * 10;
+           newNode.y = (Math.random() - 0.5) * 10;
+           newNode.z = (Math.random() - 0.5) * 10;
+        }
+      }
+    });
+  }
+  
+  graphData.value = newGraphData;
   updateMesh();
   
   // Update GPU if active
@@ -353,7 +405,7 @@ function grow() {
           fx: n.fx,
           fy: n.fy,
           fz: n.fz,
-          size: flower.value.cells.find((c) => c.id === n.id).metrics.size,
+          size: flower.value.cells.find((c) => c.id === n.id)?.metrics?.size || 1,
         })),
         links: graphData.value.links.map((l) => ({
           source: l.source,
@@ -362,33 +414,6 @@ function grow() {
       },
     });
   }
-}
-
-function findClosestNode(node, positions) {
-  let closestNode = { x: 0, y: 0, z: 0 };
-  let closestDistance = Infinity;
-
-  for (let i = 0; i < positions.length; i += 3) {
-    const x = positions[i] || 0;
-    const y = positions[i + 1] || 0;
-    const z = positions[i + 2] || 0;
-
-    const distance = Math.sqrt(
-      Math.pow(node[0] - x, 2) +
-        Math.pow(node[1] - y, 2) +
-        Math.pow(node[2] - z, 2)
-    );
-
-    if (distance < closestDistance) {
-      closestNode = { x, y, z };
-      closestDistance = distance;
-    }
-  }
-  return [
-    closestNode.x + (Math.random() - 0.5) * 10,
-    closestNode.y + (Math.random() - 0.5) * 10,
-    closestNode.z + (Math.random() - 0.5) * 10,
-  ];
 }
 
 function updateMesh() {
@@ -400,29 +425,18 @@ function updateMesh() {
   const _color = new THREE.Color();
   const normals = [];
   const alphas = [];
-  const positions = mesh.geometry?.attributes.position?.array || [];
-
+  
   // Convert nodes to a flat vertex position array
   const vertices = new Float32Array(nodes.length * 3);
   const nodeIndexMap = new Map();
+  
   nodes.forEach((node, i) => {
     nodeIndexMap.set(node.id, i);
 
-    const targetNode = graphData.value.nodes.find((n) => n.id === node.id);
-    const position = [
-      positions[i * 3] || 0,
-      positions[i * 3 + 1] || 0,
-      positions[i * 3 + 2] || 0,
-    ];
+    vertices[i * 3] = node.x || 0;
+    vertices[i * 3 + 1] = node.y || 0;
+    vertices[i * 3 + 2] = node.z || 0;
 
-    const [x, y, z] = findClosestNode(position, positions);
-    targetNode.x = x + 1;
-    targetNode.y = y + 1;
-    targetNode.z = z + 1;
-
-    vertices[i * 3] = x;
-    vertices[i * 3 + 1] = y;
-    vertices[i * 3 + 2] = z;
     const cell = flower.value.cells.find((c) => c.id === node.id);
     const [r, g, b, a] = cell ? cell.getColor() : [0.5, 0.5, 0.5, 0.5];
 
