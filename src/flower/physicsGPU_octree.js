@@ -256,16 +256,16 @@ export class PhysicsGPUOctree {
     this.edgeBiasBuffer.unmap();
 
     const params = new Float32Array([
-      this.nodeCount,
-      this.edgeCount,
-      this.alpha,
-      0.4,
-      0.5,
-      10,
-      -10,
-      20,
-      0.81,
-      1.0,
+      this.nodeCount,     // 0
+      this.edgeCount,     // 1
+      this.alpha,         // 2
+      0.6,                // 3 velocityDecay (d3 default)
+      0.5,                // 4 linkStrength
+      10,                 // 5 linkDistance
+      -10,                // 6 chargeStrength
+      20,                 // 7 chargeDistanceMax
+      0.81,               // 8 theta2
+      1.0,                // 9 distanceMin2
     ]);
 
     this.paramsBuffer = this.device.createBuffer({
