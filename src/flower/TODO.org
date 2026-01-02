@@ -37,9 +37,12 @@
     - Implemented missing `createBindGroup()` method in `PhysicsGPUOctree` class.
     - Verified parameters match `simworker.js` (d3-force) for parity.
     - Padded `params` uniform buffer to 48 bytes (multiple of 16) to resolve WebGPU validation error ("invalid CommandBuffer").
-    - Fixed `OctreeNode` buffer stride mismatch (20 floats/node) and added leaf summing for Barnes-Hut accuracy.
+    - Fixed `OctreeNode` and `Params` buffer creation to use Mixed-Type ArrayBuffers (`Float32Array`, `Int32Array`, `Uint32Array`). Previous implementation incorrectly wrote integers as floats, causing bit-pattern corruption which led to OOB access and "Invalid CommandBuffer".
+    - Fixed `OctreeNode` stride (20 words = 80 bytes).
+    - Added leaf summing for Barnes-Hut accuracy.
     - Added `generation` counter to prevent `tick` from proceeding if `init` is called asynchronously.
 
 *** User Notes
     [2026-01-02] Awful, nothing works, same error.
     You probably need to check changes from 05ed7b1bc293a638605e7396db294b8af03a9864 to understand what the work was going on. There were no unwrapping in mesh relaxation, looked like only linked nodes were repulsed.
+    [2026-01-02] ERR: [Invalid CommandBuffer] is invalid. - While calling [Queue].Submit([[Invalid CommandBuffer]])
