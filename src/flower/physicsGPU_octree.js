@@ -480,18 +480,6 @@ export class PhysicsGPUOctree {
   async tick(iterations = 1) {
     this.tickCount++;
     
-    // Rebuild octree BEFORE applying forces using current positions
-    if (this.tickCount > 1) {
-      const currentPositions = await this.readPositions();
-      for (let i = 0; i < this.nodeCount; i++) {
-        this.nodes[i].x = currentPositions[i].x;
-        this.nodes[i].y = currentPositions[i].y;
-        this.nodes[i].z = currentPositions[i].z;
-      }
-      this.rebuildOctree();
-      this.createBindGroup();
-    }
-    
     this.alpha += (0 - this.alpha) * this.alphaDecay;
     this.params[2] = this.alpha;
     this.device.queue.writeBuffer(this.paramsBuffer, 8, this.params, 2, 1);
@@ -520,6 +508,17 @@ export class PhysicsGPUOctree {
 
     this.device.queue.submit([commandEncoder.finish()]);
     await this.device.queue.onSubmittedWorkDone();
+    
+    // TODO: Octree rebuild disabled for testing
+    // Rebuild octree for next frame
+    // const currentPositions = await this.readPositions();
+    // for (let i = 0; i < this.nodeCount; i++) {
+    //   this.nodes[i].x = currentPositions[i].x;
+    //   this.nodes[i].y = currentPositions[i].y;
+    //   this.nodes[i].z = currentPositions[i].z;
+    // }
+    // this.rebuildOctree();
+    // this.createBindGroup();
   }
 
   async readPositions() {
