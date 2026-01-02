@@ -474,6 +474,24 @@ export class PhysicsGPUOctree {
     } else {
       this.octreeNodeCount = 0;
     }
+
+    // Handle empty tree case (e.g. initial state or NaN positions)
+    if (flatTree.length === 0) {
+      if (this.octreeBuffer) this.octreeBuffer.destroy();
+      this.octreeBuffer = this.device.createBuffer({
+        size: 80,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+        mappedAtCreation: true,
+      });
+      
+      const buffer = this.octreeBuffer.getMappedRange();
+      new Uint8Array(buffer).fill(0);
+      const u32 = new Uint32Array(buffer);
+      u32[19] = 1; // isLeaf = 1 (prevents infinite loop 0->0)
+      
+      this.octreeBuffer.unmap();
+      return;
+    }
     
     // Calculate center of mass for internal nodes
     for (let i = flatTree.length - 1; i >= 0; i--) {
