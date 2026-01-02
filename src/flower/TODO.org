@@ -286,3 +286,9 @@
     - Worker: stable relaxation
     - GPU: mesh explodes
     - Must be GPU implementation bug in force calculation
+
+*** User Notes
+    [2026-01-02 17:17] Reduced charge -1 doesn't help much
+    - Forces MUST be same as worker (same algorithms)
+    - -1 vs -10 makes little difference
+    - Issue is not force magnitude but something structural
