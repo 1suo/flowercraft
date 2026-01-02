@@ -283,9 +283,16 @@ export class PhysicsGPUOctree {
     this.fixedPositionBuffer.unmap();
 
     const velocities = new Float32Array(nodes.length * 4);
+    for (let i = 0; i < nodes.length; i++) {
+      velocities[i * 4] = nodes[i].vx || 0;
+      velocities[i * 4 + 1] = nodes[i].vy || 0;
+      velocities[i * 4 + 2] = nodes[i].vz || 0;
+      velocities[i * 4 + 3] = 0;
+    }
+
     this.velocityBuffer = this.device.createBuffer({
       size: velocities.byteLength,
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
       mappedAtCreation: true,
     });
     new Float32Array(this.velocityBuffer.getMappedRange()).set(velocities);
@@ -377,6 +384,11 @@ export class PhysicsGPUOctree {
     this.chargeStrength = paramsF32[6]; // Store for rebuildOctree
 
     this.stagingBuffer = this.device.createBuffer({
+      size: Math.max(this.nodeCount * 16, 16),
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+
+    this.stagingVelBuffer = this.device.createBuffer({
       size: Math.max(this.nodeCount * 16, 16),
       usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
     });
@@ -576,63 +588,78 @@ export class PhysicsGPUOctree {
       integratePass.dispatchWorkgroups(Math.ceil(this.nodeCount / 64));
       integratePass.end();
       
-      this.device.queue.submit([commandEncoder.finish()]);
-    }
-    
+    this.device.queue.submit([commandEncoder.finish()]);
     await this.device.queue.onSubmittedWorkDone();
     
     // Rebuild octree for next frame
-    const currentPositions = await this.readPositions();
+    const state = await this.readState();
     
     // Check if read was aborted due to generation change
-    if (currentPositions.length === 0 && this.nodeCount > 0) {
+    if (state.positions.length === 0 && this.nodeCount > 0) {
       return; 
     }
 
     for (let i = 0; i < this.nodeCount; i++) {
-      if (currentPositions[i]) {
-        this.nodes[i].x = currentPositions[i].x;
-        this.nodes[i].y = currentPositions[i].y;
-        this.nodes[i].z = currentPositions[i].z;
+      if (state.positions[i]) {
+        this.nodes[i].x = state.positions[i].x;
+        this.nodes[i].y = state.positions[i].y;
+        this.nodes[i].z = state.positions[i].z;
+        this.nodes[i].vx = state.velocities[i].x;
+        this.nodes[i].vy = state.velocities[i].y;
+        this.nodes[i].vz = state.velocities[i].z;
       }
     }
     this.rebuildOctree();
     this.createBindGroup();
   }
 
-  async readPositions() {
-    const buffer = this.stagingBuffer;
+  async readState() {
+    const posBuffer = this.stagingBuffer;
+    const velBuffer = this.stagingVelBuffer;
     const gen = this.generation;
-    if (!buffer) return [];
+    if (!posBuffer || !velBuffer) return { positions: [], velocities: [] };
 
     const commandEncoder = this.device.createCommandEncoder();
-    commandEncoder.copyBufferToBuffer(this.positionBuffer, 0, buffer, 0, this.nodeCount * 16);
+    commandEncoder.copyBufferToBuffer(this.positionBuffer, 0, posBuffer, 0, this.nodeCount * 16);
+    commandEncoder.copyBufferToBuffer(this.velocityBuffer, 0, velBuffer, 0, this.nodeCount * 16);
     this.device.queue.submit([commandEncoder.finish()]);
 
     try {
-      await buffer.mapAsync(GPUMapMode.READ);
+      await Promise.all([
+        posBuffer.mapAsync(GPUMapMode.READ),
+        velBuffer.mapAsync(GPUMapMode.READ)
+      ]);
     } catch (e) {
-      return [];
+      return { positions: [], velocities: [] };
     }
     
     // Check if generation changed while waiting (buffer was replaced)
     if (this.generation !== gen) {
-      try { buffer.unmap(); } catch(e) {}
-      return [];
+      try { posBuffer.unmap(); } catch(e) {}
+      try { velBuffer.unmap(); } catch(e) {}
+      return { positions: [], velocities: [] };
     }
 
-    const data = new Float32Array(buffer.getMappedRange());
+    const posData = new Float32Array(posBuffer.getMappedRange());
+    const velData = new Float32Array(velBuffer.getMappedRange());
     
     const positions = [];
+    const velocities = [];
     for (let i = 0; i < this.nodeCount; i++) {
       positions.push({
-        x: data[i * 4],
-        y: data[i * 4 + 1],
-        z: data[i * 4 + 2],
+        x: posData[i * 4],
+        y: posData[i * 4 + 1],
+        z: posData[i * 4 + 2],
+      });
+      velocities.push({
+        x: velData[i * 4],
+        y: velData[i * 4 + 1],
+        z: velData[i * 4 + 2],
       });
     }
 
-    buffer.unmap();
-    return positions;
+    posBuffer.unmap();
+    velBuffer.unmap();
+    return { positions, velocities };
   }
 }

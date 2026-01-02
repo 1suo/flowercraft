@@ -134,7 +134,9 @@ function runGPULoop() {
       gpuDebugInfo.value.tickCount = physicsGPU.tickCount;
       gpuDebugInfo.value.alpha = physicsGPU.alpha;
       
-      const positions = await physicsGPU.readPositions();
+      const state = await physicsGPU.readState();
+      const positions = state.positions;
+      const velocities = state.velocities;
       
       let posSum = 0;
       let minPos = { x: Infinity, y: Infinity, z: Infinity };
@@ -149,16 +151,23 @@ function runGPULoop() {
         maxPos.y = Math.max(maxPos.y, pos.y);
         maxPos.z = Math.max(maxPos.z, pos.z);
         
-        if (graphData.value.nodes[i]) {
-          graphData.value.nodes[i].x = pos.x;
-          graphData.value.nodes[i].y = pos.y;
-          graphData.value.nodes[i].z = pos.z;
+        const node = graphData.value.nodes[i];
+        if (node) {
+          node.x = pos.x;
+          node.y = pos.y;
+          node.z = pos.z;
+          const vel = velocities[i];
+          if (vel) {
+            node.vx = vel.x;
+            node.vy = vel.y;
+            node.vz = vel.z;
+          }
         }
       });
       gpuDebugInfo.value.posSum = posSum.toFixed(1);
       
       // Log first 5 ticks to debug
-      if (physicsGPU.tickCount <= 5) {
+      if (physicsGPU.tickCount <= 5 && positions.length > 0) {
         console.log(`GPU tick ${physicsGPU.tickCount}: node0=(${positions[0].x.toFixed(2)}, ${positions[0].y.toFixed(2)}, ${positions[0].z.toFixed(2)}), bounds Y=[${minPos.y.toFixed(1)}, ${maxPos.y.toFixed(1)}]`);
       }
       
@@ -213,6 +222,9 @@ function initWorker() {
         x: n.x,
         y: n.y,
         z: n.z,
+        vx: n.vx,
+        vy: n.vy,
+        vz: n.vz,
         fx: n.fx,
         fy: n.fy,
         fz: n.fz,
@@ -349,6 +361,9 @@ function grow() {
         newNode.x = oldNode.x;
         newNode.y = oldNode.y;
         newNode.z = oldNode.z;
+        newNode.vx = oldNode.vx;
+        newNode.vy = oldNode.vy;
+        newNode.vz = oldNode.vz;
         newNode.fx = oldNode.fx;
         newNode.fy = oldNode.fy;
         newNode.fz = oldNode.fz;
@@ -359,9 +374,16 @@ function grow() {
           const neighborId = connectedLink.source === newNode.id ? connectedLink.target : connectedLink.source;
           const neighbor = oldNodeMap.get(neighborId);
           if (neighbor) {
-            newNode.x = neighbor.x + (Math.random() - 0.5);
-            newNode.y = neighbor.y + (Math.random() - 0.5);
-            newNode.z = neighbor.z + (Math.random() - 0.5);
+            // Random direction with length ~2-5 to avoid overlaps but keep close
+            const angle1 = Math.random() * Math.PI * 2;
+            const angle2 = Math.random() * Math.PI;
+            const r = 2.0 + Math.random() * 3.0;
+            newNode.x = neighbor.x + r * Math.sin(angle2) * Math.cos(angle1);
+            newNode.y = neighbor.y + r * Math.sin(angle2) * Math.sin(angle1);
+            newNode.z = neighbor.z + r * Math.cos(angle2);
+            newNode.vx = neighbor.vx || 0;
+            newNode.vy = neighbor.vy || 0;
+            newNode.vz = neighbor.vz || 0;
           } else {
              newNode.x = (Math.random() - 0.5) * 10;
              newNode.y = (Math.random() - 0.5) * 10;
@@ -385,6 +407,9 @@ function grow() {
       x: n.x || 0,
       y: n.y || 0,
       z: n.z || 0,
+      vx: n.vx || 0,
+      vy: n.vy || 0,
+      vz: n.vz || 0,
       fx: n.fx,
       fy: n.fy,
       fz: n.fz,
@@ -404,7 +429,8 @@ function grow() {
     }
     
     physicsGPU.init(gpuNodes, gpuLinks);
-    physicsGPU.alpha = 1.0;
+    // Moderately aggressive restart
+    physicsGPU.alpha = Math.max(physicsGPU.alpha, 0.5);
   }
   
   // Update worker if active
