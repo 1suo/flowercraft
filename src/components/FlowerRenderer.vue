@@ -586,6 +586,31 @@ function ticked() {
   mesh.geometry.attributes.position.needsUpdate = true;
   graph.geometry.attributes.position.needsUpdate = true;
 
+  // Update label positions and edge lengths
+  graphData.value.nodes.forEach((node, i) => {
+    if (vertexLabels[i]) {
+      vertexLabels[i].position.set(node.x, node.y, node.z || 0);
+      
+      // Recalculate edge lengths
+      const connectedLinks = graphData.value.links.filter(l => l.source === node.id || l.target === node.id);
+      const edgeLengths = connectedLinks.map(link => {
+        const sourceNode = graphData.value.nodes.find(n => n.id === link.source);
+        const targetNode = graphData.value.nodes.find(n => n.id === link.target);
+        if (sourceNode && targetNode) {
+          const dx = targetNode.x - sourceNode.x;
+          const dy = targetNode.y - sourceNode.y;
+          const dz = (targetNode.z || 0) - (sourceNode.z || 0);
+          return Math.sqrt(dx*dx + dy*dy + dz*dz).toFixed(1);
+        }
+        return '?';
+      });
+      
+      // Update label text
+      const div = vertexLabels[i].element;
+      div.innerHTML = `#${i}<br>E:${edgeLengths.join(',')}`;
+    }
+  });
+
   const center = new THREE.Vector3();
   box.getCenter(center);
   if (center.y) {

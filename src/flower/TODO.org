@@ -366,3 +366,13 @@ GPU implementation NOW WORKS but mesh explodes/diverges:
     - Target edge length is 10.0 (linkDistance param)
     - This helps visualize if link forces are working correctly
     - User reports mesh still stretched, need to see if edge lengths diverge from target
+
+*** Agent Notes
+    [2026-01-02 17:55] Fixed label position updates and link force division by zero
+    Files changed: src/components/FlowerRenderer.vue, src/flower/physicsGPU_octree.js
+    Notes:
+    - Labels now update position and edge lengths every tick
+    - User reports edge lengths: 17.1,9.9,0.0,9.5,9.0,17 (target is 10.0)
+    - 0.0 length means colocated nodes causing division by zero in link force
+    - Fixed: clamp dist to minimum 0.001 to prevent NaN/Inf forces
+    - Large deviations (17+) indicate link forces still not balancing charge forces properly

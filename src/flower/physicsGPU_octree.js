@@ -145,7 +145,7 @@ export class PhysicsGPUOctree {
           delta.x += 0.00001;
         }
         
-        let dist = length(delta);
+        let dist = max(length(delta), 0.001); // Prevent division by zero
         let l = (dist - params.linkDistance) / dist * params.alpha * params.linkStrength;
         let force = delta * l;
         
