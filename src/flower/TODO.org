@@ -160,3 +160,7 @@
     - Write floats via f32View, integers via i32View, uints via u32View
     - GPU now reads correct bit patterns for all struct fields
     - This is the SAME issue from earlier commits but was in working baseline too!
+
+*** User Notes
+    [2026-01-02] Failed to execute 'mapAsync' on 'GPUBuffer': Device lost
+    It's also the only thing in universe that hangs my Galaxy S24 (Brave) (before last changes were no problems with that)
