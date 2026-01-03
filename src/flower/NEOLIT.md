@@ -22,11 +22,16 @@ This directory contains the core domain logic for the Flowercraft simulation. It
 - **Properties:**
   - Valence, Electronegativity, Radius derived from 8-bit `type` via schemes (A, B, C).
   - Properties derived procedurally (stability, pH, reactivity).
+  - **Topological Invariants:** Calculates Wiener Index, Compactness, and Complexity.
 - **Reactions:**
   - `reactWith(other)`: Graph rewriting based on energetic transitions.
   - Supports breaking, forming, and crossing (merging) bonds.
   - Uses `RNG` for deterministic procedural generation from seeds.
-- **Topology:** Detects rings, junctions, and terminal motifs lazily.
+- **Topology & Notation:** 
+  - **Emergent Detection:** Uses Biconnected Components (BCC) to detect structural units (Bridges, Rings, Complex clusters) without hardcoded templates.
+  - **Isomorphism Verification:** Employs the **VF3 algorithm** (`vf3.js`) to ensure exact topological matching of motifs.
+  - **Canonical Encoding:** Uses Morgan-like iterative labeling for robust procedural notation.
+  - **Rational Notation:** Generates hierarchical strings (e.g., `R6C6H6`) based on detected topological units.
 
 ### 3. Genotype & Gene (`genotype.js`)
 **Role:** Genetic Code.
