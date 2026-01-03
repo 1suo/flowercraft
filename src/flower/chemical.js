@@ -2,6 +2,8 @@
 // PURE MINIMAL EMERGENT CHEMISTRY — NO TEMPLATES, NO PREFERENCES
 // =====================================================================
 
+import { VF3 } from './vf3.js';
+
 const SCHEMES = {
   A: {
     valence: { bits: 2, shift: 0, mask: 0b11, offset: 1 },
@@ -192,346 +194,303 @@ _ensureMotifs() {
   }
 }
 
-_detectMotifs() {
-  if (this.nodes.length === 0) return;
-  
-  const degrees = this._getDegrees();
-  const rings = this._findRingsProcedural(8);
-  const motifs = [];
-  
-  // 1. Ring structures (pure topology)
-  for (const ring of rings) {
-    const sig = this._computeTopoSignature(ring, degrees);
-    const energy = this._computeGroupEnergy(ring);
-    motifs.push({ 
-      nodes: ring,
-      type: 'ring',
-      signature: sig,
-      energy: energy,
-      size: ring.length
-    });
-  }
-  
-  // 2. Terminal branches (degree-1 + neighbor)
-  for (let i = 0; i < this.nodes.length; i++) {
-    if (degrees[i] === 1) {
-      const nb = [...this.topology.get(i).adj][0];
-      const group = [i, nb];
-      const sig = this._computeTopoSignature(group, degrees);
-      const energy = this._computeGroupEnergy(group);
-      motifs.push({ 
-        nodes: group,
-        type: 'terminal',
-        signature: sig,
-        energy: energy
-      });
-    }
-  }
-  
-  // 3. Junction points (degree >= 3)
-  for (let i = 0; i < this.nodes.length; i++) {
-    if (degrees[i] >= 3) {
-      const group = [i, ...this.topology.get(i).adj];
-      const sig = this._computeTopoSignature(group, degrees);
-      const energy = this._computeGroupEnergy(group);
-      motifs.push({ 
-        nodes: group,
-        type: 'junction',
-        signature: sig,
-        energy: energy
-      });
-    }
-  }
-  
-  this.motifs = this._pruneOverlaps(motifs);
-}
-
-_computeTopoSignature(nodeIds, degrees) {
-  // Pure topology: (valence, EN*10, degree) sorted
-  const atoms = nodeIds.map(i => {
-    const v = Chemical.extractValence(this.nodes[i].type);
-    const en = Math.round(Chemical.extractEN(this.nodes[i].type) * 10);
-    const d = degrees[i];
-    const unsat = Math.max(0, v - d);
-    return { v, en, d, unsat };
-  });
-  
-  // Canonical sort: EN desc, valence desc, degree desc
-  atoms.sort((a, b) => {
-    if (a.en !== b.en) return b.en - a.en;
-    if (a.v !== b.v) return b.v - a.v;
-    return b.d - a.d;
-  });
-  
-  const atomSig = atoms.map(a => `${a.v}:${a.en}:${a.d}`).join(',');
-  const bondSig = this._bondPattern(nodeIds);
-  
-  return `${atomSig}|${bondSig}`;
-}
-
-_computeGroupEnergy(nodeIds) {
-  // Sum of local energies + bond energies
-  let totalE = 0;
-  const degrees = this._getDegrees();
-  
-  for (const i of nodeIds) {
-    const v = Chemical.extractValence(this.nodes[i].type);
-    const d = degrees[i];
-    const strain = Math.abs(v - d);
-    totalE += strain * 0.1;
-  }
-  
-  const nodeSet = new Set(nodeIds);
-  for (const [a, b, bt] of this.edges) {
-    if (nodeSet.has(a) && nodeSet.has(b)) {
-      const E = edgeEnergy(a, b, this.nodes, degrees);
-      totalE += Math.abs(E);
-    }
-  }
-  
-  return +(totalE / nodeIds.length).toFixed(3);
-}
-
-_bondPattern(nodeIds) {
-  const bonds = [];
-  const nodeSet = new Set(nodeIds);
-  
-  for (const [a, b, bt] of this.edges) {
-    if (nodeSet.has(a) && nodeSet.has(b)) {
-      const localA = nodeIds.indexOf(a);
-      const localB = nodeIds.indexOf(b);
-      bonds.push(`${Math.min(localA, localB)}-${Math.max(localA, localB)}:${bt}`);
-    }
-  }
-  
-  return bonds.sort().join(',');
-}
-
-_findRingsProcedural(maxSize = 8) { // Reduced from 8 to 6
-  const rings = [];
-  const seen = new Set();
-  
-  // Union-Find for cycle detection (much faster)
-  const parent = new Array(this.nodes.length).fill(0).map((_, i) => i);
-  const find = (x) => parent[x] === x ? x : (parent[x] = find(parent[x]));
-  
-  for (const [a, b] of this.edges) {
-    const rootA = find(a);
-    const rootB = find(b);
+  _detectMotifs() {
+    if (this.nodes.length === 0) return;
     
-    if (rootA === rootB) {
-      // Cycle detected - trace it with BFS (bounded depth)
-      const ring = this._traceCycleBFS(a, b, maxSize);
-      if (ring && ring.length >= 3 && ring.length <= maxSize) {
-        const canonical = this._canonicalRing(ring);
-        const key = canonical.join(',');
-        if (!seen.has(key)) {
-          seen.add(key);
-          rings.push(ring);
+    const bccs = this._findBiconnectedComponents();
+    const motifs = [];
+    const degrees = this._getDegrees();
+
+    for (const bccEdges of bccs) {
+      const nodeSet = new Set();
+      for (const [u, v] of bccEdges) {
+        nodeSet.add(u);
+        nodeSet.add(v);
+      }
+      const nodeIds = [...nodeSet].sort((a, b) => a - b);
+      
+      // Determine type based on cyclomatic number M = E - V + 1
+      const E = bccEdges.length;
+      const V = nodeIds.length;
+      const M = E - V + 1;
+      
+      let type = 'bridge';
+      if (M === 1) type = 'ring';
+      else if (M > 1) type = 'complex';
+      else if (V === 1) type = 'atom';
+
+      const sig = this._computeCanonicalSignature(nodeIds, bccEdges);
+      const energy = this._computeGroupEnergy(nodeIds);
+      
+      motifs.push({
+        nodes: nodeIds,
+        type: type,
+        signature: sig,
+        energy: energy,
+        cyclomatic: M,
+        size: V
+      });
+    }
+
+    // Still include terminal and junction info as single-node "points of interest" 
+    // if they are not already well-represented or if we want extra detail
+    // But BCC covers the structural backbone.
+    
+    this.motifs = this._pruneOverlaps(motifs);
+  }
+
+  _findBiconnectedComponents() {
+    const n = this.nodes.length;
+    const discoveryTime = new Array(n).fill(-1);
+    const lowLink = new Array(n).fill(-1);
+    const parent = new Array(n).fill(-1);
+    const stack = [];
+    const bccs = [];
+    let time = 0;
+
+    const findBCCs = (u) => {
+      discoveryTime[u] = lowLink[u] = time++;
+      
+      const neighbors = this.topology.get(u)?.adj || [];
+      for (const v of neighbors) {
+        if (v === parent[u]) continue;
+
+        if (discoveryTime[v] !== -1) {
+          lowLink[u] = Math.min(lowLink[u], discoveryTime[v]);
+          if (discoveryTime[v] < discoveryTime[u]) {
+            stack.push([u, v]);
+          }
+        } else {
+          parent[v] = u;
+          stack.push([u, v]);
+          findBCCs(v);
+          lowLink[u] = Math.min(lowLink[u], lowLink[v]);
+
+          if (lowLink[v] >= discoveryTime[u]) {
+            const bccEdges = [];
+            while (true) {
+              const edge = stack.pop();
+              bccEdges.push(edge);
+              if (edge[0] === u && edge[1] === v) break;
+            }
+            bccs.push(bccEdges);
+          }
         }
       }
-    } else {
-      parent[rootB] = rootA;
-    }
-  }
-  
-  return rings;
-}
+    };
 
-_traceCycleBFS(start, end, maxSize) {
-  const queue = [[start]];
-  const visited = new Set([start]);
-  
-  while (queue.length > 0) {
-    const path = queue.shift();
-    const current = path[path.length - 1];
+    for (let i = 0; i < n; i++) {
+      if (discoveryTime[i] === -1) findBCCs(i);
+    }
+    return bccs;
+  }
+
+  _computeCanonicalSignature(nodeIds, bccEdges) {
+    // 1. Initial labels: (Valence, EN)
+    let labels = nodeIds.map(id => {
+      const v = Chemical.extractValence(this.nodes[id].type);
+      const en = Math.round(Chemical.extractEN(this.nodes[id].type) * 10);
+      return `${v}:${en}`;
+    });
+
+    // 2. Morgan-like refinement (2 iterations for local context)
+    const localAdj = new Map();
+    nodeIds.forEach(id => localAdj.set(id, []));
+    for (const [u, v] of bccEdges) {
+      localAdj.get(u).push(v);
+      localAdj.get(v).push(u);
+    }
+
+    for (let it = 0; it < 2; it++) {
+      const nextLabels = [];
+      for (let i = 0; i < nodeIds.length; i++) {
+        const u = nodeIds[i];
+        const nbLabels = localAdj.get(u)
+          .map(v => labels[nodeIds.indexOf(v)])
+          .sort()
+          .join('|');
+        nextLabels.push(`${labels[i]}(${nbLabels})`);
+      }
+      labels = nextLabels;
+    }
+
+    // 3. Final canonical string
+    const nodeSig = [...labels].sort().join(',');
     
-    if (path.length > maxSize) continue;
+    // Cyclomatic number prefix for emergent classification
+    const E = bccEdges.length;
+    const V = nodeIds.length;
+    const M = E - V + 1;
     
-    for (const neighbor of (this.topology.get(current)?.adj || [])) {
-      if (neighbor === end && path.length >= 2) {
-        return [...path, end];
+    return `M${M}[${nodeSig}]`;
+  }
+
+  _computeGroupEnergy(nodeIds) {
+    let totalE = 0;
+    const degrees = this._getDegrees();
+    
+    for (const i of nodeIds) {
+      const v = Chemical.extractValence(this.nodes[i].type);
+      const d = degrees[i];
+      totalE += Math.abs(v - d) * 0.1;
+    }
+    
+    const nodeSet = new Set(nodeIds);
+    for (const [a, b, bt] of this.edges) {
+      if (nodeSet.has(a) && nodeSet.has(b)) {
+        totalE += Math.abs(edgeEnergy(a, b, this.nodes, degrees));
+      }
+    }
+    
+    return +(totalE / Math.max(1, nodeIds.length)).toFixed(3);
+  }
+
+  _findRingsProcedural(maxSize = 8) { 
+    // This is now replaced by BCC, but we can keep a stub or remove it.
+    // Let's remove it and use BCC everywhere.
+    return [];
+  }
+
+  _pruneOverlaps(motifs) {
+    // In BCC-based approach, BCCs are edge-disjoint, but they share articulation points.
+    // Pruning might not be strictly necessary, but we can keep it for unique representation.
+    const pruned = [];
+    motifs.sort((a, b) => {
+      if (a.cyclomatic !== b.cyclomatic) return b.cyclomatic - a.cyclomatic;
+      return b.size - a.size;
+    });
+    
+    for (const motif of motifs) {
+      let overlap = false;
+      for (const existing of pruned) {
+        // Shared edges are impossible in BCC decomposition
+        // Shared nodes are okay (articulation points)
+        // We only prune if one is a subset of another (unlikely with BCC edges)
+        const shared = motif.nodes.filter(n => existing.nodes.includes(n)).length;
+        if (shared === motif.nodes.length && motif.nodes.length < existing.nodes.length) {
+          overlap = true;
+          break;
+        }
+      }
+      if (!overlap) pruned.push(motif);
+    }
+    return pruned;
+  }
+
+  _toVf3Graph(nodeIds, edges) {
+    const idMap = new Map(nodeIds.map((id, i) => [id, i]));
+    return {
+      nodes: nodeIds.map(id => ({ id: idMap.get(id), type: this.nodes[id].type })),
+      links: edges.map(e => ({ source: idMap.get(e[0]), target: idMap.get(e[1]), type: e[2] }))
+    };
+  }
+
+  _areIsomorphic(m1, m2) {
+    if (m1.size !== m2.size || m1.cyclomatic !== m2.cyclomatic) return false;
+    
+    // Quick signature check first
+    if (m1.signature !== m2.signature) return false;
+    
+    const g1 = this._toVf3Graph(m1.nodes, this._getEdgesForNodes(m1.nodes));
+    const g2 = this._toVf3Graph(m2.nodes, this._getEdgesForNodes(m2.nodes));
+    
+    const vf3 = new VF3(g1, g2, {
+      undirected: true,
+      nodeCompat: (n1, n2) => n1.type === n2.type,
+      edgeCompat: (e1, e2) => e1.type === e2.type
+    });
+    
+    return vf3.solve(true).length > 0;
+  }
+
+  _getEdgesForNodes(nodeIds) {
+    const nodeSet = new Set(nodeIds);
+    return this.edges.filter(e => nodeSet.has(e[0]) && nodeSet.has(e[1]));
+  }
+
+  generateRationalNotation() {
+    if (!this.nodes.length) return "[X]";
+    this._ensureMotifs();
+    
+    const groups = []; // [{ key: signature, instances: [m1, m2, ...], representative: m }]
+    
+    for (const m of this.motifs) {
+      let found = false;
+      for (const group of groups) {
+        if (this._areIsomorphic(group.representative, m)) {
+          group.instances.push(m);
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        groups.push({ representative: m, instances: [m] });
+      }
+    }
+    
+    const parts = [];
+    for (const group of groups) {
+      const m = group.representative;
+      const count = group.instances.length;
+      
+      const atoms = {};
+      for (const idx of m.nodes) {
+        const sym = Chemical.getAtomSymbol(this.nodes[idx]);
+        atoms[sym] = (atoms[sym] || 0) + 1;
       }
       
-      if (!visited.has(neighbor)) {
-        visited.add(neighbor);
-        queue.push([...path, neighbor]);
-      }
-    }
-  }
-  
-  return null;
-}
-
-_dfsRingSearch(current, target, path, pathSet, maxSize, rings, seen) {
-  if (path.length > maxSize) return;
-  
-  const neighbors = this.topology.get(current)?.adj || [];
-  
-  for (const nb of neighbors) {
-    if (nb === target && path.length >= 3) {
-      const canonical = this._canonicalRing(path);
-      const key = canonical.join(',');
-      if (!seen.has(key)) {
-        seen.add(key);
-        rings.push([...path]);
-      }
-    } else if (!pathSet.has(nb) && path.length < maxSize) {
-      pathSet.add(nb);
-      this._dfsRingSearch(nb, target, [...path, nb], pathSet, maxSize, rings, seen);
-      pathSet.delete(nb);
-    }
-  }
-}
-
-_canonicalRing(ring) {
-  let minRot = ring;
-  let minStr = ring.join(',');
-  
-  for (let i = 1; i < ring.length; i++) {
-    const rot = [...ring.slice(i), ...ring.slice(0, i)];
-    const str = rot.join(',');
-    if (str < minStr) {
-      minStr = str;
-      minRot = rot;
-    }
-  }
-  
-  const rev = [...ring].reverse();
-  for (let i = 0; i < ring.length; i++) {
-    const rot = [...rev.slice(i), ...rev.slice(0, i)];
-    const str = rot.join(',');
-    if (str < minStr) {
-      minStr = str;
-      minRot = rot;
-    }
-  }
-  
-  return minRot;
-}
-
-_pruneOverlaps(motifs) {
-  const pruned = [];
-  motifs.sort((a, b) => {
-    // Priority: larger size, lower energy
-    if (a.nodes.length !== b.nodes.length) return b.nodes.length - a.nodes.length;
-    return a.energy - b.energy;
-  });
-  
-  for (const motif of motifs) {
-    const nodeSet = new Set(motif.nodes);
-    let overlap = false;
-    
-    for (const existing of pruned) {
-      const shared = motif.nodes.filter(n => existing.nodes.includes(n)).length;
-      const ratio = shared / Math.min(motif.nodes.length, existing.nodes.length);
-      if (ratio > 0.5) {
-        overlap = true;
-        break;
-      }
+      const atomStr = Object.entries(atoms)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([s, n]) => n > 1 ? `${s}${n}` : s)
+        .join('');
+      
+      const typeLabel = m.cyclomatic === 0 ? 'B' : (m.cyclomatic === 1 ? 'R' : 'C');
+      const motifId = `${typeLabel}${m.size}${atomStr}`;
+      
+      parts.push(count > 1 ? `(${motifId})${count}` : motifId);
     }
     
-    if (!overlap) pruned.push(motif);
+    return parts.length > 0 ? parts.join('·') : this._fallbackFormula();
   }
-  
-  return pruned;
-}
 
-_getDegrees() {
-  const d = new Array(this.nodes.length).fill(0);
-  for (const [a, b] of this.edges) { d[a]++; d[b]++; }
-  return d;
-}
-
-  _growSubgraph(seed, globalVisited) {
-    const nodes = [];
-    const edges = [];
-    const localVisited = new Set();
-    const queue = [seed];
-    while (queue.length) {
-      const v = queue.shift();
-      if (localVisited.has(v)) continue;
-      localVisited.add(v);
-      globalVisited.add(v);
-      nodes.push(v);
-      for (const nb of (this.topology.get(v)?.adj || [])) {
-        if (!localVisited.has(nb)) queue.push(nb);
-        const key = Chemical._edgeKey(v, nb);
-        if (!edges.some(e => Chemical._edgeKey(e[0], e[1]) === key)) {
-          const edge = this.edges.find(e => Chemical._edgeKey(e[0], e[1]) === key);
-          if (edge) edges.push(edge);
+  _calculateWienerIndex() {
+    const N = this.nodes.length;
+    if (N < 2) return 0;
+    
+    let totalDist = 0;
+    for (let i = 0; i < N; i++) {
+      const dists = new Int16Array(N).fill(-1);
+      const q = [i];
+      dists[i] = 0;
+      let head = 0;
+      
+      while(head < q.length) {
+        const u = q[head++];
+        const d = dists[u];
+        const neighbors = this.topology.get(u)?.adj || [];
+        for (const v of neighbors) {
+          if (dists[v] === -1) {
+            dists[v] = d + 1;
+            totalDist += dists[v];
+            q.push(v);
+          }
         }
       }
     }
-    return { nodes, edges };
+    return totalDist / 2; // Undirected edges
   }
 
-generateRationalNotation() {
-  if (!this.nodes.length) return "[X]";
-  if (this.motifs.length === 0) this.initTopology();
-  
-  const groups = new Map();
-  for (const m of this.motifs) {
-    const key = m.signature;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(m);
-  }
-  
-  const parts = [];
-  for (const [sig, instances] of groups.entries()) {
-    const first = instances[0];
-    const atoms = {};
+  deriveMolecularProperties() {
+    if (!this.nodes?.length) return this._emptyProps();
+    if (this._cache.valid) return this._cache.value;
+    if (this.topology.size === 0) this.initTopology();
     
-    for (const idx of first.nodes) {
-      const sym = Chemical.getAtomSymbol(this.nodes[idx]); // Procedural 2-letter
-      atoms[sym] = (atoms[sym] || 0) + 1;
-    }
+    const N = this.nodes.length;
+    const E = this.edges.length;
+    const degrees = this._getDegrees();
     
-    const atomStr = Object.entries(atoms)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([s, n]) => n > 1 ? `${s}${n}` : s)
-      .join('');
-    
-    // Topology prefix: R(ing), T(erminal), J(unction)
-    const prefix = first.type[0].toUpperCase();
-    const size = first.nodes.length;
-    const energyTag = Math.round(first.energy * 10);
-    
-    const motifId = `${prefix}${size}${atomStr}e${energyTag}`;
-    parts.push(instances.length > 1 ? `(${motifId})${instances.length}` : motifId);
-  }
-  
-  return parts.length > 0 ? parts.join('·') : this._fallbackFormula();
-}
-
-_fallbackFormula() {
-  const atoms = {};
-  for (const node of this.nodes) {
-    const sym = Chemical.getAtomSymbol(node);
-    atoms[sym] = (atoms[sym] || 0) + 1;
-  }
-  
-  return Object.entries(atoms)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([s, n]) => n > 1 ? `${s}${n}` : s)
-    .join('');
-}
-
-  toCompactNotation() {
-    const atoms = this.nodes.map(n => Chemical.getAtomSymbol(n)).join('');
-    const edges = this.edges.map(e => `${e[0]}-${e[1]}:${e[2]}`).join(',');
-    const groups = this.functionalGroups.map(g => `${g.type ?? 'M'}:${(g.atoms ?? []).join(',')}`).join(';');
-    return `${atoms}|${edges}|${groups}`;
-  }
-
-deriveMolecularProperties() {
-  if (!this.nodes?.length) return this._emptyProps();
-  if (this._cache.valid) return this._cache.value;
-  if (this.topology.size === 0) this.initTopology();
-  
-  const N = this.nodes.length;
-  const E = this.edges.length;
-  const degrees = this._getDegrees();
+    const wienerIndex = this._calculateWienerIndex();
+    const avgPathLength = N > 1 ? wienerIndex / (N * (N - 1) / 2) : 0;
   
   // === TOPOLOGY (cheap) ===
   const cycleRank = E - N + 1;
@@ -635,7 +594,7 @@ deriveMolecularProperties() {
   const compressibility = flexibility * (1 - E / (N * avgValence));
   
   const result = {
-    notation: this._fallbackFormula(), // Skip expensive rational notation
+    notation: this.generateRationalNotation(),
     
     // === BASIC ===
     size: N,
@@ -647,6 +606,9 @@ deriveMolecularProperties() {
     branchRatio: +branchRatio.toFixed(3),
     maxDegree: maxDeg,
     avgDegree: +(2 * E / N).toFixed(3),
+    wienerIndex: +wienerIndex.toFixed(1),
+    compactness: +avgPathLength.toFixed(3),
+    topologicalComplexity: +Math.log(wienerIndex + 1).toFixed(3),
     
     // === ATOMIC ===
     avgElectronegativity: +avgEN.toFixed(3),
