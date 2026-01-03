@@ -453,6 +453,18 @@ _ensureMotifs() {
     return parts.length > 0 ? parts.join('·') : this._fallbackFormula();
   }
 
+  _fallbackFormula() {
+    const atoms = {};
+    for (const node of this.nodes) {
+      const sym = Chemical.getAtomSymbol(node);
+      atoms[sym] = (atoms[sym] || 0) + 1;
+    }
+    return Object.entries(atoms)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([s, n]) => n > 1 ? `${s}${n}` : s)
+      .join('');
+  }
+
   _calculateWienerIndex() {
     const N = this.nodes.length;
     if (N < 2) return 0;
