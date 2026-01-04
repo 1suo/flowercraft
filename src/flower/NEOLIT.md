@@ -75,7 +75,7 @@ This directory contains the core domain logic for the Flowercraft simulation. It
 - `Byte 7: Mass` -> Total chemical weight for physics inertia.
 
 **Core Methods:**
-- `tick()` - Orchestrates the Metabolic Loop (staggered 1/3 execution).
+- `tick()` - Orchestrates the Metabolic Loop (full frame execution).
 - `absorb(env)` - Environment -> Context (gated by `Permeability`).
 - `signal(neighbors)` - Handshake: `this.Signal` * `neighbor.Permeability`.
 - `executeGeneVM()` - Executes current Gene logic.

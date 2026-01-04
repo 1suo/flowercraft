@@ -46,7 +46,7 @@ Single deployable web application.
 
 ### 1. Flower Growth Loop
 1. `Flower` instance instantiated with a `Genotype`.
-2. `grow()` loop triggers `Cell.tick()` for a staggered batch:
+2. `grow()` loop triggers `Cell.tick()` for all cells every frame:
    - **Absorption & Signaling:** Handshake-based chemical transfer gated by descriptors.
    - **Execution:** `GeneVM` interprets the genotype, sensing the 8-byte descriptor and potentially modifying chemistry or topology.
    - **Reaction:** Deterministic background reactions based on molecular topology hashes (no RNG).
