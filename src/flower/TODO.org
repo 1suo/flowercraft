@@ -393,3 +393,257 @@
     
     Recommendation: Start with C (prototype), then B (refactor), then A (complete).
 
+*** Deep System Exploration
+    [2026-01-04] After exploring actual implementations
+    
+    === WHAT I DISCOVERED ===
+    
+    1. HYPERGRAPH (hypergraph.js - 565 lines)
+       - Data: Set of edges (arrays of vertex IDs), Map of vertexInfo
+       - Edges can be 2-element (normal) or 3-element (hyperedge)
+       - vertexInfo tracks: neighbors Set, edgeTypes Map (edge-key → count)
+       - applyProceduralRule: {match: "NNOO", action: "ABCDEF"}
+         * match: N_low N_high O_low O_high (neighbor/open-edge constraints)
+         * action: 6-bit flags controlling vertex add/remove/connect
+       - executeAction returns {added: [], removed: []} vertex IDs
+       - Pure structure - knows NOTHING about cells/chemistry
+       - Elegant: Complete control via 4+6=10 character encoding
+    
+    2. CHEMICAL (chemical.js - 1428 lines!)
+       - Data: nodes[], edges[], topology Map, _descriptor (64-bit cached)
+       - Nodes: {atomId, type (8-bit), id, charge, x, y, z}
+       - Type encoding: Scheme A packs valence(2), EN(4), radius(2) into 1 byte
+       - Properties emerge from graph topology + atom types
+       - getDescriptor(): Computes & caches 8 properties (8 bits each) in BigInt
+       - reactWith(other, env): Finds energy transitions → breaks/forms bonds
+       - generateRandom(n): Uses RNG(seed) for deterministic generation
+       - Flyweight: ChemicalRegistry deduplicates by notation
+       - Reactions use willTransition(E, T) with Boltzmann probability
+       - Self-contained: Chemistry doesn't know about cells
+       - Elegant: Byte → atom properties → graph → molecular properties → 64-bit descriptor
+    
+    3. GENOTYPE (genotype.js - 281 lines)
+       - Data: Array of Gene objects
+       - Gene: {sequence (string), base (2)}
+       - Sequence: "AATCGGTA..." where each 2-char = 1 opcode
+       - Generation: Uses templates (accumulate, branch, loop, toggle, evaluate)
+       - Templates build blocks of opcodes with semantic structure
+       - Mutation: Per-opcode, preserves category (setup→setup, action→action)
+       - Serialization: toHexString/fromHexString for blockchain storage
+       - Pure data: Just sequence + generation/mutation logic
+       - Elegant: DNA-like encoding with structured generation
+    
+    4. GeneVM (genevm.js - 162 lines)
+       - Registers: R (float 0-1), X (int), F (bool), P (counter), L (loop depth)
+       - Opcodes in gene.sequence:
+         * AA/AT/AG/AC/TA/TC/TG: Register manipulation
+         * TT: Compare, set flag
+         * CC/CA/CT/CG: Control flow (jumps, conditional)
+         * GC: Read epigenetics into R
+         * GG: STRUCTURAL ACTION - calls cell.modifyGraph()
+         * GA: EPIGENETIC ACTION - calls cell.executeCellAction()
+       - getAction(): Encodes 6-bit string from registers (R, X, F, L)
+       - Runs on gene.sequence, manipulates registers, side-effects via cell
+       - Has cell reference - knows about cell internals
+       - Currently UNUSED (cell.executeGene() commented out)
+    
+    5. ChemVM (ChemVM.js - 339 lines)
+       - Context: Map<id, {chemical, amount}>
+       - Registers: C/T (chemical IDs), P (counter), F (flag), S/A (stats)
+       - Gene format: Array of opcodes (NOT string like GeneVM!)
+       - Opcodes (binary enum):
+         * SELECT: Find chemical by property comparison
+         * BOND: Merge C + T chemicals
+         * BREAK: Remove edge from C
+         * SYNTHESIZE: Create new random chemical
+         * CLONE: Duplicate C
+         * CONSUME: Reduce amount
+         * TRANSFER: Move amount C → T
+       - Opcodes consume additional bytes as parameters (e.g., SELECT needs 4 bytes)
+       - Modifies chemicalContext directly
+       - run(maxSteps): Returns {successes, attempts}
+       - Currently UNUSED (vm.run() commented out at cell.js:225)
+       - Different encoding: Expects array not string!
+    
+    6. CELL (cell.js - 367 lines)
+       - Properties: genotype, activeGeneIndex, chemicalContext, metrics, epigenetics, environment
+       - chemicalContext: Map<id, {chemical, amount}> (5 random at init)
+       - _computeAggregateChemicalProperties(): Extracts 8 props from descriptors, averages
+       - getColor(): Maps aggregates to RGB
+       - absorbChemicals(external, rate): Filtered by permeability
+       - signalNeighbors(neighbors): Transfers chemicals by diffusibility
+       - divide(newId): Splits chemistry 50/50, increments activeGeneIndex
+       - update(): CURRENT FLOW:
+         1. age++
+         2. Create ChemVM, load gene (BUT DON'T RUN - line 225 commented!)
+         3. Compute aggregate properties
+         4. size += totalAmount * 0.01
+         5. shouldDivide() checks thresholds
+         6. If true: modifyGraph with action derived from aggregates
+       - Division action encoding: Direct from chemistry aggregates, no gene!
+       - Cell IS the integration point but genotype is passive
+    
+    7. FLOWER (flower.js - 117 lines)
+       - Contains: graph (Hypergraph), cells (Array), externalChemicals (Map)
+       - externalChemicals: 16 random chemicals at init
+       - grow():
+         * Phase 1: All cells absorb from externalChemicals
+         * Phase 2: Staggered 1/3 batch - signalNeighbors + update
+       - modifyGraph(data): Hypergraph callback
+         * Calls graph.applyProceduralRule
+         * Creates daughter cells via parentCell.divide()
+         * Removes dead cells
+       - Clean orchestrator: Coordinates systems without knowing internals
+    
+    === KEY INSIGHTS ===
+    
+    A. ENCODING MISMATCH:
+       - GeneVM expects STRING: "AATCGGTA..." (2-char opcodes)
+       - ChemVM expects ARRAY: [0b000, 5, 1, 128, ...] (binary opcodes + params)
+       - Gene.sequence is STRING generated by randomDNASequence()
+       - ChemVM.loadGene() expects Array but receives String!
+       - This is why ChemVM can't work with current genes!
+    
+    B. GENOTYPE IS DORMANT:
+       - GeneVM has structural control (GG opcode → modifyGraph)
+       - But cell.executeGene() is commented out
+       - Division currently triggered by chemistry aggregates, NOT genes
+       - activeGeneIndex advances but genes never execute
+       - Genotype is pure decoration currently
+    
+    C. CHEMISTRY IS AUTONOMOUS:
+       - Reactions happen via reactWith() (emergent, probabilistic)
+       - Properties derived from topology (deterministic from structure)
+       - Flyweight registry prevents duplication
+       - Chemistry doesn't need genotype to function
+       - But: No clear initial conditions (random 5 chemicals per cell)
+    
+    D. TWO INCOMPATIBLE VMs:
+       - GeneVM: High-level, gene controls structure directly
+       - ChemVM: Low-level, gene controls chemistry operations
+       - They expect different encodings
+       - They serve different purposes
+       - Running both would need hybrid gene format
+    
+    E. CURRENT ACTUAL FLOW:
+       Flower.grow() →
+         cell.absorbChemicals(externalChemicals) →
+         cell.signalNeighbors() →
+         cell.update() →
+           chemistry accumulates (but not genotype-driven) →
+           aggregate properties computed →
+           thresholds trigger modifyGraph →
+             hypergraph.applyProceduralRule →
+               cell.divide() (splits chemistry) →
+                 new cell with same genotype
+    
+    === DESIGN IMPLICATIONS ===
+    
+    1. CHEMISTRY WORKS BUT IS RANDOM:
+       - Chemical.generateRandom uses RNG(seed) - good!
+       - But seed = nodeCount * 9973 + atomCounter (not genotype!)
+       - Cell init: 5 random chemicals (no genotype influence)
+       - Flower init: 16 random external (no genotype influence)
+       - Reactions use Math.random() (line 155 willTransition) - bad!
+       - Need: Seed reactions from genotype hash
+    
+    2. TWO PATHS FORWARD:
+    
+       PATH A: Activate ChemVM (genes → chemistry)
+       - Fix encoding: Convert Gene.sequence string to ChemVM array format
+       - Option 1: Gene generates array directly instead of string
+       - Option 2: Translator: string → array (map "AA" → opcode enum)
+       - Define universal chemical substrate (always present)
+       - Uncomment vm.run() at cell.js:225
+       - Chemistry becomes genotype-controlled
+       - Division still threshold-based but chemistry is now reproducible
+    
+       PATH B: Activate GeneVM (genes → structure)
+       - Keep current string format
+       - Uncomment cell.executeGene() somewhere
+       - GeneVM.GC reads epigenetics (line 131)
+       - GeneVM.GG calls modifyGraph (line 144)
+       - Genes directly control structural actions
+       - Chemistry becomes decorative/contextual
+    
+       PATH C: Hybrid (both VMs)
+       - First N genes: String format for GeneVM (structural control)
+       - Last M genes: Array format for ChemVM (metabolic control)
+       - Or: Alternate execution (gene 0 → GeneVM, gene 1 → ChemVM, ...)
+       - Or: Parse gene string to extract both VM instructions
+       - Complex but maximal flexibility
+    
+    3. CHEMISTRY INITIAL CONDITIONS:
+       - Current: Random 5 per cell, random 16 external
+       - Option A: Universal substrate (H2O, CO2, ATP analogs always present)
+       - Option B: Genotype-seeded (first gene initializes chemistry)
+       - Option C: Environment-only (cells start empty)
+       - Recommend A for stability + evolvability
+    
+    4. DETERMINISM REQUIREMENTS:
+       - Chemical reactions must use seeded RNG
+       - willTransition(E, T) at line 155 uses Math.random()
+       - Need: Pass RNG instance or seed to reactWith()
+       - Seed from: genotype hash + cellId + age
+    
+    5. CELL AS INTEGRATION:
+       - Cell currently mixes concerns:
+         * Holds both VMs (but doesn't use them)
+         * Computes chemistry aggregates
+         * Triggers structural changes
+         * Manages absorption/signaling
+       - Should be cleaner:
+         * Chemical interface: context + aggregate()
+         * Genetic interface: execute() → effects
+         * Structural interface: trigger(action)
+         * Keep integration but clarify roles
+    
+    === ELEGANT SOLUTION ===
+    
+    After deep exploration, I see the systems are ALREADY well-designed:
+    - Hypergraph: Pure structural algebra with parametric encoding ✓
+    - Chemical: Emergent properties from byte-encoded atoms ✓
+    - Genotype: DNA-like sequences with structured generation ✓
+    - VMs: Domain-specific interpreters ✓
+    
+    The issue is CONNECTION, not design!
+    
+    Minimal intervention to make it work:
+    
+    STEP 1: Fix ChemVM gene encoding
+    - Create translator: Gene.sequence string → ChemVM array
+    - Map DNA opcodes to ChemVM binary opcodes
+    - Example: "AA" → [Opcodes.SELECT, 0, 0, 128, 0]
+    
+    STEP 2: Activate ChemVM
+    - Uncomment vm.run() at cell.js:225
+    - Run for 10-20 steps per update
+    - Chemistry now influenced by genotype
+    
+    STEP 3: Seed chemistry deterministically
+    - Add RNG parameter to Chemical.reactWith()
+    - Seed = hash(genotype.toHexString() + cellId + age)
+    - Replace Math.random() in willTransition
+    
+    STEP 4: Define substrate
+    - 3-5 fundamental chemicals always present
+    - Initialize in Cell constructor
+    - Provides stable base for ChemVM operations
+    
+    This keeps:
+    - Structural control via chemistry thresholds (current, works)
+    - Adds genotype influence via ChemVM (new, evolvable)
+    - Minimal code changes
+    - All systems remain modular
+    
+    Later can add GeneVM for direct structural control if needed.
+    
+    === RECOMMENDATION ===
+    
+    Implement PATH A (ChemVM activation) with minimal changes:
+    1. Gene string → ChemVM array translator
+    2. Uncomment vm.run()
+    3. Seed RNG for reactions
+    4. Define substrate
+    
+    This makes genotype functional while preserving emergence.
