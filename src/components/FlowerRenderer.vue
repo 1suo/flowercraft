@@ -64,7 +64,9 @@ const chemicalsList = computed(() => {
         id: item.chemical.id,
         name: item.chemical.name,
         notation: props.notation1 || props.notation0,
-        amount: item.amount
+        amount: item.amount,
+        chemical: item.chemical,
+        props: props
       };
     });
 });

@@ -4,7 +4,7 @@
     <!-- 1. PHYSICS STATUS LINE (Status Pill at top) -->
     <div class="absolute top-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-full px-4 py-1.5 border border-glass-border backdrop-blur-glass shadow-glass flex items-center space-x-4 text-[9px] z-[60]">
       <div class="flex items-center space-x-2">
-        <span class="text-gray-500 uppercase tracking-widest text-[8px]">Device</span>
+        <span class="text-gray-500 uppercase tracking-widest text-[8px]">Physics</span>
         <span :class="gpuInfo.backend === 'GPU' ? 'text-primary-500' : 'text-orange-500'" class="font-black uppercase tracking-widest">{{ gpuInfo.backend }}</span>
       </div>
       <div class="w-px h-3 bg-white/10"></div>
@@ -37,58 +37,47 @@
     </div>
 
     <!-- 2. SIM PANEL (Sim Stats Box) - Positioned AFTER physics line -->
-    <div class="absolute top-12 left-3 pointer-events-auto bg-glass-bg rounded-2xl p-4 border border-glass-border backdrop-blur-glass shadow-glass flex flex-col space-y-3 z-50 w-60">
-      <div class="flex justify-between items-center px-1">
-        <span class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Simulation</span>
-        <div class="flex items-center space-x-1">
-          <div class="w-1.5 h-1.5 rounded-full bg-primary-500 animate-pulse shadow-glow-green"></div>
-          <span class="text-[8px] text-primary-500 font-black">LIVE</span>
+    <!-- Deconstructed for mobile: full width, less height -->
+    <div class="absolute top-12 left-3 right-3 pointer-events-auto bg-glass-bg rounded-2xl p-2 border border-glass-border backdrop-blur-glass shadow-glass flex items-center z-50 h-16">
+      <div class="flex items-center space-x-4 px-2 border-r border-white/10 h-10">
+        <div class="flex flex-col">
+          <span class="text-[7px] font-bold text-gray-500 uppercase tracking-widest">Cells</span>
+          <span class="text-lg font-black text-primary-500 leading-none">{{ stats.cellCount }}</span>
         </div>
       </div>
       
-      <div class="grid grid-cols-2 gap-2">
-        <div class="bg-white/5 p-2 rounded-xl border border-white/5">
-          <div class="text-[7px] text-gray-500 uppercase mb-0.5 font-black">Cells</div>
-          <div class="text-lg font-bold text-primary-500 leading-none">{{ stats.cellCount }}</div>
-        </div>
-        <div class="bg-white/5 p-2 rounded-xl border border-white/5">
-          <div class="text-[7px] text-gray-500 uppercase mb-0.5 font-black">Age</div>
-          <div class="text-lg font-bold text-blue-400 leading-none">{{ stats.age }}</div>
-        </div>
-      </div>
-
-      <div class="bg-white/5 p-2 rounded-xl border border-white/5">
-        <div class="flex justify-between items-center mb-1.5">
+      <div class="flex-1 px-4">
+        <div class="flex justify-between items-center mb-1">
            <span class="text-[7px] text-gray-500 uppercase font-black">Expression</span>
-           <span class="text-[9px] text-purple-400 font-black">{{ stats.geneExecPercent }}%</span>
+           <span class="text-[8px] text-purple-400 font-black">{{ stats.geneExecPercent }}%</span>
         </div>
         <div class="w-full bg-black/40 h-1 rounded-full overflow-hidden">
            <div class="bg-purple-500 h-full transition-all duration-700 shadow-glow-purple" :style="{ width: stats.geneExecPercent + '%' }"></div>
         </div>
       </div>
 
-      <div class="flex items-center space-x-1 pt-1 bg-black/20 p-1 rounded-lg border border-white/5">
-        <button 
-          v-for="amt in [1, 10, 100]" 
-          :key="amt"
-          @click="$emit('grow', amt)" 
-          class="flex-1 py-1 text-[8px] font-black hover:text-primary-500 text-gray-300 hover:text-dark-950 border border-white/10 rounded-lg transition-all active:scale-90 uppercase"
-        >+{{ amt }}</button>
+      <div class="flex items-center space-x-2 bg-black/20 p-1.5 rounded-xl border border-white/5">
+        <div class="flex flex-col items-center px-3 border-r border-white/10 mr-1">
+          <span class="text-[7px] text-gray-500 uppercase font-black">Age</span>
+          <span class="text-sm font-bold text-blue-400 leading-none">{{ stats.age }}</span>
+        </div>
+        <div class="flex items-center space-x-1">
+          <button 
+            v-for="amt in [1, 10, 100]" 
+            :key="amt"
+            @click="$emit('grow', amt)" 
+            class="w-10 py-1.5 text-[9px] font-black hover:text-primary-500 text-gray-300 border border-white/10 rounded-lg transition-all active:scale-95 uppercase bg-white/5"
+          >+{{ amt }}</button>
+        </div>
       </div>
     </div>
 
     <!-- 3. ENVIRONMENT & CHEMISTRY (Bottom) -->
-    <div class="absolute bottom-3 left-3 right-3 pointer-events-auto h-40 bg-glass-bg rounded-organic p-4 border border-glass-border backdrop-blur-glass shadow-glass flex flex-col min-w-0 z-50">
+    <div class="absolute bottom-3 left-3 right-3 pointer-events-auto h-44 bg-glass-bg rounded-organic p-4 border border-glass-border backdrop-blur-glass shadow-glass flex flex-col min-w-0 z-50">
       <div class="flex items-center justify-between gap-4 mb-3 border-b border-white/10 pb-3 px-1">
         <div class="flex items-center space-x-4">
-          <span class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Env</span>
           <div class="flex items-center bg-black/40 rounded-full border border-white/10 p-0.5 shadow-inner">
             <button v-for="t in ['env', 'root']" :key="t" @click="target = t" class="px-4 py-1 rounded-full text-[9px] uppercase font-black transition-all" :class="target === t ? 'bg-primary-500 text-dark-950 shadow-lg shadow-primary-500/20' : 'text-gray-500 hover:text-gray-300'">{{ t }}</button>
-          </div>
-          <!-- Moved Temperature here -->
-          <div class="flex items-center space-x-1.5 ml-2">
-            <span class="text-[8px] text-gray-500 uppercase font-black">°C</span>
-            <span class="text-xs font-bold text-orange-400">25.4</span>
           </div>
         </div>
         <div class="flex space-x-2 bg-black/20 px-2 py-1.5 rounded-xl border border-white/5 shadow-inner">
@@ -98,27 +87,75 @@
 
       <!-- Chemicals Tags (High Readability) -->
       <div class="flex-1 overflow-y-auto custom-scrollbar pr-1 pt-1">
-        <div class="flex flex-wrap gap-2.5 content-start">
+        <div class="flex flex-wrap gap-1.5 content-start">
           <div 
             v-for="chem in chemicals" 
             :key="chem.id"
-            class="flex items-center space-x-2.5 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-[9px] backdrop-blur-sm group hover:border-primary-500/40 transition-all duration-300"
+            @click="openModal(chem)"
+            class="relative flex flex-col p-2 rounded-xl border transition-all duration-300 cursor-pointer group overflow-hidden border-white/5 hover:border-white/20"
+            :style="getTagStyle(chem)"
           >
-            <!-- NO DOTS, bright white names -->
-            <span class="font-black text-white uppercase tracking-tight group-hover:text-primary-500 transition-colors">{{ chem.name }}</span>
-            <!-- Brighter notation -->
-            <span class="opacity-60 font-mono text-[7px] truncate max-w-[120px] group-hover:opacity-90 tracking-tight">{{ chem.notation }}</span>
-            <span class="text-primary-500 font-mono font-black text-xs leading-none ml-auto">{{ Math.round(chem.amount) }}</span>
+            <div class="flex items-center gap-2">
+              <span class="font-black text-white uppercase tracking-tighter text-[9px] group-hover:text-primary-500 transition-colors whitespace-nowrap">{{ chem.name }}</span>
+              <span class="opacity-40 font-mono text-[7px] truncate max-w-[50px] tracking-tighter">{{ chem.notation }}</span>
+              <span class="text-primary-500 font-mono font-black text-[10px] leading-none ml-auto">{{ Math.round(chem.amount) }}</span>
+            </div>
           </div>
         </div>
       </div>
     </div>
+
+    <!-- 4. ENV Panel (Temperature) - Separate micro-panel -->
+    <div class="absolute bottom-[194px] left-3 pointer-events-auto bg-glass-bg rounded-full px-3 py-1.5 border border-glass-border backdrop-blur-glass shadow-glass flex items-center space-x-2 z-[60]">
+      <span class="text-[8px] text-gray-500 uppercase font-black tracking-widest">Env</span>
+      <div class="w-px h-2 bg-white/10"></div>
+      <div class="flex items-center space-x-1.5">
+        <span class="text-[8px] text-gray-500 uppercase font-black">°C</span>
+        <span class="text-xs font-bold text-orange-400">25.4</span>
+      </div>
+    </div>
+
+    <!-- 5. CHEMICAL PREVIEW MODAL -->
+    <Transition name="fade">
+      <div v-if="selectedChemical" class="fixed inset-0 z-[100] flex items-center justify-center p-6 pointer-events-auto">
+        <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" @click="closeModal"></div>
+        <div class="relative w-full max-w-xs bg-glass-bg border border-glass-border backdrop-blur-glass rounded-[2rem] shadow-2xl flex flex-col overflow-hidden animate-in zoom-in duration-300">
+          <!-- Modal Header -->
+          <div class="p-4 border-b border-white/10 flex justify-between items-center bg-white/5">
+            <div class="flex flex-col">
+              <span class="text-[10px] font-black text-primary-500 uppercase tracking-widest leading-none mb-1">Structure</span>
+              <h3 class="text-lg font-black text-white uppercase tracking-tight leading-none">{{ selectedChemical.name || selectedChemical.notation }}</h3>
+            </div>
+            <button @click="closeModal" class="w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-gray-400 hover:text-white transition-colors">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+          
+          <!-- Modal Body (3D Preview) -->
+          <div class="aspect-square w-full relative bg-black/20">
+            <MoleculePreview :chemical="selectedChemical.chemical" />
+          </div>
+
+          <!-- Modal Footer (Stats) -->
+          <div class="p-4 bg-white/5 grid grid-cols-2 gap-2 border-t border-white/10">
+            <div v-for="(val, label) in getFilteredProps(selectedChemical.props)" :key="label" class="bg-black/20 p-2 rounded-xl border border-white/5">
+              <div class="text-[7px] text-gray-500 uppercase font-black mb-0.5">{{ label }}</div>
+              <div class="text-xs font-bold text-white">{{ val }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Transition>
 
   </div>
 </template>
 
 <script setup>
 import { ref } from 'vue';
+import MoleculePreview from './MoleculePreview.vue';
+
 const props = defineProps({
   chemicals: { type: Array, default: () => [] },
   stats: { type: Object, default: () => ({ cellCount: 0, age: 0, geneExecPercent: 0 }) },
@@ -126,10 +163,71 @@ const props = defineProps({
 });
 const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'toggle-run', 'reset']);
 const target = ref('env');
+
+const selectedChemical = ref(null);
+
+const openModal = (chem) => {
+  selectedChemical.value = chem;
+};
+
+const closeModal = () => {
+  selectedChemical.value = null;
+};
+
+const getFilteredProps = (props) => {
+  if (!props) return {};
+  return {
+    'Formula': props.notation0,
+    'Mass': props.size,
+    'Polarity': props.polarity.toFixed(2),
+    'Stability': props.stability.toFixed(2),
+    'Energy': props.energyDensity.toFixed(2),
+    'pH': props.pHAnalogue.toFixed(2)
+  };
+};
+
+const getTagStyle = (chem) => {
+  if (!chem.props) return {};
+  const p = chem.props;
+  // avgElectronegativity range is approx 1.0 - 3.5. Normalize to 0-360 hue.
+  const hue = Math.round(((p.avgElectronegativity - 1.0) / 2.5) * 360);
+  const saturation = 20 + Math.round(p.stability * 50);
+  const lightness = 15;
+  
+  return {
+    backgroundColor: `hsla(${hue}, ${saturation}%, ${lightness}%, 0.7)`,
+    borderColor: p.polarity > 0.4 ? `hsla(${hue}, 100%, 70%, 0.4)` : 'rgba(255,255,255,0.05)',
+    boxShadow: p.reactivity > 0.6 ? `0 0 10px hsla(${hue}, 100%, 50%, 0.15)` : 'none'
+  };
+};
 </script>
 
 <style scoped>
 .custom-scrollbar::-webkit-scrollbar { width: 3px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 10px; }
+
+.lab-panel-container {
+  /* Use safe area insets for mobile */
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.3s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+@keyframes zoom-in {
+  from { transform: scale(0.95); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+.animate-in {
+  animation: zoom-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
 </style>
