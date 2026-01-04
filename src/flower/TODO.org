@@ -172,3 +172,224 @@
     
     Awaiting architectural decision before implementation. 
 
+*** User Notes
+    [2026-01-04 Вс] Rethink
+    Instead of moving upside-down, maybe better to understand what current low-level systems can give us, and build higher-level abstractions on top of them, just properly connecting them.
+    So, we have:
+    1. Mesh/Hypergraph rewriting system - low-level structural representation and modification. Hypergraph actions are parametrized and can be encoded. 
+    2. Cell - container of systems that can interact and produce behavior. Here we should develop core interfaces for systems to plug in. It should include properties and methods that are sufficient and necessary for cell behavior as vertex in flower mesh. Properties come to mind: age, mass, chemical context and compound chemical properties, derived physical properties like conductivity to neighbors, stiffness, etc. Methods: hypergraph action triggering, chemical absorption/secretion, signaling to neighbors (probably is the same as absorption/secretion, but targeted).
+    2. Genotype - sequence of opcodes that can be interpreted. Genotype generator produces templates so that it can be computationally meaningful, but what exact is encoded is up to us. Mutating genotypes is main way to produce heritable variation.
+    3. Chemistry - emergent graph-based system with procedural properties. Need to define how we handle this beast so that we don't limit its potential, but also can use it effectively. Including initial state and role in whole setup. 
+    4. Physics - low-level simulation of forces and interactions that relaxes the mesh. Probably we can use physical cell properties derived from chemistry to influence physics simulation.
+    Systems need to be integrated in a very natural way. I mean as least "artificial" things as possible, as much elegant and digital-native as possible. Take inspiration from chemical's atom as byte with encoded procedural properties, or genotype as DNA-like sequence of opcodes executed by VM (just are examples of great digital-native abstractions).
+    Systems has to be modular and designed very clearly, so that we can reason about them and evolve them independently (now is pretty ok, but can be improved).
+    Perfomance is still a great concern, so we need to keep an eye on it while designing and implementing.
+    Top-level goal is still to have evolutionary system that can produce interesting emergent morphologies and behaviors, utilizing all low-level systems effectively.
+
+*** Agent Response to User Notes
+    [2026-01-04] Bottom-up modular integration design
+    
+    REVISED APPROACH: Building from capabilities upward
+    
+    === LOW-LEVEL SYSTEM CAPABILITIES ===
+    
+    1. HYPERGRAPH REWRITING (hypergraph.js)
+       - Capabilities: Add/remove vertices, add/remove edges, pattern matching
+       - Input: Parametric actions (match pattern + action encoding)
+       - Output: Modified graph structure + added/removed vertex IDs
+       - Already elegant: Pure structural algebra
+    
+    2. CHEMICAL SYSTEM (chemical.js)
+       - Capabilities: Emergent properties from graph topology, reactions, descriptor encoding
+       - Input: Molecular graphs + environment (temperature)
+       - Output: 64-bit descriptors (8 properties x 8 bits), reaction products
+       - Already elegant: Byte-encoded atoms → procedural properties
+       - Challenge: Initial conditions and determinism
+    
+    3. GENOTYPE (genotype.js + genevm.js / ChemVM.js)
+       - Capabilities: DNA-like sequences → VM execution
+       - Input: Gene sequences (opcodes)
+       - Output: Register state changes, side effects (graph modifications, chemical operations)
+       - Already elegant: DNA → opcodes → behavior
+       - Challenge: What should genes encode?
+    
+    4. PHYSICS (simworker.js / physicsGPU_octree.js)
+       - Capabilities: Force simulation for spatial layout
+       - Input: Nodes (positions), edges (springs), node properties (mass, charge)
+       - Output: Relaxed positions
+       - Extension point: Node properties from chemistry
+    
+    === CELL AS INTEGRATION LAYER ===
+    
+    Cell currently contains:
+    - genotype (passive reference)
+    - chemicalContext (Map<id, {chemical, amount}>)
+    - metrics (age, size, organ, growthStage)
+    - epigenetics (chromatinState, methylation, pH)
+    - environment (light, temperature)
+    - modifyGraph (callback to Flower)
+    
+    Cell needs clear interfaces:
+    
+    A. CHEMICAL INTERFACE (already exists, can be refined):
+       - chemicalContext: Map<id, {chemical, amount}>
+       - getDescriptor(): BigUint64 (aggregate 8 properties)
+       - absorbChemicals(external, rate)
+       - signalNeighbors(neighbors) // secretion
+       - Internal reactions: chemistry.reactWith()
+    
+    B. GENETIC INTERFACE (needs activation):
+       - genotype: Genotype (immutable blueprint)
+       - activeGeneIndex: number (developmental stage)
+       - executeGene(): void (runs VM on current gene)
+       - VM output → side effects (chemical synthesis OR structural signals)
+    
+    C. STRUCTURAL INTERFACE (exists, needs formalization):
+       - modifyGraph(action): void (trigger hypergraph rewrite)
+       - Action encoding: { match, action } parametrized by cell state
+       - Cell state can include: chemical descriptor, age, position
+    
+    D. PHYSICAL INTERFACE (partially exists):
+       - metrics.size → node radius in physics
+       - Chemical stiffness → spring constants?
+       - Chemical fluidity → damping?
+       - Could export: getMass(), getCharge(), getStiffness()
+    
+    === INTEGRATION PATTERNS ===
+    
+    Pattern 1: CHEMISTRY → STRUCTURE (currently active)
+    - Cell accumulates chemistry through absorption + reactions
+    - Aggregate properties (descriptor) cross thresholds
+    - Cell triggers hypergraph action based on chemical state
+    - Example: avgReactivity > 0.5 → divide
+    - Works NOW but no genotype influence
+    
+    Pattern 2: GENOTYPE → CHEMISTRY → STRUCTURE (ChemVM path)
+    - Gene encodes chemical synthesis instructions
+    - VM executes → modifies chemicalContext
+    - Chemistry accumulates → threshold → structure
+    - Genotype controls WHAT chemistry is produced
+    - Chemistry controls WHEN/HOW structure changes
+    - Natural indirection, evolvable
+    
+    Pattern 3: GENOTYPE → STRUCTURE (direct, GeneVM path)
+    - Gene encodes conditional logic + actions
+    - VM reads chemical state as input
+    - VM outputs structural actions directly
+    - Example: IF avgReactivity > X THEN divide(pattern=Y)
+    - More direct control, faster evolution
+    
+    Pattern 4: GENOTYPE → [CHEMISTRY + STRUCTURE] (hybrid)
+    - Genes have dual roles: synthesis + development
+    - ChemVM genes: produce chemicals
+    - GeneVM genes: respond to chemicals with structure
+    - Most flexible but complex
+    
+    === RECOMMENDATION: Start with Pattern 2, enable Pattern 3 later ===
+    
+    PHASE 1: Genotype → Chemistry (ChemVM activation)
+    
+    Implementation:
+    1. Activate ChemVM in cell.update()
+       - Load current gene into ChemVM
+       - Execute for N steps
+       - ChemVM modifies chemicalContext
+    
+    2. Initial chemical conditions
+       - Option A: Universal substrate (ATP, H2O analogs in every cell)
+       - Option B: Genotype-seeded (first gene initializes chemistry)
+       - Option C: Environment-only (cells start empty, absorb from flower)
+       - RECOMMEND: Option A (universal substrate) for stability
+    
+    3. Deterministic chemistry
+       - Replace Math.random() in reactions with RNG(seed)
+       - Seed = hash(genotype + cellId + age)
+       - Makes reactions reproducible per genotype
+    
+    4. Keep current division logic
+       - Chemistry → threshold → modifyGraph
+       - BUT now chemistry is genotype-controlled
+    
+    This gives:
+    - Genotype → ChemVM → chemicalContext → aggregate → structural action
+    - Clear separation: genes encode metabolism, structure emerges
+    - Evolutionary pressure: genotypes that produce favorable chemistry
+    
+    PHASE 2 (later): Enable Pattern 3 for direct control
+    - Add GeneVM execution alongside ChemVM
+    - GeneVM can read chemical descriptor (GC opcode already exists!)
+    - GeneVM can trigger modifyGraph (GG opcode already exists!)
+    - Genes can have dual roles or be specialized
+    
+    === CONCRETE IMPLEMENTATION PLAN ===
+    
+    Step 1: Define universal chemical substrate
+    - 3-5 "fundamental" chemicals always present
+    - Small molecules (2-4 atoms) with diverse properties
+    - Encoded as notation strings, registered in ChemicalRegistry
+    - Initialize in Cell constructor
+    
+    Step 2: Activate ChemVM in cell.update()
+    - Uncomment vm.run() at line 225 in cell.js
+    - Configure maxSteps (10-20 per update)
+    - Monitor performance impact
+    
+    Step 3: Make chemistry deterministic
+    - Add RNG to Chemical.reactWith()
+    - Seed from genotype hash + environmental factors
+    - Ensures same genotype → same chemistry trajectory
+    
+    Step 4: Connect chemistry to physics
+    - Add Cell.getPhysicalProperties()
+    - Export stiffness, mass from chemical descriptor
+    - Pass to physics simulation
+    
+    Step 5: Test evolution
+    - Run multiple generations
+    - Verify genotype mutations affect chemistry
+    - Verify chemistry affects structure
+    - Check if interesting morphologies evolve
+    
+    === PERFORMANCE CONSIDERATIONS ===
+    
+    Bottlenecks to watch:
+    1. Chemical reactions (O(n²) for n chemicals)
+       - Current mitigation: ChemicalRegistry flyweight
+       - Add: Reaction caching, reaction rate limiting
+    
+    2. ChemVM execution (O(steps * opcodes))
+       - Keep maxSteps low (10-20)
+       - Early termination on convergence
+    
+    3. Property derivation (O(nodes + edges) per chemical)
+       - Current mitigation: Cached descriptors
+       - Add: Lazy computation, incremental updates
+    
+    4. Physics simulation (O(n²) or O(n log n) with octree)
+       - Already optimized with GPU compute
+       - Can reduce update frequency (every 3 frames)
+    
+    === MODULARITY CHECKLIST ===
+    
+    ✓ Hypergraph: Pure structural algebra, no chemistry/gene knowledge
+    ✓ Chemical: Self-contained graph system, no cell knowledge
+    ✓ Genotype: Pure data + VM, no direct cell coupling
+    ⚠ Cell: Integration layer, knows all systems (acceptable)
+    ⚠ GeneVM/ChemVM: Currently coupled to Cell via side effects
+      → Should use dependency injection for modifyGraph callback
+    ✓ Physics: Only knows positions/forces, no domain logic
+    
+    Improvement: Make VMs pure (no Cell reference)
+    - Pass contexts as parameters: chemicalContext, structuralContext
+    - Return effects, let Cell apply them
+    - Example: ChemVM.run() → returns {chemicalChanges, structuralTriggers}
+    
+    === NEXT STEPS ===
+    
+    Choice required:
+    A. Implement Phase 1 immediately (activate ChemVM, define substrate)
+    B. First improve VM modularity (make VMs pure, inject contexts)
+    C. Prototype with minimal changes (just uncomment vm.run(), observe)
+    
+    Recommendation: Start with C (prototype), then B (refactor), then A (complete).
+
