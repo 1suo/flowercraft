@@ -36,46 +36,44 @@
       </div>
     </div>
 
-    <!-- 2. SYM PANEL (Sim Stats Box) - Positioned AFTER physics line -->
-    <div class="absolute top-12 left-3 pointer-events-auto bg-glass-bg rounded-2xl p-3 border border-glass-border backdrop-blur-glass shadow-glass flex items-center space-x-5 z-50 overflow-hidden w-fit max-w-[calc(100%-1.5rem)]">
-      <!-- Cells -->
-      <div class="flex flex-col items-start shrink-0">
-        <span class="text-[7px] text-gray-500 uppercase font-black tracking-widest">Cells</span>
-        <span class="text-xs font-bold text-primary-500 tracking-tight">{{ stats.cellCount }}</span>
+    <!-- 2. SIM PANEL (Sim Stats Box) - Positioned AFTER physics line -->
+    <div class="absolute top-12 left-3 pointer-events-auto bg-glass-bg rounded-2xl p-4 border border-glass-border backdrop-blur-glass shadow-glass flex flex-col space-y-3 z-50 w-60">
+      <div class="flex justify-between items-center px-1">
+        <span class="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Simulation</span>
+        <div class="flex items-center space-x-1">
+          <div class="w-1.5 h-1.5 rounded-full bg-primary-500 animate-pulse shadow-glow-green"></div>
+          <span class="text-[8px] text-primary-500 font-black">LIVE</span>
+        </div>
       </div>
       
-      <div class="w-px h-4 bg-white/10 shrink-0"></div>
-
-      <!-- Age & Growth Grouped -->
-      <div class="flex items-center space-x-3 shrink-0">
-        <div class="flex flex-col items-start">
-          <span class="text-[7px] text-gray-500 uppercase font-black tracking-widest">Age</span>
-          <span class="text-xs font-bold text-blue-400 tracking-tight">{{ stats.age }}</span>
+      <div class="grid grid-cols-2 gap-2">
+        <div class="bg-white/5 p-2 rounded-xl border border-white/5">
+          <div class="text-[7px] text-gray-500 uppercase mb-0.5 font-black">Cells</div>
+          <div class="text-lg font-bold text-primary-500 leading-none">{{ stats.cellCount }}</div>
         </div>
-        <div class="flex space-x-1 bg-black/30 p-0.5 rounded-lg border border-white/5 shadow-inner ml-1">
-          <button v-for="amt in [1, 10, 100]" :key="amt" @click="$emit('grow', amt)" class="px-2 py-0.5 text-[8px] font-black hover:text-primary-500 transition-colors uppercase">+{{ amt }}</button>
+        <div class="bg-white/5 p-2 rounded-xl border border-white/5">
+          <div class="text-[7px] text-gray-500 uppercase mb-0.5 font-black">Age</div>
+          <div class="text-lg font-bold text-blue-400 leading-none">{{ stats.age }}</div>
         </div>
       </div>
 
-      <div class="w-px h-4 bg-white/10 shrink-0"></div>
-
-      <!-- Expression -->
-      <div class="flex flex-col items-start shrink-0 min-w-[80px]">
-        <span class="text-[7px] text-gray-500 uppercase font-black tracking-widest">Expression</span>
-        <div class="flex items-center space-x-2">
-          <span class="text-[9px] text-purple-400 font-black tracking-tighter">{{ stats.geneExecPercent }}%</span>
-          <div class="w-12 bg-black/40 h-1 rounded-full overflow-hidden hidden sm:block">
-             <div class="bg-purple-500 h-full shadow-glow-purple" :style="{ width: stats.geneExecPercent + '%' }"></div>
-          </div>
+      <div class="bg-white/5 p-2 rounded-xl border border-white/5">
+        <div class="flex justify-between items-center mb-1.5">
+           <span class="text-[7px] text-gray-500 uppercase font-black">Expression</span>
+           <span class="text-[9px] text-purple-400 font-black">{{ stats.geneExecPercent }}%</span>
+        </div>
+        <div class="w-full bg-black/40 h-1 rounded-full overflow-hidden">
+           <div class="bg-purple-500 h-full transition-all duration-700 shadow-glow-purple" :style="{ width: stats.geneExecPercent + '%' }"></div>
         </div>
       </div>
 
-      <div class="w-px h-4 bg-white/10 shrink-0"></div>
-
-      <!-- Temperature -->
-      <div class="flex flex-col items-start shrink-0 pr-1">
-        <span class="text-[7px] text-gray-500 uppercase font-black tracking-widest">°C</span>
-        <span class="text-xs font-bold text-orange-400 tracking-tight">25.4</span>
+      <div class="flex items-center space-x-1 pt-1 bg-black/20 p-1 rounded-lg border border-white/5">
+        <button 
+          v-for="amt in [1, 10, 100]" 
+          :key="amt"
+          @click="$emit('grow', amt)" 
+          class="flex-1 py-1 text-[8px] font-black hover:text-primary-500 text-gray-300 hover:text-dark-950 border border-white/10 rounded-lg transition-all active:scale-90 uppercase"
+        >+{{ amt }}</button>
       </div>
     </div>
 
@@ -86,6 +84,11 @@
           <span class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Env</span>
           <div class="flex items-center bg-black/40 rounded-full border border-white/10 p-0.5 shadow-inner">
             <button v-for="t in ['env', 'root']" :key="t" @click="target = t" class="px-4 py-1 rounded-full text-[9px] uppercase font-black transition-all" :class="target === t ? 'bg-primary-500 text-dark-950 shadow-lg shadow-primary-500/20' : 'text-gray-500 hover:text-gray-300'">{{ t }}</button>
+          </div>
+          <!-- Moved Temperature here -->
+          <div class="flex items-center space-x-1.5 ml-2">
+            <span class="text-[8px] text-gray-500 uppercase font-black">°C</span>
+            <span class="text-xs font-bold text-orange-400">25.4</span>
           </div>
         </div>
         <div class="flex space-x-2 bg-black/20 px-2 py-1.5 rounded-xl border border-white/5 shadow-inner">
@@ -101,13 +104,11 @@
             :key="chem.id"
             class="flex items-center space-x-2.5 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-[9px] backdrop-blur-sm group hover:border-primary-500/40 transition-all duration-300"
           >
-            <!-- No dots, bright white names -->
+            <!-- NO DOTS, bright white names -->
             <span class="font-black text-white uppercase tracking-tight group-hover:text-primary-500 transition-colors">{{ chem.name }}</span>
-            <div class="w-1 h-1 rounded-full bg-white/20 group-hover:bg-primary-500 transition-colors"></div>
-            <!-- Expanded notation max-width -->
-            <span class="opacity-50 font-mono text-[7px] truncate max-w-[120px] group-hover:opacity-80 tracking-tight">{{ chem.notation }}</span>
-            <!-- Integer amounts -->
-            <span class="text-primary-500 font-mono font-black text-xs leading-none">{{ Math.round(chem.amount) }}</span>
+            <!-- Brighter notation -->
+            <span class="opacity-60 font-mono text-[7px] truncate max-w-[120px] group-hover:opacity-90 tracking-tight">{{ chem.notation }}</span>
+            <span class="text-primary-500 font-mono font-black text-xs leading-none ml-auto">{{ Math.round(chem.amount) }}</span>
           </div>
         </div>
       </div>
