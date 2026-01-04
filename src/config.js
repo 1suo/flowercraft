@@ -59,7 +59,7 @@ export const config = {
     maxLoops: 16,
     opcodes: {
         // Inner opcodes: Modify VM state
-        setup: ["AA", "AT", "TA"],
+        setup: ["AA", "AT", "TA", "GC"],
         adjust: ["AG", "AC", "TG", "TC"],
         control: ["CC", "CA", "CT", "CG"],
         compare: ["TT"],

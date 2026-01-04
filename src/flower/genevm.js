@@ -126,21 +126,24 @@ export class GeneVM {
         }
         break;
 
-      // ─── REGISTER MANAGEMENT ────────────────────────
-      case "GC": // Read epigenetic mark by index mapped from X to X
-        this.reg.R =
-          this.cell.epigenetics[
-            Math.floor(this.reg.X) % this.cell.epigenetics.length
-          ] || 0.0;
-        break;
       case "GT": // Zero R and X
         this.reg.R = 0.0;
         this.reg.X = 0;
         break;
 
       // ─── EXTERNAL INTERACTIONS ──────────────────────
+      case "GC": { // SENSING: Read Descriptor Byte by index
+        const arg = this.sequence.substr(this.reg.P, 2);
+        this.reg.P += 2;
+        if (arg.length === 2) {
+          // Map 2-char DNA arg to 0-7 index
+          const map = { "AA": 0, "AT": 1, "AG": 2, "AC": 3, "TA": 4, "TC": 5, "TG": 6, "TT": 7 };
+          const index = map[arg] ?? (arg.charCodeAt(0) % 8);
+          this.reg.R = this.cell.getDescriptorByte(index) / 255;
+        }
+        break;
+      }
       case "GG": // Modify hypergraph
-	// console.log("action", this.getAction());
         this.cell.modifyGraph({
           type: "applyProceduralRule",
           args: {
@@ -150,9 +153,20 @@ export class GeneVM {
           },
         });
         break;
-      case "GA": // Modify epigenetics
-        this.cell.executeCellAction(this.getCellAction());
+      case "GA": { // METABOLISM: Chemistry Action
+        const arg = this.sequence.substr(this.reg.P, 2);
+        this.reg.P += 2;
+        if (arg.length === 2) {
+          // Proper arg: use DNA pair to determine action
+          // AA-AC: Bond, TA-TC: Break, GA-GC: Synthesize, TT: Random reaction
+          const first = arg[0];
+          if (first === "A") this.cell.executeChemistryAction("bond");
+          else if (first === "T") this.cell.executeChemistryAction("break");
+          else if (first === "G") this.cell.executeChemistryAction("synthesize");
+          else if (first === "C") this.cell.executeChemistryAction("react");
+        }
         break;
+      }
 
       default:
         console.warn("Unknown opcode:", opcode);

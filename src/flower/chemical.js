@@ -150,9 +150,19 @@ function edgeEnergy(i, j, nodes, degrees) {
   return valence + enPenalty;
 }
 
-function willTransition(E, T) {
+function willTransition(E, T, key) {
   const kT = PHYS.kB * T;
-  return E < 0 || Math.exp(-E / kT) > Math.random();
+  const prob = E < 0 ? 1 : Math.exp(-E / kT);
+  
+  // Purely deterministic hash from key
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = ((hash << 5) - hash) + key.charCodeAt(i);
+    hash |= 0;
+  }
+  const deterministicFloat = (hash >>> 0) / 0xFFFFFFFF;
+  
+  return deterministicFloat < prob;
 }
 
 function canonicalSignature(nodesIdx, edges, nodes, degrees) {
@@ -512,42 +522,47 @@ _ensureMotifs() {
   }
 
   generateRationalNotation(lod = 2) {
+    if (this._notationCache && this._notationCacheLod === lod && this._cache.valid) {
+      return this._notationCache;
+    }
     if (!this.nodes.length) return "[X]";
     
-    if (lod === 0) return this._fallbackFormula();
-
-    this._ensureMotifs();
-    
-    if (lod === 1) {
+    let notation;
+    if (lod === 0) notation = this._fallbackFormula();
+    else if (lod === 1) {
+      this._ensureMotifs();
       const counts = new Map();
       for (const m of this.motifs) {
         counts.set(m.signature, (counts.get(m.signature) || 0) + 1);
       }
-      return [...counts.entries()]
+      notation = [...counts.entries()]
         .sort((a, b) => b[1] - a[1])
         .map(([sig, count]) => count > 1 ? `(${sig})${count}` : sig)
         .join('·');
-    }
+    } else {
+      const n = this.nodes.length;
+      const ranks = this._getMorganRanks();
+      const visited = new Set();
+      const components = [];
 
-    const n = this.nodes.length;
-    const ranks = this._getMorganRanks();
-    const visited = new Set();
-    const components = [];
-
-    while (visited.size < n) {
-      let root = -1;
-      let maxRank = -1;
-      for (let i = 0; i < n; i++) {
-        if (!visited.has(i) && ranks[i] > maxRank) {
-          maxRank = ranks[i];
-          root = i;
+      while (visited.size < n) {
+        let root = -1;
+        let maxRank = -1;
+        for (let i = 0; i < n; i++) {
+          if (!visited.has(i) && ranks[i] > maxRank) {
+            maxRank = ranks[i];
+            root = i;
+          }
         }
+        if (root === -1) break;
+        components.push(this._generateCanonicalTraversal(root, visited, ranks));
       }
-      if (root === -1) break;
-      components.push(this._generateCanonicalTraversal(root, visited, ranks));
+      notation = components.join('.');
     }
 
-    return components.join('.');
+    this._notationCache = notation;
+    this._notationCacheLod = lod;
+    return notation;
   }
 
   _generateCanonicalTraversal(root, visited, ranks) {
@@ -959,12 +974,14 @@ _emptyProps() {
 
   _findAllTransitions(other, T) {
     const transitions = [];
+    const notationA = this.generateRationalNotation(2);
+    const notationB = other ? other.generateRationalNotation(2) : "";
     
     const degA = this._getDegrees();
     for (let k = 0; k < this.edges.length; k++) {
       const [i, j, bt] = this.edges[k];
       const E = edgeEnergy(i, j, this.nodes, degA);
-      if (willTransition(E, T) && E > 0) {
+      if (willTransition(E, T, `${notationA}_brk_${k}`) && E > 0) {
         transitions.push({ type: 'break', mol: 'A', idx: k, i, j, E });
       }
     }
@@ -974,7 +991,7 @@ _emptyProps() {
       for (let k = 0; k < other.edges.length; k++) {
         const [i, j, bt] = other.edges[k];
         const E = edgeEnergy(i, j, other.nodes, degB);
-        if (willTransition(E, T) && E > 0) {
+        if (willTransition(E, T, `${notationB}_brk_${k}`) && E > 0) {
           transitions.push({ type: 'break', mol: 'B', idx: k, i, j, E });
         }
       }
@@ -986,7 +1003,7 @@ _emptyProps() {
         if (degA[j] >= Chemical.extractValence(this.nodes[j].type)) continue;
         if (this._hasBond(i, j)) continue;
         const E = edgeEnergy(i, j, this.nodes, degA);
-        if (willTransition(E, T)) {
+        if (willTransition(E, T, `${notationA}_frm_${i}_${j}`)) {
           transitions.push({ type: 'form', mol: 'A', i, j, E });
         }
       }
@@ -1001,7 +1018,7 @@ _emptyProps() {
           const mergedNodes = [...this.nodes, ...other.nodes];
           const mergedDegs = [...degA, ...degB];
           const E = edgeEnergy(i, this.nodes.length + j, mergedNodes, mergedDegs);
-          if (willTransition(E, T)) {
+          if (willTransition(E, T, `${notationA}_${notationB}_crs_${i}_${j}`)) {
             transitions.push({ type: 'cross', i, j, E });
           }
         }
@@ -1167,7 +1184,7 @@ _emptyProps() {
           if (deg[j] >= Chemical.extractValence(this.nodes[j].type)) continue;
           if (this._hasBond(i, j)) continue;
           const E = edgeEnergy(i, j, this.nodes, deg);
-          if (willTransition(E, T)) {
+          if (willTransition(E, T, `gen_${i}_${j}_${iteration}`)) {
             candidates.push({ i, j, E });
           }
         }
