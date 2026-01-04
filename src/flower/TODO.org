@@ -651,4 +651,18 @@
 *** User Notes
     [2026-01-04 Вс]
     Yeah everything is so obvious. Zero insight but good that you finally understood the codebase deeply. Document important findings in NEOLIT.md.
-    Let's start with exaustive, necessary but sufficient interface for Cell: list all the properties and actions it will have, so that systems can interact with it cleanly. 
+    Let's start with exaustive, necessary but sufficient interface for Cell: list all the properties and actions it will have, so that systems can interact with it cleanly.
+
+*** Agent Response
+    [2026-01-04] Cell interface documented in NEOLIT.md
+    
+    Complete interface defined with 5 categories:
+    - Chemical (descriptor, absorption, secretion, signaling)
+    - Genetic (execute, advance, expression)
+    - Structural (division, apoptosis, callback)
+    - Physical (mass, stiffness, charge, color)
+    - Lifecycle (update, divide, apoptosis)
+    
+    Key findings added:
+    - Encoding mismatch prevents VM execution
+    - Immediate fixes required: translator, activate VMs, seed RNG, substrate 
