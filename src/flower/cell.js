@@ -31,6 +31,7 @@ export class Cell {
 
     this.modifyGraph = modifyGraph;
     this.descriptor = 0n;
+    this.vm = new GeneVM(this);
     this.updateDescriptor();
   }
 
@@ -108,10 +109,9 @@ export class Cell {
     // 2. SIGNALING: Handshake-based (Handled by Flower/Cell.signal)
 
     // 3. EXECUTION: GeneVM
-    const vm = new GeneVM(this);
     const gene = this.genotype.genes[this.activeGeneIndex % this.genotype.genes.length];
     if (gene) {
-      vm.run(gene);
+      this.vm.run(gene);
     }
 
     // 4. REACT: Deterministic background reactions
@@ -172,7 +172,6 @@ export class Cell {
          }
        }
     }
-    this.updateDescriptor();
   }
 
   absorbChemicals(externalChemicals, rate) {
@@ -197,7 +196,6 @@ export class Cell {
         externalItem.amount -= amountToAbsorb;
       }
     }
-    this.updateDescriptor();
   }
 
   signalNeighbors(neighbors) {
@@ -222,7 +220,6 @@ export class Cell {
         }
       }
     }
-    this.updateDescriptor();
   }
 
   divide(newId) {

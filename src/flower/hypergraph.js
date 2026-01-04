@@ -91,7 +91,8 @@ export class Hypergraph {
       return { added, removed };
     }
 
-    let newVertex1 = Math.max(...this.getAllVertices()) + 1;
+    const allVertices = this.getAllVertices();
+    let newVertex1 = (allVertices.length > 0 ? Math.max(...allVertices) : 0) + 1;
     added.push(newVertex1);
 
     if (A) {

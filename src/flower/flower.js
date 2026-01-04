@@ -9,6 +9,7 @@ export class Flower {
     this.genotype = genotype;
     this.graph = new Hypergraph();
     this.cells = [];
+    this.cellsById = new Map();
     this.age = 0;
     this.id = Flower.currentId++;
 
@@ -39,6 +40,7 @@ export class Flower {
     root.metrics.age = 0;
     root.metrics.organ = "root";
     this.cells.push(root);
+    this.cellsById.set(root.id, root);
   }
 
   getGraphData() {
@@ -62,7 +64,7 @@ export class Flower {
 
       // Handle added cells
       if (result.added && result.added.length > 0) {
-        const parentCell = this.cells.find((c) => c.id === data.args.id);
+        const parentCell = this.cellsById.get(data.args.id);
         if (parentCell) {
           for (const newId of result.added) {
             const daughter = parentCell.divide(newId);
@@ -71,6 +73,7 @@ export class Flower {
               y: parentCell.position.y + (Math.random() - 0.5) * 0.2,
             };
             this.cells.push(daughter);
+            this.cellsById.set(daughter.id, daughter);
           }
         }
       }
@@ -78,6 +81,7 @@ export class Flower {
       // Handle removed cells
       if (result.removed && result.removed.length > 0) {
         this.cells = this.cells.filter((c) => !result.removed.includes(c.id));
+        result.removed.forEach(id => this.cellsById.delete(id));
       }
 
       return result;
@@ -99,12 +103,18 @@ export class Flower {
     }
 
     // Phase 2 & 3: Only update subset of cells (1/3 per frame)
-    for (let i = startIdx; i < endIdx; i++) {
-      const cell = this.cells[i];
+    // Take a snapshot to handle potential removals during batch
+    const currentBatch = this.cells.slice(startIdx, endIdx);
+
+    for (const cell of currentBatch) {
+      if (!this.cellsById.has(cell.id)) continue;
 
       // Signaling
       const neighborIds = this._getNeighborIds(cell.id);
-      const neighbors = this.cells.filter((c) => neighborIds.includes(c.id));
+      const neighbors = neighborIds
+        .map(id => this.cellsById.get(id))
+        .filter(Boolean);
+      
       cell.signalNeighbors(neighbors);
 
       // Update
@@ -115,11 +125,6 @@ export class Flower {
   }
 
   // Helper: Get neighbor IDs from hypergraph
-  _getNeighborIds(cellId) {
-    const vertexInfo = this.graph.getVertexInfo(cellId);
-    return vertexInfo ? [...vertexInfo.neighbors] : [];
-  }
-
   _getNeighborIds(cellId) {
     const vertexInfo = this.graph.getVertexInfo(cellId);
     return vertexInfo ? [...vertexInfo.neighbors] : [];
