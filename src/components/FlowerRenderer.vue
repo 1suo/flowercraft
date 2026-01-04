@@ -397,8 +397,16 @@ onMounted(async () => {
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
 
-  const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
   scene.add(ambientLight);
+
+  const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+  directionalLight.position.set(50, 100, 50);
+  scene.add(directionalLight);
+
+  const pointLight = new THREE.PointLight(0xffffff, 0.5);
+  pointLight.position.set(-50, -50, 50);
+  scene.add(pointLight);
 
   if (!gpuOk) {
     initWorker();
@@ -436,12 +444,70 @@ watch(
 
 function createMesh() {
   const geometry = new THREE.BufferGeometry();
-  const material = new THREE.ShaderMaterial({
+  const faceMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      ambientLightColor: { value: new THREE.Color(0x333333) },
+      directionalLightColor: { value: new THREE.Color(0xffffff) },
+      directionalLightDirection: { value: new THREE.Vector3(0.5, 1.0, 0.5).normalize() },
+    },
     vertexShader: `
       attribute float alpha;
       varying vec3 vColor;
       varying float vAlpha;
-     
+      varying vec3 vViewPosition;
+      varying vec3 vNormal;
+
+      void main() {
+        vColor = color;
+        vAlpha = alpha;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        vViewPosition = mvPosition.xyz;
+        vNormal = normalMatrix * normal;
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      varying float vAlpha;
+      varying vec3 vViewPosition;
+
+      uniform vec3 ambientLightColor;
+      uniform vec3 directionalLightColor;
+      uniform vec3 directionalLightDirection;
+
+      void main() {
+        // Flat shading using derivatives
+        vec3 fdx = dFdx(vViewPosition);
+        vec3 fdy = dFdy(vViewPosition);
+        vec3 normal = normalize(cross(fdx, fdy));
+        
+        if (!gl_FrontFacing) normal = -normal;
+        
+        // Half-Lambert "Wrap" lighting for soft organic surface
+        // Prevents harsh black shadows that look like metal
+        float dotNL = dot(normal, directionalLightDirection);
+        float softLight = dotNL * 0.5 + 0.5; 
+        
+        // Blend Ambient and Soft Diffuse
+        vec3 lighting = ambientLightColor + directionalLightColor * softLight * 0.6;
+        
+        gl_FragColor = vec4(vColor * lighting, vAlpha);
+      }
+    `,
+    vertexColors: true,
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthTest: true,
+    depthWrite: true,
+  });
+  mesh = new THREE.Mesh(geometry, faceMaterial);
+  scene.add(mesh);
+
+  const edgeMaterial = new THREE.ShaderMaterial({
+    vertexShader: `
+      attribute float alpha;
+      varying vec3 vColor;
+      varying float vAlpha;
       void main() {
         vColor = color;
         vAlpha = alpha;
@@ -451,24 +517,17 @@ function createMesh() {
     fragmentShader: `
       varying vec3 vColor;
       varying float vAlpha;
-     
       void main() {
-        gl_FragColor = vec4(vColor, vAlpha);
+        // Unlit but with slight opacity boost for edges
+        gl_FragColor = vec4(vColor, vAlpha * 1.2);
       }
     `,
     vertexColors: true,
     transparent: true,
     side: THREE.DoubleSide,
+    depthWrite: false,
   });
-  mesh = new THREE.Mesh(geometry, material);
-  scene.add(mesh);
-
-  const graphGeometry = new THREE.BufferGeometry();
-  const graphMaterial = new THREE.MeshBasicMaterial({
-    wireframe: true,
-    vertexColors: true,
-  });
-  graph = new THREE.Mesh(graphGeometry, graphMaterial);
+  graph = new THREE.LineSegments(new THREE.BufferGeometry(), edgeMaterial);
   scene.add(graph);
 
   updateMesh();
@@ -574,13 +633,11 @@ function grow() {
 }
 
 function updateMesh() {
-  if (!mesh && !graph || !graphData.value) return;
+  if (!mesh || !graph || !graphData.value) return;
   const { nodes, links, indices } = graphData.value;
 
-  const colors = [];
-  const darkencolors = [];
-  const _color = new THREE.Color();
-  const normals = [];
+  const meshColors = [];
+  const edgeColors = [];
   const alphas = [];
   
   const vertices = new Float32Array(nodes.length * 3);
@@ -593,20 +650,28 @@ function updateMesh() {
     vertices[i * 3 + 1] = node.y || 0;
     vertices[i * 3 + 2] = node.z || 0;
 
-    const cell = flower.value.cells.find((c) => c.id === node.id);
-    const [r, g, b, a] = cell ? cell.getColor() : [0.5, 0.5, 0.5, 0.5];
+    const cell = flower.value.cellsById.get(node.id);
+    const colorData = cell ? cell.getColor() : { 
+      metabolic: [0.5, 0.5, 0.5], 
+      structural: [0.5, 0.5, 0.5], 
+      stability: 0.5, 
+      alpha: 0.5 
+    };
 
-    _color.setRGB(r, g, b, THREE.SRGBColorSpace);
-    const darken = 0.5;
-    colors.push(
-      _color.r * darken * 1.5,
-      _color.g * darken * 1.5,
-      _color.b * darken * 1.5
-    );
-    darkencolors.push(_color.r * darken, _color.g * darken, _color.b * darken);
-    normals.push(0, 0, 1);
+    // Faces use pure Metabolic color
+    meshColors.push(...colorData.metabolic);
+    
+    // Edges reflect Structural traits
+    const s = colorData.stability;
+    const mixedEdgeColor = [
+      colorData.metabolic[0] * (1 - s) + colorData.structural[0] * s,
+      colorData.metabolic[1] * (1 - s) + colorData.structural[1] * s,
+      colorData.metabolic[2] * (1 - s) + colorData.structural[2] * s
+    ];
+    edgeColors.push(...mixedEdgeColor);
 
-    alphas.push(a);
+    // Differentiated Alpha: Use the natural cell alpha
+    alphas.push(colorData.alpha); 
   });
 
   const geometry = new THREE.BufferGeometry();
@@ -616,11 +681,15 @@ function updateMesh() {
   );
   geometry.setAttribute(
     "color",
-    new THREE.Float32BufferAttribute(darkencolors, 3)
+    new THREE.Float32BufferAttribute(meshColors, 3)
   );
-  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-  geometry.setAttribute("alpha", new THREE.Float32BufferAttribute(alphas, 1));
+  geometry.setAttribute(
+    "alpha",
+    new THREE.Float32BufferAttribute(alphas, 1)
+  );
   geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  
   mesh.geometry.dispose();
   mesh.geometry = geometry;
 
@@ -629,7 +698,7 @@ function updateMesh() {
     const i1 = nodeIndexMap.get(source);
     const i2 = nodeIndexMap.get(target);
     if (i1 !== undefined && i2 !== undefined) {
-      lines.push(i1, i2, i1);
+      lines.push(i1, i2);
     }
   });
 
@@ -640,21 +709,26 @@ function updateMesh() {
   );
   graphGeometry.setAttribute(
     "color",
-    new THREE.Float32BufferAttribute(colors, 3)
+    new THREE.Float32BufferAttribute(edgeColors, 3)
+  );
+  graphGeometry.setAttribute(
+    "alpha",
+    new THREE.Float32BufferAttribute(alphas, 1)
   );
   graphGeometry.setIndex(lines);
+  
   graph.geometry.dispose();
   graph.geometry = graphGeometry;
 
   mesh.geometry.attributes.position.needsUpdate = true;
-  graph.geometry.attributes.position.needsUpdate = true;
+  if (graph.geometry.attributes.position) graph.geometry.attributes.position.needsUpdate = true;
   mesh.geometry.attributes.color.needsUpdate = true;
-  graph.geometry.attributes.color.needsUpdate = true;
-  mesh.geometry.attributes.alpha.needsUpdate = true;
+  if (graph.geometry.attributes.color) graph.geometry.attributes.color.needsUpdate = true;
+  if (graph.geometry.attributes.alpha) graph.geometry.attributes.alpha.needsUpdate = true;
 }
 
 function ticked() {
-  if (!mesh || !graphData.value) return;
+  if (!mesh || !graph || !graphData.value || !mesh.geometry.attributes.position || !graph.geometry.attributes.position) return;
   stopped.value = false;
 
   cleanupChemicals(); // Remove 0 amount chemicals every tick

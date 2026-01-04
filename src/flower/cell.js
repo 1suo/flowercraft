@@ -73,18 +73,15 @@ export class Cell {
     if (totalAmount === 0) totalAmount = 1;
     this.metrics.mass = totalAmount;
 
-    let d = BigInt(Math.round(Math.min(255, wStiffness / totalAmount * 255))) << 8n;
-    d |= BigInt(Math.round(Math.min(255, wFluidity / totalAmount * 255))) << 16n;
-    d |= BigInt(Math.round(Math.min(255, wReactivity / totalAmount * 255))) << 40n;
-    d |= BigInt(Math.round(Math.min(255, wEnergy / totalAmount * 255))) << 24n;
-    d |= BigInt(Math.round(Math.min(255, wSignal / totalAmount * 255))) << 32n;
-    d |= BigInt(Math.round(Math.min(255, wPermeability / totalAmount * 255))) << 48n;
-    d |= BigInt(Math.round(Math.min(255, wStability / totalAmount * 255))) << 56n;
-    
-    // Byte 7: Mass (Total chemicals mass)
-    d = (d & ~(0xFFn << 56n)) | (BigInt(Math.round(Math.min(255, totalAmount * 10))) << 56n);
-    // Byte 6: Visual Signature
-    d = (d & ~(0xFFn << 48n)) | (BigInt(Math.round(Math.min(255, wEnergy / totalAmount * 255))) << 48n); // Temporary visual
+    // BYTE SPEC: 0:Stiffness, 1:Fluidity, 2:Reactivity, 3:Energy, 4:Signal, 5:Permeability, 6:Visual, 7:Mass
+    let d = BigInt(Math.round(Math.min(255, wStiffness / totalAmount * 255))); // Byte 0
+    d |= BigInt(Math.round(Math.min(255, wFluidity / totalAmount * 255))) << 8n; // Byte 1
+    d |= BigInt(Math.round(Math.min(255, wReactivity / totalAmount * 255))) << 16n; // Byte 2
+    d |= BigInt(Math.round(Math.min(255, wEnergy / totalAmount * 255))) << 24n; // Byte 3
+    d |= BigInt(Math.round(Math.min(255, wSignal / totalAmount * 255))) << 32n; // Byte 4
+    d |= BigInt(Math.round(Math.min(255, wPermeability / totalAmount * 255))) << 40n; // Byte 5
+    d |= BigInt(Math.round(Math.min(255, wStability / totalAmount * 255))) << 48n; // Byte 6: Visual (using Stability)
+    d |= BigInt(Math.round(Math.min(255, totalAmount * 10))) << 56n; // Byte 7: Mass
 
     this.descriptor = d;
   }
@@ -94,10 +91,24 @@ export class Cell {
   }
 
   getColor() {
-    const r = this.getDescriptorByte(2) / 255; // Reactivity
-    const g = this.getDescriptorByte(3) / 255; // Energy
-    const b = this.getDescriptorByte(1) / 255; // Fluidity
-    return [r, g, b, 1.0];
+    const metabolic = [
+      this.getDescriptorByte(2) / 255, // R: Reactivity
+      this.getDescriptorByte(3) / 255, // G: Energy
+      this.getDescriptorByte(4) / 255  // B: Signal
+    ];
+    const structural = [
+      this.getDescriptorByte(2) / 255, // R: Stiffness
+      this.getDescriptorByte(5) / 255, // G: Permeability
+      this.getDescriptorByte(4) / 255  // B: Fluidity
+      // this.getDescriptorByte(0) / 255, // R: Stiffness
+      // this.getDescriptorByte(5) / 255, // G: Permeability
+      // this.getDescriptorByte(1) / 255  // B: Fluidity
+    ];
+    const stability = this.getDescriptorByte(6) / 255;
+    const alpha = 0.6 + stability * 0.4;
+    // const alpha = 1.0;
+
+    return { metabolic, structural, stability, alpha };
   }
 
   tick() {

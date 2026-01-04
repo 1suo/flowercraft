@@ -91,22 +91,19 @@ export class Flower {
   }
 
   grow() {
-    // Stagger cell updates across 3 frames
-    const updateBatchSize = Math.ceil(this.cells.length / 3);
-    const batchIndex = this.age % 3;
-    const startIdx = batchIndex * updateBatchSize;
-    const endIdx = Math.min(startIdx + updateBatchSize, this.cells.length);
+    this.age++;
 
     // Phase 1: Absorption (all cells, cheap operation)
     for (const cell of this.cells) {
       cell.absorbChemicals(this.externalChemicals, 0.1);
     }
 
-    // Phase 2 & 3: Only update subset of cells (1/3 per frame)
-    // Take a snapshot to handle potential removals during batch
-    const currentBatch = this.cells.slice(startIdx, endIdx);
+    // Phase 2 & 3: Full Update (All cells every frame)
+    // We use a snapshot copy only for the loop container to safely handle divisions/removals
+    const currentCells = [...this.cells];
 
-    for (const cell of currentBatch) {
+    for (const cell of currentCells) {
+      // Safety: Cell might have been removed by a previous neighbor's action
       if (!this.cellsById.has(cell.id)) continue;
 
       // Signaling
@@ -117,11 +114,9 @@ export class Flower {
       
       cell.signalNeighbors(neighbors);
 
-      // Update
+      // Update (Logic + Reactions + Descriptor Sync)
       cell.update();
     }
-
-    this.age++;
   }
 
   // Helper: Get neighbor IDs from hypergraph

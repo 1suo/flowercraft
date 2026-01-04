@@ -132,15 +132,9 @@ export class GeneVM {
         break;
 
       // ─── EXTERNAL INTERACTIONS ──────────────────────
-      case "GC": { // SENSING: Read Descriptor Byte by index
-        const arg = this.sequence.substr(this.reg.P, 2);
-        this.reg.P += 2;
-        if (arg.length === 2) {
-          // Map 2-char DNA arg to 0-7 index
-          const map = { "AA": 0, "AT": 1, "AG": 2, "AC": 3, "TA": 4, "TC": 5, "TG": 6, "TT": 7 };
-          const index = map[arg] ?? (arg.charCodeAt(0) % 8);
-          this.reg.R = this.cell.getDescriptorByte(index) / 255;
-        }
+      case "GC": { // SENSING: Read Descriptor Byte by index (X % 8)
+        const index = Math.floor(Math.abs(this.reg.X)) % 8;
+        this.reg.R = this.cell.getDescriptorByte(index) / 255;
         break;
       }
       case "GG": // Modify hypergraph
@@ -153,18 +147,10 @@ export class GeneVM {
           },
         });
         break;
-      case "GA": { // METABOLISM: Chemistry Action
-        const arg = this.sequence.substr(this.reg.P, 2);
-        this.reg.P += 2;
-        if (arg.length === 2) {
-          // Proper arg: use DNA pair to determine action
-          // AA-AC: Bond, TA-TC: Break, GA-GC: Synthesize, TT: Random reaction
-          const first = arg[0];
-          if (first === "A") this.cell.executeChemistryAction("bond");
-          else if (first === "T") this.cell.executeChemistryAction("break");
-          else if (first === "G") this.cell.executeChemistryAction("synthesize");
-          else if (first === "C") this.cell.executeChemistryAction("react");
-        }
+      case "GA": { // METABOLISM: Chemistry Action based on X
+        const actionIdx = Math.floor(Math.abs(this.reg.X)) % 4;
+        const actions = ["bond", "break", "synthesize", "react"];
+        this.cell.executeChemistryAction(actions[actionIdx]);
         break;
       }
 
