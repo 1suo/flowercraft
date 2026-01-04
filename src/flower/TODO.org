@@ -686,11 +686,51 @@
 *** User Notes
     [2026-01-04] Cell interface - feedback on v1
     
-    (feedback on each property and method with questions)
+    **Properties:**
+    - id
+    - genotype
+    - activeGeneIndex
+    - chemicalContext (Map)
+    - age
+    - size - where do you get it from? Why mass is not included?
+    - position {x, y, z} - is it needed to be stored here?
+    - epigenetics (object with modifiable state) - What's that? 
+    
+    **Methods:**
+    - getChemicals() → Map - how is it different from chemicalContext property?
+    - addChemical(chemical, amount) - just what? 
+    - removeChemical(id, amount) - just what?
+    - getAggregateProperties() → {size, stiffness, fluidity, energy, signal, reactivity, permeability, stability} - all these should be written separately because used independently
+    - getActiveGene() → Gene - how is it different from genotype + activeGeneIndex properties? Why is that important here? 
+    - readEpigenetic(index) → number - what is epigenetic here?
+    - writeEpigenetic(index, value) - what is epigenetic here?
+    - requestStructuralChange(match, action) 
+    - createDaughter(newId) → Cell - doesn't it belong to structural change? 
+    - getPosition() → {x, y, z} - is it needed to be stored here?
+    - setPosition(x, y, z) - is it needed to be stored here?
+    - getColor() → [r, g, b, a]
+    - tick()
+    - absorb(externalChemicals) - needs to use permeability property
+    - signal(neighbors) - needs to use diffusibility property
  
     Verdict: Awful. You didn't pay attention to that I asked for necessary and sufficient interface. You just listed everything that Cell has, without thinking about what is actually needed for systems to interact with it cleanly. Please rethink and produce a better version.
 
-*** Agent Response v2
+*** Agent Response v2 - Answering questions
+    [2026-01-04]
+    
+    Answering your questions:
+    - size: Was wrong - should be mass (from chemistry total amount)
+    - position: Physics system needs it - but should Cell store it or physics?
+    - epigenetics: Currently exists in code but unclear if needed - array of 8 floats that GeneVM can read/write
+    - getChemicals() vs chemicalContext: Redundant - chemicalContext property is sufficient
+    - addChemical/removeChemical: Redundant - direct Map manipulation is cleaner
+    - getAggregateProperties: Should be separate properties as you said
+    - getActiveGene(): Redundant - can access genotype.genes[activeGeneIndex] directly
+    - readEpigenetic/writeEpigenetic: For GeneVM opcodes GC/GA - but unclear if epigenetics needed at all
+    - createDaughter: Is structural but Cell needs to split its chemistry/state
+    - getPosition/setPosition: Redundant if position property exists
+    
+    Rethinking interface:
     [2026-01-04] Rethinking necessary and sufficient interface
     
     **Properties (state that other systems need to read):**
