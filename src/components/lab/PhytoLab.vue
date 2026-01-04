@@ -1,17 +1,19 @@
 <template>
   <div class="phyto-lab">
     <AppHeader icon="🔬" />
-    <div class="lab-content">
+    <div class="lab-content flex-1 flex flex-col min-h-0 relative">
       <!-- Phylogenetic Tree -->
       <PhylogeneticTree :lineage="lineage" @restore="restoreAncestor" />
 
-      <!-- Plant Evolution Display -->
-      <div class="flex-grow">
+      <!-- Plant Evolution Display: Takes all remaining space -->
+      <div class="flex-1 relative min-h-0">
         <PlantEvolution :flower="displayedFlower" />
       </div>
 
-      <!-- Action Buttons -->
-      <ActionButtons @breed="handleBreed" @mutate="handleMutate" @mint="handleMint" @random="handleRandom" />
+      <!-- Action Buttons: Anchored at bottom -->
+      <div class="action-bar-container bg-glass-bg border-t border-glass-border backdrop-blur-glass p-2 z-[60]">
+        <ActionButtons @breed="handleBreed" @mutate="handleMutate" @mint="handleMint" @random="handleRandom" />
+      </div>
     </div>
   </div>
 </template>
@@ -123,9 +125,5 @@ const restoreAncestor = (genIndex) => {
 <style scoped>
 .phyto-lab {
   @apply h-full flex flex-col overflow-hidden bg-void;
-}
-
-.lab-content {
-  @apply flex-1 flex flex-col p-2 space-y-2 overflow-y-auto pb-20;
 }
 </style>

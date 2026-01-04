@@ -7,11 +7,11 @@
       <div class="flex items-center gap-3">
         <div class="currency-display">
           <span class="currency-icon">⭐</span>
-          <span class="currency-value">{{ store.stars }}</span>
+          <span class="currency-value font-mono">{{ store.stars }}</span>
         </div>
         <div class="currency-display">
-          <span class="currency-label">TON</span>
-          <span class="currency-value">{{ store.ton }}</span>
+          <span class="currency-label font-mono uppercase tracking-tighter">Ton</span>
+          <span class="currency-value font-mono">{{ store.ton }}</span>
         </div>
       </div>
     </div>
@@ -38,22 +38,23 @@ const props = withDefaults(defineProps<Props>(), {
 
 <style scoped>
 .app-header {
-  @apply w-full h-20 flex items-center justify-between px-4 border-b border-membrane bg-gradient-to-r from-void to-substrate;
+  /* Using global glass tokens */
+  @apply w-full h-16 flex items-center justify-between px-4 border-b border-glass-border bg-glass-bg backdrop-blur-glass flex-shrink-0 z-50 relative;
 }
 
 .currency-display {
-  @apply flex items-center gap-1;
+  @apply flex items-center gap-1.5;
 }
 
 .currency-icon {
-  @apply text-sm;
+  @apply text-xs;
 }
 
 .currency-label {
-  @apply font-mono text-xs text-primary-500 opacity-80;
+  @apply text-[9px] text-primary-500 font-black;
 }
 
 .currency-value {
-  @apply font-mono font-bold text-sm text-orange-500;
+  @apply font-bold text-xs text-orange-500;
 }
 </style>

@@ -1,46 +1,30 @@
 <template>
   <div class="relative w-full h-full">
-    <div v-if="showControls" class="absolute top-4 left-4 flex flex-col space-y-2">
-      <button class="btn btn-xs" @click="grow">GROW</button>
-    </div>
-    <div
-      v-if="showControls"
-      class="btn absolute text-sm font-thin min-h-6 h-2 px-2 bottom-auto right-0 mr-4 mt-4"
-      @click="restartSimulation"
-    >
-      RUN
-    </div>
-    <span class="absolute text-xs right-0 bottom-0">
-    </span>
     <div ref="rendererContainer" class="w-full h-full"></div>
-    <div class="absolute text-xs left-4 bottom-4 bg-black/80 text-white p-2 rounded font-mono text-[10px] leading-tight">
-      <div>Backend: {{ physicsBackend || 'initializing...' }}</div>
-      <div>Nodes: {{ graphData?.nodes?.length || 0 }}</div>
-      <div>Links: {{ graphData?.links?.length || 0 }}</div>
-      <div>Stopped: {{ stopped }}</div>
-      <div v-if="gpuError" class="text-red-500 font-bold mt-1 border-t border-red-500 pt-1">
-        ERR: {{ gpuError }}
-      </div>
-      <div v-if="physicsBackend === 'GPU'" class="text-green-400">✓ GPU Active</div>
-      <div v-if="physicsBackend === 'GPU'" class="mt-1 text-[9px] opacity-75">
-        <div>Octree: {{ gpuDebugInfo.octreeNodes }} nodes</div>
-        <div>Tick: {{ gpuDebugInfo.tickCount }}</div>
-        <div>Alpha: {{ gpuDebugInfo.alpha.toFixed(3) }}</div>
-        <div>PosSum: {{ gpuDebugInfo.posSum }}</div>
-        <div v-if="gpuDebugInfo.linkCheck">Links: {{ gpuDebugInfo.linkCheck }}</div>
-        <div v-if="gpuDebugInfo.velMag">VelMag: {{ gpuDebugInfo.velMag }}</div>
-      </div>
-    </div>
+    
+    <LabPanel 
+      v-if="showControls"
+      :chemicals="chemicalsList"
+      :stats="flowerStats"
+      :gpu-info="gpuStatus"
+      @grow="handleGrow"
+      @add-chem="handleAddChem"
+      @add-random-chem="handleAddRandomChem"
+      @toggle-run="handleToggleRun"
+      @reset="handleReset"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, watch } from "vue";
+import { ref, onMounted, onUnmounted, watch, computed } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
 import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
+import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
+import LabPanel from "./lab/LabPanel.vue";
 
 const USE_GPU = true;
 
@@ -62,14 +46,165 @@ const emit = defineEmits(["select"]);
 const rendererContainer = ref(null);
 const flower = ref(props.flower);
 const graphData = ref(null);
-const stopped = ref();
+const stopped = ref(false);
 const worker = ref(null);
 const physicsBackend = ref(null);
 const gpuDebugInfo = ref({ octreeNodes: 0, tickCount: 0, alpha: 1.0, posSum: 0, linkCheck: null, velMag: 0 });
 const gpuError = ref(null);
 
+// Stats for LabPanel
+const chemicalsList = computed(() => {
+  if (!flower.value) return [];
+  // Filter out 0 amount chemicals here for UI
+  return Array.from(flower.value.externalChemicals.values())
+    .filter(item => item.amount > 0.01)
+    .map(item => {
+      const props = item.chemical.deriveMolecularProperties();
+      return {
+        id: item.chemical.id,
+        name: item.chemical.name,
+        notation: props.notation1 || props.notation0,
+        amount: item.amount
+      };
+    });
+});
+
+const flowerStats = computed(() => {
+  if (!flower.value) return { cellCount: 0, age: 0, geneExecPercent: 0 };
+  
+  const totalGenes = flower.value.genotype?.genes?.length || 1;
+  let activeGenesSum = 0;
+  flower.value.cells.forEach(c => activeGenesSum += c.activeGeneIndex);
+  const avgIndex = flower.value.cells.length ? activeGenesSum / flower.value.cells.length : 0;
+  
+  return {
+    cellCount: flower.value.cells.length,
+    age: flower.value.age,
+    geneExecPercent: Math.min(100, Math.round((avgIndex / totalGenes) * 100))
+  };
+});
+
+const gpuStatus = computed(() => ({
+  backend: physicsBackend.value || 'Init',
+  stopped: stopped.value,
+  octreeNodes: gpuDebugInfo.value.octreeNodes,
+  tickCount: gpuDebugInfo.value.tickCount,
+  alpha: gpuDebugInfo.value.alpha?.toFixed(3),
+  posSum: gpuDebugInfo.value.posSum,
+  linkCheck: gpuDebugInfo.value.linkCheck,
+  velMag: gpuDebugInfo.value.velMag,
+  error: gpuError.value
+}));
+
+
 let scene, camera, controls, renderer, mesh, graph;
 let THROTTLE = 0;
+
+function handleGrow(amount) {
+  for (let i = 0; i < amount; i++) {
+    grow();
+  }
+}
+
+function handleAddRandomChem(count, target) {
+  if (!flower.value) return;
+  
+  for (let i = 0; i < count; i++) {
+    const chem = new Chemical(`rnd_${Date.now()}_${Math.random().toString(36).substr(2, 5)}_${i}`);
+    chem.generateRandom(Math.floor(Math.random() * 5) + 2);
+    const registered = ChemicalRegistry.register(chem);
+    
+    if (target === 'env') {
+      const existing = flower.value.externalChemicals.get(registered.id);
+      if (existing) {
+        existing.amount += 1.0;
+      } else {
+        flower.value.externalChemicals.set(registered.id, {
+          chemical: registered,
+          amount: 1.0
+        });
+      }
+    } else if (target === 'root') {
+      const root = flower.value.cells[0];
+      if (root) {
+        const existing = root.chemicalContext.get(registered.id);
+        if (existing) {
+          existing.amount += 1.0;
+        } else {
+          root.chemicalContext.set(registered.id, {
+            chemical: registered,
+            amount: 1.0
+          });
+        }
+        root.metrics.size += 0.0001;
+      }
+    }
+  }
+  
+  flower.value = Object.assign(Object.create(Object.getPrototypeOf(flower.value)), flower.value);
+}
+
+function handleAddChem(chemId, amount, target) {
+  if (!flower.value) return;
+  
+  if (target === 'env') {
+    const chem = flower.value.externalChemicals.get(chemId);
+    if (chem) {
+      chem.amount += amount;
+    }
+  } else if (target === 'root') {
+    const root = flower.value.cells[0];
+    if (root) {
+      const existing = root.chemicalContext.get(chemId);
+      if (existing) {
+        existing.amount += amount;
+      } else {
+        const envChem = flower.value.externalChemicals.get(chemId);
+        if (envChem) {
+            root.chemicalContext.set(chemId, { chemical: envChem.chemical, amount: amount });
+        }
+      }
+      root.metrics.size += amount * 0.0001;
+    }
+  }
+  
+  flower.value = Object.assign(Object.create(Object.getPrototypeOf(flower.value)), flower.value);
+}
+
+function handleToggleRun() {
+  if (stopped.value) {
+    restartSimulation();
+  } else {
+    stopSimulation();
+  }
+}
+
+function handleReset() {
+   if (physicsGPU) {
+      physicsGPU.alpha = 1.0;
+   }
+   restartSimulation();
+}
+
+function cleanupChemicals() {
+  if (!flower.value) return;
+  
+  // Clean Env
+  for (const [id, item] of flower.value.externalChemicals.entries()) {
+    if (item.amount <= 0.01) {
+      flower.value.externalChemicals.delete(id);
+    }
+  }
+  
+  // Clean Root Cell (and others if needed)
+  flower.value.cells.forEach(cell => {
+    for (const [id, item] of cell.chemicalContext.entries()) {
+      if (item.amount <= 0.01) {
+        cell.chemicalContext.delete(id);
+      }
+    }
+  });
+}
 
 async function initGPU() {
   if (!USE_GPU || !navigator.gpu) {
@@ -166,11 +301,6 @@ function runGPULoop() {
       });
       gpuDebugInfo.value.posSum = posSum.toFixed(1);
       
-      // Log first 5 ticks to debug
-      if (physicsGPU.tickCount <= 5 && positions.length > 0) {
-        console.log(`GPU tick ${physicsGPU.tickCount}: node0=(${positions[0].x.toFixed(2)}, ${positions[0].y.toFixed(2)}, ${positions[0].z.toFixed(2)}), bounds Y=[${minPos.y.toFixed(1)}, ${maxPos.y.toFixed(1)}]`);
-      }
-      
       ticked();
       if (!stopped.value) runGPULoop();
     } catch (error) {
@@ -239,7 +369,6 @@ function initWorker() {
 }
 
 onMounted(async () => {
-  // Try GPU physics first
   const gpuOk = await initGPU();
   
   renderer = new THREE.WebGLRenderer({
@@ -269,7 +398,6 @@ onMounted(async () => {
   const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
   scene.add(ambientLight);
 
-  // Start physics backend
   if (!gpuOk) {
     initWorker();
   } else {
@@ -339,7 +467,6 @@ function createMesh() {
     vertexColors: true,
   });
   graph = new THREE.Mesh(graphGeometry, graphMaterial);
-  console.log("graph", graph);
   scene.add(graph);
 
   updateMesh();
@@ -351,7 +478,6 @@ function grow() {
   
   const newGraphData = flower.value.getGraphData();
   
-  // Merge positions: Preserve old positions for existing nodes
   if (graphData.value && graphData.value.nodes) {
     const oldNodeMap = new Map(graphData.value.nodes.map(n => [n.id, n]));
     
@@ -368,13 +494,11 @@ function grow() {
         newNode.fy = oldNode.fy;
         newNode.fz = oldNode.fz;
       } else {
-        // Initialize new node near a neighbor if possible
         const connectedLink = newGraphData.links.find(l => l.source === newNode.id || l.target === newNode.id);
         if (connectedLink) {
           const neighborId = connectedLink.source === newNode.id ? connectedLink.target : connectedLink.source;
           const neighbor = oldNodeMap.get(neighborId);
           if (neighbor) {
-            // Random direction with length ~2-5 to avoid overlaps but keep close
             const angle1 = Math.random() * Math.PI * 2;
             const angle2 = Math.random() * Math.PI;
             const r = 2.0 + Math.random() * 3.0;
@@ -401,7 +525,6 @@ function grow() {
   graphData.value = newGraphData;
   updateMesh();
   
-  // Update GPU if active
   if (physicsGPU && physicsBackend.value === 'GPU') {
     const gpuNodes = graphData.value.nodes.map((n, i) => ({
       x: n.x || 0,
@@ -421,19 +544,10 @@ function grow() {
       target: graphData.value.nodes.findIndex(n => n.id === l.target)
     }));
     
-    // Debug: check links
-    if (graphData.value.links.length > 0) {
-      const selfLoops = gpuLinks.filter(l => l.source === l.target).length;
-      const validLinks = gpuLinks.length - selfLoops;
-      gpuDebugInfo.value.linkCheck = `${validLinks}/${gpuLinks.length} valid (${selfLoops} self)`;
-    }
-    
     physicsGPU.init(gpuNodes, gpuLinks);
-    // Moderately aggressive restart
     physicsGPU.alpha = Math.max(physicsGPU.alpha, 0.5);
   }
   
-  // Update worker if active
   if (worker.value) {
     worker.value.postMessage({
       type: "update",
@@ -467,7 +581,6 @@ function updateMesh() {
   const normals = [];
   const alphas = [];
   
-  // Convert nodes to a flat vertex position array
   const vertices = new Float32Array(nodes.length * 3);
   const nodeIndexMap = new Map();
   
@@ -509,13 +622,12 @@ function updateMesh() {
   mesh.geometry.dispose();
   mesh.geometry = geometry;
 
-  // Convert links to indexed triangles
   const lines = [];
   links.forEach(({ source, target }) => {
     const i1 = nodeIndexMap.get(source);
     const i2 = nodeIndexMap.get(target);
     if (i1 !== undefined && i2 !== undefined) {
-      lines.push(i1, i2, i1); // Forms degenerate triangles for now
+      lines.push(i1, i2, i1);
     }
   });
 
@@ -542,6 +654,8 @@ function updateMesh() {
 function ticked() {
   if (!mesh || !graphData.value) return;
   stopped.value = false;
+
+  cleanupChemicals(); // Remove 0 amount chemicals every tick
 
   const positions = mesh.geometry.attributes.position.array;
   const graphPositions = graph.geometry.attributes.position.array;
@@ -577,15 +691,14 @@ function ticked() {
 
 function stopSimulation() {
   stopped.value = true;
-  worker.value.postMessage({ type: "stop" });
+  if (worker.value) worker.value.postMessage({ type: "stop" });
 }
 
 function restartSimulation() {
   stopped.value = false;
-  worker.value.postMessage({ type: "restart" });
+  if (worker.value) worker.value.postMessage({ type: "restart" });
 }
 
-// Expose methods for template
 defineExpose({ stopSimulation, restartSimulation });
 
 function animate() {

@@ -1,7 +1,6 @@
 <template>
   <TonConnectUIProvider :options="options">
     <div class="app">
-      <!-- <AppHeader :icon="currentPage.charAt(0).toUpperCase()" /> -->
       <!-- Main Content -->
       <main class="main-content">
         <PhytoLab v-if="currentPage === 'lab'" />
@@ -10,7 +9,7 @@
         <SocialHub v-else-if="currentPage === 'social'" />
       </main>
       
-      <!-- Bottom Navigation -->
+      <!-- Bottom Navigation: Integrated flex child -->
       <BottomNavigation
         :current-page="currentPage"
         @navigate="handleNavigation"
@@ -21,9 +20,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import AppHeader from './components/layout/AppHeader.vue'
 import PhytoLab from './components/lab/PhytoLab.vue'
-import LabTab from './components/LabTab.vue'
 import ChemistryTab from './components/ChemistryTab.vue'
 import DnaMarket from './components/market/DnaMarket.vue'
 import SocialHub from './components/social/SocialHub.vue'
@@ -41,10 +38,12 @@ const handleNavigation = (page: string) => {
 
 <style scoped>
 .app {
-  @apply h-screen flex flex-col overflow-hidden bg-gradient-to-b from-dark-950 to-substrate;
+  /* Strictly fixed height to avoid scrolling */
+  @apply h-[100dvh] w-full flex flex-col overflow-hidden bg-void;
 }
 
 .main-content {
-  @apply flex-1 overflow-hidden;
+  /* Flex-1 fills the space between header/footer */
+  @apply flex-1 relative overflow-hidden;
 }
 </style>

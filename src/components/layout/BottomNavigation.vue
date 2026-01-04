@@ -40,14 +40,12 @@ const navItems: NavItem[] = [
 
 <style scoped>
 .bottom-navigation {
-  @apply fixed bottom-0 left-0 right-0 bg-substrate border-t border-membrane flex justify-around items-center h-16 px-4;
+  /* Integrated into flex flow, no fixed positioning */
+  @apply bg-substrate border-t border-membrane flex justify-around items-center h-16 px-4 w-full flex-shrink-0 relative z-[100];
 }
 
 .nav-item {
   @apply flex items-center justify-center p-3 rounded-lg transition-all duration-200;
-}
-
-.nav-item:hover {
 }
 
 .nav-label {
@@ -56,8 +54,5 @@ const navItems: NavItem[] = [
 
 .nav-item.active .nav-label {
   @apply text-primary-500;
-}
-
-.nav-item.active {
 }
 </style>

@@ -68,7 +68,7 @@ export const config = {
     }
   },
   hypergraph: {
-    maxVertices: 500,
+    maxVertices: 5000,
     // Procedural rules for hypergraph modification will be defined here
     rules: {
         // ...

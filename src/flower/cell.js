@@ -1,5 +1,5 @@
 import { ChemVM } from "./ChemVM.js";
-import { Chemical } from "./chemical.js";
+import { Chemical, ChemicalRegistry } from "./chemical.js";
 
 export class Cell {
   constructor(
@@ -10,18 +10,18 @@ export class Cell {
     modifyGraph,
     activeGeneIndex,
   ) {
-    console.log("this", this);
     this.id = id;
     this.genotype = genotype;
     this.activeGeneIndex = activeGeneIndex || 0;
 
     this.chemicalContext = new Map();
-    // Initialize with a few random chemicals
-    for (let i = 0; i < 100; i++) {
+    // Initialize with a few random chemicals, registered in flyweight registry
+    for (let i = 0; i < 5; i++) { // Reduced from 100 for more realistic startup
       const chem = new Chemical(`chem_${this.id}_${i}`);
       chem.generateRandom(Math.floor(Math.random() * 5) + 2);
-      this.chemicalContext.set(chem.id, {
-        chemical: chem,
+      const registered = ChemicalRegistry.register(chem);
+      this.chemicalContext.set(registered.id, {
+        chemical: registered,
         amount: Math.random(),
       });
     }
@@ -55,42 +55,41 @@ export class Cell {
     }
 
     let totalAmount = 0;
+    let weightedStiffness = 0;
+    let weightedFluidity = 0;
+    let weightedEnergy = 0;
+    let weightedSignal = 0;
     let weightedReactivity = 0;
-    let weightedPolarity = 0;
-    let weightedStability = 0;
-    let weightedPH = 0;
-    let weightedViscosity = 0;
     let weightedPermeability = 0;
-    let weightedDiffusibility = 0;
-    let weightedSignalStrength = 0;
+    let weightedStability = 0;
 
     for (const item of this.chemicalContext.values()) {
-      const props = item.chemical.deriveMolecularProperties();
+      const d = item.chemical.getDescriptor();
       const w = item.amount;
 
       totalAmount += w;
-      weightedReactivity += (props.reactivity || 0) * w;
-      weightedPolarity += (props.polarity || 0) * w;
-      weightedStability += (props.stability || 0) * w;
-      weightedPH += (props.pHAnalogue || 0.5) * w;
-      weightedViscosity += (props.viscosity || 0) * w;
-      weightedPermeability += (props.permeability || 0) * w;
-      weightedDiffusibility += (props.diffusibility || 0) * w;
-      weightedSignalStrength += (props.signalStrength || 0) * w;
+      
+      // Extraction from 64-bit descriptor: O(1) bitwise ops
+      weightedStiffness    += (Number((d >> 8n)  & 0xFFn) / 255) * w;
+      weightedFluidity     += (Number((d >> 16n) & 0xFFn) / 255) * w;
+      weightedEnergy       += (Number((d >> 24n) & 0xFFn) / 255) * w;
+      weightedSignal       += (Number((d >> 32n) & 0xFFn) / 255) * w;
+      weightedReactivity   += (Number((d >> 40n) & 0xFFn) / 255) * w;
+      weightedPermeability += (Number((d >> 48n) & 0xFFn) / 255) * w;
+      weightedStability    += (Number((d >> 56n) & 0xFFn) / 255) * w;
     }
 
     if (totalAmount === 0) totalAmount = 1;
 
     this._chemPropsCache = {
       totalAmount,
-      avgReactivity: weightedReactivity / totalAmount,
-      avgPolarity: weightedPolarity / totalAmount,
-      avgStability: weightedStability / totalAmount,
-      avgPH: weightedPH / totalAmount,
-      avgViscosity: weightedViscosity / totalAmount,
+      avgStiffness:    weightedStiffness / totalAmount,
+      avgFluidity:     weightedFluidity / totalAmount,
+      avgEnergy:       weightedEnergy / totalAmount,
+      avgSignal:       weightedSignal / totalAmount,
+      avgReactivity:   weightedReactivity / totalAmount,
       avgPermeability: weightedPermeability / totalAmount,
-      avgDiffusibility: weightedDiffusibility / totalAmount,
-      avgSignalStrength: weightedSignalStrength / totalAmount,
+      avgStability:    weightedStability / totalAmount,
       chemCount: this.chemicalContext.size,
     };
     this._chemPropsCacheAge = this.metrics.age;
@@ -102,10 +101,12 @@ export class Cell {
   getColor() {
     const agg = this._computeAggregateChemicalProperties();
 
-    const r = agg.avgReactivity * 0.7 + (1 - agg.avgStability) * 0.3;
-    const g = (1 - Math.abs(agg.avgPH - 0.5) * 2) * 0.8; // Green for neutral pH
-    const b = agg.avgPolarity * 0.6 + agg.avgViscosity * 0.4;
-    // const a = Math.min(1, agg.totalAmount * 0.5 + this.metrics.size * 0.5);
+    // R: Reactivity + Stability imbalance
+    const r = agg.avgReactivity * 0.6 + (1 - agg.avgStability) * 0.4;
+    // G: Energy Density + signaling potential
+    const g = agg.avgEnergy * 0.7 + agg.avgSignal * 0.3;
+    // B: Fluidity + signal complexity
+    const b = agg.avgFluidity * 0.6 + agg.avgSignal * 0.4;
     const a = 1
 
     return [r, g, b, a];
@@ -153,9 +154,10 @@ export class Cell {
       const daughterAmount = item.amount / 2;
       item.amount = parentAmount;
 
-      const daughterChemical = item.chemical.clone();
-      daughter.chemicalContext.set(daughterChemical.id, {
-        chemical: daughterChemical,
+      // Share identical instances via Registry
+      const registeredChem = ChemicalRegistry.register(item.chemical);
+      daughter.chemicalContext.set(registeredChem.id, {
+        chemical: registeredChem,
         amount: daughterAmount,
       });
     }
@@ -269,16 +271,19 @@ export class Cell {
     if (!externalChemicals) return;
 
     for (const [id, externalItem] of externalChemicals.entries()) {
-      const props = externalItem.chemical.deriveMolecularProperties();
-      const amountToAbsorb = externalItem.amount * props.permeability * rate;
+      const d = externalItem.chemical.getDescriptor();
+      const permeability = Number((d >> 48n) & 0xFFn) / 255;
+      const amountToAbsorb = externalItem.amount * permeability * rate;
 
       if (amountToAbsorb > 0) {
         const existingItem = this.chemicalContext.get(id);
         if (existingItem) {
           existingItem.amount += amountToAbsorb;
         } else {
+          // Re-use registered instance instead of manual clone
+          const registered = ChemicalRegistry.register(externalItem.chemical);
           this.chemicalContext.set(id, {
-            chemical: externalItem.chemical.clone(),
+            chemical: registered,
             amount: amountToAbsorb,
           });
         }
@@ -291,19 +296,24 @@ export class Cell {
     if (!neighbors || neighbors.length === 0) return;
 
     for (const [id, item] of this.chemicalContext.entries()) {
-      const props = item.chemical.deriveMolecularProperties();
-      if (props.signalStrength > 0.5) {
-        const amountToTransfer = item.amount * props.diffusibility * 0.1; // 0.1 is a scaling factor
+      const d = item.chemical.getDescriptor();
+      const signalStrength = Number((d >> 56n) & 0xFFn) / 255; // Using diffusibility as signalStrength for now
+      const diffusibility = signalStrength;
+
+      if (signalStrength > 0.5) {
+        const amountToTransfer = item.amount * diffusibility * 0.1;
         if (amountToTransfer > 0) {
           item.amount -= amountToTransfer;
           const amountPerNeighbor = amountToTransfer / neighbors.length;
+          
+          // Optimization: create transfer map once
+          const transferMap = new Map();
+          transferMap.set(id, {
+            chemical: item.chemical,
+            amount: amountPerNeighbor,
+          });
+
           for (const neighbor of neighbors) {
-            // Create a map for each neighbor to absorb
-            const transferMap = new Map();
-            transferMap.set(id, {
-              chemical: item.chemical,
-              amount: amountPerNeighbor,
-            });
             neighbor.absorbChemicals(transferMap, 1.0);
           }
         }

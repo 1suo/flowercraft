@@ -27,12 +27,13 @@ This directory contains the core domain logic for the Flowercraft simulation. It
   - `reactWith(other)`: Graph rewriting based on energetic transitions.
   - Supports breaking, forming, and crossing (merging) bonds.
   - Uses `RNG` for deterministic procedural generation from seeds.
-- **Topology & Notation:** 
-  - **Emergent Detection:** Uses Biconnected Components (BCC) to detect structural units (Bridges, Rings, Complex clusters) without hardcoded templates.
-  - **Isomorphism Verification:** Employs the **VF3 algorithm** (`vf3.js`) to ensure exact topological matching of motifs.
-  - **Canonical Encoding:** Uses Morgan-like iterative labeling for robust procedural notation.
-  - **Rational Notation:** Generates hierarchical strings (e.g., `R6C6H6`) based on detected topological units.
-
+  - **Topology & Notation:** 
+    - **Emergent Detection:** Uses Biconnected Components (BCC) to detect structural units (Blocks) without hardcoded templates.
+    - **Spectral Fingerprinting:** Calculates the characteristic polynomial of the Laplacian matrix for each block to generate a unique, emergent topological signature (Spectral Signature).
+    - **Canonical Notation:** Employs a deterministic DFS traversal based on Morgan ranks to generate a SMILES-like string representation. Supports stereochemistry flags (`@`/`@@`).
+    - **Unification:** Provides `static fromNotation(str)` for lossless reconstruction of the molecular graph from its notation, unifying the two representations.
+    - **Level of Detail (LoD):** Notation supports multiple levels (0: Empirical, 1: Motif-based, 2: Full Topology).
+    - **Topological Invariants:** Calculates Wiener Index, Cyclomatic Number, Compactness, Complexity, and Chirality (parity).
 ### 3. Genotype & Gene (`genotype.js`)
 **Role:** Genetic Code.
 - **Genotype:** Collection of `Gene` objects.

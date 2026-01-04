@@ -43,6 +43,52 @@ const GENERATION = {
   radius: { min: 1.0, max: 2.5, mean: 1.5, stddev: 0.4 },
 };
 
+// --- Emergent Matrix Utilities ---
+const Matrix = {
+  create(n) { return Array.from({ length: n }, () => new Float32Array(n)); },
+  trace(A) {
+    let t = 0;
+    for (let i = 0; i < A.length; i++) t += A[i][i];
+    return t;
+  },
+  multiply(A, B) {
+    const n = A.length;
+    const C = Matrix.create(n);
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        let s = 0;
+        for (let k = 0; k < n; k++) s += A[i][k] * B[k][j];
+        C[i][j] = s;
+      }
+    }
+    return C;
+  },
+  addScalarDiag(A, s) {
+    const n = A.length;
+    const B = Matrix.create(n);
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) B[i][j] = A[i][j];
+      B[i][i] += s;
+    }
+    return B;
+  },
+  characteristicPolynomial(L) {
+    const n = L.length;
+    if (n === 0) return [1];
+    const p = new Float32Array(n + 1);
+    p[0] = 1;
+    let M = L;
+    for (let k = 1; k <= n; k++) {
+      const tr = Matrix.trace(M);
+      p[k] = -tr / k;
+      if (k < n) {
+        M = Matrix.multiply(L, Matrix.addScalarDiag(M, p[k]));
+      }
+    }
+    return p;
+  }
+};
+
 class RNG {
   constructor(seed) { this.s = seed >>> 0; }
   next() { this.s = (this.s * 1664525 + 1013904223) >>> 0; return this.s / 0x100000000; }
@@ -65,6 +111,29 @@ class RNG {
 
 let atomCounter = 0;
 let chemicalCounter = 0;
+
+// Flyweight registry for unique chemical structures
+export class ChemicalRegistry {
+  static registry = new Map(); // notation -> Chemical instance
+
+  static get(notation) {
+    if (this.registry.has(notation)) {
+      return this.registry.get(notation);
+    }
+    const chem = Chemical.fromNotation(notation);
+    this.registry.set(notation, chem);
+    return chem;
+  }
+
+  static register(chemical) {
+    const notation = chemical.generateRationalNotation(2);
+    if (this.registry.has(notation)) {
+      return this.registry.get(notation);
+    }
+    this.registry.set(notation, chemical);
+    return chemical;
+  }
+}
 
 function edgeEnergy(i, j, nodes, degrees) {
   const vi = Chemical.extractValence(nodes[i].type);
@@ -112,9 +181,45 @@ export class Chemical {
     this.motifs = [];
     this.functionalGroups = [];
     this._cache = { valid: false, value: null };
+    this._descriptor = null; // BigUint64 bit-packed properties
     this.position = { x: 0, y: 0, z: 0 };
 
     if (instructions?.length) this.executeOpcodes(instructions);
+  }
+
+  getDescriptor() {
+    if (this._descriptor !== null && this._cache.valid) return this._descriptor;
+    
+    const props = this.deriveMolecularProperties();
+    
+    // Pack 8 re-imagined biological properties (8 bits each) into a BigInt
+    // 0-7:   Size
+    // 8-15:  Stiffness
+    // 16-23: Fluidity
+    // 24-31: Energy Density (scaled from ~0-1 range)
+    // 32-39: Signal Potential
+    // 40-47: Metabolic Reactivity
+    // 48-55: Membrane Permeability
+    // 56-63: Stability/Persistence
+
+    let d = BigInt(Math.min(255, props.size));
+    d |= BigInt(Math.round(Math.min(1, props.stiffness) * 255)) << 8n;
+    d |= BigInt(Math.round(Math.min(1, props.fluidity) * 255)) << 16n;
+    d |= BigInt(Math.round(Math.min(1, props.energyDensity) * 255)) << 24n;
+    d |= BigInt(Math.round(Math.min(1, props.signalPotential) * 255)) << 32n;
+    d |= BigInt(Math.round(Math.min(1, props.reactivity) * 255)) << 40n;
+    d |= BigInt(Math.round(Math.min(1, props.permeability) * 255)) << 48n;
+    d |= BigInt(Math.round(Math.min(1, props.stability) * 255)) << 56n;
+
+    this._descriptor = d;
+    return d;
+  }
+
+  static extractFromDescriptor(descriptor, propertyIndex) {
+    // propertyIndex: 0=size, 1=stiffness, 2=fluidity, 3=energyDensity, 
+    // 4=signalPotential, 5=reactivity, 6=permeability, 7=stability
+    const val = Number((descriptor >> BigInt(propertyIndex * 8)) & 0xFFn);
+    return propertyIndex === 0 ? val : val / 255;
   }
 
   static extractValence(type) {
@@ -132,8 +237,8 @@ export class Chemical {
   static getAtomSymbol(node) {
     if (!node) return "Xx";
     const t = (node.type ?? 0) & 0xff;
-    const high = Math.floor(t / 16) % 26;
-    const low = t % 26;
+    const high = (t >> 4) & 0x0f;
+    const low = t & 0x0f;
     return String.fromCharCode(65 + high) + String.fromCharCode(97 + low);
   }
   static _edgeKey(a, b) { return a < b ? `${a}-${b}` : `${b}-${a}`; }
@@ -155,10 +260,25 @@ export class Chemical {
   }
   static getNodeColor(n) {
     const en = Chemical.extractEN(n.type);
+    const valence = Chemical.extractValence(n.type);
+    const radius = Chemical.extractRadius(n.type);
     const charge = n.charge || 0;
-    const r = Math.min(1, en / 4 + (charge > 0 ? charge * 0.2 : 0));
-    const g = Math.min(1, Chemical.extractValence(n.type) / 4);
-    const b = Math.min(1, Chemical.extractRadius(n.type) / 2.5 + (charge < 0 ? -charge * 0.2 : 0));
+    
+    const vS = ACTIVE_SCHEME.valence;
+    const eS = ACTIVE_SCHEME.en;
+    const rS = ACTIVE_SCHEME.radius;
+
+    const maxEN = eS.mask / eS.multiplier;
+    const maxVal = (Math.pow(2, vS.bits) - 1) + vS.offset;
+    const maxRad = (rS.mask * rS.multiplier) + rS.offset;
+
+    // Normalized R: EN (0 to maxEN)
+    const r = Math.min(1, Math.max(0, en / maxEN + (charge > 0 ? charge * 0.2 : 0)));
+    // Normalized G: Valence (offset to maxVal)
+    const g = Math.min(1, Math.max(0, (valence - vS.offset) / (maxVal - vS.offset)));
+    // Normalized B: Radius (offset to maxRad)
+    const b = Math.min(1, Math.max(0, (radius - rS.offset) / (maxRad - rS.offset) + (charge < 0 ? -charge * 0.2 : 0)));
+    
     return [r, g, b];
   }
 
@@ -199,7 +319,6 @@ _ensureMotifs() {
     
     const bccs = this._findBiconnectedComponents();
     const motifs = [];
-    const degrees = this._getDegrees();
 
     for (const bccEdges of bccs) {
       const nodeSet = new Set();
@@ -209,22 +328,15 @@ _ensureMotifs() {
       }
       const nodeIds = [...nodeSet].sort((a, b) => a - b);
       
-      // Determine type based on cyclomatic number M = E - V + 1
       const E = bccEdges.length;
       const V = nodeIds.length;
       const M = E - V + 1;
       
-      let type = 'bridge';
-      if (M === 1) type = 'ring';
-      else if (M > 1) type = 'complex';
-      else if (V === 1) type = 'atom';
-
       const sig = this._computeCanonicalSignature(nodeIds, bccEdges);
       const energy = this._computeGroupEnergy(nodeIds);
       
       motifs.push({
         nodes: nodeIds,
-        type: type,
         signature: sig,
         energy: energy,
         cyclomatic: M,
@@ -232,10 +344,6 @@ _ensureMotifs() {
       });
     }
 
-    // Still include terminal and junction info as single-node "points of interest" 
-    // if they are not already well-represented or if we want extra detail
-    // But BCC covers the structural backbone.
-    
     this.motifs = this._pruneOverlaps(motifs);
   }
 
@@ -286,43 +394,41 @@ _ensureMotifs() {
   }
 
   _computeCanonicalSignature(nodeIds, bccEdges) {
-    // 1. Initial labels: (Valence, EN)
-    let labels = nodeIds.map(id => {
-      const v = Chemical.extractValence(this.nodes[id].type);
-      const en = Math.round(Chemical.extractEN(this.nodes[id].type) * 10);
-      return `${v}:${en}`;
-    });
-
-    // 2. Morgan-like refinement (2 iterations for local context)
-    const localAdj = new Map();
-    nodeIds.forEach(id => localAdj.set(id, []));
-    for (const [u, v] of bccEdges) {
-      localAdj.get(u).push(v);
-      localAdj.get(v).push(u);
-    }
-
-    for (let it = 0; it < 2; it++) {
-      const nextLabels = [];
-      for (let i = 0; i < nodeIds.length; i++) {
-        const u = nodeIds[i];
-        const nbLabels = localAdj.get(u)
-          .map(v => labels[nodeIds.indexOf(v)])
-          .sort()
-          .join('|');
-        nextLabels.push(`${labels[i]}(${nbLabels})`);
-      }
-      labels = nextLabels;
-    }
-
-    // 3. Final canonical string
-    const nodeSig = [...labels].sort().join(',');
+    const n = nodeIds.length;
+    const L = Matrix.create(n);
+    const idMap = new Map(nodeIds.map((id, i) => [id, i]));
     
-    // Cyclomatic number prefix for emergent classification
+    // Build local Laplacian
+    for (const [u, v] of bccEdges) {
+      const i = idMap.get(u);
+      const j = idMap.get(v);
+      L[i][i]++;
+      L[j][j]++;
+      L[i][j] = -1;
+      L[j][i] = -1;
+    }
+
+    const poly = Matrix.characteristicPolynomial(L);
+    // Use polynomial coefficients as emergent spectral signature
+    const specSig = Array.from(poly.slice(0, -1))
+      .map(c => Math.round(Math.abs(c)).toString(36))
+      .join('');
+
     const E = bccEdges.length;
     const V = nodeIds.length;
     const M = E - V + 1;
-    
-    return `M${M}[${nodeSig}]`;
+
+    const atoms = {};
+    for (const id of nodeIds) {
+      const sym = Chemical.getAtomSymbol(this.nodes[id]);
+      atoms[sym] = (atoms[sym] || 0) + 1;
+    }
+    const atomStr = Object.entries(atoms)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([s, n]) => n > 1 ? `${s}${n}` : s)
+      .join('');
+
+    return `τ${M}S${V}[${atomStr}]φ${specSig}`;
   }
 
   _computeGroupEnergy(nodeIds) {
@@ -352,27 +458,24 @@ _ensureMotifs() {
   }
 
   _pruneOverlaps(motifs) {
-    // In BCC-based approach, BCCs are edge-disjoint, but they share articulation points.
-    // Pruning might not be strictly necessary, but we can keep it for unique representation.
     const pruned = [];
+    // Sort by complexity (cyclomatic number) then size
     motifs.sort((a, b) => {
       if (a.cyclomatic !== b.cyclomatic) return b.cyclomatic - a.cyclomatic;
       return b.size - a.size;
     });
     
     for (const motif of motifs) {
-      let overlap = false;
+      let isDuplicate = false;
       for (const existing of pruned) {
-        // Shared edges are impossible in BCC decomposition
-        // Shared nodes are okay (articulation points)
-        // We only prune if one is a subset of another (unlikely with BCC edges)
-        const shared = motif.nodes.filter(n => existing.nodes.includes(n)).length;
-        if (shared === motif.nodes.length && motif.nodes.length < existing.nodes.length) {
-          overlap = true;
+        // Since BCCs are edge-disjoint, we only worry about isomorphic motifs 
+        // that might have been detected separately or are structurally identical.
+        if (this._areIsomorphic(motif, existing)) {
+          isDuplicate = true;
           break;
         }
       }
-      if (!overlap) pruned.push(motif);
+      if (!isDuplicate) pruned.push(motif);
     }
     return pruned;
   }
@@ -408,49 +511,122 @@ _ensureMotifs() {
     return this.edges.filter(e => nodeSet.has(e[0]) && nodeSet.has(e[1]));
   }
 
-  generateRationalNotation() {
+  generateRationalNotation(lod = 2) {
     if (!this.nodes.length) return "[X]";
+    
+    if (lod === 0) return this._fallbackFormula();
+
     this._ensureMotifs();
     
-    const groups = []; // [{ key: signature, instances: [m1, m2, ...], representative: m }]
-    
-    for (const m of this.motifs) {
-      let found = false;
-      for (const group of groups) {
-        if (this._areIsomorphic(group.representative, m)) {
-          group.instances.push(m);
-          found = true;
-          break;
+    if (lod === 1) {
+      const counts = new Map();
+      for (const m of this.motifs) {
+        counts.set(m.signature, (counts.get(m.signature) || 0) + 1);
+      }
+      return [...counts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([sig, count]) => count > 1 ? `(${sig})${count}` : sig)
+        .join('·');
+    }
+
+    const n = this.nodes.length;
+    const ranks = this._getMorganRanks();
+    const visited = new Set();
+    const components = [];
+
+    while (visited.size < n) {
+      let root = -1;
+      let maxRank = -1;
+      for (let i = 0; i < n; i++) {
+        if (!visited.has(i) && ranks[i] > maxRank) {
+          maxRank = ranks[i];
+          root = i;
         }
       }
-      if (!found) {
-        groups.push({ representative: m, instances: [m] });
-      }
+      if (root === -1) break;
+      components.push(this._generateCanonicalTraversal(root, visited, ranks));
     }
-    
-    const parts = [];
-    for (const group of groups) {
-      const m = group.representative;
-      const count = group.instances.length;
+
+    return components.join('.');
+  }
+
+  _generateCanonicalTraversal(root, visited, ranks) {
+    const cycleEdges = new Map(); // edgeKey -> label
+    let cycleCounter = 0;
+
+    const traverse = (u, p = -1) => {
+      let res = Chemical.getAtomSymbol(this.nodes[u]);
       
-      const atoms = {};
-      for (const idx of m.nodes) {
-        const sym = Chemical.getAtomSymbol(this.nodes[idx]);
-        atoms[sym] = (atoms[sym] || 0) + 1;
+      const chirality = this._getChirality(u);
+      if (chirality === 1) res += "@";
+      else if (chirality === -1) res += "@@";
+
+      const adj = this.topology.get(u)?.adj || new Set();
+      const neighbors = [...adj].sort((a, b) => {
+        if (ranks[b] !== ranks[a]) return ranks[b] - ranks[a];
+        // Tie-breaker for canonical stability
+        return Chemical.getAtomSymbol(this.nodes[b]).localeCompare(Chemical.getAtomSymbol(this.nodes[a]));
+      });
+
+      const children = [];
+      const ringNeighbors = [];
+
+      for (const v of neighbors) {
+        if (v === p) continue;
+        if (visited.has(v)) {
+          ringNeighbors.push(v);
+        } else {
+          visited.add(v);
+          children.push(v);
+        }
       }
-      
-      const atomStr = Object.entries(atoms)
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([s, n]) => n > 1 ? `${s}${n}` : s)
-        .join('');
-      
-      const typeLabel = m.cyclomatic === 0 ? 'B' : (m.cyclomatic === 1 ? 'R' : 'C');
-      const motifId = `${typeLabel}${m.size}${atomStr}`;
-      
-      parts.push(count > 1 ? `(${motifId})${count}` : motifId);
+
+      // 1. Ring Closures
+      for (const v of ringNeighbors) {
+        const edgeKey = Chemical._edgeKey(u, v);
+        if (!cycleEdges.has(edgeKey)) {
+          const label = ++cycleCounter;
+          cycleEdges.set(edgeKey, label);
+          res += `[${label}]`;
+        } else {
+          res += `[${cycleEdges.get(edgeKey)}]`;
+        }
+      }
+
+      // 2. Branches
+      for (let j = 0; j < children.length; j++) {
+        const branch = traverse(children[j], u);
+        if (j < children.length - 1) {
+          res += `(${branch})`;
+        } else {
+          res += branch;
+        }
+      }
+      return res;
+    };
+
+    visited.add(root);
+    return traverse(root);
+  }
+
+  _getMorganRanks(iterations = 4) {
+    const n = this.nodes.length;
+    let ranks = this.nodes.map(node => {
+      const v = Chemical.extractValence(node.type);
+      const en = Math.round(Chemical.extractEN(node.type) * 10);
+      return v * 100 + en;
+    });
+
+    for (let it = 0; it < iterations; it++) {
+      const nextRanks = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const nbSum = [...(this.topology.get(i)?.adj || [])]
+          .reduce((sum, nb) => sum + ranks[nb], 0);
+        nextRanks[i] = ranks[i] + nbSum;
+      }
+      ranks = nextRanks;
     }
-    
-    return parts.length > 0 ? parts.join('·') : this._fallbackFormula();
+    return ranks;
   }
 
   _fallbackFormula() {
@@ -605,71 +781,88 @@ _ensureMotifs() {
   const electronDensity = avgEN * avgValence / 10;
   const compressibility = flexibility * (1 - E / (N * avgValence));
   
-  const result = {
-    notation: this.generateRationalNotation(),
-    
-    // === BASIC ===
-    size: N,
-    edges: E,
-    connectivity: cycleRank > 0 ? 'cyclic' : (maxDeg >= 3 ? 'branched' : 'linear'),
-    
-    // === TOPOLOGY ===
-    cycleRank: cycleRank,
-    branchRatio: +branchRatio.toFixed(3),
-    maxDegree: maxDeg,
-    avgDegree: +(2 * E / N).toFixed(3),
-    wienerIndex: +wienerIndex.toFixed(1),
-    compactness: +avgPathLength.toFixed(3),
-    topologicalComplexity: +Math.log(wienerIndex + 1).toFixed(3),
-    
-    // === ATOMIC ===
-    avgElectronegativity: +avgEN.toFixed(3),
-    enStd: +enStd.toFixed(3),
-    avgValence: +avgValence.toFixed(3),
-    avgRadius: +avgRadius.toFixed(3),
-    avgStrain: +avgStrain.toFixed(3),
-    
-    // === ENERGETICS ===
-    stability: +Math.max(0, Math.min(1, stability)).toFixed(3),
-    reactivity: +Math.min(1, reactivity).toFixed(3),
-    bindingCapacity: +bindingCapacity.toFixed(3),
-    
-    // === POLARITY & CHARGE ===
-    polarity: +polarity.toFixed(3),
-    chargeSeparation: +chargeSeparation.toFixed(3),
-    
-    // === pH ANALOGUE ===
-    pHAnalogue: +pHAnalogue.toFixed(3),
-    donorCapacity: +donorCapacity.toFixed(3),
-    acceptorCapacity: +acceptorCapacity.toFixed(3),
-    
-    // === PHYSICAL PROPERTIES ===
-    viscosity: +viscosity.toFixed(3),
-    fluidity: +fluidity.toFixed(3),
-    diffusibility: +diffusibility.toFixed(3),
-    permeability: +permeability.toFixed(3),
-    surfaceTension: +surfaceTension.toFixed(3),
-    boilingPointAnalogue: +bpAnalogue.toFixed(3),
-    flexibility: +flexibility.toFixed(3),
-    compressibility: +compressibility.toFixed(3),
-    
-    // === SOLUBILITY ===
-    polarSolubility: +polarSolubility.toFixed(3),
-    nonpolarSolubility: +nonpolarSolubility.toFixed(3),
-    hydrophobicity: +hydrophobicity.toFixed(3),
-    hydrophilicity: +hydrophilicity.toFixed(3),
-    
-    // === CELLULAR BEHAVIOR ===
-    signalStrength: +signalStrength.toFixed(3),
-    structuralComplexity: +structuralComplexity.toFixed(3),
-    aggregationTendency: +aggregationTendency.toFixed(3),
-    catalyticPotential: +catalyticPotential.toFixed(3),
-    electronDensity: +electronDensity.toFixed(3),
-    
-    // === MOTIFS (empty for performance) ===
-    motifs: []
-  };
+      const totalBondEnergy = this.edges.reduce((sum, [a, b, t]) => sum + Chemical.bondEnergy(this.nodes[a], this.nodes[b], t), 0);
+      const energyDensity = totalBondEnergy / Math.max(1, N);
+      
+      // Stiffness: increased by rings and junction nodes (degree >= 3)
+      const junctionCount = degrees.filter(d => d >= 3).length;
+      const stiffness = Math.min(1, (cycleRank * 0.5 + junctionCount * 0.3) / Math.max(1, N / 2));
+      
+      // Fluidity: inverse of size and polarity complexity
+      const fluidityVal = Math.max(0, 1 - (viscosity * 0.8 + stiffness * 0.2));
   
+      const result = {
+        notation0: this.generateRationalNotation(0),
+        notation1: this.generateRationalNotation(1),
+        notation2: this.generateRationalNotation(2),
+  
+        // === BIOLOGICAL CORE (Re-imagined) ===
+        size: N,
+        stiffness: +stiffness.toFixed(3),
+        fluidity: +fluidityVal.toFixed(3),
+        energyDensity: +energyDensity.toFixed(3),
+        signalPotential: +signalStrength.toFixed(3),
+        reactivity: +reactivity.toFixed(3),
+        permeability: +permeability.toFixed(3),
+        stability: +stability.toFixed(3),
+  
+        // === TOPOLOGY ===
+        cycleRank: cycleRank,
+        branchRatio: +branchRatio.toFixed(3),
+        maxDegree: maxDeg,
+        avgDegree: +(2 * E / N).toFixed(3),
+        wienerIndex: +wienerIndex.toFixed(1),
+        compactness: +avgPathLength.toFixed(3),
+        topologicalComplexity: +Math.log(wienerIndex + 1).toFixed(3),
+  
+        // === ATOMIC ===
+        avgElectronegativity: +avgEN.toFixed(3),
+        enStd: +enStd.toFixed(3),
+        avgValence: +avgValence.toFixed(3),
+        avgRadius: +avgRadius.toFixed(3),
+        avgStrain: +avgStrain.toFixed(3),
+  
+        // === POLARITY & CHARGE ===
+        polarity: +polarity.toFixed(3),
+        chargeSeparation: +chargeSeparation.toFixed(3),
+  
+        // === pH ANALOGUE ===
+        pHAnalogue: +pHAnalogue.toFixed(3),
+        donorCapacity: +donorCapacity.toFixed(3),
+        acceptorCapacity: +acceptorCapacity.toFixed(3),
+  
+        // === PHYSICAL PROPERTIES ===
+        viscosity: +viscosity.toFixed(3),
+        diffusibility: +diffusibility.toFixed(3),
+        surfaceTension: +surfaceTension.toFixed(3),
+        boilingPointAnalogue: +bpAnalogue.toFixed(3),
+        flexibility: +flexibility.toFixed(3),
+        compressibility: +compressibility.toFixed(3),
+  
+        // === SOLUBILITY ===
+        polarSolubility: +polarSolubility.toFixed(3),
+        nonpolarSolubility: +nonpolarSolubility.toFixed(3),
+        hydrophobicity: +hydrophobicity.toFixed(3),
+        hydrophilicity: +hydrophilicity.toFixed(3),
+  
+        // === CELLULAR BEHAVIOR ===
+        structuralComplexity: +structuralComplexity.toFixed(3),
+        aggregationTendency: +aggregationTendency.toFixed(3),
+        catalyticPotential: +catalyticPotential.toFixed(3),
+        electronDensity: +electronDensity.toFixed(3),
+  
+        // === MOTIFS ===
+        motifs: this.motifs.map(m => ({
+          sig: m.signature,
+          size: m.size,
+          cyclomatic: m.cyclomatic,
+          energy: m.energy
+        })),
+  
+        // === STEREOCHEMISTRY ===
+        chirality: this.nodes.map((n, idx) => ({ id: idx, p: this._getChirality(idx) }))
+          .filter(c => c.p !== 0)
+      };  
   this._cache = { valid: true, value: result };
   return result;
 }
@@ -942,7 +1135,7 @@ _emptyProps() {
     const seed = (nodeCount * 9973 + (atomCounter & 0xffff)) >>> 0;
     const rng = new RNG(seed);
 
-    nodeCount = Math.max(1, Math.min(opts.sizeLimit || 32, nodeCount));
+    nodeCount = Math.max(1, Math.min(opts.sizeLimit || 256, nodeCount));
     this.nodes = [];
     this.edges = [];
     this.topology.clear();
@@ -1118,6 +1311,102 @@ _emptyProps() {
         }
       }
     }
+  }
+
+  static fromNotation(notation) {
+    if (!notation || notation === "[X]") return new Chemical(`chem_${chemicalCounter++}`);
+    
+    const chem = new Chemical(`chem_${chemicalCounter++}`);
+    const stack = [];
+    const rings = new Map();
+    let current = null;
+    let i = 0;
+
+    while (i < notation.length) {
+      const char = notation[i];
+
+      if (char === '(') {
+        stack.push(current);
+        i++;
+      } else if (char === ')') {
+        current = stack.pop();
+        i++;
+      } else if (char === '.') {
+        current = null; // Start new component
+        i++;
+      } else if (char === '[') {
+        let j = i + 1;
+        while (notation[j] !== ']' && j < notation.length) j++;
+        const label = notation.substring(i + 1, j);
+        const nodeIdx = current.id;
+        if (rings.has(label)) {
+          const otherIdx = rings.get(label);
+          chem.addEdgeIncremental(nodeIdx, otherIdx, 0);
+          rings.delete(label);
+        } else {
+          rings.set(label, nodeIdx);
+        }
+        i = j + 1;
+      } else if (/[A-Z]/.test(char)) {
+        const symbol = notation.substring(i, i + 2);
+        const high = symbol.charCodeAt(0) - 65;
+        const low = symbol.charCodeAt(1) - 97;
+        const type = ((high << 4) | low) & 0xff;
+        
+        const newNode = {
+          atomId: atomCounter++,
+          type,
+          id: chem.nodes.length,
+          charge: 0,
+          x: 0, y: 0, z: 0
+        };
+        chem.nodes.push(newNode);
+        const prev = current;
+        current = newNode;
+        
+        if (prev !== null) {
+          chem.addEdgeIncremental(prev.id, current.id, 0);
+        }
+        i += 2;
+      } else if (char === '@') {
+        if (notation[i + 1] === '@') {
+          if (current) current.chirality = -1;
+          i += 2;
+        } else {
+          if (current) current.chirality = 1;
+          i += 1;
+        }
+      } else {
+        i++; // Skip unknown
+      }
+    }
+    
+    chem.initTopology();
+    return chem;
+  }
+
+  _getChirality(nodeIdx) {
+    const node = this.nodes[nodeIdx];
+    const neighbors = Array.from(this.topology.get(nodeIdx)?.adj || []);
+    if (neighbors.length < 3) return 0; // Need at least 3 neighbors for chirality in 3D (with 4th implicit or explicit)
+    
+    // For 4 neighbors (e.g. Carbon-like):
+    if (neighbors.length === 4) {
+      const p = neighbors.map(ni => this.nodes[ni]);
+      const v1 = { x: p[0].x - node.x, y: p[0].y - node.y, z: p[0].z - node.z };
+      const v2 = { x: p[1].x - node.x, y: p[1].y - node.y, z: p[1].z - node.z };
+      const v3 = { x: p[2].x - node.x, y: p[2].y - node.y, z: p[2].z - node.z };
+      
+      // Scalar triple product (v1 x v2) . v3
+      const cp = {
+        x: v1.y * v2.z - v1.z * v2.y,
+        y: v1.z * v2.x - v1.x * v2.z,
+        z: v1.x * v2.y - v1.y * v2.x
+      };
+      const det = cp.x * v3.x + cp.y * v3.y + cp.z * v3.z;
+      return det > 0.001 ? 1 : (det < -0.001 ? -1 : 0);
+    }
+    return 0;
   }
 
   getMeshData() {

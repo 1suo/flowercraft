@@ -1,12 +1,17 @@
 <template>
-  <div class="phylogenetic-tree">
-    <div class="lineage-carousel">
-      <div v-for="(generation, genIndex) in lineage" :key="generation.id" class="generation-card" :class="{ active: isActive(genIndex) }">
-        <div class="generation-info">
-          <span class="gen-label">Gen {{ generation.generationNum }}</span>
-        </div>
-        <button class="restore-button" @click="handleReveal(genIndex)">REVEAL</button>
-      </div>
+  <div class="phylogenetic-tree-compact px-4 py-1.5 z-50 shrink-0">
+    <div class="lineage-dots flex space-x-1.5 overflow-x-auto py-1 custom-scrollbar">
+      <button 
+        v-for="(generation, genIndex) in lineage" 
+        :key="generation.id" 
+        class="w-6 h-6 rounded-full border flex items-center justify-center transition-all duration-300 font-mono text-[9px] font-black" 
+        :class="isActive(genIndex) 
+          ? 'bg-primary-500 border-primary-500 text-dark-950 shadow-glow-green' 
+          : 'bg-white/5 border-white/10 text-gray-500 hover:border-white/30'"
+        @click="handleReveal(genIndex)"
+      >
+        {{ generation.generationNum }}
+      </button>
     </div>
   </div>
 </template>
@@ -15,51 +20,27 @@
 import { useFlowerStore } from '../../store/flowerStore.js';
 
 const props = defineProps({
-  lineage: Array,
+  lineage: Array as any,
 });
 
 const emit = defineEmits(['restore']);
 
 const flowerStore = useFlowerStore();
 
-const handleReveal = (genIndex) => {
+const handleReveal = (genIndex: number) => {
   emit('restore', genIndex);
 };
 
-const isActive = (genIndex) => {
-  if (!flowerStore.activeGenotype) return false;
+const isActive = (genIndex: number) => {
+  const activeGeno = flowerStore.activeGenotype;
+  if (!activeGeno) return false;
   const generation = props.lineage[genIndex];
   const flower = generation.flowers[generation.activeIndex];
-  return flower.genotype === flowerStore.activeGenotype;
+  return flower.genotype.toHexString() === activeGeno.toHexString();
 };
 </script>
 
 <style scoped>
-.phylogenetic-tree {
-  @apply w-full;
-}
-.tree-header {
-  @apply flex items-center justify-between mb-2;
-}
-.section-title {
-  @apply text-primary-500 font-mono font-bold text-sm;
-}
-.lineage-carousel {
-  @apply flex space-x-2 overflow-x-auto p-2;
-}
-.generation-card {
-  @apply flex-shrink-0 w-18 h-18 flex flex-col items-center justify-center p-2 rounded-xl border border-membrane;
-}
-.generation-card.active {
-  @apply border-primary-500;
-}
-.generation-info {
-  @apply flex flex-col items-center gap-1;
-}
-.gen-label {
-  @apply text-primary-500 font-mono font-bold text-sm;
-}
-.restore-button {
-  @apply mt-2 px-2 py-1 text-xs font-mono text-dark-400 hover:text-primary-500 transition-colors bg-void rounded;
-}
+.custom-scrollbar::-webkit-scrollbar { height: 2px; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); }
 </style>

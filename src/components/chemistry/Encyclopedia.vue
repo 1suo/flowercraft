@@ -67,8 +67,8 @@ const examples = ref({
 
 const getSymbol = (type) => {
   if (type === null || type === undefined) return "Xx";
-  const high = Math.floor(type / 16) % 26;
-  const low = type % 26;
+  const high = Math.floor(type / 16);
+  const low = type % 16;
   return String.fromCharCode(65 + high) + String.fromCharCode(97 + low);
 };
 

@@ -19,8 +19,7 @@ const props = defineProps({
 
 <style scoped>
 .plant-evolution {
-  @apply relative rounded-lg overflow-hidden;
-  height: 120px;
+  @apply relative rounded-lg overflow-hidden flex-1;
   background: linear-gradient(90deg, #0f0f0f 100%, #0a0a0a 0%);
 }
 
@@ -51,7 +50,7 @@ const props = defineProps({
 }
 
 .generation-points {
-  @apply absolute top-3 left-3 w-42 flex justify-between;
+  @apply absolute top-3 left-3 w-40 flex justify-between;
 }
 
 .generation-point {
@@ -64,7 +63,7 @@ const props = defineProps({
 }
 
 .generation-labels {
-  @apply absolute top-6 left-1 w-46 flex justify-between text-xs text-dark-400 font-mono;
+  @apply absolute top-6 left-1 w-44 flex justify-between text-xs text-dark-400 font-mono;
 }
 
 .generation-label {

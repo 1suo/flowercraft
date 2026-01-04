@@ -15,7 +15,7 @@
 import { computed } from 'vue'
 
 interface Props {
-  variant?: 'common' | 'rare' | 'epic' | 'legendary' | 'default'
+  variant?: 'common' | 'rare' | 'epic' | 'legendary' | 'default' | 'glass'
   size?: 'sm' | 'md' | 'lg'
   className?: string
 }
@@ -32,16 +32,17 @@ const variantClasses = computed(() => {
     rare: 'text-orange-500',
     epic: 'text-purple-500',
     legendary: 'text-pink-500',
-    default: 'text-dark-400'
+    default: 'text-gray-400',
+    glass: 'bg-white/5 border border-white/10 px-2 py-0.5 rounded-full text-white backdrop-blur-sm'
   }
   return variants[props.variant]
 })
 
 const sizeClasses = computed(() => {
   const sizes = {
-    sm: 'text-xs',
-    md: 'text-sm',
-    lg: 'text-base'
+    sm: 'text-[8px]',
+    md: 'text-[10px]',
+    lg: 'text-xs'
   }
   return sizes[props.size]
 })
@@ -49,6 +50,6 @@ const sizeClasses = computed(() => {
 
 <style scoped>
 .badge {
-  @apply font-mono font-bold uppercase tracking-wider;
+  @apply font-mono font-black uppercase tracking-widest;
 }
 </style>

@@ -7,6 +7,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 
 ### 1. Feature Modules
 - **Lab (`lab/`):** The primary gameplay view. Contains the flower simulation renderer, statistics, and evolution controls. (See `lab/NEOLIT.md`)
+  - **`LabPanel.vue`**: A compact, tabbed interface for controlling simulation parameters (Grow amount), viewing statistics (Cells, Genes), and managing environmental chemicals.
 - **Chemistry (`chemistry/`):** Encyclopedia of discovered chemicals and periodic table views.
 - **Market (`market/`):** Marketplace for buying/selling DNA and items.
 - **Social (`social/`):** Leaderboards, tasks, and referral systems.
@@ -21,7 +22,9 @@ Reusable, stateless UI components implementing the design system.
 - `IconContainer.vue`: Wrapper for consistent icon sizing/styling.
 
 ## Root Components
-- `FlowerRenderer.vue`: The Three.js wrapper component that renders the 3D flower simulation. It bridges the Vue reactivity system with the `src/flower` simulation engine and now runs the physics relaxation loop on WebGPU (`PhysicsGPU`) with the worker-based XPBD solver kept as a fallback for devices without WebGPU.
+- `FlowerRenderer.vue`: The Three.js wrapper component that renders the 3D flower simulation. It bridges the Vue reactivity system with the `src/flower` simulation engine.
+  - Integrates `LabPanel` for simulation control and statistics.
+  - Runs the physics relaxation loop on WebGPU (`PhysicsGPU`) with a worker-based XPBD solver fallback.
 - `GenotypeExplorer.vue`: Visualizer for the genetic code.
 
 ## Conventions

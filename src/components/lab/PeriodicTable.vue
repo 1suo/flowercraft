@@ -34,13 +34,13 @@ import { Chemical, ACTIVE_SCHEME } from '../../flower/chemical.js';
 export default {
   name: 'PeriodicTable',
   data() {
-    const valenceKeys = Object.keys(ACTIVE_SCHEME.valence.rarity).map(Number);
-    const valenceMin = Math.min(...valenceKeys);
-    const valenceMax = Math.max(...valenceKeys);
+    const vScheme = ACTIVE_SCHEME.valence;
+    const valenceMin = vScheme.offset || 1;
+    const valenceMax = valenceMin + Math.pow(2, vScheme.bits) - 1;
 
     return {
       grid: [], // A 2D array [valence][radiusRow]
-      valenceColumnCount: valenceKeys.length,
+      valenceColumnCount: valenceMax - valenceMin + 1,
       valenceRange: { min: valenceMin, max: valenceMax },
     };
   },
@@ -50,31 +50,44 @@ export default {
   methods: {
     generateElementGrid() {
       const vScheme = ACTIVE_SCHEME.valence;
-      const valenceKeys = Object.keys(vScheme.rarity).map(Number);
-      const valenceMin = Math.min(...valenceKeys);
+      const eScheme = ACTIVE_SCHEME.en;
+      const rScheme = ACTIVE_SCHEME.radius;
 
-      const grid = Array.from({ length: valenceKeys.length }, () => Array.from({ length: 4 }, () => []));
-      const radiusToRow = { 1: 0, 1.75: 1, 2.5: 2, 3.25: 3 }; // This is still a bit hardcoded, but radius schemes are simple for now
+      const valenceMin = this.valenceRange.min;
+      const valenceMax = this.valenceRange.max;
+      
+      const maxEN = eScheme.mask / eScheme.multiplier;
+      const maxRad = (rScheme.mask * rScheme.multiplier) + rScheme.offset;
 
-      for (let type = 0; type <= 255; type++) {
+      const grid = Array.from({ length: valenceMax - valenceMin + 1 }, () => Array.from({ length: 4 }, () => []));
+      
+      // Radius rows mapping (dynamically built from bit possibilities)
+      const radiusToRow = {};
+      for (let i = 0; i <= rScheme.mask; i++) {
+        const rad = (i * rScheme.multiplier) + rScheme.offset;
+        radiusToRow[rad] = i;
+      }
+
+      for (let i = 0; i <= 255; i++) {
+        const type = i & 0xff;
         const valence = Chemical.extractValence(type);
         const en = Chemical.extractEN(type);
         const radius = Chemical.extractRadius(type);
 
-        const high = Math.floor(type / 16) % 26;
-        const low = type % 26;
+        const high = (type >> 4) & 0x0f;
+        const low = type & 0x0f;
         const symbol = String.fromCharCode(65 + high) + String.fromCharCode(97 + low);
 
-        const rNorm = Math.min(1, en / 4);
-        const gNorm = Math.min(1, (valence - vScheme.offset) / (Math.pow(2, vScheme.bits) - 1));
-        const bNorm = Math.min(1, (radius - 1) / 2.25);
+        const rNorm = en / maxEN;
+        const gNorm = (valence - vScheme.offset) / vScheme.mask;
+        const bNorm = (radius - rScheme.offset) / (maxRad - rScheme.offset);
 
-        const r = Math.floor(rNorm * 255);
-        const g = Math.floor(gNorm * 255);
-        const b = Math.floor(bNorm * 255);
+        const r = Math.max(0, Math.min(255, Math.round(rNorm * 255)));
+        const g = Math.max(0, Math.min(255, Math.round(gNorm * 255)));
+        const b = Math.max(0, Math.min(255, Math.round(bNorm * 255)));
 
         const color = `rgb(${r}, ${g}, ${b})`;
-        const hoverColor = `rgb(${Math.floor(r * 0.8)}, ${Math.floor(g * 0.8)}, ${Math.floor(b * 0.8)})`;
+        const hoverColor = `rgb(${Math.round(r * 0.8)}, ${Math.round(g * 0.8)}, ${Math.round(b * 0.8)})`;
         
         const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
         const textColor = luminance > 0.5 ? '#000000' : '#FFFFFF';
@@ -118,8 +131,9 @@ export default {
 .main-cell {
   border: 1px solid #2d3748;
   border-radius: 3px;
-  min-height: 100px; /* Adjusted height */
+  min-height: 40px; /* Reduced from 100px to allow tighter grid */
   padding: 2px;
+  background: rgba(255, 255, 255, 0.03); /* Subtle highlight to ensure visibility */
 }
 
 .sub-grid {

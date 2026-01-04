@@ -15,22 +15,23 @@
 import { computed } from 'vue'
 
 interface Props {
-  variant?: 'default' | 'bordered' | 'glow'
+  variant?: 'default' | 'bordered' | 'glow' | 'glass'
   padding?: 'none' | 'sm' | 'md' | 'lg'
   className?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  variant: 'default',
+  variant: 'glass', // Set default to glass
   padding: 'md',
   className: ''
 })
 
 const variantClasses = computed(() => {
   const variants = {
-    default: 'bg-dark-850',
-    bordered: 'bg-dark-850 border border-membrane',
-    glow: 'bg-gradient-to-br from-dark-850 to-dark-900 border border-membrane backdrop-blur-sm'
+    default: 'bg-substrate',
+    bordered: 'bg-substrate border border-membrane',
+    glow: 'bg-gradient-to-br from-substrate to-dark-900 border border-membrane backdrop-blur-sm',
+    glass: 'bg-glass-bg border border-glass-border backdrop-blur-glass shadow-glass'
   }
   return variants[props.variant]
 })
@@ -48,6 +49,6 @@ const paddingClasses = computed(() => {
 
 <style scoped>
 .card {
-  @apply rounded-lg;
+  @apply rounded-organic transition-all duration-300;
 }
 </style>

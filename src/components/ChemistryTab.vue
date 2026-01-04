@@ -1,12 +1,12 @@
 <template>
   <div class="chemistry-tab">
     <AppHeader icon="🧪" title="Chemistry" />
-    <div class="p-2">
+    <div class="p-3 bg-glass-bg border-b border-glass-border backdrop-blur-glass shrink-0">
       <CategoryTabs :tabs="tabs" v-model:activeTab="activeTab" />
     </div>
-    <div class="flex-1 overflow-y-auto p-2">
+    <div class="flex-1 overflow-y-auto p-3 relative">
       <div v-if="activeTab === 'renderer'" class="h-full">
-        <Card class="h-full">
+        <Card class="h-full border-glass-border bg-glass-bg backdrop-blur-md">
           <ChemicalRenderer />
         </Card>
       </div>
