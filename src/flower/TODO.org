@@ -1,8 +1,174 @@
 * Simulation Engine Tasks
 
-** TODO Re-imagine genotype and chemistry roles
+** WAITING Re-imagine genotype and chemistry roles
    There are two distinct actors in cell that dictate it's behavior. 
    1. Genotype. It needs to encode [something] so that we can get reproducible behavior across generations. Previously it encoded hypergraph actions directly, which probably is ok. Now it "tries to encode" chemistry, which is more indirect, probably less reproducible. Anyway, matter to explore and discuss.
    2. Chemistry. It's agentic itself and can result in emergent behavior. What we need to define is where and how we can put it into play nicely with genotype. In current system, it can be added to environment or to cell directly. Probably need to define some "optimal/universal" chemical context so that genotype can rely on it to produce desired behavior. But it can limit the possible behaviors that can be achieved. Also, we don
-   The question is how to separate these two concerns in a way that is both flexible and powerful, so that we can establish an evolutionary system, utilizing 
+   The question is how to separate these two concerns in a way that is both flexible and powerful, so that we can establish an evolutionary system, utilizing
+
+*** Agent Notes
+    [2026-01-04] Analysis of genotype-chemistry architecture
+    
+    CURRENT STATE ANALYSIS:
+    
+    1. Genotype System (genotype.js + genevm.js):
+       - Genes encode DNA-like sequences (A/T/C/G opcodes)
+       - GeneVM interprets opcodes to manipulate registers (R, X, F, P, L)
+       - Can trigger hypergraph modifications directly (GG opcode)
+       - PROBLEM: Currently unused (cell.executeGene() commented out)
+       - Original design: Direct structural control via hypergraph rewriting
+    
+    2. Chemistry System (chemical.js + ChemVM.js):
+       - Graph-based emergent molecules with procedural properties
+       - ChemVM interprets genes to synthesize/manipulate chemicals
+       - Properties: stiffness, fluidity, energy, signalPotential, reactivity, permeability, stability
+       - PROBLEM: ChemVM.run() is commented out, not actively interpreting genes
+       - Current behavior: Chemistry drives division through aggregate properties
+    
+    3. Cell Behavior (cell.js):
+       - Division triggered by chemical aggregate properties (totalAmount, avgReactivity)
+       - Chemistry is absorbed, signaled between cells
+       - Genotype passively exists but doesn't actively guide behavior
+    
+    IDENTIFIED ISSUES:
+    
+    A. Role Confusion:
+       - Genotype is supposed to ensure reproducibility but doesn't actively control
+       - Chemistry is emergent/agentic but currently IS the primary control mechanism
+       - Two VMs (GeneVM, ChemVM) exist but both are disabled
+    
+    B. Reproducibility Problem:
+       - Chemistry uses Math.random() for reactions (non-deterministic from genotype alone)
+       - Environmental chemicals are random (ext_chem_0..15 in flower.js)
+       - Cell division based on emergent aggregates, not genotype-specified patterns
+    
+    C. Evolution Problem:
+       - No clear selection pressure on genotype since it doesn't control behavior
+       - Cannot evolve meaningful traits if genotype is passive
+       - Mutation/crossover exists but selects for what?
+    
+    ARCHITECTURAL PROPOSALS:
+    
+    === OPTION A: Genotype as Chemical Recipe (Metabolic Network) ===
+    
+    Genotype → ChemVM → Chemical Context → Emergent Behavior → Structural Changes
+    
+    - Genotype encodes chemical synthesis programs (keep ChemVM, remove GeneVM)
+    - ChemVM actively runs each update to maintain metabolic network
+    - Chemistry accumulates deterministically from genotype + environment
+    - Division/structure emerges from chemical properties hitting thresholds
+    - Selection pressure: Genotypes that produce stable/favorable chemistry survive
+    
+    Pros:
+    + Clean separation: Genes → Chemistry → Structure
+    + Emergent complexity from chemical interactions
+    + Realistic biological metaphor (genes encode enzymes/metabolism)
+    
+    Cons:
+    - Less direct control over morphology
+    - Harder to evolve specific structural forms
+    - May need large genotypes for complex behaviors
+    
+    === OPTION B: Genotype as Development Program (Evo-Devo) ===
+    
+    Genotype → GeneVM → Structural Rules + Chemical Modulation
+    
+    - Genotype encodes developmental logic (keep GeneVM, simplify/remove ChemVM)
+    - GeneVM directly controls hypergraph modifications with conditional logic
+    - Chemistry acts as signaling/context (like morphogens) influencing gene expression
+    - Division/structure follows genotype-specified patterns modulated by chemistry
+    - Selection pressure: Genotypes that produce fit structures survive
+    
+    Pros:
+    + Direct morphological control
+    + Reproducible developmental patterns
+    + Easier to evolve specific forms
+    
+    Cons:
+    - Less emergent, more deterministic
+    - Chemistry becomes secondary/decorative
+    - May feel less "alive"
+    
+    === OPTION C: Dual Control (Hybrid) ===
+    
+    Genotype → [GeneVM: Structure] + [ChemVM: Metabolism] → Integrated Behavior
+    
+    - Genotype contains two types of genes: structural (GeneVM) and metabolic (ChemVM)
+    - Structural genes: Conditional rules for division/growth (IF chemistry X THEN structure Y)
+    - Metabolic genes: Chemical synthesis maintaining cellular state
+    - Chemistry provides context/signals, genotype interprets and responds
+    - Selection pressure: Integrated fitness (both metabolism and morphology)
+    
+    Pros:
+    + Flexible: Both direct and emergent control
+    + Rich evolutionary space
+    + Biologically plausible (genes do both)
+    
+    Cons:
+    - Complex to implement and tune
+    - Two VMs to maintain
+    - Risk of confusion/coupling
+    
+    === OPTION D: Chemistry as Universal Substrate (Current Direction) ===
+    
+    Environment → Chemistry ← Genotype (seed/modulate) → Emergent Structure
+    
+    - Define universal chemical basis (standard molecules present in all cells)
+    - Genotype subtly modulates chemical context (enzyme-like roles)
+    - Chemistry fully autonomous, drives all behavior emergently
+    - Structure is pure emergent consequence of chemical dynamics
+    - Selection pressure: Chemical ecologies that produce viable structures
+    
+    Pros:
+    + Maximally emergent
+    + Chemistry as first-class actor
+    + Novel/interesting simulation dynamics
+    
+    Cons:
+    - Genotype role very indirect
+    - Hard to predict/control outcomes
+    - May not evolve complex forms
+    - Reproducibility challenging
+    
+    RECOMMENDATION:
+    
+    After analysis, I recommend OPTION B with chemical signaling (Genotype as Development Program):
+    
+    Rationale:
+    1. Evolutionary systems need selection pressure on genotype
+    2. Reproducible morphology requires genotype → structure pathway
+    3. Chemistry can still be emergent but serves as context/signals (like morphogens, hormones)
+    4. Simpler to implement and tune than hybrid approaches
+    5. Aligns with evo-devo biology: genes control when/where/how to grow
+    
+    Implementation sketch:
+    - Reactivate GeneVM as primary control mechanism
+    - Genes trigger structural changes based on:
+      * Cell-local chemical properties (aggregate descriptor)
+      * Positional information (neighbor signals)
+      * Developmental timing (age, gene index)
+    - Chemistry accumulates through:
+      * Environmental absorption
+      * Emergent reactions within cell
+      * Neighbor signaling
+    - Chemical properties used as READ-ONLY context for gene decisions
+    - Example gene logic: "IF avgReactivity > 0.5 AND age > 10 THEN divide radially"
+    
+    This preserves chemical emergence while ensuring genotype controls development.
+    
+    Next steps:
+    1. Decide on architectural direction (Options A/B/C/D or alternative)
+    2. Refactor code to implement chosen separation
+    3. Update NEOLIT.md documenting the architectural decision
+    4. Test evolutionary dynamics with new architecture
+    
+    Files analyzed:
+    - src/flower/genotype.js (Gene/Genotype classes)
+    - src/flower/genevm.js (GeneVM execution engine)
+    - src/flower/chemical.js (Chemical graph system)
+    - src/flower/ChemVM.js (Chemical synthesis VM)
+    - src/flower/cell.js (Cell behavior, currently chemistry-driven)
+    - src/flower/flower.js (Flower orchestration)
+    
+    Awaiting architectural decision before implementation. 
 
