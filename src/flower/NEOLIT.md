@@ -65,60 +65,37 @@ This directory contains the core domain logic for the Flowercraft simulation. It
 - **Encoding Issue:** Cannot parse Gene.sequence STRING.
 
 ### 5. Cell (`cell.js`)
-**Role:** Integration Layer.
+**Role:** Integration Layer / Vertex in Hypergraph.
 
-#### Current State
-- Lives on Hypergraph vertex (id).
-- Contains: genotype, activeGeneIndex, chemicalContext (Map), metrics, epigenetics, environment.
-- **Chemical Context:** Map<id, {chemical, amount}> (5 random at init).
-- **Current Flow:** Chemistry aggregates → thresholds → modifyGraph.
-- **Problem:** Genotype passive, VMs disabled, no reproducibility.
+**State:**
+- `id` - Vertex ID in hypergraph
+- `genotype` - Reference to Genotype (immutable)
+- `activeGeneIndex` - Current developmental stage
+- `chemicalContext: Map<id, {chemical, amount}>` - Local chemical pool (initialized with 5 random chemicals)
+- `metrics: {age, size, organ, growthStage}` - Cell state tracking
+- `epigenetics: {chromatinState, methylation, pH}` - Modifiable markers
+- `environment: {light, temperature}` - External conditions
+- `position: {x, y, z}` - Spatial location
+- `modifyGraph` - Callback to Flower for structural changes
 
-#### Proposed Interface (Complete)
+**Key Methods:**
+- `_computeAggregateChemicalProperties()` - Extracts 8 properties from chemical descriptors, averages them (cached)
+- `getColor()` - RGB from chemical aggregates
+- `absorbChemicals(external, rate)` - Filtered by permeability from descriptor
+- `signalNeighbors(neighbors)` - Transfers chemicals based on diffusibility
+- `update()` - Main tick: ages, creates ChemVM (but doesn't run it), checks division threshold
+- `divide(newId)` - Splits chemistry 50/50, increments activeGeneIndex, returns daughter
+- `shouldDivide()` - Threshold check on totalAmount > 1.5 && avgReactivity 0.4-0.7
 
-**Properties (Read/Write):**
-- `id: number` - Vertex ID in hypergraph
-- `genotype: Genotype` - Immutable genetic blueprint
-- `activeGeneIndex: number` - Developmental stage (which gene is active)
-- `chemicalContext: Map<id, {chemical: Chemical, amount: number}>` - Local chemical pool
-- `metrics: {age, size, organ, growthStage}` - Cell state
-- `epigenetics: {chromatinState, methylation, pH}` - Modifiable state
-- `environment: {light, temperature}` - External context
-- `position: {x, y, z}` - Spatial location (for physics)
+**Current Flow:**
+- Chemistry accumulates via absorption/signaling (emergent, no genotype control)
+- Aggregates computed from descriptors
+- Division triggered when thresholds crossed
+- modifyGraph called with action derived from aggregates (not from genes)
 
-**Chemical Interface:**
-- `getAggregateDescriptor(): BigUint64` - 8 properties packed (size, stiffness, fluidity, energy, signal, reactivity, permeability, stability)
-- `getChemicalProperty(propertyName: string): number` - Extract single aggregate property
-- `absorbChemicals(external: Map, rate: number): void` - Filtered by permeability
-- `secreteChemical(chemical: Chemical, amount: number): void` - Release to neighbors
-- `signalNeighbors(neighbors: Cell[]): void` - Transfer diffusible chemicals
-
-**Genetic Interface:**
-- `executeGene(): void` - Run VM on activeGene
-- `advanceGene(): void` - Increment activeGeneIndex (on division)
-- `getGeneExpression(): object` - Current VM register state or effects
-
-**Structural Interface:**
-- `requestDivision(pattern: string): void` - Trigger hypergraph modification
-- `requestApoptosis(): void` - Mark for removal
-- `modifyGraph(action: {type, args}): void` - Callback to Flower
-
-**Physical Interface (for physics simulation):**
-- `getMass(): number` - From chemical aggregate (size * density)
-- `getStiffness(): number` - From chemical aggregate
-- `getCharge(): number` - For repulsion forces
-- `getColor(): [r, g, b, a]` - Visual representation from chemistry
-
-**Lifecycle:**
-- `update(): void` - Main tick (execute gene, update chemistry, check division)
-- `divide(newId: number): Cell` - Create daughter cell (split chemistry, advance gene)
-- `apoptosis(): void` - Cell death
-
-**Constraints:**
-- Cell doesn't know about Flower or Hypergraph internals
-- Chemistry is local (only via absorption/signaling)
-- Structural changes via callback only
-- Genotype is immutable (mutations happen at Flower level)
+**VMs (Currently Unused):**
+- ChemVM created at line 220, gene loaded at line 224, but vm.run() commented out at line 225
+- executeGene() exists but never called
 
 ### 5. Hypergraph (`hypergraph.js`)
 **Role:** Pure Structural Algebra.
@@ -159,39 +136,20 @@ This directory contains the core domain logic for the Flowercraft simulation. It
   - **Barnes-Hut:** Octree nodes sum the values of all contained particles (including linked-list leaves for co-located points) to calculate center-of-mass repulsion correctly.
 
 ## Data Flow
-1. **Initialization:** `Flower` created with `Genotype`. Root `Cell` initialized.
+1. **Initialization:** `Flower` created with `Genotype`. Root `Cell` initialized with random chemicals.
 2. **Tick:** `Flower.grow()` is called (typically by UI loop).
 3. **Logic:**
-   - Cells absorb external chemicals.
-   - Cells execute genes (VM) → modify chemistry or structure.
-   - Chemistry accumulates → aggregate properties computed.
-   - Thresholds trigger `modifyGraph` → hypergraph rewrite.
-   - `Flower` updates `Hypergraph` and spawns new `Cells`.
+   - Phase 1: All cells absorb from externalChemicals (filtered by permeability)
+   - Phase 2: Staggered 1/3 batch update:
+     * signalNeighbors() - transfer diffusible chemicals
+     * update() - age++, compute aggregates, check shouldDivide()
+     * If shouldDivide(): modifyGraph() → hypergraph.applyProceduralRule()
+     * Flower creates daughter cells via divide(), adds to cells array
 4. **Rendering:** `getGraphData()` exports topology for the renderer.
 
-## Key Findings
-
-### Encoding Mismatch (Critical)
-- **GeneVM** expects STRING: `"AATCGGTA..."` (2-char opcodes).
-- **ChemVM** expects ARRAY: `[0b000, 5, 1, 128, ...]` (binary + params).
-- **Gene.sequence** is STRING → ChemVM cannot parse.
-- **Both VMs disabled** → genotype is decorative, no execution.
-
-### Current System State
-- **Chemistry:** Autonomous, emergent, but random (not genotype-seeded).
-- **Genotype:** Passive decoration, never executed.
-- **Division:** Triggered by chemistry aggregates, not genes.
-- **Reactions:** Use `Math.random()` → non-deterministic.
-
-### Immediate Fixes Required
-1. **Translator:** Gene STRING → ChemVM ARRAY or vice versa.
-2. **Activate VMs:** Uncomment vm execution in cell.update().
-3. **Deterministic reactions:** Seed RNG from genotype hash + cellId + age.
-4. **Chemical substrate:** Define 3-5 universal base molecules.
-
 ## Architecture Notes
-- **Emergence:** Properties from low-level interactions + graph topology.
-- **Modularity:** Systems know minimal about each other (Cell as integration point).
-- **Deterministic:** RNG for reproducibility (but not fully implemented yet).
-- **Performance:** Batching in grow(), cached descriptors, flyweight registry.
-- **Digital-native:** Byte-encoded atoms, parametric hypergraph, DNA opcodes.
+- **Emergence:** Properties emerge from graph topology + byte-encoded atom types.
+- **Modularity:** Hypergraph (pure structure), Chemical (self-contained), Cell (integration point).
+- **Performance:** Batching in grow() (1/3 cells per frame), cached descriptors, ChemicalRegistry flyweight.
+- **Digital-native:** Byte-encoded atoms, 10-char parametric hypergraph rules, DNA-like gene sequences.
+- **Current Limitation:** Genotype not executed (VMs disabled), chemistry seeded randomly not from genes.
