@@ -26,7 +26,7 @@ export class PhysicsGPUOctree {
         chargeDistanceMax: f32,
         theta2: f32,
         distanceMin2: f32,
-        pad0: u32,
+        gravity: f32,
         pad1: u32,
       }
 
@@ -51,6 +51,7 @@ export class PhysicsGPUOctree {
       @group(0) @binding(5) var<uniform> params: Params;
       @group(0) @binding(6) var<storage, read> fixedPositions: array<vec4f>;
       @group(0) @binding(7) var<storage, read> octreeNodes: array<OctreeNode>;
+      @group(0) @binding(8) var<storage, read> physicalProps: array<vec2f>; // x: mass, y: stiffness
 
       @compute @workgroup_size(64)
       fn applyChargeOctree(@builtin(global_invocation_id) id: vec3u) {
@@ -167,6 +168,9 @@ export class PhysicsGPUOctree {
         if (i >= params.nodeCount) { return; }
         
         let fixed = fixedPositions[i];
+        let phys = physicalProps[i];
+        let mass = phys.x;
+        let stiffness = phys.y;
         
         // Check if node has fixed position (w component = 1.0 means fixed)
         if (fixed.w > 0.5) {
@@ -176,7 +180,12 @@ export class PhysicsGPUOctree {
         } else {
           // Normal integration
           var vel = velocities[i];
-          vel *= params.velocityDecay;
+          
+          // Apply gravity force scaled by mass and alpha (energy)
+          vel.y += params.gravity * mass * params.alpha;
+          
+          // Apply global decay AND local stiffness (damping/inertia)
+          vel *= (params.velocityDecay * (1.0 - stiffness));
           
           // Clamp velocity to prevent explosion
           let maxVel = 50.0; 
@@ -206,6 +215,7 @@ export class PhysicsGPUOctree {
         { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
         { binding: 6, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 7, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 8, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
       ],
     });
 
@@ -298,6 +308,20 @@ export class PhysicsGPUOctree {
     new Float32Array(this.velocityBuffer.getMappedRange()).set(velocities);
     this.velocityBuffer.unmap();
 
+    const physicalProps = new Float32Array(nodes.length * 2);
+    for (let i = 0; i < nodes.length; i++) {
+      physicalProps[i * 2] = nodes[i].mass || 1.0;
+      physicalProps[i * 2 + 1] = nodes[i].stiffness || 0.0;
+    }
+
+    this.physicalPropsBuffer = this.device.createBuffer({
+      size: physicalProps.byteLength,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      mappedAtCreation: true,
+    });
+    new Float32Array(this.physicalPropsBuffer.getMappedRange()).set(physicalProps);
+    this.physicalPropsBuffer.unmap();
+
     // Prepare node-based links
     const nodeLinkOffsets = new Uint32Array(this.nodeCount);
     let currentOffset = 0;
@@ -364,13 +388,13 @@ export class PhysicsGPUOctree {
     paramsU32[1] = this.edgeCount;
     paramsF32[2] = this.alpha;
     paramsF32[3] = 0.6;  // velocityDecay
-    paramsF32[4] = 0.5;  // linkStrength
+    paramsF32[4] = 1.0;  // linkStrength
     paramsF32[5] = 10;   // linkDistance
     paramsF32[6] = -10;  // chargeStrength
     paramsF32[7] = 20;   // chargeDistanceMax
     paramsF32[8] = 0.81; // theta2
     paramsF32[9] = 1.0;  // distanceMin2
-    paramsU32[10] = 0;   // pad0
+    paramsF32[10] = 0.005; // gravity
     paramsU32[11] = 0;   // pad1
 
     this.paramsBuffer = this.device.createBuffer({
@@ -556,6 +580,7 @@ export class PhysicsGPUOctree {
         { binding: 5, resource: { buffer: this.paramsBuffer } },
         { binding: 6, resource: { buffer: this.fixedPositionBuffer } },
         { binding: 7, resource: { buffer: this.octreeBuffer } },
+        { binding: 8, resource: { buffer: this.physicalPropsBuffer } },
       ],
     });
   }

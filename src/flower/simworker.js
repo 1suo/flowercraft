@@ -25,8 +25,7 @@ self.onmessage = (event) => {
           "gravity",
           d3
             .forceY()
-            .strength(0)
-            // .strength(d => 0.0005 - 0.0005 * Math.min(1.5, d.size))
+            .strength((d) => (d.mass || 1.0) * 0.001)
             .y(1000)
         )
         .force(
@@ -35,7 +34,7 @@ self.onmessage = (event) => {
             .forceLink(data.links)
             .id((d) => d.id)
             .distance(10) // Short distance for tissue cohesion
-            .strength(0.5) // Moderate elasticity
+            .strength(1.0) // Maximum priority for edge length
         )
         // .force(
         //   "center",
@@ -45,10 +44,21 @@ self.onmessage = (event) => {
         .alphaDecay(0.015) // Gradual cooling for smooth relaxation
         .alphaMin(0.001) // Default threshold for "end"
         .on("tick", () => {
+          // Apply stiffness-based damping (Inertia/Anchorness)
+          const nodes = simulation.nodes();
+          for (let i = 0; i < nodes.length; i++) {
+            const n = nodes[i];
+            if (n.stiffness > 0) {
+              const damping = 1.0 - n.stiffness;
+              n.vx *= damping;
+              n.vy *= damping;
+              n.vz *= damping;
+            }
+          }
+
           self.postMessage({
             type: "tick",
-            nodes: simulation
-              .nodes()
+            nodes: nodes
               .map((n) => ({ id: n.id, x: n.x, y: n.y, z: n.z })),
           });
         })

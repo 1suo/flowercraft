@@ -42,7 +42,17 @@ export class Flower {
   }
 
   getGraphData() {
-    return this.graph.toGraphData();
+    const data = this.graph.toGraphData();
+    data.nodes.forEach((node) => {
+      const cell = this.cells.find((c) => c.id === node.id);
+      if (cell) {
+        const phys = cell.getPhysicalBody();
+        node.mass = phys.mass;
+        node.stiffness = phys.stiffness;
+        node.radius = phys.radius;
+      }
+    });
+    return data;
   }
 
   modifyGraph(data) {
