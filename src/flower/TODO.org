@@ -798,6 +798,7 @@
     - activeGeneIndex
     - chemicalContext
     - age
+    - position
     - mass
     - stiffness
     - fluidity
@@ -813,4 +814,5 @@
     - signal(neighbors)
     - requestStructuralChange(match, action)
     - createDaughter(newId)
+    - divide(newId)
     - getColor() 
