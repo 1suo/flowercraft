@@ -653,6 +653,43 @@
     Yeah everything is so obvious. Zero insight but good that you finally understood the codebase deeply. Document important findings in NEOLIT.md.
     Let's start with exaustive, necessary but sufficient interface for Cell: list all the properties and actions it will have, so that systems can interact with it cleanly.
 
+*** Agent Response v1
+    [2026-01-04] Cell interface - properties and methods
+    
+    **Properties:**
+    - id
+    - genotype
+    - activeGeneIndex
+    - chemicalContext (Map)
+    - age
+    - size
+    - position {x, y, z}
+    - epigenetics (object with modifiable state)
+    
+    **Methods:**
+    - getChemicals() → Map
+    - addChemical(chemical, amount)
+    - removeChemical(id, amount)
+    - getAggregateProperties() → {size, stiffness, fluidity, energy, signal, reactivity, permeability, stability}
+    - getActiveGene() → Gene
+    - readEpigenetic(index) → number
+    - writeEpigenetic(index, value)
+    - requestStructuralChange(match, action)
+    - createDaughter(newId) → Cell
+    - getPosition() → {x, y, z}
+    - setPosition(x, y, z)
+    - getColor() → [r, g, b, a]
+    - tick()
+    - absorb(externalChemicals)
+    - signal(neighbors)
+
+*** User Notes
+    [2026-01-04] Cell interface - feedback on v1
+    
+    (feedback on each property and method with questions)
+ 
+    Verdict: Awful. You didn't pay attention to that I asked for necessary and sufficient interface. You just listed everything that Cell has, without thinking about what is actually needed for systems to interact with it cleanly. Please rethink and produce a better version.
+
 *** Agent Response v2
     [2026-01-04] Rethinking necessary and sufficient interface
     
