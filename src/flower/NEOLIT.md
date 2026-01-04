@@ -43,59 +43,51 @@ This directory contains the core domain logic for the Flowercraft simulation. It
   - Generated via templates (accumulate, branch, loop, toggle, evaluate).
   - **Encoding Issue:** STRING format incompatible with ChemVM (expects ARRAY).
 
-### 4. Virtual Machines
-**Role:** Gene Interpreters.
-
-#### GeneVM (`genevm.js`)
+### 4. Virtual Machine: GeneVM (`genevm.js`)
+**Role:** The Unified Interpreter.
 - **Registers:** R (float 0-1), X (int), F (bool), P (counter), L (loop depth).
 - **Input:** Gene.sequence STRING.
-- **Opcodes:** AA/AT/AG/AC (registers), TT (compare), CC/CA/CT/CG (control flow).
-- **Actions:** 
-  - GC: Read epigenetics
-  - GG: Trigger hypergraph modification (structural control)
-  - GA: Modify epigenetics
-- **Status:** Currently UNUSED (cell.executeGene() commented out).
-
-#### ChemVM (`ChemVM.js`)
-- **Registers:** C/T (chemical IDs), P (counter), F (flag), S/A (stats).
-- **Input:** Opcode ARRAY (binary enum + parameters).
-- **Opcodes:** SELECT, BOND, BREAK, SYNTHESIZE, CLONE, CONSUME, TRANSFER.
-- **Actions:** Direct manipulation of chemicalContext Map.
-- **Status:** Currently UNUSED (vm.run() commented out).
-- **Encoding Issue:** Cannot parse Gene.sequence STRING.
+- **Capabilities:**
+  - **Sensing (TODO):** Planned opcode to read Bio-State Descriptor bytes into registers.
+  - **Metabolism (TODO):** Planned opcodes for chemistry manipulation (Bond/Break/Synth).
+  - **Morphogenesis:** Triggers hypergraph structural changes (`GG`).
+  - **Control Flow:** Jumps, conditional execution based on flag `F`.
 
 ### 5. Cell (`cell.js`)
 **Role:** Integration Layer / Vertex in Hypergraph.
 
-**State:**
-- `id` - Vertex ID in hypergraph
-- `genotype` - Reference to Genotype (immutable)
-- `activeGeneIndex` - Current developmental stage
-- `chemicalContext: Map<id, {chemical, amount}>` - Local chemical pool (initialized with 5 random chemicals)
-- `metrics: {age, size, organ, growthStage}` - Cell state tracking
-- `epigenetics: {chromatinState, methylation, pH}` - Modifiable markers
-- `environment: {light, temperature}` - External conditions
-- `position: {x, y, z}` - Spatial location
-- `modifyGraph` - Callback to Flower for structural changes
+**State (Source of Truth):**
+- `id` - Vertex ID in hypergraph.
+- `genotype` - Immutable blueprint (BitStream source).
+- `activeGeneIndex` - Developmental pointer.
+- `chemicalContext` - Analog RAM (Map of `{chemical, amount}`).
+- `age` - Tick counter (used for apoptotic/temporal logic).
 
-**Key Methods:**
-- `_computeAggregateChemicalProperties()` - Extracts 8 properties from chemical descriptors, averages them (cached)
-- `getColor()` - RGB from chemical aggregates
-- `absorbChemicals(external, rate)` - Filtered by permeability from descriptor
-- `signalNeighbors(neighbors)` - Transfers chemicals based on diffusibility
-- `update()` - Main tick: ages, creates ChemVM (but doesn't run it), checks division threshold
-- `divide(newId)` - Splits chemistry 50/50, increments activeGeneIndex, returns daughter
-- `shouldDivide()` - Threshold check on totalAmount > 1.5 && avgReactivity 0.4-0.7
+**Bio-State Descriptor (64-bit Register):**
+*Synchronized every tick. Decouples complex chemistry from Physics/Renderer.*
+- `Byte 0: Stiffness` -> Physics spring constants.
+- `Byte 1: Fluidity` -> Physics damping/viscosity.
+- `Byte 2: Reactivity` -> Gating: if 0, skip `react()` to save CPU.
+- `Byte 3: Energy` -> Threshold for `requestStructuralChange`.
+- `Byte 4: Signal` -> Scaling factor for diffusion radius.
+- `Byte 5: Permeability` -> Gating for environmental absorption.
+- `Byte 6: Visual` -> Encoded color for 3D rendering.
+- `Byte 7: Mass` -> Total chemical weight for physics inertia.
 
-**Current Flow:**
+**Core Methods:**
+- `tick()` - Orchestrates the Metabolic Loop (staggered 1/3 execution).
+- `absorb(env)` - Environment -> Context (gated by `Permeability`).
+- `signal(neighbors)` - Handshake: `this.Signal` * `neighbor.Permeability`.
+- `executeGeneVM()` - Executes current Gene logic.
+- `react()` - Internal emergent reactions (gated by `Reactivity`). Deterministic hash-based.
+- `requestStructuralChange(code)` - Triggers hypergraph rewriting via Flower.
+- `divide(newId)` - Partition state 50/50; expensive topological operation.
+
+**Current Flow (Legacy):**
 - Chemistry accumulates via absorption/signaling (emergent, no genotype control)
 - Aggregates computed from descriptors
 - Division triggered when thresholds crossed
 - modifyGraph called with action derived from aggregates (not from genes)
-
-**VMs (Currently Unused):**
-- ChemVM created at line 220, gene loaded at line 224, but vm.run() commented out at line 225
-- executeGene() exists but never called
 
 ### 5. Hypergraph (`hypergraph.js`)
 **Role:** Pure Structural Algebra.
@@ -105,6 +97,35 @@ This directory contains the core domain logic for the Flowercraft simulation. It
   - Action: "ABCDEF" (6-bit flags: add vertices, connect, remove, subdivide, stitch).
 - `applyProceduralRule({id, match, action})` → `{added: [], removed: []}`.
 - **Independence:** No knowledge of cells/chemistry/genes.
+
+## System Roles & Integration (Unified Architecture)
+
+The simulation employs a single-VM model (GeneVM) for all cellular logic, integrated with a purely deterministic chemical substrate.
+
+### 1. Genotype: The Unified Controller (GeneVM)
+- **Role:** Central logic engine for metabolism and development.
+- **Mechanism:** Executes 2-char opcodes from the Genotype string.
+- **Sensing (TODO):** Planned opcode to read the 8-byte **Bio-State Descriptor** into registers.
+- **Acting:** Requests hypergraph structural changes (`GG`) and performs chemistry manipulation (planned opcodes).
+
+### 2. Chemistry: The Deterministic Substrate
+- **Role:** Metabolic and physical state memory.
+- **Mechanism:** `chemicalContext` + 64-bit **Bio-State Descriptor**.
+- **Determinism:** Reactions are derived purely from topological states. Transition probabilities are calculated by hashing molecular notations (no RNG/seeds).
+- **Descriptor:** 8-byte high-speed "Register" for Physics/Renderer and GeneVM sensing.
+
+### 3. Cell: The Gated Integration Layer
+- **Role:** Orchestrator of the Metabolic Loop.
+- **Handshake Signaling:** Transfer amount = `sender.Signal` (Byte 4) * `receiver.Permeability` (Byte 5).
+- **Absorption:** Gated by `Permeability` (Byte 5).
+- **Loop:** Absorb -> Signal -> Execute GeneVM -> Deterministic React -> Update Descriptor.
+
+## Data Flow (The Metabolic Loop)
+1. **Absorption:** External chemicals enter, filtered by `Permeability`.
+2. **Signaling:** Handshake-based transfer to neighbors (broadcast strength vs. receptivity).
+3. **Execution (GeneVM):** Genotype logic processes the 8-byte descriptor and modifies chemistry or topology.
+4. **Deterministic Reaction:** Background reactions occur using deterministic topological hashes.
+5. **Descriptor Sync:** 64-bit Descriptor is recomputed to sync physical and metabolic state.
 
 ## Physics Subsystem
 
@@ -136,16 +157,16 @@ This directory contains the core domain logic for the Flowercraft simulation. It
   - **Barnes-Hut:** Octree nodes sum the values of all contained particles (including linked-list leaves for co-located points) to calculate center-of-mass repulsion correctly.
 
 ## Data Flow
-1. **Initialization:** `Flower` created with `Genotype`. Root `Cell` initialized with random chemicals.
-2. **Tick:** `Flower.grow()` is called (typically by UI loop).
-3. **Logic:**
-   - Phase 1: All cells absorb from externalChemicals (filtered by permeability)
-   - Phase 2: Staggered 1/3 batch update:
-     * signalNeighbors() - transfer diffusible chemicals
-     * update() - age++, compute aggregates, check shouldDivide()
-     * If shouldDivide(): modifyGraph() → hypergraph.applyProceduralRule()
-     * Flower creates daughter cells via divide(), adds to cells array
-4. **Rendering:** `getGraphData()` exports topology for the renderer.
+1. **Initialization:** `Flower` created with `Genotype`. Root `Cell` initialized with a "Universal Substrate" (minimal primitive chemicals).
+2. **Tick:** `Flower.grow()` triggers `Cell.tick()` for a staggered batch of cells.
+3. **The Metabolic Loop:**
+   - **Phase 1 (Absorption):** Cell absorbs from `externalChemicals`, gated by `Descriptor[Permeability]`.
+   - **Phase 2 (Signaling):** Handshake-based transfer gated by `sender.Signal` and `receiver.Permeability`.
+   - **Phase 3 (Execution):** GeneVM executes Genotype logic (sensing descriptor + modifying chemistry/topology).
+   - **Phase 4 (Reaction):** Deterministic background reactions (skipped if `Reactivity` is 0).
+   - **Phase 5 (Update):** 64-bit Descriptor is recomputed from the new state.
+4. **Topology Update:** Hypergraph rules applied if triggered by GeneVM.
+5. **Rendering:** Three.js and Physics Worker sync with updated topology and Descriptors.
 
 ## Architecture Notes
 - **Emergence:** Properties emerge from graph topology + byte-encoded atom types.

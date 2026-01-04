@@ -1,10 +1,33 @@
 * Simulation Engine Tasks
 
-** WAITING Re-imagine genotype and chemistry roles
-   There are two distinct actors in cell that dictate it's behavior. 
-   1. Genotype. It needs to encode [something] so that we can get reproducible behavior across generations. Previously it encoded hypergraph actions directly, which probably is ok. Now it "tries to encode" chemistry, which is more indirect, probably less reproducible. Anyway, matter to explore and discuss.
-   2. Chemistry. It's agentic itself and can result in emergent behavior. What we need to define is where and how we can put it into play nicely with genotype. In current system, it can be added to environment or to cell directly. Probably need to define some "optimal/universal" chemical context so that genotype can rely on it to produce desired behavior. But it can limit the possible behaviors that can be achieved. Also, we don
-   The question is how to separate these two concerns in a way that is both flexible and powerful, so that we can establish an evolutionary system, utilizing
+** DONE Re-imagine genotype and chemistry roles
+   CLOSED: [2026-01-04 Вс 23:45]
+   - Unified "Digital-Native" architecture implemented.
+   - GeneVM is now the sole controller, sensing the 8-byte Bio-State Descriptor and manipulating chemistry.
+   - Chemistry is a deterministic substrate using topological hashes for reactions (no RNG).
+   - Cell acts as a gated orchestrator (Handshake signaling, gated absorption).
+
+*** Agent Notes [2026-01-04] Implementation Finalized
+    
+    1. **Unified GeneVM (genevm.js):**
+       - **GC (Sensing):** Now consumes the next 2 characters as an argument to read a specific byte (0-7) from the Descriptor.
+       - **GA (Metabolism):** Now consumes the next 2 characters to trigger chemistry actions (Bond, Break, Synth, React).
+       - **GG (Morphogenesis):** Remains the structural action trigger.
+       - **GT (Restore):** Re-implemented register zeroing.
+    
+    2. **Deterministic Chemistry (chemical.js):**
+       - **Hash-Based willTransition:** Replaced `Math.random()` with a deterministic hash of molecular notations and indices.
+       - **Notation Caching:** Implemented `_notationCache` in `Chemical` to optimize performance of deterministic checks.
+    
+    3. **Gated Integration (cell.js):**
+       - **64-bit Descriptor:** Implemented as a property, synchronized via `updateDescriptor()`.
+       - **Handshake Signaling:** `signalNeighbors` now gates transfer by `sender.Signal * receiver.Permeability`.
+       - **Metabolic Loop:** Refined `tick()`: Absorb -> Signal -> Execute GeneVM -> Deterministic React -> Update Descriptor.
+       - **Substrate Initialization:** Root cell now starts with a "Universal Substrate" (Alpha, Beta, Gamma primitives).
+
+    4. **Cleanup:**
+       - Removed obsolete `ChemVM.js`.
+       - Updated `config.js` to include `GC` in generated DNA sequences.
 
 *** Agent Notes
     [2026-01-04] Analysis of genotype-chemistry architecture
@@ -816,3 +839,132 @@
     - createDaughter(newId)
     - divide(newId)
     - getColor() 
+
+*** Cell Interface Proposal
+    [2026-01-04] Proposed Interface:
+    
+    * Properties
+      - id: vertex ID
+      - genotype: Genotype (immutable)
+      - activeGeneIndex: expression pointer
+      - chemicalContext: Map<notation, {chemical, amount}>
+      - metrics: {age, size, mass, stiffness}
+      - epigenetics: Map<key, value>
+      - environment: {light, temperature, position}
+    
+    * Computed (Derived)
+      - descriptor: BigUint64 (8x8-bit properties)
+      - physicalProperties: {mass, charge, stiffness, fluidity}
+      - metabolicRate: number
+    
+    * Internal Actions
+      - executeMetabolism(): Runs ChemVM
+      - executeDevelopment(): Runs GeneVM
+      - reactInternal(): Context reactions
+    
+    * External Actions
+      - absorb(chemicals, rate): Environment -> Cell
+      - secrete(targetId, chemicals, amount): Cell -> Neighbor/Env
+      - sense(): Environment/Neighbor -> Epigenetics
+    
+    * Structural Actions
+      - triggerAction(actionCode): Callback to Flower/Hypergraph
+
+*** Agent Proposal: Final Cell Interface (Legacy v1)
+    [2026-01-04] Refined "Digital-Native" Interface Specification
+    
+    Based on deep analysis of system encodings, I propose a connection strategy that respects the digital nature of the components (Bytes, Bits, Graph Topology).
+    
+    **1. Core State (Source of Truth)**
+    - `id`: string (Vertex ID)
+    - `genotype`: Genotype (Immutable Blueprint)
+    - `chemicalContext`: Map<notation, {chem, amount}> (Metabolic State)
+    - `rngState`: Uint32 (Deterministic Seed)
+    
+    **2. The "Plug": Bio-State Descriptor (BigUint64)**
+    Instead of ad-hoc property getters, the Cell exposes a single 64-bit integer representing its aggregate chemical state. This decouples the Cell from Physics/Renderer logic.
+    - Byte 0: Stiffness (Spring Constant)
+    - Byte 1: Fluidity (Viscosity/Damping)
+    - Byte 2: Reactivity (Reaction Probabilities)
+    - Byte 3: Energy (Growth Potential)
+    - Byte 4: Signal (Diffusion Rate)
+    - Byte 5: Permeability (Absorption Rate)
+    - Byte 6-7: Visual Signature (Color)
+    
+    **3. The "Bridge": Genotype-to-Chemistry**
+    - **Problem:** Genotype is String ("AAT..."), ChemVM needs Binary Opcodes.
+    - **Solution:** Treat Genotype as a **BitStream**.
+      - `A=00, T=01, C=10, G=11`.
+      - ChemVM consumes 3-bit opcodes directly from this stream.
+      - No "translation table" needed; it is a direct digital mapping.
+    
+    **4. Lifecycle (The Loop)**
+    - `tick()`:
+      1. **Absorb**: Gated by Descriptor Byte 5.
+      2. **Metabolize**: Run ChemVM fed by Genotype BitStream.
+      3. **React**: Run deterministic reactions (seeded RNG).
+      4. **Update**: Recompute Descriptor.
+    - `getPhysicalBody()`: Returns `{ mass, stiffness, radius }` for Physics Worker.
+    
+    **5. Implementation Plan**
+    1. Implement `Genotype.asBitStream()` iterator.
+    2. Refactor `ChemVM` to consume BitStream.
+    3. Refactor `Cell` to use Descriptor and Seeded RNG.
+
+*** User Notes
+    [2026-01-04 Вс 21:22] Final interface decision.
+    
+    **1. Core State **
+    - `id`: string (Vertex ID)
+    - `genotype`: Genotype (Immutable Blueprint)
+    - `chemicalContext`: Map<notation, {chem, amount}> (Metabolic State)
+    
+    **2. Bio-State Descriptor (BigUint64)**
+    Instead of ad-hoc property getters, the Cell exposes a single 64-bit integer representing its aggregate chemical state. This decouples the Cell from Physics/Renderer logic.
+    Re-computated if chemicalContext changes (absorption, reaction, division).
+    - Byte 0: Stiffness (Spring Constant)
+    - Byte 1: Fluidity (Viscosity/Damping)
+    - Byte 2: Reactivity (Reaction Probabilities)
+    - Byte 3: Energy (Growth Potential)
+    - Byte 4: Signal (Diffusion Rate)
+    - Byte 5: Permeability (Absorption Rate)
+    - Byte 6: Visual Signature (Color)
+    - Byte 7: Mass (Total Chemicals mass)
+    
+    **4. Lifecycle **
+    - `tick()`:
+      1. **Absorb**: Gated by Descriptor Byte 5.
+      2. **React**: Run reactions. Can be skipped if reactivity (Byte 2) is 0
+      3. **Update**: Recompute Descriptor.
+    - `getPhysicalBody()`: Returns `{ mass, stiffness, radius }` for Physics Worker.
+    - `requestStructuralChange(actionCode)`: Callback to Flower/Hypergraph. Probably is triggered by Byte 3 (Energy) crossing threshold, or encoded in Genotype. 
+
+*** Agent Response [2026-01-04] Cell Interface & Unified Role Distribution
+
+    **1. Core State (Source of Truth)**
+    - `id` (string): Vertex ID.
+    - `genotype` (Genotype): Immutable blueprint.
+    - `chemicalContext` (Map): The metabolic "Heap" (RAM).
+    - `descriptor` (BigUint64): The 8-byte "Register" (Hardware Interface).
+
+    **2. Bio-State Descriptor Utility**
+    - `Byte 0: Stiffness` (Physics): Maps to spring constants.
+    - `Byte 1: Fluidity` (Physics): Maps to velocity damping/viscosity.
+    - `Byte 2: Reactivity` (Cell): Gates the `react()` step. If 0, background reactions are skipped.
+    - `Byte 3: Energy` (GeneVM): Fuel/Threshold for structural/metabolic actions.
+    - `Byte 4: Signal` (Cell): Outbound broadcast strength.
+    - `Byte 5: Permeability` (Cell): Inbound receptivity. Gates `absorb()` and incoming signals.
+    - `Byte 6: Visual` (Renderer): Visual state encoding.
+    - `Byte 7: Mass` (Physics): Total chemical weight.
+
+    **3. Unified GeneVM (The Controller)**
+    - **Sensing (TODO):** New opcode to load Descriptor bytes into VM registers.
+    - **Metabolism (TODO):** New opcodes for chemistry manipulation (Bond/Break/Synth).
+    - **Structural:** `GG` opcode already requests hypergraph modifications from the VM.
+
+    **4. Methods (The Pipeline)**
+    - `tick()`: Orchestrator. Staggered 1/3 execution.
+    - `absorb(env)`: Gated by `this.Permeability`.
+    - `signal(neighbors)`: Handshake: `this.Signal` * `neighbor.Permeability`.
+    - `react()`: Purely deterministic. Uses topological hashes of molecules (no RNG/seeds).
+    - `updateDescriptor()`: Recompute 8-byte register from chemicalContext.
