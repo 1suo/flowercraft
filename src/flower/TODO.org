@@ -268,12 +268,13 @@
     - This comprehensive multi-layer safety approach ensures the simulation remains bounded even during high-energy "grow" events.
 
 *** Agent Notes
-    [2026-01-04] Restored Simple Genotype Tree & Corrected Lab UI
-    Files changed: PhylogeneticTree.vue, LabPanel.vue, PhytoLab.vue, App.vue, BottomNavigation.vue, FlowerRenderer.vue, UI components
+    [2026-01-04] Final Deconstructed Lab UI & Global Design Tokens
+    Files changed: LabPanel.vue, PhylogeneticTree.vue, PhytoLab.vue, BottomNavigation.vue, App.vue, FlowerRenderer.vue, UI primitives
     Notes:
-    - Restored `PhylogeneticTree` to simple circled numbers with a clear active genotype indicator (primary green background + shadow).
-    - Re-implemented deconstructed `LabPanel` layout: Physics status line pill at the top, followed by a separate horizontal SYM stats panel (box) below it.
+    - Redesigned `LabPanel` with a deconstructed layout: Physics status line at the very top (pill), followed by a separate horizontal SYM stats panel (box).
     - Sim Stats (SYM) correctly includes Cells, Age/Growth (grouped), Expression, and Temperature.
-    - Refined Environment panel with high-readability chemical tags (brighter text, integer amounts, wider truncated notations, no dots).
-    - Fixed global application height to `100dvh` and ensured design consistency using glassmorphism tokens.
-    - Corrected git history by properly splitting functional changes and documentation into separate clean commits.
+    - Restored `PhylogeneticTree` to simple circled numbers with a clear active genotype indicator using hex-string identity check.
+    - Improved environment panel with brighter chemical tags, integer amounts, and readable truncated notations (removed dots and "Inject" labels).
+    - Fixed application height to exactly `100dvh` and properly integrated the fixed navbar with flex flow to prevent unwanted scrolling.
+    - Uniformly applied `glass` design tokens across all components and UI primitives (Card, Button, Badge).
+    - Properly split code and documentation into separate clean commits.
