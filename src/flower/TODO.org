@@ -647,3 +647,8 @@
     4. Define substrate
     
     This makes genotype functional while preserving emergence.
+    
+*** User Notes
+    [2026-01-04 Вс]
+    Yeah everything is so obvious. Zero insight but good that you finally understood the codebase deeply. Document important findings in NEOLIT.md.
+    Let's start with exaustive, necessary but sufficient interface for Cell: list all the properties and actions it will have, so that systems can interact with it cleanly. 
