@@ -653,8 +653,39 @@
     Yeah everything is so obvious. Zero insight but good that you finally understood the codebase deeply. Document important findings in NEOLIT.md.
     Let's start with exaustive, necessary but sufficient interface for Cell: list all the properties and actions it will have, so that systems can interact with it cleanly.
 
-*** Agent Response
-    [2026-01-04] Cell interface - properties and methods
+*** Agent Response v2
+    [2026-01-04] Rethinking necessary and sufficient interface
+    
+    **Properties (state that other systems need to read):**
+    - id - hypergraph vertex identifier
+    - genotype - for VM execution
+    - activeGeneIndex - which gene to execute
+    - chemicalContext - for chemistry operations
+    - age - for time-dependent behavior
+    
+    **Derived properties (computed from chemistry):**
+    - mass - from total chemical amount
+    - stiffness - for physics springs
+    - fluidity - opposite of viscosity
+    - energyDensity - metabolic state
+    - signalPotential - for neighbor communication
+    - reactivity - for chemical reactions
+    - permeability - for absorption filtering
+    - stability - for apoptosis decisions
+    
+    **Methods (minimal actions needed):**
+    - tick() - main update cycle
+    - getColor() - visual output
+    - createDaughter(newId) → Cell - division
+    
+    Questions:
+    - Should position be in Cell or only in physics system?
+    - Should epigenetics exist at all or is it unnecessary?
+    - How should VMs access chemistry - direct chemicalContext or through methods?
+    - Should structural changes go through Cell or directly to hypergraph? 
+
+*** User Notes
+    [2026-01-04] Cell interface - feedback
     
     **Properties:**
     - id
@@ -662,23 +693,26 @@
     - activeGeneIndex
     - chemicalContext (Map)
     - age
-    - size
-    - position {x, y, z}
-    - epigenetics (object with modifiable state)
+    - size - where do you get it from? Why mass is not included?
+    - position {x, y, z} - is it needed to be stored here?
+    - epigenetics (object with modifiable state) - What's that? 
     
     **Methods:**
-    - getChemicals() → Map
-    - addChemical(chemical, amount)
-    - removeChemical(id, amount)
-    - getAggregateProperties() → {size, stiffness, fluidity, energy, signal, reactivity, permeability, stability}
-    - getActiveGene() → Gene
-    - readEpigenetic(index) → number
-    - writeEpigenetic(index, value)
-    - requestStructuralChange(match, action)
-    - createDaughter(newId) → Cell
-    - getPosition() → {x, y, z}
-    - setPosition(x, y, z)
+    - getChemicals() → Map - how is it different from chemicalContext property?
+    - addChemical(chemical, amount) - just what? 
+    - removeChemical(id, amount) - just what?
+    - getAggregateProperties() → {size, stiffness, fluidity, energy, signal, reactivity, permeability, stability} - all these should be written separately because used independently
+    - getActiveGene() → Gene - how is it different from genotype + activeGeneIndex properties? Why is that important here? 
+    - readEpigenetic(index) → number - what is epigenetic here?
+    - writeEpigenetic(index, value) - what is epigenetic here?
+    - requestStructuralChange(match, action) 
+    - createDaughter(newId) → Cell - doesn't it belong to structural change? 
+    - getPosition() → {x, y, z} - is it needed to be stored here?
+    - setPosition(x, y, z) - is it needed to be stored here?
     - getColor() → [r, g, b, a]
     - tick()
-    - absorb(externalChemicals)
-    - signal(neighbors) 
+    - absorb(externalChemicals) - needs to use permeability property
+    - signal(neighbors) - needs to use diffusibility property
+
+    Verdict: Awful. You didn't pay attention to that I asked for necessary and sufficient interface. You just listed everything that Cell has, without thinking about what is actually needed for systems to interact with it cleanly. Please rethink and produce a better version.
+
