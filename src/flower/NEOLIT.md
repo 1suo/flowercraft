@@ -136,7 +136,8 @@ The simulation employs a single-VM model (GeneVM) for all cellular logic, integr
 - **Forces:**
   - **Charge (Many-Body):** Repulsion with max distance (Barnes-Hut approximation).
   - **Link:** Spring forces maintaining edge lengths.
-  - **Gravity:** Optional vertical force (currently 0).
+  - **Gravity:** Scaled by `mass * 0.001` (downward pull on Y-axis).
+  - **Inertia/Anchorness:** Custom tick logic applies damping based on `stiffness` (high stiffness = lower mobility).
 
 ### GPU Simulation (`physicsGPU_octree.js`)
 **Role:** High-Performance Structural Simulation.
@@ -147,6 +148,8 @@ The simulation employs a single-VM model (GeneVM) for all cellular logic, integr
 - **Logic:**
   - Replicates `d3-force-3d` logic and parameters for parity.
   - **Kernels:** `applyChargeOctree` (Repulsion), `applyLinks` (Springs), `integrate` (Velocity/Position update).
+  - **Mass Integration:** Gravity force in the `integrate` kernel is scaled by per-node `mass`.
+  - **Stiffness Integration:** Local damping in `integrate` kernel uses `stiffness` to simulate "anchorness" or inertia.
 - **Key Implementation Details:**
   - `rebuildOctree` recreates the `octreeBuffer` every tick to match the new particle positions.
   - `createBindGroup` must be called immediately after `rebuildOctree` to bind the new buffer to the compute pipeline.
