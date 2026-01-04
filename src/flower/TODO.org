@@ -654,59 +654,31 @@
     Let's start with exaustive, necessary but sufficient interface for Cell: list all the properties and actions it will have, so that systems can interact with it cleanly.
 
 *** Agent Response
-    [2026-01-04] Designing Cell interface from first principles
+    [2026-01-04] Cell interface - properties and methods
     
-    Cell's role: Vertex in hypergraph that integrates genotype, chemistry, and structure.
+    **Properties:**
+    - id
+    - genotype
+    - activeGeneIndex
+    - chemicalContext (Map)
+    - age
+    - size
+    - position {x, y, z}
+    - epigenetics (object with modifiable state)
     
-    === CELL INTERFACE ===
-    
-    **Identity & State (read-only from outside):**
-    - `id: number` - Vertex identifier
-    - `age: number` - Ticks since creation
-    - `size: number` - Physical magnitude
-    
-    **Internal State (cell manages, systems read):**
-    - `genotype: Genotype` - Genetic blueprint (immutable reference)
-    - `activeGeneIndex: number` - Current developmental stage
-    - `chemicalContext: Map<chemId, {chemical, amount}>` - Local chemistry
-    - `position: {x, y, z}` - Spatial coordinates
-    
-    **Chemistry Interface (for chemical system):**
-    - `getChemicals(): Map<chemId, {chemical, amount}>` - Read current chemistry
-    - `addChemical(chemical, amount): void` - Add/merge chemical
-    - `removeChemical(chemId, amount): void` - Consume chemical
-    - `getAggregateProperties(): {size, stiffness, fluidity, energy, signal, reactivity, permeability, stability}` - Cached aggregate from all chemicals
-    
-    **Genetic Interface (for genotype/VM execution):**
-    - `getActiveGene(): Gene` - Current gene to execute
-    - `readEpigenetics(index): number` - Read epigenetic state
-    - `writeEpigenetics(index, value): void` - Modify epigenetic state
-    
-    **Structural Interface (for hypergraph modifications):**
-    - `requestStructuralChange(match, action): void` - Queue hypergraph operation
-    - `onDivisionRequested(): boolean` - Check if division is needed
-    - `createDaughter(newId): Cell` - Split and create daughter cell
-    - `markForDeath(): void` - Signal apoptosis
-    
-    **Physical Interface (for physics simulation):**
-    - `getPosition(): {x, y, z}` - Current location
-    - `setPosition(x, y, z): void` - Update location
-    - `getPhysicalProperties(): {mass, stiffness, charge}` - From chemistry aggregates
-    
-    **Visual Interface (for rendering):**
-    - `getColor(): [r, g, b, a]` - From chemistry aggregates
-    
-    **Lifecycle (orchestrated by Flower):**
-    - `tick(): void` - Main update: execute gene, update chemistry, check conditions
-    - `absorb(externalChemicals): void` - Take from environment
-    - `signal(neighbors): void` - Transfer to neighbors
-    
-    === DESIGN PRINCIPLES ===
-    
-    1. **Separation:** Cell doesn't execute VMs itself - it provides interfaces for VM to read/write
-    2. **No overlap:** Chemistry operations distinct from genetic operations distinct from structural
-    3. **Role clarity:** Cell is container + coordinator, not actor
-    4. **Minimal coupling:** Systems interact with Cell via their specific interface only
-    5. **Data flow:** External systems call Cell methods, Cell doesn't call into systems (except via callbacks)
-    
-    Is this direction correct? 
+    **Methods:**
+    - getChemicals() → Map
+    - addChemical(chemical, amount)
+    - removeChemical(id, amount)
+    - getAggregateProperties() → {size, stiffness, fluidity, energy, signal, reactivity, permeability, stability}
+    - getActiveGene() → Gene
+    - readEpigenetic(index) → number
+    - writeEpigenetic(index, value)
+    - requestStructuralChange(match, action)
+    - createDaughter(newId) → Cell
+    - getPosition() → {x, y, z}
+    - setPosition(x, y, z)
+    - getColor() → [r, g, b, a]
+    - tick()
+    - absorb(externalChemicals)
+    - signal(neighbors) 
