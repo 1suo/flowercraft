@@ -496,3 +496,48 @@
     - Hypergraph pattern indexing (high effort, moderate gain)
     - Object pooling for chemicals (high effort, moderate gain)
     - Smarter reaction pair scoring (changes heuristic slightly)
+
+*** WASM/WebGPU Potential Analysis
+    [2026-01-05] Evaluated porting heavy processes to WASM or WebGPU:
+    
+    VERDICT: NOT WORTH IT (keep CPU optimizations)
+    
+    WEBGPU CHEMISTRY - NO (unless 1000+ cells):
+    - Current: 0.099ms per reaction, 100-400 cells typical
+    - Graph rewriting isn't parallelizable (dynamic structure)
+    - Small molecules (5-20 atoms) = overhead dominates transfer cost
+    - CPU-GPU transfer > 0.099ms savings
+    - ChemicalRegistry needs CPU-side rebuild after readback
+    - Only viable if: 1000+ cells + 60fps target + all CPU opts exhausted
+    - Effort: 1-2 weeks, Gain: 2-5x (but not needed yet)
+    
+    WASM - NO:
+    - JS BigInt faster than WASM emulation (no native BigInt in WASM)
+    - V8 JIT already near-native for float math
+    - Map/Set need JS runtime (can't port)
+    - No meaningful gains for current workload
+    
+    HYPERGRAPH ON GPU - NO:
+    - Pattern matching has heavy branching (kills SIMD)
+    - Sparse results (1-2 matches per 100 vertices)
+    - Graph mutation still needs CPU
+    - Already fast (0.089ms per rule)
+    
+    PHYSICS WEBGPU - ALREADY DONE ✅:
+    - physicsGPU_octree.js uses WebGPU compute shaders
+    - Massively parallel (every particle independent)
+    - Pure math, large data (100-1000 particles)
+    - This IS the right use of WebGPU
+    - O(n²) forces dominate over O(n) chemistry anyway
+    
+    ACTUAL BOTTLENECK:
+    - Exponential cell growth (1 → 4 → 16 → 64...)
+    - O(n²) neighbor signaling with many cells
+    - Not chemistry speed (already optimized to 0.099ms)
+    
+    BETTER ALTERNATIVES:
+    1. Cap max cells at 500
+    2. Stagger updates more aggressively
+    3. Profile in Chrome DevTools (real frame times)
+    4. Hypergraph pattern indexing (if rule matching becomes hot)
+
