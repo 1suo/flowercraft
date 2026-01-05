@@ -25,13 +25,37 @@ self.onmessage = async (event) => {
 
     case "inject":
       if (!flower) return;
-      for (let i = 0; i < data.count; i++) {
-        const chem = new Chemical(`injected_${Date.now()}_${i}`);
-        chem.generateRandom(2 + Math.floor(Math.random() * 6));
+      const target = data.target || 'env';
+      const amount = data.amount || 1.0;
+      
+      const injectTo = (chem, amt) => {
         const registered = ChemicalRegistry.register(chem);
-        const existing = flower.externalChemicals.get(registered.id);
-        if (existing) existing.amount += data.amount;
-        else flower.externalChemicals.set(registered.id, { chemical: registered, amount: data.amount });
+        if (target === 'env') {
+          const existing = flower.externalChemicals.get(registered.id);
+          if (existing) existing.amount += amt;
+          else flower.externalChemicals.set(registered.id, { chemical: registered, amount: amt });
+        } else if (target === 'root') {
+          const root = flower.cells[0];
+          if (root) {
+            const existing = root.chemicalContext.get(registered.id);
+            if (existing) existing.amount += amt;
+            else root.chemicalContext.set(registered.id, { chemical: registered, amount: amt });
+            root.updateDescriptor();
+          }
+        }
+      };
+
+      if (data.chemId) {
+        // Specific chemical (must find it first in registry or external)
+        const chem = ChemicalRegistry.get(data.chemId) || (flower.externalChemicals.get(data.chemId)?.chemical);
+        if (chem) injectTo(chem, amount);
+      } else {
+        // Random chemicals
+        for (let i = 0; i < (data.count || 1); i++) {
+          const chem = new Chemical(`injected_${Date.now()}_${i}`);
+          chem.generateRandom(2 + Math.floor(Math.random() * 6));
+          injectTo(chem, amount);
+        }
       }
       sendUpdate();
       break;
@@ -60,7 +84,10 @@ function sendUpdate() {
     id,
     {
       notation: item.chemical.generateRationalNotation(0),
-      amount: item.amount
+      amount: item.amount,
+      chemical: item.chemical, // Still send chemical object if possible, or notation for reconstruction
+      id: id,
+      name: item.chemical.name
     }
   ]);
 
@@ -74,6 +101,7 @@ function sendUpdate() {
       externalChems,
       stats: {
         age: flower.age,
+        cellCount: flower.cells.length,
         population: flower.cells.length,
         maxNodes: flower.graph.MAX_VERTICES,
         geneProgress: flower.genotype.genes.length > 0 ? (maxGeneIdx / flower.genotype.genes.length * 100).toFixed(1) : 0

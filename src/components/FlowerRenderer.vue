@@ -44,29 +44,38 @@ const props = defineProps({
 const emit = defineEmits(["select"]);
 
 const rendererContainer = ref(null);
-const flower = ref(props.flower);
+const flower = ref({
+  externalChemicals: new Map(),
+  cells: [],
+  cellsById: new Map(),
+  age: 0,
+  genotype: props.flower?.genotype || null
+});
 const graphData = ref(null);
 const stopped = ref(false);
 const worker = ref(null);
+const bioWorker = ref(null);
+const isGrowing = ref(false);
 const physicsBackend = ref(null);
 const gpuDebugInfo = ref({ octreeNodes: 0, tickCount: 0, alpha: 1.0, posSum: 0, linkCheck: null, velMag: 0 });
 const gpuError = ref(null);
 
 // Stats for LabPanel
 const chemicalsList = computed(() => {
-  if (!flower.value) return [];
-  // Filter out 0 amount chemicals here for UI
+  if (!flower.value || !flower.value.externalChemicals) return [];
   return Array.from(flower.value.externalChemicals.values())
     .filter(item => item.amount > 0.01)
     .map(item => {
-      const props = item.chemical.deriveMolecularProperties();
+      // If we don't have the full chemical object (it's coming from worker as notation)
+      // we might need to reconstruct it or just use the data we have.
+      // In bioWorker.js I added more fields to externalChems.
       return {
-        id: item.chemical.id,
-        name: item.chemical.name,
-        notation: props.notation1 || props.notation0,
+        id: item.id,
+        name: item.name,
+        notation: item.notation,
         amount: item.amount,
         chemical: item.chemical,
-        props: props
+        props: item.chemical ? item.chemical.deriveMolecularProperties() : {}
       };
     });
 });
@@ -82,7 +91,8 @@ const flowerStats = computed(() => {
   return {
     cellCount: flower.value.cells.length,
     age: flower.value.age,
-    geneExecPercent: Math.min(100, Math.round((avgIndex / totalGenes) * 100))
+    geneExecPercent: Math.min(100, Math.round((avgIndex / totalGenes) * 100)),
+    isGrowing: isGrowing.value
   };
 });
 
@@ -103,74 +113,119 @@ let scene, camera, controls, renderer, mesh, graph;
 let THROTTLE = 0;
 
 function handleGrow(amount) {
-  for (let i = 0; i < amount; i++) {
-    grow();
-  }
+  if (!bioWorker.value) return;
+  isGrowing.value = true;
+  bioWorker.value.postMessage({
+    type: "grow",
+    data: { steps: amount }
+  });
 }
 
 function handleAddRandomChem(count, target) {
-  if (!flower.value) return;
-  
-  for (let i = 0; i < count; i++) {
-    const chem = new Chemical(`rnd_${Date.now()}_${Math.random().toString(36).substr(2, 5)}_${i}`);
-    chem.generateRandom(Math.floor(Math.random() * 5) + 2);
-    const registered = ChemicalRegistry.register(chem);
-    
-    if (target === 'env') {
-      const existing = flower.value.externalChemicals.get(registered.id);
-      if (existing) {
-        existing.amount += 1.0;
-      } else {
-        flower.value.externalChemicals.set(registered.id, {
-          chemical: registered,
-          amount: 1.0
-        });
-      }
-    } else if (target === 'root') {
-      const root = flower.value.cells[0];
-      if (root) {
-        const existing = root.chemicalContext.get(registered.id);
-        if (existing) {
-          existing.amount += 1.0;
-        } else {
-          root.chemicalContext.set(registered.id, {
-            chemical: registered,
-            amount: 1.0
-          });
-        }
-        root.metrics.size += 0.0001;
-      }
-    }
-  }
-  
-  flower.value = Object.assign(Object.create(Object.getPrototypeOf(flower.value)), flower.value);
+  if (!bioWorker.value) return;
+  bioWorker.value.postMessage({
+    type: "inject",
+    data: { count, amount: 1.0, target }
+  });
 }
 
 function handleAddChem(chemId, amount, target) {
-  if (!flower.value) return;
-  
-  if (target === 'env') {
-    const chem = flower.value.externalChemicals.get(chemId);
-    if (chem) {
-      chem.amount += amount;
-    }
-  } else if (target === 'root') {
-    const root = flower.value.cells[0];
-    if (root) {
-      const existing = root.chemicalContext.get(chemId);
-      if (existing) {
-        existing.amount += amount;
+  if (!bioWorker.value) return;
+  bioWorker.value.postMessage({
+    type: "inject",
+    data: { chemId, amount, target }
+  });
+}
+
+function updateGraphFromWorker(newGraphData) {
+  if (graphData.value && graphData.value.nodes) {
+    const oldNodeMap = new Map(graphData.value.nodes.map(n => [n.id, n]));
+    
+    newGraphData.nodes.forEach(newNode => {
+      const oldNode = oldNodeMap.get(newNode.id);
+      if (oldNode) {
+        newNode.x = oldNode.x;
+        newNode.y = oldNode.y;
+        newNode.z = oldNode.z;
+        newNode.vx = oldNode.vx;
+        newNode.vy = oldNode.vy;
+        newNode.vz = oldNode.vz;
+        newNode.fx = oldNode.fx;
+        newNode.fy = oldNode.fy;
+        newNode.fz = oldNode.fz;
       } else {
-        const envChem = flower.value.externalChemicals.get(chemId);
-        if (envChem) {
-            root.chemicalContext.set(chemId, { chemical: envChem.chemical, amount: amount });
+        const connectedLink = newGraphData.links.find(l => l.source === newNode.id || l.target === newNode.id);
+        if (connectedLink) {
+          const neighborId = connectedLink.source === newNode.id ? connectedLink.target : connectedLink.source;
+          const neighbor = oldNodeMap.get(neighborId);
+          if (neighbor) {
+            const angle1 = Math.random() * Math.PI * 2;
+            const angle2 = Math.random() * Math.PI;
+            const r = 2.0 + Math.random() * 3.0;
+            newNode.x = neighbor.x + r * Math.sin(angle2) * Math.cos(angle1);
+            newNode.y = neighbor.y + r * Math.sin(angle2) * Math.sin(angle1);
+            newNode.z = neighbor.z + r * Math.cos(angle2);
+          } else {
+             newNode.x = (Math.random() - 0.5) * 10;
+             newNode.y = (Math.random() - 0.5) * 10;
+             newNode.z = (Math.random() - 0.5) * 10;
+          }
+        } else {
+           newNode.x = (Math.random() - 0.5) * 10;
+           newNode.y = (Math.random() - 0.5) * 10;
+           newNode.z = (Math.random() - 0.5) * 10;
         }
       }
-      root.metrics.size += amount * 0.0001;
-    }
+    });
   }
   
-  flower.value = Object.assign(Object.create(Object.getPrototypeOf(flower.value)), flower.value);
+  graphData.value = newGraphData;
+  updateMesh();
+  
+  if (physicsGPU && physicsBackend.value === 'GPU') {
+    const gpuNodes = graphData.value.nodes.map((n, i) => ({
+      x: n.x || 0,
+      y: n.y || 0,
+      z: n.z || 0,
+      vx: n.vx || 0,
+      vy: n.vy || 0,
+      vz: n.vz || 0,
+      fx: n.fx,
+      fy: n.fy,
+      fz: n.fz,
+      index: i
+    }));
+    
+    const gpuLinks = graphData.value.links.map(l => ({
+      source: graphData.value.nodes.findIndex(n => n.id === l.source),
+      target: graphData.value.nodes.findIndex(n => n.id === l.target)
+    }));
+    
+    physicsGPU.init(gpuNodes, gpuLinks);
+    physicsGPU.alpha = Math.max(physicsGPU.alpha, 0.5);
+  }
+  
+  if (worker.value) {
+    worker.value.postMessage({
+      type: "update",
+      data: {
+        nodes: graphData.value.nodes.map((n) => ({
+          id: n.id,
+          x: n.x,
+          y: n.y,
+          z: n.z,
+          fx: n.fx,
+          fy: n.fy,
+          fz: n.fz,
+          size: flower.value.cellsById.get(n.id)?.size || 1,
+        })),
+        links: graphData.value.links.map((l) => ({
+          source: l.source,
+          target: l.target,
+        })),
+      },
+    });
+  }
 }
 
 function handleToggleRun() {
@@ -185,6 +240,7 @@ function handleReset() {
    if (physicsGPU) {
       physicsGPU.alpha = 1.0;
    }
+   initBioWorker();
    restartSimulation();
 }
 
@@ -408,6 +464,8 @@ onMounted(async () => {
   pointLight.position.set(-50, -50, 50);
   scene.add(pointLight);
 
+  initBioWorker();
+
   if (!gpuOk) {
     initWorker();
   } else {
@@ -422,6 +480,9 @@ onUnmounted(() => {
   if (worker.value) {
     worker.value.terminate();
   }
+  if (bioWorker.value) {
+    bioWorker.value.terminate();
+  }
   if (renderer) {
     renderer.dispose();
     scene.clear();
@@ -433,10 +494,8 @@ watch(
   () => props.flower,
   (newFlower, oldFlower) => {
     if (newFlower) {
-      flower.value = newFlower;
-      graphData.value = newFlower.getGraphData();
-      grow();
-      updateMesh();
+      flower.value.genotype = newFlower.genotype;
+      initBioWorker();
     }
   },
   { immediate: true }
@@ -533,12 +592,53 @@ function createMesh() {
   updateMesh();
 }
 
-function grow() {
-  if (!flower.value) return;
-  flower.value.grow();
-  
-  const newGraphData = flower.value.getGraphData();
-  
+function initBioWorker() {
+  if (bioWorker.value) bioWorker.value.terminate();
+
+  bioWorker.value = new Worker(
+    new URL("../flower/bioWorker.js", import.meta.url),
+    { type: "module" }
+  );
+
+  bioWorker.value.onmessage = (event) => {
+    const { type, data } = event.data;
+    if (type === "update") {
+      isGrowing.value = false;
+      
+      // Update local "shadow" flower
+      flower.value.age = data.stats.age;
+      flower.value.cells = data.cellsData.map(c => ({
+          ...c,
+          getColor: () => c.color // Mock getColor for mesh update
+      }));
+      flower.value.cellsById = new Map(flower.value.cells.map(c => [c.id, c]));
+      
+      // Reconstruct Chemical objects from notations for MoleculePreview
+      flower.value.externalChemicals = new Map(data.externalChems.map(([id, item]) => {
+          const chem = ChemicalRegistry.get(item.notation);
+          chem.name = item.name; // Keep the name
+          return [id, { ...item, chemical: chem }];
+      }));
+
+      // Update graph data
+      updateGraphFromWorker(data.graphData);
+    }
+  };
+
+  if (props.flower?.genotype) {
+    bioWorker.value.postMessage({
+      type: "init",
+      data: { genotypeHex: props.flower.genotype.toHexString() }
+    });
+  } else if (flower.value.genotype) {
+    bioWorker.value.postMessage({
+      type: "init",
+      data: { genotypeHex: flower.value.genotype.toHexString() }
+    });
+  }
+}
+
+function updateGraphFromWorker(newGraphData) {
   if (graphData.value && graphData.value.nodes) {
     const oldNodeMap = new Map(graphData.value.nodes.map(n => [n.id, n]));
     
@@ -621,7 +721,7 @@ function grow() {
           fx: n.fx,
           fy: n.fy,
           fz: n.fz,
-          size: flower.value.cells.find((c) => c.id === n.id)?.metrics?.size || 1,
+          size: flower.value.cellsById.get(n.id)?.size || 1,
         })),
         links: graphData.value.links.map((l) => ({
           source: l.source,

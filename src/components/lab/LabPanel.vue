@@ -66,8 +66,12 @@
             v-for="amt in [1, 10, 100]" 
             :key="amt"
             @click="$emit('grow', amt)" 
-            class="w-10 py-1.5 text-[9px] font-black hover:text-primary-500 text-gray-300 border border-white/10 rounded-lg transition-all active:scale-95 uppercase bg-white/5"
-          >+{{ amt }}</button>
+            :disabled="stats.isGrowing"
+            class="w-10 py-1.5 text-[9px] font-black hover:text-primary-500 text-gray-300 border border-white/10 rounded-lg transition-all active:scale-95 uppercase bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <span v-if="stats.isGrowing && amt === 1" class="loading loading-spinner loading-xs"></span>
+            <span v-else>+{{ amt }}</span>
+          </button>
         </div>
       </div>
     </div>
