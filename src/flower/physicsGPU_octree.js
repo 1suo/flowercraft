@@ -586,6 +586,8 @@ export class PhysicsGPUOctree {
   }
 
   async tick(iterations = 1) {
+    if (!this.bindGroup) return; // Not initialized yet
+
     this.tickCount++;
     
     this.alpha += (0 - this.alpha) * this.alphaDecay;
