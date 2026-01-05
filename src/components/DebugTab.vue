@@ -16,6 +16,11 @@
         </button>
       </div>
       
+      <div class="info-box">
+        <strong>Note:</strong> GPU has overhead (encoding + transfer + readback). 
+        At 1000 cells, CPU is likely faster. GPU benefits start at 5000+ cells.
+      </div>
+      
       <!-- Status -->
       <div v-if="!gpuAvailable" class="warning">
         ⚠️ WebGPU not available in this browser
@@ -288,6 +293,10 @@ async function testGPU() {
 
 .warning {
   @apply p-3 bg-amber-900/30 border border-amber-500/30 rounded text-amber-300 text-sm;
+}
+
+.info-box {
+  @apply p-3 bg-purple-900/20 border border-purple-500/30 rounded text-purple-300 text-sm;
 }
 
 .status {
