@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>WebGPU Chemistry Test</title>
+</head>
+<body>
+  <h1>WebGPU Chemistry Test</h1>
+  <button id="testCPU">Test CPU (1000 cells)</button>
+  <button id="testGPU">Test GPU (1000 cells)</button>
+  <pre id="output"></pre>
+
+  <script type="module">
+    import { Flower } from './src/flower/flower.js';
+    import { Genotype } from './src/flower/genotype.js';
+
+    const output = document.getElementById('output');
+    
+    function log(msg) {
+      output.textContent += msg + '\n';
+    }
+
+    async function createFlowerWith1000Cells() {
+      const genotype = new Genotype();
+      genotype.generateRandomGenes();
+      const flower = new Flower(genotype);
+      
+      // Grow to ~1000 cells (10 iterations with divisions)
+      for (let i = 0; i < 10; i++) {
+        await flower.grow();
+        if (flower.cells.length >= 1000) break;
+      }
+      
+      return flower;
+    }
+
+    document.getElementById('testCPU').addEventListener('click', async () => {
+      output.textContent = '';
+      log('Creating flower with ~1000 cells...');
+      
+      const flower = await createFlowerWith1000Cells();
+      log(`Created flower with ${flower.cells.length} cells`);
+      
+      log('Running 5 grow() iterations (CPU)...');
+      const start = performance.now();
+      for (let i = 0; i < 5; i++) {
+        await flower.grow();
+      }
+      const time = performance.now() - start;
+      
+      log(`Total time: ${time.toFixed(0)}ms`);
+      log(`Average per grow(): ${(time/5).toFixed(0)}ms`);
+      log(`Final cells: ${flower.cells.length}`);
+    });
+
+    document.getElementById('testGPU').addEventListener('click', async () => {
+      output.textContent = '';
+      
+      if (!navigator.gpu) {
+        log('WebGPU not supported in this browser!');
+        return;
+      }
+      
+      log('Initializing WebGPU...');
+      const adapter = await navigator.gpu.requestAdapter();
+      const device = await adapter.requestDevice();
+      log('GPU device ready');
+      
+      log('Creating flower with ~1000 cells...');
+      const genotype = new Genotype();
+      genotype.generateRandomGenes();
+      const flower = new Flower(genotype, device); // Pass GPU device
+      
+      // Grow to ~1000 cells
+      for (let i = 0; i < 10; i++) {
+        await flower.grow();
+        if (flower.cells.length >= 1000) break;
+      }
+      log(`Created flower with ${flower.cells.length} cells`);
+      
+      log('Running 5 grow() iterations (GPU)...');
+      const start = performance.now();
+      for (let i = 0; i < 5; i++) {
+        await flower.grow();
+      }
+      const time = performance.now() - start;
+      
+      log(`Total time: ${time.toFixed(0)}ms`);
+      log(`Average per grow(): ${(time/5).toFixed(0)}ms`);
+      log(`Final cells: ${flower.cells.length}`);
+      log('\nCompare with CPU test to see speedup!');
+    });
+  </script>
+</body>
+</html>
