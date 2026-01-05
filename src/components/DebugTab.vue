@@ -54,8 +54,8 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { Flower } from '../../flower/flower.js'
-import { Genotype } from '../../flower/genotype.js'
+import { Flower } from '../flower/flower.js'
+import { Genotype } from '../flower/genotype.js'
 
 const isRunning = ref(false)
 const statusText = ref('')
