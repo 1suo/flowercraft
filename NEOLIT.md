@@ -45,13 +45,15 @@ Single deployable web application.
 ## Critical Workflows
 
 ### 1. Flower Growth Loop
-1. `Flower` instance instantiated with a `Genotype`.
-2. `grow()` loop triggers `Cell.tick()` for all cells every frame:
+1. `Flower` instance instantiated within `bioWorker.js` with a `Genotype`.
+2. UI sends `grow(steps)` message to worker.
+3. `grow()` loop triggers `Cell.tick()` for all cells every frame:
    - **Absorption & Signaling:** Handshake-based chemical transfer gated by descriptors.
    - **Execution:** `GeneVM` interprets the genotype, sensing the 8-byte descriptor and potentially modifying chemistry or topology.
    - **Reaction:** Deterministic background reactions based on molecular topology hashes (no RNG).
    - **Update:** 64-bit Descriptor recomputed to sync physical and metabolic state.
-3. Physics Worker and Renderer sync with the Hypergraph structure and Cell descriptors.
+4. Worker sends `update` message with serialized state back to main thread.
+5. Physics Worker and Renderer sync with the Hypergraph structure and Cell descriptors received from `bioWorker.js`.
 
 ### 2. Genotype Evolution
 1. `Genotype` is a binary sequence of opcodes/nucleotides.

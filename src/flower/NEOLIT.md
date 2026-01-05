@@ -121,15 +121,28 @@ The simulation employs a single-VM model (GeneVM) for all cellular logic, integr
 - **Loop:** Absorb -> Signal -> Execute GeneVM -> Deterministic React -> Update Descriptor.
 
 ## Data Flow (The Metabolic Loop)
-1. **Absorption:** External chemicals enter, filtered by `Permeability`.
-2. **Signaling:** Handshake-based transfer to neighbors (broadcast strength vs. receptivity).
-3. **Execution (GeneVM):** Genotype logic processes the 8-byte descriptor and modifies chemistry or topology.
-4. **Deterministic Reaction:** Background reactions occur using deterministic topological hashes.
-5. **Descriptor Sync:** 64-bit Descriptor is recomputed to sync physical and metabolic state.
+1. **Trigger:** UI (e.g., `FlowerRenderer.vue`) sends a `grow` message to `bioWorker.js`.
+2. **Absorption:** External chemicals enter, filtered by `Permeability`.
+3. **Signaling:** Handshake-based transfer to neighbors (broadcast strength vs. receptivity).
+4. **Execution (GeneVM):** Genotype logic processes the 8-byte descriptor and modifies chemistry or topology.
+5. **Deterministic Reaction:** Background reactions occur using deterministic topological hashes.
+6. **Descriptor Sync:** 64-bit Descriptor is recomputed to sync physical and metabolic state.
+7. **Update:** `bioWorker.js` sends an `update` message back to the UI with fresh graph and cell data.
 
-## Physics Subsystem
+## Simulation Workers
 
-### CPU Simulation (`simworker.js`)
+### 1. Metabolic Worker (`bioWorker.js`)
+**Role:** Domain Logic Simulation.
+- **Architecture:** Runs `Flower`, `Cell`, `Chemical`, and `GeneVM` in a background thread.
+- **Messages:**
+  - `init`: Resets the simulation with a new Genotype.
+  - `grow`: Executes one or more ticks of the Metabolic Loop.
+  - `inject`: Adds chemicals to the environment or root cell.
+- **Output:** Serialized state for rendering (GraphData, CellData, Stats).
+
+### 2. Physics Subsystem
+
+#### CPU Simulation (`simworker.js`)
 **Role:** Structural Simulation (Reference Implementation).
 - **Engine:** `d3-force-3d` (Force-Directed Graph).
 - **Architecture:** Runs in a Web Worker to keep the UI thread free.
