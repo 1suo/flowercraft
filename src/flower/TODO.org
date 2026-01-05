@@ -763,3 +763,36 @@
     - Enables: 30K cells at 100-200ms grow() (acceptable for user-triggered)
 
 
+
+** GPU Chemistry Analysis [2026-01-05]
+
+Test results (347 reactive cells):
+- CPU: 0.67ms per cycle
+- GPU: 48.81ms per cycle (73x SLOWER!)
+
+Problem: 8MB transfer overhead, VF3 impossible on GPU
+
+Why physics GPU works vs chemistry fails:
+- Physics: 16 bytes/node, stateless math, 1 transfer/frame → 10x speedup
+- Chemistry: 8KB/cell, recursive VF3, 8MB transfer/grow → 73x SLOWER
+
+Viable options for GPU chemistry:
+
+Option 1: Full reactions on GPU ❌ IMPOSSIBLE
+- VF3 graph matching can't run on GPU (recursive, dynamic memory)
+
+Option 2: Energy calculations only 🟡 Complex (2-3x gain)
+- GPU calculates bond energies, CPU does VF3 and registry
+- Persistent 8MB buffer, 100KB updates/grow
+
+Option 3: Monte Carlo on GPU 🟢 BEST (10-20x gain)
+- 1000 MC steps per cell, probabilistic bond sampling
+- No VF3 needed, chemistry stays on GPU
+- Requires chemistry model redesign
+
+Option 4: Hybrid 🟢 REALISTIC (3-5x gain, 2-3 days)
+- GPU: Simple merges, bond breaks, energy calc
+- CPU: VF3, registry, complex reactions
+- Persistent buffers, 100KB incremental updates/grow
+
+Decision needed: Hybrid (safe) or Monte Carlo (risky but best)?
