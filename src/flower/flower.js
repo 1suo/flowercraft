@@ -1,17 +1,25 @@
 import { Hypergraph } from "./hypergraph.js";
 import { Cell } from "./cell.js";
 import { Chemical } from "./chemical.js";
+import { ChemistryGPU } from "./chemistryGPU.js";
 
 export class Flower {
   static currentId = 0;
 
-  constructor(genotype) {
+  constructor(genotype, gpuDevice = null) {
     this.genotype = genotype;
     this.graph = new Hypergraph();
     this.cells = [];
     this.cellsById = new Map();
     this.age = 0;
     this.id = Flower.currentId++;
+    
+    // GPU chemistry processor (optional)
+    this.chemistryGPU = null;
+    if (gpuDevice) {
+      this.chemistryGPU = new ChemistryGPU();
+      this.chemistryGPU.init(gpuDevice);
+    }
 
     // External chemical pool
     this.externalChemicals = new Map();
@@ -95,7 +103,7 @@ export class Flower {
     return {};
   }
 
-  grow() {
+  async grow() {
     this.age++;
 
     // Phase 1: Absorption (all cells, cheap operation)
@@ -103,27 +111,56 @@ export class Flower {
       cell.absorbChemicals(this.externalChemicals, 0.1);
     }
 
-    // Phase 2 & 3: Full Update (All cells every frame)
-    // We use a snapshot copy only for the loop container to safely handle divisions/removals
+    // Phase 2 & 3: Full Update
     const currentCells = [...this.cells];
-
-    for (const cell of currentCells) {
-      // Safety: Cell might have been removed by a previous neighbor's action
-      if (!this.cellsById.has(cell.id)) continue;
-
-      // Signaling - use cached neighbors
-      if (!cell._neighborCacheValid) {
-        const neighborIds = this._getNeighborIds(cell.id);
-        cell._neighborCache = neighborIds
-          .map(id => this.cellsById.get(id))
-          .filter(Boolean);
-        cell._neighborCacheValid = true;
-      }
+    
+    // If GPU available, batch reactions
+    if (this.chemistryGPU) {
+      // GPU path: batch all reactions
+      const reactions = await this.chemistryGPU.processReactions(currentCells);
       
-      cell.signalNeighbors(cell._neighborCache);
+      // Apply GPU results (simplified - just marks cells as reacted)
+      const reactedCells = new Set(reactions.map(r => r.cellId));
+      
+      for (const cell of currentCells) {
+        if (!this.cellsById.has(cell.id)) continue;
+        
+        // Signaling
+        if (!cell._neighborCacheValid) {
+          const neighborIds = this._getNeighborIds(cell.id);
+          cell._neighborCache = neighborIds
+            .map(id => this.cellsById.get(id))
+            .filter(Boolean);
+          cell._neighborCacheValid = true;
+        }
+        cell.signalNeighbors(cell._neighborCache);
+        
+        // Update - skip reaction if GPU handled it
+        if (reactedCells.has(cell.id)) {
+          cell.tick(); // VM + descriptor update only
+        } else {
+          cell.update(); // Full update
+        }
+      }
+    } else {
+      // CPU path: original behavior
+      for (const cell of currentCells) {
+        if (!this.cellsById.has(cell.id)) continue;
 
-      // Update (Logic + Reactions + Descriptor Sync)
-      cell.update();
+        // Signaling - use cached neighbors
+        if (!cell._neighborCacheValid) {
+          const neighborIds = this._getNeighborIds(cell.id);
+          cell._neighborCache = neighborIds
+            .map(id => this.cellsById.get(id))
+            .filter(Boolean);
+          cell._neighborCacheValid = true;
+        }
+        
+        cell.signalNeighbors(cell._neighborCache);
+
+        // Update (Logic + Reactions + Descriptor Sync)
+        cell.update();
+      }
     }
   }
 
