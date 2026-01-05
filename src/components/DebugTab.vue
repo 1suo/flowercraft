@@ -236,7 +236,7 @@ async function testGPU() {
 }
 
 .btn-gpu {
-  @apply bg-accent-500 text-substrate hover:bg-accent-400 disabled:opacity-50 disabled:cursor-not-allowed;
+  @apply bg-purple-500 text-substrate hover:bg-purple-400 disabled:opacity-50 disabled:cursor-not-allowed;
 }
 
 .warning {
@@ -276,7 +276,7 @@ async function testGPU() {
 }
 
 .result-speedup {
-  @apply text-accent-400 text-sm font-bold;
+  @apply text-purple-400 text-sm font-bold;
 }
 
 .log-container {
