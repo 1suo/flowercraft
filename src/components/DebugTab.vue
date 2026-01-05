@@ -38,7 +38,8 @@
           </div>
           <div class="result-time">
             Total: {{ result.totalTime }}ms | 
-            Avg: {{ result.avgTime }}ms per grow()
+            Per cycle: {{ result.avgTime }}ms |
+            Per cell: {{ result.perCell }}ms
           </div>
           <div v-if="result.speedup" class="result-speedup">
             🚀 {{ result.speedup }}x faster than CPU
@@ -119,40 +120,40 @@ async function testCPU() {
     addLog('Creating flower with ~1000 cells...')
     
     const flower = await createFlowerWithCells(1000, false)
-    addLog(`✅ Created flower with ${flower.cells.length} cells`)
+    const cellCount = flower.cells.length
+    const reactiveCells = flower.cells.filter(c => c.getDescriptorByte(2) > 0.1 * 255)
+    const avgChemicals = flower.cells.reduce((sum, c) => sum + c.chemicalContext.size, 0) / cellCount
     
-    // Snapshot state for comparison
-    const initialCells = flower.cells.length
-    const reactiveCells = flower.cells.filter(c => c.getDescriptorByte(2) > 0.1 * 255).length
-    const avgChemicals = flower.cells.reduce((sum, c) => sum + c.chemicalContext.size, 0) / flower.cells.length
+    addLog(`✅ Created: ${cellCount} cells, ${reactiveCells.length} reactive, ${avgChemicals.toFixed(1)} avg chemicals`)
     
-    addLog(`  Reactive cells: ${reactiveCells}/${initialCells}`)
-    addLog(`  Avg chemicals per cell: ${avgChemicals.toFixed(1)}`)
-    
-    statusText.value = 'Running 5 grow() iterations...'
-    addLog('Running 5 grow() iterations (CPU)...')
+    // Test: run reactInternal() on all reactive cells 100 times
+    statusText.value = 'Running 100 reaction cycles (CPU)...'
+    addLog('Testing: 100 reaction cycles on reactive cells...')
     
     const start = performance.now()
-    for (let i = 0; i < 5; i++) {
-      await flower.grow()
-      addLog(`  Iteration ${i + 1}/5 complete - ${flower.cells.length} cells`)
+    for (let i = 0; i < 100; i++) {
+      for (const cell of reactiveCells) {
+        cell.reactInternal()
+      }
     }
     const time = performance.now() - start
     
     const result = {
       mode: 'CPU',
-      cells: initialCells,
-      reactiveCells,
+      cells: cellCount,
+      reactiveCells: reactiveCells.length,
       avgChemicals: avgChemicals.toFixed(1),
       totalTime: Math.round(time),
-      avgTime: Math.round(time / 5),
+      avgTime: (time / 100).toFixed(2),
+      perCell: (time / (100 * reactiveCells.length)).toFixed(3),
     }
     
     results.value.push(result)
     
     addLog(`✅ CPU Test complete`)
     addLog(`   Total: ${result.totalTime}ms`)
-    addLog(`   Average: ${result.avgTime}ms per grow()`)
+    addLog(`   Per cycle: ${result.avgTime}ms`)
+    addLog(`   Per cell: ${result.perCell}ms`)
     
   } catch (e) {
     addLog(`❌ Error: ${e.message}`)
@@ -168,55 +169,47 @@ async function testGPU() {
   
   try {
     addLog('🚀 Starting GPU test')
-    
-    // Use same genotype/seed as CPU test for fair comparison
-    const cpuResult = results.value.find(r => r.mode === 'CPU')
-    if (!cpuResult) {
-      addLog('⚠️ Run CPU test first for fair comparison')
-    }
-    
     addLog('Creating flower with ~1000 cells...')
     
     const flower = await createFlowerWithCells(1000, true)
-    addLog(`✅ Created flower with ${flower.cells.length} cells (GPU enabled)`)
+    const cellCount = flower.cells.length
+    const reactiveCells = flower.cells.filter(c => c.getDescriptorByte(2) > 0.1 * 255)
+    const avgChemicals = flower.cells.reduce((sum, c) => sum + c.chemicalContext.size, 0) / cellCount
     
-    // Snapshot state for comparison
-    const initialCells = flower.cells.length
-    const reactiveCells = flower.cells.filter(c => c.getDescriptorByte(2) > 0.1 * 255).length
-    const avgChemicals = flower.cells.reduce((sum, c) => sum + c.chemicalContext.size, 0) / flower.cells.length
+    addLog(`✅ Created: ${cellCount} cells, ${reactiveCells.length} reactive, ${avgChemicals.toFixed(1)} avg chemicals`)
     
-    addLog(`  Reactive cells: ${reactiveCells}/${initialCells}`)
-    addLog(`  Avg chemicals per cell: ${avgChemicals.toFixed(1)}`)
-    
-    statusText.value = 'Running 5 grow() iterations (GPU)...'
-    addLog('Running 5 grow() iterations (GPU)...')
+    // Test: run GPU batch processing 100 times
+    statusText.value = 'Running 100 GPU batches...'
+    addLog('Testing: 100 GPU batch dispatches...')
     
     const start = performance.now()
-    for (let i = 0; i < 5; i++) {
-      await flower.grow()
-      addLog(`  Iteration ${i + 1}/5 complete - ${flower.cells.length} cells`)
+    for (let i = 0; i < 100; i++) {
+      await flower.chemistryGPU.processReactions(flower.cells)
     }
     const time = performance.now() - start
     
     const result = {
       mode: 'GPU',
-      cells: initialCells,
-      reactiveCells,
+      cells: cellCount,
+      reactiveCells: reactiveCells.length,
       avgChemicals: avgChemicals.toFixed(1),
       totalTime: Math.round(time),
-      avgTime: Math.round(time / 5),
+      avgTime: (time / 100).toFixed(2),
+      perCell: (time / (100 * reactiveCells.length)).toFixed(3),
     }
     
-    // Calculate speedup if CPU test exists
+    // Calculate speedup
+    const cpuResult = results.value.find(r => r.mode === 'CPU')
     if (cpuResult) {
-      result.speedup = (cpuResult.avgTime / result.avgTime).toFixed(1)
+      result.speedup = (parseFloat(cpuResult.avgTime) / parseFloat(result.avgTime)).toFixed(1)
     }
     
     results.value.push(result)
     
     addLog(`✅ GPU Test complete`)
     addLog(`   Total: ${result.totalTime}ms`)
-    addLog(`   Average: ${result.avgTime}ms per grow()`)
+    addLog(`   Per batch: ${result.avgTime}ms`)
+    addLog(`   Per cell: ${result.perCell}ms`)
     if (result.speedup) {
       addLog(`   🚀 ${result.speedup}x faster than CPU!`)
     }
