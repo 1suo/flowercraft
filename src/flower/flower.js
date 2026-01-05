@@ -83,6 +83,11 @@ export class Flower {
         this.cells = this.cells.filter((c) => !result.removed.includes(c.id));
         result.removed.forEach(id => this.cellsById.delete(id));
       }
+      
+      // Invalidate neighbor caches after graph changes
+      if ((result.added && result.added.length > 0) || (result.removed && result.removed.length > 0)) {
+        this.cells.forEach(c => c.invalidateNeighborCache());
+      }
 
       return result;
     }
@@ -106,13 +111,16 @@ export class Flower {
       // Safety: Cell might have been removed by a previous neighbor's action
       if (!this.cellsById.has(cell.id)) continue;
 
-      // Signaling
-      const neighborIds = this._getNeighborIds(cell.id);
-      const neighbors = neighborIds
-        .map(id => this.cellsById.get(id))
-        .filter(Boolean);
+      // Signaling - use cached neighbors
+      if (!cell._neighborCacheValid) {
+        const neighborIds = this._getNeighborIds(cell.id);
+        cell._neighborCache = neighborIds
+          .map(id => this.cellsById.get(id))
+          .filter(Boolean);
+        cell._neighborCacheValid = true;
+      }
       
-      cell.signalNeighbors(neighbors);
+      cell.signalNeighbors(cell._neighborCache);
 
       // Update (Logic + Reactions + Descriptor Sync)
       cell.update();

@@ -974,14 +974,22 @@ _emptyProps() {
 
   _findAllTransitions(other, T) {
     const transitions = [];
-    const notationA = this.generateRationalNotation(2);
-    const notationB = other ? other.generateRationalNotation(2) : "";
+    
+    // Use ID-based hashing instead of expensive notation generation
+    const hashA = this.id;
+    const hashB = other ? other.id : "";
     
     const degA = this._getDegrees();
+    
+    // Pre-filter: Skip very stable edges (optimization)
+    const kT = PHYS.kB * T;
+    const maxReasonableE = 5 * kT; // ~3.0 kcal/mol at room temp
+    
     for (let k = 0; k < this.edges.length; k++) {
       const [i, j, bt] = this.edges[k];
       const E = edgeEnergy(i, j, this.nodes, degA);
-      if (willTransition(E, T, `${notationA}_brk_${k}`) && E > 0) {
+      if (E > maxReasonableE) continue; // Skip very stable bonds
+      if (willTransition(E, T, `${hashA}_brk_${k}`) && E > 0) {
         transitions.push({ type: 'break', mol: 'A', idx: k, i, j, E });
       }
     }
@@ -991,19 +999,23 @@ _emptyProps() {
       for (let k = 0; k < other.edges.length; k++) {
         const [i, j, bt] = other.edges[k];
         const E = edgeEnergy(i, j, other.nodes, degB);
-        if (willTransition(E, T, `${notationB}_brk_${k}`) && E > 0) {
+        if (E > maxReasonableE) continue; // Skip very stable bonds
+        if (willTransition(E, T, `${hashB}_brk_${k}`) && E > 0) {
           transitions.push({ type: 'break', mol: 'B', idx: k, i, j, E });
         }
       }
     }
     
+    // Cache valences for node pair checking (optimization)
+    const valencesA = this.nodes.map(n => Chemical.extractValence(n.type));
+    
     for (let i = 0; i < this.nodes.length; i++) {
-      if (degA[i] >= Chemical.extractValence(this.nodes[i].type)) continue;
+      if (degA[i] >= valencesA[i]) continue;
       for (let j = i + 1; j < this.nodes.length; j++) {
-        if (degA[j] >= Chemical.extractValence(this.nodes[j].type)) continue;
+        if (degA[j] >= valencesA[j]) continue;
         if (this._hasBond(i, j)) continue;
         const E = edgeEnergy(i, j, this.nodes, degA);
-        if (willTransition(E, T, `${notationA}_frm_${i}_${j}`)) {
+        if (willTransition(E, T, `${hashA}_frm_${i}_${j}`)) {
           transitions.push({ type: 'form', mol: 'A', i, j, E });
         }
       }
@@ -1011,14 +1023,16 @@ _emptyProps() {
     
     if (other) {
       const degB = other._getDegrees();
+      const valencesB = other.nodes.map(n => Chemical.extractValence(n.type));
+      
       for (let i = 0; i < this.nodes.length; i++) {
-        if (degA[i] >= Chemical.extractValence(this.nodes[i].type)) continue;
+        if (degA[i] >= valencesA[i]) continue;
         for (let j = 0; j < other.nodes.length; j++) {
-          if (degB[j] >= Chemical.extractValence(other.nodes[j].type)) continue;
+          if (degB[j] >= valencesB[j]) continue;
           const mergedNodes = [...this.nodes, ...other.nodes];
           const mergedDegs = [...degA, ...degB];
           const E = edgeEnergy(i, this.nodes.length + j, mergedNodes, mergedDegs);
-          if (willTransition(E, T, `${notationA}_${notationB}_crs_${i}_${j}`)) {
+          if (willTransition(E, T, `${hashA}_${hashB}_crs_${i}_${j}`)) {
             transitions.push({ type: 'cross', i, j, E });
           }
         }

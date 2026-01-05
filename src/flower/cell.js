@@ -1,6 +1,8 @@
 import { GeneVM } from "./genevm.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
 
+const MIN_TRANSFER_AMOUNT = 0.001;
+
 export class Cell {
   constructor(
     id,
@@ -32,6 +34,11 @@ export class Cell {
     this.modifyGraph = modifyGraph;
     this.descriptor = 0n;
     this.vm = new GeneVM(this);
+    
+    // Neighbor cache
+    this._neighborCache = null;
+    this._neighborCacheValid = false;
+    
     this.updateDescriptor();
   }
 
@@ -87,6 +94,10 @@ export class Cell {
   }
 
   getDescriptorByte(index) {
+    // Use tick cache if available (optimization)
+    if (this._tickDescriptorCache) {
+      return this._tickDescriptorCache[index];
+    }
     return Number((this.descriptor >> BigInt(index * 8)) & 0xFFn);
   }
 
@@ -113,6 +124,18 @@ export class Cell {
 
   tick() {
     this.metrics.age++;
+    
+    // Cache descriptor bytes for this tick (optimization)
+    this._tickDescriptorCache = [
+      this.getDescriptorByte(0), // stiffness
+      this.getDescriptorByte(1), // fluidity
+      this.getDescriptorByte(2), // reactivity
+      this.getDescriptorByte(3), // energy
+      this.getDescriptorByte(4), // signal
+      this.getDescriptorByte(5), // permeability
+      this.getDescriptorByte(6), // visual
+      this.getDescriptorByte(7), // mass
+    ];
 
     // 1. ABSORPTION: Gated by Permeability (Byte 5)
     // Handled by Flower.grow Phase 1 usually, but let's ensure it's gated.
@@ -126,30 +149,45 @@ export class Cell {
     }
 
     // 4. REACT: Deterministic background reactions
-    const reactivity = this.getDescriptorByte(2) / 255;
+    const reactivity = this._tickDescriptorCache[2] / 255;
     if (reactivity > 0.1) {
       this.reactInternal();
     }
 
     // 5. UPDATE: Descriptor
     this.updateDescriptor();
+    
+    // Clear tick cache
+    this._tickDescriptorCache = null;
   }
 
   reactInternal() {
-    const keys = Array.from(this.chemicalContext.keys());
-    if (keys.length < 2) return;
+    if (this.chemicalContext.size < 2) return;
 
-    // Pick two chemicals based on reactivity/topology (deterministically)
-    // For simplicity, react the two most abundant ones
-    const sorted = Array.from(this.chemicalContext.entries())
-      .sort((a, b) => b[1].amount - a[1].amount);
+    // Find two most abundant chemicals without full sort (optimization)
+    let max1 = null, max1Id = null;
+    let max2 = null, max2Id = null;
+    
+    for (const [id, item] of this.chemicalContext.entries()) {
+      if (!max1 || item.amount > max1.amount) {
+        max2 = max1;
+        max2Id = max1Id;
+        max1 = item;
+        max1Id = id;
+      } else if (!max2 || item.amount > max2.amount) {
+        max2 = item;
+        max2Id = id;
+      }
+    }
+    
+    if (!max1 || !max2) return;
 
-    const res = sorted[0][1].chemical.reactWith(sorted[1][1].chemical, { temperature: this.environment.temperature });
+    const res = max1.chemical.reactWith(max2.chemical, { temperature: this.environment.temperature });
     
     if (res.bondsFormed > 0 || res.bondsBroken > 0) {
       // Apply results
-      this.chemicalContext.delete(sorted[0][0]);
-      this.chemicalContext.delete(sorted[1][0]);
+      this.chemicalContext.delete(max1Id);
+      this.chemicalContext.delete(max2Id);
       
       for (const prod of res.products) {
         const reg = ChemicalRegistry.register(prod);
@@ -191,9 +229,11 @@ export class Cell {
     if (permeability < 0.01) return;
 
     for (const [id, externalItem] of externalChemicals.entries()) {
+      if (externalItem.amount < MIN_TRANSFER_AMOUNT) continue;
+      
       const amountToAbsorb = externalItem.amount * permeability * rate;
 
-      if (amountToAbsorb > 0) {
+      if (amountToAbsorb > MIN_TRANSFER_AMOUNT) {
         const existingItem = this.chemicalContext.get(id);
         if (existingItem) {
           existingItem.amount += amountToAbsorb;
@@ -215,15 +255,15 @@ export class Cell {
     if (signalStrength < 0.1) return;
 
     for (const [id, item] of this.chemicalContext.entries()) {
-      if (item.amount < 0.01) continue;
+      if (item.amount < MIN_TRANSFER_AMOUNT) continue;
 
       const amountToTransfer = item.amount * signalStrength * 0.1;
-      if (amountToTransfer > 0) {
+      if (amountToTransfer > MIN_TRANSFER_AMOUNT) {
         const perNeighbor = amountToTransfer / neighbors.length;
         for (const neighbor of neighbors) {
           const receptivity = neighbor.getDescriptorByte(5) / 255; // neighbor.Permeability
           const actualAmount = perNeighbor * receptivity;
-          if (actualAmount > 0) {
+          if (actualAmount > MIN_TRANSFER_AMOUNT) {
             item.amount -= actualAmount;
             const transferMap = new Map([[id, { chemical: item.chemical, amount: actualAmount }]]);
             neighbor.absorbChemicals(transferMap, 1.0);
@@ -256,8 +296,16 @@ export class Cell {
 
     daughter.updateDescriptor();
     this.updateDescriptor();
+    
+    // Invalidate neighbor caches after division
+    daughter._neighborCacheValid = false;
+    this._neighborCacheValid = false;
 
     return daughter;
+  }
+  
+  invalidateNeighborCache() {
+    this._neighborCacheValid = false;
   }
 
   update() {

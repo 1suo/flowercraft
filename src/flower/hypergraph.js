@@ -162,7 +162,7 @@ export class Hypergraph {
   applyProceduralRule({ id, match, action }) {
     if (true) {
     // if (this.matchVertex(id, match)) {
-      console.log("APPLY RULE", id, match, action, this.matchVertex(id, match));
+      // console.log("APPLY RULE", id, match, action, this.matchVertex(id, match));
       return this.executeAction(id, action);
     }
     return {};
