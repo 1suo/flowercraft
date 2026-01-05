@@ -1,41 +1,46 @@
 <template>
   <svg class="bio-loader" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <g class="animate-spin-slow origin-center">
-      <!-- Bonds -->
-      <line x1="12" y1="12" x2="19" y2="8" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.3" />
-      <line x1="12" y1="12" x2="5" y2="8" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.3" />
-      <line x1="12" y1="12" x2="12" y2="20" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.3" />
+    <!-- Connecting Links (Base) -->
+    <path d="M12 6 L17.2 15 L6.8 15 Z" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.2" stroke-linejoin="round" />
+    
+    <!-- Active Links (Drawing animation) -->
+    <path d="M12 6 L17.2 15 L6.8 15 Z" stroke="currentColor" stroke-width="1.5" stroke-dasharray="34" stroke-dashoffset="34" stroke-linecap="round" stroke-linejoin="round" class="animate-draw" opacity="0.8" />
 
-      <!-- Atom 1 (Top Right - Purple) -->
-      <circle cx="19" cy="8" r="3" class="fill-purple-500">
-        <animate attributeName="r" values="3;3.5;3" dur="1.5s" repeatCount="indefinite" begin="0s" />
-      </circle>
-
-      <!-- Atom 2 (Top Left - Pink) -->
-      <circle cx="5" cy="8" r="3" class="fill-pink-500">
-        <animate attributeName="r" values="3;3.5;3" dur="1.5s" repeatCount="indefinite" begin="0.5s" />
-      </circle>
-
-      <!-- Atom 3 (Bottom - Primary/Green) -->
-      <circle cx="12" cy="20" r="4" class="fill-primary-500">
-        <animate attributeName="r" values="4;4.5;4" dur="1.5s" repeatCount="indefinite" begin="1s" />
-      </circle>
-      
-      <!-- Central Hub (Ghost/Nucleus - White) -->
-      <circle cx="12" cy="12" r="1.5" class="fill-white opacity-20" />
-    </g>
+    <!-- Nodes -->
+    <!-- Top -->
+    <circle cx="12" cy="6" r="2" fill="currentColor" class="animate-pulse-1" opacity="0.4" />
+    <!-- Right -->
+    <circle cx="17.2" cy="15" r="2" fill="currentColor" class="animate-pulse-2" opacity="0.4" />
+    <!-- Left -->
+    <circle cx="6.8" cy="15" r="2" fill="currentColor" class="animate-pulse-3" opacity="0.4" />
   </svg>
 </template>
 
 <style scoped>
-.origin-center {
-  transform-origin: 12px 12px;
+/* Sequential lighting of nodes */
+.animate-pulse-1 { animation: node-pulse 2s ease-in-out infinite 0s; }
+.animate-pulse-2 { animation: node-pulse 2s ease-in-out infinite 0.66s; }
+.animate-pulse-3 { animation: node-pulse 2s ease-in-out infinite 1.33s; }
+
+/* Drawing the bond cycle */
+.animate-draw {
+  animation: draw-bonds 2s ease-in-out infinite;
 }
-.animate-spin-slow {
-  animation: spin 3s linear infinite;
+
+@keyframes node-pulse {
+  0%, 100% { opacity: 0.4; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.2); }
 }
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+
+@keyframes draw-bonds {
+  0% { stroke-dashoffset: 34; opacity: 0; }
+  20% { opacity: 1; }
+  80% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+circle {
+  transform-box: fill-box;
+  transform-origin: center;
 }
 </style>
