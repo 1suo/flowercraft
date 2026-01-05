@@ -7,6 +7,7 @@
         <ChemistryTab v-else-if="currentPage === 'chemistry'" />
         <DnaMarket v-else-if="currentPage === 'market'" />
         <SocialHub v-else-if="currentPage === 'social'" />
+        <DebugTab v-else-if="currentPage === 'debug'" />
       </main>
       
       <!-- Bottom Navigation: Integrated flex child -->
@@ -24,6 +25,7 @@ import PhytoLab from './components/lab/PhytoLab.vue'
 import ChemistryTab from './components/ChemistryTab.vue'
 import DnaMarket from './components/market/DnaMarket.vue'
 import SocialHub from './components/social/SocialHub.vue'
+import DebugTab from './components/DebugTab.vue'
 import BottomNavigation from './components/layout/BottomNavigation.vue'
 
 import { TonConnectUIProvider } from '@townsquarelabs/ui-vue';
