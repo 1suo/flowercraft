@@ -67,6 +67,7 @@ const log = ref('')
 const gpuAvailable = ref(false)
 const gpuDevice = ref(null)
 const results = ref([])
+const sharedGenotype = ref(null)  // Store genotype for both tests
 
 onMounted(async () => {
   if (navigator.gpu) {
@@ -83,6 +84,12 @@ onMounted(async () => {
   } else {
     addLog('❌ WebGPU not supported')
   }
+  
+  // Create shared genotype for reproducible tests
+  const Genotype = (await import('../flower/genotype.js')).Genotype
+  sharedGenotype.value = new Genotype()
+  sharedGenotype.value.generateRandomGenes()
+  addLog('✅ Shared genotype created (same for CPU/GPU)')
 })
 
 function addLog(msg: string) {
@@ -91,11 +98,29 @@ function addLog(msg: string) {
 }
 
 async function createFlowerWithCells(targetCells: number, useGPU: boolean = false) {
-  const genotype = new Genotype()
-  genotype.generateRandomGenes()
-  
+  // Use shared genotype for reproducibility
   const device = useGPU ? gpuDevice.value : null
-  const flower = new Flower(genotype, device)
+  const flower = new Flower(sharedGenotype.value, device)
+  
+  // Use fixed seed for external chemicals
+  const seed = 12345
+  let randomState = seed
+  const seededRandom = () => {
+    randomState = (randomState * 1664525 + 1013904223) % 4294967296
+    return randomState / 4294967296
+  }
+  
+  // Replace external chemicals with seeded random
+  flower.externalChemicals.clear()
+  const Chemical = (await import('../flower/chemical.js')).Chemical
+  for (let i = 0; i < 16; i++) {
+    const chem = new Chemical(`test_chem_${i}`)
+    chem.generateRandom(Math.floor(seededRandom() * 3) + 1)
+    flower.externalChemicals.set(chem.id, {
+      chemical: chem,
+      amount: seededRandom() * 5,
+    })
+  }
   
   // Grow to target cells
   let iterations = 0
