@@ -652,7 +652,8 @@
     - src/flower/cell.js (absorbChemicals method)
 
 *** TODO WebGPU batch reactions (After capacity limit)
-    [2026-01-05] Batch 1000+ cell reactions on GPU
+    CLOSED: [2026-01-05 Sun 08:00]
+    [2026-01-05] Batch 1000+ cell reactions on GPU - IMPLEMENTED ✅
     
     PREREQUISITES:
     - Chemistry capacity limit (enables fixed encoding)
