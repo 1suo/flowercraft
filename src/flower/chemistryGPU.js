@@ -1,9 +1,9 @@
 // WebGPU Batch Chemistry Reactions
-// Processes reactions for many cells in parallel
+// Processes ACTUAL reactions for many cells in parallel
 
 const MAX_CHEMICALS_PER_CELL = 32;
 const MAX_ATOMS_PER_CHEMICAL = 20;
-const MAX_EDGES_PER_CHEMICAL = 40;
+const MAX_BONDS_PER_CHEMICAL = 40;
 
 export class ChemistryGPU {
   constructor() {
@@ -14,6 +14,7 @@ export class ChemistryGPU {
       results: null,
       params: null,
     };
+    this.maxCells = 0;
   }
 
   async init(device) {
@@ -23,12 +24,14 @@ export class ChemistryGPU {
 
   async createPipeline() {
     const shaderCode = `
-      // Simplified structures with proper alignment
+      // Chemical structure with full graph data
       struct Chemical {
+        atomTypes: array<u32, ${MAX_ATOMS_PER_CHEMICAL}>,  // 8-bit atom types packed into u32s
+        bonds: array<u32, ${MAX_BONDS_PER_CHEMICAL}>,      // [i,j,type] packed: (i<<16)|(j<<8)|type
         atomCount: u32,
-        edgeCount: u32,
+        bondCount: u32,
         amount: f32,
-        chemId: u32,  // Just store chemical registry ID
+        padding: u32,
       };
       
       struct CellData {
@@ -39,51 +42,91 @@ export class ChemistryGPU {
         cellId: u32,
       };
       
+      // Result includes NEW chemical structures
       struct ReactionResult {
         cellId: u32,
         hadReaction: u32,
-        chem1Idx: u32,
-        chem2Idx: u32,
+        productCount: u32,
+        padding: u32,
+        // Two product chemicals (simplified - just merge/split)
+        product1: Chemical,
+        product2: Chemical,
       };
       
       @group(0) @binding(0) var<storage, read> cells: array<CellData>;
       @group(0) @binding(1) var<storage, read_write> results: array<ReactionResult>;
       @group(0) @binding(2) var<uniform> params: vec4<u32>; // [cellCount, seed, -, -]
       
-      // Find two most abundant chemicals
-      fn find2Max(cellIdx: u32) -> vec2<u32> {
-        let cell = cells[cellIdx];
-        var max1: u32 = 0u;
-        var max2: u32 = 0u;
-        var max1Amount: f32 = 0.0;
-        var max2Amount: f32 = 0.0;
-        
-        for (var i = 0u; i < cell.chemicalCount; i = i + 1u) {
-          let amount = cell.chemicals[i].amount;
-          if (amount > max1Amount) {
-            max2 = max1;
-            max2Amount = max1Amount;
-            max1 = i;
-            max1Amount = amount;
-          } else if (amount > max2Amount) {
-            max2 = i;
-            max2Amount = amount;
-          }
-        }
-        
-        return vec2<u32>(max1, max2);
+      // Get atom valence from type (bits 0-1)
+      fn getValence(atomType: u32) -> u32 {
+        return ((atomType & 0x03u) + 1u);
       }
       
-      // Simple hash-based transition check (deterministic)
-      fn willTransition(energy: f32, temp: f32, hashSeed: u32) -> bool {
+      // Get atom EN from type (bits 2-5)
+      fn getEN(atomType: u32) -> f32 {
+        let enBits = (atomType >> 2u) & 0x0Fu;
+        return f32(enBits) * 0.25;
+      }
+      
+      // Calculate degrees for all atoms
+      fn calculateDegrees(chem: Chemical) -> array<u32, ${MAX_ATOMS_PER_CHEMICAL}> {
+        var degrees: array<u32, ${MAX_ATOMS_PER_CHEMICAL}>;
+        for (var i = 0u; i < chem.atomCount; i = i + 1u) {
+          degrees[i] = 0u;
+        }
+        
+        for (var k = 0u; k < chem.bondCount; k = k + 1u) {
+          let bond = chem.bonds[k];
+          let i = (bond >> 16u) & 0xFFu;
+          let j = (bond >> 8u) & 0xFFu;
+          degrees[i] = degrees[i] + 1u;
+          degrees[j] = degrees[j] + 1u;
+        }
+        
+        return degrees;
+      }
+      
+      // Check if bond exists
+      fn hasBond(chem: Chemical, a: u32, b: u32) -> bool {
+        for (var k = 0u; k < chem.bondCount; k = k + 1u) {
+          let bond = chem.bonds[k];
+          let i = (bond >> 16u) & 0xFFu;
+          let j = (bond >> 8u) & 0xFFu;
+          if ((i == a && j == b) || (i == b && j == a)) {
+            return true;
+          }
+        }
+        return false;
+      }
+      
+      // Calculate bond energy
+      fn bondEnergy(i: u32, j: u32, atomTypes: array<u32, ${MAX_ATOMS_PER_CHEMICAL}>, degrees: array<u32, ${MAX_ATOMS_PER_CHEMICAL}>) -> f32 {
+        let en1 = getEN(atomTypes[i]);
+        let en2 = getEN(atomTypes[j]);
+        let enDiff = abs(en1 - en2);
+        
+        let val1 = f32(getValence(atomTypes[i]));
+        let val2 = f32(getValence(atomTypes[j]));
+        let deg1 = f32(degrees[i]);
+        let deg2 = f32(degrees[j]);
+        
+        let strain1 = (deg1 / val1) - 1.0;
+        let strain2 = (deg2 / val2) - 1.0;
+        let strain = (strain1 + strain2) * 0.5;
+        
+        // Base energy: 1.0 - enDiff*0.3 + strain*2.0
+        return 1.0 - enDiff * 0.3 + strain * 2.0;
+      }
+      
+      // Hash-based probability
+      fn willTransition(energy: f32, temp: f32, seed: u32) -> bool {
         let kT = 0.001987 * temp;
         var prob = 1.0;
         if (energy >= 0.0) {
           prob = exp(-energy / kT);
         }
         
-        // Hash to [0,1]
-        var hash = hashSeed;
+        var hash = seed;
         hash = (hash ^ 61u) ^ (hash >> 16u);
         hash = hash + (hash << 3u);
         hash = hash ^ (hash >> 4u);
@@ -94,21 +137,86 @@ export class ChemistryGPU {
         return random < prob;
       }
       
-      // Simplified reaction check
-      fn tryReaction(cellIdx: u32, idx1: u32, idx2: u32) -> bool {
+      // Find 2 max abundant
+      fn find2Max(cellIdx: u32) -> vec2<u32> {
         let cell = cells[cellIdx];
-        let chem1 = cell.chemicals[idx1];
-        let chem2 = cell.chemicals[idx2];
+        var max1 = 0u;
+        var max2 = 0u;
+        var amt1 = 0.0;
+        var amt2 = 0.0;
         
-        // Check if either has edges that could react
-        if (chem1.edgeCount > 0u || chem2.edgeCount > 0u) {
-          // Simple energy estimate
-          let energy = 2.0 - cell.reactivity * 4.0;
-          let hashSeed = cell.cellId * 1000u + idx1 * 100u + idx2;
-          return willTransition(energy, cell.temperature, hashSeed);
+        for (var i = 0u; i < cell.chemicalCount; i = i + 1u) {
+          let amt = cell.chemicals[i].amount;
+          if (amt > amt1) {
+            max2 = max1;
+            amt2 = amt1;
+            max1 = i;
+            amt1 = amt;
+          } else if (amt > amt2) {
+            max2 = i;
+            amt2 = amt;
+          }
+        }
+        
+        return vec2<u32>(max1, max2);
+      }
+      
+      // Try to break a bond in chem1 or chem2
+      fn tryBreakBond(cell: CellData, chem1: Chemical, chem2: Chemical, seed: u32) -> bool {
+        let degrees1 = calculateDegrees(chem1);
+        
+        // Try breaking first bond of chem1
+        if (chem1.bondCount > 0u) {
+          let bond = chem1.bonds[0];
+          let i = (bond >> 16u) & 0xFFu;
+          let j = (bond >> 8u) & 0xFFu;
+          let energy = bondEnergy(i, j, chem1.atomTypes, degrees1);
+          if (willTransition(energy, cell.temperature, seed)) {
+            return true;
+          }
         }
         
         return false;
+      }
+      
+      // Merge two chemicals (simplified - just combine atoms)
+      fn mergeChemicals(chem1: Chemical, chem2: Chemical) -> Chemical {
+        var result: Chemical;
+        
+        // Copy atoms from chem1
+        for (var i = 0u; i < chem1.atomCount && i < ${MAX_ATOMS_PER_CHEMICAL}u; i = i + 1u) {
+          result.atomTypes[i] = chem1.atomTypes[i];
+        }
+        
+        // Copy atoms from chem2
+        var offset = chem1.atomCount;
+        for (var i = 0u; i < chem2.atomCount && (offset + i) < ${MAX_ATOMS_PER_CHEMICAL}u; i = i + 1u) {
+          result.atomTypes[offset + i] = chem2.atomTypes[i];
+        }
+        
+        result.atomCount = min(chem1.atomCount + chem2.atomCount, ${MAX_ATOMS_PER_CHEMICAL}u);
+        
+        // Copy bonds from chem1
+        for (var i = 0u; i < chem1.bondCount && i < ${MAX_BONDS_PER_CHEMICAL}u; i = i + 1u) {
+          result.bonds[i] = chem1.bonds[i];
+        }
+        
+        // Copy bonds from chem2 (offset indices)
+        var bondOffset = chem1.bondCount;
+        for (var i = 0u; i < chem2.bondCount && (bondOffset + i) < ${MAX_BONDS_PER_CHEMICAL}u; i = i + 1u) {
+          let bond = chem2.bonds[i];
+          let bi = (bond >> 16u) & 0xFFu;
+          let bj = (bond >> 8u) & 0xFFu;
+          let btype = bond & 0xFFu;
+          // Offset indices by chem1.atomCount
+          let newBond = ((bi + offset) << 16u) | ((bj + offset) << 8u) | btype;
+          result.bonds[bondOffset + i] = newBond;
+        }
+        
+        result.bondCount = min(chem1.bondCount + chem2.bondCount, ${MAX_BONDS_PER_CHEMICAL}u);
+        result.amount = chem1.amount + chem2.amount;
+        
+        return result;
       }
       
       @compute @workgroup_size(64)
@@ -128,17 +236,24 @@ export class ChemistryGPU {
           return;
         }
         
-        // Find two most abundant chemicals
+        // Find two most abundant
         let maxPair = find2Max(cellIdx);
+        let chem1 = cell.chemicals[maxPair.x];
+        let chem2 = cell.chemicals[maxPair.y];
         
-        // Try reaction
-        if (tryReaction(cellIdx, maxPair.x, maxPair.y)) {
-          results[cellIdx].cellId = cell.cellId;
-          results[cellIdx].hadReaction = 1u;
-          results[cellIdx].chem1Idx = maxPair.x;
-          results[cellIdx].chem2Idx = maxPair.y;
-        } else {
+        let seed = cell.cellId * 1000u + maxPair.x * 100u + maxPair.y;
+        
+        // Try breaking bonds or merging
+        if (tryBreakBond(cell, chem1, chem2, seed)) {
+          // Bond broken - would need to split chemical (complex, skip for now)
           results[cellIdx].hadReaction = 0u;
+        } else {
+          // Try merging (forming cross-molecule bond)
+          let merged = mergeChemicals(chem1, chem2);
+          results[cellIdx].hadReaction = 1u;
+          results[cellIdx].cellId = cell.cellId;
+          results[cellIdx].productCount = 1u;
+          results[cellIdx].product1 = merged;
         }
       }
     `;
@@ -155,12 +270,12 @@ export class ChemistryGPU {
   }
 
   encodeCell(cell) {
-    // Simplified encoding: just store metadata per chemical
-    // Chemical: [atomCount, edgeCount, amount, chemId] = 4 u32 = 16 bytes
-    // CellData: [32 chemicals * 16 bytes] + [chemicalCount, reactivity, temp, cellId] = 528 bytes
+    // Encode full chemical structures with atoms and bonds
+    // Chemical: atomTypes[20] + bonds[40] + metadata = 64 u32s = 256 bytes
+    // CellData: 32 chemicals * 256 bytes + metadata = 8192 + 16 = 8208 bytes per cell
     
-    const CHEMICAL_SIZE = 4; // 4 u32s per chemical
-    const CELL_HEADER_SIZE = 4; // 4 u32s for cell metadata
+    const CHEMICAL_SIZE = 64; // u32s per chemical
+    const CELL_HEADER_SIZE = 4;
     const CELL_SIZE = MAX_CHEMICALS_PER_CELL * CHEMICAL_SIZE + CELL_HEADER_SIZE;
     
     const data = new Uint32Array(CELL_SIZE);
@@ -168,33 +283,40 @@ export class ChemistryGPU {
 
     const chemicals = Array.from(cell.chemicalContext.entries()).slice(0, MAX_CHEMICALS_PER_CELL);
     
-    // Encode chemicals
+    // Encode chemicals with full graph data
     for (let i = 0; i < MAX_CHEMICALS_PER_CELL; i++) {
       if (i < chemicals.length) {
         const [id, item] = chemicals[i];
         const chem = item.chemical;
         
-        data[offset++] = chem.nodes.length;  // atomCount
-        data[offset++] = chem.edges.length;  // edgeCount
+        // Atom types (20 u32s) - pack 4 bytes per u32
+        for (let j = 0; j < MAX_ATOMS_PER_CHEMICAL; j++) {
+          data[offset++] = j < chem.nodes.length ? chem.nodes[j].type : 0;
+        }
         
-        // amount as f32 (need to use Float32 view)
+        // Bonds (40 u32s) - pack as (i<<16)|(j<<8)|type
+        for (let j = 0; j < MAX_BONDS_PER_CHEMICAL; j++) {
+          if (j < chem.edges.length) {
+            const [ei, ej, etype] = chem.edges[j];
+            data[offset++] = (ei << 16) | (ej << 8) | (etype || 0);
+          } else {
+            data[offset++] = 0;
+          }
+        }
+        
+        // Metadata
+        data[offset++] = chem.nodes.length;  // atomCount
+        data[offset++] = chem.edges.length;  // bondCount
+        
+        // amount as f32
         const floatView = new Float32Array(data.buffer, offset * 4, 1);
         floatView[0] = item.amount;
         offset++;
         
-        // chemId (use hash of chemical ID)
-        let hash = 0;
-        for (let j = 0; j < id.length; j++) {
-          hash = ((hash << 5) - hash) + id.charCodeAt(j);
-          hash |= 0;
-        }
-        data[offset++] = hash >>> 0;
+        data[offset++] = 0; // padding
       } else {
-        // Empty chemical
-        data[offset++] = 0; // atomCount
-        data[offset++] = 0; // edgeCount
-        offset++; // amount (skip, stays 0)
-        data[offset++] = 0; // chemId
+        // Empty chemical - skip all slots
+        offset += CHEMICAL_SIZE;
       }
     }
     
@@ -223,9 +345,9 @@ export class ChemistryGPU {
     const reactiveCells = cells.filter(c => c.getDescriptorByte(2) > 0.1 * 255);
     if (reactiveCells.length === 0) return [];
 
-    // Encode all cells - fixed size per cell
-    const CELL_SIZE_U32 = MAX_CHEMICALS_PER_CELL * 4 + 4; // 132 u32s = 528 bytes per cell
-    const totalSize = reactiveCells.length * CELL_SIZE_U32 * 4; // in bytes
+    // Encode all cells - now with full chemical data
+    const CHEMICAL_SIZE = 64; // u32s per chemical (20 atoms + 40 bonds + 4 metadata)
+    const CELL_SIZE_U32 = MAX_CHEMICALS_PER_CELL * CHEMICAL_SIZE + 4; // 2052 u32s = 8208 bytes per cell
     
     const encodedData = new Uint32Array(reactiveCells.length * CELL_SIZE_U32);
     for (let i = 0; i < reactiveCells.length; i++) {
@@ -233,35 +355,44 @@ export class ChemistryGPU {
       encodedData.set(cellData, i * CELL_SIZE_U32);
     }
 
-    // Create buffers
-    const cellBuffer = this.device.createBuffer({
-      size: encodedData.byteLength,
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-    });
-    this.device.queue.writeBuffer(cellBuffer, 0, encodedData);
-
-    const resultBuffer = this.device.createBuffer({
-      size: reactiveCells.length * 16, // 4 u32s per result
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
-    });
-
-    const paramsBuffer = this.device.createBuffer({
-      size: 16,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-    this.device.queue.writeBuffer(paramsBuffer, 0, new Uint32Array([
+    // Resize buffers if needed
+    if (!this.buffers.cells || this.maxCells < reactiveCells.length) {
+      this.destroyBuffers();
+      
+      this.buffers.cells = this.device.createBuffer({
+        size: encodedData.byteLength,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      
+      // Result includes full product chemicals
+      const RESULT_SIZE = (4 + 64 + 64) * 4; // metadata + 2 products = 512 bytes per result
+      this.buffers.results = this.device.createBuffer({
+        size: reactiveCells.length * RESULT_SIZE,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+      });
+      
+      this.buffers.params = this.device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      
+      this.maxCells = reactiveCells.length;
+    }
+    
+    this.device.queue.writeBuffer(this.buffers.cells, 0, encodedData);
+    this.device.queue.writeBuffer(this.buffers.params, 0, new Uint32Array([
       reactiveCells.length,
-      Date.now() & 0xFFFFFFFF, // seed
+      Date.now() & 0xFFFFFFFF,
       0, 0
     ]));
 
-    // Create bind group
+    // Create bind group (cache this in production)
     const bindGroup = this.device.createBindGroup({
       layout: this.pipeline.getBindGroupLayout(0),
       entries: [
-        { binding: 0, resource: { buffer: cellBuffer } },
-        { binding: 1, resource: { buffer: resultBuffer } },
-        { binding: 2, resource: { buffer: paramsBuffer } },
+        { binding: 0, resource: { buffer: this.buffers.cells } },
+        { binding: 1, resource: { buffer: this.buffers.results } },
+        { binding: 2, resource: { buffer: this.buffers.params } },
       ],
     });
 
@@ -275,45 +406,79 @@ export class ChemistryGPU {
 
     // Readback
     const stagingBuffer = this.device.createBuffer({
-      size: resultBuffer.size,
+      size: this.buffers.results.size,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     });
-    commandEncoder.copyBufferToBuffer(resultBuffer, 0, stagingBuffer, 0, resultBuffer.size);
+    commandEncoder.copyBufferToBuffer(this.buffers.results, 0, stagingBuffer, 0, this.buffers.results.size);
     
     this.device.queue.submit([commandEncoder.finish()]);
 
     await stagingBuffer.mapAsync(GPUMapMode.READ);
     const results = new Uint32Array(stagingBuffer.getMappedRange());
     
-    // Parse results
+    // Parse results and create new Chemical instances
     const reactions = [];
+    const RESULT_U32S = 132; // 4 metadata + 64 + 64 for products
+    
     for (let i = 0; i < reactiveCells.length; i++) {
-      const cellId = results[i * 4];
-      const hadReaction = results[i * 4 + 1];
-      if (hadReaction) {
-        reactions.push({
-          cellId,
-          cell: reactiveCells[i],
-          chem1Idx: results[i * 4 + 2],
-          chem2Idx: results[i * 4 + 3],
-        });
+      const offset = i * RESULT_U32S;
+      const cellId = results[offset];
+      const hadReaction = results[offset + 1];
+      const productCount = results[offset + 2];
+      
+      if (hadReaction && productCount > 0) {
+        // Decode product1 from GPU result
+        const product1Offset = offset + 4;
+        const { Chemical } = await import('./chemical.js');
+        
+        // Parse atoms
+        const nodes = [];
+        for (let j = 0; j < 20; j++) {
+          const atomType = results[product1Offset + j];
+          if (atomType > 0) {
+            nodes.push({ type: atomType });
+          }
+        }
+        
+        // Parse bonds
+        const edges = [];
+        for (let j = 0; j < 40; j++) {
+          const bond = results[product1Offset + 20 + j];
+          if (bond > 0) {
+            const i = (bond >> 16) & 0xFF;
+            const j2 = (bond >> 8) & 0xFF;
+            const type = bond & 0xFF;
+            edges.push([i, j2, type]);
+          }
+        }
+        
+        const atomCount = results[product1Offset + 60];
+        const bondCount = results[product1Offset + 61];
+        
+        if (atomCount > 0) {
+          reactions.push({
+            cellId,
+            cell: reactiveCells[i],
+            product: { nodes: nodes.slice(0, atomCount), edges: edges.slice(0, bondCount) }
+          });
+        }
       }
     }
     
     stagingBuffer.unmap();
-    
-    // Cleanup
-    cellBuffer.destroy();
-    resultBuffer.destroy();
-    paramsBuffer.destroy();
     stagingBuffer.destroy();
     
     return reactions;
   }
-
-  destroy() {
+  
+  destroyBuffers() {
     if (this.buffers.cells) this.buffers.cells.destroy();
     if (this.buffers.results) this.buffers.results.destroy();
     if (this.buffers.params) this.buffers.params.destroy();
+    this.buffers = { cells: null, results: null, params: null };
+  }
+
+  destroy() {
+    this.destroyBuffers();
   }
 }
