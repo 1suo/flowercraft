@@ -244,6 +244,135 @@ function handleReset() {
    restartSimulation();
 }
 
+function cleanupChemicals() {
+  if (!flower.value) return;
+  
+  // Clean Env
+  for (const [id, item] of flower.value.externalChemicals.entries()) {
+    if (item.amount <= 0.01) {
+      flower.value.externalChemicals.delete(id);
+    }
+  }
+  
+  // Clean Root Cell (and others if needed)
+  flower.value.cells.forEach(cell => {
+    for (const [id, item] of cell.chemicalContext.entries()) {
+      if (item.amount <= 0.01) {
+        cell.chemicalContext.delete(id);
+      }
+    }
+  });
+}
+
+async function initGPU() {
+  if (!USE_GPU || !navigator.gpu) {
+    gpuError.value = 'WebGPU not available';
+    return false;
+  }
+  
+  try {
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (!adapter) {
+      gpuError.value = 'GPU adapter not available';
+      return false;
+    }
+    
+    gpuDevice = await adapter.requestDevice();
+    
+    gpuDevice.addEventListener('uncapturederror', (event) => {
+      console.error('WebGPU Uncaptured Error:', event.error);
+      gpuError.value = event.error.message || event.error.toString() || 'Uncaptured GPU error';
+    });
+
+    physicsGPU = new PhysicsGPUOctree(gpuDevice);
+    
+    if (graphData.value) {
+      const gpuNodes = graphData.value.nodes.map((n, i) => ({
+        x: n.x || 0,
+        y: n.y || 0,
+        z: n.z || 0,
+        fx: n.fx,
+        fy: n.fy,
+        fz: n.fz,
+        index: i
+      }));
+      
+      const gpuLinks = graphData.value.links.map(l => ({
+        source: graphData.value.nodes.findIndex(n => n.id === l.source),
+        target: graphData.value.nodes.findIndex(n => n.id === l.target)
+      }));
+      
+      physicsGPU.init(gpuNodes, gpuLinks);
+    }
+    
+    physicsBackend.value = 'GPU';
+    return true;
+  } catch (error) {
+    console.error("GPU init error:", error);
+    gpuError.value = error.message || error.toString() || 'Unknown GPU init error';
+    return false;
+  }
+}
+
+function runGPULoop() {
+  if (!physicsGPU) return;
+  
+  requestAnimationFrame(async () => {
+    try {
+      await physicsGPU.tick(1);
+      
+      if (physicsGPU.octreeNodeCount !== undefined) {
+        gpuDebugInfo.value.octreeNodes = physicsGPU.octreeNodeCount;
+      }
+      gpuDebugInfo.value.tickCount = physicsGPU.tickCount;
+      gpuDebugInfo.value.alpha = physicsGPU.alpha;
+      
+      const state = await physicsGPU.readState();
+      const positions = state.positions;
+      const velocities = state.velocities;
+      
+      let posSum = 0;
+      let minPos = { x: Infinity, y: Infinity, z: Infinity };
+      let maxPos = { x: -Infinity, y: -Infinity, z: -Infinity };
+      
+      positions.forEach((pos, i) => {
+        posSum += Math.abs(pos.x) + Math.abs(pos.y) + Math.abs(pos.z);
+        minPos.x = Math.min(minPos.x, pos.x);
+        minPos.y = Math.min(minPos.y, pos.y);
+        minPos.z = Math.min(minPos.z, pos.z);
+        maxPos.x = Math.max(maxPos.x, pos.x);
+        maxPos.y = Math.max(maxPos.y, pos.y);
+        maxPos.z = Math.max(maxPos.z, pos.z);
+        
+        const node = graphData.value.nodes[i];
+        if (node) {
+          node.x = pos.x;
+          node.y = pos.y;
+          node.z = pos.z;
+          const vel = velocities[i];
+          if (vel) {
+            node.vx = vel.x;
+            node.vy = vel.y;
+            node.vz = vel.z;
+          }
+        }
+      });
+      gpuDebugInfo.value.posSum = posSum.toFixed(1);
+      
+      ticked();
+      if (!stopped.value) runGPULoop();
+    } catch (error) {
+      console.error("GPU physics error:", error);
+      gpuError.value = error.message || error.toString() || 'Unknown GPU tick error';
+      if (physicsGPU) {
+        physicsGPU = null;
+        physicsBackend.value = 'Worker (GPU fallback)';
+        initWorker();
+      }
+    }
+  });
+}
+
 function initWorker() {
   if (!graphData.value) return;
   
