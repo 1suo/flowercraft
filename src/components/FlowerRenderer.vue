@@ -109,7 +109,7 @@ const gpuStatus = computed(() => ({
 }));
 
 
-let scene, camera, controls, renderer, mesh, graph, points;
+let scene, camera, controls, renderer, mesh, graph;
 let THROTTLE = 0;
 
 function handleGrow(amount) {
@@ -589,16 +589,6 @@ function createMesh() {
   graph = new THREE.LineSegments(new THREE.BufferGeometry(), edgeMaterial);
   scene.add(graph);
 
-  const pointsMaterial = new THREE.PointsMaterial({
-    vertexColors: true,
-    sizeAttenuation: true,
-    size: 0.8, // Slightly larger to be visible
-    transparent: true,
-    opacity: 0.9
-  });
-  points = new THREE.Points(new THREE.BufferGeometry(), pointsMaterial);
-  scene.add(points);
-
   updateMesh();
 }
 
@@ -741,39 +731,21 @@ function updateMesh() {
   graph.geometry.dispose();
   graph.geometry = graphGeometry;
 
-  const pointsGeometry = new THREE.BufferGeometry();
-  pointsGeometry.setAttribute(
-    "position",
-    new THREE.Float32BufferAttribute(vertices, 3)
-  );
-  pointsGeometry.setAttribute(
-    "color",
-    new THREE.Float32BufferAttribute(meshColors, 3) // Use meshColors for points
-  );
-  // Points don't use alpha attribute by default in PointsMaterial, but we could add custom shader if needed.
-  // For now standard PointsMaterial uses vertex colors (RGB).
-
-  points.geometry.dispose();
-  points.geometry = pointsGeometry;
-
   mesh.geometry.attributes.position.needsUpdate = true;
   if (graph.geometry.attributes.position) graph.geometry.attributes.position.needsUpdate = true;
-  if (points.geometry.attributes.position) points.geometry.attributes.position.needsUpdate = true;
   mesh.geometry.attributes.color.needsUpdate = true;
   if (graph.geometry.attributes.color) graph.geometry.attributes.color.needsUpdate = true;
-  if (points.geometry.attributes.color) points.geometry.attributes.color.needsUpdate = true;
   if (graph.geometry.attributes.alpha) graph.geometry.attributes.alpha.needsUpdate = true;
 }
 
 function ticked() {
-  if (!mesh || !graph || !points || !graphData.value || !mesh.geometry.attributes.position || !graph.geometry.attributes.position || !points.geometry.attributes.position) return;
+  if (!mesh || !graph || !graphData.value || !mesh.geometry.attributes.position || !graph.geometry.attributes.position) return;
   stopped.value = false;
 
   cleanupChemicals(); // Remove 0 amount chemicals every tick
 
   const positions = mesh.geometry.attributes.position.array;
   const graphPositions = graph.geometry.attributes.position.array;
-  const pointsPositions = points.geometry.attributes.position.array;
 
   const box = new THREE.Box3();
 
@@ -785,9 +757,6 @@ function ticked() {
     graphPositions[index] = node.x;
     graphPositions[index + 1] = node.y;
     graphPositions[index + 2] = node.z || 0;
-    pointsPositions[index] = node.x;
-    pointsPositions[index + 1] = node.y;
-    pointsPositions[index + 2] = node.z || 0;
 
     const point = new THREE.Vector3(
       positions[index],
@@ -799,7 +768,6 @@ function ticked() {
 
   mesh.geometry.attributes.position.needsUpdate = true;
   graph.geometry.attributes.position.needsUpdate = true;
-  points.geometry.attributes.position.needsUpdate = true;
 
   const center = new THREE.Vector3();
   box.getCenter(center);
