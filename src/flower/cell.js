@@ -2,7 +2,7 @@ import { GeneVM } from "./genevm.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
 
 const MIN_TRANSFER_AMOUNT = 0.001;
-const MAX_CHEMICALS_BASE = 32; // Maximum chemicals per cell
+const MAX_CHEMICALS_BASE = 8; // Maximum chemicals per cell
 
 export class Cell {
   constructor(
