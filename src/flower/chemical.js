@@ -988,11 +988,7 @@ _emptyProps() {
     // Cache valences for node pair checking (optimization)
     const valencesA = this.nodes.map(n => Chemical.extractValence(n.type));
     
-    // Early exit: limit to 5 transitions max for performance
-    const MAX_TRANSITIONS = 5;
-    
     for (let k = 0; k < this.edges.length; k++) {
-      if (transitions.length >= MAX_TRANSITIONS) break;
       const [i, j, bt] = this.edges[k];
       const E = edgeEnergy(i, j, this.nodes, degA);
       if (E > maxReasonableE) continue; // Skip very stable bonds
@@ -1001,12 +997,11 @@ _emptyProps() {
       }
     }
     
-    if (other && transitions.length < MAX_TRANSITIONS) {
+    if (other) {
       const degB = other._getDegrees();
       const valencesB = other.nodes.map(n => Chemical.extractValence(n.type));
       
       for (let k = 0; k < other.edges.length; k++) {
-        if (transitions.length >= MAX_TRANSITIONS) break;
         const [i, j, bt] = other.edges[k];
         const E = edgeEnergy(i, j, other.nodes, degB);
         if (E > maxReasonableE) continue; // Skip very stable bonds
@@ -1015,38 +1010,30 @@ _emptyProps() {
         }
       }
     
-      // Cross-molecule formations (only if we have room)
-      if (transitions.length < MAX_TRANSITIONS) {
-        for (let i = 0; i < this.nodes.length; i++) {
-          if (transitions.length >= MAX_TRANSITIONS) break;
-          if (degA[i] >= valencesA[i]) continue;
-          for (let j = 0; j < other.nodes.length; j++) {
-            if (transitions.length >= MAX_TRANSITIONS) break;
-            if (degB[j] >= valencesB[j]) continue;
-            const mergedNodes = [...this.nodes, ...other.nodes];
-            const mergedDegs = [...degA, ...degB];
-            const E = edgeEnergy(i, this.nodes.length + j, mergedNodes, mergedDegs);
-            if (willTransition(E, T, `${hashA}_${hashB}_crs_${i}_${j}`)) {
-              transitions.push({ type: 'cross', i, j, E });
-            }
+      // Cross-molecule formations
+      for (let i = 0; i < this.nodes.length; i++) {
+        if (degA[i] >= valencesA[i]) continue;
+        for (let j = 0; j < other.nodes.length; j++) {
+          if (degB[j] >= valencesB[j]) continue;
+          const mergedNodes = [...this.nodes, ...other.nodes];
+          const mergedDegs = [...degA, ...degB];
+          const E = edgeEnergy(i, this.nodes.length + j, mergedNodes, mergedDegs);
+          if (willTransition(E, T, `${hashA}_${hashB}_crs_${i}_${j}`)) {
+            transitions.push({ type: 'cross', i, j, E });
           }
         }
       }
     }
     
-    // Intra-molecule formations (only if we have room)
-    if (transitions.length < MAX_TRANSITIONS) {
-      for (let i = 0; i < this.nodes.length; i++) {
-        if (transitions.length >= MAX_TRANSITIONS) break;
-        if (degA[i] >= valencesA[i]) continue;
-        for (let j = i + 1; j < this.nodes.length; j++) {
-          if (transitions.length >= MAX_TRANSITIONS) break;
-          if (degA[j] >= valencesA[j]) continue;
-          if (this._hasBond(i, j)) continue;
-          const E = edgeEnergy(i, j, this.nodes, degA);
-          if (willTransition(E, T, `${hashA}_frm_${i}_${j}`)) {
-            transitions.push({ type: 'form', mol: 'A', i, j, E });
-          }
+    // Intra-molecule formations
+    for (let i = 0; i < this.nodes.length; i++) {
+      if (degA[i] >= valencesA[i]) continue;
+      for (let j = i + 1; j < this.nodes.length; j++) {
+        if (degA[j] >= valencesA[j]) continue;
+        if (this._hasBond(i, j)) continue;
+        const E = edgeEnergy(i, j, this.nodes, degA);
+        if (willTransition(E, T, `${hashA}_frm_${i}_${j}`)) {
+          transitions.push({ type: 'form', mol: 'A', i, j, E });
         }
       }
     }
