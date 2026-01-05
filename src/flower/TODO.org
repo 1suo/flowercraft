@@ -575,7 +575,8 @@
        - Details in sub-task below
 
 *** TODO Implement chemistry capacity limit per cell
-    [2026-01-05] Max 16-32 chemicals per cell
+    CLOSED: [2026-01-05 Sun 07:55]
+    [2026-01-05] Max 16-32 chemicals per cell - IMPLEMENTED ✅
     
     DESIGN:
     - Constant MAX_CHEMICALS = 32
