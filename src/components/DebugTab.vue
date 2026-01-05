@@ -31,7 +31,10 @@
         <div v-for="(result, i) in results" :key="i" class="result-item">
           <div class="result-header">
             <strong>{{ result.mode }}</strong>
-            <span>{{ result.cells }} cells</span>
+            <span>{{ result.cells }} cells ({{ result.reactiveCells }} reactive)</span>
+          </div>
+          <div class="result-stats">
+            Avg chemicals: {{ result.avgChemicals }}
           </div>
           <div class="result-time">
             Total: {{ result.totalTime }}ms | 
@@ -118,6 +121,14 @@ async function testCPU() {
     const flower = await createFlowerWithCells(1000, false)
     addLog(`✅ Created flower with ${flower.cells.length} cells`)
     
+    // Snapshot state for comparison
+    const initialCells = flower.cells.length
+    const reactiveCells = flower.cells.filter(c => c.getDescriptorByte(2) > 0.1 * 255).length
+    const avgChemicals = flower.cells.reduce((sum, c) => sum + c.chemicalContext.size, 0) / flower.cells.length
+    
+    addLog(`  Reactive cells: ${reactiveCells}/${initialCells}`)
+    addLog(`  Avg chemicals per cell: ${avgChemicals.toFixed(1)}`)
+    
     statusText.value = 'Running 5 grow() iterations...'
     addLog('Running 5 grow() iterations (CPU)...')
     
@@ -130,7 +141,9 @@ async function testCPU() {
     
     const result = {
       mode: 'CPU',
-      cells: flower.cells.length,
+      cells: initialCells,
+      reactiveCells,
+      avgChemicals: avgChemicals.toFixed(1),
       totalTime: Math.round(time),
       avgTime: Math.round(time / 5),
     }
@@ -155,10 +168,25 @@ async function testGPU() {
   
   try {
     addLog('🚀 Starting GPU test')
+    
+    // Use same genotype/seed as CPU test for fair comparison
+    const cpuResult = results.value.find(r => r.mode === 'CPU')
+    if (!cpuResult) {
+      addLog('⚠️ Run CPU test first for fair comparison')
+    }
+    
     addLog('Creating flower with ~1000 cells...')
     
     const flower = await createFlowerWithCells(1000, true)
     addLog(`✅ Created flower with ${flower.cells.length} cells (GPU enabled)`)
+    
+    // Snapshot state for comparison
+    const initialCells = flower.cells.length
+    const reactiveCells = flower.cells.filter(c => c.getDescriptorByte(2) > 0.1 * 255).length
+    const avgChemicals = flower.cells.reduce((sum, c) => sum + c.chemicalContext.size, 0) / flower.cells.length
+    
+    addLog(`  Reactive cells: ${reactiveCells}/${initialCells}`)
+    addLog(`  Avg chemicals per cell: ${avgChemicals.toFixed(1)}`)
     
     statusText.value = 'Running 5 grow() iterations (GPU)...'
     addLog('Running 5 grow() iterations (GPU)...')
@@ -172,13 +200,14 @@ async function testGPU() {
     
     const result = {
       mode: 'GPU',
-      cells: flower.cells.length,
+      cells: initialCells,
+      reactiveCells,
+      avgChemicals: avgChemicals.toFixed(1),
       totalTime: Math.round(time),
       avgTime: Math.round(time / 5),
     }
     
     // Calculate speedup if CPU test exists
-    const cpuResult = results.value.find(r => r.mode === 'CPU')
     if (cpuResult) {
       result.speedup = (cpuResult.avgTime / result.avgTime).toFixed(1)
     }
@@ -269,6 +298,10 @@ async function testGPU() {
 
 .result-header span {
   @apply text-dark-400 text-sm;
+}
+
+.result-stats {
+  @apply text-dark-400 text-xs font-mono;
 }
 
 .result-time {
