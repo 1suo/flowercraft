@@ -541,3 +541,104 @@
     3. Profile in Chrome DevTools (real frame times)
     4. Hypergraph pattern indexing (if rule matching becomes hot)
 
+** TODO Scale to 5000-30K cells (Real Target)
+   Current: 5000 cells slow, Physics handles it, Chemistry/Biology doesn't
+   Target: 10-30K cells playable at 60fps
+   
+*** Problem Analysis
+    [2026-01-05] Math at 5000 cells (60fps = 16.6ms budget):
+    
+    PER-CELL COSTS:
+    - reactWith(): 0.099ms (optimized)
+    - tick() overhead: ~0.05ms
+    - Signal neighbors: 0.01ms × N neighbors
+    
+    AT 5000 CELLS:
+    - Reactions: 5000 × 0.099ms = 495ms (30x over budget!)
+    - Tick overhead: 250ms
+    - Total: ~750ms/frame (unplayable)
+    
+    AT 30K CELLS:
+    - Reactions alone: 3000ms (3 seconds per frame!)
+    
+    ROOT CAUSE: Every cell reacts every tick = O(n) killer
+    - 0.099ms is already optimized
+    - Need cells to NOT react every frame
+    
+*** Solution Roadmap (Priority Order)
+    
+    1. CRITICAL: Time-slice cell updates
+       - Update 10% of cells per frame (500 of 5000)
+       - Rotate through all cells over 10 frames
+       - Cell update rate: 6fps effective (still responsive)
+       - Frame cost: 500 × 0.15ms = 75ms → manageable
+       - Implementation: Add updateBatchOffset to Flower
+       - Effort: Low (10 lines)
+       - Gain: 10x frame time reduction
+    
+    2. CRITICAL: Skip dormant cells
+       - Track cell activity: dormant = no chemistry change for 10 ticks
+       - Dormant cells: only absorb, skip react/VM/signal
+       - Wake on: absorption > threshold or neighbor signal
+       - Expect 60-80% cells dormant in mature flowers
+       - Effort: Medium (activity tracking, wake conditions)
+       - Gain: 3-5x on top of time-slicing
+    
+    3. HIGH: Chemistry capacity limit per cell
+       - Max 16-32 chemicals per cell (currently unlimited)
+       - At capacity: merge similar or drop trace amounts
+       - Reduces signaling iteration (fewer items)
+       - Reduces reaction pair checking
+       - Effort: Medium (capacity management, merging logic)
+       - Gain: 2-3x for signaling/reactions
+    
+    4. HIGH: WebGPU batch reactions (NOW viable at 5K scale)
+       - 500ms of reactions → 50-100ms on GPU
+       - Fixed-size encoding (32 chemicals max per cell)
+       - Batch active cells only (after dormancy filtering)
+       - Effort: High (1-2 weeks, complex)
+       - Gain: 5-10x for active cells
+       - Note: Physics already on GPU, this complements it
+    
+    5. MEDIUM: Probabilistic reaction execution
+       - P(react) = cell.reactivity / 255 per frame
+       - Low reactivity cells skip most frames
+       - Still deterministic (cell.id + tick as seed)
+       - Preserves long-term behavior
+       - Effort: Low (5 lines)
+       - Gain: 2-3x average (depends on reactivity distribution)
+    
+    6. MEDIUM: Spatial partitioning for signaling
+       - Only signal within radius (e.g., 5 cell distances)
+       - Use spatial hash grid
+       - Skip far neighbors (wasteful anyway)
+       - Effort: Medium (spatial indexing)
+       - Gain: Variable (depends on flower topology)
+    
+    7. LOW: ChemicalRegistry optimization
+       - Currently Map, grows to 1000+ molecules
+       - Consider LRU cache or cleanup of unused
+       - Not main bottleneck but helps
+       - Effort: Low-Medium
+       - Gain: Minor (registry lookup is 0.002ms)
+
+*** Implementation Order
+    
+    Phase 1 (Quick Wins - do this week):
+    1. Time-slice updates (10 lines, 10x gain)
+    2. Probabilistic reactions (5 lines, 2-3x gain)
+    3. Profile at 5000 cells, measure actual gains
+    
+    Phase 2 (Core Architecture):
+    4. Dormancy tracking (critical for 30K)
+    5. Chemistry capacity limits (helps GPU encoding)
+    
+    Phase 3 (GPU Port - only if needed after 1+2):
+    6. WebGPU batch reactions
+    7. Spatial partitioning
+    
+    Expected Results:
+    - Phase 1: 5000 cells → 20-30ms/frame (playable!)
+    - Phase 2: 10K cells → 30-40ms/frame
+    - Phase 3: 30K cells → 40-60ms/frame (with GPU)
+
