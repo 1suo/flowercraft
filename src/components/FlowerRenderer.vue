@@ -165,6 +165,9 @@ function updateGraphFromWorker(newGraphData) {
             newNode.x = neighbor.x + r * Math.sin(angle2) * Math.cos(angle1);
             newNode.y = neighbor.y + r * Math.sin(angle2) * Math.sin(angle1);
             newNode.z = neighbor.z + r * Math.cos(angle2);
+            newNode.vx = neighbor.vx || 0;
+            newNode.vy = neighbor.vy || 0;
+            newNode.vz = neighbor.vz || 0;
           } else {
              newNode.x = (Math.random() - 0.5) * 10;
              newNode.y = (Math.random() - 0.5) * 10;
@@ -182,6 +185,11 @@ function updateGraphFromWorker(newGraphData) {
   graphData.value = newGraphData;
   updateMesh();
   
+  // Ensure physics worker is started if we are in Worker mode and it's the first data arrival
+  if (physicsBackend.value === 'Worker' && !worker.value) {
+    initWorker();
+  }
+
   if (physicsGPU && physicsBackend.value === 'GPU') {
     const gpuNodes = graphData.value.nodes.map((n, i) => ({
       x: n.x || 0,
@@ -229,6 +237,7 @@ function updateGraphFromWorker(newGraphData) {
 }
 
 function handleToggleRun() {
+
   if (stopped.value) {
     restartSimulation();
   } else {
@@ -467,6 +476,7 @@ onMounted(async () => {
   initBioWorker();
 
   if (!gpuOk) {
+    physicsBackend.value = 'Worker';
     initWorker();
   } else {
     runGPULoop();
