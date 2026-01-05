@@ -213,10 +213,23 @@ async function testGPU() {
     addLog('Testing: 100 GPU batch dispatches...')
     
     const start = performance.now()
+    let errorCount = 0
     for (let i = 0; i < 100; i++) {
-      await flower.chemistryGPU.processReactions(flower.cells)
+      try {
+        await flower.chemistryGPU.processReactions(flower.cells)
+      } catch (e) {
+        errorCount++
+        if (errorCount === 1) {
+          addLog(`❌ GPU Error: ${e.message}`)
+          console.error(e)
+        }
+      }
     }
     const time = performance.now() - start
+    
+    if (errorCount > 0) {
+      addLog(`⚠️ ${errorCount}/100 iterations failed`)
+    }
     
     const result = {
       mode: 'GPU',
@@ -226,6 +239,7 @@ async function testGPU() {
       totalTime: Math.round(time),
       avgTime: (time / 100).toFixed(2),
       perCell: (time / (100 * reactiveCells.length)).toFixed(3),
+      errors: errorCount,
     }
     
     // Calculate speedup
