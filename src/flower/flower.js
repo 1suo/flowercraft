@@ -1,25 +1,17 @@
 import { Hypergraph } from "./hypergraph.js";
 import { Cell } from "./cell.js";
 import { Chemical } from "./chemical.js";
-import { ChemistryGPU } from "./chemistryGPU.js";
 
 export class Flower {
   static currentId = 0;
 
-  constructor(genotype, gpuDevice = null) {
+  constructor(genotype) {
     this.genotype = genotype;
     this.graph = new Hypergraph();
     this.cells = [];
     this.cellsById = new Map();
     this.age = 0;
     this.id = Flower.currentId++;
-    
-    // GPU chemistry processor (optional)
-    this.chemistryGPU = null;
-    if (gpuDevice) {
-      this.chemistryGPU = new ChemistryGPU();
-      this.chemistryGPU.init(gpuDevice);
-    }
 
     // External chemical pool
     this.externalChemicals = new Map();
