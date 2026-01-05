@@ -541,39 +541,140 @@
     3. Profile in Chrome DevTools (real frame times)
     4. Hypergraph pattern indexing (if rule matching becomes hot)
 
-** TODO Scale to 5000-30K cells (Real Target)
+** TODO Scale to 5000-30K cells
    Current: 5000 cells, grow() takes forever
-   User-triggered grow(), not frame-based
-   Target: 10-30K cells, grow() completes in <1 second
+   Target: grow() < 1 second
    
-*** Actual Current State
-    [2026-01-05] Reality check:
+*** Current State
+    [2026-01-05] Gates already work optimally:
+    - ✅ Actions gated by descriptor thresholds
+    - ✅ Signaling neighbor-only (hypergraph)
+    - ✅ Dormancy NOT needed (gates handle it)
     
-    WHAT'S ALREADY IMPLEMENTED:
-    - ✅ Signaling only to direct neighbors (hypergraph topology)
-    - ✅ Reactions gated by reactivity > 0.1 threshold
-    - ✅ Absorption gated by permeability > 0.01
-    - ✅ Signaling gated by signalStrength > 0.1
-    - ✅ MIN_TRANSFER_AMOUNT thresholds (skip tiny amounts)
+    REAL BOTTLENECKS:
+    1. Unlimited chemistry capacity (cells iterate 50-100+ chemicals)
+    2. Every reactive cell reacts (if 70%+ reactive = 500ms+)
+    3. Possible: chemistry model creates too many reactive cells
     
-    WHAT'S NOT IMPLEMENTED (dormancy):
-    - ❌ Cells that pass threshold STILL execute fully
-    - ❌ No "dormant until wake condition" tracking
-    - ❌ Reactivity > 0.1 cells react EVERY grow() (not probabilistic)
+*** Implementation Plan
     
-    CURRENT BOTTLENECK AT 5000 CELLS:
-    - Assume 70% cells have reactivity > 0.1
-    - Active cells: 3500 × 0.15ms = 525ms per grow()
-    - Plus signaling iterations, VM execution
-    - Total: ~750ms per grow() (too slow)
+    1. TODO: Chemistry capacity limit (CRITICAL)
+       - Max 16-32 chemicals per cell
+       - Limits iteration in signaling/reactions
+       - Enables GPU fixed encoding
+       - Implementation details in sub-task below
     
-*** Real Solutions (User Clarifications)
+    2. TODO: Analyze chemistry energy model
+       - Are too many cells ending up reactive?
+       - Check stability vs reactivity balance
+       - Profile actual 5000-cell descriptor distribution
     
-    1. ❌ Time-slicing: Not applicable (grow() is user-triggered, not per-frame)
+    3. TODO: WebGPU batch reactions
+       - Requires capacity limit first
+       - Batch all reactive cells in one dispatch
+       - Details in sub-task below
+
+*** TODO Implement chemistry capacity limit per cell
+    [2026-01-05] Max 16-32 chemicals per cell
     
-    2. ❌ Probabilistic reactions: Hard no (user rejected)
+    DESIGN:
+    - Constant MAX_CHEMICALS = 32
+    - Capacity mapped from descriptor (mass or energy)
+      * Low mass/energy cells: 8-16 chemicals
+      * High mass/energy cells: 24-32 chemicals
+    - Eviction policy when full:
+      * Option A: Drop lowest amount
+      * Option B: Merge similar chemicals (complex)
+      * Start with A (simpler)
     
-    3. TODO: True dormancy tracking
+    CHANGES NEEDED:
+    
+    1. cell.js - Add capacity check to absorbChemicals():
+       ```javascript
+       absorbChemicals(externalChemicals, rate) {
+         if (!externalChemicals) return;
+         const permeability = this.getDescriptorByte(5) / 255;
+         if (permeability < 0.01) return;
+         
+         // Calculate capacity from mass descriptor
+         const mass = this.getDescriptorByte(7);
+         const capacity = Math.floor(8 + (mass / 255) * 24); // 8-32 range
+         
+         for (const [id, externalItem] of externalChemicals.entries()) {
+           if (externalItem.amount < MIN_TRANSFER_AMOUNT) continue;
+           
+           // Check if already have this chemical
+           const existing = this.chemicalContext.get(id);
+           if (existing) {
+             existing.amount += amountToAbsorb;
+             continue;
+           }
+           
+           // Check capacity before adding new
+           if (this.chemicalContext.size >= capacity) {
+             // Evict lowest amount chemical
+             let minAmount = Infinity;
+             let minId = null;
+             for (const [cid, item] of this.chemicalContext.entries()) {
+               if (item.amount < minAmount) {
+                 minAmount = item.amount;
+                 minId = cid;
+               }
+             }
+             // Only replace if new chemical is more abundant
+             if (amountToAbsorb > minAmount) {
+               this.chemicalContext.delete(minId);
+             } else {
+               continue; // Skip this chemical
+             }
+           }
+           
+           // Add new chemical
+           const registered = ChemicalRegistry.register(externalItem.chemical);
+           this.chemicalContext.set(id, { chemical: registered, amount: amountToAbsorb });
+           externalItem.amount -= amountToAbsorb;
+         }
+       }
+       ```
+    
+    2. signalNeighbors() - Already benefits (max 32 iterations)
+    
+    3. reactInternal() - Already benefits (max 496 pairs instead of 5000+)
+    
+    EXPECTED GAINS:
+    - Signaling: 2-3x faster (fewer chemicals to iterate)
+    - Reactions: 2-3x faster (fewer pairs to check)
+    - Memory: Bounded growth
+    - Enables: GPU fixed encoding (32 slots)
+    
+    FILES TO MODIFY:
+    - src/flower/cell.js (absorbChemicals method)
+
+*** TODO WebGPU batch reactions (After capacity limit)
+    [2026-01-05] Batch 1000+ cell reactions on GPU
+    
+    PREREQUISITES:
+    - Chemistry capacity limit (enables fixed encoding)
+    
+    HIGH-LEVEL DESIGN:
+    1. Encode all reactive cells' chemistry to GPU buffers
+       - Fixed 32-slot array per cell
+       - atomTypes, edgeList, amounts
+    
+    2. Dispatch compute shader: reactCell(cellId)
+       - Each workgroup = 64 cells
+       - Find max 2 abundant (parallel reduction)
+       - Compute transitions (parallel edge scan)
+       - Apply ONE transition
+    
+    3. Readback results
+       - Update cell chemistry from GPU buffers
+       - Rebuild ChemicalRegistry on CPU
+    
+    EFFORT: High (1-2 weeks, 500+ lines WGSL + JS glue)
+    GAIN: 5-10x for reactive cells (500ms → 50-100ms)
+    
+    DEFERRED: Start with capacity limit, measure gains first
        - Cell states: "active" vs "dormant"
        - Dormant = no chemistry change for N consecutive grow() calls
        - Dormant cells: skip react(), skip VM, skip signaling

@@ -2,6 +2,7 @@ import { GeneVM } from "./genevm.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
 
 const MIN_TRANSFER_AMOUNT = 0.001;
+const MAX_CHEMICALS_BASE = 32; // Maximum chemicals per cell
 
 export class Cell {
   constructor(
@@ -228,6 +229,10 @@ export class Cell {
     const permeability = this.getDescriptorByte(5) / 255;
     if (permeability < 0.01) return;
 
+    // Calculate capacity from mass descriptor (8-32 range)
+    const mass = this.getDescriptorByte(7);
+    const capacity = Math.floor(8 + (mass / 255) * 24);
+
     for (const [id, externalItem] of externalChemicals.entries()) {
       if (externalItem.amount < MIN_TRANSFER_AMOUNT) continue;
       
@@ -236,15 +241,38 @@ export class Cell {
       if (amountToAbsorb > MIN_TRANSFER_AMOUNT) {
         const existingItem = this.chemicalContext.get(id);
         if (existingItem) {
+          // Already have this chemical, just add amount
           existingItem.amount += amountToAbsorb;
+          externalItem.amount -= amountToAbsorb;
         } else {
+          // New chemical - check capacity
+          if (this.chemicalContext.size >= capacity) {
+            // At capacity - find lowest amount to potentially evict
+            let minAmount = Infinity;
+            let minId = null;
+            for (const [cid, item] of this.chemicalContext.entries()) {
+              if (item.amount < minAmount) {
+                minAmount = item.amount;
+                minId = cid;
+              }
+            }
+            
+            // Only replace if new chemical is more abundant
+            if (amountToAbsorb > minAmount && minId) {
+              this.chemicalContext.delete(minId);
+            } else {
+              continue; // Skip this chemical, at capacity
+            }
+          }
+          
+          // Add new chemical
           const registered = ChemicalRegistry.register(externalItem.chemical);
           this.chemicalContext.set(id, {
             chemical: registered,
             amount: amountToAbsorb,
           });
+          externalItem.amount -= amountToAbsorb;
         }
-        externalItem.amount -= amountToAbsorb;
       }
     }
   }
