@@ -928,3 +928,28 @@ IMPLEMENTED:
 
 Expected gain: 2-3x speedup on reactive cells
 Preserves emergent traits: YES
+
+** CPU Optimization Status [2026-01-05]
+
+ALREADY IMPLEMENTED (no further action needed):
+- ✅ Cache descriptor calculations - line 201 in chemical.js
+- ✅ Lazy notation generation - line 525, only computed when called
+- ✅ Pre-compute valences array - just added in _findAllTransitions
+- ✅ Cache invalidation on changes - line 928, 946, 201
+
+NOT SAFE TO IMPLEMENT:
+- ❌ Pool Chemical objects - risky, complex lifecycle management
+- ❌ Batch VF3 calls with memoization - VF3 results not reusable (context-dependent)
+- ❌ Early exit in _findAllTransitions (limit to 5) - affects emergent behavior
+- ❌ Skip deriveMolecularProperties for non-reactive - already cached (line 688)
+
+CONCLUSION:
+All safe CPU optimizations already implemented. The bottleneck is algorithmic:
+- VF3 subgraph matching is O(n!) worst case
+- reactWith() on 5000 cells with 5-10 chemicals each = expensive
+- No further safe optimizations available without algorithm changes
+
+To get 2-3x gain, need to:
+1. Reduce number of reactive cells (chemistry capacity gating)
+2. Reduce reaction frequency (probabilistic skip)
+3. OR use WASM for tighter execution
