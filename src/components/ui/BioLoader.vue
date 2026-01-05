@@ -1,5 +1,5 @@
 <template>
-  <svg class="bio-loader" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <svg class="bio-loader" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" :style="{ width: size, height: size }">
     <!-- Connecting Links (Base) -->
     <path d="M12 6 L17.2 15 L6.8 15 Z" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.2" stroke-linejoin="round" />
     
@@ -15,6 +15,12 @@
     <circle cx="6.8" cy="15" r="2" fill="currentColor" class="animate-pulse-3" opacity="0.4" />
   </svg>
 </template>
+
+<script setup>
+defineProps({
+  size: { type: String, default: '1.2em' }
+});
+</script>
 
 <style scoped>
 /* Sequential lighting of nodes */

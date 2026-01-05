@@ -67,10 +67,12 @@
             :key="amt"
             @click="$emit('grow', amt)" 
             :disabled="stats.isGrowing"
-            class="w-10 py-1.5 text-[9px] font-black hover:text-primary-500 text-gray-300 border border-white/10 rounded-lg transition-all active:scale-95 uppercase bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+            class="relative w-10 py-1.5 text-[9px] font-black hover:text-primary-500 text-gray-300 border border-white/10 rounded-lg transition-all active:scale-95 uppercase bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center overflow-hidden"
           >
-            <BioLoader v-if="stats.isGrowing" class="w-5 h-5 text-gray-400" />
-            <span v-else>+{{ amt }}</span>
+            <div v-if="stats.isGrowing" class="absolute inset-0 flex items-center justify-center bg-inherit">
+               <BioLoader size="1.8em" class="text-gray-400" />
+            </div>
+            <span :class="{ 'opacity-0': stats.isGrowing }">+{{ amt }}</span>
           </button>
         </div>
       </div>

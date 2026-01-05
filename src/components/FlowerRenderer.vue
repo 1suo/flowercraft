@@ -373,6 +373,100 @@ function runGPULoop() {
   });
 }
 
+function updateGraphFromWorker(newGraphData) {
+  if (graphData.value && graphData.value.nodes) {
+    const oldNodeMap = new Map(graphData.value.nodes.map(n => [n.id, n]));
+    
+    newGraphData.nodes.forEach(newNode => {
+      const oldNode = oldNodeMap.get(newNode.id);
+      if (oldNode) {
+        newNode.x = oldNode.x;
+        newNode.y = oldNode.y;
+        newNode.z = oldNode.z;
+        newNode.vx = oldNode.vx;
+        newNode.vy = oldNode.vy;
+        newNode.vz = oldNode.vz;
+        newNode.fx = oldNode.fx;
+        newNode.fy = oldNode.fy;
+        newNode.fz = oldNode.fz;
+      } else {
+        const connectedLink = newGraphData.links.find(l => l.source === newNode.id || l.target === newNode.id);
+        if (connectedLink) {
+          const neighborId = connectedLink.source === newNode.id ? connectedLink.target : connectedLink.source;
+          const neighbor = oldNodeMap.get(neighborId);
+          if (neighbor) {
+            const angle1 = Math.random() * Math.PI * 2;
+            const angle2 = Math.random() * Math.PI;
+            const r = 2.0 + Math.random() * 3.0;
+            newNode.x = neighbor.x + r * Math.sin(angle2) * Math.cos(angle1);
+            newNode.y = neighbor.y + r * Math.sin(angle2) * Math.sin(angle1);
+            newNode.z = neighbor.z + r * Math.cos(angle2);
+            newNode.vx = neighbor.vx || 0;
+            newNode.vy = neighbor.vy || 0;
+            newNode.vz = neighbor.vz || 0;
+          } else {
+             newNode.x = (Math.random() - 0.5) * 10;
+             newNode.y = (Math.random() - 0.5) * 10;
+             newNode.z = (Math.random() - 0.5) * 10;
+          }
+        } else {
+           newNode.x = (Math.random() - 0.5) * 10;
+           newNode.y = (Math.random() - 0.5) * 10;
+           newNode.z = (Math.random() - 0.5) * 10;
+        }
+      }
+    });
+  }
+  
+  graphData.value = newGraphData;
+  updateMesh();
+  
+  if (physicsGPU && physicsBackend.value === 'GPU') {
+    const gpuNodes = graphData.value.nodes.map((n, i) => ({
+      x: n.x || 0,
+      y: n.y || 0,
+      z: n.z || 0,
+      vx: n.vx || 0,
+      vy: n.vy || 0,
+      vz: n.vz || 0,
+      fx: n.fx,
+      fy: n.fy,
+      fz: n.fz,
+      index: i
+    }));
+    
+    const gpuLinks = graphData.value.links.map(l => ({
+      source: graphData.value.nodes.findIndex(n => n.id === l.source),
+      target: graphData.value.nodes.findIndex(n => n.id === l.target)
+    }));
+    
+    physicsGPU.init(gpuNodes, gpuLinks);
+    physicsGPU.alpha = Math.max(physicsGPU.alpha, 0.5);
+  }
+  
+  if (worker.value) {
+    worker.value.postMessage({
+      type: "update",
+      data: {
+        nodes: graphData.value.nodes.map((n) => ({
+          id: n.id,
+          x: n.x,
+          y: n.y,
+          z: n.z,
+          fx: n.fx,
+          fy: n.fy,
+          fz: n.fz,
+          size: flower.value.cellsById.get(n.id)?.size || 1,
+        })),
+        links: graphData.value.links.map((l) => ({
+          source: l.source,
+          target: l.target,
+        })),
+      },
+    });
+  }
+}
+
 function initWorker() {
   if (!graphData.value) return;
   
@@ -416,7 +510,7 @@ function initWorker() {
         fx: n.fx,
         fy: n.fy,
         fz: n.fz,
-        size: flower.value.cells.find((c) => c.id === n.id).metrics.size,
+        size: flower.value.cellsById.get(n.id)?.size || 1,
       })),
       links: graphData.value.links.map((l) => ({
         source: l.source,
