@@ -13,14 +13,14 @@ export class Flower {
     this.age = 0;
     this.id = Flower.currentId++;
 
-    // External chemical pool
+    // External chemical pool (integer molecule counts)
     this.externalChemicals = new Map();
     for (let i = 0; i < 16; i++) {
       const chem = new Chemical(`ext_chem_${i}`);
       chem.generateRandom(Math.floor(Math.random() * 3) + 1);
       this.externalChemicals.set(chem.id, {
         chemical: chem,
-        amount: Math.random() * 5,
+        amount: Math.floor(Math.random() * 500) + 100, // 100-600 molecules
       });
     }
 

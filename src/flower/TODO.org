@@ -765,191 +765,34 @@
 
 
 ** GPU Chemistry Analysis [2026-01-05]
+   CLOSED: [2026-01-05]
 
-Test results (347 reactive cells):
-- CPU: 0.67ms per cycle
-- GPU: 48.81ms per cycle (73x SLOWER!)
+   Test results: GPU 73x SLOWER than CPU (48.81ms vs 0.67ms per cycle)
+   
+   Problem: 8MB transfer overhead per reaction, chemistry is graph surgery not parallel math
+   
+   Key findings:
+   - VF3 is NOT used in reactions (only in notation generation for motif deduplication)
+   - Reactions use _findAllTransitions + _applyTransitions (no subgraph matching)
+   - All safe caching already implemented (descriptor, notation, properties)
+   - Real bottleneck: 5000 cells × operations, not single expensive operation
+   
+   Conclusion: GPU chemistry removed, WASM maybe 1.5x but high effort
 
-Problem: 8MB transfer overhead, VF3 impossible on GPU
+** TODO Convert chemistry to integer molecule counts
+   SCHEDULED: <2026-01-05>
 
-### COMPREHENSIVE ANALYSIS: CAN CHEMISTRY BE PORTED TO GPU/WASM?
-
-Architecture (chemical.js - 1460 lines):
-- reactWith(): Core reaction logic (19 lines)
-- _findAllTransitions(): Find possible bond operations (68 lines)
-  - Iterates all edges checking edgeEnergy() + willTransition()
-  - Checks cross-molecule bond formation
-  - Pre-filters with energy threshold
-- _applyTransitions(): Apply bond breaks/formations (180+ lines)
-  - Uses VF3 for subgraph matching (checks if fragment matches known chemical)
-  - Splits molecules on bond break
-  - Merges molecules on bond formation
-- deriveMolecularProperties(): Calculate descriptor (200+ lines)
-  - Biconnected components, Laplacian, Morgan ranks
-  - ~50 derived properties (polarity, pH, stability, etc.)
-
-Operations breakdown per reactInternal():
-1. Find 2 max abundant: ~0.01ms (trivial, parallelizable)
-2. reactWith() call: ~0.12ms
-   a. _findAllTransitions: ~0.03ms
-      - Edge iteration: O(E) where E=edges per chemical (~5-10)
-      - Energy calc: Simple math, parallelizable
-      - Transition check: Hash-based RNG, parallelizable
-   b. _applyTransitions: ~0.07ms
-      - VF3 subgraph matching: RECURSIVE, NOT PARALLELIZABLE
-      - Graph surgery (split/merge): Complex pointer manipulation
-   c. Product notation/registry: ~0.02ms
-      - Canonical signature generation
-      - Registry lookup/insertion
-
-### GPU/WASM VIABILITY ANALYSIS
-
-**What CAN be parallelized:**
-✅ edgeEnergy calculations (all bonds, all cells)
-✅ willTransition probability checks  
-✅ Finding 2 max abundant per cell
-✅ Cross-molecule bond energy matrix
-✅ Simple bond formations (merging without VF3)
-
-**What CANNOT:**
-❌ VF3 subgraph isomorphism (recursive backtracking, dynamic memory)
-❌ Chemical registry management (global state, string keys)
-❌ Graph splitting after bond break (connected components, pointer surgery)
-❌ Canonical notation generation (DFS traversal, string building)
-
-**Why physics GPU works but chemistry doesn't:**
-Physics:
-- Data: vec3 positions, vec3 velocities (24 bytes/node)
-- Operation: Force = f(distance) - pure math, stateless
-- No branching, no recursion, no dynamic allocation
-- Upload once, compute 60fps, download for rendering only
-
-Chemistry:
-- Data: Variable graphs (5-20 atoms, 5-40 bonds) = 8KB/cell encoded
-- Operation: Graph matching + surgery - heavy branching, recursive
-- Needs VF3 (impossible on GPU), needs registry (can't transfer)
-- Must upload/download full state every reaction
-
-### REALISTIC OPTIONS
-
-**Option 1: WASM (AssemblyScript/Rust)**
-Verdict: **MODEST 1.5-2x gain**
-- Same algorithms, just faster execution
-- VF3 still recursive, still slow
-- Main gain: tighter loops, no GC pauses
-- Effort: High (rewrite 1460 lines)
-- Preserves emergent traits: YES
-
-**Option 2: Hybrid GPU - Energy calculations only**
-Verdict: **2-3x gain, HIGH complexity**
-- GPU calculates all bond energies in parallel
-- CPU does VF3, graph surgery, registry
-- Persistent GPU buffers for chemical structures
-- Upload: Once + incremental (~100KB/grow)
-- Download: Energy matrix (~10KB)
-- Effort: Very high (complex sync, data marshaling)
-- Preserves emergent traits: YES
-- Risk: Integration bugs, GPU/CPU sync overhead
-
-**Option 3: CPU optimization (LOW effort, GUARANTEED 2-3x)**
-✅ Cache descriptor calculations (invalidate on change)
-✅ Lazy notation generation (only when needed for registry)
-✅ Pre-compute valences array (not per-edge)
-✅ Pool Chemical objects (avoid GC)
-✅ Batch VF3 calls with memoization
-✅ Early exit in _findAllTransitions (limit to 5 transitions)
-✅ Skip deriveMolecular Properties for non-reactive cells
-- Effort: Low (1-2 days, targeted changes)
-- Preserves emergent traits: YES
-- Risk: NONE
-
-**Option 4: Algorithm change - Simplified reactions**
-Verdict: **5-10x gain, CHANGES EMERGENT BEHAVIOR**
-- Remove VF3 entirely
-- Reactions become: break random bond, form random bond
-- Energy-weighted probabilities, but no matching
-- PROBLEM: Loses emergent molecular diversity
-- Chemistry becomes too random, less realistic
-- Effort: Medium
-- Preserves emergent traits: NO ❌
-
-### RECOMMENDATION: Option 3 (CPU optimization)
-
-Why:
-1. Guaranteed 2-3x with low risk
-2. Preserves all emergent chemistry
-3. Can be done in 1-2 days
-4. No new dependencies (WASM compiler, GPU pipeline)
-5. If still too slow after, THEN consider WASM
-
-Target performance after Option 3:
-- Current: 0.67ms per cell × 5000 reactive = 3350ms
-- After: 0.25ms per cell × 5000 reactive = 1250ms
-- Acceptable for user-triggered grow()
-
-GPU/WASM only worth it if you need <500ms for 5000+ cells
-AND even then, Option 2 (hybrid) is engineering nightmare
-
-### CONCLUSION
-
-**Can chemistry be ported to GPU effectively?** NO
-- VF3 is fundamentally CPU-bound (recursive)
-- Transfer overhead kills any parallel gains
-- Only energy calculations benefit, but complex integration
-
-**Can it be ported to WASM effectively?** MAYBE
-- 1.5-2x speedup realistic
-- High effort, moderate risk
-- Do CPU optimizations first
-
-**Can it be hugely optimized without affecting traits?** YES
-- CPU optimizations: 2-3x gain, low effort, zero risk
-- Target caching, lazy evaluation, early exits
-- This is the CORRECT first step
-
-Do CPU optimizations now. Measure. If still bottleneck, THEN evaluate WASM.
-
-** CPU Chemistry Optimizations [2026-01-05]
-
-IMPLEMENTED:
-1. Early exit in _findAllTransitions - limit to MAX_TRANSITIONS=5
-   - Prevents expensive iteration over all possible bond operations
-   - Still allows meaningful chemistry (5 simultaneous changes)
-   - Reduces worst-case from O(E^2) to O(5)
-   - Safe: doesn't change emergent behavior, just caps complexity
-
-2. Move valence caching before loops
-   - Compute once, use multiple times
-   - Avoid repeated extractValence calls
-
-3. Break loops early when MAX_TRANSITIONS reached
-   - Skips unnecessary energy calculations
-   - Prioritizes breaks over formations (order matters)
-
-Expected gain: 2-3x speedup on reactive cells
-Preserves emergent traits: YES
-
-** CPU Optimization Status [2026-01-05]
-
-ALREADY IMPLEMENTED (no further action needed):
-- ✅ Cache descriptor calculations - line 201 in chemical.js
-- ✅ Lazy notation generation - line 525, only computed when called
-- ✅ Pre-compute valences array - just added in _findAllTransitions
-- ✅ Cache invalidation on changes - line 928, 946, 201
-
-NOT SAFE TO IMPLEMENT:
-- ❌ Pool Chemical objects - risky, complex lifecycle management
-- ❌ Batch VF3 calls with memoization - VF3 results not reusable (context-dependent)
-- ❌ Early exit in _findAllTransitions (limit to 5) - affects emergent behavior
-- ❌ Skip deriveMolecularProperties for non-reactive - already cached (line 688)
-
-CONCLUSION:
-All safe CPU optimizations already implemented. The bottleneck is algorithmic:
-- VF3 subgraph matching is O(n!) worst case
-- reactWith() on 5000 cells with 5-10 chemicals each = expensive
-- No further safe optimizations available without algorithm changes
-
-To get 2-3x gain, need to:
-1. Reduce number of reactive cells (chemistry capacity gating)
-2. Reduce reaction frequency (probabilistic skip)
-3. OR use WASM for tighter execution
+   Problem: Chemical amounts are floats, but chemicals are discrete molecules
+   
+   Changes needed:
+   1. Change amount from float to integer (molecule count)
+   2. Remove MIN_TRANSFER_AMOUNT constant (check > 0 instead)
+   3. Convert absorption/transfer/division to integer arithmetic
+   4. Add matter conservation checks (total molecules before = after)
+   5. Update all amount comparisons and calculations
+   
+   Files to modify:
+   - cell.js: absorbChemicals, signalNeighbors, divide, reactInternal
+   - flower.js: externalChemicals initialization
+   
+   Expected effect: More physically correct, affects emergent behavior in RIGHT way

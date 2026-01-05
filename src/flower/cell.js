@@ -1,7 +1,6 @@
 import { GeneVM } from "./genevm.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
 
-const MIN_TRANSFER_AMOUNT = 0.001;
 const MAX_CHEMICALS_BASE = 8; // Maximum chemicals per cell
 
 export class Cell {
@@ -193,8 +192,8 @@ export class Cell {
       for (const prod of res.products) {
         const reg = ChemicalRegistry.register(prod);
         const existing = this.chemicalContext.get(reg.id);
-        if (existing) existing.amount += 0.1;
-        else this.chemicalContext.set(reg.id, { chemical: reg, amount: 0.1 });
+        if (existing) existing.amount += 1;
+        else this.chemicalContext.set(reg.id, { chemical: reg, amount: 1 });
       }
     }
   }
@@ -234,11 +233,11 @@ export class Cell {
     const capacity = Math.floor(8 + (mass / 255) * 24);
 
     for (const [id, externalItem] of externalChemicals.entries()) {
-      if (externalItem.amount < MIN_TRANSFER_AMOUNT) continue;
+      if (externalItem.amount <= 0) continue;
       
-      const amountToAbsorb = externalItem.amount * permeability * rate;
+      const amountToAbsorb = Math.floor(externalItem.amount * permeability * rate);
 
-      if (amountToAbsorb > MIN_TRANSFER_AMOUNT) {
+      if (amountToAbsorb > 0) {
         const existingItem = this.chemicalContext.get(id);
         if (existingItem) {
           // Already have this chemical, just add amount
@@ -283,19 +282,23 @@ export class Cell {
     if (signalStrength < 0.1) return;
 
     for (const [id, item] of this.chemicalContext.entries()) {
-      if (item.amount < MIN_TRANSFER_AMOUNT) continue;
+      if (item.amount <= 0) continue;
 
-      const amountToTransfer = item.amount * signalStrength * 0.1;
-      if (amountToTransfer > MIN_TRANSFER_AMOUNT) {
-        const perNeighbor = amountToTransfer / neighbors.length;
-        for (const neighbor of neighbors) {
-          const receptivity = neighbor.getDescriptorByte(5) / 255; // neighbor.Permeability
-          const actualAmount = perNeighbor * receptivity;
-          if (actualAmount > MIN_TRANSFER_AMOUNT) {
-            item.amount -= actualAmount;
-            const transferMap = new Map([[id, { chemical: item.chemical, amount: actualAmount }]]);
-            neighbor.absorbChemicals(transferMap, 1.0);
+      const amountToTransfer = Math.floor(item.amount * signalStrength * 0.1);
+      if (amountToTransfer > 0) {
+        const perNeighbor = Math.floor(amountToTransfer / neighbors.length);
+        if (perNeighbor > 0) {
+          let totalTransferred = 0;
+          for (const neighbor of neighbors) {
+            const receptivity = neighbor.getDescriptorByte(5) / 255;
+            const actualAmount = Math.floor(perNeighbor * receptivity);
+            if (actualAmount > 0) {
+              totalTransferred += actualAmount;
+              const transferMap = new Map([[id, { chemical: item.chemical, amount: actualAmount }]]);
+              neighbor.absorbChemicals(transferMap, 1.0);
+            }
           }
+          item.amount -= totalTransferred; // Matter conservation
         }
       }
     }
@@ -316,8 +319,9 @@ export class Cell {
 
     daughter.chemicalContext = new Map();
     for (const [id, item] of this.chemicalContext.entries()) {
-      const half = item.amount / 2;
-      item.amount = half;
+      const half = Math.floor(item.amount / 2);
+      const remainder = item.amount - half; // Matter conservation
+      item.amount = remainder;
       const reg = ChemicalRegistry.register(item.chemical);
       daughter.chemicalContext.set(reg.id, { chemical: reg, amount: half });
     }
