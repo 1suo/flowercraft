@@ -11,10 +11,12 @@ export class Cell {
     environment,
     modifyGraph,
     activeGeneIndex,
+    generation = 0,
   ) {
     this.id = id;
     this.genotype = genotype;
     this.activeGeneIndex = activeGeneIndex || 0;
+    this.generation = generation;
 
     this.chemicalContext = new Map();
     // Initialize with a few basic chemicals (Universal Substrate)
@@ -24,6 +26,8 @@ export class Cell {
       age: 0,
       mass: 0,
     };
+    
+    this.history = [];
 
     this.environment = environment || {
       light: Math.random() + 0.5,
@@ -157,8 +161,36 @@ export class Cell {
     // 5. UPDATE: Descriptor
     this.updateDescriptor();
     
+    // 6. RECORD HISTORY: Every 10 ticks to avoid memory bloat
+    if (this.metrics.age % 10 === 0) {
+      this.recordHistorySnapshot();
+    }
+    
     // Clear tick cache
     this._tickDescriptorCache = null;
+  }
+  
+  recordHistorySnapshot() {
+    // Keep only last 100 snapshots to prevent memory issues
+    if (this.history.length >= 100) {
+      this.history.shift();
+    }
+    
+    // Snapshot chemical context (shallow copy of keys/amounts)
+    const chemSnapshot = new Map();
+    for (const [id, item] of this.chemicalContext.entries()) {
+      chemSnapshot.set(id, {
+        notation: item.chemical.generateRationalNotation(0),
+        amount: item.amount
+      });
+    }
+    
+    this.history.push({
+      tick: this.metrics.age,
+      descriptor: this.descriptor,
+      chemicalCount: this.chemicalContext.size,
+      chemSnapshot,
+    });
   }
 
   reactInternal() {
@@ -315,6 +347,7 @@ export class Cell {
       this.environment,
       this.modifyGraph,
       this.activeGeneIndex,
+      this.generation + 1, // Increment generation
     );
 
     daughter.chemicalContext = new Map();
