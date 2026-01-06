@@ -357,6 +357,27 @@
     [2026-01-06 Вт] See that you created component, but didn't document it here.
     Gene explanation needs to be more compact and informative in human-readable form.
     Now it's HUGE divs of opcodes with minimal explanation. Need a list with opcode and short description, and need to actually execute them to write meaningful explanations. For example,  "GA: Synthesize chemical based on X value (e.g. high X → complex molecule)". Need to cover all opcodes this way, probably need a compose function for that.
+
+*** Implementation [2026-01-06 08:33 UTC]
+    
+    COMPLETED:
+    - Created GenotypeViewer.vue component
+    - Collapsible gene cards (click to expand)
+    - Color-coded opcodes by type (setup/adjust/control/action)
+    - Gene summary: analyzes sequence and describes behavior
+      Example: "This gene reads cell state, makes decisions, triggers division"
+    - Improved opcode descriptions (contextual, action-oriented)
+      Example: "GC: Sense cell state (energy/stability/etc) into R"
+    - Shows opcode counts by type
+    - Modal integration in PhytoLab with "DNA" button
+    
+    FEATURES:
+    - Scales to 100+ genes (only expanded gene shows full detail)
+    - Short symbolic names (X→R, JMP+, CHEM)
+    - Full descriptions on hover
+    - Gene behavior inference from opcode patterns
+    
+    STATUS: Complete, integrated, tested
     
 
 ** PROGRESS Cell explorer
