@@ -384,4 +384,23 @@ export class Cell {
       radius: 0.1 + (this.metrics.mass * 0.05),
     };
   }
+  
+  toJSON() {
+    return {
+      id: this.id,
+      generation: this.generation,
+      activeGeneIndex: this.activeGeneIndex,
+      descriptor: this.descriptor.toString(16),
+      metrics: this.metrics,
+      color: this.getColor(),
+      history: this.history,
+      chemicalContext: Array.from(this.chemicalContext.entries()).map(([id, item]) => [
+        id,
+        {
+          notation: item.chemical.generateRationalNotation(0),
+          amount: item.amount
+        }
+      ])
+    };
+  }
 }

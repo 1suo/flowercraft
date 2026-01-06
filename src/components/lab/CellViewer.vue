@@ -1,5 +1,5 @@
 <template>
-  <div class="cell-viewer font-mono p-4">
+  <div class="cell-viewer font-mono p-4 max-h-[70vh] overflow-y-auto">
     <div class="mb-4 pb-3 border-b border-glass-border">
       <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Cell {{ cell.id }}</div>
       <div class="grid grid-cols-2 gap-2">
@@ -58,6 +58,20 @@
         </div>
       </div>
     </div>
+    
+    <div v-if="cell.history?.length > 0" class="mb-4">
+      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">History ({{ cell.history.length }} snapshots)</div>
+      <div class="space-y-1">
+        <div 
+          v-for="(snapshot, index) in cell.history.slice(-5).reverse()" 
+          :key="index"
+          class="bg-glass-bg border-l-2 border-primary-500 px-2 py-1 text-[10px]"
+        >
+          <span class="text-primary-500 font-black">T{{ snapshot.tick }}</span>
+          <span class="text-gray-500 ml-2">{{ snapshot.chemicalCount }} chems</span>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -90,7 +104,7 @@ const descriptorBytes = computed(() => {
   return bytes;
 });
 
-const byteLabels = ['Energy', 'Stability', 'Growth', 'Defense', 'Nutrient', 'Signal', 'Visual', 'Reserved'];
+const byteLabels = ['Stiffness', 'Fluidity', 'Energy', 'Signal', 'Reactivity', 'Permeability', 'Stability', 'Visual'];
 
 const activeGene = computed(() => {
   if (!props.flower?.genotype?.genes) return null;

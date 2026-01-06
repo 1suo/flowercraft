@@ -66,22 +66,7 @@ function sendUpdate() {
   if (!flower) return;
 
   const graphData = flower.getGraphData();
-  const cellsData = flower.cells.map(c => ({
-    id: c.id,
-    color: c.getColor(),
-    size: c.metrics.size,
-    activeGeneIndex: c.activeGeneIndex,
-    generation: c.generation,
-    descriptor: c.descriptor.toString(16),
-    metrics: c.metrics,
-    chemicalContext: Array.from(c.chemicalContext.entries()).map(([id, item]) => [
-      id, 
-      { 
-        notation: item.chemical.generateRationalNotation(0), 
-        amount: item.amount 
-      }
-    ])
-  }));
+  const cellsData = flower.cells.map(c => c.toJSON());
 
   const externalChems = Array.from(flower.externalChemicals.entries()).map(([id, item]) => [
     id,
