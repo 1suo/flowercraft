@@ -515,8 +515,13 @@ const onMouseClick = (event) => {
       const cell = flower.value.cellsById.get(cellId);
       
       if (cell) {
+        console.log('FlowerRenderer emitting cell-selected:', cell);
         emit('cell-selected', cell);
+      } else {
+        console.log('Cell not found in cellsById for ID:', cellId);
       }
+    } else {
+      console.log('No node found at vertex index:', vertexIndex);
     }
   }
 };

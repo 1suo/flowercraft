@@ -7,7 +7,7 @@
         :bg="'#000000'" 
         :transparent="true" 
         :showControls="true"
-        @cell-selected="$emit('cell-selected', $event)"
+        @cell-selected="handleCellSelected"
       />
     </figure>
     <!-- You can add navigation arrows and overlay here if needed -->
@@ -23,7 +23,12 @@ const props = defineProps({
   flower: Flower,
 });
 
-defineEmits(['cell-selected']);
+const emit = defineEmits(['cell-selected']);
+
+const handleCellSelected = (cell) => {
+  console.log('PlantEvolution received cell-selected:', cell);
+  emit('cell-selected', cell);
+};
 </script>
 
 <style scoped>
