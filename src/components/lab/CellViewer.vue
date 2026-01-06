@@ -5,11 +5,11 @@
       <div class="grid grid-cols-2 gap-2">
         <div class="bg-glass-bg border border-glass-border rounded p-2">
           <div class="text-[8px] text-gray-500 uppercase tracking-widest">Generation</div>
-          <div class="text-lg text-primary-500 font-black">{{ actualCell?.generation || 0 }}</div>
+          <div class="text-lg text-primary-500 font-black">{{ cell.generation || 0 }}</div>
         </div>
         <div class="bg-glass-bg border border-glass-border rounded p-2">
           <div class="text-[8px] text-gray-500 uppercase tracking-widest">Age</div>
-          <div class="text-lg text-primary-500 font-black">{{ actualCell?.metrics?.age || 0 }}</div>
+          <div class="text-lg text-primary-500 font-black">{{ cell.metrics?.age || 0 }}</div>
         </div>
       </div>
     </div>
@@ -29,9 +29,8 @@
     </div>
     
     <div class="mb-4">
-      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Active Gene</div>
+      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Active Gene {{ cell.activeGeneIndex }}</div>
       <div class="bg-glass-bg border border-glass-border rounded p-2">
-        <div class="text-[9px] text-primary-500 font-black mb-1">Gene {{ cell.activeGeneIndex }}</div>
         <div class="flex flex-wrap gap-1">
           <span 
             v-for="(op, i) in activeGeneOpcodes.slice(0, 10)" 
@@ -44,32 +43,18 @@
     </div>
     
     <div class="mb-4">
-      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Chemistry ({{ actualCell?.chemicalContext?.size || 0 }})</div>
+      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Chemistry ({{ cell.chemicalContext?.length || 0 }})</div>
       <div class="space-y-1 max-h-32 overflow-y-auto">
         <div 
-          v-for="[id, item] in Array.from(actualCell?.chemicalContext?.entries() || []).slice(0, 8)" 
-          :key="id"
+          v-for="([id, item], index) in (cell.chemicalContext || []).slice(0, 8)" 
+          :key="index"
           class="flex items-center justify-between bg-glass-bg border border-glass-border rounded px-2 py-1"
         >
-          <code class="text-[9px] text-gray-300">{{ item.chemical.generateRationalNotation(0) }}</code>
+          <code class="text-[9px] text-gray-300">{{ item.notation }}</code>
           <span class="text-[10px] text-orange-500 font-black">{{ Math.floor(item.amount) }}</span>
         </div>
-        <div v-if="(actualCell?.chemicalContext?.size || 0) > 8" class="text-[9px] text-gray-500 text-center py-1">
-          +{{ (actualCell?.chemicalContext?.size || 0) - 8 }} more
-        </div>
-      </div>
-    </div>
-    
-    <div v-if="actualCell?.history?.length > 0">
-      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">History ({{ actualCell.history.length }})</div>
-      <div class="space-y-1">
-        <div 
-          v-for="(snapshot, index) in actualCell.history.slice(-3).reverse()" 
-          :key="index"
-          class="bg-glass-bg border-l-2 border-primary-500 px-2 py-1 text-[10px]"
-        >
-          <span class="text-primary-500 font-black">T{{ snapshot.tick }}</span>
-          <span class="text-gray-500 ml-2">{{ snapshot.chemicalCount }} chems</span>
+        <div v-if="(cell.chemicalContext?.length || 0) > 8" class="text-[9px] text-gray-500 text-center py-1">
+          +{{ (cell.chemicalContext?.length || 0) - 8 }} more
         </div>
       </div>
     </div>
@@ -90,30 +75,28 @@ const props = defineProps({
   }
 });
 
+const descriptorHex = computed(() => {
+  if (!props.cell.descriptor) return '0x0000000000000000';
+  return '0x' + props.cell.descriptor.padStart(16, '0');
+});
+
+const descriptorBytes = computed(() => {
+  if (!props.cell.descriptor) return [0, 0, 0, 0, 0, 0, 0, 0];
+  const desc = BigInt('0x' + props.cell.descriptor);
+  const bytes = [];
+  for (let i = 0; i < 8; i++) {
+    bytes.push(Number((desc >> BigInt(i * 8)) & 0xFFn));
+  }
+  return bytes;
+});
+
+const byteLabels = ['Energy', 'Stability', 'Growth', 'Defense', 'Nutrient', 'Signal', 'Visual', 'Reserved'];
+
 const activeGene = computed(() => {
   if (!props.flower?.genotype?.genes) return null;
   const index = props.cell.activeGeneIndex % props.flower.genotype.genes.length;
   return props.flower.genotype.genes[index];
 });
-
-const descriptorHex = computed(() => {
-  return '0x0000000000000000'; // Placeholder since descriptor not accessible
-});
-
-const descriptorBytes = computed(() => {
-  return [0, 0, 0, 0, 0, 0, 0, 0]; // Placeholder
-});
-
-const byteLabels = [
-  'Stiffness',
-  'Fluidity',
-  'Reactivity',
-  'Energy',
-  'Signal',
-  'Permeability',
-  'Visual',
-  'Mass'
-];
 
 const activeGeneOpcodes = computed(() => {
   if (!activeGene.value?.sequence) return [];
