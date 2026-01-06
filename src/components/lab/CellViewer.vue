@@ -87,13 +87,15 @@ const props = defineProps({
 });
 
 const descriptorHex = computed(() => {
-  return '0x' + props.cell.descriptor.toString(16).padStart(16, '0');
+  const desc = props.cell.descriptor || props.cell.getDescriptor?.() || 0n;
+  return '0x' + desc.toString(16).padStart(16, '0');
 });
 
 const descriptorBytes = computed(() => {
+  const desc = props.cell.descriptor || props.cell.getDescriptor?.() || 0n;
   const bytes = [];
   for (let i = 0; i < 8; i++) {
-    bytes.push(Number((props.cell.descriptor >> BigInt(i * 8)) & 0xFFn));
+    bytes.push(Number((desc >> BigInt(i * 8)) & 0xFFn));
   }
   return bytes;
 });
