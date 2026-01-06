@@ -498,17 +498,37 @@ const mouse = new THREE.Vector2();
 const onMouseClick = (event) => {
   console.log('onMouseClick fired! Event:', event);
   console.log('Event target:', event.target);
-  if (!mesh || !graphData.value) return;
+  
+  if (!mesh) {
+    console.log('No mesh available');
+    return;
+  }
+  if (!graphData.value) {
+    console.log('No graphData available');
+    return;
+  }
+  
+  console.log('Mesh exists:', mesh);
+  console.log('GraphData nodes:', graphData.value.nodes?.length);
   
   const rect = rendererContainer.value.getBoundingClientRect();
   mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   
+  console.log('Mouse normalized coords:', mouse.x, mouse.y);
+  console.log('Camera:', camera);
+  
   raycaster.setFromCamera(mouse, camera);
   raycaster.near = 0;
   raycaster.far = Infinity;
   
+  console.log('Raycaster set, attempting intersection...');
   const intersects = raycaster.intersectObject(mesh, false);
+  
+  console.log('Intersects found:', intersects.length);
+  if (intersects.length > 0) {
+    console.log('First intersect:', intersects[0]);
+  }
   
   if (intersects.length > 0) {
     const intersect = intersects[0];
