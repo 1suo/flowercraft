@@ -36,16 +36,7 @@
 *** User Notes
     [2026-01-05 Пн]
     Capacity done. WebGPU isn't applicable here.
-
-** TODO Put flower computation (grow) to worker
-   Need to offload heavy computation from main thread to keep UI responsive.
-   Use Web Workers to run grow() in background. Make clear API for communication.
-   While grow() is running, "grow" buttons should display loading state.
-*** Agent Notes
-    [2026-01-05] Offloaded flower growth to bioWorker.js.
-    Files changed: bioWorker.js, FlowerRenderer.vue, LabPanel.vue
-    Docs updated: src/flower/NEOLIT.md, NEOLIT.md
-    Notes: Flower instance now lives exclusively in bioWorker. UI thread maintains a "shadow" state updated via postMessage. Reconstructed Chemical instances in the main thread for MoleculePreview compatibility. Added loading states to growth buttons.
+    Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 ** TODO Explore ability to create seeds in flower. 
    Need to inspect flower lifecycle to see if seeds can be generated during growth. It needs to be distinctive from existing mesh, probably little spheres at cell centers.
@@ -53,15 +44,8 @@
    - Genotype via opcode, but need meta-programming so that it needs to be explicitly coded, requirements satisfied etc.
    - Chemical context - certain combination of cell parameters triggers seed creation
    - What else?
-*** Agent Notes
-    [2026-01-06] Implemented seed creation and rendering.
-    Files changed: cell.js, genevm.js, FlowerRenderer.vue, config.js
-    Docs updated: src/flower/NEOLIT.md
-    Notes: 
-    - Added `hasSeed` property to `Cell`.
-    - Encoded `hasSeed` in Bit 7 of Byte 6 (Visual) of the descriptor.
-    - Added `GS` opcode to `GeneVM` for manual seed creation.
-    - Added auto-seed logic in `Cell.tick()` based on Energy, Stability, and Age.
-    - Implemented `InstancedMesh` rendering in `FlowerRenderer.vue` for efficient visualization of seeds as golden spheres.
-    - Updated `config.js` to include `GS` in action opcodes.
+
+
+
+
 
