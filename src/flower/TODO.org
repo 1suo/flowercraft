@@ -139,7 +139,182 @@
     Core finding: Need design decision on seed purpose before implementation
     Status: WAITING for design direction
 
+*** User Notes
+    [2026-01-06 Вт] Now we are talking.
+    I can't talk about "core purpose", probably it's a kind of "completing the system" thing.
+    What totally makes sense is: 
+    1. Seeds are tradeable items
+    2. Seeds replace "mutate" button, so player has to grow flowers to get seeds
+    3. Genotype in seed is mutated, mutation is affected by flower's chemistry/environment
+    4. Seeds are emergent from flower growth. Probably an opcode that triggers seed creation, and some chemical/context conditions. Anyway, it must be emergent and true to system (low-level, naturally digital, elegant), and the less hardcoded the better.
+    
+    Answers to unresolved design questions:
+    - Can single flower produce multiple seeds?
+      * Yes, it's not even a question. I repeat, everthing in system must be emergent except computation limits.
+    - Are seeds consumed on planting or reusable?
+      * Interesting question. Probably consumed on planting, and then it's a root cell for new flower. It makes a need to compose some chemical context in it to kickstart growth. I don't know yet how to do it properly. Of course, it needs to be emergent from system.
+    - Do seeds have rarity/quality variations?
+      * Fully emergent, no hardcoded traits.
+    - How does this connect to blockchain/trading? 
+      * I think seed can replace genotype in blockchain as tradeable item. But it adds complexity layer: need to store initial chemical context as well. So for now trade genotypes directly, and just think about expanding to seeds.
 
+*** Continued Design [2026-01-06 08:02 UTC]
+
+    DESIGN DIRECTION CONFIRMED:
+    - Seeds replace "mutate" button (emergent breeding)
+    - Genotype mutated by chemistry/environment
+    - Multiple seeds per flower (emergent)
+    - Seed = root cell with chemical context (consumed on planting)
+    - Fully emergent, minimal hardcoding
+    
+    IMPLEMENTATION APPROACH:
+    
+    Core concept: Seed is a CELL SNAPSHOT that can become a new flower
+    
+    Data structure:
+    ```javascript
+    {
+      id: string,
+      genotype: Genotype,          // mutated from parent
+      chemicalContext: Map,        // inherited from seed cell
+      position: {x, y},            // for harvesting UI
+      timestamp: number,           // flower age when produced
+      parentCellId: number         // lineage tracking
+    }
+    ```
+    
+    MUTATION MECHANISM:
+    
+    Key insight: Use chemistry to drive genotype mutation
+    
+    Approach: Hash cell's chemical state → mutation parameters
+    - Chemical composition determines mutation rate
+    - Specific molecules affect specific genes
+    - Deterministic: same chemistry → same mutations
+    
+    Algorithm sketch:
+    ```javascript
+    function mutateGenotype(genotype, chemicalContext) {
+      // Hash chemistry to get mutation seed
+      const chemHash = hashChemicals(chemicalContext);
+      const rng = new RNG(chemHash);
+      
+      // Mutation rate from chemistry
+      const totalEnergy = sumChemicalEnergies(chemicalContext);
+      const stability = getStabilityMetric(chemicalContext);
+      const mutationRate = (1 - stability) * (totalEnergy / 100);
+      
+      // Apply mutations
+      return genotype.mutate(mutationRate, rng);
+    }
+    ```
+    
+    TRIGGER MECHANISM - FINAL DESIGN:
+    
+    All 16 opcodes used, must overload existing one.
+    
+    CHOSEN: Extend GA (chemistry action)
+    - Current: X % 4 → [bond, break, synthesize, react]
+    - Extend: X >= 4 → seed production
+    
+    Implementation:
+    ```javascript
+    case "GA": {
+      const actionIdx = Math.floor(Math.abs(this.reg.X)) % 8; // changed from %4
+      if (actionIdx >= 4) {
+        // Seed production
+        this.cell.requestSeedProduction();
+      } else {
+        const actions = ["bond", "break", "synthesize", "react"];
+        this.cell.executeChemistryAction(actions[actionIdx]);
+      }
+      break;
+    }
+    ```
+    
+    Cell method:
+    ```javascript
+    requestSeedProduction() {
+      if (this.canProduceSeed()) {
+        this.modifyGraph({ type: 'produceSeed', cellId: this.id });
+      }
+    }
+    
+    canProduceSeed() {
+      // Chemical conditions check
+      if (this.chemicalContext.size < 3) return false;
+      if (this.metrics.age < 50) return false;
+      
+      let complexCount = 0;
+      let stableCount = 0;
+      for (const {chemical, amount} of this.chemicalContext.values()) {
+        const desc = chemical.getDescriptor();
+        const stability = Number((desc >> 56n) & 0xFFn) / 255;
+        const complexity = chemical.getComplexity();
+        if (complexity > 0.5) complexCount++;
+        if (stability > 0.7 && amount > 5) stableCount++;
+      }
+      
+      return complexCount >= 2 && stableCount >= 1;
+    }
+    ```
+    
+    CHEMICAL CONDITIONS:
+    
+    Instead of hardcoded thresholds, use chemical COMPOSITION:
+    - Seed requires specific chemical ratios
+    - High stability + specific molecule types
+    - Emergent from what chemicals cell accumulated
+    
+    Check:
+    ```javascript
+    function canProduceSeed(cell) {
+      const ctx = cell.chemicalContext;
+      if (ctx.size < 3) return false;  // Need variety
+      
+      // Check for stable, complex chemicals
+      let complexCount = 0;
+      let stableCount = 0;
+      for (const {chemical, amount} of ctx.values()) {
+        if (chemical.getComplexity() > 0.5) complexCount++;
+        if (chemical.getStability() > 0.7) stableCount++;
+      }
+      
+      return complexCount >= 2 && stableCount >= 1;
+    }
+    ```
+    
+    RENDERING:
+    
+    Descriptor bit 7 of Byte 6 = seed flag
+    Renderer checks bit, spawns sphere geometry
+    
+    NEXT STEPS:
+    1. ✓ Identify trigger opcode → GA with X >= 4
+    2. Implement Flower.seeds array and produceSeed()
+    3. Implement Cell.canProduceSeed() with chemical conditions
+    4. Implement Cell.requestSeedProduction()
+    5. Modify GA opcode in genevm.js (X % 8 instead of X % 4)
+    6. Implement chemistry-based Genotype.mutate() variant
+    7. Update Cell.updateDescriptor() to encode seed bit
+    8. Add FlowerRenderer seed sphere visualization
+    9. Add UI for harvesting seeds
+    10. Add UI for planting seeds (replaces mutate button)
+    
+    IMPLEMENTATION PRIORITY: Not urgent, but design is ready
+    Status: WAITING → TODO (design complete)
+    
+** TODO Genotype explorer
+   Visualize genotype in UI. It should show opcodes list for each gene, split by actionable ones, and describe what they do in human-readable form. Should be convenient for debugging and understanding genotype structure, support huge genotypes (100+ genes), support single gene (for next task)
+
+** TODO Cell explorer
+   On tap of a cell in the 3D view, show its data in a panel:
+   - Generation (need to add it to cell and track during division)
+   - History of growth states (store in cell with cell params including descriptor at each state)
+   - Descriptor (64-bit hex) with bits explained
+   - Chemistry snapshot (list of chemicals with quantities), on tap show chemical panel (as seen in lab)
+   - ActiveGene explanation (take from Genotype explorer)
+   
 
 
 
