@@ -541,49 +541,42 @@ const onMouseClick = (event) => {
   console.log('Mesh material:', mesh.material);
   console.log('Mesh raycast:', mesh.raycast);
   
-  // Try with recursive
-  const intersects = raycaster.intersectObject(mesh, true);
+  // DON'T raycast the mesh - raycast POINTS (cell positions)
+  // Manual point picking with threshold
+  const threshold = 10; // pixels
+  let closestCell = null;
+  let closestDistance = Infinity;
   
-  console.log('Intersects found:', intersects.length);
-  if (intersects.length === 0) {
-    // Try manually testing ray against bounding sphere
-    const ray = raycaster.ray;
-    const sphere = mesh.geometry.boundingSphere.clone();
-    sphere.applyMatrix4(mesh.matrixWorld);
-    const hitsSphere = ray.intersectsSphere(sphere);
-    console.log('Ray hits bounding sphere:', hitsSphere);
-    console.log('Ray origin:', ray.origin);
-    console.log('Ray direction:', ray.direction);
-  }
-  if (intersects.length > 0) {
-    console.log('First intersect:', intersects[0]);
-  } else {
-    // Try intersecting all scene objects
-    const allIntersects = raycaster.intersectObjects(scene.children, true);
-    console.log('All scene intersects:', allIntersects.length);
-    if (allIntersects.length > 0) {
-      console.log('Scene hit something:', allIntersects[0]);
-    }
-  }
-  
-  if (intersects.length > 0) {
-    const intersect = intersects[0];
-    const faceIndex = intersect.faceIndex;
-    const index = mesh.geometry.index;
-    const vertexIndex = index.array[faceIndex * 3];
+  graphData.value.nodes.forEach((node, index) => {
+    const vector = new THREE.Vector3(node.x, node.y, node.z);
+    vector.project(camera);
     
-    if (graphData.value && graphData.value.nodes[vertexIndex]) {
-      const cellId = graphData.value.nodes[vertexIndex].id;
-      const cell = flower.value.cellsById.get(cellId);
-      
-      if (cell) {
-        console.log('FlowerRenderer emitting cell-selected:', cell);
-        emit('cell-selected', cell);
-      } else {
-        console.log('Cell not found in cellsById for ID:', cellId);
-      }
-    } else {
-      console.log('No node found at vertex index:', vertexIndex);
+    // Convert to screen coordinates
+    const canvas = event.target;
+    const rect = canvas.getBoundingClientRect();
+    const screenX = (vector.x * 0.5 + 0.5) * rect.width;
+    const screenY = ((-vector.y) * 0.5 + 0.5) * rect.height;
+    
+    // Distance from click to projected point
+    const clickX = event.clientX - rect.left;
+    const clickY = event.clientY - rect.top;
+    const distance = Math.sqrt((screenX - clickX) ** 2 + (screenY - clickY) ** 2);
+    
+    if (distance < threshold && distance < closestDistance) {
+      closestDistance = distance;
+      closestCell = { node, index, distance };
+    }
+  });
+  
+  console.log('Closest cell:', closestCell);
+  
+  if (closestCell) {
+    const cellId = closestCell.node.id;
+    const cell = flower.value.cellsById.get(cellId);
+    
+    if (cell) {
+      console.log('FlowerRenderer emitting cell-selected:', cell);
+      emit('cell-selected', cell);
     }
   }
 };
