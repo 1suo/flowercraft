@@ -112,12 +112,13 @@ const byteLabels = [
 ];
 
 const activeGene = computed(() => {
+  if (!props.cell?.genotype?.genes) return null;
   const index = props.cell.activeGeneIndex % props.cell.genotype.genes.length;
   return props.cell.genotype.genes[index];
 });
 
 const activeGeneOpcodes = computed(() => {
-  if (!activeGene.value) return [];
+  if (!activeGene.value?.sequence) return [];
   const seq = activeGene.value.sequence;
   const opcodes = [];
   for (let i = 0; i < seq.length - 1; i += 2) {
