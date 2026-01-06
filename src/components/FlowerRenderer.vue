@@ -536,10 +536,23 @@ const onMouseClick = (event) => {
   console.log('Mesh matrix:', mesh.matrix);
   console.log('Mesh matrixWorld:', mesh.matrixWorld);
   console.log('Mesh boundingSphere:', mesh.geometry.boundingSphere);
+  console.log('Mesh material:', mesh.material);
+  console.log('Mesh raycast:', mesh.raycast);
   
-  const intersects = raycaster.intersectObject(mesh, false);
+  // Try with recursive
+  const intersects = raycaster.intersectObject(mesh, true);
   
   console.log('Intersects found:', intersects.length);
+  if (intersects.length === 0) {
+    // Try manually testing ray against bounding sphere
+    const ray = raycaster.ray;
+    const sphere = mesh.geometry.boundingSphere.clone();
+    sphere.applyMatrix4(mesh.matrixWorld);
+    const hitsSphere = ray.intersectsSphere(sphere);
+    console.log('Ray hits bounding sphere:', hitsSphere);
+    console.log('Ray origin:', ray.origin);
+    console.log('Ray direction:', ray.direction);
+  }
   if (intersects.length > 0) {
     console.log('First intersect:', intersects[0]);
   } else {
