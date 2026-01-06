@@ -488,6 +488,7 @@ onMounted(async () => {
 
 // Add click handler for cell selection (outside onMounted to access mesh)
 const raycaster = new THREE.Raycaster();
+raycaster.params.Points = { threshold: 5 }; // Increase click threshold
 const mouse = new THREE.Vector2();
 
 const onMouseClick = (event) => {
@@ -508,7 +509,12 @@ const onMouseClick = (event) => {
   console.log('Mouse coords:', mouse.x, mouse.y);
   
   raycaster.setFromCamera(mouse, camera);
-  const intersects = raycaster.intersectObject(mesh);
+  
+  // Increase near plane for better intersection detection
+  raycaster.near = 0;
+  raycaster.far = Infinity;
+  
+  const intersects = raycaster.intersectObject(mesh, false);
   
   console.log('Intersects:', intersects.length);
   

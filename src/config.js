@@ -65,6 +65,24 @@ export const config = {
         compare: ["TT"],
         // Outer opcodes: Interact with the cell/hypergraph
         action: ["GG", "GA"],
+    },
+    descriptions: {
+      'AA': 'R = X / 10',
+      'AT': 'X = floor(R * 10)',
+      'AG': 'R += X / 100',
+      'AC': 'R -= X / 100',
+      'TT': 'F = (R < X)',
+      'TG': 'X++',
+      'TC': 'R += 0.1',
+      'TA': 'R -= 0.1',
+      'CC': 'P += X * 2',
+      'CA': 'if (F) P += X * 2',
+      'CT': 'P -= X * 2',
+      'CG': 'P = X * 2',
+      'GT': 'R = X = 0',
+      'GC': 'R = descriptor[X % 8]',
+      'GG': 'divide(R, X, F, L)',
+      'GA': 'chemistry(X % 4) | seed if X ≥ 4',
     }
   },
   hypergraph: {

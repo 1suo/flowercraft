@@ -26,7 +26,7 @@
             :class="getOpcodeColorClass(opcode.code)"
           >
             <span class="font-black text-[10px] min-w-[24px] text-primary-500">{{ opcode.code }}</span>
-            <span class="text-gray-300 leading-tight">{{ opcodeDescription(opcode.code) }}</span>
+            <code class="text-gray-300 leading-tight font-mono">{{ opcodeDescription(opcode.code) }}</code>
           </div>
         </div>
       </div>
@@ -90,48 +90,8 @@ const opcodeClass = (code) => {
   return `opcode-${opcodeType(code)}`;
 };
 
-const opcodeShortDesc = (code) => {
-  const descriptions = {
-    'AA': 'X→R',
-    'AT': 'R→X',
-    'AG': 'R+X',
-    'AC': 'R-X',
-    'TT': 'R<X?',
-    'TG': 'X++',
-    'TC': 'R++',
-    'TA': 'R--',
-    'CC': 'JMP+',
-    'CA': 'JMPF',
-    'CT': 'JMP-',
-    'CG': 'GOTO',
-    'GT': 'ZERO',
-    'GC': 'SENSE',
-    'GG': 'GRAPH',
-    'GA': 'CHEM'
-  };
-  return descriptions[code] || '?';
-};
-
 const opcodeDescription = (code) => {
-  const descriptions = {
-    'AA': 'Scale X to R (0-1 range). Converts integer to float for comparisons.',
-    'AT': 'Cast R to X (floor). Converts accumulated value to integer for indexing.',
-    'AG': 'Add X/10 to R (clamped 0-1). Accumulate value gradually.',
-    'AC': 'Subtract X/10 from R (clamped 0-1). Decrease accumulated value.',
-    'TT': 'Compare: F = (R < X). Sets flag for conditional jumps.',
-    'TG': 'Increment X. Build counter for loops or indexing.',
-    'TC': 'Increment R by 0.1 (clamped). Small accumulation step.',
-    'TA': 'Decrement R by 0.1 (clamped). Small decrease step.',
-    'CC': 'Jump forward X*2 positions. Skip ahead in sequence.',
-    'CA': 'If F: jump forward X*2. Conditional branching based on comparison.',
-    'CT': 'Jump backward X*2 positions. Loop back in sequence.',
-    'CG': 'Jump to position X*2. Absolute positioning in sequence.',
-    'GT': 'Reset R=0, X=0. Clear registers for fresh calculation.',
-    'GC': 'Sense: read descriptor byte (X%8) into R. Read cell state (energy/stability/etc).',
-    'GG': 'Trigger cell division. Structural change based on R,X,F,L registers.',
-    'GA': 'Chemistry action: X%4 determines bond/break/synthesize/react. High X (≥4) may trigger seed.'
-  };
-  return descriptions[code] || 'Unknown opcode';
+  return config.vm.descriptions[code] || '?';
 };
 
 const countByType = (geneIndex, type) => {
