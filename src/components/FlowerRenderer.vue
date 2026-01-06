@@ -511,7 +511,9 @@ const onMouseClick = (event) => {
   console.log('Mesh exists:', mesh);
   console.log('GraphData nodes:', graphData.value.nodes?.length);
   
-  const rect = rendererContainer.value.getBoundingClientRect();
+  // Get rect from the actual canvas, not the wrapper
+  const canvas = event.target;
+  const rect = canvas.getBoundingClientRect();
   mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   
