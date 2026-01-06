@@ -496,6 +496,8 @@ raycaster.params.Points = { threshold: 5 }; // Increase click threshold
 const mouse = new THREE.Vector2();
 
 const onMouseClick = (event) => {
+  console.log('onMouseClick fired! Event:', event);
+  console.log('Event target:', event.target);
   if (!mesh || !graphData.value) return;
   
   const rect = rendererContainer.value.getBoundingClientRect();
