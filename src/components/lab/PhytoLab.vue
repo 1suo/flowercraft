@@ -157,22 +157,16 @@ const restoreAncestor = (genIndex) => {
 };
 
 const handleCellSelected = (cell, renderer) => {
-  console.log('handleCellSelected called with cell:', cell);
-  if (renderer?.bioWorker?.value) {
-    console.log('Posting getCell message');
-    renderer.bioWorker.value.postMessage({
+  if (renderer?.bioWorker) {
+    renderer.bioWorker.postMessage({
       type: 'getCell',
       data: { cellId: cell.id }
     });
-  } else {
-    console.log('No bioWorker found!');
   }
 };
 
 const handleCellData = (cellData) => {
-  console.log('handleCellData called with:', cellData);
   selectedCell.value = cellData;
-  console.log('selectedCell.value is now:', selectedCell.value);
 };
 
 </script>

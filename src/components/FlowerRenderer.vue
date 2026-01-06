@@ -477,7 +477,6 @@ raycaster.params.Points = { threshold: 5 }; // Increase click threshold
 const mouse = new THREE.Vector2();
 
 const onMouseClick = (event) => {
-  console.log('onMouseClick fired');
   if (!mesh || !graphData.value) return;
   
   // Get rect from the actual canvas
@@ -667,7 +666,6 @@ function initBioWorker() {
       // Update graph data
       updateGraphFromWorker(data.graphData);
     } else if (type === "cellData") {
-      console.log('FlowerRenderer received cellData:', data);
       emit('cell-data', data);
     }
   };
