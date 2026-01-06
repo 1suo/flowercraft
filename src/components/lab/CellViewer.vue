@@ -5,11 +5,11 @@
       <div class="grid grid-cols-2 gap-2">
         <div class="bg-glass-bg border border-glass-border rounded p-2">
           <div class="text-[8px] text-gray-500 uppercase tracking-widest">Generation</div>
-          <div class="text-lg text-primary-500 font-black">{{ cell.generation }}</div>
+          <div class="text-lg text-primary-500 font-black">{{ cell.generation || 0 }}</div>
         </div>
         <div class="bg-glass-bg border border-glass-border rounded p-2">
           <div class="text-[8px] text-gray-500 uppercase tracking-widest">Age</div>
-          <div class="text-lg text-primary-500 font-black">{{ cell.metrics.age }}</div>
+          <div class="text-lg text-primary-500 font-black">{{ cell.metrics?.age || 0 }}</div>
         </div>
       </div>
     </div>
