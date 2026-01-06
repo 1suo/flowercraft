@@ -90,23 +90,18 @@ const props = defineProps({
   }
 });
 
-const actualCell = computed(() => {
-  // Get the real Cell instance from flower
-  return props.flower.cellsById.get(props.cell.id);
+const activeGene = computed(() => {
+  if (!props.flower?.genotype?.genes) return null;
+  const index = props.cell.activeGeneIndex % props.flower.genotype.genes.length;
+  return props.flower.genotype.genes[index];
 });
 
 const descriptorHex = computed(() => {
-  const desc = actualCell.value?.descriptor || actualCell.value?.getDescriptor?.() || 0n;
-  return '0x' + desc.toString(16).padStart(16, '0');
+  return '0x0000000000000000'; // Placeholder since descriptor not accessible
 });
 
 const descriptorBytes = computed(() => {
-  const desc = actualCell.value?.descriptor || actualCell.value?.getDescriptor?.() || 0n;
-  const bytes = [];
-  for (let i = 0; i < 8; i++) {
-    bytes.push(Number((desc >> BigInt(i * 8)) & 0xFFn));
-  }
-  return bytes;
+  return [0, 0, 0, 0, 0, 0, 0, 0]; // Placeholder
 });
 
 const byteLabels = [
@@ -121,9 +116,9 @@ const byteLabels = [
 ];
 
 const activeGene = computed(() => {
-  if (!actualCell.value?.genotype?.genes) return null;
-  const index = actualCell.value.activeGeneIndex % actualCell.value.genotype.genes.length;
-  return actualCell.value.genotype.genes[index];
+  if (!props.flower?.genotype?.genes) return null;
+  const index = props.cell.activeGeneIndex % props.flower.genotype.genes.length;
+  return props.flower.genotype.genes[index];
 });
 
 const activeGeneOpcodes = computed(() => {
