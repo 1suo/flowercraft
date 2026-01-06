@@ -19,19 +19,15 @@
         </div>
         
         <div v-if="selectedGene === index" class="gene-details">
-          <div class="gene-summary">
-            <p class="summary-text">{{ geneSummary(gene.sequence) }}</p>
-          </div>
-          <div class="opcodes-grid">
+          <div class="opcodes-list">
             <div 
               v-for="(opcode, opIndex) in parseOpcodes(gene.sequence)" 
               :key="opIndex"
-              class="opcode-item"
+              class="opcode-row"
               :class="opcodeClass(opcode.code)"
-              :title="opcodeDescription(opcode.code)"
             >
-              <span class="opcode-text">{{ opcode.code }}</span>
-              <span class="opcode-desc">{{ opcodeShortDesc(opcode.code) }}</span>
+              <span class="opcode-code">{{ opcode.code }}</span>
+              <span class="opcode-explanation">{{ opcodeDescription(opcode.code) }}</span>
             </div>
           </div>
         </div>
@@ -290,76 +286,48 @@ const geneSummary = (sequence) => {
   border-top: 1px solid #333;
 }
 
-.gene-summary {
-  margin-bottom: 1rem;
-  padding: 0.75rem;
-  background: #1a2a1a;
-  border-left: 3px solid #4a8;
-  border-radius: 4px;
-}
-
-.summary-text {
-  color: #8fb;
-  font-size: 0.875rem;
-  line-height: 1.5;
-  margin: 0;
-}
-
-.opcodes-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
-  gap: 0.5rem;
-}
-
-.opcode-item {
+.opcodes-list {
   display: flex;
   flex-direction: column;
+  gap: 0.25rem;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.opcode-row {
+  display: flex;
   align-items: center;
+  gap: 0.75rem;
   padding: 0.5rem;
-  border-radius: 4px;
+  background: #1a1a1a;
+  border-left: 3px solid;
+  border-radius: 3px;
   font-size: 0.75rem;
-  border: 1px solid;
+  transition: background 0.2s;
 }
 
-.opcode-setup {
-  background: #1a2a1a;
-  border-color: #4a8;
-  color: #8fb;
+.opcode-row:hover {
+  background: #222;
 }
 
-.opcode-adjust {
-  background: #2a2a1a;
-  border-color: #a84;
-  color: #fc8;
-}
+.opcode-row.opcode-setup { border-color: #4a8; }
+.opcode-row.opcode-adjust { border-color: #a84; }
+.opcode-row.opcode-control { border-color: #a48; }
+.opcode-row.opcode-action { border-color: #48a; }
+.opcode-row.opcode-compare { border-color: #888; }
 
-.opcode-control {
-  background: #2a1a2a;
-  border-color: #a48;
-  color: #f8c;
-}
-
-.opcode-action {
-  background: #1a1a2a;
-  border-color: #48a;
-  color: #8cf;
-}
-
-.opcode-compare {
-  background: #2a2a2a;
-  border-color: #888;
-  color: #ccc;
-}
-
-.opcode-text {
-  font-weight: 700;
+.opcode-code {
   font-family: monospace;
+  font-weight: 700;
+  font-size: 0.875rem;
+  min-width: 30px;
+  color: #00aaff;
 }
 
-.opcode-desc {
-  font-size: 0.625rem;
-  opacity: 0.7;
-  margin-top: 0.25rem;
+.opcode-explanation {
+  flex: 1;
+  color: #ccc;
+  line-height: 1.4;
 }
 
 .gene-analysis {

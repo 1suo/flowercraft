@@ -491,30 +491,47 @@ const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
 
 const onMouseClick = (event) => {
-  if (!mesh || !graphData.value) return;
+  console.log('Click detected');
+  if (!mesh) {
+    console.log('No mesh');
+    return;
+  }
+  if (!graphData.value) {
+    console.log('No graphData');
+    return;
+  }
   
   const rect = rendererContainer.value.getBoundingClientRect();
   mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   
+  console.log('Mouse coords:', mouse.x, mouse.y);
+  
   raycaster.setFromCamera(mouse, camera);
   const intersects = raycaster.intersectObject(mesh);
+  
+  console.log('Intersects:', intersects.length);
   
   if (intersects.length > 0) {
     const intersect = intersects[0];
     const faceIndex = intersect.faceIndex;
     
+    console.log('Face index:', faceIndex);
+    
     // Get vertex indices from the face
     const index = mesh.geometry.index;
     const vertexIndex = index.array[faceIndex * 3];
+    
+    console.log('Vertex index:', vertexIndex);
     
     // Map vertex index to node ID
     if (graphData.value && graphData.value.nodes[vertexIndex]) {
       const cellId = graphData.value.nodes[vertexIndex].id;
       const cell = flower.value.cellsById.get(cellId);
       
+      console.log('Cell ID:', cellId, 'Cell:', cell);
+      
       if (cell) {
-        console.log('Cell selected:', cellId);
         emit('cell-selected', cell);
       }
     }
