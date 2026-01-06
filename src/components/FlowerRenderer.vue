@@ -496,86 +496,42 @@ raycaster.params.Points = { threshold: 5 }; // Increase click threshold
 const mouse = new THREE.Vector2();
 
 const onMouseClick = (event) => {
-  console.log('onMouseClick fired! Event:', event);
-  console.log('Event target:', event.target);
+  if (!mesh || !graphData.value) return;
   
-  if (!mesh) {
-    console.log('No mesh available');
-    return;
-  }
-  if (!graphData.value) {
-    console.log('No graphData available');
-    return;
-  }
-  
-  console.log('Mesh exists:', mesh);
-  console.log('GraphData nodes:', graphData.value.nodes?.length);
-  
-  // Get rect from the actual canvas, not the wrapper
+  // Get rect from the actual canvas
   const canvas = event.target;
   const rect = canvas.getBoundingClientRect();
   mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   
-  console.log('Mouse normalized coords:', mouse.x, mouse.y);
-  console.log('Camera:', camera);
-  
-  // Force matrix updates
   mesh.updateMatrixWorld(true);
   camera.updateMatrixWorld(true);
   
-  raycaster.setFromCamera(mouse, camera);
-  raycaster.near = 0;
-  raycaster.far = Infinity;
-  
-  console.log('Raycaster set, attempting intersection...');
-  console.log('Mesh geometry:', mesh.geometry);
-  console.log('Mesh geometry index:', mesh.geometry.index);
-  console.log('Mesh geometry index count:', mesh.geometry.index?.count);
-  console.log('Mesh position attribute:', mesh.geometry.attributes.position);
-  console.log('Mesh position count:', mesh.geometry.attributes.position?.count);
-  console.log('Mesh visible:', mesh.visible);
-  console.log('Mesh matrix:', mesh.matrix);
-  console.log('Mesh matrixWorld:', mesh.matrixWorld);
-  console.log('Mesh boundingSphere:', mesh.geometry.boundingSphere);
-  console.log('Mesh material:', mesh.material);
-  console.log('Mesh raycast:', mesh.raycast);
-  
-  // DON'T raycast the mesh - raycast POINTS (cell positions)
-  // Manual point picking with threshold
-  const threshold = 10; // pixels
+  // Point-based picking with screen space threshold
+  const threshold = 15; // pixels
   let closestCell = null;
   let closestDistance = Infinity;
   
-  graphData.value.nodes.forEach((node, index) => {
+  graphData.value.nodes.forEach((node) => {
     const vector = new THREE.Vector3(node.x, node.y, node.z);
     vector.project(camera);
     
-    // Convert to screen coordinates
-    const canvas = event.target;
-    const rect = canvas.getBoundingClientRect();
     const screenX = (vector.x * 0.5 + 0.5) * rect.width;
     const screenY = ((-vector.y) * 0.5 + 0.5) * rect.height;
     
-    // Distance from click to projected point
     const clickX = event.clientX - rect.left;
     const clickY = event.clientY - rect.top;
     const distance = Math.sqrt((screenX - clickX) ** 2 + (screenY - clickY) ** 2);
     
     if (distance < threshold && distance < closestDistance) {
       closestDistance = distance;
-      closestCell = { node, index, distance };
+      closestCell = { node, distance };
     }
   });
   
-  console.log('Closest cell:', closestCell);
-  
   if (closestCell) {
-    const cellId = closestCell.node.id;
-    const cell = flower.value.cellsById.get(cellId);
-    
+    const cell = flower.value.cellsById.get(closestCell.node.id);
     if (cell) {
-      console.log('FlowerRenderer emitting cell-selected:', cell);
       emit('cell-selected', cell);
     }
   }

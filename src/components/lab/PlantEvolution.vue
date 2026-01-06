@@ -26,7 +26,6 @@ const props = defineProps({
 const emit = defineEmits(['cell-selected']);
 
 const handleCellSelected = (cell) => {
-  console.log('PlantEvolution received cell-selected:', cell);
   emit('cell-selected', cell);
 };
 </script>

@@ -153,9 +153,7 @@ const restoreAncestor = (genIndex) => {
 };
 
 const handleCellSelected = (cell) => {
-  console.log('handleCellSelected called with:', cell);
   selectedCell.value = cell;
-  console.log('selectedCell.value is now:', selectedCell.value);
 };
 
 </script>
