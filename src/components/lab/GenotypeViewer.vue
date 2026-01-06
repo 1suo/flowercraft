@@ -167,24 +167,64 @@ const selectGene = (index) => {
 
 const geneSummary = (sequence) => {
   const opcodes = parseOpcodes(sequence);
-  const hasSensing = opcodes.some(op => op.code === 'GC');
-  const hasStructure = opcodes.some(op => op.code === 'GG');
-  const hasChemistry = opcodes.some(op => op.code === 'GA');
-  const hasLoops = opcodes.some(op => ['CC', 'CA', 'CT', 'CG'].includes(op.code));
-  const hasComparison = opcodes.some(op => op.code === 'TT');
   
-  const behaviors = [];
-  if (hasSensing) behaviors.push('reads cell state');
-  if (hasComparison) behaviors.push('makes decisions');
-  if (hasLoops) behaviors.push('repeats actions');
-  if (hasStructure) behaviors.push('triggers division');
-  if (hasChemistry) behaviors.push('modifies chemistry');
+  // Simulate execution to understand what gene does
+  let R = 0, X = 0, F = false;
+  let registerOps = [];
+  let actions = [];
   
-  if (behaviors.length === 0) {
-    return 'This gene only adjusts internal registers without external effects.';
+  for (const op of opcodes) {
+    const code = op.code;
+    
+    // Track register manipulation
+    if (code === 'AA') registerOps.push('load X into R');
+    else if (code === 'AT') registerOps.push('convert R to X');
+    else if (code === 'AG') registerOps.push('accumulate R');
+    else if (code === 'AC') registerOps.push('decrease R');
+    else if (code === 'TG') registerOps.push('increment counter');
+    else if (code === 'TC' || code === 'TA') registerOps.push('adjust R');
+    
+    // Track sensing
+    else if (code === 'GC') actions.push('sense cell state');
+    
+    // Track control flow
+    else if (code === 'TT') registerOps.push('compare values');
+    else if (['CC', 'CA', 'CT', 'CG'].includes(code)) actions.push('loop/branch');
+    
+    // Track external actions
+    else if (code === 'GG') actions.push('DIVIDE cell');
+    else if (code === 'GA') actions.push('react chemicals');
+    else if (code === 'GT') registerOps.push('reset registers');
   }
   
-  return `This gene ${behaviors.join(', ')}.`;
+  // Build meaningful description
+  const parts = [];
+  
+  if (actions.includes('sense cell state')) {
+    parts.push('Reads descriptor');
+  }
+  
+  if (registerOps.length > 3) {
+    parts.push('computes value');
+  }
+  
+  if (actions.includes('loop/branch')) {
+    parts.push('conditional logic');
+  }
+  
+  if (actions.includes('DIVIDE cell')) {
+    parts.push('→ TRIGGERS DIVISION');
+  }
+  
+  if (actions.includes('react chemicals')) {
+    parts.push('→ modifies chemistry');
+  }
+  
+  if (parts.length === 0) {
+    return 'Internal register manipulation only (no effect)';
+  }
+  
+  return parts.join(', ') + '.';
 };
 </script>
 
