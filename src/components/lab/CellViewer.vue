@@ -1,81 +1,75 @@
 <template>
-  <div class="cell-viewer">
-    <div class="section">
-      <h4 class="section-title">Cell Info</h4>
-      <div class="info-grid">
-        <div class="info-item">
-          <span class="label">ID:</span>
-          <span class="value">{{ cell.id }}</span>
+  <div class="cell-viewer font-mono p-4">
+    <div class="mb-4 pb-3 border-b border-glass-border">
+      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Cell {{ cell.id }}</div>
+      <div class="grid grid-cols-2 gap-2">
+        <div class="bg-glass-bg border border-glass-border rounded p-2">
+          <div class="text-[8px] text-gray-500 uppercase tracking-widest">Generation</div>
+          <div class="text-lg text-primary-500 font-black">{{ cell.generation }}</div>
         </div>
-        <div class="info-item">
-          <span class="label">Generation:</span>
-          <span class="value">{{ cell.generation }}</span>
-        </div>
-        <div class="info-item">
-          <span class="label">Age:</span>
-          <span class="value">{{ cell.metrics.age }} ticks</span>
-        </div>
-        <div class="info-item">
-          <span class="label">Mass:</span>
-          <span class="value">{{ cell.metrics.mass.toFixed(2) }}</span>
+        <div class="bg-glass-bg border border-glass-border rounded p-2">
+          <div class="text-[8px] text-gray-500 uppercase tracking-widest">Age</div>
+          <div class="text-lg text-primary-500 font-black">{{ cell.metrics.age }}</div>
         </div>
       </div>
     </div>
     
-    <div class="section">
-      <h4 class="section-title">Descriptor (64-bit)</h4>
-      <code class="descriptor-hex">{{ descriptorHex }}</code>
-      <div class="descriptor-bytes">
-        <div v-for="(byte, index) in descriptorBytes" :key="index" class="byte-item">
-          <span class="byte-label">{{ byteLabels[index] }}</span>
-          <div class="byte-bar" :style="{ width: (byte / 255 * 100) + '%' }"></div>
-          <span class="byte-value">{{ byte }}</span>
+    <div class="mb-4">
+      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Descriptor</div>
+      <code class="block text-[10px] text-primary-500 mb-2 bg-membrane p-2 rounded">{{ descriptorHex }}</code>
+      <div class="space-y-1">
+        <div v-for="(byte, index) in descriptorBytes" :key="index" class="flex items-center gap-2">
+          <span class="text-[9px] text-gray-500 uppercase tracking-widest min-w-[80px]">{{ byteLabels[index] }}</span>
+          <div class="flex-1 h-2 bg-membrane rounded-full overflow-hidden">
+            <div class="h-full bg-gradient-to-r from-primary-500 to-pink-500 transition-all" :style="{ width: (byte / 255 * 100) + '%' }"></div>
+          </div>
+          <span class="text-[10px] text-primary-500 font-black min-w-[30px] text-right">{{ byte }}</span>
         </div>
       </div>
     </div>
     
-    <div class="section">
-      <h4 class="section-title">Active Gene</h4>
-      <div class="gene-info">
-        <span class="gene-index">Gene {{ cell.activeGeneIndex }}</span>
-        <div v-if="activeGene" class="opcodes">
+    <div class="mb-4">
+      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Active Gene</div>
+      <div class="bg-glass-bg border border-glass-border rounded p-2">
+        <div class="text-[9px] text-primary-500 font-black mb-1">Gene {{ cell.activeGeneIndex }}</div>
+        <div class="flex flex-wrap gap-1">
           <span 
-            v-for="(op, i) in activeGeneOpcodes" 
+            v-for="(op, i) in activeGeneOpcodes.slice(0, 10)" 
             :key="i"
-            class="opcode"
-            :title="op"
+            class="text-[9px] bg-membrane px-1.5 py-0.5 rounded text-gray-300"
           >{{ op }}</span>
+          <span v-if="activeGeneOpcodes.length > 10" class="text-[9px] text-gray-500">+{{ activeGeneOpcodes.length - 10 }}</span>
         </div>
       </div>
     </div>
     
-    <div class="section">
-      <h4 class="section-title">Chemistry ({{ cell.chemicalContext.size }} chemicals)</h4>
-      <div class="chemicals-list">
+    <div class="mb-4">
+      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Chemistry ({{ cell.chemicalContext.size }})</div>
+      <div class="space-y-1 max-h-32 overflow-y-auto">
         <div 
-          v-for="[id, item] in Array.from(cell.chemicalContext.entries()).slice(0, 10)" 
+          v-for="[id, item] in Array.from(cell.chemicalContext.entries()).slice(0, 8)" 
           :key="id"
-          class="chemical-item"
+          class="flex items-center justify-between bg-glass-bg border border-glass-border rounded px-2 py-1"
         >
-          <span class="chem-notation">{{ item.chemical.generateRationalNotation(0) }}</span>
-          <span class="chem-amount">{{ Math.floor(item.amount) }}</span>
+          <code class="text-[9px] text-gray-300">{{ item.chemical.generateRationalNotation(0) }}</code>
+          <span class="text-[10px] text-orange-500 font-black">{{ Math.floor(item.amount) }}</span>
         </div>
-        <div v-if="cell.chemicalContext.size > 10" class="more-indicator">
-          +{{ cell.chemicalContext.size - 10 }} more...
+        <div v-if="cell.chemicalContext.size > 8" class="text-[9px] text-gray-500 text-center py-1">
+          +{{ cell.chemicalContext.size - 8 }} more
         </div>
       </div>
     </div>
     
-    <div v-if="cell.history.length > 0" class="section">
-      <h4 class="section-title">Growth History ({{ cell.history.length }} snapshots)</h4>
-      <div class="history-list">
+    <div v-if="cell.history.length > 0">
+      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">History ({{ cell.history.length }})</div>
+      <div class="space-y-1">
         <div 
-          v-for="(snapshot, index) in cell.history.slice(-5).reverse()" 
+          v-for="(snapshot, index) in cell.history.slice(-3).reverse()" 
           :key="index"
-          class="history-item"
+          class="bg-glass-bg border-l-2 border-primary-500 px-2 py-1 text-[10px]"
         >
-          <span class="history-tick">Tick {{ snapshot.tick }}</span>
-          <span class="history-chems">{{ snapshot.chemicalCount }} chemicals</span>
+          <span class="text-primary-500 font-black">T{{ snapshot.tick }}</span>
+          <span class="text-gray-500 ml-2">{{ snapshot.chemicalCount }} chems</span>
         </div>
       </div>
     </div>
@@ -132,183 +126,5 @@ const activeGeneOpcodes = computed(() => {
 </script>
 
 <style scoped>
-.cell-viewer {
-  padding: 1rem;
-  max-height: 70vh;
-  overflow-y: auto;
-}
-
-.section {
-  margin-bottom: 1.5rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px solid #333;
-}
-
-.section:last-child {
-  border-bottom: none;
-}
-
-.section-title {
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: #00aaff;
-  margin-bottom: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.info-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 0.5rem;
-}
-
-.info-item {
-  display: flex;
-  justify-content: space-between;
-  padding: 0.5rem;
-  background: #222;
-  border-radius: 4px;
-}
-
-.label {
-  color: #888;
-  font-size: 0.75rem;
-}
-
-.value {
-  color: #fff;
-  font-weight: 600;
-  font-size: 0.875rem;
-}
-
-.descriptor-hex {
-  display: block;
-  padding: 0.5rem;
-  background: #111;
-  border: 1px solid #333;
-  border-radius: 4px;
-  font-family: monospace;
-  font-size: 0.75rem;
-  color: #8cf;
-  margin-bottom: 0.75rem;
-}
-
-.descriptor-bytes {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.byte-item {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.byte-label {
-  width: 100px;
-  font-size: 0.75rem;
-  color: #888;
-}
-
-.byte-bar {
-  height: 12px;
-  background: linear-gradient(90deg, #00aaff, #00ffaa);
-  border-radius: 2px;
-  transition: width 0.3s;
-}
-
-.byte-value {
-  font-size: 0.75rem;
-  color: #00aaff;
-  font-weight: 600;
-  min-width: 30px;
-  text-align: right;
-}
-
-.gene-info {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.gene-index {
-  font-weight: 600;
-  color: #00aaff;
-}
-
-.opcodes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-}
-
-.opcode {
-  padding: 0.25rem 0.5rem;
-  background: #1a2a3a;
-  border: 1px solid #00aaff;
-  border-radius: 3px;
-  font-family: monospace;
-  font-size: 0.625rem;
-  color: #8cf;
-}
-
-.chemicals-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.chemical-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.5rem;
-  background: #222;
-  border-radius: 4px;
-}
-
-.chem-notation {
-  font-family: monospace;
-  font-size: 0.75rem;
-  color: #8fb;
-}
-
-.chem-amount {
-  font-weight: 600;
-  color: #fc8;
-  font-size: 0.875rem;
-}
-
-.more-indicator {
-  text-align: center;
-  color: #666;
-  font-size: 0.75rem;
-  padding: 0.5rem;
-}
-
-.history-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.history-item {
-  display: flex;
-  justify-content: space-between;
-  padding: 0.5rem;
-  background: #1a1a1a;
-  border-left: 3px solid #00aaff;
-  font-size: 0.75rem;
-}
-
-.history-tick {
-  color: #00aaff;
-  font-weight: 600;
-}
-
-.history-chems {
-  color: #888;
-}
+/* Minimal styling - mostly Tailwind */
 </style>
