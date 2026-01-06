@@ -1,6 +1,6 @@
 <template>
   <div class="cell-viewer font-mono h-full flex flex-col overflow-hidden bg-void/50">
-    <!-- Stats Row -->
+    <!-- Compact Stats Row -->
     <div class="px-4 py-2 border-b border-glass-border bg-glass-bg/20 flex justify-between items-center text-[10px]">
       <div class="flex gap-4">
         <div class="flex gap-1.5"><span class="text-gray-500 uppercase font-black">Generation</span><span class="text-primary-500 font-black">{{ activeState.generation || cell.generation || 0 }}</span></div>
@@ -9,9 +9,10 @@
       <div class="flex gap-1.5"><span class="text-gray-500 uppercase font-black">Active Gene</span><span class="text-accent font-black">#{{ activeState.activeGeneIndex ?? cell.activeGeneIndex }}</span></div>
     </div>
 
-    <!-- Timeline (Scrollable Dots) -->
+    <!-- Timeline (Horizontal, Latest on Right) -->
     <div v-if="hasTimeline" class="px-4 py-3 border-b border-white/5 bg-black/20">
-      <div class="flex items-center gap-1">
+      <div class="flex items-center gap-1.5">
+        <!-- History Dots -->
         <div class="flex gap-1 overflow-x-auto no-scrollbar py-1">
           <button 
             v-for="(snapshot, index) in cell.history" 
@@ -19,18 +20,23 @@
             @click="viewingSnapshot = snapshot"
             class="w-2 h-2 rounded-full transition-all flex-shrink-0"
             :class="viewingSnapshot === snapshot ? 'bg-orange-500 scale-125' : 'bg-gray-700 hover:bg-gray-500'"
+            :title="'Tick ' + snapshot.tick"
           ></button>
         </div>
-        <div class="h-px bg-glass-border flex-1 mx-2"></div>
+
+        <div v-if="cell.history?.length > 0" class="h-px bg-glass-border flex-1 min-w-[10px]"></div>
+        
+        <!-- Current State Button (Live) -->
         <button 
           @click="viewingSnapshot = null"
           class="w-3 h-3 rounded-full transition-all border-2 flex-shrink-0"
-          :class="!viewingSnapshot ? 'bg-primary-500 border-primary-500 shadow-glow-primary' : 'bg-gray-700 border-transparent'"
+          :class="!viewingSnapshot ? 'bg-primary-500 border-primary-500 shadow-glow-primary' : 'bg-gray-700 border-transparent hover:bg-gray-500'"
+          title="Current (Live) State"
         ></button>
       </div>
       <div class="flex justify-between mt-1 text-[8px] text-gray-600 font-black uppercase">
         <span>History</span>
-        <span v-if="viewingSnapshot" class="text-orange-500">T:{{ viewingSnapshot.tick }}</span>
+        <span v-if="viewingSnapshot" class="text-orange-500 animate-pulse">Snapshot T:{{ viewingSnapshot.tick }}</span>
         <span>Live</span>
       </div>
     </div>
@@ -41,8 +47,8 @@
         
         <!-- Descriptor -->
         <div class="accordion-item border border-glass-border rounded-xl overflow-hidden bg-glass-bg/20">
-          <button @click="toggleSection('descriptor')" class="w-full flex justify-between items-center p-3 hover:bg-white/5">
-            <h4 class="text-[10px] text-gray-400 uppercase font-black">Descriptor</h4>
+          <button @click="toggleSection('descriptor')" class="w-full flex justify-between items-center p-3 hover:bg-white/5 transition-colors">
+            <h4 class="text-[10px] text-gray-400 uppercase font-black tracking-widest">Biochemical Descriptor</h4>
             <div class="flex items-center gap-2">
               <code class="text-[9px] text-primary-500">{{ activeDescriptorHex }}</code>
               <span class="text-gray-600 text-[8px]">{{ expandedSections.descriptor ? '▲' : '▼' }}</span>
@@ -54,18 +60,18 @@
               <div class="flex-1 h-1 bg-membrane rounded-full overflow-hidden">
                 <div class="h-full" :class="getTraitBarClass(index)" :style="{ width: (byte/255*100) + '%' }"></div>
               </div>
-              <span class="text-[9px] font-black min-w-[20px] text-right">{{ byte }}</span>
+              <span class="text-[9px] font-black min-w-[20px] text-right" :class="getTraitColorClass(index)">{{ byte }}</span>
             </div>
           </div>
         </div>
 
-        <!-- VM Trace (No internal padding) -->
+        <!-- VM Trace (W-Full, No side padding) -->
         <div class="accordion-item border border-glass-border rounded-xl overflow-hidden bg-glass-bg/20">
-          <button @click="toggleSection('gene')" class="w-full flex justify-between items-center p-3 hover:bg-white/5">
-            <h4 class="text-[10px] text-gray-400 uppercase font-black">Gene VM Trace</h4>
+          <button @click="toggleSection('gene')" class="w-full flex justify-between items-center p-3 hover:bg-white/5 transition-colors">
+            <h4 class="text-[10px] text-gray-400 uppercase font-black tracking-widest">Gene VM Trace</h4>
             <span class="text-gray-600 text-[8px]">{{ expandedSections.gene ? '▲' : '▼' }}</span>
           </button>
-          <div v-if="expandedSections.gene" class="w-full">
+          <div v-if="expandedSections.gene" class="w-full p-0">
             <GenotypeViewer 
               v-if="flower" 
               :genotype="flower.genotype" 
@@ -78,31 +84,70 @@
 
         <!-- Chemistry (Tags Only) -->
         <div class="accordion-item border border-glass-border rounded-xl overflow-hidden bg-glass-bg/20">
-          <button @click="toggleSection('chemistry')" class="w-full flex justify-between items-center p-3 hover:bg-white/5">
-            <h4 class="text-[10px] text-gray-400 uppercase font-black">Chemistry</h4>
-            <span class="text-gray-600 text-[8px]">{{ expandedSections.chemistry ? '▲' : '▼' }}</span>
+          <button @click="toggleSection('chemistry')" class="w-full flex justify-between items-center p-3 hover:bg-white/5 transition-colors">
+            <h4 class="text-[10px] text-gray-400 uppercase font-black tracking-widest">Cytoplasmic context</h4>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] text-gray-500">{{ activeChemistry.length }} types</span>
+              <span class="text-gray-600 text-[8px]">{{ expandedSections.chemistry ? '▲' : '▼' }}</span>
+            </div>
           </button>
-          <div v-if="expandedSections.chemistry" class="p-3 pt-0 flex flex-wrap gap-1">
-            <div 
+          <div v-if="expandedSections.chemistry" class="p-3 pt-0 flex flex-wrap gap-1.5 content-start">
+            <button 
               v-for="chem in activeChemistry" 
               :key="chem.id"
-              class="flex items-center gap-1.5 px-2 py-1 rounded bg-membrane/40 border border-white/5"
+              @click="openChemModal(chem)"
+              class="flex items-center gap-2 px-2 py-1 rounded border border-white/5 bg-membrane/40 group hover:border-primary-500/30 transition-all"
             >
-              <span class="text-[9px] text-white font-bold">{{ chem.notation }}</span>
-              <span class="text-[9px] text-primary-500 font-black">{{ Math.round(chem.amount) }}</span>
+              <span class="text-[10px] text-white font-bold">{{ chem.notation }}</span>
+              <div class="w-px h-2 bg-white/10"></div>
+              <span class="text-[10px] text-primary-500 font-black">{{ Math.round(chem.amount) }}</span>
+            </button>
+            <div v-if="activeChemistry.length === 0" class="w-full text-center py-4 text-[10px] text-gray-600 italic">
+              Empty cytoplasm
             </div>
-            <div v-if="activeChemistry.length === 0" class="w-full text-center py-2 text-[9px] text-gray-600">Empty</div>
           </div>
         </div>
 
       </div>
     </div>
+
+    <!-- Chemical Detailed Modal (The Popup) -->
+    <Transition name="fade">
+      <div v-if="selectedChemical" class="fixed inset-0 z-[110] flex items-center justify-center p-6 pointer-events-auto">
+        <div class="absolute inset-0 bg-black/80 backdrop-blur-md" @click="selectedChemical = null"></div>
+        <div class="relative w-full max-w-xs bg-glass-bg border border-glass-border backdrop-blur-glass rounded-[2rem] shadow-2xl flex flex-col overflow-hidden animate-in zoom-in duration-300">
+          <!-- Header -->
+          <div class="p-4 border-b border-white/10 flex justify-between items-center bg-white/5">
+            <div class="flex flex-col">
+              <span class="text-[10px] font-black text-primary-500 uppercase tracking-widest mb-1">Compound Structure</span>
+              <h3 class="text-sm font-black text-white uppercase truncate max-w-[180px]">{{ selectedChemical.notation }}</h3>
+            </div>
+            <button @click="selectedChemical = null" class="w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-gray-400 hover:text-white">✕</button>
+          </div>
+          
+          <!-- 3D Molecule -->
+          <div class="aspect-square w-full relative bg-black/20">
+            <MoleculePreview :chemical="selectedChemical.chemical" />
+          </div>
+
+          <!-- Detailed Props -->
+          <div v-if="selectedChemical.props" class="p-4 bg-white/5 grid grid-cols-2 gap-2 border-t border-white/10">
+            <div v-for="(val, label) in getFilteredProps(selectedChemical.props)" :key="label" class="bg-black/20 p-2 rounded-xl border border-white/5">
+              <div class="text-[7px] text-gray-500 uppercase font-black mb-0.5">{{ label }}</div>
+              <div class="text-[10px] font-bold text-white">{{ val }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Transition>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, reactive, watch } from 'vue';
 import GenotypeViewer from './GenotypeViewer.vue';
+import MoleculePreview from './MoleculePreview.vue';
+import { ChemicalRegistry } from '../../flower/chemical.js';
 
 const props = defineProps({
   cell: { type: Object, required: true },
@@ -110,6 +155,7 @@ const props = defineProps({
 });
 
 const viewingSnapshot = ref(null);
+const selectedChemical = ref(null);
 const expandedSections = reactive({
   descriptor: true,
   gene: false,
@@ -124,6 +170,12 @@ const toggleSection = (section) => {
 
 const activeState = computed(() => viewingSnapshot.value || props.cell);
 
+const parseBigInt = (hex) => {
+  if (!hex) return 0n;
+  if (hex.startsWith('-')) return BigInt.asUintN(64, -BigInt('0x' + hex.substring(1)));
+  return BigInt('0x' + hex);
+};
+
 const activeDescriptorHex = computed(() => {
   if (!activeState.value.descriptor) return '0x0000000000000000';
   return '0x' + activeState.value.descriptor.padStart(16, '0');
@@ -131,7 +183,7 @@ const activeDescriptorHex = computed(() => {
 
 const activeDescriptorBytes = computed(() => {
   if (!activeState.value.descriptor) return [0, 0, 0, 0, 0, 0, 0, 0];
-  const desc = BigInt('0x' + activeState.value.descriptor);
+  const desc = parseBigInt(activeState.value.descriptor);
   const bytes = [];
   for (let i = 0; i < 8; i++) {
     bytes.push(Number((desc >> BigInt(i * 8)) & 0xFFn));
@@ -142,14 +194,45 @@ const activeDescriptorBytes = computed(() => {
 const activeChemistry = computed(() => {
   const rawList = viewingSnapshot.value ? viewingSnapshot.value.chemSnapshot : props.cell.chemicalContext;
   if (!rawList) return [];
+  
   if (Array.isArray(rawList)) {
     return rawList.map(item => {
-      if (Array.isArray(item)) return { id: item[0], notation: item[1].notation, amount: item[1].amount };
-      return item;
+      const data = Array.isArray(item) ? {
+        id: item[0],
+        notation: item[1].notation,
+        amount: item[1].amount,
+        descriptor: item[1].descriptor
+      } : item;
+      
+      return {
+        ...data,
+        chemical: ChemicalRegistry.get(data.notation)
+      };
     });
   }
   return [];
 });
+
+const openChemModal = (item) => {
+  const chemical = ChemicalRegistry.get(item.notation);
+  selectedChemical.value = {
+    ...item,
+    chemical,
+    props: chemical ? chemical.deriveMolecularProperties() : null
+  };
+};
+
+const getFilteredProps = (p) => {
+  if (!p) return {};
+  return {
+    'Size': p.size,
+    'Polarity': p.polarity.toFixed(2),
+    'Stability': p.stability.toFixed(2),
+    'Energy': p.energyDensity.toFixed(2),
+    'pH': p.pHAnalogue.toFixed(2),
+    'Permeability': p.permeability.toFixed(2)
+  };
+};
 
 const byteLabels = ['Stiffness', 'Fluidity', 'Reactivity', 'Energy', 'Signal', 'Permeability', 'Visual', 'Mass'];
 
@@ -159,6 +242,8 @@ const getTraitColorClass = (index) => {
     case 3: return 'text-green-400';
     case 4: return 'text-blue-400';
     case 5: return 'text-emerald-400';
+    case 0: return 'text-gray-400';
+    case 1: return 'text-cyan-400';
     case 6: return 'text-purple-400';
     case 7: return 'text-orange-400';
     default: return 'text-gray-500';
@@ -171,10 +256,18 @@ const getTraitBarClass = (index) => {
     case 3: return 'bg-green-500';
     case 4: return 'bg-blue-500';
     case 5: return 'bg-emerald-500';
+    case 0: return 'bg-gray-500';
+    case 1: return 'bg-cyan-500';
     case 6: return 'bg-purple-500';
     case 7: return 'bg-orange-500';
     default: return 'bg-primary-500';
   }
+};
+
+const getPropFromDesc = (descriptor, shift, mask = 0xFFn) => {
+  if (!descriptor) return 0;
+  const d = parseBigInt(descriptor);
+  return Number((d >> BigInt(shift)) & mask);
 };
 
 watch(() => props.cell.id, () => {
@@ -187,7 +280,21 @@ watch(() => props.cell.id, () => {
 .custom-scrollbar::-webkit-scrollbar { width: 4px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 2px; }
+.custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.2); }
+
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-.shadow-glow-primary { box-shadow: 0 0 8px rgba(0, 255, 136, 0.4); }
+
+.accordion-item { transition: all 0.2s ease-out; }
+
+.shadow-glow-primary { box-shadow: 0 0 10px rgba(0, 255, 136, 0.4); }
+
+.fade-enter-active, .fade-leave-active { transition: opacity 0.3s ease; }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
+
+@keyframes zoom-in {
+  from { transform: scale(0.95); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.animate-in { animation: zoom-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); }
 </style>

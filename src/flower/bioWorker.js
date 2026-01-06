@@ -78,11 +78,17 @@ function sendUpdate() {
 
   const graphData = flower.getGraphData();
   // Only send minimal data for rendering
-  const cellsData = flower.cells.map(c => ({
-    id: c.id,
-    color: c.getColor(),
-    activeGeneIndex: c.activeGeneIndex
-  }));
+  const cellsData = flower.cells.map(c => {
+    const phys = c.getPhysicalBody();
+    return {
+      id: c.id,
+      color: c.getColor(),
+      activeGeneIndex: c.activeGeneIndex,
+      mass: phys.mass,
+      stiffness: phys.stiffness,
+      radius: phys.radius
+    };
+  });
 
   const externalChems = Array.from(flower.externalChemicals.entries()).map(([id, item]) => [
     id,

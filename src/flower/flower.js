@@ -66,8 +66,11 @@ export class Flower {
       if (result.added && result.added.length > 0) {
         const parentCell = this.cellsById.get(data.args.id);
         if (parentCell) {
+          // Total entities = parent + daughters
+          const totalEntities = result.added.length + 1;
+
           for (const newId of result.added) {
-            const daughter = parentCell.divide(newId);
+            const daughter = parentCell.divide(newId, totalEntities);
             daughter.position = {
               x: parentCell.position.x + (Math.random() - 0.5) * 0.2,
               y: parentCell.position.y + (Math.random() - 0.5) * 0.2,
