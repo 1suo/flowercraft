@@ -41,7 +41,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["select", "cell-selected"]);
+const emit = defineEmits(["select", "cell-selected", "cell-data"]);
 
 const rendererContainer = ref(null);
 const flower = ref({
@@ -253,25 +253,6 @@ function handleReset() {
    restartSimulation();
 }
 
-function cleanupChemicals() {
-  if (!flower.value) return;
-  
-  // Clean Env
-  for (const [id, item] of flower.value.externalChemicals.entries()) {
-    if (item.amount <= 0.01) {
-      flower.value.externalChemicals.delete(id);
-    }
-  }
-  
-  // Clean Root Cell (and others if needed)
-  flower.value.cells.forEach(cell => {
-    for (const [id, item] of cell.chemicalContext.entries()) {
-      if (item.amount <= 0.01) {
-        cell.chemicalContext.delete(id);
-      }
-    }
-  });
-}
 
 async function initGPU() {
   if (!USE_GPU || !navigator.gpu) {
@@ -496,6 +477,7 @@ raycaster.params.Points = { threshold: 5 }; // Increase click threshold
 const mouse = new THREE.Vector2();
 
 const onMouseClick = (event) => {
+  console.log('onMouseClick fired');
   if (!mesh || !graphData.value) return;
   
   // Get rect from the actual canvas
@@ -684,6 +666,9 @@ function initBioWorker() {
 
       // Update graph data
       updateGraphFromWorker(data.graphData);
+    } else if (type === "cellData") {
+      console.log('FlowerRenderer received cellData:', data);
+      emit('cell-data', data);
     }
   };
 
@@ -806,8 +791,6 @@ function ticked() {
   if (!mesh || !graph || !graphData.value || !mesh.geometry.attributes.position || !graph.geometry.attributes.position) return;
   stopped.value = false;
 
-  cleanupChemicals(); // Remove 0 amount chemicals every tick
-
   const positions = mesh.geometry.attributes.position.array;
   const graphPositions = graph.geometry.attributes.position.array;
 
@@ -850,7 +833,7 @@ function restartSimulation() {
   if (worker.value) worker.value.postMessage({ type: "restart" });
 }
 
-defineExpose({ stopSimulation, restartSimulation });
+defineExpose({ stopSimulation, restartSimulation, bioWorker });
 
 function animate() {
   requestAnimationFrame(animate);

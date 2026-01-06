@@ -7,7 +7,7 @@
 
       <!-- Plant Evolution Display: Takes all remaining space -->
       <div class="flex-1 relative min-h-0">
-        <PlantEvolution :flower="displayedFlower" @cell-selected="handleCellSelected" />
+        <PlantEvolution :flower="displayedFlower" @cell-selected="handleCellSelected" @cell-data="handleCellData" />
       </div>
 
       <!-- Action Buttons: Anchored at bottom -->
@@ -47,7 +47,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue';
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
 import { v4 as uuidv4 } from "uuid";
 import { useFlowerStore } from '../../store/flowerStore.js';
 import AppHeader from '../layout/AppHeader.vue';
@@ -101,6 +101,10 @@ onMounted(() => {
   displayedFlower.value = parentFlower.value;
 });
 
+onUnmounted(() => {
+  // Cleanup if needed
+});
+
 const handleBreed = () => {
   if (!displayedFlower.value) return;
 
@@ -152,8 +156,23 @@ const restoreAncestor = (genIndex) => {
   displayedFlower.value = parentFlower.value;
 };
 
-const handleCellSelected = (cell) => {
-  selectedCell.value = cell;
+const handleCellSelected = (cell, renderer) => {
+  console.log('handleCellSelected called with cell:', cell);
+  if (renderer?.bioWorker?.value) {
+    console.log('Posting getCell message');
+    renderer.bioWorker.value.postMessage({
+      type: 'getCell',
+      data: { cellId: cell.id }
+    });
+  } else {
+    console.log('No bioWorker found!');
+  }
+};
+
+const handleCellData = (cellData) => {
+  console.log('handleCellData called with:', cellData);
+  selectedCell.value = cellData;
+  console.log('selectedCell.value is now:', selectedCell.value);
 };
 
 </script>

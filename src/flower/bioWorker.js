@@ -22,6 +22,17 @@ self.onmessage = async (event) => {
       }
       sendUpdate();
       break;
+      
+    case "getCell":
+      if (!flower) return;
+      const cell = flower.cellsById.get(data.cellId);
+      if (cell) {
+        self.postMessage({
+          type: "cellData",
+          data: cell.toJSON()
+        });
+      }
+      break;
 
     case "inject":
       if (!flower) return;
@@ -66,7 +77,12 @@ function sendUpdate() {
   if (!flower) return;
 
   const graphData = flower.getGraphData();
-  const cellsData = flower.cells.map(c => c.toJSON());
+  // Only send minimal data for rendering
+  const cellsData = flower.cells.map(c => ({
+    id: c.id,
+    color: c.getColor(),
+    activeGeneIndex: c.activeGeneIndex
+  }));
 
   const externalChems = Array.from(flower.externalChemicals.entries()).map(([id, item]) => [
     id,
