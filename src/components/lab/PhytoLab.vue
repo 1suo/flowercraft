@@ -40,7 +40,7 @@
           <h2 class="text-xl font-bold">Cell Inspector</h2>
           <button @click="selectedCell = null" class="close-btn">✕</button>
         </div>
-        <CellViewer v-if="selectedCell" :cell="selectedCell" />
+        <CellViewer v-if="selectedCell" :cell="selectedCell" :flower="displayedFlower" />
       </div>
     </div>
   </div>

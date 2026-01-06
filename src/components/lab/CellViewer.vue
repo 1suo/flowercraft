@@ -5,11 +5,11 @@
       <div class="grid grid-cols-2 gap-2">
         <div class="bg-glass-bg border border-glass-border rounded p-2">
           <div class="text-[8px] text-gray-500 uppercase tracking-widest">Generation</div>
-          <div class="text-lg text-primary-500 font-black">{{ cell.generation || 0 }}</div>
+          <div class="text-lg text-primary-500 font-black">{{ actualCell?.generation || 0 }}</div>
         </div>
         <div class="bg-glass-bg border border-glass-border rounded p-2">
           <div class="text-[8px] text-gray-500 uppercase tracking-widest">Age</div>
-          <div class="text-lg text-primary-500 font-black">{{ cell.metrics?.age || 0 }}</div>
+          <div class="text-lg text-primary-500 font-black">{{ actualCell?.metrics?.age || 0 }}</div>
         </div>
       </div>
     </div>
@@ -44,27 +44,27 @@
     </div>
     
     <div class="mb-4">
-      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Chemistry ({{ cell.chemicalContext.size }})</div>
+      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Chemistry ({{ actualCell?.chemicalContext?.size || 0 }})</div>
       <div class="space-y-1 max-h-32 overflow-y-auto">
         <div 
-          v-for="[id, item] in Array.from(cell.chemicalContext.entries()).slice(0, 8)" 
+          v-for="[id, item] in Array.from(actualCell?.chemicalContext?.entries() || []).slice(0, 8)" 
           :key="id"
           class="flex items-center justify-between bg-glass-bg border border-glass-border rounded px-2 py-1"
         >
           <code class="text-[9px] text-gray-300">{{ item.chemical.generateRationalNotation(0) }}</code>
           <span class="text-[10px] text-orange-500 font-black">{{ Math.floor(item.amount) }}</span>
         </div>
-        <div v-if="cell.chemicalContext.size > 8" class="text-[9px] text-gray-500 text-center py-1">
-          +{{ cell.chemicalContext.size - 8 }} more
+        <div v-if="(actualCell?.chemicalContext?.size || 0) > 8" class="text-[9px] text-gray-500 text-center py-1">
+          +{{ (actualCell?.chemicalContext?.size || 0) - 8 }} more
         </div>
       </div>
     </div>
     
-    <div v-if="cell.history.length > 0">
-      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">History ({{ cell.history.length }})</div>
+    <div v-if="actualCell?.history?.length > 0">
+      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">History ({{ actualCell.history.length }})</div>
       <div class="space-y-1">
         <div 
-          v-for="(snapshot, index) in cell.history.slice(-3).reverse()" 
+          v-for="(snapshot, index) in actualCell.history.slice(-3).reverse()" 
           :key="index"
           class="bg-glass-bg border-l-2 border-primary-500 px-2 py-1 text-[10px]"
         >
@@ -83,16 +83,25 @@ const props = defineProps({
   cell: {
     type: Object,
     required: true
+  },
+  flower: {
+    type: Object,
+    required: true
   }
 });
 
+const actualCell = computed(() => {
+  // Get the real Cell instance from flower
+  return props.flower.cellsById.get(props.cell.id);
+});
+
 const descriptorHex = computed(() => {
-  const desc = props.cell.descriptor || props.cell.getDescriptor?.() || 0n;
+  const desc = actualCell.value?.descriptor || actualCell.value?.getDescriptor?.() || 0n;
   return '0x' + desc.toString(16).padStart(16, '0');
 });
 
 const descriptorBytes = computed(() => {
-  const desc = props.cell.descriptor || props.cell.getDescriptor?.() || 0n;
+  const desc = actualCell.value?.descriptor || actualCell.value?.getDescriptor?.() || 0n;
   const bytes = [];
   for (let i = 0; i < 8; i++) {
     bytes.push(Number((desc >> BigInt(i * 8)) & 0xFFn));
@@ -112,9 +121,9 @@ const byteLabels = [
 ];
 
 const activeGene = computed(() => {
-  if (!props.cell?.genotype?.genes) return null;
-  const index = props.cell.activeGeneIndex % props.cell.genotype.genes.length;
-  return props.cell.genotype.genes[index];
+  if (!actualCell.value?.genotype?.genes) return null;
+  const index = actualCell.value.activeGeneIndex % actualCell.value.genotype.genes.length;
+  return actualCell.value.genotype.genes[index];
 });
 
 const activeGeneOpcodes = computed(() => {
