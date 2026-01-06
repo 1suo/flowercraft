@@ -523,11 +523,25 @@ const onMouseClick = (event) => {
   raycaster.far = Infinity;
   
   console.log('Raycaster set, attempting intersection...');
+  console.log('Mesh geometry:', mesh.geometry);
+  console.log('Mesh geometry index:', mesh.geometry.index);
+  console.log('Mesh geometry index count:', mesh.geometry.index?.count);
+  console.log('Mesh position attribute:', mesh.geometry.attributes.position);
+  console.log('Mesh visible:', mesh.visible);
+  console.log('Mesh matrix:', mesh.matrix);
+  
   const intersects = raycaster.intersectObject(mesh, false);
   
   console.log('Intersects found:', intersects.length);
   if (intersects.length > 0) {
     console.log('First intersect:', intersects[0]);
+  } else {
+    // Try intersecting all scene objects
+    const allIntersects = raycaster.intersectObjects(scene.children, true);
+    console.log('All scene intersects:', allIntersects.length);
+    if (allIntersects.length > 0) {
+      console.log('Scene hit something:', allIntersects[0]);
+    }
   }
   
   if (intersects.length > 0) {
