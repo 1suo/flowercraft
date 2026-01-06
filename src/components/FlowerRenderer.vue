@@ -791,6 +791,8 @@ function updateMesh() {
   );
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  geometry.computeBoundingBox();
   
   mesh.geometry.dispose();
   mesh.geometry = geometry;
