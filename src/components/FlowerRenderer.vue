@@ -41,7 +41,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["select"]);
+const emit = defineEmits(["select", "cell-selected"]);
 
 const rendererContainer = ref(null);
 const flower = ref({
@@ -484,6 +484,44 @@ onMounted(async () => {
 
   createMesh();
   animate();
+  
+  // Add click handler for cell selection
+  const raycaster = new THREE.Raycaster();
+  const mouse = new THREE.Vector2();
+  
+  const onMouseClick = (event) => {
+    const rect = rendererContainer.value.getBoundingClientRect();
+    mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    
+    raycaster.setFromCamera(mouse, camera);
+    const intersects = raycaster.intersectObject(mesh);
+    
+    if (intersects.length > 0) {
+      const intersect = intersects[0];
+      const faceIndex = intersect.faceIndex;
+      
+      // Get vertex indices from the face
+      const index = mesh.geometry.index;
+      const vertexIndex = index.array[faceIndex * 3];
+      
+      // Map vertex index to node ID
+      if (graphData.value && graphData.value.nodes[vertexIndex]) {
+        const cellId = graphData.value.nodes[vertexIndex].id;
+        const cell = flower.value.cellsById.get(cellId);
+        
+        if (cell) {
+          emit('cell-selected', cell);
+        }
+      }
+    }
+  };
+  
+  rendererContainer.value.addEventListener('click', onMouseClick);
+  
+  onUnmounted(() => {
+    rendererContainer.value?.removeEventListener('click', onMouseClick);
+  });
 });
 
 onUnmounted(() => {

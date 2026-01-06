@@ -1,7 +1,14 @@
 <template>
   <div class="w-full bg-transparent h-full relative rounded-organic overflow-hidden">
     <figure class="absolute inset-0 z-0">
-      <FlowerRenderer v-if="flower" :flower="flower" :bg="'#000000'" :transparent="true" :showControls="true" />
+      <FlowerRenderer 
+        v-if="flower" 
+        :flower="flower" 
+        :bg="'#000000'" 
+        :transparent="true" 
+        :showControls="true"
+        @cell-selected="$emit('cell-selected', $event)"
+      />
     </figure>
     <!-- You can add navigation arrows and overlay here if needed -->
   </div>
@@ -9,12 +16,14 @@
 
 <script setup lang="ts">
 import FlowerRenderer from '../FlowerRenderer.vue';
-import { defineProps } from 'vue';
+import { defineProps, defineEmits } from 'vue';
 import { Flower } from '../../flower/flower';
 
 const props = defineProps({
   flower: Flower,
 });
+
+defineEmits(['cell-selected']);
 </script>
 
 <style scoped>

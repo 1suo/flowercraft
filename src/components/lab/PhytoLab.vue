@@ -7,7 +7,7 @@
 
       <!-- Plant Evolution Display: Takes all remaining space -->
       <div class="flex-1 relative min-h-0">
-        <PlantEvolution :flower="displayedFlower" />
+        <PlantEvolution :flower="displayedFlower" @cell-selected="handleCellSelected" />
       </div>
 
       <!-- Action Buttons: Anchored at bottom -->
@@ -32,6 +32,17 @@
         <GenotypeViewer v-if="displayedFlower" :genotype="displayedFlower.genotype" />
       </div>
     </div>
+    
+    <!-- Cell Viewer Modal -->
+    <div v-if="selectedCell" class="modal-overlay" @click.self="selectedCell = null">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="text-xl font-bold">Cell Inspector</h2>
+          <button @click="selectedCell = null" class="close-btn">✕</button>
+        </div>
+        <CellViewer v-if="selectedCell" :cell="selectedCell" />
+      </div>
+    </div>
   </div>
 </template>
 
@@ -44,6 +55,7 @@ import PlantEvolution from './PlantEvolution.vue';
 import PhylogeneticTree from './PhylogeneticTree.vue';
 import ActionButtons from './ActionButtons.vue';
 import GenotypeViewer from './GenotypeViewer.vue';
+import CellViewer from './CellViewer.vue';
 import { useTonConnectUI } from '@townsquarelabs/ui-vue';
 import { Flower } from '../../flower/flower.js';
 import { Genotype } from '../../flower/genotype.js';
@@ -53,6 +65,7 @@ const [tonConnectUI] = useTonConnectUI();
 const lineage = ref([]);
 const displayedFlower = ref(null);
 const showGenotypeViewer = ref(false);
+const selectedCell = ref(null);
 
 const parentFlower = computed(() => {
   if (lineage.value.length > 0) {
@@ -137,6 +150,10 @@ const restoreAncestor = (genIndex) => {
   const lastGen = lineage.value[lineage.value.length - 1];
   flowerStore.setActiveGenotype(lastGen.flowers[lastGen.activeIndex].genotype);
   displayedFlower.value = parentFlower.value;
+};
+
+const handleCellSelected = (cell) => {
+  selectedCell.value = cell;
 };
 
 </script>
