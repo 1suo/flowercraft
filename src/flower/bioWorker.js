@@ -18,7 +18,7 @@ self.onmessage = async (event) => {
       if (!flower) return;
       const steps = data.steps || 1;
       for (let i = 0; i < steps; i++) {
-        flower.grow();
+        await flower.grow();
       }
       sendUpdate();
       break;

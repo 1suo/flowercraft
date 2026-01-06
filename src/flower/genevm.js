@@ -100,28 +100,27 @@ export class GeneVM {
       // ─── CONTROL FLOW ───────────────────────────────
       case "CC": // Jump forward by X opcodes
         if (this.reg.L < this.maxL) {
-          this.reg.P = (this.reg.P + this.reg.X * 2) % this.sequence.length;
+          this.reg.P = (this.reg.P + Math.floor(this.reg.X) * 2) % this.sequence.length;
           this.reg.L += 1;
         }
         break;
       case "CA": // Conditional jump forward if F
         if (this.reg.F && this.reg.L < this.maxL) {
-          this.reg.P = (this.reg.P + this.reg.X * 2) % this.sequence.length;
+          this.reg.P = (this.reg.P + Math.floor(this.reg.X) * 2) % this.sequence.length;
           this.reg.L += 1;
         }
         this.reg.F = false; // Reset flag after use
         break;
       case "CT": // Jump backward by X opcodes
         if (this.reg.L < this.maxL) {
-          this.reg.P =
-            (this.reg.P - this.reg.X * 2 + this.sequence.length) %
-            this.sequence.length;
+          const offset = Math.floor(this.reg.X) * 2;
+          this.reg.P = (this.reg.P - offset + this.sequence.length * 100) % this.sequence.length;
           this.reg.L += 1;
         }
         break;
       case "CG": // Set P to X (direct jump)
         if (this.reg.L < this.maxL) {
-          this.reg.P = (this.reg.X * 2) % this.sequence.length;
+          this.reg.P = (Math.floor(this.reg.X) * 2) % this.sequence.length;
           this.reg.L += 1;
         }
         break;

@@ -59,6 +59,8 @@ export class PhysicsGPUOctree {
         if (i >= params.nodeCount) { return; }
         
         let pos = positions[i].xyz;
+        let phys = physicalProps[i];
+        let mass = phys.x;
         var force = vec3f(0.0);
         
         var stack: array<u32, 64>;
@@ -95,7 +97,8 @@ export class PhysicsGPUOctree {
                 fl = sqrt(params.distanceMin2 * fl);
               }
               
-              let forceMag = node.value * params.alpha / fl;
+              // Mass increases resistance to repulsion (inertia in field)
+              let forceMag = node.value * params.alpha / (fl * (1.0 + mass * 0.1));
               force += vec3f(dx * forceMag, dy * forceMag, dz * forceMag);
             }
           }
@@ -119,7 +122,7 @@ export class PhysicsGPUOctree {
                 fl = sqrt(params.distanceMin2 * fl);
               }
               
-              let forceMag = val * params.alpha / fl;
+              let forceMag = val * params.alpha / (fl * (1.0 + mass * 0.1));
               force += vec3f(dx * forceMag, dy * forceMag, dz * forceMag);
             }
           }
@@ -155,6 +158,7 @@ export class PhysicsGPUOctree {
             dist = length(delta);
           }
           
+          // Links are hard priority: no mass affection here
           let l = (dist - params.linkDistance) / dist * params.alpha * params.linkStrength;
           force += delta * l * weight;
         }
@@ -181,7 +185,7 @@ export class PhysicsGPUOctree {
           // Normal integration
           var vel = velocities[i];
           
-          // Apply gravity force scaled by mass and alpha (energy)
+          // Apply gravity force scaled by mass (Mass only affects external forces)
           vel.y += params.gravity * mass * params.alpha;
           
           // Apply global decay AND local stiffness (damping/inertia)

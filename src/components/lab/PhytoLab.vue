@@ -37,7 +37,7 @@
     <div v-if="selectedCell" class="modal-overlay" @click.self="selectedCell = null">
       <div class="modal-content">
         <div class="modal-header">
-          <h2 class="text-xl font-bold">Cell Inspector</h2>
+          <h2 class="text-xl font-bold uppercase tracking-widest text-primary-500">CELL: {{ selectedCell.id }}</h2>
           <button @click="selectedCell = null" class="close-btn">✕</button>
         </div>
         <CellViewer v-if="selectedCell" :cell="selectedCell" :flower="displayedFlower" />
@@ -179,53 +179,58 @@ const handleCellData = (cellData) => {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.8);
+  background: rgba(0, 0, 0, 0.7);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(12px);
+  padding: 2rem;
 }
 
 .modal-content {
-  background: #1a1a1a;
-  border-radius: 12px;
-  max-width: 90vw;
-  max-height: 85vh;
-  width: 800px;
+  background: rgba(10, 10, 10, 0.8);
+  border-radius: 20px;
+  max-width: 95vw;
+  max-height: 90vh;
+  width: 900px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  border: 1px solid #333;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(20px);
 }
 
 .modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 1rem 1.5rem;
-  border-bottom: 1px solid #333;
-  background: #111;
+  padding: 1.25rem 1.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .close-btn {
-  background: none;
-  border: none;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   color: #888;
-  font-size: 1.5rem;
+  font-size: 1.2rem;
   cursor: pointer;
   padding: 0;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 4px;
-  transition: all 0.2s;
+  border-radius: 10px;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .close-btn:hover {
-  background: #333;
+  background: rgba(255, 0, 0, 0.2);
+  border-color: rgba(255, 0, 0, 0.3);
   color: #fff;
+  transform: rotate(90deg);
 }
 </style>

@@ -44,6 +44,9 @@ export class Cell {
     this._neighborCacheValid = false;
     
     this.updateDescriptor();
+    
+    // Record Birth Snapshot (T0)
+    this.recordHistorySnapshot();
   }
 
   _initializeSubstrate() {
@@ -57,7 +60,7 @@ export class Cell {
       const reg = ChemicalRegistry.register(chem);
       this.chemicalContext.set(reg.id, {
         chemical: reg,
-        amount: 0.5 + Math.random() * 0.5,
+        amount: Math.floor(10 + Math.random() * 10), // Integer substrate
       });
     });
   }
@@ -67,7 +70,13 @@ export class Cell {
     let wStiffness = 0, wFluidity = 0, wEnergy = 0, wSignal = 0;
     let wReactivity = 0, wPermeability = 0, wStability = 0;
 
-    for (const item of this.chemicalContext.values()) {
+    // First pass: cleanup and sum
+    for (const [id, item] of this.chemicalContext.entries()) {
+      if (item.amount <= 0) {
+        this.chemicalContext.delete(id);
+        continue;
+      }
+      
       const d = item.chemical.getDescriptor();
       const w = item.amount;
       totalAmount += w;
@@ -81,8 +90,10 @@ export class Cell {
       wStability    += (Number((d >> 56n) & 0xFFn) / 255) * w;
     }
 
-    if (totalAmount === 0) totalAmount = 1;
+    // Mass is purely derived from chemicals now. 
     this.metrics.mass = totalAmount;
+
+    if (totalAmount === 0) totalAmount = 1; // For normalization below
 
     // BYTE SPEC: 0:Stiffness, 1:Fluidity, 2:Reactivity, 3:Energy, 4:Signal, 5:Permeability, 6:Visual, 7:Mass
     let d = BigInt(Math.round(Math.min(255, wStiffness / totalAmount * 255))); // Byte 0
@@ -92,7 +103,7 @@ export class Cell {
     d |= BigInt(Math.round(Math.min(255, wSignal / totalAmount * 255))) << 32n; // Byte 4
     d |= BigInt(Math.round(Math.min(255, wPermeability / totalAmount * 255))) << 40n; // Byte 5
     d |= BigInt(Math.round(Math.min(255, wStability / totalAmount * 255))) << 48n; // Byte 6: Visual (using Stability)
-    d |= BigInt(Math.round(Math.min(255, totalAmount * 10))) << 56n; // Byte 7: Mass
+    d |= BigInt(Math.round(Math.min(255, this.metrics.mass * 10))) << 56n; // Byte 7: Mass
 
     this.descriptor = d;
   }
@@ -161,10 +172,8 @@ export class Cell {
     // 5. UPDATE: Descriptor
     this.updateDescriptor();
     
-    // 6. RECORD HISTORY: Every 10 ticks to avoid memory bloat
-    if (this.metrics.age % 10 === 0) {
-      this.recordHistorySnapshot();
-    }
+    // 6. RECORD HISTORY: Every tick for full timeline resolution
+    this.recordHistorySnapshot();
     
     // Clear tick cache
     this._tickDescriptorCache = null;
@@ -176,19 +185,26 @@ export class Cell {
       this.history.shift();
     }
     
-    // Snapshot chemical context (shallow copy of keys/amounts)
-    const chemSnapshot = new Map();
-    for (const [id, item] of this.chemicalContext.entries()) {
-      chemSnapshot.set(id, {
+    // Snapshot chemical context (serializable list)
+    // Only snapshot chemicals that actually exist
+    const chemSnapshot = Array.from(this.chemicalContext.entries())
+      .filter(([id, item]) => item.amount > 0)
+      .map(([id, item]) => ({
+        id,
         notation: item.chemical.generateRationalNotation(0),
-        amount: item.amount
-      });
-    }
+        amount: item.amount,
+        descriptor: item.chemical.getDescriptor().toString(16)
+      }));
     
     this.history.push({
       tick: this.metrics.age,
-      descriptor: this.descriptor,
-      chemicalCount: this.chemicalContext.size,
+      generation: this.generation,
+      activeGeneIndex: this.activeGeneIndex,
+      descriptor: this.descriptor.toString(16),
+      metrics: { ...this.metrics },
+      position: { ...this.position },
+      environment: { ...this.environment },
+      chemicalCount: chemSnapshot.length,
       chemSnapshot,
     });
   }
@@ -337,7 +353,6 @@ export class Cell {
   }
 
   divide(newId) {
-    this.metrics.age = 0;
     this.activeGeneIndex++;
 
     const daughter = new Cell(
@@ -391,14 +406,15 @@ export class Cell {
       generation: this.generation,
       activeGeneIndex: this.activeGeneIndex,
       descriptor: this.descriptor.toString(16),
-      metrics: this.metrics,
+      metrics: { ...this.metrics },
       color: this.getColor(),
-      history: this.history,
+      history: [...this.history],
       chemicalContext: Array.from(this.chemicalContext.entries()).map(([id, item]) => [
         id,
         {
           notation: item.chemical.generateRationalNotation(0),
-          amount: item.amount
+          amount: item.amount,
+          descriptor: item.chemical.getDescriptor().toString(16)
         }
       ])
     };

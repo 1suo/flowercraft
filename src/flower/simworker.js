@@ -17,9 +17,8 @@ self.onmessage = (event) => {
           "charge",
           d3
             .forceManyBody()
-            // .strength(d => -50 * d.size)
-            .strength(-10)
-            .distanceMax(20) // Limit repulsion range for local relaxation
+            .strength((d) => -10 / (1.0 + (d.mass || 1.0) * 0.1))
+            .distanceMax(20)
         )
         .force(
           "gravity",

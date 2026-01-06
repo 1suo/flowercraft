@@ -1,102 +1,137 @@
 <template>
-  <div class="cell-viewer font-mono p-4 max-h-[70vh] overflow-y-auto">
-    <div class="mb-4 pb-3 border-b border-glass-border">
-      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Cell {{ cell.id }}</div>
-      <div class="grid grid-cols-2 gap-2">
-        <div class="bg-glass-bg border border-glass-border rounded p-2">
-          <div class="text-[8px] text-gray-500 uppercase tracking-widest">Generation</div>
-          <div class="text-lg text-primary-500 font-black">{{ cell.generation || 0 }}</div>
+  <div class="cell-viewer font-mono h-full flex flex-col overflow-hidden bg-void/50">
+    <!-- Stats Row -->
+    <div class="px-4 py-2 border-b border-glass-border bg-glass-bg/20 flex justify-between items-center text-[10px]">
+      <div class="flex gap-4">
+        <div class="flex gap-1.5"><span class="text-gray-500 uppercase font-black">Generation</span><span class="text-primary-500 font-black">{{ activeState.generation || cell.generation || 0 }}</span></div>
+        <div class="flex gap-1.5"><span class="text-gray-500 uppercase font-black">Age</span><span class="text-primary-500 font-black">{{ activeState.metrics?.age ?? cell.metrics?.age }}</span></div>
+      </div>
+      <div class="flex gap-1.5"><span class="text-gray-500 uppercase font-black">Active Gene</span><span class="text-accent font-black">#{{ activeState.activeGeneIndex ?? cell.activeGeneIndex }}</span></div>
+    </div>
+
+    <!-- Timeline (Scrollable Dots) -->
+    <div v-if="hasTimeline" class="px-4 py-3 border-b border-white/5 bg-black/20">
+      <div class="flex items-center gap-1">
+        <div class="flex gap-1 overflow-x-auto no-scrollbar py-1">
+          <button 
+            v-for="(snapshot, index) in cell.history" 
+            :key="index"
+            @click="viewingSnapshot = snapshot"
+            class="w-2 h-2 rounded-full transition-all flex-shrink-0"
+            :class="viewingSnapshot === snapshot ? 'bg-orange-500 scale-125' : 'bg-gray-700 hover:bg-gray-500'"
+          ></button>
         </div>
-        <div class="bg-glass-bg border border-glass-border rounded p-2">
-          <div class="text-[8px] text-gray-500 uppercase tracking-widest">Age</div>
-          <div class="text-lg text-primary-500 font-black">{{ cell.metrics?.age || 0 }}</div>
-        </div>
+        <div class="h-px bg-glass-border flex-1 mx-2"></div>
+        <button 
+          @click="viewingSnapshot = null"
+          class="w-3 h-3 rounded-full transition-all border-2 flex-shrink-0"
+          :class="!viewingSnapshot ? 'bg-primary-500 border-primary-500 shadow-glow-primary' : 'bg-gray-700 border-transparent'"
+        ></button>
+      </div>
+      <div class="flex justify-between mt-1 text-[8px] text-gray-600 font-black uppercase">
+        <span>History</span>
+        <span v-if="viewingSnapshot" class="text-orange-500">T:{{ viewingSnapshot.tick }}</span>
+        <span>Live</span>
       </div>
     </div>
-    
-    <div class="mb-4">
-      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Descriptor</div>
-      <code class="block text-[10px] text-primary-500 mb-2 bg-membrane p-2 rounded">{{ descriptorHex }}</code>
-      <div class="space-y-1">
-        <div v-for="(byte, index) in descriptorBytes" :key="index" class="flex items-center gap-2">
-          <span class="text-[9px] text-gray-500 uppercase tracking-widest min-w-[80px]">{{ byteLabels[index] }}</span>
-          <div class="flex-1 h-2 bg-membrane rounded-full overflow-hidden">
-            <div class="h-full bg-gradient-to-r from-primary-500 to-pink-500 transition-all" :style="{ width: (byte / 255 * 100) + '%' }"></div>
+
+    <!-- Accordions -->
+    <div class="flex-1 overflow-y-auto custom-scrollbar">
+      <div class="p-3 space-y-2">
+        
+        <!-- Descriptor -->
+        <div class="accordion-item border border-glass-border rounded-xl overflow-hidden bg-glass-bg/20">
+          <button @click="toggleSection('descriptor')" class="w-full flex justify-between items-center p-3 hover:bg-white/5">
+            <h4 class="text-[10px] text-gray-400 uppercase font-black">Descriptor</h4>
+            <div class="flex items-center gap-2">
+              <code class="text-[9px] text-primary-500">{{ activeDescriptorHex }}</code>
+              <span class="text-gray-600 text-[8px]">{{ expandedSections.descriptor ? '▲' : '▼' }}</span>
+            </div>
+          </button>
+          <div v-if="expandedSections.descriptor" class="p-3 pt-0 space-y-1.5">
+            <div v-for="(byte, index) in activeDescriptorBytes" :key="index" class="flex items-center gap-2">
+              <span class="text-[9px] uppercase min-w-[80px]" :class="getTraitColorClass(index)">{{ byteLabels[index] }}</span>
+              <div class="flex-1 h-1 bg-membrane rounded-full overflow-hidden">
+                <div class="h-full" :class="getTraitBarClass(index)" :style="{ width: (byte/255*100) + '%' }"></div>
+              </div>
+              <span class="text-[9px] font-black min-w-[20px] text-right">{{ byte }}</span>
+            </div>
           </div>
-          <span class="text-[10px] text-primary-500 font-black min-w-[30px] text-right">{{ byte }}</span>
         </div>
-      </div>
-    </div>
-    
-    <div class="mb-4">
-      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Active Gene {{ cell.activeGeneIndex }}</div>
-      <div class="bg-glass-bg border border-glass-border rounded p-2">
-        <div class="flex flex-wrap gap-1">
-          <span 
-            v-for="(op, i) in activeGeneOpcodes.slice(0, 10)" 
-            :key="i"
-            class="text-[9px] bg-membrane px-1.5 py-0.5 rounded text-gray-300"
-          >{{ op }}</span>
-          <span v-if="activeGeneOpcodes.length > 10" class="text-[9px] text-gray-500">+{{ activeGeneOpcodes.length - 10 }}</span>
+
+        <!-- VM Trace (No internal padding) -->
+        <div class="accordion-item border border-glass-border rounded-xl overflow-hidden bg-glass-bg/20">
+          <button @click="toggleSection('gene')" class="w-full flex justify-between items-center p-3 hover:bg-white/5">
+            <h4 class="text-[10px] text-gray-400 uppercase font-black">Gene VM Trace</h4>
+            <span class="text-gray-600 text-[8px]">{{ expandedSections.gene ? '▲' : '▼' }}</span>
+          </button>
+          <div v-if="expandedSections.gene" class="w-full">
+            <GenotypeViewer 
+              v-if="flower" 
+              :genotype="flower.genotype" 
+              :initial-gene-index="activeState.activeGeneIndex ?? cell.activeGeneIndex"
+              :cell-state="activeState"
+              :compact="true"
+            />
+          </div>
         </div>
-      </div>
-    </div>
-    
-    <div class="mb-4">
-      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">Chemistry ({{ cell.chemicalContext?.length || 0 }})</div>
-      <div class="space-y-1 max-h-32 overflow-y-auto">
-        <div 
-          v-for="([id, item], index) in (cell.chemicalContext || []).slice(0, 8)" 
-          :key="index"
-          class="flex items-center justify-between bg-glass-bg border border-glass-border rounded px-2 py-1"
-        >
-          <code class="text-[9px] text-gray-300">{{ item.notation }}</code>
-          <span class="text-[10px] text-orange-500 font-black">{{ Math.floor(item.amount) }}</span>
+
+        <!-- Chemistry (Tags Only) -->
+        <div class="accordion-item border border-glass-border rounded-xl overflow-hidden bg-glass-bg/20">
+          <button @click="toggleSection('chemistry')" class="w-full flex justify-between items-center p-3 hover:bg-white/5">
+            <h4 class="text-[10px] text-gray-400 uppercase font-black">Chemistry</h4>
+            <span class="text-gray-600 text-[8px]">{{ expandedSections.chemistry ? '▲' : '▼' }}</span>
+          </button>
+          <div v-if="expandedSections.chemistry" class="p-3 pt-0 flex flex-wrap gap-1">
+            <div 
+              v-for="chem in activeChemistry" 
+              :key="chem.id"
+              class="flex items-center gap-1.5 px-2 py-1 rounded bg-membrane/40 border border-white/5"
+            >
+              <span class="text-[9px] text-white font-bold">{{ chem.notation }}</span>
+              <span class="text-[9px] text-primary-500 font-black">{{ Math.round(chem.amount) }}</span>
+            </div>
+            <div v-if="activeChemistry.length === 0" class="w-full text-center py-2 text-[9px] text-gray-600">Empty</div>
+          </div>
         </div>
-        <div v-if="(cell.chemicalContext?.length || 0) > 8" class="text-[9px] text-gray-500 text-center py-1">
-          +{{ (cell.chemicalContext?.length || 0) - 8 }} more
-        </div>
-      </div>
-    </div>
-    
-    <div v-if="cell.history?.length > 0" class="mb-4">
-      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-2">History ({{ cell.history.length }} snapshots)</div>
-      <div class="space-y-1">
-        <div 
-          v-for="(snapshot, index) in cell.history.slice(-5).reverse()" 
-          :key="index"
-          class="bg-glass-bg border-l-2 border-primary-500 px-2 py-1 text-[10px]"
-        >
-          <span class="text-primary-500 font-black">T{{ snapshot.tick }}</span>
-          <span class="text-gray-500 ml-2">{{ snapshot.chemicalCount }} chems</span>
-        </div>
+
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { ref, computed, reactive, watch } from 'vue';
+import GenotypeViewer from './GenotypeViewer.vue';
 
 const props = defineProps({
-  cell: {
-    type: Object,
-    required: true
-  },
-  flower: {
-    type: Object,
-    required: true
-  }
+  cell: { type: Object, required: true },
+  flower: { type: Object, required: true }
 });
 
-const descriptorHex = computed(() => {
-  if (!props.cell.descriptor) return '0x0000000000000000';
-  return '0x' + props.cell.descriptor.padStart(16, '0');
+const viewingSnapshot = ref(null);
+const expandedSections = reactive({
+  descriptor: true,
+  gene: false,
+  chemistry: true
 });
 
-const descriptorBytes = computed(() => {
-  if (!props.cell.descriptor) return [0, 0, 0, 0, 0, 0, 0, 0];
-  const desc = BigInt('0x' + props.cell.descriptor);
+const hasTimeline = computed(() => (props.cell.history?.length || 0) > 0);
+
+const toggleSection = (section) => {
+  expandedSections[section] = !expandedSections[section];
+};
+
+const activeState = computed(() => viewingSnapshot.value || props.cell);
+
+const activeDescriptorHex = computed(() => {
+  if (!activeState.value.descriptor) return '0x0000000000000000';
+  return '0x' + activeState.value.descriptor.padStart(16, '0');
+});
+
+const activeDescriptorBytes = computed(() => {
+  if (!activeState.value.descriptor) return [0, 0, 0, 0, 0, 0, 0, 0];
+  const desc = BigInt('0x' + activeState.value.descriptor);
   const bytes = [];
   for (let i = 0; i < 8; i++) {
     bytes.push(Number((desc >> BigInt(i * 8)) & 0xFFn));
@@ -104,25 +139,55 @@ const descriptorBytes = computed(() => {
   return bytes;
 });
 
-const byteLabels = ['Stiffness', 'Fluidity', 'Energy', 'Signal', 'Reactivity', 'Permeability', 'Stability', 'Visual'];
-
-const activeGene = computed(() => {
-  if (!props.flower?.genotype?.genes) return null;
-  const index = props.cell.activeGeneIndex % props.flower.genotype.genes.length;
-  return props.flower.genotype.genes[index];
-});
-
-const activeGeneOpcodes = computed(() => {
-  if (!activeGene.value?.sequence) return [];
-  const seq = activeGene.value.sequence;
-  const opcodes = [];
-  for (let i = 0; i < seq.length - 1; i += 2) {
-    opcodes.push(seq.substr(i, 2));
+const activeChemistry = computed(() => {
+  const rawList = viewingSnapshot.value ? viewingSnapshot.value.chemSnapshot : props.cell.chemicalContext;
+  if (!rawList) return [];
+  if (Array.isArray(rawList)) {
+    return rawList.map(item => {
+      if (Array.isArray(item)) return { id: item[0], notation: item[1].notation, amount: item[1].amount };
+      return item;
+    });
   }
-  return opcodes;
+  return [];
 });
+
+const byteLabels = ['Stiffness', 'Fluidity', 'Reactivity', 'Energy', 'Signal', 'Permeability', 'Visual', 'Mass'];
+
+const getTraitColorClass = (index) => {
+  switch (index) {
+    case 2: return 'text-red-400';
+    case 3: return 'text-green-400';
+    case 4: return 'text-blue-400';
+    case 5: return 'text-emerald-400';
+    case 6: return 'text-purple-400';
+    case 7: return 'text-orange-400';
+    default: return 'text-gray-500';
+  }
+};
+
+const getTraitBarClass = (index) => {
+  switch (index) {
+    case 2: return 'bg-red-500';
+    case 3: return 'bg-green-500';
+    case 4: return 'bg-blue-500';
+    case 5: return 'bg-emerald-500';
+    case 6: return 'bg-purple-500';
+    case 7: return 'bg-orange-500';
+    default: return 'bg-primary-500';
+  }
+};
+
+watch(() => props.cell.id, () => {
+  viewingSnapshot.value = null;
+});
+
 </script>
 
 <style scoped>
-/* Minimal styling - mostly Tailwind */
+.custom-scrollbar::-webkit-scrollbar { width: 4px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 2px; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+.shadow-glow-primary { box-shadow: 0 0 8px rgba(0, 255, 136, 0.4); }
 </style>

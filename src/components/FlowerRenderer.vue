@@ -201,6 +201,8 @@ function updateGraphFromWorker(newGraphData) {
       fx: n.fx,
       fy: n.fy,
       fz: n.fz,
+      mass: n.mass || 1.0,
+      stiffness: n.stiffness || 0.0,
       index: i
     }));
     
@@ -225,7 +227,9 @@ function updateGraphFromWorker(newGraphData) {
           fx: n.fx,
           fy: n.fy,
           fz: n.fz,
-          size: flower.value.cellsById.get(n.id)?.size || 1,
+          mass: n.mass || 1.0,
+          stiffness: n.stiffness || 0.0,
+          size: n.radius || 1,
         })),
         links: graphData.value.links.map((l) => ({
           source: l.source,
