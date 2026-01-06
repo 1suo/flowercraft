@@ -484,6 +484,10 @@ onMounted(async () => {
 
   createMesh();
   animate();
+  
+  // Add click handler for cell selection
+  console.log('Attaching click listener to:', rendererContainer.value);
+  rendererContainer.value.addEventListener('click', onMouseClick);
 });
 
 // Add click handler for cell selection (outside onMounted to access mesh)
@@ -525,10 +529,6 @@ const onMouseClick = (event) => {
     }
   }
 };
-
-onMounted(() => {
-  rendererContainer.value.addEventListener('click', onMouseClick);
-});
 
 onUnmounted(() => {
   rendererContainer.value?.removeEventListener('click', onMouseClick);
