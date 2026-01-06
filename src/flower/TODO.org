@@ -38,12 +38,106 @@
     Capacity done. WebGPU isn't applicable here.
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
-** TODO Explore ability to create seeds in flower. 
+** WAITING Explore ability to create seeds in flower. 
    Need to inspect flower lifecycle to see if seeds can be generated during growth. It needs to be distinctive from existing mesh, probably little spheres at cell centers.
    Need to understand how cell comes to have a seed. Options come to mind:
    - Genotype via opcode, but need meta-programming so that it needs to be explicitly coded, requirements satisfied etc.
    - Chemical context - certain combination of cell parameters triggers seed creation
    - What else?
+
+*** Exploration [2026-01-06]
+
+    SYSTEM STATE:
+    - Flower grows via cell division driven by genotype
+    - All cells share immutable genotype reference
+    - Breeding happens externally (UI calls genotype.mutate/crossover)
+    - No lifecycle stages (flowers grow indefinitely)
+    - Hypergraph supports structural changes via procedural rules
+    - Chemistry is emergent from molecular graph topology
+    - Cells have 64-bit descriptor for physics/rendering sync
+    
+    FUNDAMENTAL QUESTION: What purpose do seeds serve?
+    
+    Current breeding: Click "MUTATE" button → instant new genotype
+    With seeds: ???
+    
+    Seeds only valuable if they add something NOT achievable now.
+    
+    POSSIBLE PURPOSES:
+    
+    1. TIME INVESTMENT
+       - Must grow flower to maturity before breeding
+       - Seeds appear only after X ticks / conditions met
+       - Adds scarcity: good genotypes harder to propagate
+       - Problem: Just slows down gameplay, doesn't add depth
+    
+    2. AUTONOMOUS VARIATION
+       - Seeds have genotype DIFFERENT from parent
+       - Chemistry/environment causes mutations during seed formation
+       - Creates "natural" evolution within simulation
+       - Problem: Less player control, could be frustrating
+    
+    3. SPATIAL/ENVIRONMENTAL
+       - Seeds can be "planted" in different locations
+       - Environment affects seed germination/growth
+       - Multiple flowers grown from same parent in different conditions
+       - Problem: No environment variation exists currently
+    
+    4. TRADING/ECONOMY
+       - Seeds as discrete tradeable items (vs whole genotypes)
+       - Different from DNA on blockchain
+       - Can trade seeds without revealing full genotype?
+       - Problem: Genotype already serializable to hex
+    
+    5. RESOURCE MECHANIC
+       - Seeds store accumulated chemicals/energy
+       - Planting seed gives starting boost to new flower
+       - Incentivizes growing to full maturity
+       - Problem: Flowers already start with substrate
+    
+    VISUAL/MECHANICAL OPTIONS:
+    
+    A. Descriptor bit flag
+       - Byte 6, bit 7 marks "has seed"
+       - Triggered by thresholds (energy, stability, age)
+       - Renderer shows golden sphere
+       - Simple, uses existing architecture
+    
+    B. Chemical as seed
+       - Special stable molecule encodes genotype
+       - Formed through emergent chemistry
+       - fromNotation() could decode back to genotype
+       - Beautiful but likely impossible (2176 bits → topology)
+    
+    C. Hypergraph terminal nodes
+       - Seed = special vertex that doesn't divide further
+       - Created via GeneVM "produce seed" rule
+       - Detaches from main structure
+       - Interesting but hypergraph has no data payload
+    
+    D. Flower-level collection
+       - Flower.seeds = array of {genotype, chemicals, position}
+       - Cells trigger seed production via modifyGraph()
+       - UI harvests from this array
+       - Clean separation, easy to implement
+    
+    UNRESOLVED DESIGN QUESTIONS:
+    
+    - What makes seeds different from "mutate" button?
+    - Do seeds inherit exact or modified genotype?
+    - Can single flower produce multiple seeds?
+    - What triggers seed formation?
+    - Are seeds consumed on planting or reusable?
+    - Do seeds have rarity/quality variations?
+    - How does this connect to blockchain/trading?
+    
+    CANNOT PROCEED WITHOUT ANSWERING: What is the CORE PURPOSE of seeds in gameplay?
+
+*** Agent Notes
+    [2026-01-06 07:38 UTC] Exploration incomplete
+    Files examined: cell.js, flower.js, hypergraph.js, chemical.js, PhytoLab.vue
+    Core finding: Need design decision on seed purpose before implementation
+    Status: WAITING for design direction
 
 
 
