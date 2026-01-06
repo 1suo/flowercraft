@@ -67,7 +67,7 @@ export class Cell {
   updateDescriptor() {
     let totalAmount = 0;
     let wStiffness = 0, wFluidity = 0, wEnergy = 0, wSignal = 0;
-    let wReactivity = 0, wPermeability = 0, wStability = 0;
+    let wReactivity = 0, wPenetrability = 0, wStability = 0;
 
     // Strict cleanup and weighted sum
     for (const [id, item] of this.chemicalContext.entries()) {
@@ -85,7 +85,7 @@ export class Cell {
       wEnergy       += (Number((d >> 24n) & 0xFFn)) * w;
       wSignal       += (Number((d >> 32n) & 0xFFn)) * w;
       wReactivity   += (Number((d >> 40n) & 0xFFn)) * w;
-      wPermeability += (Number((d >> 48n) & 0xFFn)) * w;
+      wPenetrability += (Number((d >> 48n) & 0xFFn)) * w;
       wStability    += (Number((d >> 56n) & 0xFFn)) * w;
     }
 
@@ -95,14 +95,26 @@ export class Cell {
     let d = BigInt(Math.min(255, totalAmount)) << 56n;
 
     if (totalAmount > 0) {
-      // NORMAL CELL = Weighted Average from chemicals
-      d |= BigInt(Math.round(wStiffness / totalAmount));    // Byte 0
-      d |= BigInt(Math.round(wFluidity / totalAmount)) << 8n;  // Byte 1
-      d |= BigInt(Math.round(wReactivity / totalAmount)) << 16n; // Byte 2
-      d |= BigInt(Math.round(wEnergy / totalAmount)) << 24n;   // Byte 3
-      d |= BigInt(Math.round(wSignal / totalAmount)) << 32n;   // Byte 4
-      d |= BigInt(Math.round(wPermeability / totalAmount)) << 40n; // Byte 5
-      d |= BigInt(Math.round(wStability / totalAmount)) << 48n;  // Byte 6
+      const avgStiffness  = wStiffness / totalAmount;
+      const avgFluidity   = wFluidity / totalAmount;
+      const avgReactivity = wReactivity / totalAmount;
+      const avgEnergy     = wEnergy / totalAmount;
+      const avgSignal     = wSignal / totalAmount;
+      const avgStability  = wStability / totalAmount;
+
+      // Emergent permeability: fluid membranes are more permeable, stable ones less so.
+      // High fluidity = higher permeability.
+      // High stability = lower permeability (membrane is more sealed/ordered).
+      const permeabilityRaw = (avgFluidity / 255) * (1.5 - avgStability / 255);
+      const permeability = Math.max(0, Math.min(1, permeabilityRaw)) * 255;
+
+      d |= BigInt(Math.round(avgStiffness));    // Byte 0
+      d |= BigInt(Math.round(avgFluidity)) << 8n;  // Byte 1
+      d |= BigInt(Math.round(avgReactivity)) << 16n; // Byte 2
+      d |= BigInt(Math.round(avgEnergy)) << 24n;   // Byte 3
+      d |= BigInt(Math.round(avgSignal)) << 32n;   // Byte 4
+      d |= BigInt(Math.round(permeability)) << 40n; // Byte 5
+      d |= BigInt(Math.round(avgStability)) << 48n;  // Byte 6
     }
 
     this.descriptor = d;

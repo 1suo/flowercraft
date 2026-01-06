@@ -441,3 +441,30 @@
 *** User Notes
     [2026-01-06 Вт] Snapshot should contain whole cell state. Modal needs to use project styling. Active gene should be displayed using Genotype viewer with actual register values at that moment.
 
+*** Agent Notes
+     [2026-01-06] Corrected physics in simworker.js and refactored cell permeability.
+     Files changed: chemical.js, cell.js, simworker.js
+     Docs updated: NEOLIT.md
+     Notes:
+     - Implemented stable mass-dependent physics in simworker.js (Charge: F/m, Gravity: F=m*g with low strength).
+     - Refactored Cell.permeability to be emergent: fluidity * (1.5 - stability/255).
+     - Renamed Chemical.permeability to penetrability to avoid confusion with cell boundaries.
+     - Restored unrequested changes to physicsGPU_octree.js.
+
+*** Agent Notes
+
+     [2026-01-06] Unified physics configuration and prioritized link force. Fixed Sluggishness.
+
+     Files changed: physicsConfig.js, simworker.js, physicsGPU_octree.js
+
+     Notes:
+
+     - Created shared PHYSICS_CONFIG.js to synchronize CPU and GPU simulation.
+
+     - Fixed "sluggish/awful" physics by disabling D3 internal decay and tuning global multiplier to 0.8.
+
+     - Reduced gravity dependence on mass using base + influence logic.
+
+     - Prioritized Link force (target edge length) by moving it to the top of force stacks.
+
+     - Updated GPU shader and param buffer to support new shared parameters.

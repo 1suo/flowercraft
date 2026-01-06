@@ -1,5 +1,6 @@
 // simulationWorker.js
 import * as d3 from "d3-force-3d";
+import { PHYSICS_CONFIG } from "./physicsConfig.js";
 
 let simulation;
 
@@ -14,45 +15,45 @@ self.onmessage = (event) => {
         .forceSimulation(data.nodes)
         .numDimensions(3) // 3D for your plant mesh
         .force(
+          "link",
+          d3
+            .forceLink(data.links)
+            .id((d) => d.id)
+            .distance(PHYSICS_CONFIG.linkDistance)
+            .strength(PHYSICS_CONFIG.linkStrength)
+        )
+        .force(
           "charge",
           d3
             .forceManyBody()
-            .strength((d) => -10 / (1.0 + (d.mass || 1.0) * 0.1))
-            .distanceMax(20)
+            .strength((d) => PHYSICS_CONFIG.chargeStrength / (1.0 + (d.mass || 1.0) * PHYSICS_CONFIG.chargeInertiaFactor))
+            .distanceMax(PHYSICS_CONFIG.chargeDistanceMax)
         )
         .force(
           "gravity",
           d3
             .forceY()
-            .strength((d) => (d.mass || 1.0) * 0.001)
-            .y(1000)
-        )
-        .force(
-          "link",
-          d3
-            .forceLink(data.links)
-            .id((d) => d.id)
-            .distance(10) // Short distance for tissue cohesion
-            .strength(1.0) // Maximum priority for edge length
+            .strength((d) => PHYSICS_CONFIG.gravityBase + (d.mass || 1.0) * PHYSICS_CONFIG.gravityMassInfluence)
+            .y(PHYSICS_CONFIG.gravityY)
         )
         // .force(
         //   "center",
         //   d3.forceCenter(0, 0, 0).strength(-0.0003) // Gentle push from origin
         // )
         .alpha(1) // Start with full energy
-        .alphaDecay(0.015) // Gradual cooling for smooth relaxation
+        .alphaDecay(PHYSICS_CONFIG.alphaDecay)
+        .velocityDecay(0) // Disable internal decay: we apply it manually for stiffness support
         .alphaMin(0.001) // Default threshold for "end"
         .on("tick", () => {
           // Apply stiffness-based damping (Inertia/Anchorness)
           const nodes = simulation.nodes();
+          const globalDecay = PHYSICS_CONFIG.velocityDecay;
           for (let i = 0; i < nodes.length; i++) {
             const n = nodes[i];
-            if (n.stiffness > 0) {
-              const damping = 1.0 - n.stiffness;
-              n.vx *= damping;
-              n.vy *= damping;
-              n.vz *= damping;
-            }
+            const damping = globalDecay * (1.0 - (n.stiffness || 0));
+            n.vx *= damping;
+            n.vy *= damping;
+            n.vz *= damping;
           }
 
           self.postMessage({

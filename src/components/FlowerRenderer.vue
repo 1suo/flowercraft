@@ -447,17 +447,6 @@ onMounted(async () => {
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
 
-  const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
-  scene.add(ambientLight);
-
-  const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
-  directionalLight.position.set(50, 100, 50);
-  scene.add(directionalLight);
-
-  const pointLight = new THREE.PointLight(0xffffff, 0.5);
-  pointLight.position.set(-50, -50, 50);
-  scene.add(pointLight);
-
   initBioWorker();
 
   if (!gpuOk) {
@@ -551,53 +540,25 @@ watch(
 function createMesh() {
   const geometry = new THREE.BufferGeometry();
   const faceMaterial = new THREE.ShaderMaterial({
-    uniforms: {
-      ambientLightColor: { value: new THREE.Color(0x333333) },
-      directionalLightColor: { value: new THREE.Color(0xffffff) },
-      directionalLightDirection: { value: new THREE.Vector3(0.5, 1.0, 0.5).normalize() },
-    },
+    uniforms: {},
     vertexShader: `
       attribute float alpha;
       varying vec3 vColor;
       varying float vAlpha;
-      varying vec3 vViewPosition;
-      varying vec3 vNormal;
 
       void main() {
         vColor = color;
         vAlpha = alpha;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        vViewPosition = mvPosition.xyz;
-        vNormal = normalMatrix * normal;
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
     fragmentShader: `
       varying vec3 vColor;
       varying float vAlpha;
-      varying vec3 vViewPosition;
-
-      uniform vec3 ambientLightColor;
-      uniform vec3 directionalLightColor;
-      uniform vec3 directionalLightDirection;
 
       void main() {
-        // Flat shading using derivatives
-        vec3 fdx = dFdx(vViewPosition);
-        vec3 fdy = dFdy(vViewPosition);
-        vec3 normal = normalize(cross(fdx, fdy));
-        
-        if (!gl_FrontFacing) normal = -normal;
-        
-        // Half-Lambert "Wrap" lighting for soft organic surface
-        // Prevents harsh black shadows that look like metal
-        float dotNL = dot(normal, directionalLightDirection);
-        float softLight = dotNL * 0.5 + 0.5; 
-        
-        // Blend Ambient and Soft Diffuse
-        vec3 lighting = ambientLightColor + directionalLightColor * softLight * 0.6;
-        
-        gl_FragColor = vec4(vColor * lighting, vAlpha);
+        gl_FragColor = vec4(vColor, vAlpha);
       }
     `,
     vertexColors: true,

@@ -222,7 +222,7 @@ export class Chemical {
     // 24-31: Energy Density (scaled from ~0-1 range)
     // 32-39: Signal Potential
     // 40-47: Metabolic Reactivity
-    // 48-55: Membrane Permeability
+    // 48-55: Penetrability
     // 56-63: Stability/Persistence
 
     let d = BigInt(Math.min(255, props.size));
@@ -231,7 +231,7 @@ export class Chemical {
     d |= BigInt(Math.round(Math.min(1, props.energyDensity) * 255)) << 24n;
     d |= BigInt(Math.round(Math.min(1, props.signalPotential) * 255)) << 32n;
     d |= BigInt(Math.round(Math.min(1, props.reactivity) * 255)) << 40n;
-    d |= BigInt(Math.round(Math.min(1, props.permeability) * 255)) << 48n;
+    d |= BigInt(Math.round(Math.min(1, props.penetrability) * 255)) << 48n;
     d |= BigInt(Math.round(Math.min(1, props.stability) * 255)) << 56n;
 
     this._descriptor = BigInt.asUintN(64, d);
@@ -240,7 +240,7 @@ export class Chemical {
 
   static extractFromDescriptor(descriptor, propertyIndex) {
     // propertyIndex: 0=size, 1=stiffness, 2=fluidity, 3=energyDensity,
-    // 4=signalPotential, 5=reactivity, 6=permeability, 7=stability
+    // 4=signalPotential, 5=reactivity, 6=penetrability, 7=stability
     const val = Number((descriptor >> BigInt(propertyIndex * 8)) & 0xffn);
     return propertyIndex === 0 ? val : val / 255;
   }
@@ -823,7 +823,7 @@ export class Chemical {
 
     const sizeBarrier = Math.exp(-N / 10);
     const polarityBarrier = Math.exp(-polarity * 2);
-    const permeability = sizeBarrier * polarityBarrier;
+    const penetrability = sizeBarrier * polarityBarrier;
 
     const diffusibility =
       N <= 5 ? 0.9 : N <= 10 ? 0.6 : 0.3 * Math.exp(-(N - 10) / 10);
@@ -896,7 +896,7 @@ export class Chemical {
       energyDensity: +energyDensity.toFixed(3),
       signalPotential: +signalStrength.toFixed(3),
       reactivity: +reactivity.toFixed(3),
-      permeability: +permeability.toFixed(3),
+      penetrability: +penetrability.toFixed(3),
       stability: +stability.toFixed(3),
 
       // === TOPOLOGY ===

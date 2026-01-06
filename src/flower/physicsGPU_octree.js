@@ -1,4 +1,5 @@
 import { octree } from 'd3-octree';
+import { PHYSICS_CONFIG } from './physicsConfig.js';
 
 export class PhysicsGPUOctree {
   constructor(device) {
@@ -6,10 +7,10 @@ export class PhysicsGPUOctree {
     this.nodeCount = 0;
     this.edgeCount = 0;
     this.alpha = 1.0;
-    this.alphaDecay = 0.015;
+    this.alphaDecay = PHYSICS_CONFIG.alphaDecay;
     this.tickCount = 0;
     this.generation = 0;
-    this.chargeStrength = -10;
+    this.chargeStrength = PHYSICS_CONFIG.chargeStrength;
     this.setupPipelines();
   }
 
@@ -26,8 +27,12 @@ export class PhysicsGPUOctree {
         chargeDistanceMax: f32,
         theta2: f32,
         distanceMin2: f32,
-        gravity: f32,
+        gravityBase: f32,
+        gravityMassInfluence: f32,
+        chargeInertiaFactor: f32,
         pad1: u32,
+        pad2: u32,
+        pad3: u32,
       }
 
       struct OctreeNode {
@@ -98,7 +103,7 @@ export class PhysicsGPUOctree {
               }
               
               // Mass increases resistance to repulsion (inertia in field)
-              let forceMag = node.value * params.alpha / (fl * (1.0 + mass * 0.1));
+              let forceMag = node.value * params.alpha / (fl * (1.0 + mass * params.chargeInertiaFactor));
               force += vec3f(dx * forceMag, dy * forceMag, dz * forceMag);
             }
           }
@@ -122,7 +127,7 @@ export class PhysicsGPUOctree {
                 fl = sqrt(params.distanceMin2 * fl);
               }
               
-              let forceMag = val * params.alpha / (fl * (1.0 + mass * 0.1));
+              let forceMag = val * params.alpha / (fl * (1.0 + mass * params.chargeInertiaFactor));
               force += vec3f(dx * forceMag, dy * forceMag, dz * forceMag);
             }
           }
@@ -185,10 +190,12 @@ export class PhysicsGPUOctree {
           // Normal integration
           var vel = velocities[i];
           
-          // Apply gravity force scaled by mass (Mass only affects external forces)
-          vel.y += params.gravity * mass * params.alpha;
+          // Apply gravity force scaled by mass (Mass-dependent logic)
+          vel.y += (params.gravityBase + mass * params.gravityMassInfluence) * params.alpha;
           
           // Apply global decay AND local stiffness (damping/inertia)
+          // stiffness = 1.0 means no movement (frozen)
+          // stiffness = 0.0 means normal decay
           vel *= (params.velocityDecay * (1.0 - stiffness));
           
           // Clamp velocity to prevent explosion
@@ -384,25 +391,29 @@ export class PhysicsGPUOctree {
     // 1: edgeCount (u32)
     // 2-9: floats
     // 10-11: pads (u32)
-    const paramsBuffer = new ArrayBuffer(48);
+    const paramsBuffer = new ArrayBuffer(64);
     const paramsF32 = new Float32Array(paramsBuffer);
     const paramsU32 = new Uint32Array(paramsBuffer);
 
     paramsU32[0] = this.nodeCount;
     paramsU32[1] = this.edgeCount;
     paramsF32[2] = this.alpha;
-    paramsF32[3] = 0.6;  // velocityDecay
-    paramsF32[4] = 1.0;  // linkStrength
-    paramsF32[5] = 10;   // linkDistance
-    paramsF32[6] = -10;  // chargeStrength
-    paramsF32[7] = 20;   // chargeDistanceMax
-    paramsF32[8] = 0.81; // theta2
-    paramsF32[9] = 1.0;  // distanceMin2
-    paramsF32[10] = 0.005; // gravity
-    paramsU32[11] = 0;   // pad1
+    paramsF32[3] = PHYSICS_CONFIG.velocityDecay;
+    paramsF32[4] = PHYSICS_CONFIG.linkStrength;
+    paramsF32[5] = PHYSICS_CONFIG.linkDistance;
+    paramsF32[6] = PHYSICS_CONFIG.chargeStrength;
+    paramsF32[7] = PHYSICS_CONFIG.chargeDistanceMax;
+    paramsF32[8] = PHYSICS_CONFIG.theta2;
+    paramsF32[9] = PHYSICS_CONFIG.distanceMin2;
+    paramsF32[10] = PHYSICS_CONFIG.gravityBase;
+    paramsF32[11] = PHYSICS_CONFIG.gravityMassInfluence;
+    paramsF32[12] = PHYSICS_CONFIG.chargeInertiaFactor;
+    paramsU32[13] = 0;   // pad1
+    paramsU32[14] = 0;   // pad2
+    paramsU32[15] = 0;   // pad3
 
     this.paramsBuffer = this.device.createBuffer({
-      size: 48,
+      size: 64,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       mappedAtCreation: true,
     });
@@ -601,17 +612,18 @@ export class PhysicsGPUOctree {
     for (let i = 0; i < iterations; i++) {
       const commandEncoder = this.device.createCommandEncoder();
       
-      const chargePass = commandEncoder.beginComputePass();
-      chargePass.setPipeline(this.applyChargePipeline);
-      chargePass.setBindGroup(0, this.bindGroup);
-      chargePass.dispatchWorkgroups(Math.ceil(this.nodeCount / 64));
-      chargePass.end();
-
+      // Top-level priority: Link force
       const linksPass = commandEncoder.beginComputePass();
       linksPass.setPipeline(this.applyLinksPipeline);
       linksPass.setBindGroup(0, this.bindGroup);
       linksPass.dispatchWorkgroups(Math.ceil(this.edgeCount / 64));
       linksPass.end();
+
+      const chargePass = commandEncoder.beginComputePass();
+      chargePass.setPipeline(this.applyChargePipeline);
+      chargePass.setBindGroup(0, this.bindGroup);
+      chargePass.dispatchWorkgroups(Math.ceil(this.nodeCount / 64));
+      chargePass.end();
 
       const integratePass = commandEncoder.beginComputePass();
       integratePass.setPipeline(this.integratePipeline);
