@@ -492,59 +492,27 @@ raycaster.params.Points = { threshold: 5 }; // Increase click threshold
 const mouse = new THREE.Vector2();
 
 const onMouseClick = (event) => {
-  console.log('Click detected');
-  if (!mesh) {
-    console.log('No mesh');
-    return;
-  }
-  if (!graphData.value) {
-    console.log('No graphData');
-    return;
-  }
+  if (!mesh || !graphData.value) return;
   
   const rect = rendererContainer.value.getBoundingClientRect();
   mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   
-  console.log('Mouse coords:', mouse.x, mouse.y);
-  
   raycaster.setFromCamera(mouse, camera);
-  
-  // Increase near plane for better intersection detection
   raycaster.near = 0;
   raycaster.far = Infinity;
   
   const intersects = raycaster.intersectObject(mesh, false);
   
-  console.log('Intersects:', intersects.length);
-  console.log('Mesh:', mesh);
-  console.log('Mesh visible:', mesh.visible);
-  console.log('Mesh geometry:', mesh.geometry);
-  console.log('Mesh position:', mesh.position);
-  console.log('Camera position:', camera.position);
-  
-  // Try intersecting all objects in scene
-  const allIntersects = raycaster.intersectObjects(scene.children, true);
-  console.log('All scene intersects:', allIntersects.length);
-  
   if (intersects.length > 0) {
     const intersect = intersects[0];
     const faceIndex = intersect.faceIndex;
-    
-    console.log('Face index:', faceIndex);
-    
-    // Get vertex indices from the face
     const index = mesh.geometry.index;
     const vertexIndex = index.array[faceIndex * 3];
     
-    console.log('Vertex index:', vertexIndex);
-    
-    // Map vertex index to node ID
     if (graphData.value && graphData.value.nodes[vertexIndex]) {
       const cellId = graphData.value.nodes[vertexIndex].id;
       const cell = flower.value.cellsById.get(cellId);
-      
-      console.log('Cell ID:', cellId, 'Cell:', cell);
       
       if (cell) {
         emit('cell-selected', cell);
