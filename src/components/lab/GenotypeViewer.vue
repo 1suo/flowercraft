@@ -1,63 +1,34 @@
 <template>
-  <div class="genotype-viewer">
-    <div class="header">
-      <h3 class="text-lg font-bold">Genotype Structure</h3>
-      <div class="text-sm text-gray-400">{{ genes.length }} genes, {{ totalOpcodes }} opcodes</div>
+  <div class="genotype-viewer font-mono">
+    <div class="mb-4 pb-3 border-b border-glass-border">
+      <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-1">Genome</div>
+      <div class="text-sm text-gray-400">{{ genes.length }} genes · {{ totalOpcodes }} opcodes</div>
     </div>
     
-    <div class="genes-list">
+    <div class="space-y-2 max-h-[65vh] overflow-y-auto pr-2">
       <div 
         v-for="(gene, index) in genes" 
         :key="index"
-        class="gene-card"
-        :class="{ 'active': selectedGene === index }"
+        class="bg-glass-bg border border-glass-border backdrop-blur-glass rounded-lg p-3 cursor-pointer transition-all"
+        :class="{ 'border-primary-500 bg-primary-500/5': selectedGene === index }"
         @click="selectGene(index)"
       >
-        <div class="gene-header">
-          <span class="gene-number">Gene {{ index }}</span>
-          <span class="gene-length">{{ Math.floor(gene.sequence.length / 2) }} ops</span>
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[10px] text-primary-500 uppercase tracking-widest font-black">Gene {{ index }}</span>
+          <span class="text-[9px] text-gray-500">{{ Math.floor(gene.sequence.length / 2) }} ops</span>
         </div>
         
-        <div v-if="selectedGene === index" class="gene-details">
-          <div class="opcodes-list">
-            <div 
-              v-for="(opcode, opIndex) in parseOpcodes(gene.sequence)" 
-              :key="opIndex"
-              class="opcode-row"
-              :class="opcodeClass(opcode.code)"
-            >
-              <span class="opcode-code">{{ opcode.code }}</span>
-              <span class="opcode-explanation">{{ opcodeDescription(opcode.code) }}</span>
-            </div>
+        <div v-if="selectedGene === index" class="mt-3 space-y-1">
+          <div 
+            v-for="(opcode, opIndex) in parseOpcodes(gene.sequence)" 
+            :key="opIndex"
+            class="flex items-start gap-3 py-1.5 px-2 bg-membrane rounded text-[11px] border-l-2"
+            :class="getOpcodeColorClass(opcode.code)"
+          >
+            <span class="font-black text-[10px] min-w-[24px] text-primary-500">{{ opcode.code }}</span>
+            <span class="text-gray-300 leading-tight">{{ opcodeDescription(opcode.code) }}</span>
           </div>
         </div>
-      </div>
-    </div>
-    
-    <div v-if="selectedGene !== null" class="gene-analysis">
-      <h4 class="text-md font-semibold mb-2">Gene {{ selectedGene }} Analysis</h4>
-      <div class="analysis-grid">
-        <div class="analysis-item">
-          <span class="label">Setup ops:</span>
-          <span class="value">{{ countByType(selectedGene, 'setup') }}</span>
-        </div>
-        <div class="analysis-item">
-          <span class="label">Adjust ops:</span>
-          <span class="value">{{ countByType(selectedGene, 'adjust') }}</span>
-        </div>
-        <div class="analysis-item">
-          <span class="label">Control ops:</span>
-          <span class="value">{{ countByType(selectedGene, 'control') }}</span>
-        </div>
-        <div class="analysis-item">
-          <span class="label">Action ops:</span>
-          <span class="value">{{ countByType(selectedGene, 'action') }}</span>
-        </div>
-      </div>
-      
-      <div class="sequence-view">
-        <h5 class="text-sm font-semibold mt-3 mb-1">Raw Sequence:</h5>
-        <code class="sequence-code">{{ genes[selectedGene].sequence }}</code>
       </div>
     </div>
   </div>
@@ -101,6 +72,18 @@ const opcodeType = (code) => {
   if (opcodes.action.includes(code)) return 'action';
   if (opcodes.compare.includes(code)) return 'compare';
   return 'unknown';
+};
+
+const getOpcodeColorClass = (code) => {
+  const type = opcodeType(code);
+  const colors = {
+    'setup': 'border-primary-500',
+    'adjust': 'border-orange-500',
+    'control': 'border-purple-500',
+    'action': 'border-pink-500',
+    'compare': 'border-gray-500',
+  };
+  return colors[type] || 'border-gray-700';
 };
 
 const opcodeClass = (code) => {
@@ -225,158 +208,5 @@ const geneSummary = (sequence) => {
 </script>
 
 <style scoped>
-.genotype-viewer {
-  padding: 1rem;
-  background: #1a1a1a;
-  border-radius: 8px;
-  max-height: 80vh;
-  overflow-y: auto;
-}
-
-.header {
-  margin-bottom: 1rem;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid #333;
-}
-
-.genes-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.gene-card {
-  background: #222;
-  border: 1px solid #333;
-  border-radius: 4px;
-  padding: 0.75rem;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.gene-card:hover {
-  border-color: #555;
-  background: #252525;
-}
-
-.gene-card.active {
-  border-color: #00aaff;
-  background: #1a2530;
-}
-
-.gene-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.gene-number {
-  font-weight: 600;
-  color: #00aaff;
-}
-
-.gene-length {
-  font-size: 0.875rem;
-  color: #888;
-}
-
-.gene-details {
-  margin-top: 1rem;
-  padding-top: 1rem;
-  border-top: 1px solid #333;
-}
-
-.opcodes-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  max-height: 400px;
-  overflow-y: auto;
-}
-
-.opcode-row {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem;
-  background: #1a1a1a;
-  border-left: 3px solid;
-  border-radius: 3px;
-  font-size: 0.75rem;
-  transition: background 0.2s;
-}
-
-.opcode-row:hover {
-  background: #222;
-}
-
-.opcode-row.opcode-setup { border-color: #4a8; }
-.opcode-row.opcode-adjust { border-color: #a84; }
-.opcode-row.opcode-control { border-color: #a48; }
-.opcode-row.opcode-action { border-color: #48a; }
-.opcode-row.opcode-compare { border-color: #888; }
-
-.opcode-code {
-  font-family: monospace;
-  font-weight: 700;
-  font-size: 0.875rem;
-  min-width: 30px;
-  color: #00aaff;
-}
-
-.opcode-explanation {
-  flex: 1;
-  color: #ccc;
-  line-height: 1.4;
-}
-
-.gene-analysis {
-  margin-top: 1.5rem;
-  padding: 1rem;
-  background: #1a1a1a;
-  border: 1px solid #333;
-  border-radius: 4px;
-}
-
-.analysis-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 0.75rem;
-}
-
-.analysis-item {
-  display: flex;
-  justify-content: space-between;
-  padding: 0.5rem;
-  background: #222;
-  border-radius: 4px;
-}
-
-.analysis-item .label {
-  color: #888;
-  font-size: 0.875rem;
-}
-
-.analysis-item .value {
-  color: #00aaff;
-  font-weight: 600;
-}
-
-.sequence-view {
-  margin-top: 1rem;
-}
-
-.sequence-code {
-  display: block;
-  padding: 0.75rem;
-  background: #111;
-  border: 1px solid #333;
-  border-radius: 4px;
-  font-family: monospace;
-  font-size: 0.75rem;
-  color: #8cf;
-  word-break: break-all;
-  max-height: 150px;
-  overflow-y: auto;
-}
+/* Minimal additional styling - most handled by Tailwind */
 </style>
