@@ -3,6 +3,7 @@
     <Button variant="primary" @click="$emit('breed')">BREED</Button>
     <Button variant="accent" @click="$emit('mutate')">MUTATE</Button>
     <Button variant="secondary" @click="$emit('mint')">MINT</Button>
+    <Button variant="secondary" @click="$emit('view-genotype')">DNA</Button>
     <Button variant="outline" @click="$emit('random')">RANDOM</Button>
   </div>
 </template>
@@ -10,7 +11,7 @@
 <script setup lang="ts">
 import Button from '../ui/Button.vue';
 
-defineEmits(['breed', 'mutate', 'mint', 'random']);
+defineEmits(['breed', 'mutate', 'mint', 'random', 'view-genotype']);
 </script>
 
 <style scoped>

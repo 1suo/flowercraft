@@ -12,7 +12,24 @@
 
       <!-- Action Buttons: Anchored at bottom -->
       <div class="action-bar-container bg-glass-bg border-t border-glass-border backdrop-blur-glass p-2 z-[60]">
-        <ActionButtons @breed="handleBreed" @mutate="handleMutate" @mint="handleMint" @random="handleRandom" />
+        <ActionButtons 
+          @breed="handleBreed" 
+          @mutate="handleMutate" 
+          @mint="handleMint" 
+          @random="handleRandom"
+          @view-genotype="showGenotypeViewer = true"
+        />
+      </div>
+    </div>
+    
+    <!-- Genotype Viewer Modal -->
+    <div v-if="showGenotypeViewer" class="modal-overlay" @click.self="showGenotypeViewer = false">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="text-xl font-bold">Genotype Structure</h2>
+          <button @click="showGenotypeViewer = false" class="close-btn">✕</button>
+        </div>
+        <GenotypeViewer v-if="displayedFlower" :genotype="displayedFlower.genotype" />
       </div>
     </div>
   </div>
@@ -26,6 +43,7 @@ import AppHeader from '../layout/AppHeader.vue';
 import PlantEvolution from './PlantEvolution.vue';
 import PhylogeneticTree from './PhylogeneticTree.vue';
 import ActionButtons from './ActionButtons.vue';
+import GenotypeViewer from './GenotypeViewer.vue';
 import { useTonConnectUI } from '@townsquarelabs/ui-vue';
 import { Flower } from '../../flower/flower.js';
 import { Genotype } from '../../flower/genotype.js';
@@ -34,6 +52,7 @@ const flowerStore = useFlowerStore();
 const [tonConnectUI] = useTonConnectUI();
 const lineage = ref([]);
 const displayedFlower = ref(null);
+const showGenotypeViewer = ref(false);
 
 const parentFlower = computed(() => {
   if (lineage.value.length > 0) {
@@ -125,5 +144,58 @@ const restoreAncestor = (genIndex) => {
 <style scoped>
 .phyto-lab {
   @apply h-full flex flex-col overflow-hidden bg-void;
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  backdrop-filter: blur(4px);
+}
+
+.modal-content {
+  background: #1a1a1a;
+  border-radius: 12px;
+  max-width: 90vw;
+  max-height: 85vh;
+  width: 800px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #333;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid #333;
+  background: #111;
+}
+
+.close-btn {
+  background: none;
+  border: none;
+  color: #888;
+  font-size: 1.5rem;
+  cursor: pointer;
+  padding: 0;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: all 0.2s;
+}
+
+.close-btn:hover {
+  background: #333;
+  color: #fff;
 }
 </style>
