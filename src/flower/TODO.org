@@ -314,6 +314,39 @@
    - Descriptor (64-bit hex) with bits explained
    - Chemistry snapshot (list of chemicals with quantities), on tap show chemical panel (as seen in lab)
    - ActiveGene explanation (take from Genotype explorer)
+
+*** Implementation Plan [2026-01-06]
+    
+    REQUIREMENTS:
+    1. Cell selection via 3D raycasting
+    2. Cell.generation property (increments on divide)
+    3. Cell.history array (snapshots at intervals)
+    4. CellViewer component
+    5. Integration with FlowerRenderer
+    
+    CELL DATA STRUCTURE ADDITIONS:
+    ```javascript
+    class Cell {
+      generation: number;  // 0 for root, +1 for each division
+      history: [{
+        tick: number,
+        descriptor: bigint,
+        chemicalSnapshot: Map,
+        age: number
+      }];
+    }
+    ```
+    
+    RAYCASTING SETUP:
+    - Add mouse/touch event listeners to FlowerRenderer
+    - THREE.Raycaster to detect sphere mesh clicks
+    - Emit 'cell-selected' event with cell ID
+    - Parent component shows CellViewer modal
+    
+    COMPLEXITY: High (3D interaction + cell history tracking)
+    TIME ESTIMATE: 2-3 hours
+    
+    STATUS: TODO (requires significant implementation)
    
 
 
