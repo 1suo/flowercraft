@@ -19,6 +19,9 @@
         </div>
         
         <div v-if="selectedGene === index" class="gene-details">
+          <div class="gene-summary">
+            <p class="summary-text">{{ geneSummary(gene.sequence) }}</p>
+          </div>
           <div class="opcodes-grid">
             <div 
               v-for="(opcode, opIndex) in parseOpcodes(gene.sequence)" 
@@ -132,22 +135,22 @@ const opcodeShortDesc = (code) => {
 
 const opcodeDescription = (code) => {
   const descriptions = {
-    'AA': 'Move X to R (scaled to 0-1)',
-    'AT': 'Move R to X (cast to int)',
-    'AG': 'Add X to R (clamped)',
-    'AC': 'Subtract X from R (clamped)',
-    'TT': 'Compare R to X, set flag F',
-    'TG': 'Increment X',
-    'TC': 'Increment R',
-    'TA': 'Decrement R',
-    'CC': 'Jump forward by X opcodes',
-    'CA': 'Conditional jump forward if F',
-    'CT': 'Jump backward by X opcodes',
-    'CG': 'Set P to X (direct jump)',
-    'GT': 'Zero R and X',
-    'GC': 'Read Descriptor Byte by index X%8 into R',
-    'GG': 'Modify hypergraph structure',
-    'GA': 'Chemistry action (X%4: bond/break/synth/react, X>=4: seed)'
+    'AA': 'Scale X to R (0-1 range). Converts integer to float for comparisons.',
+    'AT': 'Cast R to X (floor). Converts accumulated value to integer for indexing.',
+    'AG': 'Add X/10 to R (clamped 0-1). Accumulate value gradually.',
+    'AC': 'Subtract X/10 from R (clamped 0-1). Decrease accumulated value.',
+    'TT': 'Compare: F = (R < X). Sets flag for conditional jumps.',
+    'TG': 'Increment X. Build counter for loops or indexing.',
+    'TC': 'Increment R by 0.1 (clamped). Small accumulation step.',
+    'TA': 'Decrement R by 0.1 (clamped). Small decrease step.',
+    'CC': 'Jump forward X*2 positions. Skip ahead in sequence.',
+    'CA': 'If F: jump forward X*2. Conditional branching based on comparison.',
+    'CT': 'Jump backward X*2 positions. Loop back in sequence.',
+    'CG': 'Jump to position X*2. Absolute positioning in sequence.',
+    'GT': 'Reset R=0, X=0. Clear registers for fresh calculation.',
+    'GC': 'Sense: read descriptor byte (X%8) into R. Read cell state (energy/stability/etc).',
+    'GG': 'Trigger cell division. Structural change based on R,X,F,L registers.',
+    'GA': 'Chemistry action: X%4 determines bond/break/synthesize/react. High X (≥4) may trigger seed.'
   };
   return descriptions[code] || 'Unknown opcode';
 };
@@ -160,6 +163,28 @@ const countByType = (geneIndex, type) => {
 
 const selectGene = (index) => {
   selectedGene.value = selectedGene.value === index ? null : index;
+};
+
+const geneSummary = (sequence) => {
+  const opcodes = parseOpcodes(sequence);
+  const hasSensing = opcodes.some(op => op.code === 'GC');
+  const hasStructure = opcodes.some(op => op.code === 'GG');
+  const hasChemistry = opcodes.some(op => op.code === 'GA');
+  const hasLoops = opcodes.some(op => ['CC', 'CA', 'CT', 'CG'].includes(op.code));
+  const hasComparison = opcodes.some(op => op.code === 'TT');
+  
+  const behaviors = [];
+  if (hasSensing) behaviors.push('reads cell state');
+  if (hasComparison) behaviors.push('makes decisions');
+  if (hasLoops) behaviors.push('repeats actions');
+  if (hasStructure) behaviors.push('triggers division');
+  if (hasChemistry) behaviors.push('modifies chemistry');
+  
+  if (behaviors.length === 0) {
+    return 'This gene only adjusts internal registers without external effects.';
+  }
+  
+  return `This gene ${behaviors.join(', ')}.`;
 };
 </script>
 
@@ -223,6 +248,21 @@ const selectGene = (index) => {
   margin-top: 1rem;
   padding-top: 1rem;
   border-top: 1px solid #333;
+}
+
+.gene-summary {
+  margin-bottom: 1rem;
+  padding: 0.75rem;
+  background: #1a2a1a;
+  border-left: 3px solid #4a8;
+  border-radius: 4px;
+}
+
+.summary-text {
+  color: #8fb;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  margin: 0;
 }
 
 .opcodes-grid {
