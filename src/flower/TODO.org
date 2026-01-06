@@ -379,8 +379,11 @@
     
     STATUS: Complete, integrated, tested
     
+*** User Notes
+    [2026-01-06 Вт] 
+    Need to support evaluating genes with keeping track of registers and cell state.
 
-** DONE Cell explorer
+** PROGRESS Cell explorer
    On tap of a cell in the 3D view, show its data in a panel:
    - Generation (need to add it to cell and track during division)
    - History of growth states (store in cell with cell params including descriptor at each state)
@@ -418,10 +421,23 @@
     STATUS: Complete and testable
 
 *** Agent Notes
-    [2026-01-06 08:43 UTC] Full implementation complete
-    Files modified: cell.js, FlowerRenderer.vue, PlantEvolution.vue, PhytoLab.vue
-    Files created: CellViewer.vue
-    Feature: Click any cell in 3D view to inspect its state
+    [2026-01-06 10:20 UTC] Genotype & Cell Explorer Implementation
+    Files changed: cell.js, CellViewer.vue, GenotypeViewer.vue, PhytoLab.vue
+    Docs updated: NEOLIT.md (COMPONENT level in src/flower/ and src/components/lab/)
+    Key Decisions:
+    - Expanded Cell history to capture full serializable state (descriptor, metrics, chemicals).
+    - Integrated register-aware VM tracing in GenotypeViewer to allow step-by-step logic debugging.
+    - Implemented "Active Gene" visualization in CellViewer that uses the specific gene index of the selected cell.
+    - Standardized modal styling to a high-blur glass effect.
+    
+    Conversation:
+    - User requested accordion sections in CellViewer to reduce clutter.
+    - Mass duplication (Stats vs Descriptor) noted for removal.
+    - Chemistry tags need clarification: integer amounts, removing confusing progress bars.
+    - Snapshots should be expandable top-level tabs showing historical state.
+    - Descriptor trait colors should map to their effect on cell color (Metabolic vs Structural).
+    - VM Register values should be styled with pre/divs for better readability.
 
 *** User Notes
-    [2026-01-06 Вт] Can't test until 3D click detection is done.
+    [2026-01-06 Вт] Snapshot should contain whole cell state. Modal needs to use project styling. Active gene should be displayed using Genotype viewer with actual register values at that moment.
+
