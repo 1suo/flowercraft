@@ -115,12 +115,6 @@ const byteLabels = [
   'Mass'
 ];
 
-const activeGene = computed(() => {
-  if (!props.flower?.genotype?.genes) return null;
-  const index = props.cell.activeGeneIndex % props.flower.genotype.genes.length;
-  return props.flower.genotype.genes[index];
-});
-
 const activeGeneOpcodes = computed(() => {
   if (!activeGene.value?.sequence) return [];
   const seq = activeGene.value.sequence;
