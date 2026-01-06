@@ -71,6 +71,9 @@ function sendUpdate() {
     color: c.getColor(),
     size: c.metrics.size,
     activeGeneIndex: c.activeGeneIndex,
+    generation: c.generation,
+    descriptor: c.descriptor.toString(16),
+    metrics: c.metrics,
     chemicalContext: Array.from(c.chemicalContext.entries()).map(([id, item]) => [
       id, 
       { 
