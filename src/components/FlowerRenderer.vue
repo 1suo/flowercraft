@@ -518,6 +518,10 @@ const onMouseClick = (event) => {
   console.log('Mouse normalized coords:', mouse.x, mouse.y);
   console.log('Camera:', camera);
   
+  // Force matrix updates
+  mesh.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  
   raycaster.setFromCamera(mouse, camera);
   raycaster.near = 0;
   raycaster.far = Infinity;
@@ -527,8 +531,11 @@ const onMouseClick = (event) => {
   console.log('Mesh geometry index:', mesh.geometry.index);
   console.log('Mesh geometry index count:', mesh.geometry.index?.count);
   console.log('Mesh position attribute:', mesh.geometry.attributes.position);
+  console.log('Mesh position count:', mesh.geometry.attributes.position?.count);
   console.log('Mesh visible:', mesh.visible);
   console.log('Mesh matrix:', mesh.matrix);
+  console.log('Mesh matrixWorld:', mesh.matrixWorld);
+  console.log('Mesh boundingSphere:', mesh.geometry.boundingSphere);
   
   const intersects = raycaster.intersectObject(mesh, false);
   
