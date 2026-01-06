@@ -532,6 +532,11 @@ const onMouseClick = (event) => {
   if (closestCell) {
     const cell = flower.value.cellsById.get(closestCell.node.id);
     if (cell) {
+      console.log('Cell object:', cell);
+      console.log('Cell genotype:', cell.genotype);
+      console.log('Cell activeGeneIndex:', cell.activeGeneIndex);
+      console.log('Cell has descriptor:', !!cell.descriptor);
+      console.log('Cell has metrics:', !!cell.metrics);
       emit('cell-selected', cell);
     }
   }
