@@ -517,6 +517,15 @@ const onMouseClick = (event) => {
   const intersects = raycaster.intersectObject(mesh, false);
   
   console.log('Intersects:', intersects.length);
+  console.log('Mesh:', mesh);
+  console.log('Mesh visible:', mesh.visible);
+  console.log('Mesh geometry:', mesh.geometry);
+  console.log('Mesh position:', mesh.position);
+  console.log('Camera position:', camera.position);
+  
+  // Try intersecting all objects in scene
+  const allIntersects = raycaster.intersectObjects(scene.children, true);
+  console.log('All scene intersects:', allIntersects.length);
   
   if (intersects.length > 0) {
     const intersect = intersects[0];
