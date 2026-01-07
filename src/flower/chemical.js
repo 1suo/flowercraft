@@ -200,9 +200,8 @@ export class Chemical {
     this.id = id;
     this.nodes = [];
     this.edges = [];
-    this.topology = new Map();
+    this.topology = [];
     this.motifs = [];
-    this.functionalGroups = [];
     this._cache = { valid: false, core: null, full: null };
     this._descriptor = null; // BigUint64 bit-packed properties
     this.position = { x: 0, y: 0, z: 0 };
@@ -340,28 +339,29 @@ export class Chemical {
   }
 
   initTopology() {
-    this.topology.clear();
+    this.topology = new Array(this.nodes.length);
     this._motifsComputed = false; // Lazy flag instead of computing
 
     for (let i = 0; i < this.nodes.length; i++) {
       const val = Chemical.extractValence(this.nodes[i].type);
-      this.topology.set(i, { adj: new Set(), degree: 0, freeValence: val });
+      console.log(`Node ${i} Type ${this.nodes[i].type} Initial Valence: ${val}`);
+      this.topology[i] = { adj: new Set(), degree: 0, freeValence: val };
     }
 
     for (const [a, b, bt] of this.edges) {
-      if (this.topology.has(a) && this.topology.has(b)) {
-        this.topology.get(a).adj.add(b);
-        this.topology.get(b).adj.add(a);
+      if (this.topology[a] && this.topology[b]) {
+        this.topology[a].adj.add(b);
+        this.topology[b].adj.add(a);
         const w = bt === 0 ? 1 : bt === 1 ? 2 : 3;
-        this.topology.get(a).degree++;
-        this.topology.get(b).degree++;
-        this.topology.get(a).freeValence = Math.max(
+        this.topology[a].degree++;
+        this.topology[b].degree++;
+        this.topology[a].freeValence = Math.max(
           0,
-          this.topology.get(a).freeValence - w,
+          this.topology[a].freeValence - w,
         );
-        this.topology.get(b).freeValence = Math.max(
+        this.topology[b].freeValence = Math.max(
           0,
-          this.topology.get(b).freeValence - w,
+          this.topology[b].freeValence - w,
         );
       }
     }
@@ -422,7 +422,7 @@ export class Chemical {
     const findBCCs = (u) => {
       discoveryTime[u] = lowLink[u] = time++;
 
-      const neighbors = this.topology.get(u)?.adj || [];
+      const neighbors = this.topology[u]?.adj || [];
       for (const v of neighbors) {
         if (v === parent[u]) continue;
 
@@ -512,12 +512,6 @@ export class Chemical {
     }
 
     return +(totalE / Math.max(1, nodeIds.length)).toFixed(3);
-  }
-
-  _findRingsProcedural(maxSize = 8) {
-    // This is now replaced by BCC, but we can keep a stub or remove it.
-    // Let's remove it and use BCC everywhere.
-    return [];
   }
 
   _pruneOverlaps(motifs) {
@@ -640,7 +634,7 @@ export class Chemical {
       if (chirality === 1) res += "@";
       else if (chirality === -1) res += "@@";
 
-      const adj = this.topology.get(u)?.adj || new Set();
+      const adj = this.topology[u]?.adj || new Set();
       const neighbors = [...adj].sort((a, b) => {
         if (ranks[b] !== ranks[a]) return ranks[b] - ranks[a];
         // Tie-breaker for canonical stability
@@ -701,7 +695,7 @@ export class Chemical {
     for (let it = 0; it < iterations; it++) {
       const nextRanks = new Array(n);
       for (let i = 0; i < n; i++) {
-        const nbSum = [...(this.topology.get(i)?.adj || [])].reduce(
+        const nbSum = [...(this.topology[i]?.adj || [])].reduce(
           (sum, nb) => sum + ranks[nb],
           0,
         );
@@ -738,7 +732,7 @@ export class Chemical {
       while (head < q.length) {
         const u = q[head++];
         const d = dists[u];
-        const neighbors = this.topology.get(u)?.adj || [];
+        const neighbors = this.topology[u]?.adj || [];
         for (const v of neighbors) {
           if (dists[v] === -1) {
             dists[v] = d + 1;
@@ -1055,21 +1049,21 @@ export class Chemical {
     const aNode = this.nodes[aIdx];
     const bNode = this.nodes[bIdx];
 
-    if (!this.topology.has(aIdx))
-      this.topology.set(aIdx, {
+    if (!this.topology[aIdx])
+      this.topology[aIdx] = {
         adj: new Set(),
         degree: 0,
         freeValence: Chemical.extractValence(aNode.type),
-      });
-    if (!this.topology.has(bIdx))
-      this.topology.set(bIdx, {
+      };
+    if (!this.topology[bIdx])
+      this.topology[bIdx] = {
         adj: new Set(),
         degree: 0,
         freeValence: Chemical.extractValence(bNode.type),
-      });
+      };
 
-    const topoA = this.topology.get(aIdx);
-    const topoB = this.topology.get(bIdx);
+    const topoA = this.topology[aIdx];
+    const topoB = this.topology[bIdx];
     const w = bt === 0 ? 1 : bt === 1 ? 2 : 3;
 
     if (topoA.freeValence < w || topoB.freeValence < w) return false;
@@ -1096,8 +1090,8 @@ export class Chemical {
     const [aa, bb, bt] = this.edges[i];
     this.edges.splice(i, 1);
 
-    const topoA = this.topology.get(aa);
-    const topoB = this.topology.get(bb);
+    const topoA = this.topology[aa];
+    const topoB = this.topology[bb];
     const w = bt === 0 ? 1 : bt === 1 ? 2 : 3;
 
     if (topoA) {
@@ -1388,7 +1382,7 @@ export class Chemical {
     nodeCount = Math.max(1, Math.min(opts.sizeLimit || 256, nodeCount));
     this.nodes = [];
     this.edges = [];
-    this.topology.clear();
+    this.topology = [];
 
     for (let i = 0; i < nodeCount; i++) {
       const v = rng.weighted(GENERATION.valenceDist);
@@ -1505,7 +1499,7 @@ export class Chemical {
       const v = q[qi++],
         d = dist[v];
       if (d >= maxLen) continue;
-      for (const nb of this.topology.get(v)?.adj || []) {
+      for (const nb of this.topology[v]?.adj || []) {
         if ((v === aIdx && nb === bIdx) || (v === bIdx && nb === aIdx))
           continue;
         if (dist[nb] === -1) {
@@ -1593,11 +1587,11 @@ export class Chemical {
             z: 0,
           });
           const val = Chemical.extractValence(type);
-          this.topology.set(id, {
+          this.topology[id] = {
             adj: new Set(),
             degree: 0,
             freeValence: val,
-          });
+          };
           this._invalidateCache();
           break;
         }
@@ -1702,7 +1696,7 @@ export class Chemical {
 
   _getChirality(nodeIdx) {
     const node = this.nodes[nodeIdx];
-    const neighbors = Array.from(this.topology.get(nodeIdx)?.adj || []);
+    const neighbors = Array.from(this.topology[nodeIdx]?.adj || []);
     if (neighbors.length < 3) return 0; // Need at least 3 neighbors for chirality in 3D (with 4th implicit or explicit)
 
     // For 4 neighbors (e.g. Carbon-like):
