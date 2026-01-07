@@ -45,5 +45,9 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `Genotype.crossover(parentB)`: Combines genes from two genotypes.
 
 ## UI Integration
+
 - **Genotype Explorer**: Visualizes opcodes and allows step-by-step VM tracing with register tracking.
+
 - **Cell Explorer**: Interactive inspector for 3D cells, showing history snapshots and real-time descriptor/chemistry state.
+
+
