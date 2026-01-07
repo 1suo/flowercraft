@@ -117,25 +117,23 @@
           <div class="flex-1 overflow-y-auto custom-scrollbar p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 content-start bg-black/20">
             <div 
               v-for="(mol, idx) in contextMolecules" :key="idx"
-              class="card-organic p-4 flex flex-col gap-4 group transition-all duration-500"
+              class="card-organic p-4 flex flex-col gap-4 group transition-all duration-500 relative overflow-hidden"
             >
-              <div class="flex justify-between items-start">
+              <div class="flex justify-between items-start z-10">
                 <div class="flex flex-col">
-                  <span class="text-xs font-black text-white tracking-widest uppercase leading-none">{{ mol.generateRationalNotation(0) }}</span>
-                  <span class="text-tiny text-dark-500 mt-1.5 font-mono">HASH: {{ mol.id.split('_').pop().substring(0,8) }}</span>
+                  <ChemicalTag :chemical="mol" :interactive="true" size="lg" variant="ghost" class="!border-none !p-0" />
+                  <span class="text-tiny text-dark-500 mt-1.5 font-mono uppercase tracking-widest">HASH: {{ mol.id.split('_').pop().substring(0,8) }}</span>
                 </div>
                 <button @click.stop="removeMolecule(idx)" class="w-6 h-6 rounded-full flex-center hover:bg-red-500/20 text-dark-500 hover:text-red-400 transition-all">&times;</button>
               </div>
               
-              <div class="flex items-center justify-between pt-2">
-                <div class="flex gap-1.5">
-                  <Badge variant="glass" size="sm" class="bg-white/5 border-none">{{ mol.nodes.length }} At</Badge>
-                  <Badge variant="glass" size="sm" class="bg-white/5 border-none text-primary-500">{{ (mol.deriveMolecularProperties().stability * 100).toFixed(0) }}% S</Badge>
-                </div>
-                <div class="flex gap-1 opacity-0 group-hover:opacity-100 transition-all transform translate-x-2 group-hover:translate-x-0">
-                  <button @click.stop="saveMolecule(mol)" class="btn-ghost !px-3 !py-1 !text-[7px] border border-primary-500/30 text-primary-500 hover:bg-primary-500/10">💾 Save</button>
+              <div class="flex items-center justify-between pt-2 z-10">
+                <div class="flex gap-1">
+                  <button @click.stop="saveMolecule(mol)" class="btn-ghost !px-3 !py-1 !text-[7px] border border-primary-500/30 text-primary-500 hover:bg-primary-500/10">💾 Save to Library</button>
                 </div>
               </div>
+              <!-- Background accent -->
+              <div class="absolute inset-0 bg-primary-500/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
             </div>
             <div v-if="contextMolecules.length === 0" class="col-span-full h-64 flex-center flex-col opacity-10 grayscale">
                <span class="text-8xl mb-4">🧪</span>
@@ -145,14 +143,17 @@
 
           <!-- Persistence Strip -->
           <div v-if="flowerStore.customChemicals.length" class="p-4 border-t border-white/5 bg-black/40 shrink-0">
-            <div class="flex items-center gap-4">
+            <div class="flex items-center gap-4 overflow-hidden">
               <span class="text-label shrink-0">Library</span>
               <div class="flex-1 flex gap-2 overflow-x-auto no-scrollbar py-1">
                 <div v-for="(saved, sIdx) in flowerStore.customChemicals" :key="sIdx" class="relative group shrink-0">
-                  <button class="px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-[9px] font-black text-primary-500/80 hover:text-primary-500 hover:bg-white/10 hover:border-primary-500/30 transition-all uppercase tracking-widest">
-                    {{ saved.notation }}
-                  </button>
-                  <button @click.stop="flowerStore.removeCustomChemical(sIdx)" class="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-red-500 text-white flex-center text-[8px] opacity-0 group-hover:opacity-100 transition-all">&times;</button>
+                  <ChemicalTag 
+                    :chemical="ChemicalRegistry.get(saved.notation)"
+                    size="md"
+                    variant="solid"
+                    :interactive="true"
+                  />
+                  <button @click.stop="flowerStore.removeCustomChemical(sIdx)" class="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-red-500 text-white flex-center text-[8px] opacity-0 group-hover:opacity-100 transition-all z-20">&times;</button>
                 </div>
               </div>
             </div>
@@ -208,8 +209,8 @@ import { onMounted, onUnmounted, ref, computed, reactive } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
-import { Chemical } from "../flower/chemical.js";
-import { Badge } from "./ui";
+import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
+import { Badge, ChemicalTag } from "./ui";
 import { useFlowerStore } from "../store/flowerStore";
 
 const flowerStore = useFlowerStore();

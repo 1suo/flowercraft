@@ -118,19 +118,13 @@
         <div class="space-y-2">
           <span class="text-[8px] font-black text-gray-500 uppercase px-1">Context</span>
           <div class="flex flex-wrap gap-1.5 content-start">
-            <div 
+            <ChemicalTag 
               v-for="chem in chemicals" 
               :key="chem.id"
-              @click="openModal(chem)"
-              class="relative flex flex-col p-2 rounded-xl border transition-all duration-300 cursor-pointer group overflow-hidden border-white/5 hover:border-white/20"
-              :style="getTagStyle(chem)"
-            >
-              <div class="flex items-center gap-2">
-                <span class="font-black text-white uppercase tracking-tighter text-[9px] group-hover:text-primary-500 transition-colors whitespace-nowrap">{{ chem.name || chem.notation.substring(0,4) }}</span>
-                <span class="opacity-40 font-mono text-[7px] truncate max-w-[50px] tracking-tighter">{{ chem.notation }}</span>
-                <span class="text-primary-500 font-mono font-black text-[10px] leading-none ml-auto">{{ Math.round(chem.amount) }}</span>
-              </div>
-            </div>
+              :chemical="chem.chemical"
+              :amount="chem.amount"
+              size="md"
+            />
           </div>
         </div>
 
@@ -141,19 +135,26 @@
             <div 
               v-for="saved in flowerStore.customChemicals" 
               :key="saved.notation"
-              @click="$emit('add-notation-chem', saved.notation, target)"
-              class="flex items-center gap-2 p-2 rounded-xl bg-primary-500/5 border border-primary-500/20 hover:bg-primary-500/10 cursor-pointer transition-all active:scale-95"
+              class="relative group"
             >
-              <span class="text-[9px] font-black text-primary-500 uppercase tracking-tighter">{{ saved.notation }}</span>
-              <div class="w-px h-2 bg-primary-500/20"></div>
-              <span class="text-[8px] text-white/40">INJECT</span>
+              <ChemicalTag 
+                :chemical="ChemicalRegistry.get(saved.notation)"
+                size="md"
+                variant="solid"
+                :interactive="false"
+                @click="$emit('add-notation-chem', saved.notation, target)"
+              />
+              <!-- Inject overlay hint -->
+              <div class="absolute inset-0 flex-center pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+                <span class="bg-primary-500 text-dark-950 text-[7px] font-black px-1 rounded">INJECT</span>
+              </div>
             </div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- 4. ENV Panel (Temperature) - Separate micro-panel -->
+    <!-- 4. ENV micro-panel (Temperature) - Separate micro-panel -->
     <div 
       class="absolute left-3 pointer-events-auto bg-glass-bg rounded-full px-3 py-1.5 border border-glass-border backdrop-blur-glass shadow-glass flex items-center space-x-2 z-[60] transition-all duration-500 ease-in-out"
       :style="{ bottom: isChemistryFolded ? '66px' : '194px' }"
@@ -166,48 +167,15 @@
       </div>
     </div>
 
-    <!-- 5. CHEMICAL PREVIEW MODAL -->
-    <Transition name="fade">
-      <div v-if="selectedChemical" class="fixed inset-0 z-[100] flex items-center justify-center p-6 pointer-events-auto">
-        <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" @click="closeModal"></div>
-        <div class="relative w-full max-w-xs bg-glass-bg border border-glass-border backdrop-blur-glass rounded-[2rem] shadow-2xl flex flex-col overflow-hidden animate-in zoom-in duration-300">
-          <!-- Modal Header -->
-          <div class="p-4 border-b border-white/10 flex justify-between items-center bg-white/5">
-            <div class="flex flex-col">
-              <span class="text-[10px] font-black text-primary-500 uppercase tracking-widest leading-none mb-1">Structure</span>
-              <h3 class="text-lg font-black text-white uppercase tracking-tight leading-none">{{ selectedChemical.name || selectedChemical.notation }}</h3>
-            </div>
-            <button @click="closeModal" class="w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-gray-400 hover:text-white transition-colors">
-              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-          
-          <!-- Modal Body (3D Preview) -->
-          <div class="aspect-square w-full relative bg-black/20">
-            <MoleculePreview :chemical="selectedChemical.chemical" />
-          </div>
-
-          <!-- Modal Footer (Stats) -->
-          <div class="p-4 bg-white/5 grid grid-cols-2 gap-2 border-t border-white/10">
-            <div v-for="(val, label) in getFilteredProps(selectedChemical.props)" :key="label" class="bg-black/20 p-2 rounded-xl border border-white/5">
-              <div class="text-[7px] text-gray-500 uppercase font-black mb-0.5">{{ label }}</div>
-              <div class="text-xs font-bold text-white">{{ val }}</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </Transition>
-
   </div>
 </template>
 
 <script setup>
 import { ref } from 'vue';
-import MoleculePreview from './MoleculePreview.vue';
+import { ChemicalTag } from '../ui';
 import BioLoader from '../ui/BioLoader.vue';
 import { useFlowerStore } from '../../store/flowerStore';
+import { ChemicalRegistry } from '../../flower/chemical.js';
 
 const flowerStore = useFlowerStore();
 
@@ -219,43 +187,6 @@ const props = defineProps({
 const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'toggle-run', 'reset']);
 const target = ref('env');
 const isChemistryFolded = ref(false);
-
-const selectedChemical = ref(null);
-
-const openModal = (chem) => {
-  selectedChemical.value = chem;
-};
-
-const closeModal = () => {
-  selectedChemical.value = null;
-};
-
-const getFilteredProps = (props) => {
-  if (!props) return {};
-  return {
-    'Formula': props.notation0,
-    'Mass': props.size,
-    'Polarity': props.polarity.toFixed(2),
-    'Stability': props.stability.toFixed(2),
-    'Energy': props.energyDensity.toFixed(2),
-    'pH': props.pHAnalogue.toFixed(2)
-  };
-};
-
-const getTagStyle = (chem) => {
-  if (!chem.props) return {};
-  const p = chem.props;
-  // avgElectronegativity range is approx 1.0 - 3.5. Normalize to 0-360 hue.
-  const hue = Math.round(((p.avgElectronegativity - 1.0) / 2.5) * 360);
-  const saturation = 20 + Math.round(p.stability * 50);
-  const lightness = 15;
-  
-  return {
-    backgroundColor: `hsla(${hue}, ${saturation}%, ${lightness}%, 0.7)`,
-    borderColor: p.polarity > 0.4 ? `hsla(${hue}, 100%, 70%, 0.4)` : 'rgba(255,255,255,0.05)',
-    boxShadow: p.reactivity > 0.6 ? `0 0 10px hsla(${hue}, 100%, 50%, 0.15)` : 'none'
-  };
-};
 </script>
 
 <style scoped>

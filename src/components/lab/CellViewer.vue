@@ -82,7 +82,7 @@
           </div>
         </div>
 
-        <!-- Chemistry (Tags Only) -->
+        <!-- Chemistry (Integrated Tags) -->
         <div class="accordion-item border border-glass-border rounded-xl overflow-hidden bg-glass-bg/20">
           <button @click="toggleSection('chemistry')" class="w-full flex justify-between items-center p-3 hover:bg-white/5 transition-colors">
             <h4 class="text-[10px] text-gray-400 uppercase font-black tracking-widest">Cytoplasmic context</h4>
@@ -92,17 +92,13 @@
             </div>
           </button>
           <div v-if="expandedSections.chemistry" class="p-3 pt-0 flex flex-wrap gap-1.5 content-start">
-            <button 
-              v-for="chem in activeChemistry" 
-              :key="chem.id"
-              @click="openChemModal(chem)"
-              class="relative flex items-center gap-2 px-2 py-1 rounded-xl border group transition-all duration-300 overflow-hidden"
-              :style="getTagStyle(chem)"
-            >
-              <span class="text-[10px] text-white font-bold group-hover:text-primary-500 transition-colors">{{ chem.notation }}</span>
-              <div class="w-px h-2 bg-white/10"></div>
-              <span class="text-[10px] text-primary-500 font-black">{{ Math.round(chem.amount) }}</span>
-            </button>
+            <ChemicalTag 
+              v-for="item in activeChemistry" 
+              :key="item.id"
+              :chemical="item.chemical"
+              :amount="item.amount"
+              size="md"
+            />
             <div v-if="activeChemistry.length === 0" class="w-full text-center py-4 text-[10px] text-gray-600 italic">
               Empty cytoplasm
             </div>
@@ -111,47 +107,13 @@
 
       </div>
     </div>
-
-    <!-- Chemical Detailed Modal (The Popup) -->
-    <Transition name="fade">
-      <div v-if="selectedChemical" class="fixed inset-0 z-[110] flex items-center justify-center p-6 pointer-events-auto">
-        <div class="absolute inset-0 bg-black/80 backdrop-blur-md" @click="selectedChemical = null"></div>
-        <div class="relative w-full max-w-xs bg-glass-bg border border-glass-border backdrop-blur-glass rounded-[2rem] shadow-2xl flex flex-col overflow-hidden animate-in zoom-in duration-300">
-          <!-- Modal Header -->
-          <div class="p-4 border-b border-white/10 flex justify-between items-center bg-white/5">
-            <div class="flex flex-col">
-              <span class="text-[10px] font-black text-primary-500 uppercase tracking-widest leading-none mb-1">Structure</span>
-              <h3 class="text-lg font-black text-white uppercase tracking-tight leading-none truncate max-w-[180px]">{{ selectedChemical.notation }}</h3>
-            </div>
-            <button @click="selectedChemical = null" class="w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-gray-400 hover:text-white transition-colors">
-              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-          
-          <!-- Modal Body (3D Preview) -->
-          <div class="aspect-square w-full relative bg-black/20">
-            <MoleculePreview :chemical="selectedChemical.chemical" />
-          </div>
-
-          <!-- Modal Footer (Stats) -->
-          <div v-if="selectedChemical.props" class="p-4 bg-white/5 grid grid-cols-2 gap-2 border-t border-white/10">
-            <div v-for="(val, label) in getFilteredProps(selectedChemical.props)" :key="label" class="bg-black/20 p-2 rounded-xl border border-white/5">
-              <div class="text-[7px] text-gray-500 uppercase font-black mb-0.5">{{ label }}</div>
-              <div class="text-xs font-bold text-white">{{ val }}</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </Transition>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, reactive, watch } from 'vue';
 import GenotypeViewer from './GenotypeViewer.vue';
-import MoleculePreview from './MoleculePreview.vue';
+import { ChemicalTag } from '../ui';
 import { ChemicalRegistry } from '../../flower/chemical.js';
 
 const props = defineProps({
@@ -160,7 +122,6 @@ const props = defineProps({
 });
 
 const viewingSnapshot = ref(null);
-const selectedChemical = ref(null);
 const expandedSections = reactive({
   descriptor: true,
   gene: false,
@@ -200,56 +161,19 @@ const activeChemistry = computed(() => {
   const rawList = viewingSnapshot.value ? viewingSnapshot.value.chemSnapshot : props.cell.chemicalContext;
   if (!rawList) return [];
   
+  const processItem = (data) => {
+    const chemical = ChemicalRegistry.get(data.notation);
+    return { ...data, chemical };
+  };
+
   if (Array.isArray(rawList)) {
     return rawList.map(item => {
-      const data = Array.isArray(item) ? {
-        id: item[0],
-        notation: item[1].notation,
-        amount: item[1].amount,
-        descriptor: item[1].descriptor
-      } : item;
-      
-      const chemical = ChemicalRegistry.get(data.notation);
-      return {
-        ...data,
-        chemical,
-        props: chemical ? chemical.deriveMolecularProperties() : null
-      };
+      if (Array.isArray(item)) return processItem({ id: item[0], notation: item[1].notation, amount: item[1].amount });
+      return processItem(item);
     });
   }
   return [];
 });
-
-const openChemModal = (item) => {
-  selectedChemical.value = item;
-};
-
-const getFilteredProps = (props) => {
-  if (!props) return {};
-  return {
-    'Formula': props.notation0,
-    'Mass': props.size,
-    'Polarity': props.polarity.toFixed(2),
-    'Stability': props.stability.toFixed(2),
-    'Energy': props.energyDensity.toFixed(2),
-    'pH': props.pHAnalogue.toFixed(2)
-  };
-};
-
-const getTagStyle = (chem) => {
-  if (!chem.props) return {};
-  const p = chem.props;
-  // avgElectronegativity range is approx 1.0 - 3.5. Normalize to 0-360 hue.
-  const hue = Math.round(((p.avgElectronegativity - 1.0) / 2.5) * 360);
-  const saturation = 20 + Math.round(p.stability * 50);
-  const lightness = 15;
-  
-  return {
-    backgroundColor: `hsla(${hue}, ${saturation}%, ${lightness}%, 0.7)`,
-    borderColor: p.polarity > 0.4 ? `hsla(${hue}, 100%, 70%, 0.4)` : 'rgba(255,255,255,0.05)',
-    boxShadow: p.reactivity > 0.6 ? `0 0 10px hsla(${hue}, 100%, 50%, 0.15)` : 'none'
-  };
-};
 
 const byteLabels = ['Stiffness', 'Fluidity', 'Reactivity', 'Energy', 'Signal', 'Permeability', 'Visual', 'Mass'];
 
@@ -279,12 +203,6 @@ const getTraitBarClass = (index) => {
     case 7: return 'bg-orange-500';
     default: return 'bg-primary-500';
   }
-};
-
-const getPropFromDesc = (descriptor, shift, mask = 0xFFn) => {
-  if (!descriptor) return 0;
-  const d = parseBigInt(descriptor);
-  return Number((d >> BigInt(shift)) & mask);
 };
 
 watch(() => props.cell.id, () => {
