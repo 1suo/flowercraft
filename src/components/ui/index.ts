@@ -19,13 +19,12 @@ export { default as ActionButtons } from '../lab/ActionButtons.vue'
 
 // Market Components
 export { default as DnaMarket } from '../market/DnaMarket.vue'
-export { default as CategoryTabs } from '../market/CategoryTabs.vue'
+export { default as CategoryTabs } from './CategoryTabs.vue'
 export { default as MarketItems } from '../market/MarketItems.vue'
 export { default as MarketItem } from '../market/MarketItem.vue'
 
 // Social Components
 export { default as SocialHub } from '../social/SocialHub.vue'
-export { default as SocialTabs } from '../social/SocialTabs.vue'
 export { default as Leaderboard } from '../social/Leaderboard.vue'
 export { default as LeaderboardItem } from '../social/LeaderboardItem.vue'
 export { default as DailyTasks } from '../social/DailyTasks.vue'
