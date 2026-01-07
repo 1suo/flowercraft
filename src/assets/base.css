@@ -47,11 +47,12 @@
     font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    @apply h-[100dvh] overflow-hidden;
   }
 
   body {
-    @apply bg-dark-950 text-white font-sans;
-    min-height: 100vh;
+    @apply bg-dark-950 text-white font-sans h-[100dvh] overflow-hidden;
+    min-height: 100dvh;
     background: linear-gradient(90deg, #1a1a1a 100%, #0f0f0f 0%);
   }
   .btn-outline {

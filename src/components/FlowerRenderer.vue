@@ -10,6 +10,7 @@
       @grow="handleGrow"
       @add-chem="handleAddChem"
       @add-random-chem="handleAddRandomChem"
+      @add-notation-chem="handleAddNotationChem"
       @toggle-run="handleToggleRun"
       @reset="handleReset"
     />
@@ -17,6 +18,15 @@
 </template>
 
 <script setup>
+// ... existing script ...
+
+function handleAddNotationChem(notation, target) {
+  if (!bioWorker.value) return;
+  bioWorker.value.postMessage({
+    type: "inject",
+    data: { notation, amount: 10.0, target }
+  });
+}
 import { ref, onMounted, onUnmounted, watch, computed } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";

@@ -100,7 +100,7 @@
         
         <div class="flex items-center space-x-3">
           <div class="flex space-x-1.5 bg-black/20 px-2 py-1 rounded-xl border border-white/5 shadow-inner" @click.stop>
-            <button v-for="val in [10, 100, 1000]" :key="val" @click="$emit('add-random-chem', val, target)" class="px-2.5 py-1 text-[9px] font-black rounded-lg bg-blue-600/30 border border-blue-500/30 text-blue-300 hover:bg-blue-500 hover:text-white transition-all active:scale-90 shadow-sm">+{{ val }}</button>
+            <button @click="$emit('add-random-chem', 10, target)" class="px-2.5 py-1 text-[9px] font-black rounded-lg bg-blue-600/30 border border-blue-500/30 text-blue-300 hover:bg-blue-500 hover:text-white transition-all active:scale-90 shadow-sm">+RANDOM</button>
           </div>
           
           <div class="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center text-gray-500 group-hover:text-white transition-all" :class="{ 'rotate-180': isChemistryFolded }">
@@ -112,19 +112,41 @@
       </div>
 
       <!-- Chemicals Tags (High Readability) -->
-      <div v-if="!isChemistryFolded" class="flex-1 overflow-y-auto custom-scrollbar pr-1 pt-1 opacity-100 transition-opacity duration-300">
-        <div class="flex flex-wrap gap-1.5 content-start">
-          <div 
-            v-for="chem in chemicals" 
-            :key="chem.id"
-            @click="openModal(chem)"
-            class="relative flex flex-col p-2 rounded-xl border transition-all duration-300 cursor-pointer group overflow-hidden border-white/5 hover:border-white/20"
-            :style="getTagStyle(chem)"
-          >
-            <div class="flex items-center gap-2">
-              <span class="font-black text-white uppercase tracking-tighter text-[9px] group-hover:text-primary-500 transition-colors whitespace-nowrap">{{ chem.name }}</span>
-              <span class="opacity-40 font-mono text-[7px] truncate max-w-[50px] tracking-tighter">{{ chem.notation }}</span>
-              <span class="text-primary-500 font-mono font-black text-[10px] leading-none ml-auto">{{ Math.round(chem.amount) }}</span>
+      <div v-if="!isChemistryFolded" class="flex-1 overflow-y-auto custom-scrollbar pr-1 pt-1 opacity-100 transition-opacity duration-300 flex flex-col gap-4">
+        
+        <!-- Context Molecules -->
+        <div class="space-y-2">
+          <span class="text-[8px] font-black text-gray-500 uppercase px-1">Context</span>
+          <div class="flex flex-wrap gap-1.5 content-start">
+            <div 
+              v-for="chem in chemicals" 
+              :key="chem.id"
+              @click="openModal(chem)"
+              class="relative flex flex-col p-2 rounded-xl border transition-all duration-300 cursor-pointer group overflow-hidden border-white/5 hover:border-white/20"
+              :style="getTagStyle(chem)"
+            >
+              <div class="flex items-center gap-2">
+                <span class="font-black text-white uppercase tracking-tighter text-[9px] group-hover:text-primary-500 transition-colors whitespace-nowrap">{{ chem.name || chem.notation.substring(0,4) }}</span>
+                <span class="opacity-40 font-mono text-[7px] truncate max-w-[50px] tracking-tighter">{{ chem.notation }}</span>
+                <span class="text-primary-500 font-mono font-black text-[10px] leading-none ml-auto">{{ Math.round(chem.amount) }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Saved Library -->
+        <div v-if="flowerStore.customChemicals.length" class="space-y-2 pb-2">
+          <span class="text-[8px] font-black text-gray-500 uppercase px-1">Library</span>
+          <div class="flex flex-wrap gap-1.5 content-start">
+            <div 
+              v-for="saved in flowerStore.customChemicals" 
+              :key="saved.notation"
+              @click="$emit('add-notation-chem', saved.notation, target)"
+              class="flex items-center gap-2 p-2 rounded-xl bg-primary-500/5 border border-primary-500/20 hover:bg-primary-500/10 cursor-pointer transition-all active:scale-95"
+            >
+              <span class="text-[9px] font-black text-primary-500 uppercase tracking-tighter">{{ saved.notation }}</span>
+              <div class="w-px h-2 bg-primary-500/20"></div>
+              <span class="text-[8px] text-white/40">INJECT</span>
             </div>
           </div>
         </div>
@@ -185,13 +207,16 @@
 import { ref } from 'vue';
 import MoleculePreview from './MoleculePreview.vue';
 import BioLoader from '../ui/BioLoader.vue';
+import { useFlowerStore } from '../../store/flowerStore';
+
+const flowerStore = useFlowerStore();
 
 const props = defineProps({
   chemicals: { type: Array, default: () => [] },
   stats: { type: Object, default: () => ({ cellCount: 0, age: 0, geneExecPercent: 0 }) },
   gpuInfo: { type: Object, default: () => ({ backend: 'Init', alpha: '0.000', tickCount: 0, stopped: true, posSum: 0, linkCheck: null }) }
 });
-const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'toggle-run', 'reset']);
+const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'toggle-run', 'reset']);
 const target = ref('env');
 const isChemistryFolded = ref(false);
 

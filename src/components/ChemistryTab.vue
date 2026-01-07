@@ -5,7 +5,7 @@
       <CategoryTabs :tabs="tabs" v-model:activeTab="activeTab" />
     </div>
     <div class="flex-1 overflow-hidden relative">
-      <div v-if="activeTab === 'renderer'" class="h-full w-full p-2">
+      <div v-if="activeTab === 'renderer'" class="h-full w-full">
         <ChemicalRenderer />
       </div>
       <div v-if="activeTab === 'encyclopedia'" class="h-full overflow-y-auto p-3">

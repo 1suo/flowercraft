@@ -60,6 +60,10 @@ self.onmessage = async (event) => {
         // Specific chemical (must find it first in registry or external)
         const chem = ChemicalRegistry.get(data.chemId) || (flower.externalChemicals.get(data.chemId)?.chemical);
         if (chem) injectTo(chem, amount);
+      } else if (data.notation) {
+        // Injection by notation
+        const chem = Chemical.fromNotation(data.notation);
+        if (chem) injectTo(chem, amount);
       } else {
         // Random chemicals
         for (let i = 0; i < (data.count || 1); i++) {
