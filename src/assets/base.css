@@ -27,15 +27,24 @@
     background: linear-gradient(180deg, #1a1a1a 0%, #050505 100%);
   }
 
-  /* Typography Presets */
-  .text-header { @apply text-xs font-black uppercase tracking-[0.2em] text-white; }
-  .text-label { @apply text-[8px] font-black uppercase tracking-widest text-dark-400; }
+  /* 
+     =====================================================================
+     DESIGN SYSTEM: TYPOGRAPHY
+     =====================================================================
+  */
+  .text-header { @apply text-xs font-black uppercase tracking-[0.3em] text-white; }
+  .text-label { @apply text-[8px] font-black uppercase tracking-[0.2em] text-dark-400; }
   .text-value { @apply text-[10px] font-bold font-mono text-primary-500; }
   .text-tiny { @apply text-[7px] font-black uppercase tracking-tighter; }
+  .text-numeric { @apply font-mono font-bold; }
 }
 
 @layer components {
-  /* Surface System */
+  /* 
+     =====================================================================
+     DESIGN SYSTEM: SURFACES
+     =====================================================================
+  */
   .panel-glass {
     @apply bg-glass-bg border border-glass-border backdrop-blur-glass shadow-glass;
   }
@@ -44,34 +53,56 @@
     @apply rounded-organic border border-white/5 bg-white/5 hover:bg-white/10 transition-all duration-300;
   }
 
-  /* Interaction System */
+  .pill-status {
+    @apply rounded-full border border-glass-border bg-glass-bg backdrop-blur-glass px-4 py-2 flex items-center gap-3 shadow-glass;
+  }
+
+  /* 
+     =====================================================================
+     DESIGN SYSTEM: ACTIONS
+     =====================================================================
+  */
   .btn-dna {
-    @apply px-4 py-2 rounded-xl font-black uppercase tracking-widest text-[9px] 
+    @apply px-5 py-2.5 rounded-xl font-black uppercase tracking-widest text-[10px] 
            transition-all duration-200 active:scale-95 disabled:opacity-30 disabled:grayscale;
   }
 
   .btn-primary { @apply btn-dna bg-primary-500 text-dark-950 shadow-glow-green hover:brightness-110; }
   .btn-accent { @apply btn-dna bg-accent text-white shadow-glow-purple hover:brightness-110; }
+  .btn-secondary { @apply btn-dna bg-secondary text-white hover:brightness-110; }
   .btn-ghost { @apply btn-dna bg-white/5 text-white hover:bg-white/10; }
   .btn-outline { @apply btn-dna border border-white/10 text-white hover:bg-white/5; }
 
-  /* Input System */
+  /* 
+     =====================================================================
+     DESIGN SYSTEM: INPUTS
+     =====================================================================
+  */
   .slider-dna {
-    @apply appearance-none bg-dark-700 rounded-full h-0.5 outline-none;
+    @apply appearance-none bg-dark-700 rounded-full h-0.5 outline-none transition-all;
   }
   .slider-dna::-webkit-slider-thumb {
-    @apply appearance-none w-3 h-3 bg-primary-500 rounded-full cursor-pointer shadow-glow-green border-none transition-transform active:scale-125;
+    @apply appearance-none w-3.5 h-3.5 bg-primary-500 rounded-full cursor-pointer shadow-glow-green border-none transition-transform hover:scale-125 active:scale-90;
   }
 
-  /* Scrollbar System */
-  .custom-scrollbar::-webkit-scrollbar { width: 2px; height: 2px; }
+  /* 
+     =====================================================================
+     DESIGN SYSTEM: SCROLLBARS
+     =====================================================================
+  */
+  .custom-scrollbar::-webkit-scrollbar { width: 3px; height: 3px; }
   .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-  .custom-scrollbar::-webkit-scrollbar-thumb { @apply bg-white/10 rounded-full; }
+  .custom-scrollbar::-webkit-scrollbar-thumb { @apply bg-white/10 rounded-full hover:bg-white/20; }
 }
 
 @layer utilities {
-  .shadow-glass { box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.8); }
-  .backdrop-blur-glass { backdrop-filter: blur(24px); }
+  /* Spacing Presets */
+  .p-dna { @apply p-4 sm:p-6; }
+  .m-dna { @apply m-4 sm:m-6; }
+  .gap-dna { @apply gap-4 sm:gap-6; }
+  
+  /* Atomic UI Helpers */
+  .atom-tag { @apply text-[9px] font-black font-mono pointer-events-none uppercase; text-shadow: 0 0 4px rgba(0,0,0,0.9); }
   
   /* Layout Presets */
   .flex-center { @apply flex items-center justify-center; }

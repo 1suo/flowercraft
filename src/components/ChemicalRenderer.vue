@@ -1,144 +1,159 @@
 <template>
   <div class="chemical-designer-container absolute inset-0 overflow-hidden bg-void">
     
-    <!-- 1. TOP PILL: CONTEXT MONITOR -->
-    <div class="absolute top-4 left-4 right-4 pointer-events-auto panel-glass rounded-full px-6 py-2.5 flex items-center gap-6 z-[60]">
-      <div class="flex items-center gap-3 border-r border-white/10 pr-6 shrink-0">
-        <span class="text-label">System</span>
-        <span class="text-value tracking-tighter">{{ contextMolecules.length }} Molecules</span>
+    <!-- 1. HEADER: GLOBAL CONTEXT STATS (Compact Pill) -->
+    <div class="absolute top-4 left-4 right-4 pointer-events-auto pill-status z-[60]">
+      <div class="flex items-center gap-3 border-r border-white/10 pr-4 shrink-0">
+        <span class="text-label">Context</span>
+        <span class="text-value">{{ contextMolecules.length }} Molecules</span>
       </div>
       
       <div class="flex-1 flex items-center gap-6 overflow-hidden">
         <div v-for="(val, label) in contextStats" :key="label" class="flex items-center gap-2">
           <span class="text-label">{{ label }}</span>
-          <span class="text-value">{{ val }}</span>
+          <span class="text-value text-white/90">{{ val }}</span>
         </div>
       </div>
       
       <div class="flex items-center gap-2 shrink-0">
-         <button @click="reactRandomPair" class="btn-primary py-1.5 px-5">⚡ React</button>
-         <button @click="cleanContext" class="btn-outline px-2 py-1.5 text-red-400" title="Reset Soup">&times;</button>
+         <button @click="reactRandomPair" class="btn-primary !px-4 !py-1 !text-[8px]">⚡ React</button>
+         <button @click="cleanContext" class="btn-outline !p-1 !rounded-full text-red-400 border-red-900/30" title="Clear Context">
+           <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h14" />
+           </svg>
+         </button>
       </div>
     </div>
 
-    <!-- 2. MAIN 3D SIMULATION -->
-    <div ref="container" class="absolute inset-0 w-full h-full z-10"></div>
+    <!-- 2. MAIN IMMERSIVE VIEWPORT -->
+    <div ref="container" class="absolute inset-0 w-full h-full z-10 bg-void"></div>
 
-    <!-- 3. BOTTOM PANEL: DESIGNER & REGISTRY (FOLDABLE) -->
+    <!-- 3. DASHBOARD: REGISTRY & BUILDER (Foldable Bottom Panel) -->
     <div 
       class="absolute bottom-4 left-4 right-4 pointer-events-auto panel-glass rounded-organic flex flex-col z-50 transition-all duration-500 ease-in-out overflow-hidden"
-      :class="isFolded ? 'h-14' : 'h-[28rem]'"
+      :class="isFolded ? 'h-12' : 'h-[32rem]'"
     >
-      <!-- Header / Tabs -->
-      <div class="flex items-center justify-between px-6 h-14 shrink-0 border-b border-white/5 bg-white/5 cursor-pointer" @click="isFolded = !isFolded">
-        <div class="flex items-center gap-6">
-          <div class="flex p-1 bg-black/40 rounded-xl border border-white/10 shrink-0" @click.stop>
+      <!-- Fold Toggle & Tab Switcher -->
+      <div class="flex items-center justify-between px-4 h-12 shrink-0 border-b border-white/5 bg-white/5 cursor-pointer" @click="isFolded = !isFolded">
+        <div class="flex items-center gap-4">
+          <div class="flex p-0.5 bg-black/40 rounded-xl border border-white/10" @click.stop>
             <button 
               v-for="t in ['Builder', 'Registry']" :key="t" 
               @click="activeTab = t"
-              class="px-6 py-1.5 rounded-lg text-[9px] font-black uppercase transition-all tracking-widest"
-              :class="activeTab === t ? 'bg-primary-500 text-dark-950' : 'text-dark-400'"
+              class="px-5 py-1.5 rounded-lg text-[9px] font-black uppercase transition-all tracking-widest"
+              :class="activeTab === t ? 'bg-primary-500 text-dark-950' : 'text-dark-400 hover:text-dark-200'"
             >
               {{ t }}
             </button>
           </div>
-          <Badge v-if="activeTab === 'Builder' && sandboxChem.nodes.length" variant="rare" size="sm" class="animate-pulse">Active Workspace</Badge>
+          <Badge v-if="activeTab === 'Builder' && sandboxChem.nodes.length" variant="rare" size="sm" class="animate-pulse">Assembly in progress</Badge>
         </div>
 
-        <div class="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-dark-400 transition-transform" :class="{ 'rotate-180': isFolded }">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <div class="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center text-dark-400 transition-transform duration-500" :class="{ 'rotate-180': isFolded }">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M19 9l-7 7-7-7" />
           </svg>
         </div>
       </div>
 
-      <!-- Tab Content -->
+      <!-- Content Area -->
       <div v-if="!isFolded" class="flex-1 overflow-hidden flex animate-in fade-in duration-300">
         
-        <!-- WORKSPACE: BUILDER -->
+        <!-- MODULE: BUILDER -->
         <div v-if="activeTab === 'Builder'" class="flex-1 flex overflow-hidden">
-          <!-- Left: 3D Workspace Preview -->
-          <div class="flex-1 p-6 flex flex-col min-w-0 border-r border-white/5 relative bg-black/20">
-            <span class="text-label mb-4">Atomic Assembly Area</span>
-            <div class="flex-1 rounded-[2rem] border border-white/5 bg-black/40 flex-center overflow-hidden group">
-               <div v-if="sandboxChem.nodes.length" class="text-center p-8 space-y-6">
-                  <div class="flex flex-col gap-1">
-                    <span class="text-4xl font-black text-white tracking-tighter">{{ sandboxChem.generateRationalNotation(0) }}</span>
-                    <span class="text-[9px] text-purple-400 font-bold uppercase tracking-[0.3em]">Stability: {{ (sandboxChem.deriveMolecularProperties().stability * 100).toFixed(0) }}%</span>
+          <!-- Sandbox Preview Area -->
+          <div class="flex-1 p-6 flex flex-col border-r border-white/5 bg-black/20 relative min-w-0">
+            <div class="flex justify-between items-center mb-4 shrink-0">
+              <span class="text-label tracking-[0.3em]">Atomic assembly</span>
+              <div class="flex gap-2">
+                <button @click="satisfyValence" class="btn-outline !py-1 !px-3 !text-[8px] border-primary-500/30 text-primary-500 hover:bg-primary-500/10">Satisfy Valence ✨</button>
+                <button @click="clearSandbox" class="btn-outline !py-1 !px-3 !text-[8px] border-red-900/30 text-red-400 hover:bg-red-500/10">Clear Workspace</button>
+              </div>
+            </div>
+            
+            <div class="flex-1 rounded-3xl border border-white/5 bg-black/40 flex-center overflow-hidden relative group shadow-inner">
+               <div v-if="sandboxChem.nodes.length" class="text-center p-8 relative z-20">
+                  <div class="flex flex-col gap-2 mb-8">
+                    <span class="text-5xl font-black text-white tracking-tighter drop-shadow-glow-white">{{ sandboxChem.generateRationalNotation(0) }}</span>
+                    <div class="flex justify-center gap-3">
+                      <Badge variant="glass" size="sm" class="text-purple-400">Stability: {{ (sandboxChem.deriveMolecularProperties().stability * 100).toFixed(0) }}%</Badge>
+                      <Badge variant="glass" size="sm" class="text-orange-400">Energy: {{ sandboxChem.deriveMolecularProperties().energyDensity.toFixed(2) }}</Badge>
+                    </div>
                   </div>
-                  <div class="flex gap-3 justify-center">
-                    <button @click="injectSandboxToMain" class="btn-primary py-3 px-8 shadow-glow-green">Inject into soup</button>
-                    <button @click="clearSandbox" class="btn-outline px-4 text-red-400 border-red-900/20">Discard</button>
-                  </div>
+                  <button @click="injectSandboxToMain" class="btn-primary !px-10 !py-4 !text-xs !rounded-2xl shadow-glow-green animate-in zoom-in duration-500">Inject into context</button>
                </div>
-               <div v-else class="text-center opacity-30">
-                 <div class="text-5xl mb-4">⚛️</div>
-                 <p class="text-label">Configure traits & add atoms</p>
+               <div v-else class="text-center opacity-20">
+                 <div class="text-6xl mb-4 grayscale">⚛️</div>
+                 <p class="text-label">Configure traits and add atoms to begin</p>
                </div>
+               <!-- Workspace background detail -->
+               <div class="absolute inset-0 opacity-5 pointer-events-none" style="background-image: radial-gradient(circle at center, #00ff88 0%, transparent 70%)"></div>
             </div>
           </div>
 
-          <!-- Right: Controls -->
-          <div class="w-80 p-6 flex flex-col bg-black/40 overflow-y-auto custom-scrollbar">
-            <span class="text-label mb-6">Trait configuration</span>
-            <div class="space-y-8">
+          <!-- Trait Designer Panel -->
+          <div class="w-80 p-6 flex flex-col bg-black/40 overflow-y-auto custom-scrollbar shadow-2xl">
+            <span class="text-label mb-8 tracking-[0.2em]">Trait engineering</span>
+            <div class="space-y-10 flex-1">
               <div v-for="trait in atomTraits" :key="trait.id" class="space-y-3">
                 <div class="flex justify-between items-end">
-                  <span class="text-[10px] font-black text-dark-300 uppercase tracking-widest">{{ trait.label }}</span>
-                  <span class="text-sm font-black text-primary-500">{{ trait.display(newAtom[trait.id]) }}</span>
+                  <span class="text-[9px] font-black text-dark-300 uppercase tracking-widest">{{ trait.label }}</span>
+                  <span class="text-sm font-bold text-primary-500 font-mono">{{ trait.display(newAtom[trait.id]) }}</span>
                 </div>
                 <input type="range" v-model.number="newAtom[trait.id]" :min="trait.min" :max="trait.max" step="1" class="slider-dna w-full" />
               </div>
-              
-              <div class="pt-6 space-y-3">
-                <button @click="addAtomToSandbox" class="btn-accent w-full py-4 rounded-2xl shadow-glow-purple">➕ Add to assembly</button>
-                <button @click="satisfyValence" class="btn-outline w-full py-3 rounded-2xl flex items-center justify-center gap-2">
-                  <span>Satisfy Valence</span>
-                  <span class="text-lg leading-none">✨</span>
-                </button>
-              </div>
+            </div>
+            
+            <div class="pt-8 border-t border-white/5 shrink-0">
+              <button @click="addAtomToSandbox" class="btn-accent w-full py-4 rounded-2xl shadow-glow-purple group">
+                <span class="group-hover:scale-110 inline-block transition-transform">➕ Add atom to assembly</span>
+              </button>
             </div>
           </div>
         </div>
 
-        <!-- WORKSPACE: REGISTRY -->
-        <div v-if="activeTab === 'Registry'" class="flex-1 flex flex-col overflow-hidden">
-          <div class="flex-1 overflow-y-auto custom-scrollbar p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 content-start bg-black/20">
+        <!-- MODULE: REGISTRY -->
+        <div v-if="activeTab === 'Registry'" class="flex-1 flex flex-col overflow-hidden animate-in fade-in duration-300">
+          <div class="flex-1 overflow-y-auto custom-scrollbar p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 content-start bg-black/20">
             <div 
               v-for="(mol, idx) in contextMolecules" :key="idx"
-              class="card-organic p-4 flex flex-col gap-4 relative group"
+              class="card-organic p-4 flex flex-col gap-4 group transition-all duration-500"
             >
               <div class="flex justify-between items-start">
                 <div class="flex flex-col">
-                  <span class="text-lg font-black text-white tracking-tight uppercase leading-none">{{ mol.generateRationalNotation(0) }}</span>
-                  <span class="text-tiny text-dark-500 mt-1">Ref ID: {{ mol.id.split('_').pop() }}</span>
+                  <span class="text-xs font-black text-white tracking-widest uppercase leading-none">{{ mol.generateRationalNotation(0) }}</span>
+                  <span class="text-tiny text-dark-500 mt-1.5 font-mono">HASH: {{ mol.id.split('_').pop().substring(0,8) }}</span>
                 </div>
                 <button @click.stop="removeMolecule(idx)" class="w-6 h-6 rounded-full flex-center hover:bg-red-500/20 text-dark-500 hover:text-red-400 transition-all">&times;</button>
               </div>
               
-              <div class="flex items-center justify-between">
-                <div class="flex gap-2">
-                  <Badge variant="glass" size="sm" class="bg-black/40">{{ mol.nodes.length }} Atoms</Badge>
-                  <Badge variant="glass" size="sm" class="bg-black/40 text-primary-500">{{ (mol.deriveMolecularProperties().stability * 100).toFixed(0) }}% S</Badge>
+              <div class="flex items-center justify-between pt-2">
+                <div class="flex gap-1.5">
+                  <Badge variant="glass" size="sm" class="bg-white/5 border-none">{{ mol.nodes.length }} At</Badge>
+                  <Badge variant="glass" size="sm" class="bg-white/5 border-none text-primary-500">{{ (mol.deriveMolecularProperties().stability * 100).toFixed(0) }}% S</Badge>
                 </div>
-                <button @click.stop="saveMolecule(mol)" class="btn-ghost py-1 px-3 text-[8px] border border-primary-500/20 text-primary-500 hover:bg-primary-500/10">💾 SAVE</button>
+                <div class="flex gap-1 opacity-0 group-hover:opacity-100 transition-all transform translate-x-2 group-hover:translate-x-0">
+                  <button @click.stop="saveMolecule(mol)" class="btn-ghost !px-3 !py-1 !text-[7px] border border-primary-500/30 text-primary-500 hover:bg-primary-500/10">💾 Save</button>
+                </div>
               </div>
             </div>
-            <div v-if="contextMolecules.length === 0" class="col-span-full py-20 flex-center flex-col opacity-20">
-               <span class="text-6xl mb-4">🧪</span>
-               <span class="text-label">System context is vacant</span>
+            <div v-if="contextMolecules.length === 0" class="col-span-full h-64 flex-center flex-col opacity-10 grayscale">
+               <span class="text-8xl mb-4">🧪</span>
+               <span class="text-header">Primordial Soup Vacant</span>
             </div>
           </div>
 
-          <!-- Saved Library Section -->
-          <div v-if="flowerStore.customChemicals.length" class="p-6 border-t border-white/5 bg-black/40 shrink-0 overflow-hidden">
-            <span class="text-label mb-4 block tracking-[0.2em]">Saved genetic material</span>
-            <div class="flex flex-wrap gap-3 overflow-x-auto pb-2 no-scrollbar">
-              <div v-for="(saved, sIdx) in flowerStore.customChemicals" :key="sIdx" class="relative group shrink-0">
-                <button class="px-4 py-2 rounded-xl bg-primary-500/5 border border-primary-500/20 hover:bg-primary-500/10 transition-all">
-                  <span class="text-primary-500 font-black text-[10px]">{{ saved.notation }}</span>
-                </button>
-                <button @click.stop="flowerStore.removeCustomChemical(sIdx)" class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-500 text-white flex-center text-[10px] opacity-0 group-hover:opacity-100 transition-opacity">&times;</button>
+          <!-- Persistence Strip -->
+          <div v-if="flowerStore.customChemicals.length" class="p-4 border-t border-white/5 bg-black/40 shrink-0">
+            <div class="flex items-center gap-4">
+              <span class="text-label shrink-0">Library</span>
+              <div class="flex-1 flex gap-2 overflow-x-auto no-scrollbar py-1">
+                <div v-for="(saved, sIdx) in flowerStore.customChemicals" :key="sIdx" class="relative group shrink-0">
+                  <button class="px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-[9px] font-black text-primary-500/80 hover:text-primary-500 hover:bg-white/10 hover:border-primary-500/30 transition-all uppercase tracking-widest">
+                    {{ saved.notation }}
+                  </button>
+                  <button @click.stop="flowerStore.removeCustomChemical(sIdx)" class="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-red-500 text-white flex-center text-[8px] opacity-0 group-hover:opacity-100 transition-all">&times;</button>
+                </div>
               </div>
             </div>
           </div>
@@ -147,27 +162,40 @@
       </div>
     </div>
 
-    <!-- 4. FLOATING OVERLAYS -->
+    <!-- 4. FLOATING UTILITIES (Mirroring PhytoLab Layout) -->
     <div 
-      class="absolute left-6 pointer-events-auto panel-glass rounded-full px-4 py-2 flex items-center gap-3 z-[60] transition-all duration-500"
-      :style="{ bottom: isFolded ? '76px' : 'calc(28rem + 24px)' }"
+      class="absolute left-4 pointer-events-auto pill-status transition-all duration-500 ease-in-out z-[60]"
+      :style="{ bottom: isFolded ? '76px' : 'calc(32rem + 24px)' }"
     >
-      <span class="text-label">Visual</span>
-      <div class="w-px h-2 bg-white/10"></div>
-      <button @click="toggleLabels" class="text-value uppercase hover:text-white transition-colors">
-        {{ showLabels === 0 ? 'Off' : showLabels === 1 ? 'Mols' : 'Atoms' }}
-      </button>
+      <span class="text-label">Visualization</span>
+      <div class="w-px h-3 bg-white/10"></div>
+      <div class="flex bg-black/40 rounded-full p-0.5 border border-white/10">
+        <button 
+          v-for="(label, val) in { 0: 'Off', 1: 'Mol', 2: 'At' }" :key="val"
+          @click="showLabels = parseInt(val); refreshScene();"
+          class="px-3 py-1 rounded-full text-[8px] font-black uppercase transition-all"
+          :class="showLabels === parseInt(val) ? 'bg-white/10 text-primary-500' : 'text-dark-400 hover:text-dark-200'"
+        >
+          {{ label }}
+        </button>
+      </div>
     </div>
 
+    <!-- 5. REACTION FEEDBACK OVERLAY -->
     <Transition name="slide-up">
       <div v-if="lastReaction" class="absolute bottom-24 left-1/2 -translate-x-1/2 z-[80] pointer-events-none">
-        <div class="panel-glass rounded-[2rem] px-8 py-3 flex items-center gap-4 animate-in slide-in-from-bottom duration-500">
-          <span class="text-primary-500 font-black uppercase text-xs">{{ lastReaction.type }}</span>
-          <span class="text-white/40 font-mono text-[10px]">{{ lastReaction.desc }}</span>
-          <div class="w-px h-4 bg-white/10"></div>
-          <span :class="lastReaction.stabilityDelta >= 0 ? 'text-green-400' : 'text-red-400'" class="font-black text-[10px]">
-            {{ lastReaction.stabilityDelta >= 0 ? '+' : '' }}{{ lastReaction.stabilityDelta }}S
-          </span>
+        <div class="pill-status px-8 py-3 gap-6 animate-in slide-in-from-bottom-4 duration-500 shadow-glow-green border-primary-500/20">
+          <div class="flex flex-col">
+            <span class="text-[7px] font-black text-primary-500 uppercase tracking-widest leading-none mb-1">{{ lastReaction.type }}</span>
+            <span class="text-xs font-black text-white tracking-tighter leading-none">{{ lastReaction.desc }}</span>
+          </div>
+          <div class="w-px h-6 bg-white/10"></div>
+          <div class="flex flex-col items-center">
+            <span class="text-[7px] font-black text-dark-400 uppercase tracking-widest leading-none mb-1">Stability</span>
+            <span :class="lastReaction.stabilityDelta >= 0 ? 'text-primary-500' : 'text-red-400'" class="text-xs font-bold font-mono leading-none">
+              {{ lastReaction.stabilityDelta >= 0 ? '+' : '' }}{{ lastReaction.stabilityDelta }}S
+            </span>
+          </div>
         </div>
       </div>
     </Transition>
@@ -186,13 +214,13 @@ import { useFlowerStore } from "../store/flowerStore";
 
 const flowerStore = useFlowerStore();
 
-// --- CONFIG ---
+// --- UI STATE ---
 const isFolded = ref(false);
 const activeTab = ref('Builder');
 const showLabels = ref(0);
 const lastReaction = ref(null);
 
-// --- 3D ENGINE ---
+// --- SIM ENGINE ---
 const container = ref(null);
 let scene, camera, renderer, labelRenderer, controls;
 const worker = ref(null);
@@ -203,9 +231,9 @@ const newAtom = reactive({ valence: 4, en: 8, radius: 1 });
 const env = ref({ temperature: 298 });
 
 const atomTraits = [
-  { id: 'valence', label: 'Valence', min: 1, max: 4, display: v => v },
+  { id: 'valence', label: 'Bond Potential', min: 1, max: 4, display: v => v },
   { id: 'en', label: 'Electronegativity', min: 0, max: 15, display: v => (v/15*3.5).toFixed(2) },
-  { id: 'radius', label: 'Atomic Radius', min: 0, max: 3, display: v => (1.0 + v*0.5).toFixed(2) }
+  { id: 'radius', label: 'Spatial Radius', min: 0, max: 3, display: v => (1.0 + v*0.5).toFixed(2) }
 ];
 
 const contextStats = computed(() => {
@@ -222,13 +250,38 @@ const contextStats = computed(() => {
   };
 });
 
-// --- ACTIONS ---
+// --- REACTION ENGINE ---
+function reactRandomPair() {
+  if (contextMolecules.value.length < 2) return;
+  const i = Math.floor(Math.random() * contextMolecules.value.length);
+  let j = Math.floor(Math.random() * contextMolecules.value.length);
+  while (i === j) j = Math.floor(Math.random() * contextMolecules.value.length);
+  const chem1 = contextMolecules.value[i];
+  const chem2 = contextMolecules.value[j];
+  
+  const res = chem1.reactWith(chem2, { temperature: env.value.temperature });
+  
+  if (res.thermodynamics) {
+    lastReaction.value = { 
+      type: res.thermodynamics.type.split(' ')[0], 
+      desc: `${chem1.generateRationalNotation(0).substring(0,6)} + ${chem2.generateRationalNotation(0).substring(0,6)}`, 
+      stabilityDelta: res.thermodynamics.stabilityDelta 
+    };
+    const toRemove = [i, j].sort((a, b) => b - a);
+    toRemove.forEach(idx => contextMolecules.value.splice(idx, 1));
+    contextMolecules.value.push(...res.products);
+    refreshScene();
+    setTimeout(() => { lastReaction.value = null; }, 4000);
+  }
+}
+
+// --- BUILDER ACTIONS ---
 function addAtomToSandbox() {
   const type = ((newAtom.radius << 6) | (newAtom.en << 2) | (newAtom.valence - 1)) & 0xFF;
   sandboxChem.value.nodes.push({
     atomId: Math.floor(Math.random() * 1000000),
     type, id: sandboxChem.value.nodes.length,
-    x: (Math.random()-0.5)*5, y: (Math.random()-0.5)*5, z: (Math.random()-0.5)*5
+    x: (Math.random()-0.5)*10, y: (Math.random()-0.5)*10, z: (Math.random()-0.5)*10
   });
   sandboxChem.value.initTopology();
   refreshScene();
@@ -242,7 +295,7 @@ function satisfyValence() {
     let free = Chemical.extractValence(n.type) - Chemical.getUsedValence(n, sandboxChem.value.edges);
     while (free > 0) {
       const newId = sandboxChem.value.nodes.length;
-      sandboxChem.value.nodes.push({ atomId: Math.floor(Math.random()*1000000), type: 0, id: newId, x: n.x+1, y: n.y, z: n.z });
+      sandboxChem.value.nodes.push({ atomId: Math.floor(Math.random()*1000000), type: 0, id: newId, x: n.x+(Math.random()-0.5)*4, y: n.y+(Math.random()-0.5)*4, z: n.z+(Math.random()-0.5)*4 });
       sandboxChem.value.addEdgeIncremental(n.id, newId, 0);
       free--; added = true;
     }
@@ -270,22 +323,6 @@ function saveMolecule(m) {
   });
 }
 
-function reactRandomPair() {
-  if (contextMolecules.value.length < 2) return;
-  const i = Math.floor(Math.random() * contextMolecules.value.length);
-  let j = Math.floor(Math.random() * contextMolecules.value.length);
-  while (i === j) j = Math.floor(Math.random() * contextMolecules.value.length);
-  const res = contextMolecules.value[i].reactWith(contextMolecules.value[j], { temperature: env.value.temperature });
-  if (res.thermodynamics) {
-    lastReaction.value = { type: res.thermodynamics.type.split(' ')[0], desc: `Collision: ${i} & ${j}`, stabilityDelta: res.thermodynamics.stabilityDelta };
-    const toRemove = [i, j].sort((a, b) => b - a);
-    toRemove.forEach(idx => contextMolecules.value.splice(idx, 1));
-    contextMolecules.value.push(...res.products);
-    refreshScene();
-    setTimeout(() => { lastReaction.value = null; }, 3000);
-  }
-}
-
 function removeMolecule(idx) {
   contextMolecules.value.splice(idx, 1);
   refreshScene();
@@ -297,16 +334,16 @@ function cleanContext() {
   refreshScene();
 }
 
-// --- THREE RENDERING ---
+// --- THREE.JS IMPLEMENTATION (High Quality) ---
 function initThree() {
   const w = container.value.clientWidth, h = container.value.clientHeight;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(75, w / h, 0.1, 1000);
-  camera.position.set(0, 20, 40);
+  camera.position.set(0, 30, 60);
   
-  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
   renderer.setSize(w, h);
-  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   container.value.appendChild(renderer.domElement);
   
   labelRenderer = new CSS2DRenderer();
@@ -318,7 +355,8 @@ function initThree() {
   
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.dampingFactor = 0.05;
+  controls.dampingFactor = 0.08;
+  controls.rotateSpeed = 0.5;
 }
 
 let molGroups = [];
@@ -333,7 +371,8 @@ function refreshScene() {
     const group = createGroup(m, isSandbox);
     if (!isSandbox) {
       const angle = (idx / contextMolecules.value.length) * Math.PI * 2;
-      group.position.set(Math.cos(angle) * 15, Math.sin(angle) * 15, 0);
+      const dist = 25 + (idx % 2) * 8;
+      group.position.set(Math.cos(angle) * dist, Math.sin(angle) * dist, 0);
     }
     scene.add(group);
     molGroups.push(group);
@@ -345,7 +384,6 @@ function createGroup(chem, isSandbox) {
   const group = new THREE.Group();
   if (!chem.nodes.length) return group;
   
-  const pointsGeo = new THREE.BufferGeometry();
   const pos = new Float32Array(chem.nodes.length * 3);
   const col = new Float32Array(chem.nodes.length * 3);
   
@@ -364,13 +402,16 @@ function createGroup(chem, isSandbox) {
     }
   });
   
+  const pointsGeo = new THREE.BufferGeometry();
   pointsGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   pointsGeo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   
   const points = new THREE.Points(pointsGeo, new THREE.PointsMaterial({ 
     vertexColors: true, 
-    size: isSandbox ? 3 : 1.5, 
-    sizeAttenuation: true 
+    size: isSandbox ? 4 : 2, 
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: isSandbox ? 1.0 : 0.8
   }));
   group.add(points);
 
@@ -379,9 +420,9 @@ function createGroup(chem, isSandbox) {
     bGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     bGeo.setIndex(chem.edges.map(e => [e[0], e[1]]).flat());
     group.add(new THREE.LineSegments(bGeo, new THREE.LineBasicMaterial({ 
-      color: isSandbox ? 0x00ff88 : 0x444444, 
+      color: isSandbox ? 0x00ff88 : 0x555555, 
       transparent: true, 
-      opacity: 0.5 
+      opacity: 0.4 
     })));
   }
   return group;
@@ -434,7 +475,6 @@ function refreshMeshes() {
   });
 }
 
-function toggleLabels() { showLabels.value = (showLabels.value + 1) % 3; refreshScene(); }
 function animate() { requestAnimationFrame(animate); controls?.update(); renderer?.render(scene, camera); labelRenderer?.render(scene, camera); }
 
 onMounted(() => {
@@ -461,7 +501,14 @@ function generateRandomSoup() {
 </script>
 
 <style scoped>
+.custom-scrollbar { @apply custom-scrollbar; }
 .slider-dna { @apply slider-dna; }
 .atom-tag { @apply atom-tag; }
-.custom-scrollbar { @apply custom-scrollbar; }
+
+.shadow-glow-purple { box-shadow: 0 0 30px rgba(168, 85, 247, 0.3); }
+.shadow-glow-pink { box-shadow: 0 0 30px rgba(255, 0, 102, 0.3); }
+.drop-shadow-glow-white { filter: drop-shadow(0 0 10px rgba(255,255,255,0.2)); }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 </style>
