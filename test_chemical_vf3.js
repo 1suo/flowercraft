@@ -1,4 +1,4 @@
-import { Chemical, ACTIVE_SCHEME, OPCODES } from './src/flower/chemical.js';
+import { Chemical, ACTIVE_SCHEME } from './src/flower/chemical.js';
 
 // Mock a chemical with a known structure (Triangle/3-cycle)
 const chem = new Chemical('test_chem');

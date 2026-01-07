@@ -97,7 +97,7 @@ import {
   CSS2DRenderer,
   CSS2DObject,
 } from "three/addons/renderers/CSS2DRenderer.js";
-import { Chemical, OPCODES } from "../flower/chemical.js";
+import { Chemical } from "../flower/chemical.js";
 
 const container = ref(null);
 let scene, camera, renderer, labelRenderer, controls;
@@ -994,14 +994,14 @@ function splitAndAdd(chem) {
 }
 
 function generateChemical(num) {
-  const chem = new Chemical(chemicals.value.length, []);
+  const chem = new Chemical(chemicals.value.length);
   chem.generateRandom(24);
   splitAndAdd(chem);
 }
 
 function addTenChemicals() {
   for (let i = 0; i < 10; i++) {
-    const chem = new Chemical(chemicals.value.length, []);
+    const chem = new Chemical(chemicals.value.length);
     chem.generateRandom(4 + (chemicals.value.length % 3));
     splitAndAdd(chem);
   }

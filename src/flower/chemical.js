@@ -25,12 +25,6 @@ const SCHEMES = {
 const SCHEME_NAME = "A";
 export const ACTIVE_SCHEME = SCHEMES[SCHEME_NAME];
 
-export const OPCODES = {
-  ADD_ATOM: 0x01,
-  FORM_BOND: 0x02,
-  SET_PROPERTY: 0x03,
-};
-
 const PHYS = {
   kB: 0.001987,
   VALENCE_WEIGHT: 0.4,
@@ -158,18 +152,12 @@ function edgeEnergy(i, j, nodes, degrees) {
 }
 
 function willTransition(E, T, key) {
-  const kT = PHYS.kB * T;
-  const prob = E < 0 ? 1 : Math.exp(-E / kT);
-
-  // Purely deterministic hash from key
-  let hash = 0;
-  for (let i = 0; i < key.length; i++) {
-    hash = (hash << 5) - hash + key.charCodeAt(i);
-    hash |= 0;
-  }
-  const deterministicFloat = (hash >>> 0) / 0xffffffff;
-
-  return deterministicFloat < prob;
+  // Deterministic Threshold: Reaction happens if energetically favorable (E <= 0)
+  // or if thermal energy is sufficient to overcome the barrier.
+  // Using a simplified Arrhenius-like threshold for deterministic simulation.
+  // We allow a small thermal window where slightly positive E is accepted.
+  const thermalThreshold = T * PHYS.kB * 0.5; 
+  return E <= thermalThreshold;
 }
 
 function canonicalSignature(nodesIdx, edges, nodes, degrees) {
@@ -196,7 +184,7 @@ function canonicalSignature(nodesIdx, edges, nodes, degrees) {
 }
 
 export class Chemical {
-  constructor(id, instructions = []) {
+  constructor(id) {
     this.id = id;
     this.nodes = [];
     this.edges = [];
@@ -205,8 +193,6 @@ export class Chemical {
     this._cache = { valid: false, core: null, full: null };
     this._descriptor = null; // BigUint64 bit-packed properties
     this.position = { x: 0, y: 0, z: 0 };
-
-    if (instructions?.length) this.executeOpcodes(instructions);
   }
 
   getDescriptor() {
@@ -1556,70 +1542,6 @@ export class Chemical {
     return frags;
   }
   static fromFragment(id, allNodes, nodeIds, allEdges) {
-    const idMap = new Map(nodeIds.map((nid, i) => [nid, i]));
-    const nodes = nodeIds
-      .map((nid) => allNodes.find((n) => n.id === nid))
-      .filter(Boolean);
-    if (!nodes.length) return null;
-    const edges = allEdges
-      .filter(([a, b]) => idMap.has(a) && idMap.has(b))
-      .map(([a, b, t]) => [idMap.get(a), idMap.get(b), t]);
-    const chem = new Chemical(id);
-    chem.nodes = nodes.map((n, i) => ({ ...n, id: i }));
-    chem.edges = edges;
-    chem.initTopology();
-    return chem;
-  }
-
-  executeOpcodes(opcodes) {
-    for (const op of opcodes) {
-      switch (op.code) {
-        case OPCODES.ADD_ATOM: {
-          const type = op.params.type;
-          const id = this.nodes.length;
-          this.nodes.push({
-            atomId: atomCounter++,
-            type,
-            id,
-            charge: 0,
-            x: 0,
-            y: 0,
-            z: 0,
-          });
-          const val = Chemical.extractValence(type);
-          this.topology[id] = {
-            adj: new Set(),
-            degree: 0,
-            freeValence: val,
-          };
-          this._invalidateCache();
-          break;
-        }
-        case OPCODES.FORM_BOND: {
-          const { srcId, dstId, bondType } = op.params;
-          if (
-            srcId < this.nodes.length &&
-            dstId < this.nodes.length &&
-            srcId !== dstId
-          ) {
-            this.addEdgeIncremental(srcId, dstId, bondType || 0);
-          }
-          break;
-        }
-        case OPCODES.SET_PROPERTY: {
-          const { nodeId, prop, value } = op.params;
-          if (this.nodes[nodeId]) {
-            this.nodes[nodeId][prop] = value;
-            if (prop === "type") this.initTopology();
-            else this._invalidateCache();
-          }
-          break;
-        }
-      }
-    }
-  }
-
-  static fromNotation(notation) {
     if (!notation || notation === "[X]")
       return new Chemical(`chem_${chemicalCounter++}`);
 
