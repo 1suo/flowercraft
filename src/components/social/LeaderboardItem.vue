@@ -7,7 +7,7 @@
     
     <!-- Player Avatar -->
     <IconContainer variant="neutral" size="md" class="player-avatar">
-      <span class="text-lg">🧬</span>
+      <span class="text-lg"></span>
     </IconContainer>
     
     <!-- Player Info -->

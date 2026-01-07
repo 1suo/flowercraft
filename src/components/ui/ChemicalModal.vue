@@ -41,8 +41,8 @@
         </div>
 
         <!-- Action Area -->
-        <div class="p-4 bg-white/2 border-t border-white/5 flex justify-center">
-           <button @click="uiStore.closeModal" class="btn-dna bg-white/5 text-dark-400 hover:text-white w-full py-3">Close Registry Record</button>
+        <div class="p-6 bg-black/60 border-t border-white/5">
+           <button @click="uiStore.closeModal" class="btn-dna bg-white/5 border border-white/10 text-dark-300 hover:text-white w-full py-4 tracking-widest">Acknowledge Record</button>
         </div>
       </div>
     </div>

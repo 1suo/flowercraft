@@ -29,7 +29,7 @@ const marketItems: Item[] = [
     rarity: 'common',
     description: 'Temporary enhancement',
     price: 150,
-    icon: '⚡',
+    icon: 'P',
     iconVariant: 'primary'
   },
   {
@@ -38,7 +38,7 @@ const marketItems: Item[] = [
     rarity: 'rare',
     description: 'Temporary enhancement',
     price: 450,
-    icon: '⚡',
+    icon: 'P',
     iconVariant: 'primary'
   },
   {
@@ -47,7 +47,7 @@ const marketItems: Item[] = [
     rarity: 'epic',
     description: 'Permanent genetic trait',
     price: 890,
-    icon: '🧬',
+    icon: 'D',
     iconVariant: 'secondary'
   },
   {
@@ -56,7 +56,7 @@ const marketItems: Item[] = [
     rarity: 'legendary',
     description: 'Permanent genetic trait',
     price: 1200,
-    icon: '🧬',
+    icon: 'D',
     iconVariant: 'secondary'
   }
 ]

@@ -32,10 +32,9 @@
      DESIGN SYSTEM: TYPOGRAPHY
      =====================================================================
   */
-  .text-header { @apply text-xs font-black uppercase tracking-[0.3em] text-white; }
-  .text-label { @apply text-[8px] font-black uppercase tracking-[0.2em] text-dark-400; }
-  .text-value { @apply text-[10px] font-bold font-mono text-primary-500; }
-  .text-tiny { @apply text-[7px] font-black uppercase tracking-tighter; }
+  .text-header { @apply text-xs font-black capitalize tracking-[0.1em] text-white; }
+  .text-label { @apply text-[8px] font-black capitalize tracking-[0.1em] text-dark-400; }
+  .text-tiny { @apply text-[7px] font-black capitalize tracking-tight; }
   .text-numeric { @apply font-mono font-bold; }
 }
 
@@ -63,7 +62,7 @@
      =====================================================================
   */
   .btn-dna {
-    @apply px-5 py-2.5 rounded-xl font-black uppercase tracking-widest text-[10px] 
+    @apply px-5 py-2.5 rounded-xl font-black capitalize tracking-widest text-[10px] 
            transition-all duration-200 active:scale-95 disabled:opacity-30 disabled:grayscale;
   }
 

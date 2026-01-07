@@ -1,18 +1,31 @@
 <template>
-  <div class="discovered-chemicals bg-gray-900 rounded-lg p-3">
-    <h3 class="text-sm text-gray-400 mb-2">Discovered chemicals</h3>
-    <div class="flex space-x-2">
-      <div class="chemical-badge bg-blue-500">Ag2#(FcJy)El</div>
-      <div class="chemical-badge bg-teal-500">DnDm[Sn2Ud4]4Ln</div>
-      <div class="chemical-badge bg-gray-700">...</div>
+  <div class="discovered-chemicals panel-glass rounded-2xl p-4">
+    <div class="flex items-center justify-between mb-3">
+      <span class="text-label tracking-widest">Discovered compounds</span>
+      <Badge variant="glass" size="sm" class="text-primary-500">{{ flowerStore.customChemicals.length }}</Badge>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <ChemicalTag 
+        v-for="(saved, sIdx) in flowerStore.customChemicals" 
+        :key="sIdx"
+        :chemical="Chemical.fromNotation(saved.notation)"
+        size="sm"
+        variant="solid"
+      />
+      <div v-if="flowerStore.customChemicals.length === 0" class="text-[9px] text-dark-500 capitalize tracking-widest py-2">
+        No structures recorded
+      </div>
     </div>
   </div>
 </template>
 
-<script>
-export default {
-  name: 'DiscoveredChemicals',
-};
+<script setup>
+import { Chemical } from '../../flower/chemical.js';
+import { useFlowerStore } from '../../store/flowerStore.js';
+import ChemicalTag from '../ui/ChemicalTag.vue';
+import Badge from '../ui/Badge.vue';
+
+const flowerStore = useFlowerStore();
 </script>
 
 <style scoped>

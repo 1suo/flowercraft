@@ -36,7 +36,7 @@ const boostItems: BoostItem[] = [
     rarity: 'common',
     description: 'Speeds up plant development',
     duration: '24 hours',
-    icon: '⚡',
+    icon: 'P',
     starPrice: 150,
     tonPrice: 2.1
   },
@@ -46,7 +46,7 @@ const boostItems: BoostItem[] = [
     rarity: 'rare',
     description: 'Increases mutation probability',
     duration: '12 hours',
-    icon: '⚡',
+    icon: 'P',
     starPrice: 450,
     tonPrice: 6.3
   },
@@ -56,7 +56,7 @@ const boostItems: BoostItem[] = [
     rarity: 'epic',
     description: 'Prevents negative mutations',
     duration: '48 hours',
-    icon: '🛡️',
+    icon: 'B',
     starPrice: 750,
     tonPrice: 10.5
   },
@@ -66,7 +66,7 @@ const boostItems: BoostItem[] = [
     rarity: 'rare',
     description: 'Improves offspring quality',
     duration: '6 hours',
-    icon: '🌟',
+    icon: 'A',
     starPrice: 320,
     tonPrice: 4.8
   }

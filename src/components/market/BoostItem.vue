@@ -22,7 +22,7 @@
       <div class="boost-actions">
         <div class="boost-pricing">
           <div class="price-row">
-            <span class="price-label">⭐</span>
+            <span class="price-label">S</span>
             <span class="price-value">{{ item.starPrice }}</span>
           </div>
         </div>

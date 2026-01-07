@@ -62,7 +62,7 @@ const sizeClasses = computed(() => {
 
 <style scoped>
 .btn {
-  @apply font-mono font-black uppercase tracking-widest rounded-xl transition-all duration-200 inline-flex items-center justify-center ;
+  @apply font-mono font-black capitalize tracking-widest rounded-xl transition-all duration-200 inline-flex items-center justify-center ;
 }
 
 .disabled {

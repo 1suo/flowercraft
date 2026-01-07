@@ -6,8 +6,8 @@
           <label class="swap swap-flip text-4xl sm:text-lg">
             <!-- this hidden checkbox controls the state -->
             <input type="checkbox" />
-            <div class="swap-on">🌼</div>
-            <div class="swap-off">👨</div>
+            <div class="swap-on">F</div>
+            <div class="swap-off">U</div>
           </label>
           $89,400
         </div>

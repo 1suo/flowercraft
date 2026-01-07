@@ -2,7 +2,7 @@
   <Card variant="bordered" padding="sm" class="active-flower-stats">
     <div class="flower-header">
       <div class="flower-info">
-        <h3 class="flower-name">🌱 Luminous Seedling #003</h3>
+        <h3 class="flower-name">Luminous Seedling #003</h3>
         <Badge variant="epic" size="sm">EPIC</Badge>
       </div>
       <div class="mini-actions">

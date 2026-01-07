@@ -1,24 +1,24 @@
 <template>
-  <div class="flex justify-center items-center space-x-2">
-    <button class="gen-button">GARD</button>
-    <button class="gen-button">GEN 1</button>
-    <button class="gen-button active">MINT</button>
-    <button class="gen-button">GEN 3</button>
-    <button class="gen-button">RAND</button>
+  <div class="generation-tabs-container p-1 bg-black/40 rounded-xl border border-white/5 flex gap-1">
+    <button 
+      v-for="tab in ['Garden', 'Gen 1', 'Minted', 'Gen 3', 'Random']" 
+      :key="tab"
+      class="gen-button flex-1 py-2 px-3 rounded-lg text-[9px] font-black capitalize transition-all tracking-wider"
+      :class="activeTab === tab ? 'bg-primary-500 text-dark-950 shadow-glow-green' : 'text-dark-400 hover:text-white/60 hover:bg-white/5'"
+      @click="activeTab = tab"
+    >
+      {{ tab }}
+    </button>
   </div>
 </template>
 
-<script>
-export default {
-  name: 'GenerationTabs',
-};
+<script setup>
+import { ref } from 'vue';
+const activeTab = ref('Minted');
 </script>
 
 <style scoped>
 .gen-button {
-  @apply bg-gray-800 text-white rounded-lg px-4 py-2 text-sm;
-}
-.gen-button.active {
-  @apply bg-purple-600;
+  @apply whitespace-nowrap overflow-hidden text-ellipsis;
 }
 </style>

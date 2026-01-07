@@ -6,11 +6,11 @@
       </IconContainer>
       <div class="flex items-center gap-3">
         <div class="currency-display">
-          <span class="currency-icon">⭐</span>
+          <span class="currency-label font-mono capitalize tracking-tighter">Stars</span>
           <span class="currency-value font-mono">{{ store.stars }}</span>
         </div>
         <div class="currency-display">
-          <span class="currency-label font-mono uppercase tracking-tighter">Ton</span>
+          <span class="currency-label font-mono capitalize tracking-tighter">Ton</span>
           <span class="currency-value font-mono">{{ store.ton }}</span>
         </div>
       </div>

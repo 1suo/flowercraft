@@ -2,7 +2,7 @@
   <div class="dna-market">
     <AppHeader
       title="DNA.MARKET"
-      icon="💎"
+      icon="M"
       icon-variant="secondary"
     />
 

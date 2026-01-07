@@ -1,6 +1,6 @@
 <template>
   <div class="phyto-lab">
-    <AppHeader icon="🔬" />
+    <AppHeader icon="L" />
     <div class="lab-content flex-1 flex flex-col min-h-0 relative">
       <!-- Phylogenetic Tree -->
       <PhylogeneticTree :lineage="lineage" @restore="restoreAncestor" />
@@ -37,7 +37,7 @@
     <div v-if="selectedCell" class="modal-overlay" @click.self="selectedCell = null">
       <div class="modal-content">
         <div class="modal-header">
-          <h2 class="text-xl font-bold uppercase tracking-widest text-primary-500">CELL: {{ selectedCell.id }}</h2>
+          <h2 class="text-xl font-bold capitalize tracking-widest text-primary-500">CELL: {{ selectedCell.id }}</h2>
           <button @click="selectedCell = null" class="close-btn">✕</button>
         </div>
         <CellViewer v-if="selectedCell" :cell="selectedCell" :flower="displayedFlower" />
@@ -185,15 +185,15 @@ const handleCellData = (cellData) => {
   justify-content: center;
   z-index: 1000;
   backdrop-filter: blur(12px);
-  padding: 2rem;
+  padding: 1rem;
 }
 
 .modal-content {
   background: rgba(10, 10, 10, 0.8);
   border-radius: 20px;
-  max-width: 95vw;
-  max-height: 90vh;
-  width: 900px;
+  width: 100%;
+  max-width: 600px;
+  max-height: 85vh;
   overflow: hidden;
   display: flex;
   flex-direction: column;

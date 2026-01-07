@@ -3,7 +3,7 @@
     <!-- Large DNA Thumbnail -->
     <div class="dna-thumbnail flex-shrink-0 w-24 h-24">
       <div class="thumbnail-icon">
-        <span class="dna-icon">🧬</span>
+        <span class="dna-icon"></span>
       </div>
       <div class="rarity-glow" :class="rarityGlowClass" />
     </div>

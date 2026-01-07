@@ -1,10 +1,10 @@
 <template>
   <div class="action-buttons">
-    <Button variant="primary" @click="$emit('breed')">BREED</Button>
-    <Button variant="accent" @click="$emit('mutate')">MUTATE</Button>
-    <Button variant="secondary" @click="$emit('mint')">MINT</Button>
-    <Button variant="secondary" @click="$emit('view-genotype')">DNA</Button>
-    <Button variant="outline" @click="$emit('random')">RANDOM</Button>
+    <Button variant="primary" size="sm" @click="$emit('breed')">Breed</Button>
+    <Button variant="accent" size="sm" @click="$emit('mutate')">Mutate</Button>
+    <Button variant="secondary" size="sm" @click="$emit('mint')">Mint</Button>
+    <Button variant="secondary" size="sm" @click="$emit('view-genotype')">DNA</Button>
+    <Button variant="outline" size="sm" @click="$emit('random')">Random</Button>
   </div>
 </template>
 

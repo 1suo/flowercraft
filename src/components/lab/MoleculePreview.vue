@@ -1,6 +1,6 @@
 <template>
   <div ref="container" class="molecule-preview w-full h-full relative overflow-hidden bg-black/40 rounded-xl">
-    <div v-if="loading" class="absolute inset-0 flex items-center justify-center text-[10px] uppercase font-black text-white/40">
+    <div v-if="loading" class="absolute inset-0 flex items-center justify-center text-[10px] capitalize font-black text-white/40">
       Loading...
     </div>
   </div>

@@ -2,7 +2,7 @@
   <div class="social-hub">
     <AppHeader
       title="SOCIAL.HUB"
-      icon="👥"
+      icon="S"
       icon-variant="accent"
     />
     

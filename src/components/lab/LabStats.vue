@@ -25,7 +25,7 @@
         <span class="stat-value">{{ store.level }}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">⭐</span>
+        <span class="stat-label">S</span>
         <span class="stat-value">{{ store.stars }}</span>
       </div>
       <div class="stat-card">
