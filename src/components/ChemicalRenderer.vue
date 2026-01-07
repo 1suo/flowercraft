@@ -501,10 +501,6 @@ function generateRandomSoup() {
 </script>
 
 <style scoped>
-.custom-scrollbar { @apply custom-scrollbar; }
-.slider-dna { @apply slider-dna; }
-.atom-tag { @apply atom-tag; }
-
 .shadow-glow-purple { box-shadow: 0 0 30px rgba(168, 85, 247, 0.3); }
 .shadow-glow-pink { box-shadow: 0 0 30px rgba(255, 0, 102, 0.3); }
 .drop-shadow-glow-white { filter: drop-shadow(0 0 10px rgba(255,255,255,0.2)); }
