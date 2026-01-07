@@ -1,189 +1,343 @@
 <template>
-  <div class="relative w-full h-full overflow-hidden">
-    <div
-      class="absolute top-4 left-4 flex flex-col gap-2 z-10 pointer-events-auto"
-    >
-      <div class="flex flex-wrap gap-2 items-center">
-        <button class="btn btn-xs" @click="generateChemical">+1</button>
-        <button class="btn btn-xs" @click="addTenChemicals">+10</button>
-        <button class="btn btn-xs" @click="reactAllCompatible">React</button>
-        <!-- <button class="btn btn-xs" @click="updateWorker">Sim</button> -->
-        <button class="btn btn-xs" @click="toggleLabels">
-          Labels:
-          {{
-            showLabels === 0 ? "Off" : showLabels === 1 ? "Molecule" : "Atoms"
-          }}
-        </button>
-        <button class="btn btn-xs" @click="cleanEverything">Clean</button>
-        <button class="btn btn-xs" @click="displayContextInsights">
-          Analyze
-        </button>
-        <div class="text-xs">{{ displayContextInsights() }}</div>
+  <div class="chemical-designer flex h-full overflow-hidden bg-void relative">
+    <!-- Left Sidebar: Chemical Context -->
+    <div class="w-72 border-r border-glass-border flex flex-col bg-black/40 backdrop-blur-md z-20 overflow-hidden shadow-2xl">
+      <div class="p-4 border-b border-glass-border bg-white/5 flex justify-between items-center shrink-0">
+        <h3 class="text-xs font-black text-gray-400 uppercase tracking-widest">Chemical Context</h3>
+        <Badge variant="glass" size="sm">{{ chemicals.length }} Types</Badge>
       </div>
-      <div class="flex flex-col gap-1">
-        <div class="flex items-center gap-2">
-          <label class="label">Temp (K): {{ env.temperature }}</label>
-          <input
-            type="range"
-            v-model.number="env.temperature"
-            min="200"
-            max="500"
-            step="10"
-            class="slider w-32"
-          />
+
+      <!-- Context Stats Summary -->
+      <div class="p-4 border-b border-glass-border bg-white/5 space-y-3 shrink-0">
+        <div class="grid grid-cols-2 gap-2">
+          <div class="stat-box">
+            <span class="stat-label">TOTAL MASS</span>
+            <span class="stat-value text-primary-500">{{ contextStats.totalMass }}</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">AVG STABILITY</span>
+            <span class="stat-value text-purple-400">{{ (contextStats.avgStability * 100).toFixed(0) }}%</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">POLARITY</span>
+            <span class="stat-value text-blue-400">{{ contextStats.avgPolarity.toFixed(2) }}</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">REACTIVITY</span>
+            <span class="stat-value text-red-400">{{ contextStats.avgReactivity.toFixed(2) }}</span>
+          </div>
         </div>
-        <div class="flex items-center gap-2">
-          <!-- <label class="label">Light (%): {{ env.light }}</label> -->
-          <!-- <input -->
-          <!--   type="range" -->
-          <!--   v-model.number="env.light" -->
-          <!--   min="0" -->
-          <!--   max="100" -->
-          <!--   step="5" -->
-          <!--   class="slider w-32" -->
-          <!-- /> -->
+      </div>
+
+      <!-- Molecule List -->
+      <div class="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-2">
+        <div 
+          v-for="(chem, idx) in chemicals" 
+          :key="idx"
+          class="molecule-card group p-3 rounded-2xl bg-white/5 border border-white/5 hover:border-primary-500/30 transition-all duration-300 relative"
+          :class="{ 'active': selectedChemIdx === idx }"
+          @click="selectedChemIdx = idx"
+        >
+          <div class="flex justify-between items-start mb-2">
+            <div class="flex flex-col">
+              <span class="text-[10px] font-black text-primary-500 uppercase leading-none mb-1">{{ chem.deriveMolecularProperties().notation0 }}</span>
+              <span class="text-[8px] text-gray-500 font-mono">{{ chem.id }}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+               <span class="text-[10px] font-black text-white">x{{ Math.round(moleculeAmounts[idx] || 1) }}</span>
+               <button @click.stop="removeChemical(idx)" class="opacity-0 group-hover:opacity-100 text-red-500 hover:text-red-400 transition-opacity">
+                 <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                 </svg>
+               </button>
+            </div>
+          </div>
+          
+          <!-- Mini Stats Sparkline-like -->
+          <div class="flex gap-1 h-1 rounded-full overflow-hidden bg-black/40">
+            <div class="h-full bg-primary-500" :style="{ width: (chem.deriveMolecularProperties().stability * 100) + '%' }"></div>
+            <div class="h-full bg-red-500" :style="{ width: (chem.deriveMolecularProperties().reactivity * 100) + '%' }"></div>
+          </div>
         </div>
-        <!-- <div class="text-xs max-h-40 overflow-auto"> {{ chemicalContext }}</div> -->
+        <div v-if="chemicals.length === 0" class="text-center py-10 text-[10px] text-gray-600 italic">
+          No chemicals in context
+        </div>
       </div>
     </div>
-    <div
-      v-if="reactionPanel"
-      class="absolute bottom-4 left-4 bg-dark-900 p-3 rounded-lg text-white text-xs w-80 z-10 pointer-events-auto"
-    >
-      <p class="text-sm">
-        Reaction:
-        {{
-          reactionDetails.chem2 === "self"
-            ? `Mol ${reactionDetails.chem1} (decay)`
-            : `Mol ${reactionDetails.chem1} + Mol ${reactionDetails.chem2}`
-        }}
-        → Mol {{ reactionDetails.mainProductId }} ({{
-          reactionDetails.mainProductAtoms
-        }}
-        atoms)
-      </p>
-      <p>
-        Byproducts:
-        {{
-          reactionDetails.byproducts.length
-            ? reactionDetails.byproducts
-                .map((bp) => `Mol ${bp.id} (${bp.atoms} atoms)`)
-                .join(", ")
-            : "None"
-        }}
-      </p>
-      <p>
-        Bonds: +{{ reactionDetails.bondsFormed }} / -{{
-          reactionDetails.bondsBroken
-        }}
-        | Energy: {{ reactionDetails.energy.toFixed(3) }}
-      </p>
-      <button class="btn btn-xs mt-2" @click="reactionPanel = false">
-        Dismiss
-      </button>
+
+    <!-- Central Viewport -->
+    <div class="flex-1 relative flex flex-col overflow-hidden">
+      <!-- Top Bar: Simulation Controls -->
+      <div class="absolute top-4 left-1/2 -translate-x-1/2 flex items-center gap-3 z-30 pointer-events-auto bg-black/60 backdrop-blur-xl px-6 py-3 rounded-[2rem] border border-white/10 shadow-glass">
+        <div class="flex items-center gap-2 border-r border-white/10 pr-4 mr-1">
+          <span class="text-[10px] font-black text-gray-500 uppercase tracking-widest">Temp</span>
+          <input type="range" v-model.number="env.temperature" min="200" max="500" step="10" class="slider w-24 h-1" />
+          <span class="text-[10px] font-bold text-primary-500 w-8">{{ env.temperature }}K</span>
+        </div>
+        
+        <div class="flex gap-2">
+          <Button variant="primary" size="sm" @click="reactAllCompatible">
+            <span class="mr-1">⚡</span> React
+          </Button>
+          <Button variant="outline" size="sm" @click="cleanEverything">
+            Clean
+          </Button>
+          <Button variant="glass" size="sm" @click="toggleLabels">
+            {{ showLabels === 0 ? "Labels Off" : showLabels === 1 ? "Molecules" : "Atoms" }}
+          </Button>
+        </div>
+      </div>
+
+      <!-- Live 3D Canvas -->
+      <div ref="container" class="absolute inset-0 w-full h-full overflow-hidden cursor-crosshair"></div>
+
+      <!-- Analysis Insights Overlay -->
+      <div v-if="insights.length > 0" class="absolute bottom-6 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 pointer-events-none">
+        <div class="flex flex-wrap justify-center gap-2">
+          <TransitionGroup name="list">
+            <Badge v-for="(insight, idx) in insights.slice(0, 3)" :key="idx" variant="glass" class="pointer-events-auto shadow-lg animate-in slide-in-from-bottom duration-500">
+              {{ insight.message }}
+            </Badge>
+          </TransitionGroup>
+        </div>
+      </div>
     </div>
-    <div
-      ref="container"
-      class="absolute inset-0 w-full h-full overflow-hidden"
-    ></div>
+
+    <!-- Right Sidebar: Designer -->
+    <div class="w-80 border-l border-glass-border flex flex-col bg-black/40 backdrop-blur-md z-20 overflow-hidden shadow-2xl">
+      <div class="p-4 border-b border-glass-border bg-white/5 shrink-0">
+        <h3 class="text-xs font-black text-gray-400 uppercase tracking-widest">Molecule Factory</h3>
+      </div>
+
+      <div class="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-6">
+        <!-- Add Preset / Random -->
+        <div class="space-y-3">
+          <span class="text-[10px] font-black text-gray-500 uppercase tracking-widest">Quick Actions</span>
+          <div class="grid grid-cols-2 gap-2">
+            <Button variant="glass" size="sm" @click="generateChemical">+Random</Button>
+            <Button variant="glass" size="sm" @click="addTenChemicals">+10 Mix</Button>
+          </div>
+        </div>
+
+        <!-- Add Exact Atom -->
+        <div class="space-y-4 pt-4 border-t border-white/5">
+          <span class="text-[10px] font-black text-gray-500 uppercase tracking-widest">Design Exact Atom</span>
+          
+          <div class="space-y-3 bg-white/5 p-4 rounded-2xl border border-white/5">
+            <div class="space-y-1.5">
+              <div class="flex justify-between">
+                <span class="text-[9px] text-gray-400 uppercase">Valence (1-4)</span>
+                <span class="text-[9px] text-primary-500">{{ newAtom.valence }}</span>
+              </div>
+              <input type="range" v-model.number="newAtom.valence" min="1" max="4" step="1" class="slider w-full h-1" />
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex justify-between">
+                <span class="text-[9px] text-gray-400 uppercase">Electronegativity</span>
+                <span class="text-[9px] text-primary-500">{{ (newAtom.en / 15 * 3.5).toFixed(2) }}</span>
+              </div>
+              <input type="range" v-model.number="newAtom.en" min="0" max="15" step="1" class="slider w-full h-1" />
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="flex justify-between">
+                <span class="text-[9px] text-gray-400 uppercase">Atomic Radius</span>
+                <span class="text-[9px] text-primary-500">{{ (1.0 + newAtom.radius * 0.5).toFixed(2) }}</span>
+              </div>
+              <input type="range" v-model.number="newAtom.radius" min="0" max="3" step="1" class="slider w-full h-1" />
+            </div>
+
+            <Button variant="accent" size="sm" className="w-full mt-2" @click="addExactAtom">
+              Inject Atom
+            </Button>
+          </div>
+        </div>
+
+        <!-- Add by Notation -->
+        <div class="space-y-3 pt-4 border-t border-white/5">
+          <span class="text-[10px] font-black text-gray-500 uppercase tracking-widest">Topological Injection</span>
+          <div class="flex flex-col gap-2">
+            <input 
+              v-model="notationInput" 
+              placeholder="e.g. AdAd[1]Ad[1]" 
+              class="bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-[10px] font-mono text-white focus:border-primary-500 outline-none transition-colors"
+            />
+            <Button variant="secondary" size="sm" @click="addByNotation">Build from Notation</Button>
+          </div>
+        </div>
+
+        <!-- Selected Chemical Inspector -->
+        <Transition name="fade">
+          <div v-if="selectedChem" class="space-y-3 pt-6 border-t border-white/10">
+            <div class="flex items-center gap-2">
+              <div class="w-2 h-2 rounded-full bg-primary-500 animate-pulse"></div>
+              <span class="text-[10px] font-black text-white uppercase tracking-widest italic">Live Inspector</span>
+            </div>
+            
+            <div class="bg-primary-500/5 border border-primary-500/20 p-4 rounded-3xl space-y-4 backdrop-blur-xl">
+              <div class="flex justify-between items-center">
+                <h4 class="text-xs font-black text-white uppercase tracking-tight">{{ selectedChem.deriveMolecularProperties().notation0 }}</h4>
+                <Badge variant="common" size="sm">{{ selectedChem.nodes.length }} Atoms</Badge>
+              </div>
+
+              <div class="space-y-3">
+                <div v-for="(val, label) in inspectorProps" :key="label" class="space-y-1">
+                  <div class="flex justify-between text-[8px] uppercase font-black">
+                    <span class="text-gray-500">{{ label }}</span>
+                    <span class="text-primary-400">{{ val.toFixed ? val.toFixed(2) : val }}</span>
+                  </div>
+                  <div class="h-1 bg-white/5 rounded-full overflow-hidden">
+                    <div class="h-full bg-primary-500/40" :style="{ width: (Math.min(1, val) * 100) + '%' }"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </Transition>
+      </div>
+    </div>
+
+    <!-- Reaction Details Toast -->
+    <Transition name="slide-up">
+      <div 
+        v-if="reactionPanel" 
+        class="fixed bottom-24 right-8 w-80 bg-glass-bg border border-glass-border backdrop-blur-glass p-4 rounded-[2rem] shadow-2xl z-50 pointer-events-auto"
+      >
+        <div class="flex justify-between items-center mb-2">
+          <span class="text-[10px] font-black text-orange-500 uppercase tracking-widest animate-pulse">Transformation Complete</span>
+          <button @click="reactionPanel = false" class="text-gray-500 hover:text-white transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <div class="space-y-2">
+          <p class="text-xs text-white leading-tight">
+            {{ reactionDetails.type }}: 
+            <span class="text-primary-500 font-bold">Mol {{ reactionDetails.chem1 }}</span> 
+            <span v-if="reactionDetails.chem2 !== 'self'"> + </span>
+            <span v-if="reactionDetails.chem2 !== 'self'" class="text-primary-500 font-bold">Mol {{ reactionDetails.chem2 }}</span>
+          </p>
+          <div class="grid grid-cols-2 gap-2 mt-3 pt-2 border-t border-white/5">
+            <div class="text-[8px] flex flex-col uppercase">
+              <span class="text-gray-500">Stability Δ</span>
+              <span :class="reactionDetails.stabilityDelta >= 0 ? 'text-primary-500' : 'text-red-500'">
+                {{ reactionDetails.stabilityDelta >= 0 ? '+' : '' }}{{ reactionDetails.stabilityDelta }}
+              </span>
+            </div>
+            <div class="text-[8px] flex flex-col uppercase text-right">
+              <span class="text-gray-500">Energy Δ</span>
+              <span class="text-orange-400">{{ reactionDetails.energyDelta }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Transition>
   </div>
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, ref, computed } from "vue";
+import { onMounted, onUnmounted, ref, computed, reactive, watch } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
   CSS2DRenderer,
   CSS2DObject,
 } from "three/addons/renderers/CSS2DRenderer.js";
-import { Chemical } from "../flower/chemical.js";
+import { Chemical, ACTIVE_SCHEME } from "../flower/chemical.js";
+import { Button, Card, Badge } from "./ui";
 
 const container = ref(null);
 let scene, camera, renderer, labelRenderer, controls;
 const worker = ref(null);
 let atomIndex = new Map();
 const chemicals = ref([]);
-const chemicalContext = ref({});
+const moleculeAmounts = ref({}); // Index -> amount
+const selectedChemIdx = ref(null);
 
-const getCellChemicalContext = (() => {
-  const context = {
-    totalMolecules: chemicals.value.length,
-    totalReactiveMolecules: 0,
-    moleculeTypes: new Map(), // type => count
-    maxEnergyMolecule: null,
-    minEnergyMolecule: null,
-    averagePolarity: 0,
-    totalCharge: 0,
-    molecules: [],
-  };
-
-  let polaritySum = 0;
-
-  for (const chem of chemicals.value) {
-    // Collect molecule-level properties
-    const props = {
-      id: chem.id,
-      formula: chem.getFormula(),       // your notation function
-      mass: chem.getMass(),             // molecular mass
-      polarity: chem.getPolarity(),     // polarity/electron distribution
-      energy: chem.getTotalBondEnergy(),// sum of bond energies
-      reactiveSites: chem.getReactiveSiteCount(),
-      charge: chem.getNetCharge(),
-    };
-
-    // Track max/min energy molecules
-    if (!context.maxEnergyMolecule || props.energy > context.maxEnergyMolecule.energy)
-      context.maxEnergyMolecule = props;
-    if (!context.minEnergyMolecule || props.energy < context.minEnergyMolecule.energy)
-      context.minEnergyMolecule = props;
-
-    // Track types count
-    const type = chem.type || 'unknown';
-    context.moleculeTypes.set(type, (context.moleculeTypes.get(type) || 0) + 1);
-
-    // Track reactive molecules
-    if (props.reactiveSites > 0) context.totalReactiveMolecules++;
-
-    polaritySum += props.polarity;
-    context.totalCharge += props.charge;
-    context.molecules.push(props);
-  }
-
-  context.averagePolarity = polaritySum / chemicals.value.length;
-
-  chemicalContext.value = context;
-})
-
-let groups = [];
-const reactionPanel = ref(false);
-const reactionDetails = ref({
-  chem1: null,
-  chem2: null,
-  mainProductId: null,
-  mainProductAtoms: 0,
-  byproducts: [],
-  bondsFormed: 0,
-  bondsBroken: 0,
-  energy: 0,
+const notationInput = ref("");
+const newAtom = reactive({
+  valence: 4,
+  en: 8,
+  radius: 1
 });
-const env = ref({ temperature: 298, light: 50 });
+
+const env = ref({ temperature: 298 });
 const showLabels = ref(2); // 0: off, 1: molecular, 2: atomic
 let simulationTimeout = null;
 
+const contextStats = computed(() => {
+  let totalMass = 0;
+  let totalStability = 0;
+  let totalReactivity = 0;
+  let totalPolarity = 0;
+  
+  chemicals.value.forEach((c, idx) => {
+    const p = c.deriveMolecularProperties();
+    const w = moleculeAmounts.value[idx] || 1;
+    totalMass += p.size * w;
+    totalStability += p.stability * w;
+    totalReactivity += p.reactivity * w;
+    totalPolarity += p.polarity * w;
+  });
+
+  const count = Math.max(1, chemicals.value.length);
+  const totalItems = Math.max(1, Object.values(moleculeAmounts.value).reduce((a, b) => a + b, 0));
+
+  return {
+    totalMass,
+    avgStability: totalStability / totalItems,
+    avgReactivity: totalReactivity / totalItems,
+    avgPolarity: totalPolarity / totalItems
+  };
+});
+
+const selectedChem = computed(() => {
+  if (selectedChemIdx.value !== null) return chemicals.value[selectedChemIdx.value];
+  return null;
+});
+
+const inspectorProps = computed(() => {
+  if (!selectedChem.value) return {};
+  const p = selectedChem.value.deriveMolecularProperties();
+  return {
+    'Stability': p.stability,
+    'Reactivity': p.reactivity,
+    'Polarity': p.polarity,
+    'Energy': p.energyDensity,
+    'Viscosity': p.viscosity || 0,
+    'Stiffness': p.stiffness || 0
+  };
+});
+
+const insights = ref([]);
+const reactionPanel = ref(false);
+const reactionDetails = ref({
+  type: "",
+  chem1: null,
+  chem2: null,
+  stabilityDelta: 0,
+  energyDelta: 0
+});
+
 onMounted(async () => {
   scene = new THREE.Scene();
+  scene.background = null;
   camera = new THREE.PerspectiveCamera(
     75,
     container.value.clientWidth / container.value.clientHeight,
     0.1,
     10000,
   );
-  camera.position.z = 30;
-  renderer = new THREE.WebGLRenderer({ antialias: true });
+  camera.position.z = 50;
+  
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setClearColor(0x000000, 0);
   renderer.setSize(container.value.clientWidth, container.value.clientHeight);
   renderer.domElement.style.display = "block";
   container.value.appendChild(renderer.domElement);
+  
   labelRenderer = new CSS2DRenderer();
   labelRenderer.setSize(
     container.value.clientWidth,
@@ -193,7 +347,11 @@ onMounted(async () => {
   labelRenderer.domElement.style.top = "0px";
   labelRenderer.domElement.style.pointerEvents = "none";
   container.value.appendChild(labelRenderer.domElement);
+  
   controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.05;
+
   worker.value = new Worker(
     new URL("../flower/simworker.js", import.meta.url),
     { type: "module" },
@@ -211,14 +369,8 @@ onMounted(async () => {
         }
       }
       for (let i = 0; i < chemicals.value.length; i++) {
-        if (chemicals.value[i] instanceof Chemical) {
-          updateChemicalMesh(groups[i], chemicals.value[i]);
-        }
+        updateChemicalMesh(groups[i], chemicals.value[i]);
       }
-      clearTimeout(simulationTimeout);
-      simulationTimeout = setTimeout(() => {
-        worker.value.postMessage({ type: "stop" });
-      }, 10000);
     }
   };
   animate();
@@ -248,500 +400,54 @@ function onResize() {
   if (labelRenderer) labelRenderer.setSize(w, h);
 }
 
+let groups = [];
+
 function rebuildAtomIndex() {
   atomIndex.clear();
   for (const chem of chemicals.value) {
-    if (chem instanceof Chemical && chem.nodes.length >= 1) {
-      for (const n of chem.nodes) {
-        if (n && n.atomId !== undefined) {
-          atomIndex.set(n.atomId, n);
-        }
+    for (const n of chem.nodes) {
+      if (n && n.atomId !== undefined) {
+        atomIndex.set(n.atomId, n);
       }
     }
   }
 }
 
-// CONTEXT ANALYSIS FUNCTIONS
-
-function analyzeChemicalContext() {
-    const chems = chemicals.value; // array of Chemical instances
-    console.log("chems", chems);
-    if (!chems || chems.length === 0) {
-      return { error: 'No chemicals in context' };
-    }
-
-    // Compute all molecular properties
-    const props = Array.from(chems).map(c => c.deriveMolecularProperties());
-
-    // === DIVERSITY METRICS === [web:31]
-    const notations = props.map(p => p.notation);
-    const uniqueNotations = new Set(notations);
-    const diversity = uniqueNotations.size / chems.length;
-
-    const motifSignatures = new Set();
-    props.forEach(p => {
-      p.motifs?.forEach(m => motifSignatures.add(m.signature));
-    });
-    const motifDiversity = motifSignatures.size / Math.max(1, props.reduce((s, p) => s + (p.motifs?.length || 0), 0));
-
-    // === DISTRIBUTION ANALYSIS ===
-    const distributions = {
-      size: _analyze(props.map(p => p.size)),
-      cycleRank: _analyze(props.map(p => p.cycleRank)),
-      branchRatio: _analyze(props.map(p => p.branchRatio)),
-      avgElectronegativity: _analyze(props.map(p => p.avgElectronegativity)),
-      avgStrain: _analyze(props.map(p => p.avgStrain)),
-      stability: _analyze(props.map(p => p.stability)),
-      reactivity: _analyze(props.map(p => p.reactivity)),
-      bindingCapacity: _analyze(props.map(p => p.bindingCapacity)),
-      diffusibility: _analyze(props.map(p => p.diffusibility)),
-      signalStrength: _analyze(props.map(p => p.signalStrength)),
-      structuralComplexity: _analyze(props.map(p => p.structuralComplexity)),
-
-    // === NEW PROPERTIES ===
-    pHAnalogue: _analyze(props.map(p => p.pHAnalogue || 0)),
-    viscosity: _analyze(props.map(p => p.viscosity || 0)),
-    fluidity: _analyze(props.map(p => p.fluidity || 0)),
-    permeability: _analyze(props.map(p => p.permeability || 0)),
-    polarSolubility: _analyze(props.map(p => p.polarSolubility || 0)),
-    nonpolarSolubility: _analyze(props.map(p => p.nonpolarSolubility || 0)),
-    surfaceTension: _analyze(props.map(p => p.surfaceTension || 0)),
-    boilingPointAnalogue: _analyze(props.map(p => p.boilingPointAnalogue || 0)),
-    flexibility: _analyze(props.map(p => p.flexibility || 0)),
-    chargeSeparation: _analyze(props.map(p => p.chargeSeparation || 0)),
-    aggregationTendency: _analyze(props.map(p => p.aggregationTendency || 0)),
-    catalyticPotential: _analyze(props.map(p => p.catalyticPotential || 0))
-    };
-
-    // === CONNECTIVITY PATTERNS ===
-    const connectivityCounts = { linear: 0, branched: 0, cyclic: 0, none: 0 };
-    props.forEach(p => connectivityCounts[p.connectivity]++);
-    const dominantConnectivity = Object.entries(connectivityCounts)
-      .reduce((max, [k, v]) => v > max.v ? { k, v } : max, { k: 'none', v: 0 });
-
-    // === EMERGENT CLUSTERING [web:24][web:25] ===
-    const clusters = _detectClusters(props);
-
-    // === INFORMATION ENTROPY [web:25] ===
-    const sizeEntropy = _entropy(props.map(p => Math.floor(p.size / 3))); // binned
-    const reactivityEntropy = _entropy(props.map(p => Math.floor(p.reactivity * 10)));
-    const totalEntropy = (sizeEntropy + reactivityEntropy) / 2;
-
-    // === FUNCTIONAL POTENTIAL ===
-    const cellularPotential = {
-      avgSignaling: distributions.signalStrength.mean,
-      diffusionRange: distributions.diffusibility.mean,
-      reactivePool: props.filter(p => p.reactivity > 0.6).length / chems.length,
-      stablePool: props.filter(p => p.stability > 0.7).length / chems.length,
-      complexPool: props.filter(p => p.structuralComplexity > 0.5).length / chems.length
-    };
-
-    // === KEY INSIGHTS ===
-    const insights = [];
-
-    // Diversity insight
-    if (diversity < 0.3) {
-      insights.push({
-        type: 'convergence',
-        message: `Low diversity (${(diversity * 100).toFixed(1)}%): population converging to similar structures`,
-        severity: 'high'
-      });
-    } else if (diversity > 0.7) {
-      insights.push({
-        type: 'exploration',
-        message: `High diversity (${(diversity * 100).toFixed(1)}%): wide structural exploration`,
-        severity: 'medium'
-      });
-    }
-
-    // Connectivity dominance
-    if (dominantConnectivity.v / chems.length > 0.6) {
-      insights.push({
-        type: 'topology',
-        message: `Dominant topology: ${dominantConnectivity.k} (${(dominantConnectivity.v / chems.length * 100).toFixed(1)}%)`,
-        severity: 'medium'
-      });
-    }
-
-    // Reactivity spike
-    if (distributions.reactivity.std > 0.25) {
-      insights.push({
-        type: 'reactivity',
-        message: `High reactivity variance (σ=${distributions.reactivity.std.toFixed(3)}): mixed reactive/stable regime`,
-        severity: 'high'
-      });
-    }
-
-    // Structural complexity emergence
-    if (distributions.structuralComplexity.mean > 0.4) {
-      insights.push({
-        type: 'complexity',
-        message: `Elevated structural complexity (μ=${distributions.structuralComplexity.mean.toFixed(3)}): emergent organization`,
-        severity: 'high'
-      });
-    }
-
-    // Cluster formation [web:24]
-    if (clusters.count > 1 && clusters.largestRatio < 0.8) {
-      insights.push({
-        type: 'clustering',
-        message: `${clusters.count} distinct clusters detected: population segregation`,
-        severity: 'high'
-      });
-    }
-
-    // Binding saturation
-    if (distributions.bindingCapacity.mean < 0.1) {
-      insights.push({
-        type: 'saturation',
-        message: `Low binding capacity (μ=${distributions.bindingCapacity.mean.toFixed(3)}): near saturation`,
-        severity: 'medium'
-      });
-    }
-
-    // Signaling capacity
-    if (cellularPotential.avgSignaling > 0.5) {
-      insights.push({
-        type: 'signaling',
-        message: `High signaling potential (${cellularPotential.avgSignaling.toFixed(3)}): gradient formation likely`,
-        severity: 'medium'
-      });
-    }
-
-    // Entropy insight [web:25]
-    if (totalEntropy < 0.5) {
-      insights.push({
-        type: 'order',
-        message: `Low entropy (${totalEntropy.toFixed(3)}): system showing ordered behavior`,
-        severity: 'medium'
-      });
-    } else if (totalEntropy > 1.5) {
-      insights.push({
-        type: 'disorder',
-        message: `High entropy (${totalEntropy.toFixed(3)}): chaotic regime`,
-        severity: 'high'
-      });
-    }
-
-  // pH regime
-  const avgPH = distributions.pHAnalogue.mean;
-  if (avgPH < 0.4) {
-    insights.push({
-      type: 'acidity',
-      message: `Acidic regime (pH≈${avgPH.toFixed(2)}): high proton donor capacity`,
-      severity: 'high'
-    });
-  } else if (avgPH > 0.6) {
-    insights.push({
-      type: 'basicity',
-      message: `Basic regime (pH≈${avgPH.toFixed(2)}): high proton acceptor capacity`,
-      severity: 'high'
-    });
-  }
-
-  // Viscosity
-  if (distributions.viscosity.mean > 0.6) {
-    insights.push({
-      type: 'viscosity',
-      message: `High viscosity (μ=${distributions.viscosity.mean.toFixed(3)}): slow flow, strong intermolecular forces`,
-      severity: 'medium'
-    });
-  } else if (distributions.fluidity.mean > 0.7) {
-    insights.push({
-      type: 'fluidity',
-      message: `High fluidity (${distributions.fluidity.mean.toFixed(3)}): fast diffusion, weak interactions`,
-      severity: 'medium'
-    });
-  }
-
-  // Solubility split
-  const polarityDiff = Math.abs(distributions.polarSolubility.mean - distributions.nonpolarSolubility.mean);
-  if (polarityDiff > 0.4) {
-    const dominant = distributions.polarSolubility.mean > 0.5 ? 'polar' : 'non-polar';
-    insights.push({
-      type: 'solubility',
-      message: `${dominant} dominant (Δ=${polarityDiff.toFixed(2)}): phase separation likely`,
-      severity: 'high'
-    });
-  }
-
-  // Aggregation
-  if (distributions.aggregationTendency.mean > 0.5) {
-    insights.push({
-      type: 'aggregation',
-      message: `High aggregation tendency (${distributions.aggregationTendency.mean.toFixed(3)}): micelle/cluster formation`,
-      severity: 'high'
-    });
-  }
-
-  // Catalytic environment
-  if (distributions.catalyticPotential.mean > 0.3) {
-    insights.push({
-      type: 'catalysis',
-      message: `Elevated catalytic potential (${distributions.catalyticPotential.mean.toFixed(3)}): reactive centers present`,
-      severity: 'medium'
-    });
-  }
-
-  // Permeability barrier
-  if (distributions.permeability.mean < 0.2) {
-    insights.push({
-      type: 'barrier',
-      message: `Low permeability (${distributions.permeability.mean.toFixed(3)}): membrane transport limited`,
-      severity: 'medium'
-    });
-  }
-
-  // Charge separation (dipole moments)
-  if (distributions.chargeSeparation.mean > 0.4) {
-    insights.push({
-      type: 'electrostatic',
-      message: `High charge separation (${distributions.chargeSeparation.mean.toFixed(3)}): strong dipole interactions`,
-      severity: 'medium'
-    });
-  }
-
-  // Flexibility
-  if (distributions.flexibility.mean > 0.6) {
-    insights.push({
-      type: 'flexibility',
-      message: `Flexible structures (${distributions.flexibility.mean.toFixed(3)}): conformational dynamics active`,
-      severity: 'low'
-    });
-  } else if (distributions.flexibility.mean < 0.3) {
-    insights.push({
-      type: 'rigidity',
-      message: `Rigid structures (${distributions.flexibility.mean.toFixed(3)}): constrained geometry`,
-      severity: 'low'
-    });
-  }
-
-
-
-    return {
-
-      summary: {
-        totalChemicals: chems.length,
-        uniqueStructures: uniqueNotations.size,
-        diversity: +diversity.toFixed(3),
-        motifDiversity: +motifDiversity.toFixed(3),
-        entropy: +totalEntropy.toFixed(3)
+function updateSimulation() {
+  if (worker.value) {
+    const g = buildGlobalGraph();
+    worker.value.postMessage({
+      type: "update",
+      data: {
+        nodes: g.nodes,
+        links: g.links,
       },
-      distributions,
-      connectivity: connectivityCounts,
-      clusters,
-      cellularPotential,
-      insights: insights.sort((a, b) => {
-        const severity = { high: 3, medium: 2, low: 1 };
-        return (severity[b.severity] || 0) - (severity[a.severity] || 0);
-      })
-    };
-  };
-
-function _analyze(values) {
-    const n = values.length;
-    if (n === 0) return { mean: 0, std: 0, min: 0, max: 0, median: 0 };
-
-    const mean = values.reduce((s, v) => s + v, 0) / n;
-    const variance = values.reduce((s, v) => s + (v - mean) ** 2, 0) / n;
-    const std = Math.sqrt(variance);
-
-    const sorted = [...values].sort((a, b) => a - b);
-    const median = n % 2 === 0
-      ? (sorted[n / 2 - 1] + sorted[n / 2]) / 2
-      : sorted[Math.floor(n / 2)];
-
-    return {
-      mean: +mean.toFixed(3),
-      std: +std.toFixed(3),
-      min: +sorted[0].toFixed(3),
-      max: +sorted[n - 1].toFixed(3),
-      median: +median.toFixed(3)
-    };
-  };
-
-function  _entropy(values) {
-    // Shannon entropy H = -Σ p(x) log2(p(x)) [web:25]
-    const freq = {};
-    values.forEach(v => freq[v] = (freq[v] || 0) + 1);
-
-    const n = values.length;
-    let H = 0;
-    for (const count of Object.values(freq)) {
-      const p = count / n;
-      if (p > 0) H -= p * Math.log2(p);
-    }
-    return H;
-  };
-
-function  _detectClusters(props) {
-    // Simple k-means clustering on (size, reactivity, complexity) [web:24]
-    const points = props.map(p => [
-      p.size / 20, // normalize
-      p.reactivity,
-      p.structuralComplexity
-    ]);
-
-    const k = Math.min(4, Math.floor(props.length / 5)); // dynamic k
-    if (k < 2) return { count: 1, largestRatio: 1, sizes: [props.length] };
-
-    const clusters = _kmeans(points, k, 20);
-    const sizes = new Array(k).fill(0);
-    clusters.forEach(c => sizes[c]++);
-
-    const largest = Math.max(...sizes);
-
-    return {
-      count: sizes.filter(s => s > 0).length,
-      largestRatio: largest / props.length,
-      sizes: sizes.filter(s => s > 0)
-    };
-  };
-
-function  _kmeans(points, k, maxIter) {
-    const n = points.length;
-    const dim = points[0].length;
-
-    // Initialize centroids randomly
-    let centroids = [];
-    const used = new Set();
-    while (centroids.length < k) {
-      const idx = Math.floor(Math.random() * n);
-      if (!used.has(idx)) {
-        used.add(idx);
-        centroids.push([...points[idx]]);
-      }
-    }
-
-    let assignments = new Array(n).fill(0);
-
-    for (let iter = 0; iter < maxIter; iter++) {
-      // Assign to nearest centroid
-      for (let i = 0; i < n; i++) {
-        let minDist = Infinity;
-        let bestCluster = 0;
-
-        for (let c = 0; c < k; c++) {
-          const dist = _euclidean(points[i], centroids[c]);
-          if (dist < minDist) {
-            minDist = dist;
-            bestCluster = c;
-          }
-        }
-        assignments[i] = bestCluster;
-      }
-
-      // Update centroids
-      const newCentroids = Array(k).fill(0).map(() => new Array(dim).fill(0));
-      const counts = new Array(k).fill(0);
-
-      for (let i = 0; i < n; i++) {
-        const c = assignments[i];
-        for (let d = 0; d < dim; d++) {
-          newCentroids[c][d] += points[i][d];
-        }
-        counts[c]++;
-      }
-
-      for (let c = 0; c < k; c++) {
-        if (counts[c] > 0) {
-          for (let d = 0; d < dim; d++) {
-            newCentroids[c][d] /= counts[c];
-          }
-        }
-      }
-
-      centroids = newCentroids;
-    }
-
-    return assignments;
-  };
-
-function  _euclidean(a, b) {
-    return Math.sqrt(a.reduce((s, v, i) => s + (v - b[i]) ** 2, 0));
-  };
-
-function  displayContextInsights() {
-    const analysis = analyzeChemicalContext();
-
-    if (analysis.error) {
-      console.log(analysis.error);
-      return;
-    }
-
-    console.log('=== CHEMICAL CONTEXT ANALYSIS ===');
-    console.log(`Total: ${analysis.summary.totalChemicals}`);
-    console.log(`Unique: ${analysis.summary.uniqueStructures}`);
-    console.log(`Diversity: ${analysis.summary.diversity}`);
-    console.log(`Motif Diversity: ${analysis.summary.motifDiversity}`);
-    console.log(`Entropy: ${analysis.summary.entropy}`);
-    console.log('');
-
-    console.log('=== DISTRIBUTIONS ===');
-    for (const [prop, stats] of Object.entries(analysis.distributions)) {
-      console.log(`${prop}: μ=${stats.mean} σ=${stats.std} [${stats.min}, ${stats.max}]`);
-    }
-    console.log('');
-
-    console.log('=== CONNECTIVITY ===');
-    for (const [type, count] of Object.entries(analysis.connectivity)) {
-      console.log(`${type}: ${count} (${(count / analysis.summary.totalChemicals * 100).toFixed(1)}%)`);
-    }
-    console.log('');
-
-    console.log('=== CLUSTERS ===');
-    console.log(`Count: ${analysis.clusters.count}`);
-    console.log(`Largest: ${(analysis.clusters.largestRatio * 100).toFixed(1)}%`);
-    console.log(`Sizes: ${analysis.clusters.sizes.join(', ')}`);
-    console.log('');
-
-    console.log('=== CELLULAR POTENTIAL ===');
-    for (const [metric, value] of Object.entries(analysis.cellularPotential)) {
-      console.log(`${metric}: ${value.toFixed(3)}`);
-    }
-    console.log('');
-
-    console.log('=== KEY INSIGHTS ===');
-    analysis.insights.forEach((insight, i) => {
-      console.log(`${i + 1}. [${insight.severity.toUpperCase()}] ${insight.message}`);
     });
-
-    return analysis.insights.map(i => i.message).join(' | ');
-  };
-
-// END OF CONTEXT ANALYSIS FUNCTIONS
-
+  }
+}
 
 function buildGlobalGraph() {
   const nodes = [];
   const links = [];
   for (const chem of chemicals.value) {
-    if (!(chem instanceof Chemical) || chem.nodes.length < 1) continue;
+    const stiffness = chem.deriveMolecularProperties().stiffness || 0;
     for (const n of chem.nodes) {
-      if (n && n.atomId !== undefined) {
-        nodes.push({
-          id: n.atomId,
-          x: n.x || ((n.id % 3) - 1) * 5,
-          y: n.y || ((Math.floor(n.id / 3) % 3) - 1) * 5,
-          z: n.z || ((Math.floor(n.id / 9) % 3) - 1) * 5,
-          vx: 0,
-          vy: 0,
-          vz: 0,
-          fx: n.fx || null,
-          fy: n.fy || null,
-          fz: n.fz || null,
-          size: Chemical.extractRadius(n.type),
-        });
-      }
+      nodes.push({
+        id: n.atomId,
+        x: n.x || 0,
+        y: n.y || 0,
+        z: n.z || 0,
+        stiffness: stiffness,
+        size: Chemical.extractRadius(n.type),
+      });
     }
     for (const [s, t, bondType] of chem.edges) {
       const sn = chem.nodes[s];
       const tn = chem.nodes[t];
-      if (sn && tn && sn.atomId !== undefined && tn.atomId !== undefined) {
+      if (sn && tn) {
         links.push({
           source: sn.atomId,
           target: tn.atomId,
-          strength: (bondType + 1) * 0.5,
         });
       }
     }
@@ -749,462 +455,240 @@ function buildGlobalGraph() {
   return { nodes, links };
 }
 
-function placeGroupNearOrigin(group) {
-  const angle = groups.length * 0.618 * Math.PI * 2;
-  const radius = 10 + (groups.length % 5);
-  group.position.set(
-    Math.cos(angle) * radius,
-    Math.sin(angle) * radius,
-    ((groups.length % 2) - 0.5) * 10,
-  );
-}
-
 function updateChemicalMesh(group, chem) {
-  if (!(chem instanceof Chemical) || !group || chem.nodes.length < 1) return;
+  if (!group || !chem || chem.nodes.length < 1) return;
+  
+  // Basic optimization: don't redraw if no changes, but Three.js needs updates
+  // For this designer, we'll redraw simple meshes
   while (group.children.length) {
     const child = group.children[0];
     group.remove(child);
     if (child.geometry) child.geometry.dispose();
     if (child.material) child.material.dispose();
   }
-  const meshData = chem.getMeshData();
-  const nodeGeometry = new THREE.BufferGeometry();
+
   const positions = new Float32Array(chem.nodes.length * 3);
   const colors = new Float32Array(chem.nodes.length * 3);
-  const sizes = new Float32Array(chem.nodes.length);
-  chem.nodes.forEach((fullNode, i) => {
-    positions[i * 3] = fullNode.x || 0;
-    positions[i * 3 + 1] = fullNode.y || 0;
-    positions[i * 3 + 2] = fullNode.z || 0;
-    const n = meshData.nodes[i];
+  
+  chem.nodes.forEach((n, i) => {
+    positions[i * 3] = n.x || 0;
+    positions[i * 3 + 1] = n.y || 0;
+    positions[i * 3 + 2] = n.z || 0;
     const [r, g, b] = Chemical.getNodeColor(n);
     colors[i * 3] = r;
     colors[i * 3 + 1] = g;
     colors[i * 3 + 2] = b;
-    sizes[i] = Chemical.extractRadius(n.type) * 0.7;
   });
-  nodeGeometry.setAttribute(
-    "position",
-    new THREE.Float32BufferAttribute(positions, 3),
-  );
-  nodeGeometry.setAttribute(
-    "color",
-    new THREE.Float32BufferAttribute(colors, 3),
-  );
-  nodeGeometry.setAttribute("size", new THREE.Float32BufferAttribute(sizes, 1));
+
+  const nodeGeometry = new THREE.BufferGeometry();
+  nodeGeometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  nodeGeometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  
   const nodeMaterial = new THREE.PointsMaterial({
     vertexColors: true,
-    sizeAttenuation: true,
-    size: 0.7,
-    transparent: true,
-    opacity: 0.9,
+    size: 1.5,
+    sizeAttenuation: true
   });
-  const points = new THREE.Points(nodeGeometry, nodeMaterial);
-  group.add(points);
+  
+  group.add(new THREE.Points(nodeGeometry, nodeMaterial));
+
   if (chem.edges.length > 0) {
     const bondGeometry = new THREE.BufferGeometry();
-    bondGeometry.setAttribute(
-      "position",
-      new THREE.Float32BufferAttribute(positions, 3),
-    );
-    bondGeometry.setIndex(meshData.edges.map((e) => [e.a, e.b]).flat());
-    const bondColors = new Float32Array(meshData.edges.length * 6);
-    meshData.edges.forEach((e, i) => {
-      const a = chem.nodes[e.a],
-        b = chem.nodes[e.b];
-      const enDiff = Math.abs(
-        Chemical.extractEN(a.type) - Chemical.extractEN(b.type),
-      );
-      const color = enDiff > 0.5 ? [1, 0.5, 0.5] : [1, 1, 1];
-      bondColors[i * 6] = color[0];
-      bondColors[i * 6 + 1] = color[1];
-      bondColors[i * 6 + 2] = color[2];
-      bondColors[i * 6 + 3] = color[0];
-      bondColors[i * 6 + 4] = color[1];
-      bondColors[i * 6 + 5] = color[2];
+    bondGeometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    bondGeometry.setIndex(chem.edges.map(e => [e[0], e[1]]).flat());
+    const bondMaterial = new THREE.LineBasicMaterial({ color: 0x444444, transparent: true, opacity: 0.5 });
+    group.add(new THREE.LineSegments(bondGeometry, bondMaterial));
+  }
+
+  // Atom Labels
+  if (showLabels.value === 2) {
+    chem.nodes.forEach((n) => {
+      const div = document.createElement('div');
+      div.className = 'atom-label-designer';
+      div.textContent = Chemical.getAtomSymbol(n);
+      const label = new CSS2DObject(div);
+      label.position.set(n.x || 0, n.y || 0, n.z || 0);
+      group.add(label);
     });
-    bondGeometry.setAttribute(
-      "color",
-      new THREE.Float32BufferAttribute(bondColors, 3),
-    );
-    const bondMaterial = new THREE.LineBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.9,
-    });
-    const lines = new THREE.LineSegments(bondGeometry, bondMaterial);
-    group.add(lines);
-  }
-
-  if (showLabels.value > 0) {
-    if (showLabels.value === 1) {
-      // Molecular Labels
-      let cx = 0,
-        cy = 0,
-        cz = 0;
-      if (chem.nodes && chem.nodes.length) {
-        for (const n of chem.nodes) {
-          if (n) {
-            cx += n.x || 0;
-            cy += n.y || 0;
-            cz += n.z || 0;
-          }
-        }
-        cx /= chem.nodes.length;
-        cy /= chem.nodes.length;
-        cz /= chem.nodes.length;
-      }
-      const molDiv = document.createElement("div");
-      molDiv.className = "label2d";
-      const molecularProps = chem.deriveMolecularProperties();
-      // molDiv.innerHTML = `
-        // <div>Formula: ${molecularProps.notation}</div>
-        // <div>Polarity: ${molecularProps.polarity}</div>
-        // <div>Stability: ${molecularProps.stability}</div>
-        // <div>Groups: ${JSON.stringify( molecularProps.functionalGroups )}</div>
-      // `;
-      molDiv.innerHTML = JSON.stringify(molecularProps).split(",").join(",\n");
-      const molLabel = new CSS2DObject(molDiv);
-      molLabel.position.set(cx, cy, cz);
-      group.add(molLabel);
-    } else if (showLabels.value === 2) {
-      // Atomic Labels
-      (chem.nodes || []).forEach((n, i) => {
-        if (!n) return;
-        const labelData = chem.getAtomLabel(n) || {
-          type: "[X]",
-          charge: 0,
-          valence: 0,
-          usedValence: 0,
-        };
-        const div = document.createElement("div");
-        div.className = "atom-label";
-        div.innerHTML = `
-          <div class="type-container">
-            <span class="type">${labelData.type}</span>
-            <sup class="charge-indicator">${
-              labelData.charge !== 0
-                ? (labelData.charge > 0 ? "+" : "−") + Math.abs(labelData.charge)
-                : ""
-            }</sup>
-          </div>
-          <div class="valence-dots">
-            ${Array(labelData.valence || 0)
-              .fill()
-              .map(
-                (_, i) =>
-                  `<span class="dot ${
-                    i < (labelData.usedValence || 0) ? "filled" : ""
-                  }"></span>`,
-              )
-              .join("")}
-          </div>
-        `;
-        const [r, g, b] = Chemical.getNodeColor(n);
-        div.style.backgroundColor = "transparent";
-        const typeContainer = div.querySelector(".type-container");
-        typeContainer.style.backgroundColor = `rgba(${r * 255}, ${g * 255}, ${
-          b * 255
-        }, 0.7)`;
-        typeContainer.style.color =
-          r * 0.299 + g * 0.587 + b * 0.114 > 0.5 ? "#000" : "#fff";
-
-        const label = new CSS2DObject(div);
-        label.position.set((n.x || 0) + 0.5, n.y || 0, n.z || 0);
-        group.add(label);
-      });
-    }
   }
 }
 
-function toggleLabels() {
-  showLabels.value = (showLabels.value + 1) % 3;
-  for (let i = 0; i < chemicals.value.length; i++) {
-    if (chemicals.value[i] instanceof Chemical) {
-      updateChemicalMesh(groups[i], chemicals.value[i]);
-    }
-  }
-}
-
-function reindexMoleculeIds() {
-  chemicals.value = chemicals.value.filter(
-    (c) =>
-      c instanceof Chemical &&
-      c.nodes.length >= 1 &&
-      c.nodes.every((n) => n && n.atomId !== undefined),
-  );
-  chemicals.value.forEach((c, i) => (c.id = i));
-}
-
-function addChemicalToScene(chem) {
-  if (
-    !(chem instanceof Chemical) ||
-    chem.nodes.length < 1 ||
-    chem.nodes.some((n) => !n || n.atomId === undefined)
-  )
-    return;
-  const group = new THREE.Group();
-  updateChemicalMesh(group, chem);
-  placeGroupNearOrigin(group);
-  scene.add(group);
-  groups.push(group);
-  chemicals.value.push(chem);
-  rebuildAtomIndex();
-  // getCellChemicalContext();
-  if (worker.value) {
-    const g = buildGlobalGraph();
-    worker.value.postMessage({
-      type: "update",
-      data: {
-        nodes: g.nodes,
-        links: g.links,
-        params: {
-          chargeStrength: -1,
-          chargeDistanceMax: 20,
-          linkDistance: 18,
-          linkStrength: 1,
-          centerStrength: 0,
-          gravityStrength: 0.00000000001,
-          alpha: 1.2,
-        },
-      },
-    });
-    clearTimeout(simulationTimeout);
-    simulationTimeout = setTimeout(() => {
-      worker.value.postMessage({ type: "stop" });
-    }, 10000);
-  }
-}
-
-function splitAndAdd(chem) {
-  if (
-    !(chem instanceof Chemical) ||
-    chem.nodes.length < 1 ||
-    chem.nodes.some((n) => !n || n.atomId === undefined)
-  )
-    return;
-  const frags = chem.getFragmentsFromGraph(chem.nodes, chem.edges);
-  frags.forEach((frag, idx) => {
-    const newChem = Chemical.fromFragment(idx, chem.nodes, frag, chem.edges);
-    if (newChem instanceof Chemical && newChem.nodes.length >= 1) {
-      addChemicalToScene(newChem);
-    }
-  });
-  reindexMoleculeIds();
-}
-
-function generateChemical(num) {
-  const chem = new Chemical(chemicals.value.length);
-  chem.generateRandom(24);
-  splitAndAdd(chem);
+function generateChemical() {
+  const chem = new Chemical(`c_${Date.now()}`);
+  chem.generateRandom(4 + Math.floor(Math.random() * 8));
+  addChemicalToScene(chem);
 }
 
 function addTenChemicals() {
-  for (let i = 0; i < 10; i++) {
-    const chem = new Chemical(chemicals.value.length);
-    chem.generateRandom(4 + (chemicals.value.length % 3));
-    splitAndAdd(chem);
+  for (let i = 0; i < 10; i++) generateChemical();
+}
+
+function addExactAtom() {
+  const type = ((newAtom.radius << 6) | (newAtom.en << 2) | (newAtom.valence - 1)) & 0xFF;
+  const chem = new Chemical(`atom_${Date.now()}`);
+  chem.nodes = [{
+    atomId: Math.floor(Math.random() * 1000000),
+    type,
+    id: 0,
+    x: (Math.random() - 0.5) * 10,
+    y: (Math.random() - 0.5) * 10,
+    z: (Math.random() - 0.5) * 10
+  }];
+  chem.initTopology();
+  addChemicalToScene(chem);
+}
+
+function addByNotation() {
+  if (!notationInput.value) return;
+  try {
+    const chem = Chemical.fromNotation(notationInput.value);
+    addChemicalToScene(chem);
+    notationInput.value = "";
+  } catch (e) {
+    console.error("Invalid notation");
   }
+}
+
+function addChemicalToScene(chem) {
+  chemicals.value.push(chem);
+  moleculeAmounts.value[chemicals.value.length - 1] = 1;
+  const group = new THREE.Group();
+  scene.add(group);
+  groups.push(group);
+  rebuildAtomIndex();
+  updateSimulation();
+  runAnalysis();
+}
+
+function removeChemical(idx) {
+  scene.remove(groups[idx]);
+  groups.splice(idx, 1);
+  chemicals.value.splice(idx, 1);
+  rebuildAtomIndex();
+  updateSimulation();
+  runAnalysis();
 }
 
 function reactAllCompatible() {
-  const chemList = chemicals.value.filter(
-    (c) =>
-      c instanceof Chemical &&
-      c.nodes.length >= 1 &&
-      c.nodes.every((n) => n && n.atomId !== undefined),
-  );
+  if (chemicals.value.length < 2) return;
+  
+  // Pick two random for now to simulate collision
+  const i = Math.floor(Math.random() * chemicals.value.length);
+  let j = Math.floor(Math.random() * chemicals.value.length);
+  while (i === j) j = Math.floor(Math.random() * chemicals.value.length);
 
-  const reacted = new Set();
-  const productsAll = [];
+  const chem1 = chemicals.value[i];
+  const chem2 = chemicals.value[j];
 
-  for (let i = 0; i < chemList.length; i++) {
-    for (let j = i + 1; j < chemList.length; j++) {
-      if (reacted.has(i) || reacted.has(j)) continue;
-      const chem1 = chemList[i];
-      const chem2 = chemList[j];
+  const res = chem1.reactWith(chem2, { temperature: env.value.temperature });
+  
+  if (res.thermodynamics) {
+    reactionDetails.value = {
+      type: res.thermodynamics.type,
+      chem1: chem1.id,
+      chem2: chem2.id,
+      stabilityDelta: res.thermodynamics.stabilityDelta,
+      energyDelta: res.thermodynamics.energyDelta
+    };
+    reactionPanel.value = true;
 
-      if (chem1.canReactWith(chem2, env.value)) {
-        const { products, bondsFormed, bondsBroken } = chem1.reactWith(
-          chem2,
-          env.value,
-        );
-        reacted.add(i);
-        reacted.add(j);
-        productsAll.push({ products, bondsFormed, bondsBroken, idx1: i, idx2: j });
-      }
-    }
-  }
-
-  // remove old groups
-  const toRemove = [...reacted].sort((a, b) => b - a);
-  toRemove.forEach((i) => {
-    const group = groups[i];
-    if (group) {
-      while (group.children.length) {
-        const child = group.children[0];
-        group.remove(child);
-        if (child.geometry) child.geometry.dispose();
-        if (child.material) child.material.dispose();
-      }
-      scene.remove(group);
-      groups.splice(i, 1);
-    }
-    chemicals.value.splice(i, 1);
-  });
-
-  // add products
-  for (const { products } of productsAll) {
-    const main = products.sort((a, b) => b.nodes.length - a.nodes.length)[0];
-    if (
-      main instanceof Chemical &&
-      main.nodes.length >= 1 &&
-      main.nodes.every((n) => n && n.atomId !== undefined)
-    ) {
-      addChemicalToScene(main);
-    }
-    for (const p of products.slice(1)) {
-      if (
-        p instanceof Chemical &&
-        p.nodes.length >= 1 &&
-        p.nodes.every((n) => n && n.atomId !== undefined)
-      ) {
-        addChemicalToScene(p);
-      }
-    }
-  }
-
-  reindexMoleculeIds();
-  rebuildAtomIndex();
-}
-
-function updateWorker() {
-  if (worker.value) {
-    const g = buildGlobalGraph();
-    worker.value.postMessage({
-      type: "update",
-      data: {
-        nodes: g.nodes,
-        links: g.links,
-        params: {
-          chargeStrength: -1,
-          chargeDistanceMax: 20,
-          linkDistance: 18,
-          linkStrength: 1,
-          centerStrength: 0,
-          gravityStrength: 0.00000000001,
-          alpha: 1.2,
-        },
-      },
+    // Update state: remove parents, add products
+    const toRemove = [i, j].sort((a, b) => b - a);
+    toRemove.forEach(idx => {
+      scene.remove(groups[idx]);
+      groups.splice(idx, 1);
+      chemicals.value.splice(idx, 1);
     });
-    clearTimeout(simulationTimeout);
-    simulationTimeout = setTimeout(() => {
-      worker.value.postMessage({ type: "stop" });
-    }, 10000);
+
+    res.products.forEach(p => addChemicalToScene(p));
   }
 }
 
 function cleanEverything() {
-  while (groups.length) {
-    const group = groups[0];
-    while (group.children.length) {
-      const child = group.children[0];
-      group.remove(child);
-      if (child.geometry) child.geometry.dispose();
-      if (child.material) child.material.dispose();
-    }
-    scene.remove(group);
-    groups.splice(0, 1);
-  }
+  groups.forEach(g => scene.remove(g));
+  groups = [];
   chemicals.value = [];
-  reactionPanel.value = false;
+  moleculeAmounts.value = {};
   rebuildAtomIndex();
-  if (worker.value)
-    worker.value.postMessage({
-      type: "update",
-      data: { nodes: [], links: [] },
-    });
+  updateSimulation();
+}
+
+function runAnalysis() {
+  if (chemicals.value.length === 0) {
+    insights.value = [];
+    return;
+  }
+  
+  const stats = contextStats.value;
+  const newInsights = [];
+  
+  if (stats.avgStability > 0.8) newInsights.push({ message: "System reaching stable equilibrium" });
+  if (stats.avgReactivity > 0.6) newInsights.push({ message: "High metabolic potential detected" });
+  if (stats.totalMass > 100) newInsights.push({ message: "Context complexity increasing" });
+  
+  insights.value = newInsights;
+}
+
+function toggleLabels() {
+  showLabels.value = (showLabels.value + 1) % 3;
 }
 
 function animate() {
   requestAnimationFrame(animate);
-  controls.update();
-  labelRenderer.render(scene, camera);
-  renderer.render(scene, camera);
+  if (controls) controls.update();
+  if (renderer && scene && camera) renderer.render(scene, camera);
+  if (labelRenderer && scene && camera) labelRenderer.render(scene, camera);
 }
 </script>
 
-<style>
-.btn {
-  background-color: #4caf50;
-  color: white;
-  padding: 5px 10px;
-  border: none;
-  cursor: pointer;
-  border-radius: 6px;
+<style scoped>
+.chemical-designer {
+  @apply w-full h-full rounded-[2rem] border border-glass-border shadow-glass overflow-hidden;
 }
-.btn[disabled] {
-  opacity: 0.5;
-  cursor: not-allowed;
+
+.stat-box {
+  @apply bg-black/40 p-2 rounded-xl border border-white/5 flex flex-col;
 }
-.label {
-  font-size: 10px;
-  color: #fff;
-  padding: 2px 6px;
+
+.stat-label {
+  @apply text-[7px] text-gray-500 font-black uppercase tracking-tighter mb-0.5;
 }
-.label2d {
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(17, 24, 39, 0.8);
-  max-width: 300px;
-  max-height: 500px;
-  overflow: auto;
-  color: #fff;
-  position: relative;
-  top: -25px;
+
+.stat-value {
+  @apply text-xs font-black font-mono;
 }
-.label2d sub {
-  font-size: 8px;
-  vertical-align: sub;
+
+.molecule-card {
+  @apply cursor-pointer;
 }
-.atom-label {
-  font-size: 10px;
-  line-height: 10px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  top: 5px;
-  gap: 2px;
+
+.molecule-card.active {
+  @apply bg-primary-500/10 border-primary-500/40;
 }
-.type-container {
-  padding: 2px 4px;
-  border-radius: 3px;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-.charge-indicator {
-  font-size: 8px;
-  line-height: 8px;
-}
-.valence-dots {
-  display: flex;
-  gap: 2px;
-  background: none;
-}
-.dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  border-color: #aaa;
-  border-width: 1px;
-  background: #000;
-}
-.dot.filled {
-  background: #aaa;
-}
+
+.custom-scrollbar::-webkit-scrollbar { width: 4px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 2px; }
+
 .slider {
-  accent-color: #4caf50;
+  @apply appearance-none bg-dark-700 rounded-full outline-none;
 }
+.slider::-webkit-slider-thumb {
+  @apply appearance-none w-3 h-3 bg-primary-500 rounded-full cursor-pointer shadow-glow-green;
+}
+
+.atom-label-designer {
+  @apply text-[8px] font-black text-white/60 font-mono pointer-events-none;
+  text-shadow: 0 0 4px rgba(0,0,0,0.8);
+}
+
+.fade-enter-active, .fade-leave-active { transition: opacity 0.3s ease; }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
+
+.slide-up-enter-active, .slide-up-leave-active { transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
+.slide-up-enter-from { transform: translateY(20px); opacity: 0; }
+.slide-up-leave-to { transform: translateY(20px); opacity: 0; }
+
+.list-enter-active, .list-leave-active { transition: all 0.5s ease; }
+.list-enter-from, .list-leave-to { opacity: 0; transform: translateY(10px); }
 </style>
