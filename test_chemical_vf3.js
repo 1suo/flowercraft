@@ -27,7 +27,7 @@ chem.motifs.forEach(m => {
 const notation = chem.generateRationalNotation();
 console.log("Rational Notation:", notation);
 
-if (chem.motifs.some(m => m.type === 'ring' && m.size === 3)) {
+if (chem.motifs.some(m => m.cyclomatic === 1 && m.size === 3)) {
   console.log("SUCCESS: Detected 3-cycle ring motif.");
 } else {
   console.log("FAILURE: Did not detect 3-cycle ring motif.");

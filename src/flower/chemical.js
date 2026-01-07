@@ -203,7 +203,7 @@ export class Chemical {
     this.topology = new Map();
     this.motifs = [];
     this.functionalGroups = [];
-    this._cache = { valid: false, value: null };
+    this._cache = { valid: false, core: null, full: null };
     this._descriptor = null; // BigUint64 bit-packed properties
     this.position = { x: 0, y: 0, z: 0 };
 
@@ -213,7 +213,7 @@ export class Chemical {
   getDescriptor() {
     if (this._descriptor !== null && this._cache.valid) return this._descriptor;
 
-    const props = this.deriveMolecularProperties();
+    const props = this._computeCoreProperties();
 
     // Pack 8 re-imagined biological properties (8 bits each) into a BigInt
     // 0-7:   Size
@@ -330,6 +330,15 @@ export class Chemical {
     return [r, g, b];
   }
 
+  _invalidateCache() {
+    this._cache.valid = false;
+    this._cache.core = null;
+    this._cache.full = null;
+    // this._descriptor stays as is, getDescriptor handles it via valid flag, 
+    // but we can clear it to be safe/clean
+    this._descriptor = null; 
+  }
+
   initTopology() {
     this.topology.clear();
     this._motifsComputed = false; // Lazy flag instead of computing
@@ -358,7 +367,7 @@ export class Chemical {
     }
 
     // REMOVED: this._detectMotifs(); - now lazy
-    this._cache.valid = false;
+    this._invalidateCache();
   }
 
   _ensureMotifs() {
@@ -742,17 +751,14 @@ export class Chemical {
     return totalDist / 2; // Undirected edges
   }
 
-  deriveMolecularProperties() {
+  _computeCoreProperties() {
+    if (this._cache.valid && this._cache.core) return this._cache.core;
     if (!this.nodes?.length) return this._emptyProps();
-    if (this._cache.valid) return this._cache.value;
     if (this.topology.size === 0) this.initTopology();
 
     const N = this.nodes.length;
     const E = this.edges.length;
     const degrees = this._getDegrees();
-
-    const wienerIndex = this._calculateWienerIndex();
-    const avgPathLength = N > 1 ? wienerIndex / ((N * (N - 1)) / 2) : 0;
 
     // === TOPOLOGY (cheap) ===
     const cycleRank = E - N + 1;
@@ -795,6 +801,94 @@ export class Chemical {
     }
     const polarity = E > 0 ? polaritySum / E : 0;
 
+    // === DERIVED PROPERTIES (fast approximations) ===
+    const sizeContrib = Math.log(N + 1) / 3;
+    const branchContrib = branchRatio * 0.3;
+    const polarContrib = polarity * 0.4;
+    const viscosity = Math.min(1, sizeContrib + branchContrib + polarContrib);
+    const fluidityVal = 1 - viscosity;
+
+    const sizeBarrier = Math.exp(-N / 10);
+    const polarityBarrier = Math.exp(-polarity * 2);
+    const penetrability = sizeBarrier * polarityBarrier;
+
+    // === REACTIVITY ===
+    let freeSites = 0;
+    for (let i = 0; i < N; i++) {
+      freeSites += Math.max(
+        0,
+        Chemical.extractValence(this.nodes[i].type) - degrees[i],
+      );
+    }
+    const bindingCapacity = freeSites / N;
+    const reactivity = bindingCapacity * 0.5 + avgStrain * 0.3 + enStd * 0.2;
+    const stability = 1 - avgStrain * 0.3 - enVariance * 0.2;
+
+    const polarGroups = Math.floor((N * polarity) / 3); // Approximation
+    const signalStrength = (polarGroups / Math.max(1, N / 3)) * (1 + enStd);
+
+    const totalBondEnergy = this.edges.reduce(
+      (sum, [a, b, t]) =>
+        sum + Chemical.bondEnergy(this.nodes[a], this.nodes[b], t),
+      0,
+    );
+    const energyDensity = totalBondEnergy / Math.max(1, N);
+
+    // Stiffness
+    const junctionCount = degrees.filter((d) => d >= 3).length;
+    const stiffness = Math.min(
+      1,
+      (cycleRank * 0.5 + junctionCount * 0.3) / Math.max(1, N / 2),
+    );
+
+    // Fluidity refinement
+    const finalFluidity = Math.max(0, 1 - (viscosity * 0.8 + stiffness * 0.2));
+
+    const core = {
+      // === BIOLOGICAL CORE (Re-imagined) ===
+      size: N,
+      stiffness: +stiffness.toFixed(3),
+      fluidity: +finalFluidity.toFixed(3),
+      energyDensity: +energyDensity.toFixed(3),
+      signalPotential: +signalStrength.toFixed(3),
+      reactivity: +reactivity.toFixed(3),
+      penetrability: +penetrability.toFixed(3),
+      stability: +stability.toFixed(3),
+
+      // === INTERMEDIATES (Cached for full props) ===
+      _intermediates: {
+        N, E, degrees, cycleRank, maxDeg, branchRatio,
+        avgEN, avgValence, avgRadius, avgStrain,
+        enVariance, enStd, polarity,
+        viscosity, junctionCount,
+        bindingCapacity
+      }
+    };
+
+    this._cache.core = core;
+    if (!this._cache.full) this._cache.valid = true; // Partially valid if full is missing
+    return core;
+  }
+
+  deriveMolecularProperties() {
+    if (this._cache.valid && this._cache.full) return this._cache.full;
+    
+    // Ensure core properties are computed
+    const core = this._computeCoreProperties();
+    if (!core._intermediates) return this._emptyProps(); // Should not happen if nodes > 0
+
+    const {
+        N, E, degrees, cycleRank, maxDeg, branchRatio,
+        avgEN, avgValence, avgRadius, avgStrain,
+        enVariance, enStd, polarity,
+        viscosity, junctionCount, bindingCapacity
+    } = core._intermediates;
+
+    // === EXPENSIVE COMPUTATIONS (Only when requested explicitly) ===
+    
+    const wienerIndex = this._calculateWienerIndex();
+    const avgPathLength = N > 1 ? wienerIndex / ((N * (N - 1)) / 2) : 0;
+
     // === pH ANALOGUE ===
     let donorCapacity = 0,
       acceptorCapacity = 0;
@@ -814,17 +908,7 @@ export class Chemical {
         ? 0.5 + (0.5 * (acceptorCapacity - donorCapacity)) / acidityBalance
         : 0.5;
 
-    // === DERIVED PROPERTIES (fast approximations) ===
-    const sizeContrib = Math.log(N + 1) / 3;
-    const branchContrib = branchRatio * 0.3;
-    const polarContrib = polarity * 0.4;
-    const viscosity = Math.min(1, sizeContrib + branchContrib + polarContrib);
-    const fluidity = 1 - viscosity;
-
-    const sizeBarrier = Math.exp(-N / 10);
-    const polarityBarrier = Math.exp(-polarity * 2);
-    const penetrability = sizeBarrier * polarityBarrier;
-
+    // === REMAINING PROPERTIES ===
     const diffusibility =
       N <= 5 ? 0.9 : N <= 10 ? 0.6 : 0.3 * Math.exp(-(N - 10) / 10);
 
@@ -834,70 +918,28 @@ export class Chemical {
     const surfaceTension = polarity * 0.7 + enStd * 0.3;
     const bpAnalogue = (N / 20) * 0.5 + polarity * 0.3 + enStd * 0.2;
 
-    // === REACTIVITY ===
-    let freeSites = 0;
-    for (let i = 0; i < N; i++) {
-      freeSites += Math.max(
-        0,
-        Chemical.extractValence(this.nodes[i].type) - degrees[i],
-      );
-    }
-    const bindingCapacity = freeSites / N;
-    const reactivity = bindingCapacity * 0.5 + avgStrain * 0.3 + enStd * 0.2;
-    const stability = 1 - avgStrain * 0.3 - enVariance * 0.2;
+    const ringGroups = Math.max(0, cycleRank); 
+    const junctionGroups = junctionCount;
 
-    // === MOTIF PROPERTIES (LAZY - skip for now, approximate) ===
-    // Motifs are only computed if explicitly needed elsewhere
-    const polarGroups = Math.floor((N * polarity) / 3); // Approximation
-    const ringGroups = Math.max(0, cycleRank); // Approximation
-    const junctionGroups = degrees.filter((d) => d >= 3).length; // Already computed
-
-    const signalStrength = (polarGroups / Math.max(1, N / 3)) * (1 + enStd);
     const structuralComplexity =
       ringGroups * 0.4 + junctionGroups * 0.3 + branchRatio * 0.3;
 
-    // === REMAINING PROPERTIES ===
     const chargeSeparation = enStd * polarity;
     const flexibility =
       cycleRank === 0 ? (1 - branchRatio) * 0.8 : 0.2 / (1 + cycleRank);
     const hydrophobicity = 1 - polarity;
     const hydrophilicity = polarity;
-    const aggregationTendency = (N / 20) * hydrophobicity * (1 - fluidity);
+    const aggregationTendency = (N / 20) * hydrophobicity * (1 - core.fluidity);
     const catalyticPotential = (junctionGroups / N) * bindingCapacity * enStd;
     const electronDensity = (avgEN * avgValence) / 10;
     const compressibility = flexibility * (1 - E / (N * avgValence));
 
-    const totalBondEnergy = this.edges.reduce(
-      (sum, [a, b, t]) =>
-        sum + Chemical.bondEnergy(this.nodes[a], this.nodes[b], t),
-      0,
-    );
-    const energyDensity = totalBondEnergy / Math.max(1, N);
-
-    // Stiffness: increased by rings and junction nodes (degree >= 3)
-    const junctionCount = degrees.filter((d) => d >= 3).length;
-    const stiffness = Math.min(
-      1,
-      (cycleRank * 0.5 + junctionCount * 0.3) / Math.max(1, N / 2),
-    );
-
-    // Fluidity: inverse of size and polarity complexity
-    const fluidityVal = Math.max(0, 1 - (viscosity * 0.8 + stiffness * 0.2));
-
-    const result = {
+    const full = {
       notation0: this.generateRationalNotation(0),
       notation1: this.generateRationalNotation(1),
       notation2: this.generateRationalNotation(2),
 
-      // === BIOLOGICAL CORE (Re-imagined) ===
-      size: N,
-      stiffness: +stiffness.toFixed(3),
-      fluidity: +fluidityVal.toFixed(3),
-      energyDensity: +energyDensity.toFixed(3),
-      signalPotential: +signalStrength.toFixed(3),
-      reactivity: +reactivity.toFixed(3),
-      penetrability: +penetrability.toFixed(3),
-      stability: +stability.toFixed(3),
+      ...core, // Inherit core props
 
       // === TOPOLOGY ===
       cycleRank: cycleRank,
@@ -957,8 +999,13 @@ export class Chemical {
         .map((n, idx) => ({ id: idx, p: this._getChirality(idx) }))
         .filter((c) => c.p !== 0),
     };
-    this._cache = { valid: true, value: result };
-    return result;
+    
+    // Remove intermediates from public output
+    delete full._intermediates;
+    
+    this._cache.full = full;
+    this._cache.valid = true;
+    return full;
   }
 
   _emptyProps() {
@@ -980,6 +1027,12 @@ export class Chemical {
       signalStrength: 0,
       structuralComplexity: 0,
       motifs: [],
+      // Ensure core props are present in empty state too
+      stiffness: 0,
+      fluidity: 1,
+      energyDensity: 0,
+      signalPotential: 0,
+      penetrability: 1
     };
   }
 
@@ -1028,7 +1081,8 @@ export class Chemical {
     topoB.degree++;
     topoA.freeValence = Math.max(0, topoA.freeValence - w);
     topoB.freeValence = Math.max(0, topoB.freeValence - w);
-    this._cache.valid = false;
+    
+    this._invalidateCache();
     return true;
   }
 
@@ -1057,7 +1111,7 @@ export class Chemical {
       topoB.freeValence += w;
     }
 
-    this._cache.valid = false;
+    this._invalidateCache();
     return true;
   }
 
@@ -1420,7 +1474,7 @@ export class Chemical {
       iteration++;
     }
 
-    this._cache.valid = false;
+    this._invalidateCache();
   }
 
   _getDegrees() {
@@ -1544,7 +1598,7 @@ export class Chemical {
             degree: 0,
             freeValence: val,
           });
-          this._cache.valid = false;
+          this._invalidateCache();
           break;
         }
         case OPCODES.FORM_BOND: {
@@ -1563,7 +1617,7 @@ export class Chemical {
           if (this.nodes[nodeId]) {
             this.nodes[nodeId][prop] = value;
             if (prop === "type") this.initTopology();
-            else this._cache.valid = false;
+            else this._invalidateCache();
           }
           break;
         }
