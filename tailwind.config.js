@@ -66,6 +66,9 @@ export default {
         membrane: '#1a1a1a',
         'glass-bg': 'rgba(0, 0, 0, 0.6)',
         'glass-border': 'rgba(255, 255, 255, 0.1)',
+        // Semantic aliases
+        accent: '#a855f7', // Maps to purple-500
+        secondary: '#00cc6a', // Maps to primary-600
       },
       fontFamily: {
         mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
