@@ -30,7 +30,7 @@
       :class="isFolded ? 'h-14' : 'h-[28rem]'"
     >
       <!-- Header / Tabs -->
-      <div class="flex items-center justify-between px-6 h-14 shrink-0 border-b border-white/5 bg-white/2 cursor-pointer" @click="isFolded = !isFolded">
+      <div class="flex items-center justify-between px-6 h-14 shrink-0 border-b border-white/5 bg-white/5 cursor-pointer" @click="isFolded = !isFolded">
         <div class="flex items-center gap-6">
           <div class="flex p-1 bg-black/40 rounded-xl border border-white/10 shrink-0" @click.stop>
             <button 
