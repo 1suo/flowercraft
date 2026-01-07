@@ -388,6 +388,18 @@ export class Cell {
       radius: 0.1 + (this.metrics.mass * 0.05),
     };
   }
+
+  get isSeed() {
+    // A seed is an isolated, stable, semi-dormant cell
+    if (this._neighborCache && this._neighborCache.length > 0) return false;
+    
+    const stability = this.getDescriptorByte(6);
+    const permeability = this.getDescriptorByte(5);
+    const mass = this.metrics.mass;
+
+    // High stability (> ~80%), Low permeability (< ~20%), Sufficient mass
+    return stability > 200 && permeability < 50 && mass > 50;
+  }
   
   toJSON() {
     return {

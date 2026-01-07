@@ -312,3 +312,4 @@
     - Mutation mechanism might be coupled with chemistry model to be truly emergent. Need really smart connection, not just "hash chemicals". You need to understand chemistry model and genotype structure deeply to do it right.
     - You need to determine where systems "click". Take inspiration from existing byte-atoms, graph-tissue, RNA-vm designs, or if nothing "clicks" propose your concepts that click
     - Probably, regular genotype execution can be triggered by certain chemical parameters
+    Propose your ideas after deep thought and study of system. Be brief but exact.

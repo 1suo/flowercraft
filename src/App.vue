@@ -14,6 +14,9 @@
         :current-page="currentPage"
         @navigate="handleNavigation"
       />
+
+      <!-- Global Chemical Insight -->
+      <ChemicalModal />
     </div>
   </TonConnectUIProvider>
 </template>
@@ -25,6 +28,7 @@ import ChemistryTab from './components/ChemistryTab.vue'
 import DnaMarket from './components/market/DnaMarket.vue'
 import SocialHub from './components/social/SocialHub.vue'
 import BottomNavigation from './components/layout/BottomNavigation.vue'
+import ChemicalModal from './components/ui/ChemicalModal.vue'
 
 import { TonConnectUIProvider } from '@townsquarelabs/ui-vue';
 

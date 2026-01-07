@@ -14,6 +14,6 @@ export const designTokens = {
     membrane: '#1a1a1a',
   },
   typography: {
-    mono: '"JetBrains Mono", "Fira Code", monospace',
+    mono: '"JetBrains Mono", monospace',
   }
 };

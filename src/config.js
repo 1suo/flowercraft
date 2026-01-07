@@ -59,7 +59,7 @@ export const config = {
     maxLoops: 16,
     opcodes: {
         // Inner opcodes: Modify VM state
-        setup: ["AA", "AT", "TA", "GC"],
+        setup: ["AA", "AT", "TA", "GC", "GT"],
         adjust: ["AG", "AC", "TG", "TC"],
         control: ["CC", "CA", "CT", "CG"],
         compare: ["TT"],
@@ -79,10 +79,10 @@ export const config = {
       'CA': 'if (F) P += X * 2',
       'CT': 'P -= X * 2',
       'CG': 'P = X * 2',
-      'GT': 'R = X = 0',
+      'GT': 'SEED: Produce seed if cell is Stable/Energetic',
       'GC': 'R = descriptor[X % 8]',
       'GG': 'divide(R, X, F, L)',
-      'GA': 'chemistry(X % 4) | seed if X ≥ 4',
+      'GA': 'chemistry(X % 4)',
     }
   },
   hypergraph: {
