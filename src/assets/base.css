@@ -51,7 +51,8 @@
   }
 
   body {
-    @apply bg-dark-950 text-white font-sans h-[100dvh] overflow-hidden;
+    font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    @apply bg-dark-950 text-white h-[100dvh] overflow-hidden;
     min-height: 100dvh;
     background: linear-gradient(90deg, #1a1a1a 100%, #0f0f0f 0%);
   }
