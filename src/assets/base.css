@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Inter:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;800&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -41,48 +41,22 @@
     box-sizing: border-box;
     margin: 0;
     padding: 0;
+    font-family: 'JetBrains Mono', monospace !important;
   }
 
-  html {
-    font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    @apply h-[100dvh] overflow-hidden;
+  html, body {
+    @apply h-[100dvh] w-full overflow-hidden bg-void text-white antialiased;
   }
 
   body {
-    font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
-    @apply bg-dark-950 text-white h-[100dvh] overflow-hidden;
-    min-height: 100dvh;
     background: linear-gradient(90deg, #1a1a1a 100%, #0f0f0f 0%);
   }
-  .btn-outline {
-    @apply border border-membrane text-white font-mono font-bold rounded-lg px-6 py-3 hover:bg-dark-850 transition-all duration-200;
-  }
 
-  /* Card Styles */
-  .card {
-    @apply bg-dark-850 border border-membrane rounded-lg;
-  }
-  .text-muted {
-    @apply text-dark-400 font-mono;
-  }
-
-  .text-label {
-    @apply text-dark-400 text-xs font-mono uppercase tracking-wider;
-  }
+  .text-muted { @apply text-dark-400; }
+  .text-label { @apply text-dark-400 text-[10px] uppercase font-bold tracking-widest; }
 }
 
 @layer utilities {
-  .animate-pulse-slow {
-    animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  }
-
-  .bg-gradient-dark {
-    background: linear-gradient(90deg, #1a1a1a 100%, #0f0f0f 0%);
-  }
-
-  .bg-gradient-darker {
-    background: linear-gradient(90deg, #0f0f0f 100%, #0a0a0a 0%);
-  }
+  .shadow-glass { box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.8); }
+  .backdrop-blur-glass { backdrop-filter: blur(24px); }
 }

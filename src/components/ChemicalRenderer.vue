@@ -1,150 +1,156 @@
 <template>
-  <div class="chemical-tab-layout flex h-full overflow-hidden bg-void relative">
+  <div class="chemical-designer-container absolute inset-0 font-mono text-white select-none overflow-hidden bg-void">
     
-    <!-- LEFT PANEL: Molecule Builder (Foldable) -->
-    <div 
-      class="absolute left-0 top-0 bottom-0 z-[70] transition-all duration-500 ease-in-out bg-black/60 backdrop-blur-xl border-r border-glass-border flex flex-col"
-      :class="isBuilderFolded ? '-translate-x-full' : 'translate-x-0 w-72'"
-    >
-      <div class="p-4 border-b border-white/10 flex justify-between items-center shrink-0 h-14">
-        <h3 class="text-[10px] font-black text-primary-500 uppercase tracking-widest">Builder</h3>
-        <button @click="isBuilderFolded = true" class="text-gray-500 hover:text-white">&times;</button>
+    <!-- 1. CONTEXT STATUS LINE (Top Pill) -->
+    <div class="absolute top-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-full px-4 py-2 border border-glass-border backdrop-blur-glass shadow-glass flex items-center space-x-4 text-[10px] z-[60]">
+      <div class="flex items-center space-x-2">
+        <span class="text-dark-400 uppercase font-black tracking-widest text-[8px]">Context</span>
+        <span class="text-primary-500 font-black uppercase tracking-widest">{{ contextMolecules.length }} Molecules</span>
       </div>
+      <div class="w-px h-3 bg-white/10"></div>
+      <div v-for="(val, label) in contextStats" :key="label" class="flex items-center space-x-1.5">
+        <span class="text-dark-400 uppercase tracking-widest">{{ label }}</span>
+        <span class="text-white font-bold">{{ val }}</span>
+      </div>
+      
+      <div class="flex-grow"></div>
+      
+      <div class="flex items-center space-x-2">
+         <button @click="reactRandomPair" class="px-3 py-1 rounded-full bg-primary-500 text-dark-950 font-black uppercase tracking-widest text-[9px] hover:brightness-110 active:scale-95 transition-all shadow-glow-green">
+           ⚡ React
+         </button>
+         <button @click="cleanContext" class="text-dark-400 hover:text-red-400 transition-colors p-1" title="Reset">
+           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h14" />
+           </svg>
+         </button>
+      </div>
+    </div>
 
-      <div class="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-6">
-        <!-- Sandbox State -->
-        <div class="space-y-2">
-          <div v-if="sandboxChem.nodes.length > 0" class="bg-primary-500/5 border border-primary-500/20 p-3 rounded-2xl space-y-2">
-             <div class="flex justify-between text-[9px] font-black uppercase">
-               <span class="text-white">{{ sandboxChem.generateRationalNotation(0) }}</span>
-               <span class="text-purple-400">{{ (sandboxChem.deriveMolecularProperties().stability * 100).toFixed(0) }}%</span>
-             </div>
-             <div class="flex gap-1.5">
-               <button @click="injectSandboxToMain" class="flex-1 py-1.5 rounded-lg bg-primary-500 text-dark-950 text-[9px] font-black uppercase">Inject</button>
-               <button @click="clearSandbox" class="px-2 py-1.5 rounded-lg bg-white/5 text-red-400 text-[9px] font-black">&times;</button>
-             </div>
+    <!-- 2. CENTRAL 3D VIEWPORT -->
+    <div ref="container" class="absolute inset-0 w-full h-full z-10"></div>
+
+    <!-- 3. DESIGNER & REGISTRY (Bottom Foldable Panel) -->
+    <div 
+      class="absolute bottom-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-organic border border-glass-border backdrop-blur-glass shadow-glass flex flex-col min-w-0 z-50 transition-all duration-500 ease-in-out overflow-hidden"
+      :class="isFolded ? 'h-12' : 'h-88'"
+    >
+      <!-- Fold/Tab Header -->
+      <div class="flex items-center justify-between px-4 h-12 shrink-0 border-b border-white/5 bg-white/2 cursor-pointer" @click="isFolded = !isFolded">
+        <div class="flex items-center gap-4 h-full">
+          <div class="flex items-center bg-black/40 rounded-full border border-white/10 p-0.5" @click.stop>
+            <button 
+              v-for="t in ['Registry', 'Builder']" 
+              :key="t" 
+              @click="activeTab = t" 
+              class="px-4 py-1 rounded-full text-[9px] uppercase font-black transition-all"
+              :class="activeTab === t ? 'bg-primary-500 text-dark-950 shadow-glow-green' : 'text-dark-400 hover:text-dark-200'"
+            >
+              {{ t }}
+            </button>
           </div>
-          <div v-else class="py-6 text-center border border-dashed border-white/5 rounded-2xl text-[9px] text-gray-600 italic">
-            Add atoms below
-          </div>
+          <Badge v-if="activeTab === 'Builder' && sandboxChem.nodes.length" variant="rare" size="sm" class="animate-pulse">Building...</Badge>
         </div>
 
-        <!-- Atom Sliders -->
-        <div class="space-y-4 pt-2 border-t border-white/5">
-          <div class="space-y-3 bg-white/5 p-3 rounded-xl border border-white/5">
-            <div v-for="trait in atomTraits" :key="trait.id" class="space-y-1">
-              <div class="flex justify-between text-[8px] uppercase font-black text-gray-500">
-                <span>{{ trait.label }}</span>
-                <span class="text-primary-500">{{ trait.display(newAtom[trait.id]) }}</span>
+        <div class="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center text-dark-400 transition-all" :class="{ 'rotate-180': isFolded }">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M19 9l-7 7-7-7" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- Panel Content -->
+      <div v-if="!isFolded" class="flex-1 overflow-hidden flex">
+        
+        <!-- Tab: REGISTRY -->
+        <div v-if="activeTab === 'Registry'" class="flex-1 flex flex-col min-w-0">
+          <div class="flex-1 overflow-y-auto custom-scrollbar p-4 flex flex-wrap gap-2 content-start">
+            <div 
+              v-for="(mol, idx) in contextMolecules" 
+              :key="idx"
+              class="relative flex flex-col p-3 rounded-2xl border border-white/5 bg-white/2 hover:bg-white/5 transition-all group min-w-[120px]"
+              @click="selectedContextIdx = idx"
+            >
+              <div class="flex justify-between items-start mb-2">
+                <span class="font-black text-white uppercase tracking-tighter text-[10px] truncate max-w-[100px]">{{ mol.generateRationalNotation(0) }}</span>
+                <button @click.stop="removeMolecule(idx)" class="opacity-0 group-hover:opacity-100 text-dark-400 hover:text-red-400 transition-all font-black">&times;</button>
               </div>
-              <input type="range" v-model.number="newAtom[trait.id]" :min="trait.min" :max="trait.max" step="1" class="slider w-full" />
+              <div class="flex justify-between items-center gap-4">
+                <span class="text-[8px] text-dark-400 uppercase font-bold">{{ mol.nodes.length }} Atoms</span>
+                <button @click.stop="saveMolecule(mol)" class="text-[8px] font-black text-primary-500 hover:text-primary-400">SAVE</button>
+              </div>
             </div>
-            <div class="flex gap-1.5 mt-2">
-              <button @click="addAtomToSandbox" class="flex-1 py-2 rounded-lg bg-accent text-white text-[9px] font-black uppercase">Add Atom</button>
-              <button @click="satisfyValence" class="px-3 rounded-lg bg-white/5 text-[10px]" title="Satisfy Valence">✨</button>
+            <div v-if="contextMolecules.length === 0" class="w-full h-full flex items-center justify-center text-dark-500 text-[10px] italic py-12">
+              Primordial soup is empty
+            </div>
+          </div>
+          
+          <!-- Library Footer -->
+          <div v-if="flowerStore.customChemicals.length" class="p-4 border-t border-white/5 bg-black/20 shrink-0">
+            <span class="text-[8px] font-black text-dark-400 uppercase mb-3 block tracking-widest">Saved Genetics</span>
+            <div class="flex flex-wrap gap-2">
+              <div v-for="(saved, sIdx) in flowerStore.customChemicals" :key="sIdx" class="relative group">
+                <Badge variant="glass" size="md" class="cursor-pointer hover:bg-primary-500/10 hover:border-primary-500/30 transition-all border-white/5 bg-white/2">
+                  {{ saved.notation }}
+                </Badge>
+                <button @click.stop="flowerStore.removeCustomChemical(sIdx)" class="absolute -top-1 -right-1 w-3 h-3 bg-red-500 rounded-full text-[8px] text-white flex items-center justify-center opacity-0 group-hover:opacity-100">&times;</button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </div>
 
-    <!-- MAIN VIEWPORT -->
-    <div class="flex-1 relative flex flex-col overflow-hidden bg-void">
-      <!-- Floating Panel Toggles -->
-      <div class="absolute left-4 top-1/2 -translate-y-1/2 flex flex-col gap-2 z-50 pointer-events-auto">
-        <button 
-          v-if="isBuilderFolded" 
-          @click="isBuilderFolded = false"
-          class="w-10 h-10 rounded-full bg-glass-bg border border-glass-border backdrop-blur-glass flex items-center justify-center text-primary-500 shadow-glass animate-in slide-in-from-left duration-300"
-        >
-          ➕
-        </button>
-      </div>
+        <!-- Tab: BUILDER -->
+        <div v-if="activeTab === 'Builder'" class="flex-1 flex overflow-hidden">
+          <!-- Construction Area -->
+          <div class="flex-1 p-4 border-r border-white/5 flex flex-col">
+            <span class="text-[8px] font-black text-dark-400 uppercase mb-3 block tracking-widest">Assembly Area</span>
+            <div class="flex-1 bg-black/40 rounded-3xl border border-white/5 relative flex items-center justify-center">
+              <div v-if="sandboxChem.nodes.length" class="text-center space-y-4">
+                <h4 class="text-2xl font-black text-white tracking-tighter">{{ sandboxChem.generateRationalNotation(0) }}</h4>
+                <div class="flex justify-center gap-2">
+                  <button @click="injectSandboxToMain" class="px-6 py-2 rounded-xl bg-primary-500 text-dark-950 font-black uppercase text-[10px] shadow-glow-green active:scale-95 transition-all">Inject to soup</button>
+                  <button @click="clearSandbox" class="px-4 py-2 rounded-xl border border-red-900/30 text-red-400 text-[10px] font-black uppercase hover:bg-red-500/10 transition-all">Discard</button>
+                </div>
+              </div>
+              <div v-else class="text-center p-8 opacity-20">
+                <span class="text-4xl block mb-2">⚛️</span>
+                <p class="text-[10px] font-black uppercase tracking-widest">Add atoms to begin</p>
+              </div>
+            </div>
+          </div>
 
-      <div class="absolute right-4 top-1/2 -translate-y-1/2 flex flex-col gap-2 z-50 pointer-events-auto">
-        <button 
-          v-if="isRegistryFolded" 
-          @click="isRegistryFolded = false"
-          class="w-10 h-10 rounded-full bg-glass-bg border border-glass-border backdrop-blur-glass flex items-center justify-center text-primary-500 shadow-glass animate-in slide-in-from-right duration-300"
-        >
-          🧬
-        </button>
-      </div>
-
-      <!-- Top Mini Controls -->
-      <div class="absolute top-4 left-1/2 -translate-x-1/2 flex items-center gap-2 z-[60] pointer-events-auto bg-black/40 backdrop-blur-md p-1.5 rounded-full border border-white/10 shadow-glass">
-        <button @click="reactRandomPair" class="px-4 py-1.5 rounded-full bg-primary-500 text-dark-950 text-[9px] font-black uppercase shadow-glow-green">⚡ React</button>
-        <button @click="generateRandomSoup" class="p-1.5 rounded-full hover:bg-white/5 transition-colors" title="Rnd Soup">🎲</button>
-        <button @click="cleanContext" class="p-1.5 rounded-full hover:bg-white/5 transition-colors text-red-400" title="Reset">&times;</button>
-        <div class="w-px h-3 bg-white/10 mx-1"></div>
-        <button @click="toggleLabels" class="text-[8px] font-black text-gray-500 px-2 uppercase">{{ showLabels === 0 ? 'Off' : showLabels === 1 ? 'Mol' : 'At' }}</button>
-      </div>
-
-      <!-- Env Pill -->
-      <div class="absolute bottom-4 left-1/2 -translate-x-1/2 z-[60] pointer-events-auto bg-black/40 backdrop-blur-md px-4 py-1.5 rounded-full border border-white/10 flex items-center gap-3">
-        <span class="text-[8px] font-black text-gray-500 uppercase tracking-widest">{{ env.temperature }}K</span>
-        <input type="range" v-model.number="env.temperature" min="200" max="500" step="10" class="slider w-16 h-0.5" />
-      </div>
-
-      <div ref="container" class="absolute inset-0 w-full h-full overflow-hidden"></div>
-
-      <!-- Notification Toast -->
-      <Transition name="slide-up">
-        <div v-if="lastReaction" class="absolute bottom-16 left-1/2 -translate-x-1/2 z-[80] pointer-events-none">
-          <Badge variant="glass" class="px-4 py-1.5 shadow-2xl backdrop-blur-2xl border-primary-500/30">
-            <span class="text-primary-500 mr-2">{{ lastReaction.type }}</span>
-            <span class="text-white/60 text-[9px]">{{ lastReaction.desc }}</span>
-          </Badge>
+          <!-- Atom Designer Panel -->
+          <div class="w-72 p-4 flex flex-col bg-black/20">
+            <span class="text-[8px] font-black text-dark-400 uppercase mb-4 block tracking-widest">Atom traits</span>
+            <div class="space-y-6">
+              <div v-for="trait in atomTraits" :key="trait.id" class="space-y-2">
+                <div class="flex justify-between items-end">
+                  <span class="text-[9px] font-black text-dark-300 uppercase">{{ trait.label }}</span>
+                  <span class="text-sm font-black text-primary-500 leading-none">{{ trait.display(newAtom[trait.id]) }}</span>
+                </div>
+                <input type="range" v-model.number="newAtom[trait.id]" :min="trait.min" :max="trait.max" step="1" class="slider w-full" />
+              </div>
+              <div class="pt-4 flex gap-2">
+                <button @click="addAtomToSandbox" class="flex-1 py-3 rounded-2xl bg-accent text-white font-black uppercase text-[10px] shadow-glow-pink active:scale-95 transition-all">Add Atom</button>
+                <button @click="satisfyValence" class="px-4 rounded-2xl bg-white/5 border border-white/10 text-lg leading-none hover:bg-white/10 active:scale-90 transition-all" title="Satisfy Valence">✨</button>
+              </div>
+            </div>
+          </div>
         </div>
-      </Transition>
+
+      </div>
     </div>
 
-    <!-- RIGHT PANEL: Context Registry (Foldable) -->
+    <!-- 4. ENV micro-panel (Mirror LabPanel) -->
     <div 
-      class="absolute right-0 top-0 bottom-0 z-[70] transition-all duration-500 ease-in-out bg-black/60 backdrop-blur-xl border-l border-glass-border flex flex-col"
-      :class="isRegistryFolded ? 'translate-x-full' : 'translate-x-0 w-72'"
+      class="absolute left-3 pointer-events-auto bg-glass-bg rounded-full px-3 py-1.5 border border-glass-border backdrop-blur-glass shadow-glass flex items-center space-x-2 z-[60] transition-all duration-500 ease-in-out"
+      :style="{ bottom: isFolded ? '66px' : '366px' }"
     >
-      <div class="p-4 border-b border-white/10 flex justify-between items-center shrink-0 h-14">
-        <h3 class="text-[10px] font-black text-primary-500 uppercase tracking-widest">Context</h3>
-        <button @click="isRegistryFolded = true" class="text-gray-500 hover:text-white">&times;</button>
-      </div>
-
-      <!-- Mini Summary -->
-      <div class="p-3 bg-white/5 grid grid-cols-2 gap-2 border-b border-white/5">
-        <div v-for="(stat, label) in contextStats" :key="label" class="flex flex-col p-1.5 bg-black/20 rounded-lg">
-          <span class="text-[7px] text-gray-500 uppercase font-black">{{ label }}</span>
-          <span class="text-[10px] font-black text-white leading-none">{{ stat }}</span>
-        </div>
-      </div>
-
-      <!-- Context List -->
-      <div class="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-1.5">
-        <div 
-          v-for="(mol, idx) in contextMolecules" 
-          :key="idx"
-          class="p-2 rounded-xl bg-white/5 border border-white/5 hover:border-primary-500/20 transition-all flex justify-between items-center group"
-        >
-          <div class="flex flex-col min-w-0">
-            <span class="text-[9px] font-black text-white uppercase truncate">{{ mol.generateRationalNotation(0) }}</span>
-            <span class="text-[7px] text-gray-600 uppercase">{{ mol.nodes.length }} Atoms</span>
-          </div>
-          <div class="flex gap-1">
-            <button @click.stop="saveMolecule(mol)" class="opacity-0 group-hover:opacity-100 p-1 hover:text-primary-500 transition-opacity">💾</button>
-            <button @click.stop="removeMolecule(idx)" class="p-1 hover:text-red-500 transition-colors text-gray-700">&times;</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Saved Genetics Collection -->
-      <div v-if="flowerStore.customChemicals.length" class="p-3 border-t border-white/10 bg-black/20">
-        <span class="text-[8px] font-black text-gray-500 uppercase block mb-2">Genetics Library</span>
-        <div class="flex flex-wrap gap-1">
-          <div v-for="(saved, sIdx) in flowerStore.customChemicals" :key="sIdx" class="w-6 h-6 rounded bg-primary-500/10 flex items-center justify-center text-[8px] text-primary-500 font-black relative group">
-            {{ saved.notation.substring(0,2) }}
-            <button @click.stop="flowerStore.removeCustomChemical(sIdx)" class="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full text-white text-[6px] flex items-center justify-center opacity-0 group-hover:opacity-100">&times;</button>
-          </div>
-        </div>
-      </div>
+      <span class="text-[8px] text-dark-400 uppercase font-black tracking-widest">Labels</span>
+      <div class="w-px h-2 bg-white/10"></div>
+      <button @click="toggleLabels" class="text-[9px] font-black text-primary-500 uppercase px-1">
+        {{ showLabels === 0 ? 'None' : showLabels === 1 ? 'Mols' : 'Atoms' }}
+      </button>
     </div>
 
   </div>
@@ -162,8 +168,8 @@ import { useFlowerStore } from "../store/flowerStore";
 const flowerStore = useFlowerStore();
 
 // --- UI STATE ---
-const isBuilderFolded = ref(false);
-const isRegistryFolded = ref(false);
+const isFolded = ref(false);
+const activeTab = ref('Registry'); // 'Registry' or 'Builder'
 const showLabels = ref(0);
 const lastReaction = ref(null);
 
@@ -179,13 +185,13 @@ const env = ref({ temperature: 298 });
 
 const atomTraits = [
   { id: 'valence', label: 'Valence', min: 1, max: 4, display: v => v },
-  { id: 'en', label: 'EN', min: 0, max: 15, display: v => (v/15*3.5).toFixed(2) },
-  { id: 'radius', label: 'Radius', min: 0, max: 3, display: v => (1.0 + v*0.5).toFixed(2) }
+  { id: 'en', label: 'Electronegativity', min: 0, max: 15, display: v => (v/15*3.5).toFixed(2) },
+  { id: 'radius', label: 'Atomic Radius', min: 0, max: 3, display: v => (1.0 + v*0.5).toFixed(2) }
 ];
 
 // --- COMPUTED ---
 const contextStats = computed(() => {
-  if (contextMolecules.value.length === 0) return { Mass: 0, Stability: '0%' };
+  if (contextMolecules.value.length === 0) return { MASS: 0, STABILITY: '0%' };
   let mass = 0, stability = 0;
   contextMolecules.value.forEach(m => {
     const p = m.deriveMolecularProperties();
@@ -193,8 +199,8 @@ const contextStats = computed(() => {
     stability += p.stability;
   });
   return {
-    Mass: mass,
-    Stability: `${Math.round(stability/contextMolecules.value.length * 100)}%`
+    MASS: mass,
+    STABILITY: `${Math.round(stability/contextMolecules.value.length * 100)}%`
   };
 });
 
@@ -312,7 +318,8 @@ function refreshScene() {
     const g = createGroup(m, isSandbox);
     if (!isSandbox) {
       const angle = (idx / contextMolecules.value.length) * Math.PI * 2;
-      g.position.set(Math.cos(angle) * 12, Math.sin(angle) * 12, 0);
+      const dist = 15 + (idx % 2) * 5;
+      g.position.set(Math.cos(angle) * dist, Math.sin(angle) * dist, 0);
     }
     scene.add(g);
     groups.push(g);
@@ -389,12 +396,20 @@ function animate() { requestAnimationFrame(animate); controls?.update(); rendere
 </script>
 
 <style scoped>
-.chemical-tab-layout { @apply w-full h-full rounded-[2rem] border border-glass-border shadow-glass overflow-hidden; font-family: 'Inter', sans-serif; }
-.custom-scrollbar::-webkit-scrollbar { width: 3px; }
+.chemical-designer-container {
+  @apply w-full h-full relative overflow-hidden;
+}
+
+.custom-scrollbar::-webkit-scrollbar { width: 2px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 10px; }
+
 .slider { @apply appearance-none bg-dark-700 rounded-full h-0.5 outline-none; }
 .slider::-webkit-slider-thumb { @apply appearance-none w-2.5 h-2.5 bg-primary-500 rounded-full cursor-pointer shadow-glow-green border-none transition-transform active:scale-125; }
+
 .atom-tag { @apply text-[9px] font-black font-mono pointer-events-none uppercase; text-shadow: 0 0 4px rgba(0,0,0,0.9); }
+
 .slide-up-enter-active, .slide-up-leave-active { transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
 .slide-up-enter-from, .slide-up-leave-to { transform: translate(-50%, 20px); opacity: 0; }
+
+.shadow-glow-pink { box-shadow: 0 0 20px rgba(255, 0, 102, 0.3); }
 </style>
