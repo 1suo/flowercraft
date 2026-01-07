@@ -29,7 +29,7 @@ const PHYS = {
   kB: 0.001987,
   VALENCE_WEIGHT: 0.4,
   EN_WEIGHT: 0.6,
-  SIZE_PENALTY: 0.05, // Penalty per log(size) to favor diversity
+  STERIC_WEIGHT: 0.15, // Penalty for local coordination crowding
 };
 
 const GENERATION = {
@@ -143,6 +143,9 @@ function edgeEnergy(i, j, nodes, degrees) {
   const di = degrees[i] || 0;
   const dj = degrees[j] || 0;
 
+  const ri = Chemical.extractRadius(nodes[i].type);
+  const rj = Chemical.extractRadius(nodes[j].type);
+
   // 1. Valence Mismatch (Core force)
   const valence = PHYS.VALENCE_WEIGHT * (di - vi + (dj - vj));
 
@@ -151,12 +154,13 @@ function edgeEnergy(i, j, nodes, degrees) {
   const enj = Chemical.extractEN(nodes[j].type);
   const enPenalty = PHYS.EN_WEIGHT * Math.abs(eni - enj);
 
-  // 3. Topological Entropy (Size Penalty)
-  // Prevents greedy aggregation into a single mega-molecule.
-  // Larger systems require more energy to maintain order.
-  const sizePenalty = PHYS.SIZE_PENALTY * Math.log2(nodes.length + 1);
+  // 3. Steric Hindrance (Coordination Pressure)
+  // Penalizes bonding to atoms that are already physically crowded relative to their radius.
+  // This is a local-first solution that dictates shape: large atoms can support high degrees,
+  // small atoms force simple/linear chains.
+  const stericPenalty = PHYS.STERIC_WEIGHT * ( (di / ri)**2 + (dj / rj)**2 );
 
-  return valence + enPenalty + sizePenalty;
+  return valence + enPenalty + stericPenalty;
 }
 
 function willTransition(E, T, key) {
