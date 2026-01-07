@@ -29,6 +29,7 @@ const PHYS = {
   kB: 0.001987,
   VALENCE_WEIGHT: 0.4,
   EN_WEIGHT: 0.6,
+  SIZE_PENALTY: 0.05, // Penalty per log(size) to favor diversity
 };
 
 const GENERATION = {
@@ -142,13 +143,20 @@ function edgeEnergy(i, j, nodes, degrees) {
   const di = degrees[i] || 0;
   const dj = degrees[j] || 0;
 
+  // 1. Valence Mismatch (Core force)
   const valence = PHYS.VALENCE_WEIGHT * (di - vi + (dj - vj));
 
+  // 2. Electronegativity mismatch (Polarity/Strain)
   const eni = Chemical.extractEN(nodes[i].type);
   const enj = Chemical.extractEN(nodes[j].type);
   const enPenalty = PHYS.EN_WEIGHT * Math.abs(eni - enj);
 
-  return valence + enPenalty;
+  // 3. Topological Entropy (Size Penalty)
+  // Prevents greedy aggregation into a single mega-molecule.
+  // Larger systems require more energy to maintain order.
+  const sizePenalty = PHYS.SIZE_PENALTY * Math.log2(nodes.length + 1);
+
+  return valence + enPenalty + sizePenalty;
 }
 
 function willTransition(E, T, key) {
