@@ -18,15 +18,6 @@
 </template>
 
 <script setup>
-// ... existing script ...
-
-function handleAddNotationChem(notation, target) {
-  if (!bioWorker.value) return;
-  bioWorker.value.postMessage({
-    type: "inject",
-    data: { notation, amount: 10.0, target }
-  });
-}
 import { ref, onMounted, onUnmounted, watch, computed } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -76,9 +67,6 @@ const chemicalsList = computed(() => {
   return Array.from(flower.value.externalChemicals.values())
     .filter(item => item.amount > 0.01)
     .map(item => {
-      // If we don't have the full chemical object (it's coming from worker as notation)
-      // we might need to reconstruct it or just use the data we have.
-      // In bioWorker.js I added more fields to externalChems.
       return {
         id: item.id,
         name: item.name,
@@ -144,6 +132,14 @@ function handleAddChem(chemId, amount, target) {
   bioWorker.value.postMessage({
     type: "inject",
     data: { chemId, amount, target }
+  });
+}
+
+function handleAddNotationChem(notation, target) {
+  if (!bioWorker.value) return;
+  bioWorker.value.postMessage({
+    type: "inject",
+    data: { notation, amount: 10.0, target }
   });
 }
 
