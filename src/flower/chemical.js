@@ -1102,6 +1102,12 @@ export class Chemical {
   reactWith(other, env = { temperature: 298 }) {
     const T = env.temperature;
     const initialAtoms = this.nodes.length + (other ? other.nodes.length : 0);
+    
+    // Pre-calculate stats for insight
+    const preStability = (this.deriveMolecularProperties().stability + 
+                         (other ? other.deriveMolecularProperties().stability : 0)) / (other ? 2 : 1);
+    const preEnergy = (this.deriveMolecularProperties().energyDensity + 
+                      (other ? other.deriveMolecularProperties().energyDensity : 0)) / (other ? 2 : 1);
 
     const transitions = this._findAllTransitions(other, T);
     if (transitions.length === 0) {
@@ -1110,6 +1116,7 @@ export class Chemical {
         bondsFormed: 0,
         bondsBroken: 0,
         changes: [],
+        insight: "No favorable transitions at current temperature."
       };
     }
 
@@ -1125,8 +1132,27 @@ export class Chemical {
         bondsFormed: 0,
         bondsBroken: 0,
         changes: [],
+        insight: "Reaction failed: Conservation error."
       };
     }
+
+    // Post-calculate stats for insight
+    const postStability = result.products.reduce((s, p) => s + p.deriveMolecularProperties().stability, 0) / result.products.length;
+    const postEnergy = result.products.reduce((s, p) => s + p.deriveMolecularProperties().energyDensity, 0) / result.products.length;
+
+    // Determine reaction archetype
+    let type = "Unknown";
+    if (result.bondsFormed > 0 && result.products.length < (other ? 2 : 1)) type = "Synthesis (Merge)";
+    else if (result.bondsBroken > 0 && result.products.length > (other ? 2 : 1)) type = "Decomposition (Fragmentation)";
+    else if (result.bondsFormed > 0 && result.bondsBroken > 0) type = "Metathesis (Exchange)";
+    else if (result.bondsFormed > 0 && !other) type = "Cyclization (Ring Closure)";
+
+    result.thermodynamics = {
+        stabilityDelta: +(postStability - preStability).toFixed(3),
+        energyDelta: +(postEnergy - preEnergy).toFixed(3),
+        type: type,
+        isExothermic: postStability > preStability
+    };
 
     return result;
   }
@@ -1542,6 +1568,22 @@ export class Chemical {
     return frags;
   }
   static fromFragment(id, allNodes, nodeIds, allEdges) {
+    const idMap = new Map(nodeIds.map((nid, i) => [nid, i]));
+    const nodes = nodeIds
+      .map((nid) => allNodes.find((n) => n.id === nid))
+      .filter(Boolean);
+    if (!nodes.length) return null;
+    const edges = allEdges
+      .filter(([a, b]) => idMap.has(a) && idMap.has(b))
+      .map(([a, b, t]) => [idMap.get(a), idMap.get(b), t]);
+    const chem = new Chemical(id);
+    chem.nodes = nodes.map((n, i) => ({ ...n, id: i }));
+    chem.edges = edges;
+    chem.initTopology();
+    return chem;
+  }
+
+  static fromNotation(notation) {
     if (!notation || notation === "[X]")
       return new Chemical(`chem_${chemicalCounter++}`);
 
