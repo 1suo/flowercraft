@@ -287,7 +287,7 @@ function removeMolecule(idx) {
 }
 
 function cleanContext() {
-  contextMolecules.value = [];
+  chemicalStore.clear();
   reactionLogs.value = [];
 }
 
