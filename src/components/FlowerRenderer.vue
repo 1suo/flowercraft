@@ -7,6 +7,7 @@
       :chemicals="chemicalsList"
       :stats="flowerStats"
       :gpu-info="gpuStatus"
+      v-model:target="activeTarget"
       @grow="handleGrow"
       @add-chem="handleAddChem"
       @add-random-chem="handleAddRandomChem"
@@ -47,8 +48,10 @@ const props = defineProps({
 const emit = defineEmits(["select", "cell-selected", "cell-data"]);
 
 const rendererContainer = ref(null);
+const activeTarget = ref('env');
 const flower = ref({
   externalChemicals: new Map(),
+  rootChemicals: new Map(),
   cells: [],
   cellsById: new Map(),
   age: 0,
@@ -65,8 +68,11 @@ const gpuError = ref(null);
 
 // Stats for LabPanel
 const chemicalsList = computed(() => {
-  if (!flower.value || !flower.value.externalChemicals) return [];
-  return Array.from(flower.value.externalChemicals.values())
+  if (!flower.value) return [];
+  const targetMap = activeTarget.value === 'env' ? flower.value.externalChemicals : flower.value.rootChemicals;
+  if (!targetMap) return [];
+  
+  return Array.from(targetMap.values())
     .filter(item => item.amount > 0.01)
     .map(item => {
       return {
@@ -149,28 +155,30 @@ function handleLoadContext(contextId, target, multiplier = 1) {
   const chemicalStore = useChemicalStore();
   const molecules = chemicalStore.loadContext(contextId);
   if (!molecules || molecules.length === 0) {
-    console.warn('No molecules in context', contextId);
+    console.warn('No molecules in context', contextId, target);
     return;
   }
   
-  console.log('Loading context to flower:', contextId, molecules.length, 'molecules × ', multiplier);
+  console.log('Loading context to flower:', contextId, target, molecules.length, 'molecules × ', multiplier);
   
-  // Always initialize bioWorker fresh before loading context (skip initial growth)
-  initBioWorker(true);
+  // If target is 'env', we refresh worker
+  if (target === 'env') {
+    initBioWorker(true);
+  }
   
-  // Wait a bit for worker to initialize, then replace context
+  // Wait a bit for worker to initialize (or just send if it's 'root')
   setTimeout(() => {
-    console.log('Sending replaceContext to bioWorker with molecules:', molecules.map(m => m.generateRationalNotation(0)));
     bioWorker.value.postMessage({
       type: "replaceContext",
       data: { 
+        target,
         molecules: molecules.map(mol => ({
           notation: mol.generateRationalNotation(0),
           amount: 5.0 * multiplier
         }))
       }
     });
-  }, 200);
+  }, target === 'env' ? 200 : 0);
 }
 
 function updateGraphFromWorker(newGraphData) {
@@ -621,7 +629,7 @@ function createMesh() {
       varying float vAlpha;
       void main() {
         // Unlit but with slight opacity boost for edges
-        gl_FragColor = vec4(vColor, vAlpha * 1.2);
+        gl_FragColor = vec4(vColor, vAlpha);
       }
     `,
     vertexColors: true,
@@ -661,6 +669,12 @@ function initBioWorker(skipInitialGrowth = false) {
       flower.value.externalChemicals = new Map(data.externalChems.map(([id, item]) => {
           const chem = ChemicalRegistry.get(item.notation);
           chem.name = item.name; // Keep the name
+          return [id, { ...item, chemical: chem }];
+      }));
+
+      flower.value.rootChemicals = new Map(data.rootChems.map(([id, item]) => {
+          const chem = ChemicalRegistry.get(item.notation);
+          chem.name = item.name;
           return [id, { ...item, chemical: chem }];
       }));
 

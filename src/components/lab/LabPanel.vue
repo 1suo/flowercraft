@@ -91,7 +91,7 @@
       >
         <div class="flex items-center space-x-4">
           <div class="flex items-center bg-black/40 rounded-full border border-white/10 p-0.5 shadow-inner" @click.stop>
-            <button v-for="t in ['env', 'root']" :key="t" @click="target = t" class="px-4 py-1 rounded-full text-[9px] capitalize font-normal transition-all" :class="target === t ? 'bg-primary-500 text-dark-950 shadow-lg shadow-primary-500/20' : 'text-gray-500 hover:text-gray-300'">{{ t }}</button>
+            <button v-for="t in ['env', 'root']" :key="t" @click="$emit('update:target', t)" class="px-4 py-1 rounded-full text-[9px] capitalize font-normal transition-all" :class="target === t ? 'bg-primary-500 text-dark-950 shadow-lg shadow-primary-500/20' : 'text-gray-500 hover:text-gray-300'">{{ t }}</button>
           </div>
           <span v-if="isChemistryFolded" class="text-[10px] font-normal text-gray-400 capitalize  group-hover:text-primary-500 transition-colors hidden sm:flex items-center gap-2">
             Chemistry <span class="text-[8px] opacity-40">({{ chemicals.length }})</span>
@@ -260,10 +260,10 @@ const chemicalStore = useChemicalStore();
 const props = defineProps({
   chemicals: { type: Array, default: () => [] },
   stats: { type: Object, default: () => ({ cellCount: 0, age: 0, geneExecPercent: 0 }) },
-  gpuInfo: { type: Object, default: () => ({ backend: 'Init', alpha: '0.000', tickCount: 0, stopped: true, posSum: 0, linkCheck: null }) }
+  gpuInfo: { type: Object, default: () => ({ backend: 'Init', alpha: '0.000', tickCount: 0, stopped: true, posSum: 0, linkCheck: null }) },
+  target: { type: String, default: 'env' }
 });
-const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'load-context', 'toggle-run', 'reset']);
-const target = ref('env');
+const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'load-context', 'toggle-run', 'reset', 'update:target']);
 const isChemistryFolded = ref(false);
 const showContextModal = ref(false);
 const showRandomModal = ref(false);
@@ -271,12 +271,12 @@ const contextMultiplier = ref(1);
 const randomAmount = ref(10);
 
 function loadContextToFlower(contextId) {
-  emit('load-context', contextId, target.value, contextMultiplier.value);
+  emit('load-context', contextId, props.target, contextMultiplier.value);
   showContextModal.value = false;
 }
 
 function addRandomChemicals() {
-  emit('add-random-chem', randomAmount.value, target.value);
+  emit('add-random-chem', randomAmount.value, props.target);
   showRandomModal.value = false;
 }
 </script>

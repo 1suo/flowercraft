@@ -175,7 +175,7 @@ const activeChemistry = computed(() => {
   return [];
 });
 
-const byteLabels = ['Stiffness', 'Fluidity', 'Reactivity', 'Energy', 'Signal', 'Permeability', 'Visual', 'Mass'];
+const byteLabels = ['Stiffness', 'Fluidity', 'Reactivity', 'Energy', 'Signal', 'Permeability', 'Stability', 'Mass'];
 
 const getTraitColorClass = (index) => {
   switch (index) {

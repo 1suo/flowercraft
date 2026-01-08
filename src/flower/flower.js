@@ -1,6 +1,6 @@
 import { Hypergraph } from "./hypergraph.js";
 import { Cell } from "./cell.js";
-import { Chemical } from "./chemical.js";
+import { Chemical, ChemicalRegistry } from "./chemical.js";
 
 export class Flower {
   static currentId = 0;
@@ -15,6 +15,14 @@ export class Flower {
 
     // External chemical pool - starts empty, loaded from context
     this.externalChemicals = new Map();
+    
+    // Initialize environment with random soup
+    for (let i = 0; i < 5; i++) {
+        const c = new Chemical(`env_${i}`);
+        c.generateRandom(Math.floor(Math.random() * 8) + 2);
+        const reg = ChemicalRegistry.register(c);
+        this.externalChemicals.set(reg.id, { chemical: reg, amount: 100 });
+    }
 
     this.initializeRootCell();
   }

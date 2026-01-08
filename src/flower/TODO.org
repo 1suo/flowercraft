@@ -1,5 +1,8 @@
 * Flower TODO
 
+** TODO Custom chemical building function
+   Need advanced ways to build chemicals, not just random synthesis. Manual construction of specific molecules from atoms and bonds.
+
 ** PROGRESS Scale to 5000-30K cells
    Current: 5000 cells, grow() takes forever
    Target: grow() < 1 second

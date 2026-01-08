@@ -34,7 +34,7 @@ const PHYS = {
 
 const GENERATION = {
   valenceDist: { 1: 0.35, 2: 0.3, 3: 0.15, 4: 0.2 },
-  en: { min: 1.0, max: 3.5, mean: 2.2, stddev: 0.4 },
+  en: { min: 0.0, max: 3.5, mean: 2.0, stddev: 0.8 },
   radius: { min: 1.0, max: 2.5, mean: 1.5, stddev: 0.4 },
 };
 
@@ -815,193 +815,214 @@ export class Chemical {
       const enB = Chemical.extractEN(this.nodes[b].type);
       polaritySum += Math.abs(enA - enB);
     }
-    const polarity = E > 0 ? polaritySum / E : 0;
+    const polarityRaw = E > 0 ? polaritySum / E : 0;
 
-    // === DERIVED PROPERTIES (fast approximations) ===
-    const sizeContrib = Math.log(N + 1) / 3;
-    const branchContrib = branchRatio * 0.3;
-    const polarContrib = polarity * 0.4;
-    const viscosity = Math.min(1, sizeContrib + branchContrib + polarContrib);
-    const fluidityVal = 1 - viscosity;
+    // === 3 ORTHOGONAL MASTER AXES ===
 
-    const sizeBarrier = Math.exp(-N / 10);
-    const polarityBarrier = Math.exp(-polarity * 2);
-    const penetrability = sizeBarrier * polarityBarrier;
-
-    // === REACTIVITY ===
+    // 1. REACTIVITY (Ψ) - Chemical Potential
+    // Combines "Hunger" (Open Slots) and "Tension" (Strain)
+    // 0.0 = Inert/Dead, 1.0 = Explosive/Aggressive
     let freeSites = 0;
     for (let i = 0; i < N; i++) {
-      freeSites += Math.max(
-        0,
-        Chemical.extractValence(this.nodes[i].type) - degrees[i],
-      );
+      freeSites += Math.max(0, Chemical.extractValence(this.nodes[i].type) - degrees[i]);
     }
-    const bindingCapacity = freeSites / N;
-    const reactivity = bindingCapacity * 0.5 + avgStrain * 0.3 + enStd * 0.2;
-    const stability = 1 - avgStrain * 0.3 - enVariance * 0.2;
+    const hunger = freeSites / N; // 0 to ~3
+    const tension = avgStrain * 0.5 + enStd * 0.2;
+    // Normalized approx 0-1
+    const reactivity = Math.min(1, hunger * 0.6 + tension * 0.4);
 
-    const polarGroups = Math.floor((N * polarity) / 3); // Approximation
-    const signalStrength = (polarGroups / Math.max(1, N / 3)) * (1 + enStd);
-
-    const totalBondEnergy = this.edges.reduce(
-      (sum, [a, b, t]) =>
-        sum + Chemical.bondEnergy(this.nodes[a], this.nodes[b], t),
-      0,
-    );
-    const energyDensity = totalBondEnergy / Math.max(1, N);
-
-    // Stiffness - modulated by avgMass
-    const junctionCount = degrees.filter((d) => d >= 3).length;
-    const stiffness = Math.min(
-      1,
-      ((cycleRank * 0.5 + junctionCount * 0.3) / Math.max(1, N / 2)) * (0.7 + avgMass * 0.3),
-    );
-
-    // Fluidity refinement
-    const finalFluidity = Math.max(0, 1 - (viscosity * 0.8 + stiffness * 0.2));
-
-    const core = {
-      // === BIOLOGICAL CORE (Re-imagined) ===
-      size: N,
-      stiffness: +stiffness.toFixed(3),
-      fluidity: +finalFluidity.toFixed(3),
-      energyDensity: +energyDensity.toFixed(3),
-      signalPotential: +signalStrength.toFixed(3),
-      reactivity: +reactivity.toFixed(3),
-      penetrability: +penetrability.toFixed(3),
-      stability: +stability.toFixed(3),
-      mass: +avgMass.toFixed(3),
-
-      // === INTERMEDIATES (Cached for full props) ===
-      _intermediates: {
-        N, E, degrees, cycleRank, maxDeg, branchRatio,
-        avgEN, avgValence, avgRadius, avgStrain, avgMass,
-        enVariance, enStd, polarity,
-        viscosity, junctionCount,
-        bindingCapacity
-      }
-    };
-
-    this._cache.core = core;
-    if (!this._cache.full) this._cache.valid = true; // Partially valid if full is missing
-    return core;
-  }
-
-  deriveMolecularProperties() {
-    if (this._cache.valid && this._cache.full) return this._cache.full;
+    // 2. STIFFNESS (Φ) - Structure / Phase
+    // Combines Cycles, Connectivity, and Mass
+    // 0.0 = Gas/Fluid, 1.0 = Solid/Crystal
+    const cycleContrib = Math.min(1, cycleRank * 0.3);
+    const branchContrib = Math.min(1, branchRatio * 0.5);
+    const massContrib = Math.min(1, avgMass * 0.4); // Heavier atoms = more solid
+    // Size also contributes to stiffness (intertia)
+    const sizeContrib = Math.min(1, Math.log(N + 1) / 4);
     
-    // Ensure core properties are computed
-    const core = this._computeCoreProperties();
-    if (!core._intermediates) return this._emptyProps(); // Should not happen if nodes > 0
+    const stiffness = Math.min(1, 
+        cycleContrib * 0.4 + 
+        branchContrib * 0.2 + 
+        massContrib * 0.2 + 
+        sizeContrib * 0.2
+    );
 
-    const {
-        N, E, degrees, cycleRank, maxDeg, branchRatio,
-        avgEN, avgValence, avgRadius, avgStrain,
-        enVariance, enStd, polarity,
-        viscosity, junctionCount, bindingCapacity
-    } = core._intermediates;
+    // 3. POLARITY (Ξ) - Field Strength
+    // Combines electronegativity differences and variance
+    // 0.0 = Oily/Neutral, 1.0 = Water/Salt/Ionic
+    const polarity = Math.min(1, polarityRaw * 0.6 + enStd * 0.4);
 
-    // === EXPENSIVE COMPUTATIONS (Only when requested explicitly) ===
+
+    // === DERIVED PROPERTIES (Views of the 3 Axes) ===
     
-    const wienerIndex = this._calculateWienerIndex();
-    const avgPathLength = N > 1 ? wienerIndex / ((N * (N - 1)) / 2) : 0;
+    const fluidity = 1.0 - stiffness;
+    const stability = 1.0 - reactivity;
+    const energyDensity = (this.edges.reduce((s, e) => s + Chemical.bondEnergy(this.nodes[e[0]], this.nodes[e[1]], e[2]), 0) / Math.max(1, N)) * (1 + reactivity);
+    
+    const penetrability = (1 - stiffness) * (1 - polarity); // Fluid + Non-polar passes membranes best
+    const signalPotential = polarity * (1 + reactivity); // Polar + Reactive sends signals
 
-    // === pH ANALOGUE ===
-    let donorCapacity = 0,
-      acceptorCapacity = 0;
+    // === ACIDITY (formerly pH Analogue) ===
+    // (Kept as specific chemical view, but driven by EN stats)
+    let donorCapacity = 0, acceptorCapacity = 0;
     for (let i = 0; i < N; i++) {
       const v = Chemical.extractValence(this.nodes[i].type);
       const d = degrees[i];
       const free = Math.max(0, v - d);
       const en = Chemical.extractEN(this.nodes[i].type);
       if (free > 0) {
-        if (en < 0.4) donorCapacity += free;
-        if (en > 0.6) acceptorCapacity += free;
+        if (en < 1.8) donorCapacity += free;
+        if (en > 2.2) acceptorCapacity += free;
       }
     }
     const acidityBalance = donorCapacity + acceptorCapacity;
-    const pHAnalogue =
-      acidityBalance > 0
+    const acidity = acidityBalance > 0
         ? 0.5 + (0.5 * (acceptorCapacity - donorCapacity)) / acidityBalance
         : 0.5;
 
-    // === REMAINING PROPERTIES ===
-    const diffusibility =
-      N <= 5 ? 0.9 : N <= 10 ? 0.6 : 0.3 * Math.exp(-(N - 10) / 10);
+    const core = {
+      // The 3 Masters
+      reactivity: +reactivity.toFixed(3),
+      stiffness: +stiffness.toFixed(3),
+      polarity: +polarity.toFixed(3),
 
-    const polarSolubility = polarity * 0.6 + enStd * 0.4;
-    const nonpolarSolubility = 1 - polarSolubility;
+      // Legacy/Biological Mappings
+      size: N,
+      fluidity: +fluidity.toFixed(3),
+      stability: +stability.toFixed(3),
+      energyDensity: +energyDensity.toFixed(3),
+      signalPotential: +signalPotential.toFixed(3),
+      penetrability: +penetrability.toFixed(3),
+      mass: +avgMass.toFixed(3),
 
-    const surfaceTension = polarity * 0.7 + enStd * 0.3;
-    const bpAnalogue = (N / 20) * 0.5 + polarity * 0.3 + enStd * 0.2;
+      // === INTERMEDIATES ===
+      _intermediates: {
+        N, E, degrees, cycleRank, maxDeg, branchRatio,
+        avgEN, avgValence, avgRadius, avgStrain, avgMass,
+        enVariance, enStd, polarity: polarityRaw,
+        bindingCapacity: hunger,
+        acidity
+      }
+    };
 
-    const ringGroups = Math.max(0, cycleRank); 
-    const junctionGroups = junctionCount;
+    this._cache.core = core;
+    if (!this._cache.full) this._cache.valid = true; 
+    return core;
+  }
 
-    const structuralComplexity =
-      ringGroups * 0.4 + junctionGroups * 0.3 + branchRatio * 0.3;
+  deriveMolecularProperties() {
+    if (this._cache.valid && this._cache.full) return this._cache.full;
+    
+    const core = this._computeCoreProperties();
+    if (!core._intermediates) return this._emptyProps();
 
-    const aggregationTendency = (N / 20) * (1 - polarity) * (1 - core.fluidity);
-    const catalyticPotential = (junctionGroups / N) * bindingCapacity * enStd;
-    const electronDensity = (avgEN * avgValence) / 10;
+    const {
+        N, E, degrees, cycleRank, maxDeg, branchRatio,
+        avgEN, avgValence, avgRadius, avgStrain,
+        enVariance, enStd,
+        bindingCapacity
+    } = core._intermediates;
+
+    const wienerIndex = this._calculateWienerIndex();
+    const avgPathLength = N > 1 ? wienerIndex / ((N * (N - 1)) / 2) : 0;
+
+    // === CLASSIFICATION (The 8 Archetypes) ===
+    // Strictly driven by the 3 master axes
+    const isReactive = core.reactivity > 0.35; // Threshold for "Active"
+    const isStiff = core.stiffness > 0.4;       // Threshold for "Solid"
+    const isPolar = core.polarity > 0.3;       // Threshold for "Polar"
+
+    let archetype = "Unknown";
+    let archetypeDesc = "";
+
+    // Binary logic: Reactivity | Stiffness | Polarity
+    const typeIndex = (isReactive ? 4 : 0) | (isStiff ? 2 : 0) | (isPolar ? 1 : 0);
+
+    switch (typeIndex) {
+        case 0: archetype = "Vayu";   archetypeDesc = "Inert Gas"; break;      // 000
+        case 1: archetype = "Ambu";   archetypeDesc = "Solvent"; break;        // 001
+        case 2: archetype = "Katin";  archetypeDesc = "Solid"; break;          // 010
+        case 3: archetype = "Kacha";  archetypeDesc = "Crystal"; break;        // 011
+        case 4: archetype = "Dahan";  archetypeDesc = "Volatile Fuel"; break;  // 100
+        case 5: archetype = "Rasa";   archetypeDesc = "Reagent"; break;        // 101
+        case 6: archetype = "Vajra";  archetypeDesc = "Explosive"; break;      // 110
+        case 7: archetype = "Lavana"; archetypeDesc = "Salt"; break;           // 111
+    }
+
+    // === DERIVED SECONDARY STATS ===
+    const diffusibility = (1 - core.stiffness) * (N < 10 ? 1 : 0.5);
+    const boilingPointAnalogue = core.stiffness * 0.6 + core.polarity * 0.4;
+    const solubilityPolar = core.polarity;
+    const solubilityNonPolar = 1 - core.polarity;
+
+    // Biological Helper
+    const aggregationTendency = core.stiffness * (1 - core.polarity); 
 
     const full = {
       notation0: this.generateRationalNotation(0),
       notation1: this.generateRationalNotation(1),
       notation2: this.generateRationalNotation(2),
 
-      ...core, // Inherit core props
+      ...core, 
 
-      // === TOPOLOGY ===
-      cycleRank: cycleRank,
+      // === CLASSIFICATION ===
+      archetype,
+      archetypeDesc,
+      axes: {
+        reactive: isReactive,
+        stiff: isStiff,
+        polar: isPolar
+      },
+
+      // === DETAILED METRICS ===
+      cycleRank,
       branchRatio: +branchRatio.toFixed(3),
-      maxDegree: maxDeg,
-      avgDegree: +((2 * E) / N).toFixed(3),
       wienerIndex: +wienerIndex.toFixed(1),
-      compactness: +avgPathLength.toFixed(3),
-      topologicalComplexity: +Math.log(wienerIndex + 1).toFixed(3),
-
-      // === ATOMIC ===
       avgElectronegativity: +avgEN.toFixed(3),
       enStd: +enStd.toFixed(3),
-      avgValence: +avgValence.toFixed(3),
-      avgRadius: +avgRadius.toFixed(3),
-      avgStrain: +avgStrain.toFixed(3),
-
-      // === POLARITY & CHARGE ===
-      polarity: +polarity.toFixed(3),
-
-      // === pH ANALOGUE ===
-      pHAnalogue: +pHAnalogue.toFixed(3),
-      donorCapacity: +donorCapacity.toFixed(3),
-      acceptorCapacity: +acceptorCapacity.toFixed(3),
-
-      // === PHYSICAL PROPERTIES ===
-      viscosity: +viscosity.toFixed(3),
+      acidity: +core._intermediates.acidity.toFixed(3),
+      
+      // Recalculated donor/acceptor for UI if needed
+      donorCapacity: 0,
+      acceptorCapacity: 0,
+    
+      viscosity: +core.stiffness.toFixed(3),
       diffusibility: +diffusibility.toFixed(3),
-      boilingPointAnalogue: +bpAnalogue.toFixed(3),
+      boilingPoint: +boilingPointAnalogue.toFixed(3),
+      
+      solubility: {
+          polar: +solubilityPolar.toFixed(3),
+          nonPolar: +solubilityNonPolar.toFixed(3)
+      },
 
-      // === CELLULAR BEHAVIOR ===
-      structuralComplexity: +structuralComplexity.toFixed(3),
       aggregationTendency: +aggregationTendency.toFixed(3),
-      catalyticPotential: +catalyticPotential.toFixed(3),
-      electronDensity: +electronDensity.toFixed(3),
 
-      // === MOTIFS ===
       motifs: this.motifs.map((m) => ({
         sig: m.signature,
         size: m.size,
         cyclomatic: m.cyclomatic,
         energy: m.energy,
       })),
-
-      // === STEREOCHEMISTRY ===
+      
       chirality: this.nodes
         .map((n, idx) => ({ id: idx, p: this._getChirality(idx) }))
         .filter((c) => c.p !== 0),
     };
-    
-    // Remove intermediates from public output
+
+    // Recalc precise acidity details
+    let dCap = 0, aCap = 0;
+    for (let i = 0; i < N; i++) {
+        const v = Chemical.extractValence(this.nodes[i].type);
+        const free = Math.max(0, v - degrees[i]);
+        const en = Chemical.extractEN(this.nodes[i].type);
+        if (free > 0) {
+            if (en < 1.8) dCap += free;
+            if (en > 2.2) aCap += free;
+        }
+    }
+    full.donorCapacity = dCap;
+    full.acceptorCapacity = aCap;
+
     delete full._intermediates;
     
     this._cache.full = full;
@@ -1013,27 +1034,10 @@ export class Chemical {
     return {
       notation: "[X]",
       size: 0,
-      connectivity: "none",
-      cycleRank: 0,
-      branchRatio: 0,
-      maxDegree: 0,
-      avgElectronegativity: 0,
-      avgStrain: 0,
-      motifEnergy: 0,
-      stability: 0,
-      bindingCapacity: 0,
-      reactivity: 0,
-      diffusibility: 1,
-      membraneAffinity: 0,
-      signalStrength: 0,
-      structuralComplexity: 0,
-      motifs: [],
-      // Ensure core props are present in empty state too
-      stiffness: 0,
-      fluidity: 1,
-      energyDensity: 0,
-      signalPotential: 0,
-      penetrability: 1
+      reactivity: 0, stiffness: 0, polarity: 0, // Master Axes
+      archetype: "Vayu",
+      archetypeDesc: "Empty",
+      motifs: []
     };
   }
 

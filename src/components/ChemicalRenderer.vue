@@ -189,34 +189,34 @@ const contextStats = computed(() => {
     return {
       mols: { val: 0, max: 10, color: 'primary' },
       mass: { val: 0, max: 100, color: 'primary' },
-      stab: { val: 0, max: 1, color: 'green' },
+      stiff: { val: 0, max: 1, color: 'blue' },
       react: { val: 0, max: 1, color: 'red' },
+      acid: { val: 0, max: 1, color: 'green' },
       energy: { val: 0, max: 100, color: 'yellow' },
-      fluid: { val: 0, max: 1, color: 'blue' },
       signal: { val: 0, max: 1, color: 'purple' }
     };
   }
   
   let count = contextMolecules.value.length;
-  let totals = { mass: 0, stab: 0, react: 0, energy: 0, fluid: 0, signal: 0 };
+  let totals = { mass: 0, stiff: 0, react: 0, energy: 0, acid: 0, signal: 0 };
   
   contextMolecules.value.forEach(m => {
     const d = m.deriveMolecularProperties();
     totals.mass += d.size;
-    totals.stab += d.stability;
+    totals.stiff += d.stiffness;
     totals.react += d.reactivity;
     totals.energy += d.energyDensity;
-    totals.fluid += d.fluidity;
+    totals.acid += d.acidity;
     totals.signal += d.signalPotential;
   });
   
   return {
     mols: { val: count, max: 20, color: 'primary' },
     mass: { val: Math.round(totals.mass), max: 200, color: 'primary' },
-    stab: { val: totals.stab / count, max: 1, color: 'green' },
+    stiff: { val: totals.stiff / count, max: 1, color: 'blue' },
     react: { val: totals.react / count, max: 1, color: 'red' },
+    acid: { val: totals.acid / count, max: 1, color: 'green' },
     energy: { val: totals.energy / count, max: 100, color: 'yellow' },
-    fluid: { val: totals.fluid / count, max: 1, color: 'blue' },
     signal: { val: totals.signal / count, max: 1, color: 'purple' }
   };
 });

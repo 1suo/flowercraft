@@ -61,12 +61,12 @@ const stats = computed(() => {
   if (!uiStore.selectedChemical) return {};
   const p = uiStore.selectedChemical.deriveMolecularProperties();
   return {
-    'Atomic mass': p.size,
-    'Bond energy': p.energyDensity.toFixed(2),
-    'Polar index': p.polarity.toFixed(2),
-    'React potential': p.reactivity.toFixed(2),
-    'Complexity': p.structuralComplexity.toFixed(2),
-    'PH Analogue': p.pHAnalogue.toFixed(2)
+    'Class': `${p.archetype}`, 
+    'Sub-type': p.archetypeDesc,
+    'Reactivity': p.reactivity.toFixed(2),
+    'Stiffness': p.stiffness.toFixed(2),
+    'Polarity': p.polarity.toFixed(2),
+    'Acidity': p.acidity.toFixed(2)
   };
 });
 </script>

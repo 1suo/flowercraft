@@ -51,3 +51,25 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - **Cell Explorer**: Interactive inspector for 3D cells, showing history snapshots and real-time descriptor/chemistry state.
 
 
+# Chemical Archetypes
+
+The 8 emergent classes derived from the three orthogonal master axes:
+1. **Reactivity**: Chemical Potential (Hunger + Tension)
+2. **Stiffness**: Structure/Phase (Cycles + Connectivity + Mass)
+3. **Polarity**: Field Strength (EN Variance + Dipoles)
+
+| Archetype | Description | Reactivity | Stiffness | Polarity | Analog |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **VAYU** | Inert Gas | Low | Low | Low | Helium, Methane |
+| **AMBU** | Solvent | Low | Low | High | Water |
+| **KATIN** | Inert Solid | Low | High | Low | Plastic, Carbon Fiber |
+| **KACHA** | Crystal | Low | High | High | Glass, Ceramic |
+| **DAHAN** | Volatile Fuel | High | Low | Low | Petrol, Ether |
+| **RASA** | Reagent | High | Low | High | Acid, Base, Enzyme |
+| **VAJRA** | Explosive | High | High | Low | Gunpowder, Unstable Lattice |
+| **LAVANA** | Reactive Salt | High | High | High | Ionic Salt, Catalyst |
+
+## Logic Thresholds
+*   **Reactive**: Reactivity > 0.35
+*   **Stiff**: Stiffness > 0.4
+*   **Polar**: Polarity > 0.3

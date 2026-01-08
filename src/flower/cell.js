@@ -50,28 +50,21 @@ export class Cell {
   }
 
   _initializeSubstrate() {
-    // Root cell still needs a start, but daughters will get none
-    const alpha = Chemical.fromNotation("Aa.Aa");
-    const beta = Chemical.fromNotation("Bb.Bb"); 
-    const gamma = Chemical.fromNotation("Cc.Cc");
-    
-    [alpha, beta, gamma].forEach((chem) => {
-      const reg = ChemicalRegistry.register(chem);
-      this.chemicalContext.set(reg.id, {
-        chemical: reg,
-        amount: 20, // Discrete integer start
-      });
-    });
+    // Cells start empty and must absorb chemicals from the environment or neighbors
   }
 
   updateDescriptor() {
     let totalAmount = 0;
+    // Nomenclature Mappings:
+    // wStiffness (Byte 1, inverted for Fluidity)
+    // wReactivity (Byte 5)
+    // wStability (Byte 7, Anti-Reactivity)
     let wStiffness = 0, wFluidity = 0, wEnergy = 0, wSignal = 0;
     let wReactivity = 0, wStability = 0;
 
     // Strict cleanup and weighted sum
     for (const [id, item] of this.chemicalContext.entries()) {
-      if (item.amount < 1) {
+      if (item.amount < 0.01) {
         this.chemicalContext.delete(id);
         continue;
       }
@@ -81,47 +74,48 @@ export class Cell {
       totalAmount += w;
       
       wStiffness    += (Number((d >> 8n)  & 0xFFn)) * w;
-      wFluidity     += (Number((d >> 16n) & 0xFFn)) * w;
+      wFluidity     += (Number((d >> 16n) & 0xFFn)) * w; // This is 1-Stiffness from Chemical
       wEnergy       += (Number((d >> 24n) & 0xFFn)) * w;
       wSignal       += (Number((d >> 32n) & 0xFFn)) * w;
       wReactivity   += (Number((d >> 40n) & 0xFFn)) * w;
-      wStability    += (Number((d >> 56n) & 0xFFn)) * w;
+      wStability    += (Number((d >> 56n) & 0xFFn)) * w; // This is 1-Reactivity from Chemical
     }
 
     this.metrics.mass = totalAmount;
 
     // Byte 7: Mass (Clamped to 255 for descriptor, physics uses raw mass)
-    let d = BigInt(Math.min(255, totalAmount)) << 56n;
+    let d = BigInt(Math.floor(Math.min(255, totalAmount))) << 56n;
 
     if (totalAmount > 0) {
       // 1. Structural Peak (Stiffness): 
       // Bias towards the stiffest components (e.g. 1 unit of bone makes a soup much stiffer than just its average).
-      // We use a weighted power average to emphasize high values.
       const stiffnessPeak = Math.pow(wStiffness / totalAmount, 1.2); 
       
-      const avgFluidity   = wFluidity / totalAmount;
-      const avgReactivity = wReactivity / totalAmount;
+      const avgFluidity   = wFluidity / totalAmount; 
+      const avgReactivity = wReactivity / totalAmount; 
       
       // 2. Energy Pool: 
-      // Energy is cumulative. We normalize it to a "capacity" (e.g., 500 units of mass-energy equivalent).
-      // This represents the cell's current "charge".
       const energyCapacity = 500; 
       const energyPool = (wEnergy / energyCapacity) * 255;
       
-      const avgSignal     = wSignal / totalAmount;
-      const avgStability  = wStability / totalAmount;
+      const avgSignal    = wSignal / totalAmount;
+      const avgStability = wStability / totalAmount; 
 
       // Emergent permeability: fluid membranes are more permeable, stable ones less so.
       const permeabilityRaw = (avgFluidity / 255) * (1.5 - avgStability / 255);
       const permeability = Math.max(0, Math.min(1, permeabilityRaw)) * 255;
 
-      d |= BigInt(Math.round(Math.min(255, stiffnessPeak))); // Byte 0
-      d |= BigInt(Math.round(avgFluidity)) << 8n;           // Byte 1
-      d |= BigInt(Math.round(avgReactivity)) << 16n;        // Byte 2
-      d |= BigInt(Math.round(Math.min(255, energyPool))) << 24n; // Byte 3
-      d |= BigInt(Math.round(avgSignal)) << 32n;            // Byte 4
-      d |= BigInt(Math.round(permeability)) << 40n;         // Byte 5
-      d |= BigInt(Math.round(avgStability)) << 48n;         // Byte 6
+      d |= BigInt(Math.round(Math.min(255, stiffnessPeak)));     // Byte 0: Cell Stiffness
+      d |= BigInt(Math.round(avgFluidity)) << 8n;                // Byte 1: Cell Fluidity
+      d |= BigInt(Math.round(avgReactivity)) << 16n;             // Byte 2: Cell Reactivity
+      d |= BigInt(Math.round(Math.min(255, energyPool))) << 24n; // Byte 3: Cell Energy
+      d |= BigInt(Math.round(avgSignal)) << 32n;                 // Byte 4: Cell Signal
+      d |= BigInt(Math.round(permeability)) << 40n;              // Byte 5: Cell Permeability
+      d |= BigInt(Math.round(avgStability)) << 48n;              // Byte 6: Cell Stability
+    } else {
+      // Default state for empty "ghost" cells:
+      // High permeability (ready to absorb), low stability, zero stiffness.
+      d |= 255n << 40n; // Byte 5: Permeability = 255
     }
 
     this.descriptor = d;
@@ -233,14 +227,12 @@ export class Cell {
       const allProducts = [];
       res.products.forEach(p => allProducts.push(...p.splitIntoFragments()));
       
-      const perProduct = Math.floor(totalReactantAmount / allProducts.length);
-      let remainder = totalReactantAmount % allProducts.length;
+      const perProduct = totalReactantAmount / allProducts.length;
 
       for (const prod of allProducts) {
         const reg = ChemicalRegistry.register(prod);
         const existing = this.chemicalContext.get(reg.id);
-        const share = perProduct + (remainder > 0 ? 1 : 0);
-        if (remainder > 0) remainder--;
+        const share = perProduct;
 
         if (existing) existing.amount += share;
         else this.chemicalContext.set(reg.id, { chemical: reg, amount: share });
@@ -253,15 +245,20 @@ export class Cell {
     const permeability = this.getDescriptorByte(5) / 255;
     if (permeability < 0.01) return;
 
-    const CAPACITY_LIMIT = 16; // Fixed computational limit
+    const CAPACITY_LIMIT = 16; 
 
     for (const [id, externalItem] of externalChemicals.entries()) {
       if (externalItem.amount < 1) continue;
       
-      const amountToAbsorb = Math.floor(externalItem.amount * permeability * rate);
+      const rawAmount = externalItem.amount * permeability * rate;
+      // Stochastic rounding for discrete molecules:
+      // floor(x) + 1 with probability (x % 1)
+      const amountToAbsorb = Math.floor(rawAmount) + (Math.random() < (rawAmount % 1) ? 1 : 0);
 
       if (amountToAbsorb >= 1) {
-        const existingItem = this.chemicalContext.get(id);
+        const registered = ChemicalRegistry.register(externalItem.chemical);
+        const existingItem = this.chemicalContext.get(registered.id);
+        
         if (existingItem) {
           existingItem.amount += amountToAbsorb;
           externalItem.amount -= amountToAbsorb;
@@ -283,8 +280,7 @@ export class Cell {
             }
           }
           
-          const registered = ChemicalRegistry.register(externalItem.chemical);
-          this.chemicalContext.set(id, {
+          this.chemicalContext.set(registered.id, {
             chemical: registered,
             amount: amountToAbsorb,
           });
@@ -302,22 +298,26 @@ export class Cell {
     for (const [id, item] of this.chemicalContext.entries()) {
       if (item.amount < 1) continue;
 
-      const amountToTransfer = Math.floor(item.amount * signalStrength * 0.1);
-      if (amountToTransfer >= 1) {
-        const perNeighbor = Math.floor(amountToTransfer / neighbors.length);
-        if (perNeighbor >= 1) {
-          let totalTransferred = 0;
-          for (const neighbor of neighbors) {
-            const receptivity = neighbor.getDescriptorByte(5) / 255;
-            const actualAmount = Math.floor(perNeighbor * receptivity);
-            if (actualAmount >= 1) {
-              totalTransferred += actualAmount;
-              const transferMap = new Map([[id, { chemical: item.chemical, amount: actualAmount }]]);
-              neighbor.absorbChemicals(transferMap, 1.0);
-            }
+      const totalToTransferRaw = item.amount * signalStrength * 0.1;
+      const totalToTransfer = Math.floor(totalToTransferRaw) + (Math.random() < (totalToTransferRaw % 1) ? 1 : 0);
+      
+      if (totalToTransfer >= 1) {
+        const perNeighborRaw = totalToTransfer / neighbors.length;
+        let remaining = totalToTransfer;
+
+        for (const neighbor of neighbors) {
+          if (remaining <= 0) break;
+          const receptivity = neighbor.getDescriptorByte(5) / 255;
+          const targetAmountRaw = perNeighborRaw * receptivity;
+          const actualAmount = Math.min(remaining, Math.floor(targetAmountRaw) + (Math.random() < (targetAmountRaw % 1) ? 1 : 0));
+          
+          if (actualAmount >= 1) {
+            const transferMap = new Map([[id, { chemical: item.chemical, amount: actualAmount }]]);
+            neighbor.absorbChemicals(transferMap, 1.0);
+            remaining -= actualAmount;
           }
-          item.amount -= totalTransferred; // Matter conservation
         }
+        item.amount -= (totalToTransfer - remaining); 
       }
     }
   }
@@ -368,8 +368,8 @@ export class Cell {
     const denominator = Math.max(2, totalEntities);
     
     for (const [id, item] of this.chemicalContext.entries()) {
-      const share = Math.floor(item.amount / denominator);
-      if (share >= 1) {
+      const share = item.amount / denominator;
+      if (share > 0.01) {
         item.amount -= share;
         const reg = ChemicalRegistry.register(item.chemical);
         daughter.chemicalContext.set(reg.id, { chemical: reg, amount: share });

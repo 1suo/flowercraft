@@ -11,6 +11,9 @@
     @click="handleTap"
     :disabled="disabled"
   >
+    <span v-if="chemical.deriveMolecularProperties().archetype" class="font-bold text-white/50 text-[8px] uppercase tracking-wider mr-1">
+      {{ chemical.deriveMolecularProperties().archetype }}
+    </span>
     <span class="notation font-normal  leading-none truncate max-w-[120px]">
       {{ chemical.generateRationalNotation(0) }}
     </span>
@@ -58,7 +61,8 @@ const handleTap = () => {
 const tagStyle = computed(() => {
   const p = props.chemical.deriveMolecularProperties();
   const hue = Math.round(((p.avgElectronegativity - 1.0) / 2.5) * 360);
-  const saturation = 30 + Math.round(p.stability * 40);
+  // Reactive chemicals should be vibrant (high saturation), Inert ones dull
+  const saturation = 30 + Math.round(p.reactivity * 60);
   const lightness = 15;
   
   return {

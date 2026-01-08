@@ -77,22 +77,36 @@ self.onmessage = async (event) => {
       
     case "replaceContext":
       if (!flower) return;
-      console.log('[bioWorker] Replacing context with', data.molecules?.length, 'molecules');
-      // Clear and replace entire chemical context, then regenerate flower
-      const genotypeCtx = flower.genotype;
-      flower = new Flower(genotypeCtx);
+      const ctxTarget = data.target || 'env';
+      console.log(`[bioWorker] Replacing context for ${ctxTarget} with`, data.molecules?.length, 'molecules');
       
+      // If replacing environment, we recreate the flower to start fresh
+      if (ctxTarget === 'env') {
+        const genotypeCtx = flower.genotype;
+        flower = new Flower(genotypeCtx);
+        // Clear default constructor soup if we are replacing it
+        flower.externalChemicals.clear();
+      }
+
       // Inject molecules from saved context
       if (data.molecules && data.molecules.length > 0) {
         data.molecules.forEach(molData => {
           const chem = Chemical.fromNotation(molData.notation);
           if (chem) {
             const registered = ChemicalRegistry.register(chem);
-            flower.externalChemicals.set(registered.id, { 
-              chemical: registered, 
-              amount: molData.amount || 1.0
-            });
-            console.log('[bioWorker] Added', molData.notation, 'to external chemicals');
+            const amt = molData.amount || 1.0;
+            
+            if (ctxTarget === 'env') {
+              flower.externalChemicals.set(registered.id, { chemical: registered, amount: amt });
+            } else if (ctxTarget === 'root') {
+              const root = flower.cells[0];
+              if (root) {
+                // Clear root inventory first if this is a "replace"
+                if (molData === data.molecules[0]) root.chemicalContext.clear();
+                root.chemicalContext.set(registered.id, { chemical: registered, amount: amt });
+                root.updateDescriptor();
+              }
+            }
           }
         });
       }
@@ -100,7 +114,6 @@ self.onmessage = async (event) => {
       // Trigger initial growth
       console.log('[bioWorker] Starting initial growth');
       await flower.grow();
-      console.log('[bioWorker] Growth complete, sending update');
       sendUpdate();
       break;
   }
@@ -128,11 +141,23 @@ function sendUpdate() {
     {
       notation: item.chemical.generateRationalNotation(0),
       amount: item.amount,
-      chemical: item.chemical, // Still send chemical object if possible, or notation for reconstruction
+      chemical: item.chemical, 
       id: id,
       name: item.chemical.name
     }
   ]);
+
+  const rootCell = flower.cells[0];
+  const rootChems = rootCell ? Array.from(rootCell.chemicalContext.entries()).map(([id, item]) => [
+    id,
+    {
+      notation: item.chemical.generateRationalNotation(0),
+      amount: item.amount,
+      chemical: item.chemical,
+      id: id,
+      name: item.chemical.name
+    }
+  ]) : [];
 
   const maxGeneIdx = flower.cells.reduce((max, c) => Math.max(max, c.activeGeneIndex), 0);
 
@@ -142,6 +167,7 @@ function sendUpdate() {
       graphData,
       cellsData,
       externalChems,
+      rootChems,
       stats: {
         age: flower.age,
         cellCount: flower.cells.length,

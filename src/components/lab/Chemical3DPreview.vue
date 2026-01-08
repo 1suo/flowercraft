@@ -280,22 +280,20 @@ function updateMeshInGroup(molGroup, mol) {
     });
     center.x /= mol.nodes.length;
     center.y /= mol.nodes.length;
-    center.z /= mol.nodes.length;
-
-    const notation = mol.generateRationalNotation(2);
-    const props_data = mol.deriveMolecularProperties();
+          center.z /= mol.nodes.length;
     
+        const notation = mol.generateRationalNotation(0);
+        const props_data = mol.deriveMolecularProperties();    
     const div = document.createElement("div");
     div.className = "molecule-topology-label";
     div.innerHTML = `
       <div class="px-2 py-1 rounded-lg bg-black/70 border border-white/15 backdrop-blur-sm text-[8px] text-white shadow-lg">
         <div class="font-mono text-primary-400 mb-0.5">${notation}</div>
-        <div class="flex gap-2 text-[7px] text-gray-400">
-          <span>M:${props_data.mass.toFixed(1)}</span>
-          <span>S:${props_data.stability.toFixed(2)}</span>
-          <span>R:${props_data.reactivity.toFixed(2)}</span>
-        </div>
-      </div>
+                <div class="flex gap-2 text-[7px] text-gray-400">
+                    <span>M:${props_data.mass.toFixed(1)}</span>
+                    <span>R:${props_data.reactivity.toFixed(2)}</span>
+                    <span>A:${props_data.acidity.toFixed(2)}</span>
+                  </div>      </div>
     `;
     
     const lbl = new CSS2DObject(div);
@@ -389,7 +387,7 @@ function updateScene() {
       center.y /= chem.nodes.length;
       center.z /= chem.nodes.length;
 
-      const notation = chem.generateRationalNotation(2);
+      const notation = chem.generateRationalNotation(0);
       const props_data = chem.deriveMolecularProperties();
       
       const div = document.createElement("div");
@@ -399,8 +397,8 @@ function updateScene() {
           <div class="font-mono text-primary-400 mb-0.5">${notation}</div>
           <div class="flex gap-2 text-[7px] text-gray-400">
             <span>M:${props_data.mass.toFixed(1)}</span>
-            <span>S:${props_data.stability.toFixed(2)}</span>
             <span>R:${props_data.reactivity.toFixed(2)}</span>
+            <span>A:${props_data.acidity.toFixed(2)}</span>
           </div>
         </div>
       `;
