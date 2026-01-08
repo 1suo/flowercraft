@@ -342,7 +342,6 @@ export class Chemical {
 
     for (let i = 0; i < this.nodes.length; i++) {
       const val = Chemical.extractValence(this.nodes[i].type);
-      console.log(`Node ${i} Type ${this.nodes[i].type} Initial Valence: ${val}`);
       this.topology[i] = { adj: new Set(), degree: 0, freeValence: val };
     }
 

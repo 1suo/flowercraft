@@ -183,7 +183,6 @@ function createMoleculeGroup(chem, isSandbox) {
     }
     atomMap.set(n.atomId, { node: chem.nodes[i], lbl });
   });
-  console.log('[createMoleculeGroup] Created group with', chem.nodes.length, 'nodes, atomMap size now:', atomMap.size);
   const pG = new THREE.BufferGeometry(); pG.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); pG.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   group.add(new THREE.Points(pG, new THREE.PointsMaterial({ vertexColors: true, size: 0.6, sizeAttenuation: true, transparent: true, opacity: 0.9 })));
   if (chem.edges.length) {
@@ -273,30 +272,16 @@ function initWorker() {
   worker.value = new Worker(new URL("../flower/chemworker.js", import.meta.url), { type: "module" });
   worker.value.onmessage = (e) => {
     if (e.data.type === "tick") {
-      let updateCount = 0;
-      let notFoundCount = 0;
       e.data.nodes.forEach(wn => { 
         const entry = atomMap.get(wn.id); 
-        if (!entry) {
-          notFoundCount++;
-          if (notFoundCount <= 3) console.log('[ChemicalRenderer] atomMap miss for id:', wn.id, 'atomMap size:', atomMap.size);
-        }
         if (entry && Number.isFinite(wn.x) && Number.isFinite(wn.y) && Number.isFinite(wn.z)) { 
           entry.node.x = wn.x; 
           entry.node.y = wn.y; 
           entry.node.z = wn.z;
-          updateCount++;
         } 
       });
-      if (updateCount > 0) {
-        console.log('[ChemicalRenderer] Physics tick updated', updateCount, 'nodes');
-      }
-      if (notFoundCount > 0) {
-        console.log('[ChemicalRenderer] Failed to find', notFoundCount, 'nodes in atomMap');
-      }
     }
   };
-  console.log('[ChemicalRenderer] Worker initialized');
 }
 
 function updatePhysics() {
@@ -312,7 +297,6 @@ function updatePhysics() {
     const links = sandboxChem.value.edges.map(e => ({ source: sandboxChem.value.nodes[e[0]].atomId, target: sandboxChem.value.nodes[e[1]].atomId }));
     molecules.push({ id: "sandbox", nodes, links });
   }
-  console.log('[ChemicalRenderer] updatePhysics sending', molecules.length, 'molecules, total nodes:', molecules.reduce((s, m) => s + m.nodes.length, 0));
   worker.value.postMessage({ type: "init", data: { molecules } });
 }
 
