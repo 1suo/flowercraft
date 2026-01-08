@@ -167,7 +167,7 @@ function createMoleculeGroup(chem, isSandbox) {
   const pos = new Float32Array(chem.nodes.length * 3);
   const col = new Float32Array(chem.nodes.length * 3);
   chem.nodes.forEach((n, i) => {
-    if (isNaN(n.x) || (n.x === 0 && n.y === 0 && n.z === 0)) { 
+    if (n.x === undefined || n.y === undefined || n.z === undefined || isNaN(n.x) || isNaN(n.y) || isNaN(n.z) || (n.x === 0 && n.y === 0 && n.z === 0)) { 
       n.x = (Math.random()-0.5)*5; 
       n.y = (Math.random()-0.5)*5; 
       n.z = (Math.random()-0.5)*5; 
@@ -255,7 +255,11 @@ function initWorker() {
     if (e.data.type === "tick") { 
       e.data.nodes.forEach(wn => { 
         const entry = atomMap.get(wn.id); 
-        if (entry && Number.isFinite(wn.x)) { entry.node.x = wn.x; entry.node.y = wn.y; entry.node.z = wn.z; } 
+        if (entry && Number.isFinite(wn.x) && Number.isFinite(wn.y) && Number.isFinite(wn.z)) { 
+          entry.node.x = wn.x; 
+          entry.node.y = wn.y; 
+          entry.node.z = wn.z; 
+        } 
       }); 
     }
   };
@@ -284,7 +288,7 @@ function updateMeshInGroup(molGroup, mol) {
   if (points) {
     const attr = points.geometry.attributes.position;
     mol.nodes.forEach((n, idx) => { 
-      if (Number.isFinite(n.x)) {
+      if (Number.isFinite(n.x) && Number.isFinite(n.y) && Number.isFinite(n.z)) {
         attr.setXYZ(idx, n.x, n.y, n.z); 
         if (atomMap.get(n.atomId)?.lbl) atomMap.get(n.atomId).lbl.position.set(n.x, n.y, n.z);
       }
@@ -293,7 +297,11 @@ function updateMeshInGroup(molGroup, mol) {
   }
   if (lines) {
     const attr = lines.geometry.attributes.position;
-    mol.nodes.forEach((n, idx) => { if (Number.isFinite(n.x)) attr.setXYZ(idx, n.x, n.y, n.z); });
+    mol.nodes.forEach((n, idx) => { 
+      if (Number.isFinite(n.x) && Number.isFinite(n.y) && Number.isFinite(n.z)) {
+        attr.setXYZ(idx, n.x, n.y, n.z);
+      }
+    });
     attr.needsUpdate = true;
   }
 }
