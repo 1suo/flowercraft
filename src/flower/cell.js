@@ -94,26 +94,34 @@ export class Cell {
     let d = BigInt(Math.min(255, totalAmount)) << 56n;
 
     if (totalAmount > 0) {
-      const avgStiffness  = wStiffness / totalAmount;
+      // 1. Structural Peak (Stiffness): 
+      // Bias towards the stiffest components (e.g. 1 unit of bone makes a soup much stiffer than just its average).
+      // We use a weighted power average to emphasize high values.
+      const stiffnessPeak = Math.pow(wStiffness / totalAmount, 1.2); 
+      
       const avgFluidity   = wFluidity / totalAmount;
       const avgReactivity = wReactivity / totalAmount;
-      const avgEnergy     = wEnergy / totalAmount;
+      
+      // 2. Energy Pool: 
+      // Energy is cumulative. We normalize it to a "capacity" (e.g., 500 units of mass-energy equivalent).
+      // This represents the cell's current "charge".
+      const energyCapacity = 500; 
+      const energyPool = (wEnergy / energyCapacity) * 255;
+      
       const avgSignal     = wSignal / totalAmount;
       const avgStability  = wStability / totalAmount;
 
       // Emergent permeability: fluid membranes are more permeable, stable ones less so.
-      // High fluidity = higher permeability.
-      // High stability = lower permeability (membrane is more sealed/ordered).
       const permeabilityRaw = (avgFluidity / 255) * (1.5 - avgStability / 255);
       const permeability = Math.max(0, Math.min(1, permeabilityRaw)) * 255;
 
-      d |= BigInt(Math.round(avgStiffness));    // Byte 0
-      d |= BigInt(Math.round(avgFluidity)) << 8n;  // Byte 1
-      d |= BigInt(Math.round(avgReactivity)) << 16n; // Byte 2
-      d |= BigInt(Math.round(avgEnergy)) << 24n;   // Byte 3
-      d |= BigInt(Math.round(avgSignal)) << 32n;   // Byte 4
-      d |= BigInt(Math.round(permeability)) << 40n; // Byte 5
-      d |= BigInt(Math.round(avgStability)) << 48n;  // Byte 6
+      d |= BigInt(Math.round(Math.min(255, stiffnessPeak))); // Byte 0
+      d |= BigInt(Math.round(avgFluidity)) << 8n;           // Byte 1
+      d |= BigInt(Math.round(avgReactivity)) << 16n;        // Byte 2
+      d |= BigInt(Math.round(Math.min(255, energyPool))) << 24n; // Byte 3
+      d |= BigInt(Math.round(avgSignal)) << 32n;            // Byte 4
+      d |= BigInt(Math.round(permeability)) << 40n;         // Byte 5
+      d |= BigInt(Math.round(avgStability)) << 48n;         // Byte 6
     }
 
     this.descriptor = d;

@@ -77,26 +77,30 @@ self.onmessage = async (event) => {
       
     case "replaceContext":
       if (!flower) return;
+      console.log('[bioWorker] Replacing context with', data.molecules?.length, 'molecules');
       // Clear and replace entire chemical context, then regenerate flower
-      const genotype = flower.genotype;
-      flower = new Flower(genotype);
+      const genotypeCtx = flower.genotype;
+      flower = new Flower(genotypeCtx);
       
       // Inject molecules from saved context
-      if (data.molecules) {
+      if (data.molecules && data.molecules.length > 0) {
         data.molecules.forEach(molData => {
           const chem = Chemical.fromNotation(molData.notation);
           if (chem) {
             const registered = ChemicalRegistry.register(chem);
             flower.externalChemicals.set(registered.id, { 
               chemical: registered, 
-              amount: molData.amount 
+              amount: molData.amount || 1.0
             });
+            console.log('[bioWorker] Added', molData.notation, 'to external chemicals');
           }
         });
       }
       
       // Trigger initial growth
+      console.log('[bioWorker] Starting initial growth');
       await flower.grow();
+      console.log('[bioWorker] Growth complete, sending update');
       sendUpdate();
       break;
   }

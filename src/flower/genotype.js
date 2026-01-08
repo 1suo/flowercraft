@@ -2,28 +2,28 @@ import { config } from '../config.js';
 
 export class Genotype {
   constructor(genes) {
-    this.genes = genes || this.generateInitialGenes(64, 0);
+    this.genes = genes || this.generateInitialGenes(16); // 1 + 16 = 17 genes
     // this.genes = this.generateRandomGenes();
     console.log("genotype", this);
   }
 
   generateRandomGenes() {
-    const numGenes = 10 + Math.floor(Math.random() * 100); // 100 to 500 genes
+    const numGenes = 17;
     const genes = [];
     for (let i = 0; i < numGenes; i++) {
-      genes.push(new Gene(Math.floor(Math.random() * 128)));
+      genes.push(new Gene(64));
     }
     return genes;
   }
 
-  generateInitialGenes(bands, meridians) {
+  generateInitialGenes(count) {
     let initialGenes = [];
 
-    // First gene: Splits initial cell into a vertical line
+    // First gene: Specialty/Splits
     initialGenes.push(new Gene(64));
 
-    for (let i = 0; i < bands; i++) {
-      initialGenes.push(new Gene(16));
+    for (let i = 0; i < count; i++) {
+      initialGenes.push(new Gene(64));
     }
     return initialGenes;
   }
@@ -69,7 +69,7 @@ export class Genotype {
       }
     }
 
-    const paddedBinaryString = fullBinaryString.padStart(
+    const paddedBinaryString = fullBinaryString.padEnd(
       TOTAL_EXPECTED_BITS,
       "0",
     );
@@ -85,9 +85,9 @@ export class Genotype {
   static fromHexString(hexString) {
     const TOTAL_EXPECTED_BITS = 2176;
     const reverseNucleotideMap = { "00": "A", "01": "T", 10: "C", 11: "G" };
-    const FIRST_GENE_NUCLEOTIDE_LENGTH = 64;
-    const SUBSEQUENT_GENE_COUNT = 64;
-    const SUBSEQUENT_GENE_NUCLEOTIDE_LENGTH = 16;
+    
+    const GENE_COUNT = 17;
+    const GENE_NUCLEOTIDE_LENGTH = 64;
 
     if (!hexString || hexString.length === 0) {
       return new Genotype([]); // Return an empty Genotype if input is empty
@@ -113,62 +113,30 @@ export class Genotype {
     const reconstructedGenes = [];
     let currentBitIndex = 0;
 
-    // First gene (64 nucleotides)
-    const firstGeneSequence = [];
-    for (let i = 0; i < FIRST_GENE_NUCLEOTIDE_LENGTH; i++) {
-      if (currentBitIndex + 2 <= binaryString.length) {
-        const nucleotideBits = binaryString.substring(
-          currentBitIndex,
-          currentBitIndex + 2,
-        );
-        if (reverseNucleotideMap[nucleotideBits]) {
-          firstGeneSequence.push(reverseNucleotideMap[nucleotideBits]);
-        } else {
-          throw new Error(
-            `Invalid nucleotide bits found for first gene: ${nucleotideBits} at index ${currentBitIndex}.`,
-          );
-        }
-        currentBitIndex += 2;
-      } else {
-        throw new Error(
-          "Incomplete first gene sequence encountered during deserialization. Not enough bits.",
-        );
-      }
-    }
-    reconstructedGenes.push(
-      new Gene(FIRST_GENE_NUCLEOTIDE_LENGTH, firstGeneSequence.join("")),
-    );
-
-    // Subsequent 64 genes (16 nucleotides each)
-    for (let geneIdx = 0; geneIdx < SUBSEQUENT_GENE_COUNT; geneIdx++) {
-      const subsequentGeneSequence = [];
-      for (let i = 0; i < SUBSEQUENT_GENE_NUCLEOTIDE_LENGTH; i++) {
+    for (let geneIdx = 0; geneIdx < GENE_COUNT; geneIdx++) {
+      const geneSequence = [];
+      for (let i = 0; i < GENE_NUCLEOTIDE_LENGTH; i++) {
         if (currentBitIndex + 2 <= binaryString.length) {
           const nucleotideBits = binaryString.substring(
             currentBitIndex,
             currentBitIndex + 2,
           );
           if (reverseNucleotideMap[nucleotideBits]) {
-            subsequentGeneSequence.push(reverseNucleotideMap[nucleotideBits]);
+            geneSequence.push(reverseNucleotideMap[nucleotideBits]);
           } else {
             throw new Error(
-              `Invalid nucleotide bits found for subsequent gene ${geneIdx}: ${nucleotideBits} at index ${currentBitIndex}.`,
+              `Invalid nucleotide bits found for gene ${geneIdx}: ${nucleotideBits} at index ${currentBitIndex}.`,
             );
           }
           currentBitIndex += 2;
         } else {
-          throw new Error(
-            `Incomplete subsequent gene ${
-              geneIdx + 1
-            } sequence encountered during deserialization. Not enough bits.`,
-          );
+          // This might happen if bit count is not exact multiple, we pad with 'A' (00)
+          geneSequence.push("A");
+          currentBitIndex += 2;
         }
       }
       reconstructedGenes.push(
-        new Gene(
-          SUBSEQUENT_GENE_NUCLEOTIDE_LENGTH,
-          subsequentGeneSequence.join(""),
-        ),
+        new Gene(GENE_NUCLEOTIDE_LENGTH, geneSequence.join("")),
       );
     }
 

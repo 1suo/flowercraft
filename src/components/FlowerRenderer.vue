@@ -145,21 +145,32 @@ function handleAddNotationChem(notation, target) {
   });
 }
 
-function handleLoadContext(contextId) {
+function handleLoadContext(contextId, target, multiplier = 1) {
   const chemicalStore = useChemicalStore();
   const molecules = chemicalStore.loadContext(contextId);
-  if (!molecules || !bioWorker.value) return;
+  if (!molecules || molecules.length === 0) {
+    console.warn('No molecules in context', contextId);
+    return;
+  }
   
-  // Replace entire chemical context and regenerate flower
-  bioWorker.value.postMessage({
-    type: "replaceContext",
-    data: { 
-      molecules: molecules.map(mol => ({
-        notation: mol.generateRationalNotation(0),
-        amount: 5.0
-      }))
-    }
-  });
+  console.log('Loading context to flower:', contextId, molecules.length, 'molecules × ', multiplier);
+  
+  // Always initialize bioWorker fresh before loading context (skip initial growth)
+  initBioWorker(true);
+  
+  // Wait a bit for worker to initialize, then replace context
+  setTimeout(() => {
+    console.log('Sending replaceContext to bioWorker with molecules:', molecules.map(m => m.generateRationalNotation(0)));
+    bioWorker.value.postMessage({
+      type: "replaceContext",
+      data: { 
+        molecules: molecules.map(mol => ({
+          notation: mol.generateRationalNotation(0),
+          amount: 5.0 * multiplier
+        }))
+      }
+    });
+  }, 200);
 }
 
 function updateGraphFromWorker(newGraphData) {
@@ -624,7 +635,7 @@ function createMesh() {
   updateMesh();
 }
 
-function initBioWorker() {
+function initBioWorker(skipInitialGrowth = false) {
   if (bioWorker.value) bioWorker.value.terminate();
 
   bioWorker.value = new Worker(
@@ -634,6 +645,7 @@ function initBioWorker() {
 
   bioWorker.value.onmessage = (event) => {
     const { type, data } = event.data;
+    console.log('bioWorker message received:', type, data);
     if (type === "update") {
       isGrowing.value = false;
       
@@ -664,14 +676,18 @@ function initBioWorker() {
       type: "init",
       data: { genotypeHex: props.flower.genotype.toHexString() }
     });
-    // Trigger initial growth to ensure visible structure (matches legacy behavior)
-    handleGrow(1);
+    // Don't grow initially, flower will be empty until context is loaded
+    if (!skipInitialGrowth) {
+      handleGrow(1);
+    }
   } else if (flower.value.genotype) {
     bioWorker.value.postMessage({
       type: "init",
       data: { genotypeHex: flower.value.genotype.toHexString() }
     });
-    handleGrow(1);
+    if (!skipInitialGrowth) {
+      handleGrow(1);
+    }
   }
 }
 
