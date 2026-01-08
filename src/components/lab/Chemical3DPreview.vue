@@ -321,35 +321,8 @@ function updateScene() {
         div.className = "atom-label";
         
         if (props.showLabels === 2) {
-          div.innerHTML = `
-            <div class="type-container">
-              <span class="type">${labelData.type}</span>
-              <sup class="charge-indicator">${
-                labelData.charge !== 0
-                  ? (labelData.charge > 0 ? "+" : "−") + Math.abs(labelData.charge)
-                  : ""
-              }</sup>
-            </div>
-            <div class="valence-dots">
-              ${Array(labelData.valence || 0)
-                .fill()
-                .map(
-                  (_, i) =>
-                    `<span class="dot ${
-                      i < (labelData.usedValence || 0) ? "filled" : ""
-                    }"></span>`,
-                )
-                .join("")}
-            </div>
-          `;
           const [r, g, b] = Chemical.getNodeColor(n);
-          div.style.backgroundColor = "transparent";
-          const typeContainer = div.querySelector(".type-container");
-          typeContainer.style.backgroundColor = `rgba(${r * 255}, ${g * 255}, ${
-            b * 255
-          }, 0.7)`;
-          typeContainer.style.color =
-            r * 0.299 + g * 0.587 + b * 0.114 > 0.5 ? "#000" : "#fff";
+          div.innerHTML = `<div class="type-container" style="background-color: rgba(${r * 255}, ${g * 255}, ${b * 255}, 0.7); color: ${(r * 0.299 + g * 0.587 + b * 0.114 > 0.5) ? '#000' : '#fff'}"><span>${labelData.type}</span></div><div class="valence-dots">${Array(labelData.valence).fill().map((_, dI) => `<span class="dot ${dI < labelData.usedValence ? 'filled' : ''}"></span>`).join('')}</div>`;
         } else {
           div.innerHTML = `<div class="px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-black text-primary-500">${labelData.type}</div>`;
         }
