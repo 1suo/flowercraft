@@ -44,7 +44,7 @@
       :enable-physics="true"
       class="absolute inset-0 w-full h-full z-10 touch-none"
     />
-    <div class="absolute bottom-4 inset-x-4 pointer-events-auto panel-glass rounded-[2rem] flex flex-col z-50 transition-all duration-500 border-white/10 overflow-hidden shadow-2xl" :class="isFolded ? 'h-16' : 'h-[65vh] max-h-[calc(100vh-160px)]'">
+    <div class="absolute bottom-4 inset-x-4 pointer-events-auto panel-glass rounded-[2rem] flex flex-col z-50 transition-all duration-500 border-white/10 overflow-hidden shadow-2xl" :class="isFolded ? 'h-16' : 'h-[50vh] max-h-[calc(100vh-160px)]'">
       <div class="flex items-center justify-between px-6 h-16 shrink-0 border-b border-white/10 bg-white/2 cursor-pointer" @click="isFolded = !isFolded">
         <div class="flex p-1 bg-black/60 rounded-xl border border-white/10" @click.stop>
           <button v-for="t in ['Builder', 'Registry', 'Logs']" :key="t" @click="activeTab = t" class="px-4 py-1.5 rounded-lg text-[10px] font-medium capitalize transition-all" :class="activeTab === t ? 'bg-primary-500 text-dark-950 shadow-glow-primary' : 'text-dark-400'">{{ t }}</button>
@@ -172,7 +172,7 @@ import { useChemicalStore } from "../store/chemicalStore";
 
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();
-const isFolded = ref(false);
+const isFolded = ref(true);
 const activeTab = ref('Builder');
 const showLabels = ref(2);
 const showLoadContextModal = ref(false);

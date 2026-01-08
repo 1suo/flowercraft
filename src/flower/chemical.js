@@ -29,7 +29,7 @@ const PHYS = {
   kB: 0.001987,
   VALENCE_WEIGHT: 0.5,
   EN_WEIGHT: 1.0,
-  STERIC_WEIGHT: 0.6, // Stronger coordination pushback
+  STERIC_WEIGHT: 0.1, // Stronger coordination pushback
 };
 
 const GENERATION = {
@@ -780,14 +780,18 @@ export class Chemical {
     let totalEN = 0,
       totalValence = 0,
       totalStrain = 0,
-      totalRadius = 0;
+      totalRadius = 0,
+      totalMass = 0;
     for (let i = 0; i < N; i++) {
-      const v = Chemical.extractValence(this.nodes[i].type);
-      const en = Chemical.extractEN(this.nodes[i].type);
-      const r = Chemical.extractRadius(this.nodes[i].type);
+      const t = this.nodes[i].type;
+      const v = Chemical.extractValence(t);
+      const en = Chemical.extractEN(t);
+      const r = Chemical.extractRadius(t);
+      const m = Chemical.extractMass(t);
       totalEN += en;
       totalValence += v;
       totalRadius += r;
+      totalMass += m;
       totalStrain += Math.abs(v - degrees[i]);
     }
 
@@ -795,6 +799,7 @@ export class Chemical {
     const avgValence = totalValence / N;
     const avgRadius = totalRadius / N;
     const avgStrain = totalStrain / N;
+    const avgMass = totalMass / N;
 
     // === POLARITY (simplified) ===
     const enVariance =
@@ -845,11 +850,11 @@ export class Chemical {
     );
     const energyDensity = totalBondEnergy / Math.max(1, N);
 
-    // Stiffness
+    // Stiffness - modulated by avgMass
     const junctionCount = degrees.filter((d) => d >= 3).length;
     const stiffness = Math.min(
       1,
-      (cycleRank * 0.5 + junctionCount * 0.3) / Math.max(1, N / 2),
+      ((cycleRank * 0.5 + junctionCount * 0.3) / Math.max(1, N / 2)) * (0.7 + avgMass * 0.3),
     );
 
     // Fluidity refinement
@@ -865,11 +870,12 @@ export class Chemical {
       reactivity: +reactivity.toFixed(3),
       penetrability: +penetrability.toFixed(3),
       stability: +stability.toFixed(3),
+      mass: +avgMass.toFixed(3),
 
       // === INTERMEDIATES (Cached for full props) ===
       _intermediates: {
         N, E, degrees, cycleRank, maxDeg, branchRatio,
-        avgEN, avgValence, avgRadius, avgStrain,
+        avgEN, avgValence, avgRadius, avgStrain, avgMass,
         enVariance, enStd, polarity,
         viscosity, junctionCount,
         bindingCapacity

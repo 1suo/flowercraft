@@ -81,7 +81,7 @@
     <!-- 3. ENVIRONMENT & CHEMISTRY (Bottom) -->
     <div 
       class="absolute bottom-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-organic border border-glass-border backdrop-blur-glass shadow-glass flex flex-col min-w-0 z-50 transition-all duration-500 ease-in-out overflow-hidden"
-      :class="isChemistryFolded ? 'h-12' : 'h-44 p-4'"
+      :class="isChemistryFolded ? 'h-12' : 'h-[50vh] p-4'"
     >
       <!-- Persistent Header / Toggle -->
       <div 
@@ -242,7 +242,7 @@ const props = defineProps({
 });
 const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'load-context', 'toggle-run', 'reset']);
 const target = ref('env');
-const isChemistryFolded = ref(false);
+const isChemistryFolded = ref(true);
 const showContextModal = ref(false);
 
 function loadContextToFlower(contextId) {
