@@ -288,12 +288,12 @@ function updateMeshInGroup(molGroup, mol) {
     const div = document.createElement("div");
     div.className = "molecule-topology-label";
     div.innerHTML = `
-      <div class="px-3 py-2 rounded-xl bg-black/80 border border-white/20 backdrop-blur-sm text-[10px] text-white shadow-lg">
-        <div class="font-mono text-primary-400 mb-1">${notation}</div>
-        <div class="flex gap-3 text-[8px] text-gray-400">
-          <span>M: ${props_data.mass.toFixed(1)}</span>
-          <span>S: ${props_data.stability.toFixed(2)}</span>
-          <span>C: ${props_data.charge > 0 ? '+' : ''}${props_data.charge}</span>
+      <div class="px-2 py-1 rounded-lg bg-black/70 border border-white/15 backdrop-blur-sm text-[8px] text-white shadow-lg">
+        <div class="font-mono text-primary-400 mb-0.5">${notation}</div>
+        <div class="flex gap-2 text-[7px] text-gray-400">
+          <span>M:${props_data.mass.toFixed(1)}</span>
+          <span>S:${props_data.stability.toFixed(2)}</span>
+          <span>R:${props_data.reactivity.toFixed(2)}</span>
         </div>
       </div>
     `;
@@ -395,12 +395,12 @@ function updateScene() {
       const div = document.createElement("div");
       div.className = "molecule-topology-label";
       div.innerHTML = `
-        <div class="px-3 py-2 rounded-xl bg-black/80 border border-white/20 backdrop-blur-sm text-[10px] text-white shadow-lg">
-          <div class="font-mono text-primary-400 mb-1">${notation}</div>
-          <div class="flex gap-3 text-[8px] text-gray-400">
-            <span>M: ${props_data.mass.toFixed(1)}</span>
-            <span>S: ${props_data.stability.toFixed(2)}</span>
-            <span>C: ${props_data.charge > 0 ? '+' : ''}${props_data.charge}</span>
+        <div class="px-2 py-1 rounded-lg bg-black/70 border border-white/15 backdrop-blur-sm text-[8px] text-white shadow-lg">
+          <div class="font-mono text-primary-400 mb-0.5">${notation}</div>
+          <div class="flex gap-2 text-[7px] text-gray-400">
+            <span>M:${props_data.mass.toFixed(1)}</span>
+            <span>S:${props_data.stability.toFixed(2)}</span>
+            <span>R:${props_data.reactivity.toFixed(2)}</span>
           </div>
         </div>
       `;
