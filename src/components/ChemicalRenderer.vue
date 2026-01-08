@@ -392,42 +392,66 @@ function saveMolecule(m) {
 
 function reactRandomPair() {
   if (contextMolecules.value.length < 2) return;
-  const i = Math.floor(Math.random() * contextMolecules.value.length);
-  const j = (i + 1) % contextMolecules.value.length;
-  const molA = contextMolecules.value[i];
-  const molB = contextMolecules.value[j];
-
-  const posMap = new Map();
-  molA.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
-  molB.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
-
-  const res = molA.reactWith(molB, { temperature: env.value.temperature });
-  if (res.thermodynamics) {
-    const thermo = res.thermodynamics;
+  
+  // React ALL possible pairs
+  const reacted = new Set();
+  const toAdd = [];
+  const logs = [];
+  
+  for (let i = 0; i < contextMolecules.value.length; i++) {
+    if (reacted.has(i)) continue;
     
-    reactionLogs.value.unshift({
-      reaction: `${molA.generateRationalNotation(0)} + ${molB.generateRationalNotation(0)} ➔ ${res.products.map(p => p.generateRationalNotation(0)).join(' + ')}`,
-      energy: thermo.isExothermic ? `Exothermic (ΔE: ${thermo.energyDelta.toFixed(1)})` : `Endothermic (ΔE: ${thermo.energyDelta.toFixed(1)})`,
-      stability: `Stability ${thermo.stabilityDelta > 0 ? '↑' : '↓'}${Math.abs(thermo.stabilityDelta * 100).toFixed(0)}%`
-    });
-    const toRemove = [i, j].sort((a, b) => b - a);
-    toRemove.forEach(idx => contextMolecules.value.splice(idx, 1));
-    const allProducts = [];
-    res.products.forEach(p => {
-      p.nodes.forEach(n => {
-        const saved = posMap.get(n.atomId);
-        if (saved) {
-          n.x = saved.x;
-          n.y = saved.y;
-          n.z = saved.z;
-        }
-      });
-      allProducts.push(...p.splitIntoFragments());
-    });
-    contextMolecules.value.push(...allProducts);
-    if (mainPreview.value) {
-      mainPreview.value.updatePhysics(0.1);
+    for (let j = i + 1; j < contextMolecules.value.length; j++) {
+      if (reacted.has(j)) continue;
+      
+      const molA = contextMolecules.value[i];
+      const molB = contextMolecules.value[j];
+      
+      const posMap = new Map();
+      molA.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
+      molB.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
+      
+      const res = molA.reactWith(molB, { temperature: env.value.temperature });
+      if (res.thermodynamics) {
+        const thermo = res.thermodynamics;
+        
+        logs.push({
+          reaction: `${molA.generateRationalNotation(0)} + ${molB.generateRationalNotation(0)} ➔ ${res.products.map(p => p.generateRationalNotation(0)).join(' + ')}`,
+          energy: thermo.isExothermic ? `Exothermic (ΔE: ${thermo.energyDelta.toFixed(1)})` : `Endothermic (ΔE: ${thermo.energyDelta.toFixed(1)})`,
+          stability: `Stability ${thermo.stabilityDelta > 0 ? '↑' : '↓'}${Math.abs(thermo.stabilityDelta * 100).toFixed(0)}%`
+        });
+        
+        reacted.add(i);
+        reacted.add(j);
+        
+        res.products.forEach(p => {
+          p.nodes.forEach(n => {
+            const saved = posMap.get(n.atomId);
+            if (saved) {
+              n.x = saved.x;
+              n.y = saved.y;
+              n.z = saved.z;
+            }
+          });
+          toAdd.push(...p.splitIntoFragments());
+        });
+      }
     }
+  }
+  
+  // Remove reacted molecules (from end to start)
+  const toRemove = Array.from(reacted).sort((a, b) => b - a);
+  toRemove.forEach(idx => contextMolecules.value.splice(idx, 1));
+  
+  // Add products
+  contextMolecules.value.push(...toAdd);
+  
+  // Add logs
+  logs.forEach(log => reactionLogs.value.unshift(log));
+  
+  if (mainPreview.value) {
+    mainPreview.value.updatePhysics(0.1);
+  }
   }
 }
 

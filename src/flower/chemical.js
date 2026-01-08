@@ -29,7 +29,7 @@ const PHYS = {
   kB: 0.001987,
   VALENCE_WEIGHT: 1.0,
   EN_WEIGHT: 0.8,
-  STERIC_WEIGHT: 0.4, // Penalty for local coordination crowding
+  STERIC_WEIGHT: 0.15, // Penalty for local coordination crowding
 };
 
 const GENERATION = {
