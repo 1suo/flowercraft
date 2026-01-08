@@ -18,7 +18,8 @@ const props = defineProps({
   chemicals: { type: Array, default: () => [] },
   showLabels: { type: Number, default: 2 },
   enablePhysics: { type: Boolean, default: true },
-  cameraDistance: { type: Number, default: null }
+  cameraDistance: { type: Number, default: null },
+  enableControls: { type: Boolean, default: true }
 });
 
 const emit = defineEmits(['ready', 'physics-update']);
@@ -64,6 +65,7 @@ function initThree() {
   controls.zoomSpeed = 0.8;
   controls.minDistance = 5;
   controls.maxDistance = 100;
+  controls.enabled = props.enableControls;
 
   if (props.enablePhysics) {
     initWorker();

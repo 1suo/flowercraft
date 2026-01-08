@@ -57,6 +57,7 @@
                   :chemicals="sandboxMolecules"
                   :show-labels="showLabels"
                   :enable-physics="true"
+                  :enable-controls="false"
                   :camera-distance="20"
                   class="absolute inset-0 z-10"
                 />
@@ -105,12 +106,12 @@
         </div>
         <div v-if="activeTab === 'Logs'" class="flex-1 flex flex-col overflow-hidden">
           <div class="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-3">
-            <div v-for="(log, lIdx) in reactionLogs" :key="lIdx" class="p-4 rounded-[1.5rem] bg-white/2 border border-white/5 border-l-4 border-primary-500/50">
-              <div class="flex justify-between items-start mb-2">
-                <span class="text-[10px] font-black text-primary-500 uppercase tracking-[0.2em]">{{ log.type }}</span>
-                <span class="text-[9px] text-dark-500 font-mono">{{ log.time }}</span>
+            <div v-for="(log, lIdx) in reactionLogs" :key="lIdx" class="p-4 rounded-[1.5rem] bg-white/2 border border-white/5 flex flex-col gap-2">
+              <p class="text-[13px] text-white/90 leading-relaxed">{{ log.reaction }}</p>
+              <div class="flex gap-4 text-[10px] text-white/60">
+                <span>{{ log.energy }}</span>
+                <span>{{ log.stability }}</span>
               </div>
-              <p class="text-[13px] text-white/90 font-black leading-relaxed">{{ log.desc }}</p>
             </div>
           </div>
         </div>
@@ -305,13 +306,11 @@ function reactRandomPair() {
   const res = molA.reactWith(molB, { temperature: env.value.temperature });
   if (res.thermodynamics) {
     const thermo = res.thermodynamics;
-    const energySign = thermo.isExothermic ? '↓' : '↑';
-    const stabilitySign = thermo.stabilityDelta > 0 ? '↑' : '↓';
     
     reactionLogs.value.unshift({
-      type: `${thermo.isExothermic ? 'Exothermic' : 'Endothermic'} (ΔE: ${thermo.energyDelta.toFixed(1)})`,
-      desc: `${molA.generateRationalNotation(0)} + ${molB.generateRationalNotation(0)} → ${res.products.map(p => p.generateRationalNotation(0)).join(' + ')} | Stability ${stabilitySign}${Math.abs(thermo.stabilityDelta * 100).toFixed(0)}%`,
-      time: new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' })
+      reaction: `${molA.generateRationalNotation(0)} + ${molB.generateRationalNotation(0)} ➔ ${res.products.map(p => p.generateRationalNotation(0)).join(' + ')}`,
+      energy: thermo.isExothermic ? `Exothermic (ΔE: ${thermo.energyDelta.toFixed(1)})` : `Endothermic (ΔE: ${thermo.energyDelta.toFixed(1)})`,
+      stability: `Stability ${thermo.stabilityDelta > 0 ? '↑' : '↓'}${Math.abs(thermo.stabilityDelta * 100).toFixed(0)}%`
     });
     const toRemove = [i, j].sort((a, b) => b - a);
     toRemove.forEach(idx => contextMolecules.value.splice(idx, 1));
