@@ -50,6 +50,6 @@ const sizeClasses = computed(() => {
 
 <style scoped>
 .badge {
-  @apply font-mono font-black capitalize tracking-widest;
+  @apply font-mono font-normal capitalize ;
 }
 </style>

@@ -1,7 +1,7 @@
 <template>
   <div class="discovered-chemicals panel-glass rounded-2xl p-4">
     <div class="flex items-center justify-between mb-3">
-      <span class="text-label tracking-widest">Discovered compounds</span>
+      <span class="text-label ">Discovered compounds</span>
       <Badge variant="glass" size="sm" class="text-primary-500">{{ flowerStore.customChemicals.length }}</Badge>
     </div>
     <div class="flex flex-wrap gap-2">
@@ -12,7 +12,7 @@
         size="sm"
         variant="solid"
       />
-      <div v-if="flowerStore.customChemicals.length === 0" class="text-[9px] text-dark-500 capitalize tracking-widest py-2">
+      <div v-if="flowerStore.customChemicals.length === 0" class="text-[9px] text-dark-500 capitalize  py-2">
         No structures recorded
       </div>
     </div>

@@ -2,15 +2,15 @@
   <header class="app-header">
     <div class="flex items-center gap-3">
       <IconContainer :variant="iconVariant" size="md">
-        <span class="text-dark-950 font-mono font-bold">{{ icon }}</span>
+        <span class="text-dark-950 font-mono font-normal">{{ icon }}</span>
       </IconContainer>
       <div class="flex items-center gap-3">
         <div class="currency-display">
-          <span class="currency-label font-mono capitalize tracking-tighter">Stars</span>
+          <span class="currency-label font-mono capitalize er">Stars</span>
           <span class="currency-value font-mono">{{ store.stars }}</span>
         </div>
         <div class="currency-display">
-          <span class="currency-label font-mono capitalize tracking-tighter">Ton</span>
+          <span class="currency-label font-mono capitalize er">Ton</span>
           <span class="currency-value font-mono">{{ store.ton }}</span>
         </div>
       </div>
@@ -51,10 +51,10 @@ const props = withDefaults(defineProps<Props>(), {
 }
 
 .currency-label {
-  @apply text-[9px] text-primary-500 font-black;
+  @apply text-[9px] text-primary-500 font-normal;
 }
 
 .currency-value {
-  @apply font-bold text-xs text-orange-500;
+  @apply font-normal text-xs text-orange-500;
 }
 </style>

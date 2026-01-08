@@ -12,7 +12,7 @@
     
     <!-- Player Info -->
     <div class="player-info">
-      <h4 :class="['player-name', { 'font-bold': isCurrentUser }]" >{{ player.name }}</h4>
+      <h4 :class="['player-name', { 'font-normal': isCurrentUser }]" >{{ player.name }}</h4>
       <p class="player-level">Level {{ player.level }}</p>
     </div>
     
@@ -58,7 +58,7 @@ const formatPoints = (points: number): string => {
 }
 
 .rank-number {
-  @apply text-dark-950 font-mono font-bold text-sm;
+  @apply text-dark-950 font-mono font-normal text-sm;
 }
 
 .player-avatar {

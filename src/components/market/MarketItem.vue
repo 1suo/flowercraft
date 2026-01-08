@@ -81,7 +81,7 @@ defineEmits<{
 }
 
 .item-name {
-  @apply text-white font-mono font-bold text-sm;
+  @apply text-white font-mono font-normal text-sm;
 }
 
 .item-rarity {
@@ -97,7 +97,7 @@ defineEmits<{
 }
 
 .price-value {
-  @apply text-orange-500 font-mono font-bold text-lg;
+  @apply text-orange-500 font-mono font-normal text-lg;
 }
 
 .price-label {

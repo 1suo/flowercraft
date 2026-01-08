@@ -35,7 +35,7 @@ defineEmits(['update:activeTab'])
 
 .tab-button {
   @apply flex-1 p-2 bg-void rounded-lg flex flex-col items-center justify-center transition-colors duration-200;
-  @apply font-mono font-bold text-sm text-dark-400;
+  @apply font-mono font-normal text-sm text-dark-400;
   border: 1px solid var(--tw-color-membrane);
 }
 

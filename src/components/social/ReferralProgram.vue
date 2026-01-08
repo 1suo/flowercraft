@@ -53,7 +53,7 @@ const handleShare = () => {
 }
 
 .section-title {
-  @apply text-primary-500 font-mono font-bold text-sm;
+  @apply text-primary-500 font-mono font-normal text-sm;
 }
 
 .referral-stats {
@@ -77,7 +77,7 @@ const handleShare = () => {
 }
 
 .count-number {
-  @apply text-primary-500 font-mono font-bold text-2xl;
+  @apply text-primary-500 font-mono font-normal text-2xl;
 }
 
 .referral-code-card {

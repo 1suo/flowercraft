@@ -87,7 +87,7 @@ const handlePurchase = (itemId: string) => {
 }
 
 .section-title {
-  @apply text-primary-500 font-mono font-bold text-lg;
+  @apply text-primary-500 font-mono font-normal text-lg;
 }
 
 .section-subtitle {

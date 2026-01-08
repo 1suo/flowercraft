@@ -135,7 +135,7 @@ const rarityGlowClass = computed(() => {
 }
 
 .dna-name {
-  @apply text-white font-mono font-bold text-base;
+  @apply text-white font-mono font-normal text-base;
 }
 
 .dna-description {
@@ -163,7 +163,7 @@ const rarityGlowClass = computed(() => {
 }
 
 .price-value {
-  @apply text-purple-500 font-mono font-bold text-lg;
+  @apply text-purple-500 font-mono font-normal text-lg;
 }
 
 .price-divider {

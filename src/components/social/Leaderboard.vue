@@ -40,7 +40,7 @@ interface Player {
 }
 
 .section-title {
-  @apply text-pink-500 font-mono font-bold text-sm;
+  @apply text-pink-500 font-mono font-normal text-sm;
 }
 
 .leaderboard-list {

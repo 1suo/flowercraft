@@ -1,6 +1,6 @@
 <template>
   <div ref="container" class="chemical-3d-preview w-full h-full relative overflow-hidden">
-    <div v-if="loading" class="absolute inset-0 flex items-center justify-center text-[10px] capitalize font-black text-white/40">
+    <div v-if="loading" class="absolute inset-0 flex items-center justify-center text-[10px] capitalize font-normal text-white/40">
       Loading...
     </div>
   </div>
@@ -280,7 +280,7 @@ function updateMeshInGroup(molGroup, mol) {
         const [r, g, b] = Chemical.getNodeColor(n);
         div.innerHTML = `<div class="type-container" style="background-color: rgba(${r * 255}, ${g * 255}, ${b * 255}, 0.7); color: ${(r * 0.299 + g * 0.587 + b * 0.114 > 0.5) ? '#000' : '#fff'}"><span>${labelData.type}</span></div><div class="valence-dots">${Array(labelData.valence).fill().map((_, dI) => `<span class="dot ${dI < labelData.usedValence ? 'filled' : ''}"></span>`).join('')}</div>`;
       } else {
-        div.innerHTML = `<div class="px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-black text-primary-500">${labelData.type}</div>`;
+        div.innerHTML = `<div class="px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-normal text-primary-500">${labelData.type}</div>`;
       }
       
       const lbl = new CSS2DObject(div);
@@ -386,7 +386,7 @@ function updateScene() {
           typeContainer.style.color =
             r * 0.299 + g * 0.587 + b * 0.114 > 0.5 ? "#000" : "#fff";
         } else {
-          div.innerHTML = `<div class="px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-black text-primary-500">${labelData.type}</div>`;
+          div.innerHTML = `<div class="px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-normal text-primary-500">${labelData.type}</div>`;
         }
         
         const lbl = new CSS2DObject(div);

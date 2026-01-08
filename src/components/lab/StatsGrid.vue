@@ -35,6 +35,6 @@ import Badge from '../ui/Badge.vue'
 }
 
 .text-value {
-  @apply font-mono font-bold text-orange-500;
+  @apply font-mono font-normal text-orange-500;
 }
 </style>

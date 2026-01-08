@@ -2,7 +2,7 @@
   <div class="p-2 space-y-4">
     <!-- Boosts Section -->
     <!-- <div> -->
-    <!--   <h2 class="text-xl font-bold mb-2">Boosts</h2> -->
+    <!--   <h2 class="text-xl font-normal mb-2">Boosts</h2> -->
     <!--   <div class="flex overflow-x-auto space-x-2 p-1"> -->
     <!--     <div v-for="boost in boosts" :key="boost.title" class="card card-compact w-48 bg-base-200 shadow flex-shrink-0"> -->
     <!--       <div class="card-body"> -->
@@ -19,7 +19,7 @@
     <!-- DNA Market -->
     <div class="dna-market">
       <div v-if="wallet">
-        <h3 class="text-xl font-bold mb-2">Latest DNAs</h3>
+        <h3 class="text-xl font-normal mb-2">Latest DNAs</h3>
         <p v-if="loadingDnas" class="status-message text-sm">
           Loading DNAs from blockchain...
         </p>

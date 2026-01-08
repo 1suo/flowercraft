@@ -32,7 +32,7 @@ defineEmits(['breed', 'mutate', 'mint', 'random', 'view-genotype']);
 }
 
 .button-text {
-  @apply font-mono font-bold text-xs;
+  @apply font-mono font-normal text-xs;
 }
 
 .button-subtitle {

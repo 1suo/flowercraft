@@ -87,7 +87,7 @@ defineEmits<{
 }
 
 .reward-value {
-  @apply text-orange-500 font-mono font-bold text-sm;
+  @apply text-orange-500 font-mono font-normal text-sm;
 }
 
 .completion-check {

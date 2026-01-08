@@ -86,7 +86,7 @@ defineEmits<{
 }
 
 .boost-name {
-  @apply text-white font-mono font-bold text-sm;
+  @apply text-white font-mono font-normal text-sm;
 }
 
 .boost-description {
@@ -114,7 +114,7 @@ defineEmits<{
 }
 
 .price-value {
-  @apply text-orange-500 font-mono font-bold text-sm;
+  @apply text-orange-500 font-mono font-normal text-sm;
 }
 
 .purchase-button {

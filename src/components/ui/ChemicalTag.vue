@@ -11,13 +11,13 @@
     @click="handleTap"
     :disabled="disabled"
   >
-    <span class="notation font-black tracking-tight leading-none truncate max-w-[120px]">
+    <span class="notation font-normal  leading-none truncate max-w-[120px]">
       {{ chemical.generateRationalNotation(0) }}
     </span>
     
     <div v-if="amount !== undefined" class="w-px h-3 bg-white/10 mx-0.5 shrink-0"></div>
     
-    <span v-if="amount !== undefined" class="amount font-black tabular-nums leading-none">
+    <span v-if="amount !== undefined" class="amount font-normal tabular-nums leading-none">
       {{ Math.round(amount) }}
     </span>
 

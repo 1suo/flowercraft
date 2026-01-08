@@ -50,7 +50,7 @@ const navItems: NavItem[] = [
 }
 
 .nav-label {
-  @apply text-dark-400 text-sm font-mono font-bold;
+  @apply text-dark-400 text-sm font-mono font-normal;
 }
 
 .nav-item.active .nav-label {

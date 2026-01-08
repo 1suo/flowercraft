@@ -4,7 +4,7 @@
       <button 
         v-for="(generation, genIndex) in lineage" 
         :key="generation.id" 
-        class="w-6 h-6 rounded-full border flex items-center justify-center transition-all duration-300 font-mono text-[9px] font-black" 
+        class="w-6 h-6 rounded-full border flex items-center justify-center transition-all duration-300 font-mono text-[9px] font-normal" 
         :class="isActive(genIndex) 
           ? 'bg-primary-500 border-primary-500 text-dark-950 shadow-glow-green' 
           : 'bg-white/5 border-white/10 text-gray-500 hover:border-white/30'"

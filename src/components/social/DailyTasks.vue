@@ -47,7 +47,7 @@ const handleClaim = (taskId: string) => {
 }
 
 .section-title {
-  @apply text-orange-500 font-mono font-bold text-sm;
+  @apply text-orange-500 font-mono font-normal text-sm;
 }
 
 .tasks-list {

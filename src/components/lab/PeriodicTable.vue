@@ -10,16 +10,16 @@
         :style="{ backgroundColor: element.color, color: element.textColor }"
       >
         <!-- Line 1: Number -->
-        <span class="text-[9px] font-black opacity-50 leading-none">#{{ element.type }}</span>
+        <span class="text-[9px] font-normal opacity-50 leading-none">#{{ element.type }}</span>
         
         <!-- Line 2: Name (Symbol) -->
-        <span class="text-sm font-black leading-none select-none">{{ element.symbol }}</span>
+        <span class="text-sm font-normal leading-none select-none">{{ element.symbol }}</span>
 
         <!-- Line 3: EN -->
-        <span class="text-[9px] font-black opacity-70 leading-none">E{{ element.en.toFixed(1) }}</span>
+        <span class="text-[9px] font-normal opacity-70 leading-none">E{{ element.en.toFixed(1) }}</span>
         
         <!-- Line 4: Radius -->
-        <span class="text-[9px] font-black opacity-70 leading-none">R{{ element.radius.toFixed(1) }}</span>
+        <span class="text-[9px] font-normal opacity-70 leading-none">R{{ element.radius.toFixed(1) }}</span>
 
         <!-- Valence Dots (Matching Renderer Style) -->
         <div class="flex gap-0.5 pointer-events-none">

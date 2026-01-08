@@ -9,7 +9,7 @@
         <div class="p-6 border-b border-white/5 flex justify-between items-center bg-white/2">
           <div class="flex flex-col gap-1">
             <span class="text-label text-primary-500">Molecular insight</span>
-            <h3 class="text-2xl font-black text-white tracking-tighter leading-none">
+            <h3 class="text-2xl font-normal text-white er leading-none">
               {{ uiStore.selectedChemical.generateRationalNotation(0) }}
             </h3>
           </div>
@@ -36,13 +36,13 @@
         <div class="p-6 bg-black/40 grid grid-cols-2 gap-4 border-t border-white/5">
           <div v-for="(val, label) in stats" :key="label" class="flex flex-col p-3 rounded-2xl bg-white/2 border border-white/5">
             <span class="text-label mb-1.5 leading-none text-dark-500">{{ label }}</span>
-            <span class="text-sm font-black text-white leading-none tracking-tight">{{ val }}</span>
+            <span class="text-sm font-normal text-white leading-none ">{{ val }}</span>
           </div>
         </div>
 
         <!-- Action Area -->
         <div class="p-6 bg-black/60 border-t border-white/5">
-           <button @click="uiStore.closeModal" class="btn-dna bg-white/5 border border-white/10 text-dark-300 hover:text-white w-full py-4 tracking-widest">Acknowledge Record</button>
+           <button @click="uiStore.closeModal" class="btn-dna bg-white/5 border border-white/10 text-dark-300 hover:text-white w-full py-4 ">Acknowledge Record</button>
         </div>
       </div>
     </div>

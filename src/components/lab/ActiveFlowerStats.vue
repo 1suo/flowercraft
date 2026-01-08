@@ -58,7 +58,7 @@ import Badge from '../ui/Badge.vue'
 }
 
 .flower-name {
-  @apply text-white font-mono font-bold text-xs;
+  @apply text-white font-mono font-normal text-xs;
 }
 
 .mini-actions {
@@ -86,6 +86,6 @@ import Badge from '../ui/Badge.vue'
 }
 
 .stat-value {
-  @apply text-white font-mono font-bold text-xs;
+  @apply text-white font-mono font-normal text-xs;
 }
 </style>

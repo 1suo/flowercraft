@@ -4,18 +4,18 @@
     <!-- 1. PHYSICS STATUS LINE (Status Pill at top) -->
     <div class="absolute top-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-full px-4 py-1.5 border border-glass-border backdrop-blur-glass shadow-glass flex items-center space-x-4 text-[9px] z-[60]">
       <div class="flex items-center space-x-2">
-        <span class="text-gray-500 capitalize tracking-widest text-[8px]">Physics</span>
-        <span :class="gpuInfo.backend === 'GPU' ? 'text-primary-500' : 'text-orange-500'" class="font-black capitalize tracking-widest">{{ gpuInfo.backend }}</span>
+        <span class="text-gray-500 capitalize  text-[8px]">Physics</span>
+        <span :class="gpuInfo.backend === 'GPU' ? 'text-primary-500' : 'text-orange-500'" class="font-normal capitalize ">{{ gpuInfo.backend }}</span>
       </div>
       <div class="w-px h-3 bg-white/10"></div>
       <div class="flex items-center space-x-1.5">
-        <span class="text-gray-500 capitalize tracking-widest">Alpha</span>
-        <span class="text-white font-bold">{{ gpuInfo.alpha }}</span>
+        <span class="text-gray-500 capitalize ">Alpha</span>
+        <span class="text-white font-normal">{{ gpuInfo.alpha }}</span>
       </div>
       <div class="w-px h-3 bg-white/10"></div>
       <div class="flex items-center space-x-1.5">
-        <span class="text-gray-500 capitalize font-black tracking-widest">T</span>
-        <span class="text-white font-bold">{{ gpuInfo.tickCount }}</span>
+        <span class="text-gray-500 capitalize font-normal ">T</span>
+        <span class="text-white font-normal">{{ gpuInfo.tickCount }}</span>
       </div>
       
       <div class="flex-grow"></div>
@@ -23,7 +23,7 @@
       <div class="flex items-center space-x-3">
          <button 
            @click="$emit('toggle-run')" 
-           class="px-3 py-0.5 rounded-full transition-all font-black capitalize tracking-widest border border-white/10 bg-white/5 hover:bg-white/10 shadow-sm"
+           class="px-3 py-0.5 rounded-full transition-all font-normal capitalize  border border-white/10 bg-white/5 hover:bg-white/10 shadow-sm"
            :class="gpuInfo.stopped ? 'text-primary-500' : 'text-red-400'"
          >
            {{ gpuInfo.stopped ? 'Play' : 'Halt' }}
@@ -41,15 +41,15 @@
     <div class="absolute top-12 left-3 right-3 pointer-events-auto bg-glass-bg rounded-2xl p-2 border border-glass-border backdrop-blur-glass shadow-glass flex items-center z-50 h-16">
       <div class="flex items-center space-x-4 px-2 border-r border-white/10 h-10">
         <div class="flex flex-col">
-          <span class="text-[7px] font-bold text-gray-500 capitalize tracking-widest">Cells</span>
-          <span class="text-lg font-black text-primary-500 leading-none">{{ stats.cellCount }}</span>
+          <span class="text-[7px] font-normal text-gray-500 capitalize ">Cells</span>
+          <span class="text-lg font-normal text-primary-500 leading-none">{{ stats.cellCount }}</span>
         </div>
       </div>
       
       <div class="flex-1 px-4">
         <div class="flex justify-between items-center mb-1">
-           <span class="text-[7px] text-gray-500 capitalize font-black">Expression</span>
-           <span class="text-[8px] text-purple-400 font-black">{{ stats.geneExecPercent }}%</span>
+           <span class="text-[7px] text-gray-500 capitalize font-normal">Expression</span>
+           <span class="text-[8px] text-purple-400 font-normal">{{ stats.geneExecPercent }}%</span>
         </div>
         <div class="w-full bg-black/40 h-1 rounded-full overflow-hidden">
            <div class="bg-purple-500 h-full transition-all duration-700 shadow-glow-purple" :style="{ width: stats.geneExecPercent + '%' }"></div>
@@ -58,8 +58,8 @@
 
       <div class="flex items-center space-x-2 bg-black/20 p-1.5 rounded-xl border border-white/5">
         <div class="flex flex-col items-center px-3 border-r border-white/10 mr-1">
-          <span class="text-[7px] text-gray-500 capitalize font-black">Age</span>
-          <span class="text-sm font-bold text-blue-400 leading-none">{{ stats.age }}</span>
+          <span class="text-[7px] text-gray-500 capitalize font-normal">Age</span>
+          <span class="text-sm font-normal text-blue-400 leading-none">{{ stats.age }}</span>
         </div>
         <div class="flex items-center space-x-1">
           <button 
@@ -67,7 +67,7 @@
             :key="amt"
             @click="$emit('grow', amt)" 
             :disabled="stats.isGrowing"
-            class="relative w-10 py-1.5 text-[9px] font-black hover:text-primary-500 text-gray-300 border border-white/10 rounded-lg transition-all active:scale-95 capitalize bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center overflow-hidden"
+            class="relative w-10 py-1.5 text-[9px] font-normal hover:text-primary-500 text-gray-300 border border-white/10 rounded-lg transition-all active:scale-95 capitalize bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center overflow-hidden"
           >
             <div v-if="stats.isGrowing" class="absolute inset-0 flex items-center justify-center bg-inherit">
                <BioLoader size="1.8em" class="text-gray-400" />
@@ -91,16 +91,16 @@
       >
         <div class="flex items-center space-x-4">
           <div class="flex items-center bg-black/40 rounded-full border border-white/10 p-0.5 shadow-inner" @click.stop>
-            <button v-for="t in ['env', 'root']" :key="t" @click="target = t" class="px-4 py-1 rounded-full text-[9px] capitalize font-black transition-all" :class="target === t ? 'bg-primary-500 text-dark-950 shadow-lg shadow-primary-500/20' : 'text-gray-500 hover:text-gray-300'">{{ t }}</button>
+            <button v-for="t in ['env', 'root']" :key="t" @click="target = t" class="px-4 py-1 rounded-full text-[9px] capitalize font-normal transition-all" :class="target === t ? 'bg-primary-500 text-dark-950 shadow-lg shadow-primary-500/20' : 'text-gray-500 hover:text-gray-300'">{{ t }}</button>
           </div>
-          <span v-if="isChemistryFolded" class="text-[10px] font-black text-gray-400 capitalize tracking-widest group-hover:text-primary-500 transition-colors hidden sm:flex items-center gap-2">
+          <span v-if="isChemistryFolded" class="text-[10px] font-normal text-gray-400 capitalize  group-hover:text-primary-500 transition-colors hidden sm:flex items-center gap-2">
             Chemistry <span class="text-[8px] opacity-40">({{ chemicals.length }})</span>
           </span>
         </div>
         
         <div class="flex items-center space-x-3">
           <div class="flex space-x-1.5 bg-black/20 px-2 py-1 rounded-xl border border-white/5 shadow-inner" @click.stop>
-            <button @click="$emit('add-random-chem', 10, target)" class="px-2.5 py-1 text-[9px] font-black rounded-lg bg-blue-600/30 border border-blue-500/30 text-blue-300 hover:bg-blue-500 hover:text-white transition-all active:scale-90 shadow-sm">+RANDOM</button>
+            <button @click="$emit('add-random-chem', 10, target)" class="px-2.5 py-1 text-[9px] font-normal rounded-lg bg-blue-600/30 border border-blue-500/30 text-blue-300 hover:bg-blue-500 hover:text-white transition-all active:scale-90 shadow-sm">+RANDOM</button>
           </div>
           
           <div class="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center text-gray-500 group-hover:text-white transition-all" :class="{ 'rotate-180': isChemistryFolded }">
@@ -116,7 +116,7 @@
         
         <!-- Context Molecules -->
         <div class="space-y-2">
-          <span class="text-[8px] font-black text-gray-500 capitalize px-1">Context</span>
+          <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Context</span>
           <div class="flex flex-wrap gap-1.5 content-start">
             <ChemicalTag 
               v-for="chem in chemicals" 
@@ -130,7 +130,7 @@
 
         <!-- Saved Library -->
         <div v-if="flowerStore.customChemicals.length" class="space-y-2 pb-2">
-          <span class="text-[8px] font-black text-gray-500 capitalize px-1">Library</span>
+          <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Library</span>
           <div class="flex flex-wrap gap-1.5 content-start">
             <div 
               v-for="saved in flowerStore.customChemicals" 
@@ -146,7 +146,7 @@
               />
               <!-- Inject overlay hint -->
               <div class="absolute inset-0 flex-center pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
-                <span class="bg-primary-500 text-dark-950 text-[7px] font-black px-1 rounded">INJECT</span>
+                <span class="bg-primary-500 text-dark-950 text-[7px] font-normal px-1 rounded">INJECT</span>
               </div>
             </div>
           </div>
@@ -159,11 +159,11 @@
       class="absolute left-3 pointer-events-auto bg-glass-bg rounded-full px-3 py-1.5 border border-glass-border backdrop-blur-glass shadow-glass flex items-center space-x-2 z-[60] transition-all duration-500 ease-in-out"
       :style="{ bottom: isChemistryFolded ? '66px' : '194px' }"
     >
-      <span class="text-[8px] text-gray-500 capitalize font-black tracking-widest">Env</span>
+      <span class="text-[8px] text-gray-500 capitalize font-normal ">Env</span>
       <div class="w-px h-2 bg-white/10"></div>
       <div class="flex items-center space-x-1.5">
-        <span class="text-[8px] text-gray-500 capitalize font-black">°C</span>
-        <span class="text-xs font-bold text-orange-400">25.4</span>
+        <span class="text-[8px] text-gray-500 capitalize font-normal">°C</span>
+        <span class="text-xs font-normal text-orange-400">25.4</span>
       </div>
     </div>
 

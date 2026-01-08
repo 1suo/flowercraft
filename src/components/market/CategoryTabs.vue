@@ -42,7 +42,7 @@
 }
 
 .tab-title {
-  @apply font-mono font-bold text-sm;
+  @apply font-mono font-normal text-sm;
 }
 
 .boosts-tab .tab-title {

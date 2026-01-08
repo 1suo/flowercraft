@@ -1,7 +1,7 @@
 <template>
   <div class="genotype-viewer font-mono w-full" :class="{ 'compact': compact }">
     <div v-if="!compact" class="mb-4 pb-3 border-b border-glass-border">
-      <div class="text-[10px] text-gray-500 capitalize tracking-widest mb-1">Genome</div>
+      <div class="text-[10px] text-gray-500 capitalize  mb-1">Genome</div>
       <div class="text-sm text-gray-400">{{ genes.length }} genes · {{ totalOpcodes }} opcodes</div>
     </div>
     
@@ -21,8 +21,8 @@
           @click="selectGene(gene.originalIndex)"
         >
           <div class="flex items-center gap-2">
-            <span class="text-[10px] text-primary-500 capitalize tracking-widest font-black">Gene {{ gene.originalIndex }}</span>
-            <span v-if="compact && isExecuting(gene.originalIndex)" class="text-[8px] bg-primary-500 text-void px-1 rounded font-bold animate-pulse">ACTIVE</span>
+            <span class="text-[10px] text-primary-500 capitalize  font-normal">Gene {{ gene.originalIndex }}</span>
+            <span v-if="compact && isExecuting(gene.originalIndex)" class="text-[8px] bg-primary-500 text-void px-1 rounded font-normal animate-pulse">ACTIVE</span>
           </div>
           <span class="text-[9px] text-gray-500">{{ Math.floor(gene.sequence.length / 2) }} ops</span>
         </div>
@@ -31,8 +31,8 @@
           <!-- Register Dashboard (if cellState provided) -->
           <div v-if="cellState" class="grid grid-cols-5 gap-1 mb-3 bg-void/80 p-2 rounded-lg border border-glass-border">
             <div v-for="(val, reg) in vm.reg" :key="reg" class="flex flex-col items-center bg-membrane/50 rounded py-1 border border-white/5">
-              <span class="text-[7px] text-gray-500 capitalize font-black mb-0.5">{{ reg }}</span>
-              <pre class="text-[10px] font-mono font-bold leading-none" :class="val !== 0 ? 'text-primary-500' : 'text-gray-600'">{{ 
+              <span class="text-[7px] text-gray-500 capitalize font-normal mb-0.5">{{ reg }}</span>
+              <pre class="text-[10px] font-mono font-normal leading-none" :class="val !== 0 ? 'text-primary-500' : 'text-gray-600'">{{ 
                 ['X', 'P', 'L'].includes(reg) ? Math.floor(val) : 
                 reg === 'F' ? (val ? 'T' : 'F') : 
                 val.toFixed(2) 
@@ -51,7 +51,7 @@
                 vm.reg.P === opIndex * 2 ? 'bg-primary-500/20 border-l-2 border-primary-500' : 'bg-membrane/30 border-l-2 border-transparent'
               ]"
             >
-              <span class="font-black min-w-[20px] text-primary-500">{{ opcode.code }}</span>
+              <span class="font-normal min-w-[20px] text-primary-500">{{ opcode.code }}</span>
               <span class="text-gray-400 group-hover:text-gray-200 transition-colors truncate">{{ opcodeDescription(opcode.code) }}</span>
               
               <!-- Mini trace values -->
@@ -70,11 +70,11 @@
           <div v-if="cellState" class="mt-3 flex gap-2">
             <button 
               @click.stop="stepVM" 
-              class="flex-1 py-1.5 bg-primary-500 text-void text-[10px] font-black capitalize rounded hover:bg-primary-400 transition-colors"
+              class="flex-1 py-1.5 bg-primary-500 text-void text-[10px] font-normal capitalize rounded hover:bg-primary-400 transition-colors"
             >Step</button>
             <button 
               @click.stop="resetVM" 
-              class="px-3 py-1.5 bg-membrane text-gray-400 text-[10px] font-black capitalize rounded hover:text-white transition-colors"
+              class="px-3 py-1.5 bg-membrane text-gray-400 text-[10px] font-normal capitalize rounded hover:text-white transition-colors"
             >Reset</button>
           </div>
         </div>

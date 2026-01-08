@@ -95,7 +95,7 @@ function createMoleculeGroup(chem) {
       if (props.showLabels === 2) {
         div.innerHTML = `<div class="type-container" style="background-color: rgba(${r*255}, ${g*255}, ${b*255}, 0.7); color: ${(r*0.299 + g*0.587 + b*0.114 > 0.5) ? '#000' : '#fff'}"><span>${labelData.type}</span></div><div class="valence-dots">${Array(labelData.valence).fill().map((_, dI) => `<span class="dot ${dI < labelData.usedValence ? 'filled' : ''}"></span>`).join('')}</div>`;
       } else {
-        div.innerHTML = `<div class="px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-black text-primary-500">${labelData.type}</div>`;
+        div.innerHTML = `<div class="px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-normal text-primary-500">${labelData.type}</div>`;
       }
       const lbl = new CSS2DObject(div);
       lbl.position.set(n.x, n.y, n.z);

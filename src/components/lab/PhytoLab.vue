@@ -26,7 +26,7 @@
     <div v-if="showGenotypeViewer" class="modal-overlay" @click.self="showGenotypeViewer = false">
       <div class="modal-content">
         <div class="modal-header">
-          <h2 class="text-xl font-bold">Genotype Structure</h2>
+          <h2 class="text-xl font-normal">Genotype Structure</h2>
           <button @click="showGenotypeViewer = false" class="close-btn">✕</button>
         </div>
         <GenotypeViewer v-if="displayedFlower" :genotype="displayedFlower.genotype" />
@@ -37,7 +37,7 @@
     <div v-if="selectedCell" class="modal-overlay" @click.self="selectedCell = null">
       <div class="modal-content">
         <div class="modal-header">
-          <h2 class="text-xl font-bold capitalize tracking-widest text-primary-500">CELL: {{ selectedCell.id }}</h2>
+          <h2 class="text-xl font-normal capitalize  text-primary-500">CELL: {{ selectedCell.id }}</h2>
           <button @click="selectedCell = null" class="close-btn">✕</button>
         </div>
         <CellViewer v-if="selectedCell" :cell="selectedCell" :flower="displayedFlower" />

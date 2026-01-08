@@ -3,10 +3,10 @@
     <!-- Compact Stats Row -->
     <div class="px-4 py-2 border-b border-glass-border bg-glass-bg/20 flex justify-between items-center text-[10px]">
       <div class="flex gap-4">
-        <div class="flex gap-1.5"><span class="text-gray-500 capitalize font-black">Generation</span><span class="text-primary-500 font-black">{{ activeState.generation || cell.generation || 0 }}</span></div>
-        <div class="flex gap-1.5"><span class="text-gray-500 capitalize font-black">Age</span><span class="text-primary-500 font-black">{{ activeState.metrics?.age ?? cell.metrics?.age }}</span></div>
+        <div class="flex gap-1.5"><span class="text-gray-500 capitalize font-normal">Generation</span><span class="text-primary-500 font-normal">{{ activeState.generation || cell.generation || 0 }}</span></div>
+        <div class="flex gap-1.5"><span class="text-gray-500 capitalize font-normal">Age</span><span class="text-primary-500 font-normal">{{ activeState.metrics?.age ?? cell.metrics?.age }}</span></div>
       </div>
-      <div class="flex gap-1.5"><span class="text-gray-500 capitalize font-black">Active Gene</span><span class="text-accent font-black">#{{ activeState.activeGeneIndex ?? cell.activeGeneIndex }}</span></div>
+      <div class="flex gap-1.5"><span class="text-gray-500 capitalize font-normal">Active Gene</span><span class="text-accent font-normal">#{{ activeState.activeGeneIndex ?? cell.activeGeneIndex }}</span></div>
     </div>
 
     <!-- Timeline (Horizontal, Latest on Right) -->
@@ -34,7 +34,7 @@
           title="Current (Live) State"
         ></button>
       </div>
-      <div class="flex justify-between mt-1 text-[8px] text-gray-600 font-black capitalize">
+      <div class="flex justify-between mt-1 text-[8px] text-gray-600 font-normal capitalize">
         <span>History</span>
         <span v-if="viewingSnapshot" class="text-orange-500 animate-pulse">Snapshot T:{{ viewingSnapshot.tick }}</span>
         <span>Live</span>
@@ -48,7 +48,7 @@
         <!-- Descriptor -->
         <div class="accordion-item border border-glass-border rounded-xl overflow-hidden bg-glass-bg/20">
           <button @click="toggleSection('descriptor')" class="w-full flex justify-between items-center p-3 hover:bg-white/5 transition-colors">
-            <h4 class="text-[10px] text-gray-400 capitalize font-black tracking-widest">Biochemical Descriptor</h4>
+            <h4 class="text-[10px] text-gray-400 capitalize font-normal ">Biochemical Descriptor</h4>
             <div class="flex items-center gap-2">
               <code class="text-[9px] text-primary-500">{{ activeDescriptorHex }}</code>
               <span class="text-gray-600 text-[8px]">{{ expandedSections.descriptor ? '▲' : '▼' }}</span>
@@ -60,7 +60,7 @@
               <div class="flex-1 h-1 bg-membrane rounded-full overflow-hidden">
                 <div class="h-full" :class="getTraitBarClass(index)" :style="{ width: (byte/255*100) + '%' }"></div>
               </div>
-              <span class="text-[9px] font-black min-w-[20px] text-right" :class="getTraitColorClass(index)">{{ byte }}</span>
+              <span class="text-[9px] font-normal min-w-[20px] text-right" :class="getTraitColorClass(index)">{{ byte }}</span>
             </div>
           </div>
         </div>
@@ -68,7 +68,7 @@
         <!-- VM Trace (W-Full, No side padding) -->
         <div class="accordion-item border border-glass-border rounded-xl overflow-hidden bg-glass-bg/20">
           <button @click="toggleSection('gene')" class="w-full flex justify-between items-center p-3 hover:bg-white/5 transition-colors">
-            <h4 class="text-[10px] text-gray-400 capitalize font-black tracking-widest">Gene VM Trace</h4>
+            <h4 class="text-[10px] text-gray-400 capitalize font-normal ">Gene VM Trace</h4>
             <span class="text-gray-600 text-[8px]">{{ expandedSections.gene ? '▲' : '▼' }}</span>
           </button>
           <div v-if="expandedSections.gene" class="w-full p-0">
@@ -85,7 +85,7 @@
         <!-- Chemistry (Integrated Tags) -->
         <div class="accordion-item border border-glass-border rounded-xl overflow-hidden bg-glass-bg/20">
           <button @click="toggleSection('chemistry')" class="w-full flex justify-between items-center p-3 hover:bg-white/5 transition-colors">
-            <h4 class="text-[10px] text-gray-400 capitalize font-black tracking-widest">Cytoplasmic context</h4>
+            <h4 class="text-[10px] text-gray-400 capitalize font-normal ">Cytoplasmic context</h4>
             <div class="flex items-center gap-2">
               <span class="text-[10px] text-gray-500">{{ activeChemistry.length }} types</span>
               <span class="text-gray-600 text-[8px]">{{ expandedSections.chemistry ? '▲' : '▼' }}</span>

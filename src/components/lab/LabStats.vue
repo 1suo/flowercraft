@@ -65,11 +65,11 @@ const store = useStore();
 }
 
 .brand-symbol {
-  @apply text-dark-950 font-mono font-bold text-sm;
+  @apply text-dark-950 font-mono font-normal text-sm;
 }
 
 .brand-title {
-  @apply text-primary-500 font-mono font-bold text-sm;
+  @apply text-primary-500 font-mono font-normal text-sm;
 }
 
 .brand-subtitle {
@@ -81,7 +81,7 @@ const store = useStore();
 }
 
 .dna-points {
-  @apply text-primary-500 font-mono font-bold text-sm;
+  @apply text-primary-500 font-mono font-normal text-sm;
 }
 
 .resource-label {
@@ -101,6 +101,6 @@ const store = useStore();
 }
 
 .stat-value {
-  @apply text-white font-mono font-bold text-xs;
+  @apply text-white font-mono font-normal text-xs;
 }
 </style>

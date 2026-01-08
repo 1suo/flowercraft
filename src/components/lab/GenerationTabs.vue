@@ -3,7 +3,7 @@
     <button 
       v-for="tab in ['Garden', 'Gen 1', 'Minted', 'Gen 3', 'Random']" 
       :key="tab"
-      class="gen-button flex-1 py-2 px-3 rounded-lg text-[9px] font-black capitalize transition-all tracking-wider"
+      class="gen-button flex-1 py-2 px-3 rounded-lg text-[9px] font-normal capitalize transition-all "
       :class="activeTab === tab ? 'bg-primary-500 text-dark-950 shadow-glow-green' : 'text-dark-400 hover:text-white/60 hover:bg-white/5'"
       @click="activeTab = tab"
     >

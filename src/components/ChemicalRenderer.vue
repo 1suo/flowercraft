@@ -56,11 +56,6 @@
       <div v-if="!isFolded" class="flex-1 overflow-hidden flex flex-col animate-in fade-in duration-300">
         <div v-if="activeTab === 'Builder'" class="flex-1 flex flex-col overflow-hidden">
           <div class="flex-1 p-4 flex flex-col gap-4 overflow-y-auto custom-scrollbar">
-            <div class="flex gap-2">
-              <button @click="showLoadContextModal = true" class="flex-1 py-2 rounded-xl bg-primary-500/10 text-primary-500 border border-primary-500/20 hover:bg-primary-500/20 text-[10px] font-medium uppercase">
-                Add from Saved
-              </button>
-            </div>
             <div class="flex flex-col gap-2">
               <div class="h-52 rounded-3xl bg-black/90 border border-white/10 relative overflow-hidden shrink-0 shadow-inner">
                 <Chemical3DPreview 
@@ -73,9 +68,9 @@
                   class="absolute inset-0 z-10"
                 />
                 <div v-if="sandboxMolecules.length" class="absolute bottom-4 right-4 z-20 flex gap-2">
-                  <button v-if="sandboxMolecules.length > 1" @click="reactSandbox" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 font-medium uppercase text-[10px] shadow-glow-primary">React</button>
-                  <button @click="injectSandboxToMain" class="btn-primary !py-1.5 !px-4 !rounded-lg !text-[10px] shadow-glow-primary font-medium uppercase">Push</button>
-                  <button @click="clearSandbox" class="btn-dna bg-red-500/10 text-red-400 border border-red-500/20 !py-1.5 !px-4 !rounded-lg text-[10px] font-medium uppercase">Reset</button>
+                  <button v-if="sandboxMolecules.length > 1" @click="reactSandbox" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 uppercase text-[10px] shadow-glow-primary">React</button>
+                  <button @click="injectSandboxToMain" class="btn-primary !py-1.5 !px-4 !rounded-lg !text-[10px] shadow-glow-primary uppercase">Push</button>
+                  <button @click="clearSandbox" class="btn-dna bg-red-500/10 text-red-400 border border-red-500/20 !py-1.5 !px-4 !rounded-lg text-[10px] uppercase">Reset</button>
                 </div>
               </div>
               <div v-if="sandboxFragments.length" class="flex flex-wrap gap-2">
@@ -89,13 +84,16 @@
                   <button @click.stop="removeSandboxMolecule(i)" class="w-3 h-3 flex-center text-red-400 hover:text-red-300 ml-1 relative z-10">×</button>
                 </ChemicalTag>
               </div>
-              <div v-if="sandboxMolecules.length > 1" class="flex justify-center">
-              </div>
             </div>
             <div class="flex-1 min-h-[300px]"><PeriodicTable @select-element="addAtomByType" /></div>
           </div>
         </div>
         <div v-if="activeTab === 'Registry'" class="flex-1 flex flex-col overflow-hidden">
+          <div class="p-4 border-b border-white/5">
+            <button @click="showLoadContextModal = true" class="w-full py-2 rounded-xl bg-primary-500/10 text-primary-500 border border-primary-500/20 hover:bg-primary-500/20 text-[10px] uppercase">
+              Load Saved Context
+            </button>
+          </div>
           <div class="flex-1 overflow-y-auto custom-scrollbar p-6">
             <div class="flex flex-wrap gap-2">
               <ChemicalTag
