@@ -249,6 +249,7 @@ function removeSandboxMolecule(idx) {
 }
 
 function reactSandbox() {
+  console.log('reactSandbox called, molecules:', sandboxMolecules.value.length);
   if (sandboxMolecules.value.length < 2) return;
   
   const i = 0;
@@ -256,11 +257,15 @@ function reactSandbox() {
   const molA = sandboxMolecules.value[i];
   const molB = sandboxMolecules.value[j];
   
+  console.log('Reacting:', molA.generateRationalNotation(0), '+', molB.generateRationalNotation(0));
+  
   const posMap = new Map();
   molA.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
   molB.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
   
   const result = molA.reactWith(molB, { temperature: env.value.temperature });
+  console.log('Reaction result:', result.bondsFormed, 'formed,', result.bondsBroken, 'broken');
+  
   if (result.bondsFormed > 0 || result.bondsBroken > 0) {
     const allProducts = [];
     result.products.forEach(p => {
@@ -275,6 +280,7 @@ function reactSandbox() {
       allProducts.push(...p.splitIntoFragments());
     });
     
+    console.log('Products:', allProducts.map(p => p.generateRationalNotation(0)).join(', '));
     sandboxMolecules.value.splice(0, 2, ...allProducts);
     nextTick(() => {
       if (sandboxPreview.value) {
@@ -282,6 +288,8 @@ function reactSandbox() {
         sandboxPreview.value.updatePhysics();
       }
     });
+  } else {
+    console.log('No reaction occurred');
   }
 }
 
