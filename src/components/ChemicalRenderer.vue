@@ -2,10 +2,15 @@
   <div class="chemical-designer-container absolute inset-0 overflow-hidden bg-void flex flex-col font-mono text-xs">
     <!-- Context Stats Row (like CellViewer) -->
     <div class="absolute top-4 inset-x-4 flex flex-col items-center pointer-events-none z-[60]">
-      <div class="flex items-center gap-x-4 gap-y-1 pointer-events-auto bg-glass-bg/20 border border-glass-border px-4 py-2 rounded-2xl shadow-2xl flex-wrap justify-center text-[10px]">
-        <div v-for="(val, label) in contextStats" :key="label" class="flex gap-1.5 items-center shrink-0">
-          <span class="text-gray-500 capitalize font-black">{{ label }}</span>
-          <span class="text-primary-500 font-black">{{ val }}</span>
+      <div class="flex items-center gap-x-4 gap-y-2 pointer-events-auto bg-glass-bg/20 border border-glass-border px-4 py-2 rounded-2xl shadow-2xl flex-wrap justify-center text-[10px]">
+        <div v-for="(stat, label) in contextStats" :key="label" class="flex flex-col gap-0.5 shrink-0 min-w-[60px]">
+          <div class="flex justify-between items-center gap-2">
+            <span class="text-gray-500 capitalize font-black text-[9px]">{{ label }}</span>
+            <span class="text-primary-500 font-black text-[10px]">{{ typeof stat.val === 'number' && stat.val < 1 ? stat.val.toFixed(2) : Math.round(stat.val) }}</span>
+          </div>
+          <div class="h-1 bg-membrane rounded-full overflow-hidden">
+            <div class="h-full rounded-full transition-all" :class="`bg-${stat.color}-500`" :style="{ width: Math.min(100, (stat.val / stat.max) * 100) + '%' }"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -65,6 +70,9 @@
                   <span>{{ mol.generateRationalNotation(0) }}</span>
                   <button @click="removeSandboxMolecule(i)" class="w-3 h-3 flex-center text-red-400 hover:text-red-300">×</button>
                 </div>
+              </div>
+              <div v-if="sandboxMolecules.length > 1" class="flex justify-center">
+                <button @click="reactSandbox" class="px-4 py-1.5 rounded-xl bg-primary-500 text-dark-950 font-black uppercase text-[10px] shadow-glow-primary">React</button>
               </div>
             </div>
             <div class="flex-1 min-h-[300px]"><PeriodicTable @select-element="addAtomByType" /></div>
@@ -134,15 +142,34 @@ function cycleLabels() {
 }
 
 const contextStats = computed(() => {
-  if (contextMolecules.value.length === 0) return { Mols: 0, Mass: 0, Stab: '0%' };
+  if (contextMolecules.value.length === 0) {
+    return {
+      mols: { val: 0, max: 10, color: 'primary' },
+      mass: { val: 0, max: 100, color: 'primary' },
+      stab: { val: 0, max: 1, color: 'green' },
+      react: { val: 0, max: 1, color: 'red' },
+      energy: { val: 0, max: 100, color: 'yellow' }
+    };
+  }
+  
   let count = contextMolecules.value.length;
-  let p = { mass: 0, stab: 0 };
+  let totals = { mass: 0, stab: 0, react: 0, energy: 0 };
+  
   contextMolecules.value.forEach(m => {
     const d = m.deriveMolecularProperties();
-    p.mass += d.size;
-    p.stab += d.stability;
+    totals.mass += d.size;
+    totals.stab += d.stability;
+    totals.react += d.reactivity;
+    totals.energy += d.energyDensity;
   });
-  return { Mols: count, Mass: Math.round(p.mass), Stab: `${Math.round(p.stab / count * 100)}%` };
+  
+  return {
+    mols: { val: count, max: 20, color: 'primary' },
+    mass: { val: Math.round(totals.mass), max: 200, color: 'primary' },
+    stab: { val: totals.stab / count, max: 1, color: 'green' },
+    react: { val: totals.react / count, max: 1, color: 'red' },
+    energy: { val: totals.energy / count, max: 100, color: 'yellow' }
+  };
 });
 
 const sandboxFragments = computed(() => {
@@ -205,6 +232,26 @@ function removeSandboxMolecule(idx) {
   sandboxMolecules.value.splice(idx, 1);
   if (sandboxPreview.value) {
     sandboxPreview.value.updateScene();
+  }
+}
+
+function reactSandbox() {
+  if (sandboxMolecules.value.length < 2) return;
+  
+  const i = 0;
+  const j = 1;
+  const molA = sandboxMolecules.value[i];
+  const molB = sandboxMolecules.value[j];
+  
+  const result = molA.reactWith(molB, { temperature: env.value.temperature });
+  if (result.bondsFormed > 0 || result.bondsBroken > 0) {
+    sandboxMolecules.value.splice(0, 2, ...result.products);
+    nextTick(() => {
+      if (sandboxPreview.value) {
+        sandboxPreview.value.updateScene();
+        sandboxPreview.value.updatePhysics();
+      }
+    });
   }
 }
 
