@@ -36,9 +36,11 @@
           <div class="flex-1 p-4 flex flex-col gap-4 overflow-y-auto custom-scrollbar">
             <div class="h-52 rounded-3xl bg-black/90 border border-white/10 relative overflow-hidden shrink-0 shadow-inner">
                <div ref="sandboxContainer" class="absolute inset-0 z-10"></div>
-               <div v-if="sandboxChem.nodes.length" class="absolute top-4 left-5 z-20 flex flex-col pointer-events-none">
-                  <span class="text-lg font-black text-white leading-none tracking-tight">{{ sandboxChem.generateRationalNotation(0) }}</span>
-                  <span class="mt-1 text-[9px] font-black text-primary-500 uppercase tracking-widest opacity-80">{{ (sandboxChem.deriveMolecularProperties().stability * 100).toFixed(0) }}% Stable</span>
+               <div v-if="sandboxFragments.length" class="absolute top-4 left-5 z-20 flex flex-col gap-1 pointer-events-none">
+                  <div v-for="(frag, i) in sandboxFragments" :key="i" class="text-sm font-black text-white leading-none tracking-tight">
+                    {{ frag.generateRationalNotation(0) }}
+                  </div>
+                  <span class="mt-1 text-[9px] font-black text-primary-500 uppercase tracking-widest opacity-80">{{ sandboxFragments.length }} molecule(s)</span>
                </div>
                <div v-if="sandboxChem.nodes.length" class="absolute bottom-4 right-4 z-20 flex gap-2">
                   <button @click="injectSandboxToMain" class="btn-primary !py-1.5 !px-4 !rounded-lg !text-[10px] shadow-glow-primary font-black uppercase">Push</button>
@@ -100,7 +102,7 @@ let sScene, sCamera, sRenderer, sLabelRenderer, sControls;
 let mainGroup = null;
 let sGroup = null;
 const worker = ref(null);
-const atomMap = new Map();
+const atomIndex = new Map(); // atomId -> node reference
 const contextMolecules = ref([]);
 const sandboxChem = ref(new Chemical("sandbox"));
 const env = ref({ temperature: 298 });
@@ -125,13 +127,53 @@ const contextStats = computed(() => {
   return { Mols: count, Mass: Math.round(p.mass), Stab: `${Math.round(p.stab/count * 100)}%` };
 });
 
+const sandboxFragments = computed(() => {
+  if (!sandboxChem.value || sandboxChem.value.nodes.length === 0) return [];
+  return sandboxChem.value.splitIntoFragments();
+});
+
 function getAtomColor(node) { const [r, g, b] = Chemical.getNodeColor(node); return `rgb(${r*255}, ${g*255}, ${b*255})`; }
 function getAtomSymbol(node) { return Chemical.getAtomSymbol(node); }
 
-function removeAtomFromSandbox(idx) { sandboxChem.value.nodes.splice(idx, 1); sandboxChem.value.edges = []; sandboxChem.value.initTopology(); refreshScene(); }
+function removeAtomFromSandbox(idx) { 
+  sandboxChem.value.nodes.splice(idx, 1); 
+  sandboxChem.value.edges = []; 
+  sandboxChem.value.initTopology(); 
+  if (sScene) {
+    if (sGroup) { 
+      sGroup.children.forEach(c => { 
+        if (c instanceof CSS2DObject) { if (c.element?.parentNode) c.element.parentNode.removeChild(c.element); }
+        if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); 
+      }); 
+      sScene.remove(sGroup); 
+    }
+    sGroup = createMoleculeGroup(sandboxChem.value, true); 
+    sScene.add(sGroup);
+  }
+}
+
 function addAtomByType(element) {
-  const newNode = { atomId: Math.floor(Math.random() * 10000000), type: element.type, id: sandboxChem.value.nodes.length, x: (Math.random()-0.5)*5, y: (Math.random()-0.5)*5, z: (Math.random()-0.5)*5 };
-  sandboxChem.value.nodes.push(newNode); sandboxChem.value.initTopology(); refreshScene();
+  const newNode = { 
+    atomId: Math.floor(Math.random() * 10000000), 
+    type: element.type, 
+    id: sandboxChem.value.nodes.length, 
+    x: (Math.random()-0.5)*5, 
+    y: (Math.random()-0.5)*5, 
+    z: (Math.random()-0.5)*5 
+  };
+  sandboxChem.value.nodes.push(newNode); 
+  sandboxChem.value.initTopology(); 
+  if (sScene) {
+    if (sGroup) { 
+      sGroup.children.forEach(c => { 
+        if (c instanceof CSS2DObject) { if (c.element?.parentNode) c.element.parentNode.removeChild(c.element); }
+        if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); 
+      }); 
+      sScene.remove(sGroup); 
+    }
+    sGroup = createMoleculeGroup(sandboxChem.value, true); 
+    sScene.add(sGroup);
+  }
 }
 function injectSandboxToMain() { 
   if (!sandboxChem.value?.nodes.length) return; 
@@ -148,40 +190,56 @@ function reactRandomPair() {
   if (contextMolecules.value.length < 2) return;
   const i = Math.floor(Math.random() * contextMolecules.value.length), j = (i + 1) % contextMolecules.value.length;
   const molA = contextMolecules.value[i], molB = contextMolecules.value[j];
+  
+  // Store positions before reaction
+  const posMap = new Map();
+  molA.nodes.forEach(n => posMap.set(n.atomId, {x: n.x, y: n.y, z: n.z}));
+  molB.nodes.forEach(n => posMap.set(n.atomId, {x: n.x, y: n.y, z: n.z}));
+  
   const res = molA.reactWith(molB, { temperature: env.value.temperature });
   if (res.thermodynamics) {
     reactionLogs.value.unshift({ type: res.thermodynamics.type, desc: `${molA.generateRationalNotation(0)} + ${molB.generateRationalNotation(0)}`, time: new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' }) });
     const toRemove = [i, j].sort((a, b) => b - a); toRemove.forEach(idx => contextMolecules.value.splice(idx, 1));
     const allProducts = [];
-    res.products.forEach(p => allProducts.push(...p.splitIntoFragments()));
+    res.products.forEach(p => {
+      // Restore positions for product nodes
+      p.nodes.forEach(n => {
+        const saved = posMap.get(n.atomId);
+        if (saved) {
+          n.x = saved.x;
+          n.y = saved.y;
+          n.z = saved.z;
+        }
+      });
+      allProducts.push(...p.splitIntoFragments());
+    });
     contextMolecules.value.push(...allProducts);
     refreshScene();
+    updatePhysics(); // Restart physics with new structure
   }
 }
 
 function removeMolecule(idx) { contextMolecules.value.splice(idx, 1); refreshScene(); }
-function cleanContext() { contextMolecules.value = []; reactionLogs.value = []; refreshScene(); }
+function cleanContext() { 
+  contextMolecules.value = []; 
+  reactionLogs.value = []; 
+  refreshScene(); 
+  updatePhysics(); // Restart physics for clean slate
+}
 
 function createMoleculeGroup(chem, isSandbox) {
   const group = new THREE.Group(); if (!chem.nodes.length) return group;
   const pos = new Float32Array(chem.nodes.length * 3);
   const col = new Float32Array(chem.nodes.length * 3);
   chem.nodes.forEach((n, i) => {
-    if (n.x === undefined || n.y === undefined || n.z === undefined || isNaN(n.x) || isNaN(n.y) || isNaN(n.z) || (n.x === 0 && n.y === 0 && n.z === 0)) { 
+    // Only randomize if coords are truly unset, keep existing positions
+    if (n.x === undefined || n.y === undefined || n.z === undefined) { 
       n.x = (Math.random()-0.5)*5; 
       n.y = (Math.random()-0.5)*5; 
       n.z = (Math.random()-0.5)*5; 
     }
     pos[i*3] = n.x; pos[i*3+1] = n.y; pos[i*3+2] = n.z;
     const [r,g,b] = Chemical.getNodeColor(n); col[i*3] = r; col[i*3+1] = g; col[i*3+2] = b;
-    let lbl = null;
-    if (showLabels.value > 0) {
-      const labelData = chem.getAtomLabel(chem.nodes[i]); const div = document.createElement("div"); div.className = "atom-label";
-      if (showLabels.value === 2) div.innerHTML = `<div class="type-container" style="background-color: rgba(${r*255}, ${g*255}, ${b*255}, 0.7); color: ${ (r*0.299 + g*0.587 + b*0.114 > 0.5) ? '#000' : '#fff' }"><span>${labelData.type}</span></div><div class="valence-dots">${Array(labelData.valence).fill().map((_, dI) => `<span class="dot ${dI < labelData.usedValence ? 'filled' : ''}"></span>`).join('')}</div>`;
-      else div.innerHTML = `<div class="px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-black text-primary-500">${labelData.type}</div>`;
-      lbl = new CSS2DObject(div); lbl.position.set(n.x, n.y, n.z); group.add(lbl);
-    }
-    atomMap.set(n.atomId, { node: chem.nodes[i], lbl });
   });
   const pG = new THREE.BufferGeometry(); pG.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); pG.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   group.add(new THREE.Points(pG, new THREE.PointsMaterial({ vertexColors: true, size: 0.6, sizeAttenuation: true, transparent: true, opacity: 0.9 })));
@@ -204,14 +262,24 @@ function refreshScene() {
   }
   mainGroup = new THREE.Group(); 
   scene.add(mainGroup); 
-  atomMap.clear();
+  atomIndex.clear();
   
   contextMolecules.value.forEach((m, idx) => {
     const g = createMoleculeGroup(m, false);
-    // Don't position groups - let physics handle all positioning
     g.position.set(0, 0, 0);
     mainGroup.add(g);
   });
+  
+  // Rebuild atomIndex
+  for (const chem of contextMolecules.value) {
+    if (chem instanceof Chemical && chem.nodes.length >= 1) {
+      for (const n of chem.nodes) {
+        if (n && n.atomId !== undefined) {
+          atomIndex.set(n.atomId, n);
+        }
+      }
+    }
+  }
   
   if (sScene && sandboxChem.value) {
     if (sGroup) { 
@@ -225,7 +293,7 @@ function refreshScene() {
     sScene.add(sGroup);
   }
   
-  updatePhysics();
+  // DON'T call updatePhysics() here - let physics continue with preserved positions
 }
 
 function initThree() {
@@ -278,44 +346,96 @@ function initSandboxThree() {
 function initWorker() {
   if (worker.value) worker.value.terminate();
   worker.value = new Worker(new URL("../flower/chemworker.js", import.meta.url), { type: "module" });
-  let tickCount = 0;
+  let simulationTimeout = null;
   worker.value.onmessage = (e) => {
-    if (e.data.type === "tick") {
-      tickCount++;
-      e.data.nodes.forEach(wn => { 
-        const entry = atomMap.get(wn.id); 
-        if (entry && Number.isFinite(wn.x) && Number.isFinite(wn.y) && Number.isFinite(wn.z)) { 
-          entry.node.x = wn.x; 
-          entry.node.y = wn.y; 
-          entry.node.z = wn.z;
-        } 
-      });
-      // Only rebuild meshes every 3 ticks to avoid overwhelming the renderer
-      if (tickCount % 3 === 0) {
-        refreshMeshes();
+    const { type, nodes } = e.data || {};
+    if (type === "tick" && Array.isArray(nodes)) {
+      for (const wn of nodes) {
+        const loc = atomIndex.get(wn.id);
+        if (loc && !isNaN(wn.x) && !isNaN(wn.y) && !isNaN(wn.z)) {
+          loc.x = wn.x || 0;
+          loc.y = wn.y || 0;
+          loc.z = wn.z || 0;
+        }
       }
+      // Rebuild all molecule meshes
+      if (mainGroup) {
+        mainGroup.children.forEach((g, i) => {
+          const mol = contextMolecules.value[i];
+          if (mol) updateMeshInGroup(g, mol);
+        });
+      }
+      clearTimeout(simulationTimeout);
+      simulationTimeout = setTimeout(() => {
+        if (worker.value) worker.value.postMessage({ type: "stop" });
+      }, 10000);
     }
-  };
-  worker.value.onerror = (err) => {
-    console.error('[Worker error]', err);
   };
 }
 
 function updatePhysics() {
   if (!worker.value) return;
-  const molecules = [];
+  
+  // Build flat graph like old version
+  const nodes = [];
+  const links = [];
+  
   contextMolecules.value.forEach(chem => {
-    const nodes = chem.nodes.map(n => ({ id: n.atomId, x: n.x, y: n.y, z: n.z, mass: 1.0 }));
-    const links = chem.edges.map(e => ({ source: chem.nodes[e[0]].atomId, target: chem.nodes[e[1]].atomId }));
-    molecules.push({ id: chem.id, nodes, links });
+    if (!(chem instanceof Chemical) || chem.nodes.length < 1) return;
+    for (const n of chem.nodes) {
+      if (n && n.atomId !== undefined) {
+        nodes.push({
+          id: n.atomId,
+          x: n.x || ((n.id % 3) - 1) * 5,
+          y: n.y || ((Math.floor(n.id / 3) % 3) - 1) * 5,
+          z: n.z || ((Math.floor(n.id / 9) % 3) - 1) * 5,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          mass: 1.0
+        });
+      }
+    }
+    for (const [s, t] of chem.edges) {
+      const sn = chem.nodes[s];
+      const tn = chem.nodes[t];
+      if (sn && tn && sn.atomId !== undefined && tn.atomId !== undefined) {
+        links.push({
+          source: sn.atomId,
+          target: tn.atomId
+        });
+      }
+    }
   });
+  
   if (sandboxChem.value?.nodes.length) {
-    const nodes = sandboxChem.value.nodes.map(n => ({ id: n.atomId, x: n.x, y: n.y, z: n.z, mass: 1.0 }));
-    const links = sandboxChem.value.edges.map(e => ({ source: sandboxChem.value.nodes[e[0]].atomId, target: sandboxChem.value.nodes[e[1]].atomId }));
-    molecules.push({ id: "sandbox", nodes, links });
+    for (const n of sandboxChem.value.nodes) {
+      if (n && n.atomId !== undefined) {
+        nodes.push({
+          id: n.atomId,
+          x: n.x || ((n.id % 3) - 1) * 5,
+          y: n.y || ((Math.floor(n.id / 3) % 3) - 1) * 5,
+          z: n.z || ((Math.floor(n.id / 9) % 3) - 1) * 5,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          mass: 1.0
+        });
+      }
+    }
+    for (const [s, t] of sandboxChem.value.edges) {
+      const sn = sandboxChem.value.nodes[s];
+      const tn = sandboxChem.value.nodes[t];
+      if (sn && tn && sn.atomId !== undefined && tn.atomId !== undefined) {
+        links.push({
+          source: sn.atomId,
+          target: tn.atomId
+        });
+      }
+    }
   }
   
-  worker.value.postMessage({ type: "init", data: { molecules } });
+  worker.value.postMessage({ type: "init", data: { nodes, links } });
 }
 
 function updateMeshInGroup(molGroup, mol) {
@@ -406,7 +526,16 @@ function animate() {
   if (sScene) { sControls?.update(); sRenderer?.render(sScene, sCamera); sLabelRenderer?.render(sScene, sCamera); }
 }
 
-onMounted(async () => { await nextTick(); initDefaultMolecules(); initThree(); initSandboxThree(); initWorker(); animate(); refreshScene(); });
+onMounted(async () => { 
+  await nextTick(); 
+  initDefaultMolecules(); 
+  initThree(); 
+  initSandboxThree(); 
+  initWorker(); 
+  animate(); 
+  refreshScene(); 
+  updatePhysics(); // Start physics on mount
+});
 onUnmounted(() => { 
   worker.value?.terminate(); 
   if (renderer) { renderer.dispose(); }
