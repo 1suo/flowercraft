@@ -202,7 +202,10 @@ function refreshScene() {
     }); });
     scene.remove(mainGroup);
   }
-  mainGroup = new THREE.Group(); scene.add(mainGroup); atomMap.clear();
+  mainGroup = new THREE.Group(); 
+  scene.add(mainGroup); 
+  atomMap.clear();
+  
   contextMolecules.value.forEach((m, idx) => {
     const g = createMoleculeGroup(m, false);
     const angle = (idx / contextMolecules.value.length) * Math.PI * 2;
@@ -210,13 +213,19 @@ function refreshScene() {
     g.position.set(Math.cos(angle) * dist, Math.sin(angle) * dist, 0);
     mainGroup.add(g);
   });
+  
   if (sScene && sandboxChem.value) {
-    if (sGroup) { sGroup.children.forEach(c => { 
-      if (c instanceof CSS2DObject) { if (c.element?.parentNode) c.element.parentNode.removeChild(c.element); }
-      if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); 
-    }); sScene.remove(sGroup); }
-    sGroup = createMoleculeGroup(sandboxChem.value, true); sScene.add(sGroup);
+    if (sGroup) { 
+      sGroup.children.forEach(c => { 
+        if (c instanceof CSS2DObject) { if (c.element?.parentNode) c.element.parentNode.removeChild(c.element); }
+        if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); 
+      }); 
+      sScene.remove(sGroup); 
+    }
+    sGroup = createMoleculeGroup(sandboxChem.value, true); 
+    sScene.add(sGroup);
   }
+  
   updatePhysics();
 }
 
@@ -326,8 +335,15 @@ function updateMeshInGroup(molGroup, mol) {
 }
 
 function refreshMeshes() {
-  if (mainGroup) mainGroup.children.forEach((g, i) => updateMeshInGroup(g, contextMolecules.value[i]));
-  if (sGroup) updateMeshInGroup(sGroup, sandboxChem.value);
+  if (mainGroup) {
+    mainGroup.children.forEach((g, i) => {
+      const mol = contextMolecules.value[i];
+      if (mol) updateMeshInGroup(g, mol);
+    });
+  }
+  if (sGroup && sandboxChem.value) {
+    updateMeshInGroup(sGroup, sandboxChem.value);
+  }
 }
 
 function animate() { 
