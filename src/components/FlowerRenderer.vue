@@ -150,13 +150,18 @@ function handleLoadContext(contextId, target) {
   const molecules = chemicalStore.loadContext(contextId);
   if (!molecules || !bioWorker.value) return;
   
-  molecules.forEach(mol => {
-    const notation = mol.generateRationalNotation(0);
-    bioWorker.value.postMessage({
-      type: "inject",
-      data: { notation, amount: 5.0, target }
+  // Replace: reset flower and inject context
+  handleReset();
+  
+  setTimeout(() => {
+    molecules.forEach(mol => {
+      const notation = mol.generateRationalNotation(0);
+      bioWorker.value.postMessage({
+        type: "inject",
+        data: { notation, amount: 5.0, target }
+      });
     });
-  });
+  }, 100);
 }
 
 function updateGraphFromWorker(newGraphData) {
@@ -272,11 +277,10 @@ function handleToggleRun() {
 }
 
 function handleReset() {
-   if (physicsGPU) {
-      physicsGPU.alpha = 1.0;
-   }
-   initBioWorker();
-   restartSimulation();
+  // Just re-relax physics, don't recreate flower
+  if (physicsGPU) {
+    physicsGPU.alpha = 1.0;
+  }
 }
 
 
