@@ -339,8 +339,6 @@ export class Cell {
          }
        }
     }
-       }
-    }
   }
 
   divide(newId, totalEntities = 2) {
