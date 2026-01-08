@@ -279,8 +279,10 @@ function initSandboxThree() {
 function initWorker() {
   if (worker.value) worker.value.terminate();
   worker.value = new Worker(new URL("../flower/chemworker.js", import.meta.url), { type: "module" });
+  let tickCount = 0;
   worker.value.onmessage = (e) => {
     if (e.data.type === "tick") {
+      tickCount++;
       e.data.nodes.forEach(wn => { 
         const entry = atomMap.get(wn.id); 
         if (entry && Number.isFinite(wn.x) && Number.isFinite(wn.y) && Number.isFinite(wn.z)) { 
@@ -289,9 +291,14 @@ function initWorker() {
           entry.node.z = wn.z;
         } 
       });
-      // Rebuild meshes immediately after updating positions
-      refreshMeshes();
+      // Only rebuild meshes every 3 ticks to avoid overwhelming the renderer
+      if (tickCount % 3 === 0) {
+        refreshMeshes();
+      }
     }
+  };
+  worker.value.onerror = (err) => {
+    console.error('[Worker error]', err);
   };
 }
 
@@ -308,11 +315,18 @@ function updatePhysics() {
     const links = sandboxChem.value.edges.map(e => ({ source: sandboxChem.value.nodes[e[0]].atomId, target: sandboxChem.value.nodes[e[1]].atomId }));
     molecules.push({ id: "sandbox", nodes, links });
   }
+  
+  const totalNodes = molecules.reduce((s, m) => s + m.nodes.length, 0);
+  const totalLinks = molecules.reduce((s, m) => s + m.links.length, 0);
+  console.log(`[updatePhysics] Sending ${molecules.length} molecules, ${totalNodes} nodes, ${totalLinks} links to worker`);
+  
   worker.value.postMessage({ type: "init", data: { molecules } });
 }
 
 function updateMeshInGroup(molGroup, mol) {
   if (!mol || !molGroup || mol.nodes.length < 1) return;
+  
+  console.log(`[updateMeshInGroup] Rebuilding mesh for ${mol.nodes.length} nodes, first node pos:`, mol.nodes[0].x, mol.nodes[0].y, mol.nodes[0].z);
   
   // Dispose all existing children
   while (molGroup.children.length) {
@@ -380,10 +394,14 @@ function updateMeshInGroup(molGroup, mol) {
 }
 
 function refreshMeshes() {
+  console.log('[refreshMeshes] Called, mainGroup children:', mainGroup?.children.length, 'contextMolecules:', contextMolecules.value.length);
   if (mainGroup) {
     mainGroup.children.forEach((g, i) => {
       const mol = contextMolecules.value[i];
-      if (mol) updateMeshInGroup(g, mol);
+      if (mol) {
+        console.log(`[refreshMeshes] Updating group ${i}, mol has ${mol.nodes.length} nodes`);
+        updateMeshInGroup(g, mol);
+      }
     });
   }
   if (sGroup && sandboxChem.value) {
