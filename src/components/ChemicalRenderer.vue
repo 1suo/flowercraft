@@ -33,9 +33,13 @@
       </div>
       <div class="flex gap-2 pointer-events-auto">
         <button @click="reactRandomPair" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 font-black uppercase text-[10px] shadow-glow-primary">React</button>
-        <button @click="saveCurrentContext" class="h-8 w-8 flex-center rounded-xl bg-yellow-500/20 text-yellow-500 border border-yellow-500/30 hover:bg-yellow-500/40" title="Save Context">💾</button>
-        <button @click="loadSavedContext" class="h-8 w-8 flex-center rounded-xl bg-blue-500/20 text-blue-500 border border-blue-500/30 hover:bg-blue-500/40" title="Load Context">📁</button>
-        <button @click="cleanContext" class="h-8 w-8 flex-center rounded-xl bg-red-500/20 text-red-400 border border-red-500/20 hover:bg-red-500/40" title="Clear Context">
+        <button @click="saveCurrentContext" class="h-8 w-8 flex-center rounded-xl bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
+        </button>
+        <button @click="showLoadContextModal = true" class="h-8 w-8 flex-center rounded-xl bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 19a2 2 0 01-2-2V7a2 2 0 012-2h4l2 2h4a2 2 0 012 2v1M5 19h14a2 2 0 002-2v-5a2 2 0 00-2-2H9a2 2 0 00-2 2v5a2 2 0 01-2 2z" /></svg>
+        </button>
+        <button @click="cleanContext" class="h-8 w-8 flex-center rounded-xl bg-red-500/20 text-red-400 border border-red-500/20 hover:bg-red-500/40">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h14" /></svg>
         </button>
       </div>
@@ -52,6 +56,11 @@
       <div v-if="!isFolded" class="flex-1 overflow-hidden flex flex-col animate-in fade-in duration-300">
         <div v-if="activeTab === 'Builder'" class="flex-1 flex flex-col overflow-hidden">
           <div class="flex-1 p-4 flex flex-col gap-4 overflow-y-auto custom-scrollbar">
+            <div class="flex gap-2">
+              <button @click="showLoadContextModal = true" class="flex-1 py-2 rounded-xl bg-primary-500/10 text-primary-500 border border-primary-500/20 hover:bg-primary-500/20 text-[10px] font-black uppercase">
+                Add from Saved
+              </button>
+            </div>
             <div class="flex flex-col gap-2">
               <div class="h-52 rounded-3xl bg-black/90 border border-white/10 relative overflow-hidden shrink-0 shadow-inner">
                 <Chemical3DPreview 
@@ -119,6 +128,43 @@
         </div>
       </div>
     </div>
+
+    <!-- Load Context Modal -->
+    <div v-if="showLoadContextModal" class="absolute inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm" @click.self="showLoadContextModal = false">
+      <div class="w-[600px] max-h-[80vh] bg-glass-bg border border-glass-border rounded-3xl overflow-hidden flex flex-col shadow-2xl">
+        <div class="px-6 py-4 border-b border-glass-border flex justify-between items-center">
+          <h3 class="text-[14px] font-black uppercase tracking-wider text-white">Load Chemical Context</h3>
+          <button @click="showLoadContextModal = false" class="w-6 h-6 flex-center text-white/60 hover:text-white">×</button>
+        </div>
+        <div class="flex-1 overflow-y-auto custom-scrollbar p-4">
+          <div v-if="chemicalStore.allContexts.length === 0" class="p-8 text-center text-white/40 text-[11px] uppercase tracking-wider">
+            No saved contexts
+          </div>
+          <div v-else class="space-y-2">
+            <div 
+              v-for="ctx in chemicalStore.allContexts" 
+              :key="ctx.id"
+              class="p-4 rounded-2xl bg-white/2 border border-white/5 hover:bg-white/5 cursor-pointer transition-all flex justify-between items-start"
+              @click="loadContext(ctx.id)"
+            >
+              <div class="flex-1">
+                <div class="text-[13px] font-black text-white mb-2">{{ ctx.name }}</div>
+                <div class="flex gap-3 text-[9px] text-white/60">
+                  <span>Mols: {{ ctx.stats.mols }}</span>
+                  <span>Mass: {{ ctx.stats.mass }}</span>
+                  <span>Stab: {{ ctx.stats.stab }}</span>
+                  <span>React: {{ ctx.stats.react }}</span>
+                </div>
+                <div class="text-[9px] text-white/40 mt-1">{{ new Date(ctx.createdAt).toLocaleString() }}</div>
+              </div>
+              <button @click.stop="deleteContext(ctx.id)" class="p-1.5 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -136,6 +182,7 @@ const chemicalStore = useChemicalStore();
 const isFolded = ref(false);
 const activeTab = ref('Builder');
 const showLabels = ref(2);
+const showLoadContextModal = ref(false);
 const reactionLogs = ref([]);
 
 const mainPreview = ref(null);
@@ -192,31 +239,27 @@ function initDefaultMolecules() {
 }
 
 function saveCurrentContext() {
-  const name = prompt('Enter context name:');
-  if (!name) return;
-  
-  const contextId = chemicalStore.saveContext(name, contextMolecules.value);
-  alert(`Context saved! ID: ${contextId}`);
+  if (contextMolecules.value.length === 0) return;
+  const name = `Context ${new Date().toLocaleString()}`;
+  chemicalStore.saveContext(name, contextMolecules.value);
 }
 
-function loadSavedContext() {
-  const contexts = chemicalStore.allContexts;
-  if (contexts.length === 0) {
-    alert('No saved contexts');
-    return;
+function loadContext(contextId) {
+  const loaded = chemicalStore.loadContext(contextId);
+  if (loaded) {
+    contextMolecules.value = loaded;
+    showLoadContextModal.value = false;
+    nextTick(() => {
+      if (mainPreview.value) {
+        mainPreview.value.updateScene();
+        mainPreview.value.updatePhysics();
+      }
+    });
   }
-  
-  const list = contexts.map((c, i) => `${i + 1}. ${c.name} (${c.stats.mols} molecules)`).join('\n');
-  const choice = prompt(`Select context:\n${list}\n\nEnter number:`);
-  
-  const idx = parseInt(choice) - 1;
-  if (idx >= 0 && idx < contexts.length) {
-    const loaded = chemicalStore.loadContext(contexts[idx].id);
-    if (loaded) {
-      contextMolecules.value = loaded;
-      alert(`Loaded: ${contexts[idx].name}`);
-    }
-  }
+}
+
+function deleteContext(contextId) {
+  chemicalStore.deleteContext(contextId);
 }
 
 function cycleLabels() {

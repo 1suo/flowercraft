@@ -27,9 +27,9 @@ export const ACTIVE_SCHEME = SCHEMES[SCHEME_NAME];
 
 const PHYS = {
   kB: 0.001987,
-  VALENCE_WEIGHT: 0.4,
-  EN_WEIGHT: 0.6,
-  STERIC_WEIGHT: 0.15, // Penalty for local coordination crowding
+  VALENCE_WEIGHT: 1.0,
+  EN_WEIGHT: 0.8,
+  STERIC_WEIGHT: 0.4, // Penalty for local coordination crowding
 };
 
 const GENERATION = {
@@ -147,7 +147,14 @@ function edgeEnergy(i, j, nodes, degrees) {
   const rj = Chemical.extractRadius(nodes[j].type);
 
   // 1. Valence Mismatch (Core force)
-  const valence = PHYS.VALENCE_WEIGHT * (di - vi + (dj - vj));
+  const diffI = di - vi;
+  const diffJ = dj - vj;
+  // Non-linear penalty for over-saturation:
+  // If diff >= 0 (saturated or over), penalty scales steeply
+  const valI = diffI >= 0 ? (diffI + 1) * 2 : diffI;
+  const valJ = diffJ >= 0 ? (diffJ + 1) * 2 : diffJ;
+  
+  const valence = PHYS.VALENCE_WEIGHT * (valI + valJ);
 
   // 2. Electronegativity mismatch (Polarity/Strain)
   const eni = Chemical.extractEN(nodes[i].type);
@@ -155,9 +162,6 @@ function edgeEnergy(i, j, nodes, degrees) {
   const enPenalty = PHYS.EN_WEIGHT * Math.abs(eni - enj);
 
   // 3. Steric Hindrance (Coordination Pressure)
-  // Penalizes bonding to atoms that are already physically crowded relative to their radius.
-  // This is a local-first solution that dictates shape: large atoms can support high degrees,
-  // small atoms force simple/linear chains.
   const stericPenalty = PHYS.STERIC_WEIGHT * ( (di / ri)**2 + (dj / rj)**2 );
 
   return valence + enPenalty + stericPenalty;
