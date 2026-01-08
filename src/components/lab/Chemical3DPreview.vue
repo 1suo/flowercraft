@@ -484,7 +484,9 @@ watch(() => props.showLabels, () => {
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  border: 1px solid #aaa;
+  border-color: #aaa;
+  border-width: 1px;
+  border-style: solid;
   background: #000;
 }
 .dot.filled {
