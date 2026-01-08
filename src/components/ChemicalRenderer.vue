@@ -2,7 +2,7 @@
   <div class="chemical-designer-container absolute inset-0 overflow-hidden bg-void flex flex-col font-mono text-xs">
     <!-- Context Stats Row (like CellViewer) -->
     <div class="absolute top-4 inset-x-4 flex flex-col items-center pointer-events-none z-[60]">
-      <div class="flex items-center gap-x-4 gap-y-1 pointer-events-auto !bg-black/80 border border-white/10 px-4 py-2 rounded-2xl shadow-2xl flex-wrap justify-center text-[10px]">
+      <div class="flex items-center gap-x-4 gap-y-1 pointer-events-auto bg-glass-bg/20 border border-glass-border px-4 py-2 rounded-2xl shadow-2xl flex-wrap justify-center text-[10px]">
         <div v-for="(val, label) in contextStats" :key="label" class="flex gap-1.5 items-center shrink-0">
           <span class="text-gray-500 capitalize font-black">{{ label }}</span>
           <span class="text-primary-500 font-black">{{ val }}</span>
@@ -45,24 +45,26 @@
       <div v-if="!isFolded" class="flex-1 overflow-hidden flex flex-col animate-in fade-in duration-300">
         <div v-if="activeTab === 'Builder'" class="flex-1 flex flex-col overflow-hidden">
           <div class="flex-1 p-4 flex flex-col gap-4 overflow-y-auto custom-scrollbar">
-            <div class="h-52 rounded-3xl bg-black/90 border border-white/10 relative overflow-hidden shrink-0 shadow-inner">
-              <Chemical3DPreview 
-                ref="sandboxPreview"
-                :chemicals="sandboxMolecules"
-                :show-labels="showLabels"
-                :enable-physics="true"
-                :camera-distance="20"
-                class="absolute inset-0 z-10"
-              />
-              <div v-if="sandboxFragments.length" class="absolute top-4 left-5 z-20 flex flex-wrap gap-2 max-w-[calc(100%-8rem)]">
+            <div class="flex flex-col gap-2">
+              <div class="h-52 rounded-3xl bg-black/90 border border-white/10 relative overflow-hidden shrink-0 shadow-inner">
+                <Chemical3DPreview 
+                  ref="sandboxPreview"
+                  :chemicals="sandboxMolecules"
+                  :show-labels="showLabels"
+                  :enable-physics="true"
+                  :camera-distance="20"
+                  class="absolute inset-0 z-10"
+                />
+                <div v-if="sandboxMolecules.length" class="absolute bottom-4 right-4 z-20 flex gap-2">
+                  <button @click="injectSandboxToMain" class="btn-primary !py-1.5 !px-4 !rounded-lg !text-[10px] shadow-glow-primary font-black uppercase">Push</button>
+                  <button @click="clearSandbox" class="btn-dna bg-red-500/10 text-red-400 border border-red-500/20 !py-1.5 !px-4 !rounded-lg text-[10px] font-black uppercase">Reset</button>
+                </div>
+              </div>
+              <div v-if="sandboxFragments.length" class="flex flex-wrap gap-2">
                 <div v-for="(mol, i) in sandboxFragments" :key="i" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/60 border border-white/10 text-[10px] font-black text-white pointer-events-auto">
                   <span>{{ mol.generateRationalNotation(0) }}</span>
                   <button @click="removeSandboxMolecule(i)" class="w-3 h-3 flex-center text-red-400 hover:text-red-300">×</button>
                 </div>
-              </div>
-              <div v-if="sandboxMolecules.length" class="absolute bottom-4 right-4 z-20 flex gap-2">
-                <button @click="injectSandboxToMain" class="btn-primary !py-1.5 !px-4 !rounded-lg !text-[10px] shadow-glow-primary font-black uppercase">Push</button>
-                <button @click="clearSandbox" class="btn-dna bg-red-500/10 text-red-400 border border-red-500/20 !py-1.5 !px-4 !rounded-lg text-[10px] font-black uppercase">Reset</button>
               </div>
             </div>
             <div class="flex-1 min-h-[300px]"><PeriodicTable @select-element="addAtomByType" /></div>
