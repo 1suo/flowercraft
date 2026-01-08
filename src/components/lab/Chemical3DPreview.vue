@@ -270,18 +270,46 @@ function updateMeshInGroup(molGroup, mol) {
     molGroup.add(lines);
   }
 
-  if (props.showLabels > 0) {
+  if (props.showLabels === 1) {
+    // Show topology notation and stats at molecule center
+    const center = { x: 0, y: 0, z: 0 };
+    mol.nodes.forEach(n => {
+      center.x += n.x || 0;
+      center.y += n.y || 0;
+      center.z += n.z || 0;
+    });
+    center.x /= mol.nodes.length;
+    center.y /= mol.nodes.length;
+    center.z /= mol.nodes.length;
+
+    const notation = mol.generateRationalNotation(2);
+    const props_data = mol.deriveMolecularProperties();
+    
+    const div = document.createElement("div");
+    div.className = "molecule-topology-label";
+    div.innerHTML = `
+      <div class="px-3 py-2 rounded-xl bg-black/80 border border-white/20 backdrop-blur-sm text-[10px] text-white shadow-lg">
+        <div class="font-mono text-primary-400 mb-1">${notation}</div>
+        <div class="flex gap-3 text-[8px] text-gray-400">
+          <span>M: ${props_data.mass.toFixed(1)}</span>
+          <span>S: ${props_data.stability.toFixed(2)}</span>
+          <span>C: ${props_data.charge > 0 ? '+' : ''}${props_data.charge}</span>
+        </div>
+      </div>
+    `;
+    
+    const lbl = new CSS2DObject(div);
+    lbl.position.set(center.x, center.y, center.z);
+    molGroup.add(lbl);
+  } else if (props.showLabels === 2) {
+    // Show full atom labels with valence dots
     mol.nodes.forEach((n) => {
       const labelData = mol.getAtomLabel(n);
       const div = document.createElement("div");
       div.className = "atom-label";
       
-      if (props.showLabels === 2) {
-        const [r, g, b] = Chemical.getNodeColor(n);
-        div.innerHTML = `<div class="type-container" style="background-color: rgba(${r * 255}, ${g * 255}, ${b * 255}, 0.7); color: ${(r * 0.299 + g * 0.587 + b * 0.114 > 0.5) ? '#000' : '#fff'}"><span>${labelData.type}</span></div><div class="valence-dots">${Array(labelData.valence).fill().map((_, dI) => `<span class="dot ${dI < labelData.usedValence ? 'filled' : ''}"></span>`).join('')}</div>`;
-      } else {
-        div.innerHTML = `<div class="px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-normal text-primary-500">${labelData.type}</div>`;
-      }
+      const [r, g, b] = Chemical.getNodeColor(n);
+      div.innerHTML = `<div class="type-container" style="background-color: rgba(${r * 255}, ${g * 255}, ${b * 255}, 0.7); color: ${(r * 0.299 + g * 0.587 + b * 0.114 > 0.5) ? '#000' : '#fff'}"><span>${labelData.type}</span></div><div class="valence-dots">${Array(labelData.valence).fill().map((_, dI) => `<span class="dot ${dI < labelData.usedValence ? 'filled' : ''}"></span>`).join('')}</div>`;
       
       const lbl = new CSS2DObject(div);
       lbl.position.set(n.x || 0, n.y || 0, n.z || 0);
@@ -349,45 +377,73 @@ function updateScene() {
     const g = createMoleculeGroup(chem);
     
     // Add labels directly to the group
-    if (props.showLabels > 0) {
+    if (props.showLabels === 1) {
+      // Show topology notation and stats at molecule center
+      const center = { x: 0, y: 0, z: 0 };
+      chem.nodes.forEach(n => {
+        center.x += n.x || 0;
+        center.y += n.y || 0;
+        center.z += n.z || 0;
+      });
+      center.x /= chem.nodes.length;
+      center.y /= chem.nodes.length;
+      center.z /= chem.nodes.length;
+
+      const notation = chem.generateRationalNotation(2);
+      const props_data = chem.deriveMolecularProperties();
+      
+      const div = document.createElement("div");
+      div.className = "molecule-topology-label";
+      div.innerHTML = `
+        <div class="px-3 py-2 rounded-xl bg-black/80 border border-white/20 backdrop-blur-sm text-[10px] text-white shadow-lg">
+          <div class="font-mono text-primary-400 mb-1">${notation}</div>
+          <div class="flex gap-3 text-[8px] text-gray-400">
+            <span>M: ${props_data.mass.toFixed(1)}</span>
+            <span>S: ${props_data.stability.toFixed(2)}</span>
+            <span>C: ${props_data.charge > 0 ? '+' : ''}${props_data.charge}</span>
+          </div>
+        </div>
+      `;
+      
+      const lbl = new CSS2DObject(div);
+      lbl.position.set(center.x, center.y, center.z);
+      g.add(lbl);
+    } else if (props.showLabels === 2) {
+      // Show full atom labels with valence dots
       chem.nodes.forEach((n) => {
         const labelData = chem.getAtomLabel(n);
         const div = document.createElement("div");
         div.className = "atom-label";
         
-        if (props.showLabels === 2) {
-          div.innerHTML = `
-            <div class="type-container">
-              <span class="type">${labelData.type}</span>
-              <sup class="charge-indicator">${
-                labelData.charge !== 0
-                  ? (labelData.charge > 0 ? "+" : "−") + Math.abs(labelData.charge)
-                  : ""
-              }</sup>
-            </div>
-            <div class="valence-dots">
-              ${Array(labelData.valence || 0)
-                .fill()
-                .map(
-                  (_, i) =>
-                    `<span class="dot ${
-                      i < (labelData.usedValence || 0) ? "filled" : ""
-                    }"></span>`,
-                )
-                .join("")}
-            </div>
-          `;
-          const [r, g, b] = Chemical.getNodeColor(n);
-          div.style.backgroundColor = "transparent";
-          const typeContainer = div.querySelector(".type-container");
-          typeContainer.style.backgroundColor = `rgba(${r * 255}, ${g * 255}, ${
-            b * 255
-          }, 0.7)`;
-          typeContainer.style.color =
-            r * 0.299 + g * 0.587 + b * 0.114 > 0.5 ? "#000" : "#fff";
-        } else {
-          div.innerHTML = `<div class="px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-normal text-primary-500">${labelData.type}</div>`;
-        }
+        div.innerHTML = `
+          <div class="type-container">
+            <span class="type">${labelData.type}</span>
+            <sup class="charge-indicator">${
+              labelData.charge !== 0
+                ? (labelData.charge > 0 ? "+" : "−") + Math.abs(labelData.charge)
+                : ""
+            }</sup>
+          </div>
+          <div class="valence-dots">
+            ${Array(labelData.valence || 0)
+              .fill()
+              .map(
+                (_, i) =>
+                  `<span class="dot ${
+                    i < (labelData.usedValence || 0) ? "filled" : ""
+                  }"></span>`,
+              )
+              .join("")}
+          </div>
+        `;
+        const [r, g, b] = Chemical.getNodeColor(n);
+        div.style.backgroundColor = "transparent";
+        const typeContainer = div.querySelector(".type-container");
+        typeContainer.style.backgroundColor = `rgba(${r * 255}, ${g * 255}, ${
+          b * 255
+        }, 0.7)`;
+        typeContainer.style.color =
+          r * 0.299 + g * 0.587 + b * 0.114 > 0.5 ? "#000" : "#fff";
         
         const lbl = new CSS2DObject(div);
         lbl.position.set(n.x || 0, n.y || 0, n.z || 0);

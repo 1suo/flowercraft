@@ -20,7 +20,7 @@
       <!-- Control Buttons -->
       <div class="flex gap-2 pointer-events-auto flex-wrap w-full md:w-auto md:shrink-0">
         <button @click="cycleLabels" class="h-8 px-3 rounded-xl bg-black/60 border border-white/10 text-[9px] uppercase text-white/50 hover:text-white">
-          {{ ['Off', 'Short', 'Full'][showLabels] }}
+          {{ ['Off', 'Topology', 'Full'][showLabels] }}
         </button>
         <button @click="reactRandomPair" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 uppercase text-[10px] shadow-glow-primary">React</button>
         <button @click="addRandomChemicals" class="h-8 px-3 rounded-xl bg-blue-500/20 text-blue-400 border border-blue-500/30 hover:bg-blue-500/40 text-[10px] uppercase">+Random</button>
