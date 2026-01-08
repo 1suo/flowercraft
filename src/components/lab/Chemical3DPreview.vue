@@ -449,7 +449,7 @@ watch(() => props.showLabels, () => {
 });
 </script>
 
-<style scoped>
+<style>
 .atom-label {
   font-size: 10px;
   line-height: 10px;
@@ -467,14 +467,6 @@ watch(() => props.showLabels, () => {
   align-items: center;
   gap: 2px;
 }
-.charge-indicator {
-  font-size: 8px;
-  line-height: 8px;
-}
-.charge-indicator {
-  font-size: 8px;
-  line-height: 8px;
-}
 .valence-dots {
   display: flex;
   gap: 2px;
@@ -486,7 +478,6 @@ watch(() => props.showLabels, () => {
   border-radius: 50%;
   border-color: #aaa;
   border-width: 1px;
-  border-style: solid;
   background: #000;
 }
 .dot.filled {
