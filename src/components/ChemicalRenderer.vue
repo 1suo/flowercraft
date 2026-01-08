@@ -167,7 +167,8 @@ function addAtomByType(element) {
   let reacted = false;
   for (let i = 0; i < sandboxMolecules.value.length; i++) {
     const result = sandboxMolecules.value[i].reactWith(newAtom, { temperature: env.value.temperature });
-    if (result.products && result.products.length > 0) {
+    // Check if reaction actually happened (bonds formed or broken)
+    if (result.bondsFormed > 0 || result.bondsBroken > 0) {
       // Replace reacted molecule with products
       sandboxMolecules.value.splice(i, 1, ...result.products);
       reacted = true;
