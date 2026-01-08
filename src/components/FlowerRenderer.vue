@@ -145,23 +145,21 @@ function handleAddNotationChem(notation, target) {
   });
 }
 
-function handleLoadContext(contextId, target) {
+function handleLoadContext(contextId) {
   const chemicalStore = useChemicalStore();
   const molecules = chemicalStore.loadContext(contextId);
   if (!molecules || !bioWorker.value) return;
   
-  // Replace: reset flower and inject context
-  handleReset();
-  
-  setTimeout(() => {
-    molecules.forEach(mol => {
-      const notation = mol.generateRationalNotation(0);
-      bioWorker.value.postMessage({
-        type: "inject",
-        data: { notation, amount: 5.0, target }
-      });
-    });
-  }, 100);
+  // Replace entire chemical context and regenerate flower
+  bioWorker.value.postMessage({
+    type: "replaceContext",
+    data: { 
+      molecules: molecules.map(mol => ({
+        notation: mol.generateRationalNotation(0),
+        amount: 5.0
+      }))
+    }
+  });
 }
 
 function updateGraphFromWorker(newGraphData) {

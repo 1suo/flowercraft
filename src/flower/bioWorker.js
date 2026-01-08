@@ -74,6 +74,31 @@ self.onmessage = async (event) => {
       }
       sendUpdate();
       break;
+      
+    case "replaceContext":
+      if (!flower) return;
+      // Clear and replace entire chemical context, then regenerate flower
+      const genotype = flower.genotype;
+      flower = new Flower(genotype);
+      
+      // Inject molecules from saved context
+      if (data.molecules) {
+        data.molecules.forEach(molData => {
+          const chem = Chemical.fromNotation(molData.notation);
+          if (chem) {
+            const registered = ChemicalRegistry.register(chem);
+            flower.externalChemicals.set(registered.id, { 
+              chemical: registered, 
+              amount: molData.amount 
+            });
+          }
+        });
+      }
+      
+      // Trigger initial growth
+      await flower.grow();
+      sendUpdate();
+      break;
   }
 };
 
