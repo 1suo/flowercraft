@@ -44,8 +44,6 @@
       :enable-physics="true"
       class="absolute inset-0 w-full h-full z-10 touch-none"
     />
-      </div>
-    </div>
     <div class="absolute bottom-4 inset-x-4 pointer-events-auto panel-glass rounded-[2rem] flex flex-col z-50 transition-all duration-500 border-white/10 overflow-hidden shadow-2xl" :class="isFolded ? 'h-16' : 'h-[65vh] max-h-[calc(100vh-160px)]'">
       <div class="flex items-center justify-between px-6 h-16 shrink-0 border-b border-white/10 bg-white/2 cursor-pointer" @click="isFolded = !isFolded">
         <div class="flex p-1 bg-black/60 rounded-xl border border-white/10" @click.stop>
