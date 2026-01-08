@@ -100,18 +100,8 @@
         
         <div class="flex items-center space-x-3">
           <div class="flex items-center space-x-1.5 bg-black/20 px-2 py-1 rounded-xl border border-white/5 shadow-inner" @click.stop>
-            <button @click="$emit('add-random-chem', 10, target)" class="px-2.5 py-1 text-[9px] font-normal rounded-lg bg-blue-600/30 border border-blue-500/30 text-blue-300 hover:bg-blue-500 hover:text-white transition-all active:scale-90 shadow-sm">+RANDOM</button>
+            <button @click="showRandomModal = true" class="px-2.5 py-1 text-[9px] font-normal rounded-lg bg-blue-600/30 border border-blue-500/30 text-blue-300 hover:bg-blue-500 hover:text-white transition-all active:scale-90 shadow-sm">+RANDOM</button>
             <button @click="showContextModal = true" class="px-2.5 py-1 text-[9px] font-normal rounded-lg bg-primary-500/30 border border-primary-500/30 text-primary-300 hover:bg-primary-500 hover:text-white transition-all active:scale-90 shadow-sm">LOAD CTX</button>
-            <div class="flex items-center space-x-1 ml-1">
-              <span class="text-[8px] text-gray-500">×</span>
-              <input 
-                v-model.number="contextMultiplier" 
-                type="number" 
-                min="1" 
-                max="1000" 
-                class="w-12 px-1.5 py-0.5 text-[9px] font-normal bg-black/40 border border-white/10 rounded text-gray-300 text-center focus:outline-none focus:border-primary-500/50"
-              />
-            </div>
           </div>
           
           <div class="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center text-gray-500 group-hover:text-white transition-all" :class="{ 'rotate-180': isChemistryFolded }">
@@ -165,7 +155,20 @@
 
         <!-- Saved Contexts -->
         <div v-if="chemicalStore.allContexts.length" class="space-y-2 pb-2">
-          <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Saved Contexts</span>
+          <div class="flex items-center justify-between px-1">
+            <span class="text-[8px] font-normal text-gray-500 capitalize">Saved Contexts</span>
+            <div class="flex items-center space-x-1.5">
+              <span class="text-[8px] text-gray-500">×</span>
+              <input 
+                v-model.number="contextMultiplier" 
+                type="range" 
+                min="1" 
+                max="100" 
+                class="w-16 h-1 bg-white/10 rounded-full appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-2 [&::-webkit-slider-thumb]:h-2 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary-500"
+              />
+              <span class="text-[8px] text-primary-400 w-6 text-right">{{ contextMultiplier }}</span>
+            </div>
+          </div>
           <div class="flex flex-col gap-1.5">
             <button 
               v-for="ctx in chemicalStore.allContexts" 
@@ -210,13 +213,13 @@
         
         <!-- Amount Multiplier -->
         <div class="mb-4 px-4 py-3 rounded-xl bg-black/40 border border-white/10">
-          <label class="text-[9px] text-gray-500 block mb-2">Amount Multiplier</label>
+          <label class="text-[9px] text-gray-500 block mb-2">Amount Multiplier: {{ contextMultiplier }}×</label>
           <input 
             v-model.number="contextMultiplier" 
-            type="number" 
+            type="range" 
             min="1" 
-            max="1000"
-            class="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-[10px] text-white focus:border-primary-500 focus:outline-none"
+            max="100"
+            class="w-full"
           />
         </div>
 
@@ -243,6 +246,36 @@
       </div>
     </div>
 
+    <!-- Random Chemicals Modal -->
+    <div v-if="showRandomModal" @click="showRandomModal = false" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex-center z-[100] pointer-events-auto">
+      <div @click.stop class="bg-glass-bg border border-glass-border rounded-2xl p-6 max-w-sm w-full mx-4 shadow-2xl">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-sm text-white">Add Random Chemicals</h3>
+          <button @click="showRandomModal = false" class="text-gray-500 hover:text-white">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+          </button>
+        </div>
+        
+        <div class="mb-4 px-4 py-3 rounded-xl bg-black/40 border border-white/10">
+          <label class="text-[9px] text-gray-500 block mb-2">Amount: {{ randomAmount }}</label>
+          <input 
+            v-model.number="randomAmount" 
+            type="range" 
+            min="1" 
+            max="100"
+            class="w-full"
+          />
+        </div>
+        
+        <button 
+          @click="addRandomChemicals"
+          class="w-full px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[10px] transition-all active:scale-95"
+        >
+          Add {{ randomAmount }} Random Chemicals
+        </button>
+      </div>
+    </div>
+
   </div>
 </template>
 
@@ -264,13 +297,20 @@ const props = defineProps({
 });
 const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'load-context', 'toggle-run', 'reset']);
 const target = ref('env');
-const isChemistryFolded = ref(true);
+const isChemistryFolded = ref(false);
 const showContextModal = ref(false);
+const showRandomModal = ref(false);
 const contextMultiplier = ref(1);
+const randomAmount = ref(10);
 
 function loadContextToFlower(contextId) {
   emit('load-context', contextId, target.value, contextMultiplier.value);
   showContextModal.value = false;
+}
+
+function addRandomChemicals() {
+  emit('add-random-chem', randomAmount.value, target.value);
+  showRandomModal.value = false;
 }
 </script>
 

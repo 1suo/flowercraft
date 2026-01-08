@@ -4,17 +4,17 @@ export const PHYSICS_CONFIG = {
   linkStrength: 1.0,
   
   // Repulsion
-  chargeStrength: -10,
-  chargeDistanceMax: 20,
-  chargeInertiaFactor: 0.02, // Strength = base / (1 + mass * factor)
+  chargeStrength: -50,
+  chargeDistanceMax: 40,
+  chargeInertiaFactor: 0.005, // Strength = base / (1 + mass * factor) - less mass influence
   
   // Gravity
-  gravityBase: 0.0008,
-  gravityMassInfluence: 0.00002, // strength = base + mass * influence
+  gravityBase: 0.002,
+  gravityMassInfluence: 0.000005, // strength = base + mass * influence - less mass influence
   gravityY: 1000,
   
   // Simulation
-  velocityDecay: 0.8, // Multiplier: 0.8 (less damping than default 0.6)
+  velocityDecay: 0.6, // Multiplier: 0.6 for more damping
   alphaDecay: 0.015,
   theta2: 0.81, 
   distanceMin2: 1.0,
