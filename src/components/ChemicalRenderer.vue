@@ -289,6 +289,8 @@ function initWorker() {
           entry.node.z = wn.z;
         } 
       });
+      // Rebuild meshes immediately after updating positions
+      refreshMeshes();
     }
   };
 }
@@ -347,7 +349,7 @@ function refreshMeshes() {
 }
 
 function animate() { 
-  requestAnimationFrame(animate); refreshMeshes();
+  requestAnimationFrame(animate);
   controls?.update(); renderer?.render(scene, camera); labelRenderer?.render(scene, camera); 
   if (sScene) { sControls?.update(); sRenderer?.render(sScene, sCamera); sLabelRenderer?.render(sScene, sCamera); }
 }
