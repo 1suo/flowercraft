@@ -11,6 +11,7 @@
       @add-chem="handleAddChem"
       @add-random-chem="handleAddRandomChem"
       @add-notation-chem="handleAddNotationChem"
+      @load-context="handleLoadContext"
       @toggle-run="handleToggleRun"
       @reset="handleReset"
     />
@@ -25,6 +26,7 @@ import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
 import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
+import { useChemicalStore } from "../store/chemicalStore.js";
 import LabPanel from "./lab/LabPanel.vue";
 
 const USE_GPU = true;
@@ -140,6 +142,20 @@ function handleAddNotationChem(notation, target) {
   bioWorker.value.postMessage({
     type: "inject",
     data: { notation, amount: 10.0, target }
+  });
+}
+
+function handleLoadContext(contextId, target) {
+  const chemicalStore = useChemicalStore();
+  const molecules = chemicalStore.loadContext(contextId);
+  if (!molecules || !bioWorker.value) return;
+  
+  molecules.forEach(mol => {
+    const notation = mol.generateRationalNotation(0);
+    bioWorker.value.postMessage({
+      type: "inject",
+      data: { notation, amount: 5.0, target }
+    });
   });
 }
 

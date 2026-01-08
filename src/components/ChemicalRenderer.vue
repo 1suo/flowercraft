@@ -89,11 +89,6 @@
           </div>
         </div>
         <div v-if="activeTab === 'Registry'" class="flex-1 flex flex-col overflow-hidden">
-          <div class="p-4 border-b border-white/5">
-            <button @click="showLoadContextModal = true" class="w-full py-2 rounded-xl bg-primary-500/10 text-primary-500 border border-primary-500/20 hover:bg-primary-500/20 text-[10px] uppercase">
-              Load Saved Context
-            </button>
-          </div>
           <div class="flex-1 overflow-y-auto custom-scrollbar p-6">
             <div class="flex flex-wrap gap-2">
               <ChemicalTag

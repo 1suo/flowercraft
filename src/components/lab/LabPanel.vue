@@ -151,6 +151,26 @@
             </div>
           </div>
         </div>
+
+        <!-- Saved Contexts -->
+        <div v-if="chemicalStore.allContexts.length" class="space-y-2 pb-2">
+          <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Saved Contexts</span>
+          <div class="flex flex-col gap-1.5">
+            <button 
+              v-for="ctx in chemicalStore.allContexts" 
+              :key="ctx.id"
+              @click="loadContextToFlower(ctx.id)"
+              class="px-3 py-2 rounded-xl bg-white/2 border border-white/5 hover:bg-white/5 transition-all text-left"
+            >
+              <div class="text-[10px] text-white mb-1">{{ ctx.name }}</div>
+              <div class="flex gap-2 text-[8px] text-white/40">
+                <span>{{ ctx.stats.mols }} mols</span>
+                <span>S: {{ ctx.stats.stab }}</span>
+                <span>R: {{ ctx.stats.react }}</span>
+              </div>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -175,18 +195,24 @@ import { ref } from 'vue';
 import { ChemicalTag } from '../ui';
 import BioLoader from '../ui/BioLoader.vue';
 import { useFlowerStore } from '../../store/flowerStore';
+import { useChemicalStore } from '../../store/chemicalStore';
 import { ChemicalRegistry } from '../../flower/chemical.js';
 
 const flowerStore = useFlowerStore();
+const chemicalStore = useChemicalStore();
 
 const props = defineProps({
   chemicals: { type: Array, default: () => [] },
   stats: { type: Object, default: () => ({ cellCount: 0, age: 0, geneExecPercent: 0 }) },
   gpuInfo: { type: Object, default: () => ({ backend: 'Init', alpha: '0.000', tickCount: 0, stopped: true, posSum: 0, linkCheck: null }) }
 });
-const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'toggle-run', 'reset']);
+const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'load-context', 'toggle-run', 'reset']);
 const target = ref('env');
 const isChemistryFolded = ref(false);
+
+function loadContextToFlower(contextId) {
+  emit('load-context', contextId, target.value);
+}
 </script>
 
 <style scoped>
