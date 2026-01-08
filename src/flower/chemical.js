@@ -1284,28 +1284,12 @@ export class Chemical {
     }
 
     const products = [];
-    const fragsA = molA.getFragmentsFromGraph(molA.nodes, molA.edges);
-    for (let k = 0; k < fragsA.length; k++) {
-      const frag = Chemical.fromFragment(
-        this.id + "_fA" + k,
-        molA.nodes,
-        fragsA[k],
-        molA.edges,
-      );
-      if (frag) products.push(frag);
-    }
+    const fragsA = molA.splitIntoFragments();
+    products.push(...fragsA);
 
     if (molB) {
-      const fragsB = molB.getFragmentsFromGraph(molB.nodes, molB.edges);
-      for (let k = 0; k < fragsB.length; k++) {
-        const frag = Chemical.fromFragment(
-          other.id + "_fB" + k,
-          molB.nodes,
-          fragsB[k],
-          molB.edges,
-        );
-        if (frag) products.push(frag);
-      }
+      const fragsB = molB.splitIntoFragments();
+      products.push(...fragsB);
     }
 
     return { products, bondsFormed: 0, bondsBroken: broken, changes: breaks };
@@ -1551,6 +1535,50 @@ export class Chemical {
     c.initTopology();
     return c;
   }
+  splitIntoFragments() {
+    if (this.nodes.length === 0) return [];
+    
+    const adj = new Map();
+    this.nodes.forEach((n) => adj.set(n.id, []));
+    this.edges.forEach(([a, b]) => {
+      if (adj.has(a)) adj.get(a).push(b);
+      if (adj.has(b)) adj.get(b).push(a);
+    });
+    
+    const visited = new Set();
+    const fragments = [];
+    
+    for (const n of this.nodes) {
+      if (visited.has(n.id)) continue;
+      const comp = [];
+      const stack = [n.id];
+      visited.add(n.id);
+      
+      while (stack.length) {
+        const cur = stack.pop();
+        comp.push(cur);
+        for (const nb of adj.get(cur) || []) {
+          if (!visited.has(nb)) {
+            visited.add(nb);
+            stack.push(nb);
+          }
+        }
+      }
+      
+      if (comp.length) {
+        const frag = Chemical.fromFragment(
+          `${this.id}_f${fragments.length}`,
+          this.nodes,
+          comp,
+          this.edges
+        );
+        if (frag) fragments.push(frag);
+      }
+    }
+    
+    return fragments.length === 1 ? [this] : fragments;
+  }
+  
   getFragmentsFromGraph(nodes, edges) {
     const adj = new Map();
     nodes.forEach((n) => adj.set(n.id, []));

@@ -223,10 +223,13 @@ export class Cell {
       this.chemicalContext.delete(max1Id);
       this.chemicalContext.delete(max2Id);
       
-      const perProduct = Math.floor(totalReactantAmount / res.products.length);
-      let remainder = totalReactantAmount % res.products.length;
+      const allProducts = [];
+      res.products.forEach(p => allProducts.push(...p.splitIntoFragments()));
+      
+      const perProduct = Math.floor(totalReactantAmount / allProducts.length);
+      let remainder = totalReactantAmount % allProducts.length;
 
-      for (const prod of res.products) {
+      for (const prod of allProducts) {
         const reg = ChemicalRegistry.register(prod);
         const existing = this.chemicalContext.get(reg.id);
         const share = perProduct + (remainder > 0 ? 1 : 0);
@@ -325,13 +328,17 @@ export class Cell {
          const res = item.chemical.reactWith(null, { temperature: 1000 }); // High temp to force break
          if (res.bondsBroken > 0) {
             this.chemicalContext.delete(sorted[0][0]);
-            for (const prod of res.products) {
+            const allProducts = [];
+            res.products.forEach(p => allProducts.push(...p.splitIntoFragments()));
+            for (const prod of allProducts) {
               const reg = ChemicalRegistry.register(prod);
               const existing = this.chemicalContext.get(reg.id);
-              if (existing) existing.amount += Math.floor(item.amount / res.products.length);
-              else this.chemicalContext.set(reg.id, { chemical: reg, amount: Math.floor(item.amount / res.products.length) });
+              if (existing) existing.amount += Math.floor(item.amount / allProducts.length);
+              else this.chemicalContext.set(reg.id, { chemical: reg, amount: Math.floor(item.amount / allProducts.length) });
             }
          }
+       }
+    }
        }
     }
   }
