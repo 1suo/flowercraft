@@ -135,10 +135,30 @@ function createMoleculeGroup(chem) {
     const bG = new THREE.BufferGeometry();
     bG.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     bG.setIndex(chem.edges.map(e => [e[0], e[1]]).flat());
+    
+    // Color bonds based on electronegativity difference
+    const bondColors = new Float32Array(chem.edges.length * 6);
+    chem.edges.forEach((edge, i) => {
+      const [a, b] = edge;
+      const nodeA = chem.nodes[a];
+      const nodeB = chem.nodes[b];
+      const enDiff = Math.abs(
+        Chemical.extractEN(nodeA.type) - Chemical.extractEN(nodeB.type)
+      );
+      const color = enDiff > 0.5 ? [1, 0.5, 0.5] : [1, 1, 1];
+      bondColors[i * 6] = color[0];
+      bondColors[i * 6 + 1] = color[1];
+      bondColors[i * 6 + 2] = color[2];
+      bondColors[i * 6 + 3] = color[0];
+      bondColors[i * 6 + 4] = color[1];
+      bondColors[i * 6 + 5] = color[2];
+    });
+    bG.setAttribute("color", new THREE.Float32BufferAttribute(bondColors, 3));
+    
     group.add(new THREE.LineSegments(bG, new THREE.LineBasicMaterial({
-      color: 0xffffff,
+      vertexColors: true,
       transparent: true,
-      opacity: 0.3
+      opacity: 0.9
     })));
   }
 
@@ -187,10 +207,30 @@ function updateMeshInGroup(molGroup, mol) {
     const bG = new THREE.BufferGeometry();
     bG.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     bG.setIndex(mol.edges.map(e => [e[0], e[1]]).flat());
+    
+    // Color bonds based on electronegativity difference
+    const bondColors = new Float32Array(mol.edges.length * 6);
+    mol.edges.forEach((edge, i) => {
+      const [a, b] = edge;
+      const nodeA = mol.nodes[a];
+      const nodeB = mol.nodes[b];
+      const enDiff = Math.abs(
+        Chemical.extractEN(nodeA.type) - Chemical.extractEN(nodeB.type)
+      );
+      const color = enDiff > 0.5 ? [1, 0.5, 0.5] : [1, 1, 1];
+      bondColors[i * 6] = color[0];
+      bondColors[i * 6 + 1] = color[1];
+      bondColors[i * 6 + 2] = color[2];
+      bondColors[i * 6 + 3] = color[0];
+      bondColors[i * 6 + 4] = color[1];
+      bondColors[i * 6 + 5] = color[2];
+    });
+    bG.setAttribute("color", new THREE.Float32BufferAttribute(bondColors, 3));
+    
     const lines = new THREE.LineSegments(bG, new THREE.LineBasicMaterial({
-      color: 0xffffff,
+      vertexColors: true,
       transparent: true,
-      opacity: 0.3
+      opacity: 0.9
     }));
     molGroup.add(lines);
   }

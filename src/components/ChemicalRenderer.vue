@@ -157,11 +157,27 @@ function addAtomByType(element) {
     y: (Math.random() - 0.5) * 5,
     z: (Math.random() - 0.5) * 5
   };
-  sandboxChem.value.nodes.push(newNode);
-  sandboxChem.value.initTopology();
   
-  // Trigger reactivity
-  sandboxChem.value = sandboxChem.value.clone();
+  // Create a new single-atom chemical
+  const newAtom = new Chemical(`atom_${Date.now()}`);
+  newAtom.nodes = [newNode];
+  newAtom.edges = [];
+  newAtom.initTopology();
+  
+  // React with sandbox
+  if (sandboxChem.value.nodes.length > 0) {
+    const result = sandboxChem.value.reactWith(newAtom, { temperature: env.value.temperature });
+    if (result.products && result.products.length > 0) {
+      sandboxChem.value = result.products[0];
+    } else {
+      // If no reaction, merge manually
+      const mergedNodes = [...sandboxChem.value.nodes, newNode];
+      sandboxChem.value.nodes = mergedNodes;
+      sandboxChem.value.initTopology();
+    }
+  } else {
+    sandboxChem.value = newAtom;
+  }
   
   nextTick(() => {
     if (sandboxPreview.value) {
