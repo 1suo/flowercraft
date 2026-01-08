@@ -61,34 +61,45 @@
                   class="absolute inset-0 z-10"
                 />
                 <div v-if="sandboxMolecules.length" class="absolute bottom-4 right-4 z-20 flex gap-2">
+                  <button v-if="sandboxMolecules.length > 1" @click="reactSandbox" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 font-black uppercase text-[10px] shadow-glow-primary">React</button>
                   <button @click="injectSandboxToMain" class="btn-primary !py-1.5 !px-4 !rounded-lg !text-[10px] shadow-glow-primary font-black uppercase">Push</button>
                   <button @click="clearSandbox" class="btn-dna bg-red-500/10 text-red-400 border border-red-500/20 !py-1.5 !px-4 !rounded-lg text-[10px] font-black uppercase">Reset</button>
                 </div>
               </div>
               <div v-if="sandboxFragments.length" class="flex flex-wrap gap-2">
-                <div v-for="(mol, i) in sandboxFragments" :key="i" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/60 border border-white/10 text-[10px] font-black text-white pointer-events-auto">
-                  <span>{{ mol.generateRationalNotation(0) }}</span>
-                  <button @click="removeSandboxMolecule(i)" class="w-3 h-3 flex-center text-red-400 hover:text-red-300">×</button>
-                </div>
+                <ChemicalTag
+                  v-for="(mol, i) in sandboxFragments"
+                  :key="i"
+                  :notation="mol.generateRationalNotation(0)"
+                  :descriptor="mol.getDescriptor().toString(16)"
+                  @click="() => {}"
+                >
+                  <button @click.stop="removeSandboxMolecule(i)" class="w-3 h-3 flex-center text-red-400 hover:text-red-300 ml-1">×</button>
+                </ChemicalTag>
               </div>
               <div v-if="sandboxMolecules.length > 1" class="flex justify-center">
-                <button @click="reactSandbox" class="px-4 py-1.5 rounded-xl bg-primary-500 text-dark-950 font-black uppercase text-[10px] shadow-glow-primary">React</button>
               </div>
             </div>
             <div class="flex-1 min-h-[300px]"><PeriodicTable @select-element="addAtomByType" /></div>
           </div>
         </div>
         <div v-if="activeTab === 'Registry'" class="flex-1 flex flex-col overflow-hidden">
-          <div class="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-3">
-            <div v-for="(mol, idx) in contextMolecules" :key="idx" class="p-4 rounded-[1.5rem] bg-white/2 border border-white/5 flex justify-between items-center hover:bg-white/5 transition-all">
-              <div class="flex flex-col pr-4 overflow-hidden">
-                <span class="text-[14px] font-black text-white truncate">{{ mol.generateRationalNotation(0) }}</span>
-                <span class="text-[9px] text-dark-500 font-mono mt-1 uppercase tracking-widest">ID: {{ mol.id.split('_').pop().substring(0,8) }}</span>
-              </div>
-              <div class="flex gap-2 shrink-0">
-                <button @click.stop="saveMolecule(mol)" class="p-2 rounded-xl bg-primary-500/10 text-primary-500 hover:bg-primary-500/20"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg></button>
-                <button @click.stop="removeMolecule(idx)" class="p-2 rounded-xl bg-red-500/10 text-red-400 hover:bg-red-500/20"><svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg></button>
-              </div>
+          <div class="flex-1 overflow-y-auto custom-scrollbar p-6">
+            <div class="flex flex-wrap gap-2">
+              <ChemicalTag
+                v-for="(mol, idx) in contextMolecules"
+                :key="idx"
+                :notation="mol.generateRationalNotation(0)"
+                :descriptor="mol.getDescriptor().toString(16)"
+                @click="() => {}"
+              >
+                <button @click.stop="saveMolecule(mol)" class="ml-2 p-1 rounded bg-primary-500/10 text-primary-500 hover:bg-primary-500/20">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
+                </button>
+                <button @click.stop="removeMolecule(idx)" class="ml-1 p-1 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+              </ChemicalTag>
             </div>
           </div>
         </div>
@@ -113,6 +124,7 @@ import { onMounted, ref, computed, watch, nextTick } from "vue";
 import { Chemical } from "../flower/chemical.js";
 import PeriodicTable from "./lab/PeriodicTable.vue";
 import Chemical3DPreview from "./lab/Chemical3DPreview.vue";
+import ChemicalTag from "./ui/ChemicalTag.vue";
 import { useFlowerStore } from "../store/flowerStore";
 
 const flowerStore = useFlowerStore();

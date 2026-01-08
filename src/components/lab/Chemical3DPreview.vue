@@ -94,6 +94,9 @@ function initWorker() {
       }, 10000);
       
       emit('physics-update', nodes);
+    } else if (type === "end") {
+      // Simulation settled
+      clearTimeout(simulationTimeout);
     }
   };
 }
