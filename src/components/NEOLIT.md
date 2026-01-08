@@ -26,6 +26,10 @@ Reusable, stateless UI components implementing the design system.
   - Integrates `LabPanel` for simulation control and statistics.
   - Runs the physics relaxation loop on WebGPU (`PhysicsGPU`) with a worker-based XPBD solver fallback.
 - `GenotypeExplorer.vue`: Visualizer for the genetic code.
+- `ChemicalRenderer.vue`: Interactive chemical designer and reaction simulator with context stats display (Mols, Mass, Stab).
+  - Uses `Chemical3DPreview` for main 3D view and sandbox builder preview
+  - Features: React button, Delete button, Labels toggle (Off/Short/Full)
+  - Tabbed interface: Builder (periodic table + sandbox), Registry (molecule list), Logs (reaction history)
 
 ## Conventions
 - **Styling:** Tailwind CSS + DaisyUI utility classes.

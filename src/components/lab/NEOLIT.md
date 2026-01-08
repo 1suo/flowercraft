@@ -28,10 +28,20 @@ The Lab module is the central hub of the application where the user interacts wi
   - **Chemistry**: List of internal compounds with integer amounts.
   - **Growth History**: Expandable historical snapshots allowing users to view past states.
 
-### 5. Layout
+### 5. Chemical Visualization
+- **`Chemical3DPreview.vue`:** Centralized 3D molecular visualization component using Three.js with physics simulation.
+  - Renders single chemical or multiple chemicals with atoms (points), bonds (lines), and labels (CSS2D)
+  - Integrates d3-force-3d physics worker (`chemworker.js`) for molecular layout
+  - Supports label modes: Off (0), Short (1), Full (2) with valence dots
+  - Used by `ChemicalRenderer.vue`, `MoleculePreview.vue`
+- **`MoleculePreview.vue`:** Compact wrapper around `Chemical3DPreview` for displaying single molecules without physics.
+- **`PeriodicTable.vue`:** Interactive periodic table for atom selection in chemical builder.
+
+### 6. Layout
 - **`LabHeader.vue`:** specific header for the lab context.
 - **`GenerationTabs.vue`:** Switch between different generations or batches of flowers.
 
 ## Dependencies
 - **Simulation:** Heavily relies on `src/flower/` classes (`Flower`, `Cell`, `Chemical`) passed down via props or accessed through the store.
 - **Store:** `flowerStore` for global simulation state.
+- **Physics:** `chemworker.js` runs d3-force-3d simulation in Web Worker for molecular layout.
