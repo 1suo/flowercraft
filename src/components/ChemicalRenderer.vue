@@ -48,19 +48,19 @@
             <div class="h-52 rounded-3xl bg-black/90 border border-white/10 relative overflow-hidden shrink-0 shadow-inner">
               <Chemical3DPreview 
                 ref="sandboxPreview"
-                :chemical="sandboxChem"
+                :chemicals="sandboxMolecules"
                 :show-labels="showLabels"
                 :enable-physics="true"
                 :camera-distance="20"
                 class="absolute inset-0 z-10"
               />
-              <div v-if="sandboxFragments.length" class="absolute top-4 left-5 z-20 flex flex-col gap-1 pointer-events-none">
-                <div v-for="(frag, i) in sandboxFragments" :key="i" class="text-sm font-black text-white leading-none tracking-tight">
-                  {{ frag.generateRationalNotation(0) }}
+              <div v-if="sandboxFragments.length" class="absolute top-4 left-5 z-20 flex flex-wrap gap-2 pointer-events-auto max-w-[calc(100%-8rem)]">
+                <div v-for="(mol, i) in sandboxFragments" :key="i" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/60 border border-white/10 text-[10px] font-black text-white">
+                  <span>{{ mol.generateRationalNotation(0) }}</span>
+                  <button @click="removeSandboxMolecule(i)" class="w-3 h-3 flex-center text-red-400 hover:text-red-300">×</button>
                 </div>
-                <span class="mt-1 text-[9px] font-black text-primary-500 uppercase tracking-widest opacity-80">{{ sandboxFragments.length }} molecule(s)</span>
               </div>
-              <div v-if="sandboxChem.nodes.length" class="absolute bottom-4 right-4 z-20 flex gap-2">
+              <div v-if="sandboxMolecules.length" class="absolute bottom-4 right-4 z-20 flex gap-2">
                 <button @click="injectSandboxToMain" class="btn-primary !py-1.5 !px-4 !rounded-lg !text-[10px] shadow-glow-primary font-black uppercase">Push</button>
                 <button @click="clearSandbox" class="btn-dna bg-red-500/10 text-red-400 border border-red-500/20 !py-1.5 !px-4 !rounded-lg text-[10px] font-black uppercase">Reset</button>
               </div>
@@ -114,7 +114,7 @@ const reactionLogs = ref([]);
 const mainPreview = ref(null);
 const sandboxPreview = ref(null);
 const contextMolecules = ref([]);
-const sandboxChem = ref(new Chemical("sandbox"));
+const sandboxMolecules = ref([]); // Track multiple molecules in sandbox
 const env = ref({ temperature: 298 });
 
 function initDefaultMolecules() {
@@ -144,39 +144,40 @@ const contextStats = computed(() => {
 });
 
 const sandboxFragments = computed(() => {
-  if (!sandboxChem.value || sandboxChem.value.nodes.length === 0) return [];
-  return sandboxChem.value.splitIntoFragments();
+  return sandboxMolecules.value;
 });
 
 function addAtomByType(element) {
   const newNode = {
     atomId: Math.floor(Math.random() * 10000000),
     type: element.type,
-    id: sandboxChem.value.nodes.length,
+    id: 0,
     x: (Math.random() - 0.5) * 5,
     y: (Math.random() - 0.5) * 5,
     z: (Math.random() - 0.5) * 5
   };
   
-  // Create a new single-atom chemical
+  // Create new single-atom chemical
   const newAtom = new Chemical(`atom_${Date.now()}`);
   newAtom.nodes = [newNode];
   newAtom.edges = [];
   newAtom.initTopology();
   
-  // React with sandbox
-  if (sandboxChem.value.nodes.length > 0) {
-    const result = sandboxChem.value.reactWith(newAtom, { temperature: env.value.temperature });
+  // Try to react with all existing sandbox molecules
+  let reacted = false;
+  for (let i = 0; i < sandboxMolecules.value.length; i++) {
+    const result = sandboxMolecules.value[i].reactWith(newAtom, { temperature: env.value.temperature });
     if (result.products && result.products.length > 0) {
-      sandboxChem.value = result.products[0];
-    } else {
-      // If no reaction, merge manually
-      const mergedNodes = [...sandboxChem.value.nodes, newNode];
-      sandboxChem.value.nodes = mergedNodes;
-      sandboxChem.value.initTopology();
+      // Replace reacted molecule with products
+      sandboxMolecules.value.splice(i, 1, ...result.products);
+      reacted = true;
+      break;
     }
-  } else {
-    sandboxChem.value = newAtom;
+  }
+  
+  // If no reaction, add as new molecule
+  if (!reacted) {
+    sandboxMolecules.value.push(newAtom);
   }
   
   nextTick(() => {
@@ -188,16 +189,20 @@ function addAtomByType(element) {
 }
 
 function injectSandboxToMain() {
-  if (!sandboxChem.value?.nodes.length) return;
-  const clone = sandboxChem.value.clone();
-  clone.id = `user_${Date.now()}`;
-  const fragments = clone.splitIntoFragments();
-  contextMolecules.value.push(...fragments);
+  if (sandboxMolecules.value.length === 0) return;
+  contextMolecules.value.push(...sandboxMolecules.value);
   clearSandbox();
 }
 
 function clearSandbox() {
-  sandboxChem.value = new Chemical("sandbox");
+  sandboxMolecules.value = [];
+}
+
+function removeSandboxMolecule(idx) {
+  sandboxMolecules.value.splice(idx, 1);
+  if (sandboxPreview.value) {
+    sandboxPreview.value.updateScene();
+  }
 }
 
 function saveMolecule(m) {
