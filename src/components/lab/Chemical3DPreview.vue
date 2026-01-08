@@ -1,0 +1,388 @@
+<template>
+  <div ref="container" class="chemical-3d-preview w-full h-full relative overflow-hidden">
+    <div v-if="loading" class="absolute inset-0 flex items-center justify-center text-[10px] capitalize font-black text-white/40">
+      Loading...
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, onMounted, onUnmounted, watch, nextTick } from "vue";
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
+import { Chemical } from "../../flower/chemical.js";
+
+const props = defineProps({
+  chemical: { type: Object, default: null },
+  chemicals: { type: Array, default: () => [] },
+  showLabels: { type: Number, default: 2 },
+  enablePhysics: { type: Boolean, default: true },
+  cameraDistance: { type: Number, default: null }
+});
+
+const emit = defineEmits(['ready', 'physics-update']);
+
+const container = ref(null);
+const loading = ref(true);
+let scene, camera, renderer, labelRenderer, controls;
+let frameId = null;
+let worker = null;
+let mainGroup = null;
+const atomIndex = new Map();
+
+function initThree() {
+  if (!container.value) return;
+
+  const width = container.value.clientWidth;
+  const height = container.value.clientHeight;
+  if (width === 0 || height === 0) {
+    nextTick(initThree);
+    return;
+  }
+
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 2000);
+  camera.position.set(0, 30, 60);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setSize(width, height);
+  renderer.setPixelRatio(window.devicePixelRatio);
+  container.value.appendChild(renderer.domElement);
+
+  labelRenderer = new CSS2DRenderer();
+  labelRenderer.setSize(width, height);
+  labelRenderer.domElement.style.position = "absolute";
+  labelRenderer.domElement.style.top = "0px";
+  labelRenderer.domElement.style.pointerEvents = "none";
+  container.value.appendChild(labelRenderer.domElement);
+
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+
+  if (props.enablePhysics) {
+    initWorker();
+  }
+
+  loading.value = false;
+  updateScene();
+  animate();
+  emit('ready', { scene, camera, renderer, labelRenderer, controls });
+}
+
+function initWorker() {
+  if (worker) worker.terminate();
+  worker = new Worker(new URL("../../flower/chemworker.js", import.meta.url), { type: "module" });
+  
+  let simulationTimeout = null;
+  worker.onmessage = (e) => {
+    const { type, nodes } = e.data || {};
+    if (type === "tick" && Array.isArray(nodes)) {
+      for (const wn of nodes) {
+        const loc = atomIndex.get(wn.id);
+        if (loc && !isNaN(wn.x) && !isNaN(wn.y) && !isNaN(wn.z)) {
+          loc.x = wn.x || 0;
+          loc.y = wn.y || 0;
+          loc.z = wn.z || 0;
+        }
+      }
+      refreshMeshes();
+      
+      clearTimeout(simulationTimeout);
+      simulationTimeout = setTimeout(() => {
+        if (worker) worker.postMessage({ type: "stop" });
+      }, 10000);
+      
+      emit('physics-update', nodes);
+    }
+  };
+}
+
+function createMoleculeGroup(chem) {
+  const group = new THREE.Group();
+  if (!chem || !chem.nodes || chem.nodes.length === 0) return group;
+
+  const pos = new Float32Array(chem.nodes.length * 3);
+  const col = new Float32Array(chem.nodes.length * 3);
+
+  chem.nodes.forEach((n, i) => {
+    if (n.x === undefined || n.y === undefined || n.z === undefined) {
+      n.x = (Math.random() - 0.5) * 5;
+      n.y = (Math.random() - 0.5) * 5;
+      n.z = (Math.random() - 0.5) * 5;
+    }
+    pos[i * 3] = n.x;
+    pos[i * 3 + 1] = n.y;
+    pos[i * 3 + 2] = n.z;
+    const [r, g, b] = Chemical.getNodeColor(n);
+    col[i * 3] = r;
+    col[i * 3 + 1] = g;
+    col[i * 3 + 2] = b;
+  });
+
+  const pG = new THREE.BufferGeometry();
+  pG.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  pG.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  group.add(new THREE.Points(pG, new THREE.PointsMaterial({
+    vertexColors: true,
+    size: 0.6,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.9
+  })));
+
+  if (chem.edges && chem.edges.length) {
+    const bG = new THREE.BufferGeometry();
+    bG.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    bG.setIndex(chem.edges.map(e => [e[0], e[1]]).flat());
+    group.add(new THREE.LineSegments(bG, new THREE.LineBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.3
+    })));
+  }
+
+  return group;
+}
+
+function updateMeshInGroup(molGroup, mol) {
+  if (!mol || !molGroup || !mol.nodes || mol.nodes.length < 1) return;
+
+  while (molGroup.children.length) {
+    const child = molGroup.children[0];
+    molGroup.remove(child);
+    if (child instanceof CSS2DObject) {
+      if (child.element?.parentNode) child.element.parentNode.removeChild(child.element);
+    }
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) child.material.dispose();
+  }
+
+  const pos = new Float32Array(mol.nodes.length * 3);
+  const col = new Float32Array(mol.nodes.length * 3);
+
+  mol.nodes.forEach((n, i) => {
+    pos[i * 3] = n.x || 0;
+    pos[i * 3 + 1] = n.y || 0;
+    pos[i * 3 + 2] = n.z || 0;
+    const [r, g, b] = Chemical.getNodeColor(n);
+    col[i * 3] = r;
+    col[i * 3 + 1] = g;
+    col[i * 3 + 2] = b;
+  });
+
+  const pG = new THREE.BufferGeometry();
+  pG.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  pG.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  const points = new THREE.Points(pG, new THREE.PointsMaterial({
+    vertexColors: true,
+    size: 0.6,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.9
+  }));
+  molGroup.add(points);
+
+  if (mol.edges && mol.edges.length) {
+    const bG = new THREE.BufferGeometry();
+    bG.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    bG.setIndex(mol.edges.map(e => [e[0], e[1]]).flat());
+    const lines = new THREE.LineSegments(bG, new THREE.LineBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.3
+    }));
+    molGroup.add(lines);
+  }
+
+  if (props.showLabels > 0) {
+    mol.nodes.forEach((n) => {
+      const labelData = mol.getAtomLabel(n);
+      const div = document.createElement("div");
+      div.className = "atom-label";
+      
+      if (props.showLabels === 2) {
+        const [r, g, b] = Chemical.getNodeColor(n);
+        div.innerHTML = `<div class="type-container" style="background-color: rgba(${r * 255}, ${g * 255}, ${b * 255}, 0.7); color: ${(r * 0.299 + g * 0.587 + b * 0.114 > 0.5) ? '#000' : '#fff'}"><span>${labelData.type}</span></div><div class="valence-dots">${Array(labelData.valence).fill().map((_, dI) => `<span class="dot ${dI < labelData.usedValence ? 'filled' : ''}"></span>`).join('')}</div>`;
+      } else {
+        div.innerHTML = `<div class="px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-black text-primary-500">${labelData.type}</div>`;
+      }
+      
+      const lbl = new CSS2DObject(div);
+      lbl.position.set(n.x || 0, n.y || 0, n.z || 0);
+      molGroup.add(lbl);
+    });
+  }
+}
+
+function updateScene() {
+  if (!scene) return;
+
+  if (mainGroup) {
+    mainGroup.children.forEach(g => {
+      g.children.forEach(c => {
+        if (c instanceof CSS2DObject) {
+          if (c.element?.parentNode) c.element.parentNode.removeChild(c.element);
+        }
+        if (c.geometry) c.geometry.dispose();
+        if (c.material) c.material.dispose();
+      });
+    });
+    scene.remove(mainGroup);
+  }
+
+  mainGroup = new THREE.Group();
+  scene.add(mainGroup);
+  atomIndex.clear();
+
+  const chemList = props.chemicals.length > 0 ? props.chemicals : (props.chemical ? [props.chemical] : []);
+
+  chemList.forEach((chem) => {
+    if (!chem || !(chem instanceof Chemical)) return;
+    const g = createMoleculeGroup(chem);
+    mainGroup.add(g);
+
+    chem.nodes.forEach((n) => {
+      if (n && n.atomId !== undefined) {
+        atomIndex.set(n.atomId, n);
+      }
+    });
+  });
+
+  if (props.cameraDistance !== null && camera) {
+    camera.position.z = props.cameraDistance;
+  }
+
+  if (props.enablePhysics && worker) {
+    updatePhysics();
+  }
+}
+
+function updatePhysics(alpha = 1.0) {
+  if (!worker) return;
+
+  const nodes = [];
+  const links = [];
+
+  const chemList = props.chemicals.length > 0 ? props.chemicals : (props.chemical ? [props.chemical] : []);
+
+  chemList.forEach(chem => {
+    if (!(chem instanceof Chemical) || !chem.nodes || chem.nodes.length < 1) return;
+
+    for (const n of chem.nodes) {
+      if (n && n.atomId !== undefined) {
+        nodes.push({
+          id: n.atomId,
+          x: n.x || ((n.id % 3) - 1) * 5,
+          y: n.y || ((Math.floor(n.id / 3) % 3) - 1) * 5,
+          z: n.z || ((Math.floor(n.id / 9) % 3) - 1) * 5,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          mass: 1.0
+        });
+      }
+    }
+
+    if (chem.edges) {
+      for (const [s, t] of chem.edges) {
+        const sn = chem.nodes[s];
+        const tn = chem.nodes[t];
+        if (sn && tn && sn.atomId !== undefined && tn.atomId !== undefined) {
+          links.push({ source: sn.atomId, target: tn.atomId });
+        }
+      }
+    }
+  });
+
+  worker.postMessage({ type: "init", data: { nodes, links, alpha } });
+}
+
+function refreshMeshes() {
+  if (!mainGroup) return;
+
+  const chemList = props.chemicals.length > 0 ? props.chemicals : (props.chemical ? [props.chemical] : []);
+
+  mainGroup.children.forEach((g, i) => {
+    const mol = chemList[i];
+    if (mol) {
+      updateMeshInGroup(g, mol);
+    }
+  });
+}
+
+function animate() {
+  frameId = requestAnimationFrame(animate);
+  if (controls) controls.update();
+  if (renderer && scene && camera) renderer.render(scene, camera);
+  if (labelRenderer && scene && camera) labelRenderer.render(scene, camera);
+}
+
+defineExpose({
+  updateScene,
+  updatePhysics,
+  refreshMeshes,
+  getScene: () => scene,
+  getCamera: () => camera
+});
+
+onMounted(() => {
+  initThree();
+});
+
+onUnmounted(() => {
+  cancelAnimationFrame(frameId);
+  if (worker) worker.terminate();
+  if (renderer) renderer.dispose();
+  if (labelRenderer && labelRenderer.domElement.parentNode) {
+    labelRenderer.domElement.parentNode.removeChild(labelRenderer.domElement);
+  }
+  if (controls) controls.dispose();
+});
+
+watch(() => props.chemical, () => {
+  updateScene();
+});
+
+watch(() => props.chemicals, () => {
+  updateScene();
+}, { deep: true });
+
+watch(() => props.showLabels, () => {
+  refreshMeshes();
+});
+</script>
+
+<style scoped>
+.atom-label {
+  font-size: 10px;
+  line-height: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+.type-container {
+  padding: 2px 4px;
+  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.valence-dots {
+  display: flex;
+  gap: 2px;
+  background: none;
+}
+.dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  border: 1px solid #aaa;
+  background: #000;
+}
+.dot.filled {
+  background: #aaa;
+}
+</style>

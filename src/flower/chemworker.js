@@ -11,6 +11,7 @@ const CONFIG = {
 };
 
 let simulation = null;
+let currentAlpha = 1.0;
 
 self.onmessage = (event) => {
   const { type, data } = event.data;
@@ -18,12 +19,14 @@ self.onmessage = (event) => {
   if (type === "init") {
     if (simulation) simulation.stop();
 
-    const { nodes, links } = data;
+    const { nodes, links, alpha } = data;
     
     if (!nodes || nodes.length === 0) {
       simulation = null;
       return;
     }
+    
+    currentAlpha = alpha !== undefined ? alpha : 1.0;
 
     simulation = d3.forceSimulation(nodes)
       .numDimensions(3)
@@ -32,7 +35,7 @@ self.onmessage = (event) => {
       .velocityDecay(CONFIG.velocityDecay)
       .alphaDecay(CONFIG.alphaDecay)
       .alphaMin(CONFIG.alphaMin)
-      .alpha(1.0);
+      .alpha(currentAlpha);
     
     simulation.on("tick", () => {
       self.postMessage({
