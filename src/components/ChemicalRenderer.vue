@@ -18,21 +18,30 @@
       </div>
 
       <!-- Control Buttons -->
-      <div class="flex gap-2 pointer-events-auto shrink-0">
+      <div class="flex gap-2 pointer-events-auto shrink-0 flex-wrap justify-end">
+        <!-- View Control -->
         <button @click="cycleLabels" class="h-8 px-3 rounded-xl bg-black/60 border border-white/10 text-[9px] uppercase text-white/50 hover:text-white">
           {{ ['Off', 'Short', 'Full'][showLabels] }}
         </button>
-        <button @click="reactRandomPair" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 uppercase text-[10px] shadow-glow-primary">React</button>
-        <button @click="addRandomChemicals" class="h-8 px-3 rounded-xl bg-blue-500/20 text-blue-400 border border-blue-500/30 hover:bg-blue-500/40 text-[10px] uppercase">+Random</button>
-        <button @click="saveCurrentContext" class="h-8 w-8 flex-center rounded-xl bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
-        </button>
-        <button @click="showLoadContextModal = true" class="h-8 w-8 flex-center rounded-xl bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 19a2 2 0 01-2-2V7a2 2 0 012-2h4l2 2h4a2 2 0 012 2v1M5 19h14a2 2 0 002-2v-5a2 2 0 00-2-2H9a2 2 0 00-2 2v5a2 2 0 01-2 2z" /></svg>
-        </button>
-        <button @click="cleanContext" class="h-8 w-8 flex-center rounded-xl bg-red-500/20 text-red-400 border border-red-500/20 hover:bg-red-500/40">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h14" /></svg>
-        </button>
+        
+        <!-- Actions Group -->
+        <div class="flex gap-2">
+          <button @click="reactRandomPair" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 uppercase text-[10px] shadow-glow-primary">React</button>
+          <button @click="addRandomChemicals" class="h-8 px-3 rounded-xl bg-blue-500/20 text-blue-400 border border-blue-500/30 hover:bg-blue-500/40 text-[10px] uppercase">+Random</button>
+        </div>
+        
+        <!-- Context Management Group -->
+        <div class="flex gap-2">
+          <button @click="saveCurrentContext" class="h-8 w-8 flex-center rounded-xl bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
+          </button>
+          <button @click="showLoadContextModal = true" class="h-8 w-8 flex-center rounded-xl bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 19a2 2 0 01-2-2V7a2 2 0 012-2h4l2 2h4a2 2 0 012 2v1M5 19h14a2 2 0 002-2v-5a2 2 0 00-2-2H9a2 2 0 00-2 2v5a2 2 0 01-2 2z" /></svg>
+          </button>
+          <button @click="cleanContext" class="h-8 w-8 flex-center rounded-xl bg-red-500/20 text-red-400 border border-red-500/20 hover:bg-red-500/40">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h14" /></svg>
+          </button>
+        </div>
       </div>
     </div>
 
