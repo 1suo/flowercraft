@@ -312,27 +312,70 @@ function updatePhysics() {
 }
 
 function updateMeshInGroup(molGroup, mol) {
-  if (!mol) return;
-  const points = molGroup.children.find(c => c instanceof THREE.Points);
-  const lines = molGroup.children.find(c => c instanceof THREE.LineSegments);
-  if (points) {
-    const attr = points.geometry.attributes.position;
-    mol.nodes.forEach((n, idx) => { 
-      if (Number.isFinite(n.x) && Number.isFinite(n.y) && Number.isFinite(n.z)) {
-        attr.setXYZ(idx, n.x, n.y, n.z); 
-        if (atomMap.get(n.atomId)?.lbl) atomMap.get(n.atomId).lbl.position.set(n.x, n.y, n.z);
-      }
-    });
-    attr.needsUpdate = true;
+  if (!mol || !molGroup || mol.nodes.length < 1) return;
+  
+  // Dispose all existing children
+  while (molGroup.children.length) {
+    const child = molGroup.children[0];
+    molGroup.remove(child);
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) child.material.dispose();
   }
-  if (lines) {
-    const attr = lines.geometry.attributes.position;
-    mol.nodes.forEach((n, idx) => { 
-      if (Number.isFinite(n.x) && Number.isFinite(n.y) && Number.isFinite(n.z)) {
-        attr.setXYZ(idx, n.x, n.y, n.z);
+  
+  // Rebuild geometry from scratch
+  const pos = new Float32Array(mol.nodes.length * 3);
+  const col = new Float32Array(mol.nodes.length * 3);
+  
+  mol.nodes.forEach((n, i) => {
+    pos[i*3] = n.x || 0;
+    pos[i*3+1] = n.y || 0;
+    pos[i*3+2] = n.z || 0;
+    const [r,g,b] = Chemical.getNodeColor(n);
+    col[i*3] = r;
+    col[i*3+1] = g;
+    col[i*3+2] = b;
+  });
+  
+  const pG = new THREE.BufferGeometry();
+  pG.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  pG.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  const points = new THREE.Points(pG, new THREE.PointsMaterial({
+    vertexColors: true,
+    size: 0.6,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.9
+  }));
+  molGroup.add(points);
+  
+  if (mol.edges.length) {
+    const bG = new THREE.BufferGeometry();
+    bG.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    bG.setIndex(mol.edges.map(e => [e[0], e[1]]).flat());
+    const lines = new THREE.LineSegments(bG, new THREE.LineBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.3
+    }));
+    molGroup.add(lines);
+  }
+  
+  // Recreate labels if needed
+  if (showLabels.value > 0) {
+    mol.nodes.forEach((n, i) => {
+      const labelData = mol.getAtomLabel(n);
+      const div = document.createElement("div");
+      div.className = "atom-label";
+      if (showLabels.value === 2) {
+        const [r,g,b] = Chemical.getNodeColor(n);
+        div.innerHTML = `<div class="type-container" style="background-color: rgba(${r*255}, ${g*255}, ${b*255}, 0.7); color: ${(r*0.299 + g*0.587 + b*0.114 > 0.5) ? '#000' : '#fff'}"><span>${labelData.type}</span></div><div class="valence-dots">${Array(labelData.valence).fill().map((_, dI) => `<span class="dot ${dI < labelData.usedValence ? 'filled' : ''}"></span>`).join('')}</div>`;
+      } else {
+        div.innerHTML = `<div class="px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-black text-primary-500">${labelData.type}</div>`;
       }
+      const lbl = new CSS2DObject(div);
+      lbl.position.set(n.x || 0, n.y || 0, n.z || 0);
+      molGroup.add(lbl);
     });
-    attr.needsUpdate = true;
   }
 }
 
