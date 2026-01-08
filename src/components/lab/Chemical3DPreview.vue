@@ -233,12 +233,15 @@ function updatePositions() {
           });
           posAttr.needsUpdate = true;
         }
-      } else if (child instanceof CSS2DObject) {
-        const nodeIdx = molGroup.children.filter(c => c instanceof CSS2DObject).indexOf(child);
-        if (nodeIdx >= 0 && mol.nodes[nodeIdx]) {
-          const n = mol.nodes[nodeIdx];
-          child.position.set(n.x || 0, n.y || 0, n.z || 0);
-        }
+      }
+    });
+    
+    // Update labels separately - they're added AFTER points and lines
+    const labels = molGroup.children.filter(c => c instanceof CSS2DObject);
+    labels.forEach((lbl, labelIdx) => {
+      if (mol.nodes[labelIdx]) {
+        const n = mol.nodes[labelIdx];
+        lbl.position.set(n.x || 0, n.y || 0, n.z || 0);
       }
     });
   });
@@ -269,6 +272,27 @@ function updateScene() {
   chemList.forEach((chem) => {
     if (!chem || !(chem instanceof Chemical)) return;
     const g = createMoleculeGroup(chem);
+    
+    // Add labels directly to the group
+    if (props.showLabels > 0) {
+      chem.nodes.forEach((n) => {
+        const labelData = chem.getAtomLabel(n);
+        const div = document.createElement("div");
+        div.className = "atom-label";
+        
+        if (props.showLabels === 2) {
+          const [r, g, b] = Chemical.getNodeColor(n);
+          div.innerHTML = `<div class="type-container" style="background-color: rgba(${r * 255}, ${g * 255}, ${b * 255}, 0.7); color: ${(r * 0.299 + g * 0.587 + b * 0.114 > 0.5) ? '#000' : '#fff'}"><span>${labelData.type}</span></div><div class="valence-dots">${Array(labelData.valence).fill().map((_, dI) => `<span class="dot ${dI < labelData.usedValence ? 'filled' : ''}"></span>`).join('')}</div>`;
+        } else {
+          div.innerHTML = `<div class="px-1.5 py-0.5 rounded-md bg-black/60 border border-white/10 text-[9px] font-black text-primary-500">${labelData.type}</div>`;
+        }
+        
+        const lbl = new CSS2DObject(div);
+        lbl.position.set(n.x || 0, n.y || 0, n.z || 0);
+        g.add(lbl);
+      });
+    }
+    
     mainGroup.add(g);
 
     chem.nodes.forEach((n) => {
@@ -281,9 +305,6 @@ function updateScene() {
   if (props.cameraDistance !== null && camera) {
     camera.position.z = props.cameraDistance;
   }
-
-  // Build initial meshes with labels
-  refreshMeshes();
 
   if (props.enablePhysics && worker) {
     updatePhysics();

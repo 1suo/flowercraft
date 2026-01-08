@@ -2,11 +2,12 @@
 import * as d3 from "d3-force-3d";
 
 const CONFIG = {
-  linkDistance: 12,
+  linkDistance: 2,
   linkStrength: 1.0,
-  chargeStrength: -20,
-  velocityDecay: 0.6,
-  alphaDecay: 0.028,
+  chargeStrength: -30,
+  chargeDistanceMax: 50,
+  velocityDecay: 0.4,
+  alphaDecay: 0.0228,
   alphaMin: 0.001
 };
 
@@ -31,7 +32,7 @@ self.onmessage = (event) => {
     simulation = d3.forceSimulation(nodes)
       .numDimensions(3)
       .force("link", d3.forceLink(links).id(d => d.id).distance(CONFIG.linkDistance).strength(CONFIG.linkStrength))
-      .force("charge", d3.forceManyBody().strength(CONFIG.chargeStrength))
+      .force("charge", d3.forceManyBody().strength(CONFIG.chargeStrength).distanceMax(CONFIG.chargeDistanceMax))
       .velocityDecay(CONFIG.velocityDecay)
       .alphaDecay(CONFIG.alphaDecay)
       .alphaMin(CONFIG.alphaMin)
