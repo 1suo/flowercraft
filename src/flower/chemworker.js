@@ -15,12 +15,9 @@ self.onmessage = (event) => {
   const { type, data } = event.data;
 
   if (type === "init") {
-    console.log('[chemworker] Received init message', data);
-    
     if (simulation) simulation.stop();
 
     if (!data.molecules || data.molecules.length === 0) {
-      console.log('[chemworker] No molecules');
       simulation = null;
       return;
     }
@@ -36,12 +33,9 @@ self.onmessage = (event) => {
     });
 
     if (allNodes.length === 0) {
-      console.log('[chemworker] No nodes after flattening');
       simulation = null;
       return;
     }
-
-    console.log(`[chemworker] Creating simulation: ${allNodes.length} nodes, ${allLinks.length} links`);
 
     simulation = d3.forceSimulation(allNodes)
       .numDimensions(3)
@@ -52,18 +46,11 @@ self.onmessage = (event) => {
       .alphaDecay(CONFIG.alphaDecay)
       .alpha(0.5);
     
-    let tickCount = 0;
     simulation.on("tick", () => {
-      tickCount++;
-      if (tickCount <= 3 || tickCount % 30 === 0) {
-        console.log(`[chemworker] Tick ${tickCount}, alpha: ${simulation.alpha().toFixed(4)}`);
-      }
       self.postMessage({
         type: "tick",
         nodes: simulation.nodes().map(n => ({ id: n.id, x: n.x, y: n.y, z: n.z }))
       });
     });
-    
-    console.log('[chemworker] Simulation started');
   }
 };

@@ -315,17 +315,11 @@ function updatePhysics() {
     molecules.push({ id: "sandbox", nodes, links });
   }
   
-  const totalNodes = molecules.reduce((s, m) => s + m.nodes.length, 0);
-  const totalLinks = molecules.reduce((s, m) => s + m.links.length, 0);
-  console.log(`[updatePhysics] Sending ${molecules.length} molecules, ${totalNodes} nodes, ${totalLinks} links to worker`);
-  
   worker.value.postMessage({ type: "init", data: { molecules } });
 }
 
 function updateMeshInGroup(molGroup, mol) {
   if (!mol || !molGroup || mol.nodes.length < 1) return;
-  
-  console.log(`[updateMeshInGroup] Rebuilding mesh for ${mol.nodes.length} nodes, first node pos:`, mol.nodes[0].x, mol.nodes[0].y, mol.nodes[0].z);
   
   // Dispose all existing children
   while (molGroup.children.length) {
@@ -393,12 +387,10 @@ function updateMeshInGroup(molGroup, mol) {
 }
 
 function refreshMeshes() {
-  console.log('[refreshMeshes] Called, mainGroup children:', mainGroup?.children.length, 'contextMolecules:', contextMolecules.value.length);
   if (mainGroup) {
     mainGroup.children.forEach((g, i) => {
       const mol = contextMolecules.value[i];
       if (mol) {
-        console.log(`[refreshMeshes] Updating group ${i}, mol has ${mol.nodes.length} nodes`);
         updateMeshInGroup(g, mol);
       }
     });
