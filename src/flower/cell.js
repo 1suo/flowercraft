@@ -394,9 +394,11 @@ export class Cell {
   }
 
   getPhysicalBody() {
+    // Remap stiffness to 0.0-0.5 range to prevent excessive damping
+    const rawStiffness = this.getDescriptorByte(0) / 255;
     return {
       mass: this.metrics.mass,
-      stiffness: this.getDescriptorByte(0) / 255,
+      stiffness: rawStiffness * 0.5,
       radius: 0.1 + (this.metrics.mass * 0.05),
     };
   }

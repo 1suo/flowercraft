@@ -152,39 +152,6 @@
             </div>
           </div>
         </div>
-
-        <!-- Saved Contexts -->
-        <div v-if="chemicalStore.allContexts.length" class="space-y-2 pb-2">
-          <div class="flex items-center justify-between px-1">
-            <span class="text-[8px] font-normal text-gray-500 capitalize">Saved Contexts</span>
-            <div class="flex items-center space-x-1.5">
-              <span class="text-[8px] text-gray-500">×</span>
-              <input 
-                v-model.number="contextMultiplier" 
-                type="range" 
-                min="1" 
-                max="100" 
-                class="w-16 h-1 bg-white/10 rounded-full appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-2 [&::-webkit-slider-thumb]:h-2 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary-500"
-              />
-              <span class="text-[8px] text-primary-400 w-6 text-right">{{ contextMultiplier }}</span>
-            </div>
-          </div>
-          <div class="flex flex-col gap-1.5">
-            <button 
-              v-for="ctx in chemicalStore.allContexts" 
-              :key="ctx.id"
-              @click="loadContextToFlower(ctx.id)"
-              class="px-3 py-2 rounded-xl bg-white/2 border border-white/5 hover:bg-white/5 transition-all text-left"
-            >
-              <div class="text-[10px] text-white mb-1">{{ ctx.name }}</div>
-              <div class="flex gap-2 text-[8px] text-white/40">
-                <span>{{ ctx.stats.mols }} mols</span>
-                <span>S: {{ ctx.stats.stab }}</span>
-                <span>R: {{ ctx.stats.react }}</span>
-              </div>
-            </button>
-          </div>
-        </div>
       </div>
     </div>
 
@@ -225,7 +192,7 @@
 
         <div class="space-y-2 max-h-96 overflow-y-auto custom-scrollbar">
           <button 
-            v-for="ctx in chemicalStore.savedContexts" 
+            v-for="ctx in chemicalStore.allContexts" 
             :key="ctx.id"
             @click="loadContextToFlower(ctx.id)"
             class="w-full text-left px-4 py-3 rounded-xl bg-black/40 border border-white/10 hover:border-primary-500/50 hover:bg-primary-500/10 transition-all group"
@@ -233,14 +200,14 @@
             <div class="flex items-center justify-between">
               <div>
                 <div class="text-[10px] text-white group-hover:text-primary-400">{{ ctx.name }}</div>
-                <div class="text-[8px] text-gray-500 mt-0.5">{{ ctx.molecules.length }} molecules × {{ contextMultiplier }}</div>
+                <div class="text-[8px] text-gray-500 mt-0.5">{{ ctx.stats.mols }} molecules × {{ contextMultiplier }}</div>
               </div>
               <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-gray-600 group-hover:text-primary-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" /></svg>
             </div>
           </button>
         </div>
         
-        <div v-if="!chemicalStore.savedContexts.length" class="text-center py-8 text-gray-500 text-[10px]">
+        <div v-if="!chemicalStore.allContexts.length" class="text-center py-8 text-gray-500 text-[10px]">
           No saved contexts
         </div>
       </div>
