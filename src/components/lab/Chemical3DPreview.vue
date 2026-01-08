@@ -498,6 +498,10 @@ watch(() => props.showLabels, () => {
   font-size: 8px;
   line-height: 8px;
 }
+.charge-indicator {
+  font-size: 8px;
+  line-height: 8px;
+}
 .valence-dots {
   display: flex;
   gap: 2px;

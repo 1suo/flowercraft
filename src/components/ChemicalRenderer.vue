@@ -54,8 +54,8 @@
                 :camera-distance="20"
                 class="absolute inset-0 z-10"
               />
-              <div v-if="sandboxFragments.length" class="absolute top-4 left-5 z-20 flex flex-wrap gap-2 pointer-events-auto max-w-[calc(100%-8rem)]">
-                <div v-for="(mol, i) in sandboxFragments" :key="i" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/60 border border-white/10 text-[10px] font-black text-white">
+              <div v-if="sandboxFragments.length" class="absolute top-4 left-5 z-20 flex flex-wrap gap-2 max-w-[calc(100%-8rem)]">
+                <div v-for="(mol, i) in sandboxFragments" :key="i" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-black/60 border border-white/10 text-[10px] font-black text-white pointer-events-auto">
                   <span>{{ mol.generateRationalNotation(0) }}</span>
                   <button @click="removeSandboxMolecule(i)" class="w-3 h-3 flex-center text-red-400 hover:text-red-300">×</button>
                 </div>

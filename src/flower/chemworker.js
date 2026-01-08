@@ -4,8 +4,8 @@ import * as d3 from "d3-force-3d";
 const CONFIG = {
   linkDistance: 2,
   linkStrength: 1.0,
-  chargeStrength: -30,
-  chargeDistanceMax: 50,
+  chargeStrength: -1,
+  chargeDistanceMax: 20,
   velocityDecay: 0.4,
   alphaDecay: 0.0228,
   alphaMin: 0.001
