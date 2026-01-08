@@ -77,9 +77,37 @@ function initWorker() {
   worker = new Worker(new URL("../../flower/chemworker.js", import.meta.url), { type: "module" });
   
   let simulationTimeout = null;
+  let ticksSinceLastUpdate = 0;
+  let lastPositions = new Map();
+  
   worker.onmessage = (e) => {
     const { type, nodes } = e.data || {};
     if (type === "tick" && Array.isArray(nodes)) {
+      // Check if positions changed significantly
+      let moved = false;
+      for (const wn of nodes) {
+        const last = lastPositions.get(wn.id);
+        if (last) {
+          const dist = Math.hypot(wn.x - last.x, wn.y - last.y, wn.z - last.z);
+          if (dist > 0.001) {
+            moved = true;
+            break;
+          }
+        }
+        lastPositions.set(wn.id, { x: wn.x, y: wn.y, z: wn.z });
+      }
+      
+      if (!moved) {
+        ticksSinceLastUpdate++;
+        if (ticksSinceLastUpdate > 30) {
+          // Stable for 30 ticks, stop simulation
+          if (worker) worker.postMessage({ type: "stop" });
+          return;
+        }
+      } else {
+        ticksSinceLastUpdate = 0;
+      }
+      
       for (const wn of nodes) {
         const loc = atomIndex.get(wn.id);
         if (loc && !isNaN(wn.x) && !isNaN(wn.y) && !isNaN(wn.z)) {
@@ -99,6 +127,8 @@ function initWorker() {
     } else if (type === "end") {
       // Simulation settled
       clearTimeout(simulationTimeout);
+      ticksSinceLastUpdate = 0;
+      lastPositions.clear();
     }
   };
 }

@@ -19,12 +19,14 @@ export const useChemicalStore = defineStore('chemical', {
           mass: { val: 0, max: 100, color: 'primary' },
           stab: { val: 0, max: 1, color: 'green' },
           react: { val: 0, max: 1, color: 'red' },
-          energy: { val: 0, max: 100, color: 'yellow' }
+          energy: { val: 0, max: 100, color: 'yellow' },
+          fluid: { val: 0, max: 1, color: 'blue' },
+          signal: { val: 0, max: 1, color: 'purple' }
         };
       }
       
       const count = state.contextMolecules.length;
-      const totals = { mass: 0, stab: 0, react: 0, energy: 0 };
+      const totals = { mass: 0, stab: 0, react: 0, energy: 0, fluid: 0, signal: 0 };
       
       state.contextMolecules.forEach(m => {
         const d = m.deriveMolecularProperties();
@@ -32,6 +34,8 @@ export const useChemicalStore = defineStore('chemical', {
         totals.stab += d.stability;
         totals.react += d.reactivity;
         totals.energy += d.energyDensity;
+        totals.fluid += d.fluidity;
+        totals.signal += d.signalPotential;
       });
       
       return {
@@ -39,7 +43,9 @@ export const useChemicalStore = defineStore('chemical', {
         mass: { val: Math.round(totals.mass), max: 200, color: 'primary' },
         stab: { val: totals.stab / count, max: 1, color: 'green' },
         react: { val: totals.react / count, max: 1, color: 'red' },
-        energy: { val: totals.energy / count, max: 100, color: 'yellow' }
+        energy: { val: totals.energy / count, max: 100, color: 'yellow' },
+        fluid: { val: totals.fluid / count, max: 1, color: 'blue' },
+        signal: { val: totals.signal / count, max: 1, color: 'purple' }
       };
     }
   },
