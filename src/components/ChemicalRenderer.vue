@@ -138,18 +138,15 @@ const reactionLogs = ref([]);
 
 const mainPreview = ref(null);
 const sandboxPreview = ref(null);
-const contextMolecules = ref([]);
-const sandboxMolecules = ref([]); // Track multiple molecules in sandbox
+const sandboxMolecules = ref([]);
 const env = ref({ temperature: 298 });
 
+// Use chemical store for context
+const contextMolecules = computed(() => chemicalStore.contextMolecules);
+const contextStats = computed(() => chemicalStore.contextStats);
+
 function initDefaultMolecules() {
-  if (contextMolecules.value.length === 0) {
-    for (let i = 0; i < 4; i++) {
-      const c = new Chemical(`init_${i}`);
-      c.generateRandom(Math.floor(4 + Math.random() * 4));
-      contextMolecules.value.push(c);
-    }
-  }
+  chemicalStore.initDefault();
 }
 
 function cycleLabels() {
