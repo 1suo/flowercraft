@@ -208,9 +208,8 @@ function refreshScene() {
   
   contextMolecules.value.forEach((m, idx) => {
     const g = createMoleculeGroup(m, false);
-    const angle = (idx / contextMolecules.value.length) * Math.PI * 2;
-    const dist = 30 + (idx % 2) * 10;
-    g.position.set(Math.cos(angle) * dist, Math.sin(angle) * dist, 0);
+    // Don't position groups - let physics handle all positioning
+    g.position.set(0, 0, 0);
     mainGroup.add(g);
   });
   
