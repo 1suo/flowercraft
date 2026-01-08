@@ -5,8 +5,8 @@
       <div class="flex items-center gap-x-4 gap-y-2 pointer-events-auto bg-glass-bg/20 border border-glass-border px-4 py-2 rounded-2xl shadow-2xl flex-wrap justify-center text-[10px]">
         <div v-for="(stat, label) in contextStats" :key="label" class="flex flex-col gap-0.5 shrink-0 min-w-[60px]">
           <div class="flex justify-between items-center gap-2">
-            <span class="text-gray-500 capitalize font-black text-[9px]">{{ label }}</span>
-            <span class="text-primary-500 font-black text-[10px]">{{ typeof stat.val === 'number' && stat.val < 1 ? stat.val.toFixed(2) : Math.round(stat.val) }}</span>
+            <span class="text-gray-500 capitalize font-medium text-[9px]">{{ label }}</span>
+            <span class="text-primary-500 font-medium text-[10px]">{{ typeof stat.val === 'number' && stat.val < 1 ? stat.val.toFixed(2) : Math.round(stat.val) }}</span>
           </div>
           <div class="h-1 bg-membrane rounded-full overflow-hidden">
             <div class="h-full rounded-full transition-all" :class="`bg-${stat.color}-500`" :style="{ width: Math.min(100, (stat.val / stat.max) * 100) + '%' }"></div>
@@ -27,12 +27,12 @@
     <!-- Control Buttons Row -->
     <div class="absolute top-16 left-4 right-4 flex items-center justify-between pointer-events-none z-[60]">
       <div class="flex gap-2 pointer-events-auto">
-        <button @click="cycleLabels" class="h-8 px-3 rounded-xl bg-black/60 border border-white/10 text-[9px] font-black uppercase text-white/50 hover:text-white">
+        <button @click="cycleLabels" class="h-8 px-3 rounded-xl bg-black/60 border border-white/10 text-[9px] font-medium uppercase text-white/50 hover:text-white">
           {{ ['Off', 'Short', 'Full'][showLabels] }}
         </button>
       </div>
       <div class="flex gap-2 pointer-events-auto">
-        <button @click="reactRandomPair" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 font-black uppercase text-[10px] shadow-glow-primary">React</button>
+        <button @click="reactRandomPair" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 font-medium uppercase text-[10px] shadow-glow-primary">React</button>
         <button @click="saveCurrentContext" class="h-8 w-8 flex-center rounded-xl bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
         </button>
@@ -47,7 +47,7 @@
     <div class="absolute bottom-4 inset-x-4 pointer-events-auto panel-glass rounded-[2rem] flex flex-col z-50 transition-all duration-500 border-white/10 overflow-hidden shadow-2xl" :class="isFolded ? 'h-16' : 'h-[65vh] max-h-[calc(100vh-160px)]'">
       <div class="flex items-center justify-between px-6 h-16 shrink-0 border-b border-white/10 bg-white/2 cursor-pointer" @click="isFolded = !isFolded">
         <div class="flex p-1 bg-black/60 rounded-xl border border-white/10" @click.stop>
-          <button v-for="t in ['Builder', 'Registry', 'Logs']" :key="t" @click="activeTab = t" class="px-4 py-1.5 rounded-lg text-[10px] font-black capitalize transition-all" :class="activeTab === t ? 'bg-primary-500 text-dark-950 shadow-glow-primary' : 'text-dark-400'">{{ t }}</button>
+          <button v-for="t in ['Builder', 'Registry', 'Logs']" :key="t" @click="activeTab = t" class="px-4 py-1.5 rounded-lg text-[10px] font-medium capitalize transition-all" :class="activeTab === t ? 'bg-primary-500 text-dark-950 shadow-glow-primary' : 'text-dark-400'">{{ t }}</button>
         </div>
         <div class="w-8 h-8 rounded-full bg-white/5 flex-center text-dark-400 transition-transform duration-500" :class="{ 'rotate-180': isFolded }">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M19 9l-7 7-7-7" /></svg>
@@ -57,7 +57,7 @@
         <div v-if="activeTab === 'Builder'" class="flex-1 flex flex-col overflow-hidden">
           <div class="flex-1 p-4 flex flex-col gap-4 overflow-y-auto custom-scrollbar">
             <div class="flex gap-2">
-              <button @click="showLoadContextModal = true" class="flex-1 py-2 rounded-xl bg-primary-500/10 text-primary-500 border border-primary-500/20 hover:bg-primary-500/20 text-[10px] font-black uppercase">
+              <button @click="showLoadContextModal = true" class="flex-1 py-2 rounded-xl bg-primary-500/10 text-primary-500 border border-primary-500/20 hover:bg-primary-500/20 text-[10px] font-medium uppercase">
                 Add from Saved
               </button>
             </div>
@@ -73,9 +73,9 @@
                   class="absolute inset-0 z-10"
                 />
                 <div v-if="sandboxMolecules.length" class="absolute bottom-4 right-4 z-20 flex gap-2">
-                  <button v-if="sandboxMolecules.length > 1" @click="reactSandbox" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 font-black uppercase text-[10px] shadow-glow-primary">React</button>
-                  <button @click="injectSandboxToMain" class="btn-primary !py-1.5 !px-4 !rounded-lg !text-[10px] shadow-glow-primary font-black uppercase">Push</button>
-                  <button @click="clearSandbox" class="btn-dna bg-red-500/10 text-red-400 border border-red-500/20 !py-1.5 !px-4 !rounded-lg text-[10px] font-black uppercase">Reset</button>
+                  <button v-if="sandboxMolecules.length > 1" @click="reactSandbox" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 font-medium uppercase text-[10px] shadow-glow-primary">React</button>
+                  <button @click="injectSandboxToMain" class="btn-primary !py-1.5 !px-4 !rounded-lg !text-[10px] shadow-glow-primary font-medium uppercase">Push</button>
+                  <button @click="clearSandbox" class="btn-dna bg-red-500/10 text-red-400 border border-red-500/20 !py-1.5 !px-4 !rounded-lg text-[10px] font-medium uppercase">Reset</button>
                 </div>
               </div>
               <div v-if="sandboxFragments.length" class="flex flex-wrap gap-2">
@@ -133,11 +133,11 @@
     <div v-if="showLoadContextModal" class="absolute inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm" @click.self="showLoadContextModal = false">
       <div class="w-[600px] max-h-[80vh] bg-glass-bg border border-glass-border rounded-3xl overflow-hidden flex flex-col shadow-2xl">
         <div class="px-6 py-4 border-b border-glass-border flex justify-between items-center">
-          <h3 class="text-[14px] font-black uppercase tracking-wider text-white">Load Chemical Context</h3>
+          <h3 class="text-[14px] font-medium uppercase  text-white">Load Chemical Context</h3>
           <button @click="showLoadContextModal = false" class="w-6 h-6 flex-center text-white/60 hover:text-white">×</button>
         </div>
         <div class="flex-1 overflow-y-auto custom-scrollbar p-4">
-          <div v-if="chemicalStore.allContexts.length === 0" class="p-8 text-center text-white/40 text-[11px] uppercase tracking-wider">
+          <div v-if="chemicalStore.allContexts.length === 0" class="p-8 text-center text-white/40 text-[11px] uppercase ">
             No saved contexts
           </div>
           <div v-else class="space-y-2">
@@ -148,7 +148,7 @@
               @click="loadContext(ctx.id)"
             >
               <div class="flex-1">
-                <div class="text-[13px] font-black text-white mb-2">{{ ctx.name }}</div>
+                <div class="text-[13px] font-medium text-white mb-2">{{ ctx.name }}</div>
                 <div class="flex gap-3 text-[9px] text-white/60">
                   <span>Mols: {{ ctx.stats.mols }}</span>
                   <span>Mass: {{ ctx.stats.mass }}</span>
