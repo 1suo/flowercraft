@@ -33,7 +33,9 @@
       </div>
       <div class="flex gap-2 pointer-events-auto">
         <button @click="reactRandomPair" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 font-black uppercase text-[10px] shadow-glow-primary">React</button>
-        <button @click="cleanContext" class="h-8 w-8 flex-center rounded-xl bg-red-500/20 text-red-400 border border-red-500/20 hover:bg-red-500/40">
+        <button @click="saveCurrentContext" class="h-8 w-8 flex-center rounded-xl bg-yellow-500/20 text-yellow-500 border border-yellow-500/30 hover:bg-yellow-500/40" title="Save Context">💾</button>
+        <button @click="loadSavedContext" class="h-8 w-8 flex-center rounded-xl bg-blue-500/20 text-blue-500 border border-blue-500/30 hover:bg-blue-500/40" title="Load Context">📁</button>
+        <button @click="cleanContext" class="h-8 w-8 flex-center rounded-xl bg-red-500/20 text-red-400 border border-red-500/20 hover:bg-red-500/40" title="Clear Context">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h14" /></svg>
         </button>
       </div>
