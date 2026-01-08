@@ -138,15 +138,83 @@ const reactionLogs = ref([]);
 
 const mainPreview = ref(null);
 const sandboxPreview = ref(null);
+const contextMolecules = ref([]);
 const sandboxMolecules = ref([]);
 const env = ref({ temperature: 298 });
 
-// Use chemical store for context
-const contextMolecules = computed(() => chemicalStore.contextMolecules);
-const contextStats = computed(() => chemicalStore.contextStats);
+const contextStats = computed(() => {
+  if (contextMolecules.value.length === 0) {
+    return {
+      mols: { val: 0, max: 10, color: 'primary' },
+      mass: { val: 0, max: 100, color: 'primary' },
+      stab: { val: 0, max: 1, color: 'green' },
+      react: { val: 0, max: 1, color: 'red' },
+      energy: { val: 0, max: 100, color: 'yellow' },
+      fluid: { val: 0, max: 1, color: 'blue' },
+      signal: { val: 0, max: 1, color: 'purple' }
+    };
+  }
+  
+  let count = contextMolecules.value.length;
+  let totals = { mass: 0, stab: 0, react: 0, energy: 0, fluid: 0, signal: 0 };
+  
+  contextMolecules.value.forEach(m => {
+    const d = m.deriveMolecularProperties();
+    totals.mass += d.size;
+    totals.stab += d.stability;
+    totals.react += d.reactivity;
+    totals.energy += d.energyDensity;
+    totals.fluid += d.fluidity;
+    totals.signal += d.signalPotential;
+  });
+  
+  return {
+    mols: { val: count, max: 20, color: 'primary' },
+    mass: { val: Math.round(totals.mass), max: 200, color: 'primary' },
+    stab: { val: totals.stab / count, max: 1, color: 'green' },
+    react: { val: totals.react / count, max: 1, color: 'red' },
+    energy: { val: totals.energy / count, max: 100, color: 'yellow' },
+    fluid: { val: totals.fluid / count, max: 1, color: 'blue' },
+    signal: { val: totals.signal / count, max: 1, color: 'purple' }
+  };
+});
 
 function initDefaultMolecules() {
-  chemicalStore.initDefault();
+  if (contextMolecules.value.length === 0) {
+    for (let i = 0; i < 4; i++) {
+      const c = new Chemical(`init_${i}`);
+      c.generateRandom(Math.floor(4 + Math.random() * 4));
+      contextMolecules.value.push(c);
+    }
+  }
+}
+
+function saveCurrentContext() {
+  const name = prompt('Enter context name:');
+  if (!name) return;
+  
+  const contextId = chemicalStore.saveContext(name, contextMolecules.value);
+  alert(`Context saved! ID: ${contextId}`);
+}
+
+function loadSavedContext() {
+  const contexts = chemicalStore.allContexts;
+  if (contexts.length === 0) {
+    alert('No saved contexts');
+    return;
+  }
+  
+  const list = contexts.map((c, i) => `${i + 1}. ${c.name} (${c.stats.mols} molecules)`).join('\n');
+  const choice = prompt(`Select context:\n${list}\n\nEnter number:`);
+  
+  const idx = parseInt(choice) - 1;
+  if (idx >= 0 && idx < contexts.length) {
+    const loaded = chemicalStore.loadContext(contexts[idx].id);
+    if (loaded) {
+      contextMolecules.value = loaded;
+      alert(`Loaded: ${contexts[idx].name}`);
+    }
+  }
 }
 
 function cycleLabels() {
@@ -201,7 +269,7 @@ function addAtomByType(element) {
 
 function injectSandboxToMain() {
   if (sandboxMolecules.value.length === 0) return;
-  chemicalStore.addMolecules(sandboxMolecules.value);
+  contextMolecules.value.push(...sandboxMolecules.value);
   clearSandbox();
 }
 
@@ -269,13 +337,40 @@ function saveMolecule(m) {
 }
 
 function reactRandomPair() {
-  const result = chemicalStore.reactRandomPair();
-  if (result) {
+  if (contextMolecules.value.length < 2) return;
+  const i = Math.floor(Math.random() * contextMolecules.value.length);
+  const j = (i + 1) % contextMolecules.value.length;
+  const molA = contextMolecules.value[i];
+  const molB = contextMolecules.value[j];
+
+  const posMap = new Map();
+  molA.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
+  molB.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
+
+  const res = molA.reactWith(molB, { temperature: env.value.temperature });
+  if (res.thermodynamics) {
+    const thermo = res.thermodynamics;
+    
     reactionLogs.value.unshift({
-      reaction: `${result.reactants} ➔ ${result.products.map(p => p.generateRationalNotation(0)).join(' + ')}`,
-      energy: result.thermodynamics.isExothermic ? `Exothermic (ΔE: ${result.thermodynamics.energyDelta.toFixed(1)})` : `Endothermic (ΔE: ${result.thermodynamics.energyDelta.toFixed(1)})`,
-      stability: `Stability ${result.thermodynamics.stabilityDelta > 0 ? '↑' : '↓'}${Math.abs(result.thermodynamics.stabilityDelta * 100).toFixed(0)}%`
+      reaction: `${molA.generateRationalNotation(0)} + ${molB.generateRationalNotation(0)} ➔ ${res.products.map(p => p.generateRationalNotation(0)).join(' + ')}`,
+      energy: thermo.isExothermic ? `Exothermic (ΔE: ${thermo.energyDelta.toFixed(1)})` : `Endothermic (ΔE: ${thermo.energyDelta.toFixed(1)})`,
+      stability: `Stability ${thermo.stabilityDelta > 0 ? '↑' : '↓'}${Math.abs(thermo.stabilityDelta * 100).toFixed(0)}%`
     });
+    const toRemove = [i, j].sort((a, b) => b - a);
+    toRemove.forEach(idx => contextMolecules.value.splice(idx, 1));
+    const allProducts = [];
+    res.products.forEach(p => {
+      p.nodes.forEach(n => {
+        const saved = posMap.get(n.atomId);
+        if (saved) {
+          n.x = saved.x;
+          n.y = saved.y;
+          n.z = saved.z;
+        }
+      });
+      allProducts.push(...p.splitIntoFragments());
+    });
+    contextMolecules.value.push(...allProducts);
     if (mainPreview.value) {
       mainPreview.value.updatePhysics(0.1);
     }
@@ -283,11 +378,11 @@ function reactRandomPair() {
 }
 
 function removeMolecule(idx) {
-  chemicalStore.removeMolecule(idx);
+  contextMolecules.value.splice(idx, 1);
 }
 
 function cleanContext() {
-  chemicalStore.clear();
+  contextMolecules.value = [];
   reactionLogs.value = [];
 }
 
