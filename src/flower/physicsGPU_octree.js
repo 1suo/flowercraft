@@ -27,12 +27,12 @@ export class PhysicsGPUOctree {
         chargeDistanceMax: f32,
         theta2: f32,
         distanceMin2: f32,
-        gravityBase: f32,
-        gravityMassInfluence: f32,
-        chargeInertiaFactor: f32,
+        gravity: f32,
         pad1: u32,
         pad2: u32,
         pad3: u32,
+        pad4: u32,
+        pad5: u32,
       }
 
       struct OctreeNode {
@@ -103,7 +103,7 @@ export class PhysicsGPUOctree {
               }
               
               // Mass increases resistance to repulsion (inertia in field)
-              let forceMag = node.value * params.alpha / (fl * (1.0 + mass * params.chargeInertiaFactor));
+              let forceMag = node.value * params.alpha / fl;
               force += vec3f(dx * forceMag, dy * forceMag, dz * forceMag);
             }
           }
@@ -127,7 +127,7 @@ export class PhysicsGPUOctree {
                 fl = sqrt(params.distanceMin2 * fl);
               }
               
-              let forceMag = val * params.alpha / (fl * (1.0 + mass * params.chargeInertiaFactor));
+              let forceMag = val * params.alpha / fl;
               force += vec3f(dx * forceMag, dy * forceMag, dz * forceMag);
             }
           }
@@ -190,13 +190,11 @@ export class PhysicsGPUOctree {
           // Normal integration
           var vel = velocities[i];
           
-          // Apply gravity force scaled by mass (Mass-dependent logic)
-          vel.y += (params.gravityBase + mass * params.gravityMassInfluence) * params.alpha;
+          // Apply simple gravity
+          vel.y += params.gravity * params.alpha;
           
-          // Apply global decay AND local stiffness (damping/inertia)
-          // stiffness = 1.0 means no movement (frozen)
-          // stiffness = 0.0 means normal decay
-          vel *= (params.velocityDecay * (1.0 - stiffness));
+          // Apply decay
+          vel *= params.velocityDecay;
           
           // Clamp velocity to prevent explosion
           let maxVel = 50.0; 
@@ -405,9 +403,8 @@ export class PhysicsGPUOctree {
     paramsF32[7] = PHYSICS_CONFIG.chargeDistanceMax;
     paramsF32[8] = PHYSICS_CONFIG.theta2;
     paramsF32[9] = PHYSICS_CONFIG.distanceMin2;
-    paramsF32[10] = PHYSICS_CONFIG.gravityBase;
-    paramsF32[11] = PHYSICS_CONFIG.gravityMassInfluence;
-    paramsF32[12] = PHYSICS_CONFIG.chargeInertiaFactor;
+    paramsF32[10] = PHYSICS_CONFIG.gravity;
+    paramsF32[11] = 0;
     paramsU32[13] = 0;   // pad1
     paramsU32[14] = 0;   // pad2
     paramsU32[15] = 0;   // pad3

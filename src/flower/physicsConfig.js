@@ -1,20 +1,17 @@
 export const PHYSICS_CONFIG = {
-  // Top-level priority: Target edge length
+  // Top-level priority: Target edge length (MUST)
   linkDistance: 10,
   linkStrength: 1.0,
   
-  // Repulsion
-  chargeStrength: -50,
-  chargeDistanceMax: 40,
-  chargeInertiaFactor: 0.005, // Strength = base / (1 + mass * factor) - less mass influence
+  // Many-body repulsion (NEED)
+  chargeStrength: -30,
+  chargeDistanceMax: 100,
   
-  // Gravity
-  gravityBase: 0.002,
-  gravityMassInfluence: 0.000005, // strength = base + mass * influence - less mass influence
-  gravityY: 1000,
+  // Gravity (secondary)
+  gravity: 0.002,
   
-  // Simulation
-  velocityDecay: 0.6, // Multiplier: 0.6 for more damping
+  // Simulation (secondary)
+  velocityDecay: 0.4,
   alphaDecay: 0.015,
   theta2: 0.81, 
   distanceMin2: 1.0,

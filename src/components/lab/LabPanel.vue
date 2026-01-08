@@ -229,7 +229,7 @@
             v-model.number="randomAmount" 
             type="range" 
             min="1" 
-            max="100"
+            max="10000"
             class="w-full"
           />
         </div>

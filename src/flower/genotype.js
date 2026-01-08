@@ -2,28 +2,24 @@ import { config } from '../config.js';
 
 export class Genotype {
   constructor(genes) {
-    this.genes = genes || this.generateInitialGenes(16); // 1 + 16 = 17 genes
+    this.genes = genes || this.generateInitialGenes(32);
     // this.genes = this.generateRandomGenes();
     console.log("genotype", this);
   }
 
   generateRandomGenes() {
-    const numGenes = 17;
+    const numGenes = 32;
     const genes = [];
     for (let i = 0; i < numGenes; i++) {
-      genes.push(new Gene(64));
+      genes.push(new Gene(34));
     }
     return genes;
   }
 
   generateInitialGenes(count) {
     let initialGenes = [];
-
-    // First gene: Specialty/Splits
-    initialGenes.push(new Gene(64));
-
     for (let i = 0; i < count; i++) {
-      initialGenes.push(new Gene(64));
+      initialGenes.push(new Gene(34));
     }
     return initialGenes;
   }
@@ -86,8 +82,8 @@ export class Genotype {
     const TOTAL_EXPECTED_BITS = 2176;
     const reverseNucleotideMap = { "00": "A", "01": "T", 10: "C", 11: "G" };
     
-    const GENE_COUNT = 17;
-    const GENE_NUCLEOTIDE_LENGTH = 64;
+    const GENE_COUNT = 32;
+    const GENE_NUCLEOTIDE_LENGTH = 34;
 
     if (!hexString || hexString.length === 0) {
       return new Genotype([]); // Return an empty Genotype if input is empty
