@@ -1,37 +1,27 @@
 <template>
   <div class="chemical-designer-container absolute inset-0 overflow-hidden bg-void flex flex-col font-mono text-xs">
-    <!-- Context Stats Row (like CellViewer) -->
-    <div class="absolute top-4 inset-x-4 flex flex-col items-center pointer-events-none z-[60]">
-      <div class="flex items-center gap-x-4 gap-y-2 pointer-events-auto bg-glass-bg/20 border border-glass-border px-4 py-2 rounded-2xl shadow-2xl flex-wrap justify-center text-[10px]">
-        <div v-for="(stat, label) in contextStats" :key="label" class="flex flex-col gap-0.5 shrink-0 min-w-[60px]">
-          <div class="flex justify-between items-center gap-2">
-            <span class="text-gray-500 capitalize font-medium text-[9px]">{{ label }}</span>
-            <span class="text-primary-500 font-medium text-[10px]">{{ typeof stat.val === 'number' && stat.val < 1 ? stat.val.toFixed(2) : Math.round(stat.val) }}</span>
-          </div>
-          <div class="h-1 bg-membrane rounded-full overflow-hidden">
-            <div class="h-full rounded-full transition-all" :class="`bg-${stat.color}-500`" :style="{ width: Math.min(100, (stat.val / stat.max) * 100) + '%' }"></div>
+    <!-- Top Control Bar: Stats + Buttons in one row -->
+    <div class="absolute top-4 inset-x-4 flex items-start justify-between gap-4 pointer-events-none z-[60]">
+      <!-- Context Stats -->
+      <div class="pointer-events-auto bg-glass-bg/20 border border-glass-border px-4 py-2 rounded-2xl shadow-2xl flex-1 max-w-2xl">
+        <div class="flex items-center gap-x-4 gap-y-2 flex-wrap text-[10px]">
+          <div v-for="(stat, label) in contextStats" :key="label" class="flex flex-col gap-0.5 shrink-0 min-w-[60px]">
+            <div class="flex justify-between items-center gap-2">
+              <span class="text-gray-500 capitalize text-[9px]">{{ label }}</span>
+              <span class="text-primary-500 text-[10px]">{{ typeof stat.val === 'number' && stat.val < 1 ? stat.val.toFixed(2) : Math.round(stat.val) }}</span>
+            </div>
+            <div class="h-1 bg-membrane rounded-full overflow-hidden">
+              <div class="h-full rounded-full transition-all" :class="`bg-${stat.color}-500`" :style="{ width: Math.min(100, (stat.val / stat.max) * 100) + '%' }"></div>
+            </div>
           </div>
         </div>
       </div>
-    </div>
 
-    <!-- 3D Preview -->
-    <Chemical3DPreview 
-      ref="mainPreview"
-      :chemicals="contextMolecules"
-      :show-labels="showLabels"
-      :enable-physics="true"
-      class="absolute inset-0 w-full h-full z-10 touch-none"
-    />
-
-    <!-- Control Buttons Row -->
-    <div class="absolute top-16 left-4 right-4 flex items-center justify-between pointer-events-none z-[60]">
-      <div class="flex gap-2 pointer-events-auto">
-        <button @click="cycleLabels" class="h-8 px-3 rounded-xl bg-black/60 border border-white/10 text-[9px] font-medium uppercase text-white/50 hover:text-white">
+      <!-- Control Buttons -->
+      <div class="flex gap-2 pointer-events-auto shrink-0">
+        <button @click="cycleLabels" class="h-8 px-3 rounded-xl bg-black/60 border border-white/10 text-[9px] uppercase text-white/50 hover:text-white">
           {{ ['Off', 'Short', 'Full'][showLabels] }}
         </button>
-      </div>
-      <div class="flex gap-2 pointer-events-auto">
         <button @click="reactRandomPair" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 uppercase text-[10px] shadow-glow-primary">React</button>
         <button @click="addRandomChemicals" class="h-8 px-3 rounded-xl bg-blue-500/20 text-blue-400 border border-blue-500/30 hover:bg-blue-500/40 text-[10px] uppercase">+Random</button>
         <button @click="saveCurrentContext" class="h-8 w-8 flex-center rounded-xl bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
@@ -43,6 +33,17 @@
         <button @click="cleanContext" class="h-8 w-8 flex-center rounded-xl bg-red-500/20 text-red-400 border border-red-500/20 hover:bg-red-500/40">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h14" /></svg>
         </button>
+      </div>
+    </div>
+
+    <!-- 3D Preview -->
+    <Chemical3DPreview 
+      ref="mainPreview"
+      :chemicals="contextMolecules"
+      :show-labels="showLabels"
+      :enable-physics="true"
+      class="absolute inset-0 w-full h-full z-10 touch-none"
+    />
       </div>
     </div>
     <div class="absolute bottom-4 inset-x-4 pointer-events-auto panel-glass rounded-[2rem] flex flex-col z-50 transition-all duration-500 border-white/10 overflow-hidden shadow-2xl" :class="isFolded ? 'h-16' : 'h-[65vh] max-h-[calc(100vh-160px)]'">
