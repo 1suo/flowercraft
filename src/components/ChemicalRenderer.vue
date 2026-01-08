@@ -287,9 +287,13 @@ function reactRandomPair() {
 
   const res = molA.reactWith(molB, { temperature: env.value.temperature });
   if (res.thermodynamics) {
+    const thermo = res.thermodynamics;
+    const energySign = thermo.isExothermic ? '↓' : '↑';
+    const stabilitySign = thermo.stabilityDelta > 0 ? '↑' : '↓';
+    
     reactionLogs.value.unshift({
-      type: res.thermodynamics.type,
-      desc: `${molA.generateRationalNotation(0)} + ${molB.generateRationalNotation(0)}`,
+      type: `${thermo.isExothermic ? 'Exothermic' : 'Endothermic'} (ΔE: ${thermo.energyDelta.toFixed(1)})`,
+      desc: `${molA.generateRationalNotation(0)} + ${molB.generateRationalNotation(0)} → ${res.products.map(p => p.generateRationalNotation(0)).join(' + ')} | Stability ${stabilitySign}${Math.abs(thermo.stabilityDelta * 100).toFixed(0)}%`,
       time: new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' })
     });
     const toRemove = [i, j].sort((a, b) => b - a);
