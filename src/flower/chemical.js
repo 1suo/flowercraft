@@ -147,17 +147,24 @@ function edgeEnergy(i, j, nodes, degrees) {
   const rj = Chemical.extractRadius(nodes[j].type);
 
   // 1. Valence Mismatch (Core force)
-  // Negative result means stable/hunger, Positive means unstable/saturated.
-  // di/dj are degrees BEFORE forming or WITH the bond existing.
+  // Linear hunger penalty.
   const valence = PHYS.VALENCE_WEIGHT * (di - vi + (dj - vj));
 
-  // 2. Electronegativity mismatch (Polarity/Strain)
+  // 2. Polar Attraction / Electronic Compatibility
+  // Instead of a simple penalty for difference, we model it as:
+  // Similar EN (covalent) is good, High difference (ionic) is ALSO good.
+  // Medium difference is "strained".
   const eni = Chemical.extractEN(nodes[i].type);
   const enj = Chemical.extractEN(nodes[j].type);
-  const enPenalty = PHYS.EN_WEIGHT * Math.abs(eni - enj);
+  const enDiff = Math.abs(eni - enj);
+  // Emergent curve: stable at diff ~0 (covalent) and diff > 2 (ionic)
+  const enFactor = (enDiff * (2.5 - enDiff)); // Quadratic that peaks (penalty) at 1.25
+  const enPenalty = PHYS.EN_WEIGHT * enFactor;
 
   // 3. Steric Hindrance (Coordination Pressure)
-  const stericPenalty = PHYS.STERIC_WEIGHT * ( (di / ri)**2 + (dj / rj)**2 );
+  // Non-linear coordination limit. Small atoms quickly become crowded.
+  // We use the ratio of degree to radius cubed to represent volumetric pressure.
+  const stericPenalty = PHYS.STERIC_WEIGHT * ( Math.pow(di / ri, 3) + Math.pow(dj / rj, 3) );
 
   return valence + enPenalty + stericPenalty;
 }
@@ -260,6 +267,14 @@ export class Chemical {
       ACTIVE_SCHEME.radius.offset
     );
   }
+  static extractMass(type) {
+    // Emergent mass derived from all 3 properties
+    const v = Chemical.extractValence(type);
+    const en = Chemical.extractEN(type);
+    const r = Chemical.extractRadius(type);
+    // Bigger radius and more valence usually means a "heavier" atom core
+    return (v * 10 + r * 15 + en * 5) / 100; // 0.2 to ~1.2 range
+  }
   static getAtomSymbol(node) {
     if (!node) return "Xx";
     const t = (node.type ?? 0) & 0xff;
@@ -273,11 +288,17 @@ export class Chemical {
 
   static bondEnergy(a, b, bondOrder = 0) {
     const tempNodes = [{ type: a.type }, { type: b.type }];
-    const degs = [0, 0];
+    const degs = [1, 1]; // Assume formed
     const E = edgeEnergy(0, 1, tempNodes, degs);
-    const base = Math.max(0, 1.0 - Math.max(0, E));
+    // Base stability from energy
+    const base = Math.max(0, 1.0 - Math.max(0, E * 0.5));
+    // Mass influence: heavier atoms form more "sluggish"/stable bonds
+    const massA = Chemical.extractMass(a.type);
+    const massB = Chemical.extractMass(b.type);
+    const massFactor = (massA + massB) / 2;
+
     const orderMul = bondOrder === 2 ? 2.5 : bondOrder === 1 ? 1.8 : 1.0;
-    return base * 0.35 * orderMul;
+    return base * 0.35 * orderMul * (0.8 + massFactor * 0.2);
   }
   static getUsedValence(node, edges) {
     return edges
@@ -1296,6 +1317,9 @@ export class Chemical {
   _handleFormations(formations, other) {
     const selfForms = formations.filter((f) => f.type === "form");
     const crossForms = formations.filter((f) => f.type === "cross");
+
+    // CRITICAL: Sort by energy (most negative first) to favor best bonds
+    formations.sort((a, b) => a.E - b.E);
 
     // Handle self-formations
     if (selfForms.length > 0 && crossForms.length === 0) {

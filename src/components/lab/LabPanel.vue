@@ -101,7 +101,7 @@
         <div class="flex items-center space-x-3">
           <div class="flex space-x-1.5 bg-black/20 px-2 py-1 rounded-xl border border-white/5 shadow-inner" @click.stop>
             <button @click="$emit('add-random-chem', 10, target)" class="px-2.5 py-1 text-[9px] font-normal rounded-lg bg-blue-600/30 border border-blue-500/30 text-blue-300 hover:bg-blue-500 hover:text-white transition-all active:scale-90 shadow-sm">+RANDOM</button>
-            <button @click="showContextModal = true" class="px-2.5 py-1 text-[9px] font-normal rounded-lg bg-primary-500/30 border border-primary-500/30 text-primary-300 hover:bg-primary-500 hover:text-white transition-all active:scale-90 shadow-sm" v-if="chemicalStore.savedContexts.length">LOAD CTX</button>
+            <button @click="showContextModal = true" class="px-2.5 py-1 text-[9px] font-normal rounded-lg bg-primary-500/30 border border-primary-500/30 text-primary-300 hover:bg-primary-500 hover:text-white transition-all active:scale-90 shadow-sm">LOAD CTX</button>
           </div>
           
           <div class="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center text-gray-500 group-hover:text-white transition-all" :class="{ 'rotate-180': isChemistryFolded }">
