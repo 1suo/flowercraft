@@ -466,7 +466,6 @@ function reactRandomPair() {
     mainPreview.value.updatePhysics(0.1);
   }
 }
-}
 
 function removeMolecule(idx) {
   contextMolecules.value.splice(idx, 1);
