@@ -159,9 +159,16 @@ function addAtomByType(element) {
   };
   sandboxChem.value.nodes.push(newNode);
   sandboxChem.value.initTopology();
-  if (sandboxPreview.value) {
-    sandboxPreview.value.updateScene();
-  }
+  
+  // Trigger reactivity
+  sandboxChem.value = sandboxChem.value.clone();
+  
+  nextTick(() => {
+    if (sandboxPreview.value) {
+      sandboxPreview.value.updateScene();
+      sandboxPreview.value.updatePhysics();
+    }
+  });
 }
 
 function injectSandboxToMain() {

@@ -253,6 +253,9 @@ function updateScene() {
     camera.position.z = props.cameraDistance;
   }
 
+  // Build meshes with labels immediately
+  refreshMeshes();
+
   if (props.enablePhysics && worker) {
     updatePhysics();
   }
@@ -342,14 +345,16 @@ onUnmounted(() => {
 
 watch(() => props.chemical, () => {
   updateScene();
-});
+}, { deep: true });
 
 watch(() => props.chemicals, () => {
   updateScene();
 }, { deep: true });
 
 watch(() => props.showLabels, () => {
-  refreshMeshes();
+  if (mainGroup) {
+    refreshMeshes();
+  }
 });
 </script>
 
