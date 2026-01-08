@@ -238,13 +238,32 @@ function initSandboxThree() {
   if (!sandboxContainer.value) return;
   const w = sandboxContainer.value.clientWidth, h = sandboxContainer.value.clientHeight;
   if (w === 0 || h === 0) { nextTick(() => initSandboxThree()); return; }
-  sScene = new THREE.Scene(); sCamera = new THREE.PerspectiveCamera(45, w/h, 0.1, 1000); sCamera.position.z = 20;
-  sRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); sRenderer.setSize(w, h);
-  sRenderer.setPixelRatio(window.devicePixelRatio); sandboxContainer.value.appendChild(sRenderer.domElement);
-  sLabelRenderer = new CSS2DRenderer(); sLabelRenderer.setSize(w, h);
-  sLabelRenderer.domElement.style.position = "absolute"; sLabelRenderer.domElement.style.top = "0px";
-  sLabelRenderer.domElement.style.pointerEvents = "none"; sandboxContainer.value.appendChild(sLabelRenderer.domElement);
-  sControls = new OrbitControls(sCamera, sRenderer.domElement); sControls.enableDamping = true;
+  
+  if (sScene && sGroup) {
+    sGroup.children.forEach(c => { 
+      if (c instanceof CSS2DObject) { if (c.element?.parentNode) c.element.parentNode.removeChild(c.element); }
+      if (c.geometry) c.geometry.dispose(); 
+      if (c.material) c.material.dispose(); 
+    });
+    sScene.remove(sGroup);
+    sGroup = null;
+  }
+  
+  sScene = new THREE.Scene(); 
+  sCamera = new THREE.PerspectiveCamera(45, w/h, 0.1, 1000); 
+  sCamera.position.z = 20;
+  sRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); 
+  sRenderer.setSize(w, h);
+  sRenderer.setPixelRatio(window.devicePixelRatio); 
+  sandboxContainer.value.appendChild(sRenderer.domElement);
+  sLabelRenderer = new CSS2DRenderer(); 
+  sLabelRenderer.setSize(w, h);
+  sLabelRenderer.domElement.style.position = "absolute"; 
+  sLabelRenderer.domElement.style.top = "0px";
+  sLabelRenderer.domElement.style.pointerEvents = "none"; 
+  sandboxContainer.value.appendChild(sLabelRenderer.domElement);
+  sControls = new OrbitControls(sCamera, sRenderer.domElement); 
+  sControls.enableDamping = true;
   refreshScene();
 }
 
@@ -318,8 +337,29 @@ function animate() {
 }
 
 onMounted(async () => { await nextTick(); initDefaultMolecules(); initThree(); initSandboxThree(); initWorker(); animate(); refreshScene(); });
-onUnmounted(() => { worker.value?.terminate(); renderer?.dispose(); sRenderer?.dispose(); });
-watch(activeTab, (t) => { if (t === 'Builder') nextTick(() => { if (!sRenderer) initSandboxThree(); refreshScene(); }); });
+onUnmounted(() => { 
+  worker.value?.terminate(); 
+  if (renderer) { renderer.dispose(); }
+  if (sRenderer) { sRenderer.dispose(); }
+  if (labelRenderer && labelRenderer.domElement.parentNode) labelRenderer.domElement.parentNode.removeChild(labelRenderer.domElement);
+  if (sLabelRenderer && sLabelRenderer.domElement.parentNode) sLabelRenderer.domElement.parentNode.removeChild(sLabelRenderer.domElement);
+});
+watch(activeTab, (t) => { 
+  if (t === 'Builder') {
+    nextTick(() => { 
+      if (!sRenderer || !sandboxContainer.value.contains(sRenderer.domElement)) {
+        if (sRenderer) {
+          sRenderer.dispose();
+          if (sLabelRenderer && sLabelRenderer.domElement.parentNode) {
+            sLabelRenderer.domElement.parentNode.removeChild(sLabelRenderer.domElement);
+          }
+        }
+        initSandboxThree();
+      }
+      refreshScene();
+    }); 
+  }
+});
 </script>
 
 <style>
