@@ -32,7 +32,8 @@
         </button>
       </div>
       <div class="flex gap-2 pointer-events-auto">
-        <button @click="reactRandomPair" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 font-medium uppercase text-[10px] shadow-glow-primary">React</button>
+        <button @click="reactRandomPair" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 uppercase text-[10px] shadow-glow-primary">React</button>
+        <button @click="addRandomChemicals" class="h-8 px-3 rounded-xl bg-blue-500/20 text-blue-400 border border-blue-500/30 hover:bg-blue-500/40 text-[10px] uppercase">+Random</button>
         <button @click="saveCurrentContext" class="h-8 w-8 flex-center rounded-xl bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
         </button>
@@ -253,6 +254,21 @@ function loadContext(contextId) {
 
 function deleteContext(contextId) {
   chemicalStore.deleteContext(contextId);
+}
+
+function addRandomChemicals() {
+  const count = Math.floor(Math.random() * 3) + 2; // 2-4 random chemicals
+  for (let i = 0; i < count; i++) {
+    const c = new Chemical(`rand_${Date.now()}_${i}`);
+    c.generateRandom(Math.floor(3 + Math.random() * 6)); // 3-8 atoms
+    contextMolecules.value.push(c);
+  }
+  nextTick(() => {
+    if (mainPreview.value) {
+      mainPreview.value.updateScene();
+      mainPreview.value.updatePhysics();
+    }
+  });
 }
 
 function cycleLabels() {
