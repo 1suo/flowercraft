@@ -70,11 +70,11 @@
                 <ChemicalTag
                   v-for="(mol, i) in sandboxFragments"
                   :key="i"
-                  :notation="mol.generateRationalNotation(0)"
-                  :descriptor="mol.getDescriptor().toString(16)"
-                  @click="() => {}"
+                  :chemical="mol"
+                  :interactive="false"
+                  @tap="() => {}"
                 >
-                  <button @click.stop="removeSandboxMolecule(i)" class="w-3 h-3 flex-center text-red-400 hover:text-red-300 ml-1">×</button>
+                  <button @click.stop="removeSandboxMolecule(i)" class="w-3 h-3 flex-center text-red-400 hover:text-red-300 ml-1 relative z-10">×</button>
                 </ChemicalTag>
               </div>
               <div v-if="sandboxMolecules.length > 1" class="flex justify-center">
@@ -89,14 +89,14 @@
               <ChemicalTag
                 v-for="(mol, idx) in contextMolecules"
                 :key="idx"
-                :notation="mol.generateRationalNotation(0)"
-                :descriptor="mol.getDescriptor().toString(16)"
-                @click="() => {}"
+                :chemical="mol"
+                :interactive="false"
+                @tap="() => {}"
               >
-                <button @click.stop="saveMolecule(mol)" class="ml-2 p-1 rounded bg-primary-500/10 text-primary-500 hover:bg-primary-500/20">
+                <button @click.stop="saveMolecule(mol)" class="ml-2 p-1 rounded bg-primary-500/10 text-primary-500 hover:bg-primary-500/20 relative z-10">
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
                 </button>
-                <button @click.stop="removeMolecule(idx)" class="ml-1 p-1 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20">
+                <button @click.stop="removeMolecule(idx)" class="ml-1 p-1 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20 relative z-10">
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
                 </button>
               </ChemicalTag>

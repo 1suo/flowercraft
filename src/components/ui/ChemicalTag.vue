@@ -21,6 +21,9 @@
       {{ Math.round(amount) }}
     </span>
 
+    <!-- Custom slot content -->
+    <slot></slot>
+
     <!-- Subtle interactive indicator -->
     <div v-if="interactive && !disabled" class="absolute inset-0 bg-white/0 group-hover:bg-white/5 transition-colors"></div>
   </button>
