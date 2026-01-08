@@ -101,6 +101,7 @@
         <div class="flex items-center space-x-3">
           <div class="flex space-x-1.5 bg-black/20 px-2 py-1 rounded-xl border border-white/5 shadow-inner" @click.stop>
             <button @click="$emit('add-random-chem', 10, target)" class="px-2.5 py-1 text-[9px] font-normal rounded-lg bg-blue-600/30 border border-blue-500/30 text-blue-300 hover:bg-blue-500 hover:text-white transition-all active:scale-90 shadow-sm">+RANDOM</button>
+            <button @click="showContextModal = true" class="px-2.5 py-1 text-[9px] font-normal rounded-lg bg-primary-500/30 border border-primary-500/30 text-primary-300 hover:bg-primary-500 hover:text-white transition-all active:scale-90 shadow-sm" v-if="chemicalStore.savedContexts.length">LOAD CTX</button>
           </div>
           
           <div class="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center text-gray-500 group-hover:text-white transition-all" :class="{ 'rotate-180': isChemistryFolded }">
@@ -187,6 +188,39 @@
       </div>
     </div>
 
+    <!-- Context Selection Modal -->
+    <div v-if="showContextModal" @click="showContextModal = false" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex-center z-[100] pointer-events-auto">
+      <div @click.stop class="bg-glass-bg border border-glass-border rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-sm text-white">Load Chemical Context</h3>
+          <button @click="showContextModal = false" class="text-gray-500 hover:text-white">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+          </button>
+        </div>
+        
+        <div class="space-y-2 max-h-96 overflow-y-auto custom-scrollbar">
+          <button 
+            v-for="ctx in chemicalStore.savedContexts" 
+            :key="ctx.id"
+            @click="loadContextToFlower(ctx.id)"
+            class="w-full text-left px-4 py-3 rounded-xl bg-black/40 border border-white/10 hover:border-primary-500/50 hover:bg-primary-500/10 transition-all group"
+          >
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="text-[10px] text-white group-hover:text-primary-400">{{ ctx.name }}</div>
+                <div class="text-[8px] text-gray-500 mt-0.5">{{ ctx.molecules.length }} molecules</div>
+              </div>
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-gray-600 group-hover:text-primary-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" /></svg>
+            </div>
+          </button>
+        </div>
+        
+        <div v-if="!chemicalStore.savedContexts.length" class="text-center py-8 text-gray-500 text-[10px]">
+          No saved contexts
+        </div>
+      </div>
+    </div>
+
   </div>
 </template>
 
@@ -209,9 +243,11 @@ const props = defineProps({
 const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'load-context', 'toggle-run', 'reset']);
 const target = ref('env');
 const isChemistryFolded = ref(false);
+const showContextModal = ref(false);
 
 function loadContextToFlower(contextId) {
   emit('load-context', contextId, target.value);
+  showContextModal.value = false;
 }
 </script>
 
