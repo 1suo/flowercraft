@@ -393,49 +393,62 @@ function saveMolecule(m) {
 function reactRandomPair() {
   if (contextMolecules.value.length < 2) return;
   
-  // React ALL possible pairs
+  // Find all possible reaction pairs with their reactivity scores
+  const possibleReactions = [];
+  
+  for (let i = 0; i < contextMolecules.value.length; i++) {
+    for (let j = i + 1; j < contextMolecules.value.length; j++) {
+      const molA = contextMolecules.value[i];
+      const molB = contextMolecules.value[j];
+      
+      // Calculate reactivity score (simplified - based on free valence electrons)
+      const propsA = molA.deriveMolecularProperties();
+      const propsB = molB.deriveMolecularProperties();
+      const reactivity = (propsA.reactivity || 0) + (propsB.reactivity || 0);
+      
+      possibleReactions.push({ i, j, reactivity, molA, molB });
+    }
+  }
+  
+  // Sort by reactivity (most reactive pairs first)
+  possibleReactions.sort((a, b) => b.reactivity - a.reactivity);
+  
+  // React optimal pairs
   const reacted = new Set();
   const toAdd = [];
   const logs = [];
   
-  for (let i = 0; i < contextMolecules.value.length; i++) {
-    if (reacted.has(i)) continue;
+  for (const { i, j, molA, molB } of possibleReactions) {
+    if (reacted.has(i) || reacted.has(j)) continue;
     
-    for (let j = i + 1; j < contextMolecules.value.length; j++) {
-      if (reacted.has(j)) continue;
+    const posMap = new Map();
+    molA.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
+    molB.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
+    
+    const res = molA.reactWith(molB, { temperature: env.value.temperature });
+    if (res.thermodynamics) {
+      const thermo = res.thermodynamics;
       
-      const molA = contextMolecules.value[i];
-      const molB = contextMolecules.value[j];
+      logs.push({
+        reaction: `${molA.generateRationalNotation(0)} + ${molB.generateRationalNotation(0)} ➔ ${res.products.map(p => p.generateRationalNotation(0)).join(' + ')}`,
+        energy: thermo.isExothermic ? `Exothermic (ΔE: ${thermo.energyDelta.toFixed(1)})` : `Endothermic (ΔE: ${thermo.energyDelta.toFixed(1)})`,
+        stability: `Stability ${thermo.stabilityDelta > 0 ? '↑' : '↓'}${Math.abs(thermo.stabilityDelta * 100).toFixed(0)}%`
+      });
       
-      const posMap = new Map();
-      molA.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
-      molB.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
+      reacted.add(i);
+      reacted.add(j);
       
-      const res = molA.reactWith(molB, { temperature: env.value.temperature });
-      if (res.thermodynamics) {
-        const thermo = res.thermodynamics;
-        
-        logs.push({
-          reaction: `${molA.generateRationalNotation(0)} + ${molB.generateRationalNotation(0)} ➔ ${res.products.map(p => p.generateRationalNotation(0)).join(' + ')}`,
-          energy: thermo.isExothermic ? `Exothermic (ΔE: ${thermo.energyDelta.toFixed(1)})` : `Endothermic (ΔE: ${thermo.energyDelta.toFixed(1)})`,
-          stability: `Stability ${thermo.stabilityDelta > 0 ? '↑' : '↓'}${Math.abs(thermo.stabilityDelta * 100).toFixed(0)}%`
+      res.products.forEach(p => {
+        p.nodes.forEach(n => {
+          const saved = posMap.get(n.atomId);
+          if (saved) {
+            n.x = saved.x;
+            n.y = saved.y;
+            n.z = saved.z;
+          }
         });
-        
-        reacted.add(i);
-        reacted.add(j);
-        
-        res.products.forEach(p => {
-          p.nodes.forEach(n => {
-            const saved = posMap.get(n.atomId);
-            if (saved) {
-              n.x = saved.x;
-              n.y = saved.y;
-              n.z = saved.z;
-            }
-          });
-          toAdd.push(...p.splitIntoFragments());
-        });
-      }
+        toAdd.push(...p.splitIntoFragments());
+      });
     }
   }
   
@@ -452,7 +465,7 @@ function reactRandomPair() {
   if (mainPreview.value) {
     mainPreview.value.updatePhysics(0.1);
   }
-  }
+}
 }
 
 function removeMolecule(idx) {
