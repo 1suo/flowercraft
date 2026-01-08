@@ -436,14 +436,14 @@ function updateScene() {
               .join("")}
           </div>
         `;
-        const [r, g, b] = Chemical.getNodeColor(n);
+        const [r, gr, b] = Chemical.getNodeColor(n);
         div.style.backgroundColor = "transparent";
         const typeContainer = div.querySelector(".type-container");
-        typeContainer.style.backgroundColor = `rgba(${r * 255}, ${g * 255}, ${
+        typeContainer.style.backgroundColor = `rgba(${r * 255}, ${gr * 255}, ${
           b * 255
         }, 0.7)`;
         typeContainer.style.color =
-          r * 0.299 + g * 0.587 + b * 0.114 > 0.5 ? "#000" : "#fff";
+          r * 0.299 + gr * 0.587 + b * 0.114 > 0.5 ? "#000" : "#fff";
         
         const lbl = new CSS2DObject(div);
         lbl.position.set(n.x || 0, n.y || 0, n.z || 0);

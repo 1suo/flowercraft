@@ -67,7 +67,7 @@ export class Cell {
   updateDescriptor() {
     let totalAmount = 0;
     let wStiffness = 0, wFluidity = 0, wEnergy = 0, wSignal = 0;
-    let wReactivity = 0, wPenetrability = 0, wStability = 0;
+    let wReactivity = 0, wStability = 0;
 
     // Strict cleanup and weighted sum
     for (const [id, item] of this.chemicalContext.entries()) {
@@ -85,7 +85,6 @@ export class Cell {
       wEnergy       += (Number((d >> 24n) & 0xFFn)) * w;
       wSignal       += (Number((d >> 32n) & 0xFFn)) * w;
       wReactivity   += (Number((d >> 40n) & 0xFFn)) * w;
-      wPenetrability += (Number((d >> 48n) & 0xFFn)) * w;
       wStability    += (Number((d >> 56n) & 0xFFn)) * w;
     }
 

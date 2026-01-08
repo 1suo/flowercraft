@@ -941,15 +941,9 @@ export class Chemical {
     const structuralComplexity =
       ringGroups * 0.4 + junctionGroups * 0.3 + branchRatio * 0.3;
 
-    const chargeSeparation = enStd * polarity;
-    const flexibility =
-      cycleRank === 0 ? (1 - branchRatio) * 0.8 : 0.2 / (1 + cycleRank);
-    const hydrophobicity = 1 - polarity;
-    const hydrophilicity = polarity;
-    const aggregationTendency = (N / 20) * hydrophobicity * (1 - core.fluidity);
+    const aggregationTendency = (N / 20) * (1 - polarity) * (1 - core.fluidity);
     const catalyticPotential = (junctionGroups / N) * bindingCapacity * enStd;
     const electronDensity = (avgEN * avgValence) / 10;
-    const compressibility = flexibility * (1 - E / (N * avgValence));
 
     const full = {
       notation0: this.generateRationalNotation(0),
@@ -976,7 +970,6 @@ export class Chemical {
 
       // === POLARITY & CHARGE ===
       polarity: +polarity.toFixed(3),
-      chargeSeparation: +chargeSeparation.toFixed(3),
 
       // === pH ANALOGUE ===
       pHAnalogue: +pHAnalogue.toFixed(3),
@@ -986,16 +979,7 @@ export class Chemical {
       // === PHYSICAL PROPERTIES ===
       viscosity: +viscosity.toFixed(3),
       diffusibility: +diffusibility.toFixed(3),
-      surfaceTension: +surfaceTension.toFixed(3),
       boilingPointAnalogue: +bpAnalogue.toFixed(3),
-      flexibility: +flexibility.toFixed(3),
-      compressibility: +compressibility.toFixed(3),
-
-      // === SOLUBILITY ===
-      polarSolubility: +polarSolubility.toFixed(3),
-      nonpolarSolubility: +nonpolarSolubility.toFixed(3),
-      hydrophobicity: +hydrophobicity.toFixed(3),
-      hydrophilicity: +hydrophilicity.toFixed(3),
 
       // === CELLULAR BEHAVIOR ===
       structuralComplexity: +structuralComplexity.toFixed(3),
