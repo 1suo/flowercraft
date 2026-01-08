@@ -59,6 +59,11 @@ function initThree() {
 
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
+  controls.dampingFactor = 0.05;
+  controls.rotateSpeed = 0.5;
+  controls.zoomSpeed = 0.8;
+  controls.minDistance = 5;
+  controls.maxDistance = 100;
 
   if (props.enablePhysics) {
     initWorker();

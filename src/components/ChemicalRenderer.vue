@@ -255,9 +255,26 @@ function reactSandbox() {
   const molA = sandboxMolecules.value[i];
   const molB = sandboxMolecules.value[j];
   
+  const posMap = new Map();
+  molA.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
+  molB.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
+  
   const result = molA.reactWith(molB, { temperature: env.value.temperature });
   if (result.bondsFormed > 0 || result.bondsBroken > 0) {
-    sandboxMolecules.value.splice(0, 2, ...result.products);
+    const allProducts = [];
+    result.products.forEach(p => {
+      p.nodes.forEach(n => {
+        const saved = posMap.get(n.atomId);
+        if (saved) {
+          n.x = saved.x;
+          n.y = saved.y;
+          n.z = saved.z;
+        }
+      });
+      allProducts.push(...p.splitIntoFragments());
+    });
+    
+    sandboxMolecules.value.splice(0, 2, ...allProducts);
     nextTick(() => {
       if (sandboxPreview.value) {
         sandboxPreview.value.updateScene();
