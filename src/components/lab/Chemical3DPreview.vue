@@ -86,7 +86,7 @@ function initWorker() {
           loc.z = wn.z || 0;
         }
       }
-      refreshMeshes();
+      updatePositions();
       
       clearTimeout(simulationTimeout);
       simulationTimeout = setTimeout(() => {
@@ -215,6 +215,35 @@ function updateMeshInGroup(molGroup, mol) {
   }
 }
 
+function updatePositions() {
+  if (!mainGroup) return;
+
+  const chemList = props.chemicals.length > 0 ? props.chemicals : (props.chemical ? [props.chemical] : []);
+
+  mainGroup.children.forEach((molGroup, i) => {
+    const mol = chemList[i];
+    if (!mol) return;
+
+    molGroup.children.forEach(child => {
+      if (child instanceof THREE.Points || child instanceof THREE.LineSegments) {
+        const posAttr = child.geometry.getAttribute('position');
+        if (posAttr) {
+          mol.nodes.forEach((n, nodeIdx) => {
+            posAttr.setXYZ(nodeIdx, n.x || 0, n.y || 0, n.z || 0);
+          });
+          posAttr.needsUpdate = true;
+        }
+      } else if (child instanceof CSS2DObject) {
+        const nodeIdx = molGroup.children.filter(c => c instanceof CSS2DObject).indexOf(child);
+        if (nodeIdx >= 0 && mol.nodes[nodeIdx]) {
+          const n = mol.nodes[nodeIdx];
+          child.position.set(n.x || 0, n.y || 0, n.z || 0);
+        }
+      }
+    });
+  });
+}
+
 function updateScene() {
   if (!scene) return;
 
@@ -253,7 +282,7 @@ function updateScene() {
     camera.position.z = props.cameraDistance;
   }
 
-  // Build meshes with labels immediately
+  // Build initial meshes with labels
   refreshMeshes();
 
   if (props.enablePhysics && worker) {
@@ -324,6 +353,7 @@ function animate() {
 defineExpose({
   updateScene,
   updatePhysics,
+  updatePositions,
   refreshMeshes,
   getScene: () => scene,
   getCamera: () => camera
