@@ -5,7 +5,17 @@ This directory contains the Pinia stores that manage the application's global st
 
 ## Stores
 
-### 1. Flower Store (`flowerStore.js`)
+### 1. Main Store (`index.js`)
+**Role:** Global application state and backend synchronization.
+- **State:**
+  - `level`, `dnaPoints`: User progress metrics.
+  - `referralCode`, `referrals`: Referral program state.
+  - `topBreeders`: Cached leaderboard data.
+- **Actions:**
+  - `syncData()`: Authenticates with `/api/sync` using Telegram `initData` and persists user stats.
+  - `fetchLeaderboard()`: Updates `topBreeders` from `/api/leaderboard`.
+
+### 2. Flower Store (`flowerStore.js`)
 **Role:** Main application state.
 - **State:**
   - `flowers`: Array of active `Flower` simulation instances.

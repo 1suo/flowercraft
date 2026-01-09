@@ -1,0 +1,39 @@
+* FlowerCraft Project TODO
+
+** Backend & Social Integration [0%]
+   Design and implement server-side logic to support social features, market persistence, and Telegram bot integration.
+
+*** Design Document: Telegram Mini App Backend
+    - **Hosting:** Vercel (Serverless Functions)
+    - **Database:** Firebase Firestore (Admin SDK)
+    - **Auth:** Telegram WebApp `initData` validation via BOT_TOKEN
+    - **Bot Framework:** grammY or telegraf
+    - **API Path:** /api/* (Vercel automatic routing)
+
+*** Data Schema (Firestore)
+    - /users/{tg_id}: { name, level, dnaPoints, referralCode, referredBy, lastSync }
+    - /leaderboard/global: { topBreeders: [...] } (Aggregated or cached)
+    - /market/items: { id, sellerId, type, price, data }
+
+*** Implementation Tasks
+    - [x] TODO: Initialize /api directory and TypeScript config for serverless functions
+    - [x] TODO: Implement Telegram initData verification utility
+    - [x] TODO: Setup Firebase Admin SDK in backend
+    - [x] TODO: Implement /api/bot webhook for Telegram bot
+    - [x] TODO: Implement /api/sync for user data persistence
+    - [x] TODO: Implement /api/leaderboard with Firestore aggregation
+    - [x] TODO: Implement referral tracking logic in /api/sync
+    - [x] TODO: Connect frontend (store/index.js) to new API endpoints
+    - [x] TODO: Replace hardcoded referral code with dynamic one from backend
+
+*** Deployment & Configuration
+    - [ ] TODO: Add Environment Variables to Vercel:
+      * `BOT_TOKEN`: Telegram bot token from @BotFather
+      * `FIREBASE_PROJECT_ID`: Firebase project ID
+      * `FIREBASE_CLIENT_EMAIL`: Firebase service account email
+      * `FIREBASE_PRIVATE_KEY`: Firebase service account private key (ensure \n are handled)
+    - [ ] TODO: Set Telegram Webhook:
+      * URL: `https://<your-vercel-domain>/api/bot`
+      * Method: `POST`
+
+** Flower Evolution & Seeds (See src/flower/TODO.org)

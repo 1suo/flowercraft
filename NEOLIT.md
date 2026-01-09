@@ -19,25 +19,18 @@ The project integrates with the TON blockchain to persist and trade unique flowe
 
 ### 1. Frontend Application (`src/`)
 Single deployable web application.
+- **Simulation Engine** (`src/flower/`) ...
+- **State Management** (`src/store/`) ...
+- **UI Components** (`src/components/`) ...
 
-- **Simulation Engine** (`src/flower/`)
-  - Core domain logic.
-  - Independent of UI frameworks.
-  - Handles Genetics, Chemistry, Cell Biology, and Hypergraph topology.
-  - **Key Files:** `flower.js`, `chemical.js`, `cell.js`, `hypergraph.js`.
+### 2. Backend Services (`api/`)
+Vercel Serverless Functions providing server-side logic and persistence.
+- **Telegram Bot** (`api/bot.ts`): grammY-based bot for user onboarding and web app entry.
+- **Sync API** (`api/sync.ts`): Secure user data persistence via Telegram auth and Firebase.
+- **Leaderboard API** (`api/leaderboard.ts`): Aggregated global rankings from Firestore.
+- **Utilities** (`api/_utils/`): Telegram initData verification and Firebase Admin initialization.
 
-- **State Management** (`src/store/`)
-  - Pinia stores bridging UI and Simulation.
-  - Handles Blockchain interactions (TON).
-  - **Key Files:** `flowerStore.js`.
-
-- **UI Components** (`src/components/`)
-  - **Lab:** (`src/components/lab/`) Main simulation view (Growth, Stats, Evolution).
-  - **Chemistry:** (`src/components/chemistry/`) Encyclopedia and chemical visualization.
-  - **Market:** (`src/components/market/`) DNA marketplace.
-  - **Social:** (`src/components/social/`) Leaderboards and tasks.
-
-### 2. Blockchain (External)
+### 3. Blockchain (External)
 - **Network:** TON Testnet
 - **Contract:** DNA Storage Contract (`kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0`)
 - **Interaction:** Via `flowerStore.js` and TonConnect.
