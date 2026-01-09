@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
-import { ref, computed } from "vue";
+import { ref, onMounted } from "vue";
+import { retrieveLaunchParams } from '@telegram-apps/sdk-vue';
 
 export const useStore = defineStore("main", () => {
   const level = ref(2);
@@ -42,6 +43,50 @@ export const useStore = defineStore("main", () => {
 
   const dnaItems = ref([]);
 
+  const syncData = async () => {
+    try {
+      const { initDataRaw, startParam } = retrieveLaunchParams();
+      if (!initDataRaw) return;
+
+      const response = await fetch('/api/sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': initDataRaw
+        },
+        body: JSON.stringify({
+          stats: {
+            level: level.value,
+            dnaPoints: dnaPoints.value
+          },
+          referralCode: startParam
+        })
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        level.value = data.level;
+        dnaPoints.value = data.dnaPoints;
+        referralCode.value = data.referralCode;
+        referrals.value = data.referralCount || 0;
+      }
+    } catch (e) {
+      console.warn('Sync failed or not in Telegram environment', e);
+    }
+  };
+
+  const fetchLeaderboard = async () => {
+    try {
+      const response = await fetch('/api/leaderboard');
+      if (response.ok) {
+        const data = await response.json();
+        topBreeders.value = data;
+      }
+    } catch (e) {
+      console.error('Failed to fetch leaderboard', e);
+    }
+  };
+
   return {
     level,
     stars,
@@ -53,5 +98,8 @@ export const useStore = defineStore("main", () => {
     topBreeders,
     dailyTasks,
     dnaItems,
+    syncData,
+    fetchLeaderboard
   };
 });
+

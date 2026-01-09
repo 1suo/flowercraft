@@ -15,6 +15,8 @@
     "@townsquarelabs/ui-vue": "2.0.7",
     "d3-force-3d": "^3.0.5",
     "firebase": "^10.12.3",
+    "firebase-admin": "^12.2.0",
+    "grammy": "^1.26.0",
     "pinia": "^2.1.7",
     "three": "^0.166.1",
     "uuid": "^11.1.0",
@@ -22,6 +24,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.0.5",
+    "@vercel/node": "^3.0.24",
     "autoprefixer": "^10.4.19",
     "buffer": "^6.0.3",
     "daisyui": "^4.12.10",

@@ -22,22 +22,29 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 import PhytoLab from './components/lab/PhytoLab.vue'
 import ChemistryTab from './components/ChemistryTab.vue'
 import DnaMarket from './components/market/DnaMarket.vue'
 import SocialHub from './components/social/SocialHub.vue'
 import BottomNavigation from './components/layout/BottomNavigation.vue'
 import ChemicalModal from './components/ui/ChemicalModal.vue'
+import { useStore } from './store/index.js'
 
 import { TonConnectUIProvider } from '@townsquarelabs/ui-vue';
 
+const store = useStore();
 const currentPage = ref('lab');
 const options = { manifestUrl: "https://flowercraft.vercel.app/tonconnect-manifest.json" };
 
 const handleNavigation = (page: string) => {
   currentPage.value = page
 }
+
+onMounted(() => {
+  store.syncData();
+  store.fetchLeaderboard();
+});
 </script>
 
 <style scoped>
