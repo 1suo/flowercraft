@@ -15,7 +15,17 @@ This directory contains the Pinia stores that manage the application's global st
   - `syncData()`: Authenticates with `/api/sync` using Telegram `initData` and persists user stats.
   - `fetchLeaderboard()`: Updates `topBreeders` from `/api/leaderboard`.
 
-### 2. Flower Store (`flowerStore.js`)
+### 2. UI Store (`uiStore.js`)
+**Role:** Global transient UI state.
+- **State:**
+  - `selectedChemical`, `isModalOpen`: Chemical insight modal state.
+  - `toasts`: Non-blocking notification queue rendered by `ToastHost.vue`.
+- **Actions:**
+  - `openChemicalModal(chemical)` / `closeModal()`: Manage chemical details.
+  - `addToast({ type, title, message, duration })`: Adds success/error/warning/info feedback and auto-dismisses by default.
+  - `dismissToast(id)`: Removes a toast manually.
+
+### 3. Flower Store (`flowerStore.js`)
 **Role:** Main application state.
 - **State:**
   - `flowers`: Array of active `Flower` simulation instances.
@@ -28,7 +38,7 @@ This directory contains the Pinia stores that manage the application's global st
   - `src/flower/`: Imports `Flower`, `Genotype`.
   - `@ton/ton`: TON SDK for blockchain interactions.
 
-### 2. Dna Store (`DnaStore_DnaStore.ts`)
+### 4. Dna Store (`DnaStore_DnaStore.ts`)
 **Role:** Contract Wrapper / Type Definition.
 - Likely a generated or manual wrapper for the specific TON smart contract used for DNA storage.
 - Used by `flowerStore` to format contract calls.

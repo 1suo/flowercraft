@@ -12,6 +12,7 @@ The project integrates with the TON blockchain to persist and trade unique flowe
 - **State Management:** Pinia
 - **3D Rendering:** Three.js
 - **Physics/Layout:** d3-force-3d
+- **Icons/Feedback:** lucide-vue-next + in-app toast host
 - **Blockchain:** @ton/ton, @telegram-apps/sdk-vue (TON Blockchain integration)
 - **Backend/Services:** Firebase (Auth/Persistence), Local Simulation Engine
 
@@ -54,8 +55,9 @@ Vercel Serverless Functions providing server-side logic and persistence.
 ### 2. Genotype Evolution
 1. `Genotype` is a binary sequence of opcodes/nucleotides.
 2. `mutate()` applies bit-level mutations.
-3. `crossover()` recombines two genotypes.
-4. New Genotype is used to seed a new `Flower`.
+3. The lab UI previews mutated flowers as drafts before committing them to lineage.
+4. `crossover()` recombines two genotypes.
+5. New Genotype is used to seed a new `Flower`.
 
 ### 3. Blockchain Persistence
 1. User selects a successful Genotype.

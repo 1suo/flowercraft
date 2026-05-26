@@ -9,7 +9,11 @@ The Lab module is the central hub of the application where the user interacts wi
 - **`PhytoLab.vue`:** The container component for the lab view. Orchestrates the layout between the 3D renderer and the overlay UI.
 
 ### 2. Simulation Control & Monitoring
-- **`LabPanel.vue`:** A compact, tabbed overlay for real-time simulation control (Growth, GPU stats) and environmental management (Chemical injection). Integrated directly into `FlowerRenderer`.
+- **`LabPanel.vue`:** A compact overlay for real-time simulation control and environmental chemistry. Integrated directly into `FlowerRenderer`.
+  - Default view exposes user-facing status only: cells, age, expression, growth buttons, and a folded chemistry drawer.
+  - Advanced physics readouts (backend, alpha, tick, play/halt, re-relax) are hidden behind the settings toggle.
+  - Growth buttons track the requested amount so only the active `+1`/`+10`/`+100` action shows a loader.
+  - Random chemistry injection is capped at 250 and saved context multiplier is capped at 10.
   - Saved library molecules are injected through serialized molecule graph data, not notation-only reconstruction.
 
 ### 3. Statistics
@@ -19,9 +23,13 @@ The Lab module is the central hub of the application where the user interacts wi
 - **`DiscoveredChemicals.vue`:** Shows the list of unique chemicals produced by the current plant.
 
 ### 4. Evolution & Control
-- **`PlantEvolution.vue`:** Interface for evolving the plant (mutations, crossover).
-- **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line.
-- **`ActionButtons.vue`:** Contextual actions for the user (e.g., "Harvest", "Breed").
+- **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer.
+- **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with touch-sized generation restore controls.
+- **`ActionButtons.vue`:** Contextual actions for the user.
+  - Normal state: Mutate, Mint, DNA, Random.
+  - Draft state: Keep, Again, Discard.
+  - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep.
+  - Random lineage reset is confirmation-gated, and mint/reset/mutation feedback uses global toasts.
 - **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a Step-by-Step VM execution tracer.
 - **`CellViewer.vue`:** An interactive inspector for individual cells. Uses accordions to organize data:
   - **Descriptor**: Breakdown of biological traits with metabolic/structural color coding.

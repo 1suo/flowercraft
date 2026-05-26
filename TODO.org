@@ -1,5 +1,14 @@
 * FlowerCraft Project TODO
 
+** Core UI/UX Improvements [WAITING]
+   Refined the primary lab and chemistry surfaces so core 3D/evolution workflows are clearer and less debug-heavy.
+
+*** Agent Notes
+     [2026-05-26] Implemented core-first UI/UX pass.
+     Files changed: package.json, package-lock.json, tailwind.config.js, src/assets/base.css, src/App.vue, src/store/uiStore.js, src/store/flowerStore.js, src/flower/genotype.js, src/components/* UI/layout/lab/market/social files
+     Docs updated: NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/store/NEOLIT.md
+     Notes: Added lucide icons and global toasts, hid lab physics debug behind advanced controls, introduced mutation draft keep/discard flow, guarded random reset/context clear, capped chemistry injection controls, and demoted placeholder market/social actions.
+
 ** Backend & Social Integration [0%]
    Design and implement server-side logic to support social features, market persistence, and Telegram bot integration.
 
