@@ -30,7 +30,7 @@ const variantClasses = computed(() => {
   const variants = {
     default: 'bg-substrate',
     bordered: 'bg-substrate border border-membrane',
-    glow: 'bg-gradient-to-br from-substrate to-dark-900 border border-membrane backdrop-blur-sm',
+    glow: 'bg-substrate border border-membrane shadow-glass',
     glass: 'bg-glass-bg border border-glass-border backdrop-blur-glass shadow-glass'
   }
   return variants[props.variant]
@@ -49,6 +49,6 @@ const paddingClasses = computed(() => {
 
 <style scoped>
 .card {
-  @apply rounded-organic transition-all duration-300;
+  @apply rounded-lg transition-all duration-300;
 }
 </style>

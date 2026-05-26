@@ -17,6 +17,7 @@
 
       <!-- Global Chemical Insight -->
       <ChemicalModal />
+      <ToastHost />
     </div>
   </TonConnectUIProvider>
 </template>
@@ -29,6 +30,7 @@ import DnaMarket from './components/market/DnaMarket.vue'
 import SocialHub from './components/social/SocialHub.vue'
 import BottomNavigation from './components/layout/BottomNavigation.vue'
 import ChemicalModal from './components/ui/ChemicalModal.vue'
+import ToastHost from './components/ui/ToastHost.vue'
 import { useStore } from './store/index.js'
 
 import { TonConnectUIProvider } from '@townsquarelabs/ui-vue';

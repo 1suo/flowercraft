@@ -18,8 +18,8 @@
             v-for="(snapshot, index) in cell.history" 
             :key="index"
             @click="viewingSnapshot = snapshot"
-            class="w-2 h-2 rounded-full transition-all flex-shrink-0"
-            :class="viewingSnapshot === snapshot ? 'bg-orange-500 scale-125' : 'bg-gray-700 hover:bg-gray-500'"
+            class="w-6 h-6 rounded-full transition-all flex-shrink-0 border border-white/5"
+            :class="viewingSnapshot === snapshot ? 'bg-orange-500/80 scale-105 border-orange-400' : 'bg-gray-700/40 hover:bg-gray-500/60'"
             :title="'Tick ' + snapshot.tick"
           ></button>
         </div>
@@ -29,7 +29,7 @@
         <!-- Current State Button (Live) -->
         <button 
           @click="viewingSnapshot = null"
-          class="w-3 h-3 rounded-full transition-all border-2 flex-shrink-0"
+          class="w-7 h-7 rounded-full transition-all border-2 flex-shrink-0"
           :class="!viewingSnapshot ? 'bg-primary-500 border-primary-500 shadow-glow-primary' : 'bg-gray-700 border-transparent hover:bg-gray-500'"
           title="Current (Live) State"
         ></button>

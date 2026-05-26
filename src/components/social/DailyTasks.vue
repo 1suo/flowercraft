@@ -36,9 +36,7 @@ interface Task {
 
 
 
-const handleClaim = (taskId: string) => {
-  console.log(`Claiming reward for task: ${taskId}`)
-}
+const handleClaim = () => {}
 </script>
 
 <style scoped>

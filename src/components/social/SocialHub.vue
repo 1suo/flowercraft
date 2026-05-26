@@ -2,6 +2,8 @@
   <div class="social-hub">
     <AppHeader
       title="SOCIAL.HUB"
+      subtitle="Secondary progression surface"
+      status="Beta"
       icon="S"
       icon-variant="accent"
     />

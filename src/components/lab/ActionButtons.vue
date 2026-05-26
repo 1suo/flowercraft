@@ -1,41 +1,57 @@
 <template>
-  <div class="action-buttons">
-    <Button variant="primary" size="sm" @click="$emit('breed')">Breed</Button>
-    <Button variant="accent" size="sm" @click="$emit('mutate')">Mutate</Button>
-    <Button variant="secondary" size="sm" @click="$emit('mint')">Mint</Button>
-    <Button variant="secondary" size="sm" @click="$emit('view-genotype')">DNA</Button>
-    <Button variant="outline" size="sm" @click="$emit('random')">Random</Button>
+  <div class="action-buttons" :class="hasDraft ? 'grid-cols-3' : 'grid-cols-4'">
+    <template v-if="hasDraft">
+      <Button variant="primary" size="sm" @click="$emit('keep')">
+        <template #icon><Check :size="14" /></template>
+        Keep
+      </Button>
+      <Button variant="accent" size="sm" @click="$emit('mutate')">
+        <template #icon><Sparkles :size="14" /></template>
+        Again
+      </Button>
+      <Button variant="outline" size="sm" @click="$emit('discard')">
+        <template #icon><X :size="14" /></template>
+        Discard
+      </Button>
+    </template>
+    <template v-else>
+      <Button variant="accent" size="sm" @click="$emit('mutate')">
+        <template #icon><Sparkles :size="14" /></template>
+        Mutate
+      </Button>
+      <Button variant="secondary" size="sm" :loading="minting" @click="$emit('mint')">
+        <template #icon><Wallet :size="14" /></template>
+        Mint
+      </Button>
+      <Button variant="outline" size="sm" @click="$emit('view-genotype')">
+        <template #icon><Dna :size="14" /></template>
+        DNA
+      </Button>
+      <Button variant="danger" size="sm" @click="$emit('random')">
+        <template #icon><Shuffle :size="14" /></template>
+        Random
+      </Button>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
+import { Check, Dna, Shuffle, Sparkles, Wallet, X } from 'lucide-vue-next';
 import Button from '../ui/Button.vue';
 
-defineEmits(['breed', 'mutate', 'mint', 'random', 'view-genotype']);
+withDefaults(defineProps<{
+  hasDraft?: boolean
+  minting?: boolean
+}>(), {
+  hasDraft: false,
+  minting: false
+});
+
+defineEmits(['mutate', 'keep', 'discard', 'mint', 'random', 'view-genotype']);
 </script>
 
 <style scoped>
 .action-buttons {
-  @apply flex gap-2 justify-around;
-}
-
-.breed-button {
-  @apply flex-1 h-12 flex flex-col items-center justify-center;
-}
-
-.mutate-button {
-  @apply w-12 h-12 flex flex-col items-center justify-center;
-}
-
-.button-icon {
-  @apply text-sm;
-}
-
-.button-text {
-  @apply font-mono font-normal text-xs;
-}
-
-.button-subtitle {
-  @apply font-mono text-xs opacity-80;
+  @apply grid gap-2;
 }
 </style>

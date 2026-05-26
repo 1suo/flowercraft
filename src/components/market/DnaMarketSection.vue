@@ -60,9 +60,7 @@ onMounted(async () => {
   }
 });
 
-const handlePurchase = (itemId: string) => {
-  console.log(`Purchasing DNA item: ${itemId}`)
-}
+const handlePurchase = () => {}
 </script>
 
 <style scoped>

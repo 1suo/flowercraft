@@ -1,89 +1,71 @@
 <template>
   <div class="lab-panel-container absolute inset-0 pointer-events-none font-mono text-white select-none overflow-hidden">
-    
-    <!-- 1. PHYSICS STATUS LINE (Status Pill at top) -->
-    <div class="absolute top-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-full px-4 py-1.5 border border-glass-border backdrop-blur-glass shadow-glass flex items-center space-x-4 text-[9px] z-[60]">
-      <div class="flex items-center space-x-2">
-        <span class="text-gray-500 capitalize  text-[8px]">Physics</span>
-        <span :class="gpuInfo.backend === 'GPU' ? 'text-primary-500' : 'text-orange-500'" class="font-normal capitalize ">{{ gpuInfo.backend }}</span>
+    <!-- Clean play controls -->
+    <div class="lab-status-bar">
+      <div class="stat-block">
+        <span>Cells</span>
+        <strong>{{ stats.cellCount }}</strong>
       </div>
-      <div class="w-px h-3 bg-white/10"></div>
-      <div class="flex items-center space-x-1.5">
-        <span class="text-gray-500 capitalize ">Alpha</span>
-        <span class="text-white font-normal">{{ gpuInfo.alpha }}</span>
+      <div class="stat-block">
+        <span>Age</span>
+        <strong class="text-blue-400">{{ stats.age }}</strong>
       </div>
-      <div class="w-px h-3 bg-white/10"></div>
-      <div class="flex items-center space-x-1.5">
-        <span class="text-gray-500 capitalize font-normal ">T</span>
-        <span class="text-white font-normal">{{ gpuInfo.tickCount }}</span>
-      </div>
-      
-      <div class="flex-grow"></div>
-      
-      <div class="flex items-center space-x-3">
-         <button 
-           @click="$emit('toggle-run')" 
-           class="px-3 py-0.5 rounded-full transition-all font-normal capitalize  border border-white/10 bg-white/5 hover:bg-white/10 shadow-sm"
-           :class="gpuInfo.stopped ? 'text-primary-500' : 'text-red-400'"
-         >
-           {{ gpuInfo.stopped ? 'Play' : 'Halt' }}
-         </button>
-         <button @click="$emit('reset')" class="text-gray-400 hover:text-white transition-all active:rotate-180 duration-500" title="Reset">
-           <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-           </svg>
-         </button>
-      </div>
-    </div>
-
-    <!-- 2. SIM PANEL (Sim Stats Box) - Positioned AFTER physics line -->
-    <!-- Deconstructed for mobile: full width, less height -->
-    <div class="absolute top-12 left-3 right-3 pointer-events-auto bg-glass-bg rounded-2xl p-2 border border-glass-border backdrop-blur-glass shadow-glass flex items-center z-50 h-16">
-      <div class="flex items-center space-x-4 px-2 border-r border-white/10 h-10">
-        <div class="flex flex-col">
-          <span class="text-[7px] font-normal text-gray-500 capitalize ">Cells</span>
-          <span class="text-lg font-normal text-primary-500 leading-none">{{ stats.cellCount }}</span>
-        </div>
-      </div>
-      
-      <div class="flex-1 px-4">
+      <div class="expression-block">
         <div class="flex justify-between items-center mb-1">
-           <span class="text-[7px] text-gray-500 capitalize font-normal">Expression</span>
-           <span class="text-[8px] text-purple-400 font-normal">{{ stats.geneExecPercent }}%</span>
+          <span>Expression</span>
+          <strong>{{ stats.geneExecPercent }}%</strong>
         </div>
         <div class="w-full bg-black/40 h-1 rounded-full overflow-hidden">
-           <div class="bg-purple-500 h-full transition-all duration-700 shadow-glow-purple" :style="{ width: stats.geneExecPercent + '%' }"></div>
+          <div class="bg-purple-500 h-full transition-all duration-700 shadow-glow-purple" :style="{ width: stats.geneExecPercent + '%' }"></div>
         </div>
       </div>
+      <div class="grow-controls" aria-label="Grow flower">
+        <button
+          v-for="amt in [1, 10, 100]"
+          :key="amt"
+          class="grow-button"
+          :disabled="stats.isGrowing"
+          @click="triggerGrow(amt)"
+        >
+          <BioLoader v-if="activeGrowAmount === amt && stats.isGrowing" size="1.6em" class="text-gray-400" />
+          <span v-else>+{{ amt }}</span>
+        </button>
+      </div>
+      <button
+        class="icon-button"
+        :class="{ active: showDebug }"
+        title="Advanced simulation controls"
+        aria-label="Advanced simulation controls"
+        @click="showDebug = !showDebug"
+      >
+        <Settings2 :size="16" />
+      </button>
+    </div>
 
-      <div class="flex items-center space-x-2 bg-black/20 p-1.5 rounded-xl border border-white/5">
-        <div class="flex flex-col items-center px-3 border-r border-white/10 mr-1">
-          <span class="text-[7px] text-gray-500 capitalize font-normal">Age</span>
-          <span class="text-sm font-normal text-blue-400 leading-none">{{ stats.age }}</span>
-        </div>
-        <div class="flex items-center space-x-1">
-          <button 
-            v-for="amt in [1, 10, 100]" 
-            :key="amt"
-            @click="$emit('grow', amt)" 
-            :disabled="stats.isGrowing"
-            class="relative w-10 py-1.5 text-[9px] font-normal hover:text-primary-500 text-gray-300 border border-white/10 rounded-lg transition-all active:scale-95 capitalize bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center overflow-hidden"
-          >
-            <div v-if="stats.isGrowing" class="absolute inset-0 flex items-center justify-center bg-inherit">
-               <BioLoader size="1.8em" class="text-gray-400" />
-            </div>
-            <span :class="{ 'opacity-0': stats.isGrowing }">+{{ amt }}</span>
-          </button>
-        </div>
+    <div v-if="showDebug" class="debug-panel">
+      <div class="debug-readouts">
+        <span>Physics <strong :class="gpuInfo.backend === 'GPU' ? 'text-primary-500' : 'text-orange-500'">{{ gpuInfo.backend }}</strong></span>
+        <span>Alpha <strong>{{ gpuInfo.alpha }}</strong></span>
+        <span>Tick <strong>{{ gpuInfo.tickCount }}</strong></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button class="debug-button" @click="$emit('toggle-run')">
+          <Play v-if="gpuInfo.stopped" :size="14" />
+          <Pause v-else :size="14" />
+          {{ gpuInfo.stopped ? 'Play' : 'Halt' }}
+        </button>
+        <button class="debug-button" title="Re-relax physics" @click="$emit('reset')">
+          <RotateCcw :size="14" />
+          Relax
+        </button>
       </div>
     </div>
 
-    <!-- 3. ENVIRONMENT & CHEMISTRY (Bottom) -->
+    <!-- Environment & chemistry drawer -->
     <div 
-      class="absolute bottom-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-organic border border-glass-border backdrop-blur-glass shadow-glass flex flex-col min-w-0 z-50 transition-all duration-500 ease-in-out overflow-hidden"
-      :class="isChemistryFolded ? 'h-12' : 'h-[50vh] p-4'"
+      class="chemistry-drawer"
+      :class="isChemistryFolded ? 'h-12' : 'h-[46vh] p-4'"
     >
-      <!-- Persistent Header / Toggle -->
       <div 
         @click="isChemistryFolded = !isChemistryFolded"
         class="flex items-center justify-between cursor-pointer group px-4 h-12 shrink-0"
@@ -91,31 +73,35 @@
       >
         <div class="flex items-center space-x-4">
           <div class="flex items-center bg-black/40 rounded-full border border-white/10 p-0.5 shadow-inner" @click.stop>
-            <button v-for="t in ['env', 'root']" :key="t" @click="$emit('update:target', t)" class="px-4 py-1 rounded-full text-[9px] capitalize font-normal transition-all" :class="target === t ? 'bg-primary-500 text-dark-950 shadow-lg shadow-primary-500/20' : 'text-gray-500 hover:text-gray-300'">{{ t }}</button>
+            <button v-for="t in ['env', 'root']" :key="t" @click="$emit('update:target', t)" class="target-button" :class="target === t ? 'bg-primary-500 text-dark-950 shadow-lg shadow-primary-500/20' : 'text-gray-500 hover:text-gray-300'">
+              {{ t === 'env' ? 'Environment' : 'Root' }}
+            </button>
           </div>
-          <span v-if="isChemistryFolded" class="text-[10px] font-normal text-gray-400 capitalize  group-hover:text-primary-500 transition-colors hidden sm:flex items-center gap-2">
+          <span v-if="isChemistryFolded" class="text-[10px] font-normal text-gray-400 capitalize group-hover:text-primary-500 transition-colors hidden sm:flex items-center gap-2">
+            <FlaskConical :size="14" />
             Chemistry <span class="text-[8px] opacity-40">({{ chemicals.length }})</span>
           </span>
         </div>
         
         <div class="flex items-center space-x-3">
           <div class="flex items-center space-x-1.5 bg-black/20 px-2 py-1 rounded-xl border border-white/5 shadow-inner" @click.stop>
-            <button @click="showRandomModal = true" class="px-2.5 py-1 text-[9px] font-normal rounded-lg bg-blue-600/30 border border-blue-500/30 text-blue-300 hover:bg-blue-500 hover:text-white transition-all active:scale-90 shadow-sm">+RANDOM</button>
-            <button @click="showContextModal = true" class="px-2.5 py-1 text-[9px] font-normal rounded-lg bg-primary-500/30 border border-primary-500/30 text-primary-300 hover:bg-primary-500 hover:text-white transition-all active:scale-90 shadow-sm">LOAD CTX</button>
+            <button @click="showRandomModal = true" class="mini-action">
+              <Shuffle :size="13" />
+              Random
+            </button>
+            <button @click="showContextModal = true" class="mini-action text-primary-300 border-primary-500/30 bg-primary-500/20 hover:bg-primary-500 hover:text-dark-950">
+              <FolderOpen :size="13" />
+              Context
+            </button>
           </div>
           
           <div class="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center text-gray-500 group-hover:text-white transition-all" :class="{ 'rotate-180': isChemistryFolded }">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M19 9l-7 7-7-7" />
-            </svg>
+            <ChevronDown :size="14" />
           </div>
         </div>
       </div>
 
-      <!-- Chemicals Tags (High Readability) -->
       <div v-if="!isChemistryFolded" class="flex-1 overflow-y-auto custom-scrollbar pr-1 pt-1 opacity-100 transition-opacity duration-300 flex flex-col gap-4">
-        
-        <!-- Context Molecules -->
         <div class="space-y-2">
           <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Context</span>
           <div class="flex flex-wrap gap-1.5 content-start">
@@ -129,7 +115,6 @@
           </div>
         </div>
 
-        <!-- Saved Library -->
         <div v-if="flowerStore.customChemicals.length" class="space-y-2 pb-2">
           <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Library</span>
           <div class="flex flex-wrap gap-1.5 content-start">
@@ -143,9 +128,8 @@
                 size="md"
                 variant="solid"
                 :interactive="false"
-                @click="$emit('add-chem', saved, 10, target)"
+                @tap="$emit('add-chem', saved, 10, target)"
               />
-              <!-- Inject overlay hint -->
               <div class="absolute inset-0 flex-center pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
                 <span class="bg-primary-500 text-dark-950 text-[7px] font-normal px-1 rounded">INJECT</span>
               </div>
@@ -155,37 +139,23 @@
       </div>
     </div>
 
-    <!-- 4. ENV micro-panel (Temperature) - Separate micro-panel -->
-    <div 
-      class="absolute left-3 pointer-events-auto bg-glass-bg rounded-full px-3 py-1.5 border border-glass-border backdrop-blur-glass shadow-glass flex items-center space-x-2 z-[60] transition-all duration-500 ease-in-out"
-      :style="{ bottom: isChemistryFolded ? '66px' : '194px' }"
-    >
-      <span class="text-[8px] text-gray-500 capitalize font-normal ">Env</span>
-      <div class="w-px h-2 bg-white/10"></div>
-      <div class="flex items-center space-x-1.5">
-        <span class="text-[8px] text-gray-500 capitalize font-normal">°C</span>
-        <span class="text-xs font-normal text-orange-400">25.4</span>
-      </div>
-    </div>
-
     <!-- Context Selection Modal -->
     <div v-if="showContextModal" @click="showContextModal = false" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex-center z-[100] pointer-events-auto">
       <div @click.stop class="bg-glass-bg border border-glass-border rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl">
         <div class="flex items-center justify-between mb-4">
           <h3 class="text-sm text-white">Load Chemical Context</h3>
           <button @click="showContextModal = false" class="text-gray-500 hover:text-white">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+            <X :size="16" />
           </button>
         </div>
         
-        <!-- Amount Multiplier -->
         <div class="mb-4 px-4 py-3 rounded-xl bg-black/40 border border-white/10">
           <label class="text-[9px] text-gray-500 block mb-2">Amount Multiplier: {{ contextMultiplier }}×</label>
           <input 
             v-model.number="contextMultiplier" 
             type="range" 
             min="1" 
-            max="100"
+            max="10"
             class="w-full"
           />
         </div>
@@ -202,7 +172,7 @@
                 <div class="text-[10px] text-white group-hover:text-primary-400">{{ ctx.name }}</div>
                 <div class="text-[8px] text-gray-500 mt-0.5">{{ ctx.stats.mols }} molecules × {{ contextMultiplier }}</div>
               </div>
-              <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-gray-600 group-hover:text-primary-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" /></svg>
+              <ChevronRight class="text-gray-600 group-hover:text-primary-500" :size="16" />
             </div>
           </button>
         </div>
@@ -219,7 +189,7 @@
         <div class="flex items-center justify-between mb-4">
           <h3 class="text-sm text-white">Add Random Chemicals</h3>
           <button @click="showRandomModal = false" class="text-gray-500 hover:text-white">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+            <X :size="16" />
           </button>
         </div>
         
@@ -229,7 +199,7 @@
             v-model.number="randomAmount" 
             type="range" 
             min="1" 
-            max="10000"
+            max="250"
             class="w-full"
           />
         </div>
@@ -247,7 +217,19 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
+import {
+  ChevronDown,
+  ChevronRight,
+  FlaskConical,
+  FolderOpen,
+  Pause,
+  Play,
+  RotateCcw,
+  Settings2,
+  Shuffle,
+  X,
+} from 'lucide-vue-next';
 import { ChemicalTag } from '../ui';
 import BioLoader from '../ui/BioLoader.vue';
 import { useFlowerStore } from '../../store/flowerStore';
@@ -264,11 +246,22 @@ const props = defineProps({
   target: { type: String, default: 'env' }
 });
 const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'load-context', 'toggle-run', 'reset', 'update:target']);
-const isChemistryFolded = ref(false);
+const isChemistryFolded = ref(true);
+const showDebug = ref(false);
 const showContextModal = ref(false);
 const showRandomModal = ref(false);
 const contextMultiplier = ref(1);
 const randomAmount = ref(10);
+const activeGrowAmount = ref(null);
+
+watch(() => props.stats?.isGrowing, (isGrowing) => {
+  if (!isGrowing) activeGrowAmount.value = null;
+});
+
+function triggerGrow(amount) {
+  activeGrowAmount.value = amount;
+  emit('grow', amount);
+}
 
 function loadContextToFlower(contextId) {
   emit('load-context', contextId, props.target, contextMultiplier.value);
@@ -282,6 +275,75 @@ function addRandomChemicals() {
 </script>
 
 <style scoped>
+.lab-status-bar {
+  @apply absolute top-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-lg px-3 py-2 border border-glass-border backdrop-blur-glass shadow-glass flex flex-wrap items-center gap-3 text-[10px] z-[60];
+}
+
+.stat-block {
+  @apply flex flex-col min-w-10;
+}
+
+.stat-block span,
+.expression-block span {
+  @apply text-[8px] text-gray-500 uppercase;
+}
+
+.stat-block strong {
+  @apply text-base font-normal text-primary-500 leading-none;
+}
+
+.expression-block {
+  @apply flex-1 min-w-0;
+}
+
+.expression-block strong {
+  @apply text-[9px] text-purple-400 font-normal;
+}
+
+.grow-controls {
+  @apply flex items-center gap-1 rounded-lg bg-black/30 border border-white/5 p-1;
+}
+
+.grow-button {
+  @apply relative w-10 h-8 text-[10px] font-normal hover:text-primary-500 text-gray-300 border border-white/10 rounded-md transition-all active:scale-95 bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
+.icon-button {
+  @apply w-9 h-9 rounded-lg border border-white/10 bg-white/5 text-gray-400 flex-center transition-colors hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
+.icon-button.active {
+  @apply text-primary-500 border-primary-500/30 bg-primary-500/10;
+}
+
+.debug-panel {
+  @apply absolute top-[76px] left-3 right-3 pointer-events-auto z-[60] rounded-lg border border-glass-border bg-glass-bg/90 backdrop-blur-glass shadow-glass px-3 py-2 flex items-center justify-between gap-3 text-[9px];
+}
+
+.debug-readouts {
+  @apply flex flex-wrap items-center gap-x-3 gap-y-1 text-gray-500;
+}
+
+.debug-readouts strong {
+  @apply ml-1 font-normal text-white;
+}
+
+.debug-button {
+  @apply inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/5 px-2.5 py-1.5 text-[9px] text-gray-300 transition-colors hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
+.chemistry-drawer {
+  @apply absolute bottom-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-lg border border-glass-border backdrop-blur-glass shadow-glass flex flex-col min-w-0 z-50 transition-all duration-500 ease-in-out overflow-hidden;
+}
+
+.target-button {
+  @apply px-3 py-1 rounded-full text-[9px] capitalize font-normal transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
+.mini-action {
+  @apply inline-flex items-center gap-1.5 px-2.5 py-1 text-[9px] font-normal rounded-md bg-blue-600/20 border border-blue-500/30 text-blue-300 hover:bg-blue-500 hover:text-white transition-all active:scale-95 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
 .custom-scrollbar::-webkit-scrollbar { width: 3px; }
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 10px; }

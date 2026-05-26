@@ -31,9 +31,9 @@
           variant="outline"
           size="sm"
           class="purchase-button"
-          @click="$emit('purchase', item.id)"
+          disabled
         >
-          BUY
+          SOON
         </Button>
       </div>
     </div>

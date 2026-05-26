@@ -7,17 +7,22 @@
         'nav-item',
         { 'active': currentPage === item.id }
       ]"
+      :aria-current="currentPage === item.id ? 'page' : undefined"
       @click="$emit('navigate', item.id)"
     >
+      <component :is="item.icon" class="nav-icon" :size="18" />
       <span class="nav-label">{{ item.label }}</span>
     </button>
   </nav>
 </template>
 
 <script setup lang="ts">
+import { FlaskConical, Leaf, ShoppingBag, Users } from 'lucide-vue-next'
+
 interface NavItem {
   id: string
   label: string
+  icon: any
 }
 
 interface Props {
@@ -31,10 +36,10 @@ defineEmits<{
 }>()
 
 const navItems: NavItem[] = [
-  { id: 'lab', label: 'LAB' },
-  { id: 'chemistry', label: 'CHEM' },
-  { id: 'market', label: 'MARKET' },
-  { id: 'social', label: 'SOCIAL' }
+  { id: 'lab', label: 'LAB', icon: Leaf },
+  { id: 'chemistry', label: 'CHEM', icon: FlaskConical },
+  { id: 'market', label: 'MARKET', icon: ShoppingBag },
+  { id: 'social', label: 'SOCIAL', icon: Users }
 ]
 </script>
 
@@ -45,13 +50,22 @@ const navItems: NavItem[] = [
 }
 
 .nav-item {
-  @apply flex items-center justify-center p-3 rounded-lg transition-all duration-200;
+  @apply flex flex-col items-center justify-center gap-1 min-w-14 h-12 px-3 rounded-lg transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
+.nav-icon {
+  @apply text-dark-500 transition-colors;
 }
 
 .nav-label {
-  @apply text-dark-400 text-sm font-mono font-normal;
+  @apply text-dark-400 text-[10px] font-mono font-normal leading-none;
 }
 
+.nav-item.active {
+  @apply bg-white/5;
+}
+
+.nav-item.active .nav-icon,
 .nav-item.active .nav-label {
   @apply text-primary-500;
 }

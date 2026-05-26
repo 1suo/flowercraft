@@ -18,9 +18,9 @@
           v-else-if="task.claimable"
           variant="primary"
           size="sm"
-          @click="$emit('claim', task.id)"
+          disabled
         >
-          CLAIM
+          SOON
         </Button>
       </div>
     </div>

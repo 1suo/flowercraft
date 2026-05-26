@@ -33,8 +33,8 @@
      =====================================================================
   */
   .text-header { @apply text-xs font-black capitalize tracking-[0.1em] text-white; }
-  .text-label { @apply text-[8px] font-black capitalize tracking-[0.1em] text-dark-400; }
-  .text-tiny { @apply text-[7px] font-black capitalize tracking-tight; }
+  .text-label { @apply text-[9px] font-black capitalize tracking-[0.08em] text-dark-400; }
+  .text-tiny { @apply text-[8px] font-black capitalize; }
   .text-numeric { @apply font-mono font-bold; }
 }
 
@@ -71,6 +71,10 @@
   .btn-secondary { @apply btn-dna bg-secondary text-white hover:brightness-110; }
   .btn-ghost { @apply btn-dna bg-white/5 text-white hover:bg-white/10; }
   .btn-outline { @apply btn-dna border border-white/10 text-white hover:bg-white/5; }
+
+  .focus-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  }
 
   /* 
      =====================================================================

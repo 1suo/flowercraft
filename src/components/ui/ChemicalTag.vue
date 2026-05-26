@@ -79,9 +79,9 @@ const variantClasses = computed(() => {
 
 const sizeClasses = computed(() => {
   const sizes = {
-    sm: 'px-2 py-1 rounded-lg text-[8px]',
-    md: 'px-3 py-1.5 rounded-xl text-[9px]',
-    lg: 'px-4 py-2 rounded-2xl text-[10px]'
+    sm: 'px-2 py-1 min-h-7 rounded-md text-[9px]',
+    md: 'px-3 py-1.5 min-h-8 rounded-lg text-[10px]',
+    lg: 'px-4 py-2 min-h-9 rounded-lg text-[11px]'
   };
   return sizes[props.size];
 });

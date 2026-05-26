@@ -72,9 +72,7 @@ const boostItems: BoostItem[] = [
   }
 ]
 
-const handlePurchase = (itemId: string) => {
-  console.log(`Purchasing boost item: ${itemId}`)
-}
+const handlePurchase = () => {}
 </script>
 
 <style scoped>

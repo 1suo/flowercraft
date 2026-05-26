@@ -1,6 +1,6 @@
 <template>
   <div class="chemistry-tab">
-    <AppHeader icon="C" title="Chemistry" />
+    <AppHeader icon="C" title="Chemistry" subtitle="Design molecular contexts for the lab" />
     <div class="flex-1 overflow-hidden relative">
       <ChemicalRenderer />
     </div>

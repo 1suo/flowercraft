@@ -2,6 +2,8 @@
   <div class="dna-market">
     <AppHeader
       title="DNA.MARKET"
+      subtitle="Secondary marketplace surface"
+      status="Beta"
       icon="M"
       icon-variant="secondary"
     />

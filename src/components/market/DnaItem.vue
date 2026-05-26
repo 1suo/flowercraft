@@ -48,6 +48,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useFlowerStore } from '../../store/flowerStore.js'
+import { useUiStore } from '../../store/uiStore'
 import Card from '../ui/Card.vue'
 import Badge from '../ui/Badge.vue'
 import Button from '../ui/Button.vue'
@@ -68,13 +69,12 @@ interface Props {
 
 const props = defineProps<Props>()
 const flowerStore = useFlowerStore()
+const uiStore = useUiStore()
 
 const handleAcquire = () => {
   const genotype = flowerStore.genotypeFromHexString(props.item.description);
   flowerStore.setActiveGenotype(genotype);
-  // The lab will now reactively update.
-  // You might want to navigate the user to the lab tab.
-  alert('DNA acquired! Check the LAB tab.');
+  uiStore.addToast({ type: 'success', title: 'DNA acquired', message: 'Switch to the Lab tab to preview this genotype.' });
 }
 
 const rarityGlowClass = computed(() => {

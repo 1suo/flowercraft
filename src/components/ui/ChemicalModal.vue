@@ -14,9 +14,7 @@
             </h3>
           </div>
           <button @click="uiStore.closeModal" class="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex-center text-dark-400 hover:text-white transition-all hover:rotate-90">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M6 18L18 6M6 6l12 12" />
-            </svg>
+            <X :size="20" />
           </button>
         </div>
         
@@ -51,6 +49,7 @@
 
 <script setup>
 import { computed } from 'vue';
+import { X } from 'lucide-vue-next';
 import { useUiStore } from '../../store/uiStore';
 import MoleculePreview from '../lab/MoleculePreview.vue';
 import Badge from './Badge.vue';

@@ -97,6 +97,7 @@ export default {
       boxShadow: {
         'glow-green': '0 0 30px rgba(0, 255, 136, 0.4)',
         'glow-purple': '0 0 30px rgba(168, 85, 247, 0.4)',
+        'glow-pink': '0 0 30px rgba(255, 0, 102, 0.3)',
         'glass': '0 8px 32px 0 rgba(0, 0, 0, 0.8)',
       },
       backdropBlur: {

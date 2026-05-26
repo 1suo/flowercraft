@@ -5,6 +5,7 @@ export { default as Badge } from './Badge.vue'
 export { default as ChemicalTag } from './ChemicalTag.vue'
 export { default as ProgressBar } from './ProgressBar.vue'
 export { default as IconContainer } from './IconContainer.vue'
+export { default as ToastHost } from './ToastHost.vue'
 
 // Layout Components
 export { default as AppHeader } from '../layout/AppHeader.vue'

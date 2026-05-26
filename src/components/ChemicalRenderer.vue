@@ -3,7 +3,7 @@
     <!-- Top Control Bar: Stats + Buttons -->
     <div class="absolute top-4 inset-x-4 flex flex-col md:flex-row items-start gap-4 pointer-events-none z-[60]">
       <!-- Context Stats -->
-      <div class="pointer-events-auto bg-glass-bg/20 border border-glass-border px-4 py-2 rounded-2xl shadow-2xl flex-1 max-w-2xl w-full md:w-auto">
+      <div class="pointer-events-auto hidden md:block bg-glass-bg/20 border border-glass-border px-4 py-2 rounded-lg shadow-2xl flex-1 max-w-2xl w-full md:w-auto">
         <div class="flex items-center gap-x-4 gap-y-2 flex-wrap text-[10px]">
           <div v-for="(stat, label) in contextStats" :key="label" class="flex flex-col gap-0.5 shrink-0 min-w-[60px]">
             <div class="flex justify-between items-center gap-2">
@@ -19,19 +19,19 @@
 
       <!-- Control Buttons -->
       <div class="flex gap-2 pointer-events-auto flex-wrap w-full md:w-auto md:shrink-0">
-        <button @click="cycleLabels" class="h-8 px-3 rounded-xl bg-black/60 border border-white/10 text-[9px] uppercase text-white/50 hover:text-white">
+        <button @click="cycleLabels" class="h-8 px-3 rounded-lg bg-black/60 border border-white/10 text-[9px] uppercase text-white/50 hover:text-white">
           {{ ['Off', 'Topology', 'Full'][showLabels] }}
         </button>
-        <button @click="reactRandomPair" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 uppercase text-[10px] shadow-glow-primary">React</button>
-        <button @click="addRandomChemicals" class="h-8 px-3 rounded-xl bg-blue-500/20 text-blue-400 border border-blue-500/30 hover:bg-blue-500/40 text-[10px] uppercase">+Random</button>
-        <button @click="saveCurrentContext" class="h-8 w-8 flex-center rounded-xl bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
+        <button @click="reactRandomPair" class="h-8 px-4 rounded-lg bg-primary-500 text-dark-950 uppercase text-[10px] shadow-glow-primary inline-flex items-center gap-1.5"><Zap :size="13" />React</button>
+        <button @click="addRandomChemicals" class="h-8 px-3 rounded-lg bg-blue-500/20 text-blue-400 border border-blue-500/30 hover:bg-blue-500/40 text-[10px] uppercase inline-flex items-center gap-1.5"><Shuffle :size="13" />Random</button>
+        <button @click="saveCurrentContext" title="Save context" aria-label="Save context" class="h-8 w-8 flex-center rounded-lg bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
+          <Save :size="14" />
         </button>
-        <button @click="showLoadContextModal = true" class="h-8 w-8 flex-center rounded-xl bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 19a2 2 0 01-2-2V7a2 2 0 012-2h4l2 2h4a2 2 0 012 2v1M5 19h14a2 2 0 002-2v-5a2 2 0 00-2-2H9a2 2 0 00-2 2v5a2 2 0 01-2 2z" /></svg>
+        <button @click="showLoadContextModal = true" title="Load context" aria-label="Load context" class="h-8 w-8 flex-center rounded-lg bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
+          <FolderOpen :size="14" />
         </button>
-        <button @click="cleanContext" class="h-8 w-8 flex-center rounded-xl bg-red-500/20 text-red-400 border border-red-500/20 hover:bg-red-500/40">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h14" /></svg>
+        <button @click="showClearConfirm = true" title="Clear context" aria-label="Clear context" class="h-8 w-8 flex-center rounded-lg bg-red-500/20 text-red-400 border border-red-500/20 hover:bg-red-500/40">
+          <Trash2 :size="15" />
         </button>
       </div>
     </div>
@@ -44,13 +44,13 @@
       :enable-physics="true"
       class="absolute inset-0 w-full h-full z-10 touch-none"
     />
-    <div class="absolute bottom-4 inset-x-4 pointer-events-auto panel-glass rounded-[2rem] flex flex-col z-50 transition-all duration-500 border-white/10 overflow-hidden shadow-2xl" :class="isFolded ? 'h-16' : 'h-[50vh] max-h-[calc(100vh-160px)]'">
+    <div class="absolute bottom-4 inset-x-4 pointer-events-auto panel-glass rounded-lg flex flex-col z-50 transition-all duration-500 border-white/10 overflow-hidden shadow-2xl" :class="isFolded ? 'h-16' : 'h-[50vh] max-h-[calc(100vh-160px)]'">
       <div class="flex items-center justify-between px-6 h-16 shrink-0 border-b border-white/10 bg-white/2 cursor-pointer" @click="isFolded = !isFolded">
         <div class="flex p-1 bg-black/60 rounded-xl border border-white/10" @click.stop>
           <button v-for="t in ['Builder', 'Registry', 'Logs']" :key="t" @click="activeTab = t" class="px-4 py-1.5 rounded-lg text-[10px] font-medium capitalize transition-all" :class="activeTab === t ? 'bg-primary-500 text-dark-950 shadow-glow-primary' : 'text-dark-400'">{{ t }}</button>
         </div>
         <div class="w-8 h-8 rounded-full bg-white/5 flex-center text-dark-400 transition-transform duration-500" :class="{ 'rotate-180': isFolded }">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M19 9l-7 7-7-7" /></svg>
+          <ChevronDown :size="16" />
         </div>
       </div>
       <div v-if="!isFolded" class="flex-1 overflow-hidden flex flex-col animate-in fade-in duration-300">
@@ -81,7 +81,7 @@
                   :interactive="false"
                   @tap="() => {}"
                 >
-                  <button @click.stop="removeSandboxMolecule(i)" class="w-3 h-3 flex-center text-red-400 hover:text-red-300 ml-1 relative z-10">×</button>
+                  <button @click.stop="removeSandboxMolecule(i)" class="w-5 h-5 flex-center text-red-400 hover:text-red-300 ml-1 relative z-10" aria-label="Remove sandbox molecule"><X :size="12" /></button>
                 </ChemicalTag>
               </div>
             </div>
@@ -99,10 +99,10 @@
                 @tap="() => {}"
               >
                 <button @click.stop="saveMolecule(mol)" class="ml-2 p-1 rounded bg-primary-500/10 text-primary-500 hover:bg-primary-500/20 relative z-10">
-                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
+                  <Save :size="12" />
                 </button>
                 <button @click.stop="removeMolecule(idx)" class="ml-1 p-1 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20 relative z-10">
-                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                  <X :size="12" />
                 </button>
               </ChemicalTag>
             </div>
@@ -127,7 +127,7 @@
       <div class="w-[600px] max-h-[80vh] bg-glass-bg border border-glass-border rounded-3xl overflow-hidden flex flex-col shadow-2xl">
         <div class="px-6 py-4 border-b border-glass-border flex justify-between items-center">
           <h3 class="text-[14px] font-medium uppercase  text-white">Load Chemical Context</h3>
-          <button @click="showLoadContextModal = false" class="w-6 h-6 flex-center text-white/60 hover:text-white">×</button>
+          <button @click="showLoadContextModal = false" class="w-6 h-6 flex-center text-white/60 hover:text-white" aria-label="Close load context"><X :size="15" /></button>
         </div>
         <div class="flex-1 overflow-y-auto custom-scrollbar p-4">
           <div v-if="chemicalStore.allContexts.length === 0" class="p-8 text-center text-white/40 text-[11px] uppercase ">
@@ -150,10 +150,26 @@
                 </div>
                 <div class="text-[9px] text-white/40 mt-1">{{ new Date(ctx.createdAt).toLocaleString() }}</div>
               </div>
-              <button @click.stop="deleteContext(ctx.id)" class="p-1.5 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+              <button @click.stop="deleteContext(ctx.id)" class="p-1.5 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20" aria-label="Delete context">
+                <X :size="13" />
               </button>
             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="showClearConfirm" class="absolute inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm" @click.self="showClearConfirm = false">
+      <div class="w-full max-w-sm mx-4 bg-glass-bg border border-glass-border rounded-lg overflow-hidden shadow-2xl">
+        <div class="px-5 py-4 border-b border-glass-border flex justify-between items-center">
+          <h3 class="text-[13px] font-medium uppercase text-white">Clear chemical context?</h3>
+          <button @click="showClearConfirm = false" class="w-7 h-7 flex-center text-white/60 hover:text-white" aria-label="Close clear confirmation"><X :size="15" /></button>
+        </div>
+        <div class="p-5 space-y-4">
+          <p class="text-[11px] leading-relaxed text-white/50">This removes active molecules and reaction logs from the designer. Saved library molecules are not affected.</p>
+          <div class="grid grid-cols-2 gap-2">
+            <button @click="showClearConfirm = false" class="h-9 rounded-lg border border-white/10 text-[10px] uppercase text-white/70 hover:bg-white/5">Cancel</button>
+            <button @click="cleanContext" class="h-9 rounded-lg border border-red-500/30 bg-red-500/15 text-[10px] uppercase text-red-300 hover:bg-red-500/25">Clear</button>
           </div>
         </div>
       </div>
@@ -163,19 +179,23 @@
 
 <script setup>
 import { onMounted, ref, computed, watch, nextTick } from "vue";
+import { ChevronDown, FolderOpen, Save, Shuffle, Trash2, X, Zap } from "lucide-vue-next";
 import { Chemical } from "../flower/chemical.js";
 import PeriodicTable from "./lab/PeriodicTable.vue";
 import Chemical3DPreview from "./lab/Chemical3DPreview.vue";
 import ChemicalTag from "./ui/ChemicalTag.vue";
 import { useFlowerStore } from "../store/flowerStore";
 import { useChemicalStore } from "../store/chemicalStore";
+import { useUiStore } from "../store/uiStore";
 
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();
+const uiStore = useUiStore();
 const isFolded = ref(true);
 const activeTab = ref('Builder');
-const showLabels = ref(2);
+const showLabels = ref(1);
 const showLoadContextModal = ref(false);
+const showClearConfirm = ref(false);
 const reactionLogs = ref([]);
 
 const mainPreview = ref(null);
@@ -235,6 +255,7 @@ function saveCurrentContext() {
   if (contextMolecules.value.length === 0) return;
   const name = `Context ${new Date().toLocaleString()}`;
   chemicalStore.saveContext(name, contextMolecules.value);
+  uiStore.addToast({ type: 'success', title: 'Context saved', message: `${contextMolecules.value.length} molecules saved.` });
 }
 
 function loadContext(contextId) {
@@ -242,6 +263,7 @@ function loadContext(contextId) {
   if (loaded) {
     contextMolecules.value = loaded;
     showLoadContextModal.value = false;
+    uiStore.addToast({ type: 'success', title: 'Context loaded', message: `${loaded.length} molecules loaded into the designer.` });
     nextTick(() => {
       if (mainPreview.value) {
         mainPreview.value.updateScene();
@@ -253,6 +275,7 @@ function loadContext(contextId) {
 
 function deleteContext(contextId) {
   chemicalStore.deleteContext(contextId);
+  uiStore.addToast({ type: 'warning', title: 'Context deleted', message: 'Saved chemical context removed.' });
 }
 
 function addRandomChemicals() {
@@ -268,6 +291,7 @@ function addRandomChemicals() {
       mainPreview.value.updatePhysics();
     }
   });
+  uiStore.addToast({ type: 'info', title: 'Random molecules', message: `${count} molecules added.` });
 }
 
 function cycleLabels() {
@@ -322,8 +346,10 @@ function addAtomByType(element) {
 
 function injectSandboxToMain() {
   if (sandboxMolecules.value.length === 0) return;
+  const count = sandboxMolecules.value.length;
   contextMolecules.value.push(...sandboxMolecules.value);
   clearSandbox();
+  uiStore.addToast({ type: 'success', title: 'Sandbox pushed', message: `${count} molecules moved to the main context.` });
 }
 
 function clearSandbox() {
@@ -338,7 +364,6 @@ function removeSandboxMolecule(idx) {
 }
 
 function reactSandbox() {
-  console.log('reactSandbox called, molecules:', sandboxMolecules.value.length);
   if (sandboxMolecules.value.length < 2) return;
   
   const i = 0;
@@ -346,14 +371,11 @@ function reactSandbox() {
   const molA = sandboxMolecules.value[i];
   const molB = sandboxMolecules.value[j];
   
-  console.log('Reacting:', molA.generateRationalNotation(0), '+', molB.generateRationalNotation(0));
-  
   const posMap = new Map();
   molA.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
   molB.nodes.forEach(n => posMap.set(n.atomId, { x: n.x, y: n.y, z: n.z }));
   
   const result = molA.reactWith(molB, { temperature: env.value.temperature });
-  console.log('Reaction result:', result.bondsFormed, 'formed,', result.bondsBroken, 'broken');
   
   if (result.bondsFormed > 0 || result.bondsBroken > 0) {
     const allProducts = [];
@@ -369,8 +391,8 @@ function reactSandbox() {
       allProducts.push(...p.splitIntoFragments());
     });
     
-    console.log('Products:', allProducts.map(p => p.generateRationalNotation(0)).join(', '));
     sandboxMolecules.value.splice(0, 2, ...allProducts);
+    uiStore.addToast({ type: 'success', title: 'Reaction complete', message: `${allProducts.length} product fragments generated.` });
     nextTick(() => {
       if (sandboxPreview.value) {
         sandboxPreview.value.updateScene();
@@ -378,7 +400,7 @@ function reactSandbox() {
       }
     });
   } else {
-    console.log('No reaction occurred');
+    uiStore.addToast({ type: 'info', title: 'No reaction', message: 'The selected molecules did not form new bonds.' });
   }
 }
 
@@ -387,10 +409,14 @@ function saveMolecule(m) {
     ...m.serialize(),
     descriptor: m.getDescriptor().toString(16)
   });
+  uiStore.addToast({ type: 'success', title: 'Molecule saved', message: m.generateRationalNotation(0) });
 }
 
 function reactRandomPair() {
-  if (contextMolecules.value.length < 2) return;
+  if (contextMolecules.value.length < 2) {
+    uiStore.addToast({ type: 'info', title: 'Reaction needs molecules', message: 'Add at least two molecules first.' });
+    return;
+  }
   
   // Find all possible reaction pairs with their reactivity scores
   const possibleReactions = [];
@@ -460,6 +486,11 @@ function reactRandomPair() {
   
   // Add logs
   logs.forEach(log => reactionLogs.value.unshift(log));
+  uiStore.addToast({
+    type: logs.length ? 'success' : 'info',
+    title: logs.length ? 'Context reacted' : 'No viable reaction',
+    message: logs.length ? `${logs.length} reactions applied.` : 'No reactive pair was found.'
+  });
   
   if (mainPreview.value) {
     mainPreview.value.updatePhysics(0.1);
@@ -468,11 +499,14 @@ function reactRandomPair() {
 
 function removeMolecule(idx) {
   contextMolecules.value.splice(idx, 1);
+  uiStore.addToast({ type: 'warning', title: 'Molecule removed', message: 'Context molecule deleted.' });
 }
 
 function cleanContext() {
   contextMolecules.value = [];
   reactionLogs.value = [];
+  showClearConfirm.value = false;
+  uiStore.addToast({ type: 'warning', title: 'Context cleared', message: 'Designer molecules and logs were removed.' });
 }
 
 onMounted(async () => {

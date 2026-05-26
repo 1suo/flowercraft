@@ -32,7 +32,6 @@ export const useFlowerStore = defineStore("flower", () => {
 
   const setActiveGenotype = (genotype) => {
     activeGenotype.value = genotype;
-    console.log("ag=", activeGenotype.value);
   };
 
   const getActiveGenotype = () => {

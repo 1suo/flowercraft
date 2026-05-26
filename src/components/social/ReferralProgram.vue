@@ -27,9 +27,9 @@
         variant="primary"
         size="md"
         class="share-button"
-        @click="handleShare"
+        disabled
       >
-        SHARE.INVITE()
+        INVITE.SOON()
       </Button>
     </div>
   </Card>
@@ -42,9 +42,6 @@ import Button from '../ui/Button.vue';
 
 const store = useStore();
 
-const handleShare = () => {
-  console.log('Sharing referral code...');
-}
 </script>
 
 <style scoped>

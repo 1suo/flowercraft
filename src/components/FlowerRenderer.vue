@@ -165,8 +165,6 @@ function handleLoadContext(contextId, target, multiplier = 1) {
     return;
   }
   
-  console.log('Loading context to flower:', contextId, target, molecules.length, 'molecules × ', multiplier);
-  
   // If target is 'env', we refresh worker
   if (target === 'env') {
     initBioWorker(true);
@@ -546,7 +544,6 @@ onMounted(async () => {
   animate();
   
   // Add click handler for cell selection
-  console.log('Attaching click listener to:', rendererContainer.value);
   rendererContainer.value.addEventListener('click', onMouseClick);
   window.addEventListener('resize', handleResize);
 });
@@ -721,7 +718,6 @@ function initBioWorker(skipInitialGrowth = false) {
 
   bioWorker.value.onmessage = (event) => {
     const { type, data } = event.data;
-    console.log('bioWorker message received:', type, data);
     if (type === "update") {
       isGrowing.value = false;
       

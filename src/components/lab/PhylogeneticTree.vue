@@ -1,16 +1,22 @@
 <template>
-  <div class="phylogenetic-tree-compact px-4 py-1.5 z-50 shrink-0">
-    <div class="lineage-dots flex space-x-1.5 overflow-x-auto py-1 custom-scrollbar">
+  <div class="phylogenetic-tree-compact">
+    <div class="flex items-center gap-2 shrink-0 text-[10px] uppercase text-dark-400">
+      <GitBranch :size="14" class="text-primary-500" />
+      <span>Lineage</span>
+    </div>
+    <div class="lineage-dots">
       <button 
         v-for="(generation, genIndex) in lineage" 
         :key="generation.id" 
-        class="w-6 h-6 rounded-full border flex items-center justify-center transition-all duration-300 font-mono text-[9px] font-normal" 
+        class="generation-button"
         :class="isActive(genIndex) 
           ? 'bg-primary-500 border-primary-500 text-dark-950 shadow-glow-green' 
           : 'bg-white/5 border-white/10 text-gray-500 hover:border-white/30'"
+        :title="`Restore generation ${generation.generationNum}`"
+        :aria-label="`Restore generation ${generation.generationNum}`"
         @click="handleReveal(genIndex)"
       >
-        {{ generation.generationNum }}
+        G{{ generation.generationNum }}
       </button>
     </div>
   </div>
@@ -18,6 +24,7 @@
 
 <script setup lang="ts">
 import { useFlowerStore } from '../../store/flowerStore.js';
+import { GitBranch } from 'lucide-vue-next';
 
 const props = defineProps({
   lineage: Array as any,
@@ -41,6 +48,18 @@ const isActive = (genIndex: number) => {
 </script>
 
 <style scoped>
+.phylogenetic-tree-compact {
+  @apply z-50 shrink-0 flex items-center gap-3 px-4 py-2 border-b border-white/5 bg-black/20;
+}
+
+.lineage-dots {
+  @apply flex gap-2 overflow-x-auto py-1 custom-scrollbar;
+}
+
+.generation-button {
+  @apply min-w-10 h-10 rounded-lg border flex items-center justify-center transition-all duration-300 font-mono text-[10px] font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
 .custom-scrollbar::-webkit-scrollbar { height: 2px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); }
 </style>
