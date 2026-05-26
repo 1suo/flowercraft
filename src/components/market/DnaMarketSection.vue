@@ -3,8 +3,10 @@
     <div class="section-header">
       <p class="section-subtitle">Permanent genetic material</p>
     </div>
+    <p v-if="loading" class="section-subtitle">Loading DNA fragments...</p>
+    <p v-else-if="error" class="section-error">{{ error }}</p>
     
-    <div class="dna-items-grid">
+    <div v-else class="dna-items-grid">
       <DnaItem
         v-for="item in dnaItems"
         :key="item.id"
@@ -22,6 +24,8 @@ import DnaItem from './DnaItem.vue';
 
 const flowerStore = useFlowerStore();
 const dnaItems = ref([]);
+const loading = ref(false);
+const error = ref('');
 
 interface DnaItem {
   id: string
@@ -34,9 +38,12 @@ interface DnaItem {
 }
 
 onMounted(async () => {
+  loading.value = true;
+  error.value = '';
   try {
+    if (!flowerStore.contract) throw new Error('DNA contract is not ready');
     const dnas = await flowerStore.contract.getGetAllDnas();
-    dnaItems.value = dnas.values().reverse().map((dna) => ({
+    dnaItems.value = Array.from(dnas.values()).reverse().map((dna) => ({
       id: dna.id.toString(),
       name: `DNA #${dna.id}`,
       rarity: 'common',
@@ -45,8 +52,11 @@ onMounted(async () => {
       starPrice: Number(dna.price),
       tonPrice: Number(dna.price) / 1000,
     }));
-  } catch (error) {
-    console.error('Failed to fetch DNA items:', error);
+  } catch (err) {
+    console.error('Failed to fetch DNA items:', err);
+    error.value = 'Failed to load DNA fragments.';
+  } finally {
+    loading.value = false;
   }
 });
 
@@ -70,6 +80,10 @@ const handlePurchase = (itemId: string) => {
 
 .section-subtitle {
   @apply text-dark-400 font-mono text-sm;
+}
+
+.section-error {
+  @apply text-red-400 font-mono text-sm;
 }
 
 .dna-items-grid {

@@ -114,7 +114,7 @@
 import { ref, computed, reactive, watch } from 'vue';
 import GenotypeViewer from './GenotypeViewer.vue';
 import { ChemicalTag } from '../ui';
-import { ChemicalRegistry } from '../../flower/chemical.js';
+import { Chemical, ChemicalRegistry } from '../../flower/chemical.js';
 
 const props = defineProps({
   cell: { type: Object, required: true },
@@ -162,13 +162,15 @@ const activeChemistry = computed(() => {
   if (!rawList) return [];
   
   const processItem = (data) => {
-    const chemical = ChemicalRegistry.get(data.notation);
+    const chemical = data.molecule
+      ? Chemical.fromSerialized(data.molecule)
+      : ChemicalRegistry.get(data.notation);
     return { ...data, chemical };
   };
 
   if (Array.isArray(rawList)) {
     return rawList.map(item => {
-      if (Array.isArray(item)) return processItem({ id: item[0], notation: item[1].notation, amount: item[1].amount });
+      if (Array.isArray(item)) return processItem({ id: item[0], ...item[1] });
       return processItem(item);
     });
   }

@@ -12,6 +12,18 @@ export interface TelegramUser {
 export function verifyTelegramInitData(initData: string): TelegramUser | null {
   const urlParams = new URLSearchParams(initData);
   const hash = urlParams.get('hash');
+  const authDateRaw = urlParams.get('auth_date');
+  const botToken = process.env.BOT_TOKEN || '';
+
+  if (!hash || !authDateRaw || !botToken) return null;
+
+  const authDate = Number(authDateRaw);
+  const now = Math.floor(Date.now() / 1000);
+  const maxAgeSeconds = 24 * 60 * 60;
+  if (!Number.isFinite(authDate) || authDate <= 0 || authDate > now + 60 || now - authDate > maxAgeSeconds) {
+    return null;
+  }
+
   urlParams.delete('hash');
 
   const params = Array.from(urlParams.entries())
@@ -21,7 +33,7 @@ export function verifyTelegramInitData(initData: string): TelegramUser | null {
 
   const secretKey = crypto
     .createHmac('sha256', 'WebAppData')
-    .update(process.env.BOT_TOKEN || '')
+    .update(botToken)
     .digest();
 
   const calculatedHash = crypto
@@ -29,7 +41,9 @@ export function verifyTelegramInitData(initData: string): TelegramUser | null {
     .update(params)
     .digest('hex');
 
-  if (calculatedHash !== hash) {
+  const expected = Buffer.from(hash, 'hex');
+  const actual = Buffer.from(calculatedHash, 'hex');
+  if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
     return null;
   }
 

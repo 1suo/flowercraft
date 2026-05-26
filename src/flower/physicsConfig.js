@@ -1,11 +1,11 @@
 export const PHYSICS_CONFIG = {
   // Top-level priority: Target edge length
   linkDistance: 10,
-  linkStrength: 3.0,
+  linkStrength: 1.35,
   
   // Repulsion
-  chargeStrength: -10,
-  chargeDistanceMax: 20,
+  chargeStrength: -6.5,
+  chargeDistanceMax: 24,
   chargeInertiaFactor: 0.02, // Strength = base / (1 + mass * factor)
   
   // Gravity
@@ -14,8 +14,14 @@ export const PHYSICS_CONFIG = {
   gravityY: 1000,
   
   // Simulation
-  velocityDecay: 0.8, // Multiplier: 0.8 (less damping than default 0.6)
-  alphaDecay: 0.015,
+  velocityDecay: 0.72, // Multiplier applied after forces; keeps spring motion without runaway jitter
+  alphaDecay: 0.03,
+  initialAlpha: 0.9,
+  growthAlpha: 0.45,
+  resetAlpha: 0.8,
+  maxVelocity: 12.0,
+  topologyVelocityRetention: 0.6,
+  newNodeVelocityRetention: 0.25,
   theta2: 0.81, 
   distanceMin2: 1.0,
 };

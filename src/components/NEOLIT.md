@@ -24,12 +24,15 @@ Reusable, stateless UI components implementing the design system.
 ## Root Components
 - `FlowerRenderer.vue`: The Three.js wrapper component that renders the 3D flower simulation. It bridges the Vue reactivity system with the `src/flower` simulation engine.
   - Integrates `LabPanel` for simulation control and statistics.
-  - Runs the physics relaxation loop on WebGPU (`PhysicsGPU`) with a worker-based XPBD solver fallback.
+  - Runs the physics relaxation loop on WebGPU (`PhysicsGPUOctree`) with a d3-force-3d worker fallback.
+  - Preserves node positions/velocities across growth updates and seeds new nodes near connected preserved neighbors.
+  - Owns renderer/physics animation-frame lifecycle and resize handling.
 - `GenotypeExplorer.vue`: Visualizer for the genetic code.
 - `ChemicalRenderer.vue`: Interactive chemical designer and reaction simulator with context stats display (Mols, Mass, Stab).
   - Uses `Chemical3DPreview` for main 3D view and sandbox builder preview
   - Features: React button, Delete button, Labels toggle (Off/Short/Full)
   - Tabbed interface: Builder (periodic table + sandbox), Registry (molecule list), Logs (reaction history)
+  - Saves molecule graph data for later injection instead of notation-only reconstruction.
 
 ## Conventions
 - **Styling:** Tailwind CSS + DaisyUI utility classes.

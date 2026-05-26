@@ -10,6 +10,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `genevm.js`: Virtual machine for executing genetic instructions.
 - `chemical.js`: Emergent chemistry system based on molecular graph topology.
 - `hypergraph.js`: Structural backbone of the flower, enabling procedural geometry.
+- `physicsConfig.js` / `physicsGPU_octree.js` / `simworker.js`: Shared physics configuration and GPU/worker force-layout backends.
 
 ## Key Data Structures
 
@@ -39,6 +40,16 @@ This directory contains the core biological simulation logic for Flowercraft. It
    - Performs internal chemistry reactions.
    - Updates descriptor based on internal chemical state.
 3. `Flower` resolves global interactions (absorption from environment, signaling between neighbors).
+
+### Graph and Physics Invariants
+- `Hypergraph.toGraphData()` emits renderer nodes, triangle indices, and physics-safe links. Links are unique unordered vertex pairs and never self-links.
+- `GeneVM` computes both match and action encodings for procedural graph changes. `Hypergraph.applyProceduralRule()` applies the action only when the encoded match fits the target vertex.
+- The renderer preserves existing node positions/velocities by id between worker updates; new nodes are placed near connected preserved neighbors to create local "pop-in" growth instead of a full mesh reset.
+- GPU physics filters invalid links, dispatches link work by node count, avoids same-pass velocity feedback in link solving, and returns the single per-frame readback used by the renderer.
+
+### Chemical Serialization
+- `Chemical.serialize()` and `Chemical.fromSerialized()` are the hot state transport format for UI/worker communication and saved contexts.
+- Rational notation remains available as a display/storage signature, but should not be used to reconstruct active simulation molecules because it can collapse topology.
 
 ### Breeding
 - `Genotype.mutate(rate, seed)`: Randomly modifies opcodes.

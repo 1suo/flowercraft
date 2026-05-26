@@ -46,7 +46,10 @@ Vercel Serverless Functions providing server-side logic and persistence.
    - **Reaction:** Deterministic background reactions based on molecular topology hashes (no RNG).
    - **Update:** 64-bit Descriptor recomputed to sync physical and metabolic state.
 4. Worker sends `update` message with serialized state back to main thread.
-5. Physics Worker and Renderer sync with the Hypergraph structure and Cell descriptors received from `bioWorker.js`.
+5. Physics Worker and Renderer sync with sanitized Hypergraph graph data:
+   - Physics links are unique unordered pairs; self-links are not emitted.
+   - Existing node positions/velocities are preserved by id, while new nodes are seeded near connected preserved neighbors.
+6. Chemical state crossing worker/UI boundaries uses explicit molecule graph serialization (`nodes`, `edges`, metadata). Rational notation is retained for display/cold storage, not hot simulation reconstruction.
 
 ### 2. Genotype Evolution
 1. `Genotype` is a binary sequence of opcodes/nucleotides.

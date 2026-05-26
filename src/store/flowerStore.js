@@ -64,6 +64,9 @@ export const useFlowerStore = defineStore("flower", () => {
     if (!tonConnectUI) {
       throw new Error("TonConnectUI is not provided.");
     }
+    if (typeof tonConnectUI.sendTransaction !== "function") {
+      throw new Error("Wallet connection is not ready.");
+    }
     if (!activeGenotype.value) {
       throw new Error("No active genotype to deploy.");
     }

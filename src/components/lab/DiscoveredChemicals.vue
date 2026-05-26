@@ -8,7 +8,7 @@
       <ChemicalTag 
         v-for="(saved, sIdx) in flowerStore.customChemicals" 
         :key="sIdx"
-        :chemical="Chemical.fromNotation(saved.notation)"
+        :chemical="Chemical.fromSerialized(saved)"
         size="sm"
         variant="solid"
       />

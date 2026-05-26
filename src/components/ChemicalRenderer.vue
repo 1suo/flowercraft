@@ -384,7 +384,7 @@ function reactSandbox() {
 
 function saveMolecule(m) {
   flowerStore.addCustomChemical({
-    notation: m.generateRationalNotation(0),
+    ...m.serialize(),
     descriptor: m.getDescriptor().toString(16)
   });
 }

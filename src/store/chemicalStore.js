@@ -21,10 +21,8 @@ export const useChemicalStore = defineStore('chemical', {
         id: `ctx_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
         name: name || `Context ${this.savedContexts.length + 1}`,
         molecules: molecules.map(m => ({
-          notation: m.generateRationalNotation(0),
+          ...m.serialize(),
           descriptor: m.getDescriptor().toString(16),
-          nodes: JSON.parse(JSON.stringify(m.nodes)),
-          edges: JSON.parse(JSON.stringify(m.edges))
         })),
         createdAt: Date.now(),
         stats: this._calculateStats(molecules)
@@ -39,13 +37,10 @@ export const useChemicalStore = defineStore('chemical', {
       if (!context) return null;
       
       // Reconstruct Chemical objects
-      return context.molecules.map((molData, i) => {
-        const chem = new Chemical(`${contextId}_${i}`);
-        chem.nodes = molData.nodes;
-        chem.edges = molData.edges;
-        chem.initTopology();
-        return chem;
-      });
+      return context.molecules.map((molData, i) => Chemical.fromSerialized({
+        ...molData,
+        id: molData.id || `${contextId}_${i}`,
+      }));
     },
     
     deleteContext(contextId) {

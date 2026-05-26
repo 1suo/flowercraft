@@ -52,7 +52,9 @@
           <button @click="fetchAllDnas" :disabled="loadingDnas" class="btn btn-sm m-1">
             {{ loadingDnas ? "Loading..." : "Refresh" }}
           </button>
-          <button class="btn btn-secondary btn-sm m-1" @click="deployDna">Upload DNA</button>
+          <button class="btn btn-secondary btn-sm m-1" :disabled="deployLoading || !wallet" @click="deployDna">
+            {{ deployLoading ? "Uploading..." : "Upload DNA" }}
+          </button>
         </div>
       </div>
       <p v-else class="text-center">Please connect your wallet.</p>
@@ -101,16 +103,13 @@ export default {
       error.value = null;
       try {
         if (!flowerStore.activeGenotype) {
-          alert("Please select a flower in the Lab tab to make it active before deploying.");
-          deployLoading.value = false;
+          error.value = "Please select a flower in the Lab tab before uploading DNA.";
           return;
         }
         
         console.log("Sending DeployDna transaction...");
         const result = await deployActiveDna(tonConnectUI);
         console.log("DeployDna transaction sent:", result);
-        alert("DNA deployed successfully! TX Hash: " + result.boc);
-
         await fetchAllDnas();
       } catch (err) {
         console.error("DeployDna transaction failed:", err);
@@ -173,4 +172,3 @@ export default {
   /* padding: 20px; */
 }
 </style>
-

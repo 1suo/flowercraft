@@ -16,9 +16,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const data = doc.data();
       return {
         id: data.id,
-        name: data.name,
-        level: data.level,
-        dnaPoints: data.dnaPoints
+        name: String(data.name || 'Anonymous').slice(0, 64),
+        level: Number.isFinite(Number(data.level)) ? Number(data.level) : 1,
+        dnaPoints: Number.isFinite(Number(data.dnaPoints)) ? Number(data.dnaPoints) : 0
       };
     });
 

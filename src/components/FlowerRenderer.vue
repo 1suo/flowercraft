@@ -26,6 +26,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
 import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
+import { PHYSICS_CONFIG } from "../flower/physicsConfig.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
 import { useChemicalStore } from "../store/chemicalStore.js";
 import LabPanel from "./lab/LabPanel.vue";
@@ -116,6 +117,8 @@ const gpuStatus = computed(() => ({
 
 
 let scene, camera, controls, renderer, mesh, graph;
+let gpuRafId = null;
+let renderRafId = null;
 let THROTTLE = 0;
 
 function handleGrow(amount) {
@@ -135,11 +138,14 @@ function handleAddRandomChem(count, target) {
   });
 }
 
-function handleAddChem(chemId, amount, target) {
+function handleAddChem(chemInput, amount = 10.0, target) {
   if (!bioWorker.value) return;
+  const payload = typeof chemInput === 'object'
+    ? { molecule: chemInput, amount, target }
+    : { chemId: chemInput, amount, target };
   bioWorker.value.postMessage({
     type: "inject",
-    data: { chemId, amount, target }
+    data: payload
   });
 }
 
@@ -173,7 +179,7 @@ function handleLoadContext(contextId, target, multiplier = 1) {
       data: { 
         target,
         molecules: molecules.map(mol => ({
-          notation: mol.generateRationalNotation(0),
+          molecule: mol.serialize(),
           amount: 5.0 * multiplier
         }))
       }
@@ -181,50 +187,138 @@ function handleLoadContext(contextId, target, multiplier = 1) {
   }, target === 'env' ? 200 : 0);
 }
 
-function updateGraphFromWorker(newGraphData) {
-  if (graphData.value && graphData.value.nodes) {
-    const oldNodeMap = new Map(graphData.value.nodes.map(n => [n.id, n]));
-    
-    newGraphData.nodes.forEach(newNode => {
-      const oldNode = oldNodeMap.get(newNode.id);
-      if (oldNode) {
-        newNode.x = oldNode.x;
-        newNode.y = oldNode.y;
-        newNode.z = oldNode.z;
-        newNode.vx = oldNode.vx;
-        newNode.vy = oldNode.vy;
-        newNode.vz = oldNode.vz;
-        newNode.fx = oldNode.fx;
-        newNode.fy = oldNode.fy;
-        newNode.fz = oldNode.fz;
-      } else {
-        const connectedLink = newGraphData.links.find(l => l.source === newNode.id || l.target === newNode.id);
-        if (connectedLink) {
-          const neighborId = connectedLink.source === newNode.id ? connectedLink.target : connectedLink.source;
-          const neighbor = oldNodeMap.get(neighborId);
-          if (neighbor) {
-            const angle1 = Math.random() * Math.PI * 2;
-            const angle2 = Math.random() * Math.PI;
-            const r = 2.0 + Math.random() * 3.0;
-            newNode.x = neighbor.x + r * Math.sin(angle2) * Math.cos(angle1);
-            newNode.y = neighbor.y + r * Math.sin(angle2) * Math.sin(angle1);
-            newNode.z = neighbor.z + r * Math.cos(angle2);
-            newNode.vx = neighbor.vx || 0;
-            newNode.vy = neighbor.vy || 0;
-            newNode.vz = neighbor.vz || 0;
-          } else {
-             newNode.x = (Math.random() - 0.5) * 10;
-             newNode.y = (Math.random() - 0.5) * 10;
-             newNode.z = (Math.random() - 0.5) * 10;
-          }
-        } else {
-           newNode.x = (Math.random() - 0.5) * 10;
-           newNode.y = (Math.random() - 0.5) * 10;
-           newNode.z = (Math.random() - 0.5) * 10;
-        }
-      }
-    });
+function finiteOr(value, fallback = 0) {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function deterministicOffset(nodeId, anchorId) {
+  const seed = ((nodeId + 1) * 1103515245 + (anchorId + 1) * 12345) >>> 0;
+  const angle1 = (seed % 6283) / 1000;
+  const angle2 = (((seed >>> 8) % 3141) / 1000);
+  const restLength = PHYSICS_CONFIG.linkDistance;
+  const r = restLength * (0.85 + (((seed >>> 16) % 3000) / 10000));
+  return {
+    x: r * Math.sin(angle2) * Math.cos(angle1),
+    y: r * Math.sin(angle2) * Math.sin(angle1),
+    z: r * Math.cos(angle2),
+  };
+}
+
+function nearestPreservedNode(target, candidates) {
+  if (!candidates.length) return null;
+  let nearest = candidates[0];
+  let nearestDistance = Infinity;
+  for (const candidate of candidates) {
+    const distance =
+      (finiteOr(candidate.x) - target.x) ** 2 +
+      (finiteOr(candidate.y) - target.y) ** 2 +
+      (finiteOr(candidate.z) - target.z) ** 2;
+    if (distance < nearestDistance) {
+      nearest = candidate;
+      nearestDistance = distance;
+    }
   }
+  return nearest;
+}
+
+function applyGraphContinuity(newGraphData) {
+  if (!graphData.value?.nodes?.length) return newGraphData;
+
+  const oldNodeMap = new Map(graphData.value.nodes.map(n => [n.id, n]));
+  const oldNodes = Array.from(oldNodeMap.values());
+  const center = oldNodes.reduce((acc, node) => ({
+    x: acc.x + finiteOr(node.x),
+    y: acc.y + finiteOr(node.y),
+    z: acc.z + finiteOr(node.z),
+  }), { x: 0, y: 0, z: 0 });
+  center.x /= oldNodes.length;
+  center.y /= oldNodes.length;
+  center.z /= oldNodes.length;
+
+  newGraphData.nodes.forEach(newNode => {
+    const oldNode = oldNodeMap.get(newNode.id);
+    if (oldNode) {
+      newNode.x = finiteOr(oldNode.x);
+      newNode.y = finiteOr(oldNode.y);
+      newNode.z = finiteOr(oldNode.z);
+      newNode.vx = finiteOr(oldNode.vx) * PHYSICS_CONFIG.topologyVelocityRetention;
+      newNode.vy = finiteOr(oldNode.vy) * PHYSICS_CONFIG.topologyVelocityRetention;
+      newNode.vz = finiteOr(oldNode.vz) * PHYSICS_CONFIG.topologyVelocityRetention;
+      if (oldNode.fx !== undefined) newNode.fx = oldNode.fx;
+      if (oldNode.fy !== undefined) newNode.fy = oldNode.fy;
+      if (oldNode.fz !== undefined) newNode.fz = oldNode.fz;
+      return;
+    }
+
+    const connectedOldNodes = newGraphData.links
+      .filter(l => l.source === newNode.id || l.target === newNode.id)
+      .map(l => oldNodeMap.get(l.source === newNode.id ? l.target : l.source))
+      .filter(Boolean);
+    const anchor = connectedOldNodes[0] || nearestPreservedNode(center, oldNodes);
+    const offset = deterministicOffset(newNode.id, anchor?.id || 0);
+    newNode.x = finiteOr(anchor?.x) + offset.x;
+    newNode.y = finiteOr(anchor?.y) + offset.y;
+    newNode.z = finiteOr(anchor?.z) + offset.z;
+    newNode.vx = finiteOr(anchor?.vx) * PHYSICS_CONFIG.newNodeVelocityRetention;
+    newNode.vy = finiteOr(anchor?.vy) * PHYSICS_CONFIG.newNodeVelocityRetention;
+    newNode.vz = finiteOr(anchor?.vz) * PHYSICS_CONFIG.newNodeVelocityRetention;
+  });
+
+  return newGraphData;
+}
+
+function buildPhysicsNodes(nodes) {
+  return nodes.map((n, i) => ({
+    id: n.id,
+    x: finiteOr(n.x),
+    y: finiteOr(n.y),
+    z: finiteOr(n.z),
+    vx: finiteOr(n.vx),
+    vy: finiteOr(n.vy),
+    vz: finiteOr(n.vz),
+    fx: n.fx,
+    fy: n.fy,
+    fz: n.fz,
+    mass: n.mass ?? 1.0,
+    stiffness: n.stiffness ?? 0.0,
+    index: i
+  }));
+}
+
+function buildGpuLinks(nodes, links) {
+  const indexById = new Map(nodes.map((n, i) => [n.id, i]));
+  const seen = new Set();
+  return links
+    .map(l => ({
+      source: indexById.get(l.source),
+      target: indexById.get(l.target)
+    }))
+    .filter(l => {
+      if (l.source === undefined || l.target === undefined || l.source === l.target) return false;
+      const a = Math.min(l.source, l.target);
+      const b = Math.max(l.source, l.target);
+      const key = `${a}-${b}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+function buildWorkerLinks(links) {
+  const seen = new Set();
+  return links.filter(l => {
+    if (l.source === l.target) return false;
+    const a = Math.min(l.source, l.target);
+    const b = Math.max(l.source, l.target);
+    const key = `${a}-${b}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function updateGraphFromWorker(newGraphData) {
+  applyGraphContinuity(newGraphData);
   
   graphData.value = newGraphData;
   updateMesh();
@@ -235,50 +329,21 @@ function updateGraphFromWorker(newGraphData) {
   }
 
   if (physicsGPU && physicsBackend.value === 'GPU') {
-    const gpuNodes = graphData.value.nodes.map((n, i) => ({
-      x: n.x || 0,
-      y: n.y || 0,
-      z: n.z || 0,
-      vx: n.vx || 0,
-      vy: n.vy || 0,
-      vz: n.vz || 0,
-      fx: n.fx,
-      fy: n.fy,
-      fz: n.fz,
-      mass: n.mass || 1.0,
-      stiffness: n.stiffness || 0.0,
-      index: i
-    }));
-    
-    const gpuLinks = graphData.value.links.map(l => ({
-      source: graphData.value.nodes.findIndex(n => n.id === l.source),
-      target: graphData.value.nodes.findIndex(n => n.id === l.target)
-    }));
-    
+    const gpuNodes = buildPhysicsNodes(graphData.value.nodes);
+    const gpuLinks = buildGpuLinks(graphData.value.nodes, graphData.value.links);
     physicsGPU.init(gpuNodes, gpuLinks);
-    physicsGPU.alpha = Math.max(physicsGPU.alpha, 0.5);
+    physicsGPU.alpha = Math.max(physicsGPU.alpha, PHYSICS_CONFIG.growthAlpha);
   }
   
   if (worker.value) {
     worker.value.postMessage({
       type: "update",
       data: {
-        nodes: graphData.value.nodes.map((n) => ({
-          id: n.id,
-          x: n.x,
-          y: n.y,
-          z: n.z,
-          fx: n.fx,
-          fy: n.fy,
-          fz: n.fz,
-          mass: n.mass || 1.0,
-          stiffness: n.stiffness || 0.0,
-          size: n.radius || 1,
+        nodes: buildPhysicsNodes(graphData.value.nodes).map(n => ({
+          ...n,
+          size: graphData.value.nodes.find(node => node.id === n.id)?.radius || 1,
         })),
-        links: graphData.value.links.map((l) => ({
-          source: l.source,
-          target: l.target,
-        })),
+        links: buildWorkerLinks(graphData.value.links),
       },
     });
   }
@@ -296,7 +361,7 @@ function handleToggleRun() {
 function handleReset() {
   // Just re-relax physics, don't recreate flower
   if (physicsGPU) {
-    physicsGPU.alpha = 1.0;
+    physicsGPU.alpha = PHYSICS_CONFIG.resetAlpha;
   }
 }
 
@@ -324,22 +389,10 @@ async function initGPU() {
     physicsGPU = new PhysicsGPUOctree(gpuDevice);
     
     if (graphData.value) {
-      const gpuNodes = graphData.value.nodes.map((n, i) => ({
-        x: n.x || 0,
-        y: n.y || 0,
-        z: n.z || 0,
-        fx: n.fx,
-        fy: n.fy,
-        fz: n.fz,
-        index: i
-      }));
-      
-      const gpuLinks = graphData.value.links.map(l => ({
-        source: graphData.value.nodes.findIndex(n => n.id === l.source),
-        target: graphData.value.nodes.findIndex(n => n.id === l.target)
-      }));
-      
-      physicsGPU.init(gpuNodes, gpuLinks);
+      physicsGPU.init(
+        buildPhysicsNodes(graphData.value.nodes),
+        buildGpuLinks(graphData.value.nodes, graphData.value.links)
+      );
     }
     
     physicsBackend.value = 'GPU';
@@ -354,9 +407,9 @@ async function initGPU() {
 function runGPULoop() {
   if (!physicsGPU) return;
   
-  requestAnimationFrame(async () => {
+  gpuRafId = requestAnimationFrame(async () => {
     try {
-      await physicsGPU.tick(1);
+      const state = await physicsGPU.tick(1);
       
       if (physicsGPU.octreeNodeCount !== undefined) {
         gpuDebugInfo.value.octreeNodes = physicsGPU.octreeNodeCount;
@@ -364,9 +417,8 @@ function runGPULoop() {
       gpuDebugInfo.value.tickCount = physicsGPU.tickCount;
       gpuDebugInfo.value.alpha = physicsGPU.alpha;
       
-      const state = await physicsGPU.readState();
-      const positions = state.positions;
-      const velocities = state.velocities;
+      const positions = state?.positions || [];
+      const velocities = state?.velocities || [];
       
       let posSum = 0;
       let minPos = { x: Infinity, y: Infinity, z: Infinity };
@@ -430,6 +482,9 @@ function initWorker() {
             localNode.x = workerNode.x;
             localNode.y = workerNode.y;
             localNode.z = workerNode.z;
+            localNode.vx = workerNode.vx;
+            localNode.vy = workerNode.vy;
+            localNode.vz = workerNode.vz;
           }
         });
         ticked();
@@ -442,23 +497,11 @@ function initWorker() {
   worker.value.postMessage({
     type: "init",
     data: {
-      nodes: graphData.value.nodes.map((n) => ({
-        id: n.id,
-        x: n.x,
-        y: n.y,
-        z: n.z,
-        vx: n.vx,
-        vy: n.vy,
-        vz: n.vz,
-        fx: n.fx,
-        fy: n.fy,
-        fz: n.fz,
-        size: flower.value.cellsById.get(n.id)?.size || 1,
+      nodes: buildPhysicsNodes(graphData.value.nodes).map(n => ({
+        ...n,
+        size: graphData.value.nodes.find(node => node.id === n.id)?.radius || 1,
       })),
-      links: graphData.value.links.map((l) => ({
-        source: l.source,
-        target: l.target,
-      })),
+      links: buildWorkerLinks(graphData.value.links),
     },
   });
 }
@@ -505,6 +548,7 @@ onMounted(async () => {
   // Add click handler for cell selection
   console.log('Attaching click listener to:', rendererContainer.value);
   rendererContainer.value.addEventListener('click', onMouseClick);
+  window.addEventListener('resize', handleResize);
 });
 
 // Add click handler for cell selection (outside onMounted to access mesh)
@@ -554,17 +598,41 @@ const onMouseClick = (event) => {
   }
 };
 
+function handleResize() {
+  if (!renderer || !camera || !rendererContainer.value) return;
+  const width = rendererContainer.value.clientWidth;
+  const height = rendererContainer.value.clientHeight;
+  if (!width || !height) return;
+  renderer.setSize(width, height);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+}
+
 onUnmounted(() => {
+  stopped.value = true;
   rendererContainer.value?.removeEventListener('click', onMouseClick);
+  window.removeEventListener('resize', handleResize);
+  if (gpuRafId !== null) {
+    cancelAnimationFrame(gpuRafId);
+    gpuRafId = null;
+  }
+  if (renderRafId !== null) {
+    cancelAnimationFrame(renderRafId);
+    renderRafId = null;
+  }
   if (worker.value) {
     worker.value.terminate();
   }
   if (bioWorker.value) {
     bioWorker.value.terminate();
   }
+  if (physicsGPU) {
+    physicsGPU.dispose();
+    physicsGPU = null;
+  }
   if (renderer) {
     renderer.dispose();
-    scene.clear();
+    scene?.clear();
   }
   if (controls) controls.dispose();
 });
@@ -667,13 +735,15 @@ function initBioWorker(skipInitialGrowth = false) {
       
       // Reconstruct Chemical objects from notations for MoleculePreview
       flower.value.externalChemicals = new Map(data.externalChems.map(([id, item]) => {
-          const chem = ChemicalRegistry.get(item.notation);
+          const chem = Chemical.fromSerialized(item.molecule || item);
+          ChemicalRegistry.register(chem);
           chem.name = item.name; // Keep the name
           return [id, { ...item, chemical: chem }];
       }));
 
       flower.value.rootChemicals = new Map(data.rootChems.map(([id, item]) => {
-          const chem = ChemicalRegistry.get(item.notation);
+          const chem = Chemical.fromSerialized(item.molecule || item);
+          ChemicalRegistry.register(chem);
           chem.name = item.name;
           return [id, { ...item, chemical: chem }];
       }));
@@ -835,25 +905,33 @@ function ticked() {
 
   const center = new THREE.Vector3();
   box.getCenter(center);
-  if (center.y) {
-    controls.target = new THREE.Vector3(0, center.y, 0);
+  if (Number.isFinite(center.y)) {
+    controls.target.lerp(new THREE.Vector3(0, center.y, 0), 0.08);
   }
 }
 
 function stopSimulation() {
   stopped.value = true;
   if (worker.value) worker.value.postMessage({ type: "stop" });
+  if (gpuRafId !== null) {
+    cancelAnimationFrame(gpuRafId);
+    gpuRafId = null;
+  }
 }
 
 function restartSimulation() {
+  const wasStopped = stopped.value;
   stopped.value = false;
   if (worker.value) worker.value.postMessage({ type: "restart" });
+  if (wasStopped && physicsGPU && physicsBackend.value === 'GPU') {
+    runGPULoop();
+  }
 }
 
 defineExpose({ stopSimulation, restartSimulation, bioWorker });
 
 function animate() {
-  requestAnimationFrame(animate);
+  renderRafId = requestAnimationFrame(animate);
   controls.update();
   renderer.render(scene, camera);
 }

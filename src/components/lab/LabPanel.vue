@@ -139,11 +139,11 @@
               class="relative group"
             >
               <ChemicalTag 
-                :chemical="ChemicalRegistry.get(saved.notation)"
+                :chemical="Chemical.fromSerialized(saved)"
                 size="md"
                 variant="solid"
                 :interactive="false"
-                @click="$emit('add-notation-chem', saved.notation, target)"
+                @click="$emit('add-chem', saved, 10, target)"
               />
               <!-- Inject overlay hint -->
               <div class="absolute inset-0 flex-center pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
@@ -252,7 +252,7 @@ import { ChemicalTag } from '../ui';
 import BioLoader from '../ui/BioLoader.vue';
 import { useFlowerStore } from '../../store/flowerStore';
 import { useChemicalStore } from '../../store/chemicalStore';
-import { ChemicalRegistry } from '../../flower/chemical.js';
+import { Chemical } from '../../flower/chemical.js';
 
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();

@@ -2,12 +2,25 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { verifyTelegramInitData } from './_utils/auth';
 import { db } from './_utils/firebase';
 
+const MAX_LEVEL = 100;
+const MAX_DNA_POINTS = 1_000_000;
+
+function sanitizeStats(stats: any) {
+  if (!stats || typeof stats !== 'object') return null;
+  const level = Number(stats.level);
+  const dnaPoints = Number(stats.dnaPoints);
+  return {
+    level: Number.isFinite(level) ? Math.max(1, Math.min(MAX_LEVEL, Math.floor(level))) : 1,
+    dnaPoints: Number.isFinite(dnaPoints) ? Math.max(0, Math.min(MAX_DNA_POINTS, Math.floor(dnaPoints))) : 0,
+  };
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const initData = req.headers.authorization;
+  const initData = req.headers.authorization?.replace(/^Bearer\s+/i, '');
   if (!initData) {
     return res.status(401).json({ error: 'Missing authorization' });
   }
@@ -18,6 +31,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const { stats, referralCode } = req.body;
+  const safeStats = sanitizeStats(stats);
   const userRef = db.collection('users').doc(user.id.toString());
   
   try {
@@ -29,8 +43,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       userData = {
         id: user.id,
         name: user.username || user.first_name,
-        level: stats?.level || 1,
-        dnaPoints: stats?.dnaPoints || 0,
+        level: safeStats?.level || 1,
+        dnaPoints: safeStats?.dnaPoints || 0,
         referralCode: Math.random().toString(36).substring(2, 10).toUpperCase(),
         referredBy: referralCode || null,
         createdAt: new Date(),
@@ -43,8 +57,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const referrers = await db.collection('users').where('referralCode', '==', referralCode).limit(1).get();
         if (!referrers.empty) {
           const referrerDoc = referrers.docs[0];
-          await referrerDoc.ref.update({
-            referralCount: (referrerDoc.data().referralCount || 0) + 1
+          await db.runTransaction(async (tx) => {
+            const freshReferrer = await tx.get(referrerDoc.ref);
+            tx.update(referrerDoc.ref, {
+              referralCount: (freshReferrer.data()?.referralCount || 0) + 1
+            });
           });
         }
       }
@@ -53,9 +70,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const updates: any = {
         lastSync: new Date()
       };
-      if (stats) {
-        if (stats.level > (userData.level || 0)) updates.level = stats.level;
-        if (stats.dnaPoints > (userData.dnaPoints || 0)) updates.dnaPoints = stats.dnaPoints;
+      if (safeStats) {
+        if (safeStats.level > (userData.level || 0)) updates.level = safeStats.level;
+        if (safeStats.dnaPoints > (userData.dnaPoints || 0)) updates.dnaPoints = safeStats.dnaPoints;
       }
       await userRef.update(updates);
       userData = { ...userData, ...updates };

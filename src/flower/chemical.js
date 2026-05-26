@@ -38,6 +38,16 @@ const GENERATION = {
   radius: { min: 1.0, max: 2.5, mean: 1.5, stddev: 0.4 },
 };
 
+function clamp01(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function clampByte(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(255, Math.round(value)));
+}
+
 // --- Emergent Matrix Utilities ---
 const Matrix = {
   create(n) {
@@ -228,14 +238,14 @@ export class Chemical {
     // 48-55: Penetrability
     // 56-63: Stability/Persistence
 
-    let d = BigInt(Math.min(255, props.size));
-    d |= BigInt(Math.round(Math.min(1, props.stiffness) * 255)) << 8n;
-    d |= BigInt(Math.round(Math.min(1, props.fluidity) * 255)) << 16n;
-    d |= BigInt(Math.round(Math.min(1, props.energyDensity) * 255)) << 24n;
-    d |= BigInt(Math.round(Math.min(1, props.signalPotential) * 255)) << 32n;
-    d |= BigInt(Math.round(Math.min(1, props.reactivity) * 255)) << 40n;
-    d |= BigInt(Math.round(Math.min(1, props.penetrability) * 255)) << 48n;
-    d |= BigInt(Math.round(Math.min(1, props.stability) * 255)) << 56n;
+    let d = BigInt(clampByte(props.size));
+    d |= BigInt(clampByte(clamp01(props.stiffness) * 255)) << 8n;
+    d |= BigInt(clampByte(clamp01(props.fluidity) * 255)) << 16n;
+    d |= BigInt(clampByte(clamp01(props.energyDensity) * 255)) << 24n;
+    d |= BigInt(clampByte(clamp01(props.signalPotential) * 255)) << 32n;
+    d |= BigInt(clampByte(clamp01(props.reactivity) * 255)) << 40n;
+    d |= BigInt(clampByte(clamp01(props.penetrability) * 255)) << 48n;
+    d |= BigInt(clampByte(clamp01(props.stability) * 255)) << 56n;
 
     this._descriptor = BigInt.asUintN(64, d);
     return this._descriptor;
@@ -762,17 +772,47 @@ export class Chemical {
     return totalDist / 2; // Undirected edges
   }
 
+  _countConnectedComponents() {
+    const N = this.nodes.length;
+    if (N === 0) return 0;
+
+    const visited = new Set();
+    let components = 0;
+
+    for (let i = 0; i < N; i++) {
+      if (visited.has(i)) continue;
+      components++;
+      const stack = [i];
+      visited.add(i);
+
+      while (stack.length) {
+        const cur = stack.pop();
+        const neighbors = this.topology[cur]?.adj || [];
+        for (const nb of neighbors) {
+          if (!visited.has(nb)) {
+            visited.add(nb);
+            stack.push(nb);
+          }
+        }
+      }
+    }
+
+    return components;
+  }
+
   _computeCoreProperties() {
     if (this._cache.valid && this._cache.core) return this._cache.core;
     if (!this.nodes?.length) return this._emptyProps();
-    if (this.topology.size === 0) this.initTopology();
+    if (!this.topology || this.topology.length !== this.nodes.length) {
+      this.initTopology();
+    }
 
     const N = this.nodes.length;
     const E = this.edges.length;
     const degrees = this._getDegrees();
 
     // === TOPOLOGY (cheap) ===
-    const cycleRank = E - N + 1;
+    const cycleRank = Math.max(0, E - N + this._countConnectedComponents());
     const maxDeg = Math.max(...degrees, 0);
     const branchRatio = degrees.filter((d) => d >= 3).length / N;
 
@@ -1714,6 +1754,47 @@ export class Chemical {
     return chem;
   }
 
+  static fromSerialized(data) {
+    if (!data) return new Chemical(`chem_${chemicalCounter++}`);
+    if (typeof data === "string") return Chemical.fromNotation(data);
+    if (!Array.isArray(data.nodes)) {
+      return Chemical.fromNotation(data.notation);
+    }
+
+    const chem = new Chemical(data.id || `chem_${chemicalCounter++}`);
+    chem.name = data.name;
+    chem.position = data.position ? { ...data.position } : { x: 0, y: 0, z: 0 };
+    chem.nodes = data.nodes.map((node, index) => ({
+      atomId: node.atomId ?? atomCounter++,
+      type: node.type ?? 0,
+      id: index,
+      charge: node.charge || 0,
+      x: node.x || 0,
+      y: node.y || 0,
+      z: node.z || 0,
+      chirality: node.chirality || 0,
+    }));
+
+    const edges = Array.isArray(data.edges) ? data.edges : [];
+    chem.edges = edges
+      .map((edge) => {
+        if (Array.isArray(edge)) return [edge[0], edge[1], edge[2] || 0];
+        return [edge.a, edge.b, edge.type || 0];
+      })
+      .filter(([a, b]) => (
+        Number.isInteger(a) &&
+        Number.isInteger(b) &&
+        a >= 0 &&
+        b >= 0 &&
+        a < chem.nodes.length &&
+        b < chem.nodes.length &&
+        a !== b
+      ));
+
+    chem.initTopology();
+    return chem;
+  }
+
   _getChirality(nodeIdx) {
     const node = this.nodes[nodeIdx];
     const neighbors = Array.from(this.topology[nodeIdx]?.adj || []);
@@ -1749,6 +1830,25 @@ export class Chemical {
         charge: n.charge || 0,
       })),
       edges: this.edges.map((e) => ({ a: e[0], b: e[1], type: e[2] })),
+    };
+  }
+  serialize() {
+    return {
+      id: this.id,
+      name: this.name,
+      notation: this.generateRationalNotation(2),
+      position: { ...this.position },
+      nodes: this.nodes.map((n) => ({
+        atomId: n.atomId,
+        id: n.id,
+        type: n.type,
+        charge: n.charge || 0,
+        x: n.x || 0,
+        y: n.y || 0,
+        z: n.z || 0,
+        chirality: n.chirality || 0,
+      })),
+      edges: this.edges.map((e) => ({ a: e[0], b: e[1], type: e[2] || 0 })),
     };
   }
   setPosition(pos) {

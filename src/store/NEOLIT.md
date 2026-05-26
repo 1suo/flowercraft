@@ -23,7 +23,7 @@ This directory contains the Pinia stores that manage the application's global st
 - **Actions:**
   - `createFlower(genotype)`: Instantiates a new simulation.
   - `generateGenotype(genes)`: Factory for Genotype objects.
-  - `deployActiveDna(tonConnectUI)`: **Blockchain Transaction**. Serializes the active genotype and sends a transaction to the TON network to mint it as a digital asset.
+  - `deployActiveDna(tonConnectUI)`: **Blockchain Transaction**. Verifies wallet readiness, serializes the active genotype, and sends a transaction to the TON network to mint it as a digital asset.
 - **Dependencies:**
   - `src/flower/`: Imports `Flower`, `Genotype`.
   - `@ton/ton`: TON SDK for blockchain interactions.
@@ -41,6 +41,7 @@ The store acts as the factory for the simulation. The UI requests a new flower v
 ### Blockchain Integration
 1. **Serialization:** `activeGenotype.toHexString()` converts the DNA to a format suitable for on-chain storage.
 2. **Transaction:** `deployActiveDna` constructs a payload for the specific smart contract (`kQCWM...`) and delegates the signing/sending to `tonConnectUI` (passed from the view layer).
+3. **Error Handling:** Market views surface contract read/write failures in the UI instead of relying only on console logs.
 
 ## Conventions
 - **Framework:** Pinia (Vue 3).

@@ -21,14 +21,15 @@ Provides server-side logic for Telegram bot integration, secure user data synchr
 - **Endpoint:** `POST /api/sync`
 - **Auth:** Requires `Authorization` header with raw Telegram `initData`.
 - **Logic:** 
-  - Verifies Telegram data hash.
+  - Verifies Telegram data hash and `auth_date` freshness.
   - Creates or updates user profile in Firestore.
-  - Handles referral tracking via `start_param`.
-  - Merges client-side stats (level, dnaPoints) with server-side records.
+  - Handles referral tracking via `start_param` with a Firestore transaction for referrer counts.
+  - Merges bounded, monotonic client-side stats (`level`, `dnaPoints`) with server-side records.
 
 ### 3. Leaderboard API (`api/leaderboard.ts`)
 - **Endpoint:** `GET /api/leaderboard`
 - **Logic:** Fetches top 50 users from Firestore ordered by `dnaPoints`.
+  - Response fields are sanitized before returning to clients.
 
 ## Shared Utilities (`api/_utils/`)
 - **`auth.ts`**: Crypto-based verification of Telegram `initData`.

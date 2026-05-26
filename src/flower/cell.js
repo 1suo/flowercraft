@@ -3,6 +3,11 @@ import { Chemical, ChemicalRegistry } from "./chemical.js";
 
 const MAX_CHEMICALS_BASE = 8; // Maximum chemicals per cell
 
+function clampByte(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(255, Math.round(value)));
+}
+
 export class Cell {
   constructor(
     id,
@@ -105,13 +110,13 @@ export class Cell {
       const permeabilityRaw = (avgFluidity / 255) * (1.5 - avgStability / 255);
       const permeability = Math.max(0, Math.min(1, permeabilityRaw)) * 255;
 
-      d |= BigInt(Math.round(Math.min(255, stiffnessPeak)));     // Byte 0: Cell Stiffness
-      d |= BigInt(Math.round(avgFluidity)) << 8n;                // Byte 1: Cell Fluidity
-      d |= BigInt(Math.round(avgReactivity)) << 16n;             // Byte 2: Cell Reactivity
-      d |= BigInt(Math.round(Math.min(255, energyPool))) << 24n; // Byte 3: Cell Energy
-      d |= BigInt(Math.round(avgSignal)) << 32n;                 // Byte 4: Cell Signal
-      d |= BigInt(Math.round(permeability)) << 40n;              // Byte 5: Cell Permeability
-      d |= BigInt(Math.round(avgStability)) << 48n;              // Byte 6: Cell Stability
+      d |= BigInt(clampByte(stiffnessPeak));      // Byte 0: Cell Stiffness
+      d |= BigInt(clampByte(avgFluidity)) << 8n;  // Byte 1: Cell Fluidity
+      d |= BigInt(clampByte(avgReactivity)) << 16n; // Byte 2: Cell Reactivity
+      d |= BigInt(clampByte(energyPool)) << 24n;  // Byte 3: Cell Energy
+      d |= BigInt(clampByte(avgSignal)) << 32n;   // Byte 4: Cell Signal
+      d |= BigInt(clampByte(permeability)) << 40n; // Byte 5: Cell Permeability
+      d |= BigInt(clampByte(avgStability)) << 48n; // Byte 6: Cell Stability
     } else {
       // Default state for empty "ghost" cells:
       // High permeability (ready to absorb), low stability, zero stiffness.
@@ -183,7 +188,8 @@ export class Cell {
       .filter(([id, item]) => item.amount >= 1)
       .map(([id, item]) => ({
         id,
-        notation: item.chemical.generateRationalNotation(0),
+        molecule: item.chemical.serialize(),
+        notation: item.chemical.generateRationalNotation(2),
         amount: Math.floor(item.amount),
         descriptor: BigInt.asUintN(64, item.chemical.getDescriptor()).toString(16)
       }));
@@ -327,8 +333,16 @@ export class Cell {
       .sort((a, b) => b[1].amount - a[1].amount);
     if (sorted.length === 0) return;
 
-    if (action === "bond" && sorted.length >= 2) {
+    if ((action === "bond" || action === "react") && sorted.length >= 2) {
        this.reactInternal();
+    } else if (action === "synthesize") {
+       const amount = Math.max(1, Math.floor(this.getDescriptorByte(3) / 64));
+       const chem = new Chemical(`synth_${this.id}_${this.metrics.age}_${Date.now()}`);
+       chem.generateRandom(2 + (this.getDescriptorByte(2) % 4));
+       const reg = ChemicalRegistry.register(chem);
+       const existing = this.chemicalContext.get(reg.id);
+       if (existing) existing.amount += amount;
+       else this.chemicalContext.set(reg.id, { chemical: reg, amount });
     } else if (action === "break") {
        const item = sorted[0][1];
        if (item.chemical.edges.length > 0) {
@@ -366,14 +380,33 @@ export class Cell {
     
     // Split chemicals equally among parent and all siblings (including parent)
     const denominator = Math.max(2, totalEntities);
+    if (!this._divisionSession || this._divisionSession.denominator !== denominator || this._divisionSession.created >= denominator - 1) {
+      this._divisionSession = {
+        denominator,
+        created: 0,
+        originals: new Map(
+          Array.from(this.chemicalContext.entries()).map(([id, item]) => [id, {
+            chemical: item.chemical,
+            amount: item.amount
+          }])
+        )
+      };
+    }
     
-    for (const [id, item] of this.chemicalContext.entries()) {
-      const share = item.amount / denominator;
+    for (const [id, original] of this._divisionSession.originals.entries()) {
+      const share = original.amount / denominator;
       if (share > 0.01) {
-        item.amount -= share;
-        const reg = ChemicalRegistry.register(item.chemical);
+        const parentItem = this.chemicalContext.get(id);
+        if (parentItem) {
+          parentItem.amount = share * (denominator - this._divisionSession.created - 1);
+        }
+        const reg = ChemicalRegistry.register(original.chemical);
         daughter.chemicalContext.set(reg.id, { chemical: reg, amount: share });
       }
+    }
+    this._divisionSession.created++;
+    if (this._divisionSession.created >= denominator - 1) {
+      this._divisionSession = null;
     }
 
     daughter.updateDescriptor();
@@ -427,7 +460,8 @@ export class Cell {
       chemicalContext: Array.from(this.chemicalContext.entries()).map(([id, item]) => [
         id,
         {
-          notation: item.chemical.generateRationalNotation(0),
+          molecule: item.chemical.serialize(),
+          notation: item.chemical.generateRationalNotation(2),
           amount: item.amount,
           descriptor: BigInt.asUintN(64, item.chemical.getDescriptor()).toString(16)
         }

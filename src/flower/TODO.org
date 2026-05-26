@@ -41,6 +41,12 @@
     Capacity done. WebGPU isn't applicable here.
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
+*** Agent Notes
+    [2026-05-26] Stabilized core graph, chemistry transport, and physics continuity.
+    Files changed: hypergraph.js, genevm.js, chemical.js, cell.js, flower.js consumers via bioWorker.js, physicsGPU_octree.js, simworker.js, FlowerRenderer.vue
+    Docs updated: NEOLIT.md (SYSTEM), src/flower/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md
+    Notes: Physics graph output now excludes self-links/duplicate reverse links; procedural graph rules use encoded match checks; molecule graph serialization is used for hot UI/worker transport; descriptor bytes are clamped; daughter chemical splitting is equal; GPU physics performs one readback per tick, avoids same-pass velocity feedback in link solving, uses calmer shared constants, and cleans up buffers.
+
 ** WAITING Explore ability to create seeds in flower. 
    Need to inspect flower lifecycle to see if seeds can be generated during growth. It needs to be distinctive from existing mesh, probably little spheres at cell centers.
    Need to understand how cell comes to have a seed. Options come to mind:

@@ -16,10 +16,10 @@ export class GeneVM {
 
     this.getMatch = () =>
       [
-        Math.floor(this.reg.R * 10) % 5, // 0-4 from R
-        Math.floor(this.reg.R * 100) % 5, // 0-4 from R
-        this.reg.X % 5, // 0-4 from X
-        Math.floor(this.reg.X / 2) % 5, // 0-4 (e.g., 0-1→0, 2-3→1, 4-5→2, 6-7→3, 8-10→4)
+        0,
+        Math.max(2, Math.floor(this.reg.R * 100) % 5), // 2-4 upper neighbor bound from R
+        0,
+        Math.max(2, Math.floor(Math.abs(this.reg.X)) % 5), // 2-4 upper open-edge bound from X
       ].join("");
 
     this.getAction = () =>
@@ -141,7 +141,7 @@ export class GeneVM {
           type: "applyProceduralRule",
           args: {
             id: this.cell.id,
-            match: "0909",
+            match: this.getMatch(),
             action: this.getAction(),
           },
         });

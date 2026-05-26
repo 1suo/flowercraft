@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:core": "node scripts/core-invariants.mjs"
   },
   "dependencies": {
     "@tailwindcss/forms": "^0.5.10",

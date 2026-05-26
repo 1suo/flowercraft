@@ -10,6 +10,7 @@ The Lab module is the central hub of the application where the user interacts wi
 
 ### 2. Simulation Control & Monitoring
 - **`LabPanel.vue`:** A compact, tabbed overlay for real-time simulation control (Growth, GPU stats) and environmental management (Chemical injection). Integrated directly into `FlowerRenderer`.
+  - Saved library molecules are injected through serialized molecule graph data, not notation-only reconstruction.
 
 ### 3. Statistics
 - **`LabStats.vue` / `StatsGrid.vue`:** Displays aggregate data about the lab environment.
@@ -27,6 +28,7 @@ The Lab module is the central hub of the application where the user interacts wi
   - **Gene VM Trace**: Live step-through of the cell's active gene logic.
   - **Chemistry**: List of internal compounds with integer amounts.
   - **Growth History**: Expandable historical snapshots allowing users to view past states.
+  - Rehydrates chemistry from serialized molecule graph snapshots when available.
 
 ### 5. Chemical Visualization
 - **`Chemical3DPreview.vue`:** Centralized 3D molecular visualization component using Three.js with physics simulation.

@@ -6,12 +6,36 @@ export class PhysicsGPUOctree {
     this.device = device;
     this.nodeCount = 0;
     this.edgeCount = 0;
-    this.alpha = 1.0;
+    this.alpha = PHYSICS_CONFIG.initialAlpha;
     this.alphaDecay = PHYSICS_CONFIG.alphaDecay;
     this.tickCount = 0;
     this.generation = 0;
     this.chargeStrength = PHYSICS_CONFIG.chargeStrength;
     this.setupPipelines();
+  }
+
+  destroyBuffers() {
+    const buffers = [
+      this.positionBuffer,
+      this.fixedPositionBuffer,
+      this.velocityBuffer,
+      this.physicalPropsBuffer,
+      this.halfLinkBuffer,
+      this.nodeLinkOffsetBuffer,
+      this.nodeLinkCountBuffer,
+      this.paramsBuffer,
+      this.stagingBuffer,
+      this.stagingVelBuffer,
+      this.octreeBuffer,
+    ];
+    for (const buffer of buffers) {
+      try { buffer?.destroy?.(); } catch (e) {}
+    }
+    this.bindGroup = null;
+  }
+
+  dispose() {
+    this.destroyBuffers();
   }
 
   setupPipelines() {
@@ -30,7 +54,7 @@ export class PhysicsGPUOctree {
         gravityBase: f32,
         gravityMassInfluence: f32,
         chargeInertiaFactor: f32,
-        pad1: u32,
+        maxVelocity: f32,
         pad2: u32,
         pad3: u32,
       }
@@ -142,7 +166,6 @@ export class PhysicsGPUOctree {
         if (i >= params.nodeCount) { return; }
         
         let pos = positions[i].xyz;
-        let vel = velocities[i].xyz;
         var force = vec3f(0.0);
         
         let start = nodeLinkOffsets[i];
@@ -154,9 +177,7 @@ export class PhysicsGPUOctree {
           let weight = link.y;
           
           let otherPos = positions[j].xyz;
-          let otherVel = velocities[j].xyz;
-          
-          var delta = (otherPos + otherVel) - (pos + vel);
+          var delta = otherPos - pos;
           var dist = length(delta);
           if (dist < 0.001) {
             delta.x += 0.001;
@@ -199,7 +220,7 @@ export class PhysicsGPUOctree {
           vel *= (params.velocityDecay * (1.0 - stiffness));
           
           // Clamp velocity to prevent explosion
-          let maxVel = 50.0; 
+          let maxVel = params.maxVelocity;
           let vMag = length(vel);
           if (vMag > maxVel) {
             vel = vel * (maxVel / vMag);
@@ -253,18 +274,33 @@ export class PhysicsGPUOctree {
   }
 
   init(nodes, links) {
+    this.destroyBuffers();
     this.generation++;
     this.nodeCount = nodes.length;
-    this.edgeCount = links.length;
     this.nodes = nodes.map((n, i) => ({...n, index: i}));
+    const seenLinks = new Set();
+    const validLinks = links.filter((link) => {
+      const source = link.source;
+      const target = link.target;
+      if (!Number.isInteger(source) || !Number.isInteger(target)) return false;
+      if (source < 0 || target < 0 || source >= this.nodeCount || target >= this.nodeCount) return false;
+      if (source === target) return false;
+      const a = Math.min(source, target);
+      const b = Math.max(source, target);
+      const key = `${a}-${b}`;
+      if (seenLinks.has(key)) return false;
+      seenLinks.add(key);
+      return true;
+    });
+    this.edgeCount = validLinks.length;
 
     const count = new Array(this.nodeCount).fill(0);
-    links.forEach(link => {
+    validLinks.forEach(link => {
       count[link.source]++;
       count[link.target]++;
     });
 
-    this.linkBias = links.map(link => 
+    this.linkBias = validLinks.map(link =>
       count[link.source] / (count[link.source] + count[link.target])
     );
 
@@ -274,16 +310,16 @@ export class PhysicsGPUOctree {
     const fixedPositions = new Float32Array(nodes.length * 4);
     
     for (let i = 0; i < nodes.length; i++) {
-      positions[i * 4] = nodes[i].x || 0;
-      positions[i * 4 + 1] = nodes[i].y || 0;
-      positions[i * 4 + 2] = nodes[i].z || 0;
+      positions[i * 4] = nodes[i].x ?? 0;
+      positions[i * 4 + 1] = nodes[i].y ?? 0;
+      positions[i * 4 + 2] = nodes[i].z ?? 0;
       positions[i * 4 + 3] = 0;
       
       // Check if node has fixed position
       const hasFixed = nodes[i].fx !== undefined && nodes[i].fx !== null;
-      fixedPositions[i * 4] = hasFixed ? nodes[i].fx : 0;
-      fixedPositions[i * 4 + 1] = hasFixed ? nodes[i].fy : 0;
-      fixedPositions[i * 4 + 2] = hasFixed ? nodes[i].fz : 0;
+      fixedPositions[i * 4] = hasFixed ? (nodes[i].fx ?? 0) : 0;
+      fixedPositions[i * 4 + 1] = hasFixed ? (nodes[i].fy ?? 0) : 0;
+      fixedPositions[i * 4 + 2] = hasFixed ? (nodes[i].fz ?? 0) : 0;
       fixedPositions[i * 4 + 3] = hasFixed ? 1.0 : 0.0; // w=1 means fixed
     }
 
@@ -305,9 +341,9 @@ export class PhysicsGPUOctree {
 
     const velocities = new Float32Array(nodes.length * 4);
     for (let i = 0; i < nodes.length; i++) {
-      velocities[i * 4] = nodes[i].vx || 0;
-      velocities[i * 4 + 1] = nodes[i].vy || 0;
-      velocities[i * 4 + 2] = nodes[i].vz || 0;
+      velocities[i * 4] = nodes[i].vx ?? 0;
+      velocities[i * 4 + 1] = nodes[i].vy ?? 0;
+      velocities[i * 4 + 2] = nodes[i].vz ?? 0;
       velocities[i * 4 + 3] = 0;
     }
 
@@ -321,8 +357,8 @@ export class PhysicsGPUOctree {
 
     const physicalProps = new Float32Array(nodes.length * 2);
     for (let i = 0; i < nodes.length; i++) {
-      physicalProps[i * 2] = nodes[i].mass || 1.0;
-      physicalProps[i * 2 + 1] = nodes[i].stiffness || 0.0;
+      physicalProps[i * 2] = nodes[i].mass ?? 1.0;
+      physicalProps[i * 2 + 1] = nodes[i].stiffness ?? 0.0;
     }
 
     this.physicalPropsBuffer = this.device.createBuffer({
@@ -345,7 +381,7 @@ export class PhysicsGPUOctree {
     const hlF32 = new Float32Array(halfLinks);
     
     const currentCounts = new Uint32Array(this.nodeCount);
-    links.forEach((link, i) => {
+    validLinks.forEach((link, i) => {
       const bias = this.linkBias[i];
       
       // Source
@@ -408,7 +444,7 @@ export class PhysicsGPUOctree {
     paramsF32[10] = PHYSICS_CONFIG.gravityBase;
     paramsF32[11] = PHYSICS_CONFIG.gravityMassInfluence;
     paramsF32[12] = PHYSICS_CONFIG.chargeInertiaFactor;
-    paramsU32[13] = 0;   // pad1
+    paramsF32[13] = PHYSICS_CONFIG.maxVelocity;
     paramsU32[14] = 0;   // pad2
     paramsU32[15] = 0;   // pad3
 
@@ -574,6 +610,7 @@ export class PhysicsGPUOctree {
       u32View[offset + 23] = 0; // pad3
     }
     
+    try { this.octreeBuffer?.destroy?.(); } catch (e) {}
     this.octreeBuffer = this.device.createBuffer({
       size: Math.max(octreeData.byteLength, 16),
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
@@ -616,7 +653,7 @@ export class PhysicsGPUOctree {
       const linksPass = commandEncoder.beginComputePass();
       linksPass.setPipeline(this.applyLinksPipeline);
       linksPass.setBindGroup(0, this.bindGroup);
-      linksPass.dispatchWorkgroups(Math.ceil(this.edgeCount / 64));
+      linksPass.dispatchWorkgroups(Math.ceil(this.nodeCount / 64));
       linksPass.end();
 
       const chargePass = commandEncoder.beginComputePass();
@@ -641,7 +678,7 @@ export class PhysicsGPUOctree {
     
     // Check if read was aborted due to generation change
     if (state.positions.length === 0 && this.nodeCount > 0) {
-      return; 
+      return state;
     }
 
     for (let i = 0; i < this.nodeCount; i++) {
@@ -656,6 +693,7 @@ export class PhysicsGPUOctree {
     }
     this.rebuildOctree();
     this.createBindGroup();
+    return state;
   }
 
   async readState() {

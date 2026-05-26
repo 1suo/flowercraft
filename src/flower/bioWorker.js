@@ -60,6 +60,9 @@ self.onmessage = async (event) => {
         // Specific chemical (must find it first in registry or external)
         const chem = ChemicalRegistry.get(data.chemId) || (flower.externalChemicals.get(data.chemId)?.chemical);
         if (chem) injectTo(chem, amount);
+      } else if (data.molecule) {
+        const chem = Chemical.fromSerialized(data.molecule);
+        if (chem) injectTo(chem, amount);
       } else if (data.notation) {
         // Injection by notation
         const chem = Chemical.fromNotation(data.notation);
@@ -91,7 +94,7 @@ self.onmessage = async (event) => {
       // Inject molecules from saved context
       if (data.molecules && data.molecules.length > 0) {
         data.molecules.forEach(molData => {
-          const chem = Chemical.fromNotation(molData.notation);
+          const chem = Chemical.fromSerialized(molData.molecule || molData);
           if (chem) {
             const registered = ChemicalRegistry.register(chem);
             const amt = molData.amount || 1.0;
@@ -119,6 +122,20 @@ self.onmessage = async (event) => {
   }
 };
 
+function serializeChemicalItem(id, item) {
+  const molecule = item.chemical.serialize();
+  return [
+    id,
+    {
+      molecule,
+      notation: molecule.notation,
+      amount: item.amount,
+      id: id,
+      name: item.chemical.name
+    }
+  ];
+}
+
 function sendUpdate() {
   if (!flower) return;
 
@@ -136,28 +153,13 @@ function sendUpdate() {
     };
   });
 
-  const externalChems = Array.from(flower.externalChemicals.entries()).map(([id, item]) => [
-    id,
-    {
-      notation: item.chemical.generateRationalNotation(0),
-      amount: item.amount,
-      chemical: item.chemical, 
-      id: id,
-      name: item.chemical.name
-    }
-  ]);
+  const externalChems = Array.from(flower.externalChemicals.entries())
+    .map(([id, item]) => serializeChemicalItem(id, item));
 
   const rootCell = flower.cells[0];
-  const rootChems = rootCell ? Array.from(rootCell.chemicalContext.entries()).map(([id, item]) => [
-    id,
-    {
-      notation: item.chemical.generateRationalNotation(0),
-      amount: item.amount,
-      chemical: item.chemical,
-      id: id,
-      name: item.chemical.name
-    }
-  ]) : [];
+  const rootChems = rootCell
+    ? Array.from(rootCell.chemicalContext.entries()).map(([id, item]) => serializeChemicalItem(id, item))
+    : [];
 
   const maxGeneIdx = flower.cells.reduce((max, c) => Math.max(max, c.activeGeneIndex), 0);
 

@@ -26,6 +26,12 @@
     - [x] TODO: Connect frontend (store/index.js) to new API endpoints
     - [x] TODO: Replace hardcoded referral code with dynamic one from backend
 
+**** Agent Notes
+     [2026-05-26] Hardened Telegram sync and marketplace error surfaces.
+     Files changed: api/_utils/auth.ts, api/sync.ts, api/leaderboard.ts, src/store/flowerStore.js, src/components/MarketTab.vue, src/components/market/DnaMarketSection.vue
+     Docs updated: api/NEOLIT.md, src/store/NEOLIT.md
+     Notes: Added auth_date freshness validation, timing-safe hash comparison, bounded stat merges, transactional referral increments, sanitized leaderboard output, and wallet/contract readiness handling.
+
 *** Deployment & Configuration
     - [ ] TODO: Add Environment Variables to Vercel:
       * `BOT_TOKEN`: Telegram bot token from @BotFather
