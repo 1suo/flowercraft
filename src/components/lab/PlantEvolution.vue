@@ -1,23 +1,47 @@
 <template>
   <div class="w-full bg-transparent h-full relative rounded-organic overflow-hidden">
-    <figure class="absolute inset-0 z-0">
-      <FlowerRenderer 
-        ref="rendererRef"
+    <figure
+      class="renderer-layer"
+      :class="!draftFlower || showComparison ? 'renderer-layer-active' : 'renderer-layer-inactive'"
+    >
+      <FlowerRenderer
+        ref="baseRendererRef"
         :key="flower?.id ?? 'empty'"
-        v-if="flower" 
-        :flower="flower" 
-        :bg="'#000000'" 
-        :transparent="true" 
+        v-if="flower"
+        :flower="flower"
+        :bg="'#000000'"
+        :transparent="true"
+        :showControls="!draftFlower"
+        :auto-grow-to-age="autoGrowToAge"
+        :mutation-mode="false"
+        :genome-length="genomeLength"
+        :publish-status="!draftFlower || showComparison"
+        @cell-selected="handleBaseCellSelected"
+        @cell-data="handleCellData"
+      />
+    </figure>
+
+    <figure
+      v-if="draftFlower"
+      class="renderer-layer"
+      :class="showComparison ? 'renderer-layer-inactive' : 'renderer-layer-active'"
+    >
+      <FlowerRenderer
+        ref="draftRendererRef"
+        :key="draftFlower.id"
+        :flower="draftFlower"
+        :bg="'#000000'"
+        :transparent="true"
         :showControls="true"
         :auto-grow-to-age="autoGrowToAge"
         :mutation-mode="mutationMode"
         :mutation-params="mutationParams"
         :genome-length="genomeLength"
-        @cell-selected="handleCellSelected"
+        :publish-status="!showComparison"
+        @cell-selected="handleDraftCellSelected"
         @cell-data="handleCellData"
       />
     </figure>
-    <!-- You can add navigation arrows and overlay here if needed -->
   </div>
 </template>
 
@@ -28,18 +52,25 @@ import { Flower } from '../../flower/flower';
 
 const props = defineProps({
   flower: Flower,
+  draftFlower: { type: Object, default: null },
   autoGrowToAge: { type: Number, default: null },
   mutationMode: { type: Boolean, default: false },
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
+  showComparison: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(['cell-selected', 'renderer-ready', 'cell-data']);
 
-const rendererRef = ref(null);
+const baseRendererRef = ref(null);
+const draftRendererRef = ref(null);
 
-const handleCellSelected = (cell) => {
-  emit('cell-selected', cell, rendererRef.value);
+const handleBaseCellSelected = (cell) => {
+  emit('cell-selected', cell, baseRendererRef.value);
+};
+
+const handleDraftCellSelected = (cell) => {
+  emit('cell-selected', cell, draftRendererRef.value);
 };
 
 const handleCellData = (cellData) => {
@@ -48,6 +79,18 @@ const handleCellData = (cellData) => {
 </script>
 
 <style scoped>
+.renderer-layer {
+  @apply absolute inset-0 z-0 transition-opacity duration-100;
+}
+
+.renderer-layer-active {
+  @apply opacity-100 pointer-events-auto;
+}
+
+.renderer-layer-inactive {
+  @apply opacity-0 pointer-events-none;
+}
+
 .plant-evolution {
   @apply relative rounded-lg overflow-hidden flex-1;
   background: linear-gradient(90deg, #0f0f0f 100%, #0a0a0a 0%);

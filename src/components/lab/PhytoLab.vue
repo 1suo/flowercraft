@@ -8,11 +8,13 @@
       <!-- Plant Evolution Display: Takes all remaining space -->
       <div class="flex-1 relative min-h-0">
         <PlantEvolution
-          :flower="visibleFlower"
+          :flower="parentFlower"
+          :draft-flower="draftFlower"
           :auto-grow-to-age="displayedAutoGrowAge"
           :mutation-mode="hasDraft"
           :mutation-params="draftMutationParams"
           :genome-length="genomeLength"
+          :show-comparison="isComparingDraft"
           @cell-selected="handleCellSelected"
           @cell-data="handleCellData"
         />
@@ -88,11 +90,6 @@ const minting = ref(false);
 const hasDraft = computed(() => !!draftFlower.value);
 const displayedAutoGrowAge = computed(() => flowerStore.mutationAutoGrowAge);
 const draftMutationParams = computed(() => draftFlower.value?.mutationParams || null);
-const visibleFlower = computed(() => (
-  isComparingDraft.value && draftFlower.value && parentFlower.value
-    ? parentFlower.value
-    : displayedFlower.value
-));
 
 const parentFlower = computed(() => {
   if (lineage.value.length > 0) {

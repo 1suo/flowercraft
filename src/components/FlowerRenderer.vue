@@ -65,6 +65,10 @@ const props = defineProps({
     type: Number,
     default: 0,
   },
+  publishStatus: {
+    type: Boolean,
+    default: true,
+  },
 });
 
 const emit = defineEmits(["select", "cell-selected", "cell-data"]);
@@ -684,12 +688,14 @@ function handleResize() {
 onUnmounted(() => {
   stopped.value = true;
   gpuLoopGeneration++;
-  uiStore.updateSimulationStatus({
-    backend: 'Idle',
-    stopped: true,
-    tickCount: 0,
-    alpha: '0.000',
-  });
+  if (props.publishStatus) {
+    uiStore.updateSimulationStatus({
+      backend: 'Idle',
+      stopped: true,
+      tickCount: 0,
+      alpha: '0.000',
+    });
+  }
   rendererContainer.value?.removeEventListener('click', onMouseClick);
   window.removeEventListener('resize', handleResize);
   if (gpuRafId !== null) {
@@ -739,8 +745,10 @@ watch(
 );
 
 watch(
-  gpuStatus,
-  (status) => uiStore.updateSimulationStatus(status),
+  [gpuStatus, () => props.publishStatus],
+  ([status, publishStatus]) => {
+    if (publishStatus) uiStore.updateSimulationStatus(status);
+  },
   { immediate: true }
 );
 

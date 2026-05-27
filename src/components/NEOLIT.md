@@ -27,7 +27,7 @@ Reusable, stateless UI components implementing the design system.
   - Integrates `LabPanel` for simulation control and statistics.
   - Runs the physics relaxation loop on WebGPU (`PhysicsGPUOctree`) with a d3-force-3d worker fallback.
   - Preserves node positions/velocities across growth updates and seeds new nodes near connected preserved neighbors.
-  - Publishes physics status to `uiStore` so the global status line reflects the active renderer.
+  - Publishes physics status to `uiStore` only when `publishStatus` is enabled so hidden compare renderers can relax without overwriting the active status line.
   - Owns renderer/physics animation-frame lifecycle and resize handling.
 - `GenotypeExplorer.vue`: Visualizer for the genetic code.
 - `ChemicalRenderer.vue`: Interactive chemical designer and reaction simulator with context stats display (Mols, Mass, Stab).

@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-27] Precompute parent and draft renderers for instant compare
+    Files changed: src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue, src/components/FlowerRenderer.vue
+    Docs updated: src/components/lab/NEOLIT.md, src/components/NEOLIT.md
+    Notes: Draft comparison now keeps committed parent and draft renderers mounted in parallel; only the active visible renderer publishes status, and hold-to-compare flips pre-relaxed layers by opacity instead of remounting/regrowing.
+    Status: WAITING
+
     [2026-05-27] Added configurable mutation ranges, top status, grow loading, and compare hold
     Files changed: src/flower/genotype.js, src/store/flowerStore.js, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, src/components/lab/ActionButtons.vue, src/components/lab/PlantEvolution.vue, src/components/FlowerRenderer.vue, src/components/ui/ToastHost.vue, src/App.vue, scripts/core-invariants.mjs
     Docs updated: NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/store/NEOLIT.md, src/flower/NEOLIT.md

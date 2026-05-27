@@ -25,12 +25,12 @@ The Lab module is the central hub of the application where the user interacts wi
 - **`DiscoveredChemicals.vue`:** Shows the list of unique chemicals produced by the current plant.
 
 ### 4. Evolution & Control
-- **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer.
+- **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer. During draft comparison it keeps committed parent and draft renderers mounted in parallel so both meshes can pre-grow/pre-relax and flip instantly by opacity.
 - **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with touch-sized generation restore controls.
 - **`ActionButtons.vue`:** Contextual actions for the user.
   - Normal state: Mutate, Mint, DNA, Random.
   - Draft state: Keep, Compare (hold), Again, Discard.
-  - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, supports hold-to-compare against the committed parent, and lineage flower worker initialization auto-grows to the configured step count.
+  - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, supports hold-to-compare against the pre-relaxed committed parent, and lineage flower worker initialization auto-grows to the configured step count.
   - Random lineage reset is immediate, and mint/reset/mutation feedback uses the global status line.
 - **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a Step-by-Step VM execution tracer.
 - **`CellViewer.vue`:** An interactive inspector for individual cells. Uses accordions to organize data:
