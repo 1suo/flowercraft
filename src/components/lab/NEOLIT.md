@@ -11,6 +11,7 @@ The Lab module is the central hub of the application where the user interacts wi
 ### 2. Simulation Control & Monitoring
 - **`LabPanel.vue`:** A compact overlay for real-time simulation control and environmental chemistry. Integrated directly into `FlowerRenderer`.
   - Default view exposes user-facing status only: cells, age, expression, shared growth step count, a manual grow button, and a folded chemistry drawer.
+  - The top lab overlay uses a fixed-height no-wrap grid so grow/loading text and mode changes do not resize or push controls onto a second line.
   - Advanced physics readouts (backend, alpha, tick, play/halt, re-relax) are hidden behind the settings toggle.
   - Chemical context mode is controlled through Auto / Endless / Manual settings and sent to the simulation worker.
   - Default generated environment source amount and molecule count are adjustable from the chemistry drawer.

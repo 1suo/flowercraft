@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-27] Stabilized lab top-panel layout
+    Files changed: src/components/lab/LabPanel.vue
+    Docs updated: src/components/lab/NEOLIT.md
+    Notes: The lab overlay no longer uses flex-wrap for the top control row; it now has fixed grid tracks and fixed grow-button width so loading text, mode changes, and viewport width do not make it jump between one and two lines.
+    Status: WAITING
+
     [2026-05-27] Raised hard hypergraph vertex ceiling past old 5K cap
     Files changed: src/config.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md

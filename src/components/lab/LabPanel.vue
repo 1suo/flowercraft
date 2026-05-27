@@ -473,28 +473,31 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 <style scoped>
 .lab-status-bar {
-  @apply absolute top-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-lg px-3 py-2 border border-glass-border backdrop-blur-glass shadow-glass flex flex-wrap items-center gap-3 text-[10px] z-[60];
+  @apply absolute top-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-lg px-3 py-2 border border-glass-border backdrop-blur-glass shadow-glass grid items-center gap-2 text-[10px] z-[60] overflow-hidden;
+  grid-template-columns: 3.2rem 3.2rem 5.5rem minmax(6rem, 1fr) 10rem 2.25rem;
+  min-height: 3.25rem;
+  max-height: 3.25rem;
 }
 
 .stat-block {
-  @apply flex flex-col min-w-10;
+  @apply flex min-w-0 flex-col overflow-hidden;
 }
 
 .stat-block span,
 .expression-block span {
-  @apply text-[8px] text-gray-500 uppercase;
+  @apply truncate text-[8px] text-gray-500 uppercase;
 }
 
 .stat-block strong {
-  @apply text-base font-normal text-primary-500 leading-none;
+  @apply truncate text-base font-normal text-primary-500 leading-none;
 }
 
 .mode-block strong {
-  @apply text-xs capitalize text-white;
+  @apply truncate text-xs capitalize text-white;
 }
 
 .expression-block {
-  @apply flex-1 min-w-0;
+  @apply min-w-0 overflow-hidden;
 }
 
 .expression-block strong {
@@ -502,7 +505,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 }
 
 .mutation-age-control {
-  @apply flex items-center gap-1 rounded-lg bg-black/30 border border-white/5 p-1;
+  @apply flex w-40 shrink-0 items-center gap-1 overflow-hidden rounded-lg bg-black/30 border border-white/5 p-1 whitespace-nowrap;
 }
 
 .mutation-age-control span {
@@ -514,7 +517,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 }
 
 .grow-button {
-  @apply inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-primary-500/30 bg-primary-500/10 px-2 text-[9px] uppercase text-primary-300 transition-colors hover:bg-primary-500 hover:text-dark-950 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  @apply inline-flex h-8 w-[4.75rem] shrink-0 items-center justify-center gap-1 rounded-md border border-primary-500/30 bg-primary-500/10 px-2 text-[9px] uppercase text-primary-300 transition-colors hover:bg-primary-500 hover:text-dark-950 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .grow-spinner {
@@ -522,7 +525,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 }
 
 .icon-button {
-  @apply w-9 h-9 rounded-lg border border-white/10 bg-white/5 text-gray-400 flex-center transition-colors hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  @apply w-9 h-9 shrink-0 rounded-lg border border-white/10 bg-white/5 text-gray-400 flex-center transition-colors hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .icon-button.active {
@@ -543,6 +546,53 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .debug-button {
   @apply inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/5 px-2.5 py-1.5 text-[9px] text-gray-300 transition-colors hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
+@media (max-width: 640px) {
+  .lab-status-bar {
+    grid-template-columns: 2.6rem 2.6rem minmax(4.2rem, 1fr) 8.25rem 2rem;
+    gap: 0.375rem;
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  .mode-block {
+    display: none;
+  }
+
+  .mutation-age-control {
+    width: 8.25rem;
+  }
+
+  .mutation-age-control span {
+    @apply sr-only;
+  }
+
+  .mutation-age-control input {
+    @apply h-7 w-14 px-1.5;
+  }
+
+  .grow-button {
+    @apply h-7 w-16 px-1 text-[8px];
+  }
+
+  .icon-button {
+    @apply h-8 w-8;
+  }
+}
+
+@media (max-width: 420px) {
+  .lab-status-bar {
+    grid-template-columns: 2.5rem 2.5rem minmax(7.5rem, 1fr) 2rem;
+  }
+
+  .expression-block {
+    display: none;
+  }
+
+  .mutation-age-control {
+    width: 100%;
+  }
 }
 
 .context-controls {
