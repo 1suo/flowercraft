@@ -7,7 +7,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 
 ### 1. Feature Modules
 - **Lab (`lab/`):** The primary gameplay view. Contains the flower simulation renderer, statistics, and evolution controls. (See `lab/NEOLIT.md`)
-  - **`LabPanel.vue`**: A compact interface for simulation parameters, status, mutation preview age, and environmental chemistry.
+  - **`LabPanel.vue`**: A compact interface for simulation parameters, status, mutation/grow steps, draft mutation parameters, and environmental chemistry.
 - **Chemistry (`chemistry/`):** Encyclopedia of discovered chemicals and periodic table views.
 - **Market (`market/`):** Marketplace for buying/selling DNA and items.
 - **Social (`social/`):** Leaderboards, tasks, and referral systems.

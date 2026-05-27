@@ -10,6 +10,8 @@
         <PlantEvolution
           :flower="displayedFlower"
           :auto-grow-to-age="displayedAutoGrowAge"
+          :mutation-mode="hasDraft"
+          :mutation-params="draftMutationParams"
           @cell-selected="handleCellSelected"
           @cell-data="handleCellData"
         />
@@ -81,6 +83,7 @@ const minting = ref(false);
 
 const hasDraft = computed(() => !!draftFlower.value);
 const displayedAutoGrowAge = computed(() => flowerStore.mutationAutoGrowAge);
+const draftMutationParams = computed(() => draftFlower.value?.mutationParams || null);
 
 const parentFlower = computed(() => {
   if (lineage.value.length > 0) {
@@ -102,6 +105,36 @@ const createNewFlower = (parentGeno) => {
   newFlower.genotype = newGeno;
   newFlower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;
   return newFlower;
+};
+
+const summarizeMutation = (parentGeno, childGeno) => {
+  let changedGenes = 0;
+  let changedBases = 0;
+  let totalBases = 0;
+
+  parentGeno.genes.forEach((parentGene, index) => {
+    const childSequence = childGeno.genes[index]?.sequence || '';
+    const parentSequence = parentGene.sequence || '';
+    let geneChanged = false;
+    const maxLength = Math.max(parentSequence.length, childSequence.length);
+    totalBases += maxLength;
+
+    for (let i = 0; i < maxLength; i++) {
+      if (parentSequence[i] !== childSequence[i]) {
+        changedBases += 1;
+        geneChanged = true;
+      }
+    }
+
+    if (geneChanged) changedGenes += 1;
+  });
+
+  return {
+    changedGenes,
+    totalGenes: parentGeno.genes.length,
+    changedBases,
+    totalBases,
+  };
 };
 
 onMounted(() => {
@@ -144,8 +177,21 @@ const handleKeepDraft = () => {
 
 const handleMutate = () => {
   if (!parentFlower.value) return;
-  const mutatedGeno = parentFlower.value.genotype.mutate(Math.random(), Math.random());
+  const parentGeneration = lineage.value[lineage.value.length - 1];
+  const geneRate = Math.random();
+  const opcodeRate = Math.random();
+  const mutatedGeno = parentFlower.value.genotype.mutate(geneRate, opcodeRate);
   const newFlower = flowerStore.createFlower(mutatedGeno);
+  const mutationSummary = summarizeMutation(parentFlower.value.genotype, mutatedGeno);
+  newFlower.mutationParams = {
+    geneRate,
+    opcodeRate,
+    previewAge: flowerStore.mutationAutoGrowAge,
+    parentGeneration: parentGeneration.generationNum,
+    childGeneration: parentGeneration.generationNum + 1,
+    dna: mutatedGeno.toHexString().slice(0, 12),
+    ...mutationSummary,
+  };
   draftFlower.value = newFlower;
   displayedFlower.value = newFlower;
   uiStore.addToast({ type: 'info', title: 'Draft mutation', message: `Previewing an unsaved mutation at age ${flowerStore.mutationAutoGrowAge}.` });

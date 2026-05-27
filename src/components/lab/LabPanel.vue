@@ -80,7 +80,15 @@
         class="flex items-center justify-between cursor-pointer group px-4 h-12 shrink-0"
         :class="!isChemistryFolded ? 'mb-3 border-b border-white/10 pb-3 px-1 h-auto' : ''"
       >
-        <div class="flex items-center space-x-4">
+        <div v-if="mutationMode" class="flex items-center space-x-3">
+          <div class="flex items-center gap-2 text-[10px] text-primary-300 uppercase">
+            <Sparkles :size="14" />
+            Mutation
+          </div>
+          <span v-if="mutationParams?.dna" class="hidden sm:inline text-[9px] text-gray-500 font-mono">{{ mutationParams.dna }}</span>
+        </div>
+
+        <div v-else class="flex items-center space-x-4">
           <div class="flex items-center bg-black/40 rounded-full border border-white/10 p-0.5 shadow-inner" @click.stop>
             <button v-for="t in ['env', 'root']" :key="t" @click="$emit('update:target', t)" class="target-button" :class="target === t ? 'bg-primary-500 text-dark-950 shadow-lg shadow-primary-500/20' : 'text-gray-500 hover:text-gray-300'">
               {{ t === 'env' ? 'Environment' : 'Root' }}
@@ -104,7 +112,7 @@
         </div>
         
         <div class="flex items-center space-x-3">
-          <div class="flex items-center space-x-1.5 bg-black/20 px-2 py-1 rounded-xl border border-white/5 shadow-inner" @click.stop>
+          <div v-if="!mutationMode" class="flex items-center space-x-1.5 bg-black/20 px-2 py-1 rounded-xl border border-white/5 shadow-inner" @click.stop>
             <button @click="showRandomModal = true" class="mini-action">
               <Shuffle :size="13" />
               Random
@@ -122,69 +130,100 @@
       </div>
 
       <div v-if="!isChemistryFolded" class="flex-1 overflow-y-auto custom-scrollbar pr-1 pt-1 opacity-100 transition-opacity duration-300 flex flex-col gap-4">
-        <div class="context-controls" @click.stop>
-          <label>
-            <span>Default amount</span>
-            <strong>{{ flowerStore.defaultContextAmount }}</strong>
-          </label>
-          <input
-            :value="flowerStore.defaultContextAmount"
-            type="range"
-            min="500"
-            max="50000"
-            step="500"
-            @input="setDefaultContextAmount"
-          />
-        </div>
-        <div class="context-controls" @click.stop>
-          <label>
-            <span>Default count</span>
-            <strong>{{ flowerStore.defaultContextCount }}</strong>
-          </label>
-          <input
-            :value="flowerStore.defaultContextCount"
-            type="range"
-            min="1"
-            max="64"
-            step="1"
-            @input="setDefaultContextCount"
-          />
-        </div>
+        <template v-if="mutationMode">
+          <div class="mutation-grid">
+            <div class="mutation-param">
+              <span>Gene rate</span>
+              <strong>{{ percent(mutationParams?.geneRate) }}</strong>
+            </div>
+            <div class="mutation-param">
+              <span>Opcode rate</span>
+              <strong>{{ percent(mutationParams?.opcodeRate) }}</strong>
+            </div>
+            <div class="mutation-param">
+              <span>Changed genes</span>
+              <strong>{{ mutationParams?.changedGenes ?? 0 }}/{{ mutationParams?.totalGenes ?? 0 }}</strong>
+            </div>
+            <div class="mutation-param">
+              <span>Changed bases</span>
+              <strong>{{ mutationParams?.changedBases ?? 0 }}/{{ mutationParams?.totalBases ?? 0 }}</strong>
+            </div>
+            <div class="mutation-param">
+              <span>Preview steps</span>
+              <strong>{{ mutationParams?.previewAge ?? flowerStore.mutationAutoGrowAge }}</strong>
+            </div>
+            <div class="mutation-param">
+              <span>Generation</span>
+              <strong>G{{ mutationParams?.parentGeneration ?? 0 }} -> G{{ mutationParams?.childGeneration ?? 1 }}</strong>
+            </div>
+          </div>
+        </template>
 
-        <div class="space-y-2">
-          <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Context</span>
-          <div class="flex flex-wrap gap-1.5 content-start">
-            <ChemicalTag 
-              v-for="chem in chemicals" 
-              :key="chem.id"
-              :chemical="chem.chemical"
-              :amount="chem.amount"
-              size="md"
+        <template v-else>
+          <div class="context-controls" @click.stop>
+            <label>
+              <span>Default amount</span>
+              <strong>{{ flowerStore.defaultContextAmount }}</strong>
+            </label>
+            <input
+              :value="flowerStore.defaultContextAmount"
+              type="range"
+              min="500"
+              max="50000"
+              step="500"
+              @input="setDefaultContextAmount"
             />
           </div>
-        </div>
+          <div class="context-controls" @click.stop>
+            <label>
+              <span>Default count</span>
+              <strong>{{ flowerStore.defaultContextCount }}</strong>
+            </label>
+            <input
+              :value="flowerStore.defaultContextCount"
+              type="range"
+              min="1"
+              max="64"
+              step="1"
+              @input="setDefaultContextCount"
+            />
+          </div>
 
-        <div v-if="flowerStore.customChemicals.length" class="space-y-2 pb-2">
-          <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Library</span>
-          <div class="flex flex-wrap gap-1.5 content-start">
-            <div 
-              v-for="saved in flowerStore.customChemicals" 
-              :key="saved.notation"
-              class="relative group"
-            >
-              <ChemicalTag 
-                :chemical="Chemical.fromSerialized(saved)"
+          <div class="space-y-2">
+            <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Context</span>
+            <div class="flex flex-wrap gap-1.5 content-start">
+              <ChemicalTag
+                v-for="chem in chemicals"
+                :key="chem.id"
+                :chemical="chem.chemical"
+                :amount="chem.amount"
                 size="md"
-                variant="solid"
-                :interactive="false"
-                @tap="$emit('add-chem', saved, 10, target)"
               />
-              <div class="absolute inset-0 flex-center pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
-                <span class="bg-primary-500 text-dark-950 text-[7px] font-normal px-1 rounded">INJECT</span>
+            </div>
+          </div>
+
+          <div v-if="flowerStore.customChemicals.length" class="space-y-2 pb-2">
+            <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Library</span>
+            <div class="flex flex-wrap gap-1.5 content-start">
+              <div
+                v-for="saved in flowerStore.customChemicals"
+                :key="saved.notation"
+                class="relative group"
+              >
+                <ChemicalTag
+                  :chemical="Chemical.fromSerialized(saved)"
+                  size="md"
+                  variant="solid"
+                  :interactive="false"
+                  @tap="$emit('add-chem', saved, 10, target)"
+                />
+                <div class="absolute inset-0 flex-center pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+                  <span class="bg-primary-500 text-dark-950 text-[7px] font-normal px-1 rounded">INJECT</span>
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        </template>
       </div>
     </div>
 
@@ -278,6 +317,7 @@ import {
   RotateCcw,
   Settings2,
   Shuffle,
+  Sparkles,
   X,
 } from 'lucide-vue-next';
 import { ChemicalTag } from '../ui';
@@ -297,7 +337,9 @@ const props = defineProps({
   chemicals: { type: Array, default: () => [] },
   stats: { type: Object, default: () => ({ cellCount: 0, age: 0, geneExecPercent: 0 }) },
   gpuInfo: { type: Object, default: () => ({ backend: 'Init', alpha: '0.000', tickCount: 0, stopped: true, posSum: 0, linkCheck: null }) },
-  target: { type: String, default: 'env' }
+  target: { type: String, default: 'env' },
+  mutationMode: { type: Boolean, default: false },
+  mutationParams: { type: Object, default: null },
 });
 const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'load-context', 'toggle-run', 'reset', 'update:target']);
 const isChemistryFolded = ref(true);
@@ -334,6 +376,12 @@ function setDefaultContextAmount(event) {
 
 function setDefaultContextCount(event) {
   flowerStore.setDefaultContextCount(event.target.value);
+}
+
+function percent(value) {
+  const normalized = Number(value);
+  if (!Number.isFinite(normalized)) return '0%';
+  return `${Math.round(normalized * 100)}%`;
 }
 </script>
 
@@ -417,6 +465,22 @@ function setDefaultContextCount(event) {
 
 .context-controls input {
   @apply w-full;
+}
+
+.mutation-grid {
+  @apply grid grid-cols-2 gap-2;
+}
+
+.mutation-param {
+  @apply rounded-lg border border-white/10 bg-black/30 px-3 py-2;
+}
+
+.mutation-param span {
+  @apply block text-[8px] uppercase text-gray-500;
+}
+
+.mutation-param strong {
+  @apply mt-1 block truncate font-mono text-[11px] font-normal text-white;
 }
 
 .chemistry-drawer {

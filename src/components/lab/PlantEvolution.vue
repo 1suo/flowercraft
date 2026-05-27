@@ -10,6 +10,8 @@
         :transparent="true" 
         :showControls="true"
         :auto-grow-to-age="autoGrowToAge"
+        :mutation-mode="mutationMode"
+        :mutation-params="mutationParams"
         @cell-selected="handleCellSelected"
         @cell-data="handleCellData"
       />
@@ -26,6 +28,8 @@ import { Flower } from '../../flower/flower';
 const props = defineProps({
   flower: Flower,
   autoGrowToAge: { type: Number, default: null },
+  mutationMode: { type: Boolean, default: false },
+  mutationParams: { type: Object, default: null },
 });
 
 const emit = defineEmits(['cell-selected', 'renderer-ready', 'cell-data']);

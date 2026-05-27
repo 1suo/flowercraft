@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-27] Display mutation draft parameters instead of chemistry controls
+    Files changed: src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue
+    Docs updated: src/components/lab/NEOLIT.md, src/components/NEOLIT.md
+    Notes: Draft mutations now carry the actual random gene/opcode rates and genotype diff counts used to create them, and the lab drawer switches to those mutation params while a draft is active.
+    Status: WAITING
+
     [2026-05-27] Fixed autoinjected context maintenance and larger defaults
     Files changed: src/flower/flower.js, src/store/flowerStore.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/store/NEOLIT.md, src/components/lab/NEOLIT.md

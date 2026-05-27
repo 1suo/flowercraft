@@ -7,6 +7,8 @@
       :chemicals="chemicalsList"
       :stats="flowerStats"
       :gpu-info="gpuStatus"
+      :mutation-mode="mutationMode"
+      :mutation-params="mutationParams"
       v-model:target="activeTarget"
       @add-chem="handleAddChem"
       @add-random-chem="handleAddRandomChem"
@@ -48,6 +50,14 @@ const props = defineProps({
   },
   autoGrowToAge: {
     type: Number,
+    default: null,
+  },
+  mutationMode: {
+    type: Boolean,
+    default: false,
+  },
+  mutationParams: {
+    type: Object,
     default: null,
   },
 });
