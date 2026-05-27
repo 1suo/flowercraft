@@ -1,19 +1,24 @@
 <template>
   <div class="status-line" :class="typeClass(latestToast?.type)" aria-live="polite" aria-atomic="true">
-    <span class="status-dot" />
-    <span class="status-params">
-      <span>{{ backendLabel }}</span>
-      <span>tick {{ simulationStatus.tickCount }}</span>
-      <span>alpha {{ simulationStatus.alpha }}</span>
-      <span>{{ simulationStatus.stopped ? 'halted' : 'running' }}</span>
-    </span>
-    <button class="status-action" type="button" title="Restart physics relaxation" @click="uiStore.requestSimulationRestart">
-      Restart
-    </button>
-    <span v-if="latestToast" class="status-message">
-      <span v-if="latestToast.title" class="status-title">{{ latestToast.title }}</span>
-      <span v-if="latestToast.message">{{ latestToast.message }}</span>
-    </span>
+    <template v-if="latestToast">
+      <span class="status-dot" />
+      <span class="status-message">
+        <span v-if="latestToast.title" class="status-title">{{ latestToast.title }}</span>
+        <span v-if="latestToast.message">{{ latestToast.message }}</span>
+      </span>
+    </template>
+    <template v-else>
+      <span class="status-dot" />
+      <span class="status-params">
+        <span>{{ backendLabel }}</span>
+        <span>tick {{ simulationStatus.tickCount }}</span>
+        <span>alpha {{ simulationStatus.alpha }}</span>
+        <span>{{ simulationStatus.stopped ? 'halted' : 'running' }}</span>
+      </span>
+      <button class="status-action" type="button" title="Restart physics relaxation" @click="uiStore.requestSimulationRestart">
+        Restart
+      </button>
+    </template>
   </div>
 </template>
 
@@ -43,7 +48,7 @@ function typeClass(type) {
 
 <style scoped>
 .status-line {
-  @apply relative z-[40] h-6 shrink-0 flex items-center gap-2 border-t border-white/10 bg-black/70 px-3 font-mono text-[9px] text-dark-300 backdrop-blur-md;
+  @apply relative z-[40] h-6 shrink-0 flex items-center gap-2 border-b border-white/10 bg-black/70 px-3 font-mono text-[9px] text-dark-300 backdrop-blur-md;
 }
 
 .status-dot {

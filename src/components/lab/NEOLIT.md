@@ -14,7 +14,7 @@ The Lab module is the central hub of the application where the user interacts wi
   - Advanced physics readouts (backend, alpha, tick, play/halt, re-relax) are hidden behind the settings toggle.
   - Chemical context mode is controlled through Auto / Endless / Manual settings and sent to the simulation worker.
   - Default generated environment source amount and molecule count are adjustable from the chemistry drawer.
-  - In draft mutation mode, the drawer switches from chemistry controls to the active mutation parameters: rates, changed DNA counts, preview steps, generation transition, and short DNA id.
+  - In draft mutation mode, the drawer switches from chemistry controls to mutation controls and draft parameters: gene/opcode rates, flattened genotype range, changed DNA counts, preview steps, generation transition, and short DNA id.
   - Random chemistry injection is capped at 250 and saved context multiplier is capped at 10.
   - Saved library molecules are injected through serialized molecule graph data, not notation-only reconstruction.
 
@@ -29,8 +29,8 @@ The Lab module is the central hub of the application where the user interacts wi
 - **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with touch-sized generation restore controls.
 - **`ActionButtons.vue`:** Contextual actions for the user.
   - Normal state: Mutate, Mint, DNA, Random.
-  - Draft state: Keep, Again, Discard.
-  - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, and lineage flower worker initialization auto-grows to the configured step count.
+  - Draft state: Keep, Compare (hold), Again, Discard.
+  - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, supports hold-to-compare against the committed parent, and lineage flower worker initialization auto-grows to the configured step count.
   - Random lineage reset is immediate, and mint/reset/mutation feedback uses the global status line.
 - **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a Step-by-Step VM execution tracer.
 - **`CellViewer.vue`:** An interactive inspector for individual cells. Uses accordions to organize data:

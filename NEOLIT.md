@@ -54,7 +54,7 @@ Vercel Serverless Functions providing server-side logic and persistence.
 
 ### 2. Genotype Evolution
 1. `Genotype` is a binary sequence of opcodes/nucleotides.
-2. `mutate()` applies bit-level mutations.
+2. `mutate()` applies opcode mutations using configured gene/opcode rates and an optional flattened genotype range.
 3. The lab UI previews mutated flowers as drafts and auto-grows them to the configured preview age before committing them to lineage.
 4. `crossover()` recombines two genotypes.
 5. New Genotype is used to seed a new `Flower`.

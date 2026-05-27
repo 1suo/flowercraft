@@ -1,9 +1,20 @@
 <template>
-  <div class="action-buttons" :class="hasDraft ? 'grid-cols-3' : 'grid-cols-4'">
+  <div class="action-buttons grid-cols-4">
     <template v-if="hasDraft">
       <Button variant="primary" size="sm" @click="$emit('keep')">
         <template #icon><Check :size="14" /></template>
         Keep
+      </Button>
+      <Button
+        variant="glass"
+        size="sm"
+        @pointerdown="$emit('compare-start')"
+        @pointerup="$emit('compare-end')"
+        @pointerleave="$emit('compare-end')"
+        @pointercancel="$emit('compare-end')"
+      >
+        <template #icon><Eye :size="14" /></template>
+        Compare
       </Button>
       <Button variant="accent" size="sm" @click="$emit('mutate')">
         <template #icon><Sparkles :size="14" /></template>
@@ -36,7 +47,7 @@
 </template>
 
 <script setup lang="ts">
-import { Check, Dna, Shuffle, Sparkles, Wallet, X } from 'lucide-vue-next';
+import { Check, Dna, Eye, Shuffle, Sparkles, Wallet, X } from 'lucide-vue-next';
 import Button from '../ui/Button.vue';
 
 withDefaults(defineProps<{
@@ -47,7 +58,7 @@ withDefaults(defineProps<{
   minting: false
 });
 
-defineEmits(['mutate', 'keep', 'discard', 'mint', 'random', 'view-genotype']);
+defineEmits(['mutate', 'keep', 'discard', 'compare-start', 'compare-end', 'mint', 'random', 'view-genotype']);
 </script>
 
 <style scoped>

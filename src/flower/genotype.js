@@ -23,16 +23,37 @@ export class Genotype {
     return initialGenes;
   }
 
-  mutate(rate1 = 0.2, rate2 = 0.2) {
+  getLinearLength() {
+    return this.genes.reduce((total, gene) => total + (gene.sequence?.length || 0), 0);
+  }
+
+  mutate(rate1 = 0.2, rate2 = 0.2, options = {}) {
     // Create deep copy of genes array with new Gene instances
     const newGenes = this.genes.map(
       (gene) => new Gene(gene.sequence.length, gene.sequence, gene.base),
     );
+    const totalLength = this.getLinearLength();
+    const rangeStart = Number.isFinite(options.rangeStart)
+      ? Math.max(0, Math.min(totalLength, Math.round(options.rangeStart)))
+      : 0;
+    const rangeEnd = Number.isFinite(options.rangeEnd)
+      ? Math.max(rangeStart, Math.min(totalLength, Math.round(options.rangeEnd)))
+      : totalLength;
 
     // Mutate the copies
+    let offset = 0;
     for (const gene of newGenes) {
+      const geneStart = offset;
+      const geneEnd = geneStart + gene.sequence.length;
+      offset = geneEnd;
+
+      if (rangeEnd <= geneStart || rangeStart >= geneEnd) continue;
+
       if (Math.random() < rate1) {
-        const mutatedGene = gene.mutate(rate2);
+        const mutatedGene = gene.mutate(rate2, {
+          rangeStart: Math.max(0, rangeStart - geneStart),
+          rangeEnd: Math.min(gene.sequence.length, rangeEnd - geneStart),
+        });
         // Replace with mutated version (even if unchanged, it’s a new instance)
         gene.sequence = mutatedGene.sequence;
       }
@@ -196,7 +217,7 @@ export class Gene {
   }
 
   // Mutate opcodes within this gene based on a per-opcode rate
-  mutate(rate = 0.2) {
+  mutate(rate = 0.2, options = {}) {
     const opcodeCategories = config.vm.opcodes;
 
     const getCategory = (opcode) => {
@@ -208,8 +229,18 @@ export class Gene {
 
     const opcodes = this.sequence.match(/.{1,2}/g).slice(); // Copy array
     let mutated = false;
+    const rangeStart = Number.isFinite(options.rangeStart)
+      ? Math.max(0, Math.min(this.sequence.length, Math.round(options.rangeStart)))
+      : 0;
+    const rangeEnd = Number.isFinite(options.rangeEnd)
+      ? Math.max(rangeStart, Math.min(this.sequence.length, Math.round(options.rangeEnd)))
+      : this.sequence.length;
 
     for (let i = 0; i < opcodes.length; i++) {
+      const opcodeStart = i * 2;
+      const opcodeEnd = opcodeStart + 2;
+      if (opcodeEnd <= rangeStart || opcodeStart >= rangeEnd) continue;
+
       if (Math.random() < rate) {
         const oldOpcode = opcodes[i];
         const category = getCategory(oldOpcode);

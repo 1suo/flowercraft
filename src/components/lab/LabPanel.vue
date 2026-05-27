@@ -10,6 +10,10 @@
         <span>Age</span>
         <strong class="text-blue-400">{{ stats.age }}</strong>
       </div>
+      <div class="stat-block mode-block">
+        <span>Mode</span>
+        <strong>{{ mutationMode ? 'Mutation' : target }}</strong>
+      </div>
       <div class="expression-block">
         <div class="flex justify-between items-center mb-1">
           <span>Expression</span>
@@ -36,8 +40,9 @@
           title="Grow by the configured step count"
           @click="triggerGrow"
         >
-          <Play :size="12" />
-          Grow
+          <span v-if="stats.isGrowing" class="grow-spinner" aria-hidden="true" />
+          <Play v-else :size="12" />
+          {{ stats.isGrowing ? 'Growing' : 'Grow' }}
         </button>
       </div>
       <button
@@ -131,6 +136,60 @@
 
       <div v-if="!isChemistryFolded" class="flex-1 overflow-y-auto custom-scrollbar pr-1 pt-1 opacity-100 transition-opacity duration-300 flex flex-col gap-4">
         <template v-if="mutationMode">
+          <div class="mutation-controls">
+            <div class="context-controls" @click.stop>
+              <label>
+                <span>Gene rate</span>
+                <strong>{{ percent(flowerStore.mutationGeneRate) }}</strong>
+              </label>
+              <input
+                :value="flowerStore.mutationGeneRate"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                @input="setMutationGeneRate"
+              />
+            </div>
+            <div class="context-controls" @click.stop>
+              <label>
+                <span>Opcode rate</span>
+                <strong>{{ percent(flowerStore.mutationOpcodeRate) }}</strong>
+              </label>
+              <input
+                :value="flowerStore.mutationOpcodeRate"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                @input="setMutationOpcodeRate"
+              />
+            </div>
+            <div class="mutation-range" @click.stop>
+              <label>
+                <span>Start</span>
+                <input
+                  :value="flowerStore.mutationRangeStart"
+                  type="number"
+                  min="0"
+                  :max="rangeMax"
+                  step="1"
+                  @change="setMutationRangeStart"
+                />
+              </label>
+              <label>
+                <span>End</span>
+                <input
+                  :value="flowerStore.mutationRangeEnd"
+                  type="number"
+                  min="1"
+                  :max="rangeMax"
+                  step="1"
+                  @change="setMutationRangeEnd"
+                />
+              </label>
+            </div>
+          </div>
           <div class="mutation-grid">
             <div class="mutation-param">
               <span>Gene rate</span>
@@ -147,6 +206,14 @@
             <div class="mutation-param">
               <span>Changed bases</span>
               <strong>{{ mutationParams?.changedBases ?? 0 }}/{{ mutationParams?.totalBases ?? 0 }}</strong>
+            </div>
+            <div class="mutation-param">
+              <span>Range</span>
+              <strong>{{ mutationParams?.rangeStart ?? flowerStore.mutationRangeStart }}-{{ mutationParams?.rangeEnd ?? flowerStore.mutationRangeEnd }}</strong>
+            </div>
+            <div class="mutation-param">
+              <span>Genome</span>
+              <strong>{{ mutationParams?.genomeLength ?? genomeLength }}</strong>
             </div>
             <div class="mutation-param">
               <span>Preview steps</span>
@@ -306,7 +373,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import {
   ChevronDown,
   ChevronRight,
@@ -340,6 +407,7 @@ const props = defineProps({
   target: { type: String, default: 'env' },
   mutationMode: { type: Boolean, default: false },
   mutationParams: { type: Object, default: null },
+  genomeLength: { type: Number, default: 0 },
 });
 const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'load-context', 'toggle-run', 'reset', 'update:target']);
 const isChemistryFolded = ref(true);
@@ -366,6 +434,22 @@ function setMutationAge(event) {
   flowerStore.setMutationAutoGrowAge(event.target.value);
 }
 
+function setMutationGeneRate(event) {
+  flowerStore.setMutationGeneRate(event.target.value);
+}
+
+function setMutationOpcodeRate(event) {
+  flowerStore.setMutationOpcodeRate(event.target.value);
+}
+
+function setMutationRangeStart(event) {
+  flowerStore.setMutationRangeStart(event.target.value);
+}
+
+function setMutationRangeEnd(event) {
+  flowerStore.setMutationRangeEnd(event.target.value);
+}
+
 function setContextMultiplier(event) {
   flowerStore.setContextMultiplier(event.target.value);
 }
@@ -383,6 +467,8 @@ function percent(value) {
   if (!Number.isFinite(normalized)) return '0%';
   return `${Math.round(normalized * 100)}%`;
 }
+
+const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore.mutationRangeEnd));
 </script>
 
 <style scoped>
@@ -401,6 +487,10 @@ function percent(value) {
 
 .stat-block strong {
   @apply text-base font-normal text-primary-500 leading-none;
+}
+
+.mode-block strong {
+  @apply text-xs capitalize text-white;
 }
 
 .expression-block {
@@ -425,6 +515,10 @@ function percent(value) {
 
 .grow-button {
   @apply inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-primary-500/30 bg-primary-500/10 px-2 text-[9px] uppercase text-primary-300 transition-colors hover:bg-primary-500 hover:text-dark-950 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
+.grow-spinner {
+  @apply h-3 w-3 rounded-full border border-current border-t-transparent animate-spin;
 }
 
 .icon-button {
@@ -465,6 +559,26 @@ function percent(value) {
 
 .context-controls input {
   @apply w-full;
+}
+
+.mutation-controls {
+  @apply grid grid-cols-1 gap-2;
+}
+
+.mutation-range {
+  @apply grid grid-cols-2 gap-2;
+}
+
+.mutation-range label {
+  @apply rounded-lg border border-white/10 bg-black/30 px-3 py-2;
+}
+
+.mutation-range span {
+  @apply mb-1 block text-[8px] uppercase text-gray-500;
+}
+
+.mutation-range input {
+  @apply h-8 w-full rounded-md border border-white/10 bg-white/5 px-2 font-mono text-[10px] text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .mutation-grid {

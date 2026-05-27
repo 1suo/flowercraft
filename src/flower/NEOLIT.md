@@ -37,6 +37,8 @@ This directory contains the core biological simulation logic for Flowercraft. It
 
 ### Genotype
 - `genes`: Array of objects containing a `sequence` (hex-like string of 2-letter opcodes).
+- `getLinearLength()`: Returns the flattened nucleotide/opcode sequence length used by mutation range controls.
+- `mutate(geneRate, opcodeRate, { rangeStart, rangeEnd })`: Mutates only genes/opcodes intersecting the flattened genotype range.
 
 ## Workflows
 
@@ -63,7 +65,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - Rational notation remains available as a display/storage signature, but should not be used to reconstruct active simulation molecules because it can collapse topology.
 
 ### Breeding
-- `Genotype.mutate(rate, seed)`: Randomly modifies opcodes.
+- `Genotype.mutate(geneRate, opcodeRate, rangeOptions)`: Randomly modifies opcodes, optionally restricted to a flattened genotype range.
 - `Genotype.crossover(parentB)`: Combines genes from two genotypes.
 
 ## UI Integration

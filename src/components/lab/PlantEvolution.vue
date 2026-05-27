@@ -12,6 +12,7 @@
         :auto-grow-to-age="autoGrowToAge"
         :mutation-mode="mutationMode"
         :mutation-params="mutationParams"
+        :genome-length="genomeLength"
         @cell-selected="handleCellSelected"
         @cell-data="handleCellData"
       />
@@ -30,6 +31,7 @@ const props = defineProps({
   autoGrowToAge: { type: Number, default: null },
   mutationMode: { type: Boolean, default: false },
   mutationParams: { type: Object, default: null },
+  genomeLength: { type: Number, default: 0 },
 });
 
 const emit = defineEmits(['cell-selected', 'renderer-ready', 'cell-data']);

@@ -4,7 +4,7 @@ import { Hypergraph } from '../src/flower/hypergraph.js';
 import { Chemical } from '../src/flower/chemical.js';
 import { Cell } from '../src/flower/cell.js';
 import { Flower } from '../src/flower/flower.js';
-import { Genotype } from '../src/flower/genotype.js';
+import { Gene, Genotype } from '../src/flower/genotype.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
   const seen = new Set();
@@ -69,6 +69,22 @@ function makeContextSource(name, amount = 100) {
   assert.equal(Math.round(parent.chemicalContext.get('split').amount), 30);
   assert.equal(Math.round(Array.from(daughterA.chemicalContext.values())[0].amount), 30);
   assert.equal(Math.round(Array.from(daughterB.chemicalContext.values())[0].amount), 30);
+}
+
+{
+  const originalRandom = Math.random;
+  try {
+    Math.random = () => 0.99;
+    const genotype = new Genotype([new Gene(8, 'AAAAAAAA')]);
+    const mutated = genotype.mutate(1, 1, { rangeStart: 2, rangeEnd: 4 });
+
+    assert.equal(genotype.getLinearLength(), 8);
+    assert.equal(mutated.genes[0].sequence.slice(0, 2), 'AA');
+    assert.notEqual(mutated.genes[0].sequence.slice(2, 4), 'AA');
+    assert.equal(mutated.genes[0].sequence.slice(4), 'AAAA');
+  } finally {
+    Math.random = originalRandom;
+  }
 }
 
 {

@@ -19,6 +19,10 @@ export const useFlowerStore = defineStore("flower", () => {
   const contextMode = ref("autoinject");
   const contextFluxRate = ref(0.08);
   const mutationAutoGrowAge = ref(100);
+  const mutationGeneRate = ref(0.35);
+  const mutationOpcodeRate = ref(0.2);
+  const mutationRangeStart = ref(0);
+  const mutationRangeEnd = ref(1088);
   const activeChemicalTarget = ref("env");
   const contextMultiplier = ref(1);
   const defaultContextAmount = ref(2000);
@@ -83,6 +87,43 @@ export const useFlowerStore = defineStore("flower", () => {
     mutationAutoGrowAge.value = Math.max(1, Math.min(1000, normalized));
   };
 
+  const setMutationGeneRate = (rate) => {
+    const normalized = Number(rate);
+    if (!Number.isFinite(normalized)) return;
+    mutationGeneRate.value = Math.max(0, Math.min(1, normalized));
+  };
+
+  const setMutationOpcodeRate = (rate) => {
+    const normalized = Number(rate);
+    if (!Number.isFinite(normalized)) return;
+    mutationOpcodeRate.value = Math.max(0, Math.min(1, normalized));
+  };
+
+  const setMutationRangeStart = (start) => {
+    const normalized = Math.round(Number(start));
+    if (!Number.isFinite(normalized)) return;
+    mutationRangeStart.value = Math.max(0, Math.min(1000000, normalized));
+  };
+
+  const setMutationRangeEnd = (end) => {
+    const normalized = Math.round(Number(end));
+    if (!Number.isFinite(normalized)) return;
+    mutationRangeEnd.value = Math.max(1, Math.min(1000000, normalized));
+  };
+
+  const getMutationSettings = (genomeLength = mutationRangeEnd.value) => {
+    const maxLength = Math.max(1, Math.round(Number(genomeLength) || mutationRangeEnd.value || 1));
+    const rangeStart = Math.max(0, Math.min(maxLength - 1, mutationRangeStart.value));
+    const rangeEnd = Math.max(rangeStart + 1, Math.min(maxLength, mutationRangeEnd.value));
+    return {
+      geneRate: mutationGeneRate.value,
+      opcodeRate: mutationOpcodeRate.value,
+      rangeStart,
+      rangeEnd,
+      genomeLength: maxLength,
+    };
+  };
+
   const setActiveChemicalTarget = (target) => {
     if (!["env", "root"].includes(target)) return;
     activeChemicalTarget.value = target;
@@ -118,6 +159,7 @@ export const useFlowerStore = defineStore("flower", () => {
     defaultContextAmount: defaultContextAmount.value,
     defaultContextCount: defaultContextCount.value,
     mutationAutoGrowAge: mutationAutoGrowAge.value,
+    mutation: getMutationSettings(),
   });
 
   const contract = client.open(
@@ -174,6 +216,10 @@ export const useFlowerStore = defineStore("flower", () => {
     contextMode: computed(() => contextMode.value),
     contextFluxRate: computed(() => contextFluxRate.value),
     mutationAutoGrowAge: computed(() => mutationAutoGrowAge.value),
+    mutationGeneRate: computed(() => mutationGeneRate.value),
+    mutationOpcodeRate: computed(() => mutationOpcodeRate.value),
+    mutationRangeStart: computed(() => mutationRangeStart.value),
+    mutationRangeEnd: computed(() => mutationRangeEnd.value),
     activeChemicalTarget: computed(() => activeChemicalTarget.value),
     contextMultiplier: computed(() => contextMultiplier.value),
     defaultContextAmount: computed(() => defaultContextAmount.value),
@@ -184,6 +230,11 @@ export const useFlowerStore = defineStore("flower", () => {
     setContextMode,
     setContextFluxRate,
     setMutationAutoGrowAge,
+    setMutationGeneRate,
+    setMutationOpcodeRate,
+    setMutationRangeStart,
+    setMutationRangeEnd,
+    getMutationSettings,
     setActiveChemicalTarget,
     setContextMultiplier,
     setDefaultContextAmount,

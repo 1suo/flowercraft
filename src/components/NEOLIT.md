@@ -20,7 +20,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 Reusable, stateless UI components implementing the design system.
 - `Button.vue`, `Card.vue`, `Badge.vue`, `ProgressBar.vue`.
 - `IconContainer.vue`: Wrapper for consistent icon sizing/styling.
-- `ToastHost.vue`: Thin global status line backed by `uiStore`; sits in normal app layout, shows the active physics backend/tick/alpha, exposes physics restart, and appends the latest short-lived action message when present.
+- `ToastHost.vue`: Thin top status line backed by `uiStore`; shows the active physics backend/tick/alpha and physics restart, and is temporarily replaced by the latest short-lived action message when present.
 
 ## Root Components
 - `FlowerRenderer.vue`: The Three.js wrapper component that renders the 3D flower simulation. It bridges the Vue reactivity system with the `src/flower` simulation engine.

@@ -9,6 +9,7 @@
       :gpu-info="gpuStatus"
       :mutation-mode="mutationMode"
       :mutation-params="mutationParams"
+      :genome-length="genomeLength || derivedGenomeLength"
       v-model:target="activeTarget"
       @add-chem="handleAddChem"
       @add-random-chem="handleAddRandomChem"
@@ -59,6 +60,10 @@ const props = defineProps({
   mutationParams: {
     type: Object,
     default: null,
+  },
+  genomeLength: {
+    type: Number,
+    default: 0,
   },
 });
 
@@ -136,6 +141,12 @@ const gpuStatus = computed(() => ({
   velMag: gpuDebugInfo.value.velMag,
   error: gpuError.value
 }));
+
+const derivedGenomeLength = computed(() => (
+  props.flower?.genotype?.getLinearLength?.()
+  || flower.value.genotype?.getLinearLength?.()
+  || 0
+));
 
 
 let scene, camera, controls, renderer, mesh, graph;

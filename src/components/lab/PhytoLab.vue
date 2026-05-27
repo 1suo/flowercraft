@@ -8,10 +8,11 @@
       <!-- Plant Evolution Display: Takes all remaining space -->
       <div class="flex-1 relative min-h-0">
         <PlantEvolution
-          :flower="displayedFlower"
+          :flower="visibleFlower"
           :auto-grow-to-age="displayedAutoGrowAge"
           :mutation-mode="hasDraft"
           :mutation-params="draftMutationParams"
+          :genome-length="genomeLength"
           @cell-selected="handleCellSelected"
           @cell-data="handleCellData"
         />
@@ -25,6 +26,8 @@
           @mutate="handleMutate" 
           @keep="handleKeepDraft"
           @discard="handleDiscardDraft"
+          @compare-start="handleCompareStart"
+          @compare-end="handleCompareEnd"
           @mint="handleMint" 
           @random="handleRandomConfirmed"
           @view-genotype="showGenotypeViewer = true"
@@ -77,6 +80,7 @@ const [tonConnectUI] = useTonConnectUI();
 const lineage = ref([]);
 const displayedFlower = ref(null);
 const draftFlower = ref(null);
+const isComparingDraft = ref(false);
 const showGenotypeViewer = ref(false);
 const selectedCell = ref(null);
 const minting = ref(false);
@@ -84,6 +88,11 @@ const minting = ref(false);
 const hasDraft = computed(() => !!draftFlower.value);
 const displayedAutoGrowAge = computed(() => flowerStore.mutationAutoGrowAge);
 const draftMutationParams = computed(() => draftFlower.value?.mutationParams || null);
+const visibleFlower = computed(() => (
+  isComparingDraft.value && draftFlower.value && parentFlower.value
+    ? parentFlower.value
+    : displayedFlower.value
+));
 
 const parentFlower = computed(() => {
   if (lineage.value.length > 0) {
@@ -91,6 +100,11 @@ const parentFlower = computed(() => {
     return lastGen.flowers[lastGen.activeIndex];
   }
   return null;
+});
+
+const genomeLength = computed(() => {
+  const genotype = parentFlower.value?.genotype || displayedFlower.value?.genotype;
+  return genotype?.getLinearLength?.() || 0;
 });
 
 watch(parentFlower, (newParent) => {
@@ -157,6 +171,7 @@ onUnmounted(() => {
 const handleKeepDraft = () => {
   if (!draftFlower.value) return;
 
+  isComparingDraft.value = false;
   const parentGeneration = lineage.value[lineage.value.length - 1];
   const newFlower = draftFlower.value;
 
@@ -178,32 +193,44 @@ const handleKeepDraft = () => {
 const handleMutate = () => {
   if (!parentFlower.value) return;
   const parentGeneration = lineage.value[lineage.value.length - 1];
-  const geneRate = Math.random();
-  const opcodeRate = Math.random();
-  const mutatedGeno = parentFlower.value.genotype.mutate(geneRate, opcodeRate);
+  const mutationSettings = flowerStore.getMutationSettings(parentFlower.value.genotype.getLinearLength());
+  const { geneRate, opcodeRate, rangeStart, rangeEnd } = mutationSettings;
+  const mutatedGeno = parentFlower.value.genotype.mutate(geneRate, opcodeRate, {
+    rangeStart,
+    rangeEnd,
+  });
   const newFlower = flowerStore.createFlower(mutatedGeno);
   const mutationSummary = summarizeMutation(parentFlower.value.genotype, mutatedGeno);
   newFlower.mutationParams = {
-    geneRate,
-    opcodeRate,
     previewAge: flowerStore.mutationAutoGrowAge,
     parentGeneration: parentGeneration.generationNum,
     childGeneration: parentGeneration.generationNum + 1,
     dna: mutatedGeno.toHexString().slice(0, 12),
+    ...mutationSettings,
     ...mutationSummary,
   };
+  isComparingDraft.value = false;
   draftFlower.value = newFlower;
   displayedFlower.value = newFlower;
   uiStore.addToast({ type: 'info', title: 'Draft mutation', message: `Previewing an unsaved mutation at age ${flowerStore.mutationAutoGrowAge}.` });
 };
 
 const handleDiscardDraft = () => {
+  isComparingDraft.value = false;
   draftFlower.value = null;
   displayedFlower.value = parentFlower.value;
   if (parentFlower.value) {
     flowerStore.setActiveGenotype(parentFlower.value.genotype);
   }
   uiStore.addToast({ type: 'info', title: 'Draft discarded', message: 'Returned to the committed flower.' });
+};
+
+const handleCompareStart = () => {
+  if (draftFlower.value) isComparingDraft.value = true;
+};
+
+const handleCompareEnd = () => {
+  isComparingDraft.value = false;
 };
 
 const handleMint = async () => {
@@ -225,6 +252,7 @@ const handleMint = async () => {
 const handleRandomConfirmed = () => {
   const newFlower = createNewFlower(null);
   const newGeneration = { id: uuidv4(), generationNum: 0, flowers: [newFlower], activeIndex: 0 };
+  isComparingDraft.value = false;
   draftFlower.value = null;
   lineage.value = [newGeneration];
   flowerStore.setActiveGenotype(newFlower.genotype);
@@ -233,6 +261,7 @@ const handleRandomConfirmed = () => {
 };
 
 const restoreAncestor = (genIndex) => {
+  isComparingDraft.value = false;
   draftFlower.value = null;
   lineage.value = lineage.value.slice(0, genIndex + 1);
   const lastGen = lineage.value[lineage.value.length - 1];

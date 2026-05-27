@@ -1,6 +1,9 @@
 <template>
   <TonConnectUIProvider :options="options">
     <div class="app">
+      <!-- Thin simulation/status line -->
+      <ToastHost />
+
       <!-- Main Content -->
       <main class="main-content">
         <PhytoLab v-if="currentPage === 'lab'" />
@@ -9,9 +12,6 @@
         <SocialHub v-else-if="currentPage === 'social'" />
       </main>
       
-      <!-- Thin simulation/status line -->
-      <ToastHost />
-
       <!-- Bottom Navigation: Integrated flex child -->
       <BottomNavigation
         :current-page="currentPage"
