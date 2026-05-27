@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-27] Fixed autoinjected context maintenance and larger defaults
+    Files changed: src/flower/flower.js, src/store/flowerStore.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/store/NEOLIT.md, src/components/lab/NEOLIT.md
+    Notes: Autoinject now also maintains the visible reservoir after absorption every grow step; default generated context is larger by amount and molecule count, and both knobs are exposed in the lab drawer.
+    Status: WAITING
+
     [2026-05-27] Restored manual grow action using configured step count
     Files changed: src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue
     Docs updated: src/components/lab/NEOLIT.md

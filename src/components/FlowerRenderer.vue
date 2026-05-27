@@ -218,6 +218,7 @@ function postContextSettings() {
       contextMode: flowerStore.contextMode,
       contextFluxRate: flowerStore.contextFluxRate,
       defaultContextAmount: flowerStore.defaultContextAmount,
+      defaultContextCount: flowerStore.defaultContextCount,
     }
   });
 }
@@ -707,7 +708,12 @@ watch(
 );
 
 watch(
-  () => [flowerStore.contextMode, flowerStore.contextFluxRate, flowerStore.defaultContextAmount],
+  () => [
+    flowerStore.contextMode,
+    flowerStore.contextFluxRate,
+    flowerStore.defaultContextAmount,
+    flowerStore.defaultContextCount,
+  ],
   () => postContextSettings()
 );
 
@@ -847,6 +853,7 @@ function initBioWorker(skipInitialGrowth = false) {
         contextMode: settings.contextMode,
         contextFluxRate: settings.contextFluxRate,
         defaultContextAmount: settings.defaultContextAmount,
+        defaultContextCount: settings.defaultContextCount,
         contextSource: settings.contextSource,
         initialGrowSteps,
       }
@@ -864,6 +871,7 @@ function initBioWorker(skipInitialGrowth = false) {
         contextMode: settings.contextMode,
         contextFluxRate: settings.contextFluxRate,
         defaultContextAmount: settings.defaultContextAmount,
+        defaultContextCount: settings.defaultContextCount,
         contextSource: settings.contextSource,
         initialGrowSteps,
       }

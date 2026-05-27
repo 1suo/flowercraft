@@ -33,6 +33,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `contextMode`: `autoinject` refills toward the source each grow step, `endless` lets cells absorb from a non-depleting reservoir, and `manual` leaves the pool to deplete naturally.
 - `contextFluxRate`: Fraction of each source amount that can refill the outer pool per grow step in `autoinject` mode.
 - `defaultContextAmount`: Amount assigned to each generated default environment molecule when no saved context source is loaded.
+- `defaultContextCount`: Number of generated default environment molecules when no saved context source is loaded.
 
 ### Genotype
 - `genes`: Array of objects containing a `sequence` (hex-like string of 2-letter opcodes).
@@ -47,7 +48,8 @@ This directory contains the core biological simulation logic for Flowercraft. It
    - Executes GeneVM instructions for the `activeGeneIndex`.
    - Performs internal chemistry reactions.
    - Updates descriptor based on internal chemical state.
-4. `Flower` resolves global interactions, including signaling between neighbors.
+4. In `autoinject`, the outer context is maintained again after absorption so the visible reservoir is updated at the end of every grow step.
+5. `Flower` resolves global interactions, including signaling between neighbors.
 
 ### Graph and Physics Invariants
 - `Hypergraph.toGraphData()` emits renderer nodes, triangle indices, and physics-safe links. Links are unique unordered vertex pairs and never self-links.

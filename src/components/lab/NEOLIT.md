@@ -13,7 +13,7 @@ The Lab module is the central hub of the application where the user interacts wi
   - Default view exposes user-facing status only: cells, age, expression, shared growth step count, a manual grow button, and a folded chemistry drawer.
   - Advanced physics readouts (backend, alpha, tick, play/halt, re-relax) are hidden behind the settings toggle.
   - Chemical context mode is controlled through Auto / Endless / Manual settings and sent to the simulation worker.
-  - Default generated environment source amount is adjustable from the chemistry drawer.
+  - Default generated environment source amount and molecule count are adjustable from the chemistry drawer.
   - Random chemistry injection is capped at 250 and saved context multiplier is capped at 10.
   - Saved library molecules are injected through serialized molecule graph data, not notation-only reconstruction.
 

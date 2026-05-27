@@ -33,7 +33,7 @@ This directory contains the Pinia stores that manage the application's global st
 - **State:**
   - `flowers`: Array of active `Flower` simulation instances.
   - `activeGenotype`: The `Genotype` currently selected or being designed.
-  - Simulation settings: chemical context mode, context flux rate, mutation preview age, active chemistry target, default generated context amount, saved-context multiplier, and the saved environment context source.
+  - Simulation settings: chemical context mode, context flux rate, mutation preview age, active chemistry target, default generated context amount/count, saved-context multiplier, and the saved environment context source.
 - **Actions:**
   - `createFlower(genotype)`: Instantiates a new simulation.
   - `generateGenotype(genes)`: Factory for Genotype objects.

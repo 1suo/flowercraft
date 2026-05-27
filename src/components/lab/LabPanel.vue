@@ -124,16 +124,30 @@
       <div v-if="!isChemistryFolded" class="flex-1 overflow-y-auto custom-scrollbar pr-1 pt-1 opacity-100 transition-opacity duration-300 flex flex-col gap-4">
         <div class="context-controls" @click.stop>
           <label>
-            <span>Default source</span>
+            <span>Default amount</span>
             <strong>{{ flowerStore.defaultContextAmount }}</strong>
           </label>
           <input
             :value="flowerStore.defaultContextAmount"
             type="range"
-            min="100"
-            max="5000"
-            step="50"
+            min="500"
+            max="50000"
+            step="500"
             @input="setDefaultContextAmount"
+          />
+        </div>
+        <div class="context-controls" @click.stop>
+          <label>
+            <span>Default count</span>
+            <strong>{{ flowerStore.defaultContextCount }}</strong>
+          </label>
+          <input
+            :value="flowerStore.defaultContextCount"
+            type="range"
+            min="1"
+            max="64"
+            step="1"
+            @input="setDefaultContextCount"
           />
         </div>
 
@@ -316,6 +330,10 @@ function setContextMultiplier(event) {
 
 function setDefaultContextAmount(event) {
   flowerStore.setDefaultContextAmount(event.target.value);
+}
+
+function setDefaultContextCount(event) {
+  flowerStore.setDefaultContextCount(event.target.value);
 }
 </script>
 

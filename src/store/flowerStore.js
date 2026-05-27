@@ -21,7 +21,8 @@ export const useFlowerStore = defineStore("flower", () => {
   const mutationAutoGrowAge = ref(100);
   const activeChemicalTarget = ref("env");
   const contextMultiplier = ref(1);
-  const defaultContextAmount = ref(500);
+  const defaultContextAmount = ref(2000);
+  const defaultContextCount = ref(12);
   const environmentContextSource = ref(null);
 
   const contractAddress = "kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0";
@@ -48,6 +49,7 @@ export const useFlowerStore = defineStore("flower", () => {
   const createFlower = (genotype) => {
     const flower = new Flower(genotype, {
       defaultContextAmount: defaultContextAmount.value,
+      defaultContextCount: defaultContextCount.value,
     });
     return flower;
   };
@@ -95,7 +97,13 @@ export const useFlowerStore = defineStore("flower", () => {
   const setDefaultContextAmount = (amount) => {
     const normalized = Math.round(Number(amount));
     if (!Number.isFinite(normalized)) return;
-    defaultContextAmount.value = Math.max(50, Math.min(5000, normalized));
+    defaultContextAmount.value = Math.max(100, Math.min(50000, normalized));
+  };
+
+  const setDefaultContextCount = (count) => {
+    const normalized = Math.round(Number(count));
+    if (!Number.isFinite(normalized)) return;
+    defaultContextCount.value = Math.max(1, Math.min(64, normalized));
   };
 
   const setEnvironmentContextSource = (source) => {
@@ -108,6 +116,7 @@ export const useFlowerStore = defineStore("flower", () => {
     contextSource: environmentContextSource.value,
     contextMultiplier: contextMultiplier.value,
     defaultContextAmount: defaultContextAmount.value,
+    defaultContextCount: defaultContextCount.value,
     mutationAutoGrowAge: mutationAutoGrowAge.value,
   });
 
@@ -168,6 +177,7 @@ export const useFlowerStore = defineStore("flower", () => {
     activeChemicalTarget: computed(() => activeChemicalTarget.value),
     contextMultiplier: computed(() => contextMultiplier.value),
     defaultContextAmount: computed(() => defaultContextAmount.value),
+    defaultContextCount: computed(() => defaultContextCount.value),
     environmentContextSource: computed(() => environmentContextSource.value),
     addCustomChemical,
     removeCustomChemical,
@@ -177,6 +187,7 @@ export const useFlowerStore = defineStore("flower", () => {
     setActiveChemicalTarget,
     setContextMultiplier,
     setDefaultContextAmount,
+    setDefaultContextCount,
     setEnvironmentContextSource,
     getSimulationSettings,
     createFlower,

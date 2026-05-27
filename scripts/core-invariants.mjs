@@ -74,18 +74,20 @@ function makeContextSource(name, amount = 100) {
 {
   const flower = new Flower(new Genotype([]), {
     defaultContextAmount: 800,
+    defaultContextCount: 8,
   });
-  assert.equal(flower.externalChemicals.size, 5);
+  assert.equal(flower.externalChemicals.size, 8);
   assert.equal(
     Array.from(flower.externalChemicals.values()).every((item) => item.amount === 800),
     true,
     'default context amount should seed generated outer chemicals',
   );
-  flower.setContextSettings({ defaultContextAmount: 1200 });
+  flower.setContextSettings({ defaultContextAmount: 1200, defaultContextCount: 10 });
+  assert.equal(flower.externalChemicals.size, 10);
   assert.equal(
     Array.from(flower.contextSource.values()).every((item) => item.amount === 1200),
     true,
-    'generated default source should resize with the default context amount setting',
+    'generated default source should resize with the default context settings',
   );
 }
 
@@ -125,6 +127,21 @@ function makeContextSource(name, amount = 100) {
   assert.ok(
     flower.externalChemicals.get(id).amount > 0,
     'autoinject context should replenish depleted outer chemicals before absorption',
+  );
+}
+
+{
+  const flower = new Flower(new Genotype([]), {
+    contextMode: 'autoinject',
+    contextFluxRate: 1,
+    contextSource: makeContextSource('maintained-context', 100),
+  });
+  const id = Array.from(flower.externalChemicals.keys())[0];
+  await flower.grow();
+  assert.equal(
+    flower.externalChemicals.get(id).amount,
+    100,
+    'autoinject context should be maintained after each grow step',
   );
 }
 

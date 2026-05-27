@@ -10,7 +10,8 @@ export const CONTEXT_MODES = {
 
 const DEFAULT_CONTEXT_MODE = CONTEXT_MODES.AUTOINJECT;
 const DEFAULT_CONTEXT_FLUX_RATE = 0.08;
-export const DEFAULT_CONTEXT_AMOUNT = 500;
+export const DEFAULT_CONTEXT_AMOUNT = 2000;
+export const DEFAULT_CONTEXT_COUNT = 12;
 
 function normalizeContextMode(mode) {
   return Object.values(CONTEXT_MODES).includes(mode) ? mode : DEFAULT_CONTEXT_MODE;
@@ -23,7 +24,12 @@ function normalizeFluxRate(rate) {
 
 function normalizeContextAmount(amount) {
   if (!Number.isFinite(amount)) return DEFAULT_CONTEXT_AMOUNT;
-  return Math.max(50, Math.min(5000, amount));
+  return Math.max(100, Math.min(50000, amount));
+}
+
+function normalizeContextCount(count) {
+  if (!Number.isFinite(count)) return DEFAULT_CONTEXT_COUNT;
+  return Math.max(1, Math.min(64, Math.round(count)));
 }
 
 export class Flower {
@@ -39,6 +45,7 @@ export class Flower {
     this.contextMode = normalizeContextMode(options.contextMode);
     this.contextFluxRate = normalizeFluxRate(options.contextFluxRate);
     this.defaultContextAmount = normalizeContextAmount(options.defaultContextAmount);
+    this.defaultContextCount = normalizeContextCount(options.defaultContextCount);
 
     // External chemical pool and its maintenance source are separate:
     // the pool is what cells absorb from, source is the target field/reservoir.
@@ -57,12 +64,16 @@ export class Flower {
     }
 
     const defaultItems = [];
-    for (let i = 0; i < 5; i++) {
-      const chemical = new Chemical(`env_${i}`);
-      chemical.generateRandom(Math.floor(Math.random() * 8) + 2);
-      defaultItems.push({ chemical, amount: this.defaultContextAmount });
+    for (let i = 0; i < this.defaultContextCount; i++) {
+      defaultItems.push(this._createDefaultContextItem(i));
     }
     this.replaceExternalContext(defaultItems, true);
+  }
+
+  _createDefaultContextItem(index) {
+    const chemical = new Chemical(`env_${index}`);
+    chemical.generateRandom(Math.floor(Math.random() * 8) + 2);
+    return { chemical, amount: this.defaultContextAmount };
   }
 
   _setContextItem(map, chemical, amount) {
@@ -109,11 +120,33 @@ export class Flower {
 
   setContextSettings(settings = {}) {
     const previousDefaultAmount = this.defaultContextAmount;
+    const previousDefaultCount = this.defaultContextCount;
     this.contextMode = normalizeContextMode(settings.contextMode ?? this.contextMode);
     this.contextFluxRate = normalizeFluxRate(settings.contextFluxRate ?? this.contextFluxRate);
     this.defaultContextAmount = normalizeContextAmount(settings.defaultContextAmount ?? this.defaultContextAmount);
+    this.defaultContextCount = normalizeContextCount(settings.defaultContextCount ?? this.defaultContextCount);
 
-    if (this.usesGeneratedDefaultContext && this.defaultContextAmount !== previousDefaultAmount) {
+    if (!this.usesGeneratedDefaultContext) return;
+
+    if (this.defaultContextCount > previousDefaultCount) {
+      for (let i = previousDefaultCount; i < this.defaultContextCount; i++) {
+        const item = this._createDefaultContextItem(i);
+        const id = this._setContextItem(this.externalChemicals, item.chemical, item.amount);
+        if (id) {
+          this.contextSource.set(id, {
+            chemical: this.externalChemicals.get(id).chemical,
+            amount: item.amount,
+          });
+        }
+      }
+    } else if (this.defaultContextCount < previousDefaultCount) {
+      for (const id of Array.from(this.contextSource.keys()).slice(this.defaultContextCount)) {
+        this.contextSource.delete(id);
+        this.externalChemicals.delete(id);
+      }
+    }
+
+    if (this.defaultContextAmount !== previousDefaultAmount || this.defaultContextCount !== previousDefaultCount) {
       for (const [id, sourceItem] of this.contextSource.entries()) {
         sourceItem.amount = this.defaultContextAmount;
         const existing = this.externalChemicals.get(id);
@@ -226,6 +259,7 @@ export class Flower {
         : this.externalChemicals;
       cell.absorbChemicals(context, 0.1);
     }
+    this.maintainExternalContext();
 
     // Phase 2 & 3: Full Update
     const currentCells = [...this.cells];

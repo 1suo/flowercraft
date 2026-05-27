@@ -26,6 +26,7 @@ self.onmessage = async (event) => {
         contextMode: data.contextMode,
         contextFluxRate: data.contextFluxRate,
         defaultContextAmount: data.defaultContextAmount,
+        defaultContextCount: data.defaultContextCount,
         contextSource: deserializeContextItems(data.contextSource),
       });
       const initialGrowSteps = Math.max(0, Math.round(Number(data.initialGrowSteps) || 0));
