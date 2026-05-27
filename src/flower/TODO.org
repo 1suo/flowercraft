@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-27] Raised hard hypergraph vertex ceiling past old 5K cap
+    Files changed: src/config.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md
+    Notes: Runtime growth still used config.hypergraph.maxVertices=5000 even after renderer/physics work; it now permits 30K vertices, and a core invariant guards against accidental regression to the old cap.
+    Status: WAITING
+
     [2026-05-27] Precompute parent and draft renderers for instant compare
     Files changed: src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue, src/components/FlowerRenderer.vue
     Docs updated: src/components/lab/NEOLIT.md, src/components/NEOLIT.md

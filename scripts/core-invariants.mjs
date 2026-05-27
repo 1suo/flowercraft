@@ -24,6 +24,7 @@ function makeContextSource(name, amount = 100) {
 
 {
   const graph = new Hypergraph();
+  assert.ok(graph.MAX_VERTICES >= 30000, 'hypergraph vertex ceiling should support high-cell GPU runs');
   assertGraphLinksArePhysicsSafe(graph.toGraphData());
 
   graph.executeAction(0, '000000');
