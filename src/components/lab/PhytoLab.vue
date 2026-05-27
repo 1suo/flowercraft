@@ -7,7 +7,12 @@
 
       <!-- Plant Evolution Display: Takes all remaining space -->
       <div class="flex-1 relative min-h-0">
-        <PlantEvolution :flower="displayedFlower" @cell-selected="handleCellSelected" @cell-data="handleCellData" />
+        <PlantEvolution
+          :flower="displayedFlower"
+          :auto-grow-to-age="displayedAutoGrowAge"
+          @cell-selected="handleCellSelected"
+          @cell-data="handleCellData"
+        />
       </div>
 
       <!-- Action Buttons: Anchored at bottom -->
@@ -19,7 +24,7 @@
           @keep="handleKeepDraft"
           @discard="handleDiscardDraft"
           @mint="handleMint" 
-          @random="showRandomConfirm = true"
+          @random="handleRandomConfirmed"
           @view-genotype="showGenotypeViewer = true"
         />
       </div>
@@ -47,23 +52,6 @@
       </div>
     </div>
 
-    <div v-if="showRandomConfirm" class="modal-overlay" @click.self="showRandomConfirm = false">
-      <div class="confirm-modal">
-        <div class="modal-header">
-          <h2 class="text-base font-normal text-white">Reset lineage?</h2>
-          <button @click="showRandomConfirm = false" class="close-btn" aria-label="Close reset confirmation"><X :size="18" /></button>
-        </div>
-        <div class="p-5 space-y-4">
-          <p class="text-xs leading-relaxed text-dark-300">
-            This replaces the current lineage with a new random flower. Existing on-chain DNA is not affected.
-          </p>
-          <div class="grid grid-cols-2 gap-2">
-            <Button variant="outline" size="md" @click="showRandomConfirm = false">Cancel</Button>
-            <Button variant="danger" size="md" @click="handleRandomConfirmed">Reset</Button>
-          </div>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -79,7 +67,6 @@ import PhylogeneticTree from './PhylogeneticTree.vue';
 import ActionButtons from './ActionButtons.vue';
 import GenotypeViewer from './GenotypeViewer.vue';
 import CellViewer from './CellViewer.vue';
-import Button from '../ui/Button.vue';
 import { useTonConnectUI } from '@townsquarelabs/ui-vue';
 
 const flowerStore = useFlowerStore();
@@ -89,11 +76,11 @@ const lineage = ref([]);
 const displayedFlower = ref(null);
 const draftFlower = ref(null);
 const showGenotypeViewer = ref(false);
-const showRandomConfirm = ref(false);
 const selectedCell = ref(null);
 const minting = ref(false);
 
 const hasDraft = computed(() => !!draftFlower.value);
+const displayedAutoGrowAge = computed(() => flowerStore.mutationAutoGrowAge);
 
 const parentFlower = computed(() => {
   if (lineage.value.length > 0) {
@@ -113,6 +100,7 @@ const createNewFlower = (parentGeno) => {
   const newGeno = parentGeno ? parentGeno.mutate(0, 0) : flowerStore.generateGenotype();
   const newFlower = flowerStore.createFlower(newGeno);
   newFlower.genotype = newGeno;
+  newFlower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;
   return newFlower;
 };
 
@@ -160,7 +148,7 @@ const handleMutate = () => {
   const newFlower = flowerStore.createFlower(mutatedGeno);
   draftFlower.value = newFlower;
   displayedFlower.value = newFlower;
-  uiStore.addToast({ type: 'info', title: 'Draft mutation', message: 'Previewing an unsaved mutation. Keep it to extend the lineage.' });
+  uiStore.addToast({ type: 'info', title: 'Draft mutation', message: `Previewing an unsaved mutation at age ${flowerStore.mutationAutoGrowAge}.` });
 };
 
 const handleDiscardDraft = () => {
@@ -195,8 +183,7 @@ const handleRandomConfirmed = () => {
   lineage.value = [newGeneration];
   flowerStore.setActiveGenotype(newFlower.genotype);
   displayedFlower.value = newFlower;
-  showRandomConfirm.value = false;
-  uiStore.addToast({ type: 'warning', title: 'Lineage reset', message: 'A new random flower is active.' });
+  uiStore.addToast({ type: 'info', title: 'Lineage reset', message: 'New random flower active.' });
 };
 
 const restoreAncestor = (genIndex) => {
@@ -248,17 +235,6 @@ const handleCellData = (cellData) => {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(20px);
-}
-
-.confirm-modal {
-  background: rgba(10, 10, 10, 0.9);
-  border-radius: 12px;
-  width: 100%;
-  max-width: 380px;
-  overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(20px);

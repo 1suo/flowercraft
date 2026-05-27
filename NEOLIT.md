@@ -12,7 +12,7 @@ The project integrates with the TON blockchain to persist and trade unique flowe
 - **State Management:** Pinia
 - **3D Rendering:** Three.js
 - **Physics/Layout:** d3-force-3d
-- **Icons/Feedback:** lucide-vue-next + in-app toast host
+- **Icons/Feedback:** lucide-vue-next + in-app status line
 - **Blockchain:** @ton/ton, @telegram-apps/sdk-vue (TON Blockchain integration)
 - **Backend/Services:** Firebase (Auth/Persistence), Local Simulation Engine
 
@@ -40,9 +40,9 @@ Vercel Serverless Functions providing server-side logic and persistence.
 
 ### 1. Flower Growth Loop
 1. `Flower` instance instantiated within `bioWorker.js` with a `Genotype`.
-2. UI sends `grow(steps)` message to worker.
-3. `grow()` loop triggers `Cell.tick()` for all cells every frame:
-   - **Absorption & Signaling:** Handshake-based chemical transfer gated by descriptors.
+2. UI or mutation preview flow sends `grow(steps)` message to worker.
+3. `grow()` first maintains the outer chemical context according to the active mode (`autoinject`, `endless`, or `manual`), then triggers `Cell.tick()` for all cells:
+   - **Absorption & Signaling:** Chemical transfer is concentration/permeability-driven and gated by descriptors.
    - **Execution:** `GeneVM` interprets the genotype, sensing the 8-byte descriptor and potentially modifying chemistry or topology.
    - **Reaction:** Deterministic background reactions based on molecular topology hashes (no RNG).
    - **Update:** 64-bit Descriptor recomputed to sync physical and metabolic state.
@@ -55,7 +55,7 @@ Vercel Serverless Functions providing server-side logic and persistence.
 ### 2. Genotype Evolution
 1. `Genotype` is a binary sequence of opcodes/nucleotides.
 2. `mutate()` applies bit-level mutations.
-3. The lab UI previews mutated flowers as drafts before committing them to lineage.
+3. The lab UI previews mutated flowers as drafts and auto-grows them to the configured preview age before committing them to lineage.
 4. `crossover()` recombines two genotypes.
 5. New Genotype is used to seed a new `Flower`.
 

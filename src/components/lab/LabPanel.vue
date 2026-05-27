@@ -19,16 +19,25 @@
           <div class="bg-purple-500 h-full transition-all duration-700 shadow-glow-purple" :style="{ width: stats.geneExecPercent + '%' }"></div>
         </div>
       </div>
-      <div class="grow-controls" aria-label="Grow flower">
+      <div class="mutation-age-control" aria-label="Growth step count">
+        <span>Steps</span>
+        <input
+          :value="flowerStore.mutationAutoGrowAge"
+          type="number"
+          min="1"
+          max="1000"
+          step="10"
+          @change="setMutationAge"
+        />
         <button
-          v-for="amt in [1, 10, 100]"
-          :key="amt"
           class="grow-button"
+          type="button"
           :disabled="stats.isGrowing"
-          @click="triggerGrow(amt)"
+          title="Grow by the configured step count"
+          @click="triggerGrow"
         >
-          <BioLoader v-if="activeGrowAmount === amt && stats.isGrowing" size="1.6em" class="text-gray-400" />
-          <span v-else>+{{ amt }}</span>
+          <Play :size="12" />
+          Grow
         </button>
       </div>
       <button
@@ -77,6 +86,17 @@
               {{ t === 'env' ? 'Environment' : 'Root' }}
             </button>
           </div>
+          <div v-if="!isChemistryFolded" class="flex items-center bg-black/40 rounded-full border border-white/10 p-0.5 shadow-inner" @click.stop>
+            <button
+              v-for="mode in contextModes"
+              :key="mode.id"
+              @click="flowerStore.setContextMode(mode.id)"
+              class="target-button"
+              :class="flowerStore.contextMode === mode.id ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/20' : 'text-gray-500 hover:text-gray-300'"
+            >
+              {{ mode.label }}
+            </button>
+          </div>
           <span v-if="isChemistryFolded" class="text-[10px] font-normal text-gray-400 capitalize group-hover:text-primary-500 transition-colors hidden sm:flex items-center gap-2">
             <FlaskConical :size="14" />
             Chemistry <span class="text-[8px] opacity-40">({{ chemicals.length }})</span>
@@ -102,6 +122,21 @@
       </div>
 
       <div v-if="!isChemistryFolded" class="flex-1 overflow-y-auto custom-scrollbar pr-1 pt-1 opacity-100 transition-opacity duration-300 flex flex-col gap-4">
+        <div class="context-controls" @click.stop>
+          <label>
+            <span>Default source</span>
+            <strong>{{ flowerStore.defaultContextAmount }}</strong>
+          </label>
+          <input
+            :value="flowerStore.defaultContextAmount"
+            type="range"
+            min="100"
+            max="5000"
+            step="50"
+            @input="setDefaultContextAmount"
+          />
+        </div>
+
         <div class="space-y-2">
           <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Context</span>
           <div class="flex flex-wrap gap-1.5 content-start">
@@ -150,13 +185,14 @@
         </div>
         
         <div class="mb-4 px-4 py-3 rounded-xl bg-black/40 border border-white/10">
-          <label class="text-[9px] text-gray-500 block mb-2">Amount Multiplier: {{ contextMultiplier }}×</label>
+          <label class="text-[9px] text-gray-500 block mb-2">Amount Multiplier: {{ flowerStore.contextMultiplier }}×</label>
           <input 
-            v-model.number="contextMultiplier" 
+            :value="flowerStore.contextMultiplier"
             type="range" 
             min="1" 
             max="10"
             class="w-full"
+            @input="setContextMultiplier"
           />
         </div>
 
@@ -170,7 +206,7 @@
             <div class="flex items-center justify-between">
               <div>
                 <div class="text-[10px] text-white group-hover:text-primary-400">{{ ctx.name }}</div>
-                <div class="text-[8px] text-gray-500 mt-0.5">{{ ctx.stats.mols }} molecules × {{ contextMultiplier }}</div>
+                <div class="text-[8px] text-gray-500 mt-0.5">{{ ctx.stats.mols }} molecules × {{ flowerStore.contextMultiplier }}</div>
               </div>
               <ChevronRight class="text-gray-600 group-hover:text-primary-500" :size="16" />
             </div>
@@ -217,7 +253,7 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue';
+import { ref } from 'vue';
 import {
   ChevronDown,
   ChevronRight,
@@ -231,13 +267,17 @@ import {
   X,
 } from 'lucide-vue-next';
 import { ChemicalTag } from '../ui';
-import BioLoader from '../ui/BioLoader.vue';
 import { useFlowerStore } from '../../store/flowerStore';
 import { useChemicalStore } from '../../store/chemicalStore';
 import { Chemical } from '../../flower/chemical.js';
 
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();
+const contextModes = [
+  { id: 'autoinject', label: 'Auto' },
+  { id: 'endless', label: 'Endless' },
+  { id: 'manual', label: 'Manual' },
+];
 
 const props = defineProps({
   chemicals: { type: Array, default: () => [] },
@@ -250,27 +290,32 @@ const isChemistryFolded = ref(true);
 const showDebug = ref(false);
 const showContextModal = ref(false);
 const showRandomModal = ref(false);
-const contextMultiplier = ref(1);
 const randomAmount = ref(10);
-const activeGrowAmount = ref(null);
-
-watch(() => props.stats?.isGrowing, (isGrowing) => {
-  if (!isGrowing) activeGrowAmount.value = null;
-});
-
-function triggerGrow(amount) {
-  activeGrowAmount.value = amount;
-  emit('grow', amount);
-}
 
 function loadContextToFlower(contextId) {
-  emit('load-context', contextId, props.target, contextMultiplier.value);
+  emit('load-context', contextId, props.target, flowerStore.contextMultiplier);
   showContextModal.value = false;
 }
 
 function addRandomChemicals() {
   emit('add-random-chem', randomAmount.value, props.target);
   showRandomModal.value = false;
+}
+
+function triggerGrow() {
+  emit('grow', flowerStore.mutationAutoGrowAge);
+}
+
+function setMutationAge(event) {
+  flowerStore.setMutationAutoGrowAge(event.target.value);
+}
+
+function setContextMultiplier(event) {
+  flowerStore.setContextMultiplier(event.target.value);
+}
+
+function setDefaultContextAmount(event) {
+  flowerStore.setDefaultContextAmount(event.target.value);
 }
 </script>
 
@@ -300,12 +345,20 @@ function addRandomChemicals() {
   @apply text-[9px] text-purple-400 font-normal;
 }
 
-.grow-controls {
+.mutation-age-control {
   @apply flex items-center gap-1 rounded-lg bg-black/30 border border-white/5 p-1;
 }
 
+.mutation-age-control span {
+  @apply pl-2 pr-1 text-[8px] uppercase text-gray-500;
+}
+
+.mutation-age-control input {
+  @apply h-8 w-16 rounded-md border border-white/10 bg-white/5 px-2 text-[10px] text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
 .grow-button {
-  @apply relative w-10 h-8 text-[10px] font-normal hover:text-primary-500 text-gray-300 border border-white/10 rounded-md transition-all active:scale-95 bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  @apply inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-primary-500/30 bg-primary-500/10 px-2 text-[9px] uppercase text-primary-300 transition-colors hover:bg-primary-500 hover:text-dark-950 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .icon-button {
@@ -330,6 +383,22 @@ function addRandomChemicals() {
 
 .debug-button {
   @apply inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/5 px-2.5 py-1.5 text-[9px] text-gray-300 transition-colors hover:text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
+.context-controls {
+  @apply rounded-lg border border-white/10 bg-black/30 px-3 py-2;
+}
+
+.context-controls label {
+  @apply mb-2 flex items-center justify-between text-[8px] uppercase text-gray-500;
+}
+
+.context-controls strong {
+  @apply font-normal text-blue-300;
+}
+
+.context-controls input {
+  @apply w-full;
 }
 
 .chemistry-drawer {

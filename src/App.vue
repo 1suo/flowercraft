@@ -9,6 +9,9 @@
         <SocialHub v-else-if="currentPage === 'social'" />
       </main>
       
+      <!-- Thin simulation/status line -->
+      <ToastHost />
+
       <!-- Bottom Navigation: Integrated flex child -->
       <BottomNavigation
         :current-page="currentPage"
@@ -17,7 +20,6 @@
 
       <!-- Global Chemical Insight -->
       <ChemicalModal />
-      <ToastHost />
     </div>
   </TonConnectUIProvider>
 </template>

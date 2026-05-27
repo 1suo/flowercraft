@@ -7,7 +7,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 
 ### 1. Feature Modules
 - **Lab (`lab/`):** The primary gameplay view. Contains the flower simulation renderer, statistics, and evolution controls. (See `lab/NEOLIT.md`)
-  - **`LabPanel.vue`**: A compact, tabbed interface for controlling simulation parameters (Grow amount), viewing statistics (Cells, Genes), and managing environmental chemicals.
+  - **`LabPanel.vue`**: A compact interface for simulation parameters, status, mutation preview age, and environmental chemistry.
 - **Chemistry (`chemistry/`):** Encyclopedia of discovered chemicals and periodic table views.
 - **Market (`market/`):** Marketplace for buying/selling DNA and items.
 - **Social (`social/`):** Leaderboards, tasks, and referral systems.
@@ -20,13 +20,14 @@ This directory contains the Vue 3 components that make up the user interface of 
 Reusable, stateless UI components implementing the design system.
 - `Button.vue`, `Card.vue`, `Badge.vue`, `ProgressBar.vue`.
 - `IconContainer.vue`: Wrapper for consistent icon sizing/styling.
-- `ToastHost.vue`: Global toast renderer backed by `uiStore` for non-blocking success/error/status feedback.
+- `ToastHost.vue`: Thin global status line backed by `uiStore`; sits in normal app layout, shows the active physics backend/tick/alpha, exposes physics restart, and appends the latest short-lived action message when present.
 
 ## Root Components
 - `FlowerRenderer.vue`: The Three.js wrapper component that renders the 3D flower simulation. It bridges the Vue reactivity system with the `src/flower` simulation engine.
   - Integrates `LabPanel` for simulation control and statistics.
   - Runs the physics relaxation loop on WebGPU (`PhysicsGPUOctree`) with a d3-force-3d worker fallback.
   - Preserves node positions/velocities across growth updates and seeds new nodes near connected preserved neighbors.
+  - Publishes physics status to `uiStore` so the global status line reflects the active renderer.
   - Owns renderer/physics animation-frame lifecycle and resize handling.
 - `GenotypeExplorer.vue`: Visualizer for the genetic code.
 - `ChemicalRenderer.vue`: Interactive chemical designer and reaction simulator with context stats display (Mols, Mass, Stab).
@@ -34,10 +35,10 @@ Reusable, stateless UI components implementing the design system.
   - Features: React, save/load, guarded clear context, random molecule injection, and label toggle (Off/Topology/Full)
   - Tabbed interface: Builder (periodic table + sandbox), Registry (molecule list), Logs (reaction history)
   - Saves molecule graph data for later injection instead of notation-only reconstruction.
-  - Uses global toasts for reaction/save/load/delete feedback instead of blocking alerts or console-only status.
+  - Uses the global status line for reaction/save/load/delete feedback instead of blocking alerts or console-only status.
 
 ## Conventions
 - **Styling:** Tailwind CSS + DaisyUI utility classes.
 - **State:** Components largely derive state from `src/store/` but manage local transient UI state (like tab selection or hover states).
 - **Communication:** Props down, Events up. Complex state via Pinia.
-- **Feedback:** User-facing async/action feedback should use `uiStore.addToast()` and `ToastHost`, not `alert()`.
+- **Feedback:** User-facing async/action feedback should use `uiStore.addToast()` and the status line, not `alert()` or floating popups.

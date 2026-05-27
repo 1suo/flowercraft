@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Hypergraph } from '../src/flower/hypergraph.js';
 import { Chemical } from '../src/flower/chemical.js';
 import { Cell } from '../src/flower/cell.js';
+import { Flower } from '../src/flower/flower.js';
 import { Genotype } from '../src/flower/genotype.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
@@ -13,6 +14,12 @@ function assertGraphLinksArePhysicsSafe(graphData) {
     assert.equal(seen.has(key), false, `duplicate physics link ${key}`);
     seen.add(key);
   }
+}
+
+function makeContextSource(name, amount = 100) {
+  const chemical = new Chemical(name);
+  chemical.generateRandom(4);
+  return [{ chemical, amount }];
 }
 
 {
@@ -62,6 +69,63 @@ function assertGraphLinksArePhysicsSafe(graphData) {
   assert.equal(Math.round(parent.chemicalContext.get('split').amount), 30);
   assert.equal(Math.round(Array.from(daughterA.chemicalContext.values())[0].amount), 30);
   assert.equal(Math.round(Array.from(daughterB.chemicalContext.values())[0].amount), 30);
+}
+
+{
+  const flower = new Flower(new Genotype([]), {
+    defaultContextAmount: 800,
+  });
+  assert.equal(flower.externalChemicals.size, 5);
+  assert.equal(
+    Array.from(flower.externalChemicals.values()).every((item) => item.amount === 800),
+    true,
+    'default context amount should seed generated outer chemicals',
+  );
+  flower.setContextSettings({ defaultContextAmount: 1200 });
+  assert.equal(
+    Array.from(flower.contextSource.values()).every((item) => item.amount === 1200),
+    true,
+    'generated default source should resize with the default context amount setting',
+  );
+}
+
+{
+  const flower = new Flower(new Genotype([]), {
+    contextMode: 'manual',
+    contextSource: makeContextSource('manual-context', 100),
+  });
+  const id = Array.from(flower.externalChemicals.keys())[0];
+  const before = flower.externalChemicals.get(id).amount;
+  await flower.grow();
+  const after = flower.externalChemicals.get(id).amount;
+  assert.ok(after < before, 'manual context should deplete when cells absorb from it');
+}
+
+{
+  const flower = new Flower(new Genotype([]), {
+    contextMode: 'endless',
+    contextSource: makeContextSource('endless-context', 100),
+  });
+  const id = Array.from(flower.externalChemicals.keys())[0];
+  const before = flower.externalChemicals.get(id).amount;
+  await flower.grow();
+  const after = flower.externalChemicals.get(id).amount;
+  assert.equal(after, before, 'endless context should not deplete the visible reservoir');
+}
+
+{
+  const flower = new Flower(new Genotype([]), {
+    contextMode: 'autoinject',
+    contextFluxRate: 0.5,
+    contextSource: makeContextSource('autoinject-context', 100),
+  });
+  const id = Array.from(flower.externalChemicals.keys())[0];
+  flower.externalChemicals.get(id).amount = 0;
+  await flower.grow();
+  assert.ok(
+    flower.externalChemicals.get(id).amount > 0,
+    'autoinject context should replenish depleted outer chemicals before absorption',
+  );
 }
 
 console.log('core invariants passed');

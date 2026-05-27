@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { ref, onMounted } from "vue";
+import { ref } from "vue";
 import { retrieveLaunchParams } from '@telegram-apps/sdk-vue';
 
 export const useStore = defineStore("main", () => {
@@ -43,12 +43,23 @@ export const useStore = defineStore("main", () => {
 
   const dnaItems = ref([]);
 
+  const fetchJson = async (url, options) => {
+    const { headers = {}, ...rest } = options || {};
+    const response = await fetch(url, {
+      ...rest,
+      headers: { Accept: 'application/json', ...headers },
+    });
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok || !contentType.includes('application/json')) return null;
+    return response.json();
+  };
+
   const syncData = async () => {
     try {
       const { initDataRaw, startParam } = retrieveLaunchParams();
       if (!initDataRaw) return;
 
-      const response = await fetch('/api/sync', {
+      const data = await fetchJson('/api/sync', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -63,8 +74,7 @@ export const useStore = defineStore("main", () => {
         })
       });
 
-      if (response.ok) {
-        const data = await response.json();
+      if (data) {
         level.value = data.level;
         dnaPoints.value = data.dnaPoints;
         referralCode.value = data.referralCode;
@@ -77,13 +87,10 @@ export const useStore = defineStore("main", () => {
 
   const fetchLeaderboard = async () => {
     try {
-      const response = await fetch('/api/leaderboard');
-      if (response.ok) {
-        const data = await response.json();
-        topBreeders.value = data;
-      }
+      const data = await fetchJson('/api/leaderboard');
+      if (Array.isArray(data)) topBreeders.value = data;
     } catch (e) {
-      console.error('Failed to fetch leaderboard', e);
+      console.warn('Leaderboard unavailable; using local defaults.', e);
     }
   };
 
@@ -102,4 +109,3 @@ export const useStore = defineStore("main", () => {
     fetchLeaderboard
   };
 });
-

@@ -5,6 +5,13 @@ export const useUiStore = defineStore("ui", () => {
   const selectedChemical = ref(null);
   const isModalOpen = ref(false);
   const toasts = ref([]);
+  const simulationStatus = ref({
+    backend: "Init",
+    stopped: true,
+    tickCount: 0,
+    alpha: "0.000",
+  });
+  const simulationRestartToken = ref(0);
   let toastId = 0;
 
   const openChemicalModal = (chemical) => {
@@ -32,13 +39,28 @@ export const useUiStore = defineStore("ui", () => {
     return id;
   };
 
+  const updateSimulationStatus = (status = {}) => {
+    simulationStatus.value = {
+      ...simulationStatus.value,
+      ...status,
+    };
+  };
+
+  const requestSimulationRestart = () => {
+    simulationRestartToken.value += 1;
+  };
+
   return {
     selectedChemical,
     isModalOpen,
     toasts,
+    simulationStatus,
+    simulationRestartToken,
     openChemicalModal,
     closeModal,
     addToast,
     dismissToast,
+    updateSimulationStatus,
+    requestSimulationRestart,
   };
 });

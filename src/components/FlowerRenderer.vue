@@ -8,11 +8,11 @@
       :stats="flowerStats"
       :gpu-info="gpuStatus"
       v-model:target="activeTarget"
-      @grow="handleGrow"
       @add-chem="handleAddChem"
       @add-random-chem="handleAddRandomChem"
       @add-notation-chem="handleAddNotationChem"
       @load-context="handleLoadContext"
+      @grow="handleGrow"
       @toggle-run="handleToggleRun"
       @reset="handleReset"
     />
@@ -20,7 +20,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, watch, computed } from "vue";
+import { ref, onMounted, onUnmounted, watch, computed, nextTick } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Hypergraph } from "../flower/hypergraph.js";
@@ -29,6 +29,8 @@ import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
 import { PHYSICS_CONFIG } from "../flower/physicsConfig.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
 import { useChemicalStore } from "../store/chemicalStore.js";
+import { useFlowerStore } from "../store/flowerStore.js";
+import { useUiStore } from "../store/uiStore";
 import LabPanel from "./lab/LabPanel.vue";
 
 const USE_GPU = true;
@@ -44,12 +46,21 @@ const props = defineProps({
     type: Boolean,
     default: true,
   },
+  autoGrowToAge: {
+    type: Number,
+    default: null,
+  },
 });
 
 const emit = defineEmits(["select", "cell-selected", "cell-data"]);
 
 const rendererContainer = ref(null);
-const activeTarget = ref('env');
+const flowerStore = useFlowerStore();
+const uiStore = useUiStore();
+const activeTarget = computed({
+  get: () => flowerStore.activeChemicalTarget,
+  set: (target) => flowerStore.setActiveChemicalTarget(target),
+});
 const flower = ref({
   externalChemicals: new Map(),
   rootChemicals: new Map(),
@@ -63,6 +74,7 @@ const stopped = ref(false);
 const worker = ref(null);
 const bioWorker = ref(null);
 const isGrowing = ref(false);
+const pendingGrowTargetAge = ref(null);
 const physicsBackend = ref(null);
 const gpuDebugInfo = ref({ octreeNodes: 0, tickCount: 0, alpha: 1.0, posSum: 0, linkCheck: null, velMag: 0 });
 const gpuError = ref(null);
@@ -119,14 +131,31 @@ const gpuStatus = computed(() => ({
 let scene, camera, controls, renderer, mesh, graph;
 let gpuRafId = null;
 let renderRafId = null;
+let gpuLoopGeneration = 0;
 let THROTTLE = 0;
+
+function normalizeGrowSteps(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const normalized = Math.round(Number(value));
+  return Number.isFinite(normalized) ? Math.max(0, normalized) : null;
+}
+
+function initialGrowAge() {
+  return normalizeGrowSteps(props.autoGrowToAge)
+    ?? normalizeGrowSteps(props.flower?.previewAutoGrowAge)
+    ?? normalizeGrowSteps(flowerStore.mutationAutoGrowAge)
+    ?? 0;
+}
 
 function handleGrow(amount) {
   if (!bioWorker.value) return;
+  const steps = normalizeGrowSteps(amount) ?? normalizeGrowSteps(flowerStore.mutationAutoGrowAge) ?? 1;
+  if (steps <= 0) return;
   isGrowing.value = true;
+  pendingGrowTargetAge.value = (flower.value.age || 0) + steps;
   bioWorker.value.postMessage({
     type: "grow",
-    data: { steps: amount }
+    data: { steps }
   });
 }
 
@@ -158,31 +187,39 @@ function handleAddNotationChem(notation, target) {
 }
 
 function handleLoadContext(contextId, target, multiplier = 1) {
+  if (!bioWorker.value) return;
   const chemicalStore = useChemicalStore();
   const molecules = chemicalStore.loadContext(contextId);
   if (!molecules || molecules.length === 0) {
     console.warn('No molecules in context', contextId, target);
     return;
   }
-  
-  // If target is 'env', we refresh worker
+  const contextPayload = molecules.map(mol => ({
+    molecule: mol.serialize(),
+    amount: 5.0 * multiplier
+  }));
   if (target === 'env') {
-    initBioWorker(true);
+    flowerStore.setEnvironmentContextSource(contextPayload);
   }
-  
-  // Wait a bit for worker to initialize (or just send if it's 'root')
-  setTimeout(() => {
-    bioWorker.value.postMessage({
-      type: "replaceContext",
-      data: { 
-        target,
-        molecules: molecules.map(mol => ({
-          molecule: mol.serialize(),
-          amount: 5.0 * multiplier
-        }))
-      }
-    });
-  }, target === 'env' ? 200 : 0);
+  bioWorker.value.postMessage({
+    type: "replaceContext",
+    data: {
+      target,
+      molecules: contextPayload
+    }
+  });
+}
+
+function postContextSettings() {
+  if (!bioWorker.value) return;
+  bioWorker.value.postMessage({
+    type: "setContextSettings",
+    data: {
+      contextMode: flowerStore.contextMode,
+      contextFluxRate: flowerStore.contextFluxRate,
+      defaultContextAmount: flowerStore.defaultContextAmount,
+    }
+  });
 }
 
 function finiteOr(value, fallback = 0) {
@@ -361,6 +398,12 @@ function handleReset() {
   if (physicsGPU) {
     physicsGPU.alpha = PHYSICS_CONFIG.resetAlpha;
   }
+  if (worker.value) {
+    worker.value.postMessage({ type: "restart" });
+  }
+  if (stopped.value) {
+    restartSimulation();
+  }
 }
 
 
@@ -380,8 +423,10 @@ async function initGPU() {
     gpuDevice = await adapter.requestDevice();
     
     gpuDevice.addEventListener('uncapturederror', (event) => {
+      const message = event.error?.message || event.error?.toString?.() || '';
+      if (stopped.value && message.includes('destroyed')) return;
       console.error('WebGPU Uncaptured Error:', event.error);
-      gpuError.value = event.error.message || event.error.toString() || 'Uncaptured GPU error';
+      gpuError.value = message || 'Uncaptured GPU error';
     });
 
     physicsGPU = new PhysicsGPUOctree(gpuDevice);
@@ -402,18 +447,22 @@ async function initGPU() {
   }
 }
 
-function runGPULoop() {
+function runGPULoop(loopGeneration = null) {
   if (!physicsGPU) return;
+  const generation = loopGeneration ?? ++gpuLoopGeneration;
+  const gpu = physicsGPU;
   
   gpuRafId = requestAnimationFrame(async () => {
     try {
-      const state = await physicsGPU.tick(1);
+      if (stopped.value || generation !== gpuLoopGeneration || gpu !== physicsGPU) return;
+      const state = await gpu.tick(1);
+      if (stopped.value || generation !== gpuLoopGeneration || gpu !== physicsGPU) return;
       
-      if (physicsGPU.octreeNodeCount !== undefined) {
-        gpuDebugInfo.value.octreeNodes = physicsGPU.octreeNodeCount;
+      if (gpu.octreeNodeCount !== undefined) {
+        gpuDebugInfo.value.octreeNodes = gpu.octreeNodeCount;
       }
-      gpuDebugInfo.value.tickCount = physicsGPU.tickCount;
-      gpuDebugInfo.value.alpha = physicsGPU.alpha;
+      gpuDebugInfo.value.tickCount = gpu.tickCount;
+      gpuDebugInfo.value.alpha = gpu.alpha;
       
       const positions = state?.positions || [];
       const velocities = state?.velocities || [];
@@ -431,7 +480,7 @@ function runGPULoop() {
         maxPos.y = Math.max(maxPos.y, pos.y);
         maxPos.z = Math.max(maxPos.z, pos.z);
         
-        const node = graphData.value.nodes[i];
+        const node = graphData.value?.nodes?.[i];
         if (node) {
           node.x = pos.x;
           node.y = pos.y;
@@ -447,12 +496,15 @@ function runGPULoop() {
       gpuDebugInfo.value.posSum = posSum.toFixed(1);
       
       ticked();
-      if (!stopped.value) runGPULoop();
+      if (!stopped.value) runGPULoop(generation);
     } catch (error) {
+      if (stopped.value || generation !== gpuLoopGeneration || gpu !== physicsGPU) return;
       console.error("GPU physics error:", error);
       gpuError.value = error.message || error.toString() || 'Unknown GPU tick error';
       if (physicsGPU) {
+        const failedGpu = physicsGPU;
         physicsGPU = null;
+        failedGpu.dispose?.();
         physicsBackend.value = 'Worker (GPU fallback)';
         initWorker();
       }
@@ -472,8 +524,10 @@ function initWorker() {
     physicsBackend.value = 'Worker';
     
     worker.value.onmessage = (event) => {
-      const { type, nodes } = event.data;
+      const { type, nodes, tickCount, alpha } = event.data;
       if (type === "tick") {
+        gpuDebugInfo.value.tickCount = tickCount ?? gpuDebugInfo.value.tickCount + 1;
+        gpuDebugInfo.value.alpha = alpha ?? gpuDebugInfo.value.alpha;
         nodes.forEach((workerNode) => {
           const localNode = graphData.value.nodes.find(n => n.id === workerNode.id);
           if (localNode) {
@@ -607,6 +661,13 @@ function handleResize() {
 
 onUnmounted(() => {
   stopped.value = true;
+  gpuLoopGeneration++;
+  uiStore.updateSimulationStatus({
+    backend: 'Idle',
+    stopped: true,
+    tickCount: 0,
+    alpha: '0.000',
+  });
   rendererContainer.value?.removeEventListener('click', onMouseClick);
   window.removeEventListener('resize', handleResize);
   if (gpuRafId !== null) {
@@ -636,13 +697,31 @@ onUnmounted(() => {
 
 watch(
   () => props.flower,
-  (newFlower, oldFlower) => {
+  async (newFlower, oldFlower) => {
     if (newFlower) {
+      await nextTick();
       flower.value.genotype = newFlower.genotype;
       initBioWorker();
     }
   },
+);
+
+watch(
+  () => [flowerStore.contextMode, flowerStore.contextFluxRate, flowerStore.defaultContextAmount],
+  () => postContextSettings()
+);
+
+watch(
+  gpuStatus,
+  (status) => uiStore.updateSimulationStatus(status),
   { immediate: true }
+);
+
+watch(
+  () => uiStore.simulationRestartToken,
+  (token, oldToken) => {
+    if (token !== oldToken) handleReset();
+  }
 );
 
 function createMesh() {
@@ -719,10 +798,14 @@ function initBioWorker(skipInitialGrowth = false) {
   bioWorker.value.onmessage = (event) => {
     const { type, data } = event.data;
     if (type === "update") {
-      isGrowing.value = false;
+      if (pendingGrowTargetAge.value === null || data.stats.age >= pendingGrowTargetAge.value) {
+        isGrowing.value = false;
+        pendingGrowTargetAge.value = null;
+      }
       
       // Update local "shadow" flower
       flower.value.age = data.stats.age;
+      flower.value.contextMode = data.stats.contextMode;
       flower.value.cells = data.cellsData.map(c => ({
           ...c,
           getColor: () => c.color // Mock getColor for mesh update
@@ -752,22 +835,39 @@ function initBioWorker(skipInitialGrowth = false) {
   };
 
   if (props.flower?.genotype) {
+    flower.value.age = 0;
+    const settings = flowerStore.getSimulationSettings();
+    const initialGrowSteps = skipInitialGrowth ? 0 : Math.max(0, Math.round(Number(initialGrowAge()) || 0));
+    isGrowing.value = initialGrowSteps > 0;
+    pendingGrowTargetAge.value = initialGrowSteps > 0 ? initialGrowSteps : null;
     bioWorker.value.postMessage({
       type: "init",
-      data: { genotypeHex: props.flower.genotype.toHexString() }
+      data: {
+        genotypeHex: props.flower.genotype.toHexString(),
+        contextMode: settings.contextMode,
+        contextFluxRate: settings.contextFluxRate,
+        defaultContextAmount: settings.defaultContextAmount,
+        contextSource: settings.contextSource,
+        initialGrowSteps,
+      }
     });
-    // Don't grow initially, flower will be empty until context is loaded
-    if (!skipInitialGrowth) {
-      handleGrow(1);
-    }
   } else if (flower.value.genotype) {
+    flower.value.age = 0;
+    const settings = flowerStore.getSimulationSettings();
+    const initialGrowSteps = skipInitialGrowth ? 0 : Math.max(0, Math.round(Number(initialGrowAge()) || 0));
+    isGrowing.value = initialGrowSteps > 0;
+    pendingGrowTargetAge.value = initialGrowSteps > 0 ? initialGrowSteps : null;
     bioWorker.value.postMessage({
       type: "init",
-      data: { genotypeHex: flower.value.genotype.toHexString() }
+      data: {
+        genotypeHex: flower.value.genotype.toHexString(),
+        contextMode: settings.contextMode,
+        contextFluxRate: settings.contextFluxRate,
+        defaultContextAmount: settings.defaultContextAmount,
+        contextSource: settings.contextSource,
+        initialGrowSteps,
+      }
     });
-    if (!skipInitialGrowth) {
-      handleGrow(1);
-    }
   }
 }
 
@@ -908,6 +1008,7 @@ function ticked() {
 
 function stopSimulation() {
   stopped.value = true;
+  gpuLoopGeneration++;
   if (worker.value) worker.value.postMessage({ type: "stop" });
   if (gpuRafId !== null) {
     cancelAnimationFrame(gpuRafId);

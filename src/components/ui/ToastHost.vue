@@ -1,116 +1,104 @@
 <template>
-  <div class="toast-host" aria-live="polite" aria-atomic="false">
-    <TransitionGroup name="toast">
-      <div
-        v-for="toast in uiStore.toasts"
-        :key="toast.id"
-        class="toast-item"
-        :class="typeClass(toast.type)"
-      >
-        <component :is="typeIcon(toast.type)" class="toast-icon" :size="18" />
-        <div class="min-w-0 flex-1">
-          <div v-if="toast.title" class="toast-title">{{ toast.title }}</div>
-          <div v-if="toast.message" class="toast-message">{{ toast.message }}</div>
-        </div>
-        <button class="toast-close" aria-label="Dismiss notification" @click="uiStore.dismissToast(toast.id)">
-          <X :size="14" />
-        </button>
-      </div>
-    </TransitionGroup>
+  <div class="status-line" :class="typeClass(latestToast?.type)" aria-live="polite" aria-atomic="true">
+    <span class="status-dot" />
+    <span class="status-params">
+      <span>{{ backendLabel }}</span>
+      <span>tick {{ simulationStatus.tickCount }}</span>
+      <span>alpha {{ simulationStatus.alpha }}</span>
+      <span>{{ simulationStatus.stopped ? 'halted' : 'running' }}</span>
+    </span>
+    <button class="status-action" type="button" title="Restart physics relaxation" @click="uiStore.requestSimulationRestart">
+      Restart
+    </button>
+    <span v-if="latestToast" class="status-message">
+      <span v-if="latestToast.title" class="status-title">{{ latestToast.title }}</span>
+      <span v-if="latestToast.message">{{ latestToast.message }}</span>
+    </span>
   </div>
 </template>
 
 <script setup>
-import { CircleAlert, CircleCheck, Info, X } from 'lucide-vue-next';
+import { computed } from 'vue';
 import { useUiStore } from '../../store/uiStore';
 
 const uiStore = useUiStore();
-
-function typeIcon(type) {
-  if (type === 'success') return CircleCheck;
-  if (type === 'error' || type === 'warning') return CircleAlert;
-  return Info;
-}
+const latestToast = computed(() => uiStore.toasts[uiStore.toasts.length - 1] || null);
+const simulationStatus = computed(() => uiStore.simulationStatus);
+const backendLabel = computed(() => {
+  const backend = simulationStatus.value.backend || 'Init';
+  if (backend.includes('Worker')) return 'CPU';
+  if (backend.includes('GPU')) return 'GPU';
+  return backend;
+});
 
 function typeClass(type) {
   return {
-    success: 'toast-success',
-    error: 'toast-error',
-    warning: 'toast-warning',
-    info: 'toast-info',
-  }[type] || 'toast-info';
+    success: 'status-success',
+    error: 'status-error',
+    warning: 'status-warning',
+    info: 'status-info',
+  }[type] || 'status-info';
 }
 </script>
 
 <style scoped>
-.toast-host {
-  @apply fixed top-20 left-3 right-3 z-[300] flex flex-col gap-2 pointer-events-none sm:left-auto sm:w-[360px];
+.status-line {
+  @apply relative z-[40] h-6 shrink-0 flex items-center gap-2 border-t border-white/10 bg-black/70 px-3 font-mono text-[9px] text-dark-300 backdrop-blur-md;
 }
 
-.toast-item {
-  @apply pointer-events-auto flex items-start gap-3 rounded-lg border bg-glass-bg px-4 py-3 text-white shadow-glass backdrop-blur-glass;
+.status-dot {
+  @apply h-1.5 w-1.5 shrink-0 rounded-full bg-blue-300;
 }
 
-.toast-icon {
-  @apply mt-0.5 shrink-0;
+.status-params {
+  @apply min-w-0 flex flex-nowrap items-center gap-2 overflow-hidden uppercase text-dark-500;
 }
 
-.toast-title {
-  @apply text-xs font-normal uppercase leading-tight;
+.status-params span {
+  @apply shrink-0;
 }
 
-.toast-message {
-  @apply mt-1 text-[11px] text-dark-300 leading-snug;
+.status-message {
+  @apply min-w-0 truncate text-dark-300;
 }
 
-.toast-close {
-  @apply -mr-1 rounded-md p-1 text-dark-400 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+.status-action {
+  @apply pointer-events-auto h-5 shrink-0 rounded border border-white/10 bg-white/5 px-2 text-[8px] uppercase text-dark-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
-.toast-success {
-  @apply border-primary-500/30;
+.status-title {
+  @apply mr-1 uppercase text-white;
 }
 
-.toast-success .toast-icon,
-.toast-success .toast-title {
-  @apply text-primary-500;
+.status-success .status-dot {
+  @apply bg-primary-500;
 }
 
-.toast-error {
-  @apply border-red-500/30;
+.status-success .status-title {
+  @apply text-primary-400;
 }
 
-.toast-error .toast-icon,
-.toast-error .toast-title {
+.status-error .status-dot {
+  @apply bg-red-400;
+}
+
+.status-error .status-title {
   @apply text-red-400;
 }
 
-.toast-warning {
-  @apply border-orange-500/30;
+.status-warning .status-dot {
+  @apply bg-orange-400;
 }
 
-.toast-warning .toast-icon,
-.toast-warning .toast-title {
+.status-warning .status-title {
   @apply text-orange-400;
 }
 
-.toast-info {
-  @apply border-blue-500/25;
+.status-info .status-dot {
+  @apply bg-blue-300;
 }
 
-.toast-info .toast-icon,
-.toast-info .toast-title {
+.status-info .status-title {
   @apply text-blue-300;
-}
-
-.toast-enter-active,
-.toast-leave-active {
-  transition: opacity 0.2s ease, transform 0.2s ease;
-}
-
-.toast-enter-from,
-.toast-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
 }
 </style>

@@ -13,26 +13,32 @@ This directory contains the Pinia stores that manage the application's global st
   - `topBreeders`: Cached leaderboard data.
 - **Actions:**
   - `syncData()`: Authenticates with `/api/sync` using Telegram `initData` and persists user stats.
-  - `fetchLeaderboard()`: Updates `topBreeders` from `/api/leaderboard`.
+  - `fetchLeaderboard()`: Updates `topBreeders` from `/api/leaderboard` when JSON is available; keeps local defaults for dev/static fallbacks.
 
 ### 2. UI Store (`uiStore.js`)
 **Role:** Global transient UI state.
 - **State:**
   - `selectedChemical`, `isModalOpen`: Chemical insight modal state.
-  - `toasts`: Non-blocking notification queue rendered by `ToastHost.vue`.
+  - `toasts`: Short-lived notification queue rendered as the global status line by `ToastHost.vue`.
+  - `simulationStatus`: Active renderer physics backend, tick, alpha, and run/stop state for the global status line.
+  - `simulationRestartToken`: Monotonic signal incremented by the status-line restart control and consumed by `FlowerRenderer.vue`.
 - **Actions:**
   - `openChemicalModal(chemical)` / `closeModal()`: Manage chemical details.
-  - `addToast({ type, title, message, duration })`: Adds success/error/warning/info feedback and auto-dismisses by default.
-  - `dismissToast(id)`: Removes a toast manually.
+  - `addToast({ type, title, message, duration })`: Adds success/error/warning/info feedback to the status line and auto-dismisses by default.
+  - `dismissToast(id)`: Removes a queued status manually.
+  - `updateSimulationStatus(status)` / `requestSimulationRestart()`: Bridge renderer physics telemetry and restart intent into global app chrome.
 
 ### 3. Flower Store (`flowerStore.js`)
 **Role:** Main application state.
 - **State:**
   - `flowers`: Array of active `Flower` simulation instances.
   - `activeGenotype`: The `Genotype` currently selected or being designed.
+  - Simulation settings: chemical context mode, context flux rate, mutation preview age, active chemistry target, default generated context amount, saved-context multiplier, and the saved environment context source.
 - **Actions:**
   - `createFlower(genotype)`: Instantiates a new simulation.
   - `generateGenotype(genes)`: Factory for Genotype objects.
+  - `setContextMode(mode)` / `setMutationAutoGrowAge(age)`: Configure the worker-backed lab simulation.
+  - `setEnvironmentContextSource(source)`: Stores the serialized source molecules used when new worker previews initialize.
   - `deployActiveDna(tonConnectUI)`: **Blockchain Transaction**. Verifies wallet readiness, serializes the active genotype, and sends a transaction to the TON network to mint it as a digital asset.
 - **Dependencies:**
   - `src/flower/`: Imports `Flower`, `Genotype`.
@@ -46,7 +52,7 @@ This directory contains the Pinia stores that manage the application's global st
 ## Key Workflows
 
 ### Simulation Bridge
-The store acts as the factory for the simulation. The UI requests a new flower via `createFlower`, and the store returns the instance. The UI then typically holds a reference to this instance for the render loop (managed outside the store in the component, usually).
+The store acts as the factory and settings source for the simulation. The UI requests a new flower via `createFlower`, and `FlowerRenderer` passes store settings to `bioWorker` on init and context-mode changes. Mutation previews use `mutationAutoGrowAge` as the worker grow step target.
 
 ### Blockchain Integration
 1. **Serialization:** `activeGenotype.toHexString()` converts the DNA to a format suitable for on-chain storage.

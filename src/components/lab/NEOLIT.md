@@ -10,9 +10,10 @@ The Lab module is the central hub of the application where the user interacts wi
 
 ### 2. Simulation Control & Monitoring
 - **`LabPanel.vue`:** A compact overlay for real-time simulation control and environmental chemistry. Integrated directly into `FlowerRenderer`.
-  - Default view exposes user-facing status only: cells, age, expression, growth buttons, and a folded chemistry drawer.
+  - Default view exposes user-facing status only: cells, age, expression, shared growth step count, a manual grow button, and a folded chemistry drawer.
   - Advanced physics readouts (backend, alpha, tick, play/halt, re-relax) are hidden behind the settings toggle.
-  - Growth buttons track the requested amount so only the active `+1`/`+10`/`+100` action shows a loader.
+  - Chemical context mode is controlled through Auto / Endless / Manual settings and sent to the simulation worker.
+  - Default generated environment source amount is adjustable from the chemistry drawer.
   - Random chemistry injection is capped at 250 and saved context multiplier is capped at 10.
   - Saved library molecules are injected through serialized molecule graph data, not notation-only reconstruction.
 
@@ -28,8 +29,8 @@ The Lab module is the central hub of the application where the user interacts wi
 - **`ActionButtons.vue`:** Contextual actions for the user.
   - Normal state: Mutate, Mint, DNA, Random.
   - Draft state: Keep, Again, Discard.
-  - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep.
-  - Random lineage reset is confirmation-gated, and mint/reset/mutation feedback uses global toasts.
+  - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, and lineage flower worker initialization auto-grows to the configured step count.
+  - Random lineage reset is immediate, and mint/reset/mutation feedback uses the global status line.
 - **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a Step-by-Step VM execution tracer.
 - **`CellViewer.vue`:** An interactive inspector for individual cells. Uses accordions to organize data:
   - **Descriptor**: Breakdown of biological traits with metabolic/structural color coding.

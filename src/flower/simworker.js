@@ -3,6 +3,7 @@ import * as d3 from "d3-force-3d";
 import { PHYSICS_CONFIG } from "./physicsConfig.js";
 
 let simulation;
+let tickCount = 0;
 
 function sanitizeLinks(links) {
   const seen = new Set();
@@ -26,6 +27,7 @@ self.onmessage = (event) => {
     case "init":
       const { nodes } = data;
       const links = sanitizeLinks(data.links);
+      tickCount = 0;
 
       simulation = d3
         .forceSimulation(data.nodes)
@@ -61,6 +63,7 @@ self.onmessage = (event) => {
         .velocityDecay(0) // Disable internal decay: we apply it manually for stiffness support
         .alphaMin(0.001) // Default threshold for "end"
         .on("tick", () => {
+          tickCount += 1;
           // Apply stiffness-based damping (Inertia/Anchorness)
           const nodes = simulation.nodes();
           const globalDecay = PHYSICS_CONFIG.velocityDecay;
@@ -74,6 +77,8 @@ self.onmessage = (event) => {
 
           self.postMessage({
             type: "tick",
+            tickCount,
+            alpha: simulation.alpha(),
             nodes: nodes
               .map((n) => ({ id: n.id, x: n.x, y: n.y, z: n.z, vx: n.vx, vy: n.vy, vz: n.vz })),
           });
@@ -97,14 +102,17 @@ self.onmessage = (event) => {
 
     case "restart":
       if (!simulation) return;
-      simulation.restart();
+      simulation.alpha(Math.max(simulation.alpha(), PHYSICS_CONFIG.resetAlpha)).restart();
       break;
 
     case "tick":
       if (!simulation) return;
       simulation.tick(data.times || 1); // Manual tick with optional count
+      tickCount += data.times || 1;
       self.postMessage({
         type: "tick",
+        tickCount,
+        alpha: simulation.alpha(),
         nodes: simulation.nodes().map((n) => ({
           id: n.id,
           x: n.x,

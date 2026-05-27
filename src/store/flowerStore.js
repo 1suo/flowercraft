@@ -16,6 +16,13 @@ export const useFlowerStore = defineStore("flower", () => {
   const flowers = ref([]);
   const activeGenotype = ref(null);
   const customChemicals = ref([]);
+  const contextMode = ref("autoinject");
+  const contextFluxRate = ref(0.08);
+  const mutationAutoGrowAge = ref(100);
+  const activeChemicalTarget = ref("env");
+  const contextMultiplier = ref(1);
+  const defaultContextAmount = ref(500);
+  const environmentContextSource = ref(null);
 
   const contractAddress = "kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0";
   const client = new TonClient({
@@ -39,7 +46,9 @@ export const useFlowerStore = defineStore("flower", () => {
   };
 
   const createFlower = (genotype) => {
-    const flower = new Flower(genotype);
+    const flower = new Flower(genotype, {
+      defaultContextAmount: defaultContextAmount.value,
+    });
     return flower;
   };
 
@@ -54,6 +63,53 @@ export const useFlowerStore = defineStore("flower", () => {
   const removeCustomChemical = (index) => {
     customChemicals.value.splice(index, 1);
   };
+
+  const setContextMode = (mode) => {
+    if (!["autoinject", "endless", "manual"].includes(mode)) return;
+    contextMode.value = mode;
+  };
+
+  const setContextFluxRate = (rate) => {
+    const normalized = Number(rate);
+    if (!Number.isFinite(normalized)) return;
+    contextFluxRate.value = Math.max(0, Math.min(1, normalized));
+  };
+
+  const setMutationAutoGrowAge = (age) => {
+    const normalized = Math.round(Number(age));
+    if (!Number.isFinite(normalized)) return;
+    mutationAutoGrowAge.value = Math.max(1, Math.min(1000, normalized));
+  };
+
+  const setActiveChemicalTarget = (target) => {
+    if (!["env", "root"].includes(target)) return;
+    activeChemicalTarget.value = target;
+  };
+
+  const setContextMultiplier = (multiplier) => {
+    const normalized = Number(multiplier);
+    if (!Number.isFinite(normalized)) return;
+    contextMultiplier.value = Math.max(1, Math.min(10, normalized));
+  };
+
+  const setDefaultContextAmount = (amount) => {
+    const normalized = Math.round(Number(amount));
+    if (!Number.isFinite(normalized)) return;
+    defaultContextAmount.value = Math.max(50, Math.min(5000, normalized));
+  };
+
+  const setEnvironmentContextSource = (source) => {
+    environmentContextSource.value = Array.isArray(source) ? source : null;
+  };
+
+  const getSimulationSettings = () => ({
+    contextMode: contextMode.value,
+    contextFluxRate: contextFluxRate.value,
+    contextSource: environmentContextSource.value,
+    contextMultiplier: contextMultiplier.value,
+    defaultContextAmount: defaultContextAmount.value,
+    mutationAutoGrowAge: mutationAutoGrowAge.value,
+  });
 
   const contract = client.open(
     DnaStore.fromAddress(Address.parse(contractAddress)),
@@ -106,8 +162,23 @@ export const useFlowerStore = defineStore("flower", () => {
     flowers,
     activeGenotype: computed(() => activeGenotype.value),
     customChemicals,
+    contextMode: computed(() => contextMode.value),
+    contextFluxRate: computed(() => contextFluxRate.value),
+    mutationAutoGrowAge: computed(() => mutationAutoGrowAge.value),
+    activeChemicalTarget: computed(() => activeChemicalTarget.value),
+    contextMultiplier: computed(() => contextMultiplier.value),
+    defaultContextAmount: computed(() => defaultContextAmount.value),
+    environmentContextSource: computed(() => environmentContextSource.value),
     addCustomChemical,
     removeCustomChemical,
+    setContextMode,
+    setContextFluxRate,
+    setMutationAutoGrowAge,
+    setActiveChemicalTarget,
+    setContextMultiplier,
+    setDefaultContextAmount,
+    setEnvironmentContextSource,
+    getSimulationSettings,
     createFlower,
     generateGenotype,
     genotypeFromHexString,

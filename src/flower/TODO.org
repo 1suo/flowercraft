@@ -42,6 +42,48 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-27] Restored manual grow action using configured step count
+    Files changed: src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue
+    Docs updated: src/components/lab/NEOLIT.md
+    Notes: The lab step input now drives both mutation preview initialization and a Grow button that advances the active flower further by the configured number of worker grow steps.
+    Status: WAITING
+
+    [2026-05-27] Restored physics status line semantics
+    Files changed: src/components/ui/ToastHost.vue, src/store/uiStore.js, src/components/FlowerRenderer.vue, src/flower/simworker.js
+    Docs updated: src/components/NEOLIT.md, src/store/NEOLIT.md, src/flower/NEOLIT.md
+    Notes: The bottom status line now shows actual physics backend/tick/alpha and exposes a restart action that re-kicks the active renderer relaxation instead of showing synthetic chemistry settings.
+    Status: WAITING
+
+    [2026-05-27] Fixed lineage flower auto-grow defaulting to age 1
+    Files changed: src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
+    Docs updated: src/components/lab/NEOLIT.md
+    Notes: Renderer initial grow step resolution now uses explicit configured ages without a hardcoded 1-step fallback, and PhytoLab passes the mutation preview age for initial/committed lineage flowers as well as drafts.
+    Status: WAITING
+
+    [2026-05-27] Corrected status chrome, lineage reset, and default context sizing
+    Files changed: src/components/ui/ToastHost.vue, src/App.vue, src/store/flowerStore.js, src/flower/flower.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, src/components/lab/PhylogeneticTree.vue, scripts/core-invariants.mjs
+    Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/store/NEOLIT.md, src/flower/NEOLIT.md
+    Notes: Status now remains in normal layout and shows real simulation parameters without filler text, default generated context amount is 500 and adjustable, random lineage reset is direct, and the lineage strip is compact again.
+    Status: WAITING
+
+    [2026-05-27] Fixed dev API fallback handling, WebGPU remount race, and status feedback
+    Files changed: src/store/index.js, src/components/FlowerRenderer.vue, src/components/ui/ToastHost.vue
+    Docs updated: NEOLIT.md, src/store/NEOLIT.md, src/components/NEOLIT.md, src/flower/NEOLIT.md
+    Notes: Leaderboard fetch now ignores non-JSON dev fallbacks, stale WebGPU loops are invalidated before buffer disposal, and transient feedback renders as a thin status line with simulation parameters instead of popup toasts.
+    Status: WAITING
+
+    [2026-05-27] Fixed mutation preview auto-grow target timing
+    Files changed: src/flower/bioWorker.js, src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
+    Docs updated: none (existing lab docs already describe auto-grow behavior)
+    Notes: Draft flowers now carry their preview age explicitly, renderer remounts per flower id, and worker init performs initial grow steps before its first update so previews start at the requested age.
+    Status: WAITING
+
+    [2026-05-27] Implemented chemical context maintenance and mutation auto-grow
+    Files changed: src/flower/flower.js, src/flower/bioWorker.js, src/store/flowerStore.js, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue, scripts/core-invariants.mjs
+    Docs updated: NEOLIT.md, src/flower/NEOLIT.md, src/store/NEOLIT.md, src/components/lab/NEOLIT.md
+    Notes: Added autoinject/endless/manual outer context modes, centralized simulation settings in flowerStore, and replaced visible grow buttons with mutation preview age driving worker grow steps.
+    Status: WAITING
+
     [2026-05-26] Stabilized core graph, chemistry transport, and physics continuity.
     Files changed: hypergraph.js, genevm.js, chemical.js, cell.js, flower.js consumers via bioWorker.js, physicsGPU_octree.js, simworker.js, FlowerRenderer.vue
     Docs updated: NEOLIT.md (SYSTEM), src/flower/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md

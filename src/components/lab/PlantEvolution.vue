@@ -3,11 +3,13 @@
     <figure class="absolute inset-0 z-0">
       <FlowerRenderer 
         ref="rendererRef"
+        :key="flower?.id ?? 'empty'"
         v-if="flower" 
         :flower="flower" 
         :bg="'#000000'" 
         :transparent="true" 
         :showControls="true"
+        :auto-grow-to-age="autoGrowToAge"
         @cell-selected="handleCellSelected"
         @cell-data="handleCellData"
       />
@@ -23,6 +25,7 @@ import { Flower } from '../../flower/flower';
 
 const props = defineProps({
   flower: Flower,
+  autoGrowToAge: { type: Number, default: null },
 });
 
 const emit = defineEmits(['cell-selected', 'renderer-ready', 'cell-data']);

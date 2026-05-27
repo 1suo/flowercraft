@@ -1,7 +1,7 @@
 <template>
   <div class="phylogenetic-tree-compact">
-    <div class="flex items-center gap-2 shrink-0 text-[10px] uppercase text-dark-400">
-      <GitBranch :size="14" class="text-primary-500" />
+    <div class="flex items-center gap-1.5 shrink-0 text-[9px] uppercase text-dark-400">
+      <GitBranch :size="12" class="text-primary-500" />
       <span>Lineage</span>
     </div>
     <div class="lineage-dots">
@@ -49,15 +49,15 @@ const isActive = (genIndex: number) => {
 
 <style scoped>
 .phylogenetic-tree-compact {
-  @apply z-50 shrink-0 flex items-center gap-3 px-4 py-2 border-b border-white/5 bg-black/20;
+  @apply z-50 shrink-0 flex items-center gap-2 px-3 py-1 border-b border-white/5 bg-black/20;
 }
 
 .lineage-dots {
-  @apply flex gap-2 overflow-x-auto py-1 custom-scrollbar;
+  @apply flex gap-1 overflow-x-auto py-0.5 custom-scrollbar;
 }
 
 .generation-button {
-  @apply min-w-10 h-10 rounded-lg border flex items-center justify-center transition-all duration-300 font-mono text-[10px] font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  @apply min-w-7 h-6 rounded-md border px-1 flex items-center justify-center transition-all duration-300 font-mono text-[8px] font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .custom-scrollbar::-webkit-scrollbar { height: 2px; }

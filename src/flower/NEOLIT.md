@@ -25,7 +25,14 @@ This directory contains the core biological simulation logic for Flowercraft. It
   - Byte 6: Visual / Stability
   - Byte 7: Mass
 - `chemicalContext`: Map of chemical IDs to {chemical, amount}.
-- `history`: Array of serializable snapshots (descriptor, metrics, chemicals) recorded every 10 ticks.
+- `history`: Bounded array of serializable snapshots (descriptor, metrics, chemicals) recorded from cell ticks.
+
+### Flower Context
+- `externalChemicals`: Outer chemical pool that cells absorb from.
+- `contextSource`: Serialized/source chemical field used to maintain the outer pool.
+- `contextMode`: `autoinject` refills toward the source each grow step, `endless` lets cells absorb from a non-depleting reservoir, and `manual` leaves the pool to deplete naturally.
+- `contextFluxRate`: Fraction of each source amount that can refill the outer pool per grow step in `autoinject` mode.
+- `defaultContextAmount`: Amount assigned to each generated default environment molecule when no saved context source is loaded.
 
 ### Genotype
 - `genes`: Array of objects containing a `sequence` (hex-like string of 2-letter opcodes).
@@ -34,18 +41,20 @@ This directory contains the core biological simulation logic for Flowercraft. It
 
 ### Growth Loop
 1. `Flower.grow()` is called (usually in a worker).
-2. `Cell.tick()` executes for each cell:
+2. The outer chemical context is maintained according to `contextMode`.
+3. Cells absorb from the outer context, then `Cell.tick()` executes for each cell:
    - Reads descriptor traits.
    - Executes GeneVM instructions for the `activeGeneIndex`.
    - Performs internal chemistry reactions.
    - Updates descriptor based on internal chemical state.
-3. `Flower` resolves global interactions (absorption from environment, signaling between neighbors).
+4. `Flower` resolves global interactions, including signaling between neighbors.
 
 ### Graph and Physics Invariants
 - `Hypergraph.toGraphData()` emits renderer nodes, triangle indices, and physics-safe links. Links are unique unordered vertex pairs and never self-links.
 - `GeneVM` computes both match and action encodings for procedural graph changes. `Hypergraph.applyProceduralRule()` applies the action only when the encoded match fits the target vertex.
 - The renderer preserves existing node positions/velocities by id between worker updates; new nodes are placed near connected preserved neighbors to create local "pop-in" growth instead of a full mesh reset.
-- GPU physics filters invalid links, dispatches link work by node count, avoids same-pass velocity feedback in link solving, and returns the single per-frame readback used by the renderer.
+- GPU physics filters invalid links, dispatches link work by node count, avoids same-pass velocity feedback in link solving, and returns the single per-frame readback used by the renderer. The Vue renderer invalidates stale WebGPU loops before disposing buffers so remounts can fall back cleanly instead of reading destroyed buffers.
+- Worker physics reports tick/alpha telemetry and treats restart as a fresh relaxation kick, matching the status-line restart control.
 
 ### Chemical Serialization
 - `Chemical.serialize()` and `Chemical.fromSerialized()` are the hot state transport format for UI/worker communication and saved contexts.
