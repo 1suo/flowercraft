@@ -27,6 +27,8 @@ export const useFlowerStore = defineStore("flower", () => {
   const contextMultiplier = ref(1);
   const defaultContextAmount = ref(2000);
   const defaultContextCount = ref(12);
+  const newLineageGeneCount = ref(32);
+  const newLineageGeneLength = ref(34);
   const environmentContextSource = ref(null);
 
   const contractAddress = "kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0";
@@ -35,7 +37,12 @@ export const useFlowerStore = defineStore("flower", () => {
   });
 
   const generateGenotype = (genes) => {
-    return new Genotype(genes);
+    if (genes) return new Genotype(genes);
+    const generatedGenes = [];
+    for (let i = 0; i < newLineageGeneCount.value; i++) {
+      generatedGenes.push(new Gene(newLineageGeneLength.value));
+    }
+    return new Genotype(generatedGenes);
   };
 
   const genotypeFromHexString = (hex) => {
@@ -147,6 +154,18 @@ export const useFlowerStore = defineStore("flower", () => {
     defaultContextCount.value = Math.max(1, Math.min(64, normalized));
   };
 
+  const setNewLineageGeneCount = (count) => {
+    const normalized = Math.round(Number(count));
+    if (!Number.isFinite(normalized)) return;
+    newLineageGeneCount.value = Math.max(1, Math.min(128, normalized));
+  };
+
+  const setNewLineageGeneLength = (length) => {
+    const normalized = Math.round(Number(length));
+    if (!Number.isFinite(normalized)) return;
+    newLineageGeneLength.value = Math.max(2, Math.min(512, normalized));
+  };
+
   const setEnvironmentContextSource = (source) => {
     environmentContextSource.value = Array.isArray(source) ? source : null;
   };
@@ -158,6 +177,8 @@ export const useFlowerStore = defineStore("flower", () => {
     contextMultiplier: contextMultiplier.value,
     defaultContextAmount: defaultContextAmount.value,
     defaultContextCount: defaultContextCount.value,
+    newLineageGeneCount: newLineageGeneCount.value,
+    newLineageGeneLength: newLineageGeneLength.value,
     mutationAutoGrowAge: mutationAutoGrowAge.value,
     mutation: getMutationSettings(),
   });
@@ -224,6 +245,9 @@ export const useFlowerStore = defineStore("flower", () => {
     contextMultiplier: computed(() => contextMultiplier.value),
     defaultContextAmount: computed(() => defaultContextAmount.value),
     defaultContextCount: computed(() => defaultContextCount.value),
+    newLineageGeneCount: computed(() => newLineageGeneCount.value),
+    newLineageGeneLength: computed(() => newLineageGeneLength.value),
+    newLineageGenomeLength: computed(() => newLineageGeneCount.value * newLineageGeneLength.value),
     environmentContextSource: computed(() => environmentContextSource.value),
     addCustomChemical,
     removeCustomChemical,
@@ -239,6 +263,8 @@ export const useFlowerStore = defineStore("flower", () => {
     setContextMultiplier,
     setDefaultContextAmount,
     setDefaultContextCount,
+    setNewLineageGeneCount,
+    setNewLineageGeneLength,
     setEnvironmentContextSource,
     getSimulationSettings,
     createFlower,

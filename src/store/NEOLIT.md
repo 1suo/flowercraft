@@ -33,12 +33,13 @@ This directory contains the Pinia stores that manage the application's global st
 - **State:**
   - `flowers`: Array of active `Flower` simulation instances.
   - `activeGenotype`: The `Genotype` currently selected or being designed.
-  - Simulation settings: chemical context mode, context flux rate, mutation preview age, mutation gene/opcode rates, mutation range, active chemistry target, default generated context amount/count, saved-context multiplier, and the saved environment context source.
+  - Simulation settings: chemical context mode, context flux rate, mutation preview age, mutation gene/opcode rates, mutation range, active chemistry target, default generated context amount/count, new-lineage gene count/size, saved-context multiplier, and the saved environment context source.
 - **Actions:**
   - `createFlower(genotype)`: Instantiates a new simulation.
-  - `generateGenotype(genes)`: Factory for Genotype objects.
+  - `generateGenotype(genes)`: Factory for Genotype objects; without explicit genes it uses the new-lineage gene count/size settings.
   - `setContextMode(mode)` / `setMutationAutoGrowAge(age)`: Configure the worker-backed lab simulation.
   - `setMutationGeneRate(rate)` / `setMutationOpcodeRate(rate)` / `setMutationRangeStart(start)` / `setMutationRangeEnd(end)`: Configure draft mutation generation.
+  - `setNewLineageGeneCount(count)` / `setNewLineageGeneLength(length)`: Configure future random/new lineage genotype dimensions.
   - `getMutationSettings(genomeLength)`: Returns mutation settings clamped to the active flattened genotype length.
   - `setEnvironmentContextSource(source)`: Stores the serialized source molecules used when new worker previews initialize.
   - `deployActiveDna(tonConnectUI)`: **Blockchain Transaction**. Verifies wallet readiness, serializes the active genotype, and sends a transaction to the TON network to mint it as a digital asset.

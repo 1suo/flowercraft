@@ -112,6 +112,10 @@ watch(parentFlower, (newParent) => {
 
 const createNewFlower = (parentGeno) => {
   const newGeno = parentGeno ? parentGeno.mutate(0, 0) : flowerStore.generateGenotype();
+  if (!parentGeno) {
+    flowerStore.setMutationRangeStart(0);
+    flowerStore.setMutationRangeEnd(newGeno.getLinearLength());
+  }
   const newFlower = flowerStore.createFlower(newGeno);
   newFlower.genotype = newGeno;
   newFlower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;

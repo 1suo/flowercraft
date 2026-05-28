@@ -6,7 +6,6 @@
       v-if="showControls"
       :chemicals="chemicalsList"
       :stats="flowerStats"
-      :gpu-info="gpuStatus"
       :mutation-mode="mutationMode"
       :mutation-params="mutationParams"
       :genome-length="genomeLength || derivedGenomeLength"
@@ -16,8 +15,6 @@
       @add-notation-chem="handleAddNotationChem"
       @load-context="handleLoadContext"
       @grow="handleGrow"
-      @toggle-run="handleToggleRun"
-      @reset="handleReset"
     />
   </div>
 </template>
@@ -130,6 +127,7 @@ const flowerStats = computed(() => {
     cellCount: flower.value.cells.length,
     age: flower.value.age,
     geneExecPercent: Math.min(100, Math.round((avgIndex / totalGenes) * 100)),
+    expressionRate: flower.value.age > 0 ? avgIndex / flower.value.age : 0,
     isGrowing: isGrowing.value
   };
 });
@@ -407,15 +405,6 @@ function updateGraphFromWorker(newGraphData) {
         links: buildWorkerLinks(graphData.value.links),
       },
     });
-  }
-}
-
-function handleToggleRun() {
-
-  if (stopped.value) {
-    restartSimulation();
-  } else {
-    stopSimulation();
   }
 }
 
