@@ -120,7 +120,7 @@ const flowerStats = computed(() => {
   
   const totalGenes = flower.value.genotype?.genes?.length || 1;
   let activeGenesSum = 0;
-  flower.value.cells.forEach(c => activeGenesSum += c.activeGeneIndex);
+  flower.value.cells.forEach(c => activeGenesSum += c.activeGeneIndex % totalGenes);
   const avgIndex = flower.value.cells.length ? activeGenesSum / flower.value.cells.length : 0;
   
   return {

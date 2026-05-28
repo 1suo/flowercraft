@@ -164,6 +164,7 @@ export class Cell {
     const gene = this.genotype.genes[this.activeGeneIndex % this.genotype.genes.length];
     if (gene) {
       this.vm.run(gene);
+      this.activeGeneIndex++;
     }
 
     // 2. REACT: Deterministic background reactions

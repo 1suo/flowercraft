@@ -196,6 +196,24 @@ function makeContextSource(name, amount = 100) {
 }
 
 {
+  const genotype = new Genotype([
+    new Gene(2, 'AA'),
+    new Gene(2, 'AA'),
+    new Gene(2, 'AA'),
+  ]);
+  const flower = new Flower(genotype, {
+    contextMode: 'manual',
+    contextSource: makeContextSource('gene-cursor-context', 100),
+  });
+
+  assert.equal(flower.cells[0].activeGeneIndex, 0);
+  await flower.grow();
+  assert.equal(flower.cells[0].activeGeneIndex, 1, 'grow should advance the expressed gene cursor');
+  await flower.grow();
+  assert.equal(flower.cells[0].activeGeneIndex, 2, 'gene cursor should keep advancing without requiring division');
+}
+
+{
   const flower = new Flower(new Genotype([]), {
     contextMode: 'endless',
     contextSource: makeContextSource('endless-context', 100),

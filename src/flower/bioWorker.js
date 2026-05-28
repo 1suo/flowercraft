@@ -171,7 +171,8 @@ function sendUpdate() {
     ? Array.from(rootCell.chemicalContext.entries()).map(([id, item]) => serializeChemicalItem(id, item))
     : [];
 
-  const maxGeneIdx = flower.cells.reduce((max, c) => Math.max(max, c.activeGeneIndex), 0);
+  const geneCount = flower.genotype.genes.length || 1;
+  const maxGeneIdx = flower.cells.reduce((max, c) => Math.max(max, c.activeGeneIndex % geneCount), 0);
 
   self.postMessage({
     type: "update",

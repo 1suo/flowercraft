@@ -53,6 +53,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 3. Cells absorb from the outer context, then `Cell.tick()` executes for each cell:
    - Reads descriptor traits.
    - Executes GeneVM instructions for the `activeGeneIndex`.
+   - Advances `activeGeneIndex` after execution so grow steps continue expressing the genotype even when no division occurs.
    - Performs internal chemistry reactions.
    - Updates descriptor based on internal chemical state.
 4. In `autoinject`, the outer context is maintained again after absorption so the visible reservoir is updated at the end of every grow step.

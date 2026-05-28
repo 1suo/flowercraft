@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-28] Advanced genotype expression cursor on every grow tick
+    Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue, src/flower/bioWorker.js
+    Docs updated: src/flower/NEOLIT.md
+    Notes: The Expression bar was reading activeGeneIndex, but activeGeneIndex only changed on division, so grow steps that only ran chemistry left the genotype readout frozen. Cell ticks now advance the gene cursor after executing a gene, while the renderer displays the cursor modulo genotype length so the bar cycles instead of saturating after initial auto-grow.
+    Status: WAITING
+
     [2026-05-28] Restored compact genotype expression bar and genotype numeric inputs
     Files changed: src/components/lab/LabPanel.vue
     Docs updated: src/components/lab/NEOLIT.md
