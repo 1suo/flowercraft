@@ -85,6 +85,7 @@ function installInstrumentation() {
   wrapMethod(Flower.prototype, 'getGraphData', 'flower.graphData');
 
   wrapMethod(Cell.prototype, 'absorbChemicals', 'cell.absorb');
+  wrapMethod(Cell.prototype, 'absorbChemical', 'cell.absorbChemical');
   wrapMethod(Cell.prototype, 'signalNeighbors', 'cell.signal');
   wrapMethod(Cell.prototype, 'tick', 'cell.tick');
   wrapMethod(Cell.prototype, 'updateDescriptor', 'cell.descriptor');
@@ -125,7 +126,7 @@ function seededRandom(seed) {
 async function withSeed(seed, fn) {
   const originalRandom = Math.random;
   Math.random = seededRandom(seed);
-  ChemicalRegistry.registry.clear();
+  ChemicalRegistry.clear();
   try {
     return await fn();
   } finally {

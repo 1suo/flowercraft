@@ -126,23 +126,38 @@ let chemicalCounter = 0;
 
 // Flyweight registry for unique chemical structures
 export class ChemicalRegistry {
-  static registry = new Map(); // notation -> Chemical instance
+  static registry = new Map(); // structural key -> Chemical instance
+  static aliases = new Map(); // ids / explicit lookup keys -> Chemical instance
 
-  static get(notation) {
-    if (this.registry.has(notation)) {
-      return this.registry.get(notation);
+  static clear() {
+    this.registry.clear();
+    this.aliases.clear();
+  }
+
+  static get(key) {
+    if (!key) return null;
+    if (this.aliases.has(key)) {
+      return this.aliases.get(key);
     }
-    const chem = Chemical.fromNotation(notation);
-    this.registry.set(notation, chem);
-    return chem;
+    if (this.registry.has(key)) {
+      return this.registry.get(key);
+    }
+    const chem = Chemical.fromNotation(key);
+    const registered = this.register(chem);
+    this.aliases.set(key, registered);
+    return registered;
   }
 
   static register(chemical) {
-    const notation = chemical.generateRationalNotation(2);
-    if (this.registry.has(notation)) {
-      return this.registry.get(notation);
+    const key = chemical.getStructuralKey();
+    if (this.registry.has(key)) {
+      const existing = this.registry.get(key);
+      this.aliases.set(chemical.id, existing);
+      return existing;
     }
-    this.registry.set(notation, chemical);
+    this.registry.set(key, chemical);
+    this.aliases.set(key, chemical);
+    this.aliases.set(chemical.id, chemical);
     return chemical;
   }
 }
@@ -220,7 +235,32 @@ export class Chemical {
     this.motifs = [];
     this._cache = { valid: false, core: null, full: null };
     this._descriptor = null; // BigUint64 bit-packed properties
+    this._structuralKey = null;
     this.position = { x: 0, y: 0, z: 0 };
+  }
+
+  getStructuralKey() {
+    if (this._structuralKey) return this._structuralKey;
+
+    const nodes = this.nodes
+      .map((node, index) => [
+        index,
+        node.type ?? 0,
+        node.charge || 0,
+        node.chirality || 0,
+      ].join(":"))
+      .join(",");
+    const edges = this.edges
+      .map(([a, b, type = 0]) => {
+        const left = Math.min(a, b);
+        const right = Math.max(a, b);
+        return `${left}:${right}:${type || 0}`;
+      })
+      .sort()
+      .join(",");
+
+    this._structuralKey = `n${this.nodes.length}[${nodes}]e${this.edges.length}[${edges}]`;
+    return this._structuralKey;
   }
 
   getDescriptor() {
@@ -364,6 +404,7 @@ export class Chemical {
     // this._descriptor stays as is, getDescriptor handles it via valid flag, 
     // but we can clear it to be safe/clean
     this._descriptor = null; 
+    this._structuralKey = null;
   }
 
   initTopology() {
@@ -1169,10 +1210,10 @@ export class Chemical {
     const initialAtoms = this.nodes.length + (other ? other.nodes.length : 0);
     
     // Pre-calculate stats for insight
-    const preStability = (this.deriveMolecularProperties().stability + 
-                         (other ? other.deriveMolecularProperties().stability : 0)) / (other ? 2 : 1);
-    const preEnergy = (this.deriveMolecularProperties().energyDensity + 
-                      (other ? other.deriveMolecularProperties().energyDensity : 0)) / (other ? 2 : 1);
+    const preA = this._computeCoreProperties();
+    const preB = other ? other._computeCoreProperties() : null;
+    const preStability = (preA.stability + (preB ? preB.stability : 0)) / (preB ? 2 : 1);
+    const preEnergy = (preA.energyDensity + (preB ? preB.energyDensity : 0)) / (preB ? 2 : 1);
 
     const transitions = this._findAllTransitions(other, T);
     if (transitions.length === 0) {
@@ -1202,8 +1243,15 @@ export class Chemical {
     }
 
     // Post-calculate stats for insight
-    const postStability = result.products.reduce((s, p) => s + p.deriveMolecularProperties().stability, 0) / result.products.length;
-    const postEnergy = result.products.reduce((s, p) => s + p.deriveMolecularProperties().energyDensity, 0) / result.products.length;
+    let postStability = 0;
+    let postEnergy = 0;
+    for (const product of result.products) {
+      const props = product._computeCoreProperties();
+      postStability += props.stability;
+      postEnergy += props.energyDensity;
+    }
+    postStability /= result.products.length;
+    postEnergy /= result.products.length;
 
     // Determine reaction archetype
     let type = "Unknown";

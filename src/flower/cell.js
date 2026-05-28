@@ -186,13 +186,15 @@ export class Cell {
     
     const chemSnapshot = Array.from(this.chemicalContext.entries())
       .filter(([id, item]) => item.amount >= 1)
-      .map(([id, item]) => ({
-        id,
-        molecule: item.chemical.serialize(),
-        notation: item.chemical.generateRationalNotation(2),
-        amount: Math.floor(item.amount),
-        descriptor: BigInt.asUintN(64, item.chemical.getDescriptor()).toString(16)
-      }));
+      .map(([id, item]) => {
+        const descriptor = item.chemical.getDescriptor();
+        return {
+          id,
+          chemical: item.chemical,
+          amount: Math.floor(item.amount),
+          descriptor: BigInt.asUintN(64, descriptor).toString(16)
+        };
+      });
     
     this.history.push({
       tick: this.metrics.age,
@@ -205,6 +207,38 @@ export class Cell {
       chemicalCount: chemSnapshot.length,
       chemSnapshot,
     });
+  }
+
+  serializeHistorySnapshot(snapshot) {
+    return {
+      ...snapshot,
+      chemSnapshot: (snapshot.chemSnapshot || [])
+        .map((item) => this.serializeChemicalSnapshotItem(item)),
+    };
+  }
+
+  serializeChemicalSnapshotItem(item) {
+    const molecule = item.chemical?.serialize();
+    return {
+      id: item.id,
+      molecule,
+      notation: molecule?.notation,
+      amount: item.amount,
+      descriptor: item.descriptor,
+    };
+  }
+
+  serializeChemicalContextEntry(id, item) {
+    const molecule = item.chemical.serialize();
+    return [
+      id,
+      {
+        molecule,
+        notation: molecule.notation,
+        amount: item.amount,
+        descriptor: BigInt.asUintN(64, item.chemical.getDescriptor()).toString(16)
+      }
+    ];
   }
 
   reactInternal() {
@@ -248,52 +282,53 @@ export class Cell {
 
   absorbChemicals(externalChemicals, rate) {
     if (!externalChemicals) return;
+
+    for (const [, externalItem] of externalChemicals.entries()) {
+      this.absorbChemical(externalItem.chemical, externalItem.amount, rate, externalItem);
+    }
+  }
+
+  absorbChemical(chemical, availableAmount, rate = 1.0, sourceItem = null) {
+    if (!chemical || availableAmount < 1) return 0;
     const permeability = this.getDescriptorByte(5) / 255;
-    if (permeability < 0.01) return;
+    if (permeability < 0.01) return 0;
 
-    const CAPACITY_LIMIT = 16; 
+    const rawAmount = availableAmount * permeability * rate;
+    const amountToAbsorb = Math.floor(rawAmount) + (Math.random() < (rawAmount % 1) ? 1 : 0);
+    if (amountToAbsorb < 1) return 0;
 
-    for (const [id, externalItem] of externalChemicals.entries()) {
-      if (externalItem.amount < 1) continue;
-      
-      const rawAmount = externalItem.amount * permeability * rate;
-      // Stochastic rounding for discrete molecules:
-      // floor(x) + 1 with probability (x % 1)
-      const amountToAbsorb = Math.floor(rawAmount) + (Math.random() < (rawAmount % 1) ? 1 : 0);
+    const CAPACITY_LIMIT = 16;
+    const registered = ChemicalRegistry.register(chemical);
+    const existingItem = this.chemicalContext.get(registered.id);
 
-      if (amountToAbsorb >= 1) {
-        const registered = ChemicalRegistry.register(externalItem.chemical);
-        const existingItem = this.chemicalContext.get(registered.id);
-        
-        if (existingItem) {
-          existingItem.amount += amountToAbsorb;
-          externalItem.amount -= amountToAbsorb;
-        } else {
-          // Check fixed capacity
-          if (this.chemicalContext.size >= CAPACITY_LIMIT) {
-            let minAmount = Infinity;
-            let minId = null;
-            for (const [cid, item] of this.chemicalContext.entries()) {
-              if (item.amount < minAmount) {
-                minAmount = item.amount;
-                minId = cid;
-              }
-            }
-            if (amountToAbsorb > minAmount && minId) {
-              this.chemicalContext.delete(minId);
-            } else {
-              continue; 
-            }
-          }
-          
-          this.chemicalContext.set(registered.id, {
-            chemical: registered,
-            amount: amountToAbsorb,
-          });
-          externalItem.amount -= amountToAbsorb;
+    if (existingItem) {
+      existingItem.amount += amountToAbsorb;
+      if (sourceItem) sourceItem.amount -= amountToAbsorb;
+      return amountToAbsorb;
+    }
+
+    if (this.chemicalContext.size >= CAPACITY_LIMIT) {
+      let minAmount = Infinity;
+      let minId = null;
+      for (const [cid, item] of this.chemicalContext.entries()) {
+        if (item.amount < minAmount) {
+          minAmount = item.amount;
+          minId = cid;
         }
       }
+      if (amountToAbsorb > minAmount && minId) {
+        this.chemicalContext.delete(minId);
+      } else {
+        return 0;
+      }
     }
+
+    this.chemicalContext.set(registered.id, {
+      chemical: registered,
+      amount: amountToAbsorb,
+    });
+    if (sourceItem) sourceItem.amount -= amountToAbsorb;
+    return amountToAbsorb;
   }
 
   signalNeighbors(neighbors) {
@@ -318,8 +353,7 @@ export class Cell {
           const actualAmount = Math.min(remaining, Math.floor(targetAmountRaw) + (Math.random() < (targetAmountRaw % 1) ? 1 : 0));
           
           if (actualAmount >= 1) {
-            const transferMap = new Map([[id, { chemical: item.chemical, amount: actualAmount }]]);
-            neighbor.absorbChemicals(transferMap, 1.0);
+            neighbor.absorbChemical(item.chemical, actualAmount, 1.0);
             remaining -= actualAmount;
           }
         }
@@ -456,16 +490,9 @@ export class Cell {
       descriptor: BigInt.asUintN(64, this.descriptor).toString(16),
       metrics: { ...this.metrics },
       color: this.getColor(),
-      history: [...this.history],
-      chemicalContext: Array.from(this.chemicalContext.entries()).map(([id, item]) => [
-        id,
-        {
-          molecule: item.chemical.serialize(),
-          notation: item.chemical.generateRationalNotation(2),
-          amount: item.amount,
-          descriptor: BigInt.asUintN(64, item.chemical.getDescriptor()).toString(16)
-        }
-      ])
+      history: this.history.map(snapshot => this.serializeHistorySnapshot(snapshot)),
+      chemicalContext: Array.from(this.chemicalContext.entries())
+        .map(([id, item]) => this.serializeChemicalContextEntry(id, item))
     };
   }
 }

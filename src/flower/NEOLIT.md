@@ -45,6 +45,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 ### Chemistry Profiling
 - `npm run profile:chemistry` runs a Node-side timing harness for `Flower.grow()` chemistry. It instruments the existing methods without changing simulation behavior and reports organic growth plus controlled 1K/5K synthetic cell populations.
 - Interpret profiler rows as method-level timings: `self ms` is exclusive time inside that method, while `incl ms` includes timed child calls.
+- Current optimized baseline: organic age 40-60 is about 38ms per grow step, and the 5K synthetic / 16-chemical scenario is about 369ms per grow step on the local Node profiler.
 
 ### Growth Loop
 1. `Flower.grow()` is called (usually in a worker).
@@ -67,6 +68,9 @@ This directory contains the core biological simulation logic for Flowercraft. It
 
 ### Chemical Serialization
 - `Chemical.serialize()` and `Chemical.fromSerialized()` are the hot state transport format for UI/worker communication and saved contexts.
+- `ChemicalRegistry.register()` deduplicates molecules by an exact structural key instead of canonical notation, so simulation hot paths do not generate display notation.
+- `Cell` stores lightweight history snapshots during growth and serializes full molecule payloads only from `toJSON()` for selected-cell inspection.
+- Cell signaling uses direct single-chemical absorption with the same permeability, stochastic rounding, registry, and capacity replacement rules as `absorbChemicals()`, avoiding per-transfer temporary maps.
 - Rational notation remains available as a display/storage signature, but should not be used to reconstruct active simulation molecules because it can collapse topology.
 
 ### Breeding

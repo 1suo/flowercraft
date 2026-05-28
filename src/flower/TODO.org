@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-28] Optimized behavior-preserving chemistry hot paths
+    Files changed: src/flower/chemical.js, src/flower/cell.js, scripts/core-invariants.mjs, scripts/profile-chemistry.mjs
+    Docs updated: src/flower/NEOLIT.md
+    Notes: Registry dedupe now uses exact structural keys instead of canonical notation; reaction thermodynamic insight reads core properties instead of full UI properties; cell history stores lightweight snapshots and serializes molecules only on selected-cell JSON; signaling uses direct single-chemical absorption instead of temporary maps. Local profiler: organic age 40-60 improved from ~151ms to ~38ms/grow, 5K synthetic 16-chemical improved from ~1032ms to ~369ms/grow.
+    Status: WAITING
+
     [2026-05-28] Added chemistry profiling harness
     Files changed: scripts/profile-chemistry.mjs, package.json
     Docs updated: src/flower/NEOLIT.md

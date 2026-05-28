@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { Hypergraph } from '../src/flower/hypergraph.js';
-import { Chemical } from '../src/flower/chemical.js';
+import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
 import { Cell } from '../src/flower/cell.js';
 import { Flower } from '../src/flower/flower.js';
 import { Gene, Genotype } from '../src/flower/genotype.js';
@@ -54,6 +54,31 @@ function makeContextSource(name, amount = 100) {
 }
 
 {
+  ChemicalRegistry.clear();
+  const chemical = new Chemical('registry-source');
+  chemical.generateRandom(5);
+  const restored = Chemical.fromSerialized(chemical.serialize());
+  const originalNotation = Chemical.prototype.generateRationalNotation;
+  let notationCalls = 0;
+
+  try {
+    Chemical.prototype.generateRationalNotation = function countedNotation(...args) {
+      notationCalls += 1;
+      return originalNotation.apply(this, args);
+    };
+
+    const registered = ChemicalRegistry.register(chemical);
+    const duplicate = ChemicalRegistry.register(restored);
+
+    assert.equal(duplicate, registered, 'registry should deduplicate exact structural copies');
+    assert.equal(notationCalls, 0, 'registry registration should not generate canonical notation');
+  } finally {
+    Chemical.prototype.generateRationalNotation = originalNotation;
+    ChemicalRegistry.clear();
+  }
+}
+
+{
   const originalLog = console.log;
   console.log = () => {};
   const genotype = new Genotype([]);
@@ -70,6 +95,56 @@ function makeContextSource(name, amount = 100) {
   assert.equal(Math.round(parent.chemicalContext.get('split').amount), 30);
   assert.equal(Math.round(Array.from(daughterA.chemicalContext.values())[0].amount), 30);
   assert.equal(Math.round(Array.from(daughterB.chemicalContext.values())[0].amount), 30);
+}
+
+{
+  const originalRandom = Math.random;
+  const genotype = new Genotype([]);
+  const chemical = new Chemical('absorb-equivalence');
+  chemical.generateRandom(3);
+  const mapCell = new Cell(0, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
+  const directCell = new Cell(1, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
+  mapCell.chemicalContext.clear();
+  directCell.chemicalContext.clear();
+  mapCell.updateDescriptor();
+  directCell.updateDescriptor();
+
+  try {
+    Math.random = () => 0.99;
+    const mapSource = { chemical, amount: 10 };
+    mapCell.absorbChemicals(new Map([[chemical.id, mapSource]]), 0.5);
+
+    Math.random = () => 0.99;
+    const directSource = { chemical, amount: 10 };
+    directCell.absorbChemical(chemical, directSource.amount, 0.5, directSource);
+
+    const mapAmount = Array.from(mapCell.chemicalContext.values())[0]?.amount || 0;
+    const directAmount = Array.from(directCell.chemicalContext.values())[0]?.amount || 0;
+
+    assert.equal(directAmount, mapAmount, 'direct absorption should match map-based absorption');
+    assert.equal(directSource.amount, mapSource.amount, 'direct absorption should deplete source the same way');
+  } finally {
+    Math.random = originalRandom;
+  }
+}
+
+{
+  const genotype = new Genotype([]);
+  const cell = new Cell(0, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
+  const chemical = new Chemical('history-transport');
+  chemical.generateRandom(4);
+  cell.chemicalContext = new Map([[chemical.id, { chemical, amount: 10 }]]);
+  cell.updateDescriptor();
+  cell.recordHistorySnapshot();
+
+  const snapshot = cell.history[cell.history.length - 1];
+  assert.equal(snapshot.chemSnapshot[0].molecule, undefined, 'raw history should not serialize molecule payloads');
+  assert.equal(snapshot.chemSnapshot[0].notation, undefined, 'raw history should not generate notation');
+
+  const json = cell.toJSON();
+  const serializedSnapshot = json.history[json.history.length - 1].chemSnapshot[0];
+  assert.ok(serializedSnapshot.molecule?.nodes?.length > 0, 'selected-cell JSON should include molecule data');
+  assert.equal(typeof serializedSnapshot.notation, 'string', 'selected-cell JSON should include notation for UI');
 }
 
 {
