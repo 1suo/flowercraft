@@ -58,6 +58,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
    - Updates descriptor based on internal chemical state.
 4. In `autoinject`, the outer context is maintained again after absorption so the visible reservoir is updated at the end of every grow step.
 5. `Flower` resolves global interactions, including signaling between neighbors.
+- `bioWorker` streams one `update` message after each requested grow step, including initial auto-grow, so auto-grow follows the same renderer/context/physics update path as repeated one-step grow actions.
 
 ### Graph and Physics Invariants
 - `Hypergraph.toGraphData()` emits renderer nodes, triangle indices, and physics-safe links. Links are unique unordered vertex pairs and never self-links.

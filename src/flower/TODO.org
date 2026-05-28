@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-28] Streamed auto-grow and multi-step grow updates one step at a time
+    Files changed: src/flower/bioWorker.js
+    Docs updated: src/flower/NEOLIT.md, src/components/lab/NEOLIT.md
+    Notes: Worker grow loops now send an update after every individual Flower.grow() call, including initial auto-grow, and yield between steps. This makes configured step growth follow the same renderer/context/physics update path as repeated one-step grow actions instead of hiding intermediate simulation states.
+    Status: WAITING
+
     [2026-05-28] Added executed-gene expression coverage without changing gene-index mechanics
     Files changed: src/flower/genevm.js, src/flower/cell.js, src/flower/flower.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md

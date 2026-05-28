@@ -12,6 +12,7 @@ The Lab module is the central hub of the application where the user interacts wi
 - **`LabPanel.vue`:** A compact overlay for real-time simulation control and environmental chemistry. Integrated directly into `FlowerRenderer`.
   - Default view exposes user-facing status only: cells, age, the GeneVM Expression coverage bar, shared growth step count, a manual grow button, and a folded chemistry drawer.
   - The top lab overlay uses a fixed-height no-wrap grid so grow/loading text and mode changes do not resize or push controls onto a second line.
+  - The shared grow step count is executed as streamed one-step updates by the bio worker; auto-grow and manual multi-step grow are not collapsed into a single final renderer update.
   - Physics readouts and re-relax controls live in the global top status line, not in the lab stats panel.
   - Chemical context mode is controlled through Auto / Endless / Manual settings and sent to the simulation worker.
   - Default generated environment source amount and molecule count are adjustable from the chemistry drawer.

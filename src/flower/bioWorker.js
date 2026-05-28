@@ -4,6 +4,8 @@ import { Chemical, ChemicalRegistry } from "./chemical.js";
 
 let flower = null;
 
+const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 function deserializeContextItems(items = []) {
   const list = Array.isArray(items) ? items : [];
   return list
@@ -14,6 +16,20 @@ function deserializeContextItems(items = []) {
       return chemical ? { chemical, amount: item.amount || 1 } : null;
     })
     .filter(Boolean);
+}
+
+async function growAndStreamUpdates(steps) {
+  const normalizedSteps = Math.max(0, Math.round(Number(steps) || 0));
+  if (!flower || normalizedSteps <= 0) {
+    sendUpdate();
+    return;
+  }
+
+  for (let i = 0; i < normalizedSteps; i++) {
+    await flower.grow();
+    sendUpdate();
+    await nextTask();
+  }
 }
 
 self.onmessage = async (event) => {
@@ -30,10 +46,7 @@ self.onmessage = async (event) => {
         contextSource: deserializeContextItems(data.contextSource),
       });
       const initialGrowSteps = Math.max(0, Math.round(Number(data.initialGrowSteps) || 0));
-      for (let i = 0; i < initialGrowSteps; i++) {
-        await flower.grow();
-      }
-      sendUpdate();
+      await growAndStreamUpdates(initialGrowSteps);
       break;
 
     case "setContextSettings":
@@ -45,10 +58,7 @@ self.onmessage = async (event) => {
     case "grow":
       if (!flower) return;
       const steps = data.steps || 1;
-      for (let i = 0; i < steps; i++) {
-        await flower.grow();
-      }
-      sendUpdate();
+      await growAndStreamUpdates(steps);
       break;
       
     case "getCell":
