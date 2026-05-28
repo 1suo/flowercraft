@@ -212,11 +212,16 @@ function makeContextSource(name, amount = 100) {
   assert.ok(firstProgress > 0, 'expression telemetry should advance when GeneVM executes without division');
 
   await flower.grow();
-  assert.notEqual(
-    flower.getExpressionProgress(),
-    firstProgress,
+  const secondProgress = flower.getExpressionProgress();
+  assert.ok(
+    secondProgress > firstProgress,
     'expression telemetry should keep changing on grow steps that only run metabolism',
   );
+
+  for (let i = 0; i < 10; i++) {
+    await flower.grow();
+  }
+  assert.equal(flower.getExpressionProgress(), 100, 'expression telemetry should saturate instead of wrapping lower');
 }
 
 {

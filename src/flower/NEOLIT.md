@@ -63,7 +63,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `Hypergraph.toGraphData()` emits renderer nodes, triangle indices, and physics-safe links. Links are unique unordered vertex pairs and never self-links.
 - `Hypergraph.MAX_VERTICES` is sourced from `config.hypergraph.maxVertices`; the old 5K ceiling has been lifted to a 30K safety ceiling while chemistry capacity remains the real scaling bottleneck.
 - `GeneVM` computes both match and action encodings for procedural graph changes. `Hypergraph.applyProceduralRule()` applies the action only when the encoded match fits the target vertex.
-- `activeGeneIndex` remains a developmental cursor advanced by division; the lab Expression bar reads flower-level GeneVM opcode telemetry so metabolism-only grow steps still show expression activity.
+- `activeGeneIndex` remains a developmental cursor advanced by division; the lab Expression bar reads cumulative flower-level GeneVM opcode telemetry, capped at 100%, so metabolism-only grow steps show expression activity without wrapping lower.
 - The renderer preserves existing node positions/velocities by id between worker updates; new nodes are placed near connected preserved neighbors to create local "pop-in" growth instead of a full mesh reset.
 - GPU physics filters invalid links, dispatches link work by node count, avoids same-pass velocity feedback in link solving, and returns the single per-frame readback used by the renderer. The Vue renderer invalidates stale WebGPU loops before disposing buffers so remounts can fall back cleanly instead of reading destroyed buffers.
 - Worker physics reports tick/alpha telemetry and treats restart as a fresh relaxation kick, matching the status-line restart control.
