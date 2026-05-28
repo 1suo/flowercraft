@@ -186,6 +186,8 @@ function sendUpdate() {
         population: flower.cells.length,
         maxNodes: flower.graph.MAX_VERTICES,
         geneProgress: flower.genotype.genes.length > 0 ? (maxGeneIdx / flower.genotype.genes.length * 100).toFixed(1) : 0,
+        expressionProgress: flower.getExpressionProgress(),
+        expressionOpsTotal: flower.expressionOpsTotal,
         contextMode: flower.contextMode,
         contextFluxRate: flower.contextFluxRate
       }

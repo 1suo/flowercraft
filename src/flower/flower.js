@@ -52,6 +52,8 @@ export class Flower {
     this.externalChemicals = new Map();
     this.contextSource = new Map();
     this.usesGeneratedDefaultContext = false;
+    this.expressionOpcodeCursor = 0;
+    this.expressionOpsTotal = 0;
     this._initializeEnvironment(options.contextSource);
 
     this.initializeRootCell();
@@ -173,6 +175,25 @@ export class Flower {
     }
   }
 
+  getGenotypeOpcodeCount() {
+    return this.genotype?.genes?.reduce((total, gene) => total + Math.floor((gene.sequence?.length || 0) / 2), 0) || 0;
+  }
+
+  recordExpressionOps(cell) {
+    const executedOps = Number(cell?.lastExpressionOps) || 0;
+    const totalOpcodes = this.getGenotypeOpcodeCount();
+    if (executedOps <= 0 || totalOpcodes <= 0) return;
+
+    this.expressionOpsTotal += executedOps;
+    this.expressionOpcodeCursor = (this.expressionOpcodeCursor + executedOps) % totalOpcodes;
+  }
+
+  getExpressionProgress() {
+    const totalOpcodes = this.getGenotypeOpcodeCount();
+    if (totalOpcodes <= 0) return 0;
+    return (this.expressionOpcodeCursor / totalOpcodes) * 100;
+  }
+
   initializeRootCell() {
     const root = new Cell(
       0,
@@ -291,6 +312,7 @@ export class Flower {
         } else {
           cell.update(); // Full update
         }
+        this.recordExpressionOps(cell);
       }
     } else {
       // CPU path: original behavior
@@ -310,6 +332,7 @@ export class Flower {
 
         // Update (Logic + Reactions + Descriptor Sync)
         cell.update();
+        this.recordExpressionOps(cell);
       }
     }
   }

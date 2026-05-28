@@ -83,6 +83,7 @@ const flower = ref({
   cells: [],
   cellsById: new Map(),
   age: 0,
+  expressionProgress: 0,
   genotype: props.flower?.genotype || null
 });
 const graphData = ref(null);
@@ -122,11 +123,14 @@ const flowerStats = computed(() => {
   let activeGenesSum = 0;
   flower.value.cells.forEach(c => activeGenesSum += c.activeGeneIndex);
   const avgIndex = flower.value.cells.length ? activeGenesSum / flower.value.cells.length : 0;
+  const expressionProgress = Number(flower.value.expressionProgress);
   
   return {
     cellCount: flower.value.cells.length,
     age: flower.value.age,
-    geneExecPercent: Math.min(100, Math.round((avgIndex / totalGenes) * 100)),
+    geneExecPercent: Number.isFinite(expressionProgress)
+      ? Math.min(100, Math.max(0, Math.round(expressionProgress)))
+      : Math.min(100, Math.round((avgIndex / totalGenes) * 100)),
     isGrowing: isGrowing.value
   };
 });
@@ -828,6 +832,7 @@ function initBioWorker(skipInitialGrowth = false) {
       
       // Update local "shadow" flower
       flower.value.age = data.stats.age;
+      flower.value.expressionProgress = data.stats.expressionProgress;
       flower.value.contextMode = data.stats.contextMode;
       flower.value.cells = data.cellsData.map(c => ({
           ...c,

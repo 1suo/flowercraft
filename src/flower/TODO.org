@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-28] Added expression telemetry without changing gene-index mechanics
+    Files changed: src/flower/genevm.js, src/flower/cell.js, src/flower/flower.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md
+    Notes: Replaced the failed activeGeneIndex-per-tick approach with a separate GeneVM opcode telemetry cursor. Growth now updates the Expression bar when metabolism-only genes execute, while activeGeneIndex stays tied to division/developmental lineage.
+    Status: WAITING
+
     [2026-05-28] Restored compact genotype expression bar and genotype numeric inputs
     Files changed: src/components/lab/LabPanel.vue
     Docs updated: src/components/lab/NEOLIT.md

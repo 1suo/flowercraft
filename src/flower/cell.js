@@ -43,6 +43,7 @@ export class Cell {
     this.modifyGraph = modifyGraph;
     this.descriptor = 0n;
     this.vm = new GeneVM(this);
+    this.lastExpressionOps = 0;
     
     // Neighbor cache
     this._neighborCache = null;
@@ -161,9 +162,10 @@ export class Cell {
     ];
 
     // 1. EXECUTION: GeneVM
+    this.lastExpressionOps = 0;
     const gene = this.genotype.genes[this.activeGeneIndex % this.genotype.genes.length];
     if (gene) {
-      this.vm.run(gene);
+      this.lastExpressionOps = this.vm.run(gene) || 0;
     }
 
     // 2. REACT: Deterministic background reactions

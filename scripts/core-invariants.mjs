@@ -196,6 +196,30 @@ function makeContextSource(name, amount = 100) {
 }
 
 {
+  const genotype = new Genotype([
+    new Gene(2, 'GA'),
+    new Gene(2, 'GG'),
+    new Gene(2, 'GG'),
+  ]);
+  const flower = new Flower(genotype, {
+    contextMode: 'manual',
+    contextSource: makeContextSource('expression-telemetry-context', 100),
+  });
+
+  await flower.grow();
+  const firstProgress = flower.getExpressionProgress();
+  assert.equal(flower.cells[0].activeGeneIndex, 0, 'metabolic expression should not advance developmental gene index');
+  assert.ok(firstProgress > 0, 'expression telemetry should advance when GeneVM executes without division');
+
+  await flower.grow();
+  assert.notEqual(
+    flower.getExpressionProgress(),
+    firstProgress,
+    'expression telemetry should keep changing on grow steps that only run metabolism',
+  );
+}
+
+{
   const flower = new Flower(new Genotype([]), {
     contextMode: 'endless',
     contextSource: makeContextSource('endless-context', 100),
