@@ -52,7 +52,7 @@ export class Flower {
     this.externalChemicals = new Map();
     this.contextSource = new Map();
     this.usesGeneratedDefaultContext = false;
-    this.expressionOpsTotal = 0;
+    this.expressedGeneIndices = new Set();
     this._initializeEnvironment(options.contextSource);
 
     this.initializeRootCell();
@@ -174,22 +174,16 @@ export class Flower {
     }
   }
 
-  getGenotypeOpcodeCount() {
-    return this.genotype?.genes?.reduce((total, gene) => total + Math.floor((gene.sequence?.length || 0) / 2), 0) || 0;
-  }
-
-  recordExpressionOps(cell) {
-    const executedOps = Number(cell?.lastExpressionOps) || 0;
-    const totalOpcodes = this.getGenotypeOpcodeCount();
-    if (executedOps <= 0 || totalOpcodes <= 0) return;
-
-    this.expressionOpsTotal += executedOps;
+  recordExpressionGene(cell) {
+    const geneIndex = cell?.lastExpressionGeneIndex;
+    if (!Number.isInteger(geneIndex)) return;
+    this.expressedGeneIndices.add(geneIndex);
   }
 
   getExpressionProgress() {
-    const totalOpcodes = this.getGenotypeOpcodeCount();
-    if (totalOpcodes <= 0) return 0;
-    return Math.min(100, (this.expressionOpsTotal / totalOpcodes) * 100);
+    const geneCount = this.genotype?.genes?.length || 0;
+    if (geneCount <= 0) return 0;
+    return Math.min(100, (this.expressedGeneIndices.size / geneCount) * 100);
   }
 
   initializeRootCell() {
@@ -310,7 +304,7 @@ export class Flower {
         } else {
           cell.update(); // Full update
         }
-        this.recordExpressionOps(cell);
+        this.recordExpressionGene(cell);
       }
     } else {
       // CPU path: original behavior
@@ -330,7 +324,7 @@ export class Flower {
 
         // Update (Logic + Reactions + Descriptor Sync)
         cell.update();
-        this.recordExpressionOps(cell);
+        this.recordExpressionGene(cell);
       }
     }
   }

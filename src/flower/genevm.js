@@ -45,13 +45,11 @@ export class GeneVM {
   run(gene) {
     // Simple loop: interpret 2-letter opcodes until the end of the sequence.
     this.sequence = gene.sequence;
-    let executedOps = 0;
 
     while (this.reg.P < this.sequence.length) {
       let opcode = this.sequence.substr(this.reg.P, 2);
       this.reg.P += 2;
       if (opcode.length === 2) {
-        executedOps++;
         this.executeOpcode(opcode);
       } else {
         console.warn("Invalid opcode:", opcode);
@@ -64,7 +62,6 @@ export class GeneVM {
       P: 0,
       L: 0,
     };
-    return executedOps;
   }
   executeOpcode(opcode) {
     // console.log("opcode", opcode, { ...this.reg });

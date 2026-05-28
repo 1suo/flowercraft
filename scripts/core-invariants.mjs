@@ -22,6 +22,10 @@ function makeContextSource(name, amount = 100) {
   return [{ chemical, amount }];
 }
 
+function assertAlmostEqual(actual, expected, message) {
+  assert.ok(Math.abs(actual - expected) < 1e-9, `${message}: expected ${expected}, got ${actual}`);
+}
+
 {
   const graph = new Hypergraph();
   assert.ok(graph.MAX_VERTICES >= 30000, 'hypergraph vertex ceiling should support high-cell GPU runs');
@@ -209,19 +213,28 @@ function makeContextSource(name, amount = 100) {
   await flower.grow();
   const firstProgress = flower.getExpressionProgress();
   assert.equal(flower.cells[0].activeGeneIndex, 0, 'metabolic expression should not advance developmental gene index');
-  assert.ok(firstProgress > 0, 'expression telemetry should advance when GeneVM executes without division');
+  assertAlmostEqual(firstProgress, 100 / 3, 'expression should count unique executed genes, not executed opcodes');
 
   await flower.grow();
   const secondProgress = flower.getExpressionProgress();
-  assert.ok(
-    secondProgress > firstProgress,
-    'expression telemetry should keep changing on grow steps that only run metabolism',
-  );
+  assertAlmostEqual(secondProgress, firstProgress, 're-executing the same gene should not inflate expression coverage');
+}
 
-  for (let i = 0; i < 10; i++) {
-    await flower.grow();
-  }
-  assert.equal(flower.getExpressionProgress(), 100, 'expression telemetry should saturate instead of wrapping lower');
+{
+  const genotype = new Genotype([
+    new Gene(2, 'GG'),
+    new Gene(2, 'GA'),
+    new Gene(2, 'GG'),
+  ]);
+  const flower = new Flower(genotype, {
+    contextMode: 'manual',
+    contextSource: makeContextSource('expression-coverage-context', 100),
+  });
+
+  await flower.grow();
+  assertAlmostEqual(flower.getExpressionProgress(), 100 / 3, 'first grow should mark only the first active gene');
+  await flower.grow();
+  assert.equal(flower.getExpressionProgress(), 100, 'daughter/parent progression should mark newly executed genes');
 }
 
 {
