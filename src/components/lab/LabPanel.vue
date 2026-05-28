@@ -45,10 +45,6 @@
           {{ stats.isGrowing ? 'Growing' : 'Grow' }}
         </button>
       </div>
-      <div class="stat-block expression-rate-block">
-        <span>Rate</span>
-        <strong>{{ expressionRateLabel }}</strong>
-      </div>
     </div>
 
     <!-- Environment & chemistry drawer -->
@@ -435,7 +431,7 @@ const drawerTabs = [
 
 const props = defineProps({
   chemicals: { type: Array, default: () => [] },
-  stats: { type: Object, default: () => ({ cellCount: 0, age: 0, geneExecPercent: 0, expressionRate: 0 }) },
+  stats: { type: Object, default: () => ({ cellCount: 0, age: 0, geneExecPercent: 0 }) },
   target: { type: String, default: 'env' },
   mutationMode: { type: Boolean, default: false },
   mutationParams: { type: Object, default: null },
@@ -447,11 +443,6 @@ const activeDrawerTab = ref('context');
 const showContextModal = ref(false);
 const showRandomModal = ref(false);
 const randomAmount = ref(10);
-const expressionRateLabel = computed(() => {
-  const rate = Number(props.stats.expressionRate);
-  if (!Number.isFinite(rate)) return '0.00';
-  return rate >= 10 ? String(Math.round(rate)) : rate.toFixed(2);
-});
 
 function loadContextToFlower(contextId) {
   emit('load-context', contextId, props.target, flowerStore.contextMultiplier);
@@ -519,7 +510,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 <style scoped>
 .lab-status-bar {
   @apply absolute top-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-lg px-3 py-2 border border-glass-border backdrop-blur-glass shadow-glass grid items-center gap-2 text-[10px] z-[60] overflow-hidden;
-  grid-template-columns: 3.2rem 3.2rem 5.5rem minmax(6rem, 1fr) 10rem 3.25rem;
+  grid-template-columns: 3.2rem 3.2rem 5.5rem minmax(6rem, 1fr) 10rem;
   min-height: 3.25rem;
   max-height: 3.25rem;
 }
@@ -549,10 +540,6 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply text-[9px] text-purple-400 font-normal;
 }
 
-.expression-rate-block strong {
-  @apply text-xs text-purple-400;
-}
-
 .mutation-age-control {
   @apply flex w-40 shrink-0 items-center gap-1 overflow-hidden rounded-lg bg-black/30 border border-white/5 p-1 whitespace-nowrap;
 }
@@ -575,7 +562,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 @media (max-width: 640px) {
   .lab-status-bar {
-    grid-template-columns: 2.6rem 2.6rem minmax(4.2rem, 1fr) 8.25rem 3rem;
+    grid-template-columns: 2.6rem 2.6rem minmax(4.2rem, 1fr) 8.25rem;
     gap: 0.375rem;
     padding-left: 0.5rem;
     padding-right: 0.5rem;
@@ -604,7 +591,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 @media (max-width: 420px) {
   .lab-status-bar {
-    grid-template-columns: 2.5rem 2.5rem minmax(7.5rem, 1fr) 3rem;
+    grid-template-columns: 2.5rem 2.5rem minmax(7.5rem, 1fr);
   }
 
   .expression-block {

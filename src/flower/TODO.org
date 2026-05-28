@@ -45,7 +45,7 @@
     [2026-05-28] Replaced duplicated lab physics panel with expression and genotype controls
     Files changed: src/components/lab/LabPanel.vue, src/components/FlowerRenderer.vue, src/store/flowerStore.js, src/components/lab/PhytoLab.vue
     Docs updated: src/components/lab/NEOLIT.md, src/components/NEOLIT.md, src/store/NEOLIT.md
-    Notes: Lab stats no longer expands to duplicate backend/tick/alpha controls from the global status line; it shows expression rate instead. The chemistry drawer now has Context/Genotype tabs, and genotype tab settings control gene count/size for future random/new lineages while resetting mutation range to the generated genome length.
+    Notes: Lab stats no longer expands to duplicate backend/tick/alpha controls from the global status line; it keeps the Expression progress bar as the sole expression readout. The chemistry drawer now has Context/Genotype tabs, and genotype tab settings control gene count/size for future random/new lineages while resetting mutation range to the generated genome length.
     Status: WAITING
 
     [2026-05-28] Optimized behavior-preserving chemistry hot paths

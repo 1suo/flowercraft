@@ -127,7 +127,6 @@ const flowerStats = computed(() => {
     cellCount: flower.value.cells.length,
     age: flower.value.age,
     geneExecPercent: Math.min(100, Math.round((avgIndex / totalGenes) * 100)),
-    expressionRate: flower.value.age > 0 ? avgIndex / flower.value.age : 0,
     isGrowing: isGrowing.value
   };
 });
