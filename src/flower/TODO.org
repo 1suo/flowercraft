@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-28] Restored compact genotype expression bar and genotype numeric inputs
+    Files changed: src/components/lab/LabPanel.vue
+    Docs updated: src/components/lab/NEOLIT.md
+    Notes: Removed the extra Mode cell from the lab stats grid and restored the old compact genotype Expression readout: label, percent, and purple progress bar. Added editable number inputs beside the new-lineage gene count and gene size sliders.
+    Status: WAITING
+
     [2026-05-28] Replaced duplicated lab physics panel with expression and genotype controls
     Files changed: src/components/lab/LabPanel.vue, src/components/FlowerRenderer.vue, src/store/flowerStore.js, src/components/lab/PhytoLab.vue
     Docs updated: src/components/lab/NEOLIT.md, src/components/NEOLIT.md, src/store/NEOLIT.md

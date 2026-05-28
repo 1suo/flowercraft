@@ -10,17 +10,13 @@
         <span>Age</span>
         <strong class="text-blue-400">{{ stats.age }}</strong>
       </div>
-      <div class="stat-block mode-block">
-        <span>Mode</span>
-        <strong>{{ mutationMode ? 'Mutation' : target }}</strong>
-      </div>
       <div class="expression-block">
-        <div class="flex justify-between items-center mb-1">
-          <span>Expression</span>
+        <span>Expression</span>
+        <div class="expression-meter">
           <strong>{{ stats.geneExecPercent }}%</strong>
-        </div>
-        <div class="w-full bg-black/40 h-1 rounded-full overflow-hidden">
-          <div class="bg-purple-500 h-full transition-all duration-700 shadow-glow-purple" :style="{ width: stats.geneExecPercent + '%' }"></div>
+          <div class="expression-track">
+            <div class="expression-fill" :style="{ width: stats.geneExecPercent + '%' }"></div>
+          </div>
         </div>
       </div>
       <div class="mutation-age-control" aria-label="Growth step count">
@@ -282,7 +278,15 @@
             <div class="context-controls" @click.stop>
               <label>
                 <span>Genes</span>
-                <strong>{{ flowerStore.newLineageGeneCount }}</strong>
+                <input
+                  class="control-number"
+                  :value="flowerStore.newLineageGeneCount"
+                  type="number"
+                  min="1"
+                  max="128"
+                  step="1"
+                  @change="setNewLineageGeneCount"
+                />
               </label>
               <input
                 :value="flowerStore.newLineageGeneCount"
@@ -296,7 +300,15 @@
             <div class="context-controls" @click.stop>
               <label>
                 <span>Gene size</span>
-                <strong>{{ flowerStore.newLineageGeneLength }}</strong>
+                <input
+                  class="control-number"
+                  :value="flowerStore.newLineageGeneLength"
+                  type="number"
+                  min="2"
+                  max="512"
+                  step="2"
+                  @change="setNewLineageGeneLength"
+                />
               </label>
               <input
                 :value="flowerStore.newLineageGeneLength"
@@ -510,7 +522,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 <style scoped>
 .lab-status-bar {
   @apply absolute top-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-lg px-3 py-2 border border-glass-border backdrop-blur-glass shadow-glass grid items-center gap-2 text-[10px] z-[60] overflow-hidden;
-  grid-template-columns: 3.2rem 3.2rem 5.5rem minmax(6rem, 1fr) 10rem;
+  grid-template-columns: 3.2rem 3.2rem minmax(8rem, 1fr) 10rem;
   min-height: 3.25rem;
   max-height: 3.25rem;
 }
@@ -528,16 +540,24 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply truncate text-base font-normal text-primary-500 leading-none;
 }
 
-.mode-block strong {
-  @apply truncate text-xs capitalize text-white;
-}
-
 .expression-block {
-  @apply min-w-0 overflow-hidden;
+  @apply flex min-w-[80px] flex-col items-start overflow-hidden;
 }
 
 .expression-block strong {
   @apply text-[9px] text-purple-400 font-normal;
+}
+
+.expression-meter {
+  @apply flex items-center gap-2;
+}
+
+.expression-track {
+  @apply h-1 w-12 shrink-0 overflow-hidden rounded-full bg-black/40;
+}
+
+.expression-fill {
+  @apply h-full bg-purple-500 shadow-glow-purple transition-all duration-700;
 }
 
 .mutation-age-control {
@@ -568,10 +588,6 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
     padding-right: 0.5rem;
   }
 
-  .mode-block {
-    display: none;
-  }
-
   .mutation-age-control {
     width: 8.25rem;
   }
@@ -591,11 +607,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 @media (max-width: 420px) {
   .lab-status-bar {
-    grid-template-columns: 2.5rem 2.5rem minmax(7.5rem, 1fr);
-  }
-
-  .expression-block {
-    display: none;
+    grid-template-columns: 2.4rem 2.4rem minmax(4rem, 1fr) 8.25rem;
   }
 
   .mutation-age-control {
@@ -617,6 +629,10 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .context-controls input {
   @apply w-full;
+}
+
+.context-controls .control-number {
+  @apply h-7 w-20 rounded-md border border-white/10 bg-white/5 px-2 text-right font-mono text-[10px] text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .drawer-tabs {
