@@ -42,6 +42,10 @@ This directory contains the core biological simulation logic for Flowercraft. It
 
 ## Workflows
 
+### Chemistry Profiling
+- `npm run profile:chemistry` runs a Node-side timing harness for `Flower.grow()` chemistry. It instruments the existing methods without changing simulation behavior and reports organic growth plus controlled 1K/5K synthetic cell populations.
+- Interpret profiler rows as method-level timings: `self ms` is exclusive time inside that method, while `incl ms` includes timed child calls.
+
 ### Growth Loop
 1. `Flower.grow()` is called (usually in a worker).
 2. The outer chemical context is maintained according to `contextMode`.

@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-28] Added chemistry profiling harness
+    Files changed: scripts/profile-chemistry.mjs, package.json
+    Docs updated: src/flower/NEOLIT.md
+    Notes: The profiler instruments current Flower/Cell/Chemical methods and reports organic plus synthetic 1K/5K timing splits. Initial profile shows canonical notation/registry/history serialization, absorption/signaling, and reaction transition scans as the dominant CPU costs; the absorption-only capacity guard does not prevent reaction/synthesis from pushing cells above 16 chemicals.
+    Status: WAITING
+
     [2026-05-27] Stabilized lab top-panel layout
     Files changed: src/components/lab/LabPanel.vue
     Docs updated: src/components/lab/NEOLIT.md

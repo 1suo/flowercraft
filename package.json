@@ -7,7 +7,8 @@
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview",
-    "test:core": "node scripts/core-invariants.mjs"
+    "test:core": "node scripts/core-invariants.mjs",
+    "profile:chemistry": "node scripts/profile-chemistry.mjs"
   },
   "dependencies": {
     "@tailwindcss/forms": "^0.5.10",
