@@ -132,6 +132,7 @@ function colorDominanceSummary(cells) {
   const metabolic = new Map();
   const structural = new Map();
   let translucent = 0;
+  let semiTransparent = 0;
   let opaque = 0;
 
   for (const cell of cells) {
@@ -139,7 +140,8 @@ function colorDominanceSummary(cells) {
     inc(metabolic, ['red', 'green', 'blue'][color.metabolic.indexOf(Math.max(...color.metabolic))]);
     inc(structural, ['red', 'green', 'blue'][color.structural.indexOf(Math.max(...color.structural))]);
     if (color.alpha < 0.35) translucent++;
-    if (color.alpha > 0.85) opaque++;
+    if (color.alpha < 0.75) semiTransparent++;
+    if (color.alpha > 0.9) opaque++;
   }
 
   const total = Math.max(1, cells.length);
@@ -147,6 +149,7 @@ function colorDominanceSummary(cells) {
     metabolic: Object.fromEntries([...metabolic.entries()].map(([key, value]) => [key, pct(value, total)])),
     structural: Object.fromEntries([...structural.entries()].map(([key, value]) => [key, pct(value, total)])),
     translucentPct: pct(translucent, total),
+    semiTransparentPct: pct(semiTransparent, total),
     opaquePct: pct(opaque, total),
   };
 }
@@ -738,7 +741,25 @@ function buildFindings(report) {
     }
 
     const alpha = scenario.colors.alpha;
-    if (alpha && alpha.max - alpha.min < 0.15) {
+    if (alpha && alpha.p50 < 0.8) {
+      findings.push({
+        area: 'cell-color',
+        scenario: scenario.name,
+        signal: 'default semi-transparency',
+        detail: `median alpha is ${alpha.p50}`,
+      });
+    }
+
+    if ((scenario.colorDominance?.semiTransparentPct || 0) > 35) {
+      findings.push({
+        area: 'cell-color',
+        scenario: scenario.name,
+        signal: 'default semi-transparency',
+        detail: `${scenario.colorDominance.semiTransparentPct}% of cells have alpha below 0.75`,
+      });
+    }
+
+    if (alpha && alpha.max - alpha.min < 0.15 && alpha.avg < 0.85) {
       findings.push({
         area: 'cell-color',
         scenario: scenario.name,

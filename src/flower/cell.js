@@ -178,7 +178,8 @@ export class Cell {
     const signal = normalizeByte(this.getDescriptorByte(4), 150, 220);
     const permeability = normalizeByte(this.getDescriptorByte(5), 115, 175);
     const stability = normalizeByte(this.getDescriptorByte(6), 165, 210);
-    const massSolidity = clamp01((Math.sqrt(this.metrics.mass || 0) - 2) / 14);
+    const opticalMass = Math.max(this.metrics.mass || 0, this.getDescriptorByte(7));
+    const opticalDensity = clamp01(1 - Math.exp(-opticalMass / 18));
     const transport = clamp01(permeability * 0.65 + fluidity * 0.35);
     const activity = clamp01(reactivity * 0.84 + energy * 0.16);
     const field = clamp01(signal * 0.86 + energy * 0.14);
@@ -188,10 +189,11 @@ export class Cell {
       colorChannel(field),
       colorChannel(transport),
     ];
-    const structure = clamp01(stiffness * 0.45 + stability * 0.35 + massSolidity * 0.20);
+    const structure = clamp01(stiffness * 0.42 + stability * 0.36 + opticalDensity * 0.22);
     const structural = metabolic.map((channel) => clamp01(channel * (0.82 + structure * 0.12) + structure * 0.06));
-    const opacityTrait = clamp01(massSolidity * (0.48 + stiffness * 0.24 + stability * 0.22) + energy * 0.06);
-    const alpha = clamp01(0.18 + opacityTrait * 0.80);
+    const porosity = clamp01(transport * 0.62 + fluidity * 0.18 + permeability * 0.20);
+    const opticalThinness = clamp01((1 - opticalDensity) * 0.74 + porosity * 0.22 - structure * 0.20);
+    const alpha = clamp01(0.78 + opticalDensity * 0.20 + structure * 0.08 - opticalThinness * 0.24);
 
     return { metabolic, structural, stability: this.getDescriptorByte(6) / 255, alpha };
   }
