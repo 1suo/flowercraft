@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Corrected lab action row grow controls and colors
+    Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue
+    Docs updated: src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: Removed the nested 1/10x grow switch from the overlay action row and replaced it with two same-size icon buttons that emit 1-step and 10-step growth directly. Restored action colors from the shared button variant semantics instead of the later tinted overlay palette: mutation accent, growth/keep primary, mint secondary, DNA/preview outline/glass, and random/discard danger.
+    Status: WAITING
+
     [2026-05-30] Fixed duplicate FlowerRenderer expose macro
     Files changed: src/components/FlowerRenderer.vue
     Docs updated: src/flower/TODO.org

@@ -32,9 +32,9 @@ The Lab module is the central hub of the application where the user interacts wi
 - **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer. During draft comparison it keeps committed parent and draft renderers mounted in parallel so both meshes can pre-grow/pre-relax and flip instantly by opacity.
 - **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with touch-sized generation restore controls.
 - **`ActionButtons.vue`:** Contextual icon-only action overlay for the renderer.
-  - Normal state places Mint/DNA in the top corners and a Mutate/Grow/Random row near the bottom; the random action uses a dice icon.
-  - Draft state places Preview-parent (hold)/Discard in the top corners and a Mutate-again/Grow/Keep row near the bottom.
-  - Grow defaults to 10 streamed worker steps and has a 1/10x toggle in the bottom action row.
+  - Normal state places Mint/DNA in the top corners and a Mutate/Grow/Grow 10/Random row near the bottom; the random action uses a dice icon.
+  - Draft state places Preview-parent (hold)/Discard in the top corners and a Mutate-again/Grow/Grow 10/Keep row near the bottom.
+  - Grow actions are separate same-size row buttons: one streams 1 worker step and the other streams 10 worker steps. Action colors follow the shared button semantics: primary for growth/keep, accent for mutation, secondary for mint, outline/glass for DNA/preview, danger for discard/random.
   - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, supports hold-to-compare against the pre-relaxed committed parent, and lineage flower worker initialization auto-grows to the configured step count.
   - Random lineage reset is immediate, and mint/reset/mutation feedback uses the global status line.
 - **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a Step-by-Step VM execution tracer.
