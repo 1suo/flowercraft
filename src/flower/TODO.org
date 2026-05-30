@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Fixed duplicate FlowerRenderer expose macro
+    Files changed: src/components/FlowerRenderer.vue
+    Docs updated: src/flower/TODO.org
+    Notes: Merged the grow/isGrowing renderer API into the existing FlowerRenderer defineExpose block so Vue sees a single SFC macro call while preserving stopSimulation, restartSimulation, and bioWorker exposure.
+    Status: WAITING
+
     [2026-05-30] Reworked grow controls and added local vertex separation
     Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/components/lab/LabPanel.vue, src/components/FlowerRenderer.vue, src/store/flowerStore.js, src/flower/vertexSeparation.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, scripts/core-invariants.mjs
     Docs updated: NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
