@@ -784,9 +784,10 @@ function createMesh() {
     transparent: true,
     side: THREE.DoubleSide,
     depthTest: true,
-    depthWrite: true,
+    depthWrite: false,
   });
   mesh = new THREE.Mesh(geometry, faceMaterial);
+  mesh.renderOrder = 1;
   scene.add(mesh);
 
   const edgeMaterial = new THREE.ShaderMaterial({
@@ -811,9 +812,11 @@ function createMesh() {
     vertexColors: true,
     transparent: true,
     side: THREE.DoubleSide,
+    depthTest: true,
     depthWrite: false,
   });
   graph = new THREE.LineSegments(new THREE.BufferGeometry(), edgeMaterial);
+  graph.renderOrder = 2;
   scene.add(graph);
 
   updateMesh();

@@ -14,17 +14,12 @@ function clamp01(value) {
   return Math.max(0, Math.min(1, value));
 }
 
-function smoothstep(edge0, edge1, value) {
-  const t = clamp01((value - edge0) / (edge1 - edge0));
-  return t * t * (3 - 2 * t);
+function normalizeByte(value, low, high) {
+  return clamp01((value - low) / (high - low));
 }
 
-function projectDescriptorColor(luma, chroma, warm, field, density) {
-  return [
-    clamp01(luma + chroma * (warm * 0.62 + density * 0.22 - field * 0.12)),
-    clamp01(luma + chroma * (field * 0.54 - warm * 0.18 + density * 0.10)),
-    clamp01(luma + chroma * (-warm * 0.34 - field * 0.34 - density * 0.18)),
-  ];
+function colorChannel(value) {
+  return clamp01(0.08 + value * 0.84);
 }
 
 export class Cell {
@@ -176,37 +171,29 @@ export class Cell {
   }
 
   getColor() {
-    const stiffness = this.getDescriptorByte(0) / 255;
-    const fluidity = this.getDescriptorByte(1) / 255;
-    const reactivity = this.getDescriptorByte(2) / 255;
-    const energy = this.getDescriptorByte(3) / 255;
-    const signal = this.getDescriptorByte(4) / 255;
-    const permeability = this.getDescriptorByte(5) / 255;
-    const stability = this.getDescriptorByte(6) / 255;
-    const mass = this.getDescriptorByte(7) / 255;
-    const values = [stiffness, fluidity, reactivity, energy, signal, permeability, stability, mass];
-    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-    const spread = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
-    const chroma = clamp01(0.18 + spread * 0.55);
-    const metabolic = projectDescriptorColor(
-      clamp01(0.28 + signal * 0.18 + mass * 0.18 + energy * 0.14 + stability * 0.10),
-      chroma,
-      (reactivity + energy - stability - fluidity) * 0.5,
-      (signal + permeability - mass - stiffness) * 0.5,
-      mass - permeability,
-    );
-    const structural = projectDescriptorColor(
-      clamp01(0.3 + stiffness * 0.16 + stability * 0.16 + mass * 0.12 + permeability * 0.08 + signal * 0.08),
-      clamp01(0.14 + spread * 0.45),
-      (stiffness + stability - fluidity - permeability) * 0.5,
-      (permeability + signal - mass - stiffness) * 0.5,
-      (mass + stiffness - fluidity - reactivity) * 0.5,
-    );
-    const opacityTrait = mass * 0.55 + stiffness * 0.16 + stability * 0.12 +
-      energy * 0.08 + reactivity * 0.06 - permeability * 0.2 - fluidity * 0.1;
-    const alpha = clamp01(0.22 + 0.74 * smoothstep(0.12, 0.58, opacityTrait));
+    const stiffness = normalizeByte(this.getDescriptorByte(0), 90, 215);
+    const fluidity = normalizeByte(this.getDescriptorByte(1), 160, 215);
+    const reactivity = normalizeByte(this.getDescriptorByte(2), 45, 95);
+    const energy = normalizeByte(this.getDescriptorByte(3), 0, 90);
+    const signal = normalizeByte(this.getDescriptorByte(4), 150, 220);
+    const permeability = normalizeByte(this.getDescriptorByte(5), 115, 175);
+    const stability = normalizeByte(this.getDescriptorByte(6), 165, 210);
+    const massSolidity = clamp01((Math.sqrt(this.metrics.mass || 0) - 2) / 14);
+    const transport = clamp01(permeability * 0.65 + fluidity * 0.35);
+    const activity = clamp01(reactivity * 0.84 + energy * 0.16);
+    const field = clamp01(signal * 0.86 + energy * 0.14);
 
-    return { metabolic, structural, stability, alpha };
+    const metabolic = [
+      colorChannel(activity),
+      colorChannel(field),
+      colorChannel(transport),
+    ];
+    const structure = clamp01(stiffness * 0.45 + stability * 0.35 + massSolidity * 0.20);
+    const structural = metabolic.map((channel) => clamp01(channel * (0.82 + structure * 0.12) + structure * 0.06));
+    const opacityTrait = clamp01(massSolidity * (0.48 + stiffness * 0.24 + stability * 0.22) + energy * 0.06);
+    const alpha = clamp01(0.18 + opacityTrait * 0.80);
+
+    return { metabolic, structural, stability: this.getDescriptorByte(6) / 255, alpha };
   }
 
   getGrowthPotential() {
