@@ -21,39 +21,23 @@
       </div>
     </div>
 
-    <!-- Environment & chemistry drawer -->
-    <div 
-      class="chemistry-drawer"
-      :class="isChemistryFolded ? 'h-12' : 'h-[46vh] p-4'"
-    >
-      <div 
-        @click="isChemistryFolded = !isChemistryFolded"
-        class="flex items-center justify-between cursor-pointer group px-4 h-12 shrink-0"
-        :class="!isChemistryFolded ? 'mb-3 border-b border-white/10 pb-3 px-1 h-auto' : ''"
-      >
+    <!-- Environment, genotype, and mutation popup -->
+    <div v-if="panelOpen" class="panel-popup" @click.stop>
+      <div class="panel-popup-header">
         <div v-if="mutationMode" class="flex min-w-0 flex-1 items-center gap-3">
           <div class="flex items-center gap-2 text-[10px] text-primary-300 uppercase">
             <Sparkles :size="14" />
             Mutation
           </div>
           <span v-if="mutationParams?.dna" class="hidden sm:inline text-[9px] text-gray-500 font-mono">{{ mutationParams.dna }}</span>
-          <div v-if="isChemistryFolded" class="header-rate-control" @click.stop>
-            <span>Gene</span>
-            <input
-              :value="flowerStore.mutationGeneRate"
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              aria-label="Gene mutation rate"
-              @input="setMutationGeneRate"
-            />
-            <strong>{{ percent(flowerStore.mutationGeneRate) }}</strong>
-          </div>
         </div>
 
-        <div v-else class="flex min-w-0 items-center space-x-4">
-          <div v-if="!isChemistryFolded" class="flex items-center bg-black/40 rounded-full border border-white/10 p-0.5 shadow-inner" @click.stop>
+        <div v-else class="flex min-w-0 flex-1 items-center gap-3">
+          <div class="flex items-center gap-2 text-[10px] text-primary-300 uppercase">
+            <FlaskConical :size="14" />
+            Panel
+          </div>
+          <div class="flex items-center bg-black/40 rounded-full border border-white/10 p-0.5 shadow-inner" @click.stop>
             <button
               v-for="mode in contextModes"
               :key="mode.id"
@@ -64,10 +48,6 @@
               {{ mode.label }}
             </button>
           </div>
-          <span v-if="isChemistryFolded" class="text-[10px] font-normal text-gray-400 capitalize group-hover:text-primary-500 transition-colors hidden sm:flex items-center gap-2">
-            <FlaskConical :size="14" />
-            Chemistry <span class="text-[8px] opacity-40">({{ chemicals.length }})</span>
-          </span>
         </div>
         
         <div class="flex items-center space-x-3">
@@ -91,13 +71,18 @@
             </button>
           </div>
           
-          <div class="w-6 h-6 rounded-full bg-white/5 flex items-center justify-center text-gray-500 group-hover:text-white transition-all" :class="{ 'rotate-180': isChemistryFolded }">
-            <ChevronDown :size="14" />
-          </div>
+          <button
+            type="button"
+            class="close-panel"
+            aria-label="Close panel"
+            @click="$emit('close-panel')"
+          >
+            <X :size="14" />
+          </button>
         </div>
       </div>
 
-      <div v-if="!isChemistryFolded" class="flex-1 overflow-y-auto custom-scrollbar pr-1 pt-1 opacity-100 transition-opacity duration-300 flex flex-col gap-4">
+      <div class="panel-popup-body custom-scrollbar">
         <template v-if="mutationMode">
           <div class="mutation-controls">
             <div class="context-controls" @click.stop>
@@ -212,20 +197,20 @@
         </template>
 
         <template v-else>
-          <div class="drawer-tabs" @click.stop>
+          <div class="panel-tabs" @click.stop>
             <button
-              v-for="tab in drawerTabs"
+              v-for="tab in panelTabs"
               :key="tab.id"
-              class="drawer-tab"
-              :class="{ active: activeDrawerTab === tab.id }"
+              class="panel-tab"
+              :class="{ active: activePanelTab === tab.id }"
               type="button"
-              @click="activeDrawerTab = tab.id"
+              @click="activePanelTab = tab.id"
             >
               {{ tab.label }}
             </button>
           </div>
 
-          <template v-if="activeDrawerTab === 'context'">
+          <template v-if="activePanelTab === 'context'">
             <div class="context-controls" @click.stop>
               <label>
                 <span>Default amount</span>
@@ -292,6 +277,14 @@
           </template>
 
           <template v-else>
+            <button
+              type="button"
+              class="genotype-explorer-action"
+              @click="$emit('view-genotype')"
+            >
+              <Dna :size="15" aria-hidden="true" />
+              DNA Explorer
+            </button>
             <div class="context-controls" @click.stop>
               <label>
                 <span>Genes</span>
@@ -401,8 +394,8 @@
 <script setup>
 import { computed, ref } from 'vue';
 import {
-  ChevronDown,
   ChevronRight,
+  Dna,
   FlaskConical,
   FolderOpen,
   Sparkles,
@@ -419,7 +412,7 @@ const contextModes = [
   { id: 'autoinject', label: 'Auto' },
   { id: 'endless', label: 'Endless' },
 ];
-const drawerTabs = [
+const panelTabs = [
   { id: 'context', label: 'Context' },
   { id: 'genotype', label: 'Genotype' },
 ];
@@ -430,10 +423,10 @@ const props = defineProps({
   mutationMode: { type: Boolean, default: false },
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
+  panelOpen: { type: Boolean, default: false },
 });
-const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context']);
-const isChemistryFolded = ref(true);
-const activeDrawerTab = ref('context');
+const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'view-genotype']);
+const activePanelTab = ref('context');
 const showContextModal = ref(false);
 
 if (flowerStore.contextMode === 'manual') {
@@ -552,6 +545,11 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   .lab-status-bar {
     grid-template-columns: 2.4rem 2.4rem minmax(4rem, 1fr);
   }
+
+  .panel-popup {
+    bottom: calc(5.25rem + env(safe-area-inset-bottom));
+    max-height: min(58vh, 30rem);
+  }
 }
 
 .context-controls {
@@ -572,23 +570,6 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .context-controls .control-number {
   @apply h-7 w-20 rounded-md border border-white/10 bg-white/5 px-2 text-right font-mono text-[10px] text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-}
-
-.header-rate-control {
-  @apply ml-auto flex min-w-[7rem] flex-1 items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-2 py-1;
-  max-width: 12rem;
-}
-
-.header-rate-control span {
-  @apply text-[8px] uppercase text-gray-500;
-}
-
-.header-rate-control input {
-  @apply min-w-0 flex-1;
-}
-
-.header-rate-control strong {
-  @apply w-9 text-right text-[9px] font-normal text-primary-300;
 }
 
 .header-tools {
@@ -612,15 +593,19 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply w-10 text-right text-[9px] font-normal text-primary-300;
 }
 
-.drawer-tabs {
+.genotype-explorer-action {
+  @apply inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-purple-500/30 bg-purple-500/15 px-3 text-[10px] uppercase text-purple-200 transition-colors hover:bg-purple-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
+.panel-tabs {
   @apply grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/30 p-1;
 }
 
-.drawer-tab {
+.panel-tab {
   @apply h-8 rounded-md text-[9px] uppercase text-gray-500 transition-colors hover:text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
-.drawer-tab.active {
+.panel-tab.active {
   @apply bg-primary-500 text-dark-950 shadow-lg shadow-primary-500/20;
 }
 
@@ -672,8 +657,22 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply mt-1 block truncate font-mono text-[11px] font-normal text-white;
 }
 
-.chemistry-drawer {
-  @apply absolute bottom-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-lg border border-glass-border backdrop-blur-glass shadow-glass flex flex-col min-w-0 z-50 transition-all duration-500 ease-in-out overflow-hidden;
+.panel-popup {
+  @apply absolute left-3 right-3 pointer-events-auto bg-glass-bg rounded-lg border border-glass-border backdrop-blur-glass shadow-glass flex flex-col min-w-0 z-[80] overflow-hidden;
+  bottom: calc(5.75rem + env(safe-area-inset-bottom));
+  max-height: min(62vh, 34rem);
+}
+
+.panel-popup-header {
+  @apply flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 py-3;
+}
+
+.panel-popup-body {
+  @apply flex flex-col gap-4 overflow-y-auto px-4 py-4;
+}
+
+.close-panel {
+  @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .target-button {

@@ -15,9 +15,12 @@
         :auto-grow-to-age="autoGrowToAge"
         :mutation-mode="false"
         :genome-length="genomeLength"
+        :panel-open="panelOpen"
         :publish-status="!draftFlower || showComparison"
         @cell-selected="handleBaseCellSelected"
         @cell-data="handleCellData"
+        @close-panel="$emit('close-panel')"
+        @view-genotype="$emit('view-genotype')"
       />
     </figure>
 
@@ -37,9 +40,12 @@
         :mutation-mode="mutationMode"
         :mutation-params="mutationParams"
         :genome-length="genomeLength"
+        :panel-open="panelOpen"
         :publish-status="!showComparison"
         @cell-selected="handleDraftCellSelected"
         @cell-data="handleCellData"
+        @close-panel="$emit('close-panel')"
+        @view-genotype="$emit('view-genotype')"
       />
     </figure>
   </div>
@@ -47,7 +53,7 @@
 
 <script setup lang="ts">
 import FlowerRenderer from '../FlowerRenderer.vue';
-import { defineProps, defineEmits, ref } from 'vue';
+import { ref } from 'vue';
 import { Flower } from '../../flower/flower';
 
 const props = defineProps({
@@ -58,9 +64,10 @@ const props = defineProps({
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
   showComparison: { type: Boolean, default: false },
+  panelOpen: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['cell-selected', 'renderer-ready', 'cell-data']);
+const emit = defineEmits(['cell-selected', 'renderer-ready', 'cell-data', 'close-panel', 'view-genotype']);
 
 const baseRendererRef = ref(null);
 const draftRendererRef = ref(null);

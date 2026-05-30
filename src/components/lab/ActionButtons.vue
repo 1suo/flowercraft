@@ -15,6 +15,17 @@
         <Eye :size="24" aria-hidden="true" />
       </button>
       <button
+        class="action-button action-top-center action-panel"
+        :class="{ 'action-panel-active': panelOpen }"
+        type="button"
+        :title="panelOpen ? 'Close settings' : 'Open settings'"
+        :aria-label="panelOpen ? 'Close settings' : 'Open settings'"
+        :aria-pressed="panelOpen"
+        @click="$emit('toggle-panel')"
+      >
+        <SlidersHorizontal :size="24" aria-hidden="true" />
+      </button>
+      <button
         class="action-button action-top-right action-discard"
         type="button"
         title="Discard draft"
@@ -23,43 +34,47 @@
       >
         <X :size="24" aria-hidden="true" />
       </button>
-      <div class="action-bottom-row">
-        <button
-          class="action-button action-mutate"
-          type="button"
-          title="Mutate again"
-          aria-label="Mutate again"
-          @click="$emit('mutate')"
-        >
-          <Sparkles :size="24" aria-hidden="true" />
-        </button>
-        <button
-          class="action-button action-grow"
-          type="button"
-          title="Grow one step"
-          aria-label="Grow one step"
-          @click="$emit('grow', 1)"
-        >
-          <Sprout :size="24" aria-hidden="true" />
-        </button>
-        <button
-          class="action-button action-grow"
-          type="button"
-          title="Grow 10 steps"
-          aria-label="Grow 10 steps"
-          @click="$emit('grow', 10)"
-        >
-          <ChevronsUp :size="24" aria-hidden="true" />
-        </button>
-        <button
-          class="action-button action-keep"
-          type="button"
-          title="Keep draft"
-          aria-label="Keep draft"
-          @click="$emit('keep')"
-        >
-          <Check :size="24" aria-hidden="true" />
-        </button>
+      <div class="action-bottom-groups">
+        <div class="action-group">
+          <button
+            class="action-button action-mutate"
+            type="button"
+            title="Mutate again"
+            aria-label="Mutate again"
+            @click="$emit('mutate')"
+          >
+            <Sparkles :size="24" aria-hidden="true" />
+          </button>
+          <button
+            class="action-button action-keep"
+            type="button"
+            title="Keep draft"
+            aria-label="Keep draft"
+            @click="$emit('keep')"
+          >
+            <Check :size="24" aria-hidden="true" />
+          </button>
+        </div>
+        <div class="action-group">
+          <button
+            class="action-button action-grow"
+            type="button"
+            title="Grow one step"
+            aria-label="Grow one step"
+            @click="$emit('grow', 1)"
+          >
+            <Sprout :size="24" aria-hidden="true" />
+          </button>
+          <button
+            class="action-button action-grow"
+            type="button"
+            title="Grow 10 steps"
+            aria-label="Grow 10 steps"
+            @click="$emit('grow', 10)"
+          >
+            <ChevronsUp :size="24" aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </template>
     <template v-else>
@@ -75,68 +90,76 @@
         <Wallet v-else :size="24" aria-hidden="true" />
       </button>
       <button
-        class="action-button action-top-right action-dna"
+        class="action-button action-top-center action-panel"
+        :class="{ 'action-panel-active': panelOpen }"
         type="button"
-        title="View DNA"
-        aria-label="View DNA"
-        @click="$emit('view-genotype')"
+        :title="panelOpen ? 'Close settings' : 'Open settings'"
+        :aria-label="panelOpen ? 'Close settings' : 'Open settings'"
+        :aria-pressed="panelOpen"
+        @click="$emit('toggle-panel')"
       >
-        <Dna :size="24" aria-hidden="true" />
+        <SlidersHorizontal :size="24" aria-hidden="true" />
       </button>
-      <div class="action-bottom-row">
-        <button
-          class="action-button action-mutate"
-          type="button"
-          title="Mutate"
-          aria-label="Mutate"
-          @click="$emit('mutate')"
-        >
-          <Sparkles :size="24" aria-hidden="true" />
-        </button>
-        <button
-          class="action-button action-grow"
-          type="button"
-          title="Grow one step"
-          aria-label="Grow one step"
-          @click="$emit('grow', 1)"
-        >
-          <Sprout :size="24" aria-hidden="true" />
-        </button>
-        <button
-          class="action-button action-grow"
-          type="button"
-          title="Grow 10 steps"
-          aria-label="Grow 10 steps"
-          @click="$emit('grow', 10)"
-        >
-          <ChevronsUp :size="24" aria-hidden="true" />
-        </button>
-        <button
-          class="action-button action-random"
-          type="button"
-          title="Random lineage"
-          aria-label="Random lineage"
-          @click="$emit('random')"
-        >
-          <Dices :size="24" aria-hidden="true" />
-        </button>
+      <div class="action-bottom-groups">
+        <div class="action-group">
+          <button
+            class="action-button action-mutate"
+            type="button"
+            title="Mutate"
+            aria-label="Mutate"
+            @click="$emit('mutate')"
+          >
+            <Sparkles :size="24" aria-hidden="true" />
+          </button>
+          <button
+            class="action-button action-random"
+            type="button"
+            title="Random lineage"
+            aria-label="Random lineage"
+            @click="$emit('random')"
+          >
+            <Dices :size="24" aria-hidden="true" />
+          </button>
+        </div>
+        <div class="action-group">
+          <button
+            class="action-button action-grow"
+            type="button"
+            title="Grow one step"
+            aria-label="Grow one step"
+            @click="$emit('grow', 1)"
+          >
+            <Sprout :size="24" aria-hidden="true" />
+          </button>
+          <button
+            class="action-button action-grow"
+            type="button"
+            title="Grow 10 steps"
+            aria-label="Grow 10 steps"
+            @click="$emit('grow', 10)"
+          >
+            <ChevronsUp :size="24" aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Check, ChevronsUp, Dices, Dna, Eye, Sparkles, Sprout, Wallet, X } from 'lucide-vue-next';
+import { Check, ChevronsUp, Dices, Eye, SlidersHorizontal, Sparkles, Sprout, Wallet, X } from 'lucide-vue-next';
 
 withDefaults(defineProps<{
   hasDraft?: boolean
   minting?: boolean
+  panelOpen?: boolean
 }>(), {
   hasDraft: false,
   minting: false,
+  panelOpen: false,
 });
 
-defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end', 'mint', 'random', 'view-genotype']);
+defineEmits(['mutate', 'grow', 'toggle-panel', 'keep', 'discard', 'compare-start', 'compare-end', 'mint', 'random']);
 </script>
 
 <style scoped>
@@ -160,9 +183,20 @@ defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end'
   right: calc(0.75rem + env(safe-area-inset-right));
 }
 
-.action-bottom-row {
-  @apply pointer-events-auto absolute left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-3xl border border-white/10 bg-black/20 p-1.5 backdrop-blur-glass shadow-glass;
-  bottom: calc(4.35rem + env(safe-area-inset-bottom));
+.action-top-center {
+  @apply absolute left-1/2 -translate-x-1/2;
+  top: calc(4.85rem + env(safe-area-inset-top));
+}
+
+.action-bottom-groups {
+  @apply pointer-events-none absolute flex items-end justify-between;
+  left: calc(0.75rem + env(safe-area-inset-left));
+  right: calc(0.75rem + env(safe-area-inset-right));
+  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+}
+
+.action-group {
+  @apply pointer-events-auto flex items-center gap-2 rounded-3xl border border-white/10 bg-black/20 p-1.5 backdrop-blur-glass shadow-glass;
 }
 
 .action-preview {
@@ -189,8 +223,12 @@ defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end'
   @apply border-transparent bg-purple-500 text-white shadow-glow-purple hover:brightness-110;
 }
 
-.action-dna {
-  @apply border-glass-border text-white hover:bg-white/10;
+.action-panel {
+  @apply border-glass-border bg-glass-bg text-white hover:bg-white/10;
+}
+
+.action-panel-active {
+  @apply border-primary-500/60 bg-primary-500/20 text-primary-200;
 }
 
 .action-random {
@@ -213,12 +251,13 @@ defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end'
   }
 
   .action-top-left,
-  .action-top-right {
+  .action-top-right,
+  .action-top-center {
     top: calc(4.6rem + env(safe-area-inset-top));
   }
 
-  .action-bottom-row {
-    bottom: calc(4.6rem + env(safe-area-inset-bottom));
+  .action-bottom-groups {
+    bottom: calc(0.75rem + env(safe-area-inset-bottom));
   }
 }
 </style>

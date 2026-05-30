@@ -16,21 +16,25 @@
           :mutation-params="draftMutationParams"
           :genome-length="genomeLength"
           :show-comparison="isComparingDraft"
+          :panel-open="isPanelOpen"
           @cell-selected="handleCellSelected"
           @cell-data="handleCellData"
+          @close-panel="isPanelOpen = false"
+          @view-genotype="showGenotypeViewer = true"
         />
         <ActionButtons 
           :has-draft="hasDraft"
           :minting="minting"
+          :panel-open="isPanelOpen"
           @mutate="handleMutate" 
           @grow="handleGrow"
+          @toggle-panel="isPanelOpen = !isPanelOpen"
           @keep="handleKeepDraft"
           @discard="handleDiscardDraft"
           @compare-start="handleCompareStart"
           @compare-end="handleCompareEnd"
           @mint="handleMint" 
           @random="handleRandomConfirmed"
-          @view-genotype="showGenotypeViewer = true"
         />
       </div>
     </div>
@@ -85,6 +89,7 @@ const showGenotypeViewer = ref(false);
 const selectedCell = ref(null);
 const minting = ref(false);
 const plantEvolutionRef = ref(null);
+const isPanelOpen = ref(false);
 
 const hasDraft = computed(() => !!draftFlower.value);
 const displayedAutoGrowAge = computed(() => flowerStore.mutationAutoGrowAge);
