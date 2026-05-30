@@ -181,11 +181,6 @@ function handleGrow(amount) {
   });
 }
 
-defineExpose({
-  grow: handleGrow,
-  isGrowing,
-});
-
 function handleAddChem(chemInput, amount = 10.0) {
   if (!bioWorker.value) return;
   const payload = typeof chemInput === 'object'
@@ -1092,7 +1087,13 @@ function restartSimulation() {
   }
 }
 
-defineExpose({ stopSimulation, restartSimulation, bioWorker });
+defineExpose({
+  stopSimulation,
+  restartSimulation,
+  bioWorker,
+  grow: handleGrow,
+  isGrowing,
+});
 
 function animate() {
   renderRafId = requestAnimationFrame(animate);
