@@ -8,6 +8,7 @@ import { Flower } from '../src/flower/flower.js';
 import { Gene, Genotype } from '../src/flower/genotype.js';
 import { GeneVM } from '../src/flower/genevm.js';
 import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
+import { separateVertices } from '../src/flower/vertexSeparation.js';
 import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
@@ -165,6 +166,15 @@ function descriptorFromBytes(bytes) {
     numericEndpoints: 'index',
   });
   assert.ok(indexedStats.maxAfter <= 18 + 1e-9, 'edge constraint should also support GPU index links');
+
+  const crowdedNodes = [
+    { id: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 1, x: 0.1, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 2, x: 20, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+  ];
+  const separationStats = separateVertices(crowdedNodes, { minDistance: 6.5, iterations: 2 });
+  assert.ok(separationStats.adjusted > 0, 'vertex separation should adjust crowded vertices');
+  assert.ok(separationStats.minAfter >= 6.5 - 1e-9, 'vertex separation should enforce local minimum distance');
 }
 
 {

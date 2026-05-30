@@ -1,6 +1,7 @@
 import { octree } from 'd3-octree';
 import { PHYSICS_CONFIG } from './physicsConfig.js';
 import { constrainEdgeLengths } from './edgeConstraints.js';
+import { separateVertices } from './vertexSeparation.js';
 
 export class PhysicsGPUOctree {
   constructor(device) {
@@ -713,9 +714,11 @@ export class PhysicsGPUOctree {
       vy: state.velocities[index]?.y ?? 0,
       vz: state.velocities[index]?.z ?? 0,
     }));
-    const stats = constrainEdgeLengths(nodes, this.links, { numericEndpoints: 'index' });
-    this.edgeConstraintStats = stats;
-    if (stats.adjusted === 0) return;
+    const separationStats = separateVertices(nodes);
+    const edgeStats = constrainEdgeLengths(nodes, this.links, { numericEndpoints: 'index' });
+    this.vertexSeparationStats = separationStats;
+    this.edgeConstraintStats = edgeStats;
+    if (separationStats.adjusted === 0 && edgeStats.adjusted === 0) return;
 
     const positions = new Float32Array(this.nodeCount * 4);
     const velocities = new Float32Array(this.nodeCount * 4);

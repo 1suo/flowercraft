@@ -19,28 +19,6 @@
           </div>
         </div>
       </div>
-      <div class="mutation-age-control" aria-label="Growth step count">
-        <span>Steps</span>
-        <input
-          :value="flowerStore.mutationAutoGrowAge"
-          type="number"
-          min="1"
-          max="1000"
-          step="10"
-          @change="setMutationAge"
-        />
-        <button
-          class="grow-button"
-          type="button"
-          :disabled="stats.isGrowing"
-          title="Grow by the configured step count"
-          @click="triggerGrow"
-        >
-          <span v-if="stats.isGrowing" class="grow-spinner" aria-hidden="true" />
-          <Play v-else :size="12" />
-          {{ stats.isGrowing ? 'Growing' : 'Grow' }}
-        </button>
-      </div>
     </div>
 
     <!-- Environment & chemistry drawer -->
@@ -93,14 +71,23 @@
         </div>
         
         <div class="flex items-center space-x-3">
-          <div v-if="!mutationMode" class="flex items-center space-x-1.5 bg-black/20 px-2 py-1 rounded-xl border border-white/5 shadow-inner" @click.stop>
-            <button @click="showRandomModal = true" class="mini-action">
-              <Shuffle :size="13" />
-              Random
-            </button>
+          <div v-if="!mutationMode" class="header-tools" @click.stop>
+            <div class="header-genome-control">
+              <span>Genome</span>
+              <input
+                :value="flowerStore.newLineageGeneLength"
+                type="range"
+                min="2"
+                max="512"
+                step="2"
+                aria-label="New lineage genotype length"
+                @input="setNewLineageGeneLength"
+              />
+              <strong>{{ flowerStore.newLineageGenomeLength }}</strong>
+            </div>
             <button @click="showContextModal = true" class="mini-action text-primary-300 border-primary-500/30 bg-primary-500/20 hover:bg-primary-500 hover:text-dark-950">
               <FolderOpen :size="13" />
-              Context
+              Saved
             </button>
           </div>
           
@@ -408,37 +395,6 @@
         </div>
       </div>
     </div>
-
-    <!-- Random Chemicals Modal -->
-    <div v-if="showRandomModal" @click="showRandomModal = false" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex-center z-[100] pointer-events-auto">
-      <div @click.stop class="bg-glass-bg border border-glass-border rounded-2xl p-6 max-w-sm w-full mx-4 shadow-2xl">
-        <div class="flex items-center justify-between mb-4">
-          <h3 class="text-sm text-white">Add Random Chemicals</h3>
-          <button @click="showRandomModal = false" class="text-gray-500 hover:text-white">
-            <X :size="16" />
-          </button>
-        </div>
-        
-        <div class="mb-4 px-4 py-3 rounded-xl bg-black/40 border border-white/10">
-          <label class="text-[9px] text-gray-500 block mb-2">Amount: {{ randomAmount }}</label>
-          <input 
-            v-model.number="randomAmount" 
-            type="range" 
-            min="1" 
-            max="250"
-            class="w-full"
-          />
-        </div>
-        
-        <button 
-          @click="addRandomChemicals"
-          class="w-full px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[10px] transition-all active:scale-95"
-        >
-          Add {{ randomAmount }} Random Chemicals
-        </button>
-      </div>
-    </div>
-
   </div>
 </template>
 
@@ -449,8 +405,6 @@ import {
   ChevronRight,
   FlaskConical,
   FolderOpen,
-  Play,
-  Shuffle,
   Sparkles,
   X,
 } from 'lucide-vue-next';
@@ -461,7 +415,6 @@ import { Chemical } from '../../flower/chemical.js';
 
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();
-const ENV_TARGET = 'env';
 const contextModes = [
   { id: 'autoinject', label: 'Auto' },
   { id: 'endless', label: 'Endless' },
@@ -478,12 +431,10 @@ const props = defineProps({
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
 });
-const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'load-context']);
+const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context']);
 const isChemistryFolded = ref(true);
 const activeDrawerTab = ref('context');
 const showContextModal = ref(false);
-const showRandomModal = ref(false);
-const randomAmount = ref(10);
 
 if (flowerStore.contextMode === 'manual') {
   flowerStore.setContextMode('autoinject');
@@ -492,19 +443,6 @@ if (flowerStore.contextMode === 'manual') {
 function loadContextToFlower(contextId) {
   emit('load-context', contextId, flowerStore.contextMultiplier);
   showContextModal.value = false;
-}
-
-function addRandomChemicals() {
-  emit('add-random-chem', randomAmount.value, ENV_TARGET);
-  showRandomModal.value = false;
-}
-
-function triggerGrow() {
-  emit('grow', flowerStore.mutationAutoGrowAge);
-}
-
-function setMutationAge(event) {
-  flowerStore.setMutationAutoGrowAge(event.target.value);
 }
 
 function setMutationGeneRate(event) {
@@ -563,7 +501,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 <style scoped>
 .lab-status-bar {
   @apply absolute top-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-lg px-3 py-2 border border-glass-border backdrop-blur-glass shadow-glass grid items-center gap-2 text-[10px] z-[60] overflow-hidden;
-  grid-template-columns: 3.2rem 3.2rem minmax(8rem, 1fr) 10rem;
+  grid-template-columns: 3.2rem 3.2rem minmax(8rem, 1fr);
   min-height: 3.25rem;
   max-height: 3.25rem;
 }
@@ -601,58 +539,18 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply h-full bg-purple-500 shadow-glow-purple transition-all duration-700;
 }
 
-.mutation-age-control {
-  @apply flex w-40 shrink-0 items-center gap-1 overflow-hidden rounded-lg bg-black/30 border border-white/5 p-1 whitespace-nowrap;
-}
-
-.mutation-age-control span {
-  @apply pl-2 pr-1 text-[8px] uppercase text-gray-500;
-}
-
-.mutation-age-control input {
-  @apply h-8 w-16 rounded-md border border-white/10 bg-white/5 px-2 text-[10px] text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-}
-
-.grow-button {
-  @apply inline-flex h-8 w-[4.75rem] shrink-0 items-center justify-center gap-1 rounded-md border border-primary-500/30 bg-primary-500/10 px-2 text-[9px] uppercase text-primary-300 transition-colors hover:bg-primary-500 hover:text-dark-950 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-}
-
-.grow-spinner {
-  @apply h-3 w-3 rounded-full border border-current border-t-transparent animate-spin;
-}
-
 @media (max-width: 640px) {
   .lab-status-bar {
-    grid-template-columns: 2.6rem 2.6rem minmax(4.2rem, 1fr) 8.25rem;
+    grid-template-columns: 2.6rem 2.6rem minmax(4.2rem, 1fr);
     gap: 0.375rem;
     padding-left: 0.5rem;
     padding-right: 0.5rem;
-  }
-
-  .mutation-age-control {
-    width: 8.25rem;
-  }
-
-  .mutation-age-control span {
-    @apply sr-only;
-  }
-
-  .mutation-age-control input {
-    @apply h-7 w-14 px-1.5;
-  }
-
-  .grow-button {
-    @apply h-7 w-16 px-1 text-[8px];
   }
 }
 
 @media (max-width: 420px) {
   .lab-status-bar {
-    grid-template-columns: 2.4rem 2.4rem minmax(4rem, 1fr) 8.25rem;
-  }
-
-  .mutation-age-control {
-    width: 100%;
+    grid-template-columns: 2.4rem 2.4rem minmax(4rem, 1fr);
   }
 }
 
@@ -691,6 +589,27 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .header-rate-control strong {
   @apply w-9 text-right text-[9px] font-normal text-primary-300;
+}
+
+.header-tools {
+  @apply flex items-center gap-2 rounded-xl border border-white/5 bg-black/20 px-2 py-1 shadow-inner;
+}
+
+.header-genome-control {
+  @apply hidden min-w-[8rem] items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-2 py-1 sm:flex;
+  max-width: 13rem;
+}
+
+.header-genome-control span {
+  @apply text-[8px] uppercase text-gray-500;
+}
+
+.header-genome-control input {
+  @apply min-w-0 flex-1;
+}
+
+.header-genome-control strong {
+  @apply w-10 text-right text-[9px] font-normal text-primary-300;
 }
 
 .drawer-tabs {

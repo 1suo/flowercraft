@@ -76,6 +76,19 @@ const handleDraftCellSelected = (cell) => {
 const handleCellData = (cellData) => {
   emit('cell-data', cellData);
 };
+
+function getActiveRenderer() {
+  if (props.draftFlower && !props.showComparison) return draftRendererRef.value;
+  return baseRendererRef.value;
+}
+
+function growActive(steps) {
+  getActiveRenderer()?.grow?.(steps);
+}
+
+defineExpose({
+  growActive,
+});
 </script>
 
 <style scoped>

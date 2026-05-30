@@ -10,10 +10,8 @@
       :mutation-params="mutationParams"
       :genome-length="genomeLength || derivedGenomeLength"
       @add-chem="handleAddChem"
-      @add-random-chem="handleAddRandomChem"
       @add-notation-chem="handleAddNotationChem"
       @load-context="handleLoadContext"
-      @grow="handleGrow"
     />
   </div>
 </template>
@@ -27,6 +25,7 @@ import { Flower } from "../flower/flower.js";
 import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
 import { PHYSICS_CONFIG } from "../flower/physicsConfig.js";
 import { constrainEdgeLengths } from "../flower/edgeConstraints.js";
+import { separateVertices } from "../flower/vertexSeparation.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
 import { useChemicalStore } from "../store/chemicalStore.js";
 import { useFlowerStore } from "../store/flowerStore.js";
@@ -171,7 +170,7 @@ function initialGrowAge() {
 }
 
 function handleGrow(amount) {
-  if (!bioWorker.value) return;
+  if (!bioWorker.value || isGrowing.value) return;
   const steps = normalizeGrowSteps(amount) ?? normalizeGrowSteps(flowerStore.mutationAutoGrowAge) ?? 1;
   if (steps <= 0) return;
   isGrowing.value = true;
@@ -182,13 +181,10 @@ function handleGrow(amount) {
   });
 }
 
-function handleAddRandomChem(count) {
-  if (!bioWorker.value) return;
-  bioWorker.value.postMessage({
-    type: "inject",
-    data: { count, amount: 1.0, target: 'env' }
-  });
-}
+defineExpose({
+  grow: handleGrow,
+  isGrowing,
+});
 
 function handleAddChem(chemInput, amount = 10.0) {
   if (!bioWorker.value) return;
@@ -380,6 +376,7 @@ function buildWorkerLinks(links) {
 
 function updateGraphFromWorker(newGraphData) {
   applyGraphContinuity(newGraphData);
+  separateVertices(newGraphData.nodes);
   constrainEdgeLengths(newGraphData.nodes, buildWorkerLinks(newGraphData.links));
   
   graphData.value = newGraphData;

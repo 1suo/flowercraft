@@ -18,12 +18,11 @@ export const useFlowerStore = defineStore("flower", () => {
   const customChemicals = ref([]);
   const contextMode = ref("autoinject");
   const contextFluxRate = ref(0.08);
-  const mutationAutoGrowAge = ref(100);
+  const mutationAutoGrowAge = ref(10);
   const mutationGeneRate = ref(0.35);
   const mutationOpcodeRate = ref(0.2);
   const mutationRangeStart = ref(0);
   const mutationRangeEnd = ref(1088);
-  const activeChemicalTarget = ref("env");
   const contextMultiplier = ref(1);
   const defaultContextAmount = ref(2000);
   const defaultContextCount = ref(12);
@@ -131,11 +130,6 @@ export const useFlowerStore = defineStore("flower", () => {
     };
   };
 
-  const setActiveChemicalTarget = (target) => {
-    if (!["env", "root"].includes(target)) return;
-    activeChemicalTarget.value = target;
-  };
-
   const setContextMultiplier = (multiplier) => {
     const normalized = Number(multiplier);
     if (!Number.isFinite(normalized)) return;
@@ -241,7 +235,6 @@ export const useFlowerStore = defineStore("flower", () => {
     mutationOpcodeRate: computed(() => mutationOpcodeRate.value),
     mutationRangeStart: computed(() => mutationRangeStart.value),
     mutationRangeEnd: computed(() => mutationRangeEnd.value),
-    activeChemicalTarget: computed(() => activeChemicalTarget.value),
     contextMultiplier: computed(() => contextMultiplier.value),
     defaultContextAmount: computed(() => defaultContextAmount.value),
     defaultContextCount: computed(() => defaultContextCount.value),
@@ -259,7 +252,6 @@ export const useFlowerStore = defineStore("flower", () => {
     setMutationRangeStart,
     setMutationRangeEnd,
     getMutationSettings,
-    setActiveChemicalTarget,
     setContextMultiplier,
     setDefaultContextAmount,
     setDefaultContextCount,

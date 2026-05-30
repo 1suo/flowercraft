@@ -7,6 +7,9 @@ export const PHYSICS_CONFIG = {
   edgeConstraintIterations: 16,
   edgeConstraintTolerance: 1e-6,
   edgeConstraintVelocityDamping: 0.65,
+  vertexSeparationDistance: 6.5,
+  vertexSeparationIterations: 2,
+  vertexSeparationTolerance: 1e-6,
   
   // Repulsion
   chargeStrength: -6.5,

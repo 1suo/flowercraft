@@ -2,6 +2,7 @@
 import * as d3 from "d3-force-3d";
 import { PHYSICS_CONFIG } from "./physicsConfig.js";
 import { constrainEdgeLengths } from "./edgeConstraints.js";
+import { separateVertices } from "./vertexSeparation.js";
 
 let simulation;
 let tickCount = 0;
@@ -74,6 +75,7 @@ self.onmessage = (event) => {
             n.vy *= damping;
             n.vz *= damping;
           }
+          separateVertices(nodes);
           constrainEdgeLengths(nodes, simulation.force("link").links());
 
           self.postMessage({
@@ -110,6 +112,7 @@ self.onmessage = (event) => {
       if (!simulation) return;
       simulation.tick(data.times || 1); // Manual tick with optional count
       tickCount += data.times || 1;
+      separateVertices(simulation.nodes());
       constrainEdgeLengths(simulation.nodes(), simulation.force("link").links());
       self.postMessage({
         type: "tick",

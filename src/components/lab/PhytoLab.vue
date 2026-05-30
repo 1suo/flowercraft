@@ -8,6 +8,7 @@
       <!-- Plant Evolution Display: Takes all remaining space -->
       <div class="flex-1 relative min-h-0">
         <PlantEvolution
+          ref="plantEvolutionRef"
           :flower="parentFlower"
           :draft-flower="draftFlower"
           :auto-grow-to-age="displayedAutoGrowAge"
@@ -21,7 +22,10 @@
         <ActionButtons 
           :has-draft="hasDraft"
           :minting="minting"
+          :grow-steps="growSteps"
           @mutate="handleMutate" 
+          @grow="handleGrow"
+          @set-grow-steps="setGrowSteps"
           @keep="handleKeepDraft"
           @discard="handleDiscardDraft"
           @compare-start="handleCompareStart"
@@ -82,6 +86,8 @@ const isComparingDraft = ref(false);
 const showGenotypeViewer = ref(false);
 const selectedCell = ref(null);
 const minting = ref(false);
+const plantEvolutionRef = ref(null);
+const growSteps = ref(10);
 
 const hasDraft = computed(() => !!draftFlower.value);
 const displayedAutoGrowAge = computed(() => flowerStore.mutationAutoGrowAge);
@@ -210,6 +216,14 @@ const handleMutate = () => {
   draftFlower.value = newFlower;
   displayedFlower.value = newFlower;
   uiStore.addToast({ type: 'info', title: 'Draft mutation', message: `Previewing an unsaved mutation at age ${flowerStore.mutationAutoGrowAge}.` });
+};
+
+const handleGrow = () => {
+  plantEvolutionRef.value?.growActive?.(growSteps.value);
+};
+
+const setGrowSteps = (steps) => {
+  growSteps.value = steps === 1 ? 1 : 10;
 };
 
 const handleDiscardDraft = () => {
