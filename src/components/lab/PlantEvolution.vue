@@ -16,11 +16,14 @@
         :mutation-mode="false"
         :genome-length="genomeLength"
         :panel-open="panelOpen"
+        :minting="minting"
         :publish-status="!draftFlower || showComparison"
         @cell-selected="handleBaseCellSelected"
         @cell-data="handleCellData"
         @close-panel="$emit('close-panel')"
         @view-genotype="$emit('view-genotype')"
+        @toggle-panel="$emit('toggle-panel')"
+        @mint="$emit('mint')"
       />
     </figure>
 
@@ -41,11 +44,14 @@
         :mutation-params="mutationParams"
         :genome-length="genomeLength"
         :panel-open="panelOpen"
+        :minting="minting"
         :publish-status="!showComparison"
         @cell-selected="handleDraftCellSelected"
         @cell-data="handleCellData"
         @close-panel="$emit('close-panel')"
         @view-genotype="$emit('view-genotype')"
+        @toggle-panel="$emit('toggle-panel')"
+        @mint="$emit('mint')"
       />
     </figure>
   </div>
@@ -65,9 +71,10 @@ const props = defineProps({
   genomeLength: { type: Number, default: 0 },
   showComparison: { type: Boolean, default: false },
   panelOpen: { type: Boolean, default: false },
+  minting: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['cell-selected', 'renderer-ready', 'cell-data', 'close-panel', 'view-genotype']);
+const emit = defineEmits(['cell-selected', 'renderer-ready', 'cell-data', 'close-panel', 'view-genotype', 'toggle-panel', 'mint']);
 
 const baseRendererRef = ref(null);
 const draftRendererRef = ref(null);

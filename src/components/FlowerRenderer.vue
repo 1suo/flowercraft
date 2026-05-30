@@ -10,11 +10,14 @@
       :mutation-params="mutationParams"
       :genome-length="genomeLength || derivedGenomeLength"
       :panel-open="panelOpen"
+      :minting="minting"
       @add-chem="handleAddChem"
       @add-notation-chem="handleAddNotationChem"
       @load-context="handleLoadContext"
       @close-panel="$emit('close-panel')"
       @view-genotype="$emit('view-genotype')"
+      @toggle-panel="$emit('toggle-panel')"
+      @mint="$emit('mint')"
     />
   </div>
 </template>
@@ -73,9 +76,13 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  minting: {
+    type: Boolean,
+    default: false,
+  },
 });
 
-const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "view-genotype"]);
+const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "view-genotype", "toggle-panel", "mint"]);
 
 const rendererContainer = ref(null);
 const flowerStore = useFlowerStore();

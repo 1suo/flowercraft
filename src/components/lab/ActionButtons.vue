@@ -15,17 +15,6 @@
         <Eye :size="24" aria-hidden="true" />
       </button>
       <button
-        class="action-button action-top-center action-panel"
-        :class="{ 'action-panel-active': panelOpen }"
-        type="button"
-        :title="panelOpen ? 'Close settings' : 'Open settings'"
-        :aria-label="panelOpen ? 'Close settings' : 'Open settings'"
-        :aria-pressed="panelOpen"
-        @click="$emit('toggle-panel')"
-      >
-        <SlidersHorizontal :size="24" aria-hidden="true" />
-      </button>
-      <button
         class="action-button action-top-right action-discard"
         type="button"
         title="Discard draft"
@@ -78,28 +67,6 @@
       </div>
     </template>
     <template v-else>
-      <button
-        class="action-button action-top-left action-mint"
-        type="button"
-        title="Mint DNA"
-        aria-label="Mint DNA"
-        :disabled="minting"
-        @click="$emit('mint')"
-      >
-        <span v-if="minting" class="action-spinner" aria-hidden="true" />
-        <Wallet v-else :size="24" aria-hidden="true" />
-      </button>
-      <button
-        class="action-button action-top-center action-panel"
-        :class="{ 'action-panel-active': panelOpen }"
-        type="button"
-        :title="panelOpen ? 'Close settings' : 'Open settings'"
-        :aria-label="panelOpen ? 'Close settings' : 'Open settings'"
-        :aria-pressed="panelOpen"
-        @click="$emit('toggle-panel')"
-      >
-        <SlidersHorizontal :size="24" aria-hidden="true" />
-      </button>
       <div class="action-bottom-groups">
         <div class="action-group">
           <button
@@ -147,19 +114,15 @@
 </template>
 
 <script setup lang="ts">
-import { Check, ChevronsUp, Dices, Eye, SlidersHorizontal, Sparkles, Sprout, Wallet, X } from 'lucide-vue-next';
+import { Check, ChevronsUp, Dices, Eye, Sparkles, Sprout, X } from 'lucide-vue-next';
 
 withDefaults(defineProps<{
   hasDraft?: boolean
-  minting?: boolean
-  panelOpen?: boolean
 }>(), {
   hasDraft: false,
-  minting: false,
-  panelOpen: false,
 });
 
-defineEmits(['mutate', 'grow', 'toggle-panel', 'keep', 'discard', 'compare-start', 'compare-end', 'mint', 'random']);
+defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end', 'random']);
 </script>
 
 <style scoped>
@@ -181,11 +144,6 @@ defineEmits(['mutate', 'grow', 'toggle-panel', 'keep', 'discard', 'compare-start
   @apply absolute;
   top: calc(4.85rem + env(safe-area-inset-top));
   right: calc(0.75rem + env(safe-area-inset-right));
-}
-
-.action-top-center {
-  @apply absolute left-1/2 -translate-x-1/2;
-  top: calc(4.85rem + env(safe-area-inset-top));
 }
 
 .action-bottom-groups {
@@ -219,24 +177,8 @@ defineEmits(['mutate', 'grow', 'toggle-panel', 'keep', 'discard', 'compare-start
   @apply border-transparent bg-primary-500 text-dark-950 shadow-glow-green hover:brightness-110;
 }
 
-.action-mint {
-  @apply border-transparent bg-purple-500 text-white shadow-glow-purple hover:brightness-110;
-}
-
-.action-panel {
-  @apply border-glass-border bg-glass-bg text-white hover:bg-white/10;
-}
-
-.action-panel-active {
-  @apply border-primary-500/60 bg-primary-500/20 text-primary-200;
-}
-
 .action-random {
   @apply border-red-500/30 bg-red-500/15 text-red-300 hover:bg-red-500/25;
-}
-
-.action-spinner {
-  @apply h-6 w-6 rounded-full border-2 border-current border-t-transparent animate-spin;
 }
 
 @media (min-width: 640px) {
@@ -251,8 +193,7 @@ defineEmits(['mutate', 'grow', 'toggle-panel', 'keep', 'discard', 'compare-start
   }
 
   .action-top-left,
-  .action-top-right,
-  .action-top-center {
+  .action-top-right {
     top: calc(4.6rem + env(safe-area-inset-top));
   }
 

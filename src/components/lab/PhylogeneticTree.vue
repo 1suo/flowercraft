@@ -1,9 +1,5 @@
 <template>
   <div class="phylogenetic-tree-compact">
-    <div class="flex items-center gap-1.5 shrink-0 text-[9px] uppercase text-dark-400">
-      <GitBranch :size="12" class="text-primary-500" />
-      <span>Lineage</span>
-    </div>
     <div class="lineage-dots">
       <button 
         v-for="(generation, genIndex) in lineage" 
@@ -24,7 +20,6 @@
 
 <script setup lang="ts">
 import { useFlowerStore } from '../../store/flowerStore.js';
-import { GitBranch } from 'lucide-vue-next';
 
 const props = defineProps({
   lineage: Array as any,
@@ -49,11 +44,11 @@ const isActive = (genIndex: number) => {
 
 <style scoped>
 .phylogenetic-tree-compact {
-  @apply z-50 shrink-0 flex items-center gap-2 px-3 py-1 border-b border-white/5 bg-black/20;
+  @apply flex min-w-0 items-center justify-center px-0 py-0;
 }
 
 .lineage-dots {
-  @apply flex gap-1 overflow-x-auto py-0.5 custom-scrollbar;
+  @apply flex max-w-full gap-1 overflow-x-auto py-0.5 custom-scrollbar;
 }
 
 .generation-button {

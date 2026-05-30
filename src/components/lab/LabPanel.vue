@@ -19,10 +19,34 @@
           </div>
         </div>
       </div>
+      <div class="top-panel-actions">
+        <button
+          class="top-panel-button top-panel-mint"
+          type="button"
+          title="Mint DNA"
+          aria-label="Mint DNA"
+          :disabled="minting"
+          @click="$emit('mint')"
+        >
+          <span v-if="minting" class="panel-spinner" aria-hidden="true" />
+          <Wallet v-else :size="15" aria-hidden="true" />
+        </button>
+        <button
+          class="top-panel-button top-panel-settings"
+          :class="{ active: panelOpen }"
+          type="button"
+          :title="panelOpen ? 'Close settings' : 'Open settings'"
+          :aria-label="panelOpen ? 'Close settings' : 'Open settings'"
+          :aria-pressed="panelOpen"
+          @click="$emit('toggle-panel')"
+        >
+          <SlidersHorizontal :size="15" aria-hidden="true" />
+        </button>
+      </div>
     </div>
 
     <!-- Environment, genotype, and mutation popup -->
-    <div v-if="panelOpen" class="panel-popup" @click.stop>
+    <div v-if="panelOpen" class="panel-popup" :class="{ 'panel-popup-draft': mutationMode }" @click.stop>
       <div class="panel-popup-header">
         <div v-if="mutationMode" class="flex min-w-0 flex-1 items-center gap-3">
           <div class="flex items-center gap-2 text-[10px] text-primary-300 uppercase">
@@ -398,7 +422,9 @@ import {
   Dna,
   FlaskConical,
   FolderOpen,
+  SlidersHorizontal,
   Sparkles,
+  Wallet,
   X,
 } from 'lucide-vue-next';
 import { ChemicalTag } from '../ui';
@@ -424,8 +450,9 @@ const props = defineProps({
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
   panelOpen: { type: Boolean, default: false },
+  minting: { type: Boolean, default: false },
 });
-const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'view-genotype']);
+const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'view-genotype', 'toggle-panel', 'mint']);
 const activePanelTab = ref('context');
 const showContextModal = ref(false);
 
@@ -494,7 +521,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 <style scoped>
 .lab-status-bar {
   @apply absolute top-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-lg px-3 py-2 border border-glass-border backdrop-blur-glass shadow-glass grid items-center gap-2 text-[10px] z-[60] overflow-hidden;
-  grid-template-columns: 3.2rem 3.2rem minmax(8rem, 1fr);
+  grid-template-columns: 3.2rem 3.2rem minmax(6rem, 1fr) auto;
   min-height: 3.25rem;
   max-height: 3.25rem;
 }
@@ -532,9 +559,33 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply h-full bg-purple-500 shadow-glow-purple transition-all duration-700;
 }
 
+.top-panel-actions {
+  @apply flex shrink-0 items-center justify-end gap-1.5;
+}
+
+.top-panel-button {
+  @apply flex h-8 w-8 items-center justify-center rounded-lg border backdrop-blur-glass transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
+.top-panel-mint {
+  @apply border-purple-500/30 bg-purple-500/15 text-purple-200 hover:bg-purple-500 hover:text-white;
+}
+
+.top-panel-settings {
+  @apply border-glass-border bg-white/5 text-white hover:bg-white/10;
+}
+
+.top-panel-settings.active {
+  @apply border-primary-500/60 bg-primary-500/20 text-primary-200;
+}
+
+.panel-spinner {
+  @apply h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin;
+}
+
 @media (max-width: 640px) {
   .lab-status-bar {
-    grid-template-columns: 2.6rem 2.6rem minmax(4.2rem, 1fr);
+    grid-template-columns: 2.6rem 2.6rem minmax(4.2rem, 1fr) auto;
     gap: 0.375rem;
     padding-left: 0.5rem;
     padding-right: 0.5rem;
@@ -543,12 +594,16 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 @media (max-width: 420px) {
   .lab-status-bar {
-    grid-template-columns: 2.4rem 2.4rem minmax(4rem, 1fr);
+    grid-template-columns: 2.4rem 2.4rem minmax(3.6rem, 1fr) auto;
   }
 
   .panel-popup {
+    top: calc(6.45rem + env(safe-area-inset-top));
     bottom: calc(5.25rem + env(safe-area-inset-bottom));
-    max-height: min(58vh, 30rem);
+  }
+
+  .panel-popup-draft {
+    top: calc(8.35rem + env(safe-area-inset-top));
   }
 }
 
@@ -659,8 +714,12 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .panel-popup {
   @apply absolute left-3 right-3 pointer-events-auto bg-glass-bg rounded-lg border border-glass-border backdrop-blur-glass shadow-glass flex flex-col min-w-0 z-[80] overflow-hidden;
+  top: calc(6.65rem + env(safe-area-inset-top));
   bottom: calc(5.75rem + env(safe-area-inset-bottom));
-  max-height: min(62vh, 34rem);
+}
+
+.panel-popup-draft {
+  top: calc(8.55rem + env(safe-area-inset-top));
 }
 
 .panel-popup-header {

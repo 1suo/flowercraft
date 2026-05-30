@@ -2,9 +2,6 @@
   <div class="phyto-lab">
     <AppHeader icon="L" title="Lab" subtitle="Grow, mutate, and inspect the active flower" />
     <div class="lab-content flex-1 flex flex-col min-h-0 relative">
-      <!-- Phylogenetic Tree -->
-      <PhylogeneticTree :lineage="lineage" @restore="restoreAncestor" />
-
       <!-- Plant Evolution Display: Takes all remaining space -->
       <div class="flex-1 relative min-h-0">
         <PlantEvolution
@@ -17,23 +14,28 @@
           :genome-length="genomeLength"
           :show-comparison="isComparingDraft"
           :panel-open="isPanelOpen"
+          :minting="minting"
           @cell-selected="handleCellSelected"
           @cell-data="handleCellData"
           @close-panel="isPanelOpen = false"
           @view-genotype="showGenotypeViewer = true"
+          @toggle-panel="isPanelOpen = !isPanelOpen"
+          @mint="handleMint"
+        />
+        <PhylogeneticTree
+          class="lineage-under-panel"
+          :class="{ 'lineage-with-draft-actions': hasDraft }"
+          :lineage="lineage"
+          @restore="restoreAncestor"
         />
         <ActionButtons 
           :has-draft="hasDraft"
-          :minting="minting"
-          :panel-open="isPanelOpen"
           @mutate="handleMutate" 
           @grow="handleGrow"
-          @toggle-panel="isPanelOpen = !isPanelOpen"
           @keep="handleKeepDraft"
           @discard="handleDiscardDraft"
           @compare-start="handleCompareStart"
           @compare-end="handleCompareEnd"
-          @mint="handleMint" 
           @random="handleRandomConfirmed"
         />
       </div>
@@ -298,6 +300,18 @@ const handleCellData = (cellData) => {
   @apply h-full flex flex-col overflow-hidden bg-void;
 }
 
+.lineage-under-panel {
+  @apply absolute pointer-events-auto z-[55];
+  top: calc(4.25rem + env(safe-area-inset-top));
+  left: calc(0.75rem + env(safe-area-inset-left));
+  right: calc(0.75rem + env(safe-area-inset-right));
+}
+
+.lineage-with-draft-actions {
+  left: calc(5rem + env(safe-area-inset-left));
+  right: calc(5rem + env(safe-area-inset-right));
+}
+
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -354,5 +368,16 @@ const handleCellData = (cellData) => {
   border-color: rgba(255, 0, 0, 0.3);
   color: #fff;
   transform: rotate(90deg);
+}
+
+@media (max-width: 420px) {
+  .lineage-under-panel {
+    top: calc(4.05rem + env(safe-area-inset-top));
+  }
+
+  .lineage-with-draft-actions {
+    left: calc(4.25rem + env(safe-area-inset-left));
+    right: calc(4.25rem + env(safe-area-inset-right));
+  }
 }
 </style>
