@@ -1,5 +1,16 @@
 import { config } from '../config.js';
 
+const VM_CONTEXT_SIZE = 16;
+
+function registerUnit(value) {
+  return Math.abs(Math.floor(value)) % VM_CONTEXT_SIZE / (VM_CONTEXT_SIZE - 1);
+}
+
+function encodeUpperBound(value) {
+  const band = Math.floor(Math.abs(value)) % 6;
+  return band >= 5 ? "!" : String(Math.max(2, band));
+}
+
 export class GeneVM {
   constructor(cell) {
     this.reg = {
@@ -13,21 +24,22 @@ export class GeneVM {
 
     this.cell = cell;
     this.sequence = "";
+    this.lastRun = null;
 
     this.getMatch = () =>
       [
         0,
-        Math.max(2, Math.floor(this.reg.R * 100) % 5), // 2-4 upper neighbor bound from R
+        encodeUpperBound(this.reg.R * 6), // upper neighbor bound from R, "!" is unbounded
         0,
-        Math.max(2, Math.floor(Math.abs(this.reg.X)) % 5), // 2-4 upper open-edge bound from X
+        encodeUpperBound(this.reg.X), // upper open-edge bound from X, "!" is unbounded
       ].join("");
 
     this.getAction = () =>
       [
         this.reg.F ? "0" : "1", // A: 1 (add vertices), 0 (none)
         this.reg.R > 0.5 ? "0" : "1", // B: 1 (connect to open edges), 0 (none)
-        this.reg.X % 2 ? "1" : "0", // C: 1 (connect children), 0 (none)
-        this.reg.X > 4 ? "1" : "0", // D: 1 (remove original), 0 (keep)
+        Math.abs(this.reg.X) % 2 ? "1" : "0", // C: 1 (connect children), 0 (none)
+        Math.abs(this.reg.X) % 8 === 7 ? "1" : "0", // D: 1 (remove original), 0 (keep)
 	this.reg.L % 3 && this.reg.R > 0.5 ? "1" : "0", // E: 1 (subdiv connected HEs) (odd L), 0 (even L)
         String(2 - this.reg.L % 3), // F: 0, 1, or 2 (L mod 3) (stich neighbors)
       ].join("");
@@ -45,6 +57,11 @@ export class GeneVM {
   run(gene) {
     // Simple loop: interpret 2-letter opcodes until the end of the sequence.
     this.sequence = gene.sequence;
+    this.lastRun = {
+      opcodes: 0,
+      contextReads: 0,
+      externalActions: 0,
+    };
 
     while (this.reg.P < this.sequence.length) {
       let opcode = this.sequence.substr(this.reg.P, 2);
@@ -55,6 +72,7 @@ export class GeneVM {
         console.warn("Invalid opcode:", opcode);
       }
     }
+    const result = this.lastRun;
     this.reg = {
       R: 0.0,
       X: 0,
@@ -62,30 +80,33 @@ export class GeneVM {
       P: 0,
       L: 0,
     };
+    this.lastRun = null;
+    return result;
   }
   executeOpcode(opcode) {
+    if (this.lastRun) this.lastRun.opcodes++;
     // console.log("opcode", opcode, { ...this.reg });
     switch (opcode) {
       case "AA": // Move X to R (scaled to 0-1)
-        this.reg.R = Math.abs(this.reg.X % 10) / 10.0; // Scale X to 0-0.9
+        this.reg.R = registerUnit(this.reg.X);
         break;
       case "AT": // Move R to X (cast double to int)
-        this.reg.X = Math.floor(this.reg.R); // Still 0 or 1
+        this.reg.X = Math.floor(Math.max(0, Math.min(1, this.reg.R)) * (VM_CONTEXT_SIZE - 1));
         break;
       case "AG": // Add scaled X to R (clamped)
         this.reg.R = Math.min(
           1.0,
-          this.reg.R + Math.abs(this.reg.X % 10) / 10.0
+          this.reg.R + registerUnit(this.reg.X)
         );
         break;
       case "AC": // Subtract scaled X from R (clamped)
         this.reg.R = Math.max(
           0.0,
-          this.reg.R - Math.abs(this.reg.X % 10) / 10.0
+          this.reg.R - registerUnit(this.reg.X)
         );
         break;
       case "TT": // Compare R to X, set flag
-        this.reg.F = this.reg.R < this.reg.X;
+        this.reg.F = this.reg.R < registerUnit(this.reg.X);
         break;
       case "TG": // Increment X
         this.reg.X += 1;
@@ -131,12 +152,18 @@ export class GeneVM {
         break;
 
       // ─── EXTERNAL INTERACTIONS ──────────────────────
-      case "GC": { // SENSING: Read Descriptor Byte by index (X % 8)
-        const index = Math.floor(Math.abs(this.reg.X)) % 8;
-        this.reg.R = this.cell.getDescriptorByte(index) / 255;
+      case "GC": { // SENSING: Read cell context byte by index (chemical first, topology second)
+        if (this.lastRun) this.lastRun.contextReads++;
+        const contextSize = this.cell.getContextByteCount?.() || 8;
+        const index = Math.floor(Math.abs(this.reg.X)) % contextSize;
+        const value = this.cell.getContextByte
+          ? this.cell.getContextByte(index)
+          : this.cell.getDescriptorByte(index % 8);
+        this.reg.R = value / 255;
         break;
       }
       case "GG": // Modify hypergraph
+        if (this.lastRun) this.lastRun.externalActions++;
         this.cell.modifyGraph({
           type: "applyProceduralRule",
           args: {
@@ -147,6 +174,7 @@ export class GeneVM {
         });
         break;
       case "GA": { // METABOLISM: Chemistry Action based on X
+        if (this.lastRun) this.lastRun.externalActions++;
         const actionIdx = Math.floor(Math.abs(this.reg.X)) % 4;
         const actions = ["bond", "break", "synthesize", "react"];
         this.cell.executeChemistryAction(actions[actionIdx]);

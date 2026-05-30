@@ -14,6 +14,18 @@ const DESCRIPTOR_LABELS = [
   'mass',
 ];
 
+const CONTEXT_LABELS = [
+  ...DESCRIPTOR_LABELS,
+  'topology.neighbors',
+  'topology.openPairs',
+  'topology.closedPairs',
+  'topology.overboundPairs',
+  'topology.localPairs',
+  'topology.openRatio',
+  'topology.closedRatio',
+  'topology.boundaryImbalance',
+];
+
 const GA_ACTIONS = ['bond', 'break', 'synthesize', 'react'];
 
 function seededRandom(seed) {
@@ -234,9 +246,11 @@ function installAuditInstrumentation(audit) {
 
   GeneVM.prototype.run = function auditedRun(gene) {
     const geneCount = this.cell?.genotype?.genes?.length || 0;
-    const geneIndex = geneCount > 0
-      ? this.cell.activeGeneIndex % geneCount
-      : this.cell?.activeGeneIndex || 0;
+    const geneIndex = Number.isInteger(this.cell?.lastExpressionGeneIndex)
+      ? this.cell.lastExpressionGeneIndex
+      : geneCount > 0
+        ? ((this.cell.activeGeneIndex || 0) + (this.cell.expressionCursor || 0)) % geneCount
+        : this.cell?.activeGeneIndex || 0;
     const previousRun = audit.expression.currentRun;
 
     inc(audit.expression.geneRuns, geneIndex);
@@ -262,9 +276,12 @@ function installAuditInstrumentation(audit) {
     }
 
     if (opcode === 'GC') {
-      const index = Math.floor(Math.abs(this.reg.X)) % 8;
-      const value = this.cell.getDescriptorByte(index);
-      inc(audit.vm.gcReads, DESCRIPTOR_LABELS[index]);
+      const contextSize = this.cell.getContextByteCount?.() || 8;
+      const index = Math.floor(Math.abs(this.reg.X)) % contextSize;
+      const value = this.cell.getContextByte
+        ? this.cell.getContextByte(index)
+        : this.cell.getDescriptorByte(index % 8);
+      inc(audit.vm.gcReads, CONTEXT_LABELS[index] || `context.${index}`);
       audit.vm.gcValues.push(value);
     } else if (opcode === 'GA') {
       const actionIdx = Math.floor(Math.abs(this.reg.X)) % 4;
@@ -371,7 +388,7 @@ function buildOrganicFlower() {
   });
 }
 
-async function runFlowerScenario({ name, seed, warmupSteps, auditSteps }) {
+async function runFlowerScenario({ name, seed, warmupSteps, auditSteps, maxCells = 750 }) {
   return withSeed(seed, async () => {
     const audit = createAuditBucket();
     const restore = installAuditInstrumentation(audit);
@@ -380,11 +397,11 @@ async function runFlowerScenario({ name, seed, warmupSteps, auditSteps }) {
     try {
       for (let i = 0; i < warmupSteps; i++) {
         await flower.grow();
-        if (flower.cells.length > 5000) break;
+        if (flower.cells.length > maxCells) break;
       }
       for (let i = 0; i < auditSteps; i++) {
         await flower.grow();
-        if (flower.cells.length > 5000) break;
+        if (flower.cells.length > maxCells) break;
       }
     } finally {
       restore();
@@ -398,6 +415,7 @@ async function runFlowerScenario({ name, seed, warmupSteps, auditSteps }) {
       seed,
       age: flower.age,
       cells: flower.cells.length,
+      cappedAt: flower.cells.length > maxCells ? maxCells : null,
       descriptors: descriptorSummary(flower.cells),
       descriptorCollapse: collapseStats(flower.cells),
       colors: colorSummary(flower.cells),
@@ -481,6 +499,12 @@ function traceGeneratedGenes({ seed, count = 1000, descriptorProfile }) {
       let effects = 0;
       const fakeCell = {
         id: 0,
+        getContextByteCount() {
+          return CONTEXT_LABELS.length;
+        },
+        getContextByte(index) {
+          return descriptorProfile[index] || 0;
+        },
         getDescriptorByte(index) {
           return descriptorProfile[index] || 0;
         },
@@ -502,9 +526,9 @@ function traceGeneratedGenes({ seed, count = 1000, descriptorProfile }) {
         executed++;
         inc(executedOpcodes, opcode);
         if (opcode === 'GC') {
-          const index = Math.floor(Math.abs(vm.reg.X)) % 8;
-          inc(gcReads, DESCRIPTOR_LABELS[index]);
-          gcValues.push(fakeCell.getDescriptorByte(index));
+          const index = Math.floor(Math.abs(vm.reg.X)) % fakeCell.getContextByteCount();
+          inc(gcReads, CONTEXT_LABELS[index] || `context.${index}`);
+          gcValues.push(fakeCell.getContextByte(index));
         }
         return originalExecute(opcode);
       };
@@ -588,11 +612,17 @@ function syntheticProjectionCapAudit({ linkDistance = 10, capMultiplier = 1.8 })
     const b = nodesById.get(link.target);
     return Math.hypot((a.x || 0) - (b.x || 0), (a.y || 0) - (b.y || 0), (a.z || 0) - (b.z || 0));
   });
+  const segmentLengths = lengths.flatMap((length) => {
+    const segments = Math.max(1, Math.ceil(length / cap));
+    return Array.from({ length: segments }, () => length / segments);
+  });
   return {
     cap,
     edgeLengths: summarize(lengths, 2),
     overCap: lengths.filter((length) => length > cap).length,
     displaySegmentsNeeded: lengths.reduce((sum, length) => sum + Math.max(1, Math.ceil(length / cap)), 0),
+    maxDisplaySegmentLength: summarize(segmentLengths, 2)?.max || 0,
+    capSatisfied: segmentLengths.every((length) => length <= cap),
   };
 }
 
@@ -625,6 +655,15 @@ function buildFindings(report) {
   }
 
   for (const scenario of report.scenarios) {
+    if (scenario.cappedAt) {
+      findings.push({
+        area: 'growth-envelope',
+        scenario: scenario.name,
+        signal: 'audit cell cap reached',
+        detail: `scenario exceeded ${scenario.cappedAt} cells by age ${scenario.age}`,
+      });
+    }
+
     const liveGc = dominantShare(scenario.vm.gcReads);
     if (liveGc?.pct > 80) {
       findings.push({
@@ -666,7 +705,7 @@ function buildFindings(report) {
     }
   }
 
-  if (report.syntheticProjectionCapAudit.overCap > 0) {
+  if (!report.syntheticProjectionCapAudit.capSatisfied) {
     findings.push({
       area: 'renderer-projection',
       signal: 'visible edge cap would alter displayed graph segments',
@@ -682,7 +721,7 @@ async function main() {
   const geneSample = await traceGeneratedGenes({
     seed: 0x600d,
     count: 1000,
-    descriptorProfile: [96, 210, 128, 255, 180, 220, 120, 255],
+    descriptorProfile: [96, 210, 128, 180, 180, 220, 120, 255, 48, 64, 128, 0, 96, 80, 160, 32],
   });
   const scenarios = [
     await runFlowerScenario({ name: 'organic-age-30', seed: 0x1234, warmupSteps: 20, auditSteps: 10 }),

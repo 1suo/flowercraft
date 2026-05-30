@@ -5,6 +5,7 @@ import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
 import { Cell } from '../src/flower/cell.js';
 import { Flower } from '../src/flower/flower.js';
 import { Gene, Genotype } from '../src/flower/genotype.js';
+import { GeneVM } from '../src/flower/genevm.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
   const seen = new Set();
@@ -27,6 +28,41 @@ function assertAlmostEqual(actual, expected, message) {
 }
 
 {
+  const cell = {
+    getContextByteCount: () => 16,
+    getContextByte: (index) => index === 10 ? 204 : 0,
+  };
+  const vm = new GeneVM(cell);
+  vm.reg.X = 10;
+  vm.executeOpcode('GC');
+  assertAlmostEqual(vm.reg.R, 204 / 255, 'GC should read the full cell context bus');
+  vm.executeOpcode('AT');
+  assert.equal(vm.reg.X, Math.floor((204 / 255) * 15), 'AT should map R back into the 16-byte context address range');
+}
+
+{
+  const genotype = new Genotype([]);
+  const cell = new Cell(0, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
+  const descriptor = (180n << 24n) | (128n << 8n) | (128n << 16n) | (128n << 40n) | (128n << 56n);
+  cell.chemicalContext = new Map([['energy-source', {
+    chemical: { getDescriptor: () => descriptor },
+    amount: 5000,
+  }]]);
+  cell.updateDescriptor();
+  assert.ok(cell.getDescriptorByte(3) < 255, 'cell energy should not saturate solely from large chemical amount');
+}
+
+{
+  const flower = new Flower(new Genotype([]));
+  flower.graph.executeAction(0, '100000');
+  const topology = flower.getTopologyContextBytes(0);
+  assert.equal(topology.length, 8, 'topology context should expose 8 bytes');
+  assert.ok(topology[0] > 0, 'topology context should encode local neighbor count');
+  assert.equal(flower.cells[0].getContextByteCount(), 16, 'cell VM context should expose chemical and topology banks');
+  assert.equal(flower.cells[0].getContextByte(8), topology[0], 'context byte 8 should be topology neighbor count');
+}
+
+{
   const graph = new Hypergraph();
   assert.ok(graph.MAX_VERTICES >= 30000, 'hypergraph vertex ceiling should support high-cell GPU runs');
   assertGraphLinksArePhysicsSafe(graph.toGraphData());
@@ -39,6 +75,9 @@ function assertAlmostEqual(actual, expected, message) {
   graph.removeVertex(1);
   assert.equal(graph.vertexInfo.has(1), false);
   assert.doesNotThrow(() => graph.toGraphData());
+
+  graph.removeVertex(0);
+  assert.ok(graph.getAllVertices().includes(0), 'root vertex should not be removable by procedural pruning');
 }
 
 {
@@ -202,7 +241,7 @@ function assertAlmostEqual(actual, expected, message) {
 {
   const genotype = new Genotype([
     new Gene(2, 'GA'),
-    new Gene(2, 'GG'),
+    new Gene(2, 'GA'),
     new Gene(2, 'GG'),
   ]);
   const flower = new Flower(genotype, {
@@ -217,7 +256,8 @@ function assertAlmostEqual(actual, expected, message) {
 
   await flower.grow();
   const secondProgress = flower.getExpressionProgress();
-  assertAlmostEqual(secondProgress, firstProgress, 're-executing the same gene should not inflate expression coverage');
+  assertAlmostEqual(secondProgress, 200 / 3, 'expression cursor should advance one gene per cell tick');
+  assert.equal(flower.cells[0].activeGeneIndex, 0, 'expression cursor should not advance developmental gene index');
 }
 
 {
@@ -234,7 +274,7 @@ function assertAlmostEqual(actual, expected, message) {
   await flower.grow();
   assertAlmostEqual(flower.getExpressionProgress(), 100 / 3, 'first grow should mark only the first active gene');
   await flower.grow();
-  assert.equal(flower.getExpressionProgress(), 100, 'daughter/parent progression should mark newly executed genes');
+  assert.equal(flower.getExpressionProgress(), 100, 'division offsets plus expression cursors should mark newly executed genes');
 }
 
 {

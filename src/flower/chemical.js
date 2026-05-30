@@ -907,10 +907,9 @@ export class Chemical {
     for (let i = 0; i < N; i++) {
       freeSites += Math.max(0, Chemical.extractValence(this.nodes[i].type) - degrees[i]);
     }
-    const hunger = freeSites / N; // 0 to ~3
-    const tension = avgStrain * 0.5 + enStd * 0.2;
-    // Normalized approx 0-1
-    const reactivity = Math.min(1, hunger * 0.6 + tension * 0.4);
+    const hunger = totalValence > 0 ? freeSites / totalValence : 0;
+    const tension = Math.min(1, (avgStrain / Math.max(1, avgValence)) * 0.7 + (enStd / 2.5) * 0.3);
+    const reactivity = clamp01(hunger * 0.65 + tension * 0.35);
 
     // 2. STIFFNESS (Φ) - Structure / Phase
     // Combines Cycles, Connectivity, and Mass

@@ -19,18 +19,27 @@ export const config = {
               block.push(pickRandom(config.vm.opcodes.adjust));
               pairs++;
             }
-            block.push(pickRandom(config.vm.opcodes.action));
+            block.push(pickTerminalOp());
             return block;
           },
           branch: (targetLength) => {
             const block = [pickRandom(config.vm.opcodes.setup.concat(config.vm.opcodes.adjust)), "TT"];
             if (targetLength > 2) block.push(pickRandom(config.vm.opcodes.control));
-            if (targetLength > 3) block.push(pickRandom(config.vm.opcodes.action));
+            if (targetLength > 3) block.push(pickTerminalOp());
             return block;
           },
           loop: (targetLength) => {
             const block = [pickRandom(config.vm.opcodes.setup), pickRandom(config.vm.opcodes.adjust), "TT", "CT"];
-            if (targetLength > 4) block.push(pickRandom(config.vm.opcodes.action));
+            if (targetLength > 4) block.push(pickTerminalOp());
+            return block;
+          },
+          sense: (targetLength) => {
+            const block = [];
+            const addressSteps = Math.max(0, Math.min(targetLength - 2, Math.floor(Math.random() * 8)));
+            for (let i = 0; i < addressSteps; i++) block.push("TG");
+            block.push("GC");
+            if (block.length < targetLength - 1) block.push(pickRandom(config.vm.opcodes.adjust.concat(config.vm.opcodes.compare)));
+            if (block.length < targetLength) block.push(pickTerminalOp());
             return block;
           },
           toggle: (targetLength) => {
@@ -40,7 +49,7 @@ export const config = {
               const nested = config.genotype.templates.evaluate(2); // Embed mini-eval
               block.push(...nested);
             }
-            if (targetLength > 5) block.push(pickRandom(config.vm.opcodes.action));
+            if (targetLength > 5) block.push(pickTerminalOp());
             return block;
           },
           evaluate: (targetLength) => {
@@ -67,11 +76,11 @@ export const config = {
         action: ["GG", "GA"],
     },
     descriptions: {
-      'AA': 'R = X / 10',
-      'AT': 'X = floor(R * 10)',
-      'AG': 'R += X / 100',
-      'AC': 'R -= X / 100',
-      'TT': 'F = (R < X)',
+      'AA': 'R = normalized X context address',
+      'AT': 'X = floor(R * 15)',
+      'AG': 'R += normalized X context address',
+      'AC': 'R -= normalized X context address',
+      'TT': 'F = (R < normalized X context address)',
       'TG': 'X++',
       'TC': 'R += 0.1',
       'TA': 'R -= 0.1',
@@ -79,8 +88,8 @@ export const config = {
       'CA': 'if (F) P += X * 2',
       'CT': 'P -= X * 2',
       'CG': 'P = X * 2',
-      'GT': 'SEED: Produce seed if cell is Stable/Energetic',
-      'GC': 'R = descriptor[X % 8]',
+      'GT': 'R = 0; X = 0',
+      'GC': 'R = cell context[X % 16]',
       'GG': 'divide(R, X, F, L)',
       'GA': 'chemistry(X % 4)',
     }
@@ -99,4 +108,9 @@ export const config = {
 
 function pickRandom(arr) {
     return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function pickTerminalOp(actionProbability = 0.2) {
+    if (Math.random() < actionProbability) return pickRandom(config.vm.opcodes.action);
+    return pickRandom(config.vm.opcodes.compare.concat(config.vm.opcodes.adjust, config.vm.opcodes.setup));
 }

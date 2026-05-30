@@ -256,6 +256,10 @@ export class Hypergraph {
   }
 
   removeVertex(vertex) {
+    if (vertex === 0) {
+      return { removed: [] };
+    }
+
     const removedVertices = new Set([vertex]); // Track removed vertices
 
     // Remove edges that contain the vertex and update vertexInfo

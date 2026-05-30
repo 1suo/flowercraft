@@ -2,6 +2,7 @@ import { GeneVM } from "./genevm.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
 
 const MAX_CHEMICALS_BASE = 8; // Maximum chemicals per cell
+const CONTEXT_BYTE_COUNT = 16;
 
 function clampByte(value) {
   if (!Number.isFinite(value)) return 0;
@@ -17,10 +18,12 @@ export class Cell {
     modifyGraph,
     activeGeneIndex,
     generation = 0,
+    readTopology = null,
   ) {
     this.id = id;
     this.genotype = genotype;
     this.activeGeneIndex = activeGeneIndex || 0;
+    this.expressionCursor = 0;
     this.generation = generation;
 
     this.chemicalContext = new Map();
@@ -41,9 +44,11 @@ export class Cell {
     this.position = position;
 
     this.modifyGraph = modifyGraph;
+    this.readTopology = readTopology;
     this.descriptor = 0n;
     this.vm = new GeneVM(this);
     this.lastExpressionGeneIndex = null;
+    this.lastExecution = null;
     
     // Neighbor cache
     this._neighborCache = null;
@@ -100,9 +105,10 @@ export class Cell {
       const avgFluidity   = wFluidity / totalAmount; 
       const avgReactivity = wReactivity / totalAmount; 
       
-      // 2. Energy Pool: 
-      const energyCapacity = 500; 
-      const energyPool = (wEnergy / energyCapacity) * 255;
+      // 2. Energy Pool: concentration first, with mass as a saturating reserve.
+      const avgEnergy = wEnergy / totalAmount;
+      const reserve = 1 - Math.exp(-totalAmount / 500);
+      const energyPool = avgEnergy * reserve;
       
       const avgSignal    = wSignal / totalAmount;
       const avgStability = wStability / totalAmount; 
@@ -132,6 +138,21 @@ export class Cell {
       return this._tickDescriptorCache[index];
     }
     return Number((this.descriptor >> BigInt(index * 8)) & 0xFFn);
+  }
+
+  getContextByteCount() {
+    return CONTEXT_BYTE_COUNT;
+  }
+
+  getContextByte(index) {
+    const normalized = Math.floor(Math.abs(index)) % CONTEXT_BYTE_COUNT;
+    if (normalized < 8) return this.getDescriptorByte(normalized);
+    return this.getTopologyByte(normalized - 8);
+  }
+
+  getTopologyByte(index) {
+    const bytes = this.readTopology?.(this.id) || [];
+    return clampByte(bytes[index] || 0);
   }
 
   getColor() {
@@ -164,11 +185,12 @@ export class Cell {
     // 1. EXECUTION: GeneVM
     this.lastExpressionGeneIndex = null;
     const geneCount = this.genotype.genes.length;
-    const geneIndex = geneCount > 0 ? this.activeGeneIndex % geneCount : 0;
+    const geneIndex = geneCount > 0 ? (this.activeGeneIndex + this.expressionCursor) % geneCount : 0;
     const gene = this.genotype.genes[geneIndex];
     if (gene) {
       this.lastExpressionGeneIndex = geneIndex;
-      this.vm.run(gene);
+      this.lastExecution = this.vm.run(gene);
+      this.expressionCursor = (this.expressionCursor + 1) % geneCount;
     }
 
     // 2. REACT: Deterministic background reactions
@@ -205,6 +227,8 @@ export class Cell {
       tick: this.metrics.age,
       generation: this.generation,
       activeGeneIndex: this.activeGeneIndex,
+      expressionCursor: this.expressionCursor,
+      lastExpressionGeneIndex: this.lastExpressionGeneIndex,
       descriptor: BigInt.asUintN(64, this.descriptor).toString(16),
       metrics: { ...this.metrics },
       position: { ...this.position },
@@ -412,6 +436,7 @@ export class Cell {
       this.modifyGraph,
       this.activeGeneIndex,
       this.generation + 1,
+      this.readTopology,
     );
 
     // Daughters start EMPTY
@@ -449,6 +474,7 @@ export class Cell {
     }
 
     daughter.updateDescriptor();
+    daughter.expressionCursor = this.expressionCursor;
     this.updateDescriptor();
     
     daughter._neighborCacheValid = false;
@@ -492,6 +518,8 @@ export class Cell {
       id: this.id,
       generation: this.generation,
       activeGeneIndex: this.activeGeneIndex,
+      expressionCursor: this.expressionCursor,
+      lastExpressionGeneIndex: this.lastExpressionGeneIndex,
       descriptor: BigInt.asUintN(64, this.descriptor).toString(16),
       metrics: { ...this.metrics },
       color: this.getColor(),

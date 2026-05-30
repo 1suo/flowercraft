@@ -53,6 +53,7 @@ export class Flower {
     this.contextSource = new Map();
     this.usesGeneratedDefaultContext = false;
     this.expressedGeneIndices = new Set();
+    this.topologyContextCache = new Map();
     this._initializeEnvironment(options.contextSource);
 
     this.initializeRootCell();
@@ -194,6 +195,8 @@ export class Flower {
       { light: 1.0, temperature: 25 },
       this.modifyGraph.bind(this),
       0,
+      0,
+      this.getTopologyContextBytes.bind(this),
     );
     root.metrics.size = 1.0;
     root.metrics.age = 0;
@@ -214,6 +217,36 @@ export class Flower {
       }
     });
     return data;
+  }
+
+  getTopologyContextBytes(cellId) {
+    if (this.topologyContextCache.has(cellId)) {
+      return this.topologyContextCache.get(cellId);
+    }
+
+    const info = this.graph.getVertexInfo(cellId);
+    const multiplicities = [...info.edgeTypes.values()];
+    const open = multiplicities.filter((count) => count === 1).length;
+    const closed = multiplicities.filter((count) => count === 2).length;
+    const overbound = multiplicities.filter((count) => count > 2).length;
+    const localPairs = multiplicities.length;
+    const boundaryImbalance = Math.max(0, open - closed);
+    const ratio = (value) => localPairs > 0 ? (value / localPairs) * 255 : 0;
+    const byte = (value) => Math.max(0, Math.min(255, Math.round(value)));
+
+    const bytes = [
+      byte(info.neighbors.size * 24),
+      byte(open * 32),
+      byte(closed * 32),
+      byte(overbound * 64),
+      byte(localPairs * 24),
+      byte(ratio(open)),
+      byte(ratio(closed)),
+      byte(boundaryImbalance * 64),
+    ];
+
+    this.topologyContextCache.set(cellId, bytes);
+    return bytes;
   }
 
   modifyGraph(data) {
@@ -250,6 +283,8 @@ export class Flower {
       if ((result.added && result.added.length > 0) || (result.removed && result.removed.length > 0)) {
         this.cells.forEach(c => c.invalidateNeighborCache());
       }
+
+      this.topologyContextCache.clear();
 
       return result;
     }

@@ -34,6 +34,7 @@ import { useUiStore } from "../store/uiStore";
 import LabPanel from "./lab/LabPanel.vue";
 
 const USE_GPU = true;
+const RENDER_EDGE_CAP = PHYSICS_CONFIG.linkDistance * 1.8;
 
 let physicsGPU = null;
 let gpuDevice = null;
@@ -251,6 +252,10 @@ function postContextSettings() {
 
 function finiteOr(value, fallback = 0) {
   return Number.isFinite(value) ? value : fallback;
+}
+
+function interpolateChannel(values, fromIndex, toIndex, t) {
+  return values[fromIndex] * (1 - t) + values[toIndex] * t;
 }
 
 function deterministicOffset(nodeId, anchorId) {
@@ -903,17 +908,13 @@ function initBioWorker(skipInitialGrowth = false) {
 
 
 
-function updateMesh() {
-  if (!mesh || !graph || !graphData.value) return;
-  const { nodes, links, indices } = graphData.value;
-
+function collectNodeRenderData(nodes) {
   const meshColors = [];
   const edgeColors = [];
   const alphas = [];
-  
   const vertices = new Float32Array(nodes.length * 3);
   const nodeIndexMap = new Map();
-  
+
   nodes.forEach((node, i) => {
     nodeIndexMap.set(node.id, i);
 
@@ -922,28 +923,93 @@ function updateMesh() {
     vertices[i * 3 + 2] = node.z || 0;
 
     const cell = flower.value.cellsById.get(node.id);
-    const colorData = cell ? cell.getColor() : { 
-      metabolic: [0.5, 0.5, 0.5], 
-      structural: [0.5, 0.5, 0.5], 
-      stability: 0.5, 
-      alpha: 0.5 
+    const colorData = cell ? cell.getColor() : {
+      metabolic: [0.5, 0.5, 0.5],
+      structural: [0.5, 0.5, 0.5],
+      stability: 0.5,
+      alpha: 0.5
     };
 
-    // Faces use pure Metabolic color
     meshColors.push(...colorData.metabolic);
-    
-    // Edges reflect Structural traits
+
     const s = colorData.stability;
-    const mixedEdgeColor = [
+    edgeColors.push(
       colorData.metabolic[0] * (1 - s) + colorData.structural[0] * s,
       colorData.metabolic[1] * (1 - s) + colorData.structural[1] * s,
       colorData.metabolic[2] * (1 - s) + colorData.structural[2] * s
-    ];
-    edgeColors.push(...mixedEdgeColor);
+    );
 
-    // Differentiated Alpha: Use the natural cell alpha
-    alphas.push(colorData.alpha); 
+    alphas.push(colorData.alpha);
   });
+
+  return { vertices, meshColors, edgeColors, alphas, nodeIndexMap };
+}
+
+function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas) {
+  const positions = [];
+  const colors = [];
+  const edgeAlphas = [];
+
+  links.forEach(({ source, target }) => {
+    const i1 = nodeIndexMap.get(source);
+    const i2 = nodeIndexMap.get(target);
+    if (i1 === undefined || i2 === undefined) return;
+
+    const ax = finiteOr(nodes[i1].x);
+    const ay = finiteOr(nodes[i1].y);
+    const az = finiteOr(nodes[i1].z);
+    const bx = finiteOr(nodes[i2].x);
+    const by = finiteOr(nodes[i2].y);
+    const bz = finiteOr(nodes[i2].z);
+    const length = Math.hypot(ax - bx, ay - by, az - bz);
+    const segments = Math.max(1, Math.ceil(length / RENDER_EDGE_CAP));
+
+    for (let segment = 0; segment < segments; segment++) {
+      const t0 = segment / segments;
+      const t1 = (segment + 1) / segments;
+
+      positions.push(
+        ax * (1 - t0) + bx * t0,
+        ay * (1 - t0) + by * t0,
+        az * (1 - t0) + bz * t0,
+        ax * (1 - t1) + bx * t1,
+        ay * (1 - t1) + by * t1,
+        az * (1 - t1) + bz * t1,
+      );
+
+      for (const t of [t0, t1]) {
+        colors.push(
+          interpolateChannel(edgeColors, i1 * 3, i2 * 3, t),
+          interpolateChannel(edgeColors, i1 * 3 + 1, i2 * 3 + 1, t),
+          interpolateChannel(edgeColors, i1 * 3 + 2, i2 * 3 + 2, t),
+        );
+        edgeAlphas.push(alphas[i1] * (1 - t) + alphas[i2] * t);
+      }
+    }
+  });
+
+  const graphGeometry = new THREE.BufferGeometry();
+  graphGeometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(positions, 3)
+  );
+  graphGeometry.setAttribute(
+    "color",
+    new THREE.Float32BufferAttribute(colors, 3)
+  );
+  graphGeometry.setAttribute(
+    "alpha",
+    new THREE.Float32BufferAttribute(edgeAlphas, 1)
+  );
+
+  graph.geometry.dispose();
+  graph.geometry = graphGeometry;
+}
+
+function updateMesh() {
+  if (!mesh || !graph || !graphData.value) return;
+  const { nodes, links, indices } = graphData.value;
+  const { vertices, meshColors, edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
@@ -966,32 +1032,7 @@ function updateMesh() {
   mesh.geometry.dispose();
   mesh.geometry = geometry;
 
-  const lines = [];
-  links.forEach(({ source, target }) => {
-    const i1 = nodeIndexMap.get(source);
-    const i2 = nodeIndexMap.get(target);
-    if (i1 !== undefined && i2 !== undefined) {
-      lines.push(i1, i2);
-    }
-  });
-
-  const graphGeometry = new THREE.BufferGeometry();
-  graphGeometry.setAttribute(
-    "position",
-    new THREE.Float32BufferAttribute(vertices, 3)
-  );
-  graphGeometry.setAttribute(
-    "color",
-    new THREE.Float32BufferAttribute(edgeColors, 3)
-  );
-  graphGeometry.setAttribute(
-    "alpha",
-    new THREE.Float32BufferAttribute(alphas, 1)
-  );
-  graphGeometry.setIndex(lines);
-  
-  graph.geometry.dispose();
-  graph.geometry = graphGeometry;
+  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
 
   mesh.geometry.attributes.position.needsUpdate = true;
   if (graph.geometry.attributes.position) graph.geometry.attributes.position.needsUpdate = true;
@@ -1005,7 +1046,6 @@ function ticked() {
   stopped.value = false;
 
   const positions = mesh.geometry.attributes.position.array;
-  const graphPositions = graph.geometry.attributes.position.array;
 
   const box = new THREE.Box3();
 
@@ -1014,9 +1054,6 @@ function ticked() {
     positions[index] = node.x;
     positions[index + 1] = node.y;
     positions[index + 2] = node.z || 0;
-    graphPositions[index] = node.x;
-    graphPositions[index + 1] = node.y;
-    graphPositions[index + 2] = node.z || 0;
 
     const point = new THREE.Vector3(
       positions[index],
@@ -1027,7 +1064,9 @@ function ticked() {
   });
 
   mesh.geometry.attributes.position.needsUpdate = true;
-  graph.geometry.attributes.position.needsUpdate = true;
+  const { nodes, links } = graphData.value;
+  const { edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
+  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
 
   const center = new THREE.Vector3();
   box.getCenter(center);

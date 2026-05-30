@@ -205,8 +205,10 @@ export class Gene {
       pairsLeft -= blockLength;
     }
 
-    // Ensure final action
-    sequence.push(pickRandom(actionOps));
+    const terminalOps = Math.random() < 0.2
+      ? actionOps
+      : config.vm.opcodes.compare.concat(adjustOps, setupOps);
+    sequence.push(pickRandom(terminalOps));
 
     // Trim to exact length
     return sequence.slice(0, totalPairs).join("");
