@@ -83,6 +83,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `Hypergraph.removeVertex(0)` is a no-op: procedural pruning can remove branches but cannot delete the root substrate.
 - The renderer preserves existing node positions/velocities by id between worker updates; new nodes are placed near connected preserved neighbors to create local "pop-in" growth instead of a full mesh reset.
 - GPU physics filters invalid links, dispatches link work by node count, avoids same-pass velocity feedback in link solving, and returns the single per-frame readback used by the renderer. The Vue renderer invalidates stale WebGPU loops before disposing buffers so remounts can fall back cleanly instead of reading destroyed buffers.
+- GPU upward bias matches the worker `d3.forceY()` semantics: Y velocity receives `(gravityY - currentY) * (gravityBase + mass * gravityMassInfluence) * alpha`, so the shared `gravityY` target acts as an upward tropism instead of a tiny constant drift.
 - Worker physics reports tick/alpha telemetry and treats restart as a fresh relaxation kick, matching the status-line restart control.
 - `edgeConstraints.js` runs after force integration in both GPU and worker physics. It preserves normal force dynamics but projects overstretched links back under `PHYSICS_CONFIG.maxRelaxedEdgeLength`, with fixed-position nodes left immobile and heavier nodes moved less.
 

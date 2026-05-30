@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Fixed GPU upward force parity with worker physics
+    Files changed: src/flower/physicsGPU_octree.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md
+    Notes: GPU physics was applying upward bias as a tiny constant velocity increment, while the worker uses d3.forceY target-distance semantics. GPU integration now applies (gravityY - currentY) * (gravityBase + mass * gravityMassInfluence) * alpha and passes gravityY through the shared uniform buffer. Core invariants now guard the GPU shader and params wiring so upward tropism cannot silently degrade back to near-zero.
+    Status: WAITING
+
     [2026-05-30] Stabilized face and edge render depth ordering
     Files changed: src/components/FlowerRenderer.vue
     Docs updated: src/components/NEOLIT.md

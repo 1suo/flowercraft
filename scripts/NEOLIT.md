@@ -4,7 +4,7 @@
 This directory contains Node-side diagnostics for the simulation engine. Scripts import the same `src/flower/` classes used by the app and should not mutate runtime behavior outside their own process.
 
 ## Core Files
-- `core-invariants.mjs`: Assertion suite for graph link safety, relaxation edge constraints, chemical serialization/registry behavior, deterministic chemical counter reset, descriptor bytes, cell color/growth gates, topology-situated `GG` matches, division sharing, context modes, mutation ranges, expression telemetry, and the 30K hypergraph ceiling.
+- `core-invariants.mjs`: Assertion suite for graph link safety, relaxation edge constraints, GPU upward-force target semantics, chemical serialization/registry behavior, deterministic chemical counter reset, descriptor bytes, cell color/growth gates, topology-situated `GG` matches, division sharing, context modes, mutation ranges, expression telemetry, and the 30K hypergraph ceiling.
 - `profile-chemistry.mjs`: Timing profiler for `Flower.grow()` chemistry and graph hot paths. It wraps existing methods during the run and reports organic plus synthetic population timing.
 - `audit-projections.mjs`: Projection audit harness for core mechanic interfaces: chemistry property distributions, cell descriptor/color ranges and dominance, default semi-transparency/opacity spread, VM opcode execution, genotype expression dynamics, VM-to-hypergraph rewrite outcomes, cell growth-gate acceptance, tissue topology signatures, growth-envelope caps, and synthetic renderer/relaxation edge-cap expectations.
 
