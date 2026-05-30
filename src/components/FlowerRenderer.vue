@@ -92,6 +92,8 @@ const flower = ref({
   rootChemicals: new Map(),
   cells: [],
   cellsById: new Map(),
+  particles: [],
+  seeds: [],
   age: 0,
   expressionProgress: 0,
   genotype: props.flower?.genotype || null
@@ -164,7 +166,7 @@ const derivedGenomeLength = computed(() => (
 ));
 
 
-let scene, camera, controls, renderer, mesh, graph;
+let scene, camera, controls, renderer, mesh, graph, bloomPoints, pollenPoints, seedPoints;
 let gpuRafId = null;
 let renderRafId = null;
 let gpuLoopGeneration = 0;
@@ -255,6 +257,53 @@ function finiteOr(value, fallback = 0) {
 
 function interpolateChannel(values, fromIndex, toIndex, t) {
   return values[fromIndex] * (1 - t) + values[toIndex] * t;
+}
+
+function createPointMaterial({ additive = true } = {}) {
+  return new THREE.ShaderMaterial({
+    vertexShader: `
+      attribute float size;
+      attribute float alpha;
+      varying vec3 vColor;
+      varying float vAlpha;
+
+      void main() {
+        vColor = color;
+        vAlpha = alpha;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = size;
+        gl_Position = projectionMatrix * mvPosition;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      varying float vAlpha;
+
+      void main() {
+        vec2 center = gl_PointCoord - vec2(0.5);
+        float dist = length(center) * 2.0;
+        if (dist > 1.0) discard;
+        float falloff = pow(1.0 - dist, 1.6);
+        gl_FragColor = vec4(vColor, vAlpha * falloff);
+      }
+    `,
+    vertexColors: true,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+  });
+}
+
+function replacePointGeometry(points, positions, colors, sizes, alphas) {
+  if (!points) return;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("size", new THREE.Float32BufferAttribute(sizes, 1));
+  geometry.setAttribute("alpha", new THREE.Float32BufferAttribute(alphas, 1));
+  points.geometry.dispose();
+  points.geometry = geometry;
 }
 
 function deterministicOffset(nodeId, anchorId) {
@@ -823,6 +872,18 @@ function createMesh() {
   graph.renderOrder = 2;
   scene.add(graph);
 
+  bloomPoints = new THREE.Points(new THREE.BufferGeometry(), createPointMaterial({ additive: true }));
+  bloomPoints.renderOrder = 3;
+  scene.add(bloomPoints);
+
+  seedPoints = new THREE.Points(new THREE.BufferGeometry(), createPointMaterial({ additive: false }));
+  seedPoints.renderOrder = 4;
+  scene.add(seedPoints);
+
+  pollenPoints = new THREE.Points(new THREE.BufferGeometry(), createPointMaterial({ additive: true }));
+  pollenPoints.renderOrder = 5;
+  scene.add(pollenPoints);
+
   updateMesh();
 }
 
@@ -851,6 +912,8 @@ function initBioWorker(skipInitialGrowth = false) {
           getColor: () => c.color // Mock getColor for mesh update
       }));
       flower.value.cellsById = new Map(flower.value.cells.map(c => [c.id, c]));
+      flower.value.particles = data.particlesData || [];
+      flower.value.seeds = data.seedsData || [];
       
       // Reconstruct Chemical objects from notations for MoleculePreview
       flower.value.externalChemicals = new Map(data.externalChems.map(([id, item]) => {
@@ -1013,6 +1076,66 @@ function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas) {
   graph.geometry = graphGeometry;
 }
 
+function updateReproductiveGeometry(nodes) {
+  const nodeById = new Map(nodes.map(node => [node.id, node]));
+  const bloomPositions = [];
+  const bloomColors = [];
+  const bloomSizes = [];
+  const bloomAlphas = [];
+
+  nodes.forEach((node) => {
+    const cell = flower.value.cellsById.get(node.id);
+    const bloom = cell?.color?.bloom || cell?.getColor?.().bloom;
+    const strength = Number(bloom?.bloomStrength) || 0;
+    if (strength < 0.24) return;
+
+    bloomPositions.push(finiteOr(node.x), finiteOr(node.y), finiteOr(node.z));
+    bloomColors.push(...(bloom.color || [0.9, 0.8, 0.5]));
+    bloomSizes.push(16 + strength * 34);
+    bloomAlphas.push(Math.min(0.72, strength * 0.55));
+  });
+
+  const seedPositions = [];
+  const seedColors = [];
+  const seedSizes = [];
+  const seedAlphas = [];
+  for (const seed of flower.value.seeds || []) {
+    const source = nodeById.get(seed.sourceCellId);
+    if (!source) continue;
+    seedPositions.push(
+      finiteOr(source.x) + finiteOr(seed.offset?.x),
+      finiteOr(source.y) + finiteOr(seed.offset?.y),
+      finiteOr(source.z) + finiteOr(seed.offset?.z),
+    );
+    seedColors.push(...(seed.color || [0.9, 0.85, 0.45]));
+    seedSizes.push(10 + Math.min(1, Number(seed.reproductivePotential) || 0) * 11);
+    seedAlphas.push(0.88);
+  }
+
+  const pollenPositions = [];
+  const pollenColors = [];
+  const pollenSizes = [];
+  const pollenAlphas = [];
+  for (const particle of flower.value.particles || []) {
+    const source = nodeById.get(particle.sourceCellId);
+    if (!source) continue;
+    pollenPositions.push(
+      finiteOr(source.x) + finiteOr(particle.offset?.x),
+      finiteOr(source.y) + finiteOr(particle.offset?.y),
+      finiteOr(source.z) + finiteOr(particle.offset?.z),
+    );
+    pollenColors.push(...(particle.color || [0.85, 0.8, 0.5]));
+    const ttl = Math.max(1, Number(particle.ttl) + Number(particle.age || 0));
+    const life = Math.min(1, Math.max(0, Number(particle.ttl) / ttl));
+    pollenSizes.push(3.5 + Math.min(4, Number(particle.amount) || 0) + Number(particle.affinity || 0) * 3);
+    pollenAlphas.push(Math.min(0.8, 0.22 + life * 0.58));
+  }
+
+  replacePointGeometry(bloomPoints, bloomPositions, bloomColors, bloomSizes, bloomAlphas);
+  replacePointGeometry(seedPoints, seedPositions, seedColors, seedSizes, seedAlphas);
+  replacePointGeometry(pollenPoints, pollenPositions, pollenColors, pollenSizes, pollenAlphas);
+}
+
 function updateMesh() {
   if (!mesh || !graph || !graphData.value) return;
   const { nodes, links, indices } = graphData.value;
@@ -1040,6 +1163,7 @@ function updateMesh() {
   mesh.geometry = geometry;
 
   updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
+  updateReproductiveGeometry(nodes);
 
   mesh.geometry.attributes.position.needsUpdate = true;
   if (graph.geometry.attributes.position) graph.geometry.attributes.position.needsUpdate = true;
@@ -1074,6 +1198,7 @@ function ticked() {
   const { nodes, links } = graphData.value;
   const { edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
   updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
+  updateReproductiveGeometry(nodes);
 
   const center = new THREE.Vector3();
   box.getCenter(center);

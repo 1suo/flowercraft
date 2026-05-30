@@ -112,6 +112,61 @@ function descriptorFromBytes(bytes) {
 }
 
 {
+  const genotype = new Genotype([]);
+  const low = new Cell(0, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
+  const high = new Cell(1, genotype, { x: 0, y: 0 }, {}, () => ({}), 0, 0, () => [48, 64, 0, 0, 64, 220, 0, 128]);
+  low.descriptor = descriptorFromBytes([40, 60, 30, 0, 40, 60, 40, 6]);
+  low.metrics.age = 1;
+  low.metrics.mass = 6;
+  high.descriptor = descriptorFromBytes([130, 210, 95, 110, 230, 170, 220, 170]);
+  high.metrics.age = 80;
+  high.metrics.mass = 170;
+  high.lastExecution = { externalActions: 1, contextReads: 2 };
+
+  assert.ok(
+    high.getPhaseProjection().bloomStrength > low.getPhaseProjection().bloomStrength,
+    'bloom projection should rise with mature signal-rich material context',
+  );
+  assert.ok(
+    high.getPhaseProjection().reproductivePotential > 0,
+    'recent VM action should be able to contribute to reproductive potential',
+  );
+}
+
+{
+  const genotype = new Genotype([new Gene(8, 'GAGAAGGA')]);
+  const flower = new Flower(genotype);
+  flower.graph.executeAction(0, '100000');
+  const root = flower.cells[0];
+  const carrierChemical = {
+    id: 'carrier',
+    getDescriptor: () => descriptorFromBytes([4, 8, 235, 160, 230, 95, 220, 220]),
+    serialize: () => ({
+      nodes: [{ type: 1 }, { type: 2 }],
+      edges: [[0, 1, 1]],
+      notation: 'carrier',
+    }),
+  };
+  root.chemicalContext = new Map([['carrier', { chemical: carrierChemical, amount: 80 }]]);
+  root.descriptor = descriptorFromBytes([130, 210, 95, 110, 230, 170, 220, 170]);
+  root.metrics.age = 80;
+  root.metrics.mass = 170;
+  root.lastExecution = { externalActions: 1, contextReads: 2 };
+  root.lastExpressionGeneIndex = 0;
+  root.pollenAccumulator = 1;
+  root.seedAccumulator = 1;
+
+  flower.resolveReproductiveFlux(root);
+
+  assert.ok(flower.particles.length > 0, 'reproductive flux should emit pollen particles from carrier chemicals');
+  assert.ok(flower.seeds.length > 0, 'reproductive flux should condense seed artifacts');
+  assert.ok(root.chemicalContext.get('carrier').amount < 80, 'pollen and seed condensation should consume cell chemical mass');
+  assert.equal(flower.particles[0].sourceCellId, root.id, 'pollen particles should retain their source cell');
+  assert.equal(typeof flower.seeds[0].genotypeHex, 'string', 'seeds should carry a genotype payload');
+  assert.ok(flower.seeds[0].chemicalContext.length > 0, 'seeds should carry a condensed chemical payload');
+}
+
+{
   const graph = new Hypergraph();
   assert.ok(graph.MAX_VERTICES >= 30000, 'hypergraph vertex ceiling should support high-cell GPU runs');
   assertGraphLinksArePhysicsSafe(graph.toGraphData());

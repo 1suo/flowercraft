@@ -12,6 +12,46 @@ const DEFAULT_CONTEXT_MODE = CONTEXT_MODES.AUTOINJECT;
 const DEFAULT_CONTEXT_FLUX_RATE = 0.08;
 export const DEFAULT_CONTEXT_AMOUNT = 2000;
 export const DEFAULT_CONTEXT_COUNT = 12;
+const MAX_POLLEN_PARTICLES = 260;
+const MAX_SEEDS = 64;
+const POLLEN_TTL = 34;
+
+function clamp01(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function descriptorByte(descriptor, index) {
+  return Number((descriptor >> BigInt(index * 8)) & 0xFFn);
+}
+
+function normalizedDescriptorByte(descriptor, index) {
+  return descriptorByte(descriptor, index) / 255;
+}
+
+function particleVector(seed, lift = 0.45) {
+  const angle = ((seed * 1103515245 + 12345) >>> 0) / 0xffffffff * Math.PI * 2;
+  const spin = (((seed * 1664525 + 1013904223) >>> 0) / 0xffffffff) * Math.PI * 2;
+  const radial = 0.16 + (((seed >>> 8) & 0xff) / 255) * 0.46;
+  return {
+    x: Math.cos(angle) * radial,
+    y: lift + (((seed >>> 16) & 0xff) / 255) * 0.36,
+    z: Math.sin(spin) * radial,
+  };
+}
+
+function particleColor(chemical, phase) {
+  const descriptor = chemical.getDescriptor();
+  const fluidity = normalizedDescriptorByte(descriptor, 2);
+  const signal = normalizedDescriptorByte(descriptor, 4);
+  const reactivity = normalizedDescriptorByte(descriptor, 5);
+  const stability = normalizedDescriptorByte(descriptor, 7);
+  return [
+    clamp01(0.30 + reactivity * 0.48 + phase.reproductivePotential * 0.18),
+    clamp01(0.34 + signal * 0.50 + stability * 0.12),
+    clamp01(0.24 + fluidity * 0.45 + stability * 0.16),
+  ];
+}
 
 function normalizeContextMode(mode) {
   return Object.values(CONTEXT_MODES).includes(mode) ? mode : DEFAULT_CONTEXT_MODE;
@@ -54,6 +94,10 @@ export class Flower {
     this.usesGeneratedDefaultContext = false;
     this.expressedGeneIndices = new Set();
     this.topologyContextCache = new Map();
+    this.particles = [];
+    this.seeds = [];
+    this.nextParticleId = 0;
+    this.nextSeedId = 0;
     this._initializeEnvironment(options.contextSource);
 
     this.initializeRootCell();
@@ -292,8 +336,221 @@ export class Flower {
     return {};
   }
 
+  stepPollenParticles() {
+    if (this.particles.length === 0) return;
+    const kept = [];
+
+    for (const particle of this.particles) {
+      particle.age += 1;
+      particle.ttl -= 1;
+      particle.offset.x += particle.velocity.x;
+      particle.offset.y += particle.velocity.y;
+      particle.offset.z += particle.velocity.z;
+      particle.velocity.x *= 0.92;
+      particle.velocity.y *= 0.88;
+      particle.velocity.z *= 0.92;
+      particle.amount *= 0.992;
+
+      if (particle.ttl <= 0 || particle.amount < 0.05) {
+        this.depositPollenParticle(particle);
+        continue;
+      }
+
+      kept.push(particle);
+    }
+
+    this.particles = kept;
+  }
+
+  depositPollenParticle(particle) {
+    const sourceInfo = this.graph.getVertexInfo(particle.sourceCellId);
+    const candidateIds = sourceInfo ? [...sourceInfo.neighbors] : [];
+    let target = null;
+    let targetScore = 0;
+
+    for (const id of candidateIds) {
+      const cell = this.cellsById.get(id);
+      if (!cell) continue;
+      const score = cell.getPhaseProjection().receptivity;
+      if (score > targetScore) {
+        target = cell;
+        targetScore = score;
+      }
+    }
+
+    if (!target || targetScore < 0.08) return;
+    target.absorbChemical(particle.chemical, particle.amount, 1.0);
+    target.updateDescriptor();
+  }
+
+  resolveReproductiveFlux(cell) {
+    if (!cell || !this.cellsById.has(cell.id)) return;
+    const phase = cell.getPhaseProjection();
+    this.emitPollen(cell, phase);
+    this.condenseSeed(cell, phase);
+  }
+
+  emitPollen(cell, phase) {
+    if (this.particles.length >= MAX_POLLEN_PARTICLES) return;
+    if (phase.emissionPotential <= 0) return;
+
+    const candidate = cell.getPollenCandidate();
+    if (!candidate || candidate.affinity <= 0) return;
+
+    const reserve = clamp01(candidate.item.amount / 20);
+    const flux = phase.emissionPotential * candidate.affinity * reserve * 3.2;
+    if (flux < 0.006) return;
+
+    cell.pollenAccumulator = Math.min(3, (cell.pollenAccumulator || 0) + flux);
+    const emitCount = Math.min(
+      Math.floor(cell.pollenAccumulator),
+      MAX_POLLEN_PARTICLES - this.particles.length,
+    );
+    if (emitCount <= 0) return;
+
+    cell.pollenAccumulator -= emitCount;
+    for (let i = 0; i < emitCount; i++) {
+      const amount = Math.min(candidate.item.amount * 0.055, 0.55 + candidate.affinity * 1.65);
+      if (amount < 0.1) break;
+      candidate.item.amount -= amount;
+      if (candidate.item.amount < 0.01) {
+        cell.chemicalContext.delete(candidate.id);
+      }
+
+      const id = this.nextParticleId++;
+      const velocity = particleVector((this.id + 1) * 4099 + (cell.id + 1) * 131 + id, 0.32 + phase.bloomStrength * 0.42);
+      this.particles.push({
+        id,
+        sourceCellId: cell.id,
+        moleculeId: candidate.id,
+        chemical: candidate.item.chemical,
+        amount,
+        affinity: candidate.affinity,
+        age: 0,
+        ttl: Math.max(10, Math.round(POLLEN_TTL * (0.65 + candidate.affinity * 0.55))),
+        offset: { x: 0, y: 0, z: 0 },
+        velocity,
+        color: particleColor(candidate.item.chemical, phase),
+      });
+    }
+
+    cell.updateDescriptor();
+  }
+
+  condenseSeed(cell, phase) {
+    if (this.seeds.length >= MAX_SEEDS) return;
+    if ((cell.metrics.age || 0) - (cell.lastSeedAge || -Infinity) < 24) return;
+
+    const actionDrive = cell.lastExecution?.externalActions > 0 ? 1 : 0;
+    const diversity = clamp01(cell.chemicalContext.size / 8);
+    const seedFlux = phase.reproductivePotential * actionDrive * (0.45 + diversity * 0.55);
+    if (seedFlux < 0.06) return;
+
+    cell.seedAccumulator = Math.min(2, (cell.seedAccumulator || 0) + seedFlux);
+    if (cell.seedAccumulator < 1) return;
+
+    const condensate = this.collectSeedCondensate(cell, phase);
+    if (condensate.length === 0) return;
+
+    cell.seedAccumulator -= 1;
+    cell.lastSeedAge = cell.metrics.age || 0;
+    const seedGenotype = this.deriveSeedGenotype(cell, phase, condensate);
+    const offset = particleVector((this.id + 1) * 8191 + (cell.id + 1) * 97 + this.nextSeedId, 0.2);
+
+    this.seeds.push({
+      id: `${this.id}:${this.nextSeedId++}`,
+      parentFlowerId: this.id,
+      sourceCellId: cell.id,
+      ageCreated: this.age,
+      genotypeHex: seedGenotype.toHexString(),
+      descriptor: BigInt.asUintN(64, cell.descriptor).toString(16),
+      bloomStrength: phase.bloomStrength,
+      reproductivePotential: phase.reproductivePotential,
+      offset: {
+        x: offset.x * 0.55,
+        y: offset.y * 0.55,
+        z: offset.z * 0.55,
+      },
+      color: phase.color,
+      chemicalContext: condensate.map(({ id, chemical, amount }) => {
+        const molecule = chemical.serialize();
+        return {
+          id,
+          molecule,
+          notation: molecule.notation,
+          amount,
+          descriptor: BigInt.asUintN(64, chemical.getDescriptor()).toString(16),
+        };
+      }),
+    });
+
+    cell.updateDescriptor();
+  }
+
+  collectSeedCondensate(cell, phase) {
+    const sorted = Array.from(cell.chemicalContext.entries())
+      .filter(([, item]) => item.amount >= 1 && item.chemical?.getDescriptor)
+      .map(([id, item]) => {
+        const descriptor = item.chemical.getDescriptor();
+        const energy = normalizedDescriptorByte(descriptor, 3);
+        const signal = normalizedDescriptorByte(descriptor, 4);
+        const stability = normalizedDescriptorByte(descriptor, 7);
+        return {
+          id,
+          item,
+          score: item.amount * (0.30 + energy * 0.24 + signal * 0.22 + stability * 0.24),
+        };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 6);
+
+    const condensate = [];
+    for (const entry of sorted) {
+      const amount = Math.min(entry.item.amount * 0.14, 2.5 + phase.reproductivePotential * 4.5);
+      if (amount < 0.25) continue;
+      entry.item.amount -= amount;
+      if (entry.item.amount < 0.01) {
+        cell.chemicalContext.delete(entry.id);
+      }
+      condensate.push({
+        id: entry.id,
+        chemical: entry.item.chemical,
+        amount,
+      });
+    }
+
+    return condensate;
+  }
+
+  deriveSeedGenotype(cell, phase, condensate) {
+    const totalLength = this.genotype.getLinearLength();
+    const geneCount = this.genotype.genes.length;
+    if (totalLength <= 0 || geneCount <= 0) return this.genotype;
+
+    const chemicalBias = condensate.reduce((sum, item) => {
+      const descriptor = item.chemical.getDescriptor();
+      return sum
+        + normalizedDescriptorByte(descriptor, 3) * 0.32
+        + normalizedDescriptorByte(descriptor, 5) * 0.38
+        + normalizedDescriptorByte(descriptor, 7) * 0.30;
+    }, 0) / Math.max(1, condensate.length);
+    const focusGene = Math.max(0, Math.min(
+      geneCount - 1,
+      cell.lastExpressionGeneIndex ?? (cell.activeGeneIndex % geneCount),
+    ));
+    const geneSpan = totalLength / geneCount;
+    const radius = 1 + Math.floor(phase.reproductivePotential * 2 + chemicalBias * 2);
+    const rangeStart = Math.max(0, Math.floor((focusGene - radius) * geneSpan));
+    const rangeEnd = Math.min(totalLength, Math.ceil((focusGene + radius + 1) * geneSpan));
+    const geneRate = clamp01(0.035 + phase.reproductivePotential * 0.13 + chemicalBias * 0.07);
+    const opcodeRate = clamp01(0.018 + phase.bloomStrength * 0.08 + chemicalBias * 0.12);
+
+    return this.genotype.mutate(geneRate, opcodeRate, { rangeStart, rangeEnd });
+  }
+
   async grow() {
     this.age++;
+    this.stepPollenParticles();
     this.maintainExternalContext();
 
     // Phase 1: Absorption (all cells, cheap operation)
@@ -340,6 +597,7 @@ export class Flower {
           cell.update(); // Full update
         }
         this.recordExpressionGene(cell);
+        this.resolveReproductiveFlux(cell);
       }
     } else {
       // CPU path: original behavior
@@ -360,6 +618,7 @@ export class Flower {
         // Update (Logic + Reactions + Descriptor Sync)
         cell.update();
         this.recordExpressionGene(cell);
+        this.resolveReproductiveFlux(cell);
       }
     }
   }

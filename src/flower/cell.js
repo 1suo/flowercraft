@@ -18,8 +18,21 @@ function normalizeByte(value, low, high) {
   return clamp01((value - low) / (high - low));
 }
 
+function smoothRise(value, low, high) {
+  const t = normalizeByte(value, low, high);
+  return t * t * (3 - 2 * t);
+}
+
+function softBand(value, center, radius) {
+  return clamp01(1 - Math.abs(value - center) / radius);
+}
+
 function colorChannel(value) {
   return clamp01(0.08 + value * 0.84);
+}
+
+function descriptorByte(descriptor, index) {
+  return Number((descriptor >> BigInt(index * 8)) & 0xFFn);
 }
 
 export class Cell {
@@ -64,6 +77,9 @@ export class Cell {
     this.lastExpressionGeneIndex = null;
     this.lastExecution = null;
     this.synthesisSerial = 0;
+    this.pollenAccumulator = 0;
+    this.seedAccumulator = 0;
+    this.lastSeedAge = -Infinity;
     
     // Neighbor cache
     this._neighborCache = null;
@@ -204,7 +220,110 @@ export class Cell {
     const opticalDepth = (opticalMass / 5) * materialOpacity * maturityFactor / poreScale;
     const alpha = clamp01(1 - Math.exp(-opticalDepth));
 
-    return { metabolic, structural, stability: this.getDescriptorByte(6) / 255, alpha };
+    return {
+      metabolic,
+      structural,
+      stability: this.getDescriptorByte(6) / 255,
+      alpha,
+      bloom: this.getPhaseProjection(),
+    };
+  }
+
+  getPhaseProjection() {
+    const stiffness = this.getDescriptorByte(0) / 255;
+    const fluidity = this.getDescriptorByte(1) / 255;
+    const reactivity = this.getDescriptorByte(2) / 255;
+    const energy = this.getDescriptorByte(3) / 255;
+    const signal = this.getDescriptorByte(4) / 255;
+    const permeability = this.getDescriptorByte(5) / 255;
+    const stability = this.getDescriptorByte(6) / 255;
+    const descriptorMass = this.getDescriptorByte(7);
+    const material = clamp01(1 - Math.exp(-Math.max(this.metrics.mass || 0, descriptorMass) / 95));
+    const maturity = clamp01(1 - Math.exp(-(this.metrics.age || 0) / 24));
+    const openRatio = this.getTopologyByte(5) / 255;
+    const closedRatio = this.getTopologyByte(6) / 255;
+    const boundary = clamp01(openRatio * 0.72 + (1 - closedRatio) * 0.28);
+    const actionDrive = clamp01(
+      (this.lastExecution?.externalActions || 0) * 0.7
+      + (this.lastExecution?.contextReads || 0) * 0.06
+    );
+    const carrierBalance = softBand(reactivity, 0.38, 0.38);
+    const signalField = smoothRise(signal * 255, 135, 220);
+    const energyField = smoothRise(energy * 255, 6, 90);
+    const stableField = smoothRise(stability * 255, 155, 225);
+    const transport = clamp01(permeability * 0.62 + fluidity * 0.28 + (1 - stiffness) * 0.10);
+
+    const bloomStrength = clamp01(
+      signalField
+      * (0.36 + stableField * 0.64)
+      * (0.34 + transport * 0.66)
+      * (0.28 + material * 0.72)
+      * (0.28 + maturity * 0.72)
+      * (0.30 + boundary * 0.70)
+    );
+    const reproductivePotential = clamp01(
+      bloomStrength
+      * (0.35 + actionDrive * 0.65)
+      * (0.35 + energyField * 0.35 + carrierBalance * 0.30)
+      * (0.55 + stableField * 0.45)
+    );
+    const emissionPotential = clamp01(
+      bloomStrength
+      * (0.30 + permeability * 0.70)
+      * (0.35 + openRatio * 0.65)
+      * (0.40 + carrierBalance * 0.60)
+    );
+    const receptivity = clamp01(
+      (0.30 + permeability * 0.70)
+      * (0.35 + signalField * 0.45 + energyField * 0.20)
+      * (1 - stableField * 0.45)
+      * (0.45 + material * 0.55)
+    );
+
+    return {
+      bloomStrength,
+      reproductivePotential,
+      emissionPotential,
+      receptivity,
+      color: [
+        colorChannel(reproductivePotential * 0.55 + carrierBalance * 0.35 + energyField * 0.10),
+        colorChannel(signalField * 0.62 + stableField * 0.25 + energyField * 0.13),
+        colorChannel(transport * 0.48 + (1 - stiffness) * 0.34 + permeability * 0.18),
+      ],
+    };
+  }
+
+  getPollenChemicalAffinity(chemical) {
+    if (!chemical?.getDescriptor) return 0;
+    const descriptor = chemical.getDescriptor();
+    const size = descriptorByte(descriptor, 0);
+    const stiffness = descriptorByte(descriptor, 1) / 255;
+    const fluidity = descriptorByte(descriptor, 2) / 255;
+    const signal = descriptorByte(descriptor, 4) / 255;
+    const reactivity = descriptorByte(descriptor, 5) / 255;
+    const penetrability = descriptorByte(descriptor, 6) / 255;
+    const stability = descriptorByte(descriptor, 7) / 255;
+
+    const smallEnough = clamp01(1 - normalizeByte(size, 8, 52));
+    const volatility = clamp01(fluidity * (1 - stiffness) * (0.35 + penetrability * 0.65));
+    const carrier = clamp01(signal * (0.40 + stability * 0.60));
+    const reactiveWindow = softBand(reactivity, 0.34, 0.42);
+
+    return clamp01(volatility * carrier * reactiveWindow * (0.35 + smallEnough * 0.65));
+  }
+
+  getPollenCandidate() {
+    let best = null;
+    for (const [id, item] of this.chemicalContext.entries()) {
+      if (!item?.chemical || item.amount < 1) continue;
+      const affinity = this.getPollenChemicalAffinity(item.chemical);
+      const reserve = clamp01(item.amount / 24);
+      const score = affinity * reserve;
+      if (!best || score > best.score) {
+        best = { id, item, affinity, score };
+      }
+    }
+    return best && best.score > 0 ? best : null;
   }
 
   getGrowthPotential() {
@@ -576,18 +695,6 @@ export class Cell {
     };
   }
 
-  get isSeed() {
-    // A seed is an isolated, stable, semi-dormant cell
-    if (this._neighborCache && this._neighborCache.length > 0) return false;
-    
-    const stability = this.getDescriptorByte(6);
-    const permeability = this.getDescriptorByte(5);
-    const mass = this.metrics.mass;
-
-    // High stability (> ~80%), Low permeability (< ~20%), Sufficient mass
-    return stability > 200 && permeability < 50 && mass > 50;
-  }
-  
   toJSON() {
     return {
       id: this.id,

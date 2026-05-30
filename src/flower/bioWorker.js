@@ -156,6 +156,36 @@ function serializeChemicalItem(id, item) {
   ];
 }
 
+function serializePollenParticle(particle) {
+  return {
+    id: particle.id,
+    sourceCellId: particle.sourceCellId,
+    moleculeId: particle.moleculeId,
+    amount: particle.amount,
+    affinity: particle.affinity,
+    age: particle.age,
+    ttl: particle.ttl,
+    offset: particle.offset,
+    color: particle.color,
+  };
+}
+
+function serializeSeed(seed) {
+  return {
+    id: seed.id,
+    parentFlowerId: seed.parentFlowerId,
+    sourceCellId: seed.sourceCellId,
+    ageCreated: seed.ageCreated,
+    genotypeHex: seed.genotypeHex,
+    descriptor: seed.descriptor,
+    bloomStrength: seed.bloomStrength,
+    reproductivePotential: seed.reproductivePotential,
+    offset: seed.offset,
+    color: seed.color,
+    chemicalContext: seed.chemicalContext,
+  };
+}
+
 function sendUpdate() {
   if (!flower) return;
 
@@ -190,9 +220,13 @@ function sendUpdate() {
       cellsData,
       externalChems,
       rootChems,
+      particlesData: flower.particles.map(serializePollenParticle),
+      seedsData: flower.seeds.map(serializeSeed),
       stats: {
         age: flower.age,
         cellCount: flower.cells.length,
+        pollenCount: flower.particles.length,
+        seedCount: flower.seeds.length,
         population: flower.cells.length,
         maxNodes: flower.graph.MAX_VERTICES,
         geneProgress: flower.genotype.genes.length > 0 ? (maxGeneIdx / flower.genotype.genes.length * 100).toFixed(1) : 0,
