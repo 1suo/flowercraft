@@ -520,3 +520,10 @@
     - You need to determine where systems "click". Take inspiration from existing byte-atoms, graph-tissue, RNA-vm designs, or if nothing "clicks" propose your concepts that click
     - Probably, regular genotype execution can be triggered by certain chemical parameters
     Propose your ideas after deep thought and study of system. Be brief but exact.
+
+*** Agent Notes
+    [2026-05-30] Added bloom, pollen, and seed reproductive flux
+    Files changed: src/flower/cell.js, src/flower/flower.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
+    Docs updated: NEOLIT.md, src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Added a descriptor/topology/VM-derived phase projection on cells instead of organ labels or threshold-only seed flags. Bloom is now a render projection of that phase. Flower-level pollen particles are bounded chemical packets: emission selects carrier-like molecules from chemical descriptors, subtracts source cell mass, drifts as serialized particles, and can deposit into receptive neighbors. Seeds are flower-level artifacts rather than hypergraph vertices; they condense chemical payload from the producing cell and derive a mutated genotype with rates/range driven by reproductive phase and condensed chemistry.
+    Status: WAITING

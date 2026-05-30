@@ -50,6 +50,7 @@ Node-side validation, profiling, and projection audit harnesses for the local si
    - **Growth Control:** Topology growth continues only when repeated `GG` executions pass the cell growth-potential gate and then apply a topology-situated hypergraph rewrite; expression coverage is telemetry, not a stop condition.
    - **Reaction:** Deterministic background reactions based on molecular topology hashes (no RNG).
    - **Update:** 64-bit Descriptor recomputed to sync physical and metabolic state.
+   - **Reproductive Flux:** Descriptor/topology/VM phase projections can emit pollen particles as chemical mass leaving cells and can condense seeds as flower-level genotype+chemistry artifacts.
 4. Worker sends `update` message with serialized state back to main thread.
 5. Physics Worker and Renderer sync with sanitized Hypergraph graph data:
    - Physics links are unique unordered pairs; self-links are not emitted.

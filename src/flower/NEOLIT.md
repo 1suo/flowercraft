@@ -31,6 +31,8 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `history`: Bounded array of serializable snapshots (descriptor, metrics, chemicals) recorded from cell ticks.
 - VM context reads expose 16 bytes: descriptor bytes 0-7, then topology-context bytes 8-15 (`neighbors`, open/closed/overbound pair counts, local pair count, open/closed ratios, boundary imbalance).
 - `getColor()`: Renderer projection only. Face hue is a direct, range-normalized chemistry map: red = reactivity/activity, green = signal field, blue = permeability/fluidity transport. Edge hue uses a separate structural map from stiffness, stability, optical density, signal, and porosity. Alpha is Beer-Lambert-style optical density (`1 - exp(-depth)`): zero material can be fully transparent, while chemical saturation, material mass, maturity, stiffness, and stability drive cells toward full opacity; porosity raises the optical path length instead of imposing a fixed alpha floor.
+- `getPhaseProjection()`: Cell reproductive projection derived from descriptor bytes, topology bytes, maturity, and recent VM execution. It exposes bloom strength, reproductive potential, pollen emission potential, and receptivity without adding named organs or topology roles.
+- `getPollenCandidate()`: Chooses an internal chemical packet for pollen emission by graph-derived chemical descriptor affinity: fluid/mobile, signal-bearing, penetrable, small-enough molecules in a moderate reactivity band score highest.
 - `getGrowthPotential()`: Cell-side topology gate derived from materiality/mass, energy, permeability, reactivity, stability, and open-boundary topology. `GG` rewrite requests whose encoded action cost exceeds this potential are rejected before reaching the hypergraph writer.
 
 ### Flower Context
@@ -40,6 +42,8 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `contextFluxRate`: Fraction of each source amount that can refill the outer pool per grow step in `autoinject` mode.
 - `defaultContextAmount`: Amount assigned to each generated default environment molecule when no saved context source is loaded.
 - `defaultContextCount`: Number of generated default environment molecules when no saved context source is loaded.
+- `particles`: Bounded pollen particle list. Each particle is a simulation-owned chemical packet with source cell, molecule id, amount, affinity, relative drift offset, velocity, ttl, and render color. Emission subtracts mass from the source cell; expired particles can deposit into receptive neighbor cells.
+- `seeds`: Bounded flower-level reproductive artifacts, not hypergraph vertices. A seed stores parent/source ids, creation age, mutated genotype hex, producer descriptor, bloom/reproductive scores, render offset/color, and a serialized chemical condensate for future planting/trading flows.
 
 ### Genotype
 - `genes`: Array of objects containing a `sequence` (hex-like string of 2-letter opcodes).
@@ -70,6 +74,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
    - Lets `GG` opcodes request procedural topology changes only after the current cell context passes `getGrowthPotential()` versus `getTopologyActionCost(action)`.
    - Performs internal chemistry reactions.
    - Updates descriptor based on internal chemical state.
+   - Resolves reproductive flux: bloom phase is projected from current descriptor/topology/VM state, pollen emission consumes carrier-like chemicals into bounded particles, and seed condensation stores genotype+chemistry artifacts when repeated phase potential accumulates.
 4. In `autoinject`, the outer context is maintained again after absorption so the visible reservoir is updated at the end of every grow step.
 5. `Flower` resolves global interactions, including signaling between neighbors.
 - `bioWorker` streams one `update` message after each requested grow step, including initial auto-grow, so auto-grow follows the same renderer/context/physics update path as repeated one-step grow actions.
@@ -99,6 +104,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 ### Breeding
 - `Genotype.mutate(geneRate, opcodeRate, rangeOptions)`: Randomly modifies opcodes, optionally restricted to a flattened genotype range.
 - `Genotype.crossover(parentB)`: Combines genes from two genotypes.
+- Seed genotype derivation reuses `Genotype.mutate()` with mutation rate and flattened range driven by the producing cell's reproductive phase and condensed chemical descriptors. The focus is the last expressed gene/developmental gene window, so seed variation is tied to the local execution context rather than a global UI mutation slider.
 
 ## UI Integration
 
