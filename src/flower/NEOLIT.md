@@ -10,7 +10,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `genevm.js`: Virtual machine for executing genetic instructions.
 - `chemical.js`: Emergent chemistry system based on molecular graph topology.
 - `hypergraph.js`: Structural backbone of the flower, enabling procedural geometry.
-- `edgeConstraints.js`: Shared post-force edge-length projection used by GPU and worker physics backends.
+- `edgeConstraints.js`: Shared edge-length band projection used by GPU/worker physics and renderer topology handoff.
 - `physicsConfig.js` / `physicsGPU_octree.js` / `simworker.js`: Shared physics configuration and GPU/worker force-layout backends.
 
 ## Key Data Structures
@@ -54,9 +54,9 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - Current optimized baseline: organic age 40-60 is about 38ms per grow step, and the 5K synthetic / 16-chemical scenario is about 369ms per grow step on the local Node profiler.
 
 ### Projection Auditing
-- `npm run audit:projections` runs a seeded observation harness without changing simulation mechanics. It samples generated chemicals, generated genes, organic flower growth, and a synthetic renderer edge-cap case.
+- `npm run audit:projections` runs a seeded observation harness without changing simulation mechanics. It samples generated chemicals, generated genes, organic flower growth, and a synthetic renderer/relaxation edge-band case.
 - The report connects interfaces that need to stay generative and interoperable: chemical properties -> cell descriptors/colors -> VM descriptor reads, VM opcodes -> hypergraph match/action rewrites, hypergraph tissue signatures -> renderer projection counts, and genotype templates -> execution/effect distributions.
-- The top-level `findings` array flags projection collapse or skew such as descriptor saturation, one-byte GC sensing dominance, high rewrite no-op rates, low expression coverage, growth-envelope caps, or renderer edge-cap failure.
+- The top-level `findings` array flags projection collapse or skew such as descriptor saturation, one-byte GC sensing dominance, high rewrite no-op rates, low expression coverage, growth-envelope caps, or renderer/physics edge-band failure.
 
 ### Growth Loop
 1. `Flower.grow()` is called (usually in a worker).
@@ -85,7 +85,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - GPU physics filters invalid links, dispatches link work by node count, avoids same-pass velocity feedback in link solving, and returns the single per-frame readback used by the renderer. The Vue renderer invalidates stale WebGPU loops before disposing buffers so remounts can fall back cleanly instead of reading destroyed buffers.
 - GPU upward bias matches the worker `d3.forceY()` semantics: Y velocity receives `(gravityY - currentY) * (gravityBase + mass * gravityMassInfluence) * alpha`, so the shared `gravityY` target acts as an upward tropism instead of a tiny constant drift.
 - Worker physics reports tick/alpha telemetry and treats restart as a fresh relaxation kick, matching the status-line restart control.
-- `edgeConstraints.js` runs after force integration in both GPU and worker physics. It preserves normal force dynamics but projects overstretched links back under `PHYSICS_CONFIG.maxRelaxedEdgeLength`, with fixed-position nodes left immobile and heavier nodes moved less.
+- `edgeConstraints.js` runs after force integration in both GPU and worker physics, and once on renderer topology handoff before mesh rebuild/physics restart. It projects links into the tight `[PHYSICS_CONFIG.minRelaxedEdgeLength, PHYSICS_CONFIG.maxRelaxedEdgeLength]` band around `linkDistance`, damps velocities that push links farther outside the band, exits early once links satisfy tolerance, keeps fixed-position nodes immobile, and moves heavier nodes less.
 
 ### Chemical Serialization
 - `Chemical.serialize()` and `Chemical.fromSerialized()` are the hot state transport format for UI/worker communication and saved contexts.

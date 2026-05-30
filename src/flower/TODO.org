@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Tightened mesh edge length band during growth
+    Files changed: src/flower/edgeConstraints.js, src/flower/physicsConfig.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/audit-projections.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md
+    Notes: Replaced the old one-sided relaxed max cap with a tight min/max edge-length band around the physics target (`9..11` for `linkDistance = 10`). The shared constraint now handles compressed and overstretched links, damps velocities only when they push farther outside the band, exits early once tolerance is satisfied, and is applied immediately on renderer topology handoff before mesh rebuild/physics restart so rapid growth updates do not render long links while relaxation catches up. Projection audit now validates the same runtime band instead of the old display-only edge cap.
+    Status: WAITING
+
     [2026-05-30] Fixed GPU upward force parity with worker physics
     Files changed: src/flower/physicsGPU_octree.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md

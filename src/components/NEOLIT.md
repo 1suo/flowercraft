@@ -27,7 +27,8 @@ Reusable, stateless UI components implementing the design system.
   - Integrates `LabPanel` for simulation control and statistics.
   - Runs the physics relaxation loop on WebGPU (`PhysicsGPUOctree`) with a d3-force-3d worker fallback.
   - Preserves node positions/velocities across growth updates and seeds new nodes near connected preserved neighbors.
-  - Segments rendered edge lines when force-layout gaps exceed the render cap; renderer segmentation is projection-only, while physical edge-length projection is owned by `src/flower/edgeConstraints.js`.
+  - Applies shared edge-length band projection immediately after worker topology handoff, before mesh rebuild and physics restart, so streamed growth frames do not display long links while relaxation catches up.
+  - Segments rendered edge lines at `PHYSICS_CONFIG.maxRelaxedEdgeLength` as a display fallback; physical min/max edge projection is owned by `src/flower/edgeConstraints.js`.
   - Draws transparent faces before edge lines with face depth writes and a small polygon offset. Edge lines are depth-tested, so surface edges stay visible without becoming a screen overlay through front faces.
   - Publishes physics status to `uiStore` only when `publishStatus` is enabled so hidden compare renderers can relax without overwriting the active status line.
   - Owns renderer/physics animation-frame lifecycle and resize handling.
