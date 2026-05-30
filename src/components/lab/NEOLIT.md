@@ -9,16 +9,17 @@ The Lab module is the central hub of the application where the user interacts wi
 - **`PhytoLab.vue`:** The container component for the lab view. Orchestrates the layout between the 3D renderer and the overlay UI.
 
 ### 2. Simulation Control & Monitoring
-- **`LabPanel.vue`:** A compact overlay for real-time simulation status and environmental chemistry. Integrated directly into `FlowerRenderer`.
-  - Default view exposes user-facing status only: cells, age, the GeneVM Expression coverage bar, and a folded chemistry drawer.
+- **`LabPanel.vue`:** A compact top overlay for real-time simulation status plus small persistent settings/mint controls and a controlled popup for environmental chemistry, genotype sizing, and draft mutation parameters. Integrated directly into `FlowerRenderer`.
+  - Default view exposes user-facing status plus small settings/mint buttons. The larger controls open only when the top settings trigger is active.
   - The top lab overlay uses a fixed-height no-wrap grid so stats and viewport changes do not resize or push controls onto a second line.
   - Manual grow actions are owned by `ActionButtons.vue` and are executed through the visible `PlantEvolution` renderer as streamed one-step worker updates.
   - Physics readouts and re-relax controls live in the global top status line, not in the lab stats panel.
-  - Chemical drawer injection is environment-only; the root consumes from the environment through simulation absorption instead of a UI target switch.
-  - Chemical context mode exposes Auto / Endless settings; stale Manual state is normalized back to Auto when the drawer mounts.
-  - Default generated environment source amount and molecule count are adjustable from the chemistry drawer.
-  - The normal chemistry drawer has Context / Genotype tabs; Genotype controls set gene count and gene size for the next random/new lineage with both slider and numeric entry. The folded drawer header exposes saved-context loading and a compact genome-length slider for random/new lineage setup.
-  - In draft mutation mode, the drawer switches from chemistry controls to mutation controls and draft parameters: gene/opcode rates, flattened genotype range sliders, changed DNA counts, preview steps, generation transition, and short DNA id. The folded mutation header keeps a compact gene-rate slider available.
+  - Chemical popup injection is environment-only; the root consumes from the environment through simulation absorption instead of a UI target switch.
+  - Chemical context mode exposes Auto / Endless settings; stale Manual state is normalized back to Auto when the panel mounts.
+  - Default generated environment source amount and molecule count are adjustable from the popup.
+  - The normal popup has Context / Genotype tabs; Genotype controls set gene count and gene size for the next random/new lineage with both slider and numeric entry. Its header exposes saved-context loading and a compact genome-length slider for random/new lineage setup, and its Genotype tab opens the DNA explorer.
+  - The popup is constrained below the top status/lineage area and above bottom action groups so it does not sit under overlay buttons.
+  - In draft mutation mode, the popup switches from chemistry controls to mutation controls and draft parameters: gene/opcode rates, flattened genotype range sliders, changed DNA counts, preview steps, generation transition, and short DNA id.
   - Saved context multiplier is capped at 10.
   - Saved library molecules are injected through serialized molecule graph data, not notation-only reconstruction.
 
@@ -30,11 +31,12 @@ The Lab module is the central hub of the application where the user interacts wi
 
 ### 4. Evolution & Control
 - **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer. During draft comparison it keeps committed parent and draft renderers mounted in parallel so both meshes can pre-grow/pre-relax and flip instantly by opacity.
-- **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with touch-sized generation restore controls.
-- **`ActionButtons.vue`:** Contextual icon-only action overlay for the renderer.
-  - Normal state places Mint/DNA in the top corners and a Mutate/Grow/Grow 10/Random row near the bottom; the random action uses a dice icon.
-  - Draft state places Preview-parent (hold)/Discard in the top corners and a Mutate-again/Grow/Grow 10/Keep row near the bottom.
-  - Grow actions are separate same-size row buttons: one streams 1 worker step and the other streams 10 worker steps. Action colors follow the shared button semantics: primary for growth/keep, accent for mutation, secondary for mint, outline/glass for DNA/preview, danger for discard/random.
+- **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with touch-sized generation restore controls. `PhytoLab.vue` places it as a label-free, background-free overlay directly under the top status panel.
+- **`ActionButtons.vue`:** Contextual icon-only bottom action overlay for the renderer.
+  - Normal state has two bottom groups: Mutate/Random and Grow/Grow 10. The random action uses a dice icon.
+  - Draft state restores large top-corner Preview-parent and Discard buttons, with bottom groups for Mutate-again/Keep and Grow/Grow 10.
+  - Settings and mint controls live in the compact top `LabPanel`. DNA explorer access lives in the popup Genotype tab.
+  - Grow actions are separate same-size row buttons: one streams 1 worker step and the other streams 10 worker steps. Action colors follow the shared button semantics: primary for growth/keep, accent for mutation, danger for discard/random.
   - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, supports hold-to-compare against the pre-relaxed committed parent, and lineage flower worker initialization auto-grows to the configured step count.
   - Random lineage reset is immediate, and mint/reset/mutation feedback uses the global status line.
 - **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a Step-by-Step VM execution tracer.

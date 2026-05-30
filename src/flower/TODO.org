@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Moved lab drawer controls into top-triggered popup
+    Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue, src/components/lab/PhylogeneticTree.vue
+    Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: Removed the folded/unfoldable bottom LabPanel drawer and made the larger chemistry/genotype/mutation controls a controlled popup. Moved small persistent settings and mint controls into the top LabPanel in both normal and draft modes, restored draft preview-parent and discard as large top-corner action buttons, split bottom controls into Grow/Grow10 and mutation/decision groups, moved lineage directly under the top status panel as a label-free and background-free overlay, constrained the popup below the top status/lineage area and above bottom groups, and moved DNA explorer access into the popup Genotype tab.
+    Status: WAITING
+
     [2026-05-30] Corrected lab action row grow controls and colors
     Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue
     Docs updated: src/components/lab/NEOLIT.md, src/flower/TODO.org
