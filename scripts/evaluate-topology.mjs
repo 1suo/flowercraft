@@ -8,19 +8,31 @@ import { Gene, Genotype } from '../src/flower/genotype.js';
 
 const DEFAULT_OPTIONS = {
   seed: 20260530,
-  population: 10,
-  generations: 2,
+  population: 32,
+  children: 32,
+  rounds: 64,
   steps: 50,
   snapshotEvery: 10,
   capCells: 900,
-  winners: 6,
+  winners: 8,
+  mutationGeneRate: 0.42,
+  mutationOpcodeRate: 0.14,
+  mutationSpanMin: 0.08,
+  mutationSpanMax: 0.32,
+  maxPerTopologyClass: 2,
   out: 'src/data/exampleGenotypes.json',
 };
 
 const DESCRIPTOR_COUNT = 8;
 const OPTION_ALIASES = {
+  generations: 'rounds',
   'max-cells': 'capCells',
+  'gene-rate': 'mutationGeneRate',
+  'opcode-rate': 'mutationOpcodeRate',
+  'span-min': 'mutationSpanMin',
+  'span-max': 'mutationSpanMax',
   'snapshot-every': 'snapshotEvery',
+  'max-per-topology-class': 'maxPerTopologyClass',
 };
 
 function parseArgs(argv) {
@@ -433,22 +445,67 @@ function generateInitialPopulation(size) {
   return Array.from({ length: size }, () => new Genotype());
 }
 
-function breedNextPopulation(evaluated, options) {
-  const elites = evaluated.slice(0, Math.max(2, Math.min(options.winners, evaluated.length)));
-  const next = elites.map((entry) => entry.genotype);
+function normalizeMutationOptions(options) {
+  const minSpan = clamp01(Math.min(options.mutationSpanMin, options.mutationSpanMax));
+  const maxSpan = clamp01(Math.max(options.mutationSpanMin, options.mutationSpanMax));
+  return {
+    geneRate: clamp01(options.mutationGeneRate),
+    opcodeRate: clamp01(options.mutationOpcodeRate),
+    minSpan,
+    maxSpan: Math.max(minSpan, maxSpan),
+  };
+}
 
-  while (next.length < options.population) {
-    const parent = elites[Math.floor(Math.random() * elites.length)].genotype;
-    const genomeLength = parent.getLinearLength();
-    const span = Math.max(16, Math.floor(genomeLength * (0.18 + Math.random() * 0.34)));
-    const start = Math.floor(Math.random() * Math.max(1, genomeLength - span));
-    next.push(parent.mutate(0.45, 0.16, {
-      rangeStart: start,
-      rangeEnd: start + span,
-    }));
+function mutateChampion(parent, options) {
+  const mutation = normalizeMutationOptions(options);
+  const genomeLength = parent.getLinearLength();
+  const spanRatio = mutation.minSpan + Math.random() * (mutation.maxSpan - mutation.minSpan);
+  const span = Math.max(16, Math.floor(genomeLength * spanRatio));
+  const start = Math.floor(Math.random() * Math.max(1, genomeLength - span + 1));
+  return parent.mutate(mutation.geneRate, mutation.opcodeRate, {
+    rangeStart: start,
+    rangeEnd: Math.min(genomeLength, start + span),
+  });
+}
+
+function topologyDiversityKey(entry) {
+  const topology = entry.topology;
+  return [
+    `d${Math.min(16, topology.maxDistance)}`,
+    `s${Math.min(16, topology.shellCount)}`,
+    `c${Math.floor(Math.min(1200, entry.cells) / 100)}`,
+    `o${Math.floor(topology.openRatio * 8)}`,
+    `k${Math.floor(topology.closedRatio * 8)}`,
+    `e${Math.floor(topology.signatureEntropy * 8)}`,
+  ].join('/');
+}
+
+function selectUniqueWinners(evaluated, options) {
+  const sorted = [...evaluated].sort((a, b) => b.score - a.score);
+  const selected = [];
+  const seenGenotypes = new Set();
+  const topologyClassCounts = new Map();
+  const maxPerClass = Math.max(1, Math.round(options.maxPerTopologyClass));
+
+  for (const entry of sorted) {
+    if (seenGenotypes.has(entry.genotypeHex)) continue;
+    const key = topologyDiversityKey(entry);
+    if ((topologyClassCounts.get(key) || 0) >= maxPerClass) continue;
+
+    selected.push(entry);
+    seenGenotypes.add(entry.genotypeHex);
+    inc(topologyClassCounts, key);
+    if (selected.length >= options.winners) return selected;
   }
 
-  return next;
+  for (const entry of sorted) {
+    if (seenGenotypes.has(entry.genotypeHex)) continue;
+    selected.push(entry);
+    seenGenotypes.add(entry.genotypeHex);
+    if (selected.length >= options.winners) break;
+  }
+
+  return selected;
 }
 
 function toExample(entry, index, options) {
@@ -476,41 +533,72 @@ function toExample(entry, index, options) {
 
 async function runEvaluation(options) {
   return withSeed(options.seed, async () => {
-    let population = generateInitialPopulation(options.population);
-    let evaluated = [];
-    const allEvaluated = [];
+    const initialPopulation = Math.max(1, Math.round(options.population));
+    const rounds = Math.max(0, Math.round(options.rounds));
+    const winnersRequested = Math.max(1, Math.round(options.winners));
+    options = { ...options, population: initialPopulation, rounds, winners: winnersRequested };
 
-    for (let generation = 0; generation < options.generations; generation++) {
-      evaluated = [];
-      for (let index = 0; index < population.length; index++) {
-        const entry = await evaluateGenotype(population[index], options, `${generation}:${index}`);
-        evaluated.push({ ...entry, generation, index });
+    const population = generateInitialPopulation(initialPopulation);
+    const allEvaluated = [];
+    const childCount = Math.max(1, Math.round(options.children));
+
+    const initialEvaluated = [];
+    for (let index = 0; index < population.length; index++) {
+      const entry = await evaluateGenotype(population[index], options, `initial:${index}`);
+      initialEvaluated.push({ ...entry, generation: 0, round: 0, index, role: 'initial' });
+    }
+    initialEvaluated.sort((a, b) => b.score - a.score);
+    allEvaluated.push(...initialEvaluated);
+
+    let champion = initialEvaluated[0];
+    console.log(
+      `initial ${initialPopulation}: champion=${champion.score} topology=${champion.topologyScore} cells=${champion.cells} depth=${champion.topology.maxDistance}`,
+    );
+
+    for (let roundIndex = 1; roundIndex <= rounds; roundIndex++) {
+      const evaluatedChildren = [];
+      for (let index = 0; index < childCount; index++) {
+        const child = mutateChampion(champion.genotype, options);
+        const entry = await evaluateGenotype(child, options, `${roundIndex}:${index}`);
+        evaluatedChildren.push({ ...entry, generation: roundIndex, round: roundIndex, index, role: 'child' });
       }
-      evaluated.sort((a, b) => b.score - a.score);
-      allEvaluated.push(...evaluated);
-      const best = evaluated[0];
+      evaluatedChildren.sort((a, b) => b.score - a.score);
+      allEvaluated.push(...evaluatedChildren);
+
+      const previousChampion = champion;
+      const bestChild = evaluatedChildren[0];
+      champion = [champion, bestChild].sort((a, b) => b.score - a.score)[0];
+      const improved = champion !== previousChampion;
       console.log(
-        `generation ${generation + 1}/${options.generations}: best=${best.score} topology=${best.topologyScore} cells=${best.cells} depth=${best.topology.maxDistance}`,
+        `round ${roundIndex}/${rounds}: child=${bestChild.score} champion=${champion.score} topology=${champion.topologyScore} cells=${champion.cells} depth=${champion.topology.maxDistance}${improved ? ' improved' : ''}`,
       );
-      if (generation < options.generations - 1) {
-        population = breedNextPopulation(evaluated, options);
-      }
     }
 
     allEvaluated.sort((a, b) => b.score - a.score);
-    const winners = allEvaluated.slice(0, options.winners);
+    const winners = selectUniqueWinners(allEvaluated, options);
+    const uniqueCandidateCount = new Set(allEvaluated.map((entry) => entry.genotypeHex)).size;
+    const mutation = normalizeMutationOptions(options);
     const run = {
       seed: options.seed,
-      population: options.population,
-      generations: options.generations,
+      algorithm: 'champion-plus-children',
+      initialPopulation,
+      childrenPerRound: childCount,
+      rounds,
       steps: options.steps,
       snapshotEvery: options.snapshotEvery,
       maxCells: options.capCells,
-      winners: options.winners,
+      winners: winnersRequested,
+      totalEvaluations: allEvaluated.length,
+      uniqueCandidates: uniqueCandidateCount,
+      mutationGeneRate: mutation.geneRate,
+      mutationOpcodeRate: mutation.opcodeRate,
+      mutationSpanMin: mutation.minSpan,
+      mutationSpanMax: mutation.maxSpan,
+      maxPerTopologyClass: Math.max(1, Math.round(options.maxPerTopologyClass)),
     };
     return {
       generatedAt: new Date().toISOString(),
-      evaluatorVersion: 1,
+      evaluatorVersion: 2,
       genotypeDefaults: {
         geneCount: config.genotype.defaults.geneCount,
         geneLength: config.genotype.defaults.geneLength,
@@ -520,6 +608,7 @@ async function runEvaluation(options) {
       candidates: allEvaluated.slice(0, Math.max(options.winners, 20)).map((entry) => ({
         id: entry.id,
         generation: entry.generation,
+        role: entry.role,
         index: entry.index,
         score: entry.score,
         topologyScore: entry.topologyScore,
