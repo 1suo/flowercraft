@@ -369,6 +369,19 @@ function descriptorFromBytes(bytes) {
 }
 
 {
+  const genotype = new Genotype([
+    new Gene(64, 'ATCG'.repeat(16)),
+    new Gene(96, 'GCTA'.repeat(24)),
+  ]);
+  const restored = Genotype.fromHexString(genotype.toHexString());
+
+  assert.equal(restored.genes.length, 2);
+  assert.equal(restored.genes[0].sequence.length, 64);
+  assert.equal(restored.genes[1].sequence.length, 96);
+  assert.equal(restored.toHexString(), genotype.toHexString(), 'dynamic genotype encoding should round-trip variable gene shapes');
+}
+
+{
   const originalRandom = Math.random;
   try {
     Math.random = () => 0.99;

@@ -24,6 +24,7 @@
         @view-genotype="$emit('view-genotype')"
         @toggle-panel="$emit('toggle-panel')"
         @mint="$emit('mint')"
+        @select-example="$emit('select-example', $event)"
       />
     </figure>
 
@@ -52,6 +53,7 @@
         @view-genotype="$emit('view-genotype')"
         @toggle-panel="$emit('toggle-panel')"
         @mint="$emit('mint')"
+        @select-example="$emit('select-example', $event)"
       />
     </figure>
   </div>
@@ -74,7 +76,7 @@ const props = defineProps({
   minting: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['cell-selected', 'renderer-ready', 'cell-data', 'close-panel', 'view-genotype', 'toggle-panel', 'mint']);
+const emit = defineEmits(['cell-selected', 'renderer-ready', 'cell-data', 'close-panel', 'view-genotype', 'toggle-panel', 'mint', 'select-example']);
 
 const baseRendererRef = ref(null);
 const draftRendererRef = ref(null);

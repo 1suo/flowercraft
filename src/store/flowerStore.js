@@ -1,7 +1,9 @@
 import { defineStore } from "pinia";
 import { ref, computed } from "vue";
+import exampleGenotypes from "../data/exampleGenotypes.json";
 import { Flower } from "../flower/flower";
 import { Genotype, Gene } from "../flower/genotype";
+import { config } from "../config";
 import {
   Address,
   Cell,
@@ -22,12 +24,12 @@ export const useFlowerStore = defineStore("flower", () => {
   const mutationGeneRate = ref(0.35);
   const mutationOpcodeRate = ref(0.2);
   const mutationRangeStart = ref(0);
-  const mutationRangeEnd = ref(1088);
+  const mutationRangeEnd = ref(config.genotype.defaults.geneCount * config.genotype.defaults.geneLength);
   const contextMultiplier = ref(1);
   const defaultContextAmount = ref(2000);
   const defaultContextCount = ref(12);
-  const newLineageGeneCount = ref(32);
-  const newLineageGeneLength = ref(34);
+  const newLineageGeneCount = ref(config.genotype.defaults.geneCount);
+  const newLineageGeneLength = ref(config.genotype.defaults.geneLength);
   const environmentContextSource = ref(null);
 
   const contractAddress = "kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0";
@@ -46,6 +48,10 @@ export const useFlowerStore = defineStore("flower", () => {
 
   const genotypeFromHexString = (hex) => {
     return Genotype.fromHexString(hex);
+  };
+
+  const genotypeFromExample = (example) => {
+    return Genotype.fromHexString(example?.genotypeHex || "");
   };
 
   const setActiveGenotype = (genotype) => {
@@ -242,6 +248,7 @@ export const useFlowerStore = defineStore("flower", () => {
     newLineageGeneLength: computed(() => newLineageGeneLength.value),
     newLineageGenomeLength: computed(() => newLineageGeneCount.value * newLineageGeneLength.value),
     environmentContextSource: computed(() => environmentContextSource.value),
+    exampleGenotypes: computed(() => exampleGenotypes.examples || []),
     addCustomChemical,
     removeCustomChemical,
     setContextMode,
@@ -262,6 +269,7 @@ export const useFlowerStore = defineStore("flower", () => {
     createFlower,
     generateGenotype,
     genotypeFromHexString,
+    genotypeFromExample,
     setActiveGenotype,
     getActiveGenotype,
     getFlowers,

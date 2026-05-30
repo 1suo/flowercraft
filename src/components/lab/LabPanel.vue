@@ -21,6 +21,16 @@
       </div>
       <div class="top-panel-actions">
         <button
+          v-if="flowerStore.exampleGenotypes.length && !mutationMode"
+          class="top-panel-button top-panel-examples"
+          type="button"
+          title="Example genotypes"
+          aria-label="Example genotypes"
+          @click="showExampleModal = true"
+        >
+          <Library :size="15" aria-hidden="true" />
+        </button>
+        <button
           class="top-panel-button top-panel-mint"
           type="button"
           title="Mint DNA"
@@ -368,6 +378,43 @@
       </div>
     </div>
 
+    <!-- Evaluator Winner Selection Modal -->
+    <div v-if="showExampleModal" @click="showExampleModal = false" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex-center z-[100] pointer-events-auto">
+      <div @click.stop class="bg-glass-bg border border-glass-border rounded-2xl p-6 max-w-lg w-full mx-4 shadow-2xl">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-sm text-white">Evaluator Winners</h3>
+          <button @click="showExampleModal = false" class="text-gray-500 hover:text-white" aria-label="Close example genotypes">
+            <X :size="16" />
+          </button>
+        </div>
+
+        <div class="space-y-2 max-h-96 overflow-y-auto custom-scrollbar">
+          <button
+            v-for="example in flowerStore.exampleGenotypes"
+            :key="example.id"
+            type="button"
+            class="example-card group"
+            @click="selectExample(example)"
+          >
+            <div class="min-w-0">
+              <div class="truncate text-[10px] text-white group-hover:text-primary-300">{{ example.name }}</div>
+              <div class="mt-1 flex flex-wrap gap-2 text-[8px] text-gray-500">
+                <span>Score {{ formatMetric(example.score) }}</span>
+                <span>{{ example.cells ?? 0 }} cells</span>
+                <span>D{{ example.metrics?.topology?.maxDistance ?? 0 }}</span>
+                <span>{{ example.genes ?? 0 }}g/{{ example.genomeLength ?? 0 }}b</span>
+              </div>
+            </div>
+            <ChevronRight class="shrink-0 text-gray-600 group-hover:text-primary-500" :size="16" />
+          </button>
+        </div>
+
+        <div v-if="!flowerStore.exampleGenotypes.length" class="text-center py-8 text-gray-500 text-[10px]">
+          No evaluator examples saved
+        </div>
+      </div>
+    </div>
+
     <!-- Context Selection Modal -->
     <div v-if="showContextModal" @click="showContextModal = false" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex-center z-[100] pointer-events-auto">
       <div @click.stop class="bg-glass-bg border border-glass-border rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl">
@@ -422,6 +469,7 @@ import {
   Dna,
   FlaskConical,
   FolderOpen,
+  Library,
   SlidersHorizontal,
   Sparkles,
   Wallet,
@@ -452,9 +500,10 @@ const props = defineProps({
   panelOpen: { type: Boolean, default: false },
   minting: { type: Boolean, default: false },
 });
-const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'view-genotype', 'toggle-panel', 'mint']);
+const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'view-genotype', 'toggle-panel', 'mint', 'select-example']);
 const activePanelTab = ref('context');
 const showContextModal = ref(false);
+const showExampleModal = ref(false);
 
 if (flowerStore.contextMode === 'manual') {
   flowerStore.setContextMode('autoinject');
@@ -463,6 +512,11 @@ if (flowerStore.contextMode === 'manual') {
 function loadContextToFlower(contextId) {
   emit('load-context', contextId, flowerStore.contextMultiplier);
   showContextModal.value = false;
+}
+
+function selectExample(example) {
+  emit('select-example', example);
+  showExampleModal.value = false;
 }
 
 function setMutationGeneRate(event) {
@@ -513,6 +567,12 @@ function percent(value) {
   const normalized = Number(value);
   if (!Number.isFinite(normalized)) return '0%';
   return `${Math.round(normalized * 100)}%`;
+}
+
+function formatMetric(value) {
+  const normalized = Number(value);
+  if (!Number.isFinite(normalized)) return '0.000';
+  return normalized.toFixed(3);
 }
 
 const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore.mutationRangeEnd));
@@ -577,6 +637,10 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .top-panel-settings.active {
   @apply border-primary-500/60 bg-primary-500/20 text-primary-200;
+}
+
+.top-panel-examples {
+  @apply border-emerald-500/30 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500 hover:text-dark-950;
 }
 
 .panel-spinner {
@@ -740,6 +804,10 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .mini-action {
   @apply inline-flex items-center gap-1.5 px-2.5 py-1 text-[9px] font-normal rounded-md bg-blue-600/20 border border-blue-500/30 text-blue-300 hover:bg-blue-500 hover:text-white transition-all active:scale-95 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
+.example-card {
+  @apply flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/40 px-4 py-3 text-left transition-all hover:border-primary-500/50 hover:bg-primary-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .custom-scrollbar::-webkit-scrollbar { width: 3px; }

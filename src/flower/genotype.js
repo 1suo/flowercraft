@@ -1,16 +1,59 @@
 import { config } from '../config.js';
 
+const SERIALIZED_GENOTYPE_MAGIC = 'fc01';
+const LEGACY_GENE_COUNT = 32;
+const LEGACY_GENE_NUCLEOTIDE_LENGTH = 34;
+const LEGACY_EXPECTED_BITS = LEGACY_GENE_COUNT * LEGACY_GENE_NUCLEOTIDE_LENGTH * 2;
+const NUCLEOTIDE_TO_BITS = { A: '00', T: '01', C: '10', G: '11' };
+const BITS_TO_NUCLEOTIDE = { '00': 'A', '01': 'T', '10': 'C', '11': 'G' };
+
+function encodeSequence(sequence = '') {
+  let binary = '';
+  for (const nucleotide of sequence) {
+    binary += NUCLEOTIDE_TO_BITS[nucleotide] || '00';
+  }
+  const padded = binary.padEnd(Math.ceil(binary.length / 8) * 8, '0');
+  return BigInt(`0b${padded || '0'}`)
+    .toString(16)
+    .padStart(padded.length / 4, '0');
+}
+
+function decodeSequence(hex, nucleotideLength) {
+  const bitLength = Math.ceil((nucleotideLength * 2) / 8) * 8;
+  const binary = BigInt(`0x${hex || '0'}`).toString(2).padStart(bitLength, '0');
+  const sequence = [];
+  for (let i = 0; i < nucleotideLength; i++) {
+    sequence.push(BITS_TO_NUCLEOTIDE[binary.slice(i * 2, i * 2 + 2)] || 'A');
+  }
+  return sequence.join('');
+}
+
+function readHexInt(hex, cursor, width, label) {
+  const chunk = hex.slice(cursor, cursor + width);
+  if (chunk.length !== width) {
+    throw new Error(`Invalid genotype encoding: missing ${label}.`);
+  }
+  const value = Number.parseInt(chunk, 16);
+  if (!Number.isFinite(value)) {
+    throw new Error(`Invalid genotype encoding: malformed ${label}.`);
+  }
+  return {
+    value,
+    cursor: cursor + width,
+  };
+}
+
 export class Genotype {
   constructor(genes) {
-    this.genes = genes || this.generateInitialGenes(32);
+    this.genes = genes || this.generateInitialGenes(config.genotype.defaults.geneCount);
     // this.genes = this.generateRandomGenes();
   }
 
   generateRandomGenes() {
-    const numGenes = 32;
+    const numGenes = config.genotype.defaults.geneCount;
     const genes = [];
     for (let i = 0; i < numGenes; i++) {
-      genes.push(new Gene(34));
+      genes.push(new Gene(config.genotype.defaults.geneLength));
     }
     return genes;
   }
@@ -18,7 +61,7 @@ export class Genotype {
   generateInitialGenes(count) {
     let initialGenes = [];
     for (let i = 0; i < count; i++) {
-      initialGenes.push(new Gene(34));
+      initialGenes.push(new Gene(config.genotype.defaults.geneLength));
     }
     return initialGenes;
   }
@@ -74,39 +117,55 @@ export class Genotype {
   }
 
   toHexString() {
-    const TOTAL_EXPECTED_BITS = 2176;
-    const nucleotideMap = { A: "00", T: "01", C: "10", G: "11" };
+    const header = [
+      SERIALIZED_GENOTYPE_MAGIC,
+      this.genes.length.toString(16).padStart(4, '0'),
+    ];
+    const body = this.genes.flatMap((gene) => {
+      const sequence = gene.sequence || '';
+      return [
+        sequence.length.toString(16).padStart(4, '0'),
+        encodeSequence(sequence),
+      ];
+    });
 
-    let fullBinaryString = "";
-
-    for (const gene of this.genes) {
-      for (const nucleotide of gene.sequence) {
-        fullBinaryString += nucleotideMap[nucleotide];
-      }
-    }
-
-    const paddedBinaryString = fullBinaryString.padEnd(
-      TOTAL_EXPECTED_BITS,
-      "0",
-    );
-
-    const bigIntValue = BigInt("0b" + paddedBinaryString);
-
-    const byteLength = Math.ceil(TOTAL_EXPECTED_BITS / 8);
-    const hexString = bigIntValue.toString(16).padStart(byteLength * 2, "0");
-
-    return hexString;
+    return header.concat(body).join('');
   }
 
   static fromHexString(hexString) {
-    const TOTAL_EXPECTED_BITS = 2176;
-    const reverseNucleotideMap = { "00": "A", "01": "T", 10: "C", 11: "G" };
-    
-    const GENE_COUNT = 32;
-    const GENE_NUCLEOTIDE_LENGTH = 34;
-
-    if (!hexString || hexString.length === 0) {
+    hexString = String(hexString || '').trim();
+    if (hexString.length === 0) {
       return new Genotype([]); // Return an empty Genotype if input is empty
+    }
+
+    if (hexString.startsWith(SERIALIZED_GENOTYPE_MAGIC)) {
+      let cursor = SERIALIZED_GENOTYPE_MAGIC.length;
+      try {
+        const geneCountRead = readHexInt(hexString, cursor, 4, 'gene count');
+        const geneCount = geneCountRead.value;
+        cursor = geneCountRead.cursor;
+
+        const reconstructedGenes = [];
+        for (let geneIdx = 0; geneIdx < geneCount; geneIdx++) {
+          const lengthRead = readHexInt(hexString, cursor, 4, `gene ${geneIdx} length`);
+          const nucleotideLength = lengthRead.value;
+          cursor = lengthRead.cursor;
+          const encodedHexLength = Math.ceil((nucleotideLength * 2) / 8) * 2;
+          const encoded = hexString.slice(cursor, cursor + encodedHexLength);
+          if (encoded.length !== encodedHexLength) {
+            throw new Error(`Invalid genotype encoding: gene ${geneIdx} sequence is truncated.`);
+          }
+          cursor += encodedHexLength;
+          reconstructedGenes.push(new Gene(nucleotideLength, decodeSequence(encoded, nucleotideLength)));
+        }
+
+        if (cursor === hexString.length) {
+          return new Genotype(reconstructedGenes);
+        }
+      } catch {
+        // Fall through to the legacy fixed 32x34 format. Old payloads can
+        // coincidentally start with the dynamic-format magic prefix.
+      }
     }
 
     // Convert the hexadecimal string to a BigInt
@@ -123,22 +182,22 @@ export class Genotype {
     // Convert BigInt back to a padded binary string
     const binaryString = bigIntValue
       .toString(2)
-      .padStart(TOTAL_EXPECTED_BITS, "0");
+      .padStart(LEGACY_EXPECTED_BITS, "0");
 
     // Reconstruct Gene objects from the binary string
     const reconstructedGenes = [];
     let currentBitIndex = 0;
 
-    for (let geneIdx = 0; geneIdx < GENE_COUNT; geneIdx++) {
+    for (let geneIdx = 0; geneIdx < LEGACY_GENE_COUNT; geneIdx++) {
       const geneSequence = [];
-      for (let i = 0; i < GENE_NUCLEOTIDE_LENGTH; i++) {
+      for (let i = 0; i < LEGACY_GENE_NUCLEOTIDE_LENGTH; i++) {
         if (currentBitIndex + 2 <= binaryString.length) {
           const nucleotideBits = binaryString.substring(
             currentBitIndex,
             currentBitIndex + 2,
           );
-          if (reverseNucleotideMap[nucleotideBits]) {
-            geneSequence.push(reverseNucleotideMap[nucleotideBits]);
+          if (BITS_TO_NUCLEOTIDE[nucleotideBits]) {
+            geneSequence.push(BITS_TO_NUCLEOTIDE[nucleotideBits]);
           } else {
             throw new Error(
               `Invalid nucleotide bits found for gene ${geneIdx}: ${nucleotideBits} at index ${currentBitIndex}.`,
@@ -152,7 +211,7 @@ export class Genotype {
         }
       }
       reconstructedGenes.push(
-        new Gene(GENE_NUCLEOTIDE_LENGTH, geneSequence.join("")),
+        new Gene(LEGACY_GENE_NUCLEOTIDE_LENGTH, geneSequence.join("")),
       );
     }
 

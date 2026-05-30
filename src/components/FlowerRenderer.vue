@@ -18,6 +18,7 @@
       @view-genotype="$emit('view-genotype')"
       @toggle-panel="$emit('toggle-panel')"
       @mint="$emit('mint')"
+      @select-example="$emit('select-example', $event)"
     />
   </div>
 </template>
@@ -82,7 +83,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "view-genotype", "toggle-panel", "mint"]);
+const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "view-genotype", "toggle-panel", "mint", "select-example"]);
 
 const rendererContainer = ref(null);
 const flowerStore = useFlowerStore();

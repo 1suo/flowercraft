@@ -21,6 +21,7 @@
           @view-genotype="showGenotypeViewer = true"
           @toggle-panel="isPanelOpen = !isPanelOpen"
           @mint="handleMint"
+          @select-example="handleExampleSelected"
         />
         <PhylogeneticTree
           class="lineage-under-panel"
@@ -269,6 +270,33 @@ const handleRandomConfirmed = () => {
   flowerStore.setActiveGenotype(newFlower.genotype);
   displayedFlower.value = newFlower;
   uiStore.addToast({ type: 'info', title: 'Lineage reset', message: 'New random flower active.' });
+};
+
+const handleExampleSelected = (example) => {
+  try {
+    const genotype = flowerStore.genotypeFromExample(example);
+    if (!genotype.genes.length) throw new Error('Example genotype is empty.');
+    const newFlower = flowerStore.createFlower(genotype);
+    newFlower.genotype = genotype;
+    newFlower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;
+    const newGeneration = { id: uuidv4(), generationNum: 0, flowers: [newFlower], activeIndex: 0 };
+
+    isComparingDraft.value = false;
+    draftFlower.value = null;
+    lineage.value = [newGeneration];
+    flowerStore.setActiveGenotype(genotype);
+    flowerStore.setMutationRangeStart(0);
+    flowerStore.setMutationRangeEnd(genotype.getLinearLength());
+    displayedFlower.value = newFlower;
+    uiStore.addToast({
+      type: 'info',
+      title: 'Example loaded',
+      message: `${example?.name || 'Evaluator winner'} active.`,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Could not parse example genotype.';
+    uiStore.addToast({ type: 'error', title: 'Example failed', message });
+  }
 };
 
 const restoreAncestor = (genIndex) => {

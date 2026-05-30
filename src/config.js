@@ -1,12 +1,16 @@
 export const config = {
   genotype: {
+    defaults: {
+      geneCount: 96,
+      geneLength: 64,
+    },
     geneLength: {
       min: 16,
-      max: 128,
+      max: 512,
     },
     numGenes: {
       min: 10,
-      max: 100,
+      max: 128,
     },
     // Procedural templates for gene generation will be defined here
     templates: {
