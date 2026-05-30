@@ -2,6 +2,9 @@ export const PHYSICS_CONFIG = {
   // Top-level priority: Target edge length
   linkDistance: 10,
   linkStrength: 1.35,
+  maxRelaxedEdgeLength: 18,
+  edgeConstraintIterations: 2,
+  edgeConstraintVelocityDamping: 0.55,
   
   // Repulsion
   chargeStrength: -6.5,

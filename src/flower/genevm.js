@@ -11,6 +11,22 @@ function encodeUpperBound(value) {
   return band >= 5 ? "!" : String(Math.max(2, band));
 }
 
+function encodeCountBound(value) {
+  const count = Math.max(0, Math.floor(value));
+  return count >= 5 ? "!" : String(count);
+}
+
+function encodeTopologyWindow(center, radius) {
+  const low = Math.max(0, Math.min(4, Math.floor(center - radius)));
+  const high = Math.max(low, Math.floor(center + radius));
+  return `${low}${encodeCountBound(high)}`;
+}
+
+function topologyCount(cell, index, unit) {
+  if (!cell?.getTopologyByte) return null;
+  return Math.max(0, Math.round(cell.getTopologyByte(index) / unit));
+}
+
 export class GeneVM {
   constructor(cell) {
     this.reg = {
@@ -26,13 +42,25 @@ export class GeneVM {
     this.sequence = "";
     this.lastRun = null;
 
-    this.getMatch = () =>
+    this.getRegisterMatch = () =>
       [
         0,
         encodeUpperBound(this.reg.R * 6), // upper neighbor bound from R, "!" is unbounded
         0,
         encodeUpperBound(this.reg.X), // upper open-edge bound from X, "!" is unbounded
       ].join("");
+
+    this.getMatch = () => {
+      const neighborCount = topologyCount(this.cell, 0, 24);
+      const openCount = topologyCount(this.cell, 1, 32);
+      if (neighborCount === null || openCount === null) {
+        return this.getRegisterMatch();
+      }
+
+      const neighborRadius = Math.abs(Math.floor(this.reg.X + this.reg.L)) % 2;
+      const openRadius = this.reg.F ? 0 : Math.floor(Math.max(0, Math.min(1, this.reg.R)) * 2);
+      return `${encodeTopologyWindow(neighborCount, neighborRadius)}${encodeTopologyWindow(openCount, openRadius)}`;
+    };
 
     this.getAction = () =>
       [

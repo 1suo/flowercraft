@@ -6,6 +6,7 @@ import { Cell } from '../src/flower/cell.js';
 import { Flower } from '../src/flower/flower.js';
 import { Gene, Genotype } from '../src/flower/genotype.js';
 import { GeneVM } from '../src/flower/genevm.js';
+import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
   const seen = new Set();
@@ -25,6 +26,10 @@ function makeContextSource(name, amount = 100) {
 
 function assertAlmostEqual(actual, expected, message) {
   assert.ok(Math.abs(actual - expected) < 1e-9, `${message}: expected ${expected}, got ${actual}`);
+}
+
+function descriptorFromBytes(bytes) {
+  return bytes.reduce((descriptor, byte, index) => descriptor | (BigInt(byte) << BigInt(index * 8)), 0n);
 }
 
 {
@@ -60,6 +65,47 @@ function assertAlmostEqual(actual, expected, message) {
   assert.ok(topology[0] > 0, 'topology context should encode local neighbor count');
   assert.equal(flower.cells[0].getContextByteCount(), 16, 'cell VM context should expose chemical and topology banks');
   assert.equal(flower.cells[0].getContextByte(8), topology[0], 'context byte 8 should be topology neighbor count');
+
+  flower.cells[0].vm.reg.R = 0.8;
+  flower.cells[0].vm.reg.X = 3;
+  const match = flower.cells[0].vm.getMatch();
+  assert.equal(flower.graph.matchVertex(0, match), true, 'GG match encoding should be situated in the current local topology');
+}
+
+{
+  let writes = 0;
+  const genotype = new Genotype([]);
+  const cell = new Cell(0, genotype, { x: 0, y: 0 }, {}, () => {
+    writes++;
+    return { added: [1], removed: [] };
+  }, 0);
+
+  cell.descriptor = descriptorFromBytes([0, 0, 0, 0, 0, 255, 0, 0]);
+  const gated = cell.requestGraphChange({ type: 'applyProceduralRule', args: { action: '110001' } });
+  assert.equal(gated.gated, true, 'low-material cells should gate growth rewrites');
+  assert.equal(writes, 0, 'gated growth rewrites should not reach the hypergraph');
+
+  cell.descriptor = descriptorFromBytes([160, 140, 80, 80, 120, 120, 180, 255]);
+  const passed = cell.requestGraphChange({ type: 'applyProceduralRule', args: { action: '110001' } });
+  assert.equal(passed.added.length, 1, 'material cells should pass affordable growth rewrites');
+  assert.equal(writes, 1);
+}
+
+{
+  const genotype = new Genotype([]);
+  const low = new Cell(0, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
+  const high = new Cell(1, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
+  low.descriptor = descriptorFromBytes([80, 220, 80, 0, 220, 220, 180, 4]);
+  high.descriptor = descriptorFromBytes([180, 80, 120, 180, 180, 80, 220, 255]);
+
+  const lowColor = low.getColor();
+  const highColor = high.getColor();
+  assert.ok(highColor.alpha > lowColor.alpha, 'cell opacity should increase with materiality');
+  assert.notDeepEqual(
+    lowColor.metabolic.map((value) => value.toFixed(3)),
+    highColor.metabolic.map((value) => value.toFixed(3)),
+    'cell color should use the full descriptor vector, not a fixed blue channel',
+  );
 }
 
 {
@@ -78,6 +124,26 @@ function assertAlmostEqual(actual, expected, message) {
 
   graph.removeVertex(0);
   assert.ok(graph.getAllVertices().includes(0), 'root vertex should not be removable by procedural pruning');
+}
+
+{
+  const nodes = [
+    { id: 10, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 30, x: 80, y: 0, z: 0, vx: 4, vy: 0, vz: 0, mass: 1 },
+  ];
+  const stats = constrainEdgeLengths(nodes, [{ source: 10, target: 30 }], { maxLength: 18, iterations: 2 });
+  assert.ok(stats.adjusted > 0, 'edge constraint should adjust overstretched links');
+  assert.ok(stats.maxAfter <= 18 + 1e-9, 'edge constraint should cap relaxed edge length');
+
+  const indexedNodes = [
+    { id: 10, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 30, x: 80, y: 0, z: 0, vx: 4, vy: 0, vz: 0, mass: 1 },
+  ];
+  const indexedStats = constrainEdgeLengths(indexedNodes, [{ source: 0, target: 1 }], {
+    maxLength: 18,
+    numericEndpoints: 'index',
+  });
+  assert.ok(indexedStats.maxAfter <= 18 + 1e-9, 'edge constraint should also support GPU index links');
 }
 
 {
@@ -119,6 +185,18 @@ function assertAlmostEqual(actual, expected, message) {
     Chemical.prototype.generateRationalNotation = originalNotation;
     ChemicalRegistry.clear();
   }
+}
+
+{
+  ChemicalRegistry.clear();
+  const first = new Chemical('counter-reset-a');
+  first.generateRandom(5);
+  const firstKey = first.getStructuralKey();
+
+  ChemicalRegistry.clear();
+  const second = new Chemical('counter-reset-b');
+  second.generateRandom(5);
+  assert.equal(second.getStructuralKey(), firstKey, 'registry clear should reset deterministic chemical generation counters');
 }
 
 {
@@ -274,7 +352,9 @@ function assertAlmostEqual(actual, expected, message) {
   await flower.grow();
   assertAlmostEqual(flower.getExpressionProgress(), 100 / 3, 'first grow should mark only the first active gene');
   await flower.grow();
-  assert.equal(flower.getExpressionProgress(), 100, 'division offsets plus expression cursors should mark newly executed genes');
+  assertAlmostEqual(flower.getExpressionProgress(), 200 / 3, 'second grow should mark the next scanned gene');
+  await flower.grow();
+  assert.equal(flower.getExpressionProgress(), 100, 'expression cursors should cover the full small genotype');
 }
 
 {

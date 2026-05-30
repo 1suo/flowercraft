@@ -9,6 +9,24 @@ function clampByte(value) {
   return Math.max(0, Math.min(255, Math.round(value)));
 }
 
+function clamp01(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function smoothstep(edge0, edge1, value) {
+  const t = clamp01((value - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+function projectDescriptorColor(luma, chroma, warm, field, density) {
+  return [
+    clamp01(luma + chroma * (warm * 0.62 + density * 0.22 - field * 0.12)),
+    clamp01(luma + chroma * (field * 0.54 - warm * 0.18 + density * 0.10)),
+    clamp01(luma + chroma * (-warm * 0.34 - field * 0.34 - density * 0.18)),
+  ];
+}
+
 export class Cell {
   constructor(
     id,
@@ -43,12 +61,14 @@ export class Cell {
     };
     this.position = position;
 
-    this.modifyGraph = modifyGraph;
+    this.graphWriter = modifyGraph;
+    this.modifyGraph = this.requestGraphChange.bind(this);
     this.readTopology = readTopology;
     this.descriptor = 0n;
     this.vm = new GeneVM(this);
     this.lastExpressionGeneIndex = null;
     this.lastExecution = null;
+    this.synthesisSerial = 0;
     
     // Neighbor cache
     this._neighborCache = null;
@@ -156,20 +176,77 @@ export class Cell {
   }
 
   getColor() {
-    const metabolic = [
-      this.getDescriptorByte(2) / 255, // R: Reactivity
-      this.getDescriptorByte(3) / 255, // G: Energy
-      this.getDescriptorByte(4) / 255  // B: Signal
-    ];
-    const structural = [
-      this.getDescriptorByte(0) / 255, // R: Stiffness
-      this.getDescriptorByte(5) / 255, // G: Permeability
-      this.getDescriptorByte(1) / 255  // B: Fluidity
-    ];
+    const stiffness = this.getDescriptorByte(0) / 255;
+    const fluidity = this.getDescriptorByte(1) / 255;
+    const reactivity = this.getDescriptorByte(2) / 255;
+    const energy = this.getDescriptorByte(3) / 255;
+    const signal = this.getDescriptorByte(4) / 255;
+    const permeability = this.getDescriptorByte(5) / 255;
     const stability = this.getDescriptorByte(6) / 255;
-    const alpha = 0.6 + stability * 0.4;
+    const mass = this.getDescriptorByte(7) / 255;
+    const values = [stiffness, fluidity, reactivity, energy, signal, permeability, stability, mass];
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    const spread = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
+    const chroma = clamp01(0.18 + spread * 0.55);
+    const metabolic = projectDescriptorColor(
+      clamp01(0.28 + signal * 0.18 + mass * 0.18 + energy * 0.14 + stability * 0.10),
+      chroma,
+      (reactivity + energy - stability - fluidity) * 0.5,
+      (signal + permeability - mass - stiffness) * 0.5,
+      mass - permeability,
+    );
+    const structural = projectDescriptorColor(
+      clamp01(0.3 + stiffness * 0.16 + stability * 0.16 + mass * 0.12 + permeability * 0.08 + signal * 0.08),
+      clamp01(0.14 + spread * 0.45),
+      (stiffness + stability - fluidity - permeability) * 0.5,
+      (permeability + signal - mass - stiffness) * 0.5,
+      (mass + stiffness - fluidity - reactivity) * 0.5,
+    );
+    const opacityTrait = mass * 0.55 + stiffness * 0.16 + stability * 0.12 +
+      energy * 0.08 + reactivity * 0.06 - permeability * 0.2 - fluidity * 0.1;
+    const alpha = clamp01(0.22 + 0.74 * smoothstep(0.12, 0.58, opacityTrait));
 
     return { metabolic, structural, stability, alpha };
+  }
+
+  getGrowthPotential() {
+    const mass = this.getDescriptorByte(7) / 255;
+    const energy = this.getDescriptorByte(3) / 255;
+    const permeability = this.getDescriptorByte(5) / 255;
+    const reactivity = this.getDescriptorByte(2) / 255;
+    const stability = this.getDescriptorByte(6) / 255;
+    const openRatio = this.getTopologyByte(5) / 255;
+    const materiality = 1 - Math.exp(-mass * 6);
+    return clamp01(materiality * 0.46 + energy * 0.16 + permeability * 0.13 + reactivity * 0.12 + stability * 0.05 + openRatio * 0.08);
+  }
+
+  getTopologyActionCost(action = "") {
+    const neighbors = this.getTopologyByte(0) / 24;
+    const openRatio = this.getTopologyByte(5) / 255;
+    const closedRatio = this.getTopologyByte(6) / 255;
+    const overboundPairs = this.getTopologyByte(3) / 64;
+
+    if (action[3] === "1") return clamp01(0.06 + closedRatio * 0.08);
+
+    let cost = 0.18;
+    cost += action[0] === "1" ? 0.18 : 0.09;
+    if (action[1] === "1") cost += Math.max(0.02, 0.08 - openRatio * 0.05);
+    if (action[2] === "1") cost += 0.06;
+    if (action[4] === "1") cost += 0.1 + closedRatio * 0.08;
+    if (Number(action[5] || 0) > 0) cost += 0.04;
+    cost += Math.min(0.24, neighbors * 0.025 + closedRatio * 0.06 + overboundPairs * 0.08);
+    return clamp01(cost);
+  }
+
+  requestGraphChange(data) {
+    if (data?.type === "applyProceduralRule") {
+      const cost = this.getTopologyActionCost(data.args?.action);
+      const potential = this.getGrowthPotential();
+      if (potential < cost) {
+        return { added: [], removed: [], gated: true, growthPotential: potential, growthCost: cost };
+      }
+    }
+    return this.graphWriter(data);
   }
 
   tick() {
@@ -400,7 +477,7 @@ export class Cell {
        this.reactInternal();
     } else if (action === "synthesize") {
        const amount = Math.max(1, Math.floor(this.getDescriptorByte(3) / 64));
-       const chem = new Chemical(`synth_${this.id}_${this.metrics.age}_${Date.now()}`);
+       const chem = new Chemical(`synth_${this.id}_${this.metrics.age}_${this.synthesisSerial++}`);
        chem.generateRandom(2 + (this.getDescriptorByte(2) % 4));
        const reg = ChemicalRegistry.register(chem);
        const existing = this.chemicalContext.get(reg.id);
@@ -433,7 +510,7 @@ export class Cell {
       this.genotype,
       this.position,
       this.environment,
-      this.modifyGraph,
+      this.graphWriter,
       this.activeGeneIndex,
       this.generation + 1,
       this.readTopology,

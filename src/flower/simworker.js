@@ -1,6 +1,7 @@
 // simulationWorker.js
 import * as d3 from "d3-force-3d";
 import { PHYSICS_CONFIG } from "./physicsConfig.js";
+import { constrainEdgeLengths } from "./edgeConstraints.js";
 
 let simulation;
 let tickCount = 0;
@@ -25,7 +26,6 @@ self.onmessage = (event) => {
 
   switch (type) {
     case "init":
-      const { nodes } = data;
       const links = sanitizeLinks(data.links);
       tickCount = 0;
 
@@ -35,7 +35,7 @@ self.onmessage = (event) => {
         .force(
           "link",
           d3
-            .forceLink(data.links)
+            .forceLink(links)
             .id((d) => d.id)
             .distance(PHYSICS_CONFIG.linkDistance)
             .strength(PHYSICS_CONFIG.linkStrength)
@@ -74,6 +74,7 @@ self.onmessage = (event) => {
             n.vy *= damping;
             n.vz *= damping;
           }
+          constrainEdgeLengths(nodes, simulation.force("link").links());
 
           self.postMessage({
             type: "tick",
@@ -109,6 +110,7 @@ self.onmessage = (event) => {
       if (!simulation) return;
       simulation.tick(data.times || 1); // Manual tick with optional count
       tickCount += data.times || 1;
+      constrainEdgeLengths(simulation.nodes(), simulation.force("link").links());
       self.postMessage({
         type: "tick",
         tickCount,

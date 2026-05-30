@@ -132,6 +132,8 @@ export class ChemicalRegistry {
   static clear() {
     this.registry.clear();
     this.aliases.clear();
+    atomCounter = 0;
+    chemicalCounter = 0;
   }
 
   static get(key) {

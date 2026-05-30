@@ -2,6 +2,7 @@ import { Flower } from '../src/flower/flower.js';
 import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
 import { Gene, Genotype } from '../src/flower/genotype.js';
 import { GeneVM } from '../src/flower/genevm.js';
+import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
 
 const DESCRIPTOR_LABELS = [
   'stiffness',
@@ -125,6 +126,29 @@ function colorSummary(cells) {
   }
 
   return Object.fromEntries(Object.entries(channels).map(([key, values]) => [key, summarize(values)]));
+}
+
+function colorDominanceSummary(cells) {
+  const metabolic = new Map();
+  const structural = new Map();
+  let translucent = 0;
+  let opaque = 0;
+
+  for (const cell of cells) {
+    const color = cell.getColor();
+    inc(metabolic, ['red', 'green', 'blue'][color.metabolic.indexOf(Math.max(...color.metabolic))]);
+    inc(structural, ['red', 'green', 'blue'][color.structural.indexOf(Math.max(...color.structural))]);
+    if (color.alpha < 0.35) translucent++;
+    if (color.alpha > 0.85) opaque++;
+  }
+
+  const total = Math.max(1, cells.length);
+  return {
+    metabolic: Object.fromEntries([...metabolic.entries()].map(([key, value]) => [key, pct(value, total)])),
+    structural: Object.fromEntries([...structural.entries()].map(([key, value]) => [key, pct(value, total)])),
+    translucentPct: pct(translucent, total),
+    opaquePct: pct(opaque, total),
+  };
 }
 
 function edgeArray(edge) {
@@ -419,6 +443,7 @@ async function runFlowerScenario({ name, seed, warmupSteps, auditSteps, maxCells
       descriptors: descriptorSummary(flower.cells),
       descriptorCollapse: collapseStats(flower.cells),
       colors: colorSummary(flower.cells),
+      colorDominance: colorDominanceSummary(flower.cells),
       graph: graphStats(flower.graph),
       projection: {
         nodes: graphData.nodes.length,
@@ -453,6 +478,7 @@ async function runFlowerScenario({ name, seed, warmupSteps, auditSteps, maxCells
         rejected: topEntries(audit.hypergraph.rejected, 12),
         deltas: summarizeDeltas(audit.hypergraph.deltas),
       },
+      growthControl: growthControlSummary(flower, audit),
     };
   });
 }
@@ -475,6 +501,23 @@ function summarizeDeltas(deltas) {
   if (deltas.length === 0) return {};
   const fields = ['dVertices', 'dHyperedges', 'dOpenPairs', 'dClosedPairs', 'dOverboundPairs'];
   return Object.fromEntries(fields.map((field) => [field, summarize(deltas.map((delta) => delta[field]), 2)]));
+}
+
+function sumObjectValues(object) {
+  return Object.values(object || {}).reduce((sum, value) => sum + value, 0);
+}
+
+function growthControlSummary(flower, audit) {
+  const ggRequests = sumObjectValues(sortedCounts(audit.vm.ggMatches));
+  const rewriteAttempts = audit.hypergraph.deltas.length;
+  const accepted = rewriteAttempts - (audit.hypergraph.rewriteClasses.get('no-op') || 0);
+  return {
+    ggRequests,
+    rewriteAttempts,
+    gatedRewritePct: pct(ggRequests - rewriteAttempts, ggRequests),
+    acceptedRewritePct: pct(accepted, rewriteAttempts),
+    growthPotential: summarize(flower.cells.map((cell) => cell.getGrowthPotential()), 3),
+  };
 }
 
 function traceGeneratedGenes({ seed, count = 1000, descriptorProfile }) {
@@ -616,13 +659,24 @@ function syntheticProjectionCapAudit({ linkDistance = 10, capMultiplier = 1.8 })
     const segments = Math.max(1, Math.ceil(length / cap));
     return Array.from({ length: segments }, () => length / segments);
   });
+  const relaxedNodes = graphData.nodes.map((node) => ({ ...node }));
+  const relaxation = constrainEdgeLengths(relaxedNodes, graphData.links, { maxLength: cap, iterations: 2 });
+  const relaxedNodesById = new Map(relaxedNodes.map((node) => [node.id, node]));
+  const relaxedLengths = graphData.links.map((link) => {
+    const a = relaxedNodesById.get(link.source);
+    const b = relaxedNodesById.get(link.target);
+    return Math.hypot((a.x || 0) - (b.x || 0), (a.y || 0) - (b.y || 0), (a.z || 0) - (b.z || 0));
+  });
   return {
     cap,
     edgeLengths: summarize(lengths, 2),
     overCap: lengths.filter((length) => length > cap).length,
     displaySegmentsNeeded: lengths.reduce((sum, length) => sum + Math.max(1, Math.ceil(length / cap)), 0),
     maxDisplaySegmentLength: summarize(segmentLengths, 2)?.max || 0,
+    relaxation,
+    relaxedEdgeLengths: summarize(relaxedLengths, 2),
     capSatisfied: segmentLengths.every((length) => length <= cap),
+    relaxationCapSatisfied: relaxedLengths.every((length) => length <= cap + 1e-6),
   };
 }
 
@@ -661,6 +715,35 @@ function buildFindings(report) {
         scenario: scenario.name,
         signal: 'audit cell cap reached',
         detail: `scenario exceeded ${scenario.cappedAt} cells by age ${scenario.age}`,
+      });
+    }
+
+    if ((scenario.colorDominance?.metabolic?.blue || 0) > 65) {
+      findings.push({
+        area: 'cell-color',
+        scenario: scenario.name,
+        signal: 'metabolic color channel collapse',
+        detail: `blue is dominant for ${scenario.colorDominance.metabolic.blue}% of cells`,
+      });
+    }
+
+    const structuralDominance = dominantShare(scenario.colorDominance?.structural || {});
+    if (structuralDominance?.pct > 75) {
+      findings.push({
+        area: 'cell-color',
+        scenario: scenario.name,
+        signal: 'structural color channel collapse',
+        detail: `${structuralDominance.key} is dominant for ${structuralDominance.pct}% of cells`,
+      });
+    }
+
+    const alpha = scenario.colors.alpha;
+    if (alpha && alpha.max - alpha.min < 0.15) {
+      findings.push({
+        area: 'cell-color',
+        scenario: scenario.name,
+        signal: 'opacity range collapse',
+        detail: `alpha range is only ${(alpha.max - alpha.min).toFixed(3)}`,
       });
     }
 
@@ -710,6 +793,14 @@ function buildFindings(report) {
       area: 'renderer-projection',
       signal: 'visible edge cap would alter displayed graph segments',
       detail: `${report.syntheticProjectionCapAudit.overCap} synthetic edge exceeds cap; ${report.syntheticProjectionCapAudit.displaySegmentsNeeded} display segments would be needed`,
+    });
+  }
+
+  if (!report.syntheticProjectionCapAudit.relaxationCapSatisfied) {
+    findings.push({
+      area: 'physics-projection',
+      signal: 'relaxed edge cap failed',
+      detail: `max relaxed synthetic edge is ${report.syntheticProjectionCapAudit.relaxedEdgeLengths.max}`,
     });
   }
 
