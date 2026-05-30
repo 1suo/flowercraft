@@ -33,10 +33,12 @@ This directory contains the Pinia stores that manage the application's global st
 - **State:**
   - `flowers`: Array of active `Flower` simulation instances.
   - `activeGenotype`: The `Genotype` currently selected or being designed.
+  - `exampleGenotypes`: Evaluator-generated winner library imported from `src/data/exampleGenotypes.json`.
   - Simulation settings: chemical context mode, context flux rate, mutation preview age, mutation gene/opcode rates, mutation range, active chemistry target, default generated context amount/count, new-lineage gene count/size, saved-context multiplier, and the saved environment context source.
 - **Actions:**
   - `createFlower(genotype)`: Instantiates a new simulation.
   - `generateGenotype(genes)`: Factory for Genotype objects; without explicit genes it uses the new-lineage gene count/size settings.
+  - `genotypeFromHexString(hex)` / `genotypeFromExample(example)`: Decode saved/minted/evaluator genotype payloads through `Genotype.fromHexString()`.
   - `setContextMode(mode)` / `setMutationAutoGrowAge(age)`: Configure the worker-backed lab simulation.
   - `setMutationGeneRate(rate)` / `setMutationOpcodeRate(rate)` / `setMutationRangeStart(start)` / `setMutationRangeEnd(end)`: Configure draft mutation generation.
   - `setNewLineageGeneCount(count)` / `setNewLineageGeneLength(length)`: Configure future random/new lineage genotype dimensions.

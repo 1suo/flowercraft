@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Added topology evaluator winners as lab examples
+    Files changed: package.json, scripts/evaluate-topology.mjs, scripts/core-invariants.mjs, src/config.js, src/flower/genotype.js, src/store/flowerStore.js, src/data/exampleGenotypes.json, src/components/lab/LabPanel.vue, src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
+    Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md, src/store/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/data/NEOLIT.md, src/flower/TODO.org
+    Notes: Increased default random lineage genotype shape to 96x64, replaced fixed genotype hex persistence with self-describing fc01 encoding while keeping legacy 32x34 decode support, added a topology-first evaluator that saves winner genotypes to src/data/exampleGenotypes.json, and added a lab top-panel example picker that resets the active lineage to selected evaluator winners.
+    Status: WAITING
+
     [2026-05-30] Moved lab drawer controls into top-triggered popup
     Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue, src/components/lab/PhylogeneticTree.vue
     Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org

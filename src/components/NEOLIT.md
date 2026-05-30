@@ -7,7 +7,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 
 ### 1. Feature Modules
 - **Lab (`lab/`):** The primary gameplay view. Contains the flower simulation renderer, statistics, and evolution controls. (See `lab/NEOLIT.md`)
-  - **`LabPanel.vue`**: A compact top status/control overlay plus settings-popup interface for expression progress, mint/settings actions, draft mutation parameters, environment-only chemistry controls, new-lineage genotype sizing, and DNA explorer access. Draft preview/discard controls are owned by the renderer action overlay.
+  - **`LabPanel.vue`**: A compact top status/control overlay plus settings-popup interface for expression progress, evaluator example selection, mint/settings actions, draft mutation parameters, environment-only chemistry controls, new-lineage genotype sizing, and DNA explorer access. Draft preview/discard controls are owned by the renderer action overlay.
 - **Chemistry (`chemistry/`):** Encyclopedia of discovered chemicals and periodic table views.
 - **Market (`market/`):** Marketplace for buying/selling DNA and items.
 - **Social (`social/`):** Leaderboards, tasks, and referral systems.
@@ -25,6 +25,7 @@ Reusable, stateless UI components implementing the design system.
 ## Root Components
 - `FlowerRenderer.vue`: The Three.js wrapper component that renders the 3D flower simulation. It bridges the Vue reactivity system with the `src/flower` simulation engine.
   - Integrates `LabPanel` for simulation statistics and top-settings-triggered control popup.
+  - Forwards evaluator example selection from `LabPanel` upward to the lab container so choosing a saved winner resets the active lineage to that genotype.
   - Exposes `grow(steps)` so the lab action overlay can grow the currently visible renderer without routing through the panel popup.
   - Routes chemistry popup injections and saved-context loads to the environment; root chemistry is populated by simulation absorption rather than direct UI targeting.
   - Runs the physics relaxation loop on WebGPU (`PhysicsGPUOctree`) with a d3-force-3d worker fallback.

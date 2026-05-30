@@ -10,7 +10,8 @@ The Lab module is the central hub of the application where the user interacts wi
 
 ### 2. Simulation Control & Monitoring
 - **`LabPanel.vue`:** A compact top overlay for real-time simulation status plus small persistent settings/mint controls and a controlled popup for environmental chemistry, genotype sizing, and draft mutation parameters. Integrated directly into `FlowerRenderer`.
-  - Default view exposes user-facing status plus small settings/mint buttons. The larger controls open only when the top settings trigger is active.
+  - Default view exposes user-facing status plus small evaluator examples/settings/mint buttons. The larger controls open only when the top settings trigger is active.
+  - The examples button appears when `flowerStore.exampleGenotypes` has evaluator winners and opens a compact modal. Selecting a winner emits `select-example`; `FlowerRenderer` and `PlantEvolution` forward it to `PhytoLab.vue`, which resets the lineage to a flower created from that genotype.
   - The top lab overlay uses a fixed-height no-wrap grid so stats and viewport changes do not resize or push controls onto a second line.
   - Manual grow actions are owned by `ActionButtons.vue` and are executed through the visible `PlantEvolution` renderer as streamed one-step worker updates.
   - Physics readouts and re-relax controls live in the global top status line, not in the lab stats panel.

@@ -23,6 +23,7 @@ Single deployable web application.
 - **Simulation Engine** (`src/flower/`) ...
 - **State Management** (`src/store/`) ...
 - **UI Components** (`src/components/`) ...
+- **Generated Data** (`src/data/`) ...
 
 ### 2. Backend Services (`api/`)
 Vercel Serverless Functions providing server-side logic and persistence.
@@ -59,16 +60,19 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 6. Chemical state crossing worker/UI boundaries uses explicit molecule graph serialization (`nodes`, `edges`, metadata). Rational notation is retained for display/cold storage, not hot simulation reconstruction.
 
 ### 2. Genotype Evolution
-1. `Genotype` is a binary sequence of opcodes/nucleotides.
-2. `mutate()` applies opcode mutations using configured gene/opcode rates and an optional flattened genotype range.
-3. The lab UI previews mutated flowers as drafts and auto-grows them to the configured preview age before committing them to lineage.
-4. `crossover()` recombines two genotypes.
-5. New Genotype is used to seed a new `Flower`.
+1. `Genotype` is a binary sequence of opcodes/nucleotides. New random lineages default to `config.genotype.defaults` (`96` genes x `64` nucleotides), while sliders can still shape future random lineages.
+2. `toHexString()` writes a self-describing `fc01` genotype encoding with per-gene lengths; legacy fixed `32 x 34` hex payloads still decode.
+3. `mutate()` applies opcode mutations using configured gene/opcode rates and an optional flattened genotype range.
+4. The lab UI previews mutated flowers as drafts and auto-grows them to the configured preview age before committing them to lineage.
+5. `crossover()` recombines two genotypes.
+6. New Genotype is used to seed a new `Flower`.
+7. Evaluator-generated winner genotypes are saved in `src/data/exampleGenotypes.json` and exposed as main-screen examples in the lab.
 
 ### 3. Core Diagnostics
 1. `npm run test:core` runs deterministic invariants for simulation contracts that should not regress.
-2. `npm run profile:chemistry` profiles organic and synthetic grow scenarios for CPU hot paths.
-3. `npm run audit:projections` emits a seeded JSON report for chemistry-to-descriptor/color, genotype/VM execution, VM-to-hypergraph rewrites, tissue signatures, and renderer edge-cap projection.
+2. `npm run evaluate:topology` runs a bounded topology-first genotype evaluator and writes selected winners to `src/data/exampleGenotypes.json` for the lab example picker.
+3. `npm run profile:chemistry` profiles organic and synthetic grow scenarios for CPU hot paths.
+4. `npm run audit:projections` emits a seeded JSON report for chemistry-to-descriptor/color, genotype/VM execution, VM-to-hypergraph rewrites, tissue signatures, and renderer edge-cap projection.
 
 ### 4. Blockchain Persistence
 1. User selects a successful Genotype.

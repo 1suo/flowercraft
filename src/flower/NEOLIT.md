@@ -47,7 +47,9 @@ This directory contains the core biological simulation logic for Flowercraft. It
 
 ### Genotype
 - `genes`: Array of objects containing a `sequence` (hex-like string of 2-letter opcodes).
+- Default generated genotype shape comes from `config.genotype.defaults` and is currently `96` genes x `64` nucleotides.
 - `getLinearLength()`: Returns the flattened nucleotide/opcode sequence length used by mutation range controls.
+- `toHexString()` uses the self-describing `fc01` format: magic, gene count, then each gene length plus encoded nucleotide sequence. `fromHexString()` also accepts legacy fixed `32 x 34` hex strings so older minted/saved DNA remains readable.
 - `mutate(geneRate, opcodeRate, { rangeStart, rangeEnd })`: Mutates only genes/opcodes intersecting the flattened genotype range.
 - Random gene templates are not required to end in an action opcode. This lets the expression cursor scan evaluator/regulator genes without forcing every gene execution to emit a chemistry or topology command.
 
@@ -62,6 +64,11 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `npm run audit:projections` runs a seeded observation harness without changing simulation mechanics. It samples generated chemicals, generated genes, organic flower growth, and a synthetic renderer/relaxation edge-band case.
 - The report connects interfaces that need to stay generative and interoperable: chemical properties -> cell descriptors/colors -> VM descriptor reads, VM opcodes -> hypergraph match/action rewrites, hypergraph tissue signatures -> renderer projection counts, and genotype templates -> execution/effect distributions.
 - The top-level `findings` array flags projection collapse or skew such as descriptor saturation, one-byte GC sensing dominance, high rewrite no-op rates, low expression coverage, growth-envelope caps, or renderer/physics edge-band failure.
+
+### Topology Evaluation
+- `npm run evaluate:topology` grows a seeded genotype population headlessly with bounded cells/steps and writes winner examples to `src/data/exampleGenotypes.json`.
+- The score is topology-first: size band, rooted depth/shell distribution, local rooted signature entropy, open/closed/overbound pair ratios, growth trajectory motion, and penalties for chain/star/cap degeneracy.
+- Cell descriptors are evaluated only as attachments to topology: descriptor drift by rooted shell, boundary/interior contrast, and same-signature coherence. This keeps chemistry coupled through interfaces without mixing it into hypergraph rewrite rules.
 
 ### Growth Loop
 1. `Flower.grow()` is called (usually in a worker).
