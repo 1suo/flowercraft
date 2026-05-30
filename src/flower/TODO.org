@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Simplified cell color projection and fixed transparent edge ordering
+    Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md
+    Notes: Replaced the descriptor-opponent color projection with explicit range-normalized RGBA trait channels. Cell hue now maps reactivity/activity, signal field, and permeability/fluidity transport directly; edge color keeps the same hue family with a stiffness/stability lift instead of a separate violet-prone structural ramp. Alpha is material opacity from actual cell mass plus stiffness/stability/energy, not raw age. Transparent faces no longer write depth and edge lines render after faces, preventing streamed growth from making the edge layer appear behind stale face depth.
+    Status: WAITING
+
     [2026-05-30] Balanced cell color projection and made growth control explicit
     Files changed: src/flower/cell.js, src/flower/genevm.js, src/flower/chemical.js, src/flower/edgeConstraints.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
     Docs updated: NEOLIT.md, src/flower/NEOLIT.md, scripts/NEOLIT.md

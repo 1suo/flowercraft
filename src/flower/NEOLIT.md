@@ -29,7 +29,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `expressionCursor`: Per-cell execution cursor. The effective gene for a tick is `(activeGeneIndex + expressionCursor) % geneCount`; division still advances `activeGeneIndex` as a developmental offset.
 - `history`: Bounded array of serializable snapshots (descriptor, metrics, chemicals) recorded from cell ticks.
 - VM context reads expose 16 bytes: descriptor bytes 0-7, then topology-context bytes 8-15 (`neighbors`, open/closed/overbound pair counts, local pair count, open/closed ratios, boundary imbalance).
-- `getColor()`: Renderer projection only. Metabolic and structural colors use continuous descriptor-opponent projections, not hue hashes, so chemically similar neighboring cells stay visually close. Alpha encodes an opacity trait from mass, stability, stiffness, energy, reactivity, permeability, and fluidity rather than a fixed translucency.
+- `getColor()`: Renderer projection only. Colors are direct, range-normalized RGBA trait maps from descriptor chemistry. Hue uses composition-like axes rather than age-position: red = reactivity/activity, green = signal field, blue = permeability/fluidity transport. Edge color keeps the same hue family with a stiffness/stability lift, avoiding a separate structural hue ramp. Alpha is material opacity from actual cell mass plus stiffness/stability/energy; raw cell age is not used directly.
 - `getGrowthPotential()`: Cell-side topology gate derived from materiality/mass, energy, permeability, reactivity, stability, and open-boundary topology. `GG` rewrite requests whose encoded action cost exceeds this potential are rejected before reaching the hypergraph writer.
 
 ### Flower Context
