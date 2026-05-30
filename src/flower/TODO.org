@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Stabilized face and edge render depth ordering
+    Files changed: src/components/FlowerRenderer.vue
+    Docs updated: src/components/NEOLIT.md
+    Notes: Transparent mesh and edge line objects were still subject to camera-dependent Three.js transparent-object sorting. Faces now render before edges, write depth, and use a small polygon offset; edge lines render after faces with depth testing still enabled and depth writes disabled. This keeps visible surface edges from falling behind co-planar faces without turning all edges into a screen overlay through the mesh.
+    Status: WAITING
+
     [2026-05-30] Removed alpha floor and separated edge structural color
     Files changed: src/flower/cell.js
     Docs updated: src/flower/NEOLIT.md
