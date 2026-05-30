@@ -8,6 +8,7 @@ import { Flower } from '../src/flower/flower.js';
 import { Gene, Genotype } from '../src/flower/genotype.js';
 import { GeneVM } from '../src/flower/genevm.js';
 import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
+import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
   const seen = new Set();
@@ -135,6 +136,25 @@ function descriptorFromBytes(bytes) {
   const stats = constrainEdgeLengths(nodes, [{ source: 10, target: 30 }], { maxLength: 18, iterations: 2 });
   assert.ok(stats.adjusted > 0, 'edge constraint should adjust overstretched links');
   assert.ok(stats.maxAfter <= 18 + 1e-9, 'edge constraint should cap relaxed edge length');
+
+  const compressedNodes = [
+    { id: 10, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 30, x: 1, y: 0, z: 0, vx: -4, vy: 0, vz: 0, mass: 1 },
+  ];
+  const compressedStats = constrainEdgeLengths(compressedNodes, [{ source: 10, target: 30 }], {
+    minLength: PHYSICS_CONFIG.minRelaxedEdgeLength,
+    maxLength: PHYSICS_CONFIG.maxRelaxedEdgeLength,
+    iterations: 2,
+  });
+  assert.ok(compressedStats.adjusted > 0, 'edge constraint should adjust compressed links');
+  assert.ok(
+    compressedStats.minAfter >= PHYSICS_CONFIG.minRelaxedEdgeLength - 1e-9,
+    'edge constraint should enforce relaxed minimum length',
+  );
+  assert.ok(
+    compressedStats.maxAfter <= PHYSICS_CONFIG.maxRelaxedEdgeLength + 1e-9,
+    'edge constraint should enforce relaxed maximum length',
+  );
 
   const indexedNodes = [
     { id: 10, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },

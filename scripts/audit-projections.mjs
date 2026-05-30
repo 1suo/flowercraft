@@ -3,6 +3,7 @@ import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
 import { Gene, Genotype } from '../src/flower/genotype.js';
 import { GeneVM } from '../src/flower/genevm.js';
 import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
+import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
 
 const DESCRIPTOR_LABELS = [
   'stiffness',
@@ -636,8 +637,12 @@ function buildRandomChemical(index) {
   return ChemicalRegistry.register(chemical);
 }
 
-function syntheticProjectionCapAudit({ linkDistance = 10, capMultiplier = 1.8 }) {
-  const cap = linkDistance * capMultiplier;
+function syntheticProjectionCapAudit({
+  linkDistance = PHYSICS_CONFIG.linkDistance,
+  minLength = PHYSICS_CONFIG.minRelaxedEdgeLength,
+  maxLength = PHYSICS_CONFIG.maxRelaxedEdgeLength,
+  tolerance = PHYSICS_CONFIG.edgeConstraintTolerance,
+} = {}) {
   const graphData = {
     nodes: [
       { id: 0, x: 0, y: 0, z: 0 },
@@ -659,11 +664,11 @@ function syntheticProjectionCapAudit({ linkDistance = 10, capMultiplier = 1.8 })
     return Math.hypot((a.x || 0) - (b.x || 0), (a.y || 0) - (b.y || 0), (a.z || 0) - (b.z || 0));
   });
   const segmentLengths = lengths.flatMap((length) => {
-    const segments = Math.max(1, Math.ceil(length / cap));
+    const segments = Math.max(1, Math.ceil(length / maxLength));
     return Array.from({ length: segments }, () => length / segments);
   });
   const relaxedNodes = graphData.nodes.map((node) => ({ ...node }));
-  const relaxation = constrainEdgeLengths(relaxedNodes, graphData.links, { maxLength: cap, iterations: 2 });
+  const relaxation = constrainEdgeLengths(relaxedNodes, graphData.links, { minLength, maxLength });
   const relaxedNodesById = new Map(relaxedNodes.map((node) => [node.id, node]));
   const relaxedLengths = graphData.links.map((link) => {
     const a = relaxedNodesById.get(link.source);
@@ -671,15 +676,18 @@ function syntheticProjectionCapAudit({ linkDistance = 10, capMultiplier = 1.8 })
     return Math.hypot((a.x || 0) - (b.x || 0), (a.y || 0) - (b.y || 0), (a.z || 0) - (b.z || 0));
   });
   return {
-    cap,
+    minLength,
+    maxLength,
     edgeLengths: summarize(lengths, 2),
-    overCap: lengths.filter((length) => length > cap).length,
-    displaySegmentsNeeded: lengths.reduce((sum, length) => sum + Math.max(1, Math.ceil(length / cap)), 0),
+    outsideBand: lengths.filter((length) => length < minLength || length > maxLength).length,
+    displaySegmentsNeeded: lengths.reduce((sum, length) => sum + Math.max(1, Math.ceil(length / maxLength)), 0),
     maxDisplaySegmentLength: summarize(segmentLengths, 2)?.max || 0,
     relaxation,
     relaxedEdgeLengths: summarize(relaxedLengths, 2),
-    capSatisfied: segmentLengths.every((length) => length <= cap),
-    relaxationCapSatisfied: relaxedLengths.every((length) => length <= cap + 1e-6),
+    capSatisfied: segmentLengths.every((length) => length <= maxLength),
+    relaxationBandSatisfied: relaxedLengths.every(
+      (length) => length >= minLength - tolerance && length <= maxLength + tolerance,
+    ),
   };
 }
 
@@ -813,15 +821,15 @@ function buildFindings(report) {
     findings.push({
       area: 'renderer-projection',
       signal: 'visible edge cap would alter displayed graph segments',
-      detail: `${report.syntheticProjectionCapAudit.overCap} synthetic edge exceeds cap; ${report.syntheticProjectionCapAudit.displaySegmentsNeeded} display segments would be needed`,
+      detail: `${report.syntheticProjectionCapAudit.outsideBand} synthetic edge is outside band; ${report.syntheticProjectionCapAudit.displaySegmentsNeeded} display segments would be needed`,
     });
   }
 
-  if (!report.syntheticProjectionCapAudit.relaxationCapSatisfied) {
+  if (!report.syntheticProjectionCapAudit.relaxationBandSatisfied) {
     findings.push({
       area: 'physics-projection',
-      signal: 'relaxed edge cap failed',
-      detail: `max relaxed synthetic edge is ${report.syntheticProjectionCapAudit.relaxedEdgeLengths.max}`,
+      signal: 'relaxed edge band failed',
+      detail: `relaxed synthetic edge range is ${report.syntheticProjectionCapAudit.relaxedEdgeLengths.min}-${report.syntheticProjectionCapAudit.relaxedEdgeLengths.max}`,
     });
   }
 
@@ -845,7 +853,7 @@ async function main() {
     chemicalSample,
     geneSample,
     scenarios,
-    syntheticProjectionCapAudit: syntheticProjectionCapAudit({ linkDistance: 10, capMultiplier: 1.8 }),
+    syntheticProjectionCapAudit: syntheticProjectionCapAudit(),
   };
   report.findings = buildFindings(report);
 

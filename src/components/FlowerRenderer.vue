@@ -27,6 +27,7 @@ import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
 import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
 import { PHYSICS_CONFIG } from "../flower/physicsConfig.js";
+import { constrainEdgeLengths } from "../flower/edgeConstraints.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
 import { useChemicalStore } from "../store/chemicalStore.js";
 import { useFlowerStore } from "../store/flowerStore.js";
@@ -34,7 +35,7 @@ import { useUiStore } from "../store/uiStore";
 import LabPanel from "./lab/LabPanel.vue";
 
 const USE_GPU = true;
-const RENDER_EDGE_CAP = PHYSICS_CONFIG.linkDistance * 1.8;
+const RENDER_EDGE_CAP = PHYSICS_CONFIG.maxRelaxedEdgeLength;
 
 let physicsGPU = null;
 let gpuDevice = null;
@@ -386,6 +387,7 @@ function buildWorkerLinks(links) {
 
 function updateGraphFromWorker(newGraphData) {
   applyGraphContinuity(newGraphData);
+  constrainEdgeLengths(newGraphData.nodes, buildWorkerLinks(newGraphData.links));
   
   graphData.value = newGraphData;
   updateMesh();

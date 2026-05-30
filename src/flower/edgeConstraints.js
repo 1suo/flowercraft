@@ -19,25 +19,56 @@ function nodeMobility(node) {
   return 1 / Math.sqrt(Math.max(1, finiteOr(node.mass, 1)));
 }
 
+function edgeLengthRange(nodes, links, indexById, numericEndpoints) {
+  let min = Infinity;
+  let max = 0;
+  for (const link of links) {
+    const sourceIndex = endpointIndex(link.source, indexById, numericEndpoints);
+    const targetIndex = endpointIndex(link.target, indexById, numericEndpoints);
+    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) continue;
+    const source = nodes[sourceIndex];
+    const target = nodes[targetIndex];
+    if (!source || !target) continue;
+    const length = Math.hypot(
+      finiteOr(target.x) - finiteOr(source.x),
+      finiteOr(target.y) - finiteOr(source.y),
+      finiteOr(target.z) - finiteOr(source.z),
+    );
+    min = Math.min(min, length);
+    max = Math.max(max, length);
+  }
+  return {
+    min: Number.isFinite(min) ? min : 0,
+    max,
+  };
+}
+
 export function constrainEdgeLengths(
   nodes,
   links,
   {
     maxLength = PHYSICS_CONFIG.maxRelaxedEdgeLength,
+    minLength = PHYSICS_CONFIG.minRelaxedEdgeLength,
     iterations = PHYSICS_CONFIG.edgeConstraintIterations,
+    tolerance = PHYSICS_CONFIG.edgeConstraintTolerance,
     velocityDamping = PHYSICS_CONFIG.edgeConstraintVelocityDamping,
     numericEndpoints = 'id',
   } = {},
 ) {
   if (!Array.isArray(nodes) || !Array.isArray(links) || !Number.isFinite(maxLength) || maxLength <= 0) {
-    return { adjusted: 0, maxBefore: 0, maxAfter: 0 };
+    return { adjusted: 0, minBefore: 0, maxBefore: 0, minAfter: 0, maxAfter: 0 };
   }
+  const minCandidate = Number.isFinite(minLength) && minLength > 0 ? minLength : 0;
+  const lower = Math.min(minCandidate, maxLength);
+  const upper = Math.max(minCandidate, maxLength);
+  const margin = Number.isFinite(tolerance) && tolerance > 0 ? tolerance : 0;
 
   const indexById = new Map(nodes.map((node, index) => [node.id ?? index, index]));
+  const before = edgeLengthRange(nodes, links, indexById, numericEndpoints);
   let adjusted = 0;
-  let maxBefore = 0;
 
   for (let pass = 0; pass < Math.max(1, iterations); pass++) {
+    let passAdjusted = 0;
     for (const link of links) {
       const sourceIndex = endpointIndex(link.source, indexById, numericEndpoints);
       const targetIndex = endpointIndex(link.target, indexById, numericEndpoints);
@@ -51,21 +82,21 @@ export function constrainEdgeLengths(
       const dy = finiteOr(target.y) - finiteOr(source.y);
       const dz = finiteOr(target.z) - finiteOr(source.z);
       const length = Math.hypot(dx, dy, dz);
-      maxBefore = Math.max(maxBefore, length);
-      if (length <= maxLength || length < 1e-6) continue;
+      if (length < 1e-6 || (length >= lower - margin && length <= upper + margin)) continue;
 
       const sourceMobility = nodeMobility(source);
       const targetMobility = nodeMobility(target);
       const totalMobility = sourceMobility + targetMobility;
       if (totalMobility <= 0) continue;
 
-      const excessRatio = (length - maxLength) / length;
-      const sx = dx * excessRatio * (sourceMobility / totalMobility);
-      const sy = dy * excessRatio * (sourceMobility / totalMobility);
-      const sz = dz * excessRatio * (sourceMobility / totalMobility);
-      const tx = dx * excessRatio * (targetMobility / totalMobility);
-      const ty = dy * excessRatio * (targetMobility / totalMobility);
-      const tz = dz * excessRatio * (targetMobility / totalMobility);
+      const targetLength = length > upper ? upper : lower;
+      const correctionRatio = (length - targetLength) / length;
+      const sx = dx * correctionRatio * (sourceMobility / totalMobility);
+      const sy = dy * correctionRatio * (sourceMobility / totalMobility);
+      const sz = dz * correctionRatio * (sourceMobility / totalMobility);
+      const tx = dx * correctionRatio * (targetMobility / totalMobility);
+      const ty = dy * correctionRatio * (targetMobility / totalMobility);
+      const tz = dz * correctionRatio * (targetMobility / totalMobility);
 
       if (sourceMobility > 0) {
         source.x = finiteOr(source.x) + sx;
@@ -85,7 +116,10 @@ export function constrainEdgeLengths(
         (finiteOr(target.vx) - finiteOr(source.vx)) * nx +
         (finiteOr(target.vy) - finiteOr(source.vy)) * ny +
         (finiteOr(target.vz) - finiteOr(source.vz)) * nz;
-      if (relativeVelocity > 0 && velocityDamping > 0) {
+      if (
+        velocityDamping > 0 &&
+        ((correctionRatio > 0 && relativeVelocity > 0) || (correctionRatio < 0 && relativeVelocity < 0))
+      ) {
         const damp = relativeVelocity * velocityDamping;
         if (sourceMobility > 0) {
           const share = sourceMobility / totalMobility;
@@ -101,24 +135,19 @@ export function constrainEdgeLengths(
         }
       }
 
-      adjusted++;
+      passAdjusted++;
     }
+    adjusted += passAdjusted;
+    if (passAdjusted === 0) break;
   }
 
-  let maxAfter = 0;
-  for (const link of links) {
-    const sourceIndex = endpointIndex(link.source, indexById, numericEndpoints);
-    const targetIndex = endpointIndex(link.target, indexById, numericEndpoints);
-    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) continue;
-    const source = nodes[sourceIndex];
-    const target = nodes[targetIndex];
-    if (!source || !target) continue;
-    maxAfter = Math.max(maxAfter, Math.hypot(
-      finiteOr(target.x) - finiteOr(source.x),
-      finiteOr(target.y) - finiteOr(source.y),
-      finiteOr(target.z) - finiteOr(source.z),
-    ));
-  }
+  const after = edgeLengthRange(nodes, links, indexById, numericEndpoints);
 
-  return { adjusted, maxBefore, maxAfter };
+  return {
+    adjusted,
+    minBefore: before.min,
+    maxBefore: before.max,
+    minAfter: after.min,
+    maxAfter: after.max,
+  };
 }
