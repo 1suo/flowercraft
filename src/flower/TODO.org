@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Removed alpha floor and separated edge structural color
+    Files changed: src/flower/cell.js
+    Docs updated: src/flower/NEOLIT.md
+    Notes: Changed cell alpha to a Beer-Lambert-style optical density projection with no additive floor: zero optical material can render at alpha 0, while actual/descriptor mass, chemical saturation, maturity, stiffness, and stability push cells asymptotically toward full opacity. Porosity increases optical path transparency without preventing dense cells from becoming opaque. Edge color is again a distinct structural map rather than the face metabolic hue with a small lift.
+    Status: WAITING
+
     [2026-05-30] Made transparency rare and restored natural edge depth
     Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue, scripts/audit-projections.mjs
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md
