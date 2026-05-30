@@ -179,21 +179,30 @@ export class Cell {
     const permeability = normalizeByte(this.getDescriptorByte(5), 115, 175);
     const stability = normalizeByte(this.getDescriptorByte(6), 165, 210);
     const opticalMass = Math.max(this.metrics.mass || 0, this.getDescriptorByte(7));
-    const opticalDensity = clamp01(1 - Math.exp(-opticalMass / 18));
+    const chemicalSaturation = clamp01(this.chemicalContext.size / MAX_CHEMICALS_BASE);
+    const maturity = clamp01(1 - Math.exp(-(this.metrics.age || 0) / 10));
     const transport = clamp01(permeability * 0.65 + fluidity * 0.35);
     const activity = clamp01(reactivity * 0.84 + energy * 0.16);
     const field = clamp01(signal * 0.86 + energy * 0.14);
+    const porosity = clamp01(transport * 0.62 + fluidity * 0.18 + permeability * 0.20);
 
     const metabolic = [
       colorChannel(activity),
       colorChannel(field),
       colorChannel(transport),
     ];
+    const opticalDensity = clamp01(1 - Math.exp(-opticalMass / 18));
     const structure = clamp01(stiffness * 0.42 + stability * 0.36 + opticalDensity * 0.22);
-    const structural = metabolic.map((channel) => clamp01(channel * (0.82 + structure * 0.12) + structure * 0.06));
-    const porosity = clamp01(transport * 0.62 + fluidity * 0.18 + permeability * 0.20);
-    const opticalThinness = clamp01((1 - opticalDensity) * 0.74 + porosity * 0.22 - structure * 0.20);
-    const alpha = clamp01(0.78 + opticalDensity * 0.20 + structure * 0.08 - opticalThinness * 0.24);
+    const structural = [
+      colorChannel(structure * 0.82 + stiffness * 0.18),
+      colorChannel(stability * 0.48 + signal * 0.24 + opticalDensity * 0.18 + energy * 0.10),
+      colorChannel(porosity * (1 - structure * 0.32) + fluidity * 0.12),
+    ];
+    const materialOpacity = 0.72 + stiffness * 0.32 + stability * 0.28 + energy * 0.12 + chemicalSaturation * 0.18;
+    const maturityFactor = 0.42 + maturity * 0.58;
+    const poreScale = 1 + porosity * 1.15;
+    const opticalDepth = (opticalMass / 5) * materialOpacity * maturityFactor / poreScale;
+    const alpha = clamp01(1 - Math.exp(-opticalDepth));
 
     return { metabolic, structural, stability: this.getDescriptorByte(6) / 255, alpha };
   }
