@@ -14,10 +14,11 @@ The Lab module is the central hub of the application where the user interacts wi
   - The top lab overlay uses a fixed-height no-wrap grid so grow/loading text and mode changes do not resize or push controls onto a second line.
   - The shared grow step count is executed as streamed one-step updates by the bio worker; auto-grow and manual multi-step grow are not collapsed into a single final renderer update.
   - Physics readouts and re-relax controls live in the global top status line, not in the lab stats panel.
-  - Chemical context mode is controlled through Auto / Endless / Manual settings and sent to the simulation worker.
+  - Chemical drawer injection is environment-only; the root consumes from the environment through simulation absorption instead of a UI target switch.
+  - Chemical context mode exposes Auto / Endless settings; stale Manual state is normalized back to Auto when the drawer mounts.
   - Default generated environment source amount and molecule count are adjustable from the chemistry drawer.
   - The normal chemistry drawer has Context / Genotype tabs; Genotype controls set gene count and gene size for the next random/new lineage with both slider and numeric entry.
-  - In draft mutation mode, the drawer switches from chemistry controls to mutation controls and draft parameters: gene/opcode rates, flattened genotype range, changed DNA counts, preview steps, generation transition, and short DNA id.
+  - In draft mutation mode, the drawer switches from chemistry controls to mutation controls and draft parameters: gene/opcode rates, flattened genotype range sliders, changed DNA counts, preview steps, generation transition, and short DNA id. The folded mutation header keeps a compact gene-rate slider available.
   - Random chemistry injection is capped at 250 and saved context multiplier is capped at 10.
   - Saved library molecules are injected through serialized molecule graph data, not notation-only reconstruction.
 
@@ -30,9 +31,9 @@ The Lab module is the central hub of the application where the user interacts wi
 ### 4. Evolution & Control
 - **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer. During draft comparison it keeps committed parent and draft renderers mounted in parallel so both meshes can pre-grow/pre-relax and flip instantly by opacity.
 - **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with touch-sized generation restore controls.
-- **`ActionButtons.vue`:** Contextual actions for the user.
-  - Normal state: Mutate, Mint, DNA, Random.
-  - Draft state: Keep, Compare (hold), Again, Discard.
+- **`ActionButtons.vue`:** Contextual icon-only action overlay for the renderer.
+  - Normal state places Mint/DNA in the top corners and Mutate/Random in the bottom corners.
+  - Draft state places Preview-parent (hold)/Discard in the top corners and Mutate-again/Keep in the bottom corners.
   - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, supports hold-to-compare against the pre-relaxed committed parent, and lineage flower worker initialization auto-grows to the configured step count.
   - Random lineage reset is immediate, and mint/reset/mutation feedback uses the global status line.
 - **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a Step-by-Step VM execution tracer.

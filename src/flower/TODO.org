@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Reworked lab action overlay and drawer controls
+    Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue, src/components/lab/LabPanel.vue, src/components/FlowerRenderer.vue
+    Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced the bottom text action bar with large icon-only corner actions over the renderer: default mode uses Mint/DNA on top and Mutate/Random on bottom, while draft mode uses Preview-parent/Discard on top and Mutate-again/Keep on bottom. The lab drawer no longer exposes an env/root target switch or Manual context mode; chemistry actions route to the environment and stale Manual state normalizes to Auto. Mutation drawer range controls now include sliders, and folded draft mode exposes a compact gene mutation-rate slider in the drawer header.
+    Status: WAITING
+
     [2026-05-30] Tightened mesh edge length band during growth
     Files changed: src/flower/edgeConstraints.js, src/flower/physicsConfig.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/audit-projections.mjs
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md
