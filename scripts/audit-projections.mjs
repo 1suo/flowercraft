@@ -1,0 +1,704 @@
+import { Flower } from '../src/flower/flower.js';
+import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
+import { Gene, Genotype } from '../src/flower/genotype.js';
+import { GeneVM } from '../src/flower/genevm.js';
+
+const DESCRIPTOR_LABELS = [
+  'stiffness',
+  'fluidity',
+  'reactivity',
+  'energy',
+  'signal',
+  'permeability',
+  'stability',
+  'mass',
+];
+
+const GA_ACTIONS = ['bond', 'break', 'synthesize', 'react'];
+
+function seededRandom(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 0x100000000;
+  };
+}
+
+async function withSeed(seed, fn) {
+  const originalRandom = Math.random;
+  Math.random = seededRandom(seed);
+  ChemicalRegistry.clear();
+  try {
+    return await fn();
+  } finally {
+    Math.random = originalRandom;
+  }
+}
+
+function inc(map, key, amount = 1) {
+  map.set(key, (map.get(key) || 0) + amount);
+}
+
+function topEntries(map, limit = 12) {
+  return Object.fromEntries(
+    [...map.entries()]
+      .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
+      .slice(0, limit),
+  );
+}
+
+function sortedCounts(map) {
+  return Object.fromEntries([...map.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+}
+
+function quantile(values, q) {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * q)))];
+}
+
+function summarize(values, digits = 3) {
+  if (values.length === 0) return null;
+  const avg = values.reduce((sum, value) => sum + value, 0) / values.length;
+  const round = (value) => +value.toFixed(digits);
+  return {
+    min: round(quantile(values, 0)),
+    p10: round(quantile(values, 0.1)),
+    p50: round(quantile(values, 0.5)),
+    p90: round(quantile(values, 0.9)),
+    max: round(quantile(values, 1)),
+    avg: round(avg),
+  };
+}
+
+function pct(part, total, digits = 1) {
+  if (!total) return 0;
+  return +((part / total) * 100).toFixed(digits);
+}
+
+function descriptorBytes(cell) {
+  return DESCRIPTOR_LABELS.map((_, index) => cell.getDescriptorByte(index));
+}
+
+function descriptorSummary(cells) {
+  const byLabel = {};
+  for (let i = 0; i < DESCRIPTOR_LABELS.length; i++) {
+    byLabel[DESCRIPTOR_LABELS[i]] = summarize(cells.map((cell) => cell.getDescriptorByte(i)), 1);
+  }
+  return byLabel;
+}
+
+function colorSummary(cells) {
+  const channels = {
+    metabolicR: [],
+    metabolicG: [],
+    metabolicB: [],
+    structuralR: [],
+    structuralG: [],
+    structuralB: [],
+    stability: [],
+    alpha: [],
+  };
+
+  for (const cell of cells) {
+    const color = cell.getColor();
+    channels.metabolicR.push(color.metabolic[0]);
+    channels.metabolicG.push(color.metabolic[1]);
+    channels.metabolicB.push(color.metabolic[2]);
+    channels.structuralR.push(color.structural[0]);
+    channels.structuralG.push(color.structural[1]);
+    channels.structuralB.push(color.structural[2]);
+    channels.stability.push(color.stability);
+    channels.alpha.push(color.alpha);
+  }
+
+  return Object.fromEntries(Object.entries(channels).map(([key, values]) => [key, summarize(values)]));
+}
+
+function edgeArray(edge) {
+  return Array.isArray(edge) ? edge : Array.from(edge);
+}
+
+function edgeKey(edge) {
+  return edgeArray(edge).slice().sort((a, b) => a - b).join('-');
+}
+
+function graphStats(graph) {
+  const arity = new Map();
+  const pairCounts = new Map();
+
+  for (const edge of graph.edges) {
+    const arr = edgeArray(edge);
+    inc(arity, arr.length);
+    for (let i = 0; i < arr.length; i++) {
+      for (let j = i + 1; j < arr.length; j++) {
+        const a = Math.min(arr[i], arr[j]);
+        const b = Math.max(arr[i], arr[j]);
+        inc(pairCounts, `${a}-${b}`);
+      }
+    }
+  }
+
+  let openPairs = 0;
+  let closedPairs = 0;
+  let overboundPairs = 0;
+  for (const count of pairCounts.values()) {
+    if (count === 1) openPairs++;
+    else if (count === 2) closedPairs++;
+    else if (count > 2) overboundPairs++;
+  }
+
+  return {
+    vertices: graph.getAllVertices().length,
+    hyperedges: graph.edges.size,
+    arity: sortedCounts(arity),
+    openPairs,
+    closedPairs,
+    overboundPairs,
+  };
+}
+
+function tissueSignature(graph, vertex) {
+  const info = graph.getVertexInfo(vertex);
+  const pairMultiplicities = [...info.edgeTypes.values()];
+  const incidentArities = [];
+
+  for (const edge of graph.edges) {
+    const arr = edgeArray(edge);
+    if (arr.includes(vertex)) incidentArities.push(arr.length);
+  }
+
+  const arityCounts = new Map();
+  for (const arity of incidentArities) inc(arityCounts, arity);
+  const dominantArity = [...arityCounts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] || 0;
+
+  const open = pairMultiplicities.filter((count) => count === 1).length;
+  const closed = pairMultiplicities.filter((count) => count === 2).length;
+  const overbound = pairMultiplicities.filter((count) => count > 2).length;
+  const boundaryImbalance = Math.max(0, open - closed);
+
+  return {
+    neighbors: info.neighbors.size,
+    open,
+    closed,
+    overbound,
+    incidentHyperedges: incidentArities.length,
+    dominantArity,
+    boundaryImbalance,
+  };
+}
+
+function tissueSignatureKey(signature) {
+  return [
+    `n${signature.neighbors}`,
+    `o${signature.open}`,
+    `c${signature.closed}`,
+    `x${signature.overbound}`,
+    `h${signature.incidentHyperedges}`,
+    `a${signature.dominantArity}`,
+    `b${signature.boundaryImbalance}`,
+  ].join('/');
+}
+
+function collectTissueSignatures(graph) {
+  const signatures = new Map();
+  for (const vertex of graph.getAllVertices()) {
+    inc(signatures, tissueSignatureKey(tissueSignature(graph, vertex)));
+  }
+  return signatures;
+}
+
+function classifyRewrite(result, before, after) {
+  const added = result?.added?.length || 0;
+  const removed = result?.removed?.length || 0;
+  const dV = after.vertices - before.vertices;
+  const dH = after.hyperedges - before.hyperedges;
+  const dOpen = after.openPairs - before.openPairs;
+
+  if (added === 0 && removed === 0 && dV === 0 && dH === 0 && dOpen === 0) return 'no-op';
+  if (removed > 0 && dV < 0) return 'remove/prune';
+  if (removed > 0) return 'merge/remove';
+  if (added >= 2 && dH <= 1) return 'add-branch';
+  if (added > 0 && dH > added) return 'connect-open';
+  if (added > 0 && dH > 0) return 'add-growth';
+  if (dH > 0) return 'stitch/subdivide';
+  return 'changed';
+}
+
+function installAuditInstrumentation(audit) {
+  const originals = {
+    run: GeneVM.prototype.run,
+    executeOpcode: GeneVM.prototype.executeOpcode,
+    modifyGraph: Flower.prototype.modifyGraph,
+  };
+
+  GeneVM.prototype.run = function auditedRun(gene) {
+    const geneCount = this.cell?.genotype?.genes?.length || 0;
+    const geneIndex = geneCount > 0
+      ? this.cell.activeGeneIndex % geneCount
+      : this.cell?.activeGeneIndex || 0;
+    const previousRun = audit.expression.currentRun;
+
+    inc(audit.expression.geneRuns, geneIndex);
+    audit.expression.staticOpcodesPerRun.push(Math.floor((gene?.sequence?.length || 0) / 2));
+    audit.expression.currentRun = { opcodes: 0, effects: 0 };
+
+    try {
+      return originals.run.apply(this, [gene]);
+    } finally {
+      audit.expression.instructionsPerRun.push(audit.expression.currentRun.opcodes);
+      audit.expression.effectsPerRun.push(audit.expression.currentRun.effects);
+      audit.expression.currentRun = previousRun;
+    }
+  };
+
+  GeneVM.prototype.executeOpcode = function auditedExecuteOpcode(opcode) {
+    inc(audit.vm.opcodes, opcode);
+    if (audit.expression.currentRun) {
+      audit.expression.currentRun.opcodes++;
+      if (opcode === 'GA' || opcode === 'GG') {
+        audit.expression.currentRun.effects++;
+      }
+    }
+
+    if (opcode === 'GC') {
+      const index = Math.floor(Math.abs(this.reg.X)) % 8;
+      const value = this.cell.getDescriptorByte(index);
+      inc(audit.vm.gcReads, DESCRIPTOR_LABELS[index]);
+      audit.vm.gcValues.push(value);
+    } else if (opcode === 'GA') {
+      const actionIdx = Math.floor(Math.abs(this.reg.X)) % 4;
+      inc(audit.vm.gaActions, GA_ACTIONS[actionIdx]);
+    } else if (opcode === 'GG') {
+      inc(audit.vm.ggMatches, this.getMatch());
+      inc(audit.vm.ggActions, this.getAction());
+    }
+
+    return originals.executeOpcode.apply(this, [opcode]);
+  };
+
+  Flower.prototype.modifyGraph = function auditedModifyGraph(data) {
+    if (data?.type !== 'applyProceduralRule') {
+      return originals.modifyGraph.apply(this, [data]);
+    }
+
+    const before = graphStats(this.graph);
+    const local = tissueSignature(this.graph, data.args.id);
+    inc(audit.hypergraph.requestedLocalSignatures, tissueSignatureKey(local));
+
+    const result = originals.modifyGraph.apply(this, [data]);
+    const after = graphStats(this.graph);
+    const rewriteClass = classifyRewrite(result, before, after);
+
+    inc(audit.hypergraph.rewriteClasses, rewriteClass);
+    if ((result?.added?.length || 0) > 0 || (result?.removed?.length || 0) > 0 || before.hyperedges !== after.hyperedges) {
+      inc(audit.hypergraph.accepted, `${data.args.match}/${data.args.action}`);
+    } else {
+      inc(audit.hypergraph.rejected, `${data.args.match}/${data.args.action}`);
+    }
+
+    audit.hypergraph.deltas.push({
+      dVertices: after.vertices - before.vertices,
+      dHyperedges: after.hyperedges - before.hyperedges,
+      dOpenPairs: after.openPairs - before.openPairs,
+      dClosedPairs: after.closedPairs - before.closedPairs,
+      dOverboundPairs: after.overboundPairs - before.overboundPairs,
+    });
+
+    return result;
+  };
+
+  return () => {
+    GeneVM.prototype.run = originals.run;
+    GeneVM.prototype.executeOpcode = originals.executeOpcode;
+    Flower.prototype.modifyGraph = originals.modifyGraph;
+  };
+}
+
+function createAuditBucket() {
+  return {
+    vm: {
+      opcodes: new Map(),
+      gcReads: new Map(),
+      gcValues: [],
+      gaActions: new Map(),
+      ggMatches: new Map(),
+      ggActions: new Map(),
+    },
+    expression: {
+      geneRuns: new Map(),
+      staticOpcodesPerRun: [],
+      instructionsPerRun: [],
+      effectsPerRun: [],
+      currentRun: null,
+    },
+    hypergraph: {
+      requestedLocalSignatures: new Map(),
+      rewriteClasses: new Map(),
+      accepted: new Map(),
+      rejected: new Map(),
+      deltas: [],
+    },
+  };
+}
+
+function activeGeneSummary(flower) {
+  const activeGenes = new Map();
+  for (const cell of flower.cells) {
+    inc(activeGenes, cell.activeGeneIndex);
+  }
+
+  const geneIndices = flower.cells.map((cell) => cell.activeGeneIndex);
+  const geneCount = flower.genotype?.genes?.length || 0;
+  const uniqueActive = activeGenes.size;
+
+  return {
+    geneCount,
+    uniqueActive,
+    activeCoveragePct: pct(uniqueActive, geneCount),
+    min: geneIndices.length ? Math.min(...geneIndices) : 0,
+    max: geneIndices.length ? Math.max(...geneIndices) : 0,
+    histogram: topEntries(activeGenes, 16),
+  };
+}
+
+function buildOrganicFlower() {
+  return new Flower(new Genotype(), {
+    contextMode: 'autoinject',
+    contextFluxRate: 0.08,
+    defaultContextAmount: 2000,
+    defaultContextCount: 12,
+  });
+}
+
+async function runFlowerScenario({ name, seed, warmupSteps, auditSteps }) {
+  return withSeed(seed, async () => {
+    const audit = createAuditBucket();
+    const restore = installAuditInstrumentation(audit);
+    const flower = buildOrganicFlower();
+
+    try {
+      for (let i = 0; i < warmupSteps; i++) {
+        await flower.grow();
+        if (flower.cells.length > 5000) break;
+      }
+      for (let i = 0; i < auditSteps; i++) {
+        await flower.grow();
+        if (flower.cells.length > 5000) break;
+      }
+    } finally {
+      restore();
+    }
+
+    const graphData = flower.getGraphData();
+    const tissueSignatures = collectTissueSignatures(flower.graph);
+
+    return {
+      name,
+      seed,
+      age: flower.age,
+      cells: flower.cells.length,
+      descriptors: descriptorSummary(flower.cells),
+      descriptorCollapse: collapseStats(flower.cells),
+      colors: colorSummary(flower.cells),
+      graph: graphStats(flower.graph),
+      projection: {
+        nodes: graphData.nodes.length,
+        links: graphData.links.length,
+        triangles: graphData.indices.length / 3,
+      },
+      tissueSignatures: topEntries(tissueSignatures, 16),
+      vm: {
+        opcodes: topEntries(audit.vm.opcodes, 16),
+        gcReads: sortedCounts(audit.vm.gcReads),
+        gcValues: summarize(audit.vm.gcValues, 1),
+        gaActions: sortedCounts(audit.vm.gaActions),
+        ggMatches: topEntries(audit.vm.ggMatches, 16),
+        ggActions: topEntries(audit.vm.ggActions, 16),
+      },
+      expression: {
+        expressionProgressPct: +flower.getExpressionProgress().toFixed(1),
+        activeGenes: activeGeneSummary(flower),
+        executedGeneRuns: topEntries(audit.expression.geneRuns, 16),
+        staticOpcodesPerRun: summarize(audit.expression.staticOpcodesPerRun, 1),
+        instructionsPerRun: summarize(audit.expression.instructionsPerRun, 1),
+        effectsPerRun: summarize(audit.expression.effectsPerRun, 1),
+        effectlessRunPct: pct(
+          audit.expression.effectsPerRun.filter((count) => count === 0).length,
+          audit.expression.effectsPerRun.length,
+        ),
+      },
+      hypergraph: {
+        requestedLocalSignatures: topEntries(audit.hypergraph.requestedLocalSignatures, 16),
+        rewriteClasses: sortedCounts(audit.hypergraph.rewriteClasses),
+        accepted: topEntries(audit.hypergraph.accepted, 12),
+        rejected: topEntries(audit.hypergraph.rejected, 12),
+        deltas: summarizeDeltas(audit.hypergraph.deltas),
+      },
+    };
+  });
+}
+
+function collapseStats(cells) {
+  const denominator = Math.max(1, cells.length);
+  return Object.fromEntries(
+    DESCRIPTOR_LABELS.map((label, index) => {
+      const active = cells.filter((cell) => cell.getDescriptorByte(index) / 255 > 0.1).length;
+      const saturated = cells.filter((cell) => cell.getDescriptorByte(index) / 255 > 0.8).length;
+      return [label, {
+        activePct: +((active / denominator) * 100).toFixed(1),
+        saturatedPct: +((saturated / denominator) * 100).toFixed(1),
+      }];
+    }),
+  );
+}
+
+function summarizeDeltas(deltas) {
+  if (deltas.length === 0) return {};
+  const fields = ['dVertices', 'dHyperedges', 'dOpenPairs', 'dClosedPairs', 'dOverboundPairs'];
+  return Object.fromEntries(fields.map((field) => [field, summarize(deltas.map((delta) => delta[field]), 2)]));
+}
+
+function traceGeneratedGenes({ seed, count = 1000, descriptorProfile }) {
+  return withSeed(seed, async () => {
+    const opcodes = new Map();
+    const executedOpcodes = new Map();
+    const finalOpcodes = new Map();
+    const actionCounts = new Map();
+    const instructionsPerGene = [];
+    const matches = new Map();
+    const actions = new Map();
+    const gaActions = new Map();
+    const gcReads = new Map();
+    const gcValues = [];
+
+    for (let i = 0; i < count; i++) {
+      const gene = new Gene(34);
+      const ops = gene.sequence.match(/../g) || [];
+      for (const op of ops) inc(opcodes, op);
+      inc(finalOpcodes, ops[ops.length - 1] || 'none');
+
+      let effects = 0;
+      const fakeCell = {
+        id: 0,
+        getDescriptorByte(index) {
+          return descriptorProfile[index] || 0;
+        },
+        modifyGraph(payload) {
+          effects++;
+          inc(matches, payload.args.match);
+          inc(actions, payload.args.action);
+        },
+        executeChemistryAction(action) {
+          effects++;
+          inc(gaActions, action);
+        },
+      };
+
+      const vm = new GeneVM(fakeCell);
+      let executed = 0;
+      const originalExecute = vm.executeOpcode.bind(vm);
+      vm.executeOpcode = (opcode) => {
+        executed++;
+        inc(executedOpcodes, opcode);
+        if (opcode === 'GC') {
+          const index = Math.floor(Math.abs(vm.reg.X)) % 8;
+          inc(gcReads, DESCRIPTOR_LABELS[index]);
+          gcValues.push(fakeCell.getDescriptorByte(index));
+        }
+        return originalExecute(opcode);
+      };
+      vm.run(gene);
+      instructionsPerGene.push(executed);
+      inc(actionCounts, effects);
+    }
+
+    return {
+      seed,
+      sampledGenes: count,
+      opcodes: sortedCounts(opcodes),
+      executedOpcodes: sortedCounts(executedOpcodes),
+      finalOpcodes: sortedCounts(finalOpcodes),
+      instructionsPerGene: summarize(instructionsPerGene, 1),
+      effectsPerGene: sortedCounts(actionCounts),
+      effectlessPct: pct([...actionCounts.entries()].find(([effects]) => effects === 0)?.[1] || 0, count),
+      gcReads: sortedCounts(gcReads),
+      gcValues: summarize(gcValues, 1),
+      ggMatches: topEntries(matches, 16),
+      ggActions: topEntries(actions, 16),
+      gaActions: sortedCounts(gaActions),
+    };
+  });
+}
+
+function collectChemicalPropertySample({ seed, count = 1000 }) {
+  return withSeed(seed, async () => {
+    const props = {
+      reactivity: [],
+      stiffness: [],
+      polarity: [],
+      stability: [],
+      penetrability: [],
+      signalPotential: [],
+      energyDensity: [],
+    };
+    const archetypes = new Map();
+
+    for (let i = 0; i < count; i++) {
+      const chemical = buildRandomChemical(i);
+      const molecular = chemical.deriveMolecularProperties();
+      for (const key of Object.keys(props)) props[key].push(molecular[key] || 0);
+      inc(archetypes, molecular.archetype || 'unknown');
+    }
+
+    return {
+      seed,
+      sampledChemicals: count,
+      archetypes: sortedCounts(archetypes),
+      properties: Object.fromEntries(Object.entries(props).map(([key, values]) => [key, summarize(values)])),
+    };
+  });
+}
+
+function buildRandomChemical(index) {
+  const chemical = new Chemical(`audit_generated_${index}`);
+  chemical.generateRandom(2 + Math.floor(Math.random() * 8));
+  return ChemicalRegistry.register(chemical);
+}
+
+function syntheticProjectionCapAudit({ linkDistance = 10, capMultiplier = 1.8 }) {
+  const cap = linkDistance * capMultiplier;
+  const graphData = {
+    nodes: [
+      { id: 0, x: 0, y: 0, z: 0 },
+      { id: 1, x: linkDistance, y: 0, z: 0 },
+      { id: 2, x: linkDistance * 2.5, y: 0, z: 0 },
+      { id: 3, x: 0, y: linkDistance * 3, z: 0 },
+    ],
+    links: [
+      { source: 0, target: 1 },
+      { source: 1, target: 2 },
+      { source: 0, target: 3 },
+    ],
+    indices: [0, 1, 2],
+  };
+  const nodesById = new Map(graphData.nodes.map((node) => [node.id, node]));
+  const lengths = graphData.links.map((link) => {
+    const a = nodesById.get(link.source);
+    const b = nodesById.get(link.target);
+    return Math.hypot((a.x || 0) - (b.x || 0), (a.y || 0) - (b.y || 0), (a.z || 0) - (b.z || 0));
+  });
+  return {
+    cap,
+    edgeLengths: summarize(lengths, 2),
+    overCap: lengths.filter((length) => length > cap).length,
+    displaySegmentsNeeded: lengths.reduce((sum, length) => sum + Math.max(1, Math.ceil(length / cap)), 0),
+  };
+}
+
+function dominantShare(counts) {
+  const entries = Object.entries(counts || {});
+  const total = entries.reduce((sum, [, value]) => sum + value, 0);
+  if (total === 0) return null;
+  const [key, value] = entries.sort((a, b) => b[1] - a[1])[0];
+  return { key, value, pct: pct(value, total) };
+}
+
+function buildFindings(report) {
+  const findings = [];
+  const dominantArchetype = dominantShare(report.chemicalSample.archetypes);
+  if (dominantArchetype?.pct > 60) {
+    findings.push({
+      area: 'chemistry',
+      signal: 'generated context archetype skew',
+      detail: `${dominantArchetype.key} is ${dominantArchetype.pct}% of sampled generated molecules`,
+    });
+  }
+
+  const staticGc = dominantShare(report.geneSample.gcReads);
+  if (staticGc?.pct > 70) {
+    findings.push({
+      area: 'genotype-vm',
+      signal: 'descriptor sensing skew in generated gene execution',
+      detail: `GC reads ${staticGc.key} ${staticGc.pct}% of the time in generated-gene probes`,
+    });
+  }
+
+  for (const scenario of report.scenarios) {
+    const liveGc = dominantShare(scenario.vm.gcReads);
+    if (liveGc?.pct > 80) {
+      findings.push({
+        area: 'vm-cell',
+        scenario: scenario.name,
+        signal: 'live descriptor sensing collapse',
+        detail: `GC reads ${liveGc.key} ${liveGc.pct}% of the time during growth`,
+      });
+    }
+
+    const energy = scenario.descriptorCollapse.energy;
+    if (energy?.saturatedPct > 95) {
+      findings.push({
+        area: 'chemistry-cell',
+        scenario: scenario.name,
+        signal: 'energy descriptor saturation',
+        detail: `${energy.saturatedPct}% of cells have energy above 80% of byte range`,
+      });
+    }
+
+    const totalRewrites = Object.values(scenario.hypergraph.rewriteClasses).reduce((sum, value) => sum + value, 0);
+    const noOpPct = pct(scenario.hypergraph.rewriteClasses['no-op'] || 0, totalRewrites);
+    if (noOpPct > 80) {
+      findings.push({
+        area: 'vm-hypergraph',
+        scenario: scenario.name,
+        signal: 'rewrite request rejection/no-op dominance',
+        detail: `${noOpPct}% of procedural rewrite requests produce no topology delta`,
+      });
+    }
+
+    if (scenario.expression.expressionProgressPct < 15) {
+      findings.push({
+        area: 'genotype-expression',
+        scenario: scenario.name,
+        signal: 'low executed-gene coverage',
+        detail: `${scenario.expression.expressionProgressPct}% of genotype genes executed by age ${scenario.age}`,
+      });
+    }
+  }
+
+  if (report.syntheticProjectionCapAudit.overCap > 0) {
+    findings.push({
+      area: 'renderer-projection',
+      signal: 'visible edge cap would alter displayed graph segments',
+      detail: `${report.syntheticProjectionCapAudit.overCap} synthetic edge exceeds cap; ${report.syntheticProjectionCapAudit.displaySegmentsNeeded} display segments would be needed`,
+    });
+  }
+
+  return findings;
+}
+
+async function main() {
+  const chemicalSample = await collectChemicalPropertySample({ seed: 0xc0ffee, count: 1000 });
+  const geneSample = await traceGeneratedGenes({
+    seed: 0x600d,
+    count: 1000,
+    descriptorProfile: [96, 210, 128, 255, 180, 220, 120, 255],
+  });
+  const scenarios = [
+    await runFlowerScenario({ name: 'organic-age-30', seed: 0x1234, warmupSteps: 20, auditSteps: 10 }),
+    await runFlowerScenario({ name: 'organic-age-60', seed: 0x1234, warmupSteps: 50, auditSteps: 10 }),
+  ];
+
+  const report = {
+    generatedAt: new Date().toISOString(),
+    chemicalSample,
+    geneSample,
+    scenarios,
+    syntheticProjectionCapAudit: syntheticProjectionCapAudit({ linkDistance: 10, capMultiplier: 1.8 }),
+  };
+  report.findings = buildFindings(report);
+
+  console.log(JSON.stringify(report, null, 2));
+}
+
+await main();
