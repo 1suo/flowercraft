@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { Hypergraph } from '../src/flower/hypergraph.js';
 import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
@@ -144,6 +145,20 @@ function descriptorFromBytes(bytes) {
     numericEndpoints: 'index',
   });
   assert.ok(indexedStats.maxAfter <= 18 + 1e-9, 'edge constraint should also support GPU index links');
+}
+
+{
+  const gpuPhysicsSource = readFileSync(new URL('../src/flower/physicsGPU_octree.js', import.meta.url), 'utf8');
+  assert.match(
+    gpuPhysicsSource,
+    /params\.gravityY\s*-\s*positions\[i\]\.y/,
+    'GPU upward force should match d3.forceY target-distance semantics',
+  );
+  assert.match(
+    gpuPhysicsSource,
+    /paramsF32\[14\]\s*=\s*PHYSICS_CONFIG\.gravityY/,
+    'GPU physics params should pass the shared gravityY target',
+  );
 }
 
 {

@@ -56,7 +56,7 @@ export class PhysicsGPUOctree {
         gravityMassInfluence: f32,
         chargeInertiaFactor: f32,
         maxVelocity: f32,
-        pad2: u32,
+        gravityY: f32,
         pad3: u32,
       }
 
@@ -212,8 +212,9 @@ export class PhysicsGPUOctree {
           // Normal integration
           var vel = velocities[i];
           
-          // Apply gravity force scaled by mass (Mass-dependent logic)
-          vel.y += (params.gravityBase + mass * params.gravityMassInfluence) * params.alpha;
+          // Match d3.forceY: velocity changes by target distance * strength * alpha.
+          vel.y += (params.gravityY - positions[i].y) *
+            (params.gravityBase + mass * params.gravityMassInfluence) * params.alpha;
           
           // Apply global decay AND local stiffness (damping/inertia)
           // stiffness = 1.0 means no movement (frozen)
@@ -447,7 +448,7 @@ export class PhysicsGPUOctree {
     paramsF32[11] = PHYSICS_CONFIG.gravityMassInfluence;
     paramsF32[12] = PHYSICS_CONFIG.chargeInertiaFactor;
     paramsF32[13] = PHYSICS_CONFIG.maxVelocity;
-    paramsU32[14] = 0;   // pad2
+    paramsF32[14] = PHYSICS_CONFIG.gravityY;
     paramsU32[15] = 0;   // pad3
 
     this.paramsBuffer = this.device.createBuffer({
