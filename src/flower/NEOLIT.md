@@ -47,6 +47,11 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - Interpret profiler rows as method-level timings: `self ms` is exclusive time inside that method, while `incl ms` includes timed child calls.
 - Current optimized baseline: organic age 40-60 is about 38ms per grow step, and the 5K synthetic / 16-chemical scenario is about 369ms per grow step on the local Node profiler.
 
+### Projection Auditing
+- `npm run audit:projections` runs a seeded observation harness without changing simulation mechanics. It samples generated chemicals, generated genes, organic flower growth, and a synthetic renderer edge-cap case.
+- The report connects interfaces that need to stay generative and interoperable: chemical properties -> cell descriptors/colors -> VM descriptor reads, VM opcodes -> hypergraph match/action rewrites, hypergraph tissue signatures -> renderer projection counts, and genotype templates -> execution/effect distributions.
+- The top-level `findings` array flags projection collapse or skew such as descriptor saturation, one-byte GC sensing dominance, high rewrite no-op rates, low expression coverage, or visible edge-cap pressure.
+
 ### Growth Loop
 1. `Flower.grow()` is called (usually in a worker).
 2. The outer chemical context is maintained according to `contextMode`.

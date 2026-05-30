@@ -31,7 +31,10 @@ Vercel Serverless Functions providing server-side logic and persistence.
 - **Leaderboard API** (`api/leaderboard.ts`): Aggregated global rankings from Firestore.
 - **Utilities** (`api/_utils/`): Telegram initData verification and Firebase Admin initialization.
 
-### 3. Blockchain (External)
+### 3. Diagnostic Scripts (`scripts/`)
+Node-side validation, profiling, and projection audit harnesses for the local simulation engine. See `scripts/NEOLIT.md`.
+
+### 4. Blockchain (External)
 - **Network:** TON Testnet
 - **Contract:** DNA Storage Contract (`kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0`)
 - **Interaction:** Via `flowerStore.js` and TonConnect.
@@ -59,7 +62,12 @@ Vercel Serverless Functions providing server-side logic and persistence.
 4. `crossover()` recombines two genotypes.
 5. New Genotype is used to seed a new `Flower`.
 
-### 3. Blockchain Persistence
+### 3. Core Diagnostics
+1. `npm run test:core` runs deterministic invariants for simulation contracts that should not regress.
+2. `npm run profile:chemistry` profiles organic and synthetic grow scenarios for CPU hot paths.
+3. `npm run audit:projections` emits a seeded JSON report for chemistry-to-descriptor/color, genotype/VM execution, VM-to-hypergraph rewrites, tissue signatures, and renderer edge-cap projection.
+
+### 4. Blockchain Persistence
 1. User selects a successful Genotype.
 2. `flowerStore` serializes Genotype to Hex string.
 3. Transaction sent to TON contract to store DNA on-chain.

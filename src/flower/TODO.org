@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Added core projection audit harness
+    Files changed: scripts/audit-projections.mjs, package.json
+    Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md
+    Notes: Added seeded projection audits across chemistry property distributions, descriptor/color collapse, generated-gene and live VM execution, genotype expression dynamics, VM-to-hypergraph rewrite acceptance/deltas, tissue signatures, and synthetic renderer edge-cap pressure. Current mechanics are observed only; no simulation rules or physics internals were changed.
+    Status: WAITING
+
     [2026-05-28] Streamed auto-grow and multi-step grow updates one step at a time
     Files changed: src/flower/bioWorker.js
     Docs updated: src/flower/NEOLIT.md, src/components/lab/NEOLIT.md
