@@ -18,10 +18,6 @@
           @cell-selected="handleCellSelected"
           @cell-data="handleCellData"
         />
-      </div>
-
-      <!-- Action Buttons: Anchored at bottom -->
-      <div class="action-bar-container bg-glass-bg border-t border-glass-border backdrop-blur-glass p-2 z-[60]">
         <ActionButtons 
           :has-draft="hasDraft"
           :minting="minting"

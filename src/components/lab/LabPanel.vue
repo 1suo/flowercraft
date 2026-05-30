@@ -53,20 +53,28 @@
         class="flex items-center justify-between cursor-pointer group px-4 h-12 shrink-0"
         :class="!isChemistryFolded ? 'mb-3 border-b border-white/10 pb-3 px-1 h-auto' : ''"
       >
-        <div v-if="mutationMode" class="flex items-center space-x-3">
+        <div v-if="mutationMode" class="flex min-w-0 flex-1 items-center gap-3">
           <div class="flex items-center gap-2 text-[10px] text-primary-300 uppercase">
             <Sparkles :size="14" />
             Mutation
           </div>
           <span v-if="mutationParams?.dna" class="hidden sm:inline text-[9px] text-gray-500 font-mono">{{ mutationParams.dna }}</span>
+          <div v-if="isChemistryFolded" class="header-rate-control" @click.stop>
+            <span>Gene</span>
+            <input
+              :value="flowerStore.mutationGeneRate"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              aria-label="Gene mutation rate"
+              @input="setMutationGeneRate"
+            />
+            <strong>{{ percent(flowerStore.mutationGeneRate) }}</strong>
+          </div>
         </div>
 
-        <div v-else class="flex items-center space-x-4">
-          <div class="flex items-center bg-black/40 rounded-full border border-white/10 p-0.5 shadow-inner" @click.stop>
-            <button v-for="t in ['env', 'root']" :key="t" @click="$emit('update:target', t)" class="target-button" :class="target === t ? 'bg-primary-500 text-dark-950 shadow-lg shadow-primary-500/20' : 'text-gray-500 hover:text-gray-300'">
-              {{ t === 'env' ? 'Environment' : 'Root' }}
-            </button>
-          </div>
+        <div v-else class="flex min-w-0 items-center space-x-4">
           <div v-if="!isChemistryFolded" class="flex items-center bg-black/40 rounded-full border border-white/10 p-0.5 shadow-inner" @click.stop>
             <button
               v-for="mode in contextModes"
@@ -134,26 +142,48 @@
               />
             </div>
             <div class="mutation-range" @click.stop>
-              <label>
-                <span>Start</span>
+              <label class="mutation-range-control">
+                <div class="mutation-range-header">
+                  <span>Start</span>
+                  <input
+                    class="control-number"
+                    :value="flowerStore.mutationRangeStart"
+                    type="number"
+                    min="0"
+                    :max="rangeMax"
+                    step="1"
+                    @change="setMutationRangeStart"
+                  />
+                </div>
                 <input
                   :value="flowerStore.mutationRangeStart"
-                  type="number"
+                  type="range"
                   min="0"
                   :max="rangeMax"
                   step="1"
-                  @change="setMutationRangeStart"
+                  @input="setMutationRangeStart"
                 />
               </label>
-              <label>
-                <span>End</span>
+              <label class="mutation-range-control">
+                <div class="mutation-range-header">
+                  <span>End</span>
+                  <input
+                    class="control-number"
+                    :value="flowerStore.mutationRangeEnd"
+                    type="number"
+                    min="1"
+                    :max="rangeMax"
+                    step="1"
+                    @change="setMutationRangeEnd"
+                  />
+                </div>
                 <input
                   :value="flowerStore.mutationRangeEnd"
-                  type="number"
+                  type="range"
                   min="1"
                   :max="rangeMax"
                   step="1"
-                  @change="setMutationRangeEnd"
+                  @input="setMutationRangeEnd"
                 />
               </label>
             </div>
@@ -264,7 +294,7 @@
                     size="md"
                     variant="solid"
                     :interactive="false"
-                    @tap="$emit('add-chem', saved, 10, target)"
+                    @tap="$emit('add-chem', saved, 10)"
                   />
                   <div class="absolute inset-0 flex-center pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
                     <span class="bg-primary-500 text-dark-950 text-[7px] font-normal px-1 rounded">INJECT</span>
@@ -431,10 +461,10 @@ import { Chemical } from '../../flower/chemical.js';
 
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();
+const ENV_TARGET = 'env';
 const contextModes = [
   { id: 'autoinject', label: 'Auto' },
   { id: 'endless', label: 'Endless' },
-  { id: 'manual', label: 'Manual' },
 ];
 const drawerTabs = [
   { id: 'context', label: 'Context' },
@@ -444,25 +474,28 @@ const drawerTabs = [
 const props = defineProps({
   chemicals: { type: Array, default: () => [] },
   stats: { type: Object, default: () => ({ cellCount: 0, age: 0, geneExecPercent: 0 }) },
-  target: { type: String, default: 'env' },
   mutationMode: { type: Boolean, default: false },
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
 });
-const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'load-context', 'update:target']);
+const emit = defineEmits(['grow', 'add-chem', 'add-random-chem', 'add-notation-chem', 'load-context']);
 const isChemistryFolded = ref(true);
 const activeDrawerTab = ref('context');
 const showContextModal = ref(false);
 const showRandomModal = ref(false);
 const randomAmount = ref(10);
 
+if (flowerStore.contextMode === 'manual') {
+  flowerStore.setContextMode('autoinject');
+}
+
 function loadContextToFlower(contextId) {
-  emit('load-context', contextId, props.target, flowerStore.contextMultiplier);
+  emit('load-context', contextId, flowerStore.contextMultiplier);
   showContextModal.value = false;
 }
 
 function addRandomChemicals() {
-  emit('add-random-chem', randomAmount.value, props.target);
+  emit('add-random-chem', randomAmount.value, ENV_TARGET);
   showRandomModal.value = false;
 }
 
@@ -483,11 +516,19 @@ function setMutationOpcodeRate(event) {
 }
 
 function setMutationRangeStart(event) {
-  flowerStore.setMutationRangeStart(event.target.value);
+  const nextStart = Math.min(
+    Math.max(0, Number(event.target.value)),
+    Math.max(0, flowerStore.mutationRangeEnd - 1),
+  );
+  flowerStore.setMutationRangeStart(nextStart);
 }
 
 function setMutationRangeEnd(event) {
-  flowerStore.setMutationRangeEnd(event.target.value);
+  const nextEnd = Math.max(
+    flowerStore.mutationRangeStart + 1,
+    Math.min(rangeMax.value, Number(event.target.value)),
+  );
+  flowerStore.setMutationRangeEnd(nextEnd);
 }
 
 function setContextMultiplier(event) {
@@ -635,6 +676,23 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply h-7 w-20 rounded-md border border-white/10 bg-white/5 px-2 text-right font-mono text-[10px] text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
+.header-rate-control {
+  @apply ml-auto flex min-w-[7rem] flex-1 items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-2 py-1;
+  max-width: 12rem;
+}
+
+.header-rate-control span {
+  @apply text-[8px] uppercase text-gray-500;
+}
+
+.header-rate-control input {
+  @apply min-w-0 flex-1;
+}
+
+.header-rate-control strong {
+  @apply w-9 text-right text-[9px] font-normal text-primary-300;
+}
+
 .drawer-tabs {
   @apply grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/30 p-1;
 }
@@ -655,16 +713,28 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply grid grid-cols-2 gap-2;
 }
 
-.mutation-range label {
+.mutation-range-control {
   @apply rounded-lg border border-white/10 bg-black/30 px-3 py-2;
 }
 
-.mutation-range span {
-  @apply mb-1 block text-[8px] uppercase text-gray-500;
+.mutation-range-header {
+  @apply mb-2 flex items-center justify-between gap-2;
+}
+
+.mutation-range-header span {
+  @apply block text-[8px] uppercase text-gray-500;
 }
 
 .mutation-range input {
+  @apply w-full;
+}
+
+.mutation-range .control-number {
   @apply h-8 w-full rounded-md border border-white/10 bg-white/5 px-2 font-mono text-[10px] text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
+.mutation-range-header .control-number {
+  @apply h-7 w-24 text-right;
 }
 
 .mutation-grid {

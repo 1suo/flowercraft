@@ -9,7 +9,6 @@
       :mutation-mode="mutationMode"
       :mutation-params="mutationParams"
       :genome-length="genomeLength || derivedGenomeLength"
-      v-model:target="activeTarget"
       @add-chem="handleAddChem"
       @add-random-chem="handleAddRandomChem"
       @add-notation-chem="handleAddNotationChem"
@@ -75,10 +74,6 @@ const emit = defineEmits(["select", "cell-selected", "cell-data"]);
 const rendererContainer = ref(null);
 const flowerStore = useFlowerStore();
 const uiStore = useUiStore();
-const activeTarget = computed({
-  get: () => flowerStore.activeChemicalTarget,
-  set: (target) => flowerStore.setActiveChemicalTarget(target),
-});
 const flower = ref({
   externalChemicals: new Map(),
   rootChemicals: new Map(),
@@ -101,7 +96,7 @@ const gpuError = ref(null);
 // Stats for LabPanel
 const chemicalsList = computed(() => {
   if (!flower.value) return [];
-  const targetMap = activeTarget.value === 'env' ? flower.value.externalChemicals : flower.value.rootChemicals;
+  const targetMap = flower.value.externalChemicals;
   if (!targetMap) return [];
   
   return Array.from(targetMap.values())
@@ -187,52 +182,50 @@ function handleGrow(amount) {
   });
 }
 
-function handleAddRandomChem(count, target) {
+function handleAddRandomChem(count) {
   if (!bioWorker.value) return;
   bioWorker.value.postMessage({
     type: "inject",
-    data: { count, amount: 1.0, target }
+    data: { count, amount: 1.0, target: 'env' }
   });
 }
 
-function handleAddChem(chemInput, amount = 10.0, target) {
+function handleAddChem(chemInput, amount = 10.0) {
   if (!bioWorker.value) return;
   const payload = typeof chemInput === 'object'
-    ? { molecule: chemInput, amount, target }
-    : { chemId: chemInput, amount, target };
+    ? { molecule: chemInput, amount, target: 'env' }
+    : { chemId: chemInput, amount, target: 'env' };
   bioWorker.value.postMessage({
     type: "inject",
     data: payload
   });
 }
 
-function handleAddNotationChem(notation, target) {
+function handleAddNotationChem(notation) {
   if (!bioWorker.value) return;
   bioWorker.value.postMessage({
     type: "inject",
-    data: { notation, amount: 10.0, target }
+    data: { notation, amount: 10.0, target: 'env' }
   });
 }
 
-function handleLoadContext(contextId, target, multiplier = 1) {
+function handleLoadContext(contextId, multiplier = 1) {
   if (!bioWorker.value) return;
   const chemicalStore = useChemicalStore();
   const molecules = chemicalStore.loadContext(contextId);
   if (!molecules || molecules.length === 0) {
-    console.warn('No molecules in context', contextId, target);
+    console.warn('No molecules in context', contextId);
     return;
   }
   const contextPayload = molecules.map(mol => ({
     molecule: mol.serialize(),
     amount: 5.0 * multiplier
   }));
-  if (target === 'env') {
-    flowerStore.setEnvironmentContextSource(contextPayload);
-  }
+  flowerStore.setEnvironmentContextSource(contextPayload);
   bioWorker.value.postMessage({
     type: "replaceContext",
     data: {
-      target,
+      target: 'env',
       molecules: contextPayload
     }
   });
