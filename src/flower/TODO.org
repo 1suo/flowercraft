@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Implemented core projection mechanics beyond audit-only phases
+    Files changed: src/flower/genevm.js, src/flower/cell.js, src/flower/flower.js, src/flower/chemical.js, src/flower/hypergraph.js, src/flower/genotype.js, src/config.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/audit-projections.mjs
+    Docs updated: NEOLIT.md, src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md
+    Notes: Added a 16-byte VM context bus with separate chemical descriptor and hypergraph topology banks; fixed VM address/register scaling; added per-cell expressionCursor scanning while preserving activeGeneIndex as division/development offset; changed random gene templates so evaluator genes do not always emit actions; normalized molecular reactivity and cell energy aggregation; made root vertex pruning impossible; added renderer-only edge segmentation cap without touching physics links. Projection audit now shows diversified GC reads, non-saturated cell energy/color, full expression coverage, and lower no-op dominance; age-60 audit hits the bounded growth cap at 750 cells by age 58.
+    Status: WAITING
+
     [2026-05-30] Added core projection audit harness
     Files changed: scripts/audit-projections.mjs, package.json
     Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md

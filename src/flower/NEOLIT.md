@@ -25,7 +25,9 @@ This directory contains the core biological simulation logic for Flowercraft. It
   - Byte 6: Visual / Stability
   - Byte 7: Mass
 - `chemicalContext`: Map of chemical IDs to {chemical, amount}.
+- `expressionCursor`: Per-cell execution cursor. The effective gene for a tick is `(activeGeneIndex + expressionCursor) % geneCount`; division still advances `activeGeneIndex` as a developmental offset.
 - `history`: Bounded array of serializable snapshots (descriptor, metrics, chemicals) recorded from cell ticks.
+- VM context reads expose 16 bytes: descriptor bytes 0-7, then topology-context bytes 8-15 (`neighbors`, open/closed/overbound pair counts, local pair count, open/closed ratios, boundary imbalance).
 
 ### Flower Context
 - `externalChemicals`: Outer chemical pool that cells absorb from.
@@ -39,6 +41,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `genes`: Array of objects containing a `sequence` (hex-like string of 2-letter opcodes).
 - `getLinearLength()`: Returns the flattened nucleotide/opcode sequence length used by mutation range controls.
 - `mutate(geneRate, opcodeRate, { rangeStart, rangeEnd })`: Mutates only genes/opcodes intersecting the flattened genotype range.
+- Random gene templates are not required to end in an action opcode. This lets the expression cursor scan evaluator/regulator genes without forcing every gene execution to emit a chemistry or topology command.
 
 ## Workflows
 
@@ -50,14 +53,15 @@ This directory contains the core biological simulation logic for Flowercraft. It
 ### Projection Auditing
 - `npm run audit:projections` runs a seeded observation harness without changing simulation mechanics. It samples generated chemicals, generated genes, organic flower growth, and a synthetic renderer edge-cap case.
 - The report connects interfaces that need to stay generative and interoperable: chemical properties -> cell descriptors/colors -> VM descriptor reads, VM opcodes -> hypergraph match/action rewrites, hypergraph tissue signatures -> renderer projection counts, and genotype templates -> execution/effect distributions.
-- The top-level `findings` array flags projection collapse or skew such as descriptor saturation, one-byte GC sensing dominance, high rewrite no-op rates, low expression coverage, or visible edge-cap pressure.
+- The top-level `findings` array flags projection collapse or skew such as descriptor saturation, one-byte GC sensing dominance, high rewrite no-op rates, low expression coverage, growth-envelope caps, or renderer edge-cap failure.
 
 ### Growth Loop
 1. `Flower.grow()` is called (usually in a worker).
 2. The outer chemical context is maintained according to `contextMode`.
 3. Cells absorb from the outer context, then `Cell.tick()` executes for each cell:
-   - Reads descriptor traits.
-   - Executes GeneVM instructions for the `activeGeneIndex`.
+   - Reads descriptor and topology context through the VM context bus.
+   - Executes GeneVM instructions for `(activeGeneIndex + expressionCursor) % geneCount`.
+   - Advances `expressionCursor` once per cell tick so genotype expression progresses even when division stalls.
    - Reports the executed gene index to flower-level expression coverage without changing developmental gene index semantics.
    - Performs internal chemistry reactions.
    - Updates descriptor based on internal chemical state.
@@ -69,7 +73,8 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `Hypergraph.toGraphData()` emits renderer nodes, triangle indices, and physics-safe links. Links are unique unordered vertex pairs and never self-links.
 - `Hypergraph.MAX_VERTICES` is sourced from `config.hypergraph.maxVertices`; the old 5K ceiling has been lifted to a 30K safety ceiling while chemistry capacity remains the real scaling bottleneck.
 - `GeneVM` computes both match and action encodings for procedural graph changes. `Hypergraph.applyProceduralRule()` applies the action only when the encoded match fits the target vertex.
-- `activeGeneIndex` remains a developmental cursor advanced by division; the lab Expression bar reads unique executed gene coverage (`executed genes / total genes`), so repeated metabolism-only ticks do not inflate expression.
+- `activeGeneIndex` remains a developmental cursor advanced by division; `expressionCursor` is the per-cell scan cursor. The lab Expression bar reads unique executed gene coverage (`executed genes / total genes`).
+- `Hypergraph.removeVertex(0)` is a no-op: procedural pruning can remove branches but cannot delete the root substrate.
 - The renderer preserves existing node positions/velocities by id between worker updates; new nodes are placed near connected preserved neighbors to create local "pop-in" growth instead of a full mesh reset.
 - GPU physics filters invalid links, dispatches link work by node count, avoids same-pass velocity feedback in link solving, and returns the single per-frame readback used by the renderer. The Vue renderer invalidates stale WebGPU loops before disposing buffers so remounts can fall back cleanly instead of reading destroyed buffers.
 - Worker physics reports tick/alpha telemetry and treats restart as a fresh relaxation kick, matching the status-line restart control.

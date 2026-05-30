@@ -46,7 +46,7 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 2. UI or mutation preview flow sends `grow(steps)` message to worker.
 3. `grow()` first maintains the outer chemical context according to the active mode (`autoinject`, `endless`, or `manual`), then triggers `Cell.tick()` for all cells:
    - **Absorption & Signaling:** Chemical transfer is concentration/permeability-driven and gated by descriptors.
-   - **Execution:** `GeneVM` interprets the genotype, sensing the 8-byte descriptor and potentially modifying chemistry or topology.
+   - **Execution:** `GeneVM` interprets the genotype through a per-cell expression cursor, sensing a 16-byte cell context bank (chemical descriptor + local topology) and potentially modifying chemistry or topology.
    - **Reaction:** Deterministic background reactions based on molecular topology hashes (no RNG).
    - **Update:** 64-bit Descriptor recomputed to sync physical and metabolic state.
 4. Worker sends `update` message with serialized state back to main thread.
