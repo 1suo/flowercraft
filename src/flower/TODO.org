@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Balanced cell color projection and made growth control explicit
+    Files changed: src/flower/cell.js, src/flower/genevm.js, src/flower/chemical.js, src/flower/edgeConstraints.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
+    Docs updated: NEOLIT.md, src/flower/NEOLIT.md, scripts/NEOLIT.md
+    Notes: Replaced direct signal-to-blue and hash-like hue projection with continuous descriptor-opponent color projections, changed alpha to descriptor-weighted opacity, made live GG matches topology-situated while keeping action bits program-derived, and added cell-level growth potential vs topology action cost gating for GG rewrites. Added shared post-force edge constraints so GPU and worker relaxation cap overstretched links instead of only segmenting them for rendering. Audit now reports color dominance, opacity bands, growth-control gate/acceptance metrics, and renderer/relaxation edge caps; expression coverage remains execution coverage, while growth is controlled by repeated GG actions passing cell context and hypergraph action gates. ChemicalRegistry.clear now resets deterministic generation counters so seeded diagnostics are stable.
+    Status: WAITING
+
     [2026-05-30] Implemented core projection mechanics beyond audit-only phases
     Files changed: src/flower/genevm.js, src/flower/cell.js, src/flower/flower.js, src/flower/chemical.js, src/flower/hypergraph.js, src/flower/genotype.js, src/config.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/audit-projections.mjs
     Docs updated: NEOLIT.md, src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md

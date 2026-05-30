@@ -4,16 +4,17 @@
 This directory contains Node-side diagnostics for the simulation engine. Scripts import the same `src/flower/` classes used by the app and should not mutate runtime behavior outside their own process.
 
 ## Core Files
-- `core-invariants.mjs`: Assertion suite for graph link safety, chemical serialization/registry behavior, descriptor bytes, division sharing, context modes, mutation ranges, expression telemetry, and the 30K hypergraph ceiling.
+- `core-invariants.mjs`: Assertion suite for graph link safety, relaxation edge constraints, chemical serialization/registry behavior, deterministic chemical counter reset, descriptor bytes, cell color/growth gates, topology-situated `GG` matches, division sharing, context modes, mutation ranges, expression telemetry, and the 30K hypergraph ceiling.
 - `profile-chemistry.mjs`: Timing profiler for `Flower.grow()` chemistry and graph hot paths. It wraps existing methods during the run and reports organic plus synthetic population timing.
-- `audit-projections.mjs`: Projection audit harness for core mechanic interfaces: chemistry property distributions, cell descriptor/color ranges, VM opcode execution, genotype expression dynamics, VM-to-hypergraph rewrite outcomes, tissue topology signatures, growth-envelope caps, and synthetic renderer edge-cap expectations.
+- `audit-projections.mjs`: Projection audit harness for core mechanic interfaces: chemistry property distributions, cell descriptor/color ranges and dominance, cell opacity spread, VM opcode execution, genotype expression dynamics, VM-to-hypergraph rewrite outcomes, cell growth-gate acceptance, tissue topology signatures, growth-envelope caps, and synthetic renderer/relaxation edge-cap expectations.
 
 ## Workflows
 - `npm run test:core` runs the invariant suite and should stay cheap enough for routine validation.
 - `npm run profile:chemistry` measures performance. Treat output as local profiler data, not as deterministic test criteria.
-- `npm run audit:projections` emits a seeded JSON report. The `findings` array flags projection collapse or skew without failing the process; organic scenarios stop early when they exceed the audit cell cap so diagnostics stay bounded.
+- `npm run audit:projections` emits a seeded JSON report. The `findings` array flags projection collapse or skew without failing the process; organic scenarios stop early when they exceed the audit cell cap so diagnostics stay bounded. Growth-control output separates `GG` requests, cell-gated rewrites, accepted hypergraph deltas, and current growth-potential distribution.
 
 ## Conventions
 - Scripts use deterministic `Math.random` replacement where reproducible sampling matters and restore it afterward.
+- Seeded scripts call `ChemicalRegistry.clear()` to reset both registry state and molecule-generation counters between scenarios.
 - Instrumentation must restore patched prototypes before returning.
 - Audit/profiler scripts are observation tools; mechanics changes belong in `src/flower/` and require corresponding component documentation updates.

@@ -10,6 +10,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `genevm.js`: Virtual machine for executing genetic instructions.
 - `chemical.js`: Emergent chemistry system based on molecular graph topology.
 - `hypergraph.js`: Structural backbone of the flower, enabling procedural geometry.
+- `edgeConstraints.js`: Shared post-force edge-length projection used by GPU and worker physics backends.
 - `physicsConfig.js` / `physicsGPU_octree.js` / `simworker.js`: Shared physics configuration and GPU/worker force-layout backends.
 
 ## Key Data Structures
@@ -28,6 +29,8 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `expressionCursor`: Per-cell execution cursor. The effective gene for a tick is `(activeGeneIndex + expressionCursor) % geneCount`; division still advances `activeGeneIndex` as a developmental offset.
 - `history`: Bounded array of serializable snapshots (descriptor, metrics, chemicals) recorded from cell ticks.
 - VM context reads expose 16 bytes: descriptor bytes 0-7, then topology-context bytes 8-15 (`neighbors`, open/closed/overbound pair counts, local pair count, open/closed ratios, boundary imbalance).
+- `getColor()`: Renderer projection only. Metabolic and structural colors use continuous descriptor-opponent projections, not hue hashes, so chemically similar neighboring cells stay visually close. Alpha encodes an opacity trait from mass, stability, stiffness, energy, reactivity, permeability, and fluidity rather than a fixed translucency.
+- `getGrowthPotential()`: Cell-side topology gate derived from materiality/mass, energy, permeability, reactivity, stability, and open-boundary topology. `GG` rewrite requests whose encoded action cost exceeds this potential are rejected before reaching the hypergraph writer.
 
 ### Flower Context
 - `externalChemicals`: Outer chemical pool that cells absorb from.
@@ -63,6 +66,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
    - Executes GeneVM instructions for `(activeGeneIndex + expressionCursor) % geneCount`.
    - Advances `expressionCursor` once per cell tick so genotype expression progresses even when division stalls.
    - Reports the executed gene index to flower-level expression coverage without changing developmental gene index semantics.
+   - Lets `GG` opcodes request procedural topology changes only after the current cell context passes `getGrowthPotential()` versus `getTopologyActionCost(action)`.
    - Performs internal chemistry reactions.
    - Updates descriptor based on internal chemical state.
 4. In `autoinject`, the outer context is maintained again after absorption so the visible reservoir is updated at the end of every grow step.
@@ -72,16 +76,19 @@ This directory contains the core biological simulation logic for Flowercraft. It
 ### Graph and Physics Invariants
 - `Hypergraph.toGraphData()` emits renderer nodes, triangle indices, and physics-safe links. Links are unique unordered vertex pairs and never self-links.
 - `Hypergraph.MAX_VERTICES` is sourced from `config.hypergraph.maxVertices`; the old 5K ceiling has been lifted to a 30K safety ceiling while chemistry capacity remains the real scaling bottleneck.
-- `GeneVM` computes both match and action encodings for procedural graph changes. `Hypergraph.applyProceduralRule()` applies the action only when the encoded match fits the target vertex.
+- `GeneVM` computes both match and action encodings for procedural graph changes. Live cells encode `GG` matches as a small window around their current local topology while action bits remain register/program-derived; non-cell VM probes fall back to register-only match encoding.
+- `Hypergraph.applyProceduralRule()` remains pure topology: it applies the action only when the encoded match fits the target vertex.
+- Cell growth gating sits between VM and hypergraph: a gene can execute and count toward expression coverage while its `GG` action is blocked by low materiality/context. Accepted growth still requires a valid hypergraph match/action delta.
 - `activeGeneIndex` remains a developmental cursor advanced by division; `expressionCursor` is the per-cell scan cursor. The lab Expression bar reads unique executed gene coverage (`executed genes / total genes`).
 - `Hypergraph.removeVertex(0)` is a no-op: procedural pruning can remove branches but cannot delete the root substrate.
 - The renderer preserves existing node positions/velocities by id between worker updates; new nodes are placed near connected preserved neighbors to create local "pop-in" growth instead of a full mesh reset.
 - GPU physics filters invalid links, dispatches link work by node count, avoids same-pass velocity feedback in link solving, and returns the single per-frame readback used by the renderer. The Vue renderer invalidates stale WebGPU loops before disposing buffers so remounts can fall back cleanly instead of reading destroyed buffers.
 - Worker physics reports tick/alpha telemetry and treats restart as a fresh relaxation kick, matching the status-line restart control.
+- `edgeConstraints.js` runs after force integration in both GPU and worker physics. It preserves normal force dynamics but projects overstretched links back under `PHYSICS_CONFIG.maxRelaxedEdgeLength`, with fixed-position nodes left immobile and heavier nodes moved less.
 
 ### Chemical Serialization
 - `Chemical.serialize()` and `Chemical.fromSerialized()` are the hot state transport format for UI/worker communication and saved contexts.
-- `ChemicalRegistry.register()` deduplicates molecules by an exact structural key instead of canonical notation, so simulation hot paths do not generate display notation.
+- `ChemicalRegistry.register()` deduplicates molecules by an exact structural key instead of canonical notation, so simulation hot paths do not generate display notation. `ChemicalRegistry.clear()` also resets deterministic molecule-generation counters for seeded diagnostics.
 - `Cell` stores lightweight history snapshots during growth and serializes full molecule payloads only from `toJSON()` for selected-cell inspection.
 - Cell signaling uses direct single-chemical absorption with the same permeability, stochastic rounding, registry, and capacity replacement rules as `absorbChemicals()`, avoiding per-transfer temporary maps.
 - Rational notation remains available as a display/storage signature, but should not be used to reconstruct active simulation molecules because it can collapse topology.
