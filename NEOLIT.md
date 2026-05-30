@@ -54,7 +54,7 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 5. Physics Worker and Renderer sync with sanitized Hypergraph graph data:
    - Physics links are unique unordered pairs; self-links are not emitted.
    - Existing node positions/velocities are preserved by id, while new nodes are seeded near connected preserved neighbors.
-   - GPU and worker relaxation apply a shared post-force edge constraint so overstretched links are projected back under the configured maximum length.
+   - GPU and worker relaxation apply shared post-force edge-band and close-range vertex-separation projections so links stay near the configured edge length and nearby vertices do not collapse into the same local space.
 6. Chemical state crossing worker/UI boundaries uses explicit molecule graph serialization (`nodes`, `edges`, metadata). Rational notation is retained for display/cold storage, not hot simulation reconstruction.
 
 ### 2. Genotype Evolution

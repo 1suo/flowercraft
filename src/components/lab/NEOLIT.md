@@ -9,17 +9,17 @@ The Lab module is the central hub of the application where the user interacts wi
 - **`PhytoLab.vue`:** The container component for the lab view. Orchestrates the layout between the 3D renderer and the overlay UI.
 
 ### 2. Simulation Control & Monitoring
-- **`LabPanel.vue`:** A compact overlay for real-time simulation control and environmental chemistry. Integrated directly into `FlowerRenderer`.
-  - Default view exposes user-facing status only: cells, age, the GeneVM Expression coverage bar, shared growth step count, a manual grow button, and a folded chemistry drawer.
-  - The top lab overlay uses a fixed-height no-wrap grid so grow/loading text and mode changes do not resize or push controls onto a second line.
-  - The shared grow step count is executed as streamed one-step updates by the bio worker; auto-grow and manual multi-step grow are not collapsed into a single final renderer update.
+- **`LabPanel.vue`:** A compact overlay for real-time simulation status and environmental chemistry. Integrated directly into `FlowerRenderer`.
+  - Default view exposes user-facing status only: cells, age, the GeneVM Expression coverage bar, and a folded chemistry drawer.
+  - The top lab overlay uses a fixed-height no-wrap grid so stats and viewport changes do not resize or push controls onto a second line.
+  - Manual grow actions are owned by `ActionButtons.vue` and are executed through the visible `PlantEvolution` renderer as streamed one-step worker updates.
   - Physics readouts and re-relax controls live in the global top status line, not in the lab stats panel.
   - Chemical drawer injection is environment-only; the root consumes from the environment through simulation absorption instead of a UI target switch.
   - Chemical context mode exposes Auto / Endless settings; stale Manual state is normalized back to Auto when the drawer mounts.
   - Default generated environment source amount and molecule count are adjustable from the chemistry drawer.
-  - The normal chemistry drawer has Context / Genotype tabs; Genotype controls set gene count and gene size for the next random/new lineage with both slider and numeric entry.
+  - The normal chemistry drawer has Context / Genotype tabs; Genotype controls set gene count and gene size for the next random/new lineage with both slider and numeric entry. The folded drawer header exposes saved-context loading and a compact genome-length slider for random/new lineage setup.
   - In draft mutation mode, the drawer switches from chemistry controls to mutation controls and draft parameters: gene/opcode rates, flattened genotype range sliders, changed DNA counts, preview steps, generation transition, and short DNA id. The folded mutation header keeps a compact gene-rate slider available.
-  - Random chemistry injection is capped at 250 and saved context multiplier is capped at 10.
+  - Saved context multiplier is capped at 10.
   - Saved library molecules are injected through serialized molecule graph data, not notation-only reconstruction.
 
 ### 3. Statistics
@@ -32,8 +32,9 @@ The Lab module is the central hub of the application where the user interacts wi
 - **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer. During draft comparison it keeps committed parent and draft renderers mounted in parallel so both meshes can pre-grow/pre-relax and flip instantly by opacity.
 - **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with touch-sized generation restore controls.
 - **`ActionButtons.vue`:** Contextual icon-only action overlay for the renderer.
-  - Normal state places Mint/DNA in the top corners and Mutate/Random in the bottom corners.
-  - Draft state places Preview-parent (hold)/Discard in the top corners and Mutate-again/Keep in the bottom corners.
+  - Normal state places Mint/DNA in the top corners and a Mutate/Grow/Random row near the bottom; the random action uses a dice icon.
+  - Draft state places Preview-parent (hold)/Discard in the top corners and a Mutate-again/Grow/Keep row near the bottom.
+  - Grow defaults to 10 streamed worker steps and has a 1/10x toggle in the bottom action row.
   - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, supports hold-to-compare against the pre-relaxed committed parent, and lineage flower worker initialization auto-grows to the configured step count.
   - Random lineage reset is immediate, and mint/reset/mutation feedback uses the global status line.
 - **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a Step-by-Step VM execution tracer.

@@ -11,6 +11,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `chemical.js`: Emergent chemistry system based on molecular graph topology.
 - `hypergraph.js`: Structural backbone of the flower, enabling procedural geometry.
 - `edgeConstraints.js`: Shared edge-length band projection used by GPU/worker physics and renderer topology handoff.
+- `vertexSeparation.js`: Shared close-range vertex separation projection used by GPU/worker physics and renderer topology handoff to prevent non-linked vertices from occupying the same local space when charge approximation misses a near pair.
 - `physicsConfig.js` / `physicsGPU_octree.js` / `simworker.js`: Shared physics configuration and GPU/worker force-layout backends.
 
 ## Key Data Structures
@@ -86,6 +87,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - GPU upward bias matches the worker `d3.forceY()` semantics: Y velocity receives `(gravityY - currentY) * (gravityBase + mass * gravityMassInfluence) * alpha`, so the shared `gravityY` target acts as an upward tropism instead of a tiny constant drift.
 - Worker physics reports tick/alpha telemetry and treats restart as a fresh relaxation kick, matching the status-line restart control.
 - `edgeConstraints.js` runs after force integration in both GPU and worker physics, and once on renderer topology handoff before mesh rebuild/physics restart. It projects links into the tight `[PHYSICS_CONFIG.minRelaxedEdgeLength, PHYSICS_CONFIG.maxRelaxedEdgeLength]` band around `linkDistance`, damps velocities that push links farther outside the band, exits early once links satisfy tolerance, keeps fixed-position nodes immobile, and moves heavier nodes less.
+- `vertexSeparation.js` runs beside edge constraints in GPU/worker physics and on renderer topology handoff. It uses a spatial hash over the configured local separation distance, moves close non-fixed vertices apart with the same heavier-node mobility bias, and leaves long-range shape dynamics to the existing charge force.
 
 ### Chemical Serialization
 - `Chemical.serialize()` and `Chemical.fromSerialized()` are the hot state transport format for UI/worker communication and saved contexts.
