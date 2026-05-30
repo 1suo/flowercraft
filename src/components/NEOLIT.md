@@ -28,7 +28,7 @@ Reusable, stateless UI components implementing the design system.
   - Runs the physics relaxation loop on WebGPU (`PhysicsGPUOctree`) with a d3-force-3d worker fallback.
   - Preserves node positions/velocities across growth updates and seeds new nodes near connected preserved neighbors.
   - Segments rendered edge lines when force-layout gaps exceed the render cap; renderer segmentation is projection-only, while physical edge-length projection is owned by `src/flower/edgeConstraints.js`.
-  - Renders transparent faces before edge lines and disables face depth writes so streamed growth updates do not let the face layer occlude or stale-sort the edge layer.
+  - Uses natural depth-tested Three.js ordering for faces and edge lines; edges are not forced as a screen overlay, so they blend with the mesh according to scene depth.
   - Publishes physics status to `uiStore` only when `publishStatus` is enabled so hidden compare renderers can relax without overwriting the active status line.
   - Owns renderer/physics animation-frame lifecycle and resize handling.
 - `GenotypeExplorer.vue`: Visualizer for the genetic code.

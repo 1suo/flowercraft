@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Made transparency rare and restored natural edge depth
+    Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue, scripts/audit-projections.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md
+    Notes: Replaced the linear opacity trait with a saturating optical-density model. Alpha now rises quickly with actual/descriptor mass plus stiffness/stability, and only porous transport traits can make materially thin cells visibly translucent. Raw age is still not used. Restored natural depth-tested mesh/edge rendering by removing forced edge overlay order and re-enabling face depth writes. Projection audit now distinguishes unwanted default semi-transparency from intentionally opaque cells.
+    Status: WAITING
+
     [2026-05-30] Simplified cell color projection and fixed transparent edge ordering
     Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md
