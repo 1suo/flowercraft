@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-30] Replaced evaluator with champion hill-climber
+    Files changed: scripts/evaluate-topology.mjs, src/data/exampleGenotypes.json
+    Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md, src/data/NEOLIT.md, src/flower/TODO.org
+    Notes: Changed evaluator from the shallow generation/elite approach to the requested champion-plus-children loop: 32 initial random genotypes, 32 champion-mutated children per round, selection from champion + children, repeated for 64 rounds. Regenerated examples from 2080 total evaluations and 2078 unique candidates, saving 8 unique genotype examples.
+    Status: WAITING
+
     [2026-05-30] Added topology evaluator winners as lab examples
     Files changed: package.json, scripts/evaluate-topology.mjs, scripts/core-invariants.mjs, src/config.js, src/flower/genotype.js, src/store/flowerStore.js, src/data/exampleGenotypes.json, src/components/lab/LabPanel.vue, src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
     Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md, src/store/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/data/NEOLIT.md, src/flower/TODO.org

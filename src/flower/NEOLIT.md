@@ -66,9 +66,10 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - The top-level `findings` array flags projection collapse or skew such as descriptor saturation, one-byte GC sensing dominance, high rewrite no-op rates, low expression coverage, growth-envelope caps, or renderer/physics edge-band failure.
 
 ### Topology Evaluation
-- `npm run evaluate:topology` grows a seeded genotype population headlessly with bounded cells/steps and writes winner examples to `src/data/exampleGenotypes.json`.
+- `npm run evaluate:topology` grows genotypes headlessly with a champion-plus-children hill climb: evaluate `32` random initial genotypes, keep the best champion, mutate it into `32` children per round, and choose the next champion from champion + children for `64` rounds.
 - The score is topology-first: size band, rooted depth/shell distribution, local rooted signature entropy, open/closed/overbound pair ratios, growth trajectory motion, and penalties for chain/star/cap degeneracy.
 - Cell descriptors are evaluated only as attachments to topology: descriptor drift by rooted shell, boundary/interior contrast, and same-signature coherence. This keeps chemistry coupled through interfaces without mixing it into hypergraph rewrite rules.
+- Winners are de-duplicated by genotype hex and lightly diversity-filtered by topology class before writing `src/data/exampleGenotypes.json`.
 
 ### Growth Loop
 1. `Flower.grow()` is called (usually in a worker).

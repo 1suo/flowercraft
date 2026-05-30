@@ -5,13 +5,13 @@ This directory contains Node-side diagnostics for the simulation engine. Scripts
 
 ## Core Files
 - `core-invariants.mjs`: Assertion suite for graph link safety, relaxation edge constraints, local vertex separation, GPU upward-force target semantics, chemical serialization/registry behavior, deterministic chemical counter reset, descriptor bytes, cell color/growth gates, reproductive phase/pollen/seed flux, topology-situated `GG` matches, division sharing, context modes, mutation ranges, expression telemetry, and the 30K hypergraph ceiling.
-- `evaluate-topology.mjs`: Bounded genotype evaluator that grows seeded populations, scores resulting topology first, attaches descriptor/topology coherence metrics second, evolves elites by local genotype mutation, and writes winner examples to `src/data/exampleGenotypes.json`.
+- `evaluate-topology.mjs`: Bounded champion hill-climber. It evaluates an initial random population, keeps the best champion, mutates that champion into a fixed child batch each round, selects from champion + children so the champion cannot regress, scores topology first, attaches descriptor/topology coherence metrics second, and writes unique winner examples to `src/data/exampleGenotypes.json`.
 - `profile-chemistry.mjs`: Timing profiler for `Flower.grow()` chemistry and graph hot paths. It wraps existing methods during the run and reports organic plus synthetic population timing.
 - `audit-projections.mjs`: Projection audit harness for core mechanic interfaces: chemistry property distributions, cell descriptor/color ranges and dominance, default semi-transparency/opacity spread, VM opcode execution, genotype expression dynamics, VM-to-hypergraph rewrite outcomes, cell growth-gate acceptance, tissue topology signatures, growth-envelope caps, and synthetic renderer/relaxation edge-band expectations.
 
 ## Workflows
 - `npm run test:core` runs the invariant suite and should stay cheap enough for routine validation.
-- `npm run evaluate:topology -- --population=6 --generations=2 --steps=45 --max-cells=700 --winners=6` regenerates the lab example genotype library. CLI aliases include `--max-cells` for the evaluator cell cap and `--snapshot-every` for trajectory sampling cadence.
+- `npm run evaluate:topology -- --steps=45 --max-cells=700` regenerates the lab example genotype library with the default `32` initial genotypes, `32` champion-mutated children per round, and `64` rounds (`2080` evaluations total). CLI aliases include `--generations` for `--rounds`, `--max-cells` for the evaluator cell cap, and `--snapshot-every` for trajectory sampling cadence.
 - `npm run profile:chemistry` measures performance. Treat output as local profiler data, not as deterministic test criteria.
 - `npm run audit:projections` emits a seeded JSON report. The `findings` array flags projection collapse or skew without failing the process; organic scenarios stop early when they exceed the audit cell cap so diagnostics stay bounded. Growth-control output separates `GG` requests, cell-gated rewrites, accepted hypergraph deltas, and current growth-potential distribution.
 
