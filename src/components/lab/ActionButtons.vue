@@ -33,35 +33,24 @@
         >
           <Sparkles :size="24" aria-hidden="true" />
         </button>
-        <div class="grow-action">
-          <div class="grow-toggle" aria-label="Growth step count">
-            <button
-              type="button"
-              :class="{ active: growSteps === 1 }"
-              aria-label="Grow one step"
-              @click="$emit('set-grow-steps', 1)"
-            >
-              1
-            </button>
-            <button
-              type="button"
-              :class="{ active: growSteps !== 1 }"
-              aria-label="Grow ten steps"
-              @click="$emit('set-grow-steps', 10)"
-            >
-              10x
-            </button>
-          </div>
-          <button
-            class="action-button action-grow"
-            type="button"
-            :title="`Grow ${growSteps === 1 ? 1 : 10} step${growSteps === 1 ? '' : 's'}`"
-            :aria-label="`Grow ${growSteps === 1 ? 1 : 10} step${growSteps === 1 ? '' : 's'}`"
-            @click="$emit('grow')"
-          >
-            <Sprout :size="24" aria-hidden="true" />
-          </button>
-        </div>
+        <button
+          class="action-button action-grow"
+          type="button"
+          title="Grow one step"
+          aria-label="Grow one step"
+          @click="$emit('grow', 1)"
+        >
+          <Sprout :size="24" aria-hidden="true" />
+        </button>
+        <button
+          class="action-button action-grow"
+          type="button"
+          title="Grow 10 steps"
+          aria-label="Grow 10 steps"
+          @click="$emit('grow', 10)"
+        >
+          <ChevronsUp :size="24" aria-hidden="true" />
+        </button>
         <button
           class="action-button action-keep"
           type="button"
@@ -104,35 +93,24 @@
         >
           <Sparkles :size="24" aria-hidden="true" />
         </button>
-        <div class="grow-action">
-          <div class="grow-toggle" aria-label="Growth step count">
-            <button
-              type="button"
-              :class="{ active: growSteps === 1 }"
-              aria-label="Grow one step"
-              @click="$emit('set-grow-steps', 1)"
-            >
-              1
-            </button>
-            <button
-              type="button"
-              :class="{ active: growSteps !== 1 }"
-              aria-label="Grow ten steps"
-              @click="$emit('set-grow-steps', 10)"
-            >
-              10x
-            </button>
-          </div>
-          <button
-            class="action-button action-grow"
-            type="button"
-            :title="`Grow ${growSteps === 1 ? 1 : 10} step${growSteps === 1 ? '' : 's'}`"
-            :aria-label="`Grow ${growSteps === 1 ? 1 : 10} step${growSteps === 1 ? '' : 's'}`"
-            @click="$emit('grow')"
-          >
-            <Sprout :size="24" aria-hidden="true" />
-          </button>
-        </div>
+        <button
+          class="action-button action-grow"
+          type="button"
+          title="Grow one step"
+          aria-label="Grow one step"
+          @click="$emit('grow', 1)"
+        >
+          <Sprout :size="24" aria-hidden="true" />
+        </button>
+        <button
+          class="action-button action-grow"
+          type="button"
+          title="Grow 10 steps"
+          aria-label="Grow 10 steps"
+          @click="$emit('grow', 10)"
+        >
+          <ChevronsUp :size="24" aria-hidden="true" />
+        </button>
         <button
           class="action-button action-random"
           type="button"
@@ -148,19 +126,17 @@
 </template>
 
 <script setup lang="ts">
-import { Check, Dices, Dna, Eye, Sparkles, Sprout, Wallet, X } from 'lucide-vue-next';
+import { Check, ChevronsUp, Dices, Dna, Eye, Sparkles, Sprout, Wallet, X } from 'lucide-vue-next';
 
 withDefaults(defineProps<{
   hasDraft?: boolean
   minting?: boolean
-  growSteps?: number
 }>(), {
   hasDraft: false,
   minting: false,
-  growSteps: 10,
 });
 
-defineEmits(['mutate', 'grow', 'set-grow-steps', 'keep', 'discard', 'compare-start', 'compare-end', 'mint', 'random', 'view-genotype']);
+defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end', 'mint', 'random', 'view-genotype']);
 </script>
 
 <style scoped>
@@ -169,7 +145,7 @@ defineEmits(['mutate', 'grow', 'set-grow-steps', 'keep', 'discard', 'compare-sta
 }
 
 .action-button {
-  @apply pointer-events-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-black/35 text-white/80 backdrop-blur-glass shadow-glass transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  @apply pointer-events-auto flex h-14 w-14 items-center justify-center rounded-2xl border backdrop-blur-glass shadow-glass transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .action-top-left {
@@ -185,56 +161,40 @@ defineEmits(['mutate', 'grow', 'set-grow-steps', 'keep', 'discard', 'compare-sta
 }
 
 .action-bottom-row {
-  @apply pointer-events-auto absolute left-1/2 flex -translate-x-1/2 items-end gap-2 rounded-3xl border border-white/10 bg-black/20 p-1.5 backdrop-blur-glass shadow-glass;
+  @apply pointer-events-auto absolute left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-3xl border border-white/10 bg-black/20 p-1.5 backdrop-blur-glass shadow-glass;
   bottom: calc(4.35rem + env(safe-area-inset-bottom));
 }
 
-.grow-action {
-  @apply flex flex-col items-center gap-1;
-}
-
-.grow-toggle {
-  @apply flex h-6 overflow-hidden rounded-full border border-white/10 bg-black/45 p-0.5 text-[8px] uppercase text-gray-400;
-}
-
-.grow-toggle button {
-  @apply min-w-7 rounded-full px-1.5 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary-400;
-}
-
-.grow-toggle button.active {
-  @apply bg-white/15 text-white;
-}
-
 .action-preview {
-  @apply text-blue-200 hover:border-blue-300/50 hover:bg-blue-400/20 hover:text-blue-100;
+  @apply border-glass-border bg-glass-bg text-white hover:bg-white/10;
 }
 
 .action-discard {
-  @apply text-red-200 hover:border-red-300/50 hover:bg-red-400/20 hover:text-red-100;
+  @apply border-red-500/30 bg-red-500/15 text-red-300 hover:bg-red-500/25;
 }
 
 .action-mutate {
-  @apply text-primary-200 hover:border-primary-300/50 hover:bg-primary-400/20 hover:text-primary-100;
+  @apply border-transparent bg-pink-500 text-white shadow-glow-pink hover:brightness-110;
 }
 
 .action-grow {
-  @apply text-emerald-200 hover:border-emerald-300/50 hover:bg-emerald-400/20 hover:text-emerald-100;
+  @apply border-transparent bg-primary-500 text-dark-950 shadow-glow-green hover:brightness-110;
 }
 
 .action-keep {
-  @apply text-emerald-200 hover:border-emerald-300/50 hover:bg-emerald-400/20 hover:text-emerald-100;
+  @apply border-transparent bg-primary-500 text-dark-950 shadow-glow-green hover:brightness-110;
 }
 
 .action-mint {
-  @apply text-amber-200 hover:border-amber-300/50 hover:bg-amber-400/20 hover:text-amber-100;
+  @apply border-transparent bg-purple-500 text-white shadow-glow-purple hover:brightness-110;
 }
 
 .action-dna {
-  @apply text-purple-200 hover:border-purple-300/50 hover:bg-purple-400/20 hover:text-purple-100;
+  @apply border-glass-border text-white hover:bg-white/10;
 }
 
 .action-random {
-  @apply text-sky-200 hover:border-sky-300/50 hover:bg-sky-400/20 hover:text-sky-100;
+  @apply border-red-500/30 bg-red-500/15 text-red-300 hover:bg-red-500/25;
 }
 
 .action-spinner {
