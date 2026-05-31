@@ -33,6 +33,18 @@
      Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
      Notes: Raised aura opacity/color and softened shader falloff while keeping the bounded aura-point approach that prevents distant additive whitening.
 
+*** Agent Notes
+     [2026-05-31] Replaced point aura with rendered-buffer flower glow.
+     Files changed: src/components/FlowerRenderer.vue
+     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Added a render-target glow pipeline that renders live flower face/edge geometry into a mask scene, blurs it in low-resolution targets, and composites it behind the main scene before the crisp flower render.
+
+*** Agent Notes
+     [2026-05-31] Increased rendered-buffer glow intensity.
+     Files changed: src/components/FlowerRenderer.vue
+     Docs updated: TODO.org
+     Notes: Raised mask alpha, composite opacity, and intensity for the buffer-based glow after the initial render-target pass was too subtle.
+
 ** Core UI/UX Improvements [WAITING]
    Refined the primary lab and chemistry surfaces so core 3D/evolution workflows are clearer and less debug-heavy.
 
