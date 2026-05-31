@@ -1,7 +1,20 @@
 import { octree } from 'd3-octree';
 import { PHYSICS_CONFIG } from './physicsConfig.js';
-import { constrainEdgeLengths } from './edgeConstraints.js';
-import { separateVertices } from './vertexSeparation.js';
+import { relaxGeometryConstraints } from './geometryConstraints.js';
+
+function tickGeometryConstraints(tickCount) {
+  const interval = Math.max(1, PHYSICS_CONFIG.geometryConstraintTickSeparationInterval || 1);
+  const runSeparation = tickCount % interval === 0;
+  return {
+    passes: PHYSICS_CONFIG.geometryConstraintTickPasses,
+    edgeIterations: PHYSICS_CONFIG.geometryConstraintTickEdgeIterations,
+    separationIterations: runSeparation ? PHYSICS_CONFIG.geometryConstraintTickSeparationIterations : 0,
+    finalSeparationIterations: runSeparation ? PHYSICS_CONFIG.geometryConstraintTickFinalSeparationIterations : 0,
+    numericEndpoints: 'index',
+    measureStats: false,
+    maxSeparationPairsPerNode: PHYSICS_CONFIG.geometryConstraintTickMaxSeparationPairs,
+  };
+}
 
 export class PhysicsGPUOctree {
   constructor(device) {
@@ -714,11 +727,10 @@ export class PhysicsGPUOctree {
       vy: state.velocities[index]?.y ?? 0,
       vz: state.velocities[index]?.z ?? 0,
     }));
-    const separationStats = separateVertices(nodes);
-    const edgeStats = constrainEdgeLengths(nodes, this.links, { numericEndpoints: 'index' });
-    this.vertexSeparationStats = separationStats;
-    this.edgeConstraintStats = edgeStats;
-    if (separationStats.adjusted === 0 && edgeStats.adjusted === 0) return;
+    const projectionStats = relaxGeometryConstraints(nodes, this.links, tickGeometryConstraints(this.tickCount));
+    this.vertexSeparationStats = projectionStats.separationStats;
+    this.edgeConstraintStats = projectionStats.edgeStats;
+    if (projectionStats.adjusted === 0) return;
 
     const positions = new Float32Array(this.nodeCount * 4);
     const velocities = new Float32Array(this.nodeCount * 4);

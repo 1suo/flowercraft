@@ -33,8 +33,7 @@ import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
 import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
 import { PHYSICS_CONFIG } from "../flower/physicsConfig.js";
-import { constrainEdgeLengths } from "../flower/edgeConstraints.js";
-import { separateVertices } from "../flower/vertexSeparation.js";
+import { relaxGeometryConstraints } from "../flower/geometryConstraints.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
 import { useChemicalStore } from "../store/chemicalStore.js";
 import { useFlowerStore } from "../store/flowerStore.js";
@@ -657,8 +656,7 @@ function buildWorkerLinks(links) {
 
 function updateGraphFromWorker(newGraphData) {
   applyGraphContinuity(newGraphData);
-  separateVertices(newGraphData.nodes);
-  constrainEdgeLengths(newGraphData.nodes, buildWorkerLinks(newGraphData.links));
+  relaxGeometryConstraints(newGraphData.nodes, buildWorkerLinks(newGraphData.links), { measureStats: false });
   
   graphData.value = newGraphData;
   updateMesh();

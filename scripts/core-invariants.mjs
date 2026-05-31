@@ -10,6 +10,7 @@ import { GeneVM } from '../src/flower/genevm.js';
 import { structuralKeyOf } from '../src/flower/determinism.js';
 import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
 import { separateVertices } from '../src/flower/vertexSeparation.js';
+import { relaxGeometryConstraints } from '../src/flower/geometryConstraints.js';
 import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
@@ -34,6 +35,48 @@ function assertAlmostEqual(actual, expected, message) {
 
 function descriptorFromBytes(bytes) {
   return bytes.reduce((descriptor, byte, index) => descriptor | (BigInt(byte) << BigInt(index * 8)), 0n);
+}
+
+function geometryDistanceSummary(nodes, links) {
+  const linkKeys = new Set();
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  let minEdge = Infinity;
+  let maxEdge = 0;
+  for (const link of links) {
+    const source = nodeById.get(link.source);
+    const target = nodeById.get(link.target);
+    if (!source || !target) continue;
+    const key = `${Math.min(link.source, link.target)}-${Math.max(link.source, link.target)}`;
+    linkKeys.add(key);
+    const length = Math.hypot(
+      (Number(source.x) || 0) - (Number(target.x) || 0),
+      (Number(source.y) || 0) - (Number(target.y) || 0),
+      (Number(source.z) || 0) - (Number(target.z) || 0),
+    );
+    minEdge = Math.min(minEdge, length);
+    maxEdge = Math.max(maxEdge, length);
+  }
+
+  let minNonLink = Infinity;
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      const a = nodes[i];
+      const b = nodes[j];
+      const key = `${Math.min(a.id, b.id)}-${Math.max(a.id, b.id)}`;
+      if (linkKeys.has(key)) continue;
+      minNonLink = Math.min(minNonLink, Math.hypot(
+        (Number(a.x) || 0) - (Number(b.x) || 0),
+        (Number(a.y) || 0) - (Number(b.y) || 0),
+        (Number(a.z) || 0) - (Number(b.z) || 0),
+      ));
+    }
+  }
+
+  return {
+    minEdge: Number.isFinite(minEdge) ? minEdge : 0,
+    maxEdge,
+    minNonLink: Number.isFinite(minNonLink) ? minNonLink : 0,
+  };
 }
 
 function rounded(value) {
@@ -325,6 +368,26 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const separationStats = separateVertices(crowdedNodes, { minDistance: 6.5, iterations: 2 });
   assert.ok(separationStats.adjusted > 0, 'vertex separation should adjust crowded vertices');
   assert.ok(separationStats.minAfter >= 6.5 - 1e-9, 'vertex separation should enforce local minimum distance');
+
+  const overlappingStrands = [
+    { id: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 1, x: 40, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 2, x: 0.5, y: 0.1, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 3, x: 40.5, y: 0.1, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+  ];
+  const strandLinks = [{ source: 0, target: 1 }, { source: 2, target: 3 }];
+  const projectionStats = relaxGeometryConstraints(overlappingStrands, strandLinks);
+  const distances = geometryDistanceSummary(overlappingStrands, strandLinks);
+  assert.ok(projectionStats.adjusted > 0, 'local geometry projection should adjust overlapped strands');
+  assert.ok(
+    distances.minNonLink >= PHYSICS_CONFIG.vertexSeparationDistance - 0.01,
+    'local geometry projection should finish with non-linked vertices separated',
+  );
+  assert.ok(
+    distances.minEdge >= PHYSICS_CONFIG.minRelaxedEdgeLength - 0.5
+      && distances.maxEdge <= PHYSICS_CONFIG.maxRelaxedEdgeLength + 0.5,
+    'local geometry projection should keep linked edges near the relaxed band',
+  );
 }
 
 {

@@ -53,6 +53,7 @@ export function constrainEdgeLengths(
     tolerance = PHYSICS_CONFIG.edgeConstraintTolerance,
     velocityDamping = PHYSICS_CONFIG.edgeConstraintVelocityDamping,
     numericEndpoints = 'id',
+    measureStats = true,
   } = {},
 ) {
   if (!Array.isArray(nodes) || !Array.isArray(links) || !Number.isFinite(maxLength) || maxLength <= 0) {
@@ -64,7 +65,9 @@ export function constrainEdgeLengths(
   const margin = Number.isFinite(tolerance) && tolerance > 0 ? tolerance : 0;
 
   const indexById = new Map(nodes.map((node, index) => [node.id ?? index, index]));
-  const before = edgeLengthRange(nodes, links, indexById, numericEndpoints);
+  const before = measureStats
+    ? edgeLengthRange(nodes, links, indexById, numericEndpoints)
+    : { min: 0, max: 0 };
   let adjusted = 0;
 
   for (let pass = 0; pass < Math.max(1, iterations); pass++) {
@@ -141,7 +144,9 @@ export function constrainEdgeLengths(
     if (passAdjusted === 0) break;
   }
 
-  const after = edgeLengthRange(nodes, links, indexById, numericEndpoints);
+  const after = measureStats
+    ? edgeLengthRange(nodes, links, indexById, numericEndpoints)
+    : { min: 0, max: 0 };
 
   return {
     adjusted,

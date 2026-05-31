@@ -10,6 +10,14 @@ export const PHYSICS_CONFIG = {
   vertexSeparationDistance: 6.5,
   vertexSeparationIterations: 2,
   vertexSeparationTolerance: 1e-6,
+  geometryConstraintPasses: 5,
+  geometryConstraintFinalSeparationIterations: 1,
+  geometryConstraintTickPasses: 2,
+  geometryConstraintTickEdgeIterations: 4,
+  geometryConstraintTickSeparationIterations: 1,
+  geometryConstraintTickFinalSeparationIterations: 0,
+  geometryConstraintTickSeparationInterval: 6,
+  geometryConstraintTickMaxSeparationPairs: 12,
   
   // Repulsion
   chargeStrength: -6.5,

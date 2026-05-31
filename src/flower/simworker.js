@@ -1,8 +1,20 @@
 // simulationWorker.js
 import * as d3 from "d3-force-3d";
 import { PHYSICS_CONFIG } from "./physicsConfig.js";
-import { constrainEdgeLengths } from "./edgeConstraints.js";
-import { separateVertices } from "./vertexSeparation.js";
+import { relaxGeometryConstraints } from "./geometryConstraints.js";
+
+function tickGeometryConstraints(tickCount) {
+  const interval = Math.max(1, PHYSICS_CONFIG.geometryConstraintTickSeparationInterval || 1);
+  const runSeparation = tickCount % interval === 0;
+  return {
+    passes: PHYSICS_CONFIG.geometryConstraintTickPasses,
+    edgeIterations: PHYSICS_CONFIG.geometryConstraintTickEdgeIterations,
+    separationIterations: runSeparation ? PHYSICS_CONFIG.geometryConstraintTickSeparationIterations : 0,
+    finalSeparationIterations: runSeparation ? PHYSICS_CONFIG.geometryConstraintTickFinalSeparationIterations : 0,
+    measureStats: false,
+    maxSeparationPairsPerNode: PHYSICS_CONFIG.geometryConstraintTickMaxSeparationPairs,
+  };
+}
 
 let simulation;
 let tickCount = 0;
@@ -75,8 +87,7 @@ self.onmessage = (event) => {
             n.vy *= damping;
             n.vz *= damping;
           }
-          separateVertices(nodes);
-          constrainEdgeLengths(nodes, simulation.force("link").links());
+          relaxGeometryConstraints(nodes, simulation.force("link").links(), tickGeometryConstraints(tickCount));
 
           self.postMessage({
             type: "tick",
@@ -112,8 +123,7 @@ self.onmessage = (event) => {
       if (!simulation) return;
       simulation.tick(data.times || 1); // Manual tick with optional count
       tickCount += data.times || 1;
-      separateVertices(simulation.nodes());
-      constrainEdgeLengths(simulation.nodes(), simulation.force("link").links());
+      relaxGeometryConstraints(simulation.nodes(), simulation.force("link").links(), tickGeometryConstraints(tickCount));
       self.postMessage({
         type: "tick",
         tickCount,
