@@ -1,5 +1,14 @@
 * FlowerCraft Project TODO
 
+** Flower Renderer Visual Grounding [WAITING]
+   Add flower-colored ambient glow and a restrained digital root marker so the rendered plant has visual ambience and a pot-like base.
+
+*** Agent Notes
+     [2026-05-31] Added flower renderer ambient glow and root-area indicator.
+     Files changed: src/components/FlowerRenderer.vue
+     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Reused mesh node color data for a low-order glow layer rendered behind the mesh; anchored a concentric line indicator below fixed root vertex 0 without changing simulation or physics data.
+
 ** Core UI/UX Improvements [WAITING]
    Refined the primary lab and chemistry surfaces so core 3D/evolution workflows are clearer and less debug-heavy.
 
