@@ -9,8 +9,8 @@ The Lab module is the central hub of the application where the user interacts wi
 - **`PhytoLab.vue`:** The container component for the lab view. Orchestrates the layout between the 3D renderer and the overlay UI.
 
 ### 2. Simulation Control & Monitoring
-- **`LabPanel.vue`:** A compact top overlay for real-time simulation status plus small persistent settings/mint controls and a controlled popup for environmental chemistry, genotype sizing, and draft mutation parameters. Integrated directly into `FlowerRenderer`.
-  - Default view exposes user-facing status plus grouped chemistry-context shortcuts and small mint/settings buttons. The larger controls open only when the top settings trigger is active.
+- **`LabPanel.vue`:** A compact top overlay for real-time simulation status plus a small persistent settings control and a controlled popup for environmental chemistry, genotype sizing, and draft mutation parameters. Integrated directly into `FlowerRenderer`.
+  - Default view exposes user-facing status plus grouped chemistry-context shortcuts and a small settings button. The larger controls open only when the top settings trigger is active.
   - The former evaluator library button slot is now direct context control: random chemistry and flower-born chemistry use chemical icons in a separate group, while plain regrow is owned by the bottom grow controls.
   - Context changes from the top shortcuts or saved-context modal emit a regrow request after updating the store source. `PhytoLab.vue` recreates the currently active lineage flower or draft flower from the same genotype so the new context affects ontogenesis from step zero.
   - The top lab overlay uses a fixed-height no-wrap grid so stats and viewport changes do not resize or push controls onto a second line.
@@ -20,7 +20,7 @@ The Lab module is the central hub of the application where the user interacts wi
   - Chemical popup injection is environment-only; the root consumes from the environment through simulation absorption instead of a UI target switch.
   - The normal popup header exposes Random and Save context actions instead of descriptive labels or Auto/Endless mode switching; stale Manual state is still normalized back to Auto when the panel mounts.
   - Default generated environment source amount and molecule count are adjustable from the popup.
-  - The normal popup has Context / Genotype tabs; Genotype controls set gene count and gene size for the next random/new lineage with both slider and numeric entry. Its header exposes saved-context loading, random/save context actions, and a compact genome-length slider for random/new lineage setup, and its Genotype tab opens the DNA explorer.
+  - The normal popup has Context / Genotype tabs; Genotype controls set gene count and gene size for the next random/new lineage with both slider and numeric entry. Its header exposes saved-context loading, random/save context actions, and a compact genome-length slider for random/new lineage setup.
   - The popup is constrained below the top status/lineage area and above bottom action groups so it does not sit under overlay buttons.
   - In draft mutation mode, the popup switches from chemistry controls to mutation controls and draft parameters: gene/opcode rates, flattened genotype range sliders, changed DNA counts, preview steps, generation transition, and short DNA id.
   - Saved context multiplier is capped at 10 and scales the store default context amount per saved molecule when a context is selected.
@@ -34,11 +34,11 @@ The Lab module is the central hub of the application where the user interacts wi
 
 ### 4. Evolution & Control
 - **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer. During draft comparison it keeps committed parent and draft renderers mounted in parallel so both meshes can pre-grow/pre-relax and flip instantly by opacity.
-- **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with padded generation restore controls. Its first icon button creates a new random lineage before the generation buttons. `PhytoLab.vue` places it as a label-free, background-free overlay directly under the top status panel with viewport-safe side insets and hides it during draft mutation mode because draft actions replace the lineage controls.
+- **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with padded generation controls. Its first icon button creates a new random lineage before the generation buttons. Non-active generation buttons restore ancestors; the active generation button mints on tap/click and opens the genotype explorer on hold. `PhytoLab.vue` places it as a label-free, background-free overlay directly under the top status panel with viewport-safe side insets and hides it during draft mutation mode because draft actions replace the lineage controls.
 - **`ActionButtons.vue`:** Contextual icon-only bottom action overlay for the renderer.
   - Normal state has viewport-inset bottom-corner buttons for Mutate plus Regrow and golden Grow 10 grouped on the right; one-step grow is handled by renderer tap and random lineage reset lives in the lineage bar.
   - Draft state restores viewport-inset top-corner Preview-parent and Discard buttons, with direct bottom buttons for Mutate-again, Keep, Regrow, and golden Grow 10.
-  - Settings and mint controls live in the compact top `LabPanel`. DNA explorer access lives in the popup Genotype tab.
+  - Settings live in the compact top `LabPanel`; mint and genotype explorer access are bound to the active lineage generation icon.
   - Regrow restarts the current genotype under the active chemistry from the bottom grow cluster. Grow 10 remains an explicit golden button; one-step grow is a tap gesture on the active renderer. Action colors follow the shared button semantics: accent for mutation, primary for keep, danger for discard/new lineage.
   - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, supports hold-to-compare against the pre-relaxed committed parent, and lineage flower worker initialization auto-grows to the configured step count.
   - Random lineage reset is immediate, and mint/reset/mutation feedback uses the global status line.
