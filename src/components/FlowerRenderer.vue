@@ -42,7 +42,8 @@ import LabPanel from "./lab/LabPanel.vue";
 const USE_GPU = true;
 const RENDER_EDGE_CAP = PHYSICS_CONFIG.maxRelaxedEdgeLength;
 const AMBIENT_GLOW_SAMPLE_LIMIT = 320;
-const ROOT_INDICATOR_SEGMENTS = 96;
+const ROOT_INDICATOR_SEGMENTS = 80;
+const ROOT_INDICATOR_MAX_RINGS = 16;
 
 let physicsGPU = null;
 let gpuDevice = null;
@@ -855,7 +856,7 @@ watch(
 function createMesh() {
   ambientGlowPoints = new THREE.Points(
     new THREE.BufferGeometry(),
-    createPointMaterial({ additive: true, depthTest: false, falloffPower: 2.35, alphaScale: 0.82 })
+    createPointMaterial({ additive: true, depthTest: false, falloffPower: 2.15, alphaScale: 1.08 })
   );
   ambientGlowPoints.renderOrder = 0;
   scene.add(ambientGlowPoints);
@@ -1107,8 +1108,8 @@ function updateAmbientGlowGeometry(nodes, meshColors, alphas) {
       clamp(meshColors[i * 3 + 1] * weight + tint[1] * (1 - weight)),
       clamp(meshColors[i * 3 + 2] * weight + tint[2] * (1 - weight)),
     );
-    sizes.push(42 + nodeAlpha * 58);
-    glowAlphas.push(0.018 + nodeAlpha * 0.026);
+    sizes.push(48 + nodeAlpha * 72);
+    glowAlphas.push(0.026 + nodeAlpha * 0.04);
   }
 
   replacePointGeometry(ambientGlowPoints, positions, colors, sizes, glowAlphas);
@@ -1125,9 +1126,8 @@ function addLineSegment(positions, colors, alphas, a, b, color, alpha) {
   addLineVertex(positions, colors, alphas, b.x, b.y, b.z, color, alpha);
 }
 
-function addRingSegments(positions, colors, alphas, center, radius, color, alpha, dashPattern = null) {
+function addRingSegments(positions, colors, alphas, center, radius, color, alpha) {
   for (let segment = 0; segment < ROOT_INDICATOR_SEGMENTS; segment++) {
-    if (dashPattern && dashPattern(segment)) continue;
     const a0 = (segment / ROOT_INDICATOR_SEGMENTS) * Math.PI * 2;
     const a1 = ((segment + 1) / ROOT_INDICATOR_SEGMENTS) * Math.PI * 2;
     addLineSegment(
@@ -1172,7 +1172,10 @@ function updateRootIndicatorGeometry(nodes, meshColors, alphas) {
     );
   });
 
-  const baseRadius = clamp(radialExtent * 0.34 + 14, 18, 46);
+  const outerRadius = clamp(radialExtent * 0.34 + 14, 18, 46);
+  const innerRadius = Math.max(6, outerRadius * 0.34);
+  const age = Math.max(0, Math.round(Number(flower.value.age) || 0));
+  const ringCount = Math.max(1, Math.min(ROOT_INDICATOR_MAX_RINGS, age + 1));
   const center = {
     x: rootX,
     y: Math.min(0, finiteOr(root.y)) - PHYSICS_CONFIG.linkDistance * 0.65,
@@ -1180,32 +1183,11 @@ function updateRootIndicatorGeometry(nodes, meshColors, alphas) {
   };
   const softTint = tint.map(channel => clamp(channel * 0.86 + 0.06, 0.08, 0.88));
 
-  addRingSegments(positions, colors, rootAlphas, center, baseRadius, softTint, 0.28, segment => segment % 12 === 10 || segment % 12 === 11);
-  addRingSegments(positions, colors, rootAlphas, center, baseRadius * 0.63, softTint, 0.18, segment => segment % 16 === 7);
-  addRingSegments(positions, colors, rootAlphas, center, baseRadius * 0.31, softTint, 0.34);
-
-  for (let tick = 0; tick < 12; tick++) {
-    if (tick % 3 === 1) continue;
-    const angle = (tick / 12) * Math.PI * 2;
-    const inner = baseRadius * 0.76;
-    const outer = baseRadius * 0.98;
-    addLineSegment(
-      positions,
-      colors,
-      rootAlphas,
-      {
-        x: center.x + Math.cos(angle) * inner,
-        y: center.y,
-        z: center.z + Math.sin(angle) * inner,
-      },
-      {
-        x: center.x + Math.cos(angle) * outer,
-        y: center.y,
-        z: center.z + Math.sin(angle) * outer,
-      },
-      softTint,
-      0.24,
-    );
+  for (let ring = 0; ring < ringCount; ring++) {
+    const progress = ringCount === 1 ? 0.5 : ring / (ringCount - 1);
+    const radius = innerRadius + (outerRadius - innerRadius) * progress;
+    const alpha = 0.1 + progress * 0.22;
+    addRingSegments(positions, colors, rootAlphas, center, radius, softTint, alpha);
   }
 
   replaceLineGeometry(rootIndicator, positions, colors, rootAlphas);
