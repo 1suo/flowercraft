@@ -42,6 +42,15 @@
         <Check :size="24" aria-hidden="true" />
       </button>
       <button
+        class="action-button action-bottom-right-secondary action-regrow"
+        type="button"
+        title="Regrow current flower"
+        aria-label="Regrow current flower"
+        @click="$emit('regrow')"
+      >
+        <RefreshCw :size="24" aria-hidden="true" />
+      </button>
+      <button
         class="action-button action-bottom-right action-grow-ten"
         type="button"
         title="Grow 10 steps"
@@ -62,6 +71,15 @@
         <Sparkles :size="24" aria-hidden="true" />
       </button>
       <button
+        class="action-button action-bottom-right-secondary action-regrow"
+        type="button"
+        title="Regrow current flower"
+        aria-label="Regrow current flower"
+        @click="$emit('regrow')"
+      >
+        <RefreshCw :size="24" aria-hidden="true" />
+      </button>
+      <button
         class="action-button action-bottom-right action-grow-ten"
         type="button"
         title="Grow 10 steps"
@@ -75,7 +93,7 @@
 </template>
 
 <script setup lang="ts">
-import { Check, ChevronsUp, Eye, Sparkles, X } from 'lucide-vue-next';
+import { Check, ChevronsUp, Eye, RefreshCw, Sparkles, X } from 'lucide-vue-next';
 
 withDefaults(defineProps<{
   hasDraft?: boolean
@@ -83,7 +101,7 @@ withDefaults(defineProps<{
   hasDraft: false,
 });
 
-defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end']);
+defineEmits(['mutate', 'grow', 'regrow', 'keep', 'discard', 'compare-start', 'compare-end']);
 </script>
 
 <style scoped>
@@ -109,6 +127,7 @@ defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end'
 
 .action-bottom-left,
 .action-bottom-left-secondary,
+.action-bottom-right-secondary,
 .action-bottom-right {
   @apply absolute;
   bottom: calc(1rem + env(safe-area-inset-bottom));
@@ -124,6 +143,10 @@ defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end'
 
 .action-bottom-right {
   right: calc(1rem + env(safe-area-inset-right));
+}
+
+.action-bottom-right-secondary {
+  right: calc(5rem + env(safe-area-inset-right));
 }
 
 .action-preview {
@@ -147,6 +170,10 @@ defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end'
   box-shadow: 0 0 26px rgba(250, 204, 21, 0.36);
 }
 
+.action-regrow {
+  @apply border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500 hover:text-dark-950;
+}
+
 @media (min-width: 640px) {
   .action-button {
     @apply h-16 w-16 rounded-3xl;
@@ -154,6 +181,10 @@ defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end'
 
   .action-bottom-left-secondary {
     left: calc(5.5rem + env(safe-area-inset-left));
+  }
+
+  .action-bottom-right-secondary {
+    right: calc(5.5rem + env(safe-area-inset-right));
   }
 }
 
@@ -169,6 +200,10 @@ defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end'
 
   .action-bottom-left-secondary {
     left: calc(4.5rem + env(safe-area-inset-left));
+  }
+
+  .action-bottom-right-secondary {
+    right: calc(4.5rem + env(safe-area-inset-right));
   }
 }
 </style>

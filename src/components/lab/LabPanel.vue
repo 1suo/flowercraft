@@ -41,15 +41,6 @@
             <TestTubeDiagonal :size="15" aria-hidden="true" />
           </button>
         </div>
-        <button
-          class="top-panel-button top-panel-regrow"
-          type="button"
-          title="Regrow current flower"
-          aria-label="Regrow current flower"
-          @click="requestRegrow"
-        >
-          <RefreshCw :size="15" aria-hidden="true" />
-        </button>
         <div class="top-panel-main-group" aria-label="Lab actions">
           <button
             class="top-panel-button top-panel-mint"
@@ -459,7 +450,6 @@ import {
   Dna,
   FlaskConical,
   FolderOpen,
-  RefreshCw,
   Save,
   SlidersHorizontal,
   Sparkles,
@@ -529,13 +519,6 @@ function restoreCreationContext() {
   emit('regrow-flower', {
     title: 'Flower context restored',
     message: `${source?.length || 0} creation molecules loaded; flower restarted.`,
-  });
-}
-
-function requestRegrow() {
-  emit('regrow-flower', {
-    title: 'Flower regrown',
-    message: 'Current genotype restarted under the active chemistry.',
   });
 }
 
@@ -690,10 +673,6 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .top-panel-context-restore {
   @apply border-emerald-500/30 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500 hover:text-dark-950;
-}
-
-.top-panel-regrow {
-  @apply border-amber-500/30 bg-amber-500/15 text-amber-200 hover:bg-amber-500 hover:text-dark-950;
 }
 
 .panel-spinner {

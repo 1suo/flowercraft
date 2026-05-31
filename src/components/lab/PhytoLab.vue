@@ -33,6 +33,7 @@
           :has-draft="hasDraft"
           @mutate="handleMutate" 
           @grow="handleGrow"
+          @regrow="handleRegrowCurrent"
           @keep="handleKeepDraft"
           @discard="handleDiscardDraft"
           @compare-start="handleCompareStart"
