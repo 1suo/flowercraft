@@ -43,8 +43,8 @@ const USE_GPU = true;
 const RENDER_EDGE_CAP = PHYSICS_CONFIG.maxRelaxedEdgeLength;
 const GLOW_BUFFER_SCALE = 0.45;
 const GLOW_BLUR_RADIUS = 4.5;
-const GLOW_INTENSITY = 0.85;
-const GLOW_OPACITY = 0.42;
+const GLOW_INTENSITY = 1.9;
+const GLOW_OPACITY = 0.95;
 const ROOT_INDICATOR_SEGMENTS = 80;
 const ROOT_INDICATOR_MAX_RINGS = 16;
 
@@ -458,7 +458,7 @@ function createGlowCompositeMaterial() {
 
       void main() {
         vec4 glow = texture2D(glowTexture, vUv);
-        float alpha = clamp(max(max(glow.r, glow.g), glow.b) * opacity, 0.0, 0.55);
+        float alpha = clamp(max(max(glow.r, glow.g), glow.b) * opacity, 0.0, 0.9);
         gl_FragColor = vec4(glow.rgb * intensity, alpha);
       }
     `,
@@ -1086,7 +1086,7 @@ function createMesh() {
   mesh = new THREE.Mesh(geometry, faceMaterial);
   mesh.renderOrder = 1;
   scene.add(mesh);
-  glowMesh = new THREE.Mesh(geometry, createGlowMaskMaterial({ alphaScale: 0.62 }));
+  glowMesh = new THREE.Mesh(geometry, createGlowMaskMaterial({ alphaScale: 1.0 }));
   glowMaskScene?.add(glowMesh);
 
   const edgeMaterial = new THREE.ShaderMaterial({
@@ -1117,7 +1117,7 @@ function createMesh() {
   graph = new THREE.LineSegments(new THREE.BufferGeometry(), edgeMaterial);
   graph.renderOrder = 2;
   scene.add(graph);
-  glowGraph = new THREE.LineSegments(graph.geometry, createGlowMaskMaterial({ alphaScale: 0.34 }));
+  glowGraph = new THREE.LineSegments(graph.geometry, createGlowMaskMaterial({ alphaScale: 0.72 }));
   glowMaskScene?.add(glowGraph);
 
   bloomPoints = new THREE.Points(new THREE.BufferGeometry(), createPointMaterial({ additive: true }));
