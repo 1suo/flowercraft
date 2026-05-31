@@ -873,7 +873,7 @@ watch(
 function createMesh() {
   ambientGlowPoints = new THREE.Points(
     new THREE.BufferGeometry(),
-    createPointMaterial({ additive: true, depthTest: false, falloffPower: 2.45, alphaScale: 0.52, sizeAttenuation: true })
+    createPointMaterial({ additive: true, depthTest: false, falloffPower: 1.85, alphaScale: 0.9, sizeAttenuation: true })
   );
   ambientGlowPoints.renderOrder = 0;
   scene.add(ambientGlowPoints);
@@ -1138,17 +1138,17 @@ function updateAmbientGlowGeometry(nodes, meshColors, alphas) {
   });
 
   const glowSize = clamp(extent * 1.25 + 70, 100, 220);
-  const glowColor = tint.map(channel => clamp(channel * 0.55 + 0.04, 0.03, 0.58));
-  const sideColor = tint.map(channel => clamp(channel * 0.42 + 0.04, 0.03, 0.48));
+  const glowColor = tint.map(channel => clamp(channel * 0.68 + 0.08, 0.06, 0.72));
+  const sideColor = tint.map(channel => clamp(channel * 0.55 + 0.06, 0.05, 0.6));
   const positions = [];
   const colors = [];
   const sizes = [];
   const glowAlphas = [];
   const auraPoints = [
-    { x: 0, y: 0.06, z: 0, size: 1.4, alpha: 0.026, color: glowColor },
-    { x: -0.2, y: -0.02, z: 0.08, size: 1.02, alpha: 0.014, color: sideColor },
-    { x: 0.22, y: 0.02, z: -0.1, size: 0.96, alpha: 0.012, color: sideColor },
-    { x: 0.02, y: -0.2, z: 0.02, size: 0.82, alpha: 0.01, color: sideColor },
+    { x: 0, y: 0.06, z: 0, size: 1.4, alpha: 0.06, color: glowColor },
+    { x: -0.2, y: -0.02, z: 0.08, size: 1.02, alpha: 0.035, color: sideColor },
+    { x: 0.22, y: 0.02, z: -0.1, size: 0.96, alpha: 0.03, color: sideColor },
+    { x: 0.02, y: -0.2, z: 0.02, size: 0.82, alpha: 0.026, color: sideColor },
   ];
 
   for (const point of auraPoints) {
