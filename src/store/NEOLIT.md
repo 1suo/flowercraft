@@ -34,7 +34,7 @@ This directory contains the Pinia stores that manage the application's global st
   - `flowers`: Array of active `Flower` simulation instances.
   - `activeGenotype`: The `Genotype` currently selected or being designed. On fresh store initialization it defaults to the first evaluator example genotype, i.e. the current champion, when `src/data/exampleGenotypes.json` contains one.
   - `exampleGenotypes`: Evaluator-generated winner library imported from `src/data/exampleGenotypes.json`.
-  - Simulation settings: chemical context mode, context flux rate, mutation preview age, mutation gene/opcode rates, mutation range, active chemistry target, default generated context amount/count, new-lineage gene count/size, saved-context multiplier, and the saved environment context source.
+  - Simulation settings: chemical context mode, context flux rate, mutation preview age, mutation gene/opcode rates, mutation range, active chemistry target, default generated context amount/count, new-lineage gene count/size, saved-context multiplier, and the active serialized environment context source.
 - **Actions:**
   - `createFlower(genotype)`: Instantiates a new simulation.
   - `generateGenotype(genes)`: Factory for Genotype objects; without explicit genes it uses the new-lineage gene count/size settings.
@@ -43,7 +43,8 @@ This directory contains the Pinia stores that manage the application's global st
   - `setMutationGeneRate(rate)` / `setMutationOpcodeRate(rate)` / `setMutationRangeStart(start)` / `setMutationRangeEnd(end)`: Configure draft mutation generation.
   - `setNewLineageGeneCount(count)` / `setNewLineageGeneLength(length)`: Configure future random/new lineage genotype dimensions.
   - `getMutationSettings(genomeLength)`: Returns mutation settings clamped to the active flattened genotype length.
-  - `setEnvironmentContextSource(source)`: Stores the serialized source molecules used when new worker previews initialize.
+  - `setEnvironmentContextSource(source)`: Stores saved serialized source molecules used by current and future worker previews.
+  - `getSimulationSettings()`: Ensures the default generated environment source exists once and returns it for worker initialization. Generated source molecules are reused across regeneration/mutation; changing generated amount/count updates that generated source without randomizing existing molecules.
   - `deployActiveDna(tonConnectUI)`: **Blockchain Transaction**. Verifies wallet readiness, serializes the active genotype, and sends a transaction to the TON network to mint it as a digital asset.
 - **Dependencies:**
   - `src/flower/`: Imports `Flower`, `Genotype`.
@@ -57,7 +58,7 @@ This directory contains the Pinia stores that manage the application's global st
 ## Key Workflows
 
 ### Simulation Bridge
-The store acts as the factory and settings source for the simulation. The UI requests a new flower via `createFlower`, and `FlowerRenderer` passes store settings to `bioWorker` on init and context-mode changes. Mutation previews use `mutationAutoGrowAge` as the worker grow step target.
+The store acts as the factory and settings source for the simulation. The UI requests a new flower via `createFlower`, and `FlowerRenderer` passes store settings to `bioWorker` on init and context-mode changes. Mutation previews use `mutationAutoGrowAge` as the worker grow step target. The store owns the lab environment source: it lazily creates one generated default source, reuses it for new/random/mutated flowers, and replaces it only when a saved context is selected or generated-context dimensions are edited.
 
 ### Blockchain Integration
 1. **Serialization:** `activeGenotype.toHexString()` converts the DNA to a format suitable for on-chain storage.

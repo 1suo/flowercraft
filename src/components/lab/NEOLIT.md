@@ -22,7 +22,7 @@ The Lab module is the central hub of the application where the user interacts wi
   - The normal popup has Context / Genotype tabs; Genotype controls set gene count and gene size for the next random/new lineage with both slider and numeric entry. Its header exposes saved-context loading and a compact genome-length slider for random/new lineage setup, and its Genotype tab opens the DNA explorer.
   - The popup is constrained below the top status/lineage area and above bottom action groups so it does not sit under overlay buttons.
   - In draft mutation mode, the popup switches from chemistry controls to mutation controls and draft parameters: gene/opcode rates, flattened genotype range sliders, changed DNA counts, preview steps, generation transition, and short DNA id.
-  - Saved context multiplier is capped at 10.
+  - Saved context multiplier is capped at 10 and scales the store default context amount per saved molecule when a context is selected.
   - Saved library molecules are injected through serialized molecule graph data, not notation-only reconstruction.
 
 ### 3. Statistics

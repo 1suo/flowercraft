@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Made lab environment context source persistent
+    Files changed: src/store/flowerStore.js, src/components/FlowerRenderer.vue
+    Docs updated: NEOLIT.md, src/store/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: The flower store now lazily generates one default serialized environment source and reuses it across new lineages and mutation previews. Saved context selection replaces that store source, uses default context amount times multiplier per molecule, records the selected context, and active renderers watch the source to replace worker environment automatically.
+    Status: WAITING
+
     [2026-05-31] Kept camera focused on root-connected mesh
     Files changed: src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue
     Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
