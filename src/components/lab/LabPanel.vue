@@ -1,63 +1,66 @@
 <template>
   <div class="lab-panel-container absolute inset-0 pointer-events-none font-mono text-white select-none overflow-hidden">
-    <!-- Clean play controls -->
-    <div class="lab-status-bar">
-      <div class="stat-block">
-        <span>Cells</span>
-        <strong>{{ stats.rootCellCount ?? stats.cellCount }}</strong>
-      </div>
-      <div class="stat-block">
-        <span>Age</span>
-        <strong class="text-blue-400">{{ stats.age }}</strong>
-      </div>
-      <div class="expression-block">
-        <span>Expression</span>
-        <div class="expression-meter">
-          <strong>{{ stats.geneExecPercent }}%</strong>
-          <div class="expression-track">
-            <div class="expression-fill" :style="{ width: stats.geneExecPercent + '%' }"></div>
+    <div class="lab-top-panels">
+      <div class="flower-stats-panel">
+        <div class="stat-block">
+          <span>Cells</span>
+          <strong>{{ stats.rootCellCount ?? stats.cellCount }}</strong>
+        </div>
+        <div class="stat-block">
+          <span>Age</span>
+          <strong class="text-blue-400">{{ stats.age }}</strong>
+        </div>
+        <div class="expression-block">
+          <span>Expression</span>
+          <div class="expression-meter">
+            <strong>{{ stats.geneExecPercent }}%</strong>
+            <div class="expression-track">
+              <div class="expression-fill" :style="{ width: stats.geneExecPercent + '%' }"></div>
+            </div>
           </div>
         </div>
       </div>
-      <div class="top-panel-actions">
-        <div class="top-panel-context-group" aria-label="Chemical context actions">
-          <button
-            class="top-panel-button top-panel-context-random"
-            type="button"
-            title="Random chemistry and regrow"
-            aria-label="Random chemistry and regrow"
-            @click="randomizeContext"
-          >
-            <FlaskConical :size="15" aria-hidden="true" />
-          </button>
-          <button
-            class="top-panel-button top-panel-context-restore"
-            type="button"
-            title="Restore flower chemistry and regrow"
-            aria-label="Restore flower chemistry and regrow"
-            :disabled="!hasCreationContext"
-            @click="restoreCreationContext"
-          >
-            <TestTubeDiagonal :size="15" aria-hidden="true" />
-          </button>
-        </div>
-        <div class="top-panel-main-group" aria-label="Lab actions">
-          <button
-            class="top-panel-button top-panel-settings"
-            :class="{ active: panelOpen }"
-            type="button"
-            :title="panelOpen ? 'Close settings' : 'Open settings'"
-            :aria-label="panelOpen ? 'Close settings' : 'Open settings'"
-            :aria-pressed="panelOpen"
-            @click="$emit('toggle-panel')"
-          >
-            <SlidersHorizontal :size="15" aria-hidden="true" />
-          </button>
+      <div class="chem-settings-panel">
+        <div class="top-panel-actions">
+          <div class="top-panel-context-group" aria-label="Chemical context actions">
+            <button
+              class="top-panel-button top-panel-context-random"
+              type="button"
+              title="Random chemistry and regrow"
+              aria-label="Random chemistry and regrow"
+              @click="randomizeContext"
+            >
+              <FlaskConical :size="15" aria-hidden="true" />
+            </button>
+            <button
+              class="top-panel-button top-panel-context-restore"
+              type="button"
+              title="Restore flower chemistry and regrow"
+              aria-label="Restore flower chemistry and regrow"
+              :disabled="!hasCreationContext"
+              @click="restoreCreationContext"
+            >
+              <TestTubeDiagonal :size="15" aria-hidden="true" />
+            </button>
+          </div>
+          <div class="top-panel-main-group" aria-label="Chemical settings">
+            <button
+              class="top-panel-button top-panel-settings"
+              :class="{ active: panelOpen }"
+              type="button"
+              :title="panelOpen ? 'Close chemical settings' : 'Open chemical settings'"
+              :aria-label="panelOpen ? 'Close chemical settings' : 'Open chemical settings'"
+              :aria-pressed="panelOpen"
+              @click="$emit('toggle-panel')"
+            >
+              <SlidersHorizontal :size="15" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </div>
     </div>
 
-    <!-- Environment, genotype, and mutation popup -->
+    <!-- Environment and mutation popup -->
     <div v-if="panelOpen" class="panel-popup" :class="{ 'panel-popup-draft': mutationMode }" @click.stop>
       <div class="panel-popup-header">
         <div v-if="mutationMode" class="flex min-w-0 flex-1 items-center gap-3">
@@ -93,19 +96,6 @@
         
         <div class="flex items-center space-x-3">
           <div v-if="!mutationMode" class="header-tools" @click.stop>
-            <div class="header-genome-control">
-              <span>Genome</span>
-              <input
-                :value="flowerStore.newLineageGeneLength"
-                type="range"
-                min="2"
-                max="512"
-                step="2"
-                aria-label="New lineage genotype length"
-                @input="setNewLineageGeneLength"
-              />
-              <strong>{{ flowerStore.newLineageGenomeLength }}</strong>
-            </div>
             <button @click="showContextModal = true" class="mini-action text-primary-300 border-primary-500/30 bg-primary-500/20 hover:bg-primary-500 hover:text-dark-950">
               <FolderOpen :size="13" />
               Saved
@@ -238,141 +228,69 @@
         </template>
 
         <template v-else>
-          <div class="panel-tabs" @click.stop>
-            <button
-              v-for="tab in panelTabs"
-              :key="tab.id"
-              class="panel-tab"
-              :class="{ active: activePanelTab === tab.id }"
-              type="button"
-              @click="activePanelTab = tab.id"
-            >
-              {{ tab.label }}
-            </button>
+          <div class="context-controls" @click.stop>
+            <label>
+              <span>Default amount</span>
+              <strong>{{ flowerStore.defaultContextAmount }}</strong>
+            </label>
+            <input
+              :value="flowerStore.defaultContextAmount"
+              type="range"
+              min="500"
+              max="50000"
+              step="500"
+              @input="setDefaultContextAmount"
+            />
+          </div>
+          <div class="context-controls" @click.stop>
+            <label>
+              <span>Default count</span>
+              <strong>{{ flowerStore.defaultContextCount }}</strong>
+            </label>
+            <input
+              :value="flowerStore.defaultContextCount"
+              type="range"
+              min="1"
+              max="64"
+              step="1"
+              @input="setDefaultContextCount"
+            />
           </div>
 
-          <template v-if="activePanelTab === 'context'">
-            <div class="context-controls" @click.stop>
-              <label>
-                <span>Default amount</span>
-                <strong>{{ flowerStore.defaultContextAmount }}</strong>
-              </label>
-              <input
-                :value="flowerStore.defaultContextAmount"
-                type="range"
-                min="500"
-                max="50000"
-                step="500"
-                @input="setDefaultContextAmount"
+          <div class="space-y-2">
+            <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Context</span>
+            <div class="flex flex-wrap gap-1.5 content-start">
+              <ChemicalTag
+                v-for="chem in chemicals"
+                :key="chem.id"
+                :chemical="chem.chemical"
+                :amount="chem.amount"
+                size="md"
               />
             </div>
-            <div class="context-controls" @click.stop>
-              <label>
-                <span>Default count</span>
-                <strong>{{ flowerStore.defaultContextCount }}</strong>
-              </label>
-              <input
-                :value="flowerStore.defaultContextCount"
-                type="range"
-                min="1"
-                max="64"
-                step="1"
-                @input="setDefaultContextCount"
-              />
-            </div>
+          </div>
 
-            <div class="space-y-2">
-              <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Context</span>
-              <div class="flex flex-wrap gap-1.5 content-start">
+          <div v-if="flowerStore.customChemicals.length" class="space-y-2 pb-2">
+            <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Library</span>
+            <div class="flex flex-wrap gap-1.5 content-start">
+              <div
+                v-for="saved in flowerStore.customChemicals"
+                :key="saved.notation"
+                class="relative group"
+              >
                 <ChemicalTag
-                  v-for="chem in chemicals"
-                  :key="chem.id"
-                  :chemical="chem.chemical"
-                  :amount="chem.amount"
+                  :chemical="Chemical.fromSerialized(saved)"
                   size="md"
+                  variant="solid"
+                  :interactive="false"
+                  @tap="$emit('add-chem', saved, 10)"
                 />
-              </div>
-            </div>
-
-            <div v-if="flowerStore.customChemicals.length" class="space-y-2 pb-2">
-              <span class="text-[8px] font-normal text-gray-500 capitalize px-1">Library</span>
-              <div class="flex flex-wrap gap-1.5 content-start">
-                <div
-                  v-for="saved in flowerStore.customChemicals"
-                  :key="saved.notation"
-                  class="relative group"
-                >
-                  <ChemicalTag
-                    :chemical="Chemical.fromSerialized(saved)"
-                    size="md"
-                    variant="solid"
-                    :interactive="false"
-                    @tap="$emit('add-chem', saved, 10)"
-                  />
-                  <div class="absolute inset-0 flex-center pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
-                    <span class="bg-primary-500 text-dark-950 text-[7px] font-normal px-1 rounded">INJECT</span>
-                  </div>
+                <div class="absolute inset-0 flex-center pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity">
+                  <span class="bg-primary-500 text-dark-950 text-[7px] font-normal px-1 rounded">INJECT</span>
                 </div>
               </div>
             </div>
-          </template>
-
-          <template v-else>
-            <div class="context-controls" @click.stop>
-              <label>
-                <span>Genes</span>
-                <input
-                  class="control-number"
-                  :value="flowerStore.newLineageGeneCount"
-                  type="number"
-                  min="1"
-                  max="128"
-                  step="1"
-                  @change="setNewLineageGeneCount"
-                />
-              </label>
-              <input
-                :value="flowerStore.newLineageGeneCount"
-                type="range"
-                min="1"
-                max="128"
-                step="1"
-                @input="setNewLineageGeneCount"
-              />
-            </div>
-            <div class="context-controls" @click.stop>
-              <label>
-                <span>Gene size</span>
-                <input
-                  class="control-number"
-                  :value="flowerStore.newLineageGeneLength"
-                  type="number"
-                  min="2"
-                  max="512"
-                  step="2"
-                  @change="setNewLineageGeneLength"
-                />
-              </label>
-              <input
-                :value="flowerStore.newLineageGeneLength"
-                type="range"
-                min="2"
-                max="512"
-                step="2"
-                @input="setNewLineageGeneLength"
-              />
-            </div>
-            <div class="mutation-grid">
-              <div class="mutation-param">
-                <span>Genome</span>
-                <strong>{{ flowerStore.newLineageGenomeLength }}</strong>
-              </div>
-              <div class="mutation-param">
-                <span>Opcodes</span>
-                <strong>{{ Math.floor(flowerStore.newLineageGenomeLength / 2) }}</strong>
-              </div>
-            </div>
-          </template>
+          </div>
         </template>
       </div>
     </div>
@@ -445,10 +363,6 @@ import { Chemical } from '../../flower/chemical.js';
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();
 const uiStore = useUiStore();
-const panelTabs = [
-  { id: 'context', label: 'Context' },
-  { id: 'genotype', label: 'Genotype' },
-];
 
 const props = defineProps({
   chemicals: { type: Array, default: () => [] },
@@ -460,7 +374,6 @@ const props = defineProps({
   creationContextSource: { type: Array, default: () => [] },
 });
 const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'toggle-panel', 'regrow-flower']);
-const activePanelTab = ref('context');
 const showContextModal = ref(false);
 const hasCreationContext = computed(() => Array.isArray(props.creationContextSource) && props.creationContextSource.length > 0);
 
@@ -479,7 +392,6 @@ function loadContextToFlower(contextId) {
 
 function randomizeContext() {
   const source = flowerStore.regenerateEnvironmentContextSource();
-  activePanelTab.value = 'context';
   emit('regrow-flower', {
     title: 'Context randomized',
     message: `${source?.length || 0} environment molecules regenerated; flower restarted.`,
@@ -493,7 +405,6 @@ function restoreCreationContext() {
   }
 
   const source = flowerStore.setEnvironmentContextSource(props.creationContextSource, 'flower');
-  activePanelTab.value = 'context';
   emit('regrow-flower', {
     title: 'Flower context restored',
     message: `${source?.length || 0} creation molecules loaded; flower restarted.`,
@@ -558,14 +469,6 @@ function setDefaultContextCount(event) {
   flowerStore.setDefaultContextCount(event.target.value);
 }
 
-function setNewLineageGeneCount(event) {
-  flowerStore.setNewLineageGeneCount(event.target.value);
-}
-
-function setNewLineageGeneLength(event) {
-  flowerStore.setNewLineageGeneLength(event.target.value);
-}
-
 function percent(value) {
   const normalized = Number(value);
   if (!Number.isFinite(normalized)) return '0%';
@@ -576,9 +479,19 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 </script>
 
 <style scoped>
-.lab-status-bar {
-  @apply absolute top-3 left-3 right-3 pointer-events-auto bg-glass-bg rounded-lg px-3 py-2 border border-glass-border backdrop-blur-glass shadow-glass grid items-center gap-2 text-[10px] z-[60] overflow-hidden;
-  grid-template-columns: 3.2rem 3.2rem minmax(6rem, 1fr) auto;
+.lab-top-panels {
+  @apply absolute top-3 left-3 right-3 z-[60] flex items-start justify-between gap-2 pointer-events-none text-[10px];
+}
+
+.flower-stats-panel {
+  @apply pointer-events-auto grid min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-lg border border-glass-border bg-glass-bg px-3 py-2 shadow-glass backdrop-blur-glass;
+  grid-template-columns: 3.2rem 3.2rem minmax(6rem, 1fr);
+  min-height: 3.25rem;
+  max-height: 3.25rem;
+}
+
+.chem-settings-panel {
+  @apply pointer-events-auto flex shrink-0 items-center rounded-lg border border-white/10 bg-black/40 px-2 py-2 shadow-glass backdrop-blur-glass;
   min-height: 3.25rem;
   max-height: 3.25rem;
 }
@@ -650,17 +563,27 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 }
 
 @media (max-width: 640px) {
-  .lab-status-bar {
-    grid-template-columns: 2.6rem 2.6rem minmax(4.2rem, 1fr) auto;
+  .lab-top-panels {
     gap: 0.375rem;
+    left: 0.5rem;
+    right: 0.5rem;
+  }
+
+  .flower-stats-panel {
+    grid-template-columns: 2.6rem 2.6rem minmax(4.2rem, 1fr);
     padding-left: 0.5rem;
     padding-right: 0.5rem;
+  }
+
+  .chem-settings-panel {
+    padding-left: 0.375rem;
+    padding-right: 0.375rem;
   }
 }
 
 @media (max-width: 420px) {
-  .lab-status-bar {
-    grid-template-columns: 2.2rem 2.2rem minmax(3rem, 1fr) auto;
+  .flower-stats-panel {
+    grid-template-columns: 2.2rem 2.2rem minmax(3rem, 1fr);
   }
 
   .top-panel-actions {
@@ -716,35 +639,6 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .header-context-actions {
   @apply flex min-w-0 flex-1 items-center gap-2;
-}
-
-.header-genome-control {
-  @apply hidden min-w-[8rem] items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-2 py-1 sm:flex;
-  max-width: 13rem;
-}
-
-.header-genome-control span {
-  @apply text-[8px] uppercase text-gray-500;
-}
-
-.header-genome-control input {
-  @apply min-w-0 flex-1;
-}
-
-.header-genome-control strong {
-  @apply w-10 text-right text-[9px] font-normal text-primary-300;
-}
-
-.panel-tabs {
-  @apply grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/30 p-1;
-}
-
-.panel-tab {
-  @apply h-8 rounded-md text-[9px] uppercase text-gray-500 transition-colors hover:text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-}
-
-.panel-tab.active {
-  @apply bg-primary-500 text-dark-950 shadow-lg shadow-primary-500/20;
 }
 
 .mutation-controls {
