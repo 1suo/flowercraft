@@ -13,7 +13,7 @@ The Lab module is the central hub of the application where the user interacts wi
   - Default view exposes user-facing status plus small evaluator examples/settings/mint buttons. The larger controls open only when the top settings trigger is active.
   - The examples button appears when `flowerStore.exampleGenotypes` has evaluator winners and opens a compact modal. Selecting a winner emits `select-example`; `FlowerRenderer` and `PlantEvolution` forward it to `PhytoLab.vue`, which resets the lineage to a flower created from that genotype.
   - The top lab overlay uses a fixed-height no-wrap grid so stats and viewport changes do not resize or push controls onto a second line.
-  - Manual grow actions are owned by `ActionButtons.vue` and are executed through the visible `PlantEvolution` renderer as streamed one-step worker updates.
+  - One-step grow is triggered only by a short tap on the active flower renderer canvas; `PlantEvolution.vue` filters pointer gestures by target, movement, and release time before forwarding to `PhytoLab.vue`, which grows the visible renderer through the existing `growActive(1)` path.
   - Physics readouts and re-relax controls live in the global top status line, not in the lab stats panel.
   - Chemical popup injection is environment-only; the root consumes from the environment through simulation absorption instead of a UI target switch.
   - Chemical context mode exposes Auto / Endless settings; stale Manual state is normalized back to Auto when the panel mounts.
@@ -32,16 +32,16 @@ The Lab module is the central hub of the application where the user interacts wi
 
 ### 4. Evolution & Control
 - **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer. During draft comparison it keeps committed parent and draft renderers mounted in parallel so both meshes can pre-grow/pre-relax and flip instantly by opacity.
-- **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with touch-sized generation restore controls. `PhytoLab.vue` places it as a label-free, background-free overlay directly under the top status panel.
+- **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with padded generation restore controls. Its first icon button creates a new random lineage before the generation buttons. `PhytoLab.vue` places it as a label-free, background-free overlay directly under the top status panel with viewport-safe side insets.
 - **`ActionButtons.vue`:** Contextual icon-only bottom action overlay for the renderer.
-  - Normal state has two bottom groups: Mutate/Random and Grow/Grow 10. The random action uses a dice icon.
-  - Draft state restores large top-corner Preview-parent and Discard buttons, with bottom groups for Mutate-again/Keep and Grow/Grow 10.
+  - Normal state has viewport-inset bottom-corner buttons for Mutate and golden Grow 10; one-step grow is handled by renderer tap and random lineage reset lives in the lineage bar.
+  - Draft state restores viewport-inset top-corner Preview-parent and Discard buttons, with direct bottom buttons for Mutate-again, Keep, and golden Grow 10.
   - Settings and mint controls live in the compact top `LabPanel`. DNA explorer access lives in the popup Genotype tab.
-  - Grow actions are separate same-size row buttons: one streams 1 worker step and the other streams 10 worker steps. Action colors follow the shared button semantics: primary for growth/keep, accent for mutation, danger for discard/random.
+  - Grow 10 remains an explicit golden button; one-step grow is a tap gesture on the active renderer. Action colors follow the shared button semantics: accent for mutation, primary for keep, danger for discard/new lineage.
   - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, supports hold-to-compare against the pre-relaxed committed parent, and lineage flower worker initialization auto-grows to the configured step count.
   - Random lineage reset is immediate, and mint/reset/mutation feedback uses the global status line.
 - **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a Step-by-Step VM execution tracer.
-- **`CellViewer.vue`:** An interactive inspector for individual cells. Uses accordions to organize data:
+- **`CellViewer.vue`:** Component for individual cell inspection, not currently opened by renderer cell taps. Uses accordions to organize data:
   - **Descriptor**: Breakdown of biological traits with metabolic/structural color coding.
   - **Gene VM Trace**: Live step-through of the cell's active gene logic.
   - **Chemistry**: List of internal compounds with integer amounts.
