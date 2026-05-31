@@ -43,6 +43,12 @@ function readHexInt(hex, cursor, width, label) {
   };
 }
 
+function randomUnit(rng) {
+  if (typeof rng === 'function') return rng();
+  if (rng && typeof rng.next === 'function') return rng.next();
+  return Math.random();
+}
+
 export class Genotype {
   constructor(genes) {
     this.genes = genes || this.generateInitialGenes(config.genotype.defaults.geneCount);
@@ -75,6 +81,9 @@ export class Genotype {
     const newGenes = this.genes.map(
       (gene) => new Gene(gene.sequence.length, gene.sequence, gene.base),
     );
+    if (rate1 <= 0 || rate2 <= 0) {
+      return new Genotype(newGenes);
+    }
     const totalLength = this.getLinearLength();
     const rangeStart = Number.isFinite(options.rangeStart)
       ? Math.max(0, Math.min(totalLength, Math.round(options.rangeStart)))
@@ -92,10 +101,11 @@ export class Genotype {
 
       if (rangeEnd <= geneStart || rangeStart >= geneEnd) continue;
 
-      if (Math.random() < rate1) {
+      if (randomUnit(options.rng) < rate1) {
         const mutatedGene = gene.mutate(rate2, {
           rangeStart: Math.max(0, rangeStart - geneStart),
           rangeEnd: Math.min(gene.sequence.length, rangeEnd - geneStart),
+          rng: options.rng,
         });
         // Replace with mutated version (even if unchanged, it’s a new instance)
         gene.sequence = mutatedGene.sequence;
@@ -105,12 +115,12 @@ export class Genotype {
     return new Genotype(newGenes);
   }
 
-  crossover(otherGenotype) {
+  crossover(otherGenotype, options = {}) {
     const newGenes = [];
     const shorterGeneCount = Math.min(this.genes.length, otherGenotype.genes.length);
 
     for (let i = 0; i < shorterGeneCount; i++) {
-      newGenes.push(Math.random() < 0.5 ? this.genes[i] : otherGenotype.genes[i]);
+      newGenes.push(randomUnit(options.rng) < 0.5 ? this.genes[i] : otherGenotype.genes[i]);
     }
 
     return new Genotype(newGenes);
@@ -290,6 +300,7 @@ export class Gene {
 
     const opcodes = this.sequence.match(/.{1,2}/g).slice(); // Copy array
     let mutated = false;
+    if (rate <= 0) return new Gene(this.sequence.length, this.sequence, this.base);
     const rangeStart = Number.isFinite(options.rangeStart)
       ? Math.max(0, Math.min(this.sequence.length, Math.round(options.rangeStart)))
       : 0;
@@ -302,7 +313,7 @@ export class Gene {
       const opcodeEnd = opcodeStart + 2;
       if (opcodeEnd <= rangeStart || opcodeStart >= rangeEnd) continue;
 
-      if (Math.random() < rate) {
+      if (randomUnit(options.rng) < rate) {
         const oldOpcode = opcodes[i];
         const category = getCategory(oldOpcode);
 
@@ -315,7 +326,7 @@ export class Gene {
         let newOpcode;
         do {
           newOpcode =
-            replacements[Math.floor(Math.random() * replacements.length)];
+            replacements[Math.floor(randomUnit(options.rng) * replacements.length)];
         } while (newOpcode === oldOpcode);
 
         opcodes[i] = newOpcode;

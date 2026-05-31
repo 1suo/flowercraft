@@ -142,9 +142,11 @@ function createMoleculeGroup(chem) {
 
   chem.nodes.forEach((n, i) => {
     if (n.x === undefined || n.y === undefined || n.z === undefined) {
-      n.x = (Math.random() - 0.5) * 5;
-      n.y = (Math.random() - 0.5) * 5;
-      n.z = (Math.random() - 0.5) * 5;
+      const angle = (i / Math.max(1, chem.nodes.length)) * Math.PI * 2;
+      const shell = 1 + (i % 3) * 0.35;
+      n.x = Math.cos(angle) * shell * 2;
+      n.y = Math.sin(angle) * shell * 2;
+      n.z = ((i % 2) - 0.5) * 0.8;
     }
     pos[i * 3] = n.x;
     pos[i * 3 + 1] = n.y;

@@ -7,6 +7,7 @@ import { Cell } from '../src/flower/cell.js';
 import { Flower } from '../src/flower/flower.js';
 import { Gene, Genotype } from '../src/flower/genotype.js';
 import { GeneVM } from '../src/flower/genevm.js';
+import { structuralKeyOf } from '../src/flower/determinism.js';
 import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
 import { separateVertices } from '../src/flower/vertexSeparation.js';
 import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
@@ -33,6 +34,100 @@ function assertAlmostEqual(actual, expected, message) {
 
 function descriptorFromBytes(bytes) {
   return bytes.reduce((descriptor, byte, index) => descriptor | (BigInt(byte) << BigInt(index * 8)), 0n);
+}
+
+function rounded(value) {
+  return Number(value || 0).toFixed(6);
+}
+
+function chemicalMapSignature(map) {
+  return Array.from(map.entries())
+    .map(([id, item]) => ({
+      id,
+      key: structuralKeyOf(item.chemical),
+      amount: rounded(item.amount),
+    }))
+    .sort((a, b) => `${a.key}:${a.id}`.localeCompare(`${b.key}:${b.id}`));
+}
+
+function flowerSignature(flower) {
+  return JSON.stringify({
+    age: flower.age,
+    expressionProgress: rounded(flower.getExpressionProgress()),
+    graph: Array.from(flower.graph.edges)
+      .map((edge) => flower.graph.edgeArray(edge).slice().sort((a, b) => a - b))
+      .sort((a, b) => a.join('-').localeCompare(b.join('-'))),
+    externalChemicals: chemicalMapSignature(flower.externalChemicals),
+    cells: flower.cells
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map((cell) => ({
+        id: cell.id,
+        generation: cell.generation,
+        activeGeneIndex: cell.activeGeneIndex,
+        expressionCursor: cell.expressionCursor,
+        lastExpressionGeneIndex: cell.lastExpressionGeneIndex,
+        descriptor: BigInt.asUintN(64, cell.descriptor).toString(16),
+        age: cell.metrics.age,
+        mass: rounded(cell.metrics.mass),
+        position: {
+          x: rounded(cell.position?.x),
+          y: rounded(cell.position?.y),
+          z: rounded(cell.position?.z),
+        },
+        chemicals: chemicalMapSignature(cell.chemicalContext),
+      })),
+    particles: flower.particles.map((particle) => ({
+      id: particle.id,
+      sourceCellId: particle.sourceCellId,
+      moleculeKey: structuralKeyOf(particle.chemical),
+      amount: rounded(particle.amount),
+      ttl: particle.ttl,
+      offset: particle.offset,
+      velocity: {
+        x: rounded(particle.velocity?.x),
+        y: rounded(particle.velocity?.y),
+        z: rounded(particle.velocity?.z),
+      },
+    })),
+    seeds: flower.seeds.map((seed) => ({
+      id: seed.id,
+      sourceCellId: seed.sourceCellId,
+      ageCreated: seed.ageCreated,
+      genotypeHex: seed.genotypeHex,
+      descriptor: seed.descriptor,
+      chemicals: (seed.chemicalContext || [])
+        .map((item) => ({
+          key: structuralKeyOf(Chemical.fromSerialized(item.molecule)),
+          amount: rounded(item.amount),
+        }))
+        .sort((a, b) => a.key.localeCompare(b.key)),
+    })),
+  });
+}
+
+async function growDeterministicSignature(genotypeHex, serializedContext, steps) {
+  ChemicalRegistry.clear();
+  const flower = new Flower(Genotype.fromHexString(genotypeHex), {
+    contextMode: 'autoinject',
+    contextFluxRate: 0.08,
+    contextSource: serializedContext.map((item) => ({
+      chemical: Chemical.fromSerialized(item.molecule),
+      amount: item.amount,
+    })),
+  });
+  for (let i = 0; i < steps; i++) {
+    await flower.grow();
+  }
+  return flowerSignature(flower);
+}
+
+{
+  for (const file of ['src/flower/flower.js', 'src/flower/cell.js']) {
+    const source = readFileSync(file, 'utf8');
+    assert.equal(source.includes('Math.random'), false, `${file} must not use runtime randomness`);
+    assert.equal(source.includes('generateRandom('), false, `${file} must not generate random chemistry during growth`);
+  }
 }
 
 {
@@ -319,7 +414,6 @@ function descriptorFromBytes(bytes) {
 }
 
 {
-  const originalRandom = Math.random;
   const genotype = new Genotype([]);
   const chemical = new Chemical('absorb-equivalence');
   chemical.generateRandom(3);
@@ -330,23 +424,17 @@ function descriptorFromBytes(bytes) {
   mapCell.updateDescriptor();
   directCell.updateDescriptor();
 
-  try {
-    Math.random = () => 0.99;
-    const mapSource = { chemical, amount: 10 };
-    mapCell.absorbChemicals(new Map([[chemical.id, mapSource]]), 0.5);
+  const mapSource = { chemical, amount: 10 };
+  mapCell.absorbChemicals(new Map([[chemical.id, mapSource]]), 0.5);
 
-    Math.random = () => 0.99;
-    const directSource = { chemical, amount: 10 };
-    directCell.absorbChemical(chemical, directSource.amount, 0.5, directSource);
+  const directSource = { chemical, amount: 10 };
+  directCell.absorbChemical(chemical, directSource.amount, 0.5, directSource);
 
-    const mapAmount = Array.from(mapCell.chemicalContext.values())[0]?.amount || 0;
-    const directAmount = Array.from(directCell.chemicalContext.values())[0]?.amount || 0;
+  const mapAmount = Array.from(mapCell.chemicalContext.values())[0]?.amount || 0;
+  const directAmount = Array.from(directCell.chemicalContext.values())[0]?.amount || 0;
 
-    assert.equal(directAmount, mapAmount, 'direct absorption should match map-based absorption');
-    assert.equal(directSource.amount, mapSource.amount, 'direct absorption should deplete source the same way');
-  } finally {
-    Math.random = originalRandom;
-  }
+  assert.equal(directAmount, mapAmount, 'direct absorption should match map-based absorption');
+  assert.equal(directSource.amount, mapSource.amount, 'direct absorption should deplete source the same way');
 }
 
 {
@@ -427,6 +515,23 @@ function descriptorFromBytes(bytes) {
   await flower.grow();
   const after = flower.externalChemicals.get(id).amount;
   assert.ok(after < before, 'manual context should deplete when cells absorb from it');
+}
+
+{
+  ChemicalRegistry.clear();
+  const contextChemical = new Chemical('deterministic-regrow-context');
+  contextChemical.generateRandom(5);
+  const serializedContext = [{ molecule: contextChemical.serialize(), amount: 1500 }];
+  const genotype = new Genotype([
+    new Gene(6, 'TGTGGA'),
+    new Gene(6, 'TGGAGA'),
+    new Gene(2, 'GG'),
+  ]);
+  const genotypeHex = genotype.toHexString();
+
+  const first = await growDeterministicSignature(genotypeHex, serializedContext, 18);
+  const second = await growDeterministicSignature(genotypeHex, serializedContext, 18);
+  assert.equal(first, second, 'same genotype and serialized context should replay identical growth');
 }
 
 {

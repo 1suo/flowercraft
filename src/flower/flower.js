@@ -1,6 +1,7 @@
 import { Hypergraph } from "./hypergraph.js";
 import { Cell } from "./cell.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
+import { DeterministicRng, orderedMapEntries, stableHashString, stableHashUint, structuralKeyOf, topologyPlacement } from "./determinism.js";
 
 export const CONTEXT_MODES = {
   AUTOINJECT: "autoinject",
@@ -72,6 +73,16 @@ function normalizeContextCount(count) {
   return Math.max(1, Math.min(64, Math.round(count)));
 }
 
+function contextItemsSignature(items = []) {
+  return Array.from(items || [])
+    .map((item) => {
+      const chemical = item.chemical || item;
+      return `${structuralKeyOf(chemical)}:${Math.round((Number(item.amount) || 0) * 1000000)}`;
+    })
+    .sort()
+    .join("|");
+}
+
 export class Flower {
   static currentId = 0;
 
@@ -86,6 +97,8 @@ export class Flower {
     this.contextFluxRate = normalizeFluxRate(options.contextFluxRate);
     this.defaultContextAmount = normalizeContextAmount(options.defaultContextAmount);
     this.defaultContextCount = normalizeContextCount(options.defaultContextCount);
+    this.identityKey = "";
+    this.identitySeed = 0;
 
     // External chemical pool and its maintenance source are separate:
     // the pool is what cells absorb from, source is the target field/reservoir.
@@ -99,8 +112,17 @@ export class Flower {
     this.nextParticleId = 0;
     this.nextSeedId = 0;
     this._initializeEnvironment(options.contextSource);
+    this._refreshIdentity();
 
     this.initializeRootCell();
+  }
+
+  _refreshIdentity() {
+    const sourceSignature = this.contextSource.size
+      ? contextItemsSignature(this.contextSource.values())
+      : `default:${this.defaultContextAmount}:${this.defaultContextCount}`;
+    this.identityKey = stableHashString(`${this.genotype?.toHexString?.() || ""}|${sourceSignature}`);
+    this.identitySeed = stableHashUint(this.identityKey);
   }
 
   _initializeEnvironment(contextSource) {
@@ -117,8 +139,22 @@ export class Flower {
   }
 
   _createDefaultContextItem(index) {
-    const chemical = new Chemical(`env_${index}`);
-    chemical.generateRandom(Math.floor(Math.random() * 8) + 2);
+    const chemical = Chemical.fromDeterministicContext({
+      action: "default-context",
+      descriptorBytes: [
+        index * 31,
+        this.defaultContextCount * 17,
+        this.defaultContextAmount / 250,
+        this.defaultContextAmount / 125,
+        index * 47,
+        192,
+        96 + index * 11,
+        128 + this.defaultContextCount * 3,
+      ],
+      topologyBytes: [index * 23, this.defaultContextCount * 19, 0, 0, 0, 128, 64, 0],
+      serial: index,
+    });
+    chemical.id = `env_${index}_${chemical.id}`;
     return { chemical, amount: this.defaultContextAmount };
   }
 
@@ -148,6 +184,7 @@ export class Flower {
         });
       }
     }
+    this._refreshIdentity();
   }
 
   addExternalChemical(chemical, amount, updateSource = false) {
@@ -161,6 +198,7 @@ export class Flower {
       const source = this.contextSource.get(registered.id);
       if (source) source.amount += amount;
       else this.contextSource.set(registered.id, { chemical: registered, amount });
+      this._refreshIdentity();
     }
   }
 
@@ -200,6 +238,7 @@ export class Flower {
           existing.amount = sourceItem.amount;
         }
       }
+      this._refreshIdentity();
     }
   }
 
@@ -305,12 +344,21 @@ export class Flower {
           // Total entities = parent + daughters
           const totalEntities = result.added.length + 1;
 
-          for (const newId of result.added) {
+          const topologyBytes = this.getTopologyContextBytes(parentCell.id);
+          const neighborPositions = [...this.graph.getVertexInfo(parentCell.id).neighbors]
+            .map((id) => this.cellsById.get(id)?.position)
+            .filter(Boolean);
+
+          for (const [index, newId] of result.added.entries()) {
             const daughter = parentCell.divide(newId, totalEntities);
-            daughter.position = {
-              x: parentCell.position.x + (Math.random() - 0.5) * 0.2,
-              y: parentCell.position.y + (Math.random() - 0.5) * 0.2,
-            };
+            daughter.position = topologyPlacement({
+              parentPosition: parentCell.position,
+              neighborPositions,
+              topologyBytes,
+              siblingIndex: index,
+              siblingCount: result.added.length,
+              tieKey: `${this.identityKey}:${parentCell.id}:${newId}:${data.args.action}`,
+            });
             this.cells.push(daughter);
             this.cellsById.set(daughter.id, daughter);
           }
@@ -364,7 +412,7 @@ export class Flower {
 
   depositPollenParticle(particle) {
     const sourceInfo = this.graph.getVertexInfo(particle.sourceCellId);
-    const candidateIds = sourceInfo ? [...sourceInfo.neighbors] : [];
+    const candidateIds = sourceInfo ? [...sourceInfo.neighbors].sort((a, b) => a - b) : [];
     let target = null;
     let targetScore = 0;
 
@@ -372,7 +420,7 @@ export class Flower {
       const cell = this.cellsById.get(id);
       if (!cell) continue;
       const score = cell.getPhaseProjection().receptivity;
-      if (score > targetScore) {
+      if (score > targetScore || (score === targetScore && (!target || cell.id < target.id))) {
         target = cell;
         targetScore = score;
       }
@@ -418,7 +466,7 @@ export class Flower {
       }
 
       const id = this.nextParticleId++;
-      const velocity = particleVector((this.id + 1) * 4099 + (cell.id + 1) * 131 + id, 0.32 + phase.bloomStrength * 0.42);
+      const velocity = particleVector((this.identitySeed + 1) * 4099 + (cell.id + 1) * 131 + id, 0.32 + phase.bloomStrength * 0.42);
       this.particles.push({
         id,
         sourceCellId: cell.id,
@@ -455,10 +503,10 @@ export class Flower {
     cell.seedAccumulator -= 1;
     cell.lastSeedAge = cell.metrics.age || 0;
     const seedGenotype = this.deriveSeedGenotype(cell, phase, condensate);
-    const offset = particleVector((this.id + 1) * 8191 + (cell.id + 1) * 97 + this.nextSeedId, 0.2);
+    const offset = particleVector((this.identitySeed + 1) * 8191 + (cell.id + 1) * 97 + this.nextSeedId, 0.2);
 
     this.seeds.push({
-      id: `${this.id}:${this.nextSeedId++}`,
+      id: `${this.identityKey}:${this.nextSeedId++}`,
       parentFlowerId: this.id,
       sourceCellId: cell.id,
       ageCreated: this.age,
@@ -488,7 +536,7 @@ export class Flower {
   }
 
   collectSeedCondensate(cell, phase) {
-    const sorted = Array.from(cell.chemicalContext.entries())
+    const sorted = orderedMapEntries(cell.chemicalContext, ([id, item]) => `${structuralKeyOf(item.chemical)}:${id}`)
       .filter(([, item]) => item.amount >= 1 && item.chemical?.getDescriptor)
       .map(([id, item]) => {
         const descriptor = item.chemical.getDescriptor();
@@ -501,7 +549,7 @@ export class Flower {
           score: item.amount * (0.30 + energy * 0.24 + signal * 0.22 + stability * 0.24),
         };
       })
-      .sort((a, b) => b.score - a.score)
+      .sort((a, b) => b.score - a.score || structuralKeyOf(a.item.chemical).localeCompare(structuralKeyOf(b.item.chemical)))
       .slice(0, 6);
 
     const condensate = [];
@@ -545,7 +593,21 @@ export class Flower {
     const geneRate = clamp01(0.035 + phase.reproductivePotential * 0.13 + chemicalBias * 0.07);
     const opcodeRate = clamp01(0.018 + phase.bloomStrength * 0.08 + chemicalBias * 0.12);
 
-    return this.genotype.mutate(geneRate, opcodeRate, { rangeStart, rangeEnd });
+    const mutationKey = [
+      this.identityKey,
+      cell.id,
+      cell.metrics.age,
+      cell.lastExpressionGeneIndex ?? cell.activeGeneIndex,
+      phase.bloomStrength.toFixed(6),
+      phase.reproductivePotential.toFixed(6),
+      condensate.map((item) => `${structuralKeyOf(item.chemical)}:${Math.round(item.amount * 1000)}`).join("|"),
+    ].join(":");
+
+    return this.genotype.mutate(geneRate, opcodeRate, {
+      rangeStart,
+      rangeEnd,
+      rng: new DeterministicRng(mutationKey),
+    });
   }
 
   async grow() {

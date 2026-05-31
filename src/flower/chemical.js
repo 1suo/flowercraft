@@ -2,6 +2,7 @@
 // PURE MINIMAL EMERGENT CHEMISTRY — NO TEMPLATES, NO PREFERENCES
 // =====================================================================
 
+import { stableHashString } from "./determinism.js";
 import { VF3 } from "./vf3.js";
 
 const SCHEMES = {
@@ -397,6 +398,24 @@ export class Chemical {
     );
 
     return [r, g, b];
+  }
+
+  static composeAtomType({ valence = 2, enByte = 128, radiusByte = 128 } = {}) {
+    const v = Math.max(1, Math.min(4, Math.round(valence)));
+    const vBits = Math.max(0, Math.min(ACTIVE_SCHEME.valence.mask, v - ACTIVE_SCHEME.valence.offset));
+    const enBits = Math.max(
+      0,
+      Math.min(ACTIVE_SCHEME.en.mask, Math.round((Math.max(0, Math.min(255, enByte)) / 255) * ACTIVE_SCHEME.en.mask)),
+    );
+    const radiusBits = Math.max(
+      0,
+      Math.min(ACTIVE_SCHEME.radius.mask, Math.round((Math.max(0, Math.min(255, radiusByte)) / 255) * ACTIVE_SCHEME.radius.mask)),
+    );
+    return (
+      (vBits << ACTIVE_SCHEME.valence.shift)
+      | (enBits << ACTIVE_SCHEME.en.shift)
+      | (radiusBits << ACTIVE_SCHEME.radius.shift)
+    ) & 0xff;
   }
 
   _invalidateCache() {
@@ -1582,6 +1601,99 @@ export class Chemical {
     }
 
     this._invalidateCache();
+  }
+
+  static fromDeterministicContext(context = {}) {
+    const descriptorBytes = Array.isArray(context.descriptorBytes) ? context.descriptorBytes : [];
+    const topologyBytes = Array.isArray(context.topologyBytes) ? context.topologyBytes : [];
+    const base = context.baseChemical;
+    const serial = Number(context.serial) || 0;
+    const action = context.action || "synthesize";
+    const id = `det_${stableHashString([
+      action,
+      descriptorBytes.join(","),
+      topologyBytes.join(","),
+      base?.getStructuralKey?.() || "",
+      context.geneIndex ?? 0,
+      context.cellGeneration ?? 0,
+      serial,
+    ].join("|"))}`;
+
+    const targetValence = 1 + ((descriptorBytes[7] || 0) + (topologyBytes[0] || 0) + serial) % 4;
+    const atomType = Chemical.composeAtomType({
+      valence: targetValence,
+      enByte: Math.round(((descriptorBytes[4] || 0) + (descriptorBytes[5] || 0)) / 2),
+      radiusByte: Math.round(((descriptorBytes[0] || 0) + (descriptorBytes[7] || 0)) / 2),
+    });
+
+    if (base?.nodes?.length) {
+      const chem = new Chemical(id);
+      chem.nodes = base.nodes.map((node, index) => ({
+        ...node,
+        id: index,
+        atomId: index,
+      }));
+      chem.edges = base.edges.map((edge) => [...edge]);
+      chem.initTopology();
+
+      const degrees = chem._getDegrees();
+      const candidates = chem.nodes
+        .map((node, index) => {
+          const free = Chemical.extractValence(node.type) - (degrees[index] || 0);
+          const enGap = Math.abs(Chemical.extractEN(node.type) - ((descriptorBytes[4] || 0) / 255) * 4);
+          const valenceGap = Math.abs(Chemical.extractValence(node.type) - targetValence);
+          return { index, free, score: free * 16 - enGap * 3 - valenceGap };
+        })
+        .filter((candidate) => candidate.free > 0)
+        .sort((a, b) => (
+          b.score - a.score
+          || a.index - b.index
+        ));
+
+      if (candidates.length) {
+        const anchor = candidates[0].index;
+        const newIndex = chem.nodes.length;
+        chem.nodes.push({
+          atomId: newIndex,
+          type: atomType,
+          id: newIndex,
+          charge: 0,
+          x: 0,
+          y: 0,
+          z: 0,
+        });
+        chem.edges.push([anchor, newIndex, 0]);
+        chem.initTopology();
+        return chem;
+      }
+    }
+
+    const chem = new Chemical(id);
+    const nodeCount = 1
+      + ((descriptorBytes[3] || 0) > 96 ? 1 : 0)
+      + ((descriptorBytes[4] || 0) > 128 || (topologyBytes[1] || 0) > 64 ? 1 : 0);
+
+    for (let i = 0; i < nodeCount; i++) {
+      chem.nodes.push({
+        atomId: i,
+        type: Chemical.composeAtomType({
+          valence: 1 + (((descriptorBytes[2] || 0) + i + serial) % 4),
+          enByte: (descriptorBytes[(i + 4) % 8] || 96) + i * 17,
+          radiusByte: (descriptorBytes[(i + 7) % 8] || 128) - i * 11,
+        }),
+        id: i,
+        charge: 0,
+        x: 0,
+        y: 0,
+        z: 0,
+      });
+    }
+
+    for (let i = 1; i < chem.nodes.length; i++) {
+      chem.edges.push([i - 1, i, 0]);
+    }
+    chem.initTopology();
+    return chem;
   }
 
   _getDegrees() {
