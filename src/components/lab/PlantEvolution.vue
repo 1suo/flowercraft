@@ -21,12 +21,9 @@
         :mutation-mode="false"
         :genome-length="genomeLength"
         :panel-open="panelOpen"
-        :minting="minting"
         :publish-status="!draftFlower || showComparison"
         @close-panel="$emit('close-panel')"
-        @view-genotype="$emit('view-genotype')"
         @toggle-panel="$emit('toggle-panel')"
-        @mint="$emit('mint')"
         @regrow-flower="$emit('regrow-flower', $event)"
       />
     </figure>
@@ -53,12 +50,9 @@
         :mutation-params="mutationParams"
         :genome-length="genomeLength"
         :panel-open="panelOpen"
-        :minting="minting"
         :publish-status="!showComparison"
         @close-panel="$emit('close-panel')"
-        @view-genotype="$emit('view-genotype')"
         @toggle-panel="$emit('toggle-panel')"
-        @mint="$emit('mint')"
         @regrow-flower="$emit('regrow-flower', $event)"
       />
     </figure>
@@ -79,10 +73,9 @@ const props = defineProps({
   genomeLength: { type: Number, default: 0 },
   showComparison: { type: Boolean, default: false },
   panelOpen: { type: Boolean, default: false },
-  minting: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['renderer-ready', 'close-panel', 'view-genotype', 'toggle-panel', 'mint', 'regrow-flower', 'renderer-tap']);
+const emit = defineEmits(['renderer-ready', 'close-panel', 'toggle-panel', 'regrow-flower', 'renderer-tap']);
 
 const baseRendererRef = ref(null);
 const draftRendererRef = ref(null);

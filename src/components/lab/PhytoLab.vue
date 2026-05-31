@@ -14,11 +14,8 @@
           :genome-length="genomeLength"
           :show-comparison="isComparingDraft"
           :panel-open="isPanelOpen"
-          :minting="minting"
           @close-panel="isPanelOpen = false"
-          @view-genotype="showGenotypeViewer = true"
           @toggle-panel="isPanelOpen = !isPanelOpen"
-          @mint="handleMint"
           @regrow-flower="handleRegrowCurrent"
           @renderer-tap="handleGrow(1)"
         />
@@ -26,8 +23,11 @@
           v-if="!hasDraft"
           class="lineage-under-panel"
           :lineage="lineage"
+          :minting="minting"
           @restore="restoreAncestor"
           @random="handleRandomConfirmed"
+          @mint="handleMint"
+          @view-genotype="showGenotypeViewer = true"
         />
         <ActionButtons 
           :has-draft="hasDraft"

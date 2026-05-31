@@ -43,17 +43,6 @@
         </div>
         <div class="top-panel-main-group" aria-label="Lab actions">
           <button
-            class="top-panel-button top-panel-mint"
-            type="button"
-            title="Mint DNA"
-            aria-label="Mint DNA"
-            :disabled="minting"
-            @click="$emit('mint')"
-          >
-            <span v-if="minting" class="panel-spinner" aria-hidden="true" />
-            <Wallet v-else :size="15" aria-hidden="true" />
-          </button>
-          <button
             class="top-panel-button top-panel-settings"
             :class="{ active: panelOpen }"
             type="button"
@@ -329,14 +318,6 @@
           </template>
 
           <template v-else>
-            <button
-              type="button"
-              class="genotype-explorer-action"
-              @click="$emit('view-genotype')"
-            >
-              <Dna :size="15" aria-hidden="true" />
-              DNA Explorer
-            </button>
             <div class="context-controls" @click.stop>
               <label>
                 <span>Genes</span>
@@ -447,14 +428,12 @@
 import { computed, ref } from 'vue';
 import {
   ChevronRight,
-  Dna,
   FlaskConical,
   FolderOpen,
   Save,
   SlidersHorizontal,
   Sparkles,
   TestTubeDiagonal,
-  Wallet,
   X,
 } from 'lucide-vue-next';
 import { ChemicalTag } from '../ui';
@@ -478,10 +457,9 @@ const props = defineProps({
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
   panelOpen: { type: Boolean, default: false },
-  minting: { type: Boolean, default: false },
   creationContextSource: { type: Array, default: () => [] },
 });
-const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'view-genotype', 'toggle-panel', 'mint', 'regrow-flower']);
+const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'toggle-panel', 'regrow-flower']);
 const activePanelTab = ref('context');
 const showContextModal = ref(false);
 const hasCreationContext = computed(() => Array.isArray(props.creationContextSource) && props.creationContextSource.length > 0);
@@ -655,10 +633,6 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply flex h-8 w-8 items-center justify-center rounded-lg border backdrop-blur-glass transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
-.top-panel-mint {
-  @apply border-purple-500/30 bg-purple-500/15 text-purple-200 hover:bg-purple-500 hover:text-white;
-}
-
 .top-panel-settings {
   @apply border-glass-border bg-white/5 text-white hover:bg-white/10;
 }
@@ -673,10 +647,6 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .top-panel-context-restore {
   @apply border-emerald-500/30 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500 hover:text-dark-950;
-}
-
-.panel-spinner {
-  @apply h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin;
 }
 
 @media (max-width: 640px) {
@@ -763,10 +733,6 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .header-genome-control strong {
   @apply w-10 text-right text-[9px] font-normal text-primary-300;
-}
-
-.genotype-explorer-action {
-  @apply inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-purple-500/30 bg-purple-500/15 px-3 text-[10px] uppercase text-purple-200 transition-colors hover:bg-purple-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .panel-tabs {
