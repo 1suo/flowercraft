@@ -21,6 +21,12 @@
      Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
      Notes: Expanded ambient glow point size range while leaving glow alpha, base marker, physics, and simulation data unchanged.
 
+*** Agent Notes
+     [2026-05-31] Fixed zoomed-out glow collapse.
+     Files changed: src/components/FlowerRenderer.vue
+     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Replaced per-vertex ambient glow sprites with a few broad, lower-alpha aura points around the flower bounds and added distance attenuation so zoomed-out views do not stack into a white flower-shaped disk.
+
 ** Core UI/UX Improvements [WAITING]
    Refined the primary lab and chemistry surfaces so core 3D/evolution workflows are clearer and less debug-heavy.
 
