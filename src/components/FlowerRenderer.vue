@@ -42,7 +42,7 @@ import LabPanel from "./lab/LabPanel.vue";
 const USE_GPU = true;
 const RENDER_EDGE_CAP = PHYSICS_CONFIG.maxRelaxedEdgeLength;
 const GLOW_BUFFER_SCALE = 0.45;
-const GLOW_BLUR_RADIUS = 4.5;
+const GLOW_BLUR_RADIUS = 16;
 const GLOW_INTENSITY = 1.9;
 const GLOW_OPACITY = 0.95;
 const ROOT_INDICATOR_SEGMENTS = 80;
@@ -421,13 +421,18 @@ function createGlowBlurMaterial() {
       varying vec2 vUv;
 
       void main() {
-        vec2 offset = direction * texelSize * radius;
-        vec4 color = texture2D(inputTexture, vUv) * 0.227027;
-        color += texture2D(inputTexture, vUv + offset * 1.384615) * 0.316216;
-        color += texture2D(inputTexture, vUv - offset * 1.384615) * 0.316216;
-        color += texture2D(inputTexture, vUv + offset * 3.230769) * 0.070270;
-        color += texture2D(inputTexture, vUv - offset * 3.230769) * 0.070270;
-        gl_FragColor = color;
+        vec2 stepOffset = direction * texelSize * (radius / 6.0);
+        vec4 color = vec4(0.0);
+        float total = 0.0;
+
+        for (int i = -6; i <= 6; i++) {
+          float x = float(i);
+          float weight = exp(-(x * x) / 18.0);
+          color += texture2D(inputTexture, vUv + stepOffset * x) * weight;
+          total += weight;
+        }
+
+        gl_FragColor = color / total;
       }
     `,
     depthTest: false,
