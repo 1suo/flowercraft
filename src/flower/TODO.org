@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Replaced lab library shortcut with chemistry context shortcuts
+    Files changed: src/store/flowerStore.js, src/components/lab/LabPanel.vue, src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
+    Docs updated: NEOLIT.md, src/store/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: Removed the evaluator winner picker from the lab top button flow. The former library slot now gives visually grouped chemical context shortcuts for regenerating the store-owned random environment source and restoring the serialized environment source that created the currently rendered lineage or draft flower, plus a separate explicit regrow button. Context changes and saved-context loads now request a lineage/draft flower restart from the same genotype so new chemistry affects growth from step zero. Flowers created through flowerStore now retain creationContextSource so lineage/draft context restore is tied to the actual flower object.
+    Status: WAITING
+
     [2026-05-31] Simplified settings header and reduced idle rendering work
     Files changed: src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, src/components/FlowerRenderer.vue, src/store/flowerStore.js
     Docs updated: src/store/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org

@@ -10,8 +10,9 @@ The Lab module is the central hub of the application where the user interacts wi
 
 ### 2. Simulation Control & Monitoring
 - **`LabPanel.vue`:** A compact top overlay for real-time simulation status plus small persistent settings/mint controls and a controlled popup for environmental chemistry, genotype sizing, and draft mutation parameters. Integrated directly into `FlowerRenderer`.
-  - Default view exposes user-facing status plus small evaluator examples/settings/mint buttons. The larger controls open only when the top settings trigger is active.
-  - The examples button appears when `flowerStore.exampleGenotypes` has evaluator winners and opens a compact modal. Selecting a winner emits `select-example`; `FlowerRenderer` and `PlantEvolution` forward it to `PhytoLab.vue`, which resets the lineage to a flower created from that genotype.
+  - Default view exposes user-facing status plus grouped chemistry-context shortcuts, an explicit regrow button, and small mint/settings buttons. The larger controls open only when the top settings trigger is active.
+  - The former evaluator library button slot is now direct context control: random chemistry and flower-born chemistry use chemical icons in a separate group, while regrow is a visually separate restart action.
+  - Context changes from the top shortcuts or saved-context modal emit a regrow request after updating the store source. `PhytoLab.vue` recreates the currently active lineage flower or draft flower from the same genotype so the new context affects ontogenesis from step zero.
   - The top lab overlay uses a fixed-height no-wrap grid so stats and viewport changes do not resize or push controls onto a second line.
   - The cell stat reads the root-connected renderer component when detached topology debris exists and shows the loose-cell count inline as debris.
   - One-step grow is triggered only by a short tap on the active flower renderer canvas; `PlantEvolution.vue` filters pointer gestures by target, movement, and release time before forwarding to `PhytoLab.vue`, which grows the visible renderer through the existing `growActive(1)` path.
