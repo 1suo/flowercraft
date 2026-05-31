@@ -41,7 +41,6 @@ import LabPanel from "./lab/LabPanel.vue";
 
 const USE_GPU = true;
 const RENDER_EDGE_CAP = PHYSICS_CONFIG.maxRelaxedEdgeLength;
-const AMBIENT_GLOW_SAMPLE_LIMIT = 320;
 const ROOT_INDICATOR_SEGMENTS = 80;
 const ROOT_INDICATOR_MAX_RINGS = 16;
 
@@ -267,11 +266,18 @@ function interpolateChannel(values, fromIndex, toIndex, t) {
   return values[fromIndex] * (1 - t) + values[toIndex] * t;
 }
 
-function createPointMaterial({ additive = true, depthTest = true, falloffPower = 1.6, alphaScale = 1 } = {}) {
+function createPointMaterial({ additive = true, depthTest = true, falloffPower = 1.6, alphaScale = 1, sizeAttenuation = false } = {}) {
+  const pointSizeExpression = sizeAttenuation
+    ? "size * pointScale / max(1.0, -mvPosition.z)"
+    : "size";
   return new THREE.ShaderMaterial({
+    uniforms: {
+      pointScale: { value: 1 },
+    },
     vertexShader: `
       attribute float size;
       attribute float alpha;
+      uniform float pointScale;
       varying vec3 vColor;
       varying float vAlpha;
 
@@ -279,7 +285,7 @@ function createPointMaterial({ additive = true, depthTest = true, falloffPower =
         vColor = color;
         vAlpha = alpha;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = size;
+        gl_PointSize = ${pointSizeExpression};
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
@@ -341,6 +347,16 @@ function replacePointGeometry(points, positions, colors, sizes, alphas) {
   geometry.setAttribute("alpha", new THREE.Float32BufferAttribute(alphas, 1));
   points.geometry.dispose();
   points.geometry = geometry;
+}
+
+function updatePointMaterialScale(material) {
+  if (!material?.uniforms?.pointScale || !renderer || !camera) return;
+  const height = renderer.domElement?.height || rendererContainer.value?.clientHeight || 1;
+  material.uniforms.pointScale.value = height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
+}
+
+function updateAttenuatedPointScales() {
+  updatePointMaterialScale(ambientGlowPoints?.material);
 }
 
 function replaceLineGeometry(lineSegments, positions, colors, alphas) {
@@ -777,6 +793,7 @@ function handleResize() {
   renderer.setSize(width, height);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
+  updateAttenuatedPointScales();
 }
 
 onUnmounted(() => {
@@ -856,10 +873,11 @@ watch(
 function createMesh() {
   ambientGlowPoints = new THREE.Points(
     new THREE.BufferGeometry(),
-    createPointMaterial({ additive: true, depthTest: false, falloffPower: 2.15, alphaScale: 1.08 })
+    createPointMaterial({ additive: true, depthTest: false, falloffPower: 2.45, alphaScale: 0.52, sizeAttenuation: true })
   );
   ambientGlowPoints.renderOrder = 0;
   scene.add(ambientGlowPoints);
+  updateAttenuatedPointScales();
 
   rootIndicator = new THREE.LineSegments(new THREE.BufferGeometry(), createLineMaterial());
   rootIndicator.renderOrder = 0.5;
@@ -1091,27 +1109,64 @@ function resolveFlowerTint(meshColors, alphas) {
 }
 
 function updateAmbientGlowGeometry(nodes, meshColors, alphas) {
+  if (!nodes.length) {
+    replacePointGeometry(ambientGlowPoints, [], [], [], []);
+    return;
+  }
+
+  const tint = resolveFlowerTint(meshColors, alphas);
+  const center = { x: 0, y: 0, z: 0 };
+  nodes.forEach(node => {
+    center.x += finiteOr(node.x);
+    center.y += finiteOr(node.y);
+    center.z += finiteOr(node.z);
+  });
+  center.x /= nodes.length;
+  center.y /= nodes.length;
+  center.z /= nodes.length;
+
+  let extent = 0;
+  nodes.forEach(node => {
+    extent = Math.max(
+      extent,
+      Math.hypot(
+        finiteOr(node.x) - center.x,
+        finiteOr(node.y) - center.y,
+        finiteOr(node.z) - center.z,
+      ),
+    );
+  });
+
+  const glowSize = clamp(extent * 1.25 + 70, 100, 220);
+  const glowColor = tint.map(channel => clamp(channel * 0.55 + 0.04, 0.03, 0.58));
+  const sideColor = tint.map(channel => clamp(channel * 0.42 + 0.04, 0.03, 0.48));
   const positions = [];
   const colors = [];
   const sizes = [];
   const glowAlphas = [];
-  const tint = resolveFlowerTint(meshColors, alphas);
-  const stride = Math.max(1, Math.ceil(nodes.length / AMBIENT_GLOW_SAMPLE_LIMIT));
+  const auraPoints = [
+    { x: 0, y: 0.06, z: 0, size: 1.4, alpha: 0.026, color: glowColor },
+    { x: -0.2, y: -0.02, z: 0.08, size: 1.02, alpha: 0.014, color: sideColor },
+    { x: 0.22, y: 0.02, z: -0.1, size: 0.96, alpha: 0.012, color: sideColor },
+    { x: 0.02, y: -0.2, z: 0.02, size: 0.82, alpha: 0.01, color: sideColor },
+  ];
 
-  for (let i = 0; i < nodes.length; i += stride) {
-    const node = nodes[i];
-    const nodeAlpha = clamp(alphas[i], 0, 1);
-    const weight = 0.38 + nodeAlpha * 0.34;
-    positions.push(finiteOr(node.x), finiteOr(node.y), finiteOr(node.z));
-    colors.push(
-      clamp(meshColors[i * 3] * weight + tint[0] * (1 - weight)),
-      clamp(meshColors[i * 3 + 1] * weight + tint[1] * (1 - weight)),
-      clamp(meshColors[i * 3 + 2] * weight + tint[2] * (1 - weight)),
+  for (const point of auraPoints) {
+    positions.push(
+      center.x + point.x * glowSize,
+      center.y + point.y * glowSize,
+      center.z + point.z * glowSize,
     );
-    sizes.push(76 + nodeAlpha * 124);
-    glowAlphas.push(0.026 + nodeAlpha * 0.04);
+    colors.push(
+      point.color[0],
+      point.color[1],
+      point.color[2],
+    );
+    sizes.push(glowSize * point.size);
+    glowAlphas.push(point.alpha);
   }
 
+  updateAttenuatedPointScales();
   replacePointGeometry(ambientGlowPoints, positions, colors, sizes, glowAlphas);
 }
 
