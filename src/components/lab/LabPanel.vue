@@ -3,8 +3,11 @@
     <!-- Clean play controls -->
     <div class="lab-status-bar">
       <div class="stat-block">
-        <span>Cells</span>
-        <strong>{{ stats.cellCount }}</strong>
+        <span>{{ stats.debrisCount ? 'Root' : 'Cells' }}</span>
+        <strong>{{ stats.rootCellCount ?? stats.cellCount }}</strong>
+        <small v-if="stats.debrisCount" :title="`${stats.debrisComponents} loose components`">
+          Debris {{ stats.debrisCount }}
+        </small>
       </div>
       <div class="stat-block">
         <span>Age</span>
@@ -597,6 +600,10 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .stat-block strong {
   @apply truncate text-base font-normal text-primary-500 leading-none;
+}
+
+.stat-block small {
+  @apply truncate text-[8px] font-normal leading-none text-amber-300;
 }
 
 .expression-block {

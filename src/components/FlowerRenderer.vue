@@ -113,6 +113,7 @@ const flower = ref({
   genotype: props.flower?.genotype || null
 });
 const graphData = ref(null);
+const meshTopologyStats = ref({ rootCellCount: 0, debrisCount: 0, debrisComponents: 0 });
 const stopped = ref(false);
 const worker = ref(null);
 const bioWorker = ref(null);
@@ -153,6 +154,9 @@ const flowerStats = computed(() => {
   
   return {
     cellCount: flower.value.cells.length,
+    rootCellCount: meshTopologyStats.value.rootCellCount || flower.value.cells.length,
+    debrisCount: meshTopologyStats.value.debrisCount || 0,
+    debrisComponents: meshTopologyStats.value.debrisComponents || 0,
     age: flower.value.age,
     geneExecPercent: Number.isFinite(expressionProgress)
       ? Math.min(100, Math.max(0, Math.round(expressionProgress)))
@@ -276,6 +280,108 @@ function clamp(value, min = 0, max = 1) {
 
 function interpolateChannel(values, fromIndex, toIndex, t) {
   return values[fromIndex] * (1 - t) + values[toIndex] * t;
+}
+
+function analyzeRootComponent(nodes = [], links = []) {
+  if (!nodes.length) {
+    return { rootIds: new Set(), rootCellCount: 0, debrisCount: 0, debrisComponents: 0 };
+  }
+
+  const nodeIds = new Set(nodes.map(node => node.id));
+  const adjacency = new Map(nodes.map(node => [node.id, []]));
+
+  links.forEach(({ source, target }) => {
+    if (source === target || !nodeIds.has(source) || !nodeIds.has(target)) return;
+    adjacency.get(source).push(target);
+    adjacency.get(target).push(source);
+  });
+
+  const rootNode = nodes.find(node => node.id === 0) || nodes[0];
+  const rootIds = new Set();
+  const stack = [rootNode.id];
+
+  while (stack.length) {
+    const id = stack.pop();
+    if (rootIds.has(id)) continue;
+    rootIds.add(id);
+    for (const next of adjacency.get(id) || []) {
+      if (!rootIds.has(next)) stack.push(next);
+    }
+  }
+
+  const visited = new Set(rootIds);
+  let debrisComponents = 0;
+  for (const node of nodes) {
+    if (visited.has(node.id)) continue;
+    debrisComponents += 1;
+    const componentStack = [node.id];
+    while (componentStack.length) {
+      const id = componentStack.pop();
+      if (visited.has(id)) continue;
+      visited.add(id);
+      for (const next of adjacency.get(id) || []) {
+        if (!visited.has(next)) componentStack.push(next);
+      }
+    }
+  }
+
+  const debrisCount = Math.max(0, nodes.length - rootIds.size);
+  return {
+    rootIds,
+    rootCellCount: rootIds.size,
+    debrisCount,
+    debrisComponents: debrisCount > 0 ? debrisComponents : 0,
+  };
+}
+
+function updateMeshTopologyStats(nodes, links) {
+  const topology = analyzeRootComponent(nodes, links);
+  meshTopologyStats.value = {
+    rootCellCount: topology.rootCellCount,
+    debrisCount: topology.debrisCount,
+    debrisComponents: topology.debrisComponents,
+  };
+  return topology;
+}
+
+function collectComponentRenderData(nodes, meshColors, alphas, nodeIds) {
+  if (!nodeIds?.size) return { nodes, meshColors, alphas };
+
+  const componentNodes = [];
+  const componentColors = [];
+  const componentAlphas = [];
+
+  nodes.forEach((node, index) => {
+    if (!nodeIds.has(node.id)) return;
+    componentNodes.push(node);
+    componentColors.push(
+      meshColors[index * 3],
+      meshColors[index * 3 + 1],
+      meshColors[index * 3 + 2],
+    );
+    componentAlphas.push(alphas[index]);
+  });
+
+  return componentNodes.length
+    ? { nodes: componentNodes, meshColors: componentColors, alphas: componentAlphas }
+    : { nodes, meshColors, alphas };
+}
+
+function updateRootIndicatorFromRenderData(nodes, meshColors, alphas, rootIds) {
+  const rootRenderData = collectComponentRenderData(nodes, meshColors, alphas, rootIds);
+  updateRootIndicatorGeometry(rootRenderData.nodes, rootRenderData.meshColors, rootRenderData.alphas);
+}
+
+function buildNodeBounds(nodes) {
+  const box = new THREE.Box3();
+  for (const node of nodes) {
+    box.expandByPoint(new THREE.Vector3(
+      finiteOr(node.x),
+      finiteOr(node.y),
+      finiteOr(node.z),
+    ));
+  }
+  return box.isEmpty() ? null : box;
 }
 
 function createPointMaterial({ additive = true, depthTest = true, falloffPower = 1.6, alphaScale = 1 } = {}) {
@@ -904,9 +1010,10 @@ watch(
   () => props.mutationMode,
   () => {
     if (rootIndicatorFrame && graphData.value) {
-      const { nodes } = graphData.value;
+      const { nodes, links } = graphData.value;
+      const topology = updateMeshTopologyStats(nodes, links);
       const { meshColors, alphas } = collectNodeRenderData(nodes);
-      updateRootIndicatorGeometry(nodes, meshColors, alphas);
+      updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
     }
     animateRootIndicator();
   }
@@ -1457,6 +1564,7 @@ function updateReproductiveGeometry(nodes) {
 function updateMesh() {
   if (!mesh || !graph || !graphData.value) return;
   const { nodes, links, indices } = graphData.value;
+  const topology = updateMeshTopologyStats(nodes, links);
   const { vertices, meshColors, edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
 
   const geometry = new THREE.BufferGeometry();
@@ -1480,7 +1588,7 @@ function updateMesh() {
   mesh.geometry.dispose();
   mesh.geometry = geometry;
 
-  updateRootIndicatorGeometry(nodes, meshColors, alphas);
+  updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
   updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
   updateReproductiveGeometry(nodes);
 
@@ -1497,33 +1605,29 @@ function ticked() {
 
   const positions = mesh.geometry.attributes.position.array;
 
-  const box = new THREE.Box3();
-
   graphData.value.nodes.forEach((node, i) => {
     const index = i * 3;
     positions[index] = node.x;
     positions[index + 1] = node.y;
     positions[index + 2] = node.z || 0;
-
-    const point = new THREE.Vector3(
-      positions[index],
-      positions[index + 1],
-      positions[index + 2]
-    );
-    box.expandByPoint(point);
   });
 
   mesh.geometry.attributes.position.needsUpdate = true;
   const { nodes, links } = graphData.value;
+  const topology = updateMeshTopologyStats(nodes, links);
   const { meshColors, edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
-  updateRootIndicatorGeometry(nodes, meshColors, alphas);
+  updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
   updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
   updateReproductiveGeometry(nodes);
 
+  const focusNodes = topology.rootIds.size
+    ? nodes.filter(node => topology.rootIds.has(node.id))
+    : nodes;
+  const box = buildNodeBounds(focusNodes);
   const center = new THREE.Vector3();
-  box.getCenter(center);
-  if (Number.isFinite(center.y)) {
-    controls.target.lerp(new THREE.Vector3(0, center.y, 0), 0.08);
+  box?.getCenter(center);
+  if (Number.isFinite(center.x) && Number.isFinite(center.y) && Number.isFinite(center.z)) {
+    controls.target.lerp(center, 0.08);
   }
 }
 
