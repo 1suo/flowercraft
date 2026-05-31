@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Reconciled geometry projection velocities to reduce relaxation vibration
+    Files changed: src/flower/geometryConstraints.js, src/flower/vertexSeparation.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Shared geometry projection now captures pre-projection kinematics, runs edge/separation constraints without inner edge velocity damping, then rewrites velocities from total projected displacement with projection damping and the existing max-velocity cap. Tick separation now runs as deterministic phased slices across the configured interval instead of a whole-mesh pulse every N frames.
+    Status: WAITING
+
     [2026-05-31] Alternated local geometry relaxation for cramped meshes
     Files changed: src/flower/geometryConstraints.js, src/flower/edgeConstraints.js, src/flower/vertexSeparation.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
