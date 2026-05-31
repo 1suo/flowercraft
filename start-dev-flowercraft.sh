@@ -2,7 +2,7 @@
 
 # Define paths
 SESSION_NAME="flower"
-ROOT_DIR="$HOME/flowercraft"
+ROOT_DIR="$HOME/Projects/flowercraft"
 
 # Check if the tmux session already exists
 if tmux has-session -t "$SESSION_NAME" 2>/dev/null; then
@@ -23,7 +23,7 @@ tmux send-keys -t "$SESSION_NAME:1" "vi" C-m
 #
 # Create a window for copilot
 tmux new-window -t "$SESSION_NAME" -n "ai" -c "$ROOT_DIR"
-tmux send-keys -t "$SESSION_NAME:2" "copilot --allow-all-tools" C-m
+tmux send-keys -t "$SESSION_NAME:2" "codex" C-m
 
 # Start new ngrok https tunnel for vite port
 tmux new-window -t "$SESSION_NAME" -n "ngrok" -c "$ROOT_DIR"

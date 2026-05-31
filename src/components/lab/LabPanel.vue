@@ -3,11 +3,8 @@
     <!-- Clean play controls -->
     <div class="lab-status-bar">
       <div class="stat-block">
-        <span>{{ stats.debrisCount ? 'Root' : 'Cells' }}</span>
+        <span>Cells</span>
         <strong>{{ stats.rootCellCount ?? stats.cellCount }}</strong>
-        <small v-if="stats.debrisCount" :title="`${stats.debrisComponents} loose components`">
-          Debris {{ stats.debrisCount }}
-        </small>
       </div>
       <div class="stat-block">
         <span>Age</span>
