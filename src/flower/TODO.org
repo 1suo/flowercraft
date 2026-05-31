@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Kept camera focused on root-connected mesh
+    Files changed: src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue
+    Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: The renderer now computes the graph component connected to root cell id 0, counts all other components as debris, uses only the root component for camera targeting and root indicator tint/radius, and shows loose-cell debris count in the top cell stat. Detached pieces still render and relax normally without pulling the camera upward.
+    Status: WAITING
+
     [2026-05-31] Simplified mutation root marker to wavy rings
     Files changed: src/components/FlowerRenderer.vue
     Docs updated: src/components/NEOLIT.md, src/flower/TODO.org

@@ -13,6 +13,7 @@ The Lab module is the central hub of the application where the user interacts wi
   - Default view exposes user-facing status plus small evaluator examples/settings/mint buttons. The larger controls open only when the top settings trigger is active.
   - The examples button appears when `flowerStore.exampleGenotypes` has evaluator winners and opens a compact modal. Selecting a winner emits `select-example`; `FlowerRenderer` and `PlantEvolution` forward it to `PhytoLab.vue`, which resets the lineage to a flower created from that genotype.
   - The top lab overlay uses a fixed-height no-wrap grid so stats and viewport changes do not resize or push controls onto a second line.
+  - The cell stat reads the root-connected renderer component when detached topology debris exists and shows the loose-cell count inline as debris.
   - One-step grow is triggered only by a short tap on the active flower renderer canvas; `PlantEvolution.vue` filters pointer gestures by target, movement, and release time before forwarding to `PhytoLab.vue`, which grows the visible renderer through the existing `growActive(1)` path.
   - Physics readouts and re-relax controls live in the global top status line, not in the lab stats panel.
   - Chemical popup injection is environment-only; the root consumes from the environment through simulation absorption instead of a UI target switch.
