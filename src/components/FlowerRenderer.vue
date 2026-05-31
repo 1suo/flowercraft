@@ -1108,7 +1108,7 @@ function updateAmbientGlowGeometry(nodes, meshColors, alphas) {
       clamp(meshColors[i * 3 + 1] * weight + tint[1] * (1 - weight)),
       clamp(meshColors[i * 3 + 2] * weight + tint[2] * (1 - weight)),
     );
-    sizes.push(48 + nodeAlpha * 72);
+    sizes.push(76 + nodeAlpha * 124);
     glowAlphas.push(0.026 + nodeAlpha * 0.04);
   }
 
