@@ -4,12 +4,13 @@ import { relaxGeometryConstraints } from './geometryConstraints.js';
 
 function tickGeometryConstraints(tickCount) {
   const interval = Math.max(1, PHYSICS_CONFIG.geometryConstraintTickSeparationInterval || 1);
-  const runSeparation = tickCount % interval === 0;
   return {
     passes: PHYSICS_CONFIG.geometryConstraintTickPasses,
     edgeIterations: PHYSICS_CONFIG.geometryConstraintTickEdgeIterations,
-    separationIterations: runSeparation ? PHYSICS_CONFIG.geometryConstraintTickSeparationIterations : 0,
-    finalSeparationIterations: runSeparation ? PHYSICS_CONFIG.geometryConstraintTickFinalSeparationIterations : 0,
+    separationIterations: PHYSICS_CONFIG.geometryConstraintTickSeparationIterations,
+    finalSeparationIterations: PHYSICS_CONFIG.geometryConstraintTickFinalSeparationIterations,
+    separationPhase: tickCount % interval,
+    separationPhaseCount: interval,
     numericEndpoints: 'index',
     measureStats: false,
     maxSeparationPairsPerNode: PHYSICS_CONFIG.geometryConstraintTickMaxSeparationPairs,

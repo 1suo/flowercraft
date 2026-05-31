@@ -388,6 +388,28 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
       && distances.maxEdge <= PHYSICS_CONFIG.maxRelaxedEdgeLength + 0.5,
     'local geometry projection should keep linked edges near the relaxed band',
   );
+
+  const movingApart = [
+    { id: 0, x: 0, y: 0, z: 0, vx: -5, vy: 0, vz: 0, mass: 1 },
+    { id: 1, x: 30, y: 0, z: 0, vx: 5, vy: 0, vz: 0, mass: 1 },
+  ];
+  relaxGeometryConstraints(movingApart, [{ source: 0, target: 1 }], {
+    passes: 1,
+    edgeIterations: 4,
+    separationIterations: 0,
+    finalSeparationIterations: 0,
+  });
+  const relativeVelocity =
+    ((movingApart[1].vx ?? 0) - (movingApart[0].vx ?? 0))
+    * Math.sign((movingApart[1].x ?? 0) - (movingApart[0].x ?? 0));
+  assert.ok(
+    relativeVelocity <= 0,
+    'local geometry projection should reconcile stale outward velocity after edge shortening',
+  );
+  assert.ok(
+    Math.hypot(movingApart[0].vx, movingApart[0].vy, movingApart[0].vz) <= PHYSICS_CONFIG.maxVelocity + 1e-9,
+    'local geometry projection should keep reconciled velocity under the physics velocity cap',
+  );
 }
 
 {

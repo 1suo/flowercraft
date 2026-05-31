@@ -40,6 +40,8 @@ export function separateVertices(
     ignoredPairStride = nodes?.length ?? 0,
     measureStats = true,
     maxPairsPerNode = Infinity,
+    phase = 0,
+    phaseCount = 1,
   } = {},
 ) {
   if (!Array.isArray(nodes) || !Number.isFinite(minDistance) || minDistance <= 0) {
@@ -49,6 +51,9 @@ export function separateVertices(
   const limit = Math.max(1, Math.round(iterations || 1));
   const minDistance2 = minDistance * minDistance;
   const margin = Number.isFinite(tolerance) && tolerance > 0 ? tolerance : 0;
+  const normalizedPhaseCount = Math.max(1, Math.round(Number(phaseCount) || 1));
+  const normalizedPhase = ((Math.round(Number(phase) || 0) % normalizedPhaseCount) + normalizedPhaseCount)
+    % normalizedPhaseCount;
   let adjusted = 0;
   let minBefore = Infinity;
 
@@ -68,6 +73,7 @@ export function separateVertices(
 
     let passAdjusted = 0;
     for (let i = 0; i < nodes.length; i++) {
+      if (normalizedPhaseCount > 1 && i % normalizedPhaseCount !== normalizedPhase) continue;
       const source = nodes[i];
       if (!source) continue;
       const cx = cellCoord(source.x, minDistance);

@@ -18,6 +18,8 @@ export const PHYSICS_CONFIG = {
   geometryConstraintTickFinalSeparationIterations: 0,
   geometryConstraintTickSeparationInterval: 6,
   geometryConstraintTickMaxSeparationPairs: 12,
+  geometryConstraintVelocityProjection: 1.0,
+  geometryConstraintVelocityDamping: 0.55,
   
   // Repulsion
   chargeStrength: -6.5,
