@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Ran full surface-fitness genotype evolution
+    Files changed: src/data/exampleGenotypes.json
+    Docs updated: src/flower/TODO.org
+    Notes: Regenerated the main example genotype library with the dual-surface evaluator and per-child random gene/opcode rates. Run used seed 20260531, 32 initial genotypes, 64 rounds, 32 children per round, 2080 total evaluations, 2047 unique candidates, and saved 8 unique examples. Best saved score is 0.1717 with 534 dual-surface faces, largest component 451 faces, and 2 significant chunk types.
+    Status: WAITING
+
     [2026-05-31] Added dual-surface fitness and randomized child mutation rates
     Files changed: scripts/evaluate-topology.mjs
     Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md, src/data/NEOLIT.md, src/flower/TODO.org
