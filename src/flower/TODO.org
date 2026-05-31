@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Fixed worker context payload cloning
+    Files changed: src/store/flowerStore.js, src/components/FlowerRenderer.vue
+    Docs updated: src/store/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
+    Notes: Environment context sources now cross the Pinia/worker boundary as JSON-cloned serialized molecule payloads. This prevents Vue reactive proxies from reaching bioWorker.postMessage and causing DataCloneError during renderer initialization or saved-context replacement.
+    Status: WAITING
+
     [2026-05-31] Made lab environment context source persistent
     Files changed: src/store/flowerStore.js, src/components/FlowerRenderer.vue
     Docs updated: NEOLIT.md, src/store/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org

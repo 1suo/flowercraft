@@ -27,7 +27,7 @@ Reusable, stateless UI components implementing the design system.
   - Integrates `LabPanel` for simulation statistics and top-settings-triggered control popup.
   - Forwards evaluator example selection from `LabPanel` upward to the lab container so choosing a saved winner resets the active lineage to that genotype.
   - Exposes `grow(steps)` so the lab action overlay can grow the currently visible renderer without routing through the panel popup.
-  - Routes chemistry popup injections and saved-context loads to the environment; saved-context selection updates the store-owned environment source and active renderers replace their worker environment from it. Root chemistry is populated by simulation absorption rather than direct UI targeting.
+  - Routes chemistry popup injections and saved-context loads to the environment; saved-context selection updates the store-owned environment source and active renderers replace their worker environment from a cloned plain serialized payload. Root chemistry is populated by simulation absorption rather than direct UI targeting.
   - Runs the physics relaxation loop on WebGPU (`PhysicsGPUOctree`) with a d3-force-3d worker fallback.
   - Preserves node positions/velocities across growth updates and seeds new nodes near connected preserved neighbors.
   - Applies shared edge-length band projection immediately after worker topology handoff, before mesh rebuild and physics restart, so streamed growth frames do not display long links while relaxation catches up.
