@@ -11,8 +11,8 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `chemical.js`: Emergent chemistry system based on molecular graph topology.
 - `determinism.js`: Stable hashing, canonical ordering, deterministic local RNG for explicit seeded mutation, and topology-derived placement helpers used to keep runtime growth replayable.
 - `hypergraph.js`: Structural backbone of the flower, enabling procedural geometry.
-- `geometryConstraints.js`: One-shot local mesh projection for renderer topology handoff. It alternates edge-length band constraints and close-range non-link vertex separation before a new graph snapshot enters mesh rebuild/physics restart; GPU/worker force solvers own continuous relaxation.
-- `edgeConstraints.js`: Low-level edge-length band projection for keeping linked vertices near the configured min/max relaxed length.
+- `geometryConstraints.js`: One-shot local mesh projection for diagnostics and topology sanitation. Renderer topology handoff now uses edge-only cleanup directly so existing flower vertices can stay locked while new topology absorbs length correction.
+- `edgeConstraints.js`: Low-level linked-edge projection. Runtime GPU/worker physics uses it as an exact bar constraint because `minRelaxedEdgeLength` and `maxRelaxedEdgeLength` both equal `linkDistance`; topology handoff locks preserved vertices to prevent whole-flower contraction.
 - `vertexSeparation.js`: Low-level close-range vertex separation projection used to prevent non-linked vertices from occupying the same local space when charge approximation misses a near pair.
 - `physicsConfig.js` / `physicsGPU_octree.js` / `simworker.js`: Shared physics configuration and GPU/worker force-layout backends.
 
@@ -105,9 +105,10 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - GPU physics filters invalid links, dispatches link work by node count, avoids same-pass velocity feedback in link solving, and returns the single per-frame readback used by the renderer. The Vue renderer invalidates stale WebGPU loops before disposing buffers so remounts can fall back cleanly instead of reading destroyed buffers.
 - GPU upward bias matches the worker `d3.forceY()` semantics: Y velocity receives `(gravityY - currentY) * (gravityBase + mass * gravityMassInfluence) * alpha`. The shared `gravityY` target is bounded to the flower-scale canopy range so tropism has a reachable equilibrium instead of pulling the whole mesh upward indefinitely.
 - Worker physics reports tick/alpha telemetry and treats restart as a fresh relaxation kick, matching the status-line restart control.
-- `geometryConstraints.js` is a topology-handoff sanitizer, not a runtime surface collision solver. It repeatedly runs edge band projection followed by vertex separation, then finishes with a separation pass so cramped non-link vertices do not enter rendering already embedded after edge tightening.
-- Runtime GPU/worker physics does not run hard geometry projection every tick. Continuous relaxation is left to link, charge, gravity, and damping so frame-to-frame hard corrections do not fight the force solver and introduce visible wobble.
-- `edgeConstraints.js` projects links into the tight `[PHYSICS_CONFIG.minRelaxedEdgeLength, PHYSICS_CONFIG.maxRelaxedEdgeLength]` band around `linkDistance`, damps velocities that push links farther outside the band, exits early once links satisfy tolerance, keeps fixed-position nodes immobile, and moves heavier nodes less.
+- `geometryConstraints.js` is not a runtime surface collision solver. It remains available for diagnostics that need combined edge and non-link vertex projection, but renderer runtime avoids using vertex separation every tick.
+- Runtime GPU/worker physics applies edge-only projection after force integration. With equal min/max relaxed edge length, linked vertices behave as exact-length bars while charge, gravity, damping, and stiffness still shape the larger form.
+- Renderer topology handoff applies the same exact edge projection with preserved node ids locked. This lets newly created vertices absorb length correction and avoids the old behavior where a growth update could pull the whole existing flower inward.
+- `edgeConstraints.js` projects links into the `[PHYSICS_CONFIG.minRelaxedEdgeLength, PHYSICS_CONFIG.maxRelaxedEdgeLength]` band, damps velocities that push links farther outside the band, exits early once links satisfy tolerance, keeps fixed-position/locked nodes immobile, and moves heavier nodes less.
 - `vertexSeparation.js` uses a spatial hash over the configured local separation distance, moves close non-fixed vertices apart with the same heavier-node mobility bias, and adds a deterministic near-coincident direction nudge for almost overlapping pairs. It leaves long-range shape dynamics to the existing charge force.
 
 ### Chemical Serialization

@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Enforced exact linked-edge length without growth contraction
+    Files changed: src/components/FlowerRenderer.vue, src/flower/edgeConstraints.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Set minRelaxedEdgeLength and maxRelaxedEdgeLength equal to linkDistance and applied the edge constraint in GPU/worker runtime after force integration. This is edge-only and does not run vertex separation or surface collision. Topology handoff now locks preserved rendered node ids during the exact edge cleanup so new vertices absorb correction and growth updates do not pull the existing flower inward.
+    Status: WAITING
+
     [2026-05-31] Removed runtime hard projection and bounded upward tropism
     Files changed: src/components/FlowerRenderer.vue, src/flower/edgeConstraints.js, src/flower/geometryConstraints.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, src/flower/vertexSeparation.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
