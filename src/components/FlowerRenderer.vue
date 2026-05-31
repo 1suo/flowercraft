@@ -45,8 +45,8 @@ import LabPanel from "./lab/LabPanel.vue";
 
 const USE_GPU = true;
 const RENDER_EDGE_CAP = PHYSICS_CONFIG.maxRelaxedEdgeLength;
-const BLOOM_STRENGTH = 0.82;
-const BLOOM_RADIUS = 0.68;
+const BLOOM_STRENGTH = 0.2;
+const BLOOM_RADIUS = 0.5;
 const BLOOM_THRESHOLD = 0.02;
 const ROOT_INDICATOR_SEGMENTS = 80;
 const ROOT_INDICATOR_MAX_RINGS = 16;
