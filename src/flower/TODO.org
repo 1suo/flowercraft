@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Split stats/chemistry panels and moved new-lineage genotype settings to dice hold
+    Files changed: src/components/lab/LabPanel.vue, src/components/lab/PhylogeneticTree.vue
+    Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: Separated the top flower stats panel from the chemistry shortcuts/settings panel. The normal settings popup now contains only chemistry context controls; new-lineage gene count/size controls moved to a hold-open popover on the dice lineage button. Corrected the active generation semantics by keeping the active generation chip as an indicator/hold-for-genotype target and adding a distinct adjacent wallet button for minting.
+    Status: WAITING
+
     [2026-05-31] Bound mint and genotype explorer to active generation icon
     Files changed: src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue
     Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org

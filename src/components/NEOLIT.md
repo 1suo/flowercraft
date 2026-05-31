@@ -7,7 +7,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 
 ### 1. Feature Modules
 - **Lab (`lab/`):** The primary gameplay view. Contains the flower simulation renderer, statistics, and evolution controls. (See `lab/NEOLIT.md`)
-  - **`LabPanel.vue`**: A compact top status/control overlay plus settings-popup interface for expression progress, grouped chemistry context shortcuts, settings actions, draft mutation parameters, environment-only chemistry controls, and new-lineage genotype sizing. Plain regrow and draft preview/discard controls are owned by the renderer action overlay; mint and genotype explorer access are owned by the active lineage generation icon.
+  - **`LabPanel.vue`**: Separate compact top overlays for flower stats and chemistry controls, plus a chemistry/mutation settings popup. Plain regrow and draft preview/discard controls are owned by the renderer action overlay; lineage controls own mint/genotype/new-lineage sizing affordances.
 - **Chemistry (`chemistry/`):** Encyclopedia of discovered chemicals and periodic table views.
 - **Market (`market/`):** Marketplace for buying/selling DNA and items.
 - **Social (`social/`):** Leaderboards, tasks, and referral systems.
