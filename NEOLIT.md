@@ -70,7 +70,7 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 
 ### 3. Core Diagnostics
 1. `npm run test:core` runs deterministic invariants for simulation contracts that should not regress.
-2. `npm run evaluate:topology` runs a bounded topology-first champion hill-climber and writes selected unique winners to `src/data/exampleGenotypes.json` for the lab example picker.
+2. `npm run evaluate:topology` runs a bounded dual-surface topology-first champion hill-climber and writes selected unique winners to `src/data/exampleGenotypes.json` for the lab example picker.
 3. `npm run profile:chemistry` profiles organic and synthetic grow scenarios for CPU hot paths.
 4. `npm run audit:projections` emits a seeded JSON report for chemistry-to-descriptor/color, genotype/VM execution, VM-to-hypergraph rewrites, tissue signatures, and renderer edge-cap projection.
 

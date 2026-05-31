@@ -67,8 +67,9 @@ This directory contains the core biological simulation logic for Flowercraft. It
 
 ### Topology Evaluation
 - `npm run evaluate:topology` grows genotypes headlessly with a champion-plus-children hill climb: evaluate `32` random initial genotypes, keep the best champion, mutate it into `32` children per round, and choose the next champion from champion + children for `64` rounds.
-- The score is topology-first: size band, rooted depth/shell distribution, local rooted signature entropy, open/closed/overbound pair ratios, growth trajectory motion, and penalties for chain/star/cap degeneracy.
+- The score is topology-first and dual-graph based: triangle hyperedges are surface faces, dual edges connect faces sharing a vertex pair, connected dual components estimate coherent surface area, and same-type connected dual regions estimate meaningful chunks. Rooted primal shells still measure early branching from the start.
 - Cell descriptors are evaluated only as attachments to topology: descriptor drift by rooted shell, boundary/interior contrast, and same-signature coherence. This keeps chemistry coupled through interfaces without mixing it into hypergraph rewrite rules.
+- Each champion child samples its own flattened genotype span plus independent gene/opcode mutation rates, then applies category-preserving point mutations inside that span.
 - Winners are de-duplicated by genotype hex and lightly diversity-filtered by topology class before writing `src/data/exampleGenotypes.json`.
 
 ### Growth Loop

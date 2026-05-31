@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Added dual-surface fitness and randomized child mutation rates
+    Files changed: scripts/evaluate-topology.mjs
+    Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md, src/data/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced the entropy-heavy evaluator score with dual-surface metrics: connected face components, chunk classes, rooted early-branching gates, debris/overbound gates, and a non-additive descriptor attachment multiplier. Child mutation now samples gene rate, opcode rate, and flattened span independently per child and records the sampled mutation plan in candidate/example metadata.
+    Status: WAITING
+
     [2026-05-30] Replaced evaluator with champion hill-climber
     Files changed: scripts/evaluate-topology.mjs, src/data/exampleGenotypes.json
     Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md, src/data/NEOLIT.md, src/flower/TODO.org
