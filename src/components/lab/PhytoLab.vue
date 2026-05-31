@@ -303,14 +303,14 @@ const restoreAncestor = (genIndex) => {
 
 .lineage-under-panel {
   @apply absolute pointer-events-auto z-[55];
-  top: calc(4.25rem + env(safe-area-inset-top));
-  left: calc(0.75rem + env(safe-area-inset-left));
-  right: calc(0.75rem + env(safe-area-inset-right));
+  top: calc(4.5rem + env(safe-area-inset-top));
+  left: calc(1rem + env(safe-area-inset-left));
+  right: calc(1rem + env(safe-area-inset-right));
 }
 
 .lineage-with-draft-actions {
-  left: calc(5rem + env(safe-area-inset-left));
-  right: calc(5rem + env(safe-area-inset-right));
+  left: calc(5.5rem + env(safe-area-inset-left));
+  right: calc(5.5rem + env(safe-area-inset-right));
 }
 
 .modal-overlay {
@@ -373,12 +373,12 @@ const restoreAncestor = (genIndex) => {
 
 @media (max-width: 420px) {
   .lineage-under-panel {
-    top: calc(4.05rem + env(safe-area-inset-top));
+    top: calc(4.25rem + env(safe-area-inset-top));
   }
 
   .lineage-with-draft-actions {
-    left: calc(4.25rem + env(safe-area-inset-left));
-    right: calc(4.25rem + env(safe-area-inset-right));
+    left: calc(4.75rem + env(safe-area-inset-left));
+    right: calc(4.75rem + env(safe-area-inset-right));
   }
 }
 </style>

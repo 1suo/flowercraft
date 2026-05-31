@@ -54,15 +54,15 @@ const isActive = (genIndex: number) => {
 
 <style scoped>
 .phylogenetic-tree-compact {
-  @apply flex min-w-0 items-center justify-center px-0 py-0;
+  @apply flex min-w-0 items-center justify-center px-1 py-1;
 }
 
 .lineage-dots {
-  @apply flex max-w-full gap-1 overflow-x-auto py-0.5 custom-scrollbar;
+  @apply flex max-w-full gap-1.5 overflow-x-auto py-1 custom-scrollbar;
 }
 
 .generation-button {
-  @apply min-w-7 h-6 rounded-md border px-1 flex items-center justify-center transition-all duration-300 font-mono text-[8px] font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  @apply min-w-8 h-7 rounded-md border px-1.5 flex items-center justify-center transition-all duration-300 font-mono text-[8px] font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .lineage-random-button {

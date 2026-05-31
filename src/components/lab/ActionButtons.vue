@@ -97,33 +97,33 @@ defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end'
 
 .action-top-left {
   @apply absolute;
-  top: calc(4.85rem + env(safe-area-inset-top));
-  left: calc(0.75rem + env(safe-area-inset-left));
+  top: calc(5rem + env(safe-area-inset-top));
+  left: calc(1rem + env(safe-area-inset-left));
 }
 
 .action-top-right {
   @apply absolute;
-  top: calc(4.85rem + env(safe-area-inset-top));
-  right: calc(0.75rem + env(safe-area-inset-right));
+  top: calc(5rem + env(safe-area-inset-top));
+  right: calc(1rem + env(safe-area-inset-right));
 }
 
 .action-bottom-left,
 .action-bottom-left-secondary,
 .action-bottom-right {
   @apply absolute;
-  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  bottom: calc(1rem + env(safe-area-inset-bottom));
 }
 
 .action-bottom-left {
-  left: calc(0.75rem + env(safe-area-inset-left));
+  left: calc(1rem + env(safe-area-inset-left));
 }
 
 .action-bottom-left-secondary {
-  left: calc(4.75rem + env(safe-area-inset-left));
+  left: calc(5rem + env(safe-area-inset-left));
 }
 
 .action-bottom-right {
-  right: calc(0.75rem + env(safe-area-inset-right));
+  right: calc(1rem + env(safe-area-inset-right));
 }
 
 .action-preview {
@@ -153,7 +153,7 @@ defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end'
   }
 
   .action-bottom-left-secondary {
-    left: calc(5.25rem + env(safe-area-inset-left));
+    left: calc(5.5rem + env(safe-area-inset-left));
   }
 }
 
@@ -164,11 +164,11 @@ defineEmits(['mutate', 'grow', 'keep', 'discard', 'compare-start', 'compare-end'
 
   .action-top-left,
   .action-top-right {
-    top: calc(4.6rem + env(safe-area-inset-top));
+    top: calc(4.75rem + env(safe-area-inset-top));
   }
 
   .action-bottom-left-secondary {
-    left: calc(4.05rem + env(safe-area-inset-left));
+    left: calc(4.5rem + env(safe-area-inset-left));
   }
 }
 </style>
