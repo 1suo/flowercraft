@@ -10,8 +10,8 @@ The Lab module is the central hub of the application where the user interacts wi
 
 ### 2. Simulation Control & Monitoring
 - **`LabPanel.vue`:** A compact top overlay for real-time simulation status plus small persistent settings/mint controls and a controlled popup for environmental chemistry, genotype sizing, and draft mutation parameters. Integrated directly into `FlowerRenderer`.
-  - Default view exposes user-facing status plus grouped chemistry-context shortcuts, an explicit regrow button, and small mint/settings buttons. The larger controls open only when the top settings trigger is active.
-  - The former evaluator library button slot is now direct context control: random chemistry and flower-born chemistry use chemical icons in a separate group, while regrow is a visually separate restart action.
+  - Default view exposes user-facing status plus grouped chemistry-context shortcuts and small mint/settings buttons. The larger controls open only when the top settings trigger is active.
+  - The former evaluator library button slot is now direct context control: random chemistry and flower-born chemistry use chemical icons in a separate group, while plain regrow is owned by the bottom grow controls.
   - Context changes from the top shortcuts or saved-context modal emit a regrow request after updating the store source. `PhytoLab.vue` recreates the currently active lineage flower or draft flower from the same genotype so the new context affects ontogenesis from step zero.
   - The top lab overlay uses a fixed-height no-wrap grid so stats and viewport changes do not resize or push controls onto a second line.
   - The cell stat reads the root-connected renderer component when detached topology debris exists and shows the loose-cell count inline as debris.
@@ -36,10 +36,10 @@ The Lab module is the central hub of the application where the user interacts wi
 - **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer. During draft comparison it keeps committed parent and draft renderers mounted in parallel so both meshes can pre-grow/pre-relax and flip instantly by opacity.
 - **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with padded generation restore controls. Its first icon button creates a new random lineage before the generation buttons. `PhytoLab.vue` places it as a label-free, background-free overlay directly under the top status panel with viewport-safe side insets and hides it during draft mutation mode because draft actions replace the lineage controls.
 - **`ActionButtons.vue`:** Contextual icon-only bottom action overlay for the renderer.
-  - Normal state has viewport-inset bottom-corner buttons for Mutate and golden Grow 10; one-step grow is handled by renderer tap and random lineage reset lives in the lineage bar.
-  - Draft state restores viewport-inset top-corner Preview-parent and Discard buttons, with direct bottom buttons for Mutate-again, Keep, and golden Grow 10.
+  - Normal state has viewport-inset bottom-corner buttons for Mutate plus Regrow and golden Grow 10 grouped on the right; one-step grow is handled by renderer tap and random lineage reset lives in the lineage bar.
+  - Draft state restores viewport-inset top-corner Preview-parent and Discard buttons, with direct bottom buttons for Mutate-again, Keep, Regrow, and golden Grow 10.
   - Settings and mint controls live in the compact top `LabPanel`. DNA explorer access lives in the popup Genotype tab.
-  - Grow 10 remains an explicit golden button; one-step grow is a tap gesture on the active renderer. Action colors follow the shared button semantics: accent for mutation, primary for keep, danger for discard/new lineage.
+  - Regrow restarts the current genotype under the active chemistry from the bottom grow cluster. Grow 10 remains an explicit golden button; one-step grow is a tap gesture on the active renderer. Action colors follow the shared button semantics: accent for mutation, primary for keep, danger for discard/new lineage.
   - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, supports hold-to-compare against the pre-relaxed committed parent, and lineage flower worker initialization auto-grows to the configured step count.
   - Random lineage reset is immediate, and mint/reset/mutation feedback uses the global status line.
 - **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a Step-by-Step VM execution tracer.

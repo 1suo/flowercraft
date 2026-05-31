@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Moved plain regrow control into bottom grow cluster
+    Files changed: src/components/lab/LabPanel.vue, src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue
+    Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: Removed the standalone top-panel regrow icon and routed a new bottom-right regrow action through ActionButtons to the existing PhytoLab regrow flow. The regrow button now sits immediately beside Grow 10 in normal and draft modes, while chemistry random/restore shortcuts remain in the compact top panel.
+    Status: WAITING
+
     [2026-05-31] Made runtime growth deterministic from genotype and chemistry
     Files changed: src/flower/determinism.js, src/flower/cell.js, src/flower/flower.js, src/flower/chemical.js, src/flower/genotype.js, src/components/lab/Chemical3DPreview.vue, scripts/core-invariants.mjs
     Docs updated: NEOLIT.md, src/flower/NEOLIT.md, scripts/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
