@@ -45,14 +45,14 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 ### 1. Flower Growth Loop
 1. `Flower` instance instantiated within `bioWorker.js` with a `Genotype`.
 2. UI or mutation preview flow sends `grow(steps)` message to worker.
-3. Lab-created flowers and worker previews receive a store-owned environment context source. The default random source is generated once and reused across regeneration/mutation until the user selects a saved context or edits generated-context dimensions.
+3. Lab-created flowers and worker previews receive a store-owned environment context source. The default random source is generated once and reused across regeneration/mutation until the user selects a saved context or edits generated-context dimensions. Flower identity is derived from genotype plus the maintained source context, so deterministic pollen/seed side effects follow the active chemistry source rather than construction order.
 4. `grow()` first maintains the outer chemical context according to the active mode (`autoinject`, `endless`, or `manual`), then triggers `Cell.tick()` for all cells:
-   - **Absorption & Signaling:** Chemical transfer is concentration/permeability-driven and gated by descriptors.
+   - **Absorption & Signaling:** Chemical transfer is concentration/permeability-driven, descriptor-gated, and deterministic; runtime growth does not use hidden stochastic rounding.
    - **Execution:** `GeneVM` interprets the genotype through a per-cell expression cursor, sensing a 16-byte cell context bank (chemical descriptor + local topology) and potentially modifying chemistry or requesting topology rewrites.
    - **Growth Control:** Topology growth continues only when repeated `GG` executions pass the cell growth-potential gate and then apply a topology-situated hypergraph rewrite; expression coverage is telemetry, not a stop condition.
-   - **Reaction:** Deterministic background reactions based on molecular topology hashes (no RNG).
+   - **Reaction:** Deterministic background reactions and synthesis based on molecular topology, descriptor bytes, topology context, and VM action state (no runtime RNG).
    - **Update:** 64-bit Descriptor recomputed to sync physical and metabolic state.
-   - **Reproductive Flux:** Descriptor/topology/VM phase projections can emit pollen particles as chemical mass leaving cells and can condense seeds as flower-level genotype+chemistry artifacts.
+   - **Reproductive Flux:** Descriptor/topology/VM phase projections can emit pollen particles as chemical mass leaving cells and can condense seeds as flower-level genotype+chemistry artifacts; seed variation uses deterministic context-derived mutation drivers.
 5. Worker sends `update` message with serialized state back to main thread.
 6. Physics Worker and Renderer sync with sanitized Hypergraph graph data:
    - Physics links are unique unordered pairs; self-links are not emitted.
@@ -63,7 +63,7 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 ### 2. Genotype Evolution
 1. `Genotype` is a binary sequence of opcodes/nucleotides. New random lineages default to `config.genotype.defaults` (`96` genes x `64` nucleotides), while sliders can still shape future random lineages.
 2. `toHexString()` writes a self-describing `fc01` genotype encoding with per-gene lengths; legacy fixed `32 x 34` hex payloads still decode.
-3. `mutate()` applies opcode mutations using configured gene/opcode rates and an optional flattened genotype range.
+3. `mutate()` applies opcode mutations using configured gene/opcode rates, an optional flattened genotype range, and optional RNG injection for seeded/evaluated reproduction.
 4. The lab UI previews mutated flowers as drafts and auto-grows them to the configured preview age before committing them to lineage.
 5. `crossover()` recombines two genotypes.
 6. New Genotype is used to seed a new `Flower`.

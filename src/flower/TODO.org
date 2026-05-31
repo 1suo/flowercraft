@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Made runtime growth deterministic from genotype and chemistry
+    Files changed: src/flower/determinism.js, src/flower/cell.js, src/flower/flower.js, src/flower/chemical.js, src/flower/genotype.js, src/components/lab/Chemical3DPreview.vue, scripts/core-invariants.mjs
+    Docs updated: NEOLIT.md, src/flower/NEOLIT.md, scripts/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: Removed hidden runtime randomness from growth-critical cell and flower paths. Absorption/signaling now use deterministic continuous flow and canonical ordering; VM synthesis derives molecules from current chemistry, descriptor/topology context, and execution state instead of random molecule generation; daughter placement is topology-derived; seed mutation uses deterministic context-seeded RNG based on the genotype plus maintained source chemistry; molecule previews use deterministic fallback coordinates. Core invariants now assert replay identity for same genotype/context and guard against Math.random/random chemistry generation in flower.js and cell.js.
+    Status: WAITING
+
     [2026-05-31] Replaced lab library shortcut with chemistry context shortcuts
     Files changed: src/store/flowerStore.js, src/components/lab/LabPanel.vue, src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
     Docs updated: NEOLIT.md, src/store/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org

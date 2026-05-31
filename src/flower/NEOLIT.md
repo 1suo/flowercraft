@@ -9,6 +9,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `genotype.js`: Genetic encoding using a 2-letter opcode system (GeneVM).
 - `genevm.js`: Virtual machine for executing genetic instructions.
 - `chemical.js`: Emergent chemistry system based on molecular graph topology.
+- `determinism.js`: Stable hashing, canonical ordering, deterministic local RNG for explicit seeded mutation, and topology-derived placement helpers used to keep runtime growth replayable.
 - `hypergraph.js`: Structural backbone of the flower, enabling procedural geometry.
 - `edgeConstraints.js`: Shared edge-length band projection used by GPU/worker physics and renderer topology handoff.
 - `vertexSeparation.js`: Shared close-range vertex separation projection used by GPU/worker physics and renderer topology handoff to prevent non-linked vertices from occupying the same local space when charge approximation misses a near pair.
@@ -27,6 +28,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
   - Byte 6: Visual / Stability
   - Byte 7: Mass
 - `chemicalContext`: Map of chemical IDs to {chemical, amount}.
+- Chemical absorption and neighbor signaling use continuous deterministic flow ordered by molecular structural keys and cell ids; stochastic rounding is not used during growth.
 - `expressionCursor`: Per-cell execution cursor. The effective gene for a tick is `(activeGeneIndex + expressionCursor) % geneCount`; division still advances `activeGeneIndex` as a developmental offset.
 - `history`: Bounded array of serializable snapshots (descriptor, metrics, chemicals) recorded from cell ticks.
 - VM context reads expose 16 bytes: descriptor bytes 0-7, then topology-context bytes 8-15 (`neighbors`, open/closed/overbound pair counts, local pair count, open/closed ratios, boundary imbalance).
@@ -42,6 +44,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `contextFluxRate`: Fraction of each source amount that can refill the outer pool per grow step in `autoinject` mode.
 - `defaultContextAmount`: Amount assigned to each generated default environment molecule when no saved context source is loaded.
 - `defaultContextCount`: Number of generated default environment molecules when no saved context source is loaded.
+- `identityKey` / `identitySeed`: Stable genotype+context-source identity refreshed when the maintained source context changes; used for deterministic particle vectors and seed mutation drivers without depending on construction order.
 - `particles`: Bounded pollen particle list. Each particle is a simulation-owned chemical packet with source cell, molecule id, amount, affinity, relative drift offset, velocity, ttl, and render color. Emission subtracts mass from the source cell; expired particles can deposit into receptive neighbor cells.
 - `seeds`: Bounded flower-level reproductive artifacts, not hypergraph vertices. A seed stores parent/source ids, creation age, mutated genotype hex, producer descriptor, bloom/reproductive scores, render offset/color, and a serialized chemical condensate for future planting/trading flows.
 
@@ -51,6 +54,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `getLinearLength()`: Returns the flattened nucleotide/opcode sequence length used by mutation range controls.
 - `toHexString()` uses the self-describing `fc01` format: magic, gene count, then each gene length plus encoded nucleotide sequence. `fromHexString()` also accepts legacy fixed `32 x 34` hex strings so older minted/saved DNA remains readable.
 - `mutate(geneRate, opcodeRate, { rangeStart, rangeEnd })`: Mutates only genes/opcodes intersecting the flattened genotype range.
+- `mutate()` and `crossover()` accept optional RNG injection so evaluator/seed reproduction can be deterministic while UI mutation remains an explicit entropy boundary.
 - Random gene templates are not required to end in an action opcode. This lets the expression cursor scan evaluator/regulator genes without forcing every gene execution to emit a chemistry or topology command.
 
 ## Workflows
@@ -81,7 +85,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
    - Advances `expressionCursor` once per cell tick so genotype expression progresses even when division stalls.
    - Reports the executed gene index to flower-level expression coverage without changing developmental gene index semantics.
    - Lets `GG` opcodes request procedural topology changes only after the current cell context passes `getGrowthPotential()` versus `getTopologyActionCost(action)`.
-   - Performs internal chemistry reactions.
+   - Performs internal chemistry reactions and deterministic VM-driven synthesis. Runtime synthesis extends or derives molecules from current reactants, descriptors, topology bytes, and VM action context; it does not call random molecule generation.
    - Updates descriptor based on internal chemical state.
    - Resolves reproductive flux: bloom phase is projected from current descriptor/topology/VM state, pollen emission consumes carrier-like chemicals into bounded particles, and seed condensation stores genotype+chemistry artifacts when repeated phase potential accumulates.
 4. In `autoinject`, the outer context is maintained again after absorption so the visible reservoir is updated at the end of every grow step.
@@ -96,7 +100,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - Cell growth gating sits between VM and hypergraph: a gene can execute and count toward expression coverage while its `GG` action is blocked by low materiality/context. Accepted growth still requires a valid hypergraph match/action delta.
 - `activeGeneIndex` remains a developmental cursor advanced by division; `expressionCursor` is the per-cell scan cursor. The lab Expression bar reads unique executed gene coverage (`executed genes / total genes`).
 - `Hypergraph.removeVertex(0)` is a no-op: procedural pruning can remove branches but cannot delete the root substrate.
-- The renderer preserves existing node positions/velocities by id between worker updates; new nodes are placed near connected preserved neighbors to create local "pop-in" growth instead of a full mesh reset.
+- Biological daughter cell positions are seeded deterministically from the parent local topology basis, neighbor centroid, open-boundary signal, sibling index, and action tie key. The renderer then preserves existing node positions/velocities by id between worker updates and places purely new render nodes near connected preserved neighbors.
 - GPU physics filters invalid links, dispatches link work by node count, avoids same-pass velocity feedback in link solving, and returns the single per-frame readback used by the renderer. The Vue renderer invalidates stale WebGPU loops before disposing buffers so remounts can fall back cleanly instead of reading destroyed buffers.
 - GPU upward bias matches the worker `d3.forceY()` semantics: Y velocity receives `(gravityY - currentY) * (gravityBase + mass * gravityMassInfluence) * alpha`, so the shared `gravityY` target acts as an upward tropism instead of a tiny constant drift.
 - Worker physics reports tick/alpha telemetry and treats restart as a fresh relaxation kick, matching the status-line restart control.
@@ -107,13 +111,14 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `Chemical.serialize()` and `Chemical.fromSerialized()` are the hot state transport format for UI/worker communication and saved contexts.
 - `ChemicalRegistry.register()` deduplicates molecules by an exact structural key instead of canonical notation, so simulation hot paths do not generate display notation. `ChemicalRegistry.clear()` also resets deterministic molecule-generation counters for seeded diagnostics.
 - `Cell` stores lightweight history snapshots during growth and serializes full molecule payloads only from `toJSON()` for selected-cell inspection.
-- Cell signaling uses direct single-chemical absorption with the same permeability, stochastic rounding, registry, and capacity replacement rules as `absorbChemicals()`, avoiding per-transfer temporary maps.
+- Cell signaling uses deterministic concentration flow into receptive neighbors, with canonical ordering and deterministic capacity replacement when a cell is full.
+- Runtime growth paths in `flower.js` and `cell.js` must not call `Math.random()` or random molecule generation. Explicit random genotype/context creation remains outside this boundary.
 - Rational notation remains available as a display/storage signature, but should not be used to reconstruct active simulation molecules because it can collapse topology.
 
 ### Breeding
-- `Genotype.mutate(geneRate, opcodeRate, rangeOptions)`: Randomly modifies opcodes, optionally restricted to a flattened genotype range.
-- `Genotype.crossover(parentB)`: Combines genes from two genotypes.
-- Seed genotype derivation reuses `Genotype.mutate()` with mutation rate and flattened range driven by the producing cell's reproductive phase and condensed chemical descriptors. The focus is the last expressed gene/developmental gene window, so seed variation is tied to the local execution context rather than a global UI mutation slider.
+- `Genotype.mutate(geneRate, opcodeRate, rangeOptions)`: Randomly modifies opcodes, optionally restricted to a flattened genotype range; callers can pass an RNG for deterministic seeded mutation.
+- `Genotype.crossover(parentB, options)`: Combines genes from two genotypes and accepts optional RNG.
+- Seed genotype derivation reuses `Genotype.mutate()` with a deterministic RNG seeded from the producing flower identity, cell, phase projection, and condensed chemical descriptors. The focus is the last expressed gene/developmental gene window, so seed variation is tied to the local execution context rather than a global UI mutation slider.
 
 ## UI Integration
 

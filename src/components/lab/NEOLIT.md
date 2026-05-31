@@ -55,6 +55,7 @@ The Lab module is the central hub of the application where the user interacts wi
   - Renders single chemical or multiple chemicals with atoms (points), bonds (lines), and labels (CSS2D)
   - Integrates d3-force-3d physics worker (`chemworker.js`) for molecular layout
   - Supports label modes: Off (0), Short (1), Full (2) with valence dots
+  - Missing molecule coordinates are filled with deterministic graph-local positions, not random jitter, so preview remounts do not imply chemical variation.
   - Used by `ChemicalRenderer.vue`, `MoleculePreview.vue`
 - **`MoleculePreview.vue`:** Compact wrapper around `Chemical3DPreview` for displaying single molecules without physics.
 - **`PeriodicTable.vue`:** Interactive periodic table for atom selection in chemical builder.

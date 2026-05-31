@@ -42,7 +42,7 @@ Reusable, stateless UI components implementing the design system.
   - Owns renderer/physics animation-frame lifecycle and resize handling.
 - `GenotypeExplorer.vue`: Visualizer for the genetic code.
 - `ChemicalRenderer.vue`: Interactive chemical designer and reaction simulator with context stats display (Mols, Mass, Stab).
-  - Uses `Chemical3DPreview` for main 3D view and sandbox builder preview
+  - Uses `Chemical3DPreview` for main 3D view and sandbox builder preview; missing molecule coordinates are filled deterministically from graph-local node order.
   - Features: React, save/load, guarded clear context, random molecule injection, and label toggle (Off/Topology/Full)
   - Tabbed interface: Builder (periodic table + sandbox), Registry (molecule list), Logs (reaction history)
   - Saves molecule graph data for later injection instead of notation-only reconstruction.
