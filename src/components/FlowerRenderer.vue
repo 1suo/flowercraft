@@ -50,6 +50,9 @@ const BLOOM_RADIUS = 0.5;
 const BLOOM_THRESHOLD = 0.02;
 const ROOT_INDICATOR_SEGMENTS = 80;
 const ROOT_INDICATOR_MAX_RINGS = 16;
+const ROOT_MUTATION_RINGS = 3;
+const ROOT_MUTATION_CURVE_SEGMENTS = 32;
+const TWO_PI = Math.PI * 2;
 
 let physicsGPU = null;
 let gpuDevice = null;
@@ -177,6 +180,7 @@ const derivedGenomeLength = computed(() => (
 
 
 let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPass, mesh, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
+let rootIndicatorFrame = null;
 let gpuRafId = null;
 let renderRafId = null;
 let gpuLoopGeneration = 0;
@@ -895,6 +899,18 @@ watch(
   }
 );
 
+watch(
+  () => props.mutationMode,
+  () => {
+    if (rootIndicatorFrame && graphData.value) {
+      const { nodes } = graphData.value;
+      const { meshColors, alphas } = collectNodeRenderData(nodes);
+      updateRootIndicatorGeometry(nodes, meshColors, alphas);
+    }
+    animateRootIndicator();
+  }
+);
+
 function createMesh() {
   rootIndicator = new THREE.LineSegments(new THREE.BufferGeometry(), createLineMaterial());
   rootIndicator.renderOrder = 0.5;
@@ -1136,10 +1152,16 @@ function addLineSegment(positions, colors, alphas, a, b, color, alpha) {
   addLineVertex(positions, colors, alphas, b.x, b.y, b.z, color, alpha);
 }
 
-function addRingSegments(positions, colors, alphas, center, radius, color, alpha) {
-  for (let segment = 0; segment < ROOT_INDICATOR_SEGMENTS; segment++) {
-    const a0 = (segment / ROOT_INDICATOR_SEGMENTS) * Math.PI * 2;
-    const a1 = ((segment + 1) / ROOT_INDICATOR_SEGMENTS) * Math.PI * 2;
+function addArcSegments(positions, colors, alphas, center, radius, startAngle, endAngle, color, alpha, segmentCount = null) {
+  const steps = Math.max(
+    1,
+    Math.round(segmentCount || ROOT_INDICATOR_SEGMENTS * Math.abs(endAngle - startAngle) / TWO_PI)
+  );
+  for (let segment = 0; segment < steps; segment++) {
+    const t0 = segment / steps;
+    const t1 = (segment + 1) / steps;
+    const a0 = startAngle + (endAngle - startAngle) * t0;
+    const a1 = startAngle + (endAngle - startAngle) * t1;
     addLineSegment(
       positions,
       colors,
@@ -1160,17 +1182,15 @@ function addRingSegments(positions, colors, alphas, center, radius, color, alpha
   }
 }
 
-function updateRootIndicatorGeometry(nodes, meshColors, alphas) {
+function addRingSegments(positions, colors, alphas, center, radius, color, alpha) {
+  addArcSegments(positions, colors, alphas, center, radius, 0, TWO_PI, color, alpha, ROOT_INDICATOR_SEGMENTS);
+}
+
+function buildRootIndicatorFrame(nodes, meshColors, alphas) {
   const root = nodes.find(node => node.id === 0) || nodes[0];
-  if (!root) {
-    replaceLineGeometry(rootIndicator, [], [], []);
-    return;
-  }
+  if (!root) return null;
 
   const tint = resolveFlowerTint(meshColors, alphas);
-  const positions = [];
-  const colors = [];
-  const rootAlphas = [];
   const rootX = finiteOr(root.x);
   const rootZ = finiteOr(root.z);
   let radialExtent = 0;
@@ -1186,21 +1206,154 @@ function updateRootIndicatorGeometry(nodes, meshColors, alphas) {
   const innerRadius = Math.max(6, outerRadius * 0.34);
   const age = Math.max(0, Math.round(Number(flower.value.age) || 0));
   const ringCount = Math.max(1, Math.min(ROOT_INDICATOR_MAX_RINGS, age + 1));
-  const center = {
-    x: rootX,
-    y: Math.min(0, finiteOr(root.y)) - PHYSICS_CONFIG.linkDistance * 0.65,
-    z: rootZ,
-  };
-  const softTint = tint.map(channel => clamp(channel * 0.86 + 0.06, 0.08, 0.88));
 
-  for (let ring = 0; ring < ringCount; ring++) {
-    const progress = ringCount === 1 ? 0.5 : ring / (ringCount - 1);
-    const radius = innerRadius + (outerRadius - innerRadius) * progress;
+  return {
+    center: {
+      x: rootX,
+      y: Math.min(0, finiteOr(root.y)) - PHYSICS_CONFIG.linkDistance * 0.65,
+      z: rootZ,
+    },
+    innerRadius,
+    outerRadius,
+    ringCount,
+    tint,
+  };
+}
+
+function addNormalRootIndicatorSegments(positions, colors, alphas, frame) {
+  const localCenter = { x: 0, y: 0, z: 0 };
+  const softTint = frame.tint.map(channel => clamp(channel * 0.86 + 0.06, 0.08, 0.88));
+
+  for (let ring = 0; ring < frame.ringCount; ring++) {
+    const progress = frame.ringCount === 1 ? 0.5 : ring / (frame.ringCount - 1);
+    const radius = frame.innerRadius + (frame.outerRadius - frame.innerRadius) * progress;
     const alpha = 0.1 + progress * 0.22;
-    addRingSegments(positions, colors, rootAlphas, center, radius, softTint, alpha);
+    addRingSegments(positions, colors, alphas, localCenter, radius, softTint, alpha);
+  }
+}
+
+function addMutationRootIndicatorSegments(positions, colors, alphas, frame) {
+  const localCenter = { x: 0, y: 0, z: 0 };
+  const mutationTint = [
+    clamp(frame.tint[0] * 0.22 + 0.76, 0.18, 1),
+    clamp(frame.tint[1] * 0.18 + 0.12, 0.08, 0.48),
+    clamp(frame.tint[2] * 0.32 + 0.72, 0.42, 1),
+  ];
+  const accentTint = [
+    clamp(frame.tint[0] * 0.18 + 0.96, 0.74, 1),
+    clamp(frame.tint[1] * 0.22 + 0.42, 0.24, 0.78),
+    clamp(frame.tint[2] * 0.1 + 0.08, 0.04, 0.32),
+  ];
+
+  for (let ring = 0; ring < ROOT_MUTATION_RINGS; ring++) {
+    const progress = ROOT_MUTATION_RINGS === 1 ? 0.5 : ring / (ROOT_MUTATION_RINGS - 1);
+    const radius = frame.innerRadius * 0.85 + (frame.outerRadius - frame.innerRadius * 0.85) * progress;
+    const arcAlpha = 0.28 + progress * 0.24;
+    for (let arc = 0; arc < 6; arc++) {
+      const start = arc * TWO_PI / 6 + ring * 0.33;
+      const length = TWO_PI / 6 * (0.48 + progress * 0.08);
+      addArcSegments(
+        positions,
+        colors,
+        alphas,
+        localCenter,
+        radius,
+        start,
+        start + length,
+        ring % 2 === 0 ? mutationTint : accentTint,
+        arcAlpha,
+        8,
+      );
+    }
   }
 
+  for (let spoke = 0; spoke < 6; spoke++) {
+    const angle = spoke * TWO_PI / 6 + 0.18;
+    const inner = frame.innerRadius + (frame.outerRadius - frame.innerRadius) * 0.28;
+    const outer = frame.outerRadius * 1.02;
+    addLineSegment(
+      positions,
+      colors,
+      alphas,
+      {
+        x: Math.cos(angle) * inner,
+        y: 0,
+        z: Math.sin(angle) * inner,
+      },
+      {
+        x: Math.cos(angle) * outer,
+        y: 0,
+        z: Math.sin(angle) * outer,
+      },
+      accentTint,
+      0.42,
+    );
+  }
+
+  for (let strand = 0; strand < 2; strand++) {
+    for (let segment = 0; segment < ROOT_MUTATION_CURVE_SEGMENTS; segment++) {
+      const t0 = segment / ROOT_MUTATION_CURVE_SEGMENTS;
+      const t1 = (segment + 1) / ROOT_MUTATION_CURVE_SEGMENTS;
+      const sign = strand === 0 ? 1 : -1;
+      const wave0 = Math.sin((t0 * 2.3 + 0.12) * TWO_PI) * sign;
+      const wave1 = Math.sin((t1 * 2.3 + 0.12) * TWO_PI) * sign;
+      addLineSegment(
+        positions,
+        colors,
+        alphas,
+        {
+          x: (t0 * 2 - 1) * frame.outerRadius * 0.62,
+          y: 0,
+          z: wave0 * frame.outerRadius * 0.16,
+        },
+        {
+          x: (t1 * 2 - 1) * frame.outerRadius * 0.62,
+          y: 0,
+          z: wave1 * frame.outerRadius * 0.16,
+        },
+        strand === 0 ? mutationTint : accentTint,
+        0.5,
+      );
+    }
+  }
+}
+
+function updateRootIndicatorGeometry(nodes, meshColors, alphas) {
+  rootIndicatorFrame = buildRootIndicatorFrame(nodes, meshColors, alphas);
+  if (!rootIndicatorFrame) {
+    replaceLineGeometry(rootIndicator, [], [], []);
+    rootIndicator?.position.set(0, 0, 0);
+    return;
+  }
+
+  const positions = [];
+  const colors = [];
+  const rootAlphas = [];
+
+  rootIndicator.position.set(
+    rootIndicatorFrame.center.x,
+    rootIndicatorFrame.center.y,
+    rootIndicatorFrame.center.z,
+  );
+
+  if (props.mutationMode) addMutationRootIndicatorSegments(positions, colors, rootAlphas, rootIndicatorFrame);
+  else addNormalRootIndicatorSegments(positions, colors, rootAlphas, rootIndicatorFrame);
+
   replaceLineGeometry(rootIndicator, positions, colors, rootAlphas);
+}
+
+function animateRootIndicator() {
+  if (!rootIndicator) return;
+  if (!props.mutationMode) {
+    rootIndicator.rotation.set(0, 0, 0);
+    rootIndicator.scale.set(1, 1, 1);
+    return;
+  }
+
+  const time = performance.now() * 0.001;
+  const pulse = 1 + Math.sin(time * 2.4) * 0.045;
+  rootIndicator.rotation.set(Math.sin(time * 1.3) * 0.035, time * 0.9, 0);
+  rootIndicator.scale.set(pulse, 1, pulse);
 }
 
 function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas) {
@@ -1427,6 +1580,7 @@ defineExpose({
 function animate() {
   renderRafId = requestAnimationFrame(animate);
   controls.update();
+  animateRootIndicator();
   if (composer) {
     composer.render();
     renderer.setRenderTarget(null);
