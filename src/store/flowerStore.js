@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { ref, computed } from "vue";
 import exampleGenotypes from "../data/exampleGenotypes.json";
 import { Flower } from "../flower/flower";
+import { Chemical } from "../flower/chemical";
 import { Genotype, Gene } from "../flower/genotype";
 import { config } from "../config";
 import {
@@ -47,6 +48,7 @@ export const useFlowerStore = defineStore("flower", () => {
   const newLineageGeneCount = ref(config.genotype.defaults.geneCount);
   const newLineageGeneLength = ref(config.genotype.defaults.geneLength);
   const environmentContextSource = ref(null);
+  const environmentContextSourceKind = ref("generated");
 
   const contractAddress = "kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0";
   const client = new TonClient({
@@ -70,6 +72,64 @@ export const useFlowerStore = defineStore("flower", () => {
     return Genotype.fromHexString(example?.genotypeHex || "");
   };
 
+  const serializeContextChemical = (chemical, amount) => ({
+    molecule: chemical.serialize(),
+    amount,
+  });
+
+  const createGeneratedContextItem = (index) => {
+    const chemical = new Chemical(`env_${index}`);
+    chemical.generateRandom(Math.floor(Math.random() * 8) + 2);
+    return serializeContextChemical(chemical, defaultContextAmount.value);
+  };
+
+  const normalizeContextSource = (source) => {
+    if (!Array.isArray(source)) return null;
+    return source
+      .map((item) => {
+        const molecule = item?.molecule
+          || item?.chemical?.serialize?.()
+          || item?.serialize?.()
+          || (Array.isArray(item?.nodes) ? item : null)
+          || (item?.notation ? item : null);
+        const amount = Math.max(1, Number(item?.amount) || defaultContextAmount.value);
+        return molecule ? { molecule, amount } : null;
+      })
+      .filter(Boolean);
+  };
+
+  const ensureEnvironmentContextSource = () => {
+    if (!environmentContextSource.value?.length) {
+      environmentContextSource.value = Array.from(
+        { length: defaultContextCount.value },
+        (_, index) => createGeneratedContextItem(index),
+      );
+      environmentContextSourceKind.value = "generated";
+    }
+    return environmentContextSource.value;
+  };
+
+  const updateGeneratedContextSource = () => {
+    if (environmentContextSourceKind.value !== "generated" || !environmentContextSource.value?.length) return;
+
+    const nextSource = environmentContextSource.value
+      .slice(0, defaultContextCount.value)
+      .map((item) => ({ ...item, amount: defaultContextAmount.value }));
+
+    while (nextSource.length < defaultContextCount.value) {
+      nextSource.push(createGeneratedContextItem(nextSource.length));
+    }
+
+    environmentContextSource.value = nextSource;
+  };
+
+  const instantiateEnvironmentContextSource = () => (
+    ensureEnvironmentContextSource().map((item) => ({
+      chemical: Chemical.fromSerialized(item.molecule),
+      amount: item.amount,
+    }))
+  );
+
   const setActiveGenotype = (genotype) => {
     activeGenotype.value = genotype;
   };
@@ -82,6 +142,7 @@ export const useFlowerStore = defineStore("flower", () => {
     const flower = new Flower(genotype, {
       defaultContextAmount: defaultContextAmount.value,
       defaultContextCount: defaultContextCount.value,
+      contextSource: instantiateEnvironmentContextSource(),
     });
     return flower;
   };
@@ -162,12 +223,14 @@ export const useFlowerStore = defineStore("flower", () => {
     const normalized = Math.round(Number(amount));
     if (!Number.isFinite(normalized)) return;
     defaultContextAmount.value = Math.max(100, Math.min(50000, normalized));
+    updateGeneratedContextSource();
   };
 
   const setDefaultContextCount = (count) => {
     const normalized = Math.round(Number(count));
     if (!Number.isFinite(normalized)) return;
     defaultContextCount.value = Math.max(1, Math.min(64, normalized));
+    updateGeneratedContextSource();
   };
 
   const setNewLineageGeneCount = (count) => {
@@ -182,14 +245,16 @@ export const useFlowerStore = defineStore("flower", () => {
     newLineageGeneLength.value = Math.max(2, Math.min(512, normalized));
   };
 
-  const setEnvironmentContextSource = (source) => {
-    environmentContextSource.value = Array.isArray(source) ? source : null;
+  const setEnvironmentContextSource = (source, kind = "saved") => {
+    const normalized = normalizeContextSource(source);
+    environmentContextSource.value = normalized?.length ? normalized : null;
+    environmentContextSourceKind.value = normalized?.length ? kind : "generated";
   };
 
   const getSimulationSettings = () => ({
     contextMode: contextMode.value,
     contextFluxRate: contextFluxRate.value,
-    contextSource: environmentContextSource.value,
+    contextSource: ensureEnvironmentContextSource(),
     contextMultiplier: contextMultiplier.value,
     defaultContextAmount: defaultContextAmount.value,
     defaultContextCount: defaultContextCount.value,
@@ -264,6 +329,7 @@ export const useFlowerStore = defineStore("flower", () => {
     newLineageGeneLength: computed(() => newLineageGeneLength.value),
     newLineageGenomeLength: computed(() => newLineageGeneCount.value * newLineageGeneLength.value),
     environmentContextSource: computed(() => environmentContextSource.value),
+    environmentContextSourceKind: computed(() => environmentContextSourceKind.value),
     exampleGenotypes: computed(() => exampleGenotypeList),
     addCustomChemical,
     removeCustomChemical,

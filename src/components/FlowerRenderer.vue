@@ -235,26 +235,31 @@ function handleAddNotationChem(notation) {
   });
 }
 
+function replaceEnvironmentContext(contextSource) {
+  if (!bioWorker.value || !Array.isArray(contextSource) || contextSource.length === 0) return;
+  bioWorker.value.postMessage({
+    type: "replaceContext",
+    data: {
+      target: 'env',
+      molecules: contextSource
+    }
+  });
+}
+
 function handleLoadContext(contextId, multiplier = 1) {
-  if (!bioWorker.value) return;
   const chemicalStore = useChemicalStore();
   const molecules = chemicalStore.loadContext(contextId);
   if (!molecules || molecules.length === 0) {
     console.warn('No molecules in context', contextId);
     return;
   }
+  chemicalStore.setCurrentContext(contextId);
+  const sourceAmount = Math.max(1, Number(flowerStore.defaultContextAmount) || 1) * Math.max(1, Number(multiplier) || 1);
   const contextPayload = molecules.map(mol => ({
     molecule: mol.serialize(),
-    amount: 5.0 * multiplier
+    amount: sourceAmount
   }));
-  flowerStore.setEnvironmentContextSource(contextPayload);
-  bioWorker.value.postMessage({
-    type: "replaceContext",
-    data: {
-      target: 'env',
-      molecules: contextPayload
-    }
-  });
+  flowerStore.setEnvironmentContextSource(contextPayload, "saved");
 }
 
 function postContextSettings() {
@@ -989,6 +994,11 @@ watch(
     flowerStore.defaultContextCount,
   ],
   () => postContextSettings()
+);
+
+watch(
+  () => flowerStore.environmentContextSource,
+  (contextSource) => replaceEnvironmentContext(contextSource)
 );
 
 watch(
