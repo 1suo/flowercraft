@@ -41,6 +41,10 @@ import LabPanel from "./lab/LabPanel.vue";
 
 const USE_GPU = true;
 const RENDER_EDGE_CAP = PHYSICS_CONFIG.maxRelaxedEdgeLength;
+const GLOW_BUFFER_SCALE = 0.45;
+const GLOW_BLUR_RADIUS = 4.5;
+const GLOW_INTENSITY = 0.85;
+const GLOW_OPACITY = 0.42;
 const ROOT_INDICATOR_SEGMENTS = 80;
 const ROOT_INDICATOR_MAX_RINGS = 16;
 
@@ -169,7 +173,9 @@ const derivedGenomeLength = computed(() => (
 ));
 
 
-let scene, camera, controls, renderer, mesh, graph, ambientGlowPoints, rootIndicator, bloomPoints, pollenPoints, seedPoints;
+let scene, camera, controls, renderer, mesh, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
+let glowMaskScene, glowMesh, glowGraph, glowPostScene, glowPostCamera, glowQuad;
+let glowRenderTarget, glowBlurTargetA, glowBlurTargetB, glowBlurMaterial, glowCompositeMaterial;
 let gpuRafId = null;
 let renderRafId = null;
 let gpuLoopGeneration = 0;
@@ -266,18 +272,11 @@ function interpolateChannel(values, fromIndex, toIndex, t) {
   return values[fromIndex] * (1 - t) + values[toIndex] * t;
 }
 
-function createPointMaterial({ additive = true, depthTest = true, falloffPower = 1.6, alphaScale = 1, sizeAttenuation = false } = {}) {
-  const pointSizeExpression = sizeAttenuation
-    ? "size * pointScale / max(1.0, -mvPosition.z)"
-    : "size";
+function createPointMaterial({ additive = true, depthTest = true, falloffPower = 1.6, alphaScale = 1 } = {}) {
   return new THREE.ShaderMaterial({
-    uniforms: {
-      pointScale: { value: 1 },
-    },
     vertexShader: `
       attribute float size;
       attribute float alpha;
-      uniform float pointScale;
       varying vec3 vColor;
       varying float vAlpha;
 
@@ -285,7 +284,7 @@ function createPointMaterial({ additive = true, depthTest = true, falloffPower =
         vColor = color;
         vAlpha = alpha;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        gl_PointSize = ${pointSizeExpression};
+        gl_PointSize = size;
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
@@ -349,16 +348,6 @@ function replacePointGeometry(points, positions, colors, sizes, alphas) {
   points.geometry = geometry;
 }
 
-function updatePointMaterialScale(material) {
-  if (!material?.uniforms?.pointScale || !renderer || !camera) return;
-  const height = renderer.domElement?.height || rendererContainer.value?.clientHeight || 1;
-  material.uniforms.pointScale.value = height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
-}
-
-function updateAttenuatedPointScales() {
-  updatePointMaterialScale(ambientGlowPoints?.material);
-}
-
 function replaceLineGeometry(lineSegments, positions, colors, alphas) {
   if (!lineSegments) return;
   const geometry = new THREE.BufferGeometry();
@@ -367,6 +356,191 @@ function replaceLineGeometry(lineSegments, positions, colors, alphas) {
   geometry.setAttribute("alpha", new THREE.Float32BufferAttribute(alphas, 1));
   lineSegments.geometry.dispose();
   lineSegments.geometry = geometry;
+}
+
+function createGlowRenderTarget(width, height, { depthBuffer = false } = {}) {
+  return new THREE.WebGLRenderTarget(width, height, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    format: THREE.RGBAFormat,
+    depthBuffer,
+    stencilBuffer: false,
+  });
+}
+
+function createGlowMaskMaterial({ alphaScale = 1 } = {}) {
+  return new THREE.ShaderMaterial({
+    vertexShader: `
+      attribute float alpha;
+      varying vec3 vColor;
+      varying float vAlpha;
+
+      void main() {
+        vColor = color;
+        vAlpha = alpha;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      varying float vAlpha;
+
+      void main() {
+        gl_FragColor = vec4(vColor, vAlpha * ${alphaScale.toFixed(2)});
+      }
+    `,
+    vertexColors: true,
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthTest: true,
+    depthWrite: true,
+  });
+}
+
+function createGlowBlurMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      inputTexture: { value: null },
+      direction: { value: new THREE.Vector2(1, 0) },
+      texelSize: { value: new THREE.Vector2(1, 1) },
+      radius: { value: GLOW_BLUR_RADIUS },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D inputTexture;
+      uniform vec2 direction;
+      uniform vec2 texelSize;
+      uniform float radius;
+      varying vec2 vUv;
+
+      void main() {
+        vec2 offset = direction * texelSize * radius;
+        vec4 color = texture2D(inputTexture, vUv) * 0.227027;
+        color += texture2D(inputTexture, vUv + offset * 1.384615) * 0.316216;
+        color += texture2D(inputTexture, vUv - offset * 1.384615) * 0.316216;
+        color += texture2D(inputTexture, vUv + offset * 3.230769) * 0.070270;
+        color += texture2D(inputTexture, vUv - offset * 3.230769) * 0.070270;
+        gl_FragColor = color;
+      }
+    `,
+    depthTest: false,
+    depthWrite: false,
+  });
+}
+
+function createGlowCompositeMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      glowTexture: { value: null },
+      intensity: { value: GLOW_INTENSITY },
+      opacity: { value: GLOW_OPACITY },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D glowTexture;
+      uniform float intensity;
+      uniform float opacity;
+      varying vec2 vUv;
+
+      void main() {
+        vec4 glow = texture2D(glowTexture, vUv);
+        float alpha = clamp(max(max(glow.r, glow.g), glow.b) * opacity, 0.0, 0.55);
+        gl_FragColor = vec4(glow.rgb * intensity, alpha);
+      }
+    `,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+}
+
+function resizeGlowTargets() {
+  if (!renderer || !rendererContainer.value) return;
+  const width = Math.max(1, Math.floor(rendererContainer.value.clientWidth * GLOW_BUFFER_SCALE));
+  const height = Math.max(1, Math.floor(rendererContainer.value.clientHeight * GLOW_BUFFER_SCALE));
+
+  if (!glowRenderTarget) {
+    glowRenderTarget = createGlowRenderTarget(width, height, { depthBuffer: true });
+    glowBlurTargetA = createGlowRenderTarget(width, height);
+    glowBlurTargetB = createGlowRenderTarget(width, height);
+  } else {
+    glowRenderTarget.setSize(width, height);
+    glowBlurTargetA.setSize(width, height);
+    glowBlurTargetB.setSize(width, height);
+  }
+
+  glowBlurMaterial?.uniforms?.texelSize.value.set(1 / width, 1 / height);
+}
+
+function initGlowPipeline() {
+  glowMaskScene = new THREE.Scene();
+  glowPostScene = new THREE.Scene();
+  glowPostCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  glowBlurMaterial = createGlowBlurMaterial();
+  glowCompositeMaterial = createGlowCompositeMaterial();
+  glowQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), glowBlurMaterial);
+  glowQuad.frustumCulled = false;
+  glowPostScene.add(glowQuad);
+  resizeGlowTargets();
+}
+
+function renderGlowBuffer() {
+  if (!renderer || !camera || !glowRenderTarget || !glowQuad || !glowMaskScene) return;
+
+  const previousTarget = renderer.getRenderTarget();
+  const previousAutoClear = renderer.autoClear;
+  const previousClearColor = renderer.getClearColor(new THREE.Color());
+  const previousClearAlpha = renderer.getClearAlpha();
+
+  renderer.autoClear = true;
+  renderer.setClearColor(0x000000, 0);
+  renderer.setRenderTarget(glowRenderTarget);
+  renderer.clear(true, true, true);
+  renderer.render(glowMaskScene, camera);
+
+  glowQuad.material = glowBlurMaterial;
+  glowBlurMaterial.uniforms.inputTexture.value = glowRenderTarget.texture;
+  glowBlurMaterial.uniforms.direction.value.set(1, 0);
+  renderer.setRenderTarget(glowBlurTargetA);
+  renderer.clear(true, true, true);
+  renderer.render(glowPostScene, glowPostCamera);
+
+  glowBlurMaterial.uniforms.inputTexture.value = glowBlurTargetA.texture;
+  glowBlurMaterial.uniforms.direction.value.set(0, 1);
+  renderer.setRenderTarget(glowBlurTargetB);
+  renderer.clear(true, true, true);
+  renderer.render(glowPostScene, glowPostCamera);
+
+  glowCompositeMaterial.uniforms.glowTexture.value = glowBlurTargetB.texture;
+  renderer.setRenderTarget(previousTarget);
+  renderer.setClearColor(previousClearColor, previousClearAlpha);
+  renderer.autoClear = previousAutoClear;
+}
+
+function disposeGlowPipeline() {
+  glowRenderTarget?.dispose();
+  glowBlurTargetA?.dispose();
+  glowBlurTargetB?.dispose();
+  glowBlurMaterial?.dispose();
+  glowCompositeMaterial?.dispose();
+  glowQuad?.geometry?.dispose();
+  glowMesh?.material?.dispose();
+  glowGraph?.material?.dispose();
 }
 
 function deterministicOffset(nodeId, anchorId) {
@@ -721,6 +895,7 @@ onMounted(async () => {
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
 
+  initGlowPipeline();
   initBioWorker();
 
   if (!gpuOk) {
@@ -793,7 +968,7 @@ function handleResize() {
   renderer.setSize(width, height);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
-  updateAttenuatedPointScales();
+  resizeGlowTargets();
 }
 
 onUnmounted(() => {
@@ -827,6 +1002,7 @@ onUnmounted(() => {
     physicsGPU.dispose();
     physicsGPU = null;
   }
+  disposeGlowPipeline();
   if (renderer) {
     renderer.dispose();
     scene?.clear();
@@ -871,14 +1047,6 @@ watch(
 );
 
 function createMesh() {
-  ambientGlowPoints = new THREE.Points(
-    new THREE.BufferGeometry(),
-    createPointMaterial({ additive: true, depthTest: false, falloffPower: 1.85, alphaScale: 0.9, sizeAttenuation: true })
-  );
-  ambientGlowPoints.renderOrder = 0;
-  scene.add(ambientGlowPoints);
-  updateAttenuatedPointScales();
-
   rootIndicator = new THREE.LineSegments(new THREE.BufferGeometry(), createLineMaterial());
   rootIndicator.renderOrder = 0.5;
   scene.add(rootIndicator);
@@ -918,6 +1086,8 @@ function createMesh() {
   mesh = new THREE.Mesh(geometry, faceMaterial);
   mesh.renderOrder = 1;
   scene.add(mesh);
+  glowMesh = new THREE.Mesh(geometry, createGlowMaskMaterial({ alphaScale: 0.62 }));
+  glowMaskScene?.add(glowMesh);
 
   const edgeMaterial = new THREE.ShaderMaterial({
     vertexShader: `
@@ -947,6 +1117,8 @@ function createMesh() {
   graph = new THREE.LineSegments(new THREE.BufferGeometry(), edgeMaterial);
   graph.renderOrder = 2;
   scene.add(graph);
+  glowGraph = new THREE.LineSegments(graph.geometry, createGlowMaskMaterial({ alphaScale: 0.34 }));
+  glowMaskScene?.add(glowGraph);
 
   bloomPoints = new THREE.Points(new THREE.BufferGeometry(), createPointMaterial({ additive: true }));
   bloomPoints.renderOrder = 3;
@@ -1108,68 +1280,6 @@ function resolveFlowerTint(meshColors, alphas) {
   return color.map(channel => clamp(channel / totalWeight * 0.78 + 0.14, 0.12, 0.92));
 }
 
-function updateAmbientGlowGeometry(nodes, meshColors, alphas) {
-  if (!nodes.length) {
-    replacePointGeometry(ambientGlowPoints, [], [], [], []);
-    return;
-  }
-
-  const tint = resolveFlowerTint(meshColors, alphas);
-  const center = { x: 0, y: 0, z: 0 };
-  nodes.forEach(node => {
-    center.x += finiteOr(node.x);
-    center.y += finiteOr(node.y);
-    center.z += finiteOr(node.z);
-  });
-  center.x /= nodes.length;
-  center.y /= nodes.length;
-  center.z /= nodes.length;
-
-  let extent = 0;
-  nodes.forEach(node => {
-    extent = Math.max(
-      extent,
-      Math.hypot(
-        finiteOr(node.x) - center.x,
-        finiteOr(node.y) - center.y,
-        finiteOr(node.z) - center.z,
-      ),
-    );
-  });
-
-  const glowSize = clamp(extent * 1.25 + 70, 100, 220);
-  const glowColor = tint.map(channel => clamp(channel * 0.68 + 0.08, 0.06, 0.72));
-  const sideColor = tint.map(channel => clamp(channel * 0.55 + 0.06, 0.05, 0.6));
-  const positions = [];
-  const colors = [];
-  const sizes = [];
-  const glowAlphas = [];
-  const auraPoints = [
-    { x: 0, y: 0.06, z: 0, size: 1.4, alpha: 0.06, color: glowColor },
-    { x: -0.2, y: -0.02, z: 0.08, size: 1.02, alpha: 0.035, color: sideColor },
-    { x: 0.22, y: 0.02, z: -0.1, size: 0.96, alpha: 0.03, color: sideColor },
-    { x: 0.02, y: -0.2, z: 0.02, size: 0.82, alpha: 0.026, color: sideColor },
-  ];
-
-  for (const point of auraPoints) {
-    positions.push(
-      center.x + point.x * glowSize,
-      center.y + point.y * glowSize,
-      center.z + point.z * glowSize,
-    );
-    colors.push(
-      point.color[0],
-      point.color[1],
-      point.color[2],
-    );
-    sizes.push(glowSize * point.size);
-    glowAlphas.push(point.alpha);
-  }
-
-  updateAttenuatedPointScales();
-  replacePointGeometry(ambientGlowPoints, positions, colors, sizes, glowAlphas);
-}
-
 function addLineVertex(positions, colors, alphas, x, y, z, color, alpha) {
   positions.push(x, y, z);
   colors.push(color[0], color[1], color[2]);
@@ -1307,6 +1417,7 @@ function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas) {
 
   graph.geometry.dispose();
   graph.geometry = graphGeometry;
+  if (glowGraph) glowGraph.geometry = graphGeometry;
 }
 
 function updateReproductiveGeometry(nodes) {
@@ -1394,8 +1505,8 @@ function updateMesh() {
   
   mesh.geometry.dispose();
   mesh.geometry = geometry;
+  if (glowMesh) glowMesh.geometry = geometry;
 
-  updateAmbientGlowGeometry(nodes, meshColors, alphas);
   updateRootIndicatorGeometry(nodes, meshColors, alphas);
   updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
   updateReproductiveGeometry(nodes);
@@ -1432,7 +1543,6 @@ function ticked() {
   mesh.geometry.attributes.position.needsUpdate = true;
   const { nodes, links } = graphData.value;
   const { meshColors, edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
-  updateAmbientGlowGeometry(nodes, meshColors, alphas);
   updateRootIndicatorGeometry(nodes, meshColors, alphas);
   updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
   updateReproductiveGeometry(nodes);
@@ -1474,6 +1584,15 @@ defineExpose({
 function animate() {
   renderRafId = requestAnimationFrame(animate);
   controls.update();
+  renderGlowBuffer();
+  renderer.autoClear = false;
+  renderer.setRenderTarget(null);
+  renderer.clear(true, true, true);
+  if (glowQuad && glowCompositeMaterial && glowBlurTargetB) {
+    glowQuad.material = glowCompositeMaterial;
+    renderer.render(glowPostScene, glowPostCamera);
+    renderer.clearDepth();
+  }
   renderer.render(scene, camera);
 }
 </script>
