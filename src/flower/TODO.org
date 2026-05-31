@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Added animated mutation-mode root indicator
+    Files changed: src/components/FlowerRenderer.vue
+    Docs updated: src/components/NEOLIT.md, src/flower/TODO.org
+    Notes: Normal renderer mode keeps the existing age-step root circles, while mutation mode now rebuilds that indicator as a local asymmetric broken-field marker and animates it with rotation/pulse transforms so draft mutation is visually distinct without adding another UI overlay.
+    Status: WAITING
+
     [2026-05-31] Made evaluator champion the default genotype
     Files changed: src/store/flowerStore.js
     Docs updated: src/store/NEOLIT.md, src/flower/TODO.org
