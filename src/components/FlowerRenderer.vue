@@ -27,6 +27,10 @@
 import { ref, onMounted, onUnmounted, watch, computed, nextTick } from "vue";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
 import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
@@ -41,10 +45,9 @@ import LabPanel from "./lab/LabPanel.vue";
 
 const USE_GPU = true;
 const RENDER_EDGE_CAP = PHYSICS_CONFIG.maxRelaxedEdgeLength;
-const GLOW_BUFFER_SCALE = 0.45;
-const GLOW_BLUR_RADIUS = 16;
-const GLOW_INTENSITY = 1.9;
-const GLOW_OPACITY = 0.95;
+const BLOOM_STRENGTH = 0.82;
+const BLOOM_RADIUS = 0.68;
+const BLOOM_THRESHOLD = 0.02;
 const ROOT_INDICATOR_SEGMENTS = 80;
 const ROOT_INDICATOR_MAX_RINGS = 16;
 
@@ -173,9 +176,7 @@ const derivedGenomeLength = computed(() => (
 ));
 
 
-let scene, camera, controls, renderer, mesh, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
-let glowMaskScene, glowMesh, glowGraph, glowPostScene, glowPostCamera, glowQuad;
-let glowRenderTarget, glowBlurTargetA, glowBlurTargetB, glowBlurMaterial, glowCompositeMaterial;
+let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPass, mesh, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
 let gpuRafId = null;
 let renderRafId = null;
 let gpuLoopGeneration = 0;
@@ -358,194 +359,37 @@ function replaceLineGeometry(lineSegments, positions, colors, alphas) {
   lineSegments.geometry = geometry;
 }
 
-function createGlowRenderTarget(width, height, { depthBuffer = false } = {}) {
-  return new THREE.WebGLRenderTarget(width, height, {
-    minFilter: THREE.LinearFilter,
-    magFilter: THREE.LinearFilter,
-    format: THREE.RGBAFormat,
-    depthBuffer,
-    stencilBuffer: false,
-  });
+function resizeBloomPipeline() {
+  if (!composer || !rendererContainer.value) return;
+  const width = rendererContainer.value.clientWidth;
+  const height = rendererContainer.value.clientHeight;
+  if (!width || !height) return;
+  composer.setSize(width, height);
+  bloomPass?.setSize(width, height);
 }
 
-function createGlowMaskMaterial({ alphaScale = 1 } = {}) {
-  return new THREE.ShaderMaterial({
-    vertexShader: `
-      attribute float alpha;
-      varying vec3 vColor;
-      varying float vAlpha;
-
-      void main() {
-        vColor = color;
-        vAlpha = alpha;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      varying vec3 vColor;
-      varying float vAlpha;
-
-      void main() {
-        gl_FragColor = vec4(vColor, vAlpha * ${alphaScale.toFixed(2)});
-      }
-    `,
-    vertexColors: true,
-    transparent: true,
-    side: THREE.DoubleSide,
-    depthTest: true,
-    depthWrite: true,
-  });
+function initBloomPipeline() {
+  composer = new EffectComposer(renderer);
+  composer.setPixelRatio?.(window.devicePixelRatio);
+  renderPass = new RenderPass(scene, camera);
+  bloomPass = new UnrealBloomPass(
+    new THREE.Vector2(rendererContainer.value.clientWidth, rendererContainer.value.clientHeight),
+    BLOOM_STRENGTH,
+    BLOOM_RADIUS,
+    BLOOM_THRESHOLD,
+  );
+  outputPass = new OutputPass();
+  composer.addPass(renderPass);
+  composer.addPass(bloomPass);
+  composer.addPass(outputPass);
+  resizeBloomPipeline();
 }
 
-function createGlowBlurMaterial() {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      inputTexture: { value: null },
-      direction: { value: new THREE.Vector2(1, 0) },
-      texelSize: { value: new THREE.Vector2(1, 1) },
-      radius: { value: GLOW_BLUR_RADIUS },
-    },
-    vertexShader: `
-      varying vec2 vUv;
-
-      void main() {
-        vUv = uv;
-        gl_Position = vec4(position.xy, 0.0, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D inputTexture;
-      uniform vec2 direction;
-      uniform vec2 texelSize;
-      uniform float radius;
-      varying vec2 vUv;
-
-      void main() {
-        vec2 stepOffset = direction * texelSize * (radius / 6.0);
-        vec4 color = vec4(0.0);
-        float total = 0.0;
-
-        for (int i = -6; i <= 6; i++) {
-          float x = float(i);
-          float weight = exp(-(x * x) / 18.0);
-          color += texture2D(inputTexture, vUv + stepOffset * x) * weight;
-          total += weight;
-        }
-
-        gl_FragColor = color / total;
-      }
-    `,
-    depthTest: false,
-    depthWrite: false,
-  });
-}
-
-function createGlowCompositeMaterial() {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      glowTexture: { value: null },
-      intensity: { value: GLOW_INTENSITY },
-      opacity: { value: GLOW_OPACITY },
-    },
-    vertexShader: `
-      varying vec2 vUv;
-
-      void main() {
-        vUv = uv;
-        gl_Position = vec4(position.xy, 0.0, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D glowTexture;
-      uniform float intensity;
-      uniform float opacity;
-      varying vec2 vUv;
-
-      void main() {
-        vec4 glow = texture2D(glowTexture, vUv);
-        float alpha = clamp(max(max(glow.r, glow.g), glow.b) * opacity, 0.0, 0.9);
-        gl_FragColor = vec4(glow.rgb * intensity, alpha);
-      }
-    `,
-    transparent: true,
-    depthTest: false,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
-}
-
-function resizeGlowTargets() {
-  if (!renderer || !rendererContainer.value) return;
-  const width = Math.max(1, Math.floor(rendererContainer.value.clientWidth * GLOW_BUFFER_SCALE));
-  const height = Math.max(1, Math.floor(rendererContainer.value.clientHeight * GLOW_BUFFER_SCALE));
-
-  if (!glowRenderTarget) {
-    glowRenderTarget = createGlowRenderTarget(width, height, { depthBuffer: true });
-    glowBlurTargetA = createGlowRenderTarget(width, height);
-    glowBlurTargetB = createGlowRenderTarget(width, height);
-  } else {
-    glowRenderTarget.setSize(width, height);
-    glowBlurTargetA.setSize(width, height);
-    glowBlurTargetB.setSize(width, height);
-  }
-
-  glowBlurMaterial?.uniforms?.texelSize.value.set(1 / width, 1 / height);
-}
-
-function initGlowPipeline() {
-  glowMaskScene = new THREE.Scene();
-  glowPostScene = new THREE.Scene();
-  glowPostCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  glowBlurMaterial = createGlowBlurMaterial();
-  glowCompositeMaterial = createGlowCompositeMaterial();
-  glowQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), glowBlurMaterial);
-  glowQuad.frustumCulled = false;
-  glowPostScene.add(glowQuad);
-  resizeGlowTargets();
-}
-
-function renderGlowBuffer() {
-  if (!renderer || !camera || !glowRenderTarget || !glowQuad || !glowMaskScene) return;
-
-  const previousTarget = renderer.getRenderTarget();
-  const previousAutoClear = renderer.autoClear;
-  const previousClearColor = renderer.getClearColor(new THREE.Color());
-  const previousClearAlpha = renderer.getClearAlpha();
-
-  renderer.autoClear = true;
-  renderer.setClearColor(0x000000, 0);
-  renderer.setRenderTarget(glowRenderTarget);
-  renderer.clear(true, true, true);
-  renderer.render(glowMaskScene, camera);
-
-  glowQuad.material = glowBlurMaterial;
-  glowBlurMaterial.uniforms.inputTexture.value = glowRenderTarget.texture;
-  glowBlurMaterial.uniforms.direction.value.set(1, 0);
-  renderer.setRenderTarget(glowBlurTargetA);
-  renderer.clear(true, true, true);
-  renderer.render(glowPostScene, glowPostCamera);
-
-  glowBlurMaterial.uniforms.inputTexture.value = glowBlurTargetA.texture;
-  glowBlurMaterial.uniforms.direction.value.set(0, 1);
-  renderer.setRenderTarget(glowBlurTargetB);
-  renderer.clear(true, true, true);
-  renderer.render(glowPostScene, glowPostCamera);
-
-  glowCompositeMaterial.uniforms.glowTexture.value = glowBlurTargetB.texture;
-  renderer.setRenderTarget(previousTarget);
-  renderer.setClearColor(previousClearColor, previousClearAlpha);
-  renderer.autoClear = previousAutoClear;
-}
-
-function disposeGlowPipeline() {
-  glowRenderTarget?.dispose();
-  glowBlurTargetA?.dispose();
-  glowBlurTargetB?.dispose();
-  glowBlurMaterial?.dispose();
-  glowCompositeMaterial?.dispose();
-  glowQuad?.geometry?.dispose();
-  glowMesh?.material?.dispose();
-  glowGraph?.material?.dispose();
+function disposeBloomPipeline() {
+  composer?.dispose?.();
+  renderPass?.dispose?.();
+  bloomPass?.dispose?.();
+  outputPass?.dispose?.();
 }
 
 function deterministicOffset(nodeId, anchorId) {
@@ -900,7 +744,7 @@ onMounted(async () => {
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
 
-  initGlowPipeline();
+  initBloomPipeline();
   initBioWorker();
 
   if (!gpuOk) {
@@ -973,7 +817,7 @@ function handleResize() {
   renderer.setSize(width, height);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
-  resizeGlowTargets();
+  resizeBloomPipeline();
 }
 
 onUnmounted(() => {
@@ -1007,7 +851,7 @@ onUnmounted(() => {
     physicsGPU.dispose();
     physicsGPU = null;
   }
-  disposeGlowPipeline();
+  disposeBloomPipeline();
   if (renderer) {
     renderer.dispose();
     scene?.clear();
@@ -1091,8 +935,6 @@ function createMesh() {
   mesh = new THREE.Mesh(geometry, faceMaterial);
   mesh.renderOrder = 1;
   scene.add(mesh);
-  glowMesh = new THREE.Mesh(geometry, createGlowMaskMaterial({ alphaScale: 1.0 }));
-  glowMaskScene?.add(glowMesh);
 
   const edgeMaterial = new THREE.ShaderMaterial({
     vertexShader: `
@@ -1122,8 +964,6 @@ function createMesh() {
   graph = new THREE.LineSegments(new THREE.BufferGeometry(), edgeMaterial);
   graph.renderOrder = 2;
   scene.add(graph);
-  glowGraph = new THREE.LineSegments(graph.geometry, createGlowMaskMaterial({ alphaScale: 0.72 }));
-  glowMaskScene?.add(glowGraph);
 
   bloomPoints = new THREE.Points(new THREE.BufferGeometry(), createPointMaterial({ additive: true }));
   bloomPoints.renderOrder = 3;
@@ -1422,7 +1262,6 @@ function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas) {
 
   graph.geometry.dispose();
   graph.geometry = graphGeometry;
-  if (glowGraph) glowGraph.geometry = graphGeometry;
 }
 
 function updateReproductiveGeometry(nodes) {
@@ -1510,7 +1349,6 @@ function updateMesh() {
   
   mesh.geometry.dispose();
   mesh.geometry = geometry;
-  if (glowMesh) glowMesh.geometry = geometry;
 
   updateRootIndicatorGeometry(nodes, meshColors, alphas);
   updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
@@ -1589,15 +1427,16 @@ defineExpose({
 function animate() {
   renderRafId = requestAnimationFrame(animate);
   controls.update();
-  renderGlowBuffer();
-  renderer.autoClear = false;
-  renderer.setRenderTarget(null);
-  renderer.clear(true, true, true);
-  if (glowQuad && glowCompositeMaterial && glowBlurTargetB) {
-    glowQuad.material = glowCompositeMaterial;
-    renderer.render(glowPostScene, glowPostCamera);
+  if (composer) {
+    composer.render();
+    renderer.setRenderTarget(null);
     renderer.clearDepth();
+    const previousAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.render(scene, camera);
+    renderer.autoClear = previousAutoClear;
+  } else {
+    renderer.render(scene, camera);
   }
-  renderer.render(scene, camera);
 }
 </script>
