@@ -15,8 +15,10 @@ const DEFAULT_OPTIONS = {
   snapshotEvery: 10,
   capCells: 900,
   winners: 8,
-  mutationGeneRate: 0.42,
-  mutationOpcodeRate: 0.14,
+  mutationGeneRateMin: 0.10,
+  mutationGeneRateMax: 0.62,
+  mutationOpcodeRateMin: 0.03,
+  mutationOpcodeRateMax: 0.24,
   mutationSpanMin: 0.08,
   mutationSpanMax: 0.32,
   maxPerTopologyClass: 2,
@@ -27,8 +29,10 @@ const DESCRIPTOR_COUNT = 8;
 const OPTION_ALIASES = {
   generations: 'rounds',
   'max-cells': 'capCells',
-  'gene-rate': 'mutationGeneRate',
-  'opcode-rate': 'mutationOpcodeRate',
+  'gene-rate-min': 'mutationGeneRateMin',
+  'gene-rate-max': 'mutationGeneRateMax',
+  'opcode-rate-min': 'mutationOpcodeRateMin',
+  'opcode-rate-max': 'mutationOpcodeRateMax',
   'span-min': 'mutationSpanMin',
   'span-max': 'mutationSpanMax',
   'snapshot-every': 'snapshotEvery',
@@ -92,6 +96,11 @@ function round(value, digits = 4) {
   return Number.isFinite(value) ? +value.toFixed(digits) : 0;
 }
 
+function saturationScore(value, scale) {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return clamp01(1 - Math.exp(-value / Math.max(1, scale)));
+}
+
 function inc(map, key, amount = 1) {
   map.set(key, (map.get(key) || 0) + amount);
 }
@@ -109,6 +118,20 @@ function entropy(counts) {
 
 function edgeArray(edge) {
   return Array.isArray(edge) ? edge : Array.from(edge);
+}
+
+function pairKey(a, b) {
+  return `${Math.min(a, b)}-${Math.max(a, b)}`;
+}
+
+function combinations(vertices) {
+  const pairs = [];
+  for (let i = 0; i < vertices.length; i++) {
+    for (let j = i + 1; j < vertices.length; j++) {
+      pairs.push(pairKey(vertices[i], vertices[j]));
+    }
+  }
+  return pairs;
 }
 
 function buildAdjacency(graph) {
@@ -149,9 +172,7 @@ function pairStats(graph) {
     const vertices = edgeArray(edge);
     for (let i = 0; i < vertices.length; i++) {
       for (let j = i + 1; j < vertices.length; j++) {
-        const a = Math.min(vertices[i], vertices[j]);
-        const b = Math.max(vertices[i], vertices[j]);
-        inc(pairCounts, `${a}-${b}`);
+        inc(pairCounts, pairKey(vertices[i], vertices[j]));
       }
     }
   }
@@ -225,7 +246,7 @@ function collectTopologySnapshot(flower) {
   const maxDistance = reachable.length ? Math.max(...reachable) : 0;
   const pairTotal = Math.max(1, pairs.total);
 
-  return {
+  const snapshot = {
     age: flower.age,
     vertices: vertices.length,
     hyperedges: graph.edges.size,
@@ -245,6 +266,8 @@ function collectTopologySnapshot(flower) {
     shells,
     distances,
   };
+  snapshot.architecture = surfaceArchitectureMetrics(graph, snapshot);
+  return snapshot;
 }
 
 function descriptorVector(cell) {
@@ -307,48 +330,300 @@ function bandScore(value, low, high) {
   return 1;
 }
 
-function scoreTopology(finalSnapshot, snapshots, capped) {
-  const vertices = finalSnapshot.vertices;
-  const sizeScore = bandScore(vertices, 80, 820);
-  const depthScore = clamp01(finalSnapshot.maxDistance / 14);
-  const shellScore = clamp01(finalSnapshot.shellCount / 10);
-  const entropyScore = clamp01(finalSnapshot.signatureEntropy);
-  const boundaryScore = bandScore(finalSnapshot.openRatio, 0.18, 0.72);
-  const closureScore = bandScore(finalSnapshot.closedRatio, 0.03, 0.62);
-  const overboundScore = clamp01(1 - finalSnapshot.overboundRatio * 8);
-  const starPenalty = clamp01((finalSnapshot.maxDegree / Math.max(1, vertices)) / 0.22);
-  const chainPenalty = finalSnapshot.maxDistance > vertices * 0.42 && finalSnapshot.avgDegree < 2.05 ? 0.75 : 0;
-  const capPenalty = capped ? 0.3 : 0;
-  const counts = snapshots.map((snapshot) => snapshot.vertices);
-  const entropyTrajectory = snapshots.map((snapshot) => snapshot.signatureEntropy);
-  const growthVariation = clamp01(stdev(counts) / Math.max(1, mean(counts)));
-  const entropyMotion = clamp01(stdev(entropyTrajectory) * 3.2);
-  const trajectoryScore = clamp01(growthVariation * 0.55 + entropyMotion * 0.45);
+function connectedComponents(ids, adjacency, canTraverse = () => true) {
+  const idSet = new Set(ids);
+  const visited = new Set();
+  const components = [];
 
-  const raw =
-    sizeScore * 0.14
-    + depthScore * 0.13
-    + shellScore * 0.10
-    + entropyScore * 0.19
-    + boundaryScore * 0.14
-    + closureScore * 0.08
-    + overboundScore * 0.08
-    + trajectoryScore * 0.14;
-  const degeneracyPenalty = clamp01(starPenalty + chainPenalty + capPenalty);
+  for (const id of ids) {
+    if (visited.has(id)) continue;
+    const queue = [id];
+    const component = [];
+    visited.add(id);
+
+    while (queue.length) {
+      const current = queue.shift();
+      component.push(current);
+      for (const next of adjacency.get(current) || []) {
+        if (!idSet.has(next) || visited.has(next) || !canTraverse(current, next)) continue;
+        visited.add(next);
+        queue.push(next);
+      }
+    }
+
+    components.push(component);
+  }
+
+  return components;
+}
+
+function classifyFace(face, pairToFaces, dualDegree) {
+  let boundaryPairs = 0;
+  let overboundPairs = 0;
+  for (const key of face.pairs) {
+    const count = pairToFaces.get(key)?.length || 0;
+    if (count <= 1) boundaryPairs++;
+    else if (count > 2) overboundPairs++;
+  }
+
+  const shellSpan = face.maxDistance - face.minDistance;
+  if (overboundPairs > 0 || dualDegree > face.pairs.length) return 'junction';
+  if (face.avgDistance <= 2.5 && dualDegree <= 2) return 'stem';
+  if (boundaryPairs >= Math.max(2, face.pairs.length - 1)) return 'rim';
+  if (shellSpan >= 3) return 'fold';
+  if (boundaryPairs === 1) return 'edge';
+  return 'sheet';
+}
+
+function buildDualSurface(graph, distances) {
+  const faces = [];
+  const pairToFaces = new Map();
+
+  for (const edge of graph.edges) {
+    const vertices = edgeArray(edge);
+    if (vertices.length < 3) continue;
+    const distanceValues = vertices.map((vertex) => distances.get(vertex) ?? -1);
+    const reachableDistances = distanceValues.filter((distance) => distance >= 0);
+    const face = {
+      id: faces.length,
+      vertices,
+      pairs: combinations(vertices),
+      minDistance: reachableDistances.length ? Math.min(...reachableDistances) : -1,
+      maxDistance: reachableDistances.length ? Math.max(...reachableDistances) : -1,
+      avgDistance: reachableDistances.length ? mean(reachableDistances) : -1,
+      type: 'sheet',
+    };
+    faces.push(face);
+    for (const key of face.pairs) {
+      if (!pairToFaces.has(key)) pairToFaces.set(key, []);
+      pairToFaces.get(key).push(face.id);
+    }
+  }
+
+  const adjacency = new Map(faces.map((face) => [face.id, new Set()]));
+  for (const faceIds of pairToFaces.values()) {
+    if (faceIds.length <= 1) continue;
+    for (let i = 0; i < faceIds.length; i++) {
+      for (let j = i + 1; j < faceIds.length; j++) {
+        adjacency.get(faceIds[i])?.add(faceIds[j]);
+        adjacency.get(faceIds[j])?.add(faceIds[i]);
+      }
+    }
+  }
+
+  for (const face of faces) {
+    face.type = classifyFace(face, pairToFaces, adjacency.get(face.id)?.size || 0);
+  }
+
+  return { faces, pairToFaces, adjacency };
+}
+
+function surfaceComponents(faces, adjacency) {
+  const components = connectedComponents(faces.map((face) => face.id), adjacency);
+  const sizes = components.map((component) => component.length).sort((a, b) => b - a);
+  return {
+    components,
+    sizes,
+    largest: sizes[0] || 0,
+  };
+}
+
+function chunkMetrics(surface) {
+  const faceCount = surface.faces.length;
+  if (faceCount === 0) {
+    return {
+      chunkDiversityScore: 0,
+      significantChunkCount: 0,
+      significantTypeCount: 0,
+      chunkNoiseRatio: 1,
+      typeEntropy: 0,
+      dominantChunkRatio: 0,
+      typeAreas: {},
+      chunks: [],
+    };
+  }
+
+  const faceById = new Map(surface.faces.map((face) => [face.id, face]));
+  const chunks = connectedComponents(
+    surface.faces.map((face) => face.id),
+    surface.adjacency,
+    (a, b) => faceById.get(a)?.type === faceById.get(b)?.type,
+  ).map((ids) => ({
+    type: faceById.get(ids[0])?.type || 'unknown',
+    size: ids.length,
+  })).sort((a, b) => b.size - a.size);
+
+  const significantThreshold = Math.max(8, Math.ceil(faceCount * 0.025));
+  const significant = chunks.filter((chunk) => chunk.size >= significantThreshold);
+  const typeAreas = new Map();
+  for (const chunk of significant) {
+    inc(typeAreas, chunk.type, chunk.size);
+  }
+
+  const significantArea = significant.reduce((sum, chunk) => sum + chunk.size, 0);
+  const chunkNoiseRatio = clamp01((faceCount - significantArea) / Math.max(1, faceCount));
+  const dominantChunkRatio = chunks[0] ? chunks[0].size / faceCount : 0;
+  const typeCountScore = clamp01(typeAreas.size / 4);
+  const typeEntropyScore = entropy(typeAreas);
+  const significantAreaScore = clamp01(significantArea / Math.max(1, faceCount));
+  const dominanceGate = clamp01(1 - Math.max(0, dominantChunkRatio - 0.72) / 0.28);
+  const noiseGate = clamp01(1 - chunkNoiseRatio * 0.65);
+  const chunkDiversityScore = clamp01(
+    (typeCountScore * 0.45 + typeEntropyScore * 0.35 + significantAreaScore * 0.20)
+    * dominanceGate
+    * noiseGate,
+  );
 
   return {
-    topologyScore: round(clamp01(raw * (1 - degeneracyPenalty * 0.55))),
+    chunkDiversityScore: round(chunkDiversityScore),
+    significantChunkCount: significant.length,
+    significantTypeCount: typeAreas.size,
+    chunkNoiseRatio: round(chunkNoiseRatio),
+    typeEntropy: round(typeEntropyScore),
+    dominantChunkRatio: round(dominantChunkRatio),
+    typeAreas: Object.fromEntries([...typeAreas.entries()].sort()),
+    chunks: chunks.slice(0, 12),
+  };
+}
+
+function branchingMetrics(graph, distances) {
+  const adjacency = buildAdjacency(graph);
+  const vertices = graph.getAllVertices();
+  const outwardCounts = new Map();
+  let rootFanout = 0;
+  let earlyVertices = 0;
+  let earlyBranchVertices = 0;
+  let earlyChildrenTotal = 0;
+  let earlyMaxChildren = 0;
+
+  for (const vertex of vertices) {
+    const distance = distances.get(vertex);
+    if (!Number.isFinite(distance) || distance < 0) continue;
+    const outward = [...(adjacency.get(vertex) || [])]
+      .filter((neighbor) => distances.get(neighbor) === distance + 1)
+      .length;
+    outwardCounts.set(vertex, outward);
+
+    if (distance === 0) rootFanout = outward;
+    if (distance <= 3) {
+      earlyVertices++;
+      earlyChildrenTotal += outward;
+      earlyMaxChildren = Math.max(earlyMaxChildren, outward);
+      if (outward > 1) earlyBranchVertices++;
+    }
+  }
+
+  const earlyBranchRatio = earlyVertices ? earlyBranchVertices / earlyVertices : 0;
+  const earlyAvgChildren = earlyVertices ? earlyChildrenTotal / earlyVertices : 0;
+  const rootFanoutPenalty = clamp01(Math.max(0, rootFanout - 1) / 5);
+  const earlyBranchRatioPenalty = clamp01(earlyBranchRatio / 0.35);
+  const earlyAvgChildrenPenalty = clamp01(Math.max(0, earlyAvgChildren - 1.15) / 2);
+  const earlyMaxChildrenPenalty = clamp01(Math.max(0, earlyMaxChildren - 3) / 6);
+  const earlyBranchingPenalty = clamp01(
+    rootFanoutPenalty * 0.35
+    + earlyBranchRatioPenalty * 0.30
+    + earlyAvgChildrenPenalty * 0.20
+    + earlyMaxChildrenPenalty * 0.15,
+  );
+  const rootedDepth = Math.max(0, ...[...distances.values()].filter((distance) => distance >= 0));
+  const trunkScore = clamp01((1 - earlyBranchingPenalty) * saturationScore(rootedDepth, 7));
+
+  return {
+    earlyBranchingPenalty: round(earlyBranchingPenalty),
+    trunkScore: round(trunkScore),
+    rootFanout,
+    earlyBranchRatio: round(earlyBranchRatio),
+    earlyAvgChildren: round(earlyAvgChildren),
+    earlyMaxChildren,
+  };
+}
+
+function surfaceArchitectureMetrics(graph, snapshot) {
+  const surface = buildDualSurface(graph, snapshot.distances);
+  const faceCount = surface.faces.length;
+  const components = surfaceComponents(surface.faces, surface.adjacency);
+  const chunks = chunkMetrics(surface);
+  const branching = branchingMetrics(graph, snapshot.distances);
+
+  if (faceCount === 0) {
+    return {
+      connectedSurfaceScore: 0,
+      connectedSurfaceGate: 0,
+      faceCount: 0,
+      largestSurfaceFaces: 0,
+      largestSurfaceRatio: 0,
+      surfaceComponentCount: 0,
+      debrisRatio: 1,
+      faceDensity: 0,
+      chunks,
+      branching,
+    };
+  }
+
+  const largestSurfaceRatio = components.largest / faceCount;
+  const smallSurfaceFaces = components.sizes
+    .filter((size) => size < Math.max(4, faceCount * 0.025))
+    .reduce((sum, size) => sum + size, 0);
+  const debrisRatio = clamp01(smallSurfaceFaces / faceCount);
+  const faceDensity = faceCount / Math.max(1, snapshot.vertices);
+  const surfaceScaleScore = saturationScore(components.largest, 140);
+  const connectedSurfaceScore = clamp01(
+    surfaceScaleScore
+    * (0.62 + largestSurfaceRatio * 0.26 + bandScore(faceDensity, 0.45, 1.9) * 0.12)
+    * clamp01(1 - Math.max(0, components.sizes.length - 1) * 0.035)
+  );
+  const connectedSurfaceGate = clamp01(connectedSurfaceScore * (1 - debrisRatio * 0.55));
+
+  return {
+    connectedSurfaceScore: round(connectedSurfaceScore),
+    connectedSurfaceGate: round(connectedSurfaceGate),
+    faceCount,
+    largestSurfaceFaces: components.largest,
+    largestSurfaceRatio: round(largestSurfaceRatio),
+    surfaceComponentCount: components.sizes.length,
+    debrisRatio: round(debrisRatio),
+    faceDensity: round(faceDensity),
+    chunks,
+    branching,
+  };
+}
+
+function scoreTopology(finalSnapshot, snapshots, capped) {
+  const architecture = finalSnapshot.architecture;
+  const counts = snapshots.map((snapshot) => snapshot.vertices);
+  const faceCounts = snapshots.map((snapshot) => snapshot.architecture.faceCount);
+  const growthContinuityScore = clamp01(
+    saturationScore(Math.max(...counts) - Math.min(...counts), 180) * 0.55
+    + saturationScore(Math.max(...faceCounts) - Math.min(...faceCounts), 120) * 0.45,
+  );
+  const overboundGate = clamp01(1 - finalSnapshot.overboundRatio * 5);
+  const capGate = capped ? 0.78 : 1;
+  const debrisGate = clamp01(1 - architecture.debrisRatio * 0.60);
+  const earlyBranchGate = clamp01(1 - architecture.branching.earlyBranchingPenalty * 0.75);
+  const rootConnectivityGate = clamp01(finalSnapshot.reachable / Math.max(1, finalSnapshot.vertices));
+  const rankScore = clamp01(
+    architecture.connectedSurfaceGate * 0.55
+    + architecture.chunks.chunkDiversityScore * 0.30
+    + architecture.branching.trunkScore * 0.10
+    + growthContinuityScore * 0.05,
+  );
+  const topologyScore = clamp01(rankScore * rootConnectivityGate * earlyBranchGate * debrisGate * overboundGate * capGate);
+
+  return {
+    topologyScore: round(topologyScore),
     parts: {
-      sizeScore: round(sizeScore),
-      depthScore: round(depthScore),
-      shellScore: round(shellScore),
-      entropyScore: round(entropyScore),
-      boundaryScore: round(boundaryScore),
-      closureScore: round(closureScore),
-      overboundScore: round(overboundScore),
-      trajectoryScore: round(trajectoryScore),
-      degeneracyPenalty: round(degeneracyPenalty),
+      connectedSurfaceGate: architecture.connectedSurfaceGate,
+      chunkDiversityScore: architecture.chunks.chunkDiversityScore,
+      trunkScore: architecture.branching.trunkScore,
+      growthContinuityScore: round(growthContinuityScore),
+      rootConnectivityGate: round(rootConnectivityGate),
+      earlyBranchGate: round(earlyBranchGate),
+      debrisGate: round(debrisGate),
+      overboundGate: round(overboundGate),
+      capGate: round(capGate),
+      rankScore: round(rankScore),
     },
+    architecture,
   };
 }
 
@@ -398,7 +673,7 @@ async function evaluateGenotype(genotype, options, id) {
   const finalSnapshot = snapshots[snapshots.length - 1];
   const topology = scoreTopology(finalSnapshot, snapshots, capped);
   const attachment = cellAttachmentMetrics(flower, finalSnapshot);
-  const score = clamp01(topology.topologyScore * 0.82 + attachment.topologyAttachment * 0.18);
+  const score = clamp01(topology.topologyScore * (0.94 + attachment.topologyAttachment * 0.06));
 
   return {
     id,
@@ -426,6 +701,7 @@ async function evaluateGenotype(genotype, options, id) {
       signatureClasses: finalSnapshot.signatureClasses,
       shellEntropy: round(finalSnapshot.shellEntropy),
       shellCount: finalSnapshot.shellCount,
+      architecture: finalSnapshot.architecture,
     },
     topologyParts: topology.parts,
     cellAttachment: attachment,
@@ -437,6 +713,10 @@ async function evaluateGenotype(genotype, options, id) {
       openRatio: round(snapshot.openRatio),
       signatureEntropy: round(snapshot.signatureEntropy),
       shellCount: snapshot.shellCount,
+      faceCount: snapshot.architecture.faceCount,
+      largestSurfaceRatio: snapshot.architecture.largestSurfaceRatio,
+      chunkDiversityScore: snapshot.architecture.chunks.chunkDiversityScore,
+      earlyBranchingPenalty: snapshot.architecture.branching.earlyBranchingPenalty,
     })),
   };
 }
@@ -446,37 +726,60 @@ function generateInitialPopulation(size) {
 }
 
 function normalizeMutationOptions(options) {
-  const minSpan = clamp01(Math.min(options.mutationSpanMin, options.mutationSpanMax));
-  const maxSpan = clamp01(Math.max(options.mutationSpanMin, options.mutationSpanMax));
+  const normalizeRange = (minValue, maxValue) => {
+    const low = clamp01(Math.min(minValue, maxValue));
+    const high = clamp01(Math.max(minValue, maxValue));
+    return [low, Math.max(low, high)];
+  };
+  const [geneRateMin, geneRateMax] = normalizeRange(options.mutationGeneRateMin, options.mutationGeneRateMax);
+  const [opcodeRateMin, opcodeRateMax] = normalizeRange(options.mutationOpcodeRateMin, options.mutationOpcodeRateMax);
+  const [minSpan, maxSpan] = normalizeRange(options.mutationSpanMin, options.mutationSpanMax);
+
   return {
-    geneRate: clamp01(options.mutationGeneRate),
-    opcodeRate: clamp01(options.mutationOpcodeRate),
+    geneRateMin,
+    geneRateMax,
+    opcodeRateMin,
+    opcodeRateMax,
     minSpan,
-    maxSpan: Math.max(minSpan, maxSpan),
+    maxSpan,
   };
 }
 
 function mutateChampion(parent, options) {
   const mutation = normalizeMutationOptions(options);
   const genomeLength = parent.getLinearLength();
+  const geneRate = mutation.geneRateMin + Math.random() * (mutation.geneRateMax - mutation.geneRateMin);
+  const opcodeRate = mutation.opcodeRateMin + Math.random() * (mutation.opcodeRateMax - mutation.opcodeRateMin);
   const spanRatio = mutation.minSpan + Math.random() * (mutation.maxSpan - mutation.minSpan);
   const span = Math.max(16, Math.floor(genomeLength * spanRatio));
   const start = Math.floor(Math.random() * Math.max(1, genomeLength - span + 1));
-  return parent.mutate(mutation.geneRate, mutation.opcodeRate, {
+  const rangeEnd = Math.min(genomeLength, start + span);
+  const genotype = parent.mutate(geneRate, opcodeRate, {
     rangeStart: start,
-    rangeEnd: Math.min(genomeLength, start + span),
+    rangeEnd,
   });
+  return {
+    genotype,
+    mutation: {
+      geneRate: round(geneRate),
+      opcodeRate: round(opcodeRate),
+      spanRatio: round(spanRatio),
+      rangeStart: start,
+      rangeEnd,
+      span: rangeEnd - start,
+    },
+  };
 }
 
 function topologyDiversityKey(entry) {
   const topology = entry.topology;
+  const architecture = topology.architecture;
   return [
+    `f${Math.floor(Math.min(1200, architecture.faceCount) / 100)}`,
+    `l${Math.floor(architecture.largestSurfaceRatio * 6)}`,
+    `t${architecture.chunks.significantTypeCount}`,
+    `b${Math.floor(architecture.branching.earlyBranchingPenalty * 5)}`,
     `d${Math.min(16, topology.maxDistance)}`,
-    `s${Math.min(16, topology.shellCount)}`,
-    `c${Math.floor(Math.min(1200, entry.cells) / 100)}`,
-    `o${Math.floor(topology.openRatio * 8)}`,
-    `k${Math.floor(topology.closedRatio * 8)}`,
-    `e${Math.floor(topology.signatureEntropy * 8)}`,
   ].join('/');
 }
 
@@ -516,6 +819,7 @@ function toExample(entry, index, options) {
     score: entry.score,
     topologyScore: entry.topologyScore,
     attachmentScore: entry.attachmentScore,
+    mutation: entry.mutation,
     cells: entry.cells,
     age: entry.age,
     seeds: entry.seeds,
@@ -559,8 +863,15 @@ async function runEvaluation(options) {
       const evaluatedChildren = [];
       for (let index = 0; index < childCount; index++) {
         const child = mutateChampion(champion.genotype, options);
-        const entry = await evaluateGenotype(child, options, `${roundIndex}:${index}`);
-        evaluatedChildren.push({ ...entry, generation: roundIndex, round: roundIndex, index, role: 'child' });
+        const entry = await evaluateGenotype(child.genotype, options, `${roundIndex}:${index}`);
+        evaluatedChildren.push({
+          ...entry,
+          generation: roundIndex,
+          round: roundIndex,
+          index,
+          role: 'child',
+          mutation: child.mutation,
+        });
       }
       evaluatedChildren.sort((a, b) => b.score - a.score);
       allEvaluated.push(...evaluatedChildren);
@@ -590,15 +901,17 @@ async function runEvaluation(options) {
       winners: winnersRequested,
       totalEvaluations: allEvaluated.length,
       uniqueCandidates: uniqueCandidateCount,
-      mutationGeneRate: mutation.geneRate,
-      mutationOpcodeRate: mutation.opcodeRate,
+      mutationGeneRateMin: mutation.geneRateMin,
+      mutationGeneRateMax: mutation.geneRateMax,
+      mutationOpcodeRateMin: mutation.opcodeRateMin,
+      mutationOpcodeRateMax: mutation.opcodeRateMax,
       mutationSpanMin: mutation.minSpan,
       mutationSpanMax: mutation.maxSpan,
       maxPerTopologyClass: Math.max(1, Math.round(options.maxPerTopologyClass)),
     };
     return {
       generatedAt: new Date().toISOString(),
-      evaluatorVersion: 2,
+      evaluatorVersion: 3,
       genotypeDefaults: {
         geneCount: config.genotype.defaults.geneCount,
         geneLength: config.genotype.defaults.geneLength,
@@ -609,6 +922,7 @@ async function runEvaluation(options) {
         id: entry.id,
         generation: entry.generation,
         role: entry.role,
+        mutation: entry.mutation,
         index: entry.index,
         score: entry.score,
         topologyScore: entry.topologyScore,
