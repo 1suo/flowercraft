@@ -41,6 +41,8 @@ import LabPanel from "./lab/LabPanel.vue";
 
 const USE_GPU = true;
 const RENDER_EDGE_CAP = PHYSICS_CONFIG.maxRelaxedEdgeLength;
+const AMBIENT_GLOW_SAMPLE_LIMIT = 320;
+const ROOT_INDICATOR_SEGMENTS = 96;
 
 let physicsGPU = null;
 let gpuDevice = null;
@@ -167,7 +169,7 @@ const derivedGenomeLength = computed(() => (
 ));
 
 
-let scene, camera, controls, renderer, mesh, graph, bloomPoints, pollenPoints, seedPoints;
+let scene, camera, controls, renderer, mesh, graph, ambientGlowPoints, rootIndicator, bloomPoints, pollenPoints, seedPoints;
 let gpuRafId = null;
 let renderRafId = null;
 let gpuLoopGeneration = 0;
@@ -256,11 +258,15 @@ function finiteOr(value, fallback = 0) {
   return Number.isFinite(value) ? value : fallback;
 }
 
+function clamp(value, min = 0, max = 1) {
+  return Math.min(max, Math.max(min, finiteOr(value, min)));
+}
+
 function interpolateChannel(values, fromIndex, toIndex, t) {
   return values[fromIndex] * (1 - t) + values[toIndex] * t;
 }
 
-function createPointMaterial({ additive = true } = {}) {
+function createPointMaterial({ additive = true, depthTest = true, falloffPower = 1.6, alphaScale = 1 } = {}) {
   return new THREE.ShaderMaterial({
     vertexShader: `
       attribute float size;
@@ -284,8 +290,37 @@ function createPointMaterial({ additive = true } = {}) {
         vec2 center = gl_PointCoord - vec2(0.5);
         float dist = length(center) * 2.0;
         if (dist > 1.0) discard;
-        float falloff = pow(1.0 - dist, 1.6);
-        gl_FragColor = vec4(vColor, vAlpha * falloff);
+        float falloff = pow(1.0 - dist, ${falloffPower.toFixed(2)});
+        gl_FragColor = vec4(vColor, vAlpha * falloff * ${alphaScale.toFixed(2)});
+      }
+    `,
+    vertexColors: true,
+    transparent: true,
+    depthTest,
+    depthWrite: false,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+  });
+}
+
+function createLineMaterial({ additive = false } = {}) {
+  return new THREE.ShaderMaterial({
+    vertexShader: `
+      attribute float alpha;
+      varying vec3 vColor;
+      varying float vAlpha;
+
+      void main() {
+        vColor = color;
+        vAlpha = alpha;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      varying float vAlpha;
+
+      void main() {
+        gl_FragColor = vec4(vColor, vAlpha);
       }
     `,
     vertexColors: true,
@@ -305,6 +340,16 @@ function replacePointGeometry(points, positions, colors, sizes, alphas) {
   geometry.setAttribute("alpha", new THREE.Float32BufferAttribute(alphas, 1));
   points.geometry.dispose();
   points.geometry = geometry;
+}
+
+function replaceLineGeometry(lineSegments, positions, colors, alphas) {
+  if (!lineSegments) return;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("alpha", new THREE.Float32BufferAttribute(alphas, 1));
+  lineSegments.geometry.dispose();
+  lineSegments.geometry = geometry;
 }
 
 function deterministicOffset(nodeId, anchorId) {
@@ -808,6 +853,17 @@ watch(
 );
 
 function createMesh() {
+  ambientGlowPoints = new THREE.Points(
+    new THREE.BufferGeometry(),
+    createPointMaterial({ additive: true, depthTest: false, falloffPower: 2.35, alphaScale: 0.82 })
+  );
+  ambientGlowPoints.renderOrder = 0;
+  scene.add(ambientGlowPoints);
+
+  rootIndicator = new THREE.LineSegments(new THREE.BufferGeometry(), createLineMaterial());
+  rootIndicator.renderOrder = 0.5;
+  scene.add(rootIndicator);
+
   const geometry = new THREE.BufferGeometry();
   const faceMaterial = new THREE.ShaderMaterial({
     uniforms: {},
@@ -1016,6 +1072,145 @@ function collectNodeRenderData(nodes) {
   return { vertices, meshColors, edgeColors, alphas, nodeIndexMap };
 }
 
+function resolveFlowerTint(meshColors, alphas) {
+  if (!meshColors.length) return [0.35, 0.7, 0.62];
+
+  const color = [0, 0, 0];
+  let totalWeight = 0;
+  for (let i = 0; i < meshColors.length / 3; i++) {
+    const weight = clamp(alphas[i], 0.08, 1);
+    color[0] += meshColors[i * 3] * weight;
+    color[1] += meshColors[i * 3 + 1] * weight;
+    color[2] += meshColors[i * 3 + 2] * weight;
+    totalWeight += weight;
+  }
+
+  if (totalWeight <= 0) return [0.35, 0.7, 0.62];
+  return color.map(channel => clamp(channel / totalWeight * 0.78 + 0.14, 0.12, 0.92));
+}
+
+function updateAmbientGlowGeometry(nodes, meshColors, alphas) {
+  const positions = [];
+  const colors = [];
+  const sizes = [];
+  const glowAlphas = [];
+  const tint = resolveFlowerTint(meshColors, alphas);
+  const stride = Math.max(1, Math.ceil(nodes.length / AMBIENT_GLOW_SAMPLE_LIMIT));
+
+  for (let i = 0; i < nodes.length; i += stride) {
+    const node = nodes[i];
+    const nodeAlpha = clamp(alphas[i], 0, 1);
+    const weight = 0.38 + nodeAlpha * 0.34;
+    positions.push(finiteOr(node.x), finiteOr(node.y), finiteOr(node.z));
+    colors.push(
+      clamp(meshColors[i * 3] * weight + tint[0] * (1 - weight)),
+      clamp(meshColors[i * 3 + 1] * weight + tint[1] * (1 - weight)),
+      clamp(meshColors[i * 3 + 2] * weight + tint[2] * (1 - weight)),
+    );
+    sizes.push(42 + nodeAlpha * 58);
+    glowAlphas.push(0.018 + nodeAlpha * 0.026);
+  }
+
+  replacePointGeometry(ambientGlowPoints, positions, colors, sizes, glowAlphas);
+}
+
+function addLineVertex(positions, colors, alphas, x, y, z, color, alpha) {
+  positions.push(x, y, z);
+  colors.push(color[0], color[1], color[2]);
+  alphas.push(alpha);
+}
+
+function addLineSegment(positions, colors, alphas, a, b, color, alpha) {
+  addLineVertex(positions, colors, alphas, a.x, a.y, a.z, color, alpha);
+  addLineVertex(positions, colors, alphas, b.x, b.y, b.z, color, alpha);
+}
+
+function addRingSegments(positions, colors, alphas, center, radius, color, alpha, dashPattern = null) {
+  for (let segment = 0; segment < ROOT_INDICATOR_SEGMENTS; segment++) {
+    if (dashPattern && dashPattern(segment)) continue;
+    const a0 = (segment / ROOT_INDICATOR_SEGMENTS) * Math.PI * 2;
+    const a1 = ((segment + 1) / ROOT_INDICATOR_SEGMENTS) * Math.PI * 2;
+    addLineSegment(
+      positions,
+      colors,
+      alphas,
+      {
+        x: center.x + Math.cos(a0) * radius,
+        y: center.y,
+        z: center.z + Math.sin(a0) * radius,
+      },
+      {
+        x: center.x + Math.cos(a1) * radius,
+        y: center.y,
+        z: center.z + Math.sin(a1) * radius,
+      },
+      color,
+      alpha,
+    );
+  }
+}
+
+function updateRootIndicatorGeometry(nodes, meshColors, alphas) {
+  const root = nodes.find(node => node.id === 0) || nodes[0];
+  if (!root) {
+    replaceLineGeometry(rootIndicator, [], [], []);
+    return;
+  }
+
+  const tint = resolveFlowerTint(meshColors, alphas);
+  const positions = [];
+  const colors = [];
+  const rootAlphas = [];
+  const rootX = finiteOr(root.x);
+  const rootZ = finiteOr(root.z);
+  let radialExtent = 0;
+
+  nodes.forEach(node => {
+    radialExtent = Math.max(
+      radialExtent,
+      Math.hypot(finiteOr(node.x) - rootX, finiteOr(node.z) - rootZ)
+    );
+  });
+
+  const baseRadius = clamp(radialExtent * 0.34 + 14, 18, 46);
+  const center = {
+    x: rootX,
+    y: Math.min(0, finiteOr(root.y)) - PHYSICS_CONFIG.linkDistance * 0.65,
+    z: rootZ,
+  };
+  const softTint = tint.map(channel => clamp(channel * 0.86 + 0.06, 0.08, 0.88));
+
+  addRingSegments(positions, colors, rootAlphas, center, baseRadius, softTint, 0.28, segment => segment % 12 === 10 || segment % 12 === 11);
+  addRingSegments(positions, colors, rootAlphas, center, baseRadius * 0.63, softTint, 0.18, segment => segment % 16 === 7);
+  addRingSegments(positions, colors, rootAlphas, center, baseRadius * 0.31, softTint, 0.34);
+
+  for (let tick = 0; tick < 12; tick++) {
+    if (tick % 3 === 1) continue;
+    const angle = (tick / 12) * Math.PI * 2;
+    const inner = baseRadius * 0.76;
+    const outer = baseRadius * 0.98;
+    addLineSegment(
+      positions,
+      colors,
+      rootAlphas,
+      {
+        x: center.x + Math.cos(angle) * inner,
+        y: center.y,
+        z: center.z + Math.sin(angle) * inner,
+      },
+      {
+        x: center.x + Math.cos(angle) * outer,
+        y: center.y,
+        z: center.z + Math.sin(angle) * outer,
+      },
+      softTint,
+      0.24,
+    );
+  }
+
+  replaceLineGeometry(rootIndicator, positions, colors, rootAlphas);
+}
+
 function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas) {
   const positions = [];
   const colors = [];
@@ -1163,6 +1358,8 @@ function updateMesh() {
   mesh.geometry.dispose();
   mesh.geometry = geometry;
 
+  updateAmbientGlowGeometry(nodes, meshColors, alphas);
+  updateRootIndicatorGeometry(nodes, meshColors, alphas);
   updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
   updateReproductiveGeometry(nodes);
 
@@ -1197,7 +1394,9 @@ function ticked() {
 
   mesh.geometry.attributes.position.needsUpdate = true;
   const { nodes, links } = graphData.value;
-  const { edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
+  const { meshColors, edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
+  updateAmbientGlowGeometry(nodes, meshColors, alphas);
+  updateRootIndicatorGeometry(nodes, meshColors, alphas);
   updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
   updateReproductiveGeometry(nodes);
 
