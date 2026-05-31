@@ -51,6 +51,18 @@
      Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
      Notes: Replaced sparse five-tap blur sampling with a dense symmetric blur kernel so the buffer glow no longer appears as several shifted bloom copies.
 
+*** Agent Notes
+     [2026-05-31] Replaced custom glow pipeline with Three UnrealBloomPass.
+     Files changed: src/components/FlowerRenderer.vue
+     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Removed the custom render-target blur/composite code and routed the renderer through EffectComposer, RenderPass, UnrealBloomPass, and OutputPass for standard bloom.
+
+*** Agent Notes
+     [2026-05-31] Arranged bloom pass behind main flower render.
+     Files changed: src/components/FlowerRenderer.vue
+     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Rendered the UnrealBloomPass composer first, then cleared depth and rendered the normal scene over it with autoClear disabled so the bloom acts as background ambience.
+
 ** Core UI/UX Improvements [WAITING]
    Refined the primary lab and chemistry surfaces so core 3D/evolution workflows are clearer and less debug-heavy.
 
