@@ -98,6 +98,15 @@ export const useFlowerStore = defineStore("flower", () => {
       .filter(Boolean);
   };
 
+  const cloneContextSource = (source) => {
+    const normalized = normalizeContextSource(source);
+    if (!normalized?.length) return null;
+    return normalized.map((item) => ({
+      molecule: JSON.parse(JSON.stringify(item.molecule)),
+      amount: item.amount,
+    }));
+  };
+
   const ensureEnvironmentContextSource = () => {
     if (!environmentContextSource.value?.length) {
       environmentContextSource.value = Array.from(
@@ -124,7 +133,7 @@ export const useFlowerStore = defineStore("flower", () => {
   };
 
   const instantiateEnvironmentContextSource = () => (
-    ensureEnvironmentContextSource().map((item) => ({
+    cloneContextSource(ensureEnvironmentContextSource()).map((item) => ({
       chemical: Chemical.fromSerialized(item.molecule),
       amount: item.amount,
     }))
@@ -246,7 +255,7 @@ export const useFlowerStore = defineStore("flower", () => {
   };
 
   const setEnvironmentContextSource = (source, kind = "saved") => {
-    const normalized = normalizeContextSource(source);
+    const normalized = cloneContextSource(source);
     environmentContextSource.value = normalized?.length ? normalized : null;
     environmentContextSourceKind.value = normalized?.length ? kind : "generated";
   };
@@ -254,7 +263,7 @@ export const useFlowerStore = defineStore("flower", () => {
   const getSimulationSettings = () => ({
     contextMode: contextMode.value,
     contextFluxRate: contextFluxRate.value,
-    contextSource: ensureEnvironmentContextSource(),
+    contextSource: cloneContextSource(ensureEnvironmentContextSource()),
     contextMultiplier: contextMultiplier.value,
     defaultContextAmount: defaultContextAmount.value,
     defaultContextCount: defaultContextCount.value,
@@ -328,7 +337,7 @@ export const useFlowerStore = defineStore("flower", () => {
     newLineageGeneCount: computed(() => newLineageGeneCount.value),
     newLineageGeneLength: computed(() => newLineageGeneLength.value),
     newLineageGenomeLength: computed(() => newLineageGeneCount.value * newLineageGeneLength.value),
-    environmentContextSource: computed(() => environmentContextSource.value),
+    environmentContextSource: computed(() => cloneContextSource(environmentContextSource.value)),
     environmentContextSourceKind: computed(() => environmentContextSourceKind.value),
     exampleGenotypes: computed(() => exampleGenotypeList),
     addCustomChemical,

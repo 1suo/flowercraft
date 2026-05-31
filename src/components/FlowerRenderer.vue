@@ -235,13 +235,28 @@ function handleAddNotationChem(notation) {
   });
 }
 
+function cloneContextForWorker(contextSource) {
+  if (!Array.isArray(contextSource)) return [];
+  return contextSource
+    .map((item) => {
+      const molecule = item?.molecule || (Array.isArray(item?.nodes) ? item : null);
+      if (!molecule) return null;
+      return {
+        molecule: JSON.parse(JSON.stringify(molecule)),
+        amount: Math.max(1, Number(item.amount) || 1),
+      };
+    })
+    .filter(Boolean);
+}
+
 function replaceEnvironmentContext(contextSource) {
-  if (!bioWorker.value || !Array.isArray(contextSource) || contextSource.length === 0) return;
+  const molecules = cloneContextForWorker(contextSource);
+  if (!bioWorker.value || molecules.length === 0) return;
   bioWorker.value.postMessage({
     type: "replaceContext",
     data: {
       target: 'env',
-      molecules: contextSource
+      molecules
     }
   });
 }
@@ -1167,6 +1182,7 @@ function initBioWorker(skipInitialGrowth = false) {
   if (props.flower?.genotype) {
     flower.value.age = 0;
     const settings = flowerStore.getSimulationSettings();
+    const contextSource = cloneContextForWorker(settings.contextSource);
     const initialGrowSteps = skipInitialGrowth ? 0 : Math.max(0, Math.round(Number(initialGrowAge()) || 0));
     isGrowing.value = initialGrowSteps > 0;
     pendingGrowTargetAge.value = initialGrowSteps > 0 ? initialGrowSteps : null;
@@ -1178,13 +1194,14 @@ function initBioWorker(skipInitialGrowth = false) {
         contextFluxRate: settings.contextFluxRate,
         defaultContextAmount: settings.defaultContextAmount,
         defaultContextCount: settings.defaultContextCount,
-        contextSource: settings.contextSource,
+        contextSource,
         initialGrowSteps,
       }
     });
   } else if (flower.value.genotype) {
     flower.value.age = 0;
     const settings = flowerStore.getSimulationSettings();
+    const contextSource = cloneContextForWorker(settings.contextSource);
     const initialGrowSteps = skipInitialGrowth ? 0 : Math.max(0, Math.round(Number(initialGrowAge()) || 0));
     isGrowing.value = initialGrowSteps > 0;
     pendingGrowTargetAge.value = initialGrowSteps > 0 ? initialGrowSteps : null;
@@ -1196,7 +1213,7 @@ function initBioWorker(skipInitialGrowth = false) {
         contextFluxRate: settings.contextFluxRate,
         defaultContextAmount: settings.defaultContextAmount,
         defaultContextCount: settings.defaultContextCount,
-        contextSource: settings.contextSource,
+        contextSource,
         initialGrowSteps,
       }
     });
