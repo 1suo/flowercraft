@@ -20,38 +20,60 @@
         </div>
       </div>
       <div class="top-panel-actions">
+        <div class="top-panel-context-group" aria-label="Chemical context actions">
+          <button
+            class="top-panel-button top-panel-context-random"
+            type="button"
+            title="Random chemistry and regrow"
+            aria-label="Random chemistry and regrow"
+            @click="randomizeContext"
+          >
+            <FlaskConical :size="15" aria-hidden="true" />
+          </button>
+          <button
+            class="top-panel-button top-panel-context-restore"
+            type="button"
+            title="Restore flower chemistry and regrow"
+            aria-label="Restore flower chemistry and regrow"
+            :disabled="!hasCreationContext"
+            @click="restoreCreationContext"
+          >
+            <TestTubeDiagonal :size="15" aria-hidden="true" />
+          </button>
+        </div>
         <button
-          v-if="flowerStore.exampleGenotypes.length && !mutationMode"
-          class="top-panel-button top-panel-examples"
+          class="top-panel-button top-panel-regrow"
           type="button"
-          title="Example genotypes"
-          aria-label="Example genotypes"
-          @click="showExampleModal = true"
+          title="Regrow current flower"
+          aria-label="Regrow current flower"
+          @click="requestRegrow"
         >
-          <Library :size="15" aria-hidden="true" />
+          <RefreshCw :size="15" aria-hidden="true" />
         </button>
-        <button
-          class="top-panel-button top-panel-mint"
-          type="button"
-          title="Mint DNA"
-          aria-label="Mint DNA"
-          :disabled="minting"
-          @click="$emit('mint')"
-        >
-          <span v-if="minting" class="panel-spinner" aria-hidden="true" />
-          <Wallet v-else :size="15" aria-hidden="true" />
-        </button>
-        <button
-          class="top-panel-button top-panel-settings"
-          :class="{ active: panelOpen }"
-          type="button"
-          :title="panelOpen ? 'Close settings' : 'Open settings'"
-          :aria-label="panelOpen ? 'Close settings' : 'Open settings'"
-          :aria-pressed="panelOpen"
-          @click="$emit('toggle-panel')"
-        >
-          <SlidersHorizontal :size="15" aria-hidden="true" />
-        </button>
+        <div class="top-panel-main-group" aria-label="Lab actions">
+          <button
+            class="top-panel-button top-panel-mint"
+            type="button"
+            title="Mint DNA"
+            aria-label="Mint DNA"
+            :disabled="minting"
+            @click="$emit('mint')"
+          >
+            <span v-if="minting" class="panel-spinner" aria-hidden="true" />
+            <Wallet v-else :size="15" aria-hidden="true" />
+          </button>
+          <button
+            class="top-panel-button top-panel-settings"
+            :class="{ active: panelOpen }"
+            type="button"
+            :title="panelOpen ? 'Close settings' : 'Open settings'"
+            :aria-label="panelOpen ? 'Close settings' : 'Open settings'"
+            :aria-pressed="panelOpen"
+            @click="$emit('toggle-panel')"
+          >
+            <SlidersHorizontal :size="15" aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </div>
 
@@ -74,7 +96,7 @@
             aria-label="Regenerate random context"
             @click="randomizeContext"
           >
-            <Shuffle :size="13" aria-hidden="true" />
+            <FlaskConical :size="13" aria-hidden="true" />
             Random
           </button>
           <button
@@ -383,43 +405,6 @@
       </div>
     </div>
 
-    <!-- Evaluator Winner Selection Modal -->
-    <div v-if="showExampleModal" @click="showExampleModal = false" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex-center z-[100] pointer-events-auto">
-      <div @click.stop class="bg-glass-bg border border-glass-border rounded-2xl p-6 max-w-lg w-full mx-4 shadow-2xl">
-        <div class="flex items-center justify-between mb-4">
-          <h3 class="text-sm text-white">Evaluator Winners</h3>
-          <button @click="showExampleModal = false" class="text-gray-500 hover:text-white" aria-label="Close example genotypes">
-            <X :size="16" />
-          </button>
-        </div>
-
-        <div class="space-y-2 max-h-96 overflow-y-auto custom-scrollbar">
-          <button
-            v-for="example in flowerStore.exampleGenotypes"
-            :key="example.id"
-            type="button"
-            class="example-card group"
-            @click="selectExample(example)"
-          >
-            <div class="min-w-0">
-              <div class="truncate text-[10px] text-white group-hover:text-primary-300">{{ example.name }}</div>
-              <div class="mt-1 flex flex-wrap gap-2 text-[8px] text-gray-500">
-                <span>Score {{ formatMetric(example.score) }}</span>
-                <span>{{ example.cells ?? 0 }} cells</span>
-                <span>D{{ example.metrics?.topology?.maxDistance ?? 0 }}</span>
-                <span>{{ example.genes ?? 0 }}g/{{ example.genomeLength ?? 0 }}b</span>
-              </div>
-            </div>
-            <ChevronRight class="shrink-0 text-gray-600 group-hover:text-primary-500" :size="16" />
-          </button>
-        </div>
-
-        <div v-if="!flowerStore.exampleGenotypes.length" class="text-center py-8 text-gray-500 text-[10px]">
-          No evaluator examples saved
-        </div>
-      </div>
-    </div>
-
     <!-- Context Selection Modal -->
     <div v-if="showContextModal" @click="showContextModal = false" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex-center z-[100] pointer-events-auto">
       <div @click.stop class="bg-glass-bg border border-glass-border rounded-2xl p-6 max-w-md w-full mx-4 shadow-2xl">
@@ -472,12 +457,13 @@ import { computed, ref } from 'vue';
 import {
   ChevronRight,
   Dna,
+  FlaskConical,
   FolderOpen,
-  Library,
+  RefreshCw,
   Save,
   SlidersHorizontal,
   Sparkles,
-  Shuffle,
+  TestTubeDiagonal,
   Wallet,
   X,
 } from 'lucide-vue-next';
@@ -503,11 +489,12 @@ const props = defineProps({
   genomeLength: { type: Number, default: 0 },
   panelOpen: { type: Boolean, default: false },
   minting: { type: Boolean, default: false },
+  creationContextSource: { type: Array, default: () => [] },
 });
-const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'view-genotype', 'toggle-panel', 'mint', 'select-example']);
+const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'view-genotype', 'toggle-panel', 'mint', 'regrow-flower']);
 const activePanelTab = ref('context');
 const showContextModal = ref(false);
-const showExampleModal = ref(false);
+const hasCreationContext = computed(() => Array.isArray(props.creationContextSource) && props.creationContextSource.length > 0);
 
 if (flowerStore.contextMode === 'manual') {
   flowerStore.setContextMode('autoinject');
@@ -515,16 +502,40 @@ if (flowerStore.contextMode === 'manual') {
 
 function loadContextToFlower(contextId) {
   emit('load-context', contextId, flowerStore.contextMultiplier);
+  emit('regrow-flower', {
+    title: 'Context loaded',
+    message: 'Current genotype restarted under the saved chemistry.',
+  });
   showContextModal.value = false;
 }
 
 function randomizeContext() {
   const source = flowerStore.regenerateEnvironmentContextSource();
   activePanelTab.value = 'context';
-  uiStore.addToast({
-    type: 'info',
+  emit('regrow-flower', {
     title: 'Context randomized',
-    message: `${source?.length || 0} environment molecules regenerated.`,
+    message: `${source?.length || 0} environment molecules regenerated; flower restarted.`,
+  });
+}
+
+function restoreCreationContext() {
+  if (!hasCreationContext.value) {
+    uiStore.addToast({ type: 'warning', title: 'No flower context', message: 'This flower has no recorded creation context.' });
+    return;
+  }
+
+  const source = flowerStore.setEnvironmentContextSource(props.creationContextSource, 'flower');
+  activePanelTab.value = 'context';
+  emit('regrow-flower', {
+    title: 'Flower context restored',
+    message: `${source?.length || 0} creation molecules loaded; flower restarted.`,
+  });
+}
+
+function requestRegrow() {
+  emit('regrow-flower', {
+    title: 'Flower regrown',
+    message: 'Current genotype restarted under the active chemistry.',
   });
 }
 
@@ -548,11 +559,6 @@ function saveEnvironmentContext() {
   const contextId = chemicalStore.saveContext(`Context ${new Date().toLocaleString()}`, molecules);
   chemicalStore.setCurrentContext(contextId);
   uiStore.addToast({ type: 'success', title: 'Context saved', message: `${molecules.length} molecules saved.` });
-}
-
-function selectExample(example) {
-  emit('select-example', example);
-  showExampleModal.value = false;
 }
 
 function setMutationGeneRate(event) {
@@ -605,12 +611,6 @@ function percent(value) {
   return `${Math.round(normalized * 100)}%`;
 }
 
-function formatMetric(value) {
-  const normalized = Number(value);
-  if (!Number.isFinite(normalized)) return '0.000';
-  return normalized.toFixed(3);
-}
-
 const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore.mutationRangeEnd));
 </script>
 
@@ -660,7 +660,12 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 }
 
 .top-panel-actions {
-  @apply flex shrink-0 items-center justify-end gap-1.5;
+  @apply flex shrink-0 items-center justify-end gap-2;
+}
+
+.top-panel-context-group,
+.top-panel-main-group {
+  @apply flex items-center gap-1 rounded-lg border border-white/10 bg-black/30 p-0.5;
 }
 
 .top-panel-button {
@@ -679,8 +684,16 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply border-primary-500/60 bg-primary-500/20 text-primary-200;
 }
 
-.top-panel-examples {
+.top-panel-context-random {
+  @apply border-cyan-500/30 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500 hover:text-dark-950;
+}
+
+.top-panel-context-restore {
   @apply border-emerald-500/30 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500 hover:text-dark-950;
+}
+
+.top-panel-regrow {
+  @apply border-amber-500/30 bg-amber-500/15 text-amber-200 hover:bg-amber-500 hover:text-dark-950;
 }
 
 .panel-spinner {
@@ -698,7 +711,24 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 @media (max-width: 420px) {
   .lab-status-bar {
-    grid-template-columns: 2.4rem 2.4rem minmax(3.6rem, 1fr) auto;
+    grid-template-columns: 2.2rem 2.2rem minmax(3rem, 1fr) auto;
+  }
+
+  .top-panel-actions {
+    @apply gap-1;
+  }
+
+  .top-panel-context-group,
+  .top-panel-main-group {
+    @apply gap-0.5 p-0.5;
+  }
+
+  .top-panel-button {
+    @apply h-6 w-6;
+  }
+
+  .expression-track {
+    @apply w-8;
   }
 
   .panel-popup {
@@ -844,10 +874,6 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .mini-action {
   @apply inline-flex items-center gap-1.5 px-2.5 py-1 text-[9px] font-normal rounded-md bg-blue-600/20 border border-blue-500/30 text-blue-300 hover:bg-blue-500 hover:text-white transition-all active:scale-95 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-}
-
-.example-card {
-  @apply flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/40 px-4 py-3 text-left transition-all hover:border-primary-500/50 hover:bg-primary-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .custom-scrollbar::-webkit-scrollbar { width: 3px; }

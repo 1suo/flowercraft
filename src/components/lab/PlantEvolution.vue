@@ -27,7 +27,7 @@
         @view-genotype="$emit('view-genotype')"
         @toggle-panel="$emit('toggle-panel')"
         @mint="$emit('mint')"
-        @select-example="$emit('select-example', $event)"
+        @regrow-flower="$emit('regrow-flower', $event)"
       />
     </figure>
 
@@ -59,7 +59,7 @@
         @view-genotype="$emit('view-genotype')"
         @toggle-panel="$emit('toggle-panel')"
         @mint="$emit('mint')"
-        @select-example="$emit('select-example', $event)"
+        @regrow-flower="$emit('regrow-flower', $event)"
       />
     </figure>
   </div>
@@ -82,7 +82,7 @@ const props = defineProps({
   minting: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['renderer-ready', 'close-panel', 'view-genotype', 'toggle-panel', 'mint', 'select-example', 'renderer-tap']);
+const emit = defineEmits(['renderer-ready', 'close-panel', 'view-genotype', 'toggle-panel', 'mint', 'regrow-flower', 'renderer-tap']);
 
 const baseRendererRef = ref(null);
 const draftRendererRef = ref(null);

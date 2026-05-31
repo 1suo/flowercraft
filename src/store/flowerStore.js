@@ -68,10 +68,6 @@ export const useFlowerStore = defineStore("flower", () => {
     return Genotype.fromHexString(hex);
   };
 
-  const genotypeFromExample = (example) => {
-    return Genotype.fromHexString(example?.genotypeHex || "");
-  };
-
   const serializeContextChemical = (chemical, amount) => ({
     molecule: chemical.serialize(),
     amount,
@@ -141,8 +137,8 @@ export const useFlowerStore = defineStore("flower", () => {
     environmentContextSource.value = nextSource;
   };
 
-  const instantiateEnvironmentContextSource = () => (
-    cloneContextSource(ensureEnvironmentContextSource()).map((item) => ({
+  const instantiateEnvironmentContextSource = (source) => (
+    (cloneContextSource(source || ensureEnvironmentContextSource()) || []).map((item) => ({
       chemical: Chemical.fromSerialized(item.molecule),
       amount: item.amount,
     }))
@@ -157,11 +153,13 @@ export const useFlowerStore = defineStore("flower", () => {
   };
 
   const createFlower = (genotype) => {
+    const creationContextSource = cloneContextSource(ensureEnvironmentContextSource()) || [];
     const flower = new Flower(genotype, {
       defaultContextAmount: defaultContextAmount.value,
       defaultContextCount: defaultContextCount.value,
-      contextSource: instantiateEnvironmentContextSource(),
+      contextSource: instantiateEnvironmentContextSource(creationContextSource),
     });
+    flower.creationContextSource = cloneContextSource(creationContextSource) || [];
     return flower;
   };
 
@@ -265,8 +263,10 @@ export const useFlowerStore = defineStore("flower", () => {
 
   const setEnvironmentContextSource = (source, kind = "saved") => {
     const normalized = cloneContextSource(source);
-    environmentContextSource.value = normalized?.length ? normalized : null;
-    environmentContextSourceKind.value = normalized?.length ? kind : "generated";
+    const stored = normalized?.length ? normalized : null;
+    environmentContextSource.value = stored;
+    environmentContextSourceKind.value = stored ? kind : "generated";
+    return cloneContextSource(stored);
   };
 
   const getSimulationSettings = () => ({
@@ -348,7 +348,6 @@ export const useFlowerStore = defineStore("flower", () => {
     newLineageGenomeLength: computed(() => newLineageGeneCount.value * newLineageGeneLength.value),
     environmentContextSource: computed(() => cloneContextSource(environmentContextSource.value)),
     environmentContextSourceKind: computed(() => environmentContextSourceKind.value),
-    exampleGenotypes: computed(() => exampleGenotypeList),
     addCustomChemical,
     removeCustomChemical,
     setContextMode,
@@ -370,7 +369,6 @@ export const useFlowerStore = defineStore("flower", () => {
     createFlower,
     generateGenotype,
     genotypeFromHexString,
-    genotypeFromExample,
     setActiveGenotype,
     getActiveGenotype,
     getFlowers,

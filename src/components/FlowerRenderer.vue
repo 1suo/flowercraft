@@ -11,6 +11,7 @@
       :genome-length="genomeLength || derivedGenomeLength"
       :panel-open="panelOpen"
       :minting="minting"
+      :creation-context-source="flowerCreationContextSource"
       @add-chem="handleAddChem"
       @add-notation-chem="handleAddNotationChem"
       @load-context="handleLoadContext"
@@ -18,7 +19,7 @@
       @view-genotype="$emit('view-genotype')"
       @toggle-panel="$emit('toggle-panel')"
       @mint="$emit('mint')"
-      @select-example="$emit('select-example', $event)"
+      @regrow-flower="$emit('regrow-flower', $event)"
     />
   </div>
 </template>
@@ -97,7 +98,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "view-genotype", "toggle-panel", "mint", "select-example"]);
+const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "view-genotype", "toggle-panel", "mint", "regrow-flower"]);
 
 const rendererContainer = ref(null);
 const flowerStore = useFlowerStore();
@@ -182,6 +183,12 @@ const derivedGenomeLength = computed(() => (
   props.flower?.genotype?.getLinearLength?.()
   || flower.value.genotype?.getLinearLength?.()
   || 0
+));
+
+const flowerCreationContextSource = computed(() => (
+  Array.isArray(props.flower?.creationContextSource)
+    ? props.flower.creationContextSource
+    : []
 ));
 
 

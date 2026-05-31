@@ -19,7 +19,7 @@
           @view-genotype="showGenotypeViewer = true"
           @toggle-panel="isPanelOpen = !isPanelOpen"
           @mint="handleMint"
-          @select-example="handleExampleSelected"
+          @regrow-flower="handleRegrowCurrent"
           @renderer-tap="handleGrow(1)"
         />
         <PhylogeneticTree
@@ -112,6 +112,18 @@ const createNewFlower = (parentGeno) => {
   const newFlower = flowerStore.createFlower(newGeno);
   newFlower.genotype = newGeno;
   newFlower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;
+  return newFlower;
+};
+
+const createRegrownFlower = (sourceFlower) => {
+  if (!sourceFlower?.genotype) return null;
+  const genotype = sourceFlower.genotype.mutate?.(0, 0) || sourceFlower.genotype;
+  const newFlower = flowerStore.createFlower(genotype);
+  newFlower.genotype = genotype;
+  newFlower.previewAutoGrowAge = sourceFlower.previewAutoGrowAge ?? flowerStore.mutationAutoGrowAge;
+  if (sourceFlower.mutationParams) {
+    newFlower.mutationParams = { ...sourceFlower.mutationParams };
+  }
   return newFlower;
 };
 
@@ -213,6 +225,37 @@ const handleGrow = (steps = 10) => {
   plantEvolutionRef.value?.growActive?.(steps === 1 ? 1 : 10);
 };
 
+const handleRegrowCurrent = (feedback: { title?: string; message?: string } = {}) => {
+  const sourceFlower = draftFlower.value || parentFlower.value;
+  const newFlower = createRegrownFlower(sourceFlower);
+  if (!newFlower) {
+    uiStore.addToast({ type: 'warning', title: 'Regrow skipped', message: 'No active flower genotype is available.' });
+    return;
+  }
+
+  isComparingDraft.value = false;
+  if (draftFlower.value) {
+    draftFlower.value = newFlower;
+    displayedFlower.value = newFlower;
+  } else {
+    const generationIndex = lineage.value.length - 1;
+    const currentGeneration = lineage.value[generationIndex];
+    if (!currentGeneration) return;
+
+    const flowers = currentGeneration.flowers.slice();
+    flowers[currentGeneration.activeIndex] = newFlower;
+    lineage.value.splice(generationIndex, 1, { ...currentGeneration, flowers });
+    displayedFlower.value = newFlower;
+    flowerStore.setActiveGenotype(newFlower.genotype);
+  }
+
+  uiStore.addToast({
+    type: 'info',
+    title: feedback?.title || 'Flower regrown',
+    message: feedback?.message || 'Current genotype restarted under the active chemistry.',
+  });
+};
+
 const handleDiscardDraft = () => {
   isComparingDraft.value = false;
   draftFlower.value = null;
@@ -256,33 +299,6 @@ const handleRandomConfirmed = () => {
   flowerStore.setActiveGenotype(newFlower.genotype);
   displayedFlower.value = newFlower;
   uiStore.addToast({ type: 'info', title: 'Lineage reset', message: 'New random flower active.' });
-};
-
-const handleExampleSelected = (example) => {
-  try {
-    const genotype = flowerStore.genotypeFromExample(example);
-    if (!genotype.genes.length) throw new Error('Example genotype is empty.');
-    const newFlower = flowerStore.createFlower(genotype);
-    newFlower.genotype = genotype;
-    newFlower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;
-    const newGeneration = { id: uuidv4(), generationNum: 0, flowers: [newFlower], activeIndex: 0 };
-
-    isComparingDraft.value = false;
-    draftFlower.value = null;
-    lineage.value = [newGeneration];
-    flowerStore.setActiveGenotype(genotype);
-    flowerStore.setMutationRangeStart(0);
-    flowerStore.setMutationRangeEnd(genotype.getLinearLength());
-    displayedFlower.value = newFlower;
-    uiStore.addToast({
-      type: 'info',
-      title: 'Example loaded',
-      message: `${example?.name || 'Evaluator winner'} active.`,
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Could not parse example genotype.';
-    uiStore.addToast({ type: 'error', title: 'Example failed', message });
-  }
 };
 
 const restoreAncestor = (genIndex) => {
