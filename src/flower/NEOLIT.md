@@ -11,8 +11,9 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `chemical.js`: Emergent chemistry system based on molecular graph topology.
 - `determinism.js`: Stable hashing, canonical ordering, deterministic local RNG for explicit seeded mutation, and topology-derived placement helpers used to keep runtime growth replayable.
 - `hypergraph.js`: Structural backbone of the flower, enabling procedural geometry.
-- `edgeConstraints.js`: Shared edge-length band projection used by GPU/worker physics and renderer topology handoff.
-- `vertexSeparation.js`: Shared close-range vertex separation projection used by GPU/worker physics and renderer topology handoff to prevent non-linked vertices from occupying the same local space when charge approximation misses a near pair.
+- `geometryConstraints.js`: Shared local mesh projection that alternates edge-length band constraints and close-range non-link vertex separation. Renderer topology handoff uses the stronger default budget; GPU/worker physics ticks use the cheaper per-frame budget from `physicsConfig.js`.
+- `edgeConstraints.js`: Low-level edge-length band projection for keeping linked vertices near the configured min/max relaxed length.
+- `vertexSeparation.js`: Low-level close-range vertex separation projection used to prevent non-linked vertices from occupying the same local space when charge approximation misses a near pair.
 - `physicsConfig.js` / `physicsGPU_octree.js` / `simworker.js`: Shared physics configuration and GPU/worker force-layout backends.
 
 ## Key Data Structures
@@ -104,8 +105,10 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - GPU physics filters invalid links, dispatches link work by node count, avoids same-pass velocity feedback in link solving, and returns the single per-frame readback used by the renderer. The Vue renderer invalidates stale WebGPU loops before disposing buffers so remounts can fall back cleanly instead of reading destroyed buffers.
 - GPU upward bias matches the worker `d3.forceY()` semantics: Y velocity receives `(gravityY - currentY) * (gravityBase + mass * gravityMassInfluence) * alpha`, so the shared `gravityY` target acts as an upward tropism instead of a tiny constant drift.
 - Worker physics reports tick/alpha telemetry and treats restart as a fresh relaxation kick, matching the status-line restart control.
-- `edgeConstraints.js` runs after force integration in both GPU and worker physics, and once on renderer topology handoff before mesh rebuild/physics restart. It projects links into the tight `[PHYSICS_CONFIG.minRelaxedEdgeLength, PHYSICS_CONFIG.maxRelaxedEdgeLength]` band around `linkDistance`, damps velocities that push links farther outside the band, exits early once links satisfy tolerance, keeps fixed-position nodes immobile, and moves heavier nodes less.
-- `vertexSeparation.js` runs beside edge constraints in GPU/worker physics and on renderer topology handoff. It uses a spatial hash over the configured local separation distance, moves close non-fixed vertices apart with the same heavier-node mobility bias, and leaves long-range shape dynamics to the existing charge force.
+- `geometryConstraints.js` is the shared projection boundary for mesh quality. It repeatedly runs edge band projection followed by vertex separation, then finishes with a separation pass so cramped non-link vertices do not remain embedded after edge tightening.
+- Renderer topology handoff uses the stronger default geometry projection before mesh rebuild and physics restart; GPU and worker physics project edge lengths every tick, run non-link separation periodically with a per-node pair cap, and skip diagnostic min-distance scans in tick mode so the same rule stays realtime.
+- `edgeConstraints.js` projects links into the tight `[PHYSICS_CONFIG.minRelaxedEdgeLength, PHYSICS_CONFIG.maxRelaxedEdgeLength]` band around `linkDistance`, damps velocities that push links farther outside the band, exits early once links satisfy tolerance, keeps fixed-position nodes immobile, and moves heavier nodes less.
+- `vertexSeparation.js` uses a spatial hash over the configured local separation distance, moves close non-fixed vertices apart with the same heavier-node mobility bias, and adds a deterministic near-coincident direction nudge for almost overlapping pairs. It leaves long-range shape dynamics to the existing charge force.
 
 ### Chemical Serialization
 - `Chemical.serialize()` and `Chemical.fromSerialized()` are the hot state transport format for UI/worker communication and saved contexts.

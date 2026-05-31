@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Alternated local geometry relaxation for cramped meshes
+    Files changed: src/flower/geometryConstraints.js, src/flower/edgeConstraints.js, src/flower/vertexSeparation.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Added a shared geometry projection boundary that alternates tight edge-length constraints with local non-link vertex separation, then finishes with separation so near-neighbor overlaps are not reintroduced by edge tightening. Renderer topology handoff uses the stronger default projection before mesh rebuild; GPU and worker physics project edges every tick and run capped periodic separation from physicsConfig so realtime relaxation keeps the same rule without paying the full handoff cost. Tick mode skips diagnostic min-distance scans. Vertex separation now has a deterministic near-coincident direction nudge for almost overlapping pairs.
+    Status: WAITING
+
     [2026-05-31] Split stats/chemistry panels and moved new-lineage genotype settings to dice hold
     Files changed: src/components/lab/LabPanel.vue, src/components/lab/PhylogeneticTree.vue
     Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
