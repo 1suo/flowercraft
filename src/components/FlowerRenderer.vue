@@ -51,7 +51,8 @@ const BLOOM_THRESHOLD = 0.02;
 const ROOT_INDICATOR_SEGMENTS = 80;
 const ROOT_INDICATOR_MAX_RINGS = 16;
 const ROOT_MUTATION_RINGS = 3;
-const ROOT_MUTATION_CURVE_SEGMENTS = 32;
+const ROOT_MUTATION_WAVE_DEPTH = 0.055;
+const ROOT_MUTATION_WAVE_LOBES = 5;
 const TWO_PI = Math.PI * 2;
 
 let physicsGPU = null;
@@ -1232,89 +1233,65 @@ function addNormalRootIndicatorSegments(positions, colors, alphas, frame) {
   }
 }
 
-function addMutationRootIndicatorSegments(positions, colors, alphas, frame) {
-  const localCenter = { x: 0, y: 0, z: 0 };
-  const mutationTint = [
-    clamp(frame.tint[0] * 0.22 + 0.76, 0.18, 1),
-    clamp(frame.tint[1] * 0.18 + 0.12, 0.08, 0.48),
-    clamp(frame.tint[2] * 0.32 + 0.72, 0.42, 1),
-  ];
-  const accentTint = [
-    clamp(frame.tint[0] * 0.18 + 0.96, 0.74, 1),
-    clamp(frame.tint[1] * 0.22 + 0.42, 0.24, 0.78),
-    clamp(frame.tint[2] * 0.1 + 0.08, 0.04, 0.32),
-  ];
+function addWavyRingSegments(positions, colors, alphas, center, radius, phase, color, alpha, waveScale = 1) {
+  const waveAt = (angle) => {
+    const primary = Math.sin(angle * ROOT_MUTATION_WAVE_LOBES + phase);
+    const secondary = Math.sin(angle * (ROOT_MUTATION_WAVE_LOBES + 2) - phase * 0.7) * 0.45;
+    return radius * (1 + (primary + secondary) * ROOT_MUTATION_WAVE_DEPTH * waveScale);
+  };
 
-  for (let ring = 0; ring < ROOT_MUTATION_RINGS; ring++) {
-    const progress = ROOT_MUTATION_RINGS === 1 ? 0.5 : ring / (ROOT_MUTATION_RINGS - 1);
-    const radius = frame.innerRadius * 0.85 + (frame.outerRadius - frame.innerRadius * 0.85) * progress;
-    const arcAlpha = 0.28 + progress * 0.24;
-    for (let arc = 0; arc < 6; arc++) {
-      const start = arc * TWO_PI / 6 + ring * 0.33;
-      const length = TWO_PI / 6 * (0.48 + progress * 0.08);
-      addArcSegments(
-        positions,
-        colors,
-        alphas,
-        localCenter,
-        radius,
-        start,
-        start + length,
-        ring % 2 === 0 ? mutationTint : accentTint,
-        arcAlpha,
-        8,
-      );
-    }
-  }
-
-  for (let spoke = 0; spoke < 6; spoke++) {
-    const angle = spoke * TWO_PI / 6 + 0.18;
-    const inner = frame.innerRadius + (frame.outerRadius - frame.innerRadius) * 0.28;
-    const outer = frame.outerRadius * 1.02;
+  for (let segment = 0; segment < ROOT_INDICATOR_SEGMENTS; segment++) {
+    const a0 = segment / ROOT_INDICATOR_SEGMENTS * TWO_PI;
+    const a1 = (segment + 1) / ROOT_INDICATOR_SEGMENTS * TWO_PI;
+    const r0 = waveAt(a0);
+    const r1 = waveAt(a1);
     addLineSegment(
       positions,
       colors,
       alphas,
       {
-        x: Math.cos(angle) * inner,
-        y: 0,
-        z: Math.sin(angle) * inner,
+        x: center.x + Math.cos(a0) * r0,
+        y: center.y,
+        z: center.z + Math.sin(a0) * r0,
       },
       {
-        x: Math.cos(angle) * outer,
-        y: 0,
-        z: Math.sin(angle) * outer,
+        x: center.x + Math.cos(a1) * r1,
+        y: center.y,
+        z: center.z + Math.sin(a1) * r1,
       },
-      accentTint,
-      0.42,
+      color,
+      alpha,
     );
   }
+}
 
-  for (let strand = 0; strand < 2; strand++) {
-    for (let segment = 0; segment < ROOT_MUTATION_CURVE_SEGMENTS; segment++) {
-      const t0 = segment / ROOT_MUTATION_CURVE_SEGMENTS;
-      const t1 = (segment + 1) / ROOT_MUTATION_CURVE_SEGMENTS;
-      const sign = strand === 0 ? 1 : -1;
-      const wave0 = Math.sin((t0 * 2.3 + 0.12) * TWO_PI) * sign;
-      const wave1 = Math.sin((t1 * 2.3 + 0.12) * TWO_PI) * sign;
-      addLineSegment(
-        positions,
-        colors,
-        alphas,
-        {
-          x: (t0 * 2 - 1) * frame.outerRadius * 0.62,
-          y: 0,
-          z: wave0 * frame.outerRadius * 0.16,
-        },
-        {
-          x: (t1 * 2 - 1) * frame.outerRadius * 0.62,
-          y: 0,
-          z: wave1 * frame.outerRadius * 0.16,
-        },
-        strand === 0 ? mutationTint : accentTint,
-        0.5,
-      );
-    }
+function addMutationRootIndicatorSegments(positions, colors, alphas, frame) {
+  const localCenter = { x: 0, y: 0, z: 0 };
+  const baseTint = frame.tint.map(channel => clamp(channel * 0.82 + 0.08, 0.1, 0.9));
+  const signalTint = [
+    clamp(frame.tint[0] * 0.5 + 0.32, 0.22, 0.86),
+    clamp(frame.tint[1] * 0.66 + 0.2, 0.2, 0.86),
+    clamp(frame.tint[2] * 0.82 + 0.12, 0.24, 0.96),
+  ];
+
+  for (let ring = 0; ring < ROOT_MUTATION_RINGS; ring++) {
+    const progress = ROOT_MUTATION_RINGS === 1 ? 0.5 : ring / (ROOT_MUTATION_RINGS - 1);
+    const radius = frame.innerRadius * 0.9 + (frame.outerRadius * 1.03 - frame.innerRadius * 0.9) * progress;
+    const color = baseTint.map((channel, index) => (
+      channel * (1 - progress * 0.5) + signalTint[index] * progress * 0.5
+    ));
+    const alpha = 0.28 + progress * 0.18;
+    addWavyRingSegments(
+      positions,
+      colors,
+      alphas,
+      localCenter,
+      radius,
+      ring * 1.7,
+      color,
+      alpha,
+      1.15 - progress * 0.25,
+    );
   }
 }
 
@@ -1351,8 +1328,8 @@ function animateRootIndicator() {
   }
 
   const time = performance.now() * 0.001;
-  const pulse = 1 + Math.sin(time * 2.4) * 0.045;
-  rootIndicator.rotation.set(Math.sin(time * 1.3) * 0.035, time * 0.9, 0);
+  const pulse = 1 + Math.sin(time * 2.1) * 0.035;
+  rootIndicator.rotation.set(0, time * 0.72, 0);
   rootIndicator.scale.set(pulse, 1, pulse);
 }
 
