@@ -44,6 +44,7 @@ This directory contains the Pinia stores that manage the application's global st
   - `setNewLineageGeneCount(count)` / `setNewLineageGeneLength(length)`: Configure future random/new lineage genotype dimensions.
   - `getMutationSettings(genomeLength)`: Returns mutation settings clamped to the active flattened genotype length.
   - `setEnvironmentContextSource(source)`: Stores saved serialized source molecules used by current and future worker previews.
+  - `regenerateEnvironmentContextSource()`: Explicitly replaces the generated environment source with a new random molecule set using the current default amount/count controls.
   - `getSimulationSettings()`: Ensures the default generated environment source exists once and returns a plain serialized clone for worker initialization. Generated source molecules are reused across regeneration/mutation; changing generated amount/count updates that generated source without randomizing existing molecules.
   - `deployActiveDna(tonConnectUI)`: **Blockchain Transaction**. Verifies wallet readiness, serializes the active genotype, and sends a transaction to the TON network to mint it as a digital asset.
 - **Dependencies:**

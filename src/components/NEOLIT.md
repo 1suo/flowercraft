@@ -29,6 +29,7 @@ Reusable, stateless UI components implementing the design system.
   - Exposes `grow(steps)` so the lab action overlay can grow the currently visible renderer without routing through the panel popup.
   - Routes chemistry popup injections and saved-context loads to the environment; saved-context selection updates the store-owned environment source and active renderers replace their worker environment from a cloned plain serialized payload. Root chemistry is populated by simulation absorption rather than direct UI targeting.
   - Runs the physics relaxation loop on WebGPU (`PhysicsGPUOctree`) with a d3-force-3d worker fallback.
+  - Stops the WebGPU relaxation loop at the same alpha floor as the worker backend, and skips full scene rendering while idle unless controls, physics, topology updates, resize, or mutation-mode ring animation make a new frame necessary.
   - Preserves node positions/velocities across growth updates and seeds new nodes near connected preserved neighbors.
   - Applies shared edge-length band projection immediately after worker topology handoff, before mesh rebuild and physics restart, so streamed growth frames do not display long links while relaxation catches up.
   - Segments rendered edge lines at `PHYSICS_CONFIG.maxRelaxedEdgeLength` as a display fallback; physical min/max edge projection is owned by `src/flower/edgeConstraints.js`.

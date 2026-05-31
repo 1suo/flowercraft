@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Simplified settings header and reduced idle rendering work
+    Files changed: src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, src/components/FlowerRenderer.vue, src/store/flowerStore.js
+    Docs updated: src/store/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: The normal settings popup header now replaces the Panel label and Auto/Endless switch with Random and Save context actions. Random explicitly regenerates the store-owned generated context source; Save persists the current environment source to the chemical context library. Mutation mode now hides the lineage bar because draft action buttons own that space. Renderer idle work is reduced by stopping the GPU loop at the worker alpha floor and skipping scene renders when no physics, controls, topology update, resize, or mutation animation requires a frame.
+    Status: WAITING
+
     [2026-05-31] Fixed worker context payload cloning
     Files changed: src/store/flowerStore.js, src/components/FlowerRenderer.vue
     Docs updated: src/store/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org

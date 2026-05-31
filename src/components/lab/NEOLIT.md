@@ -17,9 +17,9 @@ The Lab module is the central hub of the application where the user interacts wi
   - One-step grow is triggered only by a short tap on the active flower renderer canvas; `PlantEvolution.vue` filters pointer gestures by target, movement, and release time before forwarding to `PhytoLab.vue`, which grows the visible renderer through the existing `growActive(1)` path.
   - Physics readouts and re-relax controls live in the global top status line, not in the lab stats panel.
   - Chemical popup injection is environment-only; the root consumes from the environment through simulation absorption instead of a UI target switch.
-  - Chemical context mode exposes Auto / Endless settings; stale Manual state is normalized back to Auto when the panel mounts.
+  - The normal popup header exposes Random and Save context actions instead of descriptive labels or Auto/Endless mode switching; stale Manual state is still normalized back to Auto when the panel mounts.
   - Default generated environment source amount and molecule count are adjustable from the popup.
-  - The normal popup has Context / Genotype tabs; Genotype controls set gene count and gene size for the next random/new lineage with both slider and numeric entry. Its header exposes saved-context loading and a compact genome-length slider for random/new lineage setup, and its Genotype tab opens the DNA explorer.
+  - The normal popup has Context / Genotype tabs; Genotype controls set gene count and gene size for the next random/new lineage with both slider and numeric entry. Its header exposes saved-context loading, random/save context actions, and a compact genome-length slider for random/new lineage setup, and its Genotype tab opens the DNA explorer.
   - The popup is constrained below the top status/lineage area and above bottom action groups so it does not sit under overlay buttons.
   - In draft mutation mode, the popup switches from chemistry controls to mutation controls and draft parameters: gene/opcode rates, flattened genotype range sliders, changed DNA counts, preview steps, generation transition, and short DNA id.
   - Saved context multiplier is capped at 10 and scales the store default context amount per saved molecule when a context is selected.
@@ -33,7 +33,7 @@ The Lab module is the central hub of the application where the user interacts wi
 
 ### 4. Evolution & Control
 - **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer. During draft comparison it keeps committed parent and draft renderers mounted in parallel so both meshes can pre-grow/pre-relax and flip instantly by opacity.
-- **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with padded generation restore controls. Its first icon button creates a new random lineage before the generation buttons. `PhytoLab.vue` places it as a label-free, background-free overlay directly under the top status panel with viewport-safe side insets.
+- **`PhylogeneticTree.vue`:** Visualizes the ancestry of the current line with padded generation restore controls. Its first icon button creates a new random lineage before the generation buttons. `PhytoLab.vue` places it as a label-free, background-free overlay directly under the top status panel with viewport-safe side insets and hides it during draft mutation mode because draft actions replace the lineage controls.
 - **`ActionButtons.vue`:** Contextual icon-only bottom action overlay for the renderer.
   - Normal state has viewport-inset bottom-corner buttons for Mutate and golden Grow 10; one-step grow is handled by renderer tap and random lineage reset lives in the lineage bar.
   - Draft state restores viewport-inset top-corner Preview-parent and Discard buttons, with direct bottom buttons for Mutate-again, Keep, and golden Grow 10.
