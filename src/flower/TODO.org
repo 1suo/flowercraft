@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Removed runtime hard projection and bounded upward tropism
+    Files changed: src/components/FlowerRenderer.vue, src/flower/edgeConstraints.js, src/flower/geometryConstraints.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, src/flower/vertexSeparation.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Removed per-tick hard geometry projection from GPU and worker physics because it added visible solver wobble without solving true surface intersections. Geometry projection is now only a topology-handoff sanitizer before mesh rebuild/physics restart. Removed the velocity-reconciliation and phased tick-separation complexity tied to that runtime path. Reduced the upward force target from the effectively unbounded 1000-unit pull to the bounded flower-scale canopy range.
+    Status: WAITING
+
     [2026-05-31] Reconciled geometry projection velocities to reduce relaxation vibration
     Files changed: src/flower/geometryConstraints.js, src/flower/vertexSeparation.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
