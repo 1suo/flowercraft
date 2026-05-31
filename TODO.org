@@ -45,6 +45,12 @@
      Docs updated: TODO.org
      Notes: Raised mask alpha, composite opacity, and intensity for the buffer-based glow after the initial render-target pass was too subtle.
 
+*** Agent Notes
+     [2026-05-31] Smoothed buffered glow blur kernel.
+     Files changed: src/components/FlowerRenderer.vue
+     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Replaced sparse five-tap blur sampling with a dense symmetric blur kernel so the buffer glow no longer appears as several shifted bloom copies.
+
 ** Core UI/UX Improvements [WAITING]
    Refined the primary lab and chemistry surfaces so core 3D/evolution workflows are clearer and less debug-heavy.
 
