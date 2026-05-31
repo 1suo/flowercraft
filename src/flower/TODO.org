@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-05-31] Made evaluator champion the default genotype
+    Files changed: src/store/flowerStore.js
+    Docs updated: src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: The flower store now decodes the first evaluator example as the initial active genotype, so the lab starts from the current champion by default. Random/new lineage generation remains random and still uses configured genotype dimensions.
+    Status: WAITING
+
     [2026-05-31] Ran full surface-fitness genotype evolution
     Files changed: src/data/exampleGenotypes.json
     Docs updated: src/flower/TODO.org

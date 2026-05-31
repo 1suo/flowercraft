@@ -32,7 +32,7 @@ This directory contains the Pinia stores that manage the application's global st
 **Role:** Main application state.
 - **State:**
   - `flowers`: Array of active `Flower` simulation instances.
-  - `activeGenotype`: The `Genotype` currently selected or being designed.
+  - `activeGenotype`: The `Genotype` currently selected or being designed. On fresh store initialization it defaults to the first evaluator example genotype, i.e. the current champion, when `src/data/exampleGenotypes.json` contains one.
   - `exampleGenotypes`: Evaluator-generated winner library imported from `src/data/exampleGenotypes.json`.
   - Simulation settings: chemical context mode, context flux rate, mutation preview age, mutation gene/opcode rates, mutation range, active chemistry target, default generated context amount/count, new-lineage gene count/size, saved-context multiplier, and the saved environment context source.
 - **Actions:**
