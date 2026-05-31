@@ -23,8 +23,8 @@
           @renderer-tap="handleGrow(1)"
         />
         <PhylogeneticTree
+          v-if="!hasDraft"
           class="lineage-under-panel"
-          :class="{ 'lineage-with-draft-actions': hasDraft }"
           :lineage="lineage"
           @restore="restoreAncestor"
           @random="handleRandomConfirmed"
@@ -308,11 +308,6 @@ const restoreAncestor = (genIndex) => {
   right: calc(1rem + env(safe-area-inset-right));
 }
 
-.lineage-with-draft-actions {
-  left: calc(5.5rem + env(safe-area-inset-left));
-  right: calc(5.5rem + env(safe-area-inset-right));
-}
-
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -376,9 +371,5 @@ const restoreAncestor = (genIndex) => {
     top: calc(4.25rem + env(safe-area-inset-top));
   }
 
-  .lineage-with-draft-actions {
-    left: calc(4.75rem + env(safe-area-inset-left));
-    right: calc(4.75rem + env(safe-area-inset-right));
-  }
 }
 </style>

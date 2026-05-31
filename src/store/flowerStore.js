@@ -118,6 +118,15 @@ export const useFlowerStore = defineStore("flower", () => {
     return environmentContextSource.value;
   };
 
+  const regenerateEnvironmentContextSource = () => {
+    environmentContextSource.value = Array.from(
+      { length: defaultContextCount.value },
+      (_, index) => createGeneratedContextItem(index),
+    );
+    environmentContextSourceKind.value = "generated";
+    return cloneContextSource(environmentContextSource.value);
+  };
+
   const updateGeneratedContextSource = () => {
     if (environmentContextSourceKind.value !== "generated" || !environmentContextSource.value?.length) return;
 
@@ -356,6 +365,7 @@ export const useFlowerStore = defineStore("flower", () => {
     setNewLineageGeneCount,
     setNewLineageGeneLength,
     setEnvironmentContextSource,
+    regenerateEnvironmentContextSource,
     getSimulationSettings,
     createFlower,
     generateGenotype,

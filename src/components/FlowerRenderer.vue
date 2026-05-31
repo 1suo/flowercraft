@@ -54,6 +54,7 @@ const ROOT_MUTATION_RINGS = 3;
 const ROOT_MUTATION_WAVE_DEPTH = 0.055;
 const ROOT_MUTATION_WAVE_LOBES = 5;
 const TWO_PI = Math.PI * 2;
+const GPU_ALPHA_MIN = 0.001;
 
 let physicsGPU = null;
 let gpuDevice = null;
@@ -188,6 +189,7 @@ let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPa
 let rootIndicatorFrame = null;
 let gpuRafId = null;
 let renderRafId = null;
+let renderDirty = true;
 let gpuLoopGeneration = 0;
 let THROTTLE = 0;
 
@@ -300,6 +302,10 @@ function clamp(value, min = 0, max = 1) {
 
 function interpolateChannel(values, fromIndex, toIndex, t) {
   return values[fromIndex] * (1 - t) + values[toIndex] * t;
+}
+
+function markRenderDirty() {
+  renderDirty = true;
 }
 
 function analyzeRootComponent(nodes = [], links = []) {
@@ -667,6 +673,10 @@ function updateGraphFromWorker(newGraphData) {
     const gpuLinks = buildGpuLinks(graphData.value.nodes, graphData.value.links);
     physicsGPU.init(gpuNodes, gpuLinks);
     physicsGPU.alpha = Math.max(physicsGPU.alpha, PHYSICS_CONFIG.growthAlpha);
+    if (stopped.value) {
+      stopped.value = false;
+      runGPULoop();
+    }
   }
   
   if (worker.value) {
@@ -786,6 +796,12 @@ function runGPULoop(loopGeneration = null) {
       gpuDebugInfo.value.posSum = posSum.toFixed(1);
       
       ticked();
+      if (gpu.alpha <= GPU_ALPHA_MIN) {
+        stopped.value = true;
+        gpuRafId = null;
+        markRenderDirty();
+        return;
+      }
       if (!stopped.value) runGPULoop(generation);
     } catch (error) {
       if (stopped.value || generation !== gpuLoopGeneration || gpu !== physicsGPU) return;
@@ -874,6 +890,7 @@ onMounted(async () => {
 
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
+  controls.addEventListener('change', markRenderDirty);
 
   initBloomPipeline();
   initBioWorker();
@@ -949,6 +966,7 @@ function handleResize() {
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
   resizeBloomPipeline();
+  markRenderDirty();
 }
 
 onUnmounted(() => {
@@ -987,7 +1005,10 @@ onUnmounted(() => {
     renderer.dispose();
     scene?.clear();
   }
-  if (controls) controls.dispose();
+  if (controls) {
+    controls.removeEventListener('change', markRenderDirty);
+    controls.dispose();
+  }
 });
 
 watch(
@@ -1041,6 +1062,7 @@ watch(
       updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
     }
     animateRootIndicator();
+    markRenderDirty();
   }
 );
 
@@ -1624,6 +1646,7 @@ function updateMesh() {
   mesh.geometry.attributes.color.needsUpdate = true;
   if (graph.geometry.attributes.color) graph.geometry.attributes.color.needsUpdate = true;
   if (graph.geometry.attributes.alpha) graph.geometry.attributes.alpha.needsUpdate = true;
+  markRenderDirty();
 }
 
 function ticked() {
@@ -1656,6 +1679,7 @@ function ticked() {
   if (Number.isFinite(center.x) && Number.isFinite(center.y) && Number.isFinite(center.z)) {
     controls.target.lerp(center, 0.08);
   }
+  markRenderDirty();
 }
 
 function stopSimulation() {
@@ -1688,7 +1712,10 @@ defineExpose({
 function animate() {
   renderRafId = requestAnimationFrame(animate);
   controls.update();
-  animateRootIndicator();
+  if (props.mutationMode) animateRootIndicator();
+  const shouldRender = renderDirty || props.mutationMode || !stopped.value;
+  if (!shouldRender) return;
+  renderDirty = false;
   if (composer) {
     composer.render();
     renderer.setRenderTarget(null);

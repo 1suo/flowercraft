@@ -69,22 +69,27 @@
           <span v-if="mutationParams?.dna" class="hidden sm:inline text-[9px] text-gray-500 font-mono">{{ mutationParams.dna }}</span>
         </div>
 
-        <div v-else class="flex min-w-0 flex-1 items-center gap-3">
-          <div class="flex items-center gap-2 text-[10px] text-primary-300 uppercase">
-            <FlaskConical :size="14" />
-            Panel
-          </div>
-          <div class="flex items-center bg-black/40 rounded-full border border-white/10 p-0.5 shadow-inner" @click.stop>
-            <button
-              v-for="mode in contextModes"
-              :key="mode.id"
-              @click="flowerStore.setContextMode(mode.id)"
-              class="target-button"
-              :class="flowerStore.contextMode === mode.id ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/20' : 'text-gray-500 hover:text-gray-300'"
-            >
-              {{ mode.label }}
-            </button>
-          </div>
+        <div v-else class="header-context-actions" @click.stop>
+          <button
+            type="button"
+            class="mini-action text-cyan-200 border-cyan-500/30 bg-cyan-500/15 hover:bg-cyan-500 hover:text-dark-950"
+            title="Regenerate random context"
+            aria-label="Regenerate random context"
+            @click="randomizeContext"
+          >
+            <Shuffle :size="13" aria-hidden="true" />
+            Random
+          </button>
+          <button
+            type="button"
+            class="mini-action text-emerald-200 border-emerald-500/30 bg-emerald-500/15 hover:bg-emerald-500 hover:text-dark-950"
+            title="Save current context"
+            aria-label="Save current context"
+            @click="saveEnvironmentContext"
+          >
+            <Save :size="13" aria-hidden="true" />
+            Save
+          </button>
         </div>
         
         <div class="flex items-center space-x-3">
@@ -470,25 +475,24 @@ import { computed, ref } from 'vue';
 import {
   ChevronRight,
   Dna,
-  FlaskConical,
   FolderOpen,
   Library,
+  Save,
   SlidersHorizontal,
   Sparkles,
+  Shuffle,
   Wallet,
   X,
 } from 'lucide-vue-next';
 import { ChemicalTag } from '../ui';
 import { useFlowerStore } from '../../store/flowerStore';
 import { useChemicalStore } from '../../store/chemicalStore';
+import { useUiStore } from '../../store/uiStore';
 import { Chemical } from '../../flower/chemical.js';
 
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();
-const contextModes = [
-  { id: 'autoinject', label: 'Auto' },
-  { id: 'endless', label: 'Endless' },
-];
+const uiStore = useUiStore();
 const panelTabs = [
   { id: 'context', label: 'Context' },
   { id: 'genotype', label: 'Genotype' },
@@ -515,6 +519,38 @@ if (flowerStore.contextMode === 'manual') {
 function loadContextToFlower(contextId) {
   emit('load-context', contextId, flowerStore.contextMultiplier);
   showContextModal.value = false;
+}
+
+function randomizeContext() {
+  const source = flowerStore.regenerateEnvironmentContextSource();
+  activePanelTab.value = 'context';
+  uiStore.addToast({
+    type: 'info',
+    title: 'Context randomized',
+    message: `${source?.length || 0} environment molecules regenerated.`,
+  });
+}
+
+function saveEnvironmentContext() {
+  const source = flowerStore.environmentContextSource || flowerStore.getSimulationSettings().contextSource || [];
+  let molecules = source
+    .map(item => item?.molecule ? Chemical.fromSerialized(item.molecule) : null)
+    .filter(Boolean);
+
+  if (!molecules.length) {
+    molecules = props.chemicals
+      .map(item => item?.chemical)
+      .filter(Boolean);
+  }
+
+  if (!molecules.length) {
+    uiStore.addToast({ type: 'warning', title: 'Context empty', message: 'No environment molecules to save.' });
+    return;
+  }
+
+  const contextId = chemicalStore.saveContext(`Context ${new Date().toLocaleString()}`, molecules);
+  chemicalStore.setCurrentContext(contextId);
+  uiStore.addToast({ type: 'success', title: 'Context saved', message: `${molecules.length} molecules saved.` });
 }
 
 function selectExample(example) {
@@ -702,6 +738,10 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply flex items-center gap-2 rounded-xl border border-white/5 bg-black/20 px-2 py-1 shadow-inner;
 }
 
+.header-context-actions {
+  @apply flex min-w-0 flex-1 items-center gap-2;
+}
+
 .header-genome-control {
   @apply hidden min-w-[8rem] items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-2 py-1 sm:flex;
   max-width: 13rem;
@@ -803,10 +843,6 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .close-panel {
   @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-}
-
-.target-button {
-  @apply px-3 py-1 rounded-full text-[9px] capitalize font-normal transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .mini-action {
