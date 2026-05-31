@@ -1,6 +1,15 @@
 <template>
   <div class="phylogenetic-tree-compact">
     <div class="lineage-dots">
+      <button
+        class="generation-button lineage-random-button"
+        type="button"
+        title="New lineage"
+        aria-label="New lineage"
+        @click="$emit('random')"
+      >
+        <Dices :size="13" aria-hidden="true" />
+      </button>
       <button 
         v-for="(generation, genIndex) in lineage" 
         :key="generation.id" 
@@ -20,12 +29,13 @@
 
 <script setup lang="ts">
 import { useFlowerStore } from '../../store/flowerStore.js';
+import { Dices } from 'lucide-vue-next';
 
 const props = defineProps({
   lineage: Array as any,
 });
 
-const emit = defineEmits(['restore']);
+const emit = defineEmits(['restore', 'random']);
 
 const flowerStore = useFlowerStore();
 
@@ -53,6 +63,10 @@ const isActive = (genIndex: number) => {
 
 .generation-button {
   @apply min-w-7 h-6 rounded-md border px-1 flex items-center justify-center transition-all duration-300 font-mono text-[8px] font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+}
+
+.lineage-random-button {
+  @apply shrink-0 border-red-500/30 bg-red-500/15 text-red-300 hover:bg-red-500/25 hover:text-white;
 }
 
 .custom-scrollbar::-webkit-scrollbar { height: 2px; }

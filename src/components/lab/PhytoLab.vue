@@ -15,19 +15,19 @@
           :show-comparison="isComparingDraft"
           :panel-open="isPanelOpen"
           :minting="minting"
-          @cell-selected="handleCellSelected"
-          @cell-data="handleCellData"
           @close-panel="isPanelOpen = false"
           @view-genotype="showGenotypeViewer = true"
           @toggle-panel="isPanelOpen = !isPanelOpen"
           @mint="handleMint"
           @select-example="handleExampleSelected"
+          @renderer-tap="handleGrow(1)"
         />
         <PhylogeneticTree
           class="lineage-under-panel"
           :class="{ 'lineage-with-draft-actions': hasDraft }"
           :lineage="lineage"
           @restore="restoreAncestor"
+          @random="handleRandomConfirmed"
         />
         <ActionButtons 
           :has-draft="hasDraft"
@@ -37,7 +37,6 @@
           @discard="handleDiscardDraft"
           @compare-start="handleCompareStart"
           @compare-end="handleCompareEnd"
-          @random="handleRandomConfirmed"
         />
       </div>
     </div>
@@ -53,17 +52,6 @@
       </div>
     </div>
     
-    <!-- Cell Viewer Modal -->
-    <div v-if="selectedCell" class="modal-overlay" @click.self="selectedCell = null">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h2 class="text-xl font-normal capitalize  text-primary-500">CELL: {{ selectedCell.id }}</h2>
-          <button @click="selectedCell = null" class="close-btn" aria-label="Close cell viewer"><X :size="18" /></button>
-        </div>
-        <CellViewer v-if="selectedCell" :cell="selectedCell" :flower="displayedFlower" />
-      </div>
-    </div>
-
   </div>
 </template>
 
@@ -78,7 +66,6 @@ import PlantEvolution from './PlantEvolution.vue';
 import PhylogeneticTree from './PhylogeneticTree.vue';
 import ActionButtons from './ActionButtons.vue';
 import GenotypeViewer from './GenotypeViewer.vue';
-import CellViewer from './CellViewer.vue';
 import { useTonConnectUI } from '@townsquarelabs/ui-vue';
 
 const flowerStore = useFlowerStore();
@@ -89,7 +76,6 @@ const displayedFlower = ref(null);
 const draftFlower = ref(null);
 const isComparingDraft = ref(false);
 const showGenotypeViewer = ref(false);
-const selectedCell = ref(null);
 const minting = ref(false);
 const plantEvolutionRef = ref(null);
 const isPanelOpen = ref(false);
@@ -306,19 +292,6 @@ const restoreAncestor = (genIndex) => {
   const lastGen = lineage.value[lineage.value.length - 1];
   flowerStore.setActiveGenotype(lastGen.flowers[lastGen.activeIndex].genotype);
   displayedFlower.value = parentFlower.value;
-};
-
-const handleCellSelected = (cell, renderer) => {
-  if (renderer?.bioWorker) {
-    renderer.bioWorker.postMessage({
-      type: 'getCell',
-      data: { cellId: cell.id }
-    });
-  }
-};
-
-const handleCellData = (cellData) => {
-  selectedCell.value = cellData;
 };
 
 </script>

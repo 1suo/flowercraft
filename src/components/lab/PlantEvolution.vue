@@ -3,6 +3,11 @@
     <figure
       class="renderer-layer"
       :class="!draftFlower || showComparison ? 'renderer-layer-active' : 'renderer-layer-inactive'"
+      @pointerdown="handleRendererPointerDown"
+      @pointermove="handleRendererPointerMove"
+      @pointerup="handleRendererPointerUp"
+      @pointercancel="cancelRendererTap"
+      @pointerleave="cancelRendererTap"
     >
       <FlowerRenderer
         ref="baseRendererRef"
@@ -18,8 +23,6 @@
         :panel-open="panelOpen"
         :minting="minting"
         :publish-status="!draftFlower || showComparison"
-        @cell-selected="handleBaseCellSelected"
-        @cell-data="handleCellData"
         @close-panel="$emit('close-panel')"
         @view-genotype="$emit('view-genotype')"
         @toggle-panel="$emit('toggle-panel')"
@@ -32,6 +35,11 @@
       v-if="draftFlower"
       class="renderer-layer"
       :class="showComparison ? 'renderer-layer-inactive' : 'renderer-layer-active'"
+      @pointerdown="handleRendererPointerDown"
+      @pointermove="handleRendererPointerMove"
+      @pointerup="handleRendererPointerUp"
+      @pointercancel="cancelRendererTap"
+      @pointerleave="cancelRendererTap"
     >
       <FlowerRenderer
         ref="draftRendererRef"
@@ -47,8 +55,6 @@
         :panel-open="panelOpen"
         :minting="minting"
         :publish-status="!showComparison"
-        @cell-selected="handleDraftCellSelected"
-        @cell-data="handleCellData"
         @close-panel="$emit('close-panel')"
         @view-genotype="$emit('view-genotype')"
         @toggle-panel="$emit('toggle-panel')"
@@ -76,21 +82,48 @@ const props = defineProps({
   minting: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['cell-selected', 'renderer-ready', 'cell-data', 'close-panel', 'view-genotype', 'toggle-panel', 'mint', 'select-example']);
+const emit = defineEmits(['renderer-ready', 'close-panel', 'view-genotype', 'toggle-panel', 'mint', 'select-example', 'renderer-tap']);
 
 const baseRendererRef = ref(null);
 const draftRendererRef = ref(null);
+const tapStart = ref<{ pointerId: number; x: number; y: number; time: number } | null>(null);
 
-const handleBaseCellSelected = (cell) => {
-  emit('cell-selected', cell, baseRendererRef.value);
+const cancelRendererTap = () => {
+  tapStart.value = null;
 };
 
-const handleDraftCellSelected = (cell) => {
-  emit('cell-selected', cell, draftRendererRef.value);
+const handleRendererPointerDown = (event: PointerEvent) => {
+  if (event.target instanceof HTMLCanvasElement && event.button === 0) {
+    tapStart.value = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      time: performance.now(),
+    };
+  } else {
+    cancelRendererTap();
+  }
 };
 
-const handleCellData = (cellData) => {
-  emit('cell-data', cellData);
+const handleRendererPointerMove = (event: PointerEvent) => {
+  const start = tapStart.value;
+  if (!start || start.pointerId !== event.pointerId) return;
+
+  if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6) {
+    cancelRendererTap();
+  }
+};
+
+const handleRendererPointerUp = (event: PointerEvent) => {
+  const start = tapStart.value;
+  cancelRendererTap();
+  if (!start || start.pointerId !== event.pointerId || !(event.target instanceof HTMLCanvasElement)) return;
+
+  const movement = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+  const duration = performance.now() - start.time;
+  if (movement <= 6 && duration <= 450) {
+    emit('renderer-tap');
+  }
 };
 
 function getActiveRenderer() {

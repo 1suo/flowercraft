@@ -14,9 +14,25 @@ import {
 } from "@ton/ton";
 import { DnaStore } from "./DnaStore_DnaStore.ts";
 
+const exampleGenotypeList = Array.isArray(exampleGenotypes.examples)
+  ? exampleGenotypes.examples
+  : [];
+
+const decodeDefaultChampionGenotype = () => {
+  const championHex = exampleGenotypeList[0]?.genotypeHex;
+  if (!championHex) return null;
+
+  try {
+    const genotype = Genotype.fromHexString(championHex);
+    return genotype.genes.length ? genotype : null;
+  } catch {
+    return null;
+  }
+};
+
 export const useFlowerStore = defineStore("flower", () => {
   const flowers = ref([]);
-  const activeGenotype = ref(null);
+  const activeGenotype = ref(decodeDefaultChampionGenotype());
   const customChemicals = ref([]);
   const contextMode = ref("autoinject");
   const contextFluxRate = ref(0.08);
@@ -248,7 +264,7 @@ export const useFlowerStore = defineStore("flower", () => {
     newLineageGeneLength: computed(() => newLineageGeneLength.value),
     newLineageGenomeLength: computed(() => newLineageGeneCount.value * newLineageGeneLength.value),
     environmentContextSource: computed(() => environmentContextSource.value),
-    exampleGenotypes: computed(() => exampleGenotypes.examples || []),
+    exampleGenotypes: computed(() => exampleGenotypeList),
     addCustomChemical,
     removeCustomChemical,
     setContextMode,
