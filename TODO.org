@@ -15,6 +15,12 @@
      Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
      Notes: Replaced broken/dashed root marker rings with capped solid age-step circles and increased ambient glow size/alpha while keeping both layers render-only.
 
+*** Agent Notes
+     [2026-05-31] Increased flower renderer glow radius.
+     Files changed: src/components/FlowerRenderer.vue
+     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Expanded ambient glow point size range while leaving glow alpha, base marker, physics, and simulation data unchanged.
+
 ** Core UI/UX Improvements [WAITING]
    Refined the primary lab and chemistry surfaces so core 3D/evolution workflows are clearer and less debug-heavy.
 
