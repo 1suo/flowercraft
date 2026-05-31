@@ -360,6 +360,46 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   });
   assert.ok(indexedStats.maxAfter <= 18 + 1e-9, 'edge constraint should also support GPU index links');
 
+  const exactOnlyNodes = [
+    { id: 0, x: 0, y: 0, z: 0, vx: -1, vy: 0, vz: 0, mass: 1 },
+    { id: 1, x: 3, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 2, x: 20, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 3, x: 60, y: 0, z: 0, vx: 1, vy: 0, vz: 0, mass: 1 },
+  ];
+  const exactStats = constrainEdgeLengths(exactOnlyNodes, [
+    { source: 0, target: 1 },
+    { source: 2, target: 3 },
+  ], { minLength: 12, maxLength: 12, iterations: 2 });
+  const shortAfter = Math.hypot(exactOnlyNodes[1].x - exactOnlyNodes[0].x);
+  const longAfter = Math.hypot(exactOnlyNodes[3].x - exactOnlyNodes[2].x);
+  assert.ok(exactStats.adjusted > 0, 'exact edge constraint should adjust links outside the target length');
+  assert.ok(shortAfter >= 12 - 1e-9, 'exact edge constraint should expand short links');
+  assert.ok(longAfter <= 12 + 1e-9, 'exact edge constraint should cap stretched links');
+
+  const lockedNodes = [
+    { id: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 1, x: 40, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+  ];
+  constrainEdgeLengths(lockedNodes, [{ source: 0, target: 1 }], {
+    minLength: 10,
+    maxLength: 10,
+    lockedNodeIds: new Set([0]),
+  });
+  assert.equal(lockedNodes[0].x, 0, 'locked handoff nodes should not move during exact edge cleanup');
+  assert.ok(lockedNodes[1].x <= 10 + 1e-9, 'unlocked endpoint should absorb stretched-edge cleanup');
+
+  const lockedCompressedNodes = [
+    { id: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 1, x: 3, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+  ];
+  constrainEdgeLengths(lockedCompressedNodes, [{ source: 0, target: 1 }], {
+    minLength: 10,
+    maxLength: 10,
+    lockedNodeIds: new Set([0]),
+  });
+  assert.equal(lockedCompressedNodes[0].x, 0, 'locked handoff nodes should not move during short-edge cleanup');
+  assert.ok(lockedCompressedNodes[1].x >= 10 - 1e-9, 'unlocked endpoint should absorb short-edge cleanup');
+
   const crowdedNodes = [
     { id: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
     { id: 1, x: 0.1, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },

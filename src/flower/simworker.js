@@ -1,6 +1,7 @@
 // simulationWorker.js
 import * as d3 from "d3-force-3d";
 import { PHYSICS_CONFIG } from "./physicsConfig.js";
+import { constrainEdgeLengths } from "./edgeConstraints.js";
 
 let simulation;
 let tickCount = 0;
@@ -17,6 +18,15 @@ function sanitizeLinks(links) {
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
+  });
+}
+
+function constrainRuntimeEdges() {
+  if (!simulation) return;
+  constrainEdgeLengths(simulation.nodes(), simulation.force("link").links(), {
+    iterations: PHYSICS_CONFIG.runtimeEdgeConstraintIterations,
+    correctionStrength: PHYSICS_CONFIG.runtimeEdgeConstraintCorrection,
+    measureStats: false,
   });
 }
 
@@ -73,6 +83,7 @@ self.onmessage = (event) => {
             n.vy *= damping;
             n.vz *= damping;
           }
+          constrainRuntimeEdges();
 
           self.postMessage({
             type: "tick",
@@ -108,6 +119,7 @@ self.onmessage = (event) => {
       if (!simulation) return;
       simulation.tick(data.times || 1); // Manual tick with optional count
       tickCount += data.times || 1;
+      constrainRuntimeEdges();
       self.postMessage({
         type: "tick",
         tickCount,

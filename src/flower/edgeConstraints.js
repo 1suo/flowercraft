@@ -14,8 +14,9 @@ function endpointIndex(endpoint, indexById, numericEndpoints) {
   return indexById.get(endpoint.id) ?? -1;
 }
 
-function nodeMobility(node) {
+function nodeMobility(node, lockedNodeIds = null) {
   if (!node || node.fx !== undefined || node.fy !== undefined || node.fz !== undefined) return 0;
+  if (lockedNodeIds?.has(node.id)) return 0;
   return 1 / Math.sqrt(Math.max(1, finiteOr(node.mass, 1)));
 }
 
@@ -53,6 +54,9 @@ export function constrainEdgeLengths(
     tolerance = PHYSICS_CONFIG.edgeConstraintTolerance,
     velocityDamping = PHYSICS_CONFIG.edgeConstraintVelocityDamping,
     numericEndpoints = 'id',
+    correctionStrength = 1,
+    lockedNodeIds = null,
+    measureStats = true,
   } = {},
 ) {
   if (!Array.isArray(nodes) || !Array.isArray(links) || !Number.isFinite(maxLength) || maxLength <= 0) {
@@ -62,9 +66,12 @@ export function constrainEdgeLengths(
   const lower = Math.min(minCandidate, maxLength);
   const upper = Math.max(minCandidate, maxLength);
   const margin = Number.isFinite(tolerance) && tolerance > 0 ? tolerance : 0;
+  const strength = Math.max(0, Math.min(1, Number.isFinite(correctionStrength) ? correctionStrength : 1));
 
   const indexById = new Map(nodes.map((node, index) => [node.id ?? index, index]));
-  const before = edgeLengthRange(nodes, links, indexById, numericEndpoints);
+  const before = measureStats
+    ? edgeLengthRange(nodes, links, indexById, numericEndpoints)
+    : { min: 0, max: 0 };
   let adjusted = 0;
 
   for (let pass = 0; pass < Math.max(1, iterations); pass++) {
@@ -84,13 +91,13 @@ export function constrainEdgeLengths(
       const length = Math.hypot(dx, dy, dz);
       if (length < 1e-6 || (length >= lower - margin && length <= upper + margin)) continue;
 
-      const sourceMobility = nodeMobility(source);
-      const targetMobility = nodeMobility(target);
+      const sourceMobility = nodeMobility(source, lockedNodeIds);
+      const targetMobility = nodeMobility(target, lockedNodeIds);
       const totalMobility = sourceMobility + targetMobility;
       if (totalMobility <= 0) continue;
 
       const targetLength = length > upper ? upper : lower;
-      const correctionRatio = (length - targetLength) / length;
+      const correctionRatio = ((length - targetLength) / length) * strength;
       const sx = dx * correctionRatio * (sourceMobility / totalMobility);
       const sy = dy * correctionRatio * (sourceMobility / totalMobility);
       const sz = dz * correctionRatio * (sourceMobility / totalMobility);
@@ -141,7 +148,9 @@ export function constrainEdgeLengths(
     if (passAdjusted === 0) break;
   }
 
-  const after = edgeLengthRange(nodes, links, indexById, numericEndpoints);
+  const after = measureStats
+    ? edgeLengthRange(nodes, links, indexById, numericEndpoints)
+    : { min: 0, max: 0 };
 
   return {
     adjusted,
