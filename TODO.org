@@ -9,6 +9,12 @@
      Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
      Notes: Reused mesh node color data for a low-order glow layer rendered behind the mesh; anchored a concentric line indicator below fixed root vertex 0 without changing simulation or physics data.
 
+*** Agent Notes
+     [2026-05-31] Refined flower renderer base marker and glow intensity.
+     Files changed: src/components/FlowerRenderer.vue
+     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Replaced broken/dashed root marker rings with capped solid age-step circles and increased ambient glow size/alpha while keeping both layers render-only.
+
 ** Core UI/UX Improvements [WAITING]
    Refined the primary lab and chemistry surfaces so core 3D/evolution workflows are clearer and less debug-heavy.
 
