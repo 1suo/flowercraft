@@ -12,14 +12,6 @@ export const PHYSICS_CONFIG = {
   vertexSeparationTolerance: 1e-6,
   geometryConstraintPasses: 5,
   geometryConstraintFinalSeparationIterations: 1,
-  geometryConstraintTickPasses: 2,
-  geometryConstraintTickEdgeIterations: 4,
-  geometryConstraintTickSeparationIterations: 1,
-  geometryConstraintTickFinalSeparationIterations: 0,
-  geometryConstraintTickSeparationInterval: 6,
-  geometryConstraintTickMaxSeparationPairs: 12,
-  geometryConstraintVelocityProjection: 1.0,
-  geometryConstraintVelocityDamping: 0.55,
   
   // Repulsion
   chargeStrength: -6.5,
@@ -29,7 +21,7 @@ export const PHYSICS_CONFIG = {
   // Gravity
   gravityBase: 0.0008,
   gravityMassInfluence: 0.00002, // strength = base + mass * influence
-  gravityY: 1000,
+  gravityY: 160,
   
   // Simulation
   velocityDecay: 0.72, // Multiplier applied after forces; keeps spring motion without runaway jitter

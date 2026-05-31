@@ -1,21 +1,5 @@
 import { octree } from 'd3-octree';
 import { PHYSICS_CONFIG } from './physicsConfig.js';
-import { relaxGeometryConstraints } from './geometryConstraints.js';
-
-function tickGeometryConstraints(tickCount) {
-  const interval = Math.max(1, PHYSICS_CONFIG.geometryConstraintTickSeparationInterval || 1);
-  return {
-    passes: PHYSICS_CONFIG.geometryConstraintTickPasses,
-    edgeIterations: PHYSICS_CONFIG.geometryConstraintTickEdgeIterations,
-    separationIterations: PHYSICS_CONFIG.geometryConstraintTickSeparationIterations,
-    finalSeparationIterations: PHYSICS_CONFIG.geometryConstraintTickFinalSeparationIterations,
-    separationPhase: tickCount % interval,
-    separationPhaseCount: interval,
-    numericEndpoints: 'index',
-    measureStats: false,
-    maxSeparationPairsPerNode: PHYSICS_CONFIG.geometryConstraintTickMaxSeparationPairs,
-  };
-}
 
 export class PhysicsGPUOctree {
   constructor(device) {
@@ -699,8 +683,6 @@ export class PhysicsGPUOctree {
       return state;
     }
 
-    this.applyEdgeConstraints(state);
-
     for (let i = 0; i < this.nodeCount; i++) {
       if (state.positions[i]) {
         this.nodes[i].x = state.positions[i].x;
@@ -714,40 +696,6 @@ export class PhysicsGPUOctree {
     this.rebuildOctree();
     this.createBindGroup();
     return state;
-  }
-
-  applyEdgeConstraints(state) {
-    if (!state.positions.length || !this.links?.length) return;
-
-    const nodes = state.positions.map((position, index) => ({
-      ...this.nodes[index],
-      x: position.x,
-      y: position.y,
-      z: position.z,
-      vx: state.velocities[index]?.x ?? 0,
-      vy: state.velocities[index]?.y ?? 0,
-      vz: state.velocities[index]?.z ?? 0,
-    }));
-    const projectionStats = relaxGeometryConstraints(nodes, this.links, tickGeometryConstraints(this.tickCount));
-    this.vertexSeparationStats = projectionStats.separationStats;
-    this.edgeConstraintStats = projectionStats.edgeStats;
-    if (projectionStats.adjusted === 0) return;
-
-    const positions = new Float32Array(this.nodeCount * 4);
-    const velocities = new Float32Array(this.nodeCount * 4);
-    for (let i = 0; i < this.nodeCount; i++) {
-      const node = nodes[i];
-      state.positions[i] = { x: node.x, y: node.y, z: node.z };
-      state.velocities[i] = { x: node.vx ?? 0, y: node.vy ?? 0, z: node.vz ?? 0 };
-      positions[i * 4] = state.positions[i].x;
-      positions[i * 4 + 1] = state.positions[i].y;
-      positions[i * 4 + 2] = state.positions[i].z;
-      velocities[i * 4] = state.velocities[i].x;
-      velocities[i * 4 + 1] = state.velocities[i].y;
-      velocities[i * 4 + 2] = state.velocities[i].z;
-    }
-    this.device.queue.writeBuffer(this.positionBuffer, 0, positions);
-    this.device.queue.writeBuffer(this.velocityBuffer, 0, velocities);
   }
 
   async readState() {

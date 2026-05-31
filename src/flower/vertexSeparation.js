@@ -38,10 +38,6 @@ export function separateVertices(
     tolerance = PHYSICS_CONFIG.vertexSeparationTolerance,
     ignoredPairs = null,
     ignoredPairStride = nodes?.length ?? 0,
-    measureStats = true,
-    maxPairsPerNode = Infinity,
-    phase = 0,
-    phaseCount = 1,
   } = {},
 ) {
   if (!Array.isArray(nodes) || !Number.isFinite(minDistance) || minDistance <= 0) {
@@ -51,9 +47,6 @@ export function separateVertices(
   const limit = Math.max(1, Math.round(iterations || 1));
   const minDistance2 = minDistance * minDistance;
   const margin = Number.isFinite(tolerance) && tolerance > 0 ? tolerance : 0;
-  const normalizedPhaseCount = Math.max(1, Math.round(Number(phaseCount) || 1));
-  const normalizedPhase = ((Math.round(Number(phase) || 0) % normalizedPhaseCount) + normalizedPhaseCount)
-    % normalizedPhaseCount;
   let adjusted = 0;
   let minBefore = Infinity;
 
@@ -73,18 +66,12 @@ export function separateVertices(
 
     let passAdjusted = 0;
     for (let i = 0; i < nodes.length; i++) {
-      if (normalizedPhaseCount > 1 && i % normalizedPhaseCount !== normalizedPhase) continue;
       const source = nodes[i];
       if (!source) continue;
       const cx = cellCoord(source.x, minDistance);
       const cy = cellCoord(source.y, minDistance);
       const cz = cellCoord(source.z, minDistance);
-      let processedPairs = 0;
-      const pairLimit = Number.isFinite(maxPairsPerNode) && maxPairsPerNode > 0
-        ? Math.floor(maxPairsPerNode)
-        : Infinity;
 
-      neighborSearch:
       for (let ox = -1; ox <= 1; ox++) {
         for (let oy = -1; oy <= 1; oy++) {
           for (let oz = -1; oz <= 1; oz++) {
@@ -101,9 +88,8 @@ export function separateVertices(
               let dy = finiteOr(target.y) - finiteOr(source.y);
               let dz = finiteOr(target.z) - finiteOr(source.z);
               let distance2 = dx * dx + dy * dy + dz * dz;
-              if (measureStats) minBefore = Math.min(minBefore, Math.sqrt(distance2));
+              minBefore = Math.min(minBefore, Math.sqrt(distance2));
               if (distance2 >= minDistance2 || distance2 < 0) continue;
-              processedPairs++;
 
               if (distance2 < 1e-12) {
                 const offset = deterministicOffset(i, j);
@@ -146,7 +132,6 @@ export function separateVertices(
                 target.z = finiteOr(target.z) + tz;
               }
               passAdjusted++;
-              if (processedPairs >= pairLimit) break neighborSearch;
             }
           }
         }
@@ -158,41 +143,40 @@ export function separateVertices(
   }
 
   let minAfter = Infinity;
-  if (measureStats) {
-    const finalGrid = new Map();
-    for (let i = 0; i < nodes.length; i++) {
-      const node = nodes[i];
-      if (!node) continue;
-      const cx = cellCoord(node.x, minDistance);
-      const cy = cellCoord(node.y, minDistance);
-      const cz = cellCoord(node.z, minDistance);
-      const key = separationKey(cx, cy, cz);
-      const bucket = finalGrid.get(key);
-      if (bucket) bucket.push(i);
-      else finalGrid.set(key, [i]);
-    }
+  const finalGrid = new Map();
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (!node) continue;
+    const cx = cellCoord(node.x, minDistance);
+    const cy = cellCoord(node.y, minDistance);
+    const cz = cellCoord(node.z, minDistance);
+    const key = separationKey(cx, cy, cz);
+    const bucket = finalGrid.get(key);
+    if (bucket) bucket.push(i);
+    else finalGrid.set(key, [i]);
+  }
 
-    for (let i = 0; i < nodes.length; i++) {
-      const source = nodes[i];
-      if (!source) continue;
-      const cx = cellCoord(source.x, minDistance);
-      const cy = cellCoord(source.y, minDistance);
-      const cz = cellCoord(source.z, minDistance);
-      for (let ox = -1; ox <= 1; ox++) {
-        for (let oy = -1; oy <= 1; oy++) {
-          for (let oz = -1; oz <= 1; oz++) {
-            const bucket = finalGrid.get(separationKey(cx + ox, cy + oy, cz + oz));
-            if (!bucket) continue;
-            for (const j of bucket) {
-              if (j <= i) continue;
-              const target = nodes[j];
-              if (!target) continue;
-              minAfter = Math.min(minAfter, Math.hypot(
-                finiteOr(target.x) - finiteOr(source.x),
-                finiteOr(target.y) - finiteOr(source.y),
-                finiteOr(target.z) - finiteOr(source.z),
-              ));
-            }
+  for (let i = 0; i < nodes.length; i++) {
+    const source = nodes[i];
+    if (!source) continue;
+    const cx = cellCoord(source.x, minDistance);
+    const cy = cellCoord(source.y, minDistance);
+    const cz = cellCoord(source.z, minDistance);
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          const bucket = finalGrid.get(separationKey(cx + ox, cy + oy, cz + oz));
+          if (!bucket) continue;
+          for (const j of bucket) {
+            if (j <= i) continue;
+            if (ignoredPairs?.has(pairCode(i, j, ignoredPairStride))) continue;
+            const target = nodes[j];
+            if (!target) continue;
+            minAfter = Math.min(minAfter, Math.hypot(
+              finiteOr(target.x) - finiteOr(source.x),
+              finiteOr(target.y) - finiteOr(source.y),
+              finiteOr(target.z) - finiteOr(source.z),
+            ));
           }
         }
       }

@@ -656,7 +656,7 @@ function buildWorkerLinks(links) {
 
 function updateGraphFromWorker(newGraphData) {
   applyGraphContinuity(newGraphData);
-  relaxGeometryConstraints(newGraphData.nodes, buildWorkerLinks(newGraphData.links), { measureStats: false });
+  relaxGeometryConstraints(newGraphData.nodes, buildWorkerLinks(newGraphData.links));
   
   graphData.value = newGraphData;
   updateMesh();
