@@ -153,6 +153,12 @@
      Notes: Added open/interior/overbound edge incidence metrics for the largest connected flat surface component. The resulting boundary/interior score feeds `boundaryGate` inside the bounded degeneracy penalty, so shredded high-boundary surfaces and overgrown non-manifold patches lose within the same flat-face-count band while `largestFlatSurfaceFaces` remains the only positive selection objective. Evolution tab candidate rows and inspector now show the largest-flat-component B/I ratio.
 
 *** Agent Notes
+     [2026-07-04] Hardened evolution determinism, efficiency, and exploration mechanics.
+     Files changed: vite.config.js, scripts/evaluate-topology.mjs, scripts/core-invariants.mjs, src/flower/chemical.js, src/flower/cell.js, src/flower/flower.js, src/flower/hypergraph.js
+     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), src/flower/NEOLIT.md (COMPONENT level), src/components/evolution/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Added a shared evaluator PID lock for Vite and CLI runs; split lightweight status updates from heavier best/checkpoint writes; added archive-parent and fresh-random child lanes; seeded evaluator random chemistry explicitly instead of depending on global atom counters; disabled cell history retention globally; changed graph export to use `cellsById`; replaced full hypergraph rewrite snapshot rollback with edge-delta transactions plus touched-edge validation; optimized connected-vertex traversal through cached neighbor sets; and scaled the boundary/interior quality floor by selected flat-surface size.
+
+*** Agent Notes
      [2026-07-04] Added configurable tissue-like topology constraints.
      Files changed: src/config.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
      Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), TODO.org

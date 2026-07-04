@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-04] Hardened evolution determinism, efficiency, and exploration mechanics
+    Files changed: vite.config.js, scripts/evaluate-topology.mjs, scripts/core-invariants.mjs, src/flower/chemical.js, src/flower/cell.js, src/flower/flower.js, src/flower/hypergraph.js
+    Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md, src/components/evolution/NEOLIT.md, TODO.org, src/flower/TODO.org
+    Notes: Added evaluator PID locking, separated lightweight status from round-level best writes, added archive/random exploration lanes, made evaluator random chemistry explicitly seeded, disabled cell history retention, changed graph export to `cellsById`, replaced full rewrite snapshots with hypergraph edge-delta rollback and touched-edge validation, optimized connected traversal, and scaled largest-flat-surface boundary/interior gating by selected surface size.
+    Status: WAITING
+
     [2026-07-03] Reoriented background evolution selection to 2D tissue surfaces
     Files changed: scripts/evaluate-topology.mjs
     Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md, src/flower/TODO.org

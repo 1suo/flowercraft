@@ -8,7 +8,7 @@ This directory contains the live background-evolution monitor. It is separate fr
 
 ## Data Flow
 1. `scripts/evaluate-topology.mjs` writes static JSON into `public/evolution/` while a run is active. Runs are infinite by default, so rank/best files are checkpoints rather than final output.
-2. `vite.config.js` exposes a dev-only `/evolution/control` middleware. `run` starts or resumes `scripts/evaluate-topology.mjs`; `pause` and `stop` write `public/evolution/control.json` for the evaluator to obey cooperatively.
+2. `vite.config.js` exposes a dev-only `/evolution/control` middleware. `run` starts or resumes `scripts/evaluate-topology.mjs`; `pause` and `stop` write `public/evolution/control.json` for the evaluator to obey cooperatively. The middleware and evaluator share `.tmp/evolution.pid`, so Run does not spawn a second local evaluator when another writer is alive.
 3. `EvolutionTab.vue` polls status, best, and control state with `cache: no-store` and a timestamp query so updates appear during local development or static hosting that serves changed public files.
 4. The selected candidate's `genotypeHex` is decoded with `Genotype.fromHexString()`.
 5. A local `Flower` object is created for rendering only. If the candidate includes `contextSource`, it is copied to `flower.creationContextSource`.

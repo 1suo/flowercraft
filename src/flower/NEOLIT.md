@@ -31,7 +31,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `chemicalContext`: Map of chemical IDs to {chemical, amount}.
 - Chemical absorption and neighbor signaling use continuous deterministic flow ordered by molecular structural keys and cell ids; stochastic rounding is not used during growth.
 - `expressionCursor`: Per-cell execution cursor. The effective gene for a tick is `(activeGeneIndex + expressionCursor) % geneCount`; division still advances `activeGeneIndex` as a developmental offset.
-- `history`: Bounded array of serializable snapshots (descriptor, metrics, chemicals) recorded from cell ticks.
+- `history`: Disabled; cells do not retain timeline snapshots during growth. `toJSON()` returns an empty history array and exposes only current descriptor/chemistry state.
 - VM context reads expose 16 bytes: descriptor bytes 0-7, then topology-context bytes 8-15 (`neighbors`, open/closed/overbound pair counts, local pair count, open/closed ratios, boundary imbalance).
 - `getColor()`: Renderer projection only. Face hue is a direct, range-normalized chemistry map: red = reactivity/activity, green = signal field, blue = permeability/fluidity transport. Edge hue uses a separate structural map from stiffness, stability, optical density, signal, and porosity. Alpha is Beer-Lambert-style optical density (`1 - exp(-depth)`): zero material can be fully transparent, while chemical saturation, material mass, maturity, stiffness, and stability drive cells toward full opacity; porosity raises the optical path length instead of imposing a fixed alpha floor.
 - `getPhaseProjection()`: Cell reproductive projection derived from descriptor bytes, topology bytes, maturity, and recent VM execution. It exposes bloom strength, reproductive potential, pollen emission potential, and receptivity without adding named organs or topology roles.
@@ -71,14 +71,14 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - The top-level `findings` array flags projection collapse or skew such as descriptor saturation, one-byte GC sensing dominance, high rewrite no-op rates, low expression coverage, growth-envelope caps, or renderer/physics edge-band failure.
 
 ### Topology Evaluation
-- `npm run evaluate:topology` grows genotypes headlessly with a champion-plus-children hill climb: evaluate `32` random initial genotype/context pairs, keep the best champion, mutate it into `32` children per round, and choose the next champion from champion + children indefinitely unless a finite `--rounds=N` is passed.
+- `npm run evaluate:topology` grows genotypes headlessly with a champion-plus-children hill climb: evaluate `32` random initial genotype/context pairs, keep the best champion, evaluate `32` children per round, and choose the next champion from champion + children indefinitely unless a finite `--rounds=N` is passed. Most children mutate the champion locally, a small lane mutates top archive candidates, and a small broad lane injects fresh random genotype/context pairs.
 - Selection has one positive criterion: maximize `largestFlatSurfaceFaces`, the raw face count of the largest connected component made from flat 2D face types (`sheet`, `fold`, `rim`, `edge`). In practical terms, closer-to-2D-manifold and bigger connected manifold-like surface means a higher score.
 - Final scalar fitness is `largestFlatSurfaceFaces - degeneracyPenalty`. `degeneracyPenalty` is clamped below one point, so any candidate with one additional connected flat face outranks every candidate with fewer connected flat faces.
-- Surface quality gates (`surfaceGate`, `sheetGate`, `boundaryGate`, `debrisGate`, `overboundGate`, `capGate`, `sizeGate`, `branchGate`, `earlyBranchScoreGate`) only order candidates within the same integer flat-surface-size band. `boundaryGate` uses open/interior/overbound edge incidence inside the largest flat component to prefer a connected sheet with a boundary over shredded fragments or overgrown non-manifold patches. These gates do not create a separate positive objective.
+- Surface quality gates (`surfaceGate`, `sheetGate`, `boundaryGate`, `debrisGate`, `overboundGate`, `capGate`, `sizeGate`, `branchGate`, `earlyBranchScoreGate`) only order candidates within the same integer flat-surface-size band. `boundaryGate` uses open/interior/overbound edge incidence inside the largest flat component with a size-scaled lower bound to prefer a connected sheet with a boundary over shredded fragments or overgrown non-manifold patches. These gates do not create a separate positive objective.
 - Topology, connectedness, vertex count, legacy tissue coherence, color richness, chemical context fitness, and the older 20-part `beautyCriteria` aggregate remain serialized for diagnostics and tie interpretation, but do not drive champion selection.
 - Color richness is renderer-facing telemetry from cell metabolic color hue entropy, saturation, value spread, and opacity spread.
 - Chemical context fitness evaluates the evolved source context plus final internal chemical diversity. Child candidates inherit and mutate the champion context by amount jitter, molecule replacement, addition, and pruning.
-- Winners are de-duplicated by genotype hex before checkpointing `src/data/exampleGenotypes.json` after every round; live status and best-candidate payloads are streamed to `public/evolution/` for the Evolution tab. The in-memory candidate archive is bounded so infinite runs do not retain every evaluated candidate forever.
+- Winners are de-duplicated by genotype hex before checkpointing `src/data/exampleGenotypes.json` after every round; lightweight live status is streamed during candidate evaluation and heavier best-candidate payloads are written at round checkpoints for the Evolution tab. The in-memory candidate archive is bounded so infinite runs do not retain every evaluated candidate forever.
 
 ### Growth Loop
 1. `Flower.grow()` is called (usually in a worker).
@@ -100,9 +100,9 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `Hypergraph.toGraphData()` emits renderer nodes, triangle indices, and physics-safe links. Links are unique unordered vertex pairs and never self-links.
 - `Hypergraph.MAX_VERTICES` is sourced from `config.hypergraph.maxVertices`; the old 5K ceiling has been lifted to a 30K safety ceiling while chemistry capacity remains the real scaling bottleneck.
 - `GeneVM` computes both match and action encodings for procedural graph changes. Live cells encode `GG` matches as a small window around their current local topology while action bits remain register/program-derived; non-cell VM probes fall back to register-only match encoding.
-- `Hypergraph.applyProceduralRule()` remains pure topology: it applies the action only when the encoded match fits the target vertex.
+- `Hypergraph.applyProceduralRule()` remains pure topology: it applies the action only when the encoded match fits the target vertex, records edge deltas for rollback, and validates the affected neighborhood before committing.
 - Cell growth gating sits between VM and hypergraph: a gene can execute and count toward expression coverage while its `GG` action is blocked by low materiality/context. Accepted growth still requires a valid hypergraph match/action delta.
-- `config.hypergraph.localTopology` is a post-rewrite constraint layer, not a change to the `GG` algebra. `Hypergraph.applyProceduralRule()` snapshots the graph, executes the encoded action, validates affected local neighborhoods, and rolls back with `{ constrained: true, constraintReason }` if the result violates tissue-like limits. Current defaults allow binary support edges and triangle hyperedges, cap pair incidence at `2`, cap local neighbors/open/closed pairs, and reject larger hyperedges.
+- `config.hypergraph.localTopology` is a post-rewrite constraint layer, not a change to the `GG` algebra. `Hypergraph.applyProceduralRule()` records changed edges, executes the encoded action, validates affected local neighborhoods and touched edge sizes, and rolls back changed edges with `{ constrained: true, constraintReason }` if the result violates tissue-like limits. Current defaults allow binary support edges and triangle hyperedges, cap pair incidence at `2`, cap local neighbors/open/closed pairs, and reject larger hyperedges.
 - `activeGeneIndex` remains a developmental cursor advanced by division; `expressionCursor` is the per-cell scan cursor. The lab Expression bar reads unique executed gene coverage (`executed genes / total genes`).
 - `Hypergraph.removeVertex(0)` is a no-op: procedural pruning can remove branches but cannot delete the root substrate.
 - Biological daughter cell positions are seeded deterministically from the parent local topology basis, neighbor centroid, open-boundary signal, sibling index, and action tie key. The renderer then preserves existing node positions/velocities by id between worker updates and places purely new render nodes near connected preserved neighbors.
@@ -118,7 +118,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 ### Chemical Serialization
 - `Chemical.serialize()` and `Chemical.fromSerialized()` are the hot state transport format for UI/worker communication and saved contexts.
 - `ChemicalRegistry.register()` deduplicates molecules by an exact structural key instead of canonical notation, so simulation hot paths do not generate display notation. `ChemicalRegistry.clear()` also resets deterministic molecule-generation counters for seeded diagnostics.
-- `Cell` stores lightweight history snapshots during growth and serializes full molecule payloads only from `toJSON()` for selected-cell inspection.
+- `Cell` does not store growth history snapshots. Selected-cell JSON returns current molecule payloads for inspection without retaining per-tick timeline history.
 - Cell signaling uses deterministic concentration flow into receptive neighbors, with canonical ordering and deterministic capacity replacement when a cell is full.
 - Runtime growth paths in `flower.js` and `cell.js` must not call `Math.random()` or random molecule generation. Explicit random genotype/context creation remains outside this boundary.
 - Rational notation remains available as a display/storage signature, but should not be used to reconstruct active simulation molecules because it can collapse topology.
@@ -132,7 +132,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 
 - **Genotype Explorer**: Visualizes opcodes and allows step-by-step VM tracing with register tracking.
 
-- **Cell Explorer**: Interactive inspector for 3D cells, showing history snapshots and real-time descriptor/chemistry state.
+- **Cell Explorer**: Interactive inspector for 3D cells, showing real-time descriptor/chemistry state. Historical timelines remain empty because cell history is disabled.
 
 
 # Chemical Archetypes
