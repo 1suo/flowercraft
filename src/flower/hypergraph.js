@@ -45,6 +45,15 @@ export class Hypergraph {
     return false;
   }
 
+  snapshot() {
+    return [...this.edges].map((edge) => this.edgeArray(edge));
+  }
+
+  restore(snapshot) {
+    this.edges = new Set(snapshot.map((edge) => this.normalizeEdge(edge)));
+    this.rebuildVertexInfo();
+  }
+
   matchVertex(vertex, encodedCondition) {
     const info = this.getVertexInfo(vertex);
     if (!info) return false;
@@ -193,9 +202,86 @@ export class Hypergraph {
 
   applyProceduralRule({ id, match, action }) {
     if (this.matchVertex(id, match)) {
-      return this.executeAction(id, action);
+      const before = this.snapshot();
+      const affected = this.getAffectedVertices(id);
+      const result = this.executeAction(id, action);
+      for (const added of result.added || []) affected.add(added);
+      for (const vertex of [...affected]) {
+        for (const neighbor of this.getVertexInfo(vertex).neighbors) affected.add(neighbor);
+      }
+
+      const validation = this.validateLocalTopology(affected);
+      if (!validation.valid) {
+        this.restore(before);
+        return {
+          added: [],
+          removed: [],
+          constrained: true,
+          constraintReason: validation.reason,
+        };
+      }
+      return result;
     }
     return { added: [], removed: [] };
+  }
+
+  getAffectedVertices(vertex) {
+    const affected = new Set([vertex]);
+    const info = this.getVertexInfo(vertex);
+    for (const neighbor of info.neighbors) affected.add(neighbor);
+    return affected;
+  }
+
+  getLocalTopologyConfig() {
+    return config.hypergraph?.localTopology || {};
+  }
+
+  validateLocalTopology(vertices = this.getAllVertices()) {
+    const localConfig = this.getLocalTopologyConfig();
+    if (!localConfig.enabled) return { valid: true };
+
+    const {
+      maxPairIncidence = 2,
+      maxVertexNeighbors = Infinity,
+      maxOpenPairs = Infinity,
+      maxClosedPairs = Infinity,
+      maxHyperedgeSize = Infinity,
+      allowBinaryEdges = true,
+    } = localConfig;
+
+    for (const edge of this.edges) {
+      const edgeSize = this.edgeArray(edge).length;
+      if (edgeSize > maxHyperedgeSize) {
+        return { valid: false, reason: `hyperedge-size>${maxHyperedgeSize}` };
+      }
+      if (!allowBinaryEdges && edgeSize < 3) {
+        return { valid: false, reason: "binary-edge" };
+      }
+    }
+
+    for (const vertex of vertices) {
+      if (!this.vertexInfo.has(vertex)) continue;
+      const info = this.getVertexInfo(vertex);
+      const counts = [...info.edgeTypes.values()];
+      const openPairs = counts.filter((count) => count === 1).length;
+      const closedPairs = counts.filter((count) => count === 2).length;
+      const maxIncidence = counts.length ? Math.max(...counts) : 0;
+
+      if (info.neighbors.size > maxVertexNeighbors) {
+        return { valid: false, reason: `neighbors>${maxVertexNeighbors}` };
+      }
+      if (openPairs > maxOpenPairs) {
+        return { valid: false, reason: `open-pairs>${maxOpenPairs}` };
+      }
+      if (closedPairs > maxClosedPairs) {
+        return { valid: false, reason: `closed-pairs>${maxClosedPairs}` };
+      }
+      if (maxIncidence > maxPairIncidence) {
+        return { valid: false, reason: `pair-incidence>${maxPairIncidence}` };
+      }
+    }
+
+    return { valid: true };
   }
 
   updateVertexInfo(edge, delta) {

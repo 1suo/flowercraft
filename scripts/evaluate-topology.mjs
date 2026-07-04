@@ -1,8 +1,8 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { config } from '../src/config.js';
-import { ChemicalRegistry } from '../src/flower/chemical.js';
+import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
 import { Flower } from '../src/flower/flower.js';
 import { Gene, Genotype } from '../src/flower/genotype.js';
 
@@ -10,19 +10,26 @@ const DEFAULT_OPTIONS = {
   seed: 20260530,
   population: 32,
   children: 32,
-  rounds: 64,
+  rounds: Infinity,
   steps: 50,
   snapshotEvery: 10,
   capCells: 900,
   winners: 8,
-  mutationGeneRateMin: 0.10,
-  mutationGeneRateMax: 0.62,
-  mutationOpcodeRateMin: 0.03,
-  mutationOpcodeRateMax: 0.24,
-  mutationSpanMin: 0.08,
-  mutationSpanMax: 0.32,
-  maxPerTopologyClass: 2,
+  mutationGeneRateMin: 0.02,
+  mutationGeneRateMax: 0.86,
+  mutationOpcodeRateMin: 0.005,
+  mutationOpcodeRateMax: 0.38,
+  mutationSpanMin: 0.03,
+  mutationSpanMax: 0.70,
+  contextMutationRate: 0.34,
+  contextAmountJitter: 0.70,
+  contextMinCount: 6,
+  contextMaxCount: 18,
+  candidateArchiveLimit: 4096,
   out: 'src/data/exampleGenotypes.json',
+  statusOut: 'public/evolution/status.json',
+  bestOut: 'public/evolution/best.json',
+  controlIn: 'public/evolution/control.json',
 };
 
 const DESCRIPTOR_COUNT = 8;
@@ -35,9 +42,23 @@ const OPTION_ALIASES = {
   'opcode-rate-max': 'mutationOpcodeRateMax',
   'span-min': 'mutationSpanMin',
   'span-max': 'mutationSpanMax',
+  'context-mutation-rate': 'contextMutationRate',
+  'context-amount-jitter': 'contextAmountJitter',
+  'context-min-count': 'contextMinCount',
+  'context-max-count': 'contextMaxCount',
   'snapshot-every': 'snapshotEvery',
-  'max-per-topology-class': 'maxPerTopologyClass',
+  'candidate-archive-limit': 'candidateArchiveLimit',
+  'status-out': 'statusOut',
+  'best-out': 'bestOut',
+  'control-in': 'controlIn',
 };
+
+class EvolutionStopSignal extends Error {
+  constructor() {
+    super('Evolution stopped by control file');
+    this.name = 'EvolutionStopSignal';
+  }
+}
 
 function parseArgs(argv) {
   const options = { ...DEFAULT_OPTIONS };
@@ -47,6 +68,10 @@ function parseArgs(argv) {
     const key = OPTION_ALIASES[rawKey] || rawKey;
     if (!(key in options)) continue;
     if (typeof options[key] === 'number') {
+      if (['infinite', 'infinity', 'forever'].includes(String(rawValue).toLowerCase())) {
+        options[key] = Infinity;
+        continue;
+      }
       const value = Number(rawValue);
       if (Number.isFinite(value)) options[key] = value;
     } else {
@@ -94,6 +119,51 @@ function stdev(values) {
 
 function round(value, digits = 4) {
   return Number.isFinite(value) ? +value.toFixed(digits) : 0;
+}
+
+function writeJson(path, data) {
+  if (!path) return;
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+}
+
+function readControl(options) {
+  const path = options.controlIn;
+  if (!path || !existsSync(path)) return { command: 'run' };
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8'));
+    const command = String(parsed?.command || 'run').toLowerCase();
+    return { ...parsed, command };
+  } catch {
+    return { command: 'run' };
+  }
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function obeyEvolutionControl(options, runState = null) {
+  let control = readControl(options);
+  if (control.command === 'stop') throw new EvolutionStopSignal();
+  if (control.command !== 'pause') return control;
+
+  if (runState) {
+    runState.status = 'paused';
+    writeEvolutionStatus(options, runState);
+  }
+
+  while (control.command === 'pause') {
+    await sleep(600);
+    control = readControl(options);
+    if (control.command === 'stop') throw new EvolutionStopSignal();
+  }
+
+  if (runState) {
+    runState.status = 'running';
+    writeEvolutionStatus(options, runState);
+  }
+  return control;
 }
 
 function saturationScore(value, scale) {
@@ -330,6 +400,455 @@ function bandScore(value, low, high) {
   return 1;
 }
 
+function objectValueTotal(values) {
+  return Object.values(values || {}).reduce((sum, value) => sum + Number(value || 0), 0);
+}
+
+function objectValueRatio(values, key) {
+  const total = objectValueTotal(values);
+  return total > 0 ? Number(values?.[key] || 0) / total : 0;
+}
+
+function rgbToHue([r, g, b]) {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  if (delta <= 0) return 0;
+  if (max === r) return (((g - b) / delta) % 6 + 6) % 6 / 6;
+  if (max === g) return ((b - r) / delta + 2) / 6;
+  return ((r - g) / delta + 4) / 6;
+}
+
+function colorRichnessMetrics(flower) {
+  const hues = new Map();
+  const saturations = [];
+  const values = [];
+  const alphas = [];
+
+  for (const cell of flower.cells) {
+    const color = cell.getColor();
+    const metabolic = color.metabolic || [0, 0, 0];
+    const max = Math.max(...metabolic);
+    const min = Math.min(...metabolic);
+    const saturation = max <= 0 ? 0 : (max - min) / max;
+    inc(hues, Math.floor(rgbToHue(metabolic) * 12));
+    saturations.push(saturation);
+    values.push(max);
+    alphas.push(color.alpha || 0);
+  }
+
+  const hueEntropy = entropy(hues);
+  const saturationMean = mean(saturations);
+  const valueSpread = stdev(values);
+  const opacitySpread = stdev(alphas);
+  const colorRichness = clamp01(
+    hueEntropy * 0.44
+    + saturationMean * 0.24
+    + saturationScore(valueSpread, 0.12) * 0.18
+    + saturationScore(opacitySpread, 0.18) * 0.14,
+  );
+
+  return {
+    colorRichness: round(colorRichness),
+    hueEntropy: round(hueEntropy),
+    saturationMean: round(saturationMean),
+    valueSpread: round(valueSpread),
+    opacitySpread: round(opacitySpread),
+  };
+}
+
+function contextItemKey(item) {
+  const molecule = item?.molecule || item?.chemical?.serialize?.();
+  if (!molecule) return '';
+  return JSON.stringify({
+    nodes: molecule.nodes?.map((node) => node.element || node.symbol || node.type || node.atomicNumber || node) || [],
+    edges: molecule.edges || molecule.bonds || [],
+    notation: molecule.notation || '',
+  });
+}
+
+function contextMetrics(contextSource, flower) {
+  const items = Array.isArray(contextSource) ? contextSource : [];
+  const amountValues = items.map((item) => Math.max(0, Number(item.amount) || 0));
+  const keyCounts = new Map();
+  const atomCounts = [];
+
+  for (const item of items) {
+    inc(keyCounts, contextItemKey(item));
+    const molecule = item?.molecule || item?.chemical?.serialize?.();
+    atomCounts.push(Array.isArray(molecule?.nodes) ? molecule.nodes.length : 0);
+  }
+
+  const internalChemicalIds = new Set();
+  for (const cell of flower.cells) {
+    for (const [id, item] of cell.chemicalContext.entries()) {
+      if ((item?.amount || 0) > 0.01) internalChemicalIds.add(id);
+    }
+  }
+
+  const countScore = bandScore(items.length, 6, 18);
+  const uniquenessScore = items.length ? keyCounts.size / items.length : 0;
+  const amountBalance = clamp01(1 - stdev(amountValues) / Math.max(1, mean(amountValues)));
+  const sizeSpread = saturationScore(stdev(atomCounts), 1.6);
+  const internalDiversity = saturationScore(internalChemicalIds.size, 18);
+  const contextScore = clamp01(
+    countScore * 0.20
+    + uniquenessScore * 0.24
+    + amountBalance * 0.18
+    + sizeSpread * 0.14
+    + internalDiversity * 0.24,
+  );
+
+  return {
+    contextScore: round(contextScore),
+    sourceCount: items.length,
+    uniqueSourceMolecules: keyCounts.size,
+    amountBalance: round(amountBalance),
+    sourceSizeSpread: round(sizeSpread),
+    internalChemicalDiversity: round(internalDiversity),
+    internalChemicalCount: internalChemicalIds.size,
+  };
+}
+
+function connectednessMetrics(finalSnapshot) {
+  const architecture = finalSnapshot.architecture;
+  const rootReachRatio = finalSnapshot.reachable / Math.max(1, finalSnapshot.vertices);
+  const surfaceComponentGate = clamp01(1 - Math.max(0, architecture.surfaceComponentCount - 1) * 0.08);
+  const connectednessScore = clamp01(
+    rootReachRatio * 0.42
+    + architecture.connectedSurfaceGate * 0.32
+    + architecture.largestSurfaceRatio * 0.16
+    + surfaceComponentGate * 0.10,
+  );
+
+  return {
+    connectednessScore: round(connectednessScore),
+    rootReachRatio: round(rootReachRatio),
+    connectedSurfaceGate: architecture.connectedSurfaceGate,
+    largestSurfaceRatio: architecture.largestSurfaceRatio,
+    surfaceComponentGate: round(surfaceComponentGate),
+  };
+}
+
+function vertexCountMetrics(finalSnapshot, options) {
+  const vertices = Math.max(0, Number(finalSnapshot.vertices) || 0);
+  const capCells = Math.max(1, Number(options.capCells) || 1);
+  const target = Math.max(48, Math.min(capCells * 0.72, 520));
+  const minimumUsefulVertices = Math.max(36, Math.min(target * 0.52, capCells * 0.42));
+  const capPenalty = vertices >= capCells ? 0.82 : 1;
+  const vertexCountScore = clamp01(saturationScore(vertices, target * 0.48) * capPenalty);
+  const smallVertexPenalty = clamp01((minimumUsefulVertices - vertices) / minimumUsefulVertices);
+
+  return {
+    vertexCountScore: round(vertexCountScore),
+    smallVertexPenalty: round(smallVertexPenalty),
+    vertices,
+    targetVertices: round(target, 1),
+    minimumUsefulVertices: round(minimumUsefulVertices, 1),
+    capPenalty: round(capPenalty),
+  };
+}
+
+function tissueMetrics(finalSnapshot) {
+  const architecture = finalSnapshot.architecture;
+  const largestRatioScore = clamp01(architecture.largestSurfaceRatio / 0.55);
+  const componentCoherence = clamp01(1 - Math.max(0, architecture.surfaceComponentCount - 1) / 12);
+  const debrisCleanScore = clamp01(1 - architecture.debrisRatio);
+  const connectedSurfaceScore = architecture.connectedSurfaceGate;
+  const tissueAreaScore = saturationScore(architecture.largestSurfaceFaces, 90);
+  const closedBandScore = bandScore(finalSnapshot.closedRatio, 0.35, 0.85);
+  const overboundCleanScore = clamp01(1 - finalSnapshot.overboundRatio * 8);
+  const faceDensityScore = bandScore(architecture.faceDensity, 0.45, 1.6);
+  const rawTissueScore = clamp01(
+    connectedSurfaceScore * 0.28
+    + tissueAreaScore * 0.20
+    + largestRatioScore * 0.18
+    + componentCoherence * 0.16
+    + debrisCleanScore * 0.08
+    + closedBandScore * 0.05
+    + overboundCleanScore * 0.03
+    + faceDensityScore * 0.02,
+  );
+  const tissueGate = clamp01(
+    connectedSurfaceScore * 0.46
+    + componentCoherence * 0.24
+    + largestRatioScore * 0.20
+    + debrisCleanScore * 0.10,
+  );
+  const tissueScore = clamp01(rawTissueScore * (0.25 + tissueGate * 0.75));
+
+  return {
+    tissueScore: round(tissueScore),
+    tissueGate: round(tissueGate),
+    connectedSurfaceScore,
+    tissueAreaScore: round(tissueAreaScore),
+    largestRatioScore: round(largestRatioScore),
+    componentCoherence: round(componentCoherence),
+    debrisCleanScore: round(debrisCleanScore),
+    closedBandScore: round(closedBandScore),
+    overboundCleanScore: round(overboundCleanScore),
+    faceDensityScore: round(faceDensityScore),
+  };
+}
+
+function tissue2dMetrics(finalSnapshot, snapshots, tissue) {
+  const architecture = finalSnapshot.architecture;
+  const typeAreas = architecture.chunks.typeAreas || {};
+  const typeTotal = Math.max(1, objectValueTotal(typeAreas));
+  const sheetFaceRatio = clamp01(
+    ((typeAreas.sheet || 0) + (typeAreas.fold || 0) + (typeAreas.rim || 0)) / typeTotal,
+  );
+  const junctionPenalty = objectValueRatio(typeAreas, 'junction');
+  const stemPenalty = objectValueRatio(typeAreas, 'stem');
+  const faceGrowth = snapshots.length > 1
+    ? Math.max(...snapshots.map((snapshot) => snapshot.architecture.faceCount))
+      - Math.min(...snapshots.map((snapshot) => snapshot.architecture.faceCount))
+    : architecture.faceCount;
+  const largestFlatSurfaceFaces = architecture.largestFlatSurfaceFaces || 0;
+  const flatSurfaceFaceCount = architecture.flatSurfaceFaceCount || 0;
+  const largestFlatFaceGrowth = snapshots.length > 1
+    ? Math.max(...snapshots.map((snapshot) => snapshot.architecture.largestFlatSurfaceFaces || 0))
+      - Math.min(...snapshots.map((snapshot) => snapshot.architecture.largestFlatSurfaceFaces || 0))
+    : largestFlatSurfaceFaces;
+
+  const surfaceAreaScore = saturationScore(largestFlatSurfaceFaces, 260);
+  const totalSurfaceScore = saturationScore(flatSurfaceFaceCount, 360);
+  const sheetExpansionScore = saturationScore(largestFlatFaceGrowth, 140);
+  const faceGrowthScore = saturationScore(faceGrowth, 180);
+  const manifoldBandScore = clamp01(
+    bandScore(finalSnapshot.closedRatio, 0.28, 0.82) * 0.44
+    + bandScore(finalSnapshot.openRatio, 0.18, 0.70) * 0.24
+    + tissue.overboundCleanScore * 0.32,
+  );
+  const boundaryInteriorScore = clamp01(
+    bandScore(architecture.largestFlatOpenToInteriorRatio || 0, 0.06, 1.20) * 0.62
+    + (1 - (architecture.largestFlatOverboundEdgeRatio || 0)) * 0.38,
+  );
+  const sheetQualityScore = clamp01(
+    sheetFaceRatio * 0.52
+    + architecture.chunks.chunkDiversityScore * 0.20
+    + (1 - junctionPenalty) * 0.18
+    + (1 - stemPenalty) * 0.10,
+  );
+  const coherenceScore = clamp01(
+    architecture.connectedSurfaceGate * 0.34
+    + architecture.largestSurfaceRatio * 0.28
+    + tissue.componentCoherence * 0.22
+    + tissue.debrisCleanScore * 0.16,
+  );
+  const densityScore = bandScore(architecture.faceDensity, 0.55, 1.85);
+  const rootCoverageScore = clamp01(finalSnapshot.reachable / Math.max(1, finalSnapshot.vertices));
+  const tissue2dScore = largestFlatSurfaceFaces;
+  const tissue2dGate = clamp01(
+    coherenceScore * 0.33
+    + manifoldBandScore * 0.23
+    + boundaryInteriorScore * 0.18
+    + surfaceAreaScore * 0.16
+    + rootCoverageScore * 0.10,
+  );
+
+  return {
+    tissue2dScore: round(tissue2dScore),
+    tissue2dGate: round(tissue2dGate),
+    surfaceAreaScore: round(surfaceAreaScore),
+    totalSurfaceScore: round(totalSurfaceScore),
+    coherenceScore: round(coherenceScore),
+    sheetQualityScore: round(sheetQualityScore),
+    manifoldBandScore: round(manifoldBandScore),
+    boundaryInteriorScore: round(boundaryInteriorScore),
+    sheetExpansionScore: round(sheetExpansionScore),
+    faceGrowthScore: round(faceGrowthScore),
+    densityScore: round(densityScore),
+    rootCoverageScore: round(rootCoverageScore),
+    sheetFaceRatio: round(sheetFaceRatio),
+    junctionPenalty: round(junctionPenalty),
+    stemPenalty: round(stemPenalty),
+    faceCount: architecture.faceCount,
+    largestSurfaceFaces: architecture.largestSurfaceFaces,
+    flatSurfaceFaceCount,
+    largestFlatSurfaceFaces,
+    largestFlatOpenEdges: architecture.largestFlatOpenEdges || 0,
+    largestFlatInteriorEdges: architecture.largestFlatInteriorEdges || 0,
+    largestFlatOverboundEdges: architecture.largestFlatOverboundEdges || 0,
+    largestFlatOpenToInteriorRatio: architecture.largestFlatOpenToInteriorRatio || 0,
+    largestFlatBoundaryRatio: architecture.largestFlatBoundaryRatio || 0,
+    largestFlatOverboundEdgeRatio: architecture.largestFlatOverboundEdgeRatio || 0,
+    largestFlatFaceGrowth,
+  };
+}
+
+function beautyCriteriaMetrics(finalSnapshot, snapshots, tissue, vertexCount, attachment, color, context) {
+  const architecture = finalSnapshot.architecture;
+  const branching = architecture.branching;
+  const typeAreas = architecture.chunks.typeAreas || {};
+  const typeTotal = Math.max(1, objectValueTotal(typeAreas));
+  const rimRatio = objectValueRatio(typeAreas, 'rim');
+  const sheetRatio = objectValueRatio(typeAreas, 'sheet');
+  const foldRatio = objectValueRatio(typeAreas, 'fold');
+  const junctionRatio = objectValueRatio(typeAreas, 'junction');
+  const tissuePatchRatio = clamp01(((typeAreas.sheet || 0) + (typeAreas.fold || 0) + (typeAreas.rim || 0)) / typeTotal);
+  const rootReachRatio = finalSnapshot.reachable / Math.max(1, finalSnapshot.vertices);
+  const componentCoherence = tissue.componentCoherence;
+  const closedBandScore = tissue.closedBandScore;
+  const overboundCleanScore = tissue.overboundCleanScore;
+  const densityBand = bandScore(architecture.faceDensity, 0.52, 1.55);
+  const shellLayerScore = bandScore(finalSnapshot.shellCount, 4, 16);
+  const significantLayerScore = saturationScore(finalSnapshot.shellCount, 6);
+  const controlledBranching = clamp01(
+    1
+    - branching.earlyBranchingPenalty * 0.65
+    - branching.bigBranchPenalty * 0.35,
+  );
+  const surfaceGrowth = snapshots.length > 1
+    ? saturationScore(
+      Math.max(...snapshots.map((snapshot) => snapshot.architecture.faceCount))
+      - Math.min(...snapshots.map((snapshot) => snapshot.architecture.faceCount)),
+      90,
+    )
+    : saturationScore(architecture.faceCount, 90);
+
+  const criteria = {
+    singleConnectedBody: clamp01(
+      rootReachRatio * 0.60
+      + architecture.largestSurfaceRatio * 0.24
+      + (1 - architecture.debrisRatio) * 0.16,
+    ),
+    radialBalance: clamp01(
+      finalSnapshot.shellEntropy * 0.36
+      + shellLayerScore * 0.24
+      + controlledBranching * 0.25
+      + bandScore(branching.rootFanout || 1, 1, 4) * 0.15,
+    ),
+    layeredWhorls: clamp01(
+      finalSnapshot.shellEntropy * 0.34
+      + significantLayerScore * 0.24
+      + closedBandScore * 0.20
+      + architecture.chunks.chunkDiversityScore * 0.22,
+    ),
+    controlledBranching,
+    branchHierarchy: branching.branchHierarchyScore,
+    smoothCurvature: clamp01(
+      overboundCleanScore * 0.34
+      + closedBandScore * 0.24
+      + bandScore(finalSnapshot.avgOpen, 0.35, 4.2) * 0.18
+      + densityBand * 0.14
+      + (1 - junctionRatio) * 0.10,
+    ),
+    surfaceContinuity: clamp01(
+      architecture.connectedSurfaceGate * 0.46
+      + architecture.largestSurfaceRatio * 0.30
+      + componentCoherence * 0.24,
+    ),
+    lowSelfIntersection: clamp01(
+      overboundCleanScore * 0.56
+      + (1 - junctionRatio) * 0.30
+      + clamp01(1 - finalSnapshot.overboundRatio * 12) * 0.14,
+    ),
+    goodVertexDensity: clamp01(vertexCount.vertexCountScore * (1 - vertexCount.smallVertexPenalty)),
+    compactCoreOpenPerimeter: clamp01(
+      branching.trunkScore * 0.32
+      + saturationScore(finalSnapshot.maxDistance, 8) * 0.24
+      + rimRatio * 0.18
+      + densityBand * 0.16
+      + surfaceGrowth * 0.10,
+    ),
+    alternatingGrowthDirections: clamp01(
+      finalSnapshot.signatureEntropy * 0.34
+      + finalSnapshot.shellEntropy * 0.22
+      + architecture.chunks.chunkDiversityScore * 0.28
+      + controlledBranching * 0.16,
+    ),
+    petalLikeAspectRatio: clamp01(
+      tissuePatchRatio * 0.30
+      + sheetRatio * 0.20
+      + foldRatio * 0.18
+      + densityBand * 0.17
+      + bandScore(architecture.dominantChunkRatio || architecture.chunks.dominantChunkRatio, 0.18, 0.68) * 0.15,
+    ),
+    tipFormation: clamp01(
+      branching.terminalTipScore * 0.52
+      + rimRatio * 0.28
+      + saturationScore(finalSnapshot.maxDistance, 8) * 0.20,
+    ),
+    attachmentCoherence: attachment.topologyAttachment,
+    symmetryWithVariation: clamp01(
+      bandScore(finalSnapshot.signatureEntropy, 0.42, 0.88) * 0.30
+      + bandScore(finalSnapshot.shellEntropy, 0.40, 0.92) * 0.24
+      + controlledBranching * 0.22
+      + architecture.chunks.chunkDiversityScore * 0.24,
+    ),
+    branchToSurfaceRatio: clamp01(
+      densityBand * 0.44
+      + tissue.tissueAreaScore * 0.28
+      + branching.trunkScore * 0.18
+      + (1 - branching.bigBranchPenalty) * 0.10,
+    ),
+    surfaceComponentCount: componentCoherence,
+    silhouetteRichness: clamp01(
+      architecture.chunks.chunkDiversityScore * 0.34
+      + architecture.chunks.typeEntropy * 0.24
+      + rimRatio * 0.22
+      + shellLayerScore * 0.20,
+    ),
+    colorRegionCoherence: clamp01(
+      attachment.sameRoleCoherence * 0.42
+      + bandScore(color.hueEntropy, 0.22, 0.88) * 0.22
+      + color.saturationMean * 0.18
+      + context.internalChemicalDiversity * 0.18,
+    ),
+    growthGradient: clamp01(
+      saturationScore(attachment.shellSpread, 0.18) * 0.34
+      + finalSnapshot.shellEntropy * 0.24
+      + surfaceGrowth * 0.22
+      + context.internalChemicalDiversity * 0.20,
+    ),
+  };
+
+  const weights = {
+    singleConnectedBody: 1.20,
+    surfaceContinuity: 1.15,
+    lowSelfIntersection: 1.10,
+    controlledBranching: 1.05,
+    branchHierarchy: 0.95,
+    layeredWhorls: 0.92,
+    radialBalance: 0.90,
+    goodVertexDensity: 0.90,
+    attachmentCoherence: 0.88,
+    surfaceComponentCount: 0.88,
+    compactCoreOpenPerimeter: 0.84,
+    branchToSurfaceRatio: 0.82,
+    tipFormation: 0.76,
+    petalLikeAspectRatio: 0.74,
+    smoothCurvature: 0.72,
+    alternatingGrowthDirections: 0.68,
+    symmetryWithVariation: 0.66,
+    silhouetteRichness: 0.62,
+    growthGradient: 0.55,
+    colorRegionCoherence: 0.50,
+  };
+  const weightedTotal = Object.entries(weights)
+    .reduce((sum, [key, weight]) => sum + (criteria[key] || 0) * weight, 0);
+  const weightTotal = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
+  const beautyCriteriaScore = clamp01(weightedTotal / Math.max(1, weightTotal));
+
+  return {
+    beautyCriteriaScore: round(beautyCriteriaScore),
+    criteria: Object.fromEntries(
+      Object.entries(criteria).map(([key, value]) => [key, round(value)]),
+    ),
+    proxies: {
+      rimRatio: round(rimRatio),
+      sheetRatio: round(sheetRatio),
+      foldRatio: round(foldRatio),
+      junctionRatio: round(junctionRatio),
+      tissuePatchRatio: round(tissuePatchRatio),
+      surfaceGrowth: round(surfaceGrowth),
+      densityBand: round(densityBand),
+      shellLayerScore: round(shellLayerScore),
+    },
+  };
+}
+
 function connectedComponents(ids, adjacency, canTraverse = () => true) {
   const idSet = new Set(ids);
   const visited = new Set();
@@ -428,6 +947,72 @@ function surfaceComponents(faces, adjacency) {
   };
 }
 
+function faceComponentEdgeIncidence(surface, faceIds) {
+  const facesById = new Map(surface.faces.map((face) => [face.id, face]));
+  const pairCounts = new Map();
+  for (const faceId of faceIds) {
+    const face = facesById.get(faceId);
+    if (!face) continue;
+    for (const key of face.pairs) inc(pairCounts, key);
+  }
+
+  let open = 0;
+  let interior = 0;
+  let overbound = 0;
+  for (const count of pairCounts.values()) {
+    if (count === 1) open++;
+    else if (count === 2) interior++;
+    else if (count > 2) overbound++;
+  }
+
+  const manifoldEdges = open + interior;
+  return {
+    open,
+    interior,
+    overbound,
+    openToInteriorRatio: round(open / Math.max(1, interior)),
+    boundaryRatio: round(open / Math.max(1, manifoldEdges)),
+    overboundEdgeRatio: round(overbound / Math.max(1, pairCounts.size)),
+  };
+}
+
+function flatSurfaceMetrics(surface) {
+  const flatTypes = new Set(['sheet', 'fold', 'rim', 'edge']);
+  const flatFaces = surface.faces.filter((face) => flatTypes.has(face.type));
+  if (flatFaces.length === 0) {
+    return {
+      flatSurfaceFaceCount: 0,
+      largestFlatSurfaceFaces: 0,
+      flatSurfaceComponentCount: 0,
+      largestFlatSurfaceRatio: 0,
+      largestFlatOpenEdges: 0,
+      largestFlatInteriorEdges: 0,
+      largestFlatOverboundEdges: 0,
+      largestFlatOpenToInteriorRatio: 0,
+      largestFlatBoundaryRatio: 0,
+      largestFlatOverboundEdgeRatio: 0,
+    };
+  }
+
+  const components = connectedComponents(flatFaces.map((face) => face.id), surface.adjacency);
+  const sortedComponents = components.sort((a, b) => b.length - a.length);
+  const sizes = sortedComponents.map((component) => component.length);
+  const largest = sizes[0] || 0;
+  const largestEdgeIncidence = faceComponentEdgeIncidence(surface, sortedComponents[0] || []);
+  return {
+    flatSurfaceFaceCount: flatFaces.length,
+    largestFlatSurfaceFaces: largest,
+    flatSurfaceComponentCount: sizes.length,
+    largestFlatSurfaceRatio: round(largest / Math.max(1, flatFaces.length)),
+    largestFlatOpenEdges: largestEdgeIncidence.open,
+    largestFlatInteriorEdges: largestEdgeIncidence.interior,
+    largestFlatOverboundEdges: largestEdgeIncidence.overbound,
+    largestFlatOpenToInteriorRatio: largestEdgeIncidence.openToInteriorRatio,
+    largestFlatBoundaryRatio: largestEdgeIncidence.boundaryRatio,
+    largestFlatOverboundEdgeRatio: largestEdgeIncidence.overboundEdgeRatio,
+  };
+}
+
 function chunkMetrics(surface) {
   const faceCount = surface.faces.length;
   if (faceCount === 0) {
@@ -490,29 +1075,76 @@ function branchingMetrics(graph, distances) {
   const adjacency = buildAdjacency(graph);
   const vertices = graph.getAllVertices();
   const outwardCounts = new Map();
+  const childrenByVertex = new Map();
   let rootFanout = 0;
   let earlyVertices = 0;
   let earlyBranchVertices = 0;
   let earlyChildrenTotal = 0;
   let earlyMaxChildren = 0;
+  let terminalVertices = 0;
+  const siblingHierarchyScores = [];
 
   for (const vertex of vertices) {
     const distance = distances.get(vertex);
     if (!Number.isFinite(distance) || distance < 0) continue;
     const outward = [...(adjacency.get(vertex) || [])]
-      .filter((neighbor) => distances.get(neighbor) === distance + 1)
-      .length;
-    outwardCounts.set(vertex, outward);
+      .filter((neighbor) => distances.get(neighbor) === distance + 1);
+    childrenByVertex.set(vertex, outward);
+    outwardCounts.set(vertex, outward.length);
+    if (outward.length === 0) terminalVertices++;
 
-    if (distance === 0) rootFanout = outward;
+    if (distance === 0) rootFanout = outward.length;
     if (distance <= 3) {
       earlyVertices++;
-      earlyChildrenTotal += outward;
-      earlyMaxChildren = Math.max(earlyMaxChildren, outward);
-      if (outward > 1) earlyBranchVertices++;
+      earlyChildrenTotal += outward.length;
+      earlyMaxChildren = Math.max(earlyMaxChildren, outward.length);
+      if (outward.length > 1) earlyBranchVertices++;
     }
   }
 
+  const subtreeMemo = new Map();
+  const subtreeSize = (vertex) => {
+    if (subtreeMemo.has(vertex)) return subtreeMemo.get(vertex);
+    let size = 1;
+    for (const child of childrenByVertex.get(vertex) || []) {
+      size += subtreeSize(child);
+    }
+    subtreeMemo.set(vertex, size);
+    return size;
+  };
+
+  const reachableCount = [...distances.values()].filter((distance) => distance >= 0).length;
+  const bigBranchThreshold = Math.max(24, Math.ceil(reachableCount * 0.12));
+  const bigBranchRoots = [];
+  let competingBigBranchCount = 0;
+
+  for (const vertex of vertices) {
+    const distance = distances.get(vertex);
+    if (!Number.isFinite(distance) || distance < 0 || distance > 3) continue;
+    const bigChildren = (childrenByVertex.get(vertex) || [])
+      .map((child) => ({ vertex: child, size: subtreeSize(child) }))
+      .filter((branch) => branch.size >= bigBranchThreshold)
+      .sort((a, b) => b.size - a.size);
+    const childSizes = (childrenByVertex.get(vertex) || [])
+      .map((child) => subtreeSize(child))
+      .sort((a, b) => b - a);
+    if (childSizes.length >= 2) {
+      const largest = Math.max(1, childSizes[0]);
+      const second = childSizes[1];
+      const dominance = clamp01((largest - second) / largest);
+      const fanoutGate = clamp01(1 - Math.max(0, childSizes.length - 3) / 5);
+      siblingHierarchyScores.push(clamp01(0.35 + dominance * 0.50 + fanoutGate * 0.15));
+    }
+    if (bigChildren.length <= 1) continue;
+    competingBigBranchCount += bigChildren.length - 1;
+    bigBranchRoots.push({
+      vertex,
+      distance,
+      branches: bigChildren.slice(0, 6),
+    });
+  }
+
+  const bigBranchPenalty = clamp01(competingBigBranchCount / 2.5);
   const earlyBranchRatio = earlyVertices ? earlyBranchVertices / earlyVertices : 0;
   const earlyAvgChildren = earlyVertices ? earlyChildrenTotal / earlyVertices : 0;
   const rootFanoutPenalty = clamp01(Math.max(0, rootFanout - 1) / 5);
@@ -520,21 +1152,33 @@ function branchingMetrics(graph, distances) {
   const earlyAvgChildrenPenalty = clamp01(Math.max(0, earlyAvgChildren - 1.15) / 2);
   const earlyMaxChildrenPenalty = clamp01(Math.max(0, earlyMaxChildren - 3) / 6);
   const earlyBranchingPenalty = clamp01(
-    rootFanoutPenalty * 0.35
-    + earlyBranchRatioPenalty * 0.30
-    + earlyAvgChildrenPenalty * 0.20
-    + earlyMaxChildrenPenalty * 0.15,
+    rootFanoutPenalty * 0.42
+    + earlyBranchRatioPenalty * 0.31
+    + earlyAvgChildrenPenalty * 0.17
+    + earlyMaxChildrenPenalty * 0.10,
   );
   const rootedDepth = Math.max(0, ...[...distances.values()].filter((distance) => distance >= 0));
   const trunkScore = clamp01((1 - earlyBranchingPenalty) * saturationScore(rootedDepth, 7));
+  const terminalRatio = vertices.length ? terminalVertices / vertices.length : 0;
+  const terminalTipScore = clamp01(bandScore(terminalRatio, 0.05, 0.32) * saturationScore(rootedDepth, 6));
+  const branchHierarchyScore = siblingHierarchyScores.length
+    ? clamp01(mean(siblingHierarchyScores) * (1 - bigBranchPenalty * 0.45))
+    : clamp01(0.58 + trunkScore * 0.42);
 
   return {
     earlyBranchingPenalty: round(earlyBranchingPenalty),
     trunkScore: round(trunkScore),
+    terminalRatio: round(terminalRatio),
+    terminalTipScore: round(terminalTipScore),
+    branchHierarchyScore: round(branchHierarchyScore),
     rootFanout,
     earlyBranchRatio: round(earlyBranchRatio),
     earlyAvgChildren: round(earlyAvgChildren),
     earlyMaxChildren,
+    bigBranchThreshold,
+    competingBigBranchCount,
+    bigBranchPenalty: round(bigBranchPenalty),
+    bigBranchRoots: bigBranchRoots.slice(0, 8),
   };
 }
 
@@ -542,6 +1186,7 @@ function surfaceArchitectureMetrics(graph, snapshot) {
   const surface = buildDualSurface(graph, snapshot.distances);
   const faceCount = surface.faces.length;
   const components = surfaceComponents(surface.faces, surface.adjacency);
+  const flatSurface = flatSurfaceMetrics(surface);
   const chunks = chunkMetrics(surface);
   const branching = branchingMetrics(graph, snapshot.distances);
 
@@ -552,6 +1197,10 @@ function surfaceArchitectureMetrics(graph, snapshot) {
       faceCount: 0,
       largestSurfaceFaces: 0,
       largestSurfaceRatio: 0,
+      flatSurfaceFaceCount: 0,
+      largestFlatSurfaceFaces: 0,
+      flatSurfaceComponentCount: 0,
+      largestFlatSurfaceRatio: 0,
       surfaceComponentCount: 0,
       debrisRatio: 1,
       faceDensity: 0,
@@ -580,6 +1229,7 @@ function surfaceArchitectureMetrics(graph, snapshot) {
     faceCount,
     largestSurfaceFaces: components.largest,
     largestSurfaceRatio: round(largestSurfaceRatio),
+    ...flatSurface,
     surfaceComponentCount: components.sizes.length,
     debrisRatio: round(debrisRatio),
     faceDensity: round(faceDensity),
@@ -599,7 +1249,8 @@ function scoreTopology(finalSnapshot, snapshots, capped) {
   const overboundGate = clamp01(1 - finalSnapshot.overboundRatio * 5);
   const capGate = capped ? 0.78 : 1;
   const debrisGate = clamp01(1 - architecture.debrisRatio * 0.60);
-  const earlyBranchGate = clamp01(1 - architecture.branching.earlyBranchingPenalty * 0.75);
+  const earlyBranchGate = clamp01(1 - architecture.branching.earlyBranchingPenalty * 0.92);
+  const bigBranchPenalty = architecture.branching.bigBranchPenalty || 0;
   const rootConnectivityGate = clamp01(finalSnapshot.reachable / Math.max(1, finalSnapshot.vertices));
   const rankScore = clamp01(
     architecture.connectedSurfaceGate * 0.55
@@ -621,6 +1272,8 @@ function scoreTopology(finalSnapshot, snapshots, capped) {
       debrisGate: round(debrisGate),
       overboundGate: round(overboundGate),
       capGate: round(capGate),
+      bigBranchPenalty: round(bigBranchPenalty),
+      competingBigBranchCount: architecture.branching.competingBigBranchCount || 0,
       rankScore: round(rankScore),
     },
     architecture,
@@ -647,18 +1300,90 @@ function summarizeGenotype(genotype) {
   };
 }
 
-async function evaluateGenotype(genotype, options, id) {
+function serializeContextChemical(chemical, amount) {
+  return {
+    molecule: chemical.serialize(),
+    amount,
+  };
+}
+
+function cloneContextSource(contextSource) {
+  return (Array.isArray(contextSource) ? contextSource : [])
+    .map((item) => ({
+      molecule: JSON.parse(JSON.stringify(item.molecule)),
+      amount: Math.max(1, Number(item.amount) || 1),
+    }))
+    .filter((item) => item.molecule);
+}
+
+function instantiateContextSource(contextSource) {
+  return cloneContextSource(contextSource).map((item) => ({
+    chemical: Chemical.fromSerialized(item.molecule),
+    amount: item.amount,
+  }));
+}
+
+function generateContextSource(options) {
+  const minCount = Math.max(1, Math.round(options.contextMinCount));
+  const maxCount = Math.max(minCount, Math.round(options.contextMaxCount));
+  const count = minCount + Math.floor(Math.random() * (maxCount - minCount + 1));
+  return Array.from({ length: count }, (_, index) => {
+    const chemical = new Chemical(`evo_env_${index}`);
+    chemical.generateRandom(2 + Math.floor(Math.random() * 8));
+    const amount = options.defaultContextAmount || 2000;
+    return serializeContextChemical(chemical, amount * (0.72 + Math.random() * 0.56));
+  });
+}
+
+function randomContextItem(index, options) {
+  const chemical = new Chemical(`evo_mut_${index}_${Math.floor(Math.random() * 1e9)}`);
+  chemical.generateRandom(2 + Math.floor(Math.random() * 8));
+  return serializeContextChemical(chemical, (options.defaultContextAmount || 2000) * (0.65 + Math.random() * 0.75));
+}
+
+function mutateContextSource(parentSource, options) {
+  const mutationRate = clamp01(Number(options.contextMutationRate));
+  const amountJitter = clamp01(Number(options.contextAmountJitter));
+  const minCount = Math.max(1, Math.round(options.contextMinCount));
+  const maxCount = Math.max(minCount, Math.round(options.contextMaxCount));
+  let next = cloneContextSource(parentSource);
+  if (!next.length) next = generateContextSource(options);
+
+  next = next
+    .map((item) => {
+      if (Math.random() < mutationRate * 0.22 && next.length > minCount) return null;
+      if (Math.random() < mutationRate * 0.35) return randomContextItem(next.length, options);
+      const jitter = 1 + (Math.random() * 2 - 1) * amountJitter;
+      return {
+        molecule: item.molecule,
+        amount: Math.max(1, item.amount * jitter),
+      };
+    })
+    .filter(Boolean);
+
+  if (Math.random() < mutationRate || next.length < minCount) {
+    next.push(randomContextItem(next.length, options));
+  }
+  while (next.length < minCount) next.push(randomContextItem(next.length, options));
+  while (next.length > maxCount) next.splice(Math.floor(Math.random() * next.length), 1);
+  return next;
+}
+
+async function evaluateGenotype(genotype, options, id, contextSource = null, runState = null) {
   ChemicalRegistry.clear();
+  const evaluationContextSource = cloneContextSource(contextSource?.length ? contextSource : generateContextSource(options));
   const flower = new Flower(genotype, {
     contextMode: 'autoinject',
     contextFluxRate: 0.08,
     defaultContextAmount: 2000,
     defaultContextCount: 12,
+    contextSource: instantiateContextSource(evaluationContextSource),
   });
   const snapshots = [];
   let capped = false;
 
   for (let step = 1; step <= options.steps; step++) {
+    await obeyEvolutionControl(options, runState);
     await flower.grow();
     if (step % options.snapshotEvery === 0 || step === options.steps) {
       snapshots.push(collectTopologySnapshot(flower));
@@ -673,15 +1398,65 @@ async function evaluateGenotype(genotype, options, id) {
   const finalSnapshot = snapshots[snapshots.length - 1];
   const topology = scoreTopology(finalSnapshot, snapshots, capped);
   const attachment = cellAttachmentMetrics(flower, finalSnapshot);
-  const score = clamp01(topology.topologyScore * (0.94 + attachment.topologyAttachment * 0.06));
+  const connectedness = connectednessMetrics(finalSnapshot);
+  const vertexCount = vertexCountMetrics(finalSnapshot, options);
+  const tissue = tissueMetrics(finalSnapshot);
+  const tissue2d = tissue2dMetrics(finalSnapshot, snapshots, tissue);
+  const color = colorRichnessMetrics(flower);
+  const context = contextMetrics(evaluationContextSource, flower);
+  const beautyCriteria = beautyCriteriaMetrics(finalSnapshot, snapshots, tissue, vertexCount, attachment, color, context);
+  const bigBranchPenalty = topology.parts.bigBranchPenalty || 0;
+  const positiveScore = tissue2d.tissue2dScore;
+  const sizeGate = clamp01((1 - vertexCount.smallVertexPenalty) ** 1.15);
+  const branchGate = clamp01(1 - bigBranchPenalty * 0.45);
+  const earlyBranchGate = clamp01(0.45 + topology.parts.earlyBranchGate * 0.55);
+  const surfaceGate = clamp01(0.08 + tissue2d.tissue2dGate * 0.92);
+  const sheetGate = clamp01(1 - tissue2d.junctionPenalty * 0.45 - tissue2d.stemPenalty * 0.25);
+  const boundaryGate = tissue2d.boundaryInteriorScore;
+  const debrisGate = clamp01(1 - finalSnapshot.architecture.debrisRatio * 0.70);
+  const overboundGate = clamp01(1 - finalSnapshot.overboundRatio * 4.5);
+  const capGate = capped ? 0.74 : 1;
+  const degeneracyPenalty = clamp01(
+    (1 - surfaceGate) * 0.18
+    + (1 - sheetGate) * 0.14
+    + (1 - boundaryGate) * 0.14
+    + (1 - debrisGate) * 0.13
+    + (1 - overboundGate) * 0.13
+    + (1 - capGate) * 0.10
+    + (1 - sizeGate) * 0.12
+    + (1 - branchGate) * 0.08
+    + (1 - earlyBranchGate) * 0.06,
+  );
+  const score = Math.max(0, positiveScore - degeneracyPenalty);
 
   return {
     id,
     genotype,
     genotypeHex: genotype.toHexString(),
+    contextSource: cloneContextSource(evaluationContextSource),
     score: round(score),
     topologyScore: topology.topologyScore,
+    beautyCriteriaScore: beautyCriteria.beautyCriteriaScore,
+    tissue2dScore: tissue2d.tissue2dScore,
+    tissue2dGate: tissue2d.tissue2dGate,
+    tissueScore: tissue.tissueScore,
+    tissueGate: tissue.tissueGate,
+    connectednessScore: connectedness.connectednessScore,
+    vertexCountScore: vertexCount.vertexCountScore,
+    sizeGate: round(sizeGate),
+    degeneracyPenalty: round(degeneracyPenalty),
+    surfaceGate: round(surfaceGate),
+    sheetGate: round(sheetGate),
+    boundaryGate: round(boundaryGate),
+    debrisGate: round(debrisGate),
+    overboundGate: round(overboundGate),
+    capGate: round(capGate),
+    branchGate: round(branchGate),
+    earlyBranchScoreGate: round(earlyBranchGate),
+    bigBranchPenalty,
     attachmentScore: attachment.topologyAttachment,
+    colorRichnessScore: color.colorRichness,
+    contextScore: context.contextScore,
     capped,
     age: flower.age,
     cells: flower.cells.length,
@@ -704,6 +1479,13 @@ async function evaluateGenotype(genotype, options, id) {
       architecture: finalSnapshot.architecture,
     },
     topologyParts: topology.parts,
+    tissue2d,
+    tissue,
+    beautyCriteria,
+    connectedness,
+    vertexCount,
+    color,
+    context,
     cellAttachment: attachment,
     trajectory: snapshots.map((snapshot) => ({
       age: snapshot.age,
@@ -714,6 +1496,8 @@ async function evaluateGenotype(genotype, options, id) {
       signatureEntropy: round(snapshot.signatureEntropy),
       shellCount: snapshot.shellCount,
       faceCount: snapshot.architecture.faceCount,
+      flatSurfaceFaceCount: snapshot.architecture.flatSurfaceFaceCount,
+      largestFlatSurfaceFaces: snapshot.architecture.largestFlatSurfaceFaces,
       largestSurfaceRatio: snapshot.architecture.largestSurfaceRatio,
       chunkDiversityScore: snapshot.architecture.chunks.chunkDiversityScore,
       earlyBranchingPenalty: snapshot.architecture.branching.earlyBranchingPenalty,
@@ -745,7 +1529,7 @@ function normalizeMutationOptions(options) {
   };
 }
 
-function mutateChampion(parent, options) {
+function mutateChampion(parent, parentContextSource, options) {
   const mutation = normalizeMutationOptions(options);
   const genomeLength = parent.getLinearLength();
   const geneRate = mutation.geneRateMin + Math.random() * (mutation.geneRateMax - mutation.geneRateMin);
@@ -760,7 +1544,9 @@ function mutateChampion(parent, options) {
   });
   return {
     genotype,
+    contextSource: mutateContextSource(parentContextSource, options),
     mutation: {
+      lane: options.mutationLane || 'broad',
       geneRate: round(geneRate),
       opcodeRate: round(opcodeRate),
       spanRatio: round(spanRatio),
@@ -771,35 +1557,43 @@ function mutateChampion(parent, options) {
   };
 }
 
-function topologyDiversityKey(entry) {
-  const topology = entry.topology;
-  const architecture = topology.architecture;
-  return [
-    `f${Math.floor(Math.min(1200, architecture.faceCount) / 100)}`,
-    `l${Math.floor(architecture.largestSurfaceRatio * 6)}`,
-    `t${architecture.chunks.significantTypeCount}`,
-    `b${Math.floor(architecture.branching.earlyBranchingPenalty * 5)}`,
-    `d${Math.min(16, topology.maxDistance)}`,
-  ].join('/');
+function mutationLaneOptions(options, index, childCount) {
+  const ratio = index / Math.max(1, childCount);
+  if (ratio < 0.70) {
+    return {
+      ...options,
+      mutationGeneRateMin: 0.003,
+      mutationGeneRateMax: 0.055,
+      mutationOpcodeRateMin: 0.001,
+      mutationOpcodeRateMax: 0.022,
+      mutationSpanMin: 0.008,
+      mutationSpanMax: 0.080,
+      contextMutationRate: Math.min(options.contextMutationRate, 0.05),
+      contextAmountJitter: Math.min(options.contextAmountJitter, 0.12),
+      mutationLane: 'local',
+    };
+  }
+  if (ratio < 0.92) {
+    return {
+      ...options,
+      mutationGeneRateMin: 0.025,
+      mutationGeneRateMax: 0.18,
+      mutationOpcodeRateMin: 0.006,
+      mutationOpcodeRateMax: 0.075,
+      mutationSpanMin: 0.035,
+      mutationSpanMax: 0.20,
+      contextMutationRate: Math.min(options.contextMutationRate, 0.16),
+      contextAmountJitter: Math.min(options.contextAmountJitter, 0.30),
+      mutationLane: 'medium',
+    };
+  }
+  return { ...options, mutationLane: 'broad' };
 }
 
 function selectUniqueWinners(evaluated, options) {
   const sorted = [...evaluated].sort((a, b) => b.score - a.score);
   const selected = [];
   const seenGenotypes = new Set();
-  const topologyClassCounts = new Map();
-  const maxPerClass = Math.max(1, Math.round(options.maxPerTopologyClass));
-
-  for (const entry of sorted) {
-    if (seenGenotypes.has(entry.genotypeHex)) continue;
-    const key = topologyDiversityKey(entry);
-    if ((topologyClassCounts.get(key) || 0) >= maxPerClass) continue;
-
-    selected.push(entry);
-    seenGenotypes.add(entry.genotypeHex);
-    inc(topologyClassCounts, key);
-    if (selected.length >= options.winners) return selected;
-  }
 
   for (const entry of sorted) {
     if (seenGenotypes.has(entry.genotypeHex)) continue;
@@ -816,9 +1610,30 @@ function toExample(entry, index, options) {
     id: `topology-${options.seed}-${index + 1}`,
     name: `Topology ${index + 1}`,
     genotypeHex: entry.genotypeHex,
+    contextSource: entry.contextSource,
     score: entry.score,
     topologyScore: entry.topologyScore,
+    beautyCriteriaScore: entry.beautyCriteriaScore,
+    tissue2dScore: entry.tissue2dScore,
+    tissue2dGate: entry.tissue2dGate,
+    tissueScore: entry.tissueScore,
+    tissueGate: entry.tissueGate,
+    connectednessScore: entry.connectednessScore,
+    vertexCountScore: entry.vertexCountScore,
+    sizeGate: entry.sizeGate,
+    degeneracyPenalty: entry.degeneracyPenalty,
+    surfaceGate: entry.surfaceGate,
+    sheetGate: entry.sheetGate,
+    boundaryGate: entry.boundaryGate,
+    debrisGate: entry.debrisGate,
+    overboundGate: entry.overboundGate,
+    capGate: entry.capGate,
+    branchGate: entry.branchGate,
+    earlyBranchScoreGate: entry.earlyBranchScoreGate,
+    bigBranchPenalty: entry.bigBranchPenalty,
     attachmentScore: entry.attachmentScore,
+    colorRichnessScore: entry.colorRichnessScore,
+    contextScore: entry.contextScore,
     mutation: entry.mutation,
     cells: entry.cells,
     age: entry.age,
@@ -829,41 +1644,295 @@ function toExample(entry, index, options) {
     metrics: {
       topology: entry.topology,
       topologyParts: entry.topologyParts,
+      tissue2d: entry.tissue2d,
+      beautyCriteria: entry.beautyCriteria,
+      tissue: entry.tissue,
+      connectedness: entry.connectedness,
+      vertexCount: entry.vertexCount,
+      color: entry.color,
+      context: entry.context,
       cellAttachment: entry.cellAttachment,
       trajectory: entry.trajectory,
     },
   };
 }
 
+function compactCandidate(entry, rank = null) {
+  return {
+    rank,
+    id: entry.id,
+    generation: entry.generation,
+    role: entry.role,
+    mutation: entry.mutation,
+    index: entry.index,
+    score: entry.score,
+    topologyScore: entry.topologyScore,
+    beautyCriteriaScore: entry.beautyCriteriaScore,
+    tissue2dScore: entry.tissue2dScore,
+    tissue2dGate: entry.tissue2dGate,
+    tissueScore: entry.tissueScore,
+    tissueGate: entry.tissueGate,
+    connectednessScore: entry.connectednessScore,
+    vertexCountScore: entry.vertexCountScore,
+    sizeGate: entry.sizeGate,
+    degeneracyPenalty: entry.degeneracyPenalty,
+    surfaceGate: entry.surfaceGate,
+    sheetGate: entry.sheetGate,
+    boundaryGate: entry.boundaryGate,
+    debrisGate: entry.debrisGate,
+    overboundGate: entry.overboundGate,
+    capGate: entry.capGate,
+    branchGate: entry.branchGate,
+    earlyBranchScoreGate: entry.earlyBranchScoreGate,
+    bigBranchPenalty: entry.bigBranchPenalty,
+    attachmentScore: entry.attachmentScore,
+    colorRichnessScore: entry.colorRichnessScore,
+    contextScore: entry.contextScore,
+    cells: entry.cells,
+    age: entry.age,
+    seeds: entry.seeds,
+    pollen: entry.pollen,
+    genotypeHex: entry.genotypeHex,
+    contextSource: entry.contextSource,
+    topology: entry.topology,
+    tissue2d: entry.tissue2d,
+    beautyCriteria: entry.beautyCriteria,
+    tissue: entry.tissue,
+    connectedness: entry.connectedness,
+    vertexCount: entry.vertexCount,
+    color: entry.color,
+    context: entry.context,
+    cellAttachment: entry.cellAttachment,
+  };
+}
+
+function goalSummary() {
+  return [
+    {
+      id: 'tissue2d',
+      label: 'Largest 2D tissue',
+      weight: 1,
+      metrics: ['largestFlatSurfaceFaces', 'flatSurfaceFaceCount', 'largestFlatFaceGrowth'],
+    },
+    {
+      id: 'smallVertices',
+      label: 'Small vertex penalty',
+      weight: -0.035,
+      metrics: ['vertices', 'minimumUsefulVertices', 'smallVertexPenalty', 'sizeGate'],
+    },
+    {
+      id: 'surfaceQuality',
+      label: '2D tissue penalties',
+      weight: -1,
+      metrics: ['degeneracyPenalty', 'tissue2dGate', 'boundaryInteriorScore', 'sheetGate', 'debrisGate', 'overboundGate', 'capGate'],
+    },
+    {
+      id: 'bigBranches',
+      label: 'Big branch penalty',
+      weight: -0.45,
+      metrics: ['competingBigBranchCount', 'bigBranchThreshold', 'bigBranchPenalty', 'branchGate'],
+    },
+  ];
+}
+
+function writeEvolutionStatus(options, state) {
+  const sorted = [...state.allEvaluated].sort((a, b) => b.score - a.score);
+  const elapsedMs = Date.now() - state.startedAt;
+  const infinite = state.infinite || !Number.isFinite(state.totalPlanned);
+  const totalPlanned = infinite ? null : Math.max(1, state.totalPlanned);
+  const evaluated = state.evaluatedTotal ?? state.allEvaluated.length;
+  writeJson(options.statusOut, {
+    generatedAt: new Date().toISOString(),
+    status: state.status,
+    seed: options.seed,
+    algorithm: 'champion-plus-children/context-mutating',
+    goals: goalSummary(),
+    progress: {
+      phase: state.phase,
+      round: state.round,
+      rounds: infinite ? null : state.rounds,
+      infinite,
+      evaluated,
+      totalPlanned,
+      percent: infinite ? null : round(evaluated / totalPlanned * 100, 1),
+      elapsedMs,
+      evaluationsPerMinute: round(evaluated / Math.max(1, elapsedMs) * 60000, 2),
+    },
+    current: state.current ? compactCandidate(state.current) : null,
+    evaluating: state.evaluating ? compactCandidate(state.evaluating) : null,
+    champion: state.champion ? compactCandidate(state.champion, 1) : null,
+    best: sorted.slice(0, 8).map((entry, index) => compactCandidate(entry, index + 1)),
+  });
+  writeJson(options.bestOut, {
+    generatedAt: new Date().toISOString(),
+    goals: goalSummary(),
+    examples: sorted.slice(0, Math.max(8, options.winners)).map((entry, index) => toExample(entry, index, options)),
+  });
+}
+
+function pruneCandidateArchive(entries, options, champion) {
+  const limit = Math.max(Math.max(32, options.winners * 8), Math.round(options.candidateArchiveLimit || 4096));
+  if (entries.length <= limit) return entries;
+  entries.sort((a, b) => b.score - a.score);
+  const kept = entries.slice(0, limit);
+  if (champion && !kept.some((entry) => entry.genotypeHex === champion.genotypeHex)) {
+    kept[kept.length - 1] = champion;
+  }
+  entries.length = 0;
+  entries.push(...kept);
+  return entries;
+}
+
+function buildEvaluationResult(options, allEvaluated, run) {
+  const winners = selectUniqueWinners(allEvaluated, options);
+  return {
+    generatedAt: new Date().toISOString(),
+    evaluatorVersion: 7,
+    genotypeDefaults: {
+      geneCount: config.genotype.defaults.geneCount,
+      geneLength: config.genotype.defaults.geneLength,
+    },
+    run,
+    examples: winners.map((entry, index) => toExample(entry, index, options)),
+    candidates: allEvaluated.slice(0, Math.max(options.winners, 20)).map((entry) => ({
+      id: entry.id,
+      generation: entry.generation,
+      role: entry.role,
+      mutation: entry.mutation,
+      index: entry.index,
+      score: entry.score,
+      topologyScore: entry.topologyScore,
+      beautyCriteriaScore: entry.beautyCriteriaScore,
+      tissue2dScore: entry.tissue2dScore,
+      tissue2dGate: entry.tissue2dGate,
+      tissueScore: entry.tissueScore,
+      tissueGate: entry.tissueGate,
+      connectednessScore: entry.connectednessScore,
+      vertexCountScore: entry.vertexCountScore,
+      sizeGate: entry.sizeGate,
+      degeneracyPenalty: entry.degeneracyPenalty,
+      surfaceGate: entry.surfaceGate,
+      sheetGate: entry.sheetGate,
+      boundaryGate: entry.boundaryGate,
+      debrisGate: entry.debrisGate,
+      overboundGate: entry.overboundGate,
+      capGate: entry.capGate,
+      branchGate: entry.branchGate,
+      earlyBranchScoreGate: entry.earlyBranchScoreGate,
+      bigBranchPenalty: entry.bigBranchPenalty,
+      attachmentScore: entry.attachmentScore,
+      colorRichnessScore: entry.colorRichnessScore,
+      contextScore: entry.contextScore,
+      cells: entry.cells,
+      age: entry.age,
+      topology: entry.topology,
+      tissue2d: entry.tissue2d,
+      beautyCriteria: entry.beautyCriteria,
+      tissue: entry.tissue,
+      connectedness: entry.connectedness,
+      vertexCount: entry.vertexCount,
+      color: entry.color,
+      context: entry.context,
+      cellAttachment: entry.cellAttachment,
+    })),
+  };
+}
+
+function checkpointExamples(options, allEvaluated, run) {
+  if (!options.out || allEvaluated.length === 0) return null;
+  allEvaluated.sort((a, b) => b.score - a.score);
+  const result = buildEvaluationResult(options, allEvaluated, run);
+  writeJson(options.out, result);
+  return result;
+}
+
 async function runEvaluation(options) {
   return withSeed(options.seed, async () => {
     const initialPopulation = Math.max(1, Math.round(options.population));
-    const rounds = Math.max(0, Math.round(options.rounds));
+    const infinite = !Number.isFinite(Number(options.rounds));
+    const rounds = infinite ? Infinity : Math.max(0, Math.round(options.rounds));
     const winnersRequested = Math.max(1, Math.round(options.winners));
     options = { ...options, population: initialPopulation, rounds, winners: winnersRequested };
 
     const population = generateInitialPopulation(initialPopulation);
     const allEvaluated = [];
     const childCount = Math.max(1, Math.round(options.children));
+    const runState = {
+      startedAt: Date.now(),
+      status: 'running',
+      phase: 'initial',
+      round: 0,
+      rounds,
+      infinite,
+      totalPlanned: infinite ? Infinity : initialPopulation + rounds * childCount,
+      evaluatedTotal: 0,
+      allEvaluated,
+      champion: null,
+      current: null,
+      evaluating: null,
+    };
+    const mutation = normalizeMutationOptions(options);
+    const buildRunMetadata = () => ({
+      seed: options.seed,
+      algorithm: 'champion-plus-children/context-mutating',
+      infinite,
+      initialPopulation,
+      childrenPerRound: childCount,
+      roundsCompleted: runState.round,
+      rounds: infinite ? null : rounds,
+      steps: options.steps,
+      snapshotEvery: options.snapshotEvery,
+      maxCells: options.capCells,
+      winners: winnersRequested,
+      totalEvaluations: runState.evaluatedTotal,
+      uniqueCandidates: new Set(allEvaluated.map((entry) => entry.genotypeHex)).size,
+      mutationGeneRateMin: mutation.geneRateMin,
+      mutationGeneRateMax: mutation.geneRateMax,
+      mutationOpcodeRateMin: mutation.opcodeRateMin,
+      mutationOpcodeRateMax: mutation.opcodeRateMax,
+      mutationSpanMin: mutation.minSpan,
+      mutationSpanMax: mutation.maxSpan,
+      contextMutationRate: clamp01(Number(options.contextMutationRate)),
+      contextAmountJitter: clamp01(Number(options.contextAmountJitter)),
+      contextMinCount: Math.max(1, Math.round(options.contextMinCount)),
+      contextMaxCount: Math.max(1, Math.round(options.contextMaxCount)),
+      candidateArchiveLimit: Math.max(32, Math.round(options.candidateArchiveLimit || 4096)),
+    });
+    writeEvolutionStatus(options, runState);
 
+    try {
     const initialEvaluated = [];
     for (let index = 0; index < population.length; index++) {
-      const entry = await evaluateGenotype(population[index], options, `initial:${index}`);
+      await obeyEvolutionControl(options, runState);
+      const contextSource = generateContextSource(options);
+      const entry = await evaluateGenotype(population[index], options, `initial:${index}`, contextSource, runState);
       initialEvaluated.push({ ...entry, generation: 0, round: 0, index, role: 'initial' });
+      runState.evaluatedTotal += 1;
+      runState.evaluating = initialEvaluated[initialEvaluated.length - 1];
+      runState.current = [...initialEvaluated].sort((a, b) => b.score - a.score)[0];
+      writeEvolutionStatus(options, runState);
     }
     initialEvaluated.sort((a, b) => b.score - a.score);
     allEvaluated.push(...initialEvaluated);
 
     let champion = initialEvaluated[0];
+    runState.champion = champion;
+    runState.current = champion;
+    runState.phase = 'rounds';
+    writeEvolutionStatus(options, runState);
+    checkpointExamples(options, allEvaluated, buildRunMetadata());
     console.log(
-      `initial ${initialPopulation}: champion=${champion.score} topology=${champion.topologyScore} cells=${champion.cells} depth=${champion.topology.maxDistance}`,
+      `initial ${initialPopulation}: champion=${champion.score} flat2d=${champion.tissue2d?.largestFlatSurfaceFaces || 0}/${champion.tissue2d?.flatSurfaceFaceCount || 0} topology=${champion.topologyScore} tissue=${champion.tissueScore} connected=${champion.connectednessScore} vertices=${champion.vertexCountScore} bigBranches=${champion.bigBranchPenalty} color=${champion.colorRichnessScore} context=${champion.contextScore} cells=${champion.cells} depth=${champion.topology.maxDistance}`,
     );
 
-    for (let roundIndex = 1; roundIndex <= rounds; roundIndex++) {
+    for (let roundIndex = 1; infinite || roundIndex <= rounds; roundIndex++) {
+      runState.round = roundIndex;
       const evaluatedChildren = [];
       for (let index = 0; index < childCount; index++) {
-        const child = mutateChampion(champion.genotype, options);
-        const entry = await evaluateGenotype(child.genotype, options, `${roundIndex}:${index}`);
+        await obeyEvolutionControl(options, runState);
+        const childOptions = mutationLaneOptions(options, index, childCount);
+        const child = mutateChampion(champion.genotype, champion.contextSource, childOptions);
+        const entry = await evaluateGenotype(child.genotype, options, `${roundIndex}:${index}`, child.contextSource, runState);
         evaluatedChildren.push({
           ...entry,
           generation: roundIndex,
@@ -872,6 +1941,10 @@ async function runEvaluation(options) {
           role: 'child',
           mutation: child.mutation,
         });
+        runState.evaluatedTotal += 1;
+        runState.evaluating = evaluatedChildren[evaluatedChildren.length - 1];
+        runState.current = champion;
+        writeEvolutionStatus(options, runState);
       }
       evaluatedChildren.sort((a, b) => b.score - a.score);
       allEvaluated.push(...evaluatedChildren);
@@ -879,65 +1952,47 @@ async function runEvaluation(options) {
       const previousChampion = champion;
       const bestChild = evaluatedChildren[0];
       champion = [champion, bestChild].sort((a, b) => b.score - a.score)[0];
+      runState.champion = champion;
+      runState.current = champion;
+      runState.evaluating = bestChild;
       const improved = champion !== previousChampion;
+      pruneCandidateArchive(allEvaluated, options, champion);
+      writeEvolutionStatus(options, runState);
+      checkpointExamples(options, allEvaluated, buildRunMetadata());
       console.log(
-        `round ${roundIndex}/${rounds}: child=${bestChild.score} champion=${champion.score} topology=${champion.topologyScore} cells=${champion.cells} depth=${champion.topology.maxDistance}${improved ? ' improved' : ''}`,
+        `round ${roundIndex}/${infinite ? '∞' : rounds}: child=${bestChild.score} champion=${champion.score} flat2d=${champion.tissue2d?.largestFlatSurfaceFaces || 0}/${champion.tissue2d?.flatSurfaceFaceCount || 0} topology=${champion.topologyScore} tissue=${champion.tissueScore} connected=${champion.connectednessScore} vertices=${champion.vertexCountScore} bigBranches=${champion.bigBranchPenalty} color=${champion.colorRichnessScore} context=${champion.contextScore} cells=${champion.cells} depth=${champion.topology.maxDistance}${improved ? ' improved' : ''}`,
       );
     }
 
     allEvaluated.sort((a, b) => b.score - a.score);
-    const winners = selectUniqueWinners(allEvaluated, options);
-    const uniqueCandidateCount = new Set(allEvaluated.map((entry) => entry.genotypeHex)).size;
-    const mutation = normalizeMutationOptions(options);
-    const run = {
-      seed: options.seed,
-      algorithm: 'champion-plus-children',
-      initialPopulation,
-      childrenPerRound: childCount,
-      rounds,
-      steps: options.steps,
-      snapshotEvery: options.snapshotEvery,
-      maxCells: options.capCells,
-      winners: winnersRequested,
-      totalEvaluations: allEvaluated.length,
-      uniqueCandidates: uniqueCandidateCount,
-      mutationGeneRateMin: mutation.geneRateMin,
-      mutationGeneRateMax: mutation.geneRateMax,
-      mutationOpcodeRateMin: mutation.opcodeRateMin,
-      mutationOpcodeRateMax: mutation.opcodeRateMax,
-      mutationSpanMin: mutation.minSpan,
-      mutationSpanMax: mutation.maxSpan,
-      maxPerTopologyClass: Math.max(1, Math.round(options.maxPerTopologyClass)),
-    };
-    return {
-      generatedAt: new Date().toISOString(),
-      evaluatorVersion: 3,
-      genotypeDefaults: {
-        geneCount: config.genotype.defaults.geneCount,
-        geneLength: config.genotype.defaults.geneLength,
-      },
-      run,
-      examples: winners.map((entry, index) => toExample(entry, index, options)),
-      candidates: allEvaluated.slice(0, Math.max(options.winners, 20)).map((entry) => ({
-        id: entry.id,
-        generation: entry.generation,
-        role: entry.role,
-        mutation: entry.mutation,
-        index: entry.index,
-        score: entry.score,
-        topologyScore: entry.topologyScore,
-        attachmentScore: entry.attachmentScore,
-        cells: entry.cells,
-        age: entry.age,
-        topology: entry.topology,
-        cellAttachment: entry.cellAttachment,
-      })),
-    };
+    const result = buildEvaluationResult(options, allEvaluated, buildRunMetadata());
+    runState.status = 'complete';
+    runState.phase = 'complete';
+    runState.round = rounds;
+    runState.champion = allEvaluated[0];
+    runState.current = allEvaluated[0];
+    writeEvolutionStatus(options, runState);
+    return result;
+    } catch (error) {
+      if (!(error instanceof EvolutionStopSignal)) throw error;
+      allEvaluated.sort((a, b) => b.score - a.score);
+      const result = buildEvaluationResult(options, allEvaluated, buildRunMetadata());
+      runState.status = 'stopped';
+      runState.phase = 'stopped';
+      runState.champion = allEvaluated[0] || runState.champion || null;
+      runState.current = allEvaluated[0] || runState.current || null;
+      runState.evaluating = null;
+      writeEvolutionStatus(options, runState);
+      if (allEvaluated.length === 0) return null;
+      checkpointExamples(options, allEvaluated, buildRunMetadata());
+      return result;
+    }
   });
 }
 
 const options = parseArgs(process.argv.slice(2));
 const result = await runEvaluation(options);
-mkdirSync(dirname(options.out), { recursive: true });
-writeFileSync(options.out, `${JSON.stringify(result, null, 2)}\n`);
-console.log(`saved ${result.examples.length} topology examples to ${options.out}`);
+if (result) {
+  writeJson(options.out, result);
+  console.log(`saved ${result.examples.length} topology examples to ${options.out}`);
+}

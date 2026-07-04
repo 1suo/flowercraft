@@ -2,6 +2,7 @@
 import * as d3 from "d3-force-3d";
 import { PHYSICS_CONFIG } from "./physicsConfig.js";
 import { constrainEdgeLengths } from "./edgeConstraints.js";
+import { separateVertices } from "./vertexSeparation.js";
 
 let simulation;
 let tickCount = 0;
@@ -21,13 +22,50 @@ function sanitizeLinks(links) {
   });
 }
 
+function pairCode(a, b, stride) {
+  return a < b ? a * stride + b : b * stride + a;
+}
+
+function linkedIndexPairs(nodes, links) {
+  const indexById = new Map(nodes.map((node, index) => [node.id ?? index, index]));
+  const stride = nodes.length;
+  const pairs = new Set();
+  for (const link of links || []) {
+    const source = typeof link.source === "object" ? indexById.get(link.source.id) : indexById.get(link.source);
+    const target = typeof link.target === "object" ? indexById.get(link.target.id) : indexById.get(link.target);
+    if (!Number.isInteger(source) || !Number.isInteger(target) || source === target) continue;
+    pairs.add(pairCode(source, target, stride));
+  }
+  return pairs;
+}
+
 function constrainRuntimeEdges() {
   if (!simulation) return;
-  constrainEdgeLengths(simulation.nodes(), simulation.force("link").links(), {
+  const nodes = simulation.nodes();
+  const links = simulation.force("link").links();
+  constrainEdgeLengths(nodes, links, {
     iterations: PHYSICS_CONFIG.runtimeEdgeConstraintIterations,
     correctionStrength: PHYSICS_CONFIG.runtimeEdgeConstraintCorrection,
     measureStats: false,
   });
+  const shouldSeparate =
+    PHYSICS_CONFIG.runtimeVertexSeparationEnabled
+    && nodes.length <= PHYSICS_CONFIG.runtimeVertexSeparationMaxNodes
+    && tickCount % Math.max(1, PHYSICS_CONFIG.runtimeVertexSeparationInterval) === 0;
+  if (!shouldSeparate) return;
+
+  const separationStats = separateVertices(nodes, {
+    iterations: PHYSICS_CONFIG.runtimeVertexSeparationIterations,
+    ignoredPairs: linkedIndexPairs(nodes, links),
+    ignoredPairStride: nodes.length,
+  });
+  if (separationStats.adjusted > 0) {
+    constrainEdgeLengths(nodes, links, {
+      iterations: PHYSICS_CONFIG.runtimeEdgeConstraintIterations,
+      correctionStrength: PHYSICS_CONFIG.runtimeEdgeConstraintCorrection,
+      measureStats: false,
+    });
+  }
 }
 
 self.onmessage = (event) => {

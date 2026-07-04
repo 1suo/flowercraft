@@ -17,7 +17,7 @@
 </template>
 
 <script setup lang="ts">
-import { FlaskConical, Leaf, ShoppingBag, Users } from 'lucide-vue-next'
+import { Activity, FlaskConical, Leaf, ShoppingBag, Users } from 'lucide-vue-next'
 
 interface NavItem {
   id: string
@@ -38,6 +38,7 @@ defineEmits<{
 const navItems: NavItem[] = [
   { id: 'lab', label: 'LAB', icon: Leaf },
   { id: 'chemistry', label: 'CHEM', icon: FlaskConical },
+  { id: 'evolution', label: 'EVO', icon: Activity },
   { id: 'market', label: 'MARKET', icon: ShoppingBag },
   { id: 'social', label: 'SOCIAL', icon: Users }
 ]

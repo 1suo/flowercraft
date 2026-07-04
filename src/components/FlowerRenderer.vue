@@ -250,6 +250,12 @@ function cloneContextForWorker(contextSource) {
     .filter(Boolean);
 }
 
+function resolveInitialContextSource(settings) {
+  return Array.isArray(props.flower?.creationContextSource) && props.flower.creationContextSource.length
+    ? props.flower.creationContextSource
+    : settings.contextSource;
+}
+
 function replaceEnvironmentContext(contextSource) {
   const molecules = cloneContextForWorker(contextSource);
   if (!bioWorker.value || molecules.length === 0) return;
@@ -1207,7 +1213,7 @@ function initBioWorker(skipInitialGrowth = false) {
   if (props.flower?.genotype) {
     flower.value.age = 0;
     const settings = flowerStore.getSimulationSettings();
-    const contextSource = cloneContextForWorker(settings.contextSource);
+    const contextSource = cloneContextForWorker(resolveInitialContextSource(settings));
     const initialGrowSteps = skipInitialGrowth ? 0 : Math.max(0, Math.round(Number(initialGrowAge()) || 0));
     isGrowing.value = initialGrowSteps > 0;
     pendingGrowTargetAge.value = initialGrowSteps > 0 ? initialGrowSteps : null;
@@ -1226,7 +1232,7 @@ function initBioWorker(skipInitialGrowth = false) {
   } else if (flower.value.genotype) {
     flower.value.age = 0;
     const settings = flowerStore.getSimulationSettings();
-    const contextSource = cloneContextForWorker(settings.contextSource);
+    const contextSource = cloneContextForWorker(resolveInitialContextSource(settings));
     const initialGrowSteps = skipInitialGrowth ? 0 : Math.max(0, Math.round(Number(initialGrowAge()) || 0));
     isGrowing.value = initialGrowSteps > 0;
     pendingGrowTargetAge.value = initialGrowSteps > 0 ? initialGrowSteps : null;

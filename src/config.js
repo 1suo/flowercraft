@@ -100,6 +100,15 @@ export const config = {
   },
   hypergraph: {
     maxVertices: 30000,
+    localTopology: {
+      enabled: true,
+      maxPairIncidence: 2,
+      maxVertexNeighbors: 8,
+      maxOpenPairs: 8,
+      maxClosedPairs: 8,
+      maxHyperedgeSize: 3,
+      allowBinaryEdges: true,
+    },
     // Procedural rules for hypergraph modification will be defined here
     rules: {
         // ...

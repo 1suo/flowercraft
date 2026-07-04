@@ -1,6 +1,22 @@
 import { octree } from 'd3-octree';
 import { PHYSICS_CONFIG } from './physicsConfig.js';
 import { constrainEdgeLengths } from './edgeConstraints.js';
+import { separateVertices } from './vertexSeparation.js';
+
+function pairCode(a, b, stride) {
+  return a < b ? a * stride + b : b * stride + a;
+}
+
+function linkedIndexPairs(links, stride) {
+  const pairs = new Set();
+  for (const link of links || []) {
+    const source = link.source;
+    const target = link.target;
+    if (!Number.isInteger(source) || !Number.isInteger(target) || source === target) continue;
+    pairs.add(pairCode(source, target, stride));
+  }
+  return pairs;
+}
 
 export class PhysicsGPUOctree {
   constructor(device) {
@@ -141,19 +157,36 @@ export class PhysicsGPUOctree {
             }
           }
           else {
-            var val = node.value;
-            if (node.dataIndex == i32(i)) {
-              val -= params.chargeStrength;
-            }
-            
-            if (val != 0.0) {
-              var fl = l;
-              if (fl < params.distanceMin2) {
-                fl = sqrt(params.distanceMin2 * fl);
+            // Leaves need exact particle-particle handling. Treating a leaf as
+            // one aggregate center makes co-located/nearby vertices repel badly.
+            for (var j = 0u; j < params.nodeCount; j++) {
+              if (j == i) { continue; }
+
+              let otherPos = positions[j].xyz;
+              if (otherPos.x >= node.x0 && otherPos.x < node.x1 &&
+                  otherPos.y >= node.y0 && otherPos.y < node.y1 &&
+                  otherPos.z >= node.z0 && otherPos.z < node.z1) {
+                var pdx = otherPos.x - pos.x;
+                var pdy = otherPos.y - pos.y;
+                var pdz = otherPos.z - pos.z;
+                var pl = pdx*pdx + pdy*pdy + pdz*pdz;
+
+                if (pl < params.chargeDistanceMax * params.chargeDistanceMax) {
+                  if (pl < 0.000001) {
+                    let combinedIdx = i + j;
+                    pdx = 0.01 * (f32(combinedIdx % 3u) - 1.0);
+                    pdy = 0.01 * (f32((combinedIdx + 1u) % 3u) - 1.0);
+                    pdz = 0.01 * (f32((combinedIdx + 2u) % 3u) - 1.0);
+                    pl = pdx*pdx + pdy*pdy + pdz*pdz;
+                  }
+                  if (pl < params.distanceMin2) {
+                    pl = sqrt(params.distanceMin2 * pl);
+                  }
+
+                  let forceMag = params.chargeStrength * params.alpha / (pl * (1.0 + mass * params.chargeInertiaFactor));
+                  force += vec3f(pdx * forceMag, pdy * forceMag, pdz * forceMag);
+                }
               }
-              
-              let forceMag = val * params.alpha / (fl * (1.0 + mass * params.chargeInertiaFactor));
-              force += vec3f(dx * forceMag, dy * forceMag, dz * forceMag);
             }
           }
         }
@@ -719,7 +752,32 @@ export class PhysicsGPUOctree {
       numericEndpoints: 'index',
       measureStats: false,
     });
-    if (stats.adjusted === 0) return;
+    let adjusted = stats.adjusted;
+
+    const shouldSeparate =
+      PHYSICS_CONFIG.runtimeVertexSeparationEnabled
+      && this.nodeCount <= PHYSICS_CONFIG.runtimeVertexSeparationMaxNodes
+      && this.tickCount % Math.max(1, PHYSICS_CONFIG.runtimeVertexSeparationInterval) === 0;
+
+    if (shouldSeparate) {
+      const separationStats = separateVertices(nodes, {
+        iterations: PHYSICS_CONFIG.runtimeVertexSeparationIterations,
+        ignoredPairs: linkedIndexPairs(this.links, nodes.length),
+        ignoredPairStride: nodes.length,
+      });
+      adjusted += separationStats.adjusted;
+      if (separationStats.adjusted > 0) {
+        const postSeparationEdgeStats = constrainEdgeLengths(nodes, this.links, {
+          iterations: PHYSICS_CONFIG.runtimeEdgeConstraintIterations,
+          correctionStrength: PHYSICS_CONFIG.runtimeEdgeConstraintCorrection,
+          numericEndpoints: 'index',
+          measureStats: false,
+        });
+        adjusted += postSeparationEdgeStats.adjusted;
+      }
+    }
+
+    if (adjusted === 0) return;
 
     const positions = new Float32Array(this.nodeCount * 4);
     const velocities = new Float32Array(this.nodeCount * 4);

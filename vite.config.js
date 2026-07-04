@@ -1,10 +1,111 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
+function evolutionControlPlugin() {
+  const controlPath = resolve("public/evolution/control.json");
+  let evaluatorProcess = null;
+
+  const writeJson = (path, data) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+  };
+
+  const readControl = () => {
+    if (!existsSync(controlPath)) return { command: "run" };
+    try {
+      return JSON.parse(readFileSync(controlPath, "utf8"));
+    } catch {
+      return { command: "run" };
+    }
+  };
+
+  const sendJson = (res, status, data) => {
+    res.statusCode = status;
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(data));
+  };
+
+  const readBody = (req) => new Promise((resolveBody, reject) => {
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+      if (body.length > 4096) reject(new Error("Body too large"));
+    });
+    req.on("end", () => {
+      try {
+        resolveBody(body ? JSON.parse(body) : {});
+      } catch (error) {
+        reject(error);
+      }
+    });
+    req.on("error", reject);
+  });
+
+  return {
+    name: "flowercraft-evolution-control",
+    configureServer(server) {
+      server.middlewares.use("/evolution/control", async (req, res) => {
+        if (req.method === "GET") {
+          return sendJson(res, 200, {
+            available: true,
+            running: Boolean(evaluatorProcess && !evaluatorProcess.killed),
+            pid: evaluatorProcess?.pid || null,
+            control: readControl(),
+          });
+        }
+
+        if (req.method !== "POST") {
+          return sendJson(res, 405, { available: true, error: "Method not allowed" });
+        }
+
+        try {
+          const body = await readBody(req);
+          const action = String(body.action || "").toLowerCase();
+          if (!["run", "pause", "stop"].includes(action)) {
+            return sendJson(res, 400, { available: true, error: "Invalid evolution action" });
+          }
+
+          if (action === "run") {
+            writeJson(controlPath, { command: "run", updatedAt: new Date().toISOString() });
+            if (!evaluatorProcess || evaluatorProcess.killed || evaluatorProcess.exitCode !== null) {
+              evaluatorProcess = spawn(process.execPath, ["scripts/evaluate-topology.mjs"], {
+                cwd: process.cwd(),
+                stdio: "inherit",
+              });
+              evaluatorProcess.once("exit", () => {
+                evaluatorProcess = null;
+              });
+            }
+          } else {
+            writeJson(controlPath, { command: action, updatedAt: new Date().toISOString() });
+          }
+
+          return sendJson(res, 200, {
+            available: true,
+            action,
+            running: Boolean(evaluatorProcess && !evaluatorProcess.killed),
+            pid: evaluatorProcess?.pid || null,
+            control: readControl(),
+          });
+        } catch (error) {
+          return sendJson(res, 500, {
+            available: true,
+            error: error instanceof Error ? error.message : "Evolution control failed",
+          });
+        }
+      });
+    },
+  };
+}
 
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [
+    evolutionControlPlugin(),
     vue(),
     nodePolyfills({
       // To enable Buffer support (node:buffer)

@@ -323,6 +323,21 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
+  const graph = new Hypergraph();
+  graph.addEdge([0, 1]);
+  graph.addEdge([0, 2]);
+  graph.addEdge([1, 2, 3]);
+  graph.addEdge([1, 2, 4]);
+
+  const before = graph.snapshot().map((edge) => edge.join('-')).sort();
+  const result = graph.applyProceduralRule({ id: 0, match: '0!0!', action: '000002' });
+  const after = graph.snapshot().map((edge) => edge.join('-')).sort();
+
+  assert.equal(result.constrained, true, 'local topology constraints should reject overbound tissue pairs');
+  assert.deepEqual(after, before, 'constrained hypergraph rewrites should roll back without changing the algebra');
+}
+
+{
   const nodes = [
     { id: 10, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
     { id: 30, x: 80, y: 0, z: 0, vx: 4, vy: 0, vz: 0, mass: 1 },
@@ -372,9 +387,9 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   ], { minLength: 12, maxLength: 12, iterations: 2 });
   const shortAfter = Math.hypot(exactOnlyNodes[1].x - exactOnlyNodes[0].x);
   const longAfter = Math.hypot(exactOnlyNodes[3].x - exactOnlyNodes[2].x);
-  assert.ok(exactStats.adjusted > 0, 'exact edge constraint should adjust links outside the target length');
-  assert.ok(shortAfter >= 12 - 1e-9, 'exact edge constraint should expand short links');
-  assert.ok(longAfter <= 12 + 1e-9, 'exact edge constraint should cap stretched links');
+  assert.ok(exactStats.adjusted > 0, 'edge constraint should adjust links outside the requested target length');
+  assert.ok(shortAfter >= 12 - 1e-9, 'edge constraint should expand short links when min and max match');
+  assert.ok(longAfter <= 12 + 1e-9, 'edge constraint should cap stretched links when min and max match');
 
   const lockedNodes = [
     { id: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
@@ -385,7 +400,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     maxLength: 10,
     lockedNodeIds: new Set([0]),
   });
-  assert.equal(lockedNodes[0].x, 0, 'locked handoff nodes should not move during exact edge cleanup');
+  assert.equal(lockedNodes[0].x, 0, 'locked handoff nodes should not move during edge cleanup');
   assert.ok(lockedNodes[1].x <= 10 + 1e-9, 'unlocked endpoint should absorb stretched-edge cleanup');
 
   const lockedCompressedNodes = [
