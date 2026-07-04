@@ -562,20 +562,19 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 {
   const genotype = new Genotype([]);
   const cell = new Cell(0, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
-  const chemical = new Chemical('history-transport');
+  const chemical = new Chemical('current-transport');
   chemical.generateRandom(4);
   cell.chemicalContext = new Map([[chemical.id, { chemical, amount: 10 }]]);
   cell.updateDescriptor();
   cell.recordHistorySnapshot();
 
-  const snapshot = cell.history[cell.history.length - 1];
-  assert.equal(snapshot.chemSnapshot[0].molecule, undefined, 'raw history should not serialize molecule payloads');
-  assert.equal(snapshot.chemSnapshot[0].notation, undefined, 'raw history should not generate notation');
+  assert.equal(cell.history.length, 0, 'cell history should stay disabled during growth');
 
   const json = cell.toJSON();
-  const serializedSnapshot = json.history[json.history.length - 1].chemSnapshot[0];
-  assert.ok(serializedSnapshot.molecule?.nodes?.length > 0, 'selected-cell JSON should include molecule data');
-  assert.equal(typeof serializedSnapshot.notation, 'string', 'selected-cell JSON should include notation for UI');
+  assert.equal(json.history.length, 0, 'selected-cell JSON should not include timeline history');
+  const currentChemical = json.chemicalContext[0]?.[1];
+  assert.ok(currentChemical.molecule?.nodes?.length > 0, 'selected-cell JSON should include current molecule data');
+  assert.equal(typeof currentChemical.notation, 'string', 'selected-cell JSON should include notation for current chemistry');
 }
 
 {

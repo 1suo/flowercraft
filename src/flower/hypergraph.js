@@ -4,6 +4,9 @@ export class Hypergraph {
   constructor() {
     this.edges = new Set([[0]]);
     this.vertexInfo = new Map();
+    this.maxVertexId = 0;
+    this._transaction = null;
+    this._suspendTransaction = false;
     for (const edge of this.edges) {
       this.updateVertexInfo(edge, 1);
     }
@@ -29,6 +32,12 @@ export class Hypergraph {
       if (this.edgeKey(existing) === key) return false;
     }
     this.edges.add(normalized);
+    if (this._transaction && !this._suspendTransaction) {
+      this._transaction.ops.push({ type: "add", edge: normalized });
+    }
+    for (const vertex of normalized) {
+      this.maxVertexId = Math.max(this.maxVertexId, vertex);
+    }
     this.updateVertexInfo(normalized, 1);
     return true;
   }
@@ -38,6 +47,9 @@ export class Hypergraph {
     for (const existing of this.edges) {
       if (this.edgeKey(existing) === key) {
         this.edges.delete(existing);
+        if (this._transaction && !this._suspendTransaction) {
+          this._transaction.ops.push({ type: "remove", edge: this.edgeArray(existing) });
+        }
         this.updateVertexInfo(existing, 0);
         return true;
       }
@@ -51,6 +63,37 @@ export class Hypergraph {
 
   restore(snapshot) {
     this.edges = new Set(snapshot.map((edge) => this.normalizeEdge(edge)));
+    this.rebuildVertexInfo();
+  }
+
+  allocateVertex() {
+    this.maxVertexId += 1;
+    return this.maxVertexId;
+  }
+
+  beginTransaction() {
+    this._transaction = {
+      maxVertexId: this.maxVertexId,
+      ops: [],
+    };
+  }
+
+  commitTransaction() {
+    this._transaction = null;
+  }
+
+  rollbackTransaction() {
+    const transaction = this._transaction;
+    if (!transaction) return;
+    this._transaction = null;
+    this._suspendTransaction = true;
+    for (let index = transaction.ops.length - 1; index >= 0; index--) {
+      const op = transaction.ops[index];
+      if (op.type === "add") this.removeEdge(op.edge);
+      else if (op.type === "remove") this.addEdge(op.edge);
+    }
+    this._suspendTransaction = false;
+    this.maxVertexId = transaction.maxVertexId;
     this.rebuildVertexInfo();
   }
 
@@ -76,8 +119,7 @@ export class Hypergraph {
       return { added: [], removed: [] };
     }
 
-    const allVertices = this.getAllVertices();
-    if (allVertices.length >= this.MAX_VERTICES) {
+    if (this.vertexInfo.size >= this.MAX_VERTICES) {
       return { added: [], removed: [] };
     }
 
@@ -136,16 +178,17 @@ export class Hypergraph {
       return { added, removed };
     }
 
-    let newVertex1 = (allVertices.length > 0 ? Math.max(...allVertices) : 0) + 1;
+    const plannedAddCount = A ? 2 : 1;
+    if (this.vertexInfo.size + plannedAddCount > this.MAX_VERTICES) {
+      return { added: [], removed: [] };
+    }
+
+    let newVertex1 = this.allocateVertex();
     added.push(newVertex1);
 
     if (A) {
-      let newVertex2 = newVertex1 + 1;
+      let newVertex2 = this.allocateVertex();
       added.push(newVertex2);
-    }
-
-    if (allVertices.length + added.length > this.MAX_VERTICES) {
-      return { added: [], removed: [] };
     }
 
     if (B) {
@@ -182,8 +225,8 @@ export class Hypergraph {
       [...this.edges].forEach((edge) => {
         const edgeArray = this.edgeArray(edge);
         if (edgeArray.length < 3) return;
-        if (this.edgeIncludes(edge, vertex) && this.getAllVertices().length < this.MAX_VERTICES) {
-          let newV = Math.max(...this.getAllVertices()) + 1;
+        if (this.edgeIncludes(edge, vertex) && this.vertexInfo.size < this.MAX_VERTICES) {
+          let newV = this.allocateVertex();
           added.push(newV);
           const newEdge1 = [edgeArray[0], edgeArray[1], newV];
           const newEdge2 = [edgeArray[0], edgeArray[2], newV];
@@ -202,7 +245,7 @@ export class Hypergraph {
 
   applyProceduralRule({ id, match, action }) {
     if (this.matchVertex(id, match)) {
-      const before = this.snapshot();
+      this.beginTransaction();
       const affected = this.getAffectedVertices(id);
       const result = this.executeAction(id, action);
       for (const added of result.added || []) affected.add(added);
@@ -210,9 +253,9 @@ export class Hypergraph {
         for (const neighbor of this.getVertexInfo(vertex).neighbors) affected.add(neighbor);
       }
 
-      const validation = this.validateLocalTopology(affected);
+      const validation = this.validateLocalTopology(affected, this.getEdgesTouchingVertices(affected));
       if (!validation.valid) {
-        this.restore(before);
+        this.rollbackTransaction();
         return {
           added: [],
           removed: [],
@@ -220,6 +263,7 @@ export class Hypergraph {
           constraintReason: validation.reason,
         };
       }
+      this.commitTransaction();
       return result;
     }
     return { added: [], removed: [] };
@@ -236,7 +280,17 @@ export class Hypergraph {
     return config.hypergraph?.localTopology || {};
   }
 
-  validateLocalTopology(vertices = this.getAllVertices()) {
+  getEdgesTouchingVertices(vertices) {
+    const vertexSet = vertices instanceof Set ? vertices : new Set(vertices);
+    const touched = [];
+    for (const edge of this.edges) {
+      const edgeArray = this.edgeArray(edge);
+      if (edgeArray.some((vertex) => vertexSet.has(vertex))) touched.push(edgeArray);
+    }
+    return touched;
+  }
+
+  validateLocalTopology(vertices = this.getAllVertices(), touchedEdges = null) {
     const localConfig = this.getLocalTopologyConfig();
     if (!localConfig.enabled) return { valid: true };
 
@@ -249,8 +303,9 @@ export class Hypergraph {
       allowBinaryEdges = true,
     } = localConfig;
 
-    for (const edge of this.edges) {
-      const edgeSize = this.edgeArray(edge).length;
+    const edgesToCheck = touchedEdges || [...this.edges].map((edge) => this.edgeArray(edge));
+    for (const edge of edgesToCheck) {
+      const edgeSize = edge.length;
       if (edgeSize > maxHyperedgeSize) {
         return { valid: false, reason: `hyperedge-size>${maxHyperedgeSize}` };
       }
@@ -319,7 +374,11 @@ export class Hypergraph {
 
   rebuildVertexInfo() {
     this.vertexInfo = new Map();
+    this.maxVertexId = 0;
     for (const edge of this.edges) {
+      for (const vertex of this.edgeArray(edge)) {
+        this.maxVertexId = Math.max(this.maxVertexId, vertex);
+      }
       this.updateVertexInfo(edge, 1);
     }
   }
@@ -390,11 +449,8 @@ export class Hypergraph {
       const vertex = stack.pop();
       if (!visited.has(vertex)) {
         visited.add(vertex);
-        for (const edge of this.edges) {
-          const edgeArray = this.edgeArray(edge);
-          if (edgeArray.includes(vertex)) {
-            stack.push(...edgeArray.filter((v) => !visited.has(v)));
-          }
+        for (const neighbor of this.getVertexInfo(vertex).neighbors) {
+          if (!visited.has(neighbor)) stack.push(neighbor);
         }
       }
     }

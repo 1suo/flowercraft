@@ -1508,7 +1508,9 @@ export class Chemical {
   }
 
   generateRandom(nodeCount = 5, opts = {}) {
-    const seed = (nodeCount * 9973 + (atomCounter & 0xffff)) >>> 0;
+    const seed = Number.isInteger(opts.seed)
+      ? opts.seed >>> 0
+      : (nodeCount * 9973 + (atomCounter & 0xffff)) >>> 0;
     const rng = new RNG(seed);
 
     nodeCount = Math.max(1, Math.min(opts.sizeLimit || 256, nodeCount));

@@ -291,7 +291,7 @@ export class Flower {
   getGraphData() {
     const data = this.graph.toGraphData();
     data.nodes.forEach((node) => {
-      const cell = this.cells.find((c) => c.id === node.id);
+      const cell = this.cellsById.get(node.id);
       if (cell) {
         const phys = cell.getPhysicalBody();
         node.mass = phys.mass;

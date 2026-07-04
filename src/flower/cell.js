@@ -88,7 +88,6 @@ export class Cell {
     
     this.updateDescriptor();
     
-    // Record Birth Snapshot (T0)
     this.recordHistorySnapshot();
   }
 
@@ -404,33 +403,7 @@ export class Cell {
   }
   
   recordHistorySnapshot() {
-    if (this.history.length >= 100) this.history.shift();
-    
-    const chemSnapshot = Array.from(this.chemicalContext.entries())
-      .filter(([id, item]) => item.amount >= 1)
-      .map(([id, item]) => {
-        const descriptor = item.chemical.getDescriptor();
-        return {
-          id,
-          chemical: item.chemical,
-          amount: Math.floor(item.amount),
-          descriptor: BigInt.asUintN(64, descriptor).toString(16)
-        };
-      });
-    
-    this.history.push({
-      tick: this.metrics.age,
-      generation: this.generation,
-      activeGeneIndex: this.activeGeneIndex,
-      expressionCursor: this.expressionCursor,
-      lastExpressionGeneIndex: this.lastExpressionGeneIndex,
-      descriptor: BigInt.asUintN(64, this.descriptor).toString(16),
-      metrics: { ...this.metrics },
-      position: { ...this.position },
-      environment: { ...this.environment },
-      chemicalCount: chemSnapshot.length,
-      chemSnapshot,
-    });
+    this.history.length = 0;
   }
 
   serializeHistorySnapshot(snapshot) {
@@ -725,7 +698,7 @@ export class Cell {
       descriptor: BigInt.asUintN(64, this.descriptor).toString(16),
       metrics: { ...this.metrics },
       color: this.getColor(),
-      history: this.history.map(snapshot => this.serializeHistorySnapshot(snapshot)),
+      history: [],
       chemicalContext: Array.from(this.chemicalContext.entries())
         .map(([id, item]) => this.serializeChemicalContextEntry(id, item))
     };

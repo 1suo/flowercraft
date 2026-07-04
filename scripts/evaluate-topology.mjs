@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { config } from '../src/config.js';
@@ -30,6 +30,7 @@ const DEFAULT_OPTIONS = {
   statusOut: 'public/evolution/status.json',
   bestOut: 'public/evolution/best.json',
   controlIn: 'public/evolution/control.json',
+  lockOut: '.tmp/evolution.pid',
 };
 
 const DESCRIPTOR_COUNT = 8;
@@ -51,6 +52,7 @@ const OPTION_ALIASES = {
   'status-out': 'statusOut',
   'best-out': 'bestOut',
   'control-in': 'controlIn',
+  'lock-out': 'lockOut',
 };
 
 class EvolutionStopSignal extends Error {
@@ -125,6 +127,57 @@ function writeJson(path, data) {
   if (!path) return;
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+}
+
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readPidFile(path) {
+  if (!path || !existsSync(path)) return null;
+  const pid = Number(readFileSync(path, 'utf8'));
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+function acquireRunLock(path) {
+  if (!path) return () => {};
+  mkdirSync(dirname(path), { recursive: true });
+  const existingPid = readPidFile(path);
+  if (existingPid === process.pid) {
+    return () => {
+      if (readPidFile(path) !== process.pid) return;
+      try {
+        unlinkSync(path);
+      } catch {
+        // Lock may already be gone after stop/cleanup.
+      }
+    };
+  }
+  if (pidAlive(existingPid)) {
+    throw new Error(`Topology evaluator already running as pid ${existingPid}.`);
+  }
+  if (existingPid) {
+    try {
+      unlinkSync(path);
+    } catch {
+      // Ignore stale lock cleanup races.
+    }
+  }
+  writeFileSync(path, `${process.pid}\n`);
+  return () => {
+    if (readPidFile(path) !== process.pid) return;
+    try {
+      unlinkSync(path);
+    } catch {
+      // Lock may already be gone after stop/cleanup.
+    }
+  };
 }
 
 function readControl(options) {
@@ -620,8 +673,12 @@ function tissue2dMetrics(finalSnapshot, snapshots, tissue) {
     + bandScore(finalSnapshot.openRatio, 0.18, 0.70) * 0.24
     + tissue.overboundCleanScore * 0.32,
   );
+  const expectedBoundaryFloor = Math.max(
+    0.015,
+    Math.min(0.12, 1.8 / Math.sqrt(Math.max(1, largestFlatSurfaceFaces))),
+  );
   const boundaryInteriorScore = clamp01(
-    bandScore(architecture.largestFlatOpenToInteriorRatio || 0, 0.06, 1.20) * 0.62
+    bandScore(architecture.largestFlatOpenToInteriorRatio || 0, expectedBoundaryFloor, 1.20) * 0.62
     + (1 - (architecture.largestFlatOverboundEdgeRatio || 0)) * 0.38,
   );
   const sheetQualityScore = clamp01(
@@ -656,6 +713,7 @@ function tissue2dMetrics(finalSnapshot, snapshots, tissue) {
     sheetQualityScore: round(sheetQualityScore),
     manifoldBandScore: round(manifoldBandScore),
     boundaryInteriorScore: round(boundaryInteriorScore),
+    expectedBoundaryFloor: round(expectedBoundaryFloor),
     sheetExpansionScore: round(sheetExpansionScore),
     faceGrowthScore: round(faceGrowthScore),
     densityScore: round(densityScore),
@@ -1329,7 +1387,9 @@ function generateContextSource(options) {
   const count = minCount + Math.floor(Math.random() * (maxCount - minCount + 1));
   return Array.from({ length: count }, (_, index) => {
     const chemical = new Chemical(`evo_env_${index}`);
-    chemical.generateRandom(2 + Math.floor(Math.random() * 8));
+    chemical.generateRandom(2 + Math.floor(Math.random() * 8), {
+      seed: Math.floor(Math.random() * 0x100000000),
+    });
     const amount = options.defaultContextAmount || 2000;
     return serializeContextChemical(chemical, amount * (0.72 + Math.random() * 0.56));
   });
@@ -1337,7 +1397,9 @@ function generateContextSource(options) {
 
 function randomContextItem(index, options) {
   const chemical = new Chemical(`evo_mut_${index}_${Math.floor(Math.random() * 1e9)}`);
-  chemical.generateRandom(2 + Math.floor(Math.random() * 8));
+  chemical.generateRandom(2 + Math.floor(Math.random() * 8), {
+    seed: Math.floor(Math.random() * 0x100000000),
+  });
   return serializeContextChemical(chemical, (options.defaultContextAmount || 2000) * (0.65 + Math.random() * 0.75));
 }
 
@@ -1587,7 +1649,58 @@ function mutationLaneOptions(options, index, childCount) {
       mutationLane: 'medium',
     };
   }
+  if (ratio < 0.97) {
+    return {
+      ...options,
+      mutationGeneRateMin: 0.012,
+      mutationGeneRateMax: 0.10,
+      mutationOpcodeRateMin: 0.003,
+      mutationOpcodeRateMax: 0.045,
+      mutationSpanMin: 0.020,
+      mutationSpanMax: 0.14,
+      contextMutationRate: Math.min(options.contextMutationRate, 0.10),
+      contextAmountJitter: Math.min(options.contextAmountJitter, 0.20),
+      mutationLane: 'archive',
+    };
+  }
   return { ...options, mutationLane: 'broad' };
+}
+
+function chooseArchiveParent(allEvaluated, champion) {
+  const archive = topEntries(allEvaluated, 6).filter((entry) => entry?.genotype);
+  if (archive.length === 0) return champion;
+  return archive[Math.floor(Math.random() * archive.length)] || champion;
+}
+
+function createChildCandidate(champion, allEvaluated, childOptions) {
+  if (childOptions.mutationLane === 'broad') {
+    return {
+      genotype: new Genotype(),
+      contextSource: generateContextSource(childOptions),
+      mutation: {
+        lane: 'random',
+        geneRate: 1,
+        opcodeRate: 1,
+        spanRatio: 1,
+        rangeStart: 0,
+        rangeEnd: null,
+        span: null,
+      },
+    };
+  }
+
+  const parent = childOptions.mutationLane === 'archive'
+    ? chooseArchiveParent(allEvaluated, champion)
+    : champion;
+  const child = mutateChampion(parent.genotype, parent.contextSource, childOptions);
+  return {
+    ...child,
+    mutation: {
+      ...child.mutation,
+      parentId: parent.id,
+      parentScore: parent.score,
+    },
+  };
 }
 
 function selectUniqueWinners(evaluated, options) {
@@ -1735,8 +1848,23 @@ function goalSummary() {
   ];
 }
 
+function topEntries(entries, limit) {
+  const top = [];
+  const normalizedLimit = Math.max(0, Math.round(limit));
+  if (normalizedLimit === 0) return top;
+
+  for (const entry of entries) {
+    let insertAt = top.findIndex((candidate) => entry.score > candidate.score);
+    if (insertAt === -1) insertAt = top.length;
+    if (insertAt >= normalizedLimit) continue;
+    top.splice(insertAt, 0, entry);
+    if (top.length > normalizedLimit) top.pop();
+  }
+  return top;
+}
+
 function writeEvolutionStatus(options, state) {
-  const sorted = [...state.allEvaluated].sort((a, b) => b.score - a.score);
+  const best = topEntries(state.allEvaluated, 8);
   const elapsedMs = Date.now() - state.startedAt;
   const infinite = state.infinite || !Number.isFinite(state.totalPlanned);
   const totalPlanned = infinite ? null : Math.max(1, state.totalPlanned);
@@ -1761,12 +1889,16 @@ function writeEvolutionStatus(options, state) {
     current: state.current ? compactCandidate(state.current) : null,
     evaluating: state.evaluating ? compactCandidate(state.evaluating) : null,
     champion: state.champion ? compactCandidate(state.champion, 1) : null,
-    best: sorted.slice(0, 8).map((entry, index) => compactCandidate(entry, index + 1)),
+    best: best.map((entry, index) => compactCandidate(entry, index + 1)),
   });
+}
+
+function writeEvolutionBest(options, allEvaluated) {
+  const best = topEntries(allEvaluated, Math.max(8, options.winners));
   writeJson(options.bestOut, {
     generatedAt: new Date().toISOString(),
     goals: goalSummary(),
-    examples: sorted.slice(0, Math.max(8, options.winners)).map((entry, index) => toExample(entry, index, options)),
+    examples: best.map((entry, index) => toExample(entry, index, options)),
   });
 }
 
@@ -1921,6 +2053,7 @@ async function runEvaluation(options) {
     runState.phase = 'rounds';
     writeEvolutionStatus(options, runState);
     checkpointExamples(options, allEvaluated, buildRunMetadata());
+    writeEvolutionBest(options, allEvaluated);
     console.log(
       `initial ${initialPopulation}: champion=${champion.score} flat2d=${champion.tissue2d?.largestFlatSurfaceFaces || 0}/${champion.tissue2d?.flatSurfaceFaceCount || 0} topology=${champion.topologyScore} tissue=${champion.tissueScore} connected=${champion.connectednessScore} vertices=${champion.vertexCountScore} bigBranches=${champion.bigBranchPenalty} color=${champion.colorRichnessScore} context=${champion.contextScore} cells=${champion.cells} depth=${champion.topology.maxDistance}`,
     );
@@ -1931,7 +2064,7 @@ async function runEvaluation(options) {
       for (let index = 0; index < childCount; index++) {
         await obeyEvolutionControl(options, runState);
         const childOptions = mutationLaneOptions(options, index, childCount);
-        const child = mutateChampion(champion.genotype, champion.contextSource, childOptions);
+        const child = createChildCandidate(champion, allEvaluated, childOptions);
         const entry = await evaluateGenotype(child.genotype, options, `${roundIndex}:${index}`, child.contextSource, runState);
         evaluatedChildren.push({
           ...entry,
@@ -1959,6 +2092,7 @@ async function runEvaluation(options) {
       pruneCandidateArchive(allEvaluated, options, champion);
       writeEvolutionStatus(options, runState);
       checkpointExamples(options, allEvaluated, buildRunMetadata());
+      writeEvolutionBest(options, allEvaluated);
       console.log(
         `round ${roundIndex}/${infinite ? '∞' : rounds}: child=${bestChild.score} champion=${champion.score} flat2d=${champion.tissue2d?.largestFlatSurfaceFaces || 0}/${champion.tissue2d?.flatSurfaceFaceCount || 0} topology=${champion.topologyScore} tissue=${champion.tissueScore} connected=${champion.connectednessScore} vertices=${champion.vertexCountScore} bigBranches=${champion.bigBranchPenalty} color=${champion.colorRichnessScore} context=${champion.contextScore} cells=${champion.cells} depth=${champion.topology.maxDistance}${improved ? ' improved' : ''}`,
       );
@@ -1972,6 +2106,7 @@ async function runEvaluation(options) {
     runState.champion = allEvaluated[0];
     runState.current = allEvaluated[0];
     writeEvolutionStatus(options, runState);
+    writeEvolutionBest(options, allEvaluated);
     return result;
     } catch (error) {
       if (!(error instanceof EvolutionStopSignal)) throw error;
@@ -1985,14 +2120,20 @@ async function runEvaluation(options) {
       writeEvolutionStatus(options, runState);
       if (allEvaluated.length === 0) return null;
       checkpointExamples(options, allEvaluated, buildRunMetadata());
+      writeEvolutionBest(options, allEvaluated);
       return result;
     }
   });
 }
 
 const options = parseArgs(process.argv.slice(2));
-const result = await runEvaluation(options);
-if (result) {
-  writeJson(options.out, result);
-  console.log(`saved ${result.examples.length} topology examples to ${options.out}`);
+const releaseLock = acquireRunLock(options.lockOut);
+try {
+  const result = await runEvaluation(options);
+  if (result) {
+    writeJson(options.out, result);
+    console.log(`saved ${result.examples.length} topology examples to ${options.out}`);
+  }
+} finally {
+  releaseLock();
 }

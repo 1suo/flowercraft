@@ -2,11 +2,12 @@ import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 function evolutionControlPlugin() {
   const controlPath = resolve("public/evolution/control.json");
+  const lockPath = resolve(".tmp/evolution.pid");
   let evaluatorProcess = null;
 
   const writeJson = (path, data) => {
@@ -21,6 +22,33 @@ function evolutionControlPlugin() {
     } catch {
       return { command: "run" };
     }
+  };
+
+  const readPid = () => {
+    if (!existsSync(lockPath)) return null;
+    const pid = Number(readFileSync(lockPath, "utf8"));
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  };
+
+  const isPidAlive = (pid) => {
+    if (!pid) return false;
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const clearDeadLock = () => {
+    const pid = readPid();
+    if (!pid || isPidAlive(pid)) return pid;
+    try {
+      unlinkSync(lockPath);
+    } catch {
+      // Another control request may have already removed it.
+    }
+    return null;
   };
 
   const sendJson = (res, status, data) => {
@@ -50,10 +78,11 @@ function evolutionControlPlugin() {
     configureServer(server) {
       server.middlewares.use("/evolution/control", async (req, res) => {
         if (req.method === "GET") {
+          const pid = clearDeadLock();
           return sendJson(res, 200, {
             available: true,
-            running: Boolean(evaluatorProcess && !evaluatorProcess.killed),
-            pid: evaluatorProcess?.pid || null,
+            running: Boolean(pid),
+            pid,
             control: readControl(),
           });
         }
@@ -71,12 +100,22 @@ function evolutionControlPlugin() {
 
           if (action === "run") {
             writeJson(controlPath, { command: "run", updatedAt: new Date().toISOString() });
-            if (!evaluatorProcess || evaluatorProcess.killed || evaluatorProcess.exitCode !== null) {
+            const existingPid = clearDeadLock();
+            if (!existingPid) {
+              mkdirSync(dirname(lockPath), { recursive: true });
               evaluatorProcess = spawn(process.execPath, ["scripts/evaluate-topology.mjs"], {
                 cwd: process.cwd(),
                 stdio: "inherit",
               });
+              writeFileSync(lockPath, `${evaluatorProcess.pid}\n`);
               evaluatorProcess.once("exit", () => {
+                if (readPid() === evaluatorProcess?.pid) {
+                  try {
+                    unlinkSync(lockPath);
+                  } catch {
+                    // The lock may have been removed by another process.
+                  }
+                }
                 evaluatorProcess = null;
               });
             }
@@ -84,11 +123,12 @@ function evolutionControlPlugin() {
             writeJson(controlPath, { command: action, updatedAt: new Date().toISOString() });
           }
 
+          const pid = clearDeadLock();
           return sendJson(res, 200, {
             available: true,
             action,
-            running: Boolean(evaluatorProcess && !evaluatorProcess.killed),
-            pid: evaluatorProcess?.pid || null,
+            running: Boolean(pid),
+            pid,
             control: readControl(),
           });
         } catch (error) {
