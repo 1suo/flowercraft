@@ -42,6 +42,30 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-03] Reoriented background evolution selection to 2D tissue surfaces
+    Files changed: scripts/evaluate-topology.mjs
+    Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced the broad beauty-led champion score with a `tissue2dScore`-dominant objective. The new primary metric rewards largest connected dual-surface face tissue, total face count, sheet/fold/rim face ratio, connected surface coherence, low debris, manifold open/closed/overbound band quality, useful face density, and face growth across snapshots. Topology, connectedness, vertex count, legacy tissue coherence, color richness, and chemical context now act as weak stabilizers/tie-breakers; the old beauty criteria remain serialized for diagnostics. Loosened the size penalty so early face-producing candidates retain an optimization gradient.
+    Status: WAITING
+
+    [2026-07-02] Added plant-mesh beauty criteria to evolution scoring
+    Files changed: scripts/evaluate-topology.mjs, src/components/evolution/EvolutionTab.vue
+    Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/components/evolution/NEOLIT.md, src/flower/TODO.org
+    Notes: Added a dominant 20-part beautyCriteria aggregate using deterministic topology/descriptor proxies for plant mesh qualities such as connected body, radial balance, layered whorls, controlled branching, branch hierarchy, surface continuity, low intersection proxies, vertex density, petal-like tissue, tips, silhouette richness, color-region coherence, and growth gradient. Existing tissue/topology/connectedness/vertex/color/context goals remain secondary. Size, big-branch, and early-branch gates suppress visually poor candidates, and a direct small-vertex penalty prevents tiny meshes from winning. Evolution status and best JSON now expose beautyCriteriaScore and full criteria details for live inspection.
+    Status: WAITING
+
+    [2026-07-02] Added bounded runtime vertex separation to physics relaxation
+    Files changed: src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
+    Notes: GPU and worker relaxation now apply exact edge projection, periodic non-linked vertex separation for bounded-size meshes, and a second exact edge projection so crossings are reduced without leaving spring lengths loose. The change addresses poor visual relaxation where charge plus edge-only constraints left close non-linked vertices intersecting.
+    Status: WAITING
+
+    [2026-07-02] Added live background evolution goals and monitor
+    Files changed: scripts/evaluate-topology.mjs, src/App.vue, src/components/FlowerRenderer.vue, src/components/layout/BottomNavigation.vue, src/components/evolution/EvolutionTab.vue
+    Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/components/evolution/NEOLIT.md, src/data/NEOLIT.md, src/flower/TODO.org
+    Notes: Evaluator candidates now evolve genotype plus chemical context, score explicit topology/tissue/connectedness/vertex-count/attachment/color/context goals, apply a tissue gate, subtract strong small-vertex, big-branch, and early-branching penalties, and stream live status plus best candidates to public/evolution JSON. Child mutation uses wide random per-child gene/opcode/span rates and stronger context mutation. Added a separate Evolution tab that polls the live files and renders selected winners with their evolved context without changing lab lineage state. The preview follows the current rank-1 candidate by default and stops only when another row is explicitly selected. Evolution is open-ended by default and checkpoints winner examples every round; finite rounds are only an explicit diagnostic option. Polling status no longer remounts the preview, so a winner is regrown only when its candidate identity replaces the previous selected winner. The tab also shows a compact current-process/champion strip sourced from live status JSON.
+    Status: WAITING
+
     [2026-05-31] Enforced exact linked-edge length without growth contraction
     Files changed: src/components/FlowerRenderer.vue, src/flower/edgeConstraints.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org

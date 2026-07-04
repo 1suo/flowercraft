@@ -127,3 +127,39 @@
       * Method: `POST`
 
 ** Flower Evolution & Seeds (See src/flower/TODO.org)
+
+*** Agent Notes
+     [2026-07-03] Simplified topology evaluator fitness to maximize 2D tissue size.
+     Files changed: scripts/evaluate-topology.mjs, src/components/evolution/EvolutionTab.vue
+     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), src/components/evolution/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Removed topology, color, chemical context, connectedness, and legacy beauty metrics from positive selection; retained them as diagnostics while using raw largest connected flat 2D face count (`largestFlatSurfaceFaces`) minus a bounded sub-one-point degeneracy penalty. Removed the topology-class diversity cap from winner export so examples follow score order except for duplicate genotypes. Made status `current` point to the selected champion, added `evaluating` for sampled children, and split child mutation into local/medium/broad lanes so most children are incremental edits around the champion.
+
+*** Agent Notes
+     [2026-07-04] Reduced 2D manifold selection guide to the evaluator criterion.
+     Files changed: /data/data/com.termux/files/home/storage/shared/storage/emulated/0/flower/flowerlab/0_inbox/2d manifold evaluation.md
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Checked `scripts/evaluate-topology.mjs` automated evolution flow and documented that selection has one positive criterion: maximize the largest connected 2D-manifold-like flat surface (`largestFlatSurfaceFaces`), with all other metrics treated as diagnostics or bounded same-size tie ordering.
+
+*** Agent Notes
+     [2026-07-04] Added Evolution tab run, pause, and stop controls.
+     Files changed: vite.config.js, scripts/evaluate-topology.mjs, src/components/evolution/EvolutionTab.vue
+     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), src/components/evolution/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Added a Vite dev-only `/evolution/control` endpoint that starts/resumes the evaluator and writes `public/evolution/control.json` for pause/stop. The evaluator now cooperatively reads that control file between grow steps and candidate evaluations, emits paused/stopped status, and avoids overwriting example genotypes when stopped before any candidate completes. The Evolution tab now exposes Run/Pause/Stop buttons with status-line feedback while static hosting remains monitor-only.
+
+*** Agent Notes
+     [2026-07-04] Added largest-flat-surface boundary/interior quality gate.
+     Files changed: scripts/evaluate-topology.mjs, src/components/evolution/EvolutionTab.vue
+     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), src/flower/NEOLIT.md (COMPONENT level), src/components/evolution/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Added open/interior/overbound edge incidence metrics for the largest connected flat surface component. The resulting boundary/interior score feeds `boundaryGate` inside the bounded degeneracy penalty, so shredded high-boundary surfaces and overgrown non-manifold patches lose within the same flat-face-count band while `largestFlatSurfaceFaces` remains the only positive selection objective. Evolution tab candidate rows and inspector now show the largest-flat-component B/I ratio.
+
+*** Agent Notes
+     [2026-07-04] Added configurable tissue-like topology constraints.
+     Files changed: src/config.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
+     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Added `config.hypergraph.localTopology` as a post-rewrite validation layer around `applyProceduralRule()` so VM `GG` match/action algebra stays unchanged. Rewrites now snapshot, execute, validate affected local neighborhoods against manifold-like pair incidence and local complexity limits, and roll back with a constrained result when rejected.
+
+*** Agent Notes
+     [2026-07-04] Fixed GPU leaf-level repulsion.
+     Files changed: src/flower/physicsGPU_octree.js
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Reverted the rejected physics config retune and restored exact edge settings. Updated the WebGPU Barnes-Hut shader so leaf octree nodes perform direct particle-particle force calculations instead of treating nearby/co-located vertices as one aggregate force center, targeting poor non-link repulsion without changing worker physics constants.

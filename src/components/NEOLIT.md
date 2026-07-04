@@ -8,6 +8,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 ### 1. Feature Modules
 - **Lab (`lab/`):** The primary gameplay view. Contains the flower simulation renderer, statistics, and evolution controls. (See `lab/NEOLIT.md`)
   - **`LabPanel.vue`**: Separate compact top overlays for flower stats and chemistry controls, plus a chemistry/mutation settings popup. Plain regrow and draft preview/discard controls are owned by the renderer action overlay; lineage controls own mint/genotype/new-lineage sizing affordances.
+- **Evolution (`evolution/`):** Live evaluator monitor and local dev control surface. Polls static JSON written by the background topology evaluator, can start/resume/pause/stop the local evaluator through Vite middleware, and renders selected best candidates without changing the active lab lineage. (See `evolution/NEOLIT.md`)
 - **Chemistry (`chemistry/`):** Encyclopedia of discovered chemicals and periodic table views.
 - **Market (`market/`):** Marketplace for buying/selling DNA and items.
 - **Social (`social/`):** Leaderboards, tasks, and referral systems.
@@ -28,10 +29,12 @@ Reusable, stateless UI components implementing the design system.
   - Passes the rendered flower's serialized creation context into `LabPanel`, where top context shortcuts can restore or randomize the environment source and request that the lab recreate the current lineage/draft flower from the same genotype.
   - Exposes `grow(steps)` so the lab action overlay can grow the currently visible renderer without routing through the panel popup.
   - Routes chemistry popup injections and saved-context loads to the environment; saved-context selection updates the store-owned environment source and active renderers replace their worker environment from a cloned plain serialized payload. Root chemistry is populated by simulation absorption rather than direct UI targeting.
+  - Worker initialization prefers a flower object's `creationContextSource` when present, then falls back to the active store environment. This lets read-only compare/evolution renderers replay a genotype under the chemistry context that created it without overwriting lab settings.
   - Runs the physics relaxation loop on WebGPU (`PhysicsGPUOctree`) with a d3-force-3d worker fallback.
   - Stops the WebGPU relaxation loop at the same alpha floor as the worker backend, and skips full scene rendering while idle unless controls, physics, topology updates, resize, or mutation-mode ring animation make a new frame necessary.
   - Preserves node positions/velocities across growth updates and seeds new nodes near connected preserved neighbors.
   - Applies edge-only exact-length projection immediately after worker topology handoff, before mesh rebuild and physics restart. Existing rendered node ids are locked during this pass so new topology absorbs length correction instead of contracting the whole flower.
+  - Runtime GPU/worker relaxation periodically separates close non-linked vertices after force integration and then re-tightens linked edges, reducing visible crossings while keeping exact spring lengths. GPU charge uses exact leaf-level particle repulsion so vertices sharing an octree leaf are not collapsed into one aggregate force center.
   - Segments rendered edge lines at `PHYSICS_CONFIG.maxRelaxedEdgeLength` as a display fallback; physical linked-edge projection is owned by `src/flower/edgeConstraints.js`.
   - Draws transparent faces before edge lines with face depth writes and a small polygon offset. Edge lines are depth-tested, so surface edges stay visible without becoming a screen overlay through front faces.
   - Draws ambient glow through Three.js postprocessing (`EffectComposer` + `RenderPass` + `UnrealBloomPass` + `OutputPass`) instead of custom blur shaders or point sprites. The composer renders first as a background bloom layer, then the normal scene renders over it with depth cleared so mesh/edges stay crisp.

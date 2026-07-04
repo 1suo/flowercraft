@@ -3,6 +3,8 @@
 ## Scope
 The Lab module is the central hub of the application where the user interacts with their flowers. It allows users to view the simulation, monitor real-time statistics, and manage the evolution of their plants.
 
+The background evaluator is monitored in the separate `evolution/` tab. Lab mutation and lineage controls remain local to the active player flower and do not automatically adopt background winners.
+
 ## Key Components
 
 ### 1. Main View
