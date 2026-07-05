@@ -18,6 +18,59 @@ function topologySignature(nodeCount, links, triangles) {
   return `${nodeCount}|${linkSig}|${triSig}`;
 }
 
+function pointFromFlat(pos, index) {
+  return {
+    x: pos[index * 4],
+    y: pos[index * 4 + 1],
+    z: pos[index * 4 + 2],
+  };
+}
+
+function sub(a, b) {
+  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+}
+
+function cross(a, b) {
+  return {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  };
+}
+
+function dot(a, b) {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function length3(v) {
+  return Math.hypot(v.x, v.y, v.z);
+}
+
+function normalize3(v, fallback = { x: 0, y: 1, z: 0 }) {
+  const len = length3(v);
+  if (len > 1e-8) return { x: v.x / len, y: v.y / len, z: v.z / len };
+  return fallback;
+}
+
+function segmentTriangleHit(p0, p1, a, b, c) {
+  const epsilon = 1e-7;
+  const direction = sub(p1, p0);
+  const edge1 = sub(b, a);
+  const edge2 = sub(c, a);
+  const h = cross(direction, edge2);
+  const det = dot(edge1, h);
+  if (Math.abs(det) < epsilon) return false;
+  const invDet = 1 / det;
+  const s = sub(p0, a);
+  const u = invDet * dot(s, h);
+  if (u <= epsilon || u >= 1 - epsilon) return false;
+  const q = cross(s, edge1);
+  const v = invDet * dot(direction, q);
+  if (v <= epsilon || u + v >= 1 - epsilon) return false;
+  const t = invDet * dot(edge2, q);
+  return t > epsilon && t < 1 - epsilon;
+}
+
 export class PhysicsXPBDGPU {
   constructor(device, options = {}) {
     this.device = device;
@@ -824,6 +877,7 @@ export class PhysicsXPBDGPU {
     const vel = new Float32Array(this.stagingVelocityBuffer.getMappedRange()).slice(0, this.nodeCount * 4);
     this.stagingPositionBuffer.unmap();
     this.stagingVelocityBuffer.unmap();
+    const adjusted = this.repairReadbackIntersections(pos, vel);
     for (let i = 0; i < this.nodeCount; i++) {
       const node = this.nodes[i];
       if (!node) continue;
@@ -833,6 +887,11 @@ export class PhysicsXPBDGPU {
       node.vx = vel[i * 4];
       node.vy = vel[i * 4 + 1];
       node.vz = vel[i * 4 + 2];
+    }
+    if (adjusted > 0) {
+      this.device.queue.writeBuffer(this.positionBuffer, 0, pos);
+      this.device.queue.writeBuffer(this.nextPositionBuffer, 0, pos);
+      this.device.queue.writeBuffer(this.velocityBuffer, 0, vel);
     }
     this.refreshCollisionTopology();
     const positions = [];
@@ -848,7 +907,113 @@ export class PhysicsXPBDGPU {
       velocities,
       positionsFlat: pos,
       velocitiesFlat: vel,
-      adjusted: 0,
+      adjusted,
     };
+  }
+
+  repairReadbackIntersections(pos, vel) {
+    if (!this.links.length || !this.triangles.length) return 0;
+    const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackRepairMaxNodes ?? 2500));
+    if (this.nodeCount > maxNodes) return 0;
+
+    const thickness = Math.max(0.5, finite(this.options.gpuCollisionThickness, Math.min(2.5, this.options.collisionThickness ?? 2.5)));
+    const push = Math.max(0.05, finite(this.options.gpuReadbackRepairDistance, thickness * 0.7));
+    const cellSize = Math.max(PHYSICS_CONFIG.linkDistance * 1.5, thickness * 2);
+    const triangleGrid = new Map();
+    const addCell = (key, tri) => {
+      const bucket = triangleGrid.get(key) || [];
+      bucket.push(tri);
+      triangleGrid.set(key, bucket);
+    };
+    const gridKey = (x, y, z) => `${Math.floor(x / cellSize)},${Math.floor(y / cellSize)},${Math.floor(z / cellSize)}`;
+
+    for (const tri of this.triangles) {
+      const points = tri.map((index) => pointFromFlat(pos, index));
+      const minX = Math.min(...points.map((p) => p.x)) - thickness;
+      const minY = Math.min(...points.map((p) => p.y)) - thickness;
+      const minZ = Math.min(...points.map((p) => p.z)) - thickness;
+      const maxX = Math.max(...points.map((p) => p.x)) + thickness;
+      const maxY = Math.max(...points.map((p) => p.y)) + thickness;
+      const maxZ = Math.max(...points.map((p) => p.z)) + thickness;
+      for (let gx = Math.floor(minX / cellSize); gx <= Math.floor(maxX / cellSize); gx++) {
+        for (let gy = Math.floor(minY / cellSize); gy <= Math.floor(maxY / cellSize); gy++) {
+          for (let gz = Math.floor(minZ / cellSize); gz <= Math.floor(maxZ / cellSize); gz++) {
+            addCell(`${gx},${gy},${gz}`, tri);
+          }
+        }
+      }
+    }
+
+    const maxCandidates = Math.max(1, Math.round(this.options.gpuReadbackRepairCandidatesPerEdge ?? 32));
+    let adjusted = 0;
+    const moveNode = (index, normal, scale) => {
+      if (pos[index * 4 + 3] > 0.5) return;
+      pos[index * 4] += normal.x * scale;
+      pos[index * 4 + 1] += normal.y * scale;
+      pos[index * 4 + 2] += normal.z * scale;
+      vel[index * 4] = 0;
+      vel[index * 4 + 1] = 0;
+      vel[index * 4 + 2] = 0;
+    };
+
+    for (const link of this.links) {
+      const aIndex = link.source;
+      const bIndex = link.target;
+      const p0 = pointFromFlat(pos, aIndex);
+      const p1 = pointFromFlat(pos, bIndex);
+      const minX = Math.min(p0.x, p1.x) - thickness;
+      const minY = Math.min(p0.y, p1.y) - thickness;
+      const minZ = Math.min(p0.z, p1.z) - thickness;
+      const maxX = Math.max(p0.x, p1.x) + thickness;
+      const maxY = Math.max(p0.y, p1.y) + thickness;
+      const maxZ = Math.max(p0.z, p1.z) + thickness;
+      const candidates = [];
+      const seen = new Set();
+      for (let gx = Math.floor(minX / cellSize); gx <= Math.floor(maxX / cellSize); gx++) {
+        for (let gy = Math.floor(minY / cellSize); gy <= Math.floor(maxY / cellSize); gy++) {
+          for (let gz = Math.floor(minZ / cellSize); gz <= Math.floor(maxZ / cellSize); gz++) {
+            for (const tri of triangleGrid.get(`${gx},${gy},${gz}`) || []) {
+              if (tri.includes(aIndex) || tri.includes(bIndex)) continue;
+              const key = tri.join('-');
+              if (seen.has(key)) continue;
+              seen.add(key);
+              candidates.push(tri);
+              if (candidates.length >= maxCandidates) break;
+            }
+            if (candidates.length >= maxCandidates) break;
+          }
+          if (candidates.length >= maxCandidates) break;
+        }
+        if (candidates.length >= maxCandidates) break;
+      }
+
+      for (const tri of candidates) {
+        const ta = pointFromFlat(pos, tri[0]);
+        const tb = pointFromFlat(pos, tri[1]);
+        const tc = pointFromFlat(pos, tri[2]);
+        if (!segmentTriangleHit(p0, p1, ta, tb, tc)) continue;
+        const normal = normalize3(cross(sub(tb, ta), sub(tc, ta)));
+        const midpoint = {
+          x: (p0.x + p1.x) * 0.5,
+          y: (p0.y + p1.y) * 0.5,
+          z: (p0.z + p1.z) * 0.5,
+        };
+        const triCenter = {
+          x: (ta.x + tb.x + tc.x) / 3,
+          y: (ta.y + tb.y + tc.y) / 3,
+          z: (ta.z + tb.z + tc.z) / 3,
+        };
+        const oriented = dot(sub(midpoint, triCenter), normal) < 0
+          ? { x: -normal.x, y: -normal.y, z: -normal.z }
+          : normal;
+        moveNode(aIndex, oriented, push * 0.5);
+        moveNode(bIndex, oriented, push * 0.5);
+        moveNode(tri[0], oriented, -push / 3);
+        moveNode(tri[1], oriented, -push / 3);
+        moveNode(tri[2], oriented, -push / 3);
+        adjusted++;
+      }
+    }
+    return adjusted;
   }
 }
