@@ -785,6 +785,12 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   ]) {
     assert.ok(gpuXpbdSource.includes(token), `GPU XPBD should include ${token} instead of regressing to edge-only relaxation`);
   }
+  assert.ok(
+    gpuXpbdSource.includes('gravityMassInfluence: f32')
+      && gpuXpbdSource.includes('mass * params.gravityMassInfluence')
+      && gpuXpbdSource.includes('params.vertexSeparationStrength'),
+    'GPU XPBD should keep gravity mass influence separate from vertex separation strength',
+  );
 }
 
 {

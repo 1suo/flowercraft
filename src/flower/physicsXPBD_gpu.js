@@ -80,6 +80,7 @@ export class PhysicsXPBDGPU {
         collisionThickness: f32,
         gravityY: f32,
         gravityBase: f32,
+        gravityMassInfluence: f32,
         velocityDamping: f32,
         maxVelocity: f32,
         vertexSeparationStrength: f32,
@@ -323,7 +324,7 @@ export class PhysicsXPBDGPU {
         }
         let mass = max(1.0, velocities[i].w);
         var velocity = velocities[i].xyz;
-        velocity.y += (params.gravityY - positions[i].y) * (params.gravityBase + mass * params.vertexSeparationStrength) * params.alpha;
+        velocity.y += (params.gravityY - positions[i].y) * (params.gravityBase + mass * params.gravityMassInfluence) * params.alpha;
         let speed = length(velocity);
         if (speed > params.maxVelocity) {
           velocity *= params.maxVelocity / speed;
@@ -837,24 +838,24 @@ export class PhysicsXPBDGPU {
     const gravityScale = Math.max(0, finite(this.options.gravityStrength, 0))
       / Math.max(1e-9, PHYSICS_CONFIG.xpbd.gravityStrength);
     f32[13] = PHYSICS_CONFIG.gravityBase * gravityScale;
-    f32[14] = this.options.velocityDamping;
-    f32[15] = this.options.maxVelocity;
-    f32[16] = PHYSICS_CONFIG.gravityMassInfluence * gravityScale;
+    f32[14] = PHYSICS_CONFIG.gravityMassInfluence * gravityScale;
+    f32[15] = this.options.velocityDamping;
+    f32[16] = this.options.maxVelocity;
     f32[17] = 0.35;
-    f32[18] = this.restVolume;
-    f32[19] = this.options.volumeStiffness;
-    f32[20] = 0.25;
-    f32[21] = this.options.intersectionRepairStrength;
-    u32[22] = this.graphOffsets?.neighborMeta || 0;
-    u32[23] = this.graphOffsets?.neighborItems || 0;
-    u32[24] = this.graphOffsets?.triangles || 0;
-    u32[25] = this.graphOffsets?.triangleMeta || 0;
-    u32[26] = this.graphOffsets?.triangleIncidents || 0;
-    u32[27] = this.graphOffsets?.hinges || 0;
-    u32[28] = this.graphOffsets?.hingeMeta || 0;
-    u32[29] = this.graphOffsets?.hingeIncidents || 0;
-    u32[30] = this.graphOffsets?.edges || 0;
-    u32[31] = 0;
+    f32[18] = 0.35;
+    f32[19] = this.restVolume;
+    f32[20] = this.options.volumeStiffness;
+    f32[21] = 0.25;
+    f32[22] = this.options.intersectionRepairStrength;
+    u32[23] = this.graphOffsets?.neighborMeta || 0;
+    u32[24] = this.graphOffsets?.neighborItems || 0;
+    u32[25] = this.graphOffsets?.triangles || 0;
+    u32[26] = this.graphOffsets?.triangleMeta || 0;
+    u32[27] = this.graphOffsets?.triangleIncidents || 0;
+    u32[28] = this.graphOffsets?.hinges || 0;
+    u32[29] = this.graphOffsets?.hingeMeta || 0;
+    u32[30] = this.graphOffsets?.hingeIncidents || 0;
+    u32[31] = this.graphOffsets?.edges || 0;
     this.device.queue.writeBuffer(this.paramsBuffer, 0, buffer);
   }
 
@@ -912,10 +913,18 @@ export class PhysicsXPBDGPU {
     this.stagingVelocityBuffer.unmap();
     const positions = [];
     const velocities = [];
-    for (let i = 0; i < this.nodeCount; i++) {
-      positions.push({ x: pos[i * 4], y: pos[i * 4 + 1], z: pos[i * 4 + 2] });
-      velocities.push({ x: vel[i * 4], y: vel[i * 4 + 1], z: vel[i * 4 + 2] });
+    if (this.options.readObjects !== false) {
+      for (let i = 0; i < this.nodeCount; i++) {
+        positions.push({ x: pos[i * 4], y: pos[i * 4 + 1], z: pos[i * 4 + 2] });
+        velocities.push({ x: vel[i * 4], y: vel[i * 4 + 1], z: vel[i * 4 + 2] });
+      }
     }
-    return { positions, velocities, adjusted: 0 };
+    return {
+      positions,
+      velocities,
+      positionsFlat: pos,
+      velocitiesFlat: vel,
+      adjusted: 0,
+    };
   }
 }

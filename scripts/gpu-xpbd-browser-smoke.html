@@ -61,12 +61,14 @@
           if (message.type !== 'tick') return;
           latest = message;
           if ((message.tickCount || 0) < 4) return;
-          const finite = message.positions.length === nodes.length
-            && message.positions.every((position) => Number.isFinite(position.x) && Number.isFinite(position.y) && Number.isFinite(position.z));
+          const positionsFlat = message.positionsFlat;
+          const finite = positionsFlat instanceof Float32Array
+            && positionsFlat.length === nodes.length * 4
+            && Array.from(positionsFlat).every((value) => Number.isFinite(value));
           const movedDistance = Math.hypot(
-            message.positions[4].x - message.positions[0].x,
-            message.positions[4].y - message.positions[0].y,
-            message.positions[4].z - message.positions[0].z,
+            positionsFlat[4 * 4] - positionsFlat[0],
+            positionsFlat[4 * 4 + 1] - positionsFlat[1],
+            positionsFlat[4 * 4 + 2] - positionsFlat[2],
           );
           clearTimeout(timeout);
           done = true;
@@ -78,8 +80,8 @@
             fail(`no visible worker linked-edge relaxation: before=${beforeDistance.toFixed(3)} after=${movedDistance.toFixed(3)}`);
           } else {
             result.textContent = `GPU_XPBD_PASS ${JSON.stringify({
-              positions: message.positions.length,
-              first: message.positions[0],
+              positions: positionsFlat.length / 4,
+              first: { x: positionsFlat[0], y: positionsFlat[1], z: positionsFlat[2] },
               relaxedEdge: movedDistance,
               tickCount: message.tickCount,
             })}`;

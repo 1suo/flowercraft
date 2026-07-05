@@ -45,6 +45,7 @@ export const PHYSICS_CONFIG = {
     substeps: 2,
     iterations: 18,
     gpuWorkerIterations: 6,
+    gpuWorkerStepsPerReadback: 4,
     gpuWorkerFrameDelayMs: 24,
     finalEdgeIterations: 7,
     dt: 1 / 60,

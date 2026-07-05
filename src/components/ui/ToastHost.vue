@@ -13,6 +13,8 @@
         <span>{{ backendLabel }}</span>
         <span>tick {{ simulationStatus.tickCount }}</span>
         <span>alpha {{ simulationStatus.alpha }}</span>
+        <span v-if="simulationStatus.nodes">n{{ simulationStatus.nodes }}/l{{ simulationStatus.links }}/f{{ simulationStatus.faces }}</span>
+        <span v-if="simulationStatus.appliedDelta !== undefined">d{{ simulationStatus.appliedDelta }}</span>
         <span>{{ simulationStatus.stopped ? 'halted' : 'running' }}</span>
       </span>
       <button class="status-action" type="button" title="Restart physics relaxation" @click="uiStore.requestSimulationRestart">

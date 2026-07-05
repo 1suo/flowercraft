@@ -12,6 +12,7 @@ let pendingDispose = false;
 
 const ALPHA_MIN = 0.001;
 const FRAME_DELAY_MS = Math.max(0, PHYSICS_CONFIG.xpbd.gpuWorkerFrameDelayMs ?? 16);
+const STEPS_PER_READBACK = Math.max(1, PHYSICS_CONFIG.xpbd.gpuWorkerStepsPerReadback ?? 1);
 
 function postError(error) {
   self.postMessage({
@@ -31,6 +32,7 @@ async function ensureSolver() {
   });
   solver = new PhysicsXPBDGPU(device, {
     iterations: PHYSICS_CONFIG.xpbd.gpuWorkerIterations ?? PHYSICS_CONFIG.xpbd.iterations,
+    readObjects: false,
   });
   return solver;
 }
@@ -40,15 +42,18 @@ async function runLoop(loopGeneration) {
   running = true;
   try {
     while (!stopped && loopGeneration === generation && solver && solver.nodeCount > 0) {
-      const state = await solver.tick(1);
+      const state = await solver.tick(STEPS_PER_READBACK);
       if (stopped || loopGeneration !== generation) break;
-      self.postMessage({
+      const message = {
         type: 'tick',
-        positions: state.positions,
-        velocities: state.velocities,
+        positionsFlat: state.positionsFlat,
+        velocitiesFlat: state.velocitiesFlat,
+        nodeCount: solver.nodeCount,
         tickCount: solver.tickCount,
         alpha: solver.alpha,
-      });
+      };
+      const transfer = [state.positionsFlat?.buffer, state.velocitiesFlat?.buffer].filter(Boolean);
+      self.postMessage(message, transfer);
       if (solver.alpha <= ALPHA_MIN) {
         stopped = true;
         self.postMessage({ type: 'end', tickCount: solver.tickCount, alpha: solver.alpha });
