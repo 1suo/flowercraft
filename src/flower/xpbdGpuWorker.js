@@ -53,6 +53,8 @@ async function runLoop(loopGeneration) {
         nodeCount: solver.nodeCount,
         tickCount: solver.tickCount,
         alpha: solver.alpha,
+        adjusted: state.adjusted || 0,
+        d: state.d || 0,
       };
       const transfer = [state.positionsFlat?.buffer, state.velocitiesFlat?.buffer].filter(Boolean);
       self.postMessage(message, transfer);

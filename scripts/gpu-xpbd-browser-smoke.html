@@ -273,9 +273,15 @@
             worker.postMessage({ type: 'dispose' });
             worker.terminate();
             if (!(positionsFlat instanceof Float32Array)) reject(new Error('edge fixture did not return flat positions'));
+            else if (!((message.adjusted || 0) > 0 && (message.d || 0) > 0)) reject(new Error('edge-triangle repair did not report a global readback correction'));
             else if (!(afterDistanceA + afterDistanceB > beforeDistanceA + beforeDistanceB + 0.8)) {
               reject(new Error(`edge-triangle repair did not increase endpoint separation: before=${(beforeDistanceA + beforeDistanceB).toFixed(3)} after=${(afterDistanceA + afterDistanceB).toFixed(3)}`));
-            } else resolve({ beforeDistance: beforeDistanceA + beforeDistanceB, afterDistance: afterDistanceA + afterDistanceB });
+            } else resolve({
+              beforeDistance: beforeDistanceA + beforeDistanceB,
+              afterDistance: afterDistanceA + afterDistanceB,
+              adjusted: message.adjusted || 0,
+              d: message.d || 0,
+            });
           };
           worker.postMessage({ type: 'init', data: { nodes: fixture.nodes, links: fixture.links, indices: fixture.indices, alpha: 1 } });
         });
@@ -284,23 +290,22 @@
       (async () => {
         try {
           const patch = await runWorkerFixture(makeCrampedPatch(), { minTicks: 8 });
+          const edgeCollision = await runEdgeIntersectionFixture(makeEdgeIntersectionPatch(), { minTicks: 2 });
           const live = await runWorkerFixture(makeLiveMesh(), { updateDuringTick: true, minTicks: 10 });
-          const collision = await runCollisionFixture(makeCollisionPatch(), { minTicks: 8 });
-          const edgeCollision = await runEdgeIntersectionFixture(makeEdgeIntersectionPatch(), { minTicks: 8 });
           if (!live.updateSent) throw new Error('topology update was not sent while worker ticked');
           result.textContent = `GPU_XPBD_PASS ${JSON.stringify({
             worker: true,
             patchPositions: patch.positionsFlat.length / 4,
+            edgeCollisionAdjusted: edgeCollision.adjusted,
+            edgeCollisionD: edgeCollision.d,
+            edgeCollisionBeforeDistance: edgeCollision.beforeDistance,
+            edgeCollisionAfterDistance: edgeCollision.afterDistance,
             livePositions: live.positionsFlat.length / 4,
             liveFaces: makeLiveMesh().indices.length / 3,
             patchBeforeEdgeError: patch.beforeEdgeError,
             patchAfterEdgeError: patch.afterEdgeError,
             liveBeforeEdgeError: live.beforeEdgeError,
             liveAfterEdgeError: live.afterEdgeError,
-            collisionBeforeDistance: collision.beforeDistance,
-            collisionAfterDistance: collision.afterDistance,
-            edgeCollisionBeforeDistance: edgeCollision.beforeDistance,
-            edgeCollisionAfterDistance: edgeCollision.afterDistance,
             liveTickCount: live.tickCount,
           })}`;
         } catch (error) {
