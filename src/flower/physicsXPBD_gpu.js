@@ -79,6 +79,7 @@ export class PhysicsXPBDGPU {
         collisionThickness: f32,
         collisionStrength: f32,
         pad0: f32,
+        center: vec4f,
       }
 
       @group(0) @binding(0) var<storage, read_write> positions: array<vec4f>;
@@ -173,7 +174,8 @@ export class PhysicsXPBDGPU {
         let mass = max(1.0, velocities[i].w);
         var velocity = velocities[i].xyz;
         velocity.y += (params.gravityY - positions[i].y) * (params.gravityBase + mass * params.gravityMassInfluence) * params.alpha;
-        positions[i].y += (params.gravityY - positions[i].y) * params.gravityPositionBias * params.alpha;
+        let radial = safeNormalize(positions[i].xyz - params.center.xyz, f32(i));
+        positions[i] = vec4f(positions[i].xyz + radial * params.linkDistance * params.gravityPositionBias * params.alpha, 0.0);
         let speed = length(velocity);
         if (speed > params.maxVelocity) {
           velocity *= params.maxVelocity / speed;
@@ -399,7 +401,7 @@ export class PhysicsXPBDGPU {
     this.topologyMetaBuffer = this.createStorageBuffer(topologyMeta);
     this.triangleItemsBuffer = this.createStorageBuffer(triangleItems);
     this.hingeItemsBuffer = this.createStorageBuffer(hingeIncidence.items);
-    this.paramsBuffer = this.device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.paramsBuffer = this.device.createBuffer({ size: 96, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.stagingPositionBuffer = this.device.createBuffer({
       size: Math.max(16, this.nodeCount * 16),
       usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
@@ -726,7 +728,7 @@ export class PhysicsXPBDGPU {
   }
 
   writeParams() {
-    const buffer = new ArrayBuffer(80);
+    const buffer = new ArrayBuffer(96);
     const u32 = new Uint32Array(buffer);
     const f32 = new Float32Array(buffer);
     u32[0] = this.nodeCount;
@@ -750,7 +752,24 @@ export class PhysicsXPBDGPU {
     f32[16] = this.options.gravityPositionBias * gravityScale;
     f32[17] = Math.max(0, finite(this.options.gpuCollisionThickness, Math.min(2.5, this.options.collisionThickness ?? 2.5)));
     f32[18] = Math.max(0, finite(this.options.gpuCollisionStrength, 0.35));
+    const center = this.currentCenter();
+    f32[20] = center.x;
+    f32[21] = center.y;
+    f32[22] = center.z;
     this.device.queue.writeBuffer(this.paramsBuffer, 0, buffer);
+  }
+
+  currentCenter() {
+    if (this.nodeCount === 0) return { x: 0, y: 0, z: 0 };
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (const node of this.nodes) {
+      x += finite(node?.x);
+      y += finite(node?.y);
+      z += finite(node?.z);
+    }
+    return { x: x / this.nodeCount, y: y / this.nodeCount, z: z / this.nodeCount };
   }
 
   async tick(steps = 1) {
