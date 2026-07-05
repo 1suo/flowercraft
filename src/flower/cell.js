@@ -2,7 +2,9 @@ import { GeneVM } from "./genevm.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
 import { orderedMapEntries, structuralKeyOf } from "./determinism.js";
 
-const MAX_CHEMICALS_BASE = 8; // Maximum chemicals per cell
+const MAX_CHEMICALS_BASE = 8; // Visual saturation reference.
+const CHEMICAL_CAPACITY = 16;
+const SIGNAL_CHEMICAL_LIMIT = 4;
 const CONTEXT_BYTE_COUNT = 16;
 
 function clampByte(value) {
@@ -37,6 +39,8 @@ function descriptorByte(descriptor, index) {
 }
 
 export class Cell {
+  static CHEMICAL_CAPACITY = CHEMICAL_CAPACITY;
+
   constructor(
     id,
     genotype,
@@ -460,16 +464,12 @@ export class Cell {
       res.products.forEach(p => allProducts.push(...p.splitIntoFragments()));
       allProducts.sort((a, b) => structuralKeyOf(a).localeCompare(structuralKeyOf(b)));
       
-      const perProduct = totalReactantAmount / allProducts.length;
+      const perProduct = totalReactantAmount / Math.max(1, allProducts.length);
 
       for (const prod of allProducts) {
-        const reg = ChemicalRegistry.register(prod);
-        const existing = this.chemicalContext.get(reg.id);
-        const share = perProduct;
-
-        if (existing) existing.amount += share;
-        else this.chemicalContext.set(reg.id, { chemical: reg, amount: share });
+        this.storeChemical(prod, perProduct);
       }
+      this.enforceChemicalCapacity();
     }
   }
 
@@ -492,7 +492,6 @@ export class Cell {
 
   storeChemical(chemical, amount, sourceItem = null) {
     if (!chemical || !Number.isFinite(amount) || amount <= 0.000001) return 0;
-    const CAPACITY_LIMIT = 16;
     const registered = ChemicalRegistry.register(chemical);
     const amountToStore = sourceItem
       ? Math.min(amount, Math.max(0, Number(sourceItem.amount) || 0))
@@ -507,14 +506,14 @@ export class Cell {
       return amountToStore;
     }
 
-    if (this.chemicalContext.size >= CAPACITY_LIMIT) {
+    if (this.chemicalContext.size >= CHEMICAL_CAPACITY) {
       let minAmount = Infinity;
       let minId = null;
       let minKey = "";
       const incomingKey = structuralKeyOf(registered);
-      for (const [cid, item] of orderedMapEntries(this.chemicalContext, ([id, entry]) => `${String(Math.round((entry.amount || 0) * 1000)).padStart(12, "0")}:${structuralKeyOf(entry.chemical)}:${id}`)) {
+      for (const [cid, item] of this.chemicalContext.entries()) {
         const itemKey = structuralKeyOf(item.chemical);
-        if (item.amount < minAmount || (item.amount === minAmount && itemKey < minKey)) {
+        if (item.amount < minAmount || (item.amount === minAmount && itemKey > minKey)) {
           minAmount = item.amount;
           minId = cid;
           minKey = itemKey;
@@ -535,6 +534,24 @@ export class Cell {
     return amountToStore;
   }
 
+  enforceChemicalCapacity(limit = CHEMICAL_CAPACITY) {
+    while (this.chemicalContext.size > limit) {
+      let minAmount = Infinity;
+      let minId = null;
+      let minKey = "";
+      for (const [id, item] of this.chemicalContext.entries()) {
+        const itemKey = structuralKeyOf(item.chemical);
+        if (item.amount < minAmount || (item.amount === minAmount && itemKey > minKey)) {
+          minAmount = item.amount;
+          minId = id;
+          minKey = itemKey;
+        }
+      }
+      if (!minId) break;
+      this.chemicalContext.delete(minId);
+    }
+  }
+
   signalNeighbors(neighbors) {
     if (!neighbors || neighbors.length === 0) return;
     const signalStrength = this.getDescriptorByte(4) / 255;
@@ -552,13 +569,20 @@ export class Cell {
     const receptivityTotal = weightedNeighbors.reduce((sum, entry) => sum + entry.receptivity, 0);
     if (receptivityTotal <= 0) return;
 
-    for (const [id, item] of orderedMapEntries(this.chemicalContext, ([key, entry]) => `${structuralKeyOf(entry.chemical)}:${key}`)) {
+    const transferable = orderedMapEntries(
+      this.chemicalContext,
+      ([id, item]) => `${String(999999999 - Math.round((item.amount || 0) * 1000)).padStart(12, "0")}:${structuralKeyOf(item.chemical)}:${id}`,
+    ).slice(0, SIGNAL_CHEMICAL_LIMIT);
+
+    for (const [id, item] of transferable) {
       if (item.amount <= 0.000001) continue;
 
       const totalToTransfer = Math.min(item.amount, item.amount * signalStrength * 0.1);
+      if (totalToTransfer <= 0.000001) continue;
       let moved = 0;
       for (const { neighbor, receptivity } of weightedNeighbors) {
         const targetAmount = totalToTransfer * (receptivity / receptivityTotal);
+        if (targetAmount <= 0.000001) continue;
         moved += neighbor.storeChemical(item.chemical, targetAmount);
       }
       item.amount -= Math.min(item.amount, moved);
@@ -587,10 +611,8 @@ export class Cell {
          registerR: this.vm?.reg?.R || 0,
          registerX: this.vm?.reg?.X || 0,
        });
-       const reg = ChemicalRegistry.register(chem);
-       const existing = this.chemicalContext.get(reg.id);
-       if (existing) existing.amount += amount;
-       else this.chemicalContext.set(reg.id, { chemical: reg, amount });
+       this.storeChemical(chem, amount);
+       this.enforceChemicalCapacity();
     } else if (action === "break") {
        if (sorted.length === 0) return;
        const item = sorted[0][1];
@@ -601,12 +623,11 @@ export class Cell {
             const allProducts = [];
             res.products.forEach(p => allProducts.push(...p.splitIntoFragments()));
             allProducts.sort((a, b) => structuralKeyOf(a).localeCompare(structuralKeyOf(b)));
+            const share = Math.floor(item.amount / Math.max(1, allProducts.length));
             for (const prod of allProducts) {
-              const reg = ChemicalRegistry.register(prod);
-              const existing = this.chemicalContext.get(reg.id);
-              if (existing) existing.amount += Math.floor(item.amount / allProducts.length);
-              else this.chemicalContext.set(reg.id, { chemical: reg, amount: Math.floor(item.amount / allProducts.length) });
+              this.storeChemical(prod, share);
             }
+            this.enforceChemicalCapacity();
          }
        }
     }
@@ -651,8 +672,7 @@ export class Cell {
         if (parentItem) {
           parentItem.amount = share * (denominator - this._divisionSession.created - 1);
         }
-        const reg = ChemicalRegistry.register(original.chemical);
-        daughter.chemicalContext.set(reg.id, { chemical: reg, amount: share });
+        daughter.storeChemical(original.chemical, share);
       }
     }
     this._divisionSession.created++;
@@ -661,6 +681,8 @@ export class Cell {
     }
 
     daughter.updateDescriptor();
+    daughter.enforceChemicalCapacity();
+    this.enforceChemicalCapacity();
     daughter.expressionCursor = this.expressionCursor;
     this.updateDescriptor();
     

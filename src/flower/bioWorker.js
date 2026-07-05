@@ -84,9 +84,7 @@ self.onmessage = async (event) => {
         } else if (target === 'root') {
           const root = flower.cells[0];
           if (root) {
-            const existing = root.chemicalContext.get(registered.id);
-            if (existing) existing.amount += amt;
-            else root.chemicalContext.set(registered.id, { chemical: registered, amount: amt });
+            root.storeChemical(registered, amt);
             root.updateDescriptor();
           }
         }
@@ -128,11 +126,7 @@ self.onmessage = async (event) => {
         if (root) {
           root.chemicalContext.clear();
           for (const item of contextItems) {
-            const registered = ChemicalRegistry.register(item.chemical);
-            root.chemicalContext.set(registered.id, {
-              chemical: registered,
-              amount: item.amount,
-            });
+            root.storeChemical(item.chemical, item.amount);
           }
           root.updateDescriptor();
         }

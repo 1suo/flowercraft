@@ -38,6 +38,12 @@ function descriptorFromBytes(bytes) {
   return bytes.reduce((descriptor, byte, index) => descriptor | (BigInt(byte) << BigInt(index * 8)), 0n);
 }
 
+function makeTestChemical(name, nodes = 4) {
+  const chemical = new Chemical(name);
+  chemical.generateRandom(nodes);
+  return ChemicalRegistry.register(chemical);
+}
+
 function geometryDistanceSummary(nodes, links) {
   const linkKeys = new Set();
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
@@ -374,6 +380,49 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     high.getPhaseProjection().reproductivePotential > 0,
     'recent VM action should be able to contribute to reproductive potential',
   );
+}
+
+{
+  ChemicalRegistry.clear();
+  const genotype = new Genotype([new Gene(2, 'GT')]);
+  const capacity = Cell.CHEMICAL_CAPACITY;
+  const cell = new Cell(0, genotype, { x: 0, y: 0 }, { temperature: 25 }, () => ({}), 0);
+  cell.chemicalContext.clear();
+
+  for (let i = 0; i < capacity + 12; i++) {
+    cell.absorbChemical(makeTestChemical(`cap_absorb_${i}`, 3 + (i % 4)), 200 + i, 1);
+  }
+  assert.ok(cell.chemicalContext.size <= capacity, 'absorption should respect cell chemical capacity');
+
+  for (let i = 0; i < capacity + 12; i++) {
+    cell.executeChemistryAction('synthesize');
+  }
+  assert.ok(cell.chemicalContext.size <= capacity, 'VM synthesis should respect cell chemical capacity');
+
+  cell.executeChemistryAction('break');
+  assert.ok(cell.chemicalContext.size <= capacity, 'VM break products should respect cell chemical capacity');
+
+  cell.reactInternal();
+  assert.ok(cell.chemicalContext.size <= capacity, 'reaction products should respect cell chemical capacity');
+
+  const neighbor = new Cell(1, genotype, { x: 0, y: 0 }, { temperature: 25 }, () => ({}), 0);
+  neighbor.chemicalContext.clear();
+  for (let i = 0; i < capacity; i++) {
+    neighbor.storeChemical(makeTestChemical(`cap_neighbor_${i}`, 3 + (i % 4)), 1 + i);
+  }
+  cell.descriptor = descriptorFromBytes([0, 0, 0, 0, 255, 255, 0, 255]);
+  neighbor.descriptor = descriptorFromBytes([0, 0, 0, 0, 0, 255, 0, 255]);
+  cell.signalNeighbors([neighbor]);
+  assert.ok(cell.chemicalContext.size <= capacity, 'signaling source should stay within chemical capacity');
+  assert.ok(neighbor.chemicalContext.size <= capacity, 'signaling target should stay within chemical capacity');
+
+  for (let i = 0; i < capacity + 8; i++) {
+    const chemical = makeTestChemical(`cap_direct_${i}`, 3 + (i % 4));
+    cell.chemicalContext.set(chemical.id, { chemical, amount: 50 + i });
+  }
+  const daughter = cell.divide(2, 2);
+  assert.ok(cell.chemicalContext.size <= capacity, 'division parent should be capacity-pruned');
+  assert.ok(daughter.chemicalContext.size <= capacity, 'division daughter should respect cell chemical capacity');
 }
 
 {
