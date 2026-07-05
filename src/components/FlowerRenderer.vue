@@ -2077,9 +2077,6 @@ function restartSimulation() {
   if (physicsXPBD) {
     physicsXPBD.restart(PHYSICS_CONFIG.xpbd.resetAlpha);
   }
-  if (xpbdGpuWorkerReady) {
-    xpbdGpuWorker?.postMessage({ type: 'restart', data: { alpha: PHYSICS_CONFIG.xpbd.resetAlpha } });
-  }
   if (wasStopped && physicsXPBD && isCPUXPBDBackend()) {
     runXPBDLoop();
   }

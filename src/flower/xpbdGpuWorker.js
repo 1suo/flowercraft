@@ -11,6 +11,7 @@ let pendingRestart = null;
 let pendingDispose = false;
 
 const ALPHA_MIN = 0.001;
+const FRAME_DELAY_MS = Math.max(0, PHYSICS_CONFIG.xpbd.gpuWorkerFrameDelayMs ?? 16);
 
 function postError(error) {
   self.postMessage({
@@ -28,7 +29,9 @@ async function ensureSolver() {
   device.addEventListener('uncapturederror', (event) => {
     postError(event.error || 'Uncaptured WebGPU XPBD worker error');
   });
-  solver = new PhysicsXPBDGPU(device);
+  solver = new PhysicsXPBDGPU(device, {
+    iterations: PHYSICS_CONFIG.xpbd.gpuWorkerIterations ?? PHYSICS_CONFIG.xpbd.iterations,
+  });
   return solver;
 }
 
@@ -51,7 +54,7 @@ async function runLoop(loopGeneration) {
         self.postMessage({ type: 'end', tickCount: solver.tickCount, alpha: solver.alpha });
         break;
       }
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, FRAME_DELAY_MS));
     }
   } catch (error) {
     stopped = true;

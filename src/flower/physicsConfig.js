@@ -44,6 +44,8 @@ export const PHYSICS_CONFIG = {
   xpbd: {
     substeps: 2,
     iterations: 18,
+    gpuWorkerIterations: 6,
+    gpuWorkerFrameDelayMs: 24,
     finalEdgeIterations: 7,
     dt: 1 / 60,
     edgeCompliance: 0.0,
