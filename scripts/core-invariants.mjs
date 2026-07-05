@@ -12,6 +12,7 @@ import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
 import { separateVertices } from '../src/flower/vertexSeparation.js';
 import { relaxGeometryConstraints } from '../src/flower/geometryConstraints.js';
 import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
+import { PhysicsXPBD } from '../src/flower/physicsXPBD.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
   const seen = new Set();
@@ -77,6 +78,22 @@ function geometryDistanceSummary(nodes, links) {
     maxEdge,
     minNonLink: Number.isFinite(minNonLink) ? minNonLink : 0,
   };
+}
+
+function signedTriangleVolume(nodes, indices) {
+  let total = 0;
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    const a = nodes[indices[i]];
+    const b = nodes[indices[i + 1]];
+    const c = nodes[indices[i + 2]];
+    if (!a || !b || !c) continue;
+    total += (
+      a.x * (b.y * c.z - b.z * c.y)
+      + a.y * (b.z * c.x - b.x * c.z)
+      + a.z * (b.x * c.y - b.y * c.x)
+    ) / 6;
+  }
+  return total;
 }
 
 function rounded(value) {
@@ -311,7 +328,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 
   graph.executeAction(0, '000000');
   const graphData = graph.toGraphData();
-  assert.deepEqual(graphData.nodes.map((n) => n.id), [0, 1]);
+  assert.deepEqual(graphData.nodes.map((n) => n.id), [0, 1, 2, 3]);
+  assert.equal(graphData.indices.length, 12, 'closed-surface mode should seed a tetrahedral surface');
   assertGraphLinksArePhysicsSafe(graphData);
 
   graph.removeVertex(1);
@@ -363,6 +381,17 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.equal(result.added.length, 3, 'closed-surface completion should report the cap vertex for cell creation');
   assert.equal(generated.validateLocalTopology().valid, true, 'generated surface primitive should validate as closed');
   assert.equal(generated.toGraphData().indices.length, 12, 'completed primitive should render four triangular faces');
+}
+
+{
+  const graph = new Hypergraph();
+  for (const action of ['000000', '010001', '100002', '110000', '001001', '101002']) {
+    graph.applyProceduralRule({ id: 0, match: '0!0!', action });
+    assert.equal(graph.validateLocalTopology().valid, true, `closed-surface action ${action} should preserve topology`);
+  }
+  const edges = graph.snapshot();
+  assert.equal(edges.some((edge) => edge.length === 2), false, 'closed-surface mode should not emit naked binary edges');
+  assert.ok(graph.toGraphData().indices.length > 0, 'closed-surface mode should keep producing renderable faces');
 }
 
 {
@@ -471,6 +500,56 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
       && distances.maxEdge <= PHYSICS_CONFIG.maxRelaxedEdgeLength + 0.5,
     'local geometry projection should keep linked edges near the relaxed band',
   );
+
+  const tetraNodes = [
+    { id: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fx: 0, fy: 0, fz: 0, mass: 1 },
+    { id: 1, x: 10, y: 0, z: 0, vx: 2, vy: 0, vz: 0, mass: 1 },
+    { id: 2, x: 5, y: 8.6602540378, z: 0, vx: 0, vy: -1, vz: 0, mass: 1 },
+    { id: 3, x: 5, y: 2.8867513459, z: 8.1649658093, vx: 0, vy: 0, vz: 1, mass: 1 },
+  ];
+  const tetraLinks = [
+    { source: 0, target: 1 },
+    { source: 0, target: 2 },
+    { source: 0, target: 3 },
+    { source: 1, target: 2 },
+    { source: 1, target: 3 },
+    { source: 2, target: 3 },
+  ];
+  const tetraIndices = [0, 1, 2, 0, 1, 3, 0, 2, 3, 1, 2, 3];
+  const xpbd = new PhysicsXPBD({ iterations: 6, gravityStrength: 0, collisionThickness: 1.5 });
+  xpbd.init(tetraNodes, tetraLinks, tetraIndices);
+  const beforeVolume = Math.abs(signedTriangleVolume(tetraNodes, tetraIndices));
+  const state = xpbd.tick(4);
+  const solvedNodes = tetraNodes.map((node, index) => ({ ...node, ...state.positions[index] }));
+  const afterVolume = Math.abs(signedTriangleVolume(solvedNodes, tetraIndices));
+  const solvedDistances = geometryDistanceSummary(solvedNodes, tetraLinks);
+  assert.equal(state.positions.length, 4, 'XPBD should return one position per node');
+  assert.ok(state.positions.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)), 'XPBD should not emit NaN positions');
+  assert.ok(beforeVolume > 1, 'XPBD tetrahedron fixture should have non-zero rest volume');
+  assert.ok(afterVolume > beforeVolume * 0.65, 'XPBD should preserve most closed-surface volume');
+  assert.ok(solvedDistances.maxEdge < 16, 'XPBD should keep closed-surface edges bounded after relaxation');
+
+  const collapsedXpbd = new PhysicsXPBD({ iterations: 6, gravityStrength: 0, collisionThickness: 1.5 });
+  collapsedXpbd.init([
+    { id: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, mass: 1 },
+    { id: 1, x: 0, y: 0, z: 0, mass: 1 },
+  ], [{ source: 0, target: 1 }], []);
+  const collapsedState = collapsedXpbd.tick(2);
+  assert.ok(
+    Math.hypot(
+      collapsedState.positions[1].x - collapsedState.positions[0].x,
+      collapsedState.positions[1].y - collapsedState.positions[0].y,
+      collapsedState.positions[1].z - collapsedState.positions[0].z,
+    ) > 1,
+    'XPBD should move coincident linked endpoints apart instead of skipping the edge constraint',
+  );
+
+  const nonContiguousXpbd = new PhysicsXPBD({ iterations: 4, gravityStrength: 0 });
+  nonContiguousXpbd.init([
+    { id: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, mass: 1 },
+    { id: 4, x: 0, y: 0, z: 0, mass: 1 },
+  ], [{ source: 0, target: 4 }], []);
+  assert.doesNotThrow(() => nonContiguousXpbd.tick(1), 'XPBD links should resolve numeric hypergraph ids, not assume contiguous array indices');
 }
 
 {

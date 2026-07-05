@@ -11,7 +11,7 @@ The project integrates with the TON blockchain to persist and trade unique flowe
 - **Styling:** Tailwind CSS + DaisyUI
 - **State Management:** Pinia
 - **3D Rendering:** Three.js
-- **Physics/Layout:** d3-force-3d
+- **Physics/Layout:** CPU XPBD closed-surface relaxation, WebGPU graph relaxation, and d3-force-3d worker graph relaxation
 - **Icons/Feedback:** lucide-vue-next + in-app status line
 - **Blockchain:** @ton/ton, @telegram-apps/sdk-vue (TON Blockchain integration)
 - **Backend/Services:** Firebase (Auth/Persistence), Local Simulation Engine
@@ -49,7 +49,7 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 4. `grow()` first maintains the outer chemical context according to the active mode (`autoinject`, `endless`, or `manual`), then triggers `Cell.tick()` for all cells:
    - **Absorption & Signaling:** Chemical transfer is concentration/permeability-driven, descriptor-gated, and deterministic; runtime growth does not use hidden stochastic rounding.
    - **Execution:** `GeneVM` interprets the genotype through a per-cell expression cursor, sensing a 16-byte cell context bank (chemical descriptor + local topology) and potentially modifying chemistry or requesting topology rewrites.
-   - **Growth Control:** Topology growth continues only when repeated `GG` executions pass the cell growth-potential gate and then apply a topology-situated hypergraph rewrite. A configurable local-topology constraint layer completes isolated generated triangles into closed tetrahedral surface primitives, then rejects and rolls back rewrites that would leave invalid tissue neighborhoods; triangular surface faces must form closed 2-manifold incidence where every validated face pair is shared by exactly two triangles. Expression coverage is telemetry, not a stop condition.
+   - **Growth Control:** Topology growth continues only when repeated `GG` executions pass the cell growth-potential gate and then apply a topology-situated hypergraph rewrite. In closed-surface mode, the existing action string is remapped to legal surface moves (seed tetrahedron, face split, edge split, edge flip, guarded collapse) instead of raw edge/tree construction. The configurable local-topology constraint layer then rejects and rolls back rewrites that would leave invalid tissue neighborhoods; triangular surface faces must form closed 2-manifold incidence where every validated face pair is shared by exactly two triangles. Expression coverage is telemetry, not a stop condition.
    - **Reaction:** Deterministic background reactions and synthesis based on molecular topology, descriptor bytes, topology context, and VM action state (no runtime RNG).
    - **Update:** 64-bit Descriptor recomputed to sync physical and metabolic state.
    - **Reproductive Flux:** Descriptor/topology/VM phase projections can emit pollen particles as chemical mass leaving cells and can condense seeds as flower-level genotype+chemistry artifacts; seed variation uses deterministic context-derived mutation drivers.
@@ -57,7 +57,7 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 6. Physics Worker and Renderer sync with sanitized Hypergraph graph data:
    - Physics links are unique unordered pairs; self-links are not emitted.
    - Existing node positions/velocities are preserved by id, while new nodes are seeded near connected preserved neighbors.
-   - GPU and worker relaxation apply shared post-force edge-band and close-range vertex-separation projections so links stay near the configured edge length and nearby vertices do not collapse into the same local space.
+   - Renderer physics is selected by two separate config axes: `config.physics.algorithm` (`xpbd` or `graph`) and `config.physics.execution` (`cpu` or `gpu`). The active config is CPU XPBD (`algorithm: "xpbd"`, `execution: "cpu"`). WebGPU graph relaxation is `algorithm: "graph"`, `execution: "gpu"`; d3 worker graph relaxation is `algorithm: "graph"`, `execution: "cpu"`. XPBD consumes graph nodes, unique links, and triangle indices, then solves edge length, triangle area, closed volume, hinge bending, vertex separation, and bounded vertex-face collision constraints before updating the Three.js mesh.
 7. Chemical state crossing worker/UI boundaries uses explicit molecule graph serialization (`nodes`, `edges`, metadata). Rational notation is retained for display/cold storage, not hot simulation reconstruction.
 
 ### 2. Genotype Evolution

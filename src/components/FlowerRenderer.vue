@@ -32,15 +32,22 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
 import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
+import { PhysicsXPBD } from "../flower/physicsXPBD.js";
 import { PHYSICS_CONFIG } from "../flower/physicsConfig.js";
 import { constrainEdgeLengths } from "../flower/edgeConstraints.js";
+import { config } from "../config.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
 import { useChemicalStore } from "../store/chemicalStore.js";
 import { useFlowerStore } from "../store/flowerStore.js";
 import { useUiStore } from "../store/uiStore";
 import LabPanel from "./lab/LabPanel.vue";
 
-const USE_GPU = true;
+const legacyPhysicsBackend = config.physics?.backend;
+const PHYSICS_ALGORITHM = config.physics?.algorithm || (legacyPhysicsBackend === "xpbd" ? "xpbd" : "graph");
+const PHYSICS_EXECUTION = config.physics?.execution || (legacyPhysicsBackend === "worker" || legacyPhysicsBackend === "xpbd" ? "cpu" : "gpu");
+const USE_XPBD = PHYSICS_ALGORITHM === "xpbd";
+const USE_GPU = PHYSICS_ALGORITHM === "graph" && PHYSICS_EXECUTION === "gpu";
+const USE_WORKER = PHYSICS_ALGORITHM === "graph" && PHYSICS_EXECUTION === "cpu";
 const RENDER_EDGE_CAP = PHYSICS_CONFIG.maxRelaxedEdgeLength;
 const BLOOM_STRENGTH = 0.2;
 const BLOOM_RADIUS = 0.5;
@@ -54,6 +61,7 @@ const TWO_PI = Math.PI * 2;
 const GPU_ALPHA_MIN = 0.001;
 
 let physicsGPU = null;
+let physicsXPBD = null;
 let gpuDevice = null;
 
 const props = defineProps({
@@ -187,9 +195,11 @@ const flowerCreationContextSource = computed(() => (
 let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPass, mesh, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
 let rootIndicatorFrame = null;
 let gpuRafId = null;
+let xpbdRafId = null;
 let renderRafId = null;
 let renderDirty = true;
 let gpuLoopGeneration = 0;
+let xpbdLoopGeneration = 0;
 let THROTTLE = 0;
 
 function normalizeGrowSteps(value) {
@@ -660,6 +670,71 @@ function buildWorkerLinks(links) {
   });
 }
 
+function initXPBD() {
+  if (!graphData.value) return false;
+  physicsXPBD = new PhysicsXPBD();
+  physicsXPBD.init(
+    buildPhysicsNodes(graphData.value.nodes),
+    buildWorkerLinks(graphData.value.links),
+    graphData.value.indices || [],
+  );
+  physicsBackend.value = 'CPU XPBD';
+  gpuDebugInfo.value.tickCount = physicsXPBD.tickCount;
+  gpuDebugInfo.value.alpha = physicsXPBD.alpha;
+  return true;
+}
+
+function syncXPBDFromGraph(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
+  if (!physicsXPBD || !graphData.value) return;
+  physicsXPBD.init(
+    buildPhysicsNodes(graphData.value.nodes),
+    buildWorkerLinks(graphData.value.links),
+    graphData.value.indices || [],
+  );
+  physicsXPBD.setAlpha(alpha);
+  if (stopped.value) {
+    stopped.value = false;
+    runXPBDLoop();
+  }
+}
+
+function runXPBDLoop(loopGeneration = null) {
+  if (!physicsXPBD) return;
+  const generation = loopGeneration ?? ++xpbdLoopGeneration;
+  xpbdRafId = requestAnimationFrame(() => {
+    if (stopped.value || generation !== xpbdLoopGeneration || !physicsXPBD) return;
+    const state = physicsXPBD.tick(1);
+    let posSum = 0;
+    state.positions.forEach((pos, i) => {
+      posSum += Math.abs(pos.x) + Math.abs(pos.y) + Math.abs(pos.z);
+      const node = graphData.value?.nodes?.[i];
+      if (!node) return;
+      const smoothing = Math.max(0.05, Math.min(1, PHYSICS_CONFIG.xpbd.renderSmoothing ?? 1));
+      node.x = finiteOr(node.x) + (pos.x - finiteOr(node.x)) * smoothing;
+      node.y = finiteOr(node.y) + (pos.y - finiteOr(node.y)) * smoothing;
+      node.z = finiteOr(node.z) + (pos.z - finiteOr(node.z)) * smoothing;
+      const vel = state.velocities[i];
+      if (vel) {
+        node.vx = vel.x * smoothing;
+        node.vy = vel.y * smoothing;
+        node.vz = vel.z * smoothing;
+      }
+    });
+    gpuDebugInfo.value.tickCount = physicsXPBD.tickCount;
+    gpuDebugInfo.value.alpha = physicsXPBD.alpha;
+    gpuDebugInfo.value.posSum = posSum.toFixed(1);
+    gpuDebugInfo.value.octreeNodes = 0;
+    ticked();
+    if (physicsXPBD.alpha <= GPU_ALPHA_MIN) {
+      stopped.value = true;
+      xpbdRafId = null;
+      markRenderDirty();
+      return;
+    }
+    if (!stopped.value) runXPBDLoop(generation);
+  });
+}
+
 function updateGraphFromWorker(newGraphData) {
   const preservedNodeIds = new Set(graphData.value?.nodes?.map((node) => node.id) || []);
   applyGraphContinuity(newGraphData);
@@ -687,6 +762,13 @@ function updateGraphFromWorker(newGraphData) {
       runGPULoop();
     }
   }
+
+  if (USE_XPBD && !physicsXPBD) {
+    initXPBD();
+    runXPBDLoop();
+  } else if (physicsXPBD && physicsBackend.value === 'CPU XPBD') {
+    syncXPBDFromGraph();
+  }
   
   if (worker.value) {
     worker.value.postMessage({
@@ -704,6 +786,9 @@ function updateGraphFromWorker(newGraphData) {
 
 function handleReset() {
   // Just re-relax physics, don't recreate flower
+  if (physicsXPBD) {
+    physicsXPBD.restart(PHYSICS_CONFIG.xpbd.resetAlpha);
+  }
   if (physicsGPU) {
     physicsGPU.alpha = PHYSICS_CONFIG.resetAlpha;
   }
@@ -821,13 +906,13 @@ function runGPULoop(loopGeneration = null) {
         physicsGPU = null;
         failedGpu.dispose?.();
         physicsBackend.value = 'Worker (GPU fallback)';
-        initWorker();
+        initWorker({ preserveBackendLabel: true });
       }
     }
   });
 }
 
-function initWorker() {
+function initWorker({ preserveBackendLabel = false } = {}) {
   if (!graphData.value) return;
   
   if (!worker.value) {
@@ -836,7 +921,9 @@ function initWorker() {
       { type: "module" }
     );
     
-    physicsBackend.value = 'Worker';
+    if (!preserveBackendLabel) {
+      physicsBackend.value = 'Worker';
+    }
     
     worker.value.onmessage = (event) => {
       const { type, nodes, tickCount, alpha } = event.data;
@@ -874,7 +961,9 @@ function initWorker() {
 }
 
 onMounted(async () => {
-  const gpuOk = await initGPU();
+  const wantsXPBD = USE_XPBD;
+  const wantsWorker = USE_WORKER;
+  const gpuOk = wantsXPBD || wantsWorker ? false : await initGPU();
   
   renderer = new THREE.WebGLRenderer({
     antialias: true,
@@ -904,7 +993,11 @@ onMounted(async () => {
   initBloomPipeline();
   initBioWorker();
 
-  if (!gpuOk) {
+  if (wantsXPBD) {
+    physicsBackend.value = 'CPU XPBD';
+    initXPBD();
+    runXPBDLoop();
+  } else if (wantsWorker || !gpuOk) {
     physicsBackend.value = 'Worker';
     initWorker();
   } else {
@@ -981,6 +1074,7 @@ function handleResize() {
 onUnmounted(() => {
   stopped.value = true;
   gpuLoopGeneration++;
+  xpbdLoopGeneration++;
   if (props.publishStatus) {
     uiStore.updateSimulationStatus({
       backend: 'Idle',
@@ -994,6 +1088,10 @@ onUnmounted(() => {
   if (gpuRafId !== null) {
     cancelAnimationFrame(gpuRafId);
     gpuRafId = null;
+  }
+  if (xpbdRafId !== null) {
+    cancelAnimationFrame(xpbdRafId);
+    xpbdRafId = null;
   }
   if (renderRafId !== null) {
     cancelAnimationFrame(renderRafId);
@@ -1009,6 +1107,7 @@ onUnmounted(() => {
     physicsGPU.dispose();
     physicsGPU = null;
   }
+  physicsXPBD = null;
   disposeBloomPipeline();
   if (renderer) {
     renderer.dispose();
@@ -1672,6 +1771,9 @@ function ticked() {
   });
 
   mesh.geometry.attributes.position.needsUpdate = true;
+  mesh.geometry.computeVertexNormals();
+  mesh.geometry.computeBoundingSphere();
+  mesh.geometry.computeBoundingBox();
   const { nodes, links } = graphData.value;
   const topology = updateMeshTopologyStats(nodes, links);
   const { meshColors, edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
@@ -1694,10 +1796,15 @@ function ticked() {
 function stopSimulation() {
   stopped.value = true;
   gpuLoopGeneration++;
+  xpbdLoopGeneration++;
   if (worker.value) worker.value.postMessage({ type: "stop" });
   if (gpuRafId !== null) {
     cancelAnimationFrame(gpuRafId);
     gpuRafId = null;
+  }
+  if (xpbdRafId !== null) {
+    cancelAnimationFrame(xpbdRafId);
+    xpbdRafId = null;
   }
 }
 
@@ -1707,6 +1814,12 @@ function restartSimulation() {
   if (worker.value) worker.value.postMessage({ type: "restart" });
   if (wasStopped && physicsGPU && physicsBackend.value === 'GPU') {
     runGPULoop();
+  }
+  if (physicsXPBD) {
+    physicsXPBD.restart(PHYSICS_CONFIG.xpbd.resetAlpha);
+  }
+  if (wasStopped && physicsXPBD && physicsBackend.value === 'CPU XPBD') {
+    runXPBDLoop();
   }
 }
 

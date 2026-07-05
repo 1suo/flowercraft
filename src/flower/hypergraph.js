@@ -115,6 +115,13 @@ export class Hypergraph {
   }
 
   executeAction(vertex, encodedAction) {
+    if (this.getLocalTopologyConfig().mode === "closedSurface") {
+      return this.executeClosedSurfaceAction(vertex, encodedAction);
+    }
+    return this.executeRawAction(vertex, encodedAction);
+  }
+
+  executeRawAction(vertex, encodedAction) {
     if (!this.vertexInfo.has(vertex)) {
       return { added: [], removed: [] };
     }
@@ -243,12 +250,175 @@ export class Hypergraph {
     return { added, removed };
   }
 
+  actionSeed(encodedAction = "") {
+    return String(encodedAction)
+      .split("")
+      .reduce((seed, char) => seed * 3 + (Number(char) || 0), 0);
+  }
+
+  pickByAction(items, encodedAction, salt = 0) {
+    if (!items.length) return null;
+    return items[(this.actionSeed(encodedAction) + salt) % items.length];
+  }
+
+  surfaceFaces() {
+    return [...this.edges]
+      .map((edge) => this.edgeArray(edge))
+      .filter((edge) => edge.length === 3)
+      .sort((a, b) => this.edgeKey(a).localeCompare(this.edgeKey(b)));
+  }
+
+  edgeExists(edge) {
+    const key = this.edgeKey(edge);
+    for (const existing of this.edges) {
+      if (this.edgeKey(existing) === key) return true;
+    }
+    return false;
+  }
+
+  executeClosedSurfaceAction(vertex, encodedAction) {
+    if (!this.vertexInfo.has(vertex)) {
+      return { added: [], removed: [] };
+    }
+    if (this.vertexInfo.size >= this.MAX_VERTICES) {
+      return { added: [], removed: [] };
+    }
+
+    const faces = this.surfaceFaces();
+    if (faces.length === 0) {
+      return this.seedClosedSurface(vertex);
+    }
+
+    const family = (encodedAction[0] === "1" ? 2 : 0) + (encodedAction[1] === "1" ? 1 : 0);
+    const moves = [
+      () => this.closedSurfaceFaceSplit(vertex, encodedAction),
+      () => this.closedSurfaceEdgeSplit(vertex, encodedAction),
+      () => this.closedSurfaceEdgeFlip(vertex, encodedAction),
+      () => this.closedSurfaceCollapse3To1(vertex, encodedAction),
+    ];
+
+    for (let offset = 0; offset < moves.length; offset++) {
+      const result = moves[(family + offset) % moves.length]();
+      if ((result.added?.length || 0) > 0 || (result.removed?.length || 0) > 0) return result;
+    }
+
+    return { added: [], removed: [] };
+  }
+
+  seedClosedSurface(vertex) {
+    if (this.vertexInfo.size + 3 > this.MAX_VERTICES) return { added: [], removed: [] };
+    const a = this.allocateVertex();
+    const b = this.allocateVertex();
+    const c = this.allocateVertex();
+    this.addEdge([vertex, a, b]);
+    this.addEdge([vertex, a, c]);
+    this.addEdge([vertex, b, c]);
+    this.addEdge([a, b, c]);
+    return { added: [a, b, c], removed: [] };
+  }
+
+  closedSurfaceFaceSplit(vertex, encodedAction) {
+    if (this.vertexInfo.size + 1 > this.MAX_VERTICES) return { added: [], removed: [] };
+    const faces = this.surfaceFaces();
+    const incident = faces.filter((face) => face.includes(vertex));
+    const face = this.pickByAction(incident.length ? incident : faces, encodedAction, 11);
+    if (!face) return { added: [], removed: [] };
+
+    const newVertex = this.allocateVertex();
+    const [a, b, c] = face;
+    this.removeEdge(face);
+    this.addEdge([a, b, newVertex]);
+    this.addEdge([b, c, newVertex]);
+    this.addEdge([c, a, newVertex]);
+    return { added: [newVertex], removed: [] };
+  }
+
+  surfacePairsWithFaces(vertex = null) {
+    const entries = new Map();
+    for (const face of this.surfaceFaces()) {
+      for (const pairKey of this.edgePairKeys(face)) {
+        if (!entries.has(pairKey)) entries.set(pairKey, []);
+        entries.get(pairKey).push(face);
+      }
+    }
+    return [...entries.entries()]
+      .filter(([pairKey, faces]) => faces.length === 2 && (vertex === null || pairKey.split("-").map(Number).includes(vertex)))
+      .sort(([a], [b]) => a.localeCompare(b));
+  }
+
+  closedSurfaceEdgeSplit(vertex, encodedAction) {
+    if (this.vertexInfo.size + 1 > this.MAX_VERTICES) return { added: [], removed: [] };
+    const candidates = this.surfacePairsWithFaces(vertex);
+    const fallback = this.surfacePairsWithFaces();
+    const selected = this.pickByAction(candidates.length ? candidates : fallback, encodedAction, 23);
+    if (!selected) return { added: [], removed: [] };
+    const [pairKey, faces] = selected;
+    const [a, b] = pairKey.split("-").map(Number);
+    const c = faces[0].find((item) => item !== a && item !== b);
+    const d = faces[1].find((item) => item !== a && item !== b);
+    if (c === undefined || d === undefined || c === d) return { added: [], removed: [] };
+
+    const newVertex = this.allocateVertex();
+    this.removeEdge(faces[0]);
+    this.removeEdge(faces[1]);
+    this.addEdge([a, newVertex, c]);
+    this.addEdge([newVertex, b, c]);
+    this.addEdge([a, d, newVertex]);
+    this.addEdge([newVertex, d, b]);
+    return { added: [newVertex], removed: [] };
+  }
+
+  closedSurfaceEdgeFlip(vertex, encodedAction) {
+    const candidates = this.surfacePairsWithFaces(vertex);
+    const fallback = this.surfacePairsWithFaces();
+    const selected = this.pickByAction(candidates.length ? candidates : fallback, encodedAction, 37);
+    if (!selected) return { added: [], removed: [] };
+    const [pairKey, faces] = selected;
+    const [a, b] = pairKey.split("-").map(Number);
+    const c = faces[0].find((item) => item !== a && item !== b);
+    const d = faces[1].find((item) => item !== a && item !== b);
+    if (c === undefined || d === undefined || c === d) return { added: [], removed: [] };
+    const nextA = [c, d, a];
+    const nextB = [d, c, b];
+    if (this.edgeExists(nextA) || this.edgeExists(nextB)) return { added: [], removed: [] };
+
+    this.removeEdge(faces[0]);
+    this.removeEdge(faces[1]);
+    this.addEdge(nextA);
+    this.addEdge(nextB);
+    return { added: [], removed: [] };
+  }
+
+  closedSurfaceCollapse3To1(vertex, encodedAction) {
+    const candidates = this.getAllVertices()
+      .filter((candidate) => candidate !== 0)
+      .map((candidate) => ({
+        vertex: candidate,
+        faces: this.surfaceFaces().filter((face) => face.includes(candidate)),
+        touched: this.getEdgesTouchingVertices(new Set([candidate])),
+      }))
+      .filter(({ faces, touched }) => faces.length === 3 && touched.length === 3)
+      .sort((a, b) => a.vertex - b.vertex);
+    const preferred = candidates.filter((candidate) => candidate.vertex === vertex);
+    const selected = this.pickByAction(preferred.length ? preferred : candidates, encodedAction, 41);
+    if (!selected) return { added: [], removed: [] };
+
+    const neighbors = [...new Set(selected.faces.flatMap((face) => face).filter((item) => item !== selected.vertex))].sort((a, b) => a - b);
+    if (neighbors.length !== 3 || this.edgeExists(neighbors)) return { added: [], removed: [] };
+    for (const face of selected.faces) this.removeEdge(face);
+    this.addEdge(neighbors);
+    this.vertexInfo.delete(selected.vertex);
+    return { added: [], removed: [selected.vertex] };
+  }
+
   applyProceduralRule({ id, match, action }) {
     if (this.matchVertex(id, match)) {
       this.beginTransaction();
       const affected = this.getAffectedVertices(id);
       const result = this.executeAction(id, action);
-      this.autoCloseSurface(result);
+      if (this.getLocalTopologyConfig().mode !== "closedSurface") {
+        this.autoCloseSurface(result);
+      }
       for (const added of result.added || []) affected.add(added);
       for (const vertex of [...affected]) {
         for (const neighbor of this.getVertexInfo(vertex).neighbors) affected.add(neighbor);
@@ -302,8 +472,10 @@ export class Hypergraph {
       maxClosedPairs = Infinity,
       maxHyperedgeSize = Infinity,
       allowBinaryEdges = true,
+      mode = "raw",
       requireClosedSurface = false,
       autoCloseIsolatedTriangles = false,
+      requireSingleRootSurface = false,
     } = localConfig;
 
     const edgesToCheck = touchedEdges || [...this.edges].map((edge) => this.edgeArray(edge));
@@ -313,6 +485,9 @@ export class Hypergraph {
         return { valid: false, reason: `hyperedge-size>${maxHyperedgeSize}` };
       }
       if (!allowBinaryEdges && edgeSize < 3) {
+        return { valid: false, reason: "binary-edge" };
+      }
+      if (mode === "closedSurface" && edgeSize === 2) {
         return { valid: false, reason: "binary-edge" };
       }
     }
@@ -330,6 +505,11 @@ export class Hypergraph {
           }
         }
       }
+    }
+
+    if (requireSingleRootSurface) {
+      const surface = this.validateSingleRootSurface();
+      if (!surface.valid) return surface;
     }
 
     for (const vertex of vertices) {
@@ -355,6 +535,42 @@ export class Hypergraph {
     }
 
     return { valid: true };
+  }
+
+  validateSingleRootSurface() {
+    const faces = this.surfaceFaces();
+    if (faces.length === 0) return { valid: true };
+    const rootFaces = faces.filter((face) => face.includes(0));
+    if (rootFaces.length === 0) return { valid: false, reason: "surface-without-root" };
+
+    const faceKeys = new Map(faces.map((face) => [this.edgeKey(face), face]));
+    const pairToFaces = new Map();
+    for (const face of faces) {
+      const faceKey = this.edgeKey(face);
+      for (const pairKey of this.edgePairKeys(face)) {
+        if (!pairToFaces.has(pairKey)) pairToFaces.set(pairKey, []);
+        pairToFaces.get(pairKey).push(faceKey);
+      }
+    }
+
+    const start = this.edgeKey(rootFaces[0]);
+    const visited = new Set();
+    const stack = [start];
+    while (stack.length) {
+      const faceKey = stack.pop();
+      if (visited.has(faceKey)) continue;
+      visited.add(faceKey);
+      const face = faceKeys.get(faceKey);
+      for (const pairKey of this.edgePairKeys(face)) {
+        for (const next of pairToFaces.get(pairKey) || []) {
+          if (!visited.has(next)) stack.push(next);
+        }
+      }
+    }
+
+    return visited.size === faces.length
+      ? { valid: true }
+      : { valid: false, reason: "surface-components>1" };
   }
 
   autoCloseSurface(result) {

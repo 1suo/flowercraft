@@ -1,4 +1,8 @@
 export const config = {
+  physics: {
+    algorithm: "xpbd", // "xpbd" or "graph"
+    execution: "cpu", // "cpu" or "gpu"; GPU XPBD is not implemented yet.
+  },
   genotype: {
     defaults: {
       geneCount: 96,
@@ -102,6 +106,7 @@ export const config = {
     maxVertices: 30000,
     localTopology: {
       enabled: true,
+      mode: "closedSurface",
       maxPairIncidence: 2,
       maxVertexNeighbors: 8,
       maxOpenPairs: 8,
@@ -110,6 +115,7 @@ export const config = {
       allowBinaryEdges: true,
       requireClosedSurface: true,
       autoCloseIsolatedTriangles: true,
+      requireSingleRootSurface: true,
     },
     // Procedural rules for hypergraph modification will be defined here
     rules: {

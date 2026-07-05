@@ -211,3 +211,99 @@
      Files changed: src/config.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
      Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
      Notes: Added `autoCloseIsolatedTriangles` so isolated triangular faces created by `GG` actions are completed into tetrahedral closed-surface primitives before the closed 2-manifold validator runs. This restores polygon generation while keeping open or overbound triangle surfaces constrained.
+
+*** Agent Notes
+     [2026-07-05] Remapped hypergraph actions to closed-surface operations.
+     Files changed: src/config.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
+     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Added `mode: "closedSurface"` so existing `GG` action strings are interpreted as legal closed 2-manifold moves (seed tetrahedron, face split, edge split, edge flip, guarded degree-3 collapse) instead of raw edge/tree construction. Added single-root-surface validation and invariants that repeated closed-surface actions keep triangles renderable without naked binary edges.
+
+*** Agent Notes
+     [2026-07-05] Exposed whole-mesh flat edge metrics to topology fitness.
+     Files changed: scripts/evaluate-topology.mjs
+     Docs updated: TODO.org
+     Notes: Copied whole-flat-mesh edge incidence metrics from surface architecture into the `tissue2d` payload so the ratio-only scorer reads `flatInteriorEdges` and `flatOpenEdges` instead of falling back to zero.
+
+*** Agent Notes
+     [2026-07-05] Damped runtime physics for closed-surface renderer previews.
+     Files changed: src/flower/physicsConfig.js, src/components/FlowerRenderer.vue
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Increased runtime edge/separation projection, made vertex separation run every frame, reduced charge/gravity/velocity/alpha kicks, and preserved the explicit `Worker (GPU fallback)` status label after GPU tick failures. This reduces closed-surface jitter but does not add triangle face collision or dihedral manifold constraints.
+
+*** Agent Notes
+     [2026-07-05] Added XPBD closed-surface renderer physics backend.
+     Files changed: src/config.js, src/flower/physicsConfig.js, src/flower/physicsXPBD.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
+     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Added `config.physics.backend = "xpbd"` as the active renderer physics option while keeping WebGPU and worker graph relaxation available. The XPBD backend runs in the renderer RAF loop and solves edge length, triangle area, closed volume, hinge bending, vertex separation, and bounded vertex-face collision constraints from graph nodes/links/triangle indices.
+
+*** Agent Notes
+     [2026-07-05] Made XPBD status explicit and fixed cramped rest-shape targets.
+     Files changed: src/flower/physicsXPBD.js, src/components/FlowerRenderer.vue, src/components/ui/ToastHost.vue
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Changed the renderer backend label to `CPU XPBD` and updated the status host to distinguish CPU XPBD, CPU Worker, GPU, and CPU fallback. XPBD now targets configured link length, target triangle area, and a surface-area-derived minimum closed volume instead of preserving cramped handoff geometry as the rest shape.
+
+*** Agent Notes
+     [2026-07-05] Restored WebGPU as default renderer physics backend.
+     Files changed: src/config.js, src/flower/physicsXPBD.js, scripts/core-invariants.mjs
+     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Changed `config.physics.backend` back to `gpu` so available WebGPU is used by default while CPU XPBD remains an experimental explicit option. Added a deterministic projection direction for coincident XPBD edge endpoints so collapsed linked vertices are not skipped by the edge constraint.
+
+*** Agent Notes
+     [2026-07-05] Split physics algorithm from execution environment.
+     Files changed: src/config.js, src/components/FlowerRenderer.vue
+     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Replaced the overloaded renderer physics `backend` model with `config.physics.algorithm` and `config.physics.execution`. The active config is now CPU XPBD (`algorithm: "xpbd"`, `execution: "cpu"`), while graph relaxation can still run on WebGPU or the CPU d3 worker via the same two-axis model.
+
+*** Agent Notes
+     [2026-07-05] Fixed XPBD link endpoint resolution and visible mesh updates.
+     Files changed: src/flower/physicsXPBD.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Fixed XPBD to resolve numeric link endpoints as hypergraph node ids before falling back to array indices, preventing non-contiguous generated ids from creating invalid constraints. Renderer ticks now recompute mesh normals and bounds after physics position updates so XPBD movement is visible in faces and camera focus. Added core regression coverage for non-contiguous XPBD ids.
+
+*** Agent Notes
+     [2026-07-05] Tightened CPU XPBD surface constraints.
+     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Made XPBD edge bars exact, increased solver iterations/substeps, switched triangle rest areas to equilateral targets, changed hinge rest lengths to graph-aware flat/equilateral targets, added non-adjacent edge-edge collision, disabled gravity bias, and added a final hard edge pass after collision/area/volume corrections. Hypergraph smoke edge spread improved from roughly 7.21-13.43 to 9.36-10.79 around the target length 10.
+
+*** Agent Notes
+     [2026-07-05] Stabilized CPU XPBD visual runtime.
+     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js, src/components/FlowerRenderer.vue
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Reduced XPBD velocity feedback, suppressed inherited topology velocity for new vertices, smoothed renderer node positions toward solver output, and scaled displayed velocities by the same smoothing factor. This keeps strict edge relaxation while reducing root twisting, shell jitter, and one-frame pops when new vertices/faces appear.
+
+*** Agent Notes
+     [2026-07-05] Reseeded CPU XPBD closed surfaces before relaxation.
+     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Added deterministic inflated-sphere reseeding for closed-surface XPBD initialization so the solver starts from a non-collapsed embedding instead of trying to untangle an already self-intersecting shell with local collision constraints. Hypergraph smoke relaxed from initial edge spread 8.90-25.72 to 9.19-10.82 around target length 10.
+
+*** Agent Notes
+     [2026-07-05] Preserved XPBD embedding across topology updates.
+     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Disabled default whole-shell sphere reseeding and changed XPBD init to preserve existing solver positions/velocities by hypergraph vertex id when topology grows. New vertices still enter from renderer continuity, but existing shells are not remapped around the fixed root. Re-init smoke preserved existing vertices with zero average drift and relaxed grown topology to edge range 9.49-10.43 around target length 10.
+
+*** Agent Notes
+     [2026-07-05] Replaced XPBD fixed-root pinning with centroid anchoring.
+     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: XPBD now ignores renderer fixed vertex coordinates by default and keeps the closed surface stable with centroid anchoring instead of pinning root vertex `0`. This removes the single-vertex pivot that made the shell twist around root. Smoke check kept centroid drift at 0 with relaxed edge range 9.44-10.38 around target length 10.
+
+*** Agent Notes
+     [2026-07-05] Restored fixed root for XPBD.
+     Files changed: src/flower/physicsConfig.js
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Reverted the XPBD centroid-anchor experiment and restored fixed-root semantics (`ignoreFixedVertices: false`, `centroidAnchorStrength: 0`) so XPBD matches the graph relaxation contract where root vertex `0` is the literal anchored root.
+
+*** Agent Notes
+     [2026-07-05] Smoothed XPBD growth insertion and root-centered spin.
+     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: New XPBD vertices are now locally placed from preserved surface neighbors using centroid plus local-normal offset before relaxation, reducing newly grown face intersections. Added tangential velocity damping around the fixed root to reduce visible spinning while keeping root vertex `0` anchored. Growth/reinit smoke kept edge range 9.49-10.43 and max speed 0.036.
+
+*** Agent Notes
+     [2026-07-05] Restored XPBD gravity bias and strengthened spin damping.
+     Files changed: src/flower/physicsConfig.js
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Re-enabled XPBD upward `gravityY` target bias so CPU XPBD matches the graph solver's tropism semantics, and increased tangential damping around fixed root to reduce residual twisting. Smoke kept edge range 9.49-10.43 with low max speed 0.008.
