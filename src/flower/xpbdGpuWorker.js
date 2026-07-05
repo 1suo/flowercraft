@@ -32,6 +32,10 @@ async function ensureSolver() {
   });
   solver = new PhysicsXPBDGPU(device, {
     iterations: PHYSICS_CONFIG.xpbd.gpuWorkerIterations ?? PHYSICS_CONFIG.xpbd.iterations,
+    finalEdgeIterations: PHYSICS_CONFIG.xpbd.gpuWorkerFinalEdgeIterations ?? PHYSICS_CONFIG.xpbd.finalEdgeIterations,
+    volumeInterval: PHYSICS_CONFIG.xpbd.gpuWorkerVolumeInterval ?? 1,
+    collisionInterval: PHYSICS_CONFIG.xpbd.gpuWorkerCollisionInterval ?? 1,
+    maxGlobalConstraintNodes: PHYSICS_CONFIG.xpbd.gpuWorkerMaxGlobalConstraintNodes ?? PHYSICS_CONFIG.xpbd.maxCollisionVertices,
     readObjects: false,
   });
   return solver;

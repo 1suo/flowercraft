@@ -62,7 +62,7 @@ const ROOT_MUTATION_WAVE_DEPTH = 0.055;
 const ROOT_MUTATION_WAVE_LOBES = 5;
 const TWO_PI = Math.PI * 2;
 const GPU_ALPHA_MIN = 0.001;
-const XPBD_GPU_STEPS_PER_READBACK = Math.max(1, PHYSICS_CONFIG.xpbd.gpuWorkerStepsPerReadback ?? 1);
+const XPBD_GPU_MAIN_STEPS_PER_FRAME = Math.max(1, PHYSICS_CONFIG.xpbd.gpuMainStepsPerFrame ?? 1);
 
 let physicsGPU = null;
 let physicsXPBD = null;
@@ -848,7 +848,11 @@ async function initXPBDGPUMain() {
       gpuError.value = message;
     });
     physicsXPBDGPU = new PhysicsXPBDGPU(xpbdGpuDevice, {
-      iterations: PHYSICS_CONFIG.xpbd.gpuWorkerIterations ?? PHYSICS_CONFIG.xpbd.iterations,
+      iterations: PHYSICS_CONFIG.xpbd.gpuMainIterations ?? PHYSICS_CONFIG.xpbd.gpuWorkerIterations ?? PHYSICS_CONFIG.xpbd.iterations,
+      finalEdgeIterations: PHYSICS_CONFIG.xpbd.gpuMainFinalEdgeIterations ?? PHYSICS_CONFIG.xpbd.finalEdgeIterations,
+      volumeInterval: PHYSICS_CONFIG.xpbd.gpuMainVolumeInterval ?? 1,
+      collisionInterval: PHYSICS_CONFIG.xpbd.gpuMainCollisionInterval ?? 1,
+      maxGlobalConstraintNodes: PHYSICS_CONFIG.xpbd.gpuMainMaxGlobalConstraintNodes ?? PHYSICS_CONFIG.xpbd.maxCollisionVertices,
       readObjects: false,
     });
     const payload = buildXPBDGPUPayload(PHYSICS_CONFIG.xpbd.initialAlpha);
@@ -1060,7 +1064,7 @@ function runXPBDGPUMainLoop(loopGeneration = null) {
   xpbdGpuRafId = requestAnimationFrame(async () => {
     try {
       if (stopped.value || generation !== xpbdLoopGeneration || !physicsXPBDGPU) return;
-      const state = await physicsXPBDGPU.tick(XPBD_GPU_STEPS_PER_READBACK);
+      const state = await physicsXPBDGPU.tick(XPBD_GPU_MAIN_STEPS_PER_FRAME);
       if (stopped.value || generation !== xpbdLoopGeneration || !physicsXPBDGPU) return;
       applyXPBDState(state, {
         tickCount: physicsXPBDGPU.tickCount,
@@ -1131,28 +1135,24 @@ function updateGraphFromWorker(newGraphData) {
     }
   }
 
-  if (USE_XPBD_GPU && !physicsXPBDGPU && !xpbdGpuWorkerReady && !xpbdGpuWorkerInitializing) {
-    initXPBDGPU().then((ok) => {
-      if (ok) {
-        syncXPBDGPUFromGraph();
-      }
-      else if (navigator.gpu) {
-        initXPBDGPUMain().then((mainOk) => {
-          if (mainOk) syncXPBDGPUMainFromGraph();
+  if (USE_XPBD_GPU && physicsXPBDGPU && isMainGPUXPBDBackend()) {
+    syncXPBDGPUMainFromGraph();
+  } else if (USE_XPBD_GPU && !physicsXPBDGPU && !xpbdGpuWorkerReady && !xpbdGpuWorkerInitializing) {
+    initXPBDGPUMain().then((mainOk) => {
+      if (mainOk) {
+        syncXPBDGPUMainFromGraph();
+      } else {
+        initXPBDGPU().then((workerOk) => {
+          if (workerOk) syncXPBDGPUFromGraph();
           else {
             physicsBackend.value = 'GPU XPBD unavailable';
             stopped.value = true;
           }
         });
-      } else {
-        physicsBackend.value = 'GPU XPBD unavailable';
-        stopped.value = true;
       }
     });
   } else if (xpbdGpuWorkerReady && physicsBackend.value?.includes('GPU XPBD')) {
     syncXPBDGPUFromGraph();
-  } else if (physicsXPBDGPU && isMainGPUXPBDBackend()) {
-    syncXPBDGPUMainFromGraph();
   } else if (USE_XPBD_CPU && !physicsXPBD) {
     initXPBD();
     runXPBDLoop();
@@ -1394,17 +1394,21 @@ onMounted(async () => {
   initBioWorker();
 
   if (USE_XPBD_GPU) {
-    const xpbdGpuOk = await initXPBDGPU();
-    if (xpbdGpuOk && graphData.value?.nodes?.length) syncXPBDGPUFromGraph();
-    else {
-      const mainGpuOk = !xpbdGpuOk && graphData.value?.nodes?.length
-        ? await initXPBDGPUMain()
-        : false;
+    if (!graphData.value?.nodes?.length) {
+      physicsBackend.value = 'GPU XPBD pending';
+      stopped.value = true;
+    } else {
+      const mainGpuOk = await initXPBDGPUMain();
       if (mainGpuOk) {
         syncXPBDGPUMainFromGraph();
-      } else {
-        physicsBackend.value = xpbdGpuOk ? 'GPU XPBD Worker' : 'GPU XPBD unavailable';
-        if (!xpbdGpuOk) stopped.value = true;
+      }
+      else {
+        const workerGpuOk = await initXPBDGPU();
+        if (workerGpuOk && graphData.value?.nodes?.length) syncXPBDGPUFromGraph();
+        else {
+          physicsBackend.value = workerGpuOk ? 'GPU XPBD Worker' : 'GPU XPBD unavailable';
+          if (!workerGpuOk) stopped.value = true;
+        }
       }
     }
   } else if (USE_XPBD_CPU) {

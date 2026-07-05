@@ -85,6 +85,7 @@ export class PhysicsXPBDGPU {
         maxVelocity: f32,
         vertexSeparationStrength: f32,
         vertexFaceStrength: f32,
+        gravityPositionBias: f32,
         restVolume: f32,
         volumeStrength: f32,
         edgeEdgeStrength: f32,
@@ -325,6 +326,7 @@ export class PhysicsXPBDGPU {
         let mass = max(1.0, velocities[i].w);
         var velocity = velocities[i].xyz;
         velocity.y += (params.gravityY - positions[i].y) * (params.gravityBase + mass * params.gravityMassInfluence) * params.alpha;
+        positions[i].y += (params.gravityY - positions[i].y) * params.gravityPositionBias * params.alpha;
         let speed = length(velocity);
         if (speed > params.maxVelocity) {
           velocity *= params.maxVelocity / speed;
@@ -843,19 +845,20 @@ export class PhysicsXPBDGPU {
     f32[16] = this.options.maxVelocity;
     f32[17] = 0.35;
     f32[18] = 0.35;
-    f32[19] = this.restVolume;
-    f32[20] = this.options.volumeStiffness;
-    f32[21] = 0.25;
-    f32[22] = this.options.intersectionRepairStrength;
-    u32[23] = this.graphOffsets?.neighborMeta || 0;
-    u32[24] = this.graphOffsets?.neighborItems || 0;
-    u32[25] = this.graphOffsets?.triangles || 0;
-    u32[26] = this.graphOffsets?.triangleMeta || 0;
-    u32[27] = this.graphOffsets?.triangleIncidents || 0;
-    u32[28] = this.graphOffsets?.hinges || 0;
-    u32[29] = this.graphOffsets?.hingeMeta || 0;
-    u32[30] = this.graphOffsets?.hingeIncidents || 0;
-    u32[31] = this.graphOffsets?.edges || 0;
+    f32[19] = this.options.gravityPositionBias * gravityScale;
+    f32[20] = this.restVolume;
+    f32[21] = this.options.volumeStiffness;
+    f32[22] = 0.25;
+    f32[23] = this.options.intersectionRepairStrength;
+    u32[24] = this.graphOffsets?.neighborMeta || 0;
+    u32[25] = this.graphOffsets?.neighborItems || 0;
+    u32[26] = this.graphOffsets?.triangles || 0;
+    u32[27] = this.graphOffsets?.triangleMeta || 0;
+    u32[28] = this.graphOffsets?.triangleIncidents || 0;
+    u32[29] = this.graphOffsets?.hinges || 0;
+    u32[30] = this.graphOffsets?.hingeMeta || 0;
+    u32[31] = this.graphOffsets?.hingeIncidents || 0;
+    u32[32] = this.graphOffsets?.edges || 0;
     this.device.queue.writeBuffer(this.paramsBuffer, 0, buffer);
   }
 
@@ -863,9 +866,16 @@ export class PhysicsXPBDGPU {
     if (!this.bindGroup || this.nodeCount === 0) return { positions: [], velocities: [], adjusted: 0 };
     const count = Math.max(1, Math.round(steps || 1));
     const workgroups = Math.ceil(this.nodeCount / 64);
+    const volumeInterval = Math.max(1, Math.round(this.options.volumeInterval || 1));
+    const collisionInterval = Math.max(1, Math.round(this.options.collisionInterval || 1));
+    const maxGlobalConstraintNodes = Math.max(0, Math.round(this.options.maxGlobalConstraintNodes ?? this.options.maxCollisionVertices ?? Infinity));
+    const finalEdgeIterations = Math.max(1, Math.round(this.options.finalEdgeIterations || 1));
     for (let step = 0; step < count; step++) {
       this.tickCount++;
       this.alpha *= 1 - Math.max(0, Math.min(1, this.options.alphaDecay));
+      const allowGlobalConstraints = this.nodeCount <= maxGlobalConstraintNodes;
+      const runVolume = allowGlobalConstraints && this.tickCount % volumeInterval === 0;
+      const runCollisions = allowGlobalConstraints && this.tickCount % collisionInterval === 0;
       this.writeParams();
       const encoder = this.device.createCommandEncoder();
       const pass = encoder.beginComputePass();
@@ -876,14 +886,19 @@ export class PhysicsXPBDGPU {
         this.dispatchConstraint(pass, this.solveEdgesPipeline, workgroups);
         this.dispatchConstraint(pass, this.solveAreasPipeline, workgroups);
         this.dispatchConstraint(pass, this.solveHingesPipeline, workgroups);
-        this.dispatchConstraint(pass, this.solveVolumePipeline, workgroups);
-        if (i < 2) {
+        if (runVolume) {
+          this.dispatchConstraint(pass, this.solveVolumePipeline, workgroups);
+        }
+        if (runCollisions && i < 1) {
           this.dispatchConstraint(pass, this.solveVertexSeparationPipeline, workgroups);
           this.dispatchConstraint(pass, this.solveVertexFacePipeline, workgroups);
           this.dispatchConstraint(pass, this.solveEdgeEdgePipeline, workgroups);
         }
-        if (i % 4 === 0 || i >= Math.max(1, this.options.iterations) - 1) {
+        if (runCollisions && (i % 4 === 0 || i >= Math.max(1, this.options.iterations) - 1)) {
           this.dispatchConstraint(pass, this.solveIntersectionRepairPipeline, workgroups);
+        }
+        for (let edgePass = 0; edgePass < finalEdgeIterations; edgePass++) {
+          this.dispatchConstraint(pass, this.solveEdgesPipeline, workgroups);
         }
       }
       pass.end();
