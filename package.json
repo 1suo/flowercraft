@@ -8,6 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:core": "node scripts/core-invariants.mjs",
+    "test:xpbd-realmesh": "node scripts/xpbd-realmesh-regression.mjs",
+    "test:xpbd-gpu-browser": "node scripts/run-gpu-xpbd-browser-smoke.mjs",
     "evaluate:topology": "node scripts/evaluate-topology.mjs",
     "profile:chemistry": "node scripts/profile-chemistry.mjs",
     "audit:projections": "node scripts/audit-projections.mjs"

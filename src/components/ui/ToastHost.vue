@@ -31,8 +31,10 @@ const latestToast = computed(() => uiStore.toasts[uiStore.toasts.length - 1] || 
 const simulationStatus = computed(() => uiStore.simulationStatus);
 const backendLabel = computed(() => {
   const backend = simulationStatus.value.backend || 'Init';
+  if (backend.includes('CPU XPBD (GPU fallback)')) return 'CPU XPBD fallback';
+  if (backend.includes('GPU XPBD')) return 'GPU XPBD';
   if (backend.includes('CPU XPBD')) return 'CPU XPBD';
-  if (backend.includes('GPU fallback')) return 'CPU fallback';
+  if (backend.includes('Worker (GPU fallback)')) return 'CPU Worker fallback';
   if (backend.includes('Worker')) return 'CPU Worker';
   if (backend.includes('GPU')) return 'GPU';
   return backend;

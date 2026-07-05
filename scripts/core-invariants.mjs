@@ -96,6 +96,94 @@ function signedTriangleVolume(nodes, indices) {
   return total;
 }
 
+function vectorSub(a, b) {
+  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+}
+
+function vectorCross(a, b) {
+  return {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  };
+}
+
+function vectorDot(a, b) {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function segmentIntersectsTriangle(p0, p1, a, b, c) {
+  const epsilon = 1e-7;
+  const direction = vectorSub(p1, p0);
+  const edge1 = vectorSub(b, a);
+  const edge2 = vectorSub(c, a);
+  const h = vectorCross(direction, edge2);
+  const det = vectorDot(edge1, h);
+  if (Math.abs(det) < epsilon) return false;
+  const invDet = 1 / det;
+  const s = vectorSub(p0, a);
+  const u = invDet * vectorDot(s, h);
+  if (u <= epsilon || u >= 1 - epsilon) return false;
+  const q = vectorCross(s, edge1);
+  const v = invDet * vectorDot(direction, q);
+  if (v <= epsilon || u + v >= 1 - epsilon) return false;
+  const t = invDet * vectorDot(edge2, q);
+  return t > epsilon && t < 1 - epsilon;
+}
+
+function countEdgeTriangleIntersections(nodes, indices) {
+  const triangles = [];
+  const edgeMap = new Map();
+  const adjacency = new Map(nodes.map((_, index) => [index, new Set()]));
+  const addEdge = (a, b) => {
+    const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+    edgeMap.set(key, [a, b]);
+    adjacency.get(a)?.add(b);
+    adjacency.get(b)?.add(a);
+  };
+
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    const tri = [indices[i], indices[i + 1], indices[i + 2]];
+    triangles.push(tri);
+    addEdge(tri[0], tri[1]);
+    addEdge(tri[1], tri[2]);
+    addEdge(tri[2], tri[0]);
+  }
+
+  let intersections = 0;
+  const graphDistance = (starts, targets) => {
+    const targetSet = new Set(targets);
+    const visited = new Set(starts);
+    const queue = starts.map((index) => ({ index, distance: 0 }));
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const item = queue[cursor];
+      if (targetSet.has(item.index)) return item.distance;
+      for (const next of adjacency.get(item.index) || []) {
+        if (visited.has(next)) continue;
+        visited.add(next);
+        queue.push({ index: next, distance: item.distance + 1 });
+      }
+    }
+    return Infinity;
+  };
+  const edges = Array.from(edgeMap.values());
+  for (const [edgeA, edgeB] of edges) {
+    const p0 = nodes[edgeA];
+    const p1 = nodes[edgeB];
+    if (!p0 || !p1) continue;
+    for (const tri of triangles) {
+      if (tri.includes(edgeA) || tri.includes(edgeB)) continue;
+      const a = nodes[tri[0]];
+      const b = nodes[tri[1]];
+      const c = nodes[tri[2]];
+      if (!a || !b || !c) continue;
+      if (graphDistance([edgeA, edgeB], tri) <= 2) continue;
+      if (segmentIntersectsTriangle(p0, p1, a, b, c)) intersections++;
+    }
+  }
+  return intersections;
+}
+
 function rounded(value) {
   return Number(value || 0).toFixed(6);
 }
@@ -330,6 +418,26 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const graphData = graph.toGraphData();
   assert.deepEqual(graphData.nodes.map((n) => n.id), [0, 1, 2, 3]);
   assert.equal(graphData.indices.length, 12, 'closed-surface mode should seed a tetrahedral surface');
+  assert.equal(graphData.nodes.filter((node) => node.rootFrame).length, 4, 'initial tetrahedron should export as the fixed root frame');
+  assert.ok(
+    graphData.nodes.every((node) => Number.isFinite(node.x) && Number.isFinite(node.y) && Number.isFinite(node.z)),
+    'initial root-frame tetrahedron should export deterministic coordinates for every seed vertex',
+  );
+  assert.deepEqual(
+    graphData.nodes.filter((node) => node.fx !== undefined).map((node) => node.id),
+    [0, 1, 2, 3],
+    'initial root-frame tetrahedron should hard-fix every seed vertex',
+  );
+  const fixedById = new Map(graphData.nodes.map((node) => [node.id, node]));
+  const fixedFrameLengths = graphData.links.map((link) => {
+    const a = fixedById.get(link.source);
+    const b = fixedById.get(link.target);
+    return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  });
+  assert.ok(
+    fixedFrameLengths.every((length) => Math.abs(length - 10) < 1e-6),
+    'initial root-frame tetrahedron should use link-length fixed geometry',
+  );
   assertGraphLinksArePhysicsSafe(graphData);
 
   graph.removeVertex(1);
@@ -529,6 +637,24 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.ok(afterVolume > beforeVolume * 0.65, 'XPBD should preserve most closed-surface volume');
   assert.ok(solvedDistances.maxEdge < 16, 'XPBD should keep closed-surface edges bounded after relaxation');
 
+  const gravityFixture = () => [
+    { id: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fx: 0, fy: 0, fz: 0, mass: 1 },
+    { id: 1, x: 10, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 2, x: 5, y: 8.6602540378, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
+    { id: 3, x: 5, y: 2.8867513459, z: 8.1649658093, vx: 0, vy: 0, vz: 0, mass: 1 },
+  ];
+  const avgY = (items) => items.reduce((sum, node) => sum + node.y, 0) / items.length;
+  const gravityOff = new PhysicsXPBD({ iterations: 4, gravityStrength: 0, gravityPositionBias: 0 });
+  gravityOff.init(gravityFixture(), tetraLinks, tetraIndices);
+  gravityOff.tick(6);
+  const gravityOn = new PhysicsXPBD({ iterations: 4, gravityStrength: PHYSICS_CONFIG.xpbd.gravityStrength, gravityPositionBias: PHYSICS_CONFIG.xpbd.gravityPositionBias });
+  gravityOn.init(gravityFixture(), tetraLinks, tetraIndices);
+  gravityOn.tick(6);
+  assert.ok(
+    avgY(gravityOn.nodes) > avgY(gravityOff.nodes) + 0.05,
+    'XPBD gravity should measurably bias relaxed surfaces toward the shared gravityY target',
+  );
+
   const collapsedXpbd = new PhysicsXPBD({ iterations: 6, gravityStrength: 0, collisionThickness: 1.5 });
   collapsedXpbd.init([
     { id: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, mass: 1 },
@@ -550,6 +676,74 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     { id: 4, x: 0, y: 0, z: 0, mass: 1 },
   ], [{ source: 0, target: 4 }], []);
   assert.doesNotThrow(() => nonContiguousXpbd.tick(1), 'XPBD links should resolve numeric hypergraph ids, not assume contiguous array indices');
+
+  const growthGraph = new Hypergraph();
+  const xpbdGrowth = new PhysicsXPBD();
+  const actionBatches = [
+    ['000000', '010001', '100002'],
+    ['110000', '001001', '101002'],
+    ['111111', '011011', '100111'],
+    ['010101', '111000', '001010'],
+  ];
+  for (const batch of actionBatches) {
+    for (const action of batch) {
+      growthGraph.applyProceduralRule({ id: 0, match: '0!0!', action });
+    }
+    const graphData = growthGraph.toGraphData();
+    xpbdGrowth.init(graphData.nodes, graphData.links, graphData.indices);
+    let settled = null;
+    for (let i = 0; i < 220; i++) {
+      xpbdGrowth.tick(1);
+      const byId = new Map(xpbdGrowth.nodes.map((node) => [node.id, node]));
+      const distances = graphData.links.map((link) => {
+        const source = byId.get(link.source);
+        const target = byId.get(link.target);
+        return Math.hypot(source.x - target.x, source.y - target.y, source.z - target.z);
+      });
+      const solvedByIndex = graphData.nodes.map((node) => byId.get(node.id));
+      const intersections = countEdgeTriangleIntersections(solvedByIndex, graphData.indices);
+      const maxSpeed = Math.max(...xpbdGrowth.nodes.map((node) => Math.hypot(node.vx || 0, node.vy || 0, node.vz || 0)));
+      if (
+        Math.min(...distances) > 8.4
+        && Math.max(...distances) < 11.6
+        && intersections === 0
+        && maxSpeed < 0.08
+      ) {
+        settled = { byId, distances, solvedByIndex, intersections, maxSpeed };
+        break;
+      }
+    }
+
+    assert.ok(settled, 'XPBD growth relaxation should reach a stable zero-intersection low-jitter window');
+    const { byId, distances, solvedByIndex, intersections, maxSpeed } = settled;
+    const rootFrameNodes = xpbdGrowth.nodes.filter((node) => node.rootFrame);
+    const rootOrigin = rootFrameNodes.length >= 3
+      ? rootFrameNodes.reduce((acc, node) => ({
+          x: acc.x + node.x / rootFrameNodes.length,
+          y: acc.y + node.y / rootFrameNodes.length,
+          z: acc.z + node.z / rootFrameNodes.length,
+        }), { x: 0, y: 0, z: 0 })
+      : byId.get(0);
+    const maxTangentialSpeed = Math.max(...xpbdGrowth.nodes
+      .filter((node) => !node.rootFrame)
+      .map((node) => {
+        const radial = vectorSub(node, rootOrigin);
+        const velocity = { x: node.vx || 0, y: node.vy || 0, z: node.vz || 0 };
+        const radius2 = Math.max(1e-9, vectorDot(radial, radial));
+        const radialVelocity = {
+          x: radial.x * vectorDot(velocity, radial) / radius2,
+          y: radial.y * vectorDot(velocity, radial) / radius2,
+          z: radial.z * vectorDot(velocity, radial) / radius2,
+        };
+        const tangent = vectorSub(velocity, radialVelocity);
+        return Math.hypot(tangent.x, tangent.y, tangent.z);
+      }));
+    assert.ok(Math.min(...distances) > 8.4, 'XPBD growth relaxation should keep every edge close to target length');
+    assert.ok(Math.max(...distances) < 11.6, 'XPBD growth relaxation should not leave stretched bars');
+    assert.equal(intersections, 0, 'XPBD growth relaxation should not leave non-adjacent edge-triangle intersections');
+    assert.ok(maxSpeed < 0.08, 'XPBD growth relaxation should settle without visible jitter velocity');
+    assert.ok(maxTangentialSpeed < 0.015, 'XPBD growth relaxation should damp spin around the root tetra frame');
+  }
 }
 
 {
@@ -568,6 +762,29 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     PHYSICS_CONFIG.gravityY <= PHYSICS_CONFIG.linkDistance * 20,
     'upward force target should stay within the bounded flower-scale canopy range',
   );
+}
+
+{
+  const gpuXpbdSource = readFileSync(new URL('../src/flower/physicsXPBD_gpu.js', import.meta.url), 'utf8');
+  for (const token of [
+    'solveAreas',
+    'solveHinges',
+    'solveVolume',
+    'solveVertexSeparation',
+    'solveVertexFace',
+    'isLocalPair2',
+    'isLocalVertexTriangle',
+    'isLocalEdgeTriangle',
+    'solveEdgeEdge',
+    'solveIntersectionRepair',
+    'graphDataBuffer',
+    'triangleOffset',
+    'hingeOffset',
+    'edgeOffset',
+    'dispatchConstraint',
+  ]) {
+    assert.ok(gpuXpbdSource.includes(token), `GPU XPBD should include ${token} instead of regressing to edge-only relaxation`);
+  }
 }
 
 {

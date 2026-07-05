@@ -1,7 +1,7 @@
 export const config = {
   physics: {
     algorithm: "xpbd", // "xpbd" or "graph"
-    execution: "cpu", // "cpu" or "gpu"; GPU XPBD is not implemented yet.
+    execution: "gpu", // "cpu" or "gpu"; algorithm and execution are separate axes.
   },
   genotype: {
     defaults: {
@@ -116,6 +116,7 @@ export const config = {
       requireClosedSurface: true,
       autoCloseIsolatedTriangles: true,
       requireSingleRootSurface: true,
+      rootFrameEdgeLength: 10,
     },
     // Procedural rules for hypergraph modification will be defined here
     rules: {

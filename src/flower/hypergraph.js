@@ -5,6 +5,7 @@ export class Hypergraph {
     this.edges = new Set([[0]]);
     this.vertexInfo = new Map();
     this.maxVertexId = 0;
+    this.rootFrameVertexIds = [0];
     this._transaction = null;
     this._suspendTransaction = false;
     for (const edge of this.edges) {
@@ -74,6 +75,7 @@ export class Hypergraph {
   beginTransaction() {
     this._transaction = {
       maxVertexId: this.maxVertexId,
+      rootFrameVertexIds: [...this.rootFrameVertexIds],
       ops: [],
     };
   }
@@ -94,6 +96,7 @@ export class Hypergraph {
     }
     this._suspendTransaction = false;
     this.maxVertexId = transaction.maxVertexId;
+    this.rootFrameVertexIds = [...transaction.rootFrameVertexIds];
     this.rebuildVertexInfo();
   }
 
@@ -314,7 +317,23 @@ export class Hypergraph {
     this.addEdge([vertex, a, c]);
     this.addEdge([vertex, b, c]);
     this.addEdge([a, b, c]);
+    if (this.rootFrameVertexIds.length === 1 && this.rootFrameVertexIds[0] === vertex) {
+      this.rootFrameVertexIds = [vertex, a, b, c];
+    }
     return { added: [a, b, c], removed: [] };
+  }
+
+  rootFramePosition(id) {
+    const index = this.rootFrameVertexIds.indexOf(id);
+    if (index < 0) return null;
+    const edgeLength = Math.max(1, Number(this.getLocalTopologyConfig().rootFrameEdgeLength) || 10);
+    const positions = [
+      { x: 0, y: 0, z: 0 },
+      { x: edgeLength, y: 0, z: 0 },
+      { x: edgeLength * 0.5, y: edgeLength * Math.sqrt(3) * 0.5, z: 0 },
+      { x: edgeLength * 0.5, y: edgeLength * Math.sqrt(3) / 6, z: edgeLength * Math.sqrt(2 / 3) },
+    ];
+    return positions[index] || null;
   }
 
   closedSurfaceFaceSplit(vertex, encodedAction) {
@@ -346,10 +365,23 @@ export class Hypergraph {
       .sort(([a], [b]) => a.localeCompare(b));
   }
 
+  pairFacesAreRootFrameOnly(pairKey, faces) {
+    const vertices = new Set(pairKey.split("-").map(Number));
+    for (const face of faces || []) {
+      for (const vertex of face) vertices.add(vertex);
+    }
+    return vertices.size > 0 && [...vertices].every((vertex) => this.rootFrameVertexIds.includes(vertex));
+  }
+
+  pairIsRootFramePair(pairKey) {
+    const vertices = pairKey.split("-").map(Number);
+    return vertices.length === 2 && vertices.every((vertex) => this.rootFrameVertexIds.includes(vertex));
+  }
+
   closedSurfaceEdgeSplit(vertex, encodedAction) {
     if (this.vertexInfo.size + 1 > this.MAX_VERTICES) return { added: [], removed: [] };
-    const candidates = this.surfacePairsWithFaces(vertex);
-    const fallback = this.surfacePairsWithFaces();
+    const candidates = this.surfacePairsWithFaces(vertex).filter(([pairKey, faces]) => !this.pairFacesAreRootFrameOnly(pairKey, faces));
+    const fallback = this.surfacePairsWithFaces().filter(([pairKey, faces]) => !this.pairFacesAreRootFrameOnly(pairKey, faces));
     const selected = this.pickByAction(candidates.length ? candidates : fallback, encodedAction, 23);
     if (!selected) return { added: [], removed: [] };
     const [pairKey, faces] = selected;
@@ -369,8 +401,8 @@ export class Hypergraph {
   }
 
   closedSurfaceEdgeFlip(vertex, encodedAction) {
-    const candidates = this.surfacePairsWithFaces(vertex);
-    const fallback = this.surfacePairsWithFaces();
+    const candidates = this.surfacePairsWithFaces(vertex).filter(([pairKey]) => !this.pairIsRootFramePair(pairKey));
+    const fallback = this.surfacePairsWithFaces().filter(([pairKey]) => !this.pairIsRootFramePair(pairKey));
     const selected = this.pickByAction(candidates.length ? candidates : fallback, encodedAction, 37);
     if (!selected) return { added: [], removed: [] };
     const [pairKey, faces] = selected;
@@ -391,7 +423,7 @@ export class Hypergraph {
 
   closedSurfaceCollapse3To1(vertex, encodedAction) {
     const candidates = this.getAllVertices()
-      .filter((candidate) => candidate !== 0)
+      .filter((candidate) => !this.rootFrameVertexIds.includes(candidate))
       .map((candidate) => ({
         vertex: candidate,
         faces: this.surfaceFaces().filter((face) => face.includes(candidate)),
@@ -778,11 +810,16 @@ export class Hypergraph {
     const nodes = Array.from(uniqueNodeIds)
       .sort((a, b) => a - b)
       .map((id) => ({ id }));
-    const rootNode = nodes.find((node) => node.id === 0);
-    if (rootNode) {
-      rootNode.fx = 0;
-      rootNode.fy = 0;
-      rootNode.fz = 0;
+    for (const node of nodes) {
+      const fixed = this.rootFramePosition(node.id);
+      if (!fixed) continue;
+      node.x = fixed.x;
+      node.y = fixed.y;
+      node.z = fixed.z;
+      node.rootFrame = true;
+      node.fx = fixed.x;
+      node.fy = fixed.y;
+      node.fz = fixed.z;
     }
     const nodeIdToIndex = new Map(nodes.map((node, index) => [node.id, index]));
 
