@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-05] Bounded live cell chemistry capacity and signaling
+    Files changed: src/flower/cell.js, src/flower/bioWorker.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Routed reaction, VM synthesis/break, division, and root injection chemistry through `Cell.storeChemical()`, enforced the 16-chemical per-cell cap after product-generating paths, limited signaling to the top four transferable chemicals per cell per tick, and added core invariants covering absorb/signal/reaction/synthesis/break/division capacity.
+    Status: WAITING
+
     [2026-07-05] Added global GPU XPBD readback intersection repair
     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, src/flower/xpbdGpuWorker.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org

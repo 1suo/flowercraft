@@ -29,7 +29,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
   - Byte 6: Visual / Stability
   - Byte 7: Mass
 - `chemicalContext`: Map of chemical IDs to {chemical, amount}.
-- Chemical absorption and neighbor signaling use continuous deterministic flow ordered by molecular structural keys and cell ids; stochastic rounding is not used during growth.
+- Chemical absorption and neighbor signaling use continuous deterministic flow ordered by molecular structural keys and cell ids; stochastic rounding is not used during growth. All live chemical insertion paths route through `Cell.storeChemical()`, which enforces the 16-chemical per-cell capacity by keeping higher-amount chemicals with structural-key tie breaks. Signaling remains neighbor chemical transport, but each cell sends only its top four transferable chemicals per tick to keep transport bounded.
 - `expressionCursor`: Per-cell execution cursor. The effective gene for a tick is `(activeGeneIndex + expressionCursor) % geneCount`; division still advances `activeGeneIndex` as a developmental offset.
 - `history`: Disabled; cells do not retain timeline snapshots during growth. `toJSON()` returns an empty history array and exposes only current descriptor/chemistry state.
 - VM context reads expose 16 bytes: descriptor bytes 0-7, then topology-context bytes 8-15 (`neighbors`, open/closed/overbound pair counts, local pair count, open/closed ratios, boundary imbalance).
@@ -63,7 +63,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 ### Chemistry Profiling
 - `npm run profile:chemistry` runs a Node-side timing harness for `Flower.grow()` chemistry. It instruments the existing methods without changing simulation behavior and reports organic growth plus controlled 1K/5K synthetic cell populations.
 - Interpret profiler rows as method-level timings: `self ms` is exclusive time inside that method, while `incl ms` includes timed child calls.
-- Current optimized baseline: organic age 40-60 is about 38ms per grow step, and the 5K synthetic / 16-chemical scenario is about 369ms per grow step on the local Node profiler.
+- Current optimized baseline after universal capacity enforcement and bounded signaling: organic age 40-60 is about 154ms per grow step with `maxChem=16`, while the 5K synthetic / 16-chemical scenario is about 1362ms per grow step on the local Node profiler. In organic growth, topology rewrite validation is now the dominant hot path; chemical signaling is no longer the main wall-clock cost.
 
 ### Projection Auditing
 - `npm run audit:projections` runs a seeded observation harness without changing simulation mechanics. It samples generated chemicals, generated genes, organic flower growth, and a synthetic renderer/relaxation edge-band case.
