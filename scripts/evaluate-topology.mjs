@@ -9,7 +9,7 @@ import { Gene, Genotype } from '../src/flower/genotype.js';
 const DEFAULT_OPTIONS = {
   seed: 20260530,
   population: 32,
-  children: 32,
+  children: 64,
   rounds: Infinity,
   steps: 50,
   snapshotEvery: 10,
@@ -1043,6 +1043,12 @@ function flatSurfaceMetrics(surface) {
       largestFlatSurfaceFaces: 0,
       flatSurfaceComponentCount: 0,
       largestFlatSurfaceRatio: 0,
+      flatOpenEdges: 0,
+      flatInteriorEdges: 0,
+      flatOverboundEdges: 0,
+      flatOpenToInteriorRatio: 0,
+      flatBoundaryRatio: 0,
+      flatOverboundEdgeRatio: 0,
       largestFlatOpenEdges: 0,
       largestFlatInteriorEdges: 0,
       largestFlatOverboundEdges: 0,
@@ -1056,12 +1062,19 @@ function flatSurfaceMetrics(surface) {
   const sortedComponents = components.sort((a, b) => b.length - a.length);
   const sizes = sortedComponents.map((component) => component.length);
   const largest = sizes[0] || 0;
+  const wholeFlatEdgeIncidence = faceComponentEdgeIncidence(surface, flatFaces.map((face) => face.id));
   const largestEdgeIncidence = faceComponentEdgeIncidence(surface, sortedComponents[0] || []);
   return {
     flatSurfaceFaceCount: flatFaces.length,
     largestFlatSurfaceFaces: largest,
     flatSurfaceComponentCount: sizes.length,
     largestFlatSurfaceRatio: round(largest / Math.max(1, flatFaces.length)),
+    flatOpenEdges: wholeFlatEdgeIncidence.open,
+    flatInteriorEdges: wholeFlatEdgeIncidence.interior,
+    flatOverboundEdges: wholeFlatEdgeIncidence.overbound,
+    flatOpenToInteriorRatio: wholeFlatEdgeIncidence.openToInteriorRatio,
+    flatBoundaryRatio: wholeFlatEdgeIncidence.boundaryRatio,
+    flatOverboundEdgeRatio: wholeFlatEdgeIncidence.overboundEdgeRatio,
     largestFlatOpenEdges: largestEdgeIncidence.open,
     largestFlatInteriorEdges: largestEdgeIncidence.interior,
     largestFlatOverboundEdges: largestEdgeIncidence.overbound,
@@ -1478,18 +1491,13 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
   const debrisGate = clamp01(1 - finalSnapshot.architecture.debrisRatio * 0.70);
   const overboundGate = clamp01(1 - finalSnapshot.overboundRatio * 4.5);
   const capGate = capped ? 0.74 : 1;
-  const degeneracyPenalty = clamp01(
-    (1 - surfaceGate) * 0.18
-    + (1 - sheetGate) * 0.14
-    + (1 - boundaryGate) * 0.14
-    + (1 - debrisGate) * 0.13
-    + (1 - overboundGate) * 0.13
-    + (1 - capGate) * 0.10
-    + (1 - sizeGate) * 0.12
-    + (1 - branchGate) * 0.08
-    + (1 - earlyBranchGate) * 0.06,
+  const innerBoundaryRatio = round(
+    (tissue2d.flatInteriorEdges || 0) / Math.max(1, tissue2d.flatOpenEdges || 0),
+    4,
   );
-  const score = Math.max(0, positiveScore - degeneracyPenalty);
+  const qualityGate = innerBoundaryRatio;
+  const degeneracyPenalty = 0;
+  const score = Math.max(0, innerBoundaryRatio);
 
   return {
     id,
@@ -1506,7 +1514,7 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
     connectednessScore: connectedness.connectednessScore,
     vertexCountScore: vertexCount.vertexCountScore,
     sizeGate: round(sizeGate),
-    degeneracyPenalty: round(degeneracyPenalty),
+    degeneracyPenalty,
     surfaceGate: round(surfaceGate),
     sheetGate: round(sheetGate),
     boundaryGate: round(boundaryGate),
@@ -1515,6 +1523,7 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
     capGate: round(capGate),
     branchGate: round(branchGate),
     earlyBranchScoreGate: round(earlyBranchGate),
+    qualityGate: round(qualityGate),
     bigBranchPenalty,
     attachmentScore: attachment.topologyAttachment,
     colorRichnessScore: color.colorRichness,
@@ -1621,45 +1630,45 @@ function mutateChampion(parent, parentContextSource, options) {
 
 function mutationLaneOptions(options, index, childCount) {
   const ratio = index / Math.max(1, childCount);
-  if (ratio < 0.70) {
+  if (ratio < 0.42) {
     return {
       ...options,
-      mutationGeneRateMin: 0.003,
-      mutationGeneRateMax: 0.055,
-      mutationOpcodeRateMin: 0.001,
-      mutationOpcodeRateMax: 0.022,
-      mutationSpanMin: 0.008,
-      mutationSpanMax: 0.080,
-      contextMutationRate: Math.min(options.contextMutationRate, 0.05),
-      contextAmountJitter: Math.min(options.contextAmountJitter, 0.12),
+      mutationGeneRateMin: 0.010,
+      mutationGeneRateMax: 0.090,
+      mutationOpcodeRateMin: 0.002,
+      mutationOpcodeRateMax: 0.040,
+      mutationSpanMin: 0.015,
+      mutationSpanMax: 0.120,
+      contextMutationRate: Math.min(options.contextMutationRate, 0.10),
+      contextAmountJitter: Math.min(options.contextAmountJitter, 0.18),
       mutationLane: 'local',
     };
   }
-  if (ratio < 0.92) {
+  if (ratio < 0.72) {
     return {
       ...options,
-      mutationGeneRateMin: 0.025,
-      mutationGeneRateMax: 0.18,
-      mutationOpcodeRateMin: 0.006,
-      mutationOpcodeRateMax: 0.075,
-      mutationSpanMin: 0.035,
-      mutationSpanMax: 0.20,
-      contextMutationRate: Math.min(options.contextMutationRate, 0.16),
-      contextAmountJitter: Math.min(options.contextAmountJitter, 0.30),
+      mutationGeneRateMin: 0.050,
+      mutationGeneRateMax: 0.240,
+      mutationOpcodeRateMin: 0.010,
+      mutationOpcodeRateMax: 0.110,
+      mutationSpanMin: 0.060,
+      mutationSpanMax: 0.300,
+      contextMutationRate: Math.min(options.contextMutationRate, 0.24),
+      contextAmountJitter: Math.min(options.contextAmountJitter, 0.42),
       mutationLane: 'medium',
     };
   }
-  if (ratio < 0.97) {
+  if (ratio < 0.84) {
     return {
       ...options,
-      mutationGeneRateMin: 0.012,
-      mutationGeneRateMax: 0.10,
-      mutationOpcodeRateMin: 0.003,
-      mutationOpcodeRateMax: 0.045,
-      mutationSpanMin: 0.020,
-      mutationSpanMax: 0.14,
-      contextMutationRate: Math.min(options.contextMutationRate, 0.10),
-      contextAmountJitter: Math.min(options.contextAmountJitter, 0.20),
+      mutationGeneRateMin: 0.025,
+      mutationGeneRateMax: 0.160,
+      mutationOpcodeRateMin: 0.006,
+      mutationOpcodeRateMax: 0.080,
+      mutationSpanMin: 0.035,
+      mutationSpanMax: 0.220,
+      contextMutationRate: Math.min(options.contextMutationRate, 0.16),
+      contextAmountJitter: Math.min(options.contextAmountJitter, 0.28),
       mutationLane: 'archive',
     };
   }
@@ -1735,6 +1744,7 @@ function toExample(entry, index, options) {
     vertexCountScore: entry.vertexCountScore,
     sizeGate: entry.sizeGate,
     degeneracyPenalty: entry.degeneracyPenalty,
+    qualityGate: entry.qualityGate,
     surfaceGate: entry.surfaceGate,
     sheetGate: entry.sheetGate,
     boundaryGate: entry.boundaryGate,
@@ -1789,6 +1799,7 @@ function compactCandidate(entry, rank = null) {
     vertexCountScore: entry.vertexCountScore,
     sizeGate: entry.sizeGate,
     degeneracyPenalty: entry.degeneracyPenalty,
+    qualityGate: entry.qualityGate,
     surfaceGate: entry.surfaceGate,
     sheetGate: entry.sheetGate,
     boundaryGate: entry.boundaryGate,
@@ -1822,28 +1833,10 @@ function compactCandidate(entry, rank = null) {
 function goalSummary() {
   return [
     {
-      id: 'tissue2d',
-      label: 'Largest 2D tissue',
+      id: 'innerBoundaryRatio',
+      label: 'Inner/boundary ratio',
       weight: 1,
-      metrics: ['largestFlatSurfaceFaces', 'flatSurfaceFaceCount', 'largestFlatFaceGrowth'],
-    },
-    {
-      id: 'smallVertices',
-      label: 'Small vertex penalty',
-      weight: -0.035,
-      metrics: ['vertices', 'minimumUsefulVertices', 'smallVertexPenalty', 'sizeGate'],
-    },
-    {
-      id: 'surfaceQuality',
-      label: '2D tissue penalties',
-      weight: -1,
-      metrics: ['degeneracyPenalty', 'tissue2dGate', 'boundaryInteriorScore', 'sheetGate', 'debrisGate', 'overboundGate', 'capGate'],
-    },
-    {
-      id: 'bigBranches',
-      label: 'Big branch penalty',
-      weight: -0.45,
-      metrics: ['competingBigBranchCount', 'bigBranchThreshold', 'bigBranchPenalty', 'branchGate'],
+      metrics: ['flatInteriorEdges', 'flatOpenEdges', 'flatOpenToInteriorRatio', 'qualityGate'],
     },
   ];
 }
@@ -1943,6 +1936,7 @@ function buildEvaluationResult(options, allEvaluated, run) {
       vertexCountScore: entry.vertexCountScore,
       sizeGate: entry.sizeGate,
       degeneracyPenalty: entry.degeneracyPenalty,
+      qualityGate: entry.qualityGate,
       surfaceGate: entry.surfaceGate,
       sheetGate: entry.sheetGate,
       boundaryGate: entry.boundaryGate,

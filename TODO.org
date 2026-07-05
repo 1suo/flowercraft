@@ -169,3 +169,45 @@
      Files changed: src/flower/physicsGPU_octree.js
      Docs updated: src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
      Notes: Reverted the rejected physics config retune and restored exact edge settings. Updated the WebGPU Barnes-Hut shader so leaf octree nodes perform direct particle-particle force calculations instead of treating nearby/co-located vertices as one aggregate force center, targeting poor non-link repulsion without changing worker physics constants.
+
+*** Agent Notes
+     [2026-07-04] Synced Evolution tab preview remounts to candidate age updates.
+     Files changed: src/components/evolution/EvolutionTab.vue
+     Docs updated: src/components/evolution/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Fixed the Evolution preview to use the selected candidate's recorded evaluation age as a frozen render snapshot. The preview now stores that age on the local flower object and does not remount the same genotype/context candidate on later poll updates, matching evaluator behavior where a candidate age is fixed once evaluation returns.
+
+*** Agent Notes
+     [2026-07-04] Reweighted topology fitness around boundary, debris, and branch quality.
+     Files changed: scripts/evaluate-topology.mjs
+     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), src/components/evolution/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Replaced the old flat-count-minus-subone-penalty score with a multiplicative `largestFlatSurfaceFaces * qualityGate` fitness. The new `qualityGate` strongly compounds boundary, debris, overbound, size, cap, and branch-control gates so poor open/interior edge health, detached debris, or competing big branches materially suppress champion selection instead of acting only as tie breakers.
+
+*** Agent Notes
+     [2026-07-04] Switched topology evolution to pure inner/boundary ratio fitness.
+     Files changed: scripts/evaluate-topology.mjs
+     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Simplified the evaluator objective to a single raw ratio: `largestFlatInteriorEdges / max(1, largestFlatOpenEdges)` on the largest flat component. Left all other metrics in the payload as diagnostics only so selection pressure is isolated to boundary closure quality.
+
+*** Agent Notes
+     [2026-07-04] Retuned topology mutation lanes for broader exploration.
+     Files changed: scripts/evaluate-topology.mjs
+     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Increased default children per round from `32` to `64`, reduced overreliance on tiny local mutations, strengthened local/medium/archive mutation spans and rates, and expanded the broad-random lane so the ratio-only search is less likely to stall in one topology basin.
+
+*** Agent Notes
+     [2026-07-04] Moved ratio-only topology fitness from largest component to whole mesh.
+     Files changed: scripts/evaluate-topology.mjs
+     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Added whole-flat-mesh edge-incidence totals (`flatInteriorEdges`, `flatOpenEdges`, related ratios) and changed the single-objective fitness to use those full-mesh counts instead of the largest flat component only.
+
+*** Agent Notes
+     [2026-07-05] Added closed-surface hypergraph action constraints.
+     Files changed: src/config.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
+     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Added `config.hypergraph.localTopology.requireClosedSurface` and a post-rewrite validator that requires every validated triangular face pair to have exactly two incident triangular faces. This keeps unary/root and binary support edges possible while enforcing closed 2-manifold incidence for surface triangles without changing `GG` match/action algebra.
+
+*** Agent Notes
+     [2026-07-05] Completed generated triangles before closed-surface validation.
+     Files changed: src/config.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
+     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Added `autoCloseIsolatedTriangles` so isolated triangular faces created by `GG` actions are completed into tetrahedral closed-surface primitives before the closed 2-manifold validator runs. This restores polygon generation while keeping open or overbound triangle surfaces constrained.

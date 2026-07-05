@@ -4,7 +4,7 @@
 This directory contains the live background-evolution monitor. It is separate from the lab lineage controls: selecting a candidate here only changes the read-only preview in this tab.
 
 ## Core Files
-- `EvolutionTab.vue`: Polls `/evolution/status.json` and `/evolution/best.json`, shows run progress, provides local Run/Pause/Stop controls through `/evolution/control`, displays a compact champion/evaluating strip, evaluator goals, ranked candidates with flat-2D surface metrics (`largestFlatSurfaceFaces`, flat total, largest-flat-component boundary/interior ratio, degeneracy penalty), and renders the selected genotype with `FlowerRenderer`.
+- `EvolutionTab.vue`: Polls `/evolution/status.json` and `/evolution/best.json`, shows run progress, provides local Run/Pause/Stop controls through `/evolution/control`, displays a compact champion/evaluating strip, evaluator goals, ranked candidates with flat-2D surface metrics (`largestFlatSurfaceFaces`, flat total, largest-flat-component boundary/interior ratio, and the stronger quality-gated fitness context), and renders the selected genotype with `FlowerRenderer`.
 
 ## Data Flow
 1. `scripts/evaluate-topology.mjs` writes static JSON into `public/evolution/` while a run is active. Runs are infinite by default, so rank/best files are checkpoints rather than final output.
@@ -14,7 +14,7 @@ This directory contains the live background-evolution monitor. It is separate fr
 5. A local `Flower` object is created for rendering only. If the candidate includes `contextSource`, it is copied to `flower.creationContextSource`.
 6. `FlowerRenderer` initializes its worker from that creation context and does not publish physics status, so the preview does not overwrite the lab status line.
 7. The preview follows the current rank-1 candidate by default. Selecting another row turns off follow mode until rank 1 is selected again. The progress strip treats `status.current` as the selected champion and `status.evaluating` as the transient child being tested, so weaker sampled children do not appear as the current generation.
-8. Polling status updates must not remount the renderer. Candidate identity is based on genotype plus evolved chemical context, not the evaluator row id or status timestamp. The flower is rebuilt only when that identity changes, so the current winner is regrown only when it is actually replaced.
+8. Polling status updates keep the preview stable across unrelated status churn. Candidate identity is based on genotype plus evolved chemical context, not the evaluator row id or status timestamp, so the flower is rebuilt only when the selected candidate changes. The selected preview freezes the candidate's recorded evaluation age into the render snapshot and grows once to that age; later polls do not remount the same candidate just because newer status payloads exist.
 
 ## Conventions
 - Keep this tab read-only with respect to `flowerStore.activeGenotype`; promotion into the lab lineage should be an explicit future workflow.

@@ -108,6 +108,8 @@ export const config = {
       maxClosedPairs: 8,
       maxHyperedgeSize: 3,
       allowBinaryEdges: true,
+      requireClosedSurface: true,
+      autoCloseIsolatedTriangles: true,
     },
     // Procedural rules for hypergraph modification will be defined here
     rules: {

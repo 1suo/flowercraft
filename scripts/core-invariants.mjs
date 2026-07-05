@@ -338,6 +338,34 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
+  const openPatch = new Hypergraph();
+  openPatch.addEdge([0, 1, 2]);
+  assert.equal(
+    openPatch.validateLocalTopology().valid,
+    false,
+    'closed-surface constraints should reject open triangular patches',
+  );
+
+  const tetrahedron = new Hypergraph();
+  tetrahedron.addEdge([0, 1, 2]);
+  tetrahedron.addEdge([0, 1, 3]);
+  tetrahedron.addEdge([0, 2, 3]);
+  tetrahedron.addEdge([1, 2, 3]);
+  assert.equal(
+    tetrahedron.validateLocalTopology().valid,
+    true,
+    'closed-surface constraints should allow a triangular closed 2-manifold',
+  );
+
+  const generated = new Hypergraph();
+  const result = generated.applyProceduralRule({ id: 0, match: '0!0!', action: '101000' });
+  assert.equal(result.constrained, undefined, 'isolated triangle actions should be completed before validation');
+  assert.equal(result.added.length, 3, 'closed-surface completion should report the cap vertex for cell creation');
+  assert.equal(generated.validateLocalTopology().valid, true, 'generated surface primitive should validate as closed');
+  assert.equal(generated.toGraphData().indices.length, 12, 'completed primitive should render four triangular faces');
+}
+
+{
   const nodes = [
     { id: 10, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
     { id: 30, x: 80, y: 0, z: 0, vx: 4, vy: 0, vz: 0, mass: 1 },

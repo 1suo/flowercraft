@@ -248,6 +248,7 @@ export class Hypergraph {
       this.beginTransaction();
       const affected = this.getAffectedVertices(id);
       const result = this.executeAction(id, action);
+      this.autoCloseSurface(result);
       for (const added of result.added || []) affected.add(added);
       for (const vertex of [...affected]) {
         for (const neighbor of this.getVertexInfo(vertex).neighbors) affected.add(neighbor);
@@ -301,6 +302,8 @@ export class Hypergraph {
       maxClosedPairs = Infinity,
       maxHyperedgeSize = Infinity,
       allowBinaryEdges = true,
+      requireClosedSurface = false,
+      autoCloseIsolatedTriangles = false,
     } = localConfig;
 
     const edgesToCheck = touchedEdges || [...this.edges].map((edge) => this.edgeArray(edge));
@@ -311,6 +314,21 @@ export class Hypergraph {
       }
       if (!allowBinaryEdges && edgeSize < 3) {
         return { valid: false, reason: "binary-edge" };
+      }
+    }
+
+    if (requireClosedSurface) {
+      const surfacePairCounts = this.collectSurfacePairCounts(
+        [...this.edges].map((edge) => this.edgeArray(edge)),
+      );
+      for (const edge of edgesToCheck) {
+        if (edge.length !== 3) continue;
+        for (const pairKey of this.edgePairKeys(edge)) {
+          const incidence = surfacePairCounts.get(pairKey) || 0;
+          if (incidence !== 2) {
+            return { valid: false, reason: `surface-pair-incidence!=2:${incidence}` };
+          }
+        }
       }
     }
 
@@ -337,6 +355,69 @@ export class Hypergraph {
     }
 
     return { valid: true };
+  }
+
+  autoCloseSurface(result) {
+    const localConfig = this.getLocalTopologyConfig();
+    if (!localConfig.enabled || !localConfig.requireClosedSurface || !localConfig.autoCloseIsolatedTriangles) {
+      return result;
+    }
+
+    const addedVertices = new Set(result.added || []);
+    const touchedEdges = this.getEdgesTouchingVertices(addedVertices);
+    if (touchedEdges.length === 0) return result;
+
+    const surfacePairCounts = this.collectSurfacePairCounts(
+      [...this.edges].map((edge) => this.edgeArray(edge)),
+    );
+
+    for (const edge of touchedEdges) {
+      if (edge.length !== 3) continue;
+      if (!edge.some((vertex) => addedVertices.has(vertex))) continue;
+      const pairKeys = this.edgePairKeys(edge);
+      if (!pairKeys.every((pairKey) => surfacePairCounts.get(pairKey) === 1)) continue;
+      if (this.vertexInfo.size + 1 > this.MAX_VERTICES) continue;
+
+      const cap = this.allocateVertex();
+      result.added = result.added || [];
+      result.added.push(cap);
+      const [a, b, c] = edge;
+      for (const capEdge of [[a, b, cap], [a, c, cap], [b, c, cap]]) {
+        if (!this.addEdge(capEdge)) continue;
+        for (const pairKey of this.edgePairKeys(capEdge)) {
+          surfacePairCounts.set(pairKey, (surfacePairCounts.get(pairKey) || 0) + 1);
+        }
+      }
+      for (const pairKey of pairKeys) {
+        surfacePairCounts.set(pairKey, (surfacePairCounts.get(pairKey) || 0) + 1);
+      }
+    }
+
+    return result;
+  }
+
+  edgePairKeys(edge) {
+    const vertices = this.edgeArray(edge);
+    const pairs = [];
+    for (let i = 0; i < vertices.length; i++) {
+      for (let j = i + 1; j < vertices.length; j++) {
+        const a = Math.min(vertices[i], vertices[j]);
+        const b = Math.max(vertices[i], vertices[j]);
+        pairs.push(`${a}-${b}`);
+      }
+    }
+    return pairs;
+  }
+
+  collectSurfacePairCounts(edges) {
+    const counts = new Map();
+    for (const edge of edges) {
+      if (edge.length !== 3) continue;
+      for (const pairKey of this.edgePairKeys(edge)) {
+        counts.set(pairKey, (counts.get(pairKey) || 0) + 1);
+      }
+    }
+    return counts;
   }
 
   updateVertexInfo(edge, delta) {

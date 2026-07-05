@@ -245,6 +245,11 @@ const emptyMessage = computed(() => (
   lastError.value || 'Waiting for background evolution data'
 ));
 
+function normalizeCandidateAge(candidate: any) {
+  const age = Math.round(Number(candidate?.age ?? 0));
+  return Number.isFinite(age) ? Math.max(0, age) : 0;
+}
+
 const selectedRenderKey = computed(() => selectedKey.value);
 
 function formatScore(value: unknown) {
@@ -291,6 +296,7 @@ function buildFlower(candidate: any) {
     const genotype = Genotype.fromHexString(candidate.genotypeHex);
     const flower = new Flower(genotype);
     flower.id = candidateKey(candidate);
+    flower.previewAutoGrowAge = normalizeCandidateAge(candidate);
     flower.creationContextSource = Array.isArray(candidate.contextSource)
       ? JSON.parse(JSON.stringify(candidate.contextSource))
       : [];
