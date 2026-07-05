@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-05] Added bounded GPU XPBD nearby triangle repair
+    Files changed: src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Added a capped live GPU vertex-triangle repair pass using CPU spatial-grid candidate generation during topology buffer rebuilds, packed candidates into the existing triangle storage buffer to stay under WebGPU storage-buffer limits, and extended the browser smoke with a direct nearby-triangle separation fixture.
+    Status: WAITING
+
     [2026-07-05] Rebuilt live GPU XPBD layout and scheduling
     Files changed: src/flower/physicsXPBD_gpu.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
