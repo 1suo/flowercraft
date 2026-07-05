@@ -391,3 +391,9 @@
      Files changed: src/components/FlowerRenderer.vue, src/flower/xpbdGpuWorker.js, scripts/gpu-xpbd-browser-smoke.html
      Docs updated: src/components/NEOLIT.md (COMPONENT level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
      Notes: `FlowerRenderer` no longer instantiates `PhysicsXPBDGPU` or drives GPU ticks/readback on the main thread. The active GPU XPBD path now creates `xpbdGpuWorker.js`, which owns the WebGPU device, solver, and async tick loop; the renderer sends plain cloneable graph payloads and only applies returned positions/status. GPU XPBD worker failure now reports `GPU XPBD unavailable` instead of falling back to main-thread CPU XPBD. The browser smoke now exercises the worker WebGPU path and asserts actual linked-edge relaxation. Fixed a `DataCloneError` by sanitizing worker payloads into plain node/link/index arrays. Worker update/restart/dispose messages are serialized behind the active GPU tick/readback so graph updates cannot destroy buffers while `mapAsync()` is pending. Verified `npm run test:core`, `npm run test:xpbd-gpu-browser`, and `npm run test:xpbd-realmesh`.
+
+*** Agent Notes
+     [2026-07-05] Throttled GPU XPBD worker to avoid browser/GPU starvation.
+     Files changed: src/flower/physicsConfig.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue
+     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: GPU XPBD worker no longer runs a tight `setTimeout(0)` compute/readback loop with the full CPU/reference iteration count. Added `gpuWorkerIterations` and `gpuWorkerFrameDelayMs`; worker GPU defaults now use a lower iteration budget and a 24ms frame delay so rendering can get GPU time. Removed duplicate restart posting from `restartSimulation()`. `npm run test:core` and `npm run test:xpbd-gpu-browser` pass; the browser smoke still proves worker WebGPU relaxes a compressed linked edge to target length.
