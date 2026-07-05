@@ -70,6 +70,8 @@ let physicsXPBDGPU = null;
 let xpbdGpuWorker = null;
 let xpbdGpuWorkerReady = false;
 let xpbdGpuWorkerInitializing = false;
+let xpbdGpuMainRunning = false;
+let xpbdGpuMainPendingSyncAlpha = null;
 let gpuDevice = null;
 let xpbdGpuDevice = null;
 
@@ -1004,18 +1006,28 @@ function applyXPBDState(state, debug = {}) {
   ticked();
 }
 
-function syncXPBDGPUMainFromGraph(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
+function applyXPBDGPUMainSync(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
   if (!physicsXPBDGPU || !graphData.value) return;
   const payload = buildXPBDGPUPayload(alpha);
-  if (xpbdGpuRafId !== null) {
-    cancelAnimationFrame(xpbdGpuRafId);
-    xpbdGpuRafId = null;
-  }
   xpbdLoopGeneration++;
   physicsXPBDGPU.init(payload.nodes, payload.links, payload.indices);
   physicsXPBDGPU.setAlpha(alpha);
   stopped.value = false;
   runXPBDGPUMainLoop();
+}
+
+function syncXPBDGPUMainFromGraph(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
+  if (!physicsXPBDGPU || !graphData.value) return;
+  if (xpbdGpuMainRunning) {
+    xpbdGpuMainPendingSyncAlpha = alpha;
+    stopped.value = false;
+    return;
+  }
+  if (xpbdGpuRafId !== null) {
+    cancelAnimationFrame(xpbdGpuRafId);
+    xpbdGpuRafId = null;
+  }
+  applyXPBDGPUMainSync(alpha);
 }
 
 function postXPBDGPUUpdate(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
@@ -1062,6 +1074,7 @@ function runXPBDGPUMainLoop(loopGeneration = null) {
   if (!physicsXPBDGPU) return;
   const generation = loopGeneration ?? ++xpbdLoopGeneration;
   xpbdGpuRafId = requestAnimationFrame(async () => {
+    xpbdGpuMainRunning = true;
     try {
       if (stopped.value || generation !== xpbdLoopGeneration || !physicsXPBDGPU) return;
       const state = await physicsXPBDGPU.tick(XPBD_GPU_MAIN_STEPS_PER_FRAME);
@@ -1086,6 +1099,13 @@ function runXPBDGPUMainLoop(loopGeneration = null) {
       gpuError.value = error.message || error.toString() || 'Unknown main GPU XPBD tick error';
       physicsBackend.value = 'GPU XPBD unavailable';
       stopped.value = true;
+    } finally {
+      xpbdGpuMainRunning = false;
+      if (xpbdGpuMainPendingSyncAlpha !== null && physicsXPBDGPU && graphData.value) {
+        const alpha = xpbdGpuMainPendingSyncAlpha;
+        xpbdGpuMainPendingSyncAlpha = null;
+        applyXPBDGPUMainSync(alpha);
+      }
     }
   });
 }
@@ -1539,6 +1559,8 @@ onUnmounted(() => {
   if (physicsXPBDGPU) {
     physicsXPBDGPU.dispose();
     physicsXPBDGPU = null;
+    xpbdGpuMainRunning = false;
+    xpbdGpuMainPendingSyncAlpha = null;
   }
   if (xpbdGpuDevice) {
     xpbdGpuDevice.destroy?.();
