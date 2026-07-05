@@ -141,6 +141,25 @@ export class PhysicsXPBDGPU {
         return a + ab * v + ac * w;
       }
 
+      fn segmentTriangleIntersection(p0: vec3f, p1: vec3f, a: vec3f, b: vec3f, c: vec3f) -> bool {
+        let epsilon = 0.000001;
+        let direction = p1 - p0;
+        let edge1 = b - a;
+        let edge2 = c - a;
+        let h = cross(direction, edge2);
+        let det = dot(edge1, h);
+        if (abs(det) < epsilon) { return false; }
+        let invDet = 1.0 / det;
+        let s = p0 - a;
+        let u = invDet * dot(s, h);
+        if (u <= epsilon || u >= 1.0 - epsilon) { return false; }
+        let q = cross(s, edge1);
+        let v = invDet * dot(direction, q);
+        if (v <= epsilon || u + v >= 1.0 - epsilon) { return false; }
+        let t = invDet * dot(edge2, q);
+        return t > epsilon && t < 1.0 - epsilon;
+      }
+
       @compute @workgroup_size(64)
       fn integrate(@builtin(global_invocation_id) id: vec3u) {
         let i = id.x;
@@ -286,6 +305,22 @@ export class PhysicsXPBDGPU {
             correction += normal * (params.collisionThickness - dist) * params.collisionStrength;
             hits += 1u;
           }
+          let edgeStart = topologyMeta[i * 2u];
+          let edgeCount = edgeStart.y;
+          for (var edgeK = 0u; edgeK < edgeCount; edgeK++) {
+            let j = neighborItems[edgeStart.x + edgeK];
+            if (ia == j || ib == j || ic == j) { continue; }
+            let other = positions[j].xyz;
+            if (segmentTriangleIntersection(p, other, a, b, c)) {
+              let triCenter = (a + b + c) / 3.0;
+              var sideNormal = safeNormalize(cross(b - a, c - a), f32(ia + ib + ic + i + j));
+              if (dot(p - triCenter, sideNormal) < 0.0) {
+                sideNormal = -sideNormal;
+              }
+              correction += sideNormal * params.collisionThickness * params.collisionStrength;
+              hits += 1u;
+            }
+          }
         }
         nextPositions[i] = vec4f(p + correction / max(1.0, f32(hits)), 0.0);
       }
@@ -339,6 +374,7 @@ export class PhysicsXPBDGPU {
 
     if (this.bindGroup && this.topologySignature === nextSignature) {
       this.writeDynamicState();
+      this.refreshCollisionTopology();
       this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
       return;
     }
@@ -546,6 +582,27 @@ export class PhysicsXPBDGPU {
     return this.flattenVec4UBuckets(buckets);
   }
 
+  rebuildTopologyArrays() {
+    const adjacency = this.buildAdjacency(this.links);
+    const triangleIncidence = this.buildTriangleIncidence(this.triangles);
+    const triangleCollision = this.buildTriangleCollisionCandidates();
+    const hingeIncidence = this.buildHingeIncidence(this.hinges);
+    const triangleItems = this.concatVec4U(triangleIncidence.items, triangleCollision.items);
+    const collisionOffsetBase = triangleIncidence.items.length / 4;
+    const topologyMeta = this.buildTopologyMeta(adjacency, triangleIncidence, triangleCollision, collisionOffsetBase, hingeIncidence);
+    return { topologyMeta, triangleItems };
+  }
+
+  refreshCollisionTopology() {
+    if (!this.topologyMetaBuffer || !this.triangleItemsBuffer) return;
+    const { topologyMeta, triangleItems } = this.rebuildTopologyArrays();
+    try { this.topologyMetaBuffer.destroy?.(); } catch (error) {}
+    try { this.triangleItemsBuffer.destroy?.(); } catch (error) {}
+    this.topologyMetaBuffer = this.createStorageBuffer(topologyMeta);
+    this.triangleItemsBuffer = this.createStorageBuffer(triangleItems);
+    this.createBindGroup();
+  }
+
   buildHingeIncidence(hinges) {
     const buckets = Array.from({ length: this.nodeCount }, () => []);
     hinges.forEach((hinge) => {
@@ -748,6 +805,17 @@ export class PhysicsXPBDGPU {
     const vel = new Float32Array(this.stagingVelocityBuffer.getMappedRange()).slice(0, this.nodeCount * 4);
     this.stagingPositionBuffer.unmap();
     this.stagingVelocityBuffer.unmap();
+    for (let i = 0; i < this.nodeCount; i++) {
+      const node = this.nodes[i];
+      if (!node) continue;
+      node.x = pos[i * 4];
+      node.y = pos[i * 4 + 1];
+      node.z = pos[i * 4 + 2];
+      node.vx = vel[i * 4];
+      node.vy = vel[i * 4 + 1];
+      node.vz = vel[i * 4 + 2];
+    }
+    this.refreshCollisionTopology();
     const positions = [];
     const velocities = [];
     if (this.options.readObjects !== false) {

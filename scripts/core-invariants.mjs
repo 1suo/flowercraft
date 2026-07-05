@@ -775,6 +775,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'solveAreas',
     'solveHinges',
     'solveNearbyTriangles',
+    'segmentTriangleIntersection',
     'gpuCollisionCandidatesPerVertex',
     'dispatchConstraint',
     "mode: 'live'",
