@@ -76,6 +76,8 @@ export class PhysicsXPBDGPU {
         velocityDamping: f32,
         maxVelocity: f32,
         gravityPositionBias: f32,
+        collisionThickness: f32,
+        collisionStrength: f32,
         pad0: f32,
       }
 
@@ -101,6 +103,42 @@ export class PhysicsXPBDGPU {
           fract(sin(fallbackSeed + 7.0) * 24634.6345) - 0.5,
           fract(sin(fallbackSeed + 13.0) * 13421.8465) - 0.5
         ));
+      }
+
+      fn closestPointOnTriangle(p: vec3f, a: vec3f, b: vec3f, c: vec3f) -> vec3f {
+        let ab = b - a;
+        let ac = c - a;
+        let ap = p - a;
+        let d1 = dot(ab, ap);
+        let d2 = dot(ac, ap);
+        if (d1 <= 0.0 && d2 <= 0.0) { return a; }
+        let bp = p - b;
+        let d3 = dot(ab, bp);
+        let d4 = dot(ac, bp);
+        if (d3 >= 0.0 && d4 <= d3) { return b; }
+        let vc = d1 * d4 - d3 * d2;
+        if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0) {
+          let v = d1 / (d1 - d3);
+          return a + ab * v;
+        }
+        let cp = p - c;
+        let d5 = dot(ab, cp);
+        let d6 = dot(ac, cp);
+        if (d6 >= 0.0 && d5 <= d6) { return c; }
+        let vb = d5 * d2 - d1 * d6;
+        if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0) {
+          let w = d2 / (d2 - d6);
+          return a + ac * w;
+        }
+        let va = d3 * d6 - d5 * d4;
+        if (va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0) {
+          let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+          return b + (c - b) * w;
+        }
+        let denom = 1.0 / (va + vb + vc);
+        let v = vb * denom;
+        let w = vc * denom;
+        return a + ab * v + ac * w;
       }
 
       @compute @workgroup_size(64)
@@ -215,6 +253,44 @@ export class PhysicsXPBDGPU {
       }
 
       @compute @workgroup_size(64)
+      fn solveNearbyTriangles(@builtin(global_invocation_id) id: vec3u) {
+        let i = id.x;
+        if (i >= params.nodeCount) { return; }
+        if (isFixed(i)) {
+          nextPositions[i] = positions[i];
+          return;
+        }
+        let top = topologyMeta[i * 2u + 1u];
+        let start = top.z;
+        let count = top.w;
+        var correction = vec3f(0.0);
+        var hits = 0u;
+        let p = positions[i].xyz;
+        for (var k = 0u; k < count; k++) {
+          let tri = triangleItems[start + k];
+          let ia = tri.x;
+          let ib = tri.y;
+          let ic = tri.z;
+          if (ia == i || ib == i || ic == i) { continue; }
+          let a = positions[ia].xyz;
+          let b = positions[ib].xyz;
+          let c = positions[ic].xyz;
+          let closest = closestPointOnTriangle(p, a, b, c);
+          let delta = p - closest;
+          let dist = length(delta);
+          if (dist < params.collisionThickness) {
+            var normal = safeNormalize(cross(b - a, c - a), f32(ia + ib + ic));
+            if (dist > 0.0001) {
+              normal = delta / dist;
+            }
+            correction += normal * (params.collisionThickness - dist) * params.collisionStrength;
+            hits += 1u;
+          }
+        }
+        nextPositions[i] = vec4f(p + correction / max(1.0, f32(hits)), 0.0);
+      }
+
+      @compute @workgroup_size(64)
       fn commit(@builtin(global_invocation_id) id: vec3u) {
         let i = id.x;
         if (i >= params.nodeCount) { return; }
@@ -244,6 +320,7 @@ export class PhysicsXPBDGPU {
     this.solveEdgesPipeline = pipeline('solveEdges');
     this.solveAreasPipeline = pipeline('solveAreas');
     this.solveHingesPipeline = pipeline('solveHinges');
+    this.solveNearbyTrianglesPipeline = pipeline('solveNearbyTriangles');
     this.commitPipeline = pipeline('commit');
   }
 
@@ -272,8 +349,11 @@ export class PhysicsXPBDGPU {
     const { positions, velocities, fixedPositions } = this.buildDynamicArrays();
     const adjacency = this.buildAdjacency(this.links);
     const triangleIncidence = this.buildTriangleIncidence(this.triangles);
+    const triangleCollision = this.buildTriangleCollisionCandidates();
     const hingeIncidence = this.buildHingeIncidence(this.hinges);
-    const topologyMeta = this.buildTopologyMeta(adjacency, triangleIncidence, hingeIncidence);
+    const triangleItems = this.concatVec4U(triangleIncidence.items, triangleCollision.items);
+    const collisionOffsetBase = triangleIncidence.items.length / 4;
+    const topologyMeta = this.buildTopologyMeta(adjacency, triangleIncidence, triangleCollision, collisionOffsetBase, hingeIncidence);
 
     this.positionBuffer = this.createStorageBuffer(positions, GPUBufferUsage.COPY_SRC);
     this.nextPositionBuffer = this.createStorageBuffer(positions);
@@ -281,7 +361,7 @@ export class PhysicsXPBDGPU {
     this.fixedPositionBuffer = this.createStorageBuffer(fixedPositions);
     this.neighborItemsBuffer = this.createStorageBuffer(adjacency.items);
     this.topologyMetaBuffer = this.createStorageBuffer(topologyMeta);
-    this.triangleItemsBuffer = this.createStorageBuffer(triangleIncidence.items);
+    this.triangleItemsBuffer = this.createStorageBuffer(triangleItems);
     this.hingeItemsBuffer = this.createStorageBuffer(hingeIncidence.items);
     this.paramsBuffer = this.device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.stagingPositionBuffer = this.device.createBuffer({
@@ -397,6 +477,75 @@ export class PhysicsXPBDGPU {
     return flat;
   }
 
+  buildTriangleCollisionCandidates() {
+    const buckets = Array.from({ length: this.nodeCount }, () => []);
+    if (!this.nodeCount || !this.triangles.length) return this.flattenVec4UBuckets(buckets);
+
+    const neighborSets = Array.from({ length: this.nodeCount }, () => new Set());
+    for (const link of this.links) {
+      neighborSets[link.source]?.add(link.target);
+      neighborSets[link.target]?.add(link.source);
+    }
+
+    const thickness = Math.max(0.5, finite(this.options.gpuCollisionThickness, this.options.collisionThickness ?? 2));
+    const cellSize = Math.max(PHYSICS_CONFIG.linkDistance * 1.5, thickness * 2);
+    const key = (x, y, z) => `${Math.floor(x / cellSize)},${Math.floor(y / cellSize)},${Math.floor(z / cellSize)}`;
+    const triangleCells = new Map();
+    const addTriangleCell = (cellKey, tri) => {
+      const list = triangleCells.get(cellKey) || [];
+      list.push(tri);
+      triangleCells.set(cellKey, list);
+    };
+
+    for (const tri of this.triangles) {
+      const pts = tri.map((index) => this.nodes[index]).filter(Boolean);
+      if (pts.length !== 3) continue;
+      const minX = Math.min(...pts.map((p) => finite(p.x))) - thickness;
+      const minY = Math.min(...pts.map((p) => finite(p.y))) - thickness;
+      const minZ = Math.min(...pts.map((p) => finite(p.z))) - thickness;
+      const maxX = Math.max(...pts.map((p) => finite(p.x))) + thickness;
+      const maxY = Math.max(...pts.map((p) => finite(p.y))) + thickness;
+      const maxZ = Math.max(...pts.map((p) => finite(p.z))) + thickness;
+      for (let gx = Math.floor(minX / cellSize); gx <= Math.floor(maxX / cellSize); gx++) {
+        for (let gy = Math.floor(minY / cellSize); gy <= Math.floor(maxY / cellSize); gy++) {
+          for (let gz = Math.floor(minZ / cellSize); gz <= Math.floor(maxZ / cellSize); gz++) {
+            addTriangleCell(`${gx},${gy},${gz}`, tri);
+          }
+        }
+      }
+    }
+
+    const maxCandidates = Math.max(0, Math.round(this.options.gpuCollisionCandidatesPerVertex ?? 16));
+    for (let i = 0; i < this.nodeCount; i++) {
+      const node = this.nodes[i];
+      const candidates = [];
+      const seen = new Set();
+      const cx = Math.floor(finite(node.x) / cellSize);
+      const cy = Math.floor(finite(node.y) / cellSize);
+      const cz = Math.floor(finite(node.z) / cellSize);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            for (const tri of triangleCells.get(`${cx + dx},${cy + dy},${cz + dz}`) || []) {
+              if (tri.includes(i)) continue;
+              if (tri.some((index) => neighborSets[i]?.has(index))) continue;
+              const triKey = tri.join('-');
+              if (seen.has(triKey)) continue;
+              seen.add(triKey);
+              candidates.push(tri);
+              if (candidates.length >= maxCandidates) break;
+            }
+            if (candidates.length >= maxCandidates) break;
+          }
+          if (candidates.length >= maxCandidates) break;
+        }
+        if (candidates.length >= maxCandidates) break;
+      }
+      buckets[i] = candidates;
+    }
+    return this.flattenVec4UBuckets(buckets);
+  }
+
   buildHingeIncidence(hinges) {
     const buckets = Array.from({ length: this.nodeCount }, () => []);
     hinges.forEach((hinge) => {
@@ -408,7 +557,7 @@ export class PhysicsXPBDGPU {
     return flat;
   }
 
-  buildTopologyMeta(adjacency, triangleIncidence, hingeIncidence) {
+  buildTopologyMeta(adjacency, triangleIncidence, triangleCollision, collisionOffsetBase, hingeIncidence) {
     const rows = new Uint32Array(Math.max(1, this.nodeCount) * 8);
     for (let i = 0; i < this.nodeCount; i++) {
       rows[i * 8] = adjacency.offsets[i] || 0;
@@ -417,8 +566,17 @@ export class PhysicsXPBDGPU {
       rows[i * 8 + 3] = triangleIncidence.counts[i] || 0;
       rows[i * 8 + 4] = hingeIncidence.offsets[i] || 0;
       rows[i * 8 + 5] = hingeIncidence.counts[i] || 0;
+      rows[i * 8 + 6] = collisionOffsetBase + (triangleCollision.offsets[i] || 0);
+      rows[i * 8 + 7] = triangleCollision.counts[i] || 0;
     }
     return rows;
+  }
+
+  concatVec4U(a, b) {
+    const result = new Uint32Array(Math.max(4, a.length + b.length));
+    result.set(a, 0);
+    result.set(b, a.length);
+    return result;
   }
 
   flattenU32Buckets(buckets) {
@@ -533,6 +691,8 @@ export class PhysicsXPBDGPU {
     f32[14] = this.options.velocityDamping;
     f32[15] = this.options.maxVelocity;
     f32[16] = this.options.gravityPositionBias * gravityScale;
+    f32[17] = Math.max(0, finite(this.options.gpuCollisionThickness, Math.min(2.5, this.options.collisionThickness ?? 2.5)));
+    f32[18] = Math.max(0, finite(this.options.gpuCollisionStrength, 0.35));
     this.device.queue.writeBuffer(this.paramsBuffer, 0, buffer);
   }
 
@@ -541,6 +701,7 @@ export class PhysicsXPBDGPU {
     const count = Math.max(1, Math.round(steps || 1));
     const workgroups = Math.ceil(this.nodeCount / 64);
     const finalEdgeIterations = Math.max(1, Math.round(this.options.finalEdgeIterations || 1));
+    const collisionInterval = Math.max(1, Math.round(this.options.gpuCollisionInterval ?? this.options.collisionInterval ?? 6));
     for (let step = 0; step < count; step++) {
       this.tickCount++;
       this.alpha *= 1 - Math.max(0, Math.min(1, this.options.alphaDecay));
@@ -554,6 +715,9 @@ export class PhysicsXPBDGPU {
         this.dispatchConstraint(pass, this.solveEdgesPipeline, workgroups);
         this.dispatchConstraint(pass, this.solveAreasPipeline, workgroups);
         this.dispatchConstraint(pass, this.solveHingesPipeline, workgroups);
+        if (this.tickCount % collisionInterval === 0 && i === 0) {
+          this.dispatchConstraint(pass, this.solveNearbyTrianglesPipeline, workgroups);
+        }
         for (let edgePass = 0; edgePass < finalEdgeIterations; edgePass++) {
           this.dispatchConstraint(pass, this.solveEdgesPipeline, workgroups);
         }
