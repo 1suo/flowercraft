@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-05] Reduced large-mesh GPU XPBD CPU overhead
+    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Stopped rebuilding disabled nearby-triangle collision candidate topology on same-topology updates and every GPU readback, throttled global readback intersection repair to every fourth readback, capped it at 1200 nodes, and updated the browser smoke to wait for the throttled repair interval.
+    Status: WAITING
+
     [2026-07-05] Bounded live cell chemistry capacity and signaling
     Files changed: src/flower/cell.js, src/flower/bioWorker.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
