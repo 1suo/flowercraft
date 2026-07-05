@@ -971,7 +971,6 @@ function updateGraphFromWorker(newGraphData) {
     initXPBDGPU().then((ok) => {
       if (ok) {
         syncXPBDGPUFromGraph();
-        runXPBDGPULoop();
       }
       else {
         physicsBackend.value = 'CPU XPBD (GPU fallback)';
