@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-05] Added GPU XPBD readback intersection repair
+    Files changed: src/flower/physicsXPBD_gpu.js
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Added a bounded CPU spatial-grid edge-triangle repair on the flat readback positions returned to the renderer, zeroed repaired velocities, and wrote repaired positions back into GPU buffers so the next tick starts from the visible anti-intersection correction.
+    Status: WAITING
+
     [2026-07-05] Changed GPU XPBD growth kick to radial center push
     Files changed: src/flower/physicsXPBD_gpu.js
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
