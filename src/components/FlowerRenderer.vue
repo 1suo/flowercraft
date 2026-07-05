@@ -850,12 +850,9 @@ async function initXPBDGPUMain() {
       gpuError.value = message;
     });
     physicsXPBDGPU = new PhysicsXPBDGPU(xpbdGpuDevice, {
+      mode: 'live',
       iterations: PHYSICS_CONFIG.xpbd.gpuMainIterations ?? PHYSICS_CONFIG.xpbd.gpuWorkerIterations ?? PHYSICS_CONFIG.xpbd.iterations,
       finalEdgeIterations: PHYSICS_CONFIG.xpbd.gpuMainFinalEdgeIterations ?? PHYSICS_CONFIG.xpbd.finalEdgeIterations,
-      enableGlobalConstraints: PHYSICS_CONFIG.xpbd.gpuMainEnableGlobalConstraints ?? false,
-      volumeInterval: PHYSICS_CONFIG.xpbd.gpuMainVolumeInterval ?? 1,
-      collisionInterval: PHYSICS_CONFIG.xpbd.gpuMainCollisionInterval ?? 1,
-      maxGlobalConstraintNodes: PHYSICS_CONFIG.xpbd.gpuMainMaxGlobalConstraintNodes ?? PHYSICS_CONFIG.xpbd.maxCollisionVertices,
       readObjects: false,
     });
     const payload = buildXPBDGPUPayload(PHYSICS_CONFIG.xpbd.initialAlpha);

@@ -767,29 +767,26 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 {
   const gpuXpbdSource = readFileSync(new URL('../src/flower/physicsXPBD_gpu.js', import.meta.url), 'utf8');
   for (const token of [
+    'fixedPositionBuffer',
+    'neighborItemsBuffer',
+    'topologyMetaBuffer',
+    'triangleItemsBuffer',
+    'hingeItemsBuffer',
     'solveAreas',
     'solveHinges',
-    'solveVolume',
-    'solveVertexSeparation',
-    'solveVertexFace',
-    'isLocalPair2',
-    'isLocalVertexTriangle',
-    'isLocalEdgeTriangle',
-    'solveEdgeEdge',
-    'solveIntersectionRepair',
-    'graphDataBuffer',
-    'triangleOffset',
-    'hingeOffset',
-    'edgeOffset',
     'dispatchConstraint',
+    "mode: 'live'",
   ]) {
-    assert.ok(gpuXpbdSource.includes(token), `GPU XPBD should include ${token} instead of regressing to edge-only relaxation`);
+    assert.ok(gpuXpbdSource.includes(token), `GPU XPBD live path should include ${token}`);
+  }
+  for (const token of ['graphDataBuffer', 'solveVertexFace', 'solveEdgeEdge', 'solveIntersectionRepair', 'currentSignedVolume']) {
+    assert.ok(!gpuXpbdSource.includes(token), `GPU XPBD live path should not include global ${token}`);
   }
   assert.ok(
     gpuXpbdSource.includes('gravityMassInfluence: f32')
       && gpuXpbdSource.includes('mass * params.gravityMassInfluence')
-      && gpuXpbdSource.includes('params.vertexSeparationStrength'),
-    'GPU XPBD should keep gravity mass influence separate from vertex separation strength',
+      && gpuXpbdSource.includes('velocities[i].w'),
+    'GPU XPBD should keep gravity mass influence tied to per-node mass',
   );
 }
 

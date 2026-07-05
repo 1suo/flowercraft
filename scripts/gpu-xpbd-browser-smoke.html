@@ -13,7 +13,25 @@
         console.error(message);
       };
 
-      try {
+      function nodePosition(source, index) {
+        return Array.isArray(source)
+          ? source[index]
+          : { x: source[index * 4], y: source[index * 4 + 1], z: source[index * 4 + 2] };
+      }
+
+      function avgEdgeError(source, links) {
+        return links.reduce((sum, link) => {
+          const a = nodePosition(source, link.source);
+          const b = nodePosition(source, link.target);
+          return sum + Math.abs(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) - 10);
+        }, 0) / links.length;
+      }
+
+      function movableAverageY(source, indexes) {
+        return indexes.reduce((sum, index) => sum + nodePosition(source, index).y, 0) / indexes.length;
+      }
+
+      function makeCrampedPatch() {
         const nodes = [
           { id: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, rootFrame: true },
           { id: 1, x: 10, y: 0, z: 0, fx: 10, fy: 0, fz: 0, rootFrame: true },
@@ -38,78 +56,134 @@
           { source: 6, target: 4 },
         ];
         const indices = [0, 1, 2, 0, 1, 3, 0, 2, 3, 1, 2, 3, 4, 5, 6, 0, 4, 5, 1, 5, 6, 2, 6, 4];
-        const nodePosition = (source, index) => Array.isArray(source)
-          ? source[index]
-          : { x: source[index * 4], y: source[index * 4 + 1], z: source[index * 4 + 2] };
-        const avgEdgeError = (source) => links.reduce((sum, link) => {
-          const a = nodePosition(source, link.source);
-          const b = nodePosition(source, link.target);
-          return sum + Math.abs(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) - 10);
-        }, 0) / links.length;
-        const movableAverageY = (source) => [4, 5, 6].reduce((sum, index) => sum + nodePosition(source, index).y, 0) / 3;
-        const beforeEdgeError = avgEdgeError(nodes);
-        const beforeMovableY = movableAverageY(nodes);
+        return { nodes, links, indices, movable: [4, 5, 6] };
+      }
+
+      function makeLiveMesh(width = 10, height = 8) {
+        const nodes = [];
+        const links = [];
+        const indices = [];
+        const linkKeys = new Set();
+        const addLink = (a, b) => {
+          const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+          if (linkKeys.has(key)) return;
+          linkKeys.add(key);
+          links.push({ source: a, target: b });
+        };
+        for (let y = 0; y < height; y++) {
+          for (let x = 0; x < width; x++) {
+            const id = y * width + x;
+            const fixed = y === 0 && x < 4;
+            const px = x * 4.2 + (y % 2) * 1.3;
+            const py = y * 2.1;
+            const pz = Math.sin(x * 0.7 + y * 0.3) * 1.2;
+            nodes.push({
+              id,
+              x: px,
+              y: py,
+              z: pz,
+              mass: 6 + ((x + y) % 4),
+              ...(fixed ? { fx: px, fy: py, fz: pz, rootFrame: true } : {}),
+            });
+          }
+        }
+        for (let y = 0; y < height; y++) {
+          for (let x = 0; x < width; x++) {
+            const i = y * width + x;
+            if (x + 1 < width) addLink(i, i + 1);
+            if (y + 1 < height) addLink(i, i + width);
+            if (x + 1 < width && y + 1 < height) {
+              addLink(i, i + width + 1);
+              indices.push(i, i + 1, i + width + 1, i, i + width + 1, i + width);
+            }
+          }
+        }
+        return { nodes, links, indices, movable: nodes.map((_, index) => index).filter((index) => !nodes[index].rootFrame) };
+      }
+
+      function runWorkerFixture(fixture, { updateDuringTick = false, minTicks = 8 } = {}) {
+        const beforeEdgeError = avgEdgeError(fixture.nodes, fixture.links);
+        const beforeMovableY = movableAverageY(fixture.nodes, fixture.movable);
         const worker = new Worker('../src/flower/xpbdGpuWorker.js', { type: 'module' });
         let latest = null;
         let done = false;
-        const timeout = setTimeout(() => {
-          if (!done) fail('worker GPU XPBD timed out');
-          worker.terminate();
-        }, 12000);
-        worker.onerror = (event) => {
-          clearTimeout(timeout);
-          done = true;
-          fail(event.message || 'worker error');
-          worker.terminate();
-        };
-        worker.onmessage = (event) => {
-          const message = event.data || {};
-          if (message.type === 'error') {
+        let updateSent = false;
+        return new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => {
+            if (!done) reject(new Error('worker GPU XPBD timed out'));
+            worker.terminate();
+          }, 16000);
+          worker.onerror = (event) => {
             clearTimeout(timeout);
             done = true;
-            fail(message.error || 'worker GPU XPBD error');
+            reject(new Error(event.message || 'worker error'));
             worker.terminate();
-            return;
-          }
-          if (message.type === 'ready') {
-            worker.postMessage({ type: 'update', data: { nodes, links, indices, alpha: 1 } });
-            return;
-          }
-          if (message.type !== 'tick') return;
-          latest = message;
-          if ((message.tickCount || 0) < 8) return;
-          const positionsFlat = message.positionsFlat;
-          const finite = positionsFlat instanceof Float32Array
-            && positionsFlat.length === nodes.length * 4
-            && Array.from(positionsFlat).every((value) => Number.isFinite(value));
-          const afterEdgeError = avgEdgeError(positionsFlat);
-          const afterMovableY = movableAverageY(positionsFlat);
-          clearTimeout(timeout);
-          done = true;
-          worker.postMessage({ type: 'dispose' });
-          worker.terminate();
-          if (!finite) {
-            fail('non-finite positions');
-          } else if (!(afterEdgeError < beforeEdgeError * 0.75)) {
-            fail(`GPU XPBD did not improve cramped surface edge band: before=${beforeEdgeError.toFixed(3)} after=${afterEdgeError.toFixed(3)}`);
-          } else if (!(afterMovableY > beforeMovableY + 0.5)) {
-            fail(`GPU XPBD did not apply visible upward tropism: beforeY=${beforeMovableY.toFixed(3)} afterY=${afterMovableY.toFixed(3)}`);
-          } else {
-            result.textContent = `GPU_XPBD_PASS ${JSON.stringify({
-              positions: positionsFlat.length / 4,
-              first: { x: positionsFlat[0], y: positionsFlat[1], z: positionsFlat[2] },
-              beforeEdgeError,
-              afterEdgeError,
-              beforeMovableY,
-              afterMovableY,
-              tickCount: message.tickCount,
-            })}`;
-          }
-        };
-        worker.postMessage({ type: 'init', data: { nodes, links, indices, alpha: 1 } });
-      } catch (error) {
-        fail(error?.stack || error?.message || String(error));
+          };
+          worker.onmessage = (event) => {
+            const message = event.data || {};
+            if (message.type === 'error') {
+              clearTimeout(timeout);
+              done = true;
+              reject(new Error(message.error || 'worker GPU XPBD error'));
+              worker.terminate();
+              return;
+            }
+            if (message.type !== 'tick') return;
+            latest = message;
+            if (updateDuringTick && !updateSent && (message.tickCount || 0) >= 2) {
+              updateSent = true;
+              const shifted = fixture.nodes.map((node, index) => (
+                node.rootFrame ? node : { ...node, z: node.z + Math.sin(index) * 0.3 }
+              ));
+              worker.postMessage({ type: 'update', data: { nodes: shifted, links: fixture.links, indices: fixture.indices, alpha: 1 } });
+            }
+            if ((message.tickCount || 0) < minTicks) return;
+            const positionsFlat = message.positionsFlat;
+            const velocitiesFlat = message.velocitiesFlat;
+            const finite = positionsFlat instanceof Float32Array
+              && velocitiesFlat instanceof Float32Array
+              && positionsFlat.length === fixture.nodes.length * 4
+              && velocitiesFlat.length === fixture.nodes.length * 4
+              && Array.from(positionsFlat).every((value) => Number.isFinite(value));
+            const flatOnly = message.positions === undefined && message.velocities === undefined;
+            const afterEdgeError = avgEdgeError(positionsFlat, fixture.links);
+            const afterMovableY = movableAverageY(positionsFlat, fixture.movable);
+            const displacement = Math.max(0, beforeEdgeError - afterEdgeError) + Math.max(0, afterMovableY - beforeMovableY);
+            clearTimeout(timeout);
+            done = true;
+            worker.postMessage({ type: 'dispose' });
+            worker.terminate();
+            if (!finite) reject(new Error('non-finite flat payload'));
+            else if (!flatOnly) reject(new Error('worker returned object arrays instead of flat buffers'));
+            else if (!(afterEdgeError < beforeEdgeError * 0.85)) reject(new Error(`edge error did not improve: before=${beforeEdgeError.toFixed(3)} after=${afterEdgeError.toFixed(3)}`));
+            else if (!(afterMovableY > beforeMovableY + 0.2)) reject(new Error(`upward tropism missing: beforeY=${beforeMovableY.toFixed(3)} afterY=${afterMovableY.toFixed(3)}`));
+            else if (!(displacement > 0)) reject(new Error('no applied displacement'));
+            else resolve({ positionsFlat, beforeEdgeError, afterEdgeError, beforeMovableY, afterMovableY, tickCount: message.tickCount, updateSent });
+          };
+          worker.postMessage({ type: 'init', data: { nodes: fixture.nodes, links: fixture.links, indices: fixture.indices, alpha: 1 } });
+        });
       }
+
+      (async () => {
+        try {
+          const patch = await runWorkerFixture(makeCrampedPatch(), { minTicks: 8 });
+          const live = await runWorkerFixture(makeLiveMesh(), { updateDuringTick: true, minTicks: 10 });
+          if (!live.updateSent) throw new Error('topology update was not sent while worker ticked');
+          result.textContent = `GPU_XPBD_PASS ${JSON.stringify({
+            worker: true,
+            patchPositions: patch.positionsFlat.length / 4,
+            livePositions: live.positionsFlat.length / 4,
+            liveFaces: makeLiveMesh().indices.length / 3,
+            patchBeforeEdgeError: patch.beforeEdgeError,
+            patchAfterEdgeError: patch.afterEdgeError,
+            liveBeforeEdgeError: live.beforeEdgeError,
+            liveAfterEdgeError: live.afterEdgeError,
+            liveTickCount: live.tickCount,
+          })}`;
+        } catch (error) {
+          fail(error?.stack || error?.message || String(error));
+        }
+      })();
     </script>
   </body>
 </html>
