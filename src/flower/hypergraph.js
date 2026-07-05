@@ -422,6 +422,7 @@ export class Hypergraph {
   }
 
   closedSurfaceCollapse3To1(vertex, encodedAction) {
+    if (this.getLocalTopologyConfig().allowVertexRemoval === false) return { added: [], removed: [] };
     const candidates = this.getAllVertices()
       .filter((candidate) => !this.rootFrameVertexIds.includes(candidate))
       .map((candidate) => ({
@@ -730,6 +731,9 @@ export class Hypergraph {
   }
 
   removeVertex(vertex) {
+    if (this.getLocalTopologyConfig().allowVertexRemoval === false) {
+      return { removed: [] };
+    }
     if (vertex === 0) {
       return { removed: [] };
     }
@@ -813,13 +817,18 @@ export class Hypergraph {
     for (const node of nodes) {
       const fixed = this.rootFramePosition(node.id);
       if (!fixed) continue;
+      const fixedCount = Math.max(1, Number(this.getLocalTopologyConfig().rootFrameFixedVertexCount) || 1);
+      const shouldFix = this.rootFrameVertexIds.indexOf(node.id) >= 0
+        && this.rootFrameVertexIds.indexOf(node.id) < fixedCount;
       node.x = fixed.x;
       node.y = fixed.y;
       node.z = fixed.z;
       node.rootFrame = true;
-      node.fx = fixed.x;
-      node.fy = fixed.y;
-      node.fz = fixed.z;
+      if (shouldFix) {
+        node.fx = fixed.x;
+        node.fy = fixed.y;
+        node.fz = fixed.z;
+      }
     }
     const nodeIdToIndex = new Map(nodes.map((node, index) => [node.id, index]));
 

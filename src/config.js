@@ -117,6 +117,8 @@ export const config = {
       autoCloseIsolatedTriangles: true,
       requireSingleRootSurface: true,
       rootFrameEdgeLength: 10,
+      rootFrameFixedVertexCount: 1,
+      allowVertexRemoval: false,
     },
     // Procedural rules for hypergraph modification will be defined here
     rules: {

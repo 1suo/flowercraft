@@ -425,8 +425,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   );
   assert.deepEqual(
     graphData.nodes.filter((node) => node.fx !== undefined).map((node) => node.id),
-    [0, 1, 2, 3],
-    'initial root-frame tetrahedron should hard-fix every seed vertex',
+    [0],
+    'initial root-frame tetrahedron should hard-fix only the configured root vertex',
   );
   const fixedById = new Map(graphData.nodes.map((node) => [node.id, node]));
   const fixedFrameLengths = graphData.links.map((link) => {
@@ -441,7 +441,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assertGraphLinksArePhysicsSafe(graphData);
 
   graph.removeVertex(1);
-  assert.equal(graph.vertexInfo.has(1), false);
+  assert.equal(graph.vertexInfo.has(1), true, 'vertex removal should be disabled by local topology config');
   assert.doesNotThrow(() => graph.toGraphData());
 
   graph.removeVertex(0);
