@@ -852,6 +852,7 @@ async function initXPBDGPUMain() {
     physicsXPBDGPU = new PhysicsXPBDGPU(xpbdGpuDevice, {
       iterations: PHYSICS_CONFIG.xpbd.gpuMainIterations ?? PHYSICS_CONFIG.xpbd.gpuWorkerIterations ?? PHYSICS_CONFIG.xpbd.iterations,
       finalEdgeIterations: PHYSICS_CONFIG.xpbd.gpuMainFinalEdgeIterations ?? PHYSICS_CONFIG.xpbd.finalEdgeIterations,
+      enableGlobalConstraints: PHYSICS_CONFIG.xpbd.gpuMainEnableGlobalConstraints ?? false,
       volumeInterval: PHYSICS_CONFIG.xpbd.gpuMainVolumeInterval ?? 1,
       collisionInterval: PHYSICS_CONFIG.xpbd.gpuMainCollisionInterval ?? 1,
       maxGlobalConstraintNodes: PHYSICS_CONFIG.xpbd.gpuMainMaxGlobalConstraintNodes ?? PHYSICS_CONFIG.xpbd.maxCollisionVertices,
@@ -1158,12 +1159,12 @@ function updateGraphFromWorker(newGraphData) {
   if (USE_XPBD_GPU && physicsXPBDGPU && isMainGPUXPBDBackend()) {
     syncXPBDGPUMainFromGraph();
   } else if (USE_XPBD_GPU && !physicsXPBDGPU && !xpbdGpuWorkerReady && !xpbdGpuWorkerInitializing) {
-    initXPBDGPUMain().then((mainOk) => {
-      if (mainOk) {
-        syncXPBDGPUMainFromGraph();
+    initXPBDGPU().then((workerOk) => {
+      if (workerOk) {
+        syncXPBDGPUFromGraph();
       } else {
-        initXPBDGPU().then((workerOk) => {
-          if (workerOk) syncXPBDGPUFromGraph();
+        initXPBDGPUMain().then((mainOk) => {
+          if (mainOk) syncXPBDGPUMainFromGraph();
           else {
             physicsBackend.value = 'GPU XPBD unavailable';
             stopped.value = true;
@@ -1418,16 +1419,16 @@ onMounted(async () => {
       physicsBackend.value = 'GPU XPBD pending';
       stopped.value = true;
     } else {
-      const mainGpuOk = await initXPBDGPUMain();
-      if (mainGpuOk) {
-        syncXPBDGPUMainFromGraph();
+      const workerGpuOk = await initXPBDGPU();
+      if (workerGpuOk) {
+        syncXPBDGPUFromGraph();
       }
       else {
-        const workerGpuOk = await initXPBDGPU();
-        if (workerGpuOk && graphData.value?.nodes?.length) syncXPBDGPUFromGraph();
+        const mainGpuOk = await initXPBDGPUMain();
+        if (mainGpuOk && graphData.value?.nodes?.length) syncXPBDGPUMainFromGraph();
         else {
-          physicsBackend.value = workerGpuOk ? 'GPU XPBD Worker' : 'GPU XPBD unavailable';
-          if (!workerGpuOk) stopped.value = true;
+          physicsBackend.value = mainGpuOk ? 'GPU XPBD Main' : 'GPU XPBD unavailable';
+          if (!mainGpuOk) stopped.value = true;
         }
       }
     }

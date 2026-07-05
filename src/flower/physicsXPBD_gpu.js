@@ -873,7 +873,7 @@ export class PhysicsXPBDGPU {
     for (let step = 0; step < count; step++) {
       this.tickCount++;
       this.alpha *= 1 - Math.max(0, Math.min(1, this.options.alphaDecay));
-      const allowGlobalConstraints = this.nodeCount <= maxGlobalConstraintNodes;
+      const allowGlobalConstraints = this.options.enableGlobalConstraints !== false && this.nodeCount <= maxGlobalConstraintNodes;
       const runVolume = allowGlobalConstraints && this.tickCount % volumeInterval === 0;
       const runCollisions = allowGlobalConstraints && this.tickCount % collisionInterval === 0;
       this.writeParams();
