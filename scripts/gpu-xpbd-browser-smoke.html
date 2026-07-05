@@ -6,9 +6,7 @@
   </head>
   <body>
     <pre id="result">GPU_XPBD_PENDING</pre>
-    <script type="module">
-      import { PhysicsXPBDGPU } from '../src/flower/physicsXPBD_gpu.js';
-
+    <script>
       const result = document.getElementById('result');
       const fail = (message) => {
         result.textContent = `GPU_XPBD_FAIL ${message}`;
@@ -16,65 +14,78 @@
       };
 
       try {
-        if (!navigator.gpu) {
-          fail('navigator.gpu unavailable');
-        } else {
-          const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-          if (!adapter) {
-            fail('adapter unavailable');
-          } else {
-            const device = await adapter.requestDevice();
-            let uncaptured = null;
-            device.addEventListener('uncapturederror', (event) => {
-              uncaptured = event.error?.message || String(event.error);
-            });
-
-            const nodes = [
-              { id: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, rootFrame: true },
-              { id: 1, x: 10, y: 0, z: 0, fx: 10, fy: 0, fz: 0, rootFrame: true },
-              { id: 2, x: 5, y: 8.6602540378, z: 0, fx: 5, fy: 8.6602540378, fz: 0, rootFrame: true },
-              { id: 3, x: 5, y: 2.8867513459, z: 8.1649658093, fx: 5, fy: 2.8867513459, fz: 8.1649658093, rootFrame: true },
-              { id: 4, x: 1, y: 0, z: 0, mass: 8 },
-            ];
-            const links = [
-              { source: 0, target: 1 },
-              { source: 0, target: 2 },
-              { source: 0, target: 3 },
-              { source: 1, target: 2 },
-              { source: 1, target: 3 },
-              { source: 2, target: 3 },
-              { source: 0, target: 4 },
-            ];
-            const indices = [0, 1, 2, 0, 1, 3, 0, 2, 3, 1, 2, 3];
-
-            const physics = new PhysicsXPBDGPU(device, { iterations: 2, gravityStrength: 0 });
-            physics.init(nodes, links, indices);
-            const beforeDistance = Math.hypot(nodes[4].x - nodes[0].x, nodes[4].y - nodes[0].y, nodes[4].z - nodes[0].z);
-            const state = await physics.tick(4);
-            physics.dispose();
-
-            const finite = state.positions.length === nodes.length
-              && state.positions.every((position) => Number.isFinite(position.x) && Number.isFinite(position.y) && Number.isFinite(position.z));
-            const movedDistance = Math.hypot(
-              state.positions[4].x - state.positions[0].x,
-              state.positions[4].y - state.positions[0].y,
-              state.positions[4].z - state.positions[0].z,
-            );
-            if (uncaptured) {
-              fail(`uncaptured ${uncaptured}`);
-            } else if (!finite) {
-              fail('non-finite positions');
-            } else if (!(movedDistance > beforeDistance + 1)) {
-              fail(`no visible linked-edge relaxation: before=${beforeDistance.toFixed(3)} after=${movedDistance.toFixed(3)}`);
-            } else {
-              result.textContent = `GPU_XPBD_PASS ${JSON.stringify({
-                positions: state.positions.length,
-                first: state.positions[0],
-                relaxedEdge: movedDistance,
-              })}`;
-            }
+        const nodes = [
+          { id: 0, x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, rootFrame: true },
+          { id: 1, x: 10, y: 0, z: 0, fx: 10, fy: 0, fz: 0, rootFrame: true },
+          { id: 2, x: 5, y: 8.6602540378, z: 0, fx: 5, fy: 8.6602540378, fz: 0, rootFrame: true },
+          { id: 3, x: 5, y: 2.8867513459, z: 8.1649658093, fx: 5, fy: 2.8867513459, fz: 8.1649658093, rootFrame: true },
+          { id: 4, x: 1, y: 0, z: 0, mass: 8 },
+        ];
+        const links = [
+          { source: 0, target: 1 },
+          { source: 0, target: 2 },
+          { source: 0, target: 3 },
+          { source: 1, target: 2 },
+          { source: 1, target: 3 },
+          { source: 2, target: 3 },
+          { source: 0, target: 4 },
+        ];
+        const indices = [0, 1, 2, 0, 1, 3, 0, 2, 3, 1, 2, 3];
+        const beforeDistance = Math.hypot(nodes[4].x - nodes[0].x, nodes[4].y - nodes[0].y, nodes[4].z - nodes[0].z);
+        const worker = new Worker('../src/flower/xpbdGpuWorker.js', { type: 'module' });
+        let latest = null;
+        let done = false;
+        const timeout = setTimeout(() => {
+          if (!done) fail('worker GPU XPBD timed out');
+          worker.terminate();
+        }, 12000);
+        worker.onerror = (event) => {
+          clearTimeout(timeout);
+          done = true;
+          fail(event.message || 'worker error');
+          worker.terminate();
+        };
+        worker.onmessage = (event) => {
+          const message = event.data || {};
+          if (message.type === 'error') {
+            clearTimeout(timeout);
+            done = true;
+            fail(message.error || 'worker GPU XPBD error');
+            worker.terminate();
+            return;
           }
-        }
+          if (message.type === 'ready') {
+            worker.postMessage({ type: 'update', data: { nodes, links, indices, alpha: 1 } });
+            return;
+          }
+          if (message.type !== 'tick') return;
+          latest = message;
+          if ((message.tickCount || 0) < 4) return;
+          const finite = message.positions.length === nodes.length
+            && message.positions.every((position) => Number.isFinite(position.x) && Number.isFinite(position.y) && Number.isFinite(position.z));
+          const movedDistance = Math.hypot(
+            message.positions[4].x - message.positions[0].x,
+            message.positions[4].y - message.positions[0].y,
+            message.positions[4].z - message.positions[0].z,
+          );
+          clearTimeout(timeout);
+          done = true;
+          worker.postMessage({ type: 'dispose' });
+          worker.terminate();
+          if (!finite) {
+            fail('non-finite positions');
+          } else if (!(movedDistance > beforeDistance + 1)) {
+            fail(`no visible worker linked-edge relaxation: before=${beforeDistance.toFixed(3)} after=${movedDistance.toFixed(3)}`);
+          } else {
+            result.textContent = `GPU_XPBD_PASS ${JSON.stringify({
+              positions: message.positions.length,
+              first: message.positions[0],
+              relaxedEdge: movedDistance,
+              tickCount: message.tickCount,
+            })}`;
+          }
+        };
+        worker.postMessage({ type: 'init', data: { nodes, links, indices, alpha: 1 } });
       } catch (error) {
         fail(error?.stack || error?.message || String(error));
       }

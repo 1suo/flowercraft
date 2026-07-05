@@ -33,7 +33,6 @@ import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
 import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
 import { PhysicsXPBD } from "../flower/physicsXPBD.js";
-import { PhysicsXPBDGPU } from "../flower/physicsXPBD_gpu.js";
 import { PHYSICS_CONFIG } from "../flower/physicsConfig.js";
 import { constrainEdgeLengths } from "../flower/edgeConstraints.js";
 import { config } from "../config.js";
@@ -65,7 +64,9 @@ const GPU_ALPHA_MIN = 0.001;
 
 let physicsGPU = null;
 let physicsXPBD = null;
-let physicsXPBDGPU = null;
+let xpbdGpuWorker = null;
+let xpbdGpuWorkerReady = false;
+let xpbdGpuWorkerInitializing = false;
 let gpuDevice = null;
 
 const props = defineProps({
@@ -749,6 +750,34 @@ function buildGpuLinks(nodes, links) {
     });
 }
 
+function buildXPBDGPUPayload(alpha = undefined) {
+  if (!graphData.value) return { nodes: [], links: [], indices: [], alpha };
+  return {
+    nodes: buildPhysicsNodes(graphData.value.nodes).map((node) => ({
+      id: Number(node.id),
+      x: Number(node.x) || 0,
+      y: Number(node.y) || 0,
+      z: Number(node.z) || 0,
+      vx: Number(node.vx) || 0,
+      vy: Number(node.vy) || 0,
+      vz: Number(node.vz) || 0,
+      fx: node.fx === undefined ? undefined : Number(node.fx),
+      fy: node.fy === undefined ? undefined : Number(node.fy),
+      fz: node.fz === undefined ? undefined : Number(node.fz),
+      rootFrame: Boolean(node.rootFrame),
+      mass: Number(node.mass) || 1,
+      stiffness: Number(node.stiffness) || 0,
+      index: Number(node.index) || 0,
+    })),
+    links: buildGpuLinks(graphData.value.nodes, graphData.value.links).map((link) => ({
+      source: Number(link.source),
+      target: Number(link.target),
+    })),
+    indices: Array.from(graphData.value.indices || [], (index) => Number(index) || 0),
+    alpha,
+  };
+}
+
 function buildWorkerLinks(links) {
   const seen = new Set();
   return links.filter(l => {
@@ -777,41 +806,125 @@ function initXPBD() {
 }
 
 async function initXPBDGPU() {
-  if (!USE_XPBD_GPU || !navigator.gpu) {
-    gpuError.value = 'WebGPU XPBD not available';
+  if (!USE_XPBD_GPU || typeof Worker === 'undefined') {
+    gpuError.value = 'GPU XPBD worker not available';
     return false;
   }
 
-  try {
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) {
-      gpuError.value = 'GPU adapter not available';
-      return false;
+  return new Promise((resolve) => {
+    try {
+      if (xpbdGpuWorkerInitializing) {
+        resolve(false);
+        return;
+      }
+      xpbdGpuWorkerInitializing = true;
+      xpbdGpuWorker?.terminate?.();
+      xpbdGpuWorkerReady = false;
+      xpbdGpuWorker = new Worker(
+        new URL("../flower/xpbdGpuWorker.js", import.meta.url),
+        { type: "module" }
+      );
+      let resolved = false;
+      const finish = (ok) => {
+        if (resolved) return;
+        resolved = true;
+        xpbdGpuWorkerInitializing = false;
+        resolve(ok);
+      };
+      xpbdGpuWorker.onmessage = (event) => {
+        const { type, error, positions, velocities, tickCount, alpha } = event.data || {};
+        if (type === 'ready') {
+          xpbdGpuWorkerReady = true;
+          physicsBackend.value = 'GPU XPBD Worker';
+          gpuDebugInfo.value.tickCount = tickCount || 0;
+          gpuDebugInfo.value.alpha = alpha ?? PHYSICS_CONFIG.xpbd.initialAlpha;
+          finish(true);
+          return;
+        }
+        if (type === 'tick') {
+          applyXPBDState({ positions, velocities }, { tickCount, alpha, backend: 'GPU XPBD Worker' });
+          return;
+        }
+        if (type === 'end') {
+          gpuDebugInfo.value.tickCount = tickCount || gpuDebugInfo.value.tickCount;
+          gpuDebugInfo.value.alpha = alpha ?? 0;
+          stopped.value = true;
+          markRenderDirty();
+          return;
+        }
+        if (type === 'error') {
+          console.error("GPU XPBD worker error:", error);
+          gpuError.value = error || 'Unknown GPU XPBD worker error';
+          xpbdGpuWorkerReady = false;
+          physicsBackend.value = 'GPU XPBD unavailable';
+          stopped.value = true;
+          finish(false);
+        }
+      };
+      xpbdGpuWorker.onerror = (event) => {
+        const message = event.message || 'GPU XPBD worker failed';
+        console.error("GPU XPBD worker error:", message);
+        gpuError.value = message;
+        xpbdGpuWorkerReady = false;
+        physicsBackend.value = 'GPU XPBD unavailable';
+        stopped.value = true;
+        finish(false);
+      };
+      xpbdGpuWorker.postMessage({
+        type: 'init',
+        data: buildXPBDGPUPayload(),
+      });
+    } catch (error) {
+      console.error("GPU XPBD worker init error:", error);
+      gpuError.value = error.message || error.toString() || 'Unknown GPU XPBD worker init error';
+      xpbdGpuWorker?.terminate?.();
+      xpbdGpuWorker = null;
+      xpbdGpuWorkerReady = false;
+      xpbdGpuWorkerInitializing = false;
+      resolve(false);
     }
-    gpuDevice = await adapter.requestDevice();
-    gpuDevice.addEventListener('uncapturederror', (event) => {
-      const message = event.error?.message || event.error?.toString?.() || '';
-      if (stopped.value && message.includes('destroyed')) return;
-      console.error('WebGPU XPBD Uncaptured Error:', event.error);
-      gpuError.value = message || 'Uncaptured GPU XPBD error';
-    });
-    physicsXPBDGPU = new PhysicsXPBDGPU(gpuDevice);
-    physicsXPBDGPU.init(
-      graphData.value ? buildPhysicsNodes(graphData.value.nodes) : [],
-      graphData.value ? buildGpuLinks(graphData.value.nodes, graphData.value.links) : [],
-      graphData.value?.indices || [],
-    );
-    physicsBackend.value = 'GPU XPBD';
-    gpuDebugInfo.value.tickCount = physicsXPBDGPU.tickCount;
-    gpuDebugInfo.value.alpha = physicsXPBDGPU.alpha;
-    return true;
-  } catch (error) {
-    console.error("GPU XPBD init error:", error);
-    gpuError.value = error.message || error.toString() || 'Unknown GPU XPBD init error';
-    physicsXPBDGPU?.dispose?.();
-    physicsXPBDGPU = null;
-    return false;
-  }
+  });
+}
+
+function applyXPBDState(state, debug = {}) {
+  if (!graphData.value?.nodes?.length) return;
+  let posSum = 0;
+  state.positions?.forEach((pos, i) => {
+    posSum += Math.abs(pos.x) + Math.abs(pos.y) + Math.abs(pos.z);
+    const node = graphData.value?.nodes?.[i];
+    if (!node) return;
+    const smoothing = Math.max(0.05, Math.min(1, PHYSICS_CONFIG.xpbd.renderSmoothing ?? 1));
+    node.x = finiteOr(node.x) + (pos.x - finiteOr(node.x)) * smoothing;
+    node.y = finiteOr(node.y) + (pos.y - finiteOr(node.y)) * smoothing;
+    node.z = finiteOr(node.z) + (pos.z - finiteOr(node.z)) * smoothing;
+    const vel = state.velocities?.[i];
+    if (vel) {
+      node.vx = vel.x * smoothing;
+      node.vy = vel.y * smoothing;
+      node.vz = vel.z * smoothing;
+    }
+  });
+  gpuDebugInfo.value.tickCount = debug.tickCount ?? gpuDebugInfo.value.tickCount;
+  gpuDebugInfo.value.alpha = debug.alpha ?? gpuDebugInfo.value.alpha;
+  gpuDebugInfo.value.posSum = posSum.toFixed(1);
+  gpuDebugInfo.value.octreeNodes = 0;
+  if (debug.backend) physicsBackend.value = debug.backend;
+  ticked();
+}
+
+function postXPBDGPUUpdate(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
+  if (!xpbdGpuWorker || !graphData.value) return;
+  stopped.value = false;
+  xpbdGpuWorker.postMessage({
+    type: 'update',
+    data: buildXPBDGPUPayload(alpha),
+  });
+}
+
+function syncXPBDGPUFromGraph(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
+  if (!xpbdGpuWorker || !graphData.value) return;
+  xpbdLoopGeneration++;
+  postXPBDGPUUpdate(alpha);
 }
 
 function syncXPBDFromGraph(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
@@ -831,23 +944,6 @@ function syncXPBDFromGraph(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
   runXPBDLoop();
 }
 
-function syncXPBDGPUFromGraph(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
-  if (!physicsXPBDGPU || !graphData.value) return;
-  if (xpbdRafId !== null) {
-    cancelAnimationFrame(xpbdRafId);
-    xpbdRafId = null;
-  }
-  xpbdLoopGeneration++;
-  physicsXPBDGPU.init(
-    buildPhysicsNodes(graphData.value.nodes),
-    buildGpuLinks(graphData.value.nodes, graphData.value.links),
-    graphData.value.indices || [],
-  );
-  physicsXPBDGPU.setAlpha(alpha);
-  stopped.value = false;
-  runXPBDGPULoop();
-}
-
 function isCPUXPBDBackend() {
   return physicsBackend.value?.includes?.('CPU XPBD');
 }
@@ -858,27 +954,7 @@ function runXPBDLoop(loopGeneration = null) {
   xpbdRafId = requestAnimationFrame(() => {
     if (stopped.value || generation !== xpbdLoopGeneration || !physicsXPBD) return;
     const state = physicsXPBD.tick(1);
-    let posSum = 0;
-    state.positions.forEach((pos, i) => {
-      posSum += Math.abs(pos.x) + Math.abs(pos.y) + Math.abs(pos.z);
-      const node = graphData.value?.nodes?.[i];
-      if (!node) return;
-      const smoothing = Math.max(0.05, Math.min(1, PHYSICS_CONFIG.xpbd.renderSmoothing ?? 1));
-      node.x = finiteOr(node.x) + (pos.x - finiteOr(node.x)) * smoothing;
-      node.y = finiteOr(node.y) + (pos.y - finiteOr(node.y)) * smoothing;
-      node.z = finiteOr(node.z) + (pos.z - finiteOr(node.z)) * smoothing;
-      const vel = state.velocities[i];
-      if (vel) {
-        node.vx = vel.x * smoothing;
-        node.vy = vel.y * smoothing;
-        node.vz = vel.z * smoothing;
-      }
-    });
-    gpuDebugInfo.value.tickCount = physicsXPBD.tickCount;
-    gpuDebugInfo.value.alpha = physicsXPBD.alpha;
-    gpuDebugInfo.value.posSum = posSum.toFixed(1);
-    gpuDebugInfo.value.octreeNodes = 0;
-    ticked();
+    applyXPBDState(state, { tickCount: physicsXPBD.tickCount, alpha: physicsXPBD.alpha, backend: physicsBackend.value });
     if (physicsXPBD.alpha <= GPU_ALPHA_MIN) {
       stopped.value = true;
       xpbdRafId = null;
@@ -886,56 +962,6 @@ function runXPBDLoop(loopGeneration = null) {
       return;
     }
     if (!stopped.value) runXPBDLoop(generation);
-  });
-}
-
-function runXPBDGPULoop(loopGeneration = null) {
-  if (!physicsXPBDGPU || !graphData.value?.nodes?.length) return;
-  const generation = loopGeneration ?? ++xpbdLoopGeneration;
-  const gpuXpbd = physicsXPBDGPU;
-  xpbdRafId = requestAnimationFrame(async () => {
-    try {
-      if (stopped.value || generation !== xpbdLoopGeneration || gpuXpbd !== physicsXPBDGPU) return;
-      const state = await gpuXpbd.tick(1);
-      if (stopped.value || generation !== xpbdLoopGeneration || gpuXpbd !== physicsXPBDGPU) return;
-      let posSum = 0;
-      state.positions.forEach((pos, i) => {
-        posSum += Math.abs(pos.x) + Math.abs(pos.y) + Math.abs(pos.z);
-        const node = graphData.value?.nodes?.[i];
-        if (!node) return;
-        const smoothing = Math.max(0.05, Math.min(1, PHYSICS_CONFIG.xpbd.renderSmoothing ?? 1));
-        node.x = finiteOr(node.x) + (pos.x - finiteOr(node.x)) * smoothing;
-        node.y = finiteOr(node.y) + (pos.y - finiteOr(node.y)) * smoothing;
-        node.z = finiteOr(node.z) + (pos.z - finiteOr(node.z)) * smoothing;
-        const vel = state.velocities[i];
-        if (vel) {
-          node.vx = vel.x * smoothing;
-          node.vy = vel.y * smoothing;
-          node.vz = vel.z * smoothing;
-        }
-      });
-      gpuDebugInfo.value.tickCount = gpuXpbd.tickCount;
-      gpuDebugInfo.value.alpha = gpuXpbd.alpha;
-      gpuDebugInfo.value.posSum = posSum.toFixed(1);
-      gpuDebugInfo.value.octreeNodes = 0;
-      ticked();
-      if (gpuXpbd.alpha <= GPU_ALPHA_MIN) {
-        stopped.value = true;
-        xpbdRafId = null;
-        markRenderDirty();
-        return;
-      }
-      if (!stopped.value) runXPBDGPULoop(generation);
-    } catch (error) {
-      if (stopped.value || generation !== xpbdLoopGeneration || gpuXpbd !== physicsXPBDGPU) return;
-      console.error("GPU XPBD error:", error);
-      gpuError.value = error.message || error.toString() || 'Unknown GPU XPBD error';
-      physicsXPBDGPU?.dispose?.();
-      physicsXPBDGPU = null;
-      physicsBackend.value = 'CPU XPBD (GPU fallback)';
-      initXPBD();
-      runXPBDLoop();
-    }
   });
 }
 
@@ -967,18 +993,17 @@ function updateGraphFromWorker(newGraphData) {
     }
   }
 
-  if (USE_XPBD_GPU && !physicsXPBDGPU) {
+  if (USE_XPBD_GPU && !xpbdGpuWorkerReady && !xpbdGpuWorkerInitializing) {
     initXPBDGPU().then((ok) => {
       if (ok) {
         syncXPBDGPUFromGraph();
       }
       else {
-        physicsBackend.value = 'CPU XPBD (GPU fallback)';
-        initXPBD();
-        runXPBDLoop();
+        physicsBackend.value = 'GPU XPBD unavailable';
+        stopped.value = true;
       }
     });
-  } else if (physicsXPBDGPU && physicsBackend.value === 'GPU XPBD') {
+  } else if (xpbdGpuWorkerReady && physicsBackend.value?.includes('GPU XPBD')) {
     syncXPBDGPUFromGraph();
   } else if (USE_XPBD_CPU && !physicsXPBD) {
     initXPBD();
@@ -1006,8 +1031,8 @@ function handleReset() {
   if (physicsXPBD) {
     physicsXPBD.restart(PHYSICS_CONFIG.xpbd.resetAlpha);
   }
-  if (physicsXPBDGPU) {
-    physicsXPBDGPU.restart(PHYSICS_CONFIG.xpbd.resetAlpha);
+  if (xpbdGpuWorkerReady) {
+    xpbdGpuWorker?.postMessage({ type: 'restart', data: { alpha: PHYSICS_CONFIG.xpbd.resetAlpha } });
   }
   if (physicsGPU) {
     physicsGPU.alpha = PHYSICS_CONFIG.resetAlpha;
@@ -1215,13 +1240,10 @@ onMounted(async () => {
 
   if (USE_XPBD_GPU) {
     const xpbdGpuOk = await initXPBDGPU();
-    if (xpbdGpuOk && graphData.value?.nodes?.length) runXPBDGPULoop();
+    if (xpbdGpuOk && graphData.value?.nodes?.length) syncXPBDGPUFromGraph();
     else {
-      physicsBackend.value = xpbdGpuOk ? 'GPU XPBD' : 'CPU XPBD (GPU fallback)';
-      if (!xpbdGpuOk) {
-        initXPBD();
-        runXPBDLoop();
-      }
+      physicsBackend.value = xpbdGpuOk ? 'GPU XPBD Worker' : 'GPU XPBD unavailable';
+      if (!xpbdGpuOk) stopped.value = true;
     }
   } else if (USE_XPBD_CPU) {
     physicsBackend.value = 'CPU XPBD';
@@ -1337,9 +1359,12 @@ onUnmounted(() => {
     physicsGPU.dispose();
     physicsGPU = null;
   }
-  if (physicsXPBDGPU) {
-    physicsXPBDGPU.dispose();
-    physicsXPBDGPU = null;
+  if (xpbdGpuWorker) {
+    xpbdGpuWorker.postMessage({ type: 'dispose' });
+    xpbdGpuWorker.terminate();
+    xpbdGpuWorker = null;
+    xpbdGpuWorkerReady = false;
+    xpbdGpuWorkerInitializing = false;
   }
   physicsXPBD = null;
   disposeBloomPipeline();
@@ -2052,14 +2077,14 @@ function restartSimulation() {
   if (physicsXPBD) {
     physicsXPBD.restart(PHYSICS_CONFIG.xpbd.resetAlpha);
   }
-  if (physicsXPBDGPU) {
-    physicsXPBDGPU.restart(PHYSICS_CONFIG.xpbd.resetAlpha);
+  if (xpbdGpuWorkerReady) {
+    xpbdGpuWorker?.postMessage({ type: 'restart', data: { alpha: PHYSICS_CONFIG.xpbd.resetAlpha } });
   }
   if (wasStopped && physicsXPBD && isCPUXPBDBackend()) {
     runXPBDLoop();
   }
-  if (wasStopped && physicsXPBDGPU && physicsBackend.value === 'GPU XPBD') {
-    runXPBDGPULoop();
+  if (wasStopped && xpbdGpuWorkerReady && physicsBackend.value?.includes('GPU XPBD')) {
+    xpbdGpuWorker?.postMessage({ type: 'restart', data: { alpha: PHYSICS_CONFIG.xpbd.resetAlpha } });
   }
 }
 
