@@ -449,7 +449,9 @@ export class PhysicsXPBDGPU {
 
     if (this.bindGroup && this.topologySignature === nextSignature) {
       this.writeDynamicState();
-      this.refreshCollisionTopology();
+      if (this.options.gpuNearbyTriangleRepairEnabled === true) {
+        this.refreshCollisionTopology();
+      }
       this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
       return;
     }
@@ -486,6 +488,7 @@ export class PhysicsXPBDGPU {
     this.createBindGroup();
     this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
     this.tickCount = 0;
+    this.readbackCount = 0;
   }
 
   buildDynamicArrays() {
@@ -590,6 +593,7 @@ export class PhysicsXPBDGPU {
 
   buildTriangleCollisionCandidates() {
     const buckets = Array.from({ length: this.nodeCount }, () => []);
+    if (this.options.gpuNearbyTriangleRepairEnabled !== true) return this.flattenVec4UBuckets(buckets);
     if (!this.nodeCount || !this.triangles.length) return this.flattenVec4UBuckets(buckets);
 
     const neighborSets = Array.from({ length: this.nodeCount }, () => new Set());
@@ -899,7 +903,8 @@ export class PhysicsXPBDGPU {
     this.stagingPositionBuffer.unmap();
     this.stagingVelocityBuffer.unmap();
     this.lastReadbackRepairDisplacement = 0;
-    const adjusted = this.options.gpuIntersectionRepairEnabled === true
+    this.readbackCount = (this.readbackCount || 0) + 1;
+    const adjusted = this.shouldRunReadbackRepair()
       ? this.repairReadbackIntersections(pos, vel)
       : 0;
     for (let i = 0; i < this.nodeCount; i++) {
@@ -917,7 +922,9 @@ export class PhysicsXPBDGPU {
       this.device.queue.writeBuffer(this.nextPositionBuffer, 0, pos);
       this.device.queue.writeBuffer(this.velocityBuffer, 0, vel);
     }
-    this.refreshCollisionTopology();
+    if (this.options.gpuNearbyTriangleRepairEnabled === true) {
+      this.refreshCollisionTopology();
+    }
     const positions = [];
     const velocities = [];
     if (this.options.readObjects !== false) {
@@ -934,6 +941,15 @@ export class PhysicsXPBDGPU {
       adjusted,
       d: this.lastReadbackRepairDisplacement || 0,
     };
+  }
+
+  shouldRunReadbackRepair() {
+    if (this.options.gpuIntersectionRepairEnabled !== true) return false;
+    if (!this.links.length || !this.triangles.length) return false;
+    const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackRepairMaxNodes ?? 1200));
+    if (this.nodeCount > maxNodes) return false;
+    const interval = Math.max(1, Math.round(this.options.gpuReadbackRepairInterval ?? 1));
+    return (this.readbackCount || 0) % interval === 0;
   }
 
   repairReadbackIntersections(pos, vel) {
