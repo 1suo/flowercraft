@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-05] Changed GPU XPBD growth kick to radial center push
+    Files changed: src/flower/physicsXPBD_gpu.js
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced the direct GPU positional Y bias with a radial bias from the current mesh center while preserving upward velocity tropism, so alpha resets after growth expand the shell instead of nudging the whole mesh upward into intersections.
+    Status: WAITING
+
     [2026-07-05] Strengthened GPU XPBD intersection repair
     Files changed: src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
