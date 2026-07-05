@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-05] Configured one-root fixation and disabled vertex removal
+    Files changed: src/config.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Added `rootFrameFixedVertexCount: 1` so the seed tetra keeps deterministic bootstrap coordinates but only vertex 0 is hard-fixed for physics, and added `allowVertexRemoval: false` so direct removal and closed-surface collapse become no-ops by config.
+    Status: WAITING
+
     [2026-07-05] Added bounded GPU XPBD nearby triangle repair
     Files changed: src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
