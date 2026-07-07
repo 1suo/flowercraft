@@ -552,6 +552,32 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
+  const runClosedSurfaceAction = (action) => {
+    const graph = new Hypergraph();
+    graph.applyProceduralRule({ id: 0, match: '0!0!', action: '000000' });
+    const before = graph.snapshot();
+    const result = graph.applyProceduralRule({ id: 0, match: '0!0!', action });
+    assert.equal(graph.validateLocalTopology().valid, true, `procedural closed-surface action ${action} should validate`);
+    assert.equal(graph.snapshot().some((edge) => edge.length === 2), false, `procedural closed-surface action ${action} should not emit binary edges`);
+    return {
+      added: result.added?.length || 0,
+      dFaces: graph.surfaceFaces().length - before.filter((edge) => edge.length === 3).length,
+      signature: graph.snapshot().map((edge) => edge.join('-')).sort().join('|'),
+    };
+  };
+
+  const twoChildPatch = runClosedSurfaceAction('111000');
+  const fanPatch = runClosedSurfaceAction('100010');
+  const edgePatch = runClosedSurfaceAction('010000');
+
+  assert.equal(twoChildPatch.added, 2, 'A+C closed-surface action should synthesize a two-child face patch');
+  assert.ok(fanPatch.added > 1, 'A+E closed-surface action should procedurally split an incident face fan');
+  assert.equal(edgePatch.added, 1, 'B closed-surface action should attach through a local surface edge split');
+  assert.notEqual(twoChildPatch.signature, fanPatch.signature, 'raw action bits should produce distinct closed-surface patches');
+  assert.notEqual(fanPatch.signature, edgePatch.signature, 'closed-surface mode should preserve raw bit procedurality');
+}
+
+{
   const nodes = [
     { id: 10, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
     { id: 30, x: 80, y: 0, z: 0, vx: 4, vy: 0, vz: 0, mass: 1 },

@@ -292,20 +292,37 @@ export class Hypergraph {
       return this.seedClosedSurface(vertex);
     }
 
-    const family = (encodedAction[0] === "1" ? 2 : 0) + (encodedAction[1] === "1" ? 1 : 0);
-    const moves = [
-      () => this.closedSurfaceFaceSplit(vertex, encodedAction),
-      () => this.closedSurfaceEdgeSplit(vertex, encodedAction),
-      () => this.closedSurfaceEdgeFlip(vertex, encodedAction),
-      () => this.closedSurfaceCollapse3To1(vertex, encodedAction),
-    ];
+    const addTwo = encodedAction[0] === "1";
+    const attachToLocalRing = encodedAction[1] === "1";
+    const connectChildren = encodedAction[2] === "1";
+    const removeOriginal = encodedAction[3] === "1";
+    const subdivideIncidentFaces = encodedAction[4] === "1";
+    const stitchMode = Number(encodedAction[5] || 0);
 
-    for (let offset = 0; offset < moves.length; offset++) {
-      const result = moves[(family + offset) % moves.length]();
-      if ((result.added?.length || 0) > 0 || (result.removed?.length || 0) > 0) return result;
+    const moves = [];
+    if (removeOriginal) moves.push(() => this.closedSurfaceCollapse3To1(vertex, encodedAction));
+    if (subdivideIncidentFaces) moves.push(() => this.closedSurfaceFanSplit(vertex, encodedAction));
+    if (addTwo && connectChildren) moves.push(() => this.closedSurfaceTwoVertexFacePatch(vertex, encodedAction));
+    if (attachToLocalRing) moves.push(() => this.closedSurfaceEdgeSplit(vertex, encodedAction));
+    if (stitchMode === 1) moves.push(() => this.closedSurfaceEdgeFlip(vertex, encodedAction));
+    if (stitchMode === 2) moves.push(() => this.closedSurfaceEdgeSplit(vertex, encodedAction));
+    if (addTwo) moves.push(() => this.closedSurfaceFanSplit(vertex, encodedAction, 2));
+    moves.push(() => this.closedSurfaceFaceSplit(vertex, encodedAction));
+
+    for (const move of moves) {
+      const result = move();
+      if (this.hasTopologyChange(result)) return result;
     }
 
     return { added: [], removed: [] };
+  }
+
+  hasTopologyChange(result) {
+    return Boolean(
+      (result?.added?.length || 0) > 0
+      || (result?.removed?.length || 0) > 0
+      || result?.changed
+    );
   }
 
   seedClosedSurface(vertex) {
@@ -350,6 +367,59 @@ export class Hypergraph {
     this.addEdge([b, c, newVertex]);
     this.addEdge([c, a, newVertex]);
     return { added: [newVertex], removed: [] };
+  }
+
+  selectSurfaceFaces(vertex, encodedAction, salt = 0, limit = 1) {
+    const faces = this.surfaceFaces();
+    const incident = faces.filter((face) => face.includes(vertex));
+    const source = incident.length ? incident : faces;
+    if (!source.length || limit <= 0) return [];
+
+    const start = (this.actionSeed(encodedAction) + salt) % source.length;
+    const selected = [];
+    for (let offset = 0; offset < source.length && selected.length < limit; offset++) {
+      selected.push(source[(start + offset) % source.length]);
+    }
+    return selected;
+  }
+
+  closedSurfaceFanSplit(vertex, encodedAction, limit = Infinity) {
+    const faces = this.surfaceFaces();
+    const incident = faces.filter((face) => face.includes(vertex));
+    const maxFaces = Number.isFinite(limit) ? limit : Math.max(1, incident.length || 1);
+    const selected = this.selectSurfaceFaces(vertex, encodedAction, 17, maxFaces);
+    if (!selected.length || this.vertexInfo.size + selected.length > this.MAX_VERTICES) {
+      return { added: [], removed: [] };
+    }
+
+    const added = [];
+    for (const face of selected) {
+      const newVertex = this.allocateVertex();
+      const [a, b, c] = face;
+      this.removeEdge(face);
+      this.addEdge([a, b, newVertex]);
+      this.addEdge([b, c, newVertex]);
+      this.addEdge([c, a, newVertex]);
+      added.push(newVertex);
+    }
+    return { added, removed: [] };
+  }
+
+  closedSurfaceTwoVertexFacePatch(vertex, encodedAction) {
+    if (this.vertexInfo.size + 2 > this.MAX_VERTICES) return { added: [], removed: [] };
+    const [face] = this.selectSurfaceFaces(vertex, encodedAction, 19, 1);
+    if (!face) return { added: [], removed: [] };
+
+    const [a, b, c] = face;
+    const x = this.allocateVertex();
+    const y = this.allocateVertex();
+    this.removeEdge(face);
+    this.addEdge([a, b, x]);
+    this.addEdge([b, y, x]);
+    this.addEdge([b, c, y]);
+    this.addEdge([c, a, y]);
+    this.addEdge([a, x, y]);
+    return { added: [x, y], removed: [] };
   }
 
   surfacePairsWithFaces(vertex = null) {
@@ -418,7 +488,7 @@ export class Hypergraph {
     this.removeEdge(faces[1]);
     this.addEdge(nextA);
     this.addEdge(nextB);
-    return { added: [], removed: [] };
+    return { added: [], removed: [], changed: true };
   }
 
   closedSurfaceCollapse3To1(vertex, encodedAction) {
