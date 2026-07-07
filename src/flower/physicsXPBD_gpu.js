@@ -482,6 +482,7 @@ export class PhysicsXPBDGPU {
   }
 
   init(nodes = [], links = [], indices = []) {
+    const hadBuffers = Boolean(this.bindGroup);
     const nextNodes = nodes.map((node, index) => ({ ...node, index }));
     const nextNodeCount = nextNodes.length;
     const nextLinks = this.normalizeLinks(links, nextNodeCount);
@@ -532,7 +533,9 @@ export class PhysicsXPBDGPU {
       usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
     });
     this.createBindGroup();
-    this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
+    if (!hadBuffers) {
+      this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
+    }
     this.tickCount = 0;
     this.readbackCount = 0;
   }
@@ -853,12 +856,13 @@ export class PhysicsXPBDGPU {
     });
   }
 
-  setAlpha(alpha) {
-    this.alpha = Math.max(this.alpha, Number(alpha) || 0);
+  setAlpha(alpha, mode = 'raise') {
+    const next = Math.max(0, Number(alpha) || 0);
+    this.alpha = mode === 'replace' ? next : Math.max(this.alpha, next);
   }
 
   restart(alpha = this.options.resetAlpha) {
-    this.setAlpha(alpha);
+    this.setAlpha(alpha, 'replace');
   }
 
   writeParams() {

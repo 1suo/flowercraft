@@ -99,7 +99,7 @@ function disposeSolver() {
 async function initSolver(data = {}) {
   const xpbd = await ensureSolver();
   xpbd.init(data.nodes || [], data.links || [], data.indices || []);
-  if (data.alpha !== undefined) xpbd.setAlpha(data.alpha);
+  if (data.alpha !== undefined) xpbd.setAlpha(data.alpha, 'replace');
   stopped = !(data.nodes?.length > 0);
   self.postMessage({ type: 'ready', tickCount: xpbd.tickCount, alpha: xpbd.alpha });
   if (!stopped) {
@@ -112,7 +112,7 @@ async function applyUpdate(data = {}) {
   const xpbd = await ensureSolver();
   generation++;
   xpbd.init(data.nodes || [], data.links || [], data.indices || []);
-  xpbd.setAlpha(data.alpha ?? PHYSICS_CONFIG.xpbd.growthAlpha);
+  xpbd.setAlpha(data.alpha ?? PHYSICS_CONFIG.xpbd.growthAlpha, 'replace');
   stopped = !(data.nodes?.length > 0);
   if (!stopped) runLoop(generation);
 }

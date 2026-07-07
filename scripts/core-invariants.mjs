@@ -893,6 +893,16 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     /positions\[i\] = vec4f\(positions\[i\]\.xyz \+ radial \* params\.linkDistance \* params\.gravityPositionBias/,
     'GPU XPBD must not pulse by adding radial unwrap pressure directly to positions every step',
   );
+  assert.match(
+    gpuXpbdSource,
+    /setAlpha\(alpha, mode = 'raise'\)/,
+    'GPU XPBD should support replacing alpha for live topology updates',
+  );
+  assert.match(
+    readFileSync(new URL('../src/flower/xpbdGpuWorker.js', import.meta.url), 'utf8'),
+    /setAlpha\(data\.alpha \?\? PHYSICS_CONFIG\.xpbd\.growthAlpha, 'replace'\)/,
+    'GPU XPBD worker growth updates should cap alpha to growthAlpha instead of preserving initialAlpha pulses',
+  );
 }
 
 {
