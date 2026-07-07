@@ -347,6 +347,92 @@ function clamp(value, min = 0, max = 1) {
   return Math.min(max, Math.max(min, finiteOr(value, min)));
 }
 
+function vecSub(a, b) {
+  return {
+    x: finiteOr(a?.x) - finiteOr(b?.x),
+    y: finiteOr(a?.y) - finiteOr(b?.y),
+    z: finiteOr(a?.z) - finiteOr(b?.z),
+  };
+}
+
+function vecDot(a, b) {
+  return finiteOr(a?.x) * finiteOr(b?.x) + finiteOr(a?.y) * finiteOr(b?.y) + finiteOr(a?.z) * finiteOr(b?.z);
+}
+
+function vecCross(a, b) {
+  return {
+    x: finiteOr(a?.y) * finiteOr(b?.z) - finiteOr(a?.z) * finiteOr(b?.y),
+    y: finiteOr(a?.z) * finiteOr(b?.x) - finiteOr(a?.x) * finiteOr(b?.z),
+    z: finiteOr(a?.x) * finiteOr(b?.y) - finiteOr(a?.y) * finiteOr(b?.x),
+  };
+}
+
+function vecLength(v) {
+  return Math.hypot(finiteOr(v?.x), finiteOr(v?.y), finiteOr(v?.z));
+}
+
+function vecNormalize(v, fallback = { x: 0, y: 1, z: 0 }) {
+  const length = vecLength(v);
+  if (length > 1e-8) return { x: v.x / length, y: v.y / length, z: v.z / length };
+  return fallback;
+}
+
+function positionedCenter(nodes = []) {
+  const positioned = nodes.filter((node) => Number.isFinite(node.x) && Number.isFinite(node.y) && Number.isFinite(node.z));
+  if (!positioned.length) return { x: 0, y: 0, z: 0 };
+  return positioned.reduce((acc, node) => ({
+    x: acc.x + finiteOr(node.x) / positioned.length,
+    y: acc.y + finiteOr(node.y) / positioned.length,
+    z: acc.z + finiteOr(node.z) / positioned.length,
+  }), { x: 0, y: 0, z: 0 });
+}
+
+function orientedIncidentNormal(nodeId, nodesById, indices = [], center = { x: 0, y: 0, z: 0 }) {
+  const normal = { x: 0, y: 0, z: 0 };
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    const tri = [indices[i], indices[i + 1], indices[i + 2]];
+    if (!tri.includes(nodeId)) continue;
+    const a = nodesById.get(tri[0]);
+    const b = nodesById.get(tri[1]);
+    const c = nodesById.get(tri[2]);
+    const positioned = [a, b, c].filter((node) => (
+      node && Number.isFinite(node.x) && Number.isFinite(node.y) && Number.isFinite(node.z)
+    ));
+    let oriented = null;
+    if (positioned.length === 3) {
+      const raw = vecCross(vecSub(b, a), vecSub(c, a));
+      const faceCenter = {
+        x: (finiteOr(a.x) + finiteOr(b.x) + finiteOr(c.x)) / 3,
+        y: (finiteOr(a.y) + finiteOr(b.y) + finiteOr(c.y)) / 3,
+        z: (finiteOr(a.z) + finiteOr(b.z) + finiteOr(c.z)) / 3,
+      };
+      oriented = vecDot(vecSub(faceCenter, center), raw) < 0
+        ? { x: -raw.x, y: -raw.y, z: -raw.z }
+        : raw;
+    } else if (positioned.length === 2) {
+      const edge = vecSub(positioned[1], positioned[0]);
+      const edgeLen2 = Math.max(1e-8, vecDot(edge, edge));
+      const edgeCenter = {
+        x: (finiteOr(positioned[0].x) + finiteOr(positioned[1].x)) * 0.5,
+        y: (finiteOr(positioned[0].y) + finiteOr(positioned[1].y)) * 0.5,
+        z: (finiteOr(positioned[0].z) + finiteOr(positioned[1].z)) * 0.5,
+      };
+      const radial = vecSub(edgeCenter, center);
+      const edgeProjection = vecDot(radial, edge) / edgeLen2;
+      oriented = {
+        x: radial.x - edge.x * edgeProjection,
+        y: radial.y - edge.y * edgeProjection,
+        z: radial.z - edge.z * edgeProjection,
+      };
+    }
+    if (!oriented || vecLength(oriented) <= 1e-8) continue;
+    normal.x += oriented.x;
+    normal.y += oriented.y;
+    normal.z += oriented.z;
+  }
+  return vecLength(normal) > 1e-8 ? vecNormalize(normal) : null;
+}
+
 function interpolateChannel(values, fromIndex, toIndex, t) {
   return values[fromIndex] * (1 - t) + values[toIndex] * t;
 }
@@ -718,8 +804,17 @@ function seedMissingGraphPositions(newGraphData) {
         y: acc.y + neighbor.y / neighbors.length,
         z: acc.z + neighbor.z / neighbors.length,
       }), { x: 0, y: 0, z: 0 });
-      const dir = deterministicUnitVector(node.id);
-      const offset = PHYSICS_CONFIG.linkDistance * (neighbors.length >= 3 ? 0.82 : 1.0);
+      const center = positionedCenter(newGraphData.nodes);
+      const faceNormal = orientedIncidentNormal(node.id, nodeById, newGraphData.indices || [], center);
+      const radial = vecNormalize(vecSub(centroid, center), deterministicUnitVector(node.id));
+      const dir = faceNormal
+        ? vecNormalize({
+          x: faceNormal.x + radial.x * 0.35,
+          y: faceNormal.y + radial.y * 0.35,
+          z: faceNormal.z + radial.z * 0.35,
+        }, faceNormal)
+        : deterministicUnitVector(node.id);
+      const offset = PHYSICS_CONFIG.linkDistance * (neighbors.length >= 3 ? 0.58 : 0.9);
       node.x = centroid.x + dir.x * offset;
       node.y = centroid.y + dir.y * offset;
       node.z = centroid.z + dir.z * offset;
@@ -783,11 +878,33 @@ function applyGraphContinuity(newGraphData) {
       .filter(l => l.source === newNode.id || l.target === newNode.id)
       .map(l => oldNodeMap.get(l.source === newNode.id ? l.target : l.source))
       .filter(Boolean);
-    const anchor = connectedOldNodes[0] || nearestPreservedNode(center, oldNodes);
-    const offset = deterministicOffset(newNode.id, anchor?.id || 0);
-    newNode.x = finiteOr(anchor?.x) + offset.x;
-    newNode.y = finiteOr(anchor?.y) + offset.y;
-    newNode.z = finiteOr(anchor?.z) + offset.z;
+    const positionedNodeMap = new Map(newGraphData.nodes.map((node) => [
+      node.id,
+      oldNodeMap.get(node.id) || node,
+    ]));
+    const faceNormal = orientedIncidentNormal(newNode.id, positionedNodeMap, newGraphData.indices || [], center);
+    const anchor = connectedOldNodes.length
+      ? connectedOldNodes.reduce((acc, node) => ({
+        x: acc.x + finiteOr(node.x) / connectedOldNodes.length,
+        y: acc.y + finiteOr(node.y) / connectedOldNodes.length,
+        z: acc.z + finiteOr(node.z) / connectedOldNodes.length,
+        vx: acc.vx + finiteOr(node.vx) / connectedOldNodes.length,
+        vy: acc.vy + finiteOr(node.vy) / connectedOldNodes.length,
+        vz: acc.vz + finiteOr(node.vz) / connectedOldNodes.length,
+      }), { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 })
+      : nearestPreservedNode(center, oldNodes);
+    const radial = vecNormalize(vecSub(anchor, center), deterministicUnitVector(newNode.id));
+    const dir = faceNormal
+      ? vecNormalize({
+        x: faceNormal.x + radial.x * 0.35,
+        y: faceNormal.y + radial.y * 0.35,
+        z: faceNormal.z + radial.z * 0.35,
+      }, faceNormal)
+      : vecNormalize(deterministicOffset(newNode.id, anchor?.id || 0), radial);
+    const distance = PHYSICS_CONFIG.linkDistance * (connectedOldNodes.length >= 2 ? 0.62 : 0.9);
+    newNode.x = finiteOr(anchor?.x) + dir.x * distance;
+    newNode.y = finiteOr(anchor?.y) + dir.y * distance;
+    newNode.z = finiteOr(anchor?.z) + dir.z * distance;
     newNode.vx = finiteOr(anchor?.vx) * PHYSICS_CONFIG.newNodeVelocityRetention;
     newNode.vy = finiteOr(anchor?.vy) * PHYSICS_CONFIG.newNodeVelocityRetention;
     newNode.vz = finiteOr(anchor?.vz) * PHYSICS_CONFIG.newNodeVelocityRetention;

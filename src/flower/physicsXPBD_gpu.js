@@ -72,6 +72,18 @@ function flatCenter(pos, nodeCount) {
   return { x: x / nodeCount, y: y / nodeCount, z: z / nodeCount };
 }
 
+function triangleArea(a, b, c) {
+  return length3(cross(sub(b, a), sub(c, a))) * 0.5;
+}
+
+function surfaceAreaFromTriangles(pos, triangles) {
+  let area = 0;
+  for (const tri of triangles) {
+    area += triangleArea(pointFromFlat(pos, tri[0]), pointFromFlat(pos, tri[1]), pointFromFlat(pos, tri[2]));
+  }
+  return area;
+}
+
 function segmentTriangleHit(p0, p1, a, b, c) {
   const epsilon = 1e-7;
   const direction = sub(p1, p0);
@@ -966,6 +978,12 @@ export class PhysicsXPBDGPU {
     if (vertexEnabled && this.nodeCount <= vertexMaxNodes && (this.readbackCount || 0) % vertexInterval === 0) {
       return true;
     }
+    const inflationEnabled = this.options.gpuReadbackShellInflationEnabled === true;
+    const inflationMaxNodes = Math.max(0, Math.round(this.options.gpuReadbackShellInflationMaxNodes ?? 0));
+    const inflationInterval = Math.max(1, Math.round(this.options.gpuReadbackShellInflationInterval ?? 1));
+    if (inflationEnabled && this.triangles.length && this.nodeCount <= inflationMaxNodes && (this.readbackCount || 0) % inflationInterval === 0) {
+      return true;
+    }
     if (!this.links.length || !this.triangles.length) return false;
     const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackRepairMaxNodes ?? 1200));
     if (this.nodeCount > maxNodes) return false;
@@ -988,6 +1006,9 @@ export class PhysicsXPBDGPU {
     const vertexStats = this.repairReadbackVertexSeparation(pos, vel);
     totalHits += vertexStats.hits;
     totalDisplacement += vertexStats.displacement;
+    const inflationStats = this.repairReadbackShellInflation(pos, vel);
+    totalHits += inflationStats.hits;
+    totalDisplacement += inflationStats.displacement;
 
     const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackRepairMaxNodes ?? 2500));
     const edgeInterval = Math.max(1, Math.round(this.options.gpuReadbackRepairInterval ?? 1));
@@ -1244,6 +1265,83 @@ export class PhysicsXPBDGPU {
       totalDisplacement += this.projectReadbackEdges(pos, vel);
     }
     return { hits: totalHits, displacement: totalDisplacement };
+  }
+
+  repairReadbackShellInflation(pos, vel) {
+    if (this.options.gpuReadbackShellInflationEnabled !== true) return { hits: 0, displacement: 0 };
+    if (!this.triangles.length) return { hits: 0, displacement: 0 };
+    const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackShellInflationMaxNodes ?? 0));
+    if (this.nodeCount > maxNodes) return { hits: 0, displacement: 0 };
+    const interval = Math.max(1, Math.round(this.options.gpuReadbackShellInflationInterval ?? 1));
+    if ((this.readbackCount || 0) % interval !== 0) return { hits: 0, displacement: 0 };
+
+    const area = surfaceAreaFromTriangles(pos, this.triangles);
+    if (!(area > 1e-6)) return { hits: 0, displacement: 0 };
+    const center = flatCenter(pos, this.nodeCount);
+    const targetRadius = Math.sqrt(area / (4 * Math.PI))
+      * Math.max(0.5, finite(this.options.gpuReadbackShellInflationRadiusScale, 1));
+    const minRadius = targetRadius
+      * Math.max(0.1, Math.min(1, finite(this.options.gpuReadbackShellInflationMinRadiusRatio, 0.8)));
+    const strength = Math.max(0, Math.min(1, finite(this.options.gpuReadbackShellInflationStrength, 0.1)));
+    const maxStep = Math.max(0.05, finite(this.options.gpuReadbackShellInflationMaxStep, PHYSICS_CONFIG.linkDistance * 0.035));
+    if (!(targetRadius > 1e-6) || strength <= 0) return { hits: 0, displacement: 0 };
+
+    const normals = new Float32Array(Math.max(1, this.nodeCount) * 3);
+    for (const tri of this.triangles) {
+      const a = pointFromFlat(pos, tri[0]);
+      const b = pointFromFlat(pos, tri[1]);
+      const c = pointFromFlat(pos, tri[2]);
+      const raw = cross(sub(b, a), sub(c, a));
+      const triCenter = {
+        x: (a.x + b.x + c.x) / 3,
+        y: (a.y + b.y + c.y) / 3,
+        z: (a.z + b.z + c.z) / 3,
+      };
+      const oriented = dot(sub(triCenter, center), raw) < 0
+        ? { x: -raw.x, y: -raw.y, z: -raw.z }
+        : raw;
+      for (const index of tri) {
+        normals[index * 3] += oriented.x;
+        normals[index * 3 + 1] += oriented.y;
+        normals[index * 3 + 2] += oriented.z;
+      }
+    }
+
+    let hits = 0;
+    let displacement = 0;
+    for (let i = 0; i < this.nodeCount; i++) {
+      if (pos[i * 4 + 3] > 0.5) continue;
+      const p = pointFromFlat(pos, i);
+      const radial = sub(p, center);
+      const radius = length3(radial);
+      if (radius >= minRadius) continue;
+      const normal = normalize3({
+        x: normals[i * 3],
+        y: normals[i * 3 + 1],
+        z: normals[i * 3 + 2],
+      }, normalize3(radial, { x: 0, y: 1, z: 0 }));
+      let direction = normalize3({
+        x: normal.x + normalize3(radial, normal).x,
+        y: normal.y + normalize3(radial, normal).y,
+        z: normal.z + normalize3(radial, normal).z,
+      }, normal);
+      if (dot(direction, radial) < 0) direction = { x: -direction.x, y: -direction.y, z: -direction.z };
+      const scale = Math.min(maxStep, (minRadius - radius) * strength);
+      if (!(scale > 1e-6)) continue;
+      pos[i * 4] += direction.x * scale;
+      pos[i * 4 + 1] += direction.y * scale;
+      pos[i * 4 + 2] += direction.z * scale;
+      vel[i * 4] *= 0.5;
+      vel[i * 4 + 1] *= 0.5;
+      vel[i * 4 + 2] *= 0.5;
+      displacement += scale;
+      hits++;
+    }
+
+    if (hits > 0) {
+      displacement += this.projectReadbackEdges(pos, vel);
+    }
+    return { hits, displacement };
   }
 
   projectReadbackEdges(pos, vel) {

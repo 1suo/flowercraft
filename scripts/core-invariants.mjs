@@ -869,7 +869,9 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'gpuNearbyTriangleRepairEnabled',
     'gpuReadbackRepairIterations',
     'gpuReadbackRepairInterval',
+    'gpuReadbackShellInflationEnabled',
     'repairReadbackIntersections',
+    'repairReadbackShellInflation',
     'shouldRunReadbackRepair',
     'projectReadbackEdges',
     'dispatchConstraint',
@@ -913,6 +915,21 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     PHYSICS_CONFIG.xpbd.gpuReadbackVertexSeparationMaxStep <= 0.5,
     'GPU XPBD readback vertex separation max step should stay small enough to avoid visible jitter',
   );
+  assert.equal(
+    PHYSICS_CONFIG.xpbd.gpuReadbackShellInflationEnabled,
+    true,
+    'GPU XPBD should keep a bounded readback shell-pressure pass for cramped live meshes',
+  );
+  assert.ok(
+    PHYSICS_CONFIG.xpbd.gpuReadbackShellInflationMaxStep <= 0.5,
+    'GPU XPBD shell inflation should stay clamped to avoid pulse feedback',
+  );
+  assert.ok(
+    gpuXpbdSource.includes('surfaceAreaFromTriangles')
+      && gpuXpbdSource.includes('Math.sqrt(area / (4 * Math.PI))')
+      && gpuXpbdSource.includes('this.projectReadbackEdges(pos, vel)'),
+    'GPU XPBD shell inflation should derive pressure from surface area and re-tighten edges',
+  );
   assert.ok(
     PHYSICS_CONFIG.xpbd.growthAlpha <= 0.25 && PHYSICS_CONFIG.xpbd.resetAlpha <= 0.6,
     'GPU XPBD live alpha kicks should stay damped to avoid visible pulsing',
@@ -940,6 +957,15 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     /Math\.abs\(dir\.y\)/,
     'renderer growth seeding should not force new nodes to one side of the Y axis',
   );
+  for (const token of [
+    'orientedIncidentNormal',
+    'positionedCenter',
+    'vecCross',
+    'faceNormal',
+    'connectedOldNodes.length >= 2 ? 0.62 : 0.9',
+  ]) {
+    assert.ok(rendererSource.includes(token), `renderer growth seeding should include outside-normal placement token ${token}`);
+  }
 }
 
 {
