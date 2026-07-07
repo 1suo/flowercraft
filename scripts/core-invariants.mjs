@@ -896,6 +896,13 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     /this\.alpha = Math\.max\(this\.alpha \|\| 0, this\.options\.growthAlpha\);/,
     'GPU XPBD same-topology sync should not reset to initialAlpha on every growth update',
   );
+  assert.equal(PHYSICS_CONFIG.xpbd.gpuGravityStrength, 0, 'GPU XPBD should not use a fixed target-Y attractor by default');
+  const rendererSource = readFileSync(new URL('../src/components/FlowerRenderer.vue', import.meta.url), 'utf8');
+  assert.doesNotMatch(
+    rendererSource,
+    /Math\.abs\(dir\.y\)/,
+    'renderer growth seeding should not force new nodes to one side of the Y axis',
+  );
 }
 
 {

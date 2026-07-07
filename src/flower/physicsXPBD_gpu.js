@@ -94,7 +94,12 @@ function segmentTriangleHit(p0, p1, a, b, c) {
 export class PhysicsXPBDGPU {
   constructor(device, options = {}) {
     this.device = device;
-    this.options = { mode: 'live', ...PHYSICS_CONFIG.xpbd, ...options };
+    this.options = {
+      mode: 'live',
+      ...PHYSICS_CONFIG.xpbd,
+      gravityStrength: PHYSICS_CONFIG.xpbd.gpuGravityStrength ?? PHYSICS_CONFIG.xpbd.gravityStrength,
+      ...options,
+    };
     this.nodes = [];
     this.links = [];
     this.triangles = [];

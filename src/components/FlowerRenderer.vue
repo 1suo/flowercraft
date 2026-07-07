@@ -679,7 +679,7 @@ function deterministicUnitVector(seed) {
   const theta = (value - Math.floor(value)) * Math.PI * 2;
   const z = ((Math.sin((Number(seed) + 7) * 78.233) * 23454.123) % 2) - 1;
   const radius = Math.sqrt(Math.max(0, 1 - z * z));
-  return { x: Math.cos(theta) * radius, y: Math.max(0.25, z), z: Math.sin(theta) * radius };
+  return { x: Math.cos(theta) * radius, y: z, z: Math.sin(theta) * radius };
 }
 
 function enrichGraphDataWithCells(newGraphData) {
@@ -721,7 +721,7 @@ function seedMissingGraphPositions(newGraphData) {
       const dir = deterministicUnitVector(node.id);
       const offset = PHYSICS_CONFIG.linkDistance * (neighbors.length >= 3 ? 0.82 : 1.0);
       node.x = centroid.x + dir.x * offset;
-      node.y = centroid.y + Math.abs(dir.y) * offset;
+      node.y = centroid.y + dir.y * offset;
       node.z = centroid.z + dir.z * offset;
       node.vx = 0;
       node.vy = 0;
@@ -737,7 +737,7 @@ function seedMissingGraphPositions(newGraphData) {
     const dir = deterministicUnitVector(node.id);
     const radius = PHYSICS_CONFIG.linkDistance * (1 + Math.sqrt(Math.max(1, node.id || 1)) * 0.25);
     node.x = fallbackCenter.x + dir.x * radius;
-    node.y = fallbackCenter.y + Math.abs(dir.y) * radius;
+    node.y = fallbackCenter.y + dir.y * radius;
     node.z = fallbackCenter.z + dir.z * radius;
     node.vx = 0;
     node.vy = 0;

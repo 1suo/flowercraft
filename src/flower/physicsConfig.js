@@ -87,6 +87,7 @@ export const PHYSICS_CONFIG = {
     finalIntersectionCleanupInterval: 1,
     finalIntersectionCleanupDistance: 0.32,
     gravityStrength: 0.00022,
+    gpuGravityStrength: 0,
     gravityPositionBias: 0.004,
     velocityDamping: 0.006,
     maxVelocity: 1.4,
