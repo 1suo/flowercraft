@@ -291,12 +291,15 @@
       (async () => {
         try {
           const patch = await runWorkerFixture(makeCrampedPatch(), { minTicks: 8 });
+          const surfaceCollision = await runCollisionFixture(makeCollisionPatch(), { minTicks: 12 });
           const edgeCollision = await runEdgeIntersectionFixture(makeEdgeIntersectionPatch(), { minTicks: 16 });
           const live = await runWorkerFixture(makeLiveMesh(), { updateDuringTick: true, minTicks: 10 });
           if (!live.updateSent) throw new Error('topology update was not sent while worker ticked');
           result.textContent = `GPU_XPBD_PASS ${JSON.stringify({
             worker: true,
             patchPositions: patch.positionsFlat.length / 4,
+            surfaceCollisionBeforeDistance: surfaceCollision.beforeDistance,
+            surfaceCollisionAfterDistance: surfaceCollision.afterDistance,
             edgeCollisionAdjusted: edgeCollision.adjusted,
             edgeCollisionD: edgeCollision.d,
             edgeCollisionBeforeDistance: edgeCollision.beforeDistance,
