@@ -247,8 +247,6 @@ export class PhysicsXPBDGPU {
         let mass = max(1.0, velocities[i].w);
         var velocity = velocities[i].xyz;
         velocity.y += (params.gravityY - positions[i].y) * (params.gravityBase + mass * params.gravityMassInfluence) * params.alpha;
-        let radial = safeNormalize(positions[i].xyz - params.center.xyz, f32(i));
-        positions[i] = vec4f(positions[i].xyz + radial * params.linkDistance * params.gravityPositionBias * params.alpha, 0.0);
         let speed = length(velocity);
         if (speed > params.maxVelocity) {
           velocity *= params.maxVelocity / speed;
@@ -452,7 +450,7 @@ export class PhysicsXPBDGPU {
       if (this.options.gpuNearbyTriangleRepairEnabled === true) {
         this.refreshCollisionTopology();
       }
-      this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
+      this.alpha = Math.max(this.alpha || 0, this.options.growthAlpha);
       return;
     }
 

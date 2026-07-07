@@ -886,6 +886,16 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     /solver\.alpha <= ALPHA_MIN/,
     'GPU XPBD worker should keep simulating after cooldown instead of ending at alphaMin',
   );
+  assert.doesNotMatch(
+    gpuXpbdSource,
+    /positions\[i\] = vec4f\(positions\[i\]\.xyz \+ radial \* params\.linkDistance \* params\.gravityPositionBias/,
+    'GPU XPBD live loop must not pulse by applying radial growth pressure directly to positions every tick',
+  );
+  assert.match(
+    gpuXpbdSource,
+    /this\.alpha = Math\.max\(this\.alpha \|\| 0, this\.options\.growthAlpha\);/,
+    'GPU XPBD same-topology sync should not reset to initialAlpha on every growth update',
+  );
 }
 
 {
