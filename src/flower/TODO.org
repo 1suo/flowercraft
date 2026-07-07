@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Reduced GPU XPBD live pulsing
+    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Follow-up after hard pulsing report. Changed radial unwrap from a direct per-step position expansion into a small velocity nudge, lowered GPU XPBD initial/growth/reset alpha kicks, and made same-topology GPU handoff preserve solver positions while only refreshing fixed anchors and mass lanes. This avoids repeatedly feeding renderer-smoothed positions back into the live solver while keeping mass-weighted gravity current.
+    Status: WAITING
+
     [2026-07-07] Replaced continuous readback pushes with smooth GPU unwrap pressure
     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
