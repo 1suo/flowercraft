@@ -873,7 +873,7 @@ export class PhysicsXPBDGPU {
     f32[13] = PHYSICS_CONFIG.gravityMassInfluence * gravityScale;
     f32[14] = this.options.velocityDamping;
     f32[15] = this.options.maxVelocity;
-    f32[16] = this.options.gravityPositionBias;
+    f32[16] = finite(this.options.gpuGravityPositionBias, this.options.gravityPositionBias);
     f32[17] = Math.max(0, finite(this.options.gpuCollisionThickness, Math.min(2.5, this.options.collisionThickness ?? 2.5)));
     f32[18] = Math.max(0, finite(this.options.gpuCollisionStrength, 0.35));
     const center = this.currentCenter();

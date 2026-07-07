@@ -877,15 +877,11 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     PHYSICS_CONFIG.xpbd.gpuAlphaDecay < PHYSICS_CONFIG.xpbd.alphaDecay,
     'GPU XPBD should cool more slowly than the CPU settle path',
   );
-  assert.equal(
-    PHYSICS_CONFIG.xpbd.gpuReadbackVertexSeparationEnabled,
-    true,
-    'GPU XPBD readback repair should include non-linked vertex separation',
-  );
-  assert.equal(
-    PHYSICS_CONFIG.xpbd.gpuReadbackSurfaceSeparationEnabled,
-    true,
-    'GPU XPBD readback repair should include bounded vertex-triangle surface separation',
+  assert.equal(PHYSICS_CONFIG.xpbd.gpuReadbackVertexSeparationEnabled, false, 'GPU XPBD should not run continuous readback vertex pushes by default');
+  assert.equal(PHYSICS_CONFIG.xpbd.gpuReadbackSurfaceSeparationEnabled, false, 'GPU XPBD should not run continuous readback surface pushes by default');
+  assert.ok(
+    PHYSICS_CONFIG.xpbd.gpuGravityPositionBias > PHYSICS_CONFIG.xpbd.gravityPositionBias,
+    'GPU XPBD should use smooth GPU-side radial unwrap pressure instead of readback proximity pushes',
   );
 }
 
