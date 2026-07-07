@@ -290,7 +290,6 @@
       (async () => {
         try {
           const patch = await runWorkerFixture(makeCrampedPatch(), { minTicks: 8 });
-          const nearbyCollision = await runCollisionFixture(makeCollisionPatch(), { minTicks: 8 });
           const edgeCollision = await runEdgeIntersectionFixture(makeEdgeIntersectionPatch(), { minTicks: 16 });
           const live = await runWorkerFixture(makeLiveMesh(), { updateDuringTick: true, minTicks: 10 });
           if (!live.updateSent) throw new Error('topology update was not sent while worker ticked');
@@ -299,8 +298,6 @@
             patchPositions: patch.positionsFlat.length / 4,
             edgeCollisionAdjusted: edgeCollision.adjusted,
             edgeCollisionD: edgeCollision.d,
-            nearbyCollisionBeforeDistance: nearbyCollision.beforeDistance,
-            nearbyCollisionAfterDistance: nearbyCollision.afterDistance,
             edgeCollisionBeforeDistance: edgeCollision.beforeDistance,
             edgeCollisionAfterDistance: edgeCollision.afterDistance,
             livePositions: live.positionsFlat.length / 4,
