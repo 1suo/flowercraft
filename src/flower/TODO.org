@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Removed fixed-axis GPU growth bias
+    Files changed: src/components/FlowerRenderer.vue, src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Removed two fixed-axis sources behind visible regrow bias: renderer fallback placement no longer clamps/magnitudes Y for missing new node positions, and live GPU XPBD defaults `gpuGravityStrength` to zero so it does not apply a target-Y attractor. Kept bounded edge-triangle readback repair unchanged. Core invariants now guard against `Math.abs(dir.y)` returning and against nonzero default GPU target-Y attraction.
+    Status: WAITING
+
     [2026-07-07] Replaced promoter probing with context-addressed expression
     Files changed: src/flower/cell.js, src/flower/genevm.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
     Docs updated: NEOLIT.md, src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
