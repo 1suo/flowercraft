@@ -4,8 +4,9 @@ import { orderedMapEntries, structuralKeyOf } from "./determinism.js";
 
 const MAX_CHEMICALS_BASE = 8; // Visual saturation reference.
 const CHEMICAL_CAPACITY = 16;
-const SIGNAL_CHEMICAL_LIMIT = 4;
+const TRANSFER_CHEMICAL_LIMIT = 4;
 const CONTEXT_BYTE_COUNT = 16;
+const REGULATORY_PROBE_OPCODES = 8;
 
 function clampByte(value) {
   if (!Number.isFinite(value)) return 0;
@@ -105,7 +106,7 @@ export class Cell {
     // wStiffness (Byte 1, inverted for Fluidity)
     // wReactivity (Byte 5)
     // wStability (Byte 7, Anti-Reactivity)
-    let wStiffness = 0, wFluidity = 0, wEnergy = 0, wSignal = 0;
+    let wStiffness = 0, wFluidity = 0, wEnergy = 0, wTransfer = 0;
     let wReactivity = 0, wStability = 0;
 
     // Strict cleanup and weighted sum
@@ -122,7 +123,7 @@ export class Cell {
       wStiffness    += (Number((d >> 8n)  & 0xFFn)) * w;
       wFluidity     += (Number((d >> 16n) & 0xFFn)) * w; // This is 1-Stiffness from Chemical
       wEnergy       += (Number((d >> 24n) & 0xFFn)) * w;
-      wSignal       += (Number((d >> 32n) & 0xFFn)) * w;
+      wTransfer     += (Number((d >> 32n) & 0xFFn)) * w;
       wReactivity   += (Number((d >> 40n) & 0xFFn)) * w;
       wStability    += (Number((d >> 56n) & 0xFFn)) * w; // This is 1-Reactivity from Chemical
     }
@@ -145,7 +146,7 @@ export class Cell {
       const reserve = 1 - Math.exp(-totalAmount / 500);
       const energyPool = avgEnergy * reserve;
       
-      const avgSignal    = wSignal / totalAmount;
+      const avgTransfer  = wTransfer / totalAmount;
       const avgStability = wStability / totalAmount; 
 
       // Emergent permeability: fluid membranes are more permeable, stable ones less so.
@@ -156,7 +157,7 @@ export class Cell {
       d |= BigInt(clampByte(avgFluidity)) << 8n;  // Byte 1: Cell Fluidity
       d |= BigInt(clampByte(avgReactivity)) << 16n; // Byte 2: Cell Reactivity
       d |= BigInt(clampByte(energyPool)) << 24n;  // Byte 3: Cell Energy
-      d |= BigInt(clampByte(avgSignal)) << 32n;   // Byte 4: Cell Signal
+      d |= BigInt(clampByte(avgTransfer)) << 32n; // Byte 4: Transfer
       d |= BigInt(clampByte(permeability)) << 40n; // Byte 5: Cell Permeability
       d |= BigInt(clampByte(avgStability)) << 48n; // Byte 6: Cell Stability
     } else {
@@ -370,6 +371,35 @@ export class Cell {
     return this.graphWriter(data);
   }
 
+  selectRegulatedGeneIndex() {
+    const genes = this.genotype?.genes || [];
+    if (genes.length === 0) return null;
+
+    const probes = genes.map((gene, index) => ({
+      index,
+      ...this.vm.probeRegulation(gene, { maxOpcodes: REGULATORY_PROBE_OPCODES }),
+    }));
+    const eligible = probes
+      .filter((probe) => probe.eligible)
+      .sort((a, b) => a.index - b.index);
+
+    if (eligible.length > 0) {
+      const phase = Math.abs(Math.floor(this.activeGeneIndex)) % genes.length;
+      const selected = eligible.find((probe) => probe.index >= phase) || eligible[0];
+      this.lastRegulation = {
+        eligibleCount: eligible.length,
+        probe: selected,
+      };
+      return selected.index;
+    }
+
+    this.lastRegulation = {
+      eligibleCount: 0,
+      probe: null,
+    };
+    return null;
+  }
+
   tick() {
     this.metrics.age++;
     
@@ -382,13 +412,13 @@ export class Cell {
 
     // 1. EXECUTION: GeneVM
     this.lastExpressionGeneIndex = null;
-    const geneCount = this.genotype.genes.length;
-    const geneIndex = geneCount > 0 ? (this.activeGeneIndex + this.expressionCursor) % geneCount : 0;
-    const gene = this.genotype.genes[geneIndex];
-    if (gene) {
+    this.lastExecution = null;
+    const geneIndex = this.selectRegulatedGeneIndex();
+    const gene = Number.isInteger(geneIndex) ? this.genotype.genes[geneIndex] : null;
+    if (gene && Number.isInteger(geneIndex)) {
       this.lastExpressionGeneIndex = geneIndex;
       this.lastExecution = this.vm.run(gene);
-      this.expressionCursor = (this.expressionCursor + 1) % geneCount;
+      this.expressionCursor = geneIndex;
     }
 
     // 2. REACT: Deterministic background reactions
@@ -552,10 +582,10 @@ export class Cell {
     }
   }
 
-  signalNeighbors(neighbors) {
-    if (!neighbors || neighbors.length === 0) return;
-    const signalStrength = this.getDescriptorByte(4) / 255;
-    if (signalStrength < 0.1) return;
+  transferChemicalsToNeighbors(neighbors) {
+    if (!neighbors || neighbors.length === 0) return [];
+    const transferStrength = this.getDescriptorByte(4) / 255;
+    if (transferStrength < 0.1) return [];
 
     const orderedNeighbors = [...neighbors]
       .filter(Boolean)
@@ -567,27 +597,39 @@ export class Cell {
       }))
       .filter((entry) => entry.receptivity >= 0.01);
     const receptivityTotal = weightedNeighbors.reduce((sum, entry) => sum + entry.receptivity, 0);
-    if (receptivityTotal <= 0) return;
+    if (receptivityTotal <= 0) return [];
 
     const transferable = orderedMapEntries(
       this.chemicalContext,
       ([id, item]) => `${String(999999999 - Math.round((item.amount || 0) * 1000)).padStart(12, "0")}:${structuralKeyOf(item.chemical)}:${id}`,
-    ).slice(0, SIGNAL_CHEMICAL_LIMIT);
+    ).slice(0, TRANSFER_CHEMICAL_LIMIT);
 
+    const events = [];
     for (const [id, item] of transferable) {
       if (item.amount <= 0.000001) continue;
 
-      const totalToTransfer = Math.min(item.amount, item.amount * signalStrength * 0.1);
+      const totalToTransfer = Math.min(item.amount, item.amount * transferStrength * 0.1);
       if (totalToTransfer <= 0.000001) continue;
       let moved = 0;
       for (const { neighbor, receptivity } of weightedNeighbors) {
         const targetAmount = totalToTransfer * (receptivity / receptivityTotal);
         if (targetAmount <= 0.000001) continue;
-        moved += neighbor.storeChemical(item.chemical, targetAmount);
+        const stored = neighbor.storeChemical(item.chemical, targetAmount);
+        if (stored > 0.000001) {
+          moved += stored;
+          events.push({
+            sourceCellId: this.id,
+            targetCellId: neighbor.id,
+            moleculeId: id,
+            amount: stored,
+            intensity: clamp01(stored / Math.max(1, totalToTransfer)),
+          });
+        }
       }
       item.amount -= Math.min(item.amount, moved);
       if (item.amount < 0.000001) this.chemicalContext.delete(id);
     }
+    return events;
   }
 
   executeChemistryAction(action) {

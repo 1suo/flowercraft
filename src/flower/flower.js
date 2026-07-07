@@ -16,6 +16,7 @@ export const DEFAULT_CONTEXT_COUNT = 12;
 const MAX_POLLEN_PARTICLES = 260;
 const MAX_SEEDS = 64;
 const POLLEN_TTL = 34;
+const MAX_TRANSFER_EVENTS = 160;
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
@@ -109,6 +110,7 @@ export class Flower {
     this.topologyContextCache = new Map();
     this.particles = [];
     this.seeds = [];
+    this.transferEvents = [];
     this.nextParticleId = 0;
     this.nextSeedId = 0;
     this._initializeEnvironment(options.contextSource);
@@ -268,6 +270,15 @@ export class Flower {
     const geneCount = this.genotype?.genes?.length || 0;
     if (geneCount <= 0) return 0;
     return Math.min(100, (this.expressedGeneIndices.size / geneCount) * 100);
+  }
+
+  recordTransferEvents(events = []) {
+    if (!Array.isArray(events) || events.length === 0) return;
+    this.transferEvents.push(...events);
+    if (this.transferEvents.length > MAX_TRANSFER_EVENTS) {
+      this.transferEvents.sort((a, b) => (b.intensity || 0) - (a.intensity || 0));
+      this.transferEvents.length = MAX_TRANSFER_EVENTS;
+    }
   }
 
   initializeRootCell() {
@@ -612,6 +623,7 @@ export class Flower {
 
   async grow() {
     this.age++;
+    this.transferEvents = [];
     this.stepPollenParticles();
     this.maintainExternalContext();
 
@@ -642,7 +654,7 @@ export class Flower {
       for (const cell of currentCells) {
         if (!this.cellsById.has(cell.id)) continue;
         
-        // Signaling
+        // Neighbor chemical transfer
         if (!cell._neighborCacheValid) {
           const neighborIds = this._getNeighborIds(cell.id);
           cell._neighborCache = neighborIds
@@ -650,7 +662,7 @@ export class Flower {
             .filter(Boolean);
           cell._neighborCacheValid = true;
         }
-        cell.signalNeighbors(cell._neighborCache);
+        this.recordTransferEvents(cell.transferChemicalsToNeighbors(cell._neighborCache));
         
         // Update - skip reaction if GPU handled it
         if (reactedCells.has(cell.id)) {
@@ -666,7 +678,7 @@ export class Flower {
       for (const cell of currentCells) {
         if (!this.cellsById.has(cell.id)) continue;
 
-        // Signaling - use cached neighbors
+        // Neighbor chemical transfer - use cached neighbors
         if (!cell._neighborCacheValid) {
           const neighborIds = this._getNeighborIds(cell.id);
           cell._neighborCache = neighborIds
@@ -675,7 +687,7 @@ export class Flower {
           cell._neighborCacheValid = true;
         }
         
-        cell.signalNeighbors(cell._neighborCache);
+        this.recordTransferEvents(cell.transferChemicalsToNeighbors(cell._neighborCache));
 
         // Update (Logic + Reactions + Descriptor Sync)
         cell.update();

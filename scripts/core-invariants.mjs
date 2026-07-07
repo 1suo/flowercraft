@@ -412,9 +412,11 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   }
   cell.descriptor = descriptorFromBytes([0, 0, 0, 0, 255, 255, 0, 255]);
   neighbor.descriptor = descriptorFromBytes([0, 0, 0, 0, 0, 255, 0, 255]);
-  cell.signalNeighbors([neighbor]);
-  assert.ok(cell.chemicalContext.size <= capacity, 'signaling source should stay within chemical capacity');
-  assert.ok(neighbor.chemicalContext.size <= capacity, 'signaling target should stay within chemical capacity');
+  const transferEvents = cell.transferChemicalsToNeighbors([neighbor]);
+  assert.ok(transferEvents.length > 0, 'neighbor transfer should report moved chemical telemetry');
+  assert.ok(transferEvents.every((event) => event.sourceCellId === cell.id && event.targetCellId === neighbor.id), 'transfer events should identify source and target cells');
+  assert.ok(cell.chemicalContext.size <= capacity, 'transfer source should stay within chemical capacity');
+  assert.ok(neighbor.chemicalContext.size <= capacity, 'transfer target should stay within chemical capacity');
 
   for (let i = 0; i < capacity + 8; i++) {
     const chemical = makeTestChemical(`cap_direct_${i}`, 3 + (i % 4));
@@ -1099,8 +1101,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 
 {
   const genotype = new Genotype([
-    new Gene(2, 'GA'),
-    new Gene(2, 'GA'),
+    new Gene(4, 'GTTT'),
+    new Gene(8, 'GCTGTTGA'),
     new Gene(2, 'GG'),
   ]);
   const flower = new Flower(genotype, {
@@ -1111,19 +1113,20 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   await flower.grow();
   const firstProgress = flower.getExpressionProgress();
   assert.equal(flower.cells[0].activeGeneIndex, 0, 'metabolic expression should not advance developmental gene index');
-  assertAlmostEqual(firstProgress, 100 / 3, 'expression should count unique executed genes, not executed opcodes');
+  assertAlmostEqual(firstProgress, 100 / 3, 'regulatory expression should count unique executed genes, not probe opcodes');
+  assert.equal(flower.cells[0].lastExpressionGeneIndex, 1, 'local opcode gate should select the eligible gene');
 
   await flower.grow();
   const secondProgress = flower.getExpressionProgress();
-  assertAlmostEqual(secondProgress, 200 / 3, 'expression cursor should advance one gene per cell tick');
-  assert.equal(flower.cells[0].activeGeneIndex, 0, 'expression cursor should not advance developmental gene index');
+  assertAlmostEqual(secondProgress, 100 / 3, 'repeated regulatory expression should not imply full-genome coverage');
+  assert.equal(flower.cells[0].activeGeneIndex, 0, 'regulatory expression should not advance developmental gene index');
 }
 
 {
   const genotype = new Genotype([
-    new Gene(2, 'GG'),
-    new Gene(2, 'GA'),
-    new Gene(2, 'GG'),
+    new Gene(6, 'GTTTGA'),
+    new Gene(6, 'GTTTGG'),
+    new Gene(6, 'GTTTGA'),
   ]);
   const flower = new Flower(genotype, {
     contextMode: 'manual',
@@ -1131,11 +1134,12 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   });
 
   await flower.grow();
-  assertAlmostEqual(flower.getExpressionProgress(), 100 / 3, 'first grow should mark only the first active gene');
+  assert.equal(flower.getExpressionProgress(), 0, 'no gene should express when no local opcode gate is eligible');
+  assert.equal(flower.cells[0].lastExpressionGeneIndex, null, 'ineligible regulatory state should leave the cell dormant');
   await flower.grow();
-  assertAlmostEqual(flower.getExpressionProgress(), 200 / 3, 'second grow should mark the next scanned gene');
+  assert.equal(flower.getExpressionProgress(), 0, 'regulatory expression should not fall back to cyclic scan');
   await flower.grow();
-  assert.equal(flower.getExpressionProgress(), 100, 'expression cursors should cover the full small genotype');
+  assert.equal(flower.getExpressionProgress(), 0, 'full genotype coverage should not happen without eligible gates');
 }
 
 {

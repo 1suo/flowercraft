@@ -86,7 +86,7 @@ function installInstrumentation() {
 
   wrapMethod(Cell.prototype, 'absorbChemicals', 'cell.absorb');
   wrapMethod(Cell.prototype, 'absorbChemical', 'cell.absorbChemical');
-  wrapMethod(Cell.prototype, 'signalNeighbors', 'cell.signal');
+  wrapMethod(Cell.prototype, 'transferChemicalsToNeighbors', 'cell.transfer');
   wrapMethod(Cell.prototype, 'tick', 'cell.tick');
   wrapMethod(Cell.prototype, 'updateDescriptor', 'cell.descriptor');
   wrapMethod(Cell.prototype, 'recordHistorySnapshot', 'cell.history');
@@ -220,14 +220,14 @@ function populationStats(flower) {
   let totalEntries = 0;
   let totalAmount = 0;
   let reactive = 0;
-  let signaling = 0;
+  let transferring = 0;
   let permeability = 0;
 
   for (const cell of cells) {
     totalEntries += cell.chemicalContext.size;
     totalAmount += cell.metrics.mass || 0;
     if (cell.getDescriptorByte(2) / 255 > 0.1) reactive++;
-    if (cell.getDescriptorByte(4) / 255 > 0.1) signaling++;
+    if (cell.getDescriptorByte(4) / 255 > 0.1) transferring++;
     permeability += cell.getDescriptorByte(5) / 255;
     for (const id of cell.chemicalContext.keys()) uniqueChemicals.add(id);
   }
@@ -241,7 +241,7 @@ function populationStats(flower) {
     totalEntries,
     totalAmount,
     reactivePct: cells.length ? (reactive / cells.length) * 100 : 0,
-    signalingPct: cells.length ? (signaling / cells.length) * 100 : 0,
+    transferPct: cells.length ? (transferring / cells.length) * 100 : 0,
     avgPermeability: cells.length ? permeability / cells.length : 0,
   };
 }
@@ -290,7 +290,7 @@ function printScenario(result) {
   const { scenario, before, after, rows, totalMs, msPerStep, msPerThousandCells } = result;
   console.log(`\n## ${scenario.name}`);
   console.log(`steps=${scenario.profileSteps} age=${before.age}->${after.age} cells=${before.cells}->${after.cells}`);
-  console.log(`avgChem=${fmt(before.avgChemicals)} maxChem=${before.maxChemicals} uniqueChem=${before.uniqueChemicals} reactive=${fmt(before.reactivePct, 1)}% signaling=${fmt(before.signalingPct, 1)}% permeability=${fmt(before.avgPermeability, 3)}`);
+  console.log(`avgChem=${fmt(before.avgChemicals)} maxChem=${before.maxChemicals} uniqueChem=${before.uniqueChemicals} reactive=${fmt(before.reactivePct, 1)}% transfer=${fmt(before.transferPct, 1)}% permeability=${fmt(before.avgPermeability, 3)}`);
   console.log(`totalMs=${fmt(totalMs)} msPerStep=${fmt(msPerStep)} msPer1kCells=${fmt(msPerThousandCells)}`);
   console.log('| process | self ms | incl ms | calls | avg incl us | total % |');
   console.log('| --- | ---: | ---: | ---: | ---: | ---: |');

@@ -272,12 +272,16 @@ function installAuditInstrumentation(audit) {
     modifyGraph: Flower.prototype.modifyGraph,
   };
 
-  GeneVM.prototype.run = function auditedRun(gene) {
+  GeneVM.prototype.run = function auditedRun(gene, options = {}) {
+    if (options.readOnly) {
+      return originals.run.apply(this, arguments);
+    }
+
     const geneCount = this.cell?.genotype?.genes?.length || 0;
     const geneIndex = Number.isInteger(this.cell?.lastExpressionGeneIndex)
       ? this.cell.lastExpressionGeneIndex
       : geneCount > 0
-        ? ((this.cell.activeGeneIndex || 0) + (this.cell.expressionCursor || 0)) % geneCount
+        ? Math.abs(Math.floor(this.cell?.expressionCursor || this.cell?.activeGeneIndex || 0)) % geneCount
         : this.cell?.activeGeneIndex || 0;
     const previousRun = audit.expression.currentRun;
 

@@ -180,6 +180,16 @@ function serializeSeed(seed) {
   };
 }
 
+function serializeTransferEvent(event) {
+  return {
+    sourceCellId: event.sourceCellId,
+    targetCellId: event.targetCellId,
+    moleculeId: event.moleculeId,
+    amount: event.amount,
+    intensity: event.intensity,
+  };
+}
+
 function sendUpdate() {
   if (!flower) return;
 
@@ -216,6 +226,7 @@ function sendUpdate() {
       rootChems,
       particlesData: flower.particles.map(serializePollenParticle),
       seedsData: flower.seeds.map(serializeSeed),
+      transferEvents: (flower.transferEvents || []).map(serializeTransferEvent),
       stats: {
         age: flower.age,
         cellCount: flower.cells.length,

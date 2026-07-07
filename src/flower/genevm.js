@@ -41,6 +41,7 @@ export class GeneVM {
     this.cell = cell;
     this.sequence = "";
     this.lastRun = null;
+    this.readOnly = false;
 
     this.getRegisterMatch = () =>
       [
@@ -81,17 +82,34 @@ export class GeneVM {
     };
   }
 
+  resetRegisters() {
+    this.reg = {
+      R: 0.0,
+      X: 0,
+      F: false,
+      P: 0,
+      L: 0,
+    };
+  }
+
   // Run the gene program on the given cell.
-  run(gene) {
+  run(gene, options = {}) {
     // Simple loop: interpret 2-letter opcodes until the end of the sequence.
+    this.resetRegisters();
     this.sequence = gene.sequence;
+    this.readOnly = Boolean(options.readOnly);
     this.lastRun = {
       opcodes: 0,
       contextReads: 0,
       externalActions: 0,
+      ignoredExternalActions: 0,
     };
 
-    while (this.reg.P < this.sequence.length) {
+    const maxOpcodes = Number.isFinite(options.maxOpcodes)
+      ? Math.max(0, Math.floor(options.maxOpcodes))
+      : Infinity;
+
+    while (this.reg.P < this.sequence.length && this.lastRun.opcodes < maxOpcodes) {
       let opcode = this.sequence.substr(this.reg.P, 2);
       this.reg.P += 2;
       if (opcode.length === 2) {
@@ -100,17 +118,32 @@ export class GeneVM {
         console.warn("Invalid opcode:", opcode);
       }
     }
-    const result = this.lastRun;
-    this.reg = {
-      R: 0.0,
-      X: 0,
-      F: false,
-      P: 0,
-      L: 0,
+    const result = {
+      ...this.lastRun,
+      flag: this.reg.F,
+      registerR: this.reg.R,
+      registerX: this.reg.X,
+      loops: this.reg.L,
     };
+    this.resetRegisters();
     this.lastRun = null;
+    this.readOnly = false;
     return result;
   }
+
+  probeRegulation(gene, options = {}) {
+    const result = this.run(gene, {
+      readOnly: true,
+      maxOpcodes: options.maxOpcodes ?? 8,
+    });
+    const usedContext = result.contextReads > 0;
+    return {
+      ...result,
+      usedContext,
+      eligible: usedContext && result.flag === true,
+    };
+  }
+
   executeOpcode(opcode) {
     if (this.lastRun) this.lastRun.opcodes++;
     // console.log("opcode", opcode, { ...this.reg });
@@ -192,6 +225,10 @@ export class GeneVM {
       }
       case "GG": // Modify hypergraph
         if (this.lastRun) this.lastRun.externalActions++;
+        if (this.readOnly) {
+          if (this.lastRun) this.lastRun.ignoredExternalActions++;
+          break;
+        }
         this.cell.modifyGraph({
           type: "applyProceduralRule",
           args: {
@@ -203,6 +240,10 @@ export class GeneVM {
         break;
       case "GA": { // METABOLISM: Chemistry Action based on X
         if (this.lastRun) this.lastRun.externalActions++;
+        if (this.readOnly) {
+          if (this.lastRun) this.lastRun.ignoredExternalActions++;
+          break;
+        }
         const actionIdx = Math.floor(Math.abs(this.reg.X)) % 4;
         const actions = ["bond", "break", "synthesize", "react"];
         this.cell.executeChemistryAction(actions[actionIdx]);

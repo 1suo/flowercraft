@@ -63,6 +63,8 @@ const ROOT_MUTATION_WAVE_LOBES = 5;
 const TWO_PI = Math.PI * 2;
 const GPU_ALPHA_MIN = 0.001;
 const XPBD_GPU_MAIN_STEPS_PER_FRAME = Math.max(1, PHYSICS_CONFIG.xpbd.gpuMainStepsPerFrame ?? 1);
+const TRANSFER_BLINK_MS = 600;
+const TRANSFER_BLINK_COLOR = [0.25, 1.0, 0.82];
 
 let physicsGPU = null;
 let physicsXPBD = null;
@@ -228,6 +230,7 @@ let renderDirty = true;
 let gpuLoopGeneration = 0;
 let xpbdLoopGeneration = 0;
 let THROTTLE = 0;
+const transferBlinks = new Map();
 
 function normalizeGrowSteps(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -536,6 +539,63 @@ function replaceLineGeometry(lineSegments, positions, colors, alphas) {
   geometry.setAttribute("alpha", new THREE.Float32BufferAttribute(alphas, 1));
   lineSegments.geometry.dispose();
   lineSegments.geometry = geometry;
+}
+
+function transferEdgeKey(source, target) {
+  const a = Number(source);
+  const b = Number(target);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return a < b ? `${a}-${b}` : `${b}-${a}`;
+}
+
+function ingestTransferEvents(events = []) {
+  if (!Array.isArray(events) || events.length === 0) return;
+  const now = performance.now();
+  for (const event of events) {
+    const key = transferEdgeKey(event.sourceCellId, event.targetCellId);
+    if (!key) continue;
+    const existing = transferBlinks.get(key);
+    const amount = Math.max(0, Number(event.amount) || 0);
+    const intensity = Math.min(1, Math.max(Number(event.intensity) || 0, Math.min(1, amount / 10)));
+    transferBlinks.set(key, {
+      intensity: Math.min(1, (existing?.intensity || 0) + intensity),
+      expiresAt: now + TRANSFER_BLINK_MS,
+    });
+  }
+  markRenderDirty();
+}
+
+function transferBlinkIntensity(source, target, now = performance.now()) {
+  const key = transferEdgeKey(source, target);
+  if (!key) return 0;
+  const blink = transferBlinks.get(key);
+  if (!blink) return 0;
+  const remaining = blink.expiresAt - now;
+  if (remaining <= 0) {
+    transferBlinks.delete(key);
+    return 0;
+  }
+  return Math.min(1, Math.max(0, blink.intensity * (remaining / TRANSFER_BLINK_MS)));
+}
+
+function refreshTransferBlinkEdges() {
+  if (!graphData.value || !graph) return;
+  const { nodes, links } = graphData.value;
+  const { edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
+  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
+}
+
+function updateTransferBlinkAnimation() {
+  if (transferBlinks.size === 0) return false;
+  const hadBlinks = transferBlinks.size > 0;
+  const now = performance.now();
+  let active = false;
+  for (const [key, blink] of transferBlinks.entries()) {
+    if (blink.expiresAt <= now) transferBlinks.delete(key);
+    else active = true;
+  }
+  refreshTransferBlinkEdges();
+  return active || hadBlinks;
 }
 
 function resizeBloomPipeline() {
@@ -1743,6 +1803,7 @@ function initBioWorker(skipInitialGrowth = false) {
       flower.value.cellsById = new Map(flower.value.cells.map(c => [c.id, c]));
       flower.value.particles = data.particlesData || [];
       flower.value.seeds = data.seedsData || [];
+      ingestTransferEvents(data.transferEvents || []);
       
       // Reconstruct Chemical objects from notations for MoleculePreview
       flower.value.externalChemicals = new Map(data.externalChems.map(([id, item]) => {
@@ -2059,6 +2120,7 @@ function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas) {
   const colors = [];
   const edgeAlphas = [];
 
+  const now = performance.now();
   links.forEach(({ source, target }) => {
     const i1 = nodeIndexMap.get(source);
     const i2 = nodeIndexMap.get(target);
@@ -2072,6 +2134,7 @@ function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas) {
     const bz = finiteOr(nodes[i2].z);
     const length = Math.hypot(ax - bx, ay - by, az - bz);
     const segments = Math.max(1, Math.ceil(length / RENDER_EDGE_CAP));
+    const transferBlink = transferBlinkIntensity(source, target, now);
 
     for (let segment = 0; segment < segments; segment++) {
       const t0 = segment / segments;
@@ -2087,12 +2150,17 @@ function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas) {
       );
 
       for (const t of [t0, t1]) {
+        const red = interpolateChannel(edgeColors, i1 * 3, i2 * 3, t);
+        const green = interpolateChannel(edgeColors, i1 * 3 + 1, i2 * 3 + 1, t);
+        const blue = interpolateChannel(edgeColors, i1 * 3 + 2, i2 * 3 + 2, t);
+        const blinkMix = transferBlink * 0.72;
         colors.push(
-          interpolateChannel(edgeColors, i1 * 3, i2 * 3, t),
-          interpolateChannel(edgeColors, i1 * 3 + 1, i2 * 3 + 1, t),
-          interpolateChannel(edgeColors, i1 * 3 + 2, i2 * 3 + 2, t),
+          red * (1 - blinkMix) + TRANSFER_BLINK_COLOR[0] * blinkMix,
+          green * (1 - blinkMix) + TRANSFER_BLINK_COLOR[1] * blinkMix,
+          blue * (1 - blinkMix) + TRANSFER_BLINK_COLOR[2] * blinkMix,
         );
-        edgeAlphas.push(alphas[i1] * (1 - t) + alphas[i2] * t);
+        const baseAlpha = alphas[i1] * (1 - t) + alphas[i2] * t;
+        edgeAlphas.push(Math.min(1, baseAlpha + transferBlink * 0.65));
       }
     }
   });
@@ -2303,7 +2371,8 @@ function animate() {
   renderRafId = requestAnimationFrame(animate);
   controls.update();
   if (props.mutationMode) animateRootIndicator();
-  const shouldRender = renderDirty || props.mutationMode || !stopped.value;
+  const transferBlinkActive = updateTransferBlinkAnimation();
+  const shouldRender = renderDirty || transferBlinkActive || props.mutationMode || !stopped.value;
   if (!shouldRender) return;
   renderDirty = false;
   if (composer) {
