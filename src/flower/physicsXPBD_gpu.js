@@ -52,47 +52,6 @@ function normalize3(v, fallback = { x: 0, y: 1, z: 0 }) {
   return fallback;
 }
 
-function closestPointOnTriangle(p, a, b, c) {
-  const ab = sub(b, a);
-  const ac = sub(c, a);
-  const ap = sub(p, a);
-  const d1 = dot(ab, ap);
-  const d2 = dot(ac, ap);
-  if (d1 <= 0 && d2 <= 0) return a;
-  const bp = sub(p, b);
-  const d3 = dot(ab, bp);
-  const d4 = dot(ac, bp);
-  if (d3 >= 0 && d4 <= d3) return b;
-  const vc = d1 * d4 - d3 * d2;
-  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
-    const v = d1 / (d1 - d3);
-    return { x: a.x + ab.x * v, y: a.y + ab.y * v, z: a.z + ab.z * v };
-  }
-  const cp = sub(p, c);
-  const d5 = dot(ab, cp);
-  const d6 = dot(ac, cp);
-  if (d6 >= 0 && d5 <= d6) return c;
-  const vb = d5 * d2 - d1 * d6;
-  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
-    const w = d2 / (d2 - d6);
-    return { x: a.x + ac.x * w, y: a.y + ac.y * w, z: a.z + ac.z * w };
-  }
-  const va = d3 * d6 - d5 * d4;
-  if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
-    const edge = sub(c, b);
-    const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-    return { x: b.x + edge.x * w, y: b.y + edge.y * w, z: b.z + edge.z * w };
-  }
-  const denom = 1 / (va + vb + vc);
-  const v = vb * denom;
-  const w = vc * denom;
-  return {
-    x: a.x + ab.x * v + ac.x * w,
-    y: a.y + ab.y * v + ac.y * w,
-    z: a.z + ab.z * v + ac.z * w,
-  };
-}
-
 function clampVec3(v, maxLength) {
   const len = length3(v);
   if (len <= maxLength || len <= 1e-8) return v;
@@ -135,13 +94,7 @@ function segmentTriangleHit(p0, p1, a, b, c) {
 export class PhysicsXPBDGPU {
   constructor(device, options = {}) {
     this.device = device;
-    this.options = {
-      mode: 'live',
-      ...PHYSICS_CONFIG.xpbd,
-      gravityStrength: PHYSICS_CONFIG.xpbd.gpuGravityStrength ?? PHYSICS_CONFIG.xpbd.gravityStrength,
-      alphaDecay: PHYSICS_CONFIG.xpbd.gpuAlphaDecay ?? PHYSICS_CONFIG.xpbd.alphaDecay,
-      ...options,
-    };
+    this.options = { mode: 'live', ...PHYSICS_CONFIG.xpbd, ...options };
     this.nodes = [];
     this.links = [];
     this.triangles = [];
@@ -293,9 +246,9 @@ export class PhysicsXPBDGPU {
         }
         let mass = max(1.0, velocities[i].w);
         var velocity = velocities[i].xyz;
-        velocity.y -= (params.gravityBase + mass * params.gravityMassInfluence) * params.alpha;
+        velocity.y += (params.gravityY - positions[i].y) * (params.gravityBase + mass * params.gravityMassInfluence) * params.alpha;
         let radial = safeNormalize(positions[i].xyz - params.center.xyz, f32(i));
-        velocity += radial * params.linkDistance * params.gravityPositionBias * params.alpha * 0.08;
+        positions[i] = vec4f(positions[i].xyz + radial * params.linkDistance * params.gravityPositionBias * params.alpha, 0.0);
         let speed = length(velocity);
         if (speed > params.maxVelocity) {
           velocity *= params.maxVelocity / speed;
@@ -482,7 +435,6 @@ export class PhysicsXPBDGPU {
   }
 
   init(nodes = [], links = [], indices = []) {
-    const hadBuffers = Boolean(this.bindGroup);
     const nextNodes = nodes.map((node, index) => ({ ...node, index }));
     const nextNodeCount = nextNodes.length;
     const nextLinks = this.normalizeLinks(links, nextNodeCount);
@@ -496,10 +448,11 @@ export class PhysicsXPBDGPU {
     this.hinges = this.buildHinges();
 
     if (this.bindGroup && this.topologySignature === nextSignature) {
-      this.writeHandoffState();
+      this.writeDynamicState();
       if (this.options.gpuNearbyTriangleRepairEnabled === true) {
         this.refreshCollisionTopology();
       }
+      this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
       return;
     }
 
@@ -533,9 +486,7 @@ export class PhysicsXPBDGPU {
       usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
     });
     this.createBindGroup();
-    if (!hadBuffers) {
-      this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
-    }
+    this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
     this.tickCount = 0;
     this.readbackCount = 0;
   }
@@ -570,17 +521,6 @@ export class PhysicsXPBDGPU {
     const { positions, velocities, fixedPositions } = this.buildDynamicArrays();
     this.device.queue.writeBuffer(this.positionBuffer, 0, positions);
     this.device.queue.writeBuffer(this.nextPositionBuffer, 0, positions);
-    this.device.queue.writeBuffer(this.velocityBuffer, 0, velocities);
-    this.device.queue.writeBuffer(this.fixedPositionBuffer, 0, fixedPositions);
-  }
-
-  writeHandoffState() {
-    const { velocities, fixedPositions } = this.buildDynamicArrays();
-    for (let i = 0; i < this.nodeCount; i++) {
-      velocities[i * 4] = 0;
-      velocities[i * 4 + 1] = 0;
-      velocities[i * 4 + 2] = 0;
-    }
     this.device.queue.writeBuffer(this.velocityBuffer, 0, velocities);
     this.device.queue.writeBuffer(this.fixedPositionBuffer, 0, fixedPositions);
   }
@@ -856,13 +796,12 @@ export class PhysicsXPBDGPU {
     });
   }
 
-  setAlpha(alpha, mode = 'raise') {
-    const next = Math.max(0, Number(alpha) || 0);
-    this.alpha = mode === 'replace' ? next : Math.max(this.alpha, next);
+  setAlpha(alpha) {
+    this.alpha = Math.max(this.alpha, Number(alpha) || 0);
   }
 
   restart(alpha = this.options.resetAlpha) {
-    this.setAlpha(alpha, 'replace');
+    this.setAlpha(alpha);
   }
 
   writeParams() {
@@ -887,7 +826,7 @@ export class PhysicsXPBDGPU {
     f32[13] = PHYSICS_CONFIG.gravityMassInfluence * gravityScale;
     f32[14] = this.options.velocityDamping;
     f32[15] = this.options.maxVelocity;
-    f32[16] = finite(this.options.gpuGravityPositionBias, this.options.gravityPositionBias);
+    f32[16] = this.options.gravityPositionBias * gravityScale;
     f32[17] = Math.max(0, finite(this.options.gpuCollisionThickness, Math.min(2.5, this.options.collisionThickness ?? 2.5)));
     f32[18] = Math.max(0, finite(this.options.gpuCollisionStrength, 0.35));
     const center = this.currentCenter();
@@ -1006,18 +945,6 @@ export class PhysicsXPBDGPU {
 
   shouldRunReadbackRepair() {
     if (this.options.gpuIntersectionRepairEnabled !== true) return false;
-    const vertexEnabled = this.options.gpuReadbackVertexSeparationEnabled === true;
-    const vertexMaxNodes = Math.max(0, Math.round(this.options.gpuReadbackVertexSeparationMaxNodes ?? 0));
-    const vertexInterval = Math.max(1, Math.round(this.options.gpuReadbackVertexSeparationInterval ?? 1));
-    if (vertexEnabled && this.nodeCount <= vertexMaxNodes && (this.readbackCount || 0) % vertexInterval === 0) {
-      return true;
-    }
-    const surfaceEnabled = this.options.gpuReadbackSurfaceSeparationEnabled === true;
-    const surfaceMaxNodes = Math.max(0, Math.round(this.options.gpuReadbackSurfaceSeparationMaxNodes ?? 0));
-    const surfaceInterval = Math.max(1, Math.round(this.options.gpuReadbackSurfaceSeparationInterval ?? 1));
-    if (surfaceEnabled && this.triangles.length && this.nodeCount <= surfaceMaxNodes && (this.readbackCount || 0) % surfaceInterval === 0) {
-      return true;
-    }
     if (!this.links.length || !this.triangles.length) return false;
     const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackRepairMaxNodes ?? 1200));
     if (this.nodeCount > maxNodes) return false;
@@ -1026,7 +953,9 @@ export class PhysicsXPBDGPU {
   }
 
   repairReadbackIntersections(pos, vel) {
-    if (!this.nodeCount) return 0;
+    if (!this.links.length || !this.triangles.length) return 0;
+    const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackRepairMaxNodes ?? 2500));
+    if (this.nodeCount > maxNodes) return 0;
 
     const thickness = Math.max(0.5, finite(this.options.gpuCollisionThickness, Math.min(2.5, this.options.collisionThickness ?? 2.5)));
     const push = Math.max(0.05, finite(this.options.gpuReadbackRepairDistance, thickness * 1.6));
@@ -1036,20 +965,6 @@ export class PhysicsXPBDGPU {
     const maxStep = Math.max(0.1, Math.min(PHYSICS_CONFIG.linkDistance * 0.9, push));
     let totalHits = 0;
     let totalDisplacement = 0;
-
-    const vertexStats = this.repairReadbackVertexSeparation(pos, vel);
-    totalHits += vertexStats.hits;
-    totalDisplacement += vertexStats.displacement;
-    const surfaceStats = this.repairReadbackSurfaceSeparation(pos, vel);
-    totalHits += surfaceStats.hits;
-    totalDisplacement += surfaceStats.displacement;
-
-    const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackRepairMaxNodes ?? 2500));
-    const edgeInterval = Math.max(1, Math.round(this.options.gpuReadbackRepairInterval ?? 1));
-    if (!this.links.length || !this.triangles.length || this.nodeCount > maxNodes || (this.readbackCount || 0) % edgeInterval !== 0) {
-      this.lastReadbackRepairDisplacement = totalDisplacement;
-      return totalHits;
-    }
 
     const addCorrection = (corrections, weights, index, normal, scale) => {
       if (pos[index * 4 + 3] > 0.5) return;
@@ -1183,234 +1098,6 @@ export class PhysicsXPBDGPU {
 
     this.lastReadbackRepairDisplacement = totalDisplacement;
     return totalHits;
-  }
-
-  repairReadbackVertexSeparation(pos, vel) {
-    if (this.options.gpuReadbackVertexSeparationEnabled !== true) return { hits: 0, displacement: 0 };
-    const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackVertexSeparationMaxNodes ?? 0));
-    if (this.nodeCount > maxNodes) return { hits: 0, displacement: 0 };
-    const minDistance = Math.max(0, finite(this.options.gpuReadbackVertexSeparationDistance, PHYSICS_CONFIG.vertexSeparationDistance));
-    if (minDistance <= 0) return { hits: 0, displacement: 0 };
-
-    const iterations = Math.max(1, Math.round(this.options.gpuReadbackVertexSeparationIterations ?? 1));
-    const cellSize = Math.max(minDistance, PHYSICS_CONFIG.linkDistance * 0.5);
-    const linkKeys = new Set(this.links.map((link) => edgeKey(link.source, link.target)));
-    let totalHits = 0;
-    let totalDisplacement = 0;
-
-    for (let iteration = 0; iteration < iterations; iteration++) {
-      const grid = new Map();
-      const keyFor = (index) => {
-        const x = pos[index * 4];
-        const y = pos[index * 4 + 1];
-        const z = pos[index * 4 + 2];
-        return `${Math.floor(x / cellSize)},${Math.floor(y / cellSize)},${Math.floor(z / cellSize)}`;
-      };
-      for (let i = 0; i < this.nodeCount; i++) {
-        const key = keyFor(i);
-        const bucket = grid.get(key) || [];
-        bucket.push(i);
-        grid.set(key, bucket);
-      }
-
-      const corrections = new Float32Array(Math.max(1, this.nodeCount) * 3);
-      const weights = new Float32Array(Math.max(1, this.nodeCount));
-      let iterationHits = 0;
-
-      for (let i = 0; i < this.nodeCount; i++) {
-        const ix = pos[i * 4];
-        const iy = pos[i * 4 + 1];
-        const iz = pos[i * 4 + 2];
-        const cx = Math.floor(ix / cellSize);
-        const cy = Math.floor(iy / cellSize);
-        const cz = Math.floor(iz / cellSize);
-        for (let dx = -1; dx <= 1; dx++) {
-          for (let dy = -1; dy <= 1; dy++) {
-            for (let dz = -1; dz <= 1; dz++) {
-              for (const j of grid.get(`${cx + dx},${cy + dy},${cz + dz}`) || []) {
-                if (j <= i || linkKeys.has(edgeKey(i, j))) continue;
-                const jx = pos[j * 4];
-                const jy = pos[j * 4 + 1];
-                const jz = pos[j * 4 + 2];
-                let vx = jx - ix;
-                let vy = jy - iy;
-                let vz = jz - iz;
-                let dist = Math.hypot(vx, vy, vz);
-                if (dist >= minDistance) continue;
-                if (dist <= 1e-6) {
-                  const seed = (i + 1) * 12.9898 + (j + 1) * 78.233;
-                  vx = Math.sin(seed);
-                  vy = Math.sin(seed * 1.37 + 2.11);
-                  vz = Math.sin(seed * 1.91 + 4.17);
-                  dist = Math.hypot(vx, vy, vz) || 1;
-                }
-                const nx = vx / dist;
-                const ny = vy / dist;
-                const nz = vz / dist;
-                const correction = Math.min(PHYSICS_CONFIG.linkDistance * 0.12, (minDistance - dist) * 0.3);
-                const fixedI = pos[i * 4 + 3] > 0.5;
-                const fixedJ = pos[j * 4 + 3] > 0.5;
-                if (fixedI && fixedJ) continue;
-                const moveI = fixedI ? 0 : (fixedJ ? 1 : 0.5);
-                const moveJ = fixedJ ? 0 : (fixedI ? 1 : 0.5);
-                if (moveI > 0) {
-                  corrections[i * 3] -= nx * correction * moveI;
-                  corrections[i * 3 + 1] -= ny * correction * moveI;
-                  corrections[i * 3 + 2] -= nz * correction * moveI;
-                  weights[i] += 1;
-                }
-                if (moveJ > 0) {
-                  corrections[j * 3] += nx * correction * moveJ;
-                  corrections[j * 3 + 1] += ny * correction * moveJ;
-                  corrections[j * 3 + 2] += nz * correction * moveJ;
-                  weights[j] += 1;
-                }
-                iterationHits++;
-              }
-            }
-          }
-        }
-      }
-
-      if (iterationHits === 0) break;
-      for (let i = 0; i < this.nodeCount; i++) {
-        if (!weights[i] || pos[i * 4 + 3] > 0.5) continue;
-        const correction = clampVec3({
-          x: corrections[i * 3] / weights[i],
-          y: corrections[i * 3 + 1] / weights[i],
-          z: corrections[i * 3 + 2] / weights[i],
-        }, PHYSICS_CONFIG.linkDistance * 0.12);
-        pos[i * 4] += correction.x;
-        pos[i * 4 + 1] += correction.y;
-        pos[i * 4 + 2] += correction.z;
-        vel[i * 4] = 0;
-        vel[i * 4 + 1] = 0;
-        vel[i * 4 + 2] = 0;
-        totalDisplacement += length3(correction);
-      }
-      totalHits += iterationHits;
-    }
-
-    if (totalHits > 0) {
-      totalDisplacement += this.projectReadbackEdges(pos, vel);
-    }
-    return { hits: totalHits, displacement: totalDisplacement };
-  }
-
-  repairReadbackSurfaceSeparation(pos, vel) {
-    if (this.options.gpuReadbackSurfaceSeparationEnabled !== true) return { hits: 0, displacement: 0 };
-    if (!this.triangles.length) return { hits: 0, displacement: 0 };
-    const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackSurfaceSeparationMaxNodes ?? 0));
-    if (this.nodeCount > maxNodes) return { hits: 0, displacement: 0 };
-    const interval = Math.max(1, Math.round(this.options.gpuReadbackSurfaceSeparationInterval ?? 1));
-    if ((this.readbackCount || 0) % interval !== 0) return { hits: 0, displacement: 0 };
-
-    const minDistance = Math.max(0, finite(this.options.gpuReadbackSurfaceSeparationDistance, 0));
-    if (minDistance <= 0) return { hits: 0, displacement: 0 };
-    const maxCandidates = Math.max(1, Math.round(this.options.gpuReadbackSurfaceSeparationCandidatesPerVertex ?? 24));
-    const cellSize = Math.max(PHYSICS_CONFIG.linkDistance, minDistance * 2);
-    const linkNeighbors = Array.from({ length: this.nodeCount }, () => new Set());
-    for (const link of this.links) {
-      linkNeighbors[link.source]?.add(link.target);
-      linkNeighbors[link.target]?.add(link.source);
-    }
-
-    const triangleGrid = new Map();
-    const addCell = (key, tri) => {
-      const bucket = triangleGrid.get(key) || [];
-      bucket.push(tri);
-      triangleGrid.set(key, bucket);
-    };
-    for (const tri of this.triangles) {
-      const points = tri.map((index) => pointFromFlat(pos, index));
-      const minX = Math.min(...points.map((p) => p.x)) - minDistance;
-      const minY = Math.min(...points.map((p) => p.y)) - minDistance;
-      const minZ = Math.min(...points.map((p) => p.z)) - minDistance;
-      const maxX = Math.max(...points.map((p) => p.x)) + minDistance;
-      const maxY = Math.max(...points.map((p) => p.y)) + minDistance;
-      const maxZ = Math.max(...points.map((p) => p.z)) + minDistance;
-      for (let gx = Math.floor(minX / cellSize); gx <= Math.floor(maxX / cellSize); gx++) {
-        for (let gy = Math.floor(minY / cellSize); gy <= Math.floor(maxY / cellSize); gy++) {
-          for (let gz = Math.floor(minZ / cellSize); gz <= Math.floor(maxZ / cellSize); gz++) {
-            addCell(`${gx},${gy},${gz}`, tri);
-          }
-        }
-      }
-    }
-
-    const corrections = new Float32Array(Math.max(1, this.nodeCount) * 3);
-    const weights = new Float32Array(Math.max(1, this.nodeCount));
-    const center = flatCenter(pos, this.nodeCount);
-    let hits = 0;
-    let displacement = 0;
-
-    for (let i = 0; i < this.nodeCount; i++) {
-      if (pos[i * 4 + 3] > 0.5) continue;
-      const p = pointFromFlat(pos, i);
-      const cx = Math.floor(p.x / cellSize);
-      const cy = Math.floor(p.y / cellSize);
-      const cz = Math.floor(p.z / cellSize);
-      const candidates = [];
-      const seen = new Set();
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dz = -1; dz <= 1; dz++) {
-            for (const tri of triangleGrid.get(`${cx + dx},${cy + dy},${cz + dz}`) || []) {
-              if (tri.includes(i)) continue;
-              if (tri.some((index) => linkNeighbors[i]?.has(index))) continue;
-              const key = tri.join('-');
-              if (seen.has(key)) continue;
-              seen.add(key);
-              candidates.push(tri);
-              if (candidates.length >= maxCandidates) break;
-            }
-            if (candidates.length >= maxCandidates) break;
-          }
-          if (candidates.length >= maxCandidates) break;
-        }
-        if (candidates.length >= maxCandidates) break;
-      }
-
-      for (const tri of candidates) {
-        const a = pointFromFlat(pos, tri[0]);
-        const b = pointFromFlat(pos, tri[1]);
-        const c = pointFromFlat(pos, tri[2]);
-        const closest = closestPointOnTriangle(p, a, b, c);
-        const delta = sub(p, closest);
-        const dist = length3(delta);
-        if (dist >= minDistance) continue;
-        let normal = dist > 1e-6
-          ? { x: delta.x / dist, y: delta.y / dist, z: delta.z / dist }
-          : normalize3(sub(p, center), normalize3(cross(sub(b, a), sub(c, a))));
-        const triCenter = { x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3, z: (a.z + b.z + c.z) / 3 };
-        if (dot(sub(p, triCenter), normal) < 0) normal = { x: -normal.x, y: -normal.y, z: -normal.z };
-        const scale = Math.min(PHYSICS_CONFIG.linkDistance * 0.1, (minDistance - dist) * 0.35);
-        corrections[i * 3] += normal.x * scale;
-        corrections[i * 3 + 1] += normal.y * scale;
-        corrections[i * 3 + 2] += normal.z * scale;
-        weights[i] += 1;
-        hits++;
-      }
-    }
-
-    if (hits === 0) return { hits: 0, displacement: 0 };
-    for (let i = 0; i < this.nodeCount; i++) {
-      if (!weights[i] || pos[i * 4 + 3] > 0.5) continue;
-      const correction = clampVec3({
-        x: corrections[i * 3] / weights[i],
-        y: corrections[i * 3 + 1] / weights[i],
-        z: corrections[i * 3 + 2] / weights[i],
-      }, PHYSICS_CONFIG.linkDistance * 0.1);
-      pos[i * 4] += correction.x;
-      pos[i * 4 + 1] += correction.y;
-      pos[i * 4 + 2] += correction.z;
-      vel[i * 4] = 0;
-      vel[i * 4 + 1] = 0;
-      vel[i * 4 + 2] = 0;
-      displacement += length3(correction);
-    }
-    displacement += this.projectReadbackEdges(pos, vel);
-    return { hits, displacement };
   }
 
   projectReadbackEdges(pos, vel) {

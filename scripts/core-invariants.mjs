@@ -856,8 +856,6 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'gpuReadbackRepairIterations',
     'gpuReadbackRepairInterval',
     'repairReadbackIntersections',
-    'repairReadbackVertexSeparation',
-    'repairReadbackSurfaceSeparation',
     'shouldRunReadbackRepair',
     'projectReadbackEdges',
     'dispatchConstraint',
@@ -873,37 +871,6 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
       && gpuXpbdSource.includes('mass * params.gravityMassInfluence')
       && gpuXpbdSource.includes('velocities[i].w'),
     'GPU XPBD should keep gravity mass influence tied to per-node mass',
-  );
-  assert.ok(PHYSICS_CONFIG.xpbd.gpuGravityStrength > 0, 'GPU XPBD should apply bounded mass-weighted gravity by default');
-  assert.ok(
-    PHYSICS_CONFIG.xpbd.gpuAlphaDecay < PHYSICS_CONFIG.xpbd.alphaDecay,
-    'GPU XPBD should cool more slowly than the CPU settle path',
-  );
-  assert.equal(PHYSICS_CONFIG.xpbd.gpuReadbackVertexSeparationEnabled, false, 'GPU XPBD should not run continuous readback vertex pushes by default');
-  assert.equal(PHYSICS_CONFIG.xpbd.gpuReadbackSurfaceSeparationEnabled, false, 'GPU XPBD should not run continuous readback surface pushes by default');
-  assert.ok(
-    PHYSICS_CONFIG.xpbd.gpuGravityPositionBias > PHYSICS_CONFIG.xpbd.gravityPositionBias,
-    'GPU XPBD should use smooth GPU-side radial unwrap pressure instead of readback proximity pushes',
-  );
-  assert.match(
-    gpuXpbdSource,
-    /velocity \+= radial \* params\.linkDistance \* params\.gravityPositionBias \* params\.alpha/,
-    'GPU XPBD radial unwrap pressure should be a velocity nudge, not a direct position rewrite',
-  );
-  assert.doesNotMatch(
-    gpuXpbdSource,
-    /positions\[i\] = vec4f\(positions\[i\]\.xyz \+ radial \* params\.linkDistance \* params\.gravityPositionBias/,
-    'GPU XPBD must not pulse by adding radial unwrap pressure directly to positions every step',
-  );
-  assert.match(
-    gpuXpbdSource,
-    /setAlpha\(alpha, mode = 'raise'\)/,
-    'GPU XPBD should support replacing alpha for live topology updates',
-  );
-  assert.match(
-    readFileSync(new URL('../src/flower/xpbdGpuWorker.js', import.meta.url), 'utf8'),
-    /setAlpha\(data\.alpha \?\? PHYSICS_CONFIG\.xpbd\.growthAlpha, 'replace'\)/,
-    'GPU XPBD worker growth updates should cap alpha to growthAlpha instead of preserving initialAlpha pulses',
   );
 }
 

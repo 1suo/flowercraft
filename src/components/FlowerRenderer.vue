@@ -1069,7 +1069,7 @@ function applyXPBDGPUMainSync(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
   const payload = buildXPBDGPUPayload(alpha);
   xpbdLoopGeneration++;
   physicsXPBDGPU.init(payload.nodes, payload.links, payload.indices);
-  physicsXPBDGPU.setAlpha(alpha, 'replace');
+  physicsXPBDGPU.setAlpha(alpha);
   stopped.value = false;
   runXPBDGPUMainLoop();
 }
