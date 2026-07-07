@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Replaced live nearby-triangle repair with damped readback separation
+    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Forward-fixed the regression from enabling continuous live nearby-triangle repair by disabling that pass again, removing its smoke expectation, and restoring the earlier useful pieces: damped GPU XPBD alpha kicks, zeroed same-topology handoff velocity, and softened readback non-linked vertex separation. Kept fixed-axis target-Y and radial position kicks disabled.
+    Status: WAITING
+
     [2026-07-07] Enabled bounded live GPU nearby-triangle repair
     Files changed: src/flower/physicsConfig.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
