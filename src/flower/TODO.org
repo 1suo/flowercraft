@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Extended GPU XPBD piercing repair coverage
+    Files changed: src/flower/physicsConfig.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Follow-up after reverting jitter regressions. Kept the restored live GPU XPBD force/alpha/handoff behavior unchanged and only raised the bounded readback edge-triangle repair ceiling/candidate budget so medium branched shells continue checking piercings instead of disabling repair above 1200 nodes.
+    Status: WAITING
+
     [2026-07-07] Reverted GPU XPBD jitter regressions
     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
