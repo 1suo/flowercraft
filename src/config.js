@@ -5,7 +5,7 @@ export const config = {
   },
   genotype: {
     defaults: {
-      geneCount: 96,
+      geneCount: 256,
       geneLength: 64,
     },
     geneLength: {
