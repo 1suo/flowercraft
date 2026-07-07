@@ -4,10 +4,10 @@
 This directory contains the live background-evolution monitor. It is separate from the lab lineage controls: selecting a candidate here only changes the read-only preview in this tab.
 
 ## Core Files
-- `EvolutionTab.vue`: Polls `/evolution/status.json` and `/evolution/best.json`, shows run progress, provides local Run/Pause/Stop controls through `/evolution/control`, displays a compact champion/evaluating strip, evaluator goals, ranked candidates with flat-2D surface metrics (`largestFlatSurfaceFaces`, flat total, largest-flat-component boundary/interior ratio, and the stronger quality-gated fitness context), and renders the selected genotype with `FlowerRenderer`.
+- `EvolutionTab.vue`: Polls `/evolution/status.json` and `/evolution/best.json`, shows run progress, provides local Run/Pause/Stop controls through `/evolution/control`, displays a compact champion/evaluating strip, evaluator goals, ranked candidates with staged lobed-body fitness plus flat-2D surface diagnostics, and renders the selected genotype with `FlowerRenderer`.
 
 ## Data Flow
-1. `scripts/evaluate-topology.mjs` writes static JSON into `public/evolution/` while a run is active. Runs are infinite by default, so rank/best files are checkpoints rather than final output.
+1. `scripts/evaluate-topology.mjs` writes static JSON into `public/evolution/` while a run is active. Runs are infinite by default, so rank/best files are checkpoints rather than final output. Candidate payloads include staged viability/body/pattern/chemistry fitness, broad-lobe and anti-branch body-plan metrics, growth-front chemistry metrics, and legacy flat-surface diagnostics for interpretation.
 2. `vite.config.js` exposes a dev-only `/evolution/control` middleware. `run` starts or resumes `scripts/evaluate-topology.mjs`; `pause` and `stop` write `public/evolution/control.json` for the evaluator to obey cooperatively. The middleware and evaluator share `.tmp/evolution.pid`, so Run does not spawn a second local evaluator when another writer is alive.
 3. `EvolutionTab.vue` polls status, best, and control state with `cache: no-store` and a timestamp query so updates appear during local development or static hosting that serves changed public files.
 4. The selected candidate's `genotypeHex` is decoded with `Genotype.fromHexString()`.

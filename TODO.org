@@ -1,5 +1,15 @@
 * FlowerCraft Project TODO
 
+** Evolution Selection Criteria [WAITING]
+   Replaced the deleted inner-boundary-only evolution objective with staged topology and chemistry criteria for broad lobed closed meshes.
+
+*** Agent Notes
+     [2026-07-07] Implemented lobed-body topology and chemistry selection
+     Files changed: scripts/evaluate-topology.mjs
+     Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md, src/components/evolution/NEOLIT.md, TODO.org
+     Notes: Added evaluator-only broad-lobe, thin-branch, amoeba, curvature, growth-front, role-separation, context-uptake, reaction/transport, ecology, and robustness-proxy metrics. Final selection now uses staged viability/body/pattern/chemistry fitness while retaining the old flat inner/boundary ratio as legacy diagnostics.
+     Status: WAITING
+
 ** Flower Renderer Visual Grounding [WAITING]
    Add flower-colored ambient glow and a restrained digital root marker so the rendered plant has visual ambience and a pot-like base.
 

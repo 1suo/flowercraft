@@ -5,6 +5,7 @@ import { config } from '../src/config.js';
 import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
 import { Flower } from '../src/flower/flower.js';
 import { Gene, Genotype } from '../src/flower/genotype.js';
+import { structuralKeyOf } from '../src/flower/determinism.js';
 
 const DEFAULT_OPTIONS = {
   seed: 20260530,
@@ -560,6 +561,274 @@ function contextMetrics(contextSource, flower) {
     sourceSizeSpread: round(sizeSpread),
     internalChemicalDiversity: round(internalDiversity),
     internalChemicalCount: internalChemicalIds.size,
+  };
+}
+
+function installGrowthInstrumentation(flower, telemetry) {
+  if (!flower || !telemetry) return;
+  for (const cell of flower.cells || []) {
+    if (!cell || cell.__evolutionInstrumented) continue;
+    cell.__evolutionInstrumented = true;
+    cell.modifyGraph = (data) => {
+      if (data?.type !== 'applyProceduralRule') return cell.graphWriter(data);
+
+      telemetry.graphRequests++;
+      const cost = cell.getTopologyActionCost(data.args?.action);
+      const potential = cell.getGrowthPotential();
+      telemetry.growthPotentialTotal += potential;
+      telemetry.growthCostTotal += cost;
+      if (potential < cost) {
+        telemetry.gatedRequests++;
+        return { added: [], removed: [], gated: true, growthPotential: potential, growthCost: cost };
+      }
+
+      const result = cell.graphWriter(data);
+      if (result?.constrained) telemetry.constrainedRequests++;
+      else if ((result?.added?.length || 0) > 0 || (result?.removed?.length || 0) > 0 || result?.changed) telemetry.acceptedRequests++;
+      else telemetry.noopRequests++;
+      telemetry.addedVertices += result?.added?.length || 0;
+      telemetry.removedVertices += result?.removed?.length || 0;
+      return result;
+    };
+  }
+}
+
+function bodyPlanMetrics(graph, finalSnapshot, snapshots) {
+  const vertices = graph.getAllVertices();
+  const distances = finalSnapshot.distances || rootDistances(graph);
+  const adjacency = buildAdjacency(graph);
+  const faceIncidence = new Map(vertices.map((vertex) => [vertex, 0]));
+  for (const edge of graph.edges) {
+    const face = edgeArray(edge);
+    if (face.length !== 3) continue;
+    for (const vertex of face) faceIncidence.set(vertex, (faceIncidence.get(vertex) || 0) + 1);
+  }
+
+  const maxDistance = Math.max(0, ...[...distances.values()].filter((distance) => distance >= 0));
+  let terminalCount = 0;
+  let farTerminalCount = 0;
+  let broadLobeCount = 0;
+  let thinTipCount = 0;
+  let skeletonLength = 0;
+  let neckQualityTotal = 0;
+  const faceIncidences = [];
+
+  for (const vertex of vertices) {
+    const distance = distances.get(vertex);
+    if (!Number.isFinite(distance) || distance < 0) continue;
+    const neighbors = [...(adjacency.get(vertex) || [])];
+    const outward = neighbors.filter((neighbor) => distances.get(neighbor) === distance + 1);
+    const inward = neighbors.filter((neighbor) => distances.get(neighbor) === distance - 1);
+    const sameShell = neighbors.filter((neighbor) => distances.get(neighbor) === distance);
+    const incidence = faceIncidence.get(vertex) || 0;
+    faceIncidences.push(incidence);
+
+    const terminal = outward.length === 0 && distance >= Math.max(3, maxDistance * 0.45);
+    if (terminal) terminalCount++;
+    if (terminal && distance >= maxDistance * 0.68) farTerminalCount++;
+    if (terminal && incidence >= 5 && sameShell.length >= 2) {
+      broadLobeCount++;
+      const neck = inward.length
+        ? mean(inward.map((neighbor) => clamp01((faceIncidence.get(neighbor) || 0) / 7)))
+        : clamp01(incidence / 7);
+      neckQualityTotal += neck;
+    }
+    if (terminal && incidence <= 3) thinTipCount++;
+    if (outward.length === 1 && incidence <= 4) skeletonLength++;
+  }
+
+  const faceCount = finalSnapshot.architecture.faceCount || 0;
+  const lobeCountScore = bandScore(broadLobeCount, 4, 9);
+  const broadLobeShare = broadLobeCount / Math.max(1, terminalCount);
+  const neckQuality = broadLobeCount ? neckQualityTotal / broadLobeCount : 0;
+  const thinBranchPenalty = clamp01((thinTipCount + skeletonLength * 0.18) / Math.max(1, vertices.length * 0.18));
+  const surfaceSkeletonRatio = saturationScore(faceCount / Math.max(1, skeletonLength), 7);
+  const curvatureSpread = saturationScore(stdev(faceIncidences), 2.2);
+  const extremeIncidenceShare = faceIncidences.filter((value) => value <= 2 || value >= 11).length / Math.max(1, faceIncidences.length);
+  const curvatureCleanScore = clamp01(bandScore(curvatureSpread, 0.28, 0.92) * (1 - extremeIncidenceShare));
+  const amoebaPenalty = clamp01(
+    (1 - lobeCountScore) * 0.46
+    + (1 - curvatureSpread) * 0.24
+    + finalSnapshot.architecture.largestSurfaceRatio * 0.18
+    + (1 - finalSnapshot.architecture.chunks.chunkDiversityScore) * 0.12,
+  );
+  const radialBalance = clamp01(
+    bandScore(finalSnapshot.shellEntropy, 0.42, 0.92) * 0.45
+    + bandScore(finalSnapshot.shellCount, 4, 16) * 0.28
+    + bandScore(finalSnapshot.architecture.branching.rootFanout || 1, 1, 4) * 0.27,
+  );
+  const flatCounts = snapshots.map((snapshot) => snapshot.architecture.largestFlatSurfaceFaces || 0);
+  const growthDrops = flatCounts.reduce((sum, value, index) => {
+    if (index === 0) return sum;
+    return sum + Math.max(0, flatCounts[index - 1] - value);
+  }, 0);
+  const growthRange = Math.max(1, Math.max(...flatCounts) - Math.min(...flatCounts));
+  const growthFrontCoherence = clamp01(
+    (1 - growthDrops / Math.max(1, Math.max(...flatCounts))) * 0.46
+    + saturationScore(growthRange, 80) * 0.32
+    + clamp01((flatCounts[flatCounts.length - 1] || 0) / Math.max(1, Math.max(...flatCounts))) * 0.22,
+  );
+  const bodyPlanScore = clamp01(
+    lobeCountScore * 0.24
+    + broadLobeShare * 0.15
+    + neckQuality * 0.14
+    + surfaceSkeletonRatio * 0.16
+    + curvatureCleanScore * 0.12
+    + radialBalance * 0.10
+    + growthFrontCoherence * 0.09,
+  ) * clamp01(1 - thinBranchPenalty * 0.72) * clamp01(1 - amoebaPenalty * 0.50);
+
+  return {
+    bodyPlanScore: round(bodyPlanScore),
+    broadLobeCount,
+    terminalCount,
+    farTerminalCount,
+    thinTipCount,
+    skeletonLength,
+    lobeCountScore: round(lobeCountScore),
+    broadLobeShare: round(broadLobeShare),
+    neckQuality: round(neckQuality),
+    thinBranchPenalty: round(thinBranchPenalty),
+    surfaceSkeletonRatio: round(surfaceSkeletonRatio),
+    curvatureSpread: round(curvatureSpread),
+    extremeIncidenceShare: round(extremeIncidenceShare),
+    curvatureCleanScore: round(curvatureCleanScore),
+    amoebaPenalty: round(amoebaPenalty),
+    radialBalance: round(radialBalance),
+    growthFrontCoherence: round(growthFrontCoherence),
+  };
+}
+
+function descriptorRoleMetrics(flower, finalSnapshot) {
+  const core = [];
+  const front = [];
+  const tips = [];
+  const maxDistance = finalSnapshot.maxDistance || 0;
+  for (const cell of flower.cells) {
+    const topology = vertexTopology(flower.graph, finalSnapshot.distances, cell.id);
+    const vector = descriptorVector(cell);
+    if (topology.distance <= Math.max(2, maxDistance * 0.24)) core.push(vector);
+    if (topology.open > topology.closed || topology.distance >= maxDistance * 0.72) front.push(vector);
+    if (topology.distance >= maxDistance * 0.82) tips.push(vector);
+  }
+
+  const coreCenter = centroid(core);
+  const frontCenter = centroid(front);
+  const tipCenter = centroid(tips);
+  const coreStability = clamp01((coreCenter[0] * 0.20) + (coreCenter[1] * 0.28) + (coreCenter[3] * 0.22) + (coreCenter[6] * 0.30));
+  const frontActivity = clamp01((frontCenter[2] * 0.24) + (frontCenter[4] * 0.26) + (frontCenter[5] * 0.24) + (frontCenter[3] * 0.26));
+  const tipSignal = clamp01((tipCenter[4] * 0.42) + (tipCenter[5] * 0.28) + (tipCenter[2] * 0.18) + (tipCenter[3] * 0.12));
+  const roleContrast = clamp01(vectorDistance(coreCenter, frontCenter) / 0.42);
+  const roleSeparationScore = clamp01(
+    coreStability * 0.26
+    + frontActivity * 0.30
+    + tipSignal * 0.18
+    + roleContrast * 0.26,
+  );
+
+  return {
+    roleSeparationScore: round(roleSeparationScore),
+    coreStability: round(coreStability),
+    frontActivity: round(frontActivity),
+    tipSignal: round(tipSignal),
+    roleContrast: round(roleContrast),
+    coreCells: core.length,
+    frontCells: front.length,
+    tipCells: tips.length,
+  };
+}
+
+function chemicalDevelopmentMetrics(contextSource, flower, finalSnapshot, telemetry) {
+  const sourceKeys = new Set((Array.isArray(contextSource) ? contextSource : [])
+    .map((item) => contextItemKey(item))
+    .filter(Boolean));
+  const chemicalCounts = new Map();
+  let totalMass = 0;
+  let sourceMass = 0;
+  let reactionPotential = 0;
+  let stableMass = 0;
+  let frontMass = 0;
+  let coreMass = 0;
+  const maxDistance = finalSnapshot.maxDistance || 0;
+
+  for (const cell of flower.cells) {
+    const topology = vertexTopology(flower.graph, finalSnapshot.distances, cell.id);
+    const isFront = topology.open > topology.closed || topology.distance >= maxDistance * 0.72;
+    const isCore = topology.distance <= Math.max(2, maxDistance * 0.24);
+    for (const [id, item] of cell.chemicalContext.entries()) {
+      const amount = Math.max(0, Number(item?.amount) || 0);
+      if (amount <= 0.01 || !item?.chemical) continue;
+      totalMass += amount;
+      inc(chemicalCounts, structuralKeyOf(item.chemical), amount);
+      if (sourceKeys.has(contextItemKey({ chemical: item.chemical }))) sourceMass += amount;
+      const descriptor = item.chemical.getDescriptor();
+      const reactivity = Number((descriptor >> 40n) & 0xffn) / 255;
+      const stability = Number((descriptor >> 56n) & 0xffn) / 255;
+      reactionPotential += amount * reactivity;
+      stableMass += amount * stability;
+      if (isFront) frontMass += amount;
+      if (isCore) coreMass += amount;
+    }
+  }
+
+  const transferMass = (flower.transferEvents || []).reduce((sum, event) => sum + Math.max(0, Number(event.amount) || 0), 0);
+  const accepted = telemetry.acceptedRequests || 0;
+  const requests = telemetry.graphRequests || 0;
+  const growthAcceptanceGate = requests ? clamp01(accepted / requests / 0.34) : 0;
+  const contextUsefulnessScore = clamp01((sourceMass / Math.max(1, totalMass)) / 0.42);
+  const reactionProductivityBand = bandScore(reactionPotential / Math.max(1, totalMass), 0.18, 0.62);
+  const transportCoherenceScore = clamp01(
+    saturationScore(transferMass, Math.max(1, flower.cells.length * 0.16)) * 0.45
+    + clamp01(frontMass / Math.max(1, totalMass) / 0.52) * 0.35
+    + clamp01(coreMass / Math.max(1, totalMass) / 0.42) * 0.20,
+  );
+  const metabolicEfficiency = clamp01(saturationScore((finalSnapshot.architecture.faceCount || 0) / Math.max(1, totalMass), 0.11));
+  const chemicalEntropy = entropy(chemicalCounts);
+  const dominantMass = Math.max(0, ...chemicalCounts.values());
+  const dominantShare = dominantMass / Math.max(1, totalMass);
+  const internalEcologyScore = clamp01(
+    bandScore(chemicalEntropy, 0.28, 0.86) * 0.44
+    + bandScore(dominantShare, 0.18, 0.62) * 0.26
+    + bandScore(stableMass / Math.max(1, totalMass), 0.28, 0.84) * 0.30,
+  );
+  const robustnessProxy = clamp01(
+    bandScore(sourceKeys.size, 6, 18) * 0.34
+    + contextUsefulnessScore * 0.28
+    + internalEcologyScore * 0.24
+    + clamp01(1 - (telemetry.constrainedRequests / Math.max(1, requests))) * 0.14,
+  );
+  const chemistryScore = clamp01(
+    growthAcceptanceGate * 0.20
+    + contextUsefulnessScore * 0.15
+    + reactionProductivityBand * 0.15
+    + transportCoherenceScore * 0.15
+    + metabolicEfficiency * 0.10
+    + internalEcologyScore * 0.15
+    + robustnessProxy * 0.10,
+  );
+
+  return {
+    chemistryScore: round(chemistryScore),
+    growthAcceptanceGate: round(growthAcceptanceGate),
+    graphRequests: requests,
+    acceptedRequests: accepted,
+    gatedRequests: telemetry.gatedRequests,
+    constrainedRequests: telemetry.constrainedRequests,
+    noopRequests: telemetry.noopRequests,
+    avgGrowthPotential: round(telemetry.growthPotentialTotal / Math.max(1, requests)),
+    avgGrowthCost: round(telemetry.growthCostTotal / Math.max(1, requests)),
+    contextUsefulnessScore: round(contextUsefulnessScore),
+    sourceMass: round(sourceMass),
+    totalInternalMass: round(totalMass),
+    reactionProductivityBand: round(reactionProductivityBand),
+    transportCoherenceScore: round(transportCoherenceScore),
+    transferMass: round(transferMass),
+    metabolicEfficiency: round(metabolicEfficiency),
+    internalEcologyScore: round(internalEcologyScore),
+    chemicalEntropy: round(chemicalEntropy),
+    dominantShare: round(dominantShare),
+    stableMassRatio: round(stableMass / Math.max(1, totalMass)),
+    robustnessProxy: round(robustnessProxy),
   };
 }
 
@@ -1462,10 +1731,23 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
   });
   const snapshots = [];
   let capped = false;
+  const growthTelemetry = {
+    graphRequests: 0,
+    gatedRequests: 0,
+    acceptedRequests: 0,
+    constrainedRequests: 0,
+    noopRequests: 0,
+    addedVertices: 0,
+    removedVertices: 0,
+    growthPotentialTotal: 0,
+    growthCostTotal: 0,
+  };
+  installGrowthInstrumentation(flower, growthTelemetry);
 
   for (let step = 1; step <= options.steps; step++) {
     await obeyEvolutionControl(options, runState);
     await flower.grow();
+    installGrowthInstrumentation(flower, growthTelemetry);
     if (step % options.snapshotEvery === 0 || step === options.steps) {
       snapshots.push(collectTopologySnapshot(flower));
     }
@@ -1486,8 +1768,10 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
   const color = colorRichnessMetrics(flower);
   const context = contextMetrics(evaluationContextSource, flower);
   const beautyCriteria = beautyCriteriaMetrics(finalSnapshot, snapshots, tissue, vertexCount, attachment, color, context);
+  const bodyPlan = bodyPlanMetrics(flower.graph, finalSnapshot, snapshots);
+  const descriptorRoles = descriptorRoleMetrics(flower, finalSnapshot);
+  const chemicalDevelopment = chemicalDevelopmentMetrics(evaluationContextSource, flower, finalSnapshot, growthTelemetry);
   const bigBranchPenalty = topology.parts.bigBranchPenalty || 0;
-  const positiveScore = tissue2d.tissue2dScore;
   const sizeGate = clamp01((1 - vertexCount.smallVertexPenalty) ** 1.15);
   const branchGate = clamp01(1 - bigBranchPenalty * 0.45);
   const earlyBranchGate = clamp01(0.45 + topology.parts.earlyBranchGate * 0.55);
@@ -1501,9 +1785,52 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
     (tissue2d.flatInteriorEdges || 0) / Math.max(1, tissue2d.flatOpenEdges || 0),
     4,
   );
-  const qualityGate = innerBoundaryRatio;
+  const interiorBoundaryScore = saturationScore(innerBoundaryRatio, 18);
+  const boundaryBand = bandScore(tissue2d.largestFlatBoundaryRatio || 0, 0.018, 0.28);
+  const viabilityStage = clamp01(
+    connectedness.rootReachRatio * 0.18
+    + finalSnapshot.architecture.connectedSurfaceGate * 0.24
+    + sizeGate * 0.18
+    + debrisGate * 0.16
+    + overboundGate * 0.14
+    + capGate * 0.10,
+  );
+  const bodyStage = clamp01(
+    bodyPlan.bodyPlanScore * 0.38
+    + branchGate * 0.17
+    + earlyBranchGate * 0.15
+    + boundaryBand * 0.12
+    + tissue2d.sheetQualityScore * 0.10
+    + tissue2d.densityScore * 0.08,
+  );
+  const patternStage = clamp01(
+    bodyPlan.radialBalance * 0.24
+    + bodyPlan.growthFrontCoherence * 0.22
+    + bodyPlan.curvatureCleanScore * 0.18
+    + finalSnapshot.architecture.chunks.chunkDiversityScore * 0.16
+    + descriptorRoles.roleSeparationScore * 0.12
+    + color.colorRichness * 0.08,
+  );
+  const chemistryStage = clamp01(
+    chemicalDevelopment.chemistryScore * 0.58
+    + descriptorRoles.roleSeparationScore * 0.22
+    + context.contextScore * 0.12
+    + chemicalDevelopment.robustnessProxy * 0.08,
+  );
+  const stagedFitness = Math.max(0, Math.log1p(tissue2d.largestFlatSurfaceFaces || 0) * 4)
+    * (0.25 + interiorBoundaryScore * 0.75)
+    * viabilityStage
+    * (0.20 + bodyStage * 0.80)
+    * (0.35 + patternStage * 0.65)
+    * (0.45 + chemistryStage * 0.55);
+  const qualityGate = round(
+    viabilityStage * 0.34
+    + bodyStage * 0.28
+    + patternStage * 0.18
+    + chemistryStage * 0.20,
+  );
   const degeneracyPenalty = 0;
-  const score = Math.max(0, innerBoundaryRatio);
+  const score = stagedFitness;
 
   return {
     id,
@@ -1534,6 +1861,18 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
     attachmentScore: attachment.topologyAttachment,
     colorRichnessScore: color.colorRichness,
     contextScore: context.contextScore,
+    bodyPlanScore: bodyPlan.bodyPlanScore,
+    chemistryScore: chemicalDevelopment.chemistryScore,
+    roleSeparationScore: descriptorRoles.roleSeparationScore,
+    stagedFitness: {
+      viabilityStage: round(viabilityStage),
+      bodyStage: round(bodyStage),
+      patternStage: round(patternStage),
+      chemistryStage: round(chemistryStage),
+      interiorBoundaryScore: round(interiorBoundaryScore),
+      boundaryBand: round(boundaryBand),
+      legacyInnerBoundaryRatio: innerBoundaryRatio,
+    },
     capped,
     age: flower.age,
     cells: flower.cells.length,
@@ -1563,6 +1902,14 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
     vertexCount,
     color,
     context,
+    bodyPlan,
+    chemicalDevelopment,
+    descriptorRoles,
+    growthTelemetry: {
+      ...growthTelemetry,
+      avgGrowthPotential: round(growthTelemetry.growthPotentialTotal / Math.max(1, growthTelemetry.graphRequests)),
+      avgGrowthCost: round(growthTelemetry.growthCostTotal / Math.max(1, growthTelemetry.graphRequests)),
+    },
     cellAttachment: attachment,
     trajectory: snapshots.map((snapshot) => ({
       age: snapshot.age,
@@ -1763,6 +2110,10 @@ function toExample(entry, index, options) {
     attachmentScore: entry.attachmentScore,
     colorRichnessScore: entry.colorRichnessScore,
     contextScore: entry.contextScore,
+    bodyPlanScore: entry.bodyPlanScore,
+    chemistryScore: entry.chemistryScore,
+    roleSeparationScore: entry.roleSeparationScore,
+    stagedFitness: entry.stagedFitness,
     mutation: entry.mutation,
     cells: entry.cells,
     age: entry.age,
@@ -1780,6 +2131,11 @@ function toExample(entry, index, options) {
       vertexCount: entry.vertexCount,
       color: entry.color,
       context: entry.context,
+      bodyPlan: entry.bodyPlan,
+      chemicalDevelopment: entry.chemicalDevelopment,
+      descriptorRoles: entry.descriptorRoles,
+      growthTelemetry: entry.growthTelemetry,
+      stagedFitness: entry.stagedFitness,
       cellAttachment: entry.cellAttachment,
       trajectory: entry.trajectory,
     },
@@ -1818,6 +2174,10 @@ function compactCandidate(entry, rank = null) {
     attachmentScore: entry.attachmentScore,
     colorRichnessScore: entry.colorRichnessScore,
     contextScore: entry.contextScore,
+    bodyPlanScore: entry.bodyPlanScore,
+    chemistryScore: entry.chemistryScore,
+    roleSeparationScore: entry.roleSeparationScore,
+    stagedFitness: entry.stagedFitness,
     cells: entry.cells,
     age: entry.age,
     seeds: entry.seeds,
@@ -1832,6 +2192,10 @@ function compactCandidate(entry, rank = null) {
     vertexCount: entry.vertexCount,
     color: entry.color,
     context: entry.context,
+    bodyPlan: entry.bodyPlan,
+    chemicalDevelopment: entry.chemicalDevelopment,
+    descriptorRoles: entry.descriptorRoles,
+    growthTelemetry: entry.growthTelemetry,
     cellAttachment: entry.cellAttachment,
   };
 }
@@ -1839,10 +2203,22 @@ function compactCandidate(entry, rank = null) {
 function goalSummary() {
   return [
     {
-      id: 'innerBoundaryRatio',
-      label: 'Inner/boundary ratio',
+      id: 'stagedFitness',
+      label: 'Staged lobed-body fitness',
       weight: 1,
-      metrics: ['flatInteriorEdges', 'flatOpenEdges', 'flatOpenToInteriorRatio', 'qualityGate'],
+      metrics: ['viabilityStage', 'bodyStage', 'patternStage', 'chemistryStage', 'qualityGate'],
+    },
+    {
+      id: 'bodyPlan',
+      label: 'Broad lobes, low branches',
+      weight: 1,
+      metrics: ['bodyPlanScore', 'broadLobeCount', 'thinBranchPenalty', 'amoebaPenalty'],
+    },
+    {
+      id: 'chemicalDevelopment',
+      label: 'Growth-front chemistry',
+      weight: 1,
+      metrics: ['chemistryScore', 'roleSeparationScore', 'growthAcceptanceGate', 'contextUsefulnessScore'],
     },
   ];
 }
@@ -1918,7 +2294,7 @@ function buildEvaluationResult(options, allEvaluated, run) {
   const winners = selectUniqueWinners(allEvaluated, options);
   return {
     generatedAt: new Date().toISOString(),
-    evaluatorVersion: 7,
+    evaluatorVersion: 8,
     genotypeDefaults: {
       geneCount: config.genotype.defaults.geneCount,
       geneLength: config.genotype.defaults.geneLength,
@@ -1955,6 +2331,10 @@ function buildEvaluationResult(options, allEvaluated, run) {
       attachmentScore: entry.attachmentScore,
       colorRichnessScore: entry.colorRichnessScore,
       contextScore: entry.contextScore,
+      bodyPlanScore: entry.bodyPlanScore,
+      chemistryScore: entry.chemistryScore,
+      roleSeparationScore: entry.roleSeparationScore,
+      stagedFitness: entry.stagedFitness,
       cells: entry.cells,
       age: entry.age,
       topology: entry.topology,
@@ -1965,6 +2345,10 @@ function buildEvaluationResult(options, allEvaluated, run) {
       vertexCount: entry.vertexCount,
       color: entry.color,
       context: entry.context,
+      bodyPlan: entry.bodyPlan,
+      chemicalDevelopment: entry.chemicalDevelopment,
+      descriptorRoles: entry.descriptorRoles,
+      growthTelemetry: entry.growthTelemetry,
       cellAttachment: entry.cellAttachment,
     })),
   };
