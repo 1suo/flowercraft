@@ -824,6 +824,20 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
+  const evaluatorSource = readFileSync(new URL('./evaluate-topology.mjs', import.meta.url), 'utf8');
+  for (const token of [
+    'fromCurrentWinner',
+    'winnerIn',
+    'loadCurrentWinnerCandidate',
+    'Genotype.fromHexString',
+    'contextSource: winner.contextSource',
+    'role: \'winner\'',
+  ]) {
+    assert.ok(evaluatorSource.includes(token), `topology evaluator current-winner resume should include ${token}`);
+  }
+}
+
+{
   const gpuPhysicsSource = readFileSync(new URL('../src/flower/physicsGPU_octree.js', import.meta.url), 'utf8');
   assert.match(
     gpuPhysicsSource,

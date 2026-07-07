@@ -32,6 +32,8 @@ const DEFAULT_OPTIONS = {
   bestOut: 'public/evolution/best.json',
   controlIn: 'public/evolution/control.json',
   lockOut: '.tmp/evolution.pid',
+  fromCurrentWinner: false,
+  winnerIn: 'src/data/exampleGenotypes.json',
 };
 
 const DESCRIPTOR_COUNT = 8;
@@ -54,6 +56,8 @@ const OPTION_ALIASES = {
   'best-out': 'bestOut',
   'control-in': 'controlIn',
   'lock-out': 'lockOut',
+  'from-current-winner': 'fromCurrentWinner',
+  'winner-in': 'winnerIn',
 };
 
 class EvolutionStopSignal extends Error {
@@ -70,7 +74,9 @@ function parseArgs(argv) {
     const [rawKey, rawValue = 'true'] = arg.slice(2).split('=');
     const key = OPTION_ALIASES[rawKey] || rawKey;
     if (!(key in options)) continue;
-    if (typeof options[key] === 'number') {
+    if (typeof options[key] === 'boolean') {
+      options[key] = !['0', 'false', 'no', 'off'].includes(String(rawValue).toLowerCase());
+    } else if (typeof options[key] === 'number') {
       if (['infinite', 'infinity', 'forever'].includes(String(rawValue).toLowerCase())) {
         options[key] = Infinity;
         continue;
@@ -1933,6 +1939,58 @@ function generateInitialPopulation(size) {
   return Array.from({ length: size }, () => new Genotype());
 }
 
+function candidateFromSavedWinner(entry, sourcePath) {
+  if (!entry?.genotypeHex) return null;
+  return {
+    genotype: Genotype.fromHexString(entry.genotypeHex),
+    contextSource: cloneContextSource(entry.contextSource),
+    sourcePath,
+    sourceId: entry.id || entry.name || 'saved-winner',
+    sourceScore: Number.isFinite(entry.score) ? entry.score : null,
+  };
+}
+
+function loadCurrentWinnerCandidate(path) {
+  if (!path || !existsSync(path)) return null;
+  const parsed = JSON.parse(readFileSync(path, 'utf8'));
+  const candidates = [];
+  if (Array.isArray(parsed?.examples)) candidates.push(...parsed.examples);
+  if (Array.isArray(parsed?.candidates)) candidates.push(...parsed.candidates);
+  if (parsed?.champion) candidates.push(parsed.champion);
+  if (parsed?.current) candidates.push(parsed.current);
+  candidates.sort((a, b) => (Number(b?.score) || 0) - (Number(a?.score) || 0));
+  for (const candidate of candidates) {
+    const restored = candidateFromSavedWinner(candidate, path);
+    if (restored) return restored;
+  }
+  return null;
+}
+
+function generateInitialCandidates(options, size) {
+  const candidates = generateInitialPopulation(size).map((genotype) => ({
+    genotype,
+    contextSource: null,
+    role: 'initial',
+  }));
+  if (options.fromCurrentWinner !== true) return candidates;
+
+  const winner = loadCurrentWinnerCandidate(options.winnerIn);
+  if (!winner) {
+    console.warn(`from-current-winner requested, but no saved winner was found in ${options.winnerIn}`);
+    return candidates;
+  }
+
+  candidates[0] = {
+    genotype: winner.genotype,
+    contextSource: winner.contextSource,
+    role: 'winner',
+    sourcePath: winner.sourcePath,
+    sourceId: winner.sourceId,
+    sourceScore: winner.sourceScore,
+  };
+  return candidates;
+}
+
 function normalizeMutationOptions(options) {
   const normalizeRange = (minValue, maxValue) => {
     const low = clamp01(Math.min(minValue, maxValue));
@@ -2115,6 +2173,9 @@ function toExample(entry, index, options) {
     roleSeparationScore: entry.roleSeparationScore,
     stagedFitness: entry.stagedFitness,
     mutation: entry.mutation,
+    sourcePath: entry.sourcePath,
+    sourceId: entry.sourceId,
+    sourceScore: entry.sourceScore,
     cells: entry.cells,
     age: entry.age,
     seeds: entry.seeds,
@@ -2149,6 +2210,9 @@ function compactCandidate(entry, rank = null) {
     generation: entry.generation,
     role: entry.role,
     mutation: entry.mutation,
+    sourcePath: entry.sourcePath,
+    sourceId: entry.sourceId,
+    sourceScore: entry.sourceScore,
     index: entry.index,
     score: entry.score,
     topologyScore: entry.topologyScore,
@@ -2306,6 +2370,9 @@ function buildEvaluationResult(options, allEvaluated, run) {
       generation: entry.generation,
       role: entry.role,
       mutation: entry.mutation,
+      sourcePath: entry.sourcePath,
+      sourceId: entry.sourceId,
+      sourceScore: entry.sourceScore,
       index: entry.index,
       score: entry.score,
       topologyScore: entry.topologyScore,
@@ -2370,7 +2437,7 @@ async function runEvaluation(options) {
     const winnersRequested = Math.max(1, Math.round(options.winners));
     options = { ...options, population: initialPopulation, rounds, winners: winnersRequested };
 
-    const population = generateInitialPopulation(initialPopulation);
+    const population = generateInitialCandidates(options, initialPopulation);
     const allEvaluated = [];
     const childCount = Math.max(1, Math.round(options.children));
     const runState = {
@@ -2413,6 +2480,8 @@ async function runEvaluation(options) {
       contextMinCount: Math.max(1, Math.round(options.contextMinCount)),
       contextMaxCount: Math.max(1, Math.round(options.contextMaxCount)),
       candidateArchiveLimit: Math.max(32, Math.round(options.candidateArchiveLimit || 4096)),
+      fromCurrentWinner: options.fromCurrentWinner === true,
+      winnerIn: options.fromCurrentWinner === true ? options.winnerIn : null,
     });
     writeEvolutionStatus(options, runState);
 
@@ -2420,9 +2489,19 @@ async function runEvaluation(options) {
     const initialEvaluated = [];
     for (let index = 0; index < population.length; index++) {
       await obeyEvolutionControl(options, runState);
-      const contextSource = generateContextSource(options);
-      const entry = await evaluateGenotype(population[index], options, `initial:${index}`, contextSource, runState);
-      initialEvaluated.push({ ...entry, generation: 0, round: 0, index, role: 'initial' });
+      const candidate = population[index];
+      const contextSource = candidate.contextSource?.length ? candidate.contextSource : generateContextSource(options);
+      const entry = await evaluateGenotype(candidate.genotype, options, `initial:${index}`, contextSource, runState);
+      initialEvaluated.push({
+        ...entry,
+        generation: 0,
+        round: 0,
+        index,
+        role: candidate.role || 'initial',
+        sourcePath: candidate.sourcePath,
+        sourceId: candidate.sourceId,
+        sourceScore: candidate.sourceScore,
+      });
       runState.evaluatedTotal += 1;
       runState.evaluating = initialEvaluated[initialEvaluated.length - 1];
       runState.current = [...initialEvaluated].sort((a, b) => b.score - a.score)[0];
