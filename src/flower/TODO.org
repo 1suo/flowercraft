@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-08] Damped GPU root spin and strengthened outside placement fallback
+    Files changed: src/components/FlowerRenderer.vue, src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Follow-up for remaining inside-out branch pieces, root spin, and residual pulse. GPU XPBD now uses the configured angular damping around the fixed root, applies mild mass-weighted mobility in edge/area/hinge projection from the per-cell mass lane, and softens shell pressure cadence/strength. New-node continuity placement now falls back to preserved neighbor incident normals when the new face itself cannot provide an outside normal.
+    Status: WAITING
+
     [2026-07-07] Added outside-normal growth placement and bounded GPU shell pressure
     Files changed: src/components/FlowerRenderer.vue, src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
