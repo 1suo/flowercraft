@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Tuned GPU XPBD overlap repair and restored weighted gravity
+    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Follow-up after visual overlap/jitter regression. Reduced the hard readback vertex-only separation cadence and strength, added a bounded vertex-triangle proximity repair on readback so near/coplanar shell overlaps get a surface correction even without edge piercings, kept all repair paths spatial-grid bounded, restored a small mass-weighted GPU XPBD gravity term without reintroducing the old target-Y attractor, slowed GPU alpha decay, and lowered render smoothing to reduce visible jiggle.
+    Status: WAITING
+
     [2026-07-07] Investigated and adjusted GPU XPBD overlap relaxation
     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
