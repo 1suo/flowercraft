@@ -184,7 +184,8 @@
             const flatOnly = message.positions === undefined && message.velocities === undefined;
             const afterEdgeError = avgEdgeError(positionsFlat, fixture.links);
             const afterMovableY = movableAverageY(positionsFlat, fixture.movable);
-            const displacement = Math.max(0, beforeEdgeError - afterEdgeError) + Math.max(0, afterMovableY - beforeMovableY);
+            const yDrift = afterMovableY - beforeMovableY;
+            const displacement = Math.max(0, beforeEdgeError - afterEdgeError) + Math.abs(yDrift);
             clearTimeout(timeout);
             done = true;
             worker.postMessage({ type: 'dispose' });
@@ -192,7 +193,7 @@
             if (!finite) reject(new Error('non-finite flat payload'));
             else if (!flatOnly) reject(new Error('worker returned object arrays instead of flat buffers'));
             else if (!(afterEdgeError < beforeEdgeError * 0.85)) reject(new Error(`edge error did not improve: before=${beforeEdgeError.toFixed(3)} after=${afterEdgeError.toFixed(3)}`));
-            else if (!(afterMovableY > beforeMovableY + 0.2)) reject(new Error(`upward tropism missing: beforeY=${beforeMovableY.toFixed(3)} afterY=${afterMovableY.toFixed(3)}`));
+            else if (!(Math.abs(yDrift) < 8)) reject(new Error(`GPU XPBD introduced excessive world-Y drift: beforeY=${beforeMovableY.toFixed(3)} afterY=${afterMovableY.toFixed(3)}`));
             else if (!(displacement > 0)) reject(new Error('no applied displacement'));
             else resolve({ positionsFlat, beforeEdgeError, afterEdgeError, beforeMovableY, afterMovableY, tickCount: message.tickCount, updateSent });
           };

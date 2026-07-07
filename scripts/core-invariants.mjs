@@ -828,6 +828,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'gpuReadbackRepairIterations',
     'gpuReadbackRepairInterval',
     'repairReadbackIntersections',
+    'repairReadbackVertexSeparation',
     'shouldRunReadbackRepair',
     'projectReadbackEdges',
     'dispatchConstraint',
@@ -843,6 +844,12 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
       && gpuXpbdSource.includes('mass * params.gravityMassInfluence')
       && gpuXpbdSource.includes('velocities[i].w'),
     'GPU XPBD should keep gravity mass influence tied to per-node mass',
+  );
+  assert.equal(PHYSICS_CONFIG.xpbd.gpuGravityStrength, 0, 'GPU XPBD should not apply a world-Y velocity bias by default');
+  assert.equal(
+    PHYSICS_CONFIG.xpbd.gpuReadbackVertexSeparationEnabled,
+    true,
+    'GPU XPBD readback repair should include non-linked vertex separation',
   );
 }
 

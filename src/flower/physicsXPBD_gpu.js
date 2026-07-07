@@ -94,7 +94,12 @@ function segmentTriangleHit(p0, p1, a, b, c) {
 export class PhysicsXPBDGPU {
   constructor(device, options = {}) {
     this.device = device;
-    this.options = { mode: 'live', ...PHYSICS_CONFIG.xpbd, ...options };
+    this.options = {
+      mode: 'live',
+      ...PHYSICS_CONFIG.xpbd,
+      gravityStrength: PHYSICS_CONFIG.xpbd.gpuGravityStrength ?? PHYSICS_CONFIG.xpbd.gravityStrength,
+      ...options,
+    };
     this.nodes = [];
     this.links = [];
     this.triangles = [];
@@ -826,7 +831,7 @@ export class PhysicsXPBDGPU {
     f32[13] = PHYSICS_CONFIG.gravityMassInfluence * gravityScale;
     f32[14] = this.options.velocityDamping;
     f32[15] = this.options.maxVelocity;
-    f32[16] = this.options.gravityPositionBias * gravityScale;
+    f32[16] = this.options.gravityPositionBias;
     f32[17] = Math.max(0, finite(this.options.gpuCollisionThickness, Math.min(2.5, this.options.collisionThickness ?? 2.5)));
     f32[18] = Math.max(0, finite(this.options.gpuCollisionStrength, 0.35));
     const center = this.currentCenter();
@@ -945,6 +950,12 @@ export class PhysicsXPBDGPU {
 
   shouldRunReadbackRepair() {
     if (this.options.gpuIntersectionRepairEnabled !== true) return false;
+    const vertexEnabled = this.options.gpuReadbackVertexSeparationEnabled === true;
+    const vertexMaxNodes = Math.max(0, Math.round(this.options.gpuReadbackVertexSeparationMaxNodes ?? 0));
+    const vertexInterval = Math.max(1, Math.round(this.options.gpuReadbackVertexSeparationInterval ?? 1));
+    if (vertexEnabled && this.nodeCount <= vertexMaxNodes && (this.readbackCount || 0) % vertexInterval === 0) {
+      return true;
+    }
     if (!this.links.length || !this.triangles.length) return false;
     const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackRepairMaxNodes ?? 1200));
     if (this.nodeCount > maxNodes) return false;
@@ -953,9 +964,7 @@ export class PhysicsXPBDGPU {
   }
 
   repairReadbackIntersections(pos, vel) {
-    if (!this.links.length || !this.triangles.length) return 0;
-    const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackRepairMaxNodes ?? 2500));
-    if (this.nodeCount > maxNodes) return 0;
+    if (!this.nodeCount) return 0;
 
     const thickness = Math.max(0.5, finite(this.options.gpuCollisionThickness, Math.min(2.5, this.options.collisionThickness ?? 2.5)));
     const push = Math.max(0.05, finite(this.options.gpuReadbackRepairDistance, thickness * 1.6));
@@ -965,6 +974,17 @@ export class PhysicsXPBDGPU {
     const maxStep = Math.max(0.1, Math.min(PHYSICS_CONFIG.linkDistance * 0.9, push));
     let totalHits = 0;
     let totalDisplacement = 0;
+
+    const vertexStats = this.repairReadbackVertexSeparation(pos, vel);
+    totalHits += vertexStats.hits;
+    totalDisplacement += vertexStats.displacement;
+
+    const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackRepairMaxNodes ?? 2500));
+    const edgeInterval = Math.max(1, Math.round(this.options.gpuReadbackRepairInterval ?? 1));
+    if (!this.links.length || !this.triangles.length || this.nodeCount > maxNodes || (this.readbackCount || 0) % edgeInterval !== 0) {
+      this.lastReadbackRepairDisplacement = totalDisplacement;
+      return totalHits;
+    }
 
     const addCorrection = (corrections, weights, index, normal, scale) => {
       if (pos[index * 4 + 3] > 0.5) return;
@@ -1098,6 +1118,118 @@ export class PhysicsXPBDGPU {
 
     this.lastReadbackRepairDisplacement = totalDisplacement;
     return totalHits;
+  }
+
+  repairReadbackVertexSeparation(pos, vel) {
+    if (this.options.gpuReadbackVertexSeparationEnabled !== true) return { hits: 0, displacement: 0 };
+    const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackVertexSeparationMaxNodes ?? 0));
+    if (this.nodeCount > maxNodes) return { hits: 0, displacement: 0 };
+    const minDistance = Math.max(0, finite(this.options.gpuReadbackVertexSeparationDistance, PHYSICS_CONFIG.vertexSeparationDistance));
+    if (minDistance <= 0) return { hits: 0, displacement: 0 };
+
+    const iterations = Math.max(1, Math.round(this.options.gpuReadbackVertexSeparationIterations ?? 1));
+    const cellSize = Math.max(minDistance, PHYSICS_CONFIG.linkDistance * 0.5);
+    const linkKeys = new Set(this.links.map((link) => edgeKey(link.source, link.target)));
+    let totalHits = 0;
+    let totalDisplacement = 0;
+
+    for (let iteration = 0; iteration < iterations; iteration++) {
+      const grid = new Map();
+      const keyFor = (index) => {
+        const x = pos[index * 4];
+        const y = pos[index * 4 + 1];
+        const z = pos[index * 4 + 2];
+        return `${Math.floor(x / cellSize)},${Math.floor(y / cellSize)},${Math.floor(z / cellSize)}`;
+      };
+      for (let i = 0; i < this.nodeCount; i++) {
+        const key = keyFor(i);
+        const bucket = grid.get(key) || [];
+        bucket.push(i);
+        grid.set(key, bucket);
+      }
+
+      const corrections = new Float32Array(Math.max(1, this.nodeCount) * 3);
+      const weights = new Float32Array(Math.max(1, this.nodeCount));
+      let iterationHits = 0;
+
+      for (let i = 0; i < this.nodeCount; i++) {
+        const ix = pos[i * 4];
+        const iy = pos[i * 4 + 1];
+        const iz = pos[i * 4 + 2];
+        const cx = Math.floor(ix / cellSize);
+        const cy = Math.floor(iy / cellSize);
+        const cz = Math.floor(iz / cellSize);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dz = -1; dz <= 1; dz++) {
+              for (const j of grid.get(`${cx + dx},${cy + dy},${cz + dz}`) || []) {
+                if (j <= i || linkKeys.has(edgeKey(i, j))) continue;
+                const jx = pos[j * 4];
+                const jy = pos[j * 4 + 1];
+                const jz = pos[j * 4 + 2];
+                let vx = jx - ix;
+                let vy = jy - iy;
+                let vz = jz - iz;
+                let dist = Math.hypot(vx, vy, vz);
+                if (dist >= minDistance) continue;
+                if (dist <= 1e-6) {
+                  const seed = (i + 1) * 12.9898 + (j + 1) * 78.233;
+                  vx = Math.sin(seed);
+                  vy = Math.sin(seed * 1.37 + 2.11);
+                  vz = Math.sin(seed * 1.91 + 4.17);
+                  dist = Math.hypot(vx, vy, vz) || 1;
+                }
+                const nx = vx / dist;
+                const ny = vy / dist;
+                const nz = vz / dist;
+                const correction = Math.min(PHYSICS_CONFIG.linkDistance * 0.35, (minDistance - dist) * 0.5);
+                const fixedI = pos[i * 4 + 3] > 0.5;
+                const fixedJ = pos[j * 4 + 3] > 0.5;
+                if (fixedI && fixedJ) continue;
+                const moveI = fixedI ? 0 : (fixedJ ? 1 : 0.5);
+                const moveJ = fixedJ ? 0 : (fixedI ? 1 : 0.5);
+                if (moveI > 0) {
+                  corrections[i * 3] -= nx * correction * moveI;
+                  corrections[i * 3 + 1] -= ny * correction * moveI;
+                  corrections[i * 3 + 2] -= nz * correction * moveI;
+                  weights[i] += 1;
+                }
+                if (moveJ > 0) {
+                  corrections[j * 3] += nx * correction * moveJ;
+                  corrections[j * 3 + 1] += ny * correction * moveJ;
+                  corrections[j * 3 + 2] += nz * correction * moveJ;
+                  weights[j] += 1;
+                }
+                iterationHits++;
+              }
+            }
+          }
+        }
+      }
+
+      if (iterationHits === 0) break;
+      for (let i = 0; i < this.nodeCount; i++) {
+        if (!weights[i] || pos[i * 4 + 3] > 0.5) continue;
+        const correction = clampVec3({
+          x: corrections[i * 3] / weights[i],
+          y: corrections[i * 3 + 1] / weights[i],
+          z: corrections[i * 3 + 2] / weights[i],
+        }, PHYSICS_CONFIG.linkDistance * 0.35);
+        pos[i * 4] += correction.x;
+        pos[i * 4 + 1] += correction.y;
+        pos[i * 4 + 2] += correction.z;
+        vel[i * 4] = 0;
+        vel[i * 4 + 1] = 0;
+        vel[i * 4 + 2] = 0;
+        totalDisplacement += length3(correction);
+      }
+      totalHits += iterationHits;
+    }
+
+    if (totalHits > 0) {
+      totalDisplacement += this.projectReadbackEdges(pos, vel);
+    }
+    return { hits: totalHits, displacement: totalDisplacement };
   }
 
   projectReadbackEdges(pos, vel) {
