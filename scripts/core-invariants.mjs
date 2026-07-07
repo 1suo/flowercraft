@@ -1082,45 +1082,62 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 
 {
   const genotype = new Genotype([
-    new Gene(4, 'GTTT'),
-    new Gene(8, 'GCTGTTGA'),
-    new Gene(2, 'GG'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
   ]);
-  const flower = new Flower(genotype, {
-    contextMode: 'manual',
-    contextSource: makeContextSource('expression-telemetry-context', 100),
-  });
+  const topologyBytes = [0, 0, 0, 0, 0, 0, 0, 0];
+  const cell = new Cell(11, genotype, { x: 0, y: 0, z: 0 }, {}, () => {}, 0, 0, () => topologyBytes);
+  cell.chemicalContext = new Map();
+  cell.descriptor = descriptorFromBytes([1, 0, 0, 0, 0, 0, 0, 0]);
 
-  await flower.grow();
-  const firstProgress = flower.getExpressionProgress();
-  assert.equal(flower.cells[0].activeGeneIndex, 0, 'metabolic expression should not advance developmental gene index');
-  assertAlmostEqual(firstProgress, 100 / 3, 'regulatory expression should count unique executed genes, not probe opcodes');
-  assert.equal(flower.cells[0].lastExpressionGeneIndex, 1, 'local opcode gate should select the eligible gene');
-
-  await flower.grow();
-  const secondProgress = flower.getExpressionProgress();
-  assertAlmostEqual(secondProgress, 100 / 3, 'repeated regulatory expression should not imply full-genome coverage');
-  assert.equal(flower.cells[0].activeGeneIndex, 0, 'regulatory expression should not advance developmental gene index');
+  const selected = cell.selectExpressionGeneIndex();
+  assert.equal(selected, 1, 'descriptor bytes should directly address the expressed gene');
+  cell.tick();
+  assert.equal(cell.lastExpressionGeneIndex, 1, 'cell tick should execute the context-addressed gene');
+  assert.equal(cell.lastExecution.opcodes, 1, 'expression should run the selected full gene once, not probe gene prefixes');
+  assert.equal(cell.expressionCursor, 1, 'expression cursor should record the selected gene index');
 }
 
 {
   const genotype = new Genotype([
-    new Gene(6, 'GTTTGA'),
-    new Gene(6, 'GTTTGG'),
-    new Gene(6, 'GTTTGA'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
+    new Gene(2, 'GT'),
   ]);
-  const flower = new Flower(genotype, {
-    contextMode: 'manual',
-    contextSource: makeContextSource('expression-coverage-context', 100),
-  });
+  const topologyBytes = [0, 0, 0, 0, 0, 0, 0, 0];
+  const cell = new Cell(12, genotype, { x: 0, y: 0, z: 0 }, {}, () => {}, 0, 0, () => topologyBytes);
+  cell.chemicalContext = new Map();
+  cell.descriptor = descriptorFromBytes([1, 0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(cell.selectExpressionGeneIndex(), 1, 'baseline descriptor address should select gene 1');
 
-  await flower.grow();
-  assert.equal(flower.getExpressionProgress(), 0, 'no gene should express when no local opcode gate is eligible');
-  assert.equal(flower.cells[0].lastExpressionGeneIndex, null, 'ineligible regulatory state should leave the cell dormant');
-  await flower.grow();
-  assert.equal(flower.getExpressionProgress(), 0, 'regulatory expression should not fall back to cyclic scan');
-  await flower.grow();
-  assert.equal(flower.getExpressionProgress(), 0, 'full genotype coverage should not happen without eligible gates');
+  topologyBytes[0] = 1;
+  assert.equal(cell.selectExpressionGeneIndex(), 10, 'topology bytes should directly move the expression address');
+
+  const daughter = cell.divide(13);
+  daughter.chemicalContext = new Map();
+  daughter.descriptor = descriptorFromBytes([1, 0, 0, 0, 0, 0, 0, 0]);
+  assert.notEqual(
+    daughter.selectExpressionGeneIndex(),
+    cell.selectExpressionGeneIndex(),
+    'division phase and generation should diverge parent/daughter expression addresses',
+  );
 }
 
 {

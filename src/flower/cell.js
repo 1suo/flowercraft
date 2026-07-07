@@ -6,7 +6,6 @@ const MAX_CHEMICALS_BASE = 8; // Visual saturation reference.
 const CHEMICAL_CAPACITY = 16;
 const TRANSFER_CHEMICAL_LIMIT = 4;
 const CONTEXT_BYTE_COUNT = 16;
-const REGULATORY_PROBE_OPCODES = 8;
 
 function clampByte(value) {
   if (!Number.isFinite(value)) return 0;
@@ -371,33 +370,31 @@ export class Cell {
     return this.graphWriter(data);
   }
 
-  selectRegulatedGeneIndex() {
+  getExpressionAddress() {
+    const descriptorAddress = Array.from({ length: 8 }, (_, index) =>
+      this.getDescriptorByte(index) * (index + 1)
+    ).reduce((sum, value) => sum + value, 0);
+    const topologyAddress = Array.from({ length: 8 }, (_, index) =>
+      this.getTopologyByte(index) * (index + 9)
+    ).reduce((sum, value) => sum + value, 0);
+    const developmentalAddress = Math.abs(Math.floor(this.activeGeneIndex)) * 17
+      + Math.max(0, this.generation) * 31;
+
+    return descriptorAddress + topologyAddress + developmentalAddress;
+  }
+
+  selectExpressionGeneIndex() {
     const genes = this.genotype?.genes || [];
     if (genes.length === 0) return null;
 
-    const probes = genes.map((gene, index) => ({
-      index,
-      ...this.vm.probeRegulation(gene, { maxOpcodes: REGULATORY_PROBE_OPCODES }),
-    }));
-    const eligible = probes
-      .filter((probe) => probe.eligible)
-      .sort((a, b) => a.index - b.index);
-
-    if (eligible.length > 0) {
-      const phase = Math.abs(Math.floor(this.activeGeneIndex)) % genes.length;
-      const selected = eligible.find((probe) => probe.index >= phase) || eligible[0];
-      this.lastRegulation = {
-        eligibleCount: eligible.length,
-        probe: selected,
-      };
-      return selected.index;
-    }
-
+    const address = this.getExpressionAddress();
+    const geneIndex = Math.abs(Math.floor(address)) % genes.length;
     this.lastRegulation = {
-      eligibleCount: 0,
-      probe: null,
+      address,
+      geneIndex,
+      geneCount: genes.length,
     };
-    return null;
+    return geneIndex;
   }
 
   tick() {
@@ -413,7 +410,7 @@ export class Cell {
     // 1. EXECUTION: GeneVM
     this.lastExpressionGeneIndex = null;
     this.lastExecution = null;
-    const geneIndex = this.selectRegulatedGeneIndex();
+    const geneIndex = this.selectExpressionGeneIndex();
     const gene = Number.isInteger(geneIndex) ? this.genotype.genes[geneIndex] : null;
     if (gene && Number.isInteger(geneIndex)) {
       this.lastExpressionGeneIndex = geneIndex;
