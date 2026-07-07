@@ -10,12 +10,13 @@ This directory contains the Vue 3 components that make up the user interface of 
   - **`LabPanel.vue`**: Separate compact top overlays for flower stats and chemistry controls, plus a chemistry/mutation settings popup. Plain regrow and draft preview/discard controls are owned by the renderer action overlay; lineage controls own mint/genotype/new-lineage sizing affordances.
 - **Evolution (`evolution/`):** Live evaluator monitor and local dev control surface. Polls static JSON written by the background topology evaluator, can start/resume/pause/stop the local evaluator through Vite middleware, and renders selected best candidates without changing the active lab lineage. (See `evolution/NEOLIT.md`)
 - **Chemistry (`chemistry/`):** Encyclopedia of discovered chemicals and periodic table views.
+- **Wiki (`../wiki/`):** User-facing concepts and mechanics reference rendered inside the app as the `WIKI` bottom-navigation tab and separately through `wiki.html`. (See `../wiki/NEOLIT.md`)
 - **Market (`market/`):** Marketplace for buying/selling DNA and items.
 - **Social (`social/`):** Leaderboards, tasks, and referral systems.
 
 ### 2. Layout (`layout/`)
 - `AppHeader.vue`: Top navigation, page title/subtitle/status, currency summary, and TonConnect entry.
-- `BottomNavigation.vue`: Main mobile-first tab switching with lucide icons and active tab state.
+- `BottomNavigation.vue`: Main mobile-first tab switching with lucide icons and active tab state. Includes `LAB`, `CHEM`, `EVO`, `WIKI`, `MARKET`, and `SOCIAL`.
 
 ### 3. Primitives (`ui/`)
 Reusable, stateless UI components implementing the design system.

@@ -1,5 +1,15 @@
 * FlowerCraft Project TODO
 
+** Project Wiki [WAITING]
+   Added a geek-user wiki that documents Flowercraft concepts, mechanics, workflows, and glossary terms as both an in-app tab and a separately buildable static page.
+
+*** Agent Notes
+     [2026-07-08] Implemented project wiki tab and standalone wiki entry
+     Files changed: package.json, tailwind.config.js, vite.wiki.config.js, wiki.html, src/App.vue, src/components/layout/BottomNavigation.vue, src/wiki/content.js, src/wiki/WikiView.vue, src/wiki/WikiTab.vue, src/wiki/WikiApp.vue, src/wiki/wiki-main.js
+     Docs updated: NEOLIT.md (SYSTEM level), src/components/NEOLIT.md (COMPONENT level), src/wiki/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Shared one structured static wiki content source across the app tab and standalone entry. The standalone entry mounts without TonConnect, Telegram SDK setup, Pinia stores, backend calls, or simulation workers. Added npm run build:wiki for dist-wiki output.
+     Status: WAITING
+
 ** Evolution Selection Criteria [WAITING]
    Replaced the deleted inner-boundary-only evolution objective with staged topology and chemistry criteria for broad lobed closed meshes.
 
