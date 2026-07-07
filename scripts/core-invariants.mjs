@@ -880,6 +880,19 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     PHYSICS_CONFIG.xpbd.gpuReadbackRepairCandidatesPerEdge >= 192,
     'GPU XPBD readback piercing repair should keep enough local triangle candidates for branched shells',
   );
+  assert.equal(
+    PHYSICS_CONFIG.xpbd.gpuNearbyTriangleRepairEnabled,
+    true,
+    'GPU XPBD should run bounded nearby-triangle repair in the live solve loop',
+  );
+  assert.ok(
+    PHYSICS_CONFIG.xpbd.gpuCollisionCandidatesPerVertex >= 32,
+    'GPU XPBD nearby-triangle repair should keep enough local candidates for branched sheets',
+  );
+  assert.ok(
+    PHYSICS_CONFIG.xpbd.gpuCollisionStrength > 0 && PHYSICS_CONFIG.xpbd.gpuCollisionStrength <= 0.25,
+    'GPU XPBD nearby-triangle repair should stay conservative enough to avoid pulse feedback',
+  );
   const gpuWorkerSource = readFileSync(new URL('../src/flower/xpbdGpuWorker.js', import.meta.url), 'utf8');
   assert.doesNotMatch(
     gpuWorkerSource,
