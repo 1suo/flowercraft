@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Investigated and adjusted GPU XPBD overlap relaxation
+    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Found that live GPU XPBD had no active non-linked vertex repulsion, relied on throttled edge-triangle readback repair only, and still applied a forceY-style world-axis velocity target. Added bounded readback non-linked vertex separation every readback, kept heavier edge-triangle piercing repair throttled, decoupled radial growth kicks from GPU gravity, and set GPU XPBD gravity strength to zero by default so regrow no longer has a fixed world-Y velocity bias.
+    Status: WAITING
+
     [2026-07-05] Reduced large-mesh GPU XPBD CPU overhead
     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
