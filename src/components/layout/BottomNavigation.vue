@@ -17,7 +17,7 @@
 </template>
 
 <script setup lang="ts">
-import { Activity, FlaskConical, Leaf, ShoppingBag, Users } from 'lucide-vue-next'
+import { Activity, BookOpen, FlaskConical, Leaf, ShoppingBag, Users } from 'lucide-vue-next'
 
 interface NavItem {
   id: string
@@ -39,6 +39,7 @@ const navItems: NavItem[] = [
   { id: 'lab', label: 'LAB', icon: Leaf },
   { id: 'chemistry', label: 'CHEM', icon: FlaskConical },
   { id: 'evolution', label: 'EVO', icon: Activity },
+  { id: 'wiki', label: 'WIKI', icon: BookOpen },
   { id: 'market', label: 'MARKET', icon: ShoppingBag },
   { id: 'social', label: 'SOCIAL', icon: Users }
 ]
@@ -51,7 +52,7 @@ const navItems: NavItem[] = [
 }
 
 .nav-item {
-  @apply flex flex-col items-center justify-center gap-1 min-w-14 h-12 px-3 rounded-lg transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  @apply flex flex-1 min-w-0 flex-col items-center justify-center gap-1 h-12 px-1 sm:px-3 rounded-lg transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .nav-icon {
