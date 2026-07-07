@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Smoothed GPU XPBD readback separation
+    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Kept the overlap-helping readback vertex separation but changed it from chunkier cadence-3 corrections to smaller every-readback corrections with a 0.45 world-unit cap, lower separation distance, damped corrected velocities, and slightly slower renderer smoothing. Continuous live nearby-triangle repair remains disabled.
+    Status: WAITING
+
     [2026-07-07] Replaced live nearby-triangle repair with damped readback separation
     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
