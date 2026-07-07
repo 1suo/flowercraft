@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Replaced continuous readback pushes with smooth GPU unwrap pressure
+    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Follow-up after remaining jiggle/intersection reports. Disabled continuous readback vertex and vertex-triangle proximity pushes by default because they write discontinuous positions back into the live GPU loop. Kept edge-triangle piercing repair as the bounded readback safety net, added stronger GPU-only radial unwrap pressure through `gpuGravityPositionBias`, and kept slower GPU alpha decay so relaxation continues after growth updates.
+    Status: WAITING
+
     [2026-07-07] Tuned GPU XPBD overlap repair and restored weighted gravity
     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
