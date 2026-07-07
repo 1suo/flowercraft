@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Replaced promoter probing with context-addressed expression
+    Files changed: src/flower/cell.js, src/flower/genevm.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
+    Docs updated: NEOLIT.md, src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Removed the artificial read-only regulation probe, the first-8-opcode cap, and the `GC` + VM flag eligibility rule. Cells now compute a deterministic expression address directly from descriptor bytes, local topology bytes, division phase, and generation, then execute only that addressed gene normally. Core invariants now assert descriptor/topology address movement and parent/daughter expression-address divergence.
+    Status: WAITING
+
     [2026-07-07] Kept physics and pollen rendering alive after cooldown
     Files changed: src/components/FlowerRenderer.vue, src/flower/xpbdGpuWorker.js, src/flower/simworker.js, src/flower/bioWorker.js, scripts/core-invariants.mjs
     Docs updated: src/components/NEOLIT.md, src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
@@ -63,7 +69,7 @@
     [2026-07-07] Replaced signaling with transfer and gated expression
     Files changed: src/flower/genevm.js, src/flower/cell.js, src/flower/flower.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, src/components/lab/CellViewer.vue, scripts/core-invariants.mjs, scripts/audit-projections.mjs, scripts/profile-chemistry.mjs
     Docs updated: NEOLIT.md, src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
-    Notes: Renamed neighbor signaling semantics to deterministic chemical transfer, added bounded transfer telemetry from the worker, rendered transfer as short-lived mesh edge blinks, and changed expression from guaranteed cyclic coverage to read-only opcode-gated gene selection with no fallback execution when no local gate is eligible. Audit instrumentation now ignores read-only regulation probes so probe passes cannot inflate expression coverage.
+    Notes: Renamed neighbor signaling semantics to deterministic chemical transfer, added bounded transfer telemetry from the worker, and rendered transfer as short-lived mesh edge blinks. The expression-regulation attempt in this note was superseded later the same day by context-addressed expression.
     Status: WAITING
 
     [2026-07-07] Capped GPU XPBD topology-update alpha
