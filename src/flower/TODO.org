@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Added current-winner topology evolution start option
+    Files changed: scripts/evaluate-topology.mjs, scripts/core-invariants.mjs
+    Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Added `--from-current-winner=true` and `--winner-in=path` to seed the first initial evaluator candidate from the highest saved winner, preserving both genotype and context source, while keeping default all-random initialization. Verified with a bounded `/tmp` evaluator run that marks the loaded candidate as role `winner`.
+    Status: WAITING
+
     [2026-07-07] Smoothed GPU XPBD readback separation
     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
