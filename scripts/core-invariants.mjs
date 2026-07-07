@@ -890,6 +890,15 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     true,
     'GPU XPBD should use softened readback vertex separation for cramped live meshes',
   );
+  assert.equal(
+    PHYSICS_CONFIG.xpbd.gpuReadbackVertexSeparationInterval,
+    1,
+    'GPU XPBD readback vertex separation should run as small steady corrections instead of chunky pulses',
+  );
+  assert.ok(
+    PHYSICS_CONFIG.xpbd.gpuReadbackVertexSeparationMaxStep <= 0.5,
+    'GPU XPBD readback vertex separation max step should stay small enough to avoid visible jitter',
+  );
   assert.ok(
     PHYSICS_CONFIG.xpbd.growthAlpha <= 0.25 && PHYSICS_CONFIG.xpbd.resetAlpha <= 0.6,
     'GPU XPBD live alpha kicks should stay damped to avoid visible pulsing',

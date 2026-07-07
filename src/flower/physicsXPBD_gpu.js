@@ -1192,7 +1192,11 @@ export class PhysicsXPBDGPU {
                 const nx = vx / dist;
                 const ny = vy / dist;
                 const nz = vz / dist;
-                const correction = Math.min(PHYSICS_CONFIG.linkDistance * 0.12, (minDistance - dist) * 0.3);
+                const maxCorrection = Math.max(
+                  0.05,
+                  finite(this.options.gpuReadbackVertexSeparationMaxStep, PHYSICS_CONFIG.linkDistance * 0.05),
+                );
+                const correction = Math.min(maxCorrection, (minDistance - dist) * 0.18);
                 const fixedI = pos[i * 4 + 3] > 0.5;
                 const fixedJ = pos[j * 4 + 3] > 0.5;
                 if (fixedI && fixedJ) continue;
@@ -1224,13 +1228,13 @@ export class PhysicsXPBDGPU {
           x: corrections[i * 3] / weights[i],
           y: corrections[i * 3 + 1] / weights[i],
           z: corrections[i * 3 + 2] / weights[i],
-        }, PHYSICS_CONFIG.linkDistance * 0.12);
+        }, Math.max(0.05, finite(this.options.gpuReadbackVertexSeparationMaxStep, PHYSICS_CONFIG.linkDistance * 0.05)));
         pos[i * 4] += correction.x;
         pos[i * 4 + 1] += correction.y;
         pos[i * 4 + 2] += correction.z;
-        vel[i * 4] = 0;
-        vel[i * 4 + 1] = 0;
-        vel[i * 4 + 2] = 0;
+        vel[i * 4] *= 0.35;
+        vel[i * 4 + 1] *= 0.35;
+        vel[i * 4 + 2] *= 0.35;
         totalDisplacement += length3(correction);
       }
       totalHits += iterationHits;
