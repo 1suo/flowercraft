@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Reverted GPU XPBD jitter regressions
+    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: User reported hard pulsing and worse overlaps after the GPU XPBD changes made during this session. Reverted those code changes as a normal commit instead of leaving a mixed partial state, restoring the previous live GPU XPBD behavior and smoke expectations. Verified with `npm run test:xpbd-gpu-browser` and `npm run test:core`.
+    Status: WAITING
+
     [2026-07-07] Replaced signaling with transfer and gated expression
     Files changed: src/flower/genevm.js, src/flower/cell.js, src/flower/flower.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, src/components/lab/CellViewer.vue, scripts/core-invariants.mjs, scripts/audit-projections.mjs, scripts/profile-chemistry.mjs
     Docs updated: NEOLIT.md, src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
