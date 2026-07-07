@@ -433,6 +433,18 @@ function orientedIncidentNormal(nodeId, nodesById, indices = [], center = { x: 0
   return vecLength(normal) > 1e-8 ? vecNormalize(normal) : null;
 }
 
+function averagedIncidentNormal(nodeIds = [], nodesById, indices = [], center = { x: 0, y: 0, z: 0 }) {
+  const normal = { x: 0, y: 0, z: 0 };
+  for (const nodeId of nodeIds) {
+    const incident = orientedIncidentNormal(nodeId, nodesById, indices, center);
+    if (!incident) continue;
+    normal.x += incident.x;
+    normal.y += incident.y;
+    normal.z += incident.z;
+  }
+  return vecLength(normal) > 1e-8 ? vecNormalize(normal) : null;
+}
+
 function interpolateChannel(values, fromIndex, toIndex, t) {
   return values[fromIndex] * (1 - t) + values[toIndex] * t;
 }
@@ -882,7 +894,13 @@ function applyGraphContinuity(newGraphData) {
       node.id,
       oldNodeMap.get(node.id) || node,
     ]));
-    const faceNormal = orientedIncidentNormal(newNode.id, positionedNodeMap, newGraphData.indices || [], center);
+    const oldNormal = averagedIncidentNormal(
+      connectedOldNodes.map((node) => node.id),
+      oldNodeMap,
+      graphData.value?.indices || [],
+      center,
+    );
+    const faceNormal = orientedIncidentNormal(newNode.id, positionedNodeMap, newGraphData.indices || [], center) || oldNormal;
     const anchor = connectedOldNodes.length
       ? connectedOldNodes.reduce((acc, node) => ({
         x: acc.x + finiteOr(node.x) / connectedOldNodes.length,

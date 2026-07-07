@@ -931,6 +931,17 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'GPU XPBD shell inflation should derive pressure from surface area and re-tighten edges',
   );
   assert.ok(
+    gpuXpbdSource.includes('angularDampingAroundRoot: f32')
+      && gpuXpbdSource.includes('tangentialVelocity * (1.0 - clamp(params.angularDampingAroundRoot')
+      && gpuXpbdSource.includes('f32[19] = Math.max(0, Math.min(1, finite(this.options.angularDampingAroundRoot'),
+    'GPU XPBD should actually damp tangential velocity around the fixed root',
+  );
+  assert.ok(
+    gpuXpbdSource.includes('velocities[i].w')
+      && gpuXpbdSource.includes('max(0.0, mass - 1.0) * 0.04'),
+    'GPU XPBD constraints should include mild mass-weighted mobility',
+  );
+  assert.ok(
     PHYSICS_CONFIG.xpbd.growthAlpha <= 0.25 && PHYSICS_CONFIG.xpbd.resetAlpha <= 0.6,
     'GPU XPBD live alpha kicks should stay damped to avoid visible pulsing',
   );
@@ -959,9 +970,11 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   );
   for (const token of [
     'orientedIncidentNormal',
+    'averagedIncidentNormal',
     'positionedCenter',
     'vecCross',
     'faceNormal',
+    'oldNormal',
     'connectedOldNodes.length >= 2 ? 0.62 : 0.9',
   ]) {
     assert.ok(rendererSource.includes(token), `renderer growth seeding should include outside-normal placement token ${token}`);

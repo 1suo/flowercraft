@@ -169,7 +169,7 @@ export class PhysicsXPBDGPU {
         gravityPositionBias: f32,
         collisionThickness: f32,
         collisionStrength: f32,
-        pad0: f32,
+        angularDampingAroundRoot: f32,
         center: vec4f,
       }
 
@@ -265,6 +265,13 @@ export class PhysicsXPBDGPU {
         let mass = max(1.0, velocities[i].w);
         var velocity = velocities[i].xyz;
         velocity.y += (params.gravityY - positions[i].y) * (params.gravityBase + mass * params.gravityMassInfluence) * params.alpha;
+        let radialFromRoot = positions[i].xyz - fixedPositions[0].xyz;
+        let radius2 = dot(radialFromRoot, radialFromRoot);
+        if (radius2 > 0.000001 && params.angularDampingAroundRoot > 0.0) {
+          let radialVelocity = radialFromRoot * (dot(velocity, radialFromRoot) / radius2);
+          let tangentialVelocity = velocity - radialVelocity;
+          velocity = radialVelocity + tangentialVelocity * (1.0 - clamp(params.angularDampingAroundRoot, 0.0, 1.0));
+        }
         let speed = length(velocity);
         if (speed > params.maxVelocity) {
           velocity *= params.maxVelocity / speed;
@@ -293,7 +300,9 @@ export class PhysicsXPBDGPU {
           let delta = p - positions[j].xyz;
           let n = safeNormalize(delta, f32(i + j));
           let dist = max(length(delta), 0.0001);
-          correction += -n * (dist - params.linkDistance) * params.edgeStrength / max(1.0, f32(count));
+          let mass = max(1.0, velocities[i].w);
+          let mobility = 1.0 / (1.0 + max(0.0, mass - 1.0) * 0.04);
+          correction += -n * (dist - params.linkDistance) * params.edgeStrength * mobility / max(1.0, f32(count));
         }
         nextPositions[i] = vec4f(p + correction, 0.0);
       }
@@ -331,7 +340,9 @@ export class PhysicsXPBDGPU {
             grad = cross(a - b, unit) * 0.5;
           }
           let denom = max(dot(grad, grad), 0.0001);
-          correction += -grad * ((area - params.areaTarget) / denom) * params.areaStrength / max(1.0, f32(count));
+          let mass = max(1.0, velocities[i].w);
+          let mobility = 1.0 / (1.0 + max(0.0, mass - 1.0) * 0.04);
+          correction += -grad * ((area - params.areaTarget) / denom) * params.areaStrength * mobility / max(1.0, f32(count));
         }
         nextPositions[i] = vec4f(p + correction, 0.0);
       }
@@ -357,7 +368,9 @@ export class PhysicsXPBDGPU {
           let delta = p - positions[other].xyz;
           let n = safeNormalize(delta, f32(i + other));
           let dist = max(length(delta), 0.0001);
-          correction += -n * (dist - hinge.z) * params.hingeStrength / max(1.0, f32(count));
+          let mass = max(1.0, velocities[i].w);
+          let mobility = 1.0 / (1.0 + max(0.0, mass - 1.0) * 0.04);
+          correction += -n * (dist - hinge.z) * params.hingeStrength * mobility / max(1.0, f32(count));
         }
         nextPositions[i] = vec4f(p + correction, 0.0);
       }
@@ -856,6 +869,7 @@ export class PhysicsXPBDGPU {
     f32[16] = this.options.gravityPositionBias * gravityScale;
     f32[17] = Math.max(0, finite(this.options.gpuCollisionThickness, Math.min(2.5, this.options.collisionThickness ?? 2.5)));
     f32[18] = Math.max(0, finite(this.options.gpuCollisionStrength, 0.35));
+    f32[19] = Math.max(0, Math.min(1, finite(this.options.angularDampingAroundRoot, 0)));
     const center = this.currentCenter();
     f32[20] = center.x;
     f32[21] = center.y;
