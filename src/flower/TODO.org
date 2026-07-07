@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Added outside-normal growth placement and bounded GPU shell pressure
+    Files changed: src/components/FlowerRenderer.vue, src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Addressed inside-out growth as a source-level topology handoff issue: new render vertices now prefer oriented incident face normals, and for not-yet-positioned vertices infer outside direction from the incident positioned edge and shell center. Added a bounded readback shell-pressure pass for GPU XPBD that derives a target radius from surface area, pushes only under-radius vertices by a clamped step along outward normal/radial direction, damps corrected velocities, and re-tightens linked edges. Added browser smoke coverage for collapsed-shell inflation.
+    Status: WAITING
+
     [2026-07-07] Added current-winner topology evolution start option
     Files changed: scripts/evaluate-topology.mjs, scripts/core-invariants.mjs
     Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
