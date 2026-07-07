@@ -295,7 +295,7 @@ export class PhysicsXPBDGPU {
         var velocity = velocities[i].xyz;
         velocity.y -= (params.gravityBase + mass * params.gravityMassInfluence) * params.alpha;
         let radial = safeNormalize(positions[i].xyz - params.center.xyz, f32(i));
-        positions[i] = vec4f(positions[i].xyz + radial * params.linkDistance * params.gravityPositionBias * params.alpha, 0.0);
+        velocity += radial * params.linkDistance * params.gravityPositionBias * params.alpha * 0.08;
         let speed = length(velocity);
         if (speed > params.maxVelocity) {
           velocity *= params.maxVelocity / speed;
@@ -495,11 +495,10 @@ export class PhysicsXPBDGPU {
     this.hinges = this.buildHinges();
 
     if (this.bindGroup && this.topologySignature === nextSignature) {
-      this.writeDynamicState();
+      this.writeHandoffState();
       if (this.options.gpuNearbyTriangleRepairEnabled === true) {
         this.refreshCollisionTopology();
       }
-      this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
       return;
     }
 
@@ -568,6 +567,17 @@ export class PhysicsXPBDGPU {
     const { positions, velocities, fixedPositions } = this.buildDynamicArrays();
     this.device.queue.writeBuffer(this.positionBuffer, 0, positions);
     this.device.queue.writeBuffer(this.nextPositionBuffer, 0, positions);
+    this.device.queue.writeBuffer(this.velocityBuffer, 0, velocities);
+    this.device.queue.writeBuffer(this.fixedPositionBuffer, 0, fixedPositions);
+  }
+
+  writeHandoffState() {
+    const { velocities, fixedPositions } = this.buildDynamicArrays();
+    for (let i = 0; i < this.nodeCount; i++) {
+      velocities[i * 4] = 0;
+      velocities[i * 4 + 1] = 0;
+      velocities[i * 4 + 2] = 0;
+    }
     this.device.queue.writeBuffer(this.velocityBuffer, 0, velocities);
     this.device.queue.writeBuffer(this.fixedPositionBuffer, 0, fixedPositions);
   }

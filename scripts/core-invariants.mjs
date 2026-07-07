@@ -883,6 +883,16 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     PHYSICS_CONFIG.xpbd.gpuGravityPositionBias > PHYSICS_CONFIG.xpbd.gravityPositionBias,
     'GPU XPBD should use smooth GPU-side radial unwrap pressure instead of readback proximity pushes',
   );
+  assert.match(
+    gpuXpbdSource,
+    /velocity \+= radial \* params\.linkDistance \* params\.gravityPositionBias \* params\.alpha/,
+    'GPU XPBD radial unwrap pressure should be a velocity nudge, not a direct position rewrite',
+  );
+  assert.doesNotMatch(
+    gpuXpbdSource,
+    /positions\[i\] = vec4f\(positions\[i\]\.xyz \+ radial \* params\.linkDistance \* params\.gravityPositionBias/,
+    'GPU XPBD must not pulse by adding radial unwrap pressure directly to positions every step',
+  );
 }
 
 {
