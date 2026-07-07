@@ -10,7 +10,6 @@ let pendingUpdate = null;
 let pendingRestart = null;
 let pendingDispose = false;
 
-const ALPHA_MIN = 0.001;
 const FRAME_DELAY_MS = Math.max(0, PHYSICS_CONFIG.xpbd.gpuWorkerFrameDelayMs ?? 16);
 const STEPS_PER_READBACK = Math.max(1, PHYSICS_CONFIG.xpbd.gpuWorkerStepsPerReadback ?? 1);
 
@@ -58,11 +57,6 @@ async function runLoop(loopGeneration) {
       };
       const transfer = [state.positionsFlat?.buffer, state.velocitiesFlat?.buffer].filter(Boolean);
       self.postMessage(message, transfer);
-      if (solver.alpha <= ALPHA_MIN) {
-        stopped = true;
-        self.postMessage({ type: 'end', tickCount: solver.tickCount, alpha: solver.alpha });
-        break;
-      }
       await new Promise((resolve) => setTimeout(resolve, FRAME_DELAY_MS));
     }
   } catch (error) {

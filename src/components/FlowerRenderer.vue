@@ -65,6 +65,7 @@ const GPU_ALPHA_MIN = 0.001;
 const XPBD_GPU_MAIN_STEPS_PER_FRAME = Math.max(1, PHYSICS_CONFIG.xpbd.gpuMainStepsPerFrame ?? 1);
 const TRANSFER_BLINK_MS = 600;
 const TRANSFER_BLINK_COLOR = [0.25, 1.0, 0.82];
+const PARTICLE_STEP_MS = 120;
 
 let physicsGPU = null;
 let physicsXPBD = null;
@@ -231,6 +232,7 @@ let gpuLoopGeneration = 0;
 let xpbdLoopGeneration = 0;
 let THROTTLE = 0;
 const transferBlinks = new Map();
+let particleFrameStartMs = performance.now();
 
 function normalizeGrowSteps(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -975,7 +977,6 @@ async function initXPBDGPU() {
         if (type === 'end') {
           gpuDebugInfo.value.tickCount = tickCount || gpuDebugInfo.value.tickCount;
           gpuDebugInfo.value.alpha = alpha ?? 0;
-          stopped.value = true;
           markRenderDirty();
           return;
         }
@@ -1143,13 +1144,10 @@ function runXPBDGPUMainLoop(loopGeneration = null) {
         backend: 'GPU XPBD Main',
       });
       if (physicsXPBDGPU.alpha <= GPU_ALPHA_MIN) {
-        stopped.value = true;
-        xpbdGpuRafId = null;
-        markRenderDirty();
-        return;
+        physicsXPBDGPU.alpha = GPU_ALPHA_MIN;
       }
       window.setTimeout(() => {
-        if (!stopped.value && generation === xpbdLoopGeneration) runXPBDGPUMainLoop(generation);
+        if (generation === xpbdLoopGeneration) runXPBDGPUMainLoop(generation);
       }, Math.max(0, PHYSICS_CONFIG.xpbd.gpuWorkerFrameDelayMs ?? 16));
     } catch (error) {
       if (stopped.value || generation !== xpbdLoopGeneration) return;
@@ -1176,12 +1174,9 @@ function runXPBDLoop(loopGeneration = null) {
     const state = physicsXPBD.tick(1);
     applyXPBDState(state, { tickCount: physicsXPBD.tickCount, alpha: physicsXPBD.alpha, backend: physicsBackend.value });
     if (physicsXPBD.alpha <= GPU_ALPHA_MIN) {
-      stopped.value = true;
-      xpbdRafId = null;
-      markRenderDirty();
-      return;
+      physicsXPBD.alpha = GPU_ALPHA_MIN;
     }
-    if (!stopped.value) runXPBDLoop(generation);
+    runXPBDLoop(generation);
   });
 }
 
@@ -1369,12 +1364,9 @@ function runGPULoop(loopGeneration = null) {
       
       ticked();
       if (gpu.alpha <= GPU_ALPHA_MIN) {
-        stopped.value = true;
-        gpuRafId = null;
-        markRenderDirty();
-        return;
+        gpu.alpha = GPU_ALPHA_MIN;
       }
-      if (!stopped.value) runGPULoop(generation);
+      runGPULoop(generation);
     } catch (error) {
       if (stopped.value || generation !== gpuLoopGeneration || gpu !== physicsGPU) return;
       console.error("GPU physics error:", error);
@@ -1802,6 +1794,7 @@ function initBioWorker(skipInitialGrowth = false) {
       }));
       flower.value.cellsById = new Map(flower.value.cells.map(c => [c.id, c]));
       flower.value.particles = data.particlesData || [];
+      particleFrameStartMs = performance.now();
       flower.value.seeds = data.seedsData || [];
       ingestTransferEvents(data.transferEvents || []);
       
@@ -2183,7 +2176,7 @@ function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas) {
   graph.geometry = graphGeometry;
 }
 
-function updateReproductiveGeometry(nodes) {
+function updateReproductiveGeometry(nodes, now = performance.now()) {
   const nodeById = new Map(nodes.map(node => [node.id, node]));
   const bloomPositions = [];
   const bloomColors = [];
@@ -2223,17 +2216,23 @@ function updateReproductiveGeometry(nodes) {
   const pollenColors = [];
   const pollenSizes = [];
   const pollenAlphas = [];
+  const visualSteps = Math.max(0, (now - particleFrameStartMs) / PARTICLE_STEP_MS);
   for (const particle of flower.value.particles || []) {
     const source = nodeById.get(particle.sourceCellId);
     if (!source) continue;
+    const damping = Math.pow(0.92, visualSteps);
+    const verticalDamping = Math.pow(0.88, visualSteps);
+    const vx = finiteOr(particle.velocity?.x) * visualSteps * damping;
+    const vy = finiteOr(particle.velocity?.y) * visualSteps * verticalDamping;
+    const vz = finiteOr(particle.velocity?.z) * visualSteps * damping;
     pollenPositions.push(
-      finiteOr(source.x) + finiteOr(particle.offset?.x),
-      finiteOr(source.y) + finiteOr(particle.offset?.y),
-      finiteOr(source.z) + finiteOr(particle.offset?.z),
+      finiteOr(source.x) + finiteOr(particle.offset?.x) + vx,
+      finiteOr(source.y) + finiteOr(particle.offset?.y) + vy,
+      finiteOr(source.z) + finiteOr(particle.offset?.z) + vz,
     );
     pollenColors.push(...(particle.color || [0.85, 0.8, 0.5]));
     const ttl = Math.max(1, Number(particle.ttl) + Number(particle.age || 0));
-    const life = Math.min(1, Math.max(0, Number(particle.ttl) / ttl));
+    const life = Math.min(1, Math.max(0, (Number(particle.ttl) - visualSteps) / ttl));
     pollenSizes.push(3.5 + Math.min(4, Number(particle.amount) || 0) + Number(particle.affinity || 0) * 3);
     pollenAlphas.push(Math.min(0.8, 0.22 + life * 0.58));
   }
@@ -2241,6 +2240,12 @@ function updateReproductiveGeometry(nodes) {
   replacePointGeometry(bloomPoints, bloomPositions, bloomColors, bloomSizes, bloomAlphas);
   replacePointGeometry(seedPoints, seedPositions, seedColors, seedSizes, seedAlphas);
   replacePointGeometry(pollenPoints, pollenPositions, pollenColors, pollenSizes, pollenAlphas);
+}
+
+function updateParticleAnimation() {
+  if (!graphData.value?.nodes?.length || !flower.value.particles?.length) return false;
+  updateReproductiveGeometry(graphData.value.nodes);
+  return true;
 }
 
 function updateMesh() {
@@ -2372,7 +2377,8 @@ function animate() {
   controls.update();
   if (props.mutationMode) animateRootIndicator();
   const transferBlinkActive = updateTransferBlinkAnimation();
-  const shouldRender = renderDirty || transferBlinkActive || props.mutationMode || !stopped.value;
+  const particleActive = updateParticleAnimation();
+  const shouldRender = renderDirty || transferBlinkActive || particleActive || props.mutationMode || !stopped.value;
   if (!shouldRender) return;
   renderDirty = false;
   if (composer) {

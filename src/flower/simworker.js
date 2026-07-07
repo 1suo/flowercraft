@@ -108,7 +108,7 @@ self.onmessage = (event) => {
         .alpha(PHYSICS_CONFIG.initialAlpha)
         .alphaDecay(PHYSICS_CONFIG.alphaDecay)
         .velocityDecay(0) // Disable internal decay: we apply it manually for stiffness support
-        .alphaMin(0.001) // Default threshold for "end"
+        .alphaMin(0) // Keep relaxation alive; explicit stop/dispose owns lifecycle.
         .on("tick", () => {
           tickCount += 1;
           // Apply stiffness-based damping (Inertia/Anchorness)

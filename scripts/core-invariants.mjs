@@ -880,6 +880,12 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     PHYSICS_CONFIG.xpbd.gpuReadbackRepairCandidatesPerEdge >= 192,
     'GPU XPBD readback piercing repair should keep enough local triangle candidates for branched shells',
   );
+  const gpuWorkerSource = readFileSync(new URL('../src/flower/xpbdGpuWorker.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(
+    gpuWorkerSource,
+    /solver\.alpha <= ALPHA_MIN/,
+    'GPU XPBD worker should keep simulating after cooldown instead of ending at alphaMin',
+  );
 }
 
 {

@@ -160,6 +160,7 @@ function serializePollenParticle(particle) {
     age: particle.age,
     ttl: particle.ttl,
     offset: particle.offset,
+    velocity: particle.velocity,
     color: particle.color,
   };
 }
