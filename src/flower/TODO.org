@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Kept physics and pollen rendering alive after cooldown
+    Files changed: src/components/FlowerRenderer.vue, src/flower/xpbdGpuWorker.js, src/flower/simworker.js, src/flower/bioWorker.js, scripts/core-invariants.mjs
+    Docs updated: src/components/NEOLIT.md, src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Removed alpha-floor shutdown from GPU XPBD worker/main/CPU loops and graph GPU/d3 worker cooldown paths so only explicit stop/dispose/topology lifecycle halts simulation. Serialized pollen velocity and added render-only pollen extrapolation/fade so particle point layers continue animating when mesh physics is idle. Added core invariant coverage for GPU worker cooldown continuation.
+    Status: WAITING
+
     [2026-07-07] Extended GPU XPBD piercing repair coverage
     Files changed: src/flower/physicsConfig.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
