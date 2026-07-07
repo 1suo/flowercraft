@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Enabled bounded live GPU nearby-triangle repair
+    Files changed: src/flower/physicsConfig.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Turned on the existing live GPU nearby vertex-triangle repair pass with bounded local candidates and conservative strength so close sheets get separated during solve iterations instead of only relying on delayed readback edge-triangle piercing repair. Added core config guards and wired the existing browser collision fixture into the WebGPU smoke test.
+    Status: WAITING
+
     [2026-07-07] Removed fixed-axis GPU growth bias
     Files changed: src/components/FlowerRenderer.vue, src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
