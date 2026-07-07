@@ -46,6 +46,7 @@ Reusable, stateless UI components implementing the design system.
   - Classifies renderer graph links into the root-connected component and detached debris components. The camera target and root-area indicator use only the component connected to root cell `id: 0`, while detached pieces remain rendered and relaxed by physics without pulling focus.
   - Anchors a minimalist root-area indicator below the fixed root vertex (`id: 0`, `y: 0`): normal mode uses solid age-step circles tinted from the current flower colors, while mutation mode swaps them for a few soft wavy rings that rotate and pulse through the renderer animation loop.
   - Renders reproductive simulation projections as separate point layers: bloom halos from cell phase projection, pollen particles from emitted chemical packets, and seed points from flower-level seed artifacts. These layers are render-only and do not participate in physics.
+  - Renders neighbor chemical transfer telemetry as short-lived edge blinks blended into the existing edge-line colors. Transfer blinks are render-only and do not participate in chemistry, topology, or physics.
   - Publishes physics status to `uiStore` only when `publishStatus` is enabled so hidden compare renderers can relax without overwriting the active status line.
   - Owns renderer/physics animation-frame lifecycle and resize handling.
 - `GenotypeExplorer.vue`: Visualizer for the genetic code.

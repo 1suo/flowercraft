@@ -10,7 +10,7 @@
 *** Current State
     [2026-01-05] Gates already work optimally:
     - ✅ Actions gated by descriptor thresholds
-    - ✅ Signaling neighbor-only (hypergraph)
+    - ✅ Transfer neighbor-only (hypergraph)
     - ✅ Dormancy NOT needed (gates handle it)
     
     REAL BOTTLENECKS:
@@ -22,7 +22,7 @@
     
     1. TODO: Chemistry capacity limit (CRITICAL)
        - Max 16-32 chemicals per cell
-       - Limits iteration in signaling/reactions
+       - Limits iteration in transfer/reactions
        - Enables GPU fixed encoding
        - Implementation details in sub-task below
     
@@ -42,6 +42,18 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-07] Replaced signaling with transfer and gated expression
+    Files changed: src/flower/genevm.js, src/flower/cell.js, src/flower/flower.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, src/components/lab/CellViewer.vue, scripts/core-invariants.mjs, scripts/audit-projections.mjs, scripts/profile-chemistry.mjs
+    Docs updated: NEOLIT.md, src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Renamed neighbor signaling semantics to deterministic chemical transfer, added bounded transfer telemetry from the worker, rendered transfer as short-lived mesh edge blinks, and changed expression from guaranteed cyclic coverage to read-only opcode-gated gene selection with no fallback execution when no local gate is eligible. Audit instrumentation now ignores read-only regulation probes so probe passes cannot inflate expression coverage.
+    Status: WAITING
+
+    [2026-07-07] Capped GPU XPBD topology-update alpha
+    Files changed: src/flower/physicsXPBD_gpu.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Follow-up after pulsing persisted. Found topology rebuilds still restored `initialAlpha` and `setAlpha()` only raised alpha, so frequent topology-changing grow updates could keep the live GPU solver at the high initial kick. Rebuilds now keep current alpha after the first init, and worker/main growth syncs replace alpha with the requested growth value.
+    Status: WAITING
+
     [2026-07-07] Reduced GPU XPBD live pulsing
     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
