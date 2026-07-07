@@ -872,6 +872,14 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
       && gpuXpbdSource.includes('velocities[i].w'),
     'GPU XPBD should keep gravity mass influence tied to per-node mass',
   );
+  assert.ok(
+    PHYSICS_CONFIG.xpbd.gpuReadbackRepairMaxNodes >= 2000,
+    'GPU XPBD readback piercing repair should cover medium live meshes before giving up',
+  );
+  assert.ok(
+    PHYSICS_CONFIG.xpbd.gpuReadbackRepairCandidatesPerEdge >= 192,
+    'GPU XPBD readback piercing repair should keep enough local triangle candidates for branched shells',
+  );
 }
 
 {
