@@ -828,6 +828,12 @@
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
 *** Agent Notes
+    [2026-07-08] Added graph regularity pressure to topology selection
+    Files changed: scripts/evaluate-topology.mjs, scripts/core-invariants.mjs, src/components/evolution/EvolutionTab.vue
+    Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/components/evolution/NEOLIT.md, src/data/NEOLIT.md, src/flower/TODO.org
+    Notes: Added `graphRegularityMetrics` from root-distance shells, neighbor-degree smoothness, outward branch-count smoothness, shell transition/ring-size smoothness, and per-shell topology-signature coherence. Selection now applies regularity as its own high-leverage staged-fitness multiplier and exposes `regularStructureScore` in candidate payloads and the Evolution inspector.
+    Status: WAITING
+
     [2026-05-30] Added bloom, pollen, and seed reproductive flux
     Files changed: src/flower/cell.js, src/flower/flower.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
     Docs updated: NEOLIT.md, src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
