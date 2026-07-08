@@ -828,6 +828,12 @@
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
 *** Agent Notes
+    [2026-07-08] Completed geometry-aware normals and generic R4 RHS tables
+    Files changed: src/flower/triangleOrientation.js, src/components/FlowerRenderer.vue, src/flower/physicsXPBD.js, src/flower/physicsXPBD_gpu.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Added a shared triangle orientation utility that flips triangle indices from current geometry signed volume and wired it into renderer, CPU XPBD, and GPU XPBD payload construction. R4 now attempts a generic encoded RHS triangle table over bound LHS slots plus allocated slots before named fallback patch families, with tests for geometry-aware orientation and accepted generic materialization.
+    Status: WAITING
+
     [2026-07-08] Added oriented triangle export and R4 candidate fallback
     Files changed: src/flower/hypergraph.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
