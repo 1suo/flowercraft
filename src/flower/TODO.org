@@ -828,6 +828,12 @@
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
 *** Agent Notes
+    [2026-07-08] Added mobile fitness sliders for topology evolution
+    Files changed: scripts/evaluate-topology.mjs, scripts/core-invariants.mjs, src/components/evolution/EvolutionTab.vue, vite.config.js
+    Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/components/evolution/NEOLIT.md, src/flower/TODO.org
+    Notes: Added slider-weighted fitness gates for viability, surface, regularity, body, thin-branch/belt suppression, pattern, and chemistry. The Evolution tab now shows compact icon-labeled mobile sliders with short tooltips and min/max cues, and Run passes the current weights through the Vite control endpoint as evaluator CLI options. Thin belt/branch pressure is stronger by default.
+    Status: WAITING
+
     [2026-07-08] Reused topology analysis inside evolution scoring
     Files changed: scripts/evaluate-topology.mjs, scripts/core-invariants.mjs
     Docs updated: scripts/NEOLIT.md, src/flower/TODO.org
