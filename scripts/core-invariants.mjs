@@ -321,6 +321,9 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   flower.cells[0].vm.reg.R = 0.8;
   flower.cells[0].vm.reg.X = 3;
   const match = flower.cells[0].vm.getMatch();
+  const action = flower.cells[0].vm.getAction();
+  assert.ok(match.startsWith('R2M'), 'GG match encoding should use topology-only graph algebra predicates');
+  assert.ok(action.startsWith('R2'), 'GG action encoding should emit graph rewrite bytecode');
   assert.equal(flower.graph.matchVertex(0, match), true, 'GG match encoding should be situated in the current local topology');
 }
 
@@ -577,6 +580,36 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.equal(edgePatch.added, 1, 'B closed-surface action should attach through a local surface edge split');
   assert.notEqual(twoChildPatch.signature, fanPatch.signature, 'raw action bits should produce distinct closed-surface patches');
   assert.notEqual(fanPatch.signature, edgePatch.signature, 'closed-surface mode should preserve raw bit procedurality');
+}
+
+{
+  const graph = new Hypergraph();
+  graph.applyProceduralRule({ id: 0, match: '0!0!', action: '000000' });
+  const before = graph.snapshot().map((edge) => edge.join('-')).sort();
+  const faceRewrite = graph.applyProceduralRule({ id: 0, match: 'R2M0z0z00', action: 'R2H0N0D0T0T1T2' });
+  assert.equal(faceRewrite.operation, 'graph-bytecode', 'R2 actions should execute through graph bytecode');
+  assert.equal(faceRewrite.added.length, 1, 'generic graph atoms should report only vertices present in topology');
+  assert.equal(graph.validateLocalTopology().valid, true, 'generic graph bytecode should preserve closed 2-manifold validity');
+  assert.ok(graph.surfaceFaces().length > before.length, 'generic graph bytecode should grow triangular surface area');
+  assert.equal(graph.snapshot().some((edge) => edge.length === 2), false, 'generic graph bytecode should not emit binary edges in closed mode');
+
+  const pairRewrite = graph.applyProceduralRule({ id: 0, match: 'R2M0z0z00', action: 'R2H0E0N0Q0' });
+  assert.equal(pairRewrite.operation, 'graph-bytecode', 'selected pair incidence rewrite should use graph bytecode');
+  assert.equal(graph.validateLocalTopology().valid, true, 'selected pair incidence rewrite should preserve closed 2-manifold validity');
+
+  const invalid = new Hypergraph();
+  invalid.applyProceduralRule({ id: 0, match: '0!0!', action: '000000' });
+  const invalidBefore = invalid.snapshot().map((edge) => edge.join('-')).sort();
+  const rejected = invalid.applyProceduralRule({ id: 0, match: 'R2M0z0z00', action: 'R2H0N0D0' });
+  const invalidAfter = invalid.snapshot().map((edge) => edge.join('-')).sort();
+  assert.equal(rejected.constrained, true, 'invalid graph bytecode should be constrained');
+  assert.deepEqual(invalidAfter, invalidBefore, 'invalid graph bytecode should roll back exactly');
+
+  const protectedRoot = new Hypergraph();
+  protectedRoot.applyProceduralRule({ id: 0, match: '0!0!', action: '000000' });
+  protectedRoot.applyProceduralRule({ id: 0, match: 'R2M0z0z00', action: 'R2H0E0M0' });
+  assert.ok(protectedRoot.getAllVertices().includes(0), 'graph bytecode should not remove or merge away root-frame vertices');
+  assert.equal(protectedRoot.validateLocalTopology().valid, true, 'root-protected bytecode should leave topology valid');
 }
 
 {

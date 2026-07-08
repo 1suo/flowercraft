@@ -347,6 +347,19 @@ export class Cell {
     const closedRatio = this.getTopologyByte(6) / 255;
     const overboundPairs = this.getTopologyByte(3) / 64;
 
+    if (String(action).startsWith("R2")) {
+      const atoms = String(action).slice(2).match(/[A-Z][0-9a-z]?/g) || [];
+      const atomCost = atoms.reduce((sum, atom) => {
+        const code = atom[0];
+        if (code === "N") return sum + 0.10;
+        if (code === "D" || code === "T") return sum + 0.045;
+        if (code === "Q" || code === "C") return sum + 0.16;
+        if (code === "M") return sum + 0.12;
+        return sum + 0.02;
+      }, 0);
+      return clamp01(0.12 + atomCost + Math.min(0.20, neighbors * 0.018 + closedRatio * 0.04 + overboundPairs * 0.08));
+    }
+
     if (action[3] === "1") return clamp01(0.06 + closedRatio * 0.08);
 
     let cost = 0.18;

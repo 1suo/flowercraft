@@ -1,5 +1,9 @@
 import { config } from '../config.js';
 
+function pairKeyFromVertices(a, b) {
+  return `${Math.min(a, b)}-${Math.max(a, b)}`;
+}
+
 export class Hypergraph {
   constructor() {
     this.edges = new Set([[0]]);
@@ -101,6 +105,10 @@ export class Hypergraph {
   }
 
   matchVertex(vertex, encodedCondition) {
+    if (String(encodedCondition).startsWith("R2M")) {
+      return this.matchGraphRewriteVertex(vertex, encodedCondition);
+    }
+
     const info = this.getVertexInfo(vertex);
     if (!info) return false;
 
@@ -115,6 +123,26 @@ export class Hypergraph {
     let O = [...info.edgeTypes.values()].filter((v) => v === 1).length;
 
     return N_low <= N && N <= N_high && O_low <= O && O <= O_high;
+  }
+
+  matchGraphRewriteVertex(vertex, encodedCondition) {
+    const topology = this.localRewriteTopology(vertex);
+    if (!topology) return false;
+    const chars = String(encodedCondition).slice(3).padEnd(6, "0");
+    const value = (char, fallback = 0) => {
+      const parsed = parseInt(char, 36);
+      return Number.isFinite(parsed) ? parsed : fallback;
+    };
+    const ranges = [
+      [topology.neighbors, value(chars[0]), value(chars[1], 35)],
+      [topology.incidentFaces, value(chars[2]), value(chars[3], 35)],
+    ];
+    for (const [actual, low, high] of ranges) {
+      if (actual < low || actual > high) return false;
+    }
+    const minPairs = value(chars[4]);
+    const minClosedPairs = value(chars[5]);
+    return topology.localPairs >= minPairs && topology.closedPairs >= minClosedPairs;
   }
 
   executeAction(vertex, encodedAction) {
@@ -279,6 +307,20 @@ export class Hypergraph {
     return false;
   }
 
+  localRewriteTopology(vertex) {
+    if (!this.vertexInfo.has(vertex)) return null;
+    const info = this.getVertexInfo(vertex);
+    const counts = [...info.edgeTypes.values()];
+    return {
+      neighbors: info.neighbors.size,
+      incidentFaces: this.surfaceFaces().filter((face) => face.includes(vertex)).length,
+      localPairs: counts.length,
+      openPairs: counts.filter((count) => count === 1).length,
+      closedPairs: counts.filter((count) => count === 2).length,
+      overboundPairs: counts.filter((count) => count > 2).length,
+    };
+  }
+
   executeClosedSurfaceAction(vertex, encodedAction) {
     if (!this.vertexInfo.has(vertex)) {
       return { added: [], removed: [] };
@@ -290,6 +332,10 @@ export class Hypergraph {
     const faces = this.surfaceFaces();
     if (faces.length === 0) {
       return this.seedClosedSurface(vertex);
+    }
+
+    if (String(encodedAction).startsWith("R2")) {
+      return this.executeGraphRewriteBytecode(vertex, encodedAction);
     }
 
     const addTwo = encodedAction[0] === "1";
@@ -315,6 +361,183 @@ export class Hypergraph {
     }
 
     return { added: [], removed: [] };
+  }
+
+  executeGraphRewriteBytecode(vertex, encodedAction) {
+    const code = String(encodedAction).startsWith("R2")
+      ? String(encodedAction).slice(2)
+      : String(encodedAction);
+    const state = {
+      vertex,
+      selectedFace: null,
+      selectedPairKey: null,
+      selectedPairFaces: [],
+      selectedVertices: [],
+      allocated: null,
+      added: [],
+      removed: [],
+      changed: false,
+      atoms: [],
+    };
+
+    for (let index = 0; index < code.length; index += 2) {
+      const atom = code[index];
+      const operand = parseInt(code[index + 1] || "0", 36) || 0;
+      state.atoms.push(atom);
+      const beforeChange = this.hasTopologyChange(state);
+      this.runGraphRewriteAtom(state, atom, operand);
+      if (this.vertexInfo.size > this.MAX_VERTICES) return { added: [], removed: [] };
+      const atomChanged = !beforeChange && this.hasTopologyChange(state);
+      if (atomChanged && state.added.length + state.removed.length > 24) break;
+    }
+
+    state.added = [...new Set(state.added)].filter((id) => this.vertexInfo.has(id));
+    state.removed = [...new Set(state.removed)];
+    return {
+      added: state.added,
+      removed: state.removed,
+      changed: state.changed,
+      operation: "graph-bytecode",
+      atoms: state.atoms.join(""),
+    };
+  }
+
+  runGraphRewriteAtom(state, atom, operand) {
+    if (atom === "H") {
+      state.selectedFace = this.selectLocalHyperedge(state.vertex, operand);
+      state.selectedVertices = state.selectedFace ? [...state.selectedFace] : [];
+      return;
+    }
+    if (atom === "E") {
+      this.selectLocalPair(state, operand);
+      return;
+    }
+    if (atom === "N") {
+      if (this.vertexInfo.size + 1 > this.MAX_VERTICES) return;
+      state.allocated = this.allocateVertex();
+      state.added.push(state.allocated);
+      return;
+    }
+    if (atom === "D") {
+      if (!state.selectedFace) return;
+      if (this.removeEdge(state.selectedFace)) {
+        state.changed = true;
+      }
+      return;
+    }
+    if (atom === "T") {
+      this.addTriangleFromSelectedHyperedge(state, operand);
+      return;
+    }
+    if (atom === "Q") {
+      this.replaceSelectedPairIncidence(state);
+      return;
+    }
+    if (atom === "C") {
+      this.cloneSelectedIncidence(state, operand);
+      return;
+    }
+    if (atom === "M") {
+      this.mergeSelectedVertices(state);
+    }
+  }
+
+  selectLocalHyperedge(vertex, selector = 0) {
+    const faces = this.surfaceFaces();
+    const incident = faces.filter((face) => face.includes(vertex));
+    const candidates = incident.length ? incident : faces;
+    return this.pickByAction(candidates, `R2${selector}`, selector);
+  }
+
+  selectLocalPair(state, selector = 0) {
+    const face = state.selectedFace || this.selectLocalHyperedge(state.vertex, selector);
+    if (!face) return;
+    state.selectedFace = face;
+    const pairs = [
+      [face[0], face[1]],
+      [face[1], face[2]],
+      [face[2], face[0]],
+    ].map((pair) => pairKeyFromVertices(pair[0], pair[1]));
+    const preferred = pairs[selector % pairs.length];
+    const allPairs = this.surfacePairsWithFaces(state.vertex);
+    const fallback = this.surfacePairsWithFaces();
+    const selected = allPairs.find(([key]) => key === preferred)
+      || fallback.find(([key]) => key === preferred)
+      || this.pickByAction(allPairs.length ? allPairs : fallback, `R2${selector}`, selector);
+    if (!selected) return;
+    state.selectedPairKey = selected[0];
+    state.selectedPairFaces = selected[1].map((item) => [...item]);
+    state.selectedVertices = selected[0].split("-").map(Number);
+  }
+
+  addTriangleFromSelectedHyperedge(state, operand = 0) {
+    if (!state.selectedFace || state.allocated === null) return;
+    const face = state.selectedFace;
+    const pairs = [
+      [face[0], face[1], state.allocated],
+      [face[1], face[2], state.allocated],
+      [face[2], face[0], state.allocated],
+    ];
+    const triangle = pairs[operand % pairs.length];
+    if (this.addEdge(triangle)) state.changed = true;
+  }
+
+  replaceSelectedPairIncidence(state) {
+    if (state.allocated === null) return;
+    if (!state.selectedPairKey) this.selectLocalPair(state, 0);
+    if (!state.selectedPairKey || state.selectedPairFaces.length !== 2) return;
+    if (this.pairFacesAreRootFrameOnly(state.selectedPairKey, state.selectedPairFaces)) return;
+
+    const [a, b] = state.selectedPairKey.split("-").map(Number);
+    const c = state.selectedPairFaces[0].find((item) => item !== a && item !== b);
+    const d = state.selectedPairFaces[1].find((item) => item !== a && item !== b);
+    if (c === undefined || d === undefined || c === d) return;
+    for (const face of state.selectedPairFaces) this.removeEdge(face);
+    for (const triangle of [[a, state.allocated, c], [state.allocated, b, c], [a, d, state.allocated], [state.allocated, d, b]]) {
+      this.addEdge(triangle);
+    }
+    state.changed = true;
+  }
+
+  cloneSelectedIncidence(state, selector = 0) {
+    if (state.allocated === null) return;
+    const target = state.selectedVertices[selector % Math.max(1, state.selectedVertices.length)] ?? state.vertex;
+    if (this.rootFrameVertexIds.includes(target)) return;
+    const incident = this.surfaceFaces().filter((face) => face.includes(target));
+    const selected = incident.filter((_, index) => index % 2 === selector % 2);
+    if (!selected.length || selected.length === incident.length) return;
+    for (const face of selected) {
+      const next = face.map((item) => item === target ? state.allocated : item);
+      if (new Set(next).size !== 3 || this.edgeExists(next)) return;
+    }
+    for (const face of selected) {
+      this.removeEdge(face);
+      this.addEdge(face.map((item) => item === target ? state.allocated : item));
+    }
+    state.changed = true;
+  }
+
+  mergeSelectedVertices(state) {
+    if (!state.selectedVertices.length) this.selectLocalPair(state, 0);
+    const [keep, remove] = state.selectedVertices;
+    if (keep === undefined || remove === undefined) return;
+    if (this.rootFrameVertexIds.includes(remove)) return;
+    const replacements = [];
+    for (const edge of this.surfaceFaces()) {
+      if (!edge.includes(remove)) continue;
+      const next = edge.map((item) => item === remove ? keep : item);
+      if (new Set(next).size !== 3 || this.edgeExists(next)) return;
+      replacements.push([edge, next]);
+    }
+    for (const [edge, next] of replacements) {
+      this.removeEdge(edge);
+      this.addEdge(next);
+    }
+    if (replacements.length) {
+      state.removed.push(remove);
+      this.vertexInfo.delete(remove);
+      state.changed = true;
+    }
   }
 
   hasTopologyChange(result) {
