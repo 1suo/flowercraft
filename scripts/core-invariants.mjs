@@ -311,7 +311,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 
 {
   const flower = new Flower(new Genotype([]));
-  flower.graph.executeAction(0, '100000');
+  flower.graph.executeAction(0, 'R4R00000000', 'R4M00000000');
   const topology = flower.getTopologyContextBytes(0);
   assert.equal(topology.length, 8, 'topology context should expose 8 bytes');
   assert.ok(topology[0] > 0, 'topology context should encode local neighbor count');
@@ -322,8 +322,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   flower.cells[0].vm.reg.X = 3;
   const match = flower.cells[0].vm.getMatch();
   const action = flower.cells[0].vm.getAction();
-  assert.ok(match.startsWith('R3M'), 'GG match encoding should use topology-only graph algebra predicates');
-  assert.ok(action.startsWith('R3A'), 'GG action encoding should emit structural graph rewrite programs');
+  assert.ok(match.startsWith('R4M'), 'GG match encoding should use topology-only graph rewrite predicates');
+  assert.ok(action.startsWith('R4R'), 'GG action encoding should emit LHS/RHS rewrite specs');
   assert.equal(flower.graph.matchVertex(0, match), true, 'GG match encoding should be situated in the current local topology');
 }
 
@@ -336,12 +336,12 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   }, 0);
 
   cell.descriptor = descriptorFromBytes([0, 0, 0, 0, 0, 255, 0, 0]);
-  const gated = cell.requestGraphChange({ type: 'applyProceduralRule', args: { action: '110001' } });
+  const gated = cell.requestGraphChange({ type: 'applyProceduralRule', args: { action: 'R4R00000000' } });
   assert.equal(gated.gated, true, 'low-material cells should gate growth rewrites');
   assert.equal(writes, 0, 'gated growth rewrites should not reach the hypergraph');
 
   cell.descriptor = descriptorFromBytes([160, 140, 80, 80, 120, 120, 180, 255]);
-  const passed = cell.requestGraphChange({ type: 'applyProceduralRule', args: { action: '110001' } });
+  const passed = cell.requestGraphChange({ type: 'applyProceduralRule', args: { action: 'R4R00000000' } });
   assert.equal(passed.added.length, 1, 'material cells should pass affordable growth rewrites');
   assert.equal(writes, 1);
 }
@@ -433,7 +433,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 {
   const genotype = new Genotype([new Gene(8, 'GAGAAGGA')]);
   const flower = new Flower(genotype);
-  flower.graph.executeAction(0, '100000');
+  flower.graph.executeAction(0, 'R4R00000000', 'R4M00000000');
   const root = flower.cells[0];
   const carrierChemical = {
     id: 'carrier',
@@ -468,7 +468,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.ok(graph.MAX_VERTICES >= 30000, 'hypergraph vertex ceiling should support high-cell GPU runs');
   assertGraphLinksArePhysicsSafe(graph.toGraphData());
 
-  graph.executeAction(0, '000000');
+  graph.executeAction(0, 'R4R00000000', 'R4M00000000');
   const graphData = graph.toGraphData();
   assert.deepEqual(graphData.nodes.map((n) => n.id), [0, 1, 2, 3]);
   assert.equal(graphData.indices.length, 12, 'closed-surface mode should seed a tetrahedral surface');
@@ -504,17 +504,14 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 
 {
   const graph = new Hypergraph();
-  graph.addEdge([0, 1]);
-  graph.addEdge([0, 2]);
-  graph.addEdge([1, 2, 3]);
-  graph.addEdge([1, 2, 4]);
+  graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00000000' });
 
   const before = graph.snapshot().map((edge) => edge.join('-')).sort();
-  const result = graph.applyProceduralRule({ id: 0, match: '0!0!', action: '000002' });
+  const result = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00003000' });
   const after = graph.snapshot().map((edge) => edge.join('-')).sort();
 
-  assert.equal(result.constrained, true, 'local topology constraints should reject overbound tissue pairs');
-  assert.deepEqual(after, before, 'constrained hypergraph rewrites should roll back without changing the algebra');
+  assert.equal(result.constrained, true, 'local topology constraints should reject invalid R4 RHS patches');
+  assert.deepEqual(after, before, 'constrained R4 rewrites should roll back exactly');
 }
 
 {
@@ -538,8 +535,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   );
 
   const generated = new Hypergraph();
-  const result = generated.applyProceduralRule({ id: 0, match: '0!0!', action: '101000' });
-  assert.equal(result.constrained, undefined, 'isolated triangle actions should be completed before validation');
+  const result = generated.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00000000' });
+  assert.equal(result.constrained, undefined, 'R4 seed primitive should validate without rollback');
   assert.equal(result.added.length, 3, 'closed-surface completion should report the cap vertex for cell creation');
   assert.equal(generated.validateLocalTopology().valid, true, 'generated surface primitive should validate as closed');
   assert.equal(generated.toGraphData().indices.length, 12, 'completed primitive should render four triangular faces');
@@ -547,9 +544,10 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 
 {
   const graph = new Hypergraph();
-  for (const action of ['000000', '010001', '100002', '110000', '001001', '101002']) {
-    graph.applyProceduralRule({ id: 0, match: '0!0!', action });
-    assert.equal(graph.validateLocalTopology().valid, true, `closed-surface action ${action} should preserve topology`);
+  graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00000000' });
+  for (const action of ['R4R00000000', 'R4R01000000', 'R4R01011000']) {
+    graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action });
+    assert.equal(graph.validateLocalTopology().valid, true, `R4 closed-surface rewrite ${action} should preserve topology`);
   }
   const edges = graph.snapshot();
   assert.equal(edges.some((edge) => edge.length === 2), false, 'closed-surface mode should not emit naked binary edges');
@@ -557,76 +555,31 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
-  const runClosedSurfaceAction = (action) => {
-    const graph = new Hypergraph();
-    graph.applyProceduralRule({ id: 0, match: '0!0!', action: '000000' });
-    const before = graph.snapshot();
-    const result = graph.applyProceduralRule({ id: 0, match: '0!0!', action });
-    assert.equal(graph.validateLocalTopology().valid, true, `procedural closed-surface action ${action} should validate`);
-    assert.equal(graph.snapshot().some((edge) => edge.length === 2), false, `procedural closed-surface action ${action} should not emit binary edges`);
-    return {
-      added: result.added?.length || 0,
-      dFaces: graph.surfaceFaces().length - before.filter((edge) => edge.length === 3).length,
-      signature: graph.snapshot().map((edge) => edge.join('-')).sort().join('|'),
-    };
-  };
-
-  const twoChildPatch = runClosedSurfaceAction('111000');
-  const fanPatch = runClosedSurfaceAction('100010');
-  const edgePatch = runClosedSurfaceAction('010000');
-
-  assert.equal(twoChildPatch.added, 2, 'A+C closed-surface action should synthesize a two-child face patch');
-  assert.ok(fanPatch.added > 1, 'A+E closed-surface action should procedurally split an incident face fan');
-  assert.equal(edgePatch.added, 1, 'B closed-surface action should attach through a local surface edge split');
-  assert.notEqual(twoChildPatch.signature, fanPatch.signature, 'raw action bits should produce distinct closed-surface patches');
-  assert.notEqual(fanPatch.signature, edgePatch.signature, 'closed-surface mode should preserve raw bit procedurality');
-}
-
-{
   const graph = new Hypergraph();
-  graph.applyProceduralRule({ id: 0, match: '0!0!', action: '000000' });
-  const before = graph.snapshot().map((edge) => edge.join('-')).sort();
-  const faceRewrite = graph.applyProceduralRule({ id: 0, match: 'R2M0z0z00', action: 'R2H0N0D0T0T1T2' });
-  assert.equal(faceRewrite.operation, 'graph-bytecode', 'R2 actions should execute through graph bytecode');
-  assert.equal(faceRewrite.added.length, 1, 'generic graph atoms should report only vertices present in topology');
-  assert.equal(graph.validateLocalTopology().valid, true, 'generic graph bytecode should preserve closed 2-manifold validity');
-  assert.ok(graph.surfaceFaces().length > before.length, 'generic graph bytecode should grow triangular surface area');
-  assert.equal(graph.snapshot().some((edge) => edge.length === 2), false, 'generic graph bytecode should not emit binary edges in closed mode');
+  const seed = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00000000' });
+  assert.equal(seed.added.length, 3, 'R4 rewrite should seed an empty closed surface');
 
-  const pairRewrite = graph.applyProceduralRule({ id: 0, match: 'R2M0z0z00', action: 'R2H0E0N0Q0' });
-  assert.equal(pairRewrite.operation, 'graph-bytecode', 'selected pair incidence rewrite should use graph bytecode');
-  assert.equal(graph.validateLocalTopology().valid, true, 'selected pair incidence rewrite should preserve closed 2-manifold validity');
+  const beforeFaces = graph.surfaceFaces().length;
+  const faceRewrite = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00000000' });
+  assert.equal(faceRewrite.operation, 'graph-rewrite-r4', 'R4 face rewrite should execute through LHS/RHS materialization');
+  assert.equal(faceRewrite.lhs, 'face', 'R4 face rewrite should bind a face LHS');
+  assert.equal(faceRewrite.added.length, 1, 'R4 face rewrite should allocate one RHS vertex');
+  assert.equal(graph.surfaceFaces().length, beforeFaces + 2, 'R4 face RHS should replace one face with three triangles');
+  assert.equal(graph.validateLocalTopology().valid, true, 'R4 face rewrite should preserve closed 2-manifold validity');
+  assert.equal(graph.snapshot().some((edge) => edge.length === 2), false, 'R4 rewrite should not emit binary edges');
 
-  const invalid = new Hypergraph();
-  invalid.applyProceduralRule({ id: 0, match: '0!0!', action: '000000' });
-  const invalidBefore = invalid.snapshot().map((edge) => edge.join('-')).sort();
-  const rejected = invalid.applyProceduralRule({ id: 0, match: 'R2M0z0z00', action: 'R2H0N0D0' });
-  const invalidAfter = invalid.snapshot().map((edge) => edge.join('-')).sort();
-  assert.equal(rejected.constrained, true, 'invalid graph bytecode should be constrained');
-  assert.deepEqual(invalidAfter, invalidBefore, 'invalid graph bytecode should roll back exactly');
+  const pairRewrite = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R01000000' });
+  assert.equal(pairRewrite.operation, 'graph-rewrite-r4', 'R4 pair rewrite should execute through LHS/RHS materialization');
+  assert.equal(pairRewrite.lhs, 'pair', 'R4 pair rewrite should bind an adjacent-face pair LHS');
+  assert.equal(graph.validateLocalTopology().valid, true, 'R4 pair rewrite should preserve closed 2-manifold validity');
 
-  const protectedRoot = new Hypergraph();
-  protectedRoot.applyProceduralRule({ id: 0, match: '0!0!', action: '000000' });
-  protectedRoot.applyProceduralRule({ id: 0, match: 'R2M0z0z00', action: 'R2H0E0M0' });
-  assert.ok(protectedRoot.getAllVertices().includes(0), 'graph bytecode should not remove or merge away root-frame vertices');
-  assert.equal(protectedRoot.validateLocalTopology().valid, true, 'root-protected bytecode should leave topology valid');
-}
+  const beforeLegacy = graph.snapshot().map((edge) => edge.join('-')).sort();
+  const legacy = graph.applyProceduralRule({ id: 0, match: 'R3M0z0z000z', action: 'R3A00000000' });
+  const afterLegacy = graph.snapshot().map((edge) => edge.join('-')).sort();
+  assert.deepEqual(legacy, { added: [], removed: [] }, 'legacy R3 actions should be inactive');
+  assert.deepEqual(afterLegacy, beforeLegacy, 'legacy action prefixes should not mutate topology');
 
-{
-  const graph = new Hypergraph();
-  graph.applyProceduralRule({ id: 0, match: '0!0!', action: '000000' });
-  const before = graph.snapshot().map((edge) => edge.join('-')).sort();
-  const faceRewrite = graph.applyProceduralRule({ id: 0, match: 'R3M0z0z000z', action: 'R3A00000000' });
-  assert.equal(faceRewrite.operation, 'graph-rewrite', 'R3 actions should execute through structural graph rewrite programs');
-  assert.equal(faceRewrite.added.length, 1, 'R3 face rewrite should report only vertices present in topology');
-  assert.equal(faceRewrite.materialized, 0, 'R3 closed rewrite should not leave local pair defects to materialize');
-  assert.equal(graph.validateLocalTopology().valid, true, 'R3 structural rewrite should preserve closed 2-manifold validity');
-  assert.ok(graph.surfaceFaces().length > before.length, 'R3 structural rewrite should grow triangular surface area');
-  assert.equal(graph.snapshot().some((edge) => edge.length === 2), false, 'R3 structural rewrite should not emit binary edges in closed mode');
-
-  const pairRewrite = graph.applyProceduralRule({ id: 0, match: 'R3M0z0z000z', action: 'R3A00003000' });
-  assert.equal(pairRewrite.operation, 'graph-rewrite', 'R3 selected pair rewrite should use structural graph programs');
-  assert.equal(graph.validateLocalTopology().valid, true, 'R3 selected pair rewrite should preserve closed 2-manifold validity');
+  assert.ok(graph.getAllVertices().includes(0), 'R4 rewrites should not remove root-frame vertices');
 }
 
 {
@@ -807,14 +760,14 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const growthGraph = new Hypergraph();
   const xpbdGrowth = new PhysicsXPBD();
   const actionBatches = [
-    ['000000', '010001', '100002'],
-    ['110000', '001001', '101002'],
-    ['111111', '011011', '100111'],
-    ['010101', '111000', '001010'],
+    ['R4R00000000', 'R4R00000000', 'R4R01000000'],
+    ['R4R00000000', 'R4R01011000', 'R4R00000000'],
+    ['R4R01000000', 'R4R00000000', 'R4R01011000'],
+    ['R4R00000000', 'R4R01000000', 'R4R00000000'],
   ];
   for (const batch of actionBatches) {
     for (const action of batch) {
-      growthGraph.applyProceduralRule({ id: 0, match: '0!0!', action });
+      growthGraph.applyProceduralRule({ id: 0, match: 'R4M00000000', action });
     }
     const graphData = growthGraph.toGraphData();
     xpbdGrowth.init(graphData.nodes, graphData.links, graphData.indices);

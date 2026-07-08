@@ -42,7 +42,7 @@ export class GeneVM {
     this.lastRun = null;
 
     this.getRegisterMatch = () =>
-      `R3M0z0z0000`;
+      `R4M00000000`;
 
     this.getMatch = () => {
       const neighborCount = topologyCount(this.cell, 0, 24);
@@ -55,14 +55,17 @@ export class GeneVM {
       const faceRadius = this.reg.F ? 0 : Math.floor(Math.max(0, Math.min(1, this.reg.R)) * 2);
       const localPairs = topologyCount(this.cell, 4, 24);
       const closedCount = topologyCount(this.cell, 2, 32);
+      const boundary = Math.round((this.cell.getTopologyByte?.(7) || 0) / 64);
       return [
-        'R3M',
-        encodeTopologyWindow(neighborCount, neighborRadius),
-        encodeTopologyWindow(incidentFaceCount, faceRadius),
-        encodeBand(localPairs),
-        encodeBand(closedCount),
-        encodeBand(Math.round((this.cell.getTopologyByte?.(5) || 0) / 36)),
-        encodeBand(Math.round((this.cell.getTopologyByte?.(7) || 0) / 36)),
+        'R4M',
+        encodeBand(neighborRadius + faceRadius, 35),
+        encodeBand((this.reg.X + this.reg.L) % 4, 35),
+        encodeBand(neighborCount, 35),
+        encodeBand(incidentFaceCount, 35),
+        encodeBand(localPairs, 35),
+        encodeBand(closedCount, 35),
+        encodeBand(boundary, 35),
+        encodeBand(this.reg.F ? 1 : 0, 35),
       ].join("");
     };
 
@@ -77,7 +80,7 @@ export class GeneVM {
         this.reg.R * 31 + (this.reg.F ? 17 : 0),
         this.reg.X * 11 + this.reg.L * 5 + this.reg.R * 23,
       ].map((value) => encodeBand(value, 35));
-      return `R3A${bytes.join("")}`;
+      return `R4R${bytes.join("")}`;
     };
 
     this.getCellAction = () => {

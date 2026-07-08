@@ -347,30 +347,18 @@ export class Cell {
     const closedRatio = this.getTopologyByte(6) / 255;
     const overboundPairs = this.getTopologyByte(3) / 64;
 
-    if (String(action).startsWith("R3")) {
-      const bytes = String(action).replace(/^R3A?/, "").split("").map((char) => {
+    if (String(action).startsWith("R4R")) {
+      const bytes = String(action).slice(3).split("").map((char) => {
         const parsed = parseInt(char || "0", 36);
         return Number.isFinite(parsed) ? parsed : 0;
       });
-      const allocCost = 0.08 * (1 + ((bytes[3] || 0) % 2));
-      const constructCost = 0.04 * (3 + ((bytes[4] || 0) % 4));
-      const incidenceCost = ((bytes[5] || 0) % 4) >= 2 ? 0.12 : 0.06;
+      const pairPatch = ((bytes[1] || 0) % 2) === 1;
+      const allocCost = 0.08 * (pairPatch ? 1 + ((bytes[3] || 0) % 2) : 1);
+      const constructCost = pairPatch ? 0.18 : 0.12;
+      const searchCost = Math.min(0.12, 0.02 * (1 + ((bytes[7] || 0) % 6)));
       const materializeCost = Math.min(0.16, 0.025 * (1 + ((bytes[7] || 0) % 6)));
-      return clamp01(0.14 + allocCost + constructCost + incidenceCost + materializeCost
+      return clamp01(0.14 + allocCost + constructCost + searchCost + materializeCost
         + Math.min(0.20, neighbors * 0.018 + closedRatio * 0.04 + overboundPairs * 0.08));
-    }
-
-    if (String(action).startsWith("R2")) {
-      const atoms = String(action).slice(2).match(/[A-Z][0-9a-z]?/g) || [];
-      const atomCost = atoms.reduce((sum, atom) => {
-        const code = atom[0];
-        if (code === "N") return sum + 0.10;
-        if (code === "D" || code === "T") return sum + 0.045;
-        if (code === "Q" || code === "C") return sum + 0.16;
-        if (code === "M") return sum + 0.12;
-        return sum + 0.02;
-      }, 0);
-      return clamp01(0.12 + atomCost + Math.min(0.20, neighbors * 0.018 + closedRatio * 0.04 + overboundPairs * 0.08));
     }
 
     if (action[3] === "1") return clamp01(0.06 + closedRatio * 0.08);
