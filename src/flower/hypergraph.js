@@ -156,6 +156,74 @@ export class Hypergraph {
       .sort((a, b) => this.edgeKey(a).localeCompare(this.edgeKey(b)));
   }
 
+  orientedSurfaceFaces() {
+    const faces = this.surfaceFaces();
+    if (!faces.length) return [];
+    const faceByKey = new Map(faces.map((face) => [this.edgeKey(face), [...face]]));
+    const pairToFaces = new Map();
+    for (const face of faces) {
+      for (const pairKey of this.edgePairKeys(face)) {
+        const list = pairToFaces.get(pairKey) || [];
+        list.push(this.edgeKey(face));
+        pairToFaces.set(pairKey, list);
+      }
+    }
+
+    const oriented = new Map();
+    const keys = [...faceByKey.keys()].sort();
+    for (const startKey of keys) {
+      if (oriented.has(startKey)) continue;
+      oriented.set(startKey, [...faceByKey.get(startKey)]);
+      const queue = [startKey];
+      while (queue.length) {
+        const key = queue.shift();
+        const face = oriented.get(key);
+        for (const pairKey of this.edgePairKeys(face)) {
+          const neighbors = pairToFaces.get(pairKey) || [];
+          for (const neighborKey of neighbors) {
+            if (neighborKey === key || oriented.has(neighborKey)) continue;
+            const neighbor = [...faceByKey.get(neighborKey)];
+            const [a, b] = pairKey.split("-").map(Number);
+            const currentDirection = this.directedPairSign(face, a, b);
+            const neighborDirection = this.directedPairSign(neighbor, a, b);
+            if (currentDirection === neighborDirection) {
+              [neighbor[1], neighbor[2]] = [neighbor[2], neighbor[1]];
+            }
+            oriented.set(neighborKey, neighbor);
+            queue.push(neighborKey);
+          }
+        }
+      }
+    }
+
+    const result = keys.map((key) => oriented.get(key));
+    return this.orientedFacesSignedVolume(result) < 0
+      ? result.map(([a, b, c]) => [a, c, b])
+      : result;
+  }
+
+  directedPairSign(face, a, b) {
+    for (let index = 0; index < face.length; index++) {
+      const current = face[index];
+      const next = face[(index + 1) % face.length];
+      if (current === a && next === b) return 1;
+      if (current === b && next === a) return -1;
+    }
+    return 0;
+  }
+
+  orientedFacesSignedVolume(faces) {
+    let volume = 0;
+    for (const [a, b, c] of faces) {
+      volume += (
+        a * (b - c)
+        + b * (c - a)
+        + c * (a - b)
+      );
+    }
+    return volume;
+  }
+
   edgeExists(edge) {
     const key = this.edgeKey(edge);
     for (const existing of this.edges) {
@@ -234,7 +302,7 @@ export class Hypergraph {
 
     const candidates = this.materializeRewriteCandidates(spec, binding);
     for (const candidate of candidates.slice(0, spec.rhs.searchBudget)) {
-      const result = this.applyRewriteCandidate(candidate);
+      const result = this.tryRewriteCandidate(candidate, vertex);
       if (this.hasTopologyChange(result)) return result;
     }
     return { added: [], removed: [] };
@@ -392,6 +460,28 @@ export class Hypergraph {
 
   materializeFaceRewriteCandidates(spec, binding) {
     const { f0, f1, f2 } = binding.slots;
+    const center = {
+      kind: "face",
+      removeFaces: binding.removeFaces,
+      allocations: ["x0"],
+      triangles: [
+        [f0, f1, "x0"],
+        [f1, f2, "x0"],
+        [f2, f0, "x0"],
+      ],
+    };
+    const twoVertex = {
+      kind: "face",
+      removeFaces: binding.removeFaces,
+      allocations: ["x0", "x1"],
+      triangles: [
+        [f0, f1, "x0"],
+        [f1, f2, "x0"],
+        [f2, f0, "x1"],
+        [f0, "x0", "x1"],
+        [f2, "x1", "x0"],
+      ],
+    };
     if (spec.rhs.variant === 3) {
       return [
         {
@@ -403,36 +493,14 @@ export class Hypergraph {
             [f1, f2, "x0"],
           ],
         },
+        center,
+        twoVertex,
       ];
     }
     if (spec.rhs.allocated > 1 || spec.rhs.variant === 1) {
-      return [
-        {
-          kind: "face",
-          removeFaces: binding.removeFaces,
-          allocations: ["x0", "x1"],
-          triangles: [
-            [f0, f1, "x0"],
-            [f1, f2, "x0"],
-            [f2, f0, "x1"],
-            [f0, "x0", "x1"],
-            [f2, "x1", "x0"],
-          ],
-        },
-      ];
+      return [twoVertex, center];
     }
-    return [
-      {
-        kind: "face",
-        removeFaces: binding.removeFaces,
-        allocations: ["x0"],
-        triangles: [
-          [f0, f1, "x0"],
-          [f1, f2, "x0"],
-          [f2, f0, "x0"],
-        ],
-      },
-    ];
+    return [center, twoVertex];
   }
 
   materializeVertexRewriteCandidates(spec, binding) {
@@ -508,10 +576,32 @@ export class Hypergraph {
         ["x0", "x1", p1],
       ],
     };
-    if (spec.rhs.variant === 2) return [flip, oneVertex];
+    if (spec.rhs.variant === 2) return [flip, oneVertex, twoVertex];
     return spec.rhs.allocated > 1 && spec.rhs.variant % 2 === 1
-      ? [twoVertex, oneVertex]
-      : [oneVertex, twoVertex];
+      ? [twoVertex, oneVertex, flip]
+      : [oneVertex, twoVertex, flip];
+  }
+
+  tryRewriteCandidate(candidate, anchorVertex) {
+    this.beginTransaction();
+    const affected = new Set([anchorVertex]);
+    for (const face of candidate.removeFaces || []) {
+      for (const vertex of face) affected.add(vertex);
+    }
+    const result = this.applyRewriteCandidate(candidate);
+    for (const added of result.added || []) affected.add(added);
+    for (const vertex of [...affected]) {
+      const info = this.getVertexInfo(vertex);
+      if (!info) continue;
+      for (const neighbor of info.neighbors) affected.add(neighbor);
+    }
+    const validation = this.validateLocalTopology(affected, this.getEdgesTouchingVertices(affected));
+    if (!validation.valid || !this.hasTopologyChange(result)) {
+      this.rollbackTransaction();
+      return { added: [], removed: [] };
+    }
+    this.commitTransaction();
+    return result;
   }
 
   applyRewriteCandidate(candidate) {
@@ -637,6 +727,9 @@ export class Hypergraph {
 
   applyProceduralRule({ id, match, action }) {
     if (this.matchVertex(id, match)) {
+      if (String(action).startsWith("R4R")) {
+        return this.executeAction(id, action, match);
+      }
       this.beginTransaction();
       const affected = this.getAffectedVertices(id);
       const result = this.executeAction(id, action, match);
@@ -1029,7 +1122,7 @@ export class Hypergraph {
     const indices = [];
 
     for (const edge of this.edges) {
-      const edgeArray = this.edgeArray(edge).sort((a, b) => a - b); // Ensure consistency
+      const edgeArray = this.edgeArray(edge).sort((a, b) => a - b);
 
       // Create links for graph edges
       for (let i = 0; i < edgeArray.length; i++) {
@@ -1044,21 +1137,18 @@ export class Hypergraph {
         }
       }
 
-      // Create triangles for hypergraph visualization
-      if (edgeArray.length >= 3) {
-        for (let i = 1; i < edgeArray.length - 1; i++) {
-          const index0 = nodeIdToIndex.get(edgeArray[0]);
-          const index1 = nodeIdToIndex.get(edgeArray[i]);
-          const index2 = nodeIdToIndex.get(edgeArray[i + 1]);
+    }
 
-          if (
-            index0 !== undefined &&
-            index1 !== undefined &&
-            index2 !== undefined
-          ) {
-            indices.push(index0, index1, index2);
-          }
-        }
+    for (const face of this.orientedSurfaceFaces()) {
+      const index0 = nodeIdToIndex.get(face[0]);
+      const index1 = nodeIdToIndex.get(face[1]);
+      const index2 = nodeIdToIndex.get(face[2]);
+      if (
+        index0 !== undefined &&
+        index1 !== undefined &&
+        index2 !== undefined
+      ) {
+        indices.push(index0, index1, index2);
       }
     }
 

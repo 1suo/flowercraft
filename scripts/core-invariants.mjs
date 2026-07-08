@@ -102,6 +102,21 @@ function signedTriangleVolume(nodes, indices) {
   return total;
 }
 
+function directedSurfaceEdgeBalance(indices) {
+  const counts = new Map();
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    const tri = [indices[i], indices[i + 1], indices[i + 2]];
+    for (let j = 0; j < 3; j++) {
+      const a = tri[j];
+      const b = tri[(j + 1) % 3];
+      const key = `${Math.min(a, b)}-${Math.max(a, b)}`;
+      const direction = a < b ? 1 : -1;
+      counts.set(key, (counts.get(key) || 0) + direction);
+    }
+  }
+  return counts;
+}
+
 function vectorSub(a, b) {
   return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
 }
@@ -478,6 +493,10 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const graphData = graph.toGraphData();
   assert.deepEqual(graphData.nodes.map((n) => n.id), [0, 1, 2, 3]);
   assert.equal(graphData.indices.length, 12, 'closed-surface mode should seed a tetrahedral surface');
+  assert.ok(
+    [...directedSurfaceEdgeBalance(graphData.indices).values()].every((count) => count === 0),
+    'exported closed-surface triangle indices should have consistent opposite winding across shared edges',
+  );
   assert.equal(graphData.nodes.filter((node) => node.rootFrame).length, 4, 'initial tetrahedron should export as the fixed root frame');
   assert.ok(
     graphData.nodes.every((node) => Number.isFinite(node.x) && Number.isFinite(node.y) && Number.isFinite(node.z)),
@@ -513,11 +532,12 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00000000' });
 
   const before = graph.snapshot().map((edge) => edge.join('-')).sort();
-  const result = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00003000' });
+  const result = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00003005' });
   const after = graph.snapshot().map((edge) => edge.join('-')).sort();
 
-  assert.equal(result.constrained, true, 'local topology constraints should reject invalid R4 RHS patches');
-  assert.deepEqual(after, before, 'constrained R4 rewrites should roll back exactly');
+  assert.equal(result.constrained, undefined, 'invalid first-choice R4 RHS should fall through to another legal candidate');
+  assert.notDeepEqual(after, before, 'R4 candidate search should keep a legal materialized fallback instead of rolling back the action');
+  assert.equal(graph.validateLocalTopology().valid, true, 'R4 candidate fallback should preserve closed topology');
 }
 
 {
@@ -578,6 +598,10 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.equal(pairRewrite.operation, 'graph-rewrite-r4', 'R4 pair rewrite should execute through LHS/RHS materialization');
   assert.equal(pairRewrite.lhs, 'pair', 'R4 pair rewrite should bind an adjacent-face pair LHS');
   assert.equal(graph.validateLocalTopology().valid, true, 'R4 pair rewrite should preserve closed 2-manifold validity');
+  assert.ok(
+    [...directedSurfaceEdgeBalance(graph.toGraphData().indices).values()].every((count) => count === 0),
+    'R4 rewrites should export consistently wound triangle indices',
+  );
 
   const faceVariant = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00001000' });
   assert.equal(faceVariant.lhs, 'face', 'R4 face variants should still bind a face LHS');
