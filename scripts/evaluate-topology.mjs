@@ -1534,6 +1534,99 @@ function branchingMetrics(graph, distances) {
   };
 }
 
+function graphRegularityMetrics(graph, distances) {
+  const adjacency = buildAdjacency(graph);
+  const vertices = graph.getAllVertices();
+  const shells = new Map();
+  const transitionPairs = new Map();
+
+  for (const vertex of vertices) {
+    const distance = distances.get(vertex);
+    if (!Number.isFinite(distance) || distance < 0) continue;
+    if (!shells.has(distance)) shells.set(distance, {
+      vertices: [],
+      degrees: [],
+      outwardCounts: [],
+      signatures: new Map(),
+    });
+    const neighbors = adjacency.get(vertex) || new Set();
+    const outward = [...neighbors].filter((neighbor) => distances.get(neighbor) === distance + 1).length;
+    const topology = vertexTopology(graph, distances, vertex);
+    const shell = shells.get(distance);
+    shell.vertices.push(vertex);
+    shell.degrees.push(neighbors.size);
+    shell.outwardCounts.push(outward);
+    inc(shell.signatures, signatureFor(topology));
+  }
+
+  for (const edge of graph.edges) {
+    const verticesInEdge = edgeArray(edge);
+    for (let i = 0; i < verticesInEdge.length; i++) {
+      for (let j = i + 1; j < verticesInEdge.length; j++) {
+        const a = distances.get(verticesInEdge[i]);
+        const b = distances.get(verticesInEdge[j]);
+        if (!Number.isFinite(a) || !Number.isFinite(b) || a < 0 || b < 0 || Math.abs(a - b) !== 1) continue;
+        inc(transitionPairs, Math.min(a, b));
+      }
+    }
+  }
+
+  const shellIds = [...shells.keys()].sort((a, b) => a - b);
+  if (shellIds.length < 3) {
+    return {
+      regularStructureScore: 0,
+      degreeShellSmoothness: 0,
+      branchShellSmoothness: 0,
+      ringSizeSmoothness: 0,
+      signatureCoherence: 0,
+      shellCount: shellIds.length,
+      avgShellDegreeNoise: 0,
+      avgShellBranchNoise: 0,
+      degreeDeltaRoughness: 0,
+      ringDeltaRoughness: 0,
+    };
+  }
+
+  const degreeMeans = shellIds.map((id) => mean(shells.get(id).degrees));
+  const branchMeans = shellIds.map((id) => mean(shells.get(id).outwardCounts));
+  const ringSizes = shellIds.slice(0, -1).map((id) => transitionPairs.get(id) || 0);
+  const degreeDeltas = degreeMeans.slice(1).map((value, index) => value - degreeMeans[index]);
+  const branchDeltas = branchMeans.slice(1).map((value, index) => value - branchMeans[index]);
+  const ringDeltas = ringSizes.slice(1).map((value, index) => Math.log1p(value) - Math.log1p(ringSizes[index]));
+  const shellDegreeNoise = mean(shellIds.map((id) => stdev(shells.get(id).degrees)));
+  const shellBranchNoise = mean(shellIds.map((id) => stdev(shells.get(id).outwardCounts)));
+  const signatureCoherence = mean(shellIds.map((id) => {
+    const shell = shells.get(id);
+    const dominant = Math.max(0, ...shell.signatures.values());
+    return dominant / Math.max(1, shell.vertices.length);
+  }));
+  const degreeDeltaRoughness = stdev(degreeDeltas);
+  const branchDeltaRoughness = stdev(branchDeltas);
+  const ringDeltaRoughness = stdev(ringDeltas);
+  const degreeShellSmoothness = clamp01(1 - (shellDegreeNoise * 0.25 + degreeDeltaRoughness * 0.42));
+  const branchShellSmoothness = clamp01(1 - (shellBranchNoise * 0.32 + branchDeltaRoughness * 0.52));
+  const ringSizeSmoothness = clamp01(1 - ringDeltaRoughness * 1.20);
+  const regularStructureScore = clamp01(
+    degreeShellSmoothness * 0.30
+    + branchShellSmoothness * 0.25
+    + ringSizeSmoothness * 0.25
+    + signatureCoherence * 0.20,
+  );
+
+  return {
+    regularStructureScore: round(regularStructureScore),
+    degreeShellSmoothness: round(degreeShellSmoothness),
+    branchShellSmoothness: round(branchShellSmoothness),
+    ringSizeSmoothness: round(ringSizeSmoothness),
+    signatureCoherence: round(signatureCoherence),
+    shellCount: shellIds.length,
+    avgShellDegreeNoise: round(shellDegreeNoise),
+    avgShellBranchNoise: round(shellBranchNoise),
+    degreeDeltaRoughness: round(degreeDeltaRoughness),
+    ringDeltaRoughness: round(ringDeltaRoughness),
+  };
+}
+
 function surfaceArchitectureMetrics(graph, snapshot) {
   const surface = buildDualSurface(graph, snapshot.distances);
   const faceCount = surface.faces.length;
@@ -1541,6 +1634,7 @@ function surfaceArchitectureMetrics(graph, snapshot) {
   const flatSurface = flatSurfaceMetrics(surface);
   const chunks = chunkMetrics(surface);
   const branching = branchingMetrics(graph, snapshot.distances);
+  const regularity = graphRegularityMetrics(graph, snapshot.distances);
 
   if (faceCount === 0) {
     return {
@@ -1558,6 +1652,7 @@ function surfaceArchitectureMetrics(graph, snapshot) {
       faceDensity: 0,
       chunks,
       branching,
+      regularity,
     };
   }
 
@@ -1587,6 +1682,7 @@ function surfaceArchitectureMetrics(graph, snapshot) {
     faceDensity: round(faceDensity),
     chunks,
     branching,
+    regularity,
   };
 }
 
@@ -1777,6 +1873,7 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
   const bodyPlan = bodyPlanMetrics(flower.graph, finalSnapshot, snapshots);
   const descriptorRoles = descriptorRoleMetrics(flower, finalSnapshot);
   const chemicalDevelopment = chemicalDevelopmentMetrics(evaluationContextSource, flower, finalSnapshot, growthTelemetry);
+  const regularity = finalSnapshot.architecture.regularity;
   const bigBranchPenalty = topology.parts.bigBranchPenalty || 0;
   const sizeGate = clamp01((1 - vertexCount.smallVertexPenalty) ** 1.15);
   const branchGate = clamp01(1 - bigBranchPenalty * 0.45);
@@ -1802,20 +1899,22 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
     + capGate * 0.10,
   );
   const bodyStage = clamp01(
-    bodyPlan.bodyPlanScore * 0.38
-    + branchGate * 0.17
-    + earlyBranchGate * 0.15
-    + boundaryBand * 0.12
-    + tissue2d.sheetQualityScore * 0.10
-    + tissue2d.densityScore * 0.08,
+    bodyPlan.bodyPlanScore * 0.30
+    + regularity.regularStructureScore * 0.24
+    + branchGate * 0.14
+    + earlyBranchGate * 0.12
+    + boundaryBand * 0.09
+    + tissue2d.sheetQualityScore * 0.07
+    + tissue2d.densityScore * 0.04,
   );
   const patternStage = clamp01(
-    bodyPlan.radialBalance * 0.24
-    + bodyPlan.growthFrontCoherence * 0.22
-    + bodyPlan.curvatureCleanScore * 0.18
-    + finalSnapshot.architecture.chunks.chunkDiversityScore * 0.16
-    + descriptorRoles.roleSeparationScore * 0.12
-    + color.colorRichness * 0.08,
+    regularity.regularStructureScore * 0.30
+    + bodyPlan.radialBalance * 0.18
+    + bodyPlan.growthFrontCoherence * 0.17
+    + bodyPlan.curvatureCleanScore * 0.14
+    + finalSnapshot.architecture.chunks.chunkDiversityScore * 0.10
+    + descriptorRoles.roleSeparationScore * 0.07
+    + color.colorRichness * 0.04,
   );
   const chemistryStage = clamp01(
     chemicalDevelopment.chemistryScore * 0.58
@@ -1825,6 +1924,7 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
   );
   const stagedFitness = Math.max(0, Math.log1p(tissue2d.largestFlatSurfaceFaces || 0) * 4)
     * (0.25 + interiorBoundaryScore * 0.75)
+    * (0.16 + regularity.regularStructureScore * 0.84)
     * viabilityStage
     * (0.20 + bodyStage * 0.80)
     * (0.35 + patternStage * 0.65)
@@ -1868,6 +1968,7 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
     colorRichnessScore: color.colorRichness,
     contextScore: context.contextScore,
     bodyPlanScore: bodyPlan.bodyPlanScore,
+    regularStructureScore: regularity.regularStructureScore,
     chemistryScore: chemicalDevelopment.chemistryScore,
     roleSeparationScore: descriptorRoles.roleSeparationScore,
     stagedFitness: {
@@ -1875,6 +1976,7 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
       bodyStage: round(bodyStage),
       patternStage: round(patternStage),
       chemistryStage: round(chemistryStage),
+      regularityStage: round(regularity.regularStructureScore),
       interiorBoundaryScore: round(interiorBoundaryScore),
       boundaryBand: round(boundaryBand),
       legacyInnerBoundaryRatio: innerBoundaryRatio,
@@ -1909,6 +2011,7 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
     color,
     context,
     bodyPlan,
+    regularity,
     chemicalDevelopment,
     descriptorRoles,
     growthTelemetry: {
@@ -1931,6 +2034,7 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
       largestSurfaceRatio: snapshot.architecture.largestSurfaceRatio,
       chunkDiversityScore: snapshot.architecture.chunks.chunkDiversityScore,
       earlyBranchingPenalty: snapshot.architecture.branching.earlyBranchingPenalty,
+      regularStructureScore: snapshot.architecture.regularity.regularStructureScore,
     })),
   };
 }

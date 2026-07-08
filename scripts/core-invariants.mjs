@@ -835,6 +835,16 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   ]) {
     assert.ok(evaluatorSource.includes(token), `topology evaluator current-winner resume should include ${token}`);
   }
+  for (const token of [
+    'graphRegularityMetrics',
+    'regularStructureScore',
+    'degreeShellSmoothness',
+    'ringSizeSmoothness',
+    'regularityStage',
+    '* (0.16 + regularity.regularStructureScore * 0.84)',
+  ]) {
+    assert.ok(evaluatorSource.includes(token), `topology evaluator regularity selection should include ${token}`);
+  }
 }
 
 {

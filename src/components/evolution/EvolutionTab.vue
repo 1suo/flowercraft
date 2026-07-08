@@ -167,6 +167,10 @@
             <strong>{{ formatScore(selectedCandidate.tissue2dGate) }}</strong>
           </div>
           <div>
+            <span class="metric-label">Regular</span>
+            <strong>{{ formatScore(selectedCandidate.regularStructureScore) }}</strong>
+          </div>
+          <div>
             <span class="metric-label">Vertices</span>
             <strong>{{ selectedCandidate.topology?.vertices || 0 }}</strong>
           </div>
