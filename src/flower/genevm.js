@@ -42,7 +42,7 @@ export class GeneVM {
     this.lastRun = null;
 
     this.getRegisterMatch = () =>
-      `R2M0z0z00`;
+      `R3M0z0z0000`;
 
     this.getMatch = () => {
       const neighborCount = topologyCount(this.cell, 0, 24);
@@ -56,22 +56,28 @@ export class GeneVM {
       const localPairs = topologyCount(this.cell, 4, 24);
       const closedCount = topologyCount(this.cell, 2, 32);
       return [
-        'R2M',
+        'R3M',
         encodeTopologyWindow(neighborCount, neighborRadius),
         encodeTopologyWindow(incidentFaceCount, faceRadius),
         encodeBand(localPairs),
         encodeBand(closedCount),
+        encodeBand(Math.round((this.cell.getTopologyByte?.(5) || 0) / 36)),
+        encodeBand(Math.round((this.cell.getTopologyByte?.(7) || 0) / 36)),
       ].join("");
     };
 
     this.getAction = () => {
-      const op = Math.abs(Math.floor(this.reg.X + this.reg.L * 3 + (this.reg.F ? 5 : 0))) % 8;
-      const selector = Math.abs(Math.floor(this.reg.X * 3 + this.reg.R * 17 + this.reg.L)) % 16;
-      const pairSelector = Math.abs(Math.floor(this.reg.X + this.reg.R * 23)) % 3;
-      if (op === 1 || op === 5) return `R2H${selector.toString(36)}E${pairSelector}N0Q0`;
-      if (op === 2) return `R2H${selector.toString(36)}N0C${pairSelector}`;
-      if (op === 3) return `R2H${selector.toString(36)}E${pairSelector}M0`;
-      return `R2H${selector.toString(36)}N0D0T0T1T2`;
+      const bytes = [
+        this.reg.X + this.reg.L * 3,
+        this.reg.R * 35 + this.reg.L,
+        this.reg.X * 5 + (this.reg.F ? 13 : 0),
+        this.reg.L + this.reg.R * 19,
+        this.reg.X + this.reg.R * 29,
+        this.reg.L * 7 + this.reg.X,
+        this.reg.R * 31 + (this.reg.F ? 17 : 0),
+        this.reg.X * 11 + this.reg.L * 5 + this.reg.R * 23,
+      ].map((value) => encodeBand(value, 35));
+      return `R3A${bytes.join("")}`;
     };
 
     this.getCellAction = () => {

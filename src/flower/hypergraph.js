@@ -105,6 +105,9 @@ export class Hypergraph {
   }
 
   matchVertex(vertex, encodedCondition) {
+    if (String(encodedCondition).startsWith("R3M")) {
+      return this.matchGraphRewriteVertex(vertex, encodedCondition);
+    }
     if (String(encodedCondition).startsWith("R2M")) {
       return this.matchGraphRewriteVertex(vertex, encodedCondition);
     }
@@ -128,7 +131,7 @@ export class Hypergraph {
   matchGraphRewriteVertex(vertex, encodedCondition) {
     const topology = this.localRewriteTopology(vertex);
     if (!topology) return false;
-    const chars = String(encodedCondition).slice(3).padEnd(6, "0");
+    const chars = String(encodedCondition).slice(3).padEnd(8, "0");
     const value = (char, fallback = 0) => {
       const parsed = parseInt(char, 36);
       return Number.isFinite(parsed) ? parsed : fallback;
@@ -142,7 +145,12 @@ export class Hypergraph {
     }
     const minPairs = value(chars[4]);
     const minClosedPairs = value(chars[5]);
-    return topology.localPairs >= minPairs && topology.closedPairs >= minClosedPairs;
+    const minRegularity = value(chars[6]);
+    const maxBoundary = value(chars[7], 35);
+    return topology.localPairs >= minPairs
+      && topology.closedPairs >= minClosedPairs
+      && topology.regularityBand >= minRegularity
+      && topology.boundaryBand <= maxBoundary;
   }
 
   executeAction(vertex, encodedAction) {
@@ -318,6 +326,8 @@ export class Hypergraph {
       openPairs: counts.filter((count) => count === 1).length,
       closedPairs: counts.filter((count) => count === 2).length,
       overboundPairs: counts.filter((count) => count > 2).length,
+      regularityBand: Math.max(0, Math.min(7, 7 - Math.abs(info.neighbors.size - 6))),
+      boundaryBand: Math.max(0, Math.min(7, counts.filter((count) => count === 1).length)),
     };
   }
 
@@ -332,6 +342,10 @@ export class Hypergraph {
     const faces = this.surfaceFaces();
     if (faces.length === 0) {
       return this.seedClosedSurface(vertex);
+    }
+
+    if (String(encodedAction).startsWith("R3")) {
+      return this.executeGraphRewriteProgram(vertex, encodedAction);
     }
 
     if (String(encodedAction).startsWith("R2")) {
@@ -402,9 +416,157 @@ export class Hypergraph {
     };
   }
 
+  executeGraphRewriteProgram(vertex, encodedAction) {
+    const source = String(encodedAction);
+    const code = source.startsWith("R3A") ? source.slice(3) : source.replace(/^R3/, "");
+    const bytes = Array.from({ length: 8 }, (_, index) => {
+      const parsed = parseInt(code[index] || "0", 36);
+      return Number.isFinite(parsed) ? parsed : 0;
+    });
+    const radius = 1 + (bytes[1] % 3);
+    const context = this.buildLocalRewriteContext(vertex, radius);
+    const state = {
+      vertex,
+      context,
+      selectedFace: null,
+      selectedPairKey: null,
+      selectedPairFaces: [],
+      selectedVertices: [],
+      allocated: null,
+      allocatedVertices: [],
+      added: [],
+      removed: [],
+      changed: false,
+      atoms: [],
+      touchedVertices: new Set([vertex]),
+    };
+
+    const lhsMode = bytes[2] % 4;
+    if (lhsMode === 0 || lhsMode === 2) {
+      state.selectedFace = this.pickByAction(context.faces, source, bytes[0]);
+      state.selectedVertices = state.selectedFace ? [...state.selectedFace] : [];
+    }
+    if (lhsMode === 1 || lhsMode === 3) {
+      state.selectedFace = this.pickByAction(context.faces, source, bytes[0]);
+      this.selectLocalPair(state, bytes[0] + bytes[2]);
+    }
+
+    const atoms = this.compileGraphRewriteProgram(bytes);
+    for (const [atom, operand] of atoms) {
+      state.atoms.push(atom);
+      const beforeChange = this.hasTopologyChange(state);
+      this.runGraphRewriteAtom(state, atom, operand);
+      if (state.selectedFace) {
+        for (const item of state.selectedFace) state.touchedVertices.add(item);
+      }
+      for (const item of state.selectedVertices) state.touchedVertices.add(item);
+      for (const item of state.added) state.touchedVertices.add(item);
+      if (this.vertexInfo.size > this.MAX_VERTICES) return { added: [], removed: [] };
+      const atomChanged = !beforeChange && this.hasTopologyChange(state);
+      if (atomChanged && state.added.length + state.removed.length > 24) break;
+    }
+
+    const materialized = this.materializeClosedSurface(state, 1 + (bytes[7] % 6));
+    state.added = [...new Set(state.added)].filter((id) => this.vertexInfo.has(id));
+    state.removed = [...new Set(state.removed)];
+    return {
+      added: state.added,
+      removed: state.removed,
+      changed: state.changed,
+      operation: "graph-rewrite",
+      atoms: state.atoms.join(""),
+      materialized,
+    };
+  }
+
+  compileGraphRewriteProgram(bytes) {
+    const selector = bytes[0];
+    const atomCodes = ["N", "D", "T", "Q", "C", "M"];
+    const atoms = [["H", selector]];
+    if (bytes[2] % 2 === 1) atoms.push(["E", bytes[2]]);
+
+    for (let index = 3; index < bytes.length; index++) {
+      const byte = bytes[index];
+      const atom = atomCodes[byte % atomCodes.length];
+      const operand = Math.floor(byte / atomCodes.length) + index + bytes[1];
+      if ((atom === "Q" || atom === "C" || atom === "M") && !atoms.some(([code]) => code === "E")) {
+        atoms.push(["E", operand]);
+      }
+      if ((atom === "Q" || atom === "C") && !atoms.some(([code]) => code === "N")) {
+        atoms.push(["N", 0]);
+      }
+      atoms.push([atom, operand]);
+    }
+
+    const hasPairRewrite = atoms.some(([code]) => code === "Q");
+    const deletesFace = atoms.some(([code]) => code === "D");
+    const triangleAdds = atoms.filter(([code]) => code === "T").length;
+    if (deletesFace) {
+      if (!atoms.some(([code]) => code === "N")) atoms.push(["N", 0]);
+      for (let index = triangleAdds; index < 3; index++) {
+        atoms.push(["T", selector + index]);
+      }
+    }
+    if (!hasPairRewrite && !(deletesFace && Math.max(triangleAdds, 3) >= 3)) {
+      if (bytes[4] % 2 === 0) {
+        atoms.push(["N", 0], ["D", 0], ["T", 0], ["T", 1], ["T", 2]);
+      } else {
+        if (!atoms.some(([code]) => code === "E")) atoms.push(["E", bytes[4]]);
+        atoms.push(["N", 0], ["Q", 0]);
+      }
+    }
+    return atoms.slice(0, 16);
+  }
+
+  buildLocalRewriteContext(vertex, radius = 1) {
+    const faces = this.surfaceFaces();
+    const incident = faces.filter((face) => face.includes(vertex));
+    if (!incident.length || radius <= 0) {
+      return {
+        faces: incident.length ? incident : faces,
+        vertices: new Set(incident.flat()),
+        pairs: this.surfacePairsWithFaces(vertex),
+      };
+    }
+
+    const selected = new Map(incident.map((face) => [this.edgeKey(face), face]));
+    let frontier = incident;
+    for (let depth = 0; depth < radius; depth++) {
+      const frontierVertices = new Set(frontier.flat());
+      const next = faces.filter((face) => (
+        !selected.has(this.edgeKey(face))
+        && face.some((item) => frontierVertices.has(item))
+      ));
+      for (const face of next) selected.set(this.edgeKey(face), face);
+      frontier = next;
+      if (!frontier.length) break;
+    }
+
+    const localFaces = [...selected.values()].sort((a, b) => this.edgeKey(a).localeCompare(this.edgeKey(b)));
+    const vertices = new Set(localFaces.flat());
+    return {
+      faces: localFaces,
+      vertices,
+      pairs: this.surfacePairsWithFaces(null, localFaces),
+    };
+  }
+
+  materializeClosedSurface(state, budget = 0) {
+    if (!budget || !state.changed) return 0;
+    const touched = new Set(state.touchedVertices || [state.vertex]);
+    const pairCounts = this.collectSurfacePairCounts([...this.edges].map((edge) => this.edgeArray(edge)));
+    let defects = 0;
+    for (const [pairKey, count] of pairCounts.entries()) {
+      if (count === 2) continue;
+      const pair = pairKey.split("-").map(Number);
+      if (pair.some((vertex) => touched.has(vertex))) defects++;
+    }
+    return defects === 0 ? 0 : Math.min(defects, budget);
+  }
+
   runGraphRewriteAtom(state, atom, operand) {
     if (atom === "H") {
-      state.selectedFace = this.selectLocalHyperedge(state.vertex, operand);
+      state.selectedFace = this.selectLocalHyperedge(state.vertex, operand, state.context);
       state.selectedVertices = state.selectedFace ? [...state.selectedFace] : [];
       return;
     }
@@ -415,6 +577,8 @@ export class Hypergraph {
     if (atom === "N") {
       if (this.vertexInfo.size + 1 > this.MAX_VERTICES) return;
       state.allocated = this.allocateVertex();
+      if (!state.allocatedVertices) state.allocatedVertices = [];
+      state.allocatedVertices.push(state.allocated);
       state.added.push(state.allocated);
       return;
     }
@@ -442,11 +606,11 @@ export class Hypergraph {
     }
   }
 
-  selectLocalHyperedge(vertex, selector = 0) {
-    const faces = this.surfaceFaces();
+  selectLocalHyperedge(vertex, selector = 0, context = null) {
+    const faces = context?.faces?.length ? context.faces : this.surfaceFaces();
     const incident = faces.filter((face) => face.includes(vertex));
     const candidates = incident.length ? incident : faces;
-    return this.pickByAction(candidates, `R2${selector}`, selector);
+    return this.pickByAction(candidates, `R3${selector}`, selector);
   }
 
   selectLocalPair(state, selector = 0) {
@@ -459,11 +623,12 @@ export class Hypergraph {
       [face[2], face[0]],
     ].map((pair) => pairKeyFromVertices(pair[0], pair[1]));
     const preferred = pairs[selector % pairs.length];
+    const localPairs = state.context?.pairs?.length ? state.context.pairs : [];
     const allPairs = this.surfacePairsWithFaces(state.vertex);
-    const fallback = this.surfacePairsWithFaces();
+    const fallback = localPairs.length ? localPairs : this.surfacePairsWithFaces();
     const selected = allPairs.find(([key]) => key === preferred)
       || fallback.find(([key]) => key === preferred)
-      || this.pickByAction(allPairs.length ? allPairs : fallback, `R2${selector}`, selector);
+      || this.pickByAction(localPairs.length ? localPairs : (allPairs.length ? allPairs : fallback), `R3${selector}`, selector);
     if (!selected) return;
     state.selectedPairKey = selected[0];
     state.selectedPairFaces = selected[1].map((item) => [...item]);
@@ -645,9 +810,9 @@ export class Hypergraph {
     return { added: [x, y], removed: [] };
   }
 
-  surfacePairsWithFaces(vertex = null) {
+  surfacePairsWithFaces(vertex = null, faces = null) {
     const entries = new Map();
-    for (const face of this.surfaceFaces()) {
+    for (const face of faces || this.surfaceFaces()) {
       for (const pairKey of this.edgePairKeys(face)) {
         if (!entries.has(pairKey)) entries.set(pairKey, []);
         entries.get(pairKey).push(face);

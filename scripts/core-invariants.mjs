@@ -322,8 +322,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   flower.cells[0].vm.reg.X = 3;
   const match = flower.cells[0].vm.getMatch();
   const action = flower.cells[0].vm.getAction();
-  assert.ok(match.startsWith('R2M'), 'GG match encoding should use topology-only graph algebra predicates');
-  assert.ok(action.startsWith('R2'), 'GG action encoding should emit graph rewrite bytecode');
+  assert.ok(match.startsWith('R3M'), 'GG match encoding should use topology-only graph algebra predicates');
+  assert.ok(action.startsWith('R3A'), 'GG action encoding should emit structural graph rewrite programs');
   assert.equal(flower.graph.matchVertex(0, match), true, 'GG match encoding should be situated in the current local topology');
 }
 
@@ -610,6 +610,23 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   protectedRoot.applyProceduralRule({ id: 0, match: 'R2M0z0z00', action: 'R2H0E0M0' });
   assert.ok(protectedRoot.getAllVertices().includes(0), 'graph bytecode should not remove or merge away root-frame vertices');
   assert.equal(protectedRoot.validateLocalTopology().valid, true, 'root-protected bytecode should leave topology valid');
+}
+
+{
+  const graph = new Hypergraph();
+  graph.applyProceduralRule({ id: 0, match: '0!0!', action: '000000' });
+  const before = graph.snapshot().map((edge) => edge.join('-')).sort();
+  const faceRewrite = graph.applyProceduralRule({ id: 0, match: 'R3M0z0z000z', action: 'R3A00000000' });
+  assert.equal(faceRewrite.operation, 'graph-rewrite', 'R3 actions should execute through structural graph rewrite programs');
+  assert.equal(faceRewrite.added.length, 1, 'R3 face rewrite should report only vertices present in topology');
+  assert.equal(faceRewrite.materialized, 0, 'R3 closed rewrite should not leave local pair defects to materialize');
+  assert.equal(graph.validateLocalTopology().valid, true, 'R3 structural rewrite should preserve closed 2-manifold validity');
+  assert.ok(graph.surfaceFaces().length > before.length, 'R3 structural rewrite should grow triangular surface area');
+  assert.equal(graph.snapshot().some((edge) => edge.length === 2), false, 'R3 structural rewrite should not emit binary edges in closed mode');
+
+  const pairRewrite = graph.applyProceduralRule({ id: 0, match: 'R3M0z0z000z', action: 'R3A00003000' });
+  assert.equal(pairRewrite.operation, 'graph-rewrite', 'R3 selected pair rewrite should use structural graph programs');
+  assert.equal(graph.validateLocalTopology().valid, true, 'R3 selected pair rewrite should preserve closed 2-manifold validity');
 }
 
 {
