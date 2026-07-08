@@ -828,6 +828,12 @@
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
 *** Agent Notes
+    [2026-07-08] Replaced graph bytecode with R4 LHS/RHS rewrite algebra
+    Files changed: src/flower/genevm.js, src/flower/hypergraph.js, src/flower/cell.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced active VM growth emission with topology-only `R4M` predicates and `R4R` bounded LHS/RHS rewrite specs. `Hypergraph` now binds local face or adjacent-face-pair LHS slots and materializes explicit RHS triangular patches before closed 2-manifold validation. Legacy R2/R3 graph bytecode and raw bit actions are no longer active growth execution paths.
+    Status: WAITING
+
     [2026-07-08] Upgraded procedural graph rewrites to R3 structural programs
     Files changed: src/flower/genevm.js, src/flower/hypergraph.js, src/flower/cell.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
