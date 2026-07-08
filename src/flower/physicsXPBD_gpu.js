@@ -1,4 +1,5 @@
 import { PHYSICS_CONFIG } from './physicsConfig.js';
+import { orientTriangleIndices } from './triangleOrientation.js';
 
 function edgeKey(a, b) {
   return a < b ? `${a}-${b}` : `${b}-${a}`;
@@ -467,7 +468,7 @@ export class PhysicsXPBDGPU {
     const nextNodes = nodes.map((node, index) => ({ ...node, index }));
     const nextNodeCount = nextNodes.length;
     const nextLinks = this.normalizeLinks(links, nextNodeCount);
-    const nextTriangles = this.buildTriangles(indices, nextNodeCount);
+    const nextTriangles = this.buildTriangles(indices, nextNodeCount, nextNodes);
     const nextSignature = topologySignature(nextNodeCount, nextLinks, nextTriangles);
 
     this.nodes = nextNodes;
@@ -581,10 +582,11 @@ export class PhysicsXPBDGPU {
     return result;
   }
 
-  buildTriangles(indices = [], nodeCount = this.nodeCount) {
+  buildTriangles(indices = [], nodeCount = this.nodeCount, nodes = this.nodes || []) {
     const result = [];
-    for (let i = 0; i + 2 < indices.length; i += 3) {
-      const tri = [indices[i], indices[i + 1], indices[i + 2]];
+    const orientedIndices = orientTriangleIndices(nodes, indices);
+    for (let i = 0; i + 2 < orientedIndices.length; i += 3) {
+      const tri = [orientedIndices[i], orientedIndices[i + 1], orientedIndices[i + 2]];
       if (tri.every((index) => Number.isInteger(index) && index >= 0 && index < nodeCount)) result.push(tri);
     }
     return result;

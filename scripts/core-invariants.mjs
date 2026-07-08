@@ -13,6 +13,7 @@ import { separateVertices } from '../src/flower/vertexSeparation.js';
 import { relaxGeometryConstraints } from '../src/flower/geometryConstraints.js';
 import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
 import { PhysicsXPBD } from '../src/flower/physicsXPBD.js';
+import { orientTriangleIndices, triangleSignedVolume } from '../src/flower/triangleOrientation.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
   const seen = new Set();
@@ -310,6 +311,25 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assertAlmostEqual(vm.reg.R, 204 / 255, 'GC should read the full cell context bus');
   vm.executeOpcode('AT');
   assert.equal(vm.reg.X, Math.floor((204 / 255) * 15), 'AT should map R back into the 16-byte context address range');
+}
+
+{
+  const inverted = orientTriangleIndices([
+    { x: 0, y: 0, z: 0 },
+    { x: 1, y: 0, z: 0 },
+    { x: 0, y: 1, z: 0 },
+    { x: 0, y: 0, z: 1 },
+  ], [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3]);
+  assert.ok(triangleSignedVolume([
+    { x: 0, y: 0, z: 0 },
+    { x: 1, y: 0, z: 0 },
+    { x: 0, y: 1, z: 0 },
+    { x: 0, y: 0, z: 1 },
+  ], inverted) > 0, 'geometry-aware orientation should flip inverted triangle indices outward by signed volume');
+  assert.ok(
+    [...directedSurfaceEdgeBalance(inverted).values()].every((count) => count === 0),
+    'geometry-aware orientation should preserve opposite winding across shared edges',
+  );
 }
 
 {
@@ -632,6 +652,14 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.deepEqual(afterLegacy, beforeLegacy, 'legacy action prefixes should not mutate topology');
 
   assert.ok(graph.getAllVertices().includes(0), 'R4 rewrites should not remove root-frame vertices');
+}
+
+{
+  const graph = new Hypergraph();
+  graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00000000' });
+  const generic = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00103115' });
+  assert.equal(generic.lhs, 'face:generic', 'R4 should accept legal generic RHS triangle-table materializations');
+  assert.equal(graph.validateLocalTopology().valid, true, 'R4 generic RHS materialization should preserve closed 2-manifold validity');
 }
 
 {

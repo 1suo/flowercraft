@@ -36,6 +36,7 @@ import { PhysicsXPBD } from "../flower/physicsXPBD.js";
 import { PhysicsXPBDGPU } from "../flower/physicsXPBD_gpu.js";
 import { PHYSICS_CONFIG } from "../flower/physicsConfig.js";
 import { constrainEdgeLengths } from "../flower/edgeConstraints.js";
+import { orientTriangleIndices } from "../flower/triangleOrientation.js";
 import { config } from "../config.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
 import { useChemicalStore } from "../store/chemicalStore.js";
@@ -992,9 +993,10 @@ function buildXPBDGPUPayload(alpha = undefined) {
       source: Number(link.source),
       target: Number(link.target),
     })),
-    indices: Array.from(graphData.value.indices || [], (index) => Number(index) || 0),
+    indices: [],
     alpha,
   };
+  payload.indices = orientTriangleIndices(payload.nodes, graphData.value.indices || []);
   gpuDebugInfo.value.nodes = payload.nodes.length;
   gpuDebugInfo.value.links = payload.links.length;
   gpuDebugInfo.value.faces = Math.floor(payload.indices.length / 3);
@@ -1017,10 +1019,11 @@ function buildWorkerLinks(links) {
 function initXPBD() {
   if (!graphData.value) return false;
   physicsXPBD = new PhysicsXPBD();
+  const nodes = buildPhysicsNodes(graphData.value.nodes);
   physicsXPBD.init(
-    buildPhysicsNodes(graphData.value.nodes),
+    nodes,
     buildWorkerLinks(graphData.value.links),
-    graphData.value.indices || [],
+    orientTriangleIndices(nodes, graphData.value.indices || []),
   );
   physicsBackend.value = 'CPU XPBD';
   gpuDebugInfo.value.tickCount = physicsXPBD.tickCount;
@@ -2388,6 +2391,7 @@ function updateMesh() {
   const { nodes, links, indices } = graphData.value;
   const topology = updateMeshTopologyStats(nodes, links);
   const { vertices, meshColors, edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
+  const orientedIndices = orientTriangleIndices(nodes, indices || []);
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
@@ -2402,7 +2406,7 @@ function updateMesh() {
     "alpha",
     new THREE.Float32BufferAttribute(alphas, 1)
   );
-  geometry.setIndex(indices);
+  geometry.setIndex(orientedIndices);
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
   geometry.computeBoundingBox();

@@ -1,5 +1,6 @@
 import { PHYSICS_CONFIG } from './physicsConfig.js';
 import { separateVertices } from './vertexSeparation.js';
+import { orientTriangleIndices } from './triangleOrientation.js';
 
 function finiteOr(value, fallback = 0) {
   return Number.isFinite(value) ? value : fallback;
@@ -578,11 +579,12 @@ export class PhysicsXPBD {
   }
 
   buildTriangles(indices) {
+    const orientedIndices = orientTriangleIndices(this.nodes, indices || []);
     const triangles = [];
-    for (let i = 0; i + 2 < (indices?.length || 0); i += 3) {
-      const a = indices[i];
-      const b = indices[i + 1];
-      const c = indices[i + 2];
+    for (let i = 0; i + 2 < orientedIndices.length; i += 3) {
+      const a = orientedIndices[i];
+      const b = orientedIndices[i + 1];
+      const c = orientedIndices[i + 2];
       if (!Number.isInteger(a) || !Number.isInteger(b) || !Number.isInteger(c)) continue;
       if (a === b || b === c || a === c) continue;
       if (!this.nodes[a] || !this.nodes[b] || !this.nodes[c]) continue;

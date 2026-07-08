@@ -262,6 +262,7 @@ export class Hypergraph {
     const kind = kinds[action[1] % kinds.length];
     const allocated = kind === "face" || kind === "pair" ? 1 + (action[3] % 2) : 1;
     return {
+      bytes: { match, action },
       lhs: {
         radius: 1 + (match[0] % 3),
         kind,
@@ -301,7 +302,7 @@ export class Hypergraph {
     if (!binding) return { added: [], removed: [] };
 
     const candidates = this.materializeRewriteCandidates(spec, binding);
-    for (const candidate of candidates.slice(0, spec.rhs.searchBudget)) {
+    for (const candidate of candidates) {
       const result = this.tryRewriteCandidate(candidate, vertex);
       if (this.hasTopologyChange(result)) return result;
     }
@@ -452,10 +453,46 @@ export class Hypergraph {
   }
 
   materializeRewriteCandidates(spec, binding) {
-    if (binding.kind === "vertex") return this.materializeVertexRewriteCandidates(spec, binding);
-    if (binding.kind === "disk") return this.materializeDiskRewriteCandidates(spec, binding);
-    if (binding.kind === "pair") return this.materializePairRewriteCandidates(spec, binding);
-    return this.materializeFaceRewriteCandidates(spec, binding);
+    const generic = this.materializeGenericRewriteCandidates(spec, binding);
+    if (binding.kind === "vertex") return [...generic, ...this.materializeVertexRewriteCandidates(spec, binding)];
+    if (binding.kind === "disk") return [...generic, ...this.materializeDiskRewriteCandidates(spec, binding)];
+    if (binding.kind === "pair") return [...generic, ...this.materializePairRewriteCandidates(spec, binding)];
+    return [...generic, ...this.materializeFaceRewriteCandidates(spec, binding)];
+  }
+
+  rewriteSlotPool(spec, binding) {
+    if (binding.kind === "face") {
+      return [binding.slots.f0, binding.slots.f1, binding.slots.f2];
+    }
+    if (binding.kind === "pair") {
+      return [binding.slots.p0, binding.slots.p1, binding.slots.o0, binding.slots.o1];
+    }
+    if (binding.kind === "vertex") {
+      return [binding.slots.anchor, ...binding.slots.cycle];
+    }
+    return [...new Set(binding.removeFaces.flat())];
+  }
+
+  materializeGenericRewriteCandidates(spec, binding) {
+    const baseSlots = this.rewriteSlotPool(spec, binding);
+    if (baseSlots.length < 3) return [];
+    const allocationCount = Math.max(1, Math.min(4, 1 + (spec.bytes.action[3] % 4)));
+    const allocations = Array.from({ length: allocationCount }, (_, index) => `x${index}`);
+    const pool = [...baseSlots, ...allocations];
+    const triangleCount = Math.max(2, Math.min(8, 2 + (spec.bytes.action[6] % 7)));
+    const triangles = [];
+    for (let index = 0; index < triangleCount; index++) {
+      const a = pool[(spec.bytes.action[(index + 0) % spec.bytes.action.length] + index) % pool.length];
+      const b = pool[(spec.bytes.action[(index + 2) % spec.bytes.action.length] + index * 2 + 1) % pool.length];
+      const c = pool[(spec.bytes.action[(index + 5) % spec.bytes.action.length] + index * 3 + 2) % pool.length];
+      triangles.push([a, b, c]);
+    }
+    return [{
+      kind: `${binding.kind}:generic`,
+      removeFaces: binding.removeFaces,
+      allocations,
+      triangles,
+    }];
   }
 
   materializeFaceRewriteCandidates(spec, binding) {
