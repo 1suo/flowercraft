@@ -828,6 +828,12 @@
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
 *** Agent Notes
+    [2026-07-08] Reused topology analysis inside evolution scoring
+    Files changed: scripts/evaluate-topology.mjs, scripts/core-invariants.mjs
+    Docs updated: scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Added a single `buildGraphAnalysis` snapshot prepass for adjacency, root distances, pair counts, hyperedge incident counts, and vertex topology records. Snapshot consumers now reuse cached `topologies`, `adjacency`, and `vertexIds` instead of repeatedly scanning graph edges per vertex in attachment, body-plan, descriptor-role, chemistry, branching, and regularity metrics.
+    Status: WAITING
+
     [2026-07-08] Added graph regularity pressure to topology selection
     Files changed: scripts/evaluate-topology.mjs, scripts/core-invariants.mjs, src/components/evolution/EvolutionTab.vue
     Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/components/evolution/NEOLIT.md, src/data/NEOLIT.md, src/flower/TODO.org
