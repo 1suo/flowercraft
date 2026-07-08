@@ -828,6 +828,12 @@
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
 *** Agent Notes
+    [2026-07-08] Expanded R4 rewrite action grammar
+    Files changed: src/flower/hypergraph.js, src/flower/cell.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Extended R4 action decoding beyond face/pair insertion. The active grammar now reaches face, adjacent-pair, vertex-fan, and connected-disk LHS families, with RHS materializers for multi-vertex face triangulation, pair split, pair flip, vertex bevel/truncation rings, and disk subdivision. Core invariants now assert VM emission can reach all four LHS families and each new family preserves closed 2-manifold topology.
+    Status: WAITING
+
     [2026-07-08] Replaced graph bytecode with R4 LHS/RHS rewrite algebra
     Files changed: src/flower/genevm.js, src/flower/hypergraph.js, src/flower/cell.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
