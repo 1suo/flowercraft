@@ -828,6 +828,12 @@
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
 *** Agent Notes
+    [2026-07-08] Ranked R4 rewrite candidates with descriptor-shaped action bytes
+    Files changed: src/flower/genevm.js, src/flower/hypergraph.js, scripts/evaluate-topology.mjs, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: `GeneVM` now shapes R4 action bytes with descriptor and topology context while preserving `R4R` encoding. `Hypergraph` validates bounded candidates in rollback transactions, ranks legal candidates by requested-family intent, local valence regularity, broad patch gain, expected allocation, root-frame stress, and descriptor bias, then commits the best legal candidate. Evaluator telemetry now records requested/resolved R4 families and average candidate/legal-candidate counts.
+    Status: WAITING
+
     [2026-07-08] Mapped R4 intent to available local rewrites
     Files changed: src/flower/hypergraph.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
