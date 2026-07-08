@@ -1,4 +1,13 @@
 {
   "command": "run",
-  "updatedAt": "2026-07-05T07:22:19.175Z"
+  "fitness": {
+    "fitnessViabilityWeight": 0,
+    "fitnessSurfaceWeight": 0,
+    "fitnessRegularityWeight": 1.7,
+    "fitnessBodyWeight": 1,
+    "fitnessThinBranchWeight": 3,
+    "fitnessPatternWeight": 1.7,
+    "fitnessChemistryWeight": 1.6
+  },
+  "updatedAt": "2026-07-08T09:27:59.852Z"
 }
