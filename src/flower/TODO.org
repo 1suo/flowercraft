@@ -828,6 +828,12 @@
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
 *** Agent Notes
+    [2026-07-08] Upgraded procedural graph rewrites to R3 structural programs
+    Files changed: src/flower/genevm.js, src/flower/hypergraph.js, src/flower/cell.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced active VM growth emission with topology-only `R3M` predicates and `R3A` local structural rewrite programs. `Hypergraph` now decodes R3 bytes into local face/pair bindings and generic graph atoms, keeps legacy R2 bytecode as compatibility fallback, and relies on the existing closed 2-manifold validation/rollback path for legality. Chemistry is not used by graph algebra matching or execution.
+    Status: WAITING
+
     [2026-07-08] Replaced closed-surface action templates with topology-only graph bytecode
     Files changed: src/flower/genevm.js, src/flower/hypergraph.js, src/flower/cell.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
