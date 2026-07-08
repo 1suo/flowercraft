@@ -828,6 +828,12 @@
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
 *** Agent Notes
+    [2026-07-08] Replaced closed-surface action templates with topology-only graph bytecode
+    Files changed: src/flower/genevm.js, src/flower/hypergraph.js, src/flower/cell.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Implemented `R2M` topology-only match predicates and `R2` graph rewrite bytecode under the existing `applyProceduralRule` path. The bytecode interpreter uses generic graph atoms for local hyperedge/pair selection, vertex allocation, triangle add/delete, selected pair incidence replacement, selected incidence cloning, and protected vertex merge; closed triangular 2-manifold validation remains the rollback constraint rather than the action vocabulary. Chemistry is not used by graph algebra matching or execution.
+    Status: WAITING
+
     [2026-07-08] Made current evaluator champion the Lab default genome
     Files changed: src/store/flowerStore.js, src/components/lab/PhytoLab.vue, scripts/core-invariants.mjs
     Docs updated: src/store/NEOLIT.md, src/components/lab/NEOLIT.md, src/components/evolution/NEOLIT.md, src/flower/TODO.org
