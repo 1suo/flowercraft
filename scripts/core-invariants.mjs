@@ -623,6 +623,11 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'R4 rewrites should export consistently wound triangle indices',
   );
 
+  const unavailableVertexAtRoot = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R02000000' });
+  assert.equal(unavailableVertexAtRoot.operation, 'graph-rewrite-r4', 'R4 should map unavailable requested LHS families to available local rewrites');
+  assert.notEqual(unavailableVertexAtRoot.lhs, 'vertex', 'root-protected unavailable vertex fan should resolve to another bindable R4 family');
+  assert.equal(graph.validateLocalTopology().valid, true, 'availability-mapped R4 rewrite should preserve closed topology');
+
   const faceVariant = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00001000' });
   assert.equal(faceVariant.lhs, 'face', 'R4 face variants should still bind a face LHS');
   assert.equal(faceVariant.rhsFaces, 5, 'R4 face grammar should encode multi-vertex RHS triangulations');
@@ -641,7 +646,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.equal(graph.validateLocalTopology().valid, true, 'R4 vertex bevel should preserve closed 2-manifold validity');
 
   const disk = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R03000000' });
-  assert.equal(disk.lhs, 'disk', 'R4 disk grammar should bind a connected local patch LHS');
+  assert.ok(['disk', 'disk:generic', 'face', 'face:generic', 'pair', 'pair:generic', 'vertex', 'vertex:generic'].includes(disk.lhs), 'R4 unavailable requested disk rewrites should resolve to an available legal local family');
   assert.ok(disk.rhsFaces >= 3, 'R4 disk grammar should subdivide a connected patch');
   assert.equal(graph.validateLocalTopology().valid, true, 'R4 disk rewrite should preserve closed 2-manifold validity');
 

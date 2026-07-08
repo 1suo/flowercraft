@@ -130,7 +130,7 @@ export class Hypergraph {
       && topology.localPairs >= minPairs
       && topology.closedPairs >= minClosedPairs
       && topology.boundaryBand <= maxBoundary
-      && this.bindRewriteSpec(vertex, spec) !== null;
+      && this.bindAvailableRewriteSpecs(vertex, spec).length > 0;
   }
 
   executeAction(vertex, encodedAction, encodedMatch = "R4M00000000") {
@@ -298,15 +298,44 @@ export class Hypergraph {
     if (faces.length === 0) return this.seedClosedSurface(vertex);
 
     const spec = this.parseRewriteSpec(encodedMatch, encodedAction);
-    const binding = this.bindRewriteSpec(vertex, spec);
-    if (!binding) return { added: [], removed: [] };
-
-    const candidates = this.materializeRewriteCandidates(spec, binding);
-    for (const candidate of candidates) {
-      const result = this.tryRewriteCandidate(candidate, vertex);
-      if (this.hasTopologyChange(result)) return result;
+    const bindings = this.bindAvailableRewriteSpecs(vertex, spec);
+    for (const { spec: resolvedSpec, binding } of bindings) {
+      const candidates = this.materializeRewriteCandidates(resolvedSpec, binding);
+      for (const candidate of candidates) {
+        const result = this.tryRewriteCandidate(candidate, vertex);
+        if (this.hasTopologyChange(result)) return result;
+      }
     }
     return { added: [], removed: [] };
+  }
+
+  bindAvailableRewriteSpecs(vertex, spec) {
+    const kinds = ["face", "pair", "vertex", "disk"];
+    const requestedIndex = Math.max(0, kinds.indexOf(spec.lhs.kind));
+    const seed = spec.bytes.action[0] + spec.bytes.action[2] + spec.bytes.action[4];
+    const orderedKinds = [spec.lhs.kind];
+    for (let offset = 1; offset < kinds.length; offset++) {
+      orderedKinds.push(kinds[(requestedIndex + offset + seed) % kinds.length]);
+    }
+    const uniqueKinds = [...new Set(orderedKinds)];
+    const bindings = [];
+    for (const kind of uniqueKinds) {
+      const resolvedSpec = this.rewriteSpecWithKind(spec, kind);
+      const binding = this.bindRewriteSpec(vertex, resolvedSpec);
+      if (binding) bindings.push({ spec: resolvedSpec, binding });
+    }
+    return bindings;
+  }
+
+  rewriteSpecWithKind(spec, kind) {
+    return {
+      ...spec,
+      lhs: { ...spec.lhs, kind },
+      constraints: {
+        ...spec.constraints,
+        maxRemovedFaces: kind === "face" ? 1 : kind === "pair" ? 2 : 8,
+      },
+    };
   }
 
   bindRewriteSpec(vertex, spec) {
