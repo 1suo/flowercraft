@@ -278,6 +278,75 @@ function buildAdjacency(graph) {
   return adjacency;
 }
 
+function buildGraphAnalysis(graph) {
+  const vertices = graph.getAllVertices();
+  const adjacency = new Map(vertices.map((vertex) => [vertex, new Set()]));
+  const incidentCounts = new Map(vertices.map((vertex) => [vertex, 0]));
+  const pairCounts = new Map();
+
+  for (const edge of graph.edges) {
+    const edgeVertices = edgeArray(edge);
+    for (const vertex of edgeVertices) {
+      incidentCounts.set(vertex, (incidentCounts.get(vertex) || 0) + 1);
+      if (!adjacency.has(vertex)) adjacency.set(vertex, new Set());
+    }
+    for (let i = 0; i < edgeVertices.length; i++) {
+      for (let j = i + 1; j < edgeVertices.length; j++) {
+        const a = edgeVertices[i];
+        const b = edgeVertices[j];
+        adjacency.get(a)?.add(b);
+        adjacency.get(b)?.add(a);
+        inc(pairCounts, pairKey(a, b));
+      }
+    }
+  }
+
+  const distances = new Map([[0, 0]]);
+  const queue = [0];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    const nextDistance = distances.get(current) + 1;
+    for (const neighbor of adjacency.get(current) || []) {
+      if (distances.has(neighbor)) continue;
+      distances.set(neighbor, nextDistance);
+      queue.push(neighbor);
+    }
+  }
+
+  const topologies = new Map();
+  for (const vertex of vertices) {
+    const info = graph.getVertexInfo(vertex);
+    const multiplicities = [...info.edgeTypes.values()];
+    const topology = {
+      distance: distances.get(vertex) ?? -1,
+      degree: adjacency.get(vertex)?.size || info.neighbors.size,
+      open: multiplicities.filter((count) => count === 1).length,
+      closed: multiplicities.filter((count) => count === 2).length,
+      overbound: multiplicities.filter((count) => count > 2).length,
+      incident: incidentCounts.get(vertex) || 0,
+    };
+    topology.boundaryImbalance = Math.max(0, topology.open - topology.closed);
+    topologies.set(vertex, topology);
+  }
+
+  let open = 0;
+  let closed = 0;
+  let overbound = 0;
+  for (const count of pairCounts.values()) {
+    if (count === 1) open++;
+    else if (count === 2) closed++;
+    else if (count > 2) overbound++;
+  }
+
+  return {
+    vertices,
+    adjacency,
+    distances,
+    topologies,
+    pairCounts: { open, closed, overbound, total: pairCounts.size },
+  };
+}
+
 function rootDistances(graph) {
   const adjacency = buildAdjacency(graph);
   const distances = new Map([[0, 0]]);
@@ -355,16 +424,17 @@ function signatureFor(topology) {
 
 function collectTopologySnapshot(flower) {
   const graph = flower.graph;
-  const vertices = graph.getAllVertices();
-  const distances = rootDistances(graph);
-  const pairs = pairStats(graph);
+  const analysis = buildGraphAnalysis(graph);
+  const vertices = analysis.vertices;
+  const distances = analysis.distances;
+  const pairs = analysis.pairCounts;
   const signatures = new Map();
   const shells = new Map();
   const degrees = [];
   const openCounts = [];
 
   for (const vertex of vertices) {
-    const topology = vertexTopology(graph, distances, vertex);
+    const topology = analysis.topologies.get(vertex);
     inc(signatures, signatureFor(topology));
     inc(shells, topology.distance);
     degrees.push(topology.degree);
@@ -394,7 +464,10 @@ function collectTopologySnapshot(flower) {
     shellCount: shells.size,
     signatures,
     shells,
+    vertexIds: vertices,
+    adjacency: analysis.adjacency,
     distances,
+    topologies: analysis.topologies,
   };
   snapshot.architecture = surfaceArchitectureMetrics(graph, snapshot);
   return snapshot;
@@ -421,7 +494,7 @@ function cellAttachmentMetrics(flower, snapshot) {
   const bySignature = new Map();
 
   for (const cell of flower.cells) {
-    const topology = vertexTopology(flower.graph, snapshot.distances, cell.id);
+    const topology = snapshot.topologies?.get(cell.id) || vertexTopology(flower.graph, snapshot.distances, cell.id);
     const vector = descriptorVector(cell);
     if (!byShell.has(topology.distance)) byShell.set(topology.distance, []);
     byShell.get(topology.distance).push(vector);
@@ -600,9 +673,9 @@ function installGrowthInstrumentation(flower, telemetry) {
 }
 
 function bodyPlanMetrics(graph, finalSnapshot, snapshots) {
-  const vertices = graph.getAllVertices();
+  const vertices = finalSnapshot.vertexIds || graph.getAllVertices();
   const distances = finalSnapshot.distances || rootDistances(graph);
-  const adjacency = buildAdjacency(graph);
+  const adjacency = finalSnapshot.adjacency || buildAdjacency(graph);
   const faceIncidence = new Map(vertices.map((vertex) => [vertex, 0]));
   for (const edge of graph.edges) {
     const face = edgeArray(edge);
@@ -711,7 +784,7 @@ function descriptorRoleMetrics(flower, finalSnapshot) {
   const tips = [];
   const maxDistance = finalSnapshot.maxDistance || 0;
   for (const cell of flower.cells) {
-    const topology = vertexTopology(flower.graph, finalSnapshot.distances, cell.id);
+    const topology = finalSnapshot.topologies?.get(cell.id) || vertexTopology(flower.graph, finalSnapshot.distances, cell.id);
     const vector = descriptorVector(cell);
     if (topology.distance <= Math.max(2, maxDistance * 0.24)) core.push(vector);
     if (topology.open > topology.closed || topology.distance >= maxDistance * 0.72) front.push(vector);
@@ -758,7 +831,7 @@ function chemicalDevelopmentMetrics(contextSource, flower, finalSnapshot, teleme
   const maxDistance = finalSnapshot.maxDistance || 0;
 
   for (const cell of flower.cells) {
-    const topology = vertexTopology(flower.graph, finalSnapshot.distances, cell.id);
+    const topology = finalSnapshot.topologies?.get(cell.id) || vertexTopology(flower.graph, finalSnapshot.distances, cell.id);
     const isFront = topology.open > topology.closed || topology.distance >= maxDistance * 0.72;
     const isCore = topology.distance <= Math.max(2, maxDistance * 0.24);
     for (const [id, item] of cell.chemicalContext.entries()) {
@@ -1423,9 +1496,9 @@ function chunkMetrics(surface) {
   };
 }
 
-function branchingMetrics(graph, distances) {
-  const adjacency = buildAdjacency(graph);
-  const vertices = graph.getAllVertices();
+function branchingMetrics(graph, distances, snapshot = null) {
+  const adjacency = snapshot?.adjacency || buildAdjacency(graph);
+  const vertices = snapshot?.vertexIds || graph.getAllVertices();
   const outwardCounts = new Map();
   const childrenByVertex = new Map();
   let rootFanout = 0;
@@ -1534,9 +1607,9 @@ function branchingMetrics(graph, distances) {
   };
 }
 
-function graphRegularityMetrics(graph, distances) {
-  const adjacency = buildAdjacency(graph);
-  const vertices = graph.getAllVertices();
+function graphRegularityMetrics(graph, distances, snapshot = null) {
+  const adjacency = snapshot?.adjacency || buildAdjacency(graph);
+  const vertices = snapshot?.vertexIds || graph.getAllVertices();
   const shells = new Map();
   const transitionPairs = new Map();
 
@@ -1551,7 +1624,7 @@ function graphRegularityMetrics(graph, distances) {
     });
     const neighbors = adjacency.get(vertex) || new Set();
     const outward = [...neighbors].filter((neighbor) => distances.get(neighbor) === distance + 1).length;
-    const topology = vertexTopology(graph, distances, vertex);
+    const topology = snapshot?.topologies?.get(vertex) || vertexTopology(graph, distances, vertex);
     const shell = shells.get(distance);
     shell.vertices.push(vertex);
     shell.degrees.push(neighbors.size);
@@ -1633,8 +1706,8 @@ function surfaceArchitectureMetrics(graph, snapshot) {
   const components = surfaceComponents(surface.faces, surface.adjacency);
   const flatSurface = flatSurfaceMetrics(surface);
   const chunks = chunkMetrics(surface);
-  const branching = branchingMetrics(graph, snapshot.distances);
-  const regularity = graphRegularityMetrics(graph, snapshot.distances);
+  const branching = branchingMetrics(graph, snapshot.distances, snapshot);
+  const regularity = graphRegularityMetrics(graph, snapshot.distances, snapshot);
 
   if (faceCount === 0) {
     return {
