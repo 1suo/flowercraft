@@ -21,6 +21,10 @@ function encodeBand(value, max = 7) {
   return Math.max(0, Math.min(max, Math.floor(Math.abs(value)))).toString(36);
 }
 
+function cellByte(cell, index) {
+  return cell?.getDescriptorByte ? cell.getDescriptorByte(index) : 0;
+}
+
 function topologyCount(cell, index, unit) {
   if (!cell?.getTopologyByte) return null;
   return Math.max(0, Math.round(cell.getTopologyByte(index) / unit));
@@ -69,25 +73,41 @@ export class GeneVM {
       ].join("");
     };
 
-    this.getAction = () => {
+    this.getRewriteDescriptor = () => {
       const topologyMix = this.cell?.getTopologyByte
         ? Math.round(this.cell.getTopologyByte(0) / 24)
           + Math.round(this.cell.getTopologyByte(2) / 32)
           + Math.round(this.cell.getTopologyByte(4) / 24)
         : 0;
       const cellMix = Math.abs(Math.floor(this.cell?.id || 0));
-      const bytes = [
-        this.reg.X + this.reg.L * 3 + cellMix,
-        this.reg.X + this.reg.L * 5 + this.reg.R * 17 + topologyMix + cellMix,
-        this.reg.X * 5 + topologyMix + (this.reg.F ? 13 : 0),
-        this.reg.L + this.reg.R * 19 + cellMix,
-        this.reg.X + this.reg.R * 29 + topologyMix,
-        this.reg.L * 7 + this.reg.X + cellMix,
-        this.reg.R * 31 + topologyMix + (this.reg.F ? 17 : 0),
-        this.reg.X * 11 + this.reg.L * 5 + this.reg.R * 23 + topologyMix + cellMix,
+      const registerDrive = Math.floor(this.reg.R * 35);
+      const mass = Math.round(cellByte(this.cell, 7) / 32);
+      const energy = Math.round(cellByte(this.cell, 3) / 32);
+      const stability = Math.round(cellByte(this.cell, 6) / 32);
+      const reactivity = Math.round(cellByte(this.cell, 2) / 32);
+      const transfer = Math.round(cellByte(this.cell, 4) / 32);
+      const permeability = Math.round(cellByte(this.cell, 5) / 32);
+      return [
+        this.reg.X + this.reg.L * 3 + cellMix + transfer,
+        this.reg.X + this.reg.L * 5 + registerDrive + topologyMix + cellMix + permeability,
+        this.reg.X * 5 + topologyMix + (this.reg.F ? 13 : 0) + stability,
+        this.reg.L + registerDrive + cellMix + mass + energy,
+        this.reg.X + registerDrive + topologyMix + reactivity,
+        this.reg.L * 7 + this.reg.X + cellMix + stability,
+        registerDrive + topologyMix + (this.reg.F ? 17 : 0) + transfer + permeability,
+        this.reg.X * 11 + this.reg.L * 5 + registerDrive + topologyMix + cellMix + mass + energy,
       ].map((value) => encodeBand(value, 35));
+    };
+
+    this.getAction = () => {
+      const bytes = this.getRewriteDescriptor();
       return `R4R${bytes.join("")}`;
     };
+
+    this.getRewriteContext = () => ({
+      descriptorBytes: Array.from({ length: 8 }, (_, index) => cellByte(this.cell, index)),
+      topologyBytes: Array.from({ length: 8 }, (_, index) => this.cell?.getTopologyByte ? this.cell.getTopologyByte(index) : 0),
+    });
 
     this.getCellAction = () => {
       return [
@@ -227,6 +247,7 @@ export class GeneVM {
             id: this.cell.id,
             match: this.getMatch(),
             action: this.getAction(),
+            context: this.getRewriteContext(),
           },
         });
         break;

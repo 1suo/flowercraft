@@ -366,6 +366,16 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     return parseInt(flower.cells[0].vm.getAction()[4], 36) % 4;
   }));
   assert.deepEqual([...emittedKinds].sort(), [0, 1, 2, 3], 'GG action encoding should reach all R4 LHS rewrite families');
+
+  const baseAction = flower.cells[0].vm.getAction();
+  flower.cells[0].descriptor = descriptorFromBytes([0, 0, 220, 220, 220, 220, 220, 220]);
+  const shapedAction = flower.cells[0].vm.getAction();
+  assert.notEqual(shapedAction, baseAction, 'GG action encoding should be shaped by descriptor chemistry bytes');
+  assert.deepEqual(
+    flower.cells[0].vm.getRewriteContext().descriptorBytes,
+    Array.from({ length: 8 }, (_, index) => flower.cells[0].getDescriptorByte(index)),
+    'GG rewrite context should carry descriptor bytes for candidate ranking',
+  );
 }
 
 {
@@ -632,6 +642,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.equal(faceVariant.lhs, 'face', 'R4 face variants should still bind a face LHS');
   assert.equal(faceVariant.rhsFaces, 5, 'R4 face grammar should encode multi-vertex RHS triangulations');
   assert.equal(faceVariant.added.length, 2, 'R4 face variant should allocate multiple RHS vertices');
+  assert.ok(faceVariant.candidateCount >= faceVariant.legalCandidateCount, 'R4 rewrite telemetry should report bounded candidate pressure');
+  assert.ok(faceVariant.legalCandidateCount > 0, 'R4 rewrite telemetry should report legal candidate count');
   assert.equal(graph.validateLocalTopology().valid, true, 'R4 face variant should preserve closed 2-manifold validity');
 
   const flip = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R01002000' });
@@ -657,6 +669,23 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.deepEqual(afterLegacy, beforeLegacy, 'legacy action prefixes should not mutate topology');
 
   assert.ok(graph.getAllVertices().includes(0), 'R4 rewrites should not remove root-frame vertices');
+}
+
+{
+  const graph = new Hypergraph();
+  graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00000000' });
+  const spec = graph.parseRewriteSpec('R4M00000000', 'R4R03000000');
+  const diskBinding = graph.bindAvailableRewriteSpecs(0, spec).find((item) => item.binding.kind === 'disk');
+  assert.ok(diskBinding, 'R4 disk intent should bind a local disk candidate when available');
+  const diskCandidate = graph.materializeRewriteCandidates(diskBinding.spec, diskBinding.binding)
+    .find((candidate) => candidate.kind === 'disk');
+  const lowContext = { descriptorBytes: [0, 0, 0, 0, 0, 0, 0, 0] };
+  const highTransportContext = { descriptorBytes: [0, 0, 0, 0, 255, 255, 0, 255] };
+  const low = graph.evaluateRewriteCandidate(diskCandidate, 0, diskBinding.spec, lowContext, 0);
+  const high = graph.evaluateRewriteCandidate(diskCandidate, 0, diskBinding.spec, highTransportContext, 0);
+  assert.ok(low && high, 'R4 candidate scoring should evaluate legal disk candidates without committing');
+  assert.ok(high.score > low.score, 'descriptor chemistry should influence R4 candidate ranking');
+  assert.equal(graph.validateLocalTopology().valid, true, 'R4 candidate scoring should rollback probe transactions');
 }
 
 {

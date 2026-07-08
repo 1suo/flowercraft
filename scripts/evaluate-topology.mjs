@@ -678,6 +678,11 @@ function contextMetrics(contextSource, flower) {
 
 function installGrowthInstrumentation(flower, telemetry) {
   if (!flower || !telemetry) return;
+  const r4Kinds = ['face', 'pair', 'vertex', 'disk'];
+  const record = (bucket, key) => {
+    if (!key) return;
+    bucket[key] = (bucket[key] || 0) + 1;
+  };
   for (const cell of flower.cells || []) {
     if (!cell || cell.__evolutionInstrumented) continue;
     cell.__evolutionInstrumented = true;
@@ -685,6 +690,11 @@ function installGrowthInstrumentation(flower, telemetry) {
       if (data?.type !== 'applyProceduralRule') return cell.graphWriter(data);
 
       telemetry.graphRequests++;
+      const action = String(data.args?.action || '');
+      if (action.startsWith('R4R')) {
+        const kindByte = parseInt(action[4] || '0', 36);
+        record(telemetry.requestedFamilies, r4Kinds[(Number.isFinite(kindByte) ? kindByte : 0) % r4Kinds.length]);
+      }
       const cost = cell.getTopologyActionCost(data.args?.action);
       const potential = cell.getGrowthPotential();
       telemetry.growthPotentialTotal += potential;
@@ -695,6 +705,9 @@ function installGrowthInstrumentation(flower, telemetry) {
       }
 
       const result = cell.graphWriter(data);
+      if (result?.lhs) record(telemetry.resolvedFamilies, String(result.lhs).split(':')[0]);
+      telemetry.candidateCountTotal += result?.candidateCount || 0;
+      telemetry.legalCandidateCountTotal += result?.legalCandidateCount || 0;
       if (result?.constrained) telemetry.constrainedRequests++;
       else if ((result?.added?.length || 0) > 0 || (result?.removed?.length || 0) > 0 || result?.changed) telemetry.acceptedRequests++;
       else telemetry.noopRequests++;
@@ -1949,6 +1962,10 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
     removedVertices: 0,
     growthPotentialTotal: 0,
     growthCostTotal: 0,
+    candidateCountTotal: 0,
+    legalCandidateCountTotal: 0,
+    requestedFamilies: {},
+    resolvedFamilies: {},
   };
   installGrowthInstrumentation(flower, growthTelemetry);
 
@@ -2137,6 +2154,8 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
       ...growthTelemetry,
       avgGrowthPotential: round(growthTelemetry.growthPotentialTotal / Math.max(1, growthTelemetry.graphRequests)),
       avgGrowthCost: round(growthTelemetry.growthCostTotal / Math.max(1, growthTelemetry.graphRequests)),
+      avgCandidateCount: round(growthTelemetry.candidateCountTotal / Math.max(1, growthTelemetry.graphRequests)),
+      avgLegalCandidateCount: round(growthTelemetry.legalCandidateCountTotal / Math.max(1, growthTelemetry.graphRequests)),
     },
     cellAttachment: attachment,
     trajectory: snapshots.map((snapshot) => ({

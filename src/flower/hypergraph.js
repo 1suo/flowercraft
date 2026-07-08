@@ -133,9 +133,9 @@ export class Hypergraph {
       && this.bindAvailableRewriteSpecs(vertex, spec).length > 0;
   }
 
-  executeAction(vertex, encodedAction, encodedMatch = "R4M00000000") {
+  executeAction(vertex, encodedAction, encodedMatch = "R4M00000000", context = null) {
     if (!String(encodedAction).startsWith("R4R")) return { added: [], removed: [] };
-    return this.executeRewriteSpec(vertex, encodedMatch, encodedAction);
+    return this.executeRewriteSpec(vertex, encodedMatch, encodedAction, context);
   }
 
   actionSeed(encodedAction = "") {
@@ -290,7 +290,7 @@ export class Hypergraph {
     };
   }
 
-  executeRewriteSpec(vertex, encodedMatch, encodedAction) {
+  executeRewriteSpec(vertex, encodedMatch, encodedAction, context = null) {
     if (!this.vertexInfo.has(vertex)) return { added: [], removed: [] };
     if (this.vertexInfo.size >= this.MAX_VERTICES) return { added: [], removed: [] };
 
@@ -299,11 +299,29 @@ export class Hypergraph {
 
     const spec = this.parseRewriteSpec(encodedMatch, encodedAction);
     const bindings = this.bindAvailableRewriteSpecs(vertex, spec);
+    const evaluated = [];
+    let candidateCount = 0;
     for (const { spec: resolvedSpec, binding } of bindings) {
       const candidates = this.materializeRewriteCandidates(resolvedSpec, binding);
       for (const candidate of candidates) {
-        const result = this.tryRewriteCandidate(candidate, vertex);
-        if (this.hasTopologyChange(result)) return result;
+        candidateCount++;
+        const legal = this.evaluateRewriteCandidate(candidate, vertex, resolvedSpec, context, candidateCount);
+        if (legal) evaluated.push(legal);
+      }
+    }
+    const preferred = evaluated.filter((item) => String(item.candidate.kind || "").startsWith(spec.lhs.kind));
+    const ranked = preferred.length ? preferred : evaluated;
+    ranked.sort((a, b) => b.score - a.score || a.order - b.order);
+    for (const item of ranked) {
+      const result = this.tryRewriteCandidate(item.candidate, vertex);
+      if (this.hasTopologyChange(result)) {
+        return {
+          ...result,
+          requestedLhs: spec.lhs.kind,
+          candidateCount,
+          legalCandidateCount: evaluated.length,
+          candidateScore: Number(item.score.toFixed(4)),
+        };
       }
     }
     return { added: [], removed: [] };
@@ -648,6 +666,88 @@ export class Hypergraph {
       : [oneVertex, twoVertex, flip];
   }
 
+  evaluateRewriteCandidate(candidate, anchorVertex, spec, context = null, order = 0) {
+    this.beginTransaction();
+    const affected = new Set([anchorVertex]);
+    for (const face of candidate.removeFaces || []) {
+      for (const vertex of face) affected.add(vertex);
+    }
+    const result = this.applyRewriteCandidate(candidate);
+    for (const added of result.added || []) affected.add(added);
+    for (const vertex of [...affected]) {
+      const info = this.getVertexInfo(vertex);
+      if (!info) continue;
+      for (const neighbor of info.neighbors) affected.add(neighbor);
+    }
+    const validation = this.validateLocalTopology(affected, this.getEdgesTouchingVertices(affected));
+    let evaluation = null;
+    if (validation.valid && this.hasTopologyChange(result)) {
+      evaluation = {
+        candidate,
+        order,
+        score: this.scoreRewriteCandidate(candidate, result, affected, spec, context),
+      };
+    }
+    this.rollbackTransaction();
+    return evaluation;
+  }
+
+  scoreRewriteCandidate(candidate, result, affected, spec, context = null) {
+    const descriptor = Array.isArray(context?.descriptorBytes) ? context.descriptorBytes : [];
+    const byte = (index) => Math.max(0, Math.min(255, Number(descriptor[index]) || 0)) / 255;
+    const reactivity = byte(2);
+    const energy = byte(3);
+    const transfer = byte(4);
+    const permeability = byte(5);
+    const stability = byte(6);
+    const mass = byte(7);
+    const kind = String(candidate.kind || "");
+    const added = result.added?.length || 0;
+    const removedFaces = candidate.removeFaces?.length || 0;
+    const rhsFaces = result.rhsFaces || candidate.triangles?.length || 0;
+    let valenceScore = 0;
+    let valenceCount = 0;
+    let overboundPenalty = 0;
+    const pairCounts = this.collectSurfacePairCounts(this.getEdgesTouchingVertices(affected));
+    for (const vertex of affected) {
+      const info = this.getVertexInfo(vertex);
+      if (!info) continue;
+      valenceScore += Math.max(0, 1 - Math.abs(info.neighbors.size - 6) / 6);
+      valenceCount++;
+      for (const [pairKey, count] of pairCounts.entries()) {
+        if (count <= 2) continue;
+        if (pairKey.split("-").map(Number).includes(vertex)) overboundPenalty++;
+      }
+    }
+    valenceScore = valenceCount ? valenceScore / valenceCount : 0;
+    const broadGain = Math.max(0, rhsFaces - removedFaces) / Math.max(1, added + 1);
+    const broadScore = Math.min(1, broadGain / 3);
+    const spikePenalty = added > 0 && rhsFaces <= added + 2 ? 0.22 : 0;
+    const rootStress = (candidate.removeFaces || []).some((face) => face.some((vertex) => this.rootFrameVertexIds.includes(vertex))) ? 0.08 : 0;
+    const familyBias = (
+      (kind.includes("disk") ? (transfer + permeability) * 0.10 : 0)
+      + (kind.includes("vertex") ? stability * 0.08 : 0)
+      + (kind.includes("generic") ? (reactivity + energy) * 0.05 : 0)
+      + (added > 1 ? mass * 0.05 : 0)
+    );
+    const requestedBias = kind.startsWith(spec?.lhs?.kind || "") ? 0.45 : 0;
+    const expectedAdded = spec?.rhs?.variant === 2 ? 0
+      : spec?.rhs?.variant === 1 ? Math.max(2, spec?.rhs?.allocated || 0)
+        : (spec?.rhs?.allocated || added);
+    const allocationPenalty = Math.abs(added - expectedAdded) * 0.45;
+    return (
+      valenceScore * (0.42 + stability * 0.10)
+      + broadScore * (0.28 + mass * 0.10)
+      + Math.min(1, rhsFaces / 8) * (0.08 + reactivity * 0.06 + energy * 0.04)
+      + familyBias
+      + requestedBias
+      - spikePenalty
+      - allocationPenalty
+      - Math.min(0.25, overboundPenalty * 0.04)
+      - rootStress
+    );
+  }
+
   tryRewriteCandidate(candidate, anchorVertex) {
     this.beginTransaction();
     const affected = new Set([anchorVertex]);
@@ -791,14 +891,14 @@ export class Hypergraph {
     return vertices.size > 0 && [...vertices].every((vertex) => this.rootFrameVertexIds.includes(vertex));
   }
 
-  applyProceduralRule({ id, match, action }) {
+  applyProceduralRule({ id, match, action, context = null }) {
     if (this.matchVertex(id, match)) {
       if (String(action).startsWith("R4R")) {
-        return this.executeAction(id, action, match);
+        return this.executeAction(id, action, match, context);
       }
       this.beginTransaction();
       const affected = this.getAffectedVertices(id);
-      const result = this.executeAction(id, action, match);
+      const result = this.executeAction(id, action, match, context);
       if (this.getLocalTopologyConfig().mode !== "closedSurface") {
         this.autoCloseSurface(result);
       }
