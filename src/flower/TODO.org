@@ -828,6 +828,12 @@
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
 *** Agent Notes
+    [2026-07-08] Mapped R4 intent to available local rewrites
+    Files changed: src/flower/hypergraph.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: R4 action family bytes now act as ordered intent instead of a hard filter. `Hypergraph` enumerates currently bindable local face/pair/vertex/disk LHS families in deterministic action-derived order, materializes candidates for each, and commits the first legal closed patch. This keeps the algebraic rewrite path while reducing no-op pressure from unavailable local action families.
+    Status: WAITING
+
     [2026-07-08] Completed geometry-aware normals and generic R4 RHS tables
     Files changed: src/flower/triangleOrientation.js, src/components/FlowerRenderer.vue, src/flower/physicsXPBD.js, src/flower/physicsXPBD_gpu.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
