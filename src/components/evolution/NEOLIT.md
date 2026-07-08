@@ -17,6 +17,6 @@ This directory contains the live background-evolution monitor. It is separate fr
 8. Polling status updates keep the preview stable across unrelated status churn. Candidate identity is based on genotype plus evolved chemical context, not the evaluator row id or status timestamp, so the flower is rebuilt only when the selected candidate changes. The selected preview freezes the candidate's recorded evaluation age into the render snapshot and grows once to that age; later polls do not remount the same candidate just because newer status payloads exist.
 
 ## Conventions
-- Keep this tab read-only with respect to `flowerStore.activeGenotype`; promotion into the lab lineage should be an explicit future workflow.
+- This tab previews candidates without directly mutating the active Lab lineage. The Lab default genome can still come from the current evaluator champion on fresh Lab initialization through `flowerStore.loadCurrentChampionDefault()`.
 - The live files can be absent before the first evaluator run. The tab treats that as an offline/waiting state instead of failing.
 - Run/Pause/Stop controls are local-development controls. On static hosting without the Vite middleware, the tab keeps monitoring files and reports control unavailability through the status-line toast.

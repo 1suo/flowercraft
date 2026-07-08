@@ -32,7 +32,7 @@ This directory contains the Pinia stores that manage the application's global st
 **Role:** Main application state.
 - **State:**
   - `flowers`: Array of active `Flower` simulation instances.
-  - `activeGenotype`: The `Genotype` currently selected or being designed. On fresh store initialization it defaults to the first evaluator example genotype, i.e. the current champion, when `src/data/exampleGenotypes.json` contains one.
+  - `activeGenotype`: The `Genotype` currently selected or being designed. On fresh Lab initialization, `loadCurrentChampionDefault()` first tries the live `/evolution/status.json` champion, then `/evolution/best.json`, then the bundled first evaluator example from `src/data/exampleGenotypes.json`; a champion `contextSource` also becomes the Lab environment source.
   - Simulation settings: chemical context mode, context flux rate, mutation preview age, mutation gene/opcode rates, mutation range, active chemistry target, default generated context amount/count, new-lineage gene count/size, saved-context multiplier, and the active serialized environment context source.
 - **Actions:**
   - `createFlower(genotype)`: Instantiates a new simulation from the active environment source and stamps `flower.creationContextSource` with the serialized source used at creation time.
@@ -58,7 +58,7 @@ This directory contains the Pinia stores that manage the application's global st
 ## Key Workflows
 
 ### Simulation Bridge
-The store acts as the factory and settings source for the simulation. The UI requests a new flower via `createFlower`, and `FlowerRenderer` passes store settings to `bioWorker` on init and context-mode changes. Mutation previews use `mutationAutoGrowAge` as the worker grow step target. The store owns the lab environment source: it lazily creates one generated default source, reuses it for new/random/mutated flowers, and replaces it when a saved context, random context shortcut, or flower-creation-context shortcut is selected. Every flower created through the store keeps the serialized source it was born with so lineage and draft flowers can restore their own creation chemistry later.
+The store acts as the factory and settings source for the simulation. The Lab calls `loadCurrentChampionDefault()` before creating generation zero so the current evaluator champion becomes the default genome when available. The UI requests a new flower via `createFlower`, and `FlowerRenderer` passes store settings to `bioWorker` on init and context-mode changes. Mutation previews use `mutationAutoGrowAge` as the worker grow step target. The store owns the lab environment source: it lazily creates one generated default source, reuses it for new/random/mutated flowers, and replaces it when a saved context, random context shortcut, flower-creation-context shortcut, or champion context is selected. Every flower created through the store keeps the serialized source it was born with so lineage and draft flowers can restore their own creation chemistry later.
 
 ### Blockchain Integration
 1. **Serialization:** `activeGenotype.toHexString()` converts the DNA to a format suitable for on-chain storage.
