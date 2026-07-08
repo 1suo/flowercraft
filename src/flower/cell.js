@@ -352,13 +352,14 @@ export class Cell {
         const parsed = parseInt(char || "0", 36);
         return Number.isFinite(parsed) ? parsed : 0;
       });
-      const pairPatch = ((bytes[1] || 0) % 2) === 1;
-      const allocCost = 0.08 * (pairPatch ? 1 + ((bytes[3] || 0) % 2) : 1);
-      const constructCost = pairPatch ? 0.18 : 0.12;
-      const searchCost = Math.min(0.12, 0.02 * (1 + ((bytes[7] || 0) % 6)));
-      const materializeCost = Math.min(0.16, 0.025 * (1 + ((bytes[7] || 0) % 6)));
-      return clamp01(0.14 + allocCost + constructCost + searchCost + materializeCost
-        + Math.min(0.20, neighbors * 0.018 + closedRatio * 0.04 + overboundPairs * 0.08));
+      const kind = (bytes[1] || 0) % 4;
+      const baseAlloc = kind <= 1 ? 1 + ((bytes[3] || 0) % 2) : kind === 2 ? Math.max(3, neighbors) : 1 + Math.min(4, neighbors);
+      const allocCost = 0.025 * baseAlloc;
+      const constructCost = [0.08, 0.10, 0.13, 0.12][kind] || 0.10;
+      const searchCost = Math.min(0.05, 0.008 * (1 + ((bytes[7] || 0) % 6)));
+      const materializeCost = Math.min(0.06, 0.01 * (1 + ((bytes[7] || 0) % 6)));
+      return clamp01(0.08 + allocCost + constructCost + searchCost + materializeCost
+        + Math.min(0.08, neighbors * 0.008 + closedRatio * 0.02 + overboundPairs * 0.04));
     }
 
     if (action[3] === "1") return clamp01(0.06 + closedRatio * 0.08);

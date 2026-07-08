@@ -325,6 +325,12 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.ok(match.startsWith('R4M'), 'GG match encoding should use topology-only graph rewrite predicates');
   assert.ok(action.startsWith('R4R'), 'GG action encoding should emit LHS/RHS rewrite specs');
   assert.equal(flower.graph.matchVertex(0, match), true, 'GG match encoding should be situated in the current local topology');
+  const emittedKinds = new Set([0, 1, 2, 3].map((kind) => {
+    flower.cells[0].vm.reg.R = 0;
+    flower.cells[0].vm.reg.X = kind;
+    return parseInt(flower.cells[0].vm.getAction()[4], 36) % 4;
+  }));
+  assert.deepEqual([...emittedKinds].sort(), [0, 1, 2, 3], 'GG action encoding should reach all R4 LHS rewrite families');
 }
 
 {
@@ -572,6 +578,28 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.equal(pairRewrite.operation, 'graph-rewrite-r4', 'R4 pair rewrite should execute through LHS/RHS materialization');
   assert.equal(pairRewrite.lhs, 'pair', 'R4 pair rewrite should bind an adjacent-face pair LHS');
   assert.equal(graph.validateLocalTopology().valid, true, 'R4 pair rewrite should preserve closed 2-manifold validity');
+
+  const faceVariant = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00001000' });
+  assert.equal(faceVariant.lhs, 'face', 'R4 face variants should still bind a face LHS');
+  assert.equal(faceVariant.rhsFaces, 5, 'R4 face grammar should encode multi-vertex RHS triangulations');
+  assert.equal(faceVariant.added.length, 2, 'R4 face variant should allocate multiple RHS vertices');
+  assert.equal(graph.validateLocalTopology().valid, true, 'R4 face variant should preserve closed 2-manifold validity');
+
+  const flip = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R01002000' });
+  assert.equal(flip.lhs, 'pair', 'R4 pair variant should bind an adjacent-face pair');
+  assert.equal(flip.rhsFaces, 2, 'R4 pair grammar should encode no-allocation edge flips');
+  assert.equal(graph.validateLocalTopology().valid, true, 'R4 pair flip should preserve closed 2-manifold validity');
+
+  const vertexTarget = faceVariant.added[0];
+  const bevel = graph.applyProceduralRule({ id: vertexTarget, match: 'R4M00000000', action: 'R4R02000000' });
+  assert.equal(bevel.lhs, 'vertex', 'R4 vertex grammar should bind an incident fan LHS');
+  assert.ok(bevel.rhsFaces >= 9, 'R4 vertex bevel should materialize a ring/cap patch');
+  assert.equal(graph.validateLocalTopology().valid, true, 'R4 vertex bevel should preserve closed 2-manifold validity');
+
+  const disk = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R03000000' });
+  assert.equal(disk.lhs, 'disk', 'R4 disk grammar should bind a connected local patch LHS');
+  assert.ok(disk.rhsFaces >= 3, 'R4 disk grammar should subdivide a connected patch');
+  assert.equal(graph.validateLocalTopology().valid, true, 'R4 disk rewrite should preserve closed 2-manifold validity');
 
   const beforeLegacy = graph.snapshot().map((edge) => edge.join('-')).sort();
   const legacy = graph.applyProceduralRule({ id: 0, match: 'R3M0z0z000z', action: 'R3A00000000' });

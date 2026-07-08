@@ -190,14 +190,16 @@ export class Hypergraph {
     };
     const match = decode(encodedMatch, "R4M", 8);
     const action = decode(encodedAction, "R4R", 8);
-    const kind = action[1] % 2 === 0 ? "face" : "pair";
-    const allocated = kind === "face" ? 1 : 1 + (action[3] % 2);
+    const kinds = ["face", "pair", "vertex", "disk"];
+    const kind = kinds[action[1] % kinds.length];
+    const allocated = kind === "face" || kind === "pair" ? 1 + (action[3] % 2) : 1;
     return {
       lhs: {
         radius: 1 + (match[0] % 3),
         kind,
         faceSelector: (match[1] + action[0]) % 36,
         pairSelector: (match[1] + action[2]) % 36,
+        diskLimit: 2 + (action[6] % 4),
         minIncidentFaces: Math.max(1, match[3] - (match[0] % 3)),
         maxBoundary: match[6] + (match[0] % 3),
       },
@@ -209,7 +211,7 @@ export class Hypergraph {
       },
       constraints: {
         maxAddedVertices: allocated,
-        maxRemovedFaces: kind === "face" ? 1 : 2,
+        maxRemovedFaces: kind === "face" ? 1 : kind === "pair" ? 2 : 8,
         protectRootFrame: true,
       },
       encoded: {
@@ -242,6 +244,18 @@ export class Hypergraph {
     const context = this.buildLocalRewriteContext(vertex, spec.lhs.radius);
     if (!context.faces.length) return null;
     if (context.faces.filter((face) => face.includes(vertex)).length < spec.lhs.minIncidentFaces) return null;
+
+    if (spec.lhs.kind === "vertex") {
+      const fan = this.bindVertexFan(vertex, context, spec);
+      if (!fan) return null;
+      return fan;
+    }
+
+    if (spec.lhs.kind === "disk") {
+      const disk = this.bindDiskPatch(vertex, context, spec);
+      if (!disk) return null;
+      return disk;
+    }
 
     if (spec.lhs.kind === "pair") {
       const candidates = context.pairs
@@ -290,7 +304,88 @@ export class Hypergraph {
     return ordered;
   }
 
+  bindVertexFan(vertex, context, spec) {
+    if (this.rootFrameVertexIds.includes(vertex)) return null;
+    const faces = context.faces.filter((face) => face.includes(vertex));
+    if (faces.length < 3 || faces.length > 8) return null;
+    const cycle = this.orderVertexFan(vertex, faces);
+    if (!cycle) return null;
+    return {
+      kind: "vertex",
+      context,
+      removeFaces: faces.map((face) => [...face]),
+      slots: { anchor: vertex, cycle },
+    };
+  }
+
+  bindDiskPatch(vertex, context, spec) {
+    const incident = context.faces.filter((face) => face.includes(vertex));
+    const source = incident.length ? incident : context.faces;
+    const start = this.pickByAction(source, spec.encoded.action, spec.lhs.faceSelector);
+    if (!start) return null;
+    const selected = new Map([[this.edgeKey(start), start]]);
+    let frontier = [start];
+    while (frontier.length && selected.size < spec.lhs.diskLimit) {
+      const frontierPairs = new Set(frontier.flatMap((face) => this.edgePairKeys(face)));
+      const next = context.faces.filter((face) => (
+        !selected.has(this.edgeKey(face))
+        && this.edgePairKeys(face).some((pairKey) => frontierPairs.has(pairKey))
+      ));
+      for (const face of next) {
+        selected.set(this.edgeKey(face), face);
+        if (selected.size >= spec.lhs.diskLimit) break;
+      }
+      frontier = next;
+    }
+    const faces = [...selected.values()].slice(0, spec.lhs.diskLimit);
+    if (!faces.length || faces.length > 8) return null;
+    return {
+      kind: "disk",
+      context,
+      removeFaces: faces.map((face) => [...face]),
+      slots: { anchor: vertex, faces },
+    };
+  }
+
+  orderVertexFan(vertex, faces) {
+    const adjacency = new Map();
+    const faceByDirectedPair = new Map();
+    for (const face of faces) {
+      const pair = face.filter((item) => item !== vertex);
+      if (pair.length !== 2) return null;
+      const [a, b] = pair;
+      if (!adjacency.has(a)) adjacency.set(a, new Set());
+      if (!adjacency.has(b)) adjacency.set(b, new Set());
+      adjacency.get(a).add(b);
+      adjacency.get(b).add(a);
+      faceByDirectedPair.set(`${a}-${b}`, face);
+      faceByDirectedPair.set(`${b}-${a}`, face);
+    }
+    const starts = [...adjacency.keys()].sort((a, b) => a - b);
+    if (starts.length !== faces.length || starts.some((item) => adjacency.get(item).size !== 2)) return null;
+    const cycle = [starts[0]];
+    let previous = null;
+    let current = starts[0];
+    while (cycle.length < starts.length) {
+      const options = [...adjacency.get(current)].sort((a, b) => a - b).filter((item) => item !== previous);
+      const next = options.find((item) => !cycle.includes(item)) ?? options[0];
+      if (next === undefined || cycle.includes(next)) return null;
+      previous = current;
+      current = next;
+      cycle.push(current);
+    }
+    if (!adjacency.get(cycle[cycle.length - 1]).has(cycle[0])) return null;
+    for (let index = 0; index < cycle.length; index++) {
+      const a = cycle[index];
+      const b = cycle[(index + 1) % cycle.length];
+      if (!faceByDirectedPair.has(`${a}-${b}`)) return null;
+    }
+    return cycle;
+  }
+
   materializeRewriteCandidates(spec, binding) {
+    if (binding.kind === "vertex") return this.materializeVertexRewriteCandidates(spec, binding);
+    if (binding.kind === "disk") return this.materializeDiskRewriteCandidates(spec, binding);
     if (binding.kind === "pair") return this.materializePairRewriteCandidates(spec, binding);
     return this.materializeFaceRewriteCandidates(spec, binding);
   }
@@ -310,6 +405,22 @@ export class Hypergraph {
         },
       ];
     }
+    if (spec.rhs.allocated > 1 || spec.rhs.variant === 1) {
+      return [
+        {
+          kind: "face",
+          removeFaces: binding.removeFaces,
+          allocations: ["x0", "x1"],
+          triangles: [
+            [f0, f1, "x0"],
+            [f1, f2, "x0"],
+            [f2, f0, "x1"],
+            [f0, "x0", "x1"],
+            [f2, "x1", "x0"],
+          ],
+        },
+      ];
+    }
     return [
       {
         kind: "face",
@@ -324,8 +435,55 @@ export class Hypergraph {
     ];
   }
 
+  materializeVertexRewriteCandidates(spec, binding) {
+    const { anchor, cycle } = binding.slots;
+    const slots = cycle.map((_, index) => `x${index}`);
+    const triangles = [];
+    for (let index = 0; index < cycle.length; index++) {
+      const current = cycle[index];
+      const next = cycle[(index + 1) % cycle.length];
+      const x0 = slots[index];
+      const x1 = slots[(index + 1) % slots.length];
+      triangles.push([current, next, x1]);
+      triangles.push([current, x1, x0]);
+      triangles.push([anchor, x0, x1]);
+    }
+    return [
+      {
+        kind: "vertex",
+        removeFaces: binding.removeFaces,
+        allocations: slots,
+        triangles,
+      },
+    ];
+  }
+
+  materializeDiskRewriteCandidates(spec, binding) {
+    const split = {
+      kind: "disk",
+      removeFaces: binding.removeFaces,
+      allocations: binding.removeFaces.map((_, index) => `x${index}`),
+      triangles: [],
+    };
+    for (let index = 0; index < binding.removeFaces.length; index++) {
+      const [a, b, c] = binding.removeFaces[index];
+      const x = `x${index}`;
+      split.triangles.push([a, b, x], [b, c, x], [c, a, x]);
+    }
+    return [split];
+  }
+
   materializePairRewriteCandidates(spec, binding) {
     const { p0, p1, o0, o1 } = binding.slots;
+    const flip = {
+      kind: "pair",
+      removeFaces: binding.removeFaces,
+      allocations: [],
+      triangles: [
+        [o0, o1, p0],
+        [o1, o0, p1],
+      ],
+    };
     const oneVertex = {
       kind: "pair",
       removeFaces: binding.removeFaces,
@@ -350,6 +508,7 @@ export class Hypergraph {
         ["x0", "x1", p1],
       ],
     };
+    if (spec.rhs.variant === 2) return [flip, oneVertex];
     return spec.rhs.allocated > 1 && spec.rhs.variant % 2 === 1
       ? [twoVertex, oneVertex]
       : [oneVertex, twoVertex];

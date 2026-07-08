@@ -70,15 +70,21 @@ export class GeneVM {
     };
 
     this.getAction = () => {
+      const topologyMix = this.cell?.getTopologyByte
+        ? Math.round(this.cell.getTopologyByte(0) / 24)
+          + Math.round(this.cell.getTopologyByte(2) / 32)
+          + Math.round(this.cell.getTopologyByte(4) / 24)
+        : 0;
+      const cellMix = Math.abs(Math.floor(this.cell?.id || 0));
       const bytes = [
-        this.reg.X + this.reg.L * 3,
-        this.reg.R * 35 + this.reg.L,
-        this.reg.X * 5 + (this.reg.F ? 13 : 0),
-        this.reg.L + this.reg.R * 19,
-        this.reg.X + this.reg.R * 29,
-        this.reg.L * 7 + this.reg.X,
-        this.reg.R * 31 + (this.reg.F ? 17 : 0),
-        this.reg.X * 11 + this.reg.L * 5 + this.reg.R * 23,
+        this.reg.X + this.reg.L * 3 + cellMix,
+        this.reg.X + this.reg.L * 5 + this.reg.R * 17 + topologyMix + cellMix,
+        this.reg.X * 5 + topologyMix + (this.reg.F ? 13 : 0),
+        this.reg.L + this.reg.R * 19 + cellMix,
+        this.reg.X + this.reg.R * 29 + topologyMix,
+        this.reg.L * 7 + this.reg.X + cellMix,
+        this.reg.R * 31 + topologyMix + (this.reg.F ? 17 : 0),
+        this.reg.X * 11 + this.reg.L * 5 + this.reg.R * 23 + topologyMix + cellMix,
       ].map((value) => encodeBand(value, 35));
       return `R4R${bytes.join("")}`;
     };
