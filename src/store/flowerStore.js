@@ -31,9 +31,21 @@ const decodeDefaultChampionGenotype = () => {
   }
 };
 
+const decodeChampionGenotype = (candidate) => {
+  if (!candidate?.genotypeHex) return null;
+  try {
+    const genotype = Genotype.fromHexString(candidate.genotypeHex);
+    return genotype.genes.length ? genotype : null;
+  } catch {
+    return null;
+  }
+};
+
 export const useFlowerStore = defineStore("flower", () => {
   const flowers = ref([]);
   const activeGenotype = ref(decodeDefaultChampionGenotype());
+  const activeGenotypeSource = ref(activeGenotype.value ? "bundled-champion" : "random");
+  const championDefaultLoaded = ref(false);
   const customChemicals = ref([]);
   const contextMode = ref("autoinject");
   const contextFluxRate = ref(0.08);
@@ -146,6 +158,7 @@ export const useFlowerStore = defineStore("flower", () => {
 
   const setActiveGenotype = (genotype) => {
     activeGenotype.value = genotype;
+    activeGenotypeSource.value = "user";
   };
 
   const getActiveGenotype = () => {
@@ -161,6 +174,51 @@ export const useFlowerStore = defineStore("flower", () => {
     });
     flower.creationContextSource = cloneContextSource(creationContextSource) || [];
     return flower;
+  };
+
+  const adoptChampionCandidate = (candidate, source) => {
+    const genotype = decodeChampionGenotype(candidate);
+    if (!genotype) return false;
+    activeGenotype.value = genotype;
+    activeGenotypeSource.value = source;
+    if (candidate.contextSource?.length) {
+      setEnvironmentContextSource(candidate.contextSource, "champion");
+    }
+    return true;
+  };
+
+  const loadCurrentChampionDefault = async () => {
+    if (championDefaultLoaded.value) return activeGenotype.value;
+    championDefaultLoaded.value = true;
+
+    const fetchJson = async (path) => {
+      const response = await fetch(`${path}?t=${Date.now()}`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`${path} ${response.status}`);
+      return response.json();
+    };
+
+    try {
+      const status = await fetchJson("/evolution/status.json");
+      if (adoptChampionCandidate(status?.current || status?.champion || status?.best?.[0], "live-champion")) {
+        return activeGenotype.value;
+      }
+    } catch {
+      // Static/bundled fallback below is expected before any local evaluator run.
+    }
+
+    try {
+      const best = await fetchJson("/evolution/best.json");
+      if (adoptChampionCandidate(best?.examples?.[0] || best?.candidates?.[0], "saved-champion")) {
+        return activeGenotype.value;
+      }
+    } catch {
+      // Bundled fallback below is expected when evolution JSON is unavailable.
+    }
+
+    if (!activeGenotype.value && adoptChampionCandidate(exampleGenotypeList[0], "bundled-champion")) {
+      return activeGenotype.value;
+    }
+    return activeGenotype.value;
   };
 
   const getFlowers = () => {
@@ -348,6 +406,7 @@ export const useFlowerStore = defineStore("flower", () => {
     newLineageGenomeLength: computed(() => newLineageGeneCount.value * newLineageGeneLength.value),
     environmentContextSource: computed(() => cloneContextSource(environmentContextSource.value)),
     environmentContextSourceKind: computed(() => environmentContextSourceKind.value),
+    activeGenotypeSource: computed(() => activeGenotypeSource.value),
     addCustomChemical,
     removeCustomChemical,
     setContextMode,
@@ -370,6 +429,7 @@ export const useFlowerStore = defineStore("flower", () => {
     generateGenotype,
     genotypeFromHexString,
     setActiveGenotype,
+    loadCurrentChampionDefault,
     getActiveGenotype,
     getFlowers,
     deployActiveDna,

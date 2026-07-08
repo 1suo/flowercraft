@@ -158,7 +158,8 @@ const summarizeMutation = (parentGeno, childGeno) => {
   };
 };
 
-onMounted(() => {
+onMounted(async () => {
+  await flowerStore.loadCurrentChampionDefault();
   if (lineage.value.length === 0 && !flowerStore.activeGenotype) {
     const firstGeneration = { id: uuidv4(), generationNum: 0, flowers: [createNewFlower(null)], activeIndex: 0 };
     lineage.value.push(firstGeneration);
