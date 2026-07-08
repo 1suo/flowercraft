@@ -828,6 +828,12 @@
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
 *** Agent Notes
+    [2026-07-08] Added oriented triangle export and R4 candidate fallback
+    Files changed: src/flower/hypergraph.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: `toGraphData()` now exports consistently wound closed-surface triangle indices so shared edges have opposite directions before renderer/physics normals are derived. R4 rewrite execution now validates each RHS candidate in an inner transaction and tries fallback materializations before giving up, reducing constraint rollback pressure while preserving closed 2-manifold validation.
+    Status: WAITING
+
     [2026-07-08] Expanded R4 rewrite action grammar
     Files changed: src/flower/hypergraph.js, src/flower/cell.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
