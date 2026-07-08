@@ -27,6 +27,13 @@ const DEFAULT_OPTIONS = {
   contextMinCount: 6,
   contextMaxCount: 18,
   candidateArchiveLimit: 4096,
+  fitnessViabilityWeight: 1.0,
+  fitnessSurfaceWeight: 1.0,
+  fitnessRegularityWeight: 1.6,
+  fitnessBodyWeight: 1.0,
+  fitnessThinBranchWeight: 2.2,
+  fitnessPatternWeight: 1.0,
+  fitnessChemistryWeight: 0.8,
   out: 'src/data/exampleGenotypes.json',
   statusOut: 'public/evolution/status.json',
   bestOut: 'public/evolution/best.json',
@@ -52,6 +59,13 @@ const OPTION_ALIASES = {
   'context-max-count': 'contextMaxCount',
   'snapshot-every': 'snapshotEvery',
   'candidate-archive-limit': 'candidateArchiveLimit',
+  'fitness-viability': 'fitnessViabilityWeight',
+  'fitness-surface': 'fitnessSurfaceWeight',
+  'fitness-regularity': 'fitnessRegularityWeight',
+  'fitness-body': 'fitnessBodyWeight',
+  'fitness-thin-branch': 'fitnessThinBranchWeight',
+  'fitness-pattern': 'fitnessPatternWeight',
+  'fitness-chemistry': 'fitnessChemistryWeight',
   'status-out': 'statusOut',
   'best-out': 'bestOut',
   'control-in': 'controlIn',
@@ -533,6 +547,25 @@ function bandScore(value, low, high) {
   return 1;
 }
 
+function normalizedFitnessWeights(options) {
+  const read = (key) => Math.max(0, Math.min(3, Number(options[key]) || 0));
+  return {
+    viability: read('fitnessViabilityWeight'),
+    surface: read('fitnessSurfaceWeight'),
+    regularity: read('fitnessRegularityWeight'),
+    body: read('fitnessBodyWeight'),
+    thinBranch: read('fitnessThinBranchWeight'),
+    pattern: read('fitnessPatternWeight'),
+    chemistry: read('fitnessChemistryWeight'),
+  };
+}
+
+function weightedFitnessGate(value, weight, floor = 0.12) {
+  const normalizedWeight = Math.max(0, Math.min(3, Number(weight) || 0));
+  if (normalizedWeight <= 0) return 1;
+  return clamp01(floor + Math.pow(clamp01(value), normalizedWeight) * (1 - floor));
+}
+
 function objectValueTotal(values) {
   return Object.values(values || {}).reduce((sum, value) => sum + Number(value || 0), 0);
 }
@@ -720,7 +753,7 @@ function bodyPlanMetrics(graph, finalSnapshot, snapshots) {
   const lobeCountScore = bandScore(broadLobeCount, 4, 9);
   const broadLobeShare = broadLobeCount / Math.max(1, terminalCount);
   const neckQuality = broadLobeCount ? neckQualityTotal / broadLobeCount : 0;
-  const thinBranchPenalty = clamp01((thinTipCount + skeletonLength * 0.18) / Math.max(1, vertices.length * 0.18));
+  const thinBranchPenalty = clamp01((thinTipCount + skeletonLength * 0.36) / Math.max(1, vertices.length * 0.12));
   const surfaceSkeletonRatio = saturationScore(faceCount / Math.max(1, skeletonLength), 7);
   const curvatureSpread = saturationScore(stdev(faceIncidences), 2.2);
   const extremeIncidenceShare = faceIncidences.filter((value) => value <= 2 || value >= 11).length / Math.max(1, faceIncidences.length);
@@ -755,7 +788,7 @@ function bodyPlanMetrics(graph, finalSnapshot, snapshots) {
     + curvatureCleanScore * 0.12
     + radialBalance * 0.10
     + growthFrontCoherence * 0.09,
-  ) * clamp01(1 - thinBranchPenalty * 0.72) * clamp01(1 - amoebaPenalty * 0.50);
+  ) * clamp01(1 - thinBranchPenalty * 0.92) * clamp01(1 - amoebaPenalty * 0.50);
 
   return {
     bodyPlanScore: round(bodyPlanScore),
@@ -1947,6 +1980,7 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
   const descriptorRoles = descriptorRoleMetrics(flower, finalSnapshot);
   const chemicalDevelopment = chemicalDevelopmentMetrics(evaluationContextSource, flower, finalSnapshot, growthTelemetry);
   const regularity = finalSnapshot.architecture.regularity;
+  const fitnessWeights = normalizedFitnessWeights(options);
   const bigBranchPenalty = topology.parts.bigBranchPenalty || 0;
   const sizeGate = clamp01((1 - vertexCount.smallVertexPenalty) ** 1.15);
   const branchGate = clamp01(1 - bigBranchPenalty * 0.45);
@@ -1995,13 +2029,22 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
     + context.contextScore * 0.12
     + chemicalDevelopment.robustnessProxy * 0.08,
   );
+  const surfaceStage = clamp01(
+    interiorBoundaryScore * 0.46
+    + surfaceGate * 0.20
+    + sheetGate * 0.14
+    + boundaryBand * 0.12
+    + tissue2d.sheetQualityScore * 0.08,
+  );
+  const thinBranchStage = clamp01(1 - bodyPlan.thinBranchPenalty);
   const stagedFitness = Math.max(0, Math.log1p(tissue2d.largestFlatSurfaceFaces || 0) * 4)
-    * (0.25 + interiorBoundaryScore * 0.75)
-    * (0.16 + regularity.regularStructureScore * 0.84)
-    * viabilityStage
-    * (0.20 + bodyStage * 0.80)
-    * (0.35 + patternStage * 0.65)
-    * (0.45 + chemistryStage * 0.55);
+    * weightedFitnessGate(surfaceStage, fitnessWeights.surface, 0.15)
+    * weightedFitnessGate(regularity.regularStructureScore, fitnessWeights.regularity, 0.10)
+    * weightedFitnessGate(viabilityStage, fitnessWeights.viability, 0.08)
+    * weightedFitnessGate(bodyStage, fitnessWeights.body, 0.16)
+    * weightedFitnessGate(thinBranchStage, fitnessWeights.thinBranch, 0.04)
+    * weightedFitnessGate(patternStage, fitnessWeights.pattern, 0.24)
+    * weightedFitnessGate(chemistryStage, fitnessWeights.chemistry, 0.35);
   const qualityGate = round(
     viabilityStage * 0.34
     + bodyStage * 0.28
@@ -2049,7 +2092,10 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
       bodyStage: round(bodyStage),
       patternStage: round(patternStage),
       chemistryStage: round(chemistryStage),
+      surfaceStage: round(surfaceStage),
       regularityStage: round(regularity.regularStructureScore),
+      thinBranchStage: round(thinBranchStage),
+      fitnessWeights: Object.fromEntries(Object.entries(fitnessWeights).map(([key, value]) => [key, round(value)])),
       interiorBoundaryScore: round(interiorBoundaryScore),
       boundaryBand: round(boundaryBand),
       legacyInnerBoundaryRatio: innerBoundaryRatio,
@@ -2346,6 +2392,7 @@ function toExample(entry, index, options) {
     colorRichnessScore: entry.colorRichnessScore,
     contextScore: entry.contextScore,
     bodyPlanScore: entry.bodyPlanScore,
+    regularStructureScore: entry.regularStructureScore,
     chemistryScore: entry.chemistryScore,
     roleSeparationScore: entry.roleSeparationScore,
     stagedFitness: entry.stagedFitness,
@@ -2416,6 +2463,7 @@ function compactCandidate(entry, rank = null) {
     colorRichnessScore: entry.colorRichnessScore,
     contextScore: entry.contextScore,
     bodyPlanScore: entry.bodyPlanScore,
+    regularStructureScore: entry.regularStructureScore,
     chemistryScore: entry.chemistryScore,
     roleSeparationScore: entry.roleSeparationScore,
     stagedFitness: entry.stagedFitness,
@@ -2441,25 +2489,57 @@ function compactCandidate(entry, rank = null) {
   };
 }
 
-function goalSummary() {
+function goalSummary(options = DEFAULT_OPTIONS) {
+  const weights = normalizedFitnessWeights(options);
   return [
     {
-      id: 'stagedFitness',
-      label: 'Staged lobed-body fitness',
-      weight: 1,
-      metrics: ['viabilityStage', 'bodyStage', 'patternStage', 'chemistryStage', 'qualityGate'],
+      id: 'viability',
+      label: 'Viability',
+      weight: weights.viability,
+      option: 'fitnessViabilityWeight',
+      metrics: ['viabilityStage', 'connectedSurfaceGate', 'sizeGate'],
     },
     {
-      id: 'bodyPlan',
-      label: 'Broad lobes, low branches',
-      weight: 1,
-      metrics: ['bodyPlanScore', 'broadLobeCount', 'thinBranchPenalty', 'amoebaPenalty'],
+      id: 'surface',
+      label: 'Surface',
+      weight: weights.surface,
+      option: 'fitnessSurfaceWeight',
+      metrics: ['surfaceStage', 'interiorBoundaryScore', 'sheetQualityScore'],
     },
     {
-      id: 'chemicalDevelopment',
-      label: 'Growth-front chemistry',
-      weight: 1,
-      metrics: ['chemistryScore', 'roleSeparationScore', 'growthAcceptanceGate', 'contextUsefulnessScore'],
+      id: 'regularity',
+      label: 'Regularity',
+      weight: weights.regularity,
+      option: 'fitnessRegularityWeight',
+      metrics: ['regularityStage', 'degreeShellSmoothness', 'ringSizeSmoothness'],
+    },
+    {
+      id: 'body',
+      label: 'Body',
+      weight: weights.body,
+      option: 'fitnessBodyWeight',
+      metrics: ['bodyStage', 'bodyPlanScore', 'broadLobeCount'],
+    },
+    {
+      id: 'thinBranch',
+      label: 'No thin belts',
+      weight: weights.thinBranch,
+      option: 'fitnessThinBranchWeight',
+      metrics: ['thinBranchStage', 'thinBranchPenalty', 'skeletonLength'],
+    },
+    {
+      id: 'pattern',
+      label: 'Pattern',
+      weight: weights.pattern,
+      option: 'fitnessPatternWeight',
+      metrics: ['patternStage', 'growthFrontCoherence', 'curvatureCleanScore'],
+    },
+    {
+      id: 'chemistry',
+      label: 'Chemistry',
+      weight: weights.chemistry,
+      option: 'fitnessChemistryWeight',
+      metrics: ['chemistryStage', 'chemistryScore', 'roleSeparationScore'],
     },
   ];
 }
@@ -2490,7 +2570,7 @@ function writeEvolutionStatus(options, state) {
     status: state.status,
     seed: options.seed,
     algorithm: 'champion-plus-children/context-mutating',
-    goals: goalSummary(),
+    goals: goalSummary(options),
     progress: {
       phase: state.phase,
       round: state.round,
@@ -2513,7 +2593,7 @@ function writeEvolutionBest(options, allEvaluated) {
   const best = topEntries(allEvaluated, Math.max(8, options.winners));
   writeJson(options.bestOut, {
     generatedAt: new Date().toISOString(),
-    goals: goalSummary(),
+    goals: goalSummary(options),
     examples: best.map((entry, index) => toExample(entry, index, options)),
   });
 }
@@ -2576,6 +2656,7 @@ function buildEvaluationResult(options, allEvaluated, run) {
       colorRichnessScore: entry.colorRichnessScore,
       contextScore: entry.contextScore,
       bodyPlanScore: entry.bodyPlanScore,
+      regularStructureScore: entry.regularStructureScore,
       chemistryScore: entry.chemistryScore,
       roleSeparationScore: entry.roleSeparationScore,
       stagedFitness: entry.stagedFitness,

@@ -841,13 +841,26 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'degreeShellSmoothness',
     'ringSizeSmoothness',
     'regularityStage',
-    '* (0.16 + regularity.regularStructureScore * 0.84)',
+    'weightedFitnessGate(regularity.regularStructureScore, fitnessWeights.regularity',
+    'fitnessThinBranchWeight',
+    'fitnessRegularityWeight',
+    'normalizedFitnessWeights',
+    'thinBranchStage',
     'buildGraphAnalysis',
     'snapshot.topologies?.get',
     'finalSnapshot.topologies?.get',
     'const analysis = buildGraphAnalysis(graph)',
   ]) {
     assert.ok(evaluatorSource.includes(token), `topology evaluator regularity selection should include ${token}`);
+  }
+  const viteConfigSource = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
+  for (const token of [
+    'fitnessOptions',
+    'sanitizeFitness',
+    'fitnessArgs',
+    'fitness-thin-branch',
+  ]) {
+    assert.ok(viteConfigSource.includes(token), `evolution control fitness sliders should include ${token}`);
   }
 }
 

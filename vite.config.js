@@ -9,6 +9,24 @@ function evolutionControlPlugin() {
   const controlPath = resolve("public/evolution/control.json");
   const lockPath = resolve(".tmp/evolution.pid");
   let evaluatorProcess = null;
+  const fitnessOptions = {
+    fitnessViabilityWeight: "fitness-viability",
+    fitnessSurfaceWeight: "fitness-surface",
+    fitnessRegularityWeight: "fitness-regularity",
+    fitnessBodyWeight: "fitness-body",
+    fitnessThinBranchWeight: "fitness-thin-branch",
+    fitnessPatternWeight: "fitness-pattern",
+    fitnessChemistryWeight: "fitness-chemistry",
+  };
+  const defaultFitness = {
+    fitnessViabilityWeight: 1,
+    fitnessSurfaceWeight: 1,
+    fitnessRegularityWeight: 1.6,
+    fitnessBodyWeight: 1,
+    fitnessThinBranchWeight: 2.2,
+    fitnessPatternWeight: 1,
+    fitnessChemistryWeight: 0.8,
+  };
 
   const writeJson = (path, data) => {
     mkdirSync(dirname(path), { recursive: true });
@@ -73,6 +91,17 @@ function evolutionControlPlugin() {
     req.on("error", reject);
   });
 
+  const sanitizeFitness = (source = {}) => Object.fromEntries(
+    Object.keys(fitnessOptions).map((key) => {
+      const fallback = defaultFitness[key] ?? 1;
+      const value = Math.max(0, Math.min(3, Number.isFinite(Number(source[key])) ? Number(source[key]) : fallback));
+      return [key, value];
+    }),
+  );
+
+  const fitnessArgs = (fitness = {}) => Object.entries(sanitizeFitness(fitness))
+    .flatMap(([key, value]) => [`--${fitnessOptions[key]}=${value}`]);
+
   return {
     name: "flowercraft-evolution-control",
     configureServer(server) {
@@ -99,11 +128,12 @@ function evolutionControlPlugin() {
           }
 
           if (action === "run") {
-            writeJson(controlPath, { command: "run", updatedAt: new Date().toISOString() });
+            const fitness = sanitizeFitness(body.fitness);
+            writeJson(controlPath, { command: "run", fitness, updatedAt: new Date().toISOString() });
             const existingPid = clearDeadLock();
             if (!existingPid) {
               mkdirSync(dirname(lockPath), { recursive: true });
-              evaluatorProcess = spawn(process.execPath, ["scripts/evaluate-topology.mjs"], {
+              evaluatorProcess = spawn(process.execPath, ["scripts/evaluate-topology.mjs", ...fitnessArgs(fitness)], {
                 cwd: process.cwd(),
                 stdio: "inherit",
               });

@@ -84,20 +84,32 @@
           </div>
         </div>
 
-        <div class="section-block">
-          <h2>Goals</h2>
-          <div class="goal-list">
-            <article v-for="goal in goals" :key="goal.id" class="goal-row">
-              <div class="goal-main">
-                <span>{{ goal.label }}</span>
-                <strong>{{ Math.round(goal.weight * 100) }}%</strong>
-              </div>
-              <p>{{ goal.metrics.join(' / ') }}</p>
-            </article>
+        <div class="section-block fitness-block">
+          <h2>Fitness</h2>
+          <div class="fitness-grid">
+            <label v-for="goal in fitnessControls" :key="goal.key" class="fitness-row">
+              <span class="fitness-name" :title="goal.description">
+                <component :is="goal.icon" :size="12" aria-hidden="true" />
+                {{ goal.label }}
+              </span>
+              <span class="fitness-min" :title="goal.minTitle">{{ goal.minIcon }}</span>
+              <input
+                v-model.number="fitnessSettings[goal.key]"
+                type="range"
+                min="0"
+                max="3"
+                step="0.1"
+                :title="goal.description"
+                :aria-label="`${goal.label}: ${goal.description}. ${goal.minTitle}; ${goal.maxTitle}`"
+                @input="fitnessTouched = true"
+              />
+              <span class="fitness-max" :title="goal.maxTitle">{{ goal.maxIcon }}</span>
+              <strong>{{ formatWeight(fitnessSettings[goal.key]) }}</strong>
+            </label>
           </div>
         </div>
 
-        <div class="section-block">
+        <div class="section-block best-block">
           <h2>Best</h2>
           <div class="best-list">
             <button
@@ -186,7 +198,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { Activity, Pause, Play, Square } from 'lucide-vue-next';
+import { Activity, Atom, Ban, CircleDot, Layers3, Pause, Play, ShieldCheck, Sparkles, Square, Waves } from 'lucide-vue-next';
 import AppHeader from '../layout/AppHeader.vue';
 import FlowerRenderer from '../FlowerRenderer.vue';
 import { Genotype } from '../../flower/genotype';
@@ -207,6 +219,109 @@ const followBest = ref(true);
 const lastError = ref('');
 let pollTimer: number | null = null;
 
+type FitnessKey =
+  | 'fitnessViabilityWeight'
+  | 'fitnessSurfaceWeight'
+  | 'fitnessRegularityWeight'
+  | 'fitnessBodyWeight'
+  | 'fitnessThinBranchWeight'
+  | 'fitnessPatternWeight'
+  | 'fitnessChemistryWeight';
+
+const fitnessControls: Array<{
+  key: FitnessKey;
+  label: string;
+  description: string;
+  minIcon: string;
+  maxIcon: string;
+  minTitle: string;
+  maxTitle: string;
+  icon: any;
+}> = [
+  {
+    key: 'fitnessViabilityWeight',
+    label: 'Viable',
+    description: 'Connected, large enough, not capped, low debris and overbound topology.',
+    minIcon: '-',
+    maxIcon: '+',
+    minTitle: 'Ignore weak survival signals',
+    maxTitle: 'Strongly reject fragile candidates',
+    icon: ShieldCheck,
+  },
+  {
+    key: 'fitnessSurfaceWeight',
+    label: 'Surface',
+    description: 'Closed usable sheets with good interior/boundary balance and low junction noise.',
+    minIcon: 'o',
+    maxIcon: 'O',
+    minTitle: 'Allow loose or open surfaces',
+    maxTitle: 'Prefer inflated continuous sheet area',
+    icon: Layers3,
+  },
+  {
+    key: 'fitnessRegularityWeight',
+    label: 'Regular',
+    description: 'Smooth shell-to-shell degree, branch count, ring size, and topology signatures.',
+    minIcon: '~',
+    maxIcon: '=',
+    minTitle: 'Allow chaotic shell changes',
+    maxTitle: 'Prefer coherent repeating structure',
+    icon: Waves,
+  },
+  {
+    key: 'fitnessBodyWeight',
+    label: 'Body',
+    description: 'Broad lobes, useful necks, radial balance, and non-amoeba body plan.',
+    minIcon: '.',
+    maxIcon: '*',
+    minTitle: 'Allow weak body-plan shape',
+    maxTitle: 'Prefer readable lobed bodies',
+    icon: CircleDot,
+  },
+  {
+    key: 'fitnessThinBranchWeight',
+    label: 'Belts',
+    description: 'Suppress one-wide belts, skinny branches, and thin terminal tips.',
+    minIcon: '|',
+    maxIcon: 'X',
+    minTitle: 'Allow thin belts and branch wires',
+    maxTitle: 'Strongly reject thin belt structures',
+    icon: Ban,
+  },
+  {
+    key: 'fitnessPatternWeight',
+    label: 'Pattern',
+    description: 'Organized curvature, growth-front coherence, color roles, and chunk structure.',
+    minIcon: '?',
+    maxIcon: '+',
+    minTitle: 'Allow noisy visual patterns',
+    maxTitle: 'Prefer organized visible patterning',
+    icon: Sparkles,
+  },
+  {
+    key: 'fitnessChemistryWeight',
+    label: 'Chem',
+    description: 'Growth-front chemistry, useful context uptake, reactions, transport, and robustness.',
+    minIcon: '0',
+    maxIcon: '#',
+    minTitle: 'Let chemistry matter less',
+    maxTitle: 'Prefer chemically organized growth',
+    icon: Atom,
+  },
+];
+
+const defaultFitnessSettings: Record<FitnessKey, number> = {
+  fitnessViabilityWeight: 1,
+  fitnessSurfaceWeight: 1,
+  fitnessRegularityWeight: 1.6,
+  fitnessBodyWeight: 1,
+  fitnessThinBranchWeight: 2.2,
+  fitnessPatternWeight: 1,
+  fitnessChemistryWeight: 0.8,
+};
+
+const fitnessSettings = ref<Record<FitnessKey, number>>({ ...defaultFitnessSettings });
+const fitnessTouched = ref(false);
 const goals = computed(() => status.value?.goals || bestPayload.value?.goals || []);
 const progress = computed(() => status.value?.progress || {});
 const currentProcess = computed(() => status.value?.current || null);
@@ -259,6 +374,32 @@ const selectedRenderKey = computed(() => selectedKey.value);
 function formatScore(value: unknown) {
   const number = Number(value);
   return Number.isFinite(number) ? number.toFixed(3) : '0.000';
+}
+
+function formatWeight(value: unknown) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toFixed(1) : '0.0';
+}
+
+function activeFitnessPayload() {
+  return Object.fromEntries(
+    Object.entries(fitnessSettings.value).map(([key, value]) => [
+      key,
+      Math.max(0, Math.min(3, Number(value) || 0)),
+    ]),
+  );
+}
+
+function syncFitnessFromGoals(nextGoals: any[]) {
+  if (fitnessTouched.value) return;
+  if (!Array.isArray(nextGoals) || !nextGoals.length) return;
+  const next = { ...fitnessSettings.value };
+  for (const goal of nextGoals) {
+    if (!goal?.option || !(goal.option in next)) continue;
+    const value = Number(goal.weight);
+    if (Number.isFinite(value)) next[goal.option as FitnessKey] = Math.max(0, Math.min(3, value));
+  }
+  fitnessSettings.value = next;
 }
 
 function flat2dLargest(candidate: any) {
@@ -342,7 +483,7 @@ async function sendEvolutionAction(action: 'run' | 'pause' | 'stop') {
     const response = await fetch('/evolution/control', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, fitness: activeFitnessPayload() }),
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -375,6 +516,7 @@ async function pollEvolution() {
     ]);
     status.value = nextStatus;
     bestPayload.value = nextBest;
+    syncFitnessFromGoals(nextStatus?.goals || nextBest?.goals);
     lastError.value = '';
 
     const currentBest = bestCandidates.value[0];
@@ -409,11 +551,11 @@ onUnmounted(() => {
 }
 
 .evolution-layout {
-  @apply flex-1 min-h-0 grid grid-cols-1 grid-rows-[minmax(220px,44%)_1fr] lg:grid-cols-[360px_1fr] lg:grid-rows-1;
+  @apply flex-1 min-h-0 grid grid-cols-1 grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[340px_1fr] lg:grid-rows-1;
 }
 
 .side-panel {
-  @apply min-h-0 overflow-y-auto border-b lg:border-b-0 lg:border-r border-glass-border bg-substrate/80 p-4 space-y-5;
+  @apply order-2 max-h-[34vh] min-h-0 overflow-y-auto border-t lg:order-1 lg:max-h-none lg:border-t-0 lg:border-r border-glass-border bg-substrate/90 p-2 lg:p-3 space-y-2 lg:space-y-3;
 }
 
 .summary-strip,
@@ -423,7 +565,7 @@ onUnmounted(() => {
 
 .summary-strip > div,
 .inspector-strip > div {
-  @apply border border-white/10 bg-white/5 rounded-lg px-3 py-2 min-w-0;
+  @apply border border-white/10 bg-white/5 rounded-md px-2 py-1.5 min-w-0;
 }
 
 .summary-strip strong,
@@ -436,7 +578,7 @@ onUnmounted(() => {
 }
 
 .control-button {
-  @apply h-9 inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 text-[10px] uppercase text-dark-200 transition-colors;
+  @apply h-8 inline-flex items-center justify-center gap-1.5 rounded-md border border-white/10 bg-white/5 text-[10px] uppercase text-dark-200 transition-colors;
 }
 
 .control-button:disabled {
@@ -468,7 +610,7 @@ onUnmounted(() => {
 }
 
 .process-card {
-  @apply rounded-lg border border-white/10 bg-white/5 px-3 py-2 space-y-2;
+  @apply hidden lg:block rounded-md border border-white/10 bg-white/5 px-2 py-1.5 space-y-1.5;
 }
 
 .process-head {
@@ -496,29 +638,52 @@ onUnmounted(() => {
 }
 
 .section-block {
-  @apply space-y-3;
+  @apply space-y-2;
+}
+
+.best-block {
+  @apply hidden sm:block;
 }
 
 .section-block h2 {
   @apply text-[10px] uppercase text-dark-400 font-normal;
 }
 
-.goal-list,
 .best-list {
-  @apply space-y-2;
+  @apply space-y-1.5;
 }
 
-.goal-row,
 .best-row {
-  @apply w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-left;
+  @apply w-full rounded-md border border-white/10 bg-white/5 px-2 py-1.5 text-left;
 }
 
-.goal-main {
-  @apply flex items-center justify-between gap-3 text-xs text-white;
+.fitness-grid {
+  @apply grid grid-cols-1 gap-1.5;
 }
 
-.goal-row p {
-  @apply mt-1 text-[9px] text-dark-400 leading-snug;
+.fitness-row {
+  @apply grid grid-cols-[58px_10px_1fr_10px_28px] items-center gap-1.5 text-[10px] text-dark-200;
+}
+
+.fitness-name {
+  @apply inline-flex min-w-0 items-center gap-1 truncate;
+}
+
+.fitness-name svg {
+  @apply shrink-0 text-primary-400;
+}
+
+.fitness-min,
+.fitness-max {
+  @apply text-center text-[9px] text-dark-400;
+}
+
+.fitness-row input {
+  @apply h-5 w-full accent-primary-500;
+}
+
+.fitness-row strong {
+  @apply text-right text-[10px] font-normal text-white;
 }
 
 .best-row {
@@ -543,11 +708,11 @@ onUnmounted(() => {
 }
 
 .best-scores {
-  @apply col-span-2 grid grid-cols-5 gap-1;
+  @apply hidden sm:col-span-2 sm:grid sm:grid-cols-5 gap-1;
 }
 
 .viewer-pane {
-  @apply relative min-h-0 bg-black;
+  @apply order-1 relative min-h-0 bg-black lg:order-2;
 }
 
 .empty-state {
@@ -555,6 +720,10 @@ onUnmounted(() => {
 }
 
 .inspector-strip {
-  @apply absolute left-4 right-4 bottom-4 z-20 grid-cols-8;
+  @apply absolute left-2 right-2 top-2 bottom-auto z-20 grid-cols-3 sm:grid-cols-5 lg:left-4 lg:right-4 lg:top-auto lg:bottom-4 lg:grid-cols-8;
+}
+
+.inspector-strip > div:nth-child(n+4) {
+  @apply hidden sm:block;
 }
 </style>
