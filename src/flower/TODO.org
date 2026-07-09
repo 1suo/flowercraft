@@ -1039,6 +1039,12 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-09] Fixed chemistry color ranges and wireframe depth layering
+    Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue, scripts/audit-projections.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced pale/compressed face value projection with formal chemistry trait range mapping plus contrast expansion, kept saturation trait-driven, strengthened structural edge alpha, and added a colorless mesh depth pre-pass so edge lines depth-test against the mesh surface instead of drawing as a top overlay. Projection audit now checks metabolic value range, saturation, and edge alpha in addition to channel dominance.
+    Status: WAITING
+
     [2026-07-09] Corrected chemistry color value mapping and renderer transparency passes
     Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
