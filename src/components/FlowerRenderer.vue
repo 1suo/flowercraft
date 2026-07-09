@@ -222,7 +222,7 @@ const flowerCreationContextSource = computed(() => (
 ));
 
 
-let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPass, mesh, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
+let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPass, mesh, meshBack, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
 let rootIndicatorFrame = null;
 let gpuRafId = null;
 let xpbdRafId = null;
@@ -682,8 +682,8 @@ function transferBlinkIntensity(source, target, now = performance.now()) {
 function refreshTransferBlinkEdges() {
   if (!graphData.value || !graph) return;
   const { nodes, links } = graphData.value;
-  const { edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
-  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
+  const { edgeColors, edgeAlphas, nodeIndexMap } = collectNodeRenderData(nodes);
+  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphas);
 }
 
 function updateTransferBlinkAnimation() {
@@ -1827,7 +1827,7 @@ function createMesh() {
   scene.add(rootIndicator);
 
   const geometry = new THREE.BufferGeometry();
-  const faceMaterial = new THREE.ShaderMaterial({
+  const createFaceMaterial = (side) => new THREE.ShaderMaterial({
     uniforms: {},
     vertexShader: `
       attribute float alpha;
@@ -1846,18 +1846,25 @@ function createMesh() {
       varying float vAlpha;
 
       void main() {
+        if (vAlpha <= 0.02) discard;
         gl_FragColor = vec4(vColor, vAlpha);
       }
     `,
     vertexColors: true,
     transparent: true,
-    side: THREE.DoubleSide,
+    side,
     depthTest: true,
-    depthWrite: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
     polygonOffset: true,
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
   });
+  const backFaceMaterial = createFaceMaterial(THREE.BackSide);
+  const faceMaterial = createFaceMaterial(THREE.FrontSide);
+  meshBack = new THREE.Mesh(geometry, backFaceMaterial);
+  meshBack.renderOrder = 0.95;
+  scene.add(meshBack);
   mesh = new THREE.Mesh(geometry, faceMaterial);
   mesh.renderOrder = 1;
   scene.add(mesh);
@@ -1878,6 +1885,7 @@ function createMesh() {
       varying float vAlpha;
       void main() {
         // Unlit but with slight opacity boost for edges
+        if (vAlpha <= 0.02) discard;
         gl_FragColor = vec4(vColor, vAlpha);
       }
     `,
@@ -2005,6 +2013,7 @@ function collectNodeRenderData(nodes) {
   const meshColors = [];
   const edgeColors = [];
   const alphas = [];
+  const edgeAlphas = [];
   const vertices = new Float32Array(nodes.length * 3);
   const nodeIndexMap = new Map();
 
@@ -2020,7 +2029,8 @@ function collectNodeRenderData(nodes) {
       metabolic: [0.5, 0.5, 0.5],
       structural: [0.5, 0.5, 0.5],
       stability: 0.5,
-      alpha: 0.5
+      alpha: 0.5,
+      edgeAlpha: 0.5,
     };
 
     meshColors.push(...colorData.metabolic);
@@ -2033,9 +2043,10 @@ function collectNodeRenderData(nodes) {
     );
 
     alphas.push(colorData.alpha);
+    edgeAlphas.push(colorData.edgeAlpha ?? colorData.alpha);
   });
 
-  return { vertices, meshColors, edgeColors, alphas, nodeIndexMap };
+  return { vertices, meshColors, edgeColors, alphas, edgeAlphas, nodeIndexMap };
 }
 
 function resolveFlowerTint(meshColors, alphas) {
@@ -2246,7 +2257,7 @@ function animateRootIndicator() {
   rootIndicator.scale.set(pulse, 1, pulse);
 }
 
-function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas) {
+function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphaByNode) {
   const positions = [];
   const colors = [];
   const edgeAlphas = [];
@@ -2290,7 +2301,7 @@ function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas) {
           green * (1 - blinkMix) + TRANSFER_BLINK_COLOR[1] * blinkMix,
           blue * (1 - blinkMix) + TRANSFER_BLINK_COLOR[2] * blinkMix,
         );
-        const baseAlpha = alphas[i1] * (1 - t) + alphas[i2] * t;
+        const baseAlpha = edgeAlphaByNode[i1] * (1 - t) + edgeAlphaByNode[i2] * t;
         edgeAlphas.push(Math.min(1, baseAlpha + transferBlink * 0.65));
       }
     }
@@ -2390,7 +2401,7 @@ function updateMesh() {
   if (!mesh || !graph || !graphData.value) return;
   const { nodes, links, indices } = graphData.value;
   const topology = updateMeshTopologyStats(nodes, links);
-  const { vertices, meshColors, edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
+  const { vertices, meshColors, edgeColors, alphas, edgeAlphas, nodeIndexMap } = collectNodeRenderData(nodes);
   const orientedIndices = orientTriangleIndices(nodes, indices || []);
 
   const geometry = new THREE.BufferGeometry();
@@ -2411,11 +2422,13 @@ function updateMesh() {
   geometry.computeBoundingSphere();
   geometry.computeBoundingBox();
   
-  mesh.geometry.dispose();
+  const oldGeometry = mesh.geometry;
   mesh.geometry = geometry;
+  if (meshBack) meshBack.geometry = geometry;
+  oldGeometry.dispose();
 
   updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
-  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
+  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphas);
   updateReproductiveGeometry(nodes);
 
   mesh.geometry.attributes.position.needsUpdate = true;
@@ -2445,9 +2458,9 @@ function ticked() {
   mesh.geometry.computeBoundingBox();
   const { nodes, links } = graphData.value;
   const topology = updateMeshTopologyStats(nodes, links);
-  const { meshColors, edgeColors, alphas, nodeIndexMap } = collectNodeRenderData(nodes);
+  const { meshColors, edgeColors, alphas, edgeAlphas, nodeIndexMap } = collectNodeRenderData(nodes);
   updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
-  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, alphas);
+  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphas);
   updateReproductiveGeometry(nodes);
 
   const focusNodes = topology.rootIds.size

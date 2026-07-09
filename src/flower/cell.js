@@ -44,6 +44,15 @@ function colorChannel(value) {
   return clamp01(0.08 + value * 0.84);
 }
 
+function projectColorValue(rgb, value, saturation) {
+  const maxChannel = Math.max(rgb[0] || 0, rgb[1] || 0, rgb[2] || 0);
+  if (maxChannel <= 0.000001) return [value, value, value];
+  return rgb.map((channel) => {
+    const hueRatio = clamp01(channel / maxChannel);
+    return clamp01(value * ((1 - saturation) + saturation * hueRatio));
+  });
+}
+
 function descriptorByte(descriptor, index) {
   return Number((descriptor >> BigInt(index * 8)) & 0xFFn);
 }
@@ -351,6 +360,7 @@ export class Cell {
   }
 
   getColor() {
+    const view = this.getChemistryView();
     const stiffness = normalizeByte(this.getDescriptorByte(0), ...FORMAL_COLOR_BYTE_RANGES[0]);
     const fluidity = normalizeByte(this.getDescriptorByte(1), ...FORMAL_COLOR_BYTE_RANGES[1]);
     const reactivity = normalizeByte(this.getDescriptorByte(2), ...FORMAL_COLOR_BYTE_RANGES[2]);
@@ -361,16 +371,21 @@ export class Cell {
     const opticalMass = Math.max(this.metrics.mass || 0, this.getDescriptorByte(7));
     const chemicalSaturation = clamp01(this.chemicalContext.size / MAX_CHEMICALS_BASE);
     const maturity = clamp01(1 - Math.exp(-(this.metrics.age || 0) / 10));
-    const transport = clamp01(permeability * 0.48 + fluidity * 0.26 + signal * 0.16 + energy * 0.10);
-    const activity = clamp01(reactivity * 0.68 + energy * 0.24 + stiffness * 0.08);
-    const field = clamp01(signal * 0.70 + stability * 0.18 + energy * 0.12);
+    const transport = clamp01(permeability * 0.55 + fluidity * 0.32 + signal * 0.13);
+    const activity = clamp01(reactivity * 0.78 + energy * 0.14 + permeability * 0.08);
+    const field = clamp01(signal * 0.82 + energy * 0.08 + permeability * 0.10);
     const porosity = clamp01(transport * 0.62 + fluidity * 0.18 + permeability * 0.20);
 
-    const metabolic = [
+    const faceMin = Math.min(activity, field, transport);
+    const faceMax = Math.max(activity, field, transport);
+    const faceSpread = faceMax - faceMin;
+    const faceValue = clamp01(0.32 + faceMax * 0.58);
+    const faceSaturation = clamp01(0.38 + faceSpread * 0.48 + reactivity * 0.16 + view.chemicalDiversity * 0.10);
+    const metabolic = projectColorValue([
       colorChannel(activity),
       colorChannel(field),
       colorChannel(transport),
-    ];
+    ], faceValue, faceSaturation);
     const opticalDensity = clamp01(1 - Math.exp(-opticalMass / 18));
     const structure = clamp01(stiffness * 0.54 + stability * 0.28 + reactivity * 0.18);
     const structural = [
@@ -383,12 +398,20 @@ export class Cell {
     const poreScale = 1 + porosity * 1.15;
     const opticalDepth = (opticalMass / 5) * materialOpacity * maturityFactor / poreScale;
     const alpha = clamp01(1 - Math.exp(-opticalDepth));
+    const edgeOpacityTrait = clamp01(
+      structure * 0.42
+      + stability * 0.28
+      + (1 - porosity) * 0.20
+      + stiffness * 0.10
+    );
+    const edgeAlpha = clamp01(0.35 + edgeOpacityTrait * 0.60);
 
     return {
       metabolic,
       structural,
       stability: this.getDescriptorByte(6) / 255,
       alpha,
+      edgeAlpha,
       bloom: this.getPhaseProjection(),
     };
   }
