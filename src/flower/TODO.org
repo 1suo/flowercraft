@@ -846,10 +846,15 @@
       - polarity gradient across the bond
       - contribution to rigidity and stored energy
     - These fields must be deterministic and computed from graph structure, not random generation state.
+    - Storage contract:
+      - Keep molecule serialization backward compatible.
+      - If bond order is added, store it as optional edge metadata and default old edges to order `1`.
+      - Until explicit bond order exists, infer effective bond order from local valence use, endpoint electronegatibility relation, and duplicate/parallel bond absence; do not invent hidden mutable bond state.
+      - Strain is graph/field strain by default, not spatial geometry: valence overuse, under-saturation pressure, electronegativity mismatch, local branch crowding, cycle tension, and radius/steric pressure.
+      - If molecule coordinates are ever added later, geometric strain can be another term, not a replacement for graph strain.
 
     Molecule-level internal trait vector:
-    - Add `chemical.getTraitVector()` as a richer internal projection, likely 16 floats.
-    - Suggested axes:
+    - Add `chemical.getTraitVector()` as a richer internal projection with stable 16-float layout. The order is part of the model contract, not a loose suggestion:
       - size / molecular mass
       - rigidity / constraint density
       - mobility / diffusibility
@@ -883,8 +888,12 @@
     - Compatibility kernel:
       `C(i,j) = valence_fit + polarity_affinity + charge_affinity + motif/catalytic_context - steric_penalty - strain_penalty`.
     - Reaction trigger:
-      deterministic `deltaE(i,j,context) + barrier(i,j,T,cell_context)` crossing threshold.
+      deterministic `activation = barrier(i,j,T,cell_context) + max(0, deltaE(i,j,context)) - catalytic_help`.
+      Reaction is allowed when `activation <= available_energy(context)` and the predicted post-reaction graph lowers or preserves bounded local strain. Negative `deltaE` is favorable; positive `deltaE` requires available energy.
     - This should support bond formation, breaking, fragment exchange, catalytic effects, and synthesis without creating separate fake action rules for each biological use.
+    - Deterministic ordering:
+      - `getSiteDescriptors(limit = 8)` sorts by descending reactive/accessibility score, then descending free valence, then descending bond strain, then atom index.
+      - Ties must be stable across runs and independent of object insertion order.
 
     Motif spectrum:
     - Add `chemical.getMotifSpectrum(radius = 2, limit = 16)`.
@@ -898,17 +907,21 @@
       - reproductive chemistry
       - mutation coupling
       - descriptor role separation
+    - Deterministic truncation:
+      - `getMotifSpectrum(radius = 2, limit = 16)` sorts by descending count/weight, then smaller radius, then canonical motif hash.
+      - Truncation must preserve stable ordering and include a residual/overflow count if discarded motifs matter for entropy.
 
-    Shared interaction kernels:
-    - Add `chemical.interactionWith(other, mode, context)` as a deterministic shared kernel over trait vectors, site descriptors, and motif spectra.
-    - Required modes:
-      - `reaction`: likelihood/energy/barrier/site pair for chemical reaction
-      - `transport`: whether molecule moves through cell membrane/context
-      - `transfer`: whether molecule transfers to a neighbor
-      - `field`: contribution to cell descriptor/signaling field
-      - `material`: contribution to mass/stiffness/opacity/physics weight
-      - `reproductive`: contribution to pollen/seed/mutation chemistry
-    - Same chemical structure should answer different biological questions through the same descriptors/kernels, not through separate handcrafted molecule categories.
+    Molecule interaction kernel:
+    - Add `chemical.interactionWith(other, context)` as a deterministic molecule-to-molecule kernel over trait vectors, site descriptors, and motif spectra.
+    - There is no direct molecule-to-cell, molecule-to-environment, or molecule-to-process interaction API. Cells, transport, rendering, reproduction, and mutation read molecule projections/ecology summaries; only molecules interact with molecules.
+    - Required output:
+      - best site pair(s)
+      - compatibility score
+      - delta energy estimate
+      - barrier estimate under temperature/context
+      - predicted transition kind: bond, break, exchange, fragment, no-op
+      - deterministic ordered candidate transitions
+    - Same molecule-to-molecule kernel should power reaction, catalysis, synthesis, and fragmentation. Other biological uses consume trait/site/motif/ecology projections, not separate handcrafted molecule categories.
 
     Cell-level chemical ecology:
     - Add `cell.getChemicalEcologyDescriptor()`.
@@ -923,10 +936,19 @@
       - persistence/stability distribution
       - concentration/mass totals and saturation pressure
     - Existing 8-byte cell descriptor becomes `projectChemicalEcology(ecology)` and remains fast/stable for VM, renderer, growth gates, and physics mass.
+    - Cache/invalidation:
+      - Molecule trait/site/motif projections are cached on the registered `Chemical` instance and invalidated only when molecule graph structure changes.
+      - Cell ecology projection is cached per cell tick and invalidated when chemical amounts, molecule identities, or reaction products change.
+      - Worker/UI serialization should not serialize caches; caches are recomputed deterministically from molecule graph payloads.
 
     Coupling requirements:
     - VM context should be able to read both hot descriptor bytes and richer bounded chemistry/ecology signals.
+    - Current 16-byte VM context bus stays bounded:
+      - bytes 0-7 remain the hot cell descriptor
+      - bytes 8-15 remain topology unless/until a deliberate VM context revision is made
+      - richer ecology can influence `projectChemicalEcology()` first, and later may get an explicit bounded context bank only with a separate VM contract change
     - Growth/rewrite semantics may be biased by descriptor/ecology projections, but graph rewrite legality remains topology validation.
+    - Transport/transfer/material/render/reproductive effects are cell/ecology projections derived from molecule traits, sites, and motifs; they are not direct molecule interactions.
     - Reproductive mutation must be coupled to chemistry through site/motif/ecology signals, not a shallow hash of chemicals.
     - Seed production should use descriptor/phase/ecology projections, not ad hoc `canProduceSeed()` thresholds.
     - Rendering color/opacity should derive from the same chemical traits used by biology.
@@ -934,7 +956,8 @@
     Implementation target:
     - Keep existing molecule graph serialization compatible.
     - Add cached deterministic trait/site/motif methods on `Chemical`.
-    - Replace ad hoc whole-molecule reaction/transport decisions with `interactionWith()`.
+    - Replace ad hoc whole-molecule reaction decisions with `interactionWith(other, context)`.
+    - Keep transport/transfer/render/reproduction as ecology projection consumers, not `interactionWith()` modes.
     - Replace cell descriptor aggregation with ecology projection while preserving the 8-byte output shape.
     - Add projection/audit tests showing:
       - non-collapsed trait vectors across random molecules
