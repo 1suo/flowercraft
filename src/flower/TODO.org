@@ -1039,10 +1039,16 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-09] Added collision-aware topology handoff preflight
+    Files changed: src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
+    Docs updated: src/components/NEOLIT.md, src/flower/TODO.org
+    Notes: Corrected renderer incident-normal lookup so triangle indices are mapped back to node ids, then added a deterministic new-node placement preflight before XPBD sync. New vertices now retry current, face-normal, opposite-normal, radial, and deterministic candidate offsets against graph-local/nonlocal edge-triangle crossings and linked-edge strain before the edge handoff projection and solver restart.
+    Status: WAITING
+
     [2026-07-09] Fixed chemistry color ranges and wireframe depth layering
     Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue, scripts/audit-projections.mjs
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
-    Notes: Replaced pale/compressed face value projection with formal chemistry trait range mapping plus contrast expansion, kept saturation trait-driven, strengthened structural edge alpha, and added a colorless mesh depth pre-pass so edge lines depth-test against the mesh surface instead of drawing as a top overlay. Projection audit now checks metabolic value range, saturation, and edge alpha in addition to channel dominance.
+    Notes: Replaced pale/compressed face value projection with formal chemistry trait range mapping plus contrast expansion, kept saturation trait-driven, strengthened structural edge alpha, and replaced blended face transparency with dithered alpha-hash coverage that writes depth. Edge lines now render as normal depth-tested transparent lines instead of trying to solve shell transparency by object ordering. Projection audit checks metabolic value range, saturation, and edge alpha in addition to channel dominance.
     Status: WAITING
 
     [2026-07-09] Corrected chemistry color value mapping and renderer transparency passes
