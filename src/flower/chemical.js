@@ -2,7 +2,7 @@
 // PURE MINIMAL EMERGENT CHEMISTRY — NO TEMPLATES, NO PREFERENCES
 // =====================================================================
 
-import { stableHashString } from "./determinism.js";
+import { stableHashString, stableHashUint } from "./determinism.js";
 import { VF3 } from "./vf3.js";
 
 const SCHEMES = {
@@ -86,7 +86,12 @@ function variance(values) {
 }
 
 function quantizedUnitHash(key) {
-  return (stableHashString(String(key)) >>> 0) / 0xffffffff;
+  return (stableHashUint(String(key)) >>> 0) / 0xffffffff;
+}
+
+function spectralBand(value, center, width) {
+  const delta = (clamp01(value) - center) / Math.max(0.000001, width);
+  return Math.exp(-delta * delta);
 }
 
 function rgbToHue(rgb) {
@@ -100,6 +105,25 @@ function rgbToHue(rgb) {
   else if (max === g) h = (b - r) / d + 2;
   else h = (r - g) / d + 4;
   return ((h / 6) + 1) % 1;
+}
+
+function hueToRgb(hue, saturation, value) {
+  const h = ((Number.isFinite(hue) ? hue : 0) % 1 + 1) % 1;
+  const s = clamp01(saturation);
+  const v = clamp01(value);
+  const i = Math.floor(h * 6);
+  const f = h * 6 - i;
+  const p = v * (1 - s);
+  const q = v * (1 - f * s);
+  const t = v * (1 - (1 - f) * s);
+  switch (i % 6) {
+    case 0: return [v, t, p];
+    case 1: return [q, v, p];
+    case 2: return [p, v, t];
+    case 3: return [p, q, v];
+    case 4: return [t, p, v];
+    default: return [v, p, q];
+  }
 }
 
 const MOTIF_CANONICAL_PERMUTATION_CAP = 64;
@@ -308,6 +332,7 @@ export class Chemical {
       full: null,
       formalFields: null,
       traitVector: null,
+      renderProjection: null,
       siteDescriptors: null,
       motifSpectrum: null,
       motifDiagnostics: null,
@@ -499,6 +524,7 @@ export class Chemical {
     this._cache.full = null;
     this._cache.formalFields = null;
     this._cache.traitVector = null;
+    this._cache.renderProjection = null;
     this._cache.siteDescriptors = null;
     this._cache.motifSpectrum = null;
     this._cache.motifDiagnostics = null;
@@ -1185,9 +1211,113 @@ export class Chemical {
     const min = Math.min(...semanticRaw);
     const max = Math.max(...semanticRaw);
     const span = Math.max(0.000001, max - min);
-    summary.semanticColor = semanticRaw.map((value) => clamp01(0.18 + ((value - min) / span) * 0.72));
+    const chroma = semanticRaw.map((value) => clamp01(0.16 + ((value - min) / span) * 0.84));
+    const structuralTone = quantizedUnitHash(this.getStructuralKey());
+    const semanticValue = clamp01(
+      0.24
+      + summary.value * 0.40
+      + structuralTone * 0.30
+      + traits[10] * 0.08
+      + traits[14] * 0.06
+      - traits[15] * 0.12
+    );
+    summary.semanticColor = chroma.map((channel) => clamp01(
+      semanticValue * (1 - summary.saturation + summary.saturation * channel)
+    ));
     summary.hue = rgbToHue(summary.semanticColor);
     return summary;
+  }
+
+  getRenderProjection() {
+    if (this._cache.renderProjection) return this._cache.renderProjection;
+    const traits = this.getTraitVector();
+    const motifs = this.getMotifSpectrum(2, 4);
+    const sites = this.getSiteDescriptors(4);
+    const dominantMotif = motifs[0] || null;
+    const motifHue = dominantMotif
+      ? dominantMotif.hashUnit || 0
+      : clamp01(0.08 + traits[4] * 0.36 + traits[5] * 0.28 + traits[10] * 0.18 - traits[1] * 0.10);
+    const motifWeight = clamp01(traits[11]);
+    const sitePolarity = sites.length
+      ? clamp01(mean(sites.map((site) => Math.abs(site.polarity || 0))))
+      : traits[12];
+    const siteActivity = sites.length
+      ? clamp01(mean(sites.map((site) => 0.45 * (site.free || 0) + 0.35 * (site.strain || 0) + 0.20 * (site.accessibility || 0))))
+      : traits[14];
+    const conjugation = clamp01(0.34 * traits[10] + 0.24 * motifWeight + 0.18 * traits[1] + 0.14 * siteActivity + 0.10 * traits[0]);
+    const chargeTransfer = clamp01(0.34 * traits[4] + 0.24 * sitePolarity + 0.20 * traits[5] + 0.12 * traits[12] + 0.10 * traits[6]);
+    const bandNarrowing = clamp01(0.34 * traits[1] + 0.22 * traits[0] + 0.20 * traits[15] + 0.14 * traits[7] + 0.10 * motifWeight);
+    const defectTail = clamp01(0.45 * traits[9] + 0.30 * siteActivity + 0.25 * traits[14]);
+    const gap = clamp01(
+      0.82
+      - conjugation * 0.34
+      - chargeTransfer * 0.22
+      - bandNarrowing * 0.16
+      + traits[7] * 0.10
+    );
+    const oscillator = clamp01(0.20 + conjugation * 0.34 + chargeTransfer * 0.24 + defectTail * 0.16 + motifWeight * 0.06);
+    const absorption = [
+      clamp01(0.10 + oscillator * spectralBand(gap, 0.24, 0.18) + chargeTransfer * 0.18 + defectTail * 0.08),
+      clamp01(0.10 + oscillator * spectralBand(gap, 0.52, 0.20) + chargeTransfer * 0.10 + bandNarrowing * 0.08),
+      clamp01(0.10 + oscillator * spectralBand(gap, 0.80, 0.22) + conjugation * 0.08 + traits[3] * 0.06),
+    ];
+    const motifAbsorptionRgb = hueToRgb(motifHue, clamp01(0.42 + oscillator * 0.42), clamp01(0.25 + oscillator * 0.55));
+    absorption[0] = clamp01(absorption[0] * 0.86 + (1 - motifAbsorptionRgb[0]) * 0.14);
+    absorption[1] = clamp01(absorption[1] * 0.86 + (1 - motifAbsorptionRgb[1]) * 0.14);
+    absorption[2] = clamp01(absorption[2] * 0.86 + (1 - motifAbsorptionRgb[2]) * 0.14);
+    const summaryColor = this.getFormalSummary().semanticColor;
+    const semanticAbsorption = (summaryColor || [0.5, 0.5, 0.5])
+      .map((channel) => clamp01(-Math.log(Math.max(0.08, clamp01(channel))) / 2.5));
+    const opticalAbsorption = [
+      clamp01(absorption[0] * 0.35 + semanticAbsorption[0] * 0.65),
+      clamp01(absorption[1] * 0.35 + semanticAbsorption[1] * 0.65),
+      clamp01(absorption[2] * 0.35 + semanticAbsorption[2] * 0.65),
+    ];
+    const opticalPath = 1.05 + traits[15] * 0.72 + traits[0] * 0.34;
+    const rawReflectance = opticalAbsorption.map((channel) => Math.exp(-channel * opticalPath));
+    const scatter = clamp01(0.05 + traits[1] * 0.10 + traits[7] * 0.08 + traits[0] * 0.07);
+    const spectralReflectance = rawReflectance.map((channel) => clamp01(channel * (1 - scatter) + scatter));
+    const chromophoreRgb = hueToRgb(
+      motifHue,
+      clamp01(0.58 + oscillator * 0.30 + motifWeight * 0.12),
+      clamp01(0.30 + quantizedUnitHash(this.getStructuralKey()) * 0.46 + (1 - traits[15]) * 0.10)
+    );
+    const rgb = [
+      clamp01((summaryColor?.[0] ?? spectralReflectance[0]) * 0.42 + spectralReflectance[0] * 0.28 + chromophoreRgb[0] * 0.30),
+      clamp01((summaryColor?.[1] ?? spectralReflectance[1]) * 0.42 + spectralReflectance[1] * 0.28 + chromophoreRgb[1] * 0.30),
+      clamp01((summaryColor?.[2] ?? spectralReflectance[2]) * 0.42 + spectralReflectance[2] * 0.28 + chromophoreRgb[2] * 0.30),
+    ];
+    const edgeRaw = [
+      clamp01(0.18 + defectTail * 0.34 + chargeTransfer * 0.24 + traits[5] * 0.14 + siteActivity * 0.10),
+      clamp01(0.18 + chargeTransfer * 0.34 + sitePolarity * 0.24 + traits[4] * 0.14 + traits[6] * 0.10),
+      clamp01(0.18 + conjugation * 0.30 + bandNarrowing * 0.22 + motifWeight * 0.18 + traits[1] * 0.12),
+    ];
+    const edgeMean = (edgeRaw[0] + edgeRaw[1] + edgeRaw[2]) / 3;
+    const edgeChroma = edgeRaw.map((channel) => clamp01(0.5 + (channel - edgeMean) * 1.9));
+    const edgeRotation = Math.floor(quantizedUnitHash(this.getStructuralKey()) * 3) % 3;
+    const edgeRgb = edgeRotation === 1
+      ? [edgeChroma[1], edgeChroma[2], edgeChroma[0]]
+      : edgeRotation === 2
+        ? [edgeChroma[2], edgeChroma[0], edgeChroma[1]]
+        : edgeChroma;
+    const edgeAbsorption = edgeRgb.map((channel) => clamp01(-Math.log(Math.max(0.08, channel)) / 2.5));
+    const rgbMax = Math.max(...rgb);
+    const rgbMin = Math.min(...rgb);
+    const projection = {
+      rgb,
+      absorption: opticalAbsorption,
+      hue: rgbToHue(rgb),
+      saturation: rgbMax > 0.000001 ? clamp01((rgbMax - rgbMin) / rgbMax) : 0,
+      value: rgbMax,
+      opacity: clamp01(0.16 + traits[15] * 0.32 + traits[0] * 0.22 + bandNarrowing * 0.18 + oscillator * 0.12),
+      edgeRgb,
+      edgeAbsorption,
+      edgeOpacity: clamp01(0.20 + traits[1] * 0.26 + traits[7] * 0.18 + traits[15] * 0.18 + bandNarrowing * 0.18),
+      activity: siteActivity,
+      specificity: clamp01(0.36 * motifWeight + 0.28 * conjugation + 0.22 * chargeTransfer + 0.14 * siteActivity),
+    };
+    this._cache.renderProjection = projection;
+    return projection;
   }
 
   _formalEnergy(env = {}) {

@@ -626,27 +626,9 @@ export class PhysicsXPBDGPU {
           return;
         }
         let previous = positions[i].xyz;
-        var next = nextPositions[i].xyz;
-        var displacement = next - previous;
-        var radialFromRoot = next - fixedPositions[0].xyz;
-        var radius2 = dot(radialFromRoot, radialFromRoot);
-        if (radius2 > 0.000001 && params.angularDampingAroundRoot > 0.0) {
-          let radialDisplacement = radialFromRoot * (dot(displacement, radialFromRoot) / radius2);
-          let tangentialDisplacement = displacement - radialDisplacement;
-          let settledDamping = clamp(params.angularDampingAroundRoot, 0.0, 1.0) * (1.0 - clamp(params.alpha * 4.0, 0.0, 1.0));
-          displacement = radialDisplacement + tangentialDisplacement * (1.0 - settledDamping);
-          next = previous + displacement;
-        }
-        var velocity = displacement * params.velocityDamping;
-        radialFromRoot = next - fixedPositions[0].xyz;
-        radius2 = dot(radialFromRoot, radialFromRoot);
-        if (radius2 > 0.000001 && params.angularDampingAroundRoot > 0.0) {
-          let radialVelocity = radialFromRoot * (dot(velocity, radialFromRoot) / radius2);
-          let tangentialVelocity = velocity - radialVelocity;
-          velocity = radialVelocity + tangentialVelocity * (1.0 - clamp(params.angularDampingAroundRoot, 0.0, 1.0));
-        }
+        let next = nextPositions[i].xyz;
         positions[i] = vec4f(next, 0.0);
-        velocities[i] = vec4f(velocity, velocities[i].w);
+        velocities[i] = vec4f((next - previous) * params.velocityDamping, velocities[i].w);
       }
     `;
 
@@ -815,15 +797,9 @@ export class PhysicsXPBDGPU {
     const result = [];
     for (const opposites of facesByEdge.values()) {
       if (opposites.length !== 2 || opposites[0] === opposites[1]) continue;
-      const a = this.nodes[opposites[0]];
-      const b = this.nodes[opposites[1]];
-      const current = a && b
-        ? Math.hypot(finite(a.x) - finite(b.x), finite(a.y) - finite(b.y), finite(a.z) - finite(b.z))
-        : 0;
-      const fallback = linkKeys.has(edgeKey(opposites[0], opposites[1]))
+      const rest = linkKeys.has(edgeKey(opposites[0], opposites[1]))
         ? PHYSICS_CONFIG.linkDistance
         : Math.sqrt(3) * PHYSICS_CONFIG.linkDistance;
-      const rest = current > 1e-6 ? current : fallback;
       result.push([opposites[0], opposites[1], rest, 0]);
     }
     return result;
@@ -1279,9 +1255,11 @@ export class PhysicsXPBDGPU {
     const finalEdgeIterations = Math.max(1, Math.round(this.options.finalEdgeIterations || 1));
     const collisionInterval = Math.max(1, Math.round(this.options.gpuCollisionInterval ?? this.options.collisionInterval ?? 6));
     const repairEnabled = this.options.gpuNearbyTriangleRepairEnabled === true;
+    const settleAlpha = Math.max(0, finite(this.options.settledAlpha, 0));
     for (let step = 0; step < count; step++) {
       this.tickCount++;
       this.alpha *= 1 - Math.max(0, Math.min(1, this.options.alphaDecay));
+      const activeRelaxation = this.alpha > settleAlpha;
       this.writeParams();
       const encoder = this.device.createCommandEncoder();
       const pass = encoder.beginComputePass();
@@ -1292,11 +1270,13 @@ export class PhysicsXPBDGPU {
         this.dispatchConstraint(pass, this.solveEdgesPipeline, workgroups);
         this.dispatchConstraint(pass, this.solveAreasPipeline, workgroups);
         this.dispatchConstraint(pass, this.solveHingesPipeline, workgroups);
-        this.dispatchConstraint(pass, this.solveVolumePipeline, workgroups);
-        if (repairEnabled && this.tickCount % collisionInterval === 0 && i === 0) {
+        if (activeRelaxation) {
+          this.dispatchConstraint(pass, this.solveVolumePipeline, workgroups);
+        }
+        if (activeRelaxation && repairEnabled && this.tickCount % collisionInterval === 0 && i === 0) {
           this.dispatchConstraint(pass, this.solveNearbyTrianglesPipeline, workgroups);
         }
-        if (this.options.gpuEdgeEdgeCollisionEnabled === true && this.tickCount % collisionInterval === 0 && i === 0) {
+        if (activeRelaxation && this.options.gpuEdgeEdgeCollisionEnabled === true && this.tickCount % collisionInterval === 0 && i === 0) {
           this.dispatchConstraint(pass, this.solveEdgeEdgesPipeline, workgroups);
         }
         for (let edgePass = 0; edgePass < finalEdgeIterations; edgePass++) {
@@ -1334,6 +1314,14 @@ export class PhysicsXPBDGPU {
     const adjusted = this.shouldRunReadbackRepair()
       ? this.repairReadbackIntersections(pos, vel)
       : 0;
+    if (this.alpha <= Math.max(0, finite(this.options.settledAlpha, 0))) {
+      for (let i = 0; i < this.nodeCount; i++) {
+        vel[i * 4] = 0;
+        vel[i * 4 + 1] = 0;
+        vel[i * 4 + 2] = 0;
+      }
+      this.device.queue.writeBuffer(this.velocityBuffer, 0, vel);
+    }
     for (let i = 0; i < this.nodeCount; i++) {
       const node = this.nodes[i];
       if (!node) continue;
@@ -1369,6 +1357,7 @@ export class PhysicsXPBDGPU {
   }
 
   shouldRunReadbackRepair() {
+    if (this.alpha <= Math.max(0, finite(this.options.settledAlpha, 0))) return false;
     if (this.options.gpuIntersectionRepairEnabled !== true) return false;
     const vertexEnabled = this.options.gpuReadbackVertexSeparationEnabled === true;
     const vertexMaxNodes = Math.max(0, Math.round(this.options.gpuReadbackVertexSeparationMaxNodes ?? 0));

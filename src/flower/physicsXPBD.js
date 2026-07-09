@@ -617,11 +617,9 @@ export class PhysicsXPBD {
       const b = faces[1].opposite;
       if (a === b) continue;
       const linkedOpposites = this.linkPairs.has(pairCode(a, b, this.nodes.length));
-      const current = distance(this.nodes[a], this.nodes[b]);
-      const fallback = linkedOpposites
+      const restLength = linkedOpposites
         ? PHYSICS_CONFIG.linkDistance
         : Math.sqrt(3) * PHYSICS_CONFIG.linkDistance;
-      const restLength = current > 1e-6 ? current : fallback;
       hinges.push({ a, b, restLength, lambda: 0 });
     }
     return hinges;

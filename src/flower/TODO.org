@@ -42,6 +42,30 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-09] Replaced ecology-mixed color with molecule-owned optical color
+    Files changed: src/flower/chemical.js, src/flower/cell.js
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Removed the cell-side ecology/environment hue/saturation/value modulation from `Cell.getColor()`. `Chemical.getRenderProjection()` now owns molecule color through formal semantic reflectance, motif/structural chromophore tone, spectral absorption bands, optical density, and a separate edge projection. `Cell.getMoleculeRenderProjection()` aggregates absorbed molecule reflectance/absorbance with dominant-molecule retention so trace chemicals do not wash every cell into the same color; display value maps the molecule optical value range, not root distance or age. Fixed `quantizedUnitHash()` to use numeric `stableHashUint()` instead of coercing the base36 hash string, restoring molecule edge channel diversity. `npm run test:core` passed. Latest `npm run audit:projections` has no `cell-color` findings; remaining findings are unrelated growth-envelope cap, VM/hypergraph no-op dominance, and synthetic projection edge-band reporting.
+    Status: WAITING
+
+    [2026-07-09] Moved molecule color identity into chemical render projection
+    Files changed: src/flower/chemical.js, src/flower/cell.js
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Superseded by the later molecule-owned optical color pass above. This step added cached `Chemical.getRenderProjection()` so each molecule owns a formal render identity; the current implementation no longer mixes cell ecology into face hue/saturation/value. External context still affects color only after absorption.
+    Status: WAITING
+
+    [2026-07-09] Stop GPU XPBD repair after cooldown
+    Files changed: src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Addressed persistent helicopter-like branch rotation by stopping the actual post-settle injection path: alpha cooldown previously affected integration but full-strength live volume/collision and CPU readback repair still ran forever. GPU XPBD now gates volume, live vertex/edge collision, and readback repair behind `alpha > settledAlpha`, and zeroes residual velocities below cooldown. Edge/area/hinge/final-edge projection still maintains local bars, and growth/restart raises alpha to re-enable repair.
+    Status: WAITING
+
+    [2026-07-09] Widened chemistry color value projection
+    Files changed: src/flower/cell.js
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Superseded by the later molecule-owned optical color pass above. This step widened face value without reintroducing a root-distance gradient, but the current implementation maps value from molecule optical projection instead of internal ecology signature.
+    Status: WAITING
+
     [2026-07-09] Fixed chemistry color projection collapse
     Files changed: src/flower/cell.js, src/flower/flower.js, src/components/FlowerRenderer.vue, scripts/audit-projections.mjs, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
@@ -1045,10 +1069,10 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
-    [2026-07-09] Damp GPU XPBD constraint-generated branch spin
+    [2026-07-09] Reverted GPU XPBD branch-spin solver changes
     Files changed: src/flower/physicsXPBD_gpu.js, src/flower/physicsXPBD.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
-    Notes: Fixed the root torsion issue behind helicopter-like branch motion: hinge/opposite-vertex constraints now preserve the incoming opposite-vertex distance from prepared geometry instead of forcing every adjacent face pair toward an equilateral fallback. This gives branch necks a real fold/torsion target. Also moved effective angular damping into the GPU XPBD commit path as well as integration. Constraint projection can generate fresh tangential displacement and velocity after integration, so the commit pass now decomposes `next - previous` around the fixed root, damps tangential displacement only as alpha cools down, applies the damped position, and damps tangential velocity before storing it. Static invariants now guard both hinge rest preservation and post-constraint damping.
+    Notes: Rolled back the session's solver-shape changes because they made live relaxation worse: GPU commit no longer applies post-constraint tangential displacement/velocity damping, and CPU/GPU hinge rest lengths again use the previous linked-opposite/equilateral fallback instead of preserving incoming opposite-vertex distances. Kept the separate worker lifecycle/topology handoff changes that prevent growth updates from stopping physics and keep topology repair out of the renderer.
     Status: WAITING
 
     [2026-07-09] Moved topology handoff repair into GPU XPBD worker

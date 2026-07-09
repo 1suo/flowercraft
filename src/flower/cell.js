@@ -385,140 +385,43 @@ export class Cell {
   }
 
   getColor() {
-    const view = this.getChemistryView();
-    const stiffness = normalizeByte(this.getDescriptorByte(0), ...FORMAL_COLOR_BYTE_RANGES[0]);
-    const fluidity = normalizeByte(this.getDescriptorByte(1), ...FORMAL_COLOR_BYTE_RANGES[1]);
-    const reactivity = normalizeByte(this.getDescriptorByte(2), ...FORMAL_COLOR_BYTE_RANGES[2]);
-    const energy = normalizeByte(this.getDescriptorByte(3), ...FORMAL_COLOR_BYTE_RANGES[3]);
-    const signal = normalizeByte(this.getDescriptorByte(4), ...FORMAL_COLOR_BYTE_RANGES[4]);
-    const permeability = normalizeByte(this.getDescriptorByte(5), ...FORMAL_COLOR_BYTE_RANGES[5]);
-    const stability = normalizeByte(this.getDescriptorByte(6), ...FORMAL_COLOR_BYTE_RANGES[6]);
     const opticalMass = Math.max(this.metrics.mass || 0, this.getDescriptorByte(7));
     const chemicalSaturation = clamp01(this.chemicalContext.size / MAX_CHEMICALS_BASE);
-    const maturity = clamp01(1 - Math.exp(-(this.metrics.age || 0) / 10));
-    const transportRaw = clamp01(view.permeability * 0.38 + view.transportAffinity * 0.30 + view.mobilePolarPool * 0.20 + view.mobility * 0.12);
-    const activityRaw = clamp01(view.reactivity * 0.36 + view.reactiveTail * 0.24 + view.reactionAffinity * 0.22 + view.siteFree * 0.18);
-    const fieldRaw = clamp01(view.field * 0.34 + view.renderPigment * 0.18 + view.sitePolarity * 0.24 + view.exposedPolar * 0.24);
-    const transport = normalizeByte(transportRaw, 0.20, 0.68);
-    const activity = normalizeByte(activityRaw, 0.08, 0.48);
-    const field = normalizeByte(fieldRaw, 0.06, 0.46);
-    const porosity = clamp01(transport * 0.62 + fluidity * 0.18 + permeability * 0.20);
-
-    const moleculePalette = this.getMoleculePalette();
-    const slowRgbTraits = [
-      activity * 0.34
-        + reactivity * 0.14
-        + normalizeByte(view.siteStrain, 0.05, 0.55) * 0.16
-        + normalizeByte(view.freeValence, 0.04, 0.42) * 0.16
-        + normalizeByte(view.reactiveTail, 0.02, 0.34) * 0.20,
-      field * 0.34
-        + signal * 0.12
-        + normalizeByte(view.sitePolarity, 0.08, 0.72) * 0.20
-        + normalizeByte(view.exposedPolar, 0.06, 0.62) * 0.18
-        + normalizeByte(view.motifDominance, 0.05, 0.70) * 0.16,
-      normalizeByte(view.rigidity, 0.10, 0.62) * 0.26
-        + normalizeByte(view.motifEntropy, 0.05, 0.70) * 0.24
-        + normalizeByte(view.chemicalDiversity, 0.08, 0.72) * 0.20
-        + normalizeByte(view.siteMotif, 0.05, 0.74) * 0.16
-        + normalizeByte(view.stabilityDistribution, 0.20, 0.76) * 0.14,
-    ];
-    const mixedFaceTraits = [
-      clamp01(moleculePalette[0] * 0.64 + slowRgbTraits[0] * 0.36),
-      clamp01(moleculePalette[1] * 0.64 + slowRgbTraits[1] * 0.36),
-      clamp01(moleculePalette[2] * 0.64 + slowRgbTraits[2] * 0.36),
-    ];
-    const mixedMean = (mixedFaceTraits[0] + mixedFaceTraits[1] + mixedFaceTraits[2]) / 3;
-    const faceTraits = mixedFaceTraits.map((trait) => clamp01(0.5 + (trait - mixedMean) * 2.35));
+    const moleculeProjection = this.getMoleculeRenderProjection();
+    const faceTraits = moleculeProjection.rgb.map(clamp01);
     const faceMin = Math.min(...faceTraits);
     const faceMax = Math.max(...faceTraits);
     const faceSpread = faceMax - faceMin;
-    const ecologySignature = this._ecologyCache?.signature || "";
-    const signatureHash = ecologySignature ? stableHashUint(ecologySignature) : 0;
-    const signatureTone = ecologySignature ? ((signatureHash >>> 8) & 0xff) / 255 : 0.5;
-    const signatureValueTone = ecologySignature ? ((signatureHash >>> 20) & 0xff) / 255 : 0.5;
-    const moleculeValueTone = clamp01((moleculePalette[0] + moleculePalette[1] + moleculePalette[2]) / 3);
-    const motifTone = clamp01(
-      view.motifHueA * 0.24
-      + view.motifHueB * 0.14
-      + signatureTone * 0.62
+    const opticalDepth = (0.22 + moleculeProjection.opacity * 2.20) * (0.42 + chemicalSaturation * 0.86) * (0.82 + Math.log1p(opticalMass) * 0.20);
+    const displayValue = clamp01(
+      0.48
+      + (faceMax - 0.55) * 2.4
+      + (moleculeProjection.value - 0.50) * 0.6
     );
-    const rawFaceValueTrait = clamp01(
-      motifTone * 0.32
-      + moleculeValueTone * 0.14
-      + signatureValueTone * 0.12
-      + normalizeByte(view.persistence, 0.20, 0.76) * 0.10
-      + normalizeByte(view.motifDominance, 0.05, 0.70) * 0.09
-      + normalizeByte(view.chemicalDiversity, 0.08, 0.72) * 0.08
-      + normalizeByte(view.sitePool, 0.05, 0.85) * 0.08
-      + normalizeByte(view.siteAccessibility, 0.08, 0.74) * 0.07
-    );
-    const faceValueTrait = clamp01(0.5 + (rawFaceValueTrait - 0.5) * 1.85);
-    const faceValue = clamp01(0.22 + faceValueTrait * 0.70);
-    const faceSaturationTrait = clamp01(
-      faceSpread * 0.52
-      + normalizeByte(view.motifEntropy, 0.05, 0.70) * 0.14
-      + normalizeByte(view.reactiveTail, 0.02, 0.34) * 0.12
-      + normalizeByte(view.siteCharge, 0.10, 0.86) * 0.08
-      + normalizeByte(view.chemicalDiversity, 0.08, 0.72) * 0.08
-      + normalizeByte(view.regulatoryTension, 0.06, 0.52) * 0.06
-    );
-    const faceSaturation = clamp01(0.58 + 0.34 * faceSaturationTrait);
-    const metabolic = traitRgbToDisplay(faceTraits, faceSaturation, faceValue);
-    const opticalDensity = clamp01(1 - Math.exp(-opticalMass / 18));
-    const structure = clamp01(
-      stiffness * 0.26
-      + view.rigidity * 0.30
-      + view.persistence * 0.24
-      + view.stabilityDistribution * 0.12
-      + view.reactivity * 0.08
-    );
-    const ecologyPalette = this.getEcologyPalette();
-    const edgeTraitsRaw = [
-      clamp01(
-        normalizeByte(view.reactiveTail, 0.02, 0.34) * 0.24
-        + normalizeByte(view.siteStrain, 0.05, 0.55) * 0.22
-        + normalizeByte(view.reactivity, 0.05, 0.42) * 0.18
-        + ecologyPalette[0] * 0.22
-        + faceTraits[0] * 0.14
-      ),
-      clamp01(
-        normalizeByte(view.sitePolarity, 0.08, 0.72) * 0.24
-        + normalizeByte(view.exposedPolar, 0.06, 0.62) * 0.22
-        + normalizeByte(view.field, 0.06, 0.46) * 0.18
-        + ecologyPalette[1] * 0.22
-        + faceTraits[1] * 0.14
-      ),
-      clamp01(
-        normalizeByte(view.rigidity, 0.10, 0.62) * 0.20
-        + normalizeByte(view.motifEntropy, 0.05, 0.70) * 0.20
-        + normalizeByte(view.chemicalDiversity, 0.08, 0.72) * 0.18
-        + normalizeByte(porosity, 0.22, 0.76) * 0.12
-        + ecologyPalette[2] * 0.18
-        + faceTraits[2] * 0.12
-      ),
+    const metabolic = faceMax > 0.000001
+      ? faceTraits.map((channel) => clamp01((channel / faceMax) * displayValue))
+      : faceTraits;
+    const rawEdgeRgb = moleculeProjection.edgeRgb.map(clamp01);
+    const edgeRgb = [
+      clamp01(rawEdgeRgb[0] * 0.58 + faceTraits[2] * 0.42),
+      clamp01(rawEdgeRgb[1] * 0.58 + faceTraits[0] * 0.42),
+      clamp01(rawEdgeRgb[2] * 0.58 + faceTraits[1] * 0.42),
     ];
-    const edgeRotation = ecologySignature ? stableHashUint(ecologySignature) % 3 : 0;
-    const edgeTraits = edgeRotation === 1
-      ? [edgeTraitsRaw[1], edgeTraitsRaw[2], edgeTraitsRaw[0]]
+    const edgeMean = (edgeRgb[0] + edgeRgb[1] + edgeRgb[2]) / 3;
+    const edgeChroma = edgeRgb.map((channel) => clamp01(0.5 + (channel - edgeMean) * 1.25));
+    const edgeRotation = Math.floor(clamp01(
+      (moleculeProjection.absorption[0] * 0.37
+      + moleculeProjection.absorption[1] * 0.23
+      + moleculeProjection.edgeOpacity * 0.19
+      + moleculeProjection.specificity * 0.21) % 1,
+    ) * 3) % 3;
+    const structural = edgeRotation === 1
+      ? [edgeChroma[1], edgeChroma[2], edgeChroma[0]]
       : edgeRotation === 2
-        ? [edgeTraitsRaw[2], edgeTraitsRaw[0], edgeTraitsRaw[1]]
-        : edgeTraitsRaw;
-    const edgeMean = (edgeTraits[0] + edgeTraits[1] + edgeTraits[2]) / 3;
-    const edgeChroma = edgeTraits.map((trait) => clamp01(0.5 + (trait - edgeMean) * 1.15));
-    const edgeStrength = clamp01(0.40 + (structure * 0.28 + (1 - porosity) * 0.18 + faceSpread * 0.18 + opticalDensity * 0.16) * 0.55);
-    const structural = edgeChroma.map((trait) => colorChannel(clamp01(0.5 + (trait - 0.5) * edgeStrength)));
-    const materialOpacity = 0.72 + stiffness * 0.32 + stability * 0.28 + energy * 0.12 + chemicalSaturation * 0.18;
-    const maturityFactor = 0.42 + maturity * 0.58;
-    const poreScale = 1 + porosity * 1.15;
-    const opticalDepth = (opticalMass / 5) * materialOpacity * maturityFactor / poreScale;
+        ? [edgeChroma[2], edgeChroma[0], edgeChroma[1]]
+        : edgeChroma;
     const alpha = clamp01(1 - Math.exp(-opticalDepth));
-    const edgeOpacityTrait = clamp01(
-      structure * 0.42
-      + view.persistence * 0.28
-      + (1 - porosity) * 0.20
-      + view.rigidity * 0.10
-    );
-    const edgeAlpha = clamp01(0.58 + edgeOpacityTrait * 0.42);
+    const edgeAlpha = clamp01(0.58 + moleculeProjection.edgeOpacity * 0.42);
 
     return {
       metabolic,
@@ -528,49 +431,136 @@ export class Cell {
       edgeAlpha,
       renderTraits: {
         faceTraits,
-        faceValueTrait,
-        faceSaturationTrait,
+        faceValueTrait: faceMax,
+        faceSaturationTrait: faceMax > 0.000001 ? clamp01(faceSpread / faceMax) : 0,
+        moleculeProjection,
       },
       bloom: this.getPhaseProjection(),
     };
   }
 
   getMoleculePalette() {
+    return this.getMoleculeRenderProjection().rgb;
+  }
+
+  getMoleculeRenderProjection() {
     const signature = this._ecologyCache?.signature || "";
-    if (this._moleculePaletteCache?.signature === signature) return this._moleculePaletteCache.value;
+    if (this._moleculeRenderProjectionCache?.signature === signature) return this._moleculeRenderProjectionCache.value;
 
     let totalWeight = 0;
-    let rgb = [0, 0, 0];
+    let absorption = [0, 0, 0];
+    let edgeAbsorption = [0, 0, 0];
+    let reflectance = [0, 0, 0];
+    let edgeReflectance = [0, 0, 0];
+    let saturation = 0;
+    let value = 0;
+    let opacity = 0;
+    let edgeOpacity = 0;
+    let specificity = 0;
+    let dominantWeight = -1;
+    let dominantRgb = [0.5, 0.5, 0.5];
+    let dominantEdgeRgb = [0.5, 0.5, 0.5];
+    let dominantValue = 0.5;
+    let dominantSaturation = 0.35;
     for (const [id, item] of orderedMapEntries(this.chemicalContext, ([key, entry]) => `${structuralKeyOf(entry.chemical)}:${key}`)) {
       const amount = Number(item?.amount) || 0;
       const chemical = item?.chemical;
       if (!chemical || amount <= 0) continue;
-      const summary = chemical.getFormalSummary?.();
-      const traits = summary?.traits || (chemical.getTraitVector
-        ? chemical.getTraitVector()
-        : traitVectorFromDescriptor(chemical.getDescriptor?.() || 0n));
-      const color = Array.isArray(summary?.semanticColor)
-        ? summary.semanticColor
-        : [
-          clamp01(0.18 + (traits[5] || 0) * 0.52 + (traits[3] || 0) * 0.24),
-          clamp01(0.18 + (traits[4] || 0) * 0.46 + (traits[12] || 0) * 0.28),
-          clamp01(0.18 + (traits[1] || 0) * 0.38 + (traits[10] || 0) * 0.30),
-        ];
-      const weight = Math.pow(amount, 0.18);
-      rgb[0] += color[0] * weight;
-      rgb[1] += color[1] * weight;
-      rgb[2] += color[2] * weight;
+      const projection = chemical.getRenderProjection?.() || this.getFallbackMoleculeProjection(chemical);
+      const activeWeight = clamp01(0.58 + (projection.specificity || 0) * 0.28 + (projection.activity || 0) * 0.14);
+      const weight = amount * activeWeight;
+      if (weight > dominantWeight) {
+        dominantWeight = weight;
+        dominantRgb = (projection.rgb || dominantRgb).map(clamp01);
+        dominantEdgeRgb = (projection.edgeRgb || projection.rgb || dominantEdgeRgb).map(clamp01);
+        dominantValue = clamp01(projection.value || Math.max(...dominantRgb));
+        dominantSaturation = clamp01(projection.saturation || 0);
+      }
+      absorption[0] += (projection.absorption?.[0] ?? (1 - (projection.rgb?.[0] ?? 0.5))) * weight;
+      absorption[1] += (projection.absorption?.[1] ?? (1 - (projection.rgb?.[1] ?? 0.5))) * weight;
+      absorption[2] += (projection.absorption?.[2] ?? (1 - (projection.rgb?.[2] ?? 0.5))) * weight;
+      edgeAbsorption[0] += (projection.edgeAbsorption?.[0] ?? projection.absorption?.[0] ?? (1 - (projection.edgeRgb?.[0] ?? projection.rgb?.[0] ?? 0.5))) * weight;
+      edgeAbsorption[1] += (projection.edgeAbsorption?.[1] ?? projection.absorption?.[1] ?? (1 - (projection.edgeRgb?.[1] ?? projection.rgb?.[1] ?? 0.5))) * weight;
+      edgeAbsorption[2] += (projection.edgeAbsorption?.[2] ?? projection.absorption?.[2] ?? (1 - (projection.edgeRgb?.[2] ?? projection.rgb?.[2] ?? 0.5))) * weight;
+      reflectance[0] += (projection.rgb?.[0] ?? 0.5) * weight;
+      reflectance[1] += (projection.rgb?.[1] ?? 0.5) * weight;
+      reflectance[2] += (projection.rgb?.[2] ?? 0.5) * weight;
+      edgeReflectance[0] += (projection.edgeRgb?.[0] ?? projection.rgb?.[0] ?? 0.5) * weight;
+      edgeReflectance[1] += (projection.edgeRgb?.[1] ?? projection.rgb?.[1] ?? 0.5) * weight;
+      edgeReflectance[2] += (projection.edgeRgb?.[2] ?? projection.rgb?.[2] ?? 0.5) * weight;
+      saturation += (projection.saturation || 0) * weight;
+      value += (projection.value || 0) * weight;
+      opacity += (projection.opacity || 0) * weight;
+      edgeOpacity += (projection.edgeOpacity || 0) * weight;
+      specificity += (projection.specificity || 0) * weight;
       totalWeight += weight;
     }
 
+    let projection;
     if (totalWeight > 0) {
-      rgb = rgb.map((channel) => clamp01(channel / totalWeight));
+      absorption = absorption.map((channel) => clamp01(channel / totalWeight));
+      edgeAbsorption = edgeAbsorption.map((channel) => clamp01(channel / totalWeight));
+      reflectance = reflectance.map((channel) => clamp01(channel / totalWeight));
+      edgeReflectance = edgeReflectance.map((channel) => clamp01(channel / totalWeight));
+      const opticalPath = clamp01(opacity / totalWeight) * 0.90 + 1.08;
+      const beerRgb = absorption.map((channel) => clamp01(Math.exp(-channel * opticalPath)));
+      const beerEdgeRgb = edgeAbsorption.map((channel) => clamp01(Math.exp(-channel * (opticalPath * 0.86 + 0.18))));
+      const meanRgb = beerRgb.map((channel, index) => clamp01(channel * 0.18 + reflectance[index] * 0.82));
+      const meanEdgeRgb = beerEdgeRgb.map((channel, index) => clamp01(channel * 0.18 + edgeReflectance[index] * 0.82));
+      const rgb = meanRgb.map((channel, index) => clamp01(channel * 0.48 + dominantRgb[index] * 0.52));
+      const edgeRgb = meanEdgeRgb.map((channel, index) => clamp01(channel * 0.44 + dominantEdgeRgb[index] * 0.56));
+      const rgbMax = Math.max(...rgb);
+      const rgbMin = Math.min(...rgb);
+      projection = {
+        rgb,
+        absorption,
+        edgeRgb,
+        edgeAbsorption,
+        saturation: rgbMax > 0.000001 ? clamp01((rgbMax - rgbMin) / rgbMax) : clamp01(saturation / totalWeight),
+        value: clamp01((value / totalWeight) * 0.48 + dominantValue * 0.52),
+        opacity: clamp01(opacity / totalWeight),
+        edgeOpacity: clamp01(edgeOpacity / totalWeight),
+        specificity: clamp01((specificity / totalWeight) * 0.74 + dominantSaturation * 0.26),
+      };
     } else {
-      rgb = [0.5, 0.5, 0.5];
+      projection = {
+        rgb: [0.5, 0.5, 0.5],
+        absorption: [0.5, 0.5, 0.5],
+        edgeRgb: [0.5, 0.5, 0.5],
+        edgeAbsorption: [0.5, 0.5, 0.5],
+        saturation: 0.35,
+        value: 0.5,
+        opacity: 0.4,
+        edgeOpacity: 0.4,
+        specificity: 0,
+      };
     }
 
-    this._moleculePaletteCache = { signature, value: rgb };
-    return rgb;
+    this._moleculeRenderProjectionCache = { signature, value: projection };
+    return projection;
+  }
+
+  getFallbackMoleculeProjection(chemical) {
+    const traits = chemical.getTraitVector
+      ? chemical.getTraitVector()
+      : traitVectorFromDescriptor(chemical.getDescriptor?.() || 0n);
+    const rgb = [
+      clamp01(0.18 + (traits[5] || 0) * 0.52 + (traits[3] || 0) * 0.24),
+      clamp01(0.18 + (traits[4] || 0) * 0.46 + (traits[12] || 0) * 0.28),
+      clamp01(0.18 + (traits[1] || 0) * 0.38 + (traits[10] || 0) * 0.30),
+    ];
+    return {
+      rgb,
+      absorption: rgb.map((channel) => clamp01(1 - channel)),
+      edgeRgb: rgb,
+      edgeAbsorption: rgb.map((channel) => clamp01(1 - channel)),
+      saturation: clamp01(0.34 + (traits[5] || 0) * 0.18 + (traits[10] || 0) * 0.18),
+      value: clamp01(0.32 + (traits[3] || 0) * 0.20 + (traits[7] || 0) * 0.18),
+      opacity: clamp01(0.2 + (traits[15] || 0) * 0.34 + (traits[0] || 0) * 0.24),
+      edgeOpacity: clamp01(0.24 + (traits[1] || 0) * 0.28 + (traits[7] || 0) * 0.22),
+      activity: traits[14] || 0,
+      specificity: clamp01(0.45 * (traits[11] || 0) + 0.30 * (traits[10] || 0) + 0.25 * (traits[14] || 0)),
+    };
   }
 
   getEcologyPalette() {
