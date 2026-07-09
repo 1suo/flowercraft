@@ -49,6 +49,51 @@ function clampByte(value) {
   return Math.max(0, Math.min(255, Math.round(value)));
 }
 
+function clampSigned(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(-1, Math.min(1, value));
+}
+
+function saturate(value, k = 1) {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return clamp01(value / (value + Math.max(0.000001, k)));
+}
+
+function q8(value) {
+  return clampByte(clamp01(value) * 255);
+}
+
+function q8Signed(value) {
+  return clampByte((clampSigned(value) + 1) * 127.5);
+}
+
+function mean(values) {
+  if (!values?.length) return 0;
+  let total = 0;
+  for (const value of values) total += Number.isFinite(value) ? value : 0;
+  return total / values.length;
+}
+
+function variance(values) {
+  if (!values?.length) return 0;
+  const m = mean(values);
+  let total = 0;
+  for (const value of values) {
+    const delta = (Number.isFinite(value) ? value : 0) - m;
+    total += delta * delta;
+  }
+  return total / values.length;
+}
+
+function quantizedUnitHash(key) {
+  return (stableHashString(String(key)) >>> 0) / 0xffffffff;
+}
+
+const MOTIF_CANONICAL_PERMUTATION_CAP = 64;
+const SITE_DESCRIPTOR_LIMIT = 8;
+const MOTIF_SPECTRUM_LIMIT = 16;
+const INTERACTION_CANDIDATE_LIMIT = 12;
+
 // --- Emergent Matrix Utilities ---
 const Matrix = {
   create(n) {
@@ -236,7 +281,16 @@ export class Chemical {
     this.edges = [];
     this.topology = [];
     this.motifs = [];
-    this._cache = { valid: false, core: null, full: null };
+    this._cache = {
+      valid: false,
+      core: null,
+      full: null,
+      formalFields: null,
+      traitVector: null,
+      siteDescriptors: null,
+      motifSpectrum: null,
+      motifDiagnostics: null,
+    };
     this._descriptor = null; // BigUint64 bit-packed properties
     this._structuralKey = null;
     this.position = { x: 0, y: 0, z: 0 };
@@ -422,6 +476,11 @@ export class Chemical {
     this._cache.valid = false;
     this._cache.core = null;
     this._cache.full = null;
+    this._cache.formalFields = null;
+    this._cache.traitVector = null;
+    this._cache.siteDescriptors = null;
+    this._cache.motifSpectrum = null;
+    this._cache.motifDiagnostics = null;
     // this._descriptor stays as is, getDescriptor handles it via valid flag, 
     // but we can clear it to be safe/clean
     this._descriptor = null; 
@@ -662,6 +721,544 @@ export class Chemical {
   _getEdgesForNodes(nodeIds) {
     const nodeSet = new Set(nodeIds);
     return this.edges.filter((e) => nodeSet.has(e[0]) && nodeSet.has(e[1]));
+  }
+
+  _edgeOrder(edge) {
+    return Math.max(1, Math.min(3, 1 + (edge?.[2] || 0)));
+  }
+
+  _getSchemeRanges() {
+    const enMax = ACTIVE_SCHEME.en.mask / ACTIVE_SCHEME.en.multiplier;
+    const rMin = ACTIVE_SCHEME.radius.offset || 0;
+    const rMax = ACTIVE_SCHEME.radius.mask * ACTIVE_SCHEME.radius.multiplier + rMin;
+    return { enMax: Math.max(0.000001, enMax), rMin, rMax: Math.max(rMin + 0.000001, rMax) };
+  }
+
+  _computeFormalFields() {
+    if (this._cache.formalFields) return this._cache.formalFields;
+    if (!this.nodes?.length) {
+      const empty = {
+        nodes: [],
+        edges: [],
+        cycleRank: 0,
+        compactness: 0,
+        meanCycleStrain: 0,
+        components: 0,
+      };
+      this._cache.formalFields = empty;
+      return empty;
+    }
+    if (!this.topology || this.topology.length !== this.nodes.length) {
+      this.initTopology();
+    }
+
+    const { enMax, rMin, rMax } = this._getSchemeRanges();
+    const components = this._countConnectedComponents();
+    const cycleRank = Math.max(0, this.edges.length - this.nodes.length + components);
+    const weightedUse = new Array(this.nodes.length).fill(0);
+    const degree = new Array(this.nodes.length).fill(0);
+    for (const edge of this.edges) {
+      const [a, b] = edge;
+      const order = this._edgeOrder(edge);
+      if (weightedUse[a] !== undefined) weightedUse[a] += order;
+      if (weightedUse[b] !== undefined) weightedUse[b] += order;
+      if (degree[a] !== undefined) degree[a]++;
+      if (degree[b] !== undefined) degree[b]++;
+    }
+
+    const cycleIncidence = new Array(this.nodes.length).fill(0);
+    const cyclicEdgeKeys = new Set();
+    const bccs = this._findBiconnectedComponents();
+    for (const bccEdges of bccs) {
+      const nodeSet = new Set();
+      for (const [a, b] of bccEdges) {
+        nodeSet.add(a);
+        nodeSet.add(b);
+      }
+      if (bccEdges.length - nodeSet.size + 1 <= 0) continue;
+      for (const node of nodeSet) cycleIncidence[node] = Math.min(3, cycleIncidence[node] + 1);
+      for (const [a, b] of bccEdges) cyclicEdgeKeys.add(Chemical._edgeKey(a, b));
+    }
+
+    const nodeFields = this.nodes.map((node, index) => {
+      const valence = Math.max(1, Chemical.extractValence(node.type));
+      const en = Chemical.extractEN(node.type);
+      const radius = Chemical.extractRadius(node.type);
+      const mass = clamp01(Chemical.extractMass(node.type) / 1.2);
+      const use = weightedUse[index] || 0;
+      const freeRaw = valence - use;
+      const free = clamp01(freeRaw / valence);
+      const over = clamp01((use - valence) / valence);
+      const satVal = clamp01(use / valence);
+      const enN = clamp01(en / enMax);
+      const rN = clamp01((radius - rMin) / (rMax - rMin));
+      let chargeSum = 0;
+      for (const nb of this.topology[index]?.adj || []) {
+        const edge = this.edges.find((candidate) => (
+          (candidate[0] === index && candidate[1] === nb) ||
+          (candidate[1] === index && candidate[0] === nb)
+        ));
+        const order = this._edgeOrder(edge);
+        chargeSum += order * (Chemical.extractEN(this.nodes[nb].type) - en);
+      }
+      const charge = clampSigned(chargeSum / Math.max(1, valence * enMax));
+      const steric = clamp01((use / Math.max(0.25, radius)) ** 3 / 8);
+      const branch = clamp01(Math.max(0, degree[index] - 2) / 3);
+      const cycle = clamp01((cycleIncidence[index] || 0) / 3);
+      return {
+        index,
+        type: node.type || 0,
+        valence,
+        en,
+        radius,
+        mass,
+        degree: degree[index] || 0,
+        use,
+        freeRaw,
+        free,
+        over,
+        satVal,
+        enN,
+        rN,
+        charge,
+        steric,
+        branch,
+        cycle,
+      };
+    });
+
+    const edgeFields = this.edges.map((edge, index) => {
+      const [a, b] = edge;
+      const na = nodeFields[a];
+      const nb = nodeFields[b];
+      const order = this._edgeOrder(edge);
+      const orderN = order / 3;
+      const enDiff = Math.abs((na?.en || 0) - (nb?.en || 0)) / enMax;
+      const ionicFit = clamp01(1 - Math.abs(enDiff - 0.75) / 0.75);
+      const covalentFit = clamp01(1 - enDiff);
+      const polarity = clampSigned(((nb?.en || 0) - (na?.en || 0)) / enMax);
+      const valenceStress = clamp01(((na?.over || 0) + (nb?.over || 0) + (1 - (na?.free || 0)) * (1 - (nb?.free || 0)) * 0.25) / 1.25);
+      const stericStress = clamp01(((na?.steric || 0) + (nb?.steric || 0)) / 2);
+      const fieldStress = clamp01(enDiff * (1 - ionicFit));
+      const bondStrain = clamp01(0.4 * valenceStress + 0.25 * stericStress + 0.2 * fieldStress + 0.15 * Math.abs(orderN - 0.34));
+      const bondStability = clamp01(0.35 * (1 - bondStrain) + 0.25 * Math.max(covalentFit, ionicFit) + 0.25 * orderN + 0.15 * mean([na?.mass || 0, nb?.mass || 0]));
+      return {
+        index,
+        a,
+        b,
+        order,
+        orderN,
+        enDiff,
+        ionicFit,
+        covalentFit,
+        polarity,
+        valenceStress,
+        stericStress,
+        fieldStress,
+        bondStrain,
+        bondStability,
+        bondEnergy: orderN * bondStability - bondStrain,
+        cyclic: cyclicEdgeKeys.has(Chemical._edgeKey(a, b)),
+      };
+    });
+
+    const localStrain = new Array(this.nodes.length).fill(0);
+    const localCounts = new Array(this.nodes.length).fill(0);
+    for (const edge of edgeFields) {
+      localStrain[edge.a] += edge.bondStrain;
+      localStrain[edge.b] += edge.bondStrain;
+      localCounts[edge.a]++;
+      localCounts[edge.b]++;
+    }
+    const enMean = mean(nodeFields.map((node) => node.enN));
+    for (const node of nodeFields) {
+      node.localBondStrain = localCounts[node.index] ? localStrain[node.index] / localCounts[node.index] : 0;
+      node.accessibility = clamp01(0.45 * node.free + 0.25 * (1 - node.steric) + 0.2 * (1 - node.branch) + 0.1 * (1 - node.cycle));
+      node.motifContext = clamp01(0.6 * node.cycle);
+      node.polarityContext = clampSigned(0.7 * node.charge + 0.3 * (node.enN - enMean));
+    }
+
+    const fields = {
+      nodes: nodeFields,
+      edges: edgeFields,
+      cycleRank,
+      cycleRankNorm: saturate(cycleRank, 4),
+      compactness: clamp01(this.edges.length / Math.max(1, this.nodes.length * (this.nodes.length - 1) / 2)),
+      meanCycleStrain: mean(edgeFields.filter((edge) => edge.cyclic).map((edge) => edge.bondStrain)),
+      components,
+    };
+    this._cache.formalFields = fields;
+    return fields;
+  }
+
+  _motifCanonicalToken(rootIndex, radius, fields) {
+    const dist = new Int16Array(this.nodes.length).fill(-1);
+    const queue = [rootIndex];
+    dist[rootIndex] = 0;
+    for (let head = 0; head < queue.length; head++) {
+      const cur = queue[head];
+      if (dist[cur] >= radius) continue;
+      for (const nb of this.topology[cur]?.adj || []) {
+        if (dist[nb] !== -1) continue;
+        dist[nb] = dist[cur] + 1;
+        queue.push(nb);
+      }
+    }
+    const ids = queue.filter((id) => dist[id] >= 0 && dist[id] <= radius);
+    const idSet = new Set(ids);
+    let colors = new Map();
+    for (const id of ids) {
+      const field = fields.nodes[id];
+      colors.set(id, [
+        dist[id],
+        this.nodes[id]?.type || 0,
+        q8(field?.free || 0),
+        q8(Math.abs(field?.charge || 0)),
+        q8(field?.steric || 0),
+        q8(field?.branch || 0),
+        q8(field?.cycle || 0),
+      ].join(":"));
+    }
+    for (let round = 0; round < ids.length; round++) {
+      let changed = false;
+      const next = new Map();
+      for (const id of ids) {
+        const neighborColors = [];
+        for (const nb of this.topology[id]?.adj || []) {
+          if (!idSet.has(nb)) continue;
+          const edge = this.edges.find((candidate) => (
+            (candidate[0] === id && candidate[1] === nb) ||
+            (candidate[1] === id && candidate[0] === nb)
+          ));
+          neighborColors.push(`${this._edgeOrder(edge)}>${colors.get(nb)}`);
+        }
+        neighborColors.sort();
+        const value = `${colors.get(id)}|${neighborColors.join(",")}`;
+        next.set(id, value);
+        if (value !== colors.get(id)) changed = true;
+      }
+      colors = next;
+      if (!changed) break;
+    }
+
+    const buckets = new Map();
+    for (const id of ids) {
+      const color = colors.get(id);
+      if (!buckets.has(color)) buckets.set(color, []);
+      buckets.get(color).push(id);
+    }
+    const orderedBuckets = [...buckets.entries()].sort(([a], [b]) => a.localeCompare(b));
+    let permutations = 1;
+    for (const [, bucket] of orderedBuckets) {
+      for (let i = 2; i <= bucket.length; i++) permutations *= i;
+    }
+    const overflow = permutations > MOTIF_CANONICAL_PERMUTATION_CAP;
+    const orderedIds = orderedBuckets.flatMap(([, bucket]) => bucket.sort((a, b) => (
+      overflow ? a - b : this._lexicalNodeOrder(a, b, idSet, fields)
+    )));
+    const localId = new Map(orderedIds.map((id, index) => [id, index]));
+    const nodeTokens = orderedIds.map((id) => {
+      const field = fields.nodes[id];
+      return `n:${localId.get(id)}:${this.nodes[id]?.type || 0}:${q8(field.free)}:${q8((field.charge + 1) / 2)}:${q8(field.steric)}:${q8(field.branch)}:${q8(field.cycle)}`;
+    });
+    const edgeTokens = [];
+    for (const edge of fields.edges) {
+      if (!idSet.has(edge.a) || !idSet.has(edge.b)) continue;
+      const left = Math.min(localId.get(edge.a), localId.get(edge.b));
+      const right = Math.max(localId.get(edge.a), localId.get(edge.b));
+      edgeTokens.push(`e:${left}:${right}:${edge.order}:${q8(edge.bondStrain)}:${q8(edge.bondStability)}:${q8((edge.polarity + 1) / 2)}`);
+    }
+    edgeTokens.sort();
+    return {
+      token: `${radius}|${nodeTokens.join(";")}|${edgeTokens.join(";")}`,
+      overflow,
+      nodeCount: orderedIds.length,
+      edgeCount: edgeTokens.length,
+      strainWeight: edgeTokens.length,
+      accessibilityWeight: orderedIds.reduce((sum, id) => sum + (fields.nodes[id]?.accessibility || 0), 0),
+    };
+  }
+
+  _lexicalNodeOrder(a, b, idSet, fields) {
+    const encode = (id) => {
+      const neighbors = [];
+      for (const nb of this.topology[id]?.adj || []) {
+        if (!idSet.has(nb)) continue;
+        const field = fields.nodes[nb];
+        neighbors.push(`${this.nodes[nb]?.type || 0}:${q8(field?.free || 0)}:${q8(Math.abs(field?.charge || 0))}`);
+      }
+      neighbors.sort();
+      const field = fields.nodes[id];
+      return `${this.nodes[id]?.type || 0}:${q8(field?.free || 0)}:${q8(Math.abs(field?.charge || 0))}:${neighbors.join(",")}:${id}`;
+    };
+    return encode(a).localeCompare(encode(b));
+  }
+
+  getMotifSpectrum(radius = 2, limit = MOTIF_SPECTRUM_LIMIT) {
+    const safeRadius = Math.max(1, Math.min(3, Math.round(radius || 2)));
+    const safeLimit = Math.max(1, Math.min(MOTIF_SPECTRUM_LIMIT, Math.round(limit || MOTIF_SPECTRUM_LIMIT)));
+    const cacheKey = `${safeRadius}:${safeLimit}`;
+    if (this._cache.motifSpectrum?.key === cacheKey) return this._cache.motifSpectrum.values;
+    const fields = this._computeFormalFields();
+    const histogram = new Map();
+    let overflowWeight = 0;
+    let overflowCount = 0;
+    for (let root = 0; root < this.nodes.length; root++) {
+      for (let r = 1; r <= safeRadius; r++) {
+        const canonical = this._motifCanonicalToken(root, r, fields);
+        const hash = stableHashString(canonical.token);
+        const weight = 1 + 0.25 * canonical.edgeCount + 0.25 * canonical.accessibilityWeight;
+        const current = histogram.get(hash) || { hash, radius: r, count: 0, weight: 0 };
+        current.count += 1;
+        current.weight += weight;
+        current.radius = Math.min(current.radius, r);
+        histogram.set(hash, current);
+        if (canonical.overflow) {
+          overflowCount += 1;
+          overflowWeight += weight;
+        }
+      }
+    }
+    const values = [...histogram.values()]
+      .sort((a, b) => b.weight - a.weight || a.radius - b.radius || String(a.hash).localeCompare(String(b.hash)))
+      .slice(0, safeLimit)
+      .map((entry) => ({
+        hash: entry.hash,
+        hashUnit: quantizedUnitHash(entry.hash),
+        radius: entry.radius,
+        count: entry.count,
+        weight: +entry.weight.toFixed(6),
+      }));
+    this._cache.motifDiagnostics = {
+      overflowWeight,
+      overflowCount,
+      totalWeight: [...histogram.values()].reduce((sum, entry) => sum + entry.weight, 0),
+    };
+    this._cache.motifSpectrum = { key: cacheKey, values };
+    return values;
+  }
+
+  getSiteDescriptors(limit = SITE_DESCRIPTOR_LIMIT) {
+    const safeLimit = Math.max(1, Math.min(SITE_DESCRIPTOR_LIMIT, Math.round(limit || SITE_DESCRIPTOR_LIMIT)));
+    if (this._cache.siteDescriptors?.limit === safeLimit) return this._cache.siteDescriptors.values;
+    const fields = this._computeFormalFields();
+    const values = fields.nodes
+      .map((node) => ({
+        atomIndex: node.index,
+        values: [
+          node.index,
+          node.free,
+          node.enN,
+          node.charge,
+          node.accessibility,
+          node.localBondStrain,
+          node.motifContext,
+          node.polarityContext,
+        ],
+        score: 0.4 * node.free + 0.25 * node.accessibility + 0.2 * node.localBondStrain + 0.15 * Math.abs(node.polarityContext),
+        free: node.free,
+        strain: node.localBondStrain,
+        accessibility: node.accessibility,
+        polarity: node.polarityContext,
+      }))
+      .sort((a, b) => b.score - a.score || b.free - a.free || b.strain - a.strain || a.atomIndex - b.atomIndex)
+      .slice(0, safeLimit);
+    this._cache.siteDescriptors = { limit: safeLimit, values };
+    return values;
+  }
+
+  getTraitVector() {
+    if (this._cache.traitVector) return this._cache.traitVector;
+    const fields = this._computeFormalFields();
+    const motifs = this.getMotifSpectrum(2, MOTIF_SPECTRUM_LIMIT);
+    const motifTotal = motifs.reduce((sum, entry) => sum + entry.weight, 0) + (this._cache.motifDiagnostics?.overflowWeight || 0);
+    let motifEntropy = 0;
+    if (motifTotal > 0) {
+      for (const entry of motifs) {
+        const p = entry.weight / motifTotal;
+        if (p > 0) motifEntropy -= p * Math.log2(p);
+      }
+      const overflow = this._cache.motifDiagnostics?.overflowWeight || 0;
+      if (overflow > 0) {
+        const p = overflow / motifTotal;
+        motifEntropy -= p * Math.log2(p);
+      }
+      motifEntropy = clamp01(motifEntropy / Math.log2(Math.max(2, motifs.length + (this._cache.motifDiagnostics?.overflowWeight ? 1 : 0))));
+    }
+    const dominantMotifStrength = motifTotal > 0 ? clamp01((motifs[0]?.weight || 0) / motifTotal) : 0;
+    const exposedPolar = saturate(fields.nodes.filter((node) => node.accessibility > 0.35 && Math.abs(node.charge) > 0.25).length, 6);
+    const unstableExposed = saturate(fields.nodes.filter((node) => node.accessibility > 0.35 && (node.free > 0.25 || node.localBondStrain > 0.35)).length, 6);
+    const exposedShell = saturate(fields.nodes.filter((node) => node.accessibility > 0.35).length, 8);
+    const sizeMass = saturate(fields.nodes.reduce((sum, node) => sum + node.mass, 0), 8);
+    const meanOrder = mean(fields.edges.map((edge) => edge.orderN));
+    const meanBranch = mean(fields.nodes.map((node) => node.branch));
+    const meanCharge = mean(fields.nodes.map((node) => Math.abs(node.charge)));
+    const meanBondEnergy = mean(fields.edges.map((edge) => Math.max(0, edge.bondEnergy)));
+    const meanStrain = mean(fields.edges.map((edge) => edge.bondStrain));
+    const meanFree = mean(fields.nodes.map((node) => node.free));
+    const enVariance = variance(fields.nodes.map((node) => node.enN));
+    const meanBondStability = mean(fields.edges.map((edge) => edge.bondStability));
+    const mobility = clamp01(0.45 * (1 - sizeMass) + 0.25 * (1 - clamp01(0.35 * meanOrder + 0.25 * fields.cycleRankNorm + 0.2 * meanBranch + 0.2 * sizeMass)) + 0.2 * meanCharge + 0.1 * fields.compactness);
+    const fieldStrength = clamp01(0.45 * Math.sqrt(enVariance) + 0.35 * meanCharge + 0.2 * exposedPolar);
+    const reactivity = clamp01(0.4 * meanFree + 0.35 * meanStrain + 0.25 * unstableExposed);
+    const rigidity = clamp01(0.35 * meanOrder + 0.25 * fields.cycleRankNorm + 0.2 * meanBranch + 0.2 * sizeMass);
+    const vector = new Float32Array([
+      sizeMass,
+      rigidity,
+      mobility,
+      clamp01(0.45 * meanBondEnergy + 0.35 * meanStrain + 0.2 * meanFree),
+      fieldStrength,
+      reactivity,
+      clamp01(0.3 * mobility + 0.25 * (1 - sizeMass) + 0.2 * fieldStrength + 0.15 * (1 - rigidity) + 0.1 * exposedShell),
+      clamp01(0.4 * (1 - reactivity) + 0.35 * meanBondStability + 0.25 * (1 - meanStrain)),
+      meanFree,
+      meanStrain,
+      motifEntropy,
+      dominantMotifStrength,
+      exposedPolar,
+      clamp01(0.6 * (1 - fieldStrength) + 0.4 * (1 - meanCharge)),
+      clamp01(0.35 * meanFree + 0.25 * meanStrain + 0.2 * motifEntropy + 0.2 * exposedPolar),
+      clamp01(0.45 * sizeMass + 0.25 * rigidity + 0.2 * fieldStrength + 0.1 * dominantMotifStrength),
+    ]);
+    this._cache.traitVector = vector;
+    return vector;
+  }
+
+  _formalEnergy(env = {}) {
+    const fields = this._computeFormalFields();
+    const traits = this.getTraitVector();
+    const eAtom = mean(fields.nodes.map((node) => 0.35 * node.over + 0.2 * node.steric + 0.15 * Math.abs(node.charge) + 0.15 * node.branch + 0.15 * (1 - node.free) * node.cycle));
+    const eBond = mean(fields.edges.map((edge) => 0.55 * (1 - edge.bondStability) + 0.45 * edge.bondStrain));
+    const eField = variance(fields.nodes.map((node) => node.enN)) * (0.5 + 0.5 * mean(fields.nodes.map((node) => Math.abs(node.charge))));
+    const eMotif = clamp01(0.5 * traits[10] + 0.3 * fields.meanCycleStrain + 0.2 * (1 - traits[11]));
+    const intrinsic = clamp01(0.3 * eAtom + 0.3 * eBond + 0.2 * eField + 0.2 * eMotif);
+    return clamp01(intrinsic + 0.1 * (env.pressure || 0) * mean(fields.nodes.map((node) => node.steric)) - 0.1 * (env.fieldAlignment || 0) * mean(fields.nodes.map((node) => Math.abs(node.charge))));
+  }
+
+  interactionWith(other, env = {}) {
+    const temperature = Number.isFinite(env.temperature) ? env.temperature : 298;
+    const availableEnergy = Number.isFinite(env.availableEnergy)
+      ? env.availableEnergy
+      : clamp01((temperature * PHYS.kB) / 2);
+    const candidates = this._enumerateInteractionCandidates(other, { ...env, temperature, availableEnergy });
+    const legal = candidates
+      .filter((candidate) => candidate.operator === "NO_OP" || candidate.activation <= availableEnergy)
+      .sort((a, b) => (
+        q8(a.activation) - q8(b.activation) ||
+        q8Signed(a.deltaE) - q8Signed(b.deltaE) ||
+        q8(b.compatibility) - q8(a.compatibility) ||
+        a.tieKey.localeCompare(b.tieKey)
+      ));
+    const ordered = legal.length ? legal : [{
+      operator: "NO_OP",
+      type: "noop",
+      compatibility: 0,
+      deltaE: 0,
+      activation: 1,
+      tieKey: "NO_OP",
+    }];
+    return {
+      bestSitePairs: ordered.filter((item) => item.i !== undefined || item.j !== undefined).slice(0, 4),
+      compatibility: ordered[0]?.compatibility || 0,
+      deltaE: ordered[0]?.deltaE || 0,
+      barrier: ordered[0]?.barrier || 0,
+      transitionKind: ordered[0]?.operator || "NO_OP",
+      transitions: ordered.slice(0, INTERACTION_CANDIDATE_LIMIT),
+    };
+  }
+
+  _enumerateInteractionCandidates(other, env) {
+    const candidates = [];
+    const selfFields = this._computeFormalFields();
+    const selfSites = this.getSiteDescriptors(SITE_DESCRIPTOR_LIMIT);
+    const selfEnergy = this._formalEnergy(env);
+    const pushCandidate = (candidate) => {
+      candidate.compatibility = clamp01(candidate.compatibility || 0);
+      candidate.deltaE = clampSigned(candidate.deltaE || 0);
+      candidate.barrier = clamp01(candidate.barrier || 0);
+      candidate.activation = clamp01(candidate.barrier + Math.max(0, candidate.deltaE) - (env.catalyticHelp || 0) - (env.temperature || 0) * 0.0001);
+      candidate.tieKey = candidate.tieKey || `${candidate.operator}:${candidate.i ?? ""}:${candidate.j ?? ""}:${candidate.idx ?? ""}`;
+      candidates.push(candidate);
+    };
+
+    for (const edge of selfFields.edges) {
+      const deltaE = edge.bondStability - edge.bondStrain - selfEnergy;
+      const barrier = clamp01(0.25 + 0.35 * edge.bondStability + 0.2 * (1 - edge.bondStrain));
+      pushCandidate({
+        operator: "BOND_BREAK",
+        type: "break",
+        mol: "A",
+        idx: edge.index,
+        i: edge.a,
+        j: edge.b,
+        E: barrier + Math.max(0, deltaE),
+        compatibility: 1 - barrier,
+        deltaE,
+        barrier,
+      });
+    }
+
+    const selfPairs = [];
+    for (let a = 0; a < selfSites.length; a++) {
+      for (let b = a + 1; b < selfSites.length; b++) {
+        const i = selfSites[a].atomIndex;
+        const j = selfSites[b].atomIndex;
+        if (this._hasBond(i, j)) continue;
+        if ((selfFields.nodes[i]?.freeRaw || 0) < 1 || (selfFields.nodes[j]?.freeRaw || 0) < 1) continue;
+        selfPairs.push([selfSites[a], selfSites[b]]);
+      }
+    }
+    for (const [left, right] of selfPairs.slice(0, INTERACTION_CANDIDATE_LIMIT)) {
+      const compatibility = this._siteCompatibility(left, right, env);
+      const barrier = clamp01(0.35 * (1 - Math.min(left.accessibility, right.accessibility)) + 0.25 * mean([left.strain, right.strain]) + 0.2 * (1 - compatibility));
+      pushCandidate({
+        operator: "BOND_FORM",
+        type: "form",
+        mol: "A",
+        i: left.atomIndex,
+        j: right.atomIndex,
+        E: barrier - compatibility,
+        compatibility,
+        deltaE: barrier - compatibility,
+        barrier,
+      });
+    }
+
+    if (other) {
+      const otherFields = other._computeFormalFields();
+      const otherSites = other.getSiteDescriptors(SITE_DESCRIPTOR_LIMIT);
+      for (const left of selfSites) {
+        if ((selfFields.nodes[left.atomIndex]?.freeRaw || 0) < 1) continue;
+        for (const right of otherSites) {
+          if ((otherFields.nodes[right.atomIndex]?.freeRaw || 0) < 1) continue;
+          const compatibility = this._siteCompatibility(left, right, env);
+          const barrier = clamp01(0.35 * (1 - Math.min(left.accessibility, right.accessibility)) + 0.25 * mean([left.strain, right.strain]) + 0.2 * (1 - compatibility));
+          pushCandidate({
+            operator: "SYNTHESIS",
+            type: "cross",
+            i: left.atomIndex,
+            j: right.atomIndex,
+            E: barrier - compatibility,
+            compatibility,
+            deltaE: barrier - compatibility,
+            barrier,
+          });
+        }
+      }
+    }
+
+    return candidates;
+  }
+
+  _siteCompatibility(left, right, env = {}) {
+    const valenceFit = Math.min(left.free || 0, right.free || 0);
+    const polarityAffinity = clamp01(1 - Math.abs(Math.abs(left.polarity || 0) - Math.abs(right.polarity || 0)));
+    const chargeAffinity = clamp01(((left.values[3] || 0) * -(right.values[3] || 0) + 1) / 2);
+    const motifAffinity = clamp01(1 - Math.abs((left.values[6] || 0) - (right.values[6] || 0)));
+    const catalyticAffinity = clamp01((left.strain || 0) * 0.5 + (right.strain || 0) * 0.5 + (env.catalyticHelp || 0));
+    const stericPenalty = 1 - Math.min(left.accessibility || 0, right.accessibility || 0);
+    const strainPenalty = mean([left.strain || 0, right.strain || 0]);
+    return clamp01(0.3 * valenceFit + 0.2 * polarityAffinity + 0.15 * chargeAffinity + 0.2 * motifAffinity + 0.15 * catalyticAffinity - 0.2 * stericPenalty - 0.2 * strainPenalty);
   }
 
   generateRationalNotation(lod = 2) {
@@ -1222,7 +1819,7 @@ export class Chemical {
   }
 
   canReactWith(other, env = { temperature: 298 }) {
-    return this._findAllTransitions(other, env.temperature).length > 0;
+    return this.interactionWith(other, env).transitions.some((transition) => transition.type !== "noop");
   }
 
   reactWith(other, env = { temperature: 298 }) {
@@ -1291,77 +1888,10 @@ export class Chemical {
   }
 
   _findAllTransitions(other, T) {
-    const transitions = [];
-
-    // Use ID-based hashing instead of expensive notation generation
-    const hashA = this.id;
-    const hashB = other ? other.id : "";
-
-    const degA = this._getDegrees();
-
-    // Pre-filter: Skip very stable edges (optimization)
-    const kT = PHYS.kB * T;
-    const maxReasonableE = 5 * kT; // ~3.0 kcal/mol at room temp
-
-    // Cache valences for node pair checking (optimization)
-    const valencesA = this.nodes.map((n) => Chemical.extractValence(n.type));
-
-    for (let k = 0; k < this.edges.length; k++) {
-      const [i, j, bt] = this.edges[k];
-      const E = edgeEnergy(i, j, this.nodes, degA);
-      if (E > maxReasonableE) continue; // Skip very stable bonds
-      if (willTransition(E, T, `${hashA}_brk_${k}`) && E > 0) {
-        transitions.push({ type: "break", mol: "A", idx: k, i, j, E });
-      }
-    }
-
-    if (other) {
-      const degB = other._getDegrees();
-      const valencesB = other.nodes.map((n) => Chemical.extractValence(n.type));
-
-      for (let k = 0; k < other.edges.length; k++) {
-        const [i, j, bt] = other.edges[k];
-        const E = edgeEnergy(i, j, other.nodes, degB);
-        if (E > maxReasonableE) continue; // Skip very stable bonds
-        if (willTransition(E, T, `${hashB}_brk_${k}`) && E > 0) {
-          transitions.push({ type: "break", mol: "B", idx: k, i, j, E });
-        }
-      }
-
-      // Cross-molecule formations
-      for (let i = 0; i < this.nodes.length; i++) {
-        if (degA[i] >= valencesA[i]) continue;
-        for (let j = 0; j < other.nodes.length; j++) {
-          if (degB[j] >= valencesB[j]) continue;
-          const mergedNodes = [...this.nodes, ...other.nodes];
-          const mergedDegs = [...degA, ...degB];
-          const E = edgeEnergy(
-            i,
-            this.nodes.length + j,
-            mergedNodes,
-            mergedDegs,
-          );
-          if (willTransition(E, T, `${hashA}_${hashB}_crs_${i}_${j}`)) {
-            transitions.push({ type: "cross", i, j, E });
-          }
-        }
-      }
-    }
-
-    // Intra-molecule formations
-    for (let i = 0; i < this.nodes.length; i++) {
-      if (degA[i] >= valencesA[i]) continue;
-      for (let j = i + 1; j < this.nodes.length; j++) {
-        if (degA[j] >= valencesA[j]) continue;
-        if (this._hasBond(i, j)) continue;
-        const E = edgeEnergy(i, j, this.nodes, degA);
-        if (willTransition(E, T, `${hashA}_frm_${i}_${j}`)) {
-          transitions.push({ type: "form", mol: "A", i, j, E });
-        }
-      }
-    }
-
-    return transitions;
+    return this.interactionWith(other, {
+      temperature: T,
+      availableEnergy: clamp01((T * PHYS.kB) / 2),
+    }).transitions.filter((transition) => transition.type !== "noop");
   }
 
   _applyTransitions(transitions, other) {
@@ -1417,11 +1947,16 @@ export class Chemical {
   }
 
   _handleFormations(formations, other) {
+    // Preserve chemistry-first interaction ranking before selecting formation groups.
+    formations.sort((a, b) => (
+      q8(a.activation || 0) - q8(b.activation || 0) ||
+      q8Signed(a.deltaE || 0) - q8Signed(b.deltaE || 0) ||
+      q8(b.compatibility || 0) - q8(a.compatibility || 0) ||
+      String(a.tieKey || "").localeCompare(String(b.tieKey || ""))
+    ));
+
     const selfForms = formations.filter((f) => f.type === "form");
     const crossForms = formations.filter((f) => f.type === "cross");
-
-    // CRITICAL: Sort by energy (most negative first) to favor best bonds
-    formations.sort((a, b) => a.E - b.E);
 
     // Handle self-formations
     if (selfForms.length > 0 && crossForms.length === 0) {

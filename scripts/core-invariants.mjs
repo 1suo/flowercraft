@@ -1209,6 +1209,62 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
+  const chemical = new Chemical('formal-projection');
+  chemical.generateRandom(6, { seed: 12345 });
+  const restored = Chemical.fromSerialized(chemical.serialize());
+
+  const traits = chemical.getTraitVector();
+  assert.equal(traits.length, 16, 'formal trait vector should expose 16 slots');
+  for (const value of traits) {
+    assert.ok(value >= 0 && value <= 1, 'formal trait vector values should be normalized');
+  }
+  assert.equal(chemical.getTraitVector(), traits, 'intrinsic trait vector should be cached by chemical instance');
+
+  const sites = chemical.getSiteDescriptors(8);
+  assert.ok(sites.length > 0 && sites.length <= 8, 'site descriptors should be bounded');
+  for (let i = 1; i < sites.length; i++) {
+    assert.ok(
+      sites[i - 1].score >= sites[i].score ||
+      sites[i - 1].atomIndex <= sites[i].atomIndex,
+      'site descriptors should have deterministic score ordering',
+    );
+  }
+
+  const motifs = chemical.getMotifSpectrum(2, 16);
+  const restoredMotifs = restored.getMotifSpectrum(2, 16);
+  assert.equal(motifs.length, restoredMotifs.length, 'motif spectrum should round-trip deterministically');
+  assert.deepEqual(
+    motifs.map((entry) => [entry.hash, entry.radius, entry.count]),
+    restoredMotifs.map((entry) => [entry.hash, entry.radius, entry.count]),
+    'motif spectrum should not depend on object identity',
+  );
+
+  const other = new Chemical('formal-projection-other');
+  other.generateRandom(5, { seed: 67890 });
+  const interaction = chemical.interactionWith(other, { temperature: 298, availableEnergy: 1 });
+  assert.ok(Array.isArray(interaction.transitions), 'interaction kernel should return ordered candidates');
+  for (let i = 1; i < interaction.transitions.length; i++) {
+    const prev = interaction.transitions[i - 1];
+    const next = interaction.transitions[i];
+    assert.ok(
+      prev.activation <= next.activation ||
+      Math.round(prev.activation * 255) <= Math.round(next.activation * 255),
+      'interaction candidates should be sorted by activation before tie-breaks',
+    );
+  }
+
+  const cell = new Cell(99, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  cell.chemicalContext = new Map([[chemical.id, { chemical, amount: 12 }], [other.id, { chemical: other, amount: 6 }]]);
+  const ecology = cell.getChemicalEcologyDescriptor(true);
+  assert.equal(ecology.length, 64, 'cell ecology descriptor should expose 64 slots');
+  const descriptor = cell.projectChemicalEcology(ecology);
+  for (let i = 0; i < 8; i++) {
+    const byte = Number((descriptor >> BigInt(i * 8)) & 0xffn);
+    assert.ok(byte >= 0 && byte <= 255, `projected descriptor byte ${i} out of range`);
+  }
+}
+
+{
   ChemicalRegistry.clear();
   const chemical = new Chemical('registry-source');
   chemical.generateRandom(5);

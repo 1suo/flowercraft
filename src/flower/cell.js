@@ -6,6 +6,7 @@ const MAX_CHEMICALS_BASE = 8; // Visual saturation reference.
 const CHEMICAL_CAPACITY = 16;
 const TRANSFER_CHEMICAL_LIMIT = 4;
 const CONTEXT_BYTE_COUNT = 16;
+const ECOLOGY_DETAIL_LIMIT = 4;
 
 function clampByte(value) {
   if (!Number.isFinite(value)) return 0;
@@ -36,6 +37,33 @@ function colorChannel(value) {
 
 function descriptorByte(descriptor, index) {
   return Number((descriptor >> BigInt(index * 8)) & 0xFFn);
+}
+
+function saturate(value, k = 1) {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return clamp01(value / (value + Math.max(0.000001, k)));
+}
+
+function traitVectorFromDescriptor(descriptor) {
+  const bytes = Array.from({ length: 8 }, (_, index) => descriptorByte(descriptor, index) / 255);
+  return new Float32Array([
+    bytes[7],
+    bytes[0],
+    bytes[1],
+    bytes[3],
+    bytes[4],
+    bytes[2],
+    bytes[5],
+    bytes[6],
+    bytes[2],
+    1 - bytes[6],
+    0,
+    0,
+    bytes[4],
+    1 - bytes[4],
+    bytes[2],
+    bytes[6],
+  ]);
 }
 
 export class Cell {
@@ -100,72 +128,145 @@ export class Cell {
   }
 
   updateDescriptor() {
-    let totalAmount = 0;
-    // Nomenclature Mappings:
-    // wStiffness (Byte 1, inverted for Fluidity)
-    // wReactivity (Byte 5)
-    // wStability (Byte 7, Anti-Reactivity)
-    let wStiffness = 0, wFluidity = 0, wEnergy = 0, wTransfer = 0;
-    let wReactivity = 0, wStability = 0;
+    const ecology = this.getChemicalEcologyDescriptor();
+    this.descriptor = this.projectChemicalEcology(ecology);
+  }
 
-    // Strict cleanup and weighted sum
+  getChemicalEcologyDescriptor(force = false) {
+    const signature = Array.from(this.chemicalContext.entries())
+      .sort(([a], [b]) => String(a).localeCompare(String(b)))
+      .map(([id, item]) => `${id}:${item.chemical?.id || ""}:${Math.round((item.amount || 0) * 1000000)}`)
+      .join("|");
+    if (!force && this._ecologyCache?.signature === signature) return this._ecologyCache.values;
+
+    const ecology = new Float32Array(64);
+    const entries = [];
+    let totalAmount = 0;
     for (const [id, item] of this.chemicalContext.entries()) {
       if (item.amount < 0.01) {
         this.chemicalContext.delete(id);
         continue;
       }
-      
-      const d = item.chemical.getDescriptor();
-      const w = item.amount;
-      totalAmount += w;
-      
-      wStiffness    += (Number((d >> 8n)  & 0xFFn)) * w;
-      wFluidity     += (Number((d >> 16n) & 0xFFn)) * w; // This is 1-Stiffness from Chemical
-      wEnergy       += (Number((d >> 24n) & 0xFFn)) * w;
-      wTransfer     += (Number((d >> 32n) & 0xFFn)) * w;
-      wReactivity   += (Number((d >> 40n) & 0xFFn)) * w;
-      wStability    += (Number((d >> 56n) & 0xFFn)) * w; // This is 1-Reactivity from Chemical
+      const amount = Number(item.amount) || 0;
+      if (amount <= 0) continue;
+      const chemical = item.chemical;
+      const traits = chemical?.getTraitVector
+        ? chemical.getTraitVector()
+        : traitVectorFromDescriptor(chemical?.getDescriptor?.() || 0n);
+      entries.push({ id, chemical, amount, traits });
+      totalAmount += amount;
     }
 
     this.metrics.mass = totalAmount;
-
-    // Byte 7: Mass (Clamped to 255 for descriptor, physics uses raw mass)
-    let d = BigInt(Math.floor(Math.min(255, totalAmount))) << 56n;
-
-    if (totalAmount > 0) {
-      // 1. Structural Peak (Stiffness): 
-      // Bias towards the stiffest components (e.g. 1 unit of bone makes a soup much stiffer than just its average).
-      const stiffnessPeak = Math.pow(wStiffness / totalAmount, 1.2); 
-      
-      const avgFluidity   = wFluidity / totalAmount; 
-      const avgReactivity = wReactivity / totalAmount; 
-      
-      // 2. Energy Pool: concentration first, with mass as a saturating reserve.
-      const avgEnergy = wEnergy / totalAmount;
-      const reserve = 1 - Math.exp(-totalAmount / 500);
-      const energyPool = avgEnergy * reserve;
-      
-      const avgTransfer  = wTransfer / totalAmount;
-      const avgStability = wStability / totalAmount; 
-
-      // Emergent permeability: fluid membranes are more permeable, stable ones less so.
-      const permeabilityRaw = (avgFluidity / 255) * (1.5 - avgStability / 255);
-      const permeability = Math.max(0, Math.min(1, permeabilityRaw)) * 255;
-
-      d |= BigInt(clampByte(stiffnessPeak));      // Byte 0: Cell Stiffness
-      d |= BigInt(clampByte(avgFluidity)) << 8n;  // Byte 1: Cell Fluidity
-      d |= BigInt(clampByte(avgReactivity)) << 16n; // Byte 2: Cell Reactivity
-      d |= BigInt(clampByte(energyPool)) << 24n;  // Byte 3: Cell Energy
-      d |= BigInt(clampByte(avgTransfer)) << 32n; // Byte 4: Transfer
-      d |= BigInt(clampByte(permeability)) << 40n; // Byte 5: Cell Permeability
-      d |= BigInt(clampByte(avgStability)) << 48n; // Byte 6: Cell Stability
-    } else {
-      // Default state for empty "ghost" cells:
-      // High permeability (ready to absorb), low stability, zero stiffness.
-      d |= 255n << 40n; // Byte 5: Permeability = 255
+    if (totalAmount <= 0) {
+      this._ecologyCache = { signature, values: ecology };
+      return ecology;
     }
 
-    this.descriptor = d;
+    for (const entry of entries) {
+      const weight = entry.amount / totalAmount;
+      for (let i = 0; i < 16; i++) ecology[i] += (entry.traits[i] || 0) * weight;
+    }
+    for (const entry of entries) {
+      const weight = entry.amount / totalAmount;
+      for (let i = 0; i < 16; i++) {
+        const delta = (entry.traits[i] || 0) - ecology[i];
+        ecology[16 + i] += delta * delta * weight;
+      }
+    }
+
+    const motifBins = new Map();
+    let motifOverflowWeight = 0;
+    let motifOverflowCount = 0;
+    let siteWeighted = new Float32Array(8);
+    let siteWeight = 0;
+    const reactiveEntries = entries
+      .slice()
+      .sort((a, b) => (b.traits[5] || 0) - (a.traits[5] || 0));
+    const reactiveTopCount = Math.max(1, Math.ceil(reactiveEntries.length * 0.25));
+    ecology[40] = reactiveEntries
+      .slice(0, reactiveTopCount)
+      .reduce((sum, entry) => sum + (entry.traits[5] || 0) * (entry.amount / totalAmount), 0);
+
+    const detailedEntries = entries
+      .slice()
+      .sort((a, b) => b.amount - a.amount || String(a.id).localeCompare(String(b.id)))
+      .slice(0, ECOLOGY_DETAIL_LIMIT);
+
+    for (const entry of detailedEntries) {
+      const amount = entry.amount;
+      const traits = entry.traits;
+      ecology[41] += amount * (traits[3] || 0) * (traits[8] || 0);
+      ecology[42] += amount * (traits[2] || 0) * (traits[4] || 0) * (traits[6] || 0);
+      const motifs = entry.chemical?.getMotifSpectrum?.(2, 16) || [];
+      for (const motif of motifs) {
+        const current = motifBins.get(motif.hash) || { hashUnit: motif.hashUnit || 0, weight: 0 };
+        current.weight += amount * (motif.weight || 0);
+        motifBins.set(motif.hash, current);
+      }
+      const diag = entry.chemical?._cache?.motifDiagnostics;
+      motifOverflowWeight += amount * (diag?.overflowWeight || 0);
+      motifOverflowCount += amount * (diag?.overflowCount || 0);
+
+      const sites = entry.chemical?.getSiteDescriptors?.(8) || [];
+      for (const site of sites) {
+        const values = site.values || [];
+        const w = amount * (site.score || 1);
+        siteWeighted[0] += (values[1] || 0) * w;
+        siteWeighted[1] += (values[2] || 0) * w;
+        siteWeighted[2] += clamp01(((values[3] || 0) + 1) / 2) * w;
+        siteWeighted[3] += (values[4] || 0) * w;
+        siteWeighted[4] += (values[5] || 0) * w;
+        siteWeighted[5] += (values[6] || 0) * w;
+        siteWeighted[6] += clamp01(((values[7] || 0) + 1) / 2) * w;
+        siteWeighted[7] += 1 * w;
+        siteWeight += w;
+      }
+    }
+
+    const motifs = [...motifBins.values()].sort((a, b) => b.weight - a.weight || a.hashUnit - b.hashUnit).slice(0, 4);
+    for (let i = 0; i < 4; i++) {
+      ecology[32 + i * 2] = motifs[i]?.hashUnit || 0;
+      ecology[33 + i * 2] = saturate(motifs[i]?.weight || 0, 16);
+    }
+
+    ecology[41] = saturate(ecology[41], 16);
+    ecology[42] = saturate(ecology[42], 16);
+    ecology[43] = ecology[7];
+    ecology[44] = ecology[23];
+    ecology[45] = saturate(totalAmount, 32);
+    ecology[46] = saturate(entries.reduce((sum, entry) => sum + entry.amount * (entry.traits[0] || 0), 0), 32);
+    ecology[47] = clamp01(ecology[45] * (0.5 + 0.5 * ecology[46]) * (0.5 + 0.5 * ecology[1]));
+    if (siteWeight > 0) {
+      for (let i = 0; i < 8; i++) ecology[48 + i] = clamp01(siteWeighted[i] / siteWeight);
+    }
+    ecology[56] = saturate(entries.length, 16);
+    ecology[57] = saturate(motifOverflowWeight, 16);
+    ecology[58] = saturate(motifOverflowCount, 16);
+    ecology[59] = clamp01(0.35 * ecology[5] + 0.25 * ecology[40] + 0.2 * ecology[48] + 0.2 * ecology[52]);
+    ecology[60] = clamp01(0.35 * ecology[6] + 0.25 * ecology[2] + 0.2 * ecology[42] + 0.2 * (1 - ecology[47]));
+    ecology[61] = clamp01(0.35 * ecology[15] + 0.25 * ecology[4] + 0.2 * ecology[11] + 0.2 * ecology[33]);
+    ecology[62] = clamp01(0.25 * ecology[41] + 0.2 * ecology[43] + 0.2 * ecology[14] + 0.2 * ecology[10] + 0.15 * ecology[47]);
+    ecology[63] = clamp01(0.3 * ecology[5] + 0.25 * ecology[9] + 0.2 * ecology[10] + 0.15 * ecology[40] + 0.1 * ecology[57]);
+
+    this._ecologyCache = { signature, values: ecology };
+    return ecology;
+  }
+
+  projectChemicalEcology(ecology) {
+    if (!ecology || ecology.length < 64) return 255n << 40n;
+    const bytes = [
+      clampByte((0.55 * ecology[1] + 0.2 * ecology[43] + 0.15 * ecology[47] + 0.1 * ecology[33]) * 255),
+      clampByte((0.45 * ecology[2] + 0.25 * (1 - ecology[1]) + 0.2 * ecology[42] + 0.1 * (1 - ecology[47])) * 255),
+      clampByte((0.45 * ecology[5] + 0.25 * ecology[40] + 0.2 * ecology[41] + 0.1 * ecology[48]) * 255),
+      clampByte((0.45 * ecology[3] + 0.35 * ecology[41] + 0.2 * ecology[8]) * 255),
+      clampByte((0.35 * ecology[4] + 0.25 * ecology[42] + 0.2 * ecology[12] + 0.2 * ecology[60]) * 255),
+      clampByte((0.45 * ecology[6] + 0.25 * ecology[2] + 0.2 * ecology[42] + 0.1 * (1 - ecology[46])) * 255),
+      clampByte((0.35 * ecology[15] + 0.25 * ecology[43] + 0.2 * ecology[11] + 0.2 * ecology[61]) * 255),
+      clampByte((0.5 * ecology[46] + 0.25 * ecology[0] + 0.25 * ecology[45]) * 255),
+    ];
+    if (this.metrics.mass > 0) bytes[7] = Math.min(255, Math.max(bytes[7], Math.floor(this.metrics.mass)));
+    return bytes.reduce((descriptor, byte, index) => descriptor | (BigInt(byte) << BigInt(index * 8)), 0n);
   }
 
   getDescriptorByte(index) {
