@@ -845,11 +845,12 @@
    - Strain is graph/field strain by default:
      valence overuse, under-saturation pressure, electronegativity mismatch, local branch crowding, cycle tension, and radius/steric pressure. Future spatial strain may be added as another term, not a replacement.
 
-   Formal equations/language to specify before implementation:
+   Formal algebra/equations to define and implement:
    - Energy functional:
-     `E(M, context) = atom_terms + bond_terms + strain_terms + field_terms + motif_terms + context_terms`.
+     `E(M, env) = atom_terms + bond_terms + strain_terms + field_terms + motif_terms + env_terms`.
+     `env` is restricted to scalar environmental fields such as available energy, temperature-like agitation, pH/field analogs, pressure, and cell ecology summaries. It is not a molecule-to-environment special interaction API.
    - Reaction energy:
-     `deltaE = E(M_after, context) - E(M_before, context)`, where negative `deltaE` is favorable and positive `deltaE` requires available context energy.
+     `deltaE = E(M_after, env) - E(M_before, env)`, where negative `deltaE` is favorable and positive `deltaE` requires available context energy.
    - Site compatibility:
      `C(i,j) = valence_fit + polarity_affinity + charge_affinity + motif/catalytic_context - steric_penalty - strain_penalty`.
    - Activation:
@@ -859,15 +860,31 @@
      `Phi(M) = histogram(canonical_hash(neighborhood(v, r), atom/bond/site fields), r=1..3)`.
    - Projection language:
      `TraitVector = f(M, Phi, E)`, `SiteDescriptors = g(M, Phi, E)`, `MotifSpectrum = h(M)`, `CellEcology = aggregate(molecules, amounts)`, `Descriptor8 = projectChemicalEcology(CellEcology)`.
+   - The first implementation must commit exact normalized domains for every public projection:
+     intrinsic molecule fields and traits in stable `[0, 1]` ranges unless signed output is explicitly needed; signed terms in `[-1, 1]`; energy/amount totals carried as bounded normalized values plus an optional raw diagnostic value.
+   - Define graph rewrite transition operators for bond formation, bond break, fragment exchange, synthesis, fragmentation, and no-op. Each operator must specify LHS binding, RHS graph construction, conservation/valence constraints, `deltaE`, activation barrier, deterministic ordering, and rollback/invalidity behavior.
+   - Define canonical motif hashing rules: radius expansion order, atom/bond/site field quantization, edge direction handling, neighborhood canonicalization, hash input bytes, collision/tie handling, and stable truncation.
+   - Define exact `CellEcology` vector layout and exact `Descriptor8` projection weights/clamps before replacing the existing descriptor aggregation.
 
    Required APIs:
-   - Add cached deterministic `chemical.getTraitVector(context?)` with stable 16-float layout:
+   - Add cached deterministic intrinsic `chemical.getTraitVector()` with stable 16-float layout:
      size/mass, rigidity, mobility, energy density, field strength, reactivity, permeability, persistence, free-valence reserve, bond-strain reserve, motif entropy, dominant motif strength, exposed polar site count, hydrophobic/nonpolar tendency, catalytic compatibility potential, optical/material density.
+   - Trait derivation must be explicit, normalized, and testable:
+     reactivity = free valence + bond strain + charged/exposed unstable sites;
+     rigidity = cycle rank + branching + path constraints + mass + bond order;
+     mobility = inverse size + inverse rigidity + polarity shell + compactness;
+     field strength = dipole/electronegativity distribution + exposed polar sites;
+     energy density = total bond energy + strain energy + unstable free sites;
+     permeability = size + mobility + polarity + rigidity + exposed-site shell;
+     persistence = low reactivity + high bond stability + low strain.
+     Final formulas may tune weights, but each term and clamp/normalization must be specified.
+   - Context must not be part of the intrinsic trait cache key. Context affects `interactionWith(other, context)`, reaction candidate ranking, and explicit contextual projection/ranking helpers only.
    - Add cached deterministic `chemical.getSiteDescriptors(limit = 8, context?)`.
      Each site descriptor is `[atom_index, free_valence, local_EN, local_charge, steric_accessibility, bond_strain, motif_context, polarity_context]`.
    - Add cached deterministic `chemical.getMotifSpectrum(radius = 2, limit = 16)`.
    - Add `chemical.interactionWith(other, context)` as the only molecule-to-molecule interaction kernel. It returns ordered candidate transitions with best site pair(s), compatibility, `deltaE`, barrier, transition kind, and deterministic tie keys.
    - Add `cell.getChemicalEcologyDescriptor()` and `cell.projectChemicalEcology(ecology)`.
+     `CellEcology` must include weighted mean and variance of molecule trait vectors, dominant motif clusters, reactive tail summary, available energetic site pool, mobile polar site pool, persistence/stability distribution, concentration/mass totals, and saturation pressure.
    - Do not add direct molecule-to-cell, molecule-to-environment, molecule-to-renderer, molecule-to-growth, or molecule-to-reproduction APIs. Those systems consume projected descriptors/ecology summaries.
 
    Determinism and bounds:
@@ -889,6 +906,7 @@
 
    Acceptance criteria:
    - Chemistry can express diverse behavior through graph structure, fields, motifs, and reaction algebra, not named molecule special cases.
+   - The task output includes exact equations, normalized domains, transition operators, conservation constraints, canonical motif hashing, `CellEcology` layout, and `Descriptor8` projection contract.
    - The same genotype/context replays deterministically.
    - Existing molecule serialization remains readable.
    - Trait vectors do not collapse across random molecules.
@@ -899,6 +917,12 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-09] Tightened chemical algebra TODO with concrete math contracts
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Restored concrete trait derivation and cell ecology requirements, split intrinsic trait caching from contextual reaction ranking, narrowed environmental context semantics, and made exact equations/domains/operators/motif hashing/ecology layout/descriptor projection part of the task acceptance criteria.
+    Status: WAITING
+
     [2026-07-09] Rewrote chemical model note as formal TODO task
     Files changed: src/flower/TODO.org
     Docs updated: src/flower/TODO.org
