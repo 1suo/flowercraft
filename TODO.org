@@ -1,13 +1,20 @@
 * FlowerCraft Project TODO
 
-** Project Wiki [WAITING]
-   Added a geek-user wiki that documents Flowercraft concepts, mechanics, workflows, and glossary terms as both an in-app tab and a separately buildable static page.
+** Field Guide [WAITING]
+   Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 
 *** Agent Notes
-     [2026-07-08] Implemented project wiki tab and standalone wiki entry
-     Files changed: package.json, tailwind.config.js, vite.wiki.config.js, wiki.html, src/App.vue, src/components/layout/BottomNavigation.vue, src/wiki/content.js, src/wiki/WikiView.vue, src/wiki/WikiTab.vue, src/wiki/WikiApp.vue, src/wiki/wiki-main.js
-     Docs updated: NEOLIT.md (SYSTEM level), src/components/NEOLIT.md (COMPONENT level), src/wiki/NEOLIT.md (COMPONENT level), TODO.org
-     Notes: Shared one structured static wiki content source across the app tab and standalone entry. The standalone entry mounts without TonConnect, Telegram SDK setup, Pinia stores, backend calls, or simulation workers. Added npm run build:wiki for dist-wiki output.
+     [2026-07-08] Implemented initial guide tab and standalone guide entry
+     Files changed: package.json, tailwind.config.js, vite.guide.config.js, guide.html, src/App.vue, src/components/layout/BottomNavigation.vue, src/guide/content.js, src/guide/GuideView.vue, src/guide/GuideTab.vue, src/guide/GuideApp.vue, src/guide/guide-main.js
+     Docs updated: NEOLIT.md (SYSTEM level), src/components/NEOLIT.md (COMPONENT level), src/guide/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Shared one structured static guide content source across the app tab and standalone entry. The standalone entry mounts without TonConnect, Telegram SDK setup, Pinia stores, backend calls, or simulation workers. Added npm run build:guide for dist-guide output.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-09] Reworked guide into mobile-first Field Guide
+     Files changed: package.json, tailwind.config.js, vite.guide.config.js, guide.html, src/App.vue, src/components/layout/BottomNavigation.vue, src/guide/content.js, src/guide/GuideView.vue, src/guide/GuideTab.vue, src/guide/GuideApp.vue, src/guide/guide-main.js
+     Docs updated: NEOLIT.md (SYSTEM level), src/components/NEOLIT.md (COMPONENT level), src/guide/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Renamed the public feature to Field Guide, replaced the desktop index/article layout with a phone-first stacked guide, and rewrote content around user-facing chemical model, ontogenesis, evolution, reproduction, controls, and interpretation.
      Status: WAITING
 
 ** Evolution Selection Criteria [WAITING]

@@ -23,7 +23,7 @@ Single deployable web application.
 - **Simulation Engine** (`src/flower/`) ...
 - **State Management** (`src/store/`) ...
 - **UI Components** (`src/components/`) ...
-- **Project Wiki** (`src/wiki/`): Shared static wiki content rendered as an in-app tab and as a standalone static entry.
+- **Field Guide** (`src/guide/`): Shared static guide content rendered as an in-app tab and as a standalone static entry.
 - **Generated Data** (`src/data/`) ...
 
 ### 2. Backend Services (`api/`)
@@ -76,10 +76,10 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 3. `npm run profile:chemistry` profiles organic and synthetic grow scenarios for CPU hot paths.
 4. `npm run audit:projections` emits a seeded JSON report for chemistry-to-descriptor/color, genotype/VM execution, VM-to-hypergraph rewrites, tissue signatures, and renderer edge-cap projection.
 
-### 4. Wiki Publishing
-1. Wiki source content lives in `src/wiki/content.js`.
-2. The main app renders the same content through the `wiki` bottom-navigation tab.
-3. `npm run build:wiki` uses `vite.wiki.config.js` and `wiki.html` to build a standalone static wiki into `dist-wiki` without Telegram/TonConnect startup or simulation workers.
+### 4. Field Guide Publishing
+1. Guide source content lives in `src/guide/content.js`.
+2. The main app renders the same content through the `guide` bottom-navigation tab.
+3. `npm run build:guide` uses `vite.guide.config.js` and `guide.html` to build a standalone static guide into `dist-guide` without Telegram/TonConnect startup or simulation workers.
 
 ### 5. Blockchain Persistence
 1. User selects a successful Genotype.
