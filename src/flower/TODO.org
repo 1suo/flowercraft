@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-09] Bounded GPU XPBD live collision rebuild cost
+    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Follow-up after the full live collision pass made runtime extremely slow. Removed same-topology/readback collision-topology rebuilds, cached graph-distance locality per topology, and lowered live collision candidate budgets with a 900-node cap. The live solver still keeps volume, topology-filtered vertex-triangle repair, and edge-edge repair for bounded meshes while readback repair remains the fallback for larger/uncached contacts. Verified `npm run test:core` and `npm run test:xpbd-gpu-browser`.
+    Status: WAITING
+
     [2026-07-09] Implemented full GPU XPBD live volume and collision pass
     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
