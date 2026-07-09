@@ -827,6 +827,122 @@
     - Probably, regular genotype execution can be triggered by certain chemical parameters
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
+    [2026-07-09 Ср] Updated chemical model specification
+    Goal: make chemistry a real graph-field system that can drive growth, transport, reproduction, mutation, rendering, and VM context through shared structural signals. Do not replace it with named molecule classes, magic labels, or one-off thresholds. The existing 8-byte descriptor remains only a hot projection for fast UI/VM/physics paths; it must not be treated as the full chemical truth.
+
+    Core representation:
+    - Molecule remains a typed graph `M = (V, E, tau, beta)`.
+    - `tau(v)` starts from current atom byte fields and derives atom-local fields:
+      - valence capacity and current valence use
+      - free valence / saturation
+      - electronegativity and local polarity contribution
+      - charge proxy from local bond/electronegativity imbalance
+      - mass/radius/steric exposure
+      - local branch pressure and graph curvature pressure
+    - `beta(e)` derives bond-local fields:
+      - bond order / bond multiplicity
+      - bond stability
+      - bond strain from local geometry/topology mismatch
+      - polarity gradient across the bond
+      - contribution to rigidity and stored energy
+    - These fields must be deterministic and computed from graph structure, not random generation state.
+
+    Molecule-level internal trait vector:
+    - Add `chemical.getTraitVector()` as a richer internal projection, likely 16 floats.
+    - Suggested axes:
+      - size / molecular mass
+      - rigidity / constraint density
+      - mobility / diffusibility
+      - energy density
+      - field strength / polarity shell
+      - reactivity
+      - permeability / membrane-crossing tendency
+      - persistence / stability
+      - free-valence reserve
+      - bond-strain reserve
+      - motif entropy
+      - dominant motif strength
+      - exposed polar site count
+      - hydrophobic/nonpolar tendency
+      - catalytic compatibility potential
+      - optical/material density
+    - Compute traits from graph energy/site/motif terms:
+      - reactivity = free valence + bond strain + charged/exposed unstable sites
+      - rigidity = cycle rank + branching + path constraints + mass + bond order
+      - mobility = inverse size + inverse rigidity + polarity shell + compactness
+      - field = dipole/electronegativity distribution + exposed polar sites
+      - energy = total bond energy + strain energy + unstable free sites
+      - permeability = size + mobility + polarity + rigidity + exposed-site shell
+      - persistence = low reactivity + high bond stability + low strain
+
+    Site descriptor layer:
+    - Add `chemical.getSiteDescriptors(limit = 8)`.
+    - Each site is a bounded reactive interface:
+      `[atom_index, free_valence, local_EN, local_charge, steric_accessibility, bond_strain, motif_context, polarity_context]`.
+    - Interactions must be site-to-site first, not whole-molecule-to-whole-molecule first.
+    - Compatibility kernel:
+      `C(i,j) = valence_fit + polarity_affinity + charge_affinity + motif/catalytic_context - steric_penalty - strain_penalty`.
+    - Reaction trigger:
+      deterministic `deltaE(i,j,context) + barrier(i,j,T,cell_context)` crossing threshold.
+    - This should support bond formation, breaking, fragment exchange, catalytic effects, and synthesis without creating separate fake action rules for each biological use.
+
+    Motif spectrum:
+    - Add `chemical.getMotifSpectrum(radius = 2, limit = 16)`.
+    - `Phi(M) = histogram(canonical_hash(neighborhood(v, r), atom/bond/site fields), r=1..3)`.
+    - Motifs are structural signatures, not named functional groups.
+    - Use motifs for:
+      - catalytic similarity
+      - carrier affinity
+      - membrane/transport affinity
+      - pigment/color richness
+      - reproductive chemistry
+      - mutation coupling
+      - descriptor role separation
+
+    Shared interaction kernels:
+    - Add `chemical.interactionWith(other, mode, context)` as a deterministic shared kernel over trait vectors, site descriptors, and motif spectra.
+    - Required modes:
+      - `reaction`: likelihood/energy/barrier/site pair for chemical reaction
+      - `transport`: whether molecule moves through cell membrane/context
+      - `transfer`: whether molecule transfers to a neighbor
+      - `field`: contribution to cell descriptor/signaling field
+      - `material`: contribution to mass/stiffness/opacity/physics weight
+      - `reproductive`: contribution to pollen/seed/mutation chemistry
+    - Same chemical structure should answer different biological questions through the same descriptors/kernels, not through separate handcrafted molecule categories.
+
+    Cell-level chemical ecology:
+    - Add `cell.getChemicalEcologyDescriptor()`.
+    - Cell descriptor should aggregate ecology, not just amount-weighted means.
+    - Aggregate:
+      - weighted mean of molecule trait vectors
+      - weighted variance of trait vectors
+      - dominant structural modes / top motif clusters
+      - reactive tail summary, not only average reactivity
+      - available energetic site pool
+      - mobile polar site pool
+      - persistence/stability distribution
+      - concentration/mass totals and saturation pressure
+    - Existing 8-byte cell descriptor becomes `projectChemicalEcology(ecology)` and remains fast/stable for VM, renderer, growth gates, and physics mass.
+
+    Coupling requirements:
+    - VM context should be able to read both hot descriptor bytes and richer bounded chemistry/ecology signals.
+    - Growth/rewrite semantics may be biased by descriptor/ecology projections, but graph rewrite legality remains topology validation.
+    - Reproductive mutation must be coupled to chemistry through site/motif/ecology signals, not a shallow hash of chemicals.
+    - Seed production should use descriptor/phase/ecology projections, not ad hoc `canProduceSeed()` thresholds.
+    - Rendering color/opacity should derive from the same chemical traits used by biology.
+
+    Implementation target:
+    - Keep existing molecule graph serialization compatible.
+    - Add cached deterministic trait/site/motif methods on `Chemical`.
+    - Replace ad hoc whole-molecule reaction/transport decisions with `interactionWith()`.
+    - Replace cell descriptor aggregation with ecology projection while preserving the 8-byte output shape.
+    - Add projection/audit tests showing:
+      - non-collapsed trait vectors across random molecules
+      - site descriptors respond to bond changes
+      - motif spectra distinguish structural neighborhoods
+      - reactions/transfers/reproduction read the shared kernels
+      - deterministic replay remains identical for same genotype/context
+
 *** Agent Notes
     [2026-07-09] Indexed local R4 growth hot path
     Files changed: src/flower/hypergraph.js, scripts/core-invariants.mjs
