@@ -851,11 +851,12 @@
      `clampSigned(x) = min(1, max(-1, finite(x) ? x : 0))`.
      `sat(x,k) = clamp01(x / (x + k))` for `x >= 0`.
      `q8(x) = round(clamp01(x) * 255)`.
+     `q8Signed(x) = round((clampSigned(x) + 1) * 127.5)`.
      `mean(S) = sum(S) / max(1, |S|)`.
      All public normalized outputs are `[0,1]`; explicitly signed outputs are `[-1,1]`.
      `EN_MAX`, `R_MIN`, and `R_MAX` are derived from the active atom bit scheme, not hardcoded per molecule.
    - Atom field algebra for node `v`:
-     `V(v)=extractValence(type)`, `EN(v)=extractEN(type)`, `R(v)=extractRadius(type)`, `Mass(v)=clamp01(extractMass(type)/1.2)`.
+     `Vraw(v)=extractValence(type)`, `V(v)=max(1,Vraw(v))`, `EN(v)=extractEN(type)`, `R(v)=extractRadius(type)`, `Mass(v)=clamp01(extractMass(type)/1.2)`.
      `O(e)=1 + (edge_type || 0)` clamped to `1..3`; legacy missing edge type means `O=1`.
      `U(v)=sum_{e incident v} O(e)`.
      `freeRaw(v)=V(v)-U(v)`.
@@ -870,7 +871,7 @@
    - Bond field algebra for edge `e=(a,b)`:
      `orderN(e)=O(e)/3`.
      `enDiff(e)=abs(EN(a)-EN(b))/EN_MAX`.
-     `ionicFit(e)=clamp01(abs(enDiff(e)-0.75)/0.75)`.
+     `ionicFit(e)=clamp01(1 - abs(enDiff(e)-0.75)/0.75)`.
      `covalentFit(e)=1-enDiff(e)`.
      `polarity(e)=clampSigned((EN(b)-EN(a))/EN_MAX)`.
      `valenceStress(e)=clamp01((over(a)+over(b)+(1-free(a))*(1-free(b))*0.25)/1.25)`.
@@ -887,9 +888,14 @@
      `E_intrinsic(M)=clamp01(0.30*E_atom + 0.30*E_bond + 0.20*E_field + 0.20*E_motif)`.
      `env` is only scalar context: available energy, temperature-like agitation, field/pH analogs, pressure, and cell ecology summaries. It is not a molecule-to-environment special interaction API.
      `E(M,env)=clamp01(E_intrinsic(M)+0.10*env.pressure*mean_v(steric(v))-0.10*env.fieldAlignment*mean_v(abs(charge(v))))`.
+   - Shared node-local site terms:
+     `accessibility(v)=clamp01(0.45*free(v)+0.25*(1-steric(v))+0.20*(1-branch(v))+0.10*(1-cycle(v)))`.
+     `localBondStrain(v)=mean_{e incident v} bondStrain(e)`.
+     `motifContext(v)=clamp01(0.60*cycle(v)+0.40*dominant_motif_membership(v))`.
+     `polarityContext(v)=clampSigned(0.70*charge(v)+0.30*(enN(v)-mean_u(enN(u))))`.
    - Derived molecule terms:
-     `cycle_rank_norm = sat(max(0, |E|-|V|+components), 4)`.
-     `compactness_norm = clamp01(|E| / max(1, |V|*(|V|-1)/2))`.
+     `cycle_rank_norm = sat(max(0, |Edges|-|Nodes|+components), 4)`.
+     `compactness_norm = clamp01(|Edges| / max(1, |Nodes|*(|Nodes|-1)/2))`.
      `motif_entropy = normalized Shannon entropy of motif weights over the truncated spectrum plus overflow`.
      `dominant_motif_strength = max motif weight / max(1, total motif weight)`.
      `mean_cycle_strain = mean_e(bondStrain(e) for edges in cyclic motifs)`.
@@ -915,28 +921,25 @@
      `T15 opticalMaterialDensity = clamp01(0.45*T0+0.25*T1+0.20*T4+0.10*T11)`.
    - Site descriptor `S(v)[8] = chemical.getSiteDescriptors(limit=8)`:
      `[atom_index, free(v), enN(v), charge(v), accessibility(v), localBondStrain(v), motifContext(v), polarityContext(v)]`.
-     `accessibility(v)=clamp01(0.45*free(v)+0.25*(1-steric(v))+0.20*(1-branch(v))+0.10*(1-cycle(v)))`.
-     `localBondStrain(v)=mean_{e incident v} bondStrain(e)`.
-     `motifContext(v)=clamp01(0.60*cycle(v)+0.40*dominant_motif_membership(v))`.
-     `polarityContext(v)=clampSigned(0.70*charge(v)+0.30*(enN(v)-mean_u(enN(u))))`.
      Site score for sorting is `0.40*free + 0.25*accessibility + 0.20*localBondStrain + 0.15*abs(polarityContext)`, then descending free, descending local strain, ascending atom index.
    - Canonical motif spectrum `Phi(M)=chemical.getMotifSpectrum(radius=2, limit=16)`:
      For each root atom and each radius `r in 1..3`, collect BFS neighborhood nodes with distance `<=r`.
-     Relabel nodes by sorted tuple `[distance_from_root, atom_type, q8(free), q8(abs(charge)), q8(steric), original_index]`.
+     Relabel nodes by deterministic structural refinement over the induced neighborhood: initialize colors from `[distance_from_root, atom_type, q8(free), q8(abs(charge)), q8(steric), q8(branch), q8(cycle)]`, iteratively refine each color from its current color plus sorted incident edge colors/neighbor colors until stable or `node_count` rounds. If equal-color buckets remain, try permutations inside unresolved buckets and choose the lexicographically minimal encoded node/edge neighborhood. The permutation search is bounded by a documented cap; if the cap is exceeded, use deterministic structural bucket order plus `original_index` only as a fallback tie-break and expose a motif-canonicalization overflow diagnostic.
      Encode node tokens as `n:local_id:type:q8(free):q8((charge+1)/2):q8(steric):q8(branch):q8(cycle)`.
      Encode undirected edge tokens as `e:min_local:max_local:O:q8(bondStrain):q8(bondStability):q8((polarity+1)/2)`.
      Hash UTF-8 bytes of `r|root_token|node_tokens_sorted|edge_tokens_sorted` with the project stable hash.
      Histogram weight is `1 + 0.25*sum_edges bondStrain + 0.25*sum_nodes accessibility`.
      Sort spectrum entries by descending weight, smaller radius, then hash. Truncate to `limit`; append `overflowWeight` and `overflowCount` diagnostics without changing the fixed returned entry count.
    - Reaction/rewrite algebra:
-     Candidate key is `[operator, lhs_site_keys, rhs_hash, deltaE_q8, activation_q8]`; lower key wins ties.
-     `BOND_FORM`: bind two sites with no existing edge and `freeRaw >= O`; RHS adds edge order `O`; legal if no valence overflow unless `env.availableEnergy` pays overflow penalty.
-     `BOND_BREAK`: bind one edge; RHS removes edge; legal if both fragments keep at least one node and `deltaE + breakBarrier <= env.availableEnergy`.
+     Public reaction enumeration is still molecule-to-molecule: `interactionWith(other, env)` may emit cross-molecule candidates, intramolecular candidates when `other === this`, and catalyzed unary candidates where `other` contributes catalytic/energy terms and is conserved unchanged. There is no molecule-to-process or molecule-to-environment reaction API.
+     Candidate ranking is chemistry-first: legal candidates sort by `q8(activation)` ascending, `q8Signed(deltaE)` ascending, `q8(compatibility)` descending, then deterministic structural keys `[lhs_site_keys, rhs_hash, operator]`. Operator order is only a final tie-break, never a chemical preference.
+     `BOND_FORM`: bind two sites `i,j` with no existing edge and `freeRaw(i) >= O && freeRaw(j) >= O`; RHS adds edge order `O`; legal with overflow only when the overflowing named site(s) and required energy payment are explicit in the candidate.
+     `BOND_BREAK`: bind one edge from `this` for self/catalyzed interaction; RHS removes edge; legal if both fragments keep at least one node and `deltaE + breakBarrier <= env.availableEnergy`; catalyst/energy-carrier `other` is unchanged unless another explicit operator binds it.
      `EXCHANGE`: bind edge `(a,b)` and free site `c`; RHS removes `(a,b)` and adds `(a,c)` or `(b,c)` chosen by lower activation; conserves nodes and total bond order.
      `SYNTHESIS`: cross-molecule `BOND_FORM`; RHS is merged molecule with all nodes/edges plus new bridge edge.
-     `FRAGMENTATION`: `BOND_BREAK` whose RHS disconnects the graph; returns ordered fragments by structural key.
+     `FRAGMENTATION`: self/catalyzed `BOND_BREAK` whose RHS disconnects the graph; returns ordered fragments by structural key.
      `NO_OP`: explicit candidate when no legal operator has `activation <= env.availableEnergy`.
-     `deltaE = E(products,env) - E(reactants,env)`.
+     `deltaE = E(products,env) - E(reactants,env)`. For catalyzed unary reactions where `other` is conserved unchanged, the catalyst is excluded from both sides, equivalently included in both sides so it cancels; catalyst influence enters `barrier`, `catalytic_affinity`, or `catalytic_help` unless an explicit operator mutates the catalyst.
      `compat(i,j,env)=clamp01(0.30*valence_fit+0.20*polarity_affinity+0.15*charge_affinity+0.20*motif_affinity+0.15*catalytic_affinity-0.20*steric_penalty-0.20*strain_penalty)`.
      `barrier=clamp01(0.35*steric_penalty+0.25*strain_penalty+0.20*(1-valence_fit)+0.20*(1-motif_affinity))`.
      `activation=clamp01(barrier + max(0,deltaE) - env.catalyticHelp - env.temperature*0.10)`.
@@ -954,13 +957,21 @@
      `C46 massTotal = sat(sum amount*T0,32)`.
      `C47 saturationPressure = clamp01(C45*(0.5+0.5*C46)*(0.5+0.5*C1))`.
      `C48..C55` reactive site pool means from site descriptors: free, EN, signed charge mapped to `[0,1]`, accessibility, strain, motif, signed polarity mapped to `[0,1]`, count normalized.
-     `C56..C63` reserved deterministic diagnostics: moleculeCount, motifOverflowWeight, motifOverflowCount, reactionCandidateDensity, transportAffinity, renderPigment, reproductionAffinity, mutationAffinity.
+     `C56 moleculeCount = sat(unique molecule identities,16)`.
+     `C57 motifOverflowWeight = sat(weighted sum motif overflowWeight,16)`.
+     `C58 motifOverflowCount = sat(weighted sum motif overflowCount,16)`.
+     `C59 reactionCandidateDensity = clamp01(0.35*C5 + 0.25*C40 + 0.20*C48 + 0.20*C52)`.
+     `C60 transportAffinity = clamp01(0.35*C6 + 0.25*C2 + 0.20*C42 + 0.20*(1-C47))`.
+     `C61 renderPigment = clamp01(0.35*C15 + 0.25*C4 + 0.20*C11 + 0.20*C33)`.
+     `C62 reproductionAffinity = clamp01(0.25*C41 + 0.20*C43 + 0.20*C14 + 0.20*C10 + 0.15*C47)`.
+     `C63 mutationAffinity = clamp01(0.30*C5 + 0.25*C9 + 0.20*C10 + 0.15*C40 + 0.10*C57)`.
+     `C59..C63` are ecology projection channels, not process interactions; consumers may read them but molecules still only interact with molecules.
    - Hot descriptor projection `Descriptor8 = cell.projectChemicalEcology(C)`:
      Byte 0 stiffness/structure `D0=q8(0.55*C1 + 0.20*C43 + 0.15*C47 + 0.10*C33)`.
      Byte 1 fluidity `D1=q8(0.45*C2 + 0.25*(1-C1) + 0.20*C42 + 0.10*(1-C47))`.
      Byte 2 reactivity `D2=q8(0.45*C5 + 0.25*C40 + 0.20*C41 + 0.10*C48)`.
      Byte 3 energy `D3=q8(0.45*C3 + 0.35*C41 + 0.20*C8)`.
-     Byte 4 transfer/signal `D4=q8(0.35*C4 + 0.25*C42 + 0.20*C12 + 0.20*C60)`.
+     Byte 4 transfer `D4=q8(0.35*C4 + 0.25*C42 + 0.20*C12 + 0.20*C60)`.
      Byte 5 permeability `D5=q8(0.45*C6 + 0.25*C2 + 0.20*C42 + 0.10*(1-C46))`.
      Byte 6 visual/stability `D6=q8(0.35*C15 + 0.25*C43 + 0.20*C11 + 0.20*C61)`.
      Byte 7 mass/material `D7=q8(0.50*C46 + 0.25*C0 + 0.25*C45)`.
@@ -1016,6 +1027,30 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-09] Implemented formal cached chemistry algebra v1
+    Files changed: src/flower/chemical.js, src/flower/cell.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Added cached intrinsic molecule trait/site/motif projections, bounded molecule interaction ranking, cell-level 64-slot ecology aggregation, and the existing 8-byte descriptor projection bridge. Kept GeneVM context bytes unchanged and capped detailed ecology motif/site aggregation to dominant local chemicals for realtime cost.
+    Status: WAITING
+
+    [2026-07-09] Finalized motif canonicalization and ranking quantization
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Replaced graph cardinality shorthand with `|Edges|`/`|Nodes|`, made motif canonicalization exact for bounded unresolved color buckets with a documented fallback diagnostic, and quantized compatibility in reaction ranking.
+    Status: WAITING
+
+    [2026-07-09] Tightened motif and reaction ordering algebra
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Replaced index-dependent motif relabeling with structural refinement, made reaction ranking chemistry-first, required both bond-form sites to satisfy valence unless explicit overflow is paid, moved site-local definitions before derived molecule terms, and defined catalyzed unary deltaE accounting.
+    Status: WAITING
+
+    [2026-07-09] Fixed final chemistry algebra edge cases
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Corrected ionic fit direction, added zero-valence guards and signed energy quantization, clarified unary break/fragment semantics under molecule-to-molecule interaction, and replaced reserved ecology diagnostics with defined projection channels.
+    Status: WAITING
+
     [2026-07-09] Expanded chemistry TODO into final formal algebra spec
     Files changed: src/flower/TODO.org
     Docs updated: src/flower/TODO.org
