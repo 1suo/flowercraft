@@ -9,7 +9,7 @@
         <PhytoLab v-if="currentPage === 'lab'" />
         <ChemistryTab v-else-if="currentPage === 'chemistry'" />
         <EvolutionTab v-else-if="currentPage === 'evolution'" />
-        <WikiTab v-else-if="currentPage === 'wiki'" />
+        <GuideTab v-else-if="currentPage === 'guide'" />
         <DnaMarket v-else-if="currentPage === 'market'" />
         <SocialHub v-else-if="currentPage === 'social'" />
       </main>
@@ -31,7 +31,7 @@ import { ref, onMounted } from 'vue'
 import PhytoLab from './components/lab/PhytoLab.vue'
 import ChemistryTab from './components/ChemistryTab.vue'
 import EvolutionTab from './components/evolution/EvolutionTab.vue'
-import WikiTab from './wiki/WikiTab.vue'
+import GuideTab from './guide/GuideTab.vue'
 import DnaMarket from './components/market/DnaMarket.vue'
 import SocialHub from './components/social/SocialHub.vue'
 import BottomNavigation from './components/layout/BottomNavigation.vue'

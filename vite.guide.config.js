@@ -5,10 +5,10 @@ import vue from '@vitejs/plugin-vue'
 export default defineConfig({
   plugins: [vue()],
   build: {
-    outDir: 'dist-wiki',
+    outDir: 'dist-guide',
     rollupOptions: {
       input: {
-        wiki: resolve(__dirname, 'wiki.html')
+        guide: resolve(__dirname, 'guide.html')
       }
     }
   }

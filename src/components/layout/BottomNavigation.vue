@@ -39,7 +39,7 @@ const navItems: NavItem[] = [
   { id: 'lab', label: 'LAB', icon: Leaf },
   { id: 'chemistry', label: 'CHEM', icon: FlaskConical },
   { id: 'evolution', label: 'EVO', icon: Activity },
-  { id: 'wiki', label: 'WIKI', icon: BookOpen },
+  { id: 'guide', label: 'GUIDE', icon: BookOpen },
   { id: 'market', label: 'MARKET', icon: ShoppingBag },
   { id: 'social', label: 'SOCIAL', icon: Users }
 ]
