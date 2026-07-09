@@ -1039,6 +1039,12 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-09] Corrected chemistry color value mapping and renderer transparency passes
+    Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced the temporary fixed-value color projection with explicit range mapping from normalized formal descriptor channels into face value/saturation, kept face hue chemistry-driven, added structural `edgeAlpha`, and split transparent mesh rendering into back-face/front-face passes with face depth writes disabled. Edge lines now use their own opacity channel instead of face optical alpha.
+    Status: WAITING
+
     [2026-07-09] Completed formal chemistry integration and restored renderer color projection
     Files changed: src/flower/chemical.js, src/flower/cell.js, src/flower/flower.js, src/flower/bioWorker.js, src/components/ui/ChemicalModal.vue, src/components/ui/ChemicalTag.vue, src/components/lab/CellViewer.vue, src/store/chemicalStore.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
