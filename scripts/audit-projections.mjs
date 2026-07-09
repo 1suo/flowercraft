@@ -107,23 +107,31 @@ function colorSummary(cells) {
     metabolicR: [],
     metabolicG: [],
     metabolicB: [],
+    metabolicValue: [],
+    metabolicSaturation: [],
     structuralR: [],
     structuralG: [],
     structuralB: [],
     stability: [],
     alpha: [],
+    edgeAlpha: [],
   };
 
   for (const cell of cells) {
     const color = cell.getColor();
+    const metabolicMax = Math.max(...color.metabolic);
+    const metabolicMin = Math.min(...color.metabolic);
     channels.metabolicR.push(color.metabolic[0]);
     channels.metabolicG.push(color.metabolic[1]);
     channels.metabolicB.push(color.metabolic[2]);
+    channels.metabolicValue.push(metabolicMax);
+    channels.metabolicSaturation.push(metabolicMax > 0 ? (metabolicMax - metabolicMin) / metabolicMax : 0);
     channels.structuralR.push(color.structural[0]);
     channels.structuralG.push(color.structural[1]);
     channels.structuralB.push(color.structural[2]);
     channels.stability.push(color.stability);
     channels.alpha.push(color.alpha);
+    channels.edgeAlpha.push(color.edgeAlpha ?? color.alpha);
   }
 
   return Object.fromEntries(Object.entries(channels).map(([key, values]) => [key, summarize(values)]));
@@ -773,6 +781,36 @@ function buildFindings(report) {
         scenario: scenario.name,
         signal: 'opacity range collapse',
         detail: `alpha range is only ${(alpha.max - alpha.min).toFixed(3)}`,
+      });
+    }
+
+    const saturation = scenario.colors.metabolicSaturation;
+    if (saturation && saturation.p90 < 0.28) {
+      findings.push({
+        area: 'cell-color',
+        scenario: scenario.name,
+        signal: 'metabolic saturation collapse',
+        detail: `p90 saturation is ${saturation.p90}`,
+      });
+    }
+
+    const value = scenario.colors.metabolicValue;
+    if (value && value.p90 - value.p10 < 0.18) {
+      findings.push({
+        area: 'cell-color',
+        scenario: scenario.name,
+        signal: 'metabolic value range collapse',
+        detail: `value p10-p90 range is ${value.p10}-${value.p90}`,
+      });
+    }
+
+    const edgeAlpha = scenario.colors.edgeAlpha;
+    if (edgeAlpha && edgeAlpha.p50 < 0.65) {
+      findings.push({
+        area: 'cell-color',
+        scenario: scenario.name,
+        signal: 'edge opacity too low',
+        detail: `edge alpha median is ${edgeAlpha.p50}`,
       });
     }
 

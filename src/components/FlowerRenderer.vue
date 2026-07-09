@@ -222,7 +222,7 @@ const flowerCreationContextSource = computed(() => (
 ));
 
 
-let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPass, mesh, meshBack, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
+let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPass, mesh, meshBack, meshDepth, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
 let rootIndicatorFrame = null;
 let gpuRafId = null;
 let xpbdRafId = null;
@@ -1862,12 +1862,21 @@ function createMesh() {
   });
   const backFaceMaterial = createFaceMaterial(THREE.BackSide);
   const faceMaterial = createFaceMaterial(THREE.FrontSide);
+  const depthMaterial = new THREE.MeshBasicMaterial({
+    colorWrite: false,
+    depthTest: true,
+    depthWrite: true,
+    side: THREE.DoubleSide,
+  });
   meshBack = new THREE.Mesh(geometry, backFaceMaterial);
   meshBack.renderOrder = 0.95;
   scene.add(meshBack);
   mesh = new THREE.Mesh(geometry, faceMaterial);
   mesh.renderOrder = 1;
   scene.add(mesh);
+  meshDepth = new THREE.Mesh(geometry, depthMaterial);
+  meshDepth.renderOrder = 1.5;
+  scene.add(meshDepth);
 
   const edgeMaterial = new THREE.ShaderMaterial({
     vertexShader: `
@@ -2425,6 +2434,7 @@ function updateMesh() {
   const oldGeometry = mesh.geometry;
   mesh.geometry = geometry;
   if (meshBack) meshBack.geometry = geometry;
+  if (meshDepth) meshDepth.geometry = geometry;
   oldGeometry.dispose();
 
   updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);

@@ -44,12 +44,12 @@ function colorChannel(value) {
   return clamp01(0.08 + value * 0.84);
 }
 
-function projectColorValue(rgb, value, saturation) {
+function traitRgbToDisplay(rgb, saturation, value) {
   const maxChannel = Math.max(rgb[0] || 0, rgb[1] || 0, rgb[2] || 0);
   if (maxChannel <= 0.000001) return [value, value, value];
   return rgb.map((channel) => {
-    const hueRatio = clamp01(channel / maxChannel);
-    return clamp01(value * ((1 - saturation) + saturation * hueRatio));
+    const chroma = clamp01(channel / maxChannel);
+    return clamp01(value * (1 - saturation + saturation * chroma));
   });
 }
 
@@ -376,16 +376,27 @@ export class Cell {
     const field = clamp01(signal * 0.82 + energy * 0.08 + permeability * 0.10);
     const porosity = clamp01(transport * 0.62 + fluidity * 0.18 + permeability * 0.20);
 
-    const faceMin = Math.min(activity, field, transport);
-    const faceMax = Math.max(activity, field, transport);
+    const faceTraits = [activity, field, transport];
+    const faceMin = Math.min(...faceTraits);
+    const faceMax = Math.max(...faceTraits);
     const faceSpread = faceMax - faceMin;
-    const faceValue = clamp01(0.32 + faceMax * 0.58);
-    const faceSaturation = clamp01(0.38 + faceSpread * 0.48 + reactivity * 0.16 + view.chemicalDiversity * 0.10);
-    const metabolic = projectColorValue([
-      colorChannel(activity),
-      colorChannel(field),
-      colorChannel(transport),
-    ], faceValue, faceSaturation);
+    const motifValue = (view.motifWeightA || 0) > 0.04 ? view.motifHueA : view.renderPigment;
+    const faceValueTrait = clamp01(
+      energy * 0.34
+      + motifValue * 0.24
+      + faceSpread * 0.20
+      + view.reactionAffinity * 0.14
+      + view.chemicalDiversity * 0.08
+    );
+    const rawFaceValue = clamp01(0.26 + faceValueTrait * 0.68);
+    const faceValue = clamp01(0.53 + (rawFaceValue - 0.42) * 2.5);
+    const faceSaturation = clamp01(0.58 + 0.38 * (
+      faceSpread * 0.55
+      + reactivity * 0.25
+      + view.reactiveTail * 0.12
+      + view.chemicalDiversity * 0.08
+    ));
+    const metabolic = traitRgbToDisplay(faceTraits, faceSaturation, faceValue);
     const opticalDensity = clamp01(1 - Math.exp(-opticalMass / 18));
     const structure = clamp01(stiffness * 0.54 + stability * 0.28 + reactivity * 0.18);
     const structural = [
@@ -404,7 +415,7 @@ export class Cell {
       + (1 - porosity) * 0.20
       + stiffness * 0.10
     );
-    const edgeAlpha = clamp01(0.35 + edgeOpacityTrait * 0.60);
+    const edgeAlpha = clamp01(0.58 + edgeOpacityTrait * 0.42);
 
     return {
       metabolic,
