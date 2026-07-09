@@ -1260,6 +1260,10 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   for (const token of [
     'orientedIncidentNormal',
     'averagedIncidentNormal',
+    'buildIndexToNodeId',
+    'triangleNodeIds',
+    'preflightNewNodePlacements',
+    'countNodePlacementIntersections',
     'positionedCenter',
     'vecCross',
     'faceNormal',
