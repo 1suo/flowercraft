@@ -828,6 +828,12 @@
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
 *** Agent Notes
+    [2026-07-09] Indexed local R4 growth hot path
+    Files changed: src/flower/hypergraph.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: `Hypergraph` now maintains edge/face/pair/vertex indexes so R4 matching, local context expansion, candidate validation, rollback, and touched-edge lookup are local-first instead of repeatedly scanning and sorting all faces. Automated evolution is statically guarded against physics/relaxation imports. Measured direct R4 smoke improved from about 800ms to 116ms for 45 attempts, and organic short growth improved from about 993ms/step to 78ms/step on the same local probe.
+    Status: WAITING
+
     [2026-07-08] Ranked R4 rewrite candidates with descriptor-shaped action bytes
     Files changed: src/flower/genevm.js, src/flower/hypergraph.js, scripts/evaluate-topology.mjs, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
