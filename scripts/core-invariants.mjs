@@ -1257,6 +1257,21 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     /Math\.abs\(dir\.y\)/,
     'renderer growth seeding should not force new nodes to one side of the Y axis',
   );
+  assert.match(
+    rendererSource,
+    /hash12\(gl_FragCoord\.xy\) > coverage/,
+    'renderer faces should use dithered alpha-hash coverage instead of blended transparent sorting',
+  );
+  assert.match(
+    rendererSource,
+    /transparent:\s*false,[\s\S]*?depthWrite:\s*true/,
+    'renderer face material should write depth so transparent-looking faces do not cloak geometry behind them',
+  );
+  assert.doesNotMatch(
+    rendererSource,
+    /const backFaceMaterial = createFaceMaterial/,
+    'renderer should not use back/front blended transparent face passes',
+  );
   for (const token of [
     'orientedIncidentNormal',
     'averagedIncidentNormal',

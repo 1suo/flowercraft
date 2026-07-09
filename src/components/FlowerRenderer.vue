@@ -222,7 +222,7 @@ const flowerCreationContextSource = computed(() => (
 ));
 
 
-let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPass, mesh, meshBack, meshDepth, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
+let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPass, mesh, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
 let rootIndicatorFrame = null;
 let gpuRafId = null;
 let xpbdRafId = null;
@@ -2119,7 +2119,7 @@ function createMesh() {
   scene.add(rootIndicator);
 
   const geometry = new THREE.BufferGeometry();
-  const createFaceMaterial = (side) => new THREE.ShaderMaterial({
+  const faceMaterial = new THREE.ShaderMaterial({
     uniforms: {},
     vertexShader: `
       attribute float alpha;
@@ -2137,38 +2137,27 @@ function createMesh() {
       varying vec3 vColor;
       varying float vAlpha;
 
+      float hash12(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+
       void main() {
-        if (vAlpha <= 0.02) discard;
-        gl_FragColor = vec4(vColor, vAlpha);
+        float coverage = clamp(vAlpha * 1.12 - 0.06, 0.0, 1.0);
+        if (hash12(gl_FragCoord.xy) > coverage) discard;
+        gl_FragColor = vec4(vColor, 1.0);
       }
     `,
     vertexColors: true,
-    transparent: true,
-    side,
-    depthTest: true,
-    depthWrite: false,
-    blending: THREE.NormalBlending,
-    polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
-  });
-  const backFaceMaterial = createFaceMaterial(THREE.BackSide);
-  const faceMaterial = createFaceMaterial(THREE.FrontSide);
-  const depthMaterial = new THREE.MeshBasicMaterial({
-    colorWrite: false,
+    transparent: false,
+    side: THREE.DoubleSide,
     depthTest: true,
     depthWrite: true,
-    side: THREE.DoubleSide,
   });
-  meshBack = new THREE.Mesh(geometry, backFaceMaterial);
-  meshBack.renderOrder = 0.95;
-  scene.add(meshBack);
   mesh = new THREE.Mesh(geometry, faceMaterial);
   mesh.renderOrder = 1;
   scene.add(mesh);
-  meshDepth = new THREE.Mesh(geometry, depthMaterial);
-  meshDepth.renderOrder = 1.5;
-  scene.add(meshDepth);
 
   const edgeMaterial = new THREE.ShaderMaterial({
     vertexShader: `
@@ -2725,8 +2714,6 @@ function updateMesh() {
   
   const oldGeometry = mesh.geometry;
   mesh.geometry = geometry;
-  if (meshBack) meshBack.geometry = geometry;
-  if (meshDepth) meshDepth.geometry = geometry;
   oldGeometry.dispose();
 
   updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
