@@ -65,6 +65,23 @@
           </div>
         </div>
 
+        <!-- Formal Ecology -->
+        <div class="accordion-item border border-glass-border rounded-xl overflow-hidden bg-glass-bg/20">
+          <button @click="toggleSection('ecology')" class="w-full flex justify-between items-center p-3 hover:bg-white/5 transition-colors">
+            <h4 class="text-[10px] text-gray-400 capitalize font-normal ">Formal chemistry ecology</h4>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] text-gray-500">{{ formalEcology.length }} fields</span>
+              <span class="text-gray-600 text-[8px]">{{ expandedSections.ecology ? '▲' : '▼' }}</span>
+            </div>
+          </button>
+          <div v-if="expandedSections.ecology" class="p-3 pt-0 grid grid-cols-2 gap-2">
+            <div v-for="item in formalEcology" :key="item.label" class="rounded-lg border border-white/5 bg-black/20 px-2 py-1.5">
+              <div class="text-[8px] text-gray-500">{{ item.label }}</div>
+              <div class="text-[10px] text-white tabular-nums">{{ item.value }}</div>
+            </div>
+          </div>
+        </div>
+
         <!-- VM Trace (W-Full, No side padding) -->
         <div class="accordion-item border border-glass-border rounded-xl overflow-hidden bg-glass-bg/20">
           <button @click="toggleSection('gene')" class="w-full flex justify-between items-center p-3 hover:bg-white/5 transition-colors">
@@ -124,6 +141,7 @@ const props = defineProps({
 const viewingSnapshot = ref(null);
 const expandedSections = reactive({
   descriptor: true,
+  ecology: true,
   gene: false,
   chemistry: true
 });
@@ -175,6 +193,29 @@ const activeChemistry = computed(() => {
     });
   }
   return [];
+});
+
+const formalEcology = computed(() => {
+  const view = activeState.value.chemistryView || props.cell.getChemistryView?.();
+  if (!view) return [];
+  const fields = [
+    ['Reaction', view.reactionAffinity],
+    ['Transport', view.transportAffinity],
+    ['Reproduction', view.reproductionAffinity],
+    ['Regulation', view.regulatoryTension],
+    ['Rigidity', view.rigidity],
+    ['Mobility', view.mobility],
+    ['Energy', view.energy],
+    ['Field', view.field],
+    ['Motif entropy', view.motifEntropy],
+    ['Motif dominance', view.motifDominance],
+    ['Site free', view.siteFree],
+    ['Site strain', view.siteStrain],
+  ];
+  return fields.map(([label, value]) => ({
+    label,
+    value: Number(value || 0).toFixed(2),
+  }));
 });
 
 const byteLabels = ['Stiffness', 'Fluidity', 'Reactivity', 'Energy', 'Transfer', 'Permeability', 'Stability', 'Mass'];

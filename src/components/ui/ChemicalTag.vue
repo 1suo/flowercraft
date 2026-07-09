@@ -11,8 +11,8 @@
     @click="handleTap"
     :disabled="disabled"
   >
-    <span v-if="chemical.deriveMolecularProperties().archetype" class="font-bold text-white/50 text-[8px] uppercase tracking-wider mr-1">
-      {{ chemical.deriveMolecularProperties().archetype }}
+    <span v-if="formalSummary.label" class="font-bold text-white/50 text-[8px] uppercase tracking-wider mr-1">
+      {{ formalSummary.label }}
     </span>
     <span class="notation font-normal  leading-none truncate max-w-[120px]">
       {{ chemical.generateRationalNotation(0) }}
@@ -59,16 +59,24 @@ const handleTap = () => {
 };
 
 const tagStyle = computed(() => {
-  const p = props.chemical.deriveMolecularProperties();
-  const hue = Math.round(((p.avgElectronegativity - 1.0) / 2.5) * 360);
-  // Reactive chemicals should be vibrant (high saturation), Inert ones dull
-  const saturation = 30 + Math.round(p.reactivity * 60);
-  const lightness = 15;
+  const p = formalSummary.value;
+  const hue = Math.round((p.hue || 0) * 360);
+  const saturation = 32 + Math.round((p.saturation || 0) * 58);
+  const lightness = 12 + Math.round((p.value || 0) * 12);
   
   return {
     backgroundColor: `hsla(${hue}, ${saturation}%, ${lightness}%, 0.7)`,
-    borderColor: p.polarity > 0.4 ? `hsla(${hue}, 100%, 70%, 0.2)` : 'rgba(255,255,255,0.05)',
+    borderColor: p.field > 0.4 || p.reactiveSites > 0.4 ? `hsla(${hue}, 100%, 70%, 0.22)` : 'rgba(255,255,255,0.05)',
   };
+});
+
+const formalSummary = computed(() => props.chemical.getFormalSummary?.() || {
+  label: props.chemical.deriveMolecularProperties?.().archetype || 'CHEM',
+  hue: 0,
+  saturation: 0,
+  value: 0,
+  field: 0,
+  reactiveSites: 0,
 });
 
 const variantClasses = computed(() => {

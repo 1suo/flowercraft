@@ -60,26 +60,38 @@ export const useChemicalStore = defineStore('chemical', {
     _calculateStats(molecules) {
       if (molecules.length === 0) return null;
       
-      let totals = { mass: 0, stab: 0, react: 0, energy: 0, fluid: 0, signal: 0 };
+      let totals = { mass: 0, persist: 0, react: 0, energy: 0, mobility: 0, field: 0, motif: 0 };
       molecules.forEach(m => {
-        const d = m.deriveMolecularProperties();
-        totals.mass += d.size;
-        totals.stab += d.stability;
-        totals.react += d.reactivity;
-        totals.energy += d.energyDensity;
-        totals.fluid += d.fluidity;
-        totals.signal += d.signalPotential;
+        const d = m.getFormalSummary?.();
+        if (d) {
+          totals.mass += d.mass;
+          totals.persist += d.persistence;
+          totals.react += d.reactivity;
+          totals.energy += d.energy;
+          totals.mobility += d.mobility;
+          totals.field += d.field;
+          totals.motif += d.motifEntropy;
+          return;
+        }
+        const legacy = m.deriveMolecularProperties();
+        totals.mass += legacy.size;
+        totals.persist += legacy.stability;
+        totals.react += legacy.reactivity;
+        totals.energy += legacy.energyDensity;
+        totals.mobility += legacy.fluidity;
+        totals.field += legacy.signalPotential;
       });
       
       const count = molecules.length;
       return {
         mols: count,
-        mass: Math.round(totals.mass),
-        stab: (totals.stab / count).toFixed(2),
+        mass: (totals.mass / count).toFixed(2),
+        persist: (totals.persist / count).toFixed(2),
         react: (totals.react / count).toFixed(2),
-        energy: (totals.energy / count).toFixed(1),
-        fluid: (totals.fluid / count).toFixed(2),
-        signal: (totals.signal / count).toFixed(2)
+        energy: (totals.energy / count).toFixed(2),
+        mobility: (totals.mobility / count).toFixed(2),
+        field: (totals.field / count).toFixed(2),
+        motif: (totals.motif / count).toFixed(2)
       };
     }
   }

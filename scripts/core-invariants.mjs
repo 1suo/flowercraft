@@ -78,6 +78,45 @@ function makeTestChemical(name, nodes = 4) {
   return ChemicalRegistry.register(chemical);
 }
 
+function makeLinearChemical(name, nodeCount, valence = 2) {
+  const chemical = new Chemical(name);
+  for (let i = 0; i < nodeCount; i++) {
+    chemical.nodes.push({
+      atomId: i,
+      id: i,
+      type: Chemical.composeAtomType({ valence, enByte: 128 + i * 7, radiusByte: 128 }),
+      charge: 0,
+      x: 0,
+      y: 0,
+      z: 0,
+    });
+  }
+  for (let i = 1; i < nodeCount; i++) {
+    chemical.edges.push([i - 1, i, 0]);
+  }
+  chemical.initTopology();
+  return chemical;
+}
+
+function makeTraitChemical(id, traits, motifHash = 0.25) {
+  return {
+    id,
+    getStructuralKey: () => `trait:${id}`,
+    getDescriptor: () => descriptorFromBytes([128, 128, 128, 128, 128, 128, 128, 128]),
+    getTraitVector: () => new Float32Array(traits),
+    getMotifSpectrum: () => [{ hash: `m${id}`, hashUnit: motifHash, radius: 1, count: 1, weight: 4 }],
+    getSiteDescriptors: () => [{
+      atomIndex: 0,
+      values: [0, traits[8] || 0, traits[4] || 0, traits[12] || 0, traits[6] || 0, traits[9] || 0, traits[11] || 0, traits[4] || 0],
+      score: 1,
+      free: traits[8] || 0,
+      strain: traits[9] || 0,
+      accessibility: traits[6] || 0,
+      polarity: traits[4] || 0,
+    }],
+  };
+}
+
 function geometryDistanceSummary(nodes, links) {
   const linkKeys = new Set();
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
@@ -439,8 +478,18 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const genotype = new Genotype([]);
   const low = new Cell(0, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
   const high = new Cell(1, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
-  low.descriptor = descriptorFromBytes([80, 220, 80, 0, 220, 220, 180, 4]);
-  high.descriptor = descriptorFromBytes([180, 80, 120, 180, 180, 80, 220, 255]);
+  const lowChem = makeTraitChemical('legacy-low-color', [
+    0.1, 0.1, 0.8, 0.0, 0.8, 0.05, 0.8, 0.2,
+    0.1, 0.05, 0.1, 0.1, 0.8, 0.2, 0.05, 0.2,
+  ], 0.2);
+  const highChem = makeTraitChemical('legacy-high-color', [
+    0.9, 0.8, 0.2, 0.9, 0.3, 0.7, 0.2, 0.9,
+    0.7, 0.4, 0.8, 0.8, 0.3, 0.7, 0.8, 0.9,
+  ], 0.8);
+  low.chemicalContext = new Map([[lowChem.id, { chemical: lowChem, amount: 2 }]]);
+  high.chemicalContext = new Map([[highChem.id, { chemical: highChem, amount: 48 }]]);
+  low.updateDescriptor();
+  high.updateDescriptor();
 
   const lowColor = low.getColor();
   const highColor = high.getColor();
@@ -456,12 +505,20 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const genotype = new Genotype([]);
   const low = new Cell(0, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
   const high = new Cell(1, genotype, { x: 0, y: 0 }, {}, () => ({}), 0, 0, () => [48, 64, 0, 0, 64, 220, 0, 128]);
-  low.descriptor = descriptorFromBytes([40, 60, 30, 0, 40, 60, 40, 6]);
+  const lowChem = makeTraitChemical('legacy-low-phase', [
+    0.1, 0.2, 0.2, 0.0, 0.1, 0.1, 0.2, 0.2,
+    0.1, 0.1, 0.1, 0.1, 0.1, 0.8, 0.1, 0.2,
+  ], 0.1);
+  const highChem = makeTraitChemical('legacy-high-phase', [
+    0.8, 0.75, 0.55, 0.85, 0.95, 0.45, 0.65, 0.9,
+    0.55, 0.2, 0.5, 0.85, 0.85, 0.2, 0.65, 0.9,
+  ], 0.9);
+  low.chemicalContext = new Map([[lowChem.id, { chemical: lowChem, amount: 6 }]]);
   low.metrics.age = 1;
-  low.metrics.mass = 6;
-  high.descriptor = descriptorFromBytes([130, 210, 95, 110, 230, 170, 220, 170]);
+  low.updateDescriptor();
+  high.chemicalContext = new Map([[highChem.id, { chemical: highChem, amount: 170 }]]);
   high.metrics.age = 80;
-  high.metrics.mass = 170;
+  high.updateDescriptor();
   high.lastExecution = { externalActions: 1, contextReads: 2 };
 
   assert.ok(
@@ -525,8 +582,10 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   flower.graph.executeAction(0, 'R4R00000000', 'R4M00000000');
   const root = flower.cells[0];
   const carrierChemical = {
-    id: 'carrier',
-    getDescriptor: () => descriptorFromBytes([4, 8, 235, 160, 230, 95, 220, 220]),
+    ...makeTraitChemical('carrier', [
+      0.12, 0.08, 0.92, 0.72, 0.92, 0.38, 0.9, 0.86,
+      0.52, 0.18, 0.72, 0.28, 0.9, 0.18, 0.68, 0.86,
+    ], 0.76),
     serialize: () => ({
       nodes: [{ type: 1 }, { type: 2 }],
       edges: [[0, 1, 1]],
@@ -534,9 +593,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     }),
   };
   root.chemicalContext = new Map([['carrier', { chemical: carrierChemical, amount: 80 }]]);
-  root.descriptor = descriptorFromBytes([130, 210, 95, 110, 230, 170, 220, 170]);
   root.metrics.age = 80;
-  root.metrics.mass = 170;
+  root.updateDescriptor();
   root.lastExecution = { externalActions: 1, contextReads: 2 };
   root.lastExpressionGeneIndex = 0;
   root.pollenAccumulator = 1;
@@ -1074,10 +1132,15 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'topologyMetaBuffer',
     'triangleItemsBuffer',
     'hingeItemsBuffer',
+    'edgeEdgeItemsBuffer',
     'solveAreas',
     'solveHinges',
+    'solveVolume',
+    'solveEdgeEdges',
     'gpuIntersectionRepairEnabled',
     'gpuNearbyTriangleRepairEnabled',
+    'gpuEdgeEdgeCollisionEnabled',
+    'gpuVolumeEnabled',
     'gpuReadbackRepairIterations',
     'gpuReadbackRepairInterval',
     'gpuReadbackShellInflationEnabled',
@@ -1090,7 +1153,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   ]) {
     assert.ok(gpuXpbdSource.includes(token), `GPU XPBD live path should include ${token}`);
   }
-  for (const token of ['graphDataBuffer', 'solveVertexFace', 'solveEdgeEdge', 'solveIntersectionRepair', 'currentSignedVolume']) {
+  for (const token of ['graphDataBuffer', 'solveVertexFace', 'solveIntersectionRepair', 'currentSignedVolume']) {
     assert.ok(!gpuXpbdSource.includes(token), `GPU XPBD live path should not include global ${token}`);
   }
   assert.ok(
@@ -1109,8 +1172,24 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   );
   assert.equal(
     PHYSICS_CONFIG.xpbd.gpuNearbyTriangleRepairEnabled,
-    false,
-    'GPU XPBD should not run the continuous nearby-triangle solve pass by default',
+    true,
+    'GPU XPBD full solver should run topology-filtered live vertex-triangle repair by default',
+  );
+  assert.equal(
+    PHYSICS_CONFIG.xpbd.gpuEdgeEdgeCollisionEnabled,
+    true,
+    'GPU XPBD full solver should run topology-filtered live edge-edge repair by default',
+  );
+  assert.equal(
+    PHYSICS_CONFIG.xpbd.gpuVolumeEnabled,
+    true,
+    'GPU XPBD full solver should keep a live closed-volume correction pass enabled',
+  );
+  assert.ok(
+    gpuXpbdSource.includes('buildGraphDistances')
+      && gpuXpbdSource.includes('this.isGraphLocal(graphDistances')
+      && gpuXpbdSource.includes('tri.some((index) => this.isGraphLocal'),
+    'GPU XPBD collision candidates should filter graph-local one/two-ring contacts',
   );
   assert.equal(
     PHYSICS_CONFIG.xpbd.gpuReadbackVertexSeparationEnabled,
@@ -1262,6 +1341,82 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     const byte = Number((descriptor >> BigInt(i * 8)) & 0xffn);
     assert.ok(byte >= 0 && byte <= 255, `projected descriptor byte ${i} out of range`);
   }
+}
+
+{
+  const ringCandidate = makeLinearChemical('formal-form', 3, 2);
+  const form = ringCandidate.interactionWith(null, { temperature: 298, availableEnergy: 1 })
+    .transitions.find((transition) => transition.operator === 'BOND_FORM');
+  assert.ok(form, 'formal algebra should expose an intramolecular bond-form operator');
+  const formed = ringCandidate._materializeTransition(form, null);
+  assert.equal(formed.bondsFormed, 1, 'bond-form materialization should form one bond');
+  assert.equal(formed.products.reduce((sum, product) => sum + product.nodes.length, 0), ringCandidate.nodes.length, 'bond-form should conserve atoms');
+
+  const fragmentCandidate = makeLinearChemical('formal-fragment', 3, 2);
+  const fragmentation = fragmentCandidate.interactionWith(null, { temperature: 1000, availableEnergy: 1 })
+    .transitions.find((transition) => transition.operator === 'FRAGMENTATION');
+  assert.ok(fragmentation, 'formal algebra should expose bridge fragmentation');
+  const fragmented = fragmentCandidate._materializeTransition(fragmentation, null);
+  assert.equal(fragmented.bondsBroken, 1, 'fragmentation should break one bond');
+  assert.ok(fragmented.products.length > 1, 'fragmentation should materialize separate products');
+  assert.equal(fragmented.products.reduce((sum, product) => sum + product.nodes.length, 0), fragmentCandidate.nodes.length, 'fragmentation should conserve atoms');
+
+  const exchangeCandidate = makeLinearChemical('formal-exchange', 4, 2);
+  const exchange = exchangeCandidate.interactionWith(null, { temperature: 1000, availableEnergy: 1 })
+    .transitions.find((transition) => transition.operator === 'EXCHANGE');
+  assert.ok(exchange, 'formal algebra should expose a distinct exchange operator');
+  const exchanged = exchangeCandidate._materializeTransition(exchange, null);
+  assert.equal(exchanged.bondsFormed, 1, 'exchange should form one bond');
+  assert.equal(exchanged.bondsBroken, 1, 'exchange should break one bond');
+  assert.equal(exchanged.products.reduce((sum, product) => sum + product.nodes.length, 0), exchangeCandidate.nodes.length, 'exchange should conserve atoms');
+
+  const left = makeLinearChemical('formal-synth-left', 1, 1);
+  const right = makeLinearChemical('formal-synth-right', 1, 1);
+  const synthesis = left.interactionWith(right, { temperature: 298, availableEnergy: 1 })
+    .transitions.find((transition) => transition.operator === 'SYNTHESIS');
+  assert.ok(synthesis, 'formal algebra should expose a synthesis operator');
+  const synthesized = left._materializeTransition(synthesis, right);
+  assert.equal(synthesized.products.length, 1, 'synthesis should merge molecules into one product');
+  assert.equal(synthesized.bondsFormed, 1, 'synthesis should form one cross-molecule bond');
+  assert.equal(synthesized.products[0].nodes.length, left.nodes.length + right.nodes.length, 'synthesis should conserve atoms');
+
+  const reacted = makeLinearChemical('formal-react-entry', 3, 2).reactWith(null, { temperature: 1000, availableEnergy: 1 });
+  assert.ok(reacted.transition || reacted.changes.length === 0, 'reactWith should return formal transition metadata when a reaction materializes');
+}
+
+{
+  const highReactive = makeTraitChemical('color-reactive', [
+    0.2, 0.15, 0.75, 0.8, 0.7, 0.85, 0.75, 0.35,
+    0.8, 0.7, 0.9, 0.15, 0.8, 0.2, 0.9, 0.35,
+  ], 0.15);
+  const highStructural = makeTraitChemical('color-structural', [
+    0.8, 0.9, 0.12, 0.25, 0.18, 0.1, 0.18, 0.9,
+    0.1, 0.08, 0.15, 0.9, 0.1, 0.8, 0.12, 0.9,
+  ], 0.85);
+  const reactiveCell = new Cell(200, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  const structuralCell = new Cell(201, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  reactiveCell.chemicalContext = new Map([[highReactive.id, { chemical: highReactive, amount: 24 }]]);
+  structuralCell.chemicalContext = new Map([[highStructural.id, { chemical: highStructural, amount: 24 }]]);
+  reactiveCell.updateDescriptor();
+  structuralCell.updateDescriptor();
+  const reactiveColor = reactiveCell.getColor();
+  const structuralColor = structuralCell.getColor();
+  assert.notDeepEqual(reactiveColor.metabolic.map((value) => value.toFixed(3)), structuralColor.metabolic.map((value) => value.toFixed(3)), 'cell color should use full ecology traits, not descriptor bytes alone');
+  assert.notDeepEqual(reactiveColor.structural.map((value) => value.toFixed(3)), structuralColor.structural.map((value) => value.toFixed(3)), 'structural color should respond to motif/rigidity ecology');
+
+  const source = new Cell(202, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  const receptive = new Cell(203, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  source.chemicalContext = new Map([[highReactive.id, { chemical: highReactive, amount: 40 }]]);
+  receptive.chemicalContext = new Map([[highStructural.id, { chemical: highStructural, amount: 1 }]]);
+  source.updateDescriptor();
+  receptive.getChemistryView = () => ({
+    permeability: 1,
+    transportAffinity: 1,
+    saturationPressure: 0,
+    mobilePolarPool: 1,
+  });
+  const events = source.transferChemicalsToNeighbors([receptive]);
+  assert.ok(events.length > 0, 'neighbor transfer should use ecology transport/receptivity channels');
 }
 
 {

@@ -25,7 +25,7 @@
           <!-- Stability Badge Overlay -->
           <div class="absolute bottom-4 left-4">
             <Badge variant="glass" size="md" class="!bg-black/60 border-purple-500/30 text-purple-400">
-              {{ (uiStore.selectedChemical.deriveMolecularProperties().stability * 100).toFixed(0) }}% Stable
+              {{ (formalSummary.persistence * 100).toFixed(0) }}% Persistent
             </Badge>
           </div>
         </div>
@@ -58,15 +58,35 @@ const uiStore = useUiStore();
 
 const stats = computed(() => {
   if (!uiStore.selectedChemical) return {};
-  const p = uiStore.selectedChemical.deriveMolecularProperties();
+  const s = formalSummary.value;
   return {
-    'Class': `${p.archetype}`, 
-    'Sub-type': p.archetypeDesc,
-    'Reactivity': p.reactivity.toFixed(2),
-    'Stiffness': p.stiffness.toFixed(2),
-    'Polarity': p.polarity.toFixed(2),
-    'Acidity': p.acidity.toFixed(2)
+    'Motif': s.label,
+    'Reactivity': s.reactivity.toFixed(2),
+    'Rigidity': s.rigidity.toFixed(2),
+    'Mobility': s.mobility.toFixed(2),
+    'Field': s.field.toFixed(2),
+    'Sites': s.reactiveSites.toFixed(2),
+    'Motifs': `${s.motifs.length}/${s.motifEntropy.toFixed(2)}`,
+    'Legacy': s.legacy.archetype,
   };
+});
+
+const formalSummary = computed(() => {
+  if (!uiStore.selectedChemical?.getFormalSummary) {
+    return {
+      label: 'NA',
+      persistence: 0,
+      reactivity: 0,
+      rigidity: 0,
+      mobility: 0,
+      field: 0,
+      reactiveSites: 0,
+      motifs: [],
+      motifEntropy: 0,
+      legacy: { archetype: 'Unknown' },
+    };
+  }
+  return uiStore.selectedChemical.getFormalSummary();
 });
 </script>
 

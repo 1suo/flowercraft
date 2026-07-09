@@ -31,6 +31,29 @@ function normalizedDescriptorByte(descriptor, index) {
   return descriptorByte(descriptor, index) / 255;
 }
 
+function traitVectorOf(chemical) {
+  if (chemical?.getTraitVector) return chemical.getTraitVector();
+  const descriptor = chemical?.getDescriptor?.() || 0n;
+  return new Float32Array([
+    normalizedDescriptorByte(descriptor, 0),
+    normalizedDescriptorByte(descriptor, 1),
+    normalizedDescriptorByte(descriptor, 2),
+    normalizedDescriptorByte(descriptor, 3),
+    normalizedDescriptorByte(descriptor, 4),
+    normalizedDescriptorByte(descriptor, 5),
+    normalizedDescriptorByte(descriptor, 6),
+    normalizedDescriptorByte(descriptor, 7),
+    normalizedDescriptorByte(descriptor, 5),
+    1 - normalizedDescriptorByte(descriptor, 7),
+    0,
+    0,
+    normalizedDescriptorByte(descriptor, 4),
+    1 - normalizedDescriptorByte(descriptor, 4),
+    normalizedDescriptorByte(descriptor, 5),
+    normalizedDescriptorByte(descriptor, 7),
+  ]);
+}
+
 function particleVector(seed, lift = 0.45) {
   const angle = ((seed * 1103515245 + 12345) >>> 0) / 0xffffffff * Math.PI * 2;
   const spin = (((seed * 1664525 + 1013904223) >>> 0) / 0xffffffff) * Math.PI * 2;
@@ -43,15 +66,14 @@ function particleVector(seed, lift = 0.45) {
 }
 
 function particleColor(chemical, phase) {
-  const descriptor = chemical.getDescriptor();
-  const fluidity = normalizedDescriptorByte(descriptor, 2);
-  const signal = normalizedDescriptorByte(descriptor, 4);
-  const reactivity = normalizedDescriptorByte(descriptor, 5);
-  const stability = normalizedDescriptorByte(descriptor, 7);
+  const traits = traitVectorOf(chemical);
+  const motifs = chemical?.getMotifSpectrum?.(2, 4) || [];
+  const motifTint = motifs.reduce((sum, motif, index) => sum + (motif.hashUnit || 0) * (motif.weight || 0) / (index + 1), 0);
+  const motifNorm = clamp01(motifTint / Math.max(1, motifs.reduce((sum, motif) => sum + (motif.weight || 0), 0)));
   return [
-    clamp01(0.30 + reactivity * 0.48 + phase.reproductivePotential * 0.18),
-    clamp01(0.34 + signal * 0.50 + stability * 0.12),
-    clamp01(0.24 + fluidity * 0.45 + stability * 0.16),
+    clamp01(0.28 + traits[5] * 0.34 + traits[14] * 0.16 + phase.reproductivePotential * 0.14 + motifNorm * 0.08),
+    clamp01(0.30 + traits[4] * 0.34 + traits[12] * 0.14 + traits[7] * 0.12 + phase.bloomStrength * 0.10),
+    clamp01(0.24 + traits[2] * 0.28 + traits[6] * 0.22 + traits[10] * 0.12 + (1 - motifNorm) * 0.06),
   ];
 }
 
@@ -501,9 +523,10 @@ export class Flower {
     if ((cell.metrics.age || 0) - (cell.lastSeedAge || -Infinity) < 24) return;
 
     const actionDrive = cell.lastExecution?.externalActions > 0 ? 1 : 0;
-    const diversity = clamp01(cell.chemicalContext.size / 8);
+    const view = cell.getChemistryView();
+    const diversity = clamp01(0.34 * (cell.chemicalContext.size / 8) + 0.28 * view.chemicalDiversity + 0.22 * view.reproductionAffinity + 0.16 * view.motifEntropy);
     const seedFlux = phase.reproductivePotential * actionDrive * (0.45 + diversity * 0.55);
-    if (seedFlux < 0.06) return;
+    if (seedFlux < 0.045) return;
 
     cell.seedAccumulator = Math.min(2, (cell.seedAccumulator || 0) + seedFlux);
     if (cell.seedAccumulator < 1) return;
@@ -547,13 +570,16 @@ export class Flower {
   }
 
   collectSeedCondensate(cell, phase) {
+    const cellView = cell.getChemistryView();
     const sorted = orderedMapEntries(cell.chemicalContext, ([id, item]) => `${structuralKeyOf(item.chemical)}:${id}`)
-      .filter(([, item]) => item.amount >= 1 && item.chemical?.getDescriptor)
+      .filter(([, item]) => item.amount >= 1 && item.chemical)
       .map(([id, item]) => {
-        const descriptor = item.chemical.getDescriptor();
-        const energy = normalizedDescriptorByte(descriptor, 3);
-        const signal = normalizedDescriptorByte(descriptor, 4);
-        const stability = normalizedDescriptorByte(descriptor, 7);
+        const traits = traitVectorOf(item.chemical);
+        const motifs = item.chemical.getMotifSpectrum?.(2, 4) || [];
+        const motifWeight = clamp01(motifs.reduce((sum, motif) => sum + (motif.weight || 0), 0) / 16);
+        const energy = clamp01(0.58 * traits[3] + 0.24 * traits[8] + 0.18 * cellView.energyPool);
+        const signal = clamp01(0.44 * traits[4] + 0.24 * traits[12] + 0.18 * cellView.reproductionAffinity + 0.14 * motifWeight);
+        const stability = clamp01(0.52 * traits[7] + 0.24 * traits[15] + 0.14 * cellView.stabilityDistribution + 0.10 * traits[11]);
         return {
           id,
           item,
@@ -587,11 +613,16 @@ export class Flower {
     if (totalLength <= 0 || geneCount <= 0) return this.genotype;
 
     const chemicalBias = condensate.reduce((sum, item) => {
-      const descriptor = item.chemical.getDescriptor();
+      const traits = traitVectorOf(item.chemical);
+      const motifs = item.chemical.getMotifSpectrum?.(2, 4) || [];
+      const motifWeight = clamp01(motifs.reduce((total, motif) => total + (motif.weight || 0), 0) / 16);
       return sum
-        + normalizedDescriptorByte(descriptor, 3) * 0.32
-        + normalizedDescriptorByte(descriptor, 5) * 0.38
-        + normalizedDescriptorByte(descriptor, 7) * 0.30;
+        + traits[3] * 0.24
+        + traits[5] * 0.24
+        + traits[7] * 0.18
+        + traits[10] * 0.14
+        + traits[14] * 0.12
+        + motifWeight * 0.08;
     }, 0) / Math.max(1, condensate.length);
     const focusGene = Math.max(0, Math.min(
       geneCount - 1,

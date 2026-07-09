@@ -7,6 +7,15 @@ const CHEMICAL_CAPACITY = 16;
 const TRANSFER_CHEMICAL_LIMIT = 4;
 const CONTEXT_BYTE_COUNT = 16;
 const ECOLOGY_DETAIL_LIMIT = 4;
+const FORMAL_COLOR_BYTE_RANGES = [
+  [55, 110],  // rigidity/stiffness produced by formal ecology projection
+  [140, 200], // mobility/fluidity
+  [30, 105],  // reactivity
+  [25, 140],  // energy
+  [35, 110],  // field/signal
+  [125, 165], // permeability/transport
+  [78, 94],   // persistence/stability
+];
 
 function clampByte(value) {
   if (!Number.isFinite(value)) return 0;
@@ -269,6 +278,56 @@ export class Cell {
     return bytes.reduce((descriptor, byte, index) => descriptor | (BigInt(byte) << BigInt(index * 8)), 0n);
   }
 
+  getChemistryView() {
+    const e = this.getChemicalEcologyDescriptor();
+    const signature = this._ecologyCache?.signature || "";
+    if (this._chemistryViewCache?.signature === signature) return this._chemistryViewCache.value;
+    const view = {
+      sizeMass: e[0] || 0,
+      rigidity: e[1] || 0,
+      mobility: e[2] || 0,
+      energy: e[3] || 0,
+      field: e[4] || 0,
+      reactivity: e[5] || 0,
+      permeability: e[6] || 0,
+      persistence: e[7] || 0,
+      freeValence: e[8] || 0,
+      strain: e[9] || 0,
+      motifEntropy: e[10] || 0,
+      motifDominance: e[11] || 0,
+      exposedPolar: e[12] || 0,
+      inertness: e[13] || 0,
+      mutationAffinity: e[14] || 0,
+      opticalDensity: e[15] || 0,
+      energyPool: e[41] || 0,
+      mobilePolarPool: e[42] || 0,
+      stabilityDistribution: e[43] || 0,
+      saturationPressure: e[47] || 0,
+      siteFree: e[48] || 0,
+      siteEn: e[49] || 0,
+      siteCharge: e[50] || 0,
+      siteAccessibility: e[51] || 0,
+      siteStrain: e[52] || 0,
+      siteMotif: e[53] || 0,
+      sitePolarity: e[54] || 0,
+      sitePool: e[55] || 0,
+      chemicalDiversity: e[56] || 0,
+      motifOverflow: e[57] || 0,
+      reactiveTail: e[40] || 0,
+      reactionAffinity: e[59] || 0,
+      transportAffinity: e[60] || 0,
+      renderPigment: e[61] || 0,
+      reproductionAffinity: e[62] || 0,
+      regulatoryTension: e[63] || 0,
+      motifHueA: e[32] || 0,
+      motifWeightA: e[33] || 0,
+      motifHueB: e[34] || 0,
+      motifWeightB: e[35] || 0,
+    };
+    this._chemistryViewCache = { signature, value: view };
+    return view;
+  }
+
   getDescriptorByte(index) {
     if (this._tickDescriptorCache) {
       return this._tickDescriptorCache[index];
@@ -292,19 +351,19 @@ export class Cell {
   }
 
   getColor() {
-    const stiffness = normalizeByte(this.getDescriptorByte(0), 90, 215);
-    const fluidity = normalizeByte(this.getDescriptorByte(1), 160, 215);
-    const reactivity = normalizeByte(this.getDescriptorByte(2), 45, 95);
-    const energy = normalizeByte(this.getDescriptorByte(3), 0, 90);
-    const signal = normalizeByte(this.getDescriptorByte(4), 150, 220);
-    const permeability = normalizeByte(this.getDescriptorByte(5), 115, 175);
-    const stability = normalizeByte(this.getDescriptorByte(6), 165, 210);
+    const stiffness = normalizeByte(this.getDescriptorByte(0), ...FORMAL_COLOR_BYTE_RANGES[0]);
+    const fluidity = normalizeByte(this.getDescriptorByte(1), ...FORMAL_COLOR_BYTE_RANGES[1]);
+    const reactivity = normalizeByte(this.getDescriptorByte(2), ...FORMAL_COLOR_BYTE_RANGES[2]);
+    const energy = normalizeByte(this.getDescriptorByte(3), ...FORMAL_COLOR_BYTE_RANGES[3]);
+    const signal = normalizeByte(this.getDescriptorByte(4), ...FORMAL_COLOR_BYTE_RANGES[4]);
+    const permeability = normalizeByte(this.getDescriptorByte(5), ...FORMAL_COLOR_BYTE_RANGES[5]);
+    const stability = normalizeByte(this.getDescriptorByte(6), ...FORMAL_COLOR_BYTE_RANGES[6]);
     const opticalMass = Math.max(this.metrics.mass || 0, this.getDescriptorByte(7));
     const chemicalSaturation = clamp01(this.chemicalContext.size / MAX_CHEMICALS_BASE);
     const maturity = clamp01(1 - Math.exp(-(this.metrics.age || 0) / 10));
-    const transport = clamp01(permeability * 0.65 + fluidity * 0.35);
-    const activity = clamp01(reactivity * 0.84 + energy * 0.16);
-    const field = clamp01(signal * 0.86 + energy * 0.14);
+    const transport = clamp01(permeability * 0.48 + fluidity * 0.26 + signal * 0.16 + energy * 0.10);
+    const activity = clamp01(reactivity * 0.68 + energy * 0.24 + stiffness * 0.08);
+    const field = clamp01(signal * 0.70 + stability * 0.18 + energy * 0.12);
     const porosity = clamp01(transport * 0.62 + fluidity * 0.18 + permeability * 0.20);
 
     const metabolic = [
@@ -313,11 +372,11 @@ export class Cell {
       colorChannel(transport),
     ];
     const opticalDensity = clamp01(1 - Math.exp(-opticalMass / 18));
-    const structure = clamp01(stiffness * 0.42 + stability * 0.36 + opticalDensity * 0.22);
+    const structure = clamp01(stiffness * 0.54 + stability * 0.28 + reactivity * 0.18);
     const structural = [
-      colorChannel(structure * 0.82 + stiffness * 0.18),
-      colorChannel(stability * 0.48 + signal * 0.24 + opticalDensity * 0.18 + energy * 0.10),
-      colorChannel(porosity * (1 - structure * 0.32) + fluidity * 0.12),
+      colorChannel(structure * 0.72 + energy * 0.16 + reactivity * 0.12),
+      colorChannel(stability * 0.50 + signal * 0.28 + opticalDensity * 0.10 + energy * 0.12),
+      colorChannel(porosity * 0.58 + fluidity * 0.24 + permeability * 0.18),
     ];
     const materialOpacity = 0.72 + stiffness * 0.32 + stability * 0.28 + energy * 0.12 + chemicalSaturation * 0.18;
     const maturityFactor = 0.42 + maturity * 0.58;
@@ -335,13 +394,14 @@ export class Cell {
   }
 
   getPhaseProjection() {
-    const stiffness = this.getDescriptorByte(0) / 255;
-    const fluidity = this.getDescriptorByte(1) / 255;
-    const reactivity = this.getDescriptorByte(2) / 255;
-    const energy = this.getDescriptorByte(3) / 255;
-    const signal = this.getDescriptorByte(4) / 255;
-    const permeability = this.getDescriptorByte(5) / 255;
-    const stability = this.getDescriptorByte(6) / 255;
+    const view = this.getChemistryView();
+    const stiffness = clamp01(0.68 * view.rigidity + 0.20 * view.motifDominance + 0.12 * view.saturationPressure);
+    const fluidity = clamp01(0.62 * view.mobility + 0.24 * view.transportAffinity + 0.14 * (1 - stiffness));
+    const reactivity = clamp01(0.52 * view.reactivity + 0.24 * view.reactiveTail + 0.24 * view.reactionAffinity);
+    const energy = clamp01(0.48 * view.energy + 0.34 * view.energyPool + 0.18 * view.freeValence);
+    const signal = clamp01(0.48 * view.field + 0.22 * view.renderPigment + 0.18 * view.exposedPolar + 0.12 * view.sitePolarity);
+    const permeability = clamp01(0.52 * view.permeability + 0.30 * view.transportAffinity + 0.18 * view.mobilePolarPool);
+    const stability = clamp01(0.48 * view.persistence + 0.24 * view.stabilityDistribution + 0.16 * (1 - view.strain) + 0.12 * view.motifDominance);
     const descriptorMass = this.getDescriptorByte(7);
     const material = clamp01(1 - Math.exp(-Math.max(this.metrics.mass || 0, descriptorMass) / 95));
     const maturity = clamp01(1 - Math.exp(-(this.metrics.age || 0) / 24));
@@ -352,10 +412,10 @@ export class Cell {
       (this.lastExecution?.externalActions || 0) * 0.7
       + (this.lastExecution?.contextReads || 0) * 0.06
     );
-    const carrierBalance = softBand(reactivity, 0.38, 0.38);
-    const signalField = smoothRise(signal * 255, 135, 220);
-    const energyField = smoothRise(energy * 255, 6, 90);
-    const stableField = smoothRise(stability * 255, 155, 225);
+    const carrierBalance = clamp01(0.55 * softBand(reactivity, 0.38, 0.38) + 0.25 * view.transportAffinity + 0.20 * view.siteAccessibility);
+    const signalField = clamp01(0.66 * signal + 0.20 * view.renderPigment + 0.14 * view.reproductionAffinity);
+    const energyField = clamp01(0.62 * energy + 0.24 * view.energyPool + 0.14 * view.freeValence);
+    const stableField = clamp01(0.70 * stability + 0.18 * view.motifDominance + 0.12 * (1 - view.regulatoryTension));
     const transport = clamp01(permeability * 0.62 + fluidity * 0.28 + (1 - stiffness) * 0.10);
 
     const bloomStrength = clamp01(
@@ -369,7 +429,7 @@ export class Cell {
     const reproductivePotential = clamp01(
       bloomStrength
       * (0.35 + actionDrive * 0.65)
-      * (0.35 + energyField * 0.35 + carrierBalance * 0.30)
+      * (0.30 + energyField * 0.30 + carrierBalance * 0.24 + view.reproductionAffinity * 0.16)
       * (0.55 + stableField * 0.45)
     );
     const emissionPotential = clamp01(
@@ -399,20 +459,15 @@ export class Cell {
   }
 
   getPollenChemicalAffinity(chemical) {
-    if (!chemical?.getDescriptor) return 0;
-    const descriptor = chemical.getDescriptor();
-    const size = descriptorByte(descriptor, 0);
-    const stiffness = descriptorByte(descriptor, 1) / 255;
-    const fluidity = descriptorByte(descriptor, 2) / 255;
-    const signal = descriptorByte(descriptor, 4) / 255;
-    const reactivity = descriptorByte(descriptor, 5) / 255;
-    const penetrability = descriptorByte(descriptor, 6) / 255;
-    const stability = descriptorByte(descriptor, 7) / 255;
+    if (!chemical) return 0;
+    const traits = chemical.getTraitVector
+      ? chemical.getTraitVector()
+      : traitVectorFromDescriptor(chemical.getDescriptor?.() || 0n);
 
-    const smallEnough = clamp01(1 - normalizeByte(size, 8, 52));
-    const volatility = clamp01(fluidity * (1 - stiffness) * (0.35 + penetrability * 0.65));
-    const carrier = clamp01(signal * (0.40 + stability * 0.60));
-    const reactiveWindow = softBand(reactivity, 0.34, 0.42);
+    const smallEnough = clamp01(1 - traits[0]);
+    const volatility = clamp01(traits[2] * (1 - traits[1]) * (0.35 + traits[6] * 0.65));
+    const carrier = clamp01((0.45 * traits[4] + 0.25 * traits[12] + 0.15 * traits[10] + 0.15 * traits[15]) * (0.40 + traits[7] * 0.60));
+    const reactiveWindow = softBand(traits[5], 0.34, 0.42);
 
     return clamp01(volatility * carrier * reactiveWindow * (0.35 + smallEnough * 0.65));
   }
@@ -697,17 +752,21 @@ export class Cell {
 
   transferChemicalsToNeighbors(neighbors) {
     if (!neighbors || neighbors.length === 0) return [];
-    const transferStrength = this.getDescriptorByte(4) / 255;
+    const view = this.getChemistryView();
+    const transferStrength = clamp01(0.48 * view.transportAffinity + 0.22 * view.permeability + 0.18 * view.mobilePolarPool + 0.12 * (1 - view.saturationPressure));
     if (transferStrength < 0.1) return [];
 
     const orderedNeighbors = [...neighbors]
       .filter(Boolean)
       .sort((a, b) => a.id - b.id);
     const weightedNeighbors = orderedNeighbors
-      .map((neighbor) => ({
-        neighbor,
-        receptivity: neighbor.getDescriptorByte(5) / 255,
-      }))
+      .map((neighbor) => {
+        const neighborView = neighbor.getChemistryView();
+        return {
+          neighbor,
+          receptivity: clamp01(0.42 * neighborView.permeability + 0.28 * neighborView.transportAffinity + 0.18 * (1 - neighborView.saturationPressure) + 0.12 * neighborView.mobilePolarPool),
+        };
+      })
       .filter((entry) => entry.receptivity >= 0.01);
     const receptivityTotal = weightedNeighbors.reduce((sum, entry) => sum + entry.receptivity, 0);
     if (receptivityTotal <= 0) return [];

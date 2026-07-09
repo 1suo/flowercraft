@@ -89,10 +89,31 @@ function quantizedUnitHash(key) {
   return (stableHashString(String(key)) >>> 0) / 0xffffffff;
 }
 
+function rgbToHue(rgb) {
+  const [r, g, b] = rgb.map(clamp01);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  if (d <= 0.000001) return 0;
+  let h;
+  if (max === r) h = ((g - b) / d) % 6;
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return ((h / 6) + 1) % 1;
+}
+
 const MOTIF_CANONICAL_PERMUTATION_CAP = 64;
 const SITE_DESCRIPTOR_LIMIT = 8;
 const MOTIF_SPECTRUM_LIMIT = 16;
 const INTERACTION_CANDIDATE_LIMIT = 12;
+const TRANSITION_OPERATOR_ORDER = {
+  BOND_FORM: 0,
+  SYNTHESIS: 1,
+  EXCHANGE: 2,
+  BOND_BREAK: 3,
+  FRAGMENTATION: 4,
+  NO_OP: 9,
+};
 
 // --- Emergent Matrix Utilities ---
 const Matrix = {
@@ -1124,6 +1145,51 @@ export class Chemical {
     return vector;
   }
 
+  getFormalSummary() {
+    const traits = this.getTraitVector();
+    const motifs = this.getMotifSpectrum(2, 4);
+    const sites = this.getSiteDescriptors(4);
+    const legacy = this.deriveMolecularProperties();
+    const dominantMotif = motifs[0] || null;
+    const summary = {
+      traits,
+      motifs,
+      sites,
+      legacy,
+      label: dominantMotif
+        ? `M${Math.round((dominantMotif.hashUnit || 0) * 255).toString(16).padStart(2, "0")}`
+        : legacy.archetype,
+      hue: dominantMotif
+        ? (dominantMotif.hashUnit || 0)
+        : clamp01(0.12 + traits[4] * 0.45 + traits[5] * 0.25 - traits[1] * 0.12),
+      saturation: clamp01(0.28 + traits[5] * 0.22 + traits[10] * 0.18 + traits[12] * 0.16 + traits[14] * 0.14),
+      value: clamp01(0.32 + traits[3] * 0.20 + traits[7] * 0.18 + traits[15] * 0.14 + traits[0] * 0.10),
+      mass: traits[0],
+      rigidity: traits[1],
+      mobility: traits[2],
+      energy: traits[3],
+      field: traits[4],
+      reactivity: traits[5],
+      permeability: traits[6],
+      persistence: traits[7],
+      motifEntropy: traits[10],
+      motifDominance: traits[11],
+      reactiveSites: traits[14],
+      opticalDensity: traits[15],
+    };
+    const semanticRaw = [
+      clamp01((0.52 * traits[5] + 0.24 * traits[3] + 0.24 * traits[14]) / 0.28),
+      clamp01((0.46 * traits[4] + 0.28 * traits[12] + 0.16 * traits[6] + 0.10 * traits[7]) / 0.34),
+      clamp01((0.38 * traits[1] + 0.30 * traits[10] + 0.18 * traits[11] + 0.14 * traits[0]) / 0.60),
+    ];
+    const min = Math.min(...semanticRaw);
+    const max = Math.max(...semanticRaw);
+    const span = Math.max(0.000001, max - min);
+    summary.semanticColor = semanticRaw.map((value) => clamp01(0.18 + ((value - min) / span) * 0.72));
+    summary.hue = rgbToHue(summary.semanticColor);
+    return summary;
+  }
+
   _formalEnergy(env = {}) {
     const fields = this._computeFormalFields();
     const traits = this.getTraitVector();
@@ -1147,6 +1213,7 @@ export class Chemical {
         q8(a.activation) - q8(b.activation) ||
         q8Signed(a.deltaE) - q8Signed(b.deltaE) ||
         q8(b.compatibility) - q8(a.compatibility) ||
+        (TRANSITION_OPERATOR_ORDER[a.operator] ?? 8) - (TRANSITION_OPERATOR_ORDER[b.operator] ?? 8) ||
         a.tieKey.localeCompare(b.tieKey)
       ));
     const ordered = legal.length ? legal : [{
@@ -1184,8 +1251,9 @@ export class Chemical {
     for (const edge of selfFields.edges) {
       const deltaE = edge.bondStability - edge.bondStrain - selfEnergy;
       const barrier = clamp01(0.25 + 0.35 * edge.bondStability + 0.2 * (1 - edge.bondStrain));
+      const separates = this._edgeSeparates(edge.a, edge.b);
       pushCandidate({
-        operator: "BOND_BREAK",
+        operator: separates ? "FRAGMENTATION" : "BOND_BREAK",
         type: "break",
         mol: "A",
         idx: edge.index,
@@ -1208,7 +1276,8 @@ export class Chemical {
         selfPairs.push([selfSites[a], selfSites[b]]);
       }
     }
-    for (const [left, right] of selfPairs.slice(0, INTERACTION_CANDIDATE_LIMIT)) {
+    const boundedSelfPairs = selfPairs.slice(0, INTERACTION_CANDIDATE_LIMIT);
+    for (const [left, right] of boundedSelfPairs) {
       const compatibility = this._siteCompatibility(left, right, env);
       const barrier = clamp01(0.35 * (1 - Math.min(left.accessibility, right.accessibility)) + 0.25 * mean([left.strain, right.strain]) + 0.2 * (1 - compatibility));
       pushCandidate({
@@ -1224,16 +1293,41 @@ export class Chemical {
       });
     }
 
+    for (const edge of selfFields.edges.slice(0, INTERACTION_CANDIDATE_LIMIT)) {
+      const breakNodes = new Set([edge.a, edge.b]);
+      for (const [left, right] of boundedSelfPairs) {
+        if (breakNodes.has(left.atomIndex) && breakNodes.has(right.atomIndex)) continue;
+        const compatibility = this._siteCompatibility(left, right, env);
+        const strainRelief = edge.bondStrain * 0.45 + (1 - edge.bondStability) * 0.25;
+        const barrier = clamp01(0.28 + 0.28 * edge.bondStability + 0.22 * (1 - compatibility));
+        pushCandidate({
+          operator: "EXCHANGE",
+          type: "exchange",
+          mol: "A",
+          idx: edge.index,
+          breakI: edge.a,
+          breakJ: edge.b,
+          i: left.atomIndex,
+          j: right.atomIndex,
+          E: barrier - compatibility - strainRelief,
+          compatibility,
+          deltaE: barrier - compatibility - strainRelief,
+          barrier,
+        });
+      }
+    }
+
     if (other) {
       const otherFields = other._computeFormalFields();
       const otherSites = other.getSiteDescriptors(SITE_DESCRIPTOR_LIMIT);
+      const crossCandidates = [];
       for (const left of selfSites) {
         if ((selfFields.nodes[left.atomIndex]?.freeRaw || 0) < 1) continue;
         for (const right of otherSites) {
           if ((otherFields.nodes[right.atomIndex]?.freeRaw || 0) < 1) continue;
           const compatibility = this._siteCompatibility(left, right, env);
           const barrier = clamp01(0.35 * (1 - Math.min(left.accessibility, right.accessibility)) + 0.25 * mean([left.strain, right.strain]) + 0.2 * (1 - compatibility));
-          pushCandidate({
+          const candidate = {
             operator: "SYNTHESIS",
             type: "cross",
             i: left.atomIndex,
@@ -1242,6 +1336,34 @@ export class Chemical {
             compatibility,
             deltaE: barrier - compatibility,
             barrier,
+          };
+          crossCandidates.push(candidate);
+          pushCandidate(candidate);
+        }
+      }
+      const breakEdges = [
+        ...selfFields.edges.map((edge) => ({ edge, mol: "A" })),
+        ...otherFields.edges.map((edge) => ({ edge, mol: "B" })),
+      ].sort((a, b) => (
+        q8(a.edge.bondStability) - q8(b.edge.bondStability) ||
+        q8(b.edge.bondStrain) - q8(a.edge.bondStrain) ||
+        a.mol.localeCompare(b.mol) ||
+        a.edge.index - b.edge.index
+      )).slice(0, Math.min(4, INTERACTION_CANDIDATE_LIMIT));
+      for (const cross of crossCandidates.slice(0, INTERACTION_CANDIDATE_LIMIT)) {
+        for (const { edge, mol } of breakEdges) {
+          const strainRelief = edge.bondStrain * 0.45 + (1 - edge.bondStability) * 0.25;
+          pushCandidate({
+            ...cross,
+            operator: "EXCHANGE",
+            type: "exchange",
+            mol,
+            idx: edge.index,
+            breakI: edge.a,
+            breakJ: edge.b,
+            deltaE: clampSigned((cross.deltaE || 0) - strainRelief),
+            barrier: clamp01((cross.barrier || 0) + 0.12 * edge.bondStability),
+            tieKey: `EXCHANGE:${mol}:${edge.a}-${edge.b}:${cross.i}-${cross.j}`,
           });
         }
       }
@@ -1843,7 +1965,20 @@ export class Chemical {
       };
     }
 
-    const result = this._applyTransitions(transitions, other);
+    let result = null;
+    for (const transition of transitions) {
+      result = this._materializeTransition(transition, other);
+      if (result && (result.bondsFormed > 0 || result.bondsBroken > 0 || transition.operator === "NO_OP")) break;
+    }
+    if (!result) {
+      result = {
+        products: [this, other].filter(Boolean),
+        bondsFormed: 0,
+        bondsBroken: 0,
+        changes: [],
+        insight: "No legal materialized transition."
+      };
+    }
 
     const finalAtoms = result.products.reduce((s, p) => s + p.nodes.length, 0);
     if (finalAtoms !== initialAtoms) {
@@ -1917,6 +2052,125 @@ export class Chemical {
       bondsBroken: 0,
       changes: [],
     };
+  }
+
+  _materializeTransition(transition, other) {
+    switch (transition.operator) {
+      case "BOND_FORM":
+        return this._materializeBondForm(transition, other);
+      case "SYNTHESIS":
+        return this._materializeSynthesis(transition, other);
+      case "BOND_BREAK":
+      case "FRAGMENTATION":
+        return this._materializeBondBreak(transition, other);
+      case "EXCHANGE":
+        return this._materializeExchange(transition, other);
+      default:
+        return {
+          products: [this, other].filter(Boolean),
+          bondsFormed: 0,
+          bondsBroken: 0,
+          changes: [],
+        };
+    }
+  }
+
+  _materializeBondForm(transition, other) {
+    if (!Number.isInteger(transition.i) || !Number.isInteger(transition.j)) return null;
+    const clone = this._deepClone();
+    if (!clone.addEdgeIncremental(transition.i, transition.j, 0)) return null;
+    clone.initTopology();
+    return {
+      products: [clone, other].filter(Boolean),
+      bondsFormed: 1,
+      bondsBroken: 0,
+      changes: [transition],
+      transition,
+    };
+  }
+
+  _materializeSynthesis(transition, other) {
+    if (!other || !Number.isInteger(transition.i) || !Number.isInteger(transition.j)) return null;
+    const merged = this._mergedWith(other);
+    const offset = this.nodes.length;
+    if (!merged.addEdgeIncremental(transition.i, transition.j + offset, 0)) return null;
+    merged.initTopology();
+    return {
+      products: [merged],
+      bondsFormed: 1,
+      bondsBroken: 0,
+      changes: [transition],
+      transition,
+    };
+  }
+
+  _materializeBondBreak(transition, other) {
+    const molA = this._deepClone();
+    const molB = other ? other._deepClone() : null;
+    const target = transition.mol === "B" ? molB : molA;
+    if (!target || !target.removeEdgeIncremental(transition.breakI ?? transition.i, transition.breakJ ?? transition.j)) return null;
+    target.initTopology();
+    const products = [];
+    products.push(...molA.splitIntoFragments());
+    if (molB) products.push(...molB.splitIntoFragments());
+    return {
+      products,
+      bondsFormed: 0,
+      bondsBroken: 1,
+      changes: [transition],
+      transition,
+    };
+  }
+
+  _materializeExchange(transition, other) {
+    if (!Number.isInteger(transition.breakI) || !Number.isInteger(transition.breakJ)) return null;
+    if (other && transition.type === "exchange") {
+      const sourceA = this._deepClone();
+      const sourceB = other._deepClone();
+      const breakTarget = transition.mol === "B" ? sourceB : sourceA;
+      if (!breakTarget.removeEdgeIncremental(transition.breakI, transition.breakJ)) return null;
+      breakTarget.initTopology();
+      const merged = sourceA._mergedWith(sourceB);
+      const offset = sourceA.nodes.length;
+      const left = transition.i;
+      const right = transition.j + offset;
+      if (!merged.addEdgeIncremental(left, right, 0)) return null;
+      merged.initTopology();
+      return {
+        products: [merged],
+        bondsFormed: 1,
+        bondsBroken: 1,
+        changes: [transition],
+        transition,
+      };
+    }
+
+    const clone = this._deepClone();
+    if (!clone.removeEdgeIncremental(transition.breakI, transition.breakJ)) return null;
+    if (!clone.addEdgeIncremental(transition.i, transition.j, 0)) return null;
+    clone.initTopology();
+    return {
+      products: [clone],
+      bondsFormed: 1,
+      bondsBroken: 1,
+      changes: [transition],
+      transition,
+    };
+  }
+
+  _mergedWith(other) {
+    const offset = this.nodes.length;
+    const merged = new Chemical(`${this.id}_${other.id}_merged`);
+    merged.nodes = [
+      ...this.nodes.map((n, index) => ({ ...n, id: index, atomId: index })),
+      ...other.nodes.map((n, index) => ({ ...n, id: index + offset, atomId: index + offset })),
+    ];
+    merged.edges = [
+      ...this.edges.map((e) => [...e]),
+      ...other.edges.map((e) => [e[0] + offset, e[1] + offset, e[2]]),
+    ];
+    merged.initTopology();
+    return merged;
   }
 
   _handleBreaking(breaks, other) {
@@ -2245,6 +2499,22 @@ export class Chemical {
     return this.edges.some(
       ([a, b]) => (a === i && b === j) || (a === j && b === i),
     );
+  }
+  _edgeSeparates(aIdx, bIdx) {
+    if (!this._hasBond(aIdx, bIdx)) return false;
+    const visited = new Set([aIdx]);
+    const stack = [aIdx];
+    while (stack.length) {
+      const cur = stack.pop();
+      for (const nb of this.topology[cur]?.adj || []) {
+        if ((cur === aIdx && nb === bIdx) || (cur === bIdx && nb === aIdx)) continue;
+        if (nb === bIdx) return false;
+        if (visited.has(nb)) continue;
+        visited.add(nb);
+        stack.push(nb);
+      }
+    }
+    return true;
   }
   detectCycle(a, b) {
     if (typeof a === "number" && typeof b === "number") {

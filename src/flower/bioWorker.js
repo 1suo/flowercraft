@@ -201,6 +201,7 @@ function sendUpdate() {
     return {
       id: c.id,
       color: c.getColor(),
+      chemistryView: c.getChemistryView(),
       activeGeneIndex: c.activeGeneIndex,
       mass: phys.mass,
       stiffness: phys.stiffness,
