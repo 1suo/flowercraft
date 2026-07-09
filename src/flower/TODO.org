@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-09] Implemented full GPU XPBD live volume and collision pass
+    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: GPU XPBD now keeps live topology-filtered vertex-triangle/segment-triangle candidates, topology-filtered edge-edge candidates, and signed closed-volume correction in the WebGPU solve loop. Edge-edge candidates are packed into the existing triangle item buffer to stay under the portable WebGPU eight-storage-buffer limit. Readback repair now also skips graph-local one/two-ring contacts so local folds are not pushed apart as nonlocal collisions. Browser smoke now covers nonlocal edge-edge separation and no-fixed-Y drift semantics. `npm run test:core` and `npm run test:xpbd-gpu-browser` pass; `npm run test:xpbd-realmesh` was stopped after several minutes with no output.
+    Status: WAITING
+
     [2026-07-08] Damped GPU root spin and strengthened outside placement fallback
     Files changed: src/components/FlowerRenderer.vue, src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
