@@ -845,26 +845,125 @@
    - Strain is graph/field strain by default:
      valence overuse, under-saturation pressure, electronegativity mismatch, local branch crowding, cycle tension, and radius/steric pressure. Future spatial strain may be added as another term, not a replacement.
 
-   Formal algebra/equations to define and implement:
-   - Energy functional:
-     `E(M, env) = atom_terms + bond_terms + strain_terms + field_terms + motif_terms + env_terms`.
-     `env` is restricted to scalar environmental fields such as available energy, temperature-like agitation, pH/field analogs, pressure, and cell ecology summaries. It is not a molecule-to-environment special interaction API.
-   - Reaction energy:
-     `deltaE = E(M_after, env) - E(M_before, env)`, where negative `deltaE` is favorable and positive `deltaE` requires available context energy.
-   - Site compatibility:
-     `C(i,j) = valence_fit + polarity_affinity + charge_affinity + motif/catalytic_context - steric_penalty - strain_penalty`.
-   - Activation:
-     `activation = barrier(i,j,T,cell_context) + max(0, deltaE) - catalytic_help`.
-   - A reaction candidate is legal only when `activation <= available_energy(context)` and the resulting molecule graph preserves valence, bounded strain, deterministic ordering, and serialization validity.
-   - Motif spectrum:
-     `Phi(M) = histogram(canonical_hash(neighborhood(v, r), atom/bond/site fields), r=1..3)`.
-   - Projection language:
-     `TraitVector = f(M, Phi, E)`, `SiteDescriptors = g(M, Phi, E)`, `MotifSpectrum = h(M)`, `CellEcology = aggregate(molecules, amounts)`, `Descriptor8 = projectChemicalEcology(CellEcology)`.
-   - The first implementation must commit exact normalized domains for every public projection:
-     intrinsic molecule fields and traits in stable `[0, 1]` ranges unless signed output is explicitly needed; signed terms in `[-1, 1]`; energy/amount totals carried as bounded normalized values plus an optional raw diagnostic value.
-   - Define graph rewrite transition operators for bond formation, bond break, fragment exchange, synthesis, fragmentation, and no-op. Each operator must specify LHS binding, RHS graph construction, conservation/valence constraints, `deltaE`, activation barrier, deterministic ordering, and rollback/invalidity behavior.
-   - Define canonical motif hashing rules: radius expansion order, atom/bond/site field quantization, edge direction handling, neighborhood canonicalization, hash input bytes, collision/tie handling, and stable truncation.
-   - Define exact `CellEcology` vector layout and exact `Descriptor8` projection weights/clamps before replacing the existing descriptor aggregation.
+   Final formal algebra v1:
+   - Scalar helpers:
+     `clamp01(x) = min(1, max(0, finite(x) ? x : 0))`.
+     `clampSigned(x) = min(1, max(-1, finite(x) ? x : 0))`.
+     `sat(x,k) = clamp01(x / (x + k))` for `x >= 0`.
+     `q8(x) = round(clamp01(x) * 255)`.
+     `mean(S) = sum(S) / max(1, |S|)`.
+     All public normalized outputs are `[0,1]`; explicitly signed outputs are `[-1,1]`.
+     `EN_MAX`, `R_MIN`, and `R_MAX` are derived from the active atom bit scheme, not hardcoded per molecule.
+   - Atom field algebra for node `v`:
+     `V(v)=extractValence(type)`, `EN(v)=extractEN(type)`, `R(v)=extractRadius(type)`, `Mass(v)=clamp01(extractMass(type)/1.2)`.
+     `O(e)=1 + (edge_type || 0)` clamped to `1..3`; legacy missing edge type means `O=1`.
+     `U(v)=sum_{e incident v} O(e)`.
+     `freeRaw(v)=V(v)-U(v)`.
+     `free(v)=clamp01((V(v)-U(v))/V(v))`.
+     `over(v)=clamp01((U(v)-V(v))/V(v))`.
+     `satVal(v)=clamp01(U(v)/V(v))`.
+     `enN(v)=clamp01(EN(v)/EN_MAX)`, `rN(v)=clamp01((R(v)-R_MIN)/(R_MAX-R_MIN))`.
+     `charge(v)=clampSigned(sum_{u in N(v)} O(v,u) * (EN(u)-EN(v)) / max(1, V(v)*EN_MAX))`.
+     `steric(v)=clamp01((U(v) / max(0.25, R(v)))^3 / 8)`.
+     `branch(v)=clamp01(max(0, degree(v)-2)/3)`.
+     `cycle(v)=clamp01(cycle_incidence(v)/3)` from biconnected/cyclomatic motif membership.
+   - Bond field algebra for edge `e=(a,b)`:
+     `orderN(e)=O(e)/3`.
+     `enDiff(e)=abs(EN(a)-EN(b))/EN_MAX`.
+     `ionicFit(e)=clamp01(abs(enDiff(e)-0.75)/0.75)`.
+     `covalentFit(e)=1-enDiff(e)`.
+     `polarity(e)=clampSigned((EN(b)-EN(a))/EN_MAX)`.
+     `valenceStress(e)=clamp01((over(a)+over(b)+(1-free(a))*(1-free(b))*0.25)/1.25)`.
+     `stericStress(e)=clamp01((steric(a)+steric(b))/2)`.
+     `fieldStress(e)=clamp01(enDiff(e)*(1-ionicFit(e)))`.
+     `bondStrain(e)=clamp01(0.40*valenceStress(e)+0.25*stericStress(e)+0.20*fieldStress(e)+0.15*abs(orderN(e)-0.34))`.
+     `bondStability(e)=clamp01(0.35*(1-bondStrain(e))+0.25*max(covalentFit(e),ionicFit(e))+0.25*orderN(e)+0.15*mean([Mass(a),Mass(b)]))`.
+     `bondEnergy(e)=orderN(e)*bondStability(e) - bondStrain(e)`.
+   - Molecule energy:
+     `E_atom(M)=mean_v(0.35*over(v)+0.20*steric(v)+0.15*abs(charge(v))+0.15*branch(v)+0.15*(1-free(v))*cycle(v))`.
+     `E_bond(M)=mean_e(0.55*(1-bondStability(e))+0.45*bondStrain(e))`.
+     `E_field(M)=variance_v(enN(v)) * (0.5 + 0.5*mean_v(abs(charge(v))))`.
+     `E_motif(M)=clamp01(0.50*motif_entropy + 0.30*mean_cycle_strain + 0.20*(1-dominant_motif_strength))`.
+     `E_intrinsic(M)=clamp01(0.30*E_atom + 0.30*E_bond + 0.20*E_field + 0.20*E_motif)`.
+     `env` is only scalar context: available energy, temperature-like agitation, field/pH analogs, pressure, and cell ecology summaries. It is not a molecule-to-environment special interaction API.
+     `E(M,env)=clamp01(E_intrinsic(M)+0.10*env.pressure*mean_v(steric(v))-0.10*env.fieldAlignment*mean_v(abs(charge(v))))`.
+   - Derived molecule terms:
+     `cycle_rank_norm = sat(max(0, |E|-|V|+components), 4)`.
+     `compactness_norm = clamp01(|E| / max(1, |V|*(|V|-1)/2))`.
+     `motif_entropy = normalized Shannon entropy of motif weights over the truncated spectrum plus overflow`.
+     `dominant_motif_strength = max motif weight / max(1, total motif weight)`.
+     `mean_cycle_strain = mean_e(bondStrain(e) for edges in cyclic motifs)`.
+     `exposed_polar_site_norm = sat(count_v(accessibility(v)>0.35 and abs(charge(v))>0.25), 6)`.
+     `unstable_exposed_site_norm = sat(count_v(accessibility(v)>0.35 and (free(v)>0.25 or localBondStrain(v)>0.35)), 6)`.
+     `exposed_site_shell_norm = sat(count_v(accessibility(v)>0.35), 8)`.
+   - Intrinsic trait vector `T[16] = chemical.getTraitVector()`:
+     `T0 sizeMass = sat(sum_v Mass(v), 8)`.
+     `T1 rigidity = clamp01(0.35*mean_e(orderN)+0.25*cycle_rank_norm+0.20*mean_v(branch)+0.20*T0)`.
+     `T2 mobility = clamp01(0.45*(1-T0)+0.25*(1-T1)+0.20*mean_v(abs(charge))+0.10*compactness_norm)`.
+     `T3 energyDensity = clamp01(0.45*mean_e(max(0,bondEnergy))+0.35*mean_e(bondStrain)+0.20*mean_v(free))`.
+     `T4 fieldStrength = clamp01(0.45*sqrt(variance_v(enN))+0.35*mean_v(abs(charge))+0.20*exposed_polar_site_norm)`.
+     `T5 reactivity = clamp01(0.40*mean_v(free)+0.35*mean_e(bondStrain)+0.25*unstable_exposed_site_norm)`.
+     `T6 permeability = clamp01(0.30*T2+0.25*(1-T0)+0.20*T4+0.15*(1-T1)+0.10*exposed_site_shell_norm)`.
+     `T7 persistence = clamp01(0.40*(1-T5)+0.35*mean_e(bondStability)+0.25*(1-mean_e(bondStrain)))`.
+     `T8 freeValenceReserve = mean_v(free(v))`.
+     `T9 bondStrainReserve = mean_e(bondStrain(e))`.
+     `T10 motifEntropy = motif_entropy`.
+     `T11 dominantMotifStrength = dominant_motif_strength`.
+     `T12 exposedPolarSiteCount = exposed_polar_site_norm`.
+     `T13 hydrophobicNonpolar = clamp01(0.60*(1-T4)+0.40*(1-mean_v(abs(charge))))`.
+     `T14 catalyticCompatibility = clamp01(0.35*T8+0.25*T9+0.20*T10+0.20*T12)`.
+     `T15 opticalMaterialDensity = clamp01(0.45*T0+0.25*T1+0.20*T4+0.10*T11)`.
+   - Site descriptor `S(v)[8] = chemical.getSiteDescriptors(limit=8)`:
+     `[atom_index, free(v), enN(v), charge(v), accessibility(v), localBondStrain(v), motifContext(v), polarityContext(v)]`.
+     `accessibility(v)=clamp01(0.45*free(v)+0.25*(1-steric(v))+0.20*(1-branch(v))+0.10*(1-cycle(v)))`.
+     `localBondStrain(v)=mean_{e incident v} bondStrain(e)`.
+     `motifContext(v)=clamp01(0.60*cycle(v)+0.40*dominant_motif_membership(v))`.
+     `polarityContext(v)=clampSigned(0.70*charge(v)+0.30*(enN(v)-mean_u(enN(u))))`.
+     Site score for sorting is `0.40*free + 0.25*accessibility + 0.20*localBondStrain + 0.15*abs(polarityContext)`, then descending free, descending local strain, ascending atom index.
+   - Canonical motif spectrum `Phi(M)=chemical.getMotifSpectrum(radius=2, limit=16)`:
+     For each root atom and each radius `r in 1..3`, collect BFS neighborhood nodes with distance `<=r`.
+     Relabel nodes by sorted tuple `[distance_from_root, atom_type, q8(free), q8(abs(charge)), q8(steric), original_index]`.
+     Encode node tokens as `n:local_id:type:q8(free):q8((charge+1)/2):q8(steric):q8(branch):q8(cycle)`.
+     Encode undirected edge tokens as `e:min_local:max_local:O:q8(bondStrain):q8(bondStability):q8((polarity+1)/2)`.
+     Hash UTF-8 bytes of `r|root_token|node_tokens_sorted|edge_tokens_sorted` with the project stable hash.
+     Histogram weight is `1 + 0.25*sum_edges bondStrain + 0.25*sum_nodes accessibility`.
+     Sort spectrum entries by descending weight, smaller radius, then hash. Truncate to `limit`; append `overflowWeight` and `overflowCount` diagnostics without changing the fixed returned entry count.
+   - Reaction/rewrite algebra:
+     Candidate key is `[operator, lhs_site_keys, rhs_hash, deltaE_q8, activation_q8]`; lower key wins ties.
+     `BOND_FORM`: bind two sites with no existing edge and `freeRaw >= O`; RHS adds edge order `O`; legal if no valence overflow unless `env.availableEnergy` pays overflow penalty.
+     `BOND_BREAK`: bind one edge; RHS removes edge; legal if both fragments keep at least one node and `deltaE + breakBarrier <= env.availableEnergy`.
+     `EXCHANGE`: bind edge `(a,b)` and free site `c`; RHS removes `(a,b)` and adds `(a,c)` or `(b,c)` chosen by lower activation; conserves nodes and total bond order.
+     `SYNTHESIS`: cross-molecule `BOND_FORM`; RHS is merged molecule with all nodes/edges plus new bridge edge.
+     `FRAGMENTATION`: `BOND_BREAK` whose RHS disconnects the graph; returns ordered fragments by structural key.
+     `NO_OP`: explicit candidate when no legal operator has `activation <= env.availableEnergy`.
+     `deltaE = E(products,env) - E(reactants,env)`.
+     `compat(i,j,env)=clamp01(0.30*valence_fit+0.20*polarity_affinity+0.15*charge_affinity+0.20*motif_affinity+0.15*catalytic_affinity-0.20*steric_penalty-0.20*strain_penalty)`.
+     `barrier=clamp01(0.35*steric_penalty+0.25*strain_penalty+0.20*(1-valence_fit)+0.20*(1-motif_affinity))`.
+     `activation=clamp01(barrier + max(0,deltaE) - env.catalyticHelp - env.temperature*0.10)`.
+     A non-`NO_OP` candidate is legal only if serialization is valid, all node indices remain canonicalizable, valence overflow is zero or explicitly energy-paid, and bounded strain after rewrite is not higher than `min(0.95, beforeStrain + env.strainTolerance)`.
+   - Cell ecology vector `C[64] = cell.getChemicalEcologyDescriptor()`:
+     `C0..C15` weighted mean of molecule traits by amount.
+     `C16..C31` weighted variance of molecule traits by amount.
+     `C32..C39` four dominant motif clusters as `[hashUnit0, weight0, hashUnit1, weight1, hashUnit2, weight2, hashUnit3, weight3]`.
+     `C40 reactiveTail = weighted mean of top quartile T5`.
+     `C41 energeticPool = weighted sum amount*T3*T8 normalized with sat(x,16)`.
+     `C42 mobilePolarPool = weighted sum amount*T2*T4*T6 normalized with sat(x,16)`.
+     `C43 persistenceMean = C7`.
+     `C44 persistenceVariance = C23`.
+     `C45 concentrationTotal = sat(sum amounts,32)`.
+     `C46 massTotal = sat(sum amount*T0,32)`.
+     `C47 saturationPressure = clamp01(C45*(0.5+0.5*C46)*(0.5+0.5*C1))`.
+     `C48..C55` reactive site pool means from site descriptors: free, EN, signed charge mapped to `[0,1]`, accessibility, strain, motif, signed polarity mapped to `[0,1]`, count normalized.
+     `C56..C63` reserved deterministic diagnostics: moleculeCount, motifOverflowWeight, motifOverflowCount, reactionCandidateDensity, transportAffinity, renderPigment, reproductionAffinity, mutationAffinity.
+   - Hot descriptor projection `Descriptor8 = cell.projectChemicalEcology(C)`:
+     Byte 0 stiffness/structure `D0=q8(0.55*C1 + 0.20*C43 + 0.15*C47 + 0.10*C33)`.
+     Byte 1 fluidity `D1=q8(0.45*C2 + 0.25*(1-C1) + 0.20*C42 + 0.10*(1-C47))`.
+     Byte 2 reactivity `D2=q8(0.45*C5 + 0.25*C40 + 0.20*C41 + 0.10*C48)`.
+     Byte 3 energy `D3=q8(0.45*C3 + 0.35*C41 + 0.20*C8)`.
+     Byte 4 transfer/signal `D4=q8(0.35*C4 + 0.25*C42 + 0.20*C12 + 0.20*C60)`.
+     Byte 5 permeability `D5=q8(0.45*C6 + 0.25*C2 + 0.20*C42 + 0.10*(1-C46))`.
+     Byte 6 visual/stability `D6=q8(0.35*C15 + 0.25*C43 + 0.20*C11 + 0.20*C61)`.
+     Byte 7 mass/material `D7=q8(0.50*C46 + 0.25*C0 + 0.25*C45)`.
 
    Required APIs:
    - Add cached deterministic intrinsic `chemical.getTraitVector()` with stable 16-float layout:
@@ -877,12 +976,12 @@
      energy density = total bond energy + strain energy + unstable free sites;
      permeability = size + mobility + polarity + rigidity + exposed-site shell;
      persistence = low reactivity + high bond stability + low strain.
-     Final formulas may tune weights, but each term and clamp/normalization must be specified.
-   - Context must not be part of the intrinsic trait cache key. Context affects `interactionWith(other, context)`, reaction candidate ranking, and explicit contextual projection/ranking helpers only.
-   - Add cached deterministic `chemical.getSiteDescriptors(limit = 8, context?)`.
+     The numeric formulas in "Final formal algebra v1" are the v1 contract; changes require a new TODO revision.
+   - `env` must not be part of the intrinsic trait cache key. Environmental inputs affect `interactionWith(other, env)`, reaction candidate ranking, and explicit contextual projection/ranking helpers only.
+   - Add cached deterministic intrinsic `chemical.getSiteDescriptors(limit = 8)`.
      Each site descriptor is `[atom_index, free_valence, local_EN, local_charge, steric_accessibility, bond_strain, motif_context, polarity_context]`.
    - Add cached deterministic `chemical.getMotifSpectrum(radius = 2, limit = 16)`.
-   - Add `chemical.interactionWith(other, context)` as the only molecule-to-molecule interaction kernel. It returns ordered candidate transitions with best site pair(s), compatibility, `deltaE`, barrier, transition kind, and deterministic tie keys.
+   - Add `chemical.interactionWith(other, env)` as the only molecule-to-molecule interaction kernel. It returns ordered candidate transitions with best site pair(s), compatibility, `deltaE`, barrier, transition kind, and deterministic tie keys.
    - Add `cell.getChemicalEcologyDescriptor()` and `cell.projectChemicalEcology(ecology)`.
      `CellEcology` must include weighted mean and variance of molecule trait vectors, dominant motif clusters, reactive tail summary, available energetic site pool, mobile polar site pool, persistence/stability distribution, concentration/mass totals, and saturation pressure.
    - Do not add direct molecule-to-cell, molecule-to-environment, molecule-to-renderer, molecule-to-growth, or molecule-to-reproduction APIs. Those systems consume projected descriptors/ecology summaries.
@@ -896,18 +995,18 @@
      bytes 0-7 remain hot descriptor bytes; bytes 8-15 remain topology unless a later explicit VM-context task changes the contract. Richer ecology influences VM first through `projectChemicalEcology()`.
 
    Implementation phases:
-   1. Write the formal chemistry algebra in code-adjacent docs and keep `src/flower/NEOLIT.md` synchronized.
+   1. Mirror this formal chemistry algebra in code-adjacent docs and keep `src/flower/NEOLIT.md` synchronized.
    2. Extend molecule storage/projection internals without breaking existing serialized molecule payloads.
    3. Implement trait, site, motif, energy, compatibility, activation, and interaction kernels on `Chemical`.
-   4. Replace ad hoc whole-molecule reaction decisions with `interactionWith(other, context)`.
+   4. Replace ad hoc whole-molecule reaction decisions with `interactionWith(other, env)`.
    5. Implement cell-level ecology aggregation and replace descriptor aggregation with `projectChemicalEcology(ecology)` while preserving the 8-byte descriptor output shape.
    6. Migrate transport, transfer, rendering, growth gates, reproduction, and mutation coupling to consume ecology/trait/site/motif projections instead of named chemical categories or shallow hashes.
    7. Update projection audit and core invariants.
 
    Acceptance criteria:
    - Chemistry can express diverse behavior through graph structure, fields, motifs, and reaction algebra, not named molecule special cases.
-   - The task output includes exact equations, normalized domains, transition operators, conservation constraints, canonical motif hashing, `CellEcology` layout, and `Descriptor8` projection contract.
-   - The same genotype/context replays deterministically.
+   - Implementation matches the exact equations, normalized domains, transition operators, conservation constraints, canonical motif hashing, `CellEcology` layout, and `Descriptor8` projection contract above.
+   - The same genotype/environment replays deterministically.
    - Existing molecule serialization remains readable.
    - Trait vectors do not collapse across random molecules.
    - Site descriptors respond to bond/order/valence changes.
@@ -917,6 +1016,18 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-09] Expanded chemistry TODO into final formal algebra spec
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Replaced remaining placeholder chemistry language with the v1 formal algebra contract: scalar normalization helpers, atom/bond field equations, molecule energy, intrinsic trait vector formulas, site descriptors, canonical motif hashing, reaction graph rewrite operators, cell ecology vector layout, and exact 8-byte descriptor projection.
+    Status: WAITING
+
+    [2026-07-09] Finalized chemical algebra TODO vocabulary
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Normalized contextual chemistry terminology to `env`, kept intrinsic trait/site caches context-free, and constrained environmental influence to molecule-to-molecule interaction ranking and explicit contextual helpers.
+    Status: WAITING
+
     [2026-07-09] Tightened chemical algebra TODO with concrete math contracts
     Files changed: src/flower/TODO.org
     Docs updated: src/flower/TODO.org
