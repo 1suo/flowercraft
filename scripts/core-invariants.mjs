@@ -1132,7 +1132,6 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'topologyMetaBuffer',
     'triangleItemsBuffer',
     'hingeItemsBuffer',
-    'edgeEdgeItemsBuffer',
     'solveAreas',
     'solveHinges',
     'solveVolume',
