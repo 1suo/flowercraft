@@ -8,12 +8,20 @@ export class Hypergraph {
   constructor() {
     this.edges = new Set([[0]]);
     this.vertexInfo = new Map();
+    this.edgeByKey = new Map();
+    this.faceByKey = new Map();
+    this.edgesByVertex = new Map();
+    this.facesByVertex = new Map();
+    this.facesByPair = new Map();
+    this._surfaceFaceKeysSorted = [];
+    this._surfaceFaceKeysDirty = true;
     this.maxVertexId = 0;
     this.rootFrameVertexIds = [0];
     this._transaction = null;
     this._suspendTransaction = false;
     for (const edge of this.edges) {
       this.updateVertexInfo(edge, 1);
+      this.indexEdge(edge, 1);
     }
     this.MAX_VERTICES = config.hypergraph.maxVertices;
   }
@@ -33,9 +41,7 @@ export class Hypergraph {
   addEdge(edge) {
     const normalized = this.normalizeEdge(edge);
     const key = this.edgeKey(normalized);
-    for (const existing of this.edges) {
-      if (this.edgeKey(existing) === key) return false;
-    }
+    if (this.edgeByKey.has(key)) return false;
     this.edges.add(normalized);
     if (this._transaction && !this._suspendTransaction) {
       this._transaction.ops.push({ type: "add", edge: normalized });
@@ -44,20 +50,21 @@ export class Hypergraph {
       this.maxVertexId = Math.max(this.maxVertexId, vertex);
     }
     this.updateVertexInfo(normalized, 1);
+    this.indexEdge(normalized, 1);
     return true;
   }
 
   removeEdge(edge) {
     const key = this.edgeKey(edge);
-    for (const existing of this.edges) {
-      if (this.edgeKey(existing) === key) {
-        this.edges.delete(existing);
-        if (this._transaction && !this._suspendTransaction) {
-          this._transaction.ops.push({ type: "remove", edge: this.edgeArray(existing) });
-        }
-        this.updateVertexInfo(existing, 0);
-        return true;
+    const existing = this.edgeByKey.get(key);
+    if (existing) {
+      this.edges.delete(existing);
+      if (this._transaction && !this._suspendTransaction) {
+        this._transaction.ops.push({ type: "remove", edge: this.edgeArray(existing) });
       }
+      this.updateVertexInfo(existing, 0);
+      this.indexEdge(existing, -1);
+      return true;
     }
     return false;
   }
@@ -68,7 +75,7 @@ export class Hypergraph {
 
   restore(snapshot) {
     this.edges = new Set(snapshot.map((edge) => this.normalizeEdge(edge)));
-    this.rebuildVertexInfo();
+    this.rebuildIndexes();
   }
 
   allocateVertex() {
@@ -101,7 +108,6 @@ export class Hypergraph {
     this._suspendTransaction = false;
     this.maxVertexId = transaction.maxVertexId;
     this.rootFrameVertexIds = [...transaction.rootFrameVertexIds];
-    this.rebuildVertexInfo();
   }
 
   matchVertex(vertex, encodedCondition) {
@@ -112,13 +118,12 @@ export class Hypergraph {
   matchRewriteSpecVertex(vertex, encodedCondition) {
     const topology = this.localRewriteTopology(vertex);
     if (!topology) return false;
-    if (this.surfaceFaces().length === 0) return true;
+    if (this.faceByKey.size === 0) return true;
     const chars = String(encodedCondition).slice(3).padEnd(8, "0");
     const value = (char, fallback = 0) => {
       const parsed = parseInt(char, 36);
       return Number.isFinite(parsed) ? parsed : fallback;
     };
-    const spec = this.parseRewriteSpec(encodedCondition, "R4R00000000");
     const radius = 1 + (value(chars[0]) % 3);
     const minNeighbors = Math.max(0, value(chars[2]) - radius);
     const minFaces = Math.max(1, value(chars[3]) - radius);
@@ -129,8 +134,7 @@ export class Hypergraph {
       && topology.incidentFaces >= minFaces
       && topology.localPairs >= minPairs
       && topology.closedPairs >= minClosedPairs
-      && topology.boundaryBand <= maxBoundary
-      && this.bindAvailableRewriteSpecs(vertex, spec).length > 0;
+      && topology.boundaryBand <= maxBoundary;
   }
 
   executeAction(vertex, encodedAction, encodedMatch = "R4M00000000", context = null) {
@@ -149,11 +153,88 @@ export class Hypergraph {
     return items[(this.actionSeed(encodedAction) + salt) % items.length];
   }
 
+  addToIndex(index, key, value) {
+    if (!index.has(key)) index.set(key, new Set());
+    index.get(key).add(value);
+  }
+
+  removeFromIndex(index, key, value) {
+    const set = index.get(key);
+    if (!set) return;
+    set.delete(value);
+    if (set.size === 0) index.delete(key);
+  }
+
+  indexEdge(edge, delta) {
+    const edgeArray = this.edgeArray(edge);
+    const key = this.edgeKey(edgeArray);
+    if (delta > 0) {
+      this.edgeByKey.set(key, edgeArray);
+      for (const vertex of edgeArray) {
+        this.addToIndex(this.edgesByVertex, vertex, key);
+      }
+      if (edgeArray.length === 3) {
+        this.faceByKey.set(key, edgeArray);
+        for (const vertex of edgeArray) {
+          this.addToIndex(this.facesByVertex, vertex, key);
+        }
+        for (const pairKey of this.edgePairKeys(edgeArray)) {
+          this.addToIndex(this.facesByPair, pairKey, key);
+        }
+        this._surfaceFaceKeysDirty = true;
+      }
+      return;
+    }
+
+    this.edgeByKey.delete(key);
+    for (const vertex of edgeArray) {
+      this.removeFromIndex(this.edgesByVertex, vertex, key);
+    }
+    if (edgeArray.length === 3) {
+      this.faceByKey.delete(key);
+      for (const vertex of edgeArray) {
+        this.removeFromIndex(this.facesByVertex, vertex, key);
+      }
+      for (const pairKey of this.edgePairKeys(edgeArray)) {
+        this.removeFromIndex(this.facesByPair, pairKey, key);
+      }
+      this._surfaceFaceKeysDirty = true;
+    }
+  }
+
+  surfaceFaceKeys() {
+    if (this._surfaceFaceKeysDirty) {
+      this._surfaceFaceKeysSorted = [...this.faceByKey.keys()].sort((a, b) => a.localeCompare(b));
+      this._surfaceFaceKeysDirty = false;
+    }
+    return this._surfaceFaceKeysSorted;
+  }
+
+  faceForKey(key) {
+    const face = this.faceByKey.get(key);
+    return face ? [...face] : null;
+  }
+
+  facesForVertex(vertex) {
+    return [...(this.facesByVertex.get(vertex) || [])]
+      .sort((a, b) => a.localeCompare(b))
+      .map((key) => this.faceForKey(key))
+      .filter(Boolean);
+  }
+
+  facesForPair(pairKey) {
+    return [...(this.facesByPair.get(pairKey) || [])]
+      .sort((a, b) => a.localeCompare(b))
+      .map((key) => this.faceForKey(key))
+      .filter(Boolean);
+  }
+
+  localSurfacePairCount(pairKey) {
+    return this.facesByPair.get(pairKey)?.size || 0;
+  }
+
   surfaceFaces() {
-    return [...this.edges]
-      .map((edge) => this.edgeArray(edge))
-      .filter((edge) => edge.length === 3)
-      .sort((a, b) => this.edgeKey(a).localeCompare(this.edgeKey(b)));
+    return this.surfaceFaceKeys().map((key) => this.faceForKey(key)).filter(Boolean);
   }
 
   orientedSurfaceFaces() {
@@ -225,11 +306,7 @@ export class Hypergraph {
   }
 
   edgeExists(edge) {
-    const key = this.edgeKey(edge);
-    for (const existing of this.edges) {
-      if (this.edgeKey(existing) === key) return true;
-    }
-    return false;
+    return this.edgeByKey.has(this.edgeKey(edge));
   }
 
   localRewriteTopology(vertex) {
@@ -238,7 +315,7 @@ export class Hypergraph {
     const counts = [...info.edgeTypes.values()];
     return {
       neighbors: info.neighbors.size,
-      incidentFaces: this.surfaceFaces().filter((face) => face.includes(vertex)).length,
+      incidentFaces: this.facesByVertex.get(vertex)?.size || 0,
       localPairs: counts.length,
       openPairs: counts.filter((count) => count === 1).length,
       closedPairs: counts.filter((count) => count === 2).length,
@@ -294,8 +371,7 @@ export class Hypergraph {
     if (!this.vertexInfo.has(vertex)) return { added: [], removed: [] };
     if (this.vertexInfo.size >= this.MAX_VERTICES) return { added: [], removed: [] };
 
-    const faces = this.surfaceFaces();
-    if (faces.length === 0) return this.seedClosedSurface(vertex);
+    if (this.faceByKey.size === 0) return this.seedClosedSurface(vertex);
 
     const spec = this.parseRewriteSpec(encodedMatch, encodedAction);
     const bindings = this.bindAvailableRewriteSpecs(vertex, spec);
@@ -802,11 +878,10 @@ export class Hypergraph {
   }
 
   buildLocalRewriteContext(vertex, radius = 1) {
-    const faces = this.surfaceFaces();
-    const incident = faces.filter((face) => face.includes(vertex));
+    const incident = this.facesForVertex(vertex);
     if (!incident.length || radius <= 0) {
       return {
-        faces: incident.length ? incident : faces,
+        faces: incident,
         vertices: new Set(incident.flat()),
         pairs: this.surfacePairsWithFaces(vertex),
       };
@@ -815,11 +890,19 @@ export class Hypergraph {
     const selected = new Map(incident.map((face) => [this.edgeKey(face), face]));
     let frontier = incident;
     for (let depth = 0; depth < radius; depth++) {
-      const frontierVertices = new Set(frontier.flat());
-      const next = faces.filter((face) => (
-        !selected.has(this.edgeKey(face))
-        && face.some((item) => frontierVertices.has(item))
-      ));
+      const next = [];
+      const nextKeys = new Set();
+      for (const face of frontier) {
+        for (const pairKey of this.edgePairKeys(face)) {
+          for (const neighborKey of this.facesByPair.get(pairKey) || []) {
+            if (selected.has(neighborKey) || nextKeys.has(neighborKey)) continue;
+            const neighbor = this.faceForKey(neighborKey);
+            if (!neighbor) continue;
+            nextKeys.add(neighborKey);
+            next.push(neighbor);
+          }
+        }
+      }
       for (const face of next) selected.set(this.edgeKey(face), face);
       frontier = next;
       if (!frontier.length) break;
@@ -872,7 +955,19 @@ export class Hypergraph {
 
   surfacePairsWithFaces(vertex = null, faces = null) {
     const entries = new Map();
-    for (const face of faces || this.surfaceFaces()) {
+    if (!faces && vertex !== null) {
+      for (const face of this.facesForVertex(vertex)) {
+        for (const pairKey of this.edgePairKeys(face)) {
+          if (!entries.has(pairKey)) entries.set(pairKey, this.facesForPair(pairKey));
+        }
+      }
+      return [...entries.entries()]
+        .filter(([pairKey, faces]) => faces.length === 2 && pairKey.split("-").map(Number).includes(vertex))
+        .sort(([a], [b]) => a.localeCompare(b));
+    }
+
+    const sourceFaces = faces || this.surfaceFaces();
+    for (const face of sourceFaces) {
       for (const pairKey of this.edgePairKeys(face)) {
         if (!entries.has(pairKey)) entries.set(pairKey, []);
         entries.get(pairKey).push(face);
@@ -936,12 +1031,14 @@ export class Hypergraph {
 
   getEdgesTouchingVertices(vertices) {
     const vertexSet = vertices instanceof Set ? vertices : new Set(vertices);
-    const touched = [];
-    for (const edge of this.edges) {
-      const edgeArray = this.edgeArray(edge);
-      if (edgeArray.some((vertex) => vertexSet.has(vertex))) touched.push(edgeArray);
+    const keys = new Set();
+    for (const vertex of vertexSet) {
+      for (const key of this.edgesByVertex.get(vertex) || []) keys.add(key);
     }
-    return touched;
+    return [...keys].sort((a, b) => a.localeCompare(b))
+      .map((key) => this.edgeByKey.get(key))
+      .filter(Boolean)
+      .map((edge) => [...edge]);
   }
 
   validateLocalTopology(vertices = this.getAllVertices(), touchedEdges = null) {
@@ -976,13 +1073,10 @@ export class Hypergraph {
     }
 
     if (requireClosedSurface) {
-      const surfacePairCounts = this.collectSurfacePairCounts(
-        [...this.edges].map((edge) => this.edgeArray(edge)),
-      );
       for (const edge of edgesToCheck) {
         if (edge.length !== 3) continue;
         for (const pairKey of this.edgePairKeys(edge)) {
-          const incidence = surfacePairCounts.get(pairKey) || 0;
+          const incidence = this.localSurfacePairCount(pairKey);
           if (incidence !== 2) {
             return { valid: false, reason: `surface-pair-incidence!=2:${incidence}` };
           }
@@ -990,7 +1084,7 @@ export class Hypergraph {
       }
     }
 
-    if (requireSingleRootSurface) {
+    if (requireSingleRootSurface && !touchedEdges) {
       const surface = this.validateSingleRootSurface();
       if (!surface.valid) return surface;
     }
@@ -1066,15 +1160,11 @@ export class Hypergraph {
     const touchedEdges = this.getEdgesTouchingVertices(addedVertices);
     if (touchedEdges.length === 0) return result;
 
-    const surfacePairCounts = this.collectSurfacePairCounts(
-      [...this.edges].map((edge) => this.edgeArray(edge)),
-    );
-
     for (const edge of touchedEdges) {
       if (edge.length !== 3) continue;
       if (!edge.some((vertex) => addedVertices.has(vertex))) continue;
       const pairKeys = this.edgePairKeys(edge);
-      if (!pairKeys.every((pairKey) => surfacePairCounts.get(pairKey) === 1)) continue;
+      if (!pairKeys.every((pairKey) => this.localSurfacePairCount(pairKey) === 1)) continue;
       if (this.vertexInfo.size + 1 > this.MAX_VERTICES) continue;
 
       const cap = this.allocateVertex();
@@ -1083,12 +1173,6 @@ export class Hypergraph {
       const [a, b, c] = edge;
       for (const capEdge of [[a, b, cap], [a, c, cap], [b, c, cap]]) {
         if (!this.addEdge(capEdge)) continue;
-        for (const pairKey of this.edgePairKeys(capEdge)) {
-          surfacePairCounts.set(pairKey, (surfacePairCounts.get(pairKey) || 0) + 1);
-        }
-      }
-      for (const pairKey of pairKeys) {
-        surfacePairCounts.set(pairKey, (surfacePairCounts.get(pairKey) || 0) + 1);
       }
     }
 
@@ -1149,6 +1233,9 @@ export class Hypergraph {
           }
         }
       }
+      if (delta < 0 && info.neighbors.size === 0 && info.edgeTypes.size === 0) {
+        this.vertexInfo.delete(v1);
+      }
     }
   }
 
@@ -1160,6 +1247,26 @@ export class Hypergraph {
         this.maxVertexId = Math.max(this.maxVertexId, vertex);
       }
       this.updateVertexInfo(edge, 1);
+    }
+  }
+
+  rebuildIndexes() {
+    this.vertexInfo = new Map();
+    this.edgeByKey = new Map();
+    this.faceByKey = new Map();
+    this.edgesByVertex = new Map();
+    this.facesByVertex = new Map();
+    this.facesByPair = new Map();
+    this._surfaceFaceKeysSorted = [];
+    this._surfaceFaceKeysDirty = true;
+    this.maxVertexId = 0;
+    for (const edge of this.edges) {
+      const edgeArray = this.edgeArray(edge);
+      for (const vertex of edgeArray) {
+        this.maxVertexId = Math.max(this.maxVertexId, vertex);
+      }
+      this.updateVertexInfo(edgeArray, 1);
+      this.indexEdge(edgeArray, 1);
     }
   }
 
@@ -1177,7 +1284,7 @@ export class Hypergraph {
   }
 
   getAllVertices() {
-    return [...new Set([...this.edges].flatMap((edge) => this.edgeArray(edge)))];
+    return [...this.vertexInfo.keys()].sort((a, b) => a - b);
   }
 
   removeVertex(vertex) {
@@ -1191,8 +1298,9 @@ export class Hypergraph {
     const removedVertices = new Set([vertex]); // Track removed vertices
 
     // Remove edges that contain the vertex and update vertexInfo
-    for (const edge of [...this.edges]) {
-      if (this.edgeIncludes(edge, vertex)) {
+    for (const key of [...(this.edgesByVertex.get(vertex) || [])]) {
+      const edge = this.edgeByKey.get(key);
+      if (edge) {
         this.removeEdge(edge);
       }
     }
@@ -1209,8 +1317,9 @@ export class Hypergraph {
     for (const v of allVertices) {
       if (!connectedVertices.has(v)) {
         removedVertices.add(v);
-        for (const edge of [...this.edges]) {
-          if (this.edgeIncludes(edge, v)) {
+        for (const key of [...(this.edgesByVertex.get(v) || [])]) {
+          const edge = this.edgeByKey.get(key);
+          if (edge) {
             this.removeEdge(edge);
           }
         }

@@ -39,6 +39,39 @@ function descriptorFromBytes(bytes) {
   return bytes.reduce((descriptor, byte, index) => descriptor | (BigInt(byte) << BigInt(index * 8)), 0n);
 }
 
+function assertHypergraphIndexesCoherent(graph, message = 'hypergraph indexes should match edge scans') {
+  const edgeKeys = [...graph.edges].map((edge) => graph.edgeKey(edge)).sort();
+  assert.deepEqual([...graph.edgeByKey.keys()].sort(), edgeKeys, `${message}: edgeByKey`);
+
+  const faceKeys = [...graph.edges]
+    .map((edge) => graph.edgeArray(edge))
+    .filter((edge) => edge.length === 3)
+    .map((edge) => graph.edgeKey(edge))
+    .sort();
+  assert.deepEqual([...graph.faceByKey.keys()].sort(), faceKeys, `${message}: faceByKey`);
+  assert.deepEqual(graph.surfaceFaces().map((face) => graph.edgeKey(face)), faceKeys, `${message}: surfaceFaces`);
+
+  for (const vertex of graph.getAllVertices()) {
+    const expectedEdgeKeys = edgeKeys.filter((key) => graph.edgeByKey.get(key)?.includes(vertex));
+    const expectedFaceKeys = faceKeys.filter((key) => graph.faceByKey.get(key)?.includes(vertex));
+    assert.deepEqual([...(graph.edgesByVertex.get(vertex) || [])].sort(), expectedEdgeKeys, `${message}: edgesByVertex ${vertex}`);
+    assert.deepEqual([...(graph.facesByVertex.get(vertex) || [])].sort(), expectedFaceKeys, `${message}: facesByVertex ${vertex}`);
+    assert.equal(graph.localRewriteTopology(vertex)?.incidentFaces || 0, expectedFaceKeys.length, `${message}: incidentFaces ${vertex}`);
+  }
+
+  const pairToFaces = new Map();
+  for (const faceKey of faceKeys) {
+    for (const pairKey of graph.edgePairKeys(graph.faceByKey.get(faceKey))) {
+      if (!pairToFaces.has(pairKey)) pairToFaces.set(pairKey, []);
+      pairToFaces.get(pairKey).push(faceKey);
+    }
+  }
+  for (const [pairKey, expected] of pairToFaces.entries()) {
+    assert.deepEqual([...(graph.facesByPair.get(pairKey) || [])].sort(), expected.sort(), `${message}: facesByPair ${pairKey}`);
+    assert.equal(graph.localSurfacePairCount(pairKey), expected.length, `${message}: localSurfacePairCount ${pairKey}`);
+  }
+}
+
 function makeTestChemical(name, nodes = 4) {
   const chemical = new Chemical(name);
   chemical.generateRandom(nodes);
@@ -333,6 +366,11 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
+  const evaluatorSource = readFileSync(new URL('./evaluate-topology.mjs', import.meta.url), 'utf8');
+  assert.equal(/physicsXPBD|geometryConstraints|relaxGeometry|FlowerRenderer|PhysicsXPBD/.test(evaluatorSource), false, 'automated evolution should not import physics or relaxation');
+}
+
+{
   const genotype = new Genotype([]);
   const cell = new Cell(0, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
   const descriptor = (180n << 24n) | (128n << 8n) | (128n << 16n) | (128n << 40n) | (128n << 56n);
@@ -601,9 +639,11 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 {
   const graph = new Hypergraph();
   graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00000000' });
+  assertHypergraphIndexesCoherent(graph, 'R4 seed should keep local topology indexes coherent');
   for (const action of ['R4R00000000', 'R4R01000000', 'R4R01011000']) {
     graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action });
     assert.equal(graph.validateLocalTopology().valid, true, `R4 closed-surface rewrite ${action} should preserve topology`);
+    assertHypergraphIndexesCoherent(graph, `R4 closed-surface rewrite ${action} should keep indexes coherent`);
   }
   const edges = graph.snapshot();
   assert.equal(edges.some((edge) => edge.length === 2), false, 'closed-surface mode should not emit naked binary edges');
@@ -622,12 +662,14 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.equal(faceRewrite.added.length, 1, 'R4 face rewrite should allocate one RHS vertex');
   assert.equal(graph.surfaceFaces().length, beforeFaces + 2, 'R4 face RHS should replace one face with three triangles');
   assert.equal(graph.validateLocalTopology().valid, true, 'R4 face rewrite should preserve closed 2-manifold validity');
+  assertHypergraphIndexesCoherent(graph, 'R4 face rewrite should keep indexes coherent');
   assert.equal(graph.snapshot().some((edge) => edge.length === 2), false, 'R4 rewrite should not emit binary edges');
 
   const pairRewrite = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R01000000' });
   assert.equal(pairRewrite.operation, 'graph-rewrite-r4', 'R4 pair rewrite should execute through LHS/RHS materialization');
   assert.equal(pairRewrite.lhs, 'pair', 'R4 pair rewrite should bind an adjacent-face pair LHS');
   assert.equal(graph.validateLocalTopology().valid, true, 'R4 pair rewrite should preserve closed 2-manifold validity');
+  assertHypergraphIndexesCoherent(graph, 'R4 pair rewrite should keep indexes coherent');
   assert.ok(
     [...directedSurfaceEdgeBalance(graph.toGraphData().indices).values()].every((count) => count === 0),
     'R4 rewrites should export consistently wound triangle indices',
@@ -637,6 +679,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.equal(unavailableVertexAtRoot.operation, 'graph-rewrite-r4', 'R4 should map unavailable requested LHS families to available local rewrites');
   assert.notEqual(unavailableVertexAtRoot.lhs, 'vertex', 'root-protected unavailable vertex fan should resolve to another bindable R4 family');
   assert.equal(graph.validateLocalTopology().valid, true, 'availability-mapped R4 rewrite should preserve closed topology');
+  assertHypergraphIndexesCoherent(graph, 'availability-mapped R4 rewrite should keep indexes coherent');
 
   const faceVariant = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R00001000' });
   assert.equal(faceVariant.lhs, 'face', 'R4 face variants should still bind a face LHS');
@@ -645,28 +688,33 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.ok(faceVariant.candidateCount >= faceVariant.legalCandidateCount, 'R4 rewrite telemetry should report bounded candidate pressure');
   assert.ok(faceVariant.legalCandidateCount > 0, 'R4 rewrite telemetry should report legal candidate count');
   assert.equal(graph.validateLocalTopology().valid, true, 'R4 face variant should preserve closed 2-manifold validity');
+  assertHypergraphIndexesCoherent(graph, 'R4 face variant should keep indexes coherent');
 
   const flip = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R01002000' });
   assert.equal(flip.lhs, 'pair', 'R4 pair variant should bind an adjacent-face pair');
   assert.equal(flip.rhsFaces, 2, 'R4 pair grammar should encode no-allocation edge flips');
   assert.equal(graph.validateLocalTopology().valid, true, 'R4 pair flip should preserve closed 2-manifold validity');
+  assertHypergraphIndexesCoherent(graph, 'R4 pair flip should keep indexes coherent');
 
   const vertexTarget = faceVariant.added[0];
   const bevel = graph.applyProceduralRule({ id: vertexTarget, match: 'R4M00000000', action: 'R4R02000000' });
   assert.equal(bevel.lhs, 'vertex', 'R4 vertex grammar should bind an incident fan LHS');
   assert.ok(bevel.rhsFaces >= 9, 'R4 vertex bevel should materialize a ring/cap patch');
   assert.equal(graph.validateLocalTopology().valid, true, 'R4 vertex bevel should preserve closed 2-manifold validity');
+  assertHypergraphIndexesCoherent(graph, 'R4 vertex bevel should keep indexes coherent');
 
   const disk = graph.applyProceduralRule({ id: 0, match: 'R4M00000000', action: 'R4R03000000' });
   assert.ok(['disk', 'disk:generic', 'face', 'face:generic', 'pair', 'pair:generic', 'vertex', 'vertex:generic'].includes(disk.lhs), 'R4 unavailable requested disk rewrites should resolve to an available legal local family');
   assert.ok(disk.rhsFaces >= 3, 'R4 disk grammar should subdivide a connected patch');
   assert.equal(graph.validateLocalTopology().valid, true, 'R4 disk rewrite should preserve closed 2-manifold validity');
+  assertHypergraphIndexesCoherent(graph, 'R4 disk rewrite should keep indexes coherent');
 
   const beforeLegacy = graph.snapshot().map((edge) => edge.join('-')).sort();
   const legacy = graph.applyProceduralRule({ id: 0, match: 'R3M0z0z000z', action: 'R3A00000000' });
   const afterLegacy = graph.snapshot().map((edge) => edge.join('-')).sort();
   assert.deepEqual(legacy, { added: [], removed: [] }, 'legacy R3 actions should be inactive');
   assert.deepEqual(afterLegacy, beforeLegacy, 'legacy action prefixes should not mutate topology');
+  assertHypergraphIndexesCoherent(graph, 'inactive legacy action should not disturb indexes');
 
   assert.ok(graph.getAllVertices().includes(0), 'R4 rewrites should not remove root-frame vertices');
 }
