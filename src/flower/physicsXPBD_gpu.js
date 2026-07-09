@@ -176,6 +176,7 @@ export class PhysicsXPBDGPU {
     this.nodeCount = 0;
     this.restVolume = 0;
     this.currentVolume = 0;
+    this.graphDistances = [];
     this.alpha = this.options.initialAlpha;
     this.tickCount = 0;
     this.topologySignature = '';
@@ -663,15 +664,13 @@ export class PhysicsXPBDGPU {
     this.links = nextLinks;
     this.triangles = nextTriangles;
     this.hinges = this.buildHinges();
+    this.graphDistances = this.buildGraphDistances(2);
     this.restVolume = this.computeTargetVolume();
     this.currentVolume = this.computeSignedVolume();
 
     if (this.bindGroup && this.topologySignature === nextSignature) {
       this.writeHandoffState();
       this.currentVolume = this.computeSignedVolume();
-      if (this.options.gpuNearbyTriangleRepairEnabled === true || this.options.gpuEdgeEdgeCollisionEnabled === true) {
-        this.refreshCollisionTopology();
-      }
       this.alpha = Math.max(this.alpha || 0, this.options.growthAlpha);
       return;
     }
@@ -875,7 +874,7 @@ export class PhysicsXPBDGPU {
     if (!this.nodeCount || !this.triangles.length) return this.flattenVec4UBuckets(buckets);
     const maxNodes = Math.max(0, Math.round(this.options.gpuLiveCollisionMaxNodes ?? this.options.gpuReadbackRepairMaxNodes ?? 0));
     if (maxNodes > 0 && this.nodeCount > maxNodes) return this.flattenVec4UBuckets(buckets);
-    const graphDistances = this.buildGraphDistances(2);
+    const graphDistances = this.graphDistances || this.buildGraphDistances(2);
 
     const thickness = Math.max(0.5, finite(this.options.gpuCollisionThickness, this.options.collisionThickness ?? 2));
     const cellSize = Math.max(PHYSICS_CONFIG.linkDistance * 1.5, thickness * 2);
@@ -943,7 +942,7 @@ export class PhysicsXPBDGPU {
     const maxNodes = Math.max(0, Math.round(this.options.gpuLiveCollisionMaxNodes ?? this.options.gpuReadbackRepairMaxNodes ?? 0));
     if (maxNodes > 0 && this.nodeCount > maxNodes) return this.flattenVec4UBuckets(buckets);
 
-    const graphDistances = this.buildGraphDistances(2);
+    const graphDistances = this.graphDistances || this.buildGraphDistances(2);
     const thickness = Math.max(0.5, finite(this.options.gpuCollisionThickness, this.options.collisionThickness ?? 2));
     const thickness2 = thickness * thickness;
     const cellSize = Math.max(PHYSICS_CONFIG.linkDistance * 1.5, thickness * 2);
@@ -1327,9 +1326,6 @@ export class PhysicsXPBDGPU {
       this.device.queue.writeBuffer(this.nextPositionBuffer, 0, pos);
       this.device.queue.writeBuffer(this.velocityBuffer, 0, vel);
     }
-    if (this.options.gpuNearbyTriangleRepairEnabled === true || this.options.gpuEdgeEdgeCollisionEnabled === true) {
-      this.refreshCollisionTopology();
-    }
     const positions = [];
     const velocities = [];
     if (this.options.readObjects !== false) {
@@ -1378,7 +1374,7 @@ export class PhysicsXPBDGPU {
     const maxCandidates = Math.max(1, Math.round(this.options.gpuReadbackRepairCandidatesPerEdge ?? 32));
     const iterations = Math.max(1, Math.round(this.options.gpuReadbackRepairIterations ?? 1));
     const maxStep = Math.max(0.1, Math.min(PHYSICS_CONFIG.linkDistance * 0.9, push));
-    const graphDistances = this.buildGraphDistances(2);
+    const graphDistances = this.graphDistances || this.buildGraphDistances(2);
     let totalHits = 0;
     let totalDisplacement = 0;
 
@@ -1544,7 +1540,7 @@ export class PhysicsXPBDGPU {
     const iterations = Math.max(1, Math.round(this.options.gpuReadbackVertexSeparationIterations ?? 1));
     const cellSize = Math.max(minDistance, PHYSICS_CONFIG.linkDistance * 0.5);
     const linkKeys = new Set(this.links.map((link) => edgeKey(link.source, link.target)));
-    const graphDistances = this.buildGraphDistances(2);
+    const graphDistances = this.graphDistances || this.buildGraphDistances(2);
     let totalHits = 0;
     let totalDisplacement = 0;
 
