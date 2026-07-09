@@ -46,7 +46,8 @@ The background evaluator is monitored in the separate `evolution/` tab. On fresh
   - Random lineage reset is immediate, and mint/reset/mutation feedback uses the global status line.
 - **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a Step-by-Step VM execution tracer.
 - **`CellViewer.vue`:** Component for individual cell inspection, not currently opened by renderer cell taps. Uses accordions to organize data:
-  - **Descriptor**: Breakdown of biological traits with metabolic/structural color coding.
+  - **Descriptor**: Breakdown of the hot 8-byte biological projection used by VM, renderer, growth, and physics.
+  - **Formal chemistry ecology**: Compact named fields from the cached formal ecology view (`reactionAffinity`, `transportAffinity`, `reproductionAffinity`, regulatory tension, rigidity/mobility/energy/field, motif and site summaries). Worker-rendered cells receive this compact view from `bioWorker` instead of the full 64-slot ecology vector.
   - **Gene VM Trace**: Live step-through of the cell's active gene logic.
   - **Chemistry**: List of internal compounds with integer amounts.
   - **Growth History**: Expandable historical snapshots allowing users to view past states.

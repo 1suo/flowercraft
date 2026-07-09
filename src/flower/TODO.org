@@ -1027,6 +1027,12 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-09] Completed formal chemistry integration and restored renderer color projection
+    Files changed: src/flower/chemical.js, src/flower/cell.js, src/flower/flower.js, src/flower/bioWorker.js, src/components/ui/ChemicalModal.vue, src/components/ui/ChemicalTag.vue, src/components/lab/CellViewer.vue, src/store/chemicalStore.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: Added conserved formal reaction materializers for bond form/break, synthesis, fragmentation, and exchange; migrated transfer, pollen, seed condensation, seed mutation, particles, chemical tags/modal stats, saved-context stats, and cell inspector ecology display to formal trait/site/motif/ecology projections. Cell face/edge colors keep the pre-rework semantic channel mapping, but recalibrate channel normalization to the measured formal 8-byte ecology descriptor ranges and keep material mass in opacity instead of hue. `npm run audit:projections` no longer reports cell-color collapse; `npm run test:core` is blocked by unrelated dirty GPU XPBD static-guard changes in `src/flower/physicsXPBD_gpu.js`.
+    Status: WAITING
+
     [2026-07-09] Implemented formal cached chemistry algebra v1
     Files changed: src/flower/chemical.js, src/flower/cell.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
