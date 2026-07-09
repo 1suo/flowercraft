@@ -100,5 +100,6 @@ try {
   process.exitCode = 1;
 } finally {
   brave.kill('SIGTERM');
-  rmSync(PROFILE, { recursive: true, force: true });
+  await delay(250);
+  rmSync(PROFILE, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

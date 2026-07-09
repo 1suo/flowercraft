@@ -1,6 +1,6 @@
 import { GeneVM } from "./genevm.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
-import { orderedMapEntries, structuralKeyOf } from "./determinism.js";
+import { orderedMapEntries, stableHashUint, structuralKeyOf } from "./determinism.js";
 
 const MAX_CHEMICALS_BASE = 8; // Visual saturation reference.
 const CHEMICAL_CAPACITY = 16;
@@ -51,6 +51,31 @@ function traitRgbToDisplay(rgb, saturation, value) {
     const chroma = clamp01(channel / maxChannel);
     return clamp01(value * (1 - saturation + saturation * chroma));
   });
+}
+
+function mixRgb(a, b, t) {
+  const mix = clamp01(t);
+  return [
+    clamp01((a[0] || 0) * (1 - mix) + (b[0] || 0) * mix),
+    clamp01((a[1] || 0) * (1 - mix) + (b[1] || 0) * mix),
+    clamp01((a[2] || 0) * (1 - mix) + (b[2] || 0) * mix),
+  ];
+}
+
+function structuralColor(key) {
+  const hash = stableHashUint(key);
+  const r = 0.18 + ((hash & 0xff) / 255) * 0.82;
+  const g = 0.18 + (((hash >>> 8) & 0xff) / 255) * 0.82;
+  const b = 0.18 + (((hash >>> 16) & 0xff) / 255) * 0.82;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  if (max - min >= 0.18) return [r, g, b];
+  const accent = hash % 3;
+  return [
+    accent === 0 ? 0.94 : r * 0.72,
+    accent === 1 ? 0.94 : g * 0.72,
+    accent === 2 ? 0.94 : b * 0.72,
+  ];
 }
 
 function descriptorByte(descriptor, index) {
@@ -371,39 +396,117 @@ export class Cell {
     const opticalMass = Math.max(this.metrics.mass || 0, this.getDescriptorByte(7));
     const chemicalSaturation = clamp01(this.chemicalContext.size / MAX_CHEMICALS_BASE);
     const maturity = clamp01(1 - Math.exp(-(this.metrics.age || 0) / 10));
-    const transport = clamp01(permeability * 0.55 + fluidity * 0.32 + signal * 0.13);
-    const activity = clamp01(reactivity * 0.78 + energy * 0.14 + permeability * 0.08);
-    const field = clamp01(signal * 0.82 + energy * 0.08 + permeability * 0.10);
+    const transportRaw = clamp01(view.permeability * 0.38 + view.transportAffinity * 0.30 + view.mobilePolarPool * 0.20 + view.mobility * 0.12);
+    const activityRaw = clamp01(view.reactivity * 0.36 + view.reactiveTail * 0.24 + view.reactionAffinity * 0.22 + view.siteFree * 0.18);
+    const fieldRaw = clamp01(view.field * 0.34 + view.renderPigment * 0.18 + view.sitePolarity * 0.24 + view.exposedPolar * 0.24);
+    const transport = normalizeByte(transportRaw, 0.20, 0.68);
+    const activity = normalizeByte(activityRaw, 0.08, 0.48);
+    const field = normalizeByte(fieldRaw, 0.06, 0.46);
     const porosity = clamp01(transport * 0.62 + fluidity * 0.18 + permeability * 0.20);
 
-    const faceTraits = [activity, field, transport];
+    const moleculePalette = this.getMoleculePalette();
+    const slowRgbTraits = [
+      activity * 0.34
+        + reactivity * 0.14
+        + normalizeByte(view.siteStrain, 0.05, 0.55) * 0.16
+        + normalizeByte(view.freeValence, 0.04, 0.42) * 0.16
+        + normalizeByte(view.reactiveTail, 0.02, 0.34) * 0.20,
+      field * 0.34
+        + signal * 0.12
+        + normalizeByte(view.sitePolarity, 0.08, 0.72) * 0.20
+        + normalizeByte(view.exposedPolar, 0.06, 0.62) * 0.18
+        + normalizeByte(view.motifDominance, 0.05, 0.70) * 0.16,
+      normalizeByte(view.rigidity, 0.10, 0.62) * 0.26
+        + normalizeByte(view.motifEntropy, 0.05, 0.70) * 0.24
+        + normalizeByte(view.chemicalDiversity, 0.08, 0.72) * 0.20
+        + normalizeByte(view.siteMotif, 0.05, 0.74) * 0.16
+        + normalizeByte(view.stabilityDistribution, 0.20, 0.76) * 0.14,
+    ];
+    const mixedFaceTraits = [
+      clamp01(moleculePalette[0] * 0.64 + slowRgbTraits[0] * 0.36),
+      clamp01(moleculePalette[1] * 0.64 + slowRgbTraits[1] * 0.36),
+      clamp01(moleculePalette[2] * 0.64 + slowRgbTraits[2] * 0.36),
+    ];
+    const mixedMean = (mixedFaceTraits[0] + mixedFaceTraits[1] + mixedFaceTraits[2]) / 3;
+    const faceTraits = mixedFaceTraits.map((trait) => clamp01(0.5 + (trait - mixedMean) * 2.35));
     const faceMin = Math.min(...faceTraits);
     const faceMax = Math.max(...faceTraits);
     const faceSpread = faceMax - faceMin;
-    const motifValue = (view.motifWeightA || 0) > 0.04 ? view.motifHueA : view.renderPigment;
-    const faceValueTrait = clamp01(
-      energy * 0.34
-      + motifValue * 0.24
-      + faceSpread * 0.20
-      + view.reactionAffinity * 0.14
-      + view.chemicalDiversity * 0.08
+    const ecologySignature = this._ecologyCache?.signature || "";
+    const signatureHash = ecologySignature ? stableHashUint(ecologySignature) : 0;
+    const signatureTone = ecologySignature ? ((signatureHash >>> 8) & 0xff) / 255 : 0.5;
+    const signatureValueTone = ecologySignature ? ((signatureHash >>> 20) & 0xff) / 255 : 0.5;
+    const moleculeValueTone = clamp01((moleculePalette[0] + moleculePalette[1] + moleculePalette[2]) / 3);
+    const motifTone = clamp01(
+      view.motifHueA * 0.24
+      + view.motifHueB * 0.14
+      + signatureTone * 0.62
     );
-    const rawFaceValue = clamp01(0.26 + faceValueTrait * 0.68);
-    const faceValue = clamp01(0.53 + (rawFaceValue - 0.42) * 2.5);
-    const faceSaturation = clamp01(0.58 + 0.38 * (
-      faceSpread * 0.55
-      + reactivity * 0.25
-      + view.reactiveTail * 0.12
-      + view.chemicalDiversity * 0.08
-    ));
+    const rawFaceValueTrait = clamp01(
+      motifTone * 0.32
+      + moleculeValueTone * 0.14
+      + signatureValueTone * 0.12
+      + normalizeByte(view.persistence, 0.20, 0.76) * 0.10
+      + normalizeByte(view.motifDominance, 0.05, 0.70) * 0.09
+      + normalizeByte(view.chemicalDiversity, 0.08, 0.72) * 0.08
+      + normalizeByte(view.sitePool, 0.05, 0.85) * 0.08
+      + normalizeByte(view.siteAccessibility, 0.08, 0.74) * 0.07
+    );
+    const faceValueTrait = clamp01(0.5 + (rawFaceValueTrait - 0.5) * 1.85);
+    const faceValue = clamp01(0.22 + faceValueTrait * 0.70);
+    const faceSaturationTrait = clamp01(
+      faceSpread * 0.52
+      + normalizeByte(view.motifEntropy, 0.05, 0.70) * 0.14
+      + normalizeByte(view.reactiveTail, 0.02, 0.34) * 0.12
+      + normalizeByte(view.siteCharge, 0.10, 0.86) * 0.08
+      + normalizeByte(view.chemicalDiversity, 0.08, 0.72) * 0.08
+      + normalizeByte(view.regulatoryTension, 0.06, 0.52) * 0.06
+    );
+    const faceSaturation = clamp01(0.58 + 0.34 * faceSaturationTrait);
     const metabolic = traitRgbToDisplay(faceTraits, faceSaturation, faceValue);
     const opticalDensity = clamp01(1 - Math.exp(-opticalMass / 18));
-    const structure = clamp01(stiffness * 0.54 + stability * 0.28 + reactivity * 0.18);
-    const structural = [
-      colorChannel(structure * 0.72 + energy * 0.16 + reactivity * 0.12),
-      colorChannel(stability * 0.50 + signal * 0.28 + opticalDensity * 0.10 + energy * 0.12),
-      colorChannel(porosity * 0.58 + fluidity * 0.24 + permeability * 0.18),
+    const structure = clamp01(
+      stiffness * 0.26
+      + view.rigidity * 0.30
+      + view.persistence * 0.24
+      + view.stabilityDistribution * 0.12
+      + view.reactivity * 0.08
+    );
+    const ecologyPalette = this.getEcologyPalette();
+    const edgeTraitsRaw = [
+      clamp01(
+        normalizeByte(view.reactiveTail, 0.02, 0.34) * 0.24
+        + normalizeByte(view.siteStrain, 0.05, 0.55) * 0.22
+        + normalizeByte(view.reactivity, 0.05, 0.42) * 0.18
+        + ecologyPalette[0] * 0.22
+        + faceTraits[0] * 0.14
+      ),
+      clamp01(
+        normalizeByte(view.sitePolarity, 0.08, 0.72) * 0.24
+        + normalizeByte(view.exposedPolar, 0.06, 0.62) * 0.22
+        + normalizeByte(view.field, 0.06, 0.46) * 0.18
+        + ecologyPalette[1] * 0.22
+        + faceTraits[1] * 0.14
+      ),
+      clamp01(
+        normalizeByte(view.rigidity, 0.10, 0.62) * 0.20
+        + normalizeByte(view.motifEntropy, 0.05, 0.70) * 0.20
+        + normalizeByte(view.chemicalDiversity, 0.08, 0.72) * 0.18
+        + normalizeByte(porosity, 0.22, 0.76) * 0.12
+        + ecologyPalette[2] * 0.18
+        + faceTraits[2] * 0.12
+      ),
     ];
+    const edgeRotation = ecologySignature ? stableHashUint(ecologySignature) % 3 : 0;
+    const edgeTraits = edgeRotation === 1
+      ? [edgeTraitsRaw[1], edgeTraitsRaw[2], edgeTraitsRaw[0]]
+      : edgeRotation === 2
+        ? [edgeTraitsRaw[2], edgeTraitsRaw[0], edgeTraitsRaw[1]]
+        : edgeTraitsRaw;
+    const edgeMean = (edgeTraits[0] + edgeTraits[1] + edgeTraits[2]) / 3;
+    const edgeChroma = edgeTraits.map((trait) => clamp01(0.5 + (trait - edgeMean) * 1.15));
+    const edgeStrength = clamp01(0.40 + (structure * 0.28 + (1 - porosity) * 0.18 + faceSpread * 0.18 + opticalDensity * 0.16) * 0.55);
+    const structural = edgeChroma.map((trait) => colorChannel(clamp01(0.5 + (trait - 0.5) * edgeStrength)));
     const materialOpacity = 0.72 + stiffness * 0.32 + stability * 0.28 + energy * 0.12 + chemicalSaturation * 0.18;
     const maturityFactor = 0.42 + maturity * 0.58;
     const poreScale = 1 + porosity * 1.15;
@@ -411,9 +514,9 @@ export class Cell {
     const alpha = clamp01(1 - Math.exp(-opticalDepth));
     const edgeOpacityTrait = clamp01(
       structure * 0.42
-      + stability * 0.28
+      + view.persistence * 0.28
       + (1 - porosity) * 0.20
-      + stiffness * 0.10
+      + view.rigidity * 0.10
     );
     const edgeAlpha = clamp01(0.58 + edgeOpacityTrait * 0.42);
 
@@ -423,8 +526,83 @@ export class Cell {
       stability: this.getDescriptorByte(6) / 255,
       alpha,
       edgeAlpha,
+      renderTraits: {
+        faceTraits,
+        faceValueTrait,
+        faceSaturationTrait,
+      },
       bloom: this.getPhaseProjection(),
     };
+  }
+
+  getMoleculePalette() {
+    const signature = this._ecologyCache?.signature || "";
+    if (this._moleculePaletteCache?.signature === signature) return this._moleculePaletteCache.value;
+
+    let totalWeight = 0;
+    let rgb = [0, 0, 0];
+    for (const [id, item] of orderedMapEntries(this.chemicalContext, ([key, entry]) => `${structuralKeyOf(entry.chemical)}:${key}`)) {
+      const amount = Number(item?.amount) || 0;
+      const chemical = item?.chemical;
+      if (!chemical || amount <= 0) continue;
+      const summary = chemical.getFormalSummary?.();
+      const traits = summary?.traits || (chemical.getTraitVector
+        ? chemical.getTraitVector()
+        : traitVectorFromDescriptor(chemical.getDescriptor?.() || 0n));
+      const color = Array.isArray(summary?.semanticColor)
+        ? summary.semanticColor
+        : [
+          clamp01(0.18 + (traits[5] || 0) * 0.52 + (traits[3] || 0) * 0.24),
+          clamp01(0.18 + (traits[4] || 0) * 0.46 + (traits[12] || 0) * 0.28),
+          clamp01(0.18 + (traits[1] || 0) * 0.38 + (traits[10] || 0) * 0.30),
+        ];
+      const weight = Math.pow(amount, 0.18);
+      rgb[0] += color[0] * weight;
+      rgb[1] += color[1] * weight;
+      rgb[2] += color[2] * weight;
+      totalWeight += weight;
+    }
+
+    if (totalWeight > 0) {
+      rgb = rgb.map((channel) => clamp01(channel / totalWeight));
+    } else {
+      rgb = [0.5, 0.5, 0.5];
+    }
+
+    this._moleculePaletteCache = { signature, value: rgb };
+    return rgb;
+  }
+
+  getEcologyPalette() {
+    const ecology = this.getChemicalEcologyDescriptor();
+    const signature = this._ecologyCache?.signature || "";
+    if (this._ecologyPaletteCache?.signature === signature) return this._ecologyPaletteCache.value;
+
+    const motifKey = [
+      Math.round((ecology[32] || 0) * 65535),
+      Math.round((ecology[34] || 0) * 65535),
+      Math.round((ecology[36] || 0) * 65535),
+      Math.round((ecology[38] || 0) * 65535),
+    ].join(":");
+    const motifColor = structuralColor(motifKey);
+    const siteColor = [
+      clamp01(0.18 + (ecology[48] || 0) * 0.44 + (ecology[52] || 0) * 0.38),
+      clamp01(0.18 + (ecology[54] || 0) * 0.48 + (ecology[49] || 0) * 0.34),
+      clamp01(0.18 + (ecology[50] || 0) * 0.42 + (ecology[51] || 0) * 0.40),
+    ];
+    const varianceColor = [
+      clamp01(0.22 + Math.sqrt(ecology[21] || 0) * 1.35 + (ecology[40] || 0) * 0.25),
+      clamp01(0.22 + Math.sqrt(ecology[20] || 0) * 1.35 + (ecology[42] || 0) * 0.18),
+      clamp01(0.22 + Math.sqrt(ecology[22] || 0) * 1.35 + (ecology[60] || 0) * 0.18),
+    ];
+    let rgb = mixRgb(motifColor, siteColor, 0.44);
+    rgb = mixRgb(rgb, varianceColor, 0.34);
+    rgb = mixRgb(rgb, structuralColor(signature), 0.38);
+    const mean = (rgb[0] + rgb[1] + rgb[2]) / 3;
+    rgb = rgb.map((channel) => clamp01(0.5 + (channel - mean) * 1.45));
+
+    this._ecologyPaletteCache = { signature, value: rgb };
+    return rgb;
   }
 
   getPhaseProjection() {

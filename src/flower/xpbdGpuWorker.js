@@ -1,14 +1,18 @@
 import { PhysicsXPBDGPU } from './physicsXPBD_gpu.js';
 import { PHYSICS_CONFIG } from './physicsConfig.js';
+import { mergeFlatStateIntoGraph, prepareTopologyHandoff } from './topologyHandoff.js';
 
 let device = null;
 let solver = null;
 let stopped = true;
 let generation = 0;
 let running = false;
+let applyingTopology = false;
 let pendingUpdate = null;
 let pendingRestart = null;
 let pendingDispose = false;
+let currentPreparedGraph = null;
+let currentTopologyVersion = 0;
 
 const FRAME_DELAY_MS = Math.max(0, PHYSICS_CONFIG.xpbd.gpuWorkerFrameDelayMs ?? 16);
 const STEPS_PER_READBACK = Math.max(1, PHYSICS_CONFIG.xpbd.gpuWorkerStepsPerReadback ?? 1);
@@ -38,13 +42,69 @@ async function ensureSolver() {
   return solver;
 }
 
+function prepareSolverData(data = {}) {
+  const prepared = prepareTopologyHandoff(data, currentPreparedGraph);
+  currentPreparedGraph = prepared.graph;
+  currentTopologyVersion = Number.isInteger(data.topologyVersion) ? data.topologyVersion : currentTopologyVersion;
+  return {
+    ...data,
+    nodes: prepared.nodes,
+    links: prepared.links,
+    indices: prepared.indices,
+  };
+}
+
+function syncPreparedGraphFromReadback(state) {
+  currentPreparedGraph = mergeFlatStateIntoGraph(currentPreparedGraph, state.positionsFlat, state.velocitiesFlat);
+}
+
+function flatStateFromNodes(nodes = []) {
+  const positionsFlat = new Float32Array(Math.max(1, nodes.length) * 4);
+  const velocitiesFlat = new Float32Array(Math.max(1, nodes.length) * 4);
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    positionsFlat[i * 4] = Number(node.x) || 0;
+    positionsFlat[i * 4 + 1] = Number(node.y) || 0;
+    positionsFlat[i * 4 + 2] = Number(node.z) || 0;
+    velocitiesFlat[i * 4] = Number(node.vx) || 0;
+    velocitiesFlat[i * 4 + 1] = Number(node.vy) || 0;
+    velocitiesFlat[i * 4 + 2] = Number(node.vz) || 0;
+  }
+  return { positionsFlat, velocitiesFlat };
+}
+
+function postPreparedState(
+  nodes = [],
+  tickCount = solver?.tickCount || 0,
+  alpha = solver?.alpha ?? PHYSICS_CONFIG.xpbd.growthAlpha,
+  topologyVersion = currentTopologyVersion,
+) {
+  if (!nodes.length) return;
+  const state = flatStateFromNodes(nodes);
+  const message = {
+    type: 'tick',
+    positionsFlat: state.positionsFlat,
+    velocitiesFlat: state.velocitiesFlat,
+    nodeCount: nodes.length,
+    tickCount,
+    alpha,
+    adjusted: 0,
+    d: 0,
+    handoff: true,
+    topologyVersion,
+  };
+  self.postMessage(message, [state.positionsFlat.buffer, state.velocitiesFlat.buffer]);
+}
+
 async function runLoop(loopGeneration) {
   if (running) return;
   running = true;
   try {
     while (!stopped && loopGeneration === generation && solver && solver.nodeCount > 0) {
+      if (pendingUpdate || pendingRestart || pendingDispose) break;
       const state = await solver.tick(STEPS_PER_READBACK);
       if (stopped || loopGeneration !== generation) break;
+      syncPreparedGraphFromReadback(state);
       const message = {
         type: 'tick',
         positionsFlat: state.positionsFlat,
@@ -54,10 +114,12 @@ async function runLoop(loopGeneration) {
         alpha: solver.alpha,
         adjusted: state.adjusted || 0,
         d: state.d || 0,
+        topologyVersion: currentTopologyVersion,
       };
       const transfer = [state.positionsFlat?.buffer, state.velocitiesFlat?.buffer].filter(Boolean);
       self.postMessage(message, transfer);
       await new Promise((resolve) => setTimeout(resolve, FRAME_DELAY_MS));
+      if (pendingUpdate || pendingRestart || pendingDispose) break;
     }
   } catch (error) {
     stopped = true;
@@ -86,29 +148,85 @@ async function runLoop(loopGeneration) {
 function disposeSolver() {
   solver?.dispose?.();
   solver = null;
+  currentPreparedGraph = null;
+  currentTopologyVersion = 0;
   device?.destroy?.();
   device = null;
 }
 
 async function initSolver(data = {}) {
-  const xpbd = await ensureSolver();
-  xpbd.init(data.nodes || [], data.links || [], data.indices || []);
-  if (data.alpha !== undefined) xpbd.setAlpha(data.alpha);
-  stopped = !(data.nodes?.length > 0);
-  self.postMessage({ type: 'ready', tickCount: xpbd.tickCount, alpha: xpbd.alpha });
-  if (!stopped) {
-    generation++;
-    runLoop(generation);
+  if (applyingTopology) {
+    pendingUpdate = data;
+    return;
+  }
+  applyingTopology = true;
+  try {
+    const xpbd = await ensureSolver();
+    const prepared = prepareSolverData(data);
+    xpbd.init(prepared.nodes || [], prepared.links || [], prepared.indices || []);
+    if (data.alpha !== undefined) xpbd.setAlpha(data.alpha);
+    stopped = !(prepared.nodes?.length > 0);
+    self.postMessage({ type: 'ready', tickCount: xpbd.tickCount, alpha: xpbd.alpha });
+    postPreparedState(prepared.nodes, xpbd.tickCount, xpbd.alpha, currentTopologyVersion);
+    if (!stopped && !pendingUpdate && !pendingRestart && !pendingDispose) {
+      generation++;
+      runLoop(generation);
+    }
+  } finally {
+    applyingTopology = false;
+    if (pendingDispose) {
+      pendingDispose = false;
+      disposeSolver();
+      return;
+    }
+    if (pendingUpdate) {
+      const update = pendingUpdate;
+      pendingUpdate = null;
+      await applyUpdate(update);
+      return;
+    }
+    if (pendingRestart) {
+      const restart = pendingRestart;
+      pendingRestart = null;
+      applyRestart(restart);
+    }
   }
 }
 
 async function applyUpdate(data = {}) {
-  const xpbd = await ensureSolver();
-  generation++;
-  xpbd.init(data.nodes || [], data.links || [], data.indices || []);
-  xpbd.setAlpha(data.alpha ?? PHYSICS_CONFIG.xpbd.growthAlpha);
-  stopped = !(data.nodes?.length > 0);
-  if (!stopped) runLoop(generation);
+  if (applyingTopology) {
+    pendingUpdate = data;
+    return;
+  }
+  applyingTopology = true;
+  try {
+    const xpbd = await ensureSolver();
+    generation++;
+    const prepared = prepareSolverData(data);
+    xpbd.init(prepared.nodes || [], prepared.links || [], prepared.indices || []);
+    xpbd.setAlpha(data.alpha ?? PHYSICS_CONFIG.xpbd.growthAlpha);
+    stopped = !(prepared.nodes?.length > 0);
+    postPreparedState(prepared.nodes, xpbd.tickCount, xpbd.alpha, currentTopologyVersion);
+    if (!stopped && !pendingUpdate && !pendingRestart && !pendingDispose) runLoop(generation);
+  } finally {
+    applyingTopology = false;
+    if (pendingDispose) {
+      pendingDispose = false;
+      disposeSolver();
+      return;
+    }
+    if (pendingUpdate) {
+      const update = pendingUpdate;
+      pendingUpdate = null;
+      await applyUpdate(update);
+      return;
+    }
+    if (pendingRestart) {
+      const restart = pendingRestart;
+      pendingRestart = null;
+      applyRestart(restart);
+    }
+  }
 }
 
 function applyRestart(data = {}) {
@@ -127,20 +245,16 @@ self.onmessage = async (event) => {
         await initSolver(data);
         break;
       case 'update': {
-        generation++;
-        if (running) {
+        if (running || applyingTopology) {
           pendingUpdate = data;
-          stopped = true;
           break;
         }
         await applyUpdate(data);
         break;
       }
       case 'restart':
-        generation++;
-        if (running) {
+        if (running || applyingTopology) {
           pendingRestart = data;
-          stopped = true;
         } else {
           applyRestart(data);
         }
@@ -152,7 +266,7 @@ self.onmessage = async (event) => {
       case 'dispose':
         stopped = true;
         generation++;
-        if (running) pendingDispose = true;
+        if (running || applyingTopology) pendingDispose = true;
         else disposeSolver();
         break;
       default:

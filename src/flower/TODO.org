@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-09] Fixed chemistry color projection collapse
+    Files changed: src/flower/cell.js, src/flower/flower.js, src/components/FlowerRenderer.vue, scripts/audit-projections.mjs, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Final color projection is cell-local and chemistry-driven: removed the direct source-context color palette because it violated the model philosophy. External chemistry now affects color only by being absorbed into cells and changing each cell's local chemical context. Cell face RGB mixes absorbed molecule semantic colors with slow ecology channels, saturation/value are separate chemistry projections, and fast energy/transport/mass/age do not drive hue. Structural edge RGB uses a separate internal ecology projection with channel ordering derived from the cell ecology signature so red/blue do not globally dominate every edge. Face alpha remains computed as optical density, but faces stay opaque/depth-writing to avoid transparent shell sorting artifacts; edge alpha remains chemistry-derived on lifted depth-tested wire segments. `npm run audit:projections` checks generated contexts by growing flowers and comparing actual cell colors instead of reading a global palette; latest run had no `cell-color` findings and generated contexts used all three dominant channels.
+    Status: WAITING
+
     [2026-07-09] Bounded GPU XPBD live collision rebuild cost
     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
@@ -1039,10 +1045,16 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
-    [2026-07-09] Added collision-aware topology handoff preflight
-    Files changed: src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
-    Docs updated: src/components/NEOLIT.md, src/flower/TODO.org
-    Notes: Corrected renderer incident-normal lookup so triangle indices are mapped back to node ids, then added a deterministic new-node placement preflight before XPBD sync. New vertices now retry current, face-normal, opposite-normal, radial, and deterministic candidate offsets against graph-local/nonlocal edge-triangle crossings and linked-edge strain before the edge handoff projection and solver restart.
+    [2026-07-09] Damp GPU XPBD constraint-generated branch spin
+    Files changed: src/flower/physicsXPBD_gpu.js, src/flower/physicsXPBD.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
+    Notes: Fixed the root torsion issue behind helicopter-like branch motion: hinge/opposite-vertex constraints now preserve the incoming opposite-vertex distance from prepared geometry instead of forcing every adjacent face pair toward an equilateral fallback. This gives branch necks a real fold/torsion target. Also moved effective angular damping into the GPU XPBD commit path as well as integration. Constraint projection can generate fresh tangential displacement and velocity after integration, so the commit pass now decomposes `next - previous` around the fixed root, damps tangential displacement only as alpha cools down, applies the damped position, and damps tangential velocity before storing it. Static invariants now guard both hinge rest preservation and post-constraint damping.
+    Status: WAITING
+
+    [2026-07-09] Moved topology handoff repair into GPU XPBD worker
+    Files changed: src/flower/topologyHandoff.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Split pure topology handoff preparation out of the renderer and made the GPU XPBD worker own the relaxed geometry mirror used for growth updates. Worker updates now merge new topology with latest relaxed positions, run triangle orientation, and locked edge projection before solver init/update. The worker posts an immediate handoff tick with prepared positions before the first compute readback, the renderer applies that handoff without smoothing so new vertices appear immediately, and pending updates are queued between readback frames instead of setting stopped mid-frame. Renderer graph updates now mark GPU XPBD topology dirty until a real worker upload succeeds, including while the worker is initializing, and worker-ready/restart paths no longer depend on the status label string. Renderer uploads carry a topology version that worker ticks echo; stale pre-growth readbacks are ignored instead of being applied by index to the post-growth mesh. The renderer also defers Three geometry rebuild for GPU-worker topology changes until the matching handoff frame, so raw biological graph positions are not displayed as the post-growth mesh. Worker topology init/update is serialized with an applyingTopology gate, so rapid growth bursts coalesce to the latest graph instead of racing concurrent solver buffer rebuilds. New-node intersection preflight was removed from the handoff path.
     Status: WAITING
 
     [2026-07-09] Fixed chemistry color ranges and wireframe depth layering

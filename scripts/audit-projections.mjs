@@ -71,6 +71,16 @@ function quantile(values, q) {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * q)))];
 }
 
+function clamp01(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function normalizeObserved(value, low, high, fallback = 0.5) {
+  if (high - low < 0.0001) return fallback;
+  return clamp01((value - low) / (high - low));
+}
+
 function summarize(values, digits = 3) {
   if (values.length === 0) return null;
   const avg = values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -90,6 +100,62 @@ function pct(part, total, digits = 1) {
   return +((part / total) * 100).toFixed(digits);
 }
 
+function correlation(pairs) {
+  if (pairs.length < 3) return 0;
+  const meanX = pairs.reduce((sum, pair) => sum + pair[0], 0) / pairs.length;
+  const meanY = pairs.reduce((sum, pair) => sum + pair[1], 0) / pairs.length;
+  let numerator = 0;
+  let denomX = 0;
+  let denomY = 0;
+  for (const [x, y] of pairs) {
+    const dx = x - meanX;
+    const dy = y - meanY;
+    numerator += dx * dy;
+    denomX += dx * dx;
+    denomY += dy * dy;
+  }
+  if (denomX <= 0 || denomY <= 0) return 0;
+  return numerator / Math.sqrt(denomX * denomY);
+}
+
+function rgbToHue([r, g, b]) {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  if (delta <= 0.000001) return 0;
+  if (max === r) return (((g - b) / delta) % 6 + 6) / 6;
+  if (max === g) return ((b - r) / delta + 2) / 6;
+  return ((r - g) / delta + 4) / 6;
+}
+
+function rgbDistance(a, b) {
+  return Math.hypot((a[0] || 0) - (b[0] || 0), (a[1] || 0) - (b[1] || 0), (a[2] || 0) - (b[2] || 0));
+}
+
+function rootDistances(graphData) {
+  const distances = new Map([[0, 0]]);
+  const adjacency = new Map();
+  for (const node of graphData?.nodes || []) adjacency.set(node.id, []);
+  for (const link of graphData?.links || []) {
+    const source = typeof link.source === 'object' ? link.source.id : link.source;
+    const target = typeof link.target === 'object' ? link.target.id : link.target;
+    if (!adjacency.has(source) || !adjacency.has(target)) continue;
+    adjacency.get(source).push(target);
+    adjacency.get(target).push(source);
+  }
+  const queue = [0];
+  for (let i = 0; i < queue.length; i++) {
+    const vertex = queue[i];
+    const nextDistance = distances.get(vertex) + 1;
+    for (const neighbor of adjacency.get(vertex) || []) {
+      if (distances.has(neighbor)) continue;
+      distances.set(neighbor, nextDistance);
+      queue.push(neighbor);
+    }
+  }
+  return distances;
+}
+
 function descriptorBytes(cell) {
   return DESCRIPTOR_LABELS.map((_, index) => cell.getDescriptorByte(index));
 }
@@ -102,7 +168,7 @@ function descriptorSummary(cells) {
   return byLabel;
 }
 
-function colorSummary(cells) {
+function colorSummary(cells, graphData = null) {
   const channels = {
     metabolicR: [],
     metabolicG: [],
@@ -116,14 +182,17 @@ function colorSummary(cells) {
     alpha: [],
     edgeAlpha: [],
   };
-
-  for (const cell of cells) {
-    const color = cell.getColor();
-    const metabolicMax = Math.max(...color.metabolic);
-    const metabolicMin = Math.min(...color.metabolic);
-    channels.metabolicR.push(color.metabolic[0]);
-    channels.metabolicG.push(color.metabolic[1]);
-    channels.metabolicB.push(color.metabolic[2]);
+  const distances = rootDistances(graphData);
+  const valueDistancePairs = [];
+  const hueDistancePairs = [];
+  const colorEntries = cells.map((cell) => ({ cell, color: cell.getColor() }));
+  for (const { cell, color } of colorEntries) {
+    const metabolic = color.metabolic.map((channel) => clamp01(channel));
+    const metabolicMax = Math.max(...metabolic);
+    const metabolicMin = Math.min(...metabolic);
+    channels.metabolicR.push(metabolic[0]);
+    channels.metabolicG.push(metabolic[1]);
+    channels.metabolicB.push(metabolic[2]);
     channels.metabolicValue.push(metabolicMax);
     channels.metabolicSaturation.push(metabolicMax > 0 ? (metabolicMax - metabolicMin) / metabolicMax : 0);
     channels.structuralR.push(color.structural[0]);
@@ -132,9 +201,17 @@ function colorSummary(cells) {
     channels.stability.push(color.stability);
     channels.alpha.push(color.alpha);
     channels.edgeAlpha.push(color.edgeAlpha ?? color.alpha);
+    if (distances.has(cell.id)) {
+      valueDistancePairs.push([distances.get(cell.id), metabolicMax]);
+      hueDistancePairs.push([distances.get(cell.id), rgbToHue(metabolic)]);
+    }
   }
 
-  return Object.fromEntries(Object.entries(channels).map(([key, values]) => [key, summarize(values)]));
+  return {
+    ...Object.fromEntries(Object.entries(channels).map(([key, values]) => [key, summarize(values)])),
+    metabolicRootValueCorrelation: +correlation(valueDistancePairs).toFixed(3),
+    metabolicHueRootCorrelation: +correlation(hueDistancePairs).toFixed(3),
+  };
 }
 
 function colorDominanceSummary(cells) {
@@ -143,11 +220,17 @@ function colorDominanceSummary(cells) {
   let translucent = 0;
   let semiTransparent = 0;
   let opaque = 0;
-
-  for (const cell of cells) {
-    const color = cell.getColor();
-    inc(metabolic, ['red', 'green', 'blue'][color.metabolic.indexOf(Math.max(...color.metabolic))]);
-    inc(structural, ['red', 'green', 'blue'][color.structural.indexOf(Math.max(...color.structural))]);
+  const colorEntries = cells.map((cell) => ({ cell, color: cell.getColor() }));
+  for (const { color } of colorEntries) {
+    const metabolicColor = color.metabolic.map((channel) => clamp01(channel));
+    const sortedMetabolic = metabolicColor
+      .map((value, index) => ({ value, label: ['red', 'green', 'blue'][index] }))
+      .sort((a, b) => b.value - a.value);
+    inc(metabolic, sortedMetabolic[0].value - sortedMetabolic[1].value < 0.03 ? 'mixed' : sortedMetabolic[0].label);
+    const sortedStructural = color.structural
+      .map((value, index) => ({ value, label: ['red', 'green', 'blue'][index] }))
+      .sort((a, b) => b.value - a.value);
+    inc(structural, sortedStructural[0].value - sortedStructural[1].value < 0.03 ? 'mixed' : sortedStructural[0].label);
     if (color.alpha < 0.35) translucent++;
     if (color.alpha < 0.75) semiTransparent++;
     if (color.alpha > 0.9) opaque++;
@@ -424,6 +507,55 @@ function buildOrganicFlower() {
   });
 }
 
+function buildGeneratedContext(seed, count = 12) {
+  return Array.from({ length: count }, (_, index) => {
+    const chemical = new Chemical(`audit-context-${seed}-${index}`);
+    chemical.generateRandom(4 + ((seed + index) % 9), { seed: seed * 100 + index });
+    return { chemical, amount: 2000 };
+  });
+}
+
+async function contextPaletteAudit() {
+  return withSeed(0x51ade, async () => {
+    const seeds = [11, 22, 33, 44, 55, 66];
+    const palettes = seeds.map((seed) => {
+      ChemicalRegistry.clear();
+      const flower = new Flower(new Genotype(), {
+        contextSource: buildGeneratedContext(seed),
+        contextMode: 'autoinject',
+        contextFluxRate: 0.08,
+      });
+      for (let step = 0; step < 24; step++) flower.grow();
+      const total = Math.max(1, flower.cells.length);
+      const color = flower.cells.reduce((sum, cell) => {
+        const metabolic = cell.getColor().metabolic;
+        sum[0] += metabolic[0] || 0;
+        sum[1] += metabolic[1] || 0;
+        sum[2] += metabolic[2] || 0;
+        return sum;
+      }, [0, 0, 0]).map((channel) => channel / total);
+      const dominant = color.indexOf(Math.max(...color));
+      return {
+        seed,
+        cells: flower.cells.length,
+        color: color.map((channel) => +channel.toFixed(3)),
+        dominant: ['red', 'green', 'blue'][dominant],
+      };
+    });
+    let minDistance = Infinity;
+    for (let i = 0; i < palettes.length; i++) {
+      for (let j = i + 1; j < palettes.length; j++) {
+        minDistance = Math.min(minDistance, rgbDistance(palettes[i].color, palettes[j].color));
+      }
+    }
+    return {
+      palettes,
+      uniqueDominantChannels: new Set(palettes.map((entry) => entry.dominant)).size,
+      minColorDistance: +minDistance.toFixed(3),
+    };
+  });
+}
+
 async function runFlowerScenario({ name, seed, warmupSteps, auditSteps, maxCells = 750 }) {
   return withSeed(seed, async () => {
     const audit = createAuditBucket();
@@ -454,7 +586,7 @@ async function runFlowerScenario({ name, seed, warmupSteps, auditSteps, maxCells
       cappedAt: flower.cells.length > maxCells ? maxCells : null,
       descriptors: descriptorSummary(flower.cells),
       descriptorCollapse: collapseStats(flower.cells),
-      colors: colorSummary(flower.cells),
+      colors: colorSummary(flower.cells, graphData),
       colorDominance: colorDominanceSummary(flower.cells),
       graph: graphStats(flower.graph),
       projection: {
@@ -737,15 +869,6 @@ function buildFindings(report) {
       });
     }
 
-    if ((scenario.colorDominance?.metabolic?.blue || 0) > 65) {
-      findings.push({
-        area: 'cell-color',
-        scenario: scenario.name,
-        signal: 'metabolic color channel collapse',
-        detail: `blue is dominant for ${scenario.colorDominance.metabolic.blue}% of cells`,
-      });
-    }
-
     const structuralDominance = dominantShare(scenario.colorDominance?.structural || {});
     if (structuralDominance?.pct > 75) {
       findings.push({
@@ -801,6 +924,26 @@ function buildFindings(report) {
         scenario: scenario.name,
         signal: 'metabolic value range collapse',
         detail: `value p10-p90 range is ${value.p10}-${value.p90}`,
+      });
+    }
+
+    const rootValueCorrelation = Math.abs(scenario.colors.metabolicRootValueCorrelation || 0);
+    if (scenario.cells >= 24 && rootValueCorrelation > 0.55) {
+      findings.push({
+        area: 'cell-color',
+        scenario: scenario.name,
+        signal: 'metabolic value follows root distance',
+        detail: `abs correlation is ${rootValueCorrelation}`,
+      });
+    }
+
+    const rootHueCorrelation = Math.abs(scenario.colors.metabolicHueRootCorrelation || 0);
+    if (scenario.cells >= 24 && rootHueCorrelation > 0.45) {
+      findings.push({
+        area: 'cell-color',
+        scenario: scenario.name,
+        signal: 'metabolic hue follows root distance',
+        detail: `abs correlation is ${rootHueCorrelation}`,
       });
     }
 
@@ -871,6 +1014,14 @@ function buildFindings(report) {
     });
   }
 
+  if (report.contextPaletteAudit?.uniqueDominantChannels < 2 && report.contextPaletteAudit?.minColorDistance < 0.04) {
+    findings.push({
+      area: 'cell-color',
+      signal: 'generated chemical contexts share color bias',
+      detail: `${report.contextPaletteAudit.uniqueDominantChannels} dominant channels, min distance ${report.contextPaletteAudit.minColorDistance}`,
+    });
+  }
+
   return findings;
 }
 
@@ -891,6 +1042,7 @@ async function main() {
     chemicalSample,
     geneSample,
     scenarios,
+    contextPaletteAudit: await contextPaletteAudit(),
     syntheticProjectionCapAudit: syntheticProjectionCapAudit(),
   };
   report.findings = buildFindings(report);

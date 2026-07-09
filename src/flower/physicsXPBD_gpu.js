@@ -626,9 +626,27 @@ export class PhysicsXPBDGPU {
           return;
         }
         let previous = positions[i].xyz;
-        let next = nextPositions[i].xyz;
+        var next = nextPositions[i].xyz;
+        var displacement = next - previous;
+        var radialFromRoot = next - fixedPositions[0].xyz;
+        var radius2 = dot(radialFromRoot, radialFromRoot);
+        if (radius2 > 0.000001 && params.angularDampingAroundRoot > 0.0) {
+          let radialDisplacement = radialFromRoot * (dot(displacement, radialFromRoot) / radius2);
+          let tangentialDisplacement = displacement - radialDisplacement;
+          let settledDamping = clamp(params.angularDampingAroundRoot, 0.0, 1.0) * (1.0 - clamp(params.alpha * 4.0, 0.0, 1.0));
+          displacement = radialDisplacement + tangentialDisplacement * (1.0 - settledDamping);
+          next = previous + displacement;
+        }
+        var velocity = displacement * params.velocityDamping;
+        radialFromRoot = next - fixedPositions[0].xyz;
+        radius2 = dot(radialFromRoot, radialFromRoot);
+        if (radius2 > 0.000001 && params.angularDampingAroundRoot > 0.0) {
+          let radialVelocity = radialFromRoot * (dot(velocity, radialFromRoot) / radius2);
+          let tangentialVelocity = velocity - radialVelocity;
+          velocity = radialVelocity + tangentialVelocity * (1.0 - clamp(params.angularDampingAroundRoot, 0.0, 1.0));
+        }
         positions[i] = vec4f(next, 0.0);
-        velocities[i] = vec4f((next - previous) * params.velocityDamping, velocities[i].w);
+        velocities[i] = vec4f(velocity, velocities[i].w);
       }
     `;
 
@@ -797,9 +815,15 @@ export class PhysicsXPBDGPU {
     const result = [];
     for (const opposites of facesByEdge.values()) {
       if (opposites.length !== 2 || opposites[0] === opposites[1]) continue;
-      const rest = linkKeys.has(edgeKey(opposites[0], opposites[1]))
+      const a = this.nodes[opposites[0]];
+      const b = this.nodes[opposites[1]];
+      const current = a && b
+        ? Math.hypot(finite(a.x) - finite(b.x), finite(a.y) - finite(b.y), finite(a.z) - finite(b.z))
+        : 0;
+      const fallback = linkKeys.has(edgeKey(opposites[0], opposites[1]))
         ? PHYSICS_CONFIG.linkDistance
         : Math.sqrt(3) * PHYSICS_CONFIG.linkDistance;
+      const rest = current > 1e-6 ? current : fallback;
       result.push([opposites[0], opposites[1], rest, 0]);
     }
     return result;

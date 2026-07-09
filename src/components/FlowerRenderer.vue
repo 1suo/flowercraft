@@ -35,7 +35,6 @@ import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
 import { PhysicsXPBD } from "../flower/physicsXPBD.js";
 import { PhysicsXPBDGPU } from "../flower/physicsXPBD_gpu.js";
 import { PHYSICS_CONFIG } from "../flower/physicsConfig.js";
-import { constrainEdgeLengths } from "../flower/edgeConstraints.js";
 import { orientTriangleIndices } from "../flower/triangleOrientation.js";
 import { config } from "../config.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
@@ -76,6 +75,10 @@ let xpbdGpuWorkerReady = false;
 let xpbdGpuWorkerInitializing = false;
 let xpbdGpuMainRunning = false;
 let xpbdGpuMainPendingSyncAlpha = null;
+let xpbdGpuTopologyDirty = false;
+let xpbdGpuPendingAlpha = PHYSICS_CONFIG.xpbd.growthAlpha;
+let xpbdGpuTopologyVersion = 0;
+let xpbdGpuRenderedTopologyVersion = 0;
 let gpuDevice = null;
 let xpbdGpuDevice = null;
 
@@ -348,27 +351,23 @@ function clamp(value, min = 0, max = 1) {
   return Math.min(max, Math.max(min, finiteOr(value, min)));
 }
 
+function quantile(values, q) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * q)));
+  return sorted[index];
+}
+
+function normalizeObserved(value, low, high, fallback = 0.5) {
+  if (high - low < 0.0001) return fallback;
+  return clamp((finiteOr(value, low) - low) / (high - low));
+}
+
 function vecSub(a, b) {
   return {
     x: finiteOr(a?.x) - finiteOr(b?.x),
     y: finiteOr(a?.y) - finiteOr(b?.y),
     z: finiteOr(a?.z) - finiteOr(b?.z),
-  };
-}
-
-function vecAdd(a, b) {
-  return {
-    x: finiteOr(a?.x) + finiteOr(b?.x),
-    y: finiteOr(a?.y) + finiteOr(b?.y),
-    z: finiteOr(a?.z) + finiteOr(b?.z),
-  };
-}
-
-function vecScale(v, scale) {
-  return {
-    x: finiteOr(v?.x) * finiteOr(scale),
-    y: finiteOr(v?.y) * finiteOr(scale),
-    z: finiteOr(v?.z) * finiteOr(scale),
   };
 }
 
@@ -392,10 +391,6 @@ function vecNormalize(v, fallback = { x: 0, y: 1, z: 0 }) {
   const length = vecLength(v);
   if (length > 1e-8) return { x: v.x / length, y: v.y / length, z: v.z / length };
   return fallback;
-}
-
-function vecDistance(a, b) {
-  return vecLength(vecSub(a, b));
 }
 
 function positionedCenter(nodes = []) {
@@ -810,120 +805,6 @@ function deterministicUnitVector(seed) {
   return { x: Math.cos(theta) * radius, y: z, z: Math.sin(theta) * radius };
 }
 
-function segmentTriangleIntersection(p0, p1, a, b, c) {
-  const dir = vecSub(p1, p0);
-  const edge1 = vecSub(b, a);
-  const edge2 = vecSub(c, a);
-  const h = vecCross(dir, edge2);
-  const det = vecDot(edge1, h);
-  if (Math.abs(det) < 1e-8) return false;
-  const invDet = 1 / det;
-  const s = vecSub(p0, a);
-  const u = invDet * vecDot(s, h);
-  if (u < 1e-5 || u > 1 - 1e-5) return false;
-  const q = vecCross(s, edge1);
-  const v = invDet * vecDot(dir, q);
-  if (v < 1e-5 || u + v > 1 - 1e-5) return false;
-  const t = invDet * vecDot(edge2, q);
-  return t > 1e-5 && t < 1 - 1e-5;
-}
-
-function buildPlacementTopology(graph) {
-  const idToIndex = new Map(graph.nodes.map((node, index) => [node.id, index]));
-  const adjacency = new Map(graph.nodes.map((node) => [node.id, new Set()]));
-  const edges = [];
-  for (const link of graph.links || []) {
-    const source = idToIndex.get(link.source);
-    const target = idToIndex.get(link.target);
-    if (source === undefined || target === undefined || source === target) continue;
-    edges.push([source, target]);
-    adjacency.get(link.source)?.add(link.target);
-    adjacency.get(link.target)?.add(link.source);
-  }
-  const triangles = [];
-  for (let i = 0; i + 2 < (graph.indices || []).length; i += 3) {
-    const a = graph.indices[i];
-    const b = graph.indices[i + 1];
-    const c = graph.indices[i + 2];
-    if (a === b || b === c || a === c) continue;
-    if (!graph.nodes[a] || !graph.nodes[b] || !graph.nodes[c]) continue;
-    triangles.push([a, b, c]);
-  }
-  return { idToIndex, adjacency, edges, triangles };
-}
-
-function isGraphLocal(adjacency, startId, targetIds = [], maxDepth = 2) {
-  if (targetIds.includes(startId)) return true;
-  const targets = new Set(targetIds);
-  const visited = new Set([startId]);
-  const queue = [{ id: startId, depth: 0 }];
-  while (queue.length) {
-    const current = queue.shift();
-    if (current.depth >= maxDepth) continue;
-    for (const next of adjacency.get(current.id) || []) {
-      if (visited.has(next)) continue;
-      if (targets.has(next)) return true;
-      visited.add(next);
-      queue.push({ id: next, depth: current.depth + 1 });
-    }
-  }
-  return false;
-}
-
-function countNodePlacementIntersections(graph, nodeId, topology) {
-  const nodeIndex = topology.idToIndex.get(nodeId);
-  if (nodeIndex === undefined) return { local: 0, nonlocal: 0 };
-  let local = 0;
-  let nonlocal = 0;
-  const nodeIdAt = (index) => graph.nodes[index]?.id;
-  const incidentEdges = topology.edges.filter(([a, b]) => a === nodeIndex || b === nodeIndex);
-  const incidentTriangles = topology.triangles.filter((tri) => tri.includes(nodeIndex));
-  const countHit = (edge, tri) => {
-    if (tri.includes(edge[0]) || tri.includes(edge[1])) return;
-    const edgeIds = edge.map(nodeIdAt);
-    const triIds = tri.map(nodeIdAt);
-    const near = edgeIds.some((edgeId) => isGraphLocal(topology.adjacency, edgeId, triIds, 2));
-    if (near) local++;
-    else nonlocal++;
-  };
-
-  for (const edge of incidentEdges) {
-    const p0 = graph.nodes[edge[0]];
-    const p1 = graph.nodes[edge[1]];
-    for (const tri of topology.triangles) {
-      if (tri.includes(nodeIndex)) continue;
-      if (segmentTriangleIntersection(p0, p1, graph.nodes[tri[0]], graph.nodes[tri[1]], graph.nodes[tri[2]])) {
-        countHit(edge, tri);
-      }
-    }
-  }
-
-  for (const tri of incidentTriangles) {
-    const a = graph.nodes[tri[0]];
-    const b = graph.nodes[tri[1]];
-    const c = graph.nodes[tri[2]];
-    for (const edge of topology.edges) {
-      if (edge.includes(nodeIndex)) continue;
-      if (segmentTriangleIntersection(graph.nodes[edge[0]], graph.nodes[edge[1]], a, b, c)) {
-        countHit(edge, tri);
-      }
-    }
-  }
-
-  return { local, nonlocal };
-}
-
-function uniqueDirections(directions = []) {
-  const result = [];
-  for (const direction of directions) {
-    const normalized = vecNormalize(direction, null);
-    if (!normalized) continue;
-    const duplicate = result.some((existing) => vecDot(existing, normalized) > 0.985);
-    if (!duplicate) result.push(normalized);
-  }
-  return result;
-}
-
 function enrichGraphDataWithCells(newGraphData) {
   const cellsById = flower.value?.cellsById || new Map();
   newGraphData.nodes.forEach((node) => {
@@ -1079,142 +960,6 @@ function applyGraphContinuity(newGraphData) {
   return newGraphData;
 }
 
-function scoreNewNodePlacement(graph, node, topology) {
-  const intersections = countNodePlacementIntersections(graph, node.id, topology);
-  let edgeStrain = 0;
-  let edgeCount = 0;
-  for (const link of graph.links || []) {
-    if (link.source !== node.id && link.target !== node.id) continue;
-    const otherId = link.source === node.id ? link.target : link.source;
-    const otherIndex = topology.idToIndex.get(otherId);
-    const other = otherIndex === undefined ? null : graph.nodes[otherIndex];
-    if (!other) continue;
-    edgeStrain += Math.abs((vecDistance(node, other) / Math.max(1e-6, PHYSICS_CONFIG.linkDistance)) - 1);
-    edgeCount++;
-  }
-  const normalizedStrain = edgeCount ? edgeStrain / edgeCount : 0;
-  return {
-    intersections,
-    value: intersections.nonlocal * 10000 + intersections.local * 100 + normalizedStrain,
-  };
-}
-
-function repositionNewNodeCandidate(graph, node, preservedNodeIds, topology) {
-  if (applyFixedNodePosition(node)) return false;
-  const oldGraph = graphData.value;
-  const nodeById = new Map(graph.nodes.map((entry) => [entry.id, entry]));
-  const indexToId = buildIndexToNodeId(graph.nodes);
-  const oldNodeMap = new Map(oldGraph?.nodes?.map((entry) => [entry.id, entry]) || []);
-  const oldIndexToId = buildIndexToNodeId(oldGraph?.nodes || []);
-  const center = positionedCenter(graph.nodes.filter((entry) => preservedNodeIds.has(entry.id)));
-  const connectedNodes = (graph.links || [])
-    .filter((link) => link.source === node.id || link.target === node.id)
-    .map((link) => nodeById.get(link.source === node.id ? link.target : link.source))
-    .filter((entry) => entry && Number.isFinite(entry.x) && Number.isFinite(entry.y) && Number.isFinite(entry.z));
-  const preservedConnected = connectedNodes.filter((entry) => preservedNodeIds.has(entry.id));
-  const anchorNodes = preservedConnected.length ? preservedConnected : connectedNodes;
-  const preservedNodes = graph.nodes.filter((entry) => preservedNodeIds.has(entry.id));
-  const anchor = anchorNodes.length
-    ? anchorNodes.reduce((acc, entry) => ({
-      x: acc.x + finiteOr(entry.x) / anchorNodes.length,
-      y: acc.y + finiteOr(entry.y) / anchorNodes.length,
-      z: acc.z + finiteOr(entry.z) / anchorNodes.length,
-      vx: acc.vx + finiteOr(entry.vx) / anchorNodes.length,
-      vy: acc.vy + finiteOr(entry.vy) / anchorNodes.length,
-      vz: acc.vz + finiteOr(entry.vz) / anchorNodes.length,
-    }), { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 })
-    : nearestPreservedNode(center, preservedNodes);
-  if (!anchor) return false;
-
-  const oldNormal = averagedIncidentNormal(
-    preservedConnected.map((entry) => entry.id),
-    oldNodeMap,
-    oldGraph?.indices || [],
-    center,
-    oldIndexToId,
-  );
-  const faceNormal = orientedIncidentNormal(node.id, nodeById, graph.indices || [], center, indexToId);
-  const radial = vecNormalize(vecSub(anchor, center), deterministicUnitVector(node.id));
-  const blendedNormal = faceNormal || oldNormal;
-  const current = { x: finiteOr(node.x), y: finiteOr(node.y), z: finiteOr(node.z) };
-  const currentDir = vecSub(current, anchor);
-  const deterministic = deterministicOffset(node.id, anchor.id || preservedConnected[0]?.id || 0);
-  const directions = uniqueDirections([
-    currentDir,
-    blendedNormal ? vecAdd(blendedNormal, vecScale(radial, 0.35)) : null,
-    faceNormal,
-    faceNormal ? vecScale(faceNormal, -1) : null,
-    oldNormal,
-    oldNormal ? vecScale(oldNormal, -1) : null,
-    radial,
-    vecScale(radial, -1),
-    deterministic,
-  ]);
-  if (!directions.length) return false;
-
-  const currentDistance = vecDistance(current, anchor);
-  const baseDistance = PHYSICS_CONFIG.linkDistance * (preservedConnected.length >= 2 ? 0.62 : 0.9);
-  const distances = Array.from(new Set([
-    Number.isFinite(currentDistance) && currentDistance > 1e-6 ? currentDistance : baseDistance,
-    baseDistance,
-    PHYSICS_CONFIG.linkDistance * 0.82,
-    PHYSICS_CONFIG.linkDistance * 1.08,
-    PHYSICS_CONFIG.linkDistance * 1.3,
-  ].map((value) => Number(value.toFixed(6)))));
-
-  const original = {
-    x: node.x,
-    y: node.y,
-    z: node.z,
-    vx: node.vx,
-    vy: node.vy,
-    vz: node.vz,
-  };
-  let best = { ...original };
-  let bestScore = scoreNewNodePlacement(graph, node, topology);
-  for (const direction of directions) {
-    for (const distance of distances) {
-      node.x = finiteOr(anchor.x) + direction.x * distance;
-      node.y = finiteOr(anchor.y) + direction.y * distance;
-      node.z = finiteOr(anchor.z) + direction.z * distance;
-      const score = scoreNewNodePlacement(graph, node, topology);
-      if (score.value < bestScore.value) {
-        bestScore = score;
-        best = {
-          x: node.x,
-          y: node.y,
-          z: node.z,
-          vx: finiteOr(anchor.vx) * PHYSICS_CONFIG.newNodeVelocityRetention,
-          vy: finiteOr(anchor.vy) * PHYSICS_CONFIG.newNodeVelocityRetention,
-          vz: finiteOr(anchor.vz) * PHYSICS_CONFIG.newNodeVelocityRetention,
-        };
-      }
-    }
-  }
-
-  node.x = best.x;
-  node.y = best.y;
-  node.z = best.z;
-  node.vx = best.vx;
-  node.vy = best.vy;
-  node.vz = best.vz;
-  return best.x !== original.x || best.y !== original.y || best.z !== original.z;
-}
-
-function preflightNewNodePlacements(newGraphData, preservedNodeIds) {
-  if (!preservedNodeIds?.size) return 0;
-  const newNodes = newGraphData.nodes.filter((node) => !preservedNodeIds.has(node.id));
-  if (!newNodes.length) return 0;
-  const topology = buildPlacementTopology(newGraphData);
-  let changed = 0;
-  for (let pass = 0; pass < 2; pass++) {
-    for (const node of newNodes) {
-      if (repositionNewNodeCandidate(newGraphData, node, preservedNodeIds, topology)) changed++;
-    }
-  }
-  return changed;
-}
-
 function buildPhysicsNodes(nodes) {
   return nodes.map((n, i) => ({
     id: n.id,
@@ -1278,8 +1023,9 @@ function buildXPBDGPUPayload(alpha = undefined) {
     })),
     indices: [],
     alpha,
+    topologyVersion: xpbdGpuTopologyVersion,
   };
-  payload.indices = orientTriangleIndices(payload.nodes, graphData.value.indices || []);
+  payload.indices = [...(graphData.value.indices || [])];
   gpuDebugInfo.value.nodes = payload.nodes.length;
   gpuDebugInfo.value.links = payload.links.length;
   gpuDebugInfo.value.faces = Math.floor(payload.indices.length / 3);
@@ -1382,17 +1128,23 @@ async function initXPBDGPU() {
         resolve(ok);
       };
       xpbdGpuWorker.onmessage = (event) => {
-        const { type, error, positions, velocities, positionsFlat, velocitiesFlat, tickCount, alpha } = event.data || {};
+        const { type, error, positions, velocities, positionsFlat, velocitiesFlat, tickCount, alpha, handoff, topologyVersion } = event.data || {};
         if (type === 'ready') {
           xpbdGpuWorkerReady = true;
           physicsBackend.value = 'GPU XPBD Worker';
           gpuDebugInfo.value.tickCount = tickCount || 0;
           gpuDebugInfo.value.alpha = alpha ?? PHYSICS_CONFIG.xpbd.initialAlpha;
+          if (xpbdGpuTopologyDirty && graphData.value?.nodes?.length) {
+            queueMicrotask(() => syncXPBDGPUFromGraph(xpbdGpuPendingAlpha));
+          }
           finish(true);
           return;
         }
         if (type === 'tick') {
-          applyXPBDState({ positions, velocities, positionsFlat, velocitiesFlat }, { tickCount, alpha, backend: 'GPU XPBD Worker' });
+          applyXPBDState(
+            { positions, velocities, positionsFlat, velocitiesFlat },
+            { tickCount, alpha, backend: 'GPU XPBD Worker', handoff, topologyVersion },
+          );
           return;
         }
         if (type === 'end') {
@@ -1441,6 +1193,13 @@ async function initXPBDGPU() {
 
 function applyXPBDState(state, debug = {}) {
   if (!graphData.value?.nodes?.length) return;
+  if (
+    debug.backend === 'GPU XPBD Worker' &&
+    Number.isInteger(debug.topologyVersion) &&
+    debug.topologyVersion !== xpbdGpuTopologyVersion
+  ) {
+    return;
+  }
   let posSum = 0;
   let appliedDelta = 0;
   const positionsFlat = state.positionsFlat instanceof Float32Array ? state.positionsFlat : null;
@@ -1453,7 +1212,9 @@ function applyXPBDState(state, debug = {}) {
     posSum += Math.abs(posX) + Math.abs(posY) + Math.abs(posZ);
     const node = graphData.value?.nodes?.[i];
     if (!node) continue;
-    const smoothing = Math.max(0.05, Math.min(1, PHYSICS_CONFIG.xpbd.renderSmoothing ?? 1));
+    const smoothing = debug.handoff === true
+      ? 1
+      : Math.max(0.05, Math.min(1, PHYSICS_CONFIG.xpbd.renderSmoothing ?? 1));
     const beforeX = finiteOr(node.x);
     const beforeY = finiteOr(node.y);
     const beforeZ = finiteOr(node.z);
@@ -1476,6 +1237,23 @@ function applyXPBDState(state, debug = {}) {
         node.vz = vel.z * smoothing;
       }
     }
+  }
+  if (
+    debug.backend === 'GPU XPBD Worker' &&
+    debug.handoff === true &&
+    Number.isInteger(debug.topologyVersion) &&
+    debug.topologyVersion !== xpbdGpuRenderedTopologyVersion
+  ) {
+    gpuDebugInfo.value.tickCount = debug.tickCount ?? gpuDebugInfo.value.tickCount;
+    gpuDebugInfo.value.alpha = debug.alpha ?? gpuDebugInfo.value.alpha;
+    gpuDebugInfo.value.posSum = posSum.toFixed(1);
+    gpuDebugInfo.value.appliedDelta = appliedDelta.toFixed(2);
+    gpuDebugInfo.value.octreeNodes = 0;
+    if (debug.backend) physicsBackend.value = debug.backend;
+    xpbdGpuRenderedTopologyVersion = debug.topologyVersion;
+    stopped.value = false;
+    updateMesh();
+    return;
   }
   gpuDebugInfo.value.tickCount = debug.tickCount ?? gpuDebugInfo.value.tickCount;
   gpuDebugInfo.value.alpha = debug.alpha ?? gpuDebugInfo.value.alpha;
@@ -1511,18 +1289,21 @@ function syncXPBDGPUMainFromGraph(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
 }
 
 function postXPBDGPUUpdate(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
-  if (!xpbdGpuWorker || !graphData.value) return;
+  if (!xpbdGpuWorker || !graphData.value) return false;
   stopped.value = false;
   xpbdGpuWorker.postMessage({
     type: 'update',
     data: buildXPBDGPUPayload(alpha),
   });
+  xpbdGpuTopologyDirty = false;
+  xpbdGpuPendingAlpha = alpha;
+  return true;
 }
 
 function syncXPBDGPUFromGraph(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
-  if (!xpbdGpuWorker || !graphData.value) return;
+  if (!xpbdGpuWorker || !graphData.value) return false;
   xpbdLoopGeneration++;
-  postXPBDGPUUpdate(alpha);
+  return postXPBDGPUUpdate(alpha);
 }
 
 function syncXPBDFromGraph(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
@@ -1602,25 +1383,18 @@ function runXPBDLoop(loopGeneration = null) {
 }
 
 function updateGraphFromWorker(newGraphData) {
-  const preservedNodeIds = new Set(graphData.value?.nodes?.map((node) => node.id) || []);
   applyGraphContinuity(newGraphData);
-  newGraphData.indices = orientTriangleIndices(newGraphData.nodes, newGraphData.indices || []);
-  preflightNewNodePlacements(newGraphData, preservedNodeIds);
-  constrainEdgeLengths(newGraphData.nodes, buildWorkerLinks(newGraphData.links), {
-    iterations: PHYSICS_CONFIG.topologyHandoffEdgeConstraintIterations,
-    lockedNodeIds: preservedNodeIds,
-    measureStats: false,
-  });
-  newGraphData.indices = orientTriangleIndices(newGraphData.nodes, newGraphData.indices || []);
-  preflightNewNodePlacements(newGraphData, preservedNodeIds);
-  constrainEdgeLengths(newGraphData.nodes, buildWorkerLinks(newGraphData.links), {
-    iterations: 1,
-    lockedNodeIds: preservedNodeIds,
-    measureStats: false,
-  });
-  
+
+  if (USE_XPBD_GPU) {
+    xpbdGpuTopologyVersion++;
+    xpbdGpuTopologyDirty = true;
+    xpbdGpuPendingAlpha = PHYSICS_CONFIG.xpbd.growthAlpha;
+  }
+
   graphData.value = newGraphData;
-  updateMesh();
+  if (!USE_XPBD_GPU) {
+    updateMesh();
+  }
   
   // Ensure physics worker is started if we are in Worker mode and it's the first data arrival
   if (physicsBackend.value === 'Worker' && !worker.value) {
@@ -1639,14 +1413,18 @@ function updateGraphFromWorker(newGraphData) {
   }
 
   if (USE_XPBD_GPU && physicsXPBDGPU && isMainGPUXPBDBackend()) {
+    xpbdGpuTopologyDirty = false;
     syncXPBDGPUMainFromGraph();
   } else if (USE_XPBD_GPU && !physicsXPBDGPU && !xpbdGpuWorkerReady && !xpbdGpuWorkerInitializing) {
     initXPBDGPU().then((workerOk) => {
       if (workerOk) {
-        syncXPBDGPUFromGraph();
+        syncXPBDGPUFromGraph(xpbdGpuPendingAlpha);
       } else {
         initXPBDGPUMain().then((mainOk) => {
-          if (mainOk) syncXPBDGPUMainFromGraph();
+          if (mainOk) {
+            xpbdGpuTopologyDirty = false;
+            syncXPBDGPUMainFromGraph();
+          }
           else {
             physicsBackend.value = 'GPU XPBD unavailable';
             stopped.value = true;
@@ -1654,8 +1432,8 @@ function updateGraphFromWorker(newGraphData) {
         });
       }
     });
-  } else if (xpbdGpuWorkerReady && physicsBackend.value?.includes('GPU XPBD')) {
-    syncXPBDGPUFromGraph();
+  } else if (xpbdGpuWorkerReady) {
+    syncXPBDGPUFromGraph(xpbdGpuPendingAlpha);
   } else if (USE_XPBD_CPU && !physicsXPBD) {
     initXPBD();
     runXPBDLoop();
@@ -2122,30 +1900,18 @@ function createMesh() {
   const faceMaterial = new THREE.ShaderMaterial({
     uniforms: {},
     vertexShader: `
-      attribute float alpha;
       varying vec3 vColor;
-      varying float vAlpha;
 
       void main() {
         vColor = color;
-        vAlpha = alpha;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
     fragmentShader: `
       varying vec3 vColor;
-      varying float vAlpha;
-
-      float hash12(vec2 p) {
-        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-        p3 += dot(p3, p3.yzx + 33.33);
-        return fract((p3.x + p3.y) * p3.z);
-      }
 
       void main() {
-        float coverage = clamp(vAlpha * 1.12 - 0.06, 0.0, 1.0);
-        if (hash12(gl_FragCoord.xy) > coverage) discard;
         gl_FragColor = vec4(vColor, 1.0);
       }
     `,
@@ -2306,6 +2072,7 @@ function collectNodeRenderData(nodes) {
   const edgeAlphas = [];
   const vertices = new Float32Array(nodes.length * 3);
   const nodeIndexMap = new Map();
+  const colorEntries = [];
 
   nodes.forEach((node, i) => {
     nodeIndexMap.set(node.id, i);
@@ -2323,13 +2090,20 @@ function collectNodeRenderData(nodes) {
       edgeAlpha: 0.5,
     };
 
-    meshColors.push(...colorData.metabolic);
+    colorEntries.push(colorData);
+  });
+
+  colorEntries.forEach((colorData) => {
+    const metabolic = colorData.metabolic.map((channel) => clamp(channel));
+
+    meshColors.push(...metabolic);
+    const structural = colorData.structural;
 
     const s = colorData.stability;
     edgeColors.push(
-      colorData.metabolic[0] * (1 - s) + colorData.structural[0] * s,
-      colorData.metabolic[1] * (1 - s) + colorData.structural[1] * s,
-      colorData.metabolic[2] * (1 - s) + colorData.structural[2] * s
+      metabolic[0] * (1 - s) + structural[0] * s,
+      metabolic[1] * (1 - s) + structural[1] * s,
+      metabolic[2] * (1 - s) + structural[2] * s
     );
 
     alphas.push(colorData.alpha);
@@ -2547,7 +2321,7 @@ function animateRootIndicator() {
   rootIndicator.scale.set(pulse, 1, pulse);
 }
 
-function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphaByNode) {
+function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphaByNode, vertexNormals = null) {
   const positions = [];
   const colors = [];
   const edgeAlphas = [];
@@ -2558,12 +2332,19 @@ function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphaByN
     const i2 = nodeIndexMap.get(target);
     if (i1 === undefined || i2 === undefined) return;
 
-    const ax = finiteOr(nodes[i1].x);
-    const ay = finiteOr(nodes[i1].y);
-    const az = finiteOr(nodes[i1].z);
-    const bx = finiteOr(nodes[i2].x);
-    const by = finiteOr(nodes[i2].y);
-    const bz = finiteOr(nodes[i2].z);
+    const n1x = finiteOr(vertexNormals?.[i1 * 3], 0);
+    const n1y = finiteOr(vertexNormals?.[i1 * 3 + 1], 0);
+    const n1z = finiteOr(vertexNormals?.[i1 * 3 + 2], 0);
+    const n2x = finiteOr(vertexNormals?.[i2 * 3], 0);
+    const n2y = finiteOr(vertexNormals?.[i2 * 3 + 1], 0);
+    const n2z = finiteOr(vertexNormals?.[i2 * 3 + 2], 0);
+    const edgeLift = 0.018;
+    const ax = finiteOr(nodes[i1].x) + n1x * edgeLift;
+    const ay = finiteOr(nodes[i1].y) + n1y * edgeLift;
+    const az = finiteOr(nodes[i1].z) + n1z * edgeLift;
+    const bx = finiteOr(nodes[i2].x) + n2x * edgeLift;
+    const by = finiteOr(nodes[i2].y) + n2y * edgeLift;
+    const bz = finiteOr(nodes[i2].z) + n2z * edgeLift;
     const length = Math.hypot(ax - bx, ay - by, az - bz);
     const segments = Math.max(1, Math.ceil(length / RENDER_EDGE_CAP));
     const transferBlink = transferBlinkIntensity(source, target, now);
@@ -2717,7 +2498,7 @@ function updateMesh() {
   oldGeometry.dispose();
 
   updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
-  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphas);
+  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphas, geometry.attributes.normal?.array);
   updateReproductiveGeometry(nodes);
 
   mesh.geometry.attributes.position.needsUpdate = true;
@@ -2749,7 +2530,7 @@ function ticked() {
   const topology = updateMeshTopologyStats(nodes, links);
   const { meshColors, edgeColors, alphas, edgeAlphas, nodeIndexMap } = collectNodeRenderData(nodes);
   updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
-  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphas);
+  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphas, mesh.geometry.attributes.normal?.array);
   updateReproductiveGeometry(nodes);
 
   const focusNodes = topology.rootIds.size
@@ -2796,7 +2577,7 @@ function restartSimulation() {
   if (wasStopped && physicsXPBD && isCPUXPBDBackend()) {
     runXPBDLoop();
   }
-  if (wasStopped && xpbdGpuWorkerReady && physicsBackend.value?.includes('GPU XPBD')) {
+  if (wasStopped && xpbdGpuWorkerReady) {
     xpbdGpuWorker?.postMessage({ type: 'restart', data: { alpha: PHYSICS_CONFIG.xpbd.resetAlpha } });
   }
   if (wasStopped && physicsXPBDGPU && isMainGPUXPBDBackend()) {
