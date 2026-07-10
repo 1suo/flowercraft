@@ -11,12 +11,12 @@ This directory contains the Vue 3 components that make up the user interface of 
 - **Evolution (`evolution/`):** Live evaluator monitor and local dev control surface. Polls static JSON written by the background topology evaluator, can start/resume/pause/stop the local evaluator through Vite middleware, and renders selected best candidates without changing the active lab lineage. (See `evolution/NEOLIT.md`)
 - **Chemistry (`chemistry/`):** Encyclopedia of discovered chemicals and periodic table views.
 - **Guide (`../guide/`):** Mobile-first user-facing Field Guide for chemistry, ontogenesis, evolution, and application mechanics, rendered inside the app as the `GUIDE` bottom-navigation tab and separately through `guide.html`. (See `../guide/NEOLIT.md`)
-- **Market (`market/`):** Marketplace for buying/selling DNA and items.
-- **Social (`social/`):** Leaderboards, tasks, and referral systems.
+- **Market (`market/`):** Fixed-price TON DNA ownership plus app-coin lineage-access auctions in graph/grid views. See `market/NEOLIT.md`.
+- **Social (`social/`):** League leaderboard, sequential tasks, notifications, referrals, and premium progress. See `social/NEOLIT.md`.
 
 ### 2. Layout (`layout/`)
-- `AppHeader.vue`: Top navigation, page title/subtitle/status, currency summary, and TonConnect entry.
-- `BottomNavigation.vue`: Main mobile-first tab switching with lucide icons and active tab state. Includes `LAB`, `CHEM`, `EVO`, `GUIDE`, `MARKET`, and `SOCIAL`.
+- `AppHeader.vue`: Actual coins, points, rolling growth energy, daily seeds, premium and notification state plus TonConnect where required.
+- `BottomNavigation.vue`: Production shows Lab, premium-gated Chemistry, Market, and Social. Staging may additionally enable Evolution and Guide through build-time feature flags.
 
 ### 3. Primitives (`ui/`)
 Reusable, stateless UI components implementing the design system.

@@ -1,41 +1,44 @@
-# Backend Container (Vercel Functions)
+# Backend Container
 
 ## Purpose
-Provides server-side logic for Telegram bot integration, secure user data synchronization, and global leaderboard management. Deployed as serverless functions on Vercel.
+Vercel serverless functions provide the authenticated boundary for Telegram identity, gameplay resources, lineage persistence, market accounting, Stars payments, referrals, notifications, tasks, and league leaderboards. Firebase Firestore is the authoritative database.
 
-## Tech Stack
-- **Runtime:** Node.js (TypeScript)
-- **Framework:** grammY (Telegram Bot)
-- **Database:** Firebase Firestore (via `firebase-admin`)
-- **Authentication:** Telegram `initData` verification
+## Technology and Authentication
+- Node.js TypeScript functions, grammY bot webhook, and Firebase Admin.
+- User APIs require fresh Telegram Mini App `initData` in `Authorization`; identity is never accepted from a request body.
+- Firestore transactions own all balance/resource/reward mutations. Product prices and economy constants are server-side.
 
-## Key Components
+## APIs
+- **`POST /api/sync`** creates/refreshes the Telegram user, releases expired reservations, rolls four-hour growth and UTC-day seed/task windows, binds a referral once, and returns the sanitized `UserSnapshot`.
+- **`POST /api/game`** handles idempotent daily claims, growth reserve/commit, early refill, mutation acceptance, and task claims.
+- **`GET|POST /api/lineages`** saves canonical contexts/nodes, resolves inherited context, returns bounded graph scopes, and records confirmed TON mint/purchase projections.
+- **`GET|POST /api/market`** pages grid data and performs app-coin auction creation, bid escrow/refund, anti-sniping extension, and settlement.
+- **`POST /api/payments`** creates server-priced Telegram Stars (`XTR`) invoice links; goods are delivered only by the bot's successful-payment handler.
+- **`GET|POST /api/leaderboard`** selects the authenticated user's point league, pages 20 users, and returns the league top five.
+- **`GET|POST /api/notifications`** pages notifications and marks them read.
+- **`POST /api/bot`** handles `/start`, support/terms commands, pre-checkout validation, and idempotent successful-payment delivery.
 
-### 1. Telegram Bot (`api/bot.ts`)
-- Entry point for users from Telegram.
-- Handles `/start` command.
-- Provides Inline Button to launch the Mini App.
-- Webhook handled by Vercel.
+## Firestore Model
+- `users/{telegramId}` owns balances, premium, rolling/daily resource state, referrals, wallet binding, cumulative generations, and task cursor.
+- `chemicalContexts/{hash}` stores canonical serialized molecule graphs and display summaries.
+- `lineageNodes/{id}` stores genotype, parent/root ids, optional context override, effective context, TON id, and market counters.
+- `lineages/{id}` groups ordered minted nodes. `users/{id}/entitlements/{nodeId}` grants permanent non-exclusive lineage access.
+- `auctions/{id}` and bid subcollections store app-coin auctions. `payments/{chargeId}` and `gameEvents/{requestId}` provide idempotency.
 
-### 2. User Sync API (`api/sync.ts`)
-- **Endpoint:** `POST /api/sync`
-- **Auth:** Requires `Authorization` header with raw Telegram `initData`.
-- **Logic:** 
-  - Verifies Telegram data hash and `auth_date` freshness.
-  - Creates or updates user profile in Firestore.
-  - Handles referral tracking via `start_param` with a Firestore transaction for referrer counts.
-  - Merges bounded, monotonic client-side stats (`level`, `dnaPoints`) with server-side records.
+## Core Flows
+1. **Session:** Telegram launch data -> `/api/sync` verification -> resource rollover/referral processing -> actual user snapshot.
+2. **Growth:** reserve remaining cell capacity -> worker grows under returned cap -> commit actual cells -> unused capacity released.
+3. **Lineage:** Lab saves canonical context/node -> API resolves nearest override -> Firestore tree feeds Lab/Market -> confirmed TON id attaches to the node.
+4. **Payment:** app requests catalog invoice -> Telegram pre-checkout validates payload/amount -> `successful_payment` grants premium/coins once -> snapshot refresh.
+5. **Auction:** transactional bid escrows coins and refunds the prior leader -> closing-time settlement pays seller, burns fee, and grants entitlement once.
 
-### 3. Leaderboard API (`api/leaderboard.ts`)
-- **Endpoint:** `GET /api/leaderboard`
-- **Logic:** Fetches top 50 users from Firestore ordered by `dnaPoints`.
-  - Response fields are sanitized before returning to clients.
+## Security Boundaries
+- The MVP bounds and idempotently records client simulation telemetry but does not replay the biological engine server-side.
+- Stars delivery keys on `telegram_payment_charge_id`; rewards and settlements use stable request/event ids.
+- Full chemical context is verified against a canonical SHA-256 hash before storage and before TON provenance is recorded.
 
-## Shared Utilities (`api/_utils/`)
-- **`auth.ts`**: Crypto-based verification of Telegram `initData`.
-- **`firebase.ts`**: Singleton initialization of Firebase Admin SDK.
-
-## Data Flows
-1. **Onboarding:** User starts bot -> Bot sends link -> User opens Mini App.
-2. **Authentication:** App retrieves `initData` from Telegram SDK -> Sends to `/api/sync`.
-3. **Persistence:** `/api/sync` validates user -> Updates Firestore -> Returns synced user profile.
+## Related Components
+- `../src/store/NEOLIT.md`
+- `../src/components/market/NEOLIT.md`
+- `../src/components/social/NEOLIT.md`
+- `../src/components/lab/NEOLIT.md`

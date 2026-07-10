@@ -1,0 +1,25 @@
+# Market Component
+
+## Scope
+The Market provides fixed-price TON DNA ownership transfers through Edenica DNA Store v2 and Firestore/app-coin auctions that grant permanent non-exclusive lineage access.
+
+## Views and Data Flow
+- Grid view pages server projections and filters by latest, popular, price direction, or auction state.
+- Graph view centers a selected lineage node, loads two ancestor and two descendant levels (maximum 60 nodes), and recenters on selection.
+- Summaries expose children, TON price/sale state, ownership purchases, access acquisitions, bids, and attached/inherited context.
+- TON actions use the generated v2 wrapper and environment-selected network/address. Ownership confirmation precedes backend entitlement recording.
+
+## Coin Auctions
+- Auctions last 24 hours and sell non-exclusive lineage access without changing TON ownership.
+- Minimum increment is the greater of 10 coins or 5%. A bid escrows the new amount and refunds the displaced leader transactionally.
+- Bids in the final five minutes extend closing by five minutes. Seller cancellation is allowed only before the first bid.
+- Idempotent settlement pays 95% to the seller, burns 5%, and creates the winner entitlement.
+
+## Conventions
+- No disabled placeholder commerce is rendered. Unsupported wallet/network and empty/error states are explicit.
+- Full contexts stay in Firestore; cards/graphs use context ids, hashes, names, and inheritance metadata.
+
+## Related Components
+- `../../../api/NEOLIT.md`
+- `../../store/NEOLIT.md`
+- `../lab/NEOLIT.md`

@@ -37,9 +37,14 @@ Vercel Serverless Functions providing server-side logic and persistence.
 Node-side validation, profiling, and projection audit harnesses for the local simulation engine. See `scripts/NEOLIT.md`.
 
 ### 4. Blockchain (External)
-- **Network:** TON Testnet
-- **Contract:** DNA Storage Contract (`kQCWMbeNKUUZWzjLEa5t8AoMGnExGS7z1NxBrgx1Jb-DIPO0`)
-- **Interaction:** Via `flowerStore.js` and TonConnect.
+- **Networks:** TON testnet for staging and TON mainnet for production.
+- **Contract source:** `../edenica-contract/contracts/dna_store.tact`.
+- **Interaction:** Environment-selected Edenica DNA Store v2 via `flowerStore.js` and TonConnect. The contract owns fixed-price transfers; Firestore owns app-coin lineage-access auctions.
+
+### 5. MVP Persistence and Economy
+- Firebase Firestore stores Telegram-authenticated user resources, lineage/context projections, acquired lineage access, tasks, notifications, payments, and off-chain auctions.
+- The server is authoritative for coins, points, premium, growth capacity, seeds, referral rewards, task claims, and payment delivery. Client event requests are bounded and idempotent.
+- A global lineage is a tree of genotype nodes. Each root has a chemical-context reference; descendants inherit the nearest ancestor context unless they attach an override. Full molecule graphs remain off-chain while TON stores the matching 256-bit context hash.
 
 ## Critical Workflows
 
@@ -87,7 +92,14 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 2. The main app renders the same content through the `guide` bottom-navigation tab.
 3. `npm run build:guide` uses `vite.guide.config.js` and `guide.html` to build a standalone static guide into `dist-guide` without Telegram/TonConnect startup or simulation workers.
 
-### 5. Blockchain Persistence
-1. User selects a successful Genotype.
-2. `flowerStore` serializes Genotype to Hex string.
-3. Transaction sent to TON contract to store DNA on-chain.
+### 6. Blockchain Persistence
+1. The Lab persists retained local branches and canonical chemical contexts in Firestore.
+2. Minting walks the selected path from its first unminted node and submits one ordered TON deployment at a time so children reference confirmed parent ids.
+3. Root DNA supplies a context hash; descendants inherit the primary parent's effective hash unless they override it.
+4. The ordered nodes become a global lineage. Acquired DNA may seed a connected user branch.
+
+### 7. MVP Commerce and Progression
+1. Telegram `initData` bootstraps the server-owned user snapshot through `/api/sync`.
+2. Telegram Stars invoices sell lifetime premium and fixed coin packs; the bot grants goods only after an idempotently recorded successful payment.
+3. Fixed-price TON purchases transfer ownership and pay the protocol fee. Coin auctions grant non-exclusive in-app lineage access without changing TON ownership.
+4. Growth consumes rolling four-hour cell capacity; accepted mutations consume daily seeds. Referrals, daily claims, milestone generations, spending, and tasks update coins/points transactionally.

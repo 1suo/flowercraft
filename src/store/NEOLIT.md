@@ -1,70 +1,62 @@
 # State Management Component
 
 ## Scope
-This directory contains the Pinia stores that manage the application's global state, bridging the UI components with the core simulation engine and external services (Blockchain).
+Pinia stores bridge authenticated MVP state, retained lineage/context data, the biological simulation, and TON. Server-owned progression is never replaced with local sample values.
 
 ## Stores
 
-### 1. Main Store (`index.js`)
-**Role:** Global application state and backend synchronization.
-- **State:**
-  - `level`, `dnaPoints`: User progress metrics.
-  - `referralCode`, `referrals`: Referral program state.
-  - `topBreeders`: Cached leaderboard data.
-- **Actions:**
-  - `syncData()`: Authenticates with `/api/sync` using Telegram `initData` and persists user stats.
-  - `fetchLeaderboard()`: Updates `topBreeders` from `/api/leaderboard` when JSON is available; keeps local defaults for dev/static fallbacks.
+### Main Store (`index.js`)
+- Owns authentication readiness plus the returned `UserSnapshot`: Telegram profile, premium, coins, points, growth energy/reset, seeds/reset, referral progress, tasks, unread notifications, acquired node ids, and league.
+- `syncData()` authenticates with Telegram `initData` and replaces the snapshot. Shared request helpers attach authorization and refresh state after game, payment, task, notification, and market actions.
+- Leaderboard state contains the current league/page and highlighted league top five; failures produce explicit unavailable/authentication states.
 
-### 2. UI Store (`uiStore.js`)
-**Role:** Global transient UI state.
-- **State:**
-  - `selectedChemical`, `isModalOpen`: Chemical insight modal state.
-  - `toasts`: Short-lived notification queue rendered as the global status line by `ToastHost.vue`.
-  - `simulationStatus`: Active renderer physics backend, tick, alpha, and run/stop state for the global status line.
-  - `simulationRestartToken`: Monotonic signal incremented by the status-line restart control and consumed by `FlowerRenderer.vue`.
-- **Actions:**
-  - `openChemicalModal(chemical)` / `closeModal()`: Manage chemical details.
-  - `addToast({ type, title, message, duration })`: Adds success/error/warning/info feedback to the status line and auto-dismisses by default.
-  - `dismissToast(id)`: Removes a queued status manually.
-  - `updateSimulationStatus(status)` / `requestSimulationRestart()`: Bridge renderer physics telemetry and restart intent into global app chrome.
+### UI Store (`uiStore.js`)
+- Owns chemical modal state, short-lived status messages, renderer physics status, and restart intent.
+- User-facing async failures and confirmations use the global status line rather than alerts or console-only output.
 
-### 3. Flower Store (`flowerStore.js`)
-**Role:** Main application state.
-- **State:**
-  - `flowers`: Array of active `Flower` simulation instances.
-  - `activeGenotype`: The `Genotype` currently selected or being designed. On fresh Lab initialization, `loadCurrentChampionDefault()` first tries the live `/evolution/status.json` champion, then `/evolution/best.json`, then the bundled first evaluator example from `src/data/exampleGenotypes.json`; a champion `contextSource` also becomes the Lab environment source.
-  - Simulation settings: chemical context mode, context flux rate, mutation preview age, mutation gene/opcode rates, mutation range, active chemistry target, default generated context amount/count, new-lineage gene count/size, saved-context multiplier, and the active serialized environment context source.
-- **Actions:**
-  - `createFlower(genotype)`: Instantiates a new simulation from the active environment source and stamps `flower.creationContextSource` with the serialized source used at creation time.
-  - `generateGenotype(genes)`: Factory for Genotype objects; without explicit genes it uses the new-lineage gene count/size settings.
-  - `genotypeFromHexString(hex)`: Decodes saved/minted genotype payloads through `Genotype.fromHexString()`.
-  - `setContextMode(mode)` / `setMutationAutoGrowAge(age)`: Configure the worker-backed lab simulation.
-  - `setMutationGeneRate(rate)` / `setMutationOpcodeRate(rate)` / `setMutationRangeStart(start)` / `setMutationRangeEnd(end)`: Configure draft mutation generation.
-  - `setNewLineageGeneCount(count)` / `setNewLineageGeneLength(length)`: Configure future random/new lineage genotype dimensions.
-  - `getMutationSettings(genomeLength)`: Returns mutation settings clamped to the active flattened genotype length.
-  - `setEnvironmentContextSource(source)`: Stores serialized source molecules used by current and future worker previews and returns the stored clone for UI feedback.
-  - `regenerateEnvironmentContextSource()`: Explicitly replaces the generated environment source with a new random molecule set using the current default amount/count controls.
-  - `getSimulationSettings()`: Ensures the default generated environment source exists once and returns a plain serialized clone for worker initialization. Generated source molecules are reused across regeneration/mutation; changing generated amount/count updates that generated source without randomizing existing molecules.
-  - `deployActiveDna(tonConnectUI)`: **Blockchain Transaction**. Verifies wallet readiness, serializes the active genotype, and sends a transaction to the TON network to mint it as a digital asset.
-- **Dependencies:**
-  - `src/flower/`: Imports `Flower`, `Genotype`.
-  - `@ton/ton`: TON SDK for blockchain interactions.
+### Flower Store (`flowerStore.js`)
+- Creates simulation `Flower` instances from genotype plus the resolved serialized environment context.
+- Owns mutation/context/new-lineage controls and the active genotype used by the renderer.
+- TON network, RPC, DNA Store v2 address, and manifest URL come from build environment variables.
+- Uses generated v2 ABI helpers for deploy, price, sale, and buy messages; no contract payload is hand-coded.
 
-### 4. Dna Store (`DnaStore_DnaStore.ts`)
-**Role:** Contract Wrapper / Type Definition.
-- Likely a generated or manual wrapper for the specific TON smart contract used for DNA storage.
-- Used by `flowerStore` to format contract calls.
+### Lineage Store (`lineageStore.js`)
+- Stores retained nodes by id and a selected cursor. Selecting an ancestor never deletes descendants; mutation creates a child branch.
+- Roots attach a canonical context. Children inherit `effectiveContextId` unless they carry `contextOverrideId`; acquired nodes may seed connected user branches.
+- Persists contexts/nodes through `/api/lineages`, queries bounded graph scopes, and orchestrates resumable root-to-selected TON minting one generation at a time.
+
+### Market Store (`marketStore.js`)
+- Owns grid/graph filters and pagination, fixed-price TON actions, app-coin auctions, and market loading/error state.
+- Confirms changed TON ownership before requesting the acquired entitlement projection.
+
+### Chemical Store (`chemicalStore.js`)
+- Saves local named contexts using complete serialized molecule graphs and display statistics.
+- Server persistence canonicalizes context sources into content-addressed records used by lineage inheritance.
+
+### Generated DNA Store (`DnaStore_DnaStore.ts`)
+- Generated from `../../edenica-contract/contracts/dna_store.tact` through the contract build.
+- Exposes DNA Store v2 types, message serializers, getters, and contract wrapper; it must be regenerated after ABI changes.
 
 ## Key Workflows
 
-### Simulation Bridge
-The store acts as the factory and settings source for the simulation. The Lab calls `loadCurrentChampionDefault()` before creating generation zero so the current evaluator champion becomes the default genome when available. The UI requests a new flower via `createFlower`, and `FlowerRenderer` passes store settings to `bioWorker` on init and context-mode changes. Mutation previews use `mutationAutoGrowAge` as the worker grow step target. The store owns the lab environment source: it lazily creates one generated default source, reuses it for new/random/mutated flowers, and replaces it when a saved context, random context shortcut, flower-creation-context shortcut, or champion context is selected. Every flower created through the store keeps the serialized source it was born with so lineage and draft flowers can restore their own creation chemistry later.
+### Simulation and Resources
+1. Main store syncs actual rolling growth and daily seed state.
+2. A grow action reserves server capacity, passes the allowed-new-cell cap through the renderer worker, and commits actual growth.
+3. Mutation preview is local; Keep consumes a server seed before persisting the child lineage node.
 
-### Blockchain Integration
-1. **Serialization:** `activeGenotype.toHexString()` converts the DNA to a format suitable for on-chain storage.
-2. **Transaction:** `deployActiveDna` constructs a payload for the specific smart contract (`kQCWM...`) and delegates the signing/sending to `tonConnectUI` (passed from the view layer).
-3. **Error Handling:** Market views surface contract read/write failures in the UI instead of relying only on console logs.
+### Context-aware Lineage
+1. A new orphan root persists the current context as an override.
+2. A normal mutation inherits its parent's effective context; an explicit chemistry change attaches a new override.
+3. A flower is always recreated using the selected node's resolved context source.
+4. Minting resumes from the first unminted selected-path node and records each confirmed TON DNA id before minting its child.
 
-## Conventions
-- **Framework:** Pinia (Vue 3).
-- **Asynchrony:** Blockchain operations are async (`deployActiveDna`).
+### Commerce
+1. Fixed-price TON actions use the generated wrapper and environment-selected v2 address.
+2. Firestore market projections add access counts, bids, contexts, filters, and graph scope.
+3. Coin-auction settlement grants non-exclusive access; TON purchase confirmation records ownership-derived access.
+
+## Related Components
+- `../../api/NEOLIT.md`
+- `../components/lab/NEOLIT.md`
+- `../components/market/NEOLIT.md`
+- `../components/social/NEOLIT.md`
