@@ -295,9 +295,9 @@
       function makeInversionPatch() {
         return {
           nodes: [
-            { id: 0, x: -5, y: 0, z: 0, fx: -5, fy: 0, fz: 0, rootFrame: true, referenceNormalX: 0, referenceNormalY: 0, referenceNormalZ: 1 },
-            { id: 1, x: 5, y: 0, z: 0, fx: 5, fy: 0, fz: 0, rootFrame: true, referenceNormalX: 0, referenceNormalY: 0, referenceNormalZ: 1 },
-            { id: 2, x: 0, y: -0.5, z: 0, referenceNormalX: 0, referenceNormalY: 0, referenceNormalZ: 1 },
+            { id: 0, x: -10, y: 0, z: 0, fx: -10, fy: 0, fz: 0, rootFrame: true },
+            { id: 1, x: 10, y: 0, z: 0, fx: 10, fy: 0, fz: 0, rootFrame: true },
+            { id: 2, x: 0, y: 1, z: 0, vx: 0, vy: -1.4, vz: 0 },
           ],
           links: [],
           indices: [0, 1, 2],
@@ -590,6 +590,7 @@
 
       function runInversionFixture(fixture, { minTicks = 8 } = {}) {
         const worker = new Worker('../src/flower/xpbdGpuWorker.js', { type: 'module' });
+        let readbackAdjusted = false;
         return new Promise((resolve, reject) => {
           const timeout = setTimeout(() => {
             worker.terminate();
@@ -603,12 +604,15 @@
               reject(new Error(message.error || 'worker GPU XPBD inversion error'));
               return;
             }
-            if (message.type !== 'tick' || (message.tickCount || 0) < minTicks) return;
+            if (message.type !== 'tick') return;
+            if ((message.adjusted || 0) > 0) readbackAdjusted = true;
+            if ((message.tickCount || 0) < minTicks) return;
             const orientation = triangleOrientation(message.positionsFlat, fixture.triangle);
             clearTimeout(timeout);
             worker.terminate();
             if (!(orientation > 0)) reject(new Error(`triangle remained inverted after repair: ${orientation}`));
-            else resolve({ orientation });
+            else if (readbackAdjusted) reject(new Error('triangle crossing required readback repair instead of the temporal area barrier'));
+            else resolve({ orientation, readbackAdjusted });
           };
           worker.postMessage({ type: 'init', data: { ...fixture, alpha: 1 } });
         });
@@ -634,6 +638,7 @@
             surfaceCollisionBeforeDistance: surfaceCollision.beforeDistance,
             surfaceCollisionAfterDistance: surfaceCollision.afterDistance,
             inversionOrientation: inversion.orientation,
+            inversionReadbackAdjusted: inversion.readbackAdjusted,
             inflationBeforeRadius: inflated.beforeRadius,
             inflationAfterRadius: inflated.afterRadius,
             edgeCollisionBeforeDistance: edgeCollision.beforeDistance,

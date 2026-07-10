@@ -283,7 +283,7 @@ export class PhysicsXPBDGPU {
       @group(0) @binding(2) var<storage, read_write> velocities: array<vec4f>;
       @group(0) @binding(3) var<storage, read> fixedPositions: array<vec4f>;
       @group(0) @binding(4) var<storage, read> neighborItems: array<vec2u>;
-      @group(0) @binding(5) var<storage, read> topologyMeta: array<vec4u>;
+      @group(0) @binding(5) var<storage, read_write> topologyMeta: array<vec4u>;
       @group(0) @binding(6) var<storage, read> triangleItems: array<vec4u>;
       @group(0) @binding(7) var<storage, read> hingeItems: array<vec4f>;
       @group(0) @binding(8) var<uniform> params: Params;
@@ -300,6 +300,11 @@ export class PhysicsXPBDGPU {
           fract(sin(fallbackSeed + 7.0) * 24634.6345) - 0.5,
           fract(sin(fallbackSeed + 13.0) * 13421.8465) - 0.5
         ));
+      }
+
+      fn previousPosition(i: u32) -> vec3f {
+        let packed = topologyMeta[i * 4u + 3u];
+        return vec3f(bitcast<f32>(packed.x), bitcast<f32>(packed.y), bitcast<f32>(packed.z));
       }
 
       fn closestPointOnTriangle(p: vec3f, a: vec3f, b: vec3f, c: vec3f) -> vec3f {
@@ -398,6 +403,13 @@ export class PhysicsXPBDGPU {
       fn integrate(@builtin(global_invocation_id) id: vec3u) {
         let i = id.x;
         if (i >= params.nodeCount) { return; }
+        let previous = positions[i].xyz;
+        topologyMeta[i * 4u + 3u] = vec4u(
+          bitcast<u32>(previous.x),
+          bitcast<u32>(previous.y),
+          bitcast<u32>(previous.z),
+          0u
+        );
         if (isFixed(i)) {
           positions[i] = vec4f(fixedPositions[i].xyz, 1.0);
           nextPositions[i] = positions[i];
@@ -419,7 +431,7 @@ export class PhysicsXPBDGPU {
           velocity *= params.maxVelocity / speed;
         }
         var next = positions[i].xyz + velocity * params.dtScale;
-        let growthMeta = topologyMeta[i * 3u + 2u];
+        let growthMeta = topologyMeta[i * 4u + 2u];
         if (growthMeta.z > 0u && params.solverTick < params.growthAnchorTicks) {
           let fade = 1.0 - clamp(params.solverTick / max(1.0, params.growthAnchorTicks), 0.0, 1.0);
           next = mix(next, fixedPositions[i].xyz, params.growthAnchorStrength * fade);
@@ -438,7 +450,7 @@ export class PhysicsXPBDGPU {
           nextPositions[i] = positions[i];
           return;
         }
-        let top = topologyMeta[i * 3u];
+        let top = topologyMeta[i * 4u];
         let start = top.x;
         let count = top.y;
         var correction = vec3f(0.0);
@@ -469,7 +481,7 @@ export class PhysicsXPBDGPU {
           nextPositions[i] = positions[i];
           return;
         }
-        let top = topologyMeta[i * 3u];
+        let top = topologyMeta[i * 4u];
         let start = top.z;
         let count = top.w;
         var correction = vec3f(0.0);
@@ -483,8 +495,12 @@ export class PhysicsXPBDGPU {
           let b = positions[ib].xyz;
           let c = positions[ic].xyz;
           let normalRaw = cross(b - a, c - a);
-          let area = 0.5 * length(normalRaw);
-          let unit = safeNormalize(normalRaw, f32(ia + ib + ic));
+          let previousRaw = cross(
+            previousPosition(ib) - previousPosition(ia),
+            previousPosition(ic) - previousPosition(ia)
+          );
+          let unit = safeNormalize(previousRaw, f32(ia + ib + ic));
+          let area = 0.5 * dot(normalRaw, unit);
           var grad = vec3f(0.0);
           if (i == ia) {
             grad = cross(b - c, unit) * 0.5;
@@ -512,7 +528,7 @@ export class PhysicsXPBDGPU {
           nextPositions[i] = positions[i];
           return;
         }
-        let top = topologyMeta[i * 3u + 1u];
+        let top = topologyMeta[i * 4u + 1u];
         let start = top.x;
         let count = top.y;
         var correction = vec3f(0.0);
@@ -542,7 +558,7 @@ export class PhysicsXPBDGPU {
           nextPositions[i] = positions[i];
           return;
         }
-        let top = topologyMeta[i * 3u];
+        let top = topologyMeta[i * 4u];
         let start = top.z;
         let count = top.w;
         var gradient = vec3f(0.0);
@@ -579,7 +595,7 @@ export class PhysicsXPBDGPU {
           nextPositions[i] = positions[i];
           return;
         }
-        let top = topologyMeta[i * 3u + 1u];
+        let top = topologyMeta[i * 4u + 1u];
         let start = top.z;
         let count = top.w;
         var correction = vec3f(0.0);
@@ -605,7 +621,7 @@ export class PhysicsXPBDGPU {
             correction += normal * (params.collisionThickness - dist) * params.liveCollisionStrength;
             hits += 1u;
           }
-          let edgeStart = topologyMeta[i * 3u];
+          let edgeStart = topologyMeta[i * 4u];
           let edgeCount = edgeStart.y;
           for (var edgeK = 0u; edgeK < edgeCount; edgeK++) {
             let j = neighborItems[edgeStart.x + edgeK].x;
@@ -629,7 +645,7 @@ export class PhysicsXPBDGPU {
           nextPositions[i] = positions[i];
           return;
         }
-        let top = topologyMeta[i * 3u + 2u];
+        let top = topologyMeta[i * 4u + 2u];
         let start = top.x;
         let count = top.y;
         var correction = vec3f(0.0);
@@ -692,7 +708,7 @@ export class PhysicsXPBDGPU {
       entries: Array.from({ length: 9 }, (_, binding) => ({
         binding,
         visibility: GPUShaderStage.COMPUTE,
-        buffer: { type: binding === 8 ? 'uniform' : (binding >= 3 ? 'read-only-storage' : 'storage') },
+        buffer: { type: binding === 8 ? 'uniform' : (binding <= 2 || binding === 5 ? 'storage' : 'read-only-storage') },
       })),
     });
     const layout = this.device.createPipelineLayout({ bindGroupLayouts: [this.bindGroupLayout] });
@@ -1181,19 +1197,23 @@ export class PhysicsXPBDGPU {
   }
 
   buildTopologyMeta(adjacency, triangleIncidence, triangleCollision, collisionOffsetBase, hingeIncidence, edgeEdgeCollision, edgeEdgeOffsetBase = 0) {
-    const rows = new Uint32Array(Math.max(1, this.nodeCount) * 12);
+    const rows = new Uint32Array(Math.max(1, this.nodeCount) * 16);
     for (let i = 0; i < this.nodeCount; i++) {
-      rows[i * 12] = adjacency.offsets[i] || 0;
-      rows[i * 12 + 1] = adjacency.counts[i] || 0;
-      rows[i * 12 + 2] = triangleIncidence.offsets[i] || 0;
-      rows[i * 12 + 3] = triangleIncidence.counts[i] || 0;
-      rows[i * 12 + 4] = hingeIncidence.offsets[i] || 0;
-      rows[i * 12 + 5] = hingeIncidence.counts[i] || 0;
-      rows[i * 12 + 6] = collisionOffsetBase + (triangleCollision.offsets[i] || 0);
-      rows[i * 12 + 7] = triangleCollision.counts[i] || 0;
-      rows[i * 12 + 8] = edgeEdgeOffsetBase + (edgeEdgeCollision.offsets[i] || 0);
-      rows[i * 12 + 9] = edgeEdgeCollision.counts[i] || 0;
-      rows[i * 12 + 10] = this.nodes[i]?.growthAnchor ? 1 : 0;
+      const offset = i * 16;
+      rows[offset] = adjacency.offsets[i] || 0;
+      rows[offset + 1] = adjacency.counts[i] || 0;
+      rows[offset + 2] = triangleIncidence.offsets[i] || 0;
+      rows[offset + 3] = triangleIncidence.counts[i] || 0;
+      rows[offset + 4] = hingeIncidence.offsets[i] || 0;
+      rows[offset + 5] = hingeIncidence.counts[i] || 0;
+      rows[offset + 6] = collisionOffsetBase + (triangleCollision.offsets[i] || 0);
+      rows[offset + 7] = triangleCollision.counts[i] || 0;
+      rows[offset + 8] = edgeEdgeOffsetBase + (edgeEdgeCollision.offsets[i] || 0);
+      rows[offset + 9] = edgeEdgeCollision.counts[i] || 0;
+      rows[offset + 10] = this.nodes[i]?.growthAnchor ? 1 : 0;
+      rows[offset + 12] = floatToBits(finite(this.nodes[i]?.x));
+      rows[offset + 13] = floatToBits(finite(this.nodes[i]?.y));
+      rows[offset + 14] = floatToBits(finite(this.nodes[i]?.z));
     }
     return rows;
   }
