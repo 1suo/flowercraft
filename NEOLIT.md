@@ -62,7 +62,7 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 7. Chemical state crossing worker/UI boundaries uses explicit molecule graph serialization (`nodes`, `edges`, metadata). Rational notation is retained for display/cold storage, not hot simulation reconstruction.
 
 ### 2. Genotype Evolution
-1. `Genotype` is a binary sequence of opcodes/nucleotides. New random lineages default to `config.genotype.defaults` (`96` genes x `64` nucleotides), while sliders can still shape future random lineages.
+1. `Genotype` is a binary sequence of opcodes/nucleotides. New random lineages default to `config.genotype.defaults` (`256` genes x `64` nucleotides), while sliders can still shape future random lineages. The separate `config.genotype.numGenes.max` value is currently `128`, so the configured default lies outside the declared slider range.
 2. `toHexString()` writes a self-describing `fc01` genotype encoding with per-gene lengths; legacy fixed `32 x 34` hex payloads still decode.
 3. `mutate()` applies opcode mutations using configured gene/opcode rates, an optional flattened genotype range, and optional RNG injection for seeded/evaluated reproduction.
 4. The lab UI previews mutated flowers as drafts and auto-grows them to the configured preview age before committing them to lineage.

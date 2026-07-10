@@ -1075,6 +1075,12 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-10] Reviewed chemical emergence, growth coupling, and genotype control surface
+    Files changed: NEOLIT.md, src/flower/NEOLIT.md, src/flower/TODO.org
+    Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level)
+    Notes: Corrected the documented default genotype shape from 96x64 to the configured 256x64 and recorded that this exceeds the separate 128-gene slider maximum. Review found that formal molecular projections are richer than the VM control surface, runtime reactions are suppressed by the 25/298 temperature-unit mismatch, generated chemistry reaches only single-bond/neutral/achiral states, and the current projection audit does not hold genotype constant across its context-palette comparison.
+    Status: WAITING
+
     [2026-07-09] Reverted GPU XPBD branch-spin solver changes
     Files changed: src/flower/physicsXPBD_gpu.js, src/flower/physicsXPBD.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org

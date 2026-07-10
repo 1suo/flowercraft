@@ -53,7 +53,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 
 ### Genotype
 - `genes`: Array of objects containing a `sequence` (hex-like string of 2-letter opcodes).
-- Default generated genotype shape comes from `config.genotype.defaults` and is currently `96` genes x `64` nucleotides.
+- Default generated genotype shape comes from `config.genotype.defaults` and is currently `256` genes x `64` nucleotides. This currently exceeds the separate `config.genotype.numGenes.max` setting of `128` used to describe the configurable range.
 - `getLinearLength()`: Returns the flattened nucleotide/opcode sequence length used by mutation range controls.
 - `toHexString()` uses the self-describing `fc01` format: magic, gene count, then each gene length plus encoded nucleotide sequence. `fromHexString()` also accepts legacy fixed `32 x 34` hex strings so older minted/saved DNA remains readable.
 - `mutate(geneRate, opcodeRate, { rangeStart, rangeEnd })`: Mutates only genes/opcodes intersecting the flattened genotype range.
