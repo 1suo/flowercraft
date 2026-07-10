@@ -121,6 +121,13 @@ function averagedIncidentNormal(nodeIds = [], nodesById, indices = [], center = 
   return vecLength(normal) > 1e-8 ? vecNormalize(normal) : null;
 }
 
+function assignReferenceNormal(node, normal) {
+  if (!node || !normal) return;
+  node.referenceNormalX = normal.x;
+  node.referenceNormalY = normal.y;
+  node.referenceNormalZ = normal.z;
+}
+
 function deterministicUnitVector(seed) {
   const value = Math.sin((Number(seed) + 1) * 12.9898) * 43758.5453;
   const theta = (value - Math.floor(value)) * Math.PI * 2;
@@ -326,10 +333,17 @@ function applyGraphContinuity(graph, previousGraph) {
   const newIndexToId = buildIndexToNodeId(graph.nodes);
   const oldNodes = Array.from(previousNodeMap.values());
   const center = positionedCenter(oldNodes);
+  const previousNormals = new Map(oldNodes.map((node) => [
+    node.id,
+    orientedIncidentNormal(node.id, previousNodeMap, previousGraph.indices || [], center, oldIndexToId),
+  ]));
 
   graph.nodes.forEach((newNode) => {
     const oldNode = previousNodeMap.get(newNode.id);
-    if (applyFixedNodePosition(newNode)) return;
+    if (applyFixedNodePosition(newNode)) {
+      assignReferenceNormal(newNode, previousNormals.get(newNode.id));
+      return;
+    }
     if (oldNode) {
       newNode.x = finiteOr(oldNode.x);
       newNode.y = finiteOr(oldNode.y);
@@ -340,6 +354,7 @@ function applyGraphContinuity(graph, previousGraph) {
       if (oldNode.fx !== undefined) newNode.fx = oldNode.fx;
       if (oldNode.fy !== undefined) newNode.fy = oldNode.fy;
       if (oldNode.fz !== undefined) newNode.fz = oldNode.fz;
+      assignReferenceNormal(newNode, previousNormals.get(newNode.id));
       return;
     }
 
@@ -359,6 +374,7 @@ function applyGraphContinuity(graph, previousGraph) {
       oldIndexToId,
     );
     const faceNormal = oldNormal || orientedIncidentNormal(newNode.id, positionedNodeMap, graph.indices || [], center, newIndexToId);
+    assignReferenceNormal(newNode, faceNormal);
     const anchor = connectedOldNodes.length
       ? connectedOldNodes.reduce((acc, node) => ({
         x: acc.x + finiteOr(node.x) / connectedOldNodes.length,

@@ -210,6 +210,7 @@ export class PhysicsXPBDGPU {
     this.triangles = [];
     this.hinges = [];
     this.referenceTriangles = [];
+    this.triangleIndexes = new Map();
     this.nodeCount = 0;
     this.restVolume = 0;
     this.currentVolume = 0;
@@ -598,9 +599,6 @@ export class PhysicsXPBDGPU {
           let dist = length(delta);
           if (dist < params.collisionThickness) {
             var normal = safeNormalize(cross(b - a, c - a), f32(ia + ib + ic));
-            if (dist > 0.0001) {
-              normal = delta / dist;
-            }
             correction += normal * (params.collisionThickness - dist) * params.liveCollisionStrength;
             hits += 1u;
           }
@@ -722,6 +720,7 @@ export class PhysicsXPBDGPU {
     this.nodeCount = nextNodeCount;
     this.links = nextLinks;
     this.triangles = nextTriangles;
+    this.triangleIndexes = new Map(this.triangles.map((tri, index) => [tri, index]));
     this.hinges = this.buildHinges();
     this.graphDistances = this.buildGraphDistances(2);
     this.currentVolume = this.computeSignedVolume();
@@ -883,8 +882,13 @@ export class PhysicsXPBDGPU {
       const b = this.nodes[tri[1]];
       const c = this.nodes[tri[2]];
       const raw = cross(sub(b, a), sub(c, a));
+      const carried = tri.reduce((normal, index) => ({
+        x: normal.x + finite(this.nodes[index]?.referenceNormalX),
+        y: normal.y + finite(this.nodes[index]?.referenceNormalY),
+        z: normal.z + finite(this.nodes[index]?.referenceNormalZ),
+      }), { x: 0, y: 0, z: 0 });
       return {
-        normal: normalize3(raw),
+        normal: length3(carried) > 1e-6 ? normalize3(carried) : normalize3(raw),
         area2: Math.max(1e-6, length3(raw)),
       };
     });
@@ -972,6 +976,7 @@ export class PhysicsXPBDGPU {
     const maxNodes = Math.max(0, Math.round(this.options.gpuLiveCollisionMaxNodes ?? this.options.gpuReadbackRepairMaxNodes ?? 0));
     if (maxNodes > 0 && this.nodeCount > maxNodes) return this.flattenVec4UBuckets(buckets);
     const graphDistances = this.graphDistances || this.buildGraphDistances(2);
+    const exclusionDepth = Math.max(0, Math.round(this.options.gpuCollisionGraphExclusionDepth ?? 1));
 
     const thickness = Math.max(0.5, finite(this.options.gpuCollisionThickness, this.options.collisionThickness ?? 2));
     const cellSize = Math.max(PHYSICS_CONFIG.linkDistance * 1.5, thickness * 2);
@@ -1014,7 +1019,7 @@ export class PhysicsXPBDGPU {
           for (let dz = -1; dz <= 1; dz++) {
             for (const tri of triangleCells.get(`${cx + dx},${cy + dy},${cz + dz}`) || []) {
               if (tri.includes(i)) continue;
-              if (tri.some((index) => this.isGraphLocal(graphDistances, i, index, 2))) continue;
+              if (tri.some((index) => this.isGraphLocal(graphDistances, i, index, exclusionDepth))) continue;
               const triKey = tri.join('-');
               if (seen.has(triKey)) continue;
               seen.add(triKey);
@@ -1040,6 +1045,7 @@ export class PhysicsXPBDGPU {
     if (maxNodes > 0 && this.nodeCount > maxNodes) return this.flattenVec4UBuckets(buckets);
 
     const graphDistances = this.graphDistances || this.buildGraphDistances(2);
+    const exclusionDepth = Math.max(0, Math.round(this.options.gpuCollisionGraphExclusionDepth ?? 1));
     const thickness = Math.max(0.5, finite(this.options.gpuCollisionThickness, this.options.collisionThickness ?? 2));
     const thickness2 = thickness * thickness;
     const cellSize = Math.max(PHYSICS_CONFIG.linkDistance * 1.5, thickness * 2);
@@ -1108,10 +1114,10 @@ export class PhysicsXPBDGPU {
           || link.target === other.target
         ) continue;
         if (
-          this.isGraphLocal(graphDistances, link.source, other.source, 2)
-          || this.isGraphLocal(graphDistances, link.source, other.target, 2)
-          || this.isGraphLocal(graphDistances, link.target, other.source, 2)
-          || this.isGraphLocal(graphDistances, link.target, other.target, 2)
+          this.isGraphLocal(graphDistances, link.source, other.source, exclusionDepth)
+          || this.isGraphLocal(graphDistances, link.source, other.target, exclusionDepth)
+          || this.isGraphLocal(graphDistances, link.target, other.source, exclusionDepth)
+          || this.isGraphLocal(graphDistances, link.target, other.target, exclusionDepth)
         ) continue;
         const p1 = pointFromFlat(positionSnapshot, link.source);
         const q1 = pointFromFlat(positionSnapshot, link.target);
@@ -1501,7 +1507,6 @@ export class PhysicsXPBDGPU {
     const maxCandidates = Math.max(1, Math.round(this.options.gpuReadbackRepairCandidatesPerEdge ?? 32));
     const iterations = Math.max(1, Math.round(this.options.gpuReadbackRepairIterations ?? 1));
     const maxStep = Math.max(0.1, Math.min(PHYSICS_CONFIG.linkDistance * 0.9, push));
-    const graphDistances = this.graphDistances || this.buildGraphDistances(2);
     let totalHits = 0;
     let totalDisplacement = 0;
 
@@ -1563,7 +1568,6 @@ export class PhysicsXPBDGPU {
       const triangleGrid = buildTriangleGrid();
       const corrections = new Float32Array(Math.max(1, this.nodeCount) * 3);
       const weights = new Float32Array(Math.max(1, this.nodeCount));
-      const center = flatCenter(pos, this.nodeCount);
       let iterationHits = 0;
 
       for (const link of this.links) {
@@ -1584,10 +1588,6 @@ export class PhysicsXPBDGPU {
             for (let gz = Math.floor(minZ / cellSize); gz <= Math.floor(maxZ / cellSize); gz++) {
               for (const tri of triangleGrid.get(`${gx},${gy},${gz}`) || []) {
                 if (tri.includes(aIndex) || tri.includes(bIndex)) continue;
-                if (
-                  tri.some((index) => this.isGraphLocal(graphDistances, aIndex, index, 2))
-                  || tri.some((index) => this.isGraphLocal(graphDistances, bIndex, index, 2))
-                ) continue;
                 const key = tri.join('-');
                 if (seen.has(key)) continue;
                 seen.add(key);
@@ -1606,24 +1606,14 @@ export class PhysicsXPBDGPU {
           const tb = pointFromFlat(pos, tri[1]);
           const tc = pointFromFlat(pos, tri[2]);
           if (!segmentTriangleHit(p0, p1, ta, tb, tc)) continue;
-          let normal = normalize3(cross(sub(tb, ta), sub(tc, ta)));
-          const midpoint = {
-            x: (p0.x + p1.x) * 0.5,
-            y: (p0.y + p1.y) * 0.5,
-            z: (p0.z + p1.z) * 0.5,
-          };
+          const triIndex = this.triangleIndexes.get(tri);
+          const normal = this.referenceTriangles[triIndex]?.normal
+            || normalize3(cross(sub(tb, ta), sub(tc, ta)));
           const triCenter = {
             x: (ta.x + tb.x + tc.x) / 3,
             y: (ta.y + tb.y + tc.y) / 3,
             z: (ta.z + tb.z + tc.z) / 3,
           };
-          const radial = sub(midpoint, center);
-          const orientByRadial = Math.abs(dot(radial, normal)) > 1e-6
-            ? radial
-            : sub(midpoint, triCenter);
-          if (dot(orientByRadial, normal) < 0) {
-            normal = { x: -normal.x, y: -normal.y, z: -normal.z };
-          }
           const signedA = dot(sub(p0, triCenter), normal);
           const signedB = dot(sub(p1, triCenter), normal);
           const clearance = Math.max(0, thickness - Math.min(signedA, signedB));
@@ -1867,6 +1857,7 @@ export class PhysicsXPBDGPU {
     const vertexPhase = Math.floor((this.readbackCount || 0) / interval) % vertexSlices;
     const cellSize = Math.max(PHYSICS_CONFIG.linkDistance, minDistance * 2);
     const graphDistances = this.graphDistances || this.buildGraphDistances(2);
+    const exclusionDepth = Math.max(0, Math.round(this.options.gpuCollisionGraphExclusionDepth ?? 1));
     const triangleGrid = new Map();
     const addCell = (key, tri) => {
       const bucket = triangleGrid.get(key) || [];
@@ -1915,7 +1906,7 @@ export class PhysicsXPBDGPU {
         for (let dy = -1; dy <= 1; dy++) {
           for (let dz = -1; dz <= 1; dz++) {
             for (const tri of triangleGrid.get(`${cx + dx},${cy + dy},${cz + dz}`) || []) {
-              if (tri.includes(i) || tri.some((index) => this.isGraphLocal(graphDistances, i, index, 2))) continue;
+              if (tri.includes(i) || tri.some((index) => this.isGraphLocal(graphDistances, i, index, exclusionDepth))) continue;
               const key = tri.join('-');
               if (seen.has(key)) continue;
               seen.add(key);
@@ -1936,9 +1927,9 @@ export class PhysicsXPBDGPU {
       }
       for (const candidate of candidates) {
         const { tri, points, delta, distance } = candidate;
-        let normal = distance > 1e-6
-          ? scalePoint(delta, 1 / distance)
-          : normalize3(cross(sub(points[1], points[0]), sub(points[2], points[0])));
+        const triIndex = this.triangleIndexes.get(tri);
+        let normal = this.referenceTriangles[triIndex]?.normal
+          || normalize3(cross(sub(points[1], points[0]), sub(points[2], points[0])));
         if (length3(normal) <= 1e-8) continue;
         const scale = Math.min(maxStep, (minDistance - distance) * strength);
         addCorrection(i, normal, scale * 0.5);

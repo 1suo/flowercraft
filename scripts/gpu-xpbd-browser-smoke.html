@@ -99,6 +99,36 @@
         return Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
       }
 
+      function segmentIntersectsTriangle(source, edge, tri) {
+        const p0 = nodePosition(source, edge[0]);
+        const p1 = nodePosition(source, edge[1]);
+        const a = nodePosition(source, tri[0]);
+        const b = nodePosition(source, tri[1]);
+        const c = nodePosition(source, tri[2]);
+        const sub = (u, v) => ({ x: u.x - v.x, y: u.y - v.y, z: u.z - v.z });
+        const cross = (u, v) => ({
+          x: u.y * v.z - u.z * v.y,
+          y: u.z * v.x - u.x * v.z,
+          z: u.x * v.y - u.y * v.x,
+        });
+        const dot = (u, v) => u.x * v.x + u.y * v.y + u.z * v.z;
+        const direction = sub(p1, p0);
+        const edge1 = sub(b, a);
+        const edge2 = sub(c, a);
+        const h = cross(direction, edge2);
+        const determinant = dot(edge1, h);
+        if (Math.abs(determinant) < 1e-7) return false;
+        const inverse = 1 / determinant;
+        const s = sub(p0, a);
+        const u = inverse * dot(s, h);
+        if (u <= 1e-7 || u >= 1 - 1e-7) return false;
+        const q = cross(s, edge1);
+        const v = inverse * dot(direction, q);
+        if (v <= 1e-7 || u + v >= 1 - 1e-7) return false;
+        const t = inverse * dot(edge2, q);
+        return t > 1e-7 && t < 1 - 1e-7;
+      }
+
       function averageRadius(source, indexes) {
         const center = indexes.reduce((sum, index) => {
           const p = nodePosition(source, index);
@@ -204,7 +234,17 @@
           { id: 3, x: 3, y: 3, z: -4, mass: 1 },
           { id: 4, x: 3, y: 3, z: 4, mass: 1 },
         ];
-        return { nodes, links: [{ source: 3, target: 4 }], indices: [0, 1, 2], edge: [3, 4], triangle: [0, 1, 2] };
+        return {
+          nodes,
+          links: [
+            { source: 3, target: 4 },
+            { source: 3, target: 0 },
+            { source: 4, target: 1 },
+          ],
+          indices: [0, 1, 2],
+          edge: [3, 4],
+          triangle: [0, 1, 2],
+        };
       }
 
       function makeEdgeEdgePatch() {
@@ -245,9 +285,9 @@
       function makeInversionPatch() {
         return {
           nodes: [
-            { id: 0, x: -5, y: 0, z: 0, fx: -5, fy: 0, fz: 0, rootFrame: true },
-            { id: 1, x: 5, y: 0, z: 0, fx: 5, fy: 0, fz: 0, rootFrame: true },
-            { id: 2, x: 0, y: 0.5, z: 0, vx: 0, vy: -1.4, vz: 0 },
+            { id: 0, x: -5, y: 0, z: 0, fx: -5, fy: 0, fz: 0, rootFrame: true, referenceNormalX: 0, referenceNormalY: 0, referenceNormalZ: 1 },
+            { id: 1, x: 5, y: 0, z: 0, fx: 5, fy: 0, fz: 0, rootFrame: true, referenceNormalX: 0, referenceNormalY: 0, referenceNormalZ: 1 },
+            { id: 2, x: 0, y: -0.5, z: 0, referenceNormalX: 0, referenceNormalY: 0, referenceNormalZ: 1 },
           ],
           links: [],
           indices: [0, 1, 2],
@@ -457,12 +497,14 @@
             const positionsFlat = message.positionsFlat;
             const afterDistanceA = pointTriangleDistance(positionsFlat, fixture.edge[0], fixture.triangle);
             const afterDistanceB = pointTriangleDistance(positionsFlat, fixture.edge[1], fixture.triangle);
+            const stillIntersects = segmentIntersectsTriangle(positionsFlat, fixture.edge, fixture.triangle);
             clearTimeout(timeout);
             done = true;
             worker.postMessage({ type: 'dispose' });
             worker.terminate();
             if (!(positionsFlat instanceof Float32Array)) reject(new Error('edge fixture did not return flat positions'));
             else if (!((message.adjusted || 0) > 0 && (message.d || 0) > 0)) reject(new Error('edge-triangle repair did not report a global readback correction'));
+            else if (stillIntersects) reject(new Error('topologically local edge still pierces triangle after readback repair'));
             else if (!(afterDistanceA + afterDistanceB > beforeDistanceA + beforeDistanceB + 0.8)) {
               reject(new Error(`edge-triangle repair did not increase endpoint separation: before=${(beforeDistanceA + beforeDistanceB).toFixed(3)} after=${(afterDistanceA + afterDistanceB).toFixed(3)}`));
             } else resolve({
