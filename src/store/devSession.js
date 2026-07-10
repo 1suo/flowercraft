@@ -1,0 +1,161 @@
+const clone = (value) => JSON.parse(JSON.stringify(value));
+
+export function createDevelopmentSession(now = Date.now()) {
+  const snapshot = {
+    id: 'dev-gardener',
+    name: 'Development Garden',
+    username: 'dev_gardener',
+    premium: { active: true, source: 'development', grantedAt: now },
+    coins: 2_500,
+    points: 250,
+    growth: { limit: 20_000, used: 0, reserved: 0, remaining: 20_000, resetsAt: now + 4 * 60 * 60 * 1_000, refillCost: 1_000 },
+    seeds: { limit: 100, used: 0, remaining: 100, resetsAt: now + 24 * 60 * 60 * 1_000 },
+    dailyBonus: { claimable: true, coins: 25 },
+    referral: { code: 'DEV-GARDEN', link: null, count: 0, qualifiedCount: 0, premiumTarget: 5, referredBy: null, vip: false },
+    acceptedGenerations: 0,
+    mintedLineages: 0,
+    walletAddress: null,
+    unreadNotifications: 0,
+    league: { id: 'sprout', name: 'Sprout', min: 0, max: 499 },
+    task: { complete: false, index: 0, current: { id: 'age-10', title: 'Grow a flower to age 10', metric: 'maxAge', target: 10, rewardCoins: 25, progress: 0, claimable: false }, upcoming: [] },
+    acquiredNodeIds: [],
+  };
+  const contexts = new Map();
+  const nodes = new Map();
+  const reservations = new Map();
+  let sequence = 0;
+
+  const id = (prefix) => `${prefix}-dev-${++sequence}`;
+  const recalculateGrowth = () => {
+    snapshot.growth.remaining = Math.max(0, snapshot.growth.limit - snapshot.growth.used - snapshot.growth.reserved);
+    snapshot.growth.refillCost = Math.ceil(Math.max(0, snapshot.growth.limit - snapshot.growth.used) / 20);
+  };
+  const updateTask = ({ age = 0, cellCount = 0 } = {}) => {
+    const task = snapshot.task.current;
+    if (!task) return;
+    if (task.metric === 'maxAge') task.progress = Math.max(task.progress, Number(age) || 0);
+    if (task.metric === 'maxCells') task.progress = Math.max(task.progress, Number(cellCount) || 0);
+    task.claimable = task.progress >= task.target;
+  };
+
+  const gameAction = (action, payload = {}) => {
+    if (action === 'claimDaily') {
+      if (!snapshot.dailyBonus.claimable) throw new Error('Daily bonus already claimed.');
+      snapshot.dailyBonus.claimable = false;
+      snapshot.coins += snapshot.dailyBonus.coins;
+      return { coins: snapshot.dailyBonus.coins };
+    }
+    if (action === 'reserveGrowth') {
+      const allowedCells = Math.min(snapshot.growth.remaining, Math.max(1, Math.floor(Number(payload.requestedCells) || 1)));
+      if (!allowedCells) throw new Error('Growth energy is empty.');
+      const reservationId = id('growth');
+      reservations.set(reservationId, allowedCells);
+      snapshot.growth.reserved += allowedCells;
+      recalculateGrowth();
+      return { reservationId, allowedCells };
+    }
+    if (action === 'commitGrowth') {
+      const allowed = reservations.get(payload.reservationId);
+      if (allowed === undefined) throw new Error('Growth reservation is unavailable.');
+      const actualCells = Math.min(allowed, Math.max(0, Math.floor(Number(payload.actualCells) || 0)));
+      reservations.delete(payload.reservationId);
+      snapshot.growth.reserved = Math.max(0, snapshot.growth.reserved - allowed);
+      snapshot.growth.used += actualCells;
+      recalculateGrowth();
+      updateTask(payload);
+      return { actualCells };
+    }
+    if (action === 'refillGrowth') {
+      const cost = snapshot.growth.refillCost;
+      if (snapshot.coins < cost) throw new Error(`Refilling requires ${cost} coins.`);
+      snapshot.coins -= cost;
+      snapshot.points += Math.floor(cost / 10);
+      snapshot.growth.used = 0;
+      snapshot.growth.reserved = 0;
+      reservations.clear();
+      recalculateGrowth();
+      return { cost };
+    }
+    if (action === 'acceptMutation') {
+      if (!snapshot.seeds.remaining) throw new Error('No mutation seeds remain.');
+      snapshot.seeds.used += 1;
+      snapshot.seeds.remaining -= 1;
+      snapshot.acceptedGenerations += 1;
+      return { acceptedGenerations: snapshot.acceptedGenerations };
+    }
+    if (action === 'recordMint') {
+      snapshot.mintedLineages += 1;
+      return { mintedLineages: snapshot.mintedLineages };
+    }
+    if (action === 'claimTask') {
+      if (!snapshot.task.current?.claimable) throw new Error('The current task is not complete.');
+      const rewardCoins = snapshot.task.current.rewardCoins;
+      snapshot.coins += rewardCoins;
+      snapshot.task = { complete: true, index: 1, current: null, upcoming: [] };
+      return { rewardCoins };
+    }
+    throw new Error(`Development action ${action} is unavailable.`);
+  };
+
+  const lineageAction = (action, payload = {}) => {
+    if (action === 'saveContext') {
+      const contextId = id('context');
+      const context = { id: contextId, name: payload.name || 'Development context', source: clone(payload.source || []) };
+      contexts.set(contextId, context);
+      return { contextId, context };
+    }
+    if (action === 'saveNode') {
+      const parent = payload.primaryParentNodeId ? nodes.get(payload.primaryParentNodeId) : null;
+      const nodeId = id('node');
+      const effectiveContextId = payload.contextOverrideId || parent?.effectiveContextId;
+      if (!effectiveContextId || !contexts.has(effectiveContextId)) throw new Error('A development lineage requires a chemical context.');
+      const node = {
+        id: nodeId,
+        ownerUserId: snapshot.id,
+        genotypeHex: payload.genotypeHex,
+        parentNodeIds: payload.parentNodeIds || [],
+        primaryParentNodeId: payload.primaryParentNodeId || null,
+        contextOverrideId: payload.contextOverrideId || null,
+        effectiveContextId,
+        generation: parent ? parent.generation + 1 : 0,
+        source: payload.source || 'generated',
+        childCount: 0,
+        purchaseCount: 0,
+        bidCount: 0,
+        tonDnaId: null,
+        tonOwnerAddress: null,
+        createdAt: Date.now(),
+      };
+      nodes.set(nodeId, node);
+      if (parent) parent.childCount += 1;
+      return { node: clone(node), context: clone(contexts.get(effectiveContextId)) };
+    }
+    const node = nodes.get(payload.nodeId);
+    if (!node) throw new Error('Development lineage node was not found.');
+    if (action === 'loadNode') return { node: clone(node), context: clone(contexts.get(node.effectiveContextId)) };
+    if (action === 'attachTon') {
+      node.tonDnaId = Number(payload.tonDnaId);
+      node.tonOwnerAddress = payload.walletAddress;
+      return { node: clone(node) };
+    }
+    if (action === 'acquireTon') {
+      if (!snapshot.acquiredNodeIds.includes(node.id)) snapshot.acquiredNodeIds.push(node.id);
+      snapshot.walletAddress = payload.walletAddress;
+      return { node: clone(node) };
+    }
+    throw new Error(`Development lineage action ${action} is unavailable.`);
+  };
+
+  const apiFetch = (url) => {
+    if (url.startsWith('/api/leaderboard')) return { league: snapshot.league, top: [], items: [{ id: snapshot.id, name: snapshot.name, points: snapshot.points, rank: 1, isCurrentUser: true }], page: 1, hasMore: false };
+    if (url.startsWith('/api/notifications')) return { items: [], page: 1, hasMore: false };
+    if (url.startsWith('/api/market')) return { items: [], page: 1, hasMore: false };
+    if (url.startsWith('/api/lineages?')) {
+      const centerId = new URL(url, window.location.origin).searchParams.get('nodeId');
+      return { centerId, nodes: [...nodes.values()].map(clone), contexts: Object.fromEntries([...contexts].map(([key, value]) => [key, clone(value)])) };
+    }
+    throw new Error('This operation requires the Telegram-backed API.');
+  };
+
+  return { snapshot, gameAction, lineageAction, apiFetch };
+}

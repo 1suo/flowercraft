@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { openInvoice, retrieveLaunchParams, shareURL } from '@telegram-apps/sdk-vue';
+import { createDevelopmentSession } from './devSession.js';
 
 const requestId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
 
@@ -11,6 +12,8 @@ export const useStore = defineStore('main', () => {
   const initDataRaw = ref('');
   const leaderboard = ref(/** @type {any} */ ({ league: null, top: [], items: [], page: 1, hasMore: false }));
   const notifications = ref(/** @type {any[]} */ ([]));
+  const developmentSession = import.meta.env.DEV ? createDevelopmentSession() : null;
+  const usingDevelopmentSession = ref(false);
 
   const profile = computed(() => snapshot.value ? { id: snapshot.value.id, name: snapshot.value.name, username: snapshot.value.username } : null);
   const premium = computed(() => snapshot.value?.premium || { active: false, source: null });
@@ -33,6 +36,7 @@ export const useStore = defineStore('main', () => {
   };
 
   const apiFetch = async (url, options = {}) => {
+    if (usingDevelopmentSession.value) return developmentSession.apiFetch(url, options);
     if (!initDataRaw.value) throw new Error('Open FlowerCraft inside Telegram to authenticate.');
     const response = await fetch(url, {
       ...options,
@@ -55,6 +59,12 @@ export const useStore = defineStore('main', () => {
     initDataRaw.value = launch.initData;
     const queryReferral = new URLSearchParams(window.location.search).get('ref') || '';
     if (!initDataRaw.value) {
+      if (developmentSession) {
+        usingDevelopmentSession.value = true;
+        snapshot.value = developmentSession.snapshot;
+        authStatus.value = 'ready';
+        return snapshot.value;
+      }
       authStatus.value = 'required';
       snapshot.value = null;
       return null;
@@ -75,6 +85,7 @@ export const useStore = defineStore('main', () => {
   };
 
   const gameAction = async (action, payload = {}, id = requestId(action)) => {
+    if (usingDevelopmentSession.value) return developmentSession.gameAction(action, payload);
     const data = await apiFetch('/api/game', {
       method: 'POST',
       body: JSON.stringify({ action, requestId: id, payload }),
@@ -83,10 +94,9 @@ export const useStore = defineStore('main', () => {
     return data.result;
   };
 
-  const lineageAction = async (action, payload = {}) => apiFetch('/api/lineages', {
-    method: 'POST',
-    body: JSON.stringify({ action, payload }),
-  });
+  const lineageAction = async (action, payload = {}) => usingDevelopmentSession.value
+    ? developmentSession.lineageAction(action, payload)
+    : apiFetch('/api/lineages', { method: 'POST', body: JSON.stringify({ action, payload }) });
 
   const marketAction = async (action, payload = {}) => apiFetch('/api/market', {
     method: 'POST',
