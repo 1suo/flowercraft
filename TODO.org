@@ -15,6 +15,12 @@
      Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md, src/store/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/components/market/NEOLIT.md, src/components/social/NEOLIT.md, TODO.org
      Notes: Extended Firebase instead of adding Supabase; added server-owned resources, premium/referrals/Stars, retained context-inheriting lineages, TON ownership sales, coin access auctions, league/tasks/notifications, production feature gates, and testnet/mainnet configuration. Preserved the Telegram dev-environment mock path and existing evaluator data. Contract v2 commit: 8525344; FlowerCraft code commit: a2ede65. Network deployments remain reviewer-gated by funded wallet confirmation and their addresses must be copied into the Vercel environments.
 
+*** Agent Notes
+     [2026-07-10] Restored the Vite development garden session after the MVP authentication gate hid the app outside Telegram.
+     Files changed: src/store/index.js, src/store/devSession.js, tests/mvp/devSession.spec.ts
+     Docs updated: NEOLIT.md (SYSTEM), src/store/NEOLIT.md (COMPONENT), TODO.org
+     Notes: Missing Telegram launch data now selects a compile-time development-only premium snapshot with local resource and lineage/context behavior. Deployed builds still require verified Telegram initData. Code commit: b993a58.
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 

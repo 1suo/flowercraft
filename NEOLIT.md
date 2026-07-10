@@ -99,7 +99,7 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 4. The ordered nodes become a global lineage. Acquired DNA may seed a connected user branch.
 
 ### 7. MVP Commerce and Progression
-1. Telegram `initData` bootstraps the server-owned user snapshot through `/api/sync`.
+1. Telegram `initData` bootstraps the server-owned user snapshot through `/api/sync`. When Vite development has no launch data, the store uses a compile-time development-only snapshot so the local Telegram mock workflow remains usable; deployed builds always require verified `initData`.
 2. Telegram Stars invoices sell lifetime premium and fixed coin packs; the bot grants goods only after an idempotently recorded successful payment.
 3. Fixed-price TON purchases transfer ownership and pay the protocol fee. Coin auctions grant non-exclusive in-app lineage access without changing TON ownership.
 4. Growth consumes rolling four-hour cell capacity; accepted mutations consume daily seeds. Referrals, daily claims, milestone generations, spending, and tasks update coins/points transactionally.
