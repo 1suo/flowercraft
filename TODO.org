@@ -33,6 +33,12 @@
      Docs updated: api/NEOLIT.md (CONTAINER), TODO.org
      Notes: Relative backend imports now use explicit .js specifiers, which TypeScript resolves to source .ts files and Vercel resolves after emission. Verified by emitting the API to /tmp and confirming leaderboard.js imports existing .js utility artifacts. Code commit: c3bc1f6.
 
+*** Agent Notes
+     [2026-07-11] Fixed real Telegram Mini App authentication after staging always showed the open-from-bot gate.
+     Files changed: src/store/index.js, src/store/telegramLaunch.js, tests/mvp/telegramLaunch.spec.ts
+     Docs updated: src/store/NEOLIT.md (COMPONENT), TODO.org
+     Notes: The installed Telegram SDK exposes the signed query through retrieveRawInitData(), not the nonexistent initDataRaw launch property. Start parameters now use tgWebAppStartParam with parsed-init fallback. Code commit: de79b69.
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 
