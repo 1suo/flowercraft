@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-09] Made optical density and structural edge color visible
+    Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
+    Notes: Confirmed face alpha was computed but ignored by the face shader (`vec4(vColor, 1.0)`) and that renderer edge colors were blended back toward metabolic face color. Kept faces opaque/depth-writing to avoid shell transparency sorting artifacts, but now the face shader reads the `alpha` attribute as an opaque density/saturation/value cue. `Cell.getColor()` now lets signal-bearing material increase optical density/chroma/value and lets permeability reduce optical density/read as more open. Edge alpha uses molecule edge opacity plus signal/permeability, and renderer edge color is weighted mostly toward structural color. `npm run test:core` passed; latest `npm run audit:projections` has no `cell-color` findings.
+    Status: WAITING
+
     [2026-07-09] Replaced ecology-mixed color with molecule-owned optical color
     Files changed: src/flower/chemical.js, src/flower/cell.js
     Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
@@ -54,10 +60,10 @@
     Notes: Superseded by the later molecule-owned optical color pass above. This step added cached `Chemical.getRenderProjection()` so each molecule owns a formal render identity; the current implementation no longer mixes cell ecology into face hue/saturation/value. External context still affects color only after absorption.
     Status: WAITING
 
-    [2026-07-09] Stop GPU XPBD repair after cooldown
-    Files changed: src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs
-    Docs updated: src/flower/NEOLIT.md, src/flower/TODO.org
-    Notes: Addressed persistent helicopter-like branch rotation by stopping the actual post-settle injection path: alpha cooldown previously affected integration but full-strength live volume/collision and CPU readback repair still ran forever. GPU XPBD now gates volume, live vertex/edge collision, and readback repair behind `alpha > settledAlpha`, and zeroes residual velocities below cooldown. Edge/area/hinge/final-edge projection still maintains local bars, and growth/restart raises alpha to re-enable repair.
+    [2026-07-09] Gate GPU XPBD uploads by topology signature
+    Files changed: src/components/FlowerRenderer.vue, src/flower/physicsConfig.js, src/flower/xpbdGpuWorker.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
+    Notes: Reverted the earlier cooldown-stop behavior because stopping animation hides failed relaxation. Added a renderer topology signature over ordered node ids, unique links, and triangle indices so same-topology bio-worker updates do not bump GPU topology version, post handoff frames, rebuild GPU buffers, or reset solver alpha. Real topology changes still upload immediately so new vertices appear through worker-side handoff and then relax.
     Status: WAITING
 
     [2026-07-09] Widened chemistry color value projection

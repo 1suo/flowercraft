@@ -385,6 +385,7 @@ export class Cell {
   }
 
   getColor() {
+    const view = this.getChemistryView();
     const opticalMass = Math.max(this.metrics.mass || 0, this.getDescriptorByte(7));
     const chemicalSaturation = clamp01(this.chemicalContext.size / MAX_CHEMICALS_BASE);
     const moleculeProjection = this.getMoleculeRenderProjection();
@@ -392,23 +393,34 @@ export class Cell {
     const faceMin = Math.min(...faceTraits);
     const faceMax = Math.max(...faceTraits);
     const faceSpread = faceMax - faceMin;
-    const opticalDepth = (0.22 + moleculeProjection.opacity * 2.20) * (0.42 + chemicalSaturation * 0.86) * (0.82 + Math.log1p(opticalMass) * 0.20);
+    const signalIntensity = clamp01(0.46 * view.field + 0.28 * view.renderPigment + 0.16 * view.sitePolarity + 0.10 * view.exposedPolar);
+    const permeability = clamp01(0.54 * view.permeability + 0.30 * view.transportAffinity + 0.16 * view.mobilePolarPool);
+    const opticalDepth = (0.22 + moleculeProjection.opacity * 2.20)
+      * (0.42 + chemicalSaturation * 0.86)
+      * (0.82 + Math.log1p(opticalMass) * 0.20)
+      * (0.82 + signalIntensity * 0.42)
+      * (1.14 - permeability * 0.26);
     const displayValue = clamp01(
       0.48
       + (faceMax - 0.55) * 2.4
       + (moleculeProjection.value - 0.50) * 0.6
+      + signalIntensity * 0.14
+      - permeability * 0.08
     );
-    const metabolic = faceMax > 0.000001
+    const baseMetabolic = faceMax > 0.000001
       ? faceTraits.map((channel) => clamp01((channel / faceMax) * displayValue))
       : faceTraits;
+    const metabolicMean = (baseMetabolic[0] + baseMetabolic[1] + baseMetabolic[2]) / 3;
+    const chromaGain = 1 + signalIntensity * 0.48 + moleculeProjection.specificity * 0.18 - permeability * 0.22;
+    const metabolic = baseMetabolic.map((channel) => clamp01(metabolicMean + (channel - metabolicMean) * chromaGain));
     const rawEdgeRgb = moleculeProjection.edgeRgb.map(clamp01);
     const edgeRgb = [
-      clamp01(rawEdgeRgb[0] * 0.58 + faceTraits[2] * 0.42),
-      clamp01(rawEdgeRgb[1] * 0.58 + faceTraits[0] * 0.42),
-      clamp01(rawEdgeRgb[2] * 0.58 + faceTraits[1] * 0.42),
+      clamp01(rawEdgeRgb[0] * 0.60 + faceTraits[2] * 0.40),
+      clamp01(rawEdgeRgb[1] * 0.60 + faceTraits[0] * 0.40),
+      clamp01(rawEdgeRgb[2] * 0.46 + faceTraits[1] * 0.54),
     ];
     const edgeMean = (edgeRgb[0] + edgeRgb[1] + edgeRgb[2]) / 3;
-    const edgeChroma = edgeRgb.map((channel) => clamp01(0.5 + (channel - edgeMean) * 1.25));
+    const edgeChroma = edgeRgb.map((channel) => clamp01(0.5 + (channel - edgeMean) * 1.18));
     const edgeRotation = Math.floor(clamp01(
       (moleculeProjection.absorption[0] * 0.37
       + moleculeProjection.absorption[1] * 0.23
@@ -421,7 +433,7 @@ export class Cell {
         ? [edgeChroma[2], edgeChroma[0], edgeChroma[1]]
         : edgeChroma;
     const alpha = clamp01(1 - Math.exp(-opticalDepth));
-    const edgeAlpha = clamp01(0.58 + moleculeProjection.edgeOpacity * 0.42);
+    const edgeAlpha = clamp01(0.56 + moleculeProjection.edgeOpacity * 0.34 + signalIntensity * 0.08 + permeability * 0.06);
 
     return {
       metabolic,

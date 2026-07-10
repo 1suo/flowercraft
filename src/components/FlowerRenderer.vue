@@ -79,6 +79,7 @@ let xpbdGpuTopologyDirty = false;
 let xpbdGpuPendingAlpha = PHYSICS_CONFIG.xpbd.growthAlpha;
 let xpbdGpuTopologyVersion = 0;
 let xpbdGpuRenderedTopologyVersion = 0;
+let xpbdGpuTopologySignature = '';
 let gpuDevice = null;
 let xpbdGpuDevice = null;
 
@@ -998,6 +999,23 @@ function buildGpuLinks(nodes, links) {
     });
 }
 
+function buildGraphTopologySignature(graph) {
+  if (!graph) return '';
+  const nodeIds = (graph.nodes || []).map((node) => Number(node.id));
+  const links = (graph.links || [])
+    .map((link) => {
+      const source = Number(link.source);
+      const target = Number(link.target);
+      return source < target ? `${source}-${target}` : `${target}-${source}`;
+    })
+    .sort();
+  return [
+    nodeIds.join(','),
+    links.join(','),
+    (graph.indices || []).join(','),
+  ].join('|');
+}
+
 function buildXPBDGPUPayload(alpha = undefined) {
   if (!graphData.value) return { nodes: [], links: [], indices: [], alpha };
   const payload = {
@@ -1345,9 +1363,7 @@ function runXPBDGPUMainLoop(loopGeneration = null) {
         alpha: physicsXPBDGPU.alpha,
         backend: 'GPU XPBD Main',
       });
-      if (physicsXPBDGPU.alpha <= GPU_ALPHA_MIN) {
-        physicsXPBDGPU.alpha = GPU_ALPHA_MIN;
-      }
+      if (physicsXPBDGPU.alpha <= GPU_ALPHA_MIN) physicsXPBDGPU.alpha = GPU_ALPHA_MIN;
       window.setTimeout(() => {
         if (generation === xpbdLoopGeneration) runXPBDGPUMainLoop(generation);
       }, Math.max(0, PHYSICS_CONFIG.xpbd.gpuWorkerFrameDelayMs ?? 16));
@@ -1375,24 +1391,25 @@ function runXPBDLoop(loopGeneration = null) {
     if (stopped.value || generation !== xpbdLoopGeneration || !physicsXPBD) return;
     const state = physicsXPBD.tick(1);
     applyXPBDState(state, { tickCount: physicsXPBD.tickCount, alpha: physicsXPBD.alpha, backend: physicsBackend.value });
-    if (physicsXPBD.alpha <= GPU_ALPHA_MIN) {
-      physicsXPBD.alpha = GPU_ALPHA_MIN;
-    }
+    if (physicsXPBD.alpha <= GPU_ALPHA_MIN) physicsXPBD.alpha = GPU_ALPHA_MIN;
     runXPBDLoop(generation);
   });
 }
 
 function updateGraphFromWorker(newGraphData) {
+  const nextTopologySignature = buildGraphTopologySignature(newGraphData);
+  const topologyChanged = nextTopologySignature !== xpbdGpuTopologySignature;
   applyGraphContinuity(newGraphData);
 
-  if (USE_XPBD_GPU) {
+  if (USE_XPBD_GPU && topologyChanged) {
     xpbdGpuTopologyVersion++;
+    xpbdGpuTopologySignature = nextTopologySignature;
     xpbdGpuTopologyDirty = true;
     xpbdGpuPendingAlpha = PHYSICS_CONFIG.xpbd.growthAlpha;
   }
 
   graphData.value = newGraphData;
-  if (!USE_XPBD_GPU) {
+  if (!USE_XPBD_GPU || !topologyChanged) {
     updateMesh();
   }
   
@@ -1412,10 +1429,10 @@ function updateGraphFromWorker(newGraphData) {
     }
   }
 
-  if (USE_XPBD_GPU && physicsXPBDGPU && isMainGPUXPBDBackend()) {
+  if (USE_XPBD_GPU && topologyChanged && physicsXPBDGPU && isMainGPUXPBDBackend()) {
     xpbdGpuTopologyDirty = false;
     syncXPBDGPUMainFromGraph();
-  } else if (USE_XPBD_GPU && !physicsXPBDGPU && !xpbdGpuWorkerReady && !xpbdGpuWorkerInitializing) {
+  } else if (USE_XPBD_GPU && topologyChanged && !physicsXPBDGPU && !xpbdGpuWorkerReady && !xpbdGpuWorkerInitializing) {
     initXPBDGPU().then((workerOk) => {
       if (workerOk) {
         syncXPBDGPUFromGraph(xpbdGpuPendingAlpha);
@@ -1432,7 +1449,7 @@ function updateGraphFromWorker(newGraphData) {
         });
       }
     });
-  } else if (xpbdGpuWorkerReady) {
+  } else if (topologyChanged && xpbdGpuWorkerReady) {
     syncXPBDGPUFromGraph(xpbdGpuPendingAlpha);
   } else if (USE_XPBD_CPU && !physicsXPBD) {
     initXPBD();
@@ -1900,19 +1917,28 @@ function createMesh() {
   const faceMaterial = new THREE.ShaderMaterial({
     uniforms: {},
     vertexShader: `
+      attribute float alpha;
       varying vec3 vColor;
+      varying float vAlpha;
 
       void main() {
         vColor = color;
+        vAlpha = alpha;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
     fragmentShader: `
       varying vec3 vColor;
+      varying float vAlpha;
 
       void main() {
-        gl_FragColor = vec4(vColor, 1.0);
+        float density = clamp(vAlpha, 0.0, 1.0);
+        float luma = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
+        vec3 lowDensity = mix(vec3(luma), vColor, 0.34);
+        vec3 denseColor = vColor * (0.82 + density * 0.24);
+        vec3 color = mix(lowDensity, denseColor, 0.34 + density * 0.66);
+        gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
       }
     `,
     vertexColors: true,
@@ -2099,7 +2125,7 @@ function collectNodeRenderData(nodes) {
     meshColors.push(...metabolic);
     const structural = colorData.structural;
 
-    const s = colorData.stability;
+    const s = clamp(0.72 + colorData.stability * 0.22);
     edgeColors.push(
       metabolic[0] * (1 - s) + structural[0] * s,
       metabolic[1] * (1 - s) + structural[1] * s,

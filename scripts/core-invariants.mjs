@@ -1237,8 +1237,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const gpuWorkerSource = readFileSync(new URL('../src/flower/xpbdGpuWorker.js', import.meta.url), 'utf8');
   assert.doesNotMatch(
     gpuWorkerSource,
-    /solver\.alpha <= ALPHA_MIN/,
-    'GPU XPBD worker should keep simulating after cooldown instead of ending at alphaMin',
+    /solver\.alpha <= Math\.max\(0,\s*PHYSICS_CONFIG\.xpbd\.settledAlpha[\s\S]*?type:\s*'end'/,
+    'GPU XPBD worker should not hide failed relaxation by stopping at settledAlpha',
   );
   assert.doesNotMatch(
     gpuXpbdSource,
@@ -1292,6 +1292,11 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     assert.ok(rendererSource.includes(token), `renderer growth seeding should include outside-normal placement token ${token}`);
   }
   for (const token of [
+    'buildGraphTopologySignature',
+    'const topologyChanged = nextTopologySignature !== xpbdGpuTopologySignature',
+    'if (USE_XPBD_GPU && topologyChanged) {',
+    'if (!USE_XPBD_GPU || !topologyChanged) {',
+    'topologyChanged && xpbdGpuWorkerReady',
     'xpbdGpuTopologyDirty',
     'xpbdGpuPendingAlpha',
     'xpbdGpuTopologyVersion',
@@ -1300,9 +1305,6 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'topologyVersion: xpbdGpuTopologyVersion',
     'debug.handoff === true',
     'debug.topologyVersion !== xpbdGpuRenderedTopologyVersion',
-    'if (USE_XPBD_GPU) {',
-    'if (!USE_XPBD_GPU) {\n    updateMesh();',
-    'xpbdGpuWorkerReady)',
     'queueMicrotask(() => syncXPBDGPUFromGraph',
   ]) {
     assert.ok(rendererSource.includes(token), `renderer should retain latest GPU XPBD topology sync token ${token}`);
