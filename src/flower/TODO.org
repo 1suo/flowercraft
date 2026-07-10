@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-10] Stabilized topology-changing GPU XPBD growth and renderer handoff
+    Files changed: src/flower/topologyHandoff.js, src/flower/physicsXPBD_gpu.js, src/flower/physicsConfig.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), scripts/NEOLIT.md (COMPONENT level), src/flower/TODO.org
+    Notes: GPU topology handoff now diffs nodes/edges/faces, gives untouched/root-frame tissue fading anchors, carries new edge and changed-patch area/hinge birth shapes into gradual solver maturation, and uses a handoff/repair edge band. GPU volume preserves prepared signed volume, sphere inflation is disabled, live collision runs after structural passes and refreshes current-position candidates, and growth alpha replaces rather than raises the previous value. FlowerRenderer double-buffers displayed/pending topology, coalesces rapid uploads, accepts ticks for the displayed version until atomic handoff, and uses appearance-only updates for same-topology chemistry. The bundled champion's step-30 handoff was finite at 637 nodes/1270 faces with 407 patch nodes, 232 anchors, and 480 maturing edges. `npm run test:core`, `npm run test:xpbd-gpu-browser`, GPU module import, and `git diff --check` passed; no build or dev server was run.
+    Status: WAITING
+
     [2026-07-09] Made optical density and structural edge color visible
     Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
