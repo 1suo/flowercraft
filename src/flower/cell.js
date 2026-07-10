@@ -1217,7 +1217,7 @@ export class Cell {
     }
   }
 
-  transferChemicalsToNeighbors(neighbors, chemistryViews = null) {
+  transferChemicalsToNeighbors(neighbors, chemistryViews = null, eventLimit = Infinity) {
     if (!neighbors || neighbors.length === 0) return [];
     const view = chemistryViews?.get(this.id) || this.getChemistryView();
     const transferStrength = clamp01(0.48 * view.transportAffinity + 0.22 * view.permeability + 0.18 * view.mobilePolarPool + 0.12 * (1 - view.saturationPressure));
@@ -1256,13 +1256,15 @@ export class Cell {
         const stored = neighbor.storeChemical(item.chemical, targetAmount);
         if (stored > 0.000001) {
           moved += stored;
-          events.push({
-            sourceCellId: this.id,
-            targetCellId: neighbor.id,
-            moleculeId: id,
-            amount: stored,
-            intensity: clamp01(stored / Math.max(1, totalToTransfer)),
-          });
+          if (events.length < eventLimit) {
+            events.push({
+              sourceCellId: this.id,
+              targetCellId: neighbor.id,
+              moleculeId: id,
+              amount: stored,
+              intensity: clamp01(stored / Math.max(1, totalToTransfer)),
+            });
+          }
         }
       }
       item.amount -= Math.min(item.amount, moved);

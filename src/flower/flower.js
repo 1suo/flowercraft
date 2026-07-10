@@ -297,10 +297,16 @@ export class Flower {
   recordTransferEvents(events = []) {
     if (!Array.isArray(events) || events.length === 0) return;
     this.transferEvents.push(...events);
-    if (this.transferEvents.length > MAX_TRANSFER_EVENTS) {
+    if (this.transferEvents.length > MAX_TRANSFER_EVENTS * 4) {
       this.transferEvents.sort((a, b) => (b.intensity || 0) - (a.intensity || 0));
-      this.transferEvents.length = MAX_TRANSFER_EVENTS;
+      this.transferEvents.length = MAX_TRANSFER_EVENTS * 2;
     }
+  }
+
+  finalizeTransferEvents() {
+    if (this.transferEvents.length <= MAX_TRANSFER_EVENTS) return;
+    this.transferEvents.sort((a, b) => (b.intensity || 0) - (a.intensity || 0));
+    this.transferEvents.length = MAX_TRANSFER_EVENTS;
   }
 
   initializeRootCell() {
@@ -681,6 +687,9 @@ export class Flower {
     const transferChemistryViews = new Map(
       currentCells.map((cell) => [cell.id, cell.getChemistryView()]),
     );
+    const transferEventStride = Math.max(1, Math.ceil(currentCells.length / MAX_TRANSFER_EVENTS));
+    const transferEventPhase = this.age % transferEventStride;
+    const transferEventLimit = (cell) => cell.id % transferEventStride === transferEventPhase ? 1 : 0;
     
     // If GPU available, batch reactions
     if (this.chemistryGPU) {
@@ -701,7 +710,11 @@ export class Flower {
             .filter(Boolean);
           cell._neighborCacheValid = true;
         }
-        this.recordTransferEvents(cell.transferChemicalsToNeighbors(cell._neighborCache, transferChemistryViews));
+        this.recordTransferEvents(cell.transferChemicalsToNeighbors(
+          cell._neighborCache,
+          transferChemistryViews,
+          transferEventLimit(cell),
+        ));
         
         // Update - skip reaction if GPU handled it
         if (reactedCells.has(cell.id)) {
@@ -726,7 +739,11 @@ export class Flower {
           cell._neighborCacheValid = true;
         }
         
-        this.recordTransferEvents(cell.transferChemicalsToNeighbors(cell._neighborCache, transferChemistryViews));
+        this.recordTransferEvents(cell.transferChemicalsToNeighbors(
+          cell._neighborCache,
+          transferChemistryViews,
+          transferEventLimit(cell),
+        ));
 
         // Update (Logic + Reactions + Descriptor Sync)
         cell.update();
@@ -734,6 +751,7 @@ export class Flower {
         this.resolveReproductiveFlux(cell);
       }
     }
+    this.finalizeTransferEvents();
   }
 
   // Helper: Get neighbor IDs from hypergraph

@@ -277,6 +277,10 @@ async function runScenario(scenario) {
     activeProfiler = null;
 
     const after = populationStats(flower);
+    const baselineStarted = performance.now();
+    for (let i = 0; i < scenario.profileSteps; i++) await flower.grow();
+    const baselineTotalMs = performance.now() - baselineStarted;
+
     const total = profiler.records.get('profile.total')?.total || 0;
     return {
       scenario,
@@ -284,6 +288,7 @@ async function runScenario(scenario) {
       after,
       totalMs: total,
       msPerStep: total / scenario.profileSteps,
+      baselineMsPerStep: baselineTotalMs / scenario.profileSteps,
       msPerThousandCells:
         before.cells > 0 ? total / scenario.profileSteps / (before.cells / 1000) : 0,
       rows: profiler.rows(),
@@ -296,11 +301,11 @@ function fmt(value, digits = 2) {
 }
 
 function printScenario(result) {
-  const { scenario, before, after, rows, totalMs, msPerStep, msPerThousandCells } = result;
+  const { scenario, before, after, rows, totalMs, msPerStep, baselineMsPerStep, msPerThousandCells } = result;
   console.log(`\n## ${scenario.name}`);
   console.log(`steps=${scenario.profileSteps} age=${before.age}->${after.age} cells=${before.cells}->${after.cells}`);
   console.log(`avgChem=${fmt(before.avgChemicals)} maxChem=${before.maxChemicals} uniqueChem=${before.uniqueChemicals} reactive=${fmt(before.reactivePct, 1)}% transfer=${fmt(before.transferPct, 1)}% permeability=${fmt(before.avgPermeability, 3)}`);
-  console.log(`totalMs=${fmt(totalMs)} msPerStep=${fmt(msPerStep)} msPer1kCells=${fmt(msPerThousandCells)}`);
+  console.log(`totalMs=${fmt(totalMs)} instrumentedMsPerStep=${fmt(msPerStep)} baselineMsPerStep=${fmt(baselineMsPerStep)} msPer1kCells=${fmt(msPerThousandCells)}`);
   console.log('| process | self ms | incl ms | calls | avg incl us | total % |');
   console.log('| --- | ---: | ---: | ---: | ---: | ---: |');
 
