@@ -1,8 +1,8 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
-import { db } from './_utils/firebase';
-import { ApiError, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http';
-import { createUserRecord, normalizeUsername, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users';
-import { VIP_USERNAMES } from './_utils/economy';
+import { db } from './_utils/firebase.js';
+import { ApiError, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
+import { createUserRecord, normalizeUsername, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
+import { VIP_USERNAMES } from './_utils/economy.js';
 
 async function releaseExpiredReservations(userId: string, now: number) {
   const userRef = db.collection('users').doc(userId);

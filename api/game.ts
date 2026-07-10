@@ -1,8 +1,8 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
-import { db } from './_utils/firebase';
-import { ECONOMY, TASKS, resourceLimits, utcDayKey } from './_utils/economy';
-import { ApiError, asInteger, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http';
-import { notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users';
+import { db } from './_utils/firebase.js';
+import { ECONOMY, TASKS, resourceLimits, utcDayKey } from './_utils/economy.js';
+import { ApiError, asInteger, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
+import { notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users.js';
 
 type PendingNotification = { userId: string; id: string; type: string; title: string; message: string };
 

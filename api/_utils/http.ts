@@ -1,5 +1,5 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
-import { TelegramUser, verifyTelegramInitData } from './auth';
+import { TelegramUser, verifyTelegramInitData } from './auth.js';
 
 export class ApiError extends Error {
   status: number;

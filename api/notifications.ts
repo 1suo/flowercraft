@@ -1,7 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
-import { db } from './_utils/firebase';
-import { ApiError, asInteger, bodyObject, requireTelegramUser, sendError } from './_utils/http';
-import { rollUserRecord } from './_utils/users';
+import { db } from './_utils/firebase.js';
+import { ApiError, asInteger, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
+import { rollUserRecord } from './_utils/users.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {

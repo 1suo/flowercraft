@@ -1,8 +1,8 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { Bot, webhookCallback } from 'grammy';
-import { db } from './_utils/firebase';
-import { ECONOMY, PRODUCTS } from './_utils/economy';
-import { notificationWrite, rollUserRecord } from './_utils/users';
+import { db } from './_utils/firebase.js';
+import { ECONOMY, PRODUCTS } from './_utils/economy.js';
+import { notificationWrite, rollUserRecord } from './_utils/users.js';
 
 const token = process.env.BOT_TOKEN;
 const bot = token ? new Bot(token) : null;

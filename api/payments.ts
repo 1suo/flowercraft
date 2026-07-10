@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { Bot } from 'grammy';
-import { db } from './_utils/firebase';
-import { PRODUCTS } from './_utils/economy';
-import { ApiError, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http';
+import { db } from './_utils/firebase.js';
+import { PRODUCTS } from './_utils/economy.js';
+import { ApiError, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {

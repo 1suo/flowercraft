@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import { VercelRequest, VercelResponse } from '@vercel/node';
-import { db } from './_utils/firebase';
-import { ECONOMY, auctionMinimumBid } from './_utils/economy';
-import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http';
-import { notificationWrite, rollUserRecord } from './_utils/users';
+import { db } from './_utils/firebase.js';
+import { ECONOMY, auctionMinimumBid } from './_utils/economy.js';
+import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
+import { notificationWrite, rollUserRecord } from './_utils/users.js';
 
 function marketNode(doc: FirebaseFirestore.DocumentSnapshot) {
   const data = doc.data() || {};

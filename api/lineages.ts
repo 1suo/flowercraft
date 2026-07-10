@@ -2,10 +2,10 @@ import crypto from 'node:crypto';
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { Address } from '@ton/core';
 import { TonClient } from '@ton/ton';
-import { db } from './_utils/firebase';
-import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http';
-import { sha256Json, validateContextSource } from './_utils/lineage';
-import { DnaStore } from '../src/store/DnaStore_DnaStore';
+import { db } from './_utils/firebase.js';
+import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
+import { sha256Json, validateContextSource } from './_utils/lineage.js';
+import { DnaStore } from '../src/store/DnaStore_DnaStore.js';
 
 function serializeNode(doc: FirebaseFirestore.DocumentSnapshot) {
   return { id: doc.id, ...doc.data() };

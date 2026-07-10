@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type admin from 'firebase-admin';
-import { TelegramUser } from './auth';
-import { ECONOMY, TASKS, leagueForPoints, nextUtcDay, resourceLimits, utcDayKey } from './economy';
+import { TelegramUser } from './auth.js';
+import { ECONOMY, TASKS, leagueForPoints, nextUtcDay, resourceLimits, utcDayKey } from './economy.js';
 
 export type UserRecord = Record<string, any>;
 
