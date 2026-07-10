@@ -129,6 +129,16 @@
         return t > 1e-7 && t < 1 - 1e-7;
       }
 
+      function edgeMidpoint(source, edge) {
+        const a = nodePosition(source, edge[0]);
+        const b = nodePosition(source, edge[1]);
+        return {
+          x: (a.x + b.x) * 0.5,
+          y: (a.y + b.y) * 0.5,
+          z: (a.z + b.z) * 0.5,
+        };
+      }
+
       function averageRadius(source, indexes) {
         const center = indexes.reduce((sum, index) => {
           const p = nodePosition(source, index);
@@ -473,6 +483,9 @@
         const beforeDistanceB = pointTriangleDistance(fixture.nodes, fixture.edge[1], fixture.triangle);
         const worker = new Worker('../src/flower/xpbdGpuWorker.js', { type: 'module' });
         let done = false;
+        let settledReference = null;
+        let repairSeen = false;
+        let repairDisplacement = 0;
         return new Promise((resolve, reject) => {
           const timeout = setTimeout(() => {
             if (!done) reject(new Error('worker GPU XPBD edge-intersection fixture timed out'));
@@ -493,25 +506,42 @@
               worker.terminate();
               return;
             }
-            if (message.type !== 'tick' || (message.tickCount || 0) < minTicks) return;
+            if (message.type !== 'tick') return;
+            if ((message.adjusted || 0) > 0 && (message.d || 0) > 0) {
+              repairSeen = true;
+              repairDisplacement = Math.max(repairDisplacement, message.d || 0);
+            }
+            if (!settledReference && (message.tickCount || 0) >= Math.floor(minTicks / 2)) {
+              settledReference = message.positionsFlat.slice();
+            }
+            if ((message.tickCount || 0) < minTicks) return;
             const positionsFlat = message.positionsFlat;
             const afterDistanceA = pointTriangleDistance(positionsFlat, fixture.edge[0], fixture.triangle);
             const afterDistanceB = pointTriangleDistance(positionsFlat, fixture.edge[1], fixture.triangle);
             const stillIntersects = segmentIntersectsTriangle(positionsFlat, fixture.edge, fixture.triangle);
+            const referenceMidpoint = edgeMidpoint(settledReference || positionsFlat, fixture.edge);
+            const finalMidpoint = edgeMidpoint(positionsFlat, fixture.edge);
+            const lateDrift = Math.hypot(
+              finalMidpoint.x - referenceMidpoint.x,
+              finalMidpoint.y - referenceMidpoint.y,
+              finalMidpoint.z - referenceMidpoint.z,
+            );
             clearTimeout(timeout);
             done = true;
             worker.postMessage({ type: 'dispose' });
             worker.terminate();
             if (!(positionsFlat instanceof Float32Array)) reject(new Error('edge fixture did not return flat positions'));
-            else if (!((message.adjusted || 0) > 0 && (message.d || 0) > 0)) reject(new Error('edge-triangle repair did not report a global readback correction'));
+            else if (!repairSeen) reject(new Error('edge-triangle repair did not report a global readback correction'));
             else if (stillIntersects) reject(new Error('topologically local edge still pierces triangle after readback repair'));
+            else if (!(lateDrift < 0.5)) reject(new Error(`separated branch kept drifting after contact repair: ${lateDrift.toFixed(3)}`));
             else if (!(afterDistanceA + afterDistanceB > beforeDistanceA + beforeDistanceB + 0.8)) {
               reject(new Error(`edge-triangle repair did not increase endpoint separation: before=${(beforeDistanceA + beforeDistanceB).toFixed(3)} after=${(afterDistanceA + afterDistanceB).toFixed(3)}`));
             } else resolve({
               beforeDistance: beforeDistanceA + beforeDistanceB,
               afterDistance: afterDistanceA + afterDistanceB,
-              adjusted: message.adjusted || 0,
-              d: message.d || 0,
+              adjusted: repairSeen ? 1 : 0,
+              d: repairDisplacement,
+              lateDrift,
             });
           };
           worker.postMessage({ type: 'init', data: { nodes: fixture.nodes, links: fixture.links, indices: fixture.indices, alpha: 1 } });
@@ -588,7 +618,7 @@
         try {
           const patch = await runWorkerFixture(makeCrampedPatch(), { minTicks: 8 });
           const inflated = await runInflationFixture(makeCollapsedShellPatch(), { minTicks: 8 });
-          const edgeCollision = await runEdgeIntersectionFixture(makeEdgeIntersectionPatch(), { minTicks: 16 });
+          const edgeCollision = await runEdgeIntersectionFixture(makeEdgeIntersectionPatch(), { minTicks: 48 });
           const edgeEdge = await runEdgeEdgeFixture(makeEdgeEdgePatch(), { minTicks: 12 });
           const surfaceCollision = await runCollisionFixture(makeCollisionPatch(), { minTicks: 12 });
           const inversion = await runInversionFixture(makeInversionPatch(), { minTicks: 8 });
@@ -608,6 +638,7 @@
             inflationAfterRadius: inflated.afterRadius,
             edgeCollisionBeforeDistance: edgeCollision.beforeDistance,
             edgeCollisionAfterDistance: edgeCollision.afterDistance,
+            edgeCollisionLateDrift: edgeCollision.lateDrift,
             livePositions: live.positionsFlat.length / 4,
             liveFaces: makeLiveMesh().indices.length / 3,
             patchBeforeEdgeError: patch.beforeEdgeError,

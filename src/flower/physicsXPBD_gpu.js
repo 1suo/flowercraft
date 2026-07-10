@@ -452,7 +452,7 @@ export class PhysicsXPBDGPU {
           let delta = p - positions[j].xyz;
           let n = safeNormalize(delta, f32(i + j));
           let dist = max(length(delta), 0.0001);
-          let tolerance = params.linkDistance * 0.08;
+          let tolerance = params.linkDistance * 0.15;
           let targetLength = clamp(dist, max(0.001, matureLength - tolerance), matureLength + tolerance);
           let mass = max(1.0, velocities[i].w);
           let mobility = 1.0 / (1.0 + max(0.0, mass - 1.0) * 0.04);
@@ -599,6 +599,9 @@ export class PhysicsXPBDGPU {
           let dist = length(delta);
           if (dist < params.collisionThickness) {
             var normal = safeNormalize(cross(b - a, c - a), f32(ia + ib + ic));
+            if (dist > 0.0001 && dot(delta, normal) >= 0.0) {
+              normal = delta / dist;
+            }
             correction += normal * (params.collisionThickness - dist) * params.liveCollisionStrength;
             hits += 1u;
           }
@@ -609,11 +612,7 @@ export class PhysicsXPBDGPU {
             if (ia == j || ib == j || ic == j) { continue; }
             let other = positions[j].xyz;
             if (segmentTriangleIntersection(p, other, a, b, c)) {
-              let triCenter = (a + b + c) / 3.0;
-              var sideNormal = safeNormalize(cross(b - a, c - a), f32(ia + ib + ic + i + j));
-              if (dot(p - triCenter, sideNormal) < 0.0) {
-                sideNormal = -sideNormal;
-              }
+              let sideNormal = safeNormalize(cross(b - a, c - a), f32(ia + ib + ic + i + j));
               correction += sideNormal * params.collisionThickness * params.liveCollisionStrength;
               hits += 1u;
             }
@@ -1618,8 +1617,8 @@ export class PhysicsXPBDGPU {
           const signedB = dot(sub(p1, triCenter), normal);
           const clearance = Math.max(0, thickness - Math.min(signedA, signedB));
           const scale = Math.min(maxStep, Math.max(push, clearance));
-          addCorrection(corrections, weights, aIndex, normal, scale * 0.5);
-          addCorrection(corrections, weights, bIndex, normal, scale * 0.5);
+          addCorrection(corrections, weights, aIndex, normal, scale * 0.25);
+          addCorrection(corrections, weights, bIndex, normal, scale * 0.25);
           addCorrection(corrections, weights, tri[0], normal, -scale / 6);
           addCorrection(corrections, weights, tri[1], normal, -scale / 6);
           addCorrection(corrections, weights, tri[2], normal, -scale / 6);
@@ -1931,6 +1930,9 @@ export class PhysicsXPBDGPU {
         let normal = this.referenceTriangles[triIndex]?.normal
           || normalize3(cross(sub(points[1], points[0]), sub(points[2], points[0])));
         if (length3(normal) <= 1e-8) continue;
+        if (distance > 1e-6 && dot(delta, normal) >= 0) {
+          normal = scalePoint(delta, 1 / distance);
+        }
         const scale = Math.min(maxStep, (minDistance - distance) * strength);
         addCorrection(i, normal, scale * 0.5);
         normal = scalePoint(normal, -1);
