@@ -5,6 +5,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 
 ## Technology and Authentication
 - Node.js TypeScript functions, grammY bot webhook, and Firebase Admin.
+- The package runs as native ESM. Relative imports inside `api/` use explicit `.js` specifiers; TypeScript resolves them to the `.ts` sources and Vercel resolves the emitted `.js` modules at runtime.
 - User APIs require fresh Telegram Mini App `initData` in `Authorization`; identity is never accepted from a request body.
 - Firestore transactions own all balance/resource/reward mutations. Product prices and economy constants are server-side.
 
