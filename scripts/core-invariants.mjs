@@ -1097,31 +1097,38 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     assert.ok(evaluatorSource.includes(token), `topology evaluator current-winner resume should include ${token}`);
   }
   for (const token of [
-    'graphRegularityMetrics',
-    'regularStructureScore',
-    'degreeShellSmoothness',
-    'ringSizeSmoothness',
-    'regularityStage',
-    'weightedFitnessGate(regularity.regularStructureScore, fitnessWeights.regularity',
-    'fitnessThinBranchWeight',
-    'fitnessRegularityWeight',
+    'bandArchitectureMetrics',
+    'lobeOrganizationMetrics',
+    'developmentalOrderMetrics',
+    'bandColorMetrics',
+    'profileRoughness',
+    'branchLocalization',
+    'frontLocalization',
+    'integrityEligible',
+    'morphologyQuality * 100 + sizeBonus',
+    'fitnessBandsWeight',
+    'bandSizeDirection',
     'normalizedFitnessWeights',
-    'thinBranchStage',
     'buildGraphAnalysis',
-    'snapshot.topologies?.get',
     'finalSnapshot.topologies?.get',
     'const analysis = buildGraphAnalysis(graph)',
   ]) {
-    assert.ok(evaluatorSource.includes(token), `topology evaluator regularity selection should include ${token}`);
+    assert.ok(evaluatorSource.includes(token), `topology evaluator grouped morphology selection should include ${token}`);
   }
+  assert.ok(
+    evaluatorSource.includes('step % options.snapshotEvery === 0 || step === options.steps'),
+    'development scoring should reuse sparse topology snapshots rather than evaluate every growth step',
+  );
   const viteConfigSource = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
   for (const token of [
     'fitnessOptions',
     'sanitizeFitness',
     'fitnessArgs',
-    'fitness-thin-branch',
+    'fitness-bands',
+    'band-size-direction',
+    'color-gradient-target',
   ]) {
-    assert.ok(viteConfigSource.includes(token), `evolution control fitness sliders should include ${token}`);
+    assert.ok(viteConfigSource.includes(token), `evolution control morphology sliders should include ${token}`);
   }
 }
 

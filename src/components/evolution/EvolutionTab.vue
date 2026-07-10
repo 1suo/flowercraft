@@ -85,27 +85,33 @@
         </div>
 
         <div class="section-block fitness-block">
-          <h2>Fitness</h2>
-          <div class="fitness-grid">
-            <label v-for="goal in fitnessControls" :key="goal.key" class="fitness-row">
-              <span class="fitness-name" :title="goal.description">
-                <component :is="goal.icon" :size="12" aria-hidden="true" />
-                {{ goal.label }}
-              </span>
-              <span class="fitness-min" :title="goal.minTitle">{{ goal.minIcon }}</span>
-              <input
-                v-model.number="fitnessSettings[goal.key]"
-                type="range"
-                min="0"
-                max="3"
-                step="0.1"
-                :title="goal.description"
-                :aria-label="`${goal.label}: ${goal.description}. ${goal.minTitle}; ${goal.maxTitle}`"
-                @input="fitnessTouched = true"
-              />
-              <span class="fitness-max" :title="goal.maxTitle">{{ goal.maxIcon }}</span>
-              <strong>{{ formatWeight(fitnessSettings[goal.key]) }}</strong>
-            </label>
+          <div class="fitness-heading">
+            <h2>Morphology</h2>
+            <small>Integrity is always required</small>
+          </div>
+          <div v-for="group in fitnessGroups" :key="group.id" class="fitness-group">
+            <h3>{{ group.label }}</h3>
+            <div class="fitness-grid">
+              <label v-for="goal in group.controls" :key="goal.key" class="fitness-row">
+                <span class="fitness-name" :title="goal.description">
+                  <component :is="goal.icon" :size="12" aria-hidden="true" />
+                  {{ goal.label }}
+                </span>
+                <span class="fitness-min" :title="goal.minTitle">{{ goal.minIcon }}</span>
+                <input
+                  v-model.number="fitnessSettings[goal.key]"
+                  type="range"
+                  :min="goal.min"
+                  :max="goal.max"
+                  :step="goal.step"
+                  :title="goal.description"
+                  :aria-label="`${group.label}, ${goal.label}: ${goal.description}. ${goal.minTitle}; ${goal.maxTitle}`"
+                  @input="fitnessTouched = true"
+                />
+                <span class="fitness-max" :title="goal.maxTitle">{{ goal.maxIcon }}</span>
+                <strong>{{ formatControlValue(goal, fitnessSettings[goal.key]) }}</strong>
+              </label>
+            </div>
           </div>
         </div>
 
@@ -126,11 +132,11 @@
                 <small>{{ candidate.cells }} cells · age {{ candidate.age }}</small>
               </span>
               <span class="best-scores">
-                <small>Flat {{ flat2dLargest(candidate) }}</small>
-                <small>Total {{ flat2dTotal(candidate) }}</small>
-                <small>B/I {{ formatScore(flatBoundaryInterior(candidate)) }}</small>
-                <small>Pen {{ formatScore(candidate.degeneracyPenalty) }}</small>
-                <small>Cells {{ candidate.cells }}</small>
+                <small>Band {{ formatScore(candidate.bandScore) }}</small>
+                <small>Lobe {{ formatScore(candidate.lobeScore) }}</small>
+                <small>Order {{ formatScore(candidate.tissueOrderScore) }}</small>
+                <small>Grow {{ formatScore(candidate.developmentScore) }}</small>
+                <small>Color {{ formatScore(candidate.colorGradientScore) }}</small>
               </span>
             </button>
           </div>
@@ -159,28 +165,32 @@
             <strong>{{ formatScore(selectedCandidate.score) }}</strong>
           </div>
           <div>
-            <span class="metric-label">Flat 2D</span>
-            <strong>{{ flat2dLargest(selectedCandidate) }}</strong>
+            <span class="metric-label">Lobes</span>
+            <strong>{{ formatScore(selectedCandidate.lobeScore) }}</strong>
           </div>
           <div>
-            <span class="metric-label">Flat Total</span>
-            <strong>{{ flat2dTotal(selectedCandidate) }}</strong>
+            <span class="metric-label">Growth</span>
+            <strong>{{ formatScore(selectedCandidate.developmentScore) }}</strong>
           </div>
           <div>
-            <span class="metric-label">B/I</span>
-            <strong>{{ formatScore(flatBoundaryInterior(selectedCandidate)) }}</strong>
+            <span class="metric-label">Color</span>
+            <strong>{{ formatScore(selectedCandidate.colorGradientScore) }}</strong>
           </div>
           <div>
             <span class="metric-label">Penalty</span>
             <strong>{{ formatScore(selectedCandidate.degeneracyPenalty) }}</strong>
           </div>
           <div>
-            <span class="metric-label">Gate</span>
-            <strong>{{ formatScore(selectedCandidate.tissue2dGate) }}</strong>
+            <span class="metric-label">Integrity</span>
+            <strong>{{ selectedCandidate.stagedFitness?.integrityEligible ? 'pass' : 'fail' }}</strong>
           </div>
           <div>
-            <span class="metric-label">Regular</span>
-            <strong>{{ formatScore(selectedCandidate.regularStructureScore) }}</strong>
+            <span class="metric-label">Bands</span>
+            <strong>{{ formatScore(selectedCandidate.bandScore) }}</strong>
+          </div>
+          <div>
+            <span class="metric-label">Order</span>
+            <strong>{{ formatScore(selectedCandidate.tissueOrderScore) }}</strong>
           </div>
           <div>
             <span class="metric-label">Vertices</span>
@@ -198,7 +208,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { Activity, Atom, Ban, CircleDot, Layers3, Pause, Play, ShieldCheck, Sparkles, Square, Waves } from 'lucide-vue-next';
+import { Activity, CircleDot, Layers3, Pause, Play, Sparkles, Square, Waves } from 'lucide-vue-next';
 import AppHeader from '../layout/AppHeader.vue';
 import FlowerRenderer from '../FlowerRenderer.vue';
 import { Genotype } from '../../flower/genotype';
@@ -220,15 +230,18 @@ const lastError = ref('');
 let pollTimer: number | null = null;
 
 type FitnessKey =
-  | 'fitnessViabilityWeight'
-  | 'fitnessSurfaceWeight'
-  | 'fitnessRegularityWeight'
-  | 'fitnessBodyWeight'
-  | 'fitnessThinBranchWeight'
-  | 'fitnessPatternWeight'
-  | 'fitnessChemistryWeight';
+  | 'fitnessBandsWeight'
+  | 'fitnessLobesWeight'
+  | 'fitnessOrderWeight'
+  | 'fitnessDevelopmentWeight'
+  | 'fitnessColorGradientWeight'
+  | 'bandCountTarget'
+  | 'bandSizeDirection'
+  | 'bandSizeChangeRate'
+  | 'lobeCountTarget'
+  | 'colorGradientTarget';
 
-const fitnessControls: Array<{
+type FitnessControl = {
   key: FitnessKey;
   label: string;
   description: string;
@@ -237,87 +250,61 @@ const fitnessControls: Array<{
   minTitle: string;
   maxTitle: string;
   icon: any;
-}> = [
+  min: number;
+  max: number;
+  step: number;
+  decimals: number;
+};
+
+const control = (input: FitnessControl) => input;
+const fitnessGroups: Array<{ id: string; label: string; controls: FitnessControl[] }> = [
   {
-    key: 'fitnessViabilityWeight',
-    label: 'Viable',
-    description: 'Connected, large enough, not capped, low debris and overbound topology.',
-    minIcon: '-',
-    maxIcon: '+',
-    minTitle: 'Ignore weak survival signals',
-    maxTitle: 'Strongly reject fragile candidates',
-    icon: ShieldCheck,
+    id: 'bands',
+    label: 'Bands',
+    controls: [
+      control({ key: 'fitnessBandsWeight', label: 'Influence', description: 'How strongly coherent structural bands affect selection.', minIcon: '-', maxIcon: '+', minTitle: 'Ignore bands', maxTitle: 'Prioritize bands', icon: Layers3, min: 0, max: 3, step: 0.1, decimals: 1 }),
+      control({ key: 'bandCountTarget', label: 'Count', description: 'Preferred number of occupied root-to-tip geodesic bands.', minIcon: '3', maxIcon: '24', minTitle: 'Few broad bands', maxTitle: 'Many narrow bands', icon: Layers3, min: 3, max: 24, step: 1, decimals: 0 }),
+      control({ key: 'bandSizeDirection', label: 'Direction', description: 'Preferred change in band size from root toward tips.', minIcon: '<', maxIcon: '>', minTitle: 'Bands shrink outward', maxTitle: 'Bands expand outward', icon: Waves, min: -1, max: 1, step: 0.05, decimals: 2 }),
+      control({ key: 'bandSizeChangeRate', label: 'Change', description: 'Preferred rate at which adjacent band sizes change.', minIcon: '~', maxIcon: '!', minTitle: 'Nearly constant size', maxTitle: 'Fast taper or expansion', icon: Waves, min: 0, max: 0.8, step: 0.02, decimals: 2 }),
+    ],
   },
   {
-    key: 'fitnessSurfaceWeight',
-    label: 'Surface',
-    description: 'Closed usable sheets with good interior/boundary balance and low junction noise.',
-    minIcon: 'o',
-    maxIcon: 'O',
-    minTitle: 'Allow loose or open surfaces',
-    maxTitle: 'Prefer inflated continuous sheet area',
-    icon: Layers3,
+    id: 'structure',
+    label: 'Structure',
+    controls: [
+      control({ key: 'fitnessLobesWeight', label: 'Lobes', description: 'Influence of connected terminal lobes, balance, and localized branching.', minIcon: '-', maxIcon: '+', minTitle: 'Ignore lobe plan', maxTitle: 'Prioritize lobe plan', icon: CircleDot, min: 0, max: 3, step: 0.1, decimals: 1 }),
+      control({ key: 'lobeCountTarget', label: 'Lobe count', description: 'Preferred number of connected terminal lobe regions.', minIcon: '1', maxIcon: '12', minTitle: 'One main lobe', maxTitle: 'Many lobes', icon: CircleDot, min: 1, max: 12, step: 1, decimals: 0 }),
+      control({ key: 'fitnessOrderWeight', label: 'Order', description: 'Influence of smooth band profiles, regular topology, and low defect density.', minIcon: '~', maxIcon: '=', minTitle: 'Allow irregular tissue', maxTitle: 'Prioritize orderly tissue', icon: Waves, min: 0, max: 3, step: 0.1, decimals: 1 }),
+    ],
   },
   {
-    key: 'fitnessRegularityWeight',
-    label: 'Regular',
-    description: 'Smooth shell-to-shell degree, branch count, ring size, and topology signatures.',
-    minIcon: '~',
-    maxIcon: '=',
-    minTitle: 'Allow chaotic shell changes',
-    maxTitle: 'Prefer coherent repeating structure',
-    icon: Waves,
+    id: 'development',
+    label: 'Development',
+    controls: [
+      control({ key: 'fitnessDevelopmentWeight', label: 'Growth', description: 'Influence of localized, steady development measured only at sparse saved snapshots.', minIcon: '?', maxIcon: '>', minTitle: 'Ignore growth trajectory', maxTitle: 'Prioritize coherent growth', icon: Activity, min: 0, max: 3, step: 0.1, decimals: 1 }),
+    ],
   },
   {
-    key: 'fitnessBodyWeight',
-    label: 'Body',
-    description: 'Broad lobes, useful necks, radial balance, and non-amoeba body plan.',
-    minIcon: '.',
-    maxIcon: '*',
-    minTitle: 'Allow weak body-plan shape',
-    maxTitle: 'Prefer readable lobed bodies',
-    icon: CircleDot,
-  },
-  {
-    key: 'fitnessThinBranchWeight',
-    label: 'Belts',
-    description: 'Suppress one-wide belts, skinny branches, and thin terminal tips.',
-    minIcon: '|',
-    maxIcon: 'X',
-    minTitle: 'Allow thin belts and branch wires',
-    maxTitle: 'Strongly reject thin belt structures',
-    icon: Ban,
-  },
-  {
-    key: 'fitnessPatternWeight',
-    label: 'Pattern',
-    description: 'Organized curvature, growth-front coherence, color roles, and chunk structure.',
-    minIcon: '?',
-    maxIcon: '+',
-    minTitle: 'Allow noisy visual patterns',
-    maxTitle: 'Prefer organized visible patterning',
-    icon: Sparkles,
-  },
-  {
-    key: 'fitnessChemistryWeight',
-    label: 'Chem',
-    description: 'Growth-front chemistry, useful context uptake, reactions, transport, and robustness.',
-    minIcon: '0',
-    maxIcon: '#',
-    minTitle: 'Let chemistry matter less',
-    maxTitle: 'Prefer chemically organized growth',
-    icon: Atom,
+    id: 'color',
+    label: 'Color',
+    controls: [
+      control({ key: 'fitnessColorGradientWeight', label: 'Influence', description: 'Influence of smooth, coherent color change across structural bands.', minIcon: '-', maxIcon: '+', minTitle: 'Ignore color pattern', maxTitle: 'Prioritize color pattern', icon: Sparkles, min: 0, max: 3, step: 0.1, decimals: 1 }),
+      control({ key: 'colorGradientTarget', label: 'Gradient', description: 'Preferred total color difference between core and outer bands.', minIcon: '0', maxIcon: '#', minTitle: 'Nearly uniform color', maxTitle: 'Strong color gradient', icon: Sparkles, min: 0, max: 1, step: 0.05, decimals: 2 }),
+    ],
   },
 ];
 
 const defaultFitnessSettings: Record<FitnessKey, number> = {
-  fitnessViabilityWeight: 1,
-  fitnessSurfaceWeight: 1,
-  fitnessRegularityWeight: 1.6,
-  fitnessBodyWeight: 1,
-  fitnessThinBranchWeight: 2.2,
-  fitnessPatternWeight: 1,
-  fitnessChemistryWeight: 0.8,
+  fitnessBandsWeight: 2.2,
+  fitnessLobesWeight: 1.5,
+  fitnessOrderWeight: 2,
+  fitnessDevelopmentWeight: 1.4,
+  fitnessColorGradientWeight: 0.8,
+  bandCountTarget: 10,
+  bandSizeDirection: 0.25,
+  bandSizeChangeRate: 0.18,
+  lobeCountTarget: 5,
+  colorGradientTarget: 0.35,
 };
 
 const fitnessSettings = ref<Record<FitnessKey, number>>({ ...defaultFitnessSettings });
@@ -341,12 +328,9 @@ const bestCandidates = computed(() => {
   return examples.map((entry, index) => ({
     ...entry,
     rank: index + 1,
-    beautyCriteriaScore: entry.beautyCriteriaScore,
     tissueScore: entry.tissueScore,
     connectednessScore: entry.connectednessScore,
     vertexCountScore: entry.vertexCountScore,
-    colorRichnessScore: entry.colorRichnessScore,
-    contextScore: entry.contextScore,
   }));
 });
 
@@ -376,17 +360,18 @@ function formatScore(value: unknown) {
   return Number.isFinite(number) ? number.toFixed(3) : '0.000';
 }
 
-function formatWeight(value: unknown) {
+function formatControlValue(control: FitnessControl, value: unknown) {
   const number = Number(value);
-  return Number.isFinite(number) ? number.toFixed(1) : '0.0';
+  return Number.isFinite(number) ? number.toFixed(control.decimals) : '0';
 }
 
 function activeFitnessPayload() {
+  const controls = fitnessGroups.flatMap((group) => group.controls);
   return Object.fromEntries(
-    Object.entries(fitnessSettings.value).map(([key, value]) => [
-      key,
-      Math.max(0, Math.min(3, Number(value) || 0)),
-    ]),
+    controls.map((control) => {
+      const value = Number(fitnessSettings.value[control.key]);
+      return [control.key, Math.max(control.min, Math.min(control.max, Number.isFinite(value) ? value : control.min))];
+    }),
   );
 }
 
@@ -397,21 +382,12 @@ function syncFitnessFromGoals(nextGoals: any[]) {
   for (const goal of nextGoals) {
     if (!goal?.option || !(goal.option in next)) continue;
     const value = Number(goal.weight);
-    if (Number.isFinite(value)) next[goal.option as FitnessKey] = Math.max(0, Math.min(3, value));
+    const control = fitnessGroups.flatMap((group) => group.controls).find((entry) => entry.key === goal.option);
+    if (control && Number.isFinite(value)) {
+      next[goal.option as FitnessKey] = Math.max(control.min, Math.min(control.max, value));
+    }
   }
   fitnessSettings.value = next;
-}
-
-function flat2dLargest(candidate: any) {
-  return Number(candidate?.tissue2d?.largestFlatSurfaceFaces ?? candidate?.tissue2dScore ?? 0);
-}
-
-function flat2dTotal(candidate: any) {
-  return Number(candidate?.tissue2d?.flatSurfaceFaceCount ?? 0);
-}
-
-function flatBoundaryInterior(candidate: any) {
-  return Number(candidate?.tissue2d?.largestFlatOpenToInteriorRatio ?? 0);
 }
 
 function hashString(value: string) {
@@ -649,6 +625,22 @@ onUnmounted(() => {
   @apply text-[10px] uppercase text-dark-400 font-normal;
 }
 
+.fitness-heading {
+  @apply flex items-center justify-between gap-2;
+}
+
+.fitness-heading small {
+  @apply text-[8px] uppercase text-emerald-400/80;
+}
+
+.fitness-group {
+  @apply space-y-1 border-l border-white/10 pl-1.5;
+}
+
+.fitness-group h3 {
+  @apply text-[9px] uppercase font-normal text-primary-400;
+}
+
 .best-list {
   @apply space-y-1.5;
 }
@@ -662,7 +654,7 @@ onUnmounted(() => {
 }
 
 .fitness-row {
-  @apply grid grid-cols-[58px_10px_1fr_10px_28px] items-center gap-1.5 text-[10px] text-dark-200;
+  @apply grid grid-cols-[64px_14px_1fr_14px_30px] items-center gap-1 text-[10px] text-dark-200;
 }
 
 .fitness-name {

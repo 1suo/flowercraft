@@ -10,22 +10,16 @@ function evolutionControlPlugin() {
   const lockPath = resolve(".tmp/evolution.pid");
   let evaluatorProcess = null;
   const fitnessOptions = {
-    fitnessViabilityWeight: "fitness-viability",
-    fitnessSurfaceWeight: "fitness-surface",
-    fitnessRegularityWeight: "fitness-regularity",
-    fitnessBodyWeight: "fitness-body",
-    fitnessThinBranchWeight: "fitness-thin-branch",
-    fitnessPatternWeight: "fitness-pattern",
-    fitnessChemistryWeight: "fitness-chemistry",
-  };
-  const defaultFitness = {
-    fitnessViabilityWeight: 1,
-    fitnessSurfaceWeight: 1,
-    fitnessRegularityWeight: 1.6,
-    fitnessBodyWeight: 1,
-    fitnessThinBranchWeight: 2.2,
-    fitnessPatternWeight: 1,
-    fitnessChemistryWeight: 0.8,
+    fitnessBandsWeight: { arg: "fitness-bands", default: 2.2, min: 0, max: 3 },
+    fitnessLobesWeight: { arg: "fitness-lobes", default: 1.5, min: 0, max: 3 },
+    fitnessOrderWeight: { arg: "fitness-order", default: 2, min: 0, max: 3 },
+    fitnessDevelopmentWeight: { arg: "fitness-development", default: 1.4, min: 0, max: 3 },
+    fitnessColorGradientWeight: { arg: "fitness-color-gradient", default: 0.8, min: 0, max: 3 },
+    bandCountTarget: { arg: "band-count", default: 10, min: 3, max: 24 },
+    bandSizeDirection: { arg: "band-size-direction", default: 0.25, min: -1, max: 1 },
+    bandSizeChangeRate: { arg: "band-size-change-rate", default: 0.18, min: 0, max: 0.8 },
+    lobeCountTarget: { arg: "lobe-count", default: 5, min: 1, max: 12 },
+    colorGradientTarget: { arg: "color-gradient-target", default: 0.35, min: 0, max: 1 },
   };
 
   const writeJson = (path, data) => {
@@ -92,15 +86,15 @@ function evolutionControlPlugin() {
   });
 
   const sanitizeFitness = (source = {}) => Object.fromEntries(
-    Object.keys(fitnessOptions).map((key) => {
-      const fallback = defaultFitness[key] ?? 1;
-      const value = Math.max(0, Math.min(3, Number.isFinite(Number(source[key])) ? Number(source[key]) : fallback));
+    Object.entries(fitnessOptions).map(([key, spec]) => {
+      const raw = Number.isFinite(Number(source[key])) ? Number(source[key]) : spec.default;
+      const value = Math.max(spec.min, Math.min(spec.max, raw));
       return [key, value];
     }),
   );
 
   const fitnessArgs = (fitness = {}) => Object.entries(sanitizeFitness(fitness))
-    .flatMap(([key, value]) => [`--${fitnessOptions[key]}=${value}`]);
+    .flatMap(([key, value]) => [`--${fitnessOptions[key].arg}=${value}`]);
 
   return {
     name: "flowercraft-evolution-control",
