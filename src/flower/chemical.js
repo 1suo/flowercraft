@@ -1216,19 +1216,38 @@ export class Chemical {
     const fields = this._computeFormalFields();
     const motifs = this.getMotifSpectrum(2, MOTIF_SPECTRUM_LIMIT);
     const motifTotal = motifs.reduce((sum, entry) => sum + entry.weight, 0) + (this._cache.motifDiagnostics?.overflowWeight || 0);
-    let motifEntropy = 0;
+    let exactMotifEntropy = 0;
     if (motifTotal > 0) {
       for (const entry of motifs) {
         const p = entry.weight / motifTotal;
-        if (p > 0) motifEntropy -= p * Math.log2(p);
+        if (p > 0) exactMotifEntropy -= p * Math.log2(p);
       }
       const overflow = this._cache.motifDiagnostics?.overflowWeight || 0;
       if (overflow > 0) {
         const p = overflow / motifTotal;
-        motifEntropy -= p * Math.log2(p);
+        exactMotifEntropy -= p * Math.log2(p);
       }
-      motifEntropy = clamp01(motifEntropy / Math.log2(Math.max(2, motifs.length + (this._cache.motifDiagnostics?.overflowWeight ? 1 : 0))));
+      exactMotifEntropy = clamp01(exactMotifEntropy / Math.log2(Math.max(2, motifs.length + (this._cache.motifDiagnostics?.overflowWeight ? 1 : 0))));
     }
+    const coarseMotifBins = new Map();
+    for (const node of fields.nodes) {
+      const polarityBand = node.charge < -0.2 ? -1 : node.charge > 0.2 ? 1 : 0;
+      const key = [
+        Math.min(3, node.degree),
+        Math.min(3, Math.floor(node.free * 4)),
+        Math.min(3, Math.floor(node.localBondStrain * 4)),
+        polarityBand,
+        node.cycle > 0 ? 1 : 0,
+      ].join(':');
+      coarseMotifBins.set(key, (coarseMotifBins.get(key) || 0) + 1);
+    }
+    let coarseMotifEntropy = 0;
+    for (const count of coarseMotifBins.values()) {
+      const p = count / Math.max(1, fields.nodes.length);
+      if (p > 0) coarseMotifEntropy -= p * Math.log2(p);
+    }
+    coarseMotifEntropy = clamp01(coarseMotifEntropy / Math.log2(12));
+    const motifEntropy = clamp01(0.15 * exactMotifEntropy + 0.85 * coarseMotifEntropy);
     const dominantMotifStrength = motifTotal > 0 ? clamp01((motifs[0]?.weight || 0) / motifTotal) : 0;
     const exposedPolar = saturate(fields.nodes.filter((node) => node.accessibility > 0.35 && Math.abs(node.charge) > 0.25).length, 6);
     const unstableExposed = saturate(fields.nodes.filter((node) => node.accessibility > 0.35 && (node.free > 0.25 || node.localBondStrain > 0.35)).length, 6);

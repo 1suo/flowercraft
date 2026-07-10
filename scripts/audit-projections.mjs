@@ -921,6 +921,36 @@ function dominantShare(counts) {
 
 function buildFindings(report) {
   const findings = [];
+  for (const [trait, summary] of Object.entries(report.chemicalSample.formalTraits || {})) {
+    if (!summary || summary.p90 - summary.p10 >= 0.05) continue;
+    findings.push({
+      area: 'chemistry',
+      signal: 'formal trait distribution collapse',
+      detail: `${trait} p10-p90 range is ${summary.p10}-${summary.p90}`,
+    });
+  }
+  const reachability = report.chemicalSample.reachability || {};
+  const missingReachability = [];
+  if ((reachability.valences || []).length < 4) missingReachability.push('valence');
+  if ((reachability.bondOrders || []).length < 3) missingReachability.push('bond order');
+  if (!(reachability.charges || []).includes(-1) || !(reachability.charges || []).includes(1)) missingReachability.push('formal charge');
+  if (missingReachability.length) {
+    findings.push({
+      area: 'chemistry',
+      signal: 'generated structural field not fully reachable',
+      detail: `missing sampled ${missingReachability.join(', ')}`,
+    });
+  }
+  const expectedOperators = ['BOND_FORM', 'SYNTHESIS', 'EXCHANGE', 'CHARGE_TRANSFER', 'BOND_BREAK', 'FRAGMENTATION'];
+  const candidateOperators = report.chemicalSample.reactionOperators?.candidatePairPresence || {};
+  const missingOperators = expectedOperators.filter((operator) => !candidateOperators[operator]);
+  if (missingOperators.length) {
+    findings.push({
+      area: 'chemistry',
+      signal: 'reaction operator unreachable in sample',
+      detail: missingOperators.join(', '),
+    });
+  }
   const dominantArchetype = dominantShare(report.chemicalSample.archetypes);
   if (dominantArchetype?.pct > 60) {
     findings.push({
