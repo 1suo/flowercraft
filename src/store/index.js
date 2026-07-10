@@ -1,7 +1,8 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import { openInvoice, retrieveLaunchParams, shareURL } from '@telegram-apps/sdk-vue';
+import { openInvoice, retrieveLaunchParams, retrieveRawInitData, shareURL } from '@telegram-apps/sdk-vue';
 import { createDevelopmentSession } from './devSession.js';
+import { normalizeTelegramLaunch } from './telegramLaunch.js';
 
 const requestId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
 
@@ -28,10 +29,9 @@ export const useStore = defineStore('main', () => {
 
   const launchData = () => {
     try {
-      const params = retrieveLaunchParams();
-      return { initData: params.initDataRaw || '', startParam: params.startParam || '' };
+      return normalizeTelegramLaunch(retrieveRawInitData(), retrieveLaunchParams(true));
     } catch {
-      return { initData: '', startParam: '' };
+      return { initData: '', startParam: '', telegram: false };
     }
   };
 
@@ -65,7 +65,10 @@ export const useStore = defineStore('main', () => {
         authStatus.value = 'ready';
         return snapshot.value;
       }
-      authStatus.value = 'required';
+      authStatus.value = launch.telegram ? 'error' : 'required';
+      error.value = launch.telegram
+        ? 'Telegram opened FlowerCraft without signed user data. Close this view and use the bot’s Play FlowerCraft button.'
+        : '';
       snapshot.value = null;
       return null;
     }
