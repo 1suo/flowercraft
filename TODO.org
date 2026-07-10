@@ -45,6 +45,12 @@
      Docs updated: src/store/NEOLIT.md (COMPONENT), TODO.org
      Notes: Nested Vercel errors no longer render as [object Object]. Direct endpoint checks identified the active preview response as Vercel Deployment Protection 401; restoring Telegram access requires making the bot's staging domain public in Vercel. Code commit: bf327e7.
 
+*** Agent Notes
+     [2026-07-11] Replaced the unprovisioned Firebase backend with an empty-start Supabase Postgres implementation.
+     Files changed: api/_utils/database.ts, all API database imports, supabase/migrations/202607110001_flowercraft_documents.sql, package.json, package-lock.json, environment examples; removed api/_utils/firebase.ts and firestore.indexes.json
+     Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md (CONTAINER), supabase/NEOLIT.md (COMPONENT), src/store/NEOLIT.md, src/components/market/NEOLIT.md, TODO.org
+     Notes: Preserved Telegram identity and every API/domain path through an indexed JSONB document table. Economy, referrals, tasks, lineages, auctions, payments, and notifications retain serializable server transactions. Vercel uses a server-only Supabase transaction-pooler URI with prepared statements disabled; staging and production require separate empty Supabase projects. Code commit: 33eb61d.
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 
@@ -168,12 +174,12 @@
 
 *** Design Document: Telegram Mini App Backend
     - **Hosting:** Vercel (Serverless Functions)
-    - **Database:** Firebase Firestore (Admin SDK)
+    - **Database:** Supabase Postgres through the serverless transaction pooler
     - **Auth:** Telegram WebApp `initData` validation via BOT_TOKEN
     - **Bot Framework:** grammY or telegraf
     - **API Path:** /api/* (Vercel automatic routing)
 
-*** Data Schema (Firestore)
+*** Data Schema (Supabase Postgres)
     - /users/{tg_id}: { name, level, dnaPoints, referralCode, referredBy, lastSync }
     - /leaderboard/global: { topBreeders: [...] } (Aggregated or cached)
     - /market/items: { id, sellerId, type, price, data }
@@ -181,10 +187,10 @@
 *** Implementation Tasks
     - [x] TODO: Initialize /api directory and TypeScript config for serverless functions
     - [x] TODO: Implement Telegram initData verification utility
-    - [x] TODO: Setup Firebase Admin SDK in backend
+    - [x] TODO: Setup transactional Supabase Postgres adapter and migration
     - [x] TODO: Implement /api/bot webhook for Telegram bot
     - [x] TODO: Implement /api/sync for user data persistence
-    - [x] TODO: Implement /api/leaderboard with Firestore aggregation
+    - [x] TODO: Implement /api/leaderboard with indexed Postgres queries
     - [x] TODO: Implement referral tracking logic in /api/sync
     - [x] TODO: Connect frontend (store/index.js) to new API endpoints
     - [x] TODO: Replace hardcoded referral code with dynamic one from backend
@@ -198,9 +204,7 @@
 *** Deployment & Configuration
     - [ ] TODO: Add Environment Variables to Vercel:
       * `BOT_TOKEN`: Telegram bot token from @BotFather
-      * `FIREBASE_PROJECT_ID`: Firebase project ID
-      * `FIREBASE_CLIENT_EMAIL`: Firebase service account email
-      * `FIREBASE_PRIVATE_KEY`: Firebase service account private key (ensure \n are handled)
+      * `SUPABASE_DATABASE_URL`: Supabase transaction-pooler URI (separate staging and production projects)
     - [ ] TODO: Set Telegram Webhook:
       * URL: `https://<your-vercel-domain>/api/bot`
       * Method: `POST`

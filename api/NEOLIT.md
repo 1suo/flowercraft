@@ -1,13 +1,13 @@
 # Backend Container
 
 ## Purpose
-Vercel serverless functions provide the authenticated boundary for Telegram identity, gameplay resources, lineage persistence, market accounting, Stars payments, referrals, notifications, tasks, and league leaderboards. Firebase Firestore is the authoritative database.
+Vercel serverless functions provide the authenticated boundary for Telegram identity, gameplay resources, lineage persistence, market accounting, Stars payments, referrals, notifications, tasks, and league leaderboards. Supabase Postgres is the authoritative database.
 
 ## Technology and Authentication
-- Node.js TypeScript functions, grammY bot webhook, and Firebase Admin.
+- Node.js TypeScript functions, grammY bot webhook, and Postgres.js connected to Supabase's transaction pooler with prepared statements disabled.
 - The package runs as native ESM. Relative imports inside `api/` use explicit `.js` specifiers; TypeScript resolves them to the `.ts` sources and Vercel resolves the emitted `.js` modules at runtime.
 - User APIs require fresh Telegram Mini App `initData` in `Authorization`; identity is never accepted from a request body.
-- Firestore transactions own all balance/resource/reward mutations. Product prices and economy constants are server-side.
+- SQL transactions own all balance/resource/reward mutations. Product prices and economy constants are server-side.
 
 ## APIs
 - **`POST /api/sync`** creates/refreshes the Telegram user, releases expired reservations, rolls four-hour growth and UTC-day seed/task windows, binds a referral once, and returns the sanitized `UserSnapshot`.
@@ -19,17 +19,16 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 - **`GET|POST /api/notifications`** pages notifications and marks them read.
 - **`POST /api/bot`** handles `/start`, support/terms commands, pre-checkout validation, and idempotent successful-payment delivery.
 
-## Firestore Model
-- `users/{telegramId}` owns balances, premium, rolling/daily resource state, referrals, wallet binding, cumulative generations, and task cursor.
-- `chemicalContexts/{hash}` stores canonical serialized molecule graphs and display summaries.
-- `lineageNodes/{id}` stores genotype, parent/root ids, optional context override, effective context, TON id, and market counters.
-- `lineages/{id}` groups ordered minted nodes. `users/{id}/entitlements/{nodeId}` grants permanent non-exclusive lineage access.
-- `auctions/{id}` and bid subcollections store app-coin auctions. `payments/{chargeId}` and `gameEvents/{requestId}` provide idempotency.
+## Supabase Model
+- `public.flowercraft_documents` stores path-addressed JSONB documents and their direct collection path. This preserves the existing domain paths (`users/{telegramId}`, `chemicalContexts/{hash}`, `lineageNodes/{id}`, auctions, bids, entitlements, notifications, payments, and game events) without retaining a Firebase dependency.
+- GIN and expression indexes cover JSONB containment, collection scans, numeric score/time ordering, status, referral code, node id, primary parent, and parent arrays.
+- Row-level security is enabled with no client policies. Only the server-side Postgres pooler credential can access state; Telegram remains the user authentication boundary.
+- `supabase/migrations/202607110001_flowercraft_documents.sql` is the source of truth. Staging and production use separate Supabase projects and apply the same migration.
 
 ## Core Flows
 1. **Session:** Telegram launch data -> `/api/sync` verification -> resource rollover/referral processing -> actual user snapshot.
 2. **Growth:** reserve remaining cell capacity -> worker grows under returned cap -> commit actual cells -> unused capacity released.
-3. **Lineage:** Lab saves canonical context/node -> API resolves nearest override or propagates an in-place context relink -> Firestore tree feeds Lab/Market -> confirmed TON id attaches to the node. Minted nodes cannot be relinked because their TON context hash is immutable.
+3. **Lineage:** Lab saves canonical context/node -> API resolves nearest override or propagates an in-place context relink -> Postgres tree feeds Lab/Market -> confirmed TON id attaches to the node. Minted nodes cannot be relinked because their TON context hash is immutable.
 4. **Payment:** app requests catalog invoice -> Telegram pre-checkout validates payload/amount -> `successful_payment` grants premium/coins once -> snapshot refresh.
 5. **Auction:** transactional bid escrows coins and refunds the prior leader -> closing-time settlement pays seller, burns fee, and grants entitlement once.
 

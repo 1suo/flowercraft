@@ -54,7 +54,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 
 ### Commerce
 1. Fixed-price TON actions use the generated wrapper and environment-selected v2 address.
-2. Firestore market projections add access counts, bids, contexts, filters, and graph scope.
+2. Supabase Postgres market projections add access counts, bids, contexts, filters, and graph scope.
 3. Coin-auction settlement grants non-exclusive access; TON purchase confirmation records ownership-derived access.
 
 ## Related Components

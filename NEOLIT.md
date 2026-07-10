@@ -14,7 +14,7 @@ The project integrates with the TON blockchain to persist and trade unique flowe
 - **Physics/Layout:** CPU XPBD closed-surface relaxation, WebGPU graph relaxation, and d3-force-3d worker graph relaxation
 - **Icons/Feedback:** lucide-vue-next + in-app status line
 - **Blockchain:** @ton/ton, @telegram-apps/sdk-vue (TON Blockchain integration)
-- **Backend/Services:** Firebase (Auth/Persistence), Local Simulation Engine
+- **Backend/Services:** Supabase Postgres persistence, Telegram Mini App authentication, Local Simulation Engine
 
 ## Containers & Components
 
@@ -29,20 +29,23 @@ Single deployable web application.
 ### 2. Backend Services (`api/`)
 Vercel Serverless Functions providing server-side logic and persistence.
 - **Telegram Bot** (`api/bot.ts`): grammY-based bot for user onboarding and web app entry.
-- **Sync API** (`api/sync.ts`): Secure user data persistence via Telegram auth and Firebase.
-- **Leaderboard API** (`api/leaderboard.ts`): Aggregated global rankings from Firestore.
-- **Utilities** (`api/_utils/`): Telegram initData verification and Firebase Admin initialization.
+- **Sync API** (`api/sync.ts`): Secure user data persistence via Telegram auth and Supabase Postgres.
+- **Leaderboard API** (`api/leaderboard.ts`): League-filtered rankings from indexed Postgres documents.
+- **Utilities** (`api/_utils/`): Telegram initData verification and a transactional Postgres document adapter.
 
 ### 3. Diagnostic Scripts (`scripts/`)
 Node-side validation, profiling, and projection audit harnesses for the local simulation engine. See `scripts/NEOLIT.md`.
 
-### 4. Blockchain (External)
+### 4. Database Migrations (`supabase/`)
+Tracked Supabase Postgres schema and indexes. See `supabase/NEOLIT.md`.
+
+### 5. Blockchain (External)
 - **Networks:** TON testnet for staging and TON mainnet for production.
 - **Contract source:** `../edenica-contract/contracts/dna_store.tact`.
-- **Interaction:** Environment-selected Edenica DNA Store v2 via `flowerStore.js` and TonConnect. The contract owns fixed-price transfers; Firestore owns app-coin lineage-access auctions.
+- **Interaction:** Environment-selected Edenica DNA Store v2 via `flowerStore.js` and TonConnect. The contract owns fixed-price transfers; Supabase Postgres owns app-coin lineage-access auctions.
 
-### 5. MVP Persistence and Economy
-- Firebase Firestore stores Telegram-authenticated user resources, lineage/context projections, acquired lineage access, tasks, notifications, payments, and off-chain auctions.
+### 6. MVP Persistence and Economy
+- Supabase Postgres stores Telegram-authenticated user resources, lineage/context projections, acquired lineage access, tasks, notifications, payments, and off-chain auctions in an indexed JSONB document table. There is no Firebase data migration; the Supabase database starts empty.
 - The server is authoritative for coins, points, premium, growth capacity, seeds, referral rewards, task claims, and payment delivery. Client event requests are bounded and idempotent.
 - A global lineage is a tree of genotype nodes. Each root has a chemical-context reference; descendants inherit the nearest ancestor context unless they attach an override. Full molecule graphs remain off-chain while TON stores the matching 256-bit context hash.
 
@@ -93,7 +96,7 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 3. `npm run build:guide` uses `vite.guide.config.js` and `guide.html` to build a standalone static guide into `dist-guide` without Telegram/TonConnect startup or simulation workers.
 
 ### 6. Blockchain Persistence
-1. The Lab persists retained local branches and canonical chemical contexts in Firestore.
+1. The Lab persists retained local branches and canonical chemical contexts in Supabase Postgres.
 2. Minting walks the selected path from its first unminted node and submits one ordered TON deployment at a time so children reference confirmed parent ids.
 3. Root DNA supplies a context hash; descendants inherit the primary parent's effective hash unless they override it.
 4. The ordered nodes become a global lineage. Acquired DNA may seed a connected user branch.

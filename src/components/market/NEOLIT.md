@@ -1,7 +1,7 @@
 # Market Component
 
 ## Scope
-The Market provides fixed-price TON DNA ownership transfers through Edenica DNA Store v2 and Firestore/app-coin auctions that grant permanent non-exclusive lineage access.
+The Market provides fixed-price TON DNA ownership transfers through Edenica DNA Store v2 and Supabase Postgres/app-coin auctions that grant permanent non-exclusive lineage access.
 
 ## Views and Data Flow
 - Grid view pages server projections and filters by latest, popular, price direction, or auction state.
@@ -17,7 +17,7 @@ The Market provides fixed-price TON DNA ownership transfers through Edenica DNA 
 
 ## Conventions
 - No disabled placeholder commerce is rendered. Unsupported wallet/network and empty/error states are explicit.
-- Full contexts stay in Firestore; cards/graphs use context ids, hashes, names, and inheritance metadata.
+- Full contexts stay in Supabase Postgres; cards/graphs use context ids, hashes, names, and inheritance metadata.
 
 ## Related Components
 - `../../../api/NEOLIT.md`
