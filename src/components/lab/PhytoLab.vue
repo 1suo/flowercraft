@@ -33,6 +33,8 @@
         :has-draft="hasDraft"
         :busy="actionBusy"
         :growth-empty="mainStore.growth.remaining <= 0"
+        :growth-progress="mainStore.growth.limit ? mainStore.growth.remaining / mainStore.growth.limit : 0"
+        :seeds-remaining="mainStore.seeds.remaining"
         :refill-cost="mainStore.growth.refillCost"
         @mutate="handleMutate"
         @grow="handleGrow"
@@ -83,9 +85,12 @@ const minting = ref(false);
 const actionBusy = ref(false);
 const plantEvolutionRef = ref<any>(null);
 const isPanelOpen = ref(false);
+const startupFlower = ref<any>(lineageStore.selectedNode
+  ? null
+  : flowerStore.createFlower(flowerStore.activeGenotype || flowerStore.generateGenotype()));
 
 const activeNode = computed<any>(() => lineageStore.selectedNode);
-const parentFlower = computed(() => activeNode.value?.flower || null);
+const parentFlower = computed(() => activeNode.value?.flower || startupFlower.value);
 const activeFlower = computed(() => draftFlower.value || parentFlower.value);
 const hasDraft = computed(() => Boolean(draftFlower.value));
 const genomeLength = computed(() => activeFlower.value?.genotype?.getLinearLength?.() || 0);
@@ -147,11 +152,13 @@ onMounted(async () => {
       const genotype = flowerStore.genotypeFromHexString(acquired.node.genotypeHex);
       const acquiredFlower = flowerStore.createFlower(genotype);
       lineageStore.addAcquiredNode(acquired.node, acquiredFlower, acquired.context.source);
+      startupFlower.value = null;
       return;
     }
     await flowerStore.loadCurrentChampionDefault();
     const flower = flowerStore.createFlower(flowerStore.activeGenotype || flowerStore.generateGenotype());
     await lineageStore.createRoot(flower, contextSource(), flowerStore.activeGenotypeSource === 'user' ? 'acquired' : 'generated');
+    startupFlower.value = null;
   } catch (error) {
     uiStore.addToast({ type: 'error', title: 'Lineage unavailable', message: error instanceof Error ? error.message : 'Could not create the persistent lineage.' });
   }
@@ -233,8 +240,10 @@ const handleRegrowCurrent = async (feedback: any = {}) => {
   if (!flower) return;
   const contextChanged = !draftFlower.value && /^Context |^Flower context/.test(String(feedback?.title || ''));
   try {
-    if (contextChanged) await lineageStore.createChild(activeNode.value, flower, contextSource(), 'context');
-    else if (draftFlower.value) draftFlower.value = flower;
+    if (contextChanged) {
+      await lineageStore.relinkContext(activeNode.value, contextSource());
+      lineageStore.nodes[activeNode.value.id] = { ...lineageStore.nodes[activeNode.value.id], flower };
+    } else if (draftFlower.value) draftFlower.value = flower;
     else lineageStore.nodes[activeNode.value.id] = { ...activeNode.value, flower };
     uiStore.addToast({ type: 'info', title: feedback?.title || 'Flower regrown', message: feedback?.message || 'Current genotype restarted under its resolved chemistry.' });
   } catch (error) {

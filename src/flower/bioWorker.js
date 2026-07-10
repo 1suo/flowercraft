@@ -58,6 +58,7 @@ self.onmessage = async (event) => {
         contextSource: deserializeContextItems(data.contextSource),
       });
       const initialGrowSteps = Math.max(0, Math.round(Number(data.initialGrowSteps) || 0));
+      if (initialGrowSteps > 0) sendUpdate();
       await growAndStreamUpdates(initialGrowSteps);
       break;
 

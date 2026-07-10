@@ -33,7 +33,6 @@
           @keydown.space.prevent="handleGenerationKey(genIndex)"
         >
           G{{ generation.generationNum }}
-          <span v-if="generation.contextOverrideId" class="context-dot" title="Chemical context attached" />
           <span v-if="generation.tonDnaId !== null && generation.tonDnaId !== undefined" class="ton-mark">#{{ generation.tonDnaId }}</span>
         </button>
         <button
@@ -303,7 +302,6 @@ const setNewLineageGeneLength = (event: Event) => {
   margin-left: -0.25rem;
 }
 
-.context-dot { @apply h-1.5 w-1.5 rounded-full bg-cyan-400; }
 .ton-mark { @apply text-[7px] opacity-70; }
 .mint-progress { @apply rounded-md bg-purple-500/20 px-1.5 py-1 font-mono text-[8px] text-purple-200; }
 

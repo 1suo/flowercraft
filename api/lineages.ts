@@ -53,6 +53,25 @@ async function verifyTonOwner(dnaId: bigint, walletAddress: string) {
   return entry;
 }
 
+async function inheritedDescendants(nodeId: string) {
+  const descendants: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  let frontier = [nodeId];
+  while (frontier.length) {
+    const next: string[] = [];
+    for (const parentId of frontier) {
+      const children = await db.collection('lineageNodes').where('primaryParentNodeId', '==', parentId).get();
+      for (const child of children.docs) {
+        if (child.data().contextOverrideId) continue;
+        descendants.push(child);
+        next.push(child.id);
+        if (descendants.length > 400) throw new ApiError(409, 'lineage_too_large', 'Context relink exceeds the safe lineage update limit');
+      }
+    }
+    frontier = next;
+  }
+  return descendants;
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const telegram = requireTelegramUser(req);
@@ -177,6 +196,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return node;
       });
       return res.status(200).json({ node: created });
+    }
+
+    if (action === 'setContext') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const contextId = asString(payload.contextId, 'context_id', 64);
+      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      const contextRef = db.collection('chemicalContexts').doc(contextId);
+      const descendants = await inheritedDescendants(nodeId);
+      const descendantRefs = descendants.map((doc) => doc.ref);
+      const updated = await db.runTransaction(async (tx) => {
+        const [nodeDoc, contextDoc, ...freshDescendants] = await Promise.all([
+          tx.get(nodeRef),
+          tx.get(contextRef),
+          ...descendantRefs.map((ref) => tx.get(ref)),
+        ]);
+        if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
+        if (nodeDoc.data()?.creatorId !== userId) throw new ApiError(403, 'node_creator_required', 'Only the genotype creator can change its chemical context');
+        if (!contextDoc.exists) throw new ApiError(404, 'context_not_found', 'Chemical context not found');
+        const affected = [nodeDoc, ...freshDescendants];
+        if (affected.some((doc) => doc.data()?.tonDnaId !== null && doc.data()?.tonDnaId !== undefined)) {
+          throw new ApiError(409, 'minted_context_immutable', 'A minted genotype or inheriting descendant has an immutable TON context');
+        }
+        tx.update(nodeRef, { contextOverrideId: contextId, effectiveContextId: contextId, updatedAt: now });
+        freshDescendants.forEach((doc) => tx.update(doc.ref, { effectiveContextId: contextId, updatedAt: now }));
+        return affected.map((doc, index) => ({
+          id: doc.id,
+          ...doc.data(),
+          ...(index === 0 ? { contextOverrideId: contextId } : {}),
+          effectiveContextId: contextId,
+          updatedAt: now,
+        }));
+      });
+      return res.status(200).json({ contextId, nodes: updated });
     }
 
     if (action === 'attachTon') {

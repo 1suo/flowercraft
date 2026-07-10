@@ -2,21 +2,19 @@
   <div class="lab-panel-container absolute inset-0 pointer-events-none font-mono text-white select-none overflow-hidden">
     <div class="lab-top-panels">
       <div class="flower-stats-panel">
-        <div class="stat-block">
-          <span>Cells</span>
+        <div class="stat-card">
+          <span>CELLS</span>
           <strong>{{ stats.rootCellCount ?? stats.cellCount }}</strong>
+          <small v-if="stats.debrisCount">+{{ stats.debrisCount }} loose</small>
         </div>
-        <div class="stat-block">
-          <span>Age</span>
-          <strong class="text-blue-400">{{ stats.age }}</strong>
+        <div class="stat-card">
+          <span>AGE</span>
+          <strong>{{ stats.age }}</strong>
         </div>
-        <div class="expression-block">
-          <span>Expression</span>
-          <div class="expression-meter">
-            <strong>{{ stats.geneExecPercent }}%</strong>
-            <div class="expression-track">
-              <div class="expression-fill" :style="{ width: stats.geneExecPercent + '%' }"></div>
-            </div>
+        <div class="stat-card expression-card">
+          <div class="stat-heading"><span>EXPRESSION</span><strong>{{ stats.geneExecPercent }}%</strong></div>
+          <div class="expression-track">
+            <div class="expression-fill" :style="{ width: stats.geneExecPercent + '%' }"></div>
           </div>
         </div>
       </div>
@@ -457,47 +455,25 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 }
 
 .flower-stats-panel {
-  @apply pointer-events-auto grid min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-lg border border-glass-border bg-glass-bg px-3 py-2 shadow-glass backdrop-blur-glass;
-  grid-template-columns: 3.2rem 3.2rem minmax(6rem, 1fr);
-  min-height: 3.25rem;
-  max-height: 3.25rem;
+  @apply pointer-events-auto grid min-w-0 flex-1 items-stretch gap-1.5 rounded-xl border border-glass-border bg-black/55 p-1.5 shadow-glass backdrop-blur-glass;
+  grid-template-columns: minmax(3rem, .7fr) minmax(3rem, .7fr) minmax(6rem, 1.6fr);
+  min-height: 3.5rem;
 }
 
 .chem-settings-panel {
   @apply pointer-events-auto flex shrink-0 items-center gap-2;
 }
 
-.stat-block {
-  @apply flex min-w-0 flex-col overflow-hidden;
-}
-
-.stat-block span,
-.expression-block span {
-  @apply truncate text-[8px] text-gray-500 uppercase;
-}
-
-.stat-block strong {
-  @apply truncate text-base font-normal text-primary-500 leading-none;
-}
-
-.stat-block small {
-  @apply truncate text-[8px] font-normal leading-none text-amber-300;
-}
-
-.expression-block {
-  @apply flex min-w-[80px] flex-col items-start overflow-hidden;
-}
-
-.expression-block strong {
-  @apply text-[9px] text-purple-400 font-normal;
-}
-
-.expression-meter {
-  @apply flex items-center gap-2;
-}
+.stat-card { @apply flex min-w-0 flex-col justify-center rounded-lg border border-white/5 bg-white/5 px-2 py-1; }
+.stat-card > span,.stat-heading span { @apply truncate text-[7px] tracking-wide text-dark-500; }
+.stat-card > strong { @apply mt-0.5 truncate text-sm font-normal leading-none text-white; }
+.stat-card small { @apply mt-0.5 truncate text-[6px] leading-none text-amber-300; }
+.expression-card { @apply gap-1.5; }
+.stat-heading { @apply flex items-baseline justify-between gap-2; }
+.stat-heading strong { @apply text-[10px] font-normal text-purple-300; }
 
 .expression-track {
-  @apply h-1 w-12 shrink-0 overflow-hidden rounded-full bg-black/40;
+  @apply h-1.5 w-full overflow-hidden rounded-full bg-black/50;
 }
 
 .expression-fill {
@@ -532,9 +508,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   }
 
   .flower-stats-panel {
-    grid-template-columns: 2.6rem 2.6rem minmax(4.2rem, 1fr);
-    padding-left: 0.5rem;
-    padding-right: 0.5rem;
+    grid-template-columns: minmax(2.5rem, .7fr) minmax(2.5rem, .7fr) minmax(4.5rem, 1.5fr);
   }
 
   .chem-settings-panel { @apply gap-1.5; }
@@ -542,15 +516,11 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 @media (max-width: 420px) {
   .flower-stats-panel {
-    grid-template-columns: 2.2rem 2.2rem minmax(3rem, 1fr);
+    grid-template-columns: minmax(2.25rem, .7fr) minmax(2.25rem, .7fr) minmax(3.75rem, 1.4fr);
   }
 
   .top-panel-button {
     @apply h-10 w-10;
-  }
-
-  .expression-track {
-    @apply w-8;
   }
 
   .panel-popup {

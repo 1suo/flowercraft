@@ -130,6 +130,24 @@ export function createDevelopmentSession(now = Date.now()) {
       if (parent) parent.childCount += 1;
       return { node: clone(node), context: clone(contexts.get(effectiveContextId)) };
     }
+    if (action === 'setContext') {
+      const node = nodes.get(payload.nodeId);
+      if (!node) throw new Error('Development lineage node was not found.');
+      if (!contexts.has(payload.contextId)) throw new Error('Development chemical context was not found.');
+      const affected = [];
+      const frontier = [node.id];
+      while (frontier.length) {
+        const currentId = frontier.shift();
+        const current = nodes.get(currentId);
+        if (!current) continue;
+        if (current.id !== node.id && current.contextOverrideId) continue;
+        current.effectiveContextId = payload.contextId;
+        if (current.id === node.id) current.contextOverrideId = payload.contextId;
+        affected.push(clone(current));
+        for (const child of nodes.values()) if (child.primaryParentNodeId === current.id) frontier.push(child.id);
+      }
+      return { contextId: payload.contextId, nodes: affected };
+    }
     const node = nodes.get(payload.nodeId);
     if (!node) throw new Error('Development lineage node was not found.');
     if (action === 'loadNode') return { node: clone(node), context: clone(contexts.get(node.effectiveContextId)) };

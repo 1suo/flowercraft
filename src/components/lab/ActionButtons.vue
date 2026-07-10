@@ -34,6 +34,7 @@
         @click="$emit('mutate')"
       >
         <Sparkles :size="24" aria-hidden="true" />
+        <span class="action-count">{{ seedsRemaining }}</span>
       </button>
       <button
         class="action-button action-bottom-left-secondary action-keep"
@@ -62,6 +63,7 @@
         title="Grow 10 steps"
         aria-label="Grow 10 steps"
         :disabled="busy"
+        :style="growStyle"
         @click="$emit('grow', 10)"
       >
         <ChevronsUp :size="24" aria-hidden="true" />
@@ -80,6 +82,7 @@
         @click="$emit('mutate')"
       >
         <Sparkles :size="24" aria-hidden="true" />
+        <span class="action-count">{{ seedsRemaining }}</span>
       </button>
       <button
         class="action-button action-bottom-right-secondary action-regrow"
@@ -98,6 +101,7 @@
         title="Grow 10 steps"
         aria-label="Grow 10 steps"
         :disabled="busy"
+        :style="growStyle"
         @click="$emit('grow', 10)"
       >
         <ChevronsUp :size="24" aria-hidden="true" />
@@ -110,19 +114,26 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { Check, ChevronsUp, Coins, Eye, RefreshCw, Sparkles, X } from 'lucide-vue-next';
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   hasDraft?: boolean
   busy?: boolean
   growthEmpty?: boolean
+  growthProgress?: number
+  seedsRemaining?: number
   refillCost?: number
 }>(), {
   hasDraft: false,
   busy: false,
   growthEmpty: false,
+  growthProgress: 1,
+  seedsRemaining: 0,
   refillCost: 0,
 });
+
+const growStyle = computed(() => ({ '--growth-angle': `${Math.round(Math.max(0, Math.min(1, props.growthProgress)) * 360)}deg` }));
 
 defineEmits(['mutate', 'grow', 'refill', 'regrow', 'keep', 'discard', 'compare-start', 'compare-end']);
 </script>
@@ -181,16 +192,31 @@ defineEmits(['mutate', 'grow', 'refill', 'regrow', 'keep', 'discard', 'compare-s
 }
 
 .action-mutate {
-  @apply border-transparent bg-pink-500 text-white shadow-glow-pink hover:brightness-110;
+  @apply border-pink-300/20 bg-pink-500 text-white shadow-glow-pink hover:brightness-110;
 }
+.action-mutate :deep(svg) { transform: translateY(-3px); }
+.action-count { @apply absolute bottom-1.5 left-1/2 -translate-x-1/2 font-mono text-[6px] tracking-wider text-pink-100/80; }
+.action-count::after { content: ' SEEDS'; }
 
 .action-keep {
   @apply border-transparent bg-primary-500 text-dark-950 shadow-glow-green hover:brightness-110;
 }
 
 .action-grow-ten {
-  @apply border-yellow-300/70 bg-yellow-400 text-dark-950 hover:bg-yellow-300;
-  box-shadow: 0 0 26px rgba(250, 204, 21, 0.36);
+  @apply border-yellow-300/20 bg-yellow-400/15 text-yellow-100 hover:bg-yellow-400/25;
+  box-shadow: 0 0 20px rgba(250, 204, 21, 0.14);
+}
+.action-grow-ten::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(#f6c85f var(--growth-angle), rgba(255,255,255,.10) 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
 }
 
 .action-refill { @apply flex-col border-orange-500/30 bg-orange-500 text-dark-950 shadow-glow-purple; }

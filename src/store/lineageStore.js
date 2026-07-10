@@ -73,6 +73,18 @@ export const useLineageStore = defineStore('lineage', () => {
     return storeNode(result.node, flower, contextSource);
   };
 
+  const relinkContext = async (node, contextSource) => {
+    if (!node) throw new Error('Select a genotype before changing its context.');
+    const context = await persistContext(contextSource, `Generation ${node.generation} context`);
+    const result = await mainStore.lineageAction('setContext', { nodeId: node.id, contextId: context.contextId });
+    for (const updated of result.nodes || []) {
+      const local = nodes.value[updated.id];
+      if (local) nodes.value[updated.id] = { ...local, ...updated, contextSource: clone(contextSource) };
+    }
+    flowerStore.setEnvironmentContextSource(contextSource, 'lineage-override');
+    return nodes.value[node.id];
+  };
+
   const select = (nodeId) => {
     const node = nodes.value[nodeId];
     if (!node) return null;
@@ -130,6 +142,7 @@ export const useLineageStore = defineStore('lineage', () => {
     mintingProgress,
     createRoot,
     createChild,
+    relinkContext,
     addAcquiredNode,
     select,
     mintSelected,
