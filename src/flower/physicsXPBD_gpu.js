@@ -9,6 +9,15 @@ function finite(value, fallback = 0) {
   return Number.isFinite(value) ? value : fallback;
 }
 
+const floatBitsBuffer = new ArrayBuffer(4);
+const floatBitsF32 = new Float32Array(floatBitsBuffer);
+const floatBitsU32 = new Uint32Array(floatBitsBuffer);
+
+function floatToBits(value) {
+  floatBitsF32[0] = finite(value);
+  return floatBitsU32[0];
+}
+
 function triangleAreaTarget() {
   return (Math.sqrt(3) / 4) * PHYSICS_CONFIG.linkDistance * PHYSICS_CONFIG.linkDistance;
 }
@@ -234,13 +243,17 @@ export class PhysicsXPBDGPU {
         currentVolume: f32,
         volumeStrength: f32,
         liveCollisionStrength: f32,
+        solverTick: f32,
+        edgeMaturationTicks: f32,
+        growthAnchorStrength: f32,
+        growthAnchorTicks: f32,
       }
 
       @group(0) @binding(0) var<storage, read_write> positions: array<vec4f>;
       @group(0) @binding(1) var<storage, read_write> nextPositions: array<vec4f>;
       @group(0) @binding(2) var<storage, read_write> velocities: array<vec4f>;
       @group(0) @binding(3) var<storage, read> fixedPositions: array<vec4f>;
-      @group(0) @binding(4) var<storage, read> neighborItems: array<u32>;
+      @group(0) @binding(4) var<storage, read> neighborItems: array<vec2u>;
       @group(0) @binding(5) var<storage, read> topologyMeta: array<vec4u>;
       @group(0) @binding(6) var<storage, read> triangleItems: array<vec4u>;
       @group(0) @binding(7) var<storage, read> hingeItems: array<vec4f>;
@@ -376,7 +389,13 @@ export class PhysicsXPBDGPU {
         if (speed > params.maxVelocity) {
           velocity *= params.maxVelocity / speed;
         }
-        let next = positions[i].xyz + velocity * params.dtScale;
+        var next = positions[i].xyz + velocity * params.dtScale;
+        let growthMeta = topologyMeta[i * 3u + 2u];
+        if (growthMeta.z > 0u && params.solverTick < params.growthAnchorTicks) {
+          let fade = 1.0 - clamp(params.solverTick / max(1.0, params.growthAnchorTicks), 0.0, 1.0);
+          next = mix(next, fixedPositions[i].xyz, params.growthAnchorStrength * fade);
+          velocity *= 1.0 - params.growthAnchorStrength * fade;
+        }
         positions[i] = vec4f(next, 0.0);
         nextPositions[i] = positions[i];
         velocities[i] = vec4f(velocity, mass);
@@ -396,13 +415,19 @@ export class PhysicsXPBDGPU {
         var correction = vec3f(0.0);
         let p = positions[i].xyz;
         for (var k = 0u; k < count; k++) {
-          let j = neighborItems[start + k];
+          let edge = neighborItems[start + k];
+          let j = edge.x;
+          let startLength = bitcast<f32>(edge.y);
+          let maturity = clamp(params.solverTick / max(1.0, params.edgeMaturationTicks), 0.0, 1.0);
+          let matureLength = mix(startLength, params.linkDistance, maturity * maturity * (3.0 - 2.0 * maturity));
           let delta = p - positions[j].xyz;
           let n = safeNormalize(delta, f32(i + j));
           let dist = max(length(delta), 0.0001);
+          let tolerance = params.linkDistance * 0.08;
+          let targetLength = clamp(dist, max(0.001, matureLength - tolerance), matureLength + tolerance);
           let mass = max(1.0, velocities[i].w);
           let mobility = 1.0 / (1.0 + max(0.0, mass - 1.0) * 0.04);
-          correction += -n * (dist - params.linkDistance) * params.edgeStrength * mobility / max(1.0, f32(count));
+          correction += -n * (dist - targetLength) * params.edgeStrength * mobility / max(1.0, f32(count));
         }
         nextPositions[i] = vec4f(p + correction, 0.0);
       }
@@ -442,7 +467,10 @@ export class PhysicsXPBDGPU {
           let denom = max(dot(grad, grad), 0.0001);
           let mass = max(1.0, velocities[i].w);
           let mobility = 1.0 / (1.0 + max(0.0, mass - 1.0) * 0.04);
-          correction += -grad * ((area - params.areaTarget) / denom) * params.areaStrength * mobility / max(1.0, f32(count));
+          let startArea = bitcast<f32>(tri.w);
+          let maturity = clamp(params.solverTick / max(1.0, params.edgeMaturationTicks), 0.0, 1.0);
+          let areaTarget = mix(startArea, params.areaTarget, maturity * maturity * (3.0 - 2.0 * maturity));
+          correction += -grad * ((area - areaTarget) / denom) * params.areaStrength * mobility / max(1.0, f32(count));
         }
         nextPositions[i] = vec4f(p + correction, 0.0);
       }
@@ -470,7 +498,9 @@ export class PhysicsXPBDGPU {
           let dist = max(length(delta), 0.0001);
           let mass = max(1.0, velocities[i].w);
           let mobility = 1.0 / (1.0 + max(0.0, mass - 1.0) * 0.04);
-          correction += -n * (dist - hinge.z) * params.hingeStrength * mobility / max(1.0, f32(count));
+          let maturity = clamp(params.solverTick / max(1.0, params.edgeMaturationTicks), 0.0, 1.0);
+          let hingeTarget = mix(hinge.w, hinge.z, maturity * maturity * (3.0 - 2.0 * maturity));
+          correction += -n * (dist - hingeTarget) * params.hingeStrength * mobility / max(1.0, f32(count));
         }
         nextPositions[i] = vec4f(p + correction, 0.0);
       }
@@ -549,7 +579,7 @@ export class PhysicsXPBDGPU {
           let edgeStart = topologyMeta[i * 3u];
           let edgeCount = edgeStart.y;
           for (var edgeK = 0u; edgeK < edgeCount; edgeK++) {
-            let j = neighborItems[edgeStart.x + edgeK];
+            let j = neighborItems[edgeStart.x + edgeK].x;
             if (ia == j || ib == j || ic == j) { continue; }
             let other = positions[j].xyz;
             if (segmentTriangleIntersection(p, other, a, b, c)) {
@@ -653,6 +683,7 @@ export class PhysicsXPBDGPU {
   }
 
   init(nodes = [], links = [], indices = []) {
+    const hadBuffers = Boolean(this.bindGroup);
     const nextNodes = nodes.map((node, index) => ({ ...node, index }));
     const nextNodeCount = nextNodes.length;
     const nextLinks = this.normalizeLinks(links, nextNodeCount);
@@ -665,7 +696,6 @@ export class PhysicsXPBDGPU {
     this.triangles = nextTriangles;
     this.hinges = this.buildHinges();
     this.graphDistances = this.buildGraphDistances(2);
-    this.restVolume = this.computeTargetVolume();
     this.currentVolume = this.computeSignedVolume();
 
     if (this.bindGroup && this.topologySignature === nextSignature) {
@@ -677,6 +707,7 @@ export class PhysicsXPBDGPU {
 
     this.destroyBuffers();
     this.topologySignature = nextSignature;
+    this.restVolume = this.computeTargetVolume();
 
     const { positions, velocities, fixedPositions } = this.buildDynamicArrays();
     const adjacency = this.buildAdjacency(this.links);
@@ -707,7 +738,7 @@ export class PhysicsXPBDGPU {
       usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
     });
     this.createBindGroup();
-    this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
+    if (!hadBuffers) this.alpha = Math.max(this.alpha || 0, this.options.initialAlpha);
     this.tickCount = 0;
     this.readbackCount = 0;
   }
@@ -768,7 +799,11 @@ export class PhysicsXPBDGPU {
       const key = edgeKey(source, target);
       if (seen.has(key)) continue;
       seen.add(key);
-      result.push({ source, target });
+      result.push({
+        source,
+        target,
+        growthRestLength: Math.max(0.001, finite(link.growthRestLength, PHYSICS_CONFIG.linkDistance)),
+      });
     }
     return result;
   }
@@ -800,7 +835,15 @@ export class PhysicsXPBDGPU {
       const rest = linkKeys.has(edgeKey(opposites[0], opposites[1]))
         ? PHYSICS_CONFIG.linkDistance
         : Math.sqrt(3) * PHYSICS_CONFIG.linkDistance;
-      result.push([opposites[0], opposites[1], rest, 0]);
+      const a = this.nodes[opposites[0]];
+      const b = this.nodes[opposites[1]];
+      const current = Math.hypot(
+        finite(a?.x) - finite(b?.x),
+        finite(a?.y) - finite(b?.y),
+        finite(a?.z) - finite(b?.z),
+      );
+      const start = a?.growthPatch || b?.growthPatch ? Math.max(0.001, current) : rest;
+      result.push([opposites[0], opposites[1], rest, start]);
     }
     return result;
   }
@@ -810,25 +853,30 @@ export class PhysicsXPBDGPU {
   }
 
   computeTargetVolume() {
-    const signed = this.computeSignedVolume();
-    const area = this.triangles.reduce((sum, tri) => {
-      const a = this.nodes[tri[0]];
-      const b = this.nodes[tri[1]];
-      const c = this.nodes[tri[2]];
-      return a && b && c ? sum + triangleArea(a, b, c) : sum;
-    }, 0);
-    const minimum = area > 1e-6 ? Math.pow(area, 1.5) / (6 * Math.sqrt(Math.PI)) : 0;
-    const sign = signed < 0 ? -1 : 1;
-    return sign * Math.max(Math.abs(signed), minimum);
+    return this.computeSignedVolume();
   }
 
   buildAdjacency(links) {
     const buckets = Array.from({ length: this.nodeCount }, () => []);
     for (const link of links) {
-      buckets[link.source].push(link.target);
-      buckets[link.target].push(link.source);
+      buckets[link.source].push([link.target, floatToBits(link.growthRestLength)]);
+      buckets[link.target].push([link.source, floatToBits(link.growthRestLength)]);
     }
-    return this.flattenU32Buckets(buckets);
+    const offsets = new Uint32Array(Math.max(1, this.nodeCount));
+    const counts = new Uint32Array(Math.max(1, this.nodeCount));
+    const total = buckets.reduce((sum, bucket) => sum + bucket.length, 0);
+    const items = new Uint32Array(Math.max(1, total) * 2);
+    let cursor = 0;
+    for (let i = 0; i < this.nodeCount; i++) {
+      offsets[i] = cursor;
+      counts[i] = buckets[i].length;
+      for (const [neighbor, restBits] of buckets[i]) {
+        items[cursor * 2] = neighbor;
+        items[cursor * 2 + 1] = restBits;
+        cursor++;
+      }
+    }
+    return { offsets, counts, items };
   }
 
   buildGraphDistances(maxDepth = 2) {
@@ -861,7 +909,14 @@ export class PhysicsXPBDGPU {
   buildTriangleIncidence(triangles) {
     const buckets = Array.from({ length: this.nodeCount }, () => []);
     triangles.forEach((tri) => {
-      for (const index of tri) buckets[index]?.push(tri);
+      const a = this.nodes[tri[0]];
+      const b = this.nodes[tri[1]];
+      const c = this.nodes[tri[2]];
+      const startArea = a?.growthPatch || b?.growthPatch || c?.growthPatch
+        ? triangleArea(a, b, c)
+        : triangleAreaTarget();
+      const item = [tri[0], tri[1], tri[2], floatToBits(Math.max(0.001, startArea))];
+      for (const index of tri) buckets[index]?.push(item);
     });
     const flat = this.flattenVec4UBuckets(buckets);
     if (flat.items.length === 0) flat.items = new Uint32Array(4);
@@ -1091,6 +1146,7 @@ export class PhysicsXPBDGPU {
       rows[i * 12 + 7] = triangleCollision.counts[i] || 0;
       rows[i * 12 + 8] = edgeEdgeOffsetBase + (edgeEdgeCollision.offsets[i] || 0);
       rows[i * 12 + 9] = edgeEdgeCollision.counts[i] || 0;
+      rows[i * 12 + 10] = this.nodes[i]?.growthAnchor ? 1 : 0;
     }
     return rows;
   }
@@ -1188,12 +1244,13 @@ export class PhysicsXPBDGPU {
     });
   }
 
-  setAlpha(alpha) {
-    this.alpha = Math.max(this.alpha, Number(alpha) || 0);
+  setAlpha(alpha, mode = 'raise') {
+    const next = Math.max(0, Number(alpha) || 0);
+    this.alpha = mode === 'replace' ? next : Math.max(this.alpha, next);
   }
 
   restart(alpha = this.options.resetAlpha) {
-    this.setAlpha(alpha);
+    this.setAlpha(alpha, 'replace');
   }
 
   writeParams() {
@@ -1232,6 +1289,10 @@ export class PhysicsXPBDGPU {
       ? Math.max(0, Math.min(1, finite(this.options.gpuVolumeStrength, 0)))
       : 0;
     f32[27] = Math.max(0, Math.min(1, finite(this.options.gpuLiveCollisionStrength, this.options.gpuCollisionStrength ?? 0)));
+    f32[28] = this.tickCount;
+    f32[29] = Math.max(1, finite(this.options.growthEdgeMaturationTicks, 60));
+    f32[30] = Math.max(0, Math.min(1, finite(this.options.growthPatchAnchorStrength, 0)));
+    f32[31] = Math.max(1, finite(this.options.growthPatchSettleTicks, 1));
     this.device.queue.writeBuffer(this.paramsBuffer, 0, buffer);
   }
 
@@ -1260,6 +1321,7 @@ export class PhysicsXPBDGPU {
       this.tickCount++;
       this.alpha *= 1 - Math.max(0, Math.min(1, this.options.alphaDecay));
       const activeRelaxation = this.alpha > settleAlpha;
+      const collisionDue = activeRelaxation && this.tickCount % collisionInterval === 0;
       this.writeParams();
       const encoder = this.device.createCommandEncoder();
       const pass = encoder.beginComputePass();
@@ -1270,18 +1332,18 @@ export class PhysicsXPBDGPU {
         this.dispatchConstraint(pass, this.solveEdgesPipeline, workgroups);
         this.dispatchConstraint(pass, this.solveAreasPipeline, workgroups);
         this.dispatchConstraint(pass, this.solveHingesPipeline, workgroups);
-        if (activeRelaxation) {
+        if (activeRelaxation && step === 0 && i === 0) {
           this.dispatchConstraint(pass, this.solveVolumePipeline, workgroups);
-        }
-        if (activeRelaxation && repairEnabled && this.tickCount % collisionInterval === 0 && i === 0) {
-          this.dispatchConstraint(pass, this.solveNearbyTrianglesPipeline, workgroups);
-        }
-        if (activeRelaxation && this.options.gpuEdgeEdgeCollisionEnabled === true && this.tickCount % collisionInterval === 0 && i === 0) {
-          this.dispatchConstraint(pass, this.solveEdgeEdgesPipeline, workgroups);
         }
         for (let edgePass = 0; edgePass < finalEdgeIterations; edgePass++) {
           this.dispatchConstraint(pass, this.solveEdgesPipeline, workgroups);
         }
+      }
+      if (collisionDue && repairEnabled) {
+        this.dispatchConstraint(pass, this.solveNearbyTrianglesPipeline, workgroups);
+      }
+      if (collisionDue && this.options.gpuEdgeEdgeCollisionEnabled === true) {
+        this.dispatchConstraint(pass, this.solveEdgeEdgesPipeline, workgroups);
       }
       pass.end();
       this.device.queue.submit([encoder.finish()]);
@@ -1337,6 +1399,16 @@ export class PhysicsXPBDGPU {
       this.device.queue.writeBuffer(this.positionBuffer, 0, pos);
       this.device.queue.writeBuffer(this.nextPositionBuffer, 0, pos);
       this.device.queue.writeBuffer(this.velocityBuffer, 0, vel);
+    }
+    const collisionRefreshInterval = Math.max(1, Math.round(this.options.gpuCollisionRefreshInterval ?? 4));
+    const liveCollisionMaxNodes = Math.max(0, Math.round(this.options.gpuLiveCollisionMaxNodes ?? 0));
+    if (
+      this.alpha > Math.max(0, finite(this.options.settledAlpha, 0))
+      && this.options.gpuNearbyTriangleRepairEnabled === true
+      && this.nodeCount <= liveCollisionMaxNodes
+      && this.readbackCount % collisionRefreshInterval === 0
+    ) {
+      this.refreshCollisionTopology();
     }
     const positions = [];
     const velocities = [];
@@ -1739,7 +1811,8 @@ export class PhysicsXPBDGPU {
 
   projectReadbackEdges(pos, vel) {
     const passes = Math.max(0, Math.round(this.options.gpuReadbackRepairEdgePasses ?? 1));
-    const target = PHYSICS_CONFIG.linkDistance;
+    const minLength = Math.max(0.001, finite(this.options.gpuCollisionEdgeMinLength, PHYSICS_CONFIG.linkDistance));
+    const maxLength = Math.max(minLength, finite(this.options.gpuCollisionEdgeMaxLength, PHYSICS_CONFIG.linkDistance));
     let totalDisplacement = 0;
     for (let pass = 0; pass < passes; pass++) {
       for (const link of this.links) {
@@ -1756,6 +1829,7 @@ export class PhysicsXPBDGPU {
         const dz = bz - az;
         const dist = Math.hypot(dx, dy, dz);
         if (dist <= 1e-6) continue;
+        const target = dist < minLength ? minLength : (dist > maxLength ? maxLength : dist);
         const error = dist - target;
         if (Math.abs(error) <= 1e-4) continue;
         const fixedA = pos[a * 4 + 3] > 0.5;

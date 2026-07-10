@@ -164,7 +164,7 @@ async function initSolver(data = {}) {
     const xpbd = await ensureSolver();
     const prepared = prepareSolverData(data);
     xpbd.init(prepared.nodes || [], prepared.links || [], prepared.indices || []);
-    if (data.alpha !== undefined) xpbd.setAlpha(data.alpha);
+    if (data.alpha !== undefined) xpbd.setAlpha(data.alpha, 'replace');
     stopped = !(prepared.nodes?.length > 0);
     self.postMessage({ type: 'ready', tickCount: xpbd.tickCount, alpha: xpbd.alpha });
     postPreparedState(prepared.nodes, xpbd.tickCount, xpbd.alpha, currentTopologyVersion);
@@ -204,7 +204,7 @@ async function applyUpdate(data = {}) {
     generation++;
     const prepared = prepareSolverData(data);
     xpbd.init(prepared.nodes || [], prepared.links || [], prepared.indices || []);
-    xpbd.setAlpha(data.alpha ?? PHYSICS_CONFIG.xpbd.growthAlpha);
+    xpbd.setAlpha(data.alpha ?? PHYSICS_CONFIG.xpbd.growthAlpha, 'replace');
     stopped = !(prepared.nodes?.length > 0);
     postPreparedState(prepared.nodes, xpbd.tickCount, xpbd.alpha, currentTopologyVersion);
     if (!stopped && !pendingUpdate && !pendingRestart && !pendingDispose) runLoop(generation);

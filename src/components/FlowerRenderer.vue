@@ -35,6 +35,7 @@ import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
 import { PhysicsXPBD } from "../flower/physicsXPBD.js";
 import { PhysicsXPBDGPU } from "../flower/physicsXPBD_gpu.js";
 import { PHYSICS_CONFIG } from "../flower/physicsConfig.js";
+import { mergeFlatStateIntoGraph, prepareTopologyHandoff } from "../flower/topologyHandoff.js";
 import { orientTriangleIndices } from "../flower/triangleOrientation.js";
 import { config } from "../config.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
@@ -80,6 +81,10 @@ let xpbdGpuPendingAlpha = PHYSICS_CONFIG.xpbd.growthAlpha;
 let xpbdGpuTopologyVersion = 0;
 let xpbdGpuRenderedTopologyVersion = 0;
 let xpbdGpuTopologySignature = '';
+let xpbdGpuPendingGraph = null;
+let xpbdGpuUpdateTimer = null;
+const xpbdGpuGraphsByVersion = new Map();
+let xpbdGpuMainPreparedGraph = null;
 let gpuDevice = null;
 let xpbdGpuDevice = null;
 
@@ -1016,10 +1021,10 @@ function buildGraphTopologySignature(graph) {
   ].join('|');
 }
 
-function buildXPBDGPUPayload(alpha = undefined) {
-  if (!graphData.value) return { nodes: [], links: [], indices: [], alpha };
+function buildXPBDGPUPayload(alpha = undefined, sourceGraph = graphData.value) {
+  if (!sourceGraph) return { nodes: [], links: [], indices: [], alpha };
   const payload = {
-    nodes: buildPhysicsNodes(graphData.value.nodes).map((node) => ({
+    nodes: buildPhysicsNodes(sourceGraph.nodes).map((node) => ({
       id: Number(node.id),
       x: Number(node.x) || 0,
       y: Number(node.y) || 0,
@@ -1035,7 +1040,7 @@ function buildXPBDGPUPayload(alpha = undefined) {
       stiffness: Number(node.stiffness) || 0,
       index: Number(node.index) || 0,
     })),
-    links: buildGpuLinks(graphData.value.nodes, graphData.value.links).map((link) => ({
+    links: buildGpuLinks(sourceGraph.nodes, sourceGraph.links).map((link) => ({
       source: Number(link.source),
       target: Number(link.target),
     })),
@@ -1043,11 +1048,23 @@ function buildXPBDGPUPayload(alpha = undefined) {
     alpha,
     topologyVersion: xpbdGpuTopologyVersion,
   };
-  payload.indices = [...(graphData.value.indices || [])];
+  payload.indices = [...(sourceGraph.indices || [])];
   gpuDebugInfo.value.nodes = payload.nodes.length;
   gpuDebugInfo.value.links = payload.links.length;
   gpuDebugInfo.value.faces = Math.floor(payload.indices.length / 3);
   return payload;
+}
+
+function prepareXPBDGPUMainPayload(alpha = undefined) {
+  const payload = buildXPBDGPUPayload(alpha);
+  const prepared = prepareTopologyHandoff(payload, xpbdGpuMainPreparedGraph);
+  xpbdGpuMainPreparedGraph = prepared.graph;
+  return {
+    ...payload,
+    nodes: prepared.nodes,
+    links: prepared.links,
+    indices: prepared.indices,
+  };
 }
 
 function buildWorkerLinks(links) {
@@ -1102,7 +1119,7 @@ async function initXPBDGPUMain() {
       finalEdgeIterations: PHYSICS_CONFIG.xpbd.gpuMainFinalEdgeIterations ?? PHYSICS_CONFIG.xpbd.finalEdgeIterations,
       readObjects: false,
     });
-    const payload = buildXPBDGPUPayload(PHYSICS_CONFIG.xpbd.initialAlpha);
+    const payload = prepareXPBDGPUMainPayload(PHYSICS_CONFIG.xpbd.initialAlpha);
     physicsXPBDGPU.init(payload.nodes, payload.links, payload.indices);
     physicsBackend.value = 'GPU XPBD Main';
     gpuDebugInfo.value.tickCount = physicsXPBDGPU.tickCount;
@@ -1152,7 +1169,7 @@ async function initXPBDGPU() {
           physicsBackend.value = 'GPU XPBD Worker';
           gpuDebugInfo.value.tickCount = tickCount || 0;
           gpuDebugInfo.value.alpha = alpha ?? PHYSICS_CONFIG.xpbd.initialAlpha;
-          if (xpbdGpuTopologyDirty && graphData.value?.nodes?.length) {
+          if (xpbdGpuTopologyDirty && (xpbdGpuPendingGraph?.nodes?.length || graphData.value?.nodes?.length)) {
             queueMicrotask(() => syncXPBDGPUFromGraph(xpbdGpuPendingAlpha));
           }
           finish(true);
@@ -1193,10 +1210,13 @@ async function initXPBDGPU() {
         xpbdGpuWorker = null;
         finish(false);
       };
+      const initialGraph = xpbdGpuPendingGraph || graphData.value;
+      if (initialGraph) xpbdGpuGraphsByVersion.set(xpbdGpuTopologyVersion, initialGraph);
       xpbdGpuWorker.postMessage({
         type: 'init',
-        data: buildXPBDGPUPayload(),
+        data: buildXPBDGPUPayload(undefined, initialGraph),
       });
+      if (initialGraph) xpbdGpuTopologyDirty = false;
     } catch (error) {
       console.error("GPU XPBD worker init error:", error);
       gpuError.value = error.message || error.toString() || 'Unknown GPU XPBD worker init error';
@@ -1210,14 +1230,20 @@ async function initXPBDGPU() {
 }
 
 function applyXPBDState(state, debug = {}) {
-  if (!graphData.value?.nodes?.length) return;
-  if (
-    debug.backend === 'GPU XPBD Worker' &&
-    Number.isInteger(debug.topologyVersion) &&
-    debug.topologyVersion !== xpbdGpuTopologyVersion
-  ) {
-    return;
+  if (debug.backend === 'GPU XPBD Worker' && Number.isInteger(debug.topologyVersion)) {
+    if (debug.handoff === true) {
+      const handoffGraph = xpbdGpuGraphsByVersion.get(debug.topologyVersion);
+      if (!handoffGraph) return;
+      graphData.value = handoffGraph;
+      xpbdGpuGraphsByVersion.delete(debug.topologyVersion);
+      if (debug.topologyVersion === xpbdGpuTopologyVersion) {
+        xpbdGpuPendingGraph = null;
+      }
+    } else if (debug.topologyVersion !== xpbdGpuRenderedTopologyVersion) {
+      return;
+    }
   }
+  if (!graphData.value?.nodes?.length) return;
   let posSum = 0;
   let appliedDelta = 0;
   const positionsFlat = state.positionsFlat instanceof Float32Array ? state.positionsFlat : null;
@@ -1279,15 +1305,24 @@ function applyXPBDState(state, debug = {}) {
   gpuDebugInfo.value.appliedDelta = appliedDelta.toFixed(2);
   gpuDebugInfo.value.octreeNodes = 0;
   if (debug.backend) physicsBackend.value = debug.backend;
+  if (debug.backend === 'GPU XPBD Main' && positionsFlat && xpbdGpuMainPreparedGraph) {
+    xpbdGpuMainPreparedGraph = mergeFlatStateIntoGraph(xpbdGpuMainPreparedGraph, positionsFlat, velocitiesFlat);
+  }
   ticked();
 }
 
 function applyXPBDGPUMainSync(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
   if (!physicsXPBDGPU || !graphData.value) return;
-  const payload = buildXPBDGPUPayload(alpha);
+  const payload = prepareXPBDGPUMainPayload(alpha);
   xpbdLoopGeneration++;
+  if (xpbdGpuUpdateTimer !== null) {
+    clearTimeout(xpbdGpuUpdateTimer);
+    xpbdGpuUpdateTimer = null;
+  }
+  xpbdGpuGraphsByVersion.clear();
+  xpbdGpuPendingGraph = null;
   physicsXPBDGPU.init(payload.nodes, payload.links, payload.indices);
-  physicsXPBDGPU.setAlpha(alpha);
+  physicsXPBDGPU.setAlpha(alpha, 'replace');
   stopped.value = false;
   runXPBDGPUMainLoop();
 }
@@ -1307,11 +1342,20 @@ function syncXPBDGPUMainFromGraph(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
 }
 
 function postXPBDGPUUpdate(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
-  if (!xpbdGpuWorker || !graphData.value) return false;
+  const sourceGraph = xpbdGpuPendingGraph || graphData.value;
+  if (!xpbdGpuWorker || !sourceGraph) return false;
+  if (xpbdGpuUpdateTimer !== null) {
+    clearTimeout(xpbdGpuUpdateTimer);
+    xpbdGpuUpdateTimer = null;
+  }
   stopped.value = false;
+  xpbdGpuGraphsByVersion.set(xpbdGpuTopologyVersion, sourceGraph);
+  while (xpbdGpuGraphsByVersion.size > 3) {
+    xpbdGpuGraphsByVersion.delete(xpbdGpuGraphsByVersion.keys().next().value);
+  }
   xpbdGpuWorker.postMessage({
     type: 'update',
-    data: buildXPBDGPUPayload(alpha),
+    data: buildXPBDGPUPayload(alpha, sourceGraph),
   });
   xpbdGpuTopologyDirty = false;
   xpbdGpuPendingAlpha = alpha;
@@ -1319,9 +1363,15 @@ function postXPBDGPUUpdate(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
 }
 
 function syncXPBDGPUFromGraph(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
-  if (!xpbdGpuWorker || !graphData.value) return false;
-  xpbdLoopGeneration++;
-  return postXPBDGPUUpdate(alpha);
+  if (!xpbdGpuWorker || !(xpbdGpuPendingGraph || graphData.value)) return false;
+  xpbdGpuPendingAlpha = alpha;
+  if (xpbdGpuUpdateTimer !== null) clearTimeout(xpbdGpuUpdateTimer);
+  xpbdGpuUpdateTimer = window.setTimeout(() => {
+    xpbdGpuUpdateTimer = null;
+    xpbdLoopGeneration++;
+    postXPBDGPUUpdate(xpbdGpuPendingAlpha);
+  }, Math.max(0, PHYSICS_CONFIG.xpbd.gpuTopologyCoalesceMs ?? 0));
+  return true;
 }
 
 function syncXPBDFromGraph(alpha = PHYSICS_CONFIG.xpbd.growthAlpha) {
@@ -1400,6 +1450,7 @@ function updateGraphFromWorker(newGraphData) {
   const nextTopologySignature = buildGraphTopologySignature(newGraphData);
   const topologyChanged = nextTopologySignature !== xpbdGpuTopologySignature;
   applyGraphContinuity(newGraphData);
+  const bufferForWorkerHandoff = USE_XPBD_GPU && !physicsXPBDGPU;
 
   if (USE_XPBD_GPU && topologyChanged) {
     xpbdGpuTopologyVersion++;
@@ -1408,9 +1459,14 @@ function updateGraphFromWorker(newGraphData) {
     xpbdGpuPendingAlpha = PHYSICS_CONFIG.xpbd.growthAlpha;
   }
 
-  graphData.value = newGraphData;
-  if (!USE_XPBD_GPU || !topologyChanged) {
-    updateMesh();
+  if (bufferForWorkerHandoff && (topologyChanged || xpbdGpuPendingGraph)) {
+    xpbdGpuPendingGraph = newGraphData;
+  } else {
+    graphData.value = newGraphData;
+  }
+  if ((!USE_XPBD_GPU || !topologyChanged) && !xpbdGpuPendingGraph) {
+    if (topologyChanged) updateMesh();
+    else updateMeshAppearance();
   }
   
   // Ensure physics worker is started if we are in Worker mode and it's the first data arrival
@@ -1435,8 +1491,13 @@ function updateGraphFromWorker(newGraphData) {
   } else if (USE_XPBD_GPU && topologyChanged && !physicsXPBDGPU && !xpbdGpuWorkerReady && !xpbdGpuWorkerInitializing) {
     initXPBDGPU().then((workerOk) => {
       if (workerOk) {
-        syncXPBDGPUFromGraph(xpbdGpuPendingAlpha);
+        if (xpbdGpuTopologyDirty) syncXPBDGPUFromGraph(xpbdGpuPendingAlpha);
       } else {
+        if (xpbdGpuPendingGraph) {
+          graphData.value = xpbdGpuPendingGraph;
+          xpbdGpuPendingGraph = null;
+          updateMesh();
+        }
         initXPBDGPUMain().then((mainOk) => {
           if (mainOk) {
             xpbdGpuTopologyDirty = false;
@@ -1788,6 +1849,12 @@ onUnmounted(() => {
   stopped.value = true;
   gpuLoopGeneration++;
   xpbdLoopGeneration++;
+  if (xpbdGpuUpdateTimer !== null) {
+    clearTimeout(xpbdGpuUpdateTimer);
+    xpbdGpuUpdateTimer = null;
+  }
+  xpbdGpuGraphsByVersion.clear();
+  xpbdGpuPendingGraph = null;
   if (props.publishStatus) {
     uiStore.updateSimulationStatus({
       backend: 'Idle',
@@ -2492,6 +2559,27 @@ function updateParticleAnimation() {
   if (!graphData.value?.nodes?.length || !flower.value.particles?.length) return false;
   updateReproductiveGeometry(graphData.value.nodes);
   return true;
+}
+
+function updateMeshAppearance() {
+  if (!mesh || !graph || !graphData.value || !mesh.geometry.attributes.color || !mesh.geometry.attributes.alpha) return;
+  const { nodes, links } = graphData.value;
+  const topology = updateMeshTopologyStats(nodes, links);
+  const { meshColors, edgeColors, alphas, edgeAlphas, nodeIndexMap } = collectNodeRenderData(nodes);
+  const colorAttribute = mesh.geometry.attributes.color;
+  const alphaAttribute = mesh.geometry.attributes.alpha;
+  if (colorAttribute.array.length !== meshColors.length || alphaAttribute.array.length !== alphas.length) {
+    updateMesh();
+    return;
+  }
+  colorAttribute.array.set(meshColors);
+  alphaAttribute.array.set(alphas);
+  colorAttribute.needsUpdate = true;
+  alphaAttribute.needsUpdate = true;
+  updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
+  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphas, mesh.geometry.attributes.normal?.array);
+  updateReproductiveGeometry(nodes);
+  markRenderDirty();
 }
 
 function updateMesh() {

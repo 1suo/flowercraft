@@ -181,6 +181,79 @@ function normalizeSolverLinks(nodes, links = []) {
   return { solverLinks, graphLinks };
 }
 
+function graphEdgeKey(a, b) {
+  return Number(a) < Number(b) ? `${a}-${b}` : `${b}-${a}`;
+}
+
+function graphFaceKeys(graph) {
+  const indexToId = buildIndexToNodeId(graph?.nodes || []);
+  const faces = new Map();
+  for (let i = 0; i + 2 < (graph?.indices || []).length; i += 3) {
+    const ids = [
+      indexToId.get(graph.indices[i]),
+      indexToId.get(graph.indices[i + 1]),
+      indexToId.get(graph.indices[i + 2]),
+    ];
+    if (ids.some((id) => id === undefined)) continue;
+    faces.set([...ids].sort((a, b) => Number(a) - Number(b)).join('-'), ids);
+  }
+  return faces;
+}
+
+function markGrowthPatch(graph, previousGraph, neighborDepth = 2) {
+  const previousNodeIds = new Set(previousGraph?.nodes?.map((node) => node.id) || []);
+  const touched = new Set(graph.nodes.filter((node) => !previousNodeIds.has(node.id)).map((node) => node.id));
+  if (!previousGraph?.nodes?.length) {
+    graph.nodes.forEach((node) => {
+      node.growthPatch = true;
+      node.growthAnchor = false;
+    });
+    return;
+  }
+
+  const previousEdges = new Map((previousGraph.links || []).map((link) => [
+    graphEdgeKey(link.source, link.target),
+    [link.source, link.target],
+  ]));
+  const nextEdges = new Map((graph.links || []).map((link) => [
+    graphEdgeKey(link.source, link.target),
+    [link.source, link.target],
+  ]));
+  for (const [key, endpoints] of [...previousEdges, ...nextEdges]) {
+    if (previousEdges.has(key) && nextEdges.has(key)) continue;
+    endpoints.forEach((id) => touched.add(id));
+  }
+
+  const previousFaces = graphFaceKeys(previousGraph);
+  const nextFaces = graphFaceKeys(graph);
+  for (const [key, ids] of [...previousFaces, ...nextFaces]) {
+    if (previousFaces.has(key) && nextFaces.has(key)) continue;
+    ids.forEach((id) => touched.add(id));
+  }
+
+  const adjacency = new Map(graph.nodes.map((node) => [node.id, new Set()]));
+  for (const link of graph.links || []) {
+    adjacency.get(link.source)?.add(link.target);
+    adjacency.get(link.target)?.add(link.source);
+  }
+  let frontier = new Set(touched);
+  for (let depth = 0; depth < Math.max(0, neighborDepth); depth++) {
+    const next = new Set();
+    for (const id of frontier) {
+      for (const neighbor of adjacency.get(id) || []) {
+        if (!touched.has(neighbor)) next.add(neighbor);
+        touched.add(neighbor);
+      }
+    }
+    frontier = next;
+  }
+
+  graph.nodes.forEach((node) => {
+    node.growthPatch = touched.has(node.id);
+    node.growthAnchor = previousNodeIds.has(node.id) && (!node.growthPatch || node.rootFrame);
+  });
+}
+
 function seedMissingGraphPositions(graph) {
   const adjacency = new Map(graph.nodes.map((node) => [node.id, new Set()]));
   for (const link of graph.links || []) {
@@ -335,6 +408,9 @@ export function prepareTopologyHandoff(payload = {}, previousGraph = null) {
     indices: [...(payload.indices || [])],
   };
   const preservedNodeIds = new Set(previousGraph?.nodes?.map((node) => node.id) || []);
+  const previousLinkKeys = new Set((previousGraph?.links || []).map((link) => graphEdgeKey(link.source, link.target)));
+
+  markGrowthPatch(graph, previousGraph, PHYSICS_CONFIG.xpbd.growthPatchPreRelaxNeighborDepth ?? 2);
 
   if (previousGraph?.nodes?.length) applyGraphContinuity(graph, previousGraph);
   else seedMissingGraphPositions(graph);
@@ -342,15 +418,33 @@ export function prepareTopologyHandoff(payload = {}, previousGraph = null) {
   graph.indices = orientTriangleIndices(graph.nodes, graph.indices || []);
   constrainEdgeLengths(graph.nodes, graph.links, {
     iterations: PHYSICS_CONFIG.topologyHandoffEdgeConstraintIterations,
+    minLength: PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMinLength,
+    maxLength: PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMaxLength,
     lockedNodeIds: preservedNodeIds,
     measureStats: false,
   });
   graph.indices = orientTriangleIndices(graph.nodes, graph.indices || []);
   constrainEdgeLengths(graph.nodes, graph.links, {
     iterations: 1,
+    minLength: PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMinLength,
+    maxLength: PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMaxLength,
     lockedNodeIds: preservedNodeIds,
     measureStats: false,
   });
+
+  for (const link of solverLinks) {
+    const source = graph.nodes[link.source];
+    const target = graph.nodes[link.target];
+    const key = graphEdgeKey(source?.id, target?.id);
+    const currentLength = Math.hypot(
+      finiteOr(source?.x) - finiteOr(target?.x),
+      finiteOr(source?.y) - finiteOr(target?.y),
+      finiteOr(source?.z) - finiteOr(target?.z),
+    );
+    link.growthRestLength = previousLinkKeys.has(key)
+      ? PHYSICS_CONFIG.linkDistance
+      : Math.max(0.001, currentLength);
+  }
 
   return {
     nodes: graph.nodes,

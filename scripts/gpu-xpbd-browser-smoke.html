@@ -239,6 +239,7 @@
         let done = false;
         let updateSent = false;
         let updateHandoffSeen = false;
+        let updateHandoffAlpha = null;
         let postUpdateSolverTickSeen = false;
         let postUpdateVersionSeen = false;
         return new Promise((resolve, reject) => {
@@ -263,7 +264,10 @@
             }
             if (message.type !== 'tick') return;
             latest = message;
-            if (updateSent && message.handoff === true) updateHandoffSeen = true;
+            if (updateSent && message.handoff === true) {
+              updateHandoffSeen = true;
+              updateHandoffAlpha = message.alpha;
+            }
             if (updateSent && message.topologyVersion === 2) postUpdateVersionSeen = true;
             if (updateSent && updateHandoffSeen && message.handoff !== true && (message.tickCount || 0) > 0) {
               postUpdateSolverTickSeen = true;
@@ -273,7 +277,7 @@
               const shifted = fixture.nodes.map((node, index) => (
                 node.rootFrame ? node : { ...node, z: node.z + Math.sin(index) * 0.3 }
               ));
-              worker.postMessage({ type: 'update', data: { nodes: shifted, links: fixture.links, indices: fixture.indices, alpha: 1, topologyVersion: 2 } });
+              worker.postMessage({ type: 'update', data: { nodes: shifted, links: fixture.links, indices: fixture.indices, alpha: 0.2, topologyVersion: 2 } });
             }
             if ((message.tickCount || 0) < minTicks) return;
             const positionsFlat = message.positionsFlat;
@@ -298,6 +302,7 @@
             else if (!(yDrift < 12)) reject(new Error(`excessive world-Y drift: beforeY=${beforeMovableY.toFixed(3)} afterY=${afterMovableY.toFixed(3)}`));
             else if (!(displacement > 0)) reject(new Error('no applied displacement'));
             else if (updateDuringTick && !updateHandoffSeen) reject(new Error('worker update did not post an immediate handoff frame'));
+            else if (updateDuringTick && !(updateHandoffAlpha <= 0.2 + 1e-6)) reject(new Error(`worker topology update restored excessive alpha: ${updateHandoffAlpha}`));
             else if (updateDuringTick && !postUpdateVersionSeen) reject(new Error('worker update did not echo the new topology version'));
             else if (updateDuringTick && !postUpdateSolverTickSeen) reject(new Error('worker update did not resume solver ticks after handoff'));
             else resolve({
@@ -309,6 +314,7 @@
               tickCount: message.tickCount,
               updateSent,
               updateHandoffSeen,
+              updateHandoffAlpha,
               postUpdateVersionSeen,
               postUpdateSolverTickSeen,
             });
@@ -513,6 +519,7 @@
             liveAfterEdgeError: live.afterEdgeError,
             liveTickCount: live.tickCount,
             liveUpdateHandoffSeen: live.updateHandoffSeen,
+            liveUpdateHandoffAlpha: live.updateHandoffAlpha,
             livePostUpdateVersionSeen: live.postUpdateVersionSeen,
             livePostUpdateSolverTickSeen: live.postUpdateSolverTickSeen,
           })}`;

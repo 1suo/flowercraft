@@ -13,6 +13,7 @@ import { separateVertices } from '../src/flower/vertexSeparation.js';
 import { relaxGeometryConstraints } from '../src/flower/geometryConstraints.js';
 import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
 import { PhysicsXPBD } from '../src/flower/physicsXPBD.js';
+import { prepareTopologyHandoff } from '../src/flower/topologyHandoff.js';
 import { orientTriangleIndices, triangleSignedVolume } from '../src/flower/triangleOrientation.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
@@ -880,6 +881,24 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.equal(lockedCompressedNodes[0].x, 0, 'locked handoff nodes should not move during short-edge cleanup');
   assert.ok(lockedCompressedNodes[1].x >= 10 - 1e-9, 'unlocked endpoint should absorb short-edge cleanup');
 
+  const previousGrowthGraph = {
+    nodes: Array.from({ length: 6 }, (_, id) => ({ id, x: id * 10, y: 0, z: 0, vx: 0, vy: 0, vz: 0 })),
+    links: Array.from({ length: 5 }, (_, source) => ({ source, target: source + 1 })),
+    indices: [],
+  };
+  const growthHandoff = prepareTopologyHandoff({
+    nodes: previousGrowthGraph.nodes.map((node) => ({ ...node })),
+    links: [
+      ...previousGrowthGraph.links.map((link) => ({ ...link })),
+      { source: 0, target: 2 },
+    ],
+    indices: [],
+  }, previousGrowthGraph);
+  const insertedEdge = growthHandoff.links.find((link) => link.source === 0 && link.target === 2);
+  assert.ok(insertedEdge.growthRestLength > PHYSICS_CONFIG.linkDistance * 1.5, 'new preserved-endpoint edges should mature from their handoff length');
+  assert.equal(growthHandoff.nodes[0].growthPatch, true, 'topology-diff endpoints should belong to the growth patch');
+  assert.equal(growthHandoff.nodes[5].growthAnchor, true, 'untouched distant tissue should receive a temporary growth anchor');
+
   const crowdedNodes = [
     { id: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
     { id: 1, x: 0.1, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1 },
@@ -1206,18 +1225,12 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   );
   assert.equal(
     PHYSICS_CONFIG.xpbd.gpuReadbackShellInflationEnabled,
-    true,
-    'GPU XPBD should keep a bounded readback shell-pressure pass for cramped live meshes',
+    false,
+    'GPU XPBD should not apply sphere-derived shell pressure to branched live meshes',
   );
   assert.ok(
-    PHYSICS_CONFIG.xpbd.gpuReadbackShellInflationMaxStep <= 0.5,
-    'GPU XPBD shell inflation should stay clamped to avoid pulse feedback',
-  );
-  assert.ok(
-    gpuXpbdSource.includes('surfaceAreaFromTriangles')
-      && gpuXpbdSource.includes('Math.sqrt(area / (4 * Math.PI))')
-      && gpuXpbdSource.includes('this.projectReadbackEdges(pos, vel)'),
-    'GPU XPBD shell inflation should derive pressure from surface area and re-tighten edges',
+    /computeTargetVolume\(\) \{\s*return this\.computeSignedVolume\(\);\s*\}/.test(gpuXpbdSource),
+    'GPU XPBD target volume should preserve the handoff volume instead of forcing a sphere upper bound',
   );
   assert.ok(
     gpuXpbdSource.includes('angularDampingAroundRoot: f32')
@@ -1250,10 +1263,23 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     /this\.alpha = Math\.max\(this\.alpha \|\| 0, this\.options\.growthAlpha\);/,
     'GPU XPBD same-topology sync should not reset to initialAlpha on every growth update',
   );
+  for (const token of [
+    'array<vec2u>',
+    'growthRestLength',
+    'growthAnchorStrength',
+    'gpuCollisionRefreshInterval',
+    'this.refreshCollisionTopology();',
+    "setAlpha(data.alpha ?? PHYSICS_CONFIG.xpbd.growthAlpha, 'replace')",
+  ]) {
+    assert.ok(
+      gpuXpbdSource.includes(token) || gpuWorkerSource.includes(token),
+      `GPU XPBD local-growth path should include ${token}`,
+    );
+  }
   assert.equal(PHYSICS_CONFIG.xpbd.gpuGravityStrength, 0, 'GPU XPBD should not use a fixed target-Y attractor by default');
   assert.ok(
     gpuXpbdSource.includes('const activeRelaxation = this.alpha > settleAlpha')
-      && gpuXpbdSource.includes('if (activeRelaxation) {')
+      && gpuXpbdSource.includes('if (activeRelaxation && step === 0 && i === 0)')
       && gpuXpbdSource.includes('if (this.alpha <= Math.max(0, finite(this.options.settledAlpha, 0))) return false;'),
     'GPU XPBD should stop full-strength global/collision repair after alpha cooldown',
   );
@@ -1295,17 +1321,20 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'buildGraphTopologySignature',
     'const topologyChanged = nextTopologySignature !== xpbdGpuTopologySignature',
     'if (USE_XPBD_GPU && topologyChanged) {',
-    'if (!USE_XPBD_GPU || !topologyChanged) {',
+    'if ((!USE_XPBD_GPU || !topologyChanged) && !xpbdGpuPendingGraph) {',
     'topologyChanged && xpbdGpuWorkerReady',
     'xpbdGpuTopologyDirty',
     'xpbdGpuPendingAlpha',
     'xpbdGpuTopologyVersion',
     'xpbdGpuRenderedTopologyVersion',
-    'debug.topologyVersion !== xpbdGpuTopologyVersion',
     'topologyVersion: xpbdGpuTopologyVersion',
     'debug.handoff === true',
     'debug.topologyVersion !== xpbdGpuRenderedTopologyVersion',
     'queueMicrotask(() => syncXPBDGPUFromGraph',
+    'xpbdGpuPendingGraph',
+    'xpbdGpuGraphsByVersion',
+    'gpuTopologyCoalesceMs',
+    'updateMeshAppearance',
   ]) {
     assert.ok(rendererSource.includes(token), `renderer should retain latest GPU XPBD topology sync token ${token}`);
   }
