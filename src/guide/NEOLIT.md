@@ -4,7 +4,7 @@
 This directory owns the Flowercraft Field Guide content and standalone guide entry. The guide is a mobile-first, user-facing reference for geek users who want to understand chemistry, ontogenesis, evolution, and application decisions in depth.
 
 ## Core Files
-- `content.js`: Structured guide content shared by both render surfaces. Sections have stable ids, summaries, tags, and prose/step/table/note blocks.
+- `content.js`: Structured guide content shared by both render surfaces. Its ontogenesis/DNA sections describe sequence-derived promoter competition, four receptor lobes, catalytic conserved chemistry, and chemical payment for accepted growth.
 - `GuideView.vue`: Stateless mobile-first reader UI with search, horizontal section chips, highlights, and stacked article sections.
 - `GuideTab.vue`: In-app tab wrapper using the normal Flowercraft app chrome.
 - `GuideApp.vue`: Standalone guide shell for separate static hosting.

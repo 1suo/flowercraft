@@ -43,6 +43,12 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 
 ## Critical Workflows
 
+### Chemistry/GeneVM V2
+- Existing `fc01` sequences keep their serialized bytes but use promoter/receptor execution semantics. Chemistry activates bounded promoter candidates; genes sense molecule/site/motif affinity and catalyze legal conserved transitions instead of directly constructing molecules.
+- Runtime reactions convert cell Celsius temperature to Kelvin, conserve weighted atom inventory and formal charge, and make bond order/formal charge reachable. Accepted allocating growth rewrites convert a quoted chemical payment into structural cell mass; rejected/no-op rewrites consume nothing.
+- Rendering uses causal molecular absorption with only a small bounded canonical identity tint. Projection diagnostics hold genotype constant across chemistry-context counterfactuals.
+- The CPU hot path uses O(1) registry reuse for known molecules, direct formal-field reaction energy, revision-keyed ecology caches, staggered bounded reaction attempts, and a synchronous post-absorption transport snapshot. Neighbor flux is iteration-order independent, while renderer-only transfer telemetry is spatially rotated and bounded independently from the transported chemistry.
+
 ### 1. Flower Growth Loop
 1. `Flower` instance instantiated within `bioWorker.js` with a `Genotype`.
 2. UI or mutation preview flow sends `grow(steps)` message to worker.
@@ -62,7 +68,7 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 7. Chemical state crossing worker/UI boundaries uses explicit molecule graph serialization (`nodes`, `edges`, metadata). Rational notation is retained for display/cold storage, not hot simulation reconstruction.
 
 ### 2. Genotype Evolution
-1. `Genotype` is a binary sequence of opcodes/nucleotides. New random lineages default to `config.genotype.defaults` (`256` genes x `64` nucleotides), while sliders can still shape future random lineages. The separate `config.genotype.numGenes.max` value is currently `128`, so the configured default lies outside the declared slider range.
+1. `Genotype` is a binary sequence of opcodes/nucleotides. New random lineages default to `config.genotype.defaults` (`256` genes x `64` nucleotides), and the configurable maximum is also `256`.
 2. `toHexString()` writes a self-describing `fc01` genotype encoding with per-gene lengths; legacy fixed `32 x 34` hex payloads still decode.
 3. `mutate()` applies opcode mutations using configured gene/opcode rates, an optional flattened genotype range, and optional RNG injection for seeded/evaluated reproduction.
 4. The lab UI previews mutated flowers as drafts and auto-grows them to the configured preview age before committing them to lineage.

@@ -44,11 +44,11 @@ The background evaluator is monitored in the separate `evolution/` tab. On fresh
   - Regrow restarts the current genotype under the active chemistry from the bottom grow cluster. Grow 10 remains an explicit golden button; one-step grow is a tap gesture on the active renderer. Action colors follow the shared button semantics: accent for mutation, primary for keep, danger for discard/new lineage.
   - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, supports hold-to-compare against the pre-relaxed committed parent, and lineage flower worker initialization auto-grows to the configured step count.
   - Random lineage reset is immediate, and mint/reset/mutation feedback uses the global status line.
-- **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a Step-by-Step VM execution tracer.
+- **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a step-by-step VM tracer. Its register math mirrors the 16-slot runtime scale; compact live traces use the worker-projected four receptor responses and eight topology bytes for V2 `GC` semantics.
 - **`CellViewer.vue`:** Component for individual cell inspection, not currently opened by renderer cell taps. Uses accordions to organize data:
   - **Descriptor**: Breakdown of the hot 8-byte biological projection used by VM, renderer, growth, and physics.
   - **Formal chemistry ecology**: Compact named fields from the cached formal ecology view (`reactionAffinity`, `transportAffinity`, `reproductionAffinity`, regulatory tension, rigidity/mobility/energy/field, motif and site summaries). Worker-rendered cells receive this compact view from `bioWorker` instead of the full 64-slot ecology vector.
-  - **Gene VM Trace**: Live step-through of the cell's active gene logic.
+  - **Gene VM Trace**: Steps through the last expressed gene and receives its receptor responses, topology bytes, regulation decision, and reaction telemetry from the worker cell projection.
   - **Chemistry**: List of internal compounds with integer amounts.
   - **Growth History**: Expandable historical snapshots allowing users to view past states.
   - Rehydrates chemistry from serialized molecule graph snapshots when available.

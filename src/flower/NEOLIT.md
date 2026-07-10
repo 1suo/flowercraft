@@ -3,6 +3,17 @@
 ## Overview
 This directory contains the core biological simulation logic for Flowercraft. It handles the procedural growth of flowers, their genetic encoding, and the emergent chemical/physical interactions.
 
+## Chemistry and GeneVM V2 Contract
+- Existing `fc01` DNA bytes are intentionally reinterpreted. Every gene compiles deterministically into a chemistry/topology promoter plus four molecule/site/motif receptor lobes; compiled contracts are cached and never serialized.
+- Expression selects the best-affinity gene from bounded promoter buckets. `GC` reads a receptor response unless the VM flag selects one of the eight direct topology bytes. `GA` emits a catalytic request that can only select and bias transitions returned by the molecule interaction kernel.
+- Runtime chemistry uses Kelvin reaction context, exact materialized product/reactant energy, molecule-count stoichiometry, atom/formal-charge conservation, and bounded unary/pair candidate search. Runtime VM actions never create atoms from descriptors.
+- Bond order and formal charge are active causal graph fields. Chirality remains backward-compatible serialized metadata but is not an active trait until a spatial stereochemistry contract exists.
+- Canonical molecule identity is invariant to node numbering. Canonicalization-search overflow and motif-spectrum truncation are separate diagnostics.
+- Ecology-level motif entropy blends exact canonical motif diversity with coarse causal coordination/free-valence/strain/polarity/cycle classes, preventing atom-identity noise from saturating the trait. Exact motif hashes remain available to gene receptors.
+- The 64-slot ecology and 8-byte descriptor remain bounded cell projections, not the complete genetic chemistry interface. Allocating `GG` rewrites require a deterministic chemical quote and convert paid chemistry into structural mass only after topology acceptance and before daughter division.
+- Molecular color is a causal-first six-band absorption projection with at most a 10% canonical structural tint applied to chroma only.
+- Registered molecule instances have an O(1) alias fast path. Reaction energy reads cached formal bond/field topology rather than forcing motif canonicalization. Cell ecology is revision-keyed, exact reaction evaluation is bounded/staggered, and `Flower.grow()` computes one post-absorption chemistry-view snapshot for the whole transfer phase so flux decisions are synchronous and iteration-order independent. Transfer-event rendering samples a rotating spatial slice capped at 160 events; sampling never gates actual molecular flux.
+
 ## Core Files
 - `flower.js`: Main entry point for flower lifecycle, managing the collection of cells and the hypergraph.
 - `cell.js`: Individual cell logic, including chemical context, metabolism, and division.
@@ -53,7 +64,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 
 ### Genotype
 - `genes`: Array of objects containing a `sequence` (hex-like string of 2-letter opcodes).
-- Default generated genotype shape comes from `config.genotype.defaults` and is currently `256` genes x `64` nucleotides. This currently exceeds the separate `config.genotype.numGenes.max` setting of `128` used to describe the configurable range.
+- Default generated genotype shape comes from `config.genotype.defaults` and is currently `256` genes x `64` nucleotides; the configurable maximum is also `256`.
 - `getLinearLength()`: Returns the flattened nucleotide/opcode sequence length used by mutation range controls.
 - `toHexString()` uses the self-describing `fc01` format: magic, gene count, then each gene length plus encoded nucleotide sequence. `fromHexString()` also accepts legacy fixed `32 x 34` hex strings so older minted/saved DNA remains readable.
 - `mutate(geneRate, opcodeRate, { rangeStart, rangeEnd })`: Mutates only genes/opcodes intersecting the flattened genotype range.

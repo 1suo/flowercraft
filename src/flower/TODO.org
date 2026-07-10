@@ -3,7 +3,7 @@
 ** TODO Custom chemical building function
    Need advanced ways to build chemicals, not just random synthesis. Manual construction of specific molecules from atoms and bonds.
 
-** PROGRESS Scale to 5000-30K cells
+** WAITING Scale to 5000-30K cells
    Current: 5000 cells, grow() takes forever
    Target: grow() < 1 second
    
@@ -41,7 +41,24 @@
     Capacity done. WebGPU isn't applicable here.
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
+*** V2 receptor, conservation, and material-growth revision [2026-07-10]
+    - Existing `fc01` bytes are reinterpreted: genes compile into bounded chemistry/topology promoters and four molecule/site/motif receptor lobes.
+    - `GC` reads receptor affinity unless the VM flag selects direct topology sensing. `GA` emits a catalytic request; it never edits a molecule or creates atoms directly.
+    - Cell reactions use Celsius-to-Kelvin conversion, exact materialized `deltaE`, molecule-count stoichiometry, atom/formal-charge conservation, and bounded unary/pair candidate search.
+    - Bond orders and formal charge become reachable and causal. Chirality remains serialized non-causal metadata.
+    - Canonical molecule identity is node-order invariant; motif canonicalization overflow and truncated-spectrum overflow are separate diagnostics.
+    - Allocating `GG` rewrites require a chemical quote and convert paid molecule amount into structural mass only after topology acceptance and before daughter division.
+    - Molecular color is causal-first six-band absorption with at most a 10% canonical identity tint.
+    - Projection audits compare contexts with one fixed genotype, measure formal trait/reaction/promoter coverage, and verify conservation and deterministic replay.
+    - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
+
 *** Agent Notes
+    [2026-07-10] Rebuilt chemistry-driven gene expression, conserved metabolism, and material growth
+    Files changed: src/flower/chemical.js, src/flower/genotype.js, src/flower/genevm.js, src/flower/cell.js, src/flower/flower.js, src/config.js, src/components/lab/CellViewer.vue, src/components/lab/GenotypeViewer.vue, src/guide/content.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs, scripts/profile-chemistry.mjs
+    Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md, scripts/NEOLIT.md, src/components/lab/NEOLIT.md, src/guide/NEOLIT.md (COMPONENT levels), src/flower/TODO.org
+    Notes: Existing fc01 DNA now compiles cached promoter/receptor contracts. GC senses four gene-specific chemical lobes or explicitly flagged topology; GA biases one bounded conserved local reaction and cannot synthesize atoms. Reactions use Kelvin, exact product energy, active bond order/formal charge, and atom/charge conservation. Accepted GG allocation consumes a deterministic chemical quote into structural mass. Molecular optics use six causal absorption bands plus a 10% identity tint. Motif entropy now combines exact identity with coarse causal topology so random atom identities do not saturate the trait. Performance work added known-molecule registry reuse, direct formal-field energy, revision caches, synchronous transport snapshots, staggered bounded reactions, and bounded rotating transfer telemetry. The instrumented 5000-cell/16-molecule case fell from 9.22s to 1.32s in the uncontended comparison; later runs were CPU-contended by an externally started evaluator. `npm run test:core`, `npm run audit:projections`, `npm run profile:chemistry`, syntax checks, and a temporary 8-candidate evaluator smoke pass. The smoke champion reached 94 cells by age 30. Exact finite champion regeneration was not started because an existing infinite evaluator (seed 20260530) owns `.tmp/evolution.pid` and is actively rewriting the evolution outputs; it was not interrupted or committed.
+    Status: WAITING
+
     [2026-07-10] Reverted world-anchored signed-area GPU constraint
     Files changed: src/flower/physicsXPBD_gpu.js, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: src/flower/TODO.org
