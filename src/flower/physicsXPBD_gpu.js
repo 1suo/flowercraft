@@ -62,22 +62,6 @@ function normalize3(v, fallback = { x: 0, y: 1, z: 0 }) {
   return fallback;
 }
 
-function encodeOctNormal(normal, fixed = false) {
-  const unit = normalize3(normal);
-  const l1 = Math.max(1e-8, Math.abs(unit.x) + Math.abs(unit.y) + Math.abs(unit.z));
-  let x = unit.x / l1;
-  let y = unit.y / l1;
-  const z = unit.z / l1;
-  if (z < 0) {
-    const oldX = x;
-    x = (1 - Math.abs(y)) * (x < 0 ? -1 : 1);
-    y = (1 - Math.abs(oldX)) * (y < 0 ? -1 : 1);
-  }
-  const qx = Math.max(0, Math.min(0x7fff, Math.round((x * 0.5 + 0.5) * 0x7fff)));
-  const qy = Math.max(0, Math.min(0x7fff, Math.round((y * 0.5 + 0.5) * 0x7fff)));
-  return (qx | (qy << 15) | (fixed ? 0x40000000 : 0)) >>> 0;
-}
-
 function clampVec3(v, maxLength) {
   const len = length3(v);
   if (len <= maxLength || len <= 1e-8) return v;
@@ -226,7 +210,6 @@ export class PhysicsXPBDGPU {
     this.triangles = [];
     this.hinges = [];
     this.referenceTriangles = [];
-    this.referenceVertexNormals = [];
     this.triangleIndexes = new Map();
     this.nodeCount = 0;
     this.restVolume = 0;
@@ -306,22 +289,7 @@ export class PhysicsXPBDGPU {
       @group(0) @binding(8) var<uniform> params: Params;
 
       fn isFixed(i: u32) -> bool {
-        return (bitcast<u32>(fixedPositions[i].w) & 0x40000000u) != 0u;
-      }
-
-      fn referenceNormal(i: u32) -> vec3f {
-        let packed = bitcast<u32>(fixedPositions[i].w);
-        var oct = vec2f(
-          f32(packed & 0x7fffu) / 32767.0 * 2.0 - 1.0,
-          f32((packed >> 15u) & 0x7fffu) / 32767.0 * 2.0 - 1.0
-        );
-        var normal = vec3f(oct, 1.0 - abs(oct.x) - abs(oct.y));
-        if (normal.z < 0.0) {
-          let oldX = normal.x;
-          normal.x = (1.0 - abs(normal.y)) * select(1.0, -1.0, oldX < 0.0);
-          normal.y = (1.0 - abs(oldX)) * select(1.0, -1.0, normal.y < 0.0);
-        }
-        return safeNormalize(normal, f32(i));
+        return fixedPositions[i].w > 0.5;
       }
 
       fn safeNormalize(v: vec3f, fallbackSeed: f32) -> vec3f {
@@ -515,11 +483,8 @@ export class PhysicsXPBDGPU {
           let b = positions[ib].xyz;
           let c = positions[ic].xyz;
           let normalRaw = cross(b - a, c - a);
-          let unit = safeNormalize(
-            referenceNormal(ia) + referenceNormal(ib) + referenceNormal(ic),
-            f32(ia + ib + ic)
-          );
-          let area = 0.5 * dot(normalRaw, unit);
+          let area = 0.5 * length(normalRaw);
+          let unit = safeNormalize(normalRaw, f32(ia + ib + ic));
           var grad = vec3f(0.0);
           if (i == ia) {
             grad = cross(b - c, unit) * 0.5;
@@ -769,7 +734,6 @@ export class PhysicsXPBDGPU {
     this.destroyBuffers();
     this.topologySignature = nextSignature;
     this.referenceTriangles = this.buildReferenceTriangles();
-    this.referenceVertexNormals = this.buildReferenceVertexNormals();
     this.restVolume = this.computeTargetVolume();
 
     const { positions, velocities, fixedPositions } = this.buildDynamicArrays();
@@ -809,9 +773,7 @@ export class PhysicsXPBDGPU {
   buildDynamicArrays() {
     const positions = new Float32Array(Math.max(1, this.nodeCount) * 4);
     const velocities = new Float32Array(Math.max(1, this.nodeCount) * 4);
-    const fixedBuffer = new ArrayBuffer(Math.max(1, this.nodeCount) * 16);
-    const fixedPositions = new Float32Array(fixedBuffer);
-    const fixedBits = new Uint32Array(fixedBuffer);
+    const fixedPositions = new Float32Array(Math.max(1, this.nodeCount) * 4);
     for (let i = 0; i < this.nodeCount; i++) {
       const node = this.nodes[i];
       const isFixed = node.fx !== undefined || node.fy !== undefined || node.fz !== undefined;
@@ -829,7 +791,7 @@ export class PhysicsXPBDGPU {
       fixedPositions[i * 4] = finite(node.fx, x);
       fixedPositions[i * 4 + 1] = finite(node.fy, y);
       fixedPositions[i * 4 + 2] = finite(node.fz, z);
-      fixedBits[i * 4 + 3] = encodeOctNormal(this.referenceVertexNormals[i], isFixed);
+      fixedPositions[i * 4 + 3] = isFixed ? 1 : 0;
     }
     return { positions, velocities, fixedPositions };
   }
@@ -929,24 +891,6 @@ export class PhysicsXPBDGPU {
         area2: Math.max(1e-6, length3(raw)),
       };
     });
-  }
-
-  buildReferenceVertexNormals() {
-    const sums = Array.from({ length: this.nodeCount }, () => ({ x: 0, y: 0, z: 0 }));
-    this.triangles.forEach((tri, triIndex) => {
-      const normal = this.referenceTriangles[triIndex]?.normal;
-      if (!normal) return;
-      for (const index of tri) {
-        sums[index].x += normal.x;
-        sums[index].y += normal.y;
-        sums[index].z += normal.z;
-      }
-    });
-    return sums.map((normal, index) => normalize3(normal, normalize3({
-      x: finite(this.nodes[index]?.referenceNormalX),
-      y: finite(this.nodes[index]?.referenceNormalY),
-      z: finite(this.nodes[index]?.referenceNormalZ),
-    })));
   }
 
   computeSignedVolume() {
