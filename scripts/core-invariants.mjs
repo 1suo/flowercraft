@@ -5,7 +5,7 @@ import { Hypergraph } from '../src/flower/hypergraph.js';
 import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
 import { Cell } from '../src/flower/cell.js';
 import { Flower } from '../src/flower/flower.js';
-import { Gene, Genotype } from '../src/flower/genotype.js';
+import { Gene, Genotype, compileGeneContract } from '../src/flower/genotype.js';
 import { GeneVM } from '../src/flower/genevm.js';
 import { structuralKeyOf } from '../src/flower/determinism.js';
 import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
@@ -375,15 +375,21 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 
 {
   const cell = {
-    getContextByteCount: () => 16,
-    getContextByte: (index) => index === 10 ? 204 : 0,
+    evaluateChemicalReceptor: (_contract, lobe) => lobe === 2 ? 0.8 : 0,
+    getTopologyByte: (index) => index === 2 ? 204 : 0,
   };
   const vm = new GeneVM(cell);
-  vm.reg.X = 10;
+  vm.currentContract = { geneIndex: 0, receptorLobes: Array.from({ length: 4 }, () => ({ target: [], motifTarget: 0 })) };
+  vm.reg.X = 2;
   vm.executeOpcode('GC');
-  assertAlmostEqual(vm.reg.R, 204 / 255, 'GC should read the full cell context bus');
+  assertAlmostEqual(vm.reg.R, 0.8, 'GC should read the selected chemical receptor lobe');
   vm.executeOpcode('AT');
-  assert.equal(vm.reg.X, Math.floor((204 / 255) * 15), 'AT should map R back into the 16-byte context address range');
+  assert.equal(vm.reg.X, Math.floor(0.8 * 15), 'AT should map receptor activation back into the register range');
+  vm.reg.X = 2;
+  vm.reg.F = true;
+  vm.executeOpcode('GC');
+  assertAlmostEqual(vm.reg.R, 204 / 255, 'flagged GC should read a direct topology byte');
+  assert.equal(vm.reg.F, false, 'topology GC should consume the bank-selection flag');
 }
 
 {
@@ -469,6 +475,14 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.equal(gated.gated, true, 'low-material cells should gate growth rewrites');
   assert.equal(writes, 0, 'gated growth rewrites should not reach the hypergraph');
 
+  const materialChemical = makeTraitChemical('growth-payment-material', [
+    0.9, 0.7, 0.2, 0.8, 0.4, 0.3, 0.3, 0.9,
+    0.3, 0.2, 0.4, 0.6, 0.2, 0.6, 0.5, 0.9,
+  ]);
+  cell.chemicalContext = new Map([[materialChemical.id, { chemical: materialChemical, amount: 100 }]]);
+  cell.metrics.age = 10;
+  cell.markChemistryChanged();
+  cell.updateDescriptor();
   cell.descriptor = descriptorFromBytes([160, 140, 80, 80, 120, 120, 180, 255]);
   const passed = cell.requestGraphChange({ type: 'applyProceduralRule', args: { action: 'R4R00000000' } });
   assert.equal(passed.added.length, 1, 'material cells should pass affordable growth rewrites');
@@ -544,10 +558,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   }
   assert.ok(cell.chemicalContext.size <= capacity, 'absorption should respect cell chemical capacity');
 
-  for (let i = 0; i < capacity + 12; i++) {
-    cell.executeChemistryAction('synthesize');
-  }
-  assert.ok(cell.chemicalContext.size <= capacity, 'VM synthesis should respect cell chemical capacity');
+  for (let i = 0; i < capacity + 12; i++) cell.executeChemistryAction('bond');
+  assert.ok(cell.chemicalContext.size <= capacity, 'VM catalytic products should respect cell chemical capacity');
 
   cell.executeChemistryAction('break');
   assert.ok(cell.chemicalContext.size <= capacity, 'VM break products should respect cell chemical capacity');
@@ -1431,6 +1443,79 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
+  const chemical = new Chemical('canonical-source');
+  chemical.generateRandom(7, { seed: 424242 });
+  const serialized = chemical.serialize();
+  const reversedNodes = [...serialized.nodes].reverse();
+  const remap = new Map(reversedNodes.map((node, index) => [node.id, index]));
+  const permuted = Chemical.fromSerialized({
+    ...serialized,
+    nodes: reversedNodes.map((node, index) => ({ ...node, id: index })),
+    edges: serialized.edges.map((edge) => ({ a: remap.get(edge.a), b: remap.get(edge.b), type: edge.type })),
+  });
+  assert.equal(permuted.getStructuralKey(), chemical.getStructuralKey(), 'structural identity should not depend on node numbering');
+  assert.equal(chemical.isIsomorphicTo(permuted), true, 'canonical-key buckets should resolve exact isomorphism');
+}
+
+{
+  const bondTypes = new Set();
+  const charges = new Set();
+  for (let seed = 1; seed <= 48; seed++) {
+    const chemical = new Chemical(`reachable-${seed}`);
+    chemical.generateRandom(8, { seed });
+    for (const edge of chemical.edges) bondTypes.add(edge[2] || 0);
+    for (const node of chemical.nodes) charges.add(node.charge || 0);
+  }
+  assert.ok([...bondTypes].some((type) => type > 0), 'generated chemistry should reach higher bond orders');
+  assert.ok(charges.has(-1) && charges.has(1), 'generated chemistry should reach conserved formal-charge pairs');
+}
+
+{
+  const base = new Gene(16, 'AATTCCGGAATTCCGG');
+  const mutated = new Gene(16, 'AATTCCGGAATTCCGA');
+  const before = compileGeneContract(base, 3);
+  const after = compileGeneContract(mutated, 3);
+  const delta = before.promoterTarget.reduce((sum, value, index) => sum + Math.abs(value - after.promoterTarget[index]), 0) / before.promoterTarget.length;
+  assert.ok(delta > 0 && delta < 0.2, 'one opcode mutation should move promoter affinity continuously rather than rehash it');
+  assert.equal(before.receptorLobes.length, 4, 'each gene should compile four chemical receptor lobes');
+}
+
+{
+  const charged = makeLinearChemical('charge-transfer', 2, 2);
+  charged.nodes[0].type = Chemical.composeAtomType({ valence: 2, enByte: 16, radiusByte: 128 });
+  charged.nodes[1].type = Chemical.composeAtomType({ valence: 2, enByte: 240, radiusByte: 128 });
+  charged.initTopology();
+  const candidate = charged._enumerateInteractionCandidates(null, { temperatureK: 298.15, catalyticDrive: 1 })
+    .find((transition) => transition.operator === 'CHARGE_TRANSFER');
+  assert.ok(candidate, 'formal algebra should enumerate charge transfer across a polar bond');
+  const evaluated = charged.evaluateTransitionCandidate(candidate, null, { temperatureK: 298.15, availableEnergy: 1, catalyticDrive: 1 });
+  const result = charged._materializeTransition(evaluated, null);
+  assert.equal(result.products[0]._formalChargeTotal(), charged._formalChargeTotal(), 'charge transfer should conserve total formal charge');
+  assert.notDeepEqual(result.products[0].nodes.map((node) => node.charge || 0), [0, 0], 'charge transfer should alter local formal charge');
+}
+
+{
+  const genotype = new Genotype([new Gene(8, 'GCGAGCGG')]);
+  const cell = new Cell(77, genotype, { x: 0, y: 0, z: 0 }, {}, () => ({ added: [], removed: [] }), 0);
+  const material = makeTraitChemical('structural-payment', [
+    0.95, 0.8, 0.1, 0.9, 0.4, 0.3, 0.2, 0.9,
+    0.3, 0.2, 0.4, 0.7, 0.2, 0.7, 0.6, 0.95,
+  ]);
+  cell.chemicalContext = new Map([[material.id, { chemical: material, amount: 40 }]]);
+  cell.metrics.age = 10;
+  cell.markChemistryChanged();
+  cell.updateDescriptor();
+  const quote = cell.quoteGrowthPayment('R4R00000000');
+  assert.equal(quote.affordable, true, 'material-rich cells should produce an affordable deterministic growth quote');
+  const beforeTotal = cell.metrics.chemicalMass + cell.structuralMass;
+  const consumed = cell.commitGrowthPayment(quote);
+  assert.ok(consumed > 0 && cell.structuralMass > 0, 'committed growth payment should convert chemistry into structural mass');
+  assertAlmostEqual(cell.metrics.chemicalMass + cell.structuralMass, beforeTotal, 'growth payment should conserve chemical plus structural amount');
+  const daughter = cell.divide(78, 2);
+  assertAlmostEqual(cell.structuralMass, daughter.structuralMass, 'structural mass should partition equally during division');
+}
+
+{
   const chemical = new Chemical('formal-projection');
   chemical.generateRandom(6, { seed: 12345 });
   const restored = Chemical.fromSerialized(chemical.serialize());
@@ -1758,11 +1843,12 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   cell.descriptor = descriptorFromBytes([1, 0, 0, 0, 0, 0, 0, 0]);
 
   const selected = cell.selectExpressionGeneIndex();
-  assert.equal(selected, 1, 'descriptor bytes should directly address the expressed gene');
+  assert.ok(Number.isInteger(selected) && selected >= 0 && selected < genotype.genes.length, 'promoter selection should resolve one bounded gene index');
+  assert.equal(cell.selectExpressionGeneIndex(), selected, 'promoter selection should replay deterministically for the same field');
   cell.tick();
-  assert.equal(cell.lastExpressionGeneIndex, 1, 'cell tick should execute the context-addressed gene');
+  assert.equal(cell.lastExpressionGeneIndex, selected, 'cell tick should execute the promoter-selected gene');
   assert.equal(cell.lastExecution.opcodes, 1, 'expression should run the selected full gene once, not probe gene prefixes');
-  assert.equal(cell.expressionCursor, 1, 'expression cursor should record the selected gene index');
+  assert.equal(cell.expressionCursor, selected, 'expression cursor should record the selected gene index');
 }
 
 {
@@ -1783,19 +1869,17 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const cell = new Cell(12, genotype, { x: 0, y: 0, z: 0 }, {}, () => {}, 0, 0, () => topologyBytes);
   cell.chemicalContext = new Map();
   cell.descriptor = descriptorFromBytes([1, 0, 0, 0, 0, 0, 0, 0]);
-  assert.equal(cell.selectExpressionGeneIndex(), 1, 'baseline descriptor address should select gene 1');
+  const baselineField = cell.getPromoterField();
+  assert.ok(Number.isInteger(cell.selectExpressionGeneIndex()), 'baseline promoter field should select a gene');
 
   topologyBytes[0] = 1;
-  assert.equal(cell.selectExpressionGeneIndex(), 10, 'topology bytes should directly move the expression address');
+  assert.notDeepEqual(cell.getPromoterField(), baselineField, 'topology bytes should directly alter the promoter field');
+  assert.equal(cell.selectExpressionGeneIndex(), cell.selectExpressionGeneIndex(), 'topology-shaped promoter selection should remain deterministic');
 
   const daughter = cell.divide(13);
   daughter.chemicalContext = new Map();
   daughter.descriptor = descriptorFromBytes([1, 0, 0, 0, 0, 0, 0, 0]);
-  assert.notEqual(
-    daughter.selectExpressionGeneIndex(),
-    cell.selectExpressionGeneIndex(),
-    'division phase and generation should diverge parent/daughter expression addresses',
-  );
+  assert.notEqual(daughter.getPromoterField()[11], cell.getPromoterField()[11], 'division should diverge the parent/daughter developmental promoter field');
 }
 
 {

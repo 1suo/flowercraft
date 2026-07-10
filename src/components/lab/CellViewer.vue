@@ -92,7 +92,7 @@
             <GenotypeViewer 
               v-if="flower" 
               :genotype="flower.genotype" 
-              :initial-gene-index="activeState.activeGeneIndex ?? cell.activeGeneIndex"
+              :initial-gene-index="activeState.lastExpressionGeneIndex ?? activeState.activeGeneIndex ?? cell.activeGeneIndex"
               :cell-state="activeState"
               :compact="true"
             />

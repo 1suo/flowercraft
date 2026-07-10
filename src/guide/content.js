@@ -93,16 +93,16 @@ export const guideSections = [
     blocks: [
       {
         type: 'p',
-        text: 'Ontogenesis is the unfolding process from seed-like initial state to grown organism. Flowercraft does not map gene 1 to petal 1. Instead, each cell repeatedly reads its internal descriptor and local tissue neighborhood, chooses an expression address, runs one gene, metabolizes chemistry, and may request a structural rewrite.'
+        text: 'Ontogenesis is the unfolding process from seed-like initial state to grown organism. Flowercraft does not map gene 1 to petal 1. Instead, each cell projects a local chemical field and tissue neighborhood, matches that field against gene promoters, runs the best-matching gene, catalyzes chemistry, and may request a structural rewrite.'
       },
       {
         type: 'steps',
         items: [
           ['1. Environment maintenance', 'The outer pool is refilled, held endless, or allowed to deplete depending on context mode.'],
           ['2. Absorption', 'Cells take in molecules from the outer pool according to permeability, capacity, and available material.'],
-          ['3. Expression', 'A cell selects one gene from its current descriptor, topology context, generation, and developmental phase.'],
-          ['4. Metabolism', 'Internal molecules react and update the descriptor: stiffness, fluidity, reactivity, energy, transfer, permeability, visual stability, and mass.'],
-          ['5. Tissue rewrite', 'Growth genes can request local topology changes, but only if the cell has enough growth potential and the rewrite preserves tissue rules.'],
+          ['3. Expression', 'Each gene has a promoter compiled from its own sequence. The closest promoter to the local chemistry, topology, and generation field is expressed.'],
+          ['4. Metabolism', 'GC senses one of four gene-specific chemical receptor lobes, while GA uses a lobe and VM registers to bias one conserved local reaction. Products feed back into expression.'],
+          ['5. Tissue rewrite', 'GG requests a local topology change. If tissue rules accept it, actual molecular stock is converted into structural mass to pay for growth.'],
           ['6. Projection', 'The current state projects color, opacity, bloom, pollen potential, seed potential, and render geometry.']
         ]
       },
@@ -129,7 +129,9 @@ export const guideSections = [
       {
         type: 'steps',
         items: [
-          ['Expression is addressed', 'Cells do not simply cycle through every gene. Local descriptor and topology state choose which gene is active for that tick.'],
+          ['Expression is chemical', 'Cells do not cycle through every gene. Sequence-derived promoters compete against the local chemistry/topology field, so the same DNA can express differently in another molecular ecology.'],
+          ['Genes carry receptors', 'Every gene compiles four receptor lobes. GC reads affinity without exposing arbitrary global state; setting F makes GC read one local topology byte instead.'],
+          ['Metabolism is catalytic', 'GA cannot create a named molecule. It requests one bounded bond-forming, bond-breaking, exchange, fragmentation, or charge-transfer reaction among molecules already present.'],
           ['Unexpressed genes matter later', 'A gene that never fires in one environment may become reachable under different chemistry or topology.'],
           ['Mutation has locality', 'The mutation range selects a span in flattened DNA, so you can bias edits toward a region instead of scrambling the whole genome.'],
           ['Rates mean different things', 'Gene rate controls how many genes are touched; opcode rate controls how many symbols change inside touched genes.']

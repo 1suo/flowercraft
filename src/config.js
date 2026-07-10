@@ -14,7 +14,7 @@ export const config = {
     },
     numGenes: {
       min: 10,
-      max: 128,
+      max: 256,
     },
     // Procedural templates for gene generation will be defined here
     templates: {
@@ -97,9 +97,9 @@ export const config = {
       'CT': 'P -= X * 2',
       'CG': 'P = X * 2',
       'GT': 'R = 0; X = 0',
-      'GC': 'R = cell context[X % 16]',
-      'GG': 'divide(R, X, F, L)',
-      'GA': 'chemistry(X % 4)',
+      'GC': 'R = receptor[X % 4]; if F, read topology[X % 8]',
+      'GG': 'request local tissue rewrite; chemistry pays accepted growth',
+      'GA': 'request one local reaction via receptor lobe X % 4',
     }
   },
   hypergraph: {

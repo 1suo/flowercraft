@@ -1,6 +1,6 @@
 import { Flower } from '../src/flower/flower.js';
 import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
-import { Gene, Genotype } from '../src/flower/genotype.js';
+import { compileGeneContract, Gene, Genotype } from '../src/flower/genotype.js';
 import { GeneVM } from '../src/flower/genevm.js';
 import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
 import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
@@ -16,8 +16,7 @@ const DESCRIPTOR_LABELS = [
   'mass',
 ];
 
-const CONTEXT_LABELS = [
-  ...DESCRIPTOR_LABELS,
+const TOPOLOGY_LABELS = [
   'topology.neighbors',
   'topology.openPairs',
   'topology.closedPairs',
@@ -27,8 +26,6 @@ const CONTEXT_LABELS = [
   'topology.closedRatio',
   'topology.boundaryImbalance',
 ];
-
-const GA_ACTIONS = ['bond', 'break', 'synthesize', 'react'];
 
 function seededRandom(seed) {
   let s = seed >>> 0;
@@ -363,7 +360,7 @@ function installAuditInstrumentation(audit) {
     modifyGraph: Flower.prototype.modifyGraph,
   };
 
-  GeneVM.prototype.run = function auditedRun(gene) {
+  GeneVM.prototype.run = function auditedRun(gene, contract = null) {
     const geneCount = this.cell?.genotype?.genes?.length || 0;
     const geneIndex = Number.isInteger(this.cell?.lastExpressionGeneIndex)
       ? this.cell.lastExpressionGeneIndex
@@ -377,7 +374,7 @@ function installAuditInstrumentation(audit) {
     audit.expression.currentRun = { opcodes: 0, effects: 0 };
 
     try {
-      return originals.run.apply(this, [gene]);
+      return originals.run.apply(this, [gene, contract]);
     } finally {
       audit.expression.instructionsPerRun.push(audit.expression.currentRun.opcodes);
       audit.expression.effectsPerRun.push(audit.expression.currentRun.effects);
@@ -395,16 +392,20 @@ function installAuditInstrumentation(audit) {
     }
 
     if (opcode === 'GC') {
-      const contextSize = this.cell.getContextByteCount?.() || 8;
-      const index = Math.floor(Math.abs(this.reg.X)) % contextSize;
-      const value = this.cell.getContextByte
-        ? this.cell.getContextByte(index)
-        : this.cell.getDescriptorByte(index % 8);
-      inc(audit.vm.gcReads, CONTEXT_LABELS[index] || `context.${index}`);
-      audit.vm.gcValues.push(value);
+      const index = Math.floor(Math.abs(this.reg.X)) % 8;
+      if (this.reg.F) {
+        inc(audit.vm.gcReads, TOPOLOGY_LABELS[index] || `topology.${index}`);
+        audit.vm.gcValues.push(this.cell.getTopologyByte?.(index) || 0);
+      } else {
+        const lobeIndex = index % 4;
+        inc(audit.vm.gcReads, `receptor.lobe${lobeIndex}`);
+        audit.vm.gcValues.push(Math.round(255 * (this.cell.evaluateChemicalReceptor?.(this.currentContract, lobeIndex) || 0)));
+      }
     } else if (opcode === 'GA') {
-      const actionIdx = Math.floor(Math.abs(this.reg.X)) % 4;
-      inc(audit.vm.gaActions, GA_ACTIONS[actionIdx]);
+      const lobeIndex = Math.floor(Math.abs(this.reg.X)) % 4;
+      const bias = this.reg.F ? 'form' : 'break';
+      const order = 1 + Math.min(2, Math.floor(Math.max(0, Math.min(1, this.reg.R)) * 3));
+      inc(audit.vm.gaActions, `${bias}.lobe${lobeIndex}.order${order}`);
     } else if (opcode === 'GG') {
       inc(audit.vm.ggMatches, this.getMatch());
       inc(audit.vm.ggActions, this.getAction());
@@ -518,9 +519,10 @@ function buildGeneratedContext(seed, count = 12) {
 async function contextPaletteAudit() {
   return withSeed(0x51ade, async () => {
     const seeds = [11, 22, 33, 44, 55, 66];
+    const genotypeHex = new Genotype().toHexString();
     const palettes = seeds.map((seed) => {
       ChemicalRegistry.clear();
-      const flower = new Flower(new Genotype(), {
+      const flower = new Flower(Genotype.fromHexString(genotypeHex), {
         contextSource: buildGeneratedContext(seed),
         contextMode: 'autoinject',
         contextFluxRate: 0.08,
@@ -684,25 +686,34 @@ function traceGeneratedGenes({ seed, count = 1000, descriptorProfile }) {
       inc(finalOpcodes, ops[ops.length - 1] || 'none');
 
       let effects = 0;
+      const contract = compileGeneContract(gene, i);
       const fakeCell = {
         id: 0,
-        getContextByteCount() {
-          return CONTEXT_LABELS.length;
-        },
-        getContextByte(index) {
-          return descriptorProfile[index] || 0;
-        },
         getDescriptorByte(index) {
           return descriptorProfile[index] || 0;
+        },
+        getTopologyByte(index) {
+          return descriptorProfile[8 + index] || 0;
+        },
+        evaluateChemicalReceptor(activeContract, lobeIndex) {
+          const lobe = activeContract?.receptorLobes?.[Math.abs(Math.floor(lobeIndex)) % 4];
+          if (!lobe) return 0;
+          const distance = lobe.target.reduce((sum, target, index) => {
+            const observed = (descriptorProfile[index] || 0) / 255;
+            return sum + (target - observed) ** 2;
+          }, 0) / Math.max(1, lobe.target.length);
+          const bandwidth = Math.max(0.04, activeContract.receptorBandwidth || 0.2);
+          return Math.exp(-distance / (2 * bandwidth * bandwidth));
         },
         modifyGraph(payload) {
           effects++;
           inc(matches, payload.args.match);
           inc(actions, payload.args.action);
         },
-        executeChemistryAction(action) {
+        requestReaction(request) {
           effects++;
-          inc(gaActions, action);
+          const bias = request.bondDeltaBias > 0 ? 'form' : 'break';
+          inc(gaActions, `${bias}.lobe${request.lobeIndex}.order${request.bondOrderPreference}`);
         },
       };
 
@@ -713,13 +724,19 @@ function traceGeneratedGenes({ seed, count = 1000, descriptorProfile }) {
         executed++;
         inc(executedOpcodes, opcode);
         if (opcode === 'GC') {
-          const index = Math.floor(Math.abs(vm.reg.X)) % fakeCell.getContextByteCount();
-          inc(gcReads, CONTEXT_LABELS[index] || `context.${index}`);
-          gcValues.push(fakeCell.getContextByte(index));
+          const index = Math.floor(Math.abs(vm.reg.X)) % 8;
+          if (vm.reg.F) {
+            inc(gcReads, TOPOLOGY_LABELS[index] || `topology.${index}`);
+            gcValues.push(fakeCell.getTopologyByte(index));
+          } else {
+            const lobeIndex = index % 4;
+            inc(gcReads, `receptor.lobe${lobeIndex}`);
+            gcValues.push(Math.round(255 * fakeCell.evaluateChemicalReceptor(contract, lobeIndex)));
+          }
         }
         return originalExecute(opcode);
       };
-      vm.run(gene);
+      vm.run(gene, contract);
       instructionsPerGene.push(executed);
       inc(actionCounts, effects);
     }
@@ -753,13 +770,60 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
       signalPotential: [],
       energyDensity: [],
     };
+    const traitLabels = [
+      'mass', 'rigidity', 'mobility', 'energy', 'field', 'reactivity', 'permeability', 'persistence',
+      'freeValence', 'strain', 'motifEntropy', 'motifDominance', 'exposedPolarity', 'neutrality',
+      'reactiveSites', 'opticalDensity',
+    ];
+    const formalTraits = Object.fromEntries(traitLabels.map((label) => [label, []]));
+    const optical = { hue: [], saturation: [], value: [] };
+    const absorptionBands = Array.from({ length: 6 }, () => []);
+    const atomTypes = new Set();
+    const valences = new Set();
+    const electronegativities = new Set();
+    const radii = new Set();
+    const bondOrders = new Set();
+    const charges = new Set();
+    const chiralities = new Set();
+    const candidateOperators = new Map();
+    const selectedOperators = new Map();
     const archetypes = new Map();
+    const chemicals = [];
 
     for (let i = 0; i < count; i++) {
       const chemical = buildRandomChemical(i);
+      chemicals.push(chemical);
       const molecular = chemical.deriveMolecularProperties();
       for (const key of Object.keys(props)) props[key].push(molecular[key] || 0);
       inc(archetypes, molecular.archetype || 'unknown');
+      const traits = chemical.getTraitVector();
+      traitLabels.forEach((label, index) => formalTraits[label].push(traits[index] || 0));
+      const projection = chemical.getRenderProjection();
+      optical.hue.push(projection.hue || 0);
+      optical.saturation.push(projection.saturation || 0);
+      optical.value.push(projection.value || 0);
+      projection.absorptionBands.forEach((value, index) => absorptionBands[index].push(value || 0));
+      for (const node of chemical.nodes) {
+        atomTypes.add(node.type);
+        valences.add(Chemical.extractValence(node.type));
+        electronegativities.add(Chemical.extractEN(node.type));
+        radii.add(Chemical.extractRadius(node.type));
+        charges.add(node.charge || 0);
+        chiralities.add(node.chirality || 0);
+      }
+      for (const edge of chemical.edges) bondOrders.add(1 + (edge[2] || 0));
+    }
+
+    const environment = { temperatureK: 298.15, availableEnergy: 0.5 };
+    const pairCount = Math.min(128, Math.max(0, chemicals.length - 1));
+    for (let i = 0; i < pairCount; i++) {
+      const left = chemicals[i];
+      const right = chemicals[(i * 17 + 1) % chemicals.length];
+      const candidates = left._enumerateInteractionCandidates(right, environment);
+      for (const operator of new Set(candidates.map((candidate) => candidate.operator))) {
+        inc(candidateOperators, operator);
+      }
+      if (i < 32) inc(selectedOperators, left.interactionWith(right, environment).transitionKind);
     }
 
     return {
@@ -767,6 +831,22 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
       sampledChemicals: count,
       archetypes: sortedCounts(archetypes),
       properties: Object.fromEntries(Object.entries(props).map(([key, values]) => [key, summarize(values)])),
+      formalTraits: Object.fromEntries(Object.entries(formalTraits).map(([key, values]) => [key, summarize(values)])),
+      optical: Object.fromEntries(Object.entries(optical).map(([key, values]) => [key, summarize(values)])),
+      absorptionBands: absorptionBands.map((values, index) => ({ index, ...summarize(values) })),
+      reachability: {
+        uniqueAtomTypes: atomTypes.size,
+        valences: [...valences].sort((a, b) => a - b),
+        electronegativity: summarize([...electronegativities]),
+        radius: summarize([...radii]),
+        bondOrders: [...bondOrders].sort((a, b) => a - b),
+        charges: [...charges].sort((a, b) => a - b),
+        chiralities: [...chiralities].sort((a, b) => a - b),
+      },
+      reactionOperators: {
+        candidatePairPresence: sortedCounts(candidateOperators),
+        selected: sortedCounts(selectedOperators),
+      },
     };
   });
 }

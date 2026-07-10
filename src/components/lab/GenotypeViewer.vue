@@ -171,22 +171,26 @@ const stepVM = () => {
   const r = vm.value.reg;
   const cell = props.cellState;
   const maxL = config.vm.maxLoops || 16;
+  const registerUnit = () => Math.abs(Math.floor(r.X)) % 16 / 15;
   
   switch (opcode) {
-    case "AA": r.R = Math.abs(r.X % 10) / 10.0; break;
-    case "AT": r.X = Math.floor(r.R); break;
-    case "AG": r.R = Math.min(1.0, r.R + Math.abs(r.X % 10) / 10.0); break;
-    case "AC": r.R = Math.max(0.0, r.R - Math.abs(r.X % 10) / 10.0); break;
-    case "TT": r.F = r.R < r.X; break;
+    case "AA": r.R = registerUnit(); break;
+    case "AT": r.X = Math.floor(Math.max(0, Math.min(1, r.R)) * 15); break;
+    case "AG": r.R = Math.min(1.0, r.R + registerUnit()); break;
+    case "AC": r.R = Math.max(0.0, r.R - registerUnit()); break;
+    case "TT": r.F = r.R < registerUnit(); break;
     case "TG": r.X += 1; break;
     case "TC": r.R = Math.min(1.0, r.R + 0.1); break;
     case "TA": r.R = Math.max(0.0, r.R - 0.1); break;
     case "GT": r.R = 0; r.X = 0; break;
     case "GC": {
-      if (cell && cell.descriptor) {
+      if (cell && r.F) {
         const index = Math.floor(Math.abs(r.X)) % 8;
-        const desc = BigInt('0x' + cell.descriptor);
-        r.R = Number((desc >> BigInt(index * 8)) & 0xFFn) / 255;
+        r.R = (cell.topologyBytes?.[index] || 0) / 255;
+        r.F = false;
+      } else if (cell) {
+        const lobe = Math.floor(Math.abs(r.X)) % 4;
+        r.R = cell.receptorResponses?.[lobe] || 0;
       }
       break;
     }

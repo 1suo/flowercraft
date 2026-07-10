@@ -44,6 +44,7 @@ export class GeneVM {
     this.cell = cell;
     this.sequence = "";
     this.lastRun = null;
+    this.currentContract = null;
 
     this.getRegisterMatch = () =>
       `R4M00000000`;
@@ -129,14 +130,16 @@ export class GeneVM {
   }
 
   // Run the gene program on the given cell.
-  run(gene) {
+  run(gene, contract = null) {
     // Simple loop: interpret 2-letter opcodes until the end of the sequence.
     this.resetRegisters();
     this.sequence = gene.sequence;
+    this.currentContract = contract;
     this.lastRun = {
       opcodes: 0,
       contextReads: 0,
       externalActions: 0,
+      chemistryRequests: 0,
     };
 
     while (this.reg.P < this.sequence.length) {
@@ -157,6 +160,7 @@ export class GeneVM {
     };
     this.resetRegisters();
     this.lastRun = null;
+    this.currentContract = null;
     return result;
   }
 
@@ -229,14 +233,15 @@ export class GeneVM {
         break;
 
       // ─── EXTERNAL INTERACTIONS ──────────────────────
-      case "GC": { // SENSING: Read cell context byte by index (chemical first, topology second)
+      case "GC": { // SENSING: receptor affinity, or direct topology when F is set
         if (this.lastRun) this.lastRun.contextReads++;
-        const contextSize = this.cell.getContextByteCount?.() || 8;
-        const index = Math.floor(Math.abs(this.reg.X)) % contextSize;
-        const value = this.cell.getContextByte
-          ? this.cell.getContextByte(index)
-          : this.cell.getDescriptorByte(index % 8);
-        this.reg.R = value / 255;
+        if (this.reg.F) {
+          const index = Math.floor(Math.abs(this.reg.X)) % 8;
+          this.reg.R = (this.cell.getTopologyByte?.(index) || 0) / 255;
+          this.reg.F = false;
+        } else {
+          this.reg.R = this.cell.evaluateChemicalReceptor?.(this.currentContract, this.reg.X) || 0;
+        }
         break;
       }
       case "GG": // Modify hypergraph
@@ -251,11 +256,18 @@ export class GeneVM {
           },
         });
         break;
-      case "GA": { // METABOLISM: Chemistry Action based on X
+      case "GA": { // METABOLISM: request bounded catalysis from local chemistry
         if (this.lastRun) this.lastRun.externalActions++;
-        const actionIdx = Math.floor(Math.abs(this.reg.X)) % 4;
-        const actions = ["bond", "break", "synthesize", "react"];
-        this.cell.executeChemistryAction(actions[actionIdx]);
+        if (this.lastRun?.chemistryRequests >= 1) break;
+        if (this.lastRun) this.lastRun.chemistryRequests++;
+        this.cell.requestReaction?.({
+          contract: this.currentContract,
+          lobeIndex: Math.floor(Math.abs(this.reg.X)) % 4,
+          catalyticDrive: Math.max(0, Math.min(1, this.reg.R)),
+          bondDeltaBias: this.reg.F ? 1 : -1,
+          specificity: Math.max(0, Math.min(1, (this.currentContract?.specificity || 0.5) + this.reg.L / Math.max(1, this.maxL) * 0.2)),
+          bondOrderPreference: 1 + Math.min(2, Math.floor(Math.max(0, Math.min(1, this.reg.R)) * 3)),
+        });
         break;
       }
 

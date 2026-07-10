@@ -374,6 +374,7 @@ export class Flower {
       if (result.added && result.added.length > 0) {
         const parentCell = this.cellsById.get(data.args.id);
         if (parentCell) {
+          result.growthPayment = parentCell.commitGrowthPayment(data.args.growthPayment);
           // Total entities = parent + daughters
           const totalEntities = result.added.length + 1;
 
@@ -515,6 +516,7 @@ export class Flower {
       });
     }
 
+    cell.markChemistryChanged();
     cell.updateDescriptor();
   }
 
@@ -533,6 +535,7 @@ export class Flower {
 
     const condensate = this.collectSeedCondensate(cell, phase);
     if (condensate.length === 0) return;
+    cell.markChemistryChanged();
 
     cell.seedAccumulator -= 1;
     cell.lastSeedAge = cell.metrics.age || 0;
@@ -673,6 +676,11 @@ export class Flower {
 
     // Phase 2 & 3: Full Update
     const currentCells = [...this.cells];
+    // Transport is a synchronous phase: every flux decision reads the same
+    // post-absorption chemistry snapshot, independent of cell iteration order.
+    const transferChemistryViews = new Map(
+      currentCells.map((cell) => [cell.id, cell.getChemistryView()]),
+    );
     
     // If GPU available, batch reactions
     if (this.chemistryGPU) {
@@ -693,7 +701,7 @@ export class Flower {
             .filter(Boolean);
           cell._neighborCacheValid = true;
         }
-        this.recordTransferEvents(cell.transferChemicalsToNeighbors(cell._neighborCache));
+        this.recordTransferEvents(cell.transferChemicalsToNeighbors(cell._neighborCache, transferChemistryViews));
         
         // Update - skip reaction if GPU handled it
         if (reactedCells.has(cell.id)) {
@@ -718,7 +726,7 @@ export class Flower {
           cell._neighborCacheValid = true;
         }
         
-        this.recordTransferEvents(cell.transferChemicalsToNeighbors(cell._neighborCache));
+        this.recordTransferEvents(cell.transferChemicalsToNeighbors(cell._neighborCache, transferChemistryViews));
 
         // Update (Logic + Reactions + Descriptor Sync)
         cell.update();

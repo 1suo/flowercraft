@@ -89,8 +89,10 @@ function installInstrumentation() {
   wrapMethod(Cell.prototype, 'transferChemicalsToNeighbors', 'cell.transfer');
   wrapMethod(Cell.prototype, 'tick', 'cell.tick');
   wrapMethod(Cell.prototype, 'updateDescriptor', 'cell.descriptor');
+  wrapMethod(Cell.prototype, 'getChemicalEcologyDescriptor', 'cell.ecology');
   wrapMethod(Cell.prototype, 'recordHistorySnapshot', 'cell.history');
   wrapMethod(Cell.prototype, 'reactInternal', 'cell.reactInternal');
+  wrapMethod(Cell.prototype, 'requestReaction', 'cell.requestReaction');
   wrapMethod(Cell.prototype, 'executeChemistryAction', 'cell.vmChemistryAction');
   wrapMethod(Cell.prototype, 'divide', 'cell.divide');
 
@@ -99,6 +101,12 @@ function installInstrumentation() {
   wrapMethod(ChemicalRegistry, 'register', 'chemical.registry.register');
 
   wrapMethod(Chemical.prototype, 'getDescriptor', 'chemical.descriptor');
+  wrapMethod(Chemical.prototype, '_computeFormalFields', 'chemical.formalFields');
+  wrapMethod(Chemical.prototype, 'getTraitVector', 'chemical.traitVector');
+  wrapMethod(Chemical.prototype, 'getMotifSpectrum', 'chemical.motifSpectrum');
+  wrapMethod(Chemical.prototype, 'getSiteDescriptors', 'chemical.siteDescriptors');
+  wrapMethod(Chemical.prototype, '_enumerateInteractionCandidates', 'chemical.enumerateCandidates');
+  wrapMethod(Chemical.prototype, 'evaluateTransitionCandidate', 'chemical.evaluateCandidate');
   wrapMethod(Chemical.prototype, 'deriveMolecularProperties', 'chemical.fullProperties');
   wrapMethod(Chemical.prototype, '_computeCoreProperties', 'chemical.coreProperties');
   wrapMethod(Chemical.prototype, 'generateRationalNotation', 'chemical.notation');
@@ -188,6 +196,7 @@ function buildSyntheticFlower({ cells, chemicalsPerCell, contextCount = 12, amou
       });
     }
 
+    cell.markChemistryChanged();
     cell.updateDescriptor();
     flower.cells.push(cell);
     flower.cellsById.set(cell.id, cell);

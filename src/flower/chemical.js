@@ -134,8 +134,9 @@ const TRANSITION_OPERATOR_ORDER = {
   BOND_FORM: 0,
   SYNTHESIS: 1,
   EXCHANGE: 2,
-  BOND_BREAK: 3,
-  FRAGMENTATION: 4,
+  CHARGE_TRANSFER: 3,
+  BOND_BREAK: 4,
+  FRAGMENTATION: 5,
   NO_OP: 9,
 };
 
@@ -217,7 +218,7 @@ let chemicalCounter = 0;
 
 // Flyweight registry for unique chemical structures
 export class ChemicalRegistry {
-  static registry = new Map(); // structural key -> Chemical instance
+  static registry = new Map(); // invariant structural key -> isomorphism bucket
   static aliases = new Map(); // ids / explicit lookup keys -> Chemical instance
 
   static clear() {
@@ -233,7 +234,7 @@ export class ChemicalRegistry {
       return this.aliases.get(key);
     }
     if (this.registry.has(key)) {
-      return this.registry.get(key);
+      return this.registry.get(key)[0] || null;
     }
     const chem = Chemical.fromNotation(key);
     const registered = this.register(chem);
@@ -242,13 +243,21 @@ export class ChemicalRegistry {
   }
 
   static register(chemical) {
+    const aliased = this.aliases.get(chemical.id);
+    if (aliased) return aliased;
     const key = chemical.getStructuralKey();
     if (this.registry.has(key)) {
-      const existing = this.registry.get(key);
-      this.aliases.set(chemical.id, existing);
-      return existing;
+      const bucket = this.registry.get(key);
+      const existing = bucket.find((candidate) => candidate.isIsomorphicTo(chemical));
+      if (existing) {
+        this.aliases.set(chemical.id, existing);
+        return existing;
+      }
+      bucket.push(chemical);
+      this.aliases.set(chemical.id, chemical);
+      return chemical;
     }
-    this.registry.set(key, chemical);
+    this.registry.set(key, [chemical]);
     this.aliases.set(key, chemical);
     this.aliases.set(chemical.id, chemical);
     return chemical;
@@ -336,6 +345,9 @@ export class Chemical {
       siteDescriptors: null,
       motifSpectrum: null,
       motifDiagnostics: null,
+      siteDescriptorsByLimit: new Map(),
+      motifSpectrumByKey: new Map(),
+      motifDiagnosticsByKey: new Map(),
     };
     this._descriptor = null; // BigUint64 bit-packed properties
     this._structuralKey = null;
@@ -345,25 +357,87 @@ export class Chemical {
   getStructuralKey() {
     if (this._structuralKey) return this._structuralKey;
 
-    const nodes = this.nodes
-      .map((node, index) => [
-        index,
-        node.type ?? 0,
-        node.charge || 0,
-        node.chirality || 0,
-      ].join(":"))
-      .join(",");
-    const edges = this.edges
-      .map(([a, b, type = 0]) => {
-        const left = Math.min(a, b);
-        const right = Math.max(a, b);
-        return `${left}:${right}:${type || 0}`;
-      })
-      .sort()
-      .join(",");
-
-    this._structuralKey = `n${this.nodes.length}[${nodes}]e${this.edges.length}[${edges}]`;
+    if (!this.topology || this.topology.length !== this.nodes.length) this.initTopology();
+    let labels = this.nodes.map((node, index) => [
+      node.type ?? 0,
+      node.charge || 0,
+      node.chirality || 0,
+      this.topology[index]?.adj?.size || 0,
+    ].join(":"));
+    for (let round = 0; round < Math.max(1, this.nodes.length); round++) {
+      const next = this.nodes.map((_, index) => {
+        const neighborhood = [];
+        for (const neighbor of this.topology[index]?.adj || []) {
+          const edge = this.edges.find((candidate) => (
+            (candidate[0] === index && candidate[1] === neighbor) ||
+            (candidate[1] === index && candidate[0] === neighbor)
+          ));
+          neighborhood.push(`${this._edgeOrder(edge)}>${labels[neighbor]}`);
+        }
+        neighborhood.sort();
+        return stableHashString(`${labels[index]}|${neighborhood.join(",")}`);
+      });
+      if (next.every((label, index) => label === labels[index])) break;
+      labels = next;
+    }
+    const nodeTokens = labels.slice().sort();
+    const edgeTokens = this.edges.map((edge) => {
+      const left = labels[edge[0]];
+      const right = labels[edge[1]];
+      return `${left < right ? left : right}:${left < right ? right : left}:${this._edgeOrder(edge)}`;
+    }).sort();
+    this._structuralKey = `wl2:n${this.nodes.length}[${nodeTokens.join(",")}]e${this.edges.length}[${edgeTokens.join(",")}]`;
     return this._structuralKey;
+  }
+
+  isIsomorphicTo(other) {
+    if (!other || this.nodes.length !== other.nodes.length || this.edges.length !== other.edges.length) return false;
+    if (this.getStructuralKey() !== other.getStructuralKey()) return false;
+    const adjacency = (chemical) => {
+      const rows = Array.from({ length: chemical.nodes.length }, () => new Map());
+      for (const edge of chemical.edges) {
+        const order = chemical._edgeOrder(edge);
+        rows[edge[0]].set(edge[1], order);
+        rows[edge[1]].set(edge[0], order);
+      }
+      return rows;
+    };
+    const leftAdj = adjacency(this);
+    const rightAdj = adjacency(other);
+    const label = (node) => `${node.type ?? 0}:${node.charge || 0}:${node.chirality || 0}`;
+    const candidates = this.nodes.map((node, left) => other.nodes
+      .map((otherNode, right) => ({ otherNode, right }))
+      .filter(({ otherNode, right }) => label(node) === label(otherNode) && leftAdj[left].size === rightAdj[right].size)
+      .map(({ right }) => right));
+    if (candidates.some((values) => values.length === 0)) return false;
+    const order = this.nodes.map((_, index) => index)
+      .sort((a, b) => candidates[a].length - candidates[b].length || rightAdj[b]?.size - rightAdj[a]?.size || a - b);
+    const mapping = new Map();
+    const used = new Set();
+    let steps = 0;
+    const search = (depth) => {
+      if (++steps > 100000) return false;
+      if (depth >= order.length) return true;
+      const left = order[depth];
+      for (const right of candidates[left]) {
+        if (used.has(right)) continue;
+        let compatible = true;
+        for (const [mappedLeft, mappedRight] of mapping.entries()) {
+          if ((leftAdj[left].get(mappedLeft) || 0) !== (rightAdj[right].get(mappedRight) || 0)) {
+            compatible = false;
+            break;
+          }
+        }
+        if (!compatible) continue;
+        mapping.set(left, right);
+        used.add(right);
+        if (search(depth + 1)) return true;
+        mapping.delete(left);
+        used.delete(right);
+      }
+      return false;
+    };
+    return search(0);
   }
 
   getDescriptor() {
@@ -528,6 +602,9 @@ export class Chemical {
     this._cache.siteDescriptors = null;
     this._cache.motifSpectrum = null;
     this._cache.motifDiagnostics = null;
+    this._cache.siteDescriptorsByLimit = new Map();
+    this._cache.motifSpectrumByKey = new Map();
+    this._cache.motifDiagnosticsByKey = new Map();
     // this._descriptor stays as is, getDescriptor handles it via valid flag, 
     // but we can clear it to be safe/clean
     this._descriptor = null; 
@@ -848,7 +925,9 @@ export class Chemical {
         const order = this._edgeOrder(edge);
         chargeSum += order * (Chemical.extractEN(this.nodes[nb].type) - en);
       }
-      const charge = clampSigned(chargeSum / Math.max(1, valence * enMax));
+      const partialCharge = clampSigned(chargeSum / Math.max(1, valence * enMax));
+      const formalCharge = Math.max(-3, Math.min(3, Math.round(node.charge || 0)));
+      const charge = clampSigned(partialCharge + formalCharge / 3);
       const steric = clamp01((use / Math.max(0.25, radius)) ** 3 / 8);
       const branch = clamp01(Math.max(0, degree[index] - 2) / 3);
       const cycle = clamp01((cycleIncidence[index] || 0) / 3);
@@ -867,6 +946,8 @@ export class Chemical {
         satVal,
         enN,
         rN,
+        partialCharge,
+        formalCharge,
         charge,
         steric,
         branch,
@@ -1045,11 +1126,16 @@ export class Chemical {
     const safeRadius = Math.max(1, Math.min(3, Math.round(radius || 2)));
     const safeLimit = Math.max(1, Math.min(MOTIF_SPECTRUM_LIMIT, Math.round(limit || MOTIF_SPECTRUM_LIMIT)));
     const cacheKey = `${safeRadius}:${safeLimit}`;
-    if (this._cache.motifSpectrum?.key === cacheKey) return this._cache.motifSpectrum.values;
+    const cached = this._cache.motifSpectrumByKey?.get(cacheKey);
+    if (cached) {
+      this._cache.motifSpectrum = { key: cacheKey, values: cached.values };
+      this._cache.motifDiagnostics = cached.diagnostics;
+      return cached.values;
+    }
     const fields = this._computeFormalFields();
     const histogram = new Map();
-    let overflowWeight = 0;
-    let overflowCount = 0;
+    let canonicalizationOverflowWeight = 0;
+    let canonicalizationOverflowCount = 0;
     for (let root = 0; root < this.nodes.length; root++) {
       for (let r = 1; r <= safeRadius; r++) {
         const canonical = this._motifCanonicalToken(root, r, fields);
@@ -1061,14 +1147,15 @@ export class Chemical {
         current.radius = Math.min(current.radius, r);
         histogram.set(hash, current);
         if (canonical.overflow) {
-          overflowCount += 1;
-          overflowWeight += weight;
+          canonicalizationOverflowCount += 1;
+          canonicalizationOverflowWeight += weight;
         }
       }
     }
-    const values = [...histogram.values()]
-      .sort((a, b) => b.weight - a.weight || a.radius - b.radius || String(a.hash).localeCompare(String(b.hash)))
-      .slice(0, safeLimit)
+    const orderedEntries = [...histogram.values()]
+      .sort((a, b) => b.weight - a.weight || a.radius - b.radius || String(a.hash).localeCompare(String(b.hash)));
+    const discardedEntries = orderedEntries.slice(safeLimit);
+    const values = orderedEntries.slice(0, safeLimit)
       .map((entry) => ({
         hash: entry.hash,
         hashUnit: quantizedUnitHash(entry.hash),
@@ -1076,18 +1163,27 @@ export class Chemical {
         count: entry.count,
         weight: +entry.weight.toFixed(6),
       }));
-    this._cache.motifDiagnostics = {
-      overflowWeight,
-      overflowCount,
-      totalWeight: [...histogram.values()].reduce((sum, entry) => sum + entry.weight, 0),
+    const diagnostics = {
+      overflowWeight: discardedEntries.reduce((sum, entry) => sum + entry.weight, 0),
+      overflowCount: discardedEntries.length,
+      canonicalizationOverflowWeight,
+      canonicalizationOverflowCount,
+      totalWeight: orderedEntries.reduce((sum, entry) => sum + entry.weight, 0),
     };
+    this._cache.motifDiagnostics = diagnostics;
     this._cache.motifSpectrum = { key: cacheKey, values };
+    this._cache.motifSpectrumByKey.set(cacheKey, { values, diagnostics });
+    this._cache.motifDiagnosticsByKey.set(cacheKey, diagnostics);
     return values;
   }
 
   getSiteDescriptors(limit = SITE_DESCRIPTOR_LIMIT) {
     const safeLimit = Math.max(1, Math.min(SITE_DESCRIPTOR_LIMIT, Math.round(limit || SITE_DESCRIPTOR_LIMIT)));
-    if (this._cache.siteDescriptors?.limit === safeLimit) return this._cache.siteDescriptors.values;
+    const cached = this._cache.siteDescriptorsByLimit?.get(safeLimit);
+    if (cached) {
+      this._cache.siteDescriptors = { limit: safeLimit, values: cached };
+      return cached;
+    }
     const fields = this._computeFormalFields();
     const values = fields.nodes
       .map((node) => ({
@@ -1111,6 +1207,7 @@ export class Chemical {
       .sort((a, b) => b.score - a.score || b.free - a.free || b.strain - a.strain || a.atomIndex - b.atomIndex)
       .slice(0, safeLimit);
     this._cache.siteDescriptors = { limit: safeLimit, values };
+    this._cache.siteDescriptorsByLimit.set(safeLimit, values);
     return values;
   }
 
@@ -1185,9 +1282,7 @@ export class Chemical {
       label: dominantMotif
         ? `M${Math.round((dominantMotif.hashUnit || 0) * 255).toString(16).padStart(2, "0")}`
         : legacy.archetype,
-      hue: dominantMotif
-        ? (dominantMotif.hashUnit || 0)
-        : clamp01(0.12 + traits[4] * 0.45 + traits[5] * 0.25 - traits[1] * 0.12),
+      hue: clamp01(0.08 + traits[4] * 0.34 + traits[5] * 0.24 + traits[10] * 0.16 + traits[1] * 0.12 + traits[12] * 0.14),
       saturation: clamp01(0.28 + traits[5] * 0.22 + traits[10] * 0.18 + traits[12] * 0.16 + traits[14] * 0.14),
       value: clamp01(0.32 + traits[3] * 0.20 + traits[7] * 0.18 + traits[15] * 0.14 + traits[0] * 0.10),
       mass: traits[0],
@@ -1216,10 +1311,11 @@ export class Chemical {
     const semanticValue = clamp01(
       0.24
       + summary.value * 0.40
-      + structuralTone * 0.30
-      + traits[10] * 0.08
+      + structuralTone * 0.04
+      + traits[10] * 0.18
       + traits[14] * 0.06
-      - traits[15] * 0.12
+      + traits[3] * 0.12
+      - traits[15] * 0.10
     );
     summary.semanticColor = chroma.map((channel) => clamp01(
       semanticValue * (1 - summary.saturation + summary.saturation * channel)
@@ -1233,10 +1329,7 @@ export class Chemical {
     const traits = this.getTraitVector();
     const motifs = this.getMotifSpectrum(2, 4);
     const sites = this.getSiteDescriptors(4);
-    const dominantMotif = motifs[0] || null;
-    const motifHue = dominantMotif
-      ? dominantMotif.hashUnit || 0
-      : clamp01(0.08 + traits[4] * 0.36 + traits[5] * 0.28 + traits[10] * 0.18 - traits[1] * 0.10);
+    const motifHue = clamp01(0.06 + traits[4] * 0.30 + traits[5] * 0.22 + traits[10] * 0.16 + traits[12] * 0.16 + traits[1] * 0.10 + traits[9] * 0.06);
     const motifWeight = clamp01(traits[11]);
     const sitePolarity = sites.length
       ? clamp01(mean(sites.map((site) => Math.abs(site.polarity || 0))))
@@ -1256,15 +1349,18 @@ export class Chemical {
       + traits[7] * 0.10
     );
     const oscillator = clamp01(0.20 + conjugation * 0.34 + chargeTransfer * 0.24 + defectTail * 0.16 + motifWeight * 0.06);
+    const absorptionBands = [0.08, 0.25, 0.42, 0.59, 0.76, 0.93].map((center, index) => clamp01(
+      0.06
+      + oscillator * spectralBand(gap, center, 0.16 + index * 0.012)
+      + chargeTransfer * (index >= 2 && index <= 4 ? 0.12 : 0.05)
+      + defectTail * (index <= 2 ? 0.10 : 0.04)
+      + conjugation * (index >= 3 ? 0.07 : 0.03)
+    ));
     const absorption = [
-      clamp01(0.10 + oscillator * spectralBand(gap, 0.24, 0.18) + chargeTransfer * 0.18 + defectTail * 0.08),
-      clamp01(0.10 + oscillator * spectralBand(gap, 0.52, 0.20) + chargeTransfer * 0.10 + bandNarrowing * 0.08),
-      clamp01(0.10 + oscillator * spectralBand(gap, 0.80, 0.22) + conjugation * 0.08 + traits[3] * 0.06),
+      clamp01(absorptionBands[3] * 0.15 + absorptionBands[4] * 0.30 + absorptionBands[5] * 0.55),
+      clamp01(absorptionBands[1] * 0.15 + absorptionBands[2] * 0.35 + absorptionBands[3] * 0.35 + absorptionBands[4] * 0.15),
+      clamp01(absorptionBands[0] * 0.55 + absorptionBands[1] * 0.35 + absorptionBands[2] * 0.10),
     ];
-    const motifAbsorptionRgb = hueToRgb(motifHue, clamp01(0.42 + oscillator * 0.42), clamp01(0.25 + oscillator * 0.55));
-    absorption[0] = clamp01(absorption[0] * 0.86 + (1 - motifAbsorptionRgb[0]) * 0.14);
-    absorption[1] = clamp01(absorption[1] * 0.86 + (1 - motifAbsorptionRgb[1]) * 0.14);
-    absorption[2] = clamp01(absorption[2] * 0.86 + (1 - motifAbsorptionRgb[2]) * 0.14);
     const summaryColor = this.getFormalSummary().semanticColor;
     const semanticAbsorption = (summaryColor || [0.5, 0.5, 0.5])
       .map((channel) => clamp01(-Math.log(Math.max(0.08, clamp01(channel))) / 2.5));
@@ -1280,13 +1376,16 @@ export class Chemical {
     const chromophoreRgb = hueToRgb(
       motifHue,
       clamp01(0.58 + oscillator * 0.30 + motifWeight * 0.12),
-      clamp01(0.30 + quantizedUnitHash(this.getStructuralKey()) * 0.46 + (1 - traits[15]) * 0.10)
+      clamp01(0.36 + traits[3] * 0.22 + traits[7] * 0.16 + (1 - traits[15]) * 0.12)
     );
-    const rgb = [
+    const causalRgb = [
       clamp01((summaryColor?.[0] ?? spectralReflectance[0]) * 0.42 + spectralReflectance[0] * 0.28 + chromophoreRgb[0] * 0.30),
       clamp01((summaryColor?.[1] ?? spectralReflectance[1]) * 0.42 + spectralReflectance[1] * 0.28 + chromophoreRgb[1] * 0.30),
       clamp01((summaryColor?.[2] ?? spectralReflectance[2]) * 0.42 + spectralReflectance[2] * 0.28 + chromophoreRgb[2] * 0.30),
     ];
+    const causalValue = Math.max(...causalRgb);
+    const identityTint = hueToRgb(quantizedUnitHash(this.getStructuralKey()), 0.55, causalValue);
+    const rgb = causalRgb.map((channel, index) => clamp01(channel * 0.90 + identityTint[index] * 0.10));
     const edgeRaw = [
       clamp01(0.18 + defectTail * 0.34 + chargeTransfer * 0.24 + traits[5] * 0.14 + siteActivity * 0.10),
       clamp01(0.18 + chargeTransfer * 0.34 + sitePolarity * 0.24 + traits[4] * 0.14 + traits[6] * 0.10),
@@ -1306,6 +1405,7 @@ export class Chemical {
     const projection = {
       rgb,
       absorption: opticalAbsorption,
+      absorptionBands,
       hue: rgbToHue(rgb),
       saturation: rgbMax > 0.000001 ? clamp01((rgbMax - rgbMin) / rgbMax) : 0,
       value: rgbMax,
@@ -1322,30 +1422,76 @@ export class Chemical {
 
   _formalEnergy(env = {}) {
     const fields = this._computeFormalFields();
-    const traits = this.getTraitVector();
     const eAtom = mean(fields.nodes.map((node) => 0.35 * node.over + 0.2 * node.steric + 0.15 * Math.abs(node.charge) + 0.15 * node.branch + 0.15 * (1 - node.free) * node.cycle));
     const eBond = mean(fields.edges.map((edge) => 0.55 * (1 - edge.bondStability) + 0.45 * edge.bondStrain));
     const eField = variance(fields.nodes.map((node) => node.enN)) * (0.5 + 0.5 * mean(fields.nodes.map((node) => Math.abs(node.charge))));
-    const eMotif = clamp01(0.5 * traits[10] + 0.3 * fields.meanCycleStrain + 0.2 * (1 - traits[11]));
+    const eMotif = clamp01(
+      0.38 * fields.cycleRankNorm
+      + 0.32 * fields.meanCycleStrain
+      + 0.20 * fields.compactness
+      + 0.10 * saturate(Math.max(0, fields.components - 1), 3)
+    );
     const intrinsic = clamp01(0.3 * eAtom + 0.3 * eBond + 0.2 * eField + 0.2 * eMotif);
     return clamp01(intrinsic + 0.1 * (env.pressure || 0) * mean(fields.nodes.map((node) => node.steric)) - 0.1 * (env.fieldAlignment || 0) * mean(fields.nodes.map((node) => Math.abs(node.charge))));
   }
 
+  _formalChargeTotal() {
+    return this.nodes.reduce((sum, node) => sum + Math.max(-3, Math.min(3, Math.round(node.charge || 0))), 0);
+  }
+
+  _normalizeReactionEnvironment(env = {}) {
+    const temperatureK = Number.isFinite(env.temperatureK)
+      ? env.temperatureK
+      : Number.isFinite(env.temperature)
+        ? (env.temperature < 170 ? env.temperature + 273.15 : env.temperature)
+        : 298.15;
+    return {
+      ...env,
+      temperatureK,
+      availableEnergy: Number.isFinite(env.availableEnergy)
+        ? env.availableEnergy
+        : clamp01((temperatureK * PHYS.kB) / 2),
+    };
+  }
+
+  evaluateTransitionCandidate(candidate, other, env = {}) {
+    const reactionEnv = this._normalizeReactionEnvironment(env);
+    const materialized = this._materializeTransition(candidate, other);
+    if (!materialized) return null;
+    const initialAtoms = this.nodes.length + (other?.nodes?.length || 0);
+    const initialCharge = this._formalChargeTotal() + (other?._formalChargeTotal?.() || 0);
+    const productAtoms = materialized.products.reduce((sum, product) => sum + product.nodes.length, 0);
+    const productCharge = materialized.products.reduce((sum, product) => sum + product._formalChargeTotal(), 0);
+    if (productAtoms !== initialAtoms || productCharge !== initialCharge) return null;
+    const reactantEnergy = this._formalEnergy(reactionEnv) + (other?._formalEnergy?.(reactionEnv) || 0);
+    const productEnergy = materialized.products.reduce((sum, product) => sum + product._formalEnergy(reactionEnv), 0);
+    const deltaE = clampSigned(productEnergy - reactantEnergy);
+    const activation = clamp01(candidate.barrier + Math.max(0, deltaE) - (reactionEnv.catalyticDrive || reactionEnv.catalyticHelp || 0));
+    if (activation > reactionEnv.availableEnergy) return null;
+    return { ...candidate, deltaE, activation };
+  }
+
   interactionWith(other, env = {}) {
-    const temperature = Number.isFinite(env.temperature) ? env.temperature : 298;
-    const availableEnergy = Number.isFinite(env.availableEnergy)
-      ? env.availableEnergy
-      : clamp01((temperature * PHYS.kB) / 2);
-    const candidates = this._enumerateInteractionCandidates(other, { ...env, temperature, availableEnergy });
-    const legal = candidates
-      .filter((candidate) => candidate.operator === "NO_OP" || candidate.activation <= availableEnergy)
+    const reactionEnv = this._normalizeReactionEnvironment(env);
+    const candidates = this._enumerateInteractionCandidates(other, reactionEnv)
       .sort((a, b) => (
-        q8(a.activation) - q8(b.activation) ||
-        q8Signed(a.deltaE) - q8Signed(b.deltaE) ||
+        q8(a.barrier) - q8(b.barrier) ||
         q8(b.compatibility) - q8(a.compatibility) ||
         (TRANSITION_OPERATOR_ORDER[a.operator] ?? 8) - (TRANSITION_OPERATOR_ORDER[b.operator] ?? 8) ||
         a.tieKey.localeCompare(b.tieKey)
       ));
+    const legal = [];
+    for (const candidate of candidates.slice(0, INTERACTION_CANDIDATE_LIMIT)) {
+      const evaluated = this.evaluateTransitionCandidate(candidate, other, reactionEnv);
+      if (evaluated) legal.push(evaluated);
+    }
+    legal.sort((a, b) => (
+      q8(a.activation) - q8(b.activation) ||
+      q8Signed(a.deltaE) - q8Signed(b.deltaE) ||
+      q8(b.compatibility) - q8(a.compatibility) ||
+      (TRANSITION_OPERATOR_ORDER[a.operator] ?? 8) - (TRANSITION_OPERATOR_ORDER[b.operator] ?? 8) ||
+      a.tieKey.localeCompare(b.tieKey)
+    ));
     const ordered = legal.length ? legal : [{
       operator: "NO_OP",
       type: "noop",
@@ -1373,7 +1519,7 @@ export class Chemical {
       candidate.compatibility = clamp01(candidate.compatibility || 0);
       candidate.deltaE = clampSigned(candidate.deltaE || 0);
       candidate.barrier = clamp01(candidate.barrier || 0);
-      candidate.activation = clamp01(candidate.barrier + Math.max(0, candidate.deltaE) - (env.catalyticHelp || 0) - (env.temperature || 0) * 0.0001);
+      candidate.activation = candidate.barrier;
       candidate.tieKey = candidate.tieKey || `${candidate.operator}:${candidate.i ?? ""}:${candidate.j ?? ""}:${candidate.idx ?? ""}`;
       candidates.push(candidate);
     };
@@ -1409,18 +1555,46 @@ export class Chemical {
     const boundedSelfPairs = selfPairs.slice(0, INTERACTION_CANDIDATE_LIMIT);
     for (const [left, right] of boundedSelfPairs) {
       const compatibility = this._siteCompatibility(left, right, env);
-      const barrier = clamp01(0.35 * (1 - Math.min(left.accessibility, right.accessibility)) + 0.25 * mean([left.strain, right.strain]) + 0.2 * (1 - compatibility));
-      pushCandidate({
-        operator: "BOND_FORM",
-        type: "form",
-        mol: "A",
-        i: left.atomIndex,
-        j: right.atomIndex,
-        E: barrier - compatibility,
-        compatibility,
-        deltaE: barrier - compatibility,
-        barrier,
-      });
+      const maxOrder = Math.max(1, Math.min(3, Math.floor(Math.min(
+        selfFields.nodes[left.atomIndex]?.freeRaw || 0,
+        selfFields.nodes[right.atomIndex]?.freeRaw || 0,
+      ))));
+      for (let order = 1; order <= maxOrder; order++) {
+        const barrier = clamp01(0.35 * (1 - Math.min(left.accessibility, right.accessibility)) + 0.25 * mean([left.strain, right.strain]) + 0.2 * (1 - compatibility) + (order - 1) * 0.06);
+        pushCandidate({
+          operator: "BOND_FORM",
+          type: "form",
+          mol: "A",
+          i: left.atomIndex,
+          j: right.atomIndex,
+          bondType: order - 1,
+          E: barrier - compatibility,
+          compatibility,
+          deltaE: barrier - compatibility,
+          barrier,
+          tieKey: `BOND_FORM:A:${left.atomIndex}-${right.atomIndex}:${order}`,
+        });
+      }
+    }
+
+    for (const edge of selfFields.edges.slice(0, INTERACTION_CANDIDATE_LIMIT)) {
+      const left = selfFields.nodes[edge.a];
+      const right = selfFields.nodes[edge.b];
+      const negative = left.en >= right.en ? edge.a : edge.b;
+      const positive = negative === edge.a ? edge.b : edge.a;
+      if ((this.nodes[negative].charge || 0) > -3 && (this.nodes[positive].charge || 0) < 3) {
+        const compatibility = clamp01(edge.enDiff * 0.65 + (1 - edge.bondStrain) * 0.35);
+        pushCandidate({
+          operator: "CHARGE_TRANSFER",
+          type: "charge",
+          mol: "A",
+          negative,
+          positive,
+          compatibility,
+          barrier: clamp01(0.18 + (1 - compatibility) * 0.34),
+          tieKey: `CHARGE_TRANSFER:A:${positive}>${negative}`,
+        });
+      }
     }
 
     for (const edge of selfFields.edges.slice(0, INTERACTION_CANDIDATE_LIMIT)) {
@@ -1456,19 +1630,27 @@ export class Chemical {
         for (const right of otherSites) {
           if ((otherFields.nodes[right.atomIndex]?.freeRaw || 0) < 1) continue;
           const compatibility = this._siteCompatibility(left, right, env);
-          const barrier = clamp01(0.35 * (1 - Math.min(left.accessibility, right.accessibility)) + 0.25 * mean([left.strain, right.strain]) + 0.2 * (1 - compatibility));
-          const candidate = {
-            operator: "SYNTHESIS",
-            type: "cross",
-            i: left.atomIndex,
-            j: right.atomIndex,
-            E: barrier - compatibility,
-            compatibility,
-            deltaE: barrier - compatibility,
-            barrier,
-          };
-          crossCandidates.push(candidate);
-          pushCandidate(candidate);
+          const maxOrder = Math.max(1, Math.min(3, Math.floor(Math.min(
+            selfFields.nodes[left.atomIndex]?.freeRaw || 0,
+            otherFields.nodes[right.atomIndex]?.freeRaw || 0,
+          ))));
+          for (let order = 1; order <= maxOrder; order++) {
+            const barrier = clamp01(0.35 * (1 - Math.min(left.accessibility, right.accessibility)) + 0.25 * mean([left.strain, right.strain]) + 0.2 * (1 - compatibility) + (order - 1) * 0.06);
+            const candidate = {
+              operator: "SYNTHESIS",
+              type: "cross",
+              i: left.atomIndex,
+              j: right.atomIndex,
+              bondType: order - 1,
+              E: barrier - compatibility,
+              compatibility,
+              deltaE: barrier - compatibility,
+              barrier,
+              tieKey: `SYNTHESIS:${left.atomIndex}-${right.atomIndex}:${order}`,
+            };
+            crossCandidates.push(candidate);
+            pushCandidate(candidate);
+          }
         }
       }
       const breakEdges = [
@@ -2070,12 +2252,11 @@ export class Chemical {
     return true;
   }
 
-  canReactWith(other, env = { temperature: 298 }) {
+  canReactWith(other, env = { temperatureK: 298.15 }) {
     return this.interactionWith(other, env).transitions.some((transition) => transition.type !== "noop");
   }
 
-  reactWith(other, env = { temperature: 298 }) {
-    const T = env.temperature;
+  reactWith(other, env = { temperatureK: 298.15 }) {
     const initialAtoms = this.nodes.length + (other ? other.nodes.length : 0);
     
     // Pre-calculate stats for insight
@@ -2084,7 +2265,7 @@ export class Chemical {
     const preStability = (preA.stability + (preB ? preB.stability : 0)) / (preB ? 2 : 1);
     const preEnergy = (preA.energyDensity + (preB ? preB.energyDensity : 0)) / (preB ? 2 : 1);
 
-    const transitions = this._findAllTransitions(other, T);
+    const transitions = this.interactionWith(other, env).transitions.filter((transition) => transition.type !== "noop");
     if (transitions.length === 0) {
       return {
         products: [this, other].filter(Boolean),
@@ -2098,7 +2279,7 @@ export class Chemical {
     let result = null;
     for (const transition of transitions) {
       result = this._materializeTransition(transition, other);
-      if (result && (result.bondsFormed > 0 || result.bondsBroken > 0 || transition.operator === "NO_OP")) break;
+      if (result && (result.bondsFormed > 0 || result.bondsBroken > 0 || result.chargeTransferred > 0 || transition.operator === "NO_OP")) break;
     }
     if (!result) {
       result = {
@@ -2152,10 +2333,10 @@ export class Chemical {
     return result;
   }
 
-  _findAllTransitions(other, T) {
+  _findAllTransitions(other, temperatureK) {
     return this.interactionWith(other, {
-      temperature: T,
-      availableEnergy: clamp01((T * PHYS.kB) / 2),
+      temperatureK,
+      availableEnergy: clamp01((temperatureK * PHYS.kB) / 2),
     }).transitions.filter((transition) => transition.type !== "noop");
   }
 
@@ -2195,6 +2376,8 @@ export class Chemical {
         return this._materializeBondBreak(transition, other);
       case "EXCHANGE":
         return this._materializeExchange(transition, other);
+      case "CHARGE_TRANSFER":
+        return this._materializeChargeTransfer(transition, other);
       default:
         return {
           products: [this, other].filter(Boolean),
@@ -2208,7 +2391,7 @@ export class Chemical {
   _materializeBondForm(transition, other) {
     if (!Number.isInteger(transition.i) || !Number.isInteger(transition.j)) return null;
     const clone = this._deepClone();
-    if (!clone.addEdgeIncremental(transition.i, transition.j, 0)) return null;
+    if (!clone.addEdgeIncremental(transition.i, transition.j, transition.bondType || 0)) return null;
     clone.initTopology();
     return {
       products: [clone, other].filter(Boolean),
@@ -2223,7 +2406,7 @@ export class Chemical {
     if (!other || !Number.isInteger(transition.i) || !Number.isInteger(transition.j)) return null;
     const merged = this._mergedWith(other);
     const offset = this.nodes.length;
-    if (!merged.addEdgeIncremental(transition.i, transition.j + offset, 0)) return null;
+    if (!merged.addEdgeIncremental(transition.i, transition.j + offset, transition.bondType || 0)) return null;
     merged.initTopology();
     return {
       products: [merged],
@@ -2258,13 +2441,15 @@ export class Chemical {
       const sourceA = this._deepClone();
       const sourceB = other._deepClone();
       const breakTarget = transition.mol === "B" ? sourceB : sourceA;
+      const brokenEdge = breakTarget.edges.find((edge) => Chemical._edgeKey(edge[0], edge[1]) === Chemical._edgeKey(transition.breakI, transition.breakJ));
+      const bondType = brokenEdge?.[2] || 0;
       if (!breakTarget.removeEdgeIncremental(transition.breakI, transition.breakJ)) return null;
       breakTarget.initTopology();
       const merged = sourceA._mergedWith(sourceB);
       const offset = sourceA.nodes.length;
       const left = transition.i;
       const right = transition.j + offset;
-      if (!merged.addEdgeIncremental(left, right, 0)) return null;
+      if (!merged.addEdgeIncremental(left, right, transition.bondType ?? bondType)) return null;
       merged.initTopology();
       return {
         products: [merged],
@@ -2276,13 +2461,37 @@ export class Chemical {
     }
 
     const clone = this._deepClone();
+    const brokenEdge = clone.edges.find((edge) => Chemical._edgeKey(edge[0], edge[1]) === Chemical._edgeKey(transition.breakI, transition.breakJ));
+    const bondType = brokenEdge?.[2] || 0;
     if (!clone.removeEdgeIncremental(transition.breakI, transition.breakJ)) return null;
-    if (!clone.addEdgeIncremental(transition.i, transition.j, 0)) return null;
+    if (!clone.addEdgeIncremental(transition.i, transition.j, transition.bondType ?? bondType)) return null;
     clone.initTopology();
     return {
       products: [clone],
       bondsFormed: 1,
       bondsBroken: 1,
+      changes: [transition],
+      transition,
+    };
+  }
+
+  _materializeChargeTransfer(transition, other) {
+    const molA = this._deepClone();
+    const molB = other ? other._deepClone() : null;
+    const target = transition.mol === "B" ? molB : molA;
+    if (!target || !Number.isInteger(transition.negative) || !Number.isInteger(transition.positive)) return null;
+    const negative = target.nodes[transition.negative];
+    const positive = target.nodes[transition.positive];
+    if (!negative || !positive) return null;
+    if ((negative.charge || 0) <= -3 || (positive.charge || 0) >= 3) return null;
+    negative.charge = Math.max(-3, Math.round(negative.charge || 0) - 1);
+    positive.charge = Math.min(3, Math.round(positive.charge || 0) + 1);
+    target.initTopology();
+    return {
+      products: [molA, molB].filter(Boolean),
+      bondsFormed: 0,
+      bondsBroken: 0,
+      chargeTransferred: 1,
       changes: [transition],
       transition,
     };
@@ -2447,8 +2656,9 @@ export class Chemical {
           rng.gaussian(GENERATION.en.mean, GENERATION.en.stddev),
         ),
       );
-      const enBits =
-        Math.floor(enVal * ACTIVE_SCHEME.en.multiplier) & ACTIVE_SCHEME.en.mask;
+      const enBits = rng.next() < 0.14
+        ? Math.floor(rng.next() * (ACTIVE_SCHEME.en.mask + 1))
+        : Math.floor(enVal * ACTIVE_SCHEME.en.multiplier) & ACTIVE_SCHEME.en.mask;
       const rVal = Math.max(
         GENERATION.radius.min,
         Math.min(
@@ -2456,8 +2666,9 @@ export class Chemical {
           rng.gaussian(GENERATION.radius.mean, GENERATION.radius.stddev),
         ),
       );
-      const rBits =
-        Math.floor(
+      const rBits = rng.next() < 0.18
+        ? Math.floor(rng.next() * (ACTIVE_SCHEME.radius.mask + 1))
+        : Math.floor(
           (rVal - ACTIVE_SCHEME.radius.offset) /
             ACTIVE_SCHEME.radius.multiplier,
         ) & ACTIVE_SCHEME.radius.mask;
@@ -2509,9 +2720,15 @@ export class Chemical {
         if (deg[i] >= Chemical.extractValence(this.nodes[i].type)) continue;
         if (deg[j] >= Chemical.extractValence(this.nodes[j].type)) continue;
 
-        if (this.addEdgeIncremental(i, j, 0)) {
-          deg[i]++;
-          deg[j]++;
+        const freeOrder = Math.min(
+          this.topology[i]?.freeValence || 0,
+          this.topology[j]?.freeValence || 0,
+          3,
+        );
+        const bondType = Math.max(0, Math.min(2, Math.floor(rng.next() * Math.max(1, freeOrder))));
+        if (this.addEdgeIncremental(i, j, bondType)) {
+          deg[i] += bondType + 1;
+          deg[j] += bondType + 1;
           added.add(i);
           added.add(j);
         }
@@ -2519,6 +2736,18 @@ export class Chemical {
 
       if (added.size === 0) break;
       iteration++;
+    }
+
+    if (this.nodes.length > 1 && rng.next() < 0.35) {
+      const ordered = this.nodes
+        .map((node, index) => ({ index, en: Chemical.extractEN(node.type) }))
+        .sort((a, b) => a.en - b.en || a.index - b.index);
+      const positive = ordered[0]?.index;
+      const negative = ordered[ordered.length - 1]?.index;
+      if (positive !== negative && positive !== undefined && negative !== undefined) {
+        this.nodes[positive].charge = 1;
+        this.nodes[negative].charge = -1;
+      }
     }
 
     this._invalidateCache();

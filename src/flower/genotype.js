@@ -6,6 +6,82 @@ const LEGACY_GENE_NUCLEOTIDE_LENGTH = 34;
 const LEGACY_EXPECTED_BITS = LEGACY_GENE_COUNT * LEGACY_GENE_NUCLEOTIDE_LENGTH * 2;
 const NUCLEOTIDE_TO_BITS = { A: '00', T: '01', C: '10', G: '11' };
 const BITS_TO_NUCLEOTIDE = { '00': 'A', '01': 'T', '10': 'C', '11': 'G' };
+const NUCLEOTIDE_VALUE = { A: 0, T: 1, C: 2, G: 3 };
+const PROMOTER_DIMENSIONS = 12;
+const RECEPTOR_DIMENSIONS = 8;
+const RECEPTOR_LOBES = 4;
+
+function clamp01(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function mean(values, fallback = 0.5) {
+  if (!values.length) return fallback;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function normalizedEntropy(values) {
+  if (!values.length) return 0;
+  const counts = new Map();
+  for (const value of values) counts.set(value, (counts.get(value) || 0) + 1);
+  let entropy = 0;
+  for (const count of counts.values()) {
+    const p = count / values.length;
+    entropy -= p * Math.log2(p);
+  }
+  return clamp01(entropy / 4);
+}
+
+function contractBucket(target) {
+  let bucket = 0;
+  for (let i = 0; i < 6; i++) {
+    if ((target[i] || 0) >= 0.5) bucket |= 1 << i;
+  }
+  return bucket;
+}
+
+function hammingDistance(a, b) {
+  let value = (a ^ b) & 0x3f;
+  let count = 0;
+  while (value) {
+    count += value & 1;
+    value >>>= 1;
+  }
+  return count;
+}
+
+export function compileGeneContract(gene, geneIndex = 0) {
+  const sequence = String(gene?.sequence || '');
+  const opcodes = sequence.match(/.{1,2}/g) || [];
+  const values = opcodes.map((opcode) => {
+    const left = NUCLEOTIDE_VALUE[opcode[0]] || 0;
+    const right = NUCLEOTIDE_VALUE[opcode[1]] || 0;
+    return (left * 4 + right) / 15;
+  });
+  const promoterTarget = Array.from({ length: PROMOTER_DIMENSIONS }, (_, dimension) => mean(
+    values.filter((_, index) => index % PROMOTER_DIMENSIONS === dimension),
+    ((geneIndex + dimension * 7) % 16) / 15,
+  ));
+  const receptorLobes = Array.from({ length: RECEPTOR_LOBES }, (_, lobe) => ({
+    target: Array.from({ length: RECEPTOR_DIMENSIONS }, (_, dimension) => mean(
+      values.filter((_, index) => (index + lobe * 3) % RECEPTOR_DIMENSIONS === dimension),
+      ((geneIndex * 3 + lobe * 5 + dimension * 7) % 16) / 15,
+    )),
+    motifTarget: mean(values.filter((_, index) => index % RECEPTOR_LOBES === lobe), (geneIndex % 16) / 15),
+  }));
+  const entropy = normalizedEntropy(values);
+  const bandwidth = 0.12 + entropy * 0.38;
+  return {
+    geneIndex,
+    promoterTarget,
+    promoterBandwidth: bandwidth,
+    promoterBucket: contractBucket(promoterTarget),
+    receptorLobes,
+    receptorBandwidth: 0.10 + entropy * 0.34,
+    specificity: 1 - entropy * 0.65,
+  };
+}
 
 function encodeSequence(sequence = '') {
   let binary = '';
@@ -52,6 +128,8 @@ function randomUnit(rng) {
 export class Genotype {
   constructor(genes) {
     this.genes = genes || this.generateInitialGenes(config.genotype.defaults.geneCount);
+    this._compiledGeneContracts = null;
+    this._promoterBuckets = null;
     // this.genes = this.generateRandomGenes();
   }
 
@@ -74,6 +152,37 @@ export class Genotype {
 
   getLinearLength() {
     return this.genes.reduce((total, gene) => total + (gene.sequence?.length || 0), 0);
+  }
+
+  getCompiledGeneContracts() {
+    if (this._compiledGeneContracts) return this._compiledGeneContracts;
+    this._compiledGeneContracts = this.genes.map((gene, index) => compileGeneContract(gene, index));
+    this._promoterBuckets = Array.from({ length: 64 }, () => []);
+    for (const contract of this._compiledGeneContracts) {
+      this._promoterBuckets[contract.promoterBucket].push(contract);
+    }
+    return this._compiledGeneContracts;
+  }
+
+  getPromoterCandidates(field, limit = 48) {
+    this.getCompiledGeneContracts();
+    if (!this._compiledGeneContracts.length) return [];
+    const bucket = contractBucket(field || []);
+    const candidates = [];
+    for (let distance = 0; distance <= 6 && candidates.length < limit; distance++) {
+      for (let index = 0; index < 64; index++) {
+        if (hammingDistance(bucket, index) !== distance) continue;
+        candidates.push(...this._promoterBuckets[index]);
+      }
+    }
+    return candidates
+      .map((contract) => ({
+        contract,
+        coarseDistance: contract.promoterTarget.slice(0, 6).reduce((sum, target, index) => sum + Math.abs(target - (field[index] || 0)), 0),
+      }))
+      .sort((a, b) => a.coarseDistance - b.coarseDistance || a.contract.geneIndex - b.contract.geneIndex)
+      .slice(0, limit)
+      .map((entry) => entry.contract);
   }
 
   mutate(rate1 = 0.2, rate2 = 0.2, options = {}) {

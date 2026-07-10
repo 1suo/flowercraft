@@ -7,6 +7,11 @@ const CHEMICAL_CAPACITY = 16;
 const TRANSFER_CHEMICAL_LIMIT = 4;
 const CONTEXT_BYTE_COUNT = 16;
 const ECOLOGY_DETAIL_LIMIT = 4;
+const REACTION_MOLECULE_LIMIT = 4;
+const REACTION_TRANSITION_LIMIT = 4;
+const REACTION_INTERACTION_LIMIT = 3;
+const REACTION_COOLDOWN_TICKS = 6;
+const GROWTH_COOLDOWN_TICKS = 4;
 const FORMAL_COLOR_BYTE_RANGES = [
   [55, 110],  // rigidity/stiffness produced by formal ecology projection
   [140, 200], // mobility/fluidity
@@ -38,6 +43,16 @@ function smoothRise(value, low, high) {
 
 function softBand(value, center, radius) {
   return clamp01(1 - Math.abs(value - center) / radius);
+}
+
+function circularDistance(a, b) {
+  const delta = Math.abs(clamp01(a) - clamp01(b));
+  return Math.min(delta, 1 - delta);
+}
+
+function gaussianAffinity(distanceSquared, bandwidth) {
+  const width = Math.max(0.04, bandwidth || 0.2);
+  return clamp01(Math.exp(-distanceSquared / (2 * width * width)));
 }
 
 function colorChannel(value) {
@@ -129,6 +144,7 @@ export class Cell {
     this.generation = generation;
 
     this.chemicalContext = new Map();
+    this._chemistryRevision = 0;
     // Initialize with a few basic chemicals (Universal Substrate)
     this._initializeSubstrate();
 
@@ -136,6 +152,7 @@ export class Cell {
       age: 0,
       mass: 0,
     };
+    this.structuralMass = 0;
     
     this.history = [];
 
@@ -170,17 +187,18 @@ export class Cell {
     // Cells start empty and must absorb chemicals from the environment or neighbors
   }
 
-  updateDescriptor() {
-    const ecology = this.getChemicalEcologyDescriptor();
+  updateDescriptor(force = true) {
+    const ecology = this.getChemicalEcologyDescriptor(force);
     this.descriptor = this.projectChemicalEcology(ecology);
   }
 
+  markChemistryChanged() {
+    this._chemistryRevision++;
+  }
+
   getChemicalEcologyDescriptor(force = false) {
-    const signature = Array.from(this.chemicalContext.entries())
-      .sort(([a], [b]) => String(a).localeCompare(String(b)))
-      .map(([id, item]) => `${id}:${item.chemical?.id || ""}:${Math.round((item.amount || 0) * 1000000)}`)
-      .join("|");
-    if (!force && this._ecologyCache?.signature === signature) return this._ecologyCache.values;
+    if (!force && this._ecologyCache?.revision === this._chemistryRevision) return this._ecologyCache.values;
+    const signature = `r${this._chemistryRevision}:s${Math.round(this.structuralMass * 1000000)}`;
 
     const ecology = new Float32Array(64);
     const entries = [];
@@ -200,9 +218,10 @@ export class Cell {
       totalAmount += amount;
     }
 
-    this.metrics.mass = totalAmount;
+    this.metrics.chemicalMass = totalAmount;
+    this.metrics.mass = totalAmount + this.structuralMass;
     if (totalAmount <= 0) {
-      this._ecologyCache = { signature, values: ecology };
+      this._ecologyCache = { signature, revision: this._chemistryRevision, values: ecology };
       return ecology;
     }
 
@@ -292,7 +311,7 @@ export class Cell {
     ecology[62] = clamp01(0.25 * ecology[41] + 0.2 * ecology[43] + 0.2 * ecology[14] + 0.2 * ecology[10] + 0.15 * ecology[47]);
     ecology[63] = clamp01(0.3 * ecology[5] + 0.25 * ecology[9] + 0.2 * ecology[10] + 0.15 * ecology[40] + 0.1 * ecology[57]);
 
-    this._ecologyCache = { signature, values: ecology };
+    this._ecologyCache = { signature, revision: this._chemistryRevision, values: ecology };
     return ecology;
   }
 
@@ -377,6 +396,72 @@ export class Cell {
     const normalized = Math.floor(Math.abs(index)) % CONTEXT_BYTE_COUNT;
     if (normalized < 8) return this.getDescriptorByte(normalized);
     return this.getTopologyByte(normalized - 8);
+  }
+
+  getPromoterField() {
+    const ecology = this.getChemicalEcologyDescriptor();
+    return [
+      ecology[3] || 0,
+      ecology[4] || 0,
+      ecology[5] || 0,
+      ecology[6] || 0,
+      ecology[7] || 0,
+      ecology[10] || 0,
+      ecology[14] || 0,
+      ecology[47] || 0,
+      this.getTopologyByte(0) / 255,
+      this.getTopologyByte(5) / 255,
+      this.getTopologyByte(6) / 255,
+      clamp01(this.generation / 64),
+    ];
+  }
+
+  getPromoterAffinity(contract, field = this.getPromoterField()) {
+    if (!contract?.promoterTarget?.length) return 0;
+    const distanceSquared = contract.promoterTarget.reduce((sum, target, index) => {
+      const delta = target - (field[index] || 0);
+      return sum + delta * delta;
+    }, 0) / contract.promoterTarget.length;
+    return gaussianAffinity(distanceSquared, contract.promoterBandwidth);
+  }
+
+  evaluateChemicalReceptor(contract, lobeIndex = 0) {
+    const lobe = contract?.receptorLobes?.[Math.abs(Math.floor(lobeIndex)) % 4];
+    if (!lobe) return 0;
+    const signature = this._ecologyCache?.signature || "";
+    const cacheKey = `${signature}:${contract.geneIndex}:${Math.abs(Math.floor(lobeIndex)) % 4}`;
+    if (this._receptorCache?.has(cacheKey)) return this._receptorCache.get(cacheKey);
+    if (!this._receptorCache || this._receptorCacheSignature !== signature) {
+      this._receptorCache = new Map();
+      this._receptorCacheSignature = signature;
+    }
+
+    const candidates = [];
+    for (const [id, item] of this.chemicalContext.entries()) {
+      if (!item?.chemical || item.amount <= 0) continue;
+      const traits = item.chemical.getTraitVector?.() || traitVectorFromDescriptor(item.chemical.getDescriptor?.() || 0n);
+      const vector = [traits[3], traits[4], traits[5], traits[6], traits[7], traits[8], traits[9], traits[12]];
+      const traitDistance = vector.reduce((sum, value, index) => {
+        const delta = (value || 0) - (lobe.target[index] || 0);
+        return sum + delta * delta;
+      }, 0) / vector.length;
+      const motifs = item.chemical.getMotifSpectrum?.(2, 4) || [];
+      const motifAffinity = motifs.length
+        ? Math.max(...motifs.map((motif) => 1 - circularDistance(motif.hashUnit || 0, lobe.motifTarget || 0)))
+        : 0.5;
+      const sites = item.chemical.getSiteDescriptors?.(4) || [];
+      const siteAffinity = sites.length
+        ? Math.max(...sites.map((site) => clamp01((site.accessibility || 0) * 0.45 + (site.free || 0) * 0.3 + (1 - circularDistance((site.polarity || 0) * 0.5 + 0.5, lobe.motifTarget || 0)) * 0.25)))
+        : 0;
+      const affinity = gaussianAffinity(traitDistance, contract.receptorBandwidth)
+        * (0.48 + motifAffinity * 0.30 + siteAffinity * 0.22);
+      const concentration = saturate(item.amount, 8);
+      candidates.push({ id, affinity, response: affinity * concentration });
+    }
+    candidates.sort((a, b) => b.response - a.response || String(a.id).localeCompare(String(b.id)));
+    const response = clamp01(candidates.slice(0, 4).reduce((sum, candidate, index) => sum + candidate.response / (index + 1), 0));
+    this._receptorCache.set(cacheKey, response);
+    return response;
   }
 
   getTopologyByte(index) {
@@ -519,8 +604,8 @@ export class Cell {
       const beerEdgeRgb = edgeAbsorption.map((channel) => clamp01(Math.exp(-channel * (opticalPath * 0.86 + 0.18))));
       const meanRgb = beerRgb.map((channel, index) => clamp01(channel * 0.18 + reflectance[index] * 0.82));
       const meanEdgeRgb = beerEdgeRgb.map((channel, index) => clamp01(channel * 0.18 + edgeReflectance[index] * 0.82));
-      const rgb = meanRgb.map((channel, index) => clamp01(channel * 0.48 + dominantRgb[index] * 0.52));
-      const edgeRgb = meanEdgeRgb.map((channel, index) => clamp01(channel * 0.44 + dominantEdgeRgb[index] * 0.56));
+      const rgb = meanRgb.map((channel, index) => clamp01(channel * 0.70 + dominantRgb[index] * 0.30));
+      const edgeRgb = meanEdgeRgb.map((channel, index) => clamp01(channel * 0.70 + dominantEdgeRgb[index] * 0.30));
       const rgbMax = Math.max(...rgb);
       const rgbMin = Math.min(...rgb);
       projection = {
@@ -529,7 +614,7 @@ export class Cell {
         edgeRgb,
         edgeAbsorption,
         saturation: rgbMax > 0.000001 ? clamp01((rgbMax - rgbMin) / rgbMax) : clamp01(saturation / totalWeight),
-        value: clamp01((value / totalWeight) * 0.48 + dominantValue * 0.52),
+        value: clamp01((value / totalWeight) * 0.70 + dominantValue * 0.30),
         opacity: clamp01(opacity / totalWeight),
         edgeOpacity: clamp01(edgeOpacity / totalWeight),
         specificity: clamp01((specificity / totalWeight) * 0.74 + dominantSaturation * 0.26),
@@ -744,13 +829,71 @@ export class Cell {
     return clamp01(cost);
   }
 
+  quoteGrowthPayment(action = "") {
+    const cost = this.getTopologyActionCost(action);
+    if ((this.metrics.age || 0) < 2 || (this.metrics.age || 0) - (this.lastGrowthAge ?? -Infinity) < GROWTH_COOLDOWN_TICKS) {
+      return { cost, required: Infinity, entries: [], affordable: false, quotedAtAge: this.metrics.age };
+    }
+    const encoded = String(action).startsWith("R4R")
+      ? String(action).slice(3).split("").map((char) => Number.parseInt(char || "0", 36) || 0)
+      : [];
+    const allocationHint = 1 + ((encoded[3] || 0) % 3);
+    const required = 0.2 + cost * (0.8 + allocationHint * 0.35);
+    const resources = orderedMapEntries(this.chemicalContext, ([id, item]) => `${structuralKeyOf(item.chemical)}:${id}`)
+      .map(([id, item]) => {
+        const traits = item.chemical?.getTraitVector?.() || traitVectorFromDescriptor(item.chemical?.getDescriptor?.() || 0n);
+        const quality = clamp01(0.34 * traits[0] + 0.24 * traits[3] + 0.18 * traits[7] + 0.24 * traits[15]);
+        return { id, item, quality, contribution: item.amount * Math.max(0.05, quality) };
+      })
+      .sort((a, b) => b.contribution - a.contribution || structuralKeyOf(a.item.chemical).localeCompare(structuralKeyOf(b.item.chemical)));
+    const entries = [];
+    let remaining = required;
+    for (const resource of resources) {
+      if (remaining <= 0.000001) break;
+      const unit = Math.max(0.05, resource.quality);
+      const amount = Math.min(resource.item.amount, remaining / unit);
+      if (amount <= 0) continue;
+      entries.push({ id: resource.id, amount, structuralKey: structuralKeyOf(resource.item.chemical) });
+      remaining -= amount * unit;
+    }
+    return {
+      cost,
+      required,
+      entries,
+      affordable: remaining <= 0.000001,
+      quotedAtAge: this.metrics.age,
+    };
+  }
+
+  commitGrowthPayment(quote) {
+    if (!quote?.affordable || quote.quotedAtAge !== this.metrics.age) return 0;
+    for (const entry of quote.entries || []) {
+      const item = this.chemicalContext.get(entry.id);
+      if (!item || structuralKeyOf(item.chemical) !== entry.structuralKey || item.amount + 0.000001 < entry.amount) return 0;
+    }
+    let consumed = 0;
+    for (const entry of quote.entries || []) {
+      const item = this.chemicalContext.get(entry.id);
+      const amount = Math.min(item.amount, entry.amount);
+      item.amount -= amount;
+      consumed += amount;
+      if (item.amount < 0.000001) this.chemicalContext.delete(entry.id);
+    }
+    this.structuralMass += consumed;
+    this.markChemistryChanged();
+    this.lastGrowthAge = this.metrics.age;
+    this.updateDescriptor(false);
+    return consumed;
+  }
+
   requestGraphChange(data) {
     if (data?.type === "applyProceduralRule") {
-      const cost = this.getTopologyActionCost(data.args?.action);
+      const quote = this.quoteGrowthPayment(data.args?.action);
       const potential = this.getGrowthPotential();
-      if (potential < cost) {
-        return { added: [], removed: [], gated: true, growthPotential: potential, growthCost: cost };
+      if (!quote.affordable) {
+        return { added: [], removed: [], gated: true, growthPotential: potential, growthCost: quote.cost, resourceRequired: quote.required };
       }
+      data.args.growthPayment = quote;
     }
     return this.graphWriter(data);
   }
@@ -771,13 +914,25 @@ export class Cell {
   selectExpressionGeneIndex() {
     const genes = this.genotype?.genes || [];
     if (genes.length === 0) return null;
-
-    const address = this.getExpressionAddress();
-    const geneIndex = Math.abs(Math.floor(address)) % genes.length;
+    const field = this.getPromoterField();
+    const candidates = this.genotype.getPromoterCandidates?.(field, 48) || [];
+    let selected = null;
+    let bestAffinity = -1;
+    for (const contract of candidates) {
+      const affinity = this.getPromoterAffinity(contract, field);
+      if (affinity > bestAffinity || (affinity === bestAffinity && contract.geneIndex < (selected?.geneIndex ?? Infinity))) {
+        selected = contract;
+        bestAffinity = affinity;
+      }
+    }
+    const geneIndex = selected?.geneIndex ?? (Math.abs(Math.floor(this.getExpressionAddress())) % genes.length);
+    this.currentGeneContract = selected || this.genotype.getCompiledGeneContracts?.()[geneIndex] || null;
     this.lastRegulation = {
-      address,
+      address: this.getExpressionAddress(),
       geneIndex,
       geneCount: genes.length,
+      promoterAffinity: Math.max(0, bestAffinity),
+      promoterBucket: selected?.promoterBucket ?? null,
     };
     return geneIndex;
   }
@@ -799,18 +954,18 @@ export class Cell {
     const gene = Number.isInteger(geneIndex) ? this.genotype.genes[geneIndex] : null;
     if (gene && Number.isInteger(geneIndex)) {
       this.lastExpressionGeneIndex = geneIndex;
-      this.lastExecution = this.vm.run(gene);
+      this.lastExecution = this.vm.run(gene, this.currentGeneContract);
       this.expressionCursor = geneIndex;
     }
 
     // 2. REACT: Deterministic background reactions
     const reactivity = this._tickDescriptorCache[2] / 255;
-    if (reactivity > 0.1) {
+    if (reactivity > 0.1 && (this.metrics.age + this.id) % 8 === 0 && this.lastReactionAge !== this.metrics.age) {
       this.reactInternal();
     }
 
     // 3. UPDATE: Descriptor
-    this.updateDescriptor();
+    this.updateDescriptor(false);
     
     // 4. RECORD HISTORY
     this.recordHistorySnapshot();
@@ -855,34 +1010,129 @@ export class Cell {
   }
 
   reactInternal() {
-    if (this.chemicalContext.size < 2) return;
+    return this.requestReaction(null);
+  }
 
-    const sorted = orderedMapEntries(
-      this.chemicalContext,
-      ([id, item]) => `${String(999999999 - Math.round((item.amount || 0) * 1000)).padStart(12, "0")}:${structuralKeyOf(item.chemical)}:${id}`,
-    );
-    const [max1Id, max1] = sorted[0] || [];
-    const [max2Id, max2] = sorted[1] || [];
-    if (!max1 || !max2) return;
+  getReactionEnvironment(request = null) {
+    const temperatureC = Number.isFinite(this.environment?.temperature) ? this.environment.temperature : 25;
+    return {
+      temperatureK: temperatureC + 273.15,
+      catalyticDrive: clamp01(request?.catalyticDrive || 0),
+      fieldAlignment: this.getChemistryView().field,
+      pressure: this.getChemistryView().saturationPressure,
+      strainTolerance: 0.18,
+    };
+  }
 
-    const res = max1.chemical.reactWith(max2.chemical, { temperature: this.environment.temperature });
-    
-    if (res.bondsFormed > 0 || res.bondsBroken > 0) {
-      const totalReactantAmount = max1.amount + max2.amount;
-      this.chemicalContext.delete(max1Id);
-      this.chemicalContext.delete(max2Id);
-      
-      const allProducts = [];
-      res.products.forEach(p => allProducts.push(...p.splitIntoFragments()));
-      allProducts.sort((a, b) => structuralKeyOf(a).localeCompare(structuralKeyOf(b)));
-      
-      const perProduct = totalReactantAmount / Math.max(1, allProducts.length);
+  getReactionMoleculeCandidates(request = null) {
+    const lobe = request?.contract?.receptorLobes?.[Math.abs(Math.floor(request?.lobeIndex || 0)) % 4];
+    return orderedMapEntries(this.chemicalContext, ([id, item]) => `${structuralKeyOf(item.chemical)}:${id}`)
+      .filter(([, item]) => item?.chemical && item.amount > 0.000001)
+      .map(([id, item]) => {
+        const traits = item.chemical.getTraitVector?.() || traitVectorFromDescriptor(item.chemical.getDescriptor?.() || 0n);
+        let affinity = clamp01(0.52 * (traits[5] || 0) + 0.24 * (traits[8] || 0) + 0.24 * (traits[14] || 0));
+        if (lobe) {
+          const vector = [traits[3], traits[4], traits[5], traits[6], traits[7], traits[8], traits[9], traits[12]];
+          const distanceSquared = vector.reduce((sum, value, index) => {
+            const delta = (value || 0) - (lobe.target[index] || 0);
+            return sum + delta * delta;
+          }, 0) / vector.length;
+          const motifs = item.chemical.getMotifSpectrum?.(2, 4) || [];
+          const motifAffinity = motifs.length
+            ? Math.max(...motifs.map((motif) => 1 - circularDistance(motif.hashUnit || 0, lobe.motifTarget || 0)))
+            : 0.5;
+          affinity = gaussianAffinity(distanceSquared, request.contract.receptorBandwidth) * (0.72 + motifAffinity * 0.28);
+        }
+        return { id, item, affinity, score: affinity * saturate(item.amount, 8) };
+      })
+      .sort((a, b) => b.score - a.score || structuralKeyOf(a.item.chemical).localeCompare(structuralKeyOf(b.item.chemical)))
+      .slice(0, REACTION_MOLECULE_LIMIT);
+  }
 
-      for (const prod of allProducts) {
-        this.storeChemical(prod, perProduct);
+  requestReaction(request = null) {
+    if (this.chemicalContext.size === 0) return null;
+    if ((this.metrics.age || 0) - (this.lastReactionAttemptAge ?? -Infinity) < REACTION_COOLDOWN_TICKS) return null;
+    if (request?.contract && this.evaluateChemicalReceptor(request.contract, request.lobeIndex) < 0.16) return null;
+    this.lastReactionAttemptAge = this.metrics.age;
+    const molecules = this.getReactionMoleculeCandidates(request);
+    if (molecules.length === 0) return null;
+    const env = this.getReactionEnvironment(request);
+    const candidates = [];
+    const collect = (left, right = null) => {
+      const transitions = left.item.chemical._enumerateInteractionCandidates(right?.item?.chemical || null, env)
+        .sort((a, b) => a.barrier - b.barrier || b.compatibility - a.compatibility || a.tieKey.localeCompare(b.tieKey))
+        .slice(0, REACTION_TRANSITION_LIMIT);
+      for (const transition of transitions) {
+        if (transition.operator === "NO_OP") continue;
+        const order = (transition.bondType || 0) + 1;
+        const direction = transition.operator === "BOND_FORM" || transition.operator === "SYNTHESIS" ? 1
+          : transition.operator === "BOND_BREAK" || transition.operator === "FRAGMENTATION" ? -1 : 0;
+        const bias = request ? 1 - Math.abs(direction - (request.bondDeltaBias || 0)) * 0.18 : 1;
+        const orderBias = request ? 1 - Math.abs(order - (request.bondOrderPreference || 1)) * 0.08 : 1;
+        candidates.push({
+          left,
+          right,
+          transition,
+          score: (1 - transition.activation) * 0.42
+            + (transition.compatibility || 0) * 0.28
+            + left.affinity * 0.18
+            + (right?.affinity || left.affinity) * 0.12
+            + bias * 0.08
+            + orderBias * 0.04,
+        });
       }
-      this.enforceChemicalCapacity();
+    };
+    const interactionPairs = molecules.slice(0, 2).map((molecule) => ({ left: molecule, right: null, score: molecule.score }));
+    for (let i = 0; i < molecules.length; i++) {
+      for (let j = i + 1; j < molecules.length; j++) {
+        interactionPairs.push({ left: molecules[i], right: molecules[j], score: molecules[i].score + molecules[j].score });
+      }
     }
+    interactionPairs
+      .sort((a, b) => b.score - a.score || structuralKeyOf(a.left.item.chemical).localeCompare(structuralKeyOf(b.left.item.chemical)))
+      .slice(0, REACTION_INTERACTION_LIMIT)
+      .forEach(({ left, right }) => collect(left, right));
+    candidates.sort((a, b) => b.score - a.score || a.transition.tieKey.localeCompare(b.transition.tieKey));
+    const evaluated = [];
+    for (const candidate of candidates.slice(0, 4)) {
+      const transition = candidate.left.item.chemical.evaluateTransitionCandidate(
+        candidate.transition,
+        candidate.right?.item?.chemical || null,
+        env,
+      );
+      if (!transition) continue;
+      evaluated.push({
+        ...candidate,
+        transition,
+        score: candidate.score + (1 - transition.activation) * 0.24 - Math.max(0, transition.deltaE) * 0.18,
+      });
+    }
+    evaluated.sort((a, b) => b.score - a.score || a.transition.tieKey.localeCompare(b.transition.tieKey));
+    const selected = evaluated[0];
+    if (!selected) return null;
+    const result = selected.left.item.chemical._materializeTransition(selected.transition, selected.right?.item?.chemical || null);
+    if (!result || (!result.bondsFormed && !result.bondsBroken && !result.chargeTransferred)) return null;
+
+    const maxExtent = 0.25 + clamp01(request?.catalyticDrive ?? 0.25) * 0.75;
+    const extent = Math.min(selected.left.item.amount, selected.right?.item?.amount ?? Infinity, maxExtent);
+    if (extent <= 0.000001) return null;
+    selected.left.item.amount -= extent;
+    if (selected.right) selected.right.item.amount -= extent;
+    if (selected.left.item.amount < 0.000001) this.chemicalContext.delete(selected.left.id);
+    if (selected.right?.item.amount < 0.000001) this.chemicalContext.delete(selected.right.id);
+    this.markChemistryChanged();
+    const products = result.products.flatMap((product) => product.splitIntoFragments())
+      .sort((a, b) => structuralKeyOf(a).localeCompare(structuralKeyOf(b)));
+    for (const product of products) this.storeChemical(product, extent);
+    this.enforceChemicalCapacity();
+    this.lastReaction = {
+      operator: selected.transition.operator,
+      extent,
+      deltaE: selected.transition.deltaE || 0,
+      activation: selected.transition.activation || 0,
+    };
+    this.lastReactionAge = this.metrics.age;
+    return this.lastReaction;
   }
 
   absorbChemicals(externalChemicals, rate) {
@@ -915,6 +1165,7 @@ export class Cell {
     if (existingItem) {
       existingItem.amount += amountToStore;
       if (sourceItem) sourceItem.amount -= amountToStore;
+      this.markChemistryChanged();
       return amountToStore;
     }
 
@@ -942,6 +1193,7 @@ export class Cell {
       chemical: registered,
       amount: amountToStore,
     });
+    this.markChemistryChanged();
     if (sourceItem) sourceItem.amount -= amountToStore;
     return amountToStore;
   }
@@ -961,12 +1213,13 @@ export class Cell {
       }
       if (!minId) break;
       this.chemicalContext.delete(minId);
+      this.markChemistryChanged();
     }
   }
 
-  transferChemicalsToNeighbors(neighbors) {
+  transferChemicalsToNeighbors(neighbors, chemistryViews = null) {
     if (!neighbors || neighbors.length === 0) return [];
-    const view = this.getChemistryView();
+    const view = chemistryViews?.get(this.id) || this.getChemistryView();
     const transferStrength = clamp01(0.48 * view.transportAffinity + 0.22 * view.permeability + 0.18 * view.mobilePolarPool + 0.12 * (1 - view.saturationPressure));
     if (transferStrength < 0.1) return [];
 
@@ -975,7 +1228,7 @@ export class Cell {
       .sort((a, b) => a.id - b.id);
     const weightedNeighbors = orderedNeighbors
       .map((neighbor) => {
-        const neighborView = neighbor.getChemistryView();
+        const neighborView = chemistryViews?.get(neighbor.id) || neighbor.getChemistryView();
         return {
           neighbor,
           receptivity: clamp01(0.42 * neighborView.permeability + 0.28 * neighborView.transportAffinity + 0.18 * (1 - neighborView.saturationPressure) + 0.12 * neighborView.mobilePolarPool),
@@ -1014,51 +1267,20 @@ export class Cell {
       }
       item.amount -= Math.min(item.amount, moved);
       if (item.amount < 0.000001) this.chemicalContext.delete(id);
+      if (moved > 0) this.markChemistryChanged();
     }
     return events;
   }
 
   executeChemistryAction(action) {
-    const sorted = orderedMapEntries(
-      this.chemicalContext,
-      ([id, item]) => `${String(999999999 - Math.round((item.amount || 0) * 1000)).padStart(12, "0")}:${structuralKeyOf(item.chemical)}:${id}`,
-    );
-
-    if ((action === "bond" || action === "react") && sorted.length >= 2) {
-       this.reactInternal();
-    } else if (action === "synthesize") {
-       const amount = Math.max(1, Math.floor(this.getDescriptorByte(3) / 64));
-       const chem = Chemical.fromDeterministicContext({
-         action,
-         baseChemical: sorted[0]?.[1]?.chemical,
-         descriptorBytes: Array.from({ length: 8 }, (_, index) => this.getDescriptorByte(index)),
-         topologyBytes: Array.from({ length: 8 }, (_, index) => this.getTopologyByte(index)),
-         geneIndex: this.lastExpressionGeneIndex ?? this.activeGeneIndex,
-         cellGeneration: this.generation,
-         serial: this.synthesisSerial++,
-         registerR: this.vm?.reg?.R || 0,
-         registerX: this.vm?.reg?.X || 0,
-       });
-       this.storeChemical(chem, amount);
-       this.enforceChemicalCapacity();
-    } else if (action === "break") {
-       if (sorted.length === 0) return;
-       const item = sorted[0][1];
-       if (item.chemical.edges.length > 0) {
-         const res = item.chemical.reactWith(null, { temperature: 1000 }); // High temp to force break
-         if (res.bondsBroken > 0) {
-            this.chemicalContext.delete(sorted[0][0]);
-            const allProducts = [];
-            res.products.forEach(p => allProducts.push(...p.splitIntoFragments()));
-            allProducts.sort((a, b) => structuralKeyOf(a).localeCompare(structuralKeyOf(b)));
-            const share = Math.floor(item.amount / Math.max(1, allProducts.length));
-            for (const prod of allProducts) {
-              this.storeChemical(prod, share);
-            }
-            this.enforceChemicalCapacity();
-         }
-       }
-    }
+    return this.requestReaction({
+      contract: this.currentGeneContract,
+      lobeIndex: this.vm?.reg?.X || 0,
+      catalyticDrive: this.vm?.reg?.R || (action === "break" ? 1 : 0.5),
+      bondDeltaBias: action === "break" ? -1 : 1,
+      specificity: this.currentGeneContract?.specificity || 0.5,
+      bondOrderPreference: 1,
+    });
   }
 
   divide(newId, totalEntities = 2) {
@@ -1084,6 +1306,7 @@ export class Cell {
       this._divisionSession = {
         denominator,
         created: 0,
+        structuralMass: this.structuralMass,
         originals: new Map(
           Array.from(this.chemicalContext.entries()).map(([id, item]) => [id, {
             chemical: item.chemical,
@@ -1092,6 +1315,9 @@ export class Cell {
         )
       };
     }
+    const structuralShare = this._divisionSession.structuralMass / denominator;
+    this.structuralMass = structuralShare * (denominator - this._divisionSession.created - 1);
+    daughter.structuralMass = structuralShare;
     
     for (const [id, original] of this._divisionSession.originals.entries()) {
       const share = original.amount / denominator;
@@ -1108,6 +1334,8 @@ export class Cell {
       this._divisionSession = null;
     }
 
+    this.markChemistryChanged();
+    daughter.markChemistryChanged();
     daughter.updateDescriptor();
     daughter.enforceChemicalCapacity();
     this.enforceChemicalCapacity();
@@ -1139,6 +1367,10 @@ export class Cell {
   }
 
   toJSON() {
+    const receptorResponses = Array.from(
+      { length: 4 },
+      (_, index) => this.evaluateChemicalReceptor(this.currentGeneContract, index),
+    );
     return {
       id: this.id,
       generation: this.generation,
@@ -1147,6 +1379,12 @@ export class Cell {
       lastExpressionGeneIndex: this.lastExpressionGeneIndex,
       descriptor: BigInt.asUintN(64, this.descriptor).toString(16),
       metrics: { ...this.metrics },
+      structuralMass: this.structuralMass,
+      topologyBytes: Array.from({ length: 8 }, (_, index) => this.getTopologyByte(index)),
+      chemistryView: this.getChemistryView(),
+      lastRegulation: this.lastRegulation ? { ...this.lastRegulation } : null,
+      lastReaction: this.lastReaction ? { ...this.lastReaction } : null,
+      receptorResponses,
       color: this.getColor(),
       history: [],
       chemicalContext: Array.from(this.chemicalContext.entries())
