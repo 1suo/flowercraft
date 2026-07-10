@@ -1,5 +1,5 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
-import { db } from './_utils/firebase.js';
+import { db } from './_utils/database.js';
 import { ApiError, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
 import { createUserRecord, normalizeUsername, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
 import { VIP_USERNAMES } from './_utils/economy.js';

@@ -1,9 +1,9 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
-import { db } from './_utils/firebase.js';
+import { db, DocumentSnapshot } from './_utils/database.js';
 import { leagueForPoints } from './_utils/economy.js';
 import { ApiError, asInteger, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
 
-function publicPlayer(doc: FirebaseFirestore.DocumentSnapshot, rank: number, currentUserId: string) {
+function publicPlayer(doc: DocumentSnapshot, rank: number, currentUserId: string) {
   const data = doc.data() || {};
   return {
     id: doc.id,

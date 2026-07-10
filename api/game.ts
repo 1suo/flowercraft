@@ -1,5 +1,5 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
-import { db } from './_utils/firebase.js';
+import { db, DocumentSnapshot } from './_utils/database.js';
 import { ECONOMY, TASKS, resourceLimits, utcDayKey } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
 import { notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users.js';
@@ -25,8 +25,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       let user = rollUserRecord(userDoc.data() || {}, now);
       if (eventDoc.exists) return { user, result: eventDoc.data()?.result || { repeated: true } };
 
-      let reservationDoc: FirebaseFirestore.DocumentSnapshot | null = null;
-      let referrerDoc: FirebaseFirestore.DocumentSnapshot | null = null;
+      let reservationDoc: DocumentSnapshot | null = null;
+      let referrerDoc: DocumentSnapshot | null = null;
       if (action === 'commitGrowth') {
         const reservationId = asString(payload.reservationId, 'reservation_id', 80);
         reservationDoc = await tx.get(userRef.collection('growthReservations').doc(reservationId));

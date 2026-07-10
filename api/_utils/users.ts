@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import type admin from 'firebase-admin';
 import { TelegramUser } from './auth.js';
 import { ECONOMY, TASKS, leagueForPoints, nextUtcDay, resourceLimits, utcDayKey } from './economy.js';
+import { Database, Transaction } from './database.js';
 
 export type UserRecord = Record<string, any>;
 
@@ -144,8 +144,8 @@ export function userSnapshot(user: UserRecord, now = Date.now()) {
 }
 
 export function notificationWrite(
-  tx: admin.firestore.Transaction,
-  db: admin.firestore.Firestore,
+  tx: Transaction,
+  db: Database,
   userId: string,
   notificationId: string,
   payload: { type: string; title: string; message: string },

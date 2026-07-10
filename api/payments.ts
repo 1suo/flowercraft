@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { Bot } from 'grammy';
-import { db } from './_utils/firebase.js';
+import { db } from './_utils/database.js';
 import { PRODUCTS } from './_utils/economy.js';
 import { ApiError, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
 

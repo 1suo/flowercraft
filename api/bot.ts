@@ -1,6 +1,6 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { Bot, webhookCallback } from 'grammy';
-import { db } from './_utils/firebase.js';
+import { db } from './_utils/database.js';
 import { ECONOMY, PRODUCTS } from './_utils/economy.js';
 import { notificationWrite, rollUserRecord } from './_utils/users.js';
 

@@ -2,12 +2,12 @@ import crypto from 'node:crypto';
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { Address } from '@ton/core';
 import { TonClient } from '@ton/ton';
-import { db } from './_utils/firebase.js';
+import { db, DocumentSnapshot } from './_utils/database.js';
 import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
 import { sha256Json, validateContextSource } from './_utils/lineage.js';
 import { DnaStore } from '../src/store/DnaStore_DnaStore.js';
 
-function serializeNode(doc: FirebaseFirestore.DocumentSnapshot) {
+function serializeNode(doc: DocumentSnapshot) {
   return { id: doc.id, ...doc.data() };
 }
 
@@ -54,7 +54,7 @@ async function verifyTonOwner(dnaId: bigint, walletAddress: string) {
 }
 
 async function inheritedDescendants(nodeId: string) {
-  const descendants: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  const descendants: DocumentSnapshot[] = [];
   let frontier = [nodeId];
   while (frontier.length) {
     const next: string[] = [];

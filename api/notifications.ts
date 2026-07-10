@@ -1,5 +1,5 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
-import { db } from './_utils/firebase.js';
+import { db } from './_utils/database.js';
 import { ApiError, asInteger, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
 import { rollUserRecord } from './_utils/users.js';
 
