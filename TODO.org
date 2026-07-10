@@ -21,6 +21,12 @@
      Docs updated: NEOLIT.md (SYSTEM), src/store/NEOLIT.md (COMPONENT), TODO.org
      Notes: Missing Telegram launch data now selects a compile-time development-only premium snapshot with local resource and lineage/context behavior. Deployed builds still require verified Telegram initData. Code commit: b993a58.
 
+*** Agent Notes
+     [2026-07-11] Corrected flower visibility, lineage context semantics, and the MVP visual regressions reported during staging review.
+     Files changed: api/lineages.ts, src/components/lab/{ActionButtons,LabPanel,PhylogeneticTree,PhytoLab}.vue, src/components/layout/AppHeader.vue, src/components/market/DnaItem.vue, src/components/social/Leaderboard.vue, src/components/ui/ToastHost.vue, src/flower/bioWorker.js, src/store/{devSession,lineageStore}.js, tests/mvp/devSession.spec.ts
+     Docs updated: NEOLIT.md component/container files for API, components, Lab, Market, flower, and stores; TODO.org
+     Notes: The first flower is supplied on initial render and the worker emits its root graph before auto-growth. Context changes relink the selected unminted genotype and propagate inheritance without creating a generation. Simplified the mobile header to coins/score/wallet, moved growth/seeds onto their actions, separated toasts from diagnostics, removed unexplained generation dots and filler league copy, and rebuilt DNA card hierarchy. Code commit: 0ef6eab.
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 

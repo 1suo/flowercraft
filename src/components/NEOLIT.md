@@ -15,14 +15,14 @@ This directory contains the Vue 3 components that make up the user interface of 
 - **Social (`social/`):** League leaderboard, sequential tasks, notifications, referrals, and premium progress. See `social/NEOLIT.md`.
 
 ### 2. Layout (`layout/`)
-- `AppHeader.vue`: Actual coins, points, rolling growth energy, daily seeds, premium and notification state plus TonConnect where required.
+- `AppHeader.vue`: Account-wide coins, leaderboard score, premium state, and TonConnect. Mobile reserves enough width for the wallet control; action-specific growth and mutation budgets do not live in global chrome. Persistent notifications are accessed through Social/Inbox.
 - `BottomNavigation.vue`: Production shows Lab, premium-gated Chemistry, Market, and Social. Staging may additionally enable Evolution and Guide through build-time feature flags.
 
 ### 3. Primitives (`ui/`)
 Reusable, stateless UI components implementing the design system.
 - `Button.vue`, `Card.vue`, `Badge.vue`, `ProgressBar.vue`.
 - `IconContainer.vue`: Wrapper for consistent icon sizing/styling.
-- `ToastHost.vue`: Thin top status line backed by `uiStore`; shows the active physics backend/tick/alpha and physics restart, and is temporarily replaced by the latest short-lived action message when present.
+- `ToastHost.vue`: Development-only thin physics status line backed by `uiStore`, plus an independent fixed toast stack for short-lived action feedback. Toast lifetime never inserts, removes, or replaces the status line.
   - Backend labels distinguish `GPU XPBD Worker`, `GPU XPBD Main`, `GPU XPBD unavailable`, `CPU XPBD`, `CPU Worker`, `CPU Worker fallback`, and graph `GPU` instead of collapsing fallback paths to one ambiguous CPU label.
 
 ## Root Components

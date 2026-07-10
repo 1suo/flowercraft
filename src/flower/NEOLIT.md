@@ -106,7 +106,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
    - Resolves reproductive flux: bloom phase is projected from current descriptor/topology/VM state, pollen emission consumes carrier-like chemicals into bounded particles, and seed condensation stores genotype+chemistry artifacts when repeated phase potential accumulates.
 4. In `autoinject`, the outer context is maintained again after absorption so the visible reservoir is updated at the end of every grow step.
 5. `Flower` resolves global interactions, including deterministic chemical transfer between neighbors and bounded transfer-event telemetry for renderer edge blinks.
-- `bioWorker` streams one `update` message after each requested grow step, including initial auto-grow, so auto-grow follows the same renderer/context/physics update path as repeated one-step grow actions.
+- `bioWorker` sends the age-zero root graph immediately after initialization, then streams one `update` after each requested grow step, including initial auto-grow. The renderer therefore has visible flower geometry before potentially expensive automatic growth finishes.
 
 ### Graph and Physics Invariants
 - `Hypergraph.toGraphData()` emits renderer nodes, consistently wound triangle indices, and physics-safe links. Links are unique unordered vertex pairs and never self-links. Triangle export orients each closed surface component so shared edges appear in opposite directions; renderer and XPBD payloads additionally run geometry-aware signed-volume orientation from current node positions before normals/physics are derived.

@@ -6,7 +6,7 @@ The Market provides fixed-price TON DNA ownership transfers through Edenica DNA 
 ## Views and Data Flow
 - Grid view pages server projections and filters by latest, popular, price direction, or auction state.
 - Graph view centers a selected lineage node, loads two ancestor and two descendant levels (maximum 60 nodes), and recenters on selection.
-- Summaries expose children, TON price/sale state, ownership purchases, access acquisitions, bids, and attached/inherited context.
+- Cards use a defined header/provenance/metrics/commerce hierarchy. Summaries expose labeled children, ownership purchases, access acquisitions, bids, TON sale state, and attached/inherited context without relying on icon-only counters.
 - TON actions use the generated v2 wrapper and environment-selected network/address. Ownership confirmation precedes backend entitlement recording.
 
 ## Coin Auctions
