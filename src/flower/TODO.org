@@ -48,11 +48,17 @@
     - Bond orders and formal charge become reachable and causal. Chirality remains serialized non-causal metadata.
     - Canonical molecule identity is node-order invariant; motif canonicalization overflow and truncated-spectrum overflow are separate diagnostics.
     - Allocating `GG` rewrites require a chemical quote and convert paid molecule amount into structural mass only after topology acceptance and before daughter division.
-    - Molecular color is causal-first six-band absorption with at most a 10% canonical identity tint.
+    - Molecular color is causal-first six-band absorption driven by the complete formal trait vector, with no canonical identity tint.
     - Projection audits compare contexts with one fixed genotype, measure formal trait/reaction/promoter coverage, and verify conservation and deterministic replay.
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-10] Restored full chemistry-driven cell color range
+    Files changed: src/flower/chemical.js, scripts/core-invariants.mjs
+    Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md, scripts/NEOLIT.md (COMPONENT levels), src/flower/TODO.org
+    Notes: Removed structural-key tint and identity-based edge rotation. All 16 normalized formal traits now contribute to a balanced circular hue projection; trait spread and reactive-site activity control chroma, while energy/mobility/persistence/field/optical density shape value and the existing six-band absorption model. Edge color is complementary but uses the same causal trait projection. Core invariants require all RGB dominant channels, all six hue bins, and identical color after a chirality-only metadata change. The 1000-molecule audit spans hue 0.006-0.996 with average saturation 0.599; six fixed-genotype contexts now cover all three dominant channels with minimum RGB distance 0.048, removing the generated-context color-bias finding. `npm run test:core` and `npm run audit:projections` pass; evolution was not run.
+    Status: WAITING
+
     [2026-07-10] Rebuilt chemistry-driven gene expression, conserved metabolism, and material growth
     Files changed: src/flower/chemical.js, src/flower/genotype.js, src/flower/genevm.js, src/flower/cell.js, src/flower/flower.js, src/config.js, src/components/lab/CellViewer.vue, src/components/lab/GenotypeViewer.vue, src/guide/content.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs, scripts/profile-chemistry.mjs
     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md, scripts/NEOLIT.md, src/components/lab/NEOLIT.md, src/guide/NEOLIT.md (COMPONENT levels), src/flower/TODO.org

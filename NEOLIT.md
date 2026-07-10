@@ -46,7 +46,7 @@ Node-side validation, profiling, and projection audit harnesses for the local si
 ### Chemistry/GeneVM V2
 - Existing `fc01` sequences keep their serialized bytes but use promoter/receptor execution semantics. Chemistry activates bounded promoter candidates; genes sense molecule/site/motif affinity and catalyze legal conserved transitions instead of directly constructing molecules.
 - Runtime reactions convert cell Celsius temperature to Kelvin, conserve weighted atom inventory and formal charge, and make bond order/formal charge reachable. Accepted allocating growth rewrites convert a quoted chemical payment into structural cell mass; rejected/no-op rewrites consume nothing.
-- Rendering uses causal molecular absorption with only a small bounded canonical identity tint. Projection diagnostics hold genotype constant across chemistry-context counterfactuals.
+- Rendering derives hue from a balanced circular projection of all 16 formal molecular traits, then uses trait spread/activity for saturation and energy/mobility/persistence/field/optical density for value and absorption. Structural identity metadata contributes no tint. Projection diagnostics hold genotype constant across chemistry-context counterfactuals.
 - The CPU hot path uses O(1) registry reuse for known molecules, direct formal-field reaction energy, revision-keyed ecology caches, staggered bounded reaction attempts, and a synchronous post-absorption transport snapshot. Neighbor flux is iteration-order independent, while renderer-only transfer telemetry is spatially rotated and bounded independently from the transported chemistry.
 
 ### 1. Flower Growth Loop
