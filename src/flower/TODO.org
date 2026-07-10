@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-10] Prevented concave growth inversion and strengthened surface contact
+    Files changed: src/flower/topologyHandoff.js, src/flower/physicsXPBD_gpu.js, src/flower/physicsConfig.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), scripts/NEOLIT.md (COMPONENT level), src/flower/TODO.org
+    Notes: Removed the global-center re-flip of consistently wound incident normals and made new concave-patch vertices prefer preserved local surface normals. Added bounded readback signed-area repair against per-topology reference normals for flipped/near-flipped triangles, plus symmetric nonlocal vertex-triangle proximity separation for overlaps without an edge crossing. Surface repair is staggered across four vertex slices and capped at four nearest contacts/32 scanned candidates per vertex. On the 637-node/1270-face champion handoff the inversion scan took about 4ms and one surface slice about 16ms in the Node diagnostic, with 97 contacts and about 3 units aggregate correction. WebGPU smoke restored a deliberately inverted triangle to positive orientation and moved a nonlocal point/triangle separation from 0.15 to 2.39. `npm run test:core`, `npm run test:xpbd-gpu-browser`, GPU module import, and `git diff --check` passed; no build or dev server was run.
+    Status: WAITING
+
     [2026-07-10] Stabilized topology-changing GPU XPBD growth and renderer handoff
     Files changed: src/flower/topologyHandoff.js, src/flower/physicsXPBD_gpu.js, src/flower/physicsConfig.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), scripts/NEOLIT.md (COMPONENT level), src/flower/TODO.org
