@@ -2,6 +2,7 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { openInvoice, retrieveLaunchParams, retrieveRawInitData, shareURL } from '@telegram-apps/sdk-vue';
 import { createDevelopmentSession } from './devSession.js';
+import { apiErrorMessage } from './apiError.js';
 import { normalizeTelegramLaunch } from './telegramLaunch.js';
 
 const requestId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
@@ -48,7 +49,7 @@ export const useStore = defineStore('main', () => {
       },
     });
     const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.message || data?.error || `Request failed (${response.status})`);
+    if (!response.ok) throw new Error(apiErrorMessage(data, response.status));
     return data;
   };
 
