@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-10] Reverted world-anchored signed-area GPU constraint
+    Files changed: src/flower/physicsXPBD_gpu.js, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: src/flower/TODO.org
+    Notes: User visual acceptance showed the attempted live signed-area constraint made the whole mesh continuously move in search of its topology-handoff pose. Reverted commit `cd2f2fe` as normal commit `d0b0d5a`, restoring the prior unsigned live area solve plus bounded readback inversion repair while retaining the accepted branch-contact collision changes. Removed the uncommitted signed-area documentation. `npm run test:xpbd-gpu-browser` passes on the restored solver with late contact drift `0.146`; no build or dev server was run.
+    Status: WAITING
+
     [2026-07-10] Settled overlapping GPU branch contacts without spin
     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), scripts/NEOLIT.md (COMPONENT level), src/flower/TODO.org
