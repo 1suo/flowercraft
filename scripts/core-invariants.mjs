@@ -1228,6 +1228,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     false,
     'GPU XPBD should not apply sphere-derived shell pressure to branched live meshes',
   );
+  assert.equal(PHYSICS_CONFIG.xpbd.gpuReadbackInversionRepairEnabled, true, 'GPU XPBD should repair flipped triangle orientation on readback');
+  assert.equal(PHYSICS_CONFIG.xpbd.gpuReadbackSurfaceSeparationEnabled, true, 'GPU XPBD should repair nonlocal vertex-triangle proximity without requiring an edge crossing');
   assert.ok(
     /computeTargetVolume\(\) \{\s*return this\.computeSignedVolume\(\);\s*\}/.test(gpuXpbdSource),
     'GPU XPBD target volume should preserve the handoff volume instead of forcing a sphere upper bound',
@@ -1269,6 +1271,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'growthAnchorStrength',
     'gpuCollisionRefreshInterval',
     'this.refreshCollisionTopology();',
+    'repairReadbackTriangleInversions',
+    'repairReadbackSurfaceSeparation',
     "setAlpha(data.alpha ?? PHYSICS_CONFIG.xpbd.growthAlpha, 'replace')",
   ]) {
     assert.ok(
@@ -1317,6 +1321,11 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   ]) {
     assert.ok(rendererSource.includes(token), `renderer growth seeding should include outside-normal placement token ${token}`);
   }
+  assert.doesNotMatch(
+    rendererSource,
+    /vecDot\(vecSub\(faceCenter, center\), raw\)/,
+    'renderer growth placement should trust manifold winding instead of flipping concave normals against the global center',
+  );
   for (const token of [
     'buildGraphTopologySignature',
     'const topologyChanged = nextTopologySignature !== xpbdGpuTopologySignature',
@@ -1352,6 +1361,15 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     assert.equal(rendererSource.includes(token), false, `renderer should not own GPU topology handoff repair token ${token}`);
   }
   const topologyHandoffSource = readFileSync(new URL('../src/flower/topologyHandoff.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(
+    topologyHandoffSource,
+    /vecDot\(vecSub\(faceCenter, center\), raw\)/,
+    'GPU topology handoff should trust manifold winding instead of flipping concave normals against the global center',
+  );
+  assert.ok(
+    topologyHandoffSource.includes('const faceNormal = oldNormal || orientedIncidentNormal'),
+    'GPU topology handoff should prefer the preserved surface normal when placing a new concave-patch vertex',
+  );
   for (const token of [
     'prepareTopologyHandoff',
     'mergeFlatStateIntoGraph',

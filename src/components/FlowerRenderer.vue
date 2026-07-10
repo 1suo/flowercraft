@@ -431,15 +431,7 @@ function orientedIncidentNormal(nodeId, nodesById, indices = [], center = { x: 0
     ));
     let oriented = null;
     if (positioned.length === 3) {
-      const raw = vecCross(vecSub(b, a), vecSub(c, a));
-      const faceCenter = {
-        x: (finiteOr(a.x) + finiteOr(b.x) + finiteOr(c.x)) / 3,
-        y: (finiteOr(a.y) + finiteOr(b.y) + finiteOr(c.y)) / 3,
-        z: (finiteOr(a.z) + finiteOr(b.z) + finiteOr(c.z)) / 3,
-      };
-      oriented = vecDot(vecSub(faceCenter, center), raw) < 0
-        ? { x: -raw.x, y: -raw.y, z: -raw.z }
-        : raw;
+      oriented = vecCross(vecSub(b, a), vecSub(c, a));
     } else if (positioned.length === 2) {
       const edge = vecSub(positioned[1], positioned[0]);
       const edgeLen2 = Math.max(1e-8, vecDot(edge, edge));
@@ -935,7 +927,7 @@ function applyGraphContinuity(newGraphData) {
       center,
       oldIndexToId,
     );
-    const faceNormal = orientedIncidentNormal(newNode.id, positionedNodeMap, newGraphData.indices || [], center, newIndexToId) || oldNormal;
+    const faceNormal = oldNormal || orientedIncidentNormal(newNode.id, positionedNodeMap, newGraphData.indices || [], center, newIndexToId);
     const anchor = connectedOldNodes.length
       ? connectedOldNodes.reduce((acc, node) => ({
         x: acc.x + finiteOr(node.x) / connectedOldNodes.length,

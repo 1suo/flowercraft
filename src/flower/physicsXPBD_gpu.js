@@ -86,6 +86,33 @@ function triangleArea(a, b, c) {
   return length3(cross(sub(b, a), sub(c, a))) * 0.5;
 }
 
+function closestPointOnTriangle(p, a, b, c) {
+  const ab = sub(b, a);
+  const ac = sub(c, a);
+  const ap = sub(p, a);
+  const d1 = dot(ab, ap);
+  const d2 = dot(ac, ap);
+  if (d1 <= 0 && d2 <= 0) return a;
+  const bp = sub(p, b);
+  const d3 = dot(ab, bp);
+  const d4 = dot(ac, bp);
+  if (d3 >= 0 && d4 <= d3) return b;
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) return addPoint(a, scalePoint(ab, d1 / (d1 - d3)));
+  const cp = sub(p, c);
+  const d5 = dot(ab, cp);
+  const d6 = dot(ac, cp);
+  if (d6 >= 0 && d5 <= d6) return c;
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) return addPoint(a, scalePoint(ac, d2 / (d2 - d6)));
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+    return addPoint(b, scalePoint(sub(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6))));
+  }
+  const denom = 1 / (va + vb + vc);
+  return addPoint(a, addPoint(scalePoint(ab, vb * denom), scalePoint(ac, vc * denom)));
+}
+
 function surfaceAreaFromTriangles(pos, triangles) {
   let area = 0;
   for (const tri of triangles) {
@@ -182,6 +209,7 @@ export class PhysicsXPBDGPU {
     this.links = [];
     this.triangles = [];
     this.hinges = [];
+    this.referenceTriangles = [];
     this.nodeCount = 0;
     this.restVolume = 0;
     this.currentVolume = 0;
@@ -707,6 +735,7 @@ export class PhysicsXPBDGPU {
 
     this.destroyBuffers();
     this.topologySignature = nextSignature;
+    this.referenceTriangles = this.buildReferenceTriangles();
     this.restVolume = this.computeTargetVolume();
 
     const { positions, velocities, fixedPositions } = this.buildDynamicArrays();
@@ -846,6 +875,19 @@ export class PhysicsXPBDGPU {
       result.push([opposites[0], opposites[1], rest, start]);
     }
     return result;
+  }
+
+  buildReferenceTriangles() {
+    return this.triangles.map((tri) => {
+      const a = this.nodes[tri[0]];
+      const b = this.nodes[tri[1]];
+      const c = this.nodes[tri[2]];
+      const raw = cross(sub(b, a), sub(c, a));
+      return {
+        normal: normalize3(raw),
+        area2: Math.max(1e-6, length3(raw)),
+      };
+    });
   }
 
   computeSignedVolume() {
@@ -1466,6 +1508,12 @@ export class PhysicsXPBDGPU {
     const vertexStats = this.repairReadbackVertexSeparation(pos, vel);
     totalHits += vertexStats.hits;
     totalDisplacement += vertexStats.displacement;
+    const inversionStats = this.repairReadbackTriangleInversions(pos, vel);
+    totalHits += inversionStats.hits;
+    totalDisplacement += inversionStats.displacement;
+    const surfaceStats = this.repairReadbackSurfaceSeparation(pos, vel);
+    totalHits += surfaceStats.hits;
+    totalDisplacement += surfaceStats.displacement;
     const inflationStats = this.repairReadbackShellInflation(pos, vel);
     totalHits += inflationStats.hits;
     totalDisplacement += inflationStats.displacement;
@@ -1730,6 +1778,196 @@ export class PhysicsXPBDGPU {
       totalDisplacement += this.projectReadbackEdges(pos, vel);
     }
     return { hits: totalHits, displacement: totalDisplacement };
+  }
+
+  repairReadbackTriangleInversions(pos, vel) {
+    if (this.options.gpuReadbackInversionRepairEnabled !== true || !this.triangles.length) {
+      return { hits: 0, displacement: 0 };
+    }
+    const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackInversionRepairMaxNodes ?? 0));
+    if (this.nodeCount > maxNodes) return { hits: 0, displacement: 0 };
+    const minRatio = Math.max(0.01, Math.min(0.8, finite(this.options.gpuReadbackInversionRepairMinAreaRatio, 0.1)));
+    const strength = Math.max(0, Math.min(1, finite(this.options.gpuReadbackInversionRepairStrength, 0.3)));
+    const maxStep = Math.max(0.01, finite(this.options.gpuReadbackInversionRepairMaxStep, 0.25));
+    if (strength <= 0) return { hits: 0, displacement: 0 };
+
+    const corrections = new Float32Array(Math.max(1, this.nodeCount) * 3);
+    const weights = new Float32Array(Math.max(1, this.nodeCount));
+    let hits = 0;
+    for (let triIndex = 0; triIndex < this.triangles.length; triIndex++) {
+      const tri = this.triangles[triIndex];
+      const reference = this.referenceTriangles[triIndex];
+      if (!reference) continue;
+      const a = pointFromFlat(pos, tri[0]);
+      const b = pointFromFlat(pos, tri[1]);
+      const c = pointFromFlat(pos, tri[2]);
+      const signedArea2 = dot(cross(sub(b, a), sub(c, a)), reference.normal);
+      const minimum = reference.area2 * minRatio;
+      if (signedArea2 >= minimum) continue;
+      const gradients = [
+        cross(sub(b, c), reference.normal),
+        cross(sub(c, a), reference.normal),
+        cross(sub(a, b), reference.normal),
+      ];
+      let denominator = 0;
+      for (let local = 0; local < 3; local++) {
+        if (pos[tri[local] * 4 + 3] <= 0.5) denominator += dot(gradients[local], gradients[local]);
+      }
+      if (denominator <= 1e-8) continue;
+      const scale = Math.min(maxStep, ((minimum - signedArea2) / denominator) * strength);
+      for (let local = 0; local < 3; local++) {
+        const index = tri[local];
+        if (pos[index * 4 + 3] > 0.5) continue;
+        corrections[index * 3] += gradients[local].x * scale;
+        corrections[index * 3 + 1] += gradients[local].y * scale;
+        corrections[index * 3 + 2] += gradients[local].z * scale;
+        weights[index] += 1;
+      }
+      hits++;
+    }
+
+    if (hits === 0) return { hits: 0, displacement: 0 };
+    let displacement = 0;
+    for (let i = 0; i < this.nodeCount; i++) {
+      if (!weights[i] || pos[i * 4 + 3] > 0.5) continue;
+      const correction = clampVec3({
+        x: corrections[i * 3] / weights[i],
+        y: corrections[i * 3 + 1] / weights[i],
+        z: corrections[i * 3 + 2] / weights[i],
+      }, maxStep);
+      pos[i * 4] += correction.x;
+      pos[i * 4 + 1] += correction.y;
+      pos[i * 4 + 2] += correction.z;
+      vel[i * 4] *= 0.2;
+      vel[i * 4 + 1] *= 0.2;
+      vel[i * 4 + 2] *= 0.2;
+      displacement += length3(correction);
+    }
+    displacement += this.projectReadbackEdges(pos, vel);
+    return { hits, displacement };
+  }
+
+  repairReadbackSurfaceSeparation(pos, vel) {
+    if (this.options.gpuReadbackSurfaceSeparationEnabled !== true || !this.triangles.length) {
+      return { hits: 0, displacement: 0 };
+    }
+    const maxNodes = Math.max(0, Math.round(this.options.gpuReadbackSurfaceSeparationMaxNodes ?? 0));
+    const interval = Math.max(1, Math.round(this.options.gpuReadbackSurfaceSeparationInterval ?? 1));
+    if (this.nodeCount > maxNodes || (this.readbackCount || 0) % interval !== 0) {
+      return { hits: 0, displacement: 0 };
+    }
+
+    const minDistance = Math.max(0, finite(this.options.gpuReadbackSurfaceSeparationDistance, 0));
+    const strength = Math.max(0, Math.min(1, finite(this.options.gpuReadbackSurfaceSeparationStrength, 0.1)));
+    if (minDistance <= 0 || strength <= 0) return { hits: 0, displacement: 0 };
+    const maxStep = Math.max(0.01, finite(this.options.gpuReadbackSurfaceSeparationMaxStep, 0.25));
+    const maxCandidates = Math.max(1, Math.round(this.options.gpuReadbackSurfaceSeparationCandidatesPerVertex ?? 16));
+    const scanBudget = Math.max(maxCandidates, Math.round(this.options.gpuReadbackSurfaceSeparationScanBudget ?? 32));
+    const vertexSlices = Math.max(1, Math.round(this.options.gpuReadbackSurfaceSeparationVertexSlices ?? 1));
+    const vertexPhase = Math.floor((this.readbackCount || 0) / interval) % vertexSlices;
+    const cellSize = Math.max(PHYSICS_CONFIG.linkDistance, minDistance * 2);
+    const graphDistances = this.graphDistances || this.buildGraphDistances(2);
+    const triangleGrid = new Map();
+    const addCell = (key, tri) => {
+      const bucket = triangleGrid.get(key) || [];
+      bucket.push(tri);
+      triangleGrid.set(key, bucket);
+    };
+
+    for (const tri of this.triangles) {
+      const points = tri.map((index) => pointFromFlat(pos, index));
+      const minX = Math.min(...points.map((p) => p.x)) - minDistance;
+      const minY = Math.min(...points.map((p) => p.y)) - minDistance;
+      const minZ = Math.min(...points.map((p) => p.z)) - minDistance;
+      const maxX = Math.max(...points.map((p) => p.x)) + minDistance;
+      const maxY = Math.max(...points.map((p) => p.y)) + minDistance;
+      const maxZ = Math.max(...points.map((p) => p.z)) + minDistance;
+      for (let gx = Math.floor(minX / cellSize); gx <= Math.floor(maxX / cellSize); gx++) {
+        for (let gy = Math.floor(minY / cellSize); gy <= Math.floor(maxY / cellSize); gy++) {
+          for (let gz = Math.floor(minZ / cellSize); gz <= Math.floor(maxZ / cellSize); gz++) {
+            addCell(`${gx},${gy},${gz}`, tri);
+          }
+        }
+      }
+    }
+
+    const corrections = new Float32Array(Math.max(1, this.nodeCount) * 3);
+    const weights = new Float32Array(Math.max(1, this.nodeCount));
+    const addCorrection = (index, normal, scale) => {
+      if (pos[index * 4 + 3] > 0.5) return;
+      corrections[index * 3] += normal.x * scale;
+      corrections[index * 3 + 1] += normal.y * scale;
+      corrections[index * 3 + 2] += normal.z * scale;
+      weights[index] += 1;
+    };
+    let hits = 0;
+
+    for (let i = 0; i < this.nodeCount; i++) {
+      if (i % vertexSlices !== vertexPhase) continue;
+      const p = pointFromFlat(pos, i);
+      const cx = Math.floor(p.x / cellSize);
+      const cy = Math.floor(p.y / cellSize);
+      const cz = Math.floor(p.z / cellSize);
+      const seen = new Set();
+      const candidates = [];
+      let scanned = 0;
+      candidateCells: for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dz = -1; dz <= 1; dz++) {
+            for (const tri of triangleGrid.get(`${cx + dx},${cy + dy},${cz + dz}`) || []) {
+              if (tri.includes(i) || tri.some((index) => this.isGraphLocal(graphDistances, i, index, 2))) continue;
+              const key = tri.join('-');
+              if (seen.has(key)) continue;
+              seen.add(key);
+              scanned++;
+              const points = tri.map((index) => pointFromFlat(pos, index));
+              const closest = closestPointOnTriangle(p, points[0], points[1], points[2]);
+              const delta = sub(p, closest);
+              const distance = length3(delta);
+              if (distance < minDistance) {
+                candidates.push({ tri, points, delta, distance });
+                candidates.sort((a, b) => a.distance - b.distance);
+                if (candidates.length > maxCandidates) candidates.pop();
+              }
+              if (scanned >= scanBudget) break candidateCells;
+            }
+          }
+        }
+      }
+      for (const candidate of candidates) {
+        const { tri, points, delta, distance } = candidate;
+        let normal = distance > 1e-6
+          ? scalePoint(delta, 1 / distance)
+          : normalize3(cross(sub(points[1], points[0]), sub(points[2], points[0])));
+        if (length3(normal) <= 1e-8) continue;
+        const scale = Math.min(maxStep, (minDistance - distance) * strength);
+        addCorrection(i, normal, scale * 0.5);
+        normal = scalePoint(normal, -1);
+        addCorrection(tri[0], normal, scale / 6);
+        addCorrection(tri[1], normal, scale / 6);
+        addCorrection(tri[2], normal, scale / 6);
+        hits++;
+      }
+    }
+
+    if (hits === 0) return { hits: 0, displacement: 0 };
+    let displacement = 0;
+    for (let i = 0; i < this.nodeCount; i++) {
+      if (!weights[i] || pos[i * 4 + 3] > 0.5) continue;
+      const correction = clampVec3({
+        x: corrections[i * 3] / weights[i],
+        y: corrections[i * 3 + 1] / weights[i],
+        z: corrections[i * 3 + 2] / weights[i],
+      }, maxStep);
+      pos[i * 4] += correction.x;
+      pos[i * 4 + 1] += correction.y;
+      pos[i * 4 + 2] += correction.z;
+      vel[i * 4] *= 0.25;
+      vel[i * 4 + 1] *= 0.25;
+      vel[i * 4 + 2] *= 0.25;
+      displacement += length3(correction);
+    }
+    return { hits, displacement };
   }
 
   repairReadbackShellInflation(pos, vel) {
