@@ -126,6 +126,34 @@ function hueToRgb(hue, saturation, value) {
   }
 }
 
+function traitColorProjection(traits) {
+  const values = Array.from({ length: 16 }, (_, index) => clamp01(traits?.[index] || 0));
+  const traitMean = mean(values);
+  const goldenAngle = (Math.sqrt(5) - 1) / 2;
+  let x = 0;
+  let y = 0;
+  for (let index = 0; index < values.length; index++) {
+    const angle = Math.PI * 2 * ((index * goldenAngle) % 1);
+    const centered = values[index] - traitMean;
+    x += centered * Math.cos(angle);
+    y += centered * Math.sin(angle);
+  }
+  const phase = ((Math.atan2(y, x) / (Math.PI * 2)) + 1) % 1;
+  const hue = (phase * 7) % 1;
+  const spread = Math.sqrt(variance(values));
+  const range = Math.max(...values) - Math.min(...values);
+  const saturation = clamp01(0.46 + range * 0.30 + spread * 0.36 + values[14] * 0.10);
+  const value = clamp01(
+    0.38
+    + values[3] * 0.14
+    + values[2] * 0.10
+    + values[7] * 0.12
+    + values[4] * 0.08
+    + (1 - values[15]) * 0.12
+  );
+  return { hue, saturation, value, rgb: hueToRgb(hue, saturation, value) };
+}
+
 const MOTIF_CANONICAL_PERMUTATION_CAP = 64;
 const SITE_DESCRIPTOR_LIMIT = 8;
 const MOTIF_SPECTRUM_LIMIT = 16;
@@ -1289,6 +1317,7 @@ export class Chemical {
 
   getFormalSummary() {
     const traits = this.getTraitVector();
+    const traitColor = traitColorProjection(traits);
     const motifs = this.getMotifSpectrum(2, 4);
     const sites = this.getSiteDescriptors(4);
     const legacy = this.deriveMolecularProperties();
@@ -1301,9 +1330,9 @@ export class Chemical {
       label: dominantMotif
         ? `M${Math.round((dominantMotif.hashUnit || 0) * 255).toString(16).padStart(2, "0")}`
         : legacy.archetype,
-      hue: clamp01(0.08 + traits[4] * 0.34 + traits[5] * 0.24 + traits[10] * 0.16 + traits[1] * 0.12 + traits[12] * 0.14),
-      saturation: clamp01(0.28 + traits[5] * 0.22 + traits[10] * 0.18 + traits[12] * 0.16 + traits[14] * 0.14),
-      value: clamp01(0.32 + traits[3] * 0.20 + traits[7] * 0.18 + traits[15] * 0.14 + traits[0] * 0.10),
+      hue: traitColor.hue,
+      saturation: traitColor.saturation,
+      value: traitColor.value,
       mass: traits[0],
       rigidity: traits[1],
       mobility: traits[2],
@@ -1317,38 +1346,16 @@ export class Chemical {
       reactiveSites: traits[14],
       opticalDensity: traits[15],
     };
-    const semanticRaw = [
-      clamp01((0.52 * traits[5] + 0.24 * traits[3] + 0.24 * traits[14]) / 0.28),
-      clamp01((0.46 * traits[4] + 0.28 * traits[12] + 0.16 * traits[6] + 0.10 * traits[7]) / 0.34),
-      clamp01((0.38 * traits[1] + 0.30 * traits[10] + 0.18 * traits[11] + 0.14 * traits[0]) / 0.60),
-    ];
-    const min = Math.min(...semanticRaw);
-    const max = Math.max(...semanticRaw);
-    const span = Math.max(0.000001, max - min);
-    const chroma = semanticRaw.map((value) => clamp01(0.16 + ((value - min) / span) * 0.84));
-    const structuralTone = quantizedUnitHash(this.getStructuralKey());
-    const semanticValue = clamp01(
-      0.24
-      + summary.value * 0.40
-      + structuralTone * 0.04
-      + traits[10] * 0.18
-      + traits[14] * 0.06
-      + traits[3] * 0.12
-      - traits[15] * 0.10
-    );
-    summary.semanticColor = chroma.map((channel) => clamp01(
-      semanticValue * (1 - summary.saturation + summary.saturation * channel)
-    ));
-    summary.hue = rgbToHue(summary.semanticColor);
+    summary.semanticColor = traitColor.rgb;
     return summary;
   }
 
   getRenderProjection() {
     if (this._cache.renderProjection) return this._cache.renderProjection;
     const traits = this.getTraitVector();
+    const traitColor = traitColorProjection(traits);
     const motifs = this.getMotifSpectrum(2, 4);
     const sites = this.getSiteDescriptors(4);
-    const motifHue = clamp01(0.06 + traits[4] * 0.30 + traits[5] * 0.22 + traits[10] * 0.16 + traits[12] * 0.16 + traits[1] * 0.10 + traits[9] * 0.06);
     const motifWeight = clamp01(traits[11]);
     const sitePolarity = sites.length
       ? clamp01(mean(sites.map((site) => Math.abs(site.polarity || 0))))
@@ -1360,13 +1367,14 @@ export class Chemical {
     const chargeTransfer = clamp01(0.34 * traits[4] + 0.24 * sitePolarity + 0.20 * traits[5] + 0.12 * traits[12] + 0.10 * traits[6]);
     const bandNarrowing = clamp01(0.34 * traits[1] + 0.22 * traits[0] + 0.20 * traits[15] + 0.14 * traits[7] + 0.10 * motifWeight);
     const defectTail = clamp01(0.45 * traits[9] + 0.30 * siteActivity + 0.25 * traits[14]);
-    const gap = clamp01(
+    const physicalGap = clamp01(
       0.82
       - conjugation * 0.34
       - chargeTransfer * 0.22
       - bandNarrowing * 0.16
       + traits[7] * 0.10
     );
+    const gap = clamp01(traitColor.hue * 0.70 + physicalGap * 0.30);
     const oscillator = clamp01(0.20 + conjugation * 0.34 + chargeTransfer * 0.24 + defectTail * 0.16 + motifWeight * 0.06);
     const absorptionBands = [0.08, 0.25, 0.42, 0.59, 0.76, 0.93].map((center, index) => clamp01(
       0.06
@@ -1384,27 +1392,25 @@ export class Chemical {
     const semanticAbsorption = (summaryColor || [0.5, 0.5, 0.5])
       .map((channel) => clamp01(-Math.log(Math.max(0.08, clamp01(channel))) / 2.5));
     const opticalAbsorption = [
-      clamp01(absorption[0] * 0.35 + semanticAbsorption[0] * 0.65),
-      clamp01(absorption[1] * 0.35 + semanticAbsorption[1] * 0.65),
-      clamp01(absorption[2] * 0.35 + semanticAbsorption[2] * 0.65),
+      clamp01(absorption[0] * 0.62 + semanticAbsorption[0] * 0.38),
+      clamp01(absorption[1] * 0.62 + semanticAbsorption[1] * 0.38),
+      clamp01(absorption[2] * 0.62 + semanticAbsorption[2] * 0.38),
     ];
     const opticalPath = 1.05 + traits[15] * 0.72 + traits[0] * 0.34;
     const rawReflectance = opticalAbsorption.map((channel) => Math.exp(-channel * opticalPath));
     const scatter = clamp01(0.05 + traits[1] * 0.10 + traits[7] * 0.08 + traits[0] * 0.07);
     const spectralReflectance = rawReflectance.map((channel) => clamp01(channel * (1 - scatter) + scatter));
     const chromophoreRgb = hueToRgb(
-      motifHue,
-      clamp01(0.58 + oscillator * 0.30 + motifWeight * 0.12),
-      clamp01(0.36 + traits[3] * 0.22 + traits[7] * 0.16 + (1 - traits[15]) * 0.12)
+      traitColor.hue,
+      traitColor.saturation,
+      traitColor.value
     );
     const causalRgb = [
-      clamp01((summaryColor?.[0] ?? spectralReflectance[0]) * 0.42 + spectralReflectance[0] * 0.28 + chromophoreRgb[0] * 0.30),
-      clamp01((summaryColor?.[1] ?? spectralReflectance[1]) * 0.42 + spectralReflectance[1] * 0.28 + chromophoreRgb[1] * 0.30),
-      clamp01((summaryColor?.[2] ?? spectralReflectance[2]) * 0.42 + spectralReflectance[2] * 0.28 + chromophoreRgb[2] * 0.30),
+      clamp01((summaryColor?.[0] ?? spectralReflectance[0]) * 0.48 + spectralReflectance[0] * 0.32 + chromophoreRgb[0] * 0.20),
+      clamp01((summaryColor?.[1] ?? spectralReflectance[1]) * 0.48 + spectralReflectance[1] * 0.32 + chromophoreRgb[1] * 0.20),
+      clamp01((summaryColor?.[2] ?? spectralReflectance[2]) * 0.48 + spectralReflectance[2] * 0.32 + chromophoreRgb[2] * 0.20),
     ];
-    const causalValue = Math.max(...causalRgb);
-    const identityTint = hueToRgb(quantizedUnitHash(this.getStructuralKey()), 0.55, causalValue);
-    const rgb = causalRgb.map((channel, index) => clamp01(channel * 0.90 + identityTint[index] * 0.10));
+    const rgb = causalRgb;
     const edgeRaw = [
       clamp01(0.18 + defectTail * 0.34 + chargeTransfer * 0.24 + traits[5] * 0.14 + siteActivity * 0.10),
       clamp01(0.18 + chargeTransfer * 0.34 + sitePolarity * 0.24 + traits[4] * 0.14 + traits[6] * 0.10),
@@ -1412,12 +1418,12 @@ export class Chemical {
     ];
     const edgeMean = (edgeRaw[0] + edgeRaw[1] + edgeRaw[2]) / 3;
     const edgeChroma = edgeRaw.map((channel) => clamp01(0.5 + (channel - edgeMean) * 1.9));
-    const edgeRotation = Math.floor(quantizedUnitHash(this.getStructuralKey()) * 3) % 3;
-    const edgeRgb = edgeRotation === 1
-      ? [edgeChroma[1], edgeChroma[2], edgeChroma[0]]
-      : edgeRotation === 2
-        ? [edgeChroma[2], edgeChroma[0], edgeChroma[1]]
-        : edgeChroma;
+    const edgeTraitRgb = hueToRgb(
+      (traitColor.hue + 0.5) % 1,
+      clamp01(0.52 + traitColor.saturation * 0.40),
+      clamp01(0.48 + traitColor.value * 0.36),
+    );
+    const edgeRgb = edgeChroma.map((channel, index) => clamp01(channel * 0.40 + edgeTraitRgb[index] * 0.60));
     const edgeAbsorption = edgeRgb.map((channel) => clamp01(-Math.log(Math.max(0.08, channel)) / 2.5));
     const rgbMax = Math.max(...rgb);
     const rgbMin = Math.min(...rgb);

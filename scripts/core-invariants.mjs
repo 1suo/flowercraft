@@ -1471,6 +1471,31 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
+  const dominantChannels = new Set();
+  const hueBins = new Set();
+  for (let seed = 1; seed <= 48; seed++) {
+    const chemical = new Chemical(`color-spectrum-${seed}`);
+    chemical.generateRandom(4 + (seed % 9), { seed: seed * 97 });
+    const projection = chemical.getRenderProjection();
+    dominantChannels.add(projection.rgb.indexOf(Math.max(...projection.rgb)));
+    hueBins.add(Math.min(5, Math.floor(projection.hue * 6)));
+  }
+  assert.equal(dominantChannels.size, 3, 'formal molecular traits should reach red, green, and blue dominance');
+  assert.equal(hueBins.size, 6, 'formal molecular traits should cover the full six-bin hue wheel');
+
+  const base = new Chemical('color-causality');
+  base.generateRandom(6, { seed: 8877 });
+  const metadataVariant = base.serialize();
+  metadataVariant.nodes[0].chirality = metadataVariant.nodes[0].chirality === 1 ? -1 : 1;
+  const withIdentityOnlyChange = Chemical.fromSerialized(metadataVariant);
+  assert.deepEqual(
+    withIdentityOnlyChange.getRenderProjection().rgb.map((value) => value.toFixed(9)),
+    base.getRenderProjection().rgb.map((value) => value.toFixed(9)),
+    'non-causal structural identity metadata should not tint molecular color',
+  );
+}
+
+{
   const base = new Gene(16, 'AATTCCGGAATTCCGG');
   const mutated = new Gene(16, 'AATTCCGGAATTCCGA');
   const before = compileGeneContract(base, 3);
