@@ -42,6 +42,12 @@
     Need more analysis of chemistry model, flower/cell data model and execution flow.
 
 *** Agent Notes
+    [2026-07-10] Settled overlapping GPU branch contacts without spin
+    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/gpu-xpbd-browser-smoke.html
+    Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), scripts/NEOLIT.md (COMPONENT level), src/flower/TODO.org
+    Notes: Fixed the remaining slow-spin contact loop: the live segment-triangle pass had pushed the two endpoints of a piercing edge toward opposite sides, while structural constraints repeatedly pulled the stretched edge back through the face. Piercing endpoints now move together toward the consistently wound outside; readback edge/face corrections are translation-balanced, and ordinary exterior proximity uses the shortest contact vector instead of adding tangential torque. Increased collision cadence/clearance and allowed a wider edge-length band so separation persists. The extended WebGPU fixture remains uncrossed and limits branch-midpoint drift to 0.146 over the latter 24 of 48 solver ticks. `npm run test:xpbd-gpu-browser`, GPU module import, and `git diff --check` pass. `npm run test:core` reaches unrelated in-progress chemical registry assertions before failing; no build or dev server was run.
+    Status: WAITING
+
     [2026-07-10] Resolved two-ring foldovers and preserved pre-growth orientation
     Files changed: src/flower/topologyHandoff.js, src/flower/physicsXPBD_gpu.js, src/flower/physicsConfig.js, scripts/gpu-xpbd-browser-smoke.html
     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), scripts/NEOLIT.md (COMPONENT level), src/flower/TODO.org
