@@ -21,42 +21,15 @@
         </div>
       </div>
       <div class="chem-settings-panel">
-        <div class="top-panel-actions">
-          <div class="top-panel-context-group" aria-label="Chemical context actions">
-            <button
-              class="top-panel-button top-panel-context-random"
-              type="button"
-              title="Random chemistry and regrow"
-              aria-label="Random chemistry and regrow"
-              @click="randomizeContext"
-            >
-              <FlaskConical :size="15" aria-hidden="true" />
-            </button>
-            <button
-              class="top-panel-button top-panel-context-restore"
-              type="button"
-              title="Restore flower chemistry and regrow"
-              aria-label="Restore flower chemistry and regrow"
-              :disabled="!hasCreationContext"
-              @click="restoreCreationContext"
-            >
-              <TestTubeDiagonal :size="15" aria-hidden="true" />
-            </button>
-          </div>
-          <div class="top-panel-main-group" aria-label="Chemical settings">
-            <button
-              class="top-panel-button top-panel-settings"
-              :class="{ active: panelOpen }"
-              type="button"
-              :title="panelOpen ? 'Close chemical settings' : 'Open chemical settings'"
-              :aria-label="panelOpen ? 'Close chemical settings' : 'Open chemical settings'"
-              :aria-pressed="panelOpen"
-              @click="$emit('toggle-panel')"
-            >
-              <SlidersHorizontal :size="15" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
+        <button class="top-panel-button top-panel-context-random" type="button" title="Random chemistry and regrow" aria-label="Random chemistry and regrow" @click="randomizeContext">
+          <FlaskConical :size="18" aria-hidden="true" />
+        </button>
+        <button class="top-panel-button top-panel-context-restore" type="button" title="Restore flower chemistry and regrow" aria-label="Restore flower chemistry and regrow" :disabled="!hasCreationContext" @click="restoreCreationContext">
+          <TestTubeDiagonal :size="18" aria-hidden="true" />
+        </button>
+        <button class="top-panel-button top-panel-settings" :class="{ active: panelOpen }" type="button" :title="panelOpen ? 'Close chemical settings' : 'Open chemical settings'" :aria-label="panelOpen ? 'Close chemical settings' : 'Open chemical settings'" :aria-pressed="panelOpen" @click="$emit('toggle-panel')">
+          <SlidersHorizontal :size="18" aria-hidden="true" />
+        </button>
       </div>
     </div>
 
@@ -491,9 +464,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 }
 
 .chem-settings-panel {
-  @apply pointer-events-auto flex shrink-0 items-center rounded-lg border border-white/10 bg-black/40 px-2 py-2 shadow-glass backdrop-blur-glass;
-  min-height: 3.25rem;
-  max-height: 3.25rem;
+  @apply pointer-events-auto flex shrink-0 items-center gap-2;
 }
 
 .stat-block {
@@ -533,17 +504,8 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply h-full bg-purple-500 shadow-glow-purple transition-all duration-700;
 }
 
-.top-panel-actions {
-  @apply flex shrink-0 items-center justify-end gap-2;
-}
-
-.top-panel-context-group,
-.top-panel-main-group {
-  @apply flex items-center gap-1 rounded-lg border border-white/10 bg-black/30 p-0.5;
-}
-
 .top-panel-button {
-  @apply flex h-8 w-8 items-center justify-center rounded-lg border backdrop-blur-glass transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  @apply flex h-12 w-12 items-center justify-center rounded-xl border shadow-glass backdrop-blur-glass transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
 
 .top-panel-settings {
@@ -575,10 +537,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
     padding-right: 0.5rem;
   }
 
-  .chem-settings-panel {
-    padding-left: 0.375rem;
-    padding-right: 0.375rem;
-  }
+  .chem-settings-panel { @apply gap-1.5; }
 }
 
 @media (max-width: 420px) {
@@ -586,17 +545,8 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
     grid-template-columns: 2.2rem 2.2rem minmax(3rem, 1fr);
   }
 
-  .top-panel-actions {
-    @apply gap-1;
-  }
-
-  .top-panel-context-group,
-  .top-panel-main-group {
-    @apply gap-0.5 p-0.5;
-  }
-
   .top-panel-button {
-    @apply h-6 w-6;
+    @apply h-10 w-10;
   }
 
   .expression-track {

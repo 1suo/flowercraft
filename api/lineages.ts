@@ -1,0 +1,246 @@
+import crypto from 'node:crypto';
+import { VercelRequest, VercelResponse } from '@vercel/node';
+import { Address } from '@ton/core';
+import { TonClient } from '@ton/ton';
+import { db } from './_utils/firebase';
+import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http';
+import { sha256Json, validateContextSource } from './_utils/lineage';
+import { DnaStore } from '../src/store/DnaStore_DnaStore';
+
+function serializeNode(doc: FirebaseFirestore.DocumentSnapshot) {
+  return { id: doc.id, ...doc.data() };
+}
+
+async function graphScope(centerId: string) {
+  const nodes = new Map<string, any>();
+  let cursor = centerId;
+  for (let depth = 0; depth <= 2 && cursor; depth += 1) {
+    const doc = await db.collection('lineageNodes').doc(cursor).get();
+    if (!doc.exists) break;
+    const node: any = serializeNode(doc);
+    nodes.set(doc.id, node);
+    cursor = node.primaryParentNodeId || null;
+  }
+
+  let frontier = [centerId];
+  for (let depth = 0; depth < 2 && frontier.length && nodes.size < 60; depth += 1) {
+    const next: string[] = [];
+    for (const parentId of frontier) {
+      if (nodes.size >= 60) break;
+      const children = await db.collection('lineageNodes')
+        .where('parentNodeIds', 'array-contains', parentId)
+        .limit(Math.min(30, 60 - nodes.size))
+        .get();
+      for (const child of children.docs) {
+        nodes.set(child.id, serializeNode(child));
+        next.push(child.id);
+      }
+    }
+    frontier = next;
+  }
+  return Array.from(nodes.values());
+}
+
+async function verifyTonOwner(dnaId: bigint, walletAddress: string) {
+  const contractAddress = process.env.DNA_CONTRACT_ADDRESS;
+  const endpoint = process.env.TON_RPC_URL;
+  if (!contractAddress || !endpoint) throw new ApiError(503, 'ton_unconfigured', 'TON ownership verification is not configured');
+  const client = new TonClient({ endpoint, apiKey: process.env.TON_RPC_API_KEY });
+  const contract = client.open(DnaStore.fromAddress(Address.parse(contractAddress)));
+  const entry = await contract.getGetDnaById(dnaId);
+  const expected = Address.parse(walletAddress);
+  if (!entry.owner.equals(expected)) throw new ApiError(409, 'ton_owner_mismatch', 'Connected wallet does not own this DNA');
+  return entry;
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  try {
+    const telegram = requireTelegramUser(req);
+    const userId = String(telegram.id);
+    if (req.method === 'GET') {
+      const centerId = asString(Array.isArray(req.query.nodeId) ? req.query.nodeId[0] : req.query.nodeId, 'node_id', 80);
+      const nodes = await graphScope(centerId);
+      if (!nodes.length) throw new ApiError(404, 'lineage_not_found', 'Lineage node not found');
+      const contextIds = Array.from(new Set(nodes.map((node) => node.effectiveContextId).filter(Boolean)));
+      const contextDocs = contextIds.length
+        ? await db.getAll(...contextIds.map((id) => db.collection('chemicalContexts').doc(id)))
+        : [];
+      const contexts = Object.fromEntries(contextDocs.filter((doc) => doc.exists).map((doc) => [doc.id, {
+        id: doc.id,
+        name: doc.data()?.name,
+        hash: doc.data()?.hash,
+        stats: doc.data()?.stats || null,
+      }]));
+      return res.status(200).json({ centerId, nodes, contexts });
+    }
+    if (req.method !== 'POST') throw new ApiError(405, 'method_not_allowed', 'Method not allowed');
+
+    const body = bodyObject(req);
+    const action = asString(body.action, 'action', 32);
+    const payload = body.payload && typeof body.payload === 'object' ? body.payload : {};
+    const now = Date.now();
+
+    if (action === 'saveContext') {
+      const source = validateContextSource(payload.source);
+      const hash = sha256Json(source);
+      const contextRef = db.collection('chemicalContexts').doc(hash);
+      await contextRef.set({
+        id: hash,
+        hash,
+        ownerId: userId,
+        name: String(payload.name || `Context ${hash.slice(0, 6)}`).slice(0, 64),
+        source,
+        stats: payload.stats && typeof payload.stats === 'object' ? payload.stats : null,
+        createdAt: now,
+      }, { merge: true });
+      return res.status(200).json({ contextId: hash, hash, hashUint256: BigInt(`0x${hash}`).toString() });
+    }
+
+    if (action === 'saveNode') {
+      const genotypeHex = asString(payload.genotypeHex, 'genotype', 250_000);
+      const parentNodeIds: string[] = Array.isArray(payload.parentNodeIds)
+        ? Array.from(new Set<string>(payload.parentNodeIds.map((id: unknown) => asString(id, 'parent_id', 80) as string))).slice(0, 2)
+        : [];
+      const primaryParentNodeId = payload.primaryParentNodeId
+        ? asString(payload.primaryParentNodeId, 'primary_parent_id', 80)
+        : null;
+      const contextOverrideId = payload.contextOverrideId
+        ? asString(payload.contextOverrideId, 'context_override_id', 64)
+        : null;
+      if (parentNodeIds.length && (!primaryParentNodeId || !parentNodeIds.includes(primaryParentNodeId))) {
+        throw new ApiError(400, 'invalid_primary_parent', 'Primary parent must be in the parent set');
+      }
+      if (!parentNodeIds.length && !contextOverrideId) {
+        throw new ApiError(400, 'root_context_required', 'Root lineage node requires a chemical context');
+      }
+
+      const nodeId = crypto.randomUUID();
+      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      const parentRefs = parentNodeIds.map((id) => db.collection('lineageNodes').doc(id));
+      const entitlementRefs = parentNodeIds.map((id) => db.collection('users').doc(userId).collection('entitlements').doc(id));
+      const contextRef = contextOverrideId ? db.collection('chemicalContexts').doc(contextOverrideId) : null;
+      const created = await db.runTransaction(async (tx) => {
+        const [parents, entitlements, contextDoc] = await Promise.all([
+          Promise.all(parentRefs.map((ref) => tx.get(ref))),
+          Promise.all(entitlementRefs.map((ref) => tx.get(ref))),
+          contextRef ? tx.get(contextRef) : Promise.resolve(null),
+        ]);
+        if (parents.some((doc) => !doc.exists)) throw new ApiError(404, 'parent_not_found', 'Parent lineage node not found');
+        parents.forEach((doc, index) => {
+          const parent: any = doc.data() || {};
+          const entitled = entitlements[index]?.exists;
+          if (parent.creatorId !== userId && parent.ownerUserId !== userId && !entitled) {
+            throw new ApiError(403, 'lineage_access_required', 'Acquire lineage access before branching from this node');
+          }
+        });
+        if (contextRef && !contextDoc?.exists) throw new ApiError(404, 'context_not_found', 'Chemical context not found');
+
+        const primary: any = primaryParentNodeId
+          ? parents[parentNodeIds.indexOf(primaryParentNodeId)]?.data()
+          : null;
+        if (parents.length > 1 && !contextOverrideId) {
+          const contexts = new Set(parents.map((doc) => doc.data()?.effectiveContextId));
+          if (contexts.size > 1) throw new ApiError(400, 'mixed_context_override_required', 'Mixed parent contexts require an override');
+        }
+        const effectiveContextId = contextOverrideId || primary?.effectiveContextId;
+        if (!effectiveContextId) throw new ApiError(400, 'effective_context_required', 'Unable to resolve chemical context');
+        const rootNodeId = primary?.rootNodeId || nodeId;
+        const generation = primary ? Math.max(0, Number(primary.generation) || 0) + 1 : 0;
+        const node = {
+          id: nodeId,
+          genotypeHex,
+          genotypeHash: crypto.createHash('sha256').update(genotypeHex).digest('hex'),
+          parentNodeIds,
+          primaryParentNodeId,
+          rootNodeId,
+          generation,
+          contextOverrideId,
+          effectiveContextId,
+          creatorId: userId,
+          ownerUserId: userId,
+          source: ['generated', 'mutation', 'context', 'acquired', 'crossover'].includes(payload.source) ? payload.source : 'mutation',
+          tonDnaId: null,
+          tonOwnerAddress: null,
+          tonPriceNano: '0',
+          isForSale: false,
+          purchaseCount: 0,
+          accessCount: 0,
+          bidCount: 0,
+          childCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+        tx.create(nodeRef, node);
+        for (const parent of parents) {
+          tx.update(parent.ref, { childCount: Math.max(0, Number(parent.data()?.childCount) || 0) + 1, updatedAt: now });
+        }
+        return node;
+      });
+      return res.status(200).json({ node: created });
+    }
+
+    if (action === 'attachTon') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const tonDnaId = asInteger(payload.tonDnaId, 0, Number.MAX_SAFE_INTEGER);
+      const walletAddress = asString(payload.walletAddress, 'wallet_address', 128);
+      const entry = await verifyTonOwner(BigInt(tonDnaId), walletAddress);
+      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      await db.runTransaction(async (tx) => {
+        const [nodeDoc, userDoc] = await Promise.all([tx.get(nodeRef), tx.get(db.collection('users').doc(userId))]);
+        if (!nodeDoc.exists || nodeDoc.data()?.creatorId !== userId) throw new ApiError(403, 'node_owner_required', 'Only the node creator can attach minted DNA');
+        if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
+        const expectedContext = BigInt(`0x${String(nodeDoc.data()?.effectiveContextId)}`);
+        if (entry.effectiveContextHash !== expectedContext) throw new ApiError(409, 'ton_context_mismatch', 'TON chemical context does not match the lineage node');
+        tx.update(nodeRef, { tonDnaId, tonOwnerAddress: walletAddress, ownerUserId: userId, updatedAt: now });
+        tx.update(userDoc.ref, { walletAddress });
+      });
+      return res.status(200).json({ nodeId, tonDnaId });
+    }
+
+    if (action === 'acquireTon') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const walletAddress = asString(payload.walletAddress, 'wallet_address', 128);
+      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      const nodeDoc = await nodeRef.get();
+      if (!nodeDoc.exists || nodeDoc.data()?.tonDnaId === null) throw new ApiError(404, 'ton_dna_not_found', 'Lineage node is not minted');
+      const entry = await verifyTonOwner(BigInt(nodeDoc.data()?.tonDnaId), walletAddress);
+      const entitlementRef = db.collection('users').doc(userId).collection('entitlements').doc(nodeId);
+      await db.runTransaction(async (tx) => {
+        const [freshNode, userDoc] = await Promise.all([tx.get(nodeRef), tx.get(db.collection('users').doc(userId))]);
+        if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
+        tx.set(entitlementRef, { nodeId, source: 'ton-ownership', acquiredAt: now, tonDnaId: Number(entry.id) }, { merge: true });
+        tx.update(nodeRef, {
+          tonOwnerAddress: walletAddress,
+          ownerUserId: userId,
+          purchaseCount: Number(entry.purchaseCount),
+          isForSale: entry.isForSale,
+          tonPriceNano: entry.price.toString(),
+          accessCount: Math.max(0, Number(freshNode.data()?.accessCount) || 0) + (freshNode.data()?.ownerUserId === userId ? 0 : 1),
+          updatedAt: now,
+        });
+        tx.update(userDoc.ref, { walletAddress });
+      });
+      return res.status(200).json({ nodeId, acquired: true });
+    }
+
+    if (action === 'loadNode') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const [nodeDoc, entitlementDoc] = await Promise.all([
+        db.collection('lineageNodes').doc(nodeId).get(),
+        db.collection('users').doc(userId).collection('entitlements').doc(nodeId).get(),
+      ]);
+      if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
+      const node: any = nodeDoc.data() || {};
+      if (node.creatorId !== userId && node.ownerUserId !== userId && !entitlementDoc.exists) {
+        throw new ApiError(403, 'lineage_access_required', 'Lineage access is required');
+      }
+      const contextDoc = await db.collection('chemicalContexts').doc(String(node.effectiveContextId)).get();
+      if (!contextDoc.exists) throw new ApiError(409, 'context_not_found', 'Lineage chemical context is unavailable');
+      return res.status(200).json({ node: { id: nodeDoc.id, ...node }, context: { id: contextDoc.id, ...contextDoc.data() } });
+    }
+
+    throw new ApiError(400, 'invalid_action', 'Unknown lineage action');
+  } catch (error) {
+    return sendError(res, error);
+  }
+}

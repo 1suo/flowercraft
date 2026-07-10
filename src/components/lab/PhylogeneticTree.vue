@@ -33,6 +33,8 @@
           @keydown.space.prevent="handleGenerationKey(genIndex)"
         >
           G{{ generation.generationNum }}
+          <span v-if="generation.contextOverrideId" class="context-dot" title="Chemical context attached" />
+          <span v-if="generation.tonDnaId !== null && generation.tonDnaId !== undefined" class="ton-mark">#{{ generation.tonDnaId }}</span>
         </button>
         <button
           v-if="isActive(genIndex)"
@@ -46,6 +48,7 @@
           <span v-if="minting" class="generation-spinner" aria-hidden="true" />
           <Wallet v-else :size="12" aria-hidden="true" />
         </button>
+        <span v-if="minting && isActive(genIndex) && mintingProgress" class="mint-progress">{{ mintingProgress.current }}/{{ mintingProgress.total }}</span>
       </template>
     </div>
     <div v-if="newLineageSettingsOpen" class="new-lineage-settings" @click.stop>
@@ -114,7 +117,9 @@ import { Dices, Wallet, X } from 'lucide-vue-next';
 
 const props = defineProps({
   lineage: { type: Array as any, default: () => [] },
+  selectedNodeId: { type: String, default: null },
   minting: { type: Boolean, default: false },
+  mintingProgress: { type: Object, default: null },
 });
 
 const emit = defineEmits(['restore', 'random', 'mint', 'view-genotype']);
@@ -149,13 +154,13 @@ const handleReveal = (genIndex: number) => {
   if (isActive(genIndex)) {
     return;
   }
-  emit('restore', genIndex);
+  emit('restore', props.lineage[genIndex]?.id);
 };
 
 const handleGenerationKey = (genIndex: number) => {
   newLineageSettingsOpen.value = false;
   if (isActive(genIndex)) emit('view-genotype');
-  else emit('restore', genIndex);
+  else emit('restore', props.lineage[genIndex]?.id);
 };
 
 const handleMintClick = () => {
@@ -240,12 +245,8 @@ onBeforeUnmount(() => {
 });
 
 const isActive = (genIndex: number) => {
-  const activeGeno = flowerStore.activeGenotype;
-  if (!activeGeno) return false;
   const generation = props.lineage[genIndex];
-  if (!generation) return false;
-  const flower = generation.flowers[generation.activeIndex];
-  return flower.genotype.toHexString() === activeGeno.toHexString();
+  return Boolean(generation && generation.id === props.selectedNodeId);
 };
 
 const generationTitle = (genIndex: number) => {
@@ -285,7 +286,7 @@ const setNewLineageGeneLength = (event: Event) => {
 }
 
 .generation-button {
-  @apply min-w-8 h-7 rounded-md border px-1.5 flex items-center justify-center transition-all duration-300 font-mono text-[8px] font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  @apply relative min-w-11 h-9 gap-1 rounded-lg border px-2 flex items-center justify-center transition-all duration-300 font-mono text-[9px] font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
   touch-action: manipulation;
 }
 
@@ -298,9 +299,13 @@ const setNewLineageGeneLength = (event: Event) => {
 }
 
 .generation-mint-button {
-  @apply flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-purple-500/30 bg-purple-500/15 text-purple-200 transition-all duration-300 hover:bg-purple-500 hover:text-white disabled:cursor-wait disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-purple-500/30 bg-purple-500/15 text-purple-200 transition-all duration-300 hover:bg-purple-500 hover:text-white disabled:cursor-wait disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
   margin-left: -0.25rem;
 }
+
+.context-dot { @apply h-1.5 w-1.5 rounded-full bg-cyan-400; }
+.ton-mark { @apply text-[7px] opacity-70; }
+.mint-progress { @apply rounded-md bg-purple-500/20 px-1.5 py-1 font-mono text-[8px] text-purple-200; }
 
 .generation-spinner {
   @apply h-3 w-3 rounded-full border-2 border-current border-t-transparent animate-spin;

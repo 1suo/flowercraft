@@ -1,5 +1,5 @@
 <template>
-  <div class="status-line" :class="typeClass(latestToast?.type)" aria-live="polite" aria-atomic="true">
+  <div v-if="latestToast || showDiagnostics" class="status-line" :class="typeClass(latestToast?.type)" aria-live="polite" aria-atomic="true">
     <template v-if="latestToast">
       <span class="status-dot" />
       <span class="status-message">
@@ -30,6 +30,7 @@ import { useUiStore } from '../../store/uiStore';
 
 const uiStore = useUiStore();
 const latestToast = computed(() => uiStore.toasts[uiStore.toasts.length - 1] || null);
+const showDiagnostics = import.meta.env.VITE_ENABLE_DEV_TABS === 'true';
 const simulationStatus = computed(() => uiStore.simulationStatus);
 const backendLabel = computed(() => {
   const backend = simulationStatus.value.backend || 'Init';

@@ -4,7 +4,7 @@
       'icon-container',
       variantClasses,
       sizeClasses,
-      glowEffect && 'glow',
+      glowClass && 'glow',
       className
     ]"
   >
@@ -48,7 +48,7 @@ const sizeClasses = computed(() => {
   return sizes[props.size]
 })
 
-const glowEffect = computed(() => {
+const glowClass = computed(() => {
   if (!props.glowEffect) return ''
   
   const glows = {

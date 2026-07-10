@@ -1,0 +1,203 @@
+import { VercelRequest, VercelResponse } from '@vercel/node';
+import { db } from './_utils/firebase';
+import { ECONOMY, TASKS, resourceLimits, utcDayKey } from './_utils/economy';
+import { ApiError, asInteger, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http';
+import { notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users';
+
+type PendingNotification = { userId: string; id: string; type: string; title: string; message: string };
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  try {
+    requireMethod(req, 'POST');
+    const telegram = requireTelegramUser(req);
+    const body = bodyObject(req);
+    const action = asString(body.action, 'action', 32);
+    const requestId = asString(body.requestId, 'request_id', 80).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const payload = body.payload && typeof body.payload === 'object' ? body.payload : {};
+    const now = Date.now();
+    const userId = String(telegram.id);
+    const userRef = db.collection('users').doc(userId);
+    const eventRef = db.collection('gameEvents').doc(`${userId}_${requestId}`);
+
+    const result = await db.runTransaction(async (tx) => {
+      const [eventDoc, userDoc] = await Promise.all([tx.get(eventRef), tx.get(userRef)]);
+      if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
+      let user = rollUserRecord(userDoc.data() || {}, now);
+      if (eventDoc.exists) return { user, result: eventDoc.data()?.result || { repeated: true } };
+
+      let reservationDoc: FirebaseFirestore.DocumentSnapshot | null = null;
+      let referrerDoc: FirebaseFirestore.DocumentSnapshot | null = null;
+      if (action === 'commitGrowth') {
+        const reservationId = asString(payload.reservationId, 'reservation_id', 80);
+        reservationDoc = await tx.get(userRef.collection('growthReservations').doc(reservationId));
+      }
+      if (action === 'acceptMutation' && user.referredBy) {
+        referrerDoc = await tx.get(db.collection('users').doc(String(user.referredBy)));
+      }
+
+      const notifications: PendingNotification[] = [];
+      let actionResult: Record<string, any> = {};
+      const limits = resourceLimits(Boolean(user.premium?.active));
+
+      switch (action) {
+        case 'claimDaily': {
+          const day = utcDayKey(now);
+          if (user.dailyBonusDay === day) throw new ApiError(409, 'daily_already_claimed', 'Daily coins already claimed');
+          user.dailyBonusDay = day;
+          user.coins += ECONOMY.dailyCoins;
+          actionResult = { coins: ECONOMY.dailyCoins };
+          break;
+        }
+        case 'reserveGrowth': {
+          const requestedCells = asInteger(payload.requestedCells, 1, limits.growthCells);
+          const remaining = Math.max(0, limits.growthCells - user.growth.usedCells - user.growth.reservedCells);
+          if (!remaining) throw new ApiError(409, 'growth_empty', 'Growth energy is empty');
+          const allowedCells = Math.min(requestedCells, remaining);
+          const reservationId = requestId;
+          user.growth.reservedCells += allowedCells;
+          tx.create(userRef.collection('growthReservations').doc(reservationId), {
+            id: reservationId,
+            requestedCells,
+            allowedCells,
+            status: 'reserved',
+            createdAt: now,
+            expiresAt: now + ECONOMY.growthReservationMs,
+          });
+          actionResult = { reservationId, allowedCells, expiresAt: now + ECONOMY.growthReservationMs };
+          break;
+        }
+        case 'commitGrowth': {
+          if (!reservationDoc?.exists || reservationDoc.data()?.status !== 'reserved') {
+            throw new ApiError(409, 'invalid_reservation', 'Growth reservation is unavailable');
+          }
+          const reservation = reservationDoc.data() || {};
+          if (Number(reservation.expiresAt) < now) throw new ApiError(409, 'reservation_expired', 'Growth reservation expired');
+          const allowedCells = Math.max(0, Number(reservation.allowedCells) || 0);
+          const actualCells = asInteger(payload.actualCells, 0, allowedCells, 0);
+          user.growth.reservedCells = Math.max(0, user.growth.reservedCells - allowedCells);
+          user.growth.usedCells = Math.min(limits.growthCells, user.growth.usedCells + actualCells);
+          user.taskProgress.maxAge = Math.max(user.taskProgress.maxAge || 0, asInteger(payload.age, 0, 1_000_000, 0));
+          user.taskProgress.maxCells = Math.max(user.taskProgress.maxCells || 0, asInteger(payload.cellCount, 0, 1_000_000, 0));
+          tx.update(reservationDoc.ref, { status: 'committed', actualCells, committedAt: now });
+          actionResult = { actualCells, releasedCells: allowedCells - actualCells };
+          break;
+        }
+        case 'refillGrowth': {
+          const missingCells = Math.max(0, limits.growthCells - user.growth.usedCells);
+          if (!missingCells) throw new ApiError(409, 'growth_full', 'Growth energy is already full');
+          if (user.growth.reservedCells) throw new ApiError(409, 'growth_reserved', 'Finish pending growth before refilling');
+          const cost = Math.ceil(missingCells / ECONOMY.refillCellsPerCoin);
+          if (!spendCoins(user, cost)) throw new ApiError(409, 'insufficient_coins', 'Not enough coins to refill growth');
+          user.growth = { windowStartedAt: now, usedCells: 0, reservedCells: 0 };
+          actionResult = { cost };
+          break;
+        }
+        case 'acceptMutation': {
+          if (user.seeds.used >= limits.seeds) throw new ApiError(409, 'seeds_empty', 'No mutation seeds remain today');
+          user.seeds.used += 1;
+          user.acceptedGenerations += 1;
+          user.taskProgress.acceptedGenerations = user.acceptedGenerations;
+          let rewardCoins = 0;
+
+          if (user.acceptedGenerations % ECONOMY.generationMilestoneEvery === 0) {
+            rewardCoins += ECONOMY.generationMilestoneCoins;
+            notifications.push({
+              userId,
+              id: `generation-${user.acceptedGenerations}`,
+              type: 'generation',
+              title: 'Generation milestone',
+              message: `Generation ${user.acceptedGenerations} awarded ${ECONOMY.generationMilestoneCoins} coins.`,
+            });
+          }
+
+          if (referrerDoc?.exists) {
+            const referrer = rollUserRecord(referrerDoc.data() || {}, now);
+            if (!user.referralRewarded) {
+              user.referralRewarded = true;
+              referrer.coins += ECONOMY.referralCoins;
+              referrer.unreadNotifications += 1;
+              rewardCoins += ECONOMY.referralCoins;
+              notifications.push({
+                userId,
+                id: `referral-reward-${user.acceptedGenerations}`,
+                type: 'referral',
+                title: 'Referral reward',
+                message: `You and your inviter received ${ECONOMY.referralCoins} coins.`,
+              });
+              notifications.push({
+                userId: referrerDoc.id,
+                id: `referral-active-${userId}`,
+                type: 'referral',
+                title: 'Referral active',
+                message: `${user.name} accepted a generation. You both received ${ECONOMY.referralCoins} coins.`,
+              });
+            }
+            if (user.acceptedGenerations === ECONOMY.qualifiedReferralGenerations) {
+              referrer.qualifiedReferralCount = Math.max(0, Number(referrer.qualifiedReferralCount) || 0) + 1;
+              referrer.unreadNotifications += 1;
+              notifications.push({
+                userId: referrerDoc.id,
+                id: `referral-qualified-${userId}`,
+                type: 'referral',
+                title: 'Referral qualified',
+                message: `${user.name} reached ${ECONOMY.qualifiedReferralGenerations} generations.`,
+              });
+              if (referrer.qualifiedReferralCount >= ECONOMY.premiumReferralCount && !referrer.premium?.active) {
+                referrer.premium = { active: true, source: 'qualified-referrals', grantedAt: now };
+                notifications.push({
+                  userId: referrerDoc.id,
+                  id: 'premium-qualified-referrals',
+                  type: 'premium',
+                  title: 'Premium unlocked',
+                  message: 'Five qualified referrals unlocked Edenica Premium.',
+                });
+              }
+            }
+            tx.set(referrerDoc.ref, referrer, { merge: true });
+          }
+          user.coins += rewardCoins;
+          actionResult = { generation: user.acceptedGenerations, rewardCoins };
+          break;
+        }
+        case 'recordMint': {
+          user.mintedLineages += 1;
+          user.taskProgress.mintedLineages = user.mintedLineages;
+          actionResult = { mintedLineages: user.mintedLineages };
+          break;
+        }
+        case 'claimTask': {
+          const task = TASKS[user.taskIndex];
+          if (!task) throw new ApiError(409, 'tasks_complete', 'All launch tasks are complete');
+          const progress = Math.max(0, Number(user.taskProgress?.[task.metric]) || 0);
+          if (progress < task.target) throw new ApiError(409, 'task_incomplete', 'Current task is not complete');
+          user.coins += task.rewardCoins;
+          user.taskIndex += 1;
+          notifications.push({
+            userId,
+            id: `task-${task.id}`,
+            type: 'task',
+            title: 'Task claimed',
+            message: `${task.title}: +${task.rewardCoins} coins.`,
+          });
+          actionResult = { taskId: task.id, rewardCoins: task.rewardCoins };
+          break;
+        }
+        default:
+          throw new ApiError(400, 'invalid_action', 'Unknown game action');
+      }
+
+      const ownNotifications = notifications.filter((item) => item.userId === userId).length;
+      user.unreadNotifications += ownNotifications;
+      tx.set(userRef, user, { merge: true });
+      for (const notification of notifications) {
+        notificationWrite(tx, db, notification.userId, notification.id, notification, now);
+      }
+      tx.create(eventRef, { userId, action, requestId, result: actionResult, createdAt: now });
+      return { user, result: actionResult };
+    });
+
+    return res.status(200).json({ user: userSnapshot(result.user, now), result: result.result });
+  } catch (error) {
+    return sendError(res, error);
+  }
+}

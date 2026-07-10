@@ -1,98 +1,51 @@
 <template>
-  <div class="boosts-section">
-    <div class="section-header">
-      <p class="section-subtitle">Temporary enhancement items</p>
-    </div>
-    
-    <div class="boosts-list">
-      <BoostItem
-        v-for="item in boostItems"
-        :key="item.id"
-        :item="item"
-        @purchase="handlePurchase"
-      />
-    </div>
-  </div>
+  <section class="shop">
+    <article v-for="product in products" :key="product.id" class="product" :class="{ premium: product.id === 'premium' }">
+      <div class="product-icon"><Crown v-if="product.id === 'premium'" :size="22" /><span v-else class="coin-grid"><i/><i/><i/><i/></span></div>
+      <div class="product-copy">
+        <h3>{{ product.title }}</h3>
+        <p>{{ product.description }}</p>
+      </div>
+      <button :disabled="buying === product.id || (product.id === 'premium' && store.premium.active)" @click="buy(product.id)">
+        {{ product.id === 'premium' && store.premium.active ? 'ACTIVE' : `${product.stars} ★` }}
+      </button>
+    </article>
+  </section>
 </template>
-
 <script setup lang="ts">
-import BoostItem from './BoostItem.vue'
-
-interface BoostItem {
-  id: string
-  name: string
-  rarity: 'common' | 'rare' | 'epic' | 'legendary'
-  description: string
-  duration: string
-  icon: string
-  starPrice: number
-  tonPrice: number
-}
-
-const boostItems: BoostItem[] = [
-  {
-    id: 'boost-1',
-    name: 'Growth Accelerator',
-    rarity: 'common',
-    description: 'Speeds up plant development',
-    duration: '24 hours',
-    icon: 'P',
-    starPrice: 150,
-    tonPrice: 2.1
-  },
-  {
-    id: 'boost-2',
-    name: 'Mutation Catalyst',
-    rarity: 'rare',
-    description: 'Increases mutation probability',
-    duration: '12 hours',
-    icon: 'P',
-    starPrice: 450,
-    tonPrice: 6.3
-  },
-  {
-    id: 'boost-3',
-    name: 'DNA Stabilizer',
-    rarity: 'epic',
-    description: 'Prevents negative mutations',
-    duration: '48 hours',
-    icon: 'B',
-    starPrice: 750,
-    tonPrice: 10.5
-  },
-  {
-    id: 'boost-4',
-    name: 'Breeding Enhancer',
-    rarity: 'rare',
-    description: 'Improves offspring quality',
-    duration: '6 hours',
-    icon: 'A',
-    starPrice: 320,
-    tonPrice: 4.8
-  }
-]
-
-const handlePurchase = () => {}
+import { ref } from 'vue';
+import { Crown } from 'lucide-vue-next';
+import { useStore } from '../../store/index.js';
+import { useUiStore } from '../../store/uiStore';
+const store = useStore();
+const ui = useUiStore();
+const buying = ref('');
+const products = [
+  { id: 'premium', title: 'Edenica Premium', description: 'Lifetime Chemistry access, 20,000 growth cells, and 100 daily seeds.', stars: 1000 },
+  { id: 'coins_100', title: '100 Coins', description: 'App-local growth, auction, and lineage currency.', stars: 25 },
+  { id: 'coins_500', title: '500 Coins', description: 'A compact coin reserve.', stars: 100 },
+  { id: 'coins_1000', title: '1,000 Coins', description: 'Best for active lineage bidding.', stars: 180 },
+  { id: 'coins_5000', title: '5,000 Coins', description: 'Large garden reserve.', stars: 800 },
+  { id: 'coins_10000', title: '10,000 Coins', description: 'Maximum launch coin pack.', stars: 1500 },
+];
+const buy = async (id: string) => {
+  buying.value = id;
+  try {
+    const status = await store.purchaseProduct(id);
+    if (status === 'paid') ui.addToast({ type: 'success', title: 'Purchase delivered', message: 'Your actual resources were refreshed.' });
+  } catch (error) {
+    ui.addToast({ type: 'error', title: 'Purchase failed', message: error instanceof Error ? error.message : 'Payment unavailable.' });
+  } finally { buying.value = ''; }
+};
 </script>
-
 <style scoped>
-.boosts-section {
-  @apply space-y-4;
-}
-
-.section-header {
-  @apply space-y-1 mb-6;
-}
-
-.section-title {
-  @apply text-primary-500 font-mono font-normal text-lg;
-}
-
-.section-subtitle {
-  @apply text-dark-400 font-mono text-sm;
-}
-
-.boosts-list {
-  @apply space-y-3;
-}
+.shop { @apply grid gap-3 sm:grid-cols-2; }
+.product { @apply flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3; }
+.product.premium { @apply border-orange-500/30 bg-orange-500/10 sm:col-span-2; }
+.product-icon { @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-black/40 text-orange-400; }
+.product-copy { @apply min-w-0 flex-1; }
+.product h3 { @apply font-mono text-sm text-white; }
+.product p { @apply mt-1 text-[10px] leading-relaxed text-dark-400; }
+.product button { @apply shrink-0 rounded-xl bg-primary-500 px-3 py-2 font-mono text-[10px] text-dark-950 disabled:bg-white/10 disabled:text-dark-500; }
+.coin-grid { @apply grid h-5 w-5 grid-cols-2 gap-0.5; }.coin-grid i { @apply rounded-full bg-orange-500; }
 </style>

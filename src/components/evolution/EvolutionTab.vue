@@ -415,7 +415,7 @@ function buildFlower(candidate: any) {
   if (!candidate?.genotypeHex) return null;
   try {
     const genotype = Genotype.fromHexString(candidate.genotypeHex);
-    const flower = new Flower(genotype);
+    const flower: any = new Flower(genotype);
     flower.id = candidateKey(candidate);
     flower.previewAutoGrowAge = normalizeCandidateAge(candidate);
     flower.creationContextSource = Array.isArray(candidate.contextSource)

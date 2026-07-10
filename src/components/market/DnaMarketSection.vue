@@ -1,90 +1,67 @@
 <template>
-  <div class="dna-market-section">
-    <div class="section-header">
-      <p class="section-subtitle">Permanent genetic material</p>
+  <section class="dna-section">
+    <div class="toolbar">
+      <div class="segmented"><button :class="{ active: view === 'grid' }" @click="view = 'grid'">GRID</button><button :class="{ active: view === 'graph' }" :disabled="!selectedId" @click="openGraph(selectedId)">GRAPH</button></div>
+      <select :value="market.sort" @change="market.setSort(($event.target as HTMLSelectElement).value)"><option value="latest">Latest</option><option value="popular">Popular</option><option value="price-asc">Price ↑</option><option value="price-desc">Price ↓</option></select>
+      <select :value="market.filter" @change="market.setFilter(($event.target as HTMLSelectElement).value)"><option value="all">All</option><option value="sale">For sale</option><option value="auction">Auctions</option></select>
     </div>
-    <p v-if="loading" class="section-subtitle">Loading DNA fragments...</p>
-    <p v-else-if="error" class="section-error">{{ error }}</p>
-    
-    <div v-else class="dna-items-grid">
-      <DnaItem
-        v-for="item in dnaItems"
-        :key="item.id"
-        :item="item"
-        @purchase="handlePurchase"
-      />
-    </div>
-  </div>
+    <p v-if="market.loading" class="state">Loading actual lineage data…</p>
+    <p v-else-if="market.error" class="error">{{ market.error }}</p>
+    <template v-else-if="view === 'grid'">
+      <div v-if="market.items.length" class="items-grid"><DnaItem v-for="item in market.items" :key="item.id" :item="item" :selected="item.id === selectedId" @center="select" @buy="buy" @price="setPrice" @unlist="unlist" @auction="createAuction" @bid="bid" @settle="settle" @cancel="cancel" /></div>
+      <p v-else class="state">No minted lineages match these filters.</p>
+      <button v-if="market.hasMore" class="more" @click="market.fetchItems(market.page + 1)">LOAD MORE</button>
+    </template>
+    <template v-else><LineageGraph :graph="market.graph" @select="openGraph" /><DnaItem v-if="centerItem" :item="centerItem" selected @buy="buy" @price="setPrice" @unlist="unlist" @auction="createAuction" @bid="bid" @settle="settle" @cancel="cancel" /></template>
+  </section>
 </template>
-
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import { toNano } from '@ton/core';
+import { useTonConnectUI } from '@townsquarelabs/ui-vue';
+import { useStore } from '../../store/index.js';
 import { useFlowerStore } from '../../store/flowerStore.js';
+import { useMarketStore } from '../../store/marketStore.js';
+import { useLineageStore } from '../../store/lineageStore.js';
+import { useUiStore } from '../../store/uiStore';
 import DnaItem from './DnaItem.vue';
-
-const flowerStore = useFlowerStore();
-const dnaItems = ref([]);
-const loading = ref(false);
-const error = ref('');
-
-interface DnaItem {
-  id: string
-  name: string
-  rarity: 'common' | 'rare' | 'epic' | 'legendary'
-  description: string
-  traits: string[]
-  starPrice: number
-  tonPrice: number
-}
-
-onMounted(async () => {
-  loading.value = true;
-  error.value = '';
-  try {
-    if (!flowerStore.contract) throw new Error('DNA contract is not ready');
-    const dnas = await flowerStore.contract.getGetAllDnas();
-    dnaItems.value = Array.from(dnas.values()).reverse().map((dna) => ({
-      id: dna.id.toString(),
-      name: `DNA #${dna.id}`,
-      rarity: 'common',
-      description: dna.dnaData,
-      traits: [],
-      starPrice: Number(dna.price),
-      tonPrice: Number(dna.price) / 1000,
-    }));
-  } catch (err) {
-    console.error('Failed to fetch DNA items:', err);
-    error.value = 'Failed to load DNA fragments.';
-  } finally {
-    loading.value = false;
-  }
+import LineageGraph from './LineageGraph.vue';
+const main = useStore();
+const flower = useFlowerStore();
+const market = useMarketStore();
+const lineage = useLineageStore();
+const ui = useUiStore();
+const [tonConnectUI] = useTonConnectUI();
+const view = ref('grid');
+const selectedId = ref(null);
+const centerItem = computed(() => {
+  const graphNode = market.graph.nodes.find((node) => node.id === market.graph.centerId);
+  const marketNode = market.items.find((node) => node.id === market.graph.centerId);
+  return graphNode ? { ...graphNode, auction: marketNode?.auction || null } : marketNode;
 });
-
-const handlePurchase = () => {}
+const refresh = () => market.fetchItems(1);
+onMounted(refresh);
+const select = (id) => { selectedId.value = id; };
+const openGraph = async (id) => { if (!id) return; selectedId.value = id; view.value = 'graph'; await market.fetchGraph(id); };
+const act = async (title, callback) => { try { await callback(); ui.addToast({ type:'success', title, message:'Market state will refresh from confirmed data.' }); await refresh(); } catch(error) { ui.addToast({ type:'error', title:`${title} failed`, message:error instanceof Error ? error.message : 'Market action failed.' }); } };
+const adopt = async (nodeId) => {
+  const acquired = await main.lineageAction('loadNode', { nodeId });
+  flower.setEnvironmentContextSource(acquired.context.source, 'acquired');
+  const genotype = flower.genotypeFromHexString(acquired.node.genotypeHex);
+  const instance = flower.createFlower(genotype);
+  lineage.addAcquiredNode(acquired.node, instance, acquired.context.source);
+};
+const buy = (item) => act('DNA purchased', async () => { const entry = await flower.buyDna(tonConnectUI, item.tonDnaId, item.tonPriceNano); await main.lineageAction('acquireTon', { nodeId:item.id, walletAddress:entry.owner.toString() }); await adopt(item.id); });
+const walletAddress = () => { if (!tonConnectUI.account?.address) throw new Error('Connect a TON wallet first.'); return tonConnectUI.account.address; };
+const setPrice = (item, priceTon) => act('DNA listed', async () => { await flower.setDnaPrice(tonConnectUI, item.tonDnaId, toNano(String(priceTon))); await flower.toggleDnaSale(tonConnectUI, item.tonDnaId, true); await main.lineageAction('acquireTon', { nodeId:item.id, walletAddress:walletAddress() }); });
+const unlist = (item) => act('DNA unlisted', async () => { await flower.toggleDnaSale(tonConnectUI, item.tonDnaId, false); await main.lineageAction('acquireTon', { nodeId:item.id, walletAddress:walletAddress() }); });
+const createAuction = (item, openingBid) => act('Auction created', () => market.createAuction(item.id, openingBid));
+const bid = (auction, amount) => act('Bid placed', () => market.bid(auction.id, amount));
+const settle = (auction) => act('Auction settled', () => market.settle(auction.id));
+const cancel = (auction) => act('Auction canceled', () => market.cancel(auction.id));
 </script>
-
 <style scoped>
-.dna-market-section {
-  @apply space-y-4 ;
-}
-
-.section-header {
-  @apply space-y-1 mb-6;
-}
-
-.section-title {
-  @apply text-purple-500 font-mono font-normal text-lg;
-}
-
-.section-subtitle {
-  @apply text-dark-400 font-mono text-sm;
-}
-
-.section-error {
-  @apply text-red-400 font-mono text-sm;
-}
-
-.dna-items-grid {
-  @apply space-y-4;
-}
+.dna-section { @apply space-y-3; }.toolbar { @apply flex flex-wrap gap-2; }.toolbar select { @apply rounded-lg border border-white/10 bg-black/40 px-2 py-2 font-mono text-[9px] text-white; }
+.segmented { @apply flex rounded-lg bg-white/5 p-1; }.segmented button { @apply rounded-md px-3 py-1.5 font-mono text-[9px] text-dark-400 disabled:opacity-30; }.segmented button.active { @apply bg-primary-500 text-dark-950; }
+.items-grid { @apply grid gap-3 lg:grid-cols-2; }.state { @apply py-12 text-center font-mono text-xs text-dark-500; }.error { @apply rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-300; }.more { @apply mx-auto block rounded-xl bg-white/10 px-4 py-2 font-mono text-[10px] text-white; }
 </style>

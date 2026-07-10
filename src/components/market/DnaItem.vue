@@ -1,176 +1,55 @@
 <template>
-  <Card variant="glow" class="dna-item flex items-center">
-    <!-- Large DNA Thumbnail -->
-    <div class="dna-thumbnail flex-shrink-0 w-24 h-24">
-      <div class="thumbnail-icon">
-        <span class="dna-icon"></span>
+  <article class="dna-card" :class="{ selected }">
+    <button class="dna-main" type="button" @click="$emit('center', item.id)">
+      <div class="dna-title"><Dna :size="18" /><strong>G{{ item.generation }} · {{ short(item.genotypeHash) }}</strong></div>
+      <div class="metrics">
+        <span><GitBranch :size="11" />{{ item.childCount }}</span>
+        <span><ShoppingCart :size="11" />{{ item.purchaseCount }}</span>
+        <span><KeyRound :size="11" />{{ item.accessCount }}</span>
+        <span><Gavel :size="11" />{{ item.auction?.bidCount || item.bidCount }}</span>
       </div>
-      <div class="rarity-glow" :class="rarityGlowClass" />
-    </div>
-    
-    <!-- DNA Info -->
-    <div class="dna-info flex-grow ml-4 overflow-hidden">
-      <div class="dna-header">
-        <h3 class="dna-name">{{ item.name }}</h3>
-        <Badge :variant="item.rarity" size="sm" />
-        <div class="dna-pricing flex items-center gap-3">
-          <div class="price-option">
-            <span class="price-label">TON</span>
-            <span class="price-value">{{ item.tonPrice }}</span>
-          </div>
-        </div>
-        
-      </div>
-      
-      <p class="dna-description whitespace-nowrap overflow-hidden text-ellipsis">{{ item.description }}</p>
-      
-      <div class="dna-traits">
-        <div class="trait" v-for="trait in item.traits" :key="trait">
-          <span class="trait-label">{{ trait }}</span>
-        </div>
-      </div>
-      
-      <!-- Pricing & Purchase -->
-      <div class="flex items-center gap-2 justify-between mt-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          class="purchase-button"
-          @click="handleAcquire"
-        >
-          ACQUIRE.DNA()
-        </Button>
+      <p>Context {{ short(item.effectiveContextId) }} <b>{{ item.contextOverrideId ? 'attached' : 'inherited' }}</b></p>
+    </button>
+
+    <div class="actions">
+      <template v-if="ownedByUser">
+        <input v-model.number="priceTon" type="number" min="0" step="0.01" aria-label="TON price" />
+        <button @click="$emit('price', item, priceTon)">{{ item.isForSale ? 'UPDATE' : 'LIST' }}</button>
+        <button v-if="item.isForSale" class="muted" @click="$emit('unlist', item)">UNLIST</button>
+        <div v-if="!item.auction" class="auction-row"><input v-model.number="openingBid" type="number" min="1" step="1" aria-label="Opening coin bid" /><button @click="$emit('auction', item, openingBid)">AUCTION</button></div>
+      </template>
+      <button v-else-if="item.isForSale" class="buy" @click="$emit('buy', item)">BUY {{ tonPrice }} TON</button>
+      <div v-if="item.auction" class="auction-row">
+        <span>{{ item.auction.highestBid || item.auction.openingBid }} coins · {{ ends }}</span>
+        <button v-if="ended" @click="$emit('settle', item.auction)">SETTLE</button>
+        <button v-else-if="ownedByUser && !item.auction.bidCount" class="muted" @click="$emit('cancel', item.auction)">CANCEL</button>
+        <template v-else-if="!ownedByUser"><input v-model.number="bidAmount" type="number" min="1" step="1" aria-label="Coin bid" /><button @click="$emit('bid', item.auction, bidAmount)">BID</button></template>
       </div>
     </div>
-  </Card>
+  </article>
 </template>
-
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useFlowerStore } from '../../store/flowerStore.js'
-import { useUiStore } from '../../store/uiStore'
-import Card from '../ui/Card.vue'
-import Badge from '../ui/Badge.vue'
-import Button from '../ui/Button.vue'
-
-interface DnaItemData {
-  id: string
-  name: string
-  rarity: 'common' | 'rare' | 'epic' | 'legendary'
-  description: string
-  traits: string[]
-  starPrice: number
-  tonPrice: number
-}
-
-interface Props {
-  item: DnaItemData
-}
-
-const props = defineProps<Props>()
-const flowerStore = useFlowerStore()
-const uiStore = useUiStore()
-
-const handleAcquire = () => {
-  const genotype = flowerStore.genotypeFromHexString(props.item.description);
-  flowerStore.setActiveGenotype(genotype);
-  uiStore.addToast({ type: 'success', title: 'DNA acquired', message: 'Switch to the Lab tab to preview this genotype.' });
-}
-
-const rarityGlowClass = computed(() => {
-  const glows = {
-    common: 'glow-green',
-    rare: 'glow-orange',
-    epic: 'glow-purple',
-    legendary: 'glow-pink'
-  }
-  return glows[props.item.rarity]
-})
+import { computed, ref } from 'vue';
+import { Dna, Gavel, GitBranch, KeyRound, ShoppingCart } from 'lucide-vue-next';
+import { useStore } from '../../store/index.js';
+const props = defineProps<{ item: any; selected?: boolean }>();
+defineEmits(['center', 'buy', 'price', 'unlist', 'auction', 'bid', 'settle', 'cancel']);
+const store = useStore();
+const priceTon = ref(Number(BigInt(props.item.tonPriceNano || '0')) / 1e9 || 0.1);
+const openingBid = ref(100);
+const bidAmount = ref(Math.max(1, Number(props.item.auction?.highestBid || props.item.auction?.openingBid || 0) + 10));
+const ownedByUser = computed(() => props.item.ownerUserId === store.profile?.id);
+const tonPrice = computed(() => (Number(BigInt(props.item.tonPriceNano || '0')) / 1e9).toLocaleString(undefined, { maximumFractionDigits: 4 }));
+const ends = computed(() => new Date(props.item.auction?.endsAt || 0).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
+const ended = computed(() => Boolean(props.item.auction && props.item.auction.endsAt <= Date.now()));
+const short = (value: unknown) => String(value || 'unknown').slice(0, 8);
 </script>
-
 <style scoped>
-.dna-item {
-  @apply space-y-0 p-2;
-}
-
-.dna-thumbnail {
-  @apply relative flex items-center justify-center bg-dark-900 rounded-lg overflow-hidden;
-}
-
-.thumbnail-icon {
-  @apply relative z-10;
-}
-
-.dna-icon {
-  @apply text-6xl;
-  filter: drop-shadow(0 0 20px rgba(102, 0, 255, 0.6));
-}
-
-.rarity-glow {
-  @apply absolute inset-0 rounded-lg opacity-20 blur-xl;
-}
-
-.glow-green {
-  background: radial-gradient(circle, #00ff88 0%, transparent 70%);
-}
-
-.glow-orange {
-  background: radial-gradient(circle, #ffaa00 0%, transparent 70%);
-}
-
-.glow-purple {
-  background: radial-gradient(circle, #6600ff 0%, transparent 70%);
-}
-
-.glow-pink {
-  background: radial-gradient(circle, #ff0066 0%, transparent 70%);
-}
-
-.dna-info {
-  @apply space-y-1;
-}
-
-.dna-header {
-  @apply flex items-center justify-between;
-}
-
-.dna-name {
-  @apply text-white font-mono font-normal text-base;
-}
-
-.dna-description {
-  @apply text-dark-400 text-sm font-mono;
-}
-
-.dna-traits {
-  @apply flex flex-wrap gap-2;
-}
-
-.trait {
-  @apply px-2 py-1 bg-dark-700 rounded text-dark-400 font-mono text-xs;
-}
-
-.dna-pricing {
-  @apply flex items-center justify-center py-2;
-}
-
-.price-option {
-  @apply flex items-center gap-1;
-}
-
-.price-label {
-  @apply text-dark-400 font-mono text-sm;
-}
-
-.price-value {
-  @apply text-purple-500 font-mono font-normal text-lg;
-}
-
-.price-divider {
-  @apply text-dark-400 font-mono text-xs;
-}
-
-.purchase-button {
-  @apply w-full;
-}
+.dna-card { @apply rounded-2xl border border-white/10 bg-white/5 p-3 transition-colors; }.dna-card.selected { @apply border-primary-500/60 bg-primary-500/5; }
+.dna-main { @apply w-full text-left; }.dna-title { @apply flex items-center gap-2 font-mono text-xs text-white; }
+.metrics { @apply mt-2 flex flex-wrap gap-2; }.metrics span { @apply flex items-center gap-1 rounded-md bg-black/30 px-2 py-1 font-mono text-[9px] text-dark-300; }
+.dna-main p { @apply mt-2 text-[9px] text-dark-400; }.dna-main b { @apply text-cyan-400; }
+.actions { @apply mt-3 flex flex-wrap items-center gap-2 border-t border-white/5 pt-3; }.actions input { @apply w-20 rounded-lg border border-white/10 bg-black/40 px-2 py-2 font-mono text-[9px] text-white; }
+.actions button { @apply rounded-lg bg-primary-500 px-3 py-2 font-mono text-[9px] text-dark-950; }.actions .buy { @apply bg-purple-500 text-white; }.actions .muted { @apply bg-white/10 text-dark-300; }
+.auction-row { @apply flex min-w-full items-center gap-2 text-[9px] text-orange-300; }
 </style>

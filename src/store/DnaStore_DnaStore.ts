@@ -760,63 +760,102 @@ export type DnaEntry = {
     $$type: 'DnaEntry';
     id: bigint;
     owner: Address;
+    creator: Address;
     dnaData: string;
     parentDnaIds: Dictionary<bigint, boolean>;
+    primaryParentDnaId: bigint | null;
+    contextOverrideHash: bigint | null;
+    effectiveContextHash: bigint;
     price: bigint;
     isForSale: boolean;
+    purchaseCount: bigint;
+    mintedAt: bigint;
 }
 
 export function storeDnaEntry(src: DnaEntry) {
     return (builder: Builder) => {
         const b_0 = builder;
-        b_0.storeInt(src.id, 257);
+        b_0.storeUint(src.id, 64);
         b_0.storeAddress(src.owner);
+        b_0.storeAddress(src.creator);
         b_0.storeStringRefTail(src.dnaData);
         b_0.storeDict(src.parentDnaIds, Dictionary.Keys.BigInt(257), Dictionary.Values.Bool());
-        b_0.storeInt(src.price, 257);
-        b_0.storeBit(src.isForSale);
+        if (src.primaryParentDnaId !== null && src.primaryParentDnaId !== undefined) { b_0.storeBit(true).storeUint(src.primaryParentDnaId, 64); } else { b_0.storeBit(false); }
+        if (src.contextOverrideHash !== null && src.contextOverrideHash !== undefined) { b_0.storeBit(true).storeUint(src.contextOverrideHash, 256); } else { b_0.storeBit(false); }
+        const b_1 = new Builder();
+        b_1.storeUint(src.effectiveContextHash, 256);
+        b_1.storeCoins(src.price);
+        b_1.storeBit(src.isForSale);
+        b_1.storeUint(src.purchaseCount, 32);
+        b_1.storeUint(src.mintedAt, 32);
+        b_0.storeRef(b_1.endCell());
     };
 }
 
 export function loadDnaEntry(slice: Slice) {
     const sc_0 = slice;
-    const _id = sc_0.loadIntBig(257);
+    const _id = sc_0.loadUintBig(64);
     const _owner = sc_0.loadAddress();
+    const _creator = sc_0.loadAddress();
     const _dnaData = sc_0.loadStringRefTail();
     const _parentDnaIds = Dictionary.load(Dictionary.Keys.BigInt(257), Dictionary.Values.Bool(), sc_0);
-    const _price = sc_0.loadIntBig(257);
-    const _isForSale = sc_0.loadBit();
-    return { $$type: 'DnaEntry' as const, id: _id, owner: _owner, dnaData: _dnaData, parentDnaIds: _parentDnaIds, price: _price, isForSale: _isForSale };
+    const _primaryParentDnaId = sc_0.loadBit() ? sc_0.loadUintBig(64) : null;
+    const _contextOverrideHash = sc_0.loadBit() ? sc_0.loadUintBig(256) : null;
+    const sc_1 = sc_0.loadRef().beginParse();
+    const _effectiveContextHash = sc_1.loadUintBig(256);
+    const _price = sc_1.loadCoins();
+    const _isForSale = sc_1.loadBit();
+    const _purchaseCount = sc_1.loadUintBig(32);
+    const _mintedAt = sc_1.loadUintBig(32);
+    return { $$type: 'DnaEntry' as const, id: _id, owner: _owner, creator: _creator, dnaData: _dnaData, parentDnaIds: _parentDnaIds, primaryParentDnaId: _primaryParentDnaId, contextOverrideHash: _contextOverrideHash, effectiveContextHash: _effectiveContextHash, price: _price, isForSale: _isForSale, purchaseCount: _purchaseCount, mintedAt: _mintedAt };
 }
 
 export function loadTupleDnaEntry(source: TupleReader) {
     const _id = source.readBigNumber();
     const _owner = source.readAddress();
+    const _creator = source.readAddress();
     const _dnaData = source.readString();
     const _parentDnaIds = Dictionary.loadDirect(Dictionary.Keys.BigInt(257), Dictionary.Values.Bool(), source.readCellOpt());
+    const _primaryParentDnaId = source.readBigNumberOpt();
+    const _contextOverrideHash = source.readBigNumberOpt();
+    const _effectiveContextHash = source.readBigNumber();
     const _price = source.readBigNumber();
     const _isForSale = source.readBoolean();
-    return { $$type: 'DnaEntry' as const, id: _id, owner: _owner, dnaData: _dnaData, parentDnaIds: _parentDnaIds, price: _price, isForSale: _isForSale };
+    const _purchaseCount = source.readBigNumber();
+    const _mintedAt = source.readBigNumber();
+    return { $$type: 'DnaEntry' as const, id: _id, owner: _owner, creator: _creator, dnaData: _dnaData, parentDnaIds: _parentDnaIds, primaryParentDnaId: _primaryParentDnaId, contextOverrideHash: _contextOverrideHash, effectiveContextHash: _effectiveContextHash, price: _price, isForSale: _isForSale, purchaseCount: _purchaseCount, mintedAt: _mintedAt };
 }
 
 export function loadGetterTupleDnaEntry(source: TupleReader) {
     const _id = source.readBigNumber();
     const _owner = source.readAddress();
+    const _creator = source.readAddress();
     const _dnaData = source.readString();
     const _parentDnaIds = Dictionary.loadDirect(Dictionary.Keys.BigInt(257), Dictionary.Values.Bool(), source.readCellOpt());
+    const _primaryParentDnaId = source.readBigNumberOpt();
+    const _contextOverrideHash = source.readBigNumberOpt();
+    const _effectiveContextHash = source.readBigNumber();
     const _price = source.readBigNumber();
     const _isForSale = source.readBoolean();
-    return { $$type: 'DnaEntry' as const, id: _id, owner: _owner, dnaData: _dnaData, parentDnaIds: _parentDnaIds, price: _price, isForSale: _isForSale };
+    const _purchaseCount = source.readBigNumber();
+    const _mintedAt = source.readBigNumber();
+    return { $$type: 'DnaEntry' as const, id: _id, owner: _owner, creator: _creator, dnaData: _dnaData, parentDnaIds: _parentDnaIds, primaryParentDnaId: _primaryParentDnaId, contextOverrideHash: _contextOverrideHash, effectiveContextHash: _effectiveContextHash, price: _price, isForSale: _isForSale, purchaseCount: _purchaseCount, mintedAt: _mintedAt };
 }
 
 export function storeTupleDnaEntry(source: DnaEntry) {
     const builder = new TupleBuilder();
     builder.writeNumber(source.id);
     builder.writeAddress(source.owner);
+    builder.writeAddress(source.creator);
     builder.writeString(source.dnaData);
     builder.writeCell(source.parentDnaIds.size > 0 ? beginCell().storeDictDirect(source.parentDnaIds, Dictionary.Keys.BigInt(257), Dictionary.Values.Bool()).endCell() : null);
+    builder.writeNumber(source.primaryParentDnaId);
+    builder.writeNumber(source.contextOverrideHash);
+    builder.writeNumber(source.effectiveContextHash);
     builder.writeNumber(source.price);
     builder.writeBoolean(source.isForSale);
+    builder.writeNumber(source.purchaseCount);
+    builder.writeNumber(source.mintedAt);
     return builder.build();
 }
 
@@ -836,39 +875,49 @@ export type DeployDna = {
     queryId: bigint;
     dnaData: string;
     parentDnaIds: Dictionary<bigint, boolean>;
+    primaryParentDnaId: bigint | null;
+    contextOverrideHash: bigint | null;
 }
 
 export function storeDeployDna(src: DeployDna) {
     return (builder: Builder) => {
         const b_0 = builder;
-        b_0.storeUint(16439539, 32);
-        b_0.storeUint(src.queryId, 66);
+        b_0.storeUint(2841181480, 32);
+        b_0.storeUint(src.queryId, 64);
         b_0.storeStringRefTail(src.dnaData);
         b_0.storeDict(src.parentDnaIds, Dictionary.Keys.BigInt(257), Dictionary.Values.Bool());
+        if (src.primaryParentDnaId !== null && src.primaryParentDnaId !== undefined) { b_0.storeBit(true).storeUint(src.primaryParentDnaId, 64); } else { b_0.storeBit(false); }
+        if (src.contextOverrideHash !== null && src.contextOverrideHash !== undefined) { b_0.storeBit(true).storeUint(src.contextOverrideHash, 256); } else { b_0.storeBit(false); }
     };
 }
 
 export function loadDeployDna(slice: Slice) {
     const sc_0 = slice;
-    if (sc_0.loadUint(32) !== 16439539) { throw Error('Invalid prefix'); }
-    const _queryId = sc_0.loadUintBig(66);
+    if (sc_0.loadUint(32) !== 2841181480) { throw Error('Invalid prefix'); }
+    const _queryId = sc_0.loadUintBig(64);
     const _dnaData = sc_0.loadStringRefTail();
     const _parentDnaIds = Dictionary.load(Dictionary.Keys.BigInt(257), Dictionary.Values.Bool(), sc_0);
-    return { $$type: 'DeployDna' as const, queryId: _queryId, dnaData: _dnaData, parentDnaIds: _parentDnaIds };
+    const _primaryParentDnaId = sc_0.loadBit() ? sc_0.loadUintBig(64) : null;
+    const _contextOverrideHash = sc_0.loadBit() ? sc_0.loadUintBig(256) : null;
+    return { $$type: 'DeployDna' as const, queryId: _queryId, dnaData: _dnaData, parentDnaIds: _parentDnaIds, primaryParentDnaId: _primaryParentDnaId, contextOverrideHash: _contextOverrideHash };
 }
 
 export function loadTupleDeployDna(source: TupleReader) {
     const _queryId = source.readBigNumber();
     const _dnaData = source.readString();
     const _parentDnaIds = Dictionary.loadDirect(Dictionary.Keys.BigInt(257), Dictionary.Values.Bool(), source.readCellOpt());
-    return { $$type: 'DeployDna' as const, queryId: _queryId, dnaData: _dnaData, parentDnaIds: _parentDnaIds };
+    const _primaryParentDnaId = source.readBigNumberOpt();
+    const _contextOverrideHash = source.readBigNumberOpt();
+    return { $$type: 'DeployDna' as const, queryId: _queryId, dnaData: _dnaData, parentDnaIds: _parentDnaIds, primaryParentDnaId: _primaryParentDnaId, contextOverrideHash: _contextOverrideHash };
 }
 
 export function loadGetterTupleDeployDna(source: TupleReader) {
     const _queryId = source.readBigNumber();
     const _dnaData = source.readString();
     const _parentDnaIds = Dictionary.loadDirect(Dictionary.Keys.BigInt(257), Dictionary.Values.Bool(), source.readCellOpt());
-    return { $$type: 'DeployDna' as const, queryId: _queryId, dnaData: _dnaData, parentDnaIds: _parentDnaIds };
+    const _primaryParentDnaId = source.readBigNumberOpt();
+    const _contextOverrideHash = source.readBigNumberOpt();
+    return { $$type: 'DeployDna' as const, queryId: _queryId, dnaData: _dnaData, parentDnaIds: _parentDnaIds, primaryParentDnaId: _primaryParentDnaId, contextOverrideHash: _contextOverrideHash };
 }
 
 export function storeTupleDeployDna(source: DeployDna) {
@@ -876,6 +925,8 @@ export function storeTupleDeployDna(source: DeployDna) {
     builder.writeNumber(source.queryId);
     builder.writeString(source.dnaData);
     builder.writeCell(source.parentDnaIds.size > 0 ? beginCell().storeDictDirect(source.parentDnaIds, Dictionary.Keys.BigInt(257), Dictionary.Values.Bool()).endCell() : null);
+    builder.writeNumber(source.primaryParentDnaId);
+    builder.writeNumber(source.contextOverrideHash);
     return builder.build();
 }
 
@@ -899,17 +950,17 @@ export type BuyDna = {
 export function storeBuyDna(src: BuyDna) {
     return (builder: Builder) => {
         const b_0 = builder;
-        b_0.storeUint(3645363015, 32);
-        b_0.storeUint(src.queryId, 66);
-        b_0.storeInt(src.dnaId, 257);
+        b_0.storeUint(4294811119, 32);
+        b_0.storeUint(src.queryId, 64);
+        b_0.storeUint(src.dnaId, 64);
     };
 }
 
 export function loadBuyDna(slice: Slice) {
     const sc_0 = slice;
-    if (sc_0.loadUint(32) !== 3645363015) { throw Error('Invalid prefix'); }
-    const _queryId = sc_0.loadUintBig(66);
-    const _dnaId = sc_0.loadIntBig(257);
+    if (sc_0.loadUint(32) !== 4294811119) { throw Error('Invalid prefix'); }
+    const _queryId = sc_0.loadUintBig(64);
+    const _dnaId = sc_0.loadUintBig(64);
     return { $$type: 'BuyDna' as const, queryId: _queryId, dnaId: _dnaId };
 }
 
@@ -953,19 +1004,19 @@ export type SetDnaPrice = {
 export function storeSetDnaPrice(src: SetDnaPrice) {
     return (builder: Builder) => {
         const b_0 = builder;
-        b_0.storeUint(590440159, 32);
-        b_0.storeUint(src.queryId, 66);
-        b_0.storeInt(src.dnaId, 257);
-        b_0.storeInt(src.newPrice, 257);
+        b_0.storeUint(1310686352, 32);
+        b_0.storeUint(src.queryId, 64);
+        b_0.storeUint(src.dnaId, 64);
+        b_0.storeCoins(src.newPrice);
     };
 }
 
 export function loadSetDnaPrice(slice: Slice) {
     const sc_0 = slice;
-    if (sc_0.loadUint(32) !== 590440159) { throw Error('Invalid prefix'); }
-    const _queryId = sc_0.loadUintBig(66);
-    const _dnaId = sc_0.loadIntBig(257);
-    const _newPrice = sc_0.loadIntBig(257);
+    if (sc_0.loadUint(32) !== 1310686352) { throw Error('Invalid prefix'); }
+    const _queryId = sc_0.loadUintBig(64);
+    const _dnaId = sc_0.loadUintBig(64);
+    const _newPrice = sc_0.loadCoins();
     return { $$type: 'SetDnaPrice' as const, queryId: _queryId, dnaId: _dnaId, newPrice: _newPrice };
 }
 
@@ -1012,18 +1063,18 @@ export type ToggleDnaSale = {
 export function storeToggleDnaSale(src: ToggleDnaSale) {
     return (builder: Builder) => {
         const b_0 = builder;
-        b_0.storeUint(1717284578, 32);
-        b_0.storeUint(src.queryId, 66);
-        b_0.storeInt(src.dnaId, 257);
+        b_0.storeUint(3703763084, 32);
+        b_0.storeUint(src.queryId, 64);
+        b_0.storeUint(src.dnaId, 64);
         b_0.storeBit(src.onSale);
     };
 }
 
 export function loadToggleDnaSale(slice: Slice) {
     const sc_0 = slice;
-    if (sc_0.loadUint(32) !== 1717284578) { throw Error('Invalid prefix'); }
-    const _queryId = sc_0.loadUintBig(66);
-    const _dnaId = sc_0.loadIntBig(257);
+    if (sc_0.loadUint(32) !== 3703763084) { throw Error('Invalid prefix'); }
+    const _queryId = sc_0.loadUintBig(64);
+    const _dnaId = sc_0.loadUintBig(64);
     const _onSale = sc_0.loadBit();
     return { $$type: 'ToggleDnaSale' as const, queryId: _queryId, dnaId: _dnaId, onSale: _onSale };
 }
@@ -1061,9 +1112,67 @@ export function dictValueParserToggleDnaSale(): DictionaryValue<ToggleDnaSale> {
     }
 }
 
+export type ProtocolConfig = {
+    $$type: 'ProtocolConfig';
+    treasury: Address;
+    feeBps: bigint;
+    version: bigint;
+}
+
+export function storeProtocolConfig(src: ProtocolConfig) {
+    return (builder: Builder) => {
+        const b_0 = builder;
+        b_0.storeAddress(src.treasury);
+        b_0.storeUint(src.feeBps, 16);
+        b_0.storeUint(src.version, 16);
+    };
+}
+
+export function loadProtocolConfig(slice: Slice) {
+    const sc_0 = slice;
+    const _treasury = sc_0.loadAddress();
+    const _feeBps = sc_0.loadUintBig(16);
+    const _version = sc_0.loadUintBig(16);
+    return { $$type: 'ProtocolConfig' as const, treasury: _treasury, feeBps: _feeBps, version: _version };
+}
+
+export function loadTupleProtocolConfig(source: TupleReader) {
+    const _treasury = source.readAddress();
+    const _feeBps = source.readBigNumber();
+    const _version = source.readBigNumber();
+    return { $$type: 'ProtocolConfig' as const, treasury: _treasury, feeBps: _feeBps, version: _version };
+}
+
+export function loadGetterTupleProtocolConfig(source: TupleReader) {
+    const _treasury = source.readAddress();
+    const _feeBps = source.readBigNumber();
+    const _version = source.readBigNumber();
+    return { $$type: 'ProtocolConfig' as const, treasury: _treasury, feeBps: _feeBps, version: _version };
+}
+
+export function storeTupleProtocolConfig(source: ProtocolConfig) {
+    const builder = new TupleBuilder();
+    builder.writeAddress(source.treasury);
+    builder.writeNumber(source.feeBps);
+    builder.writeNumber(source.version);
+    return builder.build();
+}
+
+export function dictValueParserProtocolConfig(): DictionaryValue<ProtocolConfig> {
+    return {
+        serialize: (src, builder) => {
+            builder.storeRef(beginCell().store(storeProtocolConfig(src)).endCell());
+        },
+        parse: (src) => {
+            return loadProtocolConfig(src.loadRef().beginParse());
+        }
+    }
+}
+
 export type DnaStore$Data = {
     $$type: 'DnaStore$Data';
     id: bigint;
+    treasury: Address;
     nextDnaId: bigint;
     dnas: Dictionary<bigint, DnaEntry>;
 }
@@ -1072,7 +1181,8 @@ export function storeDnaStore$Data(src: DnaStore$Data) {
     return (builder: Builder) => {
         const b_0 = builder;
         b_0.storeUint(src.id, 32);
-        b_0.storeInt(src.nextDnaId, 257);
+        b_0.storeAddress(src.treasury);
+        b_0.storeUint(src.nextDnaId, 64);
         b_0.storeDict(src.dnas, Dictionary.Keys.BigInt(257), dictValueParserDnaEntry());
     };
 }
@@ -1080,28 +1190,32 @@ export function storeDnaStore$Data(src: DnaStore$Data) {
 export function loadDnaStore$Data(slice: Slice) {
     const sc_0 = slice;
     const _id = sc_0.loadUintBig(32);
-    const _nextDnaId = sc_0.loadIntBig(257);
+    const _treasury = sc_0.loadAddress();
+    const _nextDnaId = sc_0.loadUintBig(64);
     const _dnas = Dictionary.load(Dictionary.Keys.BigInt(257), dictValueParserDnaEntry(), sc_0);
-    return { $$type: 'DnaStore$Data' as const, id: _id, nextDnaId: _nextDnaId, dnas: _dnas };
+    return { $$type: 'DnaStore$Data' as const, id: _id, treasury: _treasury, nextDnaId: _nextDnaId, dnas: _dnas };
 }
 
 export function loadTupleDnaStore$Data(source: TupleReader) {
     const _id = source.readBigNumber();
+    const _treasury = source.readAddress();
     const _nextDnaId = source.readBigNumber();
     const _dnas = Dictionary.loadDirect(Dictionary.Keys.BigInt(257), dictValueParserDnaEntry(), source.readCellOpt());
-    return { $$type: 'DnaStore$Data' as const, id: _id, nextDnaId: _nextDnaId, dnas: _dnas };
+    return { $$type: 'DnaStore$Data' as const, id: _id, treasury: _treasury, nextDnaId: _nextDnaId, dnas: _dnas };
 }
 
 export function loadGetterTupleDnaStore$Data(source: TupleReader) {
     const _id = source.readBigNumber();
+    const _treasury = source.readAddress();
     const _nextDnaId = source.readBigNumber();
     const _dnas = Dictionary.loadDirect(Dictionary.Keys.BigInt(257), dictValueParserDnaEntry(), source.readCellOpt());
-    return { $$type: 'DnaStore$Data' as const, id: _id, nextDnaId: _nextDnaId, dnas: _dnas };
+    return { $$type: 'DnaStore$Data' as const, id: _id, treasury: _treasury, nextDnaId: _nextDnaId, dnas: _dnas };
 }
 
 export function storeTupleDnaStore$Data(source: DnaStore$Data) {
     const builder = new TupleBuilder();
     builder.writeNumber(source.id);
+    builder.writeAddress(source.treasury);
     builder.writeNumber(source.nextDnaId);
     builder.writeCell(source.dnas.size > 0 ? beginCell().storeDictDirect(source.dnas, Dictionary.Keys.BigInt(257), dictValueParserDnaEntry()).endCell() : null);
     return builder.build();
@@ -1121,20 +1235,22 @@ export function dictValueParserDnaStore$Data(): DictionaryValue<DnaStore$Data> {
  type DnaStore_init_args = {
     $$type: 'DnaStore_init_args';
     id: bigint;
+    treasury: Address;
 }
 
 function initDnaStore_init_args(src: DnaStore_init_args) {
     return (builder: Builder) => {
         const b_0 = builder;
         b_0.storeInt(src.id, 257);
+        b_0.storeAddress(src.treasury);
     };
 }
 
-async function DnaStore_init(id: bigint) {
-    const __code = Cell.fromHex('b5ee9c72410218010005d700022cff008e88f4a413f4bcf2c80bed53208e8130e1ed43d9010902027102070202740305014daf9676a268690000cee98fc08080eb807a022a903609cd408080eb800080e8b836f16d9e3618c0040002210151acb176a268690000cee98fc08080eb807a022a903609cd408080eb800080e8b836f12a816d9e361b40060080810101220259f40d6fa192306ddf206e92306d8e1bd0810101d700fa40d401d001f404810101d700d20055506c166f06e28161d8216eb3f2f4206ef2d0806f26014dbcb0676a268690000cee98fc08080eb807a022a903609cd408080eb800080e8b836f16d9e3618c0800022004ee01d072d721d200d200fa4021103450666f04f86102f862ed44d0d200019dd31f810101d700f40455206c139a810101d7000101d1706de2048e173202c87f01ca0055205023cb1f810101cf00f400c9ed54e002d70d1ff2e082218208fad8f3bae302218210d947d347bae302218210233166dfbae302210a0d111402fe31d34131d401d001f4043023a4f8422541437070050443138101015026c855505056810101cf0013ce01c8cecdf400810101cf00ca00c910354140206e953059f45a30944133f415e2f842708040885a6d6d40037fc8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e20b0c002000000000446e614465706c6f796564210036f400c901fb00c87f01ca0055205023cb1f810101cf00f400c9ed5401fa31d34131810101d70030238101012259f40d6fa192306ddf206e92306d8e1bd0810101d700fa40d401d001f404810101d700d20055506c166f06e28161d8216eb3f2f4206ef2d0806f268161d85367baf2f48200951401f2f48200f186f8416f24135f0322bef2f482009721f8425250c705b3f2f4f8424500705414640e02fe81010108c855505056810101cf0013ce01c8cecdf400810101cf00ca00c910374740206e953059f45a30944133f415e25044726d5a6d6d40037fc8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb00f842708040885a6d6d40037fc8cf8580ca00cf84400f10002200000000446e6150757263686173656421007ace01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb0002c87f01ca0055205023cb1f810101cf00f400c9ed5401d231d34131810101d700810101d70030248101012359f40d6fa192306ddf206e92306d8e1bd0810101d700fa40d401d001f404810101d700d20055506c166f06e28161d8216eb3f2f4206ef2d0806f26318161d85357baf2f48152fbf8425250c705f2f48101015066c81201f655505056810101cf0013ce01c8cecdf400810101cf00ca00c9103512206e953059f45a30944133f415e2f842708040885a6d6d40037fc8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb00c87f01ca0055205023cb1f810101cf00f400c9ed5413002800000000446e615072696365557064617465642101c68210665baee2bae302018210946a98b6ba8e4ad33f30c8018210aff90f5758cb1fcb3fc913f84270705003804201503304c8cf8580ca00cf8440ce01fa02806acf40f400c901fb00c87f01ca0055205023cb1f810101cf00f400c9ed54e05f04f2c0821501fc31d34131810101d700d20030248101012359f40d6fa192306ddf206e92306d8e1bd0810101d700fa40d401d001f404810101d700d20055506c166f06e28161d8216eb3f2f4206ef2d0806f26308161d85357baf2f48165c4f8425250c705f2f481010106c855505056810101cf0013ce01c8cecdf400810101cf00ca00c91601c4103512206e953059f45a30944133f415e2f842708040885a6d6d40037fc8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb00c87f01ca0055205023cb1f810101cf00f400c9ed5417003200000000446e6153616c6553746174757355706461746564211ee362a8');
+async function DnaStore_init(id: bigint, treasury: Address) {
+    const __code = Cell.fromHex('b5ee9c7241021b010006c800022cff008e88f4a413f4bcf2c80bed53208e8130e1ed43d9010c020271020a02012003050151ba0baed44d0d200019cd31ffa40d33ff40455306c149d810101d700fa405902d101706de2db3c6c43804000a228101f47202016206080151af9676a268690000ce698ffd20699ffa022a98360a4ec08080eb807d202c816880b836f16d9e3620c0070002210155acb176a268690000ce698ffd20699ffa022a98360a4ec08080eb807d202c816880b836f12a81ed9e362640090158810101220259f40d6fa192306ddf206e92306d8e87d0db3c6c1c6f0ce28161d8216eb3f2f4206ef2d0806f2c180151bcb0676a268690000ce698ffd20699ffa022a98360a4ec08080eb807d202c816880b836f16d9e3620c0b00022004d601d072d721d200d200fa4021103450666f04f86102f862ed44d0d200019cd31ffa40d33ff40455306c149d810101d700fa405902d101706de205925f05e003d70d1ff2e082218210a958fd28bae302218210fffd9defbae3022182104e1f7c90bae302218210dcc2f08cba0d11141603f831d33f31d401d001f404d2000192d33f926d01e2d2000193d3ff3092306de2820afaf08072fb02706d248101017159f4846fa520965023d7003058966c216d326d01e2908ae85b218e118200b786246eb3f2f4814458216eb3f2f48e108148a6246ef2f482008a4a236eb3f2f4e201c20192216e9170e2e300216eb30e0f1001e28ed202a48200c4a421c103f2f42a8101012459f40d6fa192306ddf206e92306d8e87d0db3c6c1c6f0ce28200ba54216eb3f2f4206ef2d0806f2c104b5f0b256eb39925206ef2d0805240ba9170e291329130e202de8101012602714133f4786fa520965023d7003058966c216d326d01e21801e6238101017159f4846fa520965023d7003058966c216d326d01e2908ed48eb5298101012259f40d6fa192306ddf206e92306d8e87d0db3c6c1c6f0ce2206ef2d0806f2c104b5f0b81494223206ef2d08012baf2f4de8101012502714133f4786fa520965023d7003058966c216d326d01e2e85b1801cc973020206ef2d08095206ef2d080e227a4810101f842f842707021f8232f0b106a1059108d107c5550c855b0db3cc910364150206e953059f45a30944133f415e2f842c8cf8508ce70cf0b6ec98042fb004330c87f01ca0055305034cb1fcecb3ff400c9ed541902fc31d33f31d33f30248101012259f40d6fa192306ddf206e92306d8e87d0db3c6c1c6f0ce28161d8216eb3f2f4206ef2d0806f2c820095145003f2f481208923c200f2f482009721f84252b0c705b3f2f48200f186f8416f24135f03248209c9c380a0bef2f4228101f4a8812710a9045330a1f8427004a410ae19108c107b181202fc106e15104c103b102e8101014d1dc855b0db3cc9103915206e953059f45a30944133f415e2820afaf08072fb0250667170136d6d50436d03c8cf8580ca00cf8440ce01fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb0052107170136d6d50436d03c8cf8580ca00cf8440ce0119130094fa028069cf40025c6e016eb0935bcf819d58cf8680cf8480f400f400cf81e2f400c901fb00f842c8cf8508ce70cf0b6ec98042fb004003c87f01ca0055305034cb1fcecb3ff400c9ed5403fe31d33f31d33ffa0030258101012359f40d6fa192306ddf206e92306d8e87d0db3c6c1c6f0ce28161d8216eb3f2f4206ef2d0806f2c338152fbf84252b0c705f2f4820082772cc2fff2f42b927032df8101010c03c855b0db3cc9103612206e953059f45a30944133f415e2820afaf08072fb02f842c8cf8508ce70cf0b6ec918191500328042fb004330c87f01ca0055305034cb1fcecb3ff400c9ed5401b8e302018210946a98b6ba8e4ad33f30c8018210aff90f5758cb1fcb3fc9443012f84270705003804201503304c8cf8580ca00cf8440ce01fa02806acf40f400c901fb00c87f01ca0055305034cb1fcecb3ff400c9ed54e05f05f2c0821703fe31d33f31d33fd20030258101012359f40d6fa192306ddf206e92306d8e87d0db3c6c1c6f0ce28161d8216eb3f2f4206ef2d0806f2c328165c4f84252b0c705f2f42b998200f8f323c200f2f4de8101014c1cc855b0db3cc9103612206e953059f45a30944133f415e2820afaf08072fb02f842c8cf8508ce70cf0b6ec9804218191a0078d33ffa40fa40d401d001f404d2000192d33f926d01e2d2000192d3ff926d01e2d401d0d3fffa00d200d31fd31f30105c105b105a1059105810571056008250bccb3f19ce17ce05c8ce15cd13f400216eb3967f01ca00cb3f947032ca00e2216eb3967f01ca00cbff947032ca00e201c8cbff58fa0212ca0012cb1f12cb1fcd002efb004330c87f01ca0055305034cb1fcecb3ff400c9ed54c5eb1d30');
     const builder = beginCell();
     builder.storeUint(0, 1);
-    initDnaStore_init_args({ $$type: 'DnaStore_init_args', id })(builder);
+    initDnaStore_init_args({ $$type: 'DnaStore_init_args', id, treasury })(builder);
     const __data = builder.endCell();
     return { code: __code, data: __data };
 }
@@ -1176,12 +1292,22 @@ export const DnaStore_errors = {
     135: { message: "Code of a contract was not found" },
     136: { message: "Invalid standard address" },
     138: { message: "Not a basechain address" },
+    8329: { message: "DNA price is invalid." },
+    17496: { message: "Primary parent must be in the parent set." },
+    18598: { message: "Root DNA cannot have a primary parent." },
+    18754: { message: "Mixed parent contexts require an override." },
     21243: { message: "Only owner can set price." },
     25048: { message: "DNA not found." },
     26052: { message: "Only owner can toggle sale status." },
+    33399: { message: "DNA price cannot be negative." },
+    35402: { message: "Root DNA requires a chemical context." },
     38164: { message: "DNA not for sale." },
     38689: { message: "Cannot buy your own DNA." },
+    46982: { message: "Descendant DNA requires a primary parent." },
+    47700: { message: "Parent DNA not found." },
+    50340: { message: "DNA supports at most two parents." },
     61830: { message: "Insufficient funds to buy DNA." },
+    63731: { message: "Set a positive DNA price before listing." },
 } as const
 
 export const DnaStore_errors_backward = {
@@ -1221,12 +1347,22 @@ export const DnaStore_errors_backward = {
     "Code of a contract was not found": 135,
     "Invalid standard address": 136,
     "Not a basechain address": 138,
+    "DNA price is invalid.": 8329,
+    "Primary parent must be in the parent set.": 17496,
+    "Root DNA cannot have a primary parent.": 18598,
+    "Mixed parent contexts require an override.": 18754,
     "Only owner can set price.": 21243,
     "DNA not found.": 25048,
     "Only owner can toggle sale status.": 26052,
+    "DNA price cannot be negative.": 33399,
+    "Root DNA requires a chemical context.": 35402,
     "DNA not for sale.": 38164,
     "Cannot buy your own DNA.": 38689,
+    "Descendant DNA requires a primary parent.": 46982,
+    "Parent DNA not found.": 47700,
+    "DNA supports at most two parents.": 50340,
     "Insufficient funds to buy DNA.": 61830,
+    "Set a positive DNA price before listing.": 63731,
 } as const
 
 const DnaStore_types: ABIType[] = [
@@ -1243,34 +1379,37 @@ const DnaStore_types: ABIType[] = [
     {"name":"Deploy","header":2490013878,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}}]},
     {"name":"DeployOk","header":2952335191,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}}]},
     {"name":"FactoryDeploy","header":1829761339,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"cashback","type":{"kind":"simple","type":"address","optional":false}}]},
-    {"name":"DnaEntry","header":null,"fields":[{"name":"id","type":{"kind":"simple","type":"int","optional":false,"format":257}},{"name":"owner","type":{"kind":"simple","type":"address","optional":false}},{"name":"dnaData","type":{"kind":"simple","type":"string","optional":false}},{"name":"parentDnaIds","type":{"kind":"dict","key":"int","value":"bool"}},{"name":"price","type":{"kind":"simple","type":"int","optional":false,"format":257}},{"name":"isForSale","type":{"kind":"simple","type":"bool","optional":false}}]},
-    {"name":"DeployDna","header":16439539,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":66}},{"name":"dnaData","type":{"kind":"simple","type":"string","optional":false}},{"name":"parentDnaIds","type":{"kind":"dict","key":"int","value":"bool"}}]},
-    {"name":"BuyDna","header":3645363015,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":66}},{"name":"dnaId","type":{"kind":"simple","type":"int","optional":false,"format":257}}]},
-    {"name":"SetDnaPrice","header":590440159,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":66}},{"name":"dnaId","type":{"kind":"simple","type":"int","optional":false,"format":257}},{"name":"newPrice","type":{"kind":"simple","type":"int","optional":false,"format":257}}]},
-    {"name":"ToggleDnaSale","header":1717284578,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":66}},{"name":"dnaId","type":{"kind":"simple","type":"int","optional":false,"format":257}},{"name":"onSale","type":{"kind":"simple","type":"bool","optional":false}}]},
-    {"name":"DnaStore$Data","header":null,"fields":[{"name":"id","type":{"kind":"simple","type":"uint","optional":false,"format":32}},{"name":"nextDnaId","type":{"kind":"simple","type":"int","optional":false,"format":257}},{"name":"dnas","type":{"kind":"dict","key":"int","value":"DnaEntry","valueFormat":"ref"}}]},
+    {"name":"DnaEntry","header":null,"fields":[{"name":"id","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"owner","type":{"kind":"simple","type":"address","optional":false}},{"name":"creator","type":{"kind":"simple","type":"address","optional":false}},{"name":"dnaData","type":{"kind":"simple","type":"string","optional":false}},{"name":"parentDnaIds","type":{"kind":"dict","key":"int","value":"bool"}},{"name":"primaryParentDnaId","type":{"kind":"simple","type":"uint","optional":true,"format":64}},{"name":"contextOverrideHash","type":{"kind":"simple","type":"uint","optional":true,"format":256}},{"name":"effectiveContextHash","type":{"kind":"simple","type":"uint","optional":false,"format":256}},{"name":"price","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}},{"name":"isForSale","type":{"kind":"simple","type":"bool","optional":false}},{"name":"purchaseCount","type":{"kind":"simple","type":"uint","optional":false,"format":32}},{"name":"mintedAt","type":{"kind":"simple","type":"uint","optional":false,"format":32}}]},
+    {"name":"DeployDna","header":2841181480,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"dnaData","type":{"kind":"simple","type":"string","optional":false}},{"name":"parentDnaIds","type":{"kind":"dict","key":"int","value":"bool"}},{"name":"primaryParentDnaId","type":{"kind":"simple","type":"uint","optional":true,"format":64}},{"name":"contextOverrideHash","type":{"kind":"simple","type":"uint","optional":true,"format":256}}]},
+    {"name":"BuyDna","header":4294811119,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"dnaId","type":{"kind":"simple","type":"uint","optional":false,"format":64}}]},
+    {"name":"SetDnaPrice","header":1310686352,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"dnaId","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"newPrice","type":{"kind":"simple","type":"uint","optional":false,"format":"coins"}}]},
+    {"name":"ToggleDnaSale","header":3703763084,"fields":[{"name":"queryId","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"dnaId","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"onSale","type":{"kind":"simple","type":"bool","optional":false}}]},
+    {"name":"ProtocolConfig","header":null,"fields":[{"name":"treasury","type":{"kind":"simple","type":"address","optional":false}},{"name":"feeBps","type":{"kind":"simple","type":"uint","optional":false,"format":16}},{"name":"version","type":{"kind":"simple","type":"uint","optional":false,"format":16}}]},
+    {"name":"DnaStore$Data","header":null,"fields":[{"name":"id","type":{"kind":"simple","type":"uint","optional":false,"format":32}},{"name":"treasury","type":{"kind":"simple","type":"address","optional":false}},{"name":"nextDnaId","type":{"kind":"simple","type":"uint","optional":false,"format":64}},{"name":"dnas","type":{"kind":"dict","key":"int","value":"DnaEntry","valueFormat":"ref"}}]},
 ]
 
 const DnaStore_opcodes = {
     "Deploy": 2490013878,
     "DeployOk": 2952335191,
     "FactoryDeploy": 1829761339,
-    "DeployDna": 16439539,
-    "BuyDna": 3645363015,
-    "SetDnaPrice": 590440159,
-    "ToggleDnaSale": 1717284578,
+    "DeployDna": 2841181480,
+    "BuyDna": 4294811119,
+    "SetDnaPrice": 1310686352,
+    "ToggleDnaSale": 3703763084,
 }
 
 const DnaStore_getters: ABIGetter[] = [
     {"name":"getDnaById","methodId":84322,"arguments":[{"name":"dnaId","type":{"kind":"simple","type":"int","optional":false,"format":257}}],"returnType":{"kind":"simple","type":"DnaEntry","optional":false}},
     {"name":"getAllDnas","methodId":103948,"arguments":[],"returnType":{"kind":"dict","key":"int","value":"DnaEntry","valueFormat":"ref"}},
     {"name":"getNextDnaId","methodId":83756,"arguments":[],"returnType":{"kind":"simple","type":"int","optional":false,"format":257}},
+    {"name":"getProtocolConfig","methodId":73914,"arguments":[],"returnType":{"kind":"simple","type":"ProtocolConfig","optional":false}},
 ]
 
 export const DnaStore_getterMapping: { [key: string]: string } = {
     'getDnaById': 'getGetDnaById',
     'getAllDnas': 'getGetAllDnas',
     'getNextDnaId': 'getGetNextDnaId',
+    'getProtocolConfig': 'getGetProtocolConfig',
 }
 
 const DnaStore_receivers: ABIReceiver[] = [
@@ -1281,6 +1420,10 @@ const DnaStore_receivers: ABIReceiver[] = [
     {"receiver":"internal","message":{"kind":"typed","type":"Deploy"}},
 ]
 
+export const PROTOCOL_FEE_BPS = 500n;
+export const BPS_DENOMINATOR = 10000n;
+export const MIN_STORAGE_RESERVE = 50000000n;
+export const BUY_OPERATION_VALUE = 30000000n;
 
 export class DnaStore implements Contract {
     
@@ -1288,12 +1431,12 @@ export class DnaStore implements Contract {
     public static readonly errors = DnaStore_errors_backward;
     public static readonly opcodes = DnaStore_opcodes;
     
-    static async init(id: bigint) {
-        return await DnaStore_init(id);
+    static async init(id: bigint, treasury: Address) {
+        return await DnaStore_init(id, treasury);
     }
     
-    static async fromInit(id: bigint) {
-        const __gen_init = await DnaStore_init(id);
+    static async fromInit(id: bigint, treasury: Address) {
+        const __gen_init = await DnaStore_init(id, treasury);
         const address = contractAddress(0, __gen_init);
         return new DnaStore(address, __gen_init);
     }
@@ -1362,4 +1505,11 @@ export class DnaStore implements Contract {
         return result;
     }
     
+    async getGetProtocolConfig(provider: ContractProvider) {
+        const builder = new TupleBuilder();
+        const source = (await provider.get('getProtocolConfig', builder.build())).stack;
+        const result = loadGetterTupleProtocolConfig(source);
+        return result;
+    }
+
 }

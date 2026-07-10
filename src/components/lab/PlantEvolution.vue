@@ -62,10 +62,9 @@
 <script setup lang="ts">
 import FlowerRenderer from '../FlowerRenderer.vue';
 import { ref } from 'vue';
-import { Flower } from '../../flower/flower';
 
 const props = defineProps({
-  flower: Flower,
+  flower: { type: Object, default: null },
   draftFlower: { type: Object, default: null },
   autoGrowToAge: { type: Number, default: null },
   mutationMode: { type: Boolean, default: false },
@@ -77,8 +76,8 @@ const props = defineProps({
 
 const emit = defineEmits(['renderer-ready', 'close-panel', 'toggle-panel', 'regrow-flower', 'renderer-tap']);
 
-const baseRendererRef = ref(null);
-const draftRendererRef = ref(null);
+const baseRendererRef = ref<any>(null);
+const draftRendererRef = ref<any>(null);
 const tapStart = ref<{ pointerId: number; x: number; y: number; time: number } | null>(null);
 
 const cancelRendererTap = () => {
@@ -124,12 +123,13 @@ function getActiveRenderer() {
   return baseRendererRef.value;
 }
 
-function growActive(steps) {
-  getActiveRenderer()?.grow?.(steps);
+function growActive(steps, maxNewCells = null) {
+  return getActiveRenderer()?.grow?.(steps, maxNewCells);
 }
 
 defineExpose({
   growActive,
+  getStats: () => getActiveRenderer()?.getStats?.() || null,
 });
 </script>
 

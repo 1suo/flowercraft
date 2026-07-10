@@ -89,7 +89,7 @@ let gpuDevice = null;
 let xpbdGpuDevice = null;
 
 const props = defineProps({
-  flower: Flower,
+  flower: { type: Object, default: null },
   bg: String,
   transparent: Boolean,
   showControls: {
@@ -145,6 +145,7 @@ const worker = ref(null);
 const bioWorker = ref(null);
 const isGrowing = ref(false);
 const pendingGrowTargetAge = ref(null);
+let pendingGrowResolve = null;
 const physicsBackend = ref(null);
 const gpuDebugInfo = ref({
   octreeNodes: 0,
@@ -257,15 +258,18 @@ function initialGrowAge() {
     ?? 0;
 }
 
-function handleGrow(amount) {
-  if (!bioWorker.value || isGrowing.value) return;
+function handleGrow(amount, maxNewCells = null) {
+  if (!bioWorker.value || isGrowing.value) return Promise.resolve({ ...flowerStats.value, actualCells: 0 });
   const steps = normalizeGrowSteps(amount) ?? normalizeGrowSteps(flowerStore.mutationAutoGrowAge) ?? 1;
-  if (steps <= 0) return;
+  if (steps <= 0) return Promise.resolve({ ...flowerStats.value, actualCells: 0 });
   isGrowing.value = true;
   pendingGrowTargetAge.value = (flower.value.age || 0) + steps;
   bioWorker.value.postMessage({
     type: "grow",
-    data: { steps }
+    data: { steps, maxNewCells }
+  });
+  return new Promise((resolve) => {
+    pendingGrowResolve = resolve;
   });
 }
 
@@ -2102,6 +2106,11 @@ function initBioWorker(skipInitialGrowth = false) {
 
       // Update graph data
       updateGraphFromWorker(data.graphData);
+    } else if (type === 'growComplete') {
+      isGrowing.value = false;
+      pendingGrowTargetAge.value = null;
+      pendingGrowResolve?.({ ...flowerStats.value, ...data });
+      pendingGrowResolve = null;
     } else if (type === "cellData") {
       emit('cell-data', data);
     }
@@ -2697,6 +2706,7 @@ defineExpose({
   restartSimulation,
   bioWorker,
   grow: handleGrow,
+  getStats: () => ({ ...flowerStats.value }),
   isGrowing,
 });
 

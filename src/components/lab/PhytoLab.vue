@@ -1,393 +1,286 @@
 <template>
   <div class="phyto-lab">
-    <AppHeader icon="L" title="Lab" subtitle="Grow, mutate, and inspect the active flower" />
-    <div class="lab-content flex-1 flex flex-col min-h-0 relative">
-      <!-- Plant Evolution Display: Takes all remaining space -->
-      <div class="flex-1 relative min-h-0">
-        <PlantEvolution
-          ref="plantEvolutionRef"
-          :flower="parentFlower"
-          :draft-flower="draftFlower"
-          :auto-grow-to-age="displayedAutoGrowAge"
-          :mutation-mode="hasDraft"
-          :mutation-params="draftMutationParams"
-          :genome-length="genomeLength"
-          :show-comparison="isComparingDraft"
-          :panel-open="isPanelOpen"
-          @close-panel="isPanelOpen = false"
-          @toggle-panel="isPanelOpen = !isPanelOpen"
-          @regrow-flower="handleRegrowCurrent"
-          @renderer-tap="handleGrow(1)"
-        />
-        <PhylogeneticTree
-          v-if="!hasDraft"
-          class="lineage-under-panel"
-          :lineage="lineage"
-          :minting="minting"
-          @restore="restoreAncestor"
-          @random="handleRandomConfirmed"
-          @mint="handleMint"
-          @view-genotype="showGenotypeViewer = true"
-        />
-        <ActionButtons 
-          :has-draft="hasDraft"
-          @mutate="handleMutate" 
-          @grow="handleGrow"
-          @regrow="handleRegrowCurrent"
-          @keep="handleKeepDraft"
-          @discard="handleDiscardDraft"
-          @compare-start="handleCompareStart"
-          @compare-end="handleCompareEnd"
-        />
-      </div>
+    <AppHeader icon="L" title="Lab" :subtitle="contextSubtitle" />
+    <div class="lab-content">
+      <PlantEvolution
+        ref="plantEvolutionRef"
+        :flower="parentFlower"
+        :draft-flower="draftFlower"
+        :auto-grow-to-age="flowerStore.mutationAutoGrowAge"
+        :mutation-mode="hasDraft"
+        :mutation-params="draftFlower?.mutationParams || null"
+        :genome-length="genomeLength"
+        :show-comparison="isComparingDraft"
+        :panel-open="isPanelOpen"
+        @close-panel="isPanelOpen = false"
+        @toggle-panel="isPanelOpen = !isPanelOpen"
+        @regrow-flower="handleRegrowCurrent"
+        @renderer-tap="handleGrow(1)"
+      />
+      <PhylogeneticTree
+        v-if="!hasDraft"
+        class="lineage-under-panel"
+        :lineage="lineageNodes"
+        :selected-node-id="lineageStore.selectedNodeId || undefined"
+        :minting="minting"
+        :minting-progress="lineageStore.mintingProgress"
+        @restore="restoreNode"
+        @random="handleRandomConfirmed"
+        @mint="handleMint"
+        @view-genotype="showGenotypeViewer = true"
+      />
+      <ActionButtons
+        :has-draft="hasDraft"
+        :busy="actionBusy"
+        :growth-empty="mainStore.growth.remaining <= 0"
+        :refill-cost="mainStore.growth.refillCost"
+        @mutate="handleMutate"
+        @grow="handleGrow"
+        @refill="handleRefillGrowth"
+        @regrow="handleRegrowCurrent"
+        @keep="handleKeepDraft"
+        @discard="handleDiscardDraft"
+        @compare-start="isComparingDraft = true"
+        @compare-end="isComparingDraft = false"
+      />
     </div>
-    
-    <!-- Genotype Viewer Modal -->
+
     <div v-if="showGenotypeViewer" class="modal-overlay" @click.self="showGenotypeViewer = false">
       <div class="modal-content">
         <div class="modal-header">
-          <h2 class="text-xl font-normal">Genotype Structure</h2>
-          <button @click="showGenotypeViewer = false" class="close-btn" aria-label="Close genotype viewer"><X :size="18" /></button>
+          <h2>Genotype Structure</h2>
+          <button @click="showGenotypeViewer = false" aria-label="Close genotype viewer"><X :size="18" /></button>
         </div>
-        <GenotypeViewer v-if="displayedFlower" :genotype="displayedFlower.genotype" />
+        <GenotypeViewer v-if="activeFlower" :genotype="activeFlower.genotype" />
       </div>
     </div>
-    
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
-import { v4 as uuidv4 } from "uuid";
-import { useFlowerStore } from '../../store/flowerStore.js';
-import { useUiStore } from '../../store/uiStore';
+import { computed, onMounted, ref } from 'vue';
 import { X } from 'lucide-vue-next';
+import { useTonConnectUI } from '@townsquarelabs/ui-vue';
+import { useStore } from '../../store/index.js';
+import { useFlowerStore } from '../../store/flowerStore.js';
+import { useLineageStore } from '../../store/lineageStore.js';
+import { useUiStore } from '../../store/uiStore';
 import AppHeader from '../layout/AppHeader.vue';
 import PlantEvolution from './PlantEvolution.vue';
 import PhylogeneticTree from './PhylogeneticTree.vue';
 import ActionButtons from './ActionButtons.vue';
 import GenotypeViewer from './GenotypeViewer.vue';
-import { useTonConnectUI } from '@townsquarelabs/ui-vue';
 
+const mainStore = useStore();
 const flowerStore = useFlowerStore();
+const lineageStore = useLineageStore();
 const uiStore = useUiStore();
 const [tonConnectUI] = useTonConnectUI();
-const lineage = ref([]);
-const displayedFlower = ref(null);
-const draftFlower = ref(null);
+const draftFlower = ref<any>(null);
 const isComparingDraft = ref(false);
 const showGenotypeViewer = ref(false);
 const minting = ref(false);
-const plantEvolutionRef = ref(null);
+const actionBusy = ref(false);
+const plantEvolutionRef = ref<any>(null);
 const isPanelOpen = ref(false);
 
-const hasDraft = computed(() => !!draftFlower.value);
-const displayedAutoGrowAge = computed(() => flowerStore.mutationAutoGrowAge);
-const draftMutationParams = computed(() => draftFlower.value?.mutationParams || null);
-
-const parentFlower = computed(() => {
-  if (lineage.value.length > 0) {
-    const lastGen = lineage.value[lineage.value.length - 1];
-    return lastGen.flowers[lastGen.activeIndex];
-  }
-  return null;
+const activeNode = computed<any>(() => lineageStore.selectedNode);
+const parentFlower = computed(() => activeNode.value?.flower || null);
+const activeFlower = computed(() => draftFlower.value || parentFlower.value);
+const hasDraft = computed(() => Boolean(draftFlower.value));
+const genomeLength = computed(() => activeFlower.value?.genotype?.getLinearLength?.() || 0);
+const lineageNodes = computed(() => Object.values(lineageStore.nodes).sort((a: any, b: any) => (a.createdAt || 0) - (b.createdAt || 0)));
+const contextSubtitle = computed(() => {
+  const node: any = activeNode.value;
+  if (!node) return 'Loading persistent lineage…';
+  const provenance = node.contextOverrideId ? 'attached' : 'inherited';
+  return `G${node.generation} · context ${String(node.effectiveContextId).slice(0, 8)} · ${provenance}`;
 });
 
-const genomeLength = computed(() => {
-  const genotype = parentFlower.value?.genotype || displayedFlower.value?.genotype;
-  return genotype?.getLinearLength?.() || 0;
-});
+const contextSource = () => flowerStore.environmentContextSource || flowerStore.getSimulationSettings().contextSource || [];
 
-watch(parentFlower, (newParent) => {
-  if (newParent && !draftFlower.value) {
-    displayedFlower.value = newParent;
-  }
-});
-
-const createNewFlower = (parentGeno) => {
-  const newGeno = parentGeno ? parentGeno.mutate(0, 0) : flowerStore.generateGenotype();
+const createNewFlower = (parentGeno: any = null) => {
+  const genotype = parentGeno ? parentGeno.mutate(0, 0) : flowerStore.generateGenotype();
   if (!parentGeno) {
     flowerStore.setMutationRangeStart(0);
-    flowerStore.setMutationRangeEnd(newGeno.getLinearLength());
+    flowerStore.setMutationRangeEnd(genotype.getLinearLength());
   }
-  const newFlower = flowerStore.createFlower(newGeno);
-  newFlower.genotype = newGeno;
-  newFlower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;
-  return newFlower;
+  const flower: any = flowerStore.createFlower(genotype);
+  flower.genotype = genotype;
+  flower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;
+  return flower;
 };
 
 const createRegrownFlower = (sourceFlower) => {
   if (!sourceFlower?.genotype) return null;
   const genotype = sourceFlower.genotype.mutate?.(0, 0) || sourceFlower.genotype;
-  const newFlower = flowerStore.createFlower(genotype);
-  newFlower.genotype = genotype;
-  newFlower.previewAutoGrowAge = sourceFlower.previewAutoGrowAge ?? flowerStore.mutationAutoGrowAge;
-  if (sourceFlower.mutationParams) {
-    newFlower.mutationParams = { ...sourceFlower.mutationParams };
-  }
-  return newFlower;
+  const flower: any = flowerStore.createFlower(genotype);
+  flower.genotype = genotype;
+  flower.previewAutoGrowAge = sourceFlower.previewAutoGrowAge ?? flowerStore.mutationAutoGrowAge;
+  if (sourceFlower.mutationParams) flower.mutationParams = { ...sourceFlower.mutationParams };
+  return flower;
 };
 
 const summarizeMutation = (parentGeno, childGeno) => {
   let changedGenes = 0;
   let changedBases = 0;
   let totalBases = 0;
-
   parentGeno.genes.forEach((parentGene, index) => {
-    const childSequence = childGeno.genes[index]?.sequence || '';
-    const parentSequence = parentGene.sequence || '';
-    let geneChanged = false;
-    const maxLength = Math.max(parentSequence.length, childSequence.length);
-    totalBases += maxLength;
-
-    for (let i = 0; i < maxLength; i++) {
-      if (parentSequence[i] !== childSequence[i]) {
-        changedBases += 1;
-        geneChanged = true;
-      }
-    }
-
-    if (geneChanged) changedGenes += 1;
+    const parent = parentGene.sequence || '';
+    const child = childGeno.genes[index]?.sequence || '';
+    let changed = false;
+    const length = Math.max(parent.length, child.length);
+    totalBases += length;
+    for (let i = 0; i < length; i += 1) if (parent[i] !== child[i]) { changedBases += 1; changed = true; }
+    if (changed) changedGenes += 1;
   });
-
-  return {
-    changedGenes,
-    totalGenes: parentGeno.genes.length,
-    changedBases,
-    totalBases,
-  };
+  return { changedGenes, totalGenes: parentGeno.genes.length, changedBases, totalBases };
 };
 
 onMounted(async () => {
-  await flowerStore.loadCurrentChampionDefault();
-  if (lineage.value.length === 0 && !flowerStore.activeGenotype) {
-    const firstGeneration = { id: uuidv4(), generationNum: 0, flowers: [createNewFlower(null)], activeIndex: 0 };
-    lineage.value.push(firstGeneration);
-    flowerStore.setActiveGenotype(firstGeneration.flowers[0].genotype);
-  } else if (flowerStore.activeGenotype) {
-    const newFlower = flowerStore.createFlower(flowerStore.activeGenotype);
-    const newGeneration = { id: uuidv4(), generationNum: 0, flowers: [newFlower], activeIndex: 0 };
-    lineage.value = [newGeneration];
+  try {
+    if (lineageStore.selectedNode) return;
+    const acquiredNodeId = mainStore.snapshot?.acquiredNodeIds?.[0];
+    if (acquiredNodeId) {
+      const acquired = await mainStore.lineageAction('loadNode', { nodeId: acquiredNodeId });
+      flowerStore.setEnvironmentContextSource(acquired.context.source, 'acquired');
+      const genotype = flowerStore.genotypeFromHexString(acquired.node.genotypeHex);
+      const acquiredFlower = flowerStore.createFlower(genotype);
+      lineageStore.addAcquiredNode(acquired.node, acquiredFlower, acquired.context.source);
+      return;
+    }
+    await flowerStore.loadCurrentChampionDefault();
+    const flower = flowerStore.createFlower(flowerStore.activeGenotype || flowerStore.generateGenotype());
+    await lineageStore.createRoot(flower, contextSource(), flowerStore.activeGenotypeSource === 'user' ? 'acquired' : 'generated');
+  } catch (error) {
+    uiStore.addToast({ type: 'error', title: 'Lineage unavailable', message: error instanceof Error ? error.message : 'Could not create the persistent lineage.' });
   }
-  displayedFlower.value = parentFlower.value;
 });
-
-onUnmounted(() => {
-  // Cleanup if needed
-});
-
-const handleKeepDraft = () => {
-  if (!draftFlower.value) return;
-
-  isComparingDraft.value = false;
-  const parentGeneration = lineage.value[lineage.value.length - 1];
-  const newFlower = draftFlower.value;
-
-  const nextGenerationIndex = lineage.value.findIndex(gen => gen.generationNum === parentGeneration.generationNum + 1);
-  if (nextGenerationIndex > -1 && lineage.value.length > nextGenerationIndex) {
-    lineage.value[nextGenerationIndex].flowers.push(newFlower);
-    lineage.value[nextGenerationIndex].activeIndex = lineage.value[nextGenerationIndex].flowers.length - 1;
-  } else {
-    lineage.value = lineage.value.slice(0, parentGeneration.generationNum + 1);
-    const newGeneration = { id: uuidv4(), generationNum: parentGeneration.generationNum + 1, flowers: [newFlower], activeIndex: 0 };
-    lineage.value.push(newGeneration);
-  }
-  draftFlower.value = null;
-  displayedFlower.value = newFlower;
-  flowerStore.setActiveGenotype(newFlower.genotype);
-  uiStore.addToast({ type: 'success', title: 'Mutation kept', message: `Generation ${parentGeneration.generationNum + 1} is now active.` });
-};
 
 const handleMutate = () => {
-  if (!parentFlower.value) return;
-  const parentGeneration = lineage.value[lineage.value.length - 1];
-  const mutationSettings = flowerStore.getMutationSettings(parentFlower.value.genotype.getLinearLength());
-  const { geneRate, opcodeRate, rangeStart, rangeEnd } = mutationSettings;
-  const mutatedGeno = parentFlower.value.genotype.mutate(geneRate, opcodeRate, {
-    rangeStart,
-    rangeEnd,
-  });
-  const newFlower = flowerStore.createFlower(mutatedGeno);
-  const mutationSummary = summarizeMutation(parentFlower.value.genotype, mutatedGeno);
-  newFlower.mutationParams = {
+  if (!parentFlower.value || actionBusy.value) return;
+  const settings = flowerStore.getMutationSettings(parentFlower.value.genotype.getLinearLength());
+  const genotype = parentFlower.value.genotype.mutate(settings.geneRate, settings.opcodeRate, settings);
+  const flower: any = flowerStore.createFlower(genotype);
+  flower.mutationParams = {
     previewAge: flowerStore.mutationAutoGrowAge,
-    parentGeneration: parentGeneration.generationNum,
-    childGeneration: parentGeneration.generationNum + 1,
-    dna: mutatedGeno.toHexString().slice(0, 12),
-    ...mutationSettings,
-    ...mutationSummary,
+    parentGeneration: activeNode.value.generation,
+    childGeneration: activeNode.value.generation + 1,
+    dna: genotype.toHexString().slice(0, 12),
+    ...settings,
+    ...summarizeMutation(parentFlower.value.genotype, genotype),
   };
+  draftFlower.value = flower;
   isComparingDraft.value = false;
-  draftFlower.value = newFlower;
-  displayedFlower.value = newFlower;
-  uiStore.addToast({ type: 'info', title: 'Draft mutation', message: `Previewing an unsaved mutation at age ${flowerStore.mutationAutoGrowAge}.` });
 };
 
-const handleGrow = (steps = 10) => {
-  plantEvolutionRef.value?.growActive?.(steps === 1 ? 1 : 10);
-};
-
-const handleRegrowCurrent = (feedback: { title?: string; message?: string } = {}) => {
-  const sourceFlower = draftFlower.value || parentFlower.value;
-  const newFlower = createRegrownFlower(sourceFlower);
-  if (!newFlower) {
-    uiStore.addToast({ type: 'warning', title: 'Regrow skipped', message: 'No active flower genotype is available.' });
-    return;
-  }
-
-  isComparingDraft.value = false;
-  if (draftFlower.value) {
-    draftFlower.value = newFlower;
-    displayedFlower.value = newFlower;
-  } else {
-    const generationIndex = lineage.value.length - 1;
-    const currentGeneration = lineage.value[generationIndex];
-    if (!currentGeneration) return;
-
-    const flowers = currentGeneration.flowers.slice();
-    flowers[currentGeneration.activeIndex] = newFlower;
-    lineage.value.splice(generationIndex, 1, { ...currentGeneration, flowers });
-    displayedFlower.value = newFlower;
-    flowerStore.setActiveGenotype(newFlower.genotype);
-  }
-
-  uiStore.addToast({
-    type: 'info',
-    title: feedback?.title || 'Flower regrown',
-    message: feedback?.message || 'Current genotype restarted under the active chemistry.',
-  });
+const handleKeepDraft = async () => {
+  if (!draftFlower.value || actionBusy.value) return;
+  actionBusy.value = true;
+  try {
+    await mainStore.gameAction('acceptMutation', { parentNodeId: activeNode.value.id });
+    await lineageStore.createChild(activeNode.value, draftFlower.value, null, 'mutation');
+    draftFlower.value = null;
+    isComparingDraft.value = false;
+    uiStore.addToast({ type: 'success', title: 'Generation accepted', message: `G${lineageStore.selectedNode.generation} saved; ${mainStore.seeds.remaining} seeds remain.` });
+  } catch (error) {
+    uiStore.addToast({ type: 'error', title: 'Generation not accepted', message: error instanceof Error ? error.message : 'Could not save generation.' });
+  } finally { actionBusy.value = false; }
 };
 
 const handleDiscardDraft = () => {
-  isComparingDraft.value = false;
   draftFlower.value = null;
-  displayedFlower.value = parentFlower.value;
-  if (parentFlower.value) {
-    flowerStore.setActiveGenotype(parentFlower.value.genotype);
-  }
-  uiStore.addToast({ type: 'info', title: 'Draft discarded', message: 'Returned to the committed flower.' });
-};
-
-const handleCompareStart = () => {
-  if (draftFlower.value) isComparingDraft.value = true;
-};
-
-const handleCompareEnd = () => {
   isComparingDraft.value = false;
+  if (parentFlower.value) flowerStore.setActiveGenotype(parentFlower.value.genotype);
+};
+
+const handleGrow = async (steps = 10) => {
+  if (actionBusy.value || !parentFlower.value) return;
+  if (mainStore.growth.remaining <= 0) return handleRefillGrowth();
+  actionBusy.value = true;
+  let reservation: any = null;
+  try {
+    reservation = await mainStore.gameAction('reserveGrowth', { requestedCells: Math.max(1, Number(steps) * 3) });
+    const result = await plantEvolutionRef.value?.growActive?.(steps === 1 ? 1 : 10, reservation.allowedCells);
+    await mainStore.gameAction('commitGrowth', {
+      reservationId: reservation.reservationId,
+      actualCells: result?.actualCells || 0,
+      age: result?.age || 0,
+      cellCount: result?.rootCellCount || result?.cellCount || 0,
+    });
+  } catch (error) {
+    if (reservation) {
+      await mainStore.gameAction('commitGrowth', { reservationId: reservation.reservationId, actualCells: 0 }).catch(() => {});
+    }
+    uiStore.addToast({ type: 'error', title: 'Growth unavailable', message: error instanceof Error ? error.message : 'Growth action failed.' });
+  } finally { actionBusy.value = false; }
+};
+
+const handleRefillGrowth = async () => {
+  if (actionBusy.value) return;
+  actionBusy.value = true;
+  try {
+    const result = await mainStore.gameAction('refillGrowth');
+    uiStore.addToast({ type: 'success', title: 'Growth refilled', message: `${result.cost} coins spent.` });
+  } catch (error) {
+    uiStore.addToast({ type: 'error', title: 'Refill unavailable', message: error instanceof Error ? error.message : 'Could not refill growth.' });
+  } finally { actionBusy.value = false; }
+};
+
+const handleRegrowCurrent = async (feedback: any = {}) => {
+  const source = draftFlower.value || parentFlower.value;
+  const flower = createRegrownFlower(source);
+  if (!flower) return;
+  const contextChanged = !draftFlower.value && /^Context |^Flower context/.test(String(feedback?.title || ''));
+  try {
+    if (contextChanged) await lineageStore.createChild(activeNode.value, flower, contextSource(), 'context');
+    else if (draftFlower.value) draftFlower.value = flower;
+    else lineageStore.nodes[activeNode.value.id] = { ...activeNode.value, flower };
+    uiStore.addToast({ type: 'info', title: feedback?.title || 'Flower regrown', message: feedback?.message || 'Current genotype restarted under its resolved chemistry.' });
+  } catch (error) {
+    uiStore.addToast({ type: 'error', title: 'Context not saved', message: error instanceof Error ? error.message : 'Could not attach context.' });
+  }
+};
+
+const handleRandomConfirmed = async () => {
+  if (actionBusy.value) return;
+  actionBusy.value = true;
+  try {
+    lineageStore.reset();
+    const flower = createNewFlower();
+    await lineageStore.createRoot(flower, contextSource(), 'generated');
+    draftFlower.value = null;
+    uiStore.addToast({ type: 'info', title: 'New orphan lineage', message: 'A new global root and its chemical context were saved.' });
+  } catch (error) {
+    uiStore.addToast({ type: 'error', title: 'New lineage failed', message: error instanceof Error ? error.message : 'Could not create lineage.' });
+  } finally { actionBusy.value = false; }
+};
+
+const restoreNode = (nodeId) => {
+  draftFlower.value = null;
+  isComparingDraft.value = false;
+  lineageStore.select(nodeId);
 };
 
 const handleMint = async () => {
-  if (!displayedFlower.value || minting.value) return;
+  if (minting.value) return;
   minting.value = true;
-  flowerStore.setActiveGenotype(displayedFlower.value.genotype);
   try {
-    await flowerStore.deployActiveDna(tonConnectUI);
-    uiStore.addToast({ type: 'success', title: 'DNA minted', message: 'Flower DNA was sent to TON.' });
+    await lineageStore.mintSelected(tonConnectUI);
+    uiStore.addToast({ type: 'success', title: 'Lineage minted', message: 'Every generation in the selected path is confirmed on TON.' });
   } catch (error) {
-    console.error('Minting failed:', error);
-    const message = error instanceof Error ? error.message : 'Wallet or contract call failed.';
-    uiStore.addToast({ type: 'error', title: 'Minting failed', message });
-  } finally {
-    minting.value = false;
-  }
+    uiStore.addToast({ type: 'error', title: 'Mint interrupted', message: error instanceof Error ? error.message : 'Minting failed; confirmed generations are retained.' });
+  } finally { minting.value = false; }
 };
-
-const handleRandomConfirmed = () => {
-  const newFlower = createNewFlower(null);
-  const newGeneration = { id: uuidv4(), generationNum: 0, flowers: [newFlower], activeIndex: 0 };
-  isComparingDraft.value = false;
-  draftFlower.value = null;
-  lineage.value = [newGeneration];
-  flowerStore.setActiveGenotype(newFlower.genotype);
-  displayedFlower.value = newFlower;
-  uiStore.addToast({ type: 'info', title: 'Lineage reset', message: 'New random flower active.' });
-};
-
-const restoreAncestor = (genIndex) => {
-  isComparingDraft.value = false;
-  draftFlower.value = null;
-  lineage.value = lineage.value.slice(0, genIndex + 1);
-  const lastGen = lineage.value[lineage.value.length - 1];
-  flowerStore.setActiveGenotype(lastGen.flowers[lastGen.activeIndex].genotype);
-  displayedFlower.value = parentFlower.value;
-};
-
 </script>
 
 <style scoped>
-.phyto-lab {
-  @apply h-full flex flex-col overflow-hidden bg-void;
-}
-
-.lineage-under-panel {
-  @apply absolute pointer-events-auto z-[55];
-  top: calc(4.5rem + env(safe-area-inset-top));
-  left: calc(1rem + env(safe-area-inset-left));
-  right: calc(1rem + env(safe-area-inset-right));
-}
-
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.7);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  backdrop-filter: blur(12px);
-  padding: 1rem;
-}
-
-.modal-content {
-  background: rgba(10, 10, 10, 0.8);
-  border-radius: 20px;
-  width: 100%;
-  max-width: 600px;
-  max-height: 85vh;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(20px);
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1.25rem 1.5rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  background: rgba(255, 255, 255, 0.02);
-}
-
-.close-btn {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: #888;
-  font-size: 1.2rem;
-  cursor: pointer;
-  padding: 0;
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.close-btn:hover {
-  background: rgba(255, 0, 0, 0.2);
-  border-color: rgba(255, 0, 0, 0.3);
-  color: #fff;
-  transform: rotate(90deg);
-}
-
-@media (max-width: 420px) {
-  .lineage-under-panel {
-    top: calc(4.25rem + env(safe-area-inset-top));
-  }
-
-}
+.phyto-lab { @apply h-full flex flex-col overflow-hidden bg-void; }
+.lab-content { @apply flex-1 min-h-0 relative; }
+.lineage-under-panel { @apply absolute pointer-events-auto z-[55]; top: calc(4.75rem + env(safe-area-inset-top)); left: calc(.75rem + env(safe-area-inset-left)); right: calc(.75rem + env(safe-area-inset-right)); }
+.modal-overlay { @apply fixed inset-0 z-[1000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xl; }
+.modal-content { @apply flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-black/80 shadow-glass; }
+.modal-header { @apply flex items-center justify-between border-b border-white/10 p-4 text-white; }
+.modal-header h2 { @apply font-mono text-base; }
+.modal-header button { @apply flex h-9 w-9 items-center justify-center rounded-lg bg-white/5 text-dark-400; }
 </style>

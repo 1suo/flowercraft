@@ -1,99 +1,19 @@
 <template>
-  <Card variant="glow" padding="md">
-    <div class="referral-section">
-      <h3 class="section-title">REFERRAL.PROGRAM</h3>
-      
-      <!-- Referral Stats -->
-      <div class="referral-stats">
-        <div class="stats-info">
-          <h4 class="stats-label">Active Referrals</h4>
-          <p class="stats-description">Earn 10% of their DNA points</p>
-        </div>
-        <div class="stats-count">
-          <span class="count-number">{{ store.referrals }}</span>
-        </div>
-      </div>
-      
-      <!-- Referral Code -->
-      <Card variant="bordered" padding="md" class="referral-code-card">
-        <div class="referral-code">
-          <span class="code-label">YOUR REFERRAL CODE:</span>
-          <span class="code-value">{{ store.referralCode }}</span>
-        </div>
-      </Card>
-      
-      <!-- Share Button -->
-      <Button
-        variant="primary"
-        size="md"
-        class="share-button"
-        disabled
-      >
-        INVITE.SOON()
-      </Button>
-    </div>
-  </Card>
+  <section class="referrals">
+    <article class="daily"><div><strong>DAILY COINS</strong><p>One server-timed claim per UTC day.</p></div><button :disabled="!store.snapshot?.dailyBonus.claimable || claimingDaily" @click="claimDaily">{{ store.snapshot?.dailyBonus.claimable ? `CLAIM ${store.snapshot.dailyBonus.coins}` : 'CLAIMED' }}</button></article>
+    <article class="premium-progress"><header><Crown :size="18" /><strong>PREMIUM REFERRALS</strong><span>{{ store.referral.qualifiedCount }}/{{ store.referral.premiumTarget }}</span></header><div class="bar"><div :style="{ width: `${Math.min(100, store.referral.qualifiedCount / store.referral.premiumTarget * 100)}%` }" /></div><p>Each direct invite qualifies after ten accepted generations. Both growers receive 100 coins on first activity.</p></article>
+    <article class="link"><span>{{ store.referral.vip ? 'VIP PREMIUM LINK' : 'YOUR INVITE LINK' }}</span><code>{{ store.referral.link || store.referral.code }}</code><button @click="share"><Share2 :size="14" />SHARE IN TELEGRAM</button></article>
+    <div class="stats"><div><strong>{{ store.referral.count }}</strong><span>INVITED</span></div><div><strong>{{ store.referral.qualifiedCount }}</strong><span>QUALIFIED</span></div><div><strong>{{ store.premium.active ? 'YES' : 'NO' }}</strong><span>PREMIUM</span></div></div>
+  </section>
 </template>
-
 <script setup lang="ts">
-import { useStore } from '../../store/index.js';
-import Card from '../ui/Card.vue';
-import Button from '../ui/Button.vue';
-
-const store = useStore();
-
+import { ref } from 'vue';
+import { Crown, Share2 } from 'lucide-vue-next';
+import { useStore } from '../../store/index.js'; import { useUiStore } from '../../store/uiStore';
+const store=useStore(); const ui=useUiStore(); const claimingDaily=ref(false);
+const claimDaily=async()=>{ claimingDaily.value=true; try{const result=await store.gameAction('claimDaily');ui.addToast({type:'success',title:'Daily coins',message:`+${result.coins} coins.`});}catch(error){ui.addToast({type:'error',title:'Daily claim failed',message:error instanceof Error?error.message:'Claim unavailable.'});}finally{claimingDaily.value=false;}};
+const share=()=>{try{store.shareReferral();}catch(error){ui.addToast({type:'error',title:'Share unavailable',message:error instanceof Error?error.message:'Telegram sharing unavailable.'});}};
 </script>
-
 <style scoped>
-.referral-section {
-  @apply space-y-4;
-}
-
-.section-title {
-  @apply text-primary-500 font-mono font-normal text-sm;
-}
-
-.referral-stats {
-  @apply flex justify-between items-center;
-}
-
-.stats-info {
-  @apply flex-1;
-}
-
-.stats-label {
-  @apply text-white font-mono text-sm;
-}
-
-.stats-description {
-  @apply text-dark-400 text-xs font-mono;
-}
-
-.stats-count {
-  @apply flex-shrink-0;
-}
-
-.count-number {
-  @apply text-primary-500 font-mono font-normal text-2xl;
-}
-
-.referral-code-card {
-  @apply bg-dark-850;
-}
-
-.referral-code {
-  @apply space-y-2;
-}
-
-.code-label {
-  @apply text-dark-400 text-xs font-mono block;
-}
-
-.code-value {
-  @apply text-primary-500 font-sans text-sm block;
-}
-
-.share-button {
-  @apply w-full;
-}
+.referrals { @apply space-y-3; }.daily,.premium-progress,.link { @apply rounded-2xl border border-white/10 bg-white/5 p-4; }.daily { @apply flex items-center justify-between gap-3; }.daily strong,.premium-progress strong { @apply font-mono text-xs text-white; }.daily p,.premium-progress p { @apply mt-1 text-[10px] leading-relaxed text-dark-400; }.daily button,.link button { @apply rounded-xl bg-orange-500 px-4 py-3 font-mono text-[9px] text-dark-950 disabled:bg-white/10 disabled:text-dark-500; }.premium-progress header { @apply flex items-center gap-2 text-orange-400; }.premium-progress header span { @apply ml-auto font-mono text-xs text-white; }.bar { @apply mt-4 h-2 overflow-hidden rounded-full bg-black/40; }.bar div { @apply h-full bg-orange-500; }.link span { @apply font-mono text-[8px] text-primary-400; }.link code { @apply my-3 block break-all rounded-lg bg-black/40 p-3 text-[9px] text-dark-300; }.link button { @apply flex items-center gap-2 bg-primary-500; }.stats { @apply grid grid-cols-3 gap-2; }.stats div { @apply flex flex-col items-center rounded-xl bg-white/5 p-3; }.stats strong { @apply font-mono text-lg text-white; }.stats span { @apply text-[8px] text-dark-500; }
 </style>

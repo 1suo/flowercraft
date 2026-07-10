@@ -6,6 +6,7 @@
         type="button"
         title="Preview parent"
         aria-label="Preview parent"
+        :disabled="busy"
         @pointerdown="$emit('compare-start')"
         @pointerup="$emit('compare-end')"
         @pointerleave="$emit('compare-end')"
@@ -19,6 +20,7 @@
         type="button"
         title="Discard draft"
         aria-label="Discard draft"
+        :disabled="busy"
         @click="$emit('discard')"
       >
         <X :size="24" aria-hidden="true" />
@@ -28,6 +30,7 @@
         type="button"
         title="Mutate again"
         aria-label="Mutate again"
+        :disabled="busy"
         @click="$emit('mutate')"
       >
         <Sparkles :size="24" aria-hidden="true" />
@@ -37,6 +40,7 @@
         type="button"
         title="Keep draft"
         aria-label="Keep draft"
+        :disabled="busy"
         @click="$emit('keep')"
       >
         <Check :size="24" aria-hidden="true" />
@@ -46,18 +50,24 @@
         type="button"
         title="Regrow current flower"
         aria-label="Regrow current flower"
+        :disabled="busy"
         @click="$emit('regrow')"
       >
         <RefreshCw :size="24" aria-hidden="true" />
       </button>
       <button
+        v-if="!growthEmpty"
         class="action-button action-bottom-right action-grow-ten"
         type="button"
         title="Grow 10 steps"
         aria-label="Grow 10 steps"
+        :disabled="busy"
         @click="$emit('grow', 10)"
       >
         <ChevronsUp :size="24" aria-hidden="true" />
+      </button>
+      <button v-else class="action-button action-bottom-right action-refill" type="button" :title="`Refill growth for ${refillCost} coins`" :disabled="busy" @click="$emit('refill')">
+        <Coins :size="22" /><span>{{ refillCost }}</span>
       </button>
     </template>
     <template v-else>
@@ -66,6 +76,7 @@
         type="button"
         title="Mutate"
         aria-label="Mutate"
+        :disabled="busy"
         @click="$emit('mutate')"
       >
         <Sparkles :size="24" aria-hidden="true" />
@@ -75,33 +86,45 @@
         type="button"
         title="Regrow current flower"
         aria-label="Regrow current flower"
+        :disabled="busy"
         @click="$emit('regrow')"
       >
         <RefreshCw :size="24" aria-hidden="true" />
       </button>
       <button
+        v-if="!growthEmpty"
         class="action-button action-bottom-right action-grow-ten"
         type="button"
         title="Grow 10 steps"
         aria-label="Grow 10 steps"
+        :disabled="busy"
         @click="$emit('grow', 10)"
       >
         <ChevronsUp :size="24" aria-hidden="true" />
+      </button>
+      <button v-else class="action-button action-bottom-right action-refill" type="button" :title="`Refill growth for ${refillCost} coins`" :disabled="busy" @click="$emit('refill')">
+        <Coins :size="22" /><span>{{ refillCost }}</span>
       </button>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { Check, ChevronsUp, Eye, RefreshCw, Sparkles, X } from 'lucide-vue-next';
+import { Check, ChevronsUp, Coins, Eye, RefreshCw, Sparkles, X } from 'lucide-vue-next';
 
 withDefaults(defineProps<{
   hasDraft?: boolean
+  busy?: boolean
+  growthEmpty?: boolean
+  refillCost?: number
 }>(), {
   hasDraft: false,
+  busy: false,
+  growthEmpty: false,
+  refillCost: 0,
 });
 
-defineEmits(['mutate', 'grow', 'regrow', 'keep', 'discard', 'compare-start', 'compare-end']);
+defineEmits(['mutate', 'grow', 'refill', 'regrow', 'keep', 'discard', 'compare-start', 'compare-end']);
 </script>
 
 <style scoped>
@@ -169,6 +192,9 @@ defineEmits(['mutate', 'grow', 'regrow', 'keep', 'discard', 'compare-start', 'co
   @apply border-yellow-300/70 bg-yellow-400 text-dark-950 hover:bg-yellow-300;
   box-shadow: 0 0 26px rgba(250, 204, 21, 0.36);
 }
+
+.action-refill { @apply flex-col border-orange-500/30 bg-orange-500 text-dark-950 shadow-glow-purple; }
+.action-refill span { @apply font-mono text-[8px] leading-none; }
 
 .action-regrow {
   @apply border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500 hover:text-dark-950;

@@ -1,111 +1,157 @@
-import { defineStore } from "pinia";
-import { ref } from "vue";
-import { retrieveLaunchParams } from '@telegram-apps/sdk-vue';
+import { computed, ref } from 'vue';
+import { defineStore } from 'pinia';
+import { openInvoice, retrieveLaunchParams, shareURL } from '@telegram-apps/sdk-vue';
 
-export const useStore = defineStore("main", () => {
-  const level = ref(2);
-  const stars = ref(50);
-  const ton = ref(3.42);
-  const flowers = ref(5);
-  const dnaPoints = ref(1247);
-  const referrals = ref(12);
-  const referralCode = ref('PHYTO_DNA_X7K9');
+const requestId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
 
-  const topBreeders = ref([
-    { id: '1', name: 'PhytoMaster', level: 15, dnaPoints: 15420 },
-    { id: '2', name: 'GeneHacker', level: 12, dnaPoints: 12890 },
-    { id: '3', name: 'PlantWhisperer', level: 11, dnaPoints: 11250 },
-    { id: '4', name: 'You', level: 8, dnaPoints: 8940, isCurrentUser: true },
-  ]);
+export const useStore = defineStore('main', () => {
+  const snapshot = ref(/** @type {any} */ (null));
+  const authStatus = ref('loading');
+  const error = ref('');
+  const initDataRaw = ref('');
+  const leaderboard = ref(/** @type {any} */ ({ league: null, top: [], items: [], page: 1, hasMore: false }));
+  const notifications = ref(/** @type {any[]} */ ([]));
 
-  const dailyTasks = ref([
-    {
-      id: '1',
-      name: 'Daily Breeding',
-      reward: 50,
-      completed: true
-    },
-    {
-      id: '2',
-      name: 'Mutate 3 times',
-      reward: 100,
-      completed: false,
-      progress: { current: 1, total: 3 }
-    },
-    {
-      id: '3',
-      name: 'Trade in Market',
-      reward: 75,
-      completed: false,
-      claimable: true
+  const profile = computed(() => snapshot.value ? { id: snapshot.value.id, name: snapshot.value.name, username: snapshot.value.username } : null);
+  const premium = computed(() => snapshot.value?.premium || { active: false, source: null });
+  const coins = computed(() => snapshot.value?.coins ?? 0);
+  const points = computed(() => snapshot.value?.points ?? 0);
+  const growth = computed(() => snapshot.value?.growth || { limit: 0, used: 0, reserved: 0, remaining: 0, resetsAt: 0, refillCost: 0 });
+  const seeds = computed(() => snapshot.value?.seeds || { limit: 0, used: 0, remaining: 0, resetsAt: 0 });
+  const referral = computed(() => snapshot.value?.referral || { code: '', link: null, count: 0, qualifiedCount: 0, premiumTarget: 5, vip: false });
+  const task = computed(() => snapshot.value?.task || { complete: false, current: null, upcoming: [] });
+  const league = computed(() => snapshot.value?.league || { id: 'sprout', name: 'Sprout', min: 0, max: 499 });
+  const authenticated = computed(() => authStatus.value === 'ready' && Boolean(snapshot.value));
+
+  const launchData = () => {
+    try {
+      const params = retrieveLaunchParams();
+      return { initData: params.initDataRaw || '', startParam: params.startParam || '' };
+    } catch {
+      return { initData: '', startParam: '' };
     }
-  ]);
+  };
 
-  const dnaItems = ref([]);
-
-  const fetchJson = async (url, options) => {
-    const { headers = {}, ...rest } = options || {};
+  const apiFetch = async (url, options = {}) => {
+    if (!initDataRaw.value) throw new Error('Open FlowerCraft inside Telegram to authenticate.');
     const response = await fetch(url, {
-      ...rest,
-      headers: { Accept: 'application/json', ...headers },
+      ...options,
+      headers: {
+        Accept: 'application/json',
+        Authorization: initDataRaw.value,
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.headers || {}),
+      },
     });
-    const contentType = response.headers.get('content-type') || '';
-    if (!response.ok || !contentType.includes('application/json')) return null;
-    return response.json();
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(data?.message || data?.error || `Request failed (${response.status})`);
+    return data;
   };
 
   const syncData = async () => {
+    error.value = '';
+    authStatus.value = 'loading';
+    const launch = launchData();
+    initDataRaw.value = launch.initData;
+    const queryReferral = new URLSearchParams(window.location.search).get('ref') || '';
+    if (!initDataRaw.value) {
+      authStatus.value = 'required';
+      snapshot.value = null;
+      return null;
+    }
     try {
-      const { initDataRaw, startParam } = retrieveLaunchParams();
-      if (!initDataRaw) return;
-
-      const data = await fetchJson('/api/sync', {
+      snapshot.value = await apiFetch('/api/sync', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': initDataRaw
-        },
-        body: JSON.stringify({
-          stats: {
-            level: level.value,
-            dnaPoints: dnaPoints.value
-          },
-          referralCode: startParam
-        })
+        body: JSON.stringify({ referralCode: launch.startParam || queryReferral }),
       });
-
-      if (data) {
-        level.value = data.level;
-        dnaPoints.value = data.dnaPoints;
-        referralCode.value = data.referralCode;
-        referrals.value = data.referralCount || 0;
-      }
-    } catch (e) {
-      console.warn('Sync failed or not in Telegram environment', e);
+      authStatus.value = 'ready';
+      return snapshot.value;
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : 'Session synchronization failed.';
+      authStatus.value = 'error';
+      snapshot.value = null;
+      return null;
     }
   };
 
-  const fetchLeaderboard = async () => {
-    try {
-      const data = await fetchJson('/api/leaderboard');
-      if (Array.isArray(data)) topBreeders.value = data;
-    } catch (e) {
-      console.warn('Leaderboard unavailable; using local defaults.', e);
-    }
+  const gameAction = async (action, payload = {}, id = requestId(action)) => {
+    const data = await apiFetch('/api/game', {
+      method: 'POST',
+      body: JSON.stringify({ action, requestId: id, payload }),
+    });
+    if (data.user) snapshot.value = data.user;
+    return data.result;
+  };
+
+  const lineageAction = async (action, payload = {}) => apiFetch('/api/lineages', {
+    method: 'POST',
+    body: JSON.stringify({ action, payload }),
+  });
+
+  const marketAction = async (action, payload = {}) => apiFetch('/api/market', {
+    method: 'POST',
+    body: JSON.stringify({ action, payload }),
+  });
+
+  const fetchLeaderboard = async (page = 1) => {
+    if (!authenticated.value) return leaderboard.value;
+    leaderboard.value = await apiFetch(`/api/leaderboard?page=${page}`);
+    return leaderboard.value;
+  };
+
+  const fetchNotifications = async (page = 1) => {
+    if (!authenticated.value) return [];
+    const result = await apiFetch(`/api/notifications?page=${page}`);
+    notifications.value = page === 1 ? result.items : [...notifications.value, ...result.items];
+    return result;
+  };
+
+  const markNotificationsRead = async (ids) => {
+    if (!ids?.length) return;
+    await apiFetch('/api/notifications', { method: 'POST', body: JSON.stringify({ ids }) });
+    notifications.value = notifications.value.map((item) => ids.includes(item.id) ? { ...item, read: true } : item);
+    if (snapshot.value) snapshot.value.unreadNotifications = Math.max(0, snapshot.value.unreadNotifications - ids.length);
+  };
+
+  const purchaseProduct = async (productId) => {
+    const order = await apiFetch('/api/payments', { method: 'POST', body: JSON.stringify({ productId }) });
+    if (!openInvoice.isAvailable()) throw new Error('Telegram invoices are unavailable in this client.');
+    const status = await openInvoice(order.invoiceUrl, 'url');
+    if (status === 'paid') await syncData();
+    return status;
+  };
+
+  const shareReferral = () => {
+    if (!referral.value.link) throw new Error('Referral link is unavailable until the bot is configured.');
+    if (!shareURL.isAvailable()) throw new Error('Telegram sharing is unavailable in this client.');
+    shareURL(referral.value.link, 'Grow a chemical flower with me in FlowerCraft.');
   };
 
   return {
-    level,
-    stars,
-    ton,
-    flowers,
-    dnaPoints,
-    referrals,
-    referralCode,
-    topBreeders,
-    dailyTasks,
-    dnaItems,
+    snapshot,
+    authStatus,
+    error,
+    authenticated,
+    profile,
+    premium,
+    coins,
+    points,
+    growth,
+    seeds,
+    referral,
+    task,
+    league,
+    leaderboard,
+    notifications,
     syncData,
-    fetchLeaderboard
+    apiFetch,
+    gameAction,
+    lineageAction,
+    marketAction,
+    fetchLeaderboard,
+    fetchNotifications,
+    markNotificationsRead,
+    purchaseProduct,
+    shareReferral,
   };
 });

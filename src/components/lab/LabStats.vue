@@ -13,28 +13,28 @@
       </div>
       
       <div class="global-resources">
-        <span class="dna-points">{{ store.dnaPoints }}</span>
-        <span class="resource-label">DNA POINTS</span>
+        <span class="dna-points">{{ store.points }}</span>
+        <span class="resource-label">POINTS</span>
       </div>
     </div>
     
     <!-- User Stats Row -->
     <div class="user-stats-row">
       <div class="stat-card">
-        <span class="stat-label">LEVEL</span>
-        <span class="stat-value">{{ store.level }}</span>
+        <span class="stat-label">COINS</span>
+        <span class="stat-value">{{ store.coins }}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">S</span>
-        <span class="stat-value">{{ store.stars }}</span>
+        <span class="stat-label">ENERGY</span>
+        <span class="stat-value">{{ store.growth.remaining }}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">TON</span>
-        <span class="stat-value">{{ store.ton }}</span>
+        <span class="stat-label">SEEDS</span>
+        <span class="stat-value">{{ store.seeds.remaining }}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">FLOWERS</span>
-        <span class="stat-value">{{ store.flowers }}</span>
+        <span class="stat-label">PREMIUM</span>
+        <span class="stat-value">{{ store.premium.active ? 'YES' : 'NO' }}</span>
       </div>
     </div>
   </div>

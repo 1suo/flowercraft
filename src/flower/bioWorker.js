@@ -18,18 +18,30 @@ function deserializeContextItems(items = []) {
     .filter(Boolean);
 }
 
-async function growAndStreamUpdates(steps) {
+async function growAndStreamUpdates(steps, maxNewCells = null) {
   const normalizedSteps = Math.max(0, Math.round(Number(steps) || 0));
+  const normalizedMaxNewCells = Number.isFinite(Number(maxNewCells))
+    ? Math.max(0, Math.round(Number(maxNewCells)))
+    : null;
+  const startingCells = flower?.cells?.length || 0;
   if (!flower || normalizedSteps <= 0) {
     sendUpdate();
+    self.postMessage({ type: 'growComplete', data: { age: flower?.age || 0, cellCount: flower?.cells?.length || 0, actualCells: 0 } });
     return;
   }
 
   for (let i = 0; i < normalizedSteps; i++) {
-    await flower.grow();
+    const actualCells = flower.cells.length - startingCells;
+    const remainingCells = normalizedMaxNewCells === null ? null : normalizedMaxNewCells - actualCells;
+    if (remainingCells !== null && remainingCells <= 0) break;
+    await flower.grow({ maxNewCells: remainingCells });
     sendUpdate();
     await nextTask();
   }
+  self.postMessage({
+    type: 'growComplete',
+    data: { age: flower.age, cellCount: flower.cells.length, actualCells: Math.max(0, flower.cells.length - startingCells) },
+  });
 }
 
 self.onmessage = async (event) => {
@@ -58,7 +70,7 @@ self.onmessage = async (event) => {
     case "grow":
       if (!flower) return;
       const steps = data.steps || 1;
-      await growAndStreamUpdates(steps);
+      await growAndStreamUpdates(steps, data.maxNewCells);
       break;
       
     case "getCell":

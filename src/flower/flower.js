@@ -661,7 +661,16 @@ export class Flower {
     });
   }
 
-  async grow() {
+  async grow(options = {}) {
+    const originalMaxVertices = this.graph.MAX_VERTICES;
+    const requestedNewCells = Number(options?.maxNewCells);
+    if (Number.isFinite(requestedNewCells)) {
+      this.graph.MAX_VERTICES = Math.min(
+        originalMaxVertices,
+        this.cells.length + Math.max(0, Math.floor(requestedNewCells)),
+      );
+    }
+    try {
     this.age++;
     this.transferEvents = [];
     this.stepPollenParticles();
@@ -752,6 +761,9 @@ export class Flower {
       }
     }
     this.finalizeTransferEvents();
+    } finally {
+      this.graph.MAX_VERTICES = originalMaxVertices;
+    }
   }
 
   // Helper: Get neighbor IDs from hypergraph

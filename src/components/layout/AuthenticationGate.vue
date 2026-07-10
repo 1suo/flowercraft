@@ -1,0 +1,26 @@
+<template>
+  <main class="gate">
+    <div class="gate-card">
+      <div v-if="status === 'loading'" class="spinner" />
+      <Leaf v-else :size="34" class="text-primary-500" />
+      <h1>FLOWERCRAFT</h1>
+      <p v-if="status === 'required'">Open this Mini App from its Telegram bot to authenticate your garden and resources.</p>
+      <p v-else-if="status === 'error'">{{ message || 'The Telegram session could not be synchronized.' }}</p>
+      <p v-else>Loading your garden…</p>
+      <button v-if="status === 'error'" type="button" @click="$emit('retry')">RETRY</button>
+    </div>
+  </main>
+</template>
+<script setup lang="ts">
+import { Leaf } from 'lucide-vue-next';
+defineProps<{ status: string; message?: string }>();
+defineEmits(['retry']);
+</script>
+<style scoped>
+.gate { @apply flex h-full flex-1 items-center justify-center p-6 bg-void; }
+.gate-card { @apply flex max-w-sm flex-col items-center gap-4 rounded-3xl border border-white/10 bg-white/5 p-8 text-center shadow-glass; }
+.gate-card h1 { @apply font-mono text-lg text-white; }
+.gate-card p { @apply text-sm leading-relaxed text-dark-400; }
+.gate-card button { @apply rounded-xl bg-primary-500 px-5 py-3 font-mono text-xs text-dark-950; }
+.spinner { @apply h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent; }
+</style>

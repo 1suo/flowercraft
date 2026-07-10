@@ -1,48 +1,28 @@
 <template>
   <div class="social-hub">
-    <AppHeader
-      title="SOCIAL.HUB"
-      subtitle="Secondary progression surface"
-      status="Beta"
-      icon="S"
-      icon-variant="accent"
-    />
-    
+    <AppHeader icon="S" title="Social" :subtitle="`${store.league.name} league · ${store.points} points`" icon-variant="accent" />
     <div class="social-content">
-      <!-- Navigation Tabs -->
-      <CategoryTabs :tabs="socialTabs" v-model:activeTab="activeTab" />
-      
-      <!-- Content based on active tab -->
+      <CategoryTabs :tabs="tabs" v-model:activeTab="activeTab" />
       <Leaderboard v-if="activeTab === 'leaderboard'" />
-      <DailyTasks v-if="activeTab === 'tasks'" />
-      <ReferralProgram v-if="activeTab === 'referrals'" />
+      <DailyTasks v-else-if="activeTab === 'tasks'" />
+      <ReferralProgram v-else-if="activeTab === 'referrals'" />
+      <Notifications v-else />
     </div>
   </div>
 </template>
-
 <script setup lang="ts">
-import { ref } from 'vue'
-import AppHeader from '../layout/AppHeader.vue'
-import CategoryTabs from '../ui/CategoryTabs.vue'
-import Leaderboard from './Leaderboard.vue'
-import DailyTasks from './DailyTasks.vue'
-import ReferralProgram from './ReferralProgram.vue'
-
-const activeTab = ref('leaderboard')
-
-const socialTabs = [
-  { id: 'leaderboard', title: 'LEADERBOARD' },
-  { id: 'tasks', title: 'TASKS' },
-  { id: 'referrals', title: 'REFERRALS' }
-]
+import { ref } from 'vue';
+import { useStore } from '../../store/index.js';
+import AppHeader from '../layout/AppHeader.vue';
+import CategoryTabs from '../ui/CategoryTabs.vue';
+import Leaderboard from './Leaderboard.vue';
+import DailyTasks from './DailyTasks.vue';
+import ReferralProgram from './ReferralProgram.vue';
+import Notifications from './Notifications.vue';
+const store = useStore();
+const activeTab = ref('leaderboard');
+const tabs = [{ id:'leaderboard', title:'LEAGUE' }, { id:'tasks', title:'TASK' }, { id:'referrals', title:'INVITE' }, { id:'notifications', title:'INBOX' }];
 </script>
-
 <style scoped>
-.social-hub {
-  @apply min-h-screen bg-void;
-}
-
-.social-content {
-  @apply p-4 space-y-4;
-}
+.social-hub { @apply h-full flex flex-col bg-void; }.social-content { @apply flex-1 min-h-0 overflow-y-auto p-3 space-y-3; }
 </style>
