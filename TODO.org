@@ -39,6 +39,12 @@
      Docs updated: src/store/NEOLIT.md (COMPONENT), TODO.org
      Notes: The installed Telegram SDK exposes the signed query through retrieveRawInitData(), not the nonexistent initDataRaw launch property. Start parameters now use tgWebAppStartParam with parsed-init fallback. Code commit: de79b69.
 
+*** Agent Notes
+     [2026-07-11] Preserved structured Vercel/API failures in the authentication gate and diagnosed the staging deployment block.
+     Files changed: src/store/index.js, src/store/apiError.js, tests/mvp/apiError.spec.ts
+     Docs updated: src/store/NEOLIT.md (COMPONENT), TODO.org
+     Notes: Nested Vercel errors no longer render as [object Object]. Direct endpoint checks identified the active preview response as Vercel Deployment Protection 401; restoring Telegram access requires making the bot's staging domain public in Vercel. Code commit: bf327e7.
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 

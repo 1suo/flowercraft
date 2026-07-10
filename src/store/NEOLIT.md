@@ -8,6 +8,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 ### Main Store (`index.js`)
 - Owns authentication readiness plus the returned `UserSnapshot`: Telegram profile, premium, coins, points, growth energy/reset, seeds/reset, referral progress, tasks, unread notifications, acquired node ids, and league. The Vite development server uses a local development snapshot when Telegram launch data is absent so the browser mock workflow can render the app; deployed builds never use this fallback.
 - `syncData()` reads the signed credential with the installed SDK's `retrieveRawInitData()` API and the referral launch parameter from `tgWebAppStartParam`, then authenticates deployed builds and replaces the snapshot. Parsed `tgWebAppData` is never substituted for the raw HMAC-bearing query string. Shared request helpers attach authorization and refresh state after game, payment, task, notification, and market actions. In Vite development without `initData`, `syncData()` installs the local development snapshot instead of showing the Telegram authentication gate.
+- Failed requests normalize both FlowerCraft's `{ error, message }` payloads and Vercel's nested `{ error: { code, message } }` payloads before exposing a user-facing error; objects are never coerced to `[object Object]`.
 - Leaderboard state contains the current league/page and highlighted league top five; failures produce explicit unavailable/authentication states.
 
 ### UI Store (`uiStore.js`)
