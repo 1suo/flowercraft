@@ -18,6 +18,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const userId = String(telegram.id);
     const userRef = db.collection('users').doc(userId);
     const eventRef = db.collection('gameEvents').doc(`${userId}_${requestId}`);
+    console.info('game_action', {
+      action,
+      requestId,
+      reservationId: action === 'commitGrowth' ? String(payload.reservationId || '') : null,
+    });
 
     const result = await db.runTransaction(async (tx) => {
       const [eventDoc, userDoc] = await Promise.all([tx.get(eventRef), tx.get(userRef)]);
@@ -153,7 +158,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 });
               }
             }
-            tx.set(referrerDoc.ref, referrer, { merge: true });
+            tx.set(referrerDoc.ref, referrer);
           }
           user.coins += rewardCoins;
           actionResult = { generation: user.acceptedGenerations, rewardCoins };

@@ -11,6 +11,7 @@ export const useLineageStore = defineStore('lineage', () => {
   const mintingProgress = ref(/** @type {any} */ (null));
   const mainStore = useStore();
   const flowerStore = useFlowerStore();
+  let rootCreation = null;
 
   const selectedNode = computed(() => selectedNodeId.value ? nodes.value[selectedNodeId.value] || null : null);
   const selectedPath = computed(() => {
@@ -46,15 +47,23 @@ export const useLineageStore = defineStore('lineage', () => {
   };
 
   const createRoot = async (flower, contextSource, source = 'generated') => {
-    const context = await persistContext(contextSource, 'Lineage root context');
-    const result = await mainStore.lineageAction('saveNode', {
-      genotypeHex: flower.genotype.toHexString(),
-      parentNodeIds: [],
-      primaryParentNodeId: null,
-      contextOverrideId: context.contextId,
-      source,
-    });
-    return storeNode(result.node, flower, contextSource);
+    if (rootCreation) return rootCreation;
+    rootCreation = (async () => {
+      const context = await persistContext(contextSource, 'Lineage root context');
+      const result = await mainStore.lineageAction('saveNode', {
+        genotypeHex: flower.genotype.toHexString(),
+        parentNodeIds: [],
+        primaryParentNodeId: null,
+        contextOverrideId: context.contextId,
+        source,
+      });
+      return storeNode(result.node, flower, contextSource);
+    })();
+    try {
+      return await rootCreation;
+    } finally {
+      rootCreation = null;
+    }
   };
 
   const createChild = async (parent, flower, contextOverrideSource = /** @type {any} */ (null), source = 'mutation') => {
