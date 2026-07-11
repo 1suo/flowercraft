@@ -1355,3 +1355,9 @@
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
     Notes: Captured and zoomed the actual host-served Lab in headless Brave at age 10/21 cells. The physical specular lobe read as an environment reflection on large facets, while middling alpha produced a gray transparent sheet. Replaced MeshPhysicalMaterial with reflection-free MeshLambertMaterial, promoted chemistry alpha >=0.45 to opaque while retaining extreme transparency, removed the rim light, and reduced Lab/Garden diffuse light totals below one to prevent chemistry colors washing toward white. Re-rendered the same live specimen to verify the reflected band and transparent sheet were gone. No topology evolution was run.
     Status: WAITING
+
+    [2026-07-11] Adopted Three.js studio low-poly plastic setup
+    Files changed: src/flower/flowerSurfaceMaterial.js, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced iterative custom PBR tuning with the official Three.js geometry-showcase structure: neutral ambient light, a camera-mounted point light, and MeshPhongMaterial. Adapted it to flat-shaded low-poly chemistry with shininess 18, dark specular, front faces only, no environment/SSAO/Lab self-shadow map, and the existing selective chemistry alpha. Replaced normal/clip-space edge lifting with true-position edges plus face polygon offset and reduced edge display alpha. Garden keeps only a weak biased directional key for floor/plinth shadows. Captured the actual host Lab at age 10/21 cells after the change; black gradients, gray internal layers, and wireframe overlay were absent. No topology evolution was run.
+    Status: WAITING
