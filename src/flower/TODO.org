@@ -53,6 +53,12 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-11] Added Garden spot ownership, storage placement, and canonical Lab restoration
+    Files changed: api/_utils/economy.ts, api/lineages.ts, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/store/devSession.js, src/store/gardenStore.js, tests/mvp/devSession.spec.ts
+    Docs updated: api/NEOLIT.md, src/components/lab/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Removed the Lab view tab strip and routed Garden through the stats/chem row. Garden records are storage with optional slot assignments; one cube cell is free, additional permanent hanging cells cost the server-owned 100-coin price, and stored flowers can be placed/unplaced. Lab restoration now always reloads canonical genotype and complete chemistry, creates a fresh Flower id, and grows to baked age.
+    Status: WAITING
+
     [2026-07-11] Added quarter-turn Garden controls and render-only wind
     Files changed: scripts/core-invariants.mjs, src/components/GardenTab.vue
     Docs updated: scripts/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
@@ -1366,4 +1372,10 @@
     Files changed: src/flower/flowerSurfaceMaterial.js, scripts/core-invariants.mjs
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
     Notes: Changed flat Phong faces from front-only to double-sided single-pass rendering so locally folded/back-facing facets do not disappear while their independent edges remain. Single-pass mode avoids the prior two-layer transparent-shell artifact. Halved face polygon offset so true-position depth-tested edges remain stable but less visibly raised over faces. Captured the actual age-10/21-cell Lab specimen after the change and verified the studio-plastic appearance remained stable. No topology evolution was run.
+    Status: WAITING
+
+    [2026-07-11] Expanded independent chemical saturation and value ranges
+    Files changed: src/flower/cell.js, scripts/audit-projections.mjs, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Measured the actual age-10/21-cell Lab mesh before changing projection: saturation was 0.320-0.417 and value 0.451-0.551. Its live ecology exposed wide energyPool (0.259-0.795) and mobilePolarPool (0.354-0.892) ranges. Replaced the compressed face display remap with independent chemistry contracts: energy pool drives value; molecular chroma, saturation pressure and free sites raise saturation; mobile polar material washes saturation/value out. RGB channel ordering still determines hue. Reduced energy gain after the organic audit exposed value clipping; organic value now remains about 0.87. Core fixtures require >0.20 separation for both saturation and value. No topology evolution was run.
     Status: WAITING
