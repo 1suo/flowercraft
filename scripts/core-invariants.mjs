@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { FrontSide } from 'three';
 
 import { Hypergraph } from '../src/flower/hypergraph.js';
 import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
@@ -1319,9 +1320,13 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'renderer growth seeding should not force new nodes to one side of the Y axis',
   );
   const surfaceMaterial = createFlowerSurfaceMaterial();
-  assert.equal(surfaceMaterial.isMeshLambertMaterial, true, 'flower faces should use diffuse-lit matte polymer shading');
+  assert.equal(surfaceMaterial.isMeshPhongMaterial, true, 'flower faces should use the official-example-style Phong polymer response');
   assert.equal(surfaceMaterial.transparent, true, 'flower faces should blend per-vertex chemical opacity');
   assert.equal(surfaceMaterial.depthWrite, true, 'opaque tissue should occlude faces behind it');
+  assert.equal(surfaceMaterial.side, FrontSide, 'closed flower surfaces should not render a second internal face layer');
+  assert.equal(surfaceMaterial.polygonOffset, true, 'face depth should use a small stable offset for surface edges');
+  assert.equal(surfaceMaterial.flatShading, true, 'low-poly flower tissue should use stable per-face normals');
+  assert.ok(surfaceMaterial.shininess <= 20 && surfaceMaterial.specular.r < 0.02, 'flower polymer highlight should remain broad and dark');
   const shaderProbe = {
     vertexShader: '#include <common>\n#include <begin_vertex>',
     fragmentShader: '#include <common>\nvec4 diffuseColor = vec4( diffuse, opacity );',
@@ -1331,14 +1336,16 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.match(shaderProbe.vertexShader, /chemicalAlpha < 0\.45/, 'middling chemistry alpha should render opaque instead of turning sheets into film');
   assert.match(shaderProbe.fragmentShader, /opacity \* vFlowerAlpha/, 'physical face shader should apply vertex chemical alpha');
   surfaceMaterial.dispose();
-  assert.match(rendererSource, /new SSAOPass\(/, 'live renderer should add screen-space ambient occlusion');
-  assert.match(rendererSource, /shadowMap\.enabled = true/, 'live renderer should enable soft shadow maps');
+  assert.doesNotMatch(rendererSource, /new SSAOPass\(/, 'thin double-sided flower tissue should not receive SSAO black bands');
+  assert.match(rendererSource, /new THREE\.AmbientLight\(0xcccccc, 0\.55\)/, 'Lab should use the neutral official-example ambient setup');
+  assert.match(rendererSource, /camera\.add\(new THREE\.PointLight\(0xffffff, 0\.8, 0, 0\)\)/, 'Lab should use a camera-mounted studio point light');
   assert.doesNotMatch(
     rendererSource,
     /composer\.render\(\);\s*renderer\.setRenderTarget/,
     'post-processed scene should not be drawn a second time and artificially increase opacity',
   );
-  assert.match(flowerSurfaceMaterialSource, /new THREE\.MeshLambertMaterial/, 'shared Lab/Garden face material should avoid environment/specular reflection');
+  assert.doesNotMatch(flowerSurfaceMaterialSource, /clipPosition\.z -=/, 'edge shader should not force the wireframe over unrelated faces');
+  assert.match(flowerSurfaceMaterialSource, /vAlpha \* 0\.58/, 'surface edges should remain subordinate to face chemistry');
   assert.match(rendererSource, /createFlowerSurfaceMaterial\(\)/, 'renderer should use the shared flower surface material');
   assert.match(gardenSource, /targetCameraYaw[\s\S]*?Math\.PI \/ 2/, 'Garden swipe rotation should remain a quarter-turn snap');
   assert.match(gardenSource, /windBase[\s\S]*?requestAnimationFrame\(animateGarden\)/, 'Garden wind should deform from immutable baked base positions');

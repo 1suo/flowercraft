@@ -29,7 +29,6 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { SSAOPass } from "three/addons/postprocessing/SSAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
@@ -235,7 +234,7 @@ const flowerCreationContextSource = computed(() => (
 ));
 
 
-let scene, camera, controls, renderer, composer, renderPass, ssaoPass, bloomPass, outputPass, mesh, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
+let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPass, mesh, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
 let rootIndicatorFrame = null;
 let gpuRafId = null;
 let xpbdRafId = null;
@@ -734,7 +733,6 @@ function resizeBloomPipeline() {
   const height = rendererContainer.value.clientHeight;
   if (!width || !height) return;
   composer.setSize(width, height);
-  ssaoPass?.setSize(width, height);
   bloomPass?.setSize(width, height);
 }
 
@@ -742,16 +740,6 @@ function initBloomPipeline() {
   composer = new EffectComposer(renderer);
   composer.setPixelRatio?.(window.devicePixelRatio);
   renderPass = new RenderPass(scene, camera);
-  ssaoPass = new SSAOPass(
-    scene,
-    camera,
-    rendererContainer.value.clientWidth,
-    rendererContainer.value.clientHeight,
-    16,
-  );
-  ssaoPass.kernelRadius = 12;
-  ssaoPass.minDistance = 0.002;
-  ssaoPass.maxDistance = 0.08;
   bloomPass = new UnrealBloomPass(
     new THREE.Vector2(rendererContainer.value.clientWidth, rendererContainer.value.clientHeight),
     BLOOM_STRENGTH,
@@ -760,7 +748,6 @@ function initBloomPipeline() {
   );
   outputPass = new OutputPass();
   composer.addPass(renderPass);
-  composer.addPass(ssaoPass);
   composer.addPass(bloomPass);
   composer.addPass(outputPass);
   resizeBloomPipeline();
@@ -769,7 +756,6 @@ function initBloomPipeline() {
 function disposeBloomPipeline() {
   composer?.dispose?.();
   renderPass?.dispose?.();
-  ssaoPass?.dispose?.();
   bloomPass?.dispose?.();
   outputPass?.dispose?.();
 }
@@ -1741,8 +1727,7 @@ onMounted(async () => {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = false;
   rendererContainer.value.appendChild(renderer.domElement);
   renderer.setSize(
     rendererContainer.value.clientWidth,
@@ -1759,19 +1744,9 @@ onMounted(async () => {
   camera.position.set(0, 100, 100);
   camera.lookAt(0, 0, 0);
 
-  scene.add(new THREE.HemisphereLight(0xb8ffe9, 0x07100d, 0.65));
-  const keyLight = new THREE.DirectionalLight(0xffffff, 0.32);
-  keyLight.position.set(80, 130, 95);
-  keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
-  keyLight.shadow.camera.near = 1;
-  keyLight.shadow.camera.far = 600;
-  keyLight.shadow.camera.left = -180;
-  keyLight.shadow.camera.right = 180;
-  keyLight.shadow.camera.top = 180;
-  keyLight.shadow.camera.bottom = -180;
-  keyLight.shadow.bias = -0.0004;
-  scene.add(keyLight);
+  scene.add(new THREE.AmbientLight(0xcccccc, 0.55));
+  camera.add(new THREE.PointLight(0xffffff, 0.8, 0, 0));
+  scene.add(camera);
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
   controls.addEventListener('change', markRenderDirty);
@@ -2014,8 +1989,8 @@ function createMesh() {
   const faceMaterial = createFlowerSurfaceMaterial();
   mesh = new THREE.Mesh(geometry, faceMaterial);
   mesh.renderOrder = 1;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
   scene.add(mesh);
 
   const edgeMaterial = createFlowerEdgeMaterial();
@@ -2404,7 +2379,7 @@ function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphaByN
     const n2x = finiteOr(vertexNormals?.[i2 * 3], 0);
     const n2y = finiteOr(vertexNormals?.[i2 * 3 + 1], 0);
     const n2z = finiteOr(vertexNormals?.[i2 * 3 + 2], 0);
-    const edgeLift = 0.018;
+    const edgeLift = 0;
     const ax = finiteOr(nodes[i1].x) + n1x * edgeLift;
     const ay = finiteOr(nodes[i1].y) + n1y * edgeLift;
     const az = finiteOr(nodes[i1].z) + n1z * edgeLift;

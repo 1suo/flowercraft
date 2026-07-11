@@ -144,7 +144,7 @@ const rebuildScene = () => {
       mesh.position.set(x, 0.24, z);
       mesh.renderOrder = 1;
       mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.receiveShadow = false;
       mesh.userData.item = item;
       mesh.userData.windBase = positions.slice();
       mesh.userData.windMinY = 0;
@@ -165,13 +165,12 @@ const rebuildScene = () => {
           if (seenEdges.has(key)) continue;
           seenEdges.add(key);
           for (const vertex of [start, end]) {
-            const normals = geometry.attributes.normal.array;
             edgeVertices.push(vertex);
-            edgeLifts.push(normals[vertex * 3] * 0.018, normals[vertex * 3 + 1] * 0.018, normals[vertex * 3 + 2] * 0.018);
+            edgeLifts.push(0, 0, 0);
             edgePositions.push(
-              positions[vertex * 3] + normals[vertex * 3] * 0.018,
-              positions[vertex * 3 + 1] + normals[vertex * 3 + 1] * 0.018,
-              positions[vertex * 3 + 2] + normals[vertex * 3 + 2] * 0.018,
+              positions[vertex * 3],
+              positions[vertex * 3 + 1],
+              positions[vertex * 3 + 2],
             );
             edgeColors.push(baked.edgeColors[vertex * 3], baked.edgeColors[vertex * 3 + 1], baked.edgeColors[vertex * 3 + 2]);
             edgeAlphas.push(baked.edgeAlphas[vertex]);
@@ -371,8 +370,10 @@ onMounted(async () => {
   controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
   controls.touches.ONE = THREE.TOUCH.ROTATE;
   controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
-  scene.add(new THREE.HemisphereLight(0x9fffd7, 0x050806, 0.65));
-  const key = new THREE.DirectionalLight(0xffffff, 0.35);
+  scene.add(new THREE.AmbientLight(0xcccccc, 0.45));
+  camera.add(new THREE.PointLight(0xffffff, 0.55, 0, 0));
+  scene.add(camera);
+  const key = new THREE.DirectionalLight(0xffffff, 0.2);
   key.position.set(6, 12, 8);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
@@ -382,6 +383,8 @@ onMounted(async () => {
   key.shadow.camera.right = 24;
   key.shadow.camera.top = 24;
   key.shadow.camera.bottom = -24;
+  key.shadow.bias = 0.0006;
+  key.shadow.normalBias = 0.03;
   scene.add(key);
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(48, 96),

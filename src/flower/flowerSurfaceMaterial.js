@@ -26,14 +26,20 @@ function injectVertexAlpha(material) {
 }
 
 export function createFlowerSurfaceMaterial() {
-  return injectVertexAlpha(new THREE.MeshLambertMaterial({
+  return injectVertexAlpha(new THREE.MeshPhongMaterial({
     vertexColors: true,
     transparent: true,
     opacity: 1,
-    side: THREE.DoubleSide,
-    shadowSide: THREE.DoubleSide,
+    flatShading: true,
+    shininess: 18,
+    specular: new THREE.Color(0x202020),
+    side: THREE.FrontSide,
+    shadowSide: THREE.FrontSide,
     depthTest: true,
     depthWrite: true,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
     alphaTest: 0.015,
   }));
 }
@@ -55,7 +61,7 @@ export function createFlowerEdgeMaterial() {
       varying float vAlpha;
       void main() {
         if (vAlpha <= 0.02) discard;
-        gl_FragColor = vec4(vColor, vAlpha);
+        gl_FragColor = vec4(vColor, vAlpha * 0.58);
       }
     `,
     vertexColors: true,
