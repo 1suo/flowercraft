@@ -24,7 +24,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted, watch, computed, nextTick } from "vue";
 import * as THREE from "three";
-import { createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
+import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
@@ -1984,32 +1984,7 @@ function createMesh() {
   mesh.renderOrder = 1;
   scene.add(mesh);
 
-  const edgeMaterial = new THREE.ShaderMaterial({
-    vertexShader: `
-      attribute float alpha;
-      varying vec3 vColor;
-      varying float vAlpha;
-      void main() {
-        vColor = color;
-        vAlpha = alpha;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      varying vec3 vColor;
-      varying float vAlpha;
-      void main() {
-        // Unlit but with slight opacity boost for edges
-        if (vAlpha <= 0.02) discard;
-        gl_FragColor = vec4(vColor, vAlpha);
-      }
-    `,
-    vertexColors: true,
-    transparent: true,
-    side: THREE.DoubleSide,
-    depthTest: true,
-    depthWrite: false,
-  });
+  const edgeMaterial = createFlowerEdgeMaterial();
   graph = new THREE.LineSegments(new THREE.BufferGeometry(), edgeMaterial);
   graph.renderOrder = 2;
   scene.add(graph);
@@ -2679,11 +2654,13 @@ defineExpose({
   getStats: () => ({ ...flowerStats.value }),
   getBakedMesh: () => {
     if (!graphData.value?.nodes?.length || !(graphData.value.indices?.length > 0)) return null;
-    const { meshColors, alphas } = collectNodeRenderData(graphData.value.nodes);
+    const { meshColors, edgeColors, alphas, edgeAlphas } = collectNodeRenderData(graphData.value.nodes);
     return encodeBakedMesh({
       positions: graphData.value.nodes.flatMap((node) => [finiteOr(node.x), finiteOr(node.y), finiteOr(node.z)]),
       colors: meshColors,
       alphas,
+      edgeColors,
+      edgeAlphas,
       indices: graphData.value.indices,
     });
   },

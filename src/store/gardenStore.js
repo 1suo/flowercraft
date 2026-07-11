@@ -55,15 +55,17 @@ export const useGardenStore = defineStore('garden', () => {
   };
 
   const openInLab = async (item) => {
+    const savedAge = Math.max(0, Number(item.age) || flowerStore.mutationAutoGrowAge);
     let node = lineageStore.nodes[item.nodeId];
     if (!node) {
       const loaded = await mainStore.lineageAction('loadNode', { nodeId: item.nodeId });
       flowerStore.setEnvironmentContextSource(loaded.context.source, 'garden');
       const genotype = flowerStore.genotypeFromHexString(loaded.node.genotypeHex);
       const flower = flowerStore.createFlower(genotype);
-      flower.previewAutoGrowAge = Math.max(0, Number(item.age) || flowerStore.mutationAutoGrowAge);
+      flower.previewAutoGrowAge = savedAge;
       node = lineageStore.addAcquiredNode(loaded.node, flower, loaded.context.source);
     } else {
+      node.flower.previewAutoGrowAge = savedAge;
       lineageStore.select(item.nodeId);
     }
     return node;

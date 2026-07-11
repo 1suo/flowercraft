@@ -42,7 +42,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three';
 import { ArchiveRestore, FlaskConical, Trash2 } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
-import { createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
+import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { useGardenStore } from '../store/gardenStore.js';
 import { useUiStore } from '../store/uiStore';
 
@@ -122,14 +122,48 @@ const rebuildScene = () => {
       geometry.setAttribute('color', new THREE.BufferAttribute(baked.colors, 3));
       geometry.setAttribute('alpha', new THREE.BufferAttribute(baked.alphas, 1));
       geometry.setIndex(new THREE.BufferAttribute(baked.indices, 1));
+      geometry.computeVertexNormals();
       const mesh = new THREE.Mesh(geometry, createFlowerSurfaceMaterial());
       const column = itemIndex % columns;
       const row = Math.floor(itemIndex / columns);
       const x = (column - (columns - 1) / 2) * 4.5 + (row % 2 ? 0.65 : 0);
       const z = (row - (rows - 1) / 2) * 4.5;
       mesh.position.set(x, 0.24, z);
+      mesh.renderOrder = 1;
       mesh.userData.item = item;
       flowerGroup?.add(mesh);
+
+      const edgePositions: number[] = [];
+      const edgeColors: number[] = [];
+      const edgeAlphas: number[] = [];
+      const seenEdges = new Set<string>();
+      for (let index = 0; index < baked.indices.length; index += 3) {
+        const triangle = [baked.indices[index], baked.indices[index + 1], baked.indices[index + 2]];
+        for (const [start, end] of [[triangle[0], triangle[1]], [triangle[1], triangle[2]], [triangle[2], triangle[0]]]) {
+          const key = start < end ? `${start}:${end}` : `${end}:${start}`;
+          if (seenEdges.has(key)) continue;
+          seenEdges.add(key);
+          for (const vertex of [start, end]) {
+            const normals = geometry.attributes.normal.array;
+            edgePositions.push(
+              positions[vertex * 3] + normals[vertex * 3] * 0.018,
+              positions[vertex * 3 + 1] + normals[vertex * 3 + 1] * 0.018,
+              positions[vertex * 3 + 2] + normals[vertex * 3 + 2] * 0.018,
+            );
+            edgeColors.push(baked.edgeColors[vertex * 3], baked.edgeColors[vertex * 3 + 1], baked.edgeColors[vertex * 3 + 2]);
+            edgeAlphas.push(baked.edgeAlphas[vertex]);
+          }
+        }
+      }
+      const edgeGeometry = new THREE.BufferGeometry();
+      edgeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(edgePositions, 3));
+      edgeGeometry.setAttribute('color', new THREE.Float32BufferAttribute(edgeColors, 3));
+      edgeGeometry.setAttribute('alpha', new THREE.Float32BufferAttribute(edgeAlphas, 1));
+      const edges = new THREE.LineSegments(edgeGeometry, createFlowerEdgeMaterial());
+      edges.position.copy(mesh.position);
+      edges.renderOrder = 2;
+      edges.userData.item = item;
+      flowerGroup?.add(edges);
 
       const plinth = new THREE.Mesh(
         new THREE.CylinderGeometry(1.72, 1.9, 0.18, 48),

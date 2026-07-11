@@ -35,3 +35,31 @@ export function createFlowerSurfaceMaterial() {
     depthWrite: true,
   });
 }
+
+export function createFlowerEdgeMaterial() {
+  return new THREE.ShaderMaterial({
+    vertexShader: `
+      attribute float alpha;
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main() {
+        vColor = color;
+        vAlpha = alpha;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main() {
+        if (vAlpha <= 0.02) discard;
+        gl_FragColor = vec4(vColor, vAlpha);
+      }
+    `,
+    vertexColors: true,
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthTest: true,
+    depthWrite: false,
+  });
+}

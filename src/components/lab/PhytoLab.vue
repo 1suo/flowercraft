@@ -15,7 +15,7 @@
         ref="plantEvolutionRef"
         :flower="parentFlower"
         :draft-flower="draftFlower"
-        :auto-grow-to-age="flowerStore.mutationAutoGrowAge"
+        :auto-grow-to-age="parentFlower?.previewAutoGrowAge ?? flowerStore.mutationAutoGrowAge"
         :mutation-mode="hasDraft"
         :mutation-params="draftFlower?.mutationParams || null"
         :genome-length="genomeLength"
@@ -108,7 +108,7 @@ const parentFlower = computed(() => activeNode.value?.flower || startupFlower.va
 const activeFlower = computed(() => draftFlower.value || parentFlower.value);
 const hasDraft = computed(() => Boolean(draftFlower.value));
 const genomeLength = computed(() => activeFlower.value?.genotype?.getLinearLength?.() || 0);
-const lineageNodes = computed(() => Object.values(lineageStore.nodes).sort((a: any, b: any) => (a.createdAt || 0) - (b.createdAt || 0)));
+const lineageNodes = computed(() => lineageStore.selectedPath.map((node: any) => ({ ...node, generationNum: node.generation })));
 const contextSubtitle = computed(() => {
   const node: any = activeNode.value;
   if (!node) return 'Loading persistent lineage…';

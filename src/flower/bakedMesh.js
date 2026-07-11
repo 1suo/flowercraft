@@ -40,7 +40,7 @@ function finiteArray(value, size, fallback = 0) {
   return Array.from({ length: size }, (_, index) => Number.isFinite(Number(value?.[index])) ? Number(value[index]) : fallback);
 }
 
-export function encodeBakedMesh({ positions, colors, alphas, indices }) {
+export function encodeBakedMesh({ positions, colors, alphas, edgeColors, edgeAlphas, indices }) {
   const positionValues = Array.from(positions || [], Number);
   const vertexCount = Math.floor(positionValues.length / 3);
   if (!vertexCount || vertexCount > MAX_VERTICES || positionValues.length !== vertexCount * 3) {
@@ -76,6 +76,7 @@ export function encodeBakedMesh({ positions, colors, alphas, indices }) {
   const colorValues = Array.from(colors || [], Number);
   const alphaValues = Array.from(alphas || [], Number);
   const quantizedColors = new Uint8Array(vertexCount * 4);
+  const quantizedEdgeColors = new Uint8Array(vertexCount * 4);
   for (let index = 0; index < vertexCount; index++) {
     for (let channel = 0; channel < 3; channel++) {
       const value = colorValues[index * 3 + channel];
@@ -83,6 +84,12 @@ export function encodeBakedMesh({ positions, colors, alphas, indices }) {
     }
     const alpha = alphaValues[index];
     quantizedColors[index * 4 + 3] = Math.round(Math.max(0, Math.min(1, Number.isFinite(alpha) ? alpha : 1)) * 255);
+    for (let channel = 0; channel < 3; channel++) {
+      const value = Number(edgeColors?.[index * 3 + channel]);
+      quantizedEdgeColors[index * 4 + channel] = Math.round(Math.max(0, Math.min(1, Number.isFinite(value) ? value : colorValues[index * 3 + channel] || 0.65)) * 255);
+    }
+    const edgeAlpha = Number(edgeAlphas?.[index]);
+    quantizedEdgeColors[index * 4 + 3] = Math.round(Math.max(0, Math.min(1, Number.isFinite(edgeAlpha) ? edgeAlpha : (Number.isFinite(alpha) ? alpha : 1))) * 255);
   }
 
   const quantizedIndices = new Uint16Array(indexValues);
@@ -94,6 +101,7 @@ export function encodeBakedMesh({ positions, colors, alphas, indices }) {
     span: span.map((value) => Number(value.toPrecision(7))),
     positions: bytesToBase64(quantizedPositions),
     colors: bytesToBase64(quantizedColors),
+    edgeColors: bytesToBase64(quantizedEdgeColors),
     indices: bytesToBase64(quantizedIndices),
   };
 }
@@ -107,25 +115,29 @@ export function validateBakedMesh(value) {
   const min = finiteArray(value.min, 3);
   const span = finiteArray(value.span, 3);
   if (span.some((item) => item <= 0)) throw new Error('Baked mesh bounds are invalid.');
-  const encodedSize = String(value.positions || '').length + String(value.colors || '').length + String(value.indices || '').length;
+  const encodedSize = String(value.positions || '').length + String(value.colors || '').length + String(value.edgeColors || '').length + String(value.indices || '').length;
   if (encodedSize > MAX_ENCODED_BYTES) throw new Error('Baked mesh payload is too large.');
   const positions = typedArrayFromBase64(value.positions, Uint16Array);
   const colors = typedArrayFromBase64(value.colors, Uint8Array);
+  const edgeColors = value.edgeColors ? typedArrayFromBase64(value.edgeColors, Uint8Array) : null;
   const indices = typedArrayFromBase64(value.indices, Uint16Array);
-  if (positions.length !== vertexCount * 3 || colors.length !== vertexCount * 4 || indices.length !== triangleCount * 3) {
+  if (positions.length !== vertexCount * 3 || colors.length !== vertexCount * 4 || (edgeColors && edgeColors.length !== vertexCount * 4) || indices.length !== triangleCount * 3) {
     throw new Error('Baked mesh payload lengths do not match its metadata.');
   }
   if (indices.some((index) => index >= vertexCount)) throw new Error('Baked mesh contains an out-of-range index.');
-  return { version: 1, vertexCount, triangleCount, min, span, positions: value.positions, colors: value.colors, indices: value.indices };
+  return { version: 1, vertexCount, triangleCount, min, span, positions: value.positions, colors: value.colors, edgeColors: value.edgeColors || null, indices: value.indices };
 }
 
 export function decodeBakedMesh(value) {
   const baked = validateBakedMesh(value);
   const sourcePositions = typedArrayFromBase64(baked.positions, Uint16Array);
   const sourceColors = typedArrayFromBase64(baked.colors, Uint8Array);
+  const sourceEdgeColors = baked.edgeColors ? typedArrayFromBase64(baked.edgeColors, Uint8Array) : sourceColors;
   const positions = new Float32Array(sourcePositions.length);
   const colors = new Float32Array(baked.vertexCount * 3);
   const alphas = new Float32Array(baked.vertexCount);
+  const edgeColors = new Float32Array(baked.vertexCount * 3);
+  const edgeAlphas = new Float32Array(baked.vertexCount);
   for (let index = 0; index < sourcePositions.length; index++) {
     const axis = index % 3;
     positions[index] = baked.min[axis] + sourcePositions[index] / 65535 * baked.span[axis];
@@ -135,6 +147,10 @@ export function decodeBakedMesh(value) {
     colors[index * 3 + 1] = sourceColors[index * 4 + 1] / 255;
     colors[index * 3 + 2] = sourceColors[index * 4 + 2] / 255;
     alphas[index] = sourceColors[index * 4 + 3] / 255;
+    edgeColors[index * 3] = sourceEdgeColors[index * 4] / 255;
+    edgeColors[index * 3 + 1] = sourceEdgeColors[index * 4 + 1] / 255;
+    edgeColors[index * 3 + 2] = sourceEdgeColors[index * 4 + 2] / 255;
+    edgeAlphas[index] = sourceEdgeColors[index * 4 + 3] / 255;
   }
-  return { ...baked, positions, colors, alphas, indices: typedArrayFromBase64(baked.indices, Uint16Array) };
+  return { ...baked, positions, colors, alphas, edgeColors, edgeAlphas, indices: typedArrayFromBase64(baked.indices, Uint16Array) };
 }
