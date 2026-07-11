@@ -63,6 +63,12 @@
      Docs updated: api/NEOLIT.md (CONTAINER), src/store/NEOLIT.md (COMPONENT), src/components/NEOLIT.md (COMPONENT), TODO.org
      Notes: A JSON-string pooler payload had been treated as an object, causing missing reservation status, reverted coins/tasks, and anonymous leaderboard rows; a previously merged unknown field also inflated one user document to 126 MB. Document reads now decode pooled JSON, full users are canonical bounded replacements, concurrent lineage-root startup is deduplicated, the Lab keeps a visible loading flower/skeleton, and verified bounded HTTPS Telegram photos render in the header with initials fallback. Code commits: 419ecda, 38706ef, e5c8980, 8c95d52, 122c2a3, 0538205.
 
+*** Agent Notes
+     [2026-07-11] Reduced authoritative action latency and preserved the grown Lab flower across tab navigation.
+     Files changed: vercel.json, src/App.vue
+     Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md (CONTAINER), src/components/NEOLIT.md (COMPONENT), TODO.org
+     Notes: Vercel APIs now execute in Frankfurt beside the eu-central-1 Supabase transaction pooler instead of crossing from Washington for every transaction. The authenticated Lab remains mounted under `v-show`, retaining renderer/worker growth and local draft/lineage state for the browser session. Code commit: 7477069.
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 

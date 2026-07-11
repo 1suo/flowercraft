@@ -6,7 +6,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 ## Structure
 
 ### 1. Feature Modules
-- **Lab (`lab/`):** The primary gameplay view. Contains the flower simulation renderer, statistics, and evolution controls. (See `lab/NEOLIT.md`)
+- **Lab (`lab/`):** The primary gameplay view. Contains the flower simulation renderer, statistics, and evolution controls. The root app hides rather than unmounts it during tab navigation, preserving the grown renderer/worker state for the browser session. (See `lab/NEOLIT.md`)
   - **`LabPanel.vue`**: Separate compact top overlays for flower stats and chemistry controls, plus a chemistry/mutation settings popup. Plain regrow and draft preview/discard controls are owned by the renderer action overlay; lineage controls own mint/genotype/new-lineage sizing affordances.
 - **Evolution (`evolution/`):** Live evaluator monitor and local dev control surface. Polls static JSON written by the background topology evaluator, can start/resume/pause/stop the local evaluator through Vite middleware, and renders selected best candidates without changing the active lab lineage. (See `evolution/NEOLIT.md`)
 - **Chemistry (`chemistry/`):** Encyclopedia of discovered chemicals and periodic table views.

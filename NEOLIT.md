@@ -14,7 +14,7 @@ The project integrates with the TON blockchain to persist and trade unique flowe
 - **Physics/Layout:** CPU XPBD closed-surface relaxation, WebGPU graph relaxation, and d3-force-3d worker graph relaxation
 - **Icons/Feedback:** lucide-vue-next + in-app status line
 - **Blockchain:** @ton/ton, @telegram-apps/sdk-vue (TON Blockchain integration)
-- **Backend/Services:** Node.js 24 Vercel Functions, Supabase Postgres persistence, Telegram Mini App authentication, Local Simulation Engine
+- **Backend/Services:** Node.js 24 Vercel Functions in Frankfurt (`fra1`), colocated with Supabase Postgres in `eu-central-1`; Telegram Mini App authentication; Local Simulation Engine
 
 ## Containers & Components
 
@@ -58,6 +58,8 @@ Tracked Supabase Postgres schema and indexes. See `supabase/NEOLIT.md`.
 - The CPU hot path uses O(1) registry reuse for known molecules, direct formal-field reaction energy, revision-keyed ecology caches, staggered bounded reaction attempts, and a synchronous post-absorption transport snapshot. Neighbor flux is iteration-order independent, while renderer-only transfer telemetry is spatially rotated and bounded independently from the transported chemistry.
 
 ### 1. Flower Growth Loop
+The authenticated application keeps the Lab component mounted while other tabs are visible, preserving its renderer, worker, grown flower, draft, and local lineage cursor for the browser session.
+
 1. `Flower` instance instantiated within `bioWorker.js` with a `Genotype`.
 2. UI or mutation preview flow sends `grow(steps)` message to worker.
 3. Lab-created flowers and worker previews receive a store-owned environment context source. The default random source is generated once and reused across regeneration/mutation until the user selects a saved context or edits generated-context dimensions. Flower identity is derived from genotype plus the maintained source context, so deterministic pollen/seed side effects follow the active chemistry source rather than construction order.
