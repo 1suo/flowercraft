@@ -53,6 +53,12 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-11] Restored complete Garden appearance, saved growth age, and active lineage path
+    Files changed: src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/flower/bakedMesh.js, src/flower/flowerSurfaceMaterial.js, src/store/gardenStore.js, tests/mvp/bakedMesh.spec.ts
+    Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Baked records now include per-vertex structural edge RGB/opacity as well as face appearance, and Garden reconstructs unique triangle edges with the exact shared live edge material; legacy records fall back to face appearance. Opening a Garden record applies its saved age even when the flower is already cached, and PhytoLab passes that age into worker initialization. The generation strip now receives only the selected ancestry path and maps persisted generation values, eliminating flattened sibling branches and duplicate apparent actives.
+    Status: WAITING
+
     [2026-07-11] Moved Garden into Lab and unified flower surface rendering
     Files changed: scripts/core-invariants.mjs, src/App.vue, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/components/layout/BottomNavigation.vue, src/flower/flowerSurfaceMaterial.js
     Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/NEOLIT.md, src/flower/TODO.org

@@ -39,8 +39,9 @@ The background evaluator is monitored in the staging-only `evolution/` tab. The 
 
 ### 4. Evolution & Control
 - **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer. During draft comparison it keeps committed parent and draft renderers mounted in parallel so both meshes can pre-grow/pre-relax and flip instantly by opacity.
-  - Exposes the committed renderer's baked mesh to `PhytoLab`; entering Garden persists that relaxed snapshot before showing the gallery. Opening a Garden record restores its lineage node/context and returns to Specimen without discarding other retained branches.
+  - Exposes the committed renderer's baked mesh to `PhytoLab`; entering Garden persists that relaxed snapshot before showing the gallery. Opening a Garden record restores its lineage node/context, regrows it to the saved baked age, and returns to Specimen without discarding other retained branches.
 - **`PhylogeneticTree.vue`:** Displays the retained root/acquired-ancestor-to-selected path with larger horizontally scrollable generation controls. Selecting any node moves the cursor without deleting descendants. Mint walks every unminted node in the selected path and reports resumable progress. Generation buttons do not use unexplained context dots; context provenance is stated in the Lab subtitle.
+  - Receives only `lineageStore.selectedPath`, mapped from persisted `generation` to its display field, so sibling branches cannot be flattened into the strip and exactly one selected node is active.
 - **`ActionButtons.vue`:** Contextual icon-only bottom action overlay for the renderer.
   - The Grow button border is the four-hour growth-capacity meter. Mutation buttons show remaining daily seeds in a separate compact corner badge without displacing the centered icon; neither budget is duplicated in the app header.
   - Normal state has viewport-inset bottom-corner buttons for Mutate plus Regrow and golden Grow 10 grouped on the right; one-step grow is handled by renderer tap and random lineage reset lives in the lineage bar.
