@@ -9,6 +9,7 @@ The background evaluator is monitored in the staging-only `evolution/` tab. The 
 
 ### 1. Main View
 - **`PhytoLab.vue`:** The container component for the lab view. Orchestrates the layout between the 3D renderer and the overlay UI.
+  - Owns `Specimen` and `Garden` tabs beneath the shared Lab header. The Specimen renderer remains mounted while Garden is visible; entering Garden bakes the committed relaxed surface before mounting the curated gallery.
   - Mounts a bundled/default flower into the renderer immediately. Champion lookup, acquired-lineage loading, and root persistence happen while that flower is already visible; successful persistence replaces the provisional view without an empty canvas interval.
 
 ### 2. Simulation Control & Monitoring
@@ -38,7 +39,7 @@ The background evaluator is monitored in the staging-only `evolution/` tab. The 
 
 ### 4. Evolution & Control
 - **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer. During draft comparison it keeps committed parent and draft renderers mounted in parallel so both meshes can pre-grow/pre-relax and flip instantly by opacity.
-  - Exposes the committed renderer's baked mesh to `PhytoLab`; entering Garden persists that relaxed snapshot before showing the grid. Opening a Garden record restores its lineage node/context and selects it without discarding other retained branches.
+  - Exposes the committed renderer's baked mesh to `PhytoLab`; entering Garden persists that relaxed snapshot before showing the gallery. Opening a Garden record restores its lineage node/context and returns to Specimen without discarding other retained branches.
 - **`PhylogeneticTree.vue`:** Displays the retained root/acquired-ancestor-to-selected path with larger horizontally scrollable generation controls. Selecting any node moves the cursor without deleting descendants. Mint walks every unminted node in the selected path and reports resumable progress. Generation buttons do not use unexplained context dots; context provenance is stated in the Lab subtitle.
 - **`ActionButtons.vue`:** Contextual icon-only bottom action overlay for the renderer.
   - The Grow button border is the four-hour growth-capacity meter. Mutation buttons show remaining daily seeds in a separate compact corner badge without displacing the centered icon; neither budget is duplicated in the app header.

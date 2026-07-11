@@ -12,7 +12,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 - **Chemistry (`chemistry/`):** Encyclopedia of discovered chemicals and periodic table views.
 - **Guide (`../guide/`):** Mobile-first user-facing Field Guide for chemistry, ontogenesis, evolution, and application mechanics, rendered inside the app as the `GUIDE` bottom-navigation tab and separately through `guide.html`. (See `../guide/NEOLIT.md`)
 - **Market (`market/`):** Fixed-price TON DNA ownership plus app-coin lineage-access auctions in graph/grid views. See `market/NEOLIT.md`.
-- **Garden (`GardenTab.vue`):** User-scoped axonometric Three.js grid of static baked lineage-tip meshes. Selection opens a compact action card; local unminted tips can be deleted, while minted/acquired flowers can be archived or restored and every record can be reopened in Lab.
+- **Garden (`GardenTab.vue`):** Lab-internal axonometric Three.js gallery of static baked lineage-tip meshes on dedicated plinth/halo spots. It uses the shared live flower surface shader with decoded color and optical-density attributes. Selection opens a compact action card; local unminted tips can be deleted, while minted/acquired flowers can be archived/restored and every record can reopen in Specimen.
 - **Social (`social/`):** League leaderboard, sequential tasks, notifications, referrals, and premium progress. See `social/NEOLIT.md`.
 
 ### 2. Layout (`layout/`)
