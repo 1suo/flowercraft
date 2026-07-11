@@ -53,6 +53,12 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-11] Added persistent baked-mesh Garden and actionable status ticker
+    Files changed: api/lineages.ts, src/App.vue, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/components/layout/AppHeader.vue, src/components/layout/BottomNavigation.vue, src/flower/bakedMesh.js, src/store/devSession.js, src/store/gardenStore.js, src/store/lineageStore.js, src/store/uiStore.js, tests/mvp/bakedMesh.spec.ts, tests/mvp/devSession.spec.ts
+    Docs updated: NEOLIT.md, api/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Garden navigation snapshots the committed renderer's relaxed surface with a bounded quantized typed-array codec, persists user-scoped lineage-tip records, and renders them without physics in an orthographic axonometric grid. Local leaf records are deletable; minted/acquired records are archive-only and all retained records reopen their lineage in Lab. Context writes are rejected locally for minted/non-owned nodes, confirmed TON attachment accepts creator or current owner, and the header ticker scrolls full errors while rotating useful account activity when idle.
+    Status: WAITING
+
     [2026-07-10] Restored full chemistry-driven cell color range
     Files changed: src/flower/chemical.js, scripts/core-invariants.mjs
     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md, scripts/NEOLIT.md (COMPONENT levels), src/flower/TODO.org

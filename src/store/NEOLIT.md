@@ -27,6 +27,11 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 - Roots attach a canonical context. Children inherit `effectiveContextId` unless they carry `contextOverrideId`; acquired nodes may seed connected user branches.
 - Relinking a committed genotype saves a canonical context, updates that node in place through `setContext`, and refreshes affected inherited descendants returned by the API. Mutation remains the normal action that creates a generation.
 - Persists contexts/nodes through `/api/lineages`, queries bounded graph scopes, and orchestrates resumable root-to-selected TON minting one generation at a time.
+- Exposes persistence flushing for Garden baking and rejects context relinks locally for minted or non-owned nodes, preventing an invalid context write from surfacing later as a mint failure.
+
+### Garden Store (`gardenStore.js`)
+- Loads the authenticated user's retained baked flowers and owns active/archive state changes, guarded local-tip deletion, and reopening a retained flower in Lab.
+- Baking waits for lineage persistence, stores the selected relaxed mesh plus compact display metadata, and supersedes its primary parent's Garden record so each retained branch shows its latest flower.
 
 ### Market Store (`marketStore.js`)
 - Owns grid/graph filters and pagination, fixed-price TON actions, app-coin auctions, and market loading/error state.
@@ -52,6 +57,11 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 2. A normal mutation inherits its parent's effective context; an explicit chemistry change relinks the selected node in place and updates descendants that do not define their own override.
 3. A flower is always recreated using the selected node's resolved context source.
 4. Minting resumes from the first unminted selected-path node and records each confirmed TON DNA id before minting its child.
+
+### Garden
+1. Navigation from Lab to Garden snapshots the selected renderer's already-relaxed positions, colors, and triangle indices.
+2. `/api/lineages` validates and stores the compact baked mesh beside a user-scoped Garden projection; the biological lineage node remains the source for reopening in Lab.
+3. Local unminted leaf records may be deleted. Minted or acquired records are retained and may only move between active and archive.
 
 ### Commerce
 1. Fixed-price TON actions use the generated wrapper and environment-selected v2 address.

@@ -12,10 +12,11 @@ This directory contains the Vue 3 components that make up the user interface of 
 - **Chemistry (`chemistry/`):** Encyclopedia of discovered chemicals and periodic table views.
 - **Guide (`../guide/`):** Mobile-first user-facing Field Guide for chemistry, ontogenesis, evolution, and application mechanics, rendered inside the app as the `GUIDE` bottom-navigation tab and separately through `guide.html`. (See `../guide/NEOLIT.md`)
 - **Market (`market/`):** Fixed-price TON DNA ownership plus app-coin lineage-access auctions in graph/grid views. See `market/NEOLIT.md`.
+- **Garden (`GardenTab.vue`):** User-scoped axonometric Three.js grid of static baked lineage-tip meshes. Selection opens a compact action card; local unminted tips can be deleted, while minted/acquired flowers can be archived or restored and every record can be reopened in Lab.
 - **Social (`social/`):** League leaderboard, sequential tasks, notifications, referrals, and premium progress. See `social/NEOLIT.md`.
 
 ### 2. Layout (`layout/`)
-- `AppHeader.vue`: Authenticated Telegram avatar/name with initials fallback, account-wide coins, leaderboard score, premium state, and TonConnect. Mobile keeps the avatar visible while collapsing its name and gives the wallet a bounded 104–128 px flex slot so it cannot be squeezed off-screen; action-specific growth and mutation budgets do not live in global chrome. Short-lived feedback uses a single-line dismissible ticker inside the header and never floats over page controls; persistent notifications remain in Social/Inbox.
+- `AppHeader.vue`: Authenticated Telegram avatar/name with initials fallback, account-wide coins, leaderboard score, premium state, and TonConnect. Mobile keeps the avatar visible while collapsing its name and gives the wallet a bounded 104–128 px flex slot so it cannot be squeezed off-screen; action-specific growth and mutation budgets do not live in global chrome. The single-line ticker horizontally scrolls long action/error messages and otherwise rotates current task, inbox, mint, growth, and seed summaries; persistent notifications remain in Social/Inbox.
 - `BottomNavigation.vue`: Production shows Lab, premium-gated Chemistry, Market, and Social. Staging may additionally enable Evolution and Guide through build-time feature flags.
 
 ### 3. Primitives (`ui/`)
@@ -27,6 +28,7 @@ Reusable, stateless UI components implementing the design system.
 
 ## Root Components
 - `FlowerRenderer.vue`: The Three.js wrapper component that renders the 3D flower simulation. It bridges the Vue reactivity system with the `src/flower` simulation engine.
+  - Exposes the current relaxed surface as a validated compact baked-mesh payload for Garden persistence; baking does not rerun simulation or physics.
   - Integrates `LabPanel` for simulation statistics and top-settings-triggered control popup.
   - Passes the rendered flower's serialized creation context into `LabPanel`, where top context shortcuts can restore or randomize the environment source and request that the lab recreate the current lineage/draft flower from the same genotype.
   - Exposes `grow(steps)` so the lab action overlay can grow the currently visible renderer without routing through the panel popup.

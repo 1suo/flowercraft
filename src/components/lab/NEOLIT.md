@@ -38,6 +38,7 @@ The background evaluator is monitored in the staging-only `evolution/` tab. The 
 
 ### 4. Evolution & Control
 - **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer. During draft comparison it keeps committed parent and draft renderers mounted in parallel so both meshes can pre-grow/pre-relax and flip instantly by opacity.
+  - Exposes the committed renderer's baked mesh to `PhytoLab`; entering Garden persists that relaxed snapshot before showing the grid. Opening a Garden record restores its lineage node/context and selects it without discarding other retained branches.
 - **`PhylogeneticTree.vue`:** Displays the retained root/acquired-ancestor-to-selected path with larger horizontally scrollable generation controls. Selecting any node moves the cursor without deleting descendants. Mint walks every unminted node in the selected path and reports resumable progress. Generation buttons do not use unexplained context dots; context provenance is stated in the Lab subtitle.
 - **`ActionButtons.vue`:** Contextual icon-only bottom action overlay for the renderer.
   - The Grow button border is the four-hour growth-capacity meter. Mutation buttons show remaining daily seeds in a separate compact corner badge without displacing the centered icon; neither budget is duplicated in the app header.
@@ -48,7 +49,7 @@ The background evaluator is monitored in the staging-only `evolution/` tab. The 
   - `PhytoLab.vue` keeps mutation previews separate from committed lineage until the user confirms Keep, supports hold-to-compare against the pre-relaxed committed parent, and lineage flower worker initialization auto-grows to the configured step count.
   - Accepting a draft reserves one daily seed, persists a child node, and awards server-side generation/task/referral milestones idempotently.
   - Random lineage creation makes an orphan root with the active context; branching from acquired DNA preserves the global ancestor connection.
-  - The effective chemical context and its attached/inherited source are visible in Lab. Changing context relinks the selected genotype instead of creating a child, and deterministic regrowth uses that stored source.
+  - The effective chemical context and its attached/inherited source are visible in Lab. Changing context relinks an unminted creator/current-owner genotype instead of creating a child, and deterministic regrowth uses that stored source. Minted or non-owned nodes require creating a child before chemistry can change.
 - **`GenotypeViewer.vue`:** Visualizes genetic code with human-readable opcode descriptions and a step-by-step VM tracer. Its register math mirrors the 16-slot runtime scale; compact live traces use the worker-projected four receptor responses and eight topology bytes for V2 `GC` semantics.
 - **`CellViewer.vue`:** Component for individual cell inspection, not currently opened by renderer cell taps. Uses accordions to organize data:
   - **Descriptor**: Breakdown of the hot 8-byte biological projection used by VM, renderer, growth, and physics.
