@@ -1319,3 +1319,9 @@
     Docs updated: NEOLIT.md, src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
     Notes: Added a descriptor/topology/VM-derived phase projection on cells instead of organ labels or threshold-only seed flags. Bloom is now a render projection of that phase. Flower-level pollen particles are bounded chemical packets: emission selects carrier-like molecules from chemical descriptors, subtracts source cell mass, drifts as serialized particles, and can deposit into receptive neighbors. Seeds are flower-level artifacts rather than hypergraph vertices; they condense chemical payload from the producing cell and derive a mutated genotype with rates/range driven by reproductive phase and condensed chemistry.
     Status: WAITING
+
+    [2026-07-11] Added RGB-first chemistry colors and translucent physical surfaces
+    Files changed: src/flower/chemical.js, src/flower/cell.js, src/flower/flowerSurfaceMaterial.js, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, scripts/audit-projections.mjs, scripts/core-invariants.mjs
+    Docs updated: NEOLIT.md, src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced hue-first molecular coloring with direct causal RGB trait groups and independent edge semantics, strengthened trait-driven saturation/value, and lowered optical-depth mapping so face and edge alpha remain visible. Lab and Garden now share a transparent clearcoated MeshPhysicalMaterial; Lab adds SSAO, hemisphere/key/rim lighting, soft shadows, ACES tone mapping, and a single composer render path. Projection audit covers transparency and ignores meaningless one-cell range checks. No topology evolution was run.
+    Status: WAITING
