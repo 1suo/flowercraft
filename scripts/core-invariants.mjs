@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { FrontSide } from 'three';
+import { DoubleSide } from 'three';
 
 import { Hypergraph } from '../src/flower/hypergraph.js';
 import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
@@ -1323,7 +1323,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.equal(surfaceMaterial.isMeshPhongMaterial, true, 'flower faces should use the official-example-style Phong polymer response');
   assert.equal(surfaceMaterial.transparent, true, 'flower faces should blend per-vertex chemical opacity');
   assert.equal(surfaceMaterial.depthWrite, true, 'opaque tissue should occlude faces behind it');
-  assert.equal(surfaceMaterial.side, FrontSide, 'closed flower surfaces should not render a second internal face layer');
+  assert.equal(surfaceMaterial.side, DoubleSide, 'locally folded low-poly faces should remain visible from either side');
+  assert.equal(surfaceMaterial.forceSinglePass, true, 'double-sided transparent faces should not render as two stacked shell layers');
   assert.equal(surfaceMaterial.polygonOffset, true, 'face depth should use a small stable offset for surface edges');
   assert.equal(surfaceMaterial.flatShading, true, 'low-poly flower tissue should use stable per-face normals');
   assert.ok(surfaceMaterial.shininess <= 20 && surfaceMaterial.specular.r < 0.02, 'flower polymer highlight should remain broad and dark');

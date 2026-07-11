@@ -33,13 +33,14 @@ export function createFlowerSurfaceMaterial() {
     flatShading: true,
     shininess: 18,
     specular: new THREE.Color(0x202020),
-    side: THREE.FrontSide,
-    shadowSide: THREE.FrontSide,
+    side: THREE.DoubleSide,
+    shadowSide: THREE.DoubleSide,
+    forceSinglePass: true,
     depthTest: true,
     depthWrite: true,
     polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
+    polygonOffsetFactor: 0.5,
+    polygonOffsetUnits: 0.5,
     alphaTest: 0.015,
   }));
 }
