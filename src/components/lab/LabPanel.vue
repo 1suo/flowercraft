@@ -21,7 +21,7 @@
           <FlaskConical :size="18" aria-hidden="true" />
         </button>
         <button class="top-panel-button top-panel-context-restore" type="button" title="Restore flower chemistry and regrow" aria-label="Restore flower chemistry and regrow" :disabled="!hasCreationContext" @click="restoreCreationContext">
-          <TestTubeDiagonal :size="18" aria-hidden="true" />
+          <RotateCcw :size="18" aria-hidden="true" />
         </button>
         <button class="top-panel-button top-panel-settings" :class="{ active: panelOpen }" type="button" :title="panelOpen ? 'Close chemical settings' : 'Open chemical settings'" :aria-label="panelOpen ? 'Close chemical settings' : 'Open chemical settings'" :aria-pressed="panelOpen" @click="$emit('toggle-panel')">
           <SlidersHorizontal :size="18" aria-hidden="true" />
@@ -318,9 +318,9 @@ import {
   FlaskConical,
   FolderOpen,
   Save,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
-  TestTubeDiagonal,
   X,
 } from 'lucide-vue-next';
 import { ChemicalTag } from '../ui';
@@ -457,11 +457,12 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 }
 
 .stat-card { @apply pointer-events-auto flex h-12 min-w-0 flex-col justify-center rounded-lg border border-white/10 bg-black/55 px-2 py-1 shadow-glass backdrop-blur-glass; }
-.stat-number { @apply w-12 shrink-0; }
+.stat-number { @apply w-[4.5rem] shrink-0; }
 .stat-card > span,.stat-heading span { @apply truncate text-[7px] tracking-wide text-dark-500; }
 .stat-card > strong { @apply mt-0.5 truncate text-sm font-normal leading-none text-white; }
 .stat-card small { @apply mt-0.5 truncate text-[6px] leading-none text-amber-300; }
-.expression-card { @apply w-24 shrink gap-1.5; }
+.expression-card { @apply absolute left-0 right-0 top-[3.375rem] h-5 flex-row items-center gap-2 px-2 py-0; }
+.expression-card .stat-heading { @apply w-28 shrink-0; }
 .stat-heading { @apply flex items-baseline justify-between gap-2; }
 .stat-heading strong { @apply text-[10px] font-normal text-purple-300; }
 
@@ -505,8 +506,8 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 @media (max-width: 420px) {
   .stat-card { @apply h-10; }
-  .stat-number { @apply w-10; }
-  .expression-card { @apply w-[4.75rem]; }
+  .stat-number { @apply w-16; }
+  .expression-card { @apply top-[2.875rem] h-5; }
 
   .top-panel-button {
     @apply h-10 w-10;

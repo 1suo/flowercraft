@@ -114,6 +114,7 @@ export function createDevelopmentSession(now = Date.now()) {
         id: nodeId,
         creatorId: snapshot.id,
         ownerUserId: snapshot.id,
+        canManage: true,
         genotypeHex: payload.genotypeHex,
         parentNodeIds: payload.parentNodeIds || [],
         primaryParentNodeId: payload.primaryParentNodeId || null,
@@ -150,6 +151,18 @@ export function createDevelopmentSession(now = Date.now()) {
         for (const child of nodes.values()) if (child.primaryParentNodeId === current.id) frontier.push(child.id);
       }
       return { contextId: payload.contextId, nodes: affected };
+    }
+    if (action === 'prepareMint') {
+      const path = [];
+      let node = nodes.get(payload.nodeId);
+      while (node) {
+        path.unshift({ ...clone(node), canManage: true });
+        node = node.primaryParentNodeId ? nodes.get(node.primaryParentNodeId) : null;
+      }
+      return {
+        nodes: path,
+        contexts: Object.fromEntries([...contexts].map(([contextId, context]) => [contextId, clone(context)])),
+      };
     }
     if (action === 'listGarden') {
       return { items: [...garden.values()].filter((item) => item.status !== 'superseded').sort((a, b) => b.updatedAt - a.updatedAt).map(clone) };

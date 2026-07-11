@@ -1331,3 +1331,9 @@
     Docs updated: NEOLIT.md, src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
     Notes: Replaced hue-first molecular coloring with direct causal RGB trait groups and independent edge semantics, strengthened trait-driven saturation/value, and lowered optical-depth mapping so face and edge alpha remain visible. Lab and Garden now share a transparent clearcoated MeshPhysicalMaterial; Lab adds SSAO, hemisphere/key/rim lighting, soft shadows, ACES tone mapping, and a single composer render path. Projection audit covers transparency and ignores meaningless one-cell range checks. No topology evolution was run.
     Status: WAITING
+
+    [2026-07-11] Made physical transparency selective instead of universal
+    Files changed: src/flower/cell.js, scripts/audit-projections.mjs, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Recalibrated face alpha so dense, rigid, persistent, optically dense and motif-cohesive material is mostly opaque, while permeability, mobility, disorder, reactive tails and low material amount produce nonlinear local transparency. Structural edges use an independent, more legible opacity range. Core fixtures require translucent open chemistry, opaque dense chemistry and stronger cohesive edges; the organic audit fixture moved from about 0.32/0.27 face/edge alpha to about 0.87/0.66 without removing transparent chemistry states. No topology evolution was run.
+    Status: WAITING

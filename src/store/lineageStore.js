@@ -82,6 +82,7 @@ export const useLineageStore = defineStore('lineage', () => {
         effectiveContextId: null,
         creatorId: String(mainStore.profile?.id || ''),
         ownerUserId: String(mainStore.profile?.id || ''),
+        canManage: true,
         source,
         tonDnaId: null,
         createdAt: Date.now(),
@@ -124,6 +125,7 @@ export const useLineageStore = defineStore('lineage', () => {
       effectiveContextId: parent.effectiveContextId || null,
       creatorId: String(mainStore.profile?.id || ''),
       ownerUserId: String(mainStore.profile?.id || ''),
+      canManage: true,
       source,
       tonDnaId: null,
       createdAt: Date.now(),
@@ -152,8 +154,8 @@ export const useLineageStore = defineStore('lineage', () => {
     if (node.tonDnaId != null) {
       throw new Error('Minted lineage chemistry is immutable. Create a child before changing its context.');
     }
-    if (![node.creatorId, node.ownerUserId].map(String).includes(userId)) {
-      throw new Error('Only the genotype creator or current owner can change its context. Create a child to continue this lineage.');
+    if (!node.canManage && ![node.creatorId, node.ownerUserId].map(String).includes(userId)) {
+      throw new Error('This Lab copy is not marked as owned. Reopen it from Garden to refresh ownership.');
     }
     nodes.value[node.id] = { ...node, contextSource: clone(contextSource), syncState: 'pending' };
     flowerStore.setEnvironmentContextSource(contextSource, 'lineage-override');
@@ -190,10 +192,29 @@ export const useLineageStore = defineStore('lineage', () => {
 
   const mintSelected = async (tonConnectUI) => {
     await persistenceQueue;
-    const path = selectedPath.value;
-    if (!path.length) throw new Error('No lineage path is selected.');
     const walletAddress = tonConnectUI?.account?.address;
     if (!walletAddress) throw new Error('Connect a TON wallet before minting.');
+    if (!selectedNodeId.value) throw new Error('No lineage path is selected.');
+    const prepared = await mainStore.lineageAction('prepareMint', {
+      nodeId: selectedNodeId.value,
+      walletAddress,
+    });
+    for (const serverNode of prepared.nodes || []) {
+      const existing = nodes.value[serverNode.id];
+      const contextSource = prepared.contexts?.[serverNode.effectiveContextId]?.source || existing?.contextSource || [];
+      let flower = existing?.flower;
+      if (!flower) {
+        flowerStore.setEnvironmentContextSource(contextSource, serverNode.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
+        flower = flowerStore.createFlower(flowerStore.genotypeFromHexString(serverNode.genotypeHex));
+      }
+      nodes.value[serverNode.id] = { ...existing, ...serverNode, flower, contextSource: clone(contextSource), syncState: 'synced' };
+    }
+    const selected = nodes.value[selectedNodeId.value];
+    if (selected?.contextSource?.length) {
+      flowerStore.setEnvironmentContextSource(selected.contextSource, selected.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
+    }
+    const path = selectedPath.value;
+    if (!path.length) throw new Error('No lineage path is selected.');
     const unminted = path.filter((node) => node.tonDnaId === null || node.tonDnaId === undefined);
     for (let index = 0; index < unminted.length; index += 1) {
       const node = unminted[index];

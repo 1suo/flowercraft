@@ -1,14 +1,7 @@
 <template>
   <div v-if="showDiagnostics" class="status-line">
     <span class="status-dot" />
-    <span class="status-params">
-      <span>{{ backendLabel }}</span>
-      <span>tick {{ simulationStatus.tickCount }}</span>
-      <span>alpha {{ simulationStatus.alpha }}</span>
-      <span v-if="simulationStatus.nodes">n{{ simulationStatus.nodes }}/l{{ simulationStatus.links }}/f{{ simulationStatus.faces }}</span>
-      <span v-if="simulationStatus.appliedDelta !== undefined">d{{ simulationStatus.appliedDelta }}</span>
-      <span>{{ simulationStatus.stopped ? 'halted' : 'running' }}</span>
-    </span>
+    <span class="status-params">{{ statusText }}</span>
     <button class="status-action" type="button" title="Restart physics relaxation" @click="uiStore.requestSimulationRestart">Restart</button>
   </div>
 </template>
@@ -30,6 +23,16 @@ const backendLabel = computed(() => {
   if (backend.includes('GPU')) return 'GPU';
   return backend;
 });
+const statusText = computed(() => [
+  backendLabel.value,
+  `tick ${simulationStatus.value.tickCount}`,
+  `alpha ${simulationStatus.value.alpha}`,
+  simulationStatus.value.nodes
+    ? `n${simulationStatus.value.nodes}/l${simulationStatus.value.links}/f${simulationStatus.value.faces}`
+    : null,
+  simulationStatus.value.appliedDelta !== undefined ? `d${simulationStatus.value.appliedDelta}` : null,
+  simulationStatus.value.stopped ? 'halted' : 'running',
+].filter(Boolean).join(' | '));
 
 </script>
 
@@ -43,11 +46,7 @@ const backendLabel = computed(() => {
 }
 
 .status-params {
-  @apply min-w-0 flex flex-nowrap items-center gap-2 overflow-hidden uppercase text-dark-500;
-}
-
-.status-params span {
-  @apply shrink-0;
+  @apply min-w-0 shrink overflow-hidden text-ellipsis whitespace-nowrap uppercase text-dark-500;
 }
 
 .status-action {

@@ -67,6 +67,9 @@ async function inheritedDescendants(nodeId: string) {
       const children = await db.collection('lineageNodes').where('primaryParentNodeId', '==', parentId).get();
       for (const child of children.docs) {
         if (child.data().contextOverrideId) continue;
+        // A minted descendant has already committed its effective hash on TON.
+        // It becomes an immutable inheritance boundary for its own subtree.
+        if (child.data().tonDnaId !== null && child.data().tonDnaId !== undefined) continue;
         descendants.push(child);
         next.push(child.id);
         if (descendants.length > 400) throw new ApiError(409, 'lineage_too_large', 'Context relink exceeds the safe lineage update limit');
@@ -323,15 +326,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ]);
         if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
         const node = nodeDoc.data() || {};
-        if (node.creatorId !== userId && node.ownerUserId !== userId) {
+        const gardenDoc = await tx.get(db.collection('users').doc(userId).collection('garden').doc(nodeId));
+        const locallyOwned = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
+        if (node.creatorId !== userId && node.ownerUserId !== userId && !locallyOwned) {
           throw new ApiError(403, 'node_owner_required', 'Only the genotype creator or current owner can change its chemical context');
+        }
+        if (node.tonDnaId !== null && node.tonDnaId !== undefined) {
+          throw new ApiError(409, 'minted_context_immutable', 'Minted genotype chemistry is immutable; create a child to use another context');
         }
         if (!contextDoc.exists) throw new ApiError(404, 'context_not_found', 'Chemical context not found');
         const affected = [nodeDoc, ...freshDescendants];
-        if (affected.some((doc) => doc.data()?.tonDnaId !== null && doc.data()?.tonDnaId !== undefined)) {
-          throw new ApiError(409, 'minted_context_immutable', 'A minted genotype or inheriting descendant has an immutable TON context');
-        }
-        tx.update(nodeRef, { contextOverrideId: contextId, effectiveContextId: contextId, updatedAt: now });
+        tx.update(nodeRef, { contextOverrideId: contextId, effectiveContextId: contextId, ownerUserId: userId, updatedAt: now });
         freshDescendants.forEach((doc) => tx.update(doc.ref, { effectiveContextId: contextId, updatedAt: now }));
         return affected.map((doc, index) => ({
           id: doc.id,
@@ -344,6 +349,43 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ contextId, nodes: updated });
     }
 
+    if (action === 'prepareMint') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const path: any[] = [];
+      let cursor: string | null = nodeId;
+      const visited = new Set<string>();
+      while (cursor && path.length < 128) {
+        if (visited.has(cursor)) throw new ApiError(409, 'lineage_cycle', 'Lineage ancestry contains a cycle');
+        visited.add(cursor);
+        const nodeDoc = await db.collection('lineageNodes').doc(cursor).get();
+        if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage ancestor not found');
+        const node: any = { id: nodeDoc.id, ...nodeDoc.data() };
+        if (node.tonDnaId === null || node.tonDnaId === undefined) {
+          const gardenDoc = await db.collection('users').doc(userId).collection('garden').doc(cursor).get();
+          const locallyOwned = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
+          if (node.creatorId !== userId && node.ownerUserId !== userId && !locallyOwned) {
+            throw new ApiError(403, 'node_owner_required', 'An unminted lineage ancestor is not owned by this Telegram account');
+          }
+          if (locallyOwned && node.ownerUserId !== userId) {
+            await nodeDoc.ref.update({ ownerUserId: userId, updatedAt: now });
+            node.ownerUserId = userId;
+          }
+        }
+        path.unshift({ ...node, canManage: node.creatorId === userId || node.ownerUserId === userId });
+        cursor = node.primaryParentNodeId || null;
+      }
+      if (cursor) throw new ApiError(409, 'lineage_too_deep', 'Lineage ancestry exceeds the minting limit');
+      const contextIds = Array.from(new Set(path.map((node) => node.effectiveContextId).filter(Boolean)));
+      const contextDocs = contextIds.length
+        ? await db.getAll(...contextIds.map((id) => db.collection('chemicalContexts').doc(String(id))))
+        : [];
+      const contexts = Object.fromEntries(contextDocs.filter((doc) => doc.exists).map((doc) => [doc.id, { id: doc.id, ...doc.data() }]));
+      if (path.some((node) => !contexts[node.effectiveContextId])) {
+        throw new ApiError(409, 'context_not_found', 'A lineage chemical context is unavailable');
+      }
+      return res.status(200).json({ nodes: path, contexts });
+    }
+
     if (action === 'attachTon') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
       const tonDnaId = asInteger(payload.tonDnaId, 0, Number.MAX_SAFE_INTEGER);
@@ -352,7 +394,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const nodeRef = db.collection('lineageNodes').doc(nodeId);
       await db.runTransaction(async (tx) => {
         const [nodeDoc, userDoc] = await Promise.all([tx.get(nodeRef), tx.get(db.collection('users').doc(userId))]);
-        if (!nodeDoc.exists || (nodeDoc.data()?.creatorId !== userId && nodeDoc.data()?.ownerUserId !== userId)) {
+        const gardenDoc = await tx.get(db.collection('users').doc(userId).collection('garden').doc(nodeId));
+        const locallyOwned = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
+        if (!nodeDoc.exists || (nodeDoc.data()?.creatorId !== userId && nodeDoc.data()?.ownerUserId !== userId && !locallyOwned)) {
           throw new ApiError(403, 'node_owner_required', 'Only the genotype creator or current owner can attach minted DNA');
         }
         if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
@@ -404,7 +448,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const contextDoc = await db.collection('chemicalContexts').doc(String(node.effectiveContextId)).get();
       if (!contextDoc.exists) throw new ApiError(409, 'context_not_found', 'Lineage chemical context is unavailable');
-      return res.status(200).json({ node: { id: nodeDoc.id, ...node }, context: { id: contextDoc.id, ...contextDoc.data() } });
+      const gardenDoc = await db.collection('users').doc(userId).collection('garden').doc(nodeId).get();
+      const canManage = node.creatorId === userId
+        || node.ownerUserId === userId
+        || (gardenDoc.exists && gardenDoc.data()?.protection === 'local');
+      return res.status(200).json({ node: { id: nodeDoc.id, ...node, canManage }, context: { id: contextDoc.id, ...contextDoc.data() } });
     }
 
     throw new ApiError(400, 'invalid_action', 'Unknown lineage action');
