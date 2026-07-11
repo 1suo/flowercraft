@@ -30,11 +30,12 @@ export const useUiStore = defineStore("ui", () => {
     toasts.value = toasts.value.filter((toast) => toast.id !== id);
   };
 
-  const addToast = ({ type = "info", title = "", message = "", duration = 3200 } = {}) => {
+  const addToast = ({ type = "info", title = "", message = "", duration = null } = {}) => {
     const id = ++toastId;
     toasts.value.push({ id, type, title, message });
-    if (duration > 0) {
-      window.setTimeout(() => dismissToast(id), duration);
+    const visibleFor = duration === null ? (type === 'error' ? 9000 : 4200) : duration;
+    if (visibleFor > 0) {
+      window.setTimeout(() => dismissToast(id), visibleFor);
     }
     return id;
   };

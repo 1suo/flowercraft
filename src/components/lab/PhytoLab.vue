@@ -71,6 +71,7 @@ import { useTonConnectUI } from '@townsquarelabs/ui-vue';
 import { useStore } from '../../store/index.js';
 import { useFlowerStore } from '../../store/flowerStore.js';
 import { useLineageStore } from '../../store/lineageStore.js';
+import { useGardenStore } from '../../store/gardenStore.js';
 import { useUiStore } from '../../store/uiStore';
 import AppHeader from '../layout/AppHeader.vue';
 import PlantEvolution from './PlantEvolution.vue';
@@ -81,6 +82,7 @@ import GenotypeViewer from './GenotypeViewer.vue';
 const mainStore = useStore();
 const flowerStore = useFlowerStore();
 const lineageStore = useLineageStore();
+const gardenStore = useGardenStore();
 const uiStore = useUiStore();
 const [tonConnectUI] = useTonConnectUI();
 const draftFlower = ref<any>(null);
@@ -293,6 +295,15 @@ const handleMint = async () => {
     uiStore.addToast({ type: 'error', title: 'Mint interrupted', message: error instanceof Error ? error.message : 'Minting failed; confirmed generations are retained.' });
   } finally { minting.value = false; }
 };
+
+const bakeActiveToGarden = async () => {
+  if (hasDraft.value || !activeNode.value) return null;
+  const bakedMesh = plantEvolutionRef.value?.getBakedMesh?.();
+  if (!bakedMesh) return null;
+  return gardenStore.bakeSelected(bakedMesh, plantEvolutionRef.value?.getStats?.() || {});
+};
+
+defineExpose({ bakeActiveToGarden });
 </script>
 
 <style scoped>

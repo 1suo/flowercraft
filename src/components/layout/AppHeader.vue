@@ -36,22 +36,25 @@
       <TonConnectButton class="wallet" />
     </div>
     <button
-      v-if="latestToast"
+      v-if="notice"
       class="header-notice"
-      :class="`notice-${latestToast.type || 'info'}`"
+      :class="[`notice-${notice.type || 'info'}`, { running: noticeText.length > 54 }]"
       type="button"
       aria-live="polite"
-      @click="uiStore.dismissToast(latestToast.id)"
+      :title="noticeText"
+      @click="advanceNotice"
     >
       <span class="notice-dot" aria-hidden="true" />
-      <strong v-if="latestToast.title">{{ latestToast.title }}</strong>
-      <span>{{ latestToast.message }}</span>
+      <span class="notice-window"><span class="notice-track">
+        <strong v-if="notice.title">{{ notice.title }}</strong>
+        <span>{{ notice.message }}</span>
+      </span></span>
     </button>
   </header>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Trophy } from 'lucide-vue-next';
 import { TonConnectButton } from '@townsquarelabs/ui-vue';
 import { useStore } from '../../store/index.js';
@@ -65,6 +68,23 @@ const store = useStore();
 const uiStore = useUiStore();
 type HeaderToast = { id: number; type?: string; title?: string; message?: string };
 const latestToast = computed<HeaderToast | null>(() => (uiStore.toasts as HeaderToast[]).at(-1) || null);
+const noticeIndex = ref(0);
+const tickerItems = computed<HeaderToast[]>(() => {
+  const items: HeaderToast[] = [];
+  const task = store.task?.current;
+  if (task) items.push({ id: -1, type: task.claimable ? 'success' : 'info', title: task.claimable ? 'Task ready' : 'Current task', message: `${task.title} · ${task.progress || 0}/${task.target}` });
+  if (store.snapshot?.unreadNotifications) items.push({ id: -2, type: 'info', title: 'Inbox', message: `${store.snapshot.unreadNotifications} unread garden notifications` });
+  if (store.snapshot?.mintedLineages) items.push({ id: -3, type: 'success', title: 'TON archive', message: `${store.snapshot.mintedLineages} lineages minted and protected` });
+  items.push({ id: -4, type: store.growth.remaining ? 'info' : 'warning', title: 'Garden resources', message: `${store.growth.remaining} growth cells · ${store.seeds.remaining} mutation seeds` });
+  return items;
+});
+const notice = computed<HeaderToast | null>(() => latestToast.value || tickerItems.value[noticeIndex.value % Math.max(1, tickerItems.value.length)] || null);
+const noticeText = computed(() => [notice.value?.title, notice.value?.message].filter(Boolean).join(' · '));
+let noticeTimer = 0;
+const advanceNotice = () => {
+  if (latestToast.value) uiStore.dismissToast(latestToast.value.id);
+  else noticeIndex.value = (noticeIndex.value + 1) % Math.max(1, tickerItems.value.length);
+};
 const avatarFailed = ref(false);
 const initials = computed(() => String(store.profile?.name || store.profile?.username || 'TG')
   .split(/\s+/)
@@ -74,6 +94,8 @@ const initials = computed(() => String(store.profile?.name || store.profile?.use
   .join('')
   .toUpperCase());
 watch(() => store.profile?.photoUrl, () => { avatarFailed.value = false; });
+onMounted(() => { noticeTimer = window.setInterval(() => { if (!latestToast.value) advanceNotice(); }, 6500); });
+onBeforeUnmount(() => window.clearInterval(noticeTimer));
 const compact = (value: number) => Intl.NumberFormat(undefined, { notation: value >= 10_000 ? 'compact' : 'standard', maximumFractionDigits: 1 }).format(value || 0);
 </script>
 
@@ -97,11 +119,17 @@ const compact = (value: number) => Intl.NumberFormat(undefined, { notation: valu
 .wallet { @apply block min-w-0 shrink; flex-basis: 8rem; }
 .wallet :deep(button) { @apply h-9 w-full min-w-0 px-2 text-[9px]; }
 .header-notice { @apply absolute bottom-0.5 left-3 right-3 flex h-4 min-w-0 items-center gap-1.5 overflow-hidden rounded px-1.5 text-left font-mono text-[8px] text-dark-300 transition-colors hover:bg-white/5; }
+.notice-window { @apply min-w-0 flex-1 overflow-hidden; }
+.notice-track { @apply inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap; }
 .header-notice strong { @apply shrink-0 font-normal uppercase text-white; }
-.header-notice > span:last-child { @apply truncate; }
+.header-notice:not(.running) .notice-track { @apply max-w-full; }
+.header-notice:not(.running) .notice-track > span { @apply truncate; }
+.header-notice.running .notice-track { animation: notice-marquee 9s linear infinite; padding-left: 100%; }
 .notice-dot { @apply h-1.5 w-1.5 shrink-0 rounded-full bg-blue-300; }
 .notice-success .notice-dot { @apply bg-primary-500; }
 .notice-error .notice-dot { @apply bg-red-400; }
 .notice-warning .notice-dot { @apply bg-orange-400; }
 @media (max-width: 640px) { .identity { display: none; } .resources { @apply w-full justify-start gap-1; } .player { @apply border-0 bg-transparent p-0; } .player-name { display: none; } .resource { @apply px-1.5; } .resource small { display: none; } .wallet { @apply ml-auto; min-width: 6.5rem; max-width: 8rem; } }
+@keyframes notice-marquee { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .header-notice.running .notice-track { animation: none; padding-left: 0; } }
 </style>

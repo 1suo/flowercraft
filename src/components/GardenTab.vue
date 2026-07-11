@@ -1,17 +1,246 @@
 <template>
-  <div class="p-4">
-    <h1 class="text-2xl font-normal">Garden</h1>
-    <p>This is your garden. Your flowers will be displayed here.</p>
-  </div>
+  <section class="garden-page">
+    <AppHeader icon="G" title="Garden" :subtitle="subtitle" />
+    <div class="garden-toolbar">
+      <button :class="{ active: view === 'active' }" @click="view = 'active'">Growing tips</button>
+      <button :class="{ active: view === 'archived' }" @click="view = 'archived'">Archive</button>
+      <span>{{ visibleItems.length }} flowers</span>
+    </div>
+
+    <div ref="viewport" class="garden-viewport" @pointerup="selectAtPointer" @wheel.prevent="zoom">
+      <div v-if="garden.loading" class="garden-state">Loading baked flowers…</div>
+      <div v-else-if="garden.error" class="garden-state error">{{ garden.error }}</div>
+      <div v-else-if="!visibleItems.length" class="garden-state">
+        {{ view === 'active' ? 'Open a grown flower in Lab, then return here to bake it into the garden.' : 'No archived flowers.' }}
+      </div>
+    </div>
+
+    <article v-if="selected" class="garden-card">
+      <div>
+        <span>{{ selected.protection }}</span>
+        <strong>Generation {{ selected.generation }}</strong>
+        <small>{{ selected.cellCount }} cells · age {{ selected.age }} · {{ selected.bakedMesh.triangleCount }} faces</small>
+      </div>
+      <div class="garden-actions">
+        <button class="open" :disabled="busy" @click="openSelected"><FlaskConical :size="15" /> Lab</button>
+        <button
+          v-if="selected.protection === 'local'"
+          class="danger"
+          :disabled="busy"
+          @click="confirmAction('delete')"
+        ><Trash2 :size="15" /> {{ pendingAction === 'delete' ? 'Confirm' : 'Delete' }}</button>
+        <button v-else :disabled="busy" @click="confirmAction(selected.status === 'archived' ? 'restore' : 'archive')">
+          <ArchiveRestore :size="15" />
+          {{ pendingAction ? 'Confirm' : (selected.status === 'archived' ? 'Restore' : 'Archive') }}
+        </button>
+      </div>
+    </article>
+  </section>
 </template>
 
-<script>
-export default {
-  setup() {
-    return {};
-  },
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import * as THREE from 'three';
+import { ArchiveRestore, FlaskConical, Trash2 } from 'lucide-vue-next';
+import { decodeBakedMesh } from '../flower/bakedMesh.js';
+import { useGardenStore } from '../store/gardenStore.js';
+import { useUiStore } from '../store/uiStore';
+import AppHeader from './layout/AppHeader.vue';
+
+const emit = defineEmits<{ openLab: [nodeId: string] }>();
+const garden = useGardenStore();
+const ui = useUiStore();
+const viewport = ref<HTMLElement | null>(null);
+const view = ref<'active' | 'archived'>('active');
+const selected = ref<any>(null);
+const pendingAction = ref('');
+const busy = ref(false);
+const visibleItems = computed(() => garden.items.filter((item: any) => item.status === view.value));
+const subtitle = computed(() => view.value === 'active' ? 'Last grown flower in each retained branch' : 'Minted and acquired flowers kept out of the grid');
+
+let scene: THREE.Scene | null = null;
+let camera: THREE.OrthographicCamera | null = null;
+let renderer: THREE.WebGLRenderer | null = null;
+let flowerGroup: THREE.Group | null = null;
+let resizeObserver: ResizeObserver | null = null;
+let zoomLevel = 1;
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+
+const disposeGroup = () => {
+  if (!flowerGroup) return;
+  flowerGroup.traverse((object: any) => {
+    object.geometry?.dispose?.();
+    if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose?.());
+    else object.material?.dispose?.();
+  });
+  scene?.remove(flowerGroup);
+  flowerGroup = null;
 };
+
+const updateCamera = () => {
+  if (!camera || !viewport.value) return;
+  const width = Math.max(1, viewport.value.clientWidth);
+  const height = Math.max(1, viewport.value.clientHeight);
+  const count = Math.max(1, visibleItems.value.length);
+  const columns = Math.ceil(Math.sqrt(count));
+  const rows = Math.ceil(count / columns);
+  const extent = Math.max(6, columns * 2.8, rows * 2.8) / zoomLevel;
+  const aspect = width / height;
+  camera.left = -extent * aspect;
+  camera.right = extent * aspect;
+  camera.top = extent;
+  camera.bottom = -extent;
+  camera.updateProjectionMatrix();
+  renderer?.setSize(width, height, false);
+  if (renderer && scene) renderer.render(scene, camera);
+};
+
+const rebuildScene = () => {
+  if (!scene) return;
+  disposeGroup();
+  flowerGroup = new THREE.Group();
+  const items = visibleItems.value;
+  const columns = Math.max(1, Math.ceil(Math.sqrt(items.length)));
+  const rows = Math.max(1, Math.ceil(items.length / columns));
+  items.forEach((item: any, itemIndex) => {
+    try {
+      const baked = decodeBakedMesh(item.bakedMesh);
+      const geometry = new THREE.BufferGeometry();
+      const positions = baked.positions.slice();
+      const box = new THREE.Box3().setFromBufferAttribute(new THREE.BufferAttribute(positions, 3));
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const scale = 2.7 / Math.max(1e-4, size.x, size.y, size.z);
+      let minY = Infinity;
+      for (let index = 0; index < positions.length; index += 3) {
+        positions[index] = (positions[index] - center.x) * scale;
+        positions[index + 1] = (positions[index + 1] - center.y) * scale;
+        positions[index + 2] = (positions[index + 2] - center.z) * scale;
+        minY = Math.min(minY, positions[index + 1]);
+      }
+      for (let index = 1; index < positions.length; index += 3) positions[index] -= minY;
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(baked.colors, 3));
+      geometry.setIndex(new THREE.BufferAttribute(baked.indices, 1));
+      geometry.computeVertexNormals();
+      const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04, side: THREE.DoubleSide });
+      const mesh = new THREE.Mesh(geometry, material);
+      const column = itemIndex % columns;
+      const row = Math.floor(itemIndex / columns);
+      mesh.position.set((column - (columns - 1) / 2) * 4.2, 0, (row - (rows - 1) / 2) * 4.2);
+      mesh.userData.item = item;
+      flowerGroup?.add(mesh);
+    } catch {
+      // Invalid server payloads are omitted; codec validation prevents saving new ones.
+    }
+  });
+  scene.add(flowerGroup);
+  updateCamera();
+};
+
+const selectAtPointer = (event: PointerEvent) => {
+  if (!viewport.value || !camera || !flowerGroup) return;
+  const bounds = viewport.value.getBoundingClientRect();
+  pointer.set((event.clientX - bounds.left) / bounds.width * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1);
+  raycaster.setFromCamera(pointer, camera);
+  const hit: any = raycaster.intersectObjects(flowerGroup.children, false)[0]?.object;
+  selected.value = hit?.userData?.item || null;
+  pendingAction.value = '';
+  renderer?.render(scene, camera);
+};
+
+const zoom = (event: WheelEvent) => {
+  zoomLevel = Math.max(0.65, Math.min(2.2, zoomLevel * (event.deltaY > 0 ? 0.9 : 1.1)));
+  updateCamera();
+};
+
+const openSelected = async () => {
+  if (!selected.value || busy.value) return;
+  busy.value = true;
+  try {
+    await garden.openInLab(selected.value);
+    emit('openLab', selected.value.nodeId);
+  } catch (error) {
+    ui.addToast({ type: 'error', title: 'Lab unavailable', message: error instanceof Error ? error.message : 'Flower could not be opened.' });
+  } finally { busy.value = false; }
+};
+
+const confirmAction = async (action: string) => {
+  if (!selected.value || busy.value) return;
+  if (pendingAction.value !== action) { pendingAction.value = action; return; }
+  busy.value = true;
+  try {
+    if (action === 'delete') {
+      await garden.remove(selected.value);
+      ui.addToast({ type: 'warning', title: 'Flower deleted', message: 'The unminted lineage tip was removed.' });
+      selected.value = null;
+    } else {
+      const status = action === 'archive' ? 'archived' : 'active';
+      const updated = await garden.setStatus(selected.value, status);
+      selected.value = updated;
+      ui.addToast({ type: 'success', title: status === 'active' ? 'Flower restored' : 'Flower archived', message: 'Garden layout updated.' });
+    }
+    pendingAction.value = '';
+    rebuildScene();
+  } catch (error) {
+    ui.addToast({ type: 'error', title: 'Garden action failed', message: error instanceof Error ? error.message : 'Garden could not be updated.' });
+  } finally { busy.value = false; }
+};
+
+onMounted(async () => {
+  if (!viewport.value) return;
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color('#030706');
+  camera = new THREE.OrthographicCamera(-8, 8, 8, -8, 0.1, 100);
+  camera.position.set(12, 10, 12);
+  camera.lookAt(0, 1, 0);
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  viewport.value.appendChild(renderer.domElement);
+  scene.add(new THREE.HemisphereLight(0xb8ffe0, 0x101612, 1.4));
+  const key = new THREE.DirectionalLight(0xffffff, 1.8);
+  key.position.set(6, 12, 8);
+  scene.add(key);
+  const grid = new THREE.GridHelper(80, 20, 0x24483a, 0x10231c);
+  grid.position.y = -0.04;
+  scene.add(grid);
+  resizeObserver = new ResizeObserver(updateCamera);
+  resizeObserver.observe(viewport.value);
+  updateCamera();
+  try { await garden.load(); } catch {}
+  await nextTick();
+  rebuildScene();
+});
+
+watch([visibleItems, view], () => { selected.value = null; pendingAction.value = ''; rebuildScene(); }, { deep: true });
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+  disposeGroup();
+  renderer?.dispose();
+  renderer?.domElement.remove();
+});
 </script>
 
 <style scoped>
+.garden-page { @apply relative h-full min-h-0 flex flex-col bg-void; }
+.garden-toolbar { @apply z-10 flex h-10 shrink-0 items-center gap-1 border-b border-white/10 bg-black/70 px-3; }
+.garden-toolbar button { @apply rounded-lg px-3 py-1.5 font-mono text-[9px] uppercase text-dark-500; }
+.garden-toolbar button.active { @apply bg-primary-500/15 text-primary-300; }
+.garden-toolbar span { @apply ml-auto font-mono text-[8px] uppercase text-dark-600; }
+.garden-viewport { @apply relative min-h-0 flex-1 overflow-hidden; touch-action: none; }
+.garden-viewport :deep(canvas) { @apply absolute inset-0 h-full w-full; }
+.garden-state { @apply absolute inset-0 z-10 flex items-center justify-center p-8 text-center font-mono text-xs text-dark-500 pointer-events-none; }
+.garden-state.error { @apply text-red-300; }
+.garden-card { @apply absolute bottom-20 left-3 right-3 z-20 flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/80 p-3 backdrop-blur-xl; }
+.garden-card > div:first-child { @apply min-w-0; }
+.garden-card span { @apply font-mono text-[7px] uppercase tracking-wider text-primary-400; }
+.garden-card strong { @apply block truncate font-mono text-xs font-normal text-white; }
+.garden-card small { @apply mt-1 block font-mono text-[8px] text-dark-500; }
+.garden-actions { @apply flex shrink-0 gap-1; }
+.garden-actions button { @apply flex h-9 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 font-mono text-[8px] uppercase text-dark-300 disabled:opacity-40; }
+.garden-actions button.open { @apply border-primary-500/20 bg-primary-500/10 text-primary-300; }
+.garden-actions button.danger { @apply border-red-500/20 bg-red-500/10 text-red-300; }
+@media (max-width: 520px) { .garden-card { @apply items-end; } .garden-actions { @apply flex-col; } }
 </style>

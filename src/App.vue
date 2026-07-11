@@ -11,7 +11,8 @@
       />
       <template v-else>
         <main class="main-content">
-          <PhytoLab v-show="currentPage === 'lab'" />
+          <PhytoLab ref="phytoLabRef" v-show="currentPage === 'lab'" />
+          <GardenTab v-if="currentPage === 'garden'" @open-lab="currentPage = 'lab'" />
           <ChemistryTab v-if="currentPage === 'chemistry'" />
           <PremiumGate v-else-if="currentPage === 'premium'" @purchased="currentPage = 'chemistry'" />
           <EvolutionTab v-else-if="devFeatures && currentPage === 'evolution'" />
@@ -35,6 +36,7 @@
 import { ref } from 'vue';
 import { TonConnectUIProvider } from '@townsquarelabs/ui-vue';
 import PhytoLab from './components/lab/PhytoLab.vue';
+import GardenTab from './components/GardenTab.vue';
 import ChemistryTab from './components/ChemistryTab.vue';
 import EvolutionTab from './components/evolution/EvolutionTab.vue';
 import GuideTab from './guide/GuideTab.vue';
@@ -49,11 +51,15 @@ import { useStore } from './store/index.js';
 
 const store = useStore();
 const currentPage = ref('lab');
+const phytoLabRef = ref<any>(null);
 const devFeatures = import.meta.env.VITE_ENABLE_DEV_TABS === 'true';
 const manifestUrl = import.meta.env.VITE_TON_MANIFEST_URL || `${window.location.origin}/api/tonconnect-manifest`;
 const options = { manifestUrl };
 
-const handleNavigation = (page: string) => {
+const handleNavigation = async (page: string) => {
+  if (page === 'garden') {
+    await phytoLabRef.value?.bakeActiveToGarden?.().catch(() => null);
+  }
   currentPage.value = page === 'chemistry' && !store.premium.active ? 'premium' : page;
 };
 

@@ -130,6 +130,7 @@ function growActive(steps, maxNewCells = null) {
 defineExpose({
   growActive,
   getStats: () => getActiveRenderer()?.getStats?.() || null,
+  getBakedMesh: () => getActiveRenderer()?.getBakedMesh?.() || null,
 });
 </script>
 

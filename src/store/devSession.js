@@ -22,6 +22,7 @@ export function createDevelopmentSession(now = Date.now()) {
   };
   const contexts = new Map();
   const nodes = new Map();
+  const garden = new Map();
   const reservations = new Map();
   let sequence = 0;
 
@@ -106,11 +107,12 @@ export function createDevelopmentSession(now = Date.now()) {
     }
     if (action === 'saveNode') {
       const parent = payload.primaryParentNodeId ? nodes.get(payload.primaryParentNodeId) : null;
-      const nodeId = id('node');
+      const nodeId = payload.nodeId || id('node');
       const effectiveContextId = payload.contextOverrideId || parent?.effectiveContextId;
       if (!effectiveContextId || !contexts.has(effectiveContextId)) throw new Error('A development lineage requires a chemical context.');
       const node = {
         id: nodeId,
+        creatorId: snapshot.id,
         ownerUserId: snapshot.id,
         genotypeHex: payload.genotypeHex,
         parentNodeIds: payload.parentNodeIds || [],
@@ -118,6 +120,7 @@ export function createDevelopmentSession(now = Date.now()) {
         contextOverrideId: payload.contextOverrideId || null,
         effectiveContextId,
         generation: parent ? parent.generation + 1 : 0,
+        rootNodeId: parent?.rootNodeId || nodeId,
         source: payload.source || 'generated',
         childCount: 0,
         purchaseCount: 0,
@@ -147,6 +150,56 @@ export function createDevelopmentSession(now = Date.now()) {
         for (const child of nodes.values()) if (child.primaryParentNodeId === current.id) frontier.push(child.id);
       }
       return { contextId: payload.contextId, nodes: affected };
+    }
+    if (action === 'listGarden') {
+      return { items: [...garden.values()].filter((item) => item.status !== 'superseded').sort((a, b) => b.updatedAt - a.updatedAt).map(clone) };
+    }
+    if (action === 'saveGarden') {
+      const node = nodes.get(payload.nodeId);
+      if (!node) throw new Error('Development lineage node was not found.');
+      const now = Date.now();
+      const item = {
+        nodeId: node.id,
+        rootNodeId: node.rootNodeId || node.id,
+        primaryParentNodeId: node.primaryParentNodeId,
+        generation: node.generation,
+        tonDnaId: node.tonDnaId,
+        protection: node.creatorId && node.creatorId !== snapshot.id ? 'acquired' : (node.tonDnaId === null ? 'local' : 'minted'),
+        status: 'active',
+        age: Math.max(0, Number(payload.age) || 0),
+        cellCount: Math.max(0, Number(payload.cellCount) || payload.bakedMesh?.vertexCount || 0),
+        bakedMesh: clone(payload.bakedMesh),
+        createdAt: garden.get(node.id)?.createdAt || now,
+        updatedAt: now,
+      };
+      garden.set(node.id, item);
+      if (node.primaryParentNodeId && garden.has(node.primaryParentNodeId)) {
+        garden.set(node.primaryParentNodeId, { ...garden.get(node.primaryParentNodeId), status: 'superseded', updatedAt: now });
+      }
+      return { item: clone(item) };
+    }
+    if (action === 'setGardenStatus') {
+      const item = garden.get(payload.nodeId);
+      if (!item) throw new Error('Development garden flower was not found.');
+      if (item.protection === 'local') throw new Error('Only minted or acquired flowers are archived; local flowers can be deleted.');
+      Object.assign(item, { status: payload.status, updatedAt: Date.now() });
+      return { item: clone(item) };
+    }
+    if (action === 'deleteGarden') {
+      const item = garden.get(payload.nodeId);
+      const node = nodes.get(payload.nodeId);
+      if (!item || !node) throw new Error('Development garden flower was not found.');
+      if (item.protection !== 'local' || node.tonDnaId !== null) throw new Error('Minted or acquired flowers cannot be deleted.');
+      if (node.childCount > 0) throw new Error('Only the last flower in a lineage can be deleted.');
+      garden.delete(node.id);
+      nodes.delete(node.id);
+      if (node.primaryParentNodeId) {
+        const parent = nodes.get(node.primaryParentNodeId);
+        if (parent) parent.childCount = Math.max(0, parent.childCount - 1);
+        const parentGarden = garden.get(node.primaryParentNodeId);
+        if (parentGarden) Object.assign(parentGarden, { status: 'active', updatedAt: Date.now() });
+      }
+      return { nodeId: node.id, deleted: true };
     }
     const node = nodes.get(payload.nodeId);
     if (!node) throw new Error('Development lineage node was not found.');

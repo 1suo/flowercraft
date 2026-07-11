@@ -6,9 +6,14 @@ import { db, DocumentSnapshot } from './_utils/database.js';
 import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
 import { sha256Json, validateContextSource } from './_utils/lineage.js';
 import { DnaStore } from '../src/store/DnaStore_DnaStore.js';
+import { validateBakedMesh } from '../src/flower/bakedMesh.js';
 
 function serializeNode(doc: DocumentSnapshot) {
   return { id: doc.id, ...doc.data() };
+}
+
+function serializeGarden(doc: DocumentSnapshot) {
+  return { nodeId: doc.id, ...doc.data() };
 }
 
 async function graphScope(centerId: string) {
@@ -98,6 +103,102 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const action = asString(body.action, 'action', 32);
     const payload = body.payload && typeof body.payload === 'object' ? body.payload : {};
     const now = Date.now();
+
+    if (action === 'listGarden') {
+      const garden = await db.collection('users').doc(userId).collection('garden')
+        .orderBy('updatedAt', 'desc')
+        .limit(120)
+        .get();
+      return res.status(200).json({ items: garden.docs.map(serializeGarden).filter((item) => item.status !== 'superseded') });
+    }
+
+    if (action === 'saveGarden') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      let bakedMesh;
+      try {
+        bakedMesh = validateBakedMesh(payload.bakedMesh);
+      } catch (error) {
+        throw new ApiError(400, 'invalid_baked_mesh', error instanceof Error ? error.message : 'Baked mesh is invalid');
+      }
+      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      const entitlementRef = db.collection('users').doc(userId).collection('entitlements').doc(nodeId);
+      const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
+      const [nodeDoc, entitlementDoc] = await Promise.all([nodeRef.get(), entitlementRef.get()]);
+      if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
+      const node: any = nodeDoc.data() || {};
+      if (node.creatorId !== userId && node.ownerUserId !== userId && !entitlementDoc.exists) {
+        throw new ApiError(403, 'lineage_access_required', 'Lineage access is required');
+      }
+      const protection = node.creatorId !== userId
+        ? 'acquired'
+        : (node.tonDnaId !== null && node.tonDnaId !== undefined ? 'minted' : 'local');
+      const record = {
+        nodeId,
+        rootNodeId: String(node.rootNodeId || node.id || nodeId),
+        primaryParentNodeId: node.primaryParentNodeId || null,
+        generation: Math.max(0, Number(node.generation) || 0),
+        genotypeHash: String(node.genotypeHash || ''),
+        tonDnaId: node.tonDnaId ?? null,
+        protection,
+        status: 'active',
+        age: Math.max(0, Math.floor(Number(payload.age) || 0)),
+        cellCount: Math.max(0, Math.floor(Number(payload.cellCount) || bakedMesh.vertexCount)),
+        bakedMesh,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.runTransaction(async (tx) => {
+        const existing = await tx.get(gardenRef);
+        tx.set(gardenRef, { ...record, createdAt: existing.data()?.createdAt || now });
+        if (node.primaryParentNodeId) {
+          const parentGardenRef = db.collection('users').doc(userId).collection('garden').doc(String(node.primaryParentNodeId));
+          const parentGarden = await tx.get(parentGardenRef);
+          if (parentGarden.exists) tx.update(parentGardenRef, { status: 'superseded', updatedAt: now });
+        }
+      });
+      return res.status(200).json({ item: record });
+    }
+
+    if (action === 'setGardenStatus') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const status = asString(payload.status, 'garden_status', 16);
+      if (!['active', 'archived'].includes(status)) throw new ApiError(400, 'invalid_garden_status', 'Garden status is invalid');
+      const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
+      const gardenDoc = await gardenRef.get();
+      if (!gardenDoc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
+      if (gardenDoc.data()?.protection === 'local') {
+        throw new ApiError(409, 'archive_protected_only', 'Only minted or acquired flowers are archived; local flowers can be deleted');
+      }
+      await gardenRef.update({ status, updatedAt: now });
+      return res.status(200).json({ item: { nodeId, ...gardenDoc.data(), status, updatedAt: now } });
+    }
+
+    if (action === 'deleteGarden') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
+      await db.runTransaction(async (tx) => {
+        const [nodeDoc, gardenDoc] = await Promise.all([tx.get(nodeRef), tx.get(gardenRef)]);
+        if (!nodeDoc.exists || !gardenDoc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
+        const node: any = nodeDoc.data() || {};
+        if (gardenDoc.data()?.protection !== 'local' || node.creatorId !== userId || node.ownerUserId !== userId || node.tonDnaId !== null) {
+          throw new ApiError(409, 'garden_flower_protected', 'Minted or acquired flowers cannot be deleted');
+        }
+        if (Math.max(0, Number(node.childCount) || 0) > 0) {
+          throw new ApiError(409, 'lineage_tip_required', 'Only the last flower in a lineage can be deleted');
+        }
+        tx.delete(gardenRef);
+        tx.delete(nodeRef);
+        if (node.primaryParentNodeId) {
+          const parentRef = db.collection('lineageNodes').doc(String(node.primaryParentNodeId));
+          const parentGardenRef = db.collection('users').doc(userId).collection('garden').doc(String(node.primaryParentNodeId));
+          const [parentDoc, parentGarden] = await Promise.all([tx.get(parentRef), tx.get(parentGardenRef)]);
+          if (parentDoc.exists) tx.update(parentRef, { childCount: Math.max(0, (Number(parentDoc.data()?.childCount) || 0) - 1), updatedAt: now });
+          if (parentGarden.exists) tx.update(parentGardenRef, { status: 'active', updatedAt: now });
+        }
+      });
+      return res.status(200).json({ nodeId, deleted: true });
+    }
 
     if (action === 'saveContext') {
       const source = validateContextSource(payload.source);
@@ -251,8 +352,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const nodeRef = db.collection('lineageNodes').doc(nodeId);
       await db.runTransaction(async (tx) => {
         const [nodeDoc, userDoc] = await Promise.all([tx.get(nodeRef), tx.get(db.collection('users').doc(userId))]);
-        if (!nodeDoc.exists || nodeDoc.data()?.creatorId !== userId) throw new ApiError(403, 'node_owner_required', 'Only the node creator can attach minted DNA');
+        if (!nodeDoc.exists || (nodeDoc.data()?.creatorId !== userId && nodeDoc.data()?.ownerUserId !== userId)) {
+          throw new ApiError(403, 'node_owner_required', 'Only the genotype creator or current owner can attach minted DNA');
+        }
         if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
+        if (entry.dnaData !== nodeDoc.data()?.genotypeHex) throw new ApiError(409, 'ton_genotype_mismatch', 'TON DNA does not match the lineage genotype');
         const expectedContext = BigInt(`0x${String(nodeDoc.data()?.effectiveContextId)}`);
         if (entry.effectiveContextHash !== expectedContext) throw new ApiError(409, 'ton_context_mismatch', 'TON chemical context does not match the lineage node');
         tx.update(nodeRef, { tonDnaId, tonOwnerAddress: walletAddress, ownerUserId: userId, updatedAt: now });

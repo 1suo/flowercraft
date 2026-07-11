@@ -37,6 +37,7 @@ import { PhysicsXPBDGPU } from "../flower/physicsXPBD_gpu.js";
 import { PHYSICS_CONFIG } from "../flower/physicsConfig.js";
 import { mergeFlatStateIntoGraph, prepareTopologyHandoff } from "../flower/topologyHandoff.js";
 import { orientTriangleIndices } from "../flower/triangleOrientation.js";
+import { encodeBakedMesh } from "../flower/bakedMesh.js";
 import { config } from "../config.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
 import { useChemicalStore } from "../store/chemicalStore.js";
@@ -2707,6 +2708,16 @@ defineExpose({
   bioWorker,
   grow: handleGrow,
   getStats: () => ({ ...flowerStats.value }),
+  getBakedMesh: () => {
+    if (!graphData.value?.nodes?.length || !(graphData.value.indices?.length > 0)) return null;
+    const { meshColors, alphas } = collectNodeRenderData(graphData.value.nodes);
+    return encodeBakedMesh({
+      positions: graphData.value.nodes.flatMap((node) => [finiteOr(node.x), finiteOr(node.y), finiteOr(node.z)]),
+      colors: meshColors,
+      alphas,
+      indices: graphData.value.indices,
+    });
+  },
   isGrowing,
 });
 

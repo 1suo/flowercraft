@@ -38,4 +38,17 @@ describe('development Telegram session fallback', () => {
     expect(session.snapshot.growth.reserved).toBe(0);
     expect(session.snapshot.growth.remaining).toBe(19_988);
   });
+
+  it('keeps only lineage tips active in the development garden', () => {
+    const session = createDevelopmentSession(1_000);
+    const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const root = session.lineageAction('saveNode', { nodeId: 'root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
+    const child = session.lineageAction('saveNode', { nodeId: 'child', genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id });
+    const bakedMesh = { version: 1, vertexCount: 3, triangleCount: 1, min: [0, 0, 0], span: [1, 1, 1], positions: 'AA==', colors: 'AA==', indices: 'AA==' };
+    session.lineageAction('saveGarden', { nodeId: root.node.id, bakedMesh, age: 4 });
+    session.lineageAction('saveGarden', { nodeId: child.node.id, bakedMesh, age: 8 });
+    expect(session.lineageAction('listGarden').items.map((item) => item.nodeId)).toEqual(['child']);
+    session.lineageAction('deleteGarden', { nodeId: child.node.id });
+    expect(session.lineageAction('listGarden').items.map((item) => item.nodeId)).toEqual(['root']);
+  });
 });

@@ -148,6 +148,13 @@ export const useLineageStore = defineStore('lineage', () => {
 
   const relinkContext = async (node, contextSource) => {
     if (!node) throw new Error('Select a genotype before changing its context.');
+    const userId = String(mainStore.profile?.id || '');
+    if (node.tonDnaId != null) {
+      throw new Error('Minted lineage chemistry is immutable. Create a child before changing its context.');
+    }
+    if (![node.creatorId, node.ownerUserId].map(String).includes(userId)) {
+      throw new Error('Only the genotype creator or current owner can change its context. Create a child to continue this lineage.');
+    }
     nodes.value[node.id] = { ...node, contextSource: clone(contextSource), syncState: 'pending' };
     flowerStore.setEnvironmentContextSource(contextSource, 'lineage-override');
     queuePersistence(node.id, async () => {
@@ -172,6 +179,14 @@ export const useLineageStore = defineStore('lineage', () => {
   };
 
   const addAcquiredNode = (serverNode, flower, contextSource) => storeNode(serverNode, flower, contextSource);
+
+  const flushPersistence = () => persistenceQueue;
+
+  const removeLocalNode = (nodeId) => {
+    if (!nodes.value[nodeId]) return;
+    delete nodes.value[nodeId];
+    if (selectedNodeId.value === nodeId) selectedNodeId.value = null;
+  };
 
   const mintSelected = async (tonConnectUI) => {
     await persistenceQueue;
@@ -224,6 +239,8 @@ export const useLineageStore = defineStore('lineage', () => {
     createChild,
     relinkContext,
     addAcquiredNode,
+    flushPersistence,
+    removeLocalNode,
     select,
     mintSelected,
     reset,
