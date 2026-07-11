@@ -990,7 +990,7 @@ function buildFindings(report) {
     }
 
     const alpha = scenario.colors.alpha;
-    if (alpha && alpha.p10 > 0.85) {
+    if (scenario.cells >= 24 && alpha && alpha.p10 > 0.92) {
       findings.push({
         area: 'cell-color',
         scenario: scenario.name,
@@ -999,7 +999,7 @@ function buildFindings(report) {
       });
     }
 
-    if (alpha && alpha.p90 < 0.18) {
+    if (alpha && alpha.p90 < 0.65) {
       findings.push({
         area: 'cell-color',
         scenario: scenario.name,

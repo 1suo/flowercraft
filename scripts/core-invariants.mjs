@@ -510,6 +510,9 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const lowColor = low.getColor();
   const highColor = high.getColor();
   assert.ok(highColor.alpha > lowColor.alpha, 'cell opacity should increase with materiality');
+  assert.ok(lowColor.alpha < 0.7, `open low-material chemistry should remain visibly translucent (alpha ${lowColor.alpha})`);
+  assert.ok(highColor.alpha > 0.8, `dense persistent chemistry should render mostly opaque (alpha ${highColor.alpha})`);
+  assert.ok(highColor.edgeAlpha > lowColor.edgeAlpha, 'cohesive molecular networks should produce more opaque edges');
   assert.notDeepEqual(
     lowColor.metabolic.map((value) => value.toFixed(3)),
     highColor.metabolic.map((value) => value.toFixed(3)),

@@ -480,11 +480,28 @@ export class Cell {
     const faceSpread = faceMax - faceMin;
     const signalIntensity = clamp01(0.46 * view.field + 0.28 * view.renderPigment + 0.16 * view.sitePolarity + 0.10 * view.exposedPolar);
     const permeability = clamp01(0.54 * view.permeability + 0.30 * view.transportAffinity + 0.16 * view.mobilePolarPool);
-    const opticalDepth = (0.08 + moleculeProjection.opacity * 1.35)
-      * (0.30 + chemicalSaturation * 0.55)
-      * (0.72 + Math.log1p(opticalMass) * 0.09)
-      * (0.80 + signalIntensity * 0.25)
-      * (1.12 - permeability * 0.38);
+    const faceCohesion = clamp01(
+      0.26 * view.rigidity
+      + 0.24 * view.persistence
+      + 0.20 * view.opticalDensity
+      + 0.16 * view.sizeMass
+      + 0.14 * view.motifDominance
+    );
+    const faceOpenness = clamp01(
+      0.42 * permeability
+      + 0.22 * view.mobility
+      + 0.18 * view.motifEntropy
+      + 0.10 * view.reactiveTail
+      + 0.08 * view.strain
+    );
+    const materialAmount = clamp01(1 - Math.exp(-opticalMass / 48));
+    const transparency = clamp01(
+      0.55 * faceOpenness
+      + 0.25 * (1 - faceCohesion)
+      + 0.20 * (1 - materialAmount)
+      - 0.40 * moleculeProjection.opacity
+      - 0.08 * chemicalSaturation
+    );
     const displayValue = clamp01(
       0.34
       + (faceMax - 0.50) * 1.25
@@ -509,13 +526,13 @@ export class Cell {
     const edgeMean = (edgeBase[0] + edgeBase[1] + edgeBase[2]) / 3;
     const edgeChromaGain = 0.88 + edgeActivity * 0.30 + edgeCohesion * 0.16;
     const structural = edgeBase.map((channel) => clamp01(edgeMean + (channel - edgeMean) * edgeChromaGain));
-    const alpha = clamp01(1 - Math.exp(-opticalDepth));
+    const alpha = clamp01(0.98 - 1.20 * transparency * transparency);
     const edgeAlpha = clamp01(
-      0.12
-      + moleculeProjection.edgeOpacity * 0.48
-      + edgeCohesion * 0.18
+      0.58
+      + moleculeProjection.edgeOpacity * 0.30
+      + edgeCohesion * 0.26
       + edgeActivity * 0.10
-      - permeability * 0.16
+      - permeability * 0.22
     );
 
     return {
