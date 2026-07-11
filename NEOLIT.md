@@ -14,7 +14,7 @@ The project integrates with the TON blockchain to persist and trade unique flowe
 - **Physics/Layout:** CPU XPBD closed-surface relaxation, WebGPU graph relaxation, and d3-force-3d worker graph relaxation
 - **Icons/Feedback:** lucide-vue-next + in-app status line
 - **Blockchain:** @ton/ton, @telegram-apps/sdk-vue (TON Blockchain integration)
-- **Backend/Services:** Supabase Postgres persistence, Telegram Mini App authentication, Local Simulation Engine
+- **Backend/Services:** Node.js 24 Vercel Functions, Supabase Postgres persistence, Telegram Mini App authentication, Local Simulation Engine
 
 ## Containers & Components
 

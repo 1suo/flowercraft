@@ -51,6 +51,12 @@
      Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md (CONTAINER), supabase/NEOLIT.md (COMPONENT), src/store/NEOLIT.md, src/components/market/NEOLIT.md, TODO.org
      Notes: Preserved Telegram identity and every API/domain path through an indexed JSONB document table. Economy, referrals, tasks, lineages, auctions, payments, and notifications retain serializable server transactions. Vercel uses a server-only Supabase transaction-pooler URI with prepared statements disabled; staging and production require separate empty Supabase projects. Code commit: 33eb61d.
 
+*** Agent Notes
+     [2026-07-11] Corrected Vercel cold-start out-of-memory failures on every serverless API route.
+     Files changed: package.json, package-lock.json
+     Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md (CONTAINER), TODO.org
+     Notes: The legacy Vercel project setting deployed functions on deprecated Node 20 and repeatedly killed cold `/api/sync` instances before handler execution. The repository now overrides the runtime with Node 24; the rebuilt staging deployment passed five cold request probes with no 500/OOM logs. Code commit: 1839da7.
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 

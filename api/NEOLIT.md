@@ -4,7 +4,7 @@
 Vercel serverless functions provide the authenticated boundary for Telegram identity, gameplay resources, lineage persistence, market accounting, Stars payments, referrals, notifications, tasks, and league leaderboards. Supabase Postgres is the authoritative database.
 
 ## Technology and Authentication
-- Node.js TypeScript functions, grammY bot webhook, and Postgres.js connected to Supabase's transaction pooler with prepared statements disabled.
+- Node.js 24 TypeScript functions, grammY bot webhook, and Postgres.js connected to Supabase's transaction pooler with prepared statements disabled. The root `package.json` pins `engines.node` to `24.x` so legacy Vercel project settings cannot deploy these functions on deprecated Node 20.
 - The package runs as native ESM. Relative imports inside `api/` use explicit `.js` specifiers; TypeScript resolves them to the `.ts` sources and Vercel resolves the emitted `.js` modules at runtime.
 - User APIs require fresh Telegram Mini App `initData` in `Authorization`; identity is never accepted from a request body.
 - SQL transactions own all balance/resource/reward mutations. Product prices and economy constants are server-side.
