@@ -371,8 +371,8 @@ onMounted(async () => {
   controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
   controls.touches.ONE = THREE.TOUCH.ROTATE;
   controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
-  scene.add(new THREE.HemisphereLight(0x9fffd7, 0x050806, 0.9));
-  const key = new THREE.DirectionalLight(0xffffff, 1.3);
+  scene.add(new THREE.HemisphereLight(0x9fffd7, 0x050806, 0.65));
+  const key = new THREE.DirectionalLight(0xffffff, 0.35);
   key.position.set(6, 12, 8);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);

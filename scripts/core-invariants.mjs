@@ -495,14 +495,14 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const low = new Cell(0, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
   const high = new Cell(1, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
   const lowChem = makeTraitChemical('legacy-low-color', [
-    0.1, 0.1, 0.8, 0.0, 0.8, 0.05, 0.8, 0.2,
-    0.1, 0.05, 0.1, 0.1, 0.8, 0.2, 0.05, 0.2,
+    0.02, 0.01, 1.0, 0.0, 0.9, 0.7, 1.0, 0.02,
+    0.9, 0.8, 1.0, 0.0, 1.0, 0.0, 0.8, 0.01,
   ], 0.2);
   const highChem = makeTraitChemical('legacy-high-color', [
     0.9, 0.8, 0.2, 0.9, 0.3, 0.7, 0.2, 0.9,
     0.7, 0.4, 0.8, 0.8, 0.3, 0.7, 0.8, 0.9,
   ], 0.8);
-  low.chemicalContext = new Map([[lowChem.id, { chemical: lowChem, amount: 2 }]]);
+  low.chemicalContext = new Map([[lowChem.id, { chemical: lowChem, amount: 0.1 }]]);
   high.chemicalContext = new Map([[highChem.id, { chemical: highChem, amount: 48 }]]);
   low.updateDescriptor();
   high.updateDescriptor();
@@ -510,7 +510,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const lowColor = low.getColor();
   const highColor = high.getColor();
   assert.ok(highColor.alpha > lowColor.alpha, 'cell opacity should increase with materiality');
-  assert.ok(lowColor.alpha < 0.7, `open low-material chemistry should remain visibly translucent (alpha ${lowColor.alpha})`);
+  assert.ok(lowColor.alpha < 0.45, `open low-material chemistry should cross the renderer transparency gate (alpha ${lowColor.alpha})`);
   assert.ok(highColor.alpha > 0.8, `dense persistent chemistry should render mostly opaque (alpha ${highColor.alpha})`);
   assert.ok(highColor.edgeAlpha > lowColor.edgeAlpha, 'cohesive molecular networks should produce more opaque edges');
   assert.notDeepEqual(
@@ -1319,19 +1319,16 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'renderer growth seeding should not force new nodes to one side of the Y axis',
   );
   const surfaceMaterial = createFlowerSurfaceMaterial();
-  assert.equal(surfaceMaterial.isMeshPhysicalMaterial, true, 'flower faces should use the lit physical-plastic material');
+  assert.equal(surfaceMaterial.isMeshLambertMaterial, true, 'flower faces should use diffuse-lit matte polymer shading');
   assert.equal(surfaceMaterial.transparent, true, 'flower faces should blend per-vertex chemical opacity');
   assert.equal(surfaceMaterial.depthWrite, true, 'opaque tissue should occlude faces behind it');
-  assert.equal(surfaceMaterial.transmission, 0, 'flower faces should not use a glass transmission response');
-  assert.equal(surfaceMaterial.clearcoat, 0, 'uncoated flower tissue should not add a second glossy lobe');
-  assert.equal(surfaceMaterial.sheen, 0, 'uncoated flower tissue should not add a sheen reflection layer');
-  assert.ok(surfaceMaterial.roughness >= 0.7 && surfaceMaterial.specularIntensity <= 0.3, 'flower faces should use rough restrained dielectric reflection');
   const shaderProbe = {
     vertexShader: '#include <common>\n#include <begin_vertex>',
     fragmentShader: '#include <common>\nvec4 diffuseColor = vec4( diffuse, opacity );',
   };
   surfaceMaterial.onBeforeCompile(shaderProbe);
   assert.match(shaderProbe.vertexShader, /attribute float alpha;/, 'physical face shader should receive vertex chemical alpha');
+  assert.match(shaderProbe.vertexShader, /chemicalAlpha < 0\.45/, 'middling chemistry alpha should render opaque instead of turning sheets into film');
   assert.match(shaderProbe.fragmentShader, /opacity \* vFlowerAlpha/, 'physical face shader should apply vertex chemical alpha');
   surfaceMaterial.dispose();
   assert.match(rendererSource, /new SSAOPass\(/, 'live renderer should add screen-space ambient occlusion');
@@ -1341,7 +1338,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     /composer\.render\(\);\s*renderer\.setRenderTarget/,
     'post-processed scene should not be drawn a second time and artificially increase opacity',
   );
-  assert.match(flowerSurfaceMaterialSource, /new THREE\.MeshPhysicalMaterial/, 'shared Lab/Garden face material should be physical');
+  assert.match(flowerSurfaceMaterialSource, /new THREE\.MeshLambertMaterial/, 'shared Lab/Garden face material should avoid environment/specular reflection');
   assert.match(rendererSource, /createFlowerSurfaceMaterial\(\)/, 'renderer should use the shared flower surface material');
   assert.match(gardenSource, /targetCameraYaw[\s\S]*?Math\.PI \/ 2/, 'Garden swipe rotation should remain a quarter-turn snap');
   assert.match(gardenSource, /windBase[\s\S]*?requestAnimationFrame\(animateGarden\)/, 'Garden wind should deform from immutable baked base positions');

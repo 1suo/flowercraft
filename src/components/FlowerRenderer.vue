@@ -1759,8 +1759,8 @@ onMounted(async () => {
   camera.position.set(0, 100, 100);
   camera.lookAt(0, 0, 0);
 
-  scene.add(new THREE.HemisphereLight(0xb8ffe9, 0x07100d, 1.05));
-  const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
+  scene.add(new THREE.HemisphereLight(0xb8ffe9, 0x07100d, 0.65));
+  const keyLight = new THREE.DirectionalLight(0xffffff, 0.32);
   keyLight.position.set(80, 130, 95);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(1024, 1024);
@@ -1772,10 +1772,6 @@ onMounted(async () => {
   keyLight.shadow.camera.bottom = -180;
   keyLight.shadow.bias = -0.0004;
   scene.add(keyLight);
-  const rimLight = new THREE.DirectionalLight(0x7fa9ff, 0.35);
-  rimLight.position.set(-90, 35, -70);
-  scene.add(rimLight);
-
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
   controls.addEventListener('change', markRenderDirty);

@@ -9,7 +9,7 @@ function injectVertexAlpha(material) {
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvFlowerAlpha = clamp(alpha, 0.0, 1.0);',
+        '#include <begin_vertex>\nfloat chemicalAlpha = clamp(alpha, 0.0, 1.0);\nvFlowerAlpha = chemicalAlpha < 0.45 ? chemicalAlpha : 1.0;',
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -21,22 +21,15 @@ function injectVertexAlpha(material) {
         'vec4 diffuseColor = vec4( diffuse, opacity * vFlowerAlpha );',
       );
   };
-  material.customProgramCacheKey = () => 'flower-physical-vertex-alpha-v1';
+  material.customProgramCacheKey = () => 'flower-diffuse-selective-alpha-v1';
   return material;
 }
 
 export function createFlowerSurfaceMaterial() {
-  return injectVertexAlpha(new THREE.MeshPhysicalMaterial({
+  return injectVertexAlpha(new THREE.MeshLambertMaterial({
     vertexColors: true,
     transparent: true,
     opacity: 1,
-    roughness: 0.72,
-    metalness: 0,
-    clearcoat: 0,
-    sheen: 0,
-    specularIntensity: 0.28,
-    ior: 1.46,
-    transmission: 0,
     side: THREE.DoubleSide,
     shadowSide: THREE.DoubleSide,
     depthTest: true,
