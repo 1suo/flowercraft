@@ -3,8 +3,9 @@
     <div class="app">
       <ToastHost />
 
+      <ContractDeployment v-if="contractDeployment" />
       <AuthenticationGate
-        v-if="store.authStatus !== 'ready'"
+        v-else-if="store.authStatus !== 'ready'"
         :status="store.authStatus"
         :message="store.error"
         @retry="initialize"
@@ -45,11 +46,13 @@ import AuthenticationGate from './components/layout/AuthenticationGate.vue';
 import PremiumGate from './components/layout/PremiumGate.vue';
 import ChemicalModal from './components/ui/ChemicalModal.vue';
 import ToastHost from './components/ui/ToastHost.vue';
+import ContractDeployment from './components/ContractDeployment.vue';
 import { useStore } from './store/index.js';
 
 const store = useStore();
 const currentPage = ref('lab');
 const devFeatures = import.meta.env.VITE_ENABLE_DEV_TABS === 'true';
+const contractDeployment = devFeatures && new URLSearchParams(window.location.search).get('deploy-contract') === '1';
 const manifestUrl = import.meta.env.VITE_TON_MANIFEST_URL || `${window.location.origin}/api/tonconnect-manifest`;
 const options = { manifestUrl };
 
@@ -62,7 +65,7 @@ const initialize = async () => {
   if (session) await store.fetchLeaderboard();
 };
 
-initialize();
+if (!contractDeployment) initialize();
 </script>
 
 <style scoped>
