@@ -1337,3 +1337,9 @@
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
     Notes: Recalibrated face alpha so dense, rigid, persistent, optically dense and motif-cohesive material is opaque, while permeability, mobility, disorder, reactive tails and low material amount produce nonlinear local transparency only after crossing an openness threshold. Structural edges use an independent, more legible opacity range. Core fixtures require translucent open chemistry, opaque dense chemistry and stronger cohesive edges; the organic audit fixture moved from about 0.32/0.27 face/edge alpha to 1.0/0.90 without removing transparent chemistry states. No topology evolution was run.
     Status: WAITING
+
+    [2026-07-11] Replaced glassy shell rendering with occluding satin plastic
+    Files changed: src/flower/flowerSurfaceMaterial.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Restored face depth writes so fully opaque chemistry actually occludes faces behind it, while retaining per-vertex alpha for exceptional transparent tissue. Removed transmission and reduced/smoothed clearcoat and sheen while increasing roughness, replacing the glossy glass response with a rough satin-polymer surface shared by Lab and Garden. No topology evolution was run.
+    Status: WAITING
