@@ -13,12 +13,13 @@ The background evaluator is monitored in the staging-only `evolution/` tab. The 
 
 ### 2. Simulation Control & Monitoring
 - **`LabPanel.vue`:** Compact top overlays for flower stats and chemical controls, plus a controlled popup for environmental chemistry and draft mutation parameters. Integrated directly into `FlowerRenderer`.
-  - Default view separates flower stats into their own fixed-height panel and keeps chemistry shortcuts/settings in a neighboring panel.
+  - Default view renders cells, age, and expression as individual fixed-height cards without an outer stats panel; chemistry shortcuts/settings remain a separate neighboring group.
   - The former evaluator library button slot is now direct context control: random chemistry and flower-born chemistry use chemical icons in a separate group, while plain regrow is owned by the bottom grow controls.
   - Context changes from the top shortcuts or saved-context modal emit a regrow request after updating the store source. `PhytoLab.vue` recreates the currently active lineage flower or draft flower from the same genotype so the new context affects ontogenesis from step zero. For a committed user-owned node, the selected genotype is relinked to that context in place; this does not create a generation. Primary descendants inherit the relink until an explicit descendant override.
   - The top lab overlays use fixed-height no-wrap panels so stats and viewport changes do not resize or push controls onto a second line.
   - The cell stat reads the root-connected renderer component when detached topology debris exists and shows the loose-cell count inline as debris.
   - One-step grow is triggered only by a short tap on the active flower renderer canvas; `PlantEvolution.vue` filters pointer gestures by target, movement, and release time before forwarding to `PhytoLab.vue`, which grows the visible renderer through the existing `growActive(1)` path.
+  - Renderer layers disable browser touch actions and overscroll. Telegram vertical swipes are disabled without mounting the SDK gesture dispatcher, preventing host gesture handling from competing with Three.js drag/tap controls.
   - Physics readouts and re-relax controls live in the global top status line, not in the lab stats panel.
   - Chemical popup injection is environment-only; the root consumes from the environment through simulation absorption instead of a UI target switch.
   - The normal popup header exposes Random and Save context actions instead of descriptive labels or Auto/Endless mode switching; stale Manual state is still normalized back to Auto when the panel mounts.

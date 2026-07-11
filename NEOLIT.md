@@ -12,7 +12,7 @@ The project integrates with the TON blockchain to persist and trade unique flowe
 - **State Management:** Pinia
 - **3D Rendering:** Three.js
 - **Physics/Layout:** CPU XPBD closed-surface relaxation, WebGPU graph relaxation, and d3-force-3d worker graph relaxation
-- **Icons/Feedback:** lucide-vue-next + in-app status line
+- **Icons/Feedback:** lucide-vue-next + compact header notification ticker; staging-only physics diagnostics remain a separate status line
 - **Blockchain:** @ton/ton, @telegram-apps/sdk-vue (TON Blockchain integration)
 - **Backend/Services:** Node.js 24 Vercel Functions in Frankfurt (`fra1`), colocated with Supabase Postgres in `eu-central-1`; Telegram Mini App authentication; Local Simulation Engine
 
@@ -102,6 +102,7 @@ The authenticated application keeps the Lab component mounted while other tabs a
 2. Minting walks the selected path from its first unminted node and submits one ordered TON deployment at a time so children reference confirmed parent ids.
 3. Root DNA supplies a context hash; descendants inherit the primary parent's effective hash unless they override it.
 4. The ordered nodes become a global lineage. Acquired DNA may seed a connected user branch.
+5. Staging and production use separate TON configuration. Staging's `APP_URL` and TonConnect manifest identify `flowercraft-staging.vercel.app`; production must not receive the testnet contract address or RPC endpoint.
 
 ### 7. MVP Commerce and Progression
 1. Telegram `initData` bootstraps the server-owned user snapshot through `/api/sync`. When Vite development has no launch data, the store uses a compile-time development-only snapshot so the local Telegram mock workflow remains usable; deployed builds always require verified `initData`.

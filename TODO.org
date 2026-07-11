@@ -75,6 +75,13 @@
      Docs updated: api/NEOLIT.md (CONTAINER), src/store/NEOLIT.md (COMPONENT), src/components/NEOLIT.md, src/components/lab/NEOLIT.md, TODO.org
      Notes: Growth starts locally in parallel with server reservation and commits accounting in the background. Client-UUID lineage/context changes render immediately and persist through a serialized idempotent queue. Current owners as well as creators may relink unminted contexts. Mobile reserves a bounded TonConnect slot, and mutation seeds render as a corner badge rather than replacing the icon. Code commits: ab11e09, 9184fdd.
 
+*** Agent Notes
+     [2026-07-11] Kept action feedback and Telegram gestures out of the Lab interaction surface.
+     Files changed: src/main.js, src/components/ui/ToastHost.vue, src/components/layout/AppHeader.vue, src/components/lab/{LabPanel,PlantEvolution}.vue; staging Vercel APP_URL
+     Docs updated: NEOLIT.md (SYSTEM), src/components/NEOLIT.md (COMPONENT), src/components/lab/NEOLIT.md (COMPONENT), TODO.org
+     Notes: Short-lived feedback is now a one-line header ticker instead of a floating stack. Flower stats are individual cards without an outer panel. Telegram vertical swipes are disabled through a direct host event without mounting the SDK dispatcher, while renderer canvases own touch gestures. Staging TonConnect now identifies the staging URL; production remains without testnet contract variables. Code commit: 7d291ee.
+     Status: WAITING
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 

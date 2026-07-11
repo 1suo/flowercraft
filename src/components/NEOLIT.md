@@ -15,14 +15,14 @@ This directory contains the Vue 3 components that make up the user interface of 
 - **Social (`social/`):** League leaderboard, sequential tasks, notifications, referrals, and premium progress. See `social/NEOLIT.md`.
 
 ### 2. Layout (`layout/`)
-- `AppHeader.vue`: Authenticated Telegram avatar/name with initials fallback, account-wide coins, leaderboard score, premium state, and TonConnect. Mobile keeps the avatar visible while collapsing its name and gives the wallet a bounded 104–128 px flex slot so it cannot be squeezed off-screen; action-specific growth and mutation budgets do not live in global chrome. Persistent notifications are accessed through Social/Inbox.
+- `AppHeader.vue`: Authenticated Telegram avatar/name with initials fallback, account-wide coins, leaderboard score, premium state, and TonConnect. Mobile keeps the avatar visible while collapsing its name and gives the wallet a bounded 104–128 px flex slot so it cannot be squeezed off-screen; action-specific growth and mutation budgets do not live in global chrome. Short-lived feedback uses a single-line dismissible ticker inside the header and never floats over page controls; persistent notifications remain in Social/Inbox.
 - `BottomNavigation.vue`: Production shows Lab, premium-gated Chemistry, Market, and Social. Staging may additionally enable Evolution and Guide through build-time feature flags.
 
 ### 3. Primitives (`ui/`)
 Reusable, stateless UI components implementing the design system.
 - `Button.vue`, `Card.vue`, `Badge.vue`, `ProgressBar.vue`.
 - `IconContainer.vue`: Wrapper for consistent icon sizing/styling.
-- `ToastHost.vue`: Development-only thin physics status line backed by `uiStore`, plus an independent fixed toast stack for short-lived action feedback. Toast lifetime never inserts, removes, or replaces the status line.
+- `ToastHost.vue`: Development-only thin physics status line backed by `uiStore`. Short-lived action feedback is rendered by `AppHeader.vue`, so it cannot cover page controls or alter the diagnostics line.
   - Backend labels distinguish `GPU XPBD Worker`, `GPU XPBD Main`, `GPU XPBD unavailable`, `CPU XPBD`, `CPU Worker`, `CPU Worker fallback`, and graph `GPU` instead of collapsing fallback paths to one ambiguous CPU label.
 
 ## Root Components
@@ -63,3 +63,4 @@ Reusable, stateless UI components implementing the design system.
 - **State:** Components largely derive state from `src/store/` but manage local transient UI state (like tab selection or hover states).
 - **Communication:** Props down, Events up. Complex state via Pinia.
 - **Feedback:** User-facing async/action feedback should use `uiStore.addToast()` and the status line, not `alert()` or floating popups.
+- **Telegram gestures:** Startup posts `web_app_setup_swipe_behavior` directly with vertical swipes disabled instead of mounting the SDK swipe dispatcher. Lab renderer layers and canvases use `touch-action: none` so Three.js owns their pointer gestures.
