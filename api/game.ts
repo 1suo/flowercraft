@@ -18,22 +18,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const userId = String(telegram.id);
     const userRef = db.collection('users').doc(userId);
     const eventRef = db.collection('gameEvents').doc(`${userId}_${requestId}`);
-    console.info('game_action', {
-      action,
-      requestId,
-      reservationId: action === 'commitGrowth' ? String(payload.reservationId || '') : null,
-    });
-
     const result = await db.runTransaction(async (tx) => {
       const [eventDoc, userDoc] = await Promise.all([tx.get(eventRef), tx.get(userRef)]);
       if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
       let user = rollUserRecord(userDoc.data() || {}, now);
-      console.info('game_state', {
-        action,
-        coins: user.coins,
-        dailyBonusDay: user.dailyBonusDay,
-        reservedCells: user.growth.reservedCells,
-      });
       if (eventDoc.exists) return { user, result: eventDoc.data()?.result || { repeated: true } };
 
       let reservationDoc: DocumentSnapshot | null = null;
@@ -41,11 +29,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (action === 'commitGrowth') {
         const reservationId = asString(payload.reservationId, 'reservation_id', 80);
         reservationDoc = await tx.get(userRef.collection('growthReservations').doc(reservationId));
-        console.info('growth_reservation', {
-          reservationId,
-          exists: reservationDoc.exists,
-          status: reservationDoc.data()?.status || null,
-        });
       }
       if (action === 'acceptMutation' && user.referredBy) {
         referrerDoc = await tx.get(db.collection('users').doc(String(user.referredBy)));

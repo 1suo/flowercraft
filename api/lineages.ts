@@ -133,17 +133,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         throw new ApiError(400, 'root_context_required', 'Root lineage node requires a chemical context');
       }
 
-      const nodeId = crypto.randomUUID();
+      const requestedNodeId = payload.nodeId ? asString(payload.nodeId, 'node_id', 80) : crypto.randomUUID();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedNodeId)) {
+        throw new ApiError(400, 'invalid_node_id', 'Node id must be a UUID v4');
+      }
+      const nodeId = requestedNodeId;
       const nodeRef = db.collection('lineageNodes').doc(nodeId);
       const parentRefs = parentNodeIds.map((id) => db.collection('lineageNodes').doc(id));
       const entitlementRefs = parentNodeIds.map((id) => db.collection('users').doc(userId).collection('entitlements').doc(id));
       const contextRef = contextOverrideId ? db.collection('chemicalContexts').doc(contextOverrideId) : null;
       const created = await db.runTransaction(async (tx) => {
-        const [parents, entitlements, contextDoc] = await Promise.all([
+        const [existingNode, parents, entitlements, contextDoc] = await Promise.all([
+          tx.get(nodeRef),
           Promise.all(parentRefs.map((ref) => tx.get(ref))),
           Promise.all(entitlementRefs.map((ref) => tx.get(ref))),
           contextRef ? tx.get(contextRef) : Promise.resolve(null),
         ]);
+        if (existingNode.exists) {
+          if (existingNode.data()?.creatorId !== userId) throw new ApiError(409, 'node_id_conflict', 'Lineage node id is already owned by another user');
+          return { id: existingNode.id, ...existingNode.data() };
+        }
         if (parents.some((doc) => !doc.exists)) throw new ApiError(404, 'parent_not_found', 'Parent lineage node not found');
         parents.forEach((doc, index) => {
           const parent: any = doc.data() || {};
@@ -212,7 +221,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           ...descendantRefs.map((ref) => tx.get(ref)),
         ]);
         if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
-        if (nodeDoc.data()?.creatorId !== userId) throw new ApiError(403, 'node_creator_required', 'Only the genotype creator can change its chemical context');
+        const node = nodeDoc.data() || {};
+        if (node.creatorId !== userId && node.ownerUserId !== userId) {
+          throw new ApiError(403, 'node_owner_required', 'Only the genotype creator or current owner can change its chemical context');
+        }
         if (!contextDoc.exists) throw new ApiError(404, 'context_not_found', 'Chemical context not found');
         const affected = [nodeDoc, ...freshDescendants];
         if (affected.some((doc) => doc.data()?.tonDnaId !== null && doc.data()?.tonDnaId !== undefined)) {

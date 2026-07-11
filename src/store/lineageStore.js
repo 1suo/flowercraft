@@ -9,9 +9,30 @@ export const useLineageStore = defineStore('lineage', () => {
   const nodes = ref(/** @type {Record<string, any>} */ ({}));
   const selectedNodeId = ref(/** @type {string|null} */ (null));
   const mintingProgress = ref(/** @type {any} */ (null));
+  const persistenceError = ref('');
   const mainStore = useStore();
   const flowerStore = useFlowerStore();
   let rootCreation = null;
+  let persistenceQueue = Promise.resolve();
+
+  const queuePersistence = (nodeId, task) => {
+    nodes.value[nodeId] = { ...nodes.value[nodeId], syncState: 'pending' };
+    persistenceQueue = persistenceQueue
+      .catch(() => {})
+      .then(task)
+      .then((serverNode) => {
+        const local = nodes.value[nodeId];
+        if (local) nodes.value[nodeId] = { ...local, ...serverNode, syncState: 'synced' };
+        persistenceError.value = '';
+        return serverNode;
+      })
+      .catch((error) => {
+        const local = nodes.value[nodeId];
+        if (local) nodes.value[nodeId] = { ...local, syncState: 'error' };
+        persistenceError.value = error instanceof Error ? error.message : 'Lineage persistence failed.';
+        throw error;
+      });
+  };
 
   const selectedNode = computed(() => selectedNodeId.value ? nodes.value[selectedNodeId.value] || null : null);
   const selectedPath = computed(() => {
@@ -48,17 +69,39 @@ export const useLineageStore = defineStore('lineage', () => {
 
   const createRoot = async (flower, contextSource, source = 'generated') => {
     if (rootCreation) return rootCreation;
-    rootCreation = (async () => {
+    rootCreation = Promise.resolve().then(() => {
+      const nodeId = globalThis.crypto.randomUUID();
+      const localNode = {
+        id: nodeId,
+        genotypeHex: flower.genotype.toHexString(),
+        parentNodeIds: [],
+        primaryParentNodeId: null,
+        rootNodeId: nodeId,
+        generation: 0,
+        contextOverrideId: null,
+        effectiveContextId: null,
+        creatorId: String(mainStore.profile?.id || ''),
+        ownerUserId: String(mainStore.profile?.id || ''),
+        source,
+        tonDnaId: null,
+        createdAt: Date.now(),
+        syncState: 'pending',
+      };
+      const local = storeNode(localNode, flower, contextSource);
+      queuePersistence(nodeId, async () => {
       const context = await persistContext(contextSource, 'Lineage root context');
       const result = await mainStore.lineageAction('saveNode', {
+        nodeId,
         genotypeHex: flower.genotype.toHexString(),
         parentNodeIds: [],
         primaryParentNodeId: null,
         contextOverrideId: context.contextId,
         source,
       });
-      return storeNode(result.node, flower, contextSource);
-    })();
+        return result.node;
+      });
+      return local;
+    });
     try {
       return await rootCreation;
     } finally {
@@ -68,29 +111,54 @@ export const useLineageStore = defineStore('lineage', () => {
 
   const createChild = async (parent, flower, contextOverrideSource = /** @type {any} */ (null), source = 'mutation') => {
     if (!parent) throw new Error('Select a parent generation first.');
-    const context = contextOverrideSource?.length
-      ? await persistContext(contextOverrideSource, `Generation ${Number(parent.generation || 0) + 1} context`)
-      : null;
+    const nodeId = globalThis.crypto.randomUUID();
     const contextSource = contextOverrideSource?.length ? contextOverrideSource : parent.contextSource;
-    const result = await mainStore.lineageAction('saveNode', {
+    const local = storeNode({
+      id: nodeId,
+      genotypeHex: flower.genotype.toHexString(),
+      parentNodeIds: [parent.id],
+      primaryParentNodeId: parent.id,
+      rootNodeId: parent.rootNodeId || parent.id,
+      generation: Number(parent.generation || 0) + 1,
+      contextOverrideId: null,
+      effectiveContextId: parent.effectiveContextId || null,
+      creatorId: String(mainStore.profile?.id || ''),
+      ownerUserId: String(mainStore.profile?.id || ''),
+      source,
+      tonDnaId: null,
+      createdAt: Date.now(),
+      syncState: 'pending',
+    }, flower, contextSource);
+    queuePersistence(nodeId, async () => {
+      const context = contextOverrideSource?.length
+        ? await persistContext(contextOverrideSource, `Generation ${Number(parent.generation || 0) + 1} context`)
+        : null;
+      const result = await mainStore.lineageAction('saveNode', {
+        nodeId,
       genotypeHex: flower.genotype.toHexString(),
       parentNodeIds: [parent.id],
       primaryParentNodeId: parent.id,
       contextOverrideId: context?.contextId || null,
       source,
+      });
+      return result.node;
     });
-    return storeNode(result.node, flower, contextSource);
+    return local;
   };
 
   const relinkContext = async (node, contextSource) => {
     if (!node) throw new Error('Select a genotype before changing its context.');
-    const context = await persistContext(contextSource, `Generation ${node.generation} context`);
-    const result = await mainStore.lineageAction('setContext', { nodeId: node.id, contextId: context.contextId });
-    for (const updated of result.nodes || []) {
-      const local = nodes.value[updated.id];
-      if (local) nodes.value[updated.id] = { ...local, ...updated, contextSource: clone(contextSource) };
-    }
+    nodes.value[node.id] = { ...node, contextSource: clone(contextSource), syncState: 'pending' };
     flowerStore.setEnvironmentContextSource(contextSource, 'lineage-override');
+    queuePersistence(node.id, async () => {
+      const context = await persistContext(contextSource, `Generation ${node.generation} context`);
+      const result = await mainStore.lineageAction('setContext', { nodeId: node.id, contextId: context.contextId });
+      for (const updated of result.nodes || []) {
+        const local = nodes.value[updated.id];
+        if (local) nodes.value[updated.id] = { ...local, ...updated, contextSource: clone(contextSource) };
+      }
+      return result.nodes?.find((updated) => updated.id === node.id) || nodes.value[node.id];
+    });
     return nodes.value[node.id];
   };
 
@@ -106,6 +174,7 @@ export const useLineageStore = defineStore('lineage', () => {
   const addAcquiredNode = (serverNode, flower, contextSource) => storeNode(serverNode, flower, contextSource);
 
   const mintSelected = async (tonConnectUI) => {
+    await persistenceQueue;
     const path = selectedPath.value;
     if (!path.length) throw new Error('No lineage path is selected.');
     const walletAddress = tonConnectUI?.account?.address;
@@ -133,6 +202,7 @@ export const useLineageStore = defineStore('lineage', () => {
     }
     if (unminted.length) await mainStore.gameAction('recordMint', { nodeId: selectedNodeId.value });
     mintingProgress.value = null;
+    persistenceError.value = '';
     return selectedNode.value;
   };
 
@@ -149,6 +219,7 @@ export const useLineageStore = defineStore('lineage', () => {
     selectedPath,
     childrenByParent,
     mintingProgress,
+    persistenceError,
     createRoot,
     createChild,
     relinkContext,

@@ -160,13 +160,11 @@ async function readDocument(sql: SqlClient, ref: DocumentReference, lock: boolea
 
 async function writeDocument(sql: SqlClient, write: Write) {
   const { ref } = write;
-  console.info('database_write', { stage: 'started', kind: write.kind, path: ref.path });
   if (write.kind === 'delete') {
     await sql`delete from public.flowercraft_documents where path = ${ref.path}`;
     return;
   }
   const value = JSON.stringify(clean(write.data));
-  console.info('database_write', { stage: 'serialized', kind: write.kind, path: ref.path, bytes: Buffer.byteLength(value) });
   if (write.kind === 'create') {
     await sql.unsafe(
       'insert into public.flowercraft_documents(path, collection_path, data) values ($1, $2, $3::jsonb)',
@@ -183,13 +181,11 @@ async function writeDocument(sql: SqlClient, write: Write) {
     return;
   }
   const update = write.merge ? 'data = flowercraft_documents.data || excluded.data' : 'data = excluded.data';
-  console.info('database_write', { stage: 'upsert_started', path: ref.path, merge: Boolean(write.merge) });
   await sql.unsafe(
     `insert into public.flowercraft_documents(path, collection_path, data) values ($1, $2, $3::jsonb)
      on conflict(path) do update set ${update}, collection_path = excluded.collection_path, updated_at = now()`,
     [ref.path, collectionOf(ref.path), value],
   );
-  console.info('database_write', { stage: 'upsert_complete', path: ref.path, merge: Boolean(write.merge) });
 }
 
 export class Transaction {
@@ -211,12 +207,9 @@ export class Database {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         return await sql.begin('isolation level serializable', async (connection: SqlClient) => {
-          console.info('database_transaction', { stage: 'begun', attempt });
           const transaction = new Transaction(connection);
           const result = await callback(transaction);
-          console.info('database_transaction', { stage: 'callback_complete', attempt });
           await transaction.flush();
-          console.info('database_transaction', { stage: 'flushed', attempt });
           return result;
         }) as T;
       } catch (error: any) {

@@ -78,7 +78,7 @@ const compact = (value: number) => Intl.NumberFormat(undefined, { notation: valu
 .resource strong { @apply font-mono text-[9px] font-normal text-white; }
 .coin-icon { @apply grid h-3 w-3 grid-cols-2 gap-[1px]; }
 .coin-icon i { @apply block rounded-full bg-orange-500; }
-.wallet { @apply block shrink-0; }
-.wallet :deep(button) { @apply h-9 min-w-32 px-3 text-[9px]; }
-@media (max-width: 640px) { .identity { display: none; } .resources { @apply w-full justify-start gap-1.5; } .player { @apply border-0 bg-transparent p-0; } .player-name { display: none; } .resource { @apply px-2; } .wallet { @apply ml-auto; } }
+.wallet { @apply block min-w-0 shrink; flex-basis: 8rem; }
+.wallet :deep(button) { @apply h-9 w-full min-w-0 px-2 text-[9px]; }
+@media (max-width: 640px) { .identity { display: none; } .resources { @apply w-full justify-start gap-1; } .player { @apply border-0 bg-transparent p-0; } .player-name { display: none; } .resource { @apply px-1.5; } .resource small { display: none; } .wallet { @apply ml-auto; min-width: 6.5rem; max-width: 8rem; } }
 </style>

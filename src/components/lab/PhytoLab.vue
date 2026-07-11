@@ -212,14 +212,19 @@ const handleGrow = async (steps = 10) => {
   actionBusy.value = true;
   let reservation: any = null;
   try {
-    reservation = await mainStore.gameAction('reserveGrowth', { requestedCells: Math.max(1, Number(steps) * 3) });
-    const result = await plantEvolutionRef.value?.growActive?.(steps === 1 ? 1 : 10, reservation.allowedCells);
-    await mainStore.gameAction('commitGrowth', {
+    const localCellCap = Math.max(1, Math.min(mainStore.growth.remaining, Number(steps) * 3));
+    const [reserved, result] = await Promise.all([
+      mainStore.gameAction('reserveGrowth', { requestedCells: localCellCap }),
+      plantEvolutionRef.value?.growActive?.(steps === 1 ? 1 : 10, localCellCap),
+    ]);
+    reservation = reserved;
+    actionBusy.value = false;
+    void mainStore.gameAction('commitGrowth', {
       reservationId: reservation.reservationId,
       actualCells: result?.actualCells || 0,
       age: result?.age || 0,
       cellCount: result?.rootCellCount || result?.cellCount || 0,
-    });
+    }).catch((error) => uiStore.addToast({ type: 'error', title: 'Growth sync failed', message: error instanceof Error ? error.message : 'Growth will retry on the next action.' }));
   } catch (error) {
     if (reservation) {
       await mainStore.gameAction('commitGrowth', { reservationId: reservation.reservationId, actualCells: 0 }).catch(() => {});
