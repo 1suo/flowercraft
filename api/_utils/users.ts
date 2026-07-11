@@ -13,6 +13,16 @@ export function normalizeUsername(username?: string) {
   return String(username || '').replace(/^@/, '').trim().toLowerCase();
 }
 
+export function normalizePhotoUrl(value: unknown) {
+  if (typeof value !== 'string' || value.length > 2_048) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function boundedString(value: unknown, maxLength: number, fallback = '') {
   if (typeof value === 'string') return value.slice(0, maxLength);
   if (typeof value === 'number' && Number.isFinite(value)) return String(value).slice(0, maxLength);
@@ -42,6 +52,7 @@ export function createUserRecord(user: TelegramUser, now = Date.now()): UserReco
     telegramId: user.id,
     name: String(user.username || [user.first_name, user.last_name].filter(Boolean).join(' ') || 'Anonymous').slice(0, 64),
     username,
+    photoUrl: normalizePhotoUrl(user.photo_url),
     premium: { active: false, source: null, grantedAt: null },
     vipInviter: false,
     coins: 0,
@@ -87,6 +98,7 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
     telegramId: nonNegativeInteger(source.telegramId),
     name: boundedString(source.name, 64, 'Anonymous') || 'Anonymous',
     username: normalizeUsername(boundedString(source.username, 64)),
+    photoUrl: normalizePhotoUrl(source.photoUrl),
     premium: {
       active: premium,
       source: nullableString(source.premium?.source, 32),
@@ -156,6 +168,7 @@ export function userSnapshot(user: UserRecord, now = Date.now()) {
     id: rolled.id,
     name: rolled.name,
     username: rolled.username || null,
+    photoUrl: rolled.photoUrl,
     premium: rolled.premium,
     coins: rolled.coins,
     points: rolled.points,

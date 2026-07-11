@@ -14,6 +14,17 @@
     </div>
 
     <div class="resources" aria-label="Player resources">
+      <div class="player" :title="store.profile?.username ? `@${store.profile.username}` : store.profile?.name || 'Telegram player'">
+        <img
+          v-if="store.profile?.photoUrl && !avatarFailed"
+          :src="store.profile.photoUrl"
+          :alt="`${store.profile.name || 'Telegram'} profile photo`"
+          referrerpolicy="no-referrer"
+          @error="avatarFailed = true"
+        />
+        <span v-else class="player-fallback" aria-hidden="true">{{ initials }}</span>
+        <span class="player-name">{{ store.profile?.name || 'Telegram player' }}</span>
+      </div>
       <div class="resource" title="Coins">
         <span class="coin-icon" aria-hidden="true"><i/><i/><i/><i/></span>
         <span><small>COINS</small><strong>{{ compact(store.coins) }}</strong></span>
@@ -28,6 +39,7 @@
 </template>
 
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue';
 import { Trophy } from 'lucide-vue-next';
 import { TonConnectButton } from '@townsquarelabs/ui-vue';
 import { useStore } from '../../store/index.js';
@@ -37,6 +49,15 @@ withDefaults(defineProps<{ icon: string; title?: string; subtitle?: string; icon
   iconVariant: 'primary',
 });
 const store = useStore();
+const avatarFailed = ref(false);
+const initials = computed(() => String(store.profile?.name || store.profile?.username || 'TG')
+  .split(/\s+/)
+  .filter(Boolean)
+  .slice(0, 2)
+  .map((part) => part[0])
+  .join('')
+  .toUpperCase());
+watch(() => store.profile?.photoUrl, () => { avatarFailed.value = false; });
 const compact = (value: number) => Intl.NumberFormat(undefined, { notation: value >= 10_000 ? 'compact' : 'standard', maximumFractionDigits: 1 }).format(value || 0);
 </script>
 
@@ -47,6 +68,10 @@ const compact = (value: number) => Intl.NumberFormat(undefined, { notation: valu
 .header-subtitle { @apply mt-1 text-[9px] text-dark-400 font-mono truncate; }
 .premium-badge { @apply rounded-full border border-primary-500/30 bg-primary-500/10 px-1.5 py-0.5 text-[7px] text-primary-400; }
 .resources { @apply flex items-center justify-end gap-1 min-w-0; }
+.player { @apply flex h-9 min-w-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 p-1 pr-2; }
+.player img, .player-fallback { @apply h-7 w-7 shrink-0 rounded-full border border-white/10 object-cover; }
+.player-fallback { @apply flex items-center justify-center bg-primary-500/15 font-mono text-[9px] text-primary-300; }
+.player-name { @apply max-w-24 truncate font-mono text-[8px] text-white/75; }
 .resource { @apply flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2 text-dark-300; }
 .resource > span:last-child { @apply flex flex-col leading-none; }
 .resource small { @apply mb-0.5 font-mono text-[6px] tracking-wide text-dark-500; }
@@ -55,5 +80,5 @@ const compact = (value: number) => Intl.NumberFormat(undefined, { notation: valu
 .coin-icon i { @apply block rounded-full bg-orange-500; }
 .wallet { @apply block shrink-0; }
 .wallet :deep(button) { @apply h-9 min-w-32 px-3 text-[9px]; }
-@media (max-width: 640px) { .identity { display: none; } .resources { @apply w-full justify-start gap-2; } .resource { @apply px-2; } .wallet { @apply ml-auto; } }
+@media (max-width: 640px) { .identity { display: none; } .resources { @apply w-full justify-start gap-1.5; } .player { @apply border-0 bg-transparent p-0; } .player-name { display: none; } .resource { @apply px-2; } .wallet { @apply ml-auto; } }
 </style>

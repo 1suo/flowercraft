@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createUserRecord, rollUserRecord, spendCoins, taskSnapshot, userSnapshot } from '../../api/_utils/users';
+import { createUserRecord, normalizePhotoUrl, rollUserRecord, spendCoins, taskSnapshot, userSnapshot } from '../../api/_utils/users';
 
 const telegram = { id: 42, first_name: 'Ada', username: 'ada' };
 
@@ -11,6 +11,12 @@ describe('MVP user state', () => {
     expect(snapshot.points).toBe(0);
     expect(snapshot.growth.remaining).toBe(2_000);
     expect(snapshot.seeds.remaining).toBe(10);
+  });
+
+  it('accepts only bounded HTTPS Telegram profile photos', () => {
+    expect(normalizePhotoUrl('https://t.me/i/userpic/320/avatar.jpg')).toBe('https://t.me/i/userpic/320/avatar.jpg');
+    expect(normalizePhotoUrl('http://example.com/avatar.jpg')).toBeNull();
+    expect(normalizePhotoUrl('not a url')).toBeNull();
   });
 
   it('rolls growth and seed windows', () => {

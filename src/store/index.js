@@ -17,7 +17,7 @@ export const useStore = defineStore('main', () => {
   const developmentSession = import.meta.env.DEV ? createDevelopmentSession() : null;
   const usingDevelopmentSession = ref(false);
 
-  const profile = computed(() => snapshot.value ? { id: snapshot.value.id, name: snapshot.value.name, username: snapshot.value.username } : null);
+  const profile = computed(() => snapshot.value ? { id: snapshot.value.id, name: snapshot.value.name, username: snapshot.value.username, photoUrl: snapshot.value.photoUrl || null } : null);
   const premium = computed(() => snapshot.value?.premium || { active: false, source: null });
   const coins = computed(() => snapshot.value?.coins ?? 0);
   const points = computed(() => snapshot.value?.points ?? 0);

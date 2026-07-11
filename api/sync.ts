@@ -1,7 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db } from './_utils/database.js';
 import { ApiError, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
-import { createUserRecord, normalizeUsername, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
+import { createUserRecord, normalizePhotoUrl, normalizeUsername, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
 import { VIP_USERNAMES } from './_utils/economy.js';
 
 async function releaseExpiredReservations(userId: string, now: number) {
@@ -68,6 +68,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const username = verifiedUsername;
       user.name = String(telegram.username || [telegram.first_name, telegram.last_name].filter(Boolean).join(' ') || user.name || 'Anonymous').slice(0, 64);
       user.username = username;
+      user.photoUrl = normalizePhotoUrl(telegram.photo_url) || user.photoUrl || null;
 
       const vipAuthorized = Boolean(vipBindingRef && (!vipBindingDoc?.exists || vipBindingDoc.data()?.userId === userId));
       if (vipAuthorized) {
