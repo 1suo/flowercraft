@@ -504,18 +504,14 @@ export class Cell {
     );
     const transparency = clamp01((transparencyPotential - 0.32) / 0.35);
     const displaySaturation = clamp01(
-      0.28
-      + (moleculeProjection.saturation - 0.33) * 1.50
-      + (view.saturationPressure - 0.55) * 0.70
-      - (view.mobilePolarPool - 0.65) * 0.50
-      + (view.siteFree - 0.20) * 0.30
+      0.08
+      + (moleculeProjection.saturation - 0.10) * 1.45
+      + (moleculeProjection.specificity - 0.45) * 0.20
+      + Math.tanh((0.20 - view.siteFree) * 8) * 0.25
     );
     const displayValue = clamp01(
-      0.48
-      + (moleculeProjection.value - 0.62) * 0.80
-      + (view.energyPool - 0.50) * 0.75
-      - (view.mobilePolarPool - 0.65) * 0.15
-      + (view.opticalDensity - 0.20) * 0.10
+      0.18
+      + (moleculeProjection.value - 0.28) * 1.35
     );
     const metabolic = faceSpread > 0.000001
       ? faceTraits.map((channel) => {
