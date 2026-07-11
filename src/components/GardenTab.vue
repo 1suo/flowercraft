@@ -130,6 +130,8 @@ const rebuildScene = () => {
       const z = (row - (rows - 1) / 2) * 4.5;
       mesh.position.set(x, 0.24, z);
       mesh.renderOrder = 1;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       mesh.userData.item = item;
       flowerGroup?.add(mesh);
 
@@ -170,6 +172,8 @@ const rebuildScene = () => {
         new THREE.MeshStandardMaterial({ color: 0x09130f, roughness: 0.92, metalness: 0.08 }),
       );
       plinth.position.set(x, 0.08, z);
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
       plinth.userData.item = item;
       flowerGroup?.add(plinth);
       const halo = new THREE.Mesh(
@@ -253,10 +257,23 @@ onMounted(async () => {
   camera.lookAt(0, 1, 0);
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   viewport.value.appendChild(renderer.domElement);
   scene.add(new THREE.HemisphereLight(0x9fffd7, 0x050806, 1.2));
   const key = new THREE.DirectionalLight(0xffffff, 1.8);
   key.position.set(6, 12, 8);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.near = 0.5;
+  key.shadow.camera.far = 60;
+  key.shadow.camera.left = -24;
+  key.shadow.camera.right = 24;
+  key.shadow.camera.top = 24;
+  key.shadow.camera.bottom = -24;
   scene.add(key);
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(48, 96),
@@ -264,6 +281,7 @@ onMounted(async () => {
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.02;
+  floor.receiveShadow = true;
   scene.add(floor);
   resizeObserver = new ResizeObserver(updateCamera);
   resizeObserver.observe(viewport.value);

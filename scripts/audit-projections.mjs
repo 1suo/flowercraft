@@ -980,7 +980,7 @@ function buildFindings(report) {
     }
 
     const structuralDominance = dominantShare(scenario.colorDominance?.structural || {});
-    if (structuralDominance?.pct > 75) {
+    if (scenario.cells >= 24 && structuralDominance?.pct > 75) {
       findings.push({
         area: 'cell-color',
         scenario: scenario.name,
@@ -990,25 +990,25 @@ function buildFindings(report) {
     }
 
     const alpha = scenario.colors.alpha;
-    if (alpha && alpha.p50 < 0.8) {
+    if (alpha && alpha.p10 > 0.85) {
       findings.push({
         area: 'cell-color',
         scenario: scenario.name,
-        signal: 'default semi-transparency',
-        detail: `median alpha is ${alpha.p50}`,
+        signal: 'face opacity too high',
+        detail: `face alpha p10 is ${alpha.p10}`,
       });
     }
 
-    if ((scenario.colorDominance?.semiTransparentPct || 0) > 35) {
+    if (alpha && alpha.p90 < 0.18) {
       findings.push({
         area: 'cell-color',
         scenario: scenario.name,
-        signal: 'default semi-transparency',
-        detail: `${scenario.colorDominance.semiTransparentPct}% of cells have alpha below 0.75`,
+        signal: 'face opacity too low',
+        detail: `face alpha p90 is ${alpha.p90}`,
       });
     }
 
-    if (alpha && alpha.max - alpha.min < 0.15 && alpha.avg < 0.85) {
+    if (scenario.cells >= 24 && alpha && alpha.max - alpha.min < 0.15) {
       findings.push({
         area: 'cell-color',
         scenario: scenario.name,
@@ -1028,7 +1028,7 @@ function buildFindings(report) {
     }
 
     const value = scenario.colors.metabolicValue;
-    if (value && value.p90 - value.p10 < 0.18) {
+    if (scenario.cells >= 24 && value && value.p90 - value.p10 < 0.18) {
       findings.push({
         area: 'cell-color',
         scenario: scenario.name,
@@ -1058,7 +1058,15 @@ function buildFindings(report) {
     }
 
     const edgeAlpha = scenario.colors.edgeAlpha;
-    if (edgeAlpha && edgeAlpha.p50 < 0.65) {
+    if (edgeAlpha && edgeAlpha.p50 > 0.85) {
+      findings.push({
+        area: 'cell-color',
+        scenario: scenario.name,
+        signal: 'edge opacity too high',
+        detail: `edge alpha median is ${edgeAlpha.p50}`,
+      });
+    }
+    if (edgeAlpha && edgeAlpha.p50 < 0.12) {
       findings.push({
         area: 'cell-color',
         scenario: scenario.name,

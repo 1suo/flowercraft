@@ -1,39 +1,51 @@
 import * as THREE from 'three';
 
+function injectVertexAlpha(material) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute float alpha;\nvarying float vFlowerAlpha;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvFlowerAlpha = clamp(alpha, 0.0, 1.0);',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying float vFlowerAlpha;',
+      )
+      .replace(
+        'vec4 diffuseColor = vec4( diffuse, opacity );',
+        'vec4 diffuseColor = vec4( diffuse, opacity * vFlowerAlpha );',
+      );
+  };
+  material.customProgramCacheKey = () => 'flower-physical-vertex-alpha-v1';
+  return material;
+}
+
 export function createFlowerSurfaceMaterial() {
-  return new THREE.ShaderMaterial({
-    uniforms: {},
-    vertexShader: `
-      attribute float alpha;
-      varying vec3 vColor;
-      varying float vAlpha;
-
-      void main() {
-        vColor = color;
-        vAlpha = alpha;
-        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mvPosition;
-      }
-    `,
-    fragmentShader: `
-      varying vec3 vColor;
-      varying float vAlpha;
-
-      void main() {
-        float density = clamp(vAlpha, 0.0, 1.0);
-        float luma = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
-        vec3 lowDensity = mix(vec3(luma), vColor, 0.34);
-        vec3 denseColor = vColor * (0.82 + density * 0.24);
-        vec3 color = mix(lowDensity, denseColor, 0.34 + density * 0.66);
-        gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
-      }
-    `,
+  return injectVertexAlpha(new THREE.MeshPhysicalMaterial({
     vertexColors: true,
-    transparent: false,
+    transparent: true,
+    opacity: 1,
+    roughness: 0.3,
+    metalness: 0.02,
+    clearcoat: 0.82,
+    clearcoatRoughness: 0.2,
+    sheen: 0.16,
+    sheenRoughness: 0.48,
+    sheenColor: new THREE.Color(0xd8fff2),
+    ior: 1.42,
+    transmission: 0.04,
+    thickness: 0.24,
     side: THREE.DoubleSide,
+    shadowSide: THREE.DoubleSide,
     depthTest: true,
-    depthWrite: true,
-  });
+    depthWrite: false,
+    alphaTest: 0.015,
+  }));
 }
 
 export function createFlowerEdgeMaterial() {

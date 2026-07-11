@@ -480,17 +480,17 @@ export class Cell {
     const faceSpread = faceMax - faceMin;
     const signalIntensity = clamp01(0.46 * view.field + 0.28 * view.renderPigment + 0.16 * view.sitePolarity + 0.10 * view.exposedPolar);
     const permeability = clamp01(0.54 * view.permeability + 0.30 * view.transportAffinity + 0.16 * view.mobilePolarPool);
-    const opticalDepth = (0.22 + moleculeProjection.opacity * 2.20)
-      * (0.42 + chemicalSaturation * 0.86)
-      * (0.82 + Math.log1p(opticalMass) * 0.20)
-      * (0.82 + signalIntensity * 0.42)
-      * (1.14 - permeability * 0.26);
+    const opticalDepth = (0.08 + moleculeProjection.opacity * 1.35)
+      * (0.30 + chemicalSaturation * 0.55)
+      * (0.72 + Math.log1p(opticalMass) * 0.09)
+      * (0.80 + signalIntensity * 0.25)
+      * (1.12 - permeability * 0.38);
     const displayValue = clamp01(
-      0.48
-      + (faceMax - 0.55) * 2.4
-      + (moleculeProjection.value - 0.50) * 0.6
-      + signalIntensity * 0.14
-      - permeability * 0.08
+      0.34
+      + (faceMax - 0.50) * 1.25
+      + (moleculeProjection.value - 0.50) * 0.35
+      + signalIntensity * 0.12
+      - permeability * 0.10
     );
     const baseMetabolic = faceMax > 0.000001
       ? faceTraits.map((channel) => clamp01((channel / faceMax) * displayValue))
@@ -499,26 +499,24 @@ export class Cell {
     const chromaGain = 1 + signalIntensity * 0.48 + moleculeProjection.specificity * 0.18 - permeability * 0.22;
     const metabolic = baseMetabolic.map((channel) => clamp01(metabolicMean + (channel - metabolicMean) * chromaGain));
     const rawEdgeRgb = moleculeProjection.edgeRgb.map(clamp01);
-    const edgeRgb = [
-      clamp01(rawEdgeRgb[0] * 0.60 + faceTraits[2] * 0.40),
-      clamp01(rawEdgeRgb[1] * 0.60 + faceTraits[0] * 0.40),
-      clamp01(rawEdgeRgb[2] * 0.46 + faceTraits[1] * 0.54),
-    ];
-    const edgeMean = (edgeRgb[0] + edgeRgb[1] + edgeRgb[2]) / 3;
-    const edgeChroma = edgeRgb.map((channel) => clamp01(0.5 + (channel - edgeMean) * 1.18));
-    const edgeRotation = Math.floor(clamp01(
-      (moleculeProjection.absorption[0] * 0.37
-      + moleculeProjection.absorption[1] * 0.23
-      + moleculeProjection.edgeOpacity * 0.19
-      + moleculeProjection.specificity * 0.21) % 1,
-    ) * 3) % 3;
-    const structural = edgeRotation === 1
-      ? [edgeChroma[1], edgeChroma[2], edgeChroma[0]]
-      : edgeRotation === 2
-        ? [edgeChroma[2], edgeChroma[0], edgeChroma[1]]
-        : edgeChroma;
+    const edgeCohesion = clamp01(0.46 * view.rigidity + 0.34 * view.persistence + 0.20 * view.motifDominance);
+    const edgeActivity = clamp01(0.44 * view.reactionAffinity + 0.30 * view.siteStrain + 0.26 * view.transportAffinity);
+    const edgeValue = clamp01(0.38 + edgeCohesion * 0.34 + edgeActivity * 0.16 + signalIntensity * 0.08);
+    const rawEdgeMax = Math.max(...rawEdgeRgb);
+    const edgeBase = rawEdgeMax > 0.000001
+      ? rawEdgeRgb.map((channel) => channel / rawEdgeMax * edgeValue)
+      : rawEdgeRgb;
+    const edgeMean = (edgeBase[0] + edgeBase[1] + edgeBase[2]) / 3;
+    const edgeChromaGain = 0.88 + edgeActivity * 0.30 + edgeCohesion * 0.16;
+    const structural = edgeBase.map((channel) => clamp01(edgeMean + (channel - edgeMean) * edgeChromaGain));
     const alpha = clamp01(1 - Math.exp(-opticalDepth));
-    const edgeAlpha = clamp01(0.56 + moleculeProjection.edgeOpacity * 0.34 + signalIntensity * 0.08 + permeability * 0.06);
+    const edgeAlpha = clamp01(
+      0.12
+      + moleculeProjection.edgeOpacity * 0.48
+      + edgeCohesion * 0.18
+      + edgeActivity * 0.10
+      - permeability * 0.16
+    );
 
     return {
       metabolic,
@@ -604,8 +602,8 @@ export class Cell {
       const beerEdgeRgb = edgeAbsorption.map((channel) => clamp01(Math.exp(-channel * (opticalPath * 0.86 + 0.18))));
       const meanRgb = beerRgb.map((channel, index) => clamp01(channel * 0.18 + reflectance[index] * 0.82));
       const meanEdgeRgb = beerEdgeRgb.map((channel, index) => clamp01(channel * 0.18 + edgeReflectance[index] * 0.82));
-      const rgb = meanRgb.map((channel, index) => clamp01(channel * 0.70 + dominantRgb[index] * 0.30));
-      const edgeRgb = meanEdgeRgb.map((channel, index) => clamp01(channel * 0.70 + dominantEdgeRgb[index] * 0.30));
+      const rgb = meanRgb.map((channel, index) => clamp01(channel * 0.58 + dominantRgb[index] * 0.42));
+      const edgeRgb = meanEdgeRgb.map((channel, index) => clamp01(channel * 0.58 + dominantEdgeRgb[index] * 0.42));
       const rgbMax = Math.max(...rgb);
       const rgbMin = Math.min(...rgb);
       projection = {

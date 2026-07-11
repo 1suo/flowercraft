@@ -15,6 +15,7 @@ import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
 import { PhysicsXPBD } from '../src/flower/physicsXPBD.js';
 import { prepareTopologyHandoff } from '../src/flower/topologyHandoff.js';
 import { orientTriangleIndices, triangleSignedVolume } from '../src/flower/triangleOrientation.js';
+import { createFlowerSurfaceMaterial } from '../src/flower/flowerSurfaceMaterial.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
   const seen = new Set();
@@ -1313,16 +1314,27 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     /Math\.abs\(dir\.y\)/,
     'renderer growth seeding should not force new nodes to one side of the Y axis',
   );
+  const surfaceMaterial = createFlowerSurfaceMaterial();
+  assert.equal(surfaceMaterial.isMeshPhysicalMaterial, true, 'flower faces should use the lit physical-plastic material');
+  assert.equal(surfaceMaterial.transparent, true, 'flower faces should blend per-vertex chemical opacity');
+  assert.equal(surfaceMaterial.depthWrite, false, 'transparent flower faces should not mask tissue behind the first shell');
+  assert.ok(surfaceMaterial.clearcoat > 0.7 && surfaceMaterial.roughness < 0.4, 'flower faces should retain clear-coated plastic response');
+  const shaderProbe = {
+    vertexShader: '#include <common>\n#include <begin_vertex>',
+    fragmentShader: '#include <common>\nvec4 diffuseColor = vec4( diffuse, opacity );',
+  };
+  surfaceMaterial.onBeforeCompile(shaderProbe);
+  assert.match(shaderProbe.vertexShader, /attribute float alpha;/, 'physical face shader should receive vertex chemical alpha');
+  assert.match(shaderProbe.fragmentShader, /opacity \* vFlowerAlpha/, 'physical face shader should apply vertex chemical alpha');
+  surfaceMaterial.dispose();
+  assert.match(rendererSource, /new SSAOPass\(/, 'live renderer should add screen-space ambient occlusion');
+  assert.match(rendererSource, /shadowMap\.enabled = true/, 'live renderer should enable soft shadow maps');
   assert.doesNotMatch(
     rendererSource,
-    /hash12\(gl_FragCoord\.xy\)/,
-    'renderer faces should stay on the cheap opaque path instead of dithered alpha hashing',
+    /composer\.render\(\);\s*renderer\.setRenderTarget/,
+    'post-processed scene should not be drawn a second time and artificially increase opacity',
   );
-  assert.match(
-    flowerSurfaceMaterialSource,
-    /transparent:\s*false,[\s\S]*?depthWrite:\s*true/,
-    'renderer face material should stay opaque/depth-writing to avoid transparent face sorting masks',
-  );
+  assert.match(flowerSurfaceMaterialSource, /new THREE\.MeshPhysicalMaterial/, 'shared Lab/Garden face material should be physical');
   assert.match(rendererSource, /createFlowerSurfaceMaterial\(\)/, 'renderer should use the shared flower surface material');
   assert.doesNotMatch(
     rendererSource,
@@ -1474,15 +1486,18 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 
 {
   const dominantChannels = new Set();
+  const dominantEdgeChannels = new Set();
   const hueBins = new Set();
   for (let seed = 1; seed <= 48; seed++) {
     const chemical = new Chemical(`color-spectrum-${seed}`);
     chemical.generateRandom(4 + (seed % 9), { seed: seed * 97 });
     const projection = chemical.getRenderProjection();
     dominantChannels.add(projection.rgb.indexOf(Math.max(...projection.rgb)));
+    dominantEdgeChannels.add(projection.edgeRgb.indexOf(Math.max(...projection.edgeRgb)));
     hueBins.add(Math.min(5, Math.floor(projection.hue * 6)));
   }
   assert.equal(dominantChannels.size, 3, 'formal molecular traits should reach red, green, and blue dominance');
+  assert.equal(dominantEdgeChannels.size, 3, 'bond-network traits should reach red, green, and blue edge dominance');
   assert.equal(hueBins.size, 6, 'formal molecular traits should cover the full six-bin hue wheel');
 
   const base = new Chemical('color-causality');
