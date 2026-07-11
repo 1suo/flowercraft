@@ -1321,8 +1321,9 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const surfaceMaterial = createFlowerSurfaceMaterial();
   assert.equal(surfaceMaterial.isMeshPhysicalMaterial, true, 'flower faces should use the lit physical-plastic material');
   assert.equal(surfaceMaterial.transparent, true, 'flower faces should blend per-vertex chemical opacity');
-  assert.equal(surfaceMaterial.depthWrite, false, 'transparent flower faces should not mask tissue behind the first shell');
-  assert.ok(surfaceMaterial.clearcoat > 0.7 && surfaceMaterial.roughness < 0.4, 'flower faces should retain clear-coated plastic response');
+  assert.equal(surfaceMaterial.depthWrite, true, 'opaque tissue should occlude faces behind it');
+  assert.equal(surfaceMaterial.transmission, 0, 'flower faces should not use a glass transmission response');
+  assert.ok(surfaceMaterial.clearcoat < 0.35 && surfaceMaterial.roughness > 0.5, 'flower faces should retain a rough satin-plastic response');
   const shaderProbe = {
     vertexShader: '#include <common>\n#include <begin_vertex>',
     fragmentShader: '#include <common>\nvec4 diffuseColor = vec4( diffuse, opacity );',
