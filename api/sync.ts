@@ -46,12 +46,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const vipBindingRef = VIP_USERNAMES.has(verifiedUsername)
       ? db.collection('system').doc('vipInviters').collection('bindings').doc(verifiedUsername)
       : null;
+    console.info('sync_stage', { stage: 'authenticated', userId });
     await releaseExpiredReservations(userId, now);
+    console.info('sync_stage', { stage: 'reservations_released', userId });
 
     const requestedReferral = String(body.referralCode || '').trim().toUpperCase().slice(0, 32);
     const referrerQuery = requestedReferral
       ? await db.collection('users').where('referralCode', '==', requestedReferral).limit(1).get()
       : null;
+    console.info('sync_stage', { stage: 'referral_resolved', userId });
     const referrerRef = referrerQuery && !referrerQuery.empty ? referrerQuery.docs[0].ref : null;
 
     const stored = await db.runTransaction(async (tx) => {
@@ -99,11 +102,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       tx.set(userRef, user, { merge: true });
       return user;
     });
+    console.info('sync_stage', { stage: 'user_stored', userId });
 
     const [entitlements, snapshot] = await Promise.all([
       userRef.collection('entitlements').orderBy('acquiredAt', 'desc').limit(100).get(),
       Promise.resolve(userSnapshot(stored, now)),
     ]);
+    console.info('sync_stage', { stage: 'snapshot_ready', userId });
     return res.status(200).json({
       ...snapshot,
       acquiredNodeIds: entitlements.docs.map((doc) => doc.id),
