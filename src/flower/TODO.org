@@ -53,6 +53,12 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-11] Added quarter-turn Garden controls and render-only wind
+    Files changed: scripts/core-invariants.mjs, src/components/GardenTab.vue
+    Docs updated: scripts/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
+    Notes: Garden reserves one-pointer horizontal swipes/left drags for damped 90-degree camera snaps, uses right-drag or two-finger gestures for pan, and OrbitControls wheel/pinch zoom. Its idle loop computes subtle height-weighted wind from immutable normalized baked positions on every frame and drives reconstructed line endpoints from the same deformed vertices plus their normal lift; no animated coordinate is persisted or accumulated.
+    Status: WAITING
+
     [2026-07-11] Restored complete Garden appearance, saved growth age, and active lineage path
     Files changed: src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/flower/bakedMesh.js, src/flower/flowerSurfaceMaterial.js, src/store/gardenStore.js, tests/mvp/bakedMesh.spec.ts
     Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
