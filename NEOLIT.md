@@ -105,6 +105,7 @@ The authenticated application keeps the Lab component mounted while other tabs a
 4. The ordered nodes become a global lineage. Acquired DNA may seed a connected user branch.
 5. Staging and production use separate TON configuration. Staging's `APP_URL` and TonConnect manifest identify `flowercraft-staging.vercel.app`; production must not receive the testnet contract address or RPC endpoint.
 6. The first DNA using a canonical context hash automatically registers that hash on TON with its first minter/time; every later DNA increments its reference count. Supabase retains the full canonical molecule graph under the same SHA-256 because large graph payloads are not duplicated on-chain.
+7. Staging exposes `?deploy-contract=1` only when development features are enabled. This standalone browser screen bypasses Telegram authentication, uses the staging TonConnect manifest, derives DNA Store v3 from the connected wallet as treasury, and submits its state-init deployment directly through browser TonConnect instead of Blueprint's unreliable Node SSE bridge.
 
 ### 7. MVP Commerce and Progression
 1. Telegram `initData` bootstraps the server-owned user snapshot through `/api/sync`. When Vite development has no launch data, the store uses a compile-time development-only snapshot so the local Telegram mock workflow remains usable; deployed builds always require verified `initData`.

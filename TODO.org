@@ -89,6 +89,13 @@
      Notes: Minting now preflights ownership and reconstructs missing Garden-loaded ancestors before any TON prompt. Local Garden provenance repairs stale unminted owner metadata; context propagation stops at immutable minted descendants. DNA Store v3 auto-registers canonical context hashes with first-minter/time and reference counts while full molecule graphs remain content-addressed in Supabase. Status diagnostics use a compact ASCII-separated line; Lab stats use wider number cards and a thin viewport-wide expression row. FlowerCraft code commit: d45bf2a; contract commit: ef3abfc.
      Status: WAITING
 
+*** Agent Notes
+     [2026-07-11] Replaced the hanging Blueprint TonConnect deployment step with a staging browser flow.
+     Files changed: src/App.vue, src/components/ContractDeployment.vue
+     Docs updated: NEOLIT.md (SYSTEM), src/components/NEOLIT.md (COMPONENT), TODO.org
+     Notes: `?deploy-contract=1` is available only in staging builds with development features enabled. It uses FlowerCraft's staging manifest and browser TonConnect to derive and deploy DNA Store v3 with the connected wallet as treasury, avoiding Blueprint's stale Development identity and Node EventSource bridge. Code commit: 4bb1f86.
+     Status: WAITING
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 
