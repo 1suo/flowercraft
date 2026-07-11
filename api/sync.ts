@@ -24,7 +24,7 @@ async function releaseExpiredReservations(userId: string, now: number) {
       tx.update(reservation.ref, { status: 'expired', releasedAt: now });
     }
     user.growth.reservedCells = Math.max(0, user.growth.reservedCells - released);
-    tx.set(userRef, user, { merge: true });
+    tx.set(userRef, user);
   });
 }
 
@@ -94,7 +94,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               ? referrer.premium
               : { active: true, source: 'vip-creator', grantedAt: now };
           }
-          tx.set(referrerRef, referrer, { merge: true });
+          tx.set(referrerRef, referrer);
         }
       }
 
@@ -102,7 +102,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (vipAuthorized && vipBindingRef && !vipBindingDoc?.exists) {
         tx.create(vipBindingRef, { username, userId, boundAt: now });
       }
-      tx.set(userRef, user, { merge: true });
+      tx.set(userRef, user);
       console.info('sync_stage', { stage: 'user_write_queued', userId });
       return user;
     });

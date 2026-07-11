@@ -188,7 +188,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const ownNotifications = notifications.filter((item) => item.userId === userId).length;
       user.unreadNotifications += ownNotifications;
-      tx.set(userRef, user, { merge: true });
+      tx.set(userRef, user);
       for (const notification of notifications) {
         notificationWrite(tx, db, notification.userId, notification.id, notification, now);
       }

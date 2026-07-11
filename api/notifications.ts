@@ -42,7 +42,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
       const user = rollUserRecord(userDoc.data() || {}, Date.now());
       user.unreadNotifications = Math.max(0, user.unreadNotifications - marked);
-      tx.set(userRef, user, { merge: true });
+      tx.set(userRef, user);
     });
     return res.status(200).json({ marked: ids.length });
   } catch (error) {

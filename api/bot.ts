@@ -74,7 +74,7 @@ if (bot) {
       }
       if ('coins' in product && product.coins) user.coins += product.coins;
       user.unreadNotifications += 1;
-      tx.set(userRef, user, { merge: true });
+      tx.set(userRef, user);
       notificationWrite(tx, db, userRef.id, `payment-${chargeId}`, {
         type: 'payment', title: 'Purchase delivered', message: `${product.title} is now active.`
       }, now);
