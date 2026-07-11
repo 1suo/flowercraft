@@ -69,6 +69,12 @@
      Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md (CONTAINER), src/components/NEOLIT.md (COMPONENT), TODO.org
      Notes: Vercel APIs now execute in Frankfurt beside the eu-central-1 Supabase transaction pooler instead of crossing from Washington for every transaction. The authenticated Lab remains mounted under `v-show`, retaining renderer/worker growth and local draft/lineage state for the browser session. Code commit: 7477069.
 
+*** Agent Notes
+     [2026-07-11] Converted Lab interactions to local-first persistence and restored compact mobile action/header composition.
+     Files changed: src/store/lineageStore.js, src/components/lab/{PhytoLab,ActionButtons}.vue, src/components/layout/AppHeader.vue, api/lineages.ts; removed temporary diagnostic logs from api/{sync,game}.ts and api/_utils/database.ts
+     Docs updated: api/NEOLIT.md (CONTAINER), src/store/NEOLIT.md (COMPONENT), src/components/NEOLIT.md, src/components/lab/NEOLIT.md, TODO.org
+     Notes: Growth starts locally in parallel with server reservation and commits accounting in the background. Client-UUID lineage/context changes render immediately and persist through a serialized idempotent queue. Current owners as well as creators may relink unminted contexts. Mobile reserves a bounded TonConnect slot, and mutation seeds render as a corner badge rather than replacing the icon. Code commits: ab11e09, 9184fdd.
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 

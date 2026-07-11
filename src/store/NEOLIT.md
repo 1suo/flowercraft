@@ -23,6 +23,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 
 ### Lineage Store (`lineageStore.js`)
 - Stores retained nodes by id and a selected cursor. Selecting an ancestor never deletes descendants; mutation creates a child branch.
+- Root, child, and context changes update local Lab state immediately with stable client UUIDs. A serialized background queue persists them in parent-before-child order; nodes expose pending/synced/error state, and minting waits for queued persistence.
 - Roots attach a canonical context. Children inherit `effectiveContextId` unless they carry `contextOverrideId`; acquired nodes may seed connected user branches.
 - Relinking a committed genotype saves a canonical context, updates that node in place through `setContext`, and refreshes affected inherited descendants returned by the API. Mutation remains the normal action that creates a generation.
 - Persists contexts/nodes through `/api/lineages`, queries bounded graph scopes, and orchestrates resumable root-to-selected TON minting one generation at a time.
@@ -43,7 +44,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 
 ### Simulation and Resources
 1. Main store syncs actual rolling growth and daily seed state.
-2. A grow action reserves server capacity, passes the allowed-new-cell cap through the renderer worker, and commits actual growth.
+2. A grow action starts renderer growth in parallel with its server capacity reservation, then commits actual growth asynchronously. The visible simulation does not wait for accounting, while the server remains authoritative for totals.
 3. Mutation preview is local; Keep consumes a server seed before persisting the child lineage node.
 
 ### Context-aware Lineage

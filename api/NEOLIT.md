@@ -30,7 +30,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 ## Core Flows
 1. **Session:** Telegram launch data -> `/api/sync` verification -> resource rollover/referral processing -> actual user snapshot.
 2. **Growth:** reserve remaining cell capacity -> worker grows under returned cap -> commit actual cells -> unused capacity released.
-3. **Lineage:** Lab saves canonical context/node -> API resolves nearest override or propagates an in-place context relink -> Postgres tree feeds Lab/Market -> confirmed TON id attaches to the node. Minted nodes cannot be relinked because their TON context hash is immutable.
+3. **Lineage:** Lab assigns a client UUID and updates locally -> its serialized persistence queue saves canonical context/node idempotently -> API resolves nearest override or propagates an in-place context relink -> Postgres tree feeds Lab/Market -> confirmed TON id attaches to the node. A node's creator or current owner may relink an unminted context; minted nodes cannot be relinked because their TON context hash is immutable.
 4. **Payment:** app requests catalog invoice -> Telegram pre-checkout validates payload/amount -> `successful_payment` grants premium/coins once -> snapshot refresh.
 5. **Auction:** transactional bid escrows coins and refunds the prior leader -> closing-time settlement pays seller, burns fee, and grants entitlement once.
 
