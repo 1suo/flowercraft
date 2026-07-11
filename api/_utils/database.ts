@@ -28,6 +28,18 @@ function clean(value: any) {
   return JSON.parse(JSON.stringify(value ?? {}));
 }
 
+function decodeDocument(value: any) {
+  let decoded = value;
+  for (let depth = 0; depth < 2 && typeof decoded === 'string'; depth += 1) {
+    try {
+      decoded = JSON.parse(decoded);
+    } catch {
+      break;
+    }
+  }
+  return decoded;
+}
+
 function validatePath(path: string) {
   const normalized = String(path || '').replace(/^\/+|\/+$/g, '');
   if (!normalized || normalized.split('/').some((segment) => !segment || segment === '.' || segment === '..')) {
@@ -51,7 +63,7 @@ export class DocumentSnapshot {
 
   constructor(ref: DocumentReference, value: any = null) {
     this.ref = ref;
-    this.value = value;
+    this.value = value === null ? null : decodeDocument(value);
   }
 
   get id() { return this.ref.id; }

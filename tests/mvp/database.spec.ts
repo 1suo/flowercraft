@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { db } from '../../api/_utils/database';
+import { db, DocumentReference, DocumentSnapshot } from '../../api/_utils/database';
 
 describe('Supabase database adapter', () => {
   const originalUrl = process.env.SUPABASE_DATABASE_URL;
@@ -14,5 +14,15 @@ describe('Supabase database adapter', () => {
       status: 503,
       code: 'database_unconfigured',
     });
+  });
+
+  it('decodes JSON-string document payloads returned by the pooler', () => {
+    const snapshot = new DocumentSnapshot(
+      new DocumentReference('users/42/growthReservations/reserve-1'),
+      JSON.stringify({ status: 'reserved', allowedCells: 30 }),
+    );
+
+    expect(snapshot.exists).toBe(true);
+    expect(snapshot.data()).toEqual({ status: 'reserved', allowedCells: 30 });
   });
 });
