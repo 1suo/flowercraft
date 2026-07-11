@@ -9,13 +9,12 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Activity, BookOpen, Flower2, FlaskConical, Leaf, LockKeyhole, ShoppingBag, Users } from 'lucide-vue-next';
+import { Activity, BookOpen, FlaskConical, Leaf, LockKeyhole, ShoppingBag, Users } from 'lucide-vue-next';
 const props = defineProps<{ currentPage: string; devFeatures?: boolean; chemistryLocked?: boolean }>();
 defineEmits<{ navigate: [page: string] }>();
 const activeId = computed(() => props.currentPage === 'premium' ? 'chemistry' : props.currentPage);
 const navItems = computed(() => [
   { id: 'lab', label: 'LAB', icon: Leaf },
-  { id: 'garden', label: 'GARDEN', icon: Flower2 },
   { id: 'chemistry', label: 'CHEM', icon: FlaskConical, locked: props.chemistryLocked },
   ...(props.devFeatures ? [{ id: 'evolution', label: 'EVO', icon: Activity }, { id: 'guide', label: 'GUIDE', icon: BookOpen }] : []),
   { id: 'market', label: 'MARKET', icon: ShoppingBag },

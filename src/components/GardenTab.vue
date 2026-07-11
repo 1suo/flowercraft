@@ -1,6 +1,5 @@
 <template>
   <section class="garden-page">
-    <AppHeader icon="G" title="Garden" :subtitle="subtitle" />
     <div class="garden-toolbar">
       <button :class="{ active: view === 'active' }" @click="view = 'active'">Growing tips</button>
       <button :class="{ active: view === 'archived' }" @click="view = 'archived'">Archive</button>
@@ -43,9 +42,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three';
 import { ArchiveRestore, FlaskConical, Trash2 } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
+import { createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { useGardenStore } from '../store/gardenStore.js';
 import { useUiStore } from '../store/uiStore';
-import AppHeader from './layout/AppHeader.vue';
 
 const emit = defineEmits<{ openLab: [nodeId: string] }>();
 const garden = useGardenStore();
@@ -56,7 +55,6 @@ const selected = ref<any>(null);
 const pendingAction = ref('');
 const busy = ref(false);
 const visibleItems = computed(() => garden.items.filter((item: any) => item.status === view.value));
-const subtitle = computed(() => view.value === 'active' ? 'Last grown flower in each retained branch' : 'Minted and acquired flowers kept out of the grid');
 
 let scene: THREE.Scene | null = null;
 let camera: THREE.OrthographicCamera | null = null;
@@ -122,15 +120,33 @@ const rebuildScene = () => {
       for (let index = 1; index < positions.length; index += 3) positions[index] -= minY;
       geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
       geometry.setAttribute('color', new THREE.BufferAttribute(baked.colors, 3));
+      geometry.setAttribute('alpha', new THREE.BufferAttribute(baked.alphas, 1));
       geometry.setIndex(new THREE.BufferAttribute(baked.indices, 1));
-      geometry.computeVertexNormals();
-      const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.04, side: THREE.DoubleSide });
-      const mesh = new THREE.Mesh(geometry, material);
+      const mesh = new THREE.Mesh(geometry, createFlowerSurfaceMaterial());
       const column = itemIndex % columns;
       const row = Math.floor(itemIndex / columns);
-      mesh.position.set((column - (columns - 1) / 2) * 4.2, 0, (row - (rows - 1) / 2) * 4.2);
+      const x = (column - (columns - 1) / 2) * 4.5 + (row % 2 ? 0.65 : 0);
+      const z = (row - (rows - 1) / 2) * 4.5;
+      mesh.position.set(x, 0.24, z);
       mesh.userData.item = item;
       flowerGroup?.add(mesh);
+
+      const plinth = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.72, 1.9, 0.18, 48),
+        new THREE.MeshStandardMaterial({ color: 0x09130f, roughness: 0.92, metalness: 0.08 }),
+      );
+      plinth.position.set(x, 0.08, z);
+      plinth.userData.item = item;
+      flowerGroup?.add(plinth);
+      const halo = new THREE.Mesh(
+        new THREE.RingGeometry(1.48, 1.62, 64),
+        new THREE.MeshBasicMaterial({ color: 0x285844, transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
+      );
+      halo.rotation.x = -Math.PI / 2;
+      halo.position.set(x, 0.185, z);
+      halo.userData.item = item;
+      halo.userData.spotHalo = true;
+      flowerGroup?.add(halo);
     } catch {
       // Invalid server payloads are omitted; codec validation prevents saving new ones.
     }
@@ -147,6 +163,11 @@ const selectAtPointer = (event: PointerEvent) => {
   const hit: any = raycaster.intersectObjects(flowerGroup.children, false)[0]?.object;
   selected.value = hit?.userData?.item || null;
   pendingAction.value = '';
+  flowerGroup.children.forEach((object: any) => {
+    if (!object.userData.spotHalo) return;
+    object.material.color.setHex(object.userData.item?.nodeId === selected.value?.nodeId ? 0x63f2ae : 0x285844);
+    object.material.opacity = object.userData.item?.nodeId === selected.value?.nodeId ? 0.95 : 0.55;
+  });
   renderer?.render(scene, camera);
 };
 
@@ -191,20 +212,25 @@ const confirmAction = async (action: string) => {
 onMounted(async () => {
   if (!viewport.value) return;
   scene = new THREE.Scene();
-  scene.background = new THREE.Color('#030706');
+  scene.background = new THREE.Color('#020504');
+  scene.fog = new THREE.FogExp2(0x020504, 0.026);
   camera = new THREE.OrthographicCamera(-8, 8, 8, -8, 0.1, 100);
   camera.position.set(12, 10, 12);
   camera.lookAt(0, 1, 0);
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   viewport.value.appendChild(renderer.domElement);
-  scene.add(new THREE.HemisphereLight(0xb8ffe0, 0x101612, 1.4));
+  scene.add(new THREE.HemisphereLight(0x9fffd7, 0x050806, 1.2));
   const key = new THREE.DirectionalLight(0xffffff, 1.8);
   key.position.set(6, 12, 8);
   scene.add(key);
-  const grid = new THREE.GridHelper(80, 20, 0x24483a, 0x10231c);
-  grid.position.y = -0.04;
-  scene.add(grid);
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(48, 96),
+    new THREE.MeshStandardMaterial({ color: 0x030906, roughness: 1, metalness: 0 }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -0.02;
+  scene.add(floor);
   resizeObserver = new ResizeObserver(updateCamera);
   resizeObserver.observe(viewport.value);
   updateCamera();
@@ -225,15 +251,15 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .garden-page { @apply relative h-full min-h-0 flex flex-col bg-void; }
-.garden-toolbar { @apply z-10 flex h-10 shrink-0 items-center gap-1 border-b border-white/10 bg-black/70 px-3; }
-.garden-toolbar button { @apply rounded-lg px-3 py-1.5 font-mono text-[9px] uppercase text-dark-500; }
-.garden-toolbar button.active { @apply bg-primary-500/15 text-primary-300; }
+.garden-toolbar { @apply z-10 flex h-11 shrink-0 items-center gap-1 border-b border-white/10 bg-black/80 px-3; }
+.garden-toolbar button { @apply rounded-full border border-transparent px-3 py-1.5 font-mono text-[8px] uppercase tracking-wider text-dark-500; }
+.garden-toolbar button.active { @apply border-primary-500/20 bg-primary-500/10 text-primary-300; }
 .garden-toolbar span { @apply ml-auto font-mono text-[8px] uppercase text-dark-600; }
 .garden-viewport { @apply relative min-h-0 flex-1 overflow-hidden; touch-action: none; }
 .garden-viewport :deep(canvas) { @apply absolute inset-0 h-full w-full; }
 .garden-state { @apply absolute inset-0 z-10 flex items-center justify-center p-8 text-center font-mono text-xs text-dark-500 pointer-events-none; }
 .garden-state.error { @apply text-red-300; }
-.garden-card { @apply absolute bottom-20 left-3 right-3 z-20 flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/80 p-3 backdrop-blur-xl; }
+.garden-card { @apply absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-3 rounded-2xl border border-primary-500/15 bg-black/85 p-3 backdrop-blur-xl; box-shadow: 0 18px 50px rgb(0 0 0 / 0.48), inset 0 1px rgb(255 255 255 / 0.04); }
 .garden-card > div:first-child { @apply min-w-0; }
 .garden-card span { @apply font-mono text-[7px] uppercase tracking-wider text-primary-400; }
 .garden-card strong { @apply block truncate font-mono text-xs font-normal text-white; }

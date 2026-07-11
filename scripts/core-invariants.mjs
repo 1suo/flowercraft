@@ -1307,6 +1307,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'GPU XPBD should stop full-strength global/collision repair after alpha cooldown',
   );
   const rendererSource = readFileSync(new URL('../src/components/FlowerRenderer.vue', import.meta.url), 'utf8');
+  const flowerSurfaceMaterialSource = readFileSync(new URL('../src/flower/flowerSurfaceMaterial.js', import.meta.url), 'utf8');
   assert.doesNotMatch(
     rendererSource,
     /Math\.abs\(dir\.y\)/,
@@ -1318,10 +1319,11 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'renderer faces should stay on the cheap opaque path instead of dithered alpha hashing',
   );
   assert.match(
-    rendererSource,
+    flowerSurfaceMaterialSource,
     /transparent:\s*false,[\s\S]*?depthWrite:\s*true/,
     'renderer face material should stay opaque/depth-writing to avoid transparent face sorting masks',
   );
+  assert.match(rendererSource, /createFlowerSurfaceMaterial\(\)/, 'renderer should use the shared flower surface material');
   assert.doesNotMatch(
     rendererSource,
     /const backFaceMaterial = createFaceMaterial/,
