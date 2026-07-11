@@ -7,6 +7,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 - Node.js 24 TypeScript functions, grammY bot webhook, and Postgres.js connected to Supabase's transaction pooler with prepared statements disabled. The root `package.json` pins `engines.node` to `24.x` so legacy Vercel project settings cannot deploy these functions on deprecated Node 20.
 - The package runs as native ESM. Relative imports inside `api/` use explicit `.js` specifiers; TypeScript resolves them to the `.ts` sources and Vercel resolves the emitted `.js` modules at runtime.
 - User APIs require fresh Telegram Mini App `initData` in `Authorization`; identity is never accepted from a request body.
+- Verified Telegram profile photos are accepted only as bounded HTTPS URLs and returned in the user snapshot for the header avatar.
 - SQL transactions own all balance/resource/reward mutations. Product prices and economy constants are server-side.
 
 ## APIs
@@ -21,6 +22,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 
 ## Supabase Model
 - `public.flowercraft_documents` stores path-addressed JSONB documents and their direct collection path. This preserves the existing domain paths (`users/{telegramId}`, `chemicalContexts/{hash}`, `lineageNodes/{id}`, auctions, bids, entitlements, notifications, payments, and game events) without retaining a Firebase dependency.
+- The compatibility adapter decodes JSON-string payloads returned by the transaction pooler before exposing document data. Full user writes replace the canonical bounded schema instead of JSONB-merging unknown fields, preventing corrupt payload retention and stale default state.
 - GIN and expression indexes cover JSONB containment, collection scans, numeric score/time ordering, status, referral code, node id, primary parent, and parent arrays.
 - Row-level security is enabled with no client policies. Only the server-side Postgres pooler credential can access state; Telegram remains the user authentication boundary.
 - `supabase/migrations/202607110001_flowercraft_documents.sql` is the source of truth. Staging and production use separate Supabase projects and apply the same migration.

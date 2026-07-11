@@ -57,6 +57,12 @@
      Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md (CONTAINER), TODO.org
      Notes: The legacy Vercel project setting deployed functions on deprecated Node 20 and repeatedly killed cold `/api/sync` instances before handler execution. The repository now overrides the runtime with Node 24; the rebuilt staging deployment passed five cold request probes with no 500/OOM logs. Code commit: 1839da7.
 
+*** Agent Notes
+     [2026-07-11] Repaired Supabase document decoding, bounded user persistence, staging action consistency, and Telegram profile display.
+     Files changed: api/_utils/{database,users,auth}.ts, api/{sync,game,bot,notifications}.ts, src/store/{index,lineageStore}.js, src/components/lab/PhytoLab.vue, src/components/layout/AppHeader.vue, tests/mvp/{database,users}.spec.ts
+     Docs updated: api/NEOLIT.md (CONTAINER), src/store/NEOLIT.md (COMPONENT), src/components/NEOLIT.md (COMPONENT), TODO.org
+     Notes: A JSON-string pooler payload had been treated as an object, causing missing reservation status, reverted coins/tasks, and anonymous leaderboard rows; a previously merged unknown field also inflated one user document to 126 MB. Document reads now decode pooled JSON, full users are canonical bounded replacements, concurrent lineage-root startup is deduplicated, the Lab keeps a visible loading flower/skeleton, and verified bounded HTTPS Telegram photos render in the header with initials fallback. Code commits: 419ecda, 38706ef, e5c8980, 8c95d52, 122c2a3, 0538205.
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 

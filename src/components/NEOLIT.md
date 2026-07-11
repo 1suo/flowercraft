@@ -15,7 +15,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 - **Social (`social/`):** League leaderboard, sequential tasks, notifications, referrals, and premium progress. See `social/NEOLIT.md`.
 
 ### 2. Layout (`layout/`)
-- `AppHeader.vue`: Account-wide coins, leaderboard score, premium state, and TonConnect. Mobile reserves enough width for the wallet control; action-specific growth and mutation budgets do not live in global chrome. Persistent notifications are accessed through Social/Inbox.
+- `AppHeader.vue`: Authenticated Telegram avatar/name with initials fallback, account-wide coins, leaderboard score, premium state, and TonConnect. Mobile keeps the avatar visible while collapsing its name and reserves enough width for the wallet control; action-specific growth and mutation budgets do not live in global chrome. Persistent notifications are accessed through Social/Inbox.
 - `BottomNavigation.vue`: Production shows Lab, premium-gated Chemistry, Market, and Social. Staging may additionally enable Evolution and Guide through build-time feature flags.
 
 ### 3. Primitives (`ui/`)
