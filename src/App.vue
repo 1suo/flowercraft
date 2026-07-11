@@ -11,8 +11,8 @@
       />
       <template v-else>
         <main class="main-content">
-          <PhytoLab v-if="currentPage === 'lab'" />
-          <ChemistryTab v-else-if="currentPage === 'chemistry'" />
+          <PhytoLab v-show="currentPage === 'lab'" />
+          <ChemistryTab v-if="currentPage === 'chemistry'" />
           <PremiumGate v-else-if="currentPage === 'premium'" @purchased="currentPage = 'chemistry'" />
           <EvolutionTab v-else-if="devFeatures && currentPage === 'evolution'" />
           <GuideTab v-else-if="devFeatures && currentPage === 'guide'" />
