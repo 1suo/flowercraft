@@ -1361,3 +1361,9 @@
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
     Notes: Replaced iterative custom PBR tuning with the official Three.js geometry-showcase structure: neutral ambient light, a camera-mounted point light, and MeshPhongMaterial. Adapted it to flat-shaded low-poly chemistry with shininess 18, dark specular, front faces only, no environment/SSAO/Lab self-shadow map, and the existing selective chemistry alpha. Replaced normal/clip-space edge lifting with true-position edges plus face polygon offset and reduced edge display alpha. Garden keeps only a weak biased directional key for floor/plinth shadows. Captured the actual host Lab at age 10/21 cells after the change; black gradients, gray internal layers, and wireframe overlay were absent. No topology evolution was run.
     Status: WAITING
+
+    [2026-07-11] Filled folded faces without promoting edges to an overlay
+    Files changed: src/flower/flowerSurfaceMaterial.js, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
+    Notes: Changed flat Phong faces from front-only to double-sided single-pass rendering so locally folded/back-facing facets do not disappear while their independent edges remain. Single-pass mode avoids the prior two-layer transparent-shell artifact. Halved face polygon offset so true-position depth-tested edges remain stable but less visibly raised over faces. Captured the actual age-10/21-cell Lab specimen after the change and verified the studio-plastic appearance remained stable. No topology evolution was run.
+    Status: WAITING
