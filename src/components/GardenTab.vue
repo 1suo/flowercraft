@@ -354,7 +354,7 @@ onMounted(async () => {
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   viewport.value.appendChild(renderer.domElement);
@@ -371,8 +371,8 @@ onMounted(async () => {
   controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
   controls.touches.ONE = THREE.TOUCH.ROTATE;
   controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
-  scene.add(new THREE.HemisphereLight(0x9fffd7, 0x050806, 1.2));
-  const key = new THREE.DirectionalLight(0xffffff, 1.8);
+  scene.add(new THREE.HemisphereLight(0x9fffd7, 0x050806, 0.9));
+  const key = new THREE.DirectionalLight(0xffffff, 1.3);
   key.position.set(6, 12, 8);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);

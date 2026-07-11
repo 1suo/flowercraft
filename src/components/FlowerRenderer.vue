@@ -56,9 +56,9 @@ const USE_XPBD_CPU = USE_XPBD && PHYSICS_EXECUTION !== "gpu";
 const USE_GPU = PHYSICS_ALGORITHM === "graph" && PHYSICS_EXECUTION === "gpu";
 const USE_WORKER = PHYSICS_ALGORITHM === "graph" && PHYSICS_EXECUTION === "cpu";
 const RENDER_EDGE_CAP = PHYSICS_CONFIG.maxRelaxedEdgeLength;
-const BLOOM_STRENGTH = 0.2;
-const BLOOM_RADIUS = 0.5;
-const BLOOM_THRESHOLD = 0.02;
+const BLOOM_STRENGTH = 0.12;
+const BLOOM_RADIUS = 0.35;
+const BLOOM_THRESHOLD = 0.55;
 const ROOT_INDICATOR_SEGMENTS = 80;
 const ROOT_INDICATOR_MAX_RINGS = 16;
 const ROOT_MUTATION_RINGS = 3;
@@ -1740,7 +1740,7 @@ onMounted(async () => {
   renderer.setPixelRatio(window.devicePixelRatio);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   rendererContainer.value.appendChild(renderer.domElement);
@@ -1759,8 +1759,8 @@ onMounted(async () => {
   camera.position.set(0, 100, 100);
   camera.lookAt(0, 0, 0);
 
-  scene.add(new THREE.HemisphereLight(0xb8ffe9, 0x07100d, 1.35));
-  const keyLight = new THREE.DirectionalLight(0xffffff, 2.4);
+  scene.add(new THREE.HemisphereLight(0xb8ffe9, 0x07100d, 1.05));
+  const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
   keyLight.position.set(80, 130, 95);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(1024, 1024);
@@ -1772,7 +1772,7 @@ onMounted(async () => {
   keyLight.shadow.camera.bottom = -180;
   keyLight.shadow.bias = -0.0004;
   scene.add(keyLight);
-  const rimLight = new THREE.DirectionalLight(0x7fa9ff, 1.15);
+  const rimLight = new THREE.DirectionalLight(0x7fa9ff, 0.35);
   rimLight.position.set(-90, 35, -70);
   scene.add(rimLight);
 
