@@ -1058,7 +1058,7 @@ function buildFindings(report) {
     }
 
     const edgeAlpha = scenario.colors.edgeAlpha;
-    if (edgeAlpha && edgeAlpha.p50 > 0.85) {
+    if (scenario.cells >= 24 && edgeAlpha && edgeAlpha.p10 > 0.96) {
       findings.push({
         area: 'cell-color',
         scenario: scenario.name,

@@ -495,13 +495,14 @@ export class Cell {
       + 0.08 * view.strain
     );
     const materialAmount = clamp01(1 - Math.exp(-opticalMass / 48));
-    const transparency = clamp01(
+    const transparencyPotential = clamp01(
       0.55 * faceOpenness
       + 0.25 * (1 - faceCohesion)
       + 0.20 * (1 - materialAmount)
       - 0.40 * moleculeProjection.opacity
       - 0.08 * chemicalSaturation
     );
+    const transparency = clamp01((transparencyPotential - 0.32) / 0.35);
     const displayValue = clamp01(
       0.34
       + (faceMax - 0.50) * 1.25
@@ -526,13 +527,13 @@ export class Cell {
     const edgeMean = (edgeBase[0] + edgeBase[1] + edgeBase[2]) / 3;
     const edgeChromaGain = 0.88 + edgeActivity * 0.30 + edgeCohesion * 0.16;
     const structural = edgeBase.map((channel) => clamp01(edgeMean + (channel - edgeMean) * edgeChromaGain));
-    const alpha = clamp01(0.98 - 1.20 * transparency * transparency);
+    const alpha = clamp01(1 - 1.20 * transparency * transparency);
     const edgeAlpha = clamp01(
-      0.58
-      + moleculeProjection.edgeOpacity * 0.30
-      + edgeCohesion * 0.26
-      + edgeActivity * 0.10
-      - permeability * 0.22
+      0.82
+      + moleculeProjection.edgeOpacity * 0.28
+      + edgeCohesion * 0.22
+      + edgeActivity * 0.08
+      - permeability * 0.18
     );
 
     return {
