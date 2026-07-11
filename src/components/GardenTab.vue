@@ -6,7 +6,13 @@
       <span>{{ visibleItems.length }} flowers</span>
     </div>
 
-    <div ref="viewport" class="garden-viewport" @pointerup="selectAtPointer" @wheel.prevent="zoom">
+    <div
+      ref="viewport"
+      class="garden-viewport"
+      @pointerdown="beginPointerGesture"
+      @pointerup="endPointerGesture"
+      @pointercancel="cancelPointerGesture"
+    >
       <div v-if="garden.loading" class="garden-state">Loading baked flowers…</div>
       <div v-else-if="garden.error" class="garden-state error">{{ garden.error }}</div>
       <div v-else-if="!visibleItems.length" class="garden-state">
@@ -40,6 +46,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ArchiveRestore, FlaskConical, Trash2 } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
@@ -59,9 +66,15 @@ const visibleItems = computed(() => garden.items.filter((item: any) => item.stat
 let scene: THREE.Scene | null = null;
 let camera: THREE.OrthographicCamera | null = null;
 let renderer: THREE.WebGLRenderer | null = null;
+let controls: OrbitControls | null = null;
 let flowerGroup: THREE.Group | null = null;
 let resizeObserver: ResizeObserver | null = null;
-let zoomLevel = 1;
+let animationFrame = 0;
+let cameraYaw = Math.PI / 4;
+let targetCameraYaw = Math.PI / 4;
+let gestureStart: { id: number; x: number; y: number } | null = null;
+let multiPointerGesture = false;
+const activePointers = new Set<number>();
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 
@@ -83,7 +96,7 @@ const updateCamera = () => {
   const count = Math.max(1, visibleItems.value.length);
   const columns = Math.ceil(Math.sqrt(count));
   const rows = Math.ceil(count / columns);
-  const extent = Math.max(6, columns * 2.8, rows * 2.8) / zoomLevel;
+  const extent = Math.max(6, columns * 2.8, rows * 2.8);
   const aspect = width / height;
   camera.left = -extent * aspect;
   camera.right = extent * aspect;
@@ -133,11 +146,17 @@ const rebuildScene = () => {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.userData.item = item;
+      mesh.userData.windBase = positions.slice();
+      mesh.userData.windMinY = 0;
+      mesh.userData.windHeight = Math.max(0.001, size.y * scale);
+      mesh.userData.windPhase = itemIndex * 1.71;
       flowerGroup?.add(mesh);
 
       const edgePositions: number[] = [];
       const edgeColors: number[] = [];
       const edgeAlphas: number[] = [];
+      const edgeVertices: number[] = [];
+      const edgeLifts: number[] = [];
       const seenEdges = new Set<string>();
       for (let index = 0; index < baked.indices.length; index += 3) {
         const triangle = [baked.indices[index], baked.indices[index + 1], baked.indices[index + 2]];
@@ -147,6 +166,8 @@ const rebuildScene = () => {
           seenEdges.add(key);
           for (const vertex of [start, end]) {
             const normals = geometry.attributes.normal.array;
+            edgeVertices.push(vertex);
+            edgeLifts.push(normals[vertex * 3] * 0.018, normals[vertex * 3 + 1] * 0.018, normals[vertex * 3 + 2] * 0.018);
             edgePositions.push(
               positions[vertex * 3] + normals[vertex * 3] * 0.018,
               positions[vertex * 3 + 1] + normals[vertex * 3 + 1] * 0.018,
@@ -165,6 +186,9 @@ const rebuildScene = () => {
       edges.position.copy(mesh.position);
       edges.renderOrder = 2;
       edges.userData.item = item;
+      edges.userData.windMesh = mesh;
+      edges.userData.windVertices = edgeVertices;
+      edges.userData.windLifts = edgeLifts;
       flowerGroup?.add(edges);
 
       const plinth = new THREE.Mesh(
@@ -206,12 +230,83 @@ const selectAtPointer = (event: PointerEvent) => {
     object.material.color.setHex(object.userData.item?.nodeId === selected.value?.nodeId ? 0x63f2ae : 0x285844);
     object.material.opacity = object.userData.item?.nodeId === selected.value?.nodeId ? 0.95 : 0.55;
   });
-  renderer?.render(scene, camera);
 };
 
-const zoom = (event: WheelEvent) => {
-  zoomLevel = Math.max(0.65, Math.min(2.2, zoomLevel * (event.deltaY > 0 ? 0.9 : 1.1)));
-  updateCamera();
+const beginPointerGesture = (event: PointerEvent) => {
+  activePointers.add(event.pointerId);
+  if (activePointers.size > 1) multiPointerGesture = true;
+  if (activePointers.size === 1 && (event.pointerType !== 'mouse' || event.button === 0)) {
+    gestureStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  }
+};
+
+const endPointerGesture = (event: PointerEvent) => {
+  const start = gestureStart?.id === event.pointerId ? gestureStart : null;
+  const wasMulti = multiPointerGesture;
+  activePointers.delete(event.pointerId);
+  if (!activePointers.size) multiPointerGesture = false;
+  if (!start || wasMulti) { gestureStart = null; return; }
+  const dx = event.clientX - start.x;
+  const dy = event.clientY - start.y;
+  gestureStart = null;
+  if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+    targetCameraYaw += dx > 0 ? -Math.PI / 2 : Math.PI / 2;
+    return;
+  }
+  if (Math.hypot(dx, dy) < 9) selectAtPointer(event);
+};
+
+const cancelPointerGesture = (event: PointerEvent) => {
+  activePointers.delete(event.pointerId);
+  if (gestureStart?.id === event.pointerId) gestureStart = null;
+  if (!activePointers.size) multiPointerGesture = false;
+};
+
+const animateGarden = (now: number) => {
+  animationFrame = requestAnimationFrame(animateGarden);
+  controls?.update();
+  if (camera && controls) {
+    const yawDelta = Math.atan2(Math.sin(targetCameraYaw - cameraYaw), Math.cos(targetCameraYaw - cameraYaw));
+    cameraYaw += yawDelta * 0.12;
+    if (Math.abs(yawDelta) < 0.0005) cameraYaw = targetCameraYaw;
+    const offset = camera.position.clone().sub(controls.target);
+    const radius = Math.max(0.001, Math.hypot(offset.x, offset.z));
+    camera.position.x = controls.target.x + Math.sin(cameraYaw) * radius;
+    camera.position.z = controls.target.z + Math.cos(cameraYaw) * radius;
+    camera.lookAt(controls.target);
+  }
+  const seconds = now * 0.001;
+  flowerGroup?.children.forEach((object: any) => {
+    if (object.isMesh && object.userData.windBase) {
+      const base = object.userData.windBase as Float32Array;
+      const output = object.geometry.attributes.position.array as Float32Array;
+      const minY = object.userData.windMinY;
+      const height = object.userData.windHeight;
+      const phase = object.userData.windPhase;
+      for (let index = 0; index < output.length; index += 3) {
+        const t = Math.max(0, Math.min(1, (base[index + 1] - minY) / height));
+        const amplitude = 0.018 + 0.085 * t * t;
+        const wave = seconds * 0.72 + base[index + 1] * 0.82 + phase;
+        output[index] = base[index] + Math.sin(wave) * amplitude;
+        output[index + 1] = base[index + 1] + Math.sin(wave * 0.63 + base[index] * 0.35) * amplitude * 0.12;
+        output[index + 2] = base[index + 2] + Math.cos(wave * 0.91) * amplitude * 0.58;
+      }
+      object.geometry.attributes.position.needsUpdate = true;
+    } else if (object.isLineSegments && object.userData.windMesh) {
+      const source = object.userData.windMesh.geometry.attributes.position.array as Float32Array;
+      const output = object.geometry.attributes.position.array as Float32Array;
+      const vertices = object.userData.windVertices as number[];
+      const lifts = object.userData.windLifts as number[];
+      for (let index = 0; index < vertices.length; index++) {
+        const vertex = vertices[index];
+        output[index * 3] = source[vertex * 3] + lifts[index * 3];
+        output[index * 3 + 1] = source[vertex * 3 + 1] + lifts[index * 3 + 1];
+        output[index * 3 + 2] = source[vertex * 3 + 2] + lifts[index * 3 + 2];
+      }
+      object.geometry.attributes.position.needsUpdate = true;
+    }
+  });
+  if (renderer && scene && camera) renderer.render(scene, camera);
 };
 
 const openSelected = async () => {
@@ -263,6 +358,19 @@ onMounted(async () => {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   viewport.value.appendChild(renderer.domElement);
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.1;
+  controls.enableRotate = false;
+  controls.enablePan = true;
+  controls.enableZoom = true;
+  controls.minZoom = 0.65;
+  controls.maxZoom = 2.8;
+  controls.target.set(0, 1, 0);
+  controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+  controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
+  controls.touches.ONE = THREE.TOUCH.ROTATE;
+  controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
   scene.add(new THREE.HemisphereLight(0x9fffd7, 0x050806, 1.2));
   const key = new THREE.DirectionalLight(0xffffff, 1.8);
   key.position.set(6, 12, 8);
@@ -289,12 +397,15 @@ onMounted(async () => {
   try { await garden.load(); } catch {}
   await nextTick();
   rebuildScene();
+  animationFrame = requestAnimationFrame(animateGarden);
 });
 
 watch([visibleItems, view], () => { selected.value = null; pendingAction.value = ''; rebuildScene(); }, { deep: true });
 
 onBeforeUnmount(() => {
+  cancelAnimationFrame(animationFrame);
   resizeObserver?.disconnect();
+  controls?.dispose();
   disposeGroup();
   renderer?.dispose();
   renderer?.domElement.remove();

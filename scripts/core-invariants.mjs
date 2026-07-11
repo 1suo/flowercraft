@@ -1309,6 +1309,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   );
   const rendererSource = readFileSync(new URL('../src/components/FlowerRenderer.vue', import.meta.url), 'utf8');
   const flowerSurfaceMaterialSource = readFileSync(new URL('../src/flower/flowerSurfaceMaterial.js', import.meta.url), 'utf8');
+  const gardenSource = readFileSync(new URL('../src/components/GardenTab.vue', import.meta.url), 'utf8');
   assert.doesNotMatch(
     rendererSource,
     /Math\.abs\(dir\.y\)/,
@@ -1336,6 +1337,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   );
   assert.match(flowerSurfaceMaterialSource, /new THREE\.MeshPhysicalMaterial/, 'shared Lab/Garden face material should be physical');
   assert.match(rendererSource, /createFlowerSurfaceMaterial\(\)/, 'renderer should use the shared flower surface material');
+  assert.match(gardenSource, /targetCameraYaw[\s\S]*?Math\.PI \/ 2/, 'Garden swipe rotation should remain a quarter-turn snap');
+  assert.match(gardenSource, /windBase[\s\S]*?requestAnimationFrame\(animateGarden\)/, 'Garden wind should deform from immutable baked base positions');
   assert.doesNotMatch(
     rendererSource,
     /const backFaceMaterial = createFaceMaterial/,
