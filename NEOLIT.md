@@ -42,7 +42,7 @@ Tracked Supabase Postgres schema and indexes. See `supabase/NEOLIT.md`.
 
 ### 5. Blockchain (External)
 - **Networks:** TON testnet for staging and TON mainnet for production.
-- **Contract source:** `../edenica-contract/contracts/dna_store.tact`.
+- **Contract source:** `../edenica-contract/contracts/dna_store.tact` (DNA Store v3).
 - **Interaction:** Environment-selected Edenica DNA Store v2 via `flowerStore.js` and TonConnect. The contract owns fixed-price transfers; Supabase Postgres owns app-coin lineage-access auctions.
 
 ### 6. MVP Persistence and Economy
@@ -104,6 +104,7 @@ The authenticated application keeps the Lab component mounted while other tabs a
 3. Root DNA supplies a context hash; descendants inherit the primary parent's effective hash unless they override it.
 4. The ordered nodes become a global lineage. Acquired DNA may seed a connected user branch.
 5. Staging and production use separate TON configuration. Staging's `APP_URL` and TonConnect manifest identify `flowercraft-staging.vercel.app`; production must not receive the testnet contract address or RPC endpoint.
+6. The first DNA using a canonical context hash automatically registers that hash on TON with its first minter/time; every later DNA increments its reference count. Supabase retains the full canonical molecule graph under the same SHA-256 because large graph payloads are not duplicated on-chain.
 
 ### 7. MVP Commerce and Progression
 1. Telegram `initData` bootstraps the server-owned user snapshot through `/api/sync`. When Vite development has no launch data, the store uses a compile-time development-only snapshot so the local Telegram mock workflow remains usable; deployed builds always require verified `initData`.

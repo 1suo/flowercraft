@@ -19,14 +19,14 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 - Creates simulation `Flower` instances from genotype plus the resolved serialized environment context.
 - Owns mutation/context/new-lineage controls and the active genotype used by the renderer.
 - TON network, RPC, DNA Store v2 address, and manifest URL come from build environment variables.
-- Uses generated v2 ABI helpers for deploy, price, sale, and buy messages; no contract payload is hand-coded.
+- Uses generated v3 ABI helpers for deploy, price, sale, buy, and on-chain context-registry reads; no contract payload is hand-coded.
 
 ### Lineage Store (`lineageStore.js`)
 - Stores retained nodes by id and a selected cursor. Selecting an ancestor never deletes descendants; mutation creates a child branch.
 - Root, child, and context changes update local Lab state immediately with stable client UUIDs. A serialized background queue persists them in parent-before-child order; nodes expose pending/synced/error state, and minting waits for queued persistence.
 - Roots attach a canonical context. Children inherit `effectiveContextId` unless they carry `contextOverrideId`; acquired nodes may seed connected user branches.
 - Relinking a committed genotype saves a canonical context, updates that node in place through `setContext`, and refreshes affected inherited descendants returned by the API. Mutation remains the normal action that creates a generation.
-- Persists contexts/nodes through `/api/lineages`, queries bounded graph scopes, and orchestrates resumable root-to-selected TON minting one generation at a time.
+- Persists contexts/nodes through `/api/lineages`, queries bounded graph scopes, and orchestrates resumable root-to-selected TON minting one generation at a time. Minting first calls `prepareMint`, hydrates missing Garden-reloaded ancestors and their contexts, and fails authorization before opening a wallet transaction.
 - Exposes persistence flushing for Garden baking and rejects context relinks locally for minted or non-owned nodes, preventing an invalid context write from surfacing later as a mint failure.
 
 ### Garden Store (`gardenStore.js`)
@@ -58,6 +58,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 2. A normal mutation inherits its parent's effective context; an explicit chemistry change relinks the selected node in place and updates descendants that do not define their own override.
 3. A flower is always recreated using the selected node's resolved context source.
 4. Minting resumes from the first unminted selected-path node and records each confirmed TON DNA id before minting its child.
+5. TON DNA Store v3 auto-registers each effective context hash on first use and increments its DNA reference count; the client/API verify the same canonical hash against Supabase's full context source.
 
 ### Garden
 1. Navigation from Lab to Garden snapshots the selected renderer's already-relaxed positions, colors, and triangle indices.

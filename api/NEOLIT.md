@@ -13,7 +13,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 ## APIs
 - **`POST /api/sync`** creates/refreshes the Telegram user, releases expired reservations, rolls four-hour growth and UTC-day seed/task windows, binds a referral once, and returns the sanitized `UserSnapshot`.
 - **`POST /api/game`** handles idempotent daily claims, growth reserve/commit, early refill, mutation acceptance, and task claims.
-- **`GET|POST /api/lineages`** saves canonical contexts/nodes, relinks an unminted creator/current-owner node context in place with primary-descendant inheritance propagation, returns bounded graph scopes, records confirmed TON mint/purchase projections, and owns user-scoped Garden list/save/archive/delete actions.
+- **`GET|POST /api/lineages`** saves canonical contexts/nodes, relinks an unminted creator/current-owner node context in place with primary-descendant inheritance propagation, preflights and reconstructs complete mint ancestry, returns bounded graph scopes, records confirmed TON mint/purchase projections, and owns user-scoped Garden list/save/archive/delete actions.
 - **`GET|POST /api/market`** pages grid data and performs app-coin auction creation, bid escrow/refund, anti-sniping extension, and settlement.
 - **`POST /api/payments`** creates server-priced Telegram Stars (`XTR`) invoice links; goods are delivered only by the bot's successful-payment handler.
 - **`GET|POST /api/leaderboard`** selects the authenticated user's point league, pages 20 users, and returns the league top five.
@@ -30,7 +30,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 ## Core Flows
 1. **Session:** Telegram launch data -> `/api/sync` verification -> resource rollover/referral processing -> actual user snapshot.
 2. **Growth:** reserve remaining cell capacity -> worker grows under returned cap -> commit actual cells -> unused capacity released.
-3. **Lineage:** Lab assigns a client UUID and updates locally -> its serialized persistence queue saves canonical context/node idempotently -> API resolves nearest override or propagates an in-place context relink -> Postgres tree feeds Lab/Market -> confirmed TON id attaches to the node. A node's creator or current owner may relink an unminted context; minted nodes cannot be relinked because their TON context hash is immutable.
+3. **Lineage:** Lab assigns a client UUID and updates locally -> its serialized persistence queue saves canonical context/node idempotently -> API resolves nearest override or propagates an in-place context relink -> Postgres tree feeds Lab/Market -> confirmed TON id attaches to the node. A node's creator/current owner may relink an unminted context; propagation stops at minted descendants because their committed context hashes form immutable inheritance boundaries. Before any wallet transaction, `prepareMint` authorizes every unminted ancestor and returns its genotype plus full canonical context so Garden-reloaded paths can be reconstructed.
 4. **Garden:** Lab encodes its current relaxed surface -> API validates bounded mesh counts/encoding and derives local/minted/acquired protection from authoritative lineage/access records -> `users/{id}/garden/{nodeId}` stores the display snapshot -> saving a child supersedes its primary parent in the grid. Only an owned, unminted, childless local tip may be deleted; protected records are archive-only.
 4. **Payment:** app requests catalog invoice -> Telegram pre-checkout validates payload/amount -> `successful_payment` grants premium/coins once -> snapshot refresh.
 5. **Auction:** transactional bid escrows coins and refunds the prior leader -> closing-time settlement pays seller, burns fee, and grants entitlement once.
@@ -39,6 +39,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 - The MVP bounds and idempotently records client simulation telemetry but does not replay the biological engine server-side.
 - Stars delivery keys on `telegram_payment_charge_id`; rewards and settlements use stable request/event ids.
 - Full chemical context is verified against a canonical SHA-256 hash before storage and before TON provenance is recorded.
+- A user-scoped Garden record marked `local` may repair stale `ownerUserId` metadata for the same unminted node during management/mint preflight; acquired and minted Garden records never grant this repair path.
 
 ## Related Components
 - `../src/store/NEOLIT.md`

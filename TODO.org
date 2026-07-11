@@ -82,6 +82,13 @@
      Notes: Short-lived feedback is now a one-line header ticker instead of a floating stack. Flower stats are individual cards without an outer panel. Telegram vertical swipes are disabled through a direct host event without mounting the SDK dispatcher, while renderer canvases own touch gestures. Staging TonConnect now identifies the staging URL; production remains without testnet contract variables. Code commit: 7d291ee.
      Status: WAITING
 
+*** Agent Notes
+     [2026-07-11] Reconciled Garden ownership, complete mint ancestry, and canonical on-chain context provenance.
+     Files changed: api/lineages.ts, src/store/{lineageStore,devSession,DnaStore_DnaStore}.js/ts, src/components/{ui/ToastHost,lab/LabPanel}.vue; ../edenica-contract/{contracts/dna_store.tact,scripts/deployDnaStore.ts,tests/DnaStore.spec.ts,README.md}
+     Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md, src/store/NEOLIT.md, src/components/lab/NEOLIT.md, TODO.org; ../edenica-contract/README.md
+     Notes: Minting now preflights ownership and reconstructs missing Garden-loaded ancestors before any TON prompt. Local Garden provenance repairs stale unminted owner metadata; context propagation stops at immutable minted descendants. DNA Store v3 auto-registers canonical context hashes with first-minter/time and reference counts while full molecule graphs remain content-addressed in Supabase. Status diagnostics use a compact ASCII-separated line; Lab stats use wider number cards and a thin viewport-wide expression row. FlowerCraft code commit: d45bf2a; contract commit: ef3abfc.
+     Status: WAITING
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 
