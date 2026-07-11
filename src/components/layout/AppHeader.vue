@@ -35,6 +35,18 @@
       </div>
       <TonConnectButton class="wallet" />
     </div>
+    <button
+      v-if="latestToast"
+      class="header-notice"
+      :class="`notice-${latestToast.type || 'info'}`"
+      type="button"
+      aria-live="polite"
+      @click="uiStore.dismissToast(latestToast.id)"
+    >
+      <span class="notice-dot" aria-hidden="true" />
+      <strong v-if="latestToast.title">{{ latestToast.title }}</strong>
+      <span>{{ latestToast.message }}</span>
+    </button>
   </header>
 </template>
 
@@ -43,12 +55,16 @@ import { computed, ref, watch } from 'vue';
 import { Trophy } from 'lucide-vue-next';
 import { TonConnectButton } from '@townsquarelabs/ui-vue';
 import { useStore } from '../../store/index.js';
+import { useUiStore } from '../../store/uiStore';
 import IconContainer from '../ui/IconContainer.vue';
 
 withDefaults(defineProps<{ icon: string; title?: string; subtitle?: string; iconVariant?: 'primary' | 'secondary' | 'accent' }>(), {
   iconVariant: 'primary',
 });
 const store = useStore();
+const uiStore = useUiStore();
+type HeaderToast = { id: number; type?: string; title?: string; message?: string };
+const latestToast = computed<HeaderToast | null>(() => (uiStore.toasts as HeaderToast[]).at(-1) || null);
 const avatarFailed = ref(false);
 const initials = computed(() => String(store.profile?.name || store.profile?.username || 'TG')
   .split(/\s+/)
@@ -62,7 +78,7 @@ const compact = (value: number) => Intl.NumberFormat(undefined, { notation: valu
 </script>
 
 <style scoped>
-.app-header { @apply w-full h-16 flex items-center justify-between gap-2 px-3 border-b border-glass-border bg-glass-bg backdrop-blur-glass shrink-0 z-50 relative; }
+.app-header { @apply w-full h-16 flex items-start justify-between gap-2 px-3 pt-2 pb-5 border-b border-glass-border bg-glass-bg backdrop-blur-glass shrink-0 z-50 relative; }
 .identity { @apply flex items-center gap-2 min-w-0; }
 .header-title { @apply text-sm text-white font-mono font-normal uppercase leading-none truncate; }
 .header-subtitle { @apply mt-1 text-[9px] text-dark-400 font-mono truncate; }
@@ -80,5 +96,12 @@ const compact = (value: number) => Intl.NumberFormat(undefined, { notation: valu
 .coin-icon i { @apply block rounded-full bg-orange-500; }
 .wallet { @apply block min-w-0 shrink; flex-basis: 8rem; }
 .wallet :deep(button) { @apply h-9 w-full min-w-0 px-2 text-[9px]; }
+.header-notice { @apply absolute bottom-0.5 left-3 right-3 flex h-4 min-w-0 items-center gap-1.5 overflow-hidden rounded px-1.5 text-left font-mono text-[8px] text-dark-300 transition-colors hover:bg-white/5; }
+.header-notice strong { @apply shrink-0 font-normal uppercase text-white; }
+.header-notice > span:last-child { @apply truncate; }
+.notice-dot { @apply h-1.5 w-1.5 shrink-0 rounded-full bg-blue-300; }
+.notice-success .notice-dot { @apply bg-primary-500; }
+.notice-error .notice-dot { @apply bg-red-400; }
+.notice-warning .notice-dot { @apply bg-orange-400; }
 @media (max-width: 640px) { .identity { display: none; } .resources { @apply w-full justify-start gap-1; } .player { @apply border-0 bg-transparent p-0; } .player-name { display: none; } .resource { @apply px-1.5; } .resource small { display: none; } .wallet { @apply ml-auto; min-width: 6.5rem; max-width: 8rem; } }
 </style>

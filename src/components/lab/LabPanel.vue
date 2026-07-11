@@ -1,21 +1,19 @@
 <template>
   <div class="lab-panel-container absolute inset-0 pointer-events-none font-mono text-white select-none overflow-hidden">
     <div class="lab-top-panels">
-      <div class="flower-stats-panel">
-        <div class="stat-card">
-          <span>CELLS</span>
-          <strong>{{ stats.rootCellCount ?? stats.cellCount }}</strong>
-          <small v-if="stats.debrisCount">+{{ stats.debrisCount }} loose</small>
-        </div>
-        <div class="stat-card">
-          <span>AGE</span>
-          <strong>{{ stats.age }}</strong>
-        </div>
-        <div class="stat-card expression-card">
-          <div class="stat-heading"><span>EXPRESSION</span><strong>{{ stats.geneExecPercent }}%</strong></div>
-          <div class="expression-track">
-            <div class="expression-fill" :style="{ width: stats.geneExecPercent + '%' }"></div>
-          </div>
+      <div class="stat-card stat-number">
+        <span>CELLS</span>
+        <strong>{{ stats.rootCellCount ?? stats.cellCount }}</strong>
+        <small v-if="stats.debrisCount">+{{ stats.debrisCount }} loose</small>
+      </div>
+      <div class="stat-card stat-number">
+        <span>AGE</span>
+        <strong>{{ stats.age }}</strong>
+      </div>
+      <div class="stat-card expression-card">
+        <div class="stat-heading"><span>EXPRESSION</span><strong>{{ stats.geneExecPercent }}%</strong></div>
+        <div class="expression-track">
+          <div class="expression-fill" :style="{ width: stats.geneExecPercent + '%' }"></div>
         </div>
       </div>
       <div class="chem-settings-panel">
@@ -454,21 +452,16 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply absolute top-3 left-3 right-3 z-[60] flex items-start justify-between gap-2 pointer-events-none text-[10px];
 }
 
-.flower-stats-panel {
-  @apply pointer-events-auto grid min-w-0 flex-1 items-stretch gap-1.5 rounded-xl border border-glass-border bg-black/55 p-1.5 shadow-glass backdrop-blur-glass;
-  grid-template-columns: minmax(3rem, .7fr) minmax(3rem, .7fr) minmax(6rem, 1.6fr);
-  min-height: 3.5rem;
-}
-
 .chem-settings-panel {
-  @apply pointer-events-auto flex shrink-0 items-center gap-2;
+  @apply pointer-events-auto ml-auto flex shrink-0 items-center gap-2;
 }
 
-.stat-card { @apply flex min-w-0 flex-col justify-center rounded-lg border border-white/5 bg-white/5 px-2 py-1; }
+.stat-card { @apply pointer-events-auto flex h-12 min-w-0 flex-col justify-center rounded-lg border border-white/10 bg-black/55 px-2 py-1 shadow-glass backdrop-blur-glass; }
+.stat-number { @apply w-12 shrink-0; }
 .stat-card > span,.stat-heading span { @apply truncate text-[7px] tracking-wide text-dark-500; }
 .stat-card > strong { @apply mt-0.5 truncate text-sm font-normal leading-none text-white; }
 .stat-card small { @apply mt-0.5 truncate text-[6px] leading-none text-amber-300; }
-.expression-card { @apply gap-1.5; }
+.expression-card { @apply w-24 shrink gap-1.5; }
 .stat-heading { @apply flex items-baseline justify-between gap-2; }
 .stat-heading strong { @apply text-[10px] font-normal text-purple-300; }
 
@@ -507,17 +500,13 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
     right: 0.5rem;
   }
 
-  .flower-stats-panel {
-    grid-template-columns: minmax(2.5rem, .7fr) minmax(2.5rem, .7fr) minmax(4.5rem, 1.5fr);
-  }
-
   .chem-settings-panel { @apply gap-1.5; }
 }
 
 @media (max-width: 420px) {
-  .flower-stats-panel {
-    grid-template-columns: minmax(2.25rem, .7fr) minmax(2.25rem, .7fr) minmax(3.75rem, 1.4fr);
-  }
+  .stat-card { @apply h-10; }
+  .stat-number { @apply w-10; }
+  .expression-card { @apply w-[4.75rem]; }
 
   .top-panel-button {
     @apply h-10 w-10;

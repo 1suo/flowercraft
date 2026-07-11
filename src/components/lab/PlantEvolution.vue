@@ -136,7 +136,11 @@ defineExpose({
 <style scoped>
 .renderer-layer {
   @apply absolute inset-0 z-0 transition-opacity duration-100;
+  touch-action: none;
+  overscroll-behavior: none;
 }
+
+.renderer-layer :deep(canvas) { touch-action: none; }
 
 .renderer-layer-active {
   @apply opacity-100 pointer-events-auto;
