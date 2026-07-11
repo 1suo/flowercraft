@@ -38,4 +38,18 @@ describe('MVP user state', () => {
     expect(taskSnapshot(user).current.claimable).toBe(true);
     expect(taskSnapshot(user).upcoming[0].id).toBe('cells-100');
   });
+
+  it('drops unknown and bounds oversized persisted user fields', () => {
+    const user = createUserRecord(telegram, 1);
+    user.name = 'x'.repeat(1_000);
+    user.untrustedPayload = 'y'.repeat(10_000);
+    user.taskProgress.untrustedMetric = 'z'.repeat(10_000);
+
+    const rolled = rollUserRecord(user, 2);
+
+    expect(rolled.name).toHaveLength(64);
+    expect(rolled).not.toHaveProperty('untrustedPayload');
+    expect(rolled.taskProgress).not.toHaveProperty('untrustedMetric');
+    expect(JSON.stringify(rolled).length).toBeLessThan(2_000);
+  });
 });

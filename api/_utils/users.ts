@@ -13,6 +13,28 @@ export function normalizeUsername(username?: string) {
   return String(username || '').replace(/^@/, '').trim().toLowerCase();
 }
 
+function boundedString(value: unknown, maxLength: number, fallback = '') {
+  if (typeof value === 'string') return value.slice(0, maxLength);
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value).slice(0, maxLength);
+  return fallback;
+}
+
+function nullableString(value: unknown, maxLength: number) {
+  const normalized = boundedString(value, maxLength).trim();
+  return normalized || null;
+}
+
+function nonNegativeInteger(value: unknown, max = Number.MAX_SAFE_INTEGER) {
+  if (typeof value === 'string' && value.length > 32) return 0;
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.min(max, Math.max(0, Math.floor(number))) : 0;
+}
+
+function timestamp(value: unknown, fallback: number) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.floor(number) : fallback;
+}
+
 export function createUserRecord(user: TelegramUser, now = Date.now()): UserRecord {
   const username = normalizeUsername(user.username);
   return {
@@ -45,31 +67,57 @@ export function createUserRecord(user: TelegramUser, now = Date.now()): UserReco
 }
 
 export function rollUserRecord(source: UserRecord, now = Date.now()) {
-  const user = { ...source };
-  const premium = Boolean(user.premium?.active);
-  const growth = { windowStartedAt: Number(user.growth?.windowStartedAt) || now, usedCells: Math.max(0, Number(user.growth?.usedCells) || 0), reservedCells: Math.max(0, Number(user.growth?.reservedCells) || 0) };
+  const premium = Boolean(source.premium?.active);
+  const growth = {
+    windowStartedAt: timestamp(source.growth?.windowStartedAt, now),
+    usedCells: nonNegativeInteger(source.growth?.usedCells),
+    reservedCells: nonNegativeInteger(source.growth?.reservedCells),
+  };
   if (now - growth.windowStartedAt >= ECONOMY.growthWindowMs) {
     growth.windowStartedAt = now;
     growth.usedCells = 0;
     growth.reservedCells = 0;
   }
   const day = utcDayKey(now);
-  const seeds = user.seeds?.day === day
-    ? { day, used: Math.max(0, Number(user.seeds?.used) || 0) }
+  const seeds = source.seeds?.day === day
+    ? { day, used: nonNegativeInteger(source.seeds?.used) }
     : { day, used: 0 };
-  user.growth = growth;
-  user.seeds = seeds;
-  user.lastSync = now;
-  user.premium = user.premium || { active: false, source: null, grantedAt: null };
-  user.coins = Math.max(0, Math.floor(Number(user.coins) || 0));
-  user.points = Math.max(0, Math.floor(Number(user.points) || 0));
-  user.pointCoinRemainder = Math.max(0, Math.floor(Number(user.pointCoinRemainder) || 0));
-  user.taskProgress = { maxAge: 0, maxCells: 0, mintedLineages: 0, acceptedGenerations: 0, ...(user.taskProgress || {}) };
-  user.taskIndex = Math.max(0, Math.floor(Number(user.taskIndex) || 0));
-  user.unreadNotifications = Math.max(0, Math.floor(Number(user.unreadNotifications) || 0));
-  user.acceptedGenerations = Math.max(0, Math.floor(Number(user.acceptedGenerations) || 0));
-  user.mintedLineages = Math.max(0, Math.floor(Number(user.mintedLineages) || 0));
-  user.vipInviter = Boolean(user.vipInviter);
+  const user = {
+    id: boundedString(source.id, 32),
+    telegramId: nonNegativeInteger(source.telegramId),
+    name: boundedString(source.name, 64, 'Anonymous') || 'Anonymous',
+    username: normalizeUsername(boundedString(source.username, 64)),
+    premium: {
+      active: premium,
+      source: nullableString(source.premium?.source, 32),
+      grantedAt: source.premium?.grantedAt == null ? null : timestamp(source.premium.grantedAt, now),
+    },
+    vipInviter: Boolean(source.vipInviter),
+    coins: nonNegativeInteger(source.coins),
+    points: nonNegativeInteger(source.points),
+    pointCoinRemainder: nonNegativeInteger(source.pointCoinRemainder),
+    growth,
+    seeds,
+    dailyBonusDay: nullableString(source.dailyBonusDay, 10),
+    referralCode: boundedString(source.referralCode, 32).trim().toUpperCase() || newReferralCode(),
+    referredBy: nullableString(source.referredBy, 32),
+    referralRewarded: Boolean(source.referralRewarded),
+    referralCount: nonNegativeInteger(source.referralCount),
+    qualifiedReferralCount: nonNegativeInteger(source.qualifiedReferralCount),
+    acceptedGenerations: nonNegativeInteger(source.acceptedGenerations),
+    mintedLineages: nonNegativeInteger(source.mintedLineages),
+    taskIndex: nonNegativeInteger(source.taskIndex, TASKS.length),
+    taskProgress: {
+      maxAge: nonNegativeInteger(source.taskProgress?.maxAge),
+      maxCells: nonNegativeInteger(source.taskProgress?.maxCells),
+      mintedLineages: nonNegativeInteger(source.taskProgress?.mintedLineages),
+      acceptedGenerations: nonNegativeInteger(source.taskProgress?.acceptedGenerations),
+    },
+    unreadNotifications: nonNegativeInteger(source.unreadNotifications),
+    walletAddress: nullableString(source.walletAddress, 128),
+    createdAt: timestamp(source.createdAt, now),
+    lastSync: now,
+  };
   const limits = resourceLimits(premium);
   growth.usedCells = Math.min(growth.usedCells, limits.growthCells);
   growth.reservedCells = Math.min(growth.reservedCells, Math.max(0, limits.growthCells - growth.usedCells));
