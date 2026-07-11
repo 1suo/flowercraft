@@ -3,7 +3,7 @@
     <div class="garden-toolbar">
       <button :class="{ active: view === 'active' }" @click="view = 'active'">Growing tips</button>
       <button :class="{ active: view === 'archived' }" @click="view = 'archived'">Archive</button>
-      <span>{{ visibleItems.length }} flowers</span>
+      <span>{{ unplacedItems.length }} stored · {{ garden.spotCount }} spots</span>
     </div>
 
     <div
@@ -20,14 +20,29 @@
       </div>
     </div>
 
-    <article v-if="selected" class="garden-card">
-      <div>
+    <article v-if="selected || selectedSlot !== null" class="garden-card">
+      <div v-if="selected">
         <span>{{ selected.protection }}</span>
         <strong>Generation {{ selected.generation }}</strong>
         <small>{{ selected.cellCount }} cells · age {{ selected.age }} · {{ selected.bakedMesh.triangleCount }} faces</small>
       </div>
+      <div v-else>
+        <span>{{ buySelected ? 'Expansion cell' : `Spot ${Number(selectedSlot) + 1}` }}</span>
+        <strong>{{ buySelected ? `${garden.spotPrice} coins` : 'Empty hanging cell' }}</strong>
+        <small>{{ buySelected ? 'Purchase another permanent display spot.' : 'Choose a flower from storage.' }}</small>
+      </div>
       <div class="garden-actions">
+        <button v-if="buySelected" class="open" :disabled="busy || mainStore.coins < garden.spotPrice" @click="buySelectedSpot">Buy spot</button>
+        <template v-else-if="!selected">
+          <select v-model="storageNodeId" aria-label="Stored flower">
+            <option value="">Storage</option>
+            <option v-for="item in unplacedItems" :key="item.nodeId" :value="item.nodeId">G{{ item.generation }} · age {{ item.age }}</option>
+          </select>
+          <button class="open" :disabled="busy || !storageNodeId" @click="placeStoredFlower">Place</button>
+        </template>
+        <template v-else>
         <button class="open" :disabled="busy" @click="openSelected"><FlaskConical :size="15" /> Lab</button>
+        <button :disabled="busy" @click="unplaceSelected">Store</button>
         <button
           v-if="selected.protection === 'local'"
           class="danger"
@@ -38,6 +53,7 @@
           <ArchiveRestore :size="15" />
           {{ pendingAction ? 'Confirm' : (selected.status === 'archived' ? 'Restore' : 'Archive') }}
         </button>
+        </template>
       </div>
     </article>
   </section>
@@ -51,17 +67,23 @@ import { ArchiveRestore, FlaskConical, Trash2 } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { useGardenStore } from '../store/gardenStore.js';
+import { useStore } from '../store/index.js';
 import { useUiStore } from '../store/uiStore';
 
 const emit = defineEmits<{ openLab: [nodeId: string] }>();
 const garden = useGardenStore();
 const ui = useUiStore();
+const mainStore = useStore();
 const viewport = ref<HTMLElement | null>(null);
 const view = ref<'active' | 'archived'>('active');
 const selected = ref<any>(null);
+const selectedSlot = ref<number | null>(null);
+const buySelected = ref(false);
+const storageNodeId = ref('');
 const pendingAction = ref('');
 const busy = ref(false);
-const visibleItems = computed(() => garden.items.filter((item: any) => item.status === view.value));
+const visibleItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === view.value));
+const unplacedItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === 'active' && (item.slotIndex === null || item.slotIndex === undefined)));
 
 let scene: THREE.Scene | null = null;
 let camera: THREE.OrthographicCamera | null = null;
@@ -93,7 +115,7 @@ const updateCamera = () => {
   if (!camera || !viewport.value) return;
   const width = Math.max(1, viewport.value.clientWidth);
   const height = Math.max(1, viewport.value.clientHeight);
-  const count = Math.max(1, visibleItems.value.length);
+  const count = Math.max(1, view.value === 'active' ? garden.spotCount + 1 : visibleItems.value.length);
   const columns = Math.ceil(Math.sqrt(count));
   const rows = Math.ceil(count / columns);
   const extent = Math.max(6, columns * 2.8, rows * 2.8);
@@ -112,10 +134,32 @@ const rebuildScene = () => {
   disposeGroup();
   flowerGroup = new THREE.Group();
   const items = visibleItems.value;
-  const columns = Math.max(1, Math.ceil(Math.sqrt(items.length)));
-  const rows = Math.max(1, Math.ceil(items.length / columns));
-  items.forEach((item: any, itemIndex) => {
+  const cellCount = view.value === 'active' ? garden.spotCount + 1 : items.length;
+  const columns = Math.max(1, Math.ceil(Math.sqrt(cellCount)));
+  const rows = Math.max(1, Math.ceil(cellCount / columns));
+  Array.from({ length: cellCount }).forEach((_, itemIndex) => {
     try {
+      const isBuyCell = view.value === 'active' && itemIndex === garden.spotCount;
+      const item: any = view.value === 'active'
+        ? items.find((candidate: any) => candidate.slotIndex === itemIndex)
+        : items[itemIndex];
+      const column = itemIndex % columns;
+      const row = Math.floor(itemIndex / columns);
+      const x = (column - (columns - 1) / 2) * 4.5 + (row % 2 ? 0.65 : 0);
+      const z = (row - (rows - 1) / 2) * 4.5;
+      const y = ((itemIndex * 7) % 3) * 0.38;
+      const cell = new THREE.Mesh(
+        new THREE.BoxGeometry(3.25, 0.48, 3.25),
+        new THREE.MeshStandardMaterial({ color: isBuyCell ? 0x182018 : (item ? 0x0b1b14 : 0x08100d), roughness: 0.86, metalness: 0.12 }),
+      );
+      cell.position.set(x, y, z);
+      cell.castShadow = true;
+      cell.receiveShadow = true;
+      cell.userData.item = item || null;
+      cell.userData.spotIndex = isBuyCell ? garden.spotCount : itemIndex;
+      cell.userData.buySpot = isBuyCell;
+      flowerGroup?.add(cell);
+      if (!item) return;
       const baked = decodeBakedMesh(item.bakedMesh);
       const geometry = new THREE.BufferGeometry();
       const positions = baked.positions.slice();
@@ -137,11 +181,7 @@ const rebuildScene = () => {
       geometry.setIndex(new THREE.BufferAttribute(baked.indices, 1));
       geometry.computeVertexNormals();
       const mesh = new THREE.Mesh(geometry, createFlowerSurfaceMaterial());
-      const column = itemIndex % columns;
-      const row = Math.floor(itemIndex / columns);
-      const x = (column - (columns - 1) / 2) * 4.5 + (row % 2 ? 0.65 : 0);
-      const z = (row - (rows - 1) / 2) * 4.5;
-      mesh.position.set(x, 0.24, z);
+      mesh.position.set(x, y + 0.34, z);
       mesh.renderOrder = 1;
       mesh.castShadow = true;
       mesh.receiveShadow = false;
@@ -190,21 +230,12 @@ const rebuildScene = () => {
       edges.userData.windLifts = edgeLifts;
       flowerGroup?.add(edges);
 
-      const plinth = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.72, 1.9, 0.18, 48),
-        new THREE.MeshStandardMaterial({ color: 0x09130f, roughness: 0.92, metalness: 0.08 }),
-      );
-      plinth.position.set(x, 0.08, z);
-      plinth.castShadow = true;
-      plinth.receiveShadow = true;
-      plinth.userData.item = item;
-      flowerGroup?.add(plinth);
       const halo = new THREE.Mesh(
         new THREE.RingGeometry(1.48, 1.62, 64),
         new THREE.MeshBasicMaterial({ color: 0x285844, transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
       );
       halo.rotation.x = -Math.PI / 2;
-      halo.position.set(x, 0.185, z);
+      halo.position.set(x, y + 0.255, z);
       halo.userData.item = item;
       halo.userData.spotHalo = true;
       flowerGroup?.add(halo);
@@ -223,12 +254,55 @@ const selectAtPointer = (event: PointerEvent) => {
   raycaster.setFromCamera(pointer, camera);
   const hit: any = raycaster.intersectObjects(flowerGroup.children, false)[0]?.object;
   selected.value = hit?.userData?.item || null;
+  selectedSlot.value = hit ? Number(hit.userData.spotIndex ?? hit.userData.item?.slotIndex) : null;
+  buySelected.value = Boolean(hit?.userData?.buySpot);
+  storageNodeId.value = '';
   pendingAction.value = '';
   flowerGroup.children.forEach((object: any) => {
     if (!object.userData.spotHalo) return;
     object.material.color.setHex(object.userData.item?.nodeId === selected.value?.nodeId ? 0x63f2ae : 0x285844);
     object.material.opacity = object.userData.item?.nodeId === selected.value?.nodeId ? 0.95 : 0.55;
   });
+};
+
+const buySelectedSpot = async () => {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    await garden.buySpot();
+    buySelected.value = false;
+    selectedSlot.value = garden.spotCount - 1;
+    ui.addToast({ type: 'success', title: 'Garden expanded', message: 'A new hanging cell is ready.' });
+    rebuildScene();
+  } catch (error) {
+    ui.addToast({ type: 'error', title: 'Spot purchase failed', message: error instanceof Error ? error.message : 'The spot could not be purchased.' });
+  } finally { busy.value = false; }
+};
+
+const placeStoredFlower = async () => {
+  const item: any = garden.items.find((candidate: any) => candidate.nodeId === storageNodeId.value);
+  if (!item || selectedSlot.value === null || busy.value) return;
+  busy.value = true;
+  try {
+    await garden.place(item, selectedSlot.value);
+    selected.value = { ...item, slotIndex: selectedSlot.value };
+    storageNodeId.value = '';
+    rebuildScene();
+  } catch (error) {
+    ui.addToast({ type: 'error', title: 'Placement failed', message: error instanceof Error ? error.message : 'The flower could not be placed.' });
+  } finally { busy.value = false; }
+};
+
+const unplaceSelected = async () => {
+  if (!selected.value || busy.value) return;
+  busy.value = true;
+  try {
+    await garden.place(selected.value, null);
+    selected.value = null;
+    rebuildScene();
+  } catch (error) {
+    ui.addToast({ type: 'error', title: 'Storage failed', message: error instanceof Error ? error.message : 'The flower could not be stored.' });
+  } finally { busy.value = false; }
 };
 
 const beginPointerGesture = (event: PointerEvent) => {
@@ -403,7 +477,7 @@ onMounted(async () => {
   animationFrame = requestAnimationFrame(animateGarden);
 });
 
-watch([visibleItems, view], () => { selected.value = null; pendingAction.value = ''; rebuildScene(); }, { deep: true });
+watch([visibleItems, view], () => { selected.value = null; selectedSlot.value = null; buySelected.value = false; pendingAction.value = ''; rebuildScene(); }, { deep: true });
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(animationFrame);
@@ -432,6 +506,7 @@ onBeforeUnmount(() => {
 .garden-card small { @apply mt-1 block font-mono text-[8px] text-dark-500; }
 .garden-actions { @apply flex shrink-0 gap-1; }
 .garden-actions button { @apply flex h-9 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 font-mono text-[8px] uppercase text-dark-300 disabled:opacity-40; }
+.garden-actions select { @apply h-9 max-w-36 rounded-lg border border-white/10 bg-black px-2 font-mono text-[8px] text-dark-300; }
 .garden-actions button.open { @apply border-primary-500/20 bg-primary-500/10 text-primary-300; }
 .garden-actions button.danger { @apply border-red-500/20 bg-red-500/10 text-red-300; }
 @media (max-width: 520px) { .garden-card { @apply items-end; } .garden-actions { @apply flex-col; } }

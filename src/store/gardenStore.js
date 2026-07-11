@@ -8,6 +8,8 @@ export const useGardenStore = defineStore('garden', () => {
   const items = ref([]);
   const loading = ref(false);
   const error = ref('');
+  const spotCount = ref(1);
+  const spotPrice = ref(100);
   const mainStore = useStore();
   const flowerStore = useFlowerStore();
   const lineageStore = useLineageStore();
@@ -18,6 +20,8 @@ export const useGardenStore = defineStore('garden', () => {
     try {
       const result = await mainStore.lineageAction('listGarden');
       items.value = Array.isArray(result?.items) ? result.items : [];
+      spotCount.value = Math.max(1, Number(result?.spotCount) || 1);
+      spotPrice.value = Math.max(1, Number(result?.spotPrice) || 100);
       return items.value;
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : 'Garden could not be loaded.';
@@ -25,6 +29,23 @@ export const useGardenStore = defineStore('garden', () => {
     } finally {
       loading.value = false;
     }
+  };
+
+  const buySpot = async () => {
+    const result = await mainStore.lineageAction('buyGardenSpot');
+    spotCount.value = result.spotCount;
+    spotPrice.value = result.spotPrice;
+    if (mainStore.snapshot) mainStore.snapshot.coins = result.coins;
+    return result;
+  };
+
+  const place = async (item, slotIndex) => {
+    const result = await mainStore.lineageAction('setGardenSlot', { nodeId: item.nodeId, slotIndex });
+    items.value = items.value.map((candidate) => ({
+      ...candidate,
+      slotIndex: candidate.nodeId === item.nodeId ? result.slotIndex : (candidate.slotIndex === result.slotIndex ? null : candidate.slotIndex),
+    }));
+    return result;
   };
 
   const bakeSelected = async (bakedMesh, stats = {}) => {
@@ -56,20 +77,14 @@ export const useGardenStore = defineStore('garden', () => {
 
   const openInLab = async (item) => {
     const savedAge = Math.max(0, Number(item.age) || flowerStore.mutationAutoGrowAge);
-    let node = lineageStore.nodes[item.nodeId];
-    if (!node) {
-      const loaded = await mainStore.lineageAction('loadNode', { nodeId: item.nodeId });
-      flowerStore.setEnvironmentContextSource(loaded.context.source, 'garden');
-      const genotype = flowerStore.genotypeFromHexString(loaded.node.genotypeHex);
-      const flower = flowerStore.createFlower(genotype);
-      flower.previewAutoGrowAge = savedAge;
-      node = lineageStore.addAcquiredNode(loaded.node, flower, loaded.context.source);
-    } else {
-      node.flower.previewAutoGrowAge = savedAge;
-      lineageStore.select(item.nodeId);
-    }
+    const loaded = await mainStore.lineageAction('loadNode', { nodeId: item.nodeId });
+    flowerStore.setEnvironmentContextSource(loaded.context.source, 'garden');
+    const genotype = flowerStore.genotypeFromHexString(loaded.node.genotypeHex);
+    const flower = flowerStore.createFlower(genotype);
+    flower.previewAutoGrowAge = savedAge;
+    const node = lineageStore.addAcquiredNode(loaded.node, flower, loaded.context.source);
     return node;
   };
 
-  return { items, loading, error, load, bakeSelected, setStatus, remove, openInLab };
+  return { items, loading, error, spotCount, spotPrice, load, buySpot, place, bakeSelected, setStatus, remove, openInLab };
 });

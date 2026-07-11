@@ -25,6 +25,7 @@ export function createDevelopmentSession(now = Date.now()) {
   const garden = new Map();
   const reservations = new Map();
   let sequence = 0;
+  let gardenSpotCount = 1;
 
   const id = (prefix) => `${prefix}-dev-${++sequence}`;
   const recalculateGrowth = () => {
@@ -165,7 +166,22 @@ export function createDevelopmentSession(now = Date.now()) {
       };
     }
     if (action === 'listGarden') {
-      return { items: [...garden.values()].filter((item) => item.status !== 'superseded').sort((a, b) => b.updatedAt - a.updatedAt).map(clone) };
+      return { items: [...garden.values()].filter((item) => item.status !== 'superseded').sort((a, b) => b.updatedAt - a.updatedAt).map(clone), spotCount: gardenSpotCount, spotPrice: 100 };
+    }
+    if (action === 'buyGardenSpot') {
+      if (snapshot.coins < 100) throw new Error('Not enough coins for another Garden spot.');
+      snapshot.coins -= 100;
+      gardenSpotCount += 1;
+      return { spotCount: gardenSpotCount, spotPrice: 100, coins: snapshot.coins };
+    }
+    if (action === 'setGardenSlot') {
+      const item = garden.get(payload.nodeId);
+      if (!item) throw new Error('Development stored flower was not found.');
+      if (payload.slotIndex !== null && (payload.slotIndex < 0 || payload.slotIndex >= gardenSpotCount)) throw new Error('Buy this Garden spot first.');
+      for (const candidate of garden.values()) if (candidate.slotIndex === payload.slotIndex) candidate.slotIndex = null;
+      item.slotIndex = payload.slotIndex;
+      item.updatedAt = Date.now();
+      return { nodeId: item.nodeId, slotIndex: item.slotIndex, updatedAt: item.updatedAt };
     }
     if (action === 'saveGarden') {
       const node = nodes.get(payload.nodeId);
@@ -182,6 +198,7 @@ export function createDevelopmentSession(now = Date.now()) {
         age: Math.max(0, Number(payload.age) || 0),
         cellCount: Math.max(0, Number(payload.cellCount) || payload.bakedMesh?.vertexCount || 0),
         bakedMesh: clone(payload.bakedMesh),
+        slotIndex: garden.get(node.id)?.slotIndex ?? null,
         createdAt: garden.get(node.id)?.createdAt || now,
         updatedAt: now,
       };

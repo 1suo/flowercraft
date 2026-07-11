@@ -17,6 +17,7 @@
       @close-panel="$emit('close-panel')"
       @toggle-panel="$emit('toggle-panel')"
       @regrow-flower="$emit('regrow-flower', $event)"
+      @open-garden="$emit('open-garden')"
     />
   </div>
 </template>
@@ -124,7 +125,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "toggle-panel", "regrow-flower"]);
+const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "toggle-panel", "regrow-flower", "open-garden"]);
 
 const rendererContainer = ref(null);
 const flowerStore = useFlowerStore();

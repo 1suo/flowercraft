@@ -1,11 +1,7 @@
 <template>
   <div class="phyto-lab">
     <AppHeader icon="L" title="Lab" :subtitle="labView === 'garden' ? 'Curated lineage garden' : contextSubtitle" />
-    <div class="lab-view-tabs" role="tablist" aria-label="Lab view">
-      <button :class="{ active: labView === 'specimen' }" role="tab" :aria-selected="labView === 'specimen'" @click="labView = 'specimen'">Specimen</button>
-      <button :class="{ active: labView === 'garden' }" role="tab" :aria-selected="labView === 'garden'" @click="openGarden">Garden</button>
-    </div>
-    <div v-show="labView === 'specimen'" class="lab-content">
+    <div v-show="labView === 'lab'" class="lab-content">
       <div v-if="!parentFlower" class="lab-loading" role="status" aria-live="polite">
         <span class="lab-loading-mark" aria-hidden="true" />
         <strong>Preparing flower</strong>
@@ -25,6 +21,7 @@
         @toggle-panel="isPanelOpen = !isPanelOpen"
         @regrow-flower="handleRegrowCurrent"
         @renderer-tap="handleGrow(1)"
+        @open-garden="openGarden"
       />
       <PhylogeneticTree
         v-if="!hasDraft"
@@ -55,7 +52,7 @@
         @compare-end="isComparingDraft = false"
       />
     </div>
-    <GardenTab v-if="labView === 'garden'" class="lab-garden" @open-lab="labView = 'specimen'" />
+    <GardenTab v-if="labView === 'garden'" class="lab-garden" @open-lab="labView = 'lab'" />
 
     <div v-if="showGenotypeViewer" class="modal-overlay" @click.self="showGenotypeViewer = false">
       <div class="modal-content">
@@ -98,7 +95,7 @@ const minting = ref(false);
 const actionBusy = ref(false);
 const plantEvolutionRef = ref<any>(null);
 const isPanelOpen = ref(false);
-const labView = ref<'specimen' | 'garden'>('specimen');
+const labView = ref<'lab' | 'garden'>('lab');
 const startupFlower = ref<any>(lineageStore.selectedNode
   ? null
   : flowerStore.createFlower(flowerStore.activeGenotype || flowerStore.generateGenotype()));
@@ -322,9 +319,6 @@ const openGarden = async () => {
 
 <style scoped>
 .phyto-lab { @apply h-full flex flex-col overflow-hidden bg-void; }
-.lab-view-tabs { @apply z-30 flex h-9 shrink-0 items-center justify-center gap-1 border-b border-white/10 bg-black/75 px-3; }
-.lab-view-tabs button { @apply rounded-full border border-transparent px-5 py-1.5 font-mono text-[8px] uppercase tracking-[0.18em] text-dark-500 transition-colors; }
-.lab-view-tabs button.active { @apply border-primary-500/25 bg-primary-500/10 text-primary-300; box-shadow: inset 0 0 16px rgb(34 197 94 / 0.08); }
 .lab-garden { @apply min-h-0 flex-1; }
 .lab-content { @apply flex-1 min-h-0 relative; }
 .lab-loading { @apply absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-black text-white/70; }

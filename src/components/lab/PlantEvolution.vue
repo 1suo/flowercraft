@@ -25,6 +25,7 @@
         @close-panel="$emit('close-panel')"
         @toggle-panel="$emit('toggle-panel')"
         @regrow-flower="$emit('regrow-flower', $event)"
+        @open-garden="$emit('open-garden')"
       />
     </figure>
 
@@ -74,7 +75,7 @@ const props = defineProps({
   panelOpen: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['renderer-ready', 'close-panel', 'toggle-panel', 'regrow-flower', 'renderer-tap']);
+const emit = defineEmits(['renderer-ready', 'close-panel', 'toggle-panel', 'regrow-flower', 'renderer-tap', 'open-garden']);
 
 const baseRendererRef = ref<any>(null);
 const draftRendererRef = ref<any>(null);

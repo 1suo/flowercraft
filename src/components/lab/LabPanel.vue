@@ -17,6 +17,9 @@
         </div>
       </div>
       <div class="chem-settings-panel">
+        <button class="top-panel-button" type="button" title="Open Garden" aria-label="Open Garden" @click="$emit('open-garden')">
+          <Flower2 :size="18" aria-hidden="true" />
+        </button>
         <button class="top-panel-button top-panel-context-random" type="button" title="Random chemistry and regrow" aria-label="Random chemistry and regrow" @click="randomizeContext">
           <FlaskConical :size="18" aria-hidden="true" />
         </button>
@@ -316,6 +319,7 @@ import { computed, ref } from 'vue';
 import {
   ChevronRight,
   FlaskConical,
+  Flower2,
   FolderOpen,
   Save,
   RotateCcw,
@@ -342,7 +346,7 @@ const props = defineProps({
   panelOpen: { type: Boolean, default: false },
   creationContextSource: { type: Array, default: () => [] },
 });
-const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'toggle-panel', 'regrow-flower']);
+const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'toggle-panel', 'regrow-flower', 'open-garden']);
 const showContextModal = ref(false);
 const hasCreationContext = computed(() => Array.isArray(props.creationContextSource) && props.creationContextSource.length > 0);
 

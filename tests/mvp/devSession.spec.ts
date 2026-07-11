@@ -51,4 +51,17 @@ describe('development Telegram session fallback', () => {
     session.lineageAction('deleteGarden', { nodeId: child.node.id });
     expect(session.lineageAction('listGarden').items.map((item) => item.nodeId)).toEqual(['root']);
   });
+
+  it('buys Garden spots and places stored flowers independently', () => {
+    const session = createDevelopmentSession(1_000);
+    const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const root = session.lineageAction('saveNode', { nodeId: 'root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
+    const bakedMesh = { version: 1, vertexCount: 3, triangleCount: 1, min: [0, 0, 0], span: [1, 1, 1], positions: 'AA==', colors: 'AA==', indices: 'AA==' };
+    session.lineageAction('saveGarden', { nodeId: root.node.id, bakedMesh, age: 4 });
+    expect(session.lineageAction('listGarden').spotCount).toBe(1);
+    expect(session.lineageAction('buyGardenSpot').spotCount).toBe(2);
+    expect(session.snapshot.coins).toBe(2_400);
+    session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 1 });
+    expect(session.lineageAction('listGarden').items[0].slotIndex).toBe(1);
+  });
 });

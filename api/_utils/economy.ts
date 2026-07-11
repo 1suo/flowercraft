@@ -20,6 +20,7 @@ export const ECONOMY = Object.freeze({
   auctionExtensionMs: 5 * 60 * 1000,
   auctionMinIncrementCoins: 10,
   auctionMinIncrementPercent: 5,
+  gardenSpotCoins: 100,
 });
 
 export const PRODUCTS = Object.freeze({
