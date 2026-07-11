@@ -510,10 +510,16 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 
   const lowColor = low.getColor();
   const highColor = high.getColor();
+  const lowValue = Math.max(...lowColor.metabolic);
+  const highValue = Math.max(...highColor.metabolic);
+  const lowSaturation = lowValue > 0 ? (lowValue - Math.min(...lowColor.metabolic)) / lowValue : 0;
+  const highSaturation = highValue > 0 ? (highValue - Math.min(...highColor.metabolic)) / highValue : 0;
   assert.ok(highColor.alpha > lowColor.alpha, 'cell opacity should increase with materiality');
   assert.ok(lowColor.alpha < 0.45, `open low-material chemistry should cross the renderer transparency gate (alpha ${lowColor.alpha})`);
   assert.ok(highColor.alpha > 0.8, `dense persistent chemistry should render mostly opaque (alpha ${highColor.alpha})`);
   assert.ok(highColor.edgeAlpha > lowColor.edgeAlpha, 'cohesive molecular networks should produce more opaque edges');
+  assert.ok(Math.abs(highValue - lowValue) > 0.2, `contrasting cell chemistry should span display value (range ${Math.abs(highValue - lowValue)})`);
+  assert.ok(Math.abs(highSaturation - lowSaturation) > 0.2, `contrasting cell chemistry should span display saturation (range ${Math.abs(highSaturation - lowSaturation)})`);
   assert.notDeepEqual(
     lowColor.metabolic.map((value) => value.toFixed(3)),
     highColor.metabolic.map((value) => value.toFixed(3)),

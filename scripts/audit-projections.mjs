@@ -1028,6 +1028,14 @@ function buildFindings(report) {
     }
 
     const value = scenario.colors.metabolicValue;
+    if (value && value.p50 > 0.95) {
+      findings.push({
+        area: 'cell-color',
+        scenario: scenario.name,
+        signal: 'metabolic value clipping',
+        detail: `median metabolic value is ${value.p50}`,
+      });
+    }
     if (scenario.cells >= 24 && value && value.p90 - value.p10 < 0.18) {
       findings.push({
         area: 'cell-color',
