@@ -194,9 +194,7 @@ defineEmits(['mutate', 'grow', 'refill', 'regrow', 'keep', 'discard', 'compare-s
 .action-mutate {
   @apply border-pink-300/20 bg-pink-500 text-white shadow-glow-pink hover:brightness-110;
 }
-.action-mutate :deep(svg) { transform: translateY(-3px); }
-.action-count { @apply absolute bottom-1.5 left-1/2 -translate-x-1/2 font-mono text-[6px] tracking-wider text-pink-100/80; }
-.action-count::after { content: ' SEEDS'; }
+.action-count { @apply absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full border border-pink-200/30 bg-void px-1 font-mono text-[8px] text-pink-100 shadow-md; }
 
 .action-keep {
   @apply border-transparent bg-primary-500 text-dark-950 shadow-glow-green hover:brightness-110;
