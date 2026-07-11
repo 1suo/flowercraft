@@ -195,9 +195,12 @@ export class Database {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         return await sql.begin('isolation level serializable', async (connection: SqlClient) => {
+          console.info('database_transaction', { stage: 'begun', attempt });
           const transaction = new Transaction(connection);
           const result = await callback(transaction);
+          console.info('database_transaction', { stage: 'callback_complete', attempt });
           await transaction.flush();
+          console.info('database_transaction', { stage: 'flushed', attempt });
           return result;
         }) as T;
       } catch (error: any) {

@@ -58,10 +58,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const referrerRef = referrerQuery && !referrerQuery.empty ? referrerQuery.docs[0].ref : null;
 
     const stored = await db.runTransaction(async (tx) => {
+      console.info('sync_stage', { stage: 'transaction_started', userId });
       const existingDoc = await tx.get(userRef);
+      console.info('sync_stage', { stage: 'user_loaded', userId, exists: existingDoc.exists });
       const vipBindingDoc = vipBindingRef ? await tx.get(vipBindingRef) : null;
       const isNew = !existingDoc.exists;
       let user = isNew ? createUserRecord(telegram, now) : rollUserRecord(existingDoc.data() || {}, now);
+      console.info('sync_stage', { stage: 'user_normalized', userId, isNew });
       const username = verifiedUsername;
       user.name = String(telegram.username || [telegram.first_name, telegram.last_name].filter(Boolean).join(' ') || user.name || 'Anonymous').slice(0, 64);
       user.username = username;
@@ -100,6 +103,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         tx.create(vipBindingRef, { username, userId, boundAt: now });
       }
       tx.set(userRef, user, { merge: true });
+      console.info('sync_stage', { stage: 'user_write_queued', userId });
       return user;
     });
     console.info('sync_stage', { stage: 'user_stored', userId });
