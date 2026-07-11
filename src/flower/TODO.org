@@ -1343,3 +1343,9 @@
     Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
     Notes: Restored face depth writes so fully opaque chemistry actually occludes faces behind it, while retaining per-vertex alpha for exceptional transparent tissue. Removed transmission and reduced/smoothed clearcoat and sheen while increasing roughness, replacing the glossy glass response with a rough satin-polymer surface shared by Lab and Garden. No topology evolution was run.
     Status: WAITING
+
+    [2026-07-11] Rebuilt flower shading as restrained diffuse plastic
+    Files changed: src/flower/flowerSurfaceMaterial.js, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, scripts/core-invariants.mjs
+    Docs updated: src/flower/NEOLIT.md, src/components/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
+    Notes: Following the PBRT diffuse-plus-rough-specular plastic model and Three.js physical-material contract, removed clearcoat and sheen entirely, kept metalness/transmission at zero, raised base roughness, and reduced nonmetal specular intensity. Lowered Lab/Garden exposure and key/ambient/rim intensity, and raised the Lab bloom threshold so ordinary colored tissue no longer produces sharp reflective or glowing highlights. Per-vertex chemistry alpha and depth occlusion are unchanged. No topology evolution was run.
+    Status: WAITING
