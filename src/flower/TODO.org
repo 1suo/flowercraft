@@ -1272,6 +1272,12 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-12] Repaired Garden placement identity, persistent fallback, and empty-lot actions
+    Files changed: api/lineages.ts, src/components/GardenTab.vue, src/store/gardenStore.js, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: api/NEOLIT.md (CONTAINER), src/components/NEOLIT.md (COMPONENT), src/store/NEOLIT.md (COMPONENT), src/flower/TODO.org
+    Notes: Lineage writes and retained claims compare canonical genotype serialization instead of raw legacy/current encodings and migrate matching stored rows. Garden keeps its locally hydrated inventory usable during failed server reconciliation. Empty owned spots expose projected + Place controls and the expansion lot exposes a priced Buy control before any flower is placed. No evolution was run.
+    Status: WAITING
+
     [2026-07-10] Reviewed chemical emergence, growth coupling, and genotype control surface
     Files changed: NEOLIT.md, src/flower/NEOLIT.md, src/flower/TODO.org
     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level)
