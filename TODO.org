@@ -103,6 +103,20 @@
      Notes: Contract deployment is again owned exclusively by the Edenica Blueprint CLI. The contract repository tracks a postinstall dependency patch that keeps transient EventSource reconnects from rejecting the wallet connection promise; the standard testnet command now remains alive through the former failure window.
      Status: WAITING
 
+*** Agent Notes
+     [2026-07-12] Restored ownership of retained unminted Lab flowers before context and mint actions.
+     Files changed: api/lineages.ts, src/store/{lineageStore,devSession}.js, tests/mvp/devSession.spec.ts
+     Docs updated: api/NEOLIT.md (CONTAINER), src/store/NEOLIT.md (COMPONENT), TODO.org
+     Notes: New local nodes carry private 256-bit ownership capabilities persisted with specimens. Bootstrap claims and normalizes matching unminted server nodes before selection; legacy nodes permit a one-time claim only while no capability exists. Minted ownership remains exclusively TON-wallet authoritative. Code commit: 6d14475.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-12] Made new/local lineages mint parent-first and repaired missing ancestry boundaries.
+     Files changed: api/lineages.ts, src/store/lineageStore.js
+     Docs updated: api/NEOLIT.md (CONTAINER), src/store/NEOLIT.md (COMPONENT), TODO.org
+     Notes: Mint now idempotently replays every available local generation before server preflight. If the oldest owned unminted node references an ancestor absent from both Lab and persistence, it becomes an orphan root under its existing effective context, allowing the available branch to mint. Code commit: 9115175.
+     Status: WAITING
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 
