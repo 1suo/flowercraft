@@ -28,7 +28,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 - Relinking a committed genotype saves a canonical context, updates that node in place through `setContext`, and refreshes affected inherited descendants returned by the API. Mutation remains the normal action that creates a generation.
 - Persists contexts/nodes through `/api/lineages`, queries bounded graph scopes, and orchestrates resumable root-to-selected TON minting one generation at a time. Minting first calls `prepareMint`, hydrates missing Garden-reloaded ancestors and their contexts, and fails authorization before opening a wallet transaction.
 - Exposes persistence flushing for Garden baking and rejects context relinks locally for minted or non-owned nodes, preventing an invalid context write from surfacing later as a mint failure.
-- Bootstraps the user's retained lineage metadata from the server and reconciles it with a user-scoped IndexedDB specimen repository. The active session keeps hydrated flowers hot by node id; compact selection/index metadata alone uses `localStorage`.
+- Bootstraps an enumerable user-scoped IndexedDB lineage/specimen catalog before the network request, then merges canonical server metadata into it. A listing failure cannot empty locally retained lineages. The active session keeps hydrated flowers hot by node id; compact selection metadata alone uses `localStorage`.
 
 ### Garden Store (`gardenStore.js`)
 - Loads baked-flower storage plus server-owned spot count/price; purchasing and placement are separate, so unplaced flowers remain available.
@@ -36,6 +36,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 - Bakes are also cached under per-user/per-node `localStorage` keys and attached as visual warm starts. Complete unplaced specimens use IndexedDB; large biological payloads are never mirrored into `localStorage`.
 - New cache entries include genotype hex and complete chemical context as a restoration fallback. Garden prefers canonical `loadNode`, but can rebuild a fresh Flower locally when that request fails and a complete cached lineage snapshot exists.
 - A separate per-user local Garden-state mirror stores inventory metadata, slot assignments/count, and price without duplicating mesh blobs. Garden hydrates it immediately, reconciles with API storage, and rewrites it after purchase, placement, bake, archive, or deletion.
+- Garden reconciliation is a node-id merge, never wholesale replacement: server records win for matching nodes while locally retained/pending records remain visible until a confirmed deletion.
 - Spot count/assignment always reload from the API; client state is only a mirror. Lineage-tip replacement preserves display placement server-side rather than relying on a local scene rebuild.
 - Baking waits for lineage persistence, stores the selected relaxed mesh plus compact display metadata, and supersedes its primary parent's Garden record so each retained branch shows its latest flower.
 - A placed Garden record additionally stores the versioned complete specimen snapshot. Garden is the cross-device specimen tier; unplaced grown snapshots stay browser-local. Legacy baked-only records remain visible and migrate through free background replay before backfill.

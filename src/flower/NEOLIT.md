@@ -36,7 +36,7 @@ This directory contains the core biological simulation logic for Flowercraft. It
 
 ### Specimen snapshot
 - `SpecimenSnapshotV1` is the restoration boundary between Lab, the biology worker, browser storage, and Garden persistence. Genotype/context plus saved age is not a restorable flower.
-- Biological state is authoritative for future growth; relaxation is keyed by stable cell id and accepted only for matching topology. Molecule graphs are stored once in a specimen-level table and referenced by cell/context entries. Restoring a snapshot never calls `grow()` or growth accounting.
+- Biological state is authoritative for future growth; relaxation is keyed by stable cell id and carries the exact worker graph topology signature. Capture waits for the displayed GPU topology to match that signature; restoration applies relaxation only on the same signature. Molecule graphs are stored once in a specimen-level table and referenced by cell/context entries. Restoring a snapshot never calls `grow()` or growth accounting.
 
 ### Cell
 - `descriptor`: 64-bit BigInt encoding 8 biological traits:

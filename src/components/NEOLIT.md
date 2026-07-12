@@ -32,6 +32,7 @@ Reusable, stateless UI components implementing the design system.
 - `FlowerRenderer.vue`: The Three.js wrapper component that renders the 3D flower simulation. It bridges the Vue reactivity system with the `src/flower` simulation engine.
   - A restored Flower's `previewBakedMesh` is drawn immediately as face/edge geometry, then canonical worker output replaces that visual warm start.
   - Exposes the current relaxed surface as a validated compact baked-mesh payload for Garden persistence; baking does not rerun simulation or physics.
+  - Complete specimen capture performs a topology-revision handshake with the biology worker and waits for the matching displayed GPU handoff before combining biology, relaxation, and baked appearance. Mismatched revisions are never persisted as one specimen.
   - Integrates `LabPanel` for simulation statistics and top-settings-triggered control popup.
   - Passes the rendered flower's serialized creation context into `LabPanel`, where top context shortcuts can restore or randomize the environment source and request that the lab recreate the current lineage/draft flower from the same genotype.
   - Exposes `grow(steps)` so the lab action overlay can grow the currently visible renderer without routing through the panel popup.
