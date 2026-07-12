@@ -105,6 +105,7 @@ let multiPointerGesture = false;
 const activePointers = new Set<number>();
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
+const GARDEN_FLOWER_SCALE = 0.01;
 
 const createCellBadge = (item: any) => {
   const canvas = document.createElement('canvas');
@@ -217,6 +218,7 @@ const rebuildScene = () => {
       const windPhase = itemIndex * 1.71;
       const mesh = new THREE.Mesh(geometry, createFlowerSurfaceMaterial({ windPhase }));
       mesh.position.set(x, y + 0.34, z);
+      mesh.scale.setScalar(GARDEN_FLOWER_SCALE);
       mesh.renderOrder = 1;
       mesh.userData.item = item;
       flowerGroup?.add(mesh);
@@ -248,6 +250,7 @@ const rebuildScene = () => {
       edgeGeometry.setAttribute('alpha', new THREE.Float32BufferAttribute(edgeAlphas, 1));
       const edges = new THREE.LineSegments(edgeGeometry, createFlowerEdgeMaterial({ windPhase }));
       edges.position.copy(mesh.position);
+      edges.scale.copy(mesh.scale);
       edges.renderOrder = 2;
       edges.userData.item = item;
       flowerGroup?.add(edges);

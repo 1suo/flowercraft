@@ -46,7 +46,7 @@
         :bg="'#000000'"
         :transparent="true"
         :showControls="true"
-        :auto-grow-to-age="autoGrowToAge"
+        :auto-grow-to-age="draftAutoGrowToAge"
         :mutation-mode="mutationMode"
         :mutation-params="mutationParams"
         :genome-length="genomeLength"
@@ -68,6 +68,7 @@ const props = defineProps({
   flower: { type: Object, default: null },
   draftFlower: { type: Object, default: null },
   autoGrowToAge: { type: Number, default: null },
+  draftAutoGrowToAge: { type: Number, default: null },
   mutationMode: { type: Boolean, default: false },
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },

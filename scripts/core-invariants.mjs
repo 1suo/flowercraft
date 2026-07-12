@@ -1387,6 +1387,9 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.match(rendererSource, /applyBakedPreview\(props\.flower\?\.previewBakedMesh\)/, 'Lab should display the cached baked mesh while biology reconstructs');
   assert.match(gardenStoreSource, /localStorage\.setItem[\s\S]*?previewBakedMesh = cachedMesh/, 'Garden should cache and restore baked visual meshes locally');
   assert.match(phytoLabSource, /if \(hasDraft\.value\)[\s\S]*?replayRemaining[\s\S]*?paidSteps/, 'mutation and owned-lineage replay should bypass paid growth before new growth');
+  assert.doesNotMatch(phytoLabSource, /paidSteps\s*\*\s*3/, 'Lab growth reservations must not cap legal multi-cell rewrites to three cells per step');
+  assert.match(phytoLabSource, /:draft-auto-grow-to-age="draftFlower\?\.mutationParams\?\.previewAge/, 'mutation drafts must use their own preview age instead of a restored parent age');
+  assert.match(gardenSource, /GARDEN_FLOWER_SCALE\s*=\s*0\.01[\s\S]*?mesh\.scale\.setScalar\(GARDEN_FLOWER_SCALE\)[\s\S]*?edges\.scale\.copy\(mesh\.scale\)/, 'Garden must render baked flowers at one-percent display scale without rewriting stored coordinates');
   assert.doesNotMatch(
     rendererSource,
     /const backFaceMaterial = createFaceMaterial/,

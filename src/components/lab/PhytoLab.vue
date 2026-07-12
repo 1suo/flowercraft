@@ -12,6 +12,7 @@
         :flower="parentFlower"
         :draft-flower="draftFlower"
         :auto-grow-to-age="parentFlower?.previewAutoGrowAge ?? flowerStore.mutationAutoGrowAge"
+        :draft-auto-grow-to-age="draftFlower?.mutationParams?.previewAge ?? flowerStore.mutationAutoGrowAge"
         :mutation-mode="hasDraft"
         :mutation-params="draftFlower?.mutationParams || null"
         :genome-length="genomeLength"
@@ -235,7 +236,10 @@ const handleGrow = async (steps = 10) => {
       actionBusy.value = false;
       return handleRefillGrowth();
     }
-    const localCellCap = Math.max(1, Math.min(mainStore.growth.remaining, paidSteps * 3));
+    // Reservation is temporary headroom, not a prediction of rewrite size.
+    // Commit charges only actual cells; a small per-step cap can make a legal
+    // multi-cell topology rewrite permanently impossible.
+    const localCellCap = Math.max(1, mainStore.growth.remaining);
     const [reserved, result] = await Promise.all([
       mainStore.gameAction('reserveGrowth', { requestedCells: localCellCap }),
       plantEvolutionRef.value?.growActive?.(paidSteps, localCellCap),
