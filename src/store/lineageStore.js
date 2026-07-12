@@ -318,6 +318,23 @@ export const useLineageStore = defineStore('lineage', () => {
     visiting.add(nodeId);
     if (node.primaryParentNodeId) await ensurePersisted(node.primaryParentNodeId, visiting);
 
+    if (node.tonDnaId == null && node.ownershipKey) {
+      try {
+        const claimed = await mainStore.lineageAction('claimLocalNode', {
+          nodeId: node.id,
+          genotypeHex: node.genotypeHex || node.flower?.genotype?.toHexString?.(),
+          ownershipKey: node.ownershipKey,
+        });
+        nodes.value[nodeId] = { ...node, ...claimed.node, ownershipKey: node.ownershipKey, canManage: true, syncState: 'synced' };
+        visiting.delete(nodeId);
+        await persistSpecimen(nodeId, node.specimen || node.flower?.previewSpecimenSnapshot);
+        return nodes.value[nodeId];
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error || '');
+        if (!/not persisted|not found/i.test(message)) throw error;
+      }
+    }
+
     let contextOverrideId = node.contextOverrideId || null;
     if (!node.primaryParentNodeId || contextOverrideId) {
       const context = await persistContext(node.contextSource, `Generation ${Number(node.generation) || 0} restored context`);
