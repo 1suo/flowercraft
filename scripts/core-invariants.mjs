@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { DoubleSide } from 'three';
 
 import { Hypergraph } from '../src/flower/hypergraph.js';
-import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
+import { Chemical, ChemicalRegistry, projectMolecularEdgeRgb, projectMolecularTraitRgb } from '../src/flower/chemical.js';
 import { Cell } from '../src/flower/cell.js';
 import { Flower } from '../src/flower/flower.js';
 import { Gene, Genotype, compileGeneContract } from '../src/flower/genotype.js';
@@ -517,7 +517,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const originalGetChemistryView = high.getChemistryView.bind(high);
   const intrinsicView = high.getChemistryView();
   const intrinsicMetabolic = highColor.metabolic.map((channel) => channel.toFixed(6));
-  high.getChemistryView = () => ({ ...intrinsicView, energyPool: 0, saturationPressure: 0 });
+  high.getChemistryView = () => ({ ...intrinsicView, energyPool: 0, mobilePolarPool: 1, saturationPressure: 0 });
   assert.deepEqual(
     high.getColor().metabolic.map((channel) => channel.toFixed(6)),
     intrinsicMetabolic,
@@ -1536,6 +1536,64 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
+  const traitFixture = (indexes, value = 1, neutrality = 1) => {
+    const traits = Array(16).fill(0);
+    for (const index of indexes) traits[index] = value;
+    traits[13] = neutrality;
+    return traits;
+  };
+  const endpoints = {
+    black: projectMolecularTraitRgb(traitFixture([], 0, 1)),
+    white: projectMolecularTraitRgb(traitFixture([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15], 1, 0)),
+    red: projectMolecularTraitRgb(traitFixture([3, 5, 8, 9, 10, 14], 1, 1)),
+    green: projectMolecularTraitRgb(traitFixture([2, 4, 6, 12], 1, 0)),
+    blue: projectMolecularTraitRgb(traitFixture([0, 1, 7, 11, 15], 1, 1)),
+  };
+  assert.deepEqual(endpoints.black.rgb, [0, 0, 0], 'the formal trait boundary should reach black');
+  assert.deepEqual(endpoints.white.rgb, [1, 1, 1], 'the formal trait boundary should reach white');
+  assert.deepEqual(endpoints.red.rgb, [1, 0, 0], 'active chemistry traits should reach pure red');
+  assert.deepEqual(endpoints.green.rgb, [0, 1, 0], 'field/transport traits should reach pure green');
+  assert.deepEqual(endpoints.blue.rgb, [0, 0, 1], 'mass/order traits should reach pure blue');
+  for (const endpoint of [endpoints.red, endpoints.green, endpoints.blue]) {
+    assert.equal(endpoint.saturation, 1, 'a primary formal-trait boundary should reach full saturation');
+    assert.equal(endpoint.value, 1, 'a primary formal-trait boundary should reach full value');
+  }
+
+  const scaledTraits = Array(16).fill(0);
+  for (const index of [3, 5, 8, 9, 10, 14]) scaledTraits[index] = 0.3;
+  for (const index of [2, 4, 6, 12]) scaledTraits[index] = 0.2;
+  scaledTraits[13] = 0.8;
+  for (const index of [0, 1, 7, 11, 15]) scaledTraits[index] = 0.1;
+  const scaledUpTraits = scaledTraits.map((value, index) => index === 13 ? 1 - (1 - value) * 2 : value * 2);
+  const lowMagnitude = projectMolecularTraitRgb(scaledTraits);
+  const highMagnitude = projectMolecularTraitRgb(scaledUpTraits);
+  assert.ok(Math.abs(lowMagnitude.hue - highMagnitude.hue) < 1e-9, 'uniform trait magnitude should not change derived hue');
+  assert.ok(Math.abs(lowMagnitude.saturation - highMagnitude.saturation) < 1e-9, 'uniform trait magnitude should not change derived saturation');
+  assert.ok(highMagnitude.value > lowMagnitude.value, 'uniform trait magnitude should change derived value');
+
+  const redEdge = projectMolecularEdgeRgb(traitFixture([5, 8, 9, 14], 1, 1));
+  const greenEdge = projectMolecularEdgeRgb(traitFixture([2, 4, 6, 12], 1, 1));
+  const blueEdge = projectMolecularEdgeRgb(traitFixture([0, 1, 7, 11, 15], 1, 1));
+  assert.deepEqual(redEdge.rgb, [1, 0, 0], 'reactive surface stress should reach a pure red edge');
+  assert.deepEqual(greenEdge.rgb, [0, 1, 0], 'field/transport continuity should reach a pure green edge');
+  assert.deepEqual(blueEdge.rgb, [0, 0, 1], 'cohesive order should reach a pure blue edge');
+
+  const mixtureCell = new Cell(204, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  const redChemical = makeTraitChemical('boundary-red', traitFixture([3, 5, 8, 9, 10, 14], 1, 1));
+  const blueChemical = makeTraitChemical('boundary-blue', traitFixture([0, 1, 7, 11, 15], 1, 1));
+  mixtureCell.chemicalContext = new Map([
+    [redChemical.id, { chemical: redChemical, amount: 10 }],
+    [blueChemical.id, { chemical: blueChemical, amount: 10 }],
+  ]);
+  mixtureCell.markChemistryChanged();
+  assert.deepEqual(
+    mixtureCell.getMoleculeRenderProjection().rgb,
+    [0.5, 0, 0.5],
+    'cell RGB should be the concentration-weighted molecular mixture without display-biased dominance',
+  );
+}
+
+{
   const dominantChannels = new Set();
   const dominantEdgeChannels = new Set();
   const hueBins = new Set();
@@ -1547,9 +1605,9 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     dominantEdgeChannels.add(projection.edgeRgb.indexOf(Math.max(...projection.edgeRgb)));
     hueBins.add(Math.min(5, Math.floor(projection.hue * 6)));
   }
-  assert.equal(dominantChannels.size, 3, 'formal molecular traits should reach red, green, and blue dominance');
-  assert.equal(dominantEdgeChannels.size, 3, 'bond-network traits should reach red, green, and blue edge dominance');
-  assert.equal(hueBins.size, 6, 'formal molecular traits should cover the full six-bin hue wheel');
+  assert.ok(dominantChannels.size >= 2, 'generated chemistry should not collapse to one face channel');
+  assert.ok(dominantEdgeChannels.size >= 2, 'generated chemistry should not collapse to one edge channel');
+  assert.ok(hueBins.size >= 3, 'generated chemistry should retain multiple hue regions without sample normalization');
 
   const base = new Chemical('color-causality');
   base.generateRandom(6, { seed: 8877 });

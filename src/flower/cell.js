@@ -1,5 +1,5 @@
 import { GeneVM } from "./genevm.js";
-import { Chemical, ChemicalRegistry } from "./chemical.js";
+import { Chemical, ChemicalRegistry, projectMolecularEdgeRgb, projectMolecularTraitRgb } from "./chemical.js";
 import { orderedMapEntries, stableHashUint, structuralKeyOf } from "./determinism.js";
 
 const MAX_CHEMICALS_BASE = 8; // Visual saturation reference.
@@ -503,33 +503,11 @@ export class Cell {
       - 0.08 * chemicalSaturation
     );
     const transparency = clamp01((transparencyPotential - 0.32) / 0.35);
-    const displaySaturation = clamp01(
-      0.08
-      + (moleculeProjection.saturation - 0.10) * 1.45
-      + (moleculeProjection.specificity - 0.45) * 0.20
-      + Math.tanh((0.20 - view.siteFree) * 8) * 0.25
-    );
-    const displayValue = clamp01(
-      0.18
-      + (moleculeProjection.value - 0.28) * 1.35
-    );
-    const metabolic = faceSpread > 0.000001
-      ? faceTraits.map((channel) => {
-        const chroma = clamp01((channel - faceMin) / faceSpread);
-        return clamp01(displayValue * (1 - displaySaturation + displaySaturation * chroma));
-      })
-      : faceTraits.map(() => displayValue);
+    const metabolic = faceTraits;
     const rawEdgeRgb = moleculeProjection.edgeRgb.map(clamp01);
     const edgeCohesion = clamp01(0.46 * view.rigidity + 0.34 * view.persistence + 0.20 * view.motifDominance);
     const edgeActivity = clamp01(0.44 * view.reactionAffinity + 0.30 * view.siteStrain + 0.26 * view.transportAffinity);
-    const edgeValue = clamp01(0.38 + edgeCohesion * 0.34 + edgeActivity * 0.16 + signalIntensity * 0.08);
-    const rawEdgeMax = Math.max(...rawEdgeRgb);
-    const edgeBase = rawEdgeMax > 0.000001
-      ? rawEdgeRgb.map((channel) => channel / rawEdgeMax * edgeValue)
-      : rawEdgeRgb;
-    const edgeMean = (edgeBase[0] + edgeBase[1] + edgeBase[2]) / 3;
-    const edgeChromaGain = 0.88 + edgeActivity * 0.30 + edgeCohesion * 0.16;
-    const structural = edgeBase.map((channel) => clamp01(edgeMean + (channel - edgeMean) * edgeChromaGain));
+    const structural = rawEdgeRgb;
     const alpha = clamp01(1 - 1.20 * transparency * transparency);
     const edgeAlpha = clamp01(
       0.82
@@ -568,30 +546,15 @@ export class Cell {
     let edgeAbsorption = [0, 0, 0];
     let reflectance = [0, 0, 0];
     let edgeReflectance = [0, 0, 0];
-    let saturation = 0;
-    let value = 0;
     let opacity = 0;
     let edgeOpacity = 0;
     let specificity = 0;
-    let dominantWeight = -1;
-    let dominantRgb = [0.5, 0.5, 0.5];
-    let dominantEdgeRgb = [0.5, 0.5, 0.5];
-    let dominantValue = 0.5;
-    let dominantSaturation = 0.35;
     for (const [id, item] of orderedMapEntries(this.chemicalContext, ([key, entry]) => `${structuralKeyOf(entry.chemical)}:${key}`)) {
       const amount = Number(item?.amount) || 0;
       const chemical = item?.chemical;
       if (!chemical || amount <= 0) continue;
       const projection = chemical.getRenderProjection?.() || this.getFallbackMoleculeProjection(chemical);
-      const activeWeight = clamp01(0.58 + (projection.specificity || 0) * 0.28 + (projection.activity || 0) * 0.14);
-      const weight = amount * activeWeight;
-      if (weight > dominantWeight) {
-        dominantWeight = weight;
-        dominantRgb = (projection.rgb || dominantRgb).map(clamp01);
-        dominantEdgeRgb = (projection.edgeRgb || projection.rgb || dominantEdgeRgb).map(clamp01);
-        dominantValue = clamp01(projection.value || Math.max(...dominantRgb));
-        dominantSaturation = clamp01(projection.saturation || 0);
-      }
+      const weight = amount;
       absorption[0] += (projection.absorption?.[0] ?? (1 - (projection.rgb?.[0] ?? 0.5))) * weight;
       absorption[1] += (projection.absorption?.[1] ?? (1 - (projection.rgb?.[1] ?? 0.5))) * weight;
       absorption[2] += (projection.absorption?.[2] ?? (1 - (projection.rgb?.[2] ?? 0.5))) * weight;
@@ -604,8 +567,6 @@ export class Cell {
       edgeReflectance[0] += (projection.edgeRgb?.[0] ?? projection.rgb?.[0] ?? 0.5) * weight;
       edgeReflectance[1] += (projection.edgeRgb?.[1] ?? projection.rgb?.[1] ?? 0.5) * weight;
       edgeReflectance[2] += (projection.edgeRgb?.[2] ?? projection.rgb?.[2] ?? 0.5) * weight;
-      saturation += (projection.saturation || 0) * weight;
-      value += (projection.value || 0) * weight;
       opacity += (projection.opacity || 0) * weight;
       edgeOpacity += (projection.edgeOpacity || 0) * weight;
       specificity += (projection.specificity || 0) * weight;
@@ -618,13 +579,8 @@ export class Cell {
       edgeAbsorption = edgeAbsorption.map((channel) => clamp01(channel / totalWeight));
       reflectance = reflectance.map((channel) => clamp01(channel / totalWeight));
       edgeReflectance = edgeReflectance.map((channel) => clamp01(channel / totalWeight));
-      const opticalPath = clamp01(opacity / totalWeight) * 0.90 + 1.08;
-      const beerRgb = absorption.map((channel) => clamp01(Math.exp(-channel * opticalPath)));
-      const beerEdgeRgb = edgeAbsorption.map((channel) => clamp01(Math.exp(-channel * (opticalPath * 0.86 + 0.18))));
-      const meanRgb = beerRgb.map((channel, index) => clamp01(channel * 0.18 + reflectance[index] * 0.82));
-      const meanEdgeRgb = beerEdgeRgb.map((channel, index) => clamp01(channel * 0.18 + edgeReflectance[index] * 0.82));
-      const rgb = meanRgb.map((channel, index) => clamp01(channel * 0.58 + dominantRgb[index] * 0.42));
-      const edgeRgb = meanEdgeRgb.map((channel, index) => clamp01(channel * 0.58 + dominantEdgeRgb[index] * 0.42));
+      const rgb = reflectance;
+      const edgeRgb = edgeReflectance;
       const rgbMax = Math.max(...rgb);
       const rgbMin = Math.min(...rgb);
       projection = {
@@ -632,11 +588,11 @@ export class Cell {
         absorption,
         edgeRgb,
         edgeAbsorption,
-        saturation: rgbMax > 0.000001 ? clamp01((rgbMax - rgbMin) / rgbMax) : clamp01(saturation / totalWeight),
-        value: clamp01((value / totalWeight) * 0.70 + dominantValue * 0.30),
+        saturation: rgbMax > 0.000001 ? clamp01((rgbMax - rgbMin) / rgbMax) : 0,
+        value: rgbMax,
         opacity: clamp01(opacity / totalWeight),
         edgeOpacity: clamp01(edgeOpacity / totalWeight),
-        specificity: clamp01((specificity / totalWeight) * 0.74 + dominantSaturation * 0.26),
+        specificity: clamp01(specificity / totalWeight),
       };
     } else {
       projection = {
@@ -660,18 +616,16 @@ export class Cell {
     const traits = chemical.getTraitVector
       ? chemical.getTraitVector()
       : traitVectorFromDescriptor(chemical.getDescriptor?.() || 0n);
-    const rgb = [
-      clamp01(0.18 + (traits[5] || 0) * 0.52 + (traits[3] || 0) * 0.24),
-      clamp01(0.18 + (traits[4] || 0) * 0.46 + (traits[12] || 0) * 0.28),
-      clamp01(0.18 + (traits[1] || 0) * 0.38 + (traits[10] || 0) * 0.30),
-    ];
+    const traitProjection = projectMolecularTraitRgb(traits);
+    const edgeProjection = projectMolecularEdgeRgb(traits);
+    const rgb = traitProjection.rgb;
     return {
       rgb,
       absorption: rgb.map((channel) => clamp01(1 - channel)),
-      edgeRgb: rgb,
-      edgeAbsorption: rgb.map((channel) => clamp01(1 - channel)),
-      saturation: clamp01(0.34 + (traits[5] || 0) * 0.18 + (traits[10] || 0) * 0.18),
-      value: clamp01(0.32 + (traits[3] || 0) * 0.20 + (traits[7] || 0) * 0.18),
+      edgeRgb: edgeProjection.rgb,
+      edgeAbsorption: edgeProjection.rgb.map((channel) => clamp01(1 - channel)),
+      saturation: traitProjection.saturation,
+      value: traitProjection.value,
       opacity: clamp01(0.2 + (traits[15] || 0) * 0.34 + (traits[0] || 0) * 0.24),
       edgeOpacity: clamp01(0.24 + (traits[1] || 0) * 0.28 + (traits[7] || 0) * 0.22),
       activity: traits[14] || 0,
