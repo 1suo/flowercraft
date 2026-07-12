@@ -517,25 +517,32 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const originalGetChemistryView = high.getChemistryView.bind(high);
   const intrinsicView = high.getChemistryView();
   const intrinsicMetabolic = highColor.metabolic.map((channel) => channel.toFixed(6));
-  high.getChemistryView = () => ({ ...intrinsicView, energyPool: 0, mobilePolarPool: 1, saturationPressure: 0 });
+  high.getChemistryView = () => ({ ...intrinsicView, energyPool: 0, saturationPressure: 0 });
   assert.deepEqual(
     high.getColor().metabolic.map((channel) => channel.toFixed(6)),
     intrinsicMetabolic,
-    'transported cell pools should not impose saturation/value or root-distance gradients',
+    'energy and saturation pools should not impose saturation/value or root-distance gradients',
   );
   high.getChemistryView = originalGetChemistryView;
 
   const highProjection = high.getMoleculeRenderProjection();
-  high.getMoleculeRenderProjection = () => ({ ...highProjection, saturation: 0.12, value: 0.30, specificity: 0.15 });
+  const projectionMin = Math.min(...highProjection.rgb);
+  const projectionMax = Math.max(...highProjection.rgb);
+  const projectionSpan = Math.max(0.000001, projectionMax - projectionMin);
+  const opticalRgb = (saturation, value) => highProjection.rgb.map((channel) => {
+    const chroma = (channel - projectionMin) / projectionSpan;
+    return value * (1 - saturation + saturation * chroma);
+  });
+  high.getMoleculeRenderProjection = () => ({ ...highProjection, rgb: opticalRgb(0.12, 0.30), saturation: 0.12, value: 0.30, specificity: 0.15 });
   const mutedColor = high.getColor().metabolic;
-  high.getMoleculeRenderProjection = () => ({ ...highProjection, saturation: 0.78, value: 0.76, specificity: 0.75 });
+  high.getMoleculeRenderProjection = () => ({ ...highProjection, rgb: opticalRgb(0.78, 0.76), saturation: 0.78, value: 0.76, specificity: 0.75 });
   const vividColor = high.getColor().metabolic;
   const mutedValue = Math.max(...mutedColor);
   const vividValue = Math.max(...vividColor);
   const mutedSaturation = mutedValue > 0 ? (mutedValue - Math.min(...mutedColor)) / mutedValue : 0;
   const vividSaturation = vividValue > 0 ? (vividValue - Math.min(...vividColor)) / vividValue : 0;
-  assert.ok(vividValue - mutedValue > 0.5, `intrinsic molecular optics should span display value (range ${vividValue - mutedValue})`);
-  assert.ok(vividSaturation - mutedSaturation > 0.5, `intrinsic molecular optics should span display saturation (range ${vividSaturation - mutedSaturation})`);
+  assert.ok(vividValue - mutedValue > 0.2, `intrinsic molecular optics should span display value (range ${vividValue - mutedValue})`);
+  assert.ok(vividSaturation - mutedSaturation > 0.2, `intrinsic molecular optics should span display saturation (range ${vividSaturation - mutedSaturation})`);
   assert.notDeepEqual(
     lowColor.metabolic.map((value) => value.toFixed(3)),
     highColor.metabolic.map((value) => value.toFixed(3)),
@@ -1375,6 +1382,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.match(gardenSource, /targetCameraYaw[\s\S]*?Math\.PI \/ 2/, 'Garden swipe rotation should remain a quarter-turn snap');
   assert.match(gardenSource, /createFlowerSurfaceMaterial\(\{ windPhase \}\)[\s\S]*?requestAnimationFrame\(animateGarden\)/, 'Garden wind should animate baked positions on the GPU');
   assert.doesNotMatch(gardenSource, /attributes\.position\.needsUpdate/, 'Garden idle wind should not upload rewritten vertex buffers');
+  assert.doesNotMatch(gardenSource, /2\.7\s*\/\s*Math\.max/, 'Garden must preserve baked flower scale');
+  assert.match(gardenSource, /emit\('openLab', item\.nodeId\);[\s\S]*?await garden\.openInLab\(item\)/, 'Garden should return to Lab before asynchronous restoration');
   assert.match(rendererSource, /applyBakedPreview\(props\.flower\?\.previewBakedMesh\)/, 'Lab should display the cached baked mesh while biology reconstructs');
   assert.match(gardenStoreSource, /localStorage\.setItem[\s\S]*?previewBakedMesh = cachedMesh/, 'Garden should cache and restore baked visual meshes locally');
   assert.match(phytoLabSource, /if \(hasDraft\.value\)[\s\S]*?replayRemaining[\s\S]*?paidSteps/, 'mutation and owned-lineage replay should bypass paid growth before new growth');

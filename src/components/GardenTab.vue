@@ -202,13 +202,10 @@ const rebuildScene = () => {
       const positions = baked.positions.slice();
       const box = new THREE.Box3().setFromBufferAttribute(new THREE.BufferAttribute(positions, 3));
       const center = box.getCenter(new THREE.Vector3());
-      const size = box.getSize(new THREE.Vector3());
-      const scale = 2.7 / Math.max(1e-4, size.x, size.y, size.z);
       let minY = Infinity;
       for (let index = 0; index < positions.length; index += 3) {
-        positions[index] = (positions[index] - center.x) * scale;
-        positions[index + 1] = (positions[index + 1] - center.y) * scale;
-        positions[index + 2] = (positions[index + 2] - center.z) * scale;
+        positions[index] -= center.x;
+        positions[index + 2] -= center.z;
         minY = Math.min(minY, positions[index + 1]);
       }
       for (let index = 1; index < positions.length; index += 3) positions[index] -= minY;
@@ -372,10 +369,11 @@ const animateGarden = (now: number) => {
 
 const openSelected = async () => {
   if (!selected.value || busy.value) return;
+  const item = selected.value;
   busy.value = true;
+  emit('openLab', item.nodeId);
   try {
-    await garden.openInLab(selected.value);
-    emit('openLab', selected.value.nodeId);
+    await garden.openInLab(item);
   } catch (error) {
     ui.addToast({ type: 'error', title: 'Lab unavailable', message: error instanceof Error ? error.message : 'Flower could not be opened.' });
   } finally { busy.value = false; }
