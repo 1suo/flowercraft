@@ -53,6 +53,12 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-12] Removed flower-wide spectral averaging and root-value gradients
+    Files changed: src/flower/cell.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
+    Docs updated: NEOLIT.md (SYSTEM), src/flower/NEOLIT.md (COMPONENT), scripts/NEOLIT.md (COMPONENT), src/flower/TODO.org
+    Notes: Measured the current age-20 champion before correction: hue 0.419-0.441, amount/value correlation -0.857, and root-distance/value correlation +0.517 because every cell averaged 13-15 spectra and total transported mass drove optical depth. Replaced bulk spectral averaging with deterministic local concentration competition: the most abundant molecule owns face/edge spectrum at reference depth, while all molecules continue contributing to opacity and biology. The same specimen now exposes five local chromophore species, hue 0.298-0.598, saturation 0.373-0.525, and no total-mass value ramp. Core fixtures require same-chromophore RGB invariance across amount and color replacement when the local concentration winner changes. No evolution was run.
+    Status: WAITING
+
     [2026-07-12] Removed Vue proxies from specimen structured-clone boundaries
     Files changed: src/components/FlowerRenderer.vue, src/store/specimenRepository.js, tests/mvp/persistenceContracts.spec.ts
     Docs updated: src/store/NEOLIT.md, src/flower/TODO.org
