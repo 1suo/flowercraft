@@ -15,13 +15,21 @@ function openDatabase() {
 }
 
 const keyFor = (userId, nodeId) => `${userId || 'local'}:${nodeId}`;
+const toPlainJson = (value) => value == null ? value : JSON.parse(JSON.stringify(value));
 
 export async function saveSpecimen(userId, nodeId, specimen, lineage = null) {
   const db = await openDatabase();
   if (!db) return false;
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readwrite');
-    transaction.objectStore(STORE_NAME).put({ key: keyFor(userId, nodeId), userId: String(userId || 'local'), nodeId, specimen, lineage, updatedAt: Date.now() });
+    transaction.objectStore(STORE_NAME).put({
+      key: keyFor(userId, nodeId),
+      userId: String(userId || 'local'),
+      nodeId,
+      specimen: toPlainJson(specimen),
+      lineage: toPlainJson(lineage),
+      updatedAt: Date.now(),
+    });
     transaction.oncomplete = () => { db.close(); resolve(true); };
     transaction.onerror = () => { db.close(); reject(transaction.error || new Error('Specimen could not be saved.')); };
   });

@@ -15,6 +15,8 @@ describe('non-destructive lineage and Garden persistence', () => {
   it('enumerates local lineage records before merging the server catalog', () => {
     expect(specimenRepositorySource).toMatch(/objectStore\(STORE_NAME\)\.getAll\(\)/);
     expect(lineageStoreSource).toMatch(/localRecords = await listSpecimens[\s\S]*lineageAction\('listUserLineages'\)/);
+    expect(specimenRepositorySource).toMatch(/toPlainJson[\s\S]*specimen: toPlainJson\(specimen\)[\s\S]*lineage: toPlainJson\(lineage\)/);
+    expect(rendererSource).toMatch(/restoredSnapshot[\s\S]*JSON\.parse\(JSON\.stringify\(props\.flower\.previewSpecimenSnapshot\.biology\)\)/);
   });
 
   it('never clears retained lineages or replaces the Garden inventory wholesale', () => {

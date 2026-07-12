@@ -2129,7 +2129,9 @@ function initBioWorker(skipInitialGrowth = false) {
     const initialGrowSteps = skipInitialGrowth ? 0 : Math.max(0, Math.round(Number(initialGrowAge()) || 0));
     isGrowing.value = initialGrowSteps > 0;
     pendingGrowTargetAge.value = initialGrowSteps > 0 ? initialGrowSteps : null;
-    const restoredSnapshot = props.flower?.previewSpecimenSnapshot?.biology;
+    const restoredSnapshot = props.flower?.previewSpecimenSnapshot?.biology
+      ? JSON.parse(JSON.stringify(props.flower.previewSpecimenSnapshot.biology))
+      : null;
     bioWorker.value.postMessage(restoredSnapshot ? {
       type: 'initSnapshot',
       data: { snapshot: restoredSnapshot },
