@@ -4,6 +4,7 @@ import { compileGeneContract, Gene, Genotype } from '../src/flower/genotype.js';
 import { GeneVM } from '../src/flower/genevm.js';
 import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
 import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
+import { projectMolecularSpectrum } from '../src/flower/molecularSpectrum.js';
 
 const DESCRIPTOR_LABELS = [
   'stiffness',
@@ -178,6 +179,8 @@ function colorSummary(cells, graphData = null) {
     stability: [],
     alpha: [],
     edgeAlpha: [],
+    edgeDifferentiation: [],
+    faceEdgeDistance: [],
   };
   const distances = rootDistances(graphData);
   const valueDistancePairs = [];
@@ -198,6 +201,8 @@ function colorSummary(cells, graphData = null) {
     channels.stability.push(color.stability);
     channels.alpha.push(color.alpha);
     channels.edgeAlpha.push(color.edgeAlpha ?? color.alpha);
+    channels.edgeDifferentiation.push(color.renderTraits?.moleculeProjection?.edgeDifferentiation || 0);
+    channels.faceEdgeDistance.push(rgbDistance(metabolic, color.structural || metabolic));
     if (distances.has(cell.id)) {
       valueDistancePairs.push([distances.get(cell.id), metabolicMax]);
       hueDistancePairs.push([distances.get(cell.id), rgbToHue(metabolic)]);
@@ -776,7 +781,8 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
       'reactiveSites', 'opticalDensity',
     ];
     const formalTraits = Object.fromEntries(traitLabels.map((label) => [label, []]));
-    const optical = { hue: [], saturation: [], value: [] };
+    const optical = { hue: [], saturation: [], value: [], edgeDifferentiation: [] };
+    const hueBins = new Map();
     const absorptionBands = Array.from({ length: 6 }, () => []);
     const atomTypes = new Set();
     const valences = new Set();
@@ -802,6 +808,8 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
       optical.hue.push(projection.hue || 0);
       optical.saturation.push(projection.saturation || 0);
       optical.value.push(projection.value || 0);
+      optical.edgeDifferentiation.push(projection.edgeDifferentiation || 0);
+      if ((projection.saturation || 0) > 0.1) inc(hueBins, Math.min(11, Math.floor((projection.hue || 0) * 12)));
       projection.absorptionBands.forEach((value, index) => absorptionBands[index].push(value || 0));
       for (const node of chemical.nodes) {
         atomTypes.add(node.type);
@@ -826,6 +834,31 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
       if (i < 32) inc(selectedOperators, left.interactionWith(right, environment).transitionKind);
     }
 
+    const traitCorrelations = [];
+    for (let left = 0; left < traitLabels.length; left++) {
+      for (let right = left + 1; right < traitLabels.length; right++) {
+        const value = correlation(formalTraits[traitLabels[left]].map((sample, index) => [
+          sample,
+          formalTraits[traitLabels[right]][index],
+        ]));
+        if (Math.abs(value) >= 0.85) traitCorrelations.push({
+          left: traitLabels[left],
+          right: traitLabels[right],
+          correlation: +value.toFixed(3),
+        });
+      }
+    }
+    traitCorrelations.sort((a, b) => Math.abs(b.correlation) - Math.abs(a.correlation));
+    const baselineTraits = Array(16).fill(0.45);
+    const baselineAbsorption = projectMolecularSpectrum(baselineTraits).absorption;
+    const spectralSensitivity = Object.fromEntries(traitLabels.map((label, traitIndex) => {
+      const perturbed = baselineTraits.slice();
+      perturbed[traitIndex] += 0.1;
+      const changed = projectMolecularSpectrum(perturbed).absorption;
+      const delta = changed.reduce((sum, value, index) => sum + Math.abs(value - baselineAbsorption[index]), 0);
+      return [label, +delta.toFixed(4)];
+    }));
+
     return {
       seed,
       sampledChemicals: count,
@@ -833,6 +866,9 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
       properties: Object.fromEntries(Object.entries(props).map(([key, values]) => [key, summarize(values)])),
       formalTraits: Object.fromEntries(Object.entries(formalTraits).map(([key, values]) => [key, summarize(values)])),
       optical: Object.fromEntries(Object.entries(optical).map(([key, values]) => [key, summarize(values)])),
+      hueSectors: Object.fromEntries(Array.from({ length: 12 }, (_, index) => [index, hueBins.get(index) || 0])),
+      highTraitCorrelations: traitCorrelations,
+      spectralSensitivity,
       absorptionBands: absorptionBands.map((values, index) => ({ index, ...summarize(values) })),
       reachability: {
         uniqueAtomTypes: atomTypes.size,
@@ -927,6 +963,42 @@ function buildFindings(report) {
       area: 'chemistry',
       signal: 'formal trait distribution collapse',
       detail: `${trait} p10-p90 range is ${summary.p10}-${summary.p90}`,
+    });
+  }
+  const insensitiveTraits = Object.entries(report.chemicalSample.spectralSensitivity || {})
+    .filter(([, delta]) => delta <= 0.001)
+    .map(([trait]) => trait);
+  if (insensitiveTraits.length) {
+    findings.push({
+      area: 'molecular-spectrum',
+      signal: 'formal traits missing from optical spectrum',
+      detail: insensitiveTraits.join(', '),
+    });
+  }
+  const missingHueSectors = Object.entries(report.chemicalSample.hueSectors || {})
+    .filter(([, count]) => count <= 0)
+    .map(([sector]) => sector);
+  if (missingHueSectors.length) {
+    findings.push({
+      area: 'molecular-spectrum',
+      signal: 'chemical population does not cover visible hue sectors',
+      detail: `missing 12-sector bins ${missingHueSectors.join(', ')}`,
+    });
+  }
+  const molecularSaturation = report.chemicalSample.optical?.saturation;
+  if (molecularSaturation && molecularSaturation.p90 < 0.65) {
+    findings.push({
+      area: 'molecular-spectrum',
+      signal: 'chemical population lacks rich chroma',
+      detail: `p90 saturation is ${molecularSaturation.p90}`,
+    });
+  }
+  const edgeDifferentiation = report.chemicalSample.optical?.edgeDifferentiation;
+  if (edgeDifferentiation && (edgeDifferentiation.p10 > 0.15 || edgeDifferentiation.p90 < 0.25)) {
+    findings.push({
+      area: 'molecular-spectrum',
+      signal: 'edge differentiation range is compressed',
+      detail: `p10-p90 range is ${edgeDifferentiation.p10}-${edgeDifferentiation.p90}`,
     });
   }
   const reachability = report.chemicalSample.reachability || {};

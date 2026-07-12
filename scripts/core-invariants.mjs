@@ -17,6 +17,12 @@ import { PhysicsXPBD } from '../src/flower/physicsXPBD.js';
 import { prepareTopologyHandoff } from '../src/flower/topologyHandoff.js';
 import { orientTriangleIndices, triangleSignedVolume } from '../src/flower/triangleOrientation.js';
 import { createFlowerSurfaceMaterial } from '../src/flower/flowerSurfaceMaterial.js';
+import {
+  projectMolecularSpectrum,
+  reflectanceFromCoefficients,
+  spectrumToLinearRgb,
+  VISIBLE_WAVELENGTHS,
+} from '../src/flower/molecularSpectrum.js';
 import { exportFlowerSnapshot, hydrateFlowerSnapshot } from '../src/flower/specimenSnapshot.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
@@ -1593,41 +1599,46 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     traits[13] = neutrality;
     return traits;
   };
-  const endpoints = {
-    black: projectMolecularTraitRgb(traitFixture([], 0, 1)),
-    white: projectMolecularTraitRgb(traitFixture([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15], 1, 0)),
-    red: projectMolecularTraitRgb(traitFixture([3, 5, 8, 9, 10, 14], 1, 1)),
-    green: projectMolecularTraitRgb(traitFixture([2, 4, 6, 12], 1, 0)),
-    blue: projectMolecularTraitRgb(traitFixture([0, 1, 7, 11, 15], 1, 1)),
-  };
-  assert.deepEqual(endpoints.black.rgb, [0, 0, 0], 'the formal trait boundary should reach black');
-  assert.deepEqual(endpoints.white.rgb, [1, 1, 1], 'the formal trait boundary should reach white');
-  assert.deepEqual(endpoints.red.rgb, [1, 0, 0], 'active chemistry traits should reach pure red');
-  assert.deepEqual(endpoints.green.rgb, [0, 1, 0], 'field/transport traits should reach pure green');
-  assert.deepEqual(endpoints.blue.rgb, [0, 0, 1], 'mass/order traits should reach pure blue');
-  for (const endpoint of [endpoints.red, endpoints.green, endpoints.blue]) {
-    assert.equal(endpoint.saturation, 1, 'a primary formal-trait boundary should reach full saturation');
-    assert.equal(endpoint.value, 1, 'a primary formal-trait boundary should reach full value');
+  const black = spectrumToLinearRgb(VISIBLE_WAVELENGTHS.map(() => 0));
+  const white = spectrumToLinearRgb(VISIBLE_WAVELENGTHS.map(() => 1));
+  assert.deepEqual(black, [0, 0, 0], 'zero spectral reflectance should reach black');
+  assert.ok(white.every((channel) => Math.abs(channel - 1) < 1e-9), 'uniform spectral reflectance should reach D65 white');
+
+  const narrowReflectance = (center) => VISIBLE_WAVELENGTHS.map((wavelength) => Math.exp(-0.5 * ((wavelength - center) / 18) ** 2));
+  const red = spectrumToLinearRgb(narrowReflectance(650));
+  const green = spectrumToLinearRgb(narrowReflectance(540));
+  const blue = spectrumToLinearRgb(narrowReflectance(450));
+  assert.equal(red.indexOf(Math.max(...red)), 0, 'long-wave reflectance should produce red dominance');
+  assert.equal(green.indexOf(Math.max(...green)), 1, 'middle-wave reflectance should produce green dominance');
+  assert.equal(blue.indexOf(Math.max(...blue)), 2, 'short-wave reflectance should produce blue dominance');
+
+  const baselineTraits = Array(16).fill(0.45);
+  const baselineSpectrum = projectMolecularSpectrum(baselineTraits).absorption;
+  for (let traitIndex = 0; traitIndex < 16; traitIndex++) {
+    const perturbed = baselineTraits.slice();
+    perturbed[traitIndex] += 0.1;
+    const changed = projectMolecularSpectrum(perturbed).absorption;
+    const delta = changed.reduce((sum, value, index) => sum + Math.abs(value - baselineSpectrum[index]), 0);
+    assert.ok(delta > 0.001, `formal molecular trait ${traitIndex} should affect the absorption spectrum`);
   }
 
-  const scaledTraits = Array(16).fill(0);
-  for (const index of [3, 5, 8, 9, 10, 14]) scaledTraits[index] = 0.3;
-  for (const index of [2, 4, 6, 12]) scaledTraits[index] = 0.2;
-  scaledTraits[13] = 0.8;
-  for (const index of [0, 1, 7, 11, 15]) scaledTraits[index] = 0.1;
-  const scaledUpTraits = scaledTraits.map((value, index) => index === 13 ? 1 - (1 - value) * 2 : value * 2);
-  const lowMagnitude = projectMolecularTraitRgb(scaledTraits);
-  const highMagnitude = projectMolecularTraitRgb(scaledUpTraits);
-  assert.ok(Math.abs(lowMagnitude.hue - highMagnitude.hue) < 1e-9, 'uniform trait magnitude should not change derived hue');
-  assert.ok(Math.abs(lowMagnitude.saturation - highMagnitude.saturation) < 1e-9, 'uniform trait magnitude should not change derived saturation');
-  assert.ok(highMagnitude.value > lowMagnitude.value, 'uniform trait magnitude should change derived value');
+  const coefficients = projectMolecularSpectrum(baselineTraits);
+  const diluteRgb = spectrumToLinearRgb(reflectanceFromCoefficients(coefficients.absorption, coefficients.scattering, 0.1));
+  const denseRgb = spectrumToLinearRgb(reflectanceFromCoefficients(coefficients.absorption, coefficients.scattering, 4));
+  assert.ok(Math.max(...denseRgb) < Math.max(...diluteRgb), 'higher molecular concentration should increase optical depth and lower value');
 
-  const redEdge = projectMolecularEdgeRgb(traitFixture([5, 8, 9, 14], 1, 1));
-  const greenEdge = projectMolecularEdgeRgb(traitFixture([2, 4, 6, 12], 1, 1));
-  const blueEdge = projectMolecularEdgeRgb(traitFixture([0, 1, 7, 11, 15], 1, 1));
-  assert.deepEqual(redEdge.rgb, [1, 0, 0], 'reactive surface stress should reach a pure red edge');
-  assert.deepEqual(greenEdge.rgb, [0, 1, 0], 'field/transport continuity should reach a pure green edge');
-  assert.deepEqual(blueEdge.rgb, [0, 0, 1], 'cohesive order should reach a pure blue edge');
+  const cohesiveTraits = traitFixture([0, 1, 7, 11, 13, 15], 1, 1);
+  const exposedTraits = traitFixture([4, 5, 6, 8, 9, 12, 14], 1, 0);
+  const cohesiveEdge = projectMolecularEdgeRgb(cohesiveTraits);
+  const exposedEdge = projectMolecularEdgeRgb(exposedTraits);
+  const cohesiveFace = spectrumToLinearRgb(projectMolecularTraitRgb(cohesiveTraits).spectrum);
+  const exposedFace = spectrumToLinearRgb(projectMolecularTraitRgb(exposedTraits).spectrum);
+  assert.ok(cohesiveEdge.differentiation < 0.05, 'cohesive neutral chemistry should allow face-matching edges');
+  assert.ok(exposedEdge.differentiation > 0.95, 'exposed reactive chemistry should allow fully independent edge color');
+  const cohesiveDistance = Math.hypot(...cohesiveFace.map((value, index) => value - cohesiveEdge.rgb[index]));
+  const exposedDistance = Math.hypot(...exposedFace.map((value, index) => value - exposedEdge.rgb[index]));
+  assert.ok(cohesiveDistance < 0.01, 'low differentiation should keep edge and face spectra visually aligned');
+  assert.ok(exposedDistance > 0.20, 'high differentiation should allow edge and face spectra to diverge completely');
 
   const mixtureCell = new Cell(204, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
   const redChemical = makeTraitChemical('boundary-red', traitFixture([3, 5, 8, 9, 10, 14], 1, 1));
@@ -1637,10 +1648,19 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     [blueChemical.id, { chemical: blueChemical, amount: 10 }],
   ]);
   mixtureCell.markChemistryChanged();
-  assert.deepEqual(
-    mixtureCell.getMoleculeRenderProjection().rgb,
-    [0.5, 0, 0.5],
-    'cell RGB should be the concentration-weighted molecular mixture without display-biased dominance',
+  const mixtureProjection = mixtureCell.getMoleculeRenderProjection();
+  assert.ok(mixtureProjection.opticalDepth > 0, 'cell mixtures should expose concentration-derived optical depth');
+  assert.equal(mixtureProjection.spectrum.length, VISIBLE_WAVELENGTHS.length, 'cell mixtures should retain the full visible spectrum');
+
+  const denseCell = new Cell(205, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  denseCell.chemicalContext = new Map([[redChemical.id, { chemical: redChemical, amount: 1000 }]]);
+  denseCell.markChemistryChanged();
+  const diluteCell = new Cell(206, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  diluteCell.chemicalContext = new Map([[redChemical.id, { chemical: redChemical, amount: 10 }]]);
+  diluteCell.markChemistryChanged();
+  assert.ok(
+    Math.max(...denseCell.getColor().metabolic) < Math.max(...diluteCell.getColor().metabolic),
+    'absolute molecular concentration should lower cell reflectance through optical depth',
   );
 }
 
@@ -1648,17 +1668,17 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const dominantChannels = new Set();
   const dominantEdgeChannels = new Set();
   const hueBins = new Set();
-  for (let seed = 1; seed <= 48; seed++) {
+  for (let seed = 1; seed <= 512; seed++) {
     const chemical = new Chemical(`color-spectrum-${seed}`);
     chemical.generateRandom(4 + (seed % 9), { seed: seed * 97 });
     const projection = chemical.getRenderProjection();
     dominantChannels.add(projection.rgb.indexOf(Math.max(...projection.rgb)));
     dominantEdgeChannels.add(projection.edgeRgb.indexOf(Math.max(...projection.edgeRgb)));
-    hueBins.add(Math.min(5, Math.floor(projection.hue * 6)));
+    if (projection.saturation > 0.1) hueBins.add(Math.min(11, Math.floor(projection.hue * 12)));
   }
   assert.ok(dominantChannels.size >= 2, 'generated chemistry should not collapse to one face channel');
   assert.ok(dominantEdgeChannels.size >= 2, 'generated chemistry should not collapse to one edge channel');
-  assert.ok(hueBins.size >= 3, 'generated chemistry should retain multiple hue regions without sample normalization');
+  assert.equal(hueBins.size, 12, 'generated chemical populations should cover all twelve chromatic hue sectors');
 
   const base = new Chemical('color-causality');
   base.generateRandom(6, { seed: 8877 });

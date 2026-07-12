@@ -3,6 +3,13 @@
 // =====================================================================
 
 import { stableHashString, stableHashUint } from "./determinism.js";
+import {
+  blendSpectralCoefficients,
+  projectMolecularSpectrum,
+  reflectanceFromCoefficients,
+  spectrumToLinearRgb,
+  summarizeSpectrumBands,
+} from "./molecularSpectrum.js";
 import { VF3 } from "./vf3.js";
 
 const SCHEMES = {
@@ -89,11 +96,6 @@ function quantizedUnitHash(key) {
   return (stableHashUint(String(key)) >>> 0) / 0xffffffff;
 }
 
-function spectralBand(value, center, width) {
-  const delta = (clamp01(value) - center) / Math.max(0.000001, width);
-  return Math.exp(-delta * delta);
-}
-
 function rgbToHue(rgb) {
   const [r, g, b] = rgb.map(clamp01);
   const max = Math.max(r, g, b);
@@ -121,22 +123,22 @@ function directRgbProjection(rawChannels) {
 }
 
 export function projectMolecularTraitRgb(traits) {
-  const values = Array.from({ length: 16 }, (_, index) => clamp01(traits?.[index] || 0));
-  const rawChannels = [
-    mean([values[3], values[5], values[8], values[9], values[10], values[14]]),
-    mean([values[4], values[12], values[6], values[2], 1 - values[13]]),
-    mean([values[1], values[7], values[0], values[11], values[15]]),
-  ];
-  return directRgbProjection(rawChannels);
+  const coefficients = projectMolecularSpectrum(traits);
+  const spectrum = reflectanceFromCoefficients(coefficients.absorption, coefficients.scattering, 1);
+  return { ...directRgbProjection(spectrumToLinearRgb(spectrum)), spectrum, coefficients };
 }
 
 export function projectMolecularEdgeRgb(traits) {
-  const values = Array.from({ length: 16 }, (_, index) => clamp01(traits?.[index] || 0));
-  return directRgbProjection([
-    mean([values[5], values[9], values[8], values[14]]),
-    mean([values[4], values[12], values[6], values[2]]),
-    mean([values[1], values[7], values[0], values[11], values[15]]),
-  ]);
+  const face = projectMolecularSpectrum(traits);
+  const boundary = projectMolecularSpectrum(traits, { boundary: true });
+  const coefficients = blendSpectralCoefficients(face, boundary, face.differentiation);
+  const spectrum = reflectanceFromCoefficients(coefficients.absorption, coefficients.scattering, 1);
+  return {
+    ...directRgbProjection(spectrumToLinearRgb(spectrum)),
+    spectrum,
+    coefficients,
+    differentiation: face.differentiation,
+  };
 }
 
 const MOTIF_CANONICAL_PERMUTATION_CAP = 64;
@@ -1269,6 +1271,7 @@ export class Chemical {
     const meanOrder = mean(fields.edges.map((edge) => edge.orderN));
     const meanBranch = mean(fields.nodes.map((node) => node.branch));
     const meanCharge = mean(fields.nodes.map((node) => Math.abs(node.charge)));
+    const netChargeDensity = Math.abs(fields.nodes.reduce((sum, node) => sum + node.charge, 0)) / Math.max(1, fields.nodes.length);
     const meanBondEnergy = mean(fields.edges.map((edge) => Math.max(0, edge.bondEnergy)));
     const meanStrain = mean(fields.edges.map((edge) => edge.bondStrain));
     const meanFree = mean(fields.nodes.map((node) => node.free));
@@ -1292,7 +1295,7 @@ export class Chemical {
       motifEntropy,
       dominantMotifStrength,
       exposedPolar,
-      clamp01(0.6 * (1 - fieldStrength) + 0.4 * (1 - meanCharge)),
+      clamp01(1 - 0.55 * meanCharge - 0.45 * netChargeDensity),
       clamp01(0.35 * meanFree + 0.25 * meanStrain + 0.2 * motifEntropy + 0.2 * exposedPolar),
       clamp01(0.45 * sizeMass + 0.25 * rigidity + 0.2 * fieldStrength + 0.1 * dominantMotifStrength),
     ]);
@@ -1339,73 +1342,49 @@ export class Chemical {
     if (this._cache.renderProjection) return this._cache.renderProjection;
     const traits = this.getTraitVector();
     const traitColor = projectMolecularTraitRgb(traits);
-    const motifs = this.getMotifSpectrum(2, 4);
     const sites = this.getSiteDescriptors(4);
     const motifWeight = clamp01(traits[11]);
-    const sitePolarity = sites.length
-      ? clamp01(mean(sites.map((site) => Math.abs(site.polarity || 0))))
-      : traits[12];
     const siteActivity = sites.length
       ? clamp01(mean(sites.map((site) => 0.45 * (site.free || 0) + 0.35 * (site.strain || 0) + 0.20 * (site.accessibility || 0))))
       : traits[14];
-    const conjugation = clamp01(0.34 * traits[10] + 0.24 * motifWeight + 0.18 * traits[1] + 0.14 * siteActivity + 0.10 * traits[0]);
-    const chargeTransfer = clamp01(0.34 * traits[4] + 0.24 * sitePolarity + 0.20 * traits[5] + 0.12 * traits[12] + 0.10 * traits[6]);
-    const bandNarrowing = clamp01(0.34 * traits[1] + 0.22 * traits[0] + 0.20 * traits[15] + 0.14 * traits[7] + 0.10 * motifWeight);
-    const defectTail = clamp01(0.45 * traits[9] + 0.30 * siteActivity + 0.25 * traits[14]);
-    const physicalGap = clamp01(
-      0.82
-      - conjugation * 0.34
-      - chargeTransfer * 0.22
-      - bandNarrowing * 0.16
-      + traits[7] * 0.10
-    );
-    const [traitRed, traitGreen, traitBlue] = traitColor.rawChannels;
-    const traitGap = clamp01(
-      0.5
-      + (traitBlue - traitRed) * 0.85
-      + (traitGreen - (traitRed + traitBlue) * 0.5) * 0.25
-    );
-    const gap = clamp01(traitGap * 0.70 + physicalGap * 0.30);
-    const oscillator = clamp01(0.20 + conjugation * 0.34 + chargeTransfer * 0.24 + defectTail * 0.16 + motifWeight * 0.06);
-    const absorptionBands = [0.08, 0.25, 0.42, 0.59, 0.76, 0.93].map((center, index) => clamp01(
-      0.06
-      + oscillator * spectralBand(gap, center, 0.16 + index * 0.012)
-      + chargeTransfer * (index >= 2 && index <= 4 ? 0.12 : 0.05)
-      + defectTail * (index <= 2 ? 0.10 : 0.04)
-      + conjugation * (index >= 3 ? 0.07 : 0.03)
-    ));
+    const edgeProjection = projectMolecularEdgeRgb(traits);
+    const absorptionBands = summarizeSpectrumBands(traitColor.coefficients.absorption);
+    const edgeAbsorptionBands = summarizeSpectrumBands(edgeProjection.coefficients.absorption);
     const absorption = [
-      clamp01(absorptionBands[3] * 0.15 + absorptionBands[4] * 0.30 + absorptionBands[5] * 0.55),
-      clamp01(absorptionBands[1] * 0.15 + absorptionBands[2] * 0.35 + absorptionBands[3] * 0.35 + absorptionBands[4] * 0.15),
-      clamp01(absorptionBands[0] * 0.55 + absorptionBands[1] * 0.35 + absorptionBands[2] * 0.10),
+      clamp01(absorptionBands[4] * 0.35 + absorptionBands[5] * 0.65),
+      clamp01(absorptionBands[2] * 0.45 + absorptionBands[3] * 0.55),
+      clamp01(absorptionBands[0] * 0.60 + absorptionBands[1] * 0.40),
     ];
-    const summaryColor = this.getFormalSummary().semanticColor;
-    const semanticAbsorption = (summaryColor || [0.5, 0.5, 0.5])
-      .map((channel) => clamp01(-Math.log(Math.max(0.08, clamp01(channel))) / 2.5));
-    const opticalAbsorption = [
-      clamp01(absorption[0] * 0.62 + semanticAbsorption[0] * 0.38),
-      clamp01(absorption[1] * 0.62 + semanticAbsorption[1] * 0.38),
-      clamp01(absorption[2] * 0.62 + semanticAbsorption[2] * 0.38),
+    const edgeAbsorption = [
+      clamp01(edgeAbsorptionBands[4] * 0.35 + edgeAbsorptionBands[5] * 0.65),
+      clamp01(edgeAbsorptionBands[2] * 0.45 + edgeAbsorptionBands[3] * 0.55),
+      clamp01(edgeAbsorptionBands[0] * 0.60 + edgeAbsorptionBands[1] * 0.40),
     ];
     const rgb = traitColor.rgb;
-    const edgeProjection = projectMolecularEdgeRgb(traits);
     const edgeRgb = edgeProjection.rgb;
-    const edgeAbsorption = edgeRgb.map((channel) => clamp01(-Math.log(Math.max(0.08, channel)) / 2.5));
     const rgbMax = Math.max(...rgb);
     const rgbMin = Math.min(...rgb);
     const projection = {
       rgb,
-      absorption: opticalAbsorption,
+      absorption,
       absorptionBands,
+      spectrum: traitColor.spectrum,
+      spectralAbsorption: traitColor.coefficients.absorption,
+      spectralScattering: traitColor.coefficients.scattering,
+      spectralParameters: traitColor.coefficients.parameters,
       hue: rgbToHue(rgb),
       saturation: rgbMax > 0.000001 ? clamp01((rgbMax - rgbMin) / rgbMax) : 0,
       value: rgbMax,
-      opacity: clamp01(0.05 + traits[15] * 0.38 + traits[0] * 0.26 + bandNarrowing * 0.16 + oscillator * 0.08),
+      opacity: clamp01(0.05 + traits[15] * 0.38 + traits[0] * 0.26 + traits[1] * 0.16 + traits[7] * 0.08),
       edgeRgb,
       edgeAbsorption,
-      edgeOpacity: clamp01(0.10 + traits[1] * 0.24 + traits[7] * 0.18 + traits[15] * 0.20 + bandNarrowing * 0.16),
+      edgeSpectrum: edgeProjection.spectrum,
+      edgeSpectralAbsorption: edgeProjection.coefficients.absorption,
+      edgeSpectralScattering: edgeProjection.coefficients.scattering,
+      edgeDifferentiation: edgeProjection.differentiation,
+      edgeOpacity: clamp01(0.10 + traits[1] * 0.24 + traits[7] * 0.18 + traits[15] * 0.20 + edgeProjection.differentiation * 0.16),
       activity: siteActivity,
-      specificity: clamp01(0.36 * motifWeight + 0.28 * conjugation + 0.22 * chargeTransfer + 0.14 * siteActivity),
+      specificity: clamp01(0.44 * motifWeight + 0.30 * traits[10] + 0.26 * siteActivity),
     };
     this._cache.renderProjection = projection;
     return projection;
