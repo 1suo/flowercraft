@@ -110,31 +110,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'listGarden') {
       const userRef = db.collection('users').doc(userId);
-      const [garden, userDoc] = await Promise.all([userRef.collection('garden')
+      const stateRef = userRef.collection('gardenState').doc('config');
+      const [garden, userDoc, stateDoc] = await Promise.all([userRef.collection('garden')
         .orderBy('updatedAt', 'desc')
         .limit(120)
-        .get(), userRef.get()]);
+        .get(), userRef.get(), stateRef.get()]);
       const items = garden.docs.map(serializeGarden).filter((item) => item.status !== 'superseded');
       const assignedCount = items.reduce((count, item) => Math.max(count, Number(item.slotIndex) + 1 || 0), 0);
-      const storedCount = userDoc.data()?.gardenSpotCount === undefined ? 2 : Number(userDoc.data()?.gardenSpotCount);
+      const legacyCount = userDoc.data()?.gardenSpotCount === undefined ? 2 : Number(userDoc.data()?.gardenSpotCount);
+      const spotCount = Math.max(1, assignedCount, Math.floor(Number(stateDoc.data()?.spotCount) || legacyCount || 1));
+      if (!stateDoc.exists) await stateRef.set({ spotCount, createdAt: now, updatedAt: now });
       return res.status(200).json({
         items,
-        spotCount: Math.max(1, assignedCount, Math.floor(storedCount || 1)),
+        spotCount,
         spotPrice: ECONOMY.gardenSpotCoins,
       });
     }
 
     if (action === 'buyGardenSpot') {
       const userRef = db.collection('users').doc(userId);
+      const stateRef = userRef.collection('gardenState').doc('config');
       let result: any = null;
       await db.runTransaction(async (tx) => {
-        const userDoc = await tx.get(userRef);
+        const [userDoc, stateDoc] = await Promise.all([tx.get(userRef), tx.get(stateRef)]);
         if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
         const user: any = userDoc.data() || {};
         const coins = Math.max(0, Math.floor(Number(user.coins) || 0));
         if (coins < ECONOMY.gardenSpotCoins) throw new ApiError(409, 'insufficient_coins', 'Not enough coins for another Garden spot');
-        const spotCount = Math.max(1, Math.floor(Number(user.gardenSpotCount) || 1)) + 1;
+        const currentCount = Math.max(1, Math.floor(Number(stateDoc.data()?.spotCount) || Number(user.gardenSpotCount) || 1));
+        const spotCount = currentCount + 1;
         tx.update(userRef, { coins: coins - ECONOMY.gardenSpotCoins, gardenSpotCount: spotCount, updatedAt: now });
+        tx.set(stateRef, { spotCount, createdAt: stateDoc.data()?.createdAt || now, updatedAt: now });
         result = { spotCount, spotPrice: ECONOMY.gardenSpotCoins, coins: coins - ECONOMY.gardenSpotCoins };
       });
       return res.status(200).json(result);
@@ -145,12 +151,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const rawSlot = payload.slotIndex;
       const slotIndex = rawSlot === null || rawSlot === undefined ? null : asInteger(rawSlot, 0, 999);
       const userRef = db.collection('users').doc(userId);
+      const stateRef = userRef.collection('gardenState').doc('config');
       const gardenRef = userRef.collection('garden').doc(nodeId);
       const occupants = slotIndex === null ? null : await userRef.collection('garden').where('slotIndex', '==', slotIndex).limit(2).get();
       await db.runTransaction(async (tx) => {
-        const [userDoc, gardenDoc] = await Promise.all([tx.get(userRef), tx.get(gardenRef)]);
+        const [userDoc, stateDoc, gardenDoc] = await Promise.all([tx.get(userRef), tx.get(stateRef), tx.get(gardenRef)]);
         if (!gardenDoc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Stored flower not found');
-        const spotCount = Math.max(1, Math.floor(Number(userDoc.data()?.gardenSpotCount) || 1));
+        const spotCount = Math.max(1, Math.floor(Number(stateDoc.data()?.spotCount) || Number(userDoc.data()?.gardenSpotCount) || 1));
         if (slotIndex !== null && slotIndex >= spotCount) throw new ApiError(409, 'garden_spot_required', 'Buy this Garden spot first');
         for (const occupant of occupants?.docs || []) {
           if (occupant.id !== nodeId) tx.update(occupant.ref, { slotIndex: null, updatedAt: now });

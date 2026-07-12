@@ -15,6 +15,7 @@ export const useGardenStore = defineStore('garden', () => {
   const lineageStore = useLineageStore();
 
   const meshCacheKey = (nodeId) => `flowercraft:garden-mesh:${mainStore.profile?.id || 'local'}:${nodeId}`;
+  const stateCacheKey = () => `flowercraft:garden-state:${mainStore.profile?.id || 'local'}`;
   const cacheMesh = (item) => {
     try {
       localStorage.setItem(meshCacheKey(item.nodeId), JSON.stringify({ bakedMesh: item.bakedMesh, age: item.age, updatedAt: item.updatedAt }));
@@ -30,15 +31,39 @@ export const useGardenStore = defineStore('garden', () => {
       return item.bakedMesh;
     }
   };
+  const persistLocalState = () => {
+    try {
+      const metadata = items.value.map(({ bakedMesh, ...item }) => item);
+      localStorage.setItem(stateCacheKey(), JSON.stringify({ items: metadata, spotCount: spotCount.value, spotPrice: spotPrice.value }));
+    } catch {
+      // Server state remains authoritative when browser storage is unavailable.
+    }
+  };
+  const hydrateLocalState = () => {
+    try {
+      const cached = JSON.parse(localStorage.getItem(stateCacheKey()) || 'null');
+      if (!cached || !Array.isArray(cached.items)) return [];
+      spotCount.value = Math.max(spotCount.value, Number(cached.spotCount) || 1);
+      spotPrice.value = Math.max(1, Number(cached.spotPrice) || 100);
+      return cached.items.map((item) => ({ ...item, bakedMesh: cachedMesh(item) })).filter((item) => item.bakedMesh);
+    } catch {
+      return [];
+    }
+  };
 
   const load = async () => {
     loading.value = true;
     error.value = '';
+    const locallyStored = hydrateLocalState();
+    if (locallyStored.length) items.value = locallyStored;
     try {
       const result = await mainStore.lineageAction('listGarden');
-      items.value = Array.isArray(result?.items) ? result.items : [];
-      spotCount.value = Math.max(1, Number(result?.spotCount) || 1);
+      const serverItems = Array.isArray(result?.items) ? result.items : [];
+      items.value = serverItems.length ? serverItems : locallyStored;
+      for (const item of serverItems) cacheMesh(item);
+      spotCount.value = Math.max(spotCount.value, Number(result?.spotCount) || 1);
       spotPrice.value = Math.max(1, Number(result?.spotPrice) || 100);
+      persistLocalState();
       return items.value;
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : 'Garden could not be loaded.';
@@ -53,6 +78,7 @@ export const useGardenStore = defineStore('garden', () => {
     spotCount.value = result.spotCount;
     spotPrice.value = result.spotPrice;
     if (mainStore.snapshot) mainStore.snapshot.coins = result.coins;
+    persistLocalState();
     return result;
   };
 
@@ -62,6 +88,7 @@ export const useGardenStore = defineStore('garden', () => {
       ...candidate,
       slotIndex: candidate.nodeId === item.nodeId ? result.slotIndex : (candidate.slotIndex === result.slotIndex ? null : candidate.slotIndex),
     }));
+    persistLocalState();
     return result;
   };
 
@@ -78,12 +105,14 @@ export const useGardenStore = defineStore('garden', () => {
     const item = result.item;
     cacheMesh(item);
     items.value = [item, ...items.value.filter((candidate) => candidate.nodeId !== item.nodeId && candidate.nodeId !== item.primaryParentNodeId)];
+    persistLocalState();
     return item;
   };
 
   const setStatus = async (item, status) => {
     const result = await mainStore.lineageAction('setGardenStatus', { nodeId: item.nodeId, status });
     items.value = items.value.map((candidate) => candidate.nodeId === item.nodeId ? result.item : candidate);
+    persistLocalState();
     return result.item;
   };
 
@@ -91,6 +120,8 @@ export const useGardenStore = defineStore('garden', () => {
     await mainStore.lineageAction('deleteGarden', { nodeId: item.nodeId });
     items.value = items.value.filter((candidate) => candidate.nodeId !== item.nodeId);
     lineageStore.removeLocalNode(item.nodeId);
+    try { localStorage.removeItem(meshCacheKey(item.nodeId)); } catch {}
+    persistLocalState();
   };
 
   const openInLab = async (item) => {
