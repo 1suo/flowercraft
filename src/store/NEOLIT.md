@@ -23,7 +23,9 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 
 ### Lineage Store (`lineageStore.js`)
 - Stores retained nodes by id and a selected cursor. Selecting an ancestor never deletes descendants; mutation creates a child branch.
+- Tracks the displayed branch tip separately from the selected cursor. Selecting an ancestor changes only the active flower; the generation strip continues through the retained descendants on that branch. Selecting a node outside that branch moves the displayed tip to that node.
 - Root, child, and context changes update local Lab state immediately with stable client UUIDs. A serialized background queue persists them in parent-before-child order; nodes expose pending/synced/error state, and minting waits for queued persistence.
+- Every new unminted node also receives a private random ownership key persisted with its IndexedDB specimen. Bootstrap uses it to reclaim/normalize a retained node before management; legacy keyless server nodes accept one matching-genotype claim and immediately become keyed.
 - Roots attach a canonical context. Children inherit `effectiveContextId` unless they carry `contextOverrideId`; acquired nodes may seed connected user branches.
 - Relinking a committed genotype saves a canonical context, updates that node in place through `setContext`, and refreshes affected inherited descendants returned by the API. Mutation remains the normal action that creates a generation.
 - Persists contexts/nodes through `/api/lineages`, queries bounded graph scopes, and orchestrates resumable root-to-selected TON minting one generation at a time. Minting first calls `prepareMint`, hydrates missing Garden-reloaded ancestors and their contexts, and fails authorization before opening a wallet transaction.
@@ -33,6 +35,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 
 ### Garden Store (`gardenStore.js`)
 - Loads baked-flower storage plus server-owned spot count/price; purchasing and placement are separate, so unplaced flowers remain available.
+- Storage inventory is the union of Garden records and retained lineage nodes with complete grown specimens. A grown current flower is available for placement even before it has a server Garden row; placement first synchronizes that specimen, then assigns the slot.
 - Reopening selects an already hydrated session flower synchronously when available. Otherwise it loads canonical lineage metadata and hydrates the complete local/server specimen directly; legacy baked-age records alone use free background replay once and are backfilled.
 - Bakes are also cached under per-user/per-node `localStorage` keys and attached as visual warm starts. Complete unplaced specimens use IndexedDB; large biological payloads are never mirrored into `localStorage`.
 - New cache entries include genotype hex and complete chemical context as a restoration fallback. Garden prefers canonical `loadNode`, but can rebuild a fresh Flower locally when that request fails and a complete cached lineage snapshot exists.
@@ -67,6 +70,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 3. A flower is always recreated using the selected node's resolved context source.
 4. Minting resumes from the first unminted selected-path node and records each confirmed TON DNA id before minting its child.
 5. TON DNA Store v3 auto-registers each effective context hash on first use and increments its DNA reference count; the client/API verify the same canonical hash against Supabase's full context source.
+6. Retained Lab bootstrap completes unminted ownership restoration before selection, so changing context or minting does not depend on stale `canManage` fields from an earlier session.
 
 ### Garden
 1. Navigation from Lab to Garden snapshots the selected renderer's already-relaxed positions, colors, and triangle indices.

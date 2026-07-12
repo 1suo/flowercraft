@@ -53,6 +53,12 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-12] Separated lineage branch display from selection and made Garden placement synchronize retained specimens
+    Files changed: src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/store/gardenStore.js, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Ancestor selection now changes only the active cursor while a separate branch-tip cursor keeps descendants visible. Garden storage is the union of server Garden rows and all retained grown specimen snapshots. Client records carry explicit serverSynced state; placement uploads unsynced specimens with saveGarden before setGardenSlot, preventing the former flower-not-found failure.
+    Status: WAITING
+
     [2026-07-12] Replaced renderer heuristics with continuous molecular surface optics
     Files changed: src/flower/molecularSpectrum.js, src/flower/cell.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
     Docs updated: NEOLIT.md (SYSTEM), src/flower/NEOLIT.md (COMPONENT), scripts/NEOLIT.md (COMPONENT), src/flower/TODO.org
