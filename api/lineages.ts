@@ -389,7 +389,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (action === 'saveNode') {
-      const genotypeHex = canonicalGenotypeHex(payload.genotypeHex);
+      const genotypeHex = comparableGenotypeHex(payload.genotypeHex);
+      if (!genotypeHex) throw new ApiError(400, 'invalid_genotype', 'Genotype is missing');
       const parentNodeIds: string[] = Array.isArray(payload.parentNodeIds)
         ? Array.from(new Set<string>(payload.parentNodeIds.map((id: unknown) => asString(id, 'parent_id', 80) as string))).slice(0, 2)
         : [];
@@ -424,22 +425,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           contextRef ? tx.get(contextRef) : Promise.resolve(null),
         ]);
         if (existingNode.exists) {
-          if (canonicalGenotypeHex(existingNode.data()?.genotypeHex) !== genotypeHex) {
-            throw new ApiError(409, 'genotype_mismatch', 'Retained Lab genotype does not match the persisted node');
-          }
           if (existingNode.data()?.creatorId !== userId) throw new ApiError(409, 'node_id_conflict', 'Lineage node id is already owned by another user');
           if (existingNode.data()?.ownershipKeyHash && existingNode.data()?.ownershipKeyHash !== keyHash) {
             throw new ApiError(409, 'node_id_conflict', 'Lineage node ownership key does not match');
           }
-          if (!existingNode.data()?.ownershipKeyHash || existingNode.data()?.genotypeHex !== genotypeHex) {
+          const persistedGenotype = comparableGenotypeHex(existingNode.data()?.genotypeHex);
+          if (!existingNode.data()?.ownershipKeyHash && persistedGenotype !== genotypeHex) {
+            throw new ApiError(409, 'genotype_mismatch', 'Retained Lab genotype does not match the persisted node');
+          }
+          const retainedGenotype = persistedGenotype || genotypeHex;
+          if (!existingNode.data()?.ownershipKeyHash || existingNode.data()?.genotypeHex !== retainedGenotype) {
             tx.update(nodeRef, {
               ownershipKeyHash: existingNode.data()?.ownershipKeyHash || keyHash,
-              genotypeHex,
-              genotypeHash: crypto.createHash('sha256').update(genotypeHex).digest('hex'),
+              genotypeHex: retainedGenotype,
+              genotypeHash: crypto.createHash('sha256').update(retainedGenotype).digest('hex'),
               updatedAt: now,
             });
           }
-          return { id: existingNode.id, ...existingNode.data(), genotypeHex, genotypeHash: crypto.createHash('sha256').update(genotypeHex).digest('hex') };
+          return { id: existingNode.id, ...existingNode.data(), genotypeHex: retainedGenotype, genotypeHash: crypto.createHash('sha256').update(retainedGenotype).digest('hex') };
         }
         if (parents.some((doc) => !doc.exists)) throw new ApiError(404, 'parent_not_found', 'Parent lineage node not found');
         parents.forEach((doc, index) => {
