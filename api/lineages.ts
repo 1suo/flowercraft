@@ -18,6 +18,12 @@ function serializeGarden(doc: DocumentSnapshot) {
   return { nodeId: doc.id, ...doc.data() };
 }
 
+function ownershipKeyHash(value: unknown) {
+  const key = asString(value, 'ownership_key', 128);
+  if (!/^[0-9a-f]{64}$/i.test(key)) throw new ApiError(400, 'invalid_ownership_key', 'Lineage ownership key is invalid');
+  return crypto.createHash('sha256').update(key).digest('hex');
+}
+
 async function graphScope(centerId: string) {
   const nodes = new Map<string, any>();
   let cursor = centerId;
@@ -318,6 +324,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ contextId: hash, hash, hashUint256: BigInt(`0x${hash}`).toString() });
     }
 
+    if (action === 'claimLocalNode') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const genotypeHex = asString(payload.genotypeHex, 'genotype', 250_000);
+      const keyHash = ownershipKeyHash(payload.ownershipKey);
+      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      let claimed: any = null;
+      await db.runTransaction(async (tx) => {
+        const nodeDoc = await tx.get(nodeRef);
+        if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Retained Lab flower is not persisted yet');
+        const node: any = nodeDoc.data() || {};
+        if (node.tonDnaId !== null && node.tonDnaId !== undefined) {
+          throw new ApiError(409, 'minted_ownership_immutable', 'Minted DNA ownership must be verified from TON');
+        }
+        if (node.genotypeHex !== genotypeHex) throw new ApiError(409, 'genotype_mismatch', 'Retained Lab genotype does not match the persisted node');
+        if (node.ownershipKeyHash && node.ownershipKeyHash !== keyHash) {
+          throw new ApiError(403, 'node_owner_required', 'This retained Lab copy does not hold the node ownership key');
+        }
+        tx.update(nodeRef, {
+          creatorId: node.creatorId || userId,
+          ownerUserId: userId,
+          ownershipKeyHash: node.ownershipKeyHash || keyHash,
+          updatedAt: now,
+        });
+        claimed = { id: nodeDoc.id, ...node, creatorId: node.creatorId || userId, ownerUserId: userId, canManage: true, updatedAt: now };
+      });
+      return res.status(200).json({ node: claimed });
+    }
+
     if (action === 'saveNode') {
       const genotypeHex = asString(payload.genotypeHex, 'genotype', 250_000);
       const parentNodeIds: string[] = Array.isArray(payload.parentNodeIds)
@@ -329,6 +363,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const contextOverrideId = payload.contextOverrideId
         ? asString(payload.contextOverrideId, 'context_override_id', 64)
         : null;
+      const keyHash = ownershipKeyHash(payload.ownershipKey);
       if (parentNodeIds.length && (!primaryParentNodeId || !parentNodeIds.includes(primaryParentNodeId))) {
         throw new ApiError(400, 'invalid_primary_parent', 'Primary parent must be in the parent set');
       }
@@ -354,6 +389,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ]);
         if (existingNode.exists) {
           if (existingNode.data()?.creatorId !== userId) throw new ApiError(409, 'node_id_conflict', 'Lineage node id is already owned by another user');
+          if (existingNode.data()?.ownershipKeyHash && existingNode.data()?.ownershipKeyHash !== keyHash) {
+            throw new ApiError(409, 'node_id_conflict', 'Lineage node ownership key does not match');
+          }
+          if (!existingNode.data()?.ownershipKeyHash) tx.update(nodeRef, { ownershipKeyHash: keyHash, updatedAt: now });
           return { id: existingNode.id, ...existingNode.data() };
         }
         if (parents.some((doc) => !doc.exists)) throw new ApiError(404, 'parent_not_found', 'Parent lineage node not found');
@@ -389,6 +428,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           effectiveContextId,
           creatorId: userId,
           ownerUserId: userId,
+          ownershipKeyHash: keyHash,
           source: ['generated', 'mutation', 'context', 'acquired', 'crossover'].includes(payload.source) ? payload.source : 'mutation',
           tonDnaId: null,
           tonOwnerAddress: null,

@@ -117,6 +117,7 @@ export function createDevelopmentSession(now = Date.now()) {
         creatorId: snapshot.id,
         ownerUserId: snapshot.id,
         canManage: true,
+        ownershipKeyHash: payload.ownershipKey,
         genotypeHex: payload.genotypeHex,
         parentNodeIds: payload.parentNodeIds || [],
         primaryParentNodeId: payload.primaryParentNodeId || null,
@@ -243,6 +244,14 @@ export function createDevelopmentSession(now = Date.now()) {
     if (action === 'attachTon') {
       node.tonDnaId = Number(payload.tonDnaId);
       node.tonOwnerAddress = payload.walletAddress;
+      return { node: clone(node) };
+    }
+    if (action === 'claimLocalNode') {
+      const node = nodes.get(payload.nodeId);
+      if (!node || node.genotypeHex !== payload.genotypeHex || node.tonDnaId != null) throw new Error('Retained development flower cannot be claimed.');
+      node.creatorId ||= snapshot.id;
+      node.ownerUserId = snapshot.id;
+      node.canManage = true;
       return { node: clone(node) };
     }
     if (action === 'acquireTon') {

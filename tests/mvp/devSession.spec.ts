@@ -31,6 +31,25 @@ describe('development Telegram session fallback', () => {
     expect(session.lineageAction('loadNode', { nodeId: child.node.id }).node.generation).toBe(1);
   });
 
+  it('restores management of a retained unminted Lab flower', () => {
+    const session = createDevelopmentSession(1_000);
+    const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const root = session.lineageAction('saveNode', {
+      nodeId: 'retained-root',
+      genotypeHex: 'aa',
+      parentNodeIds: [],
+      contextOverrideId: contextId,
+      ownershipKey: 'a'.repeat(64),
+    });
+    const claimed = session.lineageAction('claimLocalNode', {
+      nodeId: root.node.id,
+      genotypeHex: 'aa',
+      ownershipKey: 'a'.repeat(64),
+    });
+    expect(claimed.node.ownerUserId).toBe(session.snapshot.id);
+    expect(claimed.node.canManage).toBe(true);
+  });
+
   it('accounts for local growth reservations', () => {
     const session = createDevelopmentSession(1_000);
     const reservation = session.gameAction('reserveGrowth', { requestedCells: 30 });

@@ -5,6 +5,7 @@ import { useFlowerStore } from './flowerStore.js';
 import { deleteSpecimen, listSpecimens, loadSpecimen, saveSpecimen } from './specimenRepository.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const ownershipKey = () => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 
 export const useLineageStore = defineStore('lineage', () => {
   const nodes = ref(/** @type {Record<string, any>} */ ({}));
@@ -85,6 +86,7 @@ export const useLineageStore = defineStore('lineage', () => {
       effectiveContextId: node.effectiveContextId || null,
       creatorId: node.creatorId,
       ownerUserId: node.ownerUserId,
+      ownershipKey: node.ownershipKey,
       canManage: node.canManage,
       source: node.source,
       tonDnaId: node.tonDnaId ?? null,
@@ -126,9 +128,23 @@ export const useLineageStore = defineStore('lineage', () => {
     for (const record of localRecords) {
       const lineage = record.lineage;
       if (!lineage?.id || !lineage.genotypeHex) continue;
+      lineage.ownershipKey ||= ownershipKey();
       const flower = flowerStore.createFlower(flowerStore.genotypeFromHexString(lineage.genotypeHex));
       nodes.value[lineage.id] = { ...lineage, flower, specimen: record.specimen, contextSource: clone(lineage.contextSource || []), syncState: 'local' };
       await attachStoredSpecimen(nodes.value[lineage.id]);
+      if (lineage.tonDnaId == null) {
+        try {
+          const claimed = await mainStore.lineageAction('claimLocalNode', {
+            nodeId: lineage.id,
+            genotypeHex: lineage.genotypeHex,
+            ownershipKey: lineage.ownershipKey,
+          });
+          nodes.value[lineage.id] = { ...nodes.value[lineage.id], ...claimed.node, ownershipKey: lineage.ownershipKey, canManage: true };
+          await persistSpecimen(lineage.id, record.specimen);
+        } catch (error) {
+          nodes.value[lineage.id].claimError = error instanceof Error ? error.message : 'Retained flower ownership could not be restored.';
+        }
+      }
     }
     let result = null;
     try {
@@ -167,6 +183,7 @@ export const useLineageStore = defineStore('lineage', () => {
         creatorId: String(mainStore.profile?.id || ''),
         ownerUserId: String(mainStore.profile?.id || ''),
         canManage: true,
+        ownershipKey: ownershipKey(),
         source,
         tonDnaId: null,
         createdAt: Date.now(),
@@ -181,6 +198,7 @@ export const useLineageStore = defineStore('lineage', () => {
         parentNodeIds: [],
         primaryParentNodeId: null,
         contextOverrideId: context.contextId,
+        ownershipKey: localNode.ownershipKey,
         source,
       });
         return result.node;
@@ -210,6 +228,7 @@ export const useLineageStore = defineStore('lineage', () => {
       creatorId: String(mainStore.profile?.id || ''),
       ownerUserId: String(mainStore.profile?.id || ''),
       canManage: true,
+      ownershipKey: ownershipKey(),
       source,
       tonDnaId: null,
       createdAt: Date.now(),
@@ -225,6 +244,7 @@ export const useLineageStore = defineStore('lineage', () => {
       parentNodeIds: [parent.id],
       primaryParentNodeId: parent.id,
       contextOverrideId: context?.contextId || null,
+      ownershipKey: local.ownershipKey,
       source,
       });
       return result.node;
