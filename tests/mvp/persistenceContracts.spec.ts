@@ -40,7 +40,8 @@ describe('non-destructive lineage and Garden persistence', () => {
   it('canonicalizes equivalent genotype encodings before identity checks', () => {
     expect(lineageApiSource).toMatch(/function canonicalGenotypeHex[\s\S]*typeof value !== 'string'[\s\S]*\/\^\[0-9a-f\]\+\$\/[\s\S]*Genotype\.fromHexString\(raw\)\.toHexString\(\)/);
     expect(lineageApiSource).not.toMatch(/asString\(value, 'genotype'/);
-    expect(lineageApiSource).toMatch(/action === 'claimLocalNode'[\s\S]*node\.ownershipKeyHash && node\.ownershipKeyHash !== keyHash[\s\S]*if \(!node\.ownershipKeyHash && \(!retainedGenotype \|\| persistedGenotype !== retainedGenotype\)\)/);
+    expect(lineageApiSource).toMatch(/action === 'claimLocalNode'[\s\S]*Promise\.all\(\[tx\.get\(nodeRef\), tx\.get\(gardenRef\)\]\)[\s\S]*ownsLegacyNode = String\(node\.creatorId\) === userId[\s\S]*gardenDoc\.data\(\)\?\.protection === 'local'[\s\S]*if \(!node\.ownershipKeyHash && !ownsLegacyNode/);
+    expect(lineageApiSource).toMatch(/!node\.ownershipKeyHash && ownsLegacyNode && retainedGenotype[\s\S]*\? retainedGenotype/);
     expect(lineageApiSource).toMatch(/function comparableGenotypeHex[\s\S]*catch \{[\s\S]*value\.trim\(\)/);
     expect(lineageApiSource).toMatch(/action === 'saveNode'[\s\S]*genotypeHex = comparableGenotypeHex\(payload\.genotypeHex\)/);
     expect(lineageApiSource).not.toMatch(/action === 'saveNode'[\s\S]{0,120}canonicalGenotypeHex\(payload\.genotypeHex\)/);

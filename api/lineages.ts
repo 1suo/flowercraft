@@ -349,9 +349,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const retainedGenotype = comparableGenotypeHex(payload.genotypeHex);
       const keyHash = ownershipKeyHash(payload.ownershipKey);
       const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
       let claimed: any = null;
       await db.runTransaction(async (tx) => {
-        const nodeDoc = await tx.get(nodeRef);
+        const [nodeDoc, gardenDoc] = await Promise.all([tx.get(nodeRef), tx.get(gardenRef)]);
         if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Retained Lab flower is not persisted yet');
         const node: any = nodeDoc.data() || {};
         if (node.tonDnaId !== null && node.tonDnaId !== undefined) {
@@ -361,10 +362,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           throw new ApiError(403, 'node_owner_required', 'This retained Lab copy does not hold the node ownership key');
         }
         const persistedGenotype = comparableGenotypeHex(node.genotypeHex);
-        if (!node.ownershipKeyHash && (!retainedGenotype || persistedGenotype !== retainedGenotype)) {
+        const ownsLegacyNode = String(node.creatorId) === userId
+          || String(node.ownerUserId) === userId
+          || (gardenDoc.exists && gardenDoc.data()?.protection === 'local');
+        if (!node.ownershipKeyHash && !ownsLegacyNode && (!retainedGenotype || persistedGenotype !== retainedGenotype)) {
           throw new ApiError(409, 'genotype_mismatch', 'Retained Lab genotype does not match the persisted node');
         }
-        const genotypeHex = persistedGenotype || retainedGenotype;
+        const genotypeHex = !node.ownershipKeyHash && ownsLegacyNode && retainedGenotype
+          ? retainedGenotype
+          : (persistedGenotype || retainedGenotype);
         if (!genotypeHex) throw new ApiError(409, 'genotype_missing', 'Persisted lineage genotype is missing');
         tx.update(nodeRef, {
           creatorId: node.creatorId || userId,
