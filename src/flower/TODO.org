@@ -1272,6 +1272,12 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-12] Removed strict genotype parsing from retained-node recreation
+    Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: api/NEOLIT.md (CONTAINER), src/flower/TODO.org
+    Notes: Placement can legitimately receive node_not_found for a browser-retained lineage and recreate it through saveNode. That fallback still parsed DNA strictly after keyed claim had been corrected. saveNode now uses the same comparable-DNA contract: recognized legacy/fc01 hex is canonicalized; any non-empty historical opaque serialization is preserved. Missing DNA still fails. No evolution or build was run.
+    Status: WAITING
+
     [2026-07-12] Decoupled keyed Garden placement from genotype parsing
     Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
     Docs updated: api/NEOLIT.md (CONTAINER), src/flower/TODO.org
