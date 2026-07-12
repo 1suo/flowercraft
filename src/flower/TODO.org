@@ -53,6 +53,12 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-12] Isolated and mirrored persistent Garden state
+    Files changed: api/lineages.ts, src/store/gardenStore.js
+    Docs updated: api/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Moved authoritative purchased capacity into users/{id}/gardenState/config so user normalization cannot erase it; listGarden migrates from the legacy field and maximum assigned slot. Added a per-user localStorage inventory/layout mirror separate from per-node mesh blobs. Garden hydrates locally before its API read, reconciles server records, and persists the mirror after every state-changing action.
+    Status: WAITING
+
     [2026-07-12] Fixed Garden purchase/placement loss and local-flower Lab access
     Files changed: api/_utils/users.ts, api/lineages.ts, src/store/devSession.js, tests/mvp/devSession.spec.ts, tests/mvp/users.spec.ts
     Docs updated: api/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
