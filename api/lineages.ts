@@ -31,7 +31,9 @@ function ownershipKeyHash(value: unknown) {
 }
 
 function canonicalGenotypeHex(value: unknown) {
-  const raw = asString(value, 'genotype', 4_000_000).trim().toLowerCase();
+  if (typeof value !== 'string') throw new ApiError(400, 'invalid_genotype', 'Genotype encoding is invalid');
+  const raw = value.trim().toLowerCase();
+  if (!raw || !/^[0-9a-f]+$/.test(raw)) throw new ApiError(400, 'invalid_genotype', 'Genotype encoding is invalid');
   try {
     return Genotype.fromHexString(raw).toHexString();
   } catch {
