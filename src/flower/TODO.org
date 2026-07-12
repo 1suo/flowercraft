@@ -1272,6 +1272,12 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-12] Persisted the Vite development Garden across page reloads
+    Files changed: src/store/devSession.js, tests/mvp/devSession.spec.ts
+    Docs updated: NEOLIT.md (SYSTEM), src/store/NEOLIT.md (COMPONENT), src/flower/TODO.org
+    Notes: Unsigned Vite sessions bypass the API/database by design, but their in-memory mock was recreated on every module load. The development session now hydrates and commits versioned browser state for resources, contexts, lineage nodes, Garden layout/spot count, and reservations. Large specimens remain in the existing IndexedDB/local mesh caches. A reload regression covers purchased capacity, slot placement, coins, and lineage identity. Production Telegram sessions remain database-backed and unchanged.
+    Status: WAITING
+
     [2026-07-12] Made Garden coordinates device-local and preserved layout independently
     Files changed: api/lineages.ts, src/components/GardenTab.vue, src/flower/{specimenSnapshot,specimenRelaxationWorker}.js, src/store/{gardenStore,devSession}.js, tests/mvp/{specimenSnapshot,devSession,persistenceContracts}.spec.ts
     Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md (CONTAINER), src/components/NEOLIT.md (COMPONENT), src/store/NEOLIT.md (COMPONENT), src/flower/NEOLIT.md (COMPONENT), src/flower/TODO.org
