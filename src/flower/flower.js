@@ -663,8 +663,11 @@ export class Flower {
 
   async grow(options = {}) {
     const originalMaxVertices = this.graph.MAX_VERTICES;
-    const requestedNewCells = Number(options?.maxNewCells);
-    if (Number.isFinite(requestedNewCells)) {
+    const hasMaxNewCells = options?.maxNewCells !== null
+      && options?.maxNewCells !== undefined
+      && options?.maxNewCells !== '';
+    const requestedNewCells = hasMaxNewCells ? Number(options.maxNewCells) : NaN;
+    if (hasMaxNewCells && Number.isFinite(requestedNewCells)) {
       this.graph.MAX_VERTICES = Math.min(
         originalMaxVertices,
         this.cells.length + Math.max(0, Math.floor(requestedNewCells)),

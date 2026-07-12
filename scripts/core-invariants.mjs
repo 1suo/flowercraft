@@ -492,6 +492,44 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
+  const previousSelf = globalThis.self;
+  const messages = [];
+  globalThis.self = { postMessage: (message) => messages.push(message) };
+  try {
+    await import(`../src/flower/bioWorker.js?core-growth-contract=${Date.now()}`);
+    await globalThis.self.onmessage({
+      data: {
+        type: 'init',
+        data: {
+          genotypeHex: new Genotype([]).toHexString(),
+          contextMode: 'autoinject',
+          contextFluxRate: 0.08,
+          defaultContextAmount: 500,
+          defaultContextCount: 4,
+          contextSource: [],
+          initialGrowSteps: 2,
+        },
+      },
+    });
+  } finally {
+    globalThis.self = previousSelf;
+  }
+  const workerUpdates = messages.filter((message) => message.type === 'update');
+  const workerComplete = messages.findLast((message) => message.type === 'growComplete');
+  assert.deepEqual(
+    workerUpdates.map((message) => message.data.stats.age),
+    [0, 1, 2],
+    'bio worker should stream every requested initial-growth age when no cell limit is supplied',
+  );
+  assert.equal(workerComplete?.data.age, 2, 'an omitted worker cell limit must not normalize to zero and block ontogenesis');
+  const flowerSource = readFileSync(new URL('../src/flower/flower.js', import.meta.url), 'utf8');
+  assert.ok(
+    flowerSource.includes("options?.maxNewCells !== null") && flowerSource.includes("options?.maxNewCells !== undefined"),
+    'Flower.grow should treat an omitted optional cell limit as unbounded rather than a zero-cell budget',
+  );
+}
+
+{
   const genotype = new Genotype([]);
   const low = new Cell(0, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
   const high = new Cell(1, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);

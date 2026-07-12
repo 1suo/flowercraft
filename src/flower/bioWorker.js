@@ -20,7 +20,8 @@ function deserializeContextItems(items = []) {
 
 async function growAndStreamUpdates(steps, maxNewCells = null) {
   const normalizedSteps = Math.max(0, Math.round(Number(steps) || 0));
-  const normalizedMaxNewCells = Number.isFinite(Number(maxNewCells))
+  const hasMaxNewCells = maxNewCells !== null && maxNewCells !== undefined && maxNewCells !== '';
+  const normalizedMaxNewCells = hasMaxNewCells && Number.isFinite(Number(maxNewCells))
     ? Math.max(0, Math.round(Number(maxNewCells)))
     : null;
   const startingCells = flower?.cells?.length || 0;
@@ -34,7 +35,7 @@ async function growAndStreamUpdates(steps, maxNewCells = null) {
     const actualCells = flower.cells.length - startingCells;
     const remainingCells = normalizedMaxNewCells === null ? null : normalizedMaxNewCells - actualCells;
     if (remainingCells !== null && remainingCells <= 0) break;
-    await flower.grow({ maxNewCells: remainingCells });
+    await flower.grow(remainingCells === null ? undefined : { maxNewCells: remainingCells });
     sendUpdate();
     await nextTask();
   }
