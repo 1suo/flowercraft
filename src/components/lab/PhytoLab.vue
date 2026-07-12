@@ -214,14 +214,31 @@ const handleDiscardDraft = () => {
 
 const handleGrow = async (steps = 10) => {
   if (actionBusy.value || !parentFlower.value) return;
-  if (mainStore.growth.remaining <= 0) return handleRefillGrowth();
+  const requestedSteps = steps === 1 ? 1 : 10;
   actionBusy.value = true;
   let reservation: any = null;
   try {
-    const localCellCap = Math.max(1, Math.min(mainStore.growth.remaining, Number(steps) * 3));
+    if (hasDraft.value) {
+      await plantEvolutionRef.value?.growActive?.(requestedSteps, null);
+      return;
+    }
+    const stats = plantEvolutionRef.value?.getStats?.() || {};
+    const stored: any = (gardenStore.items as any[]).find((item: any) => item.nodeId === activeNode.value?.id);
+    const userId = String(mainStore.profile?.id || '');
+    const owned = [activeNode.value?.creatorId, activeNode.value?.ownerUserId].map(String).includes(userId);
+    const replayRemaining = owned ? Math.max(0, Number(stored?.age) - Number(stats.age || 0)) : 0;
+    const replaySteps = Math.min(requestedSteps, replayRemaining);
+    if (replaySteps > 0) await plantEvolutionRef.value?.growActive?.(replaySteps, null);
+    const paidSteps = requestedSteps - replaySteps;
+    if (paidSteps <= 0) return;
+    if (mainStore.growth.remaining <= 0) {
+      actionBusy.value = false;
+      return handleRefillGrowth();
+    }
+    const localCellCap = Math.max(1, Math.min(mainStore.growth.remaining, paidSteps * 3));
     const [reserved, result] = await Promise.all([
       mainStore.gameAction('reserveGrowth', { requestedCells: localCellCap }),
-      plantEvolutionRef.value?.growActive?.(steps === 1 ? 1 : 10, localCellCap),
+      plantEvolutionRef.value?.growActive?.(paidSteps, localCellCap),
     ]);
     reservation = reserved;
     actionBusy.value = false;

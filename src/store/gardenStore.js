@@ -14,6 +14,23 @@ export const useGardenStore = defineStore('garden', () => {
   const flowerStore = useFlowerStore();
   const lineageStore = useLineageStore();
 
+  const meshCacheKey = (nodeId) => `flowercraft:garden-mesh:${mainStore.profile?.id || 'local'}:${nodeId}`;
+  const cacheMesh = (item) => {
+    try {
+      localStorage.setItem(meshCacheKey(item.nodeId), JSON.stringify({ bakedMesh: item.bakedMesh, age: item.age, updatedAt: item.updatedAt }));
+    } catch {
+      // Database storage remains authoritative when browser quota is unavailable.
+    }
+  };
+  const cachedMesh = (item) => {
+    try {
+      const cached = JSON.parse(localStorage.getItem(meshCacheKey(item.nodeId)) || 'null');
+      return cached?.bakedMesh || item.bakedMesh;
+    } catch {
+      return item.bakedMesh;
+    }
+  };
+
   const load = async () => {
     loading.value = true;
     error.value = '';
@@ -59,6 +76,7 @@ export const useGardenStore = defineStore('garden', () => {
       cellCount: stats.rootCellCount || stats.cellCount || bakedMesh.vertexCount,
     });
     const item = result.item;
+    cacheMesh(item);
     items.value = [item, ...items.value.filter((candidate) => candidate.nodeId !== item.nodeId && candidate.nodeId !== item.primaryParentNodeId)];
     return item;
   };
@@ -82,6 +100,8 @@ export const useGardenStore = defineStore('garden', () => {
     const genotype = flowerStore.genotypeFromHexString(loaded.node.genotypeHex);
     const flower = flowerStore.createFlower(genotype);
     flower.previewAutoGrowAge = savedAge;
+    flower.previewBakedMesh = cachedMesh(item);
+    cacheMesh(item);
     const node = lineageStore.addAcquiredNode(loaded.node, flower, loaded.context.source);
     return node;
   };

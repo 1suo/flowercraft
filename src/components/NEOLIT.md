@@ -18,7 +18,6 @@ This directory contains the Vue 3 components that make up the user interface of 
 ### 2. Layout (`layout/`)
 - `AppHeader.vue`: Authenticated Telegram avatar/name with initials fallback, account-wide coins, leaderboard score, premium state, and TonConnect. Mobile keeps the avatar visible while collapsing its name and gives the wallet a bounded 104–128 px flex slot so it cannot be squeezed off-screen; action-specific growth and mutation budgets do not live in global chrome. The single-line ticker horizontally scrolls long action/error messages and otherwise rotates current task, inbox, mint, growth, and seed summaries; persistent notifications remain in Social/Inbox.
 - `BottomNavigation.vue`: Production shows Lab, premium-gated Chemistry, Market, and Social. Staging may additionally enable Evolution and Guide through build-time feature flags.
-- `ContractDeployment.vue`: Staging-only standalone `?deploy-contract=1` screen for deploying DNA Store v3 through browser TonConnect. It derives the deterministic testnet address from the connected treasury wallet and submits the deploy payload/state-init with 0.1 testnet TON; production cannot render it because development features are disabled.
 
 ### 3. Primitives (`ui/`)
 Reusable, stateless UI components implementing the design system.

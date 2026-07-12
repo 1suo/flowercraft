@@ -1,6 +1,7 @@
 <template>
   <section class="garden-page">
     <div class="garden-toolbar">
+      <button class="lab-return" @click="emit('openLab', '')"><FlaskConical :size="13" /> Lab</button>
       <button :class="{ active: view === 'active' }" @click="view = 'active'">Growing tips</button>
       <button :class="{ active: view === 'archived' }" @click="view = 'archived'">Archive</button>
       <span>{{ unplacedItems.length }} stored · {{ garden.spotCount }} spots</span>
@@ -34,11 +35,7 @@
       <div class="garden-actions">
         <button v-if="buySelected" class="open" :disabled="busy || mainStore.coins < garden.spotPrice" @click="buySelectedSpot">Buy spot</button>
         <template v-else-if="!selected">
-          <select v-model="storageNodeId" aria-label="Stored flower">
-            <option value="">Storage</option>
-            <option v-for="item in unplacedItems" :key="item.nodeId" :value="item.nodeId">G{{ item.generation }} · age {{ item.age }}</option>
-          </select>
-          <button class="open" :disabled="busy || !storageNodeId" @click="placeStoredFlower">Place</button>
+          <button class="open" :disabled="busy || !unplacedItems.length" @click="storageOpen = !storageOpen">Storage · {{ unplacedItems.length }}</button>
         </template>
         <template v-else>
         <button class="open" :disabled="busy" @click="openSelected"><FlaskConical :size="15" /> Lab</button>
@@ -56,6 +53,15 @@
         </template>
       </div>
     </article>
+    <aside v-if="storageOpen && selectedSlot !== null" class="storage-drawer">
+      <header><span>Flower storage</span><button @click="storageOpen = false">×</button></header>
+      <div class="storage-grid">
+        <button v-for="item in unplacedItems" :key="item.nodeId" :disabled="busy" @click="placeStoredFlower(item)">
+          <span>G{{ item.generation }}</span><strong>Age {{ item.age }}</strong><small>{{ item.cellCount }} cells · {{ item.protection }}</small>
+        </button>
+      </div>
+      <p v-if="!unplacedItems.length">No unplaced flowers.</p>
+    </aside>
   </section>
 </template>
 
@@ -79,7 +85,7 @@ const view = ref<'active' | 'archived'>('active');
 const selected = ref<any>(null);
 const selectedSlot = ref<number | null>(null);
 const buySelected = ref(false);
-const storageNodeId = ref('');
+const storageOpen = ref(false);
 const pendingAction = ref('');
 const busy = ref(false);
 const visibleItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === view.value));
@@ -100,10 +106,36 @@ const activePointers = new Set<number>();
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 
+const createCellBadge = (item: any) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 96;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.fillStyle = 'rgba(3, 9, 7, 0.92)';
+  context.roundRect(4, 4, 248, 88, 15);
+  context.fill();
+  context.strokeStyle = 'rgba(92, 234, 166, 0.4)';
+  context.stroke();
+  context.fillStyle = '#76e8b1';
+  context.font = '20px monospace';
+  context.fillText(`G${item.generation}  AGE ${item.age}`, 18, 37);
+  context.fillStyle = '#9aa8a1';
+  context.font = '16px monospace';
+  context.fillText(`${item.cellCount} CELLS · ${String(item.protection).toUpperCase()}`, 18, 68);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: true }));
+  sprite.scale.set(2.35, 0.88, 1);
+  sprite.userData.item = item;
+  return sprite;
+};
+
 const disposeGroup = () => {
   if (!flowerGroup) return;
   flowerGroup.traverse((object: any) => {
     object.geometry?.dispose?.();
+    object.material?.map?.dispose?.();
     if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose?.());
     else object.material?.dispose?.();
   });
@@ -153,12 +185,17 @@ const rebuildScene = () => {
         new THREE.MeshStandardMaterial({ color: isBuyCell ? 0x182018 : (item ? 0x0b1b14 : 0x08100d), roughness: 0.86, metalness: 0.12 }),
       );
       cell.position.set(x, y, z);
-      cell.castShadow = true;
-      cell.receiveShadow = true;
       cell.userData.item = item || null;
       cell.userData.spotIndex = isBuyCell ? garden.spotCount : itemIndex;
       cell.userData.buySpot = isBuyCell;
       flowerGroup?.add(cell);
+      const cellOutline = new THREE.LineSegments(
+        new THREE.EdgesGeometry(cell.geometry),
+        new THREE.LineBasicMaterial({ color: isBuyCell ? 0x6f765c : (item ? 0x3f9c72 : 0x2a493a), transparent: true, opacity: 0.8 }),
+      );
+      cellOutline.position.copy(cell.position);
+      cellOutline.userData = { ...cell.userData };
+      flowerGroup?.add(cellOutline);
       if (!item) return;
       const baked = decodeBakedMesh(item.bakedMesh);
       const geometry = new THREE.BufferGeometry();
@@ -180,23 +217,16 @@ const rebuildScene = () => {
       geometry.setAttribute('alpha', new THREE.BufferAttribute(baked.alphas, 1));
       geometry.setIndex(new THREE.BufferAttribute(baked.indices, 1));
       geometry.computeVertexNormals();
-      const mesh = new THREE.Mesh(geometry, createFlowerSurfaceMaterial());
+      const windPhase = itemIndex * 1.71;
+      const mesh = new THREE.Mesh(geometry, createFlowerSurfaceMaterial({ windPhase }));
       mesh.position.set(x, y + 0.34, z);
       mesh.renderOrder = 1;
-      mesh.castShadow = true;
-      mesh.receiveShadow = false;
       mesh.userData.item = item;
-      mesh.userData.windBase = positions.slice();
-      mesh.userData.windMinY = 0;
-      mesh.userData.windHeight = Math.max(0.001, size.y * scale);
-      mesh.userData.windPhase = itemIndex * 1.71;
       flowerGroup?.add(mesh);
 
       const edgePositions: number[] = [];
       const edgeColors: number[] = [];
       const edgeAlphas: number[] = [];
-      const edgeVertices: number[] = [];
-      const edgeLifts: number[] = [];
       const seenEdges = new Set<string>();
       for (let index = 0; index < baked.indices.length; index += 3) {
         const triangle = [baked.indices[index], baked.indices[index + 1], baked.indices[index + 2]];
@@ -205,8 +235,6 @@ const rebuildScene = () => {
           if (seenEdges.has(key)) continue;
           seenEdges.add(key);
           for (const vertex of [start, end]) {
-            edgeVertices.push(vertex);
-            edgeLifts.push(0, 0, 0);
             edgePositions.push(
               positions[vertex * 3],
               positions[vertex * 3 + 1],
@@ -221,24 +249,16 @@ const rebuildScene = () => {
       edgeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(edgePositions, 3));
       edgeGeometry.setAttribute('color', new THREE.Float32BufferAttribute(edgeColors, 3));
       edgeGeometry.setAttribute('alpha', new THREE.Float32BufferAttribute(edgeAlphas, 1));
-      const edges = new THREE.LineSegments(edgeGeometry, createFlowerEdgeMaterial());
+      const edges = new THREE.LineSegments(edgeGeometry, createFlowerEdgeMaterial({ windPhase }));
       edges.position.copy(mesh.position);
       edges.renderOrder = 2;
       edges.userData.item = item;
-      edges.userData.windMesh = mesh;
-      edges.userData.windVertices = edgeVertices;
-      edges.userData.windLifts = edgeLifts;
       flowerGroup?.add(edges);
-
-      const halo = new THREE.Mesh(
-        new THREE.RingGeometry(1.48, 1.62, 64),
-        new THREE.MeshBasicMaterial({ color: 0x285844, transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
-      );
-      halo.rotation.x = -Math.PI / 2;
-      halo.position.set(x, y + 0.255, z);
-      halo.userData.item = item;
-      halo.userData.spotHalo = true;
-      flowerGroup?.add(halo);
+      const badge = createCellBadge(item);
+      if (badge) {
+        badge.position.set(x + 1.2, y + 0.62, z + 1.15);
+        flowerGroup?.add(badge);
+      }
     } catch {
       // Invalid server payloads are omitted; codec validation prevents saving new ones.
     }
@@ -256,13 +276,8 @@ const selectAtPointer = (event: PointerEvent) => {
   selected.value = hit?.userData?.item || null;
   selectedSlot.value = hit ? Number(hit.userData.spotIndex ?? hit.userData.item?.slotIndex) : null;
   buySelected.value = Boolean(hit?.userData?.buySpot);
-  storageNodeId.value = '';
+  storageOpen.value = false;
   pendingAction.value = '';
-  flowerGroup.children.forEach((object: any) => {
-    if (!object.userData.spotHalo) return;
-    object.material.color.setHex(object.userData.item?.nodeId === selected.value?.nodeId ? 0x63f2ae : 0x285844);
-    object.material.opacity = object.userData.item?.nodeId === selected.value?.nodeId ? 0.95 : 0.55;
-  });
 };
 
 const buySelectedSpot = async () => {
@@ -279,14 +294,13 @@ const buySelectedSpot = async () => {
   } finally { busy.value = false; }
 };
 
-const placeStoredFlower = async () => {
-  const item: any = garden.items.find((candidate: any) => candidate.nodeId === storageNodeId.value);
+const placeStoredFlower = async (item: any) => {
   if (!item || selectedSlot.value === null || busy.value) return;
   busy.value = true;
   try {
     await garden.place(item, selectedSlot.value);
     selected.value = { ...item, slotIndex: selectedSlot.value };
-    storageNodeId.value = '';
+    storageOpen.value = false;
     rebuildScene();
   } catch (error) {
     ui.addToast({ type: 'error', title: 'Placement failed', message: error instanceof Error ? error.message : 'The flower could not be placed.' });
@@ -350,34 +364,8 @@ const animateGarden = (now: number) => {
   }
   const seconds = now * 0.001;
   flowerGroup?.children.forEach((object: any) => {
-    if (object.isMesh && object.userData.windBase) {
-      const base = object.userData.windBase as Float32Array;
-      const output = object.geometry.attributes.position.array as Float32Array;
-      const minY = object.userData.windMinY;
-      const height = object.userData.windHeight;
-      const phase = object.userData.windPhase;
-      for (let index = 0; index < output.length; index += 3) {
-        const t = Math.max(0, Math.min(1, (base[index + 1] - minY) / height));
-        const amplitude = 0.018 + 0.085 * t * t;
-        const wave = seconds * 0.72 + base[index + 1] * 0.82 + phase;
-        output[index] = base[index] + Math.sin(wave) * amplitude;
-        output[index + 1] = base[index + 1] + Math.sin(wave * 0.63 + base[index] * 0.35) * amplitude * 0.12;
-        output[index + 2] = base[index + 2] + Math.cos(wave * 0.91) * amplitude * 0.58;
-      }
-      object.geometry.attributes.position.needsUpdate = true;
-    } else if (object.isLineSegments && object.userData.windMesh) {
-      const source = object.userData.windMesh.geometry.attributes.position.array as Float32Array;
-      const output = object.geometry.attributes.position.array as Float32Array;
-      const vertices = object.userData.windVertices as number[];
-      const lifts = object.userData.windLifts as number[];
-      for (let index = 0; index < vertices.length; index++) {
-        const vertex = vertices[index];
-        output[index * 3] = source[vertex * 3] + lifts[index * 3];
-        output[index * 3 + 1] = source[vertex * 3 + 1] + lifts[index * 3 + 1];
-        output[index * 3 + 2] = source[vertex * 3 + 2] + lifts[index * 3 + 2];
-      }
-      object.geometry.attributes.position.needsUpdate = true;
-    }
+    const wind = object.material?.userData?.flowerWind;
+    if (wind?.time) wind.time.value = seconds;
   });
   if (renderer && scene && camera) renderer.render(scene, camera);
 };
@@ -418,8 +406,8 @@ const confirmAction = async (action: string) => {
 onMounted(async () => {
   if (!viewport.value) return;
   scene = new THREE.Scene();
-  scene.background = new THREE.Color('#020504');
-  scene.fog = new THREE.FogExp2(0x020504, 0.026);
+  scene.background = new THREE.Color('#070b12');
+  scene.fog = new THREE.FogExp2(0x081019, 0.014);
   camera = new THREE.OrthographicCamera(-8, 8, 8, -8, 0.1, 100);
   camera.position.set(12, 10, 12);
   camera.lookAt(0, 1, 0);
@@ -428,8 +416,6 @@ onMounted(async () => {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   viewport.value.appendChild(renderer.domElement);
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -449,25 +435,16 @@ onMounted(async () => {
   scene.add(camera);
   const key = new THREE.DirectionalLight(0xffffff, 0.2);
   key.position.set(6, 12, 8);
-  key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
-  key.shadow.camera.near = 0.5;
-  key.shadow.camera.far = 60;
-  key.shadow.camera.left = -24;
-  key.shadow.camera.right = 24;
-  key.shadow.camera.top = 24;
-  key.shadow.camera.bottom = -24;
   key.shadow.bias = 0.0006;
   key.shadow.normalBias = 0.03;
   scene.add(key);
-  const floor = new THREE.Mesh(
-    new THREE.CircleGeometry(48, 96),
-    new THREE.MeshStandardMaterial({ color: 0x030906, roughness: 1, metalness: 0 }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -0.02;
-  floor.receiveShadow = true;
-  scene.add(floor);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(55, 32, 18), new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    vertexShader: 'varying vec3 vWorld; void main(){ vWorld = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec3 vWorld; void main(){ float h = clamp(normalize(vWorld).y * 0.5 + 0.5, 0.0, 1.0); vec3 low = vec3(0.018, 0.045, 0.052); vec3 high = vec3(0.055, 0.07, 0.12); gl_FragColor = vec4(mix(low, high, smoothstep(0.0, 1.0, h)), 1.0); }',
+  }));
+  scene.add(sky);
   resizeObserver = new ResizeObserver(updateCamera);
   resizeObserver.observe(viewport.value);
   updateCamera();
@@ -493,6 +470,7 @@ onBeforeUnmount(() => {
 .garden-page { @apply relative h-full min-h-0 flex flex-col bg-void; }
 .garden-toolbar { @apply z-10 flex h-11 shrink-0 items-center gap-1 border-b border-white/10 bg-black/80 px-3; }
 .garden-toolbar button { @apply rounded-full border border-transparent px-3 py-1.5 font-mono text-[8px] uppercase tracking-wider text-dark-500; }
+.garden-toolbar .lab-return { @apply mr-1 flex items-center gap-1 border-white/10 bg-white/5 text-white; }
 .garden-toolbar button.active { @apply border-primary-500/20 bg-primary-500/10 text-primary-300; }
 .garden-toolbar span { @apply ml-auto font-mono text-[8px] uppercase text-dark-600; }
 .garden-viewport { @apply relative min-h-0 flex-1 overflow-hidden; touch-action: none; }
@@ -506,7 +484,15 @@ onBeforeUnmount(() => {
 .garden-card small { @apply mt-1 block font-mono text-[8px] text-dark-500; }
 .garden-actions { @apply flex shrink-0 gap-1; }
 .garden-actions button { @apply flex h-9 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 font-mono text-[8px] uppercase text-dark-300 disabled:opacity-40; }
-.garden-actions select { @apply h-9 max-w-36 rounded-lg border border-white/10 bg-black px-2 font-mono text-[8px] text-dark-300; }
+.storage-drawer { @apply absolute bottom-3 left-3 right-3 z-30 max-h-[46%] overflow-hidden rounded-2xl border border-white/10 bg-black/90 p-3 backdrop-blur-xl; }
+.storage-drawer header { @apply mb-2 flex items-center justify-between font-mono text-[9px] uppercase tracking-wider text-primary-300; }
+.storage-drawer header button { @apply h-7 w-7 rounded-full bg-white/5 text-base text-dark-300; }
+.storage-grid { @apply grid max-h-52 grid-cols-2 gap-2 overflow-y-auto; }
+.storage-grid button { @apply flex flex-col items-start rounded-xl border border-white/10 bg-white/5 p-3 text-left disabled:opacity-40; }
+.storage-grid span { @apply font-mono text-[8px] text-primary-400; }
+.storage-grid strong { @apply font-mono text-[11px] font-normal text-white; }
+.storage-grid small { @apply font-mono text-[7px] uppercase text-dark-500; }
+.storage-drawer p { @apply py-6 text-center font-mono text-[9px] text-dark-500; }
 .garden-actions button.open { @apply border-primary-500/20 bg-primary-500/10 text-primary-300; }
 .garden-actions button.danger { @apply border-red-500/20 bg-red-500/10 text-red-300; }
 @media (max-width: 520px) { .garden-card { @apply items-end; } .garden-actions { @apply flex-col; } }

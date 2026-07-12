@@ -39,7 +39,7 @@ import { PhysicsXPBDGPU } from "../flower/physicsXPBD_gpu.js";
 import { PHYSICS_CONFIG } from "../flower/physicsConfig.js";
 import { mergeFlatStateIntoGraph, prepareTopologyHandoff } from "../flower/topologyHandoff.js";
 import { orientTriangleIndices } from "../flower/triangleOrientation.js";
-import { encodeBakedMesh } from "../flower/bakedMesh.js";
+import { decodeBakedMesh, encodeBakedMesh } from "../flower/bakedMesh.js";
 import { config } from "../config.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
 import { useChemicalStore } from "../store/chemicalStore.js";
@@ -1785,6 +1785,7 @@ onMounted(async () => {
   }
 
   createMesh();
+  applyBakedPreview(props.flower?.previewBakedMesh);
   animate();
   
   // Add click handler for cell selection
@@ -2012,6 +2013,57 @@ function createMesh() {
   scene.add(pollenPoints);
 
   updateMesh();
+}
+
+function applyBakedPreview(payload) {
+  if (!payload || !mesh || !graph) return;
+  try {
+    const baked = decodeBakedMesh(payload);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(baked.positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(baked.colors, 3));
+    geometry.setAttribute('alpha', new THREE.BufferAttribute(baked.alphas, 1));
+    geometry.setIndex(new THREE.BufferAttribute(baked.indices, 1));
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    mesh.geometry.dispose();
+    mesh.geometry = geometry;
+
+    const edgePositions = [];
+    const edgeColors = [];
+    const edgeAlphas = [];
+    const seen = new Set();
+    for (let index = 0; index < baked.indices.length; index += 3) {
+      const triangle = [baked.indices[index], baked.indices[index + 1], baked.indices[index + 2]];
+      for (const [start, end] of [[triangle[0], triangle[1]], [triangle[1], triangle[2]], [triangle[2], triangle[0]]]) {
+        const key = start < end ? `${start}:${end}` : `${end}:${start}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        for (const vertex of [start, end]) {
+          edgePositions.push(baked.positions[vertex * 3], baked.positions[vertex * 3 + 1], baked.positions[vertex * 3 + 2]);
+          edgeColors.push(baked.edgeColors[vertex * 3], baked.edgeColors[vertex * 3 + 1], baked.edgeColors[vertex * 3 + 2]);
+          edgeAlphas.push(baked.edgeAlphas[vertex]);
+        }
+      }
+    }
+    const edgeGeometry = new THREE.BufferGeometry();
+    edgeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(edgePositions, 3));
+    edgeGeometry.setAttribute('color', new THREE.Float32BufferAttribute(edgeColors, 3));
+    edgeGeometry.setAttribute('alpha', new THREE.Float32BufferAttribute(edgeAlphas, 1));
+    graph.geometry.dispose();
+    graph.geometry = edgeGeometry;
+    if (geometry.boundingSphere) {
+      const sphere = geometry.boundingSphere;
+      controls.target.copy(sphere.center);
+      const distance = Math.max(10, sphere.radius * 2.8);
+      camera.position.set(sphere.center.x, sphere.center.y + distance * 0.72, sphere.center.z + distance);
+      camera.lookAt(sphere.center);
+    }
+    markRenderDirty();
+  } catch {
+    // A corrupt browser preview never blocks canonical biological reconstruction.
+  }
 }
 
 function initBioWorker(skipInitialGrowth = false) {

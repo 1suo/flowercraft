@@ -96,6 +96,13 @@
      Notes: `?deploy-contract=1` is available only in staging builds with development features enabled. It uses FlowerCraft's staging manifest and browser TonConnect to derive and deploy DNA Store v3 with the connected wallet as treasury, avoiding Blueprint's stale Development identity and Node EventSource bridge. Code commit: 4bb1f86.
      Status: WAITING
 
+*** Agent Notes
+     [2026-07-12] Removed the temporary browser contract-deployment route after repairing Blueprint CLI TonConnect.
+     Files changed: src/App.vue; removed src/components/ContractDeployment.vue
+     Docs updated: NEOLIT.md (SYSTEM), src/components/NEOLIT.md (COMPONENT), TODO.org
+     Notes: Contract deployment is again owned exclusively by the Edenica Blueprint CLI. The contract repository tracks a postinstall dependency patch that keeps transient EventSource reconnects from rejecting the wallet connection promise; the standard testnet command now remains alive through the former failure window.
+     Status: WAITING
+
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
 

@@ -1336,6 +1336,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const rendererSource = readFileSync(new URL('../src/components/FlowerRenderer.vue', import.meta.url), 'utf8');
   const flowerSurfaceMaterialSource = readFileSync(new URL('../src/flower/flowerSurfaceMaterial.js', import.meta.url), 'utf8');
   const gardenSource = readFileSync(new URL('../src/components/GardenTab.vue', import.meta.url), 'utf8');
+  const phytoLabSource = readFileSync(new URL('../src/components/lab/PhytoLab.vue', import.meta.url), 'utf8');
+  const gardenStoreSource = readFileSync(new URL('../src/store/gardenStore.js', import.meta.url), 'utf8');
   assert.doesNotMatch(
     rendererSource,
     /Math\.abs\(dir\.y\)/,
@@ -1371,7 +1373,11 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.match(flowerSurfaceMaterialSource, /vAlpha \* 0\.58/, 'surface edges should remain subordinate to face chemistry');
   assert.match(rendererSource, /createFlowerSurfaceMaterial\(\)/, 'renderer should use the shared flower surface material');
   assert.match(gardenSource, /targetCameraYaw[\s\S]*?Math\.PI \/ 2/, 'Garden swipe rotation should remain a quarter-turn snap');
-  assert.match(gardenSource, /windBase[\s\S]*?requestAnimationFrame\(animateGarden\)/, 'Garden wind should deform from immutable baked base positions');
+  assert.match(gardenSource, /createFlowerSurfaceMaterial\(\{ windPhase \}\)[\s\S]*?requestAnimationFrame\(animateGarden\)/, 'Garden wind should animate baked positions on the GPU');
+  assert.doesNotMatch(gardenSource, /attributes\.position\.needsUpdate/, 'Garden idle wind should not upload rewritten vertex buffers');
+  assert.match(rendererSource, /applyBakedPreview\(props\.flower\?\.previewBakedMesh\)/, 'Lab should display the cached baked mesh while biology reconstructs');
+  assert.match(gardenStoreSource, /localStorage\.setItem[\s\S]*?previewBakedMesh = cachedMesh/, 'Garden should cache and restore baked visual meshes locally');
+  assert.match(phytoLabSource, /if \(hasDraft\.value\)[\s\S]*?replayRemaining[\s\S]*?paidSteps/, 'mutation and owned-lineage replay should bypass paid growth before new growth');
   assert.doesNotMatch(
     rendererSource,
     /const backFaceMaterial = createFaceMaterial/,
