@@ -1272,6 +1272,12 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-12] Migrated creator-owned keyless lineage DNA during placement
+    Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: api/NEOLIT.md (CONTAINER), src/store/NEOLIT.md (COMPONENT), src/flower/TODO.org
+    Notes: Fresh local sessions worked while staging returned genotype_mismatch because historical server rows predated ownership capabilities and could carry a different serialized DNA representation. claimLocalNode now treats authenticated creator/current-owner metadata or that user's local Garden row as authority to migrate an unminted keyless row to the retained DNA and register its key. Otherwise-unowned keyless rows still require comparable genotype equality; minted rows remain immutable. No evolution or build was run.
+    Status: WAITING
+
     [2026-07-12] Removed strict genotype parsing from retained-node recreation
     Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
     Docs updated: api/NEOLIT.md (CONTAINER), src/flower/TODO.org
