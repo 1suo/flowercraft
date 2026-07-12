@@ -71,7 +71,7 @@ The authenticated application keeps the Lab component mounted while other tabs a
    - **Reaction:** Deterministic background reactions and synthesis based on molecular topology, descriptor bytes, topology context, and VM action state (no runtime RNG).
    - **Update:** 64-bit Descriptor recomputed to sync physical and metabolic state.
    - **Reproductive Flux:** Descriptor/topology/VM phase projections can emit pollen particles as chemical mass leaving cells and can condense seeds as flower-level genotype+chemistry artifacts; seed variation uses deterministic context-derived mutation drivers.
-5. Worker sends `update` message with serialized state back to main thread.
+5. Worker sends an `update` after every requested grow step and a final `growComplete`. The optional `maxNewCells` budget is unbounded when omitted/null; only an explicit finite value caps new topology during that request.
 6. Physics Worker and Renderer sync with sanitized Hypergraph graph data:
    - Physics links are unique unordered pairs; self-links are not emitted.
    - Existing node positions/velocities are preserved by id, while new nodes are seeded near connected preserved neighbors.

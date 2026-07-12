@@ -77,6 +77,12 @@
     Notes: All 16 formal molecular traits now participate in direct linear RGB channels. Saturation, value, and hue are derived telemetry only. Cell faces and structural edges mix molecule projections strictly by chemical amount, with no HSV reconstruction, observed-range calibration, dominant/activity display weighting, absorption recoloring, topology tint, or post-mix chroma/value gain. Core boundaries prove black, white, face/edge primaries, magnitude behavior, and exact equal-amount mixing. No topology evolution was run.
     Status: WAITING
 
+    [2026-07-12] Restored uncapped bio-worker ontogenesis
+    Files changed: src/flower/bioWorker.js, src/flower/flower.js, scripts/core-invariants.mjs
+    Docs updated: NEOLIT.md (SYSTEM), src/flower/NEOLIT.md (COMPONENT), scripts/NEOLIT.md (COMPONENT), src/flower/TODO.org
+    Notes: Fixed optional `maxNewCells` normalization at both worker and Flower boundaries. Null/omitted limits previously became numeric zero, so initial auto-grow and ordinary Grow requests exited before stepping or advanced age under a zero-vertex budget that rejected every division. The worker now omits the Flower option when uncapped, and Flower independently treats null/undefined/empty limits as unbounded. The real worker message harness streams ages 0-10 and grows the current champion from 1 to 21 cells without running evolution.
+    Status: WAITING
+
     [2026-07-12] Isolated and mirrored persistent Garden state
     Files changed: api/lineages.ts, src/store/gardenStore.js
     Docs updated: api/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
