@@ -20,8 +20,8 @@
         No archived flowers.
       </div>
       <div class="slot-labels" aria-hidden="true">
-        <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0)`, opacity: badge.visible ? 1 : 0 }">
-          <span>G{{ badge.generation }}</span><strong>Age {{ badge.age }}</strong><small>{{ badge.cellCount }} cells · {{ badge.protection }}</small>
+        <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0)`, visibility: badge.visible ? 'visible' : 'hidden' }">
+          <span>G{{ badge.generation }}</span><strong>A{{ badge.age }}</strong><small>{{ badge.cellCount }}c</small>
         </div>
       </div>
       <div v-if="view === 'active'" class="lot-controls">
@@ -30,17 +30,18 @@
           :key="lot.key"
           class="lot-control"
           :class="lot.kind"
-          :style="{ transform: `translate3d(${lot.x}px, ${lot.y}px, 0)`, opacity: lot.visible ? 1 : 0 }"
+          :style="{ transform: `translate3d(${lot.x}px, ${lot.y}px, 0)`, visibility: lot.visible ? 'visible' : 'hidden' }"
           :disabled="busy || (lot.kind === 'buy' && mainStore.coins < garden.spotPrice)"
           :aria-label="lot.kind === 'buy' ? `Buy Garden spot for ${garden.spotPrice} coins` : `Place a flower in spot ${lot.slotIndex + 1}`"
           @pointerdown.stop
           @pointerup.stop
           @click.stop="lot.kind === 'buy' ? buyLot(lot) : openFreeLot(lot)"
         >
-          <ShoppingCart v-if="lot.kind === 'buy'" :size="15" />
-          <Plus v-else :size="17" />
-          <span>{{ lot.kind === 'buy' ? 'Buy' : 'Place' }}</span>
-          <small>{{ lot.kind === 'buy' ? `${garden.spotPrice} coins` : `Spot ${lot.slotIndex + 1}` }}</small>
+          <template v-if="lot.kind === 'buy'">
+            <span class="coin-icon" aria-hidden="true"><i/><i/><i/><i/></span>
+            <span>{{ garden.spotPrice }}</span>
+          </template>
+          <Plus v-else :size="18" />
         </button>
       </div>
     </div>
@@ -93,7 +94,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { ArchiveRestore, FlaskConical, Plus, ShoppingCart, Trash2 } from 'lucide-vue-next';
+import { ArchiveRestore, FlaskConical, Plus, Trash2 } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRenderProfile.js';
@@ -292,17 +293,26 @@ const updateBadges = () => {
   badgeCameraSignature = signature;
   const width = viewport.value.clientWidth;
   const height = viewport.value.clientHeight;
+  const anchorIsVisible = (anchor: THREE.Vector3, projected: THREE.Vector3) => {
+    if (projected.z <= -1 || projected.z >= 1 || Math.abs(projected.x) >= 1 || Math.abs(projected.y) >= 1) return false;
+    pointer.set(projected.x, projected.y);
+    raycaster.setFromCamera(pointer, camera!);
+    const anchorDistance = raycaster.ray.origin.distanceTo(anchor);
+    const obstruction = raycaster.intersectObjects(flowerGroup?.children || [], false)
+      .find((hit) => hit.object instanceof THREE.Mesh && hit.distance < anchorDistance - 0.05);
+    return !obstruction;
+  };
   for (const badge of badges.value) {
     const projected = badge.anchor.clone().project(camera!);
-    badge.x = Math.max(8, Math.min(width - 112, (projected.x * 0.5 + 0.5) * width));
-    badge.y = Math.max(8, Math.min(height - 54, (-projected.y * 0.5 + 0.5) * height));
-    badge.visible = projected.z > -1 && projected.z < 1 && Math.abs(projected.x) < 1.08 && Math.abs(projected.y) < 1.08;
+    badge.x = (projected.x * 0.5 + 0.5) * width;
+    badge.y = (-projected.y * 0.5 + 0.5) * height;
+    badge.visible = anchorIsVisible(badge.anchor, projected);
   }
   for (const lot of lotControls.value) {
     const projected = lot.anchor.clone().project(camera!);
-    lot.x = Math.max(8, Math.min(width - 94, (projected.x * 0.5 + 0.5) * width - 43));
-    lot.y = Math.max(8, Math.min(height - 54, (-projected.y * 0.5 + 0.5) * height - 20));
-    lot.visible = projected.z > -1 && projected.z < 1 && Math.abs(projected.x) < 1.08 && Math.abs(projected.y) < 1.08;
+    lot.x = (projected.x * 0.5 + 0.5) * width - 18;
+    lot.y = (-projected.y * 0.5 + 0.5) * height - 18;
+    lot.visible = anchorIsVisible(lot.anchor, projected);
   }
 };
 
@@ -527,15 +537,15 @@ onBeforeUnmount(() => {
 .garden-viewport { @apply relative min-h-0 flex-1 overflow-hidden; touch-action: none; }
 .garden-viewport :deep(canvas) { @apply absolute inset-0 h-full w-full; }
 .slot-labels { @apply pointer-events-none absolute inset-0 z-10 overflow-hidden; }
-.slot-badge { @apply absolute left-0 top-0 flex w-28 flex-wrap items-baseline gap-x-1 rounded-lg border border-white/10 bg-black/80 px-2 py-1.5 text-left shadow-glass backdrop-blur-glass transition-opacity; }
+.slot-badge { @apply absolute left-0 top-0 flex items-baseline gap-1 rounded-lg border border-white/10 bg-black/80 px-2 py-1 text-left shadow-glass backdrop-blur-glass; }
 .slot-badge span { @apply font-mono text-[7px] uppercase tracking-wider text-primary-400; }
 .slot-badge strong { @apply font-mono text-[9px] font-normal text-white; }
-.slot-badge small { @apply w-full truncate font-mono text-[7px] uppercase text-dark-500; }
+.slot-badge small { @apply font-mono text-[7px] uppercase text-dark-500; }
 .lot-controls { @apply pointer-events-none absolute inset-0 z-20 overflow-hidden; }
-.lot-control { @apply pointer-events-auto absolute left-0 top-0 flex min-w-[86px] items-center justify-center gap-1 rounded-xl border border-primary-500/30 bg-black/85 px-2 py-2 font-mono text-[8px] uppercase tracking-wider text-primary-200 shadow-glass backdrop-blur-glass transition-opacity disabled:cursor-not-allowed disabled:opacity-40; }
-.lot-control small { @apply ml-1 text-[7px] normal-case tracking-normal text-dark-500; }
+.lot-control { @apply pointer-events-auto absolute left-0 top-0 flex h-9 min-w-9 items-center justify-center gap-1 rounded-full border border-primary-500/30 bg-black/85 px-2 font-mono text-[8px] text-primary-200 shadow-glass backdrop-blur-glass disabled:cursor-not-allowed disabled:opacity-40; }
 .lot-control.buy { @apply border-amber-400/30 bg-amber-950/85 text-amber-200; }
-.lot-control.buy small { @apply text-amber-500/70; }
+.lot-control .coin-icon { @apply grid h-3 w-3 grid-cols-2 gap-[1px]; }
+.lot-control .coin-icon i { @apply block rounded-full bg-orange-500; }
 .garden-state { @apply absolute inset-0 z-10 flex items-center justify-center p-8 text-center font-mono text-xs text-dark-500 pointer-events-none; }
 .garden-state.error { @apply text-red-300; }
 .garden-card { @apply absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-3 rounded-2xl border border-primary-500/15 bg-black/85 p-3 backdrop-blur-xl; box-shadow: 0 18px 50px rgb(0 0 0 / 0.48), inset 0 1px rgb(255 255 255 / 0.04); }
