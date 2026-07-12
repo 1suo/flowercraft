@@ -48,11 +48,17 @@
     - Bond orders and formal charge become reachable and causal. Chirality remains serialized non-causal metadata.
     - Canonical molecule identity is node-order invariant; motif canonicalization overflow and truncated-spectrum overflow are separate diagnostics.
     - Allocating `GG` rewrites require a chemical quote and convert paid molecule amount into structural mass only after topology acceptance and before daughter division.
-    - Molecular face and edge color comes from formal-trait absorption/scattering spectra integrated through D65/CIE XYZ, with no canonical identity tint or HSV/display remapping.
+    - Molecular face and edge color comes from graph-derived orbital absorption/scattering, Kubelka-Munk reflectance, and D65/CIE XYZ, with no canonical identity tint or HSV/display remapping.
     - Projection audits compare contexts with one fixed genotype, measure formal trait/reaction/promoter coverage, and verify conservation and deterministic replay.
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-12] Replaced trait-band coloring with graph-derived molecular orbitals
+    Files changed: src/flower/molecularSpectrum.js, src/flower/chemical.js, src/flower/cell.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
+    Docs updated: NEOLIT.md (SYSTEM), src/flower/NEOLIT.md (COMPONENT), scripts/NEOLIT.md (COMPONENT), src/flower/TODO.org
+    Notes: Removed the fixed 445/535/625 nm bands, hand-selected trait-to-band groups, Hill/oscillator surface weighting, and fixed optical depth. Visible absorption now comes from a cached symmetric frontier-orbital Hamiltonian over unsaturated/charged graph sites with cyclic coupling context, using atom electronegativity/charge and bond order/covalent fit/strain; invariant transition moments and an oscillator sum-rule budget generate spectral absorption. Boundary accessibility and charge perturb the same Hamiltonian for edge spectra. Cell coefficients mix strictly by mole fraction and use Kubelka-Munk reflectance. The audit now separates isolated molecules from whole-cell mixtures and fails channel/hue or saturation/value compression; 12 seeded cell mixtures cover all three dominant RGB channels and six hue sectors with saturation 0.098-0.793 and value 0.247-1.000. No evolution was run and ontogenesis was not changed.
+    Status: WAITING
+
     [2026-07-12] Recreated missing canonical lineage ancestry before Garden writes
     Files changed: src/store/gardenStore.js, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
     Docs updated: src/store/NEOLIT.md, src/flower/TODO.org
