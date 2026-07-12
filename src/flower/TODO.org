@@ -53,6 +53,12 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-12] Refactored retained flowers around complete specimen snapshots and repaired Garden presentation
+    Files changed: api/lineages.ts, scripts/core-invariants.mjs, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/flower/bioWorker.js, src/flower/flower.js, src/flower/flowerRenderProfile.js, src/flower/specimenSnapshot.js, src/store/devSession.js, src/store/gardenStore.js, src/store/lineageStore.js, src/store/specimenRepository.js, tests/mvp/devSession.spec.ts, tests/mvp/specimenSnapshot.spec.ts
+    Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md (CONTAINER), scripts/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Added versioned direct biological hydration with a deduplicated molecule table, cell-id relaxation, IndexedDB storage for every local grown node, server lineage bootstrap, and database-complete Garden specimens. Legacy baked-only Garden records remain visible, replay free once, and backfill. Garden now shares Lab lighting/composer/materials and uses app-token DOM badges in a neutral clinical archive scene.
+    Status: WAITING
+
     [2026-07-12] Restored mutation growth and reduced Garden display scale
     Files changed: scripts/core-invariants.mjs, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue
     Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org

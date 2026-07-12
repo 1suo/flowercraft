@@ -27,10 +27,16 @@ This directory contains the core biological simulation logic for Flowercraft. It
 - `vertexSeparation.js`: Low-level close-range vertex separation projection used to prevent non-linked vertices from occupying the same local space when charge approximation misses a near pair.
 - `topologyHandoff.js`: Pure GPU-XPBD topology handoff preparation. It merges new biological topology with the worker's latest relaxed positions by cell id, diffs nodes/edges/faces to mark the changed patch and untouched temporary anchors, seeds only new vertices, orients triangles, applies locked banded edge projection, and records the starting length of new edges for gradual maturation. New concave-patch placement trusts the consistently wound preserved surface normal; it does not flip a valid local normal merely because it points toward the whole-mesh center.
 - `bakedMesh.js`: Versioned Garden display codec. Positions are per-axis bounded and quantized to unsigned 16-bit values, face and structural-edge RGB/opacity use bytes, and triangle indices use unsigned 16-bit values before base64 transport. Validation caps vertices, triangles, and encoded payload size; decoding reconstructs typed arrays for static Three.js geometry. Records without the optional edge payload remain readable by falling back to face appearance.
+- `specimenSnapshot.js`: Versioned complete-flower codec. It validates and serializes biological topology, cell chemistry/development state, environmental chemistry, reproduction state, and cell-id-addressed relaxed coordinates. Hydration reconstructs a `Flower` without executing ontogenesis; baked mesh remains an optional immediate visual warm start.
 - `flowerSurfaceMaterial.js`: Shared alpha-capable flat-shaded `MeshPhongMaterial` face and transparent structural-edge `ShaderMaterial` factories used by Lab and Garden. Optional Garden wind uniforms apply matching height-weighted vertex deformation to faces and edges on the GPU. Live Lab remains still unless physics moves it. The face contract retains broad dark Phong highlights, double-sided single-pass folded facets, selective chemistry alpha, depth writing, and polygon-offset edge stability.
+- `flowerRenderProfile.js`: Shared Lab/Garden neutral studio lights and post-processing composer profile. Both views use the same color-management-adjacent lighting and bloom/output constants instead of visually similar duplicated setup.
 - `physicsConfig.js` / `physicsXPBD.js` / `physicsXPBD_gpu.js` / `xpbdGpuWorker.js` / `physicsGPU_octree.js` / `simworker.js`: Shared physics configuration, CPU XPBD closed-surface solver, WebGPU XPBD closed-surface solver, dedicated GPU XPBD worker host, WebGPU graph solver, and d3 worker force-layout backend.
 
 ## Key Data Structures
+
+### Specimen snapshot
+- `SpecimenSnapshotV1` is the restoration boundary between Lab, the biology worker, browser storage, and Garden persistence. Genotype/context plus saved age is not a restorable flower.
+- Biological state is authoritative for future growth; relaxation is keyed by stable cell id and accepted only for matching topology. Molecule graphs are stored once in a specimen-level table and referenced by cell/context entries. Restoring a snapshot never calls `grow()` or growth accounting.
 
 ### Cell
 - `descriptor`: 64-bit BigInt encoding 8 biological traits:

@@ -21,7 +21,7 @@ The background evaluator is monitored in the staging-only `evolution/` tab. The 
   - The top lab overlays use fixed-height no-wrap panels so stats and viewport changes do not resize or push controls onto a second line.
   - The cell stat reads the root-connected renderer component when detached topology debris exists and shows the loose-cell count inline as debris.
   - One-step grow is triggered only by a short tap on the active flower renderer canvas; `PlantEvolution.vue` filters pointer gestures by target, movement, and release time before forwarding to `PhytoLab.vue`, which grows the visible renderer through the existing `growActive(1)` path.
-  - Draft/mutation growth is local and free. Owned lineage flowers also replay freely through their last baked age; only steps beyond that previously grown state reserve account capacity.
+  - Draft/mutation growth is local and free. Complete owned-lineage specimens hydrate without replay or accounting; legacy baked-age records replay freely only during one-time migration. Only new growth beyond restored state reserves account capacity.
   - Parent and draft renderers receive separate replay targets. A restored parent's baked age never replaces the mutation draft's configured preview age, so draft controls are not blocked by a long parent replay.
   - Paid growth temporarily reserves all currently remaining cell capacity as rewrite headroom, then commits only cells actually created. Reservation size must not impose a small per-step vertex cap: multiple cells can legally rewrite in one ontogenesis step and a three-cell cap stalls otherwise viable flowers.
   - Renderer layers disable browser touch actions and overscroll. Telegram vertical swipes are disabled without mounting the SDK gesture dispatcher, preventing host gesture handling from competing with Three.js drag/tap controls.
@@ -43,7 +43,8 @@ The background evaluator is monitored in the staging-only `evolution/` tab. The 
 
 ### 4. Evolution & Control
 - **`PlantEvolution.vue`:** Hosts the full-bleed 3D flower renderer. During draft comparison it keeps committed parent and draft renderers mounted in parallel so both meshes can pre-grow/pre-relax and flip instantly by opacity.
-  - Forwards the LabPanel Garden action and exposes the committed renderer's baked mesh. Opening storage reconstructs a fresh flower from canonical genotype/context and regrows it to the saved age.
+  - Forwards the LabPanel Garden action and exposes the committed renderer's coherent biological/relaxation/baked specimen snapshot. Opening storage selects a hot session flower immediately or hydrates the saved snapshot without regrowth.
+  - Exposes a coherent specimen snapshot combining the biological worker state with cell-id-addressed relaxed renderer coordinates. Selecting a retained generation shows its baked warm start immediately and initializes the worker from the snapshot with zero replay steps.
 - **`PhylogeneticTree.vue`:** Displays the retained root/acquired-ancestor-to-selected path with larger horizontally scrollable generation controls. Selecting any node moves the cursor without deleting descendants. Mint walks every unminted node in the selected path and reports resumable progress. Generation buttons do not use unexplained context dots; context provenance is stated in the Lab subtitle.
   - Receives only `lineageStore.selectedPath`, mapped from persisted `generation` to its display field, so sibling branches cannot be flattened into the strip and exactly one selected node is active.
 - **`ActionButtons.vue`:** Contextual icon-only bottom action overlay for the renderer.
