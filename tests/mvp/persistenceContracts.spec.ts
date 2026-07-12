@@ -3,8 +3,10 @@ import rendererSource from '../../src/components/FlowerRenderer.vue?raw';
 import phytoLabSource from '../../src/components/lab/PhytoLab.vue?raw';
 import bioWorkerSource from '../../src/flower/bioWorker.js?raw';
 import gardenStoreSource from '../../src/store/gardenStore.js?raw';
+import gardenTabSource from '../../src/components/GardenTab.vue?raw';
 import lineageStoreSource from '../../src/store/lineageStore.js?raw';
 import specimenRepositorySource from '../../src/store/specimenRepository.js?raw';
+import lineageApiSource from '../../api/lineages.ts?raw';
 
 describe('non-destructive lineage and Garden persistence', () => {
   it('captures biology and relaxation only at the same topology revision', () => {
@@ -32,5 +34,22 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenStoreSource).toMatch(/if \(slotIndex !== null && !serverItem\?\.serverSynced[\s\S]*lineageAction\('saveGarden'[\s\S]*lineageAction\('setGardenSlot'/);
     expect(lineageStoreSource).toMatch(/ensurePersisted = async[\s\S]*primaryParentNodeId\) await ensurePersisted[\s\S]*lineageAction\('claimLocalNode'[\s\S]*not persisted\|not found[\s\S]*lineageAction\('saveNode'/);
     expect(gardenStoreSource).toMatch(/ensurePersisted\(node\.id\)[\s\S]*lineageAction\('saveGarden'/);
+  });
+
+  it('canonicalizes equivalent genotype encodings before identity checks', () => {
+    expect(lineageApiSource).toMatch(/function canonicalGenotypeHex[\s\S]*Genotype\.fromHexString\(raw\)\.toHexString\(\)/);
+    expect(lineageApiSource).toMatch(/action === 'claimLocalNode'[\s\S]*canonicalGenotypeHex\(node\.genotypeHex\) !== genotypeHex/);
+    expect(lineageApiSource).toMatch(/if \(existingNode\.exists\)[\s\S]*canonicalGenotypeHex\(existingNode\.data\(\)\?\.genotypeHex\) !== genotypeHex/);
+  });
+
+  it('keeps the locally hydrated Garden usable when server reconciliation fails', () => {
+    expect(gardenStoreSource).toMatch(/catch \(cause\) \{[\s\S]*if \(locallyStored\.length\)[\s\S]*error\.value = ''[\s\S]*return items\.value/);
+  });
+
+  it('exposes projected placement and purchase controls on empty Garden lots', () => {
+    expect(gardenTabSource).toMatch(/class="lot-controls"[\s\S]*lot\.kind === 'buy' \? buyLot\(lot\) : openFreeLot\(lot\)/);
+    expect(gardenTabSource).toMatch(/ShoppingCart[\s\S]*Plus/);
+    expect(gardenTabSource).toMatch(/if \(!item\) \{[\s\S]*kind: isBuyCell \? 'buy' : 'free'/);
+    expect(gardenTabSource).toMatch(/for \(const lot of lotControls\.value\)[\s\S]*lot\.anchor\.clone\(\)\.project\(camera!\)/);
   });
 });

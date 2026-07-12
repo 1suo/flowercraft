@@ -103,6 +103,10 @@ export const useGardenStore = defineStore('garden', () => {
       persistLocalState();
       return items.value;
     } catch (cause) {
+      if (locallyStored.length) {
+        error.value = '';
+        return items.value;
+      }
       error.value = cause instanceof Error ? cause.message : 'Garden could not be loaded.';
       throw cause;
     } finally {

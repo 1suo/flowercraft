@@ -8,6 +8,7 @@ import { sha256Json, validateContextSource } from './_utils/lineage.js';
 import { DnaStore } from '../src/store/DnaStore_DnaStore.js';
 import { validateBakedMesh } from '../src/flower/bakedMesh.js';
 import { validateSpecimenRecord } from '../src/flower/specimenSnapshot.js';
+import { Genotype } from '../src/flower/genotype.js';
 import { ECONOMY } from './_utils/economy.js';
 
 function serializeNode(doc: DocumentSnapshot) {
@@ -22,6 +23,15 @@ function ownershipKeyHash(value: unknown) {
   const key = asString(value, 'ownership_key', 128);
   if (!/^[0-9a-f]{64}$/i.test(key)) throw new ApiError(400, 'invalid_ownership_key', 'Lineage ownership key is invalid');
   return crypto.createHash('sha256').update(key).digest('hex');
+}
+
+function canonicalGenotypeHex(value: unknown) {
+  const raw = asString(value, 'genotype', 250_000).trim().toLowerCase();
+  try {
+    return Genotype.fromHexString(raw).toHexString();
+  } catch {
+    throw new ApiError(400, 'invalid_genotype', 'Genotype encoding is invalid');
+  }
 }
 
 async function graphScope(centerId: string) {
@@ -326,7 +336,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'claimLocalNode') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
-      const genotypeHex = asString(payload.genotypeHex, 'genotype', 250_000);
+      const genotypeHex = canonicalGenotypeHex(payload.genotypeHex);
       const keyHash = ownershipKeyHash(payload.ownershipKey);
       const nodeRef = db.collection('lineageNodes').doc(nodeId);
       let claimed: any = null;
@@ -337,7 +347,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (node.tonDnaId !== null && node.tonDnaId !== undefined) {
           throw new ApiError(409, 'minted_ownership_immutable', 'Minted DNA ownership must be verified from TON');
         }
-        if (node.genotypeHex !== genotypeHex) throw new ApiError(409, 'genotype_mismatch', 'Retained Lab genotype does not match the persisted node');
+        if (canonicalGenotypeHex(node.genotypeHex) !== genotypeHex) throw new ApiError(409, 'genotype_mismatch', 'Retained Lab genotype does not match the persisted node');
         if (node.ownershipKeyHash && node.ownershipKeyHash !== keyHash) {
           throw new ApiError(403, 'node_owner_required', 'This retained Lab copy does not hold the node ownership key');
         }
@@ -345,15 +355,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           creatorId: node.creatorId || userId,
           ownerUserId: userId,
           ownershipKeyHash: node.ownershipKeyHash || keyHash,
+          genotypeHex,
+          genotypeHash: crypto.createHash('sha256').update(genotypeHex).digest('hex'),
           updatedAt: now,
         });
-        claimed = { id: nodeDoc.id, ...node, creatorId: node.creatorId || userId, ownerUserId: userId, canManage: true, updatedAt: now };
+        claimed = {
+          id: nodeDoc.id,
+          ...node,
+          creatorId: node.creatorId || userId,
+          ownerUserId: userId,
+          genotypeHex,
+          genotypeHash: crypto.createHash('sha256').update(genotypeHex).digest('hex'),
+          canManage: true,
+          updatedAt: now,
+        };
       });
       return res.status(200).json({ node: claimed });
     }
 
     if (action === 'saveNode') {
-      const genotypeHex = asString(payload.genotypeHex, 'genotype', 250_000);
+      const genotypeHex = canonicalGenotypeHex(payload.genotypeHex);
       const parentNodeIds: string[] = Array.isArray(payload.parentNodeIds)
         ? Array.from(new Set<string>(payload.parentNodeIds.map((id: unknown) => asString(id, 'parent_id', 80) as string))).slice(0, 2)
         : [];
@@ -388,12 +409,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           contextRef ? tx.get(contextRef) : Promise.resolve(null),
         ]);
         if (existingNode.exists) {
+          if (canonicalGenotypeHex(existingNode.data()?.genotypeHex) !== genotypeHex) {
+            throw new ApiError(409, 'genotype_mismatch', 'Retained Lab genotype does not match the persisted node');
+          }
           if (existingNode.data()?.creatorId !== userId) throw new ApiError(409, 'node_id_conflict', 'Lineage node id is already owned by another user');
           if (existingNode.data()?.ownershipKeyHash && existingNode.data()?.ownershipKeyHash !== keyHash) {
             throw new ApiError(409, 'node_id_conflict', 'Lineage node ownership key does not match');
           }
-          if (!existingNode.data()?.ownershipKeyHash) tx.update(nodeRef, { ownershipKeyHash: keyHash, updatedAt: now });
-          return { id: existingNode.id, ...existingNode.data() };
+          if (!existingNode.data()?.ownershipKeyHash || existingNode.data()?.genotypeHex !== genotypeHex) {
+            tx.update(nodeRef, {
+              ownershipKeyHash: existingNode.data()?.ownershipKeyHash || keyHash,
+              genotypeHex,
+              genotypeHash: crypto.createHash('sha256').update(genotypeHex).digest('hex'),
+              updatedAt: now,
+            });
+          }
+          return { id: existingNode.id, ...existingNode.data(), genotypeHex, genotypeHash: crypto.createHash('sha256').update(genotypeHex).digest('hex') };
         }
         if (parents.some((doc) => !doc.exists)) throw new ApiError(404, 'parent_not_found', 'Parent lineage node not found');
         parents.forEach((doc, index) => {
