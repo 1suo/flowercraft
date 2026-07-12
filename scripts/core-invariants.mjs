@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { DoubleSide } from 'three';
 
 import { Hypergraph } from '../src/flower/hypergraph.js';
-import { Chemical, ChemicalRegistry, projectMolecularEdgeRgb, projectMolecularTraitRgb } from '../src/flower/chemical.js';
+import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
 import { Cell } from '../src/flower/cell.js';
 import { Flower } from '../src/flower/flower.js';
 import { Gene, Genotype, compileGeneContract } from '../src/flower/genotype.js';
@@ -18,8 +18,6 @@ import { prepareTopologyHandoff } from '../src/flower/topologyHandoff.js';
 import { orientTriangleIndices, triangleSignedVolume } from '../src/flower/triangleOrientation.js';
 import { createFlowerSurfaceMaterial } from '../src/flower/flowerSurfaceMaterial.js';
 import {
-  projectMolecularSpectrum,
-  reflectanceFromCoefficients,
   spectrumToLinearRgb,
   VISIBLE_WAVELENGTHS,
 } from '../src/flower/molecularSpectrum.js';
@@ -571,16 +569,9 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   high.getChemistryView = originalGetChemistryView;
 
   const highProjection = high.getMoleculeRenderProjection();
-  const projectionMin = Math.min(...highProjection.rgb);
-  const projectionMax = Math.max(...highProjection.rgb);
-  const projectionSpan = Math.max(0.000001, projectionMax - projectionMin);
-  const opticalRgb = (saturation, value) => highProjection.rgb.map((channel) => {
-    const chroma = (channel - projectionMin) / projectionSpan;
-    return value * (1 - saturation + saturation * chroma);
-  });
-  high.getMoleculeRenderProjection = () => ({ ...highProjection, rgb: opticalRgb(0.12, 0.30), saturation: 0.12, value: 0.30, specificity: 0.15 });
+  high.getMoleculeRenderProjection = () => ({ ...highProjection, rgb: [0.30, 0.264, 0.264], saturation: 0.12, value: 0.30, specificity: 0.15 });
   const mutedColor = high.getColor().metabolic;
-  high.getMoleculeRenderProjection = () => ({ ...highProjection, rgb: opticalRgb(0.78, 0.76), saturation: 0.78, value: 0.76, specificity: 0.75 });
+  high.getMoleculeRenderProjection = () => ({ ...highProjection, rgb: [0.76, 0.1672, 0.1672], saturation: 0.78, value: 0.76, specificity: 0.75 });
   const vividColor = high.getColor().metabolic;
   const mutedValue = Math.max(...mutedColor);
   const vividValue = Math.max(...vividColor);
@@ -588,10 +579,10 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const vividSaturation = vividValue > 0 ? (vividValue - Math.min(...vividColor)) / vividValue : 0;
   assert.ok(vividValue - mutedValue > 0.2, `intrinsic molecular optics should span display value (range ${vividValue - mutedValue})`);
   assert.ok(vividSaturation - mutedSaturation > 0.2, `intrinsic molecular optics should span display saturation (range ${vividSaturation - mutedSaturation})`);
-  assert.notDeepEqual(
+  assert.deepEqual(
     lowColor.metabolic.map((value) => value.toFixed(3)),
     highColor.metabolic.map((value) => value.toFixed(3)),
-    'cell color should use the full descriptor vector, not a fixed blue channel',
+    'non-graph fallback chemicals should remain neutral rather than inventing descriptor color',
   );
 }
 
@@ -1577,6 +1568,11 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   });
   assert.equal(permuted.getStructuralKey(), chemical.getStructuralKey(), 'structural identity should not depend on node numbering');
   assert.equal(chemical.isIsomorphicTo(permuted), true, 'canonical-key buckets should resolve exact isomorphism');
+  assert.deepEqual(
+    permuted.getRenderProjection().rgb.map((value) => value.toFixed(7)),
+    chemical.getRenderProjection().rgb.map((value) => value.toFixed(7)),
+    'orbital color should be invariant to molecular node numbering',
+  );
 }
 
 {
@@ -1593,12 +1589,6 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
-  const traitFixture = (indexes, value = 1, neutrality = 1) => {
-    const traits = Array(16).fill(0);
-    for (const index of indexes) traits[index] = value;
-    traits[13] = neutrality;
-    return traits;
-  };
   const black = spectrumToLinearRgb(VISIBLE_WAVELENGTHS.map(() => 0));
   const white = spectrumToLinearRgb(VISIBLE_WAVELENGTHS.map(() => 1));
   assert.deepEqual(black, [0, 0, 0], 'zero spectral reflectance should reach black');
@@ -1612,44 +1602,59 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.equal(green.indexOf(Math.max(...green)), 1, 'middle-wave reflectance should produce green dominance');
   assert.equal(blue.indexOf(Math.max(...blue)), 2, 'short-wave reflectance should produce blue dominance');
 
-  const baselineTraits = Array(16).fill(0.45);
-  const baselineSpectrum = projectMolecularSpectrum(baselineTraits).absorption;
-  for (let traitIndex = 0; traitIndex < 16; traitIndex++) {
-    const perturbed = baselineTraits.slice();
-    perturbed[traitIndex] += 0.1;
-    const changed = projectMolecularSpectrum(perturbed).absorption;
-    const delta = changed.reduce((sum, value, index) => sum + Math.abs(value - baselineSpectrum[index]), 0);
-    assert.ok(delta > 0.001, `formal molecular trait ${traitIndex} should affect the absorption spectrum`);
+  const opticalChemicals = Array.from({ length: 96 }, (_, index) => {
+    const chemical = new Chemical(`orbital-fixture-${index}`);
+    chemical.generateRandom(4 + (index % 9), { seed: (index + 1) * 97 });
+    return chemical;
+  });
+  const projections = opticalChemicals.map((chemical) => chemical.getRenderProjection());
+  let distinctPair = [0, 1];
+  let distinctDistance = 0;
+  for (let left = 0; left < projections.length; left++) {
+    for (let right = left + 1; right < projections.length; right++) {
+      const distance = Math.hypot(...projections[left].rgb.map((value, channel) => value - projections[right].rgb[channel]));
+      if (distance > distinctDistance) {
+        distinctDistance = distance;
+        distinctPair = [left, right];
+      }
+    }
   }
+  assert.ok(distinctDistance > 0.5, 'graph-derived orbital transitions should reach visibly distinct molecular colors');
+  const edgeOrdered = projections
+    .map((projection, index) => ({ projection, index }))
+    .sort((left, right) => left.projection.edgeDifferentiation - right.projection.edgeDifferentiation);
+  assert.ok(edgeOrdered[0].projection.edgeDifferentiation < 0.02, 'chemically shielded boundaries should allow face-matching edges');
+  assert.ok(edgeOrdered.at(-1).projection.edgeDifferentiation > 0.20, 'accessible charged boundaries should allow distinct edge spectra');
 
-  const coefficients = projectMolecularSpectrum(baselineTraits);
-  const diluteRgb = spectrumToLinearRgb(reflectanceFromCoefficients(coefficients.absorption, coefficients.scattering, 0.1));
-  const denseRgb = spectrumToLinearRgb(reflectanceFromCoefficients(coefficients.absorption, coefficients.scattering, 4));
-  assert.ok(Math.max(...denseRgb) < Math.max(...diluteRgb), 'higher molecular concentration should increase optical depth and lower value');
-
-  const cohesiveTraits = traitFixture([0, 1, 7, 11, 13, 15], 1, 1);
-  const exposedTraits = traitFixture([4, 5, 6, 8, 9, 12, 14], 1, 0);
-  const cohesiveEdge = projectMolecularEdgeRgb(cohesiveTraits);
-  const exposedEdge = projectMolecularEdgeRgb(exposedTraits);
-  const cohesiveFace = spectrumToLinearRgb(projectMolecularTraitRgb(cohesiveTraits).spectrum);
-  const exposedFace = spectrumToLinearRgb(projectMolecularTraitRgb(exposedTraits).spectrum);
-  assert.ok(cohesiveEdge.differentiation < 0.05, 'cohesive neutral chemistry should allow face-matching edges');
-  assert.ok(exposedEdge.differentiation > 0.95, 'exposed reactive chemistry should allow fully independent edge color');
-  const cohesiveDistance = Math.hypot(...cohesiveFace.map((value, index) => value - cohesiveEdge.rgb[index]));
-  const exposedDistance = Math.hypot(...exposedFace.map((value, index) => value - exposedEdge.rgb[index]));
-  assert.ok(cohesiveDistance < 0.01, 'low differentiation should keep edge and face spectra visually aligned');
-  assert.ok(exposedDistance > 0.20, 'high differentiation should allow edge and face spectra to diverge completely');
+  const causalBase = opticalChemicals.find((chemical) => chemical.edges.some((edge) => (edge[2] || 0) > 0));
+  const bondVariantData = causalBase.serialize();
+  bondVariantData.edges[0].type = (bondVariantData.edges[0].type + 1) % 3;
+  const bondVariant = Chemical.fromSerialized(bondVariantData);
+  assert.notDeepEqual(
+    causalBase.getRenderProjection().spectralAbsorption.map((value) => value.toFixed(7)),
+    bondVariant.getRenderProjection().spectralAbsorption.map((value) => value.toFixed(7)),
+    'bond order should alter graph-derived orbital absorption',
+  );
+  const chargeVariantData = causalBase.serialize();
+  const activeChargeNode = causalBase.edges.find((edge) => (edge[2] || 0) > 0)?.[0] || 0;
+  chargeVariantData.nodes[activeChargeNode].charge = chargeVariantData.nodes[activeChargeNode].charge ? 0 : 1;
+  const chargeVariant = Chemical.fromSerialized(chargeVariantData);
+  assert.notDeepEqual(
+    causalBase.getRenderProjection().spectralAbsorption.map((value) => value.toFixed(7)),
+    chargeVariant.getRenderProjection().spectralAbsorption.map((value) => value.toFixed(7)),
+    'formal charge should alter graph-derived orbital absorption',
+  );
 
   const mixtureCell = new Cell(204, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
-  const redChemical = makeTraitChemical('boundary-red', traitFixture([3, 5, 8, 9, 10, 14], 1, 1));
-  const blueChemical = makeTraitChemical('boundary-blue', traitFixture([0, 1, 7, 11, 15], 1, 1));
+  const redChemical = opticalChemicals[distinctPair[0]];
+  const blueChemical = opticalChemicals[distinctPair[1]];
   mixtureCell.chemicalContext = new Map([
     [redChemical.id, { chemical: redChemical, amount: 10 }],
     [blueChemical.id, { chemical: blueChemical, amount: 10 }],
   ]);
   mixtureCell.markChemistryChanged();
   const mixtureProjection = mixtureCell.getMoleculeRenderProjection();
-  assert.equal(mixtureProjection.opticalDepth, 1, 'cell color should use a fixed reference optical depth');
+  assert.equal('opticalDepth' in mixtureProjection, false, 'cell optics should not inject a fixed display depth');
   assert.equal(mixtureProjection.spectrum.length, VISIBLE_WAVELENGTHS.length, 'cell mixtures should retain the full visible spectrum');
 
   const denseCell = new Cell(205, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
@@ -1895,16 +1900,20 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     0.8, 0.9, 0.12, 0.25, 0.18, 0.1, 0.18, 0.9,
     0.1, 0.08, 0.15, 0.9, 0.1, 0.8, 0.12, 0.9,
   ], 0.85);
+  const reactivePigment = new Chemical('color-reactive-orbital');
+  reactivePigment.generateRandom(5, { seed: 97 });
+  const structuralPigment = new Chemical('color-structural-orbital');
+  structuralPigment.generateRandom(12, { seed: 776 });
   const reactiveCell = new Cell(200, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
   const structuralCell = new Cell(201, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
-  reactiveCell.chemicalContext = new Map([[highReactive.id, { chemical: highReactive, amount: 24 }]]);
-  structuralCell.chemicalContext = new Map([[highStructural.id, { chemical: highStructural, amount: 24 }]]);
+  reactiveCell.chemicalContext = new Map([[reactivePigment.id, { chemical: reactivePigment, amount: 24 }]]);
+  structuralCell.chemicalContext = new Map([[structuralPigment.id, { chemical: structuralPigment, amount: 24 }]]);
   reactiveCell.updateDescriptor();
   structuralCell.updateDescriptor();
   const reactiveColor = reactiveCell.getColor();
   const structuralColor = structuralCell.getColor();
-  assert.notDeepEqual(reactiveColor.metabolic.map((value) => value.toFixed(3)), structuralColor.metabolic.map((value) => value.toFixed(3)), 'cell color should use full ecology traits, not descriptor bytes alone');
-  assert.notDeepEqual(reactiveColor.structural.map((value) => value.toFixed(3)), structuralColor.structural.map((value) => value.toFixed(3)), 'structural color should respond to motif/rigidity ecology');
+  assert.notDeepEqual(reactiveColor.metabolic.map((value) => value.toFixed(3)), structuralColor.metabolic.map((value) => value.toFixed(3)), 'cell color should respond to graph-derived molecular orbitals');
+  assert.notDeepEqual(reactiveColor.structural.map((value) => value.toFixed(3)), structuralColor.structural.map((value) => value.toFixed(3)), 'edge color should respond to graph-derived boundary orbitals');
 
   const source = new Cell(202, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
   const receptive = new Cell(203, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);

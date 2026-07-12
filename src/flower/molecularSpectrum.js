@@ -1,6 +1,9 @@
 const SPECTRAL_MIN_NM = 400;
 const SPECTRAL_STEP_NM = 10;
 const SPECTRAL_SAMPLE_COUNT = 31;
+const PHOTON_ENERGY_EV_NM = 1239.841984;
+const PI_RESONANCE_EV = 2.5;
+const OSCILLATOR_AREA_FACTOR = Math.PI;
 
 export const VISIBLE_WAVELENGTHS = Object.freeze(
   Array.from({ length: SPECTRAL_SAMPLE_COUNT }, (_, index) => SPECTRAL_MIN_NM + index * SPECTRAL_STEP_NM),
@@ -24,13 +27,8 @@ function mean(values) {
 }
 
 function gaussian(wavelength, center, width) {
-  const delta = (wavelength - center) / Math.max(1, width);
+  const delta = (wavelength - center) / Math.max(1e-6, width);
   return Math.exp(-0.5 * delta * delta);
-}
-
-function transitionStrength(contrast) {
-  const oscillator = clamp01(0.5 + 0.5 * Math.tanh(contrast * 12));
-  return 0.05 + 3 * Math.pow(oscillator, 1.5);
 }
 
 function cie1931(wavelength) {
@@ -83,82 +81,181 @@ export function spectrumToLinearRgb(spectrum) {
   return linear.map((channel, index) => clamp01(channel / Math.max(1e-9, WHITE_LINEAR_RGB[index])));
 }
 
-export function reflectanceFromCoefficients(absorption, scattering, opticalDepth = 1) {
-  const depth = Math.max(0, Number(opticalDepth) || 0);
+export function reflectanceFromCoefficients(absorption, scattering) {
   return VISIBLE_WAVELENGTHS.map((_, index) => {
-    const extinction = Math.max(0, absorption?.[index] || 0) * depth;
-    const scatter = clamp01(scattering?.[index] || 0);
-    const transmission = Math.exp(-extinction);
-    const backscatter = scatter * (1 - transmission) / (1 + extinction);
-    return clamp01(transmission + backscatter * 0.42);
+    const k = Math.max(0, absorption?.[index] || 0);
+    const s = Math.max(1e-6, scattering?.[index] || 0);
+    if (k <= 1e-9) return 1;
+    const a = 1 + k / s;
+    return clamp01(a - Math.sqrt(Math.max(0, a * a - 1)));
   });
 }
 
-export function projectMolecularSpectrum(traits, { boundary = false } = {}) {
-  const t = Array.from({ length: 16 }, (_, index) => clamp01(traits?.[index] || 0));
-  const reactive = mean([t[3], t[5], t[8], t[9], t[14]]);
-  const polar = mean([t[4], t[6], t[12], 1 - t[13]]);
-  const cohesive = mean([t[0], t[1], t[7], t[11], t[15]]);
-  const disorder = mean([t[2], t[8], t[9], t[10]]);
-  const surface = mean([t[4], t[5], t[6], t[8], t[9], t[12], t[14]]);
-  const neutrality = mean([t[0], t[7], t[11], t[13], t[15]]);
-
-  const shortContrast = boundary
-    ? mean([t[5], t[8], t[9], t[14]]) - mean([t[1], t[7], t[13], t[15]])
-    : mean([t[3], t[5], t[8], t[9], t[14]]) - mean([t[0], t[1], t[4], t[11], t[15]]);
-  const middleContrast = boundary
-    ? mean([t[4], t[6], t[12], t[2]]) - mean([t[0], t[7], t[11], t[15]])
-    : mean([t[4], t[12], t[9], t[5]]) - mean([t[0], t[1], t[8], t[14]]);
-  const longContrast = boundary
-    ? mean([t[9], t[10], t[14]]) - mean([t[1], t[7], t[11]])
-    : mean([t[10], t[2], t[6]]) - mean([t[7], t[13], t[11]]);
-  const centers = boundary ? [625, 445, 535] : [445, 535, 625];
-  const transitions = [
-    { center: centers[0], width: 12 + 30 * mean([t[9], t[10], t[14]]), strength: transitionStrength(shortContrast) },
-    { center: centers[1], width: 14 + 34 * mean([t[6], t[10], t[12]]), strength: transitionStrength(middleContrast) },
-    { center: centers[2], width: 12 + 32 * mean([t[0], t[1], t[10], t[15]]), strength: transitionStrength(longContrast) },
-  ];
-
-  const absorption = VISIBLE_WAVELENGTHS.map((wavelength) => Math.max(0,
-    transitions.reduce((sum, transition) => (
-      sum + transition.strength * gaussian(wavelength, transition.center, transition.width)
-    ), 0) + t[15] * 0.04,
+function symmetricEigen(matrix) {
+  const size = matrix.length;
+  const values = matrix.map((row) => row.slice());
+  const vectors = Array.from({ length: size }, (_, row) => (
+    Array.from({ length: size }, (_, column) => row === column ? 1 : 0)
   ));
+  const iterationLimit = Math.max(12, size * size * 8);
+  for (let iteration = 0; iteration < iterationLimit; iteration++) {
+    let p = 0;
+    let q = 0;
+    let largest = 0;
+    for (let row = 0; row < size; row++) {
+      for (let column = row + 1; column < size; column++) {
+        const magnitude = Math.abs(values[row][column]);
+        if (magnitude > largest) {
+          largest = magnitude;
+          p = row;
+          q = column;
+        }
+      }
+    }
+    if (largest < 1e-10) break;
+    const angle = 0.5 * Math.atan2(2 * values[p][q], values[q][q] - values[p][p]);
+    const cosine = Math.cos(angle);
+    const sine = Math.sin(angle);
+    const app = values[p][p];
+    const aqq = values[q][q];
+    const apq = values[p][q];
+    values[p][p] = cosine * cosine * app - 2 * sine * cosine * apq + sine * sine * aqq;
+    values[q][q] = sine * sine * app + 2 * sine * cosine * apq + cosine * cosine * aqq;
+    values[p][q] = 0;
+    values[q][p] = 0;
+    for (let index = 0; index < size; index++) {
+      if (index !== p && index !== q) {
+        const aip = values[index][p];
+        const aiq = values[index][q];
+        values[index][p] = values[p][index] = cosine * aip - sine * aiq;
+        values[index][q] = values[q][index] = sine * aip + cosine * aiq;
+      }
+      const vip = vectors[index][p];
+      const viq = vectors[index][q];
+      vectors[index][p] = cosine * vip - sine * viq;
+      vectors[index][q] = sine * vip + cosine * viq;
+    }
+  }
+  return Array.from({ length: size }, (_, index) => ({
+    energy: values[index][index],
+    vector: vectors.map((row) => row[index]),
+  })).sort((left, right) => left.energy - right.energy);
+}
+
+export function projectMolecularGraphSpectrum(fields, { boundary = false } = {}) {
+  const allNodes = fields?.nodes || [];
+  const allEdges = fields?.edges || [];
+  const unsaturated = new Set();
+  for (const edge of allEdges) {
+    if ((edge.order || 1) > 1) {
+      unsaturated.add(edge.a);
+      unsaturated.add(edge.b);
+    }
+  }
+  for (const node of allNodes) {
+    if (Math.abs(node.charge || 0) > 0.18 || Math.abs(node.formalCharge || 0) > 0) unsaturated.add(node.index);
+  }
+  const nodes = allNodes.filter((node) => unsaturated.has(node.index));
+  const basisIndex = new Map(nodes.map((node, index) => [node.index, index]));
+  const edges = allEdges.filter((edge) => basisIndex.has(edge.a) && basisIndex.has(edge.b));
+  const size = nodes.length;
+  const mass = allNodes.reduce((sum, node) => sum + (node.mass || 0), 0);
+  const sizeFactor = clamp01(mass / Math.max(1, allNodes.length * 2));
+  const compactness = clamp01(fields?.compactness || 0);
   const scattering = VISIBLE_WAVELENGTHS.map((wavelength) => clamp01(
-    (0.12 * t[0] + 0.18 * t[1] + 0.16 * t[7] + 0.10 * t[11])
-    * (boundary ? 0.65 + 0.35 * surface : 1)
-    * Math.pow(550 / wavelength, 1.35 + 1.65 * t[2]),
+    (0.06 + 0.24 * sizeFactor + 0.18 * compactness)
+    * Math.pow(550 / wavelength, 1.2 + 2.8 * (1 - sizeFactor)),
   ));
-  const differentiation = surface + neutrality > 1e-9
-    ? clamp01(0.5 + 0.5 * Math.tanh((surface - neutrality) * 5))
-    : 0;
+  if (size < 2) {
+    return {
+      absorption: VISIBLE_WAVELENGTHS.map(() => 0),
+      scattering,
+      transitions: [],
+      orbitalEnergies: size ? [-(nodes[0]?.en || 0)] : [],
+    };
+  }
+
+  const hamiltonian = Array.from({ length: size }, () => Array(size).fill(0));
+  for (let basis = 0; basis < nodes.length; basis++) {
+    const node = nodes[basis];
+    const surfaceShift = boundary
+      ? (node.accessibility || 0) * (1.20 * (node.polarityContext || 0) + 0.50 * (node.free || 0))
+      : 0;
+    hamiltonian[basis][basis] = -(node.en || 0)
+      + 0.75 * (node.formalCharge || 0)
+      + 0.35 * (node.partialCharge || 0)
+      + surfaceShift;
+  }
+  for (const edge of edges) {
+    const exposed = mean([allNodes[edge.a]?.accessibility || 0, allNodes[edge.b]?.accessibility || 0]);
+    const boundaryCoupling = boundary ? 1 - 0.55 * exposed : 1;
+    const piOrder = Math.max(0, (edge.order || 1) - 1) + (edge.cyclic ? 0.45 : 0);
+    const coupling = -PI_RESONANCE_EV
+      * Math.sqrt(Math.max(0.1, piOrder))
+      * (0.25 + 0.75 * (edge.covalentFit || 0))
+      * (1 - 0.45 * (edge.bondStrain || 0))
+      * boundaryCoupling;
+    const left = basisIndex.get(edge.a);
+    const right = basisIndex.get(edge.b);
+    hamiltonian[left][right] += coupling;
+    hamiltonian[right][left] += coupling;
+  }
+
+  const orbitals = symmetricEigen(hamiltonian);
+  const formalCharge = nodes.reduce((sum, node) => sum + (node.formalCharge || 0), 0);
+  const occupiedCount = Math.max(1, Math.min(size - 1, Math.ceil((size - formalCharge) / 2)));
+  const meanStrain = mean(edges.map((edge) => edge.bondStrain || 0));
+  const meanAccessibility = mean(nodes.map((node) => node.accessibility || 0));
+  const broadening = 0.08 + 0.22 * meanStrain + (boundary ? 0.10 * meanAccessibility : 0);
+  const transitions = [];
+  for (let occupied = 0; occupied < occupiedCount; occupied++) {
+    for (let empty = occupiedCount; empty < size; empty++) {
+      const gap = orbitals[empty].energy - orbitals[occupied].energy;
+      if (gap <= 0.05 || gap > 8) continue;
+      let nodeMoment = 0;
+      for (const property of ['enN', 'charge', 'accessibility', 'cycle', 'free']) {
+        const propertyMean = mean(nodes.map((node) => node[property] || 0));
+        const moment = nodes.reduce((sum, node) => (
+          sum
+          + orbitals[occupied].vector[basisIndex.get(node.index)]
+          * orbitals[empty].vector[basisIndex.get(node.index)]
+          * ((node[property] || 0) - propertyMean)
+        ), 0);
+        nodeMoment += moment * moment;
+      }
+      let bondMoment = 0;
+      for (const edge of edges) {
+        const left = basisIndex.get(edge.a);
+        const right = basisIndex.get(edge.b);
+        const cross = orbitals[occupied].vector[left] * orbitals[empty].vector[right]
+          - orbitals[occupied].vector[right] * orbitals[empty].vector[left];
+        bondMoment += cross * cross * Math.max(1, edge.order || 1) * (0.25 + 0.75 * (edge.covalentFit || 0));
+      }
+      const oscillatorStrength = gap * (nodeMoment + bondMoment / Math.max(1, edges.length));
+      if (oscillatorStrength <= 1e-8) continue;
+      transitions.push({ gap, oscillatorStrength });
+    }
+  }
+  const oscillatorBudget = occupiedCount * 2;
+  const oscillatorTotal = transitions.reduce((sum, transition) => sum + transition.oscillatorStrength, 0);
+  if (oscillatorTotal > oscillatorBudget) {
+    const normalization = oscillatorBudget / oscillatorTotal;
+    for (const transition of transitions) transition.oscillatorStrength *= normalization;
+  }
+
+  const absorption = VISIBLE_WAVELENGTHS.map((wavelength) => {
+    const photonEnergy = PHOTON_ENERGY_EV_NM / wavelength;
+    return OSCILLATOR_AREA_FACTOR * transitions.reduce((sum, transition) => (
+      sum + transition.oscillatorStrength * gaussian(photonEnergy, transition.gap, broadening)
+    ), 0);
+  });
   return {
     absorption,
     scattering,
-    differentiation,
-    parameters: {
-      transitionCenters: transitions.map((transition) => transition.center),
-      transitionWidths: transitions.map((transition) => transition.width),
-      transitionStrengths: transitions.map((transition) => transition.strength),
-      reactive,
-      polar,
-      cohesive,
-      disorder,
-      surface,
-      neutrality,
-    },
-  };
-}
-
-export function blendSpectralCoefficients(face, boundary, amount) {
-  const blend = clamp01(amount);
-  return {
-    absorption: VISIBLE_WAVELENGTHS.map((_, index) => (
-      (face.absorption[index] || 0) * (1 - blend) + (boundary.absorption[index] || 0) * blend
-    )),
-    scattering: VISIBLE_WAVELENGTHS.map((_, index) => (
-      (face.scattering[index] || 0) * (1 - blend) + (boundary.scattering[index] || 0) * blend
-    )),
+    transitions,
+    orbitalEnergies: orbitals.map((orbital) => orbital.energy),
+    occupiedCount,
+    broadening,
   };
 }
 

@@ -4,8 +4,7 @@
 
 import { stableHashString, stableHashUint } from "./determinism.js";
 import {
-  blendSpectralCoefficients,
-  projectMolecularSpectrum,
+  projectMolecularGraphSpectrum,
   reflectanceFromCoefficients,
   spectrumToLinearRgb,
   summarizeSpectrumBands,
@@ -122,23 +121,10 @@ function directRgbProjection(rawChannels) {
   };
 }
 
-export function projectMolecularTraitRgb(traits) {
-  const coefficients = projectMolecularSpectrum(traits);
-  const spectrum = reflectanceFromCoefficients(coefficients.absorption, coefficients.scattering, 1);
+function projectMolecularGraphRgb(fields, boundary = false) {
+  const coefficients = projectMolecularGraphSpectrum(fields, { boundary });
+  const spectrum = reflectanceFromCoefficients(coefficients.absorption, coefficients.scattering);
   return { ...directRgbProjection(spectrumToLinearRgb(spectrum)), spectrum, coefficients };
-}
-
-export function projectMolecularEdgeRgb(traits) {
-  const face = projectMolecularSpectrum(traits);
-  const boundary = projectMolecularSpectrum(traits, { boundary: true });
-  const coefficients = blendSpectralCoefficients(face, boundary, face.differentiation);
-  const spectrum = reflectanceFromCoefficients(coefficients.absorption, coefficients.scattering, 1);
-  return {
-    ...directRgbProjection(spectrumToLinearRgb(spectrum)),
-    spectrum,
-    coefficients,
-    differentiation: face.differentiation,
-  };
 }
 
 const MOTIF_CANONICAL_PERMUTATION_CAP = 64;
@@ -1305,7 +1291,7 @@ export class Chemical {
 
   getFormalSummary() {
     const traits = this.getTraitVector();
-    const traitColor = projectMolecularTraitRgb(traits);
+    const traitColor = this.getRenderProjection();
     const motifs = this.getMotifSpectrum(2, 4);
     const sites = this.getSiteDescriptors(4);
     const legacy = this.deriveMolecularProperties();
@@ -1341,13 +1327,29 @@ export class Chemical {
   getRenderProjection() {
     if (this._cache.renderProjection) return this._cache.renderProjection;
     const traits = this.getTraitVector();
-    const traitColor = projectMolecularTraitRgb(traits);
+    const fields = this._computeFormalFields();
+    const traitColor = projectMolecularGraphRgb(fields);
     const sites = this.getSiteDescriptors(4);
     const motifWeight = clamp01(traits[11]);
     const siteActivity = sites.length
       ? clamp01(mean(sites.map((site) => 0.45 * (site.free || 0) + 0.35 * (site.strain || 0) + 0.20 * (site.accessibility || 0))))
       : traits[14];
-    const edgeProjection = projectMolecularEdgeRgb(traits);
+    const edgeProjection = projectMolecularGraphRgb(fields, true);
+    const coefficientDifference = traitColor.coefficients.absorption.reduce((sum, value, index) => (
+      sum
+      + Math.abs(value - (edgeProjection.coefficients.absorption[index] || 0))
+      + Math.abs((traitColor.coefficients.scattering[index] || 0) - (edgeProjection.coefficients.scattering[index] || 0))
+    ), 0);
+    const coefficientMagnitude = traitColor.coefficients.absorption.reduce((sum, value, index) => (
+      sum
+      + Math.abs(value)
+      + Math.abs(edgeProjection.coefficients.absorption[index] || 0)
+      + Math.abs(traitColor.coefficients.scattering[index] || 0)
+      + Math.abs(edgeProjection.coefficients.scattering[index] || 0)
+    ), 0);
+    const edgeDifferentiation = coefficientMagnitude > 1e-9
+      ? clamp01(coefficientDifference / coefficientMagnitude)
+      : 0;
     const absorptionBands = summarizeSpectrumBands(traitColor.coefficients.absorption);
     const edgeAbsorptionBands = summarizeSpectrumBands(edgeProjection.coefficients.absorption);
     const absorption = [
@@ -1371,7 +1373,12 @@ export class Chemical {
       spectrum: traitColor.spectrum,
       spectralAbsorption: traitColor.coefficients.absorption,
       spectralScattering: traitColor.coefficients.scattering,
-      spectralParameters: traitColor.coefficients.parameters,
+      spectralParameters: {
+        orbitalEnergies: traitColor.coefficients.orbitalEnergies,
+        occupiedCount: traitColor.coefficients.occupiedCount,
+        transitions: traitColor.coefficients.transitions,
+        broadening: traitColor.coefficients.broadening,
+      },
       hue: rgbToHue(rgb),
       saturation: rgbMax > 0.000001 ? clamp01((rgbMax - rgbMin) / rgbMax) : 0,
       value: rgbMax,
@@ -1381,8 +1388,8 @@ export class Chemical {
       edgeSpectrum: edgeProjection.spectrum,
       edgeSpectralAbsorption: edgeProjection.coefficients.absorption,
       edgeSpectralScattering: edgeProjection.coefficients.scattering,
-      edgeDifferentiation: edgeProjection.differentiation,
-      edgeOpacity: clamp01(0.10 + traits[1] * 0.24 + traits[7] * 0.18 + traits[15] * 0.20 + edgeProjection.differentiation * 0.16),
+      edgeDifferentiation,
+      edgeOpacity: clamp01(0.10 + traits[1] * 0.24 + traits[7] * 0.18 + traits[15] * 0.20 + edgeDifferentiation * 0.16),
       activity: siteActivity,
       specificity: clamp01(0.44 * motifWeight + 0.30 * traits[10] + 0.26 * siteActivity),
     };

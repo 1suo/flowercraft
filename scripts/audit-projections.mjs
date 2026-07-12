@@ -4,7 +4,6 @@ import { compileGeneContract, Gene, Genotype } from '../src/flower/genotype.js';
 import { GeneVM } from '../src/flower/genevm.js';
 import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
 import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
-import { projectMolecularSpectrum } from '../src/flower/molecularSpectrum.js';
 
 const DESCRIPTOR_LABELS = [
   'stiffness',
@@ -121,7 +120,7 @@ function rgbToHue([r, g, b]) {
   const min = Math.min(r, g, b);
   const delta = max - min;
   if (delta <= 0.000001) return 0;
-  if (max === r) return (((g - b) / delta) % 6 + 6) / 6;
+  if (max === r) return ((((g - b) / delta) % 6 + 6) % 6) / 6;
   if (max === g) return ((b - r) / delta + 2) / 6;
   return ((r - g) / delta + 4) / 6;
 }
@@ -523,7 +522,7 @@ function buildGeneratedContext(seed, count = 12) {
 
 async function contextPaletteAudit() {
   return withSeed(0x51ade, async () => {
-    const seeds = [11, 22, 33, 44, 55, 66];
+    const seeds = [11, 22, 33, 44, 55, 66, 77, 88, 99, 111, 222, 333];
     const genotypeHex = new Genotype().toHexString();
     const palettes = seeds.map((seed) => {
       ChemicalRegistry.clear();
@@ -542,10 +541,15 @@ async function contextPaletteAudit() {
         return sum;
       }, [0, 0, 0]).map((channel) => channel / total);
       const dominant = color.indexOf(Math.max(...color));
+      const value = Math.max(...color);
+      const minimum = Math.min(...color);
       return {
         seed,
         cells: flower.cells.length,
         color: color.map((channel) => +channel.toFixed(3)),
+        hue: +rgbToHue(color).toFixed(3),
+        saturation: +(value > 0 ? (value - minimum) / value : 0).toFixed(3),
+        value: +value.toFixed(3),
         dominant: ['red', 'green', 'blue'][dominant],
       };
     });
@@ -559,6 +563,9 @@ async function contextPaletteAudit() {
       palettes,
       uniqueDominantChannels: new Set(palettes.map((entry) => entry.dominant)).size,
       minColorDistance: +minDistance.toFixed(3),
+      hueSectors: [...new Set(palettes.map((entry) => Math.floor(entry.hue * 12) % 12))].sort((a, b) => a - b),
+      saturation: summarize(palettes.map((entry) => entry.saturation)),
+      value: summarize(palettes.map((entry) => entry.value)),
     };
   });
 }
@@ -849,15 +856,13 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
       }
     }
     traitCorrelations.sort((a, b) => Math.abs(b.correlation) - Math.abs(a.correlation));
-    const baselineTraits = Array(16).fill(0.45);
-    const baselineAbsorption = projectMolecularSpectrum(baselineTraits).absorption;
-    const spectralSensitivity = Object.fromEntries(traitLabels.map((label, traitIndex) => {
-      const perturbed = baselineTraits.slice();
-      perturbed[traitIndex] += 0.1;
-      const changed = projectMolecularSpectrum(perturbed).absorption;
-      const delta = changed.reduce((sum, value, index) => sum + Math.abs(value - baselineAbsorption[index]), 0);
-      return [label, +delta.toFixed(4)];
-    }));
+    const transitions = chemicals.flatMap((chemical) => chemical.getRenderProjection().spectralParameters?.transitions || []);
+    const visibleTransitions = transitions.filter((transition) => transition.gap >= 1239.841984 / 700 && transition.gap <= 1239.841984 / 400);
+    const transparentMolecules = chemicals.filter((chemical) => (
+      !(chemical.getRenderProjection().spectralParameters?.transitions || []).some((transition) => (
+        transition.gap >= 1239.841984 / 700 && transition.gap <= 1239.841984 / 400
+      ))
+    )).length;
 
     return {
       seed,
@@ -868,7 +873,13 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
       optical: Object.fromEntries(Object.entries(optical).map(([key, values]) => [key, summarize(values)])),
       hueSectors: Object.fromEntries(Array.from({ length: 12 }, (_, index) => [index, hueBins.get(index) || 0])),
       highTraitCorrelations: traitCorrelations,
-      spectralSensitivity,
+      orbitalSpectrum: {
+        transitions: transitions.length,
+        visibleTransitions: visibleTransitions.length,
+        transparentMolecules,
+        gapEv: summarize(transitions.map((transition) => transition.gap), 3),
+        oscillatorStrength: summarize(transitions.map((transition) => transition.oscillatorStrength), 3),
+      },
       absorptionBands: absorptionBands.map((values, index) => ({ index, ...summarize(values) })),
       reachability: {
         uniqueAtomTypes: atomTypes.size,
@@ -965,16 +976,6 @@ function buildFindings(report) {
       detail: `${trait} p10-p90 range is ${summary.p10}-${summary.p90}`,
     });
   }
-  const insensitiveTraits = Object.entries(report.chemicalSample.spectralSensitivity || {})
-    .filter(([, delta]) => delta <= 0.001)
-    .map(([trait]) => trait);
-  if (insensitiveTraits.length) {
-    findings.push({
-      area: 'molecular-spectrum',
-      signal: 'formal traits missing from optical spectrum',
-      detail: insensitiveTraits.join(', '),
-    });
-  }
   const missingHueSectors = Object.entries(report.chemicalSample.hueSectors || {})
     .filter(([, count]) => count <= 0)
     .map(([sector]) => sector);
@@ -994,11 +995,11 @@ function buildFindings(report) {
     });
   }
   const edgeDifferentiation = report.chemicalSample.optical?.edgeDifferentiation;
-  if (edgeDifferentiation && (edgeDifferentiation.p10 > 0.15 || edgeDifferentiation.p90 < 0.25)) {
+  if (edgeDifferentiation && (edgeDifferentiation.min > 0.05 || edgeDifferentiation.max < 0.35)) {
     findings.push({
       area: 'molecular-spectrum',
       signal: 'edge differentiation range is compressed',
-      detail: `p10-p90 range is ${edgeDifferentiation.p10}-${edgeDifferentiation.p90}`,
+      detail: `endpoint range is ${edgeDifferentiation.min}-${edgeDifferentiation.max}`,
     });
   }
   const reachability = report.chemicalSample.reachability || {};
@@ -1212,11 +1213,35 @@ function buildFindings(report) {
     });
   }
 
-  if (report.contextPaletteAudit?.uniqueDominantChannels < 2 && report.contextPaletteAudit?.minColorDistance < 0.04) {
+  if (report.contextPaletteAudit?.uniqueDominantChannels < 3 || report.contextPaletteAudit?.hueSectors?.length < 3) {
     findings.push({
       area: 'cell-color',
       signal: 'generated chemical contexts share color bias',
-      detail: `${report.contextPaletteAudit.uniqueDominantChannels} dominant channels, min distance ${report.contextPaletteAudit.minColorDistance}`,
+      detail: `${report.contextPaletteAudit.uniqueDominantChannels} dominant channels across ${report.contextPaletteAudit.hueSectors?.length || 0} hue sectors`,
+    });
+  }
+  const contextSaturation = report.contextPaletteAudit?.saturation;
+  const contextValue = report.contextPaletteAudit?.value;
+  if (contextSaturation && (
+    contextSaturation.max - contextSaturation.min < 0.15
+    || contextSaturation.p90 < 0.40
+    || contextSaturation.max < 0.60
+  )) {
+    findings.push({
+      area: 'cell-color',
+      signal: 'cell-mixture saturation range is compressed',
+      detail: `generated-context saturation min/p90/max is ${contextSaturation.min}/${contextSaturation.p90}/${contextSaturation.max}`,
+    });
+  }
+  if (contextValue && (
+    contextValue.max - contextValue.min < 0.30
+    || contextValue.min > 0.40
+    || contextValue.max < 0.85
+  )) {
+    findings.push({
+      area: 'cell-color',
+      signal: 'cell-mixture value range is compressed',
+      detail: `generated-context value min/p50/max is ${contextValue.min}/${contextValue.p50}/${contextValue.max}`,
     });
   }
 

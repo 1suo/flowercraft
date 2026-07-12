@@ -1,7 +1,7 @@
 import { GeneVM } from "./genevm.js";
-import { Chemical, ChemicalRegistry, projectMolecularEdgeRgb, projectMolecularTraitRgb } from "./chemical.js";
+import { Chemical, ChemicalRegistry } from "./chemical.js";
 import { orderedMapEntries, stableHashUint, structuralKeyOf } from "./determinism.js";
-import { mixSpectralCoefficients, reflectanceFromCoefficients, spectrumToLinearRgb } from "./molecularSpectrum.js";
+import { mixSpectralCoefficients, reflectanceFromCoefficients, spectrumToLinearRgb, VISIBLE_WAVELENGTHS } from "./molecularSpectrum.js";
 
 const MAX_CHEMICALS_BASE = 8; // Visual saturation reference.
 const CHEMICAL_CAPACITY = 16;
@@ -13,8 +13,6 @@ const REACTION_TRANSITION_LIMIT = 4;
 const REACTION_INTERACTION_LIMIT = 3;
 const REACTION_COOLDOWN_TICKS = 6;
 const GROWTH_COOLDOWN_TICKS = 4;
-const SURFACE_COOPERATIVITY = 6;
-const OSCILLATOR_SELECTIVITY = 8;
 const FORMAL_COLOR_BYTE_RANGES = [
   [55, 110],  // rigidity/stiffness produced by formal ecology projection
   [140, 200], // mobility/fluidity
@@ -78,16 +76,6 @@ function mixRgb(a, b, t) {
     clamp01((a[1] || 0) * (1 - mix) + (b[1] || 0) * mix),
     clamp01((a[2] || 0) * (1 - mix) + (b[2] || 0) * mix),
   ];
-}
-
-function cooperativeSurfaceWeight(fraction, absorption) {
-  if (!absorption?.length) return 0;
-  const average = absorption.reduce((sum, value) => sum + Math.max(0, value || 0), 0) / absorption.length;
-  const oscillatorSpread = Math.sqrt(absorption.reduce((sum, value) => (
-    sum + (Math.max(0, value || 0) - average) ** 2
-  ), 0) / absorption.length);
-  return Math.pow(clamp01(fraction), SURFACE_COOPERATIVITY)
-    * Math.exp(Math.min(6, oscillatorSpread * OSCILLATOR_SELECTIVITY));
 }
 
 function structuralColor(key) {
@@ -572,23 +560,22 @@ export class Cell {
     for (const { amount, chemical } of molecules) {
       const projection = chemical.getRenderProjection?.() || this.getFallbackMoleculeProjection(chemical);
       const weight = amount;
-      const faceSurfaceWeight = cooperativeSurfaceWeight(amount / totalAmount, projection.spectralAbsorption);
-      const edgeSurfaceWeightForMolecule = cooperativeSurfaceWeight(amount / totalAmount, projection.edgeSpectralAbsorption);
+      const moleFraction = amount / totalAmount;
       faceComponents.push({
-        weight: faceSurfaceWeight,
+        weight: moleFraction,
         absorption: projection.spectralAbsorption,
         scattering: projection.spectralScattering,
       });
       edgeComponents.push({
-        weight: edgeSurfaceWeightForMolecule,
+        weight: moleFraction,
         absorption: projection.edgeSpectralAbsorption,
         scattering: projection.edgeSpectralScattering,
       });
       opacity += (projection.opacity || 0) * weight;
       edgeOpacity += (projection.edgeOpacity || 0) * weight;
       specificity += (projection.specificity || 0) * weight;
-      edgeDifferentiation += (projection.edgeDifferentiation || 0) * edgeSurfaceWeightForMolecule;
-      edgeSurfaceWeight += edgeSurfaceWeightForMolecule;
+      edgeDifferentiation += (projection.edgeDifferentiation || 0) * moleFraction;
+      edgeSurfaceWeight += moleFraction;
       totalWeight += weight;
     }
 
@@ -596,8 +583,8 @@ export class Cell {
     if (totalWeight > 0) {
       const faceCoefficients = mixSpectralCoefficients(faceComponents);
       const edgeCoefficients = mixSpectralCoefficients(edgeComponents);
-      const spectrum = reflectanceFromCoefficients(faceCoefficients.absorption, faceCoefficients.scattering, 1);
-      const edgeSpectrum = reflectanceFromCoefficients(edgeCoefficients.absorption, edgeCoefficients.scattering, 1);
+      const spectrum = reflectanceFromCoefficients(faceCoefficients.absorption, faceCoefficients.scattering);
+      const edgeSpectrum = reflectanceFromCoefficients(edgeCoefficients.absorption, edgeCoefficients.scattering);
       const rgb = spectrumToLinearRgb(spectrum).map(clamp01);
       const edgeRgb = spectrumToLinearRgb(edgeSpectrum).map(clamp01);
       const rgbMax = Math.max(...rgb);
@@ -608,7 +595,6 @@ export class Cell {
         spectrum,
         spectralAbsorption: faceCoefficients.absorption,
         spectralScattering: faceCoefficients.scattering,
-        opticalDepth: 1,
         edgeRgb,
         edgeAbsorption: edgeRgb.map((channel) => clamp01(1 - channel)),
         edgeSpectrum,
@@ -644,23 +630,24 @@ export class Cell {
     const traits = chemical.getTraitVector
       ? chemical.getTraitVector()
       : traitVectorFromDescriptor(chemical.getDescriptor?.() || 0n);
-    const traitProjection = projectMolecularTraitRgb(traits);
-    const edgeProjection = projectMolecularEdgeRgb(traits);
-    const rgb = traitProjection.rgb;
+    const spectralAbsorption = VISIBLE_WAVELENGTHS.map(() => 0);
+    const spectralScattering = VISIBLE_WAVELENGTHS.map(() => 1);
+    const spectrum = VISIBLE_WAVELENGTHS.map(() => 1);
+    const rgb = [1, 1, 1];
     return {
       rgb,
       absorption: rgb.map((channel) => clamp01(1 - channel)),
-      spectrum: traitProjection.spectrum,
-      spectralAbsorption: traitProjection.coefficients.absorption,
-      spectralScattering: traitProjection.coefficients.scattering,
-      edgeRgb: edgeProjection.rgb,
-      edgeAbsorption: edgeProjection.rgb.map((channel) => clamp01(1 - channel)),
-      edgeSpectrum: edgeProjection.spectrum,
-      edgeSpectralAbsorption: edgeProjection.coefficients.absorption,
-      edgeSpectralScattering: edgeProjection.coefficients.scattering,
-      edgeDifferentiation: edgeProjection.differentiation,
-      saturation: traitProjection.saturation,
-      value: traitProjection.value,
+      spectrum,
+      spectralAbsorption,
+      spectralScattering,
+      edgeRgb: rgb,
+      edgeAbsorption: rgb.map((channel) => clamp01(1 - channel)),
+      edgeSpectrum: spectrum,
+      edgeSpectralAbsorption: spectralAbsorption,
+      edgeSpectralScattering: spectralScattering,
+      edgeDifferentiation: 0,
+      saturation: 0,
+      value: 1,
       opacity: clamp01(0.2 + (traits[15] || 0) * 0.34 + (traits[0] || 0) * 0.24),
       edgeOpacity: clamp01(0.24 + (traits[1] || 0) * 0.28 + (traits[7] || 0) * 0.22),
       activity: traits[14] || 0,
