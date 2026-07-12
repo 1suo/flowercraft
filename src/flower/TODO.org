@@ -1272,6 +1272,12 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-12] Decoupled keyed Garden placement from genotype parsing
+    Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: api/NEOLIT.md (CONTAINER), src/flower/TODO.org
+    Notes: Retained claim had parsed/canonicalized the supplied genotype before checking its private ownership capability, so a historical opaque encoding could block otherwise-authorized placement. Keyed unminted claims now authorize by capability and tolerate opaque stored/supplied DNA, canonicalizing recognized legacy/fc01 encodings opportunistically. Genotype equality remains required only for the one-time legacy keyless claim path; genuinely new nodes still validate their encoding. No evolution or build was run.
+    Status: WAITING
+
     [2026-07-12] Removed the arbitrary retained-genotype character ceiling
     Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
     Docs updated: api/NEOLIT.md (CONTAINER), src/flower/TODO.org
