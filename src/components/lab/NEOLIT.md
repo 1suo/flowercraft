@@ -21,6 +21,7 @@ The background evaluator is monitored in the staging-only `evolution/` tab. The 
   - The top lab overlays use fixed-height no-wrap panels so stats and viewport changes do not resize or push controls onto a second line.
   - The cell stat reads the root-connected renderer component when detached topology debris exists and shows the loose-cell count inline as debris.
   - One-step grow is triggered only by a short tap on the active flower renderer canvas; `PlantEvolution.vue` filters pointer gestures by target, movement, and release time before forwarding to `PhytoLab.vue`, which grows the visible renderer through the existing `growActive(1)` path.
+  - Draft/mutation growth is local and free. Owned lineage flowers also replay freely through their last baked age; only steps beyond that previously grown state reserve account capacity.
   - Renderer layers disable browser touch actions and overscroll. Telegram vertical swipes are disabled without mounting the SDK gesture dispatcher, preventing host gesture handling from competing with Three.js drag/tap controls.
   - Physics readouts and re-relax controls live in the global top status line, not in the lab stats panel.
   - Chemical popup injection is environment-only; the root consumes from the environment through simulation absorption instead of a UI target switch.

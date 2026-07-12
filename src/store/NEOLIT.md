@@ -32,6 +32,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 ### Garden Store (`gardenStore.js`)
 - Loads baked-flower storage plus server-owned spot count/price; purchasing and placement are separate, so unplaced flowers remain available.
 - Reopening always reloads canonical genotype and complete chemical context, creates a fresh Flower id, and applies the baked age, forcing the Lab renderer/worker to remount correctly.
+- Bakes are also cached under per-user/per-node `localStorage` keys and attached as visual warm starts on restore; server lineage/context remain authoritative.
 - Baking waits for lineage persistence, stores the selected relaxed mesh plus compact display metadata, and supersedes its primary parent's Garden record so each retained branch shows its latest flower.
 
 ### Market Store (`marketStore.js`)

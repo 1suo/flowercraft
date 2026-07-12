@@ -53,6 +53,12 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-12] Reworked Garden UI/performance and added cached Lab mesh replay
+    Files changed: scripts/core-invariants.mjs, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/flower/flowerSurfaceMaterial.js, src/store/gardenStore.js
+    Docs updated: scripts/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Added permanent Garden-to-Lab access, removed rings/native select/ground disc, added outlined cubes, cell badges, a custom storage drawer, and gradient sky. Wind moved from CPU buffer uploads to face/edge vertex uniforms. Bakes cache in localStorage and display immediately in Lab while canonical genotype/chemistry regrow. Mutation and owned-lineage replay through baked age are free.
+    Status: WAITING
+
     [2026-07-11] Added Garden spot ownership, storage placement, and canonical Lab restoration
     Files changed: api/_utils/economy.ts, api/lineages.ts, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/store/devSession.js, src/store/gardenStore.js, tests/mvp/devSession.spec.ts
     Docs updated: api/NEOLIT.md, src/components/lab/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org

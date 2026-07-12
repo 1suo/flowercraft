@@ -12,7 +12,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 - **Chemistry (`chemistry/`):** Encyclopedia of discovered chemicals and periodic table views.
 - **Guide (`../guide/`):** Mobile-first user-facing Field Guide for chemistry, ontogenesis, evolution, and application mechanics, rendered inside the app as the `GUIDE` bottom-navigation tab and separately through `guide.html`. (See `../guide/NEOLIT.md`)
 - **Market (`market/`):** Fixed-price TON DNA ownership plus app-coin lineage-access auctions in graph/grid views. See `market/NEOLIT.md`.
-- **Garden (`GardenTab.vue`):** Lab-opened axonometric hanging garden of purchased staggered cube cells. Stored baked flowers are placed/unplaced independently; the next expansion cell is bought in-scene. Shared face/edge shaders, quarter-turn/pan/zoom controls, and render-only wind remain active. Empty-cell menus select storage; flower menus return to Lab or store/archive/delete the item.
+- **Garden (`GardenTab.vue`):** Lab-opened hanging garden with a permanent Lab return. Outlined staggered cubes replace rings/plinths; occupied cells carry small canvas badges with lineage data against a fogged gradient sky. Storage uses an in-app card drawer. Quarter-turn/pan/zoom remain, while face/edge wind runs in GPU vertex shaders without per-frame buffer uploads.
 - **Social (`social/`):** League leaderboard, sequential tasks, notifications, referrals, and premium progress. See `social/NEOLIT.md`.
 
 ### 2. Layout (`layout/`)
@@ -28,6 +28,7 @@ Reusable, stateless UI components implementing the design system.
 
 ## Root Components
 - `FlowerRenderer.vue`: The Three.js wrapper component that renders the 3D flower simulation. It bridges the Vue reactivity system with the `src/flower` simulation engine.
+  - A restored Flower's `previewBakedMesh` is drawn immediately as face/edge geometry, then canonical worker output replaces that visual warm start.
   - Exposes the current relaxed surface as a validated compact baked-mesh payload for Garden persistence; baking does not rerun simulation or physics.
   - Integrates `LabPanel` for simulation statistics and top-settings-triggered control popup.
   - Passes the rendered flower's serialized creation context into `LabPanel`, where top context shortcuts can restore or randomize the environment source and request that the lab recreate the current lineage/draft flower from the same genotype.
