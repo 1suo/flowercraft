@@ -1,6 +1,8 @@
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const DEVELOPMENT_SESSION_VERSION = 1;
+const DEVELOPMENT_SESSION_KEY = 'flowercraft:development-session:v1';
 
-export function createDevelopmentSession(now = Date.now()) {
+export function createDevelopmentSession(now = Date.now(), options = {}) {
   const snapshot = {
     id: 'dev-gardener',
     name: 'Development Garden',
@@ -26,6 +28,43 @@ export function createDevelopmentSession(now = Date.now()) {
   const reservations = new Map();
   let sequence = 0;
   let gardenSpotCount = 1;
+  const storage = options.storage === undefined ? globalThis.localStorage : options.storage;
+  const storageKey = options.storageKey || DEVELOPMENT_SESSION_KEY;
+
+  try {
+    const saved = JSON.parse(storage?.getItem(storageKey) || 'null');
+    if (saved?.version === DEVELOPMENT_SESSION_VERSION) {
+      Object.assign(snapshot, saved.snapshot || {});
+      for (const [key, value] of saved.contexts || []) contexts.set(key, value);
+      for (const [key, value] of saved.nodes || []) nodes.set(key, value);
+      for (const [key, value] of saved.garden || []) garden.set(key, value);
+      for (const [key, value] of saved.reservations || []) reservations.set(key, value);
+      sequence = Math.max(0, Number(saved.sequence) || 0);
+      gardenSpotCount = Math.max(1, Number(saved.gardenSpotCount) || 1);
+    }
+  } catch {
+    // A malformed or unavailable browser cache starts a clean development session.
+  }
+
+  const persist = () => {
+    try {
+      storage?.setItem(storageKey, JSON.stringify({
+        version: DEVELOPMENT_SESSION_VERSION,
+        snapshot,
+        contexts: [...contexts],
+        nodes: [...nodes],
+        garden: [...garden].map(([key, item]) => {
+          const { specimen: _specimen, ...metadata } = item;
+          return [key, metadata];
+        }),
+        reservations: [...reservations],
+        sequence,
+        gardenSpotCount,
+      }));
+    } catch {
+      // The development fallback remains usable when browser storage is unavailable.
+    }
+  };
 
   const id = (prefix) => `${prefix}-dev-${++sequence}`;
   const recalculateGrowth = () => {
@@ -275,5 +314,16 @@ export function createDevelopmentSession(now = Date.now()) {
     throw new Error('This operation requires the Telegram-backed API.');
   };
 
-  return { snapshot, gameAction, lineageAction, apiFetch };
+  const persistedGameAction = (...args) => {
+    const result = gameAction(...args);
+    persist();
+    return result;
+  };
+  const persistedLineageAction = (...args) => {
+    const result = lineageAction(...args);
+    persist();
+    return result;
+  };
+
+  return { snapshot, gameAction: persistedGameAction, lineageAction: persistedLineageAction, apiFetch };
 }

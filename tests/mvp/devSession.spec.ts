@@ -2,6 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { createDevelopmentSession } from '../../src/store/devSession';
 
 describe('development Telegram session fallback', () => {
+  const memoryStorage = () => {
+    const values = new Map<string, string>();
+    return {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+    };
+  };
+
   it('provides a usable premium garden without Telegram launch data', () => {
     const session = createDevelopmentSession(1_000);
     expect(session.snapshot.premium.active).toBe(true);
@@ -87,5 +95,27 @@ describe('development Telegram session fallback', () => {
     expect(session.snapshot.coins).toBe(2_400);
     session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 1 });
     expect(session.lineageAction('listGarden').items[0].slotIndex).toBe(1);
+  });
+
+  it('restores development Garden state after a page reload', () => {
+    const storage = memoryStorage();
+    const first = createDevelopmentSession(1_000, { storage });
+    const { contextId } = first.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const root = first.lineageAction('saveNode', { nodeId: 'persisted-root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
+    first.lineageAction('saveGarden', {
+      nodeId: root.node.id,
+      specimen: { version: 1, biology: { age: 4, graph: { edges: [[0, 1, 2]] } } },
+      age: 4,
+    });
+    first.lineageAction('buyGardenSpot');
+    first.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 1 });
+
+    const reloaded = createDevelopmentSession(2_000, { storage });
+    const garden = reloaded.lineageAction('listGarden');
+    expect(garden.spotCount).toBe(2);
+    expect(garden.items).toMatchObject([{ nodeId: root.node.id, slotIndex: 1 }]);
+    expect(garden.items[0].specimen).toBeUndefined();
+    expect(reloaded.snapshot.coins).toBe(2_400);
+    expect(reloaded.lineageAction('listUserLineages').nodes.map((node) => node.id)).toContain(root.node.id);
   });
 });
