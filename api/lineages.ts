@@ -31,7 +31,7 @@ function ownershipKeyHash(value: unknown) {
 }
 
 function canonicalGenotypeHex(value: unknown) {
-  const raw = asString(value, 'genotype', 250_000).trim().toLowerCase();
+  const raw = asString(value, 'genotype', 4_000_000).trim().toLowerCase();
   try {
     return Genotype.fromHexString(raw).toHexString();
   } catch {

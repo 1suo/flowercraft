@@ -38,7 +38,8 @@ describe('non-destructive lineage and Garden persistence', () => {
   });
 
   it('canonicalizes equivalent genotype encodings before identity checks', () => {
-    expect(lineageApiSource).toMatch(/function canonicalGenotypeHex[\s\S]*Genotype\.fromHexString\(raw\)\.toHexString\(\)/);
+    expect(lineageApiSource).toMatch(/function canonicalGenotypeHex[\s\S]*asString\(value, 'genotype', 4_000_000\)[\s\S]*Genotype\.fromHexString\(raw\)\.toHexString\(\)/);
+    expect(lineageApiSource).not.toMatch(/asString\(value, 'genotype', 250_000\)/);
     expect(lineageApiSource).toMatch(/action === 'claimLocalNode'[\s\S]*canonicalGenotypeHex\(node\.genotypeHex\) !== genotypeHex/);
     expect(lineageApiSource).toMatch(/if \(existingNode\.exists\)[\s\S]*canonicalGenotypeHex\(existingNode\.data\(\)\?\.genotypeHex\) !== genotypeHex/);
   });
