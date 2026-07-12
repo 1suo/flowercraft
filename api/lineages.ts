@@ -41,6 +41,14 @@ function canonicalGenotypeHex(value: unknown) {
   }
 }
 
+function comparableGenotypeHex(value: unknown) {
+  try {
+    return canonicalGenotypeHex(value);
+  } catch {
+    return typeof value === 'string' && value.trim() ? value.trim() : null;
+  }
+}
+
 async function graphScope(centerId: string) {
   const nodes = new Map<string, any>();
   let cursor = centerId;
@@ -338,7 +346,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'claimLocalNode') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
-      const genotypeHex = canonicalGenotypeHex(payload.genotypeHex);
+      const retainedGenotype = comparableGenotypeHex(payload.genotypeHex);
       const keyHash = ownershipKeyHash(payload.ownershipKey);
       const nodeRef = db.collection('lineageNodes').doc(nodeId);
       let claimed: any = null;
@@ -349,10 +357,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (node.tonDnaId !== null && node.tonDnaId !== undefined) {
           throw new ApiError(409, 'minted_ownership_immutable', 'Minted DNA ownership must be verified from TON');
         }
-        if (canonicalGenotypeHex(node.genotypeHex) !== genotypeHex) throw new ApiError(409, 'genotype_mismatch', 'Retained Lab genotype does not match the persisted node');
         if (node.ownershipKeyHash && node.ownershipKeyHash !== keyHash) {
           throw new ApiError(403, 'node_owner_required', 'This retained Lab copy does not hold the node ownership key');
         }
+        const persistedGenotype = comparableGenotypeHex(node.genotypeHex);
+        if (!node.ownershipKeyHash && (!retainedGenotype || persistedGenotype !== retainedGenotype)) {
+          throw new ApiError(409, 'genotype_mismatch', 'Retained Lab genotype does not match the persisted node');
+        }
+        const genotypeHex = persistedGenotype || retainedGenotype;
+        if (!genotypeHex) throw new ApiError(409, 'genotype_missing', 'Persisted lineage genotype is missing');
         tx.update(nodeRef, {
           creatorId: node.creatorId || userId,
           ownerUserId: userId,
