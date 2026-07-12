@@ -36,17 +36,17 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 - IndexedDB and worker boundaries receive JSON-plain specimen records. Snapshots attached to Pinia become Vue proxies and must be deproxied before `IDBObjectStore.put()` or `Worker.postMessage()`; proxy objects are never passed to the structured-clone algorithm.
 
 ### Garden Store (`gardenStore.js`)
-- Loads baked-flower storage plus server-owned spot count/price; purchasing and placement are separate, so unplaced flowers remain available.
+- Loads server biological/topology records plus server-owned slot assignments, spot count, and price; purchasing and placement are separate, so unplaced flowers remain available.
 - Storage inventory is the union of Garden records and retained lineage nodes with complete grown specimens. A grown current flower is available for placement even before it has a server Garden row; placement first synchronizes that specimen, then assigns the slot.
-- Reopening selects an already hydrated session flower synchronously when available. Otherwise it loads canonical lineage metadata and hydrates the complete local/server specimen directly; legacy baked-age records alone use free background replay once and are backfilled.
-- Bakes are also cached under per-user/per-node `localStorage` keys and attached as visual warm starts. Complete unplaced specimens use IndexedDB; large biological payloads are never mirrored into `localStorage`.
+- Reopening selects an already hydrated session flower synchronously when available. Otherwise it loads canonical lineage metadata and hydrates server biological state directly; locally cached relaxation is applied only when its topology signature matches.
+- Bakes are cached only under per-user/per-node `localStorage` keys and attached as visual warm starts. Complete local specimens, including cell-id relaxation coordinates, use IndexedDB; large biological payloads are never mirrored into `localStorage`.
 - New cache entries include genotype hex and complete chemical context as a restoration fallback. Garden prefers canonical `loadNode`, but can rebuild a fresh Flower locally when that request fails and a complete cached lineage snapshot exists.
-- A separate per-user local Garden-state mirror stores inventory metadata, slot assignments/count, and price without duplicating mesh blobs. Garden hydrates it immediately, reconciles with API storage, and rewrites it after purchase, placement, bake, archive, or deletion.
+- A separate per-user local Garden-state mirror stores inventory metadata, slot assignments/count, and price without duplicating mesh blobs. This metadata remains valid when the mesh cache is absent or evicted. Garden hydrates it immediately, reconciles with API storage, and rewrites it after purchase, placement, bake, archive, or deletion.
 - If API reconciliation fails after local hydration, the cached Garden remains interactive without a blocking error; an error is raised only when neither local nor server state can be loaded.
 - Garden reconciliation is a node-id merge, never wholesale replacement: server records win for matching nodes while locally retained/pending records remain visible until a confirmed deletion.
 - Spot count/assignment always reload from the API; client state is only a mirror. Lineage-tip replacement preserves display placement server-side rather than relying on a local scene rebuild.
-- Baking waits for lineage persistence, stores the selected relaxed mesh plus compact display metadata, and supersedes its primary parent's Garden record so each retained branch shows its latest flower.
-- A placed Garden record additionally stores the versioned complete specimen snapshot. Garden is the cross-device specimen tier; unplaced grown snapshots stay browser-local. Legacy baked-only records remain visible and migrate through free background replay before backfill.
+- Baking waits for lineage persistence, stores relaxation/baked coordinates locally, uploads only biological state/topology, and supersedes its primary parent's Garden record so each retained branch shows its latest flower.
+- Garden is the cross-device biological-state tier; relaxed geometry is deliberately device-local. A server-only record is hydrated and relaxed in `specimenRelaxationWorker.js`, then its baked mesh and relaxation nodes are cached locally without changing age or consuming growth capacity.
 
 ### Market Store (`marketStore.js`)
 - Owns grid/graph filters and pagination, fixed-price TON actions, app-coin auctions, and market loading/error state.
@@ -77,7 +77,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 
 ### Garden
 1. Navigation from Lab to Garden snapshots the selected renderer's already-relaxed positions, colors, and triangle indices.
-2. `/api/lineages` validates and stores the compact baked mesh beside a user-scoped Garden projection; the biological lineage node remains the source for reopening in Lab.
+2. `/api/lineages` validates and stores biological state/topology plus the user-scoped Garden layout, never relaxed coordinates. Garden/Lab use a matching local coordinate cache when available or relax the server topology and populate that cache otherwise.
 3. Local unminted leaf records may be deleted. Minted or acquired records are retained and may only move between active and archive.
 
 ### Commerce

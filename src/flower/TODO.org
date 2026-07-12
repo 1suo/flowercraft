@@ -1272,6 +1272,12 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-12] Made Garden coordinates device-local and preserved layout independently
+    Files changed: api/lineages.ts, src/components/GardenTab.vue, src/flower/{specimenSnapshot,specimenRelaxationWorker}.js, src/store/{gardenStore,devSession}.js, tests/mvp/{specimenSnapshot,devSession,persistenceContracts}.spec.ts
+    Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md (CONTAINER), src/components/NEOLIT.md (COMPONENT), src/store/NEOLIT.md (COMPONENT), src/flower/NEOLIT.md (COMPONENT), src/flower/TODO.org
+    Notes: Server Garden records now contain biological state/topology and layout metadata only. Client writes omit baked/relaxation coordinates, API serialization strips them and listGarden rewrites legacy coordinate-bearing records. Missing device-local meshes relax off-thread from server topology and are cached locally. Garden metadata hydration no longer depends on a baked-mesh cache, so slots/count remain persistent when coordinates are absent. No evolution or build was run.
+    Status: WAITING
+
     [2026-07-12] Repaired Garden placement identity, persistent fallback, and empty-lot actions
     Files changed: api/lineages.ts, src/components/GardenTab.vue, src/store/gardenStore.js, tests/mvp/persistenceContracts.spec.ts
     Docs updated: api/NEOLIT.md (CONTAINER), src/components/NEOLIT.md (COMPONENT), src/store/NEOLIT.md (COMPONENT), src/flower/TODO.org
