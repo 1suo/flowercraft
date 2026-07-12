@@ -1511,3 +1511,8 @@
     Docs updated: src/flower/NEOLIT.md, scripts/NEOLIT.md, src/flower/TODO.org
     Notes: Replaced the age-10-calibrated energyPool/mobilePolarPool display mapping because conserved transport/consumption fields impose similar root-distance value gradients on unrelated mature meshes. Face value now expands intrinsic molecular optical value only. Saturation expands intrinsic molecular saturation/specificity plus a bounded tanh response to exposed free molecular sites; the site term cannot exceed +/-0.25 or erase vivid/muted endpoints. Fixed-genotype context palettes now include visibly rich magenta/violet and muted ochre/orange outcomes. Core invariants require >0.50 intrinsic optical saturation/value reach and prove that changing energy/mobile/saturation pools cannot change face RGB. No topology evolution was run.
     Status: WAITING
+    [2026-07-12] Simplified Garden lot controls and anchored labels
+    Files changed: src/components/GardenTab.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced the wordy Garden buy/place overlays with the shared four-dot coin mark plus price and an icon-only plus. Flower badges now show only generation, age, and cell count, and projected overlays are hidden when their 3D anchor is outside the frustum or occluded by scene geometry.
+    Status: WAITING
