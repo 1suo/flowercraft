@@ -1434,7 +1434,7 @@ function runXPBDLoop(loopGeneration = null) {
 
 function updateGraphFromWorker(newGraphData) {
   const restored = props.flower?.previewSpecimenSnapshot?.relaxation;
-  if (!restoredRelaxationApplied && restored?.topology === (newGraphData.indices || []).join(',')) {
+  if (!restoredRelaxationApplied && restored?.topology === buildGraphTopologySignature(newGraphData)) {
     const positions = new Map((restored.nodes || []).map((node) => [node.id, node]));
     for (const node of newGraphData.nodes || []) {
       const saved = positions.get(node.id);
@@ -2116,7 +2116,7 @@ function initBioWorker(skipInitialGrowth = false) {
     } else if (type === 'snapshot') {
       const resolve = pendingSnapshotRequests.get(data.requestId);
       pendingSnapshotRequests.delete(data.requestId);
-      resolve?.(data.snapshot);
+      resolve?.({ biology: data.snapshot, graphData: data.graphData });
     } else if (type === "cellData") {
       emit('cell-data', data);
     }
@@ -2171,19 +2171,33 @@ function requestBiologySnapshot() {
   if (!bioWorker.value) return Promise.resolve(null);
   const requestId = ++snapshotRequestId;
   return new Promise((resolve) => {
-    pendingSnapshotRequests.set(requestId, resolve);
+    const timeout = window.setTimeout(() => {
+      pendingSnapshotRequests.delete(requestId);
+      resolve(null);
+    }, 5000);
+    pendingSnapshotRequests.set(requestId, (value) => {
+      window.clearTimeout(timeout);
+      resolve(value);
+    });
     bioWorker.value.postMessage({ type: 'getSnapshot', data: { requestId } });
   });
 }
 
 async function getSpecimenSnapshot() {
-  const biology = await requestBiologySnapshot();
-  if (!biology || !graphData.value?.nodes?.length) return null;
+  const captured = await requestBiologySnapshot();
+  if (!captured?.biology || !captured.graphData) return null;
+  const targetTopology = buildGraphTopologySignature(captured.graphData);
+  for (let frame = 0; frame < 120 && buildGraphTopologySignature(graphData.value) !== targetTopology; frame++) {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+  if (!graphData.value?.nodes?.length || buildGraphTopologySignature(graphData.value) !== targetTopology) {
+    throw new Error('Relaxed mesh has not reached the current biological topology.');
+  }
   return {
     version: 1,
-    biology,
+    biology: captured.biology,
     relaxation: {
-      topology: (graphData.value.indices || []).join(','),
+      topology: targetTopology,
       nodes: graphData.value.nodes.map((node) => ({
         id: node.id,
         x: finiteOr(node.x), y: finiteOr(node.y), z: finiteOr(node.z),

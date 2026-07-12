@@ -1431,6 +1431,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.match(specimenRepositorySource, /indexedDB\.open[\s\S]*?objectStore[\s\S]*?put/, 'complete local specimens should use IndexedDB');
   assert.doesNotMatch(specimenRepositorySource, /localStorage/, 'complete specimen payloads must not be written to localStorage');
   assert.match(bioWorkerSource, /case "initSnapshot":[\s\S]*?hydrateFlowerSnapshot\(data\.snapshot\)[\s\S]*?sendUpdate\(\)/, 'worker snapshot restoration should hydrate directly');
+  assert.match(bioWorkerSource, /type: 'snapshot'[\s\S]*?graphData: flower\.getGraphData\(\)/, 'worker specimen capture should identify its exact biological topology revision');
+  assert.match(rendererSource, /targetTopology = buildGraphTopologySignature\(captured\.graphData\)[\s\S]*?buildGraphTopologySignature\(graphData\.value\) !== targetTopology[\s\S]*?throw new Error/, 'renderer specimen capture must reject mismatched biological and relaxed topology revisions');
   assert.match(phytoLabSource, /if \(hasDraft\.value\)[\s\S]*?replayRemaining[\s\S]*?paidSteps/, 'mutation and owned-lineage replay should bypass paid growth before new growth');
   assert.doesNotMatch(phytoLabSource, /paidSteps\s*\*\s*3/, 'Lab growth reservations must not cap legal multi-cell rewrites to three cells per step');
   assert.match(phytoLabSource, /:draft-auto-grow-to-age="draftFlower\?\.mutationParams\?\.previewAge/, 'mutation drafts must use their own preview age instead of a restored parent age');

@@ -2,7 +2,7 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { useStore } from './index.js';
 import { useFlowerStore } from './flowerStore.js';
-import { deleteSpecimen, loadSpecimen, saveSpecimen } from './specimenRepository.js';
+import { deleteSpecimen, listSpecimens, loadSpecimen, saveSpecimen } from './specimenRepository.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -73,8 +73,26 @@ export const useLineageStore = defineStore('lineage', () => {
 
   const persistSpecimen = async (nodeId, specimen) => {
     if (!nodeId || !specimen) return false;
-    await saveSpecimen(userId(), nodeId, specimen);
     const node = nodes.value[nodeId];
+    const lineage = node ? {
+      id: node.id,
+      genotypeHex: node.genotypeHex || node.flower?.genotype?.toHexString?.(),
+      parentNodeIds: node.parentNodeIds || [],
+      primaryParentNodeId: node.primaryParentNodeId || null,
+      rootNodeId: node.rootNodeId || node.id,
+      generation: Number(node.generation) || 0,
+      contextOverrideId: node.contextOverrideId || null,
+      effectiveContextId: node.effectiveContextId || null,
+      creatorId: node.creatorId,
+      ownerUserId: node.ownerUserId,
+      canManage: node.canManage,
+      source: node.source,
+      tonDnaId: node.tonDnaId ?? null,
+      createdAt: node.createdAt,
+      updatedAt: Date.now(),
+      contextSource: clone(node.contextSource || []),
+    } : null;
+    await saveSpecimen(userId(), nodeId, specimen, lineage);
     if (node) {
       node.specimen = specimen;
       node.flower.previewSpecimenSnapshot = specimen;
@@ -104,12 +122,25 @@ export const useLineageStore = defineStore('lineage', () => {
   };
 
   const bootstrap = async () => {
-    const result = await mainStore.lineageAction('listUserLineages');
-    for (const serverNode of result.nodes || []) {
-      const contextSource = result.contexts?.[serverNode.effectiveContextId]?.source || [];
-      const genotype = flowerStore.genotypeFromHexString(serverNode.genotypeHex);
-      const flower = flowerStore.createFlower(genotype);
-      const node = { ...serverNode, flower, contextSource: clone(contextSource), syncState: 'synced' };
+    const localRecords = await listSpecimens(userId()).catch(() => []);
+    for (const record of localRecords) {
+      const lineage = record.lineage;
+      if (!lineage?.id || !lineage.genotypeHex) continue;
+      const flower = flowerStore.createFlower(flowerStore.genotypeFromHexString(lineage.genotypeHex));
+      nodes.value[lineage.id] = { ...lineage, flower, specimen: record.specimen, contextSource: clone(lineage.contextSource || []), syncState: 'local' };
+      await attachStoredSpecimen(nodes.value[lineage.id]);
+    }
+    let result = null;
+    try {
+      result = await mainStore.lineageAction('listUserLineages');
+    } catch (error) {
+      if (!Object.keys(nodes.value).length) throw error;
+    }
+    for (const serverNode of result?.nodes || []) {
+      const existing = nodes.value[serverNode.id];
+      const contextSource = result.contexts?.[serverNode.effectiveContextId]?.source || existing?.contextSource || [];
+      const flower = existing?.flower || flowerStore.createFlower(flowerStore.genotypeFromHexString(serverNode.genotypeHex));
+      const node = { ...existing, ...serverNode, flower, contextSource: clone(contextSource), syncState: 'synced' };
       nodes.value[node.id] = node;
       await attachStoredSpecimen(node);
     }

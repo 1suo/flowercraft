@@ -74,7 +74,7 @@ export function validateSpecimenRecord(value) {
   if (!value || value.version !== SPECIMEN_SNAPSHOT_VERSION) throw new Error('Unsupported specimen record version.');
   const biology = validateSpecimenSnapshot(value.biology);
   const cellIds = new Set(biology.cells.map((cell) => cell.id));
-  if (!Array.isArray(value.relaxation?.nodes) || value.relaxation.nodes.length !== biology.cells.length) throw new Error('Specimen relaxation is incomplete.');
+  if (typeof value.relaxation?.topology !== 'string' || !Array.isArray(value.relaxation?.nodes) || !value.relaxation.nodes.length) throw new Error('Specimen relaxation is incomplete.');
   for (const node of value.relaxation.nodes) {
     if (!cellIds.has(node.id) || ![node.x, node.y, node.z, node.vx, node.vy, node.vz].every((item) => Number.isFinite(Number(item)))) {
       throw new Error('Specimen relaxation is invalid.');

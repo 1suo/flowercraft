@@ -332,7 +332,6 @@ const handleRandomConfirmed = async () => {
   actionBusy.value = true;
   try {
     await persistActiveSpecimenNow();
-    lineageStore.reset();
     const flower = createNewFlower();
     startupFlower.value = flower;
     await lineageStore.createRoot(flower, contextSource(), 'generated');

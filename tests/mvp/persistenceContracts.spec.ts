@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import rendererSource from '../../src/components/FlowerRenderer.vue?raw';
+import phytoLabSource from '../../src/components/lab/PhytoLab.vue?raw';
+import bioWorkerSource from '../../src/flower/bioWorker.js?raw';
+import gardenStoreSource from '../../src/store/gardenStore.js?raw';
+import lineageStoreSource from '../../src/store/lineageStore.js?raw';
+import specimenRepositorySource from '../../src/store/specimenRepository.js?raw';
+
+describe('non-destructive lineage and Garden persistence', () => {
+  it('captures biology and relaxation only at the same topology revision', () => {
+    expect(bioWorkerSource).toMatch(/type: 'snapshot'[\s\S]*graphData: flower\.getGraphData\(\)/);
+    expect(rendererSource).toMatch(/targetTopology = buildGraphTopologySignature\(captured\.graphData\)[\s\S]*buildGraphTopologySignature\(graphData\.value\) !== targetTopology[\s\S]*throw new Error/);
+  });
+
+  it('enumerates local lineage records before merging the server catalog', () => {
+    expect(specimenRepositorySource).toMatch(/objectStore\(STORE_NAME\)\.getAll\(\)/);
+    expect(lineageStoreSource).toMatch(/localRecords = await listSpecimens[\s\S]*lineageAction\('listUserLineages'\)/);
+  });
+
+  it('never clears retained lineages or replaces the Garden inventory wholesale', () => {
+    expect(phytoLabSource).not.toMatch(/lineageStore\.reset\(\)/);
+    expect(gardenStoreSource).toMatch(/new Map\(locallyStored[\s\S]*merged\.set\(item\.nodeId/);
+    expect(gardenStoreSource).toMatch(/syncState: 'pending'[\s\S]*lineageAction\('saveGarden'/);
+  });
+});

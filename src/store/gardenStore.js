@@ -69,7 +69,9 @@ export const useGardenStore = defineStore('garden', () => {
     try {
       const result = await mainStore.lineageAction('listGarden');
       const serverItems = Array.isArray(result?.items) ? result.items : [];
-      items.value = serverItems.length ? serverItems : locallyStored;
+      const merged = new Map(locallyStored.map((item) => [item.nodeId, item]));
+      for (const item of serverItems) merged.set(item.nodeId, { ...merged.get(item.nodeId), ...item });
+      items.value = [...merged.values()].sort((a, b) => Number(b.updatedAt) - Number(a.updatedAt));
       for (const item of serverItems) cacheMesh(item);
       spotCount.value = Math.max(spotCount.value, Number(result?.spotCount) || 1);
       spotPrice.value = Math.max(1, Number(result?.spotPrice) || 100);
@@ -107,18 +109,44 @@ export const useGardenStore = defineStore('garden', () => {
     if (!node || !specimen?.bakedMesh) return null;
     await lineageStore.flushPersistence();
     const { bakedMesh, ...durableSpecimen } = specimen;
-    const result = await mainStore.lineageAction('saveGarden', {
+    const existing = items.value.find((candidate) => candidate.nodeId === node.id);
+    const userId = String(mainStore.profile?.id || '');
+    const optimistic = {
       nodeId: node.id,
+      rootNodeId: node.rootNodeId || node.id,
+      primaryParentNodeId: node.primaryParentNodeId || null,
+      generation: Number(node.generation) || 0,
+      tonDnaId: node.tonDnaId ?? null,
+      protection: String(node.creatorId) !== userId ? 'acquired' : (node.tonDnaId == null ? 'local' : 'minted'),
+      status: 'active',
+      age: Number(stats.age) || durableSpecimen.biology?.age || 0,
+      cellCount: stats.rootCellCount || stats.cellCount || bakedMesh.vertexCount,
       bakedMesh,
       specimen: durableSpecimen,
-      age: stats.age,
-      cellCount: stats.rootCellCount || stats.cellCount || specimen.bakedMesh.vertexCount,
-    });
-    const item = result.item;
-    cacheMesh(item, { node, contextSource: node.contextSource || [] });
-    items.value = [item, ...items.value.filter((candidate) => candidate.nodeId !== item.nodeId && candidate.nodeId !== item.primaryParentNodeId)];
+      slotIndex: existing?.slotIndex ?? null,
+      createdAt: existing?.createdAt || Date.now(),
+      updatedAt: Date.now(),
+      syncState: 'pending',
+    };
+    cacheMesh(optimistic, { node, contextSource: node.contextSource || [] });
+    items.value = [optimistic, ...items.value.filter((candidate) => candidate.nodeId !== optimistic.nodeId && candidate.nodeId !== optimistic.primaryParentNodeId)];
     persistLocalState();
-    return item;
+    try {
+      const result = await mainStore.lineageAction('saveGarden', {
+        nodeId: node.id,
+        bakedMesh,
+        specimen: durableSpecimen,
+        age: optimistic.age,
+        cellCount: optimistic.cellCount,
+      });
+      items.value = [result.item, ...items.value.filter((candidate) => candidate.nodeId !== result.item.nodeId)];
+      persistLocalState();
+      return result.item;
+    } catch (error) {
+      items.value = items.value.map((candidate) => candidate.nodeId === optimistic.nodeId ? { ...candidate, syncState: 'error' } : candidate);
+      persistLocalState();
+      throw error;
+    }
   };
 
   const setStatus = async (item, status) => {

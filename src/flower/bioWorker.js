@@ -58,7 +58,7 @@ self.onmessage = async (event) => {
 
     case "getSnapshot":
       if (!flower) return;
-      self.postMessage({ type: 'snapshot', data: { requestId: data.requestId, snapshot: exportFlowerSnapshot(flower) } });
+      self.postMessage({ type: 'snapshot', data: { requestId: data.requestId, snapshot: exportFlowerSnapshot(flower), graphData: flower.getGraphData() } });
       break;
 
     case "init":

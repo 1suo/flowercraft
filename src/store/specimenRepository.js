@@ -16,14 +16,29 @@ function openDatabase() {
 
 const keyFor = (userId, nodeId) => `${userId || 'local'}:${nodeId}`;
 
-export async function saveSpecimen(userId, nodeId, specimen) {
+export async function saveSpecimen(userId, nodeId, specimen, lineage = null) {
   const db = await openDatabase();
   if (!db) return false;
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readwrite');
-    transaction.objectStore(STORE_NAME).put({ key: keyFor(userId, nodeId), specimen, updatedAt: Date.now() });
+    transaction.objectStore(STORE_NAME).put({ key: keyFor(userId, nodeId), userId: String(userId || 'local'), nodeId, specimen, lineage, updatedAt: Date.now() });
     transaction.oncomplete = () => { db.close(); resolve(true); };
     transaction.onerror = () => { db.close(); reject(transaction.error || new Error('Specimen could not be saved.')); };
+  });
+}
+
+export async function listSpecimens(userId) {
+  const db = await openDatabase();
+  if (!db) return [];
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, 'readonly');
+    const request = transaction.objectStore(STORE_NAME).getAll();
+    request.onsuccess = () => {
+      const prefix = `${String(userId || 'local')}:`;
+      resolve((request.result || []).filter((record) => record.userId === String(userId || 'local') || String(record.key).startsWith(prefix)));
+    };
+    request.onerror = () => reject(request.error || new Error('Specimen catalog could not be loaded.'));
+    transaction.oncomplete = () => db.close();
   });
 }
 
