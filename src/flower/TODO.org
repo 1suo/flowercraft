@@ -53,6 +53,18 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-12] Restored mutation growth and reduced Garden display scale
+    Files changed: scripts/core-invariants.mjs, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue
+    Docs updated: src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: Mutation drafts now receive their own configured preview age instead of inheriting a restored parent's baked replay target, which had kept the draft renderer busy and made grow actions no-op. Garden face and edge objects use the same presentation-only 0.01 scale; baked storage and Lab restoration coordinates remain unchanged.
+    Status: WAITING
+
+    [2026-07-12] Removed the UI growth cap that stalled legal ontogenesis
+    Files changed: scripts/core-invariants.mjs, src/components/lab/PhytoLab.vue
+    Docs updated: src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: Direct current-champion smoke growth reached 23 cells/42 faces by age 12, proving Flower.grow remained active. The Lab accounting path instead passed paidSteps*3 as graph MAX_VERTICES headroom; repeated one-step actions stalled at 11 cells/18 faces when the next synchronous multi-cell rewrites needed more capacity. Paid actions now reserve all remaining capacity temporarily and commit only actual new cells. A core guard rejects restoration of the three-cells-per-step cap. GPU XPBD browser smoke also passed.
+    Status: WAITING
+
     [2026-07-12] Preserved Garden mesh scale and made Lab restoration navigation unconditional
     Files changed: scripts/core-invariants.mjs, src/components/GardenTab.vue, src/store/gardenStore.js
     Docs updated: src/components/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org

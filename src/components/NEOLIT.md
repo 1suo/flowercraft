@@ -13,7 +13,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 - **Guide (`../guide/`):** Mobile-first user-facing Field Guide for chemistry, ontogenesis, evolution, and application mechanics, rendered inside the app as the `GUIDE` bottom-navigation tab and separately through `guide.html`. (See `../guide/NEOLIT.md`)
 - **Market (`market/`):** Fixed-price TON DNA ownership plus app-coin lineage-access auctions in graph/grid views. See `market/NEOLIT.md`.
 - **Garden (`GardenTab.vue`):** Lab-opened hanging garden with a permanent Lab return. Outlined staggered cubes replace rings/plinths; occupied cells carry small canvas badges with lineage data against a fogged gradient sky. Storage uses an in-app card drawer. Quarter-turn/pan/zoom remain, while face/edge wind runs in GPU vertex shaders without per-frame buffer uploads.
-  - Baked vertex coordinates retain their original scale; placement only subtracts horizontal center and minimum height. Selecting Lab switches views immediately before asynchronous canonical restoration, so an API error cannot trap navigation in Garden.
+  - Baked vertex coordinates retain their original stored scale; Garden applies a presentation-only `0.01` group scale to face and edge renderables after subtracting horizontal center and minimum height. Lab restoration therefore receives the unscaled mesh. Selecting Lab switches views immediately before asynchronous canonical restoration, so an API error cannot trap navigation in Garden.
 - **Social (`social/`):** League leaderboard, sequential tasks, notifications, referrals, and premium progress. See `social/NEOLIT.md`.
 
 ### 2. Layout (`layout/`)

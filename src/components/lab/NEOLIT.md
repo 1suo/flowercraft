@@ -22,6 +22,8 @@ The background evaluator is monitored in the staging-only `evolution/` tab. The 
   - The cell stat reads the root-connected renderer component when detached topology debris exists and shows the loose-cell count inline as debris.
   - One-step grow is triggered only by a short tap on the active flower renderer canvas; `PlantEvolution.vue` filters pointer gestures by target, movement, and release time before forwarding to `PhytoLab.vue`, which grows the visible renderer through the existing `growActive(1)` path.
   - Draft/mutation growth is local and free. Owned lineage flowers also replay freely through their last baked age; only steps beyond that previously grown state reserve account capacity.
+  - Parent and draft renderers receive separate replay targets. A restored parent's baked age never replaces the mutation draft's configured preview age, so draft controls are not blocked by a long parent replay.
+  - Paid growth temporarily reserves all currently remaining cell capacity as rewrite headroom, then commits only cells actually created. Reservation size must not impose a small per-step vertex cap: multiple cells can legally rewrite in one ontogenesis step and a three-cell cap stalls otherwise viable flowers.
   - Renderer layers disable browser touch actions and overscroll. Telegram vertical swipes are disabled without mounting the SDK gesture dispatcher, preventing host gesture handling from competing with Three.js drag/tap controls.
   - Physics readouts and re-relax controls live in the global top status line, not in the lab stats panel.
   - Chemical popup injection is environment-only; the root consumes from the environment through simulation absorption instead of a UI target switch.
