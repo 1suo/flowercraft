@@ -204,7 +204,9 @@ export function createDevelopmentSession(now = Date.now()) {
       };
       garden.set(node.id, item);
       if (node.primaryParentNodeId && garden.has(node.primaryParentNodeId)) {
-        garden.set(node.primaryParentNodeId, { ...garden.get(node.primaryParentNodeId), status: 'superseded', updatedAt: now });
+        const parentGarden = garden.get(node.primaryParentNodeId);
+        if (item.slotIndex === null) item.slotIndex = parentGarden.slotIndex ?? null;
+        garden.set(node.primaryParentNodeId, { ...parentGarden, status: 'superseded', slotIndex: null, updatedAt: now });
       }
       return { item: clone(item) };
     }
@@ -227,7 +229,7 @@ export function createDevelopmentSession(now = Date.now()) {
         const parent = nodes.get(node.primaryParentNodeId);
         if (parent) parent.childCount = Math.max(0, parent.childCount - 1);
         const parentGarden = garden.get(node.primaryParentNodeId);
-        if (parentGarden) Object.assign(parentGarden, { status: 'active', updatedAt: Date.now() });
+        if (parentGarden) Object.assign(parentGarden, { status: 'active', slotIndex: item.slotIndex ?? null, updatedAt: Date.now() });
       }
       return { nodeId: node.id, deleted: true };
     }

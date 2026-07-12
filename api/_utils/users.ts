@@ -72,6 +72,7 @@ export function createUserRecord(user: TelegramUser, now = Date.now()): UserReco
     taskProgress: { maxAge: 0, maxCells: 0, mintedLineages: 0, acceptedGenerations: 0 },
     unreadNotifications: 0,
     walletAddress: null,
+    gardenSpotCount: 1,
     createdAt: now,
     lastSync: now,
   };
@@ -127,6 +128,8 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
     },
     unreadNotifications: nonNegativeInteger(source.unreadNotifications),
     walletAddress: nullableString(source.walletAddress, 128),
+    // Accounts created before Garden spots were normalized receive one recovery spot.
+    gardenSpotCount: source.gardenSpotCount === undefined ? 2 : Math.max(1, nonNegativeInteger(source.gardenSpotCount, 1_000)),
     createdAt: timestamp(source.createdAt, now),
     lastSync: now,
   };

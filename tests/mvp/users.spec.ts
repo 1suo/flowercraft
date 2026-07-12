@@ -29,6 +29,14 @@ describe('MVP user state', () => {
     expect(rolled.seeds.used).toBe(0);
   });
 
+  it('preserves purchased Garden spots and compensates legacy accounts once', () => {
+    const user = createUserRecord(telegram, 1);
+    user.gardenSpotCount = 4;
+    expect(rollUserRecord(user, 2).gardenSpotCount).toBe(4);
+    delete user.gardenSpotCount;
+    expect(rollUserRecord(user, 2).gardenSpotCount).toBe(2);
+  });
+
   it('awards one point per ten spent coins while retaining remainder', () => {
     const user = createUserRecord(telegram, 1);
     user.coins = 100;

@@ -114,9 +114,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .orderBy('updatedAt', 'desc')
         .limit(120)
         .get(), userRef.get()]);
+      const items = garden.docs.map(serializeGarden).filter((item) => item.status !== 'superseded');
+      const assignedCount = items.reduce((count, item) => Math.max(count, Number(item.slotIndex) + 1 || 0), 0);
+      const storedCount = userDoc.data()?.gardenSpotCount === undefined ? 2 : Number(userDoc.data()?.gardenSpotCount);
       return res.status(200).json({
-        items: garden.docs.map(serializeGarden).filter((item) => item.status !== 'superseded'),
-        spotCount: Math.max(1, Math.floor(Number(userDoc.data()?.gardenSpotCount) || 1)),
+        items,
+        spotCount: Math.max(1, assignedCount, Math.floor(storedCount || 1)),
         spotPrice: ECONOMY.gardenSpotCoins,
       });
     }
@@ -177,7 +180,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const protection = node.creatorId !== userId
         ? 'acquired'
         : (node.tonDnaId !== null && node.tonDnaId !== undefined ? 'minted' : 'local');
-      const record = {
+      let record: any = {
         nodeId,
         rootNodeId: String(node.rootNodeId || node.id || nodeId),
         primaryParentNodeId: node.primaryParentNodeId || null,
@@ -195,12 +198,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       };
       await db.runTransaction(async (tx) => {
         const existing = await tx.get(gardenRef);
-        tx.set(gardenRef, { ...record, createdAt: existing.data()?.createdAt || now });
+        let inheritedSlot = existing.data()?.slotIndex ?? null;
         if (node.primaryParentNodeId) {
           const parentGardenRef = db.collection('users').doc(userId).collection('garden').doc(String(node.primaryParentNodeId));
           const parentGarden = await tx.get(parentGardenRef);
-          if (parentGarden.exists) tx.update(parentGardenRef, { status: 'superseded', updatedAt: now });
+          if (parentGarden.exists) {
+            inheritedSlot ??= parentGarden.data()?.slotIndex ?? null;
+            tx.update(parentGardenRef, { status: 'superseded', slotIndex: null, updatedAt: now });
+          }
         }
+        record = { ...record, slotIndex: inheritedSlot, createdAt: existing.data()?.createdAt || now };
+        tx.set(gardenRef, record);
       });
       return res.status(200).json({ item: record });
     }
@@ -240,7 +248,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           const parentGardenRef = db.collection('users').doc(userId).collection('garden').doc(String(node.primaryParentNodeId));
           const [parentDoc, parentGarden] = await Promise.all([tx.get(parentRef), tx.get(parentGardenRef)]);
           if (parentDoc.exists) tx.update(parentRef, { childCount: Math.max(0, (Number(parentDoc.data()?.childCount) || 0) - 1), updatedAt: now });
-          if (parentGarden.exists) tx.update(parentGardenRef, { status: 'active', updatedAt: now });
+          if (parentGarden.exists) tx.update(parentGardenRef, { status: 'active', slotIndex: gardenDoc.data()?.slotIndex ?? null, updatedAt: now });
         }
       });
       return res.status(200).json({ nodeId, deleted: true });
@@ -480,18 +488,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'loadNode') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
-      const [nodeDoc, entitlementDoc] = await Promise.all([
+      const [nodeDoc, entitlementDoc, gardenDoc] = await Promise.all([
         db.collection('lineageNodes').doc(nodeId).get(),
         db.collection('users').doc(userId).collection('entitlements').doc(nodeId).get(),
+        db.collection('users').doc(userId).collection('garden').doc(nodeId).get(),
       ]);
       if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
       const node: any = nodeDoc.data() || {};
-      if (node.creatorId !== userId && node.ownerUserId !== userId && !entitlementDoc.exists) {
+      const locallyStored = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
+      if (node.creatorId !== userId && node.ownerUserId !== userId && !entitlementDoc.exists && !locallyStored) {
         throw new ApiError(403, 'lineage_access_required', 'Lineage access is required');
       }
       const contextDoc = await db.collection('chemicalContexts').doc(String(node.effectiveContextId)).get();
       if (!contextDoc.exists) throw new ApiError(409, 'context_not_found', 'Lineage chemical context is unavailable');
-      const gardenDoc = await db.collection('users').doc(userId).collection('garden').doc(nodeId).get();
       const canManage = node.creatorId === userId
         || node.ownerUserId === userId
         || (gardenDoc.exists && gardenDoc.data()?.protection === 'local');
