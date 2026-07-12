@@ -53,6 +53,12 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-12] Fixed Garden purchase/placement loss and local-flower Lab access
+    Files changed: api/_utils/users.ts, api/lineages.ts, src/store/devSession.js, tests/mvp/devSession.spec.ts, tests/mvp/users.spec.ts
+    Docs updated: api/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Added gardenSpotCount to user creation/normalization so Telegram sync cannot erase purchases. Legacy accounts missing the field receive one compensating second spot, and listGarden also infers capacity from assigned slots. New lineage tips atomically inherit the superseded parent's slot and deletion transfers it back. loadNode now recognizes a locally stored Garden record during access authorization rather than only afterward. Regression tests cover purchased-count rolling and bidirectional tip slot inheritance.
+    Status: WAITING
+
     [2026-07-12] Reworked Garden UI/performance and added cached Lab mesh replay
     Files changed: scripts/core-invariants.mjs, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/flower/flowerSurfaceMaterial.js, src/store/gardenStore.js
     Docs updated: scripts/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
