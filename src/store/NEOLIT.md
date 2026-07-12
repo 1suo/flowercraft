@@ -29,6 +29,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 - Persists contexts/nodes through `/api/lineages`, queries bounded graph scopes, and orchestrates resumable root-to-selected TON minting one generation at a time. Minting first calls `prepareMint`, hydrates missing Garden-reloaded ancestors and their contexts, and fails authorization before opening a wallet transaction.
 - Exposes persistence flushing for Garden baking and rejects context relinks locally for minted or non-owned nodes, preventing an invalid context write from surfacing later as a mint failure.
 - Bootstraps an enumerable user-scoped IndexedDB lineage/specimen catalog before the network request, then merges canonical server metadata into it. A listing failure cannot empty locally retained lineages. The active session keeps hydrated flowers hot by node id; compact selection metadata alone uses `localStorage`.
+- IndexedDB and worker boundaries receive JSON-plain specimen records. Snapshots attached to Pinia become Vue proxies and must be deproxied before `IDBObjectStore.put()` or `Worker.postMessage()`; proxy objects are never passed to the structured-clone algorithm.
 
 ### Garden Store (`gardenStore.js`)
 - Loads baked-flower storage plus server-owned spot count/price; purchasing and placement are separate, so unplaced flowers remain available.
