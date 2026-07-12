@@ -191,6 +191,9 @@ export function createDevelopmentSession(now = Date.now()) {
       const node = nodes.get(payload.nodeId);
       if (!node) throw new Error('Development lineage node was not found.');
       const now = Date.now();
+      const specimen = payload.specimen?.biology
+        ? { version: 1, biology: clone(payload.specimen.biology) }
+        : null;
       const item = {
         nodeId: node.id,
         rootNodeId: node.rootNodeId || node.id,
@@ -200,9 +203,8 @@ export function createDevelopmentSession(now = Date.now()) {
         protection: node.creatorId && node.creatorId !== snapshot.id ? 'acquired' : (node.tonDnaId === null ? 'local' : 'minted'),
         status: 'active',
         age: Math.max(0, Number(payload.age) || 0),
-        cellCount: Math.max(0, Number(payload.cellCount) || payload.bakedMesh?.vertexCount || 0),
-        bakedMesh: clone(payload.bakedMesh),
-        specimen: payload.specimen ? clone(payload.specimen) : null,
+        cellCount: Math.max(0, Number(payload.cellCount) || specimen?.biology?.cells?.length || 0),
+        specimen,
         slotIndex: garden.get(node.id)?.slotIndex ?? null,
         createdAt: garden.get(node.id)?.createdAt || now,
         updatedAt: now,

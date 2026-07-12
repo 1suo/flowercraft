@@ -3,6 +3,7 @@ import { defineStore } from 'pinia';
 import { useStore } from './index.js';
 import { useFlowerStore } from './flowerStore.js';
 import { useLineageStore } from './lineageStore.js';
+import { toServerSpecimenRecord } from '../flower/specimenSnapshot.js';
 
 export const useGardenStore = defineStore('garden', () => {
   const items = ref([]);
@@ -13,6 +14,9 @@ export const useGardenStore = defineStore('garden', () => {
   const mainStore = useStore();
   const flowerStore = useFlowerStore();
   const lineageStore = useLineageStore();
+  let relaxationWorker = null;
+  const pendingRelaxations = new Map();
+  let localStateHydrated = false;
   const inventory = computed(() => {
     const merged = new Map(items.value.map((item) => [item.nodeId, item]));
     for (const node of Object.values(lineageStore.nodes)) {
@@ -75,15 +79,60 @@ export const useGardenStore = defineStore('garden', () => {
     }
   };
   const hydrateLocalState = () => {
+    localStateHydrated = false;
     try {
       const cached = JSON.parse(localStorage.getItem(stateCacheKey()) || 'null');
       if (!cached || !Array.isArray(cached.items)) return [];
+      localStateHydrated = true;
       spotCount.value = Math.max(spotCount.value, Number(cached.spotCount) || 1);
       spotPrice.value = Math.max(1, Number(cached.spotPrice) || 100);
-      return cached.items.map((item) => ({ ...item, bakedMesh: cachedMesh(item) })).filter((item) => item.bakedMesh);
+      return cached.items.map((item) => ({ ...item, bakedMesh: cachedMesh(item) }));
     } catch {
       return [];
     }
+  };
+
+  const ensureRelaxationWorker = () => {
+    if (relaxationWorker) return relaxationWorker;
+    relaxationWorker = new Worker(new URL('../flower/specimenRelaxationWorker.js', import.meta.url), { type: 'module' });
+    relaxationWorker.onmessage = async (event) => {
+      const { nodeId, specimen, error: workerError } = event.data || {};
+      const pending = pendingRelaxations.get(nodeId);
+      pendingRelaxations.delete(nodeId);
+      if (!pending) return;
+      if (workerError || !specimen?.bakedMesh) {
+        pending.reject(new Error(workerError || 'Specimen relaxation failed.'));
+        return;
+      }
+      const current = items.value.find((item) => item.nodeId === nodeId);
+      if (current) {
+        const localItem = { ...current, bakedMesh: specimen.bakedMesh, specimen };
+        cacheMesh(localItem);
+        items.value = items.value.map((item) => item.nodeId === nodeId ? localItem : item);
+        persistLocalState();
+        if (lineageStore.nodes[nodeId]) await lineageStore.persistSpecimen(nodeId, specimen).catch(() => {});
+      }
+      pending.resolve(specimen);
+    };
+    relaxationWorker.onerror = (event) => {
+      const failure = new Error(event.message || 'Specimen relaxation worker failed.');
+      for (const pending of pendingRelaxations.values()) pending.reject(failure);
+      pendingRelaxations.clear();
+      relaxationWorker?.terminate();
+      relaxationWorker = null;
+    };
+    return relaxationWorker;
+  };
+
+  const relaxServerItem = (item) => {
+    if (item?.bakedMesh || !item?.specimen?.biology) return Promise.resolve(item?.specimen || null);
+    if (pendingRelaxations.has(item.nodeId)) return pendingRelaxations.get(item.nodeId).promise;
+    let resolve;
+    let reject;
+    const promise = new Promise((onResolve, onReject) => { resolve = onResolve; reject = onReject; });
+    pendingRelaxations.set(item.nodeId, { promise, resolve, reject });
+    ensureRelaxationWorker().postMessage({ nodeId: item.nodeId, biology: item.specimen.biology });
+    return promise;
   };
 
   const load = async () => {
@@ -95,15 +144,25 @@ export const useGardenStore = defineStore('garden', () => {
       const result = await mainStore.lineageAction('listGarden');
       const serverItems = Array.isArray(result?.items) ? result.items : [];
       const merged = new Map(locallyStored.map((item) => [item.nodeId, item]));
-      for (const item of serverItems) merged.set(item.nodeId, { ...merged.get(item.nodeId), ...item, serverSynced: true });
+      for (const item of serverItems) {
+        const cached = merged.get(item.nodeId) || items.value.find((candidate) => candidate.nodeId === item.nodeId);
+        const localSpecimen = lineageStore.nodes[item.nodeId]?.specimen;
+        merged.set(item.nodeId, {
+          ...cached,
+          ...item,
+          bakedMesh: localSpecimen?.bakedMesh || cached?.bakedMesh,
+          specimen: localSpecimen?.relaxation ? localSpecimen : item.specimen,
+          serverSynced: true,
+        });
+      }
       items.value = [...merged.values()].sort((a, b) => Number(b.updatedAt) - Number(a.updatedAt));
-      for (const item of serverItems) cacheMesh(item);
       spotCount.value = Math.max(spotCount.value, Number(result?.spotCount) || 1);
       spotPrice.value = Math.max(1, Number(result?.spotPrice) || 100);
       persistLocalState();
+      for (const item of items.value) if (!item.bakedMesh && item.specimen?.biology) void relaxServerItem(item).catch(() => {});
       return items.value;
     } catch (cause) {
-      if (locallyStored.length) {
+      if (localStateHydrated) {
         error.value = '';
         return items.value;
       }
@@ -135,12 +194,11 @@ export const useGardenStore = defineStore('garden', () => {
       const { bakedMesh, ...durableSpecimen } = specimen;
       const saved = await mainStore.lineageAction('saveGarden', {
         nodeId: node.id,
-        bakedMesh,
-        specimen: durableSpecimen,
+        specimen: toServerSpecimenRecord(durableSpecimen),
         age: specimen.biology?.age || 0,
         cellCount: specimen.biology?.cells?.length || bakedMesh.vertexCount,
       });
-      serverItem = { ...saved.item, serverSynced: true };
+      serverItem = { ...saved.item, bakedMesh, specimen, serverSynced: true };
       cacheMesh(serverItem, { node, contextSource: node.contextSource || [] });
       items.value = [serverItem, ...items.value.filter((candidate) => candidate.nodeId !== serverItem.nodeId && candidate.nodeId !== serverItem.primaryParentNodeId)];
     }
@@ -184,12 +242,11 @@ export const useGardenStore = defineStore('garden', () => {
     try {
       const result = await mainStore.lineageAction('saveGarden', {
         nodeId: node.id,
-        bakedMesh,
-        specimen: durableSpecimen,
+        specimen: toServerSpecimenRecord(durableSpecimen),
         age: optimistic.age,
         cellCount: optimistic.cellCount,
       });
-      const syncedItem = { ...result.item, serverSynced: true };
+      const syncedItem = { ...result.item, bakedMesh, specimen, serverSynced: true };
       items.value = [syncedItem, ...items.value.filter((candidate) => candidate.nodeId !== syncedItem.nodeId)];
       persistLocalState();
       return syncedItem;
@@ -202,9 +259,14 @@ export const useGardenStore = defineStore('garden', () => {
 
   const setStatus = async (item, status) => {
     const result = await mainStore.lineageAction('setGardenStatus', { nodeId: item.nodeId, status });
-    items.value = items.value.map((candidate) => candidate.nodeId === item.nodeId ? { ...result.item, serverSynced: true } : candidate);
+    let updated = result.item;
+    items.value = items.value.map((candidate) => {
+      if (candidate.nodeId !== item.nodeId) return candidate;
+      updated = { ...candidate, ...result.item, bakedMesh: candidate.bakedMesh, specimen: candidate.specimen, serverSynced: true };
+      return updated;
+    });
     persistLocalState();
-    return result.item;
+    return updated;
   };
 
   const remove = async (item) => {
@@ -224,7 +286,7 @@ export const useGardenStore = defineStore('garden', () => {
         existing.specimen = { ...item.specimen, bakedMesh: existing.flower.previewBakedMesh };
         existing.flower.previewSpecimenSnapshot = existing.specimen;
         existing.flower.previewAutoGrowAge = item.specimen.biology.age;
-        void lineageStore.persistSpecimen(existing.id, existing.specimen).catch(() => {});
+        if (existing.specimen.relaxation && existing.specimen.bakedMesh) void lineageStore.persistSpecimen(existing.id, existing.specimen).catch(() => {});
       }
       lineageStore.select(existing.id);
       return existing;
@@ -248,7 +310,7 @@ export const useGardenStore = defineStore('garden', () => {
     }
     cacheMesh(item, { node: loaded.node, contextSource: loaded.context.source });
     const node = lineageStore.addAcquiredNode(loaded.node, flower, loaded.context.source);
-    if (item.specimen?.biology) await lineageStore.persistSpecimen(node.id, flower.previewSpecimenSnapshot);
+    if (item.specimen?.relaxation && item.bakedMesh) await lineageStore.persistSpecimen(node.id, flower.previewSpecimenSnapshot);
     else await lineageStore.attachStoredSpecimen(node);
     return node;
   };

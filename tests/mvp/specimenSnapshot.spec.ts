@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { Flower } from '../../src/flower/flower';
+import { Cell } from '../../src/flower/cell';
 import { Gene, Genotype } from '../../src/flower/genotype';
-import { exportFlowerSnapshot, hydrateFlowerSnapshot, validateSpecimenRecord } from '../../src/flower/specimenSnapshot';
+import { relaxSpecimenRecord } from '../../src/flower/specimenRelaxationWorker';
+import {
+  exportFlowerSnapshot,
+  hydrateFlowerSnapshot,
+  toServerSpecimenRecord,
+  validateServerSpecimenRecord,
+  validateSpecimenRecord,
+} from '../../src/flower/specimenSnapshot';
 
 describe('complete specimen snapshot contract', () => {
   it('hydrates biology without replay and preserves the next transition', async () => {
@@ -22,5 +30,48 @@ describe('complete specimen snapshot contract', () => {
   it('rejects relaxation that is not keyed to every biological cell', () => {
     const biology = exportFlowerSnapshot(new Flower(new Genotype([])));
     expect(() => validateSpecimenRecord({ version: 1, biology, relaxation: { topology: '', nodes: [] } })).toThrow(/relaxation/);
+  });
+
+  it('separates server biological topology from local relaxed coordinates', () => {
+    const biology = exportFlowerSnapshot(new Flower(new Genotype([])));
+    const local = {
+      version: 1,
+      biology,
+      relaxation: {
+        topology: 'local-topology',
+        nodes: biology.cells.map((cell) => ({ id: cell.id, x: 1, y: 2, z: 3, vx: 0, vy: 0, vz: 0 })),
+      },
+      bakedMesh: { positions: 'local-only' },
+    };
+    const server = toServerSpecimenRecord(local);
+
+    expect(server).toEqual({ version: 1, biology });
+    expect(() => validateServerSpecimenRecord(server)).not.toThrow();
+    expect(() => validateServerSpecimenRecord(local)).toThrow(/cannot contain relaxed coordinates/);
+  });
+
+  it('reconstructs a local relaxed mesh from server topology', () => {
+    const flower = new Flower(new Genotype([]));
+    flower.graph.restore([[0, 1, 2], [0, 3, 1], [1, 3, 2], [0, 2, 3]]);
+    for (let id = 1; id < 4; id++) {
+      const cell = new Cell(
+        id,
+        flower.genotype,
+        { x: 0, y: 0 },
+        { light: 1, temperature: 25 },
+        flower.modifyGraph.bind(flower),
+        0,
+        0,
+        flower.getTopologyContextBytes.bind(flower),
+      );
+      flower.cells.push(cell);
+      flower.cellsById.set(id, cell);
+    }
+    const biology = exportFlowerSnapshot(flower);
+    const local = relaxSpecimenRecord(biology, 1);
+
+    expect(() => validateSpecimenRecord(local)).not.toThrow();
+    expect(local.bakedMesh.vertexCount).toBe(4);
+    expect(local.bakedMesh.triangleCount).toBe(4);
   });
 });

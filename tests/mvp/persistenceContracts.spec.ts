@@ -7,6 +7,7 @@ import gardenTabSource from '../../src/components/GardenTab.vue?raw';
 import lineageStoreSource from '../../src/store/lineageStore.js?raw';
 import specimenRepositorySource from '../../src/store/specimenRepository.js?raw';
 import lineageApiSource from '../../api/lineages.ts?raw';
+import relaxationWorkerSource from '../../src/flower/specimenRelaxationWorker.js?raw';
 
 describe('non-destructive lineage and Garden persistence', () => {
   it('captures biology and relaxation only at the same topology revision', () => {
@@ -43,13 +44,26 @@ describe('non-destructive lineage and Garden persistence', () => {
   });
 
   it('keeps the locally hydrated Garden usable when server reconciliation fails', () => {
-    expect(gardenStoreSource).toMatch(/catch \(cause\) \{[\s\S]*if \(locallyStored\.length\)[\s\S]*error\.value = ''[\s\S]*return items\.value/);
+    expect(gardenStoreSource).toMatch(/localStateHydrated = true[\s\S]*catch \(cause\) \{[\s\S]*if \(localStateHydrated\)[\s\S]*error\.value = ''[\s\S]*return items\.value/);
+    expect(gardenStoreSource).not.toMatch(/cached\.items\.map[\s\S]*\.filter\(\(item\) => item\.bakedMesh\)/);
+  });
+
+  it('keeps relaxed coordinates client-only and reconstructs missing Garden meshes', () => {
+    expect(lineageApiSource).toMatch(/function serverGardenRecord[\s\S]*bakedMesh: _bakedMesh[\s\S]*version: 1, biology: rawSpecimen\.biology/);
+    expect(lineageApiSource).not.toMatch(/record = \{[\s\S]{0,900}\bbakedMesh,/);
+    expect(gardenStoreSource).toMatch(/specimen: toServerSpecimenRecord\(durableSpecimen\)/);
+    expect(gardenStoreSource.match(/specimen: toServerSpecimenRecord\(durableSpecimen\)/g)).toHaveLength(2);
+    expect(relaxationWorkerSource).toMatch(/hydrateFlowerSnapshot\(biology\)[\s\S]*prepareTopologyHandoff[\s\S]*new PhysicsXPBD[\s\S]*physics\.tick\(1\)[\s\S]*encodeBakedMesh/);
+    expect(gardenStoreSource).toMatch(/new Worker\(new URL\('\.\.\/flower\/specimenRelaxationWorker\.js'/);
   });
 
   it('exposes projected placement and purchase controls on empty Garden lots', () => {
     expect(gardenTabSource).toMatch(/class="lot-controls"[\s\S]*lot\.kind === 'buy' \? buyLot\(lot\) : openFreeLot\(lot\)/);
-    expect(gardenTabSource).toMatch(/ShoppingCart[\s\S]*Plus/);
+    expect(gardenTabSource).toMatch(/class="coin-icon"[\s\S]*garden\.spotPrice[\s\S]*Plus v-else/);
+    expect(gardenTabSource).not.toMatch(/lot\.kind === 'buy' \? 'Buy' : 'Place'/);
     expect(gardenTabSource).toMatch(/if \(!item\) \{[\s\S]*kind: isBuyCell \? 'buy' : 'free'/);
     expect(gardenTabSource).toMatch(/for \(const lot of lotControls\.value\)[\s\S]*lot\.anchor\.clone\(\)\.project\(camera!\)/);
+    expect(gardenTabSource).toMatch(/visibility: badge\.visible/);
+    expect(gardenTabSource).toMatch(/anchorIsVisible[\s\S]*intersectObjects/);
   });
 });

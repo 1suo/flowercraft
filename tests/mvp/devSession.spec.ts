@@ -64,14 +64,14 @@ describe('development Telegram session fallback', () => {
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
     const root = session.lineageAction('saveNode', { nodeId: 'root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
     const child = session.lineageAction('saveNode', { nodeId: 'child', genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id });
-    const bakedMesh = { version: 1, vertexCount: 3, triangleCount: 1, min: [0, 0, 0], span: [1, 1, 1], positions: 'AA==', colors: 'AA==', indices: 'AA==' };
-    session.lineageAction('saveGarden', { nodeId: root.node.id, bakedMesh, age: 4 });
+    session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 4, graph: { edges: [[0, 1, 2]] } } }, age: 4 });
     session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 0 });
-    const specimen = { version: 1, biology: { age: 8 }, relaxation: { nodes: [] }, bakedMesh };
-    session.lineageAction('saveGarden', { nodeId: child.node.id, bakedMesh, specimen, age: 8 });
+    const specimen = { version: 1, biology: { age: 8, graph: { edges: [[0, 1, 2]] } } };
+    session.lineageAction('saveGarden', { nodeId: child.node.id, specimen, age: 8 });
     expect(session.lineageAction('listGarden').items.map((item) => item.nodeId)).toEqual(['child']);
     expect(session.lineageAction('listGarden').items[0].slotIndex).toBe(0);
     expect(session.lineageAction('listGarden').items[0].specimen).toEqual(specimen);
+    expect(session.lineageAction('listGarden').items[0]).not.toHaveProperty('bakedMesh');
     session.lineageAction('deleteGarden', { nodeId: child.node.id });
     expect(session.lineageAction('listGarden').items.map((item) => item.nodeId)).toEqual(['root']);
     expect(session.lineageAction('listGarden').items[0].slotIndex).toBe(0);
@@ -81,8 +81,7 @@ describe('development Telegram session fallback', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
     const root = session.lineageAction('saveNode', { nodeId: 'root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
-    const bakedMesh = { version: 1, vertexCount: 3, triangleCount: 1, min: [0, 0, 0], span: [1, 1, 1], positions: 'AA==', colors: 'AA==', indices: 'AA==' };
-    session.lineageAction('saveGarden', { nodeId: root.node.id, bakedMesh, age: 4 });
+    session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 4, graph: { edges: [[0, 1, 2]] } } }, age: 4 });
     expect(session.lineageAction('listGarden').spotCount).toBe(1);
     expect(session.lineageAction('buyGardenSpot').spotCount).toBe(2);
     expect(session.snapshot.coins).toBe(2_400);

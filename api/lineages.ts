@@ -6,8 +6,7 @@ import { db, DocumentSnapshot } from './_utils/database.js';
 import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
 import { sha256Json, validateContextSource } from './_utils/lineage.js';
 import { DnaStore } from '../src/store/DnaStore_DnaStore.js';
-import { validateBakedMesh } from '../src/flower/bakedMesh.js';
-import { validateSpecimenRecord } from '../src/flower/specimenSnapshot.js';
+import { toServerSpecimenRecord } from '../src/flower/specimenSnapshot.js';
 import { Genotype } from '../src/flower/genotype.js';
 import { ECONOMY } from './_utils/economy.js';
 
@@ -16,7 +15,13 @@ function serializeNode(doc: DocumentSnapshot) {
 }
 
 function serializeGarden(doc: DocumentSnapshot) {
-  return { nodeId: doc.id, ...doc.data() };
+  return { nodeId: doc.id, ...serverGardenRecord(doc.data() || {}) };
+}
+
+function serverGardenRecord(value: any) {
+  const { bakedMesh: _bakedMesh, specimen: rawSpecimen, ...record } = value || {};
+  const specimen = rawSpecimen?.biology ? { version: 1, biology: rawSpecimen.biology } : null;
+  return { ...record, specimen };
 }
 
 function ownershipKeyHash(value: unknown) {
@@ -163,6 +168,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .limit(120)
         .get(), userRef.get(), stateRef.get()]);
       const items = garden.docs.map(serializeGarden).filter((item) => item.status !== 'superseded');
+      await Promise.all(garden.docs
+        .filter((doc) => doc.data()?.bakedMesh || doc.data()?.specimen?.relaxation || doc.data()?.specimen?.bakedMesh)
+        .map((doc) => doc.ref.set(serverGardenRecord(doc.data() || {}))));
       const assignedCount = items.reduce((count, item) => Math.max(count, Number(item.slotIndex) + 1 || 0), 0);
       const legacyCount = userDoc.data()?.gardenSpotCount === undefined ? 2 : Number(userDoc.data()?.gardenSpotCount);
       const spotCount = Math.max(1, assignedCount, Math.floor(Number(stateDoc.data()?.spotCount) || legacyCount || 1));
@@ -216,17 +224,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'saveGarden') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
-      let bakedMesh;
-      try {
-        bakedMesh = validateBakedMesh(payload.bakedMesh);
-      } catch (error) {
-        throw new ApiError(400, 'invalid_baked_mesh', error instanceof Error ? error.message : 'Baked mesh is invalid');
-      }
       let specimen: any = null;
       if (payload.specimen) {
         try {
-          validateSpecimenRecord(payload.specimen);
-          specimen = payload.specimen;
+          specimen = toServerSpecimenRecord(payload.specimen);
         } catch (error) {
           throw new ApiError(400, 'invalid_specimen', error instanceof Error ? error.message : 'Specimen snapshot is invalid');
         }
@@ -253,8 +254,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         protection,
         status: 'active',
         age: Math.max(0, Math.floor(Number(payload.age) || 0)),
-        cellCount: Math.max(0, Math.floor(Number(payload.cellCount) || bakedMesh.vertexCount)),
-        bakedMesh,
+        cellCount: Math.max(0, Math.floor(Number(payload.cellCount) || specimen?.biology?.cells?.length || 0)),
         specimen,
         slotIndex: existingGardenDoc.data()?.slotIndex ?? null,
         createdAt: now,
@@ -274,7 +274,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         record = { ...record, slotIndex: inheritedSlot, createdAt: existing.data()?.createdAt || now };
         tx.set(gardenRef, record);
       });
-      return res.status(200).json({ item: record });
+      return res.status(200).json({ item: serverGardenRecord(record) });
     }
 
     if (action === 'setGardenStatus') {
@@ -288,7 +288,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         throw new ApiError(409, 'archive_protected_only', 'Only minted or acquired flowers are archived; local flowers can be deleted');
       }
       await gardenRef.update({ status, updatedAt: now });
-      return res.status(200).json({ item: { nodeId, ...gardenDoc.data(), status, updatedAt: now } });
+      return res.status(200).json({ item: { nodeId, ...serverGardenRecord(gardenDoc.data() || {}), status, updatedAt: now } });
     }
 
     if (action === 'deleteGarden') {

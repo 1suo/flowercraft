@@ -83,6 +83,23 @@ export function validateSpecimenRecord(value) {
   return value;
 }
 
+export function validateServerSpecimenRecord(value) {
+  if (!value || value.version !== SPECIMEN_SNAPSHOT_VERSION) throw new Error('Unsupported specimen record version.');
+  if (Object.prototype.hasOwnProperty.call(value, 'relaxation') || Object.prototype.hasOwnProperty.call(value, 'bakedMesh')) {
+    throw new Error('Server specimen records cannot contain relaxed coordinates.');
+  }
+  validateSpecimenSnapshot(value.biology);
+  return value;
+}
+
+export function toServerSpecimenRecord(value) {
+  const biology = validateSpecimenSnapshot(value?.biology);
+  return {
+    version: SPECIMEN_SNAPSHOT_VERSION,
+    biology: clone(biology),
+  };
+}
+
 export function exportFlowerSnapshot(flower) {
   const molecules = {};
   const registerMolecule = (chemical) => {

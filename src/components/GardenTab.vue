@@ -49,7 +49,7 @@
       <div v-if="selected">
         <span>{{ selected.protection }}</span>
         <strong>Generation {{ selected.generation }}</strong>
-        <small>{{ selected.cellCount }} cells · age {{ selected.age }} · {{ selected.bakedMesh.triangleCount }} faces</small>
+        <small>{{ selected.cellCount }} cells · age {{ selected.age }} · {{ selected.bakedMesh ? `${selected.bakedMesh.triangleCount} faces` : 'relaxing mesh' }}</small>
       </div>
       <div v-else>
         <span>{{ buySelected ? 'Expansion cell' : `Spot ${Number(selectedSlot) + 1}` }}</span>
