@@ -1516,3 +1516,8 @@
     Docs updated: src/components/NEOLIT.md, src/flower/TODO.org
     Notes: Replaced the wordy Garden buy/place overlays with the shared four-dot coin mark plus price and an icon-only plus. Flower badges now show only generation, age, and cell count, and projected overlays are hidden when their 3D anchor is outside the frustum or occluded by scene geometry.
     Status: WAITING
+    [2026-07-12] Restored placement compatibility for large retained genotypes
+    Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: api/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced the newly introduced 250 KB generic string cap on lineage DNA with a 4 MB transport-safety ceiling. Genotypes are still fully parsed and canonicalized before identity comparison or persistence, while unchanged historical flowers are no longer rejected during Garden placement solely because of serialized length.
+    Status: WAITING
