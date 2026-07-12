@@ -127,7 +127,7 @@ export const useGardenStore = defineStore('garden', () => {
       await lineageStore.attachStoredSpecimen(node);
       const specimen = node.specimen || node.flower?.previewSpecimenSnapshot;
       if (!specimen?.bakedMesh) throw new Error('Grown flower snapshot is unavailable.');
-      await lineageStore.flushPersistence();
+      await lineageStore.ensurePersisted(node.id);
       const { bakedMesh, ...durableSpecimen } = specimen;
       const saved = await mainStore.lineageAction('saveGarden', {
         nodeId: node.id,
@@ -152,7 +152,7 @@ export const useGardenStore = defineStore('garden', () => {
   const bakeSelected = async (specimen, stats = {}) => {
     const node = lineageStore.selectedNode;
     if (!node || !specimen?.bakedMesh) return null;
-    await lineageStore.flushPersistence();
+    await lineageStore.ensurePersisted(node.id);
     const { bakedMesh, ...durableSpecimen } = specimen;
     const existing = items.value.find((candidate) => candidate.nodeId === node.id);
     const userId = String(mainStore.profile?.id || '');

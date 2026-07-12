@@ -30,5 +30,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageStoreSource).toMatch(/if \(!displayPath\.value\.some[\s\S]*branchTipNodeId\.value = nodeId/);
     expect(gardenStoreSource).toMatch(/const inventory = computed[\s\S]*specimen\?\.bakedMesh[\s\S]*localOnly: true/);
     expect(gardenStoreSource).toMatch(/if \(slotIndex !== null && !serverItem\?\.serverSynced[\s\S]*lineageAction\('saveGarden'[\s\S]*lineageAction\('setGardenSlot'/);
+    expect(lineageStoreSource).toMatch(/ensurePersisted = async[\s\S]*primaryParentNodeId\) await ensurePersisted[\s\S]*lineageAction\('saveNode'/);
+    expect(gardenStoreSource).toMatch(/ensurePersisted\(node\.id\)[\s\S]*lineageAction\('saveGarden'/);
   });
 });

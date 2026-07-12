@@ -308,6 +308,35 @@ export const useLineageStore = defineStore('lineage', () => {
 
   const flushPersistence = () => persistenceQueue;
 
+  const ensurePersisted = async (nodeId, visiting = new Set()) => {
+    const node = nodes.value[nodeId];
+    if (!node) throw new Error('Retained lineage node is unavailable.');
+    await persistenceQueue.catch(() => {});
+    const currentUserId = userId();
+    if (node.syncState === 'synced' && String(node.creatorId) !== currentUserId) return node;
+    if (visiting.has(nodeId)) throw new Error('Retained lineage contains a parent cycle.');
+    visiting.add(nodeId);
+    if (node.primaryParentNodeId) await ensurePersisted(node.primaryParentNodeId, visiting);
+
+    let contextOverrideId = node.contextOverrideId || null;
+    if (!node.primaryParentNodeId || contextOverrideId) {
+      const context = await persistContext(node.contextSource, `Generation ${Number(node.generation) || 0} restored context`);
+      contextOverrideId = context.contextId;
+    }
+    const result = await mainStore.lineageAction('saveNode', {
+      nodeId: node.id,
+      genotypeHex: node.genotypeHex || node.flower?.genotype?.toHexString?.(),
+      parentNodeIds: node.parentNodeIds || (node.primaryParentNodeId ? [node.primaryParentNodeId] : []),
+      primaryParentNodeId: node.primaryParentNodeId || null,
+      contextOverrideId,
+      ownershipKey: node.ownershipKey,
+      source: node.source || (node.primaryParentNodeId ? 'mutation' : 'generated'),
+    });
+    nodes.value[nodeId] = { ...node, ...result.node, contextOverrideId, syncState: 'synced' };
+    visiting.delete(nodeId);
+    return nodes.value[nodeId];
+  };
+
   const removeLocalNode = (nodeId) => {
     if (!nodes.value[nodeId]) return;
     delete nodes.value[nodeId];
@@ -388,6 +417,7 @@ export const useLineageStore = defineStore('lineage', () => {
     relinkContext,
     addAcquiredNode,
     flushPersistence,
+    ensurePersisted,
     removeLocalNode,
     select,
     mintSelected,
