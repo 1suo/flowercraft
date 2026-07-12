@@ -53,6 +53,12 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-12] Removed Vue proxies from specimen structured-clone boundaries
+    Files changed: src/components/FlowerRenderer.vue, src/store/specimenRepository.js, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Pinia makes nested specimen objects reactive. IndexedDB put and Worker postMessage reject those proxies with DataCloneError. Both persistence and worker restoration now serialize the versioned JSON contract back to plain data before structured cloning; regression guards cover both boundaries.
+    Status: WAITING
+
     [2026-07-12] Implemented full molecular spectra and emergent edge differentiation
     Files changed: src/flower/molecularSpectrum.js, src/flower/chemical.js, src/flower/cell.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
     Docs updated: NEOLIT.md (SYSTEM), src/flower/NEOLIT.md (COMPONENT), scripts/NEOLIT.md (COMPONENT), src/flower/TODO.org
