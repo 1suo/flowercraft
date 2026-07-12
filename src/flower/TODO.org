@@ -48,11 +48,17 @@
     - Bond orders and formal charge become reachable and causal. Chirality remains serialized non-causal metadata.
     - Canonical molecule identity is node-order invariant; motif canonicalization overflow and truncated-spectrum overflow are separate diagnostics.
     - Allocating `GG` rewrites require a chemical quote and convert paid molecule amount into structural mass only after topology acceptance and before daughter division.
-    - Molecular face and edge RGB are direct formal-trait projections with no canonical identity tint or display remapping; six-band absorption remains separate physical telemetry.
+    - Molecular face and edge color comes from formal-trait absorption/scattering spectra integrated through D65/CIE XYZ, with no canonical identity tint or HSV/display remapping.
     - Projection audits compare contexts with one fixed genotype, measure formal trait/reaction/promoter coverage, and verify conservation and deterministic replay.
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-12] Implemented full molecular spectra and emergent edge differentiation
+    Files changed: src/flower/molecularSpectrum.js, src/flower/chemical.js, src/flower/cell.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
+    Docs updated: NEOLIT.md (SYSTEM), src/flower/NEOLIT.md (COMPONENT), scripts/NEOLIT.md (COMPONENT), src/flower/TODO.org
+    Notes: Replaced direct three-channel trait averaging with cached 31-sample absorption/scattering spectra over 400-700 nm, D65/CIE XYZ integration, and linear-sRGB output. Every formal trait has measured spectral sensitivity; the 1000-molecule audit covers all 12 hue sectors with saturation p10/p50/p90 0.200/0.462/0.674 and value 0.433/0.601/0.847. Cell mixtures use absolute amount through bounded optical packing depth. Boundary chemistry owns a separate spectrum blended by exposed-surface activity versus bulk cohesion, reaching both near-identical and strongly contrasting face/edge fixtures. Repaired neutrality from a near-duplicate inverse-field signal to formal-charge density, reducing field/neutrality correlation from -0.979 to -0.927. No evolution or renderer-material changes were run.
+    Status: WAITING
+
     [2026-07-12] Made lineage and Garden persistence non-destructive under topology/API failure
     Files changed: scripts/core-invariants.mjs, src/components/FlowerRenderer.vue, src/components/lab/PhytoLab.vue, src/flower/bioWorker.js, src/flower/specimenSnapshot.js, src/store/gardenStore.js, src/store/lineageStore.js, src/store/specimenRepository.js, tests/mvp/persistenceContracts.spec.ts
     Docs updated: src/components/NEOLIT.md, src/flower/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
