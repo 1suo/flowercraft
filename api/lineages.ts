@@ -533,7 +533,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (visited.has(cursor)) throw new ApiError(409, 'lineage_cycle', 'Lineage ancestry contains a cycle');
         visited.add(cursor);
         const nodeDoc = await db.collection('lineageNodes').doc(cursor).get();
-        if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage ancestor not found');
+        if (!nodeDoc.exists) {
+          const boundary = path[0];
+          if (!boundary || boundary.tonDnaId !== null && boundary.tonDnaId !== undefined) {
+            throw new ApiError(404, 'node_not_found', 'Lineage ancestor not found');
+          }
+          const boundaryRef = db.collection('lineageNodes').doc(boundary.id);
+          await boundaryRef.update({
+            parentNodeIds: [],
+            primaryParentNodeId: null,
+            rootNodeId: boundary.id,
+            generation: 0,
+            contextOverrideId: boundary.effectiveContextId,
+            updatedAt: now,
+          });
+          path[0] = {
+            ...boundary,
+            parentNodeIds: [],
+            primaryParentNodeId: null,
+            rootNodeId: boundary.id,
+            generation: 0,
+            contextOverrideId: boundary.effectiveContextId,
+          };
+          cursor = null;
+          break;
+        }
         const node: any = { id: nodeDoc.id, ...nodeDoc.data() };
         if (node.tonDnaId === null || node.tonDnaId === undefined) {
           const gardenDoc = await db.collection('users').doc(userId).collection('garden').doc(cursor).get();

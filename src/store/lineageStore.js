@@ -366,6 +366,29 @@ export const useLineageStore = defineStore('lineage', () => {
     const walletAddress = tonConnectUI?.account?.address;
     if (!walletAddress) throw new Error('Connect a TON wallet before minting.');
     if (!selectedNodeId.value) throw new Error('No lineage path is selected.');
+    const localPath = selectedPath.value;
+    for (let pathIndex = 0; pathIndex < localPath.length; pathIndex += 1) {
+      const node = localPath[pathIndex];
+      node.ownershipKey ||= ownershipKey();
+      const missingLocalParent = pathIndex === 0 && node.primaryParentNodeId && !nodes.value[node.primaryParentNodeId];
+      const parentNodeIds = missingLocalParent ? [] : (node.parentNodeIds || []);
+      const primaryParentNodeId = missingLocalParent ? null : (node.primaryParentNodeId || null);
+      let contextOverrideId = node.contextOverrideId || null;
+      if (!primaryParentNodeId && !contextOverrideId) {
+        const context = await persistContext(node.contextSource, `Generation ${node.generation || 0} context`);
+        contextOverrideId = context.contextId;
+      }
+      const saved = await mainStore.lineageAction('saveNode', {
+        nodeId: node.id,
+        genotypeHex: node.genotypeHex || node.flower?.genotype?.toHexString?.(),
+        parentNodeIds,
+        primaryParentNodeId,
+        contextOverrideId,
+        ownershipKey: node.ownershipKey,
+        source: node.source || 'mutation',
+      });
+      nodes.value[node.id] = { ...node, ...saved.node, ownershipKey: node.ownershipKey, syncState: 'synced' };
+    }
     const prepared = await mainStore.lineageAction('prepareMint', {
       nodeId: selectedNodeId.value,
       walletAddress,
