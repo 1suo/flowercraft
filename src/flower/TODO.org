@@ -53,6 +53,12 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-12] Claimed retained lineage ownership before idempotent recreation
+    Files changed: src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: ensurePersisted previously called saveNode first, so an existing legacy row with a stale creatorId produced a foreign-owner conflict even when this browser held the retained private ownership key. It now recursively claims existing unminted nodes first and creates only after the API confirms the row is absent.
+    Status: WAITING
+
     [2026-07-12] Replaced trait-band coloring with graph-derived molecular orbitals
     Files changed: src/flower/molecularSpectrum.js, src/flower/chemical.js, src/flower/cell.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
     Docs updated: NEOLIT.md (SYSTEM), src/flower/NEOLIT.md (COMPONENT), scripts/NEOLIT.md (COMPONENT), src/flower/TODO.org
