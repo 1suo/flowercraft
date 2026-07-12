@@ -1272,6 +1272,12 @@
    - Per-step chemistry remains local-first and bounded enough for real-time growth.
 
 *** Agent Notes
+    [2026-07-12] Removed the arbitrary retained-genotype character ceiling
+    Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: api/NEOLIT.md (CONTAINER), src/flower/TODO.org
+    Notes: Replaced the interim 4,000,000-character allowance with the actual genotype contract: non-empty hexadecimal input, legacy/fc01 structural decoding, and canonical serialization. There is no genotype-specific length constant; the HTTP platform remains the transport-size boundary. Placement identity checks remain canonical. No evolution or build was run.
+    Status: WAITING
+
     [2026-07-12] Persisted the Vite development Garden across page reloads
     Files changed: src/store/devSession.js, tests/mvp/devSession.spec.ts
     Docs updated: NEOLIT.md (SYSTEM), src/store/NEOLIT.md (COMPONENT), src/flower/TODO.org
