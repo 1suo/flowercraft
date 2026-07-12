@@ -1,6 +1,7 @@
 import { GeneVM } from "./genevm.js";
 import { Chemical, ChemicalRegistry, projectMolecularEdgeRgb, projectMolecularTraitRgb } from "./chemical.js";
 import { orderedMapEntries, stableHashUint, structuralKeyOf } from "./determinism.js";
+import { mixSpectralCoefficients, reflectanceFromCoefficients, spectrumToLinearRgb } from "./molecularSpectrum.js";
 
 const MAX_CHEMICALS_BASE = 8; // Visual saturation reference.
 const CHEMICAL_CAPACITY = 16;
@@ -12,6 +13,8 @@ const REACTION_TRANSITION_LIMIT = 4;
 const REACTION_INTERACTION_LIMIT = 3;
 const REACTION_COOLDOWN_TICKS = 6;
 const GROWTH_COOLDOWN_TICKS = 4;
+const SURFACE_COOPERATIVITY = 6;
+const OSCILLATOR_SELECTIVITY = 8;
 const FORMAL_COLOR_BYTE_RANGES = [
   [55, 110],  // rigidity/stiffness produced by formal ecology projection
   [140, 200], // mobility/fluidity
@@ -75,6 +78,16 @@ function mixRgb(a, b, t) {
     clamp01((a[1] || 0) * (1 - mix) + (b[1] || 0) * mix),
     clamp01((a[2] || 0) * (1 - mix) + (b[2] || 0) * mix),
   ];
+}
+
+function cooperativeSurfaceWeight(fraction, absorption) {
+  if (!absorption?.length) return 0;
+  const average = absorption.reduce((sum, value) => sum + Math.max(0, value || 0), 0) / absorption.length;
+  const oscillatorSpread = Math.sqrt(absorption.reduce((sum, value) => (
+    sum + (Math.max(0, value || 0) - average) ** 2
+  ), 0) / absorption.length);
+  return Math.pow(clamp01(fraction), SURFACE_COOPERATIVITY)
+    * Math.exp(Math.min(6, oscillatorSpread * OSCILLATOR_SELECTIVITY));
 }
 
 function structuralColor(key) {
@@ -545,49 +558,63 @@ export class Cell {
     let opacity = 0;
     let edgeOpacity = 0;
     let specificity = 0;
-    let chromophore = null;
-    let chromophoreScore = -1;
-    let chromophoreAmount = 0;
-    for (const [id, item] of orderedMapEntries(this.chemicalContext, ([key, entry]) => `${structuralKeyOf(entry.chemical)}:${key}`)) {
-      const amount = Number(item?.amount) || 0;
-      const chemical = item?.chemical;
-      if (!chemical || amount <= 0) continue;
+    let edgeDifferentiation = 0;
+    let edgeSurfaceWeight = 0;
+    const faceComponents = [];
+    const edgeComponents = [];
+    const molecules = orderedMapEntries(this.chemicalContext, ([key, entry]) => `${structuralKeyOf(entry.chemical)}:${key}`)
+      .map(([, item]) => ({
+        amount: Number(item?.amount) || 0,
+        chemical: item?.chemical,
+      }))
+      .filter((item) => item.chemical && item.amount > 0);
+    const totalAmount = molecules.reduce((sum, item) => sum + item.amount, 0);
+    for (const { amount, chemical } of molecules) {
       const projection = chemical.getRenderProjection?.() || this.getFallbackMoleculeProjection(chemical);
       const weight = amount;
-      const opticalScore = weight;
-      if (opticalScore > chromophoreScore) {
-        chromophore = { id, projection };
-        chromophoreScore = opticalScore;
-        chromophoreAmount = amount;
-      }
+      const faceSurfaceWeight = cooperativeSurfaceWeight(amount / totalAmount, projection.spectralAbsorption);
+      const edgeSurfaceWeightForMolecule = cooperativeSurfaceWeight(amount / totalAmount, projection.edgeSpectralAbsorption);
+      faceComponents.push({
+        weight: faceSurfaceWeight,
+        absorption: projection.spectralAbsorption,
+        scattering: projection.spectralScattering,
+      });
+      edgeComponents.push({
+        weight: edgeSurfaceWeightForMolecule,
+        absorption: projection.edgeSpectralAbsorption,
+        scattering: projection.edgeSpectralScattering,
+      });
       opacity += (projection.opacity || 0) * weight;
       edgeOpacity += (projection.edgeOpacity || 0) * weight;
       specificity += (projection.specificity || 0) * weight;
+      edgeDifferentiation += (projection.edgeDifferentiation || 0) * edgeSurfaceWeightForMolecule;
+      edgeSurfaceWeight += edgeSurfaceWeightForMolecule;
       totalWeight += weight;
     }
 
     let projection;
-    if (totalWeight > 0 && chromophore) {
-      const selected = chromophore.projection;
-      const rgb = (selected.rgb || [0.5, 0.5, 0.5]).map(clamp01);
-      const edgeRgb = (selected.edgeRgb || rgb).map(clamp01);
+    if (totalWeight > 0) {
+      const faceCoefficients = mixSpectralCoefficients(faceComponents);
+      const edgeCoefficients = mixSpectralCoefficients(edgeComponents);
+      const spectrum = reflectanceFromCoefficients(faceCoefficients.absorption, faceCoefficients.scattering, 1);
+      const edgeSpectrum = reflectanceFromCoefficients(edgeCoefficients.absorption, edgeCoefficients.scattering, 1);
+      const rgb = spectrumToLinearRgb(spectrum).map(clamp01);
+      const edgeRgb = spectrumToLinearRgb(edgeSpectrum).map(clamp01);
       const rgbMax = Math.max(...rgb);
       const rgbMin = Math.min(...rgb);
       projection = {
         rgb,
-        absorption: selected.absorption,
-        spectrum: selected.spectrum,
-        spectralAbsorption: selected.spectralAbsorption,
-        spectralScattering: selected.spectralScattering,
+        absorption: rgb.map((channel) => clamp01(1 - channel)),
+        spectrum,
+        spectralAbsorption: faceCoefficients.absorption,
+        spectralScattering: faceCoefficients.scattering,
         opticalDepth: 1,
         edgeRgb,
-        edgeAbsorption: selected.edgeAbsorption,
-        edgeSpectrum: selected.edgeSpectrum,
-        edgeSpectralAbsorption: selected.edgeSpectralAbsorption,
-        edgeSpectralScattering: selected.edgeSpectralScattering,
-        edgeDifferentiation: clamp01(selected.edgeDifferentiation || 0),
-        chromophoreId: chromophore.id,
-        chromophoreShare: clamp01(chromophoreAmount / totalWeight),
+        edgeAbsorption: edgeRgb.map((channel) => clamp01(1 - channel)),
+        edgeSpectrum,
+        edgeSpectralAbsorption: edgeCoefficients.absorption,
+        edgeSpectralScattering: edgeCoefficients.scattering,
+        edgeDifferentiation: clamp01(edgeDifferentiation / Math.max(1e-9, edgeSurfaceWeight)),
         saturation: rgbMax > 0.000001 ? clamp01((rgbMax - rgbMin) / rgbMax) : 0,
         value: rgbMax,
         opacity: clamp01(opacity / totalWeight),

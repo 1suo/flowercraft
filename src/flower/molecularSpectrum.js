@@ -29,7 +29,8 @@ function gaussian(wavelength, center, width) {
 }
 
 function transitionStrength(contrast) {
-  return 1.25 + 1.20 * Math.tanh(contrast * 10);
+  const oscillator = clamp01(0.5 + 0.5 * Math.tanh(contrast * 12));
+  return 0.05 + 3 * Math.pow(oscillator, 1.5);
 }
 
 function cie1931(wavelength) {
@@ -158,6 +159,30 @@ export function blendSpectralCoefficients(face, boundary, amount) {
     scattering: VISIBLE_WAVELENGTHS.map((_, index) => (
       (face.scattering[index] || 0) * (1 - blend) + (boundary.scattering[index] || 0) * blend
     )),
+  };
+}
+
+export function mixSpectralCoefficients(components) {
+  const valid = (components || []).filter((component) => (
+    Number.isFinite(component?.weight)
+    && component.weight > 0
+    && component.absorption?.length === SPECTRAL_SAMPLE_COUNT
+    && component.scattering?.length === SPECTRAL_SAMPLE_COUNT
+  ));
+  const totalWeight = valid.reduce((sum, component) => sum + component.weight, 0);
+  if (totalWeight <= 0) {
+    return {
+      absorption: VISIBLE_WAVELENGTHS.map(() => 0),
+      scattering: VISIBLE_WAVELENGTHS.map(() => 0),
+    };
+  }
+  return {
+    absorption: VISIBLE_WAVELENGTHS.map((_, index) => valid.reduce((sum, component) => (
+      sum + Math.max(0, component.absorption[index] || 0) * component.weight
+    ), 0) / totalWeight),
+    scattering: VISIBLE_WAVELENGTHS.map((_, index) => valid.reduce((sum, component) => (
+      sum + clamp01(component.scattering[index] || 0) * component.weight
+    ), 0) / totalWeight),
   };
 }
 

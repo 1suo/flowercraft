@@ -181,7 +181,6 @@ function colorSummary(cells, graphData = null) {
     edgeAlpha: [],
     edgeDifferentiation: [],
     faceEdgeDistance: [],
-    chromophoreShare: [],
   };
   const distances = rootDistances(graphData);
   const valueDistancePairs = [];
@@ -204,7 +203,6 @@ function colorSummary(cells, graphData = null) {
     channels.edgeAlpha.push(color.edgeAlpha ?? color.alpha);
     channels.edgeDifferentiation.push(color.renderTraits?.moleculeProjection?.edgeDifferentiation || 0);
     channels.faceEdgeDistance.push(rgbDistance(metabolic, color.structural || metabolic));
-    channels.chromophoreShare.push(color.renderTraits?.moleculeProjection?.chromophoreShare || 0);
     if (distances.has(cell.id)) {
       valueDistancePairs.push([distances.get(cell.id), metabolicMax]);
       hueDistancePairs.push([distances.get(cell.id), rgbToHue(metabolic)]);

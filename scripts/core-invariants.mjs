@@ -1649,7 +1649,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   ]);
   mixtureCell.markChemistryChanged();
   const mixtureProjection = mixtureCell.getMoleculeRenderProjection();
-  assert.ok(mixtureProjection.opticalDepth > 0, 'cell mixtures should expose concentration-derived optical depth');
+  assert.equal(mixtureProjection.opticalDepth, 1, 'cell color should use a fixed reference optical depth');
   assert.equal(mixtureProjection.spectrum.length, VISIBLE_WAVELENGTHS.length, 'cell mixtures should retain the full visible spectrum');
 
   const denseCell = new Cell(205, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
@@ -1661,7 +1661,19 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.deepEqual(
     denseCell.getColor().metabolic.map((value) => value.toFixed(9)),
     diluteCell.getColor().metabolic.map((value) => value.toFixed(9)),
-    'total amount of the same local chromophore should affect opacity rather than impose a face-value gradient',
+    'total amount of the same molecular composition should affect opacity rather than impose a face-value gradient',
+  );
+
+  const scaledMixtureCell = new Cell(209, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  scaledMixtureCell.chemicalContext = new Map([
+    [redChemical.id, { chemical: redChemical, amount: 100 }],
+    [blueChemical.id, { chemical: blueChemical, amount: 100 }],
+  ]);
+  scaledMixtureCell.markChemistryChanged();
+  assert.deepEqual(
+    mixtureProjection.rgb.map((value) => value.toFixed(9)),
+    scaledMixtureCell.getMoleculeRenderProjection().rgb.map((value) => value.toFixed(9)),
+    'scaling every molecule amount equally must not create a brightness gradient',
   );
 
   const redDominantCell = new Cell(207, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
@@ -1679,8 +1691,29 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.notDeepEqual(
     redDominantCell.getColor().metabolic.map((value) => value.toFixed(6)),
     blueDominantCell.getColor().metabolic.map((value) => value.toFixed(6)),
-    'changing the locally strongest wavelength-selective molecule should change cell color',
+    'changing molecular composition should change cell color',
   );
+
+  const nearRedCell = new Cell(210, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  nearRedCell.chemicalContext = new Map([
+    [redChemical.id, { chemical: redChemical, amount: 51 }],
+    [blueChemical.id, { chemical: blueChemical, amount: 49 }],
+  ]);
+  nearRedCell.markChemistryChanged();
+  const nearBlueCell = new Cell(211, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  nearBlueCell.chemicalContext = new Map([
+    [redChemical.id, { chemical: redChemical, amount: 49 }],
+    [blueChemical.id, { chemical: blueChemical, amount: 51 }],
+  ]);
+  nearBlueCell.markChemistryChanged();
+  const nearTieDistance = Math.hypot(...nearRedCell.getColor().metabolic.map((value, index) => (
+    value - nearBlueCell.getColor().metabolic[index]
+  )));
+  const endpointDistance = Math.hypot(...redDominantCell.getColor().metabolic.map((value, index) => (
+    value - blueDominantCell.getColor().metabolic[index]
+  )));
+  assert.ok(endpointDistance > 0.05, 'different molecular compositions should remain visibly distinct');
+  assert.ok(nearTieDistance < endpointDistance * 0.35, 'small composition changes must remain continuous without winner switching');
 }
 
 {
