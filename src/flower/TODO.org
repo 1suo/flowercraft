@@ -53,6 +53,12 @@
     - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
 
 *** Agent Notes
+    [2026-07-12] Replaced renderer heuristics with continuous molecular surface optics
+    Files changed: src/flower/molecularSpectrum.js, src/flower/cell.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
+    Docs updated: NEOLIT.md (SYSTEM), src/flower/NEOLIT.md (COMPONENT), scripts/NEOLIT.md (COMPONENT), src/flower/TODO.org
+    Notes: Removed the discontinuous most-abundant chromophore branch. Cell face and boundary colors now independently mix full absorption/scattering coefficients through continuous cooperative surface occupancy at fixed optical depth; equal scaling of all molecule amounts cannot alter RGB, and close composition changes cannot switch colors discontinuously. Spectral oscillator response remains RGB-native and maps all 16 molecular traits without identity, topology, age, HSV, or root-distance modulation. The 1000-molecule audit covers all 12 hue sectors with saturation 0.001-0.914 and value 0.265-1.000. A bounded age-30 existing specimen reached saturation 0.350-0.497, value 0.443-0.563, and root-distance/value correlation -0.134. No evolution was run and ontogenesis code was not changed.
+    Status: WAITING
+
     [2026-07-12] Removed flower-wide spectral averaging and root-value gradients
     Files changed: src/flower/cell.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
     Docs updated: NEOLIT.md (SYSTEM), src/flower/NEOLIT.md (COMPONENT), scripts/NEOLIT.md (COMPONENT), src/flower/TODO.org
