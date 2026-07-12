@@ -100,6 +100,7 @@ export function createDevelopmentSession(now = Date.now()) {
   };
 
   const lineageAction = (action, payload = {}) => {
+    if (action === 'listUserLineages') return { nodes: [...nodes.values()].map(clone), contexts: Object.fromEntries([...contexts].map(([key, value]) => [key, clone(value)])) };
     if (action === 'saveContext') {
       const contextId = id('context');
       const context = { id: contextId, name: payload.name || 'Development context', source: clone(payload.source || []) };
@@ -148,6 +149,8 @@ export function createDevelopmentSession(now = Date.now()) {
         if (current.id !== node.id && current.contextOverrideId) continue;
         current.effectiveContextId = payload.contextId;
         if (current.id === node.id) current.contextOverrideId = payload.contextId;
+        const gardenItem = garden.get(current.id);
+        if (gardenItem) gardenItem.specimen = null;
         affected.push(clone(current));
         for (const child of nodes.values()) if (child.primaryParentNodeId === current.id) frontier.push(child.id);
       }
@@ -198,6 +201,7 @@ export function createDevelopmentSession(now = Date.now()) {
         age: Math.max(0, Number(payload.age) || 0),
         cellCount: Math.max(0, Number(payload.cellCount) || payload.bakedMesh?.vertexCount || 0),
         bakedMesh: clone(payload.bakedMesh),
+        specimen: payload.specimen ? clone(payload.specimen) : null,
         slotIndex: garden.get(node.id)?.slotIndex ?? null,
         createdAt: garden.get(node.id)?.createdAt || now,
         updatedAt: now,

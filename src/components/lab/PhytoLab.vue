@@ -23,6 +23,7 @@
         @regrow-flower="handleRegrowCurrent"
         @renderer-tap="handleGrow(1)"
         @open-garden="openGarden"
+        @specimen-change="scheduleActiveSpecimenSave"
       />
       <PhylogeneticTree
         v-if="!hasDraft"
@@ -68,7 +69,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { X } from 'lucide-vue-next';
 import { useTonConnectUI } from '@townsquarelabs/ui-vue';
 import { useStore } from '../../store/index.js';
@@ -97,6 +98,7 @@ const actionBusy = ref(false);
 const plantEvolutionRef = ref<any>(null);
 const isPanelOpen = ref(false);
 const labView = ref<'lab' | 'garden'>('lab');
+let specimenSaveTimer = 0;
 const startupFlower = ref<any>(lineageStore.selectedNode
   ? null
   : flowerStore.createFlower(flowerStore.activeGenotype || flowerStore.generateGenotype()));
@@ -115,6 +117,28 @@ const contextSubtitle = computed(() => {
 });
 
 const contextSource = () => flowerStore.environmentContextSource || flowerStore.getSimulationSettings().contextSource || [];
+
+const scheduleActiveSpecimenSave = () => {
+  if (hasDraft.value || !activeNode.value?.id) return;
+  window.clearTimeout(specimenSaveTimer);
+  specimenSaveTimer = window.setTimeout(async () => {
+    const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.().catch?.(() => null);
+    if (specimen && activeNode.value?.id) {
+      await lineageStore.persistSpecimen(activeNode.value.id, specimen).catch(() => {});
+      const legacyGardenItem: any = (gardenStore.items as any[]).find((item: any) => item.nodeId === activeNode.value.id && !item.specimen);
+      if (legacyGardenItem) await gardenStore.bakeSelected(specimen, plantEvolutionRef.value?.getStats?.() || {}).catch(() => {});
+    }
+  }, 350);
+};
+
+const persistActiveSpecimenNow = async () => {
+  if (hasDraft.value || !activeNode.value?.id) return null;
+  window.clearTimeout(specimenSaveTimer);
+  const nodeId = activeNode.value.id;
+  const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.().catch?.(() => null);
+  if (specimen) await lineageStore.persistSpecimen(nodeId, specimen).catch(() => {});
+  return specimen;
+};
 
 const createNewFlower = (parentGeno: any = null) => {
   const genotype = parentGeno ? parentGeno.mutate(0, 0) : flowerStore.generateGenotype();
@@ -157,6 +181,11 @@ const summarizeMutation = (parentGeno, childGeno) => {
 onMounted(async () => {
   try {
     if (lineageStore.selectedNode) return;
+    const restored = await lineageStore.bootstrap();
+    if (restored) {
+      startupFlower.value = null;
+      return;
+    }
     const acquiredNodeId = mainStore.snapshot?.acquiredNodeIds?.[0];
     if (acquiredNodeId) {
       const acquired = await mainStore.lineageAction('loadNode', { nodeId: acquiredNodeId });
@@ -197,8 +226,10 @@ const handleKeepDraft = async () => {
   if (!draftFlower.value || actionBusy.value) return;
   actionBusy.value = true;
   try {
+    const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.();
     await mainStore.gameAction('acceptMutation', { parentNodeId: activeNode.value.id });
-    await lineageStore.createChild(activeNode.value, draftFlower.value, null, 'mutation');
+    const child = await lineageStore.createChild(activeNode.value, draftFlower.value, null, 'mutation');
+    if (specimen) await lineageStore.persistSpecimen(child.id, specimen);
     draftFlower.value = null;
     isComparingDraft.value = false;
     uiStore.addToast({ type: 'success', title: 'Generation accepted', message: `G${lineageStore.selectedNode.generation} saved; ${mainStore.seeds.remaining} seeds remain.` });
@@ -257,7 +288,13 @@ const handleGrow = async (steps = 10) => {
       await mainStore.gameAction('commitGrowth', { reservationId: reservation.reservationId, actualCells: 0 }).catch(() => {});
     }
     uiStore.addToast({ type: 'error', title: 'Growth unavailable', message: error instanceof Error ? error.message : 'Growth action failed.' });
-  } finally { actionBusy.value = false; }
+  } finally {
+    actionBusy.value = false;
+    if (!hasDraft.value && activeNode.value?.id) {
+      const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.().catch?.(() => null);
+      if (specimen) await lineageStore.persistSpecimen(activeNode.value.id, specimen).catch(() => {});
+    }
+  }
 };
 
 const handleRefillGrowth = async () => {
@@ -278,7 +315,9 @@ const handleRegrowCurrent = async (feedback: any = {}) => {
   const contextChanged = !draftFlower.value && /^Context |^Flower context/.test(String(feedback?.title || ''));
   try {
     if (contextChanged) {
-      await lineageStore.relinkContext(activeNode.value, contextSource());
+      const relinked = await lineageStore.relinkContext(activeNode.value, contextSource());
+      const affected = new Set(relinked.affectedIds);
+      gardenStore.items = (gardenStore.items as any[]).map((item: any) => affected.has(item.nodeId) ? { ...item, specimen: null } : item) as any;
       lineageStore.nodes[activeNode.value.id] = { ...lineageStore.nodes[activeNode.value.id], flower };
     } else if (draftFlower.value) draftFlower.value = flower;
     else lineageStore.nodes[activeNode.value.id] = { ...activeNode.value, flower };
@@ -292,6 +331,7 @@ const handleRandomConfirmed = async () => {
   if (actionBusy.value) return;
   actionBusy.value = true;
   try {
+    await persistActiveSpecimenNow();
     lineageStore.reset();
     const flower = createNewFlower();
     startupFlower.value = flower;
@@ -304,7 +344,8 @@ const handleRandomConfirmed = async () => {
   } finally { actionBusy.value = false; }
 };
 
-const restoreNode = (nodeId) => {
+const restoreNode = async (nodeId) => {
+  await persistActiveSpecimenNow();
   draftFlower.value = null;
   isComparingDraft.value = false;
   lineageStore.select(nodeId);
@@ -323,9 +364,10 @@ const handleMint = async () => {
 
 const bakeActiveToGarden = async () => {
   if (hasDraft.value || !activeNode.value) return null;
-  const bakedMesh = plantEvolutionRef.value?.getBakedMesh?.();
-  if (!bakedMesh) return null;
-  return gardenStore.bakeSelected(bakedMesh, plantEvolutionRef.value?.getStats?.() || {});
+  const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.();
+  if (!specimen?.bakedMesh) return null;
+  await lineageStore.persistSpecimen(activeNode.value.id, specimen);
+  return gardenStore.bakeSelected(specimen, plantEvolutionRef.value?.getStats?.() || {});
 };
 
 const openGarden = async () => {
@@ -336,6 +378,13 @@ const openGarden = async () => {
   }
   labView.value = 'garden';
 };
+
+onBeforeUnmount(() => {
+  window.clearTimeout(specimenSaveTimer);
+  if (!hasDraft.value && activeNode.value?.id) {
+    void plantEvolutionRef.value?.getSpecimenSnapshot?.().then((specimen) => specimen && lineageStore.persistSpecimen(activeNode.value.id, specimen)).catch(() => {});
+  }
+});
 </script>
 
 <style scoped>

@@ -2,6 +2,7 @@ import { Hypergraph } from "./hypergraph.js";
 import { Cell } from "./cell.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
 import { DeterministicRng, orderedMapEntries, stableHashString, stableHashUint, structuralKeyOf, topologyPlacement } from "./determinism.js";
+import { exportFlowerSnapshot, hydrateFlowerSnapshot } from './specimenSnapshot.js';
 
 export const CONTEXT_MODES = {
   AUTOINJECT: "autoinject",
@@ -139,6 +140,14 @@ export class Flower {
     this._refreshIdentity();
 
     this.initializeRootCell();
+  }
+
+  exportSnapshot() {
+    return exportFlowerSnapshot(this);
+  }
+
+  static fromSnapshot(snapshot) {
+    return hydrateFlowerSnapshot(snapshot);
   }
 
   _refreshIdentity() {

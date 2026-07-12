@@ -26,11 +26,8 @@
 import { ref, onMounted, onUnmounted, watch, computed, nextTick } from "vue";
 import * as THREE from "three";
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
+import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRenderProfile.js';
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
 import { PhysicsGPUOctree } from "../flower/physicsGPU_octree.js";
@@ -56,9 +53,6 @@ const USE_XPBD_CPU = USE_XPBD && PHYSICS_EXECUTION !== "gpu";
 const USE_GPU = PHYSICS_ALGORITHM === "graph" && PHYSICS_EXECUTION === "gpu";
 const USE_WORKER = PHYSICS_ALGORITHM === "graph" && PHYSICS_EXECUTION === "cpu";
 const RENDER_EDGE_CAP = PHYSICS_CONFIG.maxRelaxedEdgeLength;
-const BLOOM_STRENGTH = 0.12;
-const BLOOM_RADIUS = 0.35;
-const BLOOM_THRESHOLD = 0.55;
 const ROOT_INDICATOR_SEGMENTS = 80;
 const ROOT_INDICATOR_MAX_RINGS = 16;
 const ROOT_MUTATION_RINGS = 3;
@@ -125,7 +119,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "toggle-panel", "regrow-flower", "open-garden"]);
+const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "toggle-panel", "regrow-flower", "open-garden", "specimen-change"]);
 
 const rendererContainer = ref(null);
 const flowerStore = useFlowerStore();
@@ -149,6 +143,9 @@ const bioWorker = ref(null);
 const isGrowing = ref(false);
 const pendingGrowTargetAge = ref(null);
 let pendingGrowResolve = null;
+let snapshotRequestId = 0;
+const pendingSnapshotRequests = new Map();
+let restoredRelaxationApplied = false;
 const physicsBackend = ref(null);
 const gpuDebugInfo = ref({
   octreeNodes: 0,
@@ -738,19 +735,9 @@ function resizeBloomPipeline() {
 }
 
 function initBloomPipeline() {
-  composer = new EffectComposer(renderer);
-  composer.setPixelRatio?.(window.devicePixelRatio);
-  renderPass = new RenderPass(scene, camera);
-  bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(rendererContainer.value.clientWidth, rendererContainer.value.clientHeight),
-    BLOOM_STRENGTH,
-    BLOOM_RADIUS,
-    BLOOM_THRESHOLD,
-  );
-  outputPass = new OutputPass();
-  composer.addPass(renderPass);
-  composer.addPass(bloomPass);
-  composer.addPass(outputPass);
+  ({ composer, renderPass, bloomPass, outputPass } = createFlowerComposer(
+    renderer, scene, camera, rendererContainer.value.clientWidth, rendererContainer.value.clientHeight, window.devicePixelRatio,
+  ));
   resizeBloomPipeline();
 }
 
@@ -1446,6 +1433,15 @@ function runXPBDLoop(loopGeneration = null) {
 }
 
 function updateGraphFromWorker(newGraphData) {
+  const restored = props.flower?.previewSpecimenSnapshot?.relaxation;
+  if (!restoredRelaxationApplied && restored?.topology === (newGraphData.indices || []).join(',')) {
+    const positions = new Map((restored.nodes || []).map((node) => [node.id, node]));
+    for (const node of newGraphData.nodes || []) {
+      const saved = positions.get(node.id);
+      if (saved) Object.assign(node, saved);
+    }
+    restoredRelaxationApplied = true;
+  }
   const nextTopologySignature = buildGraphTopologySignature(newGraphData);
   const topologyChanged = nextTopologySignature !== xpbdGpuTopologySignature;
   applyGraphContinuity(newGraphData);
@@ -1745,9 +1741,7 @@ onMounted(async () => {
   camera.position.set(0, 100, 100);
   camera.lookAt(0, 0, 0);
 
-  scene.add(new THREE.AmbientLight(0xcccccc, 0.55));
-  camera.add(new THREE.PointLight(0xffffff, 0.8, 0, 0));
-  scene.add(camera);
+  addFlowerStudioLights(scene, camera);
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
   controls.addEventListener('change', markRenderDirty);
@@ -2113,11 +2107,16 @@ function initBioWorker(skipInitialGrowth = false) {
 
       // Update graph data
       updateGraphFromWorker(data.graphData);
+      if (!isGrowing.value) emit('specimen-change');
     } else if (type === 'growComplete') {
       isGrowing.value = false;
       pendingGrowTargetAge.value = null;
       pendingGrowResolve?.({ ...flowerStats.value, ...data });
       pendingGrowResolve = null;
+    } else if (type === 'snapshot') {
+      const resolve = pendingSnapshotRequests.get(data.requestId);
+      pendingSnapshotRequests.delete(data.requestId);
+      resolve?.(data.snapshot);
     } else if (type === "cellData") {
       emit('cell-data', data);
     }
@@ -2130,7 +2129,11 @@ function initBioWorker(skipInitialGrowth = false) {
     const initialGrowSteps = skipInitialGrowth ? 0 : Math.max(0, Math.round(Number(initialGrowAge()) || 0));
     isGrowing.value = initialGrowSteps > 0;
     pendingGrowTargetAge.value = initialGrowSteps > 0 ? initialGrowSteps : null;
-    bioWorker.value.postMessage({
+    const restoredSnapshot = props.flower?.previewSpecimenSnapshot?.biology;
+    bioWorker.value.postMessage(restoredSnapshot ? {
+      type: 'initSnapshot',
+      data: { snapshot: restoredSnapshot },
+    } : {
       type: "init",
       data: {
         genotypeHex: props.flower.genotype.toHexString(),
@@ -2140,7 +2143,7 @@ function initBioWorker(skipInitialGrowth = false) {
         defaultContextCount: settings.defaultContextCount,
         contextSource,
         initialGrowSteps,
-      }
+      },
     });
   } else if (flower.value.genotype) {
     flower.value.age = 0;
@@ -2162,6 +2165,47 @@ function initBioWorker(skipInitialGrowth = false) {
       }
     });
   }
+}
+
+function requestBiologySnapshot() {
+  if (!bioWorker.value) return Promise.resolve(null);
+  const requestId = ++snapshotRequestId;
+  return new Promise((resolve) => {
+    pendingSnapshotRequests.set(requestId, resolve);
+    bioWorker.value.postMessage({ type: 'getSnapshot', data: { requestId } });
+  });
+}
+
+async function getSpecimenSnapshot() {
+  const biology = await requestBiologySnapshot();
+  if (!biology || !graphData.value?.nodes?.length) return null;
+  return {
+    version: 1,
+    biology,
+    relaxation: {
+      topology: (graphData.value.indices || []).join(','),
+      nodes: graphData.value.nodes.map((node) => ({
+        id: node.id,
+        x: finiteOr(node.x), y: finiteOr(node.y), z: finiteOr(node.z),
+        vx: finiteOr(node.vx), vy: finiteOr(node.vy), vz: finiteOr(node.vz),
+      })),
+    },
+    bakedMesh: getBakedMesh(),
+    savedAt: Date.now(),
+  };
+}
+
+function getBakedMesh() {
+  if (!graphData.value?.nodes?.length || !(graphData.value.indices?.length > 0)) return null;
+  const { meshColors, edgeColors, alphas, edgeAlphas } = collectNodeRenderData(graphData.value.nodes);
+  return encodeBakedMesh({
+    positions: graphData.value.nodes.flatMap((node) => [finiteOr(node.x), finiteOr(node.y), finiteOr(node.z)]),
+    colors: meshColors,
+    alphas,
+    edgeColors,
+    edgeAlphas,
+    indices: graphData.value.indices,
+  });
 }
 
 
@@ -2707,18 +2751,8 @@ defineExpose({
   bioWorker,
   grow: handleGrow,
   getStats: () => ({ ...flowerStats.value }),
-  getBakedMesh: () => {
-    if (!graphData.value?.nodes?.length || !(graphData.value.indices?.length > 0)) return null;
-    const { meshColors, edgeColors, alphas, edgeAlphas } = collectNodeRenderData(graphData.value.nodes);
-    return encodeBakedMesh({
-      positions: graphData.value.nodes.flatMap((node) => [finiteOr(node.x), finiteOr(node.y), finiteOr(node.z)]),
-      colors: meshColors,
-      alphas,
-      edgeColors,
-      edgeAlphas,
-      indices: graphData.value.indices,
-    });
-  },
+  getBakedMesh,
+  getSpecimenSnapshot,
   isGrowing,
 });
 

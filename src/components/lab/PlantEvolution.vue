@@ -26,6 +26,7 @@
         @toggle-panel="$emit('toggle-panel')"
         @regrow-flower="$emit('regrow-flower', $event)"
         @open-garden="$emit('open-garden')"
+        @specimen-change="$emit('specimen-change')"
       />
     </figure>
 
@@ -55,6 +56,7 @@
         @close-panel="$emit('close-panel')"
         @toggle-panel="$emit('toggle-panel')"
         @regrow-flower="$emit('regrow-flower', $event)"
+        @specimen-change="$emit('specimen-change')"
       />
     </figure>
   </div>
@@ -76,7 +78,7 @@ const props = defineProps({
   panelOpen: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['renderer-ready', 'close-panel', 'toggle-panel', 'regrow-flower', 'renderer-tap', 'open-garden']);
+const emit = defineEmits(['renderer-ready', 'close-panel', 'toggle-panel', 'regrow-flower', 'renderer-tap', 'open-garden', 'specimen-change']);
 
 const baseRendererRef = ref<any>(null);
 const draftRendererRef = ref<any>(null);
@@ -133,6 +135,7 @@ defineExpose({
   growActive,
   getStats: () => getActiveRenderer()?.getStats?.() || null,
   getBakedMesh: () => getActiveRenderer()?.getBakedMesh?.() || null,
+  getSpecimenSnapshot: () => getActiveRenderer()?.getSpecimenSnapshot?.() || null,
 });
 </script>
 

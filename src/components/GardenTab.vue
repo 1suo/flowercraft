@@ -19,6 +19,11 @@
       <div v-else-if="!visibleItems.length" class="garden-state">
         {{ view === 'active' ? 'Open a grown flower in Lab, then return here to bake it into the garden.' : 'No archived flowers.' }}
       </div>
+      <div class="slot-labels" aria-hidden="true">
+        <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0)`, opacity: badge.visible ? 1 : 0 }">
+          <span>G{{ badge.generation }}</span><strong>Age {{ badge.age }}</strong><small>{{ badge.cellCount }} cells · {{ badge.protection }}</small>
+        </div>
+      </div>
     </div>
 
     <article v-if="selected || selectedSlot !== null" class="garden-card">
@@ -72,6 +77,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ArchiveRestore, FlaskConical, Trash2 } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
+import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRenderProfile.js';
 import { useGardenStore } from '../store/gardenStore.js';
 import { useStore } from '../store/index.js';
 import { useUiStore } from '../store/uiStore';
@@ -88,12 +94,15 @@ const buySelected = ref(false);
 const storageOpen = ref(false);
 const pendingAction = ref('');
 const busy = ref(false);
+const badges = ref<any[]>([]);
 const visibleItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === view.value));
 const unplacedItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === 'active' && (item.slotIndex === null || item.slotIndex === undefined)));
 
 let scene: THREE.Scene | null = null;
 let camera: THREE.OrthographicCamera | null = null;
 let renderer: THREE.WebGLRenderer | null = null;
+let composer: any = null;
+let badgeCameraSignature = '';
 let controls: OrbitControls | null = null;
 let flowerGroup: THREE.Group | null = null;
 let resizeObserver: ResizeObserver | null = null;
@@ -106,31 +115,6 @@ const activePointers = new Set<number>();
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const GARDEN_FLOWER_SCALE = 0.01;
-
-const createCellBadge = (item: any) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 96;
-  const context = canvas.getContext('2d');
-  if (!context) return null;
-  context.fillStyle = 'rgba(3, 9, 7, 0.92)';
-  context.roundRect(4, 4, 248, 88, 15);
-  context.fill();
-  context.strokeStyle = 'rgba(92, 234, 166, 0.4)';
-  context.stroke();
-  context.fillStyle = '#76e8b1';
-  context.font = '20px monospace';
-  context.fillText(`G${item.generation}  AGE ${item.age}`, 18, 37);
-  context.fillStyle = '#9aa8a1';
-  context.font = '16px monospace';
-  context.fillText(`${item.cellCount} CELLS · ${String(item.protection).toUpperCase()}`, 18, 68);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: true }));
-  sprite.scale.set(2.35, 0.88, 1);
-  sprite.userData.item = item;
-  return sprite;
-};
 
 const disposeGroup = () => {
   if (!flowerGroup) return;
@@ -146,6 +130,7 @@ const disposeGroup = () => {
 
 const updateCamera = () => {
   if (!camera || !viewport.value) return;
+  badgeCameraSignature = '';
   const width = Math.max(1, viewport.value.clientWidth);
   const height = Math.max(1, viewport.value.clientHeight);
   const count = Math.max(1, view.value === 'active' ? garden.spotCount + 1 : visibleItems.value.length);
@@ -159,13 +144,15 @@ const updateCamera = () => {
   camera.bottom = -extent;
   camera.updateProjectionMatrix();
   renderer?.setSize(width, height, false);
-  if (renderer && scene) renderer.render(scene, camera);
+  composer?.setSize(width, height);
+  if (renderer && scene) composer?.render();
 };
 
 const rebuildScene = () => {
   if (!scene) return;
   disposeGroup();
   flowerGroup = new THREE.Group();
+  const nextBadges: any[] = [];
   const items = visibleItems.value;
   const cellCount = view.value === 'active' ? garden.spotCount + 1 : items.length;
   const columns = Math.max(1, Math.ceil(Math.sqrt(cellCount)));
@@ -183,7 +170,7 @@ const rebuildScene = () => {
       const y = ((itemIndex * 7) % 3) * 0.38;
       const cell = new THREE.Mesh(
         new THREE.BoxGeometry(3.25, 0.48, 3.25),
-        new THREE.MeshStandardMaterial({ color: isBuyCell ? 0x182018 : (item ? 0x0b1b14 : 0x08100d), roughness: 0.86, metalness: 0.12 }),
+        new THREE.MeshStandardMaterial({ color: isBuyCell ? 0x191919 : (item ? 0x111111 : 0x090909), roughness: 0.9, metalness: 0.08 }),
       );
       cell.position.set(x, y, z);
       cell.userData.item = item || null;
@@ -192,12 +179,13 @@ const rebuildScene = () => {
       flowerGroup?.add(cell);
       const cellOutline = new THREE.LineSegments(
         new THREE.EdgesGeometry(cell.geometry),
-        new THREE.LineBasicMaterial({ color: isBuyCell ? 0x6f765c : (item ? 0x3f9c72 : 0x2a493a), transparent: true, opacity: 0.8 }),
+        new THREE.LineBasicMaterial({ color: isBuyCell ? 0x777777 : (item ? 0x666666 : 0x333333), transparent: true, opacity: 0.72 }),
       );
       cellOutline.position.copy(cell.position);
       cellOutline.userData = { ...cell.userData };
       flowerGroup?.add(cellOutline);
       if (!item) return;
+      nextBadges.push({ nodeId: item.nodeId, generation: item.generation, age: item.age, cellCount: item.cellCount, protection: item.protection, anchor: new THREE.Vector3(x + 1.48, y + 0.62, z + 1.48), x: 0, y: 0, visible: false });
       const baked = decodeBakedMesh(item.bakedMesh);
       const geometry = new THREE.BufferGeometry();
       const positions = baked.positions.slice();
@@ -254,17 +242,29 @@ const rebuildScene = () => {
       edges.renderOrder = 2;
       edges.userData.item = item;
       flowerGroup?.add(edges);
-      const badge = createCellBadge(item);
-      if (badge) {
-        badge.position.set(x + 1.2, y + 0.62, z + 1.15);
-        flowerGroup?.add(badge);
-      }
     } catch {
       // Invalid server payloads are omitted; codec validation prevents saving new ones.
     }
   });
   scene.add(flowerGroup);
+  badges.value = nextBadges;
+  badgeCameraSignature = '';
   updateCamera();
+};
+
+const updateBadges = () => {
+  if (!camera || !viewport.value) return;
+  const signature = `${camera.position.x.toFixed(4)}:${camera.position.y.toFixed(4)}:${camera.position.z.toFixed(4)}:${camera.zoom.toFixed(4)}:${controls?.target.x.toFixed(4)}:${controls?.target.y.toFixed(4)}:${controls?.target.z.toFixed(4)}`;
+  if (signature === badgeCameraSignature) return;
+  badgeCameraSignature = signature;
+  const width = viewport.value.clientWidth;
+  const height = viewport.value.clientHeight;
+  for (const badge of badges.value) {
+    const projected = badge.anchor.clone().project(camera!);
+    badge.x = Math.max(8, Math.min(width - 112, (projected.x * 0.5 + 0.5) * width));
+    badge.y = Math.max(8, Math.min(height - 54, (-projected.y * 0.5 + 0.5) * height));
+    badge.visible = projected.z > -1 && projected.z < 1 && Math.abs(projected.x) < 1.08 && Math.abs(projected.y) < 1.08;
+  }
 };
 
 const selectAtPointer = (event: PointerEvent) => {
@@ -367,7 +367,8 @@ const animateGarden = (now: number) => {
     const wind = object.material?.userData?.flowerWind;
     if (wind?.time) wind.time.value = seconds;
   });
-  if (renderer && scene && camera) renderer.render(scene, camera);
+  updateBadges();
+  if (renderer && scene && camera) composer?.render();
 };
 
 const openSelected = async () => {
@@ -407,8 +408,8 @@ const confirmAction = async (action: string) => {
 onMounted(async () => {
   if (!viewport.value) return;
   scene = new THREE.Scene();
-  scene.background = new THREE.Color('#070b12');
-  scene.fog = new THREE.FogExp2(0x081019, 0.014);
+  scene.background = new THREE.Color('#050505');
+  scene.fog = new THREE.FogExp2(0x050505, 0.008);
   camera = new THREE.OrthographicCamera(-8, 8, 8, -8, 0.1, 100);
   camera.position.set(12, 10, 12);
   camera.lookAt(0, 1, 0);
@@ -418,6 +419,7 @@ onMounted(async () => {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1;
   viewport.value.appendChild(renderer.domElement);
+  ({ composer } = createFlowerComposer(renderer, scene, camera, 1, 1, Math.min(2, window.devicePixelRatio || 1)));
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.1;
@@ -431,21 +433,12 @@ onMounted(async () => {
   controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
   controls.touches.ONE = THREE.TOUCH.ROTATE;
   controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
-  scene.add(new THREE.AmbientLight(0xcccccc, 0.45));
-  camera.add(new THREE.PointLight(0xffffff, 0.55, 0, 0));
-  scene.add(camera);
+  addFlowerStudioLights(scene, camera);
   const key = new THREE.DirectionalLight(0xffffff, 0.2);
   key.position.set(6, 12, 8);
   key.shadow.bias = 0.0006;
   key.shadow.normalBias = 0.03;
   scene.add(key);
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(55, 32, 18), new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    vertexShader: 'varying vec3 vWorld; void main(){ vWorld = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'varying vec3 vWorld; void main(){ float h = clamp(normalize(vWorld).y * 0.5 + 0.5, 0.0, 1.0); vec3 low = vec3(0.018, 0.045, 0.052); vec3 high = vec3(0.055, 0.07, 0.12); gl_FragColor = vec4(mix(low, high, smoothstep(0.0, 1.0, h)), 1.0); }',
-  }));
-  scene.add(sky);
   resizeObserver = new ResizeObserver(updateCamera);
   resizeObserver.observe(viewport.value);
   updateCamera();
@@ -462,6 +455,7 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect();
   controls?.dispose();
   disposeGroup();
+  composer?.dispose();
   renderer?.dispose();
   renderer?.domElement.remove();
 });
@@ -476,6 +470,11 @@ onBeforeUnmount(() => {
 .garden-toolbar span { @apply ml-auto font-mono text-[8px] uppercase text-dark-600; }
 .garden-viewport { @apply relative min-h-0 flex-1 overflow-hidden; touch-action: none; }
 .garden-viewport :deep(canvas) { @apply absolute inset-0 h-full w-full; }
+.slot-labels { @apply pointer-events-none absolute inset-0 z-10 overflow-hidden; }
+.slot-badge { @apply absolute left-0 top-0 flex w-28 flex-wrap items-baseline gap-x-1 rounded-lg border border-white/10 bg-black/80 px-2 py-1.5 text-left shadow-glass backdrop-blur-glass transition-opacity; }
+.slot-badge span { @apply font-mono text-[7px] uppercase tracking-wider text-primary-400; }
+.slot-badge strong { @apply font-mono text-[9px] font-normal text-white; }
+.slot-badge small { @apply w-full truncate font-mono text-[7px] uppercase text-dark-500; }
 .garden-state { @apply absolute inset-0 z-10 flex items-center justify-center p-8 text-center font-mono text-xs text-dark-500 pointer-events-none; }
 .garden-state.error { @apply text-red-300; }
 .garden-card { @apply absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-3 rounded-2xl border border-primary-500/15 bg-black/85 p-3 backdrop-blur-xl; box-shadow: 0 18px 50px rgb(0 0 0 / 0.48), inset 0 1px rgb(255 255 255 / 0.04); }

@@ -43,7 +43,7 @@ export const useGardenStore = defineStore('garden', () => {
   };
   const persistLocalState = () => {
     try {
-      const metadata = items.value.map(({ bakedMesh, ...item }) => item);
+      const metadata = items.value.map(({ bakedMesh, specimen, ...item }) => item);
       localStorage.setItem(stateCacheKey(), JSON.stringify({ items: metadata, spotCount: spotCount.value, spotPrice: spotPrice.value }));
     } catch {
       // Server state remains authoritative when browser storage is unavailable.
@@ -102,15 +102,17 @@ export const useGardenStore = defineStore('garden', () => {
     return result;
   };
 
-  const bakeSelected = async (bakedMesh, stats = {}) => {
+  const bakeSelected = async (specimen, stats = {}) => {
     const node = lineageStore.selectedNode;
-    if (!node || !bakedMesh) return null;
+    if (!node || !specimen?.bakedMesh) return null;
     await lineageStore.flushPersistence();
+    const { bakedMesh, ...durableSpecimen } = specimen;
     const result = await mainStore.lineageAction('saveGarden', {
       nodeId: node.id,
       bakedMesh,
+      specimen: durableSpecimen,
       age: stats.age,
-      cellCount: stats.rootCellCount || stats.cellCount || bakedMesh.vertexCount,
+      cellCount: stats.rootCellCount || stats.cellCount || specimen.bakedMesh.vertexCount,
     });
     const item = result.item;
     cacheMesh(item, { node, contextSource: node.contextSource || [] });
@@ -136,6 +138,18 @@ export const useGardenStore = defineStore('garden', () => {
 
   const openInLab = async (item) => {
     const savedAge = Math.max(0, Number(item.age) || flowerStore.mutationAutoGrowAge);
+    const existing = lineageStore.nodes[item.nodeId];
+    if (existing?.flower) {
+      existing.flower.previewBakedMesh = cachedMesh(item);
+      if (item.specimen?.biology) {
+        existing.specimen = { ...item.specimen, bakedMesh: existing.flower.previewBakedMesh };
+        existing.flower.previewSpecimenSnapshot = existing.specimen;
+        existing.flower.previewAutoGrowAge = item.specimen.biology.age;
+        void lineageStore.persistSpecimen(existing.id, existing.specimen).catch(() => {});
+      }
+      lineageStore.select(existing.id);
+      return existing;
+    }
     const cached = cachedLineage(item);
     let loaded;
     try {
@@ -149,8 +163,14 @@ export const useGardenStore = defineStore('garden', () => {
     const flower = flowerStore.createFlower(genotype);
     flower.previewAutoGrowAge = savedAge;
     flower.previewBakedMesh = cachedMesh(item);
+    if (item.specimen?.biology) {
+      flower.previewSpecimenSnapshot = { ...item.specimen, bakedMesh: flower.previewBakedMesh };
+      flower.previewAutoGrowAge = item.specimen.biology.age;
+    }
     cacheMesh(item, { node: loaded.node, contextSource: loaded.context.source });
     const node = lineageStore.addAcquiredNode(loaded.node, flower, loaded.context.source);
+    if (item.specimen?.biology) await lineageStore.persistSpecimen(node.id, flower.previewSpecimenSnapshot);
+    else await lineageStore.attachStoredSpecimen(node);
     return node;
   };
 

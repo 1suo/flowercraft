@@ -7,6 +7,7 @@ import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendErr
 import { sha256Json, validateContextSource } from './_utils/lineage.js';
 import { DnaStore } from '../src/store/DnaStore_DnaStore.js';
 import { validateBakedMesh } from '../src/flower/bakedMesh.js';
+import { validateSpecimenRecord } from '../src/flower/specimenSnapshot.js';
 import { ECONOMY } from './_utils/economy.js';
 
 function serializeNode(doc: DocumentSnapshot) {
@@ -108,6 +109,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const payload = body.payload && typeof body.payload === 'object' ? body.payload : {};
     const now = Date.now();
 
+    if (action === 'listUserLineages') {
+      const userRef = db.collection('users').doc(userId);
+      const [created, owned, entitlements] = await Promise.all([
+        db.collection('lineageNodes').where('creatorId', '==', userId).limit(240).get(),
+        db.collection('lineageNodes').where('ownerUserId', '==', userId).limit(240).get(),
+        userRef.collection('entitlements').limit(240).get(),
+      ]);
+      const acquiredIds = entitlements.docs.map((doc) => String(doc.data()?.nodeId || doc.id));
+      const acquired = acquiredIds.length ? await db.getAll(...acquiredIds.map((id) => db.collection('lineageNodes').doc(id))) : [];
+      const nodeMap = new Map([...created.docs, ...owned.docs, ...acquired.filter((doc) => doc.exists)].map((doc) => [doc.id, serializeNode(doc)]));
+      let ancestry = [...nodeMap.values()].map((node: any) => node.primaryParentNodeId).filter(Boolean);
+      while (ancestry.length && nodeMap.size < 400) {
+        const ids = Array.from(new Set(ancestry.filter((id) => !nodeMap.has(String(id))))).slice(0, 80);
+        if (!ids.length) break;
+        const docs = await db.getAll(...ids.map((id) => db.collection('lineageNodes').doc(String(id))));
+        ancestry = [];
+        for (const doc of docs) {
+          if (!doc.exists) continue;
+          const node: any = serializeNode(doc);
+          nodeMap.set(doc.id, node);
+          if (node.primaryParentNodeId) ancestry.push(node.primaryParentNodeId);
+        }
+      }
+      const nodes = [...nodeMap.values()].sort((a: any, b: any) => Number(a.createdAt) - Number(b.createdAt));
+      const contextIds = Array.from(new Set(nodes.map((node: any) => node.effectiveContextId).filter(Boolean)));
+      const contextDocs = contextIds.length ? await db.getAll(...contextIds.map((id) => db.collection('chemicalContexts').doc(String(id)))) : [];
+      const contexts = Object.fromEntries(contextDocs.filter((doc) => doc.exists).map((doc) => [doc.id, { id: doc.id, ...doc.data() }]));
+      return res.status(200).json({ nodes, contexts });
+    }
+
     if (action === 'listGarden') {
       const userRef = db.collection('users').doc(userId);
       const stateRef = userRef.collection('gardenState').doc('config');
@@ -175,6 +206,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       } catch (error) {
         throw new ApiError(400, 'invalid_baked_mesh', error instanceof Error ? error.message : 'Baked mesh is invalid');
       }
+      let specimen: any = null;
+      if (payload.specimen) {
+        try {
+          validateSpecimenRecord(payload.specimen);
+          specimen = payload.specimen;
+        } catch (error) {
+          throw new ApiError(400, 'invalid_specimen', error instanceof Error ? error.message : 'Specimen snapshot is invalid');
+        }
+      }
       const nodeRef = db.collection('lineageNodes').doc(nodeId);
       const entitlementRef = db.collection('users').doc(userId).collection('entitlements').doc(nodeId);
       const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
@@ -199,6 +239,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         age: Math.max(0, Math.floor(Number(payload.age) || 0)),
         cellCount: Math.max(0, Math.floor(Number(payload.cellCount) || bakedMesh.vertexCount)),
         bakedMesh,
+        specimen,
         slotIndex: existingGardenDoc.data()?.slotIndex ?? null,
         createdAt: now,
         updatedAt: now,
@@ -404,6 +445,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           updatedAt: now,
         }));
       });
+      await Promise.all(updated.map(async (item) => {
+        const gardenRef = db.collection('users').doc(userId).collection('garden').doc(item.id);
+        const gardenDoc = await gardenRef.get();
+        if (gardenDoc.exists) await gardenRef.update({ specimen: null, updatedAt: now });
+      }));
       return res.status(200).json({ contextId, nodes: updated });
     }
 

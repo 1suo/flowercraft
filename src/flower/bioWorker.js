@@ -1,6 +1,7 @@
 import { Flower } from "./flower.js";
 import { Genotype } from "./genotype.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
+import { exportFlowerSnapshot, hydrateFlowerSnapshot } from './specimenSnapshot.js';
 
 let flower = null;
 
@@ -49,6 +50,17 @@ self.onmessage = async (event) => {
   const { type, data } = event.data;
 
   switch (type) {
+    case "initSnapshot":
+      flower = hydrateFlowerSnapshot(data.snapshot);
+      sendUpdate();
+      self.postMessage({ type: 'growComplete', data: { age: flower.age, cellCount: flower.cells.length, actualCells: 0 } });
+      break;
+
+    case "getSnapshot":
+      if (!flower) return;
+      self.postMessage({ type: 'snapshot', data: { requestId: data.requestId, snapshot: exportFlowerSnapshot(flower) } });
+      break;
+
     case "init":
       const genotype = Genotype.fromHexString(data.genotypeHex);
       flower = new Flower(genotype, {

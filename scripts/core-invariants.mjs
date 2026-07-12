@@ -17,6 +17,7 @@ import { PhysicsXPBD } from '../src/flower/physicsXPBD.js';
 import { prepareTopologyHandoff } from '../src/flower/topologyHandoff.js';
 import { orientTriangleIndices, triangleSignedVolume } from '../src/flower/triangleOrientation.js';
 import { createFlowerSurfaceMaterial } from '../src/flower/flowerSurfaceMaterial.js';
+import { exportFlowerSnapshot, hydrateFlowerSnapshot } from '../src/flower/specimenSnapshot.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
   const seen = new Set();
@@ -1380,9 +1381,12 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   );
   const rendererSource = readFileSync(new URL('../src/components/FlowerRenderer.vue', import.meta.url), 'utf8');
   const flowerSurfaceMaterialSource = readFileSync(new URL('../src/flower/flowerSurfaceMaterial.js', import.meta.url), 'utf8');
+  const flowerRenderProfileSource = readFileSync(new URL('../src/flower/flowerRenderProfile.js', import.meta.url), 'utf8');
   const gardenSource = readFileSync(new URL('../src/components/GardenTab.vue', import.meta.url), 'utf8');
   const phytoLabSource = readFileSync(new URL('../src/components/lab/PhytoLab.vue', import.meta.url), 'utf8');
   const gardenStoreSource = readFileSync(new URL('../src/store/gardenStore.js', import.meta.url), 'utf8');
+  const specimenRepositorySource = readFileSync(new URL('../src/store/specimenRepository.js', import.meta.url), 'utf8');
+  const bioWorkerSource = readFileSync(new URL('../src/flower/bioWorker.js', import.meta.url), 'utf8');
   assert.doesNotMatch(
     rendererSource,
     /Math\.abs\(dir\.y\)/,
@@ -1407,8 +1411,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.match(shaderProbe.fragmentShader, /opacity \* vFlowerAlpha/, 'physical face shader should apply vertex chemical alpha');
   surfaceMaterial.dispose();
   assert.doesNotMatch(rendererSource, /new SSAOPass\(/, 'thin double-sided flower tissue should not receive SSAO black bands');
-  assert.match(rendererSource, /new THREE\.AmbientLight\(0xcccccc, 0\.55\)/, 'Lab should use the neutral official-example ambient setup');
-  assert.match(rendererSource, /camera\.add\(new THREE\.PointLight\(0xffffff, 0\.8, 0, 0\)\)/, 'Lab should use a camera-mounted studio point light');
+  assert.match(rendererSource, /addFlowerStudioLights\(scene, camera\)/, 'Lab should use the shared flower studio lighting profile');
+  assert.match(flowerRenderProfileSource, /ambientIntensity:\s*0\.55[\s\S]*?pointIntensity:\s*0\.8/, 'shared flower profile should retain the neutral Lab light values');
   assert.doesNotMatch(
     rendererSource,
     /composer\.render\(\);\s*renderer\.setRenderTarget/,
@@ -1424,10 +1428,14 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.match(gardenSource, /emit\('openLab', item\.nodeId\);[\s\S]*?await garden\.openInLab\(item\)/, 'Garden should return to Lab before asynchronous restoration');
   assert.match(rendererSource, /applyBakedPreview\(props\.flower\?\.previewBakedMesh\)/, 'Lab should display the cached baked mesh while biology reconstructs');
   assert.match(gardenStoreSource, /localStorage\.setItem[\s\S]*?previewBakedMesh = cachedMesh/, 'Garden should cache and restore baked visual meshes locally');
+  assert.match(specimenRepositorySource, /indexedDB\.open[\s\S]*?objectStore[\s\S]*?put/, 'complete local specimens should use IndexedDB');
+  assert.doesNotMatch(specimenRepositorySource, /localStorage/, 'complete specimen payloads must not be written to localStorage');
+  assert.match(bioWorkerSource, /case "initSnapshot":[\s\S]*?hydrateFlowerSnapshot\(data\.snapshot\)[\s\S]*?sendUpdate\(\)/, 'worker snapshot restoration should hydrate directly');
   assert.match(phytoLabSource, /if \(hasDraft\.value\)[\s\S]*?replayRemaining[\s\S]*?paidSteps/, 'mutation and owned-lineage replay should bypass paid growth before new growth');
   assert.doesNotMatch(phytoLabSource, /paidSteps\s*\*\s*3/, 'Lab growth reservations must not cap legal multi-cell rewrites to three cells per step');
   assert.match(phytoLabSource, /:draft-auto-grow-to-age="draftFlower\?\.mutationParams\?\.previewAge/, 'mutation drafts must use their own preview age instead of a restored parent age');
-  assert.match(gardenSource, /GARDEN_FLOWER_SCALE\s*=\s*0\.01[\s\S]*?mesh\.scale\.setScalar\(GARDEN_FLOWER_SCALE\)[\s\S]*?edges\.scale\.copy\(mesh\.scale\)/, 'Garden must render baked flowers at one-percent display scale without rewriting stored coordinates');
+  assert.match(gardenSource, /GARDEN_FLOWER_SCALE\s*=\s*0\.0[13][\s\S]*?mesh\.scale\.setScalar\(GARDEN_FLOWER_SCALE\)[\s\S]*?edges\.scale\.copy\(mesh\.scale\)/, 'Garden must apply one presentation-only scale to faces and edges without rewriting stored coordinates');
+  assert.match(gardenSource, /class="slot-badge"[\s\S]*?createFlowerComposer[\s\S]*?addFlowerStudioLights\(scene, camera\)/, 'Garden must use app-styled DOM labels and the Lab lighting/output profile');
   assert.doesNotMatch(
     rendererSource,
     /const backFaceMaterial = createFaceMaterial/,
@@ -2114,6 +2122,27 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     100,
     'autoinject context should be maintained after each grow step',
   );
+}
+
+{
+  const genotype = new Genotype([new Gene(8, 'GAGAAGGA')]);
+  const flower = new Flower(genotype, { contextSource: makeContextSource('snapshot-context', 600) });
+  for (let step = 0; step < 4; step++) await flower.grow();
+  if (flower.cells.length === 1) {
+    const daughter = flower.cells[0].divide(1);
+    flower.cells.push(daughter);
+    flower.cellsById.set(daughter.id, daughter);
+    flower.graph.addEdge([0, 1]);
+    flower.topologyContextCache.clear();
+  }
+  const saved = exportFlowerSnapshot(flower);
+  const restored = hydrateFlowerSnapshot(saved);
+  assert.equal(restored.age, flower.age, 'specimen hydration should preserve age without replay');
+  assert.deepEqual(restored.graph.snapshot(), flower.graph.snapshot(), 'specimen hydration should preserve hypergraph topology');
+  assert.deepEqual(exportFlowerSnapshot(restored), saved, 'specimen biological state should round-trip exactly');
+  await flower.grow();
+  await restored.grow();
+  assert.deepEqual(exportFlowerSnapshot(restored), exportFlowerSnapshot(flower), 'a restored specimen should preserve the next ontogenesis result');
 }
 
 console.log('core invariants passed');

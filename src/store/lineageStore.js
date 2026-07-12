@@ -2,6 +2,7 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { useStore } from './index.js';
 import { useFlowerStore } from './flowerStore.js';
+import { deleteSpecimen, loadSpecimen, saveSpecimen } from './specimenRepository.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -14,6 +15,8 @@ export const useLineageStore = defineStore('lineage', () => {
   const flowerStore = useFlowerStore();
   let rootCreation = null;
   let persistenceQueue = Promise.resolve();
+  const userId = () => String(mainStore.profile?.id || 'local');
+  const selectionKey = () => `flowercraft:lineage-selection:${userId()}`;
 
   const queuePersistence = (nodeId, task) => {
     nodes.value[nodeId] = { ...nodes.value[nodeId], syncState: 'pending' };
@@ -62,9 +65,59 @@ export const useLineageStore = defineStore('lineage', () => {
   const storeNode = (serverNode, flower, contextSource) => {
     nodes.value[serverNode.id] = { ...serverNode, flower, contextSource: clone(contextSource || []) };
     selectedNodeId.value = serverNode.id;
+    try { localStorage.setItem(selectionKey(), serverNode.id); } catch {}
     flowerStore.setActiveGenotype(flower.genotype);
     if (contextSource?.length) flowerStore.setEnvironmentContextSource(contextSource, serverNode.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
     return nodes.value[serverNode.id];
+  };
+
+  const persistSpecimen = async (nodeId, specimen) => {
+    if (!nodeId || !specimen) return false;
+    await saveSpecimen(userId(), nodeId, specimen);
+    const node = nodes.value[nodeId];
+    if (node) {
+      node.specimen = specimen;
+      node.flower.previewSpecimenSnapshot = specimen;
+      node.flower.previewBakedMesh = specimen.bakedMesh || node.flower.previewBakedMesh;
+      node.flower.previewAutoGrowAge = specimen.biology?.age ?? node.flower.previewAutoGrowAge;
+    }
+    return true;
+  };
+
+  const attachStoredSpecimen = async (node) => {
+    const specimen = node.specimen || await loadSpecimen(userId(), node.id).catch(() => null);
+    if (!specimen) return node;
+    node.specimen = specimen;
+    node.flower.previewSpecimenSnapshot = specimen;
+    node.flower.previewBakedMesh = specimen.bakedMesh || null;
+    node.flower.previewAutoGrowAge = specimen.biology?.age ?? 0;
+    return node;
+  };
+
+  const discardSpecimen = async (nodeId) => {
+    const node = nodes.value[nodeId];
+    if (node) {
+      delete node.specimen;
+      delete node.flower?.previewSpecimenSnapshot;
+    }
+    await deleteSpecimen(userId(), nodeId).catch(() => {});
+  };
+
+  const bootstrap = async () => {
+    const result = await mainStore.lineageAction('listUserLineages');
+    for (const serverNode of result.nodes || []) {
+      const contextSource = result.contexts?.[serverNode.effectiveContextId]?.source || [];
+      const genotype = flowerStore.genotypeFromHexString(serverNode.genotypeHex);
+      const flower = flowerStore.createFlower(genotype);
+      const node = { ...serverNode, flower, contextSource: clone(contextSource), syncState: 'synced' };
+      nodes.value[node.id] = node;
+      await attachStoredSpecimen(node);
+    }
+    let preferred = null;
+    try { preferred = localStorage.getItem(selectionKey()); } catch {}
+    const selected = (preferred && nodes.value[preferred]) || Object.values(nodes.value).sort((a, b) => Number(b.updatedAt || b.createdAt) - Number(a.updatedAt || a.createdAt))[0];
+    if (selected) select(selected.id);
+    return selected || null;
   };
 
   const createRoot = async (flower, contextSource, source = 'generated') => {
@@ -159,16 +212,20 @@ export const useLineageStore = defineStore('lineage', () => {
     }
     nodes.value[node.id] = { ...node, contextSource: clone(contextSource), syncState: 'pending' };
     flowerStore.setEnvironmentContextSource(contextSource, 'lineage-override');
+    let affectedIds = [node.id];
     queuePersistence(node.id, async () => {
       const context = await persistContext(contextSource, `Generation ${node.generation} context`);
       const result = await mainStore.lineageAction('setContext', { nodeId: node.id, contextId: context.contextId });
+      affectedIds = (result.nodes || []).map((updated) => updated.id);
       for (const updated of result.nodes || []) {
         const local = nodes.value[updated.id];
         if (local) nodes.value[updated.id] = { ...local, ...updated, contextSource: clone(contextSource) };
+        await discardSpecimen(updated.id);
       }
       return result.nodes?.find((updated) => updated.id === node.id) || nodes.value[node.id];
     });
-    return nodes.value[node.id];
+    await persistenceQueue;
+    return { node: nodes.value[node.id], affectedIds };
   };
 
   const select = (nodeId) => {
@@ -177,6 +234,7 @@ export const useLineageStore = defineStore('lineage', () => {
     selectedNodeId.value = nodeId;
     flowerStore.setActiveGenotype(node.flower.genotype);
     flowerStore.setEnvironmentContextSource(node.contextSource, node.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
+    try { localStorage.setItem(selectionKey(), nodeId); } catch {}
     return node;
   };
 
@@ -188,6 +246,7 @@ export const useLineageStore = defineStore('lineage', () => {
     if (!nodes.value[nodeId]) return;
     delete nodes.value[nodeId];
     if (selectedNodeId.value === nodeId) selectedNodeId.value = null;
+    void deleteSpecimen(userId(), nodeId).catch(() => {});
   };
 
   const mintSelected = async (tonConnectUI) => {
@@ -265,5 +324,9 @@ export const useLineageStore = defineStore('lineage', () => {
     select,
     mintSelected,
     reset,
+    bootstrap,
+    persistSpecimen,
+    attachStoredSpecimen,
+    discardSpecimen,
   };
 });
