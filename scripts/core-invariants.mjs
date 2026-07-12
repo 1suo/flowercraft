@@ -1658,9 +1658,28 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const diluteCell = new Cell(206, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
   diluteCell.chemicalContext = new Map([[redChemical.id, { chemical: redChemical, amount: 10 }]]);
   diluteCell.markChemistryChanged();
-  assert.ok(
-    Math.max(...denseCell.getColor().metabolic) < Math.max(...diluteCell.getColor().metabolic),
-    'absolute molecular concentration should lower cell reflectance through optical depth',
+  assert.deepEqual(
+    denseCell.getColor().metabolic.map((value) => value.toFixed(9)),
+    diluteCell.getColor().metabolic.map((value) => value.toFixed(9)),
+    'total amount of the same local chromophore should affect opacity rather than impose a face-value gradient',
+  );
+
+  const redDominantCell = new Cell(207, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  redDominantCell.chemicalContext = new Map([
+    [redChemical.id, { chemical: redChemical, amount: 100 }],
+    [blueChemical.id, { chemical: blueChemical, amount: 1 }],
+  ]);
+  redDominantCell.markChemistryChanged();
+  const blueDominantCell = new Cell(208, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  blueDominantCell.chemicalContext = new Map([
+    [redChemical.id, { chemical: redChemical, amount: 1 }],
+    [blueChemical.id, { chemical: blueChemical, amount: 100 }],
+  ]);
+  blueDominantCell.markChemistryChanged();
+  assert.notDeepEqual(
+    redDominantCell.getColor().metabolic.map((value) => value.toFixed(6)),
+    blueDominantCell.getColor().metabolic.map((value) => value.toFixed(6)),
+    'changing the locally strongest wavelength-selective molecule should change cell color',
   );
 }
 

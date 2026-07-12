@@ -1,11 +1,8 @@
 import { GeneVM } from "./genevm.js";
 import { Chemical, ChemicalRegistry, projectMolecularEdgeRgb, projectMolecularTraitRgb } from "./chemical.js";
 import { orderedMapEntries, stableHashUint, structuralKeyOf } from "./determinism.js";
-import { reflectanceFromCoefficients, spectrumToLinearRgb, VISIBLE_WAVELENGTHS } from "./molecularSpectrum.js";
 
 const MAX_CHEMICALS_BASE = 8; // Visual saturation reference.
-const CELL_OPTICAL_DEPTH_UNIT = 2048;
-const CELL_MAX_OPTICAL_DEPTH = 1.8;
 const CHEMICAL_CAPACITY = 16;
 const TRANSFER_CHEMICAL_LIMIT = 4;
 const CONTEXT_BYTE_COUNT = 16;
@@ -545,69 +542,52 @@ export class Cell {
     if (this._moleculeRenderProjectionCache?.signature === signature) return this._moleculeRenderProjectionCache.value;
 
     let totalWeight = 0;
-    let absorption = [0, 0, 0];
-    let edgeAbsorption = [0, 0, 0];
-    let spectralAbsorption = VISIBLE_WAVELENGTHS.map(() => 0);
-    let spectralScattering = VISIBLE_WAVELENGTHS.map(() => 0);
-    let edgeSpectralAbsorption = VISIBLE_WAVELENGTHS.map(() => 0);
-    let edgeSpectralScattering = VISIBLE_WAVELENGTHS.map(() => 0);
     let opacity = 0;
     let edgeOpacity = 0;
     let specificity = 0;
-    let edgeDifferentiation = 0;
+    let chromophore = null;
+    let chromophoreScore = -1;
+    let chromophoreAmount = 0;
     for (const [id, item] of orderedMapEntries(this.chemicalContext, ([key, entry]) => `${structuralKeyOf(entry.chemical)}:${key}`)) {
       const amount = Number(item?.amount) || 0;
       const chemical = item?.chemical;
       if (!chemical || amount <= 0) continue;
       const projection = chemical.getRenderProjection?.() || this.getFallbackMoleculeProjection(chemical);
       const weight = amount;
-      absorption[0] += (projection.absorption?.[0] ?? (1 - (projection.rgb?.[0] ?? 0.5))) * weight;
-      absorption[1] += (projection.absorption?.[1] ?? (1 - (projection.rgb?.[1] ?? 0.5))) * weight;
-      absorption[2] += (projection.absorption?.[2] ?? (1 - (projection.rgb?.[2] ?? 0.5))) * weight;
-      edgeAbsorption[0] += (projection.edgeAbsorption?.[0] ?? projection.absorption?.[0] ?? (1 - (projection.edgeRgb?.[0] ?? projection.rgb?.[0] ?? 0.5))) * weight;
-      edgeAbsorption[1] += (projection.edgeAbsorption?.[1] ?? projection.absorption?.[1] ?? (1 - (projection.edgeRgb?.[1] ?? projection.rgb?.[1] ?? 0.5))) * weight;
-      edgeAbsorption[2] += (projection.edgeAbsorption?.[2] ?? projection.absorption?.[2] ?? (1 - (projection.edgeRgb?.[2] ?? projection.rgb?.[2] ?? 0.5))) * weight;
-      for (let index = 0; index < VISIBLE_WAVELENGTHS.length; index++) {
-        spectralAbsorption[index] += (projection.spectralAbsorption?.[index] ?? 0) * weight;
-        spectralScattering[index] += (projection.spectralScattering?.[index] ?? 0) * weight;
-        edgeSpectralAbsorption[index] += (projection.edgeSpectralAbsorption?.[index] ?? projection.spectralAbsorption?.[index] ?? 0) * weight;
-        edgeSpectralScattering[index] += (projection.edgeSpectralScattering?.[index] ?? projection.spectralScattering?.[index] ?? 0) * weight;
+      const opticalScore = weight;
+      if (opticalScore > chromophoreScore) {
+        chromophore = { id, projection };
+        chromophoreScore = opticalScore;
+        chromophoreAmount = amount;
       }
       opacity += (projection.opacity || 0) * weight;
       edgeOpacity += (projection.edgeOpacity || 0) * weight;
       specificity += (projection.specificity || 0) * weight;
-      edgeDifferentiation += (projection.edgeDifferentiation || 0) * weight;
       totalWeight += weight;
     }
 
     let projection;
-    if (totalWeight > 0) {
-      absorption = absorption.map((channel) => clamp01(channel / totalWeight));
-      edgeAbsorption = edgeAbsorption.map((channel) => clamp01(channel / totalWeight));
-      spectralAbsorption = spectralAbsorption.map((value) => value / totalWeight);
-      spectralScattering = spectralScattering.map((value) => clamp01(value / totalWeight));
-      edgeSpectralAbsorption = edgeSpectralAbsorption.map((value) => value / totalWeight);
-      edgeSpectralScattering = edgeSpectralScattering.map((value) => clamp01(value / totalWeight));
-      const opticalDepth = CELL_MAX_OPTICAL_DEPTH * totalWeight / (totalWeight + CELL_OPTICAL_DEPTH_UNIT);
-      const spectrum = reflectanceFromCoefficients(spectralAbsorption, spectralScattering, opticalDepth);
-      const edgeSpectrum = reflectanceFromCoefficients(edgeSpectralAbsorption, edgeSpectralScattering, opticalDepth);
-      const rgb = spectrumToLinearRgb(spectrum);
-      const edgeRgb = spectrumToLinearRgb(edgeSpectrum);
+    if (totalWeight > 0 && chromophore) {
+      const selected = chromophore.projection;
+      const rgb = (selected.rgb || [0.5, 0.5, 0.5]).map(clamp01);
+      const edgeRgb = (selected.edgeRgb || rgb).map(clamp01);
       const rgbMax = Math.max(...rgb);
       const rgbMin = Math.min(...rgb);
       projection = {
         rgb,
-        absorption,
-        spectrum,
-        spectralAbsorption,
-        spectralScattering,
-        opticalDepth,
+        absorption: selected.absorption,
+        spectrum: selected.spectrum,
+        spectralAbsorption: selected.spectralAbsorption,
+        spectralScattering: selected.spectralScattering,
+        opticalDepth: 1,
         edgeRgb,
-        edgeAbsorption,
-        edgeSpectrum,
-        edgeSpectralAbsorption,
-        edgeSpectralScattering,
-        edgeDifferentiation: clamp01(edgeDifferentiation / totalWeight),
+        edgeAbsorption: selected.edgeAbsorption,
+        edgeSpectrum: selected.edgeSpectrum,
+        edgeSpectralAbsorption: selected.edgeSpectralAbsorption,
+        edgeSpectralScattering: selected.edgeSpectralScattering,
+        edgeDifferentiation: clamp01(selected.edgeDifferentiation || 0),
+        chromophoreId: chromophore.id,
+        chromophoreShare: clamp01(chromophoreAmount / totalWeight),
         saturation: rgbMax > 0.000001 ? clamp01((rgbMax - rgbMin) / rgbMax) : 0,
         value: rgbMax,
         opacity: clamp01(opacity / totalWeight),
