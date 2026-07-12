@@ -10,6 +10,7 @@ const ownershipKey = () => Array.from(globalThis.crypto.getRandomValues(new Uint
 export const useLineageStore = defineStore('lineage', () => {
   const nodes = ref(/** @type {Record<string, any>} */ ({}));
   const selectedNodeId = ref(/** @type {string|null} */ (null));
+  const branchTipNodeId = ref(/** @type {string|null} */ (null));
   const mintingProgress = ref(/** @type {any} */ (null));
   const persistenceError = ref('');
   const mainStore = useStore();
@@ -18,6 +19,7 @@ export const useLineageStore = defineStore('lineage', () => {
   let persistenceQueue = Promise.resolve();
   const userId = () => String(mainStore.profile?.id || 'local');
   const selectionKey = () => `flowercraft:lineage-selection:${userId()}`;
+  const branchTipKey = () => `flowercraft:lineage-tip:${userId()}`;
 
   const queuePersistence = (nodeId, task) => {
     nodes.value[nodeId] = { ...nodes.value[nodeId], syncState: 'pending' };
@@ -39,9 +41,9 @@ export const useLineageStore = defineStore('lineage', () => {
   };
 
   const selectedNode = computed(() => selectedNodeId.value ? nodes.value[selectedNodeId.value] || null : null);
-  const selectedPath = computed(() => {
+  const pathTo = (startNode) => {
     const path = [];
-    let node = selectedNode.value;
+    let node = startNode;
     const visited = new Set();
     while (node && !visited.has(node.id)) {
       visited.add(node.id);
@@ -49,7 +51,9 @@ export const useLineageStore = defineStore('lineage', () => {
       node = node.primaryParentNodeId ? nodes.value[node.primaryParentNodeId] : null;
     }
     return path;
-  });
+  };
+  const selectedPath = computed(() => pathTo(selectedNode.value));
+  const displayPath = computed(() => pathTo(branchTipNodeId.value ? nodes.value[branchTipNodeId.value] : selectedNode.value));
   const childrenByParent = computed(() => Object.values(nodes.value).reduce((result, node) => {
     for (const parentId of node.parentNodeIds || []) {
       (result[parentId] ||= []).push(node);
@@ -66,7 +70,9 @@ export const useLineageStore = defineStore('lineage', () => {
   const storeNode = (serverNode, flower, contextSource) => {
     nodes.value[serverNode.id] = { ...serverNode, flower, contextSource: clone(contextSource || []) };
     selectedNodeId.value = serverNode.id;
+    branchTipNodeId.value = serverNode.id;
     try { localStorage.setItem(selectionKey(), serverNode.id); } catch {}
+    try { localStorage.setItem(branchTipKey(), serverNode.id); } catch {}
     flowerStore.setActiveGenotype(flower.genotype);
     if (contextSource?.length) flowerStore.setEnvironmentContextSource(contextSource, serverNode.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
     return nodes.value[serverNode.id];
@@ -163,7 +169,12 @@ export const useLineageStore = defineStore('lineage', () => {
     let preferred = null;
     try { preferred = localStorage.getItem(selectionKey()); } catch {}
     const selected = (preferred && nodes.value[preferred]) || Object.values(nodes.value).sort((a, b) => Number(b.updatedAt || b.createdAt) - Number(a.updatedAt || a.createdAt))[0];
-    if (selected) select(selected.id);
+    if (selected) {
+      let preferredTip = null;
+      try { preferredTip = localStorage.getItem(branchTipKey()); } catch {}
+      branchTipNodeId.value = preferredTip && nodes.value[preferredTip] ? preferredTip : selected.id;
+      select(selected.id);
+    }
     return selected || null;
   };
 
@@ -282,6 +293,10 @@ export const useLineageStore = defineStore('lineage', () => {
   const select = (nodeId) => {
     const node = nodes.value[nodeId];
     if (!node) return null;
+    if (!displayPath.value.some((candidate) => candidate.id === nodeId)) {
+      branchTipNodeId.value = nodeId;
+      try { localStorage.setItem(branchTipKey(), nodeId); } catch {}
+    }
     selectedNodeId.value = nodeId;
     flowerStore.setActiveGenotype(node.flower.genotype);
     flowerStore.setEnvironmentContextSource(node.contextSource, node.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
@@ -355,6 +370,7 @@ export const useLineageStore = defineStore('lineage', () => {
   const reset = () => {
     nodes.value = {};
     selectedNodeId.value = null;
+    branchTipNodeId.value = null;
     mintingProgress.value = null;
   };
 
@@ -363,6 +379,7 @@ export const useLineageStore = defineStore('lineage', () => {
     selectedNodeId,
     selectedNode,
     selectedPath,
+    displayPath,
     childrenByParent,
     mintingProgress,
     persistenceError,

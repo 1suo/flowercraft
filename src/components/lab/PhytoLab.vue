@@ -108,7 +108,7 @@ const parentFlower = computed(() => activeNode.value?.flower || startupFlower.va
 const activeFlower = computed(() => draftFlower.value || parentFlower.value);
 const hasDraft = computed(() => Boolean(draftFlower.value));
 const genomeLength = computed(() => activeFlower.value?.genotype?.getLinearLength?.() || 0);
-const lineageNodes = computed(() => lineageStore.selectedPath.map((node: any) => ({ ...node, generationNum: node.generation })));
+const lineageNodes = computed(() => lineageStore.displayPath.map((node: any) => ({ ...node, generationNum: node.generation })));
 const contextSubtitle = computed(() => {
   const node: any = activeNode.value;
   if (!node) return 'Loading persistent lineage…';

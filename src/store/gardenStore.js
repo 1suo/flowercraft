@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { useStore } from './index.js';
 import { useFlowerStore } from './flowerStore.js';
@@ -13,6 +13,31 @@ export const useGardenStore = defineStore('garden', () => {
   const mainStore = useStore();
   const flowerStore = useFlowerStore();
   const lineageStore = useLineageStore();
+  const inventory = computed(() => {
+    const merged = new Map(items.value.map((item) => [item.nodeId, item]));
+    for (const node of Object.values(lineageStore.nodes)) {
+      const specimen = node.specimen || node.flower?.previewSpecimenSnapshot;
+      if (!specimen?.bakedMesh || merged.has(node.id)) continue;
+      const userId = String(mainStore.profile?.id || '');
+      merged.set(node.id, {
+        nodeId: node.id,
+        rootNodeId: node.rootNodeId || node.id,
+        primaryParentNodeId: node.primaryParentNodeId || null,
+        generation: Number(node.generation) || 0,
+        tonDnaId: node.tonDnaId ?? null,
+        protection: String(node.creatorId) !== userId ? 'acquired' : (node.tonDnaId == null ? 'local' : 'minted'),
+        status: 'active',
+        age: specimen.biology?.age || 0,
+        cellCount: specimen.biology?.cells?.length || specimen.bakedMesh.vertexCount,
+        bakedMesh: specimen.bakedMesh,
+        specimen,
+        slotIndex: null,
+        updatedAt: specimen.savedAt || node.updatedAt || node.createdAt,
+        localOnly: true,
+      });
+    }
+    return [...merged.values()];
+  });
 
   const meshCacheKey = (nodeId) => `flowercraft:garden-mesh:${mainStore.profile?.id || 'local'}:${nodeId}`;
   const stateCacheKey = () => `flowercraft:garden-state:${mainStore.profile?.id || 'local'}`;
@@ -70,7 +95,7 @@ export const useGardenStore = defineStore('garden', () => {
       const result = await mainStore.lineageAction('listGarden');
       const serverItems = Array.isArray(result?.items) ? result.items : [];
       const merged = new Map(locallyStored.map((item) => [item.nodeId, item]));
-      for (const item of serverItems) merged.set(item.nodeId, { ...merged.get(item.nodeId), ...item });
+      for (const item of serverItems) merged.set(item.nodeId, { ...merged.get(item.nodeId), ...item, serverSynced: true });
       items.value = [...merged.values()].sort((a, b) => Number(b.updatedAt) - Number(a.updatedAt));
       for (const item of serverItems) cacheMesh(item);
       spotCount.value = Math.max(spotCount.value, Number(result?.spotCount) || 1);
@@ -95,6 +120,26 @@ export const useGardenStore = defineStore('garden', () => {
   };
 
   const place = async (item, slotIndex) => {
+    let serverItem = items.value.find((candidate) => candidate.nodeId === item.nodeId);
+    if (slotIndex !== null && !serverItem?.serverSynced) {
+      const node = lineageStore.nodes[item.nodeId];
+      if (!node) throw new Error('Retained lineage flower is unavailable.');
+      await lineageStore.attachStoredSpecimen(node);
+      const specimen = node.specimen || node.flower?.previewSpecimenSnapshot;
+      if (!specimen?.bakedMesh) throw new Error('Grown flower snapshot is unavailable.');
+      await lineageStore.flushPersistence();
+      const { bakedMesh, ...durableSpecimen } = specimen;
+      const saved = await mainStore.lineageAction('saveGarden', {
+        nodeId: node.id,
+        bakedMesh,
+        specimen: durableSpecimen,
+        age: specimen.biology?.age || 0,
+        cellCount: specimen.biology?.cells?.length || bakedMesh.vertexCount,
+      });
+      serverItem = { ...saved.item, serverSynced: true };
+      cacheMesh(serverItem, { node, contextSource: node.contextSource || [] });
+      items.value = [serverItem, ...items.value.filter((candidate) => candidate.nodeId !== serverItem.nodeId && candidate.nodeId !== serverItem.primaryParentNodeId)];
+    }
     const result = await mainStore.lineageAction('setGardenSlot', { nodeId: item.nodeId, slotIndex });
     items.value = items.value.map((candidate) => ({
       ...candidate,
@@ -127,6 +172,7 @@ export const useGardenStore = defineStore('garden', () => {
       createdAt: existing?.createdAt || Date.now(),
       updatedAt: Date.now(),
       syncState: 'pending',
+      serverSynced: false,
     };
     cacheMesh(optimistic, { node, contextSource: node.contextSource || [] });
     items.value = [optimistic, ...items.value.filter((candidate) => candidate.nodeId !== optimistic.nodeId && candidate.nodeId !== optimistic.primaryParentNodeId)];
@@ -139,9 +185,10 @@ export const useGardenStore = defineStore('garden', () => {
         age: optimistic.age,
         cellCount: optimistic.cellCount,
       });
-      items.value = [result.item, ...items.value.filter((candidate) => candidate.nodeId !== result.item.nodeId)];
+      const syncedItem = { ...result.item, serverSynced: true };
+      items.value = [syncedItem, ...items.value.filter((candidate) => candidate.nodeId !== syncedItem.nodeId)];
       persistLocalState();
-      return result.item;
+      return syncedItem;
     } catch (error) {
       items.value = items.value.map((candidate) => candidate.nodeId === optimistic.nodeId ? { ...candidate, syncState: 'error' } : candidate);
       persistLocalState();
@@ -151,7 +198,7 @@ export const useGardenStore = defineStore('garden', () => {
 
   const setStatus = async (item, status) => {
     const result = await mainStore.lineageAction('setGardenStatus', { nodeId: item.nodeId, status });
-    items.value = items.value.map((candidate) => candidate.nodeId === item.nodeId ? result.item : candidate);
+    items.value = items.value.map((candidate) => candidate.nodeId === item.nodeId ? { ...result.item, serverSynced: true } : candidate);
     persistLocalState();
     return result.item;
   };
@@ -202,5 +249,5 @@ export const useGardenStore = defineStore('garden', () => {
     return node;
   };
 
-  return { items, loading, error, spotCount, spotPrice, load, buySpot, place, bakeSelected, setStatus, remove, openInLab };
+  return { items, inventory, loading, error, spotCount, spotPrice, load, buySpot, place, bakeSelected, setStatus, remove, openInLab };
 });

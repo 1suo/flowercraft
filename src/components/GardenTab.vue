@@ -96,7 +96,7 @@ const pendingAction = ref('');
 const busy = ref(false);
 const badges = ref<any[]>([]);
 const visibleItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === view.value));
-const unplacedItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === 'active' && (item.slotIndex === null || item.slotIndex === undefined)));
+const unplacedItems = computed<any[]>(() => garden.inventory.filter((item: any) => item.status === 'active' && (item.slotIndex === null || item.slotIndex === undefined)));
 
 let scene: THREE.Scene | null = null;
 let camera: THREE.OrthographicCamera | null = null;
