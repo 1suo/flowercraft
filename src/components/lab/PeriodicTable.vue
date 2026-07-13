@@ -1,11 +1,11 @@
 <template>
-  <div class="periodic-table-wrapper w-full bg-black/60 rounded-3xl border border-white/10 p-1 shadow-2xl overflow-y-auto custom-scrollbar h-full">
+  <div class="periodic-table-wrapper w-full bg-black/60 rounded-3xl border border-white/10 p-1 shadow-2xl overflow-y-auto custom-scrollbar h-full" :class="{ compact }">
     <div class="grid grid-cols-16 gap-0.5">
       <button
         v-for="element in elements"
         :key="element.type"
         @click="$emit('select-element', element)"
-        class="group relative h-10 rounded-md flex flex-col items-center justify-center py-0 px-0.5 transition-all active:scale-95 overflow-hidden shrink-0 border border-white/5 hover:border-white/30"
+        class="element-button group relative h-10 rounded-md flex flex-col items-center justify-center py-0 px-0.5 transition-all active:scale-95 overflow-hidden shrink-0 border border-white/5 hover:border-white/30"
         :style="{ backgroundColor: element.color, color: element.textColor }"
       >
         <span class="text-[10px] font-normal leading-none select-none">{{ element.symbol }}</span>
@@ -23,6 +23,7 @@ import { ref, onMounted } from 'vue';
 import { Chemical, ACTIVE_SCHEME } from '../../flower/chemical.js';
 
 defineEmits(['select-element']);
+defineProps({ compact: { type: Boolean, default: false } });
 
 const elements = ref([]);
 
@@ -73,4 +74,8 @@ onMounted(generateElements);
 <style scoped>
 .custom-scrollbar::-webkit-scrollbar { width: 4px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { @apply bg-white/10 rounded-full; }
+.periodic-table-wrapper.compact { @apply rounded-lg p-1 shadow-none; }
+.periodic-table-wrapper.compact .element-button { @apply h-7 rounded; }
+.periodic-table-wrapper.compact .element-button span:first-child { @apply text-[8px]; }
+.periodic-table-wrapper.compact .element-button span:nth-child(2) { @apply text-[5px]; }
 </style>

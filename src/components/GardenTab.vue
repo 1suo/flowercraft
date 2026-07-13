@@ -15,7 +15,7 @@
           <span v-if="badge.pollenActive" class="badge-stat" :title="`${badge.pendingPollen} pollen`"><Sparkles :size="11" aria-hidden="true" /><b>Pollen {{ badge.pendingPollen }}</b></span>
           <button v-else class="mint-label" title="Mint DNA to activate pollen" aria-label="Mint DNA to activate pollen" :disabled="!actionsForBadge(badge).mint.enabled || Boolean(lineageStore.mintingProgress)" @click.stop="mintBadge(badge)">
             <span v-if="lineageStore.mintingProgress">{{ lineageStore.mintingProgress.current }}/{{ lineageStore.mintingProgress.total }}</span>
-            <Wallet v-else :size="11" aria-hidden="true" />
+            <template v-else><Wallet :size="11" aria-hidden="true" /><b>Mint</b></template>
           </button>
           <span class="badge-stat" :title="`${badge.pendingSeeds} seeds`"><Sprout :size="11" aria-hidden="true" /><b>Seeds {{ badge.pendingSeeds }}</b></span>
           <span v-if="selected?.nodeId === badge.nodeId" class="badge-actions">
@@ -618,7 +618,8 @@ onBeforeUnmount(() => {
 .badge-stat { @apply flex h-5 min-w-7 items-center justify-center gap-1 rounded-full px-1 font-mono text-[8px] text-dark-200; }
 .badge-stat b { @apply font-normal; }
 .badge-stat:first-child { @apply text-primary-300; }
-.mint-label { @apply flex h-5 min-w-6 items-center justify-center rounded-full border border-purple-500/30 bg-purple-500/15 px-1.5 font-mono text-[7px] text-purple-200 disabled:opacity-40; }
+.mint-label { @apply flex h-5 min-w-6 items-center justify-center gap-1 rounded-full border border-purple-500/30 bg-purple-500/15 px-1.5 font-mono text-[7px] text-purple-200 disabled:opacity-40; }
+.mint-label b { @apply font-normal; }
 .badge-actions { @apply flex basis-full items-center justify-end gap-1 border-t border-white/10 pt-1; }
 .badge-actions button { @apply flex h-7 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 font-mono text-[7px] uppercase text-dark-200 disabled:opacity-40; }
 .badge-actions button.remove { @apply border-red-500/25 bg-red-500/10 text-red-200; }

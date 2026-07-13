@@ -18,6 +18,7 @@ import phylogeneticTreeSource from '../../src/components/lab/PhylogeneticTree.vu
 import labPanelSource from '../../src/components/lab/LabPanel.vue?raw';
 import lineageTreeDialogSource from '../../src/components/lab/LineageTreeDialog.vue?raw';
 import bottomNavigationSource from '../../src/components/layout/BottomNavigation.vue?raw';
+import contextChemistryEditorSource from '../../src/components/lab/ContextChemistryEditor.vue?raw';
 
 describe('non-destructive lineage and Garden persistence', () => {
   it('keeps one persistent TonConnect header outside tab lifecycles', () => {
@@ -209,6 +210,9 @@ describe('non-destructive lineage and Garden persistence', () => {
   it('uses the five production tabs and keeps chemistry inside Lab context editing', () => {
     expect(bottomNavigationSource).toMatch(/'chain'[\s\S]*'garden'[\s\S]*'lab'[\s\S]*'market'[\s\S]*'social'/);
     expect(bottomNavigationSource).not.toMatch(/id: 'chemistry'/);
-    expect(labPanelSource).toMatch(/workflowMode === 'chemical-context'[\s\S]*ContextEditor/);
+    expect(labPanelSource).toMatch(/workflowMode === 'chemical-context'[\s\S]*ContextChemistryEditor/);
+    expect(labPanelSource).not.toMatch(/ChemicalRenderer/);
+    expect(contextChemistryEditorSource).toMatch(/activeTab === 'builder'[\s\S]*PeriodicTable compact[\s\S]*pushSandboxToContext/);
+    expect(contextChemistryEditorSource).toMatch(/activeTab === 'registry'[\s\S]*chemicalStore\.allContexts[\s\S]*loadSavedContext/);
   });
 });

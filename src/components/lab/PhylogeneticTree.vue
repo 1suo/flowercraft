@@ -35,9 +35,9 @@
               <div class="context-menu-panel">
                 <span>{{ contextIdLabel(generation) }}</span>
                 <button v-if="generation.contextOverrideId && generation.primaryParentNodeId" type="button" class="unlink-context" title="Use inherited context" aria-label="Remove attached context" @click.stop="emit('delete-context')"><Unlink2 :size="13" /><b>Detach</b></button>
-                <button class="context-new" type="button" title="Create chemical context" aria-label="Create chemical context" @click.stop="emit('new-context')"><FlaskConical :size="13" /><b>New</b></button>
               </div>
             </details>
+            <button class="context-new" type="button" title="Create chemical context" aria-label="Create chemical context" @click.stop="emit('new-context')"><FlaskConical :size="13" /><b>New</b></button>
           </div>
           <span v-if="minting && generation.id === selectedNodeId && mintingProgress" class="mint-progress">{{ mintingProgress.current }}/{{ mintingProgress.total }}</span>
         </article>
@@ -102,7 +102,7 @@ const contextIdLabel = (node: any) => String(node.contextOverrideId || node.effe
 .generation-carousel { @apply flex min-w-0 flex-1 items-start gap-2 overflow-x-auto overflow-y-hidden py-1; scroll-snap-type: x proximity; mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 1.5rem), transparent 100%); }
 .generation-card { @apply relative h-20 w-20 shrink-0 transition-[width,transform] duration-200; scroll-snap-align: nearest; }
 .generation-card:not(:last-child)::after { content: ''; @apply absolute left-full top-1/2 h-px w-2 bg-white/15; }
-.generation-card.active { @apply w-40; }
+.generation-card.active { @apply w-56; }
 .generation-select { @apply relative block h-20 w-20 overflow-hidden rounded-2xl border border-white/10 bg-black/65 text-left shadow-glass backdrop-blur-xl transition-colors; }
 .generation-card.active .generation-select { @apply border-primary-400/45 ring-1 ring-primary-400/15; }
 .generation-thumbnail { @apply h-full w-full rounded-2xl; }
@@ -110,13 +110,14 @@ const contextIdLabel = (node: any) => String(node.contextOverrideId || node.effe
 .generation-copy strong { @apply absolute left-1.5 top-1 rounded-md bg-black/40 px-1 font-mono text-[8px] font-normal text-white; }
 .generation-copy small { @apply absolute bottom-1 left-1 flex max-w-[3.6rem] items-center gap-0.5 truncate rounded-full bg-black/55 px-1.5 py-0.5 font-mono text-[6px] text-cyan-100; }
 .generation-copy i { @apply absolute right-1 top-1 rounded-md bg-purple-950/70 px-1 font-mono text-[6px] not-italic text-purple-100; }
-.generation-actions { @apply absolute left-[5.25rem] top-1 flex w-[4.5rem] flex-col gap-1; }
-.generation-actions button, .context-menu > summary { @apply flex h-6 items-center justify-center gap-1 rounded-full border border-white/10 bg-black/75 px-1 text-dark-300 shadow-md backdrop-blur-lg; }
-.generation-actions button b, .context-menu b { @apply truncate font-mono text-[6px] font-normal uppercase; }
+.generation-actions { @apply absolute left-[5.35rem] top-1 grid w-[8.25rem] grid-cols-2 gap-1; }
+.generation-actions button, .context-menu > summary { @apply flex h-8 min-w-0 items-center justify-center gap-1 rounded-full border border-white/10 bg-black/75 px-2 text-dark-300 shadow-md backdrop-blur-lg; }
+.generation-actions .mint { @apply col-span-2; }
+.context-menu { @apply min-w-0; }
+.generation-actions button b, .context-menu b { @apply truncate font-mono text-[7px] font-normal uppercase; }
 .generation-actions .mint { @apply border-purple-500/30 bg-purple-500/15 text-purple-200; }
 .generation-actions .unlink-context { @apply border-cyan-500/25 bg-cyan-500/10 text-cyan-200; }
 .generation-actions .context-new { @apply border-emerald-500/25 bg-emerald-500/10 text-emerald-200; }
-.context-menu { @apply relative; }
 .context-menu > summary { @apply cursor-pointer list-none border-cyan-500/25 bg-cyan-500/10 text-cyan-200; }
 .context-menu > summary::-webkit-details-marker { display: none; }
 .context-menu-panel { @apply absolute right-0 top-7 z-10 flex w-24 flex-col gap-1 rounded-xl border border-white/10 bg-black/90 p-1 shadow-glass backdrop-blur-xl; }

@@ -87,7 +87,9 @@
 
       <div class="panel-popup-body custom-scrollbar">
         <template v-if="workflowMode === 'chemical-context'">
-          <div class="embedded-chemistry"><ContextEditor /></div>
+          <div class="embedded-chemistry">
+            <ContextChemistryEditor @context-updated="emit('regrow-flower', $event)" />
+          </div>
         </template>
         <template v-else-if="mutationMode">
           <div class="mutation-controls">
@@ -341,6 +343,7 @@
 import { computed, ref } from 'vue';
 import {
   ChevronRight,
+  Dices,
   FlaskConical,
   FolderOpen,
   Save,
@@ -354,7 +357,7 @@ import { useFlowerStore } from '../../store/flowerStore';
 import { useChemicalStore } from '../../store/chemicalStore';
 import { useUiStore } from '../../store/uiStore';
 import { Chemical } from '../../flower/chemical.js';
-import ContextEditor from '../ChemicalRenderer.vue';
+import ContextChemistryEditor from './ContextChemistryEditor.vue';
 
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();
@@ -661,7 +664,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 .panel-popup-body {
   @apply flex flex-col gap-4 overflow-y-auto px-4 py-4;
 }
-.embedded-chemistry { @apply relative min-h-[38rem] overflow-hidden rounded-xl border border-white/10 bg-black; }
+.embedded-chemistry { @apply relative min-h-[28rem] flex-1 overflow-hidden rounded-xl border border-white/10 bg-black/60 p-3; }
 
 .close-panel {
   @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
