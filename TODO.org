@@ -552,3 +552,9 @@
      Files changed: src/flower/physicsConfig.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue
      Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
      Notes: GPU XPBD worker no longer runs a tight `setTimeout(0)` compute/readback loop with the full CPU/reference iteration count. Added `gpuWorkerIterations` and `gpuWorkerFrameDelayMs`; worker GPU defaults now use a lower iteration budget and a 24ms frame delay so rendering can get GPU time. Removed duplicate restart posting from `restartSimulation()`. `npm run test:core` and `npm run test:xpbd-gpu-browser` pass; the browser smoke still proves worker WebGPU relaxes a compressed linked edge to target length.
+
+*** Agent Notes
+     [2026-07-13] Distinguished TON wallet broadcast from DNA contract confirmation.
+     Files changed: src/store/flowerStore.js, .env.staging.example, .env.production.example, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: src/store/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Minting now rejects a wallet connected to the wrong chain, retains and hashes TonConnect's signed BOC, confirms the exact wallet transaction and outbound DNA Store message, and surfaces wallet, broadcast, delivery, and contract rejection failures separately before polling the DNA record. `npm run test:mvp` (59 tests) and `npx vue-tsc --noEmit` pass. Code commit: ef1a9cd.
