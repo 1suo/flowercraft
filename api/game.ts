@@ -17,7 +17,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const now = Date.now();
     const userId = String(telegram.id);
     const userRef = db.collection('users').doc(userId);
-    const eventRef = db.collection('gameEvents').doc(`${userId}_${requestId}`);
+    const mintedNodeId = action === 'recordMint' ? asString(payload.nodeId, 'node_id', 80) : null;
+    const eventRef = db.collection('gameEvents').doc(`${userId}_${mintedNodeId ? `mint-${mintedNodeId}` : requestId}`);
     const result = await db.runTransaction(async (tx) => {
       const [eventDoc, userDoc] = await Promise.all([tx.get(eventRef), tx.get(userRef)]);
       if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
@@ -28,6 +29,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       let referrerDoc: DocumentSnapshot | null = null;
       let gardenDoc: DocumentSnapshot | null = null;
       let gardenNodeDoc: DocumentSnapshot | null = null;
+      let mintedNodeDoc: DocumentSnapshot | null = null;
       if (action === 'commitGrowth') {
         const reservationId = asString(payload.reservationId, 'reservation_id', 80);
         reservationDoc = await tx.get(userRef.collection('growthReservations').doc(reservationId));
@@ -40,6 +42,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         gardenDoc = await tx.get(userRef.collection('garden').doc(nodeId));
         gardenNodeDoc = await tx.get(db.collection('lineageNodes').doc(nodeId));
       }
+      if (mintedNodeId) mintedNodeDoc = await tx.get(db.collection('lineageNodes').doc(mintedNodeId));
 
       const notifications: PendingNotification[] = [];
       let actionResult: Record<string, any> = {};
@@ -196,6 +199,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           break;
         }
         case 'recordMint': {
+          if (!mintedNodeDoc?.exists || mintedNodeDoc.data()?.tonDnaId === null || mintedNodeDoc.data()?.tonDnaId === undefined) {
+            throw new ApiError(409, 'mint_not_confirmed', 'The lineage node is not confirmed on TON');
+          }
+          if (String(mintedNodeDoc.data()?.creatorId || '') !== userId) {
+            throw new ApiError(403, 'mint_creator_required', 'Only the lineage creator records this mint');
+          }
           user.mintedLineages += 1;
           user.taskProgress.mintedLineages = user.mintedLineages;
           actionResult = { mintedLineages: user.mintedLineages };

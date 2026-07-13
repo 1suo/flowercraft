@@ -381,6 +381,19 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     const node = nodes.get(payload.nodeId);
     if (!node) throw new Error('Development lineage node was not found.');
     if (action === 'loadNode') return { node: clone(node), context: clone(contexts.get(node.effectiveContextId)) };
+    if (action === 'recoverTon') return { nodeId: node.id, tonDnaId: node.tonDnaId, recovered: node.tonDnaId != null };
+    if (action === 'markMintPending') {
+      node.mintPendingAt = Date.now();
+      node.mintPendingWalletAddress = payload.walletAddress;
+      node.mintRecoveryStartId = payload.startDnaId;
+      return { nodeId: node.id, pending: true };
+    }
+    if (action === 'clearMintPending') {
+      node.mintPendingAt = null;
+      node.mintPendingWalletAddress = null;
+      node.mintRecoveryStartId = null;
+      return { nodeId: node.id, pending: false };
+    }
     if (action === 'attachTon') {
       node.tonDnaId = Number(payload.tonDnaId);
       node.tonOwnerAddress = payload.walletAddress;

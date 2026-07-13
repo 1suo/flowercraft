@@ -456,7 +456,8 @@ export const useLineageStore = defineStore('lineage', () => {
   };
 
   const mintSelected = async (tonConnectUI) => {
-    await persistenceQueue;
+    try {
+      await persistenceQueue;
     const walletAddress = tonConnectUI?.account?.address;
     if (!walletAddress) throw new Error('Connect a TON wallet before minting.');
     if (!selectedNodeId.value) throw new Error('No lineage path is selected.');
@@ -483,8 +484,8 @@ export const useLineageStore = defineStore('lineage', () => {
         reconcileLocal: true,
         source: node.source || 'mutation',
       });
-      if (saved.node.id !== node.id) await rekeyLocalNode(node.id, saved.node.id);
-      nodes.value[node.id] = { ...node, ...saved.node, ownershipKey: node.ownershipKey, syncState: 'synced' };
+      const resolvedId = saved.node.id !== node.id ? await rekeyLocalNode(node.id, saved.node.id) : node.id;
+      nodes.value[resolvedId] = { ...nodes.value[resolvedId], ...saved.node, ownershipKey: node.ownershipKey, syncState: 'synced' };
     }
     const prepared = await mainStore.lineageAction('prepareMint', {
       nodeId: selectedNodeId.value,
@@ -523,6 +524,8 @@ export const useLineageStore = defineStore('lineage', () => {
             primaryParentDnaId: primaryParent?.tonDnaId ?? null,
             contextOverrideHash: node.contextOverrideId,
             effectiveContextHash: node.effectiveContextId,
+            onPrepared: ({ startDnaId }) => mainStore.lineageAction('markMintPending', { nodeId: node.id, walletAddress, startDnaId }),
+            onCancelled: () => mainStore.lineageAction('clearMintPending', { nodeId: node.id, walletAddress }),
           });
           await mainStore.lineageAction('attachTon', {
             nodeId: node.id,
@@ -536,11 +539,13 @@ export const useLineageStore = defineStore('lineage', () => {
         }
       }
       nodes.value[node.id] = { ...node, tonDnaId: Number(recovered.tonDnaId), tonOwnerAddress: walletAddress };
+      await mainStore.gameAction('recordMint', { nodeId: node.id }, `mint-${node.id}`);
     }
-    if (unminted.length) await mainStore.gameAction('recordMint', { nodeId: selectedNodeId.value });
-    mintingProgress.value = null;
     persistenceError.value = '';
     return selectedNode.value;
+    } finally {
+      mintingProgress.value = null;
+    }
   };
 
   const reset = () => {

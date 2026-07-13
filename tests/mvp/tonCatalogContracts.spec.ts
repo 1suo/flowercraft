@@ -38,6 +38,18 @@ describe('chain-backed TON catalog and previews', () => {
     expect(lineageApiSource).toMatch(/claimed\.docs\.some/);
     expect(flowerStoreSource).toMatch(/attempts = 60/);
     expect(flowerStoreSource).toMatch(/keep polling/);
+    expect(lineageApiSource).toMatch(/mintRecoveryStartId[\s\S]*return null;[\s\S]*getGetNextDnaId/);
+    expect(lineageApiSource).toMatch(/markMintPending[\s\S]*mintPendingAt/);
+    expect(lineageApiSource).toMatch(/clearMintPending[\s\S]*mintPendingWalletAddress: null/);
+    expect(flowerStoreSource).toMatch(/onPrepared[\s\S]*sendContractMessage[\s\S]*onCancelled/);
+    expect(lineageStoreSource).toMatch(/onPrepared:[\s\S]*markMintPending[\s\S]*onCancelled:[\s\S]*clearMintPending/);
+  });
+
+  it('attaches only one canonical TON node with equivalent genotype and exact ancestry', () => {
+    expect(lineageApiSource).toMatch(/comparableGenotypeHex\(entry\.dnaData\) !== comparableGenotypeHex\(nodeDoc\.data\(\)\?\.genotypeHex\)/);
+    expect(lineageApiSource).toMatch(/tonParentIds\(entry\)[\s\S]*ton_lineage_mismatch/);
+    expect(lineageApiSource).toMatch(/where\('tonDnaId', '==', tonDnaId\)[\s\S]*ton_attachment_conflict/);
+    expect(lineageApiSource).toMatch(/ownerUserId: null,[\s\S]*mintPendingAt: null/);
   });
 
   it('validates the wallet network and distinguishes broadcast from contract confirmation', () => {

@@ -88,6 +88,8 @@ async function normalizeEntry(entry: any, identity: ReturnType<typeof config>) {
     await lineage.ref.update({
       tonDnaId,
       tonOwnerAddress: record.ownerAddress,
+      tonAttachedAt: Number(node.tonAttachedAt) || record.mintedAt,
+      ownerUserId: null,
       tonPriceNano: record.tonPriceNano,
       isForSale: record.isForSale,
       purchaseCount: record.purchaseCount,

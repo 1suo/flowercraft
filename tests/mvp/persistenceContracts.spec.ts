@@ -57,7 +57,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/locallyOwned = owned\.docs\.filter\([\s\S]*\.tonDnaId === null/);
     expect(lineageApiSource).toMatch(/minted_node_immutable/);
     expect(lineageApiSource).toMatch(/hasCopy = node\.creatorId === userId \|\| entitlementDoc\.exists \|\| gardenDoc\.exists/);
-    expect(lineageApiSource).toMatch(/tonDnaId, tonOwnerAddress: walletAddress, tonAttachedAt: now, ownerUserId: null/);
+    expect(lineageApiSource).toMatch(/tonDnaId,[\s\S]{0,180}ownerUserId: null/);
     expect(acquireTonSource).not.toMatch(/ownerUserId: userId/);
     expect(acquireTonSource).toMatch(/existingEntitlement\.exists \? 0 : 1/);
   });
@@ -74,6 +74,19 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/hasAccess = node\.creatorId === userId[\s\S]*entitlementDoc\.exists \|\| existingGardenDoc\.exists/);
     expect(gardenStoreSource).toMatch(/persistedNode = await lineageStore\.ensurePersisted\(node\.id\)[\s\S]*placementNodeId = persistedNode\.id[\s\S]*nodeId: placementNodeId/);
     expect(gardenStoreSource).toMatch(/lineageAction\('setGardenSlot', \{ nodeId: placementNodeId, slotIndex \}\)/);
+  });
+
+  it('treats every retained Garden record as a user copy across bootstrap, loading, and branching', () => {
+    expect(lineageApiSource).toMatch(/action === 'listUserLineages'[\s\S]*gardenCopies[\s\S]*userRef\.collection\('garden'\)/);
+    expect(lineageApiSource).toMatch(/parentGardenRefs[\s\S]*gardenCopies[\s\S]*retainedCopy[\s\S]*!retainedCopy/);
+    expect(lineageApiSource).toMatch(/action === 'loadNode'[\s\S]*!entitlementDoc\.exists && !gardenDoc\.exists/);
+    expect(lineageStoreSource).toMatch(/const resolvedId = saved\.node\.id !== node\.id[\s\S]*nodes\.value\[resolvedId\]/);
+  });
+
+  it('records each confirmed creator mint idempotently from authoritative TON attachment', () => {
+    expect(gameApiSource).toMatch(/mintedNodeId = action === 'recordMint'[\s\S]*`mint-\$\{mintedNodeId\}`/);
+    expect(gameApiSource).toMatch(/case 'recordMint':[\s\S]*mint_not_confirmed[\s\S]*mint_creator_required/);
+    expect(lineageStoreSource).toMatch(/gameAction\('recordMint',[\s\S]*`mint-\$\{node\.id\}`/);
   });
 
   it('canonicalizes equivalent genotype encodings before identity checks', () => {

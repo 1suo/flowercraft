@@ -466,7 +466,14 @@ export const useFlowerStore = defineStore("flower", () => {
       contextOverrideHash,
     };
     const body = beginCell().store(storeDeployDna(message)).endCell();
-    const signed = await sendContractMessage(tonConnectUI, body, toNano("0.1"));
+    await options.onPrepared?.({ startDnaId: Number(startId) });
+    let signed;
+    try {
+      signed = await sendContractMessage(tonConnectUI, body, toNano("0.1"));
+    } catch (error) {
+      await options.onCancelled?.().catch(() => {});
+      throw error;
+    }
     const outboundMessage = await waitForWalletBroadcast(wallet, signed.boc);
     await waitForContractExecution(wallet, outboundMessage);
     return waitForDna(startId, (entry) => {
