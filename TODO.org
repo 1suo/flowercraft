@@ -15,6 +15,13 @@
      Notes: User-scoped lineage permissions now derive from canonical node plus entitlement/Garden evidence, so unminted local DNA is manageable/mintable/deletable while minted DNA stays immutable. Monotonic user snapshot revisions reject late resource/reward responses. Garden slots are a serialized Supabase slot map with placement revisions and parent-slot restoration. Lab/Garden handlers and disabled states use shared finite action projections. Code commit: 089ace1. `npx vue-tsc --noEmit` and all 82 MVP tests pass against the staged code snapshot.
      Status: WAITING
 
+*** Agent Notes
+     [2026-07-13] Wired Market and preview surfaces into the application contracts without touching the active Lab/Garden rewrite files.
+     Files changed: api/{market,previews}.ts, src/contracts/actionState.js, src/components/market/{DnaItem,DnaMarketSection}.vue, tests/mvp/{applicationContracts,marketStateContracts}.spec.ts
+     Docs updated: api/README.md, src/contracts/README.md, src/components/market/README.md, TODO.org
+     Notes: Preview updates and coin-auction creation now authorize through `lineageOwnership` plus user Garden evidence instead of raw `creatorId`/`ownerUserId` checks. DNA market buttons use `projectMarketActions`, connected wallet ownership for TON listing/buying, authenticated app seller state for coin auctions, bid minimums, escrow coins, and a shared in-flight action lock. Lab and Garden component/store files were left unstaged for the other agent's rework. Code commit: 5df79b8.
+     Status: WAITING
+
 ** Global refactor to MVP [WAITING]
 *** Agent Notes
      [2026-07-13] Made the authenticated header and TonConnect control persistent across tab navigation.

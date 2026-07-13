@@ -15,8 +15,8 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 - **`POST /api/sync`** creates/refreshes the Telegram user, releases expired reservations, rolls four-hour growth and UTC-day seed/task windows, binds a referral once, and returns the sanitized `UserSnapshot`.
 - **`POST /api/game`** handles idempotent daily claims, growth reserve/commit, early refill, mutation acceptance, Garden pollen/seed collection, and task claims.
 - **`GET|POST /api/lineages`** lists lineage ancestry, saves contexts/nodes, relinks or clears an unminted owned context override, preflights mint ancestry, and owns Garden snapshots, checkpoints, spot placement/purchase, and reset-on-remove. Clearing an override transfers it to the first linked child when descendants still use it. Lineage persistence accepts historical DNA and retained keyed claims authorize by private capability.
-- **`GET|POST /api/market`** pages grid data and performs app-coin auction creation, bid escrow/refund, anti-sniping extension, and settlement.
-- **`GET|POST /api/previews`** accepts bounded authenticated WebP thumbnails, returns owner-only signed URLs for unminted DNA, and publishes immutable public copies after verified TON attachment.
+- **`GET|POST /api/market`** pages grid data and performs app-coin auction creation, bid escrow/refund, anti-sniping extension, and settlement. Auction creation uses the shared lineage ownership contract with Garden-local evidence instead of raw owner fields.
+- **`GET|POST /api/previews`** accepts bounded authenticated WebP thumbnails, returns owner-only signed URLs for unminted DNA, and publishes immutable public copies after verified TON attachment. Preview mutation is limited to the lineage creator or local owner derived by the shared ownership contract.
 - **`POST /api/payments`** creates server-priced Telegram Stars (`XTR`) invoice links; goods are delivered only by the bot's successful-payment handler.
 - **`GET|POST /api/leaderboard`** selects the authenticated user's pollen league, pages 20 users, and returns the league top five.
 - **`GET|POST /api/notifications`** pages notifications and marks them read.
