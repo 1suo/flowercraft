@@ -10,7 +10,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 
 ### 1. Feature Modules
 - **Lab (`lab/`):** The primary gameplay view. Contains the flower simulation renderer, statistics, and evolution controls. The root app hides rather than unmounts it during tab navigation, preserving the grown renderer/worker state for the browser session. (See `lab/README.md`)
-  - **`LabPanel.vue`**: Separate compact top overlays for flower stats and chemistry controls, plus a chemistry/mutation settings popup. Plain regrow and draft preview/discard controls are owned by the renderer action overlay; lineage controls own mint/genotype/new-lineage sizing affordances.
+  - **`LabPanel.vue`**: Bottom stats/expression overlays above the growth controls, compact top-right chemistry shortcuts, and a chemistry/mutation settings popup. Plain regrow and draft preview/discard controls are owned by the renderer action overlay; lineage controls own mint/context/new-lineage sizing affordances.
 - **Evolution (`evolution/`):** Live evaluator monitor and local dev control surface. Polls static JSON written by the background topology evaluator, can start/resume/pause/stop the local evaluator through Vite middleware, and renders selected best candidates without changing the active lab lineage. (See `evolution/README.md`)
 - **Chemistry (`chemistry/`):** Encyclopedia of discovered chemicals and periodic table views.
 - **Guide (`../guide/`):** Mobile-first user-facing Field Guide for chemistry, ontogenesis, evolution, and application mechanics, rendered inside the app as the `GUIDE` bottom-navigation tab and separately through `guide.html`. (See `../guide/README.md`)
@@ -40,7 +40,7 @@ Reusable, stateless UI components implementing the design system.
   - A restored Flower's `previewBakedMesh` is drawn immediately as face/edge geometry, then canonical worker output replaces that visual warm start.
   - Exposes the current relaxed surface as a validated compact baked mesh for browser persistence. Garden server writes receive only the captured biological state/topology; baking does not rerun simulation or physics.
   - Complete specimen capture performs a topology-revision handshake with the biology worker and waits for the matching displayed GPU handoff before combining biology, relaxation, and baked appearance. Mismatched revisions are never persisted as one specimen.
-  - Integrates `LabPanel` for simulation statistics and top-settings-triggered control popup.
+  - Integrates `LabPanel` for bottom simulation statistics and the chemistry/settings-triggered control popup.
   - Passes the rendered flower's serialized creation context into `LabPanel`, where top context shortcuts can restore or randomize the environment source and request that the lab recreate the current lineage/draft flower from the same genotype.
   - Exposes `grow(steps)` so the lab action overlay can grow the currently visible renderer without routing through the panel popup.
   - Routes chemistry popup injections and saved-context loads to the environment; saved-context selection updates the store-owned environment source and active renderers replace their worker environment from a cloned plain serialized payload. Root chemistry is populated by simulation absorption rather than direct UI targeting.

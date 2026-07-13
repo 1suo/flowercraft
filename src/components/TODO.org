@@ -13,10 +13,10 @@
    8. All UI elements should follow project UI contracts, formalize existing and enforce if no any, and rewrite popups and stuff  to follow.
 
 *** Agent Notes
-    [2026-07-13] Completed Lab tab rework integration for production navigation, lineage tree/ribbon controls, staged edit modes, and contract-projected action states.
-    Files changed: src/components/lab/PhytoLab.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/LabPanel.vue, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
-    Docs updated: src/components/README.md and src/components/lab/README.md (COMPONENT level), src/components/TODO.org
-    Notes: Chemistry remains available through Lab chemical-context mode; the bottom bar exposes Chain, Garden, Lab, Market, and Hive. Context override removal keeps inherited descendants attached through the first linked child.
+    [2026-07-13] Follow-up implementation for visible Lab ribbon/control placement gaps.
+    Files changed: src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/components/lab/LabPanel.vue
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: The selected lineage card now owns the larger Mint action, context provenance dropdown, detachable override action, and New context draft entry. New-lineage and subtree deletion stay in the lineage tree sheet. Stats/expression sit above bottom growth controls while chemistry shortcuts remain top-right.
 
 ** WAITING Garden rework
    1. Top panel gets removed completely. Archive should not exist at all.
@@ -25,7 +25,7 @@
    4. Labels LOD should appear on close view, with text labels. Age should contain max, as before. Current popup w/ "lab, store, delete" should appear there in label; no "store" and "delete",  but "remove" which removes from garden cell, warn that it will reset growth.
 
 *** Agent Notes
-    [2026-07-13] Completed Garden rework integration for tree-based placement, close-range labels, and reset-on-remove without lineage deletion.
-    Files changed: src/components/GardenTab.vue, src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts
-    Docs updated: src/components/README.md, src/store/README.md, and src/components/TODO.org
-    Notes: Empty cells open the shared Lab lineage tree, labels expose Age/max, pollen or mint, seeds, Lab, and Remove. Remove calls resetGardenPlacement and clears Garden growth/output only.
+    [2026-07-13] Follow-up implementation for Garden remove/delete contract cleanup.
+    Files changed: src/components/GardenTab.vue, src/contracts/actionState.js
+    Docs updated: src/components/README.md, src/contracts/README.md, src/components/TODO.org
+    Notes: Garden action projection no longer accepts canDelete or exposes a lineage delete action. Garden keeps the existing warned Remove path that resets the placement/growth/output without deleting retained lineage data.
