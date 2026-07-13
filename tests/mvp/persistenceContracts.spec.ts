@@ -58,7 +58,8 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/function comparableGenotypeHex[\s\S]*catch \{[\s\S]*value\.trim\(\)/);
     expect(lineageApiSource).toMatch(/action === 'saveNode'[\s\S]*genotypeHex = comparableGenotypeHex\(payload\.genotypeHex\)/);
     expect(lineageApiSource).not.toMatch(/action === 'saveNode'[\s\S]{0,120}canonicalGenotypeHex\(payload\.genotypeHex\)/);
-    expect(lineageApiSource).toMatch(/if \(existingNode\.exists\)[\s\S]*ownershipKeyHash && existingNode\.data\(\)\?\.ownershipKeyHash !== keyHash[\s\S]*if \(!existingNode\.data\(\)\?\.ownershipKeyHash && persistedGenotype !== genotypeHex\)/);
+    expect(lineageApiSource).toMatch(/if \(existingNode\.exists\)[\s\S]*hasOwnershipKey = Boolean\(existing\.ownershipKeyHash && existing\.ownershipKeyHash === keyHash\)[\s\S]*if \(!ownsExistingNode && !hasOwnershipKey\) throw new ApiError\(409, 'node_id_conflict'/);
+    expect(lineageApiSource).toMatch(/existing\.ownershipKeyHash !== keyHash && !ownsExistingNode[\s\S]*ownerUserId: userId,[\s\S]*ownershipKeyHash: keyHash/);
   });
 
   it('keeps the locally hydrated Garden usable when server reconciliation fails', () => {
