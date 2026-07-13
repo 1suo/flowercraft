@@ -98,6 +98,18 @@
         <span class="action-label">Mutate</span>
       </button>
       <button
+        class="action-button action-bottom-left-secondary action-context"
+        type="button"
+        :title="stateTitle('settings', 'Context settings')"
+        aria-label="Context settings"
+        :class="{ active: panelOpen }"
+        :disabled="!state('settings').enabled"
+        @click="$emit('settings')"
+      >
+        <SlidersHorizontal :size="22" aria-hidden="true" />
+        <span class="action-label">Context</span>
+      </button>
+      <button
         class="action-button action-bottom-right-secondary action-regrow"
         type="button"
         :title="stateTitle('regrow', 'Regrow current flower')"
@@ -218,6 +230,8 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
 .action-bottom-left-secondary { left: calc(5.5rem + env(safe-area-inset-left)); }
 .action-settings { @apply absolute border-white/15 bg-black/70 text-dark-200; bottom: calc(5.75rem + env(safe-area-inset-bottom)); left: calc(1rem + env(safe-area-inset-left)); }
 .action-settings.active { @apply border-primary-500/35 bg-primary-500/15 text-primary-200; }
+.action-context { @apply border-cyan-500/30 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500 hover:text-dark-950; }
+.action-context.active { @apply border-primary-500/35 bg-primary-500/15 text-primary-200; }
 
 .action-preview {
   @apply border-glass-border bg-glass-bg text-white hover:bg-white/10;

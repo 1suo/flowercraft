@@ -135,6 +135,9 @@ const activePointers = new Set<number>();
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const GARDEN_FLOWER_SCALE = 0.03;
+const GARDEN_FORWARD_POLAR_DEG = 90;
+const GARDEN_MAX_DOWNWARD_PITCH_DEG = 75;
+const GARDEN_MIN_POLAR_DEG = GARDEN_FORWARD_POLAR_DEG - GARDEN_MAX_DOWNWARD_PITCH_DEG;
 
 const pyramidPosition = (index: number) => {
   let level = 1;
@@ -560,8 +563,8 @@ onMounted(async () => {
   controls.enableZoom = true;
   controls.minZoom = 0.65;
   controls.maxZoom = 2.8;
-  controls.minPolarAngle = THREE.MathUtils.degToRad(15);
-  controls.maxPolarAngle = THREE.MathUtils.degToRad(90);
+  controls.minPolarAngle = THREE.MathUtils.degToRad(GARDEN_MIN_POLAR_DEG);
+  controls.maxPolarAngle = THREE.MathUtils.degToRad(GARDEN_FORWARD_POLAR_DEG);
   controls.target.set(0, 1, 0);
   controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
   controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;

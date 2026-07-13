@@ -1,11 +1,6 @@
 <template>
   <section class="lineage-navigator">
     <div class="generation-ribbon generation-filmstrip">
-      <button class="tree-toggle" type="button" :class="{ active: treeOpen }" :aria-expanded="treeOpen" title="Open lineage tree" @click="treeOpen = !treeOpen">
-        <GitFork :size="14" aria-hidden="true" />
-        <span>{{ storage.length }}</span>
-      </button>
-
       <div class="generation-carousel custom-scrollbar" aria-label="Active lineage generations">
         <article
           v-for="generation in lineage"
@@ -43,6 +38,10 @@
         </article>
       </div>
     </div>
+    <button class="tree-toggle" type="button" :class="{ active: treeOpen }" :aria-expanded="treeOpen" title="Open lineage tree" @click="treeOpen = !treeOpen">
+      <GitFork :size="15" aria-hidden="true" />
+      <span>{{ storage.length }}</span>
+    </button>
 
     <LineageTreeDialog
       :open="treeOpen"
@@ -53,6 +52,7 @@
       :allow-delete-selected="deletable"
       title="Lineage tree"
       :subtitle="`${storage.length} retained flowers · choose any branch`"
+      variant="dropdown"
       @close="treeOpen = false"
       @select="selectStored"
       @new-lineage="treeOpen = false; emit('new-lineage')"
@@ -93,9 +93,9 @@ const contextIdLabel = (node: any) => String(node.contextOverrideId || node.effe
 </script>
 
 <style scoped>
-.lineage-navigator { @apply relative w-full min-w-0; }
-.generation-filmstrip { @apply flex min-h-[5.5rem] min-w-0 items-start gap-2; }
-.tree-toggle { @apply relative mt-3 flex h-12 w-12 shrink-0 items-center justify-center rounded-full border bg-black/65 shadow-glass backdrop-blur-xl; }
+.lineage-navigator { @apply relative flex w-full min-w-0 flex-col items-start gap-1; }
+.generation-filmstrip { @apply flex min-h-[5.5rem] w-full min-w-0 items-start gap-2; }
+.tree-toggle { @apply relative ml-0.5 flex h-12 w-12 shrink-0 items-center justify-center rounded-full border bg-black/65 shadow-glass backdrop-blur-xl; }
 .tree-toggle { @apply border-white/10 text-dark-300; }
 .tree-toggle span { @apply absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-white/10 bg-dark-800 px-1 font-mono text-[6px] text-dark-200; }
 .tree-toggle.active { @apply border-primary-500/30 bg-primary-500/10 text-primary-200; }

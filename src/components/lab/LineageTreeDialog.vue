@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
-    <div v-if="open" class="tree-backdrop" @click.self="emit('close')">
-      <aside class="tree-sheet" role="dialog" aria-modal="true" :aria-label="title">
+    <div v-if="open" class="tree-backdrop" :class="variant" @click.self="emit('close')">
+      <aside class="tree-sheet" :class="variant" role="dialog" aria-modal="true" :aria-label="title">
         <span class="sheet-handle" aria-hidden="true" />
         <header>
           <div><strong>{{ title }}</strong><small>{{ subtitle || `${nodes.length} retained flowers` }}</small></div>
@@ -57,6 +57,7 @@ const props = withDefaults(defineProps<{
   subtitle?: string
   allowNewLineage?: boolean
   allowDeleteSelected?: boolean
+  variant?: 'sheet' | 'dropdown'
 }>(), {
   nodes: () => [],
   activePath: () => [],
@@ -66,6 +67,7 @@ const props = withDefaults(defineProps<{
   subtitle: '',
   allowNewLineage: false,
   allowDeleteSelected: false,
+  variant: 'sheet',
 });
 
 const emit = defineEmits<{ close: []; select: [node: any]; 'new-lineage': []; 'delete-selected': [] }>();
@@ -134,6 +136,8 @@ const select = (node: any) => { if (isSelectable(node)) emit('select', node); };
 <style scoped>
 .tree-backdrop { @apply fixed inset-0 z-[1200] flex items-end justify-center bg-black/55 backdrop-blur-sm; }
 .tree-sheet { @apply relative mb-0 w-full max-w-xl overflow-hidden rounded-t-[1.75rem] border border-b-0 border-white/10 bg-dark-950/95 shadow-2xl backdrop-blur-2xl; max-height: min(72vh, 42rem); padding-bottom: env(safe-area-inset-bottom); }
+.tree-backdrop.dropdown { @apply items-start justify-start bg-transparent backdrop-blur-0; padding-top: calc(10.85rem + env(safe-area-inset-top)); padding-left: calc(.95rem + env(safe-area-inset-left)); padding-right: .75rem; }
+.tree-sheet.dropdown { @apply mb-0 rounded-2xl border-b shadow-glass; width: min(34rem, calc(100vw - 1.7rem)); max-height: min(60vh, 32rem); padding-bottom: 0; }
 .sheet-handle { @apply mx-auto mt-2 block h-1 w-10 rounded-full bg-white/15; }
 .tree-sheet > header { @apply flex h-14 items-center justify-between border-b border-white/10 px-4; }
 .tree-sheet > header div { @apply flex flex-col; }
@@ -157,5 +161,5 @@ const select = (node: any) => { if (isSelectable(node)) emit('select', node); };
 .tree-scroll > p { @apply py-6 text-center font-mono text-[9px] text-dark-500; }
 .custom-scrollbar::-webkit-scrollbar { width: 3px; height: 3px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 999px; }
-@media (min-width: 640px) { .tree-sheet { @apply mb-4 rounded-[1.75rem] border-b; } }
+@media (min-width: 640px) { .tree-sheet.sheet { @apply mb-4 rounded-[1.75rem] border-b; } }
 </style>

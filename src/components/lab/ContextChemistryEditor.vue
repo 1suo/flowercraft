@@ -9,6 +9,10 @@
         <FolderOpen :size="13" aria-hidden="true" />
         Registry
       </button>
+      <button type="button" class="randomize-context" @click="emit('randomize-context')">
+        <Shuffle :size="13" aria-hidden="true" />
+        Random
+      </button>
       <span>{{ contextMolecules.length }} context molecules</span>
     </div>
 
@@ -87,7 +91,7 @@
 
 <script setup>
 import { computed, ref } from 'vue';
-import { ArrowDownToLine, Atom, FolderOpen, X, Zap } from 'lucide-vue-next';
+import { ArrowDownToLine, Atom, FolderOpen, Shuffle, X, Zap } from 'lucide-vue-next';
 import { Chemical } from '../../flower/chemical.js';
 import { useFlowerStore } from '../../store/flowerStore';
 import { useChemicalStore } from '../../store/chemicalStore';
@@ -96,7 +100,7 @@ import Chemical3DPreview from './Chemical3DPreview.vue';
 import PeriodicTable from './PeriodicTable.vue';
 import { ChemicalTag } from '../ui';
 
-const emit = defineEmits(['context-updated']);
+const emit = defineEmits(['context-updated', 'randomize-context']);
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();
 const uiStore = useUiStore();
@@ -199,6 +203,7 @@ function loadSavedContext(contextId) {
 .context-editor-tabs { @apply flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-black/35 p-1; }
 .context-editor-tabs button { @apply flex h-8 items-center gap-1 rounded-md px-2 font-mono text-[8px] uppercase text-dark-300 transition-colors; }
 .context-editor-tabs button.active { @apply bg-primary-500/20 text-primary-200; }
+.context-editor-tabs .randomize-context { @apply border border-cyan-500/25 bg-cyan-500/10 text-cyan-200; }
 .context-editor-tabs span { @apply ml-auto truncate px-2 font-mono text-[8px] text-dark-500; }
 .builder-layout { @apply grid min-h-0 flex-1 grid-rows-[12rem_minmax(0,1fr)] gap-3; }
 .sandbox-panel { @apply grid min-h-0 grid-cols-[minmax(0,1fr)_4.5rem] grid-rows-[minmax(0,1fr)_2rem] gap-2 rounded-lg border border-white/10 bg-black/35 p-2; }

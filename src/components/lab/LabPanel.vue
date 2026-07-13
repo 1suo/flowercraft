@@ -88,7 +88,7 @@
       <div class="panel-popup-body custom-scrollbar">
         <template v-if="workflowMode === 'chemical-context'">
           <div class="embedded-chemistry">
-            <ContextChemistryEditor @context-updated="emit('regrow-flower', $event)" />
+            <ContextChemistryEditor @context-updated="emit('regrow-flower', $event)" @randomize-context="randomizeContext" />
           </div>
         </template>
         <template v-else-if="mutationMode">

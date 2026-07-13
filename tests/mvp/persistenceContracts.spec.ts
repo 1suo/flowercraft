@@ -148,6 +148,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phytoLabSource).not.toMatch(/void mainStore\.gameAction\('commitGrowth'/);
     expect(actionButtonsSource).toMatch(/v-if="hasDraft \|\| !growthEmpty \|\| busy"/);
     expect(actionButtonsSource).toMatch(/v-if="!growthEmpty \|\| busy"/);
+    expect(actionButtonsSource).toMatch(/action-bottom-left[\s\S]*Mutate[\s\S]*action-bottom-left-secondary[\s\S]*Context[\s\S]*action-bottom-right-secondary[\s\S]*Regrow[\s\S]*action-bottom-right[\s\S]*Grow 10/);
   });
 
   it('exposes projected placement and purchase controls on empty Garden lots', () => {
@@ -171,6 +172,8 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenTabSource).toMatch(/controls\.mouseButtons\.LEFT = THREE\.MOUSE\.ROTATE/);
     expect(gardenTabSource).toMatch(/controls\.touches\.ONE = THREE\.TOUCH\.ROTATE/);
     expect(gardenTabSource).toMatch(/controls\.touches\.TWO = THREE\.TOUCH\.DOLLY_PAN/);
+    expect(gardenTabSource).toMatch(/GARDEN_FORWARD_POLAR_DEG = 90[\s\S]*GARDEN_MAX_DOWNWARD_PITCH_DEG = 75[\s\S]*GARDEN_MIN_POLAR_DEG/);
+    expect(gardenTabSource).toMatch(/controls\.minPolarAngle = THREE\.MathUtils\.degToRad\(GARDEN_MIN_POLAR_DEG\)[\s\S]*controls\.maxPolarAngle = THREE\.MathUtils\.degToRad\(GARDEN_FORWARD_POLAR_DEG\)/);
     expect(gardenTabSource).not.toMatch(/angle-controls|rotateGarden|targetCameraYaw/);
     expect(gardenTabSource).toMatch(/class="mint-label"[\s\S]*mintBadge\(badge\)[\s\S]*await garden\.openInLab\(item\)[\s\S]*await lineageStore\.mintSelected\(tonConnectUI\)/);
     expect(gardenTabSource).toMatch(/\.mint-label \{ @apply[\s\S]*purple-500[\s\S]*purple-200/);
@@ -186,6 +189,9 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/class="generation-thumbnail"/);
     expect(lineageTreeDialogSource).toMatch(/nodeTitle/);
     expect(phylogeneticTreeSource).toMatch(/class="generation-ribbon[\s\S]*class="generation-card/);
+    expect(phylogeneticTreeSource).toMatch(/variant="dropdown"/);
+    expect(lineageTreeDialogSource).toMatch(/tree-backdrop" :class="variant"[\s\S]*tree-sheet" :class="variant"/);
+    expect(lineageTreeDialogSource).toMatch(/variant: 'sheet'/);
     expect(lineageTreeDialogSource).toMatch(/Teleport to="body"[\s\S]*class="tree-backdrop"[\s\S]*class="tree-sheet"/);
     expect(lineageTreeDialogSource).toMatch(/class="lineage-canvas"[\s\S]*class="tree-connectors"[\s\S]*treeLayout\.nodes/);
     expect(lineageTreeDialogSource).toMatch(/layoutRow[\s\S]*row, column[\s\S]*childNodes\.slice\(1\)[\s\S]*nextRow\+\+/);
@@ -212,7 +218,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(bottomNavigationSource).not.toMatch(/id: 'chemistry'/);
     expect(labPanelSource).toMatch(/workflowMode === 'chemical-context'[\s\S]*ContextChemistryEditor/);
     expect(labPanelSource).not.toMatch(/ChemicalRenderer/);
-    expect(contextChemistryEditorSource).toMatch(/activeTab === 'builder'[\s\S]*PeriodicTable compact[\s\S]*pushSandboxToContext/);
+    expect(contextChemistryEditorSource).toMatch(/randomize-context[\s\S]*activeTab === 'builder'[\s\S]*PeriodicTable compact[\s\S]*pushSandboxToContext/);
     expect(contextChemistryEditorSource).toMatch(/activeTab === 'registry'[\s\S]*chemicalStore\.allContexts[\s\S]*loadSavedContext/);
   });
 });
