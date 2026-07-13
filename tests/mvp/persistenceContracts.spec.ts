@@ -13,6 +13,7 @@ import chemistryTabSource from '../../src/components/ChemistryTab.vue?raw';
 import marketSource from '../../src/components/market/DnaMarket.vue?raw';
 import socialSource from '../../src/components/social/SocialHub.vue?raw';
 import gameApiSource from '../../api/game.ts?raw';
+import actionButtonsSource from '../../src/components/lab/ActionButtons.vue?raw';
 
 describe('non-destructive lineage and Garden persistence', () => {
   it('keeps one persistent TonConnect header outside tab lifecycles', () => {
@@ -88,6 +89,14 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gameApiSource).toMatch(/const gardenSpecimen = garden\.gardenSpecimen\?\.biology[\s\S]*biology: \{[\s\S]*particles: \[\],[\s\S]*seeds: \[\]/);
     expect(gameApiSource).toMatch(/tx\.update\(gardenDoc\.ref, \{[\s\S]*gardenSpecimen,/);
     expect(gameApiSource).not.toMatch(/'gardenSpecimen\.biology\./);
+  });
+
+  it('settles growth reservations before exposing another Lab action', () => {
+    expect(phytoLabSource).toMatch(/settleGrowthReservation[\s\S]*`commit-\$\{reservation\.reservationId\}`/);
+    expect(phytoLabSource).toMatch(/Promise\.allSettled\(\[[\s\S]*reserveGrowth[\s\S]*growActive[\s\S]*await settleGrowthReservation\(reservation, growthResult\)/);
+    expect(phytoLabSource).not.toMatch(/void mainStore\.gameAction\('commitGrowth'/);
+    expect(actionButtonsSource).toMatch(/v-if="hasDraft \|\| !growthEmpty \|\| busy"/);
+    expect(actionButtonsSource).toMatch(/v-if="!growthEmpty \|\| busy"/);
   });
 
   it('exposes projected placement and purchase controls on empty Garden lots', () => {

@@ -57,7 +57,7 @@
         <RefreshCw :size="24" aria-hidden="true" />
       </button>
       <button
-        v-if="!growthEmpty"
+        v-if="hasDraft || !growthEmpty || busy"
         class="action-button action-bottom-right action-grow-ten"
         type="button"
         title="Grow 10 steps"
@@ -95,7 +95,7 @@
         <RefreshCw :size="24" aria-hidden="true" />
       </button>
       <button
-        v-if="!growthEmpty"
+        v-if="!growthEmpty || busy"
         class="action-button action-bottom-right action-grow-ten"
         type="button"
         title="Grow 10 steps"

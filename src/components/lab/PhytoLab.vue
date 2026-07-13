@@ -133,6 +133,13 @@ const genomeLength = computed(() => activeFlower.value?.genotype?.getLinearLengt
 const lineageNodes = computed(() => lineageStore.displayPath.map((node: any) => ({ ...node, generationNum: node.generation })));
 const contextSource = () => flowerStore.environmentContextSource || flowerStore.getSimulationSettings().contextSource || [];
 
+const settleGrowthReservation = (reservation: any, result: any = null) => mainStore.gameAction('commitGrowth', {
+  reservationId: reservation.reservationId,
+  actualCells: result?.actualCells || 0,
+  age: result?.age || 0,
+  cellCount: result?.rootCellCount || result?.cellCount || 0,
+}, `commit-${reservation.reservationId}`);
+
 const capturePreview = async (node: any, revision = String(Date.now())) => {
   if (!node?.id) return null;
   const result = await previewStore.captureAndUpload(node.id, plantEvolutionRef.value, revision).catch(() => null);
@@ -296,6 +303,7 @@ const handleGrow = async (steps = 10) => {
   const requestedSteps = steps === 1 ? 1 : 10;
   actionBusy.value = true;
   let reservation: any = null;
+  let growthResult: any = null;
   try {
     if (hasDraft.value) {
       await plantEvolutionRef.value?.growActive?.(requestedSteps, null);
@@ -318,21 +326,22 @@ const handleGrow = async (steps = 10) => {
     // Commit charges only actual cells; a small per-step cap can make a legal
     // multi-cell topology rewrite permanently impossible.
     const localCellCap = Math.max(1, mainStore.growth.remaining);
-    const [reserved, result] = await Promise.all([
+    const [reservationOutcome, growthOutcome] = await Promise.allSettled([
       mainStore.gameAction('reserveGrowth', { requestedCells: localCellCap }),
       plantEvolutionRef.value?.growActive?.(paidSteps, localCellCap),
     ]);
-    reservation = reserved;
-    actionBusy.value = false;
-    void mainStore.gameAction('commitGrowth', {
-      reservationId: reservation.reservationId,
-      actualCells: result?.actualCells || 0,
-      age: result?.age || 0,
-      cellCount: result?.rootCellCount || result?.cellCount || 0,
-    }).catch((error) => uiStore.addToast({ type: 'error', title: 'Growth sync failed', message: error instanceof Error ? error.message : 'Growth will retry on the next action.' }));
+    if (reservationOutcome.status === 'fulfilled') reservation = reservationOutcome.value;
+    if (growthOutcome.status === 'fulfilled') growthResult = growthOutcome.value;
+    if (reservation) {
+      await settleGrowthReservation(reservation, growthResult);
+      reservation = null;
+    }
+    if (reservationOutcome.status === 'rejected') throw reservationOutcome.reason;
+    if (growthOutcome.status === 'rejected') throw growthOutcome.reason;
   } catch (error) {
     if (reservation) {
-      await mainStore.gameAction('commitGrowth', { reservationId: reservation.reservationId, actualCells: 0 }).catch(() => {});
+      await settleGrowthReservation(reservation, growthResult).catch(() => {});
+      reservation = null;
     }
     uiStore.addToast({ type: 'error', title: 'Growth unavailable', message: error instanceof Error ? error.message : 'Growth action failed.' });
   } finally {
