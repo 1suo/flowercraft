@@ -582,3 +582,9 @@
      Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
      Docs updated: TODO.org
      Notes: `saveNode` now reconciles stale/colliding retained identifiers unless explicitly disabled, so an older Telegram-cached client cannot surface `node_id_conflict`. The focused regression test and `npx vue-tsc --noEmit` pass. Code commit: 206ddbf.
+
+*** Agent Notes
+     [2026-07-13] Preserved Garden access through lineage reconciliation and pinned TON sender selection.
+     Files changed: api/lineages.ts, src/store/gardenStore.js, src/store/flowerStore.js, tests/mvp/persistenceContracts.spec.ts, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: api/NEOLIT.md (CONTAINER level), src/store/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: A retained user-scoped Garden record now proves copy access. Placement/baking carry the node id returned by reconciliation through Garden persistence and slot assignment. TonConnect requests explicitly include the validated chain and sender address, avoiding nullable native wallet account resolution on Android. `npm run test:mvp` (69 tests) and `npx vue-tsc --noEmit` pass. Code commits: 676fc5b, a9d6aeb.
