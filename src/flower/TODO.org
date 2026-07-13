@@ -1615,3 +1615,10 @@
     Docs updated: scripts/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/TODO.org
     Notes: Replaced the selected-path generation strip with an all-retained-node parent/child tree using larger previews, explicit root/attached/inherited context badges, and selected-card genotype/mint/delete actions. New Lineage and Chemical Context now use the same reversible preview/compare/Keep/Discard lifecycle as Mutation; only Mutation spends a seed, New Lineage creates a root, and Chemical Context relinks in place after confirmation. Garden labels now expose compact icon-led age, pollen, and seeds or violet Mint state at every visible camera distance instead of close-only detail tiers.
     Status: WAITING
+
+*** Agent Notes
+    [2026-07-13] Separated generation navigation from lineage storage
+    Files changed: src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue
+    Docs updated: src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced the always-open vertical lineage inspector with a floating image-first active-branch filmstrip. Generation thumbnails carry compact generation, chemical-context, and TON overlays; only the selected card expands for genotype/mint/delete actions. Complete retained storage now opens from a count badge as a modal bottom sheet with bounded indentation and parent/child connectors, then closes after selecting a branch.
+    Status: WAITING
