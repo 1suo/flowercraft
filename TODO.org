@@ -558,3 +558,9 @@
      Files changed: src/store/flowerStore.js, .env.staging.example, .env.production.example, tests/mvp/tonCatalogContracts.spec.ts
      Docs updated: src/store/NEOLIT.md (COMPONENT level), TODO.org
      Notes: Minting now rejects a wallet connected to the wrong chain, retains and hashes TonConnect's signed BOC, confirms the exact wallet transaction and outbound DNA Store message, and surfaces wallet, broadcast, delivery, and contract rejection failures separately before polling the DNA record. `npm run test:mvp` (59 tests) and `npx vue-tsc --noEmit` pass. Code commit: ef1a9cd.
+
+*** Agent Notes
+     [2026-07-13] Repaired retained Lab ownership during mint replay.
+     Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: api/NEOLIT.md (CONTAINER level), TODO.org
+     Notes: Existing unminted lineage saves now recognize the authenticated current owner instead of checking only the original creator. Creator/current-owner or local-Garden evidence may rotate a stale retained key, and a matching retained key may repair stale owner metadata; unrelated users remain blocked. `npm run test:mvp` (59 tests) and `npx vue-tsc --noEmit` pass. Code commit: 79d7767.
