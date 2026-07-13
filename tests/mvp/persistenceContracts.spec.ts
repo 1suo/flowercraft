@@ -189,6 +189,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageTreeDialogSource).toMatch(/layoutRow[\s\S]*row, column[\s\S]*childNodes\.slice\(1\)[\s\S]*nextRow\+\+/);
     expect(lineageTreeDialogSource).toMatch(/parent\.row === child\.row[\s\S]*H \$\{child\.x\}[\s\S]*V \$\{childY\} H \$\{child\.x\}/);
     expect(phylogeneticTreeSource).toMatch(/class="mint"[\s\S]*emit\('mint'\)/);
+    expect(phylogeneticTreeSource).toMatch(/allow-new-lineage[\s\S]*allow-delete-selected[\s\S]*emit\('delete-subtree'\)/);
     expect(phytoLabSource).toMatch(/labMode = ref<'normal' \| 'mutation' \| 'new-lineage' \| 'chemical-context'>/);
     expect(phytoLabSource).toMatch(/labMode\.value === 'mutation'[\s\S]*acceptMutation[\s\S]*labMode\.value === 'new-lineage'[\s\S]*createRoot[\s\S]*labMode\.value === 'chemical-context'[\s\S]*relinkContext/);
     expect(actionButtonsSource).toMatch(/\$emit\('draft-again'\)/);

@@ -45,10 +45,14 @@
       :nodes="storage"
       :active-path="lineage"
       :selected-node-id="selectedNodeId"
+      :allow-new-lineage="true"
+      :allow-delete-selected="deletable"
       title="Lineage tree"
       :subtitle="`${storage.length} retained flowers · choose any branch`"
       @close="storageOpen = false"
       @select="selectStored"
+      @new-lineage="storageOpen = false; emit('new-lineage')"
+      @delete-selected="storageOpen = false; emit('delete-subtree')"
     />
   </section>
 </template>
