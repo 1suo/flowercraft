@@ -753,13 +753,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           tonOwnerAddress: null,
           tonPriceNano: '0',
           isForSale: false,
-          purchaseCount: 0,
+        purchaseCount: 0,
           accessCount: 0,
           bidCount: 0,
           childCount: 0,
           createdAt: now,
-          updatedAt: now,
-        };
+        updatedAt: now,
+      };
         tx.create(nodeRef, node);
         for (const parent of parents) {
           tx.update(parent.ref, { childCount: Math.max(0, Number(parent.data()?.childCount) || 0) + 1, updatedAt: now });
