@@ -374,7 +374,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
       const node: any = nodeDoc.data() || {};
       const isMinted = node.tonDnaId !== null && node.tonDnaId !== undefined;
-      const hasAccess = node.creatorId === userId || (!isMinted && node.ownerUserId === userId) || entitlementDoc.exists;
+      const hasAccess = node.creatorId === userId || (!isMinted && node.ownerUserId === userId) || entitlementDoc.exists || existingGardenDoc.exists;
       if (!hasAccess) {
         throw new ApiError(403, 'lineage_access_required', 'Lineage access is required');
       }

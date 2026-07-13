@@ -70,6 +70,12 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageStoreSource.match(/reconcileLocal: true/g)?.length).toBeGreaterThanOrEqual(4);
   });
 
+  it('uses retained Garden access and resolved lineage ids for placement', () => {
+    expect(lineageApiSource).toMatch(/hasAccess = node\.creatorId === userId[\s\S]*entitlementDoc\.exists \|\| existingGardenDoc\.exists/);
+    expect(gardenStoreSource).toMatch(/persistedNode = await lineageStore\.ensurePersisted\(node\.id\)[\s\S]*placementNodeId = persistedNode\.id[\s\S]*nodeId: placementNodeId/);
+    expect(gardenStoreSource).toMatch(/lineageAction\('setGardenSlot', \{ nodeId: placementNodeId, slotIndex \}\)/);
+  });
+
   it('canonicalizes equivalent genotype encodings before identity checks', () => {
     expect(lineageApiSource).toMatch(/function canonicalGenotypeHex[\s\S]*typeof value !== 'string'[\s\S]*\/\^\[0-9a-f\]\+\$\/[\s\S]*Genotype\.fromHexString\(raw\)\.toHexString\(\)/);
     expect(lineageApiSource).not.toMatch(/asString\(value, 'genotype'/);

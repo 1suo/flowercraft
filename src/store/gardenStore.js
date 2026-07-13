@@ -336,16 +336,18 @@ export const useGardenStore = defineStore('garden', () => {
 
   const place = async (item, slotIndex) => {
     let serverItem = items.value.find((candidate) => candidate.nodeId === item.nodeId);
+    let placementNodeId = item.nodeId;
     if (slotIndex !== null && !serverItem?.serverSynced) {
       const node = lineageStore.nodes[item.nodeId];
       if (!node) throw new Error('Retained lineage flower is unavailable.');
       await lineageStore.attachStoredSpecimen(node);
       const specimen = node.specimen || node.flower?.previewSpecimenSnapshot;
       if (!specimen?.bakedMesh) throw new Error('Grown flower snapshot is unavailable.');
-      await lineageStore.ensurePersisted(node.id);
+      const persistedNode = await lineageStore.ensurePersisted(node.id);
+      placementNodeId = persistedNode.id;
       const { bakedMesh, ...durableSpecimen } = specimen;
       const saved = await mainStore.lineageAction('saveGarden', {
-        nodeId: node.id,
+        nodeId: placementNodeId,
         specimen: toServerSpecimenRecord(durableSpecimen),
         age: specimen.biology?.age || 0,
         cellCount: specimen.biology?.cells?.length || bakedMesh.vertexCount,
@@ -354,15 +356,15 @@ export const useGardenStore = defineStore('garden', () => {
         ...saved.item,
         bakedMesh,
         specimen,
-        preview: saved.item.preview || node.preview || null,
-        thumbnailUrl: saved.item.thumbnailUrl || node.thumbnailUrl || null,
+        preview: saved.item.preview || persistedNode.preview || node.preview || null,
+        thumbnailUrl: saved.item.thumbnailUrl || persistedNode.thumbnailUrl || node.thumbnailUrl || null,
         serverSynced: true,
       };
-      cacheMesh(serverItem, { node, contextSource: node.contextSource || [] }, bakedMesh);
+      cacheMesh(serverItem, { node: persistedNode, contextSource: persistedNode.contextSource || node.contextSource || [] }, bakedMesh);
       items.value = [serverItem, ...items.value.filter((candidate) => candidate.nodeId !== serverItem.nodeId && candidate.nodeId !== serverItem.primaryParentNodeId)];
     }
     if (slotIndex !== null) {
-      let placed = items.value.find((candidate) => candidate.nodeId === item.nodeId);
+      let placed = items.value.find((candidate) => candidate.nodeId === placementNodeId);
       if (placed && !placed.growthInitialized && placed.targetSpecimen?.biology) {
         const initialized = await runGrowth(placed, 0, true);
         const saved = await mainStore.lineageAction('initializeGardenGrowth', {
@@ -380,20 +382,20 @@ export const useGardenStore = defineStore('garden', () => {
         items.value = items.value.map((candidate) => candidate.nodeId === placed.nodeId ? placed : candidate);
       }
     }
-    const result = await mainStore.lineageAction('setGardenSlot', { nodeId: item.nodeId, slotIndex });
+    const result = await mainStore.lineageAction('setGardenSlot', { nodeId: placementNodeId, slotIndex });
     items.value = items.value.map((candidate) => ({
       ...candidate,
-      slotIndex: candidate.nodeId === item.nodeId ? result.slotIndex : (result.slotIndex !== null && candidate.slotIndex === result.slotIndex ? null : candidate.slotIndex),
-      ...(candidate.nodeId === item.nodeId ? { lastGrowthAt: result.lastGrowthAt } : {}),
+      slotIndex: candidate.nodeId === placementNodeId ? result.slotIndex : (result.slotIndex !== null && candidate.slotIndex === result.slotIndex ? null : candidate.slotIndex),
+      ...(candidate.nodeId === placementNodeId ? { lastGrowthAt: result.lastGrowthAt } : {}),
     }));
     persistLocalState();
     return result;
   };
 
   const bakeSelected = async (specimen, stats = {}) => {
-    const node = lineageStore.selectedNode;
-    if (!node || !specimen?.bakedMesh) return null;
-    await lineageStore.ensurePersisted(node.id);
+    const selectedNode = lineageStore.selectedNode;
+    if (!selectedNode || !specimen?.bakedMesh) return null;
+    const node = await lineageStore.ensurePersisted(selectedNode.id);
     const { bakedMesh, ...durableSpecimen } = specimen;
     const existing = items.value.find((candidate) => candidate.nodeId === node.id);
     const userId = String(mainStore.profile?.id || '');
