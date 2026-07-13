@@ -1547,6 +1547,13 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-13] Added persistent passive Garden growth, biological harvests, and safe subtree deletion
+    Files changed: api/_utils/users.ts, api/game.ts, api/lineages.ts, scripts/core-invariants.mjs, src/components/GardenTab.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/components/layout/AppHeader.vue, src/flower/gardenGrowthWorker.js, src/flower/specimenSnapshot.js, src/store/devSession.js, src/store/gardenStore.js, src/store/index.js, src/store/lineageStore.js, src/store/specimenRepository.js, tests/mvp/devSession.spec.ts, tests/mvp/specimenSnapshot.spec.ts, tests/mvp/users.spec.ts
+    Docs updated: api/NEOLIT.md, scripts/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/flower/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Separated retained Lab targets from independently growing Garden snapshots and mesh caches, added worker-based elapsed/offline growth with revisioned checkpoints, actual pollen/seed-id yield accounting and collection, pyramid camera/label/feedback interactions, and warned transactional deletion of complete unprotected local subtrees. Existing placed records migrate at their complete age; Garden-current relaxation cannot overwrite retained Lab specimens.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-13] Added efficient flower thumbnails and repaired TON evolution discovery
     Files changed: api/_utils/previews.ts, api/_utils/tonCatalog.ts, api/lineages.ts, api/market.ts, api/previews.ts, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/components/market/DnaItem.vue, src/components/market/DnaMarketSection.vue, src/components/market/LineageGraph.vue, src/components/ui/FlowerThumbnail.vue, src/store/gardenStore.js, src/store/index.js, src/store/marketStore.js, src/store/previewStore.js, supabase/migrations/202607130001_flower_previews_and_ton_catalog.sql, tests/mvp/previews.spec.ts, tests/mvp/tonCatalogContracts.spec.ts
     Docs updated: NEOLIT.md, api/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/components/market/NEOLIT.md, src/store/NEOLIT.md, supabase/NEOLIT.md, src/flower/TODO.org

@@ -36,6 +36,9 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 - IndexedDB and worker boundaries receive JSON-plain specimen records. Snapshots attached to Pinia become Vue proxies and must be deproxied before `IDBObjectStore.put()` or `Worker.postMessage()`; proxy objects are never passed to the structured-clone algorithm.
 
 ### Garden Store (`gardenStore.js`)
+- A placed active flower owns a Garden growth state separate from its retained Lab target: current coordinate-free biological snapshot/age, target snapshot/age, minute timestamp, optimistic revision, and pending pollen/seed yields. Unplaced or archived flowers pause. Existing pre-growth records migrate as already at target.
+- A dedicated worker executes elapsed deterministic growth steps, counts actual pollen/seed creation from monotonic simulation ids, and locally relaxes each completed batch. IndexedDB receives the resulting current snapshot; the server checkpoints every ten accumulated steps plus collection, backgrounding, exit, and target completion. Revision conflicts discard incompatible speculative snapshots and reload the canonical record.
+- Collection is an idempotent server economy action. Pollen increments a persistent account balance; biological seeds reduce the existing daily mutation `used` count only to zero, with overflow left pending on the flower.
 - Loads server biological/topology records plus server-owned slot assignments, spot count, and price; purchasing and placement are separate, so unplaced flowers remain available.
 - Storage inventory is the union of Garden records and retained lineage nodes with complete grown specimens. A grown current flower is available for placement even before it has a server Garden row; placement first synchronizes that specimen, then assigns the slot.
 - Reopening selects an already hydrated session flower synchronously when available. Otherwise it loads canonical lineage metadata and hydrates server biological state directly; locally cached relaxation is applied only when its topology signature matches.
@@ -47,6 +50,10 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 - Spot count/assignment always reload from the API; client state is only a mirror. Lineage-tip replacement preserves display placement server-side rather than relying on a local scene rebuild.
 - Baking waits for lineage persistence, stores relaxation/baked coordinates locally, uploads only biological state/topology, and supersedes its primary parent's Garden record so each retained branch shows its latest flower.
 - Garden is the cross-device biological-state tier; relaxed geometry is deliberately device-local. A server-only record is hydrated and relaxed in `specimenRelaxationWorker.js`, then its baked mesh and relaxation nodes are cached locally without changing age or consuming growth capacity.
+- The browser cache has separate retained-target and Garden-current mesh keys. Current Garden relaxation never calls lineage specimen persistence, and Lab restoration accepts a cached target mesh only when its biological age matches the retained target; incompatible historical caches fall back to relaxing target topology.
+
+### Local Subtree Deletion
+- The selected creator-owned unminted node can request an authoritative descendant preview and then delete its complete local subtree (bounded to 200 nodes so lineage plus Garden deletes remain within one transaction). Any minted/acquired/non-owned node blocks the operation. Server deletion removes lineage/Garden records transactionally; the client removes matching IndexedDB/mesh/session records and selects the surviving parent.
 
 ### Market Store (`marketStore.js`)
 - Owns grid/graph filters and pagination, fixed-price TON actions, app-coin auctions, and market loading/error state.
