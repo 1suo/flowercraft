@@ -24,6 +24,12 @@
     Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
     Notes: Chemical-context settings no longer embed the full Chemistry page layout. The Lab popup now uses a compact Builder/Registry editor with PeriodicTable compact mode, sandbox reaction controls, saved-context loading, and Push-to-context. The selected lineage card presents Mint full-width with context dropdown and New context as adjacent controls.
 
+*** Agent Notes
+    [2026-07-14] Completed stricter Lab control placement pass against the numbered TODO.
+    Files changed: src/components/lab/PhylogeneticTree.vue, src/components/lab/LineageTreeDialog.vue, src/components/lab/ActionButtons.vue, src/components/lab/ContextChemistryEditor.vue, src/components/lab/LabPanel.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: The lineage tree trigger now sits below-left of the ribbon and opens the shared tree as a dropdown in Lab while Garden keeps the sheet. Normal Lab actions use four bottom slots: Mutate, Context, Regrow, Grow/Refill. Context edit mode exposes Random inside the compact Builder/Registry editor and still routes changes through the draft regrow path.
+
 ** WAITING Garden rework
    1. Top panel gets removed completely. Archive should not exist at all.
    2. Camera local X rotate (look top-down) should go from 0 to 75 (never look upwards and not directly downwards, only from forward to 75deg down)
@@ -41,3 +47,9 @@
     Files changed: src/components/GardenTab.vue
     Docs updated: src/components/TODO.org
     Notes: Close-view Garden labels now show a text Mint action instead of an icon-only wallet button, while Lab and warned Remove remain in the expanded label.
+
+*** Agent Notes
+    [2026-07-14] Completed stricter Garden camera contract pass.
+    Files changed: src/components/GardenTab.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/TODO.org
+    Notes: Garden orbit pitch now uses named constants for forward-to-75-degrees-down limits, with source-level contract coverage. The existing plus-to-lineage-tree placement, close labels, warned Remove, and no archive/storage surfaces remain in place.
