@@ -14,7 +14,7 @@
 *** Agent Notes
     [2026-07-13] Reworked Lab navigation, lineage/context controls, edit-mode overlays, action sizing, and embedded chemistry workflow.
     Files changed: src/App.vue, src/components/layout/BottomNavigation.vue, src/components/market/DnaMarket.vue, src/components/market/DnaMarketSection.vue, src/components/lab/PhytoLab.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/LineageTreeDialog.vue, src/components/lab/ActionButtons.vue, src/components/lab/LabPanel.vue, src/components/lab/PeriodicTable.vue, src/store/lineageStore.js, src/store/devSession.js, api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
-    Docs updated: NEOLIT.md (SYSTEM), src/components/NEOLIT.md and src/components/lab/NEOLIT.md (COMPONENT), src/store/NEOLIT.md (COMPONENT), api/NEOLIT.md (CONTAINER)
+    Docs updated: README.md (SYSTEM), src/components/README.md and src/components/lab/README.md (COMPONENT), src/store/README.md (COMPONENT), api/README.md (CONTAINER)
     Notes: Production navigation is Chain, Garden, Lab, Market, Hive; Chemistry remains available in context edit mode. Context override removal preserves descendants through the first linked child.
 
 ** WAITING Garden rework
@@ -26,5 +26,5 @@
 *** Agent Notes
     [2026-07-13] Removed Garden toolbar/archive/storage flows and centralized placement through the Lab lineage tree.
     Files changed: src/components/GardenTab.vue, src/components/lab/LineageTreeDialog.vue, src/store/gardenStore.js, src/store/devSession.js, api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
-    Docs updated: NEOLIT.md (SYSTEM), src/components/NEOLIT.md (COMPONENT), src/store/NEOLIT.md (COMPONENT), api/NEOLIT.md (CONTAINER)
+    Docs updated: README.md (SYSTEM), src/components/README.md (COMPONENT), src/store/README.md (COMPONENT), api/README.md (CONTAINER)
     Notes: Camera pitch is limited to forward through 75 degrees down. Close labels include age maximum and inline Lab/Remove actions; confirmed removal resets Garden growth without deleting lineage data.

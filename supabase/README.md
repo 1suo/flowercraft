@@ -18,5 +18,5 @@ This component owns the empty-start Postgres schema used by both staging and pro
 - Migration history is source-controlled; do not create production tables manually in Table Editor.
 
 ## Related Components
-- `../api/NEOLIT.md`
-- `../src/store/NEOLIT.md`
+- `../api/README.md`
+- `../src/store/README.md`

@@ -1,0 +1,25 @@
+# Application Contracts Component
+
+## Scope
+
+This component contains environment-neutral, executable contracts shared by Vue stores/components and server handlers. It defines persisted model semantics and state transitions; it does not perform I/O or own reactive state.
+
+## Contracts
+
+- `lineage.js` classifies a lineage node from canonical node fields plus user-scoped evidence. Unminted creator/owner copies are local and mutable; minted nodes are immutable; entitlements and retained Garden records grant use of canonical minted DNA without changing its owner fields. Permissions for viewing, extending, placing, minting, changing context, and deletion are derived from that classification.
+- `userState.js` normalizes snapshot revisions and applies only snapshots at least as new as the current one. Server-owned economy data must be replaced as one snapshot, never merged field-by-field from an older response.
+- `actionState.js` is a small finite-state projection for UI actions. Each action resolves to exactly one of `ready`, `busy`, `disconnected`, `unavailable`, or `insufficient`, with a stable reason suitable for disabled-state help.
+- `gardenState.js` normalizes Garden placement revisions and reconciles a successful server listing with local pending records. Server records own placement; browser-only pending/error records remain available for retry.
+
+## Data Flow
+
+1. API transactions mutate canonical records and increment the relevant revision.
+2. API responses expose normalized contracts rather than ad-hoc ownership booleans.
+3. Pinia stores accept only non-stale revisions and retain browser-only drafts explicitly.
+4. Components derive button appearance and enabled state from action projections.
+
+## Related Components
+
+- [`../store/README.md`](../store/README.md)
+- [`../../api/README.md`](../../api/README.md)
+- [`../components/lab/README.md`](../components/lab/README.md)

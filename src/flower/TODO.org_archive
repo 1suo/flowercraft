@@ -11,8 +11,8 @@
 
 ** Agent Notes
    [2026-01-03 12:00] Optimized chemical.js with VF3 and BCC-based emergent topology
-   Files changed: src/flower/chemical.js, src/flower/NEOLIT.md, test_chemical_vf3.js
-   Docs updated: src/flower/NEOLIT.md
+   Files changed: src/flower/chemical.js, src/flower/README.md, test_chemical_vf3.js
+   Docs updated: src/flower/README.md
    Notes:
    - Integrated VF3 algorithm for exact subgraph isomorphism verification.
    - Replaced hardcoded ring/branch detection with Biconnected Components (BCC) decomposition.
@@ -31,8 +31,8 @@
   
 ** Agent Notes
    [2026-01-04 Вс] Optimized chemical.js with emergent spectral signatures and canonical traversal
-   Files changed: src/flower/chemical.js, src/flower/NEOLIT.md, test_chemical_vf3.js
-   Docs updated: src/flower/NEOLIT.md
+   Files changed: src/flower/chemical.js, src/flower/README.md, test_chemical_vf3.js
+   Docs updated: src/flower/README.md
    Notes:
    - Replaced hardcoded "B", "R", "C" motif names with emergent cyclomatic descriptors (τM).
    - Implemented Laplacian characteristic polynomial spectral signatures (φ) for truly procedural topological invariants.
@@ -53,8 +53,8 @@
 
 ** Agent Notes
    [2026-01-04 Вс] Final Optimization & Unification of chemical.js
-   Files changed: src/flower/chemical.js, src/flower/NEOLIT.md, test_chemical_vf3.js, test_complex_reactions.js
-   Docs updated: src/flower/NEOLIT.md
+   Files changed: src/flower/chemical.js, src/flower/README.md, test_chemical_vf3.js, test_complex_reactions.js
+   Docs updated: src/flower/README.md
    Notes:
    - Implemented `Chemical.fromNotation(str)` for lossless reconstruction of molecular graphs from canonical notation (unification).
    - Refactored `_generateCanonicalTraversal` for strict SMILES-like compatibility (ordered ring labels, proper branching).
@@ -138,7 +138,7 @@
 ** Agent Notes
    [2026-01-02 17:20] CRITICAL FIX - Force calculation was dividing by distance squared instead of distance [REVERTED]
    Files changed: src/flower/physicsGPU_octree.js
-   Docs updated: src/flower/NEOLIT.md
+   Docs updated: src/flower/README.md
    Notes:
    - Root cause: GPU shader divided by l (distance squared) but d3-force divides by sqrt(l) (distance)
    - This made repulsion forces exponentially too strong for close particles
@@ -224,7 +224,7 @@
 ** Agent Notes
    [2026-01-02 18:30] Final Parity Fixes & Optimization
    Files changed: src/flower/physicsGPU_octree.js
-   Docs updated: src/flower/NEOLIT.md
+   Docs updated: src/flower/README.md
    Notes:
    - Re-enabled octree rebuilding every tick. This was the root cause of "self-intersected mess" (stale repulsion).
    - Optimized `readPositions` by reusing a `stagingBuffer`, reducing CPU-GPU sync overhead and memory churn.
@@ -1252,7 +1252,7 @@
 ** Agent Notes
    [2026-01-06 10:20 UTC] Genotype & Cell Explorer Implementation
    Files changed: cell.js, CellViewer.vue, GenotypeViewer.vue, PhytoLab.vue
-   Docs updated: NEOLIT.md (COMPONENT level in src/flower/ and src/components/lab/)
+   Docs updated: README.md (COMPONENT level in src/flower/ and src/components/lab/)
    Key Decisions:
    - Expanded Cell history to capture full serializable state (descriptor, metrics, chemicals).
    - Integrated register-aware VM tracing in GenotypeViewer to allow step-by-step logic debugging.
@@ -1273,7 +1273,7 @@
 ** Agent Notes
     [2026-01-06] Corrected physics in simworker.js and refactored cell permeability.
     Files changed: chemical.js, cell.js, simworker.js
-    Docs updated: NEOLIT.md
+    Docs updated: README.md
     Notes:
     - Implemented stable mass-dependent physics in simworker.js (Charge: F/m, Gravity: F=m*g with low strength).
     - Refactored Cell.permeability to be emergent: fluidity * (1.5 - stability/255).

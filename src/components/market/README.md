@@ -21,6 +21,6 @@ The Market provides fixed-price TON DNA ownership transfers through Edenica DNA 
 - Full contexts stay in Supabase Postgres; cards/graphs use context ids, hashes, names, and inheritance metadata.
 
 ## Related Components
-- `../../../api/NEOLIT.md`
-- `../../store/NEOLIT.md`
-- `../lab/NEOLIT.md`
+- `../../../api/README.md`
+- `../../store/README.md`
+- `../lab/README.md`

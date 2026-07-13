@@ -18,6 +18,6 @@ The Social hub renders server-owned pollen-league rankings, sequential tasks, no
 - All values come from the authenticated snapshot/API. Outside Telegram, show authentication required rather than fabricated users or balances.
 
 ## Related Components
-- `../../../api/NEOLIT.md`
-- `../../store/NEOLIT.md`
-- `../market/NEOLIT.md`
+- `../../../api/README.md`
+- `../../store/README.md`
+- `../market/README.md`

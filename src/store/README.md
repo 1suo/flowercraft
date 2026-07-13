@@ -6,7 +6,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 ## Stores
 
 ### Main Store (`index.js`)
-- Owns authentication readiness plus the returned `UserSnapshot`: Telegram id/name/username/photo, license, coins, pollen, growth energy/reset, seeds/reset, referral progress, tasks, unread notifications, acquired node ids, and pollen league. Legacy `premium` and `points` fields are consumed once by server normalization and are not emitted in the current contract. The Vite development server uses a local development snapshot when Telegram launch data is absent so the browser mock workflow can render the app; its versioned `localStorage` record restores user resources, contexts, lineage nodes, Garden metadata/slots, purchased spot count, and pending reservations after reload. Large specimen geometry remains in the existing browser-local specimen/mesh stores. Deployed builds never use this fallback.
+- Owns authentication readiness plus the returned `UserSnapshot`: Telegram id/name/username/photo, monotonic `stateRevision`, license, coins, pollen, growth energy/reset, seeds/reset, referral progress, tasks, unread notifications, acquired node ids, and pollen league. `applySnapshot()` accepts only complete snapshots whose revision is at least the current revision, so out-of-order action responses cannot reset resources or rewards. Legacy `premium` and `points` fields are consumed once by server normalization and are not emitted in the current contract. The Vite development server uses a local development snapshot when Telegram launch data is absent so the browser mock workflow can render the app; its versioned `localStorage` record restores user resources, contexts, lineage nodes, Garden metadata/slots, purchased spot count, and pending reservations after reload. Large specimen geometry remains in the existing browser-local specimen/mesh stores. Deployed builds never use this fallback.
 - `syncData()` reads the signed credential with the installed SDK's `retrieveRawInitData()` API and the referral launch parameter from `tgWebAppStartParam`, then authenticates deployed builds and replaces the snapshot. Parsed `tgWebAppData` is never substituted for the raw HMAC-bearing query string. Shared request helpers attach authorization and refresh state after game, payment, task, notification, and market actions. In Vite development without `initData`, `syncData()` installs the local development snapshot instead of showing the Telegram authentication gate.
 - Failed requests normalize both FlowerCraft's `{ error, message }` payloads and Vercel's nested `{ error: { code, message } }` payloads before exposing a user-facing error; objects are never coerced to `[object Object]`.
 - Leaderboard state contains the current league/page and highlighted league top five; failures produce explicit unavailable/authentication states.
@@ -46,9 +46,9 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 - Garden label minting reuses `openInLab()` only to hydrate/select the requested specimen, without navigating away, then calls the lineage store's existing `mintSelected()` orchestration. It does not implement a second TON transaction path.
 - Bakes are cached only under per-user/per-node `localStorage` keys and attached as visual warm starts. Complete local specimens, including cell-id relaxation coordinates, use IndexedDB; large biological payloads are never mirrored into `localStorage`.
 - New cache entries include genotype hex and complete chemical context as a restoration fallback. Garden prefers canonical `loadNode`, but can rebuild a fresh Flower locally when that request fails and a complete cached lineage snapshot exists.
-- A separate per-user local Garden-state mirror stores inventory metadata, slot assignments/count, and price without duplicating mesh blobs. This metadata remains valid when the mesh cache is absent or evicted. Garden hydrates it immediately, reconciles with API storage, and rewrites it after purchase, placement, bake, archive, or deletion.
+- A separate per-user local Garden-state mirror stores inventory metadata, slot assignments/count, price, and the last `placementRevision` without duplicating mesh blobs. This metadata remains valid when the mesh cache is absent or evicted. Garden hydrates it immediately, reconciles with API storage, and rewrites it after purchase, placement, bake, archive, or deletion.
 - If API reconciliation fails after local hydration, the cached Garden remains interactive without a blocking error; an error is raised only when neither local nor server state can be loaded.
-- Garden reconciliation is a node-id merge, never wholesale replacement: server records win for matching nodes while locally retained/pending records remain visible until a confirmed deletion.
+- After a successful listing, server records own persisted membership and placement. Only explicit local pending/error records survive when absent from the server response; this prevents stale browser rows from restoring superseded flowers or old slots.
 - Spot count/assignment always reload from the API; client state is only a mirror. Lineage-tip replacement preserves display placement server-side rather than relying on a local scene rebuild.
 - Baking waits for lineage persistence, stores relaxation/baked coordinates locally, uploads only biological state/topology, and supersedes its primary parent's Garden record so each retained branch shows its latest flower.
 - Garden is the cross-device biological-state tier; relaxed geometry is deliberately device-local. A server-only record is hydrated and relaxed in `specimenRelaxationWorker.js`, then its baked mesh and relaxation nodes are cached locally without changing age or consuming growth capacity.
@@ -89,6 +89,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 1. Main store syncs actual rolling growth and daily seed state.
 2. A grow action starts renderer growth in parallel with its server capacity reservation, records both outcomes even if either fails, and settles every successful reservation with the actual cell count (or zero after failed local growth) before unlocking Lab actions. The commit uses a reservation-derived idempotency key so retrying a lost response cannot double-charge. The server remains authoritative for totals.
 3. Mutation preview is local; Keep consumes a server seed before persisting the child lineage node.
+4. Lab and Garden controls use the shared finite action projections. Connection, in-flight work, selected object, and resource requirements resolve to one stable state before a handler can run.
 
 ### Context-aware Lineage
 1. A new orphan root persists the current context as an override.
@@ -109,7 +110,8 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 3. Coin-auction settlement grants non-exclusive access; TON purchase confirmation records ownership-derived access.
 
 ## Related Components
-- `../../api/NEOLIT.md`
-- `../components/lab/NEOLIT.md`
-- `../components/market/NEOLIT.md`
-- `../components/social/NEOLIT.md`
+- `../../api/README.md`
+- `../components/lab/README.md`
+- `../components/market/README.md`
+- `../components/social/README.md`
+- `../contracts/README.md`
