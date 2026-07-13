@@ -42,14 +42,22 @@ describe('complete specimen snapshot contract', () => {
     expect(target.age).toBe(2);
   });
 
-  it('keeps pre-surface Garden growth valid before a mesh can be baked', () => {
+  it('keeps pre-surface Garden growth valid before a mesh can be baked', async () => {
     const target = exportFlowerSnapshot(new Flower(new Genotype([])));
-    const result = growGardenSpecimen(target, 0, true);
+    const result = await growGardenSpecimen(target, 0, true);
 
     expect(result.specimen.biology.age).toBe(0);
     expect(result.specimen.bakedMesh).toBeUndefined();
     expect(result.pollen).toBe(0);
     expect(result.seeds).toBe(0);
+  });
+
+  it('awaits each Garden growth transition before exporting the snapshot', async () => {
+    const target = exportFlowerSnapshot(new Flower(new Genotype([])));
+    const result = await growGardenSpecimen(target, 2, false);
+
+    expect(result.steps).toBe(2);
+    expect(result.specimen.biology.age).toBe(2);
   });
 
   it('rejects relaxation that is not keyed to every biological cell', () => {

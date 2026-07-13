@@ -12,6 +12,7 @@ import appSource from '../../src/App.vue?raw';
 import chemistryTabSource from '../../src/components/ChemistryTab.vue?raw';
 import marketSource from '../../src/components/market/DnaMarket.vue?raw';
 import socialSource from '../../src/components/social/SocialHub.vue?raw';
+import gameApiSource from '../../api/game.ts?raw';
 
 describe('non-destructive lineage and Garden persistence', () => {
   it('keeps one persistent TonConnect header outside tab lifecycles', () => {
@@ -72,6 +73,20 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenStoreSource.match(/specimen: toServerSpecimenRecord\(durableSpecimen\)/g)).toHaveLength(2);
     expect(relaxationWorkerSource).toMatch(/hydrateFlowerSnapshot\(biology\)[\s\S]*prepareTopologyHandoff[\s\S]*new PhysicsXPBD[\s\S]*physics\.tick\(1\)[\s\S]*encodeBakedMesh/);
     expect(gardenStoreSource).toMatch(/new Worker\(new URL\('\.\.\/flower\/specimenRelaxationWorker\.js'/);
+  });
+
+  it('uses plain worker payloads and keeps current Garden meshes out of the retained target cache', () => {
+    expect(gardenStoreSource).toMatch(/postMessage\(\{ nodeId: item\.nodeId, biology: toPlainJson\(item\.specimen\.biology\) \}\)/);
+    expect(gardenStoreSource).toMatch(/postMessage\(\{ nodeId: item\.nodeId, biology: toPlainJson\(biology\), steps, initialize \}\)/);
+    expect(gardenStoreSource).toMatch(/retainedTargetMesh \|\| previous\?\.targetBakedMesh/);
+    expect(gardenStoreSource).toMatch(/cachedTargetAge === targetAge/);
+    expect(gardenStoreSource).not.toMatch(/targetBakedMesh: lineage \? \(item\.targetBakedMesh \|\| item\.bakedMesh\)/);
+  });
+
+  it('updates nested Garden biology through the top-level JSONB contract', () => {
+    expect(gameApiSource).toMatch(/const gardenSpecimen = garden\.gardenSpecimen\?\.biology[\s\S]*biology: \{[\s\S]*particles: \[\],[\s\S]*seeds: \[\]/);
+    expect(gameApiSource).toMatch(/tx\.update\(gardenDoc\.ref, \{[\s\S]*gardenSpecimen,/);
+    expect(gameApiSource).not.toMatch(/'gardenSpecimen\.biology\./);
   });
 
   it('exposes projected placement and purchase controls on empty Garden lots', () => {

@@ -173,11 +173,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           if (!pollen && !seeds) throw new ApiError(409, 'garden_harvest_empty', 'No Garden resources are ready');
           user.pollen += pollen;
           user.seeds.used -= seeds;
+          const gardenSpecimen = garden.gardenSpecimen?.biology ? {
+            ...garden.gardenSpecimen,
+            biology: {
+              ...garden.gardenSpecimen.biology,
+              particles: [],
+              seeds: [],
+            },
+          } : garden.gardenSpecimen;
           tx.update(gardenDoc.ref, {
             pendingPollen: 0,
             pendingSeeds: pendingSeeds - seeds,
-            'gardenSpecimen.biology.particles': [],
-            'gardenSpecimen.biology.seeds': [],
+            gardenSpecimen,
             lastCollectedAt: now,
             updatedAt: now,
           });

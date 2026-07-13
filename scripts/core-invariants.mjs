@@ -1407,6 +1407,17 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.match(shaderProbe.vertexShader, /chemicalAlpha < 0\.45/, 'middling chemistry alpha should render opaque instead of turning sheets into film');
   assert.match(shaderProbe.fragmentShader, /opacity \* vFlowerAlpha/, 'physical face shader should apply vertex chemical alpha');
   surfaceMaterial.dispose();
+  const windMaterial = createFlowerSurfaceMaterial({ windPhase: 1.25, windMinY: -4, windHeight: 120 });
+  const windProbe = {
+    uniforms: {},
+    vertexShader: '#include <common>\n#include <begin_vertex>',
+    fragmentShader: '#include <common>\nvec4 diffuseColor = vec4( diffuse, opacity );',
+  };
+  windMaterial.onBeforeCompile(windProbe);
+  assert.equal(windProbe.uniforms.flowerWindHeight.value, 120, 'Garden wind should retain the unnormalized mesh height');
+  assert.match(windProbe.vertexShader, /flowerWindHeight \* 0\.038 \* flowerWindWeight/, 'Garden wind amplitude should remain visible at any presentation scale');
+  assert.match(windProbe.vertexShader, /position\.y - flowerWindMinY/, 'Garden wind should anchor deformation at the local mesh root');
+  windMaterial.dispose();
   assert.doesNotMatch(rendererSource, /new SSAOPass\(/, 'thin double-sided flower tissue should not receive SSAO black bands');
   assert.match(rendererSource, /addFlowerStudioLights\(scene, camera\)/, 'Lab should use the shared flower studio lighting profile');
   assert.match(flowerRenderProfileSource, /ambientIntensity:\s*0\.55[\s\S]*?pointIntensity:\s*0\.8/, 'shared flower profile should retain the neutral Lab light values');
@@ -1419,7 +1430,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.match(flowerSurfaceMaterialSource, /vAlpha \* 0\.58/, 'surface edges should remain subordinate to face chemistry');
   assert.match(rendererSource, /createFlowerSurfaceMaterial\(\)/, 'renderer should use the shared flower surface material');
   assert.match(gardenSource, /targetCameraYaw[\s\S]*?Math\.PI \/ 2/, 'Garden angle controls should remain a quarter-turn snap');
-  assert.match(gardenSource, /createFlowerSurfaceMaterial\(\{ windPhase \}\)[\s\S]*?requestAnimationFrame\(animateGarden\)/, 'Garden wind should animate baked positions on the GPU');
+  assert.match(gardenSource, /const wind = \{ windPhase, windMinY: 0, windHeight:[\s\S]*?createFlowerSurfaceMaterial\(wind\)[\s\S]*?requestAnimationFrame\(animateGarden\)/, 'Garden wind should animate unnormalized baked positions on the GPU');
   assert.doesNotMatch(gardenSource, /attributes\.position\.needsUpdate/, 'Garden idle wind should not upload rewritten vertex buffers');
   assert.doesNotMatch(gardenSource, /2\.7\s*\/\s*Math\.max/, 'Garden must preserve baked flower scale');
   assert.match(gardenSource, /emit\('openLab', item\.nodeId\);[\s\S]*?await garden\.openInLab\(item\)/, 'Garden should return to Lab before asynchronous restoration');

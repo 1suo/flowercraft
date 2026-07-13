@@ -1,13 +1,13 @@
 import { createGardenSeedSnapshot, exportFlowerSnapshot, hydrateFlowerSnapshot } from './specimenSnapshot.js';
 import { relaxSpecimenRecord } from './specimenRelaxationWorker.js';
 
-export function growGardenSpecimen(biology, steps = 1, initialize = false) {
+export async function growGardenSpecimen(biology, steps = 1, initialize = false) {
   const source = initialize ? createGardenSeedSnapshot(biology) : biology;
   const flower = hydrateFlowerSnapshot(source);
   const startPollen = flower.nextParticleId;
   const startSeeds = flower.nextSeedId;
   const count = Math.max(0, Math.floor(Number(steps) || 0));
-  for (let index = 0; index < count; index++) flower.grow();
+  for (let index = 0; index < count; index++) await flower.grow();
   const grown = exportFlowerSnapshot(flower);
   let specimen;
   try {
@@ -26,10 +26,10 @@ export function growGardenSpecimen(biology, steps = 1, initialize = false) {
 }
 
 if (typeof self !== 'undefined') {
-  self.onmessage = (event) => {
+  self.onmessage = async (event) => {
     const { nodeId, biology, steps, initialize } = event.data || {};
     try {
-      self.postMessage({ nodeId, ...growGardenSpecimen(biology, steps, initialize) });
+      self.postMessage({ nodeId, ...await growGardenSpecimen(biology, steps, initialize) });
     } catch (error) {
       self.postMessage({ nodeId, error: error instanceof Error ? error.message : 'Garden growth failed.' });
     }

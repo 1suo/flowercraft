@@ -59,7 +59,8 @@
       <div v-if="selected">
         <span>{{ selected.protection }}</span>
         <strong>Generation {{ selected.generation }}</strong>
-        <small>{{ selected.cellCount }} cells · age {{ selected.age }} · {{ selected.bakedMesh ? `${selected.bakedMesh.triangleCount} faces` : 'relaxing mesh' }}</small>
+        <small v-if="selected.growthError" class="flower-error">Growth paused · {{ selected.growthError }}</small>
+        <small v-else>{{ selected.cellCount }} cells · age {{ selected.age }} · {{ selected.bakedMesh ? `${selected.bakedMesh.triangleCount} faces` : 'relaxing mesh' }}</small>
       </div>
       <div v-else>
         <span>{{ buySelected ? 'Expansion cell' : `Spot ${Number(selectedSlot) + 1}` }}</span>
@@ -248,6 +249,7 @@ const rebuildScene = () => {
       const positions = baked.positions.slice();
       const box = new THREE.Box3().setFromBufferAttribute(new THREE.BufferAttribute(positions, 3));
       const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
       let minY = Infinity;
       for (let index = 0; index < positions.length; index += 3) {
         positions[index] -= center.x;
@@ -261,7 +263,8 @@ const rebuildScene = () => {
       geometry.setIndex(new THREE.BufferAttribute(baked.indices, 1));
       geometry.computeVertexNormals();
       const windPhase = itemIndex * 1.71;
-      const mesh = new THREE.Mesh(geometry, createFlowerSurfaceMaterial({ windPhase }));
+      const wind = { windPhase, windMinY: 0, windHeight: Math.max(1e-4, size.y) };
+      const mesh = new THREE.Mesh(geometry, createFlowerSurfaceMaterial(wind));
       mesh.position.set(x, y + 0.34, z);
       mesh.scale.setScalar(GARDEN_FLOWER_SCALE);
       mesh.renderOrder = 1;
@@ -295,7 +298,7 @@ const rebuildScene = () => {
       edgeGeometry.setAttribute('position', new THREE.Float32BufferAttribute(edgePositions, 3));
       edgeGeometry.setAttribute('color', new THREE.Float32BufferAttribute(edgeColors, 3));
       edgeGeometry.setAttribute('alpha', new THREE.Float32BufferAttribute(edgeAlphas, 1));
-      const edges = new THREE.LineSegments(edgeGeometry, createFlowerEdgeMaterial({ windPhase }));
+      const edges = new THREE.LineSegments(edgeGeometry, createFlowerEdgeMaterial(wind));
       edges.position.copy(mesh.position);
       edges.scale.copy(mesh.scale);
       edges.renderOrder = 2;
@@ -663,6 +666,7 @@ onBeforeUnmount(() => {
 .garden-card span { @apply font-mono text-[7px] uppercase tracking-wider text-primary-400; }
 .garden-card strong { @apply block truncate font-mono text-xs font-normal text-white; }
 .garden-card small { @apply mt-1 block font-mono text-[8px] text-dark-500; }
+.garden-card .flower-error { @apply text-red-300; }
 .garden-actions { @apply flex shrink-0 gap-1; }
 .garden-actions button { @apply flex h-9 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 font-mono text-[8px] uppercase text-dark-300 disabled:opacity-40; }
 .storage-drawer { @apply absolute bottom-3 left-3 right-3 z-30 max-h-[46%] overflow-hidden rounded-2xl border border-white/10 bg-black/90 p-3 backdrop-blur-xl; }

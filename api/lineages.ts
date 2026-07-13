@@ -12,7 +12,7 @@ import { ECONOMY } from './_utils/economy.js';
 import { publishNodePreview, withPreviewUrls } from './_utils/previews.js';
 
 const GARDEN_STEP_MS = 60_000;
-// Each deleted node can consume two Firestore writes (lineage + Garden record).
+// Bound the lineage and Garden document writes held by one serializable transaction.
 const MAX_SUBTREE_NODES = 200;
 const MAX_TON_RECOVERY_SCAN = 100;
 
@@ -328,6 +328,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const stateRef = userRef.collection('gardenState').doc('config');
       const gardenRef = userRef.collection('garden').doc(nodeId);
       const occupants = slotIndex === null ? null : await userRef.collection('garden').where('slotIndex', '==', slotIndex).limit(2).get();
+      let lastGrowthAt: number | null = null;
       await db.runTransaction(async (tx) => {
         const [userDoc, stateDoc, gardenDoc] = await Promise.all([tx.get(userRef), tx.get(stateRef), tx.get(gardenRef)]);
         if (!gardenDoc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Stored flower not found');
@@ -336,13 +337,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         for (const occupant of occupants?.docs || []) {
           if (occupant.id !== nodeId) tx.update(occupant.ref, { slotIndex: null, updatedAt: now });
         }
+        lastGrowthAt = slotIndex === null ? null : (Number(gardenDoc.data()?.lastGrowthAt) || now);
         tx.update(gardenRef, {
           slotIndex,
-          lastGrowthAt: slotIndex === null ? null : (gardenDoc.data()?.lastGrowthAt || now),
+          lastGrowthAt,
           updatedAt: now,
         });
       });
-      return res.status(200).json({ nodeId, slotIndex, lastGrowthAt: slotIndex === null ? null : now, updatedAt: now });
+      return res.status(200).json({ nodeId, slotIndex, lastGrowthAt, updatedAt: now });
     }
 
     if (action === 'saveGarden') {

@@ -8,6 +8,7 @@ import { deleteGardenSpecimen, loadGardenSpecimen, saveGardenSpecimen } from './
 
 const GARDEN_STEP_MS = 60_000;
 const CHECKPOINT_STEPS = 10;
+const toPlainJson = (value) => value == null ? value : JSON.parse(JSON.stringify(value));
 
 export const useGardenStore = defineStore('garden', () => {
   const items = ref([]);
@@ -51,13 +52,14 @@ export const useGardenStore = defineStore('garden', () => {
 
   const meshCacheKey = (nodeId) => `flowercraft:garden-mesh:${mainStore.profile?.id || 'local'}:${nodeId}`;
   const stateCacheKey = () => `flowercraft:garden-state:${mainStore.profile?.id || 'local'}`;
-  const cacheMesh = (item, lineage = null) => {
+  const cacheMesh = (item, lineage = null, retainedTargetMesh = undefined) => {
     try {
       const previous = JSON.parse(localStorage.getItem(meshCacheKey(item.nodeId)) || 'null');
       localStorage.setItem(meshCacheKey(item.nodeId), JSON.stringify({
         ...previous,
         bakedMesh: item.bakedMesh,
-        targetBakedMesh: lineage ? (item.targetBakedMesh || item.bakedMesh) : previous?.targetBakedMesh,
+        targetBakedMesh: retainedTargetMesh || previous?.targetBakedMesh,
+        targetAge: retainedTargetMesh ? Number(item.targetAge ?? item.age) : previous?.targetAge,
         age: item.age,
         updatedAt: item.updatedAt,
         ...(lineage ? { genotypeHex: lineage.node.genotypeHex, contextSource: lineage.contextSource } : {}),
@@ -77,7 +79,9 @@ export const useGardenStore = defineStore('garden', () => {
   const cachedTargetMesh = (item) => {
     try {
       const cached = JSON.parse(localStorage.getItem(meshCacheKey(item.nodeId)) || 'null');
-      if (cached?.targetBakedMesh) return cached.targetBakedMesh;
+      const targetAge = Number(item.targetAge ?? item.age);
+      const cachedTargetAge = Number(cached?.targetAge ?? cached?.age);
+      if (cached?.targetBakedMesh && cachedTargetAge === targetAge) return cached.targetBakedMesh;
       if (Number(item.gardenAge ?? item.age) >= Number(item.targetAge ?? item.age)) return cached?.bakedMesh || item.bakedMesh;
       return null;
     } catch {
@@ -148,7 +152,12 @@ export const useGardenStore = defineStore('garden', () => {
     let reject;
     const promise = new Promise((onResolve, onReject) => { resolve = onResolve; reject = onReject; });
     pendingRelaxations.set(item.nodeId, { promise, resolve, reject });
-    ensureRelaxationWorker().postMessage({ nodeId: item.nodeId, biology: item.specimen.biology });
+    try {
+      ensureRelaxationWorker().postMessage({ nodeId: item.nodeId, biology: toPlainJson(item.specimen.biology) });
+    } catch (error) {
+      pendingRelaxations.delete(item.nodeId);
+      reject(error);
+    }
     return promise;
   };
 
@@ -181,7 +190,12 @@ export const useGardenStore = defineStore('garden', () => {
     const biology = initialize
       ? item.targetSpecimen?.biology
       : item.gardenLocalSpecimen?.biology || item.gardenSpecimen?.biology || item.specimen?.biology;
-    ensureGrowthWorker().postMessage({ nodeId: item.nodeId, biology, steps, initialize });
+    try {
+      ensureGrowthWorker().postMessage({ nodeId: item.nodeId, biology: toPlainJson(biology), steps, initialize });
+    } catch (error) {
+      pendingGrowth.delete(item.nodeId);
+      reject(error);
+    }
     return promise;
   };
 
@@ -225,26 +239,33 @@ export const useGardenStore = defineStore('garden', () => {
       const due = Math.floor((Date.now() - Number(item.lastGrowthAt || Date.now())) / GARDEN_STEP_MS) - localSteps;
       if (due <= 0 || Number(item.gardenAge) >= Number(item.targetAge)) continue;
       const stepCount = Math.min(10_000, due, Math.max(0, Number(item.targetAge) - Number(item.gardenAge)));
-      const result = await runGrowth(item, stepCount);
-      const specimen = result.specimen;
-      item = {
-        ...item,
-        gardenAge: specimen.biology.age,
-        age: specimen.biology.age,
-        cellCount: specimen.biology.cells.length,
-        gardenLocalSpecimen: specimen,
-        bakedMesh: specimen.bakedMesh,
-        pendingPollen: (item.pendingPollen || 0) + result.pollen,
-        pendingSeeds: (item.pendingSeeds || 0) + result.seeds,
-        uncheckpointedSteps: localSteps + result.steps,
-        uncheckpointedPollen: (item.uncheckpointedPollen || 0) + result.pollen,
-        uncheckpointedSeeds: (item.uncheckpointedSeeds || 0) + result.seeds,
-      };
-      items.value = items.value.map((candidate) => candidate.nodeId === item.nodeId ? item : candidate);
-      await saveGardenSpecimen(String(mainStore.profile?.id || 'local'), item.nodeId, specimen).catch(() => {});
-      cacheMesh(item);
-      persistLocalState();
-      if (item.uncheckpointedSteps >= CHECKPOINT_STEPS || item.gardenAge >= item.targetAge) await checkpoint(item);
+      try {
+        const result = await runGrowth(item, stepCount);
+        const specimen = result.specimen;
+        item = {
+          ...item,
+          gardenAge: specimen.biology.age,
+          age: specimen.biology.age,
+          cellCount: specimen.biology.cells.length,
+          gardenLocalSpecimen: specimen,
+          bakedMesh: specimen.bakedMesh,
+          pendingPollen: (item.pendingPollen || 0) + result.pollen,
+          pendingSeeds: (item.pendingSeeds || 0) + result.seeds,
+          uncheckpointedSteps: localSteps + result.steps,
+          uncheckpointedPollen: (item.uncheckpointedPollen || 0) + result.pollen,
+          uncheckpointedSeeds: (item.uncheckpointedSeeds || 0) + result.seeds,
+          growthError: '',
+        };
+        items.value = items.value.map((candidate) => candidate.nodeId === item.nodeId ? item : candidate);
+        await saveGardenSpecimen(String(mainStore.profile?.id || 'local'), item.nodeId, specimen).catch(() => {});
+        cacheMesh(item);
+        persistLocalState();
+        if (item.uncheckpointedSteps >= CHECKPOINT_STEPS || item.gardenAge >= item.targetAge) await checkpoint(item);
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : 'Garden growth failed.';
+        items.value = items.value.map((candidate) => candidate.nodeId === item.nodeId ? { ...candidate, growthError: message } : candidate);
+        persistLocalState();
+      }
     }
   };
 
@@ -334,15 +355,9 @@ export const useGardenStore = defineStore('garden', () => {
         thumbnailUrl: saved.item.thumbnailUrl || node.thumbnailUrl || null,
         serverSynced: true,
       };
-      cacheMesh(serverItem, { node, contextSource: node.contextSource || [] });
+      cacheMesh(serverItem, { node, contextSource: node.contextSource || [] }, bakedMesh);
       items.value = [serverItem, ...items.value.filter((candidate) => candidate.nodeId !== serverItem.nodeId && candidate.nodeId !== serverItem.primaryParentNodeId)];
     }
-    const result = await mainStore.lineageAction('setGardenSlot', { nodeId: item.nodeId, slotIndex });
-    items.value = items.value.map((candidate) => ({
-      ...candidate,
-      slotIndex: candidate.nodeId === item.nodeId ? result.slotIndex : (candidate.slotIndex === result.slotIndex ? null : candidate.slotIndex),
-      ...(candidate.nodeId === item.nodeId ? { lastGrowthAt: result.lastGrowthAt } : {}),
-    }));
     if (slotIndex !== null) {
       let placed = items.value.find((candidate) => candidate.nodeId === item.nodeId);
       if (placed && !placed.growthInitialized && placed.targetSpecimen?.biology) {
@@ -362,6 +377,12 @@ export const useGardenStore = defineStore('garden', () => {
         items.value = items.value.map((candidate) => candidate.nodeId === placed.nodeId ? placed : candidate);
       }
     }
+    const result = await mainStore.lineageAction('setGardenSlot', { nodeId: item.nodeId, slotIndex });
+    items.value = items.value.map((candidate) => ({
+      ...candidate,
+      slotIndex: candidate.nodeId === item.nodeId ? result.slotIndex : (result.slotIndex !== null && candidate.slotIndex === result.slotIndex ? null : candidate.slotIndex),
+      ...(candidate.nodeId === item.nodeId ? { lastGrowthAt: result.lastGrowthAt } : {}),
+    }));
     persistLocalState();
     return result;
   };
@@ -393,7 +414,7 @@ export const useGardenStore = defineStore('garden', () => {
       syncState: 'pending',
       serverSynced: false,
     };
-    cacheMesh(optimistic, { node, contextSource: node.contextSource || [] });
+    cacheMesh(optimistic, { node, contextSource: node.contextSource || [] }, bakedMesh);
     items.value = [optimistic, ...items.value.filter((candidate) => candidate.nodeId !== optimistic.nodeId && candidate.nodeId !== optimistic.primaryParentNodeId)];
     persistLocalState();
     try {
@@ -477,7 +498,7 @@ export const useGardenStore = defineStore('garden', () => {
       flower.previewSpecimenSnapshot = { ...targetSpecimen, ...(flower.previewBakedMesh ? { bakedMesh: flower.previewBakedMesh } : {}) };
       flower.previewAutoGrowAge = targetSpecimen.biology.age;
     }
-    cacheMesh(item, { node: loaded.node, contextSource: loaded.context.source });
+    cacheMesh(item, { node: loaded.node, contextSource: loaded.context.source }, cachedTargetMesh(item) || undefined);
     const node = lineageStore.addAcquiredNode(loaded.node, flower, loaded.context.source);
     if (flower.previewSpecimenSnapshot?.relaxation && flower.previewBakedMesh) await lineageStore.persistSpecimen(node.id, flower.previewSpecimenSnapshot);
     else await lineageStore.attachStoredSpecimen(node);

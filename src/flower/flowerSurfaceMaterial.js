@@ -1,20 +1,48 @@
 import * as THREE from 'three';
 
-function injectVertexAlpha(material, windPhase = null) {
-  if (windPhase !== null) material.userData.flowerWind = { time: { value: 0 }, phase: { value: windPhase } };
+function windState(options) {
+  if (options.windPhase === null || options.windPhase === undefined) return null;
+  return {
+    time: { value: 0 },
+    phase: { value: Number(options.windPhase) || 0 },
+    minY: { value: Number(options.windMinY) || 0 },
+    height: { value: Math.max(1e-4, Number(options.windHeight) || 1) },
+  };
+}
+
+function windDeclarations(enabled) {
+  return enabled ? '\nuniform float flowerWindTime;\nuniform float flowerWindPhase;\nuniform float flowerWindMinY;\nuniform float flowerWindHeight;' : '';
+}
+
+function windTransform(enabled) {
+  if (!enabled) return '';
+  return `
+float flowerWindWeight = clamp((position.y - flowerWindMinY) / flowerWindHeight, 0.0, 1.0);
+float flowerWindAmp = flowerWindHeight * 0.038 * flowerWindWeight * flowerWindWeight;
+float flowerWindWave = flowerWindTime * 0.72 + flowerWindWeight * 2.2 + flowerWindPhase;
+transformed.x += sin(flowerWindWave) * flowerWindAmp;
+transformed.y += sin(flowerWindWave * 0.63 + position.x / flowerWindHeight * 0.35) * flowerWindAmp * 0.12;
+transformed.z += cos(flowerWindWave * 0.91) * flowerWindAmp * 0.58;`;
+}
+
+function injectVertexAlpha(material, options = {}) {
+  const wind = windState(options);
+  if (wind) material.userData.flowerWind = wind;
   material.onBeforeCompile = (shader) => {
-    if (material.userData.flowerWind) {
-      shader.uniforms.flowerWindTime = material.userData.flowerWind.time;
-      shader.uniforms.flowerWindPhase = material.userData.flowerWind.phase;
+    if (wind) {
+      shader.uniforms.flowerWindTime = wind.time;
+      shader.uniforms.flowerWindPhase = wind.phase;
+      shader.uniforms.flowerWindMinY = wind.minY;
+      shader.uniforms.flowerWindHeight = wind.height;
     }
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        `#include <common>\nattribute float alpha;\nvarying float vFlowerAlpha;${windPhase === null ? '' : '\nuniform float flowerWindTime;\nuniform float flowerWindPhase;'}`,
+        `#include <common>\nattribute float alpha;\nvarying float vFlowerAlpha;${windDeclarations(Boolean(wind))}`,
       )
       .replace(
         '#include <begin_vertex>',
-        `#include <begin_vertex>\nfloat chemicalAlpha = clamp(alpha, 0.0, 1.0);\nvFlowerAlpha = chemicalAlpha < 0.45 ? chemicalAlpha : 1.0;${windPhase === null ? '' : '\nfloat windWeight = clamp(position.y / 2.7, 0.0, 1.0);\nfloat windAmp = 0.018 + 0.085 * windWeight * windWeight;\nfloat windWave = flowerWindTime * 0.72 + position.y * 0.82 + flowerWindPhase;\ntransformed.x += sin(windWave) * windAmp;\ntransformed.y += sin(windWave * 0.63 + position.x * 0.35) * windAmp * 0.12;\ntransformed.z += cos(windWave * 0.91) * windAmp * 0.58;'}`,
+        `#include <begin_vertex>\nfloat chemicalAlpha = clamp(alpha, 0.0, 1.0);\nvFlowerAlpha = chemicalAlpha < 0.45 ? chemicalAlpha : 1.0;${windTransform(Boolean(wind))}`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -26,7 +54,7 @@ function injectVertexAlpha(material, windPhase = null) {
         'vec4 diffuseColor = vec4( diffuse, opacity * vFlowerAlpha );',
       );
   };
-  material.customProgramCacheKey = () => `flower-diffuse-selective-alpha-v1-${windPhase === null ? 'still' : 'wind'}`;
+  material.customProgramCacheKey = () => `flower-diffuse-selective-alpha-v2-${wind ? 'wind' : 'still'}`;
   return material;
 }
 
@@ -47,23 +75,28 @@ export function createFlowerSurfaceMaterial(options = {}) {
     polygonOffsetFactor: 0.5,
     polygonOffsetUnits: 0.5,
     alphaTest: 0.015,
-  }), options.windPhase ?? null);
+  }), options);
 }
 
 export function createFlowerEdgeMaterial(options = {}) {
-  const windPhase = options.windPhase ?? null;
+  const wind = windState(options);
   const material = new THREE.ShaderMaterial({
-    uniforms: windPhase === null ? {} : { flowerWindTime: { value: 0 }, flowerWindPhase: { value: windPhase } },
+    uniforms: wind ? {
+      flowerWindTime: wind.time,
+      flowerWindPhase: wind.phase,
+      flowerWindMinY: wind.minY,
+      flowerWindHeight: wind.height,
+    } : {},
     vertexShader: `
       attribute float alpha;
       varying vec3 vColor;
       varying float vAlpha;
-      ${windPhase === null ? '' : 'uniform float flowerWindTime; uniform float flowerWindPhase;'}
+      ${windDeclarations(Boolean(wind))}
       void main() {
         vColor = color;
         vAlpha = alpha;
         vec3 transformed = position;
-        ${windPhase === null ? '' : 'float windWeight = clamp(position.y / 2.7, 0.0, 1.0); float windAmp = 0.018 + 0.085 * windWeight * windWeight; float windWave = flowerWindTime * 0.72 + position.y * 0.82 + flowerWindPhase; transformed.x += sin(windWave) * windAmp; transformed.y += sin(windWave * 0.63 + position.x * 0.35) * windAmp * 0.12; transformed.z += cos(windWave * 0.91) * windAmp * 0.58;'}
+        ${windTransform(Boolean(wind))}
         gl_Position = projectionMatrix * modelViewMatrix * vec4(transformed, 1.0);
       }
     `,
@@ -81,6 +114,6 @@ export function createFlowerEdgeMaterial(options = {}) {
     depthTest: true,
     depthWrite: false,
   });
-  if (windPhase !== null) material.userData.flowerWind = { time: material.uniforms.flowerWindTime };
+  if (wind) material.userData.flowerWind = wind;
   return material;
 }
