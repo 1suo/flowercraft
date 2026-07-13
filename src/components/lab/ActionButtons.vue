@@ -4,9 +4,9 @@
       <button
         class="action-button action-top-left action-preview"
         type="button"
-        title="Preview parent"
+        :title="stateTitle('compare', 'Preview parent')"
         aria-label="Preview parent"
-        :disabled="busy"
+        :disabled="!state('compare').enabled"
         @pointerdown="$emit('compare-start')"
         @pointerup="$emit('compare-end')"
         @pointerleave="$emit('compare-end')"
@@ -19,24 +19,24 @@
       <button
         class="action-button action-top-right action-discard"
         type="button"
-        title="Discard draft"
+        :title="stateTitle('discard', 'Discard draft')"
         aria-label="Discard draft"
-        :disabled="busy"
+        :disabled="!state('discard').enabled"
         @click="$emit('discard')"
       >
         <X :size="24" aria-hidden="true" />
         <span class="action-label">Discard</span>
       </button>
-      <button class="action-button action-settings" type="button" title="Mode settings" aria-label="Mode settings" :class="{ active: panelOpen }" :disabled="busy" @click="$emit('settings')">
+      <button class="action-button action-settings" type="button" :title="stateTitle('settings', 'Mode settings')" aria-label="Mode settings" :class="{ active: panelOpen }" :disabled="!state('settings').enabled" @click="$emit('settings')">
         <SlidersHorizontal :size="22" aria-hidden="true" />
         <span class="action-label">Settings</span>
       </button>
       <button
         class="action-button action-bottom-left action-mutate"
         type="button"
-        :title="draftAgainLabel"
+        :title="stateTitle('draftAgain', draftAgainLabel)"
         :aria-label="draftAgainLabel"
-        :disabled="busy"
+        :disabled="!state('draftAgain').enabled"
         @click="$emit('draft-again')"
       >
         <Dices v-if="draftMode === 'new-lineage'" :size="24" aria-hidden="true" />
@@ -48,9 +48,9 @@
       <button
         class="action-button action-bottom-left-secondary action-keep"
         type="button"
-        :title="keepLabel"
+        :title="stateTitle('keep', keepLabel)"
         :aria-label="keepLabel"
-        :disabled="busy"
+        :disabled="!state('keep').enabled"
         @click="$emit('keep')"
       >
         <Check :size="24" aria-hidden="true" />
@@ -59,9 +59,9 @@
       <button
         class="action-button action-bottom-right-secondary action-regrow"
         type="button"
-        title="Regrow current flower"
+        :title="stateTitle('regrow', 'Regrow current flower')"
         aria-label="Regrow current flower"
-        :disabled="busy"
+        :disabled="!state('regrow').enabled"
         @click="$emit('regrow')"
       >
         <RefreshCw :size="24" aria-hidden="true" />
@@ -71,16 +71,16 @@
         v-if="hasDraft || !growthEmpty || busy"
         class="action-button action-bottom-right action-grow-ten"
         type="button"
-        title="Grow 10 steps"
+        :title="stateTitle('grow', 'Grow 10 steps')"
         aria-label="Grow 10 steps"
-        :disabled="busy"
+        :disabled="!state('grow').enabled"
         :style="growStyle"
         @click="$emit('grow', 10)"
       >
         <ChevronsUp :size="24" aria-hidden="true" />
         <span class="action-label">Grow 10</span>
       </button>
-      <button v-else class="action-button action-bottom-right action-refill" type="button" :title="`Refill growth for ${refillCost} coins`" :disabled="busy" @click="$emit('refill')">
+      <button v-else class="action-button action-bottom-right action-refill" type="button" :title="stateTitle('refill', `Refill growth for ${refillCost} coins`)" :disabled="!state('refill').enabled" @click="$emit('refill')">
         <Coins :size="22" /><span>{{ refillCost }}</span>
       </button>
     </template>
@@ -88,9 +88,9 @@
       <button
         class="action-button action-bottom-left action-mutate"
         type="button"
-        title="Mutate"
+        :title="stateTitle('mutate', 'Mutate')"
         aria-label="Mutate"
-        :disabled="busy"
+        :disabled="!state('mutate').enabled"
         @click="$emit('mutate')"
       >
         <Sparkles :size="24" aria-hidden="true" />
@@ -100,9 +100,9 @@
       <button
         class="action-button action-bottom-right-secondary action-regrow"
         type="button"
-        title="Regrow current flower"
+        :title="stateTitle('regrow', 'Regrow current flower')"
         aria-label="Regrow current flower"
-        :disabled="busy"
+        :disabled="!state('regrow').enabled"
         @click="$emit('regrow')"
       >
         <RefreshCw :size="24" aria-hidden="true" />
@@ -112,16 +112,16 @@
         v-if="!growthEmpty || busy"
         class="action-button action-bottom-right action-grow-ten"
         type="button"
-        title="Grow 10 steps"
+        :title="stateTitle('grow', 'Grow 10 steps')"
         aria-label="Grow 10 steps"
-        :disabled="busy"
+        :disabled="!state('grow').enabled"
         :style="growStyle"
         @click="$emit('grow', 10)"
       >
         <ChevronsUp :size="24" aria-hidden="true" />
         <span class="action-label">Grow 10</span>
       </button>
-      <button v-else class="action-button action-bottom-right action-refill" type="button" :title="`Refill growth for ${refillCost} coins`" :disabled="busy" @click="$emit('refill')">
+      <button v-else class="action-button action-bottom-right action-refill" type="button" :title="stateTitle('refill', `Refill growth for ${refillCost} coins`)" :disabled="!state('refill').enabled" @click="$emit('refill')">
         <Coins :size="22" /><span>{{ refillCost }}</span>
       </button>
     </template>
@@ -141,6 +141,7 @@ const props = withDefaults(defineProps<{
   seedsRemaining?: number
   refillCost?: number
   panelOpen?: boolean
+  states?: Record<string, { enabled: boolean, reason?: string }>
 }>(), {
   hasDraft: false,
   draftMode: 'normal',
@@ -150,7 +151,11 @@ const props = withDefaults(defineProps<{
   seedsRemaining: 0,
   refillCost: 0,
   panelOpen: false,
+  states: () => ({}),
 });
+
+const state = (name: string) => props.states[name] || { enabled: !props.busy, reason: '' };
+const stateTitle = (name: string, fallback: string) => state(name).enabled || !state(name).reason ? fallback : state(name).reason;
 
 const growStyle = computed(() => ({ '--growth-angle': `${Math.round(Math.max(0, Math.min(1, props.growthProgress)) * 360)}deg` }));
 const draftAgainLabel = computed(() => props.draftMode === 'new-lineage'

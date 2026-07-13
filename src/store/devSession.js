@@ -7,6 +7,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     id: 'dev-gardener',
     name: 'Development Garden',
     username: 'dev_gardener',
+    stateRevision: 0,
     license: { active: true, source: 'development', grantedAt: now },
     coins: 2_500,
     pollen: 250,
@@ -93,11 +94,15 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   };
 
   const gameAction = (action, payload = {}) => {
+    const complete = (result) => {
+      snapshot.stateRevision = Math.max(0, Number(snapshot.stateRevision) || 0) + 1;
+      return result;
+    };
     if (action === 'claimDaily') {
       if (!snapshot.dailyBonus.claimable) throw new Error('Daily bonus already claimed.');
       snapshot.dailyBonus.claimable = false;
       snapshot.coins += snapshot.dailyBonus.coins;
-      return { coins: snapshot.dailyBonus.coins };
+      return complete({ coins: snapshot.dailyBonus.coins });
     }
     if (action === 'reserveGrowth') {
       const allowedCells = Math.min(snapshot.growth.remaining, Math.max(1, Math.floor(Number(payload.requestedCells) || 1)));
@@ -106,7 +111,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       reservations.set(reservationId, allowedCells);
       snapshot.growth.reserved += allowedCells;
       recalculateGrowth();
-      return { reservationId, allowedCells };
+      return complete({ reservationId, allowedCells });
     }
     if (action === 'commitGrowth') {
       const allowed = reservations.get(payload.reservationId);
@@ -117,7 +122,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       snapshot.growth.used += actualCells;
       recalculateGrowth();
       updateTask(payload);
-      return { actualCells };
+      return complete({ actualCells });
     }
     if (action === 'refillGrowth') {
       const cost = snapshot.growth.refillCost;
@@ -127,14 +132,14 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       snapshot.growth.reserved = 0;
       reservations.clear();
       recalculateGrowth();
-      return { cost };
+      return complete({ cost });
     }
     if (action === 'acceptMutation') {
       if (!snapshot.seeds.remaining) throw new Error('No mutation seeds remain.');
       snapshot.seeds.used += 1;
       snapshot.seeds.remaining -= 1;
       snapshot.acceptedGenerations += 1;
-      return { acceptedGenerations: snapshot.acceptedGenerations };
+      return complete({ acceptedGenerations: snapshot.acceptedGenerations });
     }
     if (action === 'collectGarden') {
       const item = garden.get(payload.nodeId);
@@ -153,18 +158,18 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         item.gardenSpecimen.biology.particles = [];
         item.gardenSpecimen.biology.seeds = [];
       }
-      return { nodeId: item.nodeId, pollen, seeds, pendingSeeds: item.pendingSeeds };
+      return complete({ nodeId: item.nodeId, pollen, seeds, pendingSeeds: item.pendingSeeds });
     }
     if (action === 'recordMint') {
       snapshot.mintedLineages += 1;
-      return { mintedLineages: snapshot.mintedLineages };
+      return complete({ mintedLineages: snapshot.mintedLineages });
     }
     if (action === 'claimTask') {
       if (!snapshot.task.current?.claimable) throw new Error('The current task is not complete.');
       const rewardCoins = snapshot.task.current.rewardCoins;
       snapshot.coins += rewardCoins;
       snapshot.task = { complete: true, index: 1, current: null, upcoming: [] };
-      return { rewardCoins };
+      return complete({ rewardCoins });
     }
     throw new Error(`Development action ${action} is unavailable.`);
   };

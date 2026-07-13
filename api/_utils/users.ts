@@ -55,6 +55,7 @@ export function createUserRecord(user: TelegramUser, now = Date.now()): UserReco
     photoUrl: normalizePhotoUrl(user.photo_url),
     license: { active: false, source: null, grantedAt: null },
     vipInviter: false,
+    stateRevision: 0,
     coins: 0,
     pollen: 0,
     growth: { windowStartedAt: now, usedCells: 0, reservedCells: 0 },
@@ -108,6 +109,7 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
       grantedAt: licenseSource.grantedAt == null ? null : timestamp(licenseSource.grantedAt, now),
     },
     vipInviter: Boolean(source.vipInviter),
+    stateRevision: nonNegativeInteger(source.stateRevision),
     coins: nonNegativeInteger(source.coins),
     pollen: Math.min(Number.MAX_SAFE_INTEGER, nonNegativeInteger(source.pollen) + nonNegativeInteger(source.points)),
     growth,
@@ -148,6 +150,11 @@ export function spendCoins(user: UserRecord, amount: number) {
   return true;
 }
 
+export function bumpUserRevision(user: UserRecord) {
+  user.stateRevision = nonNegativeInteger(user.stateRevision) + 1;
+  return user.stateRevision;
+}
+
 export function taskSnapshot(user: UserRecord) {
   const task = TASKS[user.taskIndex] || null;
   if (!task) return { complete: true, index: TASKS.length, current: null, upcoming: [] };
@@ -170,6 +177,7 @@ export function userSnapshot(user: UserRecord, now = Date.now()) {
     name: rolled.name,
     username: rolled.username || null,
     photoUrl: rolled.photoUrl,
+    stateRevision: rolled.stateRevision,
     license: rolled.license,
     coins: rolled.coins,
     pollen: rolled.pollen,

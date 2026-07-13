@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createUserRecord, normalizePhotoUrl, rollUserRecord, spendCoins, taskSnapshot, userSnapshot } from '../../api/_utils/users';
+import { bumpUserRevision, createUserRecord, normalizePhotoUrl, rollUserRecord, spendCoins, taskSnapshot, userSnapshot } from '../../api/_utils/users';
 
 const telegram = { id: 42, first_name: 'Ada', username: 'ada' };
 
@@ -8,11 +8,18 @@ describe('MVP user state', () => {
     const user = createUserRecord(telegram, Date.UTC(2026, 0, 1));
     const snapshot = userSnapshot(user, Date.UTC(2026, 0, 1));
     expect(snapshot.coins).toBe(0);
+    expect(snapshot.stateRevision).toBe(0);
     expect(snapshot.pollen).toBe(0);
     expect(snapshot).not.toHaveProperty('points');
     expect(snapshot.license.active).toBe(false);
     expect(snapshot.growth.remaining).toBe(2_000);
     expect(snapshot.seeds.remaining).toBe(10);
+  });
+
+  it('increments the monotonic snapshot revision for authoritative mutations', () => {
+    const user = createUserRecord(telegram, 1);
+    expect(bumpUserRevision(user)).toBe(1);
+    expect(userSnapshot(user, 2).stateRevision).toBe(1);
   });
 
   it('accepts only bounded HTTPS Telegram profile photos', () => {

@@ -3,7 +3,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db } from './_utils/database.js';
 import { ECONOMY, auctionMinimumBid } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
-import { notificationWrite, rollUserRecord } from './_utils/users.js';
+import { bumpUserRevision, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
 import { tonCatalog, tonGraphScope } from './_utils/tonCatalog.js';
 
 function sortNodes(nodes: any[], sort: string) {
@@ -86,7 +86,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const amount = asInteger(payload.amount, 1, 10_000_000);
       const auctionRef = db.collection('auctions').doc(auctionId);
       const bidderRef = db.collection('users').doc(userId);
-      await db.runTransaction(async (tx) => {
+      const updatedBidder = await db.runTransaction(async (tx) => {
         const auctionDoc = await tx.get(auctionRef);
         if (!auctionDoc.exists) throw new ApiError(404, 'auction_not_found', 'Auction not found');
         const auction: any = auctionDoc.data() || {};
@@ -109,12 +109,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const debit = amount - priorOwnBid;
         if (bidder.coins < debit) throw new ApiError(409, 'insufficient_coins', 'Not enough coins for this bid');
         bidder.coins -= debit;
+        bumpUserRevision(bidder);
         tx.set(bidderRef, bidder, { merge: true });
 
         if (previousBidderDoc?.exists) {
           const previous = rollUserRecord(previousBidderDoc.data() || {}, now);
           previous.coins += Math.max(0, Number(auction.highestBid) || 0);
           previous.unreadNotifications += 1;
+          bumpUserRevision(previous);
           tx.set(previousBidderDoc.ref, previous, { merge: true });
           notificationWrite(tx, db, previousBidderDoc.id, `outbid-${auctionId}-${auction.bidCount + 1}`, {
             type: 'auction', title: 'You were outbid', message: 'Your escrowed coins were returned.'
@@ -128,8 +130,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         tx.update(auctionRef, { highestBid: amount, highestBidderId: userId, bidCount, endsAt, updatedAt: now });
         tx.create(auctionRef.collection('bids').doc(`${bidCount}-${userId}`), { bidderId: userId, amount, createdAt: now });
         tx.update(db.collection('lineageNodes').doc(auction.nodeId), { bidCount, updatedAt: now });
+        return bidder;
       });
-      return res.status(200).json({ auctionId, amount });
+      return res.status(200).json({ auctionId, amount, user: userSnapshot(updatedBidder, now) });
     }
 
     if (action === 'cancelAuction') {
@@ -179,6 +182,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         seller.coins += highestBid - fee;
         seller.unreadNotifications += 1;
         winner.unreadNotifications += 1;
+        bumpUserRevision(seller);
+        bumpUserRevision(winner);
 
         tx.set(sellerRef, seller);
         tx.set(winnerRef, winner);
@@ -191,7 +196,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         notificationWrite(tx, db, winnerRef.id, `auction-won-${auctionId}`, {
           type: 'auction', title: 'Auction won', message: 'Permanent lineage access is now available in the Lab.'
         }, now);
-        return { winnerId: winnerRef.id, highestBid, fee };
+        return {
+          winnerId: winnerRef.id,
+          highestBid,
+          fee,
+          user: userId === sellerRef.id ? userSnapshot(seller, now) : userId === winnerRef.id ? userSnapshot(winner, now) : undefined,
+        };
       });
       return res.status(200).json({ auctionId, ...settlement });
     }

@@ -2,7 +2,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { Bot, webhookCallback } from 'grammy';
 import { db } from './_utils/database.js';
 import { ECONOMY, PRODUCTS } from './_utils/economy.js';
-import { notificationWrite, rollUserRecord } from './_utils/users.js';
+import { bumpUserRevision, notificationWrite, rollUserRecord } from './_utils/users.js';
 
 const token = process.env.BOT_TOKEN;
 const bot = token ? new Bot(token) : null;
@@ -74,6 +74,7 @@ if (bot) {
       }
       if ('coins' in product && product.coins) user.coins += product.coins;
       user.unreadNotifications += 1;
+      bumpUserRevision(user);
       tx.set(userRef, user);
       notificationWrite(tx, db, userRef.id, `payment-${chargeId}`, {
         type: 'payment', title: 'Purchase delivered', message: `${product.title} is now active.`
@@ -84,6 +85,7 @@ if (bot) {
         const referralCoins = Math.floor(product.stars * ECONOMY.referredPaymentCoinPercent / 100);
         referrer.coins += referralCoins;
         referrer.unreadNotifications += 1;
+        bumpUserRevision(referrer);
         tx.set(referrerDoc.ref, referrer);
         notificationWrite(tx, db, referrerDoc.id, `referral-payment-${chargeId}`, {
           type: 'referral', title: 'Referral purchase', message: `A referral purchase awarded ${referralCoins} coins.`

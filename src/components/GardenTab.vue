@@ -13,14 +13,14 @@
         <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :class="{ expanded: selected?.nodeId === badge.nodeId }" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
           <span class="badge-stat" :title="`Age ${badge.age} of ${badge.targetAge}`"><Clock3 :size="11" aria-hidden="true" /><b>Age {{ badge.age }}/{{ badge.targetAge }}</b></span>
           <span v-if="badge.pollenActive" class="badge-stat" :title="`${badge.pendingPollen} pollen`"><Sparkles :size="11" aria-hidden="true" /><b>Pollen {{ badge.pendingPollen }}</b></span>
-          <button v-else class="mint-label" title="Mint DNA to activate pollen" aria-label="Mint DNA to activate pollen" :disabled="busy || lineageStore.mintingProgress" @click.stop="mintBadge(badge)">
+          <button v-else class="mint-label" title="Mint DNA to activate pollen" aria-label="Mint DNA to activate pollen" :disabled="!actionsForBadge(badge).mint.enabled || Boolean(lineageStore.mintingProgress)" @click.stop="mintBadge(badge)">
             <span v-if="lineageStore.mintingProgress">{{ lineageStore.mintingProgress.current }}/{{ lineageStore.mintingProgress.total }}</span>
             <Wallet v-else :size="11" aria-hidden="true" />
           </button>
           <span class="badge-stat" :title="`${badge.pendingSeeds} seeds`"><Sprout :size="11" aria-hidden="true" /><b>Seeds {{ badge.pendingSeeds }}</b></span>
           <span v-if="selected?.nodeId === badge.nodeId" class="badge-actions">
             <button type="button" :disabled="busy" @click.stop="openSelected"><FlaskConical :size="12" /> Lab</button>
-            <button type="button" class="remove" :disabled="busy" @click.stop="requestRemoveSelected"><X :size="12" /> {{ removeConfirm ? 'Reset growth?' : 'Remove' }}</button>
+            <button type="button" class="remove" :disabled="!actionsFor(selected).remove.enabled" @click.stop="requestRemoveSelected"><X :size="12" /> {{ removeConfirm ? 'Reset growth?' : 'Remove' }}</button>
           </span>
         </div>
       </div>
@@ -31,7 +31,7 @@
           class="lot-control"
           :class="lot.kind"
           :style="{ transform: `translate3d(${lot.x}px, ${lot.y}px, 0)`, visibility: lot.visible ? 'visible' : 'hidden' }"
-          :disabled="busy || (lot.kind === 'buy' && mainStore.coins < garden.spotPrice)"
+          :disabled="!lotAction(lot).enabled"
           :aria-label="lot.kind === 'buy' ? `Buy Garden spot for ${garden.spotPrice} coins` : `Place a flower in spot ${lot.slotIndex + 1}`"
           @pointerdown.stop
           @pointerup.stop
@@ -78,6 +78,7 @@ import { useStore } from '../store/index.js';
 import { useLineageStore } from '../store/lineageStore.js';
 import { useUiStore } from '../store/uiStore';
 import LineageTreeDialog from './lab/LineageTreeDialog.vue';
+import { projectGardenActions } from '../contracts/actionState.js';
 
 const emit = defineEmits<{ openLab: [nodeId: string] }>();
 const garden = useGardenStore();
@@ -98,6 +99,25 @@ const harvestBursts = ref<any[]>([]);
 const visibleItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === 'active' && item.slotIndex != null));
 const lineageNodes = computed<any[]>(() => Object.values(lineageStore.nodes).map((node: any) => ({ ...node, generationNum: Number(node.generation) || 0 })));
 const placeableNodeIds = computed(() => garden.inventory.filter((item: any) => item.bakedMesh && item.slotIndex == null).map((item: any) => item.nodeId));
+const actionsFor = (item: any) => {
+  const node: any = item ? lineageStore.nodes[item.nodeId] : null;
+  return projectGardenActions({
+    busy: busy.value,
+    connected: mainStore.authenticated,
+    hasFlower: Boolean(item),
+    canPlace: Boolean(node?.canPlace ?? item),
+    canDelete: Boolean(node?.canDelete),
+    canMint: Boolean(node?.canMint),
+    walletConnected: Boolean(tonConnectUI?.account?.address),
+    coins: mainStore.coins,
+    spotPrice: garden.spotPrice,
+    harvestable: Boolean((garden.pollenActive(item) ? Number(item?.pendingPollen) || 0 : 0) || Math.min(Number(item?.pendingSeeds) || 0, Number(mainStore.seeds?.used) || 0)),
+  });
+};
+const actionsForBadge = (badge: any) => actionsFor((garden.items as any[]).find((item: any) => item.nodeId === badge?.nodeId));
+const lotAction = (lot: any) => lot.kind === 'buy'
+  ? projectGardenActions({ busy: busy.value, connected: mainStore.authenticated, coins: mainStore.coins, spotPrice: garden.spotPrice }).buySpot
+  : projectGardenActions({ busy: busy.value, connected: mainStore.authenticated, hasFlower: placeableNodeIds.value.length > 0, canPlace: placeableNodeIds.value.length > 0 }).place;
 
 let scene: THREE.Scene | null = null;
 let camera: THREE.OrthographicCamera | null = null;
@@ -337,7 +357,7 @@ const selectBadge = (badge: any) => {
 const mintBadge = async (badge: any) => {
   if (busy.value || lineageStore.mintingProgress) return;
   const item: any = garden.items.find((candidate: any) => candidate.nodeId === badge.nodeId);
-  if (!item) return;
+  if (!item || !actionsFor(item).mint.enabled) return;
   busy.value = true;
   try {
     await garden.openInLab(item);
@@ -393,7 +413,7 @@ const collectAtPointer = async (event: PointerEvent) => {
 };
 
 const buySelectedSpot = async () => {
-  if (busy.value) return;
+  if (!projectGardenActions({ busy: busy.value, connected: mainStore.authenticated, coins: mainStore.coins, spotPrice: garden.spotPrice }).buySpot.enabled) return;
   busy.value = true;
   try {
     await garden.buySpot();
@@ -425,7 +445,7 @@ const buyLot = async (lot: any) => {
 
 const placeLineageNode = async (node: any) => {
   const item: any = garden.inventory.find((candidate: any) => candidate.nodeId === node?.id);
-  if (!item || selectedSlot.value === null || busy.value) return;
+  if (!item || selectedSlot.value === null || !actionsFor(item).place.enabled) return;
   busy.value = true;
   try {
     await garden.place(item, selectedSlot.value);
@@ -438,7 +458,7 @@ const placeLineageNode = async (node: any) => {
 };
 
 const requestRemoveSelected = async () => {
-  if (!selected.value || busy.value) return;
+  if (!selected.value || !actionsFor(selected.value).remove.enabled) return;
   if (!removeConfirm.value) {
     removeConfirm.value = true;
     ui.addToast({ type: 'warning', title: 'Remove from Garden?', message: 'Removing this flower resets its Garden growth and uncollected output.' });

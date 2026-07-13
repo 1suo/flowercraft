@@ -83,7 +83,7 @@ describe('non-destructive lineage and Garden persistence', () => {
   it('treats every retained Garden record as a user copy across bootstrap, loading, and branching', () => {
     expect(lineageApiSource).toMatch(/action === 'listUserLineages'[\s\S]*gardenCopies[\s\S]*userRef\.collection\('garden'\)/);
     expect(lineageApiSource).toMatch(/parentGardenRefs[\s\S]*gardenCopies[\s\S]*retainedCopy[\s\S]*!retainedCopy/);
-    expect(lineageApiSource).toMatch(/action === 'loadNode'[\s\S]*!entitlementDoc\.exists && !gardenDoc\.exists/);
+    expect(lineageApiSource).toMatch(/action === 'loadNode'[\s\S]*lineageOwnership\(node, userId,[\s\S]*permissions\.view/);
     expect(lineageStoreSource).toMatch(/const resolvedId = saved\.node\.id !== node\.id[\s\S]*nodes\.value\[resolvedId\]/);
   });
 

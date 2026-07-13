@@ -1,7 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db } from './_utils/database.js';
 import { ApiError, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
-import { createUserRecord, normalizePhotoUrl, normalizeUsername, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
+import { bumpUserRevision, createUserRecord, normalizePhotoUrl, normalizeUsername, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
 import { VIP_USERNAMES } from './_utils/economy.js';
 
 async function releaseExpiredReservations(userId: string, now: number) {
@@ -24,6 +24,7 @@ async function releaseExpiredReservations(userId: string, now: number) {
       tx.update(reservation.ref, { status: 'expired', releasedAt: now });
     }
     user.growth.reservedCells = Math.max(0, user.growth.reservedCells - released);
+    if (released) bumpUserRevision(user);
     tx.set(userRef, user);
   });
 }
@@ -77,6 +78,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           user.referredBy = referrerRef.id;
           referrer.referralCount = Math.max(0, Number(referrer.referralCount) || 0) + 1;
           referrer.unreadNotifications += 1;
+          bumpUserRevision(referrer);
           notificationWrite(tx, db, referrerRef.id, `referral-joined-${userId}`, {
             type: 'referral',
             title: 'New referral',

@@ -2,7 +2,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db, DocumentSnapshot } from './_utils/database.js';
 import { ECONOMY, TASKS, resourceLimits, utcDayKey } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
-import { notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users.js';
+import { bumpUserRevision, notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users.js';
 
 type PendingNotification = { userId: string; id: string; type: string; title: string; message: string };
 
@@ -162,6 +162,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 });
               }
             }
+            bumpUserRevision(referrer);
             tx.set(referrerDoc.ref, referrer);
           }
           user.coins += rewardCoins;
@@ -233,6 +234,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const ownNotifications = notifications.filter((item) => item.userId === userId).length;
       user.unreadNotifications += ownNotifications;
+      bumpUserRevision(user);
       tx.set(userRef, user);
       for (const notification of notifications) {
         notificationWrite(tx, db, notification.userId, notification.id, notification, now);

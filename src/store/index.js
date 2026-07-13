@@ -4,6 +4,7 @@ import { openInvoice, retrieveLaunchParams, retrieveRawInitData, shareURL } from
 import { createDevelopmentSession } from './devSession.js';
 import { apiErrorMessage } from './apiError.js';
 import { normalizeTelegramLaunch } from './telegramLaunch.js';
+import { acceptUserSnapshot } from '../contracts/userState.js';
 
 const requestId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
 
@@ -27,6 +28,10 @@ export const useStore = defineStore('main', () => {
   const task = computed(() => snapshot.value?.task || { complete: false, current: null, upcoming: [] });
   const league = computed(() => snapshot.value?.league || { id: 'sprout', name: 'Sprout', min: 0, max: 499 });
   const authenticated = computed(() => authStatus.value === 'ready' && Boolean(snapshot.value));
+  const applySnapshot = (incoming) => {
+    snapshot.value = acceptUserSnapshot(snapshot.value, incoming);
+    return snapshot.value;
+  };
 
   const launchData = () => {
     try {
@@ -74,10 +79,11 @@ export const useStore = defineStore('main', () => {
       return null;
     }
     try {
-      snapshot.value = await apiFetch('/api/sync', {
+      const incoming = await apiFetch('/api/sync', {
         method: 'POST',
         body: JSON.stringify({ referralCode: launch.startParam || queryReferral }),
       });
+      applySnapshot(incoming);
       authStatus.value = 'ready';
       return snapshot.value;
     } catch (cause) {
@@ -94,7 +100,7 @@ export const useStore = defineStore('main', () => {
       method: 'POST',
       body: JSON.stringify({ action, requestId: id, payload }),
     });
-    if (data.user) snapshot.value = data.user;
+    if (data.user) applySnapshot(data.user);
     return data.result;
   };
 
@@ -105,6 +111,9 @@ export const useStore = defineStore('main', () => {
   const marketAction = async (action, payload = {}) => apiFetch('/api/market', {
     method: 'POST',
     body: JSON.stringify({ action, payload }),
+  }).then((data) => {
+    if (data.user) applySnapshot(data.user);
+    return data;
   });
 
   const uploadPreview = async (nodeId, revision, blob) => {
@@ -135,9 +144,9 @@ export const useStore = defineStore('main', () => {
 
   const markNotificationsRead = async (ids) => {
     if (!ids?.length) return;
-    await apiFetch('/api/notifications', { method: 'POST', body: JSON.stringify({ ids }) });
+    const result = await apiFetch('/api/notifications', { method: 'POST', body: JSON.stringify({ ids }) });
     notifications.value = notifications.value.map((item) => ids.includes(item.id) ? { ...item, read: true } : item);
-    if (snapshot.value) snapshot.value.unreadNotifications = Math.max(0, snapshot.value.unreadNotifications - ids.length);
+    if (result.user) applySnapshot(result.user);
   };
 
   const purchaseProduct = async (productId) => {
@@ -170,6 +179,7 @@ export const useStore = defineStore('main', () => {
     league,
     leaderboard,
     notifications,
+    applySnapshot,
     syncData,
     apiFetch,
     gameAction,

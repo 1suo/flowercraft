@@ -3,6 +3,7 @@ import { defineStore } from 'pinia';
 import { useStore } from './index.js';
 import { useFlowerStore } from './flowerStore.js';
 import { deleteGardenSpecimen, deleteSpecimen, listSpecimens, loadGardenSpecimen, loadSpecimen, saveGardenSpecimen, saveSpecimen } from './specimenRepository.js';
+import { lineageNodeForUser } from '../contracts/lineage.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const ownershipKey = () => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -20,6 +21,10 @@ export const useLineageStore = defineStore('lineage', () => {
   const userId = () => String(mainStore.profile?.id || 'local');
   const selectionKey = () => `flowercraft:lineage-selection:${userId()}`;
   const branchTipKey = () => `flowercraft:lineage-tip:${userId()}`;
+  const normalizeNode = (node) => lineageNodeForUser(node, userId(), {
+    ownershipKey: Boolean(node?.ownershipKey),
+    gardenCopy: Boolean(node?.ownership?.hasCopy || node?.canPlace),
+  });
 
   const queuePersistence = (nodeId, task) => {
     nodes.value[nodeId] = { ...nodes.value[nodeId], syncState: 'pending' };
@@ -31,7 +36,7 @@ export const useLineageStore = defineStore('lineage', () => {
           ? await rekeyLocalNode(nodeId, serverNode.id)
           : nodeId;
         const local = nodes.value[resolvedId];
-        if (local) nodes.value[resolvedId] = { ...local, ...serverNode, syncState: 'synced' };
+        if (local) nodes.value[resolvedId] = { ...local, ...normalizeNode({ ...local, ...serverNode }), syncState: 'synced' };
         persistenceError.value = '';
         return serverNode;
       })
@@ -71,7 +76,8 @@ export const useLineageStore = defineStore('lineage', () => {
   };
 
   const storeNode = (serverNode, flower, contextSource) => {
-    nodes.value[serverNode.id] = { ...serverNode, flower, contextSource: clone(contextSource || []) };
+    const normalized = normalizeNode(serverNode);
+    nodes.value[normalized.id] = { ...normalized, flower, contextSource: clone(contextSource || []) };
     selectedNodeId.value = serverNode.id;
     branchTipNodeId.value = serverNode.id;
     try { localStorage.setItem(selectionKey(), serverNode.id); } catch {}
@@ -185,7 +191,7 @@ export const useLineageStore = defineStore('lineage', () => {
       if (!lineage?.id || !lineage.genotypeHex) continue;
       lineage.ownershipKey ||= ownershipKey();
       const flower = flowerStore.createFlower(flowerStore.genotypeFromHexString(lineage.genotypeHex));
-      nodes.value[lineage.id] = { ...lineage, flower, specimen: record.specimen, contextSource: clone(lineage.contextSource || []), syncState: 'local' };
+      nodes.value[lineage.id] = { ...normalizeNode(lineage), flower, specimen: record.specimen, contextSource: clone(lineage.contextSource || []), syncState: 'local' };
       await attachStoredSpecimen(nodes.value[lineage.id]);
       if (lineage.tonDnaId == null) {
         try {
@@ -194,7 +200,7 @@ export const useLineageStore = defineStore('lineage', () => {
             genotypeHex: lineage.genotypeHex,
             ownershipKey: lineage.ownershipKey,
           });
-          nodes.value[lineage.id] = { ...nodes.value[lineage.id], ...claimed.node, ownershipKey: lineage.ownershipKey, canManage: true };
+          nodes.value[lineage.id] = normalizeNode({ ...nodes.value[lineage.id], ...claimed.node, ownershipKey: lineage.ownershipKey });
           await persistSpecimen(lineage.id, record.specimen);
         } catch (error) {
           nodes.value[lineage.id].claimError = error instanceof Error ? error.message : 'Retained flower ownership could not be restored.';
@@ -211,7 +217,7 @@ export const useLineageStore = defineStore('lineage', () => {
       const existing = nodes.value[serverNode.id];
       const contextSource = result.contexts?.[serverNode.effectiveContextId]?.source || existing?.contextSource || [];
       const flower = existing?.flower || flowerStore.createFlower(flowerStore.genotypeFromHexString(serverNode.genotypeHex));
-      const node = { ...existing, ...serverNode, flower, contextSource: clone(contextSource), syncState: 'synced' };
+      const node = { ...existing, ...normalizeNode({ ...existing, ...serverNode }), flower, contextSource: clone(contextSource), syncState: 'synced' };
       nodes.value[node.id] = node;
       await attachStoredSpecimen(node);
     }
@@ -421,7 +427,7 @@ export const useLineageStore = defineStore('lineage', () => {
       source: node.source || (node.primaryParentNodeId ? 'mutation' : 'generated'),
     });
     const resolvedId = result.node.id !== nodeId ? await rekeyLocalNode(nodeId, result.node.id) : nodeId;
-    nodes.value[resolvedId] = { ...nodes.value[resolvedId], ...result.node, contextOverrideId, syncState: 'synced' };
+    nodes.value[resolvedId] = { ...normalizeNode({ ...nodes.value[resolvedId], ...result.node, contextOverrideId }), syncState: 'synced' };
     visiting.delete(nodeId);
     return nodes.value[resolvedId];
   };
@@ -504,7 +510,7 @@ export const useLineageStore = defineStore('lineage', () => {
         source: node.source || 'mutation',
       });
       const resolvedId = saved.node.id !== node.id ? await rekeyLocalNode(node.id, saved.node.id) : node.id;
-      nodes.value[resolvedId] = { ...nodes.value[resolvedId], ...saved.node, ownershipKey: node.ownershipKey, syncState: 'synced' };
+      nodes.value[resolvedId] = { ...normalizeNode({ ...nodes.value[resolvedId], ...saved.node, ownershipKey: node.ownershipKey }), syncState: 'synced' };
     }
     const prepared = await mainStore.lineageAction('prepareMint', {
       nodeId: selectedNodeId.value,
@@ -518,7 +524,7 @@ export const useLineageStore = defineStore('lineage', () => {
         flowerStore.setEnvironmentContextSource(contextSource, serverNode.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
         flower = flowerStore.createFlower(flowerStore.genotypeFromHexString(serverNode.genotypeHex));
       }
-      nodes.value[serverNode.id] = { ...existing, ...serverNode, flower, contextSource: clone(contextSource), syncState: 'synced' };
+      nodes.value[serverNode.id] = { ...normalizeNode({ ...existing, ...serverNode }), flower, contextSource: clone(contextSource), syncState: 'synced' };
     }
     const selected = nodes.value[selectedNodeId.value];
     if (selected?.contextSource?.length) {
