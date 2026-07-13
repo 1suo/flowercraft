@@ -1594,3 +1594,10 @@
     Docs updated: NEOLIT.md, api/NEOLIT.md, src/components/NEOLIT.md, src/components/social/NEOLIT.md, src/store/NEOLIT.md, supabase/NEOLIT.md, src/flower/TODO.org
     Notes: Replaced points with pollen as the only league/ranking balance, removed coin-spend and auction score awards, changed referral purchase rewards to coins, and migrated legacy point balances exactly once through normalized replacement writes. Renamed current premium state/products/routes/UI to a lifetime license while accepting historical account fields and already-issued invoice ids. Garden seeds remain unconditional; pollen checkpoints and collection now require canonical TON DNA, discard pre-mint yield without a backlog, and carry confirmed mint protection into Garden metadata. Floating labels expose generation/provenance, age progress, seeds, and the pollen gate.
     Status: WAITING
+
+*** Agent Notes
+    [2026-07-13] Added Garden label LOD, free orbit, and softer harvest feedback
+    Files changed: scripts/core-invariants.mjs, src/components/GardenTab.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: scripts/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
+    Notes: Moved each projected flower label to the cube top center plus a fixed 12 px downward screen offset. Orthographic zoom now selects compact provenance-only, age/progress, or full-resource label detail. Visibility rays ignore the labelled specimen's own face mesh while retaining occlusion by other flowers and cells. Removed discrete angle buttons and the forced yaw animation; one pointer freely orbits while two fingers dolly and pan. Harvest feedback now uses a light short haptic, one bounded 1.8% mesh pulse, and five slow low-travel particles.
+    Status: WAITING
