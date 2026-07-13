@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTION_STATUS, actionState, projectGardenActions, projectLabActions } from '../../src/contracts/actionState.js';
+import { ACTION_STATUS, actionState, projectGardenActions, projectLabActions, projectMarketActions } from '../../src/contracts/actionState.js';
 import { reconcileGardenItems } from '../../src/contracts/gardenState.js';
 import { LINEAGE_KIND, gardenProtectionFor, lineageNodeForUser, lineageOwnership } from '../../src/contracts/lineage.js';
 import { acceptUserSnapshot } from '../../src/contracts/userState.js';
@@ -38,6 +38,9 @@ describe('application data contracts', () => {
     expect(lab.refill.status).toBe(ACTION_STATUS.INSUFFICIENT);
     const garden = projectGardenActions({ connected: true, hasFlower: true, canMint: true, walletConnected: false });
     expect(garden.mint.status).toBe(ACTION_STATUS.DISCONNECTED);
+    const market = projectMarketActions({ connected: true, walletConnected: true, auctionActive: true, listed: true, lineageAvailable: true, coins: 50, bidAmount: 40, minimumBid: 60 });
+    expect(market.bid.status).toBe(ACTION_STATUS.UNAVAILABLE);
+    expect(projectMarketActions({ connected: true, walletConnected: true, walletOwnsDna: true, lineageAvailable: true }).list.status).toBe(ACTION_STATUS.READY);
   });
 
   it('keeps local retry records but lets a successful server list own persisted placement', () => {

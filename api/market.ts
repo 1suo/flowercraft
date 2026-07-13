@@ -5,6 +5,7 @@ import { ECONOMY, auctionMinimumBid } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
 import { bumpUserRevision, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
 import { tonCatalog, tonGraphScope } from './_utils/tonCatalog.js';
+import { lineageOwnership } from '../src/contracts/lineage.js';
 
 function sortNodes(nodes: any[], sort: string) {
   const copy = [...nodes];
@@ -59,10 +60,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const auctionId = crypto.randomUUID();
       const auctionRef = db.collection('auctions').doc(auctionId);
       const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
       await db.runTransaction(async (tx) => {
-        const node = await tx.get(nodeRef);
+        const [node, gardenDoc] = await Promise.all([tx.get(nodeRef), tx.get(gardenRef)]);
         if (!node.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
-        if (node.data()?.creatorId !== userId && node.data()?.ownerUserId !== userId) {
+        const ownership = lineageOwnership(node.data(), userId, {
+          gardenCopy: gardenDoc.exists,
+          localGarden: gardenDoc.data()?.protection === 'local',
+        });
+        if (!ownership.creator && !ownership.localOwner) {
           throw new ApiError(403, 'auction_seller_required', 'Only the creator or current owner can auction lineage access');
         }
         tx.create(auctionRef, {

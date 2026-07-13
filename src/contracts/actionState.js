@@ -96,3 +96,41 @@ export function projectGardenActions(input = {}) {
     mint: actionState({ busy, connected: connected && walletConnected, requiresConnection: true, available: hasFlower && canMint, reason: 'Connect the owning wallet to mint local DNA.' }),
   });
 }
+
+export function projectMarketActions(input = {}) {
+  const {
+    busy = false,
+    connected = false,
+    walletConnected = false,
+    walletOwnsDna = false,
+    appAccessSeller = false,
+    lineageAvailable = false,
+    listed = false,
+    auctionActive = false,
+    auctionEnded = false,
+    auctionBidCount = 0,
+    auctionSeller = false,
+    coins = 0,
+    bidAmount = 0,
+    minimumBid = 1,
+  } = input;
+  const wallet = (options = {}) => actionState({ busy, connected: connected && walletConnected, requiresConnection: true, ...options });
+  const server = (options = {}) => actionState({ busy, connected, requiresConnection: true, ...options });
+  const normalizedBid = Math.max(0, Math.floor(Number(bidAmount) || 0));
+  const normalizedMinimum = Math.max(1, Math.floor(Number(minimumBid) || 1));
+
+  return Object.freeze({
+    list: wallet({ available: walletOwnsDna && lineageAvailable, reason: lineageAvailable ? 'Connected wallet does not own this DNA.' : 'Lineage metadata is unavailable.' }),
+    unlist: wallet({ available: walletOwnsDna && listed, reason: listed ? 'Connected wallet does not own this DNA.' : 'This DNA is not listed.' }),
+    buy: wallet({ available: !walletOwnsDna && listed && lineageAvailable, reason: lineageAvailable ? 'This DNA is not listed for sale.' : 'Lineage metadata is unavailable.' }),
+    auction: server({ available: appAccessSeller && lineageAvailable && !auctionActive, reason: auctionActive ? 'An auction is already active.' : 'Only lineage sellers can auction access.' }),
+    bid: server({
+      available: auctionActive && !auctionEnded && !auctionSeller && normalizedBid >= normalizedMinimum,
+      remaining: coins,
+      required: normalizedBid,
+      reason: normalizedBid < normalizedMinimum ? `Minimum bid is ${normalizedMinimum} coins.` : 'Not enough coins for this bid.',
+    }),
+    settle: server({ available: auctionActive && auctionEnded, reason: 'Auction has not ended.' }),
+    cancel: server({ available: auctionActive && auctionSeller && Number(auctionBidCount) <= 0, reason: Number(auctionBidCount) > 0 ? 'Auction already has bids.' : 'Only the seller can cancel this auction.' }),
+  });
+}

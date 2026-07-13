@@ -8,11 +8,11 @@
     <p v-if="market.loading" class="state">Loading actual lineage data…</p>
     <p v-else-if="market.error" class="error">{{ market.error }}</p>
     <template v-else-if="view === 'grid'">
-      <div v-if="market.items.length" class="items-grid"><DnaItem v-for="item in market.items" :key="item.id" :item="item" :selected="item.id === selectedId" @center="select" @buy="buy" @price="setPrice" @unlist="unlist" @auction="createAuction" @bid="bid" @settle="settle" @cancel="cancel" /></div>
+      <div v-if="market.items.length" class="items-grid"><DnaItem v-for="item in market.items" :key="item.id" :item="item" :selected="item.id === selectedId" :busy="actionBusy" :wallet-address="connectedWalletAddress" @center="select" @buy="buy" @price="setPrice" @unlist="unlist" @auction="createAuction" @bid="bid" @settle="settle" @cancel="cancel" /></div>
       <p v-else class="state">No minted lineages match these filters.</p>
       <button v-if="market.hasMore" class="more" @click="market.fetchItems(market.page + 1)">LOAD MORE</button>
     </template>
-    <template v-else><LineageGraph :graph="market.graph" @select="openGraph" /><DnaItem v-if="centerItem" :item="centerItem" selected @buy="buy" @price="setPrice" @unlist="unlist" @auction="createAuction" @bid="bid" @settle="settle" @cancel="cancel" /></template>
+    <template v-else><LineageGraph :graph="market.graph" @select="openGraph" /><DnaItem v-if="centerItem" :item="centerItem" selected :busy="actionBusy" :wallet-address="connectedWalletAddress" @buy="buy" @price="setPrice" @unlist="unlist" @auction="createAuction" @bid="bid" @settle="settle" @cancel="cancel" /></template>
   </section>
 </template>
 <script setup lang="ts">
@@ -35,6 +35,8 @@ const ui = useUiStore();
 const [tonConnectUI] = useTonConnectUI();
 const view = ref(props.initialView);
 const selectedId = ref(null);
+const actionBusy = ref(false);
+const connectedWalletAddress = computed(() => tonConnectUI.account?.address || '');
 const centerItem = computed(() => {
   const graphNode = market.graph.nodes.find((node) => node.id === market.graph.centerId);
   const marketNode = market.items.find((node) => node.id === market.graph.centerId);
@@ -47,7 +49,19 @@ onMounted(async () => {
 });
 const select = (id) => { selectedId.value = id; };
 const openGraph = async (id) => { if (!id) return; selectedId.value = id; view.value = 'graph'; await market.fetchGraph(id); };
-const act = async (title, callback) => { try { await callback(); ui.addToast({ type:'success', title, message:'Market state will refresh from confirmed data.' }); await refresh(); } catch(error) { ui.addToast({ type:'error', title:`${title} failed`, message:error instanceof Error ? error.message : 'Market action failed.' }); } };
+const act = async (title, callback) => {
+  if (actionBusy.value) return;
+  actionBusy.value = true;
+  try {
+    await callback();
+    ui.addToast({ type:'success', title, message:'Market state will refresh from confirmed data.' });
+    await refresh();
+  } catch(error) {
+    ui.addToast({ type:'error', title:`${title} failed`, message:error instanceof Error ? error.message : 'Market action failed.' });
+  } finally {
+    actionBusy.value = false;
+  }
+};
 const adopt = async (nodeId) => {
   if (!nodeId) throw new Error('This TON DNA has no recoverable FlowerCraft lineage metadata yet.');
   const acquired = await main.lineageAction('loadNode', { nodeId });

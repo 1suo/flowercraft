@@ -16,20 +16,20 @@
     </button>
 
     <div class="actions">
-      <span class="commerce-label">{{ ownedByUser ? 'YOUR LISTING' : item.isForSale ? 'FIXED PRICE' : 'NOT LISTED' }}</span>
-      <template v-if="ownedByUser">
+      <span class="commerce-label">{{ walletOwnsDna ? 'YOUR WALLET DNA' : item.isForSale ? 'FIXED PRICE' : 'NOT LISTED' }}</span>
+      <template v-if="walletOwnsDna">
         <label class="price-field"><span>TON</span><input v-model.number="priceTon" type="number" min="0" step="0.01" aria-label="TON price" /></label>
-        <button @click="$emit('price', item, priceTon)">{{ item.isForSale ? 'UPDATE' : 'LIST' }}</button>
-        <button v-if="item.isForSale" class="muted" @click="$emit('unlist', item)">UNLIST</button>
-        <div v-if="!item.auction && item.lineageNodeId" class="auction-row"><input v-model.number="openingBid" type="number" min="1" step="1" aria-label="Opening coin bid" /><button @click="$emit('auction', item, openingBid)">AUCTION</button></div>
+        <button :disabled="!actions.list.enabled" :title="actionTitle('list')" @click="$emit('price', item, priceTon)">{{ item.isForSale ? 'UPDATE' : 'LIST' }}</button>
+        <button v-if="item.isForSale" class="muted" :disabled="!actions.unlist.enabled" :title="actionTitle('unlist')" @click="$emit('unlist', item)">UNLIST</button>
       </template>
-      <button v-else-if="item.isForSale && item.lineageNodeId" class="buy" @click="$emit('buy', item)">BUY {{ tonPrice }} TON</button>
+      <button v-else-if="item.isForSale && item.lineageNodeId" class="buy" :disabled="!actions.buy.enabled" :title="actionTitle('buy')" @click="$emit('buy', item)">BUY {{ tonPrice }} TON</button>
       <span v-else-if="item.isForSale" class="chain-only">CHAIN RECORD · METADATA RECOVERY PENDING</span>
+      <div v-if="!item.auction && item.lineageNodeId && appAccessSeller" class="auction-row"><input v-model.number="openingBid" type="number" min="1" step="1" aria-label="Opening coin bid" /><button :disabled="!actions.auction.enabled" :title="actionTitle('auction')" @click="$emit('auction', item, openingBid)">AUCTION</button></div>
       <div v-if="item.auction" class="auction-row">
         <span>{{ item.auction.highestBid || item.auction.openingBid }} coins · {{ ends }}</span>
-        <button v-if="ended" @click="$emit('settle', item.auction)">SETTLE</button>
-        <button v-else-if="ownedByUser && !item.auction.bidCount" class="muted" @click="$emit('cancel', item.auction)">CANCEL</button>
-        <template v-else-if="!ownedByUser"><input v-model.number="bidAmount" type="number" min="1" step="1" aria-label="Coin bid" /><button @click="$emit('bid', item.auction, bidAmount)">BID</button></template>
+        <button v-if="ended" :disabled="!actions.settle.enabled" :title="actionTitle('settle')" @click="$emit('settle', item.auction)">SETTLE</button>
+        <button v-else-if="auctionSeller && !item.auction.bidCount" class="muted" :disabled="!actions.cancel.enabled" :title="actionTitle('cancel')" @click="$emit('cancel', item.auction)">CANCEL</button>
+        <template v-else-if="!auctionSeller"><input v-model.number="bidAmount" type="number" min="1" step="1" aria-label="Coin bid" /><button :disabled="!actions.bid.enabled" :title="actionTitle('bid')" @click="$emit('bid', item.auction, bidAmount)">BID</button></template>
       </div>
     </div>
   </article>
@@ -38,17 +38,43 @@
 import { computed, ref } from 'vue';
 import { Gavel, GitBranch, KeyRound, ShoppingCart } from 'lucide-vue-next';
 import { useStore } from '../../store/index.js';
+import { projectMarketActions } from '../../contracts/actionState.js';
 import FlowerThumbnail from '../ui/FlowerThumbnail.vue';
-const props = defineProps<{ item: any; selected?: boolean }>();
+const props = withDefaults(defineProps<{ item: any; selected?: boolean; busy?: boolean; walletAddress?: string }>(), { busy: false, walletAddress: '' });
 defineEmits(['center', 'buy', 'price', 'unlist', 'auction', 'bid', 'settle', 'cancel']);
 const store = useStore();
 const priceTon = ref(Number(BigInt(props.item.tonPriceNano || '0')) / 1e9 || 0.1);
 const openingBid = ref(100);
 const bidAmount = ref(Math.max(1, Number(props.item.auction?.highestBid || props.item.auction?.openingBid || 0) + 10));
-const ownedByUser = computed(() => props.item.ownerUserId === store.profile?.id);
+const normalizedAddress = (value: unknown) => String(value || '').trim().toLowerCase();
+const walletOwnsDna = computed(() => Boolean(props.walletAddress && normalizedAddress(props.item.ownerAddress) === normalizedAddress(props.walletAddress)));
+const appAccessSeller = computed(() => [props.item.creatorId, props.item.ownerUserId].some((id) => String(id || '') === String(store.profile?.id || '')));
+const auctionSeller = computed(() => String(props.item.auction?.sellerId || '') === String(store.profile?.id || ''));
 const tonPrice = computed(() => (Number(BigInt(props.item.tonPriceNano || '0')) / 1e9).toLocaleString(undefined, { maximumFractionDigits: 4 }));
 const ends = computed(() => new Date(props.item.auction?.endsAt || 0).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
 const ended = computed(() => Boolean(props.item.auction && props.item.auction.endsAt <= Date.now()));
+const minimumBid = computed(() => {
+  const current = Number(props.item.auction?.highestBid) || 0;
+  if (!current) return Math.max(1, Math.floor(Number(props.item.auction?.openingBid) || 1));
+  return current + Math.max(10, Math.ceil(current * 0.05));
+});
+const actions = computed(() => projectMarketActions({
+  busy: props.busy,
+  connected: store.authenticated,
+  walletConnected: Boolean(props.walletAddress),
+  walletOwnsDna: walletOwnsDna.value,
+  appAccessSeller: appAccessSeller.value,
+  lineageAvailable: Boolean(props.item.lineageNodeId),
+  listed: Boolean(props.item.isForSale),
+  auctionActive: Boolean(props.item.auction),
+  auctionEnded: ended.value,
+  auctionBidCount: Number(props.item.auction?.bidCount) || 0,
+  auctionSeller: auctionSeller.value,
+  coins: store.coins,
+  bidAmount: bidAmount.value,
+  minimumBid: minimumBid.value,
+}));
+const actionTitle = (name: string) => (actions.value as Record<string, { reason?: string }>)[name]?.reason || '';
 const short = (value: unknown) => String(value || 'unknown').slice(0, 8);
 </script>
 <style scoped>
