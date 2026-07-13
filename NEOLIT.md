@@ -104,6 +104,7 @@ The authenticated application keeps the Lab component mounted while other tabs a
 1. The Lab persists retained local branches and canonical chemical contexts in Supabase Postgres.
 2. A minted TON DNA node is one canonical global genotype/context record. User ownership of a usable copy is many-to-many through user-scoped entitlements and Garden/Lab records; acquiring it never rewrites a singular owner onto the canonical node.
 3. Each user's unminted descendants remain private account-owned nodes. Minting skips any canonical minted ancestors, then walks only the selected path's unminted continuation in order so each child references the already-minted ancestor or newly confirmed parent id. A wholly local root therefore creates a new TON tree, while a branch from an acquired genotype extends that global ancestor.
+   Normal first-time minting performs no historical-chain scan. A pending marker stores the wallet and exact next-DNA boundary only around wallet submission; uncertain submissions recover within that bounded range, while cancelled prompts clear the marker.
 4. Root DNA supplies a context hash; descendants inherit the primary parent's effective hash unless they override it.
 5. The ordered nodes become a global lineage. Acquired DNA may seed any number of independent user-owned local branches.
 6. Staging and production use separate TON configuration. Staging's `APP_URL` and TonConnect manifest identify `flowercraft-staging.vercel.app`; production must not receive the testnet contract address or RPC endpoint.

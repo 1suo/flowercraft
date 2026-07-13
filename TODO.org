@@ -584,6 +584,13 @@
      Notes: `saveNode` now reconciles stale/colliding retained identifiers unless explicitly disabled, so an older Telegram-cached client cannot surface `node_id_conflict`. The focused regression test and `npx vue-tsc --noEmit` pass. Code commit: 206ddbf.
 
 *** Agent Notes
+     [2026-07-13] Reconciled the lineage/copy state model and removed unbounded first-mint recovery.
+     Files changed: api/{lineages,game}.ts, api/_utils/tonCatalog.ts, src/store/{lineageStore,flowerStore,devSession}.js, tests/mvp/{persistenceContracts,tonCatalogContracts}.spec.ts
+     Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md (CONTAINER), src/store/NEOLIT.md (COMPONENT), supabase/NEOLIT.md (COMPONENT), TODO.org
+     Notes: User Garden records now participate as copy/access edges in lineage bootstrap, loading, and child creation. Mint replay keeps reconciled UUIDs, first attempts no longer scan 100 TON entries, and uncertain submissions persist a bounded wallet/start-id recovery marker. TON attachment accepts equivalent genotype encodings but validates unique canonical id, complete ancestry, and context; minted canonical nodes clear singular app ownership. Confirmed mint task updates are deterministic per node. Supabase Realtime remains intentionally unused.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-13] Preserved Garden access through lineage reconciliation and pinned TON sender selection.
      Files changed: api/lineages.ts, src/store/gardenStore.js, src/store/flowerStore.js, tests/mvp/persistenceContracts.spec.ts, tests/mvp/tonCatalogContracts.spec.ts
      Docs updated: api/NEOLIT.md (CONTAINER level), src/store/NEOLIT.md (COMPONENT level), TODO.org

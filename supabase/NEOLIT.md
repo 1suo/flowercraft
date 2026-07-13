@@ -8,6 +8,7 @@ This component owns the empty-start Postgres schema used by both staging and pro
 - `path` is the document primary key; `collection_path` identifies direct children for collection queries; `data` contains the server-owned domain record.
 - Expression indexes cover the exact fields used by the pollen leaderboard, market, lineage, referral, notification, payment, and reservation queries. The parent-array GIN index supports lineage graph traversal. The pollen migration replaces the obsolete point-ranking index without rewriting JSON documents; authenticated normalization migrates legacy balances.
 - RLS is enabled and browser roles receive no grants. APIs connect through `SUPABASE_DATABASE_URL`; no Supabase browser key is shipped.
+- FlowerCraft does not subscribe to Supabase Realtime and owns no objects in the service-managed `realtime` schema. `realtime.subscription` errors originate outside the application schema; do not create or alter that relation from project migrations.
 - Storage migrations create a private mutable preview bucket and a public minted-preview bucket. Vercel functions access them with `SUPABASE_URL` plus `SUPABASE_SERVICE_ROLE_KEY`; clients never receive the service key.
 - TON projection indexes cover contract/network DNA ids, genotype/context matching, and parent-id traversal used by the chain-backed market graph.
 
