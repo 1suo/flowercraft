@@ -1580,3 +1580,10 @@
     Docs updated: api/NEOLIT.md, src/components/NEOLIT.md, src/flower/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
     Notes: Replaced the invisible fixed-unit idle deformation with matching face/edge GPU wind relative to each unnormalized mesh height. Garden worker messages now receive JSON-plain snapshots, every asynchronous growth step is awaited, per-flower failures no longer stop other specimens, initialization precedes visible placement, target/current mesh caches remain age-keyed, and harvest writes replace the complete nested specimen through the Supabase JSONB top-level merge contract.
     Status: WAITING
+
+*** Agent Notes
+    [2026-07-13] Prevented growth reservations from replacing Grow with refill
+    Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: The Lab previously reserved the entire remaining cell allowance, cleared its busy state before commit, and could lose the reservation handle when parallel renderer growth rejected. It now records both parallel outcomes, settles every acquired reservation with an idempotent actual-or-zero commit before unlocking actions, keeps Grow visible while settlement is busy, and never hides free draft growth behind the refill action.
+    Status: WAITING

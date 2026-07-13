@@ -78,7 +78,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 
 ### Simulation and Resources
 1. Main store syncs actual rolling growth and daily seed state.
-2. A grow action starts renderer growth in parallel with its server capacity reservation, then commits actual growth asynchronously. The visible simulation does not wait for accounting, while the server remains authoritative for totals.
+2. A grow action starts renderer growth in parallel with its server capacity reservation, records both outcomes even if either fails, and settles every successful reservation with the actual cell count (or zero after failed local growth) before unlocking Lab actions. The commit uses a reservation-derived idempotency key so retrying a lost response cannot double-charge. The server remains authoritative for totals.
 3. Mutation preview is local; Keep consumes a server seed before persisting the child lineage node.
 
 ### Context-aware Lineage
