@@ -20,12 +20,16 @@
         No archived flowers.
       </div>
       <div class="slot-labels">
-        <button v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-100%, -100%)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
+        <button v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :class="`lod-${badge.lod}`" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
           <span>G{{ badge.generation }} · {{ badge.pollenActive ? 'ON-CHAIN' : 'LOCAL' }}</span>
-          <strong>Age {{ badge.age }}/{{ badge.targetAge }}</strong>
-          <i><b :style="{ width: `${badge.progress}%` }" /></i>
-          <small>◇ {{ badge.pendingSeeds }} seed{{ badge.pendingSeeds === 1 ? '' : 's' }}</small>
-          <small>{{ badge.pollenActive ? `✣ ${badge.pendingPollen} pollen` : '✣ Mint to activate' }}</small>
+          <template v-if="badge.lod !== 'far'">
+            <strong>Age {{ badge.age }}/{{ badge.targetAge }}</strong>
+            <i><b :style="{ width: `${badge.progress}%` }" /></i>
+          </template>
+          <template v-if="badge.lod === 'near'">
+            <small>◇ {{ badge.pendingSeeds }} seed{{ badge.pendingSeeds === 1 ? '' : 's' }}</small>
+            <small>{{ badge.pollenActive ? `✣ ${badge.pendingPollen} pollen` : '✣ Mint to activate' }}</small>
+          </template>
         </button>
       </div>
       <div v-if="view === 'active'" class="lot-controls">
@@ -48,13 +52,9 @@
           <Plus v-else :size="18" />
         </button>
       </div>
-      <div class="angle-controls">
-        <button aria-label="Rotate Garden left 90 degrees" @pointerdown.stop @pointerup.stop @click.stop="rotateGarden(-1)"><ChevronLeft :size="18" /></button>
-        <button aria-label="Rotate Garden right 90 degrees" @pointerdown.stop @pointerup.stop @click.stop="rotateGarden(1)"><ChevronRight :size="18" /></button>
-      </div>
       <span v-for="burst in harvestBursts" :key="burst.id" class="harvest-burst" :style="{ left: `${burst.x}px`, top: `${burst.y}px` }">
         <b>{{ burst.pollen || burst.seeds ? `+${burst.pollen}P · +${burst.seeds}S` : 'Resting' }}</b>
-        <i v-for="index in 8" :key="index" :style="{ '--angle': `${index * 45}deg`, '--distance': `${20 + index % 3 * 5}px` }" />
+        <i v-for="index in 5" :key="index" :style="{ '--angle': `${index * 72}deg`, '--distance': `${10 + index % 2 * 3}px` }" />
       </span>
     </div>
 
@@ -108,7 +108,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { ArchiveRestore, ChevronLeft, ChevronRight, FlaskConical, Plus, Trash2 } from 'lucide-vue-next';
+import { ArchiveRestore, FlaskConical, Plus, Trash2 } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRenderProfile.js';
@@ -146,8 +146,6 @@ let resizeObserver: ResizeObserver | null = null;
 let animationFrame = 0;
 let growthTimer = 0;
 let burstSequence = 0;
-let cameraYaw = Math.PI / 4;
-let targetCameraYaw = Math.PI / 4;
 let gestureStart: { id: number; x: number; y: number } | null = null;
 let multiPointerGesture = false;
 const activePointers = new Set<number>();
@@ -246,7 +244,7 @@ const rebuildScene = () => {
       }
       if (!item) return;
       const targetAge = Math.max(Number(item.targetAge ?? item.age) || 0, 1);
-      nextBadges.push({ nodeId: item.nodeId, generation: item.generation, age: Number(item.gardenAge ?? item.age) || 0, targetAge, pollenActive: garden.pollenActive(item), pendingPollen: item.pendingPollen || 0, pendingSeeds: item.pendingSeeds || 0, progress: Math.min(100, (Number(item.gardenAge ?? item.age) || 0) / targetAge * 100), anchor: new THREE.Vector3(x + 1.48, y + 0.62, z + 1.48), x: 0, y: 0, visible: false });
+      nextBadges.push({ nodeId: item.nodeId, generation: item.generation, age: Number(item.gardenAge ?? item.age) || 0, targetAge, pollenActive: garden.pollenActive(item), pendingPollen: item.pendingPollen || 0, pendingSeeds: item.pendingSeeds || 0, progress: Math.min(100, (Number(item.gardenAge ?? item.age) || 0) / targetAge * 100), anchor: new THREE.Vector3(x, y + 0.25, z), lod: 'far', x: 0, y: 0, visible: false });
       const baked = decodeBakedMesh(item.bakedMesh);
       const geometry = new THREE.BufferGeometry();
       const positions = baked.positions.slice();
@@ -327,20 +325,23 @@ const updateBadges = () => {
   badgeCameraSignature = signature;
   const width = viewport.value.clientWidth;
   const height = viewport.value.clientHeight;
-  const anchorIsVisible = (anchor: THREE.Vector3, projected: THREE.Vector3) => {
+  const anchorIsVisible = (anchor: THREE.Vector3, projected: THREE.Vector3, ownNodeId: string | null = null) => {
     if (projected.z <= -1 || projected.z >= 1 || Math.abs(projected.x) >= 1 || Math.abs(projected.y) >= 1) return false;
     pointer.set(projected.x, projected.y);
     raycaster.setFromCamera(pointer, camera!);
     const anchorDistance = raycaster.ray.origin.distanceTo(anchor);
     const obstruction = raycaster.intersectObjects(flowerGroup?.children || [], false)
-      .find((hit) => hit.object instanceof THREE.Mesh && hit.distance < anchorDistance - 0.05);
+      .find((hit) => hit.object instanceof THREE.Mesh
+        && !(ownNodeId && hit.object.userData?.isFlower && hit.object.userData?.item?.nodeId === ownNodeId)
+        && hit.distance < anchorDistance - 0.05);
     return !obstruction;
   };
   for (const badge of badges.value) {
     const projected = badge.anchor.clone().project(camera!);
     badge.x = (projected.x * 0.5 + 0.5) * width;
     badge.y = (-projected.y * 0.5 + 0.5) * height;
-    badge.visible = anchorIsVisible(badge.anchor, projected);
+    badge.lod = camera.zoom >= 1.45 ? 'near' : camera.zoom >= 0.9 ? 'medium' : 'far';
+    badge.visible = anchorIsVisible(badge.anchor, projected, badge.nodeId);
   }
   for (const lot of lotControls.value) {
     const projected = lot.anchor.clone().project(camera!);
@@ -372,21 +373,18 @@ const selectBadge = (badge: any) => {
   pendingAction.value = '';
 };
 
-const rotateGarden = (direction: number) => {
-  targetCameraYaw += Math.sign(direction || 1) * Math.PI / 2;
-};
-
 const triggerHarvestFeedback = (item: any, event: PointerEvent, pollen: number, seeds: number) => {
-  const until = performance.now() + 520;
+  const startedAt = performance.now();
+  const until = startedAt + 420;
   flowerGroup?.children.forEach((object: any) => {
-    if (object.userData?.item?.nodeId === item.nodeId) object.userData.jiggleUntil = until;
+    if (object.userData?.item?.nodeId === item.nodeId) Object.assign(object.userData, { jiggleStartedAt: startedAt, jiggleUntil: until });
   });
-  navigator.vibrate?.(22);
-  try { (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('medium'); } catch {}
+  navigator.vibrate?.(8);
+  try { (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('light'); } catch {}
   const bounds = viewport.value?.getBoundingClientRect();
   const id = ++burstSequence;
   harvestBursts.value.push({ id, x: event.clientX - (bounds?.left || 0), y: event.clientY - (bounds?.top || 0), pollen, seeds });
-  window.setTimeout(() => { harvestBursts.value = harvestBursts.value.filter((burst: any) => burst.id !== id); }, 900);
+  window.setTimeout(() => { harvestBursts.value = harvestBursts.value.filter((burst: any) => burst.id !== id); }, 1_200);
 };
 
 const collectAtPointer = async (event: PointerEvent) => {
@@ -502,16 +500,6 @@ const cancelPointerGesture = (event: PointerEvent) => {
 const animateGarden = (now: number) => {
   animationFrame = requestAnimationFrame(animateGarden);
   controls?.update();
-  if (camera && controls) {
-    const yawDelta = Math.atan2(Math.sin(targetCameraYaw - cameraYaw), Math.cos(targetCameraYaw - cameraYaw));
-    cameraYaw += yawDelta * 0.12;
-    if (Math.abs(yawDelta) < 0.0005) cameraYaw = targetCameraYaw;
-    const offset = camera.position.clone().sub(controls.target);
-    const radius = Math.max(0.001, Math.hypot(offset.x, offset.z));
-    camera.position.x = controls.target.x + Math.sin(cameraYaw) * radius;
-    camera.position.z = controls.target.z + Math.cos(cameraYaw) * radius;
-    camera.lookAt(controls.target);
-  }
   const seconds = now * 0.001;
   flowerGroup?.children.forEach((object: any) => {
     const wind = object.material?.userData?.flowerWind;
@@ -519,7 +507,9 @@ const animateGarden = (now: number) => {
     if (object.userData?.isFlower) {
       const baseScale = Number(object.userData.baseScale) || GARDEN_FLOWER_SCALE;
       const remaining = Number(object.userData.jiggleUntil) - now;
-      const pulse = remaining > 0 ? 1 + Math.sin(remaining * 0.075) * Math.min(0.09, remaining / 520 * 0.09) : 1;
+      const duration = Math.max(1, Number(object.userData.jiggleUntil) - Number(object.userData.jiggleStartedAt));
+      const progress = remaining > 0 ? 1 - remaining / duration : 1;
+      const pulse = remaining > 0 ? 1 + Math.sin(progress * Math.PI) * 0.018 : 1;
       object.scale.setScalar(baseScale * pulse);
     }
   });
@@ -583,15 +573,15 @@ onMounted(async () => {
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.1;
-  controls.enableRotate = false;
+  controls.enableRotate = true;
   controls.enablePan = true;
   controls.enableZoom = true;
   controls.minZoom = 0.65;
   controls.maxZoom = 2.8;
   controls.target.set(0, 1, 0);
-  controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
+  controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
   controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
-  controls.touches.ONE = THREE.TOUCH.PAN;
+  controls.touches.ONE = THREE.TOUCH.ROTATE;
   controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
   addFlowerStudioLights(scene, camera);
   const key = new THREE.DirectionalLight(0xffffff, 0.2);
@@ -645,18 +635,18 @@ onBeforeUnmount(() => {
 .garden-viewport :deep(canvas) { @apply absolute inset-0 h-full w-full; }
 .slot-labels { @apply pointer-events-none absolute inset-0 z-10 overflow-hidden; }
 .slot-badge { @apply pointer-events-auto absolute left-0 top-0 flex min-w-32 flex-col items-stretch gap-0.5 rounded-lg border border-white/10 bg-black/80 px-2 py-1.5 text-left shadow-glass backdrop-blur-glass; }
+.slot-badge.lod-far { @apply min-w-0 rounded-full px-2 py-1; }
+.slot-badge.lod-medium { @apply min-w-28; }
 .slot-badge span { @apply font-mono text-[7px] uppercase tracking-wider text-primary-400; }
 .slot-badge strong { @apply font-mono text-[9px] font-normal text-white; }
 .slot-badge small { @apply font-mono text-[7px] uppercase text-dark-500; }
 .slot-badge i { @apply block h-px w-full overflow-hidden bg-white/10; }
 .slot-badge i b { @apply block h-full bg-primary-400 transition-[width] duration-500; }
-.angle-controls { @apply absolute right-3 top-3 z-20 flex gap-1; }
-.angle-controls button { @apply flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-black/80 text-dark-300 shadow-glass backdrop-blur-glass active:text-white; }
 .harvest-burst { @apply pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap; }
-.harvest-burst b { @apply relative z-10 rounded-full border border-primary-400/30 bg-black/85 px-2 py-1 font-mono text-[8px] font-normal text-primary-200; animation: harvest-rise 900ms ease-out forwards; }
-.harvest-burst i { @apply absolute left-1/2 top-1/2 h-1 w-1 rounded-full bg-primary-300; animation: harvest-particle 700ms ease-out forwards; }
-@keyframes harvest-rise { from { opacity: 0; transform: translate(-50%, -20%) scale(.8); } 18% { opacity: 1; } to { opacity: 0; transform: translate(-50%, -180%) scale(1.08); } }
-@keyframes harvest-particle { from { opacity: 1; transform: rotate(var(--angle)) translateX(3px) scale(1); } to { opacity: 0; transform: rotate(var(--angle)) translateX(var(--distance)) scale(.25); } }
+.harvest-burst b { @apply relative z-10 rounded-full border border-primary-400/20 bg-black/75 px-2 py-1 font-mono text-[8px] font-normal text-primary-200; animation: harvest-rise 1200ms ease-in-out forwards; }
+.harvest-burst i { @apply absolute left-1/2 top-1/2 h-1 w-1 rounded-full bg-primary-300/70; animation: harvest-particle 1050ms ease-out forwards; }
+@keyframes harvest-rise { from { opacity: 0; transform: translate(-50%, -10%) scale(.94); } 25% { opacity: .85; } to { opacity: 0; transform: translate(-50%, -90%) scale(1); } }
+@keyframes harvest-particle { from { opacity: .55; transform: rotate(var(--angle)) translateX(2px) scale(.75); } to { opacity: 0; transform: rotate(var(--angle)) translateX(var(--distance)) scale(.35); } }
 .lot-controls { @apply pointer-events-none absolute inset-0 z-20 overflow-hidden; }
 .lot-control { @apply pointer-events-auto absolute left-0 top-0 flex h-9 min-w-9 items-center justify-center gap-1 rounded-full border border-primary-500/30 bg-black/85 px-2 font-mono text-[8px] text-primary-200 shadow-glass backdrop-blur-glass disabled:cursor-not-allowed disabled:opacity-40; }
 .lot-control.buy { @apply border-amber-400/30 bg-amber-950/85 text-amber-200; }

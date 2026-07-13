@@ -127,4 +127,16 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenTabSource).toMatch(/visibility: badge\.visible/);
     expect(gardenTabSource).toMatch(/anchorIsVisible[\s\S]*intersectObjects/);
   });
+
+  it('uses free orbit controls and zoom-dependent top-center Garden labels', () => {
+    expect(gardenTabSource).toMatch(/anchor: new THREE\.Vector3\(x, y \+ 0\.25, z\)/);
+    expect(gardenTabSource).toMatch(/translate\(-50%, 12px\)/);
+    expect(gardenTabSource).toMatch(/camera\.zoom >= 1\.45 \? 'near' : camera\.zoom >= 0\.9 \? 'medium' : 'far'/);
+    expect(gardenTabSource).toMatch(/ownNodeId[\s\S]*hit\.object\.userData\?\.isFlower[\s\S]*nodeId === ownNodeId[\s\S]*anchorIsVisible\(badge\.anchor, projected, badge\.nodeId\)/);
+    expect(gardenTabSource).toMatch(/controls\.enableRotate = true/);
+    expect(gardenTabSource).toMatch(/controls\.mouseButtons\.LEFT = THREE\.MOUSE\.ROTATE/);
+    expect(gardenTabSource).toMatch(/controls\.touches\.ONE = THREE\.TOUCH\.ROTATE/);
+    expect(gardenTabSource).toMatch(/controls\.touches\.TWO = THREE\.TOUCH\.DOLLY_PAN/);
+    expect(gardenTabSource).not.toMatch(/angle-controls|rotateGarden|targetCameraYaw/);
+  });
 });
