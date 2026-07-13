@@ -18,6 +18,12 @@
     Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
     Notes: The selected lineage card now owns the larger Mint action, context provenance dropdown, detachable override action, and New context draft entry. New-lineage and subtree deletion stay in the lineage tree sheet. Stats/expression sit above bottom growth controls while chemistry shortcuts remain top-right.
 
+*** Agent Notes
+    [2026-07-13] Corrected remaining Lab context-edit surface and selected-card action placement.
+    Files changed: src/components/lab/ContextChemistryEditor.vue, src/components/lab/LabPanel.vue, src/components/lab/PeriodicTable.vue, src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: Chemical-context settings no longer embed the full Chemistry page layout. The Lab popup now uses a compact Builder/Registry editor with PeriodicTable compact mode, sandbox reaction controls, saved-context loading, and Push-to-context. The selected lineage card presents Mint full-width with context dropdown and New context as adjacent controls.
+
 ** WAITING Garden rework
    1. Top panel gets removed completely. Archive should not exist at all.
    2. Camera local X rotate (look top-down) should go from 0 to 75 (never look upwards and not directly downwards, only from forward to 75deg down)
@@ -29,3 +35,9 @@
     Files changed: src/components/GardenTab.vue, src/contracts/actionState.js
     Docs updated: src/components/README.md, src/contracts/README.md, src/components/TODO.org
     Notes: Garden action projection no longer accepts canDelete or exposes a lineage delete action. Garden keeps the existing warned Remove path that resets the placement/growth/output without deleting retained lineage data.
+
+*** Agent Notes
+    [2026-07-13] Corrected Garden close-label mint affordance.
+    Files changed: src/components/GardenTab.vue
+    Docs updated: src/components/TODO.org
+    Notes: Close-view Garden labels now show a text Mint action instead of an icon-only wallet button, while Lab and warned Remove remain in the expanded label.
