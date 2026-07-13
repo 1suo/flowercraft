@@ -1,0 +1,30 @@
+* UI TODO list
+
+** WAITING Lab tab rework and some side-edits
+   New bottom bar tabs order: Chain (current dna market with same graph view as current tree view in lab, or d3-relaxed graph), Garden, Lab, Market, Hive (current Social).
+   Under header and status line, floating elements on flower renderer:
+   1. Top of the screen: ribbon of currently selected lineage, larger genotype cards. For selected one, mint button (bigger than current ones and no genotype structure preview and delete btns), dropdown with chemical contexts (hashed or some badge needed) that are saved for this genotype, w/ ability to delete it if it's not inherit from ancestor (there should be such thing in data model), and if it's descendants using it, warn that deleting context will transfer it to first child linked to it (implement this actually, make sure that it's ancestors should be linked to it now). Next to this dropdown there should be button to create new context, that will enable context edit mode (later on this).
+   2. Right below, in left corner, tree view button. It should work like dropdown. New tree button should be inside it, in header or btn shaped of gnotype card; it enables lineage start mode. Deleting genotypes should go here, in same way, w/ deleting ancestors.
+   3. Bottom buttons should be bigger and round, 4 slots fit on screen. Should have labels properly placed.
+   4. Mutation mode: mutation settings button should appear over mutate button. Need to indicate mode in top of screen.
+   5. Start lineage mode should resemble mutate mode + context edit mode, but settings are in mutually exclusive popups.
+   6. Context edit mode should, along with randomize button, include things from chemistry tab in settings (over randomize btn, like in other modes): registry view, periodic table with molecule editor and push to context. Periodic table should be much more compact (only labels, valence and radius are by rows/cols) and whole editor is usable. Chemistry tab gets removed from bottom bar (but component isn't removed from project).
+   7. All UI elements should follow project UI contracts, formalize existing and enforce if no any, and rewrite popups and stuff  to follow.
+
+*** Agent Notes
+    [2026-07-13] Reworked Lab navigation, lineage/context controls, edit-mode overlays, action sizing, and embedded chemistry workflow.
+    Files changed: src/App.vue, src/components/layout/BottomNavigation.vue, src/components/market/DnaMarket.vue, src/components/market/DnaMarketSection.vue, src/components/lab/PhytoLab.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/LineageTreeDialog.vue, src/components/lab/ActionButtons.vue, src/components/lab/LabPanel.vue, src/components/lab/PeriodicTable.vue, src/store/lineageStore.js, src/store/devSession.js, api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: NEOLIT.md (SYSTEM), src/components/NEOLIT.md and src/components/lab/NEOLIT.md (COMPONENT), src/store/NEOLIT.md (COMPONENT), api/NEOLIT.md (CONTAINER)
+    Notes: Production navigation is Chain, Garden, Lab, Market, Hive; Chemistry remains available in context edit mode. Context override removal preserves descendants through the first linked child.
+
+** WAITING Garden rework
+   1. Top panel gets removed completely. Archive should not exist at all.
+   2. Camera local X rotate (look top-down) should go from 0 to 75 (never look upwards and not directly downwards, only from forward to 75deg down)
+   3. On plus, open tree view (centralized component from lab), but tapping genotype places it. "storage" shouldn't exist.
+   4. Labels LOD should appear on close view, with text labels. Age should contain max, as before. Current popup w/ "lab, store, delete" should appear there in label; no "store" and "delete",  but "remove" which removes from garden cell, warn that it will reset growth.
+
+*** Agent Notes
+    [2026-07-13] Removed Garden toolbar/archive/storage flows and centralized placement through the Lab lineage tree.
+    Files changed: src/components/GardenTab.vue, src/components/lab/LineageTreeDialog.vue, src/store/gardenStore.js, src/store/devSession.js, api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: NEOLIT.md (SYSTEM), src/components/NEOLIT.md (COMPONENT), src/store/NEOLIT.md (COMPONENT), api/NEOLIT.md (CONTAINER)
+    Notes: Camera pitch is limited to forward through 75 degrees down. Close labels include age maximum and inline Lab/Remove actions; confirmed removal resets Garden growth without deleting lineage data.
