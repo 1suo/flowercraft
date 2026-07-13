@@ -61,7 +61,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 - Consumes chain-backed market ids and TON-parent graph scopes. Supabase lineage/context/preview data enriches a chain entry but is not required for it to appear.
 
 ### Preview Store (`previewStore.js`)
-- Serializes one thumbnail capture/upload per lineage node. Production uploads compact WebP blobs to the authenticated preview API; the development Telegram mock keeps object URLs in memory and regenerates them from retained specimens after reload.
+- Serializes one thumbnail capture/upload per lineage node. Every session installs the captured WebP as an immediate object URL, then production replaces it with the authenticated server URL after upload; failed/unconfigured Storage therefore degrades to session-only thumbnails instead of blank listings. Object URLs are revoked when replaced.
 - Preview metadata returned by lineage, Garden, and market APIs contains a resolved URL. Signed private URLs are response-only and never persisted in IndexedDB or Supabase documents.
 
 ### Chemical Store (`chemicalStore.js`)

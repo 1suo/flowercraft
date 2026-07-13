@@ -1566,3 +1566,10 @@
     Docs updated: api/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
     Notes: Extended confirmation polling through transient RPC failures and added authenticated recovery of the newest unclaimed TON entry matching wallet owner, genotype, effective/override context, complete parent set, and primary parent. Mint retries recover late successful transactions before sending another wallet request.
     Status: WAITING
+
+*** Agent Notes
+    [2026-07-13] Propagated session thumbnails across all linked listings
+    Files changed: src/store/previewStore.js, src/components/market/DnaItem.vue, src/components/market/LineageGraph.vue, tests/mvp/tonCatalogContracts.spec.ts
+    Docs updated: .env.staging.example, src/components/market/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Installs the captured WebP as an immediate revocable object URL before upload and resolves market/graph thumbnails through the linked lineage id instead of the synthetic TON catalog id. Persistent thumbnails still require configured Supabase Storage credentials and migration.
+    Status: WAITING
