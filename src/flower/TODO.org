@@ -1573,3 +1573,10 @@
     Docs updated: .env.staging.example, src/components/market/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
     Notes: Installs the captured WebP as an immediate revocable object URL before upload and resolves market/graph thumbnails through the linked lineage id instead of the synthetic TON catalog id. Persistent thumbnails still require configured Supabase Storage credentials and migration.
     Status: WAITING
+
+*** Agent Notes
+    [2026-07-13] Restored scale-independent Garden wind and hardened specimen data flow
+    Files changed: api/game.ts, api/lineages.ts, scripts/core-invariants.mjs, src/components/GardenTab.vue, src/flower/flowerSurfaceMaterial.js, src/flower/gardenGrowthWorker.js, src/store/gardenStore.js, tests/mvp/persistenceContracts.spec.ts, tests/mvp/specimenSnapshot.spec.ts
+    Docs updated: api/NEOLIT.md, src/components/NEOLIT.md, src/flower/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced the invisible fixed-unit idle deformation with matching face/edge GPU wind relative to each unnormalized mesh height. Garden worker messages now receive JSON-plain snapshots, every asynchronous growth step is awaited, per-flower failures no longer stop other specimens, initialization precedes visible placement, target/current mesh caches remain age-keyed, and harvest writes replace the complete nested specimen through the Supabase JSONB top-level merge contract.
+    Status: WAITING

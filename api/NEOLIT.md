@@ -9,6 +9,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 - User APIs require fresh Telegram Mini App `initData` in `Authorization`; identity is never accepted from a request body.
 - Verified Telegram profile photos are accepted only as bounded HTTPS URLs and returned in the user snapshot for the header avatar.
 - SQL transactions own all balance/resource/reward mutations. Product prices and economy constants are server-side.
+- The JSONB compatibility adapter merges top-level fields only. Domain handlers that change nested specimen state must write a complete updated top-level specimen object; Firestore-style dotted field names would otherwise become literal JSON keys.
 
 ## APIs
 - **`POST /api/sync`** creates/refreshes the Telegram user, releases expired reservations, rolls four-hour growth and UTC-day seed/task windows, binds a referral once, and returns the sanitized `UserSnapshot`.
