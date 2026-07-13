@@ -6,6 +6,7 @@ The Market provides fixed-price TON DNA ownership transfers through Edenica DNA 
 ## Views and Data Flow
 - Grid view pages server projections and filters by latest, popular, price direction, or auction state.
 - Graph view centers a selected lineage node, loads two ancestor and two descendant levels (maximum 60 nodes), and recenters on selection.
+- Chain tab mode is graph-first and wallet-scoped. A missing TON wallet is a disconnected state, not an empty minted-DNA result; only a connected wallet with no returned entries shows the on-chain empty state.
 - Cards use a defined header/provenance/metrics/commerce hierarchy. Summaries expose labeled children, ownership purchases, access acquisitions, bids, TON sale state, and attached/inherited context without relying on icon-only counters.
 - TON actions use the generated v2 wrapper and environment-selected network/address. Ownership confirmation precedes backend entitlement recording.
 - Grid cards and graph nodes use the latest minted public flower thumbnail, with a DNA fallback for legacy/chain-only records. Linked records resolve session previews through `lineageNodeId` rather than their synthetic `ton:<id>` catalog key. Catalog and parent edges originate from TON; Supabase supplies app lineage ids, contexts, auctions, and preview URLs when available.

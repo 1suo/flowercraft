@@ -22,6 +22,13 @@
      Notes: Preview updates and coin-auction creation now authorize through `lineageOwnership` plus user Garden evidence instead of raw `creatorId`/`ownerUserId` checks. DNA market buttons use `projectMarketActions`, connected wallet ownership for TON listing/buying, authenticated app seller state for coin auctions, bid minimums, escrow coins, and a shared in-flight action lock. Lab and Garden component/store files were left unstaged for the other agent's rework. Code commit: 5df79b8.
      Status: WAITING
 
+*** Agent Notes
+     [2026-07-13] Split Chain tab wallet state from Market empty-data state.
+     Files changed: api/market.ts, src/store/marketStore.js, src/components/market/{DnaMarket,DnaMarketSection}.vue, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: api/README.md, src/components/market/README.md, TODO.org
+     Notes: Chain mode now requires a connected TON wallet before loading wallet-owned DNA, passes the owner address to `/api/market`, filters by canonical TON owner address on the server, and shows a disconnected-wallet message instead of claiming that no DNA was minted. Code commit: 5a05797.
+     Status: WAITING
+
 ** Global refactor to MVP [WAITING]
 *** Agent Notes
      [2026-07-13] Made the authenticated header and TonConnect control persistent across tab navigation.
