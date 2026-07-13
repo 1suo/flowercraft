@@ -1622,3 +1622,10 @@
     Docs updated: src/components/lab/NEOLIT.md, src/flower/TODO.org
     Notes: Replaced the always-open vertical lineage inspector with a floating image-first active-branch filmstrip. Generation thumbnails carry compact generation, chemical-context, and TON overlays; only the selected card expands for genotype/mint/delete actions. Complete retained storage now opens from a count badge as a modal bottom sheet with bounded indentation and parent/child connectors, then closes after selecting a branch.
     Status: WAITING
+
+*** Agent Notes
+    [2026-07-13] Laid lineage storage out as horizontal branch rows
+    Files changed: src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/NEOLIT.md, src/flower/TODO.org
+    Notes: Replaced the vertically indented storage list with a fixed two-dimensional generation layout. Generation columns advance left-to-right; the active/preferred child continues on its parent's row; each sibling child starts a new row; independent roots start separate rows. SVG elbow connectors occupy the gaps between fixed-size preview cards, and the modal sheet scrolls in both axes without squeezing deep trees.
+    Status: WAITING
