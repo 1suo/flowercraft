@@ -26,13 +26,14 @@ import { useLineageStore } from '../../store/lineageStore.js';
 import { useUiStore } from '../../store/uiStore';
 import DnaItem from './DnaItem.vue';
 import LineageGraph from './LineageGraph.vue';
+const props = withDefaults(defineProps<{ initialView?: 'grid' | 'graph' }>(), { initialView: 'grid' });
 const main = useStore();
 const flower = useFlowerStore();
 const market = useMarketStore();
 const lineage = useLineageStore();
 const ui = useUiStore();
 const [tonConnectUI] = useTonConnectUI();
-const view = ref('grid');
+const view = ref(props.initialView);
 const selectedId = ref(null);
 const centerItem = computed(() => {
   const graphNode = market.graph.nodes.find((node) => node.id === market.graph.centerId);
@@ -40,7 +41,10 @@ const centerItem = computed(() => {
   return graphNode ? { ...graphNode, auction: marketNode?.auction || null } : marketNode;
 });
 const refresh = () => market.fetchItems(1);
-onMounted(refresh);
+onMounted(async () => {
+  await refresh();
+  if (props.initialView === 'graph' && market.items[0]?.id) await openGraph(market.items[0].id);
+});
 const select = (id) => { selectedId.value = id; };
 const openGraph = async (id) => { if (!id) return; selectedId.value = id; view.value = 'graph'; await market.fetchGraph(id); };
 const act = async (title, callback) => { try { await callback(); ui.addToast({ type:'success', title, message:'Market state will refresh from confirmed data.' }); await refresh(); } catch(error) { ui.addToast({ type:'error', title:`${title} failed`, message:error instanceof Error ? error.message : 'Market action failed.' }); } };

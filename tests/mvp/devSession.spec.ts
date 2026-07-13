@@ -39,6 +39,21 @@ describe('development Telegram session fallback', () => {
     expect(session.lineageAction('loadNode', { nodeId: child.node.id }).node.generation).toBe(1);
   });
 
+  it('detaches an override and transfers it to the first linked child', () => {
+    const session = createDevelopmentSession(1_000);
+    const inherited = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const attached = session.lineageAction('saveContext', { source: [{ atom: 'O' }] });
+    const root = session.lineageAction('saveNode', { genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: inherited.contextId });
+    const child = session.lineageAction('saveNode', { genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id, contextOverrideId: attached.contextId });
+    const grandchild = session.lineageAction('saveNode', { genotypeHex: 'cc', parentNodeIds: [child.node.id], primaryParentNodeId: child.node.id });
+
+    const result = session.lineageAction('clearContext', { nodeId: child.node.id });
+
+    expect(result.transferredToNodeId).toBe(grandchild.node.id);
+    expect(session.lineageAction('loadNode', { nodeId: child.node.id }).node).toMatchObject({ contextOverrideId: null, effectiveContextId: inherited.contextId });
+    expect(session.lineageAction('loadNode', { nodeId: grandchild.node.id }).node).toMatchObject({ contextOverrideId: attached.contextId, effectiveContextId: attached.contextId });
+  });
+
   it('restores management of a retained unminted Lab flower', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
@@ -95,6 +110,16 @@ describe('development Telegram session fallback', () => {
     expect(session.snapshot.coins).toBe(2_400);
     session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 1 });
     expect(session.lineageAction('listGarden').items[0].slotIndex).toBe(1);
+  });
+
+  it('resets Garden growth when removing a placed flower', () => {
+    const session = createDevelopmentSession(1_000);
+    const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const root = session.lineageAction('saveNode', { nodeId: 'reset-root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
+    session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 4, cells: [{}], graph: { edges: [] } } }, age: 4 });
+    session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 0 });
+    const reset = session.lineageAction('resetGardenPlacement', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 0, cells: [{}], graph: { edges: [] } } } });
+    expect(reset.item).toMatchObject({ slotIndex: null, gardenAge: 0, pendingPollen: 0, pendingSeeds: 0, lastGrowthAt: null });
   });
 
   it('restores development Garden state after a page reload', () => {

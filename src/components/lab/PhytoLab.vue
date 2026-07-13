@@ -1,6 +1,6 @@
 <template>
   <div class="phyto-lab">
-    <div v-show="labView === 'lab'" class="lab-content">
+    <div class="lab-content">
       <div v-if="!parentFlower" class="lab-loading" role="status" aria-live="polite">
         <span class="lab-loading-mark" aria-hidden="true" />
         <strong>Preparing flower</strong>
@@ -39,6 +39,7 @@
         @mint="handleMint"
         @view-genotype="showGenotypeViewer = true"
         @delete-subtree="previewSubtreeDeletion"
+        @delete-context="removeActiveContext"
       />
       <ActionButtons
         :has-draft="hasDraft"
@@ -48,6 +49,7 @@
         :growth-progress="mainStore.growth.limit ? mainStore.growth.remaining / mainStore.growth.limit : 0"
         :seeds-remaining="mainStore.seeds.remaining"
         :refill-cost="mainStore.growth.refillCost"
+        :panel-open="isPanelOpen"
         @mutate="handleMutate"
         @draft-again="handleDraftAgain"
         @grow="handleGrow"
@@ -57,10 +59,9 @@
         @discard="handleDiscardDraft"
         @compare-start="isComparingDraft = true"
         @compare-end="isComparingDraft = false"
+        @settings="isPanelOpen = !isPanelOpen"
       />
     </div>
-    <GardenTab v-if="labView === 'garden'" class="lab-garden" @open-lab="setLabView('lab')" />
-
     <div v-if="showGenotypeViewer" class="modal-overlay" @click.self="showGenotypeViewer = false">
       <div class="modal-content">
         <div class="modal-header">
@@ -98,7 +99,6 @@ import PlantEvolution from './PlantEvolution.vue';
 import PhylogeneticTree from './PhylogeneticTree.vue';
 import ActionButtons from './ActionButtons.vue';
 import GenotypeViewer from './GenotypeViewer.vue';
-import GardenTab from '../GardenTab.vue';
 
 const mainStore = useStore();
 const flowerStore = useFlowerStore();
@@ -106,7 +106,7 @@ const lineageStore = useLineageStore();
 const gardenStore = useGardenStore();
 const uiStore = useUiStore();
 const previewStore = usePreviewStore();
-const emit = defineEmits<{ (event: 'view-change', view: 'lab' | 'garden'): void }>();
+const emit = defineEmits<{ (event: 'open-garden'): void }>();
 const [tonConnectUI] = useTonConnectUI();
 const draftFlower = ref<any>(null);
 const labMode = ref<'normal' | 'mutation' | 'new-lineage' | 'chemical-context'>('normal');
@@ -118,7 +118,7 @@ const plantEvolutionRef = ref<any>(null);
 const isPanelOpen = ref(false);
 const deletionPreview = ref<any>(null);
 const deletionBusy = ref(false);
-const labView = ref<'lab' | 'garden'>('lab');
+const contextRemovalArmed = ref(false);
 let specimenSaveTimer = 0;
 const startupFlower = ref<any>(lineageStore.selectedNode
   ? null
@@ -174,6 +174,23 @@ const confirmSubtreeDeletion = async () => {
   } catch (error) {
     uiStore.addToast({ type: 'error', title: 'Deletion failed', message: error instanceof Error ? error.message : 'The lineage could not be deleted.' });
   } finally { deletionBusy.value = false; }
+};
+
+const removeActiveContext = async () => {
+  if (!activeNode.value?.contextOverrideId || !activeNode.value?.primaryParentNodeId) return;
+  if (!contextRemovalArmed.value) {
+    contextRemovalArmed.value = true;
+    uiStore.addToast({ type: 'warning', title: 'Detach chemical context?', message: 'Tap the unlink action again. Descendants using it will keep it from the first linked child.' });
+    window.setTimeout(() => { contextRemovalArmed.value = false; }, 5_000);
+    return;
+  }
+  contextRemovalArmed.value = false;
+  try {
+    await lineageStore.clearContext(activeNode.value);
+    uiStore.addToast({ type: 'success', title: 'Context detached', message: 'This genotype now inherits chemistry from its parent.' });
+  } catch (error) {
+    uiStore.addToast({ type: 'error', title: 'Context unchanged', message: error instanceof Error ? error.message : 'The attached context could not be removed.' });
+  }
 };
 
 const scheduleActiveSpecimenSave = () => {
@@ -483,13 +500,10 @@ const openGarden = async () => {
   } catch (error) {
     uiStore.addToast({ type: 'error', title: 'Garden snapshot failed', message: error instanceof Error ? error.message : 'The current flower could not be saved.' });
   }
-  setLabView('garden');
+  emit('open-garden');
 };
 
-const setLabView = (view: 'lab' | 'garden') => {
-  labView.value = view;
-  emit('view-change', view);
-};
+defineExpose({ prepareGarden: bakeActiveToGarden });
 
 onBeforeUnmount(() => {
   window.clearTimeout(specimenSaveTimer);
@@ -501,7 +515,6 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .phyto-lab { @apply h-full flex flex-col overflow-hidden bg-void; }
-.lab-garden { @apply min-h-0 flex-1; }
 .lab-content { @apply flex-1 min-h-0 relative; }
 .lab-loading { @apply absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-black text-white/70; }
 .lab-loading strong { @apply font-mono text-xs uppercase tracking-[.16em] text-white/80; }

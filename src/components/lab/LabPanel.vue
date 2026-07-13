@@ -1,5 +1,6 @@
 <template>
   <div class="lab-panel-container absolute inset-0 pointer-events-none font-mono text-white select-none overflow-hidden">
+    <div v-if="workflowMode !== 'normal'" class="workflow-indicator"><Sparkles v-if="workflowMode === 'mutation'" :size="12" /><Dices v-else-if="workflowMode === 'new-lineage'" :size="12" /><FlaskConical v-else :size="12" />{{ workflowTitle }}</div>
     <div class="lab-top-panels">
       <div class="stat-card stat-number">
         <span>CELLS</span>
@@ -17,9 +18,6 @@
         </div>
       </div>
       <div class="chem-settings-panel">
-        <button class="top-panel-button" type="button" title="Open Garden" aria-label="Open Garden" @click="$emit('open-garden')">
-          <Flower2 :size="18" aria-hidden="true" />
-        </button>
         <button class="top-panel-button top-panel-context-random" type="button" title="Preview random chemical context" aria-label="Preview random chemical context" :disabled="workflowMode !== 'normal' && workflowMode !== 'chemical-context'" @click="randomizeContext">
           <FlaskConical :size="18" aria-hidden="true" />
         </button>
@@ -88,7 +86,10 @@
       </div>
 
       <div class="panel-popup-body custom-scrollbar">
-        <template v-if="mutationMode">
+        <template v-if="workflowMode === 'chemical-context'">
+          <div class="embedded-chemistry"><ChemicalRenderer /></div>
+        </template>
+        <template v-else-if="mutationMode">
           <div class="mutation-controls">
             <div class="context-controls" @click.stop>
               <label>
@@ -341,7 +342,6 @@ import { computed, ref } from 'vue';
 import {
   ChevronRight,
   FlaskConical,
-  Flower2,
   FolderOpen,
   Save,
   RotateCcw,
@@ -354,6 +354,7 @@ import { useFlowerStore } from '../../store/flowerStore';
 import { useChemicalStore } from '../../store/chemicalStore';
 import { useUiStore } from '../../store/uiStore';
 import { Chemical } from '../../flower/chemical.js';
+import ChemicalRenderer from '../ChemicalRenderer.vue';
 
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();
@@ -489,6 +490,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 .lab-top-panels {
   @apply absolute top-3 left-3 right-3 z-[60] flex items-start justify-between gap-2 pointer-events-none text-[10px];
 }
+.workflow-indicator { @apply pointer-events-none absolute left-1/2 top-[4.9rem] z-[70] flex -translate-x-1/2 items-center gap-1 rounded-full border border-primary-500/25 bg-black/75 px-3 py-1.5 font-mono text-[8px] uppercase tracking-wider text-primary-200 shadow-glass backdrop-blur-xl; }
 
 .chem-settings-panel {
   @apply pointer-events-auto ml-auto flex shrink-0 items-center gap-2;
@@ -658,6 +660,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 .panel-popup-body {
   @apply flex flex-col gap-4 overflow-y-auto px-4 py-4;
 }
+.embedded-chemistry { @apply relative min-h-[38rem] overflow-hidden rounded-xl border border-white/10 bg-black; }
 
 .close-panel {
   @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;

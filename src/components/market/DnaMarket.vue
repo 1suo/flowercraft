@@ -1,9 +1,9 @@
 <template>
   <div class="dna-market">
     <div class="market-content">
-      <CategoryTabs :tabs="marketTabs" v-model:activeTab="activeTab" />
+      <CategoryTabs v-if="mode !== 'chain'" :tabs="marketTabs" v-model:activeTab="activeTab" />
       <BoostsSection v-if="activeTab === 'shop'" />
-      <DnaMarketSection v-else />
+      <DnaMarketSection v-else :initial-view="mode === 'chain' ? 'graph' : 'grid'" />
     </div>
   </div>
 </template>
@@ -12,7 +12,8 @@ import { ref } from 'vue';
 import BoostsSection from './BoostsSection.vue';
 import DnaMarketSection from './DnaMarketSection.vue';
 import CategoryTabs from '../ui/CategoryTabs.vue';
-const activeTab = ref('shop');
+const props = withDefaults(defineProps<{ mode?: 'market' | 'chain' }>(), { mode: 'market' });
+const activeTab = ref(props.mode === 'chain' ? 'dna' : 'shop');
 const marketTabs = [{ id: 'shop', title: 'STARS SHOP' }, { id: 'dna', title: 'DNA LINEAGES' }];
 </script>
 <style scoped>

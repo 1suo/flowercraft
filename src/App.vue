@@ -12,8 +12,10 @@
       <template v-else>
         <AppHeader v-bind="header" />
         <main class="main-content">
-          <PhytoLab v-show="currentPage === 'lab'" @view-change="labView = $event" />
-          <ChemistryTab v-if="currentPage === 'chemistry'" />
+          <PhytoLab ref="labRef" v-show="currentPage === 'lab'" @open-garden="openGarden" />
+          <GardenTab v-if="currentPage === 'garden'" @open-lab="openLab" />
+          <DnaMarket v-else-if="currentPage === 'chain'" mode="chain" />
+          <ChemistryTab v-else-if="currentPage === 'chemistry'" />
           <LicenseGate v-else-if="currentPage === 'license'" @purchased="currentPage = 'chemistry'" />
           <EvolutionTab v-else-if="devFeatures && currentPage === 'evolution'" />
           <GuideTab v-else-if="devFeatures && currentPage === 'guide'" />
@@ -36,6 +38,7 @@
 import { computed, ref } from 'vue';
 import { TonConnectUIProvider } from '@townsquarelabs/ui-vue';
 import PhytoLab from './components/lab/PhytoLab.vue';
+import GardenTab from './components/GardenTab.vue';
 import ChemistryTab from './components/ChemistryTab.vue';
 import EvolutionTab from './components/evolution/EvolutionTab.vue';
 import GuideTab from './guide/GuideTab.vue';
@@ -53,13 +56,12 @@ import { useLineageStore } from './store/lineageStore.js';
 const store = useStore();
 const lineageStore = useLineageStore();
 const currentPage = ref('lab');
-const labView = ref<'lab' | 'garden'>('lab');
+const labRef = ref<any>(null);
 const devFeatures = import.meta.env.VITE_ENABLE_DEV_TABS === 'true';
 const manifestUrl = import.meta.env.VITE_TON_MANIFEST_URL || `${window.location.origin}/api/tonconnect-manifest`;
 const options = { manifestUrl };
 
 const labSubtitle = computed(() => {
-  if (labView.value === 'garden') return 'Curated lineage garden';
   const node: any = lineageStore.selectedNode;
   if (!node) return 'Loading persistent lineage…';
   const provenance = node.contextOverrideId ? 'attached' : 'inherited';
@@ -68,19 +70,29 @@ const labSubtitle = computed(() => {
 
 const header = computed(() => {
   switch (currentPage.value) {
+    case 'chain': return { icon: 'C', title: 'Chain', subtitle: 'Global on-chain lineage graph', iconVariant: 'secondary' as const };
+    case 'garden': return { icon: 'G', title: 'Garden', subtitle: 'Placed flowers grow with elapsed time' };
     case 'chemistry': return { icon: 'C', title: 'Chemistry', subtitle: 'Design molecular contexts for the lab' };
     case 'license': return { icon: 'C', title: 'Chemistry', subtitle: 'Licensed molecular workspace' };
     case 'evolution': return { icon: 'E', title: 'Evolution', subtitle: 'Live background evolution', iconVariant: 'accent' as const };
     case 'guide': return { icon: 'G', title: 'Guide', subtitle: 'Chemistry, ontogenesis, evolution, application' };
     case 'market': return { icon: 'M', title: 'Market', subtitle: 'Lineage ownership, access, and licensing', iconVariant: 'secondary' as const };
-    case 'social': return { icon: 'S', title: 'Social', subtitle: `${store.league.name} league · ${store.pollen} pollen`, iconVariant: 'accent' as const };
+    case 'social': return { icon: 'H', title: 'Hive', subtitle: `${store.league.name} league · ${store.pollen} pollen`, iconVariant: 'accent' as const };
     default: return { icon: 'L', title: 'Lab', subtitle: labSubtitle.value };
   }
 });
 
 const handleNavigation = async (page: string) => {
+  if (page === 'garden') return openGarden();
   currentPage.value = page === 'chemistry' && !store.license.active ? 'license' : page;
 };
+
+const openGarden = async () => {
+  await labRef.value?.prepareGarden?.();
+  currentPage.value = 'garden';
+};
+
+const openLab = () => { currentPage.value = 'lab'; };
 
 const initialize = async () => {
   const session = await store.syncData();

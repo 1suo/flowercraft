@@ -482,6 +482,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ item: serverGardenRecord(result) });
     }
 
+    if (action === 'resetGardenPlacement') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      let specimen: any;
+      try { specimen = toServerSpecimenRecord(payload.specimen); }
+      catch (error) { throw new ApiError(400, 'invalid_specimen', error instanceof Error ? error.message : 'Specimen snapshot is invalid'); }
+      if (Number(specimen.biology.age) !== 0) throw new ApiError(400, 'garden_seed_age', 'Removed Garden growth must reset to age zero');
+      const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
+      let result: any = null;
+      await db.runTransaction(async (tx) => {
+        const doc = await tx.get(gardenRef);
+        if (!doc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
+        const current = serverGardenRecord(doc.data() || {});
+        result = {
+          ...doc.data(),
+          slotIndex: null,
+          gardenSpecimen: specimen,
+          gardenAge: 0,
+          age: 0,
+          cellCount: specimen.biology.cells.length,
+          growthInitialized: true,
+          growthRevision: current.growthRevision + 1,
+          pendingPollen: 0,
+          pendingSeeds: 0,
+          lastGrowthAt: null,
+          updatedAt: now,
+        };
+        tx.update(gardenRef, result);
+      });
+      return res.status(200).json({ item: serverGardenRecord(result) });
+    }
+
     if (action === 'checkpointGardenGrowth') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
       const revision = asInteger(payload.revision, 0, Number.MAX_SAFE_INTEGER);
@@ -889,6 +920,56 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (gardenDoc.exists) await gardenRef.update({ specimen: null, updatedAt: now });
       }));
       return res.status(200).json({ contextId, nodes: updated });
+    }
+
+    if (action === 'clearContext') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      const nodeDoc = await nodeRef.get();
+      if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
+      const node: any = nodeDoc.data() || {};
+      if (!node.primaryParentNodeId || !node.contextOverrideId) throw new ApiError(409, 'context_override_required', 'This genotype has no removable context override');
+      if (node.tonDnaId !== null && node.tonDnaId !== undefined) throw new ApiError(409, 'minted_context_immutable', 'Minted genotype chemistry is immutable');
+      if (node.creatorId !== userId && node.ownerUserId !== userId) throw new ApiError(403, 'node_owner_required', 'Only the genotype creator or current owner can remove its context');
+      const [parentDoc, descendants] = await Promise.all([
+        db.collection('lineageNodes').doc(String(node.primaryParentNodeId)).get(),
+        inheritedDescendants(nodeId),
+      ]);
+      if (!parentDoc.exists || !parentDoc.data()?.effectiveContextId) throw new ApiError(409, 'parent_context_missing', 'The parent context is unavailable');
+      const inheritedContextId = String(parentDoc.data()?.effectiveContextId);
+      const oldContextId = String(node.contextOverrideId);
+      const directChildren = descendants.filter((doc) => doc.data()?.primaryParentNodeId === nodeId)
+        .sort((a, b) => Number(a.data()?.createdAt || 0) - Number(b.data()?.createdAt || 0));
+      const transfer = directChildren[0] || null;
+      const descendantByParent = new Map<string, DocumentSnapshot[]>();
+      for (const doc of descendants) {
+        const parentId = String(doc.data()?.primaryParentNodeId || '');
+        const list = descendantByParent.get(parentId) || [];
+        list.push(doc);
+        descendantByParent.set(parentId, list);
+      }
+      const retained = new Set<string>();
+      const frontier = transfer ? [transfer.id] : [];
+      while (frontier.length) {
+        const id = frontier.shift()!;
+        retained.add(id);
+        for (const child of descendantByParent.get(id) || []) frontier.push(child.id);
+      }
+      const updated = await db.runTransaction(async (tx) => {
+        const fresh = await Promise.all([tx.get(nodeRef), ...descendants.map((doc) => tx.get(doc.ref))]);
+        if (!fresh[0].exists || fresh[0].data()?.contextOverrideId !== oldContextId) throw new ApiError(409, 'context_changed', 'The lineage context changed; review it again');
+        tx.update(nodeRef, { contextOverrideId: null, effectiveContextId: inheritedContextId, updatedAt: now });
+        descendants.forEach((doc) => tx.update(doc.ref, {
+          ...(doc.id === transfer?.id ? { contextOverrideId: oldContextId } : {}),
+          effectiveContextId: retained.has(doc.id) ? oldContextId : inheritedContextId,
+          updatedAt: now,
+        }));
+        return [
+          { id: nodeId, ...node, contextOverrideId: null, effectiveContextId: inheritedContextId, updatedAt: now },
+          ...descendants.map((doc) => ({ id: doc.id, ...doc.data(), ...(doc.id === transfer?.id ? { contextOverrideId: oldContextId } : {}), effectiveContextId: retained.has(doc.id) ? oldContextId : inheritedContextId, updatedAt: now })),
+        ];
+      });
+      return res.status(200).json({ transferredToNodeId: transfer?.id || null, nodes: updated });
     }
 
     if (action === 'prepareMint') {

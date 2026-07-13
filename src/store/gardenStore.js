@@ -447,6 +447,33 @@ export const useGardenStore = defineStore('garden', () => {
     }
   };
 
+  const resetPlacement = async (item) => {
+    const current = items.value.find((candidate) => candidate.nodeId === item.nodeId);
+    if (!current) throw new Error('Garden flower is unavailable.');
+    const initialized = await runGrowth(current, 0, true);
+    const result = await mainStore.lineageAction('resetGardenPlacement', {
+      nodeId: current.nodeId,
+      specimen: toServerSpecimenRecord(initialized.specimen),
+    });
+    const updated = {
+      ...current,
+      ...result.item,
+      slotIndex: null,
+      specimen: initialized.specimen,
+      gardenSpecimen: initialized.specimen,
+      gardenLocalSpecimen: initialized.specimen,
+      bakedMesh: initialized.specimen.bakedMesh,
+      uncheckpointedSteps: 0,
+      uncheckpointedPollen: 0,
+      uncheckpointedSeeds: 0,
+    };
+    items.value = items.value.map((candidate) => candidate.nodeId === current.nodeId ? updated : candidate);
+    await saveGardenSpecimen(String(mainStore.profile?.id || 'local'), current.nodeId, initialized.specimen).catch(() => {});
+    cacheMesh(updated);
+    persistLocalState();
+    return updated;
+  };
+
   const setStatus = async (item, status) => {
     const result = await mainStore.lineageAction('setGardenStatus', { nodeId: item.nodeId, status });
     let updated = result.item;
@@ -540,5 +567,5 @@ export const useGardenStore = defineStore('garden', () => {
     for (const item of [...items.value]) if (item.uncheckpointedSteps) await checkpoint(item).catch(() => {});
   };
 
-  return { items, inventory, loading, error, spotCount, spotPrice, pollenActive, load, buySpot, place, bakeSelected, setStatus, remove, forgetNodes, openInLab, advanceDue, flushGrowth, collect };
+  return { items, inventory, loading, error, spotCount, spotPrice, pollenActive, load, buySpot, place, bakeSelected, resetPlacement, setStatus, remove, forgetNodes, openInLab, advanceDue, flushGrowth, collect };
 });

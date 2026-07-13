@@ -227,6 +227,31 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       }
       return { contextId: payload.contextId, nodes: affected };
     }
+    if (action === 'clearContext') {
+      const node = nodes.get(payload.nodeId);
+      const parent = node?.primaryParentNodeId ? nodes.get(node.primaryParentNodeId) : null;
+      if (!node || !parent || !node.contextOverrideId) throw new Error('Development context override was not found.');
+      const oldContextId = node.contextOverrideId;
+      const children = [...nodes.values()].filter((candidate) => candidate.primaryParentNodeId === node.id && !candidate.contextOverrideId).sort((a, b) => a.createdAt - b.createdAt);
+      const transfer = children[0] || null;
+      node.contextOverrideId = null;
+      node.effectiveContextId = parent.effectiveContextId;
+      const affected = [clone(node)];
+      if (transfer) {
+        transfer.contextOverrideId = oldContextId;
+        transfer.effectiveContextId = oldContextId;
+        affected.push(clone(transfer));
+      }
+      const frontier = children.filter((child) => child.id !== transfer?.id).map((child) => child.id);
+      while (frontier.length) {
+        const current = nodes.get(frontier.shift());
+        if (!current || current.contextOverrideId) continue;
+        current.effectiveContextId = parent.effectiveContextId;
+        affected.push(clone(current));
+        for (const child of nodes.values()) if (child.primaryParentNodeId === current.id) frontier.push(child.id);
+      }
+      return { transferredToNodeId: transfer?.id || null, nodes: affected };
+    }
     if (action === 'prepareMint') {
       const path = [];
       let node = nodes.get(payload.nodeId);
@@ -305,6 +330,18 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         gardenAge: 0, age: 0, cellCount: payload.specimen?.biology?.cells?.length || 0,
         growthInitialized: true, growthRevision: item.growthRevision + 1,
         lastGrowthAt: item.slotIndex == null ? null : Date.now(), updatedAt: Date.now(),
+      });
+      return { item: clone(item) };
+    }
+    if (action === 'resetGardenPlacement') {
+      const item = garden.get(payload.nodeId);
+      if (!item) throw new Error('Development garden flower was not found.');
+      Object.assign(item, {
+        slotIndex: null,
+        gardenSpecimen: clone(payload.specimen), specimen: clone(payload.specimen),
+        gardenAge: 0, age: 0, cellCount: payload.specimen?.biology?.cells?.length || 0,
+        growthInitialized: true, growthRevision: item.growthRevision + 1,
+        pendingPollen: 0, pendingSeeds: 0, lastGrowthAt: null, updatedAt: Date.now(),
       });
       return { item: clone(item) };
     }

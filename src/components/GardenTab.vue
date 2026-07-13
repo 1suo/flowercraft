@@ -1,13 +1,5 @@
 <template>
   <section class="garden-page">
-    <div class="garden-toolbar">
-      <button class="lab-return" @click="emit('openLab', '')"><FlaskConical :size="13" /> Lab</button>
-      <button :class="{ active: view === 'active' }" @click="view = 'active'">Growing tips</button>
-      <button :class="{ active: view === 'archived' }" @click="view = 'archived'">Archive</button>
-      <button class="storage-toggle" @click="toggleStorage">Storage · {{ unplacedItems.length }}</button>
-      <span>{{ garden.spotCount }} spots</span>
-    </div>
-
     <div
       ref="viewport"
       class="garden-viewport"
@@ -17,21 +9,22 @@
     >
       <div v-if="garden.loading" class="garden-state">Loading baked flowers…</div>
       <div v-else-if="garden.error" class="garden-state error">{{ garden.error }}</div>
-      <div v-else-if="view === 'archived' && !visibleItems.length" class="garden-state">
-        No archived flowers.
-      </div>
       <div class="slot-labels">
-        <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
-          <span class="badge-stat" :title="`Age ${badge.age} of ${badge.targetAge}`"><Clock3 :size="11" aria-hidden="true" /><b>{{ badge.age }}</b></span>
-          <span v-if="badge.pollenActive" class="badge-stat" :title="`${badge.pendingPollen} pollen`"><Sparkles :size="11" aria-hidden="true" /><b>{{ badge.pendingPollen }}</b></span>
+        <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :class="{ expanded: selected?.nodeId === badge.nodeId }" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
+          <span class="badge-stat" :title="`Age ${badge.age} of ${badge.targetAge}`"><Clock3 :size="11" aria-hidden="true" /><b>Age {{ badge.age }}/{{ badge.targetAge }}</b></span>
+          <span v-if="badge.pollenActive" class="badge-stat" :title="`${badge.pendingPollen} pollen`"><Sparkles :size="11" aria-hidden="true" /><b>Pollen {{ badge.pendingPollen }}</b></span>
           <button v-else class="mint-label" title="Mint DNA to activate pollen" aria-label="Mint DNA to activate pollen" :disabled="busy || lineageStore.mintingProgress" @click.stop="mintBadge(badge)">
             <span v-if="lineageStore.mintingProgress">{{ lineageStore.mintingProgress.current }}/{{ lineageStore.mintingProgress.total }}</span>
             <Wallet v-else :size="11" aria-hidden="true" />
           </button>
-          <span class="badge-stat" :title="`${badge.pendingSeeds} seeds`"><Sprout :size="11" aria-hidden="true" /><b>{{ badge.pendingSeeds }}</b></span>
+          <span class="badge-stat" :title="`${badge.pendingSeeds} seeds`"><Sprout :size="11" aria-hidden="true" /><b>Seeds {{ badge.pendingSeeds }}</b></span>
+          <span v-if="selected?.nodeId === badge.nodeId" class="badge-actions">
+            <button type="button" :disabled="busy" @click.stop="openSelected"><FlaskConical :size="12" /> Lab</button>
+            <button type="button" class="remove" :disabled="busy" @click.stop="requestRemoveSelected"><X :size="12" /> {{ removeConfirm ? 'Reset growth?' : 'Remove' }}</button>
+          </span>
         </div>
       </div>
-      <div v-if="view === 'active'" class="lot-controls">
+      <div class="lot-controls">
         <button
           v-for="lot in lotControls"
           :key="lot.key"
@@ -57,55 +50,17 @@
       </span>
     </div>
 
-    <article v-if="selected || selectedSlot !== null" class="garden-card">
-      <div v-if="selected">
-        <span>{{ selected.protection }}</span>
-        <strong>Generation {{ selected.generation }}</strong>
-        <small v-if="selected.growthError" class="flower-error">Growth paused · {{ selected.growthError }}</small>
-        <small v-else>{{ selected.cellCount }} cells · age {{ selected.age }} · {{ selected.bakedMesh ? `${selected.bakedMesh.triangleCount} faces` : 'relaxing mesh' }}</small>
-      </div>
-      <div v-else>
-        <span>{{ buySelected ? 'Expansion cell' : `Spot ${Number(selectedSlot) + 1}` }}</span>
-        <strong>{{ buySelected ? `${garden.spotPrice} coins` : 'Empty hanging cell' }}</strong>
-        <small>{{ buySelected ? 'Purchase another permanent display spot.' : 'Choose a flower from storage.' }}</small>
-      </div>
-      <div class="garden-actions">
-        <button v-if="buySelected" class="open" :disabled="busy || mainStore.coins < garden.spotPrice" @click="buySelectedSpot">Buy spot</button>
-        <template v-else-if="!selected">
-          <button class="open" :disabled="busy || !unplacedItems.length" @click="storageOpen = !storageOpen">Storage · {{ unplacedItems.length }}</button>
-        </template>
-        <template v-else>
-        <button class="open" :disabled="busy" @click="openSelected"><FlaskConical :size="15" /> Lab</button>
-        <button :disabled="busy" @click="unplaceSelected">Store</button>
-        <button
-          v-if="selected.protection === 'local'"
-          class="danger"
-          :disabled="busy"
-          @click="confirmAction('delete')"
-        ><Trash2 :size="15" /> {{ pendingAction === 'delete' ? 'Confirm' : 'Delete' }}</button>
-        <button v-else :disabled="busy" @click="confirmAction(selected.status === 'archived' ? 'restore' : 'archive')">
-          <ArchiveRestore :size="15" />
-          {{ pendingAction ? 'Confirm' : (selected.status === 'archived' ? 'Restore' : 'Archive') }}
-        </button>
-        </template>
-      </div>
-    </article>
-    <aside v-if="storageOpen" class="storage-drawer">
-      <header><span>Flower storage</span><button @click="storageOpen = false">×</button></header>
-      <div class="storage-grid">
-        <article v-for="item in unplacedItems" :key="item.nodeId" class="storage-item">
-          <button class="storage-flower" :disabled="busy || selectedSlot === null" @click="placeStoredFlower(item)">
-            <FlowerThumbnail class="storage-thumbnail" :src="item.thumbnailUrl" :node-id="item.nodeId" />
-            <span>G{{ item.generation }}</span><strong>Age {{ item.age }}</strong><small>{{ item.cellCount }} cells · {{ item.protection }}</small>
-          </button>
-          <button v-if="item.protection === 'local' && !garden.pollenActive(item)" class="storage-delete" :disabled="busy" @click="deleteStoredLineage(item)">
-            <Trash2 :size="11" />
-            {{ pendingStorageDeletion?.nodeId === item.nodeId ? `Confirm ${pendingStorageDeletion.nodes.length}` : 'Delete' }}
-          </button>
-        </article>
-      </div>
-      <p v-if="!unplacedItems.length">No unplaced flowers.</p>
-    </aside>
+    <LineageTreeDialog
+      :open="treeOpen"
+      :nodes="lineageNodes"
+      :active-path="lineageStore.displayPath"
+      :selected-node-id="lineageStore.selectedNodeId"
+      :selectable-node-ids="placeableNodeIds"
+      title="Choose a flower"
+      subtitle="Tap a grown genotype to place it in this Garden cell"
+      @close="treeOpen = false"
+      @select="placeLineageNode"
+    />
   </section>
 </template>
 
@@ -114,7 +69,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { useTonConnectUI } from '@townsquarelabs/ui-vue';
-import { ArchiveRestore, Clock3, FlaskConical, Plus, Sparkles, Sprout, Trash2, Wallet } from 'lucide-vue-next';
+import { Clock3, FlaskConical, Plus, Sparkles, Sprout, Wallet, X } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRenderProfile.js';
@@ -122,7 +77,7 @@ import { useGardenStore } from '../store/gardenStore.js';
 import { useStore } from '../store/index.js';
 import { useLineageStore } from '../store/lineageStore.js';
 import { useUiStore } from '../store/uiStore';
-import FlowerThumbnail from './ui/FlowerThumbnail.vue';
+import LineageTreeDialog from './lab/LineageTreeDialog.vue';
 
 const emit = defineEmits<{ openLab: [nodeId: string] }>();
 const garden = useGardenStore();
@@ -131,19 +86,18 @@ const ui = useUiStore();
 const mainStore = useStore();
 const [tonConnectUI] = useTonConnectUI();
 const viewport = ref<HTMLElement | null>(null);
-const view = ref<'active' | 'archived'>('active');
 const selected = ref<any>(null);
 const selectedSlot = ref<number | null>(null);
 const buySelected = ref(false);
-const storageOpen = ref(false);
-const pendingAction = ref('');
-const pendingStorageDeletion = ref<any>(null);
+const treeOpen = ref(false);
+const removeConfirm = ref(false);
 const busy = ref(false);
 const badges = ref<any[]>([]);
 const lotControls = ref<any[]>([]);
 const harvestBursts = ref<any[]>([]);
-const visibleItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === view.value));
-const unplacedItems = computed<any[]>(() => garden.inventory.filter((item: any) => item.status === 'active' && (item.slotIndex === null || item.slotIndex === undefined)));
+const visibleItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === 'active' && item.slotIndex != null));
+const lineageNodes = computed<any[]>(() => Object.values(lineageStore.nodes).map((node: any) => ({ ...node, generationNum: Number(node.generation) || 0 })));
+const placeableNodeIds = computed(() => garden.inventory.filter((item: any) => item.bakedMesh && item.slotIndex == null).map((item: any) => item.nodeId));
 
 let scene: THREE.Scene | null = null;
 let camera: THREE.OrthographicCamera | null = null;
@@ -195,7 +149,7 @@ const updateCamera = () => {
   badgeCameraSignature = '';
   const width = Math.max(1, viewport.value.clientWidth);
   const height = Math.max(1, viewport.value.clientHeight);
-  const count = Math.max(1, view.value === 'active' ? garden.spotCount + 1 : visibleItems.value.length);
+  const count = Math.max(1, garden.spotCount + 1);
   const levels = pyramidPosition(count - 1).level;
   const extent = Math.max(6, levels * 2.8);
   const aspect = width / height;
@@ -216,13 +170,11 @@ const rebuildScene = () => {
   const nextBadges: any[] = [];
   const nextLotControls: any[] = [];
   const items = visibleItems.value;
-  const cellCount = view.value === 'active' ? garden.spotCount + 1 : items.length;
+  const cellCount = garden.spotCount + 1;
   Array.from({ length: cellCount }).forEach((_, itemIndex) => {
     try {
-      const isBuyCell = view.value === 'active' && itemIndex === garden.spotCount;
-      const item: any = view.value === 'active'
-        ? items.find((candidate: any) => candidate.slotIndex === itemIndex)
-        : items[itemIndex];
+      const isBuyCell = itemIndex === garden.spotCount;
+      const item: any = items.find((candidate: any) => candidate.slotIndex === itemIndex);
       const { x, y, z } = pyramidPosition(itemIndex);
       const cellMaterial = new THREE.MeshStandardMaterial({ color: isBuyCell ? 0x1b1914 : (item ? 0x111111 : 0x151515), roughness: 0.9, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
       const cell = new THREE.Mesh(
@@ -350,7 +302,7 @@ const updateBadges = () => {
     const projected = badge.anchor.clone().project(camera!);
     badge.x = (projected.x * 0.5 + 0.5) * width;
     badge.y = (-projected.y * 0.5 + 0.5) * height;
-    badge.visible = anchorIsVisible(badge.anchor, projected, badge.nodeId);
+    badge.visible = camera.zoom >= 0.95 && anchorIsVisible(badge.anchor, projected, badge.nodeId);
   }
   for (const lot of lotControls.value) {
     const projected = lot.anchor.clone().project(camera!);
@@ -369,8 +321,8 @@ const selectAtPointer = (event: PointerEvent) => {
   selected.value = hit?.userData?.item || null;
   selectedSlot.value = hit ? Number(hit.userData.spotIndex ?? hit.userData.item?.slotIndex) : null;
   buySelected.value = Boolean(hit?.userData?.buySpot);
-  storageOpen.value = false;
-  pendingAction.value = '';
+  treeOpen.value = false;
+  removeConfirm.value = false;
 };
 
 const selectBadge = (badge: any) => {
@@ -378,8 +330,8 @@ const selectBadge = (badge: any) => {
   selected.value = item;
   selectedSlot.value = item?.slotIndex ?? null;
   buySelected.value = false;
-  storageOpen.value = false;
-  pendingAction.value = '';
+  treeOpen.value = false;
+  removeConfirm.value = false;
 };
 
 const mintBadge = async (badge: any) => {
@@ -458,8 +410,8 @@ const openFreeLot = (lot: any) => {
   selected.value = null;
   selectedSlot.value = Number(lot.slotIndex);
   buySelected.value = false;
-  storageOpen.value = true;
-  pendingAction.value = '';
+  treeOpen.value = true;
+  removeConfirm.value = false;
 };
 
 const buyLot = async (lot: any) => {
@@ -468,61 +420,38 @@ const buyLot = async (lot: any) => {
   buySelected.value = true;
   const previousCount = garden.spotCount;
   await buySelectedSpot();
-  if (garden.spotCount > previousCount) storageOpen.value = true;
+  if (garden.spotCount > previousCount) treeOpen.value = true;
 };
 
-const toggleStorage = () => {
-  storageOpen.value = !storageOpen.value;
-  pendingStorageDeletion.value = null;
-};
-
-const placeStoredFlower = async (item: any) => {
+const placeLineageNode = async (node: any) => {
+  const item: any = garden.inventory.find((candidate: any) => candidate.nodeId === node?.id);
   if (!item || selectedSlot.value === null || busy.value) return;
   busy.value = true;
-  pendingStorageDeletion.value = null;
   try {
     await garden.place(item, selectedSlot.value);
     selected.value = { ...item, slotIndex: selectedSlot.value };
-    storageOpen.value = false;
+    treeOpen.value = false;
     rebuildScene();
   } catch (error) {
     ui.addToast({ type: 'error', title: 'Placement failed', message: error instanceof Error ? error.message : 'The flower could not be placed.' });
   } finally { busy.value = false; }
 };
 
-const deleteStoredLineage = async (item: any) => {
-  if (!item || busy.value || item.protection !== 'local' || garden.pollenActive(item)) return;
-  busy.value = true;
-  try {
-    if (pendingStorageDeletion.value?.nodeId !== item.nodeId) {
-      const preview: any = await lineageStore.previewDeleteSubtree(item.nodeId);
-      if (preview.blockers?.length) throw new Error('This branch contains a protected flower and cannot be deleted.');
-      pendingStorageDeletion.value = preview;
-      ui.addToast({ type: 'warning', title: 'Delete local lineage?', message: `Tap Delete again to remove ${preview.nodes.length} flower${preview.nodes.length === 1 ? '' : 's'} in this branch.` });
-      return;
-    }
-    const result: any = await lineageStore.deleteLocalSubtree(pendingStorageDeletion.value);
-    const deletedIds = (result.nodes || []).map((node: any) => node.id);
-    garden.forgetNodes(deletedIds);
-    if (selected.value && deletedIds.includes(selected.value.nodeId)) selected.value = null;
-    pendingStorageDeletion.value = null;
-    ui.addToast({ type: 'warning', title: 'Local lineage deleted', message: `${deletedIds.length} flower${deletedIds.length === 1 ? '' : 's'} removed.` });
-    rebuildScene();
-  } catch (error) {
-    pendingStorageDeletion.value = null;
-    ui.addToast({ type: 'error', title: 'Deletion failed', message: error instanceof Error ? error.message : 'The local lineage could not be deleted.' });
-  } finally { busy.value = false; }
-};
-
-const unplaceSelected = async () => {
+const requestRemoveSelected = async () => {
   if (!selected.value || busy.value) return;
+  if (!removeConfirm.value) {
+    removeConfirm.value = true;
+    ui.addToast({ type: 'warning', title: 'Remove from Garden?', message: 'Removing this flower resets its Garden growth and uncollected output.' });
+    return;
+  }
   busy.value = true;
   try {
-    await garden.place(selected.value, null);
+    await garden.resetPlacement(selected.value);
     selected.value = null;
+    removeConfirm.value = false;
     rebuildScene();
   } catch (error) {
-    ui.addToast({ type: 'error', title: 'Storage failed', message: error instanceof Error ? error.message : 'The flower could not be stored.' });
+    ui.addToast({ type: 'error', title: 'Removal failed', message: error instanceof Error ? error.message : 'The flower could not be removed.' });
   } finally { busy.value = false; }
 };
 
@@ -584,28 +513,6 @@ const openSelected = async () => {
   } finally { busy.value = false; }
 };
 
-const confirmAction = async (action: string) => {
-  if (!selected.value || busy.value) return;
-  if (pendingAction.value !== action) { pendingAction.value = action; return; }
-  busy.value = true;
-  try {
-    if (action === 'delete') {
-      await garden.remove(selected.value);
-      ui.addToast({ type: 'warning', title: 'Flower deleted', message: 'The unminted lineage tip was removed.' });
-      selected.value = null;
-    } else {
-      const status = action === 'archive' ? 'archived' : 'active';
-      const updated = await garden.setStatus(selected.value, status);
-      selected.value = updated;
-      ui.addToast({ type: 'success', title: status === 'active' ? 'Flower restored' : 'Flower archived', message: 'Garden layout updated.' });
-    }
-    pendingAction.value = '';
-    rebuildScene();
-  } catch (error) {
-    ui.addToast({ type: 'error', title: 'Garden action failed', message: error instanceof Error ? error.message : 'Garden could not be updated.' });
-  } finally { busy.value = false; }
-};
-
 const flushGardenOnBackground = () => {
   if (document.visibilityState === 'hidden') void garden.flushGrowth();
 };
@@ -633,6 +540,8 @@ onMounted(async () => {
   controls.enableZoom = true;
   controls.minZoom = 0.65;
   controls.maxZoom = 2.8;
+  controls.minPolarAngle = THREE.MathUtils.degToRad(15);
+  controls.maxPolarAngle = THREE.MathUtils.degToRad(90);
   controls.target.set(0, 1, 0);
   controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
   controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
@@ -656,11 +565,11 @@ onMounted(async () => {
   animationFrame = requestAnimationFrame(animateGarden);
 });
 
-watch([visibleItems, view], () => {
+watch(visibleItems, () => {
   if (selected.value) selected.value = garden.items.find((item: any) => item.nodeId === selected.value.nodeId) || null;
   if (!selected.value && selectedSlot.value !== null && selectedSlot.value >= garden.spotCount) selectedSlot.value = null;
   buySelected.value = false;
-  pendingAction.value = '';
+  removeConfirm.value = false;
   rebuildScene();
 }, { deep: true });
 
@@ -681,20 +590,18 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .garden-page { @apply relative h-full min-h-0 flex flex-col bg-void; }
-.garden-toolbar { @apply z-10 flex h-11 shrink-0 items-center gap-1 border-b border-white/10 bg-black/80 px-3; }
-.garden-toolbar button { @apply rounded-full border border-transparent px-3 py-1.5 font-mono text-[8px] uppercase tracking-wider text-dark-500; }
-.garden-toolbar .lab-return { @apply mr-1 flex items-center gap-1 border-white/10 bg-white/5 text-white; }
-.garden-toolbar .storage-toggle { @apply ml-auto border-white/10 bg-white/5 text-dark-300; }
-.garden-toolbar button.active { @apply border-primary-500/20 bg-primary-500/10 text-primary-300; }
-.garden-toolbar span { @apply font-mono text-[8px] uppercase text-dark-600; }
 .garden-viewport { @apply relative min-h-0 flex-1 overflow-hidden; touch-action: none; }
 .garden-viewport :deep(canvas) { @apply absolute inset-0 h-full w-full; }
 .slot-labels { @apply pointer-events-none absolute inset-0 z-10 overflow-hidden; }
-.slot-badge { @apply pointer-events-auto absolute left-0 top-0 flex h-7 items-center gap-1 rounded-full border border-white/10 bg-black/80 px-1.5 text-left shadow-glass backdrop-blur-glass; }
+.slot-badge { @apply pointer-events-auto absolute left-0 top-0 flex min-h-8 items-center gap-1 rounded-2xl border border-white/10 bg-black/80 px-1.5 text-left shadow-glass backdrop-blur-glass; }
+.slot-badge.expanded { @apply flex-wrap border-primary-500/25 py-1; max-width: min(24rem, calc(100vw - 1.5rem)); }
 .badge-stat { @apply flex h-5 min-w-7 items-center justify-center gap-1 rounded-full px-1 font-mono text-[8px] text-dark-200; }
 .badge-stat b { @apply font-normal; }
 .badge-stat:first-child { @apply text-primary-300; }
 .mint-label { @apply flex h-5 min-w-6 items-center justify-center rounded-full border border-purple-500/30 bg-purple-500/15 px-1.5 font-mono text-[7px] text-purple-200 disabled:opacity-40; }
+.badge-actions { @apply flex basis-full items-center justify-end gap-1 border-t border-white/10 pt-1; }
+.badge-actions button { @apply flex h-7 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 font-mono text-[7px] uppercase text-dark-200 disabled:opacity-40; }
+.badge-actions button.remove { @apply border-red-500/25 bg-red-500/10 text-red-200; }
 .harvest-burst { @apply pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap; }
 .harvest-burst b { @apply relative z-10 rounded-full border border-primary-400/20 bg-black/75 px-2 py-1 font-mono text-[8px] font-normal text-primary-200; animation: harvest-rise 1200ms ease-in-out forwards; }
 .harvest-burst i { @apply absolute left-1/2 top-1/2 h-1 w-1 rounded-full bg-primary-300/70; animation: harvest-particle 1050ms ease-out forwards; }

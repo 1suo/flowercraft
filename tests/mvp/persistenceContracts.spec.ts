@@ -16,6 +16,8 @@ import gameApiSource from '../../api/game.ts?raw';
 import actionButtonsSource from '../../src/components/lab/ActionButtons.vue?raw';
 import phylogeneticTreeSource from '../../src/components/lab/PhylogeneticTree.vue?raw';
 import labPanelSource from '../../src/components/lab/LabPanel.vue?raw';
+import lineageTreeDialogSource from '../../src/components/lab/LineageTreeDialog.vue?raw';
+import bottomNavigationSource from '../../src/components/layout/BottomNavigation.vue?raw';
 
 describe('non-destructive lineage and Garden persistence', () => {
   it('keeps one persistent TonConnect header outside tab lifecycles', () => {
@@ -176,17 +178,17 @@ describe('non-destructive lineage and Garden persistence', () => {
 
   it('shows all retained lineages as an actionable tree and stages every Lab edit mode', () => {
     expect(phytoLabSource).toMatch(/Object\.values\(lineageStore\.nodes\)/);
-    expect(phylogeneticTreeSource).toMatch(/role="tree"/);
+    expect(phylogeneticTreeSource).toMatch(/LineageTreeDialog/);
+    expect(lineageTreeDialogSource).toMatch(/role="tree"/);
     expect(phylogeneticTreeSource).toMatch(/primaryParentNodeId/);
     expect(phylogeneticTreeSource).toMatch(/class="generation-thumbnail"/);
-    expect(phylogeneticTreeSource).toMatch(/contextLabel/);
+    expect(lineageTreeDialogSource).toMatch(/nodeTitle/);
     expect(phylogeneticTreeSource).toMatch(/class="generation-filmstrip"[\s\S]*class="generation-carousel/);
-    expect(phylogeneticTreeSource).toMatch(/Teleport to="body"[\s\S]*class="storage-backdrop"[\s\S]*class="storage-tree"/);
-    expect(phylogeneticTreeSource).not.toMatch(/class="lineage-storage"/);
-    expect(phylogeneticTreeSource).toMatch(/class="lineage-canvas"[\s\S]*class="tree-connectors"[\s\S]*treeLayout\.nodes/);
-    expect(phylogeneticTreeSource).toMatch(/layoutRow[\s\S]*row,[\s\S]*column,[\s\S]*childNodes\.slice\(1\)[\s\S]*branchRow = nextRow\+\+/);
-    expect(phylogeneticTreeSource).toMatch(/parent\.row === child\.row[\s\S]*H \$\{child\.x\}[\s\S]*V \$\{childY\} H \$\{child\.x\}/);
-    expect(phylogeneticTreeSource).toMatch(/class="mint"[\s\S]*emit\('mint'\)[\s\S]*class="delete"[\s\S]*emit\('delete-subtree'\)/);
+    expect(lineageTreeDialogSource).toMatch(/Teleport to="body"[\s\S]*class="tree-backdrop"[\s\S]*class="tree-sheet"/);
+    expect(lineageTreeDialogSource).toMatch(/class="lineage-canvas"[\s\S]*class="tree-connectors"[\s\S]*treeLayout\.nodes/);
+    expect(lineageTreeDialogSource).toMatch(/layoutRow[\s\S]*row, column[\s\S]*childNodes\.slice\(1\)[\s\S]*nextRow\+\+/);
+    expect(lineageTreeDialogSource).toMatch(/parent\.row === child\.row[\s\S]*H \$\{child\.x\}[\s\S]*V \$\{childY\} H \$\{child\.x\}/);
+    expect(phylogeneticTreeSource).toMatch(/class="mint"[\s\S]*emit\('mint'\)/);
     expect(phytoLabSource).toMatch(/labMode = ref<'normal' \| 'mutation' \| 'new-lineage' \| 'chemical-context'>/);
     expect(phytoLabSource).toMatch(/labMode\.value === 'mutation'[\s\S]*acceptMutation[\s\S]*labMode\.value === 'new-lineage'[\s\S]*createRoot[\s\S]*labMode\.value === 'chemical-context'[\s\S]*relinkContext/);
     expect(actionButtonsSource).toMatch(/\$emit\('draft-again'\)/);
@@ -194,11 +196,17 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(labPanelSource).toMatch(/workflowMode === 'new-lineage'[\s\S]*New lineage[\s\S]*Chemical context/);
   });
 
-  it('deletes complete unminted branches from Garden storage without cache resurrection', () => {
-    expect(gardenTabSource).toMatch(/class="storage-toggle"[\s\S]*toggleStorage[\s\S]*<aside v-if="storageOpen"/);
-    expect(gardenTabSource).toMatch(/class="storage-delete"[\s\S]*deleteStoredLineage\(item\)[\s\S]*previewDeleteSubtree\(item\.nodeId\)[\s\S]*deleteLocalSubtree\(pendingStorageDeletion\.value\)[\s\S]*garden\.forgetNodes\(deletedIds\)/);
-    expect(lineageStoreSource).toMatch(/const previewDeleteSubtree = async[\s\S]*await persistenceQueue[\s\S]*filter\(\(candidate\) => candidate\.tonDnaId == null\)[\s\S]*await ensurePersisted\(candidate\.id\)[\s\S]*lineageAction\('previewDeleteSubtree'/);
-    expect(gardenStoreSource).toMatch(/const forgetNodes[\s\S]*items\.value = items\.value\.filter[\s\S]*persistLocalState\(\)/);
-    expect(gardenTabSource).toMatch(/item\.protection === 'local' && !garden\.pollenActive\(item\)/);
+  it('places through the shared lineage tree and removes only from a Garden cell', () => {
+    expect(gardenTabSource).not.toMatch(/Archive|storageOpen|storage-toggle|deleteStoredLineage/);
+    expect(gardenTabSource).toMatch(/LineageTreeDialog[\s\S]*placeLineageNode/);
+    expect(gardenTabSource).toMatch(/requestRemoveSelected[\s\S]*resetPlacement/);
+    expect(gardenStoreSource).toMatch(/const resetPlacement[\s\S]*lineageAction\('resetGardenPlacement'/);
+    expect(lineageApiSource).toMatch(/action === 'resetGardenPlacement'[\s\S]*gardenAge: 0[\s\S]*pendingPollen: 0[\s\S]*pendingSeeds: 0/);
+  });
+
+  it('uses the five production tabs and keeps chemistry inside Lab context editing', () => {
+    expect(bottomNavigationSource).toMatch(/'chain'[\s\S]*'garden'[\s\S]*'lab'[\s\S]*'market'[\s\S]*'social'/);
+    expect(bottomNavigationSource).not.toMatch(/id: 'chemistry'/);
+    expect(labPanelSource).toMatch(/workflowMode === 'chemical-context'[\s\S]*ChemicalRenderer/);
   });
 });

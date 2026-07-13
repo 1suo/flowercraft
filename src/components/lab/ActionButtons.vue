@@ -14,6 +14,7 @@
         @blur="$emit('compare-end')"
       >
         <Eye :size="24" aria-hidden="true" />
+        <span class="action-label">Parent</span>
       </button>
       <button
         class="action-button action-top-right action-discard"
@@ -24,6 +25,11 @@
         @click="$emit('discard')"
       >
         <X :size="24" aria-hidden="true" />
+        <span class="action-label">Discard</span>
+      </button>
+      <button class="action-button action-settings" type="button" title="Mode settings" aria-label="Mode settings" :class="{ active: panelOpen }" :disabled="busy" @click="$emit('settings')">
+        <SlidersHorizontal :size="22" aria-hidden="true" />
+        <span class="action-label">Settings</span>
       </button>
       <button
         class="action-button action-bottom-left action-mutate"
@@ -37,6 +43,7 @@
         <FlaskConical v-else-if="draftMode === 'chemical-context'" :size="24" aria-hidden="true" />
         <Sparkles v-else :size="24" aria-hidden="true" />
         <span v-if="draftMode === 'mutation'" class="action-count">{{ seedsRemaining }}</span>
+        <span class="action-label">{{ draftAgainShortLabel }}</span>
       </button>
       <button
         class="action-button action-bottom-left-secondary action-keep"
@@ -47,6 +54,7 @@
         @click="$emit('keep')"
       >
         <Check :size="24" aria-hidden="true" />
+        <span class="action-label">Keep</span>
       </button>
       <button
         class="action-button action-bottom-right-secondary action-regrow"
@@ -57,6 +65,7 @@
         @click="$emit('regrow')"
       >
         <RefreshCw :size="24" aria-hidden="true" />
+        <span class="action-label">Regrow</span>
       </button>
       <button
         v-if="hasDraft || !growthEmpty || busy"
@@ -69,6 +78,7 @@
         @click="$emit('grow', 10)"
       >
         <ChevronsUp :size="24" aria-hidden="true" />
+        <span class="action-label">Grow 10</span>
       </button>
       <button v-else class="action-button action-bottom-right action-refill" type="button" :title="`Refill growth for ${refillCost} coins`" :disabled="busy" @click="$emit('refill')">
         <Coins :size="22" /><span>{{ refillCost }}</span>
@@ -85,6 +95,7 @@
       >
         <Sparkles :size="24" aria-hidden="true" />
         <span class="action-count">{{ seedsRemaining }}</span>
+        <span class="action-label">Mutate</span>
       </button>
       <button
         class="action-button action-bottom-right-secondary action-regrow"
@@ -95,6 +106,7 @@
         @click="$emit('regrow')"
       >
         <RefreshCw :size="24" aria-hidden="true" />
+        <span class="action-label">Regrow</span>
       </button>
       <button
         v-if="!growthEmpty || busy"
@@ -107,6 +119,7 @@
         @click="$emit('grow', 10)"
       >
         <ChevronsUp :size="24" aria-hidden="true" />
+        <span class="action-label">Grow 10</span>
       </button>
       <button v-else class="action-button action-bottom-right action-refill" type="button" :title="`Refill growth for ${refillCost} coins`" :disabled="busy" @click="$emit('refill')">
         <Coins :size="22" /><span>{{ refillCost }}</span>
@@ -117,7 +130,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Check, ChevronsUp, Coins, Dices, Eye, FlaskConical, RefreshCw, Sparkles, X } from 'lucide-vue-next';
+import { Check, ChevronsUp, Coins, Dices, Eye, FlaskConical, RefreshCw, SlidersHorizontal, Sparkles, X } from 'lucide-vue-next';
 
 const props = withDefaults(defineProps<{
   hasDraft?: boolean
@@ -127,6 +140,7 @@ const props = withDefaults(defineProps<{
   growthProgress?: number
   seedsRemaining?: number
   refillCost?: number
+  panelOpen?: boolean
 }>(), {
   hasDraft: false,
   draftMode: 'normal',
@@ -135,17 +149,19 @@ const props = withDefaults(defineProps<{
   growthProgress: 1,
   seedsRemaining: 0,
   refillCost: 0,
+  panelOpen: false,
 });
 
 const growStyle = computed(() => ({ '--growth-angle': `${Math.round(Math.max(0, Math.min(1, props.growthProgress)) * 360)}deg` }));
 const draftAgainLabel = computed(() => props.draftMode === 'new-lineage'
   ? 'Generate another lineage'
   : props.draftMode === 'chemical-context' ? 'Generate another chemical context' : 'Mutate again');
+const draftAgainShortLabel = computed(() => props.draftMode === 'new-lineage' ? 'Randomize' : props.draftMode === 'chemical-context' ? 'Context' : 'Mutate');
 const keepLabel = computed(() => props.draftMode === 'new-lineage'
   ? 'Create lineage'
   : props.draftMode === 'chemical-context' ? 'Link chemical context' : 'Keep generation');
 
-defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'discard', 'compare-start', 'compare-end']);
+defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'discard', 'compare-start', 'compare-end', 'settings']);
 </script>
 
 <style scoped>
@@ -154,8 +170,9 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
 }
 
 .action-button {
-  @apply pointer-events-auto flex h-14 w-14 items-center justify-center rounded-2xl border backdrop-blur-glass shadow-glass transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  @apply pointer-events-auto flex h-16 w-16 flex-col items-center justify-center gap-0.5 rounded-full border backdrop-blur-glass shadow-glass transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
 }
+.action-label { @apply font-mono text-[7px] uppercase leading-none tracking-wide; }
 
 .action-top-left {
   @apply absolute;
@@ -190,8 +207,12 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
 }
 
 .action-bottom-right-secondary {
-  right: calc(5rem + env(safe-area-inset-right));
+  right: calc(5.5rem + env(safe-area-inset-right));
 }
+
+.action-bottom-left-secondary { left: calc(5.5rem + env(safe-area-inset-left)); }
+.action-settings { @apply absolute border-white/15 bg-black/70 text-dark-200; bottom: calc(5.75rem + env(safe-area-inset-bottom)); left: calc(1rem + env(safe-area-inset-left)); }
+.action-settings.active { @apply border-primary-500/35 bg-primary-500/15 text-primary-200; }
 
 .action-preview {
   @apply border-glass-border bg-glass-bg text-white hover:bg-white/10;
@@ -235,9 +256,7 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
 }
 
 @media (min-width: 640px) {
-  .action-button {
-    @apply h-16 w-16 rounded-3xl;
-  }
+  .action-button { @apply h-[4.5rem] w-[4.5rem]; }
 
   .action-bottom-left-secondary {
     left: calc(5.5rem + env(safe-area-inset-left));
@@ -249,9 +268,7 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
 }
 
 @media (max-width: 420px) {
-  .action-button {
-    @apply h-12 w-12 rounded-2xl;
-  }
+  .action-button { @apply h-14 w-14; }
 
   .action-top-left,
   .action-top-right {
@@ -259,11 +276,12 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
   }
 
   .action-bottom-left-secondary {
-    left: calc(4.5rem + env(safe-area-inset-left));
+    left: calc(4.75rem + env(safe-area-inset-left));
   }
 
   .action-bottom-right-secondary {
-    right: calc(4.5rem + env(safe-area-inset-right));
+    right: calc(4.75rem + env(safe-area-inset-right));
   }
+  .action-settings { bottom: calc(5.25rem + env(safe-area-inset-bottom)); }
 }
 </style>

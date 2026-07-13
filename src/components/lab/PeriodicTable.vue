@@ -1,35 +1,15 @@
 <template>
   <div class="periodic-table-wrapper w-full bg-black/60 rounded-3xl border border-white/10 p-1 shadow-2xl overflow-y-auto custom-scrollbar h-full">
-    <!-- Compact 8-column grid -->
-    <div class="grid grid-cols-8 gap-1">
+    <div class="grid grid-cols-16 gap-0.5">
       <button
         v-for="element in elements"
         :key="element.type"
         @click="$emit('select-element', element)"
-        class="group relative h-[64px] rounded-xl flex flex-col items-center justify-center py-0 px-1 transition-all active:scale-95 shadow-lg overflow-hidden shrink-0 border border-white/5 hover:border-white/30"
+        class="group relative h-10 rounded-md flex flex-col items-center justify-center py-0 px-0.5 transition-all active:scale-95 overflow-hidden shrink-0 border border-white/5 hover:border-white/30"
         :style="{ backgroundColor: element.color, color: element.textColor }"
       >
-        <!-- Line 1: Number -->
-        <span class="text-[9px] font-normal opacity-50 leading-none">#{{ element.type }}</span>
-        
-        <!-- Line 2: Name (Symbol) -->
-        <span class="text-sm font-normal leading-none select-none">{{ element.symbol }}</span>
-
-        <!-- Line 3: EN -->
-        <span class="text-[9px] font-normal opacity-70 leading-none">E{{ element.en.toFixed(1) }}</span>
-        
-        <!-- Line 4: Radius -->
-        <span class="text-[9px] font-normal opacity-70 leading-none">R{{ element.radius.toFixed(1) }}</span>
-
-        <!-- Valence Dots (Matching Renderer Style) -->
-        <div class="flex gap-0.5 pointer-events-none">
-          <div 
-            v-for="i in element.valence" 
-            :key="i"
-            class="w-1 h-1 rounded-full border border-current opacity-80"
-            :style="{ backgroundColor: element.textColor }"
-          ></div>
-        </div>
+        <span class="text-[10px] font-normal leading-none select-none">{{ element.symbol }}</span>
+        <span class="text-[6px] font-normal opacity-70 leading-none">V{{ element.valence }} · R{{ element.radius.toFixed(1) }}</span>
 
         <!-- Hover Overlay -->
         <div class="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"></div>

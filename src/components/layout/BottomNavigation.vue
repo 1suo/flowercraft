@@ -9,16 +9,17 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Activity, BookOpen, FlaskConical, Leaf, LockKeyhole, ShoppingBag, Users } from 'lucide-vue-next';
+import { Activity, BookOpen, Dna, Flower2, Leaf, LockKeyhole, ShoppingBag, Users } from 'lucide-vue-next';
 const props = defineProps<{ currentPage: string; devFeatures?: boolean; chemistryLocked?: boolean }>();
 defineEmits<{ navigate: [page: string] }>();
 const activeId = computed(() => props.currentPage === 'license' ? 'chemistry' : props.currentPage);
 const navItems = computed(() => [
-  { id: 'lab', label: 'LAB', icon: Leaf },
-  { id: 'chemistry', label: 'CHEM', icon: FlaskConical, locked: props.chemistryLocked },
-  ...(props.devFeatures ? [{ id: 'evolution', label: 'EVO', icon: Activity }, { id: 'guide', label: 'GUIDE', icon: BookOpen }] : []),
-  { id: 'market', label: 'MARKET', icon: ShoppingBag },
-  { id: 'social', label: 'SOCIAL', icon: Users },
+  { id: 'chain', label: 'CHAIN', icon: Dna, locked: false },
+  { id: 'garden', label: 'GARDEN', icon: Flower2, locked: false },
+  { id: 'lab', label: 'LAB', icon: Leaf, locked: false },
+  ...(props.devFeatures ? [{ id: 'evolution', label: 'EVO', icon: Activity, locked: false }, { id: 'guide', label: 'GUIDE', icon: BookOpen, locked: false }] : []),
+  { id: 'market', label: 'MARKET', icon: ShoppingBag, locked: false },
+  { id: 'social', label: 'HIVE', icon: Users, locked: false },
 ]);
 </script>
 

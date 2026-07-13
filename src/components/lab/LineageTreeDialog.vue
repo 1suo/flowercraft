@@ -1,0 +1,150 @@
+<template>
+  <Teleport to="body">
+    <div v-if="open" class="tree-backdrop" @click.self="emit('close')">
+      <aside class="tree-sheet" role="dialog" aria-modal="true" :aria-label="title">
+        <span class="sheet-handle" aria-hidden="true" />
+        <header>
+          <div><strong>{{ title }}</strong><small>{{ subtitle || `${nodes.length} retained flowers` }}</small></div>
+          <button type="button" aria-label="Close lineage tree" @click="emit('close')"><X :size="15" /></button>
+        </header>
+        <div class="tree-scroll custom-scrollbar" role="tree" :aria-label="title">
+          <div v-if="treeLayout.nodes.length" class="lineage-canvas" :style="{ width: `${treeLayout.width}px`, height: `${treeLayout.height}px` }">
+            <svg class="tree-connectors" :width="treeLayout.width" :height="treeLayout.height" aria-hidden="true">
+              <path v-for="edge in treeLayout.edges" :key="edge.id" :d="edge.path" />
+            </svg>
+            <button
+              v-for="entry in treeLayout.nodes"
+              :key="entry.node.id"
+              class="tree-node"
+              :class="{ active: entry.node.id === selectedNodeId, disabled: !isSelectable(entry.node) }"
+              :style="{ transform: `translate3d(${entry.x}px, ${entry.y}px, 0)` }"
+              role="treeitem"
+              :aria-level="entry.column + 1"
+              :aria-selected="entry.node.id === selectedNodeId"
+              :disabled="!isSelectable(entry.node)"
+              :title="nodeTitle(entry.node)"
+              @click="select(entry.node)"
+            >
+              <FlowerThumbnail class="tree-thumbnail" :src="entry.node.thumbnailUrl" :node-id="entry.node.id" :fallback-size="13" />
+              <span class="tree-generation">G{{ entry.node.generationNum ?? entry.node.generation ?? 0 }}</span>
+              <span class="tree-context"><Link2 :size="8" />{{ contextShortLabel(entry.node) }}</span>
+              <span v-if="entry.node.tonDnaId != null" class="tree-ton">#{{ entry.node.tonDnaId }}</span>
+            </button>
+          </div>
+          <p v-else>No retained lineages.</p>
+        </div>
+      </aside>
+    </div>
+  </Teleport>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue';
+import { Link2, X } from 'lucide-vue-next';
+import FlowerThumbnail from '../ui/FlowerThumbnail.vue';
+
+const props = withDefaults(defineProps<{
+  open: boolean
+  nodes?: any[]
+  activePath?: any[]
+  selectedNodeId?: string | null
+  selectableNodeIds?: string[] | null
+  title?: string
+  subtitle?: string
+}>(), {
+  nodes: () => [],
+  activePath: () => [],
+  selectedNodeId: null,
+  selectableNodeIds: null,
+  title: 'Lineage tree',
+  subtitle: '',
+});
+
+const emit = defineEmits<{ close: []; select: [node: any] }>();
+const selectable = computed(() => props.selectableNodeIds ? new Set(props.selectableNodeIds) : null);
+const isSelectable = (node: any) => !selectable.value || selectable.value.has(node.id);
+
+const TREE_COLUMN_WIDTH = 82;
+const TREE_ROW_HEIGHT = 78;
+const TREE_CARD_SIZE = 60;
+const TREE_PADDING_X = 12;
+const TREE_PADDING_Y = 10;
+
+const treeLayout = computed(() => {
+  const nodes = [...props.nodes];
+  const byId = new Map(nodes.map((node: any) => [node.id, node]));
+  const children = new Map<string, any[]>();
+  for (const node of nodes) {
+    if (!node.primaryParentNodeId || !byId.has(node.primaryParentNodeId)) continue;
+    const list = children.get(node.primaryParentNodeId) || [];
+    list.push(node);
+    children.set(node.primaryParentNodeId, list);
+  }
+  const activeIds = new Set(props.activePath.map((node: any) => node.id));
+  const sort = (list: any[]) => list.sort((a, b) => Number(activeIds.has(b.id)) - Number(activeIds.has(a.id)) || Number(a.createdAt || 0) - Number(b.createdAt || 0));
+  const positioned: any[] = [];
+  const visited = new Set<string>();
+  let nextRow = 0;
+  const layoutRow = (start: any, row: number) => {
+    let node = start;
+    while (node && !visited.has(node.id)) {
+      visited.add(node.id);
+      const column = Math.max(0, Number(node.generation) || 0);
+      positioned.push({ node, row, column, x: TREE_PADDING_X + column * TREE_COLUMN_WIDTH, y: TREE_PADDING_Y + row * TREE_ROW_HEIGHT });
+      const childNodes = sort([...(children.get(node.id) || [])].filter((child) => !visited.has(child.id)));
+      for (const branch of childNodes.slice(1)) layoutRow(branch, nextRow++);
+      node = childNodes[0] || null;
+    }
+  };
+  for (const root of sort(nodes.filter((node: any) => !node.primaryParentNodeId || !byId.has(node.primaryParentNodeId)))) {
+    if (!visited.has(root.id)) layoutRow(root, nextRow++);
+  }
+  for (const orphan of sort(nodes.filter((node: any) => !visited.has(node.id)))) layoutRow(orphan, nextRow++);
+  const positionById = new Map(positioned.map((entry) => [entry.node.id, entry]));
+  const edges = positioned.flatMap((child) => {
+    const parent: any = child.node.primaryParentNodeId ? positionById.get(child.node.primaryParentNodeId) : null;
+    if (!parent) return [];
+    const parentRight = parent.x + TREE_CARD_SIZE;
+    const parentY = parent.y + TREE_CARD_SIZE / 2;
+    const childY = child.y + TREE_CARD_SIZE / 2;
+    const junctionX = parentRight + Math.max(8, (child.x - parentRight) / 2);
+    return [{ id: `${parent.node.id}:${child.node.id}`, path: parent.row === child.row ? `M ${parentRight} ${parentY} H ${child.x}` : `M ${parentRight} ${parentY} H ${junctionX} V ${childY} H ${child.x}` }];
+  });
+  return {
+    nodes: positioned,
+    edges,
+    width: Math.max(320, ...positioned.map((entry) => entry.x + TREE_CARD_SIZE + TREE_PADDING_X)),
+    height: Math.max(92, ...positioned.map((entry) => entry.y + TREE_CARD_SIZE + TREE_PADDING_Y)),
+  };
+});
+
+const contextShortLabel = (node: any) => !node.primaryParentNodeId ? 'root' : node.contextOverrideId ? 'own' : 'linked';
+const nodeTitle = (node: any) => `${node.contextOverrideId ? 'Attached' : 'Inherited'} context · ${node.tonDnaId != null ? `TON #${node.tonDnaId}` : (node.syncState || 'local')}`;
+const select = (node: any) => { if (isSelectable(node)) emit('select', node); };
+</script>
+
+<style scoped>
+.tree-backdrop { @apply fixed inset-0 z-[1200] flex items-end justify-center bg-black/55 backdrop-blur-sm; }
+.tree-sheet { @apply relative mb-0 w-full max-w-xl overflow-hidden rounded-t-[1.75rem] border border-b-0 border-white/10 bg-dark-950/95 shadow-2xl backdrop-blur-2xl; max-height: min(72vh, 42rem); padding-bottom: env(safe-area-inset-bottom); }
+.sheet-handle { @apply mx-auto mt-2 block h-1 w-10 rounded-full bg-white/15; }
+.tree-sheet > header { @apply flex h-14 items-center justify-between border-b border-white/10 px-4; }
+.tree-sheet > header div { @apply flex flex-col; }
+.tree-sheet > header strong { @apply font-mono text-[10px] font-normal uppercase tracking-wider text-white; }
+.tree-sheet > header small { @apply mt-0.5 font-mono text-[7px] text-dark-500; }
+.tree-sheet > header button { @apply flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-dark-300; }
+.tree-scroll { @apply overflow-auto p-2; max-height: calc(min(72vh, 42rem) - 4.5rem - env(safe-area-inset-bottom)); }
+.lineage-canvas { @apply relative min-w-full; }
+.tree-connectors { @apply pointer-events-none absolute inset-0 overflow-visible; }
+.tree-connectors path { fill: none; stroke: rgb(255 255 255 / .18); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.tree-node { @apply absolute left-0 top-0 h-[60px] w-[60px] overflow-hidden rounded-2xl border border-white/10 bg-black/70 text-left shadow-md transition-[border-color,filter] hover:border-white/25 hover:brightness-110; }
+.tree-node.active { @apply border-primary-400/55 ring-1 ring-primary-400/20; }
+.tree-node.disabled { @apply cursor-not-allowed grayscale opacity-35; }
+.tree-thumbnail { @apply h-full w-full rounded-2xl; }
+.tree-generation { @apply absolute left-1 top-1 rounded-md bg-black/65 px-1 font-mono text-[7px] text-white; }
+.tree-context { @apply absolute bottom-1 left-1 flex max-w-[3.25rem] items-center gap-0.5 truncate rounded-full bg-black/70 px-1 py-0.5 font-mono text-[6px] text-cyan-100; }
+.tree-ton { @apply absolute right-1 top-1 rounded-md bg-purple-950/80 px-1 font-mono text-[6px] text-purple-100; }
+.tree-scroll > p { @apply py-6 text-center font-mono text-[9px] text-dark-500; }
+.custom-scrollbar::-webkit-scrollbar { width: 3px; height: 3px; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 999px; }
+@media (min-width: 640px) { .tree-sheet { @apply mb-4 rounded-[1.75rem] border-b; } }
+</style>

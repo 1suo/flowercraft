@@ -25,7 +25,6 @@
             </span>
           </button>
           <div v-if="generation.id === selectedNodeId" class="generation-actions">
-            <button title="View genotype" aria-label="View genotype" @click.stop="emit('view-genotype')"><Dna :size="12" /></button>
             <button
               v-if="generation.tonDnaId === null || generation.tonDnaId === undefined"
               class="mint"
@@ -34,56 +33,31 @@
               :disabled="minting"
               @click.stop="emit('mint')"
             ><span v-if="minting" class="generation-spinner" /><Wallet v-else :size="12" /></button>
-            <button v-if="deletable" class="delete" title="Delete local subtree" aria-label="Delete local subtree" @click.stop="emit('delete-subtree')"><Trash2 :size="12" /></button>
+            <button v-if="generation.contextOverrideId && generation.primaryParentNodeId" class="unlink-context" title="Use inherited context" aria-label="Remove attached context" @click.stop="emit('delete-context')"><Unlink2 :size="12" /></button>
           </div>
           <span v-if="minting && generation.id === selectedNodeId && mintingProgress" class="mint-progress">{{ mintingProgress.current }}/{{ mintingProgress.total }}</span>
         </article>
       </div>
     </div>
 
-    <Teleport to="body">
-      <div v-if="storageOpen" class="storage-backdrop" @click.self="storageOpen = false">
-        <aside class="storage-tree" role="dialog" aria-modal="true" aria-label="Lineage storage">
-          <span class="sheet-handle" aria-hidden="true" />
-          <header>
-            <div><strong>Lineage storage</strong><small>{{ storage.length }} retained flowers · choose any branch</small></div>
-            <button type="button" aria-label="Close lineage storage" @click="storageOpen = false"><X :size="15" /></button>
-          </header>
-          <div class="storage-scroll custom-scrollbar" role="tree" aria-label="Stored lineage tree">
-            <div v-if="treeLayout.nodes.length" class="lineage-canvas" :style="{ width: `${treeLayout.width}px`, height: `${treeLayout.height}px` }">
-              <svg class="tree-connectors" :width="treeLayout.width" :height="treeLayout.height" aria-hidden="true">
-                <path v-for="edge in treeLayout.edges" :key="edge.id" :d="edge.path" />
-              </svg>
-              <button
-                v-for="entry in treeLayout.nodes"
-                :key="entry.node.id"
-                class="storage-node"
-                :class="{ active: entry.node.id === selectedNodeId }"
-                :style="{ transform: `translate3d(${entry.x}px, ${entry.y}px, 0)` }"
-                role="treeitem"
-                :aria-level="entry.column + 1"
-                :aria-selected="entry.node.id === selectedNodeId"
-                :title="`${contextLabel(entry.node)} · ${entry.node.tonDnaId != null ? `TON #${entry.node.tonDnaId}` : (entry.node.syncState || 'local')}`"
-                @click="selectStored(entry.node)"
-              >
-                <FlowerThumbnail class="storage-thumbnail" :src="entry.node.thumbnailUrl" :node-id="entry.node.id" :fallback-size="13" />
-                <span class="storage-generation">G{{ entry.node.generationNum }}</span>
-                <span class="storage-context"><Link2 :size="8" />{{ contextShortLabel(entry.node) }}</span>
-                <span v-if="entry.node.tonDnaId != null" class="storage-ton">#{{ entry.node.tonDnaId }}</span>
-              </button>
-            </div>
-            <p v-else>No stored lineages.</p>
-          </div>
-        </aside>
-      </div>
-    </Teleport>
+    <LineageTreeDialog
+      :open="storageOpen"
+      :nodes="storage"
+      :active-path="lineage"
+      :selected-node-id="selectedNodeId"
+      title="Lineage tree"
+      :subtitle="`${storage.length} retained flowers · choose any branch`"
+      @close="storageOpen = false"
+      @select="selectStored"
+    />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { Dices, Dna, GitFork, Link2, Trash2, Wallet, X } from 'lucide-vue-next';
+import { ref } from 'vue';
+import { Dices, GitFork, Link2, Unlink2, Wallet } from 'lucide-vue-next';
 import FlowerThumbnail from '../ui/FlowerThumbnail.vue';
+import LineageTreeDialog from './LineageTreeDialog.vue';
 
 const props = defineProps({
   lineage: { type: Array as any, default: () => [] },
@@ -94,75 +68,8 @@ const props = defineProps({
   deletable: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['restore', 'new-lineage', 'mint', 'view-genotype', 'delete-subtree']);
+const emit = defineEmits(['restore', 'new-lineage', 'mint', 'view-genotype', 'delete-subtree', 'delete-context']);
 const storageOpen = ref(false);
-
-const TREE_COLUMN_WIDTH = 82;
-const TREE_ROW_HEIGHT = 78;
-const TREE_CARD_SIZE = 60;
-const TREE_PADDING_X = 12;
-const TREE_PADDING_Y = 10;
-
-const treeLayout = computed(() => {
-  const nodes = [...props.storage];
-  const byId = new Map(nodes.map((node: any) => [node.id, node]));
-  const children = new Map<string, any[]>();
-  for (const node of nodes as any[]) {
-    if (node.primaryParentNodeId && byId.has(node.primaryParentNodeId)) {
-      const list = children.get(node.primaryParentNodeId) || [];
-      list.push(node);
-      children.set(node.primaryParentNodeId, list);
-    }
-  }
-  const activePath = new Set(props.lineage.map((node: any) => node.id));
-  const sort = (list: any[]) => list.sort((a, b) => Number(activePath.has(b.id)) - Number(activePath.has(a.id)) || Number(a.createdAt || 0) - Number(b.createdAt || 0));
-  const positioned: any[] = [];
-  const visited = new Set<string>();
-  let nextRow = 0;
-  const layoutRow = (start: any, row: number) => {
-    let node = start;
-    while (node && !visited.has(node.id)) {
-      visited.add(node.id);
-      const column = Math.max(0, Number(node.generation) || 0);
-      positioned.push({
-        node,
-        row,
-        column,
-        x: TREE_PADDING_X + column * TREE_COLUMN_WIDTH,
-        y: TREE_PADDING_Y + row * TREE_ROW_HEIGHT,
-      });
-      const childNodes = sort([...(children.get(node.id) || [])].filter((child) => !visited.has(child.id)));
-      const continuation = childNodes[0] || null;
-      for (const branch of childNodes.slice(1)) {
-        const branchRow = nextRow++;
-        layoutRow(branch, branchRow);
-      }
-      node = continuation;
-    }
-  };
-  for (const root of sort(nodes.filter((node: any) => !node.primaryParentNodeId || !byId.has(node.primaryParentNodeId)))) {
-    if (visited.has(root.id)) continue;
-    layoutRow(root, nextRow++);
-  }
-  for (const orphan of sort(nodes.filter((node: any) => !visited.has(node.id)))) layoutRow(orphan, nextRow++);
-
-  const positionById = new Map(positioned.map((entry) => [entry.node.id, entry]));
-  const edges = positioned.flatMap((child) => {
-    const parent = child.node.primaryParentNodeId ? positionById.get(child.node.primaryParentNodeId) : null;
-    if (!parent) return [];
-    const parentRight = parent.x + TREE_CARD_SIZE;
-    const parentY = parent.y + TREE_CARD_SIZE / 2;
-    const childY = child.y + TREE_CARD_SIZE / 2;
-    const junctionX = parentRight + Math.max(8, (child.x - parentRight) / 2);
-    const path = parent.row === child.row
-      ? `M ${parentRight} ${parentY} H ${child.x}`
-      : `M ${parentRight} ${parentY} H ${junctionX} V ${childY} H ${child.x}`;
-    return [{ id: `${parent.node.id}:${child.node.id}`, path }];
-  });
-  const width = Math.max(320, ...positioned.map((entry) => entry.x + TREE_CARD_SIZE + TREE_PADDING_X));
-  const height = Math.max(92, ...positioned.map((entry) => entry.y + TREE_CARD_SIZE + TREE_PADDING_Y));
-  return { nodes: positioned, edges, width, height };
-});
 
 const selectGeneration = (node: any) => {
   if (node.id !== props.selectedNodeId) emit('restore', node.id);
@@ -174,7 +81,6 @@ const selectStored = (node: any) => {
 };
 
 const contextShortLabel = (node: any) => !node.primaryParentNodeId ? 'root' : node.contextOverrideId ? 'own' : 'linked';
-const contextLabel = (node: any) => !node.primaryParentNodeId ? 'Root context' : node.contextOverrideId ? 'Attached context' : 'Inherited context';
 </script>
 
 <style scoped>
@@ -200,6 +106,7 @@ const contextLabel = (node: any) => !node.primaryParentNodeId ? 'Root context' :
 .generation-actions button { @apply flex h-5 w-5 items-center justify-center rounded-full border border-white/10 bg-black/75 text-dark-300 shadow-md backdrop-blur-lg; }
 .generation-actions .mint { @apply border-purple-500/30 bg-purple-500/15 text-purple-200; }
 .generation-actions .delete { @apply border-red-500/25 bg-red-500/10 text-red-300; }
+.generation-actions .unlink-context { @apply border-cyan-500/25 bg-cyan-500/10 text-cyan-200; }
 .mint-progress { @apply absolute right-0 top-0 rounded-full bg-purple-500/80 px-1.5 py-0.5 font-mono text-[6px] text-white; }
 .generation-spinner { @apply h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent; }
 .storage-backdrop { @apply fixed inset-0 z-[1200] flex items-end justify-center bg-black/55 backdrop-blur-sm; }

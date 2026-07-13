@@ -341,6 +341,25 @@ export const useLineageStore = defineStore('lineage', () => {
     return { node: nodes.value[node.id], affectedIds };
   };
 
+  const clearContext = async (node) => {
+    if (!node?.contextOverrideId || !node.primaryParentNodeId) throw new Error('This genotype does not have a removable context override.');
+    if (node.tonDnaId != null) throw new Error('Minted lineage chemistry is immutable.');
+    const parent = nodes.value[node.primaryParentNodeId];
+    if (!parent?.contextSource?.length) throw new Error('The inherited parent context is unavailable.');
+    const detachedSource = clone(node.contextSource || []);
+    const inheritedSource = clone(parent.contextSource);
+    const result = await mainStore.lineageAction('clearContext', { nodeId: node.id });
+    for (const updated of result.nodes || []) {
+      const local = nodes.value[updated.id];
+      if (!local) continue;
+      const contextSource = updated.effectiveContextId === node.contextOverrideId ? detachedSource : inheritedSource;
+      nodes.value[updated.id] = { ...local, ...updated, contextSource };
+      await discardSpecimen(updated.id);
+    }
+    flowerStore.setEnvironmentContextSource(inheritedSource, 'lineage-inherited');
+    return nodes.value[node.id];
+  };
+
   const select = (nodeId) => {
     const node = nodes.value[nodeId];
     if (!node) return null;
@@ -567,6 +586,7 @@ export const useLineageStore = defineStore('lineage', () => {
     createRoot,
     createChild,
     relinkContext,
+    clearContext,
     addAcquiredNode,
     flushPersistence,
     ensurePersisted,
