@@ -67,7 +67,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const vipAuthorized = Boolean(vipBindingRef && (!vipBindingDoc?.exists || vipBindingDoc.data()?.userId === userId));
       if (vipAuthorized) {
         user.vipInviter = true;
-        if (!user.premium?.active) user.premium = { active: true, source: 'vip-creator', grantedAt: now };
+        if (!user.license?.active) user.license = { active: true, source: 'vip-creator', grantedAt: now };
       }
 
       if (isNew && referrerRef && referrerRef.id !== userId) {
@@ -84,9 +84,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           }, now);
 
           if (referrer.vipInviter) {
-            user.premium = { active: true, source: 'vip-invite', grantedAt: now };
-            referrer.premium = referrer.premium?.active
-              ? referrer.premium
+            user.license = { active: true, source: 'vip-invite', grantedAt: now };
+            referrer.license = referrer.license?.active
+              ? referrer.license
               : { active: true, source: 'vip-creator', grantedAt: now };
           }
           tx.set(referrerRef, referrer);

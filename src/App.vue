@@ -14,7 +14,7 @@
         <main class="main-content">
           <PhytoLab v-show="currentPage === 'lab'" @view-change="labView = $event" />
           <ChemistryTab v-if="currentPage === 'chemistry'" />
-          <PremiumGate v-else-if="currentPage === 'premium'" @purchased="currentPage = 'chemistry'" />
+          <LicenseGate v-else-if="currentPage === 'license'" @purchased="currentPage = 'chemistry'" />
           <EvolutionTab v-else-if="devFeatures && currentPage === 'evolution'" />
           <GuideTab v-else-if="devFeatures && currentPage === 'guide'" />
           <DnaMarket v-else-if="currentPage === 'market'" />
@@ -23,7 +23,7 @@
         <BottomNavigation
           :current-page="currentPage"
           :dev-features="devFeatures"
-          :chemistry-locked="!store.premium.active"
+          :chemistry-locked="!store.license.active"
           @navigate="handleNavigation"
         />
         <ChemicalModal />
@@ -43,7 +43,7 @@ import DnaMarket from './components/market/DnaMarket.vue';
 import SocialHub from './components/social/SocialHub.vue';
 import BottomNavigation from './components/layout/BottomNavigation.vue';
 import AuthenticationGate from './components/layout/AuthenticationGate.vue';
-import PremiumGate from './components/layout/PremiumGate.vue';
+import LicenseGate from './components/layout/LicenseGate.vue';
 import ChemicalModal from './components/ui/ChemicalModal.vue';
 import ToastHost from './components/ui/ToastHost.vue';
 import AppHeader from './components/layout/AppHeader.vue';
@@ -69,17 +69,17 @@ const labSubtitle = computed(() => {
 const header = computed(() => {
   switch (currentPage.value) {
     case 'chemistry': return { icon: 'C', title: 'Chemistry', subtitle: 'Design molecular contexts for the lab' };
-    case 'premium': return { icon: 'C', title: 'Chemistry', subtitle: 'Premium molecular workspace' };
+    case 'license': return { icon: 'C', title: 'Chemistry', subtitle: 'Licensed molecular workspace' };
     case 'evolution': return { icon: 'E', title: 'Evolution', subtitle: 'Live background evolution', iconVariant: 'accent' as const };
     case 'guide': return { icon: 'G', title: 'Guide', subtitle: 'Chemistry, ontogenesis, evolution, application' };
-    case 'market': return { icon: 'M', title: 'Market', subtitle: 'Lineage ownership, access, and premium', iconVariant: 'secondary' as const };
-    case 'social': return { icon: 'S', title: 'Social', subtitle: `${store.league.name} league · ${store.points} points`, iconVariant: 'accent' as const };
+    case 'market': return { icon: 'M', title: 'Market', subtitle: 'Lineage ownership, access, and licensing', iconVariant: 'secondary' as const };
+    case 'social': return { icon: 'S', title: 'Social', subtitle: `${store.league.name} league · ${store.pollen} pollen`, iconVariant: 'accent' as const };
     default: return { icon: 'L', title: 'Lab', subtitle: labSubtitle.value };
   }
 });
 
 const handleNavigation = async (page: string) => {
-  currentPage.value = page === 'chemistry' && !store.premium.active ? 'premium' : page;
+  currentPage.value = page === 'chemistry' && !store.license.active ? 'license' : page;
 };
 
 const initialize = async () => {

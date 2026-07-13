@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ECONOMY, auctionMinimumBid, leagueForPoints, resourceLimits } from '../../api/_utils/economy';
+import { ECONOMY, auctionMinimumBid, leagueForPollen, resourceLimits } from '../../api/_utils/economy';
 
 describe('MVP economy', () => {
-  it('uses the launch free and premium limits', () => {
+  it('uses the launch free and licensed limits', () => {
     expect(resourceLimits(false)).toEqual({ growthCells: 2_000, seeds: 10 });
     expect(resourceLimits(true)).toEqual({ growthCells: 20_000, seeds: 100 });
-    expect(ECONOMY.premiumReferralCount).toBe(5);
+    expect(ECONOMY.licenseReferralCount).toBe(5);
   });
 
   it('requires the larger of ten coins and five percent for rebids', () => {
@@ -15,9 +15,9 @@ describe('MVP economy', () => {
   });
 
   it('maps exact league boundaries', () => {
-    expect(leagueForPoints(499).id).toBe('sprout');
-    expect(leagueForPoints(500).id).toBe('bud');
-    expect(leagueForPoints(2_000).id).toBe('bloom');
-    expect(leagueForPoints(10_000).id).toBe('eden');
+    expect(leagueForPollen(499).id).toBe('sprout');
+    expect(leagueForPollen(500).id).toBe('bud');
+    expect(leagueForPollen(2_000).id).toBe('bloom');
+    expect(leagueForPollen(10_000).id).toBe('eden');
   });
 });

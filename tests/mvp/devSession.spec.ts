@@ -10,9 +10,9 @@ describe('development Telegram session fallback', () => {
     };
   };
 
-  it('provides a usable premium garden without Telegram launch data', () => {
+  it('provides a usable licensed garden without Telegram launch data', () => {
     const session = createDevelopmentSession(1_000);
-    expect(session.snapshot.premium.active).toBe(true);
+    expect(session.snapshot.license.active).toBe(true);
     expect(session.snapshot.growth.remaining).toBe(20_000);
     expect(session.snapshot.seeds.remaining).toBe(100);
   });
@@ -123,6 +123,7 @@ describe('development Telegram session fallback', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
     const root = session.lineageAction('saveNode', { nodeId: 'growing-root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
+    session.lineageAction('attachTon', { nodeId: root.node.id, tonDnaId: 42, walletAddress: 'dev-wallet' });
     session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 4, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } }, age: 4 });
     session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 0 });
     const initialized = session.lineageAction('initializeGardenGrowth', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 0, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } } });
@@ -139,9 +140,29 @@ describe('development Telegram session fallback', () => {
     session.gameAction('acceptMutation');
     const harvest = session.gameAction('collectGarden', { nodeId: root.node.id });
     expect(harvest).toEqual({ nodeId: root.node.id, pollen: 3, seeds: 1, pendingSeeds: 1 });
-    expect(session.snapshot.pollen).toBe(3);
+    expect(session.snapshot.pollen).toBe(253);
     expect(session.snapshot.seeds.used).toBe(0);
     expect(session.lineageAction('listGarden').items[0].gardenSpecimen.biology).toMatchObject({ particles: [], seeds: [] });
+  });
+
+  it('discards pre-mint pollen while preserving seed yield', () => {
+    const session = createDevelopmentSession(1_000);
+    const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const root = session.lineageAction('saveNode', { nodeId: 'local-growing-root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
+    session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 2, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } }, age: 2 });
+    session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 0 });
+    const initialized = session.lineageAction('initializeGardenGrowth', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 0, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } } });
+    const grown = session.lineageAction('checkpointGardenGrowth', {
+      nodeId: root.node.id,
+      revision: initialized.item.growthRevision,
+      steps: 1,
+      pollen: 2,
+      seeds: 1,
+      specimen: { version: 1, biology: { age: 1, cells: [{}], graph: { edges: [] }, nextParticleId: 2, nextSeedId: 1 } },
+    });
+
+    expect(grown.item).toMatchObject({ pendingPollen: 0, pendingSeeds: 1 });
+    expect(session.snapshot.pollen).toBe(250);
   });
 
   it('previews and deletes a complete unprotected local subtree', () => {

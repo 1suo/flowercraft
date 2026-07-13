@@ -7,7 +7,7 @@
       <div class="min-w-0">
         <div class="flex items-center gap-2 min-w-0">
           <h1 class="header-title">{{ title || 'FlowerCraft' }}</h1>
-          <span v-if="store.premium.active" class="premium-badge">PREMIUM</span>
+          <span v-if="store.license.active" class="license-badge">LICENSE</span>
         </div>
         <p v-if="subtitle" class="header-subtitle">{{ subtitle }}</p>
       </div>
@@ -33,10 +33,6 @@
         <Sparkles :size="13" aria-hidden="true" />
         <span><small>POLLEN</small><strong>{{ compact(store.pollen) }}</strong></span>
       </div>
-      <div class="resource" title="Leaderboard score">
-        <Trophy :size="13" aria-hidden="true" />
-        <span><small>SCORE</small><strong>{{ compact(store.points) }}</strong></span>
-      </div>
       <TonConnectButton class="wallet" />
     </div>
     <button
@@ -59,7 +55,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Sparkles, Trophy } from 'lucide-vue-next';
+import { Sparkles } from 'lucide-vue-next';
 import { TonConnectButton } from '@townsquarelabs/ui-vue';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore';
@@ -108,7 +104,7 @@ const compact = (value: number) => Intl.NumberFormat(undefined, { notation: valu
 .identity { @apply flex items-center gap-2 min-w-0; }
 .header-title { @apply text-sm text-white font-mono font-normal uppercase leading-none truncate; }
 .header-subtitle { @apply mt-1 text-[9px] text-dark-400 font-mono truncate; }
-.premium-badge { @apply rounded-full border border-primary-500/30 bg-primary-500/10 px-1.5 py-0.5 text-[7px] text-primary-400; }
+.license-badge { @apply rounded-full border border-primary-500/30 bg-primary-500/10 px-1.5 py-0.5 text-[7px] text-primary-400; }
 .resources { @apply flex items-center justify-end gap-1 min-w-0; }
 .player { @apply flex h-9 min-w-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 p-1 pr-2; }
 .player img, .player-fallback { @apply h-7 w-7 shrink-0 rounded-full border border-white/10 object-cover; }

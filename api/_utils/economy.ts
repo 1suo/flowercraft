@@ -2,18 +2,17 @@ export const ECONOMY = Object.freeze({
   growthWindowMs: 4 * 60 * 60 * 1000,
   growthReservationMs: 10 * 60 * 1000,
   freeGrowthCells: 2_000,
-  premiumGrowthCells: 20_000,
+  licenseGrowthCells: 20_000,
   freeSeeds: 10,
-  premiumSeeds: 100,
+  licenseSeeds: 100,
   dailyCoins: 25,
   referralCoins: 100,
   generationMilestoneEvery: 10,
   generationMilestoneCoins: 50,
   qualifiedReferralGenerations: 10,
-  premiumReferralCount: 5,
+  licenseReferralCount: 5,
   refillCellsPerCoin: 20,
-  pointsCoinsPerPoint: 10,
-  referredPaymentPointPercent: 10,
+  referredPaymentCoinPercent: 10,
   auctionFeeBps: 500,
   auctionDurationMs: 24 * 60 * 60 * 1000,
   auctionExtensionWindowMs: 5 * 60 * 1000,
@@ -24,7 +23,9 @@ export const ECONOMY = Object.freeze({
 });
 
 export const PRODUCTS = Object.freeze({
-  premium: { id: 'premium', title: 'Edenica Premium', description: 'Lifetime premium limits and Chemistry access', stars: 1_000, premium: true },
+  license: { id: 'license', title: 'Edenica License', description: 'Lifetime licensed limits and Chemistry access', stars: 1_000, license: true },
+  // Existing unpaid/late Telegram invoices retain their historical product id.
+  premium: { id: 'premium', title: 'Edenica License', description: 'Lifetime licensed limits and Chemistry access', stars: 1_000, license: true, legacy: true },
   coins_100: { id: 'coins_100', title: '100 Edenica Coins', description: '100 app-local FlowerCraft coins', stars: 25, coins: 100 },
   coins_500: { id: 'coins_500', title: '500 Edenica Coins', description: '500 app-local FlowerCraft coins', stars: 100, coins: 500 },
   coins_1000: { id: 'coins_1000', title: '1,000 Edenica Coins', description: '1,000 app-local FlowerCraft coins', stars: 180, coins: 1_000 },
@@ -57,14 +58,14 @@ export function nextUtcDay(now = Date.now()) {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
 }
 
-export function leagueForPoints(points = 0) {
-  const normalized = Math.max(0, Math.floor(Number(points) || 0));
+export function leagueForPollen(pollen = 0) {
+  const normalized = Math.max(0, Math.floor(Number(pollen) || 0));
   return LEAGUES.find((league) => normalized >= league.min && normalized <= league.max) || LEAGUES[0];
 }
 
-export function resourceLimits(premium: boolean) {
-  return premium
-    ? { growthCells: ECONOMY.premiumGrowthCells, seeds: ECONOMY.premiumSeeds }
+export function resourceLimits(license: boolean) {
+  return license
+    ? { growthCells: ECONOMY.licenseGrowthCells, seeds: ECONOMY.licenseSeeds }
     : { growthCells: ECONOMY.freeGrowthCells, seeds: ECONOMY.freeSeeds };
 }
 

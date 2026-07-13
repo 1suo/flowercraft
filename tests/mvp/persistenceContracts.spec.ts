@@ -57,7 +57,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/locallyOwned = owned\.docs\.filter\([\s\S]*\.tonDnaId === null/);
     expect(lineageApiSource).toMatch(/minted_node_immutable/);
     expect(lineageApiSource).toMatch(/hasCopy = node\.creatorId === userId \|\| entitlementDoc\.exists \|\| gardenDoc\.exists/);
-    expect(lineageApiSource).toMatch(/tonDnaId, tonOwnerAddress: walletAddress, ownerUserId: null/);
+    expect(lineageApiSource).toMatch(/tonDnaId, tonOwnerAddress: walletAddress, tonAttachedAt: now, ownerUserId: null/);
     expect(acquireTonSource).not.toMatch(/ownerUserId: userId/);
     expect(acquireTonSource).toMatch(/existingEntitlement\.exists \? 0 : 1/);
   });
@@ -100,6 +100,14 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gameApiSource).toMatch(/const gardenSpecimen = garden\.gardenSpecimen\?\.biology[\s\S]*biology: \{[\s\S]*particles: \[\],[\s\S]*seeds: \[\]/);
     expect(gameApiSource).toMatch(/tx\.update\(gardenDoc\.ref, \{[\s\S]*gardenSpecimen,/);
     expect(gameApiSource).not.toMatch(/'gardenSpecimen\.biology\./);
+  });
+
+  it('credits Garden pollen only after a confirmed TON attachment while seeds remain unconditional', () => {
+    expect(lineageApiSource).toMatch(/action === 'checkpointGardenGrowth'[\s\S]*tonAttachedAt[\s\S]*pollenActive[\s\S]*pendingPollen: pollenActive[\s\S]*pendingSeeds: current\.pendingSeeds \+ seeds/);
+    expect(lineageApiSource).toMatch(/action === 'attachTon'[\s\S]*tonAttachedAt: now[\s\S]*pollenActiveAt: now/);
+    expect(gameApiSource).toMatch(/action === 'collectGarden'[\s\S]*gardenNodeDoc[\s\S]*const pollenActive[\s\S]*const pollen = pollenActive/);
+    expect(gardenStoreSource).toMatch(/const pollenActive[\s\S]*pendingPollen: pollenActive\(item\)[\s\S]*uncheckpointedPollen:/);
+    expect(gardenTabSource).toMatch(/ON-CHAIN[\s\S]*Mint to activate/);
   });
 
   it('settles growth reservations before exposing another Lab action', () => {

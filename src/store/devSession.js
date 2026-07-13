@@ -7,14 +7,13 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     id: 'dev-gardener',
     name: 'Development Garden',
     username: 'dev_gardener',
-    premium: { active: true, source: 'development', grantedAt: now },
+    license: { active: true, source: 'development', grantedAt: now },
     coins: 2_500,
-    pollen: 0,
-    points: 250,
+    pollen: 250,
     growth: { limit: 20_000, used: 0, reserved: 0, remaining: 20_000, resetsAt: now + 4 * 60 * 60 * 1_000, refillCost: 1_000 },
     seeds: { limit: 100, used: 0, remaining: 100, resetsAt: now + 24 * 60 * 60 * 1_000 },
     dailyBonus: { claimable: true, coins: 25 },
-    referral: { code: 'DEV-GARDEN', link: null, count: 0, qualifiedCount: 0, premiumTarget: 5, referredBy: null, vip: false },
+    referral: { code: 'DEV-GARDEN', link: null, count: 0, qualifiedCount: 0, licenseTarget: 5, referredBy: null, vip: false },
     acceptedGenerations: 0,
     mintedLineages: 0,
     walletAddress: null,
@@ -36,6 +35,19 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     const saved = JSON.parse(storage?.getItem(storageKey) || 'null');
     if (saved?.version === DEVELOPMENT_SESSION_VERSION) {
       Object.assign(snapshot, saved.snapshot || {});
+      const currentLicense = snapshot.license || {};
+      const legacyLicense = snapshot.premium || {};
+      snapshot.license = currentLicense.active ? currentLicense : legacyLicense.active ? legacyLicense : currentLicense;
+      snapshot.pollen = Math.min(Number.MAX_SAFE_INTEGER,
+        Math.max(0, Math.floor(Number(snapshot.pollen) || 0)) + Math.max(0, Math.floor(Number(snapshot.points) || 0)));
+      snapshot.referral = {
+        ...snapshot.referral,
+        licenseTarget: snapshot.referral?.licenseTarget ?? snapshot.referral?.premiumTarget ?? 5,
+      };
+      delete snapshot.premium;
+      delete snapshot.points;
+      delete snapshot.pointCoinRemainder;
+      delete snapshot.referral.premiumTarget;
       for (const [key, value] of saved.contexts || []) contexts.set(key, value);
       for (const [key, value] of saved.nodes || []) nodes.set(key, value);
       for (const [key, value] of saved.garden || []) garden.set(key, value);
@@ -111,7 +123,6 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       const cost = snapshot.growth.refillCost;
       if (snapshot.coins < cost) throw new Error(`Refilling requires ${cost} coins.`);
       snapshot.coins -= cost;
-      snapshot.points += Math.floor(cost / 10);
       snapshot.growth.used = 0;
       snapshot.growth.reserved = 0;
       reservations.clear();
@@ -128,9 +139,11 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     if (action === 'collectGarden') {
       const item = garden.get(payload.nodeId);
       if (!item) throw new Error('Development garden flower was not found.');
-      const pollen = Math.max(0, Number(item.pendingPollen) || 0);
+      const node = nodes.get(item.nodeId);
+      const pollen = node?.tonDnaId == null ? 0 : Math.max(0, Number(item.pendingPollen) || 0);
       const seeds = Math.min(Math.max(0, Number(item.pendingSeeds) || 0), snapshot.seeds.used);
-      if (!pollen && !seeds) throw new Error('No Garden resources are ready.');
+      const discardedPollen = node?.tonDnaId == null ? Math.max(0, Number(item.pendingPollen) || 0) : 0;
+      if (!pollen && !seeds && !discardedPollen) throw new Error('No Garden resources are ready.');
       snapshot.pollen += pollen;
       snapshot.seeds.used -= seeds;
       snapshot.seeds.remaining += seeds;
@@ -311,7 +324,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         gardenSpecimen: clone(payload.specimen), specimen: clone(payload.specimen),
         gardenAge: item.gardenAge + payload.steps, age: item.gardenAge + payload.steps,
         cellCount: payload.specimen?.biology?.cells?.length || item.cellCount,
-        pendingPollen: item.pendingPollen + (payload.pollen || 0),
+        pendingPollen: nodes.get(item.nodeId)?.tonDnaId == null ? 0 : item.pendingPollen + (payload.pollen || 0),
         pendingSeeds: item.pendingSeeds + (payload.seeds || 0),
         growthRevision: item.growthRevision + 1,
         lastGrowthAt: (item.lastGrowthAt || Date.now()) + payload.steps * 60_000,
@@ -371,6 +384,8 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     if (action === 'attachTon') {
       node.tonDnaId = Number(payload.tonDnaId);
       node.tonOwnerAddress = payload.walletAddress;
+      const gardenItem = garden.get(node.id);
+      if (gardenItem) Object.assign(gardenItem, { tonDnaId: node.tonDnaId, protection: 'minted', updatedAt: Date.now() });
       return { node: clone(node) };
     }
     if (action === 'claimLocalNode') {
@@ -390,7 +405,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   };
 
   const apiFetch = (url) => {
-    if (url.startsWith('/api/leaderboard')) return { league: snapshot.league, top: [], items: [{ id: snapshot.id, name: snapshot.name, points: snapshot.points, rank: 1, isCurrentUser: true }], page: 1, hasMore: false };
+    if (url.startsWith('/api/leaderboard')) return { league: snapshot.league, top: [], items: [{ id: snapshot.id, name: snapshot.name, pollen: snapshot.pollen, rank: 1, isCurrentUser: true }], page: 1, hasMore: false };
     if (url.startsWith('/api/notifications')) return { items: [], page: 1, hasMore: false };
     if (url.startsWith('/api/market')) return { items: [], page: 1, hasMore: false };
     if (url.startsWith('/api/lineages?')) {

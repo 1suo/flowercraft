@@ -128,6 +128,9 @@ async function recoverTonEntry(nodeId: string, walletAddress: string, userId: st
   }
   if (node.tonDnaId !== null && node.tonDnaId !== undefined) {
     await verifyTonOwner(BigInt(node.tonDnaId), walletAddress);
+    if (gardenDoc.exists && (gardenDoc.data()?.tonDnaId == null || gardenDoc.data()?.protection === 'local')) {
+      await gardenDoc.ref.update({ tonDnaId: Number(node.tonDnaId), protection: 'minted', updatedAt: Date.now() });
+    }
     return Number(node.tonDnaId);
   }
   const parentIds = Array.isArray(node.parentNodeIds) ? node.parentNodeIds : [];
@@ -166,13 +169,19 @@ async function recoverTonEntry(nodeId: string, walletAddress: string, userId: st
         || JSON.stringify(tonParentIds(entry)) !== JSON.stringify(expectedParents)) continue;
       const claimed = await db.collection('lineageNodes').where('tonDnaId', '==', dnaId).limit(2).get();
       if (claimed.docs.some((doc) => doc.id !== nodeId)) continue;
+      const attachedAt = Date.now();
       await db.runTransaction(async (tx) => {
-        const [freshNode, userDoc] = await Promise.all([tx.get(nodeRef), tx.get(db.collection('users').doc(userId))]);
+        const [freshNode, userDoc, freshGarden] = await Promise.all([
+          tx.get(nodeRef),
+          tx.get(db.collection('users').doc(userId)),
+          tx.get(db.collection('users').doc(userId).collection('garden').doc(nodeId)),
+        ]);
         if (!freshNode.exists || !userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
         if (freshNode.data()?.tonDnaId !== null && freshNode.data()?.tonDnaId !== undefined && Number(freshNode.data()?.tonDnaId) !== dnaId) {
           throw new ApiError(409, 'ton_attachment_conflict', 'The lineage node is already attached to another TON DNA');
         }
-        tx.update(nodeRef, { tonDnaId: dnaId, tonOwnerAddress: walletAddress, ownerUserId: userId, updatedAt: Date.now() });
+        tx.update(nodeRef, { tonDnaId: dnaId, tonOwnerAddress: walletAddress, tonAttachedAt: attachedAt, ownerUserId: userId, updatedAt: attachedAt });
+        if (freshGarden.exists) tx.update(freshGarden.ref, { tonDnaId: dnaId, pollenActiveAt: attachedAt, protection: 'minted', updatedAt: attachedAt });
         tx.update(userDoc.ref, { walletAddress });
       });
       await publishNodePreview(nodeId, dnaId).catch(() => null);
@@ -452,10 +461,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       try { specimen = toServerSpecimenRecord(payload.specimen); }
       catch (error) { throw new ApiError(400, 'invalid_specimen', error instanceof Error ? error.message : 'Specimen snapshot is invalid'); }
       const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
+      const nodeRef = db.collection('lineageNodes').doc(nodeId);
       let result: any = null;
       await db.runTransaction(async (tx) => {
-        const doc = await tx.get(gardenRef);
+        const [doc, nodeDoc] = await Promise.all([tx.get(gardenRef), tx.get(nodeRef)]);
         if (!doc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
+        if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
         const current = serverGardenRecord(doc.data() || {});
         if (current.growthRevision !== revision) throw new ApiError(409, 'garden_revision_conflict', 'Garden flower changed on another device');
         if (doc.data()?.slotIndex == null || doc.data()?.status !== 'active' || !doc.data()?.lastGrowthAt) throw new ApiError(409, 'garden_growth_paused', 'Garden flower is not actively placed');
@@ -469,14 +480,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (pollenDelta !== pollen || seedDelta !== seeds || pollen > cellStepBound * 3 || seeds > cellStepBound) {
           throw new ApiError(409, 'garden_yield_mismatch', 'Garden yield does not match the biological checkpoint');
         }
+        const tonDnaId = nodeDoc.data()?.tonDnaId ?? null;
+        const tonAttachedAt = Number(nodeDoc.data()?.tonAttachedAt) || 0;
+        const pollenActive = tonDnaId !== null && (!tonAttachedAt || tonAttachedAt <= Number(doc.data()?.lastGrowthAt));
+        const creditedPollen = pollenActive ? pollen : 0;
         result = {
           ...doc.data(),
           gardenSpecimen: specimen,
           gardenAge: current.gardenAge + steps,
           age: current.gardenAge + steps,
           cellCount: specimen.biology.cells.length,
-          pendingPollen: current.pendingPollen + pollen,
+          pendingPollen: pollenActive ? current.pendingPollen + creditedPollen : 0,
           pendingSeeds: current.pendingSeeds + seeds,
+          tonDnaId,
           growthRevision: revision + 1,
           lastGrowthAt: Number(doc.data()?.lastGrowthAt) + steps * GARDEN_STEP_MS,
           updatedAt: now,
@@ -881,7 +897,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (entry.dnaData !== nodeDoc.data()?.genotypeHex) throw new ApiError(409, 'ton_genotype_mismatch', 'TON DNA does not match the lineage genotype');
         const expectedContext = BigInt(`0x${String(nodeDoc.data()?.effectiveContextId)}`);
         if (entry.effectiveContextHash !== expectedContext) throw new ApiError(409, 'ton_context_mismatch', 'TON chemical context does not match the lineage node');
-        tx.update(nodeRef, { tonDnaId, tonOwnerAddress: walletAddress, ownerUserId: null, updatedAt: now });
+        tx.update(nodeRef, { tonDnaId, tonOwnerAddress: walletAddress, tonAttachedAt: now, ownerUserId: null, updatedAt: now });
+        if (gardenDoc.exists) tx.update(gardenDoc.ref, { tonDnaId, pollenActiveAt: now, protection: 'minted', updatedAt: now });
         tx.update(userDoc.ref, { walletAddress });
       });
       await publishNodePreview(nodeId, tonDnaId).catch(() => null);

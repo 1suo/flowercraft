@@ -9,7 +9,8 @@ describe('MVP user state', () => {
     const snapshot = userSnapshot(user, Date.UTC(2026, 0, 1));
     expect(snapshot.coins).toBe(0);
     expect(snapshot.pollen).toBe(0);
-    expect(snapshot.points).toBe(0);
+    expect(snapshot).not.toHaveProperty('points');
+    expect(snapshot.license.active).toBe(false);
     expect(snapshot.growth.remaining).toBe(2_000);
     expect(snapshot.seeds.remaining).toBe(10);
   });
@@ -38,13 +39,37 @@ describe('MVP user state', () => {
     expect(rollUserRecord(user, 2).gardenSpotCount).toBe(2);
   });
 
-  it('awards one point per ten spent coins while retaining remainder', () => {
+  it('spends coins without manufacturing leaderboard pollen', () => {
     const user = createUserRecord(telegram, 1);
     user.coins = 100;
     expect(spendCoins(user, 26)).toBe(true);
     expect(user.coins).toBe(74);
-    expect(user.points).toBe(2);
-    expect(user.pointCoinRemainder).toBe(6);
+    expect(user.pollen).toBe(0);
+    expect(user).not.toHaveProperty('points');
+    expect(user).not.toHaveProperty('pointCoinRemainder');
+  });
+
+  it('migrates legacy points and premium into the current pollen and license contract', () => {
+    const legacy: any = createUserRecord(telegram, 1);
+    delete legacy.license;
+    legacy.premium = { active: true, source: 'legacy-payment', grantedAt: 1 };
+    legacy.pollen = 7;
+    legacy.points = 11;
+
+    const rolled = rollUserRecord(legacy, 2);
+
+    expect(rolled.pollen).toBe(18);
+    expect(rolled.license).toMatchObject({ active: true, source: 'legacy-payment' });
+    expect(rolled).not.toHaveProperty('premium');
+    expect(rolled).not.toHaveProperty('points');
+  });
+
+  it('keeps a legacy active entitlement when an inactive license shell also exists', () => {
+    const legacy: any = createUserRecord(telegram, 1);
+    legacy.license = { active: false, source: null, grantedAt: null };
+    legacy.premium = { active: true, source: 'legacy-payment', grantedAt: 1 };
+
+    expect(rollUserRecord(legacy, 2).license).toMatchObject({ active: true, source: 'legacy-payment' });
   });
 
   it('unlocks only the current sequential task', () => {

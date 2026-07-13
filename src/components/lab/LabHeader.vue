@@ -4,7 +4,7 @@
       <img src="https://via.placeholder.com/40" alt="User Avatar" class="w-10 h-10 rounded-full mr-3">
       <div>
         <div class="text-sm text-gray-400">Matew Makonakhi</div>
-        <div class="text-lg font-normal text-green-400">1247 DNA POINTS</div>
+        <div class="text-lg font-normal text-green-400">1247 POLLEN</div>
       </div>
     </div>
     <div class="absolute left-1/2 transform -translate-x-1/2">

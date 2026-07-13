@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { TelegramUser } from './auth.js';
-import { ECONOMY, TASKS, leagueForPoints, nextUtcDay, resourceLimits, utcDayKey } from './economy.js';
+import { ECONOMY, TASKS, leagueForPollen, nextUtcDay, resourceLimits, utcDayKey } from './economy.js';
 import { Database, Transaction } from './database.js';
 
 export type UserRecord = Record<string, any>;
@@ -53,12 +53,10 @@ export function createUserRecord(user: TelegramUser, now = Date.now()): UserReco
     name: String(user.username || [user.first_name, user.last_name].filter(Boolean).join(' ') || 'Anonymous').slice(0, 64),
     username,
     photoUrl: normalizePhotoUrl(user.photo_url),
-    premium: { active: false, source: null, grantedAt: null },
+    license: { active: false, source: null, grantedAt: null },
     vipInviter: false,
     coins: 0,
     pollen: 0,
-    points: 0,
-    pointCoinRemainder: 0,
     growth: { windowStartedAt: now, usedCells: 0, reservedCells: 0 },
     seeds: { day: utcDayKey(now), used: 0 },
     dailyBonusDay: null,
@@ -80,7 +78,10 @@ export function createUserRecord(user: TelegramUser, now = Date.now()): UserReco
 }
 
 export function rollUserRecord(source: UserRecord, now = Date.now()) {
-  const premium = Boolean(source.premium?.active);
+  const currentLicense = source.license || {};
+  const legacyPremium = source.premium || {};
+  const license = Boolean(currentLicense.active || legacyPremium.active);
+  const licenseSource = currentLicense.active ? currentLicense : legacyPremium.active ? legacyPremium : currentLicense;
   const growth = {
     windowStartedAt: timestamp(source.growth?.windowStartedAt, now),
     usedCells: nonNegativeInteger(source.growth?.usedCells),
@@ -101,16 +102,14 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
     name: boundedString(source.name, 64, 'Anonymous') || 'Anonymous',
     username: normalizeUsername(boundedString(source.username, 64)),
     photoUrl: normalizePhotoUrl(source.photoUrl),
-    premium: {
-      active: premium,
-      source: nullableString(source.premium?.source, 32),
-      grantedAt: source.premium?.grantedAt == null ? null : timestamp(source.premium.grantedAt, now),
+    license: {
+      active: license,
+      source: nullableString(licenseSource.source, 32),
+      grantedAt: licenseSource.grantedAt == null ? null : timestamp(licenseSource.grantedAt, now),
     },
     vipInviter: Boolean(source.vipInviter),
     coins: nonNegativeInteger(source.coins),
-    pollen: nonNegativeInteger(source.pollen),
-    points: nonNegativeInteger(source.points),
-    pointCoinRemainder: nonNegativeInteger(source.pointCoinRemainder),
+    pollen: Math.min(Number.MAX_SAFE_INTEGER, nonNegativeInteger(source.pollen) + nonNegativeInteger(source.points)),
     growth,
     seeds,
     dailyBonusDay: nullableString(source.dailyBonusDay, 10),
@@ -135,7 +134,7 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
     createdAt: timestamp(source.createdAt, now),
     lastSync: now,
   };
-  const limits = resourceLimits(premium);
+  const limits = resourceLimits(license);
   growth.usedCells = Math.min(growth.usedCells, limits.growthCells);
   growth.reservedCells = Math.min(growth.reservedCells, Math.max(0, limits.growthCells - growth.usedCells));
   seeds.used = Math.min(seeds.used, limits.seeds);
@@ -146,9 +145,6 @@ export function spendCoins(user: UserRecord, amount: number) {
   const coins = Math.max(0, Math.floor(amount));
   if (user.coins < coins) return false;
   user.coins -= coins;
-  const total = (user.pointCoinRemainder || 0) + coins;
-  user.points += Math.floor(total / ECONOMY.pointsCoinsPerPoint);
-  user.pointCoinRemainder = total % ECONOMY.pointsCoinsPerPoint;
   return true;
 }
 
@@ -166,18 +162,17 @@ export function taskSnapshot(user: UserRecord) {
 
 export function userSnapshot(user: UserRecord, now = Date.now()) {
   const rolled = rollUserRecord(user, now);
-  const premium = Boolean(rolled.premium?.active);
-  const limits = resourceLimits(premium);
-  const league = leagueForPoints(rolled.points);
+  const license = Boolean(rolled.license?.active);
+  const limits = resourceLimits(license);
+  const league = leagueForPollen(rolled.pollen);
   return {
     id: rolled.id,
     name: rolled.name,
     username: rolled.username || null,
     photoUrl: rolled.photoUrl,
-    premium: rolled.premium,
+    license: rolled.license,
     coins: rolled.coins,
     pollen: rolled.pollen,
-    points: rolled.points,
     growth: {
       limit: limits.growthCells,
       used: rolled.growth.usedCells,
@@ -197,7 +192,7 @@ export function userSnapshot(user: UserRecord, now = Date.now()) {
       code: rolled.referralCode,
       count: rolled.referralCount || 0,
       qualifiedCount: rolled.qualifiedReferralCount || 0,
-      premiumTarget: ECONOMY.premiumReferralCount,
+      licenseTarget: ECONOMY.licenseReferralCount,
       referredBy: rolled.referredBy || null,
       vip: rolled.vipInviter,
     },

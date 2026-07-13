@@ -24,6 +24,7 @@ export const useGardenStore = defineStore('garden', () => {
   const pendingRelaxations = new Map();
   const pendingGrowth = new Map();
   let localStateHydrated = false;
+  const pollenActive = (item) => item?.tonDnaId != null || lineageStore.nodes[item?.nodeId]?.tonDnaId != null;
   const inventory = computed(() => {
     const merged = new Map(items.value.map((item) => [item.nodeId, item]));
     for (const node of Object.values(lineageStore.nodes)) {
@@ -249,7 +250,7 @@ export const useGardenStore = defineStore('garden', () => {
           cellCount: specimen.biology.cells.length,
           gardenLocalSpecimen: specimen,
           bakedMesh: specimen.bakedMesh,
-          pendingPollen: (item.pendingPollen || 0) + result.pollen,
+          pendingPollen: pollenActive(item) ? (item.pendingPollen || 0) + result.pollen : 0,
           pendingSeeds: (item.pendingSeeds || 0) + result.seeds,
           uncheckpointedSteps: localSteps + result.steps,
           uncheckpointedPollen: (item.uncheckpointedPollen || 0) + result.pollen,
@@ -298,7 +299,9 @@ export const useGardenStore = defineStore('garden', () => {
           uncheckpointedSteps: gardenLocalSpecimen ? localSteps : 0,
           uncheckpointedPollen: gardenLocalSpecimen ? Math.max(0, Number(cached?.uncheckpointedPollen) || 0) : 0,
           uncheckpointedSeeds: gardenLocalSpecimen ? Math.max(0, Number(cached?.uncheckpointedSeeds) || 0) : 0,
-          pendingPollen: Math.max(0, Number(item.pendingPollen) || 0) + (gardenLocalSpecimen ? Math.max(0, Number(cached?.uncheckpointedPollen) || 0) : 0),
+          pendingPollen: pollenActive(item)
+            ? Math.max(0, Number(item.pendingPollen) || 0) + (gardenLocalSpecimen ? Math.max(0, Number(cached?.uncheckpointedPollen) || 0) : 0)
+            : 0,
           pendingSeeds: Math.max(0, Number(item.pendingSeeds) || 0) + (gardenLocalSpecimen ? Math.max(0, Number(cached?.uncheckpointedSeeds) || 0) : 0),
           serverSynced: true,
         });
@@ -528,5 +531,5 @@ export const useGardenStore = defineStore('garden', () => {
     for (const item of [...items.value]) if (item.uncheckpointedSteps) await checkpoint(item).catch(() => {});
   };
 
-  return { items, inventory, loading, error, spotCount, spotPrice, load, buySpot, place, bakeSelected, setStatus, remove, openInLab, advanceDue, flushGrowth, collect };
+  return { items, inventory, loading, error, spotCount, spotPrice, pollenActive, load, buySpot, place, bakeSelected, setStatus, remove, openInLab, advanceDue, flushGrowth, collect };
 });

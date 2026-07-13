@@ -1,8 +1,8 @@
 <template>
-  <div class="premium-view">
-    <main class="premium-card">
+  <div class="license-view">
+    <main class="license-card">
       <LockKeyhole :size="32" class="text-orange-500" />
-      <h2>EDENICA PREMIUM</h2>
+      <h2>EDENICA LICENSE</h2>
       <p>Unlock Chemistry, 20,000 growth cells every four hours, and 100 mutation seeds each day.</p>
       <button :disabled="buying" @click="buy">{{ buying ? 'OPENING…' : 'BUY FOR 1,000 STARS' }}</button>
       <span>Or invite five growers who each accept ten generations.</span>
@@ -21,17 +21,17 @@ const buying = ref(false);
 const buy = async () => {
   buying.value = true;
   try {
-    const status = await store.purchaseProduct('premium');
-    if (status === 'paid' && store.premium.active) emit('purchased');
+    const status = await store.purchaseProduct('license');
+    if (status === 'paid' && store.license.active) emit('purchased');
   } catch (error) {
-    ui.addToast({ type: 'error', title: 'Premium purchase failed', message: error instanceof Error ? error.message : 'Payment unavailable.' });
+    ui.addToast({ type: 'error', title: 'License purchase failed', message: error instanceof Error ? error.message : 'Payment unavailable.' });
   } finally { buying.value = false; }
 };
 </script>
 <style scoped>
-.premium-view { @apply h-full flex flex-col bg-void; }
-.premium-card { @apply m-auto flex max-w-sm flex-col items-center gap-4 p-8 text-center; }
-.premium-card h2 { @apply font-mono text-xl text-white; }
-.premium-card p, .premium-card span { @apply text-sm text-dark-400; }
-.premium-card button { @apply rounded-2xl bg-orange-500 px-6 py-4 font-mono text-xs text-dark-950 disabled:opacity-60; }
+.license-view { @apply h-full flex flex-col bg-void; }
+.license-card { @apply m-auto flex max-w-sm flex-col items-center gap-4 p-8 text-center; }
+.license-card h2 { @apply font-mono text-xl text-white; }
+.license-card p, .license-card span { @apply text-sm text-dark-400; }
+.license-card button { @apply rounded-2xl bg-orange-500 px-6 py-4 font-mono text-xs text-dark-950 disabled:opacity-60; }
 </style>

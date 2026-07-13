@@ -18,13 +18,12 @@ export const useStore = defineStore('main', () => {
   const usingDevelopmentSession = ref(false);
 
   const profile = computed(() => snapshot.value ? { id: snapshot.value.id, name: snapshot.value.name, username: snapshot.value.username, photoUrl: snapshot.value.photoUrl || null } : null);
-  const premium = computed(() => snapshot.value?.premium || { active: false, source: null });
+  const license = computed(() => snapshot.value?.license || { active: false, source: null });
   const coins = computed(() => snapshot.value?.coins ?? 0);
   const pollen = computed(() => snapshot.value?.pollen ?? 0);
-  const points = computed(() => snapshot.value?.points ?? 0);
   const growth = computed(() => snapshot.value?.growth || { limit: 0, used: 0, reserved: 0, remaining: 0, resetsAt: 0, refillCost: 0 });
   const seeds = computed(() => snapshot.value?.seeds || { limit: 0, used: 0, remaining: 0, resetsAt: 0 });
-  const referral = computed(() => snapshot.value?.referral || { code: '', link: null, count: 0, qualifiedCount: 0, premiumTarget: 5, vip: false });
+  const referral = computed(() => snapshot.value?.referral || { code: '', link: null, count: 0, qualifiedCount: 0, licenseTarget: 5, vip: false });
   const task = computed(() => snapshot.value?.task || { complete: false, current: null, upcoming: [] });
   const league = computed(() => snapshot.value?.league || { id: 'sprout', name: 'Sprout', min: 0, max: 499 });
   const authenticated = computed(() => authStatus.value === 'ready' && Boolean(snapshot.value));
@@ -161,10 +160,9 @@ export const useStore = defineStore('main', () => {
     error,
     authenticated,
     profile,
-    premium,
+    license,
     coins,
     pollen,
-    points,
     growth,
     seeds,
     referral,

@@ -12,7 +12,7 @@ import { computed } from 'vue';
 import { Activity, BookOpen, FlaskConical, Leaf, LockKeyhole, ShoppingBag, Users } from 'lucide-vue-next';
 const props = defineProps<{ currentPage: string; devFeatures?: boolean; chemistryLocked?: boolean }>();
 defineEmits<{ navigate: [page: string] }>();
-const activeId = computed(() => props.currentPage === 'premium' ? 'chemistry' : props.currentPage);
+const activeId = computed(() => props.currentPage === 'license' ? 'chemistry' : props.currentPage);
 const navItems = computed(() => [
   { id: 'lab', label: 'LAB', icon: Leaf },
   { id: 'chemistry', label: 'CHEM', icon: FlaskConical, locked: props.chemistryLocked },

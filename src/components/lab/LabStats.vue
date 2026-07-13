@@ -13,8 +13,8 @@
       </div>
       
       <div class="global-resources">
-        <span class="dna-points">{{ store.points }}</span>
-        <span class="resource-label">POINTS</span>
+        <span class="pollen-total">{{ store.pollen }}</span>
+        <span class="resource-label">POLLEN</span>
       </div>
     </div>
     
@@ -33,8 +33,8 @@
         <span class="stat-value">{{ store.seeds.remaining }}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">PREMIUM</span>
-        <span class="stat-value">{{ store.premium.active ? 'YES' : 'NO' }}</span>
+        <span class="stat-label">LICENSE</span>
+        <span class="stat-value">{{ store.license.active ? 'YES' : 'NO' }}</span>
       </div>
     </div>
   </div>
@@ -80,7 +80,7 @@ const store = useStore();
   @apply flex flex-col items-end;
 }
 
-.dna-points {
+.pollen-total {
   @apply text-primary-500 font-mono font-normal text-sm;
 }
 

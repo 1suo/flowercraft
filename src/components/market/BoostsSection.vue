@@ -1,13 +1,13 @@
 <template>
   <section class="shop">
-    <article v-for="product in products" :key="product.id" class="product" :class="{ premium: product.id === 'premium' }">
-      <div class="product-icon"><Crown v-if="product.id === 'premium'" :size="22" /><span v-else class="coin-grid"><i/><i/><i/><i/></span></div>
+    <article v-for="product in products" :key="product.id" class="product" :class="{ license: product.id === 'license' }">
+      <div class="product-icon"><Crown v-if="product.id === 'license'" :size="22" /><span v-else class="coin-grid"><i/><i/><i/><i/></span></div>
       <div class="product-copy">
         <h3>{{ product.title }}</h3>
         <p>{{ product.description }}</p>
       </div>
-      <button :disabled="buying === product.id || (product.id === 'premium' && store.premium.active)" @click="buy(product.id)">
-        {{ product.id === 'premium' && store.premium.active ? 'ACTIVE' : `${product.stars} ★` }}
+      <button :disabled="buying === product.id || (product.id === 'license' && store.license.active)" @click="buy(product.id)">
+        {{ product.id === 'license' && store.license.active ? 'ACTIVE' : `${product.stars} ★` }}
       </button>
     </article>
   </section>
@@ -21,7 +21,7 @@ const store = useStore();
 const ui = useUiStore();
 const buying = ref('');
 const products = [
-  { id: 'premium', title: 'Edenica Premium', description: 'Lifetime Chemistry access, 20,000 growth cells, and 100 daily seeds.', stars: 1000 },
+  { id: 'license', title: 'Edenica License', description: 'Lifetime Chemistry access, 20,000 growth cells, and 100 daily seeds.', stars: 1000 },
   { id: 'coins_100', title: '100 Coins', description: 'App-local growth, auction, and lineage currency.', stars: 25 },
   { id: 'coins_500', title: '500 Coins', description: 'A compact coin reserve.', stars: 100 },
   { id: 'coins_1000', title: '1,000 Coins', description: 'Best for active lineage bidding.', stars: 180 },
@@ -41,7 +41,7 @@ const buy = async (id: string) => {
 <style scoped>
 .shop { @apply grid gap-3 sm:grid-cols-2; }
 .product { @apply flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3; }
-.product.premium { @apply border-orange-500/30 bg-orange-500/10 sm:col-span-2; }
+.product.license { @apply border-orange-500/30 bg-orange-500/10 sm:col-span-2; }
 .product-icon { @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-black/40 text-orange-400; }
 .product-copy { @apply min-w-0 flex-1; }
 .product h3 { @apply font-mono text-sm text-white; }

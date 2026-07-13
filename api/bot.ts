@@ -69,8 +69,8 @@ if (bot) {
       }
 
       const user = rollUserRecord(userDoc.data() || {}, now);
-      if ('premium' in product && product.premium) {
-        user.premium = user.premium?.active ? user.premium : { active: true, source: 'telegram-stars', grantedAt: now };
+      if ('license' in product && product.license) {
+        user.license = user.license?.active ? user.license : { active: true, source: 'telegram-stars', grantedAt: now };
       }
       if ('coins' in product && product.coins) user.coins += product.coins;
       user.unreadNotifications += 1;
@@ -81,12 +81,12 @@ if (bot) {
 
       if (referrerDoc?.exists) {
         const referrer = rollUserRecord(referrerDoc.data() || {}, now);
-        const referralPoints = Math.floor(product.stars * ECONOMY.referredPaymentPointPercent / 100);
-        referrer.points += referralPoints;
+        const referralCoins = Math.floor(product.stars * ECONOMY.referredPaymentCoinPercent / 100);
+        referrer.coins += referralCoins;
         referrer.unreadNotifications += 1;
-        tx.set(referrerDoc.ref, referrer, { merge: true });
+        tx.set(referrerDoc.ref, referrer);
         notificationWrite(tx, db, referrerDoc.id, `referral-payment-${chargeId}`, {
-          type: 'referral', title: 'Referral purchase', message: `A referral purchase awarded ${referralPoints} points.`
+          type: 'referral', title: 'Referral purchase', message: `A referral purchase awarded ${referralCoins} coins.`
         }, now);
       }
 

@@ -21,8 +21,11 @@
       </div>
       <div class="slot-labels">
         <button v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-100%, -100%)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
-          <span>G{{ badge.generation }}</span><strong>A{{ badge.age }}/{{ badge.targetAge }}</strong><small>{{ badge.cellCount }}c · P{{ badge.pendingPollen }} · S{{ badge.pendingSeeds }}</small>
+          <span>G{{ badge.generation }} · {{ badge.pollenActive ? 'ON-CHAIN' : 'LOCAL' }}</span>
+          <strong>Age {{ badge.age }}/{{ badge.targetAge }}</strong>
           <i><b :style="{ width: `${badge.progress}%` }" /></i>
+          <small>◇ {{ badge.pendingSeeds }} seed{{ badge.pendingSeeds === 1 ? '' : 's' }}</small>
+          <small>{{ badge.pollenActive ? `✣ ${badge.pendingPollen} pollen` : '✣ Mint to activate' }}</small>
         </button>
       </div>
       <div v-if="view === 'active'" class="lot-controls">
@@ -243,7 +246,7 @@ const rebuildScene = () => {
       }
       if (!item) return;
       const targetAge = Math.max(Number(item.targetAge ?? item.age) || 0, 1);
-      nextBadges.push({ nodeId: item.nodeId, generation: item.generation, age: Number(item.gardenAge ?? item.age) || 0, targetAge, cellCount: item.cellCount, pendingPollen: item.pendingPollen || 0, pendingSeeds: item.pendingSeeds || 0, progress: Math.min(100, (Number(item.gardenAge ?? item.age) || 0) / targetAge * 100), anchor: new THREE.Vector3(x + 1.48, y + 0.62, z + 1.48), x: 0, y: 0, visible: false });
+      nextBadges.push({ nodeId: item.nodeId, generation: item.generation, age: Number(item.gardenAge ?? item.age) || 0, targetAge, pollenActive: garden.pollenActive(item), pendingPollen: item.pendingPollen || 0, pendingSeeds: item.pendingSeeds || 0, progress: Math.min(100, (Number(item.gardenAge ?? item.age) || 0) / targetAge * 100), anchor: new THREE.Vector3(x + 1.48, y + 0.62, z + 1.48), x: 0, y: 0, visible: false });
       const baked = decodeBakedMesh(item.bakedMesh);
       const geometry = new THREE.BufferGeometry();
       const positions = baked.positions.slice();
@@ -395,7 +398,7 @@ const collectAtPointer = async (event: PointerEvent) => {
   const flowerHit = hits.find((hit: any) => hit.object?.userData?.isFlower);
   if (!flowerHit) { selectAtPointer(event); return; }
   const item = flowerHit.object.userData.item;
-  const beforePollen = Number(item.pendingPollen) || 0;
+  const beforePollen = garden.pollenActive(item) ? Number(item.pendingPollen) || 0 : 0;
   const beforeSeeds = Number(item.pendingSeeds) || 0;
   const collectibleSeeds = Math.min(beforeSeeds, Number(mainStore.seeds?.used) || 0);
   if (beforePollen <= 0 && collectibleSeeds <= 0) {
@@ -641,7 +644,7 @@ onBeforeUnmount(() => {
 .garden-viewport { @apply relative min-h-0 flex-1 overflow-hidden; touch-action: none; }
 .garden-viewport :deep(canvas) { @apply absolute inset-0 h-full w-full; }
 .slot-labels { @apply pointer-events-none absolute inset-0 z-10 overflow-hidden; }
-.slot-badge { @apply pointer-events-auto absolute left-0 top-0 flex min-w-28 flex-wrap items-baseline gap-x-1 rounded-lg border border-white/10 bg-black/80 px-2 py-1 text-left shadow-glass backdrop-blur-glass; }
+.slot-badge { @apply pointer-events-auto absolute left-0 top-0 flex min-w-32 flex-col items-stretch gap-0.5 rounded-lg border border-white/10 bg-black/80 px-2 py-1.5 text-left shadow-glass backdrop-blur-glass; }
 .slot-badge span { @apply font-mono text-[7px] uppercase tracking-wider text-primary-400; }
 .slot-badge strong { @apply font-mono text-[9px] font-normal text-white; }
 .slot-badge small { @apply font-mono text-[7px] uppercase text-dark-500; }

@@ -27,6 +27,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       let reservationDoc: DocumentSnapshot | null = null;
       let referrerDoc: DocumentSnapshot | null = null;
       let gardenDoc: DocumentSnapshot | null = null;
+      let gardenNodeDoc: DocumentSnapshot | null = null;
       if (action === 'commitGrowth') {
         const reservationId = asString(payload.reservationId, 'reservation_id', 80);
         reservationDoc = await tx.get(userRef.collection('growthReservations').doc(reservationId));
@@ -37,11 +38,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (action === 'collectGarden') {
         const nodeId = asString(payload.nodeId, 'node_id', 80);
         gardenDoc = await tx.get(userRef.collection('garden').doc(nodeId));
+        gardenNodeDoc = await tx.get(db.collection('lineageNodes').doc(nodeId));
       }
 
       const notifications: PendingNotification[] = [];
       let actionResult: Record<string, any> = {};
-      const limits = resourceLimits(Boolean(user.premium?.active));
+      const limits = resourceLimits(Boolean(user.license?.active));
 
       switch (action) {
         case 'claimDaily': {
@@ -146,14 +148,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 title: 'Referral qualified',
                 message: `${user.name} reached ${ECONOMY.qualifiedReferralGenerations} generations.`,
               });
-              if (referrer.qualifiedReferralCount >= ECONOMY.premiumReferralCount && !referrer.premium?.active) {
-                referrer.premium = { active: true, source: 'qualified-referrals', grantedAt: now };
+              if (referrer.qualifiedReferralCount >= ECONOMY.licenseReferralCount && !referrer.license?.active) {
+                referrer.license = { active: true, source: 'qualified-referrals', grantedAt: now };
                 notifications.push({
                   userId: referrerDoc.id,
-                  id: 'premium-qualified-referrals',
-                  type: 'premium',
-                  title: 'Premium unlocked',
-                  message: 'Five qualified referrals unlocked Edenica Premium.',
+                  id: 'license-qualified-referrals',
+                  type: 'license',
+                  title: 'License unlocked',
+                  message: 'Five qualified referrals unlocked the Edenica License.',
                 });
               }
             }
@@ -166,11 +168,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         case 'collectGarden': {
           if (!gardenDoc?.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
           const garden = gardenDoc.data() || {};
-          const pollen = Math.max(0, Math.floor(Number(garden.pendingPollen) || 0));
+          const pollenActive = gardenNodeDoc?.exists && gardenNodeDoc.data()?.tonDnaId !== null && gardenNodeDoc.data()?.tonDnaId !== undefined;
+          const pollen = pollenActive ? Math.max(0, Math.floor(Number(garden.pendingPollen) || 0)) : 0;
           const pendingSeeds = Math.max(0, Math.floor(Number(garden.pendingSeeds) || 0));
           const seedCapacity = Math.max(0, user.seeds.used);
           const seeds = Math.min(pendingSeeds, seedCapacity);
-          if (!pollen && !seeds) throw new ApiError(409, 'garden_harvest_empty', 'No Garden resources are ready');
+          const discardedPollen = pollenActive ? 0 : Math.max(0, Math.floor(Number(garden.pendingPollen) || 0));
+          if (!pollen && !seeds && !discardedPollen) throw new ApiError(409, 'garden_harvest_empty', 'No Garden resources are ready');
           user.pollen += pollen;
           user.seeds.used -= seeds;
           const gardenSpecimen = garden.gardenSpecimen?.biology ? {

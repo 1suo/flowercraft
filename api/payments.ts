@@ -12,7 +12,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const body = bodyObject(req);
     const productId = asString(body.productId, 'product_id', 32) as keyof typeof PRODUCTS;
     const product = PRODUCTS[productId];
-    if (!product) throw new ApiError(404, 'product_not_found', 'Payment product not found');
+    if (!product || ('legacy' in product && product.legacy)) throw new ApiError(404, 'product_not_found', 'Payment product not found');
     const token = process.env.BOT_TOKEN;
     if (!token) throw new ApiError(503, 'payments_unconfigured', 'Telegram payments are not configured');
 

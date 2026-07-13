@@ -178,13 +178,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const winner = rollUserRecord(winnerDoc.data() || {}, now);
         seller.coins += highestBid - fee;
         seller.unreadNotifications += 1;
-        const pointTotal = winner.pointCoinRemainder + highestBid;
-        winner.points += Math.floor(pointTotal / ECONOMY.pointsCoinsPerPoint);
-        winner.pointCoinRemainder = pointTotal % ECONOMY.pointsCoinsPerPoint;
         winner.unreadNotifications += 1;
 
-        tx.set(sellerRef, seller, { merge: true });
-        tx.set(winnerRef, winner, { merge: true });
+        tx.set(sellerRef, seller);
+        tx.set(winnerRef, winner);
         tx.set(entitlementRef, { nodeId: auction.nodeId, source: 'coin-auction', auctionId, acquiredAt: now }, { merge: true });
         tx.update(nodeRef, { accessCount: Math.max(0, Number(nodeDoc.data()?.accessCount) || 0) + 1, updatedAt: now });
         tx.update(auctionRef, { status: 'settled', settledAt: now, protocolFeeCoins: fee, sellerProceedsCoins: highestBid - fee });
