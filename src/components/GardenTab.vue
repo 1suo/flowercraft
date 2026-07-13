@@ -150,7 +150,7 @@ let multiPointerGesture = false;
 const activePointers = new Set<number>();
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
-const GARDEN_FLOWER_SCALE = 0.01;
+const GARDEN_FLOWER_SCALE = 0.03;
 
 const pyramidPosition = (index: number) => {
   let level = 1;
