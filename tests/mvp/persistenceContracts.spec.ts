@@ -183,6 +183,9 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/class="generation-filmstrip"[\s\S]*class="generation-carousel/);
     expect(phylogeneticTreeSource).toMatch(/Teleport to="body"[\s\S]*class="storage-backdrop"[\s\S]*class="storage-tree"/);
     expect(phylogeneticTreeSource).not.toMatch(/class="lineage-storage"/);
+    expect(phylogeneticTreeSource).toMatch(/class="lineage-canvas"[\s\S]*class="tree-connectors"[\s\S]*treeLayout\.nodes/);
+    expect(phylogeneticTreeSource).toMatch(/layoutRow[\s\S]*row,[\s\S]*column,[\s\S]*childNodes\.slice\(1\)[\s\S]*branchRow = nextRow\+\+/);
+    expect(phylogeneticTreeSource).toMatch(/parent\.row === child\.row[\s\S]*H \$\{child\.x\}[\s\S]*V \$\{childY\} H \$\{child\.x\}/);
     expect(phylogeneticTreeSource).toMatch(/class="mint"[\s\S]*emit\('mint'\)[\s\S]*class="delete"[\s\S]*emit\('delete-subtree'\)/);
     expect(phytoLabSource).toMatch(/labMode = ref<'normal' \| 'mutation' \| 'new-lineage' \| 'chemical-context'>/);
     expect(phytoLabSource).toMatch(/labMode\.value === 'mutation'[\s\S]*acceptMutation[\s\S]*labMode\.value === 'new-lineage'[\s\S]*createRoot[\s\S]*labMode\.value === 'chemical-context'[\s\S]*relinkContext/);

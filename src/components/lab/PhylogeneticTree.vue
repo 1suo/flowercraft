@@ -50,26 +50,29 @@
             <button type="button" aria-label="Close lineage storage" @click="storageOpen = false"><X :size="15" /></button>
           </header>
           <div class="storage-scroll custom-scrollbar" role="tree" aria-label="Stored lineage tree">
-            <button
-              v-for="row in treeRows"
-              :key="row.node.id"
-              class="storage-node"
-              :class="{ active: row.node.id === selectedNodeId }"
-              :style="{ paddingLeft: `${12 + row.indent}px` }"
-              role="treeitem"
-              :aria-level="row.depth + 1"
-              :aria-selected="row.node.id === selectedNodeId"
-              @click="selectStored(row.node)"
-            >
-              <span v-if="row.depth" class="tree-elbow" :style="{ left: `${row.indent - 3}px` }" aria-hidden="true" />
-              <FlowerThumbnail class="storage-thumbnail" :src="row.node.thumbnailUrl" :node-id="row.node.id" :fallback-size="12" />
-              <span class="storage-copy">
-                <span><strong>G{{ row.node.generationNum }}</strong><i><Link2 :size="9" />{{ contextLabel(row.node) }}</i></span>
-                <small>{{ row.childCount ? `${row.childCount} ${row.childCount === 1 ? 'child' : 'branches'}` : 'tip' }} · {{ row.node.tonDnaId != null ? `TON #${row.node.tonDnaId}` : (row.node.syncState || 'local') }}</small>
-              </span>
-              <ChevronRight :size="14" aria-hidden="true" />
-            </button>
-            <p v-if="!treeRows.length">No stored lineages.</p>
+            <div v-if="treeLayout.nodes.length" class="lineage-canvas" :style="{ width: `${treeLayout.width}px`, height: `${treeLayout.height}px` }">
+              <svg class="tree-connectors" :width="treeLayout.width" :height="treeLayout.height" aria-hidden="true">
+                <path v-for="edge in treeLayout.edges" :key="edge.id" :d="edge.path" />
+              </svg>
+              <button
+                v-for="entry in treeLayout.nodes"
+                :key="entry.node.id"
+                class="storage-node"
+                :class="{ active: entry.node.id === selectedNodeId }"
+                :style="{ transform: `translate3d(${entry.x}px, ${entry.y}px, 0)` }"
+                role="treeitem"
+                :aria-level="entry.column + 1"
+                :aria-selected="entry.node.id === selectedNodeId"
+                :title="`${contextLabel(entry.node)} · ${entry.node.tonDnaId != null ? `TON #${entry.node.tonDnaId}` : (entry.node.syncState || 'local')}`"
+                @click="selectStored(entry.node)"
+              >
+                <FlowerThumbnail class="storage-thumbnail" :src="entry.node.thumbnailUrl" :node-id="entry.node.id" :fallback-size="13" />
+                <span class="storage-generation">G{{ entry.node.generationNum }}</span>
+                <span class="storage-context"><Link2 :size="8" />{{ contextShortLabel(entry.node) }}</span>
+                <span v-if="entry.node.tonDnaId != null" class="storage-ton">#{{ entry.node.tonDnaId }}</span>
+              </button>
+            </div>
+            <p v-else>No stored lineages.</p>
           </div>
         </aside>
       </div>
@@ -79,7 +82,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { ChevronRight, Dices, Dna, GitFork, Link2, Trash2, Wallet, X } from 'lucide-vue-next';
+import { Dices, Dna, GitFork, Link2, Trash2, Wallet, X } from 'lucide-vue-next';
 import FlowerThumbnail from '../ui/FlowerThumbnail.vue';
 
 const props = defineProps({
@@ -94,7 +97,13 @@ const props = defineProps({
 const emit = defineEmits(['restore', 'new-lineage', 'mint', 'view-genotype', 'delete-subtree']);
 const storageOpen = ref(false);
 
-const treeRows = computed(() => {
+const TREE_COLUMN_WIDTH = 82;
+const TREE_ROW_HEIGHT = 78;
+const TREE_CARD_SIZE = 60;
+const TREE_PADDING_X = 12;
+const TREE_PADDING_Y = 10;
+
+const treeLayout = computed(() => {
   const nodes = [...props.storage];
   const byId = new Map(nodes.map((node: any) => [node.id, node]));
   const children = new Map<string, any[]>();
@@ -105,19 +114,54 @@ const treeRows = computed(() => {
       children.set(node.primaryParentNodeId, list);
     }
   }
-  const sort = (list: any[]) => list.sort((a, b) => Number(a.generation) - Number(b.generation) || Number(a.createdAt || 0) - Number(b.createdAt || 0));
-  const rows: any[] = [];
+  const activePath = new Set(props.lineage.map((node: any) => node.id));
+  const sort = (list: any[]) => list.sort((a, b) => Number(activePath.has(b.id)) - Number(activePath.has(a.id)) || Number(a.createdAt || 0) - Number(b.createdAt || 0));
+  const positioned: any[] = [];
   const visited = new Set<string>();
-  const visit = (node: any, depth: number) => {
-    if (!node || visited.has(node.id)) return;
-    visited.add(node.id);
-    const childNodes = sort([...(children.get(node.id) || [])]);
-    rows.push({ node, depth, indent: Math.min(depth, 6) * 12, childCount: childNodes.length });
-    childNodes.forEach((child) => visit(child, depth + 1));
+  let nextRow = 0;
+  const layoutRow = (start: any, row: number) => {
+    let node = start;
+    while (node && !visited.has(node.id)) {
+      visited.add(node.id);
+      const column = Math.max(0, Number(node.generation) || 0);
+      positioned.push({
+        node,
+        row,
+        column,
+        x: TREE_PADDING_X + column * TREE_COLUMN_WIDTH,
+        y: TREE_PADDING_Y + row * TREE_ROW_HEIGHT,
+      });
+      const childNodes = sort([...(children.get(node.id) || [])].filter((child) => !visited.has(child.id)));
+      const continuation = childNodes[0] || null;
+      for (const branch of childNodes.slice(1)) {
+        const branchRow = nextRow++;
+        layoutRow(branch, branchRow);
+      }
+      node = continuation;
+    }
   };
-  sort(nodes.filter((node: any) => !node.primaryParentNodeId || !byId.has(node.primaryParentNodeId))).forEach((node: any) => visit(node, 0));
-  sort(nodes.filter((node: any) => !visited.has(node.id))).forEach((node: any) => visit(node, 0));
-  return rows;
+  for (const root of sort(nodes.filter((node: any) => !node.primaryParentNodeId || !byId.has(node.primaryParentNodeId)))) {
+    if (visited.has(root.id)) continue;
+    layoutRow(root, nextRow++);
+  }
+  for (const orphan of sort(nodes.filter((node: any) => !visited.has(node.id)))) layoutRow(orphan, nextRow++);
+
+  const positionById = new Map(positioned.map((entry) => [entry.node.id, entry]));
+  const edges = positioned.flatMap((child) => {
+    const parent = child.node.primaryParentNodeId ? positionById.get(child.node.primaryParentNodeId) : null;
+    if (!parent) return [];
+    const parentRight = parent.x + TREE_CARD_SIZE;
+    const parentY = parent.y + TREE_CARD_SIZE / 2;
+    const childY = child.y + TREE_CARD_SIZE / 2;
+    const junctionX = parentRight + Math.max(8, (child.x - parentRight) / 2);
+    const path = parent.row === child.row
+      ? `M ${parentRight} ${parentY} H ${child.x}`
+      : `M ${parentRight} ${parentY} H ${junctionX} V ${childY} H ${child.x}`;
+    return [{ id: `${parent.node.id}:${child.node.id}`, path }];
+  });
+  const width = Math.max(320, ...positioned.map((entry) => entry.x + TREE_CARD_SIZE + TREE_PADDING_X));
+  const height = Math.max(92, ...positioned.map((entry) => entry.y + TREE_CARD_SIZE + TREE_PADDING_Y));
+  return { nodes: positioned, edges, width, height };
 });
 
 const selectGeneration = (node: any) => {
@@ -166,17 +210,16 @@ const contextLabel = (node: any) => !node.primaryParentNodeId ? 'Root context' :
 .storage-tree > header strong { @apply font-mono text-[10px] font-normal uppercase tracking-wider text-white; }
 .storage-tree > header small { @apply mt-0.5 font-mono text-[7px] text-dark-500; }
 .storage-tree > header button { @apply flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-dark-300; }
-.storage-scroll { @apply overflow-y-auto p-2; max-height: calc(min(72vh, 42rem) - 4.5rem - env(safe-area-inset-bottom)); }
-.storage-node { @apply relative mb-1 flex h-14 w-full items-center gap-2.5 rounded-2xl border border-transparent pr-3 text-left transition-colors hover:bg-white/5; }
-.storage-node.active { @apply border-primary-500/30 bg-primary-500/10; }
-.tree-elbow { @apply absolute top-0 h-7 w-2.5 border-b border-l border-white/15; border-bottom-left-radius: .45rem; }
-.storage-thumbnail { @apply h-11 w-11 shrink-0 rounded-xl; }
-.storage-copy { @apply flex min-w-0 flex-1 flex-col gap-0.5; }
-.storage-copy > span { @apply flex items-center gap-2; }
-.storage-copy strong { @apply font-mono text-[10px] font-normal text-white; }
-.storage-copy i { @apply flex truncate items-center gap-1 rounded-full border border-cyan-500/15 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[7px] not-italic text-cyan-100; }
-.storage-copy small { @apply truncate font-mono text-[7px] uppercase text-dark-500; }
-.storage-node > svg { @apply shrink-0 text-dark-600; }
+.storage-scroll { @apply overflow-auto p-2; max-height: calc(min(72vh, 42rem) - 4.5rem - env(safe-area-inset-bottom)); }
+.lineage-canvas { @apply relative min-w-full; }
+.tree-connectors { @apply pointer-events-none absolute inset-0 overflow-visible; }
+.tree-connectors path { fill: none; stroke: rgb(255 255 255 / .18); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.storage-node { @apply absolute left-0 top-0 h-[60px] w-[60px] overflow-hidden rounded-2xl border border-white/10 bg-black/70 text-left shadow-md transition-[border-color,filter] hover:border-white/25 hover:brightness-110; }
+.storage-node.active { @apply border-primary-400/55 ring-1 ring-primary-400/20; }
+.storage-thumbnail { @apply h-full w-full rounded-2xl; }
+.storage-generation { @apply absolute left-1 top-1 rounded-md bg-black/65 px-1 font-mono text-[7px] text-white; }
+.storage-context { @apply absolute bottom-1 left-1 flex max-w-[3.25rem] items-center gap-0.5 truncate rounded-full bg-black/70 px-1 py-0.5 font-mono text-[6px] text-cyan-100; }
+.storage-ton { @apply absolute right-1 top-1 rounded-md bg-purple-950/80 px-1 font-mono text-[6px] text-purple-100; }
 .storage-scroll > p { @apply py-6 text-center font-mono text-[9px] text-dark-500; }
 .custom-scrollbar::-webkit-scrollbar { width: 3px; height: 3px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 999px; }
