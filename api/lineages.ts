@@ -678,7 +678,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       let nodeId = requestedNodeId;
       let nodeRef = db.collection('lineageNodes').doc(nodeId);
       let replacesNodeId: string | null = null;
-      if (payload.reconcileLocal === true) {
+      if (payload.reconcileLocal !== false) {
         const existingDoc = await nodeRef.get();
         if (existingDoc.exists) {
           const existing: any = existingDoc.data() || {};

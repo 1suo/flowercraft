@@ -63,7 +63,7 @@ describe('non-destructive lineage and Garden persistence', () => {
   });
 
   it('reconciles stale retained UUIDs without surfacing ownership conflicts', () => {
-    expect(lineageApiSource).toMatch(/payload\.reconcileLocal === true/);
+    expect(lineageApiSource).toMatch(/payload\.reconcileLocal !== false/);
     expect(lineageApiSource).toMatch(/canonicalized: true/);
     expect(lineageApiSource).toMatch(/replacesNodeId = requestedNodeId[\s\S]*nodeId = crypto\.randomUUID\(\)/);
     expect(lineageStoreSource).toMatch(/const rekeyLocalNode = async[\s\S]*candidate\.parentNodeIds = candidate\.parentNodeIds\.map[\s\S]*selectedNodeId\.value = newId/);
