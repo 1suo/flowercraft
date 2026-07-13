@@ -675,8 +675,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedNodeId)) {
         throw new ApiError(400, 'invalid_node_id', 'Node id must be a UUID v4');
       }
-      const nodeId = requestedNodeId;
-      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      let nodeId = requestedNodeId;
+      let nodeRef = db.collection('lineageNodes').doc(nodeId);
+      let replacesNodeId: string | null = null;
+      if (payload.reconcileLocal === true) {
+        const existingDoc = await nodeRef.get();
+        if (existingDoc.exists) {
+          const existing: any = existingDoc.data() || {};
+          const ownsExisting = [existing.creatorId, existing.ownerUserId].some((id) => String(id || '') === userId);
+          const holdsKey = Boolean(existing.ownershipKeyHash && existing.ownershipKeyHash === keyHash);
+          const isMinted = existing.tonDnaId !== null && existing.tonDnaId !== undefined;
+          if (isMinted && comparableGenotypeHex(existing.genotypeHex) === genotypeHex) {
+            const [entitlement, gardenCopy] = await Promise.all([
+              db.collection('users').doc(userId).collection('entitlements').doc(requestedNodeId).get(),
+              db.collection('users').doc(userId).collection('garden').doc(requestedNodeId).get(),
+            ]);
+            if (existing.creatorId === userId || entitlement.exists || gardenCopy.exists) {
+              return res.status(200).json({ node: { id: existingDoc.id, ...existing }, canonicalized: true, replacesNodeId: null });
+            }
+          }
+          if (isMinted || (!ownsExisting && !holdsKey)) {
+            replacesNodeId = requestedNodeId;
+            nodeId = crypto.randomUUID();
+            nodeRef = db.collection('lineageNodes').doc(nodeId);
+          }
+        }
+      }
       const parentRefs = parentNodeIds.map((id) => db.collection('lineageNodes').doc(id));
       const entitlementRefs = parentNodeIds.map((id) => db.collection('users').doc(userId).collection('entitlements').doc(id));
       const contextRef = contextOverrideId ? db.collection('chemicalContexts').doc(contextOverrideId) : null;
@@ -766,7 +790,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
         return node;
       });
-      return res.status(200).json({ node: created });
+      if (replacesNodeId) {
+        const oldGardenRef = db.collection('users').doc(userId).collection('garden').doc(replacesNodeId);
+        const newGardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
+        await db.runTransaction(async (tx) => {
+          const [oldGarden, newGarden] = await Promise.all([tx.get(oldGardenRef), tx.get(newGardenRef)]);
+          if (!oldGarden.exists || newGarden.exists) return;
+          const garden = oldGarden.data() || {};
+          tx.set(newGardenRef, {
+            ...garden,
+            nodeId,
+            rootNodeId: created.rootNodeId,
+            primaryParentNodeId: created.primaryParentNodeId,
+            generation: created.generation,
+            genotypeHash: created.genotypeHash,
+            tonDnaId: null,
+            protection: 'local',
+            updatedAt: now,
+          });
+          tx.delete(oldGardenRef);
+        });
+      }
+      return res.status(200).json({ node: created, replacesNodeId });
     }
 
     if (action === 'setContext') {

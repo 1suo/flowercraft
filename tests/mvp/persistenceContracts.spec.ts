@@ -62,6 +62,14 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(acquireTonSource).toMatch(/existingEntitlement\.exists \? 0 : 1/);
   });
 
+  it('reconciles stale retained UUIDs without surfacing ownership conflicts', () => {
+    expect(lineageApiSource).toMatch(/payload\.reconcileLocal === true/);
+    expect(lineageApiSource).toMatch(/canonicalized: true/);
+    expect(lineageApiSource).toMatch(/replacesNodeId = requestedNodeId[\s\S]*nodeId = crypto\.randomUUID\(\)/);
+    expect(lineageStoreSource).toMatch(/const rekeyLocalNode = async[\s\S]*candidate\.parentNodeIds = candidate\.parentNodeIds\.map[\s\S]*selectedNodeId\.value = newId/);
+    expect(lineageStoreSource.match(/reconcileLocal: true/g)?.length).toBeGreaterThanOrEqual(4);
+  });
+
   it('canonicalizes equivalent genotype encodings before identity checks', () => {
     expect(lineageApiSource).toMatch(/function canonicalGenotypeHex[\s\S]*typeof value !== 'string'[\s\S]*\/\^\[0-9a-f\]\+\$\/[\s\S]*Genotype\.fromHexString\(raw\)\.toHexString\(\)/);
     expect(lineageApiSource).not.toMatch(/asString\(value, 'genotype'/);

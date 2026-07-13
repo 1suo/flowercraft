@@ -2,7 +2,7 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { useStore } from './index.js';
 import { useFlowerStore } from './flowerStore.js';
-import { deleteGardenSpecimen, deleteSpecimen, listSpecimens, loadSpecimen, saveSpecimen } from './specimenRepository.js';
+import { deleteGardenSpecimen, deleteSpecimen, listSpecimens, loadGardenSpecimen, loadSpecimen, saveGardenSpecimen, saveSpecimen } from './specimenRepository.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const ownershipKey = () => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -26,9 +26,12 @@ export const useLineageStore = defineStore('lineage', () => {
     persistenceQueue = persistenceQueue
       .catch(() => {})
       .then(task)
-      .then((serverNode) => {
-        const local = nodes.value[nodeId];
-        if (local) nodes.value[nodeId] = { ...local, ...serverNode, syncState: 'synced' };
+      .then(async (serverNode) => {
+        const resolvedId = serverNode?.id && serverNode.id !== nodeId
+          ? await rekeyLocalNode(nodeId, serverNode.id)
+          : nodeId;
+        const local = nodes.value[resolvedId];
+        if (local) nodes.value[resolvedId] = { ...local, ...serverNode, syncState: 'synced' };
         persistenceError.value = '';
         return serverNode;
       })
@@ -108,6 +111,52 @@ export const useLineageStore = defineStore('lineage', () => {
       node.flower.previewAutoGrowAge = specimen.biology?.age ?? node.flower.previewAutoGrowAge;
     }
     return true;
+  };
+
+  const rekeyLocalNode = async (oldId, newId) => {
+    if (!oldId || !newId || oldId === newId) return newId || oldId;
+    const node = nodes.value[oldId];
+    if (!node) return newId;
+    node.id = newId;
+    nodes.value[newId] = node;
+    delete nodes.value[oldId];
+    const affected = [node];
+    for (const candidate of Object.values(nodes.value)) {
+      let changed = false;
+      if (Array.isArray(candidate.parentNodeIds) && candidate.parentNodeIds.includes(oldId)) {
+        candidate.parentNodeIds = candidate.parentNodeIds.map((id) => id === oldId ? newId : id);
+        changed = true;
+      }
+      if (candidate.primaryParentNodeId === oldId) { candidate.primaryParentNodeId = newId; changed = true; }
+      if (candidate.rootNodeId === oldId) { candidate.rootNodeId = newId; changed = true; }
+      if (changed && candidate !== node) affected.push(candidate);
+    }
+    if (selectedNodeId.value === oldId) selectedNodeId.value = newId;
+    if (branchTipNodeId.value === oldId) branchTipNodeId.value = newId;
+    try {
+      if (localStorage.getItem(selectionKey()) === oldId) localStorage.setItem(selectionKey(), newId);
+      if (localStorage.getItem(branchTipKey()) === oldId) localStorage.setItem(branchTipKey(), newId);
+      const oldMeshKey = `flowercraft:garden-mesh:${userId()}:${oldId}`;
+      const newMeshKey = `flowercraft:garden-mesh:${userId()}:${newId}`;
+      const mesh = localStorage.getItem(oldMeshKey);
+      if (mesh) localStorage.setItem(newMeshKey, mesh);
+      localStorage.removeItem(oldMeshKey);
+      const stateKey = `flowercraft:garden-state:${userId()}`;
+      const state = JSON.parse(localStorage.getItem(stateKey) || 'null');
+      if (Array.isArray(state?.items)) {
+        state.items = state.items.map((item) => item.nodeId === oldId ? { ...item, nodeId: newId } : item);
+        localStorage.setItem(stateKey, JSON.stringify(state));
+      }
+    } catch {}
+    const storedSpecimen = node.specimen || await loadSpecimen(userId(), oldId).catch(() => null);
+    if (storedSpecimen) await persistSpecimen(newId, storedSpecimen);
+    await deleteSpecimen(userId(), oldId).catch(() => {});
+    const gardenSpecimen = await loadGardenSpecimen(userId(), oldId).catch(() => null);
+    if (gardenSpecimen) await saveGardenSpecimen(userId(), newId, gardenSpecimen).catch(() => {});
+    await deleteGardenSpecimen(userId(), oldId).catch(() => {});
+    await Promise.all(affected.filter((candidate) => candidate !== node && candidate.specimen)
+      .map((candidate) => persistSpecimen(candidate.id, candidate.specimen).catch(() => false)));
+    return newId;
   };
 
   const attachStoredSpecimen = async (node) => {
@@ -210,6 +259,7 @@ export const useLineageStore = defineStore('lineage', () => {
         primaryParentNodeId: null,
         contextOverrideId: context.contextId,
         ownershipKey: localNode.ownershipKey,
+        reconcileLocal: true,
         source,
       });
         return result.node;
@@ -256,6 +306,7 @@ export const useLineageStore = defineStore('lineage', () => {
       primaryParentNodeId: parent.id,
       contextOverrideId: context?.contextId || null,
       ownershipKey: local.ownershipKey,
+      reconcileLocal: true,
       source,
       });
       return result.node;
@@ -347,11 +398,13 @@ export const useLineageStore = defineStore('lineage', () => {
       primaryParentNodeId: node.primaryParentNodeId || null,
       contextOverrideId,
       ownershipKey: node.ownershipKey,
+      reconcileLocal: true,
       source: node.source || (node.primaryParentNodeId ? 'mutation' : 'generated'),
     });
-    nodes.value[nodeId] = { ...node, ...result.node, contextOverrideId, syncState: 'synced' };
+    const resolvedId = result.node.id !== nodeId ? await rekeyLocalNode(nodeId, result.node.id) : nodeId;
+    nodes.value[resolvedId] = { ...nodes.value[resolvedId], ...result.node, contextOverrideId, syncState: 'synced' };
     visiting.delete(nodeId);
-    return nodes.value[nodeId];
+    return nodes.value[resolvedId];
   };
 
   const removeLocalNode = (nodeId) => {
@@ -410,8 +463,10 @@ export const useLineageStore = defineStore('lineage', () => {
         primaryParentNodeId,
         contextOverrideId,
         ownershipKey: node.ownershipKey,
+        reconcileLocal: true,
         source: node.source || 'mutation',
       });
+      if (saved.node.id !== node.id) await rekeyLocalNode(node.id, saved.node.id);
       nodes.value[node.id] = { ...node, ...saved.node, ownershipKey: node.ownershipKey, syncState: 'synced' };
     }
     const prepared = await mainStore.lineageAction('prepareMint', {
