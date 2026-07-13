@@ -4,6 +4,9 @@ import tonCatalogSource from '../../api/_utils/tonCatalog.ts?raw';
 import marketStoreSource from '../../src/store/marketStore.js?raw';
 import previewApiSource from '../../api/previews.ts?raw';
 import flowerRendererSource from '../../src/components/FlowerRenderer.vue?raw';
+import lineageApiSource from '../../api/lineages.ts?raw';
+import lineageStoreSource from '../../src/store/lineageStore.js?raw';
+import flowerStoreSource from '../../src/store/flowerStore.js?raw';
 
 describe('chain-backed TON catalog and previews', () => {
   it('discovers DNA from TON instead of requiring an attached lineage projection', () => {
@@ -24,5 +27,13 @@ describe('chain-backed TON catalog and previews', () => {
     expect(flowerRendererSource).toMatch(/image\/webp/);
     expect(previewApiSource).toMatch(/requireTelegramUser/);
     expect(previewApiSource).toMatch(/storePrivatePreview/);
+  });
+
+  it('recovers late mint confirmation before a retry can send a duplicate', () => {
+    expect(lineageStoreSource).toMatch(/lineageAction\('recoverTon'/);
+    expect(lineageApiSource).toMatch(/entry\.effectiveContextHash !== expectedEffective/);
+    expect(lineageApiSource).toMatch(/claimed\.docs\.some/);
+    expect(flowerStoreSource).toMatch(/attempts = 60/);
+    expect(flowerStoreSource).toMatch(/keep polling/);
   });
 });

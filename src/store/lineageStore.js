@@ -441,18 +441,28 @@ export const useLineageStore = defineStore('lineage', () => {
         throw new Error('Parent DNA must be confirmed before its child can be minted.');
       }
       mintingProgress.value = { current: index + 1, total: unminted.length, generation: node.generation };
-      const entry = await flowerStore.deployDna(tonConnectUI, {
-        genotype: node.flower.genotype,
-        parentDnaIds: primaryParent ? [primaryParent.tonDnaId] : [],
-        primaryParentDnaId: primaryParent?.tonDnaId ?? null,
-        contextOverrideHash: node.contextOverrideId,
-      });
-      await mainStore.lineageAction('attachTon', {
-        nodeId: node.id,
-        tonDnaId: Number(entry.id),
-        walletAddress,
-      });
-      nodes.value[node.id] = { ...node, tonDnaId: Number(entry.id), tonOwnerAddress: walletAddress };
+      let recovered = await mainStore.lineageAction('recoverTon', { nodeId: node.id, walletAddress });
+      if (recovered.tonDnaId === null || recovered.tonDnaId === undefined) {
+        try {
+          const entry = await flowerStore.deployDna(tonConnectUI, {
+            genotype: node.flower.genotype,
+            parentDnaIds: primaryParent ? [primaryParent.tonDnaId] : [],
+            primaryParentDnaId: primaryParent?.tonDnaId ?? null,
+            contextOverrideHash: node.contextOverrideId,
+            effectiveContextHash: node.effectiveContextId,
+          });
+          await mainStore.lineageAction('attachTon', {
+            nodeId: node.id,
+            tonDnaId: Number(entry.id),
+            walletAddress,
+          });
+          recovered = { tonDnaId: Number(entry.id) };
+        } catch (error) {
+          recovered = await mainStore.lineageAction('recoverTon', { nodeId: node.id, walletAddress }).catch(() => ({ tonDnaId: null }));
+          if (recovered.tonDnaId === null || recovered.tonDnaId === undefined) throw error;
+        }
+      }
+      nodes.value[node.id] = { ...node, tonDnaId: Number(recovered.tonDnaId), tonOwnerAddress: walletAddress };
     }
     if (unminted.length) await mainStore.gameAction('recordMint', { nodeId: selectedNodeId.value });
     mintingProgress.value = null;

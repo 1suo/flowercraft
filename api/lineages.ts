@@ -14,6 +14,7 @@ import { publishNodePreview, withPreviewUrls } from './_utils/previews.js';
 const GARDEN_STEP_MS = 60_000;
 // Each deleted node can consume two Firestore writes (lineage + Garden record).
 const MAX_SUBTREE_NODES = 200;
+const MAX_TON_RECOVERY_SCAN = 100;
 
 function serializeNode(doc: DocumentSnapshot) {
   return { id: doc.id, ...doc.data() };
@@ -111,6 +112,74 @@ async function verifyTonOwner(dnaId: bigint, walletAddress: string) {
   const expected = Address.parse(walletAddress);
   if (!entry.owner.equals(expected)) throw new ApiError(409, 'ton_owner_mismatch', 'Connected wallet does not own this DNA');
   return entry;
+}
+
+const tonParentIds = (entry: any) => entry.parentDnaIds.keys().map(Number).sort((a: number, b: number) => a - b);
+
+async function recoverTonEntry(nodeId: string, walletAddress: string, userId: string) {
+  const nodeRef = db.collection('lineageNodes').doc(nodeId);
+  const nodeDoc = await nodeRef.get();
+  if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
+  const node: any = nodeDoc.data() || {};
+  const gardenDoc = await db.collection('users').doc(userId).collection('garden').doc(nodeId).get();
+  const locallyOwned = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
+  if (node.creatorId !== userId && node.ownerUserId !== userId && !locallyOwned) {
+    throw new ApiError(403, 'node_owner_required', 'Only the genotype creator or current owner can recover minted DNA');
+  }
+  if (node.tonDnaId !== null && node.tonDnaId !== undefined) {
+    await verifyTonOwner(BigInt(node.tonDnaId), walletAddress);
+    return Number(node.tonDnaId);
+  }
+  const parentIds = Array.isArray(node.parentNodeIds) ? node.parentNodeIds : [];
+  const parentDocs = parentIds.length
+    ? await db.getAll(...parentIds.map((id: string) => db.collection('lineageNodes').doc(String(id))))
+    : [];
+  const expectedParents = parentDocs.map((doc) => Number(doc.data()?.tonDnaId)).filter(Number.isFinite).sort((a, b) => a - b);
+  if (expectedParents.length !== parentIds.length) return null;
+  const primaryParent = node.primaryParentNodeId
+    ? parentDocs.find((doc) => doc.id === String(node.primaryParentNodeId))
+    : null;
+  const expectedPrimary = primaryParent ? Number(primaryParent.data()?.tonDnaId) : null;
+  const expectedOwner = Address.parse(walletAddress);
+  const expectedEffective = BigInt(`0x${String(node.effectiveContextId).replace(/^0x/, '')}`);
+  const expectedOverride = node.contextOverrideId
+    ? BigInt(`0x${String(node.contextOverrideId).replace(/^0x/, '')}`)
+    : null;
+  const contractAddress = process.env.DNA_CONTRACT_ADDRESS;
+  const endpoint = process.env.TON_RPC_URL;
+  if (!contractAddress || !endpoint) throw new ApiError(503, 'ton_unconfigured', 'TON ownership verification is not configured');
+  const client = new TonClient({ endpoint, apiKey: process.env.TON_RPC_API_KEY });
+  const contract = client.open(DnaStore.fromAddress(Address.parse(contractAddress)));
+  const nextId = Number(await contract.getGetNextDnaId());
+  const firstId = Math.max(0, nextId - MAX_TON_RECOVERY_SCAN);
+  for (let upper = nextId - 1; upper >= firstId; upper -= 6) {
+    const ids = Array.from({ length: Math.min(6, upper - firstId + 1) }, (_, offset) => upper - offset);
+    const entries = await Promise.all(ids.map((dnaId) => contract.getGetDnaById(BigInt(dnaId))));
+    for (let offset = 0; offset < entries.length; offset += 1) {
+      const dnaId = ids[offset];
+      const entry = entries[offset];
+      if (!entry.owner.equals(expectedOwner)
+        || entry.dnaData !== node.genotypeHex
+        || entry.effectiveContextHash !== expectedEffective
+        || entry.contextOverrideHash !== expectedOverride
+        || (entry.primaryParentDnaId === null ? null : Number(entry.primaryParentDnaId)) !== expectedPrimary
+        || JSON.stringify(tonParentIds(entry)) !== JSON.stringify(expectedParents)) continue;
+      const claimed = await db.collection('lineageNodes').where('tonDnaId', '==', dnaId).limit(2).get();
+      if (claimed.docs.some((doc) => doc.id !== nodeId)) continue;
+      await db.runTransaction(async (tx) => {
+        const [freshNode, userDoc] = await Promise.all([tx.get(nodeRef), tx.get(db.collection('users').doc(userId))]);
+        if (!freshNode.exists || !userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
+        if (freshNode.data()?.tonDnaId !== null && freshNode.data()?.tonDnaId !== undefined && Number(freshNode.data()?.tonDnaId) !== dnaId) {
+          throw new ApiError(409, 'ton_attachment_conflict', 'The lineage node is already attached to another TON DNA');
+        }
+        tx.update(nodeRef, { tonDnaId: dnaId, tonOwnerAddress: walletAddress, ownerUserId: userId, updatedAt: Date.now() });
+        tx.update(userDoc.ref, { walletAddress });
+      });
+      await publishNodePreview(nodeId, dnaId).catch(() => null);
+      return dnaId;
+    }
+  }
+  return null;
 }
 
 async function inheritedDescendants(nodeId: string) {
@@ -800,6 +869,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
       await publishNodePreview(nodeId, tonDnaId).catch(() => null);
       return res.status(200).json({ nodeId, tonDnaId });
+    }
+
+    if (action === 'recoverTon') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const walletAddress = asString(payload.walletAddress, 'wallet_address', 128);
+      const tonDnaId = await recoverTonEntry(nodeId, walletAddress, userId);
+      return res.status(200).json({ nodeId, tonDnaId, recovered: tonDnaId !== null });
     }
 
     if (action === 'acquireTon') {

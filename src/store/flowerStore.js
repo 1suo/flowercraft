@@ -359,16 +359,20 @@ export const useFlowerStore = defineStore("flower", () => {
     });
   };
 
-  const waitForDna = async (startId, predicate, attempts = 20) => {
+  const waitForDna = async (startId, predicate, attempts = 60) => {
     for (let attempt = 0; attempt < attempts; attempt += 1) {
-      const nextId = await contract.getGetNextDnaId();
-      for (let id = startId; id < nextId; id += 1n) {
-        const entry = await contract.getGetDnaById(id);
-        if (predicate(entry)) return entry;
+      try {
+        const nextId = await contract.getGetNextDnaId();
+        for (let id = startId; id < nextId; id += 1n) {
+          const entry = await contract.getGetDnaById(id);
+          if (predicate(entry)) return entry;
+        }
+      } catch {
+        // TON RPCs can lag or briefly fail after wallet broadcast; keep polling.
       }
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
-    throw new Error("TON transaction was sent but contract confirmation timed out.");
+    throw new Error("TON transaction was sent but confirmation is still pending. Retry mint to recover it without sending a duplicate.");
   };
 
   const deployDna = async (tonConnectUI, options) => {
@@ -381,6 +385,13 @@ export const useFlowerStore = defineStore("flower", () => {
     const contextOverrideHash = options.contextOverrideHash
       ? BigInt(`0x${String(options.contextOverrideHash).replace(/^0x/, "")}`)
       : null;
+    const effectiveContextHash = options.effectiveContextHash
+      ? BigInt(`0x${String(options.effectiveContextHash).replace(/^0x/, "")}`)
+      : null;
+    const expectedParentIds = [...(options.parentDnaIds || [])].map((id) => BigInt(id)).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+    const expectedPrimaryParentId = options.primaryParentDnaId === null || options.primaryParentDnaId === undefined
+      ? null
+      : BigInt(options.primaryParentDnaId);
     const message = {
       $$type: "DeployDna",
       queryId: BigInt(Date.now()),
@@ -391,7 +402,16 @@ export const useFlowerStore = defineStore("flower", () => {
     };
     const body = beginCell().store(storeDeployDna(message)).endCell();
     await sendContractMessage(tonConnectUI, body, toNano("0.1"));
-    return waitForDna(startId, (entry) => entry.owner.equals(wallet) && entry.dnaData === genotypeHex && entry.contextOverrideHash === contextOverrideHash);
+    return waitForDna(startId, (entry) => {
+      const parentIds = entry.parentDnaIds.keys().sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+      return entry.owner.equals(wallet)
+        && entry.dnaData === genotypeHex
+        && entry.contextOverrideHash === contextOverrideHash
+        && (effectiveContextHash === null || entry.effectiveContextHash === effectiveContextHash)
+        && entry.primaryParentDnaId === expectedPrimaryParentId
+        && parentIds.length === expectedParentIds.length
+        && parentIds.every((id, index) => id === expectedParentIds[index]);
+    });
   };
 
   const setDnaPrice = async (tonConnectUI, dnaId, priceNano) => {
