@@ -576,3 +576,9 @@
      Files changed: api/lineages.ts, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
      Docs updated: api/NEOLIT.md (CONTAINER level), src/store/NEOLIT.md (COMPONENT level), TODO.org
      Notes: Accessible canonical minted rows now hydrate stale local metadata instead of being re-saved. A retained UUID occupied by another user's unminted row receives a fresh server UUID; local lineage references, selection, IndexedDB specimens, Garden mesh/state caches, and the user-scoped server Garden row follow the replacement. The focused reconciliation/canonical tests and `npx vue-tsc --noEmit` pass. The full MVP run passed 66/67; its unrelated concurrent Garden copy assertion still expected removed text `Mint to activate`. Code commit: 41abfbd.
+
+*** Agent Notes
+     [2026-07-13] Made retained UUID reconciliation server-default.
+     Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: TODO.org
+     Notes: `saveNode` now reconciles stale/colliding retained identifiers unless explicitly disabled, so an older Telegram-cached client cannot surface `node_id_conflict`. The focused regression test and `npx vue-tsc --noEmit` pass. Code commit: 206ddbf.
