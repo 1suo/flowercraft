@@ -1601,3 +1601,10 @@
     Docs updated: scripts/NEOLIT.md, src/components/NEOLIT.md, src/flower/TODO.org
     Notes: Moved each projected flower label to the cube top center plus a fixed 12 px downward screen offset. Orthographic zoom now selects compact provenance-only, age/progress, or full-resource label detail. Visibility rays ignore the labelled specimen's own face mesh while retaining occlusion by other flowers and cells. Removed discrete angle buttons and the forced yaw animation; one pointer freely orbits while two fingers dolly and pan. Harvest feedback now uses a light short haptic, one bounded 1.8% mesh pulse, and five slow low-travel particles.
     Status: WAITING
+
+*** Agent Notes
+    [2026-07-13] Tightened Garden LOD, added violet minting, wind harvest, and storage deletion
+    Files changed: scripts/core-invariants.mjs, src/components/GardenTab.vue, src/store/gardenStore.js, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: scripts/NEOLIT.md, src/components/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Moved medium/full label detail to zoom 1.2/2.1, replaced passive local pollen copy with a violet Mint action that delegates to the existing selected-lineage TON workflow, and changed collection particles from radial travel to a shared one-second diagonal breeze. Garden storage is now toolbar-accessible without a free slot and offers warned two-step deletion only for local unminted branches. Preview flushes/persists known local descendants first; confirmed deletion removes every returned id from retained specimens, Garden metadata, and mesh caches so local reconciliation cannot restore it. Documented violet as the blockchain-action UI semantic.
+    Status: WAITING

@@ -42,6 +42,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 - Loads server biological/topology records plus server-owned slot assignments, spot count, and price; purchasing and placement are separate, so unplaced flowers remain available.
 - Storage inventory is the union of Garden records and retained lineage nodes with complete grown specimens. A grown current flower is available for placement even before it has a server Garden row; placement first synchronizes that specimen, then assigns the slot.
 - Reopening selects an already hydrated session flower synchronously when available. Otherwise it loads canonical lineage metadata and hydrates server biological state directly; locally cached relaxation is applied only when its topology signature matches.
+- Garden label minting reuses `openInLab()` only to hydrate/select the requested specimen, without navigating away, then calls the lineage store's existing `mintSelected()` orchestration. It does not implement a second TON transaction path.
 - Bakes are cached only under per-user/per-node `localStorage` keys and attached as visual warm starts. Complete local specimens, including cell-id relaxation coordinates, use IndexedDB; large biological payloads are never mirrored into `localStorage`.
 - New cache entries include genotype hex and complete chemical context as a restoration fallback. Garden prefers canonical `loadNode`, but can rebuild a fresh Flower locally when that request fails and a complete cached lineage snapshot exists.
 - A separate per-user local Garden-state mirror stores inventory metadata, slot assignments/count, and price without duplicating mesh blobs. This metadata remains valid when the mesh cache is absent or evicted. Garden hydrates it immediately, reconciles with API storage, and rewrites it after purchase, placement, bake, archive, or deletion.
@@ -56,6 +57,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 
 ### Local Subtree Deletion
 - The selected creator-owned unminted node can request an authoritative descendant preview and then delete its complete local subtree (bounded to 200 nodes so lineage plus Garden deletes remain within one transaction). Any minted/acquired/non-owned node blocks the operation. Server deletion removes lineage/Garden records transactionally; the client removes matching IndexedDB/mesh/session records and selects the surviving parent.
+- Before previewing from retained Garden storage, the lineage store flushes queued writes and persists locally known unminted descendants so the server preview cannot omit an offline child. The Garden store then forgets every deleted id from its local metadata mirror; a later server merge cannot resurrect the removed branch.
 
 ### Market Store (`marketStore.js`)
 - Owns grid/graph filters and pagination, fixed-price TON actions, app-coin auctions, and market loading/error state.
