@@ -7,6 +7,9 @@ import flowerRendererSource from '../../src/components/FlowerRenderer.vue?raw';
 import lineageApiSource from '../../api/lineages.ts?raw';
 import lineageStoreSource from '../../src/store/lineageStore.js?raw';
 import flowerStoreSource from '../../src/store/flowerStore.js?raw';
+import previewStoreSource from '../../src/store/previewStore.js?raw';
+import dnaItemSource from '../../src/components/market/DnaItem.vue?raw';
+import lineageGraphSource from '../../src/components/market/LineageGraph.vue?raw';
 
 describe('chain-backed TON catalog and previews', () => {
   it('discovers DNA from TON instead of requiring an attached lineage projection', () => {
@@ -35,5 +38,12 @@ describe('chain-backed TON catalog and previews', () => {
     expect(lineageApiSource).toMatch(/claimed\.docs\.some/);
     expect(flowerStoreSource).toMatch(/attempts = 60/);
     expect(flowerStoreSource).toMatch(/keep polling/);
+  });
+
+  it('keeps captured previews visible across linked in-session listings', () => {
+    expect(previewStoreSource).toMatch(/URL\.createObjectURL\(blob\)/);
+    expect(previewStoreSource).toMatch(/URL\.revokeObjectURL\(previous\)/);
+    expect(dnaItemSource).toMatch(/item\.lineageNodeId \|\| item\.id/);
+    expect(lineageGraphSource).toMatch(/node\.lineageNodeId \|\| node\.id/);
   });
 });

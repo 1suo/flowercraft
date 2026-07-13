@@ -8,7 +8,11 @@ export const usePreviewStore = defineStore('previews', () => {
   const queues = new Map();
 
   const setUrl = (nodeId, url) => {
-    if (url) urls.value = { ...urls.value, [nodeId]: url };
+    if (url) {
+      const previous = urls.value[nodeId];
+      urls.value = { ...urls.value, [nodeId]: url };
+      if (previous?.startsWith?.('blob:') && previous !== url) URL.revokeObjectURL(previous);
+    }
     return url || null;
   };
 
@@ -18,9 +22,14 @@ export const usePreviewStore = defineStore('previews', () => {
     const queued = previous.catch(() => {}).then(async () => {
       const blob = await renderer.captureThumbnail();
       if (!blob) return null;
-      const result = await mainStore.uploadPreview(nodeId, revision, blob);
-      setUrl(nodeId, result.thumbnailUrl);
-      return result;
+      const localUrl = setUrl(nodeId, URL.createObjectURL(blob));
+      try {
+        const result = await mainStore.uploadPreview(nodeId, revision, blob);
+        setUrl(nodeId, result.thumbnailUrl);
+        return { ...result, thumbnailUrl: result.thumbnailUrl || localUrl };
+      } catch {
+        return { preview: null, thumbnailUrl: localUrl, persisted: false };
+      }
     });
     queues.set(nodeId, queued);
     return queued.finally(() => { if (queues.get(nodeId) === queued) queues.delete(nodeId); });

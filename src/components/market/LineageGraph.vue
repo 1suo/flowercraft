@@ -3,7 +3,7 @@
     <div v-for="generation in generations" :key="generation" class="generation-band">
       <span class="generation-label">G{{ generation }}</span>
       <button v-for="node in byGeneration[generation]" :key="node.id" :class="{ center: node.id === graph.centerId }" @click="$emit('select', node.id)">
-        <FlowerThumbnail class="graph-thumbnail" :src="node.thumbnailUrl" :node-id="node.id" :fallback-size="14" />
+        <FlowerThumbnail class="graph-thumbnail" :src="node.thumbnailUrl" :node-id="node.lineageNodeId || node.id" :fallback-size="14" />
         <strong>{{ short(node.genotypeHash) }}</strong>
         <small>{{ node.childCount }} child · {{ node.purchaseCount }} buy · {{ node.bidCount }} bid</small>
         <span class="context"><FlaskConical :size="10" />{{ graph.contexts[node.effectiveContextId]?.name || short(node.effectiveContextId) }} · {{ node.contextOverrideId ? 'attached' : 'inherited' }}</span>
