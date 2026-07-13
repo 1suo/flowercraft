@@ -18,7 +18,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 - **`GET|POST /api/market`** pages grid data and performs app-coin auction creation, bid escrow/refund, anti-sniping extension, and settlement.
 - **`GET|POST /api/previews`** accepts bounded authenticated WebP thumbnails, returns owner-only signed URLs for unminted DNA, and publishes immutable public copies after verified TON attachment.
 - **`POST /api/payments`** creates server-priced Telegram Stars (`XTR`) invoice links; goods are delivered only by the bot's successful-payment handler.
-- **`GET|POST /api/leaderboard`** selects the authenticated user's point league, pages 20 users, and returns the league top five.
+- **`GET|POST /api/leaderboard`** selects the authenticated user's pollen league, pages 20 users, and returns the league top five.
 - **`GET|POST /api/notifications`** pages notifications and marks them read.
 - **`POST /api/bot`** handles `/start`, support/terms commands, pre-checkout validation, and idempotent successful-payment delivery.
 
@@ -38,14 +38,14 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 4. **Garden:** Lab uploads a validated biological specimen state whose hypergraph supplies mesh topology -> `users/{id}/garden/{nodeId}` stores it independently of optional `slotIndex`. Baked positions and cell-id relaxation coordinates are stripped from requests, responses, and persisted records; listing rewrites legacy coordinate-bearing records to the server-only contract. Molecule graphs are deduplicated inside the biological snapshot. One spot is implicit; `buyGardenSpot` atomically spends the server price and increments `gardenSpotCount`, while `setGardenSlot` clears any prior occupant. Only owned unminted childless tips are deletable; protected records are archive-only.
    - `gardenSpotCount` is part of normalized user state and survives every Telegram sync. Pre-field accounts receive one compensating second spot. Saving a newer lineage tip transfers the parent's display slot to it; deleting that tip transfers the slot back. `loadNode` accepts the user's locally stored record as access evidence before returning canonical genotype/context.
    - The authoritative capacity is isolated in `users/{id}/gardenState/config`; list/purchase/placement migrate from the legacy user field and assigned slots. General user synchronization cannot overwrite this document.
-4. **Payment:** app requests catalog invoice -> Telegram pre-checkout validates payload/amount -> `successful_payment` grants premium/coins once -> snapshot refresh.
+4. **Payment:** app requests catalog invoice -> Telegram pre-checkout validates payload/amount -> `successful_payment` grants a lifetime license or coins once -> snapshot refresh. Historical `premium` orders and account fields migrate to the license contract on read.
 5. **Auction:** transactional bid escrows coins and refunds the prior leader -> closing-time settlement pays seller, burns fee, and grants entitlement once.
 6. **TON catalog:** market reads reconcile bounded DNA Store entries into `tonDna` projection documents. Exact genotype/context/parent matches repair missed lineage attachments; unmatched chain entries remain visible with limited off-chain actions. Authenticated mint recovery additionally requires the connected owner address and refuses a TON id already attached to another lineage node.
 7. **Preview:** a client captures the current coherent renderer revision -> `/api/previews` validates and stores an owner-private WebP -> mint attachment copies the same content-addressed object into the public minted bucket.
 
 ## Security Boundaries
 - The MVP bounds and idempotently records client simulation telemetry but does not replay the biological engine server-side.
-- Garden checkpoints additionally require elapsed server time, the expected optimistic revision/age, monotonic pollen/seed id deltas, and per-cell/step yield ceilings before pending resources are credited.
+- Garden checkpoints additionally require elapsed server time, the expected optimistic revision/age, monotonic pollen/seed id deltas, and per-cell/step yield ceilings. Seed yield is credited for every placed flower; pollen is credited only when the Garden record references a confirmed TON DNA and the lineage projection agrees. Pre-mint pollen is discarded rather than banked for later minting.
 - Stars delivery keys on `telegram_payment_charge_id`; rewards and settlements use stable request/event ids.
 - Full chemical context is verified against a canonical SHA-256 hash before storage and before TON provenance is recorded.
 - A matching retained specimen capability, or a user-scoped Garden record marked `local`, may repair stale `ownerUserId` metadata for the same unminted node during management/mint preflight; acquired and minted records never grant this repair path.

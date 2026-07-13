@@ -47,8 +47,8 @@ Tracked Supabase Postgres schema and indexes. See `supabase/NEOLIT.md`.
 - **Interaction:** Environment-selected Edenica DNA Store v2 via `flowerStore.js` and TonConnect. The contract owns fixed-price transfers; Supabase Postgres owns app-coin lineage-access auctions.
 
 ### 6. MVP Persistence and Economy
-- Supabase Postgres stores Telegram-authenticated user resources, lineage/context projections, acquired lineage access, tasks, notifications, payments, and off-chain auctions in an indexed JSONB document table. There is no Firebase data migration; the Supabase database starts empty.
-- The server is authoritative for coins, points, premium, growth capacity, seeds, referral rewards, task claims, and payment delivery. Client event requests are bounded and idempotent.
+- Supabase Postgres stores Telegram-authenticated user resources, lineage/context projections, acquired lineage access, tasks, notifications, payments, and off-chain auctions in an indexed JSONB document table. Pollen is the sole ranking score and is harvestable only from confirmed on-chain Garden flowers; seeds remain available to local flowers. There is no Firebase data migration; the Supabase database starts empty.
+- The server is authoritative for coins, pollen, licenses, growth capacity, seeds, referral rewards, task claims, and payment delivery. Client event requests are bounded and idempotent.
 - A global lineage is a tree of genotype nodes. Each root has a chemical-context reference; descendants inherit the nearest ancestor context unless they attach an override. Full molecule graphs remain off-chain while TON stores the matching 256-bit context hash.
 
 ## Critical Workflows
