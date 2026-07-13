@@ -198,7 +198,14 @@ export const useGardenStore = defineStore('garden', () => {
         age: specimen.biology?.age || 0,
         cellCount: specimen.biology?.cells?.length || bakedMesh.vertexCount,
       });
-      serverItem = { ...saved.item, bakedMesh, specimen, serverSynced: true };
+      serverItem = {
+        ...saved.item,
+        bakedMesh,
+        specimen,
+        preview: saved.item.preview || node.preview || null,
+        thumbnailUrl: saved.item.thumbnailUrl || node.thumbnailUrl || null,
+        serverSynced: true,
+      };
       cacheMesh(serverItem, { node, contextSource: node.contextSource || [] });
       items.value = [serverItem, ...items.value.filter((candidate) => candidate.nodeId !== serverItem.nodeId && candidate.nodeId !== serverItem.primaryParentNodeId)];
     }
@@ -230,6 +237,8 @@ export const useGardenStore = defineStore('garden', () => {
       cellCount: stats.rootCellCount || stats.cellCount || bakedMesh.vertexCount,
       bakedMesh,
       specimen: durableSpecimen,
+      preview: node.preview || existing?.preview || null,
+      thumbnailUrl: node.thumbnailUrl || existing?.thumbnailUrl || null,
       slotIndex: existing?.slotIndex ?? null,
       createdAt: existing?.createdAt || Date.now(),
       updatedAt: Date.now(),
@@ -246,7 +255,14 @@ export const useGardenStore = defineStore('garden', () => {
         age: optimistic.age,
         cellCount: optimistic.cellCount,
       });
-      const syncedItem = { ...result.item, bakedMesh, specimen, serverSynced: true };
+      const syncedItem = {
+        ...result.item,
+        bakedMesh,
+        specimen,
+        preview: result.item.preview || optimistic.preview,
+        thumbnailUrl: result.item.thumbnailUrl || optimistic.thumbnailUrl,
+        serverSynced: true,
+      };
       items.value = [syncedItem, ...items.value.filter((candidate) => candidate.nodeId !== syncedItem.nodeId)];
       persistLocalState();
       return syncedItem;

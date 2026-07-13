@@ -107,6 +107,19 @@ export const useStore = defineStore('main', () => {
     body: JSON.stringify({ action, payload }),
   });
 
+  const uploadPreview = async (nodeId, revision, blob) => {
+    if (usingDevelopmentSession.value) return { preview: null, thumbnailUrl: URL.createObjectURL(blob) };
+    if (!initDataRaw.value) throw new Error('Open FlowerCraft inside Telegram to authenticate.');
+    const response = await fetch(`/api/previews?nodeId=${encodeURIComponent(nodeId)}&revision=${encodeURIComponent(revision)}`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', Authorization: initDataRaw.value, 'Content-Type': 'image/webp' },
+      body: blob,
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(apiErrorMessage(data, response.status));
+    return data;
+  };
+
   const fetchLeaderboard = async (page = 1) => {
     if (!authenticated.value) return leaderboard.value;
     leaderboard.value = await apiFetch(`/api/leaderboard?page=${page}`);
@@ -162,6 +175,7 @@ export const useStore = defineStore('main', () => {
     gameAction,
     lineageAction,
     marketAction,
+    uploadPreview,
     fetchLeaderboard,
     fetchNotifications,
     markNotificationsRead,

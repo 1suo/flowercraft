@@ -32,6 +32,7 @@
           @keydown.enter.prevent="handleGenerationKey(genIndex)"
           @keydown.space.prevent="handleGenerationKey(genIndex)"
         >
+          <FlowerThumbnail class="generation-thumbnail" :src="generation.thumbnailUrl" :node-id="generation.id" :fallback-size="10" />
           G{{ generation.generationNum }}
           <span v-if="generation.tonDnaId !== null && generation.tonDnaId !== undefined" class="ton-mark">#{{ generation.tonDnaId }}</span>
         </button>
@@ -47,6 +48,14 @@
           <span v-if="minting" class="generation-spinner" aria-hidden="true" />
           <Wallet v-else :size="12" aria-hidden="true" />
         </button>
+        <button
+          v-if="isActive(genIndex) && deletable"
+          class="generation-delete-button"
+          type="button"
+          title="Delete local subtree"
+          aria-label="Delete local lineage subtree"
+          @click.stop="emit('delete-subtree')"
+        ><Trash2 :size="11" aria-hidden="true" /></button>
         <span v-if="minting && isActive(genIndex) && mintingProgress" class="mint-progress">{{ mintingProgress.current }}/{{ mintingProgress.total }}</span>
       </template>
     </div>
@@ -112,16 +121,18 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue';
 import { useFlowerStore } from '../../store/flowerStore.js';
-import { Dices, Wallet, X } from 'lucide-vue-next';
+import FlowerThumbnail from '../ui/FlowerThumbnail.vue';
+import { Dices, Trash2, Wallet, X } from 'lucide-vue-next';
 
 const props = defineProps({
   lineage: { type: Array as any, default: () => [] },
   selectedNodeId: { type: String, default: null },
   minting: { type: Boolean, default: false },
   mintingProgress: { type: Object, default: null },
+  deletable: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['restore', 'random', 'mint', 'view-genotype']);
+const emit = defineEmits(['restore', 'random', 'mint', 'view-genotype', 'delete-subtree']);
 
 const flowerStore = useFlowerStore();
 const HOLD_MS = 520;
@@ -285,9 +296,10 @@ const setNewLineageGeneLength = (event: Event) => {
 }
 
 .generation-button {
-  @apply relative min-w-11 h-9 gap-1 rounded-lg border px-2 flex items-center justify-center transition-all duration-300 font-mono text-[9px] font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  @apply relative min-w-14 h-9 gap-1 rounded-lg border px-1.5 flex items-center justify-center transition-all duration-300 font-mono text-[9px] font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
   touch-action: manipulation;
 }
+.generation-thumbnail { @apply h-7 w-7 rounded-md; }
 
 .generation-button-active {
   @apply cursor-default;
@@ -301,6 +313,8 @@ const setNewLineageGeneLength = (event: Event) => {
   @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-purple-500/30 bg-purple-500/15 text-purple-200 transition-all duration-300 hover:bg-purple-500 hover:text-white disabled:cursor-wait disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
   margin-left: -0.25rem;
 }
+
+.generation-delete-button { @apply flex h-9 w-7 shrink-0 items-center justify-center rounded-lg border border-red-500/25 bg-red-500/10 text-red-300; margin-left: -0.25rem; }
 
 .ton-mark { @apply text-[7px] opacity-70; }
 .mint-progress { @apply rounded-md bg-purple-500/20 px-1.5 py-1 font-mono text-[8px] text-purple-200; }

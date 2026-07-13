@@ -1,33 +1,10 @@
 import crypto from 'node:crypto';
 import { VercelRequest, VercelResponse } from '@vercel/node';
-import { db, DocumentSnapshot } from './_utils/database.js';
+import { db } from './_utils/database.js';
 import { ECONOMY, auctionMinimumBid } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
 import { notificationWrite, rollUserRecord } from './_utils/users.js';
-
-function marketNode(doc: DocumentSnapshot) {
-  const data = doc.data() || {};
-  return {
-    id: doc.id,
-    genotypeHash: data.genotypeHash,
-    generation: data.generation || 0,
-    parentNodeIds: data.parentNodeIds || [],
-    primaryParentNodeId: data.primaryParentNodeId || null,
-    rootNodeId: data.rootNodeId,
-    contextOverrideId: data.contextOverrideId || null,
-    effectiveContextId: data.effectiveContextId,
-    creatorId: data.creatorId,
-    ownerUserId: data.ownerUserId,
-    tonDnaId: data.tonDnaId,
-    tonPriceNano: data.tonPriceNano || '0',
-    isForSale: Boolean(data.isForSale),
-    childCount: data.childCount || 0,
-    purchaseCount: data.purchaseCount || 0,
-    accessCount: data.accessCount || 0,
-    bidCount: data.bidCount || 0,
-    createdAt: data.createdAt || 0,
-  };
-}
+import { tonCatalog, tonGraphScope } from './_utils/tonCatalog.js';
 
 function sortNodes(nodes: any[], sort: string) {
   const copy = [...nodes];
@@ -44,16 +21,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const now = Date.now();
 
     if (req.method === 'GET') {
+      const graphValue = Array.isArray(req.query.graph) ? req.query.graph[0] : req.query.graph;
+      if (graphValue !== undefined) {
+        const tonDnaId = asInteger(graphValue, 0, Number.MAX_SAFE_INTEGER);
+        return res.status(200).json(await tonGraphScope(tonDnaId));
+      }
       const sort = String(Array.isArray(req.query.sort) ? req.query.sort[0] : req.query.sort || 'latest');
       const filter = String(Array.isArray(req.query.filter) ? req.query.filter[0] : req.query.filter || 'all');
       const page = asInteger(Array.isArray(req.query.page) ? req.query.page[0] : req.query.page, 1, 1000, 1);
       const pageSize = 20;
-      const [nodeSnapshot, auctionSnapshot] = await Promise.all([
-        db.collection('lineageNodes').orderBy('createdAt', 'desc').limit(100).get(),
+      const [chainNodes, auctionSnapshot] = await Promise.all([
+        tonCatalog(),
         db.collection('auctions').where('status', '==', 'active').limit(100).get(),
       ]);
       const auctions = new Map(auctionSnapshot.docs.map((doc) => [doc.data().nodeId, { id: doc.id, ...doc.data() }]));
-      let nodes = nodeSnapshot.docs.map(marketNode).filter((node) => node.tonDnaId !== null && node.tonDnaId !== undefined).map((node) => ({ ...node, auction: auctions.get(node.id) || null }));
+      let nodes = chainNodes.map((node) => ({
+        ...node,
+        auction: node.lineageNodeId ? auctions.get(node.lineageNodeId) || null : null,
+      }));
       if (filter === 'auction') nodes = nodes.filter((node) => node.auction);
       if (filter === 'sale') nodes = nodes.filter((node) => node.isForSale);
       nodes = sortNodes(nodes, sort);

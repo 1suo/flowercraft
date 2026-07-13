@@ -9,6 +9,7 @@ import { DnaStore } from '../src/store/DnaStore_DnaStore.js';
 import { toServerSpecimenRecord } from '../src/flower/specimenSnapshot.js';
 import { Genotype } from '../src/flower/genotype.js';
 import { ECONOMY } from './_utils/economy.js';
+import { publishNodePreview, withPreviewUrls } from './_utils/previews.js';
 
 function serializeNode(doc: DocumentSnapshot) {
   return { id: doc.id, ...doc.data() };
@@ -131,7 +132,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         hash: doc.data()?.hash,
         stats: doc.data()?.stats || null,
       }]));
-      return res.status(200).json({ centerId, nodes, contexts });
+      return res.status(200).json({ centerId, nodes: await withPreviewUrls(nodes), contexts });
     }
     if (req.method !== 'POST') throw new ApiError(405, 'method_not_allowed', 'Method not allowed');
 
@@ -167,7 +168,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const contextIds = Array.from(new Set(nodes.map((node: any) => node.effectiveContextId).filter(Boolean)));
       const contextDocs = contextIds.length ? await db.getAll(...contextIds.map((id) => db.collection('chemicalContexts').doc(String(id)))) : [];
       const contexts = Object.fromEntries(contextDocs.filter((doc) => doc.exists).map((doc) => [doc.id, { id: doc.id, ...doc.data() }]));
-      return res.status(200).json({ nodes, contexts });
+      return res.status(200).json({ nodes: await withPreviewUrls(nodes), contexts });
     }
 
     if (action === 'listGarden') {
@@ -177,7 +178,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .orderBy('updatedAt', 'desc')
         .limit(120)
         .get(), userRef.get(), stateRef.get()]);
-      const items = garden.docs.map(serializeGarden).filter((item) => item.status !== 'superseded');
+      const items = await withPreviewUrls(garden.docs.map(serializeGarden).filter((item) => item.status !== 'superseded'));
       await Promise.all(garden.docs
         .filter((doc) => doc.data()?.bakedMesh || doc.data()?.specimen?.relaxation || doc.data()?.specimen?.bakedMesh)
         .map((doc) => doc.ref.set(serverGardenRecord(doc.data() || {}))));
@@ -266,6 +267,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         age: Math.max(0, Math.floor(Number(payload.age) || 0)),
         cellCount: Math.max(0, Math.floor(Number(payload.cellCount) || specimen?.biology?.cells?.length || 0)),
         specimen,
+        preview: node.preview || existingGardenDoc.data()?.preview || null,
         slotIndex: existingGardenDoc.data()?.slotIndex ?? null,
         createdAt: now,
         updatedAt: now,
@@ -629,6 +631,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         tx.update(nodeRef, { tonDnaId, tonOwnerAddress: walletAddress, ownerUserId: userId, updatedAt: now });
         tx.update(userDoc.ref, { walletAddress });
       });
+      await publishNodePreview(nodeId, tonDnaId).catch(() => null);
       return res.status(200).json({ nodeId, tonDnaId });
     }
 

@@ -2113,6 +2113,7 @@ function initBioWorker(skipInitialGrowth = false) {
       pendingGrowTargetAge.value = null;
       pendingGrowResolve?.({ ...flowerStats.value, ...data });
       pendingGrowResolve = null;
+      emit('specimen-change');
     } else if (type === 'snapshot') {
       const resolve = pendingSnapshotRequests.get(data.requestId);
       pendingSnapshotRequests.delete(data.requestId);
@@ -2222,6 +2223,55 @@ function getBakedMesh() {
     edgeAlphas,
     indices: graphData.value.indices,
   });
+}
+
+async function captureThumbnail() {
+  if (!renderer || !scene || !camera || !graphData.value?.nodes?.length) return null;
+  const size = 128;
+  const points = graphData.value.nodes.map((node) => new THREE.Vector3(finiteOr(node.x), finiteOr(node.y), finiteOr(node.z)));
+  const bounds = new THREE.Box3().setFromPoints(points);
+  const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+  if (!Number.isFinite(sphere.radius)) return null;
+  const thumbCamera = camera.clone();
+  thumbCamera.aspect = 1;
+  const radius = Math.max(0.5, sphere.radius);
+  const distance = radius / Math.sin(THREE.MathUtils.degToRad(thumbCamera.fov * 0.5)) * 1.2;
+  thumbCamera.position.copy(sphere.center).add(new THREE.Vector3(1, 0.72, 1).normalize().multiplyScalar(distance));
+  thumbCamera.near = Math.max(0.01, distance - radius * 2.5);
+  thumbCamera.far = distance + radius * 3;
+  thumbCamera.lookAt(sphere.center);
+  thumbCamera.updateProjectionMatrix();
+
+  const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: true, stencilBuffer: false });
+  const previousTarget = renderer.getRenderTarget();
+  const pixels = new Uint8Array(size * size * 4);
+  try {
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.render(scene, thumbCamera);
+    await renderer.readRenderTargetPixelsAsync(target, 0, 0, size, size, pixels);
+  } finally {
+    renderer.setRenderTarget(previousTarget);
+    target.dispose();
+    markRenderDirty();
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  const upright = new Uint8ClampedArray(pixels.length);
+  const rowBytes = size * 4;
+  for (let row = 0; row < size; row += 1) {
+    upright.set(pixels.subarray((size - row - 1) * rowBytes, (size - row) * rowBytes), row * rowBytes);
+  }
+  context.putImageData(new ImageData(upright, size, size), 0, 0);
+  const encode = (quality) => new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
+  let blob = await encode(0.65);
+  if (blob?.size > 32 * 1024) blob = await encode(0.5);
+  if (!blob || blob.type !== 'image/webp' || blob.size > 32 * 1024) return null;
+  return blob;
 }
 
 
@@ -2769,6 +2819,7 @@ defineExpose({
   getStats: () => ({ ...flowerStats.value }),
   getBakedMesh,
   getSpecimenSnapshot,
+  captureThumbnail,
   isGrowing,
 });
 

@@ -82,6 +82,7 @@
       <header><span>Flower storage</span><button @click="storageOpen = false">×</button></header>
       <div class="storage-grid">
         <button v-for="item in unplacedItems" :key="item.nodeId" :disabled="busy" @click="placeStoredFlower(item)">
+          <FlowerThumbnail class="storage-thumbnail" :src="item.thumbnailUrl" :node-id="item.nodeId" />
           <span>G{{ item.generation }}</span><strong>Age {{ item.age }}</strong><small>{{ item.cellCount }} cells · {{ item.protection }}</small>
         </button>
       </div>
@@ -101,6 +102,7 @@ import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRen
 import { useGardenStore } from '../store/gardenStore.js';
 import { useStore } from '../store/index.js';
 import { useUiStore } from '../store/uiStore';
+import FlowerThumbnail from './ui/FlowerThumbnail.vue';
 
 const emit = defineEmits<{ openLab: [nodeId: string] }>();
 const garden = useGardenStore();
@@ -559,7 +561,8 @@ onBeforeUnmount(() => {
 .storage-drawer header { @apply mb-2 flex items-center justify-between font-mono text-[9px] uppercase tracking-wider text-primary-300; }
 .storage-drawer header button { @apply h-7 w-7 rounded-full bg-white/5 text-base text-dark-300; }
 .storage-grid { @apply grid max-h-52 grid-cols-2 gap-2 overflow-y-auto; }
-.storage-grid button { @apply flex flex-col items-start rounded-xl border border-white/10 bg-white/5 p-3 text-left disabled:opacity-40; }
+.storage-grid button { @apply grid grid-cols-[3rem_1fr] gap-x-2 rounded-xl border border-white/10 bg-white/5 p-2 text-left disabled:opacity-40; }
+.storage-thumbnail { @apply row-span-3 h-12 w-12; }
 .storage-grid span { @apply font-mono text-[8px] text-primary-400; }
 .storage-grid strong { @apply font-mono text-[11px] font-normal text-white; }
 .storage-grid small { @apply font-mono text-[7px] uppercase text-dark-500; }

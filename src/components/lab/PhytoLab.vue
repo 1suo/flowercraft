@@ -76,6 +76,7 @@ import { useFlowerStore } from '../../store/flowerStore.js';
 import { useLineageStore } from '../../store/lineageStore.js';
 import { useGardenStore } from '../../store/gardenStore.js';
 import { useUiStore } from '../../store/uiStore';
+import { usePreviewStore } from '../../store/previewStore.js';
 import PlantEvolution from './PlantEvolution.vue';
 import PhylogeneticTree from './PhylogeneticTree.vue';
 import ActionButtons from './ActionButtons.vue';
@@ -87,6 +88,7 @@ const flowerStore = useFlowerStore();
 const lineageStore = useLineageStore();
 const gardenStore = useGardenStore();
 const uiStore = useUiStore();
+const previewStore = usePreviewStore();
 const emit = defineEmits<{ (event: 'view-change', view: 'lab' | 'garden'): void }>();
 const [tonConnectUI] = useTonConnectUI();
 const draftFlower = ref<any>(null);
@@ -110,6 +112,16 @@ const genomeLength = computed(() => activeFlower.value?.genotype?.getLinearLengt
 const lineageNodes = computed(() => lineageStore.displayPath.map((node: any) => ({ ...node, generationNum: node.generation })));
 const contextSource = () => flowerStore.environmentContextSource || flowerStore.getSimulationSettings().contextSource || [];
 
+const capturePreview = async (node: any, revision = String(Date.now())) => {
+  if (!node?.id) return null;
+  const result = await previewStore.captureAndUpload(node.id, plantEvolutionRef.value, revision).catch(() => null);
+  if (!result) return null;
+  const patch = { preview: result.preview || node.preview || null, thumbnailUrl: result.thumbnailUrl || null };
+  if (lineageStore.nodes[node.id]) lineageStore.nodes[node.id] = { ...lineageStore.nodes[node.id], ...patch };
+  gardenStore.items = (gardenStore.items as any[]).map((item: any) => item.nodeId === node.id ? { ...item, ...patch } : item) as any;
+  return result;
+};
+
 const scheduleActiveSpecimenSave = () => {
   if (hasDraft.value || !activeNode.value?.id) return;
   window.clearTimeout(specimenSaveTimer);
@@ -117,6 +129,7 @@ const scheduleActiveSpecimenSave = () => {
     const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.().catch?.(() => null);
     if (specimen && activeNode.value?.id) {
       await lineageStore.persistSpecimen(activeNode.value.id, specimen).catch(() => {});
+      await capturePreview(activeNode.value, String(specimen.savedAt || Date.now()));
       const legacyGardenItem: any = (gardenStore.items as any[]).find((item: any) => item.nodeId === activeNode.value.id && !item.specimen);
       if (legacyGardenItem) await gardenStore.bakeSelected(specimen, plantEvolutionRef.value?.getStats?.() || {}).catch(() => {});
     }
@@ -222,6 +235,7 @@ const handleKeepDraft = async () => {
     await mainStore.gameAction('acceptMutation', { parentNodeId: activeNode.value.id });
     const child = await lineageStore.createChild(activeNode.value, draftFlower.value, null, 'mutation');
     if (specimen) await lineageStore.persistSpecimen(child.id, specimen);
+    await capturePreview(child, String(specimen?.savedAt || Date.now()));
     draftFlower.value = null;
     isComparingDraft.value = false;
     uiStore.addToast({ type: 'success', title: 'Generation accepted', message: `G${lineageStore.selectedNode.generation} saved; ${mainStore.seeds.remaining} seeds remain.` });
@@ -283,8 +297,12 @@ const handleGrow = async (steps = 10) => {
   } finally {
     actionBusy.value = false;
     if (!hasDraft.value && activeNode.value?.id) {
+      window.clearTimeout(specimenSaveTimer);
       const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.().catch?.(() => null);
-      if (specimen) await lineageStore.persistSpecimen(activeNode.value.id, specimen).catch(() => {});
+      if (specimen) {
+        await lineageStore.persistSpecimen(activeNode.value.id, specimen).catch(() => {});
+        await capturePreview(activeNode.value, String(specimen.savedAt || Date.now()));
+      }
     }
   }
 };
@@ -346,6 +364,11 @@ const handleMint = async () => {
   if (minting.value) return;
   minting.value = true;
   try {
+    const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.().catch?.(() => null);
+    if (specimen && activeNode.value?.id) {
+      await lineageStore.persistSpecimen(activeNode.value.id, specimen).catch(() => {});
+      await capturePreview(activeNode.value, String(specimen.savedAt || Date.now()));
+    }
     await lineageStore.mintSelected(tonConnectUI);
     uiStore.addToast({ type: 'success', title: 'Lineage minted', message: 'Every generation in the selected path is confirmed on TON.' });
   } catch (error) {
@@ -358,6 +381,7 @@ const bakeActiveToGarden = async () => {
   const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.();
   if (!specimen?.bakedMesh) return null;
   await lineageStore.persistSpecimen(activeNode.value.id, specimen);
+  await capturePreview(activeNode.value, String(specimen.savedAt || Date.now()));
   return gardenStore.bakeSelected(specimen, plantEvolutionRef.value?.getStats?.() || {});
 };
 

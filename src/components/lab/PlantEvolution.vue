@@ -136,6 +136,7 @@ defineExpose({
   getStats: () => getActiveRenderer()?.getStats?.() || null,
   getBakedMesh: () => getActiveRenderer()?.getBakedMesh?.() || null,
   getSpecimenSnapshot: () => getActiveRenderer()?.getSpecimenSnapshot?.() || null,
+  captureThumbnail: () => getActiveRenderer()?.captureThumbnail?.() || null,
 });
 </script>
 

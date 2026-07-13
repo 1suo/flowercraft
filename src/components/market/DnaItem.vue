@@ -2,7 +2,7 @@
   <article class="dna-card" :class="{ selected }">
     <button class="dna-main" type="button" @click="$emit('center', item.id)">
       <div class="dna-heading">
-        <span class="dna-icon"><Dna :size="18" /></span>
+        <FlowerThumbnail class="dna-icon" :src="item.thumbnailUrl" :node-id="item.id" />
         <span class="dna-identity"><small>GENERATION {{ item.generation }}</small><strong>{{ short(item.genotypeHash) }}</strong></span>
         <span class="context-badge" :class="{ inherited: !item.contextOverrideId }">{{ item.contextOverrideId ? 'CONTEXT LINKED' : 'CONTEXT INHERITED' }}</span>
       </div>
@@ -21,9 +21,10 @@
         <label class="price-field"><span>TON</span><input v-model.number="priceTon" type="number" min="0" step="0.01" aria-label="TON price" /></label>
         <button @click="$emit('price', item, priceTon)">{{ item.isForSale ? 'UPDATE' : 'LIST' }}</button>
         <button v-if="item.isForSale" class="muted" @click="$emit('unlist', item)">UNLIST</button>
-        <div v-if="!item.auction" class="auction-row"><input v-model.number="openingBid" type="number" min="1" step="1" aria-label="Opening coin bid" /><button @click="$emit('auction', item, openingBid)">AUCTION</button></div>
+        <div v-if="!item.auction && item.lineageNodeId" class="auction-row"><input v-model.number="openingBid" type="number" min="1" step="1" aria-label="Opening coin bid" /><button @click="$emit('auction', item, openingBid)">AUCTION</button></div>
       </template>
-      <button v-else-if="item.isForSale" class="buy" @click="$emit('buy', item)">BUY {{ tonPrice }} TON</button>
+      <button v-else-if="item.isForSale && item.lineageNodeId" class="buy" @click="$emit('buy', item)">BUY {{ tonPrice }} TON</button>
+      <span v-else-if="item.isForSale" class="chain-only">CHAIN RECORD · METADATA RECOVERY PENDING</span>
       <div v-if="item.auction" class="auction-row">
         <span>{{ item.auction.highestBid || item.auction.openingBid }} coins · {{ ends }}</span>
         <button v-if="ended" @click="$emit('settle', item.auction)">SETTLE</button>
@@ -35,8 +36,9 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Dna, Gavel, GitBranch, KeyRound, ShoppingCart } from 'lucide-vue-next';
+import { Gavel, GitBranch, KeyRound, ShoppingCart } from 'lucide-vue-next';
 import { useStore } from '../../store/index.js';
+import FlowerThumbnail from '../ui/FlowerThumbnail.vue';
 const props = defineProps<{ item: any; selected?: boolean }>();
 defineEmits(['center', 'buy', 'price', 'unlist', 'auction', 'bid', 'settle', 'cancel']);
 const store = useStore();
@@ -52,7 +54,7 @@ const short = (value: unknown) => String(value || 'unknown').slice(0, 8);
 <style scoped>
 .dna-card { @apply rounded-2xl border border-white/10 bg-white/5 p-3 transition-colors; }.dna-card.selected { @apply border-primary-500/60 bg-primary-500/5; }
 .dna-main { @apply w-full text-left; }.dna-heading { @apply flex items-center gap-2; }
-.dna-icon { @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary-500/10 text-primary-300; }
+.dna-icon { @apply h-12 w-12 rounded-xl; }
 .dna-identity { @apply flex min-w-0 flex-1 flex-col; }.dna-identity small { @apply font-mono text-[7px] tracking-wide text-dark-500; }.dna-identity strong { @apply truncate font-mono text-sm font-normal text-white; }
 .context-badge { @apply rounded-full border border-cyan-500/20 bg-cyan-500/10 px-2 py-1 font-mono text-[7px] text-cyan-300; }.context-badge.inherited { @apply border-white/10 bg-white/5 text-dark-400; }
 .context-id { @apply mt-2 font-mono text-[8px] text-dark-500; }
