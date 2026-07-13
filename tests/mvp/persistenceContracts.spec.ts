@@ -180,6 +180,9 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/primaryParentNodeId/);
     expect(phylogeneticTreeSource).toMatch(/class="generation-thumbnail"/);
     expect(phylogeneticTreeSource).toMatch(/contextLabel/);
+    expect(phylogeneticTreeSource).toMatch(/class="generation-filmstrip"[\s\S]*class="generation-carousel/);
+    expect(phylogeneticTreeSource).toMatch(/Teleport to="body"[\s\S]*class="storage-backdrop"[\s\S]*class="storage-tree"/);
+    expect(phylogeneticTreeSource).not.toMatch(/class="lineage-storage"/);
     expect(phylogeneticTreeSource).toMatch(/class="mint"[\s\S]*emit\('mint'\)[\s\S]*class="delete"[\s\S]*emit\('delete-subtree'\)/);
     expect(phytoLabSource).toMatch(/labMode = ref<'normal' \| 'mutation' \| 'new-lineage' \| 'chemical-context'>/);
     expect(phytoLabSource).toMatch(/labMode\.value === 'mutation'[\s\S]*acceptMutation[\s\S]*labMode\.value === 'new-lineage'[\s\S]*createRoot[\s\S]*labMode\.value === 'chemical-context'[\s\S]*relinkContext/);

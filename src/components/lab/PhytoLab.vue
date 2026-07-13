@@ -29,6 +29,7 @@
         v-if="!hasDraft && !isPanelOpen"
         class="lineage-under-panel"
         :lineage="lineageNodes"
+        :storage="storageNodes"
         :selected-node-id="lineageStore.selectedNodeId || undefined"
         :minting="minting"
         :minting-progress="lineageStore.mintingProgress"
@@ -134,7 +135,8 @@ const canDeleteSubtree = computed(() => {
 const deletionMinGeneration = computed(() => Math.min(...(deletionPreview.value?.nodes || []).map((node: any) => Number(node.generation) || 0)));
 const deletionMaxGeneration = computed(() => Math.max(...(deletionPreview.value?.nodes || []).map((node: any) => Number(node.generation) || 0)));
 const genomeLength = computed(() => activeFlower.value?.genotype?.getLinearLength?.() || 0);
-const lineageNodes = computed(() => Object.values(lineageStore.nodes).map((node: any) => ({ ...node, generationNum: Number(node.generation) || 0 })));
+const lineageNodes = computed(() => lineageStore.displayPath.map((node: any) => ({ ...node, generationNum: Number(node.generation) || 0 })));
+const storageNodes = computed(() => Object.values(lineageStore.nodes).map((node: any) => ({ ...node, generationNum: Number(node.generation) || 0 })));
 const contextSource = () => flowerStore.environmentContextSource || flowerStore.getSimulationSettings().contextSource || [];
 
 const settleGrowthReservation = (reservation: any, result: any = null) => mainStore.gameAction('commitGrowth', {
@@ -505,7 +507,7 @@ onBeforeUnmount(() => {
 .lab-loading strong { @apply font-mono text-xs uppercase tracking-[.16em] text-white/80; }
 .lab-loading small { @apply text-[10px] text-white/35; }
 .lab-loading-mark { @apply h-8 w-8 rounded-full border border-white/15 border-t-primary-400 animate-spin; }
-.lineage-under-panel { @apply absolute pointer-events-auto z-[55]; top: calc(4.75rem + env(safe-area-inset-top)); left: calc(.75rem + env(safe-area-inset-left)); width: min(21rem, calc(100vw - 1.5rem - env(safe-area-inset-left) - env(safe-area-inset-right))); }
+.lineage-under-panel { @apply absolute pointer-events-auto z-[55]; top: calc(4.75rem + env(safe-area-inset-top)); left: calc(.75rem + env(safe-area-inset-left)); right: calc(.75rem + env(safe-area-inset-right)); }
 .modal-overlay { @apply fixed inset-0 z-[1000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xl; }
 .modal-content { @apply flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-black/80 shadow-glass; }
 .modal-header { @apply flex items-center justify-between border-b border-white/10 p-4 text-white; }
