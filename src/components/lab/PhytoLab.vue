@@ -50,6 +50,7 @@
         :seeds-remaining="mainStore.seeds.remaining"
         :refill-cost="mainStore.growth.refillCost"
         :panel-open="isPanelOpen"
+        :states="labActionStates"
         @mutate="handleMutate"
         @draft-again="handleDraftAgain"
         @grow="handleGrow"
@@ -95,6 +96,7 @@ import { useLineageStore } from '../../store/lineageStore.js';
 import { useGardenStore } from '../../store/gardenStore.js';
 import { useUiStore } from '../../store/uiStore';
 import { usePreviewStore } from '../../store/previewStore.js';
+import { projectLabActions } from '../../contracts/actionState.js';
 import PlantEvolution from './PlantEvolution.vue';
 import PhylogeneticTree from './PhylogeneticTree.vue';
 import ActionButtons from './ActionButtons.vue';
@@ -128,6 +130,17 @@ const activeNode = computed<any>(() => lineageStore.selectedNode);
 const parentFlower = computed(() => activeNode.value?.flower || startupFlower.value);
 const activeFlower = computed(() => draftFlower.value || parentFlower.value);
 const hasDraft = computed(() => Boolean(draftFlower.value));
+const labActionStates = computed(() => projectLabActions({
+  busy: actionBusy.value,
+  connected: mainStore.authenticated,
+  hasFlower: Boolean(activeFlower.value),
+  hasDraft: hasDraft.value,
+  draftMode: labMode.value,
+  growthRemaining: mainStore.growth.remaining,
+  seedsRemaining: mainStore.seeds.remaining,
+  coins: mainStore.coins,
+  refillCost: mainStore.growth.refillCost,
+}));
 const canDeleteSubtree = computed(() => {
   const node: any = activeNode.value;
   return Boolean(node && node.tonDnaId == null && node.canManage && String(node.creatorId) === String(mainStore.profile?.id || ''));

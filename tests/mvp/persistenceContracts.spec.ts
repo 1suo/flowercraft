@@ -163,7 +163,8 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenTabSource).toMatch(/anchor: new THREE\.Vector3\(x, y \+ 0\.25, z\)/);
     expect(gardenTabSource).toMatch(/translate\(-50%, 12px\)/);
     expect(gardenTabSource).toMatch(/Clock3[\s\S]*badge\.age[\s\S]*badge\.pollenActive[\s\S]*Sparkles[\s\S]*class="mint-label"[\s\S]*Sprout[\s\S]*badge\.pendingSeeds/);
-    expect(gardenTabSource).not.toMatch(/badge\.lod|lod-near|lod-medium|lod-far/);
+    expect(gardenTabSource).toMatch(/badge\.lod = camera\.zoom >= 0\.95 \? 'close' : 'hidden'/);
+    expect(gardenTabSource).not.toMatch(/lod-near|lod-medium|lod-far/);
     expect(gardenTabSource).toMatch(/ownNodeId[\s\S]*hit\.object\.userData\?\.isFlower[\s\S]*nodeId === ownNodeId[\s\S]*anchorIsVisible\(badge\.anchor, projected, badge\.nodeId\)/);
     expect(gardenTabSource).toMatch(/controls\.enableRotate = true/);
     expect(gardenTabSource).toMatch(/controls\.mouseButtons\.LEFT = THREE\.MOUSE\.ROTATE/);
@@ -180,16 +181,16 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phytoLabSource).toMatch(/Object\.values\(lineageStore\.nodes\)/);
     expect(phylogeneticTreeSource).toMatch(/LineageTreeDialog/);
     expect(lineageTreeDialogSource).toMatch(/role="tree"/);
-    expect(phylogeneticTreeSource).toMatch(/primaryParentNodeId/);
+    expect(lineageTreeDialogSource).toMatch(/primaryParentNodeId/);
     expect(phylogeneticTreeSource).toMatch(/class="generation-thumbnail"/);
     expect(lineageTreeDialogSource).toMatch(/nodeTitle/);
-    expect(phylogeneticTreeSource).toMatch(/class="generation-filmstrip"[\s\S]*class="generation-carousel/);
+    expect(phylogeneticTreeSource).toMatch(/class="generation-ribbon[\s\S]*class="generation-card/);
     expect(lineageTreeDialogSource).toMatch(/Teleport to="body"[\s\S]*class="tree-backdrop"[\s\S]*class="tree-sheet"/);
     expect(lineageTreeDialogSource).toMatch(/class="lineage-canvas"[\s\S]*class="tree-connectors"[\s\S]*treeLayout\.nodes/);
     expect(lineageTreeDialogSource).toMatch(/layoutRow[\s\S]*row, column[\s\S]*childNodes\.slice\(1\)[\s\S]*nextRow\+\+/);
     expect(lineageTreeDialogSource).toMatch(/parent\.row === child\.row[\s\S]*H \$\{child\.x\}[\s\S]*V \$\{childY\} H \$\{child\.x\}/);
     expect(phylogeneticTreeSource).toMatch(/class="mint"[\s\S]*emit\('mint'\)/);
-    expect(phylogeneticTreeSource).toMatch(/allow-new-lineage[\s\S]*allow-delete-selected[\s\S]*emit\('delete-subtree'\)/);
+    expect(phylogeneticTreeSource).toMatch(/allow-new-lineage[\s\S]*allow-delete-selected[\s\S]*emit\('delete-subtree', selectedNodeId\)/);
     expect(phytoLabSource).toMatch(/labMode = ref<'normal' \| 'mutation' \| 'new-lineage' \| 'chemical-context'>/);
     expect(phytoLabSource).toMatch(/labMode\.value === 'mutation'[\s\S]*acceptMutation[\s\S]*labMode\.value === 'new-lineage'[\s\S]*createRoot[\s\S]*labMode\.value === 'chemical-context'[\s\S]*relinkContext/);
     expect(actionButtonsSource).toMatch(/\$emit\('draft-again'\)/);
@@ -208,6 +209,6 @@ describe('non-destructive lineage and Garden persistence', () => {
   it('uses the five production tabs and keeps chemistry inside Lab context editing', () => {
     expect(bottomNavigationSource).toMatch(/'chain'[\s\S]*'garden'[\s\S]*'lab'[\s\S]*'market'[\s\S]*'social'/);
     expect(bottomNavigationSource).not.toMatch(/id: 'chemistry'/);
-    expect(labPanelSource).toMatch(/workflowMode === 'chemical-context'[\s\S]*ChemicalRenderer/);
+    expect(labPanelSource).toMatch(/workflowMode === 'chemical-context'[\s\S]*ContextEditor/);
   });
 });

@@ -87,7 +87,7 @@
 
       <div class="panel-popup-body custom-scrollbar">
         <template v-if="workflowMode === 'chemical-context'">
-          <div class="embedded-chemistry"><ChemicalRenderer /></div>
+          <div class="embedded-chemistry"><ContextEditor /></div>
         </template>
         <template v-else-if="mutationMode">
           <div class="mutation-controls">
@@ -354,7 +354,7 @@ import { useFlowerStore } from '../../store/flowerStore';
 import { useChemicalStore } from '../../store/chemicalStore';
 import { useUiStore } from '../../store/uiStore';
 import { Chemical } from '../../flower/chemical.js';
-import ChemicalRenderer from '../ChemicalRenderer.vue';
+import ContextEditor from '../ChemicalRenderer.vue';
 
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();

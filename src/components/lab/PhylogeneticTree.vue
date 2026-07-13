@@ -1,7 +1,7 @@
 <template>
   <section class="lineage-navigator">
-    <div class="generation-filmstrip">
-      <button class="storage-toggle" type="button" :class="{ active: storageOpen }" :aria-expanded="storageOpen" title="Open lineage storage" @click="storageOpen = !storageOpen">
+    <div class="generation-ribbon generation-filmstrip">
+      <button class="tree-toggle" type="button" :class="{ active: treeOpen }" :aria-expanded="treeOpen" title="Open lineage tree" @click="treeOpen = !treeOpen">
         <GitFork :size="14" aria-hidden="true" />
         <span>{{ storage.length }}</span>
       </button>
@@ -41,7 +41,7 @@
     </div>
 
     <LineageTreeDialog
-      :open="storageOpen"
+      :open="treeOpen"
       :nodes="storage"
       :active-path="lineage"
       :selected-node-id="selectedNodeId"
@@ -49,10 +49,10 @@
       :allow-delete-selected="deletable"
       title="Lineage tree"
       :subtitle="`${storage.length} retained flowers · choose any branch`"
-      @close="storageOpen = false"
+      @close="treeOpen = false"
       @select="selectStored"
-      @new-lineage="storageOpen = false; emit('new-lineage')"
-      @delete-selected="storageOpen = false; emit('delete-subtree')"
+      @new-lineage="treeOpen = false; emit('new-lineage')"
+      @delete-selected="treeOpen = false; emit('delete-subtree', selectedNodeId)"
     />
   </section>
 </template>
@@ -73,14 +73,14 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['restore', 'new-lineage', 'mint', 'view-genotype', 'delete-subtree', 'delete-context']);
-const storageOpen = ref(false);
+const treeOpen = ref(false);
 
 const selectGeneration = (node: any) => {
   if (node.id !== props.selectedNodeId) emit('restore', node.id);
 };
 
 const selectStored = (node: any) => {
-  storageOpen.value = false;
+  treeOpen.value = false;
   if (node.id !== props.selectedNodeId) emit('restore', node.id);
 };
 
@@ -90,10 +90,10 @@ const contextShortLabel = (node: any) => !node.primaryParentNodeId ? 'root' : no
 <style scoped>
 .lineage-navigator { @apply relative w-full min-w-0; }
 .generation-filmstrip { @apply flex h-[4.6rem] min-w-0 items-center gap-2; }
-.storage-toggle, .new-lineage { @apply relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border bg-black/65 shadow-glass backdrop-blur-xl; }
-.storage-toggle { @apply border-white/10 text-dark-300; }
-.storage-toggle span { @apply absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-white/10 bg-dark-800 px-1 font-mono text-[6px] text-dark-200; }
-.storage-toggle.active { @apply border-primary-500/30 bg-primary-500/10 text-primary-200; }
+.tree-toggle, .new-lineage { @apply relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border bg-black/65 shadow-glass backdrop-blur-xl; }
+.tree-toggle { @apply border-white/10 text-dark-300; }
+.tree-toggle span { @apply absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-white/10 bg-dark-800 px-1 font-mono text-[6px] text-dark-200; }
+.tree-toggle.active { @apply border-primary-500/30 bg-primary-500/10 text-primary-200; }
 .new-lineage { @apply border-red-500/25 bg-red-500/10 text-red-300; }
 .generation-carousel { @apply flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overflow-y-hidden py-1; scroll-snap-type: x proximity; mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 1.5rem), transparent 100%); }
 .generation-card { @apply relative h-16 w-16 shrink-0 transition-[width,transform] duration-200; scroll-snap-align: nearest; }
@@ -113,26 +113,6 @@ const contextShortLabel = (node: any) => !node.primaryParentNodeId ? 'root' : no
 .generation-actions .unlink-context { @apply border-cyan-500/25 bg-cyan-500/10 text-cyan-200; }
 .mint-progress { @apply absolute right-0 top-0 rounded-full bg-purple-500/80 px-1.5 py-0.5 font-mono text-[6px] text-white; }
 .generation-spinner { @apply h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent; }
-.storage-backdrop { @apply fixed inset-0 z-[1200] flex items-end justify-center bg-black/55 backdrop-blur-sm; }
-.storage-tree { @apply relative mb-0 w-full max-w-xl overflow-hidden rounded-t-[1.75rem] border border-b-0 border-white/10 bg-dark-950/95 shadow-2xl backdrop-blur-2xl; max-height: min(72vh, 42rem); padding-bottom: env(safe-area-inset-bottom); }
-.sheet-handle { @apply mx-auto mt-2 block h-1 w-10 rounded-full bg-white/15; }
-.storage-tree > header { @apply flex h-14 items-center justify-between border-b border-white/10 px-4; }
-.storage-tree > header div { @apply flex flex-col; }
-.storage-tree > header strong { @apply font-mono text-[10px] font-normal uppercase tracking-wider text-white; }
-.storage-tree > header small { @apply mt-0.5 font-mono text-[7px] text-dark-500; }
-.storage-tree > header button { @apply flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-dark-300; }
-.storage-scroll { @apply overflow-auto p-2; max-height: calc(min(72vh, 42rem) - 4.5rem - env(safe-area-inset-bottom)); }
-.lineage-canvas { @apply relative min-w-full; }
-.tree-connectors { @apply pointer-events-none absolute inset-0 overflow-visible; }
-.tree-connectors path { fill: none; stroke: rgb(255 255 255 / .18); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
-.storage-node { @apply absolute left-0 top-0 h-[60px] w-[60px] overflow-hidden rounded-2xl border border-white/10 bg-black/70 text-left shadow-md transition-[border-color,filter] hover:border-white/25 hover:brightness-110; }
-.storage-node.active { @apply border-primary-400/55 ring-1 ring-primary-400/20; }
-.storage-thumbnail { @apply h-full w-full rounded-2xl; }
-.storage-generation { @apply absolute left-1 top-1 rounded-md bg-black/65 px-1 font-mono text-[7px] text-white; }
-.storage-context { @apply absolute bottom-1 left-1 flex max-w-[3.25rem] items-center gap-0.5 truncate rounded-full bg-black/70 px-1 py-0.5 font-mono text-[6px] text-cyan-100; }
-.storage-ton { @apply absolute right-1 top-1 rounded-md bg-purple-950/80 px-1 font-mono text-[6px] text-purple-100; }
-.storage-scroll > p { @apply py-6 text-center font-mono text-[9px] text-dark-500; }
 .custom-scrollbar::-webkit-scrollbar { width: 3px; height: 3px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 999px; }
-@media (min-width: 640px) { .storage-tree { @apply mb-4 rounded-[1.75rem] border-b; } }
 </style>

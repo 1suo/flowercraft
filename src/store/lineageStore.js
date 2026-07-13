@@ -338,7 +338,7 @@ export const useLineageStore = defineStore('lineage', () => {
       affectedIds = (result.nodes || []).map((updated) => updated.id);
       for (const updated of result.nodes || []) {
         const local = nodes.value[updated.id];
-        if (local) nodes.value[updated.id] = { ...local, ...updated, contextSource: clone(contextSource) };
+        if (local) nodes.value[updated.id] = { ...local, ...normalizeNode({ ...local, ...updated }), contextSource: clone(contextSource) };
         await discardSpecimen(updated.id);
       }
       return result.nodes?.find((updated) => updated.id === node.id) || nodes.value[node.id];
@@ -359,7 +359,7 @@ export const useLineageStore = defineStore('lineage', () => {
       const local = nodes.value[updated.id];
       if (!local) continue;
       const contextSource = updated.effectiveContextId === node.contextOverrideId ? detachedSource : inheritedSource;
-      nodes.value[updated.id] = { ...local, ...updated, contextSource };
+      nodes.value[updated.id] = { ...local, ...normalizeNode({ ...local, ...updated }), contextSource };
       await discardSpecimen(updated.id);
     }
     flowerStore.setEnvironmentContextSource(inheritedSource, 'lineage-inherited');
@@ -401,7 +401,7 @@ export const useLineageStore = defineStore('lineage', () => {
           genotypeHex: node.genotypeHex || node.flower?.genotype?.toHexString?.(),
           ownershipKey: node.ownershipKey,
         });
-        nodes.value[nodeId] = { ...node, ...claimed.node, ownershipKey: node.ownershipKey, canManage: true, syncState: 'synced' };
+        nodes.value[nodeId] = { ...normalizeNode({ ...node, ...claimed.node, ownershipKey: node.ownershipKey }), syncState: 'synced' };
         visiting.delete(nodeId);
         await persistSpecimen(nodeId, node.specimen || node.flower?.previewSpecimenSnapshot);
         return nodes.value[nodeId];

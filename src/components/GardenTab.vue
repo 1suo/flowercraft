@@ -322,7 +322,8 @@ const updateBadges = () => {
     const projected = badge.anchor.clone().project(camera!);
     badge.x = (projected.x * 0.5 + 0.5) * width;
     badge.y = (-projected.y * 0.5 + 0.5) * height;
-    badge.visible = camera.zoom >= 0.95 && anchorIsVisible(badge.anchor, projected, badge.nodeId);
+    badge.lod = camera.zoom >= 0.95 ? 'close' : 'hidden';
+    badge.visible = badge.lod === 'close' && anchorIsVisible(badge.anchor, projected, badge.nodeId);
   }
   for (const lot of lotControls.value) {
     const projected = lot.anchor.clone().project(camera!);
@@ -635,27 +636,4 @@ onBeforeUnmount(() => {
 .lot-control .coin-icon i { @apply block rounded-full bg-orange-500; }
 .garden-state { @apply absolute inset-0 z-10 flex items-center justify-center p-8 text-center font-mono text-xs text-dark-500 pointer-events-none; }
 .garden-state.error { @apply text-red-300; }
-.garden-card { @apply absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-3 rounded-2xl border border-primary-500/15 bg-black/85 p-3 backdrop-blur-xl; box-shadow: 0 18px 50px rgb(0 0 0 / 0.48), inset 0 1px rgb(255 255 255 / 0.04); }
-.garden-card > div:first-child { @apply min-w-0; }
-.garden-card span { @apply font-mono text-[7px] uppercase tracking-wider text-primary-400; }
-.garden-card strong { @apply block truncate font-mono text-xs font-normal text-white; }
-.garden-card small { @apply mt-1 block font-mono text-[8px] text-dark-500; }
-.garden-card .flower-error { @apply text-red-300; }
-.garden-actions { @apply flex shrink-0 gap-1; }
-.garden-actions button { @apply flex h-9 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 font-mono text-[8px] uppercase text-dark-300 disabled:opacity-40; }
-.storage-drawer { @apply absolute bottom-3 left-3 right-3 z-30 max-h-[46%] overflow-hidden rounded-2xl border border-white/10 bg-black/90 p-3 backdrop-blur-xl; }
-.storage-drawer header { @apply mb-2 flex items-center justify-between font-mono text-[9px] uppercase tracking-wider text-primary-300; }
-.storage-drawer header button { @apply h-7 w-7 rounded-full bg-white/5 text-base text-dark-300; }
-.storage-grid { @apply grid max-h-52 grid-cols-2 gap-2 overflow-y-auto; }
-.storage-item { @apply relative overflow-hidden rounded-xl border border-white/10 bg-white/5; }
-.storage-flower { @apply grid w-full grid-cols-[3rem_1fr] gap-x-2 p-2 pb-8 text-left disabled:opacity-40; }
-.storage-delete { @apply absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded-md border border-red-500/20 bg-red-500/10 px-2 py-1 font-mono text-[7px] uppercase text-red-300 disabled:opacity-40; }
-.storage-thumbnail { @apply row-span-3 h-12 w-12; }
-.storage-grid span { @apply font-mono text-[8px] text-primary-400; }
-.storage-grid strong { @apply font-mono text-[11px] font-normal text-white; }
-.storage-grid small { @apply font-mono text-[7px] uppercase text-dark-500; }
-.storage-drawer p { @apply py-6 text-center font-mono text-[9px] text-dark-500; }
-.garden-actions button.open { @apply border-primary-500/20 bg-primary-500/10 text-primary-300; }
-.garden-actions button.danger { @apply border-red-500/20 bg-red-500/10 text-red-300; }
-@media (max-width: 520px) { .garden-card { @apply items-end; } .garden-actions { @apply flex-col; } }
 </style>
