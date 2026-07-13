@@ -258,7 +258,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ]);
       const acquiredIds = entitlements.docs.map((doc) => String(doc.data()?.nodeId || doc.id));
       const acquired = acquiredIds.length ? await db.getAll(...acquiredIds.map((id) => db.collection('lineageNodes').doc(id))) : [];
-      const nodeMap = new Map([...created.docs, ...owned.docs, ...acquired.filter((doc) => doc.exists)].map((doc) => [doc.id, serializeNode(doc)]));
+      const locallyOwned = owned.docs.filter((doc) => doc.data()?.tonDnaId === null || doc.data()?.tonDnaId === undefined);
+      const nodeMap = new Map([...created.docs, ...locallyOwned, ...acquired.filter((doc) => doc.exists)].map((doc) => [doc.id, serializeNode(doc)]));
       let ancestry = [...nodeMap.values()].map((node: any) => node.primaryParentNodeId).filter(Boolean);
       while (ancestry.length && nodeMap.size < 400) {
         const ids = Array.from(new Set(ancestry.filter((id) => !nodeMap.has(String(id))))).slice(0, 80);
@@ -363,12 +364,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const [nodeDoc, entitlementDoc, existingGardenDoc] = await Promise.all([nodeRef.get(), entitlementRef.get(), gardenRef.get()]);
       if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
       const node: any = nodeDoc.data() || {};
-      if (node.creatorId !== userId && node.ownerUserId !== userId && !entitlementDoc.exists) {
+      const isMinted = node.tonDnaId !== null && node.tonDnaId !== undefined;
+      const hasAccess = node.creatorId === userId || (!isMinted && node.ownerUserId === userId) || entitlementDoc.exists;
+      if (!hasAccess) {
         throw new ApiError(403, 'lineage_access_required', 'Lineage access is required');
       }
-      const protection = node.creatorId !== userId
-        ? 'acquired'
-        : (node.tonDnaId !== null && node.tonDnaId !== undefined ? 'minted' : 'local');
+      const protection = isMinted ? (node.creatorId === userId ? 'minted' : 'acquired') : 'local';
       const existingRecord = serverGardenRecord(existingGardenDoc.data() || {});
       let record: any = {
         nodeId,
@@ -672,6 +673,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ]);
         if (existingNode.exists) {
           const existing = existingNode.data() || {};
+          if (existing.tonDnaId !== null && existing.tonDnaId !== undefined) {
+            throw new ApiError(409, 'minted_node_immutable', 'Minted DNA is a shared canonical node and cannot be re-saved as a local genotype');
+          }
           const ownsExistingNode = [existing.creatorId, existing.ownerUserId].some((id) => String(id || '') === userId);
           const hasOwnershipKey = Boolean(existing.ownershipKeyHash && existing.ownershipKeyHash === keyHash);
           if (!ownsExistingNode && !hasOwnershipKey) throw new ApiError(409, 'node_id_conflict', 'Lineage node id is already owned by another user');
@@ -837,6 +841,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             await nodeDoc.ref.update({ ownerUserId: userId, updatedAt: now });
             node.ownerUserId = userId;
           }
+        } else {
+          const [entitlementDoc, gardenDoc] = await Promise.all([
+            db.collection('users').doc(userId).collection('entitlements').doc(cursor).get(),
+            db.collection('users').doc(userId).collection('garden').doc(cursor).get(),
+          ]);
+          const hasCopy = node.creatorId === userId || entitlementDoc.exists || gardenDoc.exists;
+          if (!hasCopy) throw new ApiError(403, 'lineage_access_required', 'Acquire this minted genotype before extending its lineage');
         }
         path.unshift({ ...node, canManage: node.creatorId === userId || node.ownerUserId === userId });
         cursor = node.primaryParentNodeId || null;
@@ -870,7 +881,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (entry.dnaData !== nodeDoc.data()?.genotypeHex) throw new ApiError(409, 'ton_genotype_mismatch', 'TON DNA does not match the lineage genotype');
         const expectedContext = BigInt(`0x${String(nodeDoc.data()?.effectiveContextId)}`);
         if (entry.effectiveContextHash !== expectedContext) throw new ApiError(409, 'ton_context_mismatch', 'TON chemical context does not match the lineage node');
-        tx.update(nodeRef, { tonDnaId, tonOwnerAddress: walletAddress, ownerUserId: userId, updatedAt: now });
+        tx.update(nodeRef, { tonDnaId, tonOwnerAddress: walletAddress, ownerUserId: null, updatedAt: now });
         tx.update(userDoc.ref, { walletAddress });
       });
       await publishNodePreview(nodeId, tonDnaId).catch(() => null);
@@ -893,16 +904,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const entry = await verifyTonOwner(BigInt(nodeDoc.data()?.tonDnaId), walletAddress);
       const entitlementRef = db.collection('users').doc(userId).collection('entitlements').doc(nodeId);
       await db.runTransaction(async (tx) => {
-        const [freshNode, userDoc] = await Promise.all([tx.get(nodeRef), tx.get(db.collection('users').doc(userId))]);
+        const [freshNode, userDoc, existingEntitlement] = await Promise.all([
+          tx.get(nodeRef),
+          tx.get(db.collection('users').doc(userId)),
+          tx.get(entitlementRef),
+        ]);
         if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
         tx.set(entitlementRef, { nodeId, source: 'ton-ownership', acquiredAt: now, tonDnaId: Number(entry.id) }, { merge: true });
         tx.update(nodeRef, {
           tonOwnerAddress: walletAddress,
-          ownerUserId: userId,
           purchaseCount: Number(entry.purchaseCount),
           isForSale: entry.isForSale,
           tonPriceNano: entry.price.toString(),
-          accessCount: Math.max(0, Number(freshNode.data()?.accessCount) || 0) + (freshNode.data()?.ownerUserId === userId ? 0 : 1),
+          accessCount: Math.max(0, Number(freshNode.data()?.accessCount) || 0) + (existingEntitlement.exists ? 0 : 1),
           updatedAt: now,
         });
         tx.update(userDoc.ref, { walletAddress });

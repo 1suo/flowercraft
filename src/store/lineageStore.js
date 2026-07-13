@@ -393,6 +393,7 @@ export const useLineageStore = defineStore('lineage', () => {
     const localPath = selectedPath.value;
     for (let pathIndex = 0; pathIndex < localPath.length; pathIndex += 1) {
       const node = localPath[pathIndex];
+      if (node.tonDnaId !== null && node.tonDnaId !== undefined) continue;
       node.ownershipKey ||= ownershipKey();
       const missingLocalParent = pathIndex === 0 && node.primaryParentNodeId && !nodes.value[node.primaryParentNodeId];
       const parentNodeIds = missingLocalParent ? [] : (node.parentNodeIds || []);

@@ -51,6 +51,17 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenStoreSource).toMatch(/ensurePersisted\(node\.id\)[\s\S]*lineageAction\('saveGarden'/);
   });
 
+  it('keeps minted DNA canonical while users own independent copies and local branches', () => {
+    const acquireTonSource = lineageApiSource.match(/if \(action === 'acquireTon'\)([\s\S]*?)if \(action === 'loadNode'\)/)?.[1] || '';
+    expect(lineageStoreSource).toMatch(/for \(let pathIndex = 0; pathIndex < localPath\.length; pathIndex \+= 1\)[\s\S]*if \(node\.tonDnaId !== null && node\.tonDnaId !== undefined\) continue;/);
+    expect(lineageApiSource).toMatch(/locallyOwned = owned\.docs\.filter\([\s\S]*\.tonDnaId === null/);
+    expect(lineageApiSource).toMatch(/minted_node_immutable/);
+    expect(lineageApiSource).toMatch(/hasCopy = node\.creatorId === userId \|\| entitlementDoc\.exists \|\| gardenDoc\.exists/);
+    expect(lineageApiSource).toMatch(/tonDnaId, tonOwnerAddress: walletAddress, ownerUserId: null/);
+    expect(acquireTonSource).not.toMatch(/ownerUserId: userId/);
+    expect(acquireTonSource).toMatch(/existingEntitlement\.exists \? 0 : 1/);
+  });
+
   it('canonicalizes equivalent genotype encodings before identity checks', () => {
     expect(lineageApiSource).toMatch(/function canonicalGenotypeHex[\s\S]*typeof value !== 'string'[\s\S]*\/\^\[0-9a-f\]\+\$\/[\s\S]*Genotype\.fromHexString\(raw\)\.toHexString\(\)/);
     expect(lineageApiSource).not.toMatch(/asString\(value, 'genotype'/);
