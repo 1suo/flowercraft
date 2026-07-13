@@ -102,13 +102,14 @@ The authenticated application keeps the Lab component mounted while other tabs a
 
 ### 6. Blockchain Persistence
 1. The Lab persists retained local branches and canonical chemical contexts in Supabase Postgres.
-2. Minting walks the selected path from its first unminted node and submits one ordered TON deployment at a time so children reference confirmed parent ids.
-3. Root DNA supplies a context hash; descendants inherit the primary parent's effective hash unless they override it.
-4. The ordered nodes become a global lineage. Acquired DNA may seed a connected user branch.
-5. Staging and production use separate TON configuration. Staging's `APP_URL` and TonConnect manifest identify `flowercraft-staging.vercel.app`; production must not receive the testnet contract address or RPC endpoint.
-6. The first DNA using a canonical context hash automatically registers that hash on TON with its first minter/time; every later DNA increments its reference count. Supabase retains the full canonical molecule graph under the same SHA-256 because large graph payloads are not duplicated on-chain.
-7. Market discovery is chain-backed: the API reads the configured DNA Store and keeps a Supabase projection for paging, reverse-child traversal, contexts, auctions, and previews. A failed post-mint projection write cannot hide DNA that exists on TON.
-8. Browser-rendered 128 px WebP previews are stored privately in Supabase Storage while DNA is unminted. Mint confirmation publishes an immutable copy; IndexedDB may cache previews but is not their durable source.
+2. A minted TON DNA node is one canonical global genotype/context record. User ownership of a usable copy is many-to-many through user-scoped entitlements and Garden/Lab records; acquiring it never rewrites a singular owner onto the canonical node.
+3. Each user's unminted descendants remain private account-owned nodes. Minting skips any canonical minted ancestors, then walks only the selected path's unminted continuation in order so each child references the already-minted ancestor or newly confirmed parent id. A wholly local root therefore creates a new TON tree, while a branch from an acquired genotype extends that global ancestor.
+4. Root DNA supplies a context hash; descendants inherit the primary parent's effective hash unless they override it.
+5. The ordered nodes become a global lineage. Acquired DNA may seed any number of independent user-owned local branches.
+6. Staging and production use separate TON configuration. Staging's `APP_URL` and TonConnect manifest identify `flowercraft-staging.vercel.app`; production must not receive the testnet contract address or RPC endpoint.
+7. The first DNA using a canonical context hash automatically registers that hash on TON with its first minter/time; every later DNA increments its reference count. Supabase retains the full canonical molecule graph under the same SHA-256 because large graph payloads are not duplicated on-chain.
+8. Market discovery is chain-backed: the API reads the configured DNA Store and keeps a Supabase projection for paging, reverse-child traversal, contexts, auctions, and previews. A failed post-mint projection write cannot hide DNA that exists on TON.
+9. Browser-rendered 128 px WebP previews are stored privately in Supabase Storage while DNA is unminted. Mint confirmation publishes an immutable copy; IndexedDB may cache previews but is not their durable source.
 
 ### 7. MVP Commerce and Progression
 1. Telegram `initData` bootstraps the server-owned user snapshot through `/api/sync`. When Vite development has no launch data, the store uses a compile-time development-only snapshot so the local Telegram mock workflow remains usable; that mock session persists user, lineage, Garden-layout, and economy metadata in versioned browser storage across reloads. Deployed builds always require verified `initData` and use the server database instead.

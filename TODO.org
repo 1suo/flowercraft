@@ -564,3 +564,9 @@
      Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
      Docs updated: api/NEOLIT.md (CONTAINER level), TODO.org
      Notes: Existing unminted lineage saves now recognize the authenticated current owner instead of checking only the original creator. Creator/current-owner or local-Garden evidence may rotate a stale retained key, and a matching retained key may repair stale owner metadata; unrelated users remain blocked. `npm run test:mvp` (59 tests) and `npx vue-tsc --noEmit` pass. Code commit: 79d7767.
+
+*** Agent Notes
+     [2026-07-13] Separated canonical minted DNA from user-owned copies and local branches.
+     Files changed: api/lineages.ts, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: NEOLIT.md (SYSTEM level), api/NEOLIT.md (CONTAINER level), src/store/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Minted DNA is now an immutable shared ancestor with many-to-many user entitlements/Garden copies. Acquisition no longer overwrites a singular app owner. Mint replay skips acquired minted ancestors and persists/mints only the user's unminted continuation parent-first; a fully local root still starts a new TON tree. Mint preflight requires a creator copy, entitlement, or Garden copy for shared ancestors. `npm run test:mvp` (61 tests) and `npx vue-tsc --noEmit` pass. Code commit: 303c137.
