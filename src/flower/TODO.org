@@ -1559,3 +1559,10 @@
     Docs updated: NEOLIT.md, api/NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/components/market/NEOLIT.md, src/store/NEOLIT.md, supabase/NEOLIT.md, src/flower/TODO.org
     Notes: Captures crisp 128 px WebP previews from the existing renderer, keeps unminted objects private, publishes immutable minted copies, and uses the thumbnail across Garden, retained generations, market cards, and graph nodes. Market discovery now reads TON directly and reconciles missed Supabase lineage attachments without hiding chain-only DNA.
     Status: WAITING
+
+*** Agent Notes
+    [2026-07-13] Recovered delayed TON mint confirmations without duplicate transactions
+    Files changed: api/lineages.ts, src/store/flowerStore.js, src/store/lineageStore.js, tests/mvp/tonCatalogContracts.spec.ts
+    Docs updated: api/NEOLIT.md, src/store/NEOLIT.md, src/flower/TODO.org
+    Notes: Extended confirmation polling through transient RPC failures and added authenticated recovery of the newest unclaimed TON entry matching wallet owner, genotype, effective/override context, complete parent set, and primary parent. Mint retries recover late successful transactions before sending another wallet request.
+    Status: WAITING

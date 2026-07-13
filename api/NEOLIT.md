@@ -39,7 +39,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
    - The authoritative capacity is isolated in `users/{id}/gardenState/config`; list/purchase/placement migrate from the legacy user field and assigned slots. General user synchronization cannot overwrite this document.
 4. **Payment:** app requests catalog invoice -> Telegram pre-checkout validates payload/amount -> `successful_payment` grants premium/coins once -> snapshot refresh.
 5. **Auction:** transactional bid escrows coins and refunds the prior leader -> closing-time settlement pays seller, burns fee, and grants entitlement once.
-6. **TON catalog:** market reads reconcile bounded DNA Store entries into `tonDna` projection documents. Exact genotype/context/parent matches repair missed lineage attachments; unmatched chain entries remain visible with limited off-chain actions.
+6. **TON catalog:** market reads reconcile bounded DNA Store entries into `tonDna` projection documents. Exact genotype/context/parent matches repair missed lineage attachments; unmatched chain entries remain visible with limited off-chain actions. Authenticated mint recovery additionally requires the connected owner address and refuses a TON id already attached to another lineage node.
 7. **Preview:** a client captures the current coherent renderer revision -> `/api/previews` validates and stores an owner-private WebP -> mint attachment copies the same content-addressed object into the public minted bucket.
 
 ## Security Boundaries
