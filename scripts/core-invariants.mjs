@@ -1431,6 +1431,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.match(rendererSource, /createFlowerSurfaceMaterial\(\)/, 'renderer should use the shared flower surface material');
   assert.match(gardenSource, /controls\.enableRotate = true[\s\S]*?controls\.mouseButtons\.LEFT = THREE\.MOUSE\.ROTATE[\s\S]*?controls\.touches\.TWO = THREE\.TOUCH\.DOLLY_PAN/, 'Garden should freely orbit on one pointer and dolly/pan on two');
   assert.doesNotMatch(gardenSource, /angle-controls|rotateGarden|targetCameraYaw/, 'Garden should not retain discrete angle controls');
+  assert.match(gardenSource, /class="mint-label"[\s\S]*?camera\.zoom >= 2\.1 \? 'near'[\s\S]*?lineageStore\.mintSelected\(tonConnectUI\)/, 'Garden full label detail and minting should require close zoom and reuse lineage minting');
+  assert.match(gardenSource, /--wind-x[\s\S]*?--wind-y[\s\S]*?translate\(var\(--wind-x\), var\(--wind-y\)\)/, 'Garden harvest particles should drift together in a slight breeze');
   assert.match(gardenSource, /const wind = \{ windPhase, windMinY: 0, windHeight:[\s\S]*?createFlowerSurfaceMaterial\(wind\)[\s\S]*?requestAnimationFrame\(animateGarden\)/, 'Garden wind should animate unnormalized baked positions on the GPU');
   assert.doesNotMatch(gardenSource, /attributes\.position\.needsUpdate/, 'Garden idle wind should not upload rewritten vertex buffers');
   assert.doesNotMatch(gardenSource, /2\.7\s*\/\s*Math\.max/, 'Garden must preserve baked flower scale');

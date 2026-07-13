@@ -466,6 +466,13 @@ export const useGardenStore = defineStore('garden', () => {
     persistLocalState();
   };
 
+  const forgetNodes = (nodeIds) => {
+    const removed = new Set(nodeIds || []);
+    if (!removed.size) return;
+    items.value = items.value.filter((item) => !removed.has(item.nodeId));
+    persistLocalState();
+  };
+
   const openInLab = async (item) => {
     const savedAge = Math.max(0, Number(item.targetAge ?? item.age) || flowerStore.mutationAutoGrowAge);
     const existing = lineageStore.nodes[item.nodeId];
@@ -531,5 +538,5 @@ export const useGardenStore = defineStore('garden', () => {
     for (const item of [...items.value]) if (item.uncheckpointedSteps) await checkpoint(item).catch(() => {});
   };
 
-  return { items, inventory, loading, error, spotCount, spotPrice, pollenActive, load, buySpot, place, bakeSelected, setStatus, remove, openInLab, advanceDue, flushGrowth, collect };
+  return { items, inventory, loading, error, spotCount, spotPrice, pollenActive, load, buySpot, place, bakeSelected, setStatus, remove, forgetNodes, openInLab, advanceDue, flushGrowth, collect };
 });

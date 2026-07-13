@@ -414,7 +414,24 @@ export const useLineageStore = defineStore('lineage', () => {
     void deleteSpecimen(userId(), nodeId).catch(() => {});
   };
 
-  const previewDeleteSubtree = (nodeId) => mainStore.lineageAction('previewDeleteSubtree', { nodeId });
+  const previewDeleteSubtree = async (nodeId) => {
+    await persistenceQueue.catch(() => {});
+    const descendants = Object.values(nodes.value)
+      .filter((candidate) => {
+        let cursor = candidate;
+        const visited = new Set();
+        while (cursor && !visited.has(cursor.id)) {
+          if (cursor.id === nodeId) return true;
+          visited.add(cursor.id);
+          cursor = cursor.primaryParentNodeId ? nodes.value[cursor.primaryParentNodeId] : null;
+        }
+        return false;
+      })
+      .filter((candidate) => candidate.tonDnaId == null)
+      .sort((a, b) => Number(a.generation) - Number(b.generation));
+    for (const candidate of descendants) await ensurePersisted(candidate.id);
+    return mainStore.lineageAction('previewDeleteSubtree', { nodeId });
+  };
 
   const deleteLocalSubtree = async (preview) => {
     const result = await mainStore.lineageAction('deleteLocalSubtree', { nodeId: preview.nodeId, token: preview.token });

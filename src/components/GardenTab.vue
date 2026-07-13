@@ -4,7 +4,8 @@
       <button class="lab-return" @click="emit('openLab', '')"><FlaskConical :size="13" /> Lab</button>
       <button :class="{ active: view === 'active' }" @click="view = 'active'">Growing tips</button>
       <button :class="{ active: view === 'archived' }" @click="view = 'archived'">Archive</button>
-      <span>{{ unplacedItems.length }} stored · {{ garden.spotCount }} spots</span>
+      <button class="storage-toggle" @click="toggleStorage">Storage · {{ unplacedItems.length }}</button>
+      <span>{{ garden.spotCount }} spots</span>
     </div>
 
     <div
@@ -20,7 +21,7 @@
         No archived flowers.
       </div>
       <div class="slot-labels">
-        <button v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :class="`lod-${badge.lod}`" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
+        <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :class="`lod-${badge.lod}`" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
           <span>G{{ badge.generation }} · {{ badge.pollenActive ? 'ON-CHAIN' : 'LOCAL' }}</span>
           <template v-if="badge.lod !== 'far'">
             <strong>Age {{ badge.age }}/{{ badge.targetAge }}</strong>
@@ -28,9 +29,12 @@
           </template>
           <template v-if="badge.lod === 'near'">
             <small>◇ {{ badge.pendingSeeds }} seed{{ badge.pendingSeeds === 1 ? '' : 's' }}</small>
-            <small>{{ badge.pollenActive ? `✣ ${badge.pendingPollen} pollen` : '✣ Mint to activate' }}</small>
+            <small v-if="badge.pollenActive">✣ {{ badge.pendingPollen }} pollen</small>
+            <button v-else class="mint-label" :disabled="busy || lineageStore.mintingProgress" @click.stop="mintBadge(badge)">
+              {{ lineageStore.mintingProgress ? `${lineageStore.mintingProgress.current}/${lineageStore.mintingProgress.total}` : 'Mint' }}
+            </button>
           </template>
-        </button>
+        </div>
       </div>
       <div v-if="view === 'active'" class="lot-controls">
         <button
@@ -54,7 +58,7 @@
       </div>
       <span v-for="burst in harvestBursts" :key="burst.id" class="harvest-burst" :style="{ left: `${burst.x}px`, top: `${burst.y}px` }">
         <b>{{ burst.pollen || burst.seeds ? `+${burst.pollen}P · +${burst.seeds}S` : 'Resting' }}</b>
-        <i v-for="index in 5" :key="index" :style="{ '--angle': `${index * 72}deg`, '--distance': `${10 + index % 2 * 3}px` }" />
+        <i v-for="index in 5" :key="index" :style="{ '--wind-x': `${10 + index * 1.5}px`, '--wind-y': `${-12 - index % 3 * 2}px`, '--delay': `${index * 35}ms` }" />
       </span>
     </div>
 
@@ -91,13 +95,19 @@
         </template>
       </div>
     </article>
-    <aside v-if="storageOpen && selectedSlot !== null" class="storage-drawer">
+    <aside v-if="storageOpen" class="storage-drawer">
       <header><span>Flower storage</span><button @click="storageOpen = false">×</button></header>
       <div class="storage-grid">
-        <button v-for="item in unplacedItems" :key="item.nodeId" :disabled="busy" @click="placeStoredFlower(item)">
-          <FlowerThumbnail class="storage-thumbnail" :src="item.thumbnailUrl" :node-id="item.nodeId" />
-          <span>G{{ item.generation }}</span><strong>Age {{ item.age }}</strong><small>{{ item.cellCount }} cells · {{ item.protection }}</small>
-        </button>
+        <article v-for="item in unplacedItems" :key="item.nodeId" class="storage-item">
+          <button class="storage-flower" :disabled="busy || selectedSlot === null" @click="placeStoredFlower(item)">
+            <FlowerThumbnail class="storage-thumbnail" :src="item.thumbnailUrl" :node-id="item.nodeId" />
+            <span>G{{ item.generation }}</span><strong>Age {{ item.age }}</strong><small>{{ item.cellCount }} cells · {{ item.protection }}</small>
+          </button>
+          <button v-if="item.protection === 'local' && !garden.pollenActive(item)" class="storage-delete" :disabled="busy" @click="deleteStoredLineage(item)">
+            <Trash2 :size="11" />
+            {{ pendingStorageDeletion?.nodeId === item.nodeId ? `Confirm ${pendingStorageDeletion.nodes.length}` : 'Delete' }}
+          </button>
+        </article>
       </div>
       <p v-if="!unplacedItems.length">No unplaced flowers.</p>
     </aside>
@@ -108,19 +118,23 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { useTonConnectUI } from '@townsquarelabs/ui-vue';
 import { ArchiveRestore, FlaskConical, Plus, Trash2 } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRenderProfile.js';
 import { useGardenStore } from '../store/gardenStore.js';
 import { useStore } from '../store/index.js';
+import { useLineageStore } from '../store/lineageStore.js';
 import { useUiStore } from '../store/uiStore';
 import FlowerThumbnail from './ui/FlowerThumbnail.vue';
 
 const emit = defineEmits<{ openLab: [nodeId: string] }>();
 const garden = useGardenStore();
+const lineageStore = useLineageStore();
 const ui = useUiStore();
 const mainStore = useStore();
+const [tonConnectUI] = useTonConnectUI();
 const viewport = ref<HTMLElement | null>(null);
 const view = ref<'active' | 'archived'>('active');
 const selected = ref<any>(null);
@@ -128,6 +142,7 @@ const selectedSlot = ref<number | null>(null);
 const buySelected = ref(false);
 const storageOpen = ref(false);
 const pendingAction = ref('');
+const pendingStorageDeletion = ref<any>(null);
 const busy = ref(false);
 const badges = ref<any[]>([]);
 const lotControls = ref<any[]>([]);
@@ -340,7 +355,7 @@ const updateBadges = () => {
     const projected = badge.anchor.clone().project(camera!);
     badge.x = (projected.x * 0.5 + 0.5) * width;
     badge.y = (-projected.y * 0.5 + 0.5) * height;
-    badge.lod = camera.zoom >= 1.45 ? 'near' : camera.zoom >= 0.9 ? 'medium' : 'far';
+    badge.lod = camera.zoom >= 2.1 ? 'near' : camera.zoom >= 1.2 ? 'medium' : 'far';
     badge.visible = anchorIsVisible(badge.anchor, projected, badge.nodeId);
   }
   for (const lot of lotControls.value) {
@@ -371,6 +386,22 @@ const selectBadge = (badge: any) => {
   buySelected.value = false;
   storageOpen.value = false;
   pendingAction.value = '';
+};
+
+const mintBadge = async (badge: any) => {
+  if (busy.value || lineageStore.mintingProgress) return;
+  const item: any = garden.items.find((candidate: any) => candidate.nodeId === badge.nodeId);
+  if (!item) return;
+  busy.value = true;
+  try {
+    await garden.openInLab(item);
+    await lineageStore.mintSelected(tonConnectUI);
+    await garden.load();
+    selected.value = garden.items.find((candidate: any) => candidate.nodeId === badge.nodeId) || item;
+    ui.addToast({ type: 'success', title: 'DNA minted', message: 'This flower can now produce pollen.' });
+  } catch (error) {
+    ui.addToast({ type: 'error', title: 'Mint failed', message: error instanceof Error ? error.message : 'DNA could not be minted.' });
+  } finally { busy.value = false; }
 };
 
 const triggerHarvestFeedback = (item: any, event: PointerEvent, pollen: number, seeds: number) => {
@@ -446,9 +477,15 @@ const buyLot = async (lot: any) => {
   if (garden.spotCount > previousCount) storageOpen.value = true;
 };
 
+const toggleStorage = () => {
+  storageOpen.value = !storageOpen.value;
+  pendingStorageDeletion.value = null;
+};
+
 const placeStoredFlower = async (item: any) => {
   if (!item || selectedSlot.value === null || busy.value) return;
   busy.value = true;
+  pendingStorageDeletion.value = null;
   try {
     await garden.place(item, selectedSlot.value);
     selected.value = { ...item, slotIndex: selectedSlot.value };
@@ -456,6 +493,30 @@ const placeStoredFlower = async (item: any) => {
     rebuildScene();
   } catch (error) {
     ui.addToast({ type: 'error', title: 'Placement failed', message: error instanceof Error ? error.message : 'The flower could not be placed.' });
+  } finally { busy.value = false; }
+};
+
+const deleteStoredLineage = async (item: any) => {
+  if (!item || busy.value || item.protection !== 'local' || garden.pollenActive(item)) return;
+  busy.value = true;
+  try {
+    if (pendingStorageDeletion.value?.nodeId !== item.nodeId) {
+      const preview: any = await lineageStore.previewDeleteSubtree(item.nodeId);
+      if (preview.blockers?.length) throw new Error('This branch contains a protected flower and cannot be deleted.');
+      pendingStorageDeletion.value = preview;
+      ui.addToast({ type: 'warning', title: 'Delete local lineage?', message: `Tap Delete again to remove ${preview.nodes.length} flower${preview.nodes.length === 1 ? '' : 's'} in this branch.` });
+      return;
+    }
+    const result: any = await lineageStore.deleteLocalSubtree(pendingStorageDeletion.value);
+    const deletedIds = (result.nodes || []).map((node: any) => node.id);
+    garden.forgetNodes(deletedIds);
+    if (selected.value && deletedIds.includes(selected.value.nodeId)) selected.value = null;
+    pendingStorageDeletion.value = null;
+    ui.addToast({ type: 'warning', title: 'Local lineage deleted', message: `${deletedIds.length} flower${deletedIds.length === 1 ? '' : 's'} removed.` });
+    rebuildScene();
+  } catch (error) {
+    pendingStorageDeletion.value = null;
+    ui.addToast({ type: 'error', title: 'Deletion failed', message: error instanceof Error ? error.message : 'The local lineage could not be deleted.' });
   } finally { busy.value = false; }
 };
 
@@ -629,8 +690,9 @@ onBeforeUnmount(() => {
 .garden-toolbar { @apply z-10 flex h-11 shrink-0 items-center gap-1 border-b border-white/10 bg-black/80 px-3; }
 .garden-toolbar button { @apply rounded-full border border-transparent px-3 py-1.5 font-mono text-[8px] uppercase tracking-wider text-dark-500; }
 .garden-toolbar .lab-return { @apply mr-1 flex items-center gap-1 border-white/10 bg-white/5 text-white; }
+.garden-toolbar .storage-toggle { @apply ml-auto border-white/10 bg-white/5 text-dark-300; }
 .garden-toolbar button.active { @apply border-primary-500/20 bg-primary-500/10 text-primary-300; }
-.garden-toolbar span { @apply ml-auto font-mono text-[8px] uppercase text-dark-600; }
+.garden-toolbar span { @apply font-mono text-[8px] uppercase text-dark-600; }
 .garden-viewport { @apply relative min-h-0 flex-1 overflow-hidden; touch-action: none; }
 .garden-viewport :deep(canvas) { @apply absolute inset-0 h-full w-full; }
 .slot-labels { @apply pointer-events-none absolute inset-0 z-10 overflow-hidden; }
@@ -642,11 +704,13 @@ onBeforeUnmount(() => {
 .slot-badge small { @apply font-mono text-[7px] uppercase text-dark-500; }
 .slot-badge i { @apply block h-px w-full overflow-hidden bg-white/10; }
 .slot-badge i b { @apply block h-full bg-primary-400 transition-[width] duration-500; }
+.mint-label { @apply mt-0.5 rounded-md border border-purple-500/30 bg-purple-500/15 px-2 py-1 font-mono text-[7px] uppercase tracking-wider text-purple-200 disabled:opacity-40; }
 .harvest-burst { @apply pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap; }
 .harvest-burst b { @apply relative z-10 rounded-full border border-primary-400/20 bg-black/75 px-2 py-1 font-mono text-[8px] font-normal text-primary-200; animation: harvest-rise 1200ms ease-in-out forwards; }
 .harvest-burst i { @apply absolute left-1/2 top-1/2 h-1 w-1 rounded-full bg-primary-300/70; animation: harvest-particle 1050ms ease-out forwards; }
-@keyframes harvest-rise { from { opacity: 0; transform: translate(-50%, -10%) scale(.94); } 25% { opacity: .85; } to { opacity: 0; transform: translate(-50%, -90%) scale(1); } }
-@keyframes harvest-particle { from { opacity: .55; transform: rotate(var(--angle)) translateX(2px) scale(.75); } to { opacity: 0; transform: rotate(var(--angle)) translateX(var(--distance)) scale(.35); } }
+@keyframes harvest-rise { from { opacity: 0; transform: translate(-50%, -10%) scale(.94); } 25% { opacity: .85; } to { opacity: 0; transform: translate(calc(-50% + 8px), -80%) scale(1); } }
+@keyframes harvest-particle { from { opacity: 0; transform: translate(-2px, 2px) scale(.65); } 18% { opacity: .55; } to { opacity: 0; transform: translate(var(--wind-x), var(--wind-y)) scale(.35); } }
+.harvest-burst i { animation-delay: var(--delay); }
 .lot-controls { @apply pointer-events-none absolute inset-0 z-20 overflow-hidden; }
 .lot-control { @apply pointer-events-auto absolute left-0 top-0 flex h-9 min-w-9 items-center justify-center gap-1 rounded-full border border-primary-500/30 bg-black/85 px-2 font-mono text-[8px] text-primary-200 shadow-glass backdrop-blur-glass disabled:cursor-not-allowed disabled:opacity-40; }
 .lot-control.buy { @apply border-amber-400/30 bg-amber-950/85 text-amber-200; }
@@ -666,7 +730,9 @@ onBeforeUnmount(() => {
 .storage-drawer header { @apply mb-2 flex items-center justify-between font-mono text-[9px] uppercase tracking-wider text-primary-300; }
 .storage-drawer header button { @apply h-7 w-7 rounded-full bg-white/5 text-base text-dark-300; }
 .storage-grid { @apply grid max-h-52 grid-cols-2 gap-2 overflow-y-auto; }
-.storage-grid button { @apply grid grid-cols-[3rem_1fr] gap-x-2 rounded-xl border border-white/10 bg-white/5 p-2 text-left disabled:opacity-40; }
+.storage-item { @apply relative overflow-hidden rounded-xl border border-white/10 bg-white/5; }
+.storage-flower { @apply grid w-full grid-cols-[3rem_1fr] gap-x-2 p-2 pb-8 text-left disabled:opacity-40; }
+.storage-delete { @apply absolute bottom-1.5 right-1.5 flex items-center gap-1 rounded-md border border-red-500/20 bg-red-500/10 px-2 py-1 font-mono text-[7px] uppercase text-red-300 disabled:opacity-40; }
 .storage-thumbnail { @apply row-span-3 h-12 w-12; }
 .storage-grid span { @apply font-mono text-[8px] text-primary-400; }
 .storage-grid strong { @apply font-mono text-[11px] font-normal text-white; }

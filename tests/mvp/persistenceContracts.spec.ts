@@ -115,7 +115,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/action === 'attachTon'[\s\S]*tonAttachedAt: now[\s\S]*pollenActiveAt: now/);
     expect(gameApiSource).toMatch(/action === 'collectGarden'[\s\S]*gardenNodeDoc[\s\S]*const pollenActive[\s\S]*const pollen = pollenActive/);
     expect(gardenStoreSource).toMatch(/const pollenActive[\s\S]*pendingPollen: pollenActive\(item\)[\s\S]*uncheckpointedPollen:/);
-    expect(gardenTabSource).toMatch(/ON-CHAIN[\s\S]*Mint to activate/);
+    expect(gardenTabSource).toMatch(/ON-CHAIN[\s\S]*class="mint-label"/);
   });
 
   it('settles growth reservations before exposing another Lab action', () => {
@@ -139,12 +139,24 @@ describe('non-destructive lineage and Garden persistence', () => {
   it('uses free orbit controls and zoom-dependent top-center Garden labels', () => {
     expect(gardenTabSource).toMatch(/anchor: new THREE\.Vector3\(x, y \+ 0\.25, z\)/);
     expect(gardenTabSource).toMatch(/translate\(-50%, 12px\)/);
-    expect(gardenTabSource).toMatch(/camera\.zoom >= 1\.45 \? 'near' : camera\.zoom >= 0\.9 \? 'medium' : 'far'/);
+    expect(gardenTabSource).toMatch(/camera\.zoom >= 2\.1 \? 'near' : camera\.zoom >= 1\.2 \? 'medium' : 'far'/);
     expect(gardenTabSource).toMatch(/ownNodeId[\s\S]*hit\.object\.userData\?\.isFlower[\s\S]*nodeId === ownNodeId[\s\S]*anchorIsVisible\(badge\.anchor, projected, badge\.nodeId\)/);
     expect(gardenTabSource).toMatch(/controls\.enableRotate = true/);
     expect(gardenTabSource).toMatch(/controls\.mouseButtons\.LEFT = THREE\.MOUSE\.ROTATE/);
     expect(gardenTabSource).toMatch(/controls\.touches\.ONE = THREE\.TOUCH\.ROTATE/);
     expect(gardenTabSource).toMatch(/controls\.touches\.TWO = THREE\.TOUCH\.DOLLY_PAN/);
     expect(gardenTabSource).not.toMatch(/angle-controls|rotateGarden|targetCameraYaw/);
+    expect(gardenTabSource).toMatch(/class="mint-label"[\s\S]*mintBadge\(badge\)[\s\S]*await garden\.openInLab\(item\)[\s\S]*await lineageStore\.mintSelected\(tonConnectUI\)/);
+    expect(gardenTabSource).toMatch(/\.mint-label \{ @apply[\s\S]*purple-500[\s\S]*purple-200/);
+    expect(gardenTabSource).not.toMatch(/Mint to activate/);
+    expect(gardenTabSource).toMatch(/--wind-x[\s\S]*--wind-y[\s\S]*@keyframes harvest-particle[\s\S]*translate\(var\(--wind-x\), var\(--wind-y\)\)/);
+  });
+
+  it('deletes complete unminted branches from Garden storage without cache resurrection', () => {
+    expect(gardenTabSource).toMatch(/class="storage-toggle"[\s\S]*toggleStorage[\s\S]*<aside v-if="storageOpen"/);
+    expect(gardenTabSource).toMatch(/class="storage-delete"[\s\S]*deleteStoredLineage\(item\)[\s\S]*previewDeleteSubtree\(item\.nodeId\)[\s\S]*deleteLocalSubtree\(pendingStorageDeletion\.value\)[\s\S]*garden\.forgetNodes\(deletedIds\)/);
+    expect(lineageStoreSource).toMatch(/const previewDeleteSubtree = async[\s\S]*await persistenceQueue[\s\S]*filter\(\(candidate\) => candidate\.tonDnaId == null\)[\s\S]*await ensurePersisted\(candidate\.id\)[\s\S]*lineageAction\('previewDeleteSubtree'/);
+    expect(gardenStoreSource).toMatch(/const forgetNodes[\s\S]*items\.value = items\.value\.filter[\s\S]*persistLocalState\(\)/);
+    expect(gardenTabSource).toMatch(/item\.protection === 'local' && !garden\.pollenActive\(item\)/);
   });
 });
