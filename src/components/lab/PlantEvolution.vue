@@ -19,6 +19,7 @@
         :showControls="!draftFlower"
         :auto-grow-to-age="autoGrowToAge"
         :mutation-mode="false"
+        :workflow-mode="'normal'"
         :genome-length="genomeLength"
         :panel-open="panelOpen"
         :publish-status="!draftFlower || showComparison"
@@ -49,6 +50,7 @@
         :showControls="true"
         :auto-grow-to-age="draftAutoGrowToAge"
         :mutation-mode="mutationMode"
+        :workflow-mode="workflowMode"
         :mutation-params="mutationParams"
         :genome-length="genomeLength"
         :panel-open="panelOpen"
@@ -72,6 +74,7 @@ const props = defineProps({
   autoGrowToAge: { type: Number, default: null },
   draftAutoGrowToAge: { type: Number, default: null },
   mutationMode: { type: Boolean, default: false },
+  workflowMode: { type: String, default: 'normal' },
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
   showComparison: { type: Boolean, default: false },

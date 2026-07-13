@@ -21,19 +21,14 @@
         No archived flowers.
       </div>
       <div class="slot-labels">
-        <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :class="`lod-${badge.lod}`" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
-          <span>G{{ badge.generation }} · {{ badge.pollenActive ? 'ON-CHAIN' : 'LOCAL' }}</span>
-          <template v-if="badge.lod !== 'far'">
-            <strong>Age {{ badge.age }}/{{ badge.targetAge }}</strong>
-            <i><b :style="{ width: `${badge.progress}%` }" /></i>
-          </template>
-          <template v-if="badge.lod === 'near'">
-            <small>◇ {{ badge.pendingSeeds }} seed{{ badge.pendingSeeds === 1 ? '' : 's' }}</small>
-            <small v-if="badge.pollenActive">✣ {{ badge.pendingPollen }} pollen</small>
-            <button v-else class="mint-label" :disabled="busy || lineageStore.mintingProgress" @click.stop="mintBadge(badge)">
-              {{ lineageStore.mintingProgress ? `${lineageStore.mintingProgress.current}/${lineageStore.mintingProgress.total}` : 'Mint' }}
-            </button>
-          </template>
+        <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
+          <span class="badge-stat" :title="`Age ${badge.age} of ${badge.targetAge}`"><Clock3 :size="11" aria-hidden="true" /><b>{{ badge.age }}</b></span>
+          <span v-if="badge.pollenActive" class="badge-stat" :title="`${badge.pendingPollen} pollen`"><Sparkles :size="11" aria-hidden="true" /><b>{{ badge.pendingPollen }}</b></span>
+          <button v-else class="mint-label" title="Mint DNA to activate pollen" aria-label="Mint DNA to activate pollen" :disabled="busy || lineageStore.mintingProgress" @click.stop="mintBadge(badge)">
+            <span v-if="lineageStore.mintingProgress">{{ lineageStore.mintingProgress.current }}/{{ lineageStore.mintingProgress.total }}</span>
+            <Wallet v-else :size="11" aria-hidden="true" />
+          </button>
+          <span class="badge-stat" :title="`${badge.pendingSeeds} seeds`"><Sprout :size="11" aria-hidden="true" /><b>{{ badge.pendingSeeds }}</b></span>
         </div>
       </div>
       <div v-if="view === 'active'" class="lot-controls">
@@ -119,7 +114,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { useTonConnectUI } from '@townsquarelabs/ui-vue';
-import { ArchiveRestore, FlaskConical, Plus, Trash2 } from 'lucide-vue-next';
+import { ArchiveRestore, Clock3, FlaskConical, Plus, Sparkles, Sprout, Trash2, Wallet } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRenderProfile.js';
@@ -259,7 +254,7 @@ const rebuildScene = () => {
       }
       if (!item) return;
       const targetAge = Math.max(Number(item.targetAge ?? item.age) || 0, 1);
-      nextBadges.push({ nodeId: item.nodeId, generation: item.generation, age: Number(item.gardenAge ?? item.age) || 0, targetAge, pollenActive: garden.pollenActive(item), pendingPollen: item.pendingPollen || 0, pendingSeeds: item.pendingSeeds || 0, progress: Math.min(100, (Number(item.gardenAge ?? item.age) || 0) / targetAge * 100), anchor: new THREE.Vector3(x, y + 0.25, z), lod: 'far', x: 0, y: 0, visible: false });
+      nextBadges.push({ nodeId: item.nodeId, generation: item.generation, age: Number(item.gardenAge ?? item.age) || 0, targetAge, pollenActive: garden.pollenActive(item), pendingPollen: item.pendingPollen || 0, pendingSeeds: item.pendingSeeds || 0, anchor: new THREE.Vector3(x, y + 0.25, z), x: 0, y: 0, visible: false });
       const baked = decodeBakedMesh(item.bakedMesh);
       const geometry = new THREE.BufferGeometry();
       const positions = baked.positions.slice();
@@ -355,7 +350,6 @@ const updateBadges = () => {
     const projected = badge.anchor.clone().project(camera!);
     badge.x = (projected.x * 0.5 + 0.5) * width;
     badge.y = (-projected.y * 0.5 + 0.5) * height;
-    badge.lod = camera.zoom >= 2.1 ? 'near' : camera.zoom >= 1.2 ? 'medium' : 'far';
     badge.visible = anchorIsVisible(badge.anchor, projected, badge.nodeId);
   }
   for (const lot of lotControls.value) {
@@ -696,15 +690,11 @@ onBeforeUnmount(() => {
 .garden-viewport { @apply relative min-h-0 flex-1 overflow-hidden; touch-action: none; }
 .garden-viewport :deep(canvas) { @apply absolute inset-0 h-full w-full; }
 .slot-labels { @apply pointer-events-none absolute inset-0 z-10 overflow-hidden; }
-.slot-badge { @apply pointer-events-auto absolute left-0 top-0 flex min-w-32 flex-col items-stretch gap-0.5 rounded-lg border border-white/10 bg-black/80 px-2 py-1.5 text-left shadow-glass backdrop-blur-glass; }
-.slot-badge.lod-far { @apply min-w-0 rounded-full px-2 py-1; }
-.slot-badge.lod-medium { @apply min-w-28; }
-.slot-badge span { @apply font-mono text-[7px] uppercase tracking-wider text-primary-400; }
-.slot-badge strong { @apply font-mono text-[9px] font-normal text-white; }
-.slot-badge small { @apply font-mono text-[7px] uppercase text-dark-500; }
-.slot-badge i { @apply block h-px w-full overflow-hidden bg-white/10; }
-.slot-badge i b { @apply block h-full bg-primary-400 transition-[width] duration-500; }
-.mint-label { @apply mt-0.5 rounded-md border border-purple-500/30 bg-purple-500/15 px-2 py-1 font-mono text-[7px] uppercase tracking-wider text-purple-200 disabled:opacity-40; }
+.slot-badge { @apply pointer-events-auto absolute left-0 top-0 flex h-7 items-center gap-1 rounded-full border border-white/10 bg-black/80 px-1.5 text-left shadow-glass backdrop-blur-glass; }
+.badge-stat { @apply flex h-5 min-w-7 items-center justify-center gap-1 rounded-full px-1 font-mono text-[8px] text-dark-200; }
+.badge-stat b { @apply font-normal; }
+.badge-stat:first-child { @apply text-primary-300; }
+.mint-label { @apply flex h-5 min-w-6 items-center justify-center rounded-full border border-purple-500/30 bg-purple-500/15 px-1.5 font-mono text-[7px] text-purple-200 disabled:opacity-40; }
 .harvest-burst { @apply pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap; }
 .harvest-burst b { @apply relative z-10 rounded-full border border-primary-400/20 bg-black/75 px-2 py-1 font-mono text-[8px] font-normal text-primary-200; animation: harvest-rise 1200ms ease-in-out forwards; }
 .harvest-burst i { @apply absolute left-1/2 top-1/2 h-1 w-1 rounded-full bg-primary-300/70; animation: harvest-particle 1050ms ease-out forwards; }

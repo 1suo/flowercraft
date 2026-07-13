@@ -28,19 +28,21 @@
       <button
         class="action-button action-bottom-left action-mutate"
         type="button"
-        title="Mutate again"
-        aria-label="Mutate again"
+        :title="draftAgainLabel"
+        :aria-label="draftAgainLabel"
         :disabled="busy"
-        @click="$emit('mutate')"
+        @click="$emit('draft-again')"
       >
-        <Sparkles :size="24" aria-hidden="true" />
-        <span class="action-count">{{ seedsRemaining }}</span>
+        <Dices v-if="draftMode === 'new-lineage'" :size="24" aria-hidden="true" />
+        <FlaskConical v-else-if="draftMode === 'chemical-context'" :size="24" aria-hidden="true" />
+        <Sparkles v-else :size="24" aria-hidden="true" />
+        <span v-if="draftMode === 'mutation'" class="action-count">{{ seedsRemaining }}</span>
       </button>
       <button
         class="action-button action-bottom-left-secondary action-keep"
         type="button"
-        title="Keep draft"
-        aria-label="Keep draft"
+        :title="keepLabel"
+        :aria-label="keepLabel"
         :disabled="busy"
         @click="$emit('keep')"
       >
@@ -115,10 +117,11 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Check, ChevronsUp, Coins, Eye, RefreshCw, Sparkles, X } from 'lucide-vue-next';
+import { Check, ChevronsUp, Coins, Dices, Eye, FlaskConical, RefreshCw, Sparkles, X } from 'lucide-vue-next';
 
 const props = withDefaults(defineProps<{
   hasDraft?: boolean
+  draftMode?: 'normal' | 'mutation' | 'new-lineage' | 'chemical-context'
   busy?: boolean
   growthEmpty?: boolean
   growthProgress?: number
@@ -126,6 +129,7 @@ const props = withDefaults(defineProps<{
   refillCost?: number
 }>(), {
   hasDraft: false,
+  draftMode: 'normal',
   busy: false,
   growthEmpty: false,
   growthProgress: 1,
@@ -134,8 +138,14 @@ const props = withDefaults(defineProps<{
 });
 
 const growStyle = computed(() => ({ '--growth-angle': `${Math.round(Math.max(0, Math.min(1, props.growthProgress)) * 360)}deg` }));
+const draftAgainLabel = computed(() => props.draftMode === 'new-lineage'
+  ? 'Generate another lineage'
+  : props.draftMode === 'chemical-context' ? 'Generate another chemical context' : 'Mutate again');
+const keepLabel = computed(() => props.draftMode === 'new-lineage'
+  ? 'Create lineage'
+  : props.draftMode === 'chemical-context' ? 'Link chemical context' : 'Keep generation');
 
-defineEmits(['mutate', 'grow', 'refill', 'regrow', 'keep', 'discard', 'compare-start', 'compare-end']);
+defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'discard', 'compare-start', 'compare-end']);
 </script>
 
 <style scoped>

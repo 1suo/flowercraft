@@ -7,6 +7,7 @@
       :chemicals="chemicalsList"
       :stats="flowerStats"
       :mutation-mode="mutationMode"
+      :workflow-mode="workflowMode"
       :mutation-params="mutationParams"
       :genome-length="genomeLength || derivedGenomeLength"
       :panel-open="panelOpen"
@@ -100,6 +101,10 @@ const props = defineProps({
   mutationMode: {
     type: Boolean,
     default: false,
+  },
+  workflowMode: {
+    type: String,
+    default: 'normal',
   },
   mutationParams: {
     type: Object,

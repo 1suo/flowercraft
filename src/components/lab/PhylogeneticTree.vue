@@ -1,128 +1,67 @@
 <template>
-  <div class="phylogenetic-tree-compact">
-    <div class="lineage-dots">
-      <button
-        class="generation-button lineage-random-button"
-        type="button"
-        title="New lineage; hold for genotype settings"
-        aria-label="New lineage; hold for genotype settings"
-        @pointerdown="startDiceHold($event)"
-        @pointerup="cancelDiceHold(false)"
-        @pointerleave="cancelDiceHold(false)"
-        @pointercancel="cancelDiceHold(true)"
-        @contextmenu.prevent
-        @click="handleRandomClick"
-      >
-        <Dices :size="13" aria-hidden="true" />
+  <section class="lineage-storage" :class="{ collapsed: !open }">
+    <header>
+      <button class="new-lineage" type="button" title="Preview a new lineage" aria-label="Preview a new lineage" @click="emit('new-lineage')">
+        <Dices :size="15" aria-hidden="true" />
       </button>
-      <template v-for="(generation, genIndex) in lineage" :key="generation.id">
-        <button
-          class="generation-button"
-          :class="isActive(genIndex)
-            ? 'generation-button-active bg-primary-500 border-primary-500 text-dark-950 shadow-glow-green'
-            : 'bg-white/5 border-white/10 text-gray-500 hover:border-white/30'"
-          :title="generationTitle(genIndex)"
-          :aria-label="generationLabel(genIndex)"
-          @pointerdown="startHold($event, genIndex)"
-          @pointerup="cancelHold(false)"
-          @pointerleave="cancelHold(false)"
-          @pointercancel="cancelHold(true)"
-          @contextmenu.prevent
-          @click="handleReveal(genIndex)"
-          @keydown.enter.prevent="handleGenerationKey(genIndex)"
-          @keydown.space.prevent="handleGenerationKey(genIndex)"
-        >
-          <FlowerThumbnail class="generation-thumbnail" :src="generation.thumbnailUrl" :node-id="generation.id" :fallback-size="10" />
-          G{{ generation.generationNum }}
-          <span v-if="generation.tonDnaId !== null && generation.tonDnaId !== undefined" class="ton-mark">#{{ generation.tonDnaId }}</span>
+      <button class="storage-heading" type="button" :aria-expanded="open" @click="open = !open">
+        <span>Lineage storage</span>
+        <small>{{ lineage.length }} flowers</small>
+        <ChevronDown :size="14" :class="{ rotated: !open }" aria-hidden="true" />
+      </button>
+    </header>
+
+    <div v-if="open" class="tree-scroll custom-scrollbar" role="tree" aria-label="Stored lineage tree">
+      <article
+        v-for="row in treeRows"
+        :key="row.node.id"
+        class="tree-node"
+        :class="{ active: row.node.id === selectedNodeId }"
+        :style="{ '--tree-depth': row.depth }"
+        role="treeitem"
+        :aria-level="row.depth + 1"
+        :aria-selected="row.node.id === selectedNodeId"
+      >
+        <span v-if="row.depth" class="tree-link" aria-hidden="true" />
+        <button class="node-select" type="button" :aria-label="`Open generation ${row.node.generationNum}`" @click="selectNode(row.node)">
+          <FlowerThumbnail class="generation-thumbnail" :src="row.node.thumbnailUrl" :node-id="row.node.id" :fallback-size="15" />
+          <span class="node-copy">
+            <span class="node-title">
+              <strong>G{{ row.node.generationNum }}</strong>
+              <i v-if="row.node.tonDnaId !== null && row.node.tonDnaId !== undefined">#{{ row.node.tonDnaId }}</i>
+              <i v-else>{{ row.childCount ? `${row.childCount} ${row.childCount === 1 ? 'child' : 'branches'}` : 'tip' }}</i>
+            </span>
+            <span class="context-badge"><Link2 :size="10" aria-hidden="true" />{{ contextLabel(row.node) }}</span>
+            <span class="node-state">{{ row.node.syncState || 'stored' }}</span>
+          </span>
         </button>
-        <button
-          v-if="isActive(genIndex)"
-          class="generation-mint-button"
-          type="button"
-          title="Mint active generation"
-          aria-label="Mint active generation"
-          :disabled="minting"
-          @click.stop="handleMintClick"
-        >
-          <span v-if="minting" class="generation-spinner" aria-hidden="true" />
-          <Wallet v-else :size="12" aria-hidden="true" />
-        </button>
-        <button
-          v-if="isActive(genIndex) && deletable"
-          class="generation-delete-button"
-          type="button"
-          title="Delete local subtree"
-          aria-label="Delete local lineage subtree"
-          @click.stop="emit('delete-subtree')"
-        ><Trash2 :size="11" aria-hidden="true" /></button>
-        <span v-if="minting && isActive(genIndex) && mintingProgress" class="mint-progress">{{ mintingProgress.current }}/{{ mintingProgress.total }}</span>
-      </template>
-    </div>
-    <div v-if="newLineageSettingsOpen" class="new-lineage-settings" @click.stop>
-      <div class="new-lineage-settings-header">
-        <span>New lineage</span>
-        <button type="button" aria-label="Close new lineage settings" @click="newLineageSettingsOpen = false">
-          <X :size="13" aria-hidden="true" />
-        </button>
-      </div>
-      <label class="lineage-setting-control">
-        <div class="lineage-setting-label">
-          <span>Genes</span>
-          <input
-            :value="flowerStore.newLineageGeneCount"
-            type="number"
-            min="1"
-            max="128"
-            step="1"
-            @change="setNewLineageGeneCount"
-          />
+
+        <div v-if="row.node.id === selectedNodeId" class="node-actions">
+          <button title="View genotype" aria-label="View genotype" @click.stop="emit('view-genotype')"><Dna :size="13" /></button>
+          <button
+            v-if="row.node.tonDnaId === null || row.node.tonDnaId === undefined"
+            class="mint"
+            title="Mint active lineage"
+            aria-label="Mint active lineage"
+            :disabled="minting"
+            @click.stop="emit('mint')"
+          >
+            <span v-if="minting" class="generation-spinner" />
+            <Wallet v-else :size="13" />
+          </button>
+          <button v-if="deletable" class="delete" title="Delete local subtree" aria-label="Delete local subtree" @click.stop="emit('delete-subtree')"><Trash2 :size="13" /></button>
         </div>
-        <input
-          :value="flowerStore.newLineageGeneCount"
-          type="range"
-          min="1"
-          max="128"
-          step="1"
-          @input="setNewLineageGeneCount"
-        />
-      </label>
-      <label class="lineage-setting-control">
-        <div class="lineage-setting-label">
-          <span>Gene size</span>
-          <input
-            :value="flowerStore.newLineageGeneLength"
-            type="number"
-            min="2"
-            max="512"
-            step="2"
-            @change="setNewLineageGeneLength"
-          />
-        </div>
-        <input
-          :value="flowerStore.newLineageGeneLength"
-          type="range"
-          min="2"
-          max="512"
-          step="2"
-          @input="setNewLineageGeneLength"
-        />
-      </label>
-      <div class="lineage-setting-summary">
-        <span>Genome</span>
-        <strong>{{ flowerStore.newLineageGenomeLength }}</strong>
-        <span>Opcodes</span>
-        <strong>{{ Math.floor(flowerStore.newLineageGenomeLength / 2) }}</strong>
-      </div>
+        <span v-if="minting && row.node.id === selectedNodeId && mintingProgress" class="mint-progress">{{ mintingProgress.current }}/{{ mintingProgress.total }}</span>
+      </article>
+      <p v-if="!treeRows.length">No stored lineages.</p>
     </div>
-  </div>
+  </section>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue';
-import { useFlowerStore } from '../../store/flowerStore.js';
+import { computed, ref } from 'vue';
+import { ChevronDown, Dices, Dna, Link2, Trash2, Wallet } from 'lucide-vue-next';
 import FlowerThumbnail from '../ui/FlowerThumbnail.vue';
-import { Dices, Trash2, Wallet, X } from 'lucide-vue-next';
 
 const props = defineProps({
   lineage: { type: Array as any, default: () => [] },
@@ -132,233 +71,76 @@ const props = defineProps({
   deletable: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['restore', 'random', 'mint', 'view-genotype', 'delete-subtree']);
+const emit = defineEmits(['restore', 'new-lineage', 'mint', 'view-genotype', 'delete-subtree']);
+const open = ref(true);
 
-const flowerStore = useFlowerStore();
-const HOLD_MS = 520;
-let holdTimer: number | null = null;
-let holdResetTimer: number | null = null;
-let holdTriggered = false;
-const newLineageSettingsOpen = ref(false);
-let diceHoldTimer: number | null = null;
-let diceHoldResetTimer: number | null = null;
-let diceHoldTriggered = false;
-
-const handleRandomClick = () => {
-  if (diceHoldTriggered) {
-    clearDiceHoldResetTimer();
-    diceHoldTriggered = false;
-    return;
+const treeRows = computed(() => {
+  const nodes = [...props.lineage];
+  const byId = new Map(nodes.map((node: any) => [node.id, node]));
+  const children = new Map<string, any[]>();
+  for (const node of nodes as any[]) {
+    const parentId = node.primaryParentNodeId;
+    if (parentId && byId.has(parentId)) {
+      const list = children.get(parentId) || [];
+      list.push(node);
+      children.set(parentId, list);
+    }
   }
-  newLineageSettingsOpen.value = false;
-  emit('random');
-};
-
-const handleReveal = (genIndex: number) => {
-  if (holdTriggered) {
-    clearHoldResetTimer();
-    holdTriggered = false;
-    return;
-  }
-  newLineageSettingsOpen.value = false;
-  if (isActive(genIndex)) {
-    return;
-  }
-  emit('restore', props.lineage[genIndex]?.id);
-};
-
-const handleGenerationKey = (genIndex: number) => {
-  newLineageSettingsOpen.value = false;
-  if (isActive(genIndex)) emit('view-genotype');
-  else emit('restore', props.lineage[genIndex]?.id);
-};
-
-const handleMintClick = () => {
-  newLineageSettingsOpen.value = false;
-  emit('mint');
-};
-
-const clearHoldTimer = () => {
-  if (holdTimer !== null) window.clearTimeout(holdTimer);
-  holdTimer = null;
-};
-
-const clearHoldResetTimer = () => {
-  if (holdResetTimer !== null) window.clearTimeout(holdResetTimer);
-  holdResetTimer = null;
-};
-
-const clearDiceHoldTimer = () => {
-  if (diceHoldTimer !== null) window.clearTimeout(diceHoldTimer);
-  diceHoldTimer = null;
-};
-
-const clearDiceHoldResetTimer = () => {
-  if (diceHoldResetTimer !== null) window.clearTimeout(diceHoldResetTimer);
-  diceHoldResetTimer = null;
-};
-
-const startDiceHold = (event: PointerEvent) => {
-  if (event.pointerType === 'mouse' && event.button !== 0) return;
-  clearDiceHoldTimer();
-  clearDiceHoldResetTimer();
-  diceHoldTriggered = false;
-  diceHoldTimer = window.setTimeout(() => {
-    diceHoldTimer = null;
-    diceHoldTriggered = true;
-    newLineageSettingsOpen.value = true;
-    diceHoldResetTimer = window.setTimeout(() => {
-      diceHoldTriggered = false;
-      diceHoldResetTimer = null;
-    }, 800);
-  }, HOLD_MS);
-};
-
-const cancelDiceHold = (resetTriggered: boolean) => {
-  clearDiceHoldTimer();
-  if (resetTriggered) {
-    clearDiceHoldResetTimer();
-    diceHoldTriggered = false;
-  }
-};
-
-const startHold = (event: PointerEvent, genIndex: number) => {
-  if (!isActive(genIndex)) return;
-  if (event.pointerType === 'mouse' && event.button !== 0) return;
-  clearHoldTimer();
-  clearHoldResetTimer();
-  holdTriggered = false;
-  holdTimer = window.setTimeout(() => {
-    holdTimer = null;
-    holdTriggered = true;
-    emit('view-genotype');
-    holdResetTimer = window.setTimeout(() => {
-      holdTriggered = false;
-      holdResetTimer = null;
-    }, 800);
-  }, HOLD_MS);
-};
-
-const cancelHold = (resetTriggered: boolean) => {
-  clearHoldTimer();
-  if (resetTriggered) {
-    clearHoldResetTimer();
-    holdTriggered = false;
-  }
-};
-
-onBeforeUnmount(() => {
-  clearHoldTimer();
-  clearHoldResetTimer();
-  clearDiceHoldTimer();
-  clearDiceHoldResetTimer();
+  const sortNodes = (list: any[]) => list.sort((a, b) => Number(a.generation) - Number(b.generation) || Number(a.createdAt || 0) - Number(b.createdAt || 0));
+  const rows: any[] = [];
+  const visited = new Set<string>();
+  const visit = (node: any, depth: number) => {
+    if (!node || visited.has(node.id)) return;
+    visited.add(node.id);
+    const childNodes = sortNodes([...(children.get(node.id) || [])]);
+    rows.push({ node, depth, childCount: childNodes.length });
+    childNodes.forEach((child) => visit(child, depth + 1));
+  };
+  sortNodes(nodes.filter((node: any) => !node.primaryParentNodeId || !byId.has(node.primaryParentNodeId))).forEach((node: any) => visit(node, 0));
+  sortNodes(nodes.filter((node: any) => !visited.has(node.id))).forEach((node: any) => visit(node, 0));
+  return rows;
 });
 
-const isActive = (genIndex: number) => {
-  const generation = props.lineage[genIndex];
-  return Boolean(generation && generation.id === props.selectedNodeId);
+const selectNode = (node: any) => {
+  if (node.id !== props.selectedNodeId) emit('restore', node.id);
 };
 
-const generationTitle = (genIndex: number) => {
-  const generation = props.lineage[genIndex];
-  if (!generation) return '';
-  return isActive(genIndex)
-    ? `Active generation ${generation.generationNum}; hold for genotype`
-    : `Restore generation ${generation.generationNum}`;
-};
-
-const generationLabel = (genIndex: number) => {
-  const generation = props.lineage[genIndex];
-  if (!generation) return '';
-  return isActive(genIndex)
-    ? `Active generation ${generation.generationNum}; hold for genotype`
-    : `Restore generation ${generation.generationNum}`;
-};
-
-const setNewLineageGeneCount = (event: Event) => {
-  const target = event.target as HTMLInputElement | null;
-  flowerStore.setNewLineageGeneCount(target?.value);
-};
-
-const setNewLineageGeneLength = (event: Event) => {
-  const target = event.target as HTMLInputElement | null;
-  flowerStore.setNewLineageGeneLength(target?.value);
+const contextLabel = (node: any) => {
+  if (!node.primaryParentNodeId) return 'Root context';
+  return node.contextOverrideId ? 'Attached context' : 'Inherited context';
 };
 </script>
 
 <style scoped>
-.phylogenetic-tree-compact {
-  @apply relative flex min-w-0 items-center justify-center px-1 py-1;
-}
-
-.lineage-dots {
-  @apply flex max-w-full gap-1.5 overflow-x-auto py-1 custom-scrollbar;
-}
-
-.generation-button {
-  @apply relative min-w-14 h-9 gap-1 rounded-lg border px-1.5 flex items-center justify-center transition-all duration-300 font-mono text-[9px] font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-  touch-action: manipulation;
-}
-.generation-thumbnail { @apply h-7 w-7 rounded-md; }
-
-.generation-button-active {
-  @apply cursor-default;
-}
-
-.lineage-random-button {
-  @apply shrink-0 border-red-500/30 bg-red-500/15 text-red-300 hover:bg-red-500/25 hover:text-white;
-}
-
-.generation-mint-button {
-  @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-purple-500/30 bg-purple-500/15 text-purple-200 transition-all duration-300 hover:bg-purple-500 hover:text-white disabled:cursor-wait disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-  margin-left: -0.25rem;
-}
-
-.generation-delete-button { @apply flex h-9 w-7 shrink-0 items-center justify-center rounded-lg border border-red-500/25 bg-red-500/10 text-red-300; margin-left: -0.25rem; }
-
-.ton-mark { @apply text-[7px] opacity-70; }
-.mint-progress { @apply rounded-md bg-purple-500/20 px-1.5 py-1 font-mono text-[8px] text-purple-200; }
-
-.generation-spinner {
-  @apply h-3 w-3 rounded-full border-2 border-current border-t-transparent animate-spin;
-}
-
-.new-lineage-settings {
-  @apply pointer-events-auto absolute left-0 top-10 z-[90] w-64 rounded-xl border border-white/10 bg-black/80 p-3 text-left shadow-glass backdrop-blur-glass;
-}
-
-.new-lineage-settings-header {
-  @apply mb-2 flex items-center justify-between gap-2 text-[9px] uppercase text-primary-300;
-}
-
-.new-lineage-settings-header button {
-  @apply flex h-7 w-7 items-center justify-center rounded-md border border-white/10 bg-white/5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-}
-
-.lineage-setting-control {
-  @apply mb-2 block rounded-lg border border-white/10 bg-black/30 px-3 py-2;
-}
-
-.lineage-setting-label {
-  @apply mb-2 flex items-center justify-between gap-2 text-[8px] uppercase text-gray-500;
-}
-
-.lineage-setting-label input {
-  @apply h-7 w-20 rounded-md border border-white/10 bg-white/5 px-2 text-right font-mono text-[10px] text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-}
-
-.lineage-setting-control > input {
-  @apply w-full;
-}
-
-.lineage-setting-summary {
-  @apply grid grid-cols-2 gap-2 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-[8px] uppercase text-gray-500;
-}
-
-.lineage-setting-summary strong {
-  @apply text-right text-[10px] font-normal text-primary-300;
-}
-
-.custom-scrollbar::-webkit-scrollbar { height: 2px; }
-.custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); }
+.lineage-storage { @apply w-full max-w-[21rem] overflow-hidden rounded-2xl border border-white/10 bg-black/75 shadow-glass backdrop-blur-xl; }
+.lineage-storage > header { @apply flex h-11 items-center gap-1 border-b border-white/10 p-1; }
+.lineage-storage.collapsed > header { @apply border-b-0; }
+.new-lineage { @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-red-500/25 bg-red-500/10 text-red-300 hover:bg-red-500/20; }
+.storage-heading { @apply flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 text-left; }
+.storage-heading span { @apply font-mono text-[9px] uppercase tracking-wider text-white; }
+.storage-heading small { @apply ml-auto font-mono text-[8px] text-dark-500; }
+.storage-heading svg { @apply text-dark-500 transition-transform; }
+.storage-heading svg.rotated { @apply -rotate-90; }
+.tree-scroll { @apply max-h-[38vh] overflow-y-auto p-1.5; }
+.tree-node { margin-left: calc(var(--tree-depth) * 1rem); @apply relative mb-1 rounded-xl border border-transparent bg-white/[0.025] p-1 transition-colors; }
+.tree-node.active { @apply border-primary-500/35 bg-primary-500/10; }
+.tree-link { @apply absolute top-[-.4rem] h-[1.1rem] w-3 border-b border-l border-white/15; left: -.75rem; border-bottom-left-radius: .4rem; }
+.node-select { @apply flex min-w-0 w-full items-center gap-2 pr-1 text-left; }
+.generation-thumbnail { @apply h-14 w-14 shrink-0 rounded-xl; }
+.node-copy { @apply flex min-w-0 flex-1 flex-col gap-1; }
+.node-title { @apply flex items-baseline gap-1.5; }
+.node-title strong { @apply font-mono text-xs font-normal text-white; }
+.node-title i { @apply truncate font-mono text-[7px] not-italic uppercase text-dark-500; }
+.context-badge { @apply flex w-fit max-w-full items-center gap-1 truncate rounded-full border border-cyan-500/20 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[7px] text-cyan-200; }
+.node-state { @apply font-mono text-[7px] uppercase text-dark-600; }
+.node-actions { @apply absolute bottom-1.5 right-1.5 flex gap-1; }
+.node-actions button { @apply flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-black/70 text-dark-300; }
+.node-actions .mint { @apply border-purple-500/30 bg-purple-500/15 text-purple-200; }
+.node-actions .delete { @apply border-red-500/25 bg-red-500/10 text-red-300; }
+.mint-progress { @apply absolute right-2 top-2 rounded-full bg-purple-500/20 px-1.5 py-0.5 font-mono text-[7px] text-purple-200; }
+.generation-spinner { @apply h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent; }
+.tree-scroll > p { @apply py-6 text-center font-mono text-[9px] text-dark-500; }
+.custom-scrollbar::-webkit-scrollbar { width: 3px; }
+.custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 999px; }
+@media (max-width: 520px) { .lineage-storage { @apply max-w-[18rem]; } .tree-scroll { @apply max-h-[32vh]; } }
 </style>

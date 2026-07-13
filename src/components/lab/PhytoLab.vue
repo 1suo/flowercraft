@@ -12,7 +12,8 @@
         :draft-flower="draftFlower"
         :auto-grow-to-age="parentFlower?.previewAutoGrowAge ?? flowerStore.mutationAutoGrowAge"
         :draft-auto-grow-to-age="draftFlower?.mutationParams?.previewAge ?? flowerStore.mutationAutoGrowAge"
-        :mutation-mode="hasDraft"
+        :mutation-mode="labMode === 'mutation'"
+        :workflow-mode="labMode"
         :mutation-params="draftFlower?.mutationParams || null"
         :genome-length="genomeLength"
         :show-comparison="isComparingDraft"
@@ -25,7 +26,7 @@
         @specimen-change="scheduleActiveSpecimenSave"
       />
       <PhylogeneticTree
-        v-if="!hasDraft"
+        v-if="!hasDraft && !isPanelOpen"
         class="lineage-under-panel"
         :lineage="lineageNodes"
         :selected-node-id="lineageStore.selectedNodeId || undefined"
@@ -33,19 +34,21 @@
         :minting-progress="lineageStore.mintingProgress"
         :deletable="canDeleteSubtree"
         @restore="restoreNode"
-        @random="handleRandomConfirmed"
+        @new-lineage="handleNewLineage"
         @mint="handleMint"
         @view-genotype="showGenotypeViewer = true"
         @delete-subtree="previewSubtreeDeletion"
       />
       <ActionButtons
         :has-draft="hasDraft"
+        :draft-mode="labMode"
         :busy="actionBusy"
         :growth-empty="mainStore.growth.remaining <= 0"
         :growth-progress="mainStore.growth.limit ? mainStore.growth.remaining / mainStore.growth.limit : 0"
         :seeds-remaining="mainStore.seeds.remaining"
         :refill-cost="mainStore.growth.refillCost"
         @mutate="handleMutate"
+        @draft-again="handleDraftAgain"
         @grow="handleGrow"
         @refill="handleRefillGrowth"
         @regrow="handleRegrowCurrent"
@@ -105,6 +108,7 @@ const previewStore = usePreviewStore();
 const emit = defineEmits<{ (event: 'view-change', view: 'lab' | 'garden'): void }>();
 const [tonConnectUI] = useTonConnectUI();
 const draftFlower = ref<any>(null);
+const labMode = ref<'normal' | 'mutation' | 'new-lineage' | 'chemical-context'>('normal');
 const isComparingDraft = ref(false);
 const showGenotypeViewer = ref(false);
 const minting = ref(false);
@@ -130,7 +134,7 @@ const canDeleteSubtree = computed(() => {
 const deletionMinGeneration = computed(() => Math.min(...(deletionPreview.value?.nodes || []).map((node: any) => Number(node.generation) || 0)));
 const deletionMaxGeneration = computed(() => Math.max(...(deletionPreview.value?.nodes || []).map((node: any) => Number(node.generation) || 0)));
 const genomeLength = computed(() => activeFlower.value?.genotype?.getLinearLength?.() || 0);
-const lineageNodes = computed(() => lineageStore.displayPath.map((node: any) => ({ ...node, generationNum: node.generation })));
+const lineageNodes = computed(() => Object.values(lineageStore.nodes).map((node: any) => ({ ...node, generationNum: Number(node.generation) || 0 })));
 const contextSource = () => flowerStore.environmentContextSource || flowerStore.getSimulationSettings().contextSource || [];
 
 const settleGrowthReservation = (reservation: any, result: any = null) => mainStore.gameAction('commitGrowth', {
@@ -272,6 +276,7 @@ const handleMutate = () => {
     ...summarizeMutation(parentFlower.value.genotype, genotype),
   };
   draftFlower.value = flower;
+  labMode.value = 'mutation';
   isComparingDraft.value = false;
 };
 
@@ -280,22 +285,55 @@ const handleKeepDraft = async () => {
   actionBusy.value = true;
   try {
     const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.();
-    await mainStore.gameAction('acceptMutation', { parentNodeId: activeNode.value.id });
-    const child = await lineageStore.createChild(activeNode.value, draftFlower.value, null, 'mutation');
-    if (specimen) await lineageStore.persistSpecimen(child.id, specimen);
-    await capturePreview(child, String(specimen?.savedAt || Date.now()));
+    let savedNode: any = null;
+    if (labMode.value === 'mutation') {
+      await mainStore.gameAction('acceptMutation', { parentNodeId: activeNode.value.id });
+      savedNode = await lineageStore.createChild(activeNode.value, draftFlower.value, null, 'mutation');
+    } else if (labMode.value === 'new-lineage') {
+      savedNode = await lineageStore.createRoot(draftFlower.value, contextSource(), 'generated');
+    } else if (labMode.value === 'chemical-context') {
+      const relinked = await lineageStore.relinkContext(activeNode.value, contextSource());
+      const affected = new Set(relinked.affectedIds);
+      gardenStore.items = (gardenStore.items as any[]).map((item: any) => affected.has(item.nodeId) ? { ...item, specimen: null } : item) as any;
+      lineageStore.nodes[activeNode.value.id] = { ...lineageStore.nodes[activeNode.value.id], flower: draftFlower.value };
+      savedNode = lineageStore.nodes[activeNode.value.id];
+    }
+    if (!savedNode) throw new Error('The active Lab mode cannot be saved.');
+    if (specimen) await lineageStore.persistSpecimen(savedNode.id, specimen);
+    await capturePreview(savedNode, String(specimen?.savedAt || Date.now()));
+    const completedMode = labMode.value;
     draftFlower.value = null;
+    labMode.value = 'normal';
     isComparingDraft.value = false;
-    uiStore.addToast({ type: 'success', title: 'Generation accepted', message: `G${lineageStore.selectedNode.generation} saved; ${mainStore.seeds.remaining} seeds remain.` });
+    const feedback = completedMode === 'mutation'
+      ? { title: 'Generation accepted', message: `G${lineageStore.selectedNode.generation} saved; ${mainStore.seeds.remaining} seeds remain.` }
+      : completedMode === 'new-lineage'
+        ? { title: 'Lineage created', message: 'The preview is now stored as a new orphan lineage.' }
+        : { title: 'Context linked', message: 'The selected flower now uses the previewed chemical context.' };
+    uiStore.addToast({ type: 'success', ...feedback });
   } catch (error) {
-    uiStore.addToast({ type: 'error', title: 'Generation not accepted', message: error instanceof Error ? error.message : 'Could not save generation.' });
+    uiStore.addToast({ type: 'error', title: 'Draft not saved', message: error instanceof Error ? error.message : 'Could not save the active Lab mode.' });
   } finally { actionBusy.value = false; }
 };
 
 const handleDiscardDraft = () => {
+  if (labMode.value === 'chemical-context' && activeNode.value?.contextSource?.length) {
+    flowerStore.setEnvironmentContextSource(activeNode.value.contextSource, activeNode.value.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
+  }
   draftFlower.value = null;
+  labMode.value = 'normal';
   isComparingDraft.value = false;
   if (parentFlower.value) flowerStore.setActiveGenotype(parentFlower.value.genotype);
+};
+
+const handleDraftAgain = () => {
+  if (labMode.value === 'mutation') return handleMutate();
+  if (labMode.value === 'new-lineage') return handleNewLineage();
+  if (labMode.value === 'chemical-context') {
+    flowerStore.regenerateEnvironmentContextSource();
+    const flower = createRegrownFlower(parentFlower.value);
+    if (flower) draftFlower.value = flower;
+  }
 };
 
 const handleGrow = async (steps = 10) => {
@@ -375,10 +413,12 @@ const handleRegrowCurrent = async (feedback: any = {}) => {
   const contextChanged = !draftFlower.value && /^Context |^Flower context/.test(String(feedback?.title || ''));
   try {
     if (contextChanged) {
-      const relinked = await lineageStore.relinkContext(activeNode.value, contextSource());
-      const affected = new Set(relinked.affectedIds);
-      gardenStore.items = (gardenStore.items as any[]).map((item: any) => affected.has(item.nodeId) ? { ...item, specimen: null } : item) as any;
-      lineageStore.nodes[activeNode.value.id] = { ...lineageStore.nodes[activeNode.value.id], flower };
+      draftFlower.value = flower;
+      labMode.value = 'chemical-context';
+      isComparingDraft.value = false;
+      isPanelOpen.value = true;
+      uiStore.addToast({ type: 'info', title: feedback?.title || 'Chemical context preview', message: 'Review the regrown flower, then Keep or discard this context.' });
+      return;
     } else if (draftFlower.value) draftFlower.value = flower;
     else lineageStore.nodes[activeNode.value.id] = { ...activeNode.value, flower };
     uiStore.addToast({ type: 'info', title: feedback?.title || 'Flower regrown', message: feedback?.message || 'Current genotype restarted under its resolved chemistry.' });
@@ -387,25 +427,25 @@ const handleRegrowCurrent = async (feedback: any = {}) => {
   }
 };
 
-const handleRandomConfirmed = async () => {
+const handleNewLineage = async () => {
   if (actionBusy.value) return;
-  actionBusy.value = true;
-  try {
-    await persistActiveSpecimenNow();
-    const flower = createNewFlower();
-    startupFlower.value = flower;
-    await lineageStore.createRoot(flower, contextSource(), 'generated');
-    startupFlower.value = null;
-    draftFlower.value = null;
-    uiStore.addToast({ type: 'info', title: 'New orphan lineage', message: 'A new global root and its chemical context were saved.' });
-  } catch (error) {
-    uiStore.addToast({ type: 'error', title: 'New lineage failed', message: error instanceof Error ? error.message : 'Could not create lineage.' });
-  } finally { actionBusy.value = false; }
+  if (!hasDraft.value) await persistActiveSpecimenNow();
+  const flower = createNewFlower();
+  flower.mutationParams = {
+    previewAge: flowerStore.mutationAutoGrowAge,
+    dna: flower.genotype.toHexString().slice(0, 12),
+    genomeLength: flower.genotype.getLinearLength?.() || 0,
+  };
+  draftFlower.value = flower;
+  labMode.value = 'new-lineage';
+  isComparingDraft.value = false;
+  isPanelOpen.value = true;
 };
 
 const restoreNode = async (nodeId) => {
   await persistActiveSpecimenNow();
   draftFlower.value = null;
+  labMode.value = 'normal';
   isComparingDraft.value = false;
   lineageStore.select(nodeId);
 };
@@ -465,7 +505,7 @@ onBeforeUnmount(() => {
 .lab-loading strong { @apply font-mono text-xs uppercase tracking-[.16em] text-white/80; }
 .lab-loading small { @apply text-[10px] text-white/35; }
 .lab-loading-mark { @apply h-8 w-8 rounded-full border border-white/15 border-t-primary-400 animate-spin; }
-.lineage-under-panel { @apply absolute pointer-events-auto z-[55]; top: calc(4.75rem + env(safe-area-inset-top)); left: calc(.75rem + env(safe-area-inset-left)); right: calc(.75rem + env(safe-area-inset-right)); }
+.lineage-under-panel { @apply absolute pointer-events-auto z-[55]; top: calc(4.75rem + env(safe-area-inset-top)); left: calc(.75rem + env(safe-area-inset-left)); width: min(21rem, calc(100vw - 1.5rem - env(safe-area-inset-left) - env(safe-area-inset-right))); }
 .modal-overlay { @apply fixed inset-0 z-[1000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xl; }
 .modal-content { @apply flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-black/80 shadow-glass; }
 .modal-header { @apply flex items-center justify-between border-b border-white/10 p-4 text-white; }

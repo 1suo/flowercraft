@@ -20,10 +20,10 @@
         <button class="top-panel-button" type="button" title="Open Garden" aria-label="Open Garden" @click="$emit('open-garden')">
           <Flower2 :size="18" aria-hidden="true" />
         </button>
-        <button class="top-panel-button top-panel-context-random" type="button" title="Random chemistry and regrow" aria-label="Random chemistry and regrow" @click="randomizeContext">
+        <button class="top-panel-button top-panel-context-random" type="button" title="Preview random chemical context" aria-label="Preview random chemical context" :disabled="workflowMode !== 'normal' && workflowMode !== 'chemical-context'" @click="randomizeContext">
           <FlaskConical :size="18" aria-hidden="true" />
         </button>
-        <button class="top-panel-button top-panel-context-restore" type="button" title="Restore flower chemistry and regrow" aria-label="Restore flower chemistry and regrow" :disabled="!hasCreationContext" @click="restoreCreationContext">
+        <button class="top-panel-button top-panel-context-restore" type="button" title="Preview flower chemical context" aria-label="Preview flower chemical context" :disabled="!hasCreationContext || (workflowMode !== 'normal' && workflowMode !== 'chemical-context')" @click="restoreCreationContext">
           <RotateCcw :size="18" aria-hidden="true" />
         </button>
         <button class="top-panel-button top-panel-settings" :class="{ active: panelOpen }" type="button" :title="panelOpen ? 'Close chemical settings' : 'Open chemical settings'" :aria-label="panelOpen ? 'Close chemical settings' : 'Open chemical settings'" :aria-pressed="panelOpen" @click="$emit('toggle-panel')">
@@ -33,12 +33,14 @@
     </div>
 
     <!-- Environment and mutation popup -->
-    <div v-if="panelOpen" class="panel-popup" :class="{ 'panel-popup-draft': mutationMode }" @click.stop>
+    <div v-if="panelOpen" class="panel-popup" :class="{ 'panel-popup-draft': workflowMode !== 'normal' }" @click.stop>
       <div class="panel-popup-header">
-        <div v-if="mutationMode" class="flex min-w-0 flex-1 items-center gap-3">
+        <div v-if="workflowMode !== 'normal'" class="flex min-w-0 flex-1 items-center gap-3">
           <div class="flex items-center gap-2 text-[10px] text-primary-300 uppercase">
-            <Sparkles :size="14" />
-            Mutation
+            <Dices v-if="workflowMode === 'new-lineage'" :size="14" />
+            <FlaskConical v-else-if="workflowMode === 'chemical-context'" :size="14" />
+            <Sparkles v-else :size="14" />
+            {{ workflowTitle }}
           </div>
           <span v-if="mutationParams?.dna" class="hidden sm:inline text-[9px] text-gray-500 font-mono">{{ mutationParams.dna }}</span>
         </div>
@@ -67,7 +69,7 @@
         </div>
         
         <div class="flex items-center space-x-3">
-          <div v-if="!mutationMode" class="header-tools" @click.stop>
+          <div v-if="workflowMode === 'normal' || workflowMode === 'chemical-context'" class="header-tools" @click.stop>
             <button @click="showContextModal = true" class="mini-action text-primary-300 border-primary-500/30 bg-primary-500/20 hover:bg-primary-500 hover:text-dark-950">
               <FolderOpen :size="13" />
               Saved
@@ -197,6 +199,26 @@
               <strong>G{{ mutationParams?.parentGeneration ?? 0 }} -> G{{ mutationParams?.childGeneration ?? 1 }}</strong>
             </div>
           </div>
+        </template>
+
+        <template v-else-if="workflowMode === 'new-lineage'">
+          <div class="mutation-controls">
+            <div class="context-controls" @click.stop>
+              <label><span>Genes</span><strong>{{ flowerStore.newLineageGeneCount }}</strong></label>
+              <input :value="flowerStore.newLineageGeneCount" type="range" min="1" max="128" step="1" @input="setNewLineageGeneCount" />
+            </div>
+            <div class="context-controls" @click.stop>
+              <label><span>Gene size</span><strong>{{ flowerStore.newLineageGeneLength }}</strong></label>
+              <input :value="flowerStore.newLineageGeneLength" type="range" min="2" max="512" step="2" @input="setNewLineageGeneLength" />
+            </div>
+          </div>
+          <div class="mutation-grid">
+            <div class="mutation-param"><span>Genome</span><strong>{{ flowerStore.newLineageGenomeLength }}</strong></div>
+            <div class="mutation-param"><span>Opcodes</span><strong>{{ Math.floor(flowerStore.newLineageGenomeLength / 2) }}</strong></div>
+            <div class="mutation-param"><span>Preview steps</span><strong>{{ mutationParams?.previewAge ?? flowerStore.mutationAutoGrowAge }}</strong></div>
+            <div class="mutation-param"><span>DNA</span><strong>{{ mutationParams?.dna || 'new' }}</strong></div>
+          </div>
+          <p class="mode-hint">Use the dice action to regenerate with these settings. Keep creates a separate root and does not consume a mutation seed.</p>
         </template>
 
         <template v-else>
@@ -341,6 +363,7 @@ const props = defineProps({
   chemicals: { type: Array, default: () => [] },
   stats: { type: Object, default: () => ({ cellCount: 0, age: 0, geneExecPercent: 0 }) },
   mutationMode: { type: Boolean, default: false },
+  workflowMode: { type: String, default: 'normal' },
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
   panelOpen: { type: Boolean, default: false },
@@ -349,6 +372,9 @@ const props = defineProps({
 const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'toggle-panel', 'regrow-flower', 'open-garden']);
 const showContextModal = ref(false);
 const hasCreationContext = computed(() => Array.isArray(props.creationContextSource) && props.creationContextSource.length > 0);
+const workflowTitle = computed(() => props.workflowMode === 'new-lineage'
+  ? 'New lineage'
+  : props.workflowMode === 'chemical-context' ? 'Chemical context' : 'Mutation');
 
 if (flowerStore.contextMode === 'manual') {
   flowerStore.setContextMode('autoinject');
@@ -412,6 +438,14 @@ function setMutationGeneRate(event) {
 
 function setMutationOpcodeRate(event) {
   flowerStore.setMutationOpcodeRate(event.target.value);
+}
+
+function setNewLineageGeneCount(event) {
+  flowerStore.setNewLineageGeneCount(event.target.value);
+}
+
+function setNewLineageGeneLength(event) {
+  flowerStore.setNewLineageGeneLength(event.target.value);
 }
 
 function setMutationRangeStart(event) {
@@ -601,6 +635,10 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .mutation-param strong {
   @apply mt-1 block truncate font-mono text-[11px] font-normal text-white;
+}
+
+.mode-hint {
+  @apply rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-[8px] leading-relaxed text-dark-400;
 }
 
 .panel-popup {

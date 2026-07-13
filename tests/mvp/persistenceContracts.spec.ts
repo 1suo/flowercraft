@@ -14,6 +14,8 @@ import marketSource from '../../src/components/market/DnaMarket.vue?raw';
 import socialSource from '../../src/components/social/SocialHub.vue?raw';
 import gameApiSource from '../../api/game.ts?raw';
 import actionButtonsSource from '../../src/components/lab/ActionButtons.vue?raw';
+import phylogeneticTreeSource from '../../src/components/lab/PhylogeneticTree.vue?raw';
+import labPanelSource from '../../src/components/lab/LabPanel.vue?raw';
 
 describe('non-destructive lineage and Garden persistence', () => {
   it('keeps one persistent TonConnect header outside tab lifecycles', () => {
@@ -134,7 +136,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/action === 'attachTon'[\s\S]*tonAttachedAt: now[\s\S]*pollenActiveAt: now/);
     expect(gameApiSource).toMatch(/action === 'collectGarden'[\s\S]*gardenNodeDoc[\s\S]*const pollenActive[\s\S]*const pollen = pollenActive/);
     expect(gardenStoreSource).toMatch(/const pollenActive[\s\S]*pendingPollen: pollenActive\(item\)[\s\S]*uncheckpointedPollen:/);
-    expect(gardenTabSource).toMatch(/ON-CHAIN[\s\S]*class="mint-label"/);
+    expect(gardenTabSource).toMatch(/badge\.pollenActive[\s\S]*class="mint-label"/);
   });
 
   it('settles growth reservations before exposing another Lab action', () => {
@@ -155,10 +157,11 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenTabSource).toMatch(/anchorIsVisible[\s\S]*intersectObjects/);
   });
 
-  it('uses free orbit controls and zoom-dependent top-center Garden labels', () => {
+  it('uses free orbit controls and compact top-center Garden resource labels', () => {
     expect(gardenTabSource).toMatch(/anchor: new THREE\.Vector3\(x, y \+ 0\.25, z\)/);
     expect(gardenTabSource).toMatch(/translate\(-50%, 12px\)/);
-    expect(gardenTabSource).toMatch(/camera\.zoom >= 2\.1 \? 'near' : camera\.zoom >= 1\.2 \? 'medium' : 'far'/);
+    expect(gardenTabSource).toMatch(/Clock3[\s\S]*badge\.age[\s\S]*badge\.pollenActive[\s\S]*Sparkles[\s\S]*class="mint-label"[\s\S]*Sprout[\s\S]*badge\.pendingSeeds/);
+    expect(gardenTabSource).not.toMatch(/badge\.lod|lod-near|lod-medium|lod-far/);
     expect(gardenTabSource).toMatch(/ownNodeId[\s\S]*hit\.object\.userData\?\.isFlower[\s\S]*nodeId === ownNodeId[\s\S]*anchorIsVisible\(badge\.anchor, projected, badge\.nodeId\)/);
     expect(gardenTabSource).toMatch(/controls\.enableRotate = true/);
     expect(gardenTabSource).toMatch(/controls\.mouseButtons\.LEFT = THREE\.MOUSE\.ROTATE/);
@@ -169,6 +172,20 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenTabSource).toMatch(/\.mint-label \{ @apply[\s\S]*purple-500[\s\S]*purple-200/);
     expect(gardenTabSource).not.toMatch(/Mint to activate/);
     expect(gardenTabSource).toMatch(/--wind-x[\s\S]*--wind-y[\s\S]*@keyframes harvest-particle[\s\S]*translate\(var\(--wind-x\), var\(--wind-y\)\)/);
+  });
+
+  it('shows all retained lineages as an actionable tree and stages every Lab edit mode', () => {
+    expect(phytoLabSource).toMatch(/Object\.values\(lineageStore\.nodes\)/);
+    expect(phylogeneticTreeSource).toMatch(/role="tree"/);
+    expect(phylogeneticTreeSource).toMatch(/primaryParentNodeId/);
+    expect(phylogeneticTreeSource).toMatch(/class="generation-thumbnail"/);
+    expect(phylogeneticTreeSource).toMatch(/contextLabel/);
+    expect(phylogeneticTreeSource).toMatch(/class="mint"[\s\S]*emit\('mint'\)[\s\S]*class="delete"[\s\S]*emit\('delete-subtree'\)/);
+    expect(phytoLabSource).toMatch(/labMode = ref<'normal' \| 'mutation' \| 'new-lineage' \| 'chemical-context'>/);
+    expect(phytoLabSource).toMatch(/labMode\.value === 'mutation'[\s\S]*acceptMutation[\s\S]*labMode\.value === 'new-lineage'[\s\S]*createRoot[\s\S]*labMode\.value === 'chemical-context'[\s\S]*relinkContext/);
+    expect(actionButtonsSource).toMatch(/\$emit\('draft-again'\)/);
+    expect(actionButtonsSource).toMatch(/draftMode === 'new-lineage'[\s\S]*draftMode === 'chemical-context'/);
+    expect(labPanelSource).toMatch(/workflowMode === 'new-lineage'[\s\S]*New lineage[\s\S]*Chemical context/);
   });
 
   it('deletes complete unminted branches from Garden storage without cache resurrection', () => {
