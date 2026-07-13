@@ -51,6 +51,11 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 ### Market Store (`marketStore.js`)
 - Owns grid/graph filters and pagination, fixed-price TON actions, app-coin auctions, and market loading/error state.
 - Confirms changed TON ownership before requesting the acquired entitlement projection.
+- Consumes chain-backed market ids and TON-parent graph scopes. Supabase lineage/context/preview data enriches a chain entry but is not required for it to appear.
+
+### Preview Store (`previewStore.js`)
+- Serializes one thumbnail capture/upload per lineage node. Production uploads compact WebP blobs to the authenticated preview API; the development Telegram mock keeps object URLs in memory and regenerates them from retained specimens after reload.
+- Preview metadata returned by lineage, Garden, and market APIs contains a resolved URL. Signed private URLs are response-only and never persisted in IndexedDB or Supabase documents.
 
 ### Chemical Store (`chemicalStore.js`)
 - Saves local named contexts using complete serialized molecule graphs and display statistics.

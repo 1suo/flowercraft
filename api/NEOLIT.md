@@ -15,6 +15,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 - **`POST /api/game`** handles idempotent daily claims, growth reserve/commit, early refill, mutation acceptance, and task claims.
 - **`GET|POST /api/lineages`** lists a user's owned/acquired lineage ancestry, saves contexts/nodes, relinks an unminted creator/current-owner node context in place with primary-descendant inheritance propagation, preflights complete mint ancestry, and owns Garden specimen storage, spot purchase/placement, archive, and delete actions. Lineage persistence accepts any non-empty historical DNA string without a genotype-specific character ceiling and canonicalizes recognized legacy/current hex opportunistically. Retained keyed claims authorize by their private capability. An authenticated creator/current owner or user-scoped local Garden record may migrate a legacy keyless node to the retained encoding and register its key; genotype equality remains mandatory for otherwise unowned keyless claims. The HTTP platform owns the request-size boundary.
 - **`GET|POST /api/market`** pages grid data and performs app-coin auction creation, bid escrow/refund, anti-sniping extension, and settlement.
+- **`GET|POST /api/previews`** accepts bounded authenticated WebP thumbnails, returns owner-only signed URLs for unminted DNA, and publishes immutable public copies after verified TON attachment.
 - **`POST /api/payments`** creates server-priced Telegram Stars (`XTR`) invoice links; goods are delivered only by the bot's successful-payment handler.
 - **`GET|POST /api/leaderboard`** selects the authenticated user's point league, pages 20 users, and returns the league top five.
 - **`GET|POST /api/notifications`** pages notifications and marks them read.
@@ -38,6 +39,8 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
    - The authoritative capacity is isolated in `users/{id}/gardenState/config`; list/purchase/placement migrate from the legacy user field and assigned slots. General user synchronization cannot overwrite this document.
 4. **Payment:** app requests catalog invoice -> Telegram pre-checkout validates payload/amount -> `successful_payment` grants premium/coins once -> snapshot refresh.
 5. **Auction:** transactional bid escrows coins and refunds the prior leader -> closing-time settlement pays seller, burns fee, and grants entitlement once.
+6. **TON catalog:** market reads reconcile bounded DNA Store entries into `tonDna` projection documents. Exact genotype/context/parent matches repair missed lineage attachments; unmatched chain entries remain visible with limited off-chain actions.
+7. **Preview:** a client captures the current coherent renderer revision -> `/api/previews` validates and stores an owner-private WebP -> mint attachment copies the same content-addressed object into the public minted bucket.
 
 ## Security Boundaries
 - The MVP bounds and idempotently records client simulation telemetry but does not replay the biological engine server-side.

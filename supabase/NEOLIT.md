@@ -8,6 +8,8 @@ This component owns the empty-start Postgres schema used by both staging and pro
 - `path` is the document primary key; `collection_path` identifies direct children for collection queries; `data` contains the server-owned domain record.
 - Expression indexes cover the exact fields used by leaderboard, market, lineage, referral, notification, payment, and reservation queries. The parent-array GIN index supports lineage graph traversal.
 - RLS is enabled and browser roles receive no grants. APIs connect through `SUPABASE_DATABASE_URL`; no Supabase browser key is shipped.
+- Storage migrations create a private mutable preview bucket and a public minted-preview bucket. Vercel functions access them with `SUPABASE_URL` plus `SUPABASE_SERVICE_ROLE_KEY`; clients never receive the service key.
+- TON projection indexes cover contract/network DNA ids, genotype/context matching, and parent-id traversal used by the chain-backed market graph.
 
 ## Deployment
 - Apply migrations to separate staging and production Supabase projects.
