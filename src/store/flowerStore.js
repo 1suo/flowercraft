@@ -5,7 +5,7 @@ import { Flower } from "../flower/flower";
 import { Chemical } from "../flower/chemical";
 import { Genotype, Gene } from "../flower/genotype";
 import { config } from "../config";
-import { Address, beginCell, Dictionary, toNano } from "@ton/core";
+import { Address, beginCell, Cell, Dictionary, storeMessage, toNano } from "@ton/core";
 import { TonClient } from "@ton/ton";
 import {
   DnaStore,
@@ -64,6 +64,8 @@ export const useFlowerStore = defineStore("flower", () => {
 
   const contractAddress = import.meta.env.VITE_DNA_CONTRACT_ADDRESS || "";
   const tonEndpoint = import.meta.env.VITE_TON_RPC_URL || "";
+  const tonNetwork = String(import.meta.env.VITE_TON_NETWORK || (tonEndpoint.includes("testnet") ? "testnet" : "mainnet")).toLowerCase();
+  const expectedWalletChain = tonNetwork === "testnet" ? "-3" : "-239";
   const client = tonEndpoint ? new TonClient({ endpoint: tonEndpoint, apiKey: import.meta.env.VITE_TON_RPC_API_KEY }) : null;
 
   const generateGenotype = (genes) => {
@@ -348,15 +350,76 @@ export const useFlowerStore = defineStore("flower", () => {
     if (!tonConnectUI || typeof tonConnectUI.sendTransaction !== "function" || !tonConnectUI.account?.address) {
       throw new Error("Connect a TON wallet before this action.");
     }
+    if (String(tonConnectUI.account.chain || "") !== expectedWalletChain) {
+      throw new Error(`Switch your wallet to TON ${tonNetwork}, then reconnect it.`);
+    }
     return Address.parse(tonConnectUI.account.address);
   };
 
   const sendContractMessage = async (tonConnectUI, body, amount) => {
     requireTon(tonConnectUI);
-    return tonConnectUI.sendTransaction({
+    const signed = await tonConnectUI.sendTransaction({
       validUntil: Math.floor(Date.now() / 1000) + 360,
       messages: [{ address: contractAddress, amount: amount.toString(), payload: body.toBoc().toString("base64") }],
     });
+    if (!signed?.boc) throw new Error("The wallet did not return a signed TON transaction.");
+    return signed;
+  };
+
+  const messageHash = (message) => beginCell().store(storeMessage(message)).endCell().hash().toString("hex");
+
+  const waitForWalletBroadcast = async (wallet, signedBoc, attempts = 30) => {
+    let signedHash;
+    try {
+      signedHash = Cell.fromBase64(signedBoc).hash().toString("hex");
+    } catch {
+      throw new Error("The wallet returned an invalid signed TON transaction.");
+    }
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      let transactions = [];
+      try {
+        transactions = await client.getTransactions(wallet, { limit: 20 });
+      } catch {
+        // The RPC can briefly lag the wallet broadcast; retry the exact signed message.
+      }
+      const transaction = transactions.find((candidate) => candidate.inMessage && messageHash(candidate.inMessage) === signedHash);
+      if (transaction) {
+        if (transaction.description?.aborted) {
+          const compute = transaction.description.computePhase;
+          const exitCode = compute?.type === "vm" ? compute.exitCode : "unknown";
+          throw new Error(`Your wallet rejected the TON transfer on-chain (exit code ${exitCode}).`);
+        }
+        const contractMessage = transaction.outMessages.values().find((message) => (
+          message.info.type === "internal" && message.info.dest.equals(Address.parse(contractAddress))
+        ));
+        if (!contractMessage) throw new Error("The wallet transaction confirmed but did not send the mint message to the DNA contract.");
+        return contractMessage;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    throw new Error(`The wallet signed the transaction, but it was not found on TON ${tonNetwork}. Reopen the wallet and check that the transfer was submitted.`);
+  };
+
+  const waitForContractExecution = async (wallet, outboundMessage, attempts = 30) => {
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      try {
+        const transaction = await client.tryLocateResultTx(
+          wallet,
+          Address.parse(contractAddress),
+          outboundMessage.info.createdLt.toString(),
+        );
+        if (transaction.description?.aborted) {
+          const compute = transaction.description.computePhase;
+          const exitCode = compute?.type === "vm" ? compute.exitCode : "unknown";
+          throw new Error(`The DNA contract rejected the mint (exit code ${exitCode}).`);
+        }
+        return transaction;
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("The DNA contract rejected")) throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    throw new Error("The wallet transfer is confirmed, but delivery to the DNA contract is still pending.");
   };
 
   const waitForDna = async (startId, predicate, attempts = 60) => {
@@ -401,7 +464,9 @@ export const useFlowerStore = defineStore("flower", () => {
       contextOverrideHash,
     };
     const body = beginCell().store(storeDeployDna(message)).endCell();
-    await sendContractMessage(tonConnectUI, body, toNano("0.1"));
+    const signed = await sendContractMessage(tonConnectUI, body, toNano("0.1"));
+    const outboundMessage = await waitForWalletBroadcast(wallet, signed.boc);
+    await waitForContractExecution(wallet, outboundMessage);
     return waitForDna(startId, (entry) => {
       const parentIds = entry.parentDnaIds.keys().sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
       return entry.owner.equals(wallet)

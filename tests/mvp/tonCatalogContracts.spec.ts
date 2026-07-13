@@ -40,6 +40,15 @@ describe('chain-backed TON catalog and previews', () => {
     expect(flowerStoreSource).toMatch(/keep polling/);
   });
 
+  it('validates the wallet network and distinguishes broadcast from contract confirmation', () => {
+    expect(flowerStoreSource).toMatch(/expectedWalletChain/);
+    expect(flowerStoreSource).toMatch(/account\.chain/);
+    expect(flowerStoreSource).toMatch(/Cell\.fromBase64\(signedBoc\)/);
+    expect(flowerStoreSource).toMatch(/candidate\.inMessage && messageHash\(candidate\.inMessage\) === signedHash/);
+    expect(flowerStoreSource).toMatch(/tryLocateResultTx/);
+    expect(flowerStoreSource).toMatch(/DNA contract rejected the mint/);
+  });
+
   it('keeps captured previews visible across linked in-session listings', () => {
     expect(previewStoreSource).toMatch(/URL\.createObjectURL\(blob\)/);
     expect(previewStoreSource).toMatch(/URL\.revokeObjectURL\(previous\)/);
