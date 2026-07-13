@@ -10,8 +10,9 @@
         @retry="initialize"
       />
       <template v-else>
+        <AppHeader v-bind="header" />
         <main class="main-content">
-          <PhytoLab v-show="currentPage === 'lab'" />
+          <PhytoLab v-show="currentPage === 'lab'" @view-change="labView = $event" />
           <ChemistryTab v-if="currentPage === 'chemistry'" />
           <PremiumGate v-else-if="currentPage === 'premium'" @purchased="currentPage = 'chemistry'" />
           <EvolutionTab v-else-if="devFeatures && currentPage === 'evolution'" />
@@ -32,7 +33,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { TonConnectUIProvider } from '@townsquarelabs/ui-vue';
 import PhytoLab from './components/lab/PhytoLab.vue';
 import ChemistryTab from './components/ChemistryTab.vue';
@@ -45,13 +46,37 @@ import AuthenticationGate from './components/layout/AuthenticationGate.vue';
 import PremiumGate from './components/layout/PremiumGate.vue';
 import ChemicalModal from './components/ui/ChemicalModal.vue';
 import ToastHost from './components/ui/ToastHost.vue';
+import AppHeader from './components/layout/AppHeader.vue';
 import { useStore } from './store/index.js';
+import { useLineageStore } from './store/lineageStore.js';
 
 const store = useStore();
+const lineageStore = useLineageStore();
 const currentPage = ref('lab');
+const labView = ref<'lab' | 'garden'>('lab');
 const devFeatures = import.meta.env.VITE_ENABLE_DEV_TABS === 'true';
 const manifestUrl = import.meta.env.VITE_TON_MANIFEST_URL || `${window.location.origin}/api/tonconnect-manifest`;
 const options = { manifestUrl };
+
+const labSubtitle = computed(() => {
+  if (labView.value === 'garden') return 'Curated lineage garden';
+  const node: any = lineageStore.selectedNode;
+  if (!node) return 'Loading persistent lineage…';
+  const provenance = node.contextOverrideId ? 'attached' : 'inherited';
+  return `G${node.generation} · context ${String(node.effectiveContextId).slice(0, 8)} · ${provenance}`;
+});
+
+const header = computed(() => {
+  switch (currentPage.value) {
+    case 'chemistry': return { icon: 'C', title: 'Chemistry', subtitle: 'Design molecular contexts for the lab' };
+    case 'premium': return { icon: 'C', title: 'Chemistry', subtitle: 'Premium molecular workspace' };
+    case 'evolution': return { icon: 'E', title: 'Evolution', subtitle: 'Live background evolution', iconVariant: 'accent' as const };
+    case 'guide': return { icon: 'G', title: 'Guide', subtitle: 'Chemistry, ontogenesis, evolution, application' };
+    case 'market': return { icon: 'M', title: 'Market', subtitle: 'Lineage ownership, access, and premium', iconVariant: 'secondary' as const };
+    case 'social': return { icon: 'S', title: 'Social', subtitle: `${store.league.name} league · ${store.points} points`, iconVariant: 'accent' as const };
+    default: return { icon: 'L', title: 'Lab', subtitle: labSubtitle.value };
+  }
+});
 
 const handleNavigation = async (page: string) => {
   currentPage.value = page === 'chemistry' && !store.premium.active ? 'premium' : page;

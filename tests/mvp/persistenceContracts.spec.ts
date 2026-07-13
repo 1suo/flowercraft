@@ -8,8 +8,20 @@ import lineageStoreSource from '../../src/store/lineageStore.js?raw';
 import specimenRepositorySource from '../../src/store/specimenRepository.js?raw';
 import lineageApiSource from '../../api/lineages.ts?raw';
 import relaxationWorkerSource from '../../src/flower/specimenRelaxationWorker.js?raw';
+import appSource from '../../src/App.vue?raw';
+import chemistryTabSource from '../../src/components/ChemistryTab.vue?raw';
+import marketSource from '../../src/components/market/DnaMarket.vue?raw';
+import socialSource from '../../src/components/social/SocialHub.vue?raw';
 
 describe('non-destructive lineage and Garden persistence', () => {
+  it('keeps one persistent TonConnect header outside tab lifecycles', () => {
+    expect(appSource.match(/<AppHeader\b/g)).toHaveLength(1);
+    expect(appSource).toMatch(/<template v-else>[\s\S]*<AppHeader\b[\s\S]*<main class="main-content">/);
+    for (const tabSource of [phytoLabSource, chemistryTabSource, marketSource, socialSource]) {
+      expect(tabSource).not.toMatch(/<AppHeader\b/);
+    }
+  });
+
   it('captures biology and relaxation only at the same topology revision', () => {
     expect(bioWorkerSource).toMatch(/type: 'snapshot'[\s\S]*graphData: flower\.getGraphData\(\)/);
     expect(rendererSource).toMatch(/targetTopology = buildGraphTopologySignature\(captured\.graphData\)[\s\S]*buildGraphTopologySignature\(graphData\.value\) !== targetTopology[\s\S]*throw new Error/);

@@ -1,6 +1,5 @@
 <template>
   <div class="dna-market">
-    <AppHeader icon="M" title="Market" subtitle="Lineage ownership, access, and premium" icon-variant="secondary" />
     <div class="market-content">
       <CategoryTabs :tabs="marketTabs" v-model:activeTab="activeTab" />
       <BoostsSection v-if="activeTab === 'shop'" />
@@ -10,7 +9,6 @@
 </template>
 <script setup lang="ts">
 import { ref } from 'vue';
-import AppHeader from '../layout/AppHeader.vue';
 import BoostsSection from './BoostsSection.vue';
 import DnaMarketSection from './DnaMarketSection.vue';
 import CategoryTabs from '../ui/CategoryTabs.vue';

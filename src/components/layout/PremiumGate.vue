@@ -1,6 +1,5 @@
 <template>
   <div class="premium-view">
-    <AppHeader icon="C" title="Chemistry" subtitle="Premium molecular workspace" />
     <main class="premium-card">
       <LockKeyhole :size="32" class="text-orange-500" />
       <h2>EDENICA PREMIUM</h2>
@@ -13,7 +12,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { LockKeyhole } from 'lucide-vue-next';
-import AppHeader from './AppHeader.vue';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore';
 const emit = defineEmits(['purchased']);

@@ -1,6 +1,5 @@
 <template>
   <div class="phyto-lab">
-    <AppHeader icon="L" title="Lab" :subtitle="labView === 'garden' ? 'Curated lineage garden' : contextSubtitle" />
     <div v-show="labView === 'lab'" class="lab-content">
       <div v-if="!parentFlower" class="lab-loading" role="status" aria-live="polite">
         <span class="lab-loading-mark" aria-hidden="true" />
@@ -54,7 +53,7 @@
         @compare-end="isComparingDraft = false"
       />
     </div>
-    <GardenTab v-if="labView === 'garden'" class="lab-garden" @open-lab="labView = 'lab'" />
+    <GardenTab v-if="labView === 'garden'" class="lab-garden" @open-lab="setLabView('lab')" />
 
     <div v-if="showGenotypeViewer" class="modal-overlay" @click.self="showGenotypeViewer = false">
       <div class="modal-content">
@@ -77,7 +76,6 @@ import { useFlowerStore } from '../../store/flowerStore.js';
 import { useLineageStore } from '../../store/lineageStore.js';
 import { useGardenStore } from '../../store/gardenStore.js';
 import { useUiStore } from '../../store/uiStore';
-import AppHeader from '../layout/AppHeader.vue';
 import PlantEvolution from './PlantEvolution.vue';
 import PhylogeneticTree from './PhylogeneticTree.vue';
 import ActionButtons from './ActionButtons.vue';
@@ -89,6 +87,7 @@ const flowerStore = useFlowerStore();
 const lineageStore = useLineageStore();
 const gardenStore = useGardenStore();
 const uiStore = useUiStore();
+const emit = defineEmits<{ (event: 'view-change', view: 'lab' | 'garden'): void }>();
 const [tonConnectUI] = useTonConnectUI();
 const draftFlower = ref<any>(null);
 const isComparingDraft = ref(false);
@@ -109,13 +108,6 @@ const activeFlower = computed(() => draftFlower.value || parentFlower.value);
 const hasDraft = computed(() => Boolean(draftFlower.value));
 const genomeLength = computed(() => activeFlower.value?.genotype?.getLinearLength?.() || 0);
 const lineageNodes = computed(() => lineageStore.displayPath.map((node: any) => ({ ...node, generationNum: node.generation })));
-const contextSubtitle = computed(() => {
-  const node: any = activeNode.value;
-  if (!node) return 'Loading persistent lineage…';
-  const provenance = node.contextOverrideId ? 'attached' : 'inherited';
-  return `G${node.generation} · context ${String(node.effectiveContextId).slice(0, 8)} · ${provenance}`;
-});
-
 const contextSource = () => flowerStore.environmentContextSource || flowerStore.getSimulationSettings().contextSource || [];
 
 const scheduleActiveSpecimenSave = () => {
@@ -375,7 +367,12 @@ const openGarden = async () => {
   } catch (error) {
     uiStore.addToast({ type: 'error', title: 'Garden snapshot failed', message: error instanceof Error ? error.message : 'The current flower could not be saved.' });
   }
-  labView.value = 'garden';
+  setLabView('garden');
+};
+
+const setLabView = (view: 'lab' | 'garden') => {
+  labView.value = view;
+  emit('view-change', view);
 };
 
 onBeforeUnmount(() => {
