@@ -106,7 +106,6 @@ const actionsFor = (item: any) => {
     connected: mainStore.authenticated,
     hasFlower: Boolean(item),
     canPlace: Boolean(node?.canPlace ?? item),
-    canDelete: Boolean(node?.canDelete),
     canMint: Boolean(node?.canMint),
     walletConnected: Boolean(tonConnectUI?.account?.address),
     coins: mainStore.coins,

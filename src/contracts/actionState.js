@@ -79,7 +79,6 @@ export function projectGardenActions(input = {}) {
     connected = false,
     hasFlower = false,
     canPlace = false,
-    canDelete = false,
     canMint = false,
     walletConnected = false,
     coins = 0,
@@ -90,7 +89,6 @@ export function projectGardenActions(input = {}) {
   return Object.freeze({
     place: server({ available: hasFlower && canPlace, reason: 'This flower cannot be placed.' }),
     remove: server({ available: hasFlower, reason: 'No Garden flower is selected.' }),
-    delete: server({ available: hasFlower && canDelete, reason: 'Minted or acquired flowers cannot be deleted.' }),
     collect: server({ available: hasFlower && harvestable, reason: 'No Garden resources are ready.' }),
     buySpot: server({ remaining: coins, required: spotPrice, reason: 'Not enough coins for another Garden spot.' }),
     mint: actionState({ busy, connected: connected && walletConnected, requiresConnection: true, available: hasFlower && canMint, reason: 'Connect the owning wallet to mint local DNA.' }),

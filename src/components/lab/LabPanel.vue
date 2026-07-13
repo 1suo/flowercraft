@@ -1,7 +1,7 @@
 <template>
   <div class="lab-panel-container absolute inset-0 pointer-events-none font-mono text-white select-none overflow-hidden">
     <div v-if="workflowMode !== 'normal'" class="workflow-indicator"><Sparkles v-if="workflowMode === 'mutation'" :size="12" /><Dices v-else-if="workflowMode === 'new-lineage'" :size="12" /><FlaskConical v-else :size="12" />{{ workflowTitle }}</div>
-    <div class="lab-top-panels">
+    <div class="lab-stats-panels">
       <div class="stat-card stat-number">
         <span>CELLS</span>
         <strong>{{ stats.rootCellCount ?? stats.cellCount }}</strong>
@@ -17,17 +17,17 @@
           <div class="expression-fill" :style="{ width: stats.geneExecPercent + '%' }"></div>
         </div>
       </div>
-      <div class="chem-settings-panel">
-        <button class="top-panel-button top-panel-context-random" type="button" title="Preview random chemical context" aria-label="Preview random chemical context" :disabled="workflowMode !== 'normal' && workflowMode !== 'chemical-context'" @click="randomizeContext">
-          <FlaskConical :size="18" aria-hidden="true" />
-        </button>
-        <button class="top-panel-button top-panel-context-restore" type="button" title="Preview flower chemical context" aria-label="Preview flower chemical context" :disabled="!hasCreationContext || (workflowMode !== 'normal' && workflowMode !== 'chemical-context')" @click="restoreCreationContext">
-          <RotateCcw :size="18" aria-hidden="true" />
-        </button>
-        <button class="top-panel-button top-panel-settings" :class="{ active: panelOpen }" type="button" :title="panelOpen ? 'Close chemical settings' : 'Open chemical settings'" :aria-label="panelOpen ? 'Close chemical settings' : 'Open chemical settings'" :aria-pressed="panelOpen" @click="$emit('toggle-panel')">
-          <SlidersHorizontal :size="18" aria-hidden="true" />
-        </button>
-      </div>
+    </div>
+    <div class="chem-settings-panel">
+      <button class="top-panel-button top-panel-context-random" type="button" title="Preview random chemical context" aria-label="Preview random chemical context" :disabled="workflowMode !== 'normal' && workflowMode !== 'chemical-context'" @click="randomizeContext">
+        <FlaskConical :size="18" aria-hidden="true" />
+      </button>
+      <button class="top-panel-button top-panel-context-restore" type="button" title="Preview flower chemical context" aria-label="Preview flower chemical context" :disabled="!hasCreationContext || (workflowMode !== 'normal' && workflowMode !== 'chemical-context')" @click="restoreCreationContext">
+        <RotateCcw :size="18" aria-hidden="true" />
+      </button>
+      <button class="top-panel-button top-panel-settings" :class="{ active: panelOpen }" type="button" :title="panelOpen ? 'Close chemical settings' : 'Open chemical settings'" :aria-label="panelOpen ? 'Close chemical settings' : 'Open chemical settings'" :aria-pressed="panelOpen" @click="$emit('toggle-panel')">
+        <SlidersHorizontal :size="18" aria-hidden="true" />
+      </button>
     </div>
 
     <!-- Environment and mutation popup -->
@@ -487,13 +487,14 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 </script>
 
 <style scoped>
-.lab-top-panels {
-  @apply absolute top-3 left-3 right-3 z-[60] flex items-start justify-between gap-2 pointer-events-none text-[10px];
+.lab-stats-panels {
+  @apply absolute left-3 right-3 z-[60] flex items-end gap-2 pointer-events-none text-[10px];
+  bottom: calc(5.2rem + env(safe-area-inset-bottom));
 }
 .workflow-indicator { @apply pointer-events-none absolute left-1/2 top-[4.9rem] z-[70] flex -translate-x-1/2 items-center gap-1 rounded-full border border-primary-500/25 bg-black/75 px-3 py-1.5 font-mono text-[8px] uppercase tracking-wider text-primary-200 shadow-glass backdrop-blur-xl; }
 
 .chem-settings-panel {
-  @apply pointer-events-auto ml-auto flex shrink-0 items-center gap-2;
+  @apply pointer-events-auto absolute right-3 top-3 z-[60] flex shrink-0 items-center gap-2;
 }
 
 .stat-card { @apply pointer-events-auto flex h-12 min-w-0 flex-col justify-center rounded-lg border border-white/10 bg-black/55 px-2 py-1 shadow-glass backdrop-blur-glass; }
@@ -501,7 +502,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 .stat-card > span,.stat-heading span { @apply truncate text-[7px] tracking-wide text-dark-500; }
 .stat-card > strong { @apply mt-0.5 truncate text-sm font-normal leading-none text-white; }
 .stat-card small { @apply mt-0.5 truncate text-[6px] leading-none text-amber-300; }
-.expression-card { @apply absolute left-0 right-0 top-[3.375rem] h-5 flex-row items-center gap-2 px-2 py-0; }
+.expression-card { @apply h-12 min-w-0 flex-1 flex-row items-center gap-2 px-2 py-0; }
 .expression-card .stat-heading { @apply w-28 shrink-0; }
 .stat-heading { @apply flex items-baseline justify-between gap-2; }
 .stat-heading strong { @apply text-[10px] font-normal text-purple-300; }
@@ -535,19 +536,19 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 }
 
 @media (max-width: 640px) {
-  .lab-top-panels {
+  .lab-stats-panels {
     gap: 0.375rem;
     left: 0.5rem;
     right: 0.5rem;
   }
 
-  .chem-settings-panel { @apply gap-1.5; }
+  .chem-settings-panel { @apply right-2 gap-1.5; }
 }
 
 @media (max-width: 420px) {
   .stat-card { @apply h-10; }
   .stat-number { @apply w-16; }
-  .expression-card { @apply top-[2.875rem] h-5; }
+  .expression-card { @apply h-10; }
 
   .top-panel-button {
     @apply h-10 w-10;

@@ -40,6 +40,7 @@
         @view-genotype="showGenotypeViewer = true"
         @delete-subtree="previewSubtreeDeletion"
         @delete-context="removeActiveContext"
+        @new-context="handleNewContext"
       />
       <ActionButtons
         :has-draft="hasDraft"
@@ -472,6 +473,18 @@ const handleNewLineage = async () => {
   labMode.value = 'new-lineage';
   isComparingDraft.value = false;
   isPanelOpen.value = true;
+};
+
+const handleNewContext = async () => {
+  if (actionBusy.value || !parentFlower.value) return;
+  if (!hasDraft.value) await persistActiveSpecimenNow();
+  const flower = createRegrownFlower(parentFlower.value);
+  if (!flower) return;
+  draftFlower.value = flower;
+  labMode.value = 'chemical-context';
+  isComparingDraft.value = false;
+  isPanelOpen.value = true;
+  uiStore.addToast({ type: 'info', title: 'Chemical context draft', message: 'Edit chemistry, then Keep to link it or discard to keep the current context.' });
 };
 
 const restoreNode = async (nodeId) => {
