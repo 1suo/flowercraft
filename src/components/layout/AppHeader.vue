@@ -29,6 +29,10 @@
         <span class="coin-icon" aria-hidden="true"><i/><i/><i/><i/></span>
         <span><small>COINS</small><strong>{{ compact(store.coins) }}</strong></span>
       </div>
+      <div class="resource pollen-resource" title="Pollen">
+        <Sparkles :size="13" aria-hidden="true" />
+        <span><small>POLLEN</small><strong>{{ compact(store.pollen) }}</strong></span>
+      </div>
       <div class="resource" title="Leaderboard score">
         <Trophy :size="13" aria-hidden="true" />
         <span><small>SCORE</small><strong>{{ compact(store.points) }}</strong></span>
@@ -55,7 +59,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Trophy } from 'lucide-vue-next';
+import { Sparkles, Trophy } from 'lucide-vue-next';
 import { TonConnectButton } from '@townsquarelabs/ui-vue';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore';
@@ -75,7 +79,7 @@ const tickerItems = computed<HeaderToast[]>(() => {
   if (task) items.push({ id: -1, type: task.claimable ? 'success' : 'info', title: task.claimable ? 'Task ready' : 'Current task', message: `${task.title} · ${task.progress || 0}/${task.target}` });
   if (store.snapshot?.unreadNotifications) items.push({ id: -2, type: 'info', title: 'Inbox', message: `${store.snapshot.unreadNotifications} unread garden notifications` });
   if (store.snapshot?.mintedLineages) items.push({ id: -3, type: 'success', title: 'TON archive', message: `${store.snapshot.mintedLineages} lineages minted and protected` });
-  items.push({ id: -4, type: store.growth.remaining ? 'info' : 'warning', title: 'Garden resources', message: `${store.growth.remaining} growth cells · ${store.seeds.remaining} mutation seeds` });
+  items.push({ id: -4, type: store.growth.remaining ? 'info' : 'warning', title: 'Garden resources', message: `${store.growth.remaining} growth cells · ${store.seeds.remaining} mutation seeds · ${store.pollen} pollen` });
   return items;
 });
 const notice = computed<HeaderToast | null>(() => latestToast.value || tickerItems.value[noticeIndex.value % Math.max(1, tickerItems.value.length)] || null);
@@ -114,6 +118,7 @@ const compact = (value: number) => Intl.NumberFormat(undefined, { notation: valu
 .resource > span:last-child { @apply flex flex-col leading-none; }
 .resource small { @apply mb-0.5 font-mono text-[6px] tracking-wide text-dark-500; }
 .resource strong { @apply font-mono text-[9px] font-normal text-white; }
+.pollen-resource > svg { @apply text-amber-200; }
 .coin-icon { @apply grid h-3 w-3 grid-cols-2 gap-[1px]; }
 .coin-icon i { @apply block rounded-full bg-orange-500; }
 .wallet { @apply block min-w-0 shrink; flex-basis: 8rem; }

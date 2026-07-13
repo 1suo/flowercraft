@@ -3,7 +3,9 @@ import { Flower } from '../../src/flower/flower';
 import { Cell } from '../../src/flower/cell';
 import { Gene, Genotype } from '../../src/flower/genotype';
 import { relaxSpecimenRecord } from '../../src/flower/specimenRelaxationWorker';
+import { growGardenSpecimen } from '../../src/flower/gardenGrowthWorker';
 import {
+  createGardenSeedSnapshot,
   exportFlowerSnapshot,
   hydrateFlowerSnapshot,
   toServerSpecimenRecord,
@@ -25,6 +27,29 @@ describe('complete specimen snapshot contract', () => {
     await flower.grow();
     await restored.grow();
     expect(exportFlowerSnapshot(restored)).toEqual(exportFlowerSnapshot(flower));
+  });
+
+  it('derives an age-zero Garden state without changing the retained target', async () => {
+    const flower = new Flower(new Genotype([new Gene(8, 'GAGAAGGA')]));
+    await flower.grow();
+    await flower.grow();
+    const target = exportFlowerSnapshot(flower);
+    const garden = createGardenSeedSnapshot(target);
+
+    expect(garden.age).toBe(0);
+    expect(garden.genotypeHex).toBe(target.genotypeHex);
+    expect(garden.contextSource).toEqual(target.contextSource);
+    expect(target.age).toBe(2);
+  });
+
+  it('keeps pre-surface Garden growth valid before a mesh can be baked', () => {
+    const target = exportFlowerSnapshot(new Flower(new Genotype([])));
+    const result = growGardenSpecimen(target, 0, true);
+
+    expect(result.specimen.biology.age).toBe(0);
+    expect(result.specimen.bakedMesh).toBeUndefined();
+    expect(result.pollen).toBe(0);
+    expect(result.seeds).toBe(0);
   });
 
   it('rejects relaxation that is not keyed to every biological cell', () => {

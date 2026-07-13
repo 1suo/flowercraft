@@ -26,12 +26,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       let reservationDoc: DocumentSnapshot | null = null;
       let referrerDoc: DocumentSnapshot | null = null;
+      let gardenDoc: DocumentSnapshot | null = null;
       if (action === 'commitGrowth') {
         const reservationId = asString(payload.reservationId, 'reservation_id', 80);
         reservationDoc = await tx.get(userRef.collection('growthReservations').doc(reservationId));
       }
       if (action === 'acceptMutation' && user.referredBy) {
         referrerDoc = await tx.get(db.collection('users').doc(String(user.referredBy)));
+      }
+      if (action === 'collectGarden') {
+        const nodeId = asString(payload.nodeId, 'node_id', 80);
+        gardenDoc = await tx.get(userRef.collection('garden').doc(nodeId));
       }
 
       const notifications: PendingNotification[] = [];
@@ -156,6 +161,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           }
           user.coins += rewardCoins;
           actionResult = { generation: user.acceptedGenerations, rewardCoins };
+          break;
+        }
+        case 'collectGarden': {
+          if (!gardenDoc?.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
+          const garden = gardenDoc.data() || {};
+          const pollen = Math.max(0, Math.floor(Number(garden.pendingPollen) || 0));
+          const pendingSeeds = Math.max(0, Math.floor(Number(garden.pendingSeeds) || 0));
+          const seedCapacity = Math.max(0, user.seeds.used);
+          const seeds = Math.min(pendingSeeds, seedCapacity);
+          if (!pollen && !seeds) throw new ApiError(409, 'garden_harvest_empty', 'No Garden resources are ready');
+          user.pollen += pollen;
+          user.seeds.used -= seeds;
+          tx.update(gardenDoc.ref, {
+            pendingPollen: 0,
+            pendingSeeds: pendingSeeds - seeds,
+            'gardenSpecimen.biology.particles': [],
+            'gardenSpecimen.biology.seeds': [],
+            lastCollectedAt: now,
+            updatedAt: now,
+          });
+          actionResult = { nodeId: gardenDoc.id, pollen, seeds, pendingSeeds: pendingSeeds - seeds };
           break;
         }
         case 'recordMint': {

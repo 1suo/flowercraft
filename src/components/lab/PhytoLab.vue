@@ -31,10 +31,12 @@
         :selected-node-id="lineageStore.selectedNodeId || undefined"
         :minting="minting"
         :minting-progress="lineageStore.mintingProgress"
+        :deletable="canDeleteSubtree"
         @restore="restoreNode"
         @random="handleRandomConfirmed"
         @mint="handleMint"
         @view-genotype="showGenotypeViewer = true"
+        @delete-subtree="previewSubtreeDeletion"
       />
       <ActionButtons
         :has-draft="hasDraft"
@@ -62,6 +64,17 @@
           <button @click="showGenotypeViewer = false" aria-label="Close genotype viewer"><X :size="18" /></button>
         </div>
         <GenotypeViewer v-if="activeFlower" :genotype="activeFlower.genotype" />
+      </div>
+    </div>
+    <div v-if="deletionPreview" class="modal-overlay" @click.self="deletionPreview = null">
+      <div class="modal-content deletion-modal">
+        <div class="modal-header"><h2>Delete lineage subtree</h2><button aria-label="Close deletion warning" @click="deletionPreview = null"><X :size="18" /></button></div>
+        <p>This permanently removes {{ deletionPreview.nodes.length }} local flower{{ deletionPreview.nodes.length === 1 ? '' : 's' }}, G{{ deletionMinGeneration }}–G{{ deletionMaxGeneration }}. Sibling branches and the parent remain.</p>
+        <p v-if="deletionPreview.blockers.length" class="deletion-blocked">Protected generations prevent deletion.</p>
+        <div class="deletion-actions">
+          <button @click="deletionPreview = null">Cancel</button>
+          <button class="danger" :disabled="deletionBusy || deletionPreview.blockers.length" @click="confirmSubtreeDeletion">{{ deletionBusy ? 'Deleting…' : 'Delete subtree' }}</button>
+        </div>
       </div>
     </div>
   </div>
@@ -98,6 +111,8 @@ const minting = ref(false);
 const actionBusy = ref(false);
 const plantEvolutionRef = ref<any>(null);
 const isPanelOpen = ref(false);
+const deletionPreview = ref<any>(null);
+const deletionBusy = ref(false);
 const labView = ref<'lab' | 'garden'>('lab');
 let specimenSaveTimer = 0;
 const startupFlower = ref<any>(lineageStore.selectedNode
@@ -108,6 +123,12 @@ const activeNode = computed<any>(() => lineageStore.selectedNode);
 const parentFlower = computed(() => activeNode.value?.flower || startupFlower.value);
 const activeFlower = computed(() => draftFlower.value || parentFlower.value);
 const hasDraft = computed(() => Boolean(draftFlower.value));
+const canDeleteSubtree = computed(() => {
+  const node: any = activeNode.value;
+  return Boolean(node && node.tonDnaId == null && node.canManage && String(node.creatorId) === String(mainStore.profile?.id || ''));
+});
+const deletionMinGeneration = computed(() => Math.min(...(deletionPreview.value?.nodes || []).map((node: any) => Number(node.generation) || 0)));
+const deletionMaxGeneration = computed(() => Math.max(...(deletionPreview.value?.nodes || []).map((node: any) => Number(node.generation) || 0)));
 const genomeLength = computed(() => activeFlower.value?.genotype?.getLinearLength?.() || 0);
 const lineageNodes = computed(() => lineageStore.displayPath.map((node: any) => ({ ...node, generationNum: node.generation })));
 const contextSource = () => flowerStore.environmentContextSource || flowerStore.getSimulationSettings().contextSource || [];
@@ -120,6 +141,26 @@ const capturePreview = async (node: any, revision = String(Date.now())) => {
   if (lineageStore.nodes[node.id]) lineageStore.nodes[node.id] = { ...lineageStore.nodes[node.id], ...patch };
   gardenStore.items = (gardenStore.items as any[]).map((item: any) => item.nodeId === node.id ? { ...item, ...patch } : item) as any;
   return result;
+};
+
+const previewSubtreeDeletion = async () => {
+  if (!activeNode.value?.id) return;
+  try { deletionPreview.value = await lineageStore.previewDeleteSubtree(activeNode.value.id); }
+  catch (error) { uiStore.addToast({ type: 'error', title: 'Deletion unavailable', message: error instanceof Error ? error.message : 'Could not inspect this lineage.' }); }
+};
+
+const confirmSubtreeDeletion = async () => {
+  if (!deletionPreview.value || deletionBusy.value) return;
+  deletionBusy.value = true;
+  try {
+    const removedIds = new Set(deletionPreview.value.nodes.map((node: any) => node.id));
+    await lineageStore.deleteLocalSubtree(deletionPreview.value);
+    gardenStore.items = gardenStore.items.filter((item: any) => !removedIds.has(item.nodeId));
+    deletionPreview.value = null;
+    uiStore.addToast({ type: 'warning', title: 'Lineage deleted', message: `${removedIds.size} local flower${removedIds.size === 1 ? '' : 's'} removed.` });
+  } catch (error) {
+    uiStore.addToast({ type: 'error', title: 'Deletion failed', message: error instanceof Error ? error.message : 'The lineage could not be deleted.' });
+  } finally { deletionBusy.value = false; }
 };
 
 const scheduleActiveSpecimenSave = () => {
@@ -421,4 +462,10 @@ onBeforeUnmount(() => {
 .modal-header { @apply flex items-center justify-between border-b border-white/10 p-4 text-white; }
 .modal-header h2 { @apply font-mono text-base; }
 .modal-header button { @apply flex h-9 w-9 items-center justify-center rounded-lg bg-white/5 text-dark-400; }
+.deletion-modal { @apply max-w-md; }
+.deletion-modal > p { @apply px-4 pt-4 font-mono text-[10px] leading-relaxed text-dark-300; }
+.deletion-modal .deletion-blocked { @apply text-red-300; }
+.deletion-actions { @apply flex justify-end gap-2 p-4; }
+.deletion-actions button { @apply rounded-lg border border-white/10 bg-white/5 px-3 py-2 font-mono text-[9px] uppercase text-dark-300 disabled:opacity-40; }
+.deletion-actions button.danger { @apply border-red-500/30 bg-red-500/15 text-red-200; }
 </style>

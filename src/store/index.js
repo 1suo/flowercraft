@@ -20,6 +20,7 @@ export const useStore = defineStore('main', () => {
   const profile = computed(() => snapshot.value ? { id: snapshot.value.id, name: snapshot.value.name, username: snapshot.value.username, photoUrl: snapshot.value.photoUrl || null } : null);
   const premium = computed(() => snapshot.value?.premium || { active: false, source: null });
   const coins = computed(() => snapshot.value?.coins ?? 0);
+  const pollen = computed(() => snapshot.value?.pollen ?? 0);
   const points = computed(() => snapshot.value?.points ?? 0);
   const growth = computed(() => snapshot.value?.growth || { limit: 0, used: 0, reserved: 0, remaining: 0, resetsAt: 0, refillCost: 0 });
   const seeds = computed(() => snapshot.value?.seeds || { limit: 0, used: 0, remaining: 0, resetsAt: 0 });
@@ -162,6 +163,7 @@ export const useStore = defineStore('main', () => {
     profile,
     premium,
     coins,
+    pollen,
     points,
     growth,
     seeds,

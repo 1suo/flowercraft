@@ -19,10 +19,11 @@
       <div v-else-if="view === 'archived' && !visibleItems.length" class="garden-state">
         No archived flowers.
       </div>
-      <div class="slot-labels" aria-hidden="true">
-        <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0)`, visibility: badge.visible ? 'visible' : 'hidden' }">
-          <span>G{{ badge.generation }}</span><strong>A{{ badge.age }}</strong><small>{{ badge.cellCount }}c</small>
-        </div>
+      <div class="slot-labels">
+        <button v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-100%, -100%)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
+          <span>G{{ badge.generation }}</span><strong>A{{ badge.age }}/{{ badge.targetAge }}</strong><small>{{ badge.cellCount }}c · P{{ badge.pendingPollen }} · S{{ badge.pendingSeeds }}</small>
+          <i><b :style="{ width: `${badge.progress}%` }" /></i>
+        </button>
       </div>
       <div v-if="view === 'active'" class="lot-controls">
         <button
@@ -44,6 +45,14 @@
           <Plus v-else :size="18" />
         </button>
       </div>
+      <div class="angle-controls">
+        <button aria-label="Rotate Garden left 90 degrees" @pointerdown.stop @pointerup.stop @click.stop="rotateGarden(-1)"><ChevronLeft :size="18" /></button>
+        <button aria-label="Rotate Garden right 90 degrees" @pointerdown.stop @pointerup.stop @click.stop="rotateGarden(1)"><ChevronRight :size="18" /></button>
+      </div>
+      <span v-for="burst in harvestBursts" :key="burst.id" class="harvest-burst" :style="{ left: `${burst.x}px`, top: `${burst.y}px` }">
+        <b>{{ burst.pollen || burst.seeds ? `+${burst.pollen}P · +${burst.seeds}S` : 'Resting' }}</b>
+        <i v-for="index in 8" :key="index" :style="{ '--angle': `${index * 45}deg`, '--distance': `${20 + index % 3 * 5}px` }" />
+      </span>
     </div>
 
     <article v-if="selected || selectedSlot !== null" class="garden-card">
@@ -95,7 +104,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { ArchiveRestore, FlaskConical, Plus, Trash2 } from 'lucide-vue-next';
+import { ArchiveRestore, ChevronLeft, ChevronRight, FlaskConical, Plus, Trash2 } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRenderProfile.js';
@@ -118,6 +127,7 @@ const pendingAction = ref('');
 const busy = ref(false);
 const badges = ref<any[]>([]);
 const lotControls = ref<any[]>([]);
+const harvestBursts = ref<any[]>([]);
 const visibleItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === view.value));
 const unplacedItems = computed<any[]>(() => garden.inventory.filter((item: any) => item.status === 'active' && (item.slotIndex === null || item.slotIndex === undefined)));
 
@@ -130,6 +140,8 @@ let controls: OrbitControls | null = null;
 let flowerGroup: THREE.Group | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let animationFrame = 0;
+let growthTimer = 0;
+let burstSequence = 0;
 let cameraYaw = Math.PI / 4;
 let targetCameraYaw = Math.PI / 4;
 let gestureStart: { id: number; x: number; y: number } | null = null;
@@ -138,6 +150,21 @@ const activePointers = new Set<number>();
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const GARDEN_FLOWER_SCALE = 0.01;
+
+const pyramidPosition = (index: number) => {
+  let level = 1;
+  let start = 0;
+  while (index >= start + level * level) { start += level * level; level += 1; }
+  const local = index - start;
+  const row = Math.floor(local / level);
+  const column = local % level;
+  return {
+    x: (column - (level - 1) / 2) * 4.5,
+    y: 1.8 - (level - 1) * 1.35,
+    z: (row - (level - 1) / 2) * 4.5,
+    level,
+  };
+};
 
 const disposeGroup = () => {
   if (!flowerGroup) return;
@@ -157,9 +184,8 @@ const updateCamera = () => {
   const width = Math.max(1, viewport.value.clientWidth);
   const height = Math.max(1, viewport.value.clientHeight);
   const count = Math.max(1, view.value === 'active' ? garden.spotCount + 1 : visibleItems.value.length);
-  const columns = Math.ceil(Math.sqrt(count));
-  const rows = Math.ceil(count / columns);
-  const extent = Math.max(6, columns * 2.8, rows * 2.8);
+  const levels = pyramidPosition(count - 1).level;
+  const extent = Math.max(6, levels * 2.8);
   const aspect = width / height;
   camera.left = -extent * aspect;
   camera.right = extent * aspect;
@@ -179,22 +205,17 @@ const rebuildScene = () => {
   const nextLotControls: any[] = [];
   const items = visibleItems.value;
   const cellCount = view.value === 'active' ? garden.spotCount + 1 : items.length;
-  const columns = Math.max(1, Math.ceil(Math.sqrt(cellCount)));
-  const rows = Math.max(1, Math.ceil(cellCount / columns));
   Array.from({ length: cellCount }).forEach((_, itemIndex) => {
     try {
       const isBuyCell = view.value === 'active' && itemIndex === garden.spotCount;
       const item: any = view.value === 'active'
         ? items.find((candidate: any) => candidate.slotIndex === itemIndex)
         : items[itemIndex];
-      const column = itemIndex % columns;
-      const row = Math.floor(itemIndex / columns);
-      const x = (column - (columns - 1) / 2) * 4.5 + (row % 2 ? 0.65 : 0);
-      const z = (row - (rows - 1) / 2) * 4.5;
-      const y = ((itemIndex * 7) % 3) * 0.38;
+      const { x, y, z } = pyramidPosition(itemIndex);
+      const cellMaterial = new THREE.MeshStandardMaterial({ color: isBuyCell ? 0x1b1914 : (item ? 0x111111 : 0x151515), roughness: 0.9, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
       const cell = new THREE.Mesh(
         new THREE.BoxGeometry(3.25, 0.48, 3.25),
-        new THREE.MeshStandardMaterial({ color: isBuyCell ? 0x1b1914 : (item ? 0x111111 : 0x101a16), roughness: 0.9, metalness: 0.08 }),
+        cellMaterial,
       );
       cell.position.set(x, y, z);
       cell.userData.item = item || null;
@@ -203,7 +224,7 @@ const rebuildScene = () => {
       flowerGroup?.add(cell);
       const cellOutline = new THREE.LineSegments(
         new THREE.EdgesGeometry(cell.geometry),
-        new THREE.LineBasicMaterial({ color: isBuyCell ? 0xb4975a : (item ? 0x666666 : 0x5b9f7e), transparent: true, opacity: 0.82 }),
+        new THREE.LineBasicMaterial({ color: isBuyCell ? 0xb4975a : 0x929292, transparent: true, opacity: 1, depthTest: true }),
       );
       cellOutline.position.copy(cell.position);
       cellOutline.userData = { ...cell.userData };
@@ -220,7 +241,8 @@ const rebuildScene = () => {
         });
       }
       if (!item) return;
-      nextBadges.push({ nodeId: item.nodeId, generation: item.generation, age: item.age, cellCount: item.cellCount, protection: item.protection, anchor: new THREE.Vector3(x + 1.48, y + 0.62, z + 1.48), x: 0, y: 0, visible: false });
+      const targetAge = Math.max(Number(item.targetAge ?? item.age) || 0, 1);
+      nextBadges.push({ nodeId: item.nodeId, generation: item.generation, age: Number(item.gardenAge ?? item.age) || 0, targetAge, cellCount: item.cellCount, pendingPollen: item.pendingPollen || 0, pendingSeeds: item.pendingSeeds || 0, progress: Math.min(100, (Number(item.gardenAge ?? item.age) || 0) / targetAge * 100), anchor: new THREE.Vector3(x + 1.48, y + 0.62, z + 1.48), x: 0, y: 0, visible: false });
       const baked = decodeBakedMesh(item.bakedMesh);
       const geometry = new THREE.BufferGeometry();
       const positions = baked.positions.slice();
@@ -244,6 +266,8 @@ const rebuildScene = () => {
       mesh.scale.setScalar(GARDEN_FLOWER_SCALE);
       mesh.renderOrder = 1;
       mesh.userData.item = item;
+      mesh.userData.isFlower = true;
+      mesh.userData.baseScale = GARDEN_FLOWER_SCALE;
       flowerGroup?.add(mesh);
 
       const edgePositions: number[] = [];
@@ -276,6 +300,8 @@ const rebuildScene = () => {
       edges.scale.copy(mesh.scale);
       edges.renderOrder = 2;
       edges.userData.item = item;
+      edges.userData.isFlower = true;
+      edges.userData.baseScale = GARDEN_FLOWER_SCALE;
       flowerGroup?.add(edges);
     } catch {
       // Invalid server payloads are omitted; codec validation prevents saving new ones.
@@ -329,6 +355,60 @@ const selectAtPointer = (event: PointerEvent) => {
   buySelected.value = Boolean(hit?.userData?.buySpot);
   storageOpen.value = false;
   pendingAction.value = '';
+};
+
+const selectBadge = (badge: any) => {
+  const item: any = garden.items.find((candidate: any) => candidate.nodeId === badge.nodeId) || null;
+  selected.value = item;
+  selectedSlot.value = item?.slotIndex ?? null;
+  buySelected.value = false;
+  storageOpen.value = false;
+  pendingAction.value = '';
+};
+
+const rotateGarden = (direction: number) => {
+  targetCameraYaw += Math.sign(direction || 1) * Math.PI / 2;
+};
+
+const triggerHarvestFeedback = (item: any, event: PointerEvent, pollen: number, seeds: number) => {
+  const until = performance.now() + 520;
+  flowerGroup?.children.forEach((object: any) => {
+    if (object.userData?.item?.nodeId === item.nodeId) object.userData.jiggleUntil = until;
+  });
+  navigator.vibrate?.(22);
+  try { (window as any).Telegram?.WebApp?.HapticFeedback?.impactOccurred?.('medium'); } catch {}
+  const bounds = viewport.value?.getBoundingClientRect();
+  const id = ++burstSequence;
+  harvestBursts.value.push({ id, x: event.clientX - (bounds?.left || 0), y: event.clientY - (bounds?.top || 0), pollen, seeds });
+  window.setTimeout(() => { harvestBursts.value = harvestBursts.value.filter((burst: any) => burst.id !== id); }, 900);
+};
+
+const collectAtPointer = async (event: PointerEvent) => {
+  if (!viewport.value || !camera || !flowerGroup || busy.value) return;
+  const bounds = viewport.value.getBoundingClientRect();
+  pointer.set((event.clientX - bounds.left) / bounds.width * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1);
+  raycaster.setFromCamera(pointer, camera);
+  const hits: any[] = raycaster.intersectObjects(flowerGroup.children, false);
+  const flowerHit = hits.find((hit: any) => hit.object?.userData?.isFlower);
+  if (!flowerHit) { selectAtPointer(event); return; }
+  const item = flowerHit.object.userData.item;
+  const beforePollen = Number(item.pendingPollen) || 0;
+  const beforeSeeds = Number(item.pendingSeeds) || 0;
+  const collectibleSeeds = Math.min(beforeSeeds, Number(mainStore.seeds?.used) || 0);
+  if (beforePollen <= 0 && collectibleSeeds <= 0) {
+    triggerHarvestFeedback(item, event, 0, 0);
+    return;
+  }
+  busy.value = true;
+  try {
+    const result: any = await garden.collect(item);
+    const pollen = Number(result?.pollen ?? beforePollen) || 0;
+    const seeds = Number(result?.seeds ?? Math.min(beforeSeeds, Number(mainStore.seeds?.used) || 0)) || 0;
+    triggerHarvestFeedback(item, event, pollen, seeds);
+    ui.addToast({ type: 'success', title: 'Garden harvest', message: `${pollen} pollen · ${seeds} seed${seeds === 1 ? '' : 's'} collected.` });
+  } catch (error) {
+    ui.addToast({ type: 'error', title: 'Harvest failed', message: error instanceof Error ? error.message : 'Garden resources could not be collected.' });
+  } finally { busy.value = false; }
 };
 
 const buySelectedSpot = async () => {
@@ -404,11 +484,7 @@ const endPointerGesture = (event: PointerEvent) => {
   const dx = event.clientX - start.x;
   const dy = event.clientY - start.y;
   gestureStart = null;
-  if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-    targetCameraYaw += dx > 0 ? -Math.PI / 2 : Math.PI / 2;
-    return;
-  }
-  if (Math.hypot(dx, dy) < 9) selectAtPointer(event);
+  if (Math.hypot(dx, dy) < 9) void collectAtPointer(event);
 };
 
 const cancelPointerGesture = (event: PointerEvent) => {
@@ -434,6 +510,12 @@ const animateGarden = (now: number) => {
   flowerGroup?.children.forEach((object: any) => {
     const wind = object.material?.userData?.flowerWind;
     if (wind?.time) wind.time.value = seconds;
+    if (object.userData?.isFlower) {
+      const baseScale = Number(object.userData.baseScale) || GARDEN_FLOWER_SCALE;
+      const remaining = Number(object.userData.jiggleUntil) - now;
+      const pulse = remaining > 0 ? 1 + Math.sin(remaining * 0.075) * Math.min(0.09, remaining / 520 * 0.09) : 1;
+      object.scale.setScalar(baseScale * pulse);
+    }
   });
   updateBadges();
   if (renderer && scene && camera) composer?.render();
@@ -473,6 +555,10 @@ const confirmAction = async (action: string) => {
   } finally { busy.value = false; }
 };
 
+const flushGardenOnBackground = () => {
+  if (document.visibilityState === 'hidden') void garden.flushGrowth();
+};
+
 onMounted(async () => {
   if (!viewport.value) return;
   scene = new THREE.Scene();
@@ -497,9 +583,9 @@ onMounted(async () => {
   controls.minZoom = 0.65;
   controls.maxZoom = 2.8;
   controls.target.set(0, 1, 0);
-  controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+  controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
   controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
-  controls.touches.ONE = THREE.TOUCH.ROTATE;
+  controls.touches.ONE = THREE.TOUCH.PAN;
   controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
   addFlowerStudioLights(scene, camera);
   const key = new THREE.DirectionalLight(0xffffff, 0.2);
@@ -513,13 +599,26 @@ onMounted(async () => {
   try { await garden.load(); } catch {}
   await nextTick();
   rebuildScene();
+  growthTimer = window.setInterval(() => { void garden.advanceDue().catch(() => {}); }, 10_000);
+  document.addEventListener('visibilitychange', flushGardenOnBackground);
+  window.addEventListener('pagehide', flushGardenOnBackground);
   animationFrame = requestAnimationFrame(animateGarden);
 });
 
-watch([visibleItems, view], () => { selected.value = null; selectedSlot.value = null; buySelected.value = false; pendingAction.value = ''; rebuildScene(); }, { deep: true });
+watch([visibleItems, view], () => {
+  if (selected.value) selected.value = garden.items.find((item: any) => item.nodeId === selected.value.nodeId) || null;
+  if (!selected.value && selectedSlot.value !== null && selectedSlot.value >= garden.spotCount) selectedSlot.value = null;
+  buySelected.value = false;
+  pendingAction.value = '';
+  rebuildScene();
+}, { deep: true });
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(animationFrame);
+  window.clearInterval(growthTimer);
+  document.removeEventListener('visibilitychange', flushGardenOnBackground);
+  window.removeEventListener('pagehide', flushGardenOnBackground);
+  void garden.flushGrowth();
   resizeObserver?.disconnect();
   controls?.dispose();
   disposeGroup();
@@ -539,10 +638,19 @@ onBeforeUnmount(() => {
 .garden-viewport { @apply relative min-h-0 flex-1 overflow-hidden; touch-action: none; }
 .garden-viewport :deep(canvas) { @apply absolute inset-0 h-full w-full; }
 .slot-labels { @apply pointer-events-none absolute inset-0 z-10 overflow-hidden; }
-.slot-badge { @apply absolute left-0 top-0 flex items-baseline gap-1 rounded-lg border border-white/10 bg-black/80 px-2 py-1 text-left shadow-glass backdrop-blur-glass; }
+.slot-badge { @apply pointer-events-auto absolute left-0 top-0 flex min-w-28 flex-wrap items-baseline gap-x-1 rounded-lg border border-white/10 bg-black/80 px-2 py-1 text-left shadow-glass backdrop-blur-glass; }
 .slot-badge span { @apply font-mono text-[7px] uppercase tracking-wider text-primary-400; }
 .slot-badge strong { @apply font-mono text-[9px] font-normal text-white; }
 .slot-badge small { @apply font-mono text-[7px] uppercase text-dark-500; }
+.slot-badge i { @apply block h-px w-full overflow-hidden bg-white/10; }
+.slot-badge i b { @apply block h-full bg-primary-400 transition-[width] duration-500; }
+.angle-controls { @apply absolute right-3 top-3 z-20 flex gap-1; }
+.angle-controls button { @apply flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-black/80 text-dark-300 shadow-glass backdrop-blur-glass active:text-white; }
+.harvest-burst { @apply pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap; }
+.harvest-burst b { @apply relative z-10 rounded-full border border-primary-400/30 bg-black/85 px-2 py-1 font-mono text-[8px] font-normal text-primary-200; animation: harvest-rise 900ms ease-out forwards; }
+.harvest-burst i { @apply absolute left-1/2 top-1/2 h-1 w-1 rounded-full bg-primary-300; animation: harvest-particle 700ms ease-out forwards; }
+@keyframes harvest-rise { from { opacity: 0; transform: translate(-50%, -20%) scale(.8); } 18% { opacity: 1; } to { opacity: 0; transform: translate(-50%, -180%) scale(1.08); } }
+@keyframes harvest-particle { from { opacity: 1; transform: rotate(var(--angle)) translateX(3px) scale(1); } to { opacity: 0; transform: rotate(var(--angle)) translateX(var(--distance)) scale(.25); } }
 .lot-controls { @apply pointer-events-none absolute inset-0 z-20 overflow-hidden; }
 .lot-control { @apply pointer-events-auto absolute left-0 top-0 flex h-9 min-w-9 items-center justify-center gap-1 rounded-full border border-primary-500/30 bg-black/85 px-2 font-mono text-[8px] text-primary-200 shadow-glass backdrop-blur-glass disabled:cursor-not-allowed disabled:opacity-40; }
 .lot-control.buy { @apply border-amber-400/30 bg-amber-950/85 text-amber-200; }

@@ -2,7 +2,7 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { useStore } from './index.js';
 import { useFlowerStore } from './flowerStore.js';
-import { deleteSpecimen, listSpecimens, loadSpecimen, saveSpecimen } from './specimenRepository.js';
+import { deleteGardenSpecimen, deleteSpecimen, listSpecimens, loadSpecimen, saveSpecimen } from './specimenRepository.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const ownershipKey = () => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -361,6 +361,30 @@ export const useLineageStore = defineStore('lineage', () => {
     void deleteSpecimen(userId(), nodeId).catch(() => {});
   };
 
+  const previewDeleteSubtree = (nodeId) => mainStore.lineageAction('previewDeleteSubtree', { nodeId });
+
+  const deleteLocalSubtree = async (preview) => {
+    const result = await mainStore.lineageAction('deleteLocalSubtree', { nodeId: preview.nodeId, token: preview.token });
+    const ids = new Set((result.nodes || []).map((node) => node.id));
+    for (const nodeId of ids) {
+      delete nodes.value[nodeId];
+      await Promise.all([
+        deleteSpecimen(userId(), nodeId).catch(() => {}),
+        deleteGardenSpecimen(userId(), nodeId).catch(() => {}),
+      ]);
+      try { localStorage.removeItem(`flowercraft:garden-mesh:${userId()}:${nodeId}`); } catch {}
+    }
+    const fallback = result.parentNodeId && nodes.value[result.parentNodeId]
+      ? result.parentNodeId
+      : Object.keys(nodes.value).sort((a, b) => Number(nodes.value[b].updatedAt || 0) - Number(nodes.value[a].updatedAt || 0))[0] || null;
+    if (fallback) select(fallback);
+    else {
+      selectedNodeId.value = null;
+      branchTipNodeId.value = null;
+    }
+    return result;
+  };
+
   const mintSelected = async (tonConnectUI) => {
     await persistenceQueue;
     const walletAddress = tonConnectUI?.account?.address;
@@ -459,6 +483,8 @@ export const useLineageStore = defineStore('lineage', () => {
     flushPersistence,
     ensurePersisted,
     removeLocalNode,
+    previewDeleteSubtree,
+    deleteLocalSubtree,
     select,
     mintSelected,
     reset,

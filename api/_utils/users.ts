@@ -56,6 +56,7 @@ export function createUserRecord(user: TelegramUser, now = Date.now()): UserReco
     premium: { active: false, source: null, grantedAt: null },
     vipInviter: false,
     coins: 0,
+    pollen: 0,
     points: 0,
     pointCoinRemainder: 0,
     growth: { windowStartedAt: now, usedCells: 0, reservedCells: 0 },
@@ -107,6 +108,7 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
     },
     vipInviter: Boolean(source.vipInviter),
     coins: nonNegativeInteger(source.coins),
+    pollen: nonNegativeInteger(source.pollen),
     points: nonNegativeInteger(source.points),
     pointCoinRemainder: nonNegativeInteger(source.pointCoinRemainder),
     growth,
@@ -174,6 +176,7 @@ export function userSnapshot(user: UserRecord, now = Date.now()) {
     photoUrl: rolled.photoUrl,
     premium: rolled.premium,
     coins: rolled.coins,
+    pollen: rolled.pollen,
     points: rolled.points,
     growth: {
       limit: limits.growthCells,

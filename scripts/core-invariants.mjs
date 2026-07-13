@@ -1418,13 +1418,13 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.doesNotMatch(flowerSurfaceMaterialSource, /clipPosition\.z -=/, 'edge shader should not force the wireframe over unrelated faces');
   assert.match(flowerSurfaceMaterialSource, /vAlpha \* 0\.58/, 'surface edges should remain subordinate to face chemistry');
   assert.match(rendererSource, /createFlowerSurfaceMaterial\(\)/, 'renderer should use the shared flower surface material');
-  assert.match(gardenSource, /targetCameraYaw[\s\S]*?Math\.PI \/ 2/, 'Garden swipe rotation should remain a quarter-turn snap');
+  assert.match(gardenSource, /targetCameraYaw[\s\S]*?Math\.PI \/ 2/, 'Garden angle controls should remain a quarter-turn snap');
   assert.match(gardenSource, /createFlowerSurfaceMaterial\(\{ windPhase \}\)[\s\S]*?requestAnimationFrame\(animateGarden\)/, 'Garden wind should animate baked positions on the GPU');
   assert.doesNotMatch(gardenSource, /attributes\.position\.needsUpdate/, 'Garden idle wind should not upload rewritten vertex buffers');
   assert.doesNotMatch(gardenSource, /2\.7\s*\/\s*Math\.max/, 'Garden must preserve baked flower scale');
   assert.match(gardenSource, /emit\('openLab', item\.nodeId\);[\s\S]*?await garden\.openInLab\(item\)/, 'Garden should return to Lab before asynchronous restoration');
   assert.match(rendererSource, /applyBakedPreview\(props\.flower\?\.previewBakedMesh\)/, 'Lab should display the cached baked mesh while biology reconstructs');
-  assert.match(gardenStoreSource, /localStorage\.setItem[\s\S]*?previewBakedMesh = cachedMesh/, 'Garden should cache and restore baked visual meshes locally');
+  assert.match(gardenStoreSource, /targetBakedMesh[\s\S]*?previewBakedMesh = cachedTargetMesh/, 'Garden should cache and restore the retained Lab mesh separately from the current Garden mesh');
   assert.match(specimenRepositorySource, /indexedDB\.open[\s\S]*?objectStore[\s\S]*?put/, 'complete local specimens should use IndexedDB');
   assert.doesNotMatch(specimenRepositorySource, /localStorage/, 'complete specimen payloads must not be written to localStorage');
   assert.match(bioWorkerSource, /case "initSnapshot":[\s\S]*?hydrateFlowerSnapshot\(data\.snapshot\)[\s\S]*?sendUpdate\(\)/, 'worker snapshot restoration should hydrate directly');

@@ -8,6 +8,7 @@ describe('MVP user state', () => {
     const user = createUserRecord(telegram, Date.UTC(2026, 0, 1));
     const snapshot = userSnapshot(user, Date.UTC(2026, 0, 1));
     expect(snapshot.coins).toBe(0);
+    expect(snapshot.pollen).toBe(0);
     expect(snapshot.points).toBe(0);
     expect(snapshot.growth.remaining).toBe(2_000);
     expect(snapshot.seeds.remaining).toBe(10);

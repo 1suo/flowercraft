@@ -198,3 +198,19 @@ export function hydrateFlowerSnapshot(input) {
   flower._refreshIdentity();
   return flower;
 }
+
+export function createGardenSeedSnapshot(input) {
+  const snapshot = validateSpecimenSnapshot(input);
+  const genotype = Genotype.fromHexString(snapshot.genotypeHex);
+  const source = deserializeChemicalMap(snapshot.contextSource, snapshot.molecules);
+  const flower = new Flower(genotype, {
+    contextMode: snapshot.contextMode,
+    contextFluxRate: snapshot.contextFluxRate,
+    defaultContextAmount: snapshot.defaultContextAmount,
+    defaultContextCount: snapshot.defaultContextCount,
+    contextSource: [...source.values()].map(({ chemical, amount }) => ({ chemical, amount })),
+  });
+  flower.usesGeneratedDefaultContext = Boolean(snapshot.usesGeneratedDefaultContext);
+  flower._refreshIdentity();
+  return exportFlowerSnapshot(flower);
+}

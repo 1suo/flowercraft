@@ -11,6 +11,10 @@ import { Genotype } from '../src/flower/genotype.js';
 import { ECONOMY } from './_utils/economy.js';
 import { publishNodePreview, withPreviewUrls } from './_utils/previews.js';
 
+const GARDEN_STEP_MS = 60_000;
+// Each deleted node can consume two Firestore writes (lineage + Garden record).
+const MAX_SUBTREE_NODES = 200;
+
 function serializeNode(doc: DocumentSnapshot) {
   return { id: doc.id, ...doc.data() };
 }
@@ -20,9 +24,26 @@ function serializeGarden(doc: DocumentSnapshot) {
 }
 
 function serverGardenRecord(value: any) {
-  const { bakedMesh: _bakedMesh, specimen: rawSpecimen, ...record } = value || {};
-  const specimen = rawSpecimen?.biology ? { version: 1, biology: rawSpecimen.biology } : null;
-  return { ...record, specimen };
+  const { bakedMesh: _bakedMesh, specimen: rawSpecimen, targetSpecimen: rawTarget, gardenSpecimen: rawGarden, ...record } = value || {};
+  const legacySpecimen = rawSpecimen?.biology ? { version: 1, biology: rawSpecimen.biology } : null;
+  const clean = (candidate: any) => candidate?.biology ? { version: 1, biology: candidate.biology } : null;
+  const targetSpecimen = clean(rawTarget || legacySpecimen);
+  const gardenSpecimen = clean(rawGarden || legacySpecimen || rawTarget);
+  const targetAge = Math.max(0, Math.floor(Number(record.targetAge ?? record.age ?? targetSpecimen?.biology?.age) || 0));
+  const gardenAge = Math.max(0, Math.floor(Number(record.gardenAge ?? record.age ?? gardenSpecimen?.biology?.age) || 0));
+  return {
+    ...record,
+    targetSpecimen,
+    gardenSpecimen,
+    specimen: gardenSpecimen,
+    targetAge,
+    gardenAge,
+    age: gardenAge,
+    growthRevision: Math.max(0, Math.floor(Number(record.growthRevision) || 0)),
+    pendingPollen: Math.max(0, Math.floor(Number(record.pendingPollen) || 0)),
+    pendingSeeds: Math.max(0, Math.floor(Number(record.pendingSeeds) || 0)),
+    growthInitialized: record.growthInitialized === undefined ? Boolean(legacySpecimen) : Boolean(record.growthInitialized),
+  };
 }
 
 function ownershipKeyHash(value: unknown) {
@@ -112,6 +133,24 @@ async function inheritedDescendants(nodeId: string) {
     frontier = next;
   }
   return descendants;
+}
+
+async function lineageSubtree(nodeId: string) {
+  const nodes: DocumentSnapshot[] = [];
+  let frontier = [nodeId];
+  const seen = new Set<string>();
+  while (frontier.length) {
+    const current = frontier.splice(0, 40).filter((id) => !seen.has(id));
+    current.forEach((id) => seen.add(id));
+    const currentDocs = await db.getAll(...current.map((id) => db.collection('lineageNodes').doc(id)));
+    for (const doc of currentDocs) if (doc.exists) nodes.push(doc);
+    if (nodes.length > MAX_SUBTREE_NODES) throw new ApiError(409, 'lineage_too_large', 'Lineage subtree exceeds the deletion limit');
+    for (const id of current) {
+      const children = await db.collection('lineageNodes').where('primaryParentNodeId', '==', id).limit(MAX_SUBTREE_NODES + 1).get();
+      frontier.push(...children.docs.map((doc) => doc.id));
+    }
+  }
+  return nodes;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -228,9 +267,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         for (const occupant of occupants?.docs || []) {
           if (occupant.id !== nodeId) tx.update(occupant.ref, { slotIndex: null, updatedAt: now });
         }
-        tx.update(gardenRef, { slotIndex, updatedAt: now });
+        tx.update(gardenRef, {
+          slotIndex,
+          lastGrowthAt: slotIndex === null ? null : (gardenDoc.data()?.lastGrowthAt || now),
+          updatedAt: now,
+        });
       });
-      return res.status(200).json({ nodeId, slotIndex, updatedAt: now });
+      return res.status(200).json({ nodeId, slotIndex, lastGrowthAt: slotIndex === null ? null : now, updatedAt: now });
     }
 
     if (action === 'saveGarden') {
@@ -255,6 +298,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const protection = node.creatorId !== userId
         ? 'acquired'
         : (node.tonDnaId !== null && node.tonDnaId !== undefined ? 'minted' : 'local');
+      const existingRecord = serverGardenRecord(existingGardenDoc.data() || {});
       let record: any = {
         nodeId,
         rootNodeId: String(node.rootNodeId || node.id || nodeId),
@@ -264,10 +308,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         tonDnaId: node.tonDnaId ?? null,
         protection,
         status: 'active',
-        age: Math.max(0, Math.floor(Number(payload.age) || 0)),
+        age: existingGardenDoc.exists ? existingRecord.gardenAge : Math.max(0, Math.floor(Number(payload.age) || 0)),
         cellCount: Math.max(0, Math.floor(Number(payload.cellCount) || specimen?.biology?.cells?.length || 0)),
-        specimen,
-        preview: node.preview || existingGardenDoc.data()?.preview || null,
+        targetAge: Math.max(existingRecord.targetAge || 0, Math.max(0, Math.floor(Number(payload.age) || specimen?.biology?.age || 0))),
+        gardenAge: existingGardenDoc.exists ? existingRecord.gardenAge : Math.max(0, Math.floor(Number(payload.age) || specimen?.biology?.age || 0)),
+        targetSpecimen: specimen || existingRecord.targetSpecimen,
+        gardenSpecimen: existingGardenDoc.exists ? existingRecord.gardenSpecimen : specimen,
+        growthInitialized: existingGardenDoc.exists ? existingRecord.growthInitialized : false,
+        growthRevision: existingRecord.growthRevision || 0,
+        pendingPollen: existingRecord.pendingPollen || 0,
+        pendingSeeds: existingRecord.pendingSeeds || 0,
+        preview: node.preview || existingRecord.preview || null,
+        lastGrowthAt: existingGardenDoc.data()?.lastGrowthAt || null,
         slotIndex: existingGardenDoc.data()?.slotIndex ?? null,
         createdAt: now,
         updatedAt: now,
@@ -289,6 +341,79 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ item: serverGardenRecord(record) });
     }
 
+    if (action === 'initializeGardenGrowth') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      let specimen: any;
+      try { specimen = toServerSpecimenRecord(payload.specimen); }
+      catch (error) { throw new ApiError(400, 'invalid_specimen', error instanceof Error ? error.message : 'Specimen snapshot is invalid'); }
+      if (Number(specimen.biology.age) !== 0) throw new ApiError(400, 'garden_seed_age', 'Garden growth must initialize at age zero');
+      const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
+      let result: any = null;
+      await db.runTransaction(async (tx) => {
+        const doc = await tx.get(gardenRef);
+        if (!doc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
+        const current = serverGardenRecord(doc.data() || {});
+        if (doc.data()?.growthInitialized) { result = current; return; }
+        result = {
+          ...doc.data(),
+          gardenSpecimen: specimen,
+          gardenAge: 0,
+          age: 0,
+          cellCount: specimen.biology.cells.length,
+          growthInitialized: true,
+          growthRevision: current.growthRevision + 1,
+          lastGrowthAt: doc.data()?.slotIndex == null ? null : now,
+          updatedAt: now,
+        };
+        tx.update(gardenRef, result);
+      });
+      return res.status(200).json({ item: serverGardenRecord(result) });
+    }
+
+    if (action === 'checkpointGardenGrowth') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const revision = asInteger(payload.revision, 0, Number.MAX_SAFE_INTEGER);
+      const steps = asInteger(payload.steps, 1, 10_000);
+      const pollen = asInteger(payload.pollen, 0, 1_000_000, 0);
+      const seeds = asInteger(payload.seeds, 0, 1_000_000, 0);
+      let specimen: any;
+      try { specimen = toServerSpecimenRecord(payload.specimen); }
+      catch (error) { throw new ApiError(400, 'invalid_specimen', error instanceof Error ? error.message : 'Specimen snapshot is invalid'); }
+      const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
+      let result: any = null;
+      await db.runTransaction(async (tx) => {
+        const doc = await tx.get(gardenRef);
+        if (!doc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
+        const current = serverGardenRecord(doc.data() || {});
+        if (current.growthRevision !== revision) throw new ApiError(409, 'garden_revision_conflict', 'Garden flower changed on another device');
+        if (doc.data()?.slotIndex == null || doc.data()?.status !== 'active' || !doc.data()?.lastGrowthAt) throw new ApiError(409, 'garden_growth_paused', 'Garden flower is not actively placed');
+        const due = Math.floor((now - Number(doc.data()?.lastGrowthAt)) / GARDEN_STEP_MS);
+        const allowed = Math.min(due, Math.max(0, current.targetAge - current.gardenAge));
+        if (steps > allowed || Number(specimen.biology.age) !== current.gardenAge + steps) throw new ApiError(409, 'garden_growth_ahead', 'Garden growth exceeds elapsed time or target age');
+        const previousBiology = current.gardenSpecimen?.biology || {};
+        const pollenDelta = Number(specimen.biology.nextParticleId || 0) - Number(previousBiology.nextParticleId || 0);
+        const seedDelta = Number(specimen.biology.nextSeedId || 0) - Number(previousBiology.nextSeedId || 0);
+        const cellStepBound = Math.max(previousBiology.cells?.length || 0, specimen.biology.cells.length) * steps;
+        if (pollenDelta !== pollen || seedDelta !== seeds || pollen > cellStepBound * 3 || seeds > cellStepBound) {
+          throw new ApiError(409, 'garden_yield_mismatch', 'Garden yield does not match the biological checkpoint');
+        }
+        result = {
+          ...doc.data(),
+          gardenSpecimen: specimen,
+          gardenAge: current.gardenAge + steps,
+          age: current.gardenAge + steps,
+          cellCount: specimen.biology.cells.length,
+          pendingPollen: current.pendingPollen + pollen,
+          pendingSeeds: current.pendingSeeds + seeds,
+          growthRevision: revision + 1,
+          lastGrowthAt: Number(doc.data()?.lastGrowthAt) + steps * GARDEN_STEP_MS,
+          updatedAt: now,
+        };
+        tx.update(gardenRef, result);
+      });
+      return res.status(200).json({ item: serverGardenRecord(result) });
+    }
+
     if (action === 'setGardenStatus') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
       const status = asString(payload.status, 'garden_status', 16);
@@ -301,6 +426,48 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       await gardenRef.update({ status, updatedAt: now });
       return res.status(200).json({ item: { nodeId, ...serverGardenRecord(gardenDoc.data() || {}), status, updatedAt: now } });
+    }
+
+    if (action === 'previewDeleteSubtree' || action === 'deleteLocalSubtree') {
+      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const subtree = await lineageSubtree(nodeId);
+      if (!subtree.length) throw new ApiError(404, 'lineage_not_found', 'Lineage node not found');
+      const rows = subtree.map((doc) => ({ id: doc.id, ...doc.data() }));
+      const blockers = rows.filter((node: any) => String(node.creatorId) !== userId
+        || (node.ownerUserId != null && String(node.ownerUserId) !== userId)
+        || (node.tonDnaId !== null && node.tonDnaId !== undefined));
+      const token = crypto.createHash('sha256').update(rows
+        .map((node: any) => `${node.id}:${node.updatedAt || node.createdAt || 0}:${node.childCount || 0}`)
+        .sort().join('|')).digest('hex');
+      const preview = {
+        nodeId,
+        parentNodeId: rows.find((node: any) => node.id === nodeId)?.primaryParentNodeId || null,
+        nodes: rows.map((node: any) => ({ id: node.id, generation: Number(node.generation) || 0, tonDnaId: node.tonDnaId ?? null })),
+        blockers: blockers.map((node: any) => ({ id: node.id, generation: Number(node.generation) || 0 })),
+        token,
+      };
+      if (action === 'previewDeleteSubtree') return res.status(200).json(preview);
+      if (blockers.length) throw new ApiError(409, 'lineage_subtree_protected', 'The subtree contains minted, acquired, or non-owned flowers');
+      if (asString(payload.token, 'deletion_token', 64) !== token) throw new ApiError(409, 'lineage_subtree_changed', 'The lineage changed; review deletion again');
+      const root: any = rows.find((node: any) => node.id === nodeId);
+      const parentRef = root.primaryParentNodeId ? db.collection('lineageNodes').doc(String(root.primaryParentNodeId)) : null;
+      const gardenRefs = rows.map((node: any) => db.collection('users').doc(userId).collection('garden').doc(node.id));
+      await db.runTransaction(async (tx) => {
+        const [freshNodes, freshGarden, parent] = await Promise.all([
+          Promise.all(subtree.map((doc) => tx.get(doc.ref))),
+          Promise.all(gardenRefs.map((ref) => tx.get(ref))),
+          parentRef ? tx.get(parentRef) : Promise.resolve(null),
+        ]);
+        const freshToken = crypto.createHash('sha256').update(freshNodes.map((doc) => {
+          const node: any = doc.data() || {};
+          return `${doc.id}:${node.updatedAt || node.createdAt || 0}:${node.childCount || 0}`;
+        }).sort().join('|')).digest('hex');
+        if (freshNodes.some((doc) => !doc.exists) || freshToken !== token) throw new ApiError(409, 'lineage_subtree_changed', 'The lineage changed; review deletion again');
+        freshNodes.forEach((doc) => tx.delete(doc.ref));
+        freshGarden.forEach((doc) => { if (doc.exists) tx.delete(doc.ref); });
+        if (parentRef && parent?.exists) tx.update(parentRef, { childCount: Math.max(0, Number(parent.data()?.childCount || 0) - 1), updatedAt: now });
+      });
+      return res.status(200).json({ ...preview, deleted: true });
     }
 
     if (action === 'deleteGarden') {

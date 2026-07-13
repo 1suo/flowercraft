@@ -9,6 +9,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     username: 'dev_gardener',
     premium: { active: true, source: 'development', grantedAt: now },
     coins: 2_500,
+    pollen: 0,
     points: 250,
     growth: { limit: 20_000, used: 0, reserved: 0, remaining: 20_000, resetsAt: now + 4 * 60 * 60 * 1_000, refillCost: 1_000 },
     seeds: { limit: 100, used: 0, remaining: 100, resetsAt: now + 24 * 60 * 60 * 1_000 },
@@ -54,7 +55,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         contexts: [...contexts],
         nodes: [...nodes],
         garden: [...garden].map(([key, item]) => {
-          const { specimen: _specimen, ...metadata } = item;
+          const { specimen: _specimen, targetSpecimen: _targetSpecimen, gardenSpecimen: _gardenSpecimen, ...metadata } = item;
           return [key, metadata];
         }),
         reservations: [...reservations],
@@ -123,6 +124,23 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       snapshot.seeds.remaining -= 1;
       snapshot.acceptedGenerations += 1;
       return { acceptedGenerations: snapshot.acceptedGenerations };
+    }
+    if (action === 'collectGarden') {
+      const item = garden.get(payload.nodeId);
+      if (!item) throw new Error('Development garden flower was not found.');
+      const pollen = Math.max(0, Number(item.pendingPollen) || 0);
+      const seeds = Math.min(Math.max(0, Number(item.pendingSeeds) || 0), snapshot.seeds.used);
+      if (!pollen && !seeds) throw new Error('No Garden resources are ready.');
+      snapshot.pollen += pollen;
+      snapshot.seeds.used -= seeds;
+      snapshot.seeds.remaining += seeds;
+      item.pendingPollen = 0;
+      item.pendingSeeds -= seeds;
+      if (item.gardenSpecimen?.biology) {
+        item.gardenSpecimen.biology.particles = [];
+        item.gardenSpecimen.biology.seeds = [];
+      }
+      return { nodeId: item.nodeId, pollen, seeds, pendingSeeds: item.pendingSeeds };
     }
     if (action === 'recordMint') {
       snapshot.mintedLineages += 1;
@@ -223,8 +241,9 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       if (payload.slotIndex !== null && (payload.slotIndex < 0 || payload.slotIndex >= gardenSpotCount)) throw new Error('Buy this Garden spot first.');
       for (const candidate of garden.values()) if (candidate.slotIndex === payload.slotIndex) candidate.slotIndex = null;
       item.slotIndex = payload.slotIndex;
+      item.lastGrowthAt = payload.slotIndex === null ? null : (item.lastGrowthAt || Date.now());
       item.updatedAt = Date.now();
-      return { nodeId: item.nodeId, slotIndex: item.slotIndex, updatedAt: item.updatedAt };
+      return { nodeId: item.nodeId, slotIndex: item.slotIndex, lastGrowthAt: item.lastGrowthAt, updatedAt: item.updatedAt };
     }
     if (action === 'saveGarden') {
       const node = nodes.get(payload.nodeId);
@@ -241,9 +260,18 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         tonDnaId: node.tonDnaId,
         protection: node.creatorId && node.creatorId !== snapshot.id ? 'acquired' : (node.tonDnaId === null ? 'local' : 'minted'),
         status: 'active',
-        age: Math.max(0, Number(payload.age) || 0),
+        age: garden.get(node.id)?.gardenAge ?? Math.max(0, Number(payload.age) || 0),
         cellCount: Math.max(0, Number(payload.cellCount) || specimen?.biology?.cells?.length || 0),
-        specimen,
+        specimen: garden.get(node.id)?.gardenSpecimen || specimen,
+        targetSpecimen: specimen,
+        gardenSpecimen: garden.get(node.id)?.gardenSpecimen || specimen,
+        targetAge: Math.max(garden.get(node.id)?.targetAge || 0, Math.max(0, Number(payload.age) || specimen?.biology?.age || 0)),
+        gardenAge: garden.get(node.id)?.gardenAge ?? Math.max(0, Number(payload.age) || specimen?.biology?.age || 0),
+        growthInitialized: garden.has(node.id) ? (garden.get(node.id).growthInitialized ?? (Boolean(garden.get(node.id).specimen) || Number(garden.get(node.id).gardenAge ?? garden.get(node.id).age) >= Number(garden.get(node.id).targetAge ?? garden.get(node.id).age))) : false,
+        growthRevision: garden.get(node.id)?.growthRevision || 0,
+        pendingPollen: garden.get(node.id)?.pendingPollen || 0,
+        pendingSeeds: garden.get(node.id)?.pendingSeeds || 0,
+        lastGrowthAt: garden.get(node.id)?.lastGrowthAt || null,
         slotIndex: garden.get(node.id)?.slotIndex ?? null,
         createdAt: garden.get(node.id)?.createdAt || now,
         updatedAt: now,
@@ -254,6 +282,41 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         if (item.slotIndex === null) item.slotIndex = parentGarden.slotIndex ?? null;
         garden.set(node.primaryParentNodeId, { ...parentGarden, status: 'superseded', slotIndex: null, updatedAt: now });
       }
+      return { item: clone(item) };
+    }
+    if (action === 'initializeGardenGrowth') {
+      const item = garden.get(payload.nodeId);
+      if (!item) throw new Error('Development garden flower was not found.');
+      if (!item.growthInitialized) Object.assign(item, {
+        gardenSpecimen: clone(payload.specimen), specimen: clone(payload.specimen),
+        gardenAge: 0, age: 0, cellCount: payload.specimen?.biology?.cells?.length || 0,
+        growthInitialized: true, growthRevision: item.growthRevision + 1,
+        lastGrowthAt: item.slotIndex == null ? null : Date.now(), updatedAt: Date.now(),
+      });
+      return { item: clone(item) };
+    }
+    if (action === 'checkpointGardenGrowth') {
+      const item = garden.get(payload.nodeId);
+      if (!item) throw new Error('Development garden flower was not found.');
+      if (item.growthRevision !== payload.revision) throw new Error('Garden flower changed on another device.');
+      const previousBiology = item.gardenSpecimen?.biology || {};
+      const nextBiology = payload.specimen?.biology || {};
+      const pollenDelta = Number(nextBiology.nextParticleId || 0) - Number(previousBiology.nextParticleId || 0);
+      const seedDelta = Number(nextBiology.nextSeedId || 0) - Number(previousBiology.nextSeedId || 0);
+      const cellStepBound = Math.max(previousBiology.cells?.length || 0, nextBiology.cells?.length || 0) * payload.steps;
+      if (pollenDelta !== (payload.pollen || 0) || seedDelta !== (payload.seeds || 0) || pollenDelta > cellStepBound * 3 || seedDelta > cellStepBound) {
+        throw new Error('Garden yield does not match the biological checkpoint.');
+      }
+      Object.assign(item, {
+        gardenSpecimen: clone(payload.specimen), specimen: clone(payload.specimen),
+        gardenAge: item.gardenAge + payload.steps, age: item.gardenAge + payload.steps,
+        cellCount: payload.specimen?.biology?.cells?.length || item.cellCount,
+        pendingPollen: item.pendingPollen + (payload.pollen || 0),
+        pendingSeeds: item.pendingSeeds + (payload.seeds || 0),
+        growthRevision: item.growthRevision + 1,
+        lastGrowthAt: (item.lastGrowthAt || Date.now()) + payload.steps * 60_000,
+        updatedAt: Date.now(),
+      });
       return { item: clone(item) };
     }
     if (action === 'setGardenStatus') {
@@ -278,6 +341,29 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         if (parentGarden) Object.assign(parentGarden, { status: 'active', slotIndex: item.slotIndex ?? null, updatedAt: Date.now() });
       }
       return { nodeId: node.id, deleted: true };
+    }
+    if (action === 'previewDeleteSubtree' || action === 'deleteLocalSubtree') {
+      const root = nodes.get(payload.nodeId);
+      if (!root) throw new Error('Development lineage node was not found.');
+      const subtree = [];
+      const frontier = [root.id];
+      while (frontier.length) {
+        const currentId = frontier.shift();
+        const current = nodes.get(currentId);
+        if (!current) continue;
+        subtree.push(current);
+        for (const child of nodes.values()) if (child.primaryParentNodeId === currentId) frontier.push(child.id);
+      }
+      const blockers = subtree.filter((node) => node.creatorId !== snapshot.id || (node.ownerUserId != null && node.ownerUserId !== snapshot.id) || node.tonDnaId != null);
+      const preview = { nodeId: root.id, parentNodeId: root.primaryParentNodeId, nodes: subtree.map((node) => ({ id: node.id, generation: node.generation })), blockers: blockers.map((node) => ({ id: node.id, generation: node.generation })), token: subtree.map((node) => node.id).sort().join(':') };
+      if (action === 'previewDeleteSubtree') return clone(preview);
+      if (blockers.length || payload.token !== preview.token) throw new Error('The lineage changed or contains protected flowers.');
+      for (const node of subtree) { nodes.delete(node.id); garden.delete(node.id); }
+      if (root.primaryParentNodeId) {
+        const parent = nodes.get(root.primaryParentNodeId);
+        if (parent) parent.childCount = Math.max(0, parent.childCount - 1);
+      }
+      return { ...clone(preview), deleted: true };
     }
     const node = nodes.get(payload.nodeId);
     if (!node) throw new Error('Development lineage node was not found.');

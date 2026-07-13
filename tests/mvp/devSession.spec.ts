@@ -118,4 +118,45 @@ describe('development Telegram session fallback', () => {
     expect(reloaded.snapshot.coins).toBe(2_400);
     expect(reloaded.lineageAction('listUserLineages').nodes.map((node) => node.id)).toContain(root.node.id);
   });
+
+  it('checkpoints passive Garden growth and harvests pollen plus seed credits', () => {
+    const session = createDevelopmentSession(1_000);
+    const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const root = session.lineageAction('saveNode', { nodeId: 'growing-root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
+    session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 4, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } }, age: 4 });
+    session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 0 });
+    const initialized = session.lineageAction('initializeGardenGrowth', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 0, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } } });
+    const grown = session.lineageAction('checkpointGardenGrowth', {
+      nodeId: root.node.id,
+      revision: initialized.item.growthRevision,
+      steps: 1,
+      pollen: 3,
+      seeds: 2,
+      specimen: { version: 1, biology: { age: 1, cells: [{}, {}], graph: { edges: [] }, particles: [{}], seeds: [{}], nextParticleId: 3, nextSeedId: 2 } },
+    });
+    expect(grown.item).toMatchObject({ gardenAge: 1, targetAge: 4, pendingPollen: 3, pendingSeeds: 2 });
+
+    session.gameAction('acceptMutation');
+    const harvest = session.gameAction('collectGarden', { nodeId: root.node.id });
+    expect(harvest).toEqual({ nodeId: root.node.id, pollen: 3, seeds: 1, pendingSeeds: 1 });
+    expect(session.snapshot.pollen).toBe(3);
+    expect(session.snapshot.seeds.used).toBe(0);
+    expect(session.lineageAction('listGarden').items[0].gardenSpecimen.biology).toMatchObject({ particles: [], seeds: [] });
+  });
+
+  it('previews and deletes a complete unprotected local subtree', () => {
+    const session = createDevelopmentSession(1_000);
+    const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const root = session.lineageAction('saveNode', { nodeId: 'tree-root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
+    const child = session.lineageAction('saveNode', { nodeId: 'tree-child', genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id });
+    session.lineageAction('saveNode', { nodeId: 'tree-tip', genotypeHex: 'cc', parentNodeIds: [child.node.id], primaryParentNodeId: child.node.id });
+
+    const preview = session.lineageAction('previewDeleteSubtree', { nodeId: child.node.id });
+    expect(preview.blockers).toEqual([]);
+    expect(preview.nodes.map((node) => node.id)).toEqual(['tree-child', 'tree-tip']);
+    session.lineageAction('deleteLocalSubtree', { nodeId: child.node.id, token: preview.token });
+
+    expect(session.lineageAction('listUserLineages').nodes.map((node) => node.id)).toEqual(['tree-root']);
+    expect(session.lineageAction('loadNode', { nodeId: root.node.id }).node.childCount).toBe(0);
+  });
 });
