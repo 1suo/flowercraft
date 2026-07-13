@@ -3,7 +3,7 @@
     <div class="market-content">
       <CategoryTabs v-if="mode !== 'chain'" :tabs="marketTabs" v-model:activeTab="activeTab" />
       <BoostsSection v-if="activeTab === 'shop'" />
-      <DnaMarketSection v-else :initial-view="mode === 'chain' ? 'graph' : 'grid'" />
+      <DnaMarketSection v-else :context="mode" :initial-view="mode === 'chain' ? 'graph' : 'grid'" />
     </div>
   </div>
 </template>

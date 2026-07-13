@@ -3,12 +3,14 @@ import marketApiSource from '../../api/market.ts?raw';
 import previewsApiSource from '../../api/previews.ts?raw';
 import dnaItemSource from '../../src/components/market/DnaItem.vue?raw';
 import dnaMarketSectionSource from '../../src/components/market/DnaMarketSection.vue?raw';
+import marketStoreSource from '../../src/store/marketStore.js?raw';
 
 describe('market state contract wiring', () => {
   it('authorizes mutable lineage market actions through lineage ownership evidence', () => {
     expect(previewsApiSource).toMatch(/import \{ lineageOwnership \}[\s\S]*contracts\/lineage/);
     expect(previewsApiSource).toMatch(/lineageOwnership\(node, userId,[\s\S]*localGarden: locallyStored[\s\S]*!ownership\.creator && !ownership\.localOwner/);
     expect(marketApiSource).toMatch(/import \{ lineageOwnership \}[\s\S]*contracts\/lineage/);
+    expect(marketApiSource).toMatch(/ownerAddress[\s\S]*owner_address[\s\S]*node\.ownerAddress/);
     expect(marketApiSource).toMatch(/lineageOwnership\(node\.data\(\), userId,[\s\S]*gardenCopy: gardenDoc\.exists[\s\S]*!ownership\.creator && !ownership\.localOwner/);
     expect(marketApiSource).not.toMatch(/node\.data\(\)\?\.creatorId !== userId && node\.data\(\)\?\.ownerUserId !== userId/);
   });
@@ -17,6 +19,10 @@ describe('market state contract wiring', () => {
     expect(dnaItemSource).toMatch(/projectMarketActions/);
     expect(dnaItemSource).toMatch(/walletOwnsDna[\s\S]*ownerAddress[\s\S]*walletAddress/);
     expect(dnaItemSource).toMatch(/:disabled="!actions\.list\.enabled"[\s\S]*:disabled="!actions\.buy\.enabled"[\s\S]*:disabled="!actions\.bid\.enabled"/);
+    expect(dnaMarketSectionSource).toMatch(/chainDisconnected[\s\S]*Connect TON wallet to load your on-chain DNA/);
+    expect(dnaMarketSectionSource).toMatch(/No on-chain DNA found for the connected wallet on this network/);
+    expect(dnaMarketSectionSource).toMatch(/fetchItems\(page,[\s\S]*ownerAddress: connectedWalletAddress\.value/);
+    expect(marketStoreSource).toMatch(/ownerAddress=\$\{encodeURIComponent\(options\.ownerAddress\)\}/);
     expect(dnaMarketSectionSource).toMatch(/const actionBusy = ref\(false\)/);
     expect(dnaMarketSectionSource).toMatch(/:busy="actionBusy"[\s\S]*:wallet-address="connectedWalletAddress"/);
   });

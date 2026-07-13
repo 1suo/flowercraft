@@ -29,6 +29,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const sort = String(Array.isArray(req.query.sort) ? req.query.sort[0] : req.query.sort || 'latest');
       const filter = String(Array.isArray(req.query.filter) ? req.query.filter[0] : req.query.filter || 'all');
+      const ownerAddress = req.query.ownerAddress === undefined
+        ? ''
+        : asString(Array.isArray(req.query.ownerAddress) ? req.query.ownerAddress[0] : req.query.ownerAddress, 'owner_address', 128).trim().toLowerCase();
       const page = asInteger(Array.isArray(req.query.page) ? req.query.page[0] : req.query.page, 1, 1000, 1);
       const pageSize = 20;
       const [chainNodes, auctionSnapshot] = await Promise.all([
@@ -42,6 +45,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }));
       if (filter === 'auction') nodes = nodes.filter((node) => node.auction);
       if (filter === 'sale') nodes = nodes.filter((node) => node.isForSale);
+      if (ownerAddress) nodes = nodes.filter((node) => String(node.ownerAddress || '').trim().toLowerCase() === ownerAddress);
       nodes = sortNodes(nodes, sort);
       const start = (page - 1) * pageSize;
       return res.status(200).json({ items: nodes.slice(start, start + pageSize), page, pageSize, hasMore: start + pageSize < nodes.length });

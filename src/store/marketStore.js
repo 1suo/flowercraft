@@ -15,11 +15,12 @@ export const useMarketStore = defineStore('market', () => {
   const loading = ref(false);
   const error = ref('');
 
-  const fetchItems = async (nextPage = 1) => {
+  const fetchItems = async (nextPage = 1, options = {}) => {
     loading.value = true;
     error.value = '';
     try {
-      const result = await mainStore.apiFetch(`/api/market?sort=${encodeURIComponent(sort.value)}&filter=${encodeURIComponent(filter.value)}&page=${nextPage}`);
+      const owner = options.ownerAddress ? `&ownerAddress=${encodeURIComponent(options.ownerAddress)}` : '';
+      const result = await mainStore.apiFetch(`/api/market?sort=${encodeURIComponent(sort.value)}&filter=${encodeURIComponent(filter.value)}&page=${nextPage}${owner}`);
       items.value = nextPage === 1 ? result.items : [...items.value, ...result.items];
       for (const item of result.items || []) {
         if (!item.lineageNodeId || !lineageStore.nodes[item.lineageNodeId]) continue;
