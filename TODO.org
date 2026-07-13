@@ -570,3 +570,9 @@
      Files changed: api/lineages.ts, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
      Docs updated: NEOLIT.md (SYSTEM level), api/NEOLIT.md (CONTAINER level), src/store/NEOLIT.md (COMPONENT level), TODO.org
      Notes: Minted DNA is now an immutable shared ancestor with many-to-many user entitlements/Garden copies. Acquisition no longer overwrites a singular app owner. Mint replay skips acquired minted ancestors and persists/mints only the user's unminted continuation parent-first; a fully local root still starts a new TON tree. Mint preflight requires a creator copy, entitlement, or Garden copy for shared ancestors. `npm run test:mvp` (61 tests) and `npx vue-tsc --noEmit` pass. Code commit: 303c137.
+
+*** Agent Notes
+     [2026-07-13] Reconciled stale retained lineage UUIDs before mint persistence.
+     Files changed: api/lineages.ts, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: api/NEOLIT.md (CONTAINER level), src/store/NEOLIT.md (COMPONENT level), TODO.org
+     Notes: Accessible canonical minted rows now hydrate stale local metadata instead of being re-saved. A retained UUID occupied by another user's unminted row receives a fresh server UUID; local lineage references, selection, IndexedDB specimens, Garden mesh/state caches, and the user-scoped server Garden row follow the replacement. The focused reconciliation/canonical tests and `npx vue-tsc --noEmit` pass. The full MVP run passed 66/67; its unrelated concurrent Garden copy assertion still expected removed text `Mint to activate`. Code commit: 41abfbd.
