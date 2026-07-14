@@ -169,6 +169,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     }
     if (action === 'claimTask') {
       if (!snapshot.task.current?.claimable) throw new Error('The current task is not complete.');
+      if (payload.taskId !== snapshot.task.current.id) throw new Error('The active task changed; refresh before claiming.');
       const rewardCoins = snapshot.task.current.rewardCoins;
       snapshot.coins += rewardCoins;
       snapshot.task = { complete: true, index: 1, current: null, upcoming: [] };

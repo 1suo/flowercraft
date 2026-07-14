@@ -9,6 +9,7 @@ import mainStoreSource from '../../src/store/index.js?raw';
 describe('account action contract wiring', () => {
   it('shares projected disabled states with every account action handler', () => {
     expect(dailyTasksSource).toMatch(/projectAccountActions[\s\S]*actions\.value\.claimTask\.enabled/);
+    expect(dailyTasksSource).toMatch(/gameAction\('claimTask', \{ taskId: store\.task\.current\.id \}\)/);
     expect(referralSource).toMatch(/projectAccountActions[\s\S]*actions\.value\.claimDaily\.enabled[\s\S]*actions\.value\.shareReferral\.enabled/);
     expect(notificationsSource).toMatch(/projectAccountActions[\s\S]*actions\.value\.markNotifications\.enabled/);
     expect(boostsSource).toMatch(/projectAccountActions[\s\S]*productAction\(id\)\.enabled/);

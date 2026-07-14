@@ -19,7 +19,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const userId = String(telegram.id);
     const userRef = db.collection('users').doc(userId);
     const mintedNodeId = action === 'recordMint' ? asString(payload.nodeId, 'node_id', 80) : null;
-    const eventRef = db.collection('gameEvents').doc(`${userId}_${mintedNodeId ? `mint-${mintedNodeId}` : requestId}`);
+    const claimedTaskId = action === 'claimTask' ? asString(payload.taskId, 'task_id', 80) : null;
+    const eventKey = mintedNodeId
+      ? `mint-${mintedNodeId}`
+      : claimedTaskId
+        ? `task-${claimedTaskId}`
+        : action === 'claimDaily'
+          ? `daily-${utcDayKey(now)}`
+          : requestId;
+    const eventRef = db.collection('gameEvents').doc(`${userId}_${eventKey}`);
     const result = await db.runTransaction(async (tx) => {
       const [eventDoc, userDoc] = await Promise.all([tx.get(eventRef), tx.get(userRef)]);
       if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
@@ -222,6 +230,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         case 'claimTask': {
           const task = TASKS[user.taskIndex];
           if (!task) throw new ApiError(409, 'tasks_complete', 'All launch tasks are complete');
+          if (task.id !== claimedTaskId) throw new ApiError(409, 'task_changed', 'The active task changed; refresh before claiming');
           const progress = Math.max(0, Number(user.taskProgress?.[task.metric]) || 0);
           if (progress < task.target) throw new ApiError(409, 'task_incomplete', 'Current task is not complete');
           user.coins += task.rewardCoins;
