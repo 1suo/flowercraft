@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Settled notification loading state when mark-read invalidates a read.
+     Files changed: src/store/index.js, tests/mvp/userStateWiring.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), src/components/social/README.md (COMPONENT), TODO.org
+     Notes: Mark-read still invalidates reads from both sides of its mutation, but now explicitly clears the obsolete loading flag at each boundary and clears the collection error after success. A stale request remains unable to restore unread rows without leaving the inbox permanently busy. Code commit: e9863b7. Three focused notification/account tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Stabilized every in-memory Market catalog sort by item identity.
      Files changed: api/market.ts, tests/mvp/marketStateContracts.spec.ts
      Docs updated: api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
