@@ -2,6 +2,7 @@
 
 ## Scope
 The Market provides fixed-price TON DNA ownership transfers through Edenica DNA Store v2 and Supabase Postgres/app-coin auctions that grant permanent non-exclusive lineage access.
+`DnaMarket.vue` is the single routed implementation for both Market and Chain modes; there is no parallel legacy chain-market state path.
 
 ## Views and Data Flow
 - Grid view pages server projections and filters by latest, popular, price direction, or auction state. Equal dates, popularity, or prices are ordered by canonical catalog item id so server page boundaries remain deterministic. Accepted later pages merge by that same id, so retries or catalog movement cannot render the same DNA twice; the newest accepted row wins. Reads capture the authenticated account id as well as a local revision; identity changes synchronously clear the catalog, and a late prior-account response cannot restore its user-scoped seller projection.
