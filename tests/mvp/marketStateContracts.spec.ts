@@ -22,6 +22,14 @@ describe('market state contract wiring', () => {
     expect(marketApiSource).toMatch(/auction\.status === 'settled'[\s\S]*userId === sellerRef\.id[\s\S]*userId === winnerRef\?\.id[\s\S]*hasVisibleUserChange\(callerSource, callerUser, now\)[\s\S]*bumpUserRevision\(callerUser\)[\s\S]*tx\.set\(caller!\.ref, callerUser\)[\s\S]*userSnapshot\(callerUser, now\)/);
   });
 
+  it('makes auction creation, exact bids, and cancellation semantic replays', () => {
+    expect(marketApiSource).toMatch(/action === 'createAuction'[\s\S]*active\.sellerId[\s\S]*active\.openingBid[\s\S]*repeated: true/);
+    expect(marketApiSource).toMatch(/activeAuctionId[\s\S]*tx\.get\(db\.collection\('auctions'\)\.doc\(activeAuctionId\)\)[\s\S]*tx\.update\(nodeRef, \{ activeAuctionId: auctionId/);
+    expect(marketApiSource).toMatch(/action === 'bid'[\s\S]*auction\.highestBidderId === userId && Number\(auction\.highestBid\) === amount[\s\S]*hasVisibleUserChange[\s\S]*repeated: true/);
+    expect(marketApiSource).toMatch(/action === 'cancelAuction'[\s\S]*status === 'canceled'[\s\S]*repeated: true[\s\S]*activeAuctionId: null/);
+    expect(marketApiSource.match(/activeAuctionId: null/g)?.length).toBeGreaterThanOrEqual(4);
+  });
+
   it('projects DNA card commerce controls through the shared market action states', () => {
     expect(dnaItemSource).toMatch(/projectMarketActions/);
     expect(dnaItemSource).toMatch(/appAccessSeller[\s\S]*item\.canSellAccess === true/);
