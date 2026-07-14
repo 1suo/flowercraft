@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDevelopmentSession } from '../../src/store/devSession';
+import { isCompleteUserSnapshot, userSnapshotParts } from '../../src/contracts/userState.js';
 
 describe('development Telegram session fallback', () => {
   const memoryStorage = () => {
@@ -12,9 +13,25 @@ describe('development Telegram session fallback', () => {
 
   it('provides a usable licensed garden without Telegram launch data', () => {
     const session = createDevelopmentSession(1_000);
+    expect(isCompleteUserSnapshot(session.snapshot)).toBe(true);
+    expect(session.snapshot).not.toHaveProperty('acquiredNodeIds');
+    expect(session.snapshot.referral).not.toHaveProperty('link');
+    expect(userSnapshotParts(session.userSnapshot()).metadata).toEqual({ acquiredNodeIds: [], referralLink: null });
     expect(session.snapshot.license.active).toBe(true);
     expect(session.snapshot.growth.remaining).toBe(20_000);
     expect(session.snapshot.seeds.remaining).toBe(100);
+  });
+
+  it('rejects a malformed persisted user snapshot as one unit', () => {
+    const storage = memoryStorage();
+    storage.setItem('broken', JSON.stringify({
+      version: 1,
+      snapshot: { coins: -1, growth: { remaining: 999 } },
+    }));
+    const session = createDevelopmentSession(1_000, { storage, storageKey: 'broken' });
+    expect(isCompleteUserSnapshot(session.snapshot)).toBe(true);
+    expect(session.snapshot.coins).toBe(2_500);
+    expect(session.snapshot.growth.remaining).toBe(20_000);
   });
 
   it('persists local lineage context inheritance', () => {

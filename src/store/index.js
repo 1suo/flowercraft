@@ -93,9 +93,7 @@ export const useStore = defineStore('main', () => {
     if (!initDataRaw.value) {
       if (developmentSession) {
         usingDevelopmentSession.value = true;
-        snapshot.value = developmentSession.snapshot;
-        acquiredNodeIds.value = [...(snapshot.value.acquiredNodeIds || [])];
-        referralLink.value = snapshot.value.referral?.link || null;
+        applySnapshot(developmentSession.userSnapshot());
         authStatus.value = 'ready';
         return snapshot.value;
       }
@@ -123,7 +121,11 @@ export const useStore = defineStore('main', () => {
   };
 
   const gameAction = async (action, payload = {}, id = requestId(action)) => {
-    if (usingDevelopmentSession.value) return developmentSession.gameAction(action, payload);
+    if (usingDevelopmentSession.value) {
+      const result = await developmentSession.gameAction(action, payload);
+      applySnapshot(developmentSession.userSnapshot());
+      return result;
+    }
     const data = await apiFetch('/api/game', {
       method: 'POST',
       body: JSON.stringify({ action, requestId: id, payload }),
@@ -136,7 +138,8 @@ export const useStore = defineStore('main', () => {
     const data = usingDevelopmentSession.value
       ? await developmentSession.lineageAction(action, payload)
       : await apiFetch('/api/lineages', { method: 'POST', body: JSON.stringify({ action, payload }) });
-    if (data?.user) applySnapshot(data.user);
+    if (usingDevelopmentSession.value) applySnapshot(developmentSession.userSnapshot());
+    else if (data?.user) applySnapshot(data.user);
     gardenPlacementRevision.value = Math.max(gardenPlacementRevision.value, normalizePlacementRevision(data?.placementRevision));
     if (data?.acquiredNodeId) {
       acquiredNodeIds.value = [...new Set([...acquiredNodeIds.value, String(data.acquiredNodeId)])];

@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div v-if="open" class="tree-backdrop" :class="variant" @click.self="emit('close')">
+    <div v-if="open" class="tree-backdrop" :class="variant" :style="dropdownStyle" @click.self="emit('close')">
       <aside class="tree-sheet" :class="variant" role="dialog" aria-modal="true" :aria-label="title">
         <span class="sheet-handle" aria-hidden="true" />
         <header>
@@ -58,6 +58,7 @@ const props = withDefaults(defineProps<{
   allowNewLineage?: boolean
   allowDeleteSelected?: boolean
   variant?: 'sheet' | 'dropdown'
+  dropdownTop?: string
 }>(), {
   nodes: () => [],
   activePath: () => [],
@@ -68,10 +69,12 @@ const props = withDefaults(defineProps<{
   allowNewLineage: false,
   allowDeleteSelected: false,
   variant: 'sheet',
+  dropdownTop: 'calc(13.25rem + env(safe-area-inset-top))',
 });
 
 const emit = defineEmits<{ close: []; select: [node: any]; 'new-lineage': []; 'delete-selected': [] }>();
 const selectable = computed(() => props.selectableNodeIds ? new Set(props.selectableNodeIds) : null);
+const dropdownStyle = computed(() => props.variant === 'dropdown' ? { '--tree-dropdown-top': props.dropdownTop } : undefined);
 const isSelectable = (node: any) => !selectable.value || selectable.value.has(node.id);
 
 const TREE_COLUMN_WIDTH = 82;
@@ -136,7 +139,7 @@ const select = (node: any) => { if (isSelectable(node)) emit('select', node); };
 <style scoped>
 .tree-backdrop { @apply fixed inset-0 z-[1200] flex items-end justify-center bg-black/55 backdrop-blur-sm; }
 .tree-sheet { @apply relative mb-0 w-full max-w-xl overflow-hidden rounded-t-[1.75rem] border border-b-0 border-white/10 bg-dark-950/95 shadow-2xl backdrop-blur-2xl; max-height: min(72vh, 42rem); padding-bottom: env(safe-area-inset-bottom); }
-.tree-backdrop.dropdown { @apply items-start justify-start bg-transparent backdrop-blur-0; padding-top: calc(10.85rem + env(safe-area-inset-top)); padding-left: calc(.95rem + env(safe-area-inset-left)); padding-right: .75rem; }
+.tree-backdrop.dropdown { @apply items-start justify-start bg-transparent backdrop-blur-0; padding-top: var(--tree-dropdown-top, calc(13.25rem + env(safe-area-inset-top))); padding-left: calc(.95rem + env(safe-area-inset-left)); padding-right: .75rem; }
 .tree-sheet.dropdown { @apply mb-0 rounded-2xl border-b shadow-glass; width: min(34rem, calc(100vw - 1.7rem)); max-height: min(60vh, 32rem); padding-bottom: 0; }
 .sheet-handle { @apply mx-auto mt-2 block h-1 w-10 rounded-full bg-white/15; }
 .tree-sheet > header { @apply flex h-14 items-center justify-between border-b border-white/10 px-4; }

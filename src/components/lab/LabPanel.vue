@@ -18,23 +18,11 @@
         </div>
       </div>
     </div>
-    <div class="chem-settings-panel">
-      <button class="top-panel-button top-panel-context-random" type="button" title="Preview random chemical context" aria-label="Preview random chemical context" :disabled="workflowMode !== 'normal' && workflowMode !== 'chemical-context'" @click="randomizeContext">
-        <FlaskConical :size="18" aria-hidden="true" />
-      </button>
-      <button class="top-panel-button top-panel-context-restore" type="button" title="Preview flower chemical context" aria-label="Preview flower chemical context" :disabled="!hasCreationContext || (workflowMode !== 'normal' && workflowMode !== 'chemical-context')" @click="restoreCreationContext">
-        <RotateCcw :size="18" aria-hidden="true" />
-      </button>
-      <button class="top-panel-button top-panel-settings" :class="{ active: panelOpen }" type="button" :title="panelOpen ? 'Close chemical settings' : 'Open chemical settings'" :aria-label="panelOpen ? 'Close chemical settings' : 'Open chemical settings'" :aria-pressed="panelOpen" @click="$emit('toggle-panel')">
-        <SlidersHorizontal :size="18" aria-hidden="true" />
-      </button>
-    </div>
-
     <!-- Environment and mutation popup -->
     <div v-if="panelOpen" class="panel-popup" :class="{ 'panel-popup-draft': workflowMode !== 'normal' }" @click.stop>
       <div class="panel-popup-header">
-        <div v-if="workflowMode !== 'normal'" class="flex min-w-0 flex-1 items-center gap-3">
-          <div class="flex items-center gap-2 text-[10px] text-primary-300 uppercase">
+        <div v-if="workflowMode !== 'normal'" class="mode-heading">
+          <div>
             <Dices v-if="workflowMode === 'new-lineage'" :size="14" />
             <FlaskConical v-else-if="workflowMode === 'chemical-context'" :size="14" />
             <Sparkles v-else :size="14" />
@@ -43,7 +31,7 @@
           <span v-if="mutationParams?.dna" class="hidden sm:inline text-[9px] text-gray-500 font-mono">{{ mutationParams.dna }}</span>
         </div>
 
-        <div v-else class="header-context-actions" @click.stop>
+        <div v-if="workflowMode === 'normal' || workflowMode === 'chemical-context'" class="header-context-actions" @click.stop>
           <button
             type="button"
             class="mini-action text-cyan-200 border-cyan-500/30 bg-cyan-500/15 hover:bg-cyan-500 hover:text-dark-950"
@@ -341,17 +329,7 @@
 
 <script setup>
 import { computed, ref } from 'vue';
-import {
-  ChevronRight,
-  Dices,
-  FlaskConical,
-  FolderOpen,
-  Save,
-  RotateCcw,
-  SlidersHorizontal,
-  Sparkles,
-  X,
-} from 'lucide-vue-next';
+import { ChevronRight, Dices, FlaskConical, FolderOpen, Save, Sparkles, X } from 'lucide-vue-next';
 import { ChemicalTag } from '../ui';
 import { useFlowerStore } from '../../store/flowerStore';
 import { useChemicalStore } from '../../store/chemicalStore';
@@ -371,11 +349,9 @@ const props = defineProps({
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
   panelOpen: { type: Boolean, default: false },
-  creationContextSource: { type: Array, default: () => [] },
 });
 const emit = defineEmits(['add-chem', 'add-notation-chem', 'load-context', 'close-panel', 'toggle-panel', 'regrow-flower', 'open-garden']);
 const showContextModal = ref(false);
-const hasCreationContext = computed(() => Array.isArray(props.creationContextSource) && props.creationContextSource.length > 0);
 const workflowTitle = computed(() => props.workflowMode === 'new-lineage'
   ? 'New lineage'
   : props.workflowMode === 'chemical-context' ? 'Chemical context' : 'Mutation');
@@ -398,19 +374,6 @@ function randomizeContext() {
   emit('regrow-flower', {
     title: 'Context randomized',
     message: `${source?.length || 0} environment molecules regenerated; flower restarted.`,
-  });
-}
-
-function restoreCreationContext() {
-  if (!hasCreationContext.value) {
-    uiStore.addToast({ type: 'warning', title: 'No flower context', message: 'This flower has no recorded creation context.' });
-    return;
-  }
-
-  const source = flowerStore.setEnvironmentContextSource(props.creationContextSource, 'flower');
-  emit('regrow-flower', {
-    title: 'Flower context restored',
-    message: `${source?.length || 0} creation molecules loaded; flower restarted.`,
   });
 }
 
@@ -492,13 +455,9 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 <style scoped>
 .lab-stats-panels {
   @apply absolute left-3 right-3 z-[60] flex items-end gap-2 pointer-events-none text-[10px];
-  bottom: calc(5.2rem + env(safe-area-inset-bottom));
+  bottom: var(--lab-stats-bottom, calc(5.2rem + env(safe-area-inset-bottom)));
 }
-.workflow-indicator { @apply pointer-events-none absolute left-1/2 top-[4.9rem] z-[70] flex -translate-x-1/2 items-center gap-1 rounded-full border border-primary-500/25 bg-black/75 px-3 py-1.5 font-mono text-[8px] uppercase tracking-wider text-primary-200 shadow-glass backdrop-blur-xl; }
-
-.chem-settings-panel {
-  @apply pointer-events-auto absolute right-3 top-3 z-[60] flex shrink-0 items-center gap-2;
-}
+.workflow-indicator { @apply pointer-events-none absolute z-[70] flex items-center gap-1 rounded-full border border-primary-500/25 bg-black/75 px-3 py-1.5 font-mono text-[8px] uppercase tracking-wider text-primary-200 shadow-glass backdrop-blur-xl; top: var(--lab-mode-control-top, calc(13.25rem + env(safe-area-inset-top))); left: calc(4.4rem + env(safe-area-inset-left)); }
 
 .stat-card { @apply pointer-events-auto flex h-12 min-w-0 flex-col justify-center rounded-lg border border-white/10 bg-black/55 px-2 py-1 shadow-glass backdrop-blur-glass; }
 .stat-number { @apply w-[4.5rem] shrink-0; }
@@ -518,26 +477,6 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply h-full bg-purple-500 shadow-glow-purple transition-all duration-700;
 }
 
-.top-panel-button {
-  @apply flex h-12 w-12 items-center justify-center rounded-xl border shadow-glass backdrop-blur-glass transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
-}
-
-.top-panel-settings {
-  @apply border-glass-border bg-white/5 text-white hover:bg-white/10;
-}
-
-.top-panel-settings.active {
-  @apply border-primary-500/60 bg-primary-500/20 text-primary-200;
-}
-
-.top-panel-context-random {
-  @apply border-cyan-500/30 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500 hover:text-dark-950;
-}
-
-.top-panel-context-restore {
-  @apply border-emerald-500/30 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500 hover:text-dark-950;
-}
-
 @media (max-width: 640px) {
   .lab-stats-panels {
     gap: 0.375rem;
@@ -545,7 +484,6 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
     right: 0.5rem;
   }
 
-  .chem-settings-panel { @apply right-2 gap-1.5; }
 }
 
 @media (max-width: 420px) {
@@ -553,17 +491,9 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   .stat-number { @apply w-16; }
   .expression-card { @apply h-10; }
 
-  .top-panel-button {
-    @apply h-10 w-10;
-  }
-
   .panel-popup {
-    top: calc(6.45rem + env(safe-area-inset-top));
-    bottom: calc(5.25rem + env(safe-area-inset-bottom));
-  }
-
-  .panel-popup-draft {
-    top: calc(8.35rem + env(safe-area-inset-top));
+    top: var(--lab-popup-top, calc(15.25rem + env(safe-area-inset-top)));
+    bottom: var(--lab-popup-bottom, calc(8.5rem + env(safe-area-inset-bottom)));
   }
 }
 
@@ -593,6 +523,14 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .header-context-actions {
   @apply flex min-w-0 flex-1 items-center gap-2;
+}
+
+.mode-heading {
+  @apply flex min-w-0 flex-1 items-center gap-3;
+}
+
+.mode-heading > div {
+  @apply flex shrink-0 items-center gap-2 text-[10px] uppercase text-primary-300;
 }
 
 .mutation-controls {
@@ -649,12 +587,12 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .panel-popup {
   @apply absolute left-3 right-3 pointer-events-auto bg-glass-bg rounded-lg border border-glass-border backdrop-blur-glass shadow-glass flex flex-col min-w-0 z-[80] overflow-hidden;
-  top: calc(6.65rem + env(safe-area-inset-top));
-  bottom: calc(5.75rem + env(safe-area-inset-bottom));
+  top: var(--lab-popup-top, calc(15.5rem + env(safe-area-inset-top)));
+  bottom: var(--lab-popup-bottom, calc(8.75rem + env(safe-area-inset-bottom)));
 }
 
 .panel-popup-draft {
-  top: calc(8.55rem + env(safe-area-inset-top));
+  top: var(--lab-popup-top, calc(15.5rem + env(safe-area-inset-top)));
 }
 
 .panel-popup-header {
@@ -664,7 +602,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 .panel-popup-body {
   @apply flex flex-col gap-4 overflow-y-auto px-4 py-4;
 }
-.embedded-chemistry { @apply relative min-h-[28rem] flex-1 overflow-hidden rounded-xl border border-white/10 bg-black/60 p-3; }
+.embedded-chemistry { @apply relative min-h-[28rem] flex-1 overflow-hidden rounded-lg bg-black/35; }
 
 .close-panel {
   @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-gray-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;

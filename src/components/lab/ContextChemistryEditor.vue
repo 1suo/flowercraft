@@ -17,6 +17,21 @@
     </div>
 
     <div v-if="activeTab === 'builder'" class="builder-layout">
+      <div class="current-context-rail custom-scrollbar">
+        <span>Current context</span>
+        <button
+          v-for="(entry, index) in contextMolecules"
+          :key="`${entry.chemical.id || index}:builder:${index}`"
+          type="button"
+          title="Remove from current context"
+          @click="removeContextMolecule(index)"
+        >
+          <ChemicalTag :chemical="entry.chemical" :amount="entry.amount" size="sm" />
+          <X :size="11" aria-hidden="true" />
+        </button>
+        <p v-if="!contextMolecules.length">No active context molecules.</p>
+      </div>
+
       <div class="sandbox-panel">
         <div class="sandbox-preview">
           <Chemical3DPreview
@@ -205,7 +220,11 @@ function loadSavedContext(contextId) {
 .context-editor-tabs button.active { @apply bg-primary-500/20 text-primary-200; }
 .context-editor-tabs .randomize-context { @apply border border-cyan-500/25 bg-cyan-500/10 text-cyan-200; }
 .context-editor-tabs span { @apply ml-auto truncate px-2 font-mono text-[8px] text-dark-500; }
-.builder-layout { @apply grid min-h-0 flex-1 grid-rows-[12rem_minmax(0,1fr)] gap-3; }
+.builder-layout { @apply grid min-h-0 flex-1 grid-rows-[4.75rem_12rem_minmax(0,1fr)] gap-3; }
+.current-context-rail { @apply flex min-w-0 items-center gap-1.5 overflow-x-auto rounded-lg border border-white/10 bg-black/35 p-2; }
+.current-context-rail > span { @apply sticky left-0 z-10 shrink-0 rounded-md bg-black/70 px-2 py-1 font-mono text-[8px] uppercase text-dark-500; }
+.current-context-rail button { @apply flex h-11 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-1.5 transition-colors hover:border-cyan-500/30 hover:bg-cyan-500/10; }
+.current-context-rail p { @apply shrink-0 px-2 font-mono text-[8px] text-dark-500; }
 .sandbox-panel { @apply grid min-h-0 grid-cols-[minmax(0,1fr)_4.5rem] grid-rows-[minmax(0,1fr)_2rem] gap-2 rounded-lg border border-white/10 bg-black/35 p-2; }
 .sandbox-preview { @apply min-h-0 overflow-hidden rounded-md bg-black/50; }
 .sandbox-actions { @apply flex flex-col gap-1; }

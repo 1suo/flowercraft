@@ -208,7 +208,7 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
 .action-bottom-right-secondary,
 .action-bottom-right {
   @apply absolute;
-  bottom: calc(1rem + env(safe-area-inset-bottom));
+  bottom: var(--lab-bottom-action-inset, calc(1rem + env(safe-area-inset-bottom)));
 }
 
 .action-bottom-left {
@@ -228,10 +228,14 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
 }
 
 .action-bottom-left-secondary { left: calc(5.5rem + env(safe-area-inset-left)); }
-.action-settings { @apply absolute border-white/15 bg-black/70 text-dark-200; bottom: calc(5.75rem + env(safe-area-inset-bottom)); left: calc(1rem + env(safe-area-inset-left)); }
+.action-settings { @apply absolute border-white/15 bg-black/70 text-dark-200; bottom: var(--lab-settings-bottom, calc(5.75rem + env(safe-area-inset-bottom))); left: calc(1rem + env(safe-area-inset-left)); }
 .action-settings.active { @apply border-primary-500/35 bg-primary-500/15 text-primary-200; }
 .action-context { @apply border-cyan-500/30 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500 hover:text-dark-950; }
 .action-context.active { @apply border-primary-500/35 bg-primary-500/15 text-primary-200; }
+.draft-actions .action-top-left,
+.draft-actions .action-top-right {
+  top: var(--lab-mode-control-top, calc(13.75rem + env(safe-area-inset-top)));
+}
 
 .action-preview {
   @apply border-glass-border bg-glass-bg text-white hover:bg-white/10;
@@ -294,6 +298,11 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
     top: calc(4.75rem + env(safe-area-inset-top));
   }
 
+  .draft-actions .action-top-left,
+  .draft-actions .action-top-right {
+    top: var(--lab-mode-control-top, calc(13.5rem + env(safe-area-inset-top)));
+  }
+
   .action-bottom-left-secondary {
     left: calc(4.75rem + env(safe-area-inset-left));
   }
@@ -301,6 +310,6 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
   .action-bottom-right-secondary {
     right: calc(4.75rem + env(safe-area-inset-right));
   }
-  .action-settings { bottom: calc(5.25rem + env(safe-area-inset-bottom)); }
+  .action-settings { bottom: var(--lab-settings-bottom, calc(5.25rem + env(safe-area-inset-bottom))); }
 }
 </style>

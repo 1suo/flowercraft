@@ -1,6 +1,25 @@
 <template>
   <div class="periodic-table-wrapper w-full bg-black/60 rounded-3xl border border-white/10 p-1 shadow-2xl overflow-y-auto custom-scrollbar h-full" :class="{ compact }">
-    <div class="grid grid-cols-16 gap-0.5">
+    <div v-if="compact" class="compact-matrix">
+      <span class="matrix-corner" aria-hidden="true" />
+      <span v-for="radius in compactRadii" :key="`radius:${radius}`" class="matrix-heading">R{{ radius.toFixed(1) }}</span>
+      <template v-for="row in compactRows" :key="`valence:${row.valence}`">
+        <span class="matrix-heading matrix-row-heading">V{{ row.valence }}</span>
+        <div v-for="cell in row.cells" :key="`v:${row.valence}:r:${cell.radius}`" class="matrix-cell">
+          <button
+            v-for="element in cell.elements"
+            :key="element.type"
+            @click="$emit('select-element', element)"
+            class="compact-element-button"
+            :style="{ backgroundColor: element.color, color: element.textColor }"
+            :title="`${element.symbol} · V${element.valence} · R${element.radius.toFixed(1)}`"
+          >
+            {{ element.symbol }}
+          </button>
+        </div>
+      </template>
+    </div>
+    <div v-else class="grid grid-cols-16 gap-0.5">
       <button
         v-for="element in elements"
         :key="element.type"
@@ -19,13 +38,23 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
+import { computed, ref, onMounted } from 'vue';
 import { Chemical, ACTIVE_SCHEME } from '../../flower/chemical.js';
 
 defineEmits(['select-element']);
 defineProps({ compact: { type: Boolean, default: false } });
 
 const elements = ref([]);
+const compactRadii = computed(() => [...new Set(elements.value.map((element) => element.radius))].sort((a, b) => a - b));
+const compactRows = computed(() => [...new Set(elements.value.map((element) => element.valence))]
+  .sort((a, b) => a - b)
+  .map((valence) => ({
+    valence,
+    cells: compactRadii.value.map((radius) => ({
+      radius,
+      elements: elements.value.filter((element) => element.valence === valence && element.radius === radius),
+    })),
+  })));
 
 function generateElements() {
   const vS = ACTIVE_SCHEME.valence;
@@ -75,7 +104,10 @@ onMounted(generateElements);
 .custom-scrollbar::-webkit-scrollbar { width: 4px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { @apply bg-white/10 rounded-full; }
 .periodic-table-wrapper.compact { @apply rounded-lg p-1 shadow-none; }
-.periodic-table-wrapper.compact .element-button { @apply h-7 rounded; }
-.periodic-table-wrapper.compact .element-button span:first-child { @apply text-[8px]; }
-.periodic-table-wrapper.compact .element-button span:nth-child(2) { @apply text-[5px]; }
+.compact-matrix { @apply grid h-full min-h-0 gap-0.5; grid-template-columns: 1.65rem repeat(4, minmax(0, 1fr)); grid-template-rows: 1.25rem repeat(4, minmax(0, 1fr)); }
+.matrix-corner,
+.matrix-heading { @apply flex items-center justify-center rounded bg-white/5 font-mono text-[6px] uppercase text-dark-400; }
+.matrix-row-heading { @apply sticky left-0 z-10 bg-black/70 text-dark-300; }
+.matrix-cell { @apply grid min-h-0 grid-cols-4 gap-0.5 overflow-hidden rounded border border-white/5 bg-black/35 p-0.5; }
+.compact-element-button { @apply flex min-h-0 min-w-0 items-center justify-center rounded-sm border border-white/5 px-0.5 font-mono text-[6px] leading-none transition-transform active:scale-95; }
 </style>

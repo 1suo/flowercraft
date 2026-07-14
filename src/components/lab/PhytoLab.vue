@@ -26,8 +26,9 @@
         @specimen-change="scheduleActiveSpecimenSave"
       />
       <PhylogeneticTree
-        v-if="!hasDraft && !isPanelOpen"
+        v-if="lineageNodes.length"
         class="lineage-under-panel"
+        dropdown-top="calc(var(--lab-lineage-tree-dropdown-top, 13.25rem) + env(safe-area-inset-top))"
         :lineage="lineageNodes"
         :storage="storageNodes"
         :selected-node-id="lineageStore.selectedNodeId || undefined"
@@ -541,12 +542,24 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .phyto-lab { @apply h-full flex flex-col overflow-hidden bg-void; }
-.lab-content { @apply flex-1 min-h-0 relative; }
+.lab-content {
+  @apply flex-1 min-h-0 relative;
+  --lab-lineage-top: calc(4.75rem + env(safe-area-inset-top));
+  --lab-lineage-height: 8.25rem;
+  --lab-lineage-tree-dropdown-top: 13.25rem;
+  --lab-mode-control-top: calc(var(--lab-lineage-top) + var(--lab-lineage-height) + 0.55rem);
+  --lab-popup-top: calc(var(--lab-lineage-top) + var(--lab-lineage-height) + 2.5rem);
+  --lab-bottom-action-inset: calc(1rem + env(safe-area-inset-bottom));
+  --lab-bottom-action-size: 4rem;
+  --lab-stats-bottom: calc(var(--lab-bottom-action-inset) + var(--lab-bottom-action-size) + 0.35rem);
+  --lab-popup-bottom: calc(var(--lab-stats-bottom) + 3.55rem);
+  --lab-settings-bottom: calc(var(--lab-bottom-action-inset) + var(--lab-bottom-action-size) + 0.75rem);
+}
 .lab-loading { @apply absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-black text-white/70; }
 .lab-loading strong { @apply font-mono text-xs uppercase tracking-[.16em] text-white/80; }
 .lab-loading small { @apply text-[10px] text-white/35; }
 .lab-loading-mark { @apply h-8 w-8 rounded-full border border-white/15 border-t-primary-400 animate-spin; }
-.lineage-under-panel { @apply absolute pointer-events-auto z-[55]; top: calc(4.75rem + env(safe-area-inset-top)); left: calc(.75rem + env(safe-area-inset-left)); right: calc(.75rem + env(safe-area-inset-right)); }
+.lineage-under-panel { @apply absolute pointer-events-auto z-[55]; top: var(--lab-lineage-top); left: calc(.75rem + env(safe-area-inset-left)); right: calc(.75rem + env(safe-area-inset-right)); height: var(--lab-lineage-height); }
 .modal-overlay { @apply fixed inset-0 z-[1000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xl; }
 .modal-content { @apply flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-white/10 bg-black/80 shadow-glass; }
 .modal-header { @apply flex items-center justify-between border-b border-white/10 p-4 text-white; }

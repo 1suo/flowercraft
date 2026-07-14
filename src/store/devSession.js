@@ -1,5 +1,7 @@
 import { POLLEN_LEAGUES, projectTaskState } from '../contracts/progression.js';
 import { ECONOMY } from '../contracts/economy.js';
+import { canonicalTonAddress } from '../contracts/tonAddress.js';
+import { isCompleteUserSnapshot } from '../contracts/userState.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const DEVELOPMENT_SESSION_VERSION = 1;
@@ -8,10 +10,11 @@ const DEVELOPMENT_SESSION_KEY = 'flowercraft:development-session:v1';
 export function createDevelopmentSession(now = Date.now(), options = {}) {
   let developmentTaskIndex = 0;
   let developmentTaskProgress = { maxAge: 0, maxCells: 0, mintedLineages: 0, acceptedGenerations: 0 };
-  const snapshot = {
+  const defaultSnapshot = {
     id: 'dev-gardener',
     name: 'Development Garden',
     username: 'dev_gardener',
+    photoUrl: null,
     stateRevision: 0,
     license: { active: true, source: 'development', grantedAt: now },
     coins: 2_500,
@@ -19,14 +22,23 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     growth: { limit: ECONOMY.licenseGrowthCells, used: 0, reserved: 0, remaining: ECONOMY.licenseGrowthCells, resetsAt: now + ECONOMY.growthWindowMs, refillCost: ECONOMY.licenseGrowthCells / ECONOMY.refillCellsPerCoin },
     seeds: { limit: ECONOMY.licenseSeeds, used: 0, remaining: ECONOMY.licenseSeeds, resetsAt: now + 24 * 60 * 60 * 1_000 },
     dailyBonus: { claimable: true, coins: ECONOMY.dailyCoins },
-    referral: { code: 'DEV-GARDEN', link: null, count: 0, qualifiedCount: 0, licenseTarget: ECONOMY.licenseReferralCount, referredBy: null, vip: false },
+    referral: { code: 'DEV-GARDEN', count: 0, qualifiedCount: 0, licenseTarget: ECONOMY.licenseReferralCount, referredBy: null, vip: false },
     acceptedGenerations: 0,
     mintedLineages: 0,
     walletAddress: null,
     unreadNotifications: 0,
     league: { ...POLLEN_LEAGUES[0] },
     task: projectTaskState(developmentTaskIndex, developmentTaskProgress),
-    acquiredNodeIds: [],
+  };
+  const snapshot = clone(defaultSnapshot);
+  const metadata = { acquiredNodeIds: [], referralLink: null };
+  const resetUserState = () => {
+    for (const key of Object.keys(snapshot)) delete snapshot[key];
+    Object.assign(snapshot, clone(defaultSnapshot));
+    metadata.acquiredNodeIds = [];
+    metadata.referralLink = null;
+    developmentTaskIndex = 0;
+    developmentTaskProgress = { maxAge: 0, maxCells: 0, mintedLineages: 0, acceptedGenerations: 0 };
   };
   const contexts = new Map();
   const nodes = new Map();
@@ -42,6 +54,15 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     const saved = JSON.parse(storage?.getItem(storageKey) || 'null');
     if (saved?.version === DEVELOPMENT_SESSION_VERSION) {
       Object.assign(snapshot, saved.snapshot || {});
+      const acquiredNodeIds = Array.isArray(saved.metadata?.acquiredNodeIds)
+        ? saved.metadata.acquiredNodeIds
+        : (Array.isArray(snapshot.acquiredNodeIds) ? snapshot.acquiredNodeIds : []);
+      metadata.acquiredNodeIds = [...new Set(acquiredNodeIds.map(String))];
+      metadata.referralLink = typeof saved.metadata?.referralLink === 'string'
+        ? saved.metadata.referralLink
+        : (typeof snapshot.referral?.link === 'string' ? snapshot.referral.link : null);
+      delete snapshot.acquiredNodeIds;
+      if (snapshot.referral) delete snapshot.referral.link;
       const currentLicense = snapshot.license || {};
       const legacyLicense = snapshot.premium || {};
       snapshot.license = currentLicense.active ? currentLicense : legacyLicense.active ? legacyLicense : currentLicense;
@@ -73,9 +94,10 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         developmentTaskProgress[snapshot.task.current.metric] = Math.max(0, Number(snapshot.task.current.progress) || 0);
       }
       snapshot.task = projectTaskState(developmentTaskIndex, developmentTaskProgress);
+      if (!isCompleteUserSnapshot(snapshot)) resetUserState();
     }
   } catch {
-    // A malformed or unavailable browser cache starts a clean development session.
+    resetUserState();
   }
 
   const persist = () => {
@@ -83,6 +105,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       storage?.setItem(storageKey, JSON.stringify({
         version: DEVELOPMENT_SESSION_VERSION,
         snapshot,
+        metadata,
         contexts: [...contexts],
         nodes: [...nodes],
         garden: [...garden].map(([key, item]) => {
@@ -102,6 +125,11 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   };
 
   const id = (prefix) => `${prefix}-dev-${++sequence}`;
+  const userSnapshot = () => ({
+    ...clone(snapshot),
+    acquiredNodeIds: [...metadata.acquiredNodeIds],
+    referral: { ...clone(snapshot.referral), link: metadata.referralLink },
+  });
   const recalculateGrowth = () => {
     snapshot.growth.remaining = Math.max(0, snapshot.growth.limit - snapshot.growth.used - snapshot.growth.reserved);
     snapshot.growth.refillCost = Math.ceil(Math.max(0, snapshot.growth.limit - snapshot.growth.used) / ECONOMY.refillCellsPerCoin);
@@ -302,6 +330,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       if (snapshot.coins < ECONOMY.gardenSpotCoins) throw new Error('Not enough coins for another Garden spot.');
       snapshot.coins -= ECONOMY.gardenSpotCoins;
       gardenSpotCount += 1;
+      snapshot.stateRevision += 1;
       return { spotCount: gardenSpotCount, spotPrice: ECONOMY.gardenSpotCoins, coins: snapshot.coins };
     }
     if (action === 'setGardenSlot') {
@@ -483,10 +512,12 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       return { node: clone(node) };
     }
     if (action === 'acquireTon') {
-      const acquired = !snapshot.acquiredNodeIds.includes(node.id);
-      const walletChanged = snapshot.walletAddress !== payload.walletAddress;
-      if (acquired) snapshot.acquiredNodeIds.push(node.id);
-      snapshot.walletAddress = payload.walletAddress;
+      const walletAddress = canonicalTonAddress(payload.walletAddress);
+      if (!walletAddress) throw new Error('TON wallet address is invalid.');
+      const acquired = !metadata.acquiredNodeIds.includes(node.id);
+      const walletChanged = snapshot.walletAddress !== walletAddress;
+      if (acquired) metadata.acquiredNodeIds.push(node.id);
+      snapshot.walletAddress = walletAddress;
       if (acquired || walletChanged) snapshot.stateRevision += 1;
       return { node: clone(node), acquiredNodeId: node.id };
     }
@@ -515,5 +546,5 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     return result;
   };
 
-  return { snapshot, gameAction: persistedGameAction, lineageAction: persistedLineageAction, apiFetch };
+  return { snapshot, userSnapshot, gameAction: persistedGameAction, lineageAction: persistedLineageAction, apiFetch };
 }

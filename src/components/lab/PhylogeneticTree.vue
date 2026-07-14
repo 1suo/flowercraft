@@ -28,7 +28,18 @@
             <details class="context-menu" @click.stop>
               <summary title="Chemical context"><Link2 :size="12" /><b>{{ contextShortLabel(generation) }}</b></summary>
               <div class="context-menu-panel">
-                <span>{{ contextIdLabel(generation) }}</span>
+                <span class="context-menu-title">{{ contextIdLabel(generation) }}</span>
+                <dl>
+                  <div>
+                    <dt>Source</dt>
+                    <dd>{{ contextSourceLabel(generation) }}</dd>
+                  </div>
+                  <div>
+                    <dt>Molecules</dt>
+                    <dd>{{ contextMoleculeCount(generation) }}</dd>
+                  </div>
+                </dl>
+                <small v-if="generation.contextOverrideId && generation.primaryParentNodeId">Detach warns and transfers still-used chemistry to the first linked child.</small>
                 <button v-if="generation.contextOverrideId && generation.primaryParentNodeId" type="button" class="unlink-context" title="Use inherited context" aria-label="Remove attached context" @click.stop="emit('delete-context')"><Unlink2 :size="13" /><b>Detach</b></button>
               </div>
             </details>
@@ -50,6 +61,7 @@
       :selected-node-id="selectedNodeId"
       :allow-new-lineage="true"
       :allow-delete-selected="deletable"
+      :dropdown-top="dropdownTop"
       title="Lineage tree"
       :subtitle="`${storage.length} retained flowers · choose any branch`"
       variant="dropdown"
@@ -74,6 +86,7 @@ const props = defineProps({
   minting: { type: Boolean, default: false },
   mintingProgress: { type: Object, default: null },
   deletable: { type: Boolean, default: false },
+  dropdownTop: { type: String, default: 'calc(13.25rem + env(safe-area-inset-top))' },
 });
 
 const emit = defineEmits(['restore', 'new-lineage', 'mint', 'view-genotype', 'delete-subtree', 'delete-context', 'new-context']);
@@ -89,17 +102,19 @@ const selectStored = (node: any) => {
 };
 
 const contextShortLabel = (node: any) => !node.primaryParentNodeId ? 'root' : node.contextOverrideId ? 'own' : 'linked';
-const contextIdLabel = (node: any) => String(node.contextOverrideId || node.effectiveContextId || 'pending').slice(0, 10);
+const contextSourceLabel = (node: any) => !node.primaryParentNodeId ? 'root attached' : node.contextOverrideId ? 'attached here' : 'inherited';
+const contextIdLabel = (node: any) => String(node.contextOverrideId || node.effectiveContextId || 'pending').slice(0, 12);
+const contextMoleculeCount = (node: any) => Array.isArray(node.contextSource) ? node.contextSource.length : 0;
 </script>
 
 <style scoped>
-.lineage-navigator { @apply relative flex w-full min-w-0 flex-col items-start gap-1; }
+.lineage-navigator { @apply relative flex h-full w-full min-w-0 flex-col items-start gap-1; }
 .generation-filmstrip { @apply flex min-h-[5.5rem] w-full min-w-0 items-start gap-2; }
 .tree-toggle { @apply relative ml-0.5 flex h-12 w-12 shrink-0 items-center justify-center rounded-full border bg-black/65 shadow-glass backdrop-blur-xl; }
 .tree-toggle { @apply border-white/10 text-dark-300; }
 .tree-toggle span { @apply absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-white/10 bg-dark-800 px-1 font-mono text-[6px] text-dark-200; }
 .tree-toggle.active { @apply border-primary-500/30 bg-primary-500/10 text-primary-200; }
-.generation-carousel { @apply flex min-w-0 flex-1 items-start gap-2 overflow-x-auto overflow-y-hidden py-1; scroll-snap-type: x proximity; mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 1.5rem), transparent 100%); }
+.generation-carousel { @apply flex min-w-0 flex-1 items-start gap-2 overflow-x-auto py-1; overflow-y: visible; scroll-snap-type: x proximity; mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 1.5rem), transparent 100%); }
 .generation-card { @apply relative h-20 w-20 shrink-0 transition-[width,transform] duration-200; scroll-snap-align: nearest; }
 .generation-card:not(:last-child)::after { content: ''; @apply absolute left-full top-1/2 h-px w-2 bg-white/15; }
 .generation-card.active { @apply w-56; }
@@ -120,8 +135,13 @@ const contextIdLabel = (node: any) => String(node.contextOverrideId || node.effe
 .generation-actions .context-new { @apply border-emerald-500/25 bg-emerald-500/10 text-emerald-200; }
 .context-menu > summary { @apply cursor-pointer list-none border-cyan-500/25 bg-cyan-500/10 text-cyan-200; }
 .context-menu > summary::-webkit-details-marker { display: none; }
-.context-menu-panel { @apply absolute right-0 top-7 z-10 flex w-24 flex-col gap-1 rounded-xl border border-white/10 bg-black/90 p-1 shadow-glass backdrop-blur-xl; }
-.context-menu-panel > span { @apply truncate rounded-lg bg-white/5 px-2 py-1 font-mono text-[7px] text-dark-300; }
+.context-menu-panel { @apply absolute right-0 top-7 z-10 flex w-44 flex-col gap-1.5 rounded-xl border border-white/10 bg-black/90 p-2 shadow-glass backdrop-blur-xl; }
+.context-menu-title { @apply truncate rounded-lg bg-white/5 px-2 py-1 font-mono text-[7px] uppercase text-cyan-100; }
+.context-menu-panel dl { @apply grid gap-1; }
+.context-menu-panel dl div { @apply flex items-center justify-between gap-2 rounded-lg bg-white/[0.04] px-2 py-1; }
+.context-menu-panel dt { @apply font-mono text-[6px] uppercase text-dark-500; }
+.context-menu-panel dd { @apply max-w-[5.5rem] truncate font-mono text-[7px] not-italic text-dark-200; }
+.context-menu-panel small { @apply rounded-lg border border-amber-500/20 bg-amber-500/10 px-2 py-1 text-[6.5px] leading-tight text-amber-100; }
 .mint-progress { @apply absolute right-0 top-0 rounded-full bg-purple-500/80 px-1.5 py-0.5 font-mono text-[6px] text-white; }
 .generation-spinner { @apply h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent; }
 .custom-scrollbar::-webkit-scrollbar { width: 3px; height: 3px; }
