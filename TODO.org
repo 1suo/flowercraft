@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Scoped Market reads and seller projections to the authenticated account.
+     Files changed: src/store/marketStore.js, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Market rows contain user-scoped `canSellAccess`, but previously survived an identity change and could be restored by a late prior-account response. Catalog and graph reads now capture account identity, reject mismatched completion, and synchronously reset on identity change. The concurrently edited store README was intentionally not swept into this commit. Code commit: cdde83e. Seven focused Market/snapshot tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Reconciled retained Market editor state after canonical catalog refreshes.
      Files changed: src/components/market/DnaItem.vue, tests/mvp/marketStateContracts.spec.ts
      Docs updated: src/components/market/README.md (COMPONENT), TODO.org
