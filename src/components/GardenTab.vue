@@ -12,8 +12,9 @@
       <div class="slot-labels">
         <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge fc-surface" :class="{ expanded: selected?.nodeId === badge.nodeId }" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
           <span class="badge-stat" :title="`Age ${badge.age} of ${badge.targetAge}`"><Clock3 :size="11" aria-hidden="true" /><b>Age {{ badge.age }}/{{ badge.targetAge }}</b></span>
+          <span v-if="badge.growthError" class="badge-stat growth-error" :title="badge.growthError"><b>Growth unavailable</b></span>
           <span v-if="badge.pollenActive" class="badge-stat" :title="`${badge.pendingPollen} pollen`"><Sparkles :size="11" aria-hidden="true" /><b>Pollen {{ badge.pendingPollen }}</b></span>
-          <button v-else class="mint-label fc-control fc-control-chain fc-control-chain-primary" :title="actionsForBadge(badge).mint.reason || 'Mint DNA to activate pollen'" aria-label="Mint DNA to activate pollen" :disabled="!actionsForBadge(badge).mint.enabled || Boolean(lineageStore.mintingProgress)" @click.stop="mintBadge(badge)">
+          <button v-else class="mint-label fc-control fc-control-chain fc-control-chain-primary" :title="actionsForBadge(badge).mint.reason || 'Mint DNA to activate pollen'" aria-label="Mint DNA to activate pollen" :disabled="!mintInteractive(badge) || Boolean(lineageStore.mintingProgress)" @click.stop="mintBadge(badge)">
             <span v-if="lineageStore.mintingProgress">{{ lineageStore.mintingProgress.current }}/{{ lineageStore.mintingProgress.total }}</span>
             <template v-else><Wallet :size="11" aria-hidden="true" /><b>Mint</b></template>
           </button>
@@ -144,6 +145,12 @@ const actionsFor = (item: any) => {
   });
 };
 const actionsForBadge = (badge: any) => actionsFor((garden.items as any[]).find((item: any) => item.nodeId === badge?.nodeId));
+const mintInteractive = (badge: any) => {
+  const item: any = (garden.items as any[]).find((candidate: any) => candidate.nodeId === badge?.nodeId);
+  const node: any = item ? lineageStore.nodes[item.nodeId] : null;
+  const state = actionsFor(item).mint;
+  return state.enabled || (String(state.status) === 'disconnected' && Boolean(node?.canMint));
+};
 const lotAction = (lot: any) => lot.kind === 'buy'
   ? projectGardenActions({ busy: busy.value, connected: mainStore.authenticated, coins: mainStore.coins, spotPrice: garden.spotPrice }).buySpot
   : projectGardenActions({ busy: busy.value, connected: mainStore.authenticated, hasFlower: placeableNodeIds.value.length > 0, canPlace: placeableNodeIds.value.length > 0 }).place;
@@ -278,7 +285,7 @@ const rebuildScene = () => {
       }
       if (!item) return;
       const targetAge = Math.max(Number(item.targetAge ?? item.age) || 0, 1);
-      nextBadges.push({ nodeId: item.nodeId, generation: item.generation, age: Number(item.gardenAge ?? item.age) || 0, targetAge, pollenActive: garden.pollenActive(item), pendingPollen: item.pendingPollen || 0, pendingSeeds: item.pendingSeeds || 0, anchor: new THREE.Vector3(x, y + 0.25, z), x: 0, y: 0, visible: false });
+      nextBadges.push({ nodeId: item.nodeId, generation: item.generation, age: Number(item.gardenAge ?? item.age) || 0, targetAge, growthError: item.growthError || '', pollenActive: garden.pollenActive(item), pendingPollen: item.pendingPollen || 0, pendingSeeds: item.pendingSeeds || 0, anchor: new THREE.Vector3(x, y + 0.25, z), x: 0, y: 0, visible: false });
       const baked = decodeBakedMesh(item.bakedMesh);
       const geometry = new THREE.BufferGeometry();
       const positions = baked.positions.slice();
@@ -411,7 +418,15 @@ const selectBadge = (badge: any) => {
 const mintBadge = async (badge: any) => {
   if (busy.value || lineageStore.mintingProgress) return;
   const item: any = garden.items.find((candidate: any) => candidate.nodeId === badge.nodeId);
-  if (!item || !actionsFor(item).mint.enabled) return;
+  if (!item) return;
+  const mintState = actionsFor(item).mint;
+  const node: any = lineageStore.nodes[item.nodeId];
+  if (String(mintState.status) === 'disconnected' && node?.canMint) {
+    try { await tonConnectUI?.openModal?.(); }
+    catch (error) { ui.addToast({ type: 'error', title: 'Wallet unavailable', message: error instanceof Error ? error.message : 'TON wallet connection could not be opened.' }); }
+    return;
+  }
+  if (!mintState.enabled) return;
   busy.value = true;
   try {
     await garden.openInLab(item);
@@ -699,6 +714,7 @@ onBeforeUnmount(() => {
 .badge-stat { @apply flex h-5 min-w-7 items-center justify-center gap-1 rounded-full px-1 font-mono text-[8px] text-dark-200; }
 .badge-stat b { @apply font-normal; }
 .badge-stat:first-child { @apply text-primary-300; }
+.badge-stat.growth-error { @apply text-red-300; }
 .mint-label { @apply h-6 min-w-7 rounded-full px-1.5 text-[7px]; }
 .mint-label b { @apply font-normal; }
 .badge-actions { @apply flex basis-full items-center justify-end gap-1 border-t border-white/10 pt-1; }

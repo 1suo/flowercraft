@@ -53,7 +53,8 @@ describe('non-destructive lineage and Garden persistence', () => {
       expect(phytoLabSource).toContain(`labActionStates.value.${action}.enabled`);
     }
     expect(phylogeneticTreeSource).toMatch(/const state = \(name: string\) => props\.states\[name\] \|\| \{ enabled: false/);
-    expect(phylogeneticTreeSource).toMatch(/:disabled="minting \|\| !state\('mint'\)\.enabled"/);
+    expect(phylogeneticTreeSource).toMatch(/:disabled="minting \|\| \(!state\('mint'\)\.enabled[\s\S]*status === 'disconnected'[\s\S]*activeGeneration\.canMint/);
+    expect(phytoLabSource).toMatch(/mint\.status\) === 'disconnected'[\s\S]*openModal/);
     expect(gardenTabSource).toMatch(/tonConnectionState\(tonConnectUI\?\.account\)[\s\S]*walletReady: tonConnection\.value\.ready/);
     expect(gardenTabSource).toMatch(/if \(!actionsFor\(item\)\.collect\.enabled\)/);
     expect(lineageStoreSource).toMatch(/const connection = flowerStore\.tonConnectionState\(tonConnectUI\?\.account\)[\s\S]*if \(!connection\.ready[\s\S]*await persistenceQueue/);
@@ -170,9 +171,10 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenStoreSource).toMatch(/targetSpecimen: specimen/);
     expect(gardenStoreSource.match(/targetSpecimen: specimen/g)?.length).toBeGreaterThanOrEqual(3);
     expect(gardenStoreSource).toMatch(/const biology = initialize[\s\S]*item\.targetSpecimen\?\.biology/);
-    expect(gardenStoreSource).toMatch(/runGrowth\(placed, 0, true\)[\s\S]*initializeGardenGrowth/);
+    expect(gardenStoreSource).toMatch(/const initializeGrowth = async[\s\S]*runGrowth\(item, 0, true\)[\s\S]*initializeGardenGrowth/);
+    expect(gardenStoreSource).toMatch(/const advanceDue = async[\s\S]*!item\.growthInitialized[\s\S]*initializeGrowth\(item\)/);
     expect(gardenStoreSource).toMatch(/cacheMesh\(serverItem[\s\S]*bakedMesh\)/);
-    expect(gardenStoreSource).toMatch(/saveGardenSpecimen\(String\(mainStore\.profile\?\.id \|\| 'local'\), placed\.nodeId, initialized\.specimen\)/);
+    expect(gardenStoreSource).toMatch(/saveGardenSpecimen\(String\(mainStore\.profile\?\.id \|\| 'local'\), updated\.nodeId, initialized\.specimen\)/);
   });
 
   it('updates nested Garden biology through the top-level JSONB contract', () => {

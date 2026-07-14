@@ -626,6 +626,11 @@ const restoreNode = async (nodeId) => {
 };
 
 const handleMint = async () => {
+  if (String(labActionStates.value.mint.status) === 'disconnected' && activeNode.value?.canMint) {
+    try { await tonConnectUI?.openModal?.(); }
+    catch (error) { uiStore.addToast({ type: 'error', title: 'Wallet unavailable', message: error instanceof Error ? error.message : 'TON wallet connection could not be opened.' }); }
+    return;
+  }
   if (!labActionStates.value.mint.enabled) return;
   minting.value = true;
   try {

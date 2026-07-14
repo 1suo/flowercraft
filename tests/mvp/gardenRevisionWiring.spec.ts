@@ -4,6 +4,8 @@ import gardenStoreSource from '../../src/store/gardenStore.js?raw';
 import mainStoreSource from '../../src/store/index.js?raw';
 import appSource from '../../src/App.vue?raw';
 import phytoLabSource from '../../src/components/lab/PhytoLab.vue?raw';
+import phylogeneticTreeSource from '../../src/components/lab/PhylogeneticTree.vue?raw';
+import gardenTabSource from '../../src/components/GardenTab.vue?raw';
 
 describe('Garden placement revision wiring', () => {
   it('returns the accepted revision from every placement-changing lineage response', () => {
@@ -28,5 +30,18 @@ describe('Garden placement revision wiring', () => {
     expect(appSource).toMatch(/const openGarden = \(\) => \{[\s\S]*currentPage\.value = 'garden';[\s\S]*Promise\.resolve\(labRef\.value\?\.prepareGarden/);
     expect(appSource).toMatch(/Garden snapshot failed/);
     expect(phytoLabSource).toMatch(/const openGarden = \(\) => emit\('open-garden'\)/);
+  });
+
+  it('initializes every placed Garden record before elapsed growth', () => {
+    expect(gardenStoreSource).toMatch(/const initializeGrowth = async[\s\S]*initializeGardenGrowth/);
+    expect(gardenStoreSource).toMatch(/const advanceDue = async[\s\S]*if \(!item\.growthInitialized\)[\s\S]*await initializeGrowth\(item\)/);
+    expect(gardenStoreSource).toMatch(/syncedItem\.slotIndex != null && !syncedItem\.growthInitialized[\s\S]*initializeGrowth\(syncedItem\)/);
+    expect(gardenTabSource).toMatch(/badge\.growthError[\s\S]*Growth unavailable/);
+  });
+
+  it('lets an eligible disconnected Mint control open TonConnect', () => {
+    expect(phylogeneticTreeSource).toMatch(/status === 'disconnected' && activeGeneration\.canMint/);
+    expect(phytoLabSource).toMatch(/mint\.status\) === 'disconnected'[\s\S]*activeNode\.value\?\.canMint[\s\S]*openModal/);
+    expect(gardenTabSource).toMatch(/mintState\.status\) === 'disconnected'[\s\S]*node\?\.canMint[\s\S]*openModal/);
   });
 });

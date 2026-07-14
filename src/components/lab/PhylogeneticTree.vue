@@ -36,7 +36,7 @@
           class="mint fc-control fc-control-chain fc-control-chain-primary"
           :title="state('mint').reason || 'Mint active lineage'"
           aria-label="Mint active lineage"
-          :disabled="minting || !state('mint').enabled"
+          :disabled="minting || (!state('mint').enabled && !(state('mint').status === 'disconnected' && activeGeneration.canMint))"
           @click.stop="requestMint"
         ><span v-if="minting" class="generation-spinner" /><Wallet v-else :size="14" /><b>{{ minting ? 'Minting' : 'Mint' }}</b></button>
         <div class="context-menu" @click.stop>
@@ -241,7 +241,10 @@ const selectSavedContext = (context: any) => {
   emit('select-context', context);
 };
 
-const requestMint = () => { if (state('mint').enabled && !props.minting) emit('mint'); };
+const requestMint = () => {
+  const mintState = state('mint');
+  if (!props.minting && (mintState.enabled || (String(mintState.status) === 'disconnected' && activeGeneration.value?.canMint))) emit('mint');
+};
 const requestNewLineage = () => {
   if (!state('newLineage').enabled) return;
   treeOpen.value = false;
