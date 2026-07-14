@@ -17,7 +17,11 @@ export const useStore = defineStore('main', () => {
   const error = ref('');
   const initDataRaw = ref('');
   const leaderboard = ref(/** @type {any} */ ({ league: null, top: [], items: [], page: 1, hasMore: false }));
+  const leaderboardLoading = ref(false);
+  const leaderboardError = ref('');
   const notifications = ref(/** @type {any[]} */ ([]));
+  const notificationsLoading = ref(false);
+  const notificationsError = ref('');
   const acquiredNodeIds = ref(/** @type {string[]} */ ([]));
   const referralLink = ref(/** @type {string|null} */ (null));
   const gardenPlacementRevision = ref(0);
@@ -34,7 +38,11 @@ export const useStore = defineStore('main', () => {
     referralLink.value = null;
     gardenPlacementRevision.value = 0;
     leaderboard.value = { league: null, top: [], items: [], page: 1, hasMore: false };
+    leaderboardLoading.value = false;
+    leaderboardError.value = '';
     notifications.value = [];
+    notificationsLoading.value = false;
+    notificationsError.value = '';
   };
 
   const profile = computed(() => snapshot.value ? { id: snapshot.value.id, name: snapshot.value.name, username: snapshot.value.username, photoUrl: snapshot.value.photoUrl || null } : null);
@@ -177,20 +185,38 @@ export const useStore = defineStore('main', () => {
   const fetchLeaderboard = async (page = 1) => {
     if (!authenticated.value) return leaderboard.value;
     const revision = ++leaderboardReadRevision;
-    const result = await apiFetch(`/api/leaderboard?page=${page}`);
-    if (revision === leaderboardReadRevision) leaderboard.value = result;
-    return result;
+    leaderboardLoading.value = true;
+    leaderboardError.value = '';
+    try {
+      const result = await apiFetch(`/api/leaderboard?page=${page}`);
+      if (revision === leaderboardReadRevision) leaderboard.value = result;
+      return result;
+    } catch (cause) {
+      if (revision === leaderboardReadRevision) leaderboardError.value = cause instanceof Error ? cause.message : 'Leaderboard unavailable.';
+      throw cause;
+    } finally {
+      if (revision === leaderboardReadRevision) leaderboardLoading.value = false;
+    }
   };
 
   const fetchNotifications = async (page = 1) => {
     if (!authenticated.value) return [];
     const revision = ++notificationReadRevision;
-    const result = await apiFetch(`/api/notifications?page=${page}`);
-    if (revision !== notificationReadRevision) return result;
-    notifications.value = page === 1
-      ? result.items
-      : [...new Map([...notifications.value, ...result.items].map((item) => [item.id, item])).values()];
-    return result;
+    notificationsLoading.value = true;
+    notificationsError.value = '';
+    try {
+      const result = await apiFetch(`/api/notifications?page=${page}`);
+      if (revision !== notificationReadRevision) return result;
+      notifications.value = page === 1
+        ? result.items
+        : [...new Map([...notifications.value, ...result.items].map((item) => [item.id, item])).values()];
+      return result;
+    } catch (cause) {
+      if (revision === notificationReadRevision) notificationsError.value = cause instanceof Error ? cause.message : 'Inbox unavailable.';
+      throw cause;
+    } finally {
+      if (revision === notificationReadRevision) notificationsLoading.value = false;
+    }
   };
 
   const markNotificationsRead = async (ids) => {
@@ -235,7 +261,11 @@ export const useStore = defineStore('main', () => {
     task,
     league,
     leaderboard,
+    leaderboardLoading,
+    leaderboardError,
     notifications,
+    notificationsLoading,
+    notificationsError,
     applySnapshot,
     syncData,
     apiFetch,

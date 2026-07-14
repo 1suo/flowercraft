@@ -96,7 +96,7 @@ const openLab = () => { currentPage.value = 'lab'; };
 
 const initialize = async () => {
   const session = await store.syncData();
-  if (session) await store.fetchLeaderboard();
+  if (session) await store.fetchLeaderboard().catch(() => {});
 };
 
 initialize();

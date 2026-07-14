@@ -97,10 +97,13 @@ describe('application data contracts', () => {
     expect(raisedBid.bid.status).toBe(ACTION_STATUS.INSUFFICIENT);
     expect(projectMarketActions({ connected: true, auctionActive: true, coins: 20, bidAmount: 120, minimumBid: 110, currentBidEscrow: 100 }).bid.status).toBe(ACTION_STATUS.READY);
     expect(projectMarketActions({ connected: true, auctionActive: true, auctionEnded: true, bidAmount: 120, minimumBid: 110 }).bid.reason).toBe('This auction has ended.');
-    const account = projectAccountActions({ connected: true, dailyClaimable: true, taskAvailable: true, taskClaimable: false, unreadCount: 2, paymentsAvailable: false, referralLinkAvailable: true, sharingAvailable: false });
+    const account = projectAccountActions({ connected: true, dailyClaimable: true, taskAvailable: true, taskClaimable: false, unreadCount: 2, paymentsAvailable: false, referralLinkAvailable: true, sharingAvailable: false, leaderboardPage: 2, leaderboardHasMore: true });
     expect(account.claimDaily.status).toBe(ACTION_STATUS.READY);
     expect(account.claimTask.status).toBe(ACTION_STATUS.UNAVAILABLE);
     expect(account.markNotifications.status).toBe(ACTION_STATUS.READY);
+    expect(account.previousLeaderboard.status).toBe(ACTION_STATUS.READY);
+    expect(account.nextLeaderboard.status).toBe(ACTION_STATUS.READY);
+    expect(projectAccountActions({ connected: false }).loadLeaderboard.status).toBe(ACTION_STATUS.DISCONNECTED);
     expect(account.buyCoins.reason).toContain('invoices');
     expect(account.shareReferral.reason).toContain('sharing');
   });

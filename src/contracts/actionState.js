@@ -174,6 +174,8 @@ export function projectAccountActions(input = {}) {
     paymentsAvailable = false,
     referralLinkAvailable = false,
     sharingAvailable = false,
+    leaderboardPage = 1,
+    leaderboardHasMore = false,
   } = input;
   const server = (options = {}) => actionState({ busy, connected, requiresConnection: true, ...options });
   return Object.freeze({
@@ -183,6 +185,10 @@ export function projectAccountActions(input = {}) {
       reason: taskAvailable ? 'The current task is not complete.' : 'There is no task to claim.',
     }),
     markNotifications: server({ available: Number(unreadCount) > 0, reason: 'There are no unread notifications.' }),
+    loadLeaderboard: server(),
+    previousLeaderboard: server({ available: Number(leaderboardPage) > 1, reason: 'This is the first leaderboard page.' }),
+    nextLeaderboard: server({ available: leaderboardHasMore, reason: 'There are no more leaderboard entries.' }),
+    loadNotifications: server(),
     buyLicense: server({
       available: paymentsAvailable && !licenseActive,
       reason: licenseActive ? 'The Edenica License is already active.' : 'Telegram invoices are unavailable in this client.',
