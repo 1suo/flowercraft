@@ -18,6 +18,10 @@ describe('user state contract wiring', () => {
     expect(mainStoreSource).toMatch(/usingDevelopmentSession\.value[\s\S]*developmentSession\.gameAction[\s\S]*applySnapshot\(developmentSession\.userSnapshot\(\)\)/);
     expect(mainStoreSource).toMatch(/developmentSession\.gameAction\(action, payload, id\)/);
     expect(mainStoreSource).toMatch(/usingDevelopmentSession\.value[\s\S]*developmentSession\.lineageAction[\s\S]*applySnapshot\(developmentSession\.userSnapshot\(\)\)/);
+    expect(mainStoreSource).toMatch(/const accountId = \(\) => String\(profile\.value\?\.id \|\| ''\)[\s\S]*assertActionAccount[\s\S]*authenticated account changed/);
+    for (const action of ['gameAction', 'lineageAction', 'marketAction', 'uploadPreview', 'markNotificationsRead', 'purchaseProduct']) {
+      expect(mainStoreSource, `${action} should reject completion under another account`).toMatch(new RegExp(`const ${action} = async[\\s\\S]*?const actionAccountId = accountId\\(\\)[\\s\\S]*?assertActionAccount\\(actionAccountId\\)`));
+    }
     expect(mainStoreSource).not.toMatch(/snapshot\.value = developmentSession\.snapshot/);
     expect(mainStoreSource).toMatch(/fetchLeaderboard[\s\S]*\+\+leaderboardReadRevision[\s\S]*revision === leaderboardReadRevision/);
     expect(mainStoreSource).toMatch(/fetchLeaderboard[\s\S]*leaderboardLoading\.value = true[\s\S]*leaderboardError\.value[\s\S]*revision === leaderboardReadRevision[\s\S]*leaderboardLoading\.value = false/);

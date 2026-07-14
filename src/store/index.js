@@ -61,6 +61,12 @@ export const useStore = defineStore('main', () => {
   const authenticated = computed(() => authStatus.value === 'ready' && Boolean(snapshot.value));
   const paymentsAvailable = computed(() => authenticated.value && openInvoice.isAvailable());
   const sharingAvailable = computed(() => authenticated.value && shareURL.isAvailable());
+  const accountId = () => String(profile.value?.id || '');
+  const assertActionAccount = (expectedAccountId) => {
+    if (!expectedAccountId || expectedAccountId !== accountId()) {
+      throw new Error('The authenticated account changed while this action was being completed.');
+    }
+  };
   const applySnapshot = (incoming) => {
     const { user, metadata } = userSnapshotParts(incoming);
     if (!isCompleteUserSnapshot(user)) throw new Error('Server returned incomplete user state.');
@@ -140,8 +146,10 @@ export const useStore = defineStore('main', () => {
   };
 
   const gameAction = async (action, payload = {}, id = requestId(action)) => {
+    const actionAccountId = accountId();
     if (usingDevelopmentSession.value) {
       const result = await developmentSession.gameAction(action, payload, id);
+      assertActionAccount(actionAccountId);
       applySnapshot(developmentSession.userSnapshot());
       return result;
     }
@@ -149,14 +157,17 @@ export const useStore = defineStore('main', () => {
       method: 'POST',
       body: JSON.stringify({ action, requestId: id, payload }),
     });
+    assertActionAccount(actionAccountId);
     if (data.user) applySnapshot(data.user);
     return data.result;
   };
 
   const lineageAction = async (action, payload = {}) => {
+    const actionAccountId = accountId();
     const data = usingDevelopmentSession.value
       ? await developmentSession.lineageAction(action, payload)
       : await apiFetch('/api/lineages', { method: 'POST', body: JSON.stringify({ action, payload }) });
+    assertActionAccount(actionAccountId);
     if (usingDevelopmentSession.value) applySnapshot(developmentSession.userSnapshot());
     else if (data?.user) applySnapshot(data.user);
     gardenPlacementRevision.value = Math.max(gardenPlacementRevision.value, normalizePlacementRevision(data?.placementRevision));
@@ -166,15 +177,19 @@ export const useStore = defineStore('main', () => {
     return data;
   };
 
-  const marketAction = async (action, payload = {}) => apiFetch('/api/market', {
-    method: 'POST',
-    body: JSON.stringify({ action, payload }),
-  }).then((data) => {
+  const marketAction = async (action, payload = {}) => {
+    const actionAccountId = accountId();
+    const data = await apiFetch('/api/market', {
+      method: 'POST',
+      body: JSON.stringify({ action, payload }),
+    });
+    assertActionAccount(actionAccountId);
     if (data.user) applySnapshot(data.user);
     return data;
-  });
+  };
 
   const uploadPreview = async (nodeId, revision, blob) => {
+    const actionAccountId = accountId();
     if (usingDevelopmentSession.value) return { preview: null, thumbnailUrl: URL.createObjectURL(blob) };
     if (!initDataRaw.value) throw new Error('Open FlowerCraft inside Telegram to authenticate.');
     const response = await fetch(`/api/previews?nodeId=${encodeURIComponent(nodeId)}&revision=${encodeURIComponent(revision)}`, {
@@ -184,6 +199,7 @@ export const useStore = defineStore('main', () => {
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) throw new Error(apiErrorMessage(data, response.status));
+    assertActionAccount(actionAccountId);
     return data;
   };
 
@@ -226,9 +242,11 @@ export const useStore = defineStore('main', () => {
 
   const markNotificationsRead = async (ids) => {
     if (!ids?.length) return;
+    const actionAccountId = accountId();
     notificationReadRevision += 1;
     notificationsLoading.value = false;
     const result = await apiFetch('/api/notifications', { method: 'POST', body: JSON.stringify({ ids }) });
+    assertActionAccount(actionAccountId);
     notificationReadRevision += 1;
     notificationsLoading.value = false;
     notificationsError.value = '';
@@ -238,8 +256,11 @@ export const useStore = defineStore('main', () => {
 
   const purchaseProduct = async (productId) => {
     if (!paymentsAvailable.value) throw new Error('Telegram invoices are unavailable in this client.');
+    const actionAccountId = accountId();
     const order = await apiFetch('/api/payments', { method: 'POST', body: JSON.stringify({ productId }) });
+    assertActionAccount(actionAccountId);
     const status = await openInvoice(order.invoiceUrl, 'url');
+    assertActionAccount(actionAccountId);
     if (status === 'paid') await syncData();
     return status;
   };
