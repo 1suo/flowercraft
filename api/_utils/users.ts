@@ -142,6 +142,7 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
   growth.usedCells = Math.min(growth.usedCells, limits.growthCells);
   growth.reservedCells = Math.min(growth.reservedCells, Math.max(0, limits.growthCells - growth.usedCells));
   seeds.used = Math.min(seeds.used, limits.seeds);
+  user.qualifiedReferralCount = Math.min(user.referralCount, user.qualifiedReferralCount);
   return user;
 }
 

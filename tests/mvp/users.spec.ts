@@ -75,6 +75,13 @@ describe('MVP user state', () => {
     expect(rollUserRecord(user, 2).gardenSpotCount).toBe(2);
   });
 
+  it('bounds qualified referrals by the persisted referral count', () => {
+    const user = createUserRecord(telegram, 1);
+    user.referralCount = 2;
+    user.qualifiedReferralCount = 7;
+    expect(rollUserRecord(user, 2).qualifiedReferralCount).toBe(2);
+  });
+
   it('spends coins without manufacturing leaderboard pollen', () => {
     const user = createUserRecord(telegram, 1);
     user.coins = 100;
