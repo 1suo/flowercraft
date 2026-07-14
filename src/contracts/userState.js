@@ -1,3 +1,5 @@
+import { canonicalTonAddress } from './tonAddress.js';
+
 export function snapshotRevision(snapshot) {
   const revision = Number(snapshot?.stateRevision);
   return Number.isSafeInteger(revision) && revision >= 0 ? revision : 0;
@@ -37,6 +39,7 @@ export function isCompleteUserSnapshot(snapshot) {
     || !nullableString(snapshot.referral.referredBy)
     || typeof snapshot.referral.vip !== 'boolean'
     || !nullableString(snapshot.walletAddress)
+    || (snapshot.walletAddress !== null && canonicalTonAddress(snapshot.walletAddress) !== snapshot.walletAddress)
     || !record(snapshot.league) || typeof snapshot.league.id !== 'string' || typeof snapshot.league.name !== 'string'
     || !numericFields(snapshot.league, ['min', 'max'])
     || snapshot.league.min > snapshot.league.max

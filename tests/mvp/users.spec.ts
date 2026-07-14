@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Address } from '@ton/core';
 import { bumpUserRevision, createUserRecord, hasVisibleUserChange, normalizePhotoUrl, rollUserRecord, sameUserSnapshotContent, spendCoins, taskSnapshot, userSnapshot } from '../../api/_utils/users';
 
 const telegram = { id: 42, first_name: 'Ada', username: 'ada' };
@@ -30,13 +31,23 @@ describe('MVP user state', () => {
     source.lastSync = start;
     expect(hasVisibleUserChange(source, rollUserRecord(source, start + 1), start + 1)).toBe(false);
     expect(hasVisibleUserChange(source, rollUserRecord(source, start + 4 * 60 * 60 * 1000), start + 4 * 60 * 60 * 1000)).toBe(true);
-    expect(hasVisibleUserChange(source, { ...rollUserRecord(source, start + 1), walletAddress: 'wallet' }, start + 1)).toBe(true);
+    expect(hasVisibleUserChange(source, { ...rollUserRecord(source, start + 1), walletAddress: `0:${'0'.repeat(64)}` }, start + 1)).toBe(true);
   });
 
   it('accepts only bounded HTTPS Telegram profile photos', () => {
     expect(normalizePhotoUrl('https://t.me/i/userpic/320/avatar.jpg')).toBe('https://t.me/i/userpic/320/avatar.jpg');
     expect(normalizePhotoUrl('http://example.com/avatar.jpg')).toBeNull();
     expect(normalizePhotoUrl('not a url')).toBeNull();
+  });
+
+  it('normalizes persisted wallet identity to canonical raw TON form', () => {
+    const raw = `0:${'0'.repeat(64)}`;
+    const friendly = Address.parse(raw).toString();
+    const user = createUserRecord(telegram, 1);
+    user.walletAddress = friendly;
+    expect(rollUserRecord(user, 2).walletAddress).toBe(raw);
+    user.walletAddress = 'invalid';
+    expect(rollUserRecord(user, 2).walletAddress).toBeNull();
   });
 
   it('rolls growth and seed windows', () => {

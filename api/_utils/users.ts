@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { TelegramUser } from './auth.js';
 import { ECONOMY, TASKS, leagueForPollen, nextUtcDay, resourceLimits, utcDayKey } from './economy.js';
 import { Database, Transaction } from './database.js';
+import { canonicalTonAddress } from '../../src/contracts/tonAddress.js';
 
 export type UserRecord = Record<string, any>;
 
@@ -130,7 +131,7 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
       acceptedGenerations: nonNegativeInteger(source.taskProgress?.acceptedGenerations),
     },
     unreadNotifications: nonNegativeInteger(source.unreadNotifications),
-    walletAddress: nullableString(source.walletAddress, 128),
+    walletAddress: canonicalTonAddress(source.walletAddress) || null,
     // Accounts created before Garden spots were normalized receive one recovery spot.
     gardenSpotCount: source.gardenSpotCount === undefined ? 2 : Math.max(1, nonNegativeInteger(source.gardenSpotCount, 1_000)),
     createdAt: timestamp(source.createdAt, now),
