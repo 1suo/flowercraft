@@ -11,14 +11,14 @@
       <div v-else-if="garden.error" class="garden-state error">{{ garden.error }}</div>
       <div class="slot-labels">
         <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge fc-surface" :class="{ expanded: selected?.nodeId === badge.nodeId }" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
-          <span class="badge-stat" :title="`Age ${badge.age} of ${badge.targetAge}`"><Clock3 :size="11" aria-hidden="true" /><b>Age {{ badge.age }}/{{ badge.targetAge }}</b></span>
+          <span class="badge-stat badge-age" :title="`Age ${badge.age} of ${badge.targetAge}`"><Clock3 :size="11" aria-hidden="true" /><b>Age {{ badge.age }}/{{ badge.targetAge }}</b></span>
           <span v-if="badge.growthError" class="badge-stat growth-error" :title="badge.growthError"><b>Growth unavailable</b></span>
-          <span v-if="badge.pollenActive" class="badge-stat" :title="`${badge.pendingPollen} pollen`"><Sparkles :size="11" aria-hidden="true" /><b>Pollen {{ badge.pendingPollen }}</b></span>
+          <span v-if="badge.pollenActive" class="badge-stat badge-yield" :title="`${badge.pendingPollen} pollen`"><Sparkles :size="11" aria-hidden="true" /><b>Pollen {{ badge.pendingPollen }}</b></span>
           <button v-else class="mint-label fc-control fc-control-chain fc-control-chain-primary" :title="actionsForBadge(badge).mint.reason || 'Mint DNA to activate pollen'" aria-label="Mint DNA to activate pollen" :disabled="!mintInteractive(badge) || Boolean(lineageStore.mintingProgress)" @click.stop="mintBadge(badge)">
             <span v-if="lineageStore.mintingProgress">{{ lineageStore.mintingProgress.current }}/{{ lineageStore.mintingProgress.total }}</span>
             <template v-else><Wallet :size="11" aria-hidden="true" /><b>Mint</b></template>
           </button>
-          <span class="badge-stat" :title="`${badge.pendingSeeds} seeds`"><Sprout :size="11" aria-hidden="true" /><b>Seeds {{ badge.pendingSeeds }}</b></span>
+          <span class="badge-stat badge-seeds" :title="`${badge.pendingSeeds} seeds`"><Sprout :size="11" aria-hidden="true" /><b>Seeds {{ badge.pendingSeeds }}</b></span>
           <span v-if="selected?.nodeId === badge.nodeId" class="badge-actions">
             <button type="button" class="fc-control" :disabled="busy" @click.stop="openSelected"><FlaskConical :size="12" /> Lab</button>
             <button type="button" class="remove fc-control fc-control-danger" :class="{ 'fc-control-danger-primary': removeConfirm }" :disabled="!actionsFor(selected).remove.enabled" @click.stop="requestRemoveSelected"><X :size="12" /> {{ removeConfirm ? 'Reset growth' : 'Remove' }}</button>
@@ -29,23 +29,16 @@
         <button
           v-for="lot in lotControls"
           :key="lot.key"
-          class="lot-control fc-control"
-          :class="[lot.kind, { 'fc-control-commerce-primary': lot.kind === 'buy' }]"
+          class="lot-control fc-control fc-control-commerce-primary"
           :style="{ transform: `translate3d(${lot.x}px, ${lot.y}px, 0) translate(-50%, 12px)`, visibility: lot.visible ? 'visible' : 'hidden' }"
           :disabled="!lotAction(lot).enabled"
-          :aria-label="lot.kind === 'buy' ? `Buy Garden spot for ${garden.spotPrice} coins` : `Place a flower in spot ${lot.slotIndex + 1}`"
+          :aria-label="`Buy Garden spot for ${garden.spotPrice} coins`"
           @pointerdown.stop
           @pointerup.stop
-          @click.stop="lot.kind === 'buy' ? buyLot(lot) : openFreeLot(lot)"
+          @click.stop="buyLot(lot)"
         >
-          <template v-if="lot.kind === 'buy'">
-            <span class="coin-icon" aria-hidden="true"><i/><i/><i/><i/></span>
-            <span>Buy {{ garden.spotPrice }}</span>
-          </template>
-          <template v-else>
-            <Plus :size="14" />
-            <span>Place</span>
-          </template>
+          <Coins :size="17" aria-hidden="true" />
+          <span class="buy-copy"><b>Buy spot</b><small>{{ garden.spotPrice }} coins</small></span>
         </button>
       </div>
       <div v-if="placementContextChoice" class="placement-context-overlay" @pointerdown.stop @pointerup.stop>
@@ -94,7 +87,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { useTonConnectUI } from '@townsquarelabs/ui-vue';
-import { Clock3, FlaskConical, Plus, Sparkles, Sprout, Wallet, X } from 'lucide-vue-next';
+import { Clock3, Coins, FlaskConical, Sparkles, Sprout, Wallet, X } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRenderProfile.js';
@@ -151,9 +144,13 @@ const mintInteractive = (badge: any) => {
   const state = actionsFor(item).mint;
   return state.enabled || (String(state.status) === 'disconnected' && Boolean(node?.canMint));
 };
-const lotAction = (lot: any) => lot.kind === 'buy'
-  ? projectGardenActions({ busy: busy.value, connected: mainStore.authenticated, coins: mainStore.coins, spotPrice: garden.spotPrice }).buySpot
-  : projectGardenActions({ busy: busy.value, connected: mainStore.authenticated, hasFlower: placeableNodeIds.value.length > 0, canPlace: placeableNodeIds.value.length > 0 }).place;
+const lotAction = (_lot: any) => projectGardenActions({ busy: busy.value, connected: mainStore.authenticated, coins: mainStore.coins, spotPrice: garden.spotPrice }).buySpot;
+const freePlacementAction = () => projectGardenActions({
+  busy: busy.value,
+  connected: mainStore.authenticated,
+  hasFlower: placeableNodeIds.value.length > 0,
+  canPlace: placeableNodeIds.value.length > 0,
+}).place;
 
 const nodeContextChoices = (node: any) => {
   const byId = new Map();
@@ -272,11 +269,11 @@ const rebuildScene = () => {
       cellOutline.position.copy(cell.position);
       cellOutline.userData = { ...cell.userData };
       flowerGroup?.add(cellOutline);
-      if (!item) {
+      if (!item && isBuyCell) {
         nextLotControls.push({
-          key: isBuyCell ? `buy:${itemIndex}` : `spot:${itemIndex}`,
-          kind: isBuyCell ? 'buy' : 'free',
-          slotIndex: isBuyCell ? garden.spotCount : itemIndex,
+          key: `buy:${itemIndex}`,
+          kind: 'buy',
+          slotIndex: garden.spotCount,
           anchor: new THREE.Vector3(x, y + 0.68, z),
           x: 0,
           y: 0,
@@ -460,7 +457,15 @@ const collectAtPointer = async (event: PointerEvent) => {
   raycaster.setFromCamera(pointer, camera);
   const hits: any[] = raycaster.intersectObjects(flowerGroup.children, false);
   const flowerHit = hits.find((hit: any) => hit.object?.userData?.isFlower);
-  if (!flowerHit) { selectAtPointer(event); return; }
+  if (!flowerHit) {
+    const cellHit = hits.find((hit: any) => Number.isInteger(Number(hit.object?.userData?.spotIndex)));
+    if (cellHit && !cellHit.object.userData.item && !cellHit.object.userData.buySpot) {
+      openFreeSlot(Number(cellHit.object.userData.spotIndex));
+      return;
+    }
+    selectAtPointer(event);
+    return;
+  }
   const item = flowerHit.object.userData.item;
   const beforePollen = garden.pollenActive(item) ? Number(item.pendingPollen) || 0 : 0;
   const beforeSeeds = Number(item.pendingSeeds) || 0;
@@ -495,9 +500,10 @@ const buySelectedSpot = async () => {
   } finally { busy.value = false; }
 };
 
-const openFreeLot = (lot: any) => {
+const openFreeSlot = (slotIndex: number) => {
+  if (!freePlacementAction().enabled) return;
   selected.value = null;
-  selectedSlot.value = Number(lot.slotIndex);
+  selectedSlot.value = slotIndex;
   buySelected.value = false;
   treeOpen.value = true;
   removeConfirm.value = false;
@@ -709,15 +715,21 @@ onBeforeUnmount(() => {
 .garden-viewport { @apply relative min-h-0 flex-1 overflow-hidden; touch-action: none; }
 .garden-viewport :deep(canvas) { @apply absolute inset-0 h-full w-full; }
 .slot-labels { @apply pointer-events-none absolute inset-0 z-10 overflow-hidden; }
-.slot-badge { @apply pointer-events-auto absolute left-0 top-0 flex min-h-9 items-center gap-1 px-1.5 text-left; }
-.slot-badge.expanded { @apply flex-wrap border-primary-500/25 py-1; max-width: min(24rem, calc(100vw - 1.5rem)); }
-.badge-stat { @apply flex h-5 min-w-7 items-center justify-center gap-1 rounded-full px-1 font-mono text-[8px] text-dark-200; }
+.slot-badge {
+  @apply pointer-events-auto absolute left-0 top-0 grid min-h-9 grid-cols-2 gap-1 p-1.5 text-left;
+  width: min(9rem, calc(100vw - 1.5rem));
+  grid-template-areas: "age seeds" "yield yield" "error error" "actions actions";
+}
+.slot-badge.expanded { @apply border-primary-500/25; }
+.badge-stat { @apply flex h-5 min-w-0 items-center justify-start gap-1 rounded-full px-1 font-mono text-[8px] text-dark-200; }
 .badge-stat b { @apply font-normal; }
-.badge-stat:first-child { @apply text-primary-300; }
-.badge-stat.growth-error { @apply text-red-300; }
-.mint-label { @apply h-6 min-w-7 rounded-full px-1.5 text-[7px]; }
+.badge-age { grid-area: age; @apply text-primary-300; }
+.badge-yield { grid-area: yield; }
+.badge-seeds { grid-area: seeds; }
+.badge-stat.growth-error { grid-area: error; @apply text-red-300; }
+.mint-label { grid-area: yield; @apply h-6 w-full min-w-0 rounded-full px-1.5 text-[7px]; }
 .mint-label b { @apply font-normal; }
-.badge-actions { @apply flex basis-full items-center justify-end gap-1 border-t border-white/10 pt-1; }
+.badge-actions { grid-area: actions; @apply flex items-center justify-end gap-1 border-t border-white/10 pt-1; }
 .badge-actions button { @apply h-9 px-2.5 text-[8px]; }
 .harvest-burst { @apply pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap; }
 .harvest-burst b { @apply relative z-10 rounded-full border border-primary-400/20 bg-black/75 px-2 py-1 font-mono text-[8px] font-normal text-primary-200; animation: harvest-rise 1200ms ease-in-out forwards; }
@@ -726,9 +738,10 @@ onBeforeUnmount(() => {
 @keyframes harvest-particle { from { opacity: 0; transform: translate(-2px, 2px) scale(.65); } 18% { opacity: .55; } to { opacity: 0; transform: translate(var(--wind-x), var(--wind-y)) scale(.35); } }
 .harvest-burst i { animation-delay: var(--delay); }
 .lot-controls { @apply pointer-events-none absolute inset-0 z-20 overflow-hidden; }
-.lot-control { @apply absolute left-0 top-0 h-10 min-w-24 rounded-xl px-3 text-[9px]; }
-.lot-control .coin-icon { @apply grid h-3 w-3 grid-cols-2 gap-[1px]; }
-.lot-control .coin-icon i { @apply block rounded-full bg-orange-500; }
+.lot-control { @apply absolute left-0 top-0 h-12 min-w-32 justify-start rounded-xl px-3 text-left shadow-surface; }
+.buy-copy { @apply flex min-w-0 flex-col items-start leading-none; }
+.buy-copy b { @apply font-mono text-[9px] font-normal; }
+.buy-copy small { @apply mt-1 font-mono text-[7px] opacity-75; }
 .placement-context-overlay { @apply pointer-events-auto absolute inset-0 z-40 flex items-end justify-center bg-black/65 p-3 backdrop-blur-sm; }
 .placement-context-panel { @apply flex w-full max-w-sm flex-col gap-1 p-2; }
 .placement-context-panel header { @apply flex items-center justify-between gap-2 border-b border-glass-border pb-2; }

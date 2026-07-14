@@ -1431,8 +1431,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.match(rendererSource, /createFlowerSurfaceMaterial\(\)/, 'renderer should use the shared flower surface material');
   assert.match(gardenSource, /controls\.enableRotate = true[\s\S]*?controls\.mouseButtons\.LEFT = THREE\.MOUSE\.ROTATE[\s\S]*?controls\.touches\.TWO = THREE\.TOUCH\.DOLLY_PAN/, 'Garden should freely orbit on one pointer and dolly/pan on two');
   assert.doesNotMatch(gardenSource, /angle-controls|rotateGarden|targetCameraYaw/, 'Garden should not retain discrete angle controls');
-  assert.match(gardenSource, /Clock3[\s\S]*?badge\.pollenActive[\s\S]*?class="mint-label"[\s\S]*?Sprout[\s\S]*?lineageStore\.mintSelected\(tonConnectUI\)/, 'Garden labels should expose compact age, pollen, seed or mint state at every visible distance and reuse lineage minting');
-  assert.doesNotMatch(gardenSource, /badge\.lod|lod-near|lod-medium|lod-far/, 'Garden resource state should not be hidden behind close-only label LODs');
+  assert.match(gardenSource, /Clock3[\s\S]*?badge\.pollenActive[\s\S]*?class="mint-label[^"]*"[\s\S]*?Sprout[\s\S]*?lineageStore\.mintSelected\(tonConnectUI\)/, 'Garden close labels should expose compact age, pollen, seed or mint state and reuse lineage minting');
+  assert.match(gardenSource, /badge\.lod = camera\.zoom >= 0\.95 \? 'close' : 'hidden'[\s\S]*?badge\.visible = badge\.lod === 'close' && anchorIsVisible/, 'Garden resource labels should share one explicit close-view LOD and occlusion contract');
   assert.match(gardenSource, /--wind-x[\s\S]*?--wind-y[\s\S]*?translate\(var\(--wind-x\), var\(--wind-y\)\)/, 'Garden harvest particles should drift together in a slight breeze');
   assert.match(gardenSource, /const wind = \{ windPhase, windMinY: 0, windHeight:[\s\S]*?createFlowerSurfaceMaterial\(wind\)[\s\S]*?requestAnimationFrame\(animateGarden\)/, 'Garden wind should animate unnormalized baked positions on the GPU');
   assert.doesNotMatch(gardenSource, /attributes\.position\.needsUpdate/, 'Garden idle wind should not upload rewritten vertex buffers');
@@ -1449,7 +1449,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.doesNotMatch(phytoLabSource, /paidSteps\s*\*\s*3/, 'Lab growth reservations must not cap legal multi-cell rewrites to three cells per step');
   assert.match(phytoLabSource, /:draft-auto-grow-to-age="draftFlower\?\.mutationParams\?\.previewAge/, 'mutation drafts must use their own preview age instead of a restored parent age');
   assert.match(gardenSource, /GARDEN_FLOWER_SCALE\s*=\s*0\.0[13][\s\S]*?mesh\.scale\.setScalar\(GARDEN_FLOWER_SCALE\)[\s\S]*?edges\.scale\.copy\(mesh\.scale\)/, 'Garden must apply one presentation-only scale to faces and edges without rewriting stored coordinates');
-  assert.match(gardenSource, /class="slot-badge"[\s\S]*?createFlowerComposer[\s\S]*?addFlowerStudioLights\(scene, camera\)/, 'Garden must use app-styled DOM labels and the Lab lighting/output profile');
+  assert.match(gardenSource, /class="slot-badge[^"]*"[\s\S]*?createFlowerComposer[\s\S]*?addFlowerStudioLights\(scene, camera\)/, 'Garden must use app-styled DOM labels and the Lab lighting/output profile');
   assert.doesNotMatch(
     rendererSource,
     /const backFaceMaterial = createFaceMaterial/,

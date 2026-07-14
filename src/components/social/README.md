@@ -5,7 +5,7 @@ The Social hub renders server-owned pollen-league rankings, sequential tasks, no
 
 ## Progression
 - Pollen leagues: Sprout `0..499`, Bud `500..1999`, Bloom `2000..9999`, Eden `10000+`.
-- Leaderboard pages contain 20 users from the current user's league; the top five are returned separately and highlighted.
+- Leaderboard ranks users by authoritative pollen descending. The top five are returned once as the highlighted block; 20-user pages begin at rank 6 so the first page never duplicates that block.
 - Tasks unlock sequentially: reach age 10, reach 100 cells, mint a lineage, then accept three generations. Definitions and task projection live in the shared progression contract used by backend and development state. The client submits the displayed task id; claims are idempotent by that stable id, so retrying a lost response cannot claim the next task.
 
 ## Referrals and Notifications

@@ -678,6 +678,8 @@ onBeforeUnmount(() => {
   --lab-popup-top: calc(var(--lab-lineage-top) + var(--lab-lineage-height) + 1.55rem);
   --lab-bottom-action-inset: 1rem;
   --lab-bottom-action-size: clamp(3rem, calc((100vw - 3rem) / 5), 4.25rem);
+  --lab-bottom-action-gap: 0.75rem;
+  --lab-bottom-action-edge: 1rem;
   --lab-stats-bottom: calc(var(--lab-bottom-action-inset) + var(--lab-bottom-action-size) + 0.65rem);
   --lab-popup-bottom: calc(var(--lab-stats-bottom) + 3.45rem);
 }
@@ -705,6 +707,9 @@ onBeforeUnmount(() => {
 .deletion-actions { @apply flex justify-end gap-2 p-4; }
 .deletion-actions button { @apply min-h-10 px-3 disabled:opacity-40; }
 @media (min-width: 640px) {
-  .lab-content { --lab-bottom-action-size: 4.25rem; }
+  .lab-content { --lab-bottom-action-size: 4.25rem; --lab-bottom-action-gap: 0.9rem; }
+}
+@media (max-width: 420px) {
+  .lab-content { --lab-bottom-action-gap: 0.5rem; --lab-bottom-action-edge: 0.5rem; }
 }
 </style>

@@ -15,6 +15,13 @@
     Notes: Preserved JetBrains Mono. App.vue exclusively owns 100dvh while shell header/navigation own vertical safe areas. Green now means biological progress/positive commit, rose variation, violet TON, amber Stars/coin commerce, neutral dark secondary/recovery, and filled red only confirmed destructive/reset actions. Active pages use solid shared surfaces, sized touch controls, truthful copy, and icon-only close controls where an accessible cross already communicates close.
     Status: WAITING
 
+*** Agent Notes
+    [2026-07-14] Corrected Garden interaction geometry, Lab stat slots, and leaderboard ranking pages.
+    Files changed: src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, api/leaderboard.ts, scripts/core-invariants.mjs, tests/mvp/accountActionWiring.spec.ts, tests/mvp/persistenceContracts.spec.ts, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/social/README.md, api/README.md, src/components/TODO.org
+    Notes: Free Garden placement now starts by tapping the actual empty scene cell; only paid expansion retains a projected high-contrast Buy control. Flower labels use a multi-row grid. Lab Cells/Age cards each use one shared action-slot width and Expression uses two. Leaderboard pages retain authoritative pollen-descending order while starting after the separately highlighted top five, eliminating duplicate ranks. Code commit: f7c80f4.
+    Status: WAITING
+
 ** WAITING Lab tab rework and some side-edits
    New bottom bar tabs order: Chain (current dna market with same graph view as current tree view in lab, or d3-relaxed graph), Garden, Lab, Market, Hive (current Social).
    Under header and status line, floating elements on flower renderer:
