@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Recovered placed Garden growth and made eligible Mint actions connectable.
+     Files changed: src/store/gardenStore.js, src/components/GardenTab.vue, src/components/lab/{PhylogeneticTree,PhytoLab}.vue, tests/mvp/{gardenRevisionWiring,persistenceContracts}.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), src/components/README.md (COMPONENT), src/components/lab/README.md (COMPONENT), TODO.org
+     Notes: Slot inheritance and interrupted saves could produce an active placed record with growthInitialized false, while the elapsed loop skipped that state permanently. The shared initializer now runs from manual placement, placed bake completion, and elapsed recovery; initialization/growth failures remain visible on the Garden label. Eligible disconnected Mint controls now open TonConnect, while non-owned, busy, and wrong-network states remain disabled and transaction readiness is still rechecked before minting.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Restored immediate Garden entry and confirmed-minter auction permission.
      Files changed: src/App.vue, src/components/lab/PhytoLab.vue, src/contracts/lineage.js, api/_utils/tonCatalog.ts, tests/mvp/{applicationContracts,gardenRevisionWiring,marketStateContracts}.spec.ts
      Docs updated: api/{NEOLIT,README}.md, src/contracts/{NEOLIT,README}.md, src/components/market/README.md, src/components/lab/NEOLIT.md, TODO.org
