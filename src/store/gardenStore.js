@@ -340,7 +340,6 @@ export const useGardenStore = defineStore('garden', () => {
     const result = await mainStore.lineageAction('buyGardenSpot');
     spotCount.value = result.spotCount;
     spotPrice.value = result.spotPrice;
-    if (result.user) mainStore.applySnapshot(result.user);
     persistLocalState();
     return result;
   };

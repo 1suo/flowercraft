@@ -15,4 +15,10 @@ describe('Garden placement revision wiring', () => {
     expect(gardenStoreSource).toMatch(/lineageAction\('listGarden'\)[\s\S]*mainStore\.gardenPlacementRevision[\s\S]*acceptsGardenListing/);
     expect(gardenStoreSource).toMatch(/lineageAction\('saveGarden'[\s\S]*result\.placementRevision/);
   });
+
+  it('applies a spot-purchase user snapshot only at the shared lineage boundary', () => {
+    expect(mainStoreSource).toMatch(/const lineageAction[\s\S]*if \(data\?\.user\) applySnapshot\(data\.user\)/);
+    expect(gardenStoreSource).toMatch(/const buySpot[\s\S]*lineageAction\('buyGardenSpot'\)[\s\S]*spotCount\.value = result\.spotCount/);
+    expect(gardenStoreSource).not.toMatch(/buyGardenSpot'[\s\S]{0,240}applySnapshot/);
+  });
 });
