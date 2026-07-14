@@ -18,7 +18,7 @@
     <div class="actions">
       <span class="commerce-label">{{ walletOwnsDna ? 'YOUR WALLET DNA' : item.isForSale ? 'FIXED PRICE' : 'NOT LISTED' }}</span>
       <template v-if="walletOwnsDna">
-        <label class="price-field"><span>TON</span><input v-model.number="priceTon" type="number" min="0" step="0.01" aria-label="TON price" /></label>
+        <label class="price-field"><span>TON</span><input v-model.number="priceTon" type="number" min="0.01" step="0.01" aria-label="TON price" /></label>
         <button :disabled="!actions.list.enabled" :title="actionTitle('list')" @click="$emit('price', item, priceTon)">{{ item.isForSale ? 'UPDATE' : 'LIST' }}</button>
         <button v-if="item.isForSale" class="muted" :disabled="!actions.unlist.enabled" :title="actionTitle('unlist')" @click="$emit('unlist', item)">UNLIST</button>
       </template>
@@ -35,7 +35,7 @@
   </article>
 </template>
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Gavel, GitBranch, KeyRound, ShoppingCart } from 'lucide-vue-next';
 import { useStore } from '../../store/index.js';
 import { projectMarketActions } from '../../contracts/actionState.js';
@@ -46,13 +46,18 @@ const store = useStore();
 const priceTon = ref(Number(BigInt(props.item.tonPriceNano || '0')) / 1e9 || 0.1);
 const openingBid = ref(100);
 const bidAmount = ref(Math.max(1, Number(props.item.auction?.highestBid || props.item.auction?.openingBid || 0) + 10));
+const now = ref(Date.now());
+let clock: ReturnType<typeof setInterval> | null = null;
 const normalizedAddress = (value: unknown) => String(value || '').trim().toLowerCase();
 const walletOwnsDna = computed(() => Boolean(props.walletAddress && normalizedAddress(props.item.ownerAddress) === normalizedAddress(props.walletAddress)));
 const appAccessSeller = computed(() => props.item.canSellAccess === true);
 const auctionSeller = computed(() => String(props.item.auction?.sellerId || '') === String(store.profile?.id || ''));
 const tonPrice = computed(() => (Number(BigInt(props.item.tonPriceNano || '0')) / 1e9).toLocaleString(undefined, { maximumFractionDigits: 4 }));
 const ends = computed(() => new Date(props.item.auction?.endsAt || 0).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
-const ended = computed(() => Boolean(props.item.auction && props.item.auction.endsAt <= Date.now()));
+const ended = computed(() => Boolean(props.item.auction && props.item.auction.endsAt <= now.value));
+const currentBidEscrow = computed(() => String(props.item.auction?.highestBidderId || '') === String(store.profile?.id || '')
+  ? Math.max(0, Number(props.item.auction?.highestBid) || 0)
+  : 0);
 const minimumBid = computed(() => {
   const current = Number(props.item.auction?.highestBid) || 0;
   if (!current) return Math.max(1, Math.floor(Number(props.item.auction?.openingBid) || 1));
@@ -70,12 +75,17 @@ const actions = computed(() => projectMarketActions({
   auctionEnded: ended.value,
   auctionBidCount: Number(props.item.auction?.bidCount) || 0,
   auctionSeller: auctionSeller.value,
+  listPriceTon: priceTon.value,
+  openingBid: openingBid.value,
   coins: store.coins,
   bidAmount: bidAmount.value,
   minimumBid: minimumBid.value,
+  currentBidEscrow: currentBidEscrow.value,
 }));
 const actionTitle = (name: string) => (actions.value as Record<string, { reason?: string }>)[name]?.reason || '';
 const short = (value: unknown) => String(value || 'unknown').slice(0, 8);
+onMounted(() => { clock = setInterval(() => { now.value = Date.now(); }, 30_000); });
+onUnmounted(() => { if (clock) clearInterval(clock); });
 </script>
 <style scoped>
 .dna-card { @apply rounded-2xl border border-white/10 bg-white/5 p-3 transition-colors; }.dna-card.selected { @apply border-primary-500/60 bg-primary-500/5; }

@@ -108,27 +108,56 @@ export function projectMarketActions(input = {}) {
     auctionEnded = false,
     auctionBidCount = 0,
     auctionSeller = false,
+    listPriceTon = 0,
+    openingBid = 0,
     coins = 0,
     bidAmount = 0,
     minimumBid = 1,
+    currentBidEscrow = 0,
   } = input;
   const wallet = (options = {}) => actionState({ busy, connected: connected && walletConnected, requiresConnection: true, ...options });
   const server = (options = {}) => actionState({ busy, connected, requiresConnection: true, ...options });
   const normalizedBid = Math.max(0, Math.floor(Number(bidAmount) || 0));
   const normalizedMinimum = Math.max(1, Math.floor(Number(minimumBid) || 1));
+  const normalizedEscrow = Math.max(0, Math.floor(Number(currentBidEscrow) || 0));
+  const bidDebit = Math.max(0, normalizedBid - normalizedEscrow);
+  const validListPrice = Number.isFinite(Number(listPriceTon)) && Number(listPriceTon) > 0;
+  const validOpeningBid = Number.isSafeInteger(Number(openingBid)) && Number(openingBid) >= 1;
+  const listReason = !lineageAvailable
+    ? 'Lineage metadata is unavailable.'
+    : !walletOwnsDna
+      ? 'Connected wallet does not own this DNA.'
+      : !validListPrice
+        ? 'Enter a TON price greater than zero.'
+        : '';
+  const bidReason = !auctionActive
+    ? 'No active auction is available.'
+    : auctionEnded
+      ? 'This auction has ended.'
+      : auctionSeller
+        ? 'The seller cannot bid on this auction.'
+        : normalizedBid < normalizedMinimum
+          ? `Minimum bid is ${normalizedMinimum} coins.`
+          : 'Not enough coins for this bid increase.';
 
   return Object.freeze({
-    list: wallet({ available: walletOwnsDna && lineageAvailable, reason: lineageAvailable ? 'Connected wallet does not own this DNA.' : 'Lineage metadata is unavailable.' }),
+    list: wallet({ available: walletOwnsDna && lineageAvailable && validListPrice, reason: listReason }),
     unlist: wallet({ available: walletOwnsDna && listed, reason: listed ? 'Connected wallet does not own this DNA.' : 'This DNA is not listed.' }),
-    buy: wallet({ available: !walletOwnsDna && listed && lineageAvailable, reason: lineageAvailable ? 'This DNA is not listed for sale.' : 'Lineage metadata is unavailable.' }),
-    auction: server({ available: appAccessSeller && lineageAvailable && !auctionActive, reason: auctionActive ? 'An auction is already active.' : 'Only lineage sellers can auction access.' }),
+    buy: wallet({
+      available: !walletOwnsDna && listed && lineageAvailable,
+      reason: !lineageAvailable ? 'Lineage metadata is unavailable.' : walletOwnsDna ? 'Connected wallet already owns this DNA.' : 'This DNA is not listed for sale.',
+    }),
+    auction: server({
+      available: appAccessSeller && lineageAvailable && !auctionActive && validOpeningBid,
+      reason: auctionActive ? 'An auction is already active.' : !lineageAvailable ? 'Lineage metadata is unavailable.' : !appAccessSeller ? 'Only lineage sellers can auction access.' : 'Opening bid must be at least 1 coin.',
+    }),
     bid: server({
       available: auctionActive && !auctionEnded && !auctionSeller && normalizedBid >= normalizedMinimum,
       remaining: coins,
-      required: normalizedBid,
-      reason: normalizedBid < normalizedMinimum ? `Minimum bid is ${normalizedMinimum} coins.` : 'Not enough coins for this bid.',
+      required: bidDebit,
+      reason: bidReason,
     }),
-    settle: server({ available: auctionActive && auctionEnded, reason: 'Auction has not ended.' }),
+    settle: server({ available: auctionActive && auctionEnded, reason: auctionActive ? 'Auction has not ended.' : 'No active auction is available.' }),
     cancel: server({ available: auctionActive && auctionSeller && Number(auctionBidCount) <= 0, reason: Number(auctionBidCount) > 0 ? 'Auction already has bids.' : 'Only the seller can cancel this auction.' }),
   });
 }

@@ -42,7 +42,13 @@ describe('application data contracts', () => {
     expect(garden.mint.status).toBe(ACTION_STATUS.DISCONNECTED);
     const market = projectMarketActions({ connected: true, walletConnected: true, auctionActive: true, listed: true, lineageAvailable: true, coins: 50, bidAmount: 40, minimumBid: 60 });
     expect(market.bid.status).toBe(ACTION_STATUS.UNAVAILABLE);
-    expect(projectMarketActions({ connected: true, walletConnected: true, walletOwnsDna: true, lineageAvailable: true }).list.status).toBe(ACTION_STATUS.READY);
+    expect(projectMarketActions({ connected: true, walletConnected: true, walletOwnsDna: true, lineageAvailable: true, listPriceTon: 0.1 }).list.status).toBe(ACTION_STATUS.READY);
+    expect(projectMarketActions({ connected: true, walletConnected: true, walletOwnsDna: true, lineageAvailable: true, listPriceTon: 0 }).list.reason).toContain('greater than zero');
+    expect(projectMarketActions({ connected: true, appAccessSeller: true, lineageAvailable: true, openingBid: 0 }).auction.status).toBe(ACTION_STATUS.UNAVAILABLE);
+    const raisedBid = projectMarketActions({ connected: true, auctionActive: true, coins: 15, bidAmount: 120, minimumBid: 110, currentBidEscrow: 100 });
+    expect(raisedBid.bid.status).toBe(ACTION_STATUS.INSUFFICIENT);
+    expect(projectMarketActions({ connected: true, auctionActive: true, coins: 20, bidAmount: 120, minimumBid: 110, currentBidEscrow: 100 }).bid.status).toBe(ACTION_STATUS.READY);
+    expect(projectMarketActions({ connected: true, auctionActive: true, auctionEnded: true, bidAmount: 120, minimumBid: 110 }).bid.reason).toBe('This auction has ended.');
   });
 
   it('keeps local retry records but lets a successful server list own persisted placement', () => {

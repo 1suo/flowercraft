@@ -20,6 +20,11 @@ function marketNodeForUser(node: any, userId: string) {
   return { ...node, canSellAccess: Boolean(ownership?.permissions.sellAccess) };
 }
 
+async function activeAuctions() {
+  const snapshot = await db.collection('auctions').where('status', '==', 'active').limit(100).get();
+  return new Map(snapshot.docs.map((doc) => [doc.data().nodeId, { id: doc.id, ...doc.data() }]));
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const telegram = requireTelegramUser(req);
@@ -30,8 +35,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const graphValue = Array.isArray(req.query.graph) ? req.query.graph[0] : req.query.graph;
       if (graphValue !== undefined) {
         const tonDnaId = asInteger(graphValue, 0, Number.MAX_SAFE_INTEGER);
-        const graph = await tonGraphScope(tonDnaId);
-        return res.status(200).json({ ...graph, nodes: graph.nodes.map((node: any) => marketNodeForUser(node, userId)) });
+        const [graph, auctions] = await Promise.all([tonGraphScope(tonDnaId), activeAuctions()]);
+        return res.status(200).json({
+          ...graph,
+          nodes: graph.nodes.map((node: any) => ({
+            ...marketNodeForUser(node, userId),
+            auction: node.lineageNodeId ? auctions.get(node.lineageNodeId) || null : null,
+          })),
+        });
       }
       const sort = String(Array.isArray(req.query.sort) ? req.query.sort[0] : req.query.sort || 'latest');
       const filter = String(Array.isArray(req.query.filter) ? req.query.filter[0] : req.query.filter || 'all');
@@ -42,9 +53,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const pageSize = 20;
       const [chainNodes, auctionSnapshot] = await Promise.all([
         tonCatalog(),
-        db.collection('auctions').where('status', '==', 'active').limit(100).get(),
+        activeAuctions(),
       ]);
-      const auctions = new Map(auctionSnapshot.docs.map((doc) => [doc.data().nodeId, { id: doc.id, ...doc.data() }]));
+      const auctions = auctionSnapshot;
       let nodes = chainNodes.map((node) => ({
         ...marketNodeForUser(node, userId),
         auction: node.lineageNodeId ? auctions.get(node.lineageNodeId) || null : null,

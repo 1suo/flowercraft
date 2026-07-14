@@ -12,6 +12,7 @@ describe('market state contract wiring', () => {
     expect(marketApiSource).toMatch(/import \{ lineageOwnership \}[\s\S]*contracts\/lineage/);
     expect(marketApiSource).toMatch(/ownerAddress[\s\S]*owner_address[\s\S]*node\.ownerAddress/);
     expect(marketApiSource).toMatch(/marketNodeForUser[\s\S]*permissions\.sellAccess/);
+    expect(marketApiSource).toMatch(/tonGraphScope\(tonDnaId\)[\s\S]*activeAuctions\(\)[\s\S]*auction: node\.lineageNodeId/);
     expect(marketApiSource).toMatch(/lineageOwnership\(node\.data\(\), userId,[\s\S]*gardenCopy: gardenDoc\.exists[\s\S]*!ownership\.permissions\.sellAccess/);
     expect(marketApiSource).not.toMatch(/ownership\.localOwner/);
     expect(marketApiSource).not.toMatch(/node\.data\(\)\?\.creatorId !== userId && node\.data\(\)\?\.ownerUserId !== userId/);
@@ -20,6 +21,8 @@ describe('market state contract wiring', () => {
   it('projects DNA card commerce controls through the shared market action states', () => {
     expect(dnaItemSource).toMatch(/projectMarketActions/);
     expect(dnaItemSource).toMatch(/appAccessSeller[\s\S]*item\.canSellAccess === true/);
+    expect(dnaItemSource).toMatch(/currentBidEscrow[\s\S]*highestBidderId[\s\S]*projectMarketActions/);
+    expect(dnaItemSource).toMatch(/setInterval[\s\S]*now\.value = Date\.now\(\)[\s\S]*clearInterval/);
     expect(dnaItemSource).not.toMatch(/\[props\.item\.creatorId, props\.item\.ownerUserId\]/);
     expect(dnaItemSource).toMatch(/walletOwnsDna[\s\S]*ownerAddress[\s\S]*walletAddress/);
     expect(dnaItemSource).toMatch(/:disabled="!actions\.list\.enabled"[\s\S]*:disabled="!actions\.buy\.enabled"[\s\S]*:disabled="!actions\.bid\.enabled"/);
