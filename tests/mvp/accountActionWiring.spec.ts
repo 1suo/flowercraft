@@ -6,6 +6,8 @@ import leaderboardSource from '../../src/components/social/Leaderboard.vue?raw';
 import boostsSource from '../../src/components/market/BoostsSection.vue?raw';
 import licenseGateSource from '../../src/components/layout/LicenseGate.vue?raw';
 import mainStoreSource from '../../src/store/index.js?raw';
+import paymentsSource from '../../api/payments.ts?raw';
+import botSource from '../../api/bot.ts?raw';
 
 describe('account action contract wiring', () => {
   it('shares projected disabled states with every account action handler', () => {
@@ -21,9 +23,13 @@ describe('account action contract wiring', () => {
     expect(licenseGateSource).toMatch(/projectAccountActions[\s\S]*actions\.value\.buyLicense\.enabled/);
     expect(licenseGateSource).toMatch(/PRODUCTS\.license\.stars\.toLocaleString\(\)/);
     expect(licenseGateSource).toMatch(/PRODUCTS\.license\.description/);
+    expect(licenseGateSource).toMatch(/ECONOMY\.licenseReferralCount[\s\S]*ECONOMY\.qualifiedReferralGenerations/);
+    expect(licenseGateSource).not.toMatch(/invite five growers|accept ten generations/);
     expect(mainStoreSource).toMatch(/paymentsAvailable[\s\S]*openInvoice\.isAvailable/);
     expect(mainStoreSource).toMatch(/sharingAvailable[\s\S]*shareURL\.isAvailable/);
     expect(mainStoreSource).toMatch(/purchaseProduct[\s\S]*if \(!paymentsAvailable\.value\)[\s\S]*apiFetch\('\/api\/payments'/);
     expect(mainStoreSource).toMatch(/shareReferral[\s\S]*if \(!sharingAvailable\.value\)[\s\S]*shareURL\(/);
+    expect(paymentsSource).toMatch(/product\.license[\s\S]*rollUserRecord\(userDoc\.data\(\) \|\| \{\}\)\.license\.active[\s\S]*license_active/);
+    expect(botSource).toMatch(/pre_checkout_query[\s\S]*licenseAlreadyActive[\s\S]*!licenseAlreadyActive/);
   });
 });

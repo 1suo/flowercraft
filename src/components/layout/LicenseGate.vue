@@ -5,7 +5,7 @@
       <h2>EDENICA LICENSE</h2>
       <p>{{ PRODUCTS.license.description }}</p>
       <button :disabled="!actions.buyLicense.enabled" :title="actions.buyLicense.reason" @click="buy">{{ buying ? 'OPENING…' : store.license.active ? 'LICENSE ACTIVE' : `BUY FOR ${PRODUCTS.license.stars.toLocaleString()} STARS` }}</button>
-      <span>Or invite five growers who each accept ten generations.</span>
+      <span>Or invite {{ ECONOMY.licenseReferralCount }} growers who each accept {{ ECONOMY.qualifiedReferralGenerations }} generations.</span>
     </main>
   </div>
 </template>
@@ -16,6 +16,7 @@ import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore';
 import { projectAccountActions } from '../../contracts/actionState.js';
 import { PRODUCTS } from '../../contracts/commerce.js';
+import { ECONOMY } from '../../contracts/economy.js';
 const emit = defineEmits(['purchased']);
 const store = useStore();
 const ui = useUiStore();

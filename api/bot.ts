@@ -24,14 +24,23 @@ if (bot) {
   bot.on('pre_checkout_query', async (ctx) => {
     const query = ctx.preCheckoutQuery;
     const orderId = query.invoice_payload.startsWith('fc:') ? query.invoice_payload.slice(3) : '';
-    const order = orderId ? await db.collection('paymentOrders').doc(orderId).get() : null;
+    const [order, user] = await Promise.all([
+      orderId ? db.collection('paymentOrders').doc(orderId).get() : Promise.resolve(null),
+      db.collection('users').doc(String(query.from.id)).get(),
+    ]);
     const data = order?.data();
+    const product = data?.productId ? PRODUCTS[data.productId as keyof typeof PRODUCTS] : null;
+    const licenseAlreadyActive = Boolean(product && 'license' in product && product.license && user.exists && rollUserRecord(user.data() || {}).license.active);
     const valid = Boolean(
       data
+      && product
+      && user.exists
       && data.status === 'invoiced'
       && data.userId === String(query.from.id)
       && query.currency === 'XTR'
-      && Number(data.stars) === query.total_amount,
+      && Number(data.stars) === product.stars
+      && Number(data.stars) === query.total_amount
+      && !licenseAlreadyActive
     );
     await ctx.answerPreCheckoutQuery(valid, valid ? undefined : 'This FlowerCraft invoice is invalid or already used.');
   });
