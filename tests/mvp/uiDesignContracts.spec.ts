@@ -62,6 +62,7 @@ describe('mobile UI design contracts', () => {
     expect(actionButtonsSource).toMatch(/fc-control-primary[^\"]*action-keep/);
     expect(actionButtonsSource).toMatch(/fc-control-growth[^\"]*action-grow-ten/);
     expect(actionButtonsSource).toMatch(/fc-control-commerce-primary[^\"]*action-refill/);
+    expect(actionButtonsSource).toMatch(/class="action-coin-icon"[\s\S]*<i\/><i\/><i\/><i\/>[\s\S]*action-value/);
     expect(gardenSource).toMatch(/class="flower-detail fc-surface-strong"[\s\S]*fc-control-chain fc-control-chain-primary/);
     expect(gardenSource).toMatch(/\.flower-detail-actions > \.fc-icon-button[^}]*h-10 w-10/);
     expect(gardenSource).toContain(":class=\"{ 'fc-control-danger-primary': removeConfirm }\"");

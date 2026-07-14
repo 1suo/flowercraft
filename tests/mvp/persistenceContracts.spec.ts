@@ -206,7 +206,7 @@ describe('non-destructive lineage and Garden persistence', () => {
 
   it('places from free scene cells and reserves the projected control for purchases', () => {
     expect(gardenTabSource).toMatch(/class="lot-controls"[\s\S]*fc-control-commerce-primary[\s\S]*@click\.stop="buyLot\(lot\)"/);
-    expect(gardenTabSource).toMatch(/<Coins[\s\S]*<b>\{\{ garden\.spotPrice \}\}<\/b>/);
+    expect(gardenTabSource).toMatch(/class="garden-coin-icon"[\s\S]*<i\/><i\/><i\/><i\/>[\s\S]*<b>\{\{ garden\.spotPrice \}\}<\/b>/);
     expect(gardenTabSource).not.toMatch(/Buy spot|coins<\/small>/);
     expect(gardenTabSource).not.toMatch(/<Plus|<span>Place<\/span>|openFreeLot/);
     expect(gardenTabSource).toMatch(/translate3d\(\$\{lot\.x\}px, \$\{lot\.y\}px, 0\) translate\(-50%, -50%\)/);

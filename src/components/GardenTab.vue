@@ -40,7 +40,7 @@
           @pointerup.stop
           @click.stop="buyLot(lot)"
         >
-          <Coins :size="17" aria-hidden="true" />
+          <span class="garden-coin-icon" aria-hidden="true"><i/><i/><i/><i/></span>
           <b>{{ garden.spotPrice }}</b>
         </button>
       </div>
@@ -108,7 +108,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { useTonConnectUI } from '@townsquarelabs/ui-vue';
-import { Clock3, Coins, Eye, EyeOff, FlaskConical, Sparkles, Sprout, Wallet, X } from 'lucide-vue-next';
+import { Clock3, Eye, EyeOff, FlaskConical, Sparkles, Sprout, Wallet, X } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRenderProfile.js';
@@ -804,6 +804,8 @@ onBeforeUnmount(() => {
 .lot-controls { @apply pointer-events-none absolute inset-0 z-20 overflow-hidden; }
 .lot-control { @apply absolute left-0 top-0 h-10 min-w-0 rounded-lg px-2 text-[10px] shadow-surface; }
 .lot-control b { @apply font-mono font-normal; }
+.garden-coin-icon { @apply grid h-3.5 w-3.5 grid-cols-2 gap-px; }
+.garden-coin-icon i { @apply block rounded-full bg-dark-950/80; }
 .flower-detail { @apply absolute inset-x-3 bottom-3 z-30 flex flex-col gap-2 p-3; }
 .flower-detail-header { @apply flex items-center justify-between border-b border-glass-border pb-2; }
 .flower-detail-header > span { @apply font-mono text-[10px] text-primary-300; }

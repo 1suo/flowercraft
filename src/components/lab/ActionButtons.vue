@@ -82,7 +82,7 @@
         <ChevronsUp :size="22" aria-hidden="true" />
       </button>
       <button v-else class="action-button fc-control fc-control-commerce-primary action-bottom-right action-refill" type="button" :title="stateTitle('refill', `Refill growth for ${refillCost} coins`)" :aria-label="`Refill growth for ${refillCost} coins`" :disabled="!state('refill').enabled" @click="$emit('refill')">
-        <Coins :size="20" aria-hidden="true" /><span class="action-value">{{ refillCost }}</span>
+        <span class="action-coin-icon" aria-hidden="true"><i/><i/><i/><i/></span><span class="action-value">{{ refillCost }}</span>
       </button>
     </template>
     <template v-else>
@@ -120,7 +120,7 @@
         <ChevronsUp :size="22" aria-hidden="true" />
       </button>
       <button v-else class="action-button fc-control fc-control-commerce-primary action-bottom-right action-refill" type="button" :title="stateTitle('refill', `Refill growth for ${refillCost} coins`)" :aria-label="`Refill growth for ${refillCost} coins`" :disabled="!state('refill').enabled" @click="$emit('refill')">
-        <Coins :size="20" aria-hidden="true" /><span class="action-value">{{ refillCost }}</span>
+        <span class="action-coin-icon" aria-hidden="true"><i/><i/><i/><i/></span><span class="action-value">{{ refillCost }}</span>
       </button>
     </template>
   </div>
@@ -128,7 +128,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Check, ChevronsUp, Coins, Dices, Eye, FlaskConical, RefreshCw, SlidersHorizontal, Sparkles, X } from 'lucide-vue-next';
+import { Check, ChevronsUp, Dices, Eye, FlaskConical, RefreshCw, SlidersHorizontal, Sparkles, X } from 'lucide-vue-next';
 
 const props = withDefaults(defineProps<{
   hasDraft?: boolean
@@ -222,6 +222,8 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
   pointer-events: none;
 }
 .action-refill { @apply flex-col gap-0 pb-2; }
+.action-coin-icon { @apply grid h-5 w-5 grid-cols-2 gap-0.5; }
+.action-coin-icon i { @apply block rounded-full bg-dark-950/80; }
 
 @media (max-width: 420px) {
   .action-top-left,
