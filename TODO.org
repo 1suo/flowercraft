@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Added reload coverage for shared development task progression.
+     Files changed: tests/mvp/devSession.spec.ts
+     Docs updated: TODO.org
+     Notes: The development regression now proves that claimed-task index and accumulated future-task progress survive a reconstructed session using persisted browser state. Test commit: 133be0b. Eighteen focused progression/development tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Shared progression definitions and projection across backend and development state.
      Files changed: src/contracts/progression.js, api/_utils/{economy,users}.ts, src/store/devSession.js, tests/mvp/{economy,devSession}.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), src/components/social/README.md (COMPONENT), TODO.org
