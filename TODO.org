@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Made session synchronization latest-only and environment-correct.
+     Files changed: src/store/index.js, tests/mvp/syncRevision.spec.ts
+     Docs updated: TODO.org
+     Notes: Complete-snapshot revisions protected data but not the surrounding authentication state, so a late failed `syncData()` could clear a newer successful session. Sync reads now have their own revision and only the latest may apply, fail, or clear authentication. A signed sync also explicitly leaves the development adapter before requesting `/api/sync`, so an earlier unsigned fallback cannot trap later signed sessions in mock state. The concurrently edited store README was not swept into this commit. Code commit: be31855. Eleven focused sync/user/application tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Key-ranged specimen enumeration to the active account.
      Files changed: src/store/specimenRepository.js, tests/mvp/specimenRepositoryContract.spec.ts
      Docs updated: TODO.org
