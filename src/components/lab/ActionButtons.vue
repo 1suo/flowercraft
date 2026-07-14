@@ -13,8 +13,7 @@
         @pointercancel="$emit('compare-end')"
         @blur="$emit('compare-end')"
       >
-        <Eye :size="17" aria-hidden="true" />
-        <span class="action-label">Parent</span>
+        <Eye :size="22" aria-hidden="true" />
       </button>
       <button
         class="action-button fc-control fc-control-danger action-top-right action-discard"
@@ -24,12 +23,7 @@
         :disabled="!state('discard').enabled"
         @click="$emit('discard')"
       >
-        <X :size="17" aria-hidden="true" />
-        <span class="action-label">Discard</span>
-      </button>
-      <button v-if="!panelOpen" class="action-button fc-control action-settings" type="button" :title="stateTitle('settings', 'Mode settings')" aria-label="Mode settings" :disabled="!state('settings').enabled" @click="$emit('settings')">
-        <SlidersHorizontal :size="16" aria-hidden="true" />
-        <span class="action-label">Settings</span>
+        <X :size="22" aria-hidden="true" />
       </button>
       <button
         class="action-button fc-control fc-control-accent action-bottom-left action-mutate"
@@ -39,11 +33,10 @@
         :disabled="!state('draftAgain').enabled"
         @click="$emit('draft-again')"
       >
-        <Dices v-if="draftMode === 'new-lineage'" :size="17" aria-hidden="true" />
-        <FlaskConical v-else-if="draftMode === 'chemical-context'" :size="17" aria-hidden="true" />
-        <Sparkles v-else :size="17" aria-hidden="true" />
+        <Dices v-if="draftMode === 'new-lineage'" :size="22" aria-hidden="true" />
+        <FlaskConical v-else-if="draftMode === 'chemical-context'" :size="22" aria-hidden="true" />
+        <Sparkles v-else :size="22" aria-hidden="true" />
         <span v-if="draftMode === 'mutation'" class="action-count">{{ seedsRemaining }}</span>
-        <span class="action-label">{{ draftAgainShortLabel }}</span>
       </button>
       <button
         class="action-button fc-control fc-control-primary action-bottom-left-secondary action-keep"
@@ -53,8 +46,18 @@
         :disabled="!state('keep').enabled"
         @click="$emit('keep')"
       >
-        <Check :size="17" aria-hidden="true" />
-        <span class="action-label">Keep</span>
+        <Check :size="22" aria-hidden="true" />
+      </button>
+      <button
+        v-if="!panelOpen"
+        class="action-button fc-control action-bottom-center action-settings"
+        type="button"
+        :title="stateTitle('settings', 'Mode settings')"
+        aria-label="Mode settings"
+        :disabled="!state('settings').enabled"
+        @click="$emit('settings')"
+      >
+        <SlidersHorizontal :size="21" aria-hidden="true" />
       </button>
       <button
         class="action-button fc-control action-bottom-right-secondary action-regrow"
@@ -64,12 +67,11 @@
         :disabled="!state('regrow').enabled"
         @click="$emit('regrow')"
       >
-        <RefreshCw :size="17" aria-hidden="true" />
-        <span class="action-label">Regrow</span>
+        <RefreshCw :size="22" aria-hidden="true" />
       </button>
       <button
         v-if="hasDraft || !growthEmpty || busy"
-        class="action-button fc-control fc-control-primary action-bottom-right action-grow-ten"
+        class="action-button fc-control fc-control-growth action-bottom-right action-grow-ten"
         type="button"
         :title="stateTitle('grow', 'Grow 10 steps')"
         aria-label="Grow 10 steps"
@@ -77,11 +79,10 @@
         :style="growStyle"
         @click="$emit('grow', 10)"
       >
-        <ChevronsUp :size="17" aria-hidden="true" />
-        <span class="action-label">Grow 10</span>
+        <ChevronsUp :size="22" aria-hidden="true" />
       </button>
-      <button v-else class="action-button fc-control fc-control-commerce-primary action-bottom-right action-refill" type="button" :title="stateTitle('refill', `Refill growth for ${refillCost} coins`)" :disabled="!state('refill').enabled" @click="$emit('refill')">
-        <Coins :size="17" /><span class="action-label">Refill</span><span class="action-value">{{ refillCost }}</span>
+      <button v-else class="action-button fc-control fc-control-commerce-primary action-bottom-right action-refill" type="button" :title="stateTitle('refill', `Refill growth for ${refillCost} coins`)" :aria-label="`Refill growth for ${refillCost} coins`" :disabled="!state('refill').enabled" @click="$emit('refill')">
+        <Coins :size="20" aria-hidden="true" /><span class="action-value">{{ refillCost }}</span>
       </button>
     </template>
     <template v-else>
@@ -93,11 +94,9 @@
         :disabled="!state('mutate').enabled"
         @click="$emit('mutate')"
       >
-        <Sparkles :size="17" aria-hidden="true" />
+        <Sparkles :size="22" aria-hidden="true" />
         <span class="action-count">{{ seedsRemaining }}</span>
-        <span class="action-label">Mutate</span>
       </button>
-      <span class="action-slot action-bottom-left-secondary" aria-hidden="true"></span>
       <button
         class="action-button fc-control action-bottom-right-secondary action-regrow"
         type="button"
@@ -106,12 +105,11 @@
         :disabled="!state('regrow').enabled"
         @click="$emit('regrow')"
       >
-        <RefreshCw :size="17" aria-hidden="true" />
-        <span class="action-label">Regrow</span>
+        <RefreshCw :size="22" aria-hidden="true" />
       </button>
       <button
         v-if="!growthEmpty || busy"
-        class="action-button fc-control fc-control-primary action-bottom-right action-grow-ten"
+        class="action-button fc-control fc-control-growth action-bottom-right action-grow-ten"
         type="button"
         :title="stateTitle('grow', 'Grow 10 steps')"
         aria-label="Grow 10 steps"
@@ -119,11 +117,10 @@
         :style="growStyle"
         @click="$emit('grow', 10)"
       >
-        <ChevronsUp :size="17" aria-hidden="true" />
-        <span class="action-label">Grow 10</span>
+        <ChevronsUp :size="22" aria-hidden="true" />
       </button>
-      <button v-else class="action-button fc-control fc-control-commerce-primary action-bottom-right action-refill" type="button" :title="stateTitle('refill', `Refill growth for ${refillCost} coins`)" :disabled="!state('refill').enabled" @click="$emit('refill')">
-        <Coins :size="17" /><span class="action-label">Refill</span><span class="action-value">{{ refillCost }}</span>
+      <button v-else class="action-button fc-control fc-control-commerce-primary action-bottom-right action-refill" type="button" :title="stateTitle('refill', `Refill growth for ${refillCost} coins`)" :aria-label="`Refill growth for ${refillCost} coins`" :disabled="!state('refill').enabled" @click="$emit('refill')">
+        <Coins :size="20" aria-hidden="true" /><span class="action-value">{{ refillCost }}</span>
       </button>
     </template>
   </div>
@@ -158,11 +155,10 @@ const props = withDefaults(defineProps<{
 const state = (name: string) => props.states[name] || { enabled: false, reason: 'Action state is unavailable.' };
 const stateTitle = (name: string, fallback: string) => state(name).enabled || !state(name).reason ? fallback : state(name).reason;
 
-const growStyle = computed(() => ({ '--growth-progress': `${Math.round(Math.max(0, Math.min(1, props.growthProgress)) * 100)}%` }));
+const growStyle = computed(() => ({ '--growth-angle': `${Math.round(Math.max(0, Math.min(1, props.growthProgress)) * 360)}deg` }));
 const draftAgainLabel = computed(() => props.draftMode === 'new-lineage'
   ? 'Generate another lineage'
   : props.draftMode === 'chemical-context' ? 'Randomize chemical context' : 'Mutate again');
-const draftAgainShortLabel = computed(() => props.draftMode === 'new-lineage' ? 'Randomize' : props.draftMode === 'chemical-context' ? 'Randomize' : 'Mutate');
 const keepLabel = computed(() => props.draftMode === 'new-lineage'
   ? 'Create lineage'
   : props.draftMode === 'chemical-context' ? 'Link chemical context' : 'Keep generation');
@@ -173,97 +169,66 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
 <style scoped>
 .action-buttons {
   @apply pointer-events-none absolute inset-0 z-[70];
-  --lab-action-size: 3.1rem;
-  --lab-action-gutter: 0.375rem;
-  --lab-action-slot: calc((100vw - (var(--lab-action-gutter) * 2)) / 4);
-  --lab-action-width: calc(var(--lab-action-slot) - 0.25rem);
+  --lab-action-size: var(--lab-bottom-action-size, 3.5rem);
+  --lab-action-gap: 0.75rem;
+  --lab-action-edge: 1rem;
 }
 
 .action-button {
-  @apply relative justify-center;
-  width: var(--lab-action-width);
+  @apply pointer-events-auto absolute justify-center rounded-2xl p-0 shadow-surface active:translate-y-px;
+  width: var(--lab-action-size);
   height: var(--lab-action-size);
 }
 .action-button svg { @apply shrink-0; }
-.action-slot {
-  @apply absolute pointer-events-none;
-  width: var(--lab-action-width);
-  height: var(--lab-action-size);
-}
-.action-label { @apply min-w-0 truncate font-mono text-[9px] uppercase leading-none; }
-.action-value { @apply ml-auto shrink-0 font-mono text-[9px] leading-none; }
+.action-value { @apply absolute bottom-1 font-mono text-[7px] leading-none; }
 
 .action-top-left {
-  @apply absolute;
   top: 5rem;
-  left: calc(1rem + env(safe-area-inset-left));
+  left: calc(var(--lab-action-edge) + env(safe-area-inset-left));
 }
 
 .action-top-right {
-  @apply absolute;
   top: 5rem;
-  right: calc(1rem + env(safe-area-inset-right));
+  right: calc(var(--lab-action-edge) + env(safe-area-inset-right));
 }
-
-.action-bottom-left,
-.action-bottom-left-secondary,
-.action-bottom-right-secondary,
-.action-bottom-right {
-  @apply absolute;
-  bottom: var(--lab-bottom-action-inset, calc(1rem + env(safe-area-inset-bottom)));
-}
-
-.action-bottom-left {
-  left: var(--lab-action-gutter);
-}
-
-.action-bottom-left-secondary {
-  left: calc(var(--lab-action-gutter) + var(--lab-action-slot));
-}
-
-.action-bottom-right {
-  left: calc(var(--lab-action-gutter) + var(--lab-action-slot) + var(--lab-action-slot) + var(--lab-action-slot));
-}
-
-.action-bottom-right-secondary {
-  left: calc(var(--lab-action-gutter) + var(--lab-action-slot) + var(--lab-action-slot));
-}
-
-.action-settings { @apply absolute; bottom: var(--lab-settings-bottom, calc(5.75rem + env(safe-area-inset-bottom))); left: var(--lab-action-gutter); width: var(--lab-action-width); height: var(--lab-settings-size, 3.1rem); }
 .draft-actions .action-top-left,
 .draft-actions .action-top-right {
   top: var(--lab-mode-control-top, calc(13.75rem + env(safe-area-inset-top)));
 }
 
+.action-bottom-left,
+.action-bottom-left-secondary,
+.action-bottom-center,
+.action-bottom-right-secondary,
+.action-bottom-right { bottom: var(--lab-bottom-action-inset, 1rem); }
+.action-bottom-left { left: calc(var(--lab-action-edge) + env(safe-area-inset-left)); }
+.action-bottom-left-secondary { left: calc(var(--lab-action-edge) + var(--lab-action-size) + var(--lab-action-gap) + env(safe-area-inset-left)); }
+.action-bottom-center { left: calc(50% - (var(--lab-action-size) / 2)); }
+.action-bottom-right { right: calc(var(--lab-action-edge) + env(safe-area-inset-right)); }
+.action-bottom-right-secondary { right: calc(var(--lab-action-edge) + var(--lab-action-size) + var(--lab-action-gap) + env(safe-area-inset-right)); }
+
 .action-count { @apply absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-md bg-dark-950 px-1 font-mono text-[7px] text-white shadow-sm; }
 
-.action-grow-ten {
-  @apply pb-2.5;
-}
 .action-grow-ten::before {
   content: '';
   position: absolute;
-  left: 0.45rem;
-  right: 0.45rem;
-  bottom: 0.35rem;
-  height: 2px;
-  border-radius: 999px;
-  background: linear-gradient(to right, currentColor var(--growth-progress), rgb(255 255 255 / .12) 0);
+  inset: -3px;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(currentColor var(--growth-angle), rgb(255 255 255 / .10) 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
   pointer-events: none;
 }
+.action-refill { @apply flex-col gap-0 pb-2; }
 
 @media (min-width: 640px) {
-  .action-buttons {
-    --lab-action-size: 3.55rem;
-  }
+  .action-buttons { --lab-action-gap: 0.9rem; }
 }
 
 @media (max-width: 420px) {
-  .action-buttons {
-    --lab-action-size: 3.3rem;
-  }
-  .action-button { @apply gap-1 px-1.5; }
-  .action-label { @apply text-[9px]; }
+  .action-buttons { --lab-action-edge: 0.75rem; --lab-action-gap: 0.5rem; }
 
   .action-top-left,
   .action-top-right {
@@ -274,6 +239,5 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
   .draft-actions .action-top-right {
     top: var(--lab-mode-control-top, calc(13.5rem + env(safe-area-inset-top)));
   }
-  .action-settings { bottom: var(--lab-settings-bottom, calc(5.25rem + env(safe-area-inset-bottom))); }
 }
 </style>

@@ -7,7 +7,6 @@
           <div class="tree-title"><strong>{{ title }}</strong><small>{{ subtitle || `${nodes.length} retained flowers` }}</small></div>
           <div class="tree-header-actions">
             <button v-if="allowNewLineage" type="button" class="new fc-control" aria-label="Start new lineage" :disabled="!newLineageState.enabled" :title="newLineageState.reason || 'Start new lineage'" @click="requestNewLineage"><Dices :size="15" /><span>New</span></button>
-            <button v-if="allowDeleteSelected" type="button" class="delete fc-control fc-control-danger" aria-label="Delete selected lineage subtree" :disabled="!deleteState.enabled" :title="deleteState.reason || 'Delete selected lineage subtree'" @click="requestDelete"><Trash2 :size="15" /><span>Delete</span></button>
             <button type="button" class="fc-icon-button" aria-label="Close lineage tree" @click="emit('close')"><X :size="15" /></button>
           </div>
         </header>
@@ -16,24 +15,37 @@
             <svg class="tree-connectors" :width="treeLayout.width" :height="treeLayout.height" aria-hidden="true">
               <path v-for="edge in treeLayout.edges" :key="edge.id" :d="edge.path" />
             </svg>
-            <button
+            <div
               v-for="entry in treeLayout.nodes"
               :key="entry.node.id"
-              class="tree-node"
-              :class="{ active: entry.node.id === selectedNodeId, disabled: !isSelectable(entry.node) }"
+              class="tree-node-entry"
               :style="{ transform: `translate3d(${entry.x}px, ${entry.y}px, 0)` }"
-              role="treeitem"
-              :aria-level="entry.column + 1"
-              :aria-selected="entry.node.id === selectedNodeId"
-              :disabled="!isSelectable(entry.node)"
-              :title="nodeTitle(entry.node)"
-              @click="select(entry.node)"
             >
-              <FlowerThumbnail class="tree-thumbnail" :src="entry.node.thumbnailUrl" :node-id="entry.node.id" :fallback-size="13" />
-              <span class="tree-generation">G{{ entry.node.generationNum ?? entry.node.generation ?? 0 }}</span>
-              <span v-if="contextHashLabel(entry.node)" class="tree-context"><Link2 :size="8" />{{ contextHashLabel(entry.node) }}</span>
-              <span v-if="entry.node.tonDnaId != null" class="tree-ton">#{{ entry.node.tonDnaId }}</span>
-            </button>
+              <button
+                class="tree-node"
+                :class="{ active: entry.node.id === selectedNodeId, disabled: !isSelectable(entry.node) }"
+                role="treeitem"
+                :aria-level="entry.column + 1"
+                :aria-selected="entry.node.id === selectedNodeId"
+                :disabled="!isSelectable(entry.node)"
+                :title="nodeTitle(entry.node)"
+                @click="select(entry.node)"
+              >
+                <FlowerThumbnail class="tree-thumbnail" :src="entry.node.thumbnailUrl" :node-id="entry.node.id" :fallback-size="13" />
+                <span class="tree-generation">G{{ entry.node.generationNum ?? entry.node.generation ?? 0 }}</span>
+                <span v-if="contextHashLabel(entry.node)" class="tree-context"><Link2 :size="8" />{{ contextHashLabel(entry.node) }}</span>
+                <span v-if="entry.node.tonDnaId != null" class="tree-ton">#{{ entry.node.tonDnaId }}</span>
+              </button>
+              <button
+                v-if="entry.node.id === selectedNodeId && allowDeleteSelected"
+                type="button"
+                class="tree-node-delete fc-icon-button fc-control-danger"
+                aria-label="Delete selected lineage subtree"
+                :disabled="!deleteState.enabled"
+                :title="deleteState.reason || 'Delete selected lineage subtree'"
+                @click.stop="requestDelete(entry.node.id)"
+              ><Trash2 :size="14" aria-hidden="true" /></button>
+            </div>
           </div>
           <p v-else>No retained lineages.</p>
         </div>
@@ -76,12 +88,12 @@ const props = withDefaults(defineProps<{
   dropdownTop: 'calc(13.25rem + env(safe-area-inset-top))',
 });
 
-const emit = defineEmits<{ close: []; select: [node: any]; 'new-lineage': []; 'delete-selected': [] }>();
+const emit = defineEmits<{ close: []; select: [node: any]; 'new-lineage': []; 'delete-selected': [nodeId: string] }>();
 const selectable = computed(() => props.selectableNodeIds ? new Set(props.selectableNodeIds) : null);
 const dropdownStyle = computed(() => props.variant === 'dropdown' ? { '--tree-dropdown-top': props.dropdownTop } : undefined);
 const isSelectable = (node: any) => !selectable.value || selectable.value.has(node.id);
 const requestNewLineage = () => { if (props.newLineageState.enabled) emit('new-lineage'); };
-const requestDelete = () => { if (props.deleteState.enabled) emit('delete-selected'); };
+const requestDelete = (nodeId: string) => { if (props.deleteState.enabled) emit('delete-selected', nodeId); };
 
 const TREE_COLUMN_WIDTH = 82;
 const TREE_ROW_HEIGHT = 78;
@@ -164,9 +176,11 @@ const select = (node: any) => { if (isSelectable(node)) emit('select', node); };
 .lineage-canvas { @apply relative min-w-full; }
 .tree-connectors { @apply pointer-events-none absolute inset-0 overflow-visible; }
 .tree-connectors path { fill: none; stroke: rgb(255 255 255 / .18); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
-.tree-node { @apply absolute left-0 top-0 h-[60px] w-[60px] overflow-hidden rounded-xl border border-glass-border bg-dark-900 text-left shadow-md transition-[border-color,filter] hover:border-white/25 hover:brightness-110; }
+.tree-node-entry { @apply absolute left-0 top-0 h-[60px] w-[60px] overflow-visible; }
+.tree-node { @apply relative h-full w-full overflow-hidden rounded-xl border border-glass-border bg-dark-900 text-left shadow-md transition-[border-color,filter] hover:border-white/25 hover:brightness-110; }
 .tree-node.active { @apply border-primary-400/55 ring-1 ring-primary-400/20; }
 .tree-node.disabled { @apply cursor-not-allowed grayscale opacity-35; }
+.tree-node-delete { @apply absolute -bottom-2 -right-2 z-10 h-10 w-10 border-red-400/30 bg-dark-950 text-red-200 shadow-md; }
 .tree-thumbnail { @apply h-full w-full rounded-xl; }
 .tree-generation { @apply absolute left-1 top-1 rounded-md bg-black/65 px-1 font-mono text-[7px] text-white; }
 .tree-context { @apply absolute bottom-1 left-1 flex max-w-[3.25rem] items-center gap-0.5 truncate rounded-full bg-black/70 px-1 py-0.5 font-mono text-[6px] text-primary-100; }

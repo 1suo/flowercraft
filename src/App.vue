@@ -12,7 +12,7 @@
       <template v-else>
         <AppHeader v-bind="header" />
         <main class="main-content">
-          <PhytoLab ref="labRef" v-show="currentPage === 'lab'" @open-garden="openGarden" />
+          <PhytoLab ref="labRef" v-show="currentPage === 'lab'" :active="currentPage === 'lab'" @open-garden="openGarden" />
           <GardenTab v-if="currentPage === 'garden'" @open-lab="openLab" />
           <DnaMarket v-else-if="currentPage === 'chain'" mode="chain" />
           <ChemistryTab v-else-if="currentPage === 'chemistry'" />

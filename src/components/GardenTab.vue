@@ -29,7 +29,7 @@
           v-for="lot in lotControls"
           :key="lot.key"
           class="lot-control fc-control"
-          :class="[lot.kind, lot.kind === 'buy' ? 'fc-control-commerce-primary' : 'fc-control-primary']"
+          :class="[lot.kind, { 'fc-control-commerce-primary': lot.kind === 'buy' }]"
           :style="{ transform: `translate3d(${lot.x}px, ${lot.y}px, 0) translate(-50%, 12px)`, visibility: lot.visible ? 'visible' : 'hidden' }"
           :disabled="!lotAction(lot).enabled"
           :aria-label="lot.kind === 'buy' ? `Buy Garden spot for ${garden.spotPrice} coins` : `Place a flower in spot ${lot.slotIndex + 1}`"
