@@ -106,6 +106,7 @@ export const useLineageStore = defineStore('lineage', () => {
     name: patch.name || `G${Number(node?.generation) || 0} context`,
     source: clone(contextSource || []),
     createdAt: patch.createdAt || Date.now(),
+    isDefault: Boolean(patch.isDefault),
   });
 
   const attachContextLibraryEntry = (node, contextSource, patch = {}) => {
@@ -121,7 +122,7 @@ export const useLineageStore = defineStore('lineage', () => {
       (entry.id && candidate.id === entry.id) || sameContextSource(candidate.source, source)
     ));
     if (index >= 0) library[index] = { ...library[index], ...entry, source };
-    else library.push(entry);
+    else library.push({ ...entry, isDefault: library.length === 0 });
     return library;
   };
 
