@@ -213,7 +213,8 @@ describe('development Telegram session fallback', () => {
   });
 
   it('uses the complete shared sequential task progression', () => {
-    const session = createDevelopmentSession(1_000);
+    const storage = memoryStorage();
+    const session = createDevelopmentSession(1_000, { storage });
     expect(session.snapshot.task).toMatchObject({ index: 0, current: { id: 'age-10' } });
     expect(session.snapshot.task.upcoming.map((task) => task.id)).toEqual(['cells-100', 'mint-lineage', 'accept-3']);
     const reservation = session.gameAction('reserveGrowth', { requestedCells: 100 });
@@ -222,5 +223,7 @@ describe('development Telegram session fallback', () => {
     expect(session.snapshot.task).toMatchObject({ index: 1, current: { id: 'cells-100', progress: 100, claimable: true } });
     session.gameAction('claimTask', { taskId: 'cells-100' });
     expect(session.snapshot.task).toMatchObject({ index: 2, current: { id: 'mint-lineage' } });
+    const reloaded = createDevelopmentSession(2_000, { storage });
+    expect(reloaded.snapshot.task).toMatchObject({ index: 2, current: { id: 'mint-lineage' } });
   });
 });
