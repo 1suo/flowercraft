@@ -104,6 +104,7 @@ export class Query {
   where(field: string, op: string, value: any) {
     validateField(field);
     if (!['==', '>=', '<=', 'array-contains', 'in'].includes(op)) throw new Error(`Unsupported query operator: ${op}`);
+    if (op === 'in' && (!Array.isArray(value) || value.length > 500)) throw new Error('Membership query requires an array of at most 500 values');
     return new Query(this.path, [...this.filters, { field, op, value }], this.ordering, this.rowLimit, this.rowOffset);
   }
 

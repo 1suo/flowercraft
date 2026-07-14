@@ -35,5 +35,7 @@ describe('Supabase database adapter', () => {
     expect(databaseSource).toMatch(/'array-contains', 'in'/);
     expect(databaseSource).toMatch(/filter\.op === 'in'[\s\S]*jsonb_array_elements_text\(\$\$\{index\}::jsonb\)/);
     expect(databaseSource).toMatch(/JSON\.stringify\(Array\.isArray\(filter\.value\) \? filter\.value\.map\(String\) : \[\]\)/);
+    expect(() => db.collection('auctions').where('nodeId', 'in', 'node-1')).toThrow(/array of at most 500/);
+    expect(() => db.collection('auctions').where('nodeId', 'in', Array.from({ length: 501 }, (_, index) => `node-${index}`))).toThrow(/array of at most 500/);
   });
 });
