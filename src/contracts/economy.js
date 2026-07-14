@@ -41,3 +41,13 @@ export function nextUtcDay(now = Date.now()) {
   const date = new Date(now);
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
 }
+
+export function auctionMinimumBid(currentBid, openingBid) {
+  const current = Math.max(0, Math.floor(Number(currentBid) || 0));
+  const opening = Math.max(1, Math.floor(Number(openingBid) || 1));
+  if (!current) return opening;
+  return current + Math.max(
+    ECONOMY.auctionMinIncrementCoins,
+    Math.ceil(current * ECONOMY.auctionMinIncrementPercent / 100),
+  );
+}

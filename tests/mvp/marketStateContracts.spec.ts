@@ -26,6 +26,8 @@ describe('market state contract wiring', () => {
     expect(dnaItemSource).toMatch(/projectMarketActions/);
     expect(dnaItemSource).toMatch(/appAccessSeller[\s\S]*item\.canSellAccess === true/);
     expect(dnaItemSource).toMatch(/currentBidEscrow[\s\S]*highestBidderId[\s\S]*projectMarketActions/);
+    expect(dnaItemSource).toMatch(/import \{ auctionMinimumBid \}[\s\S]*bidAmount = ref\(auctionMinimumBid[\s\S]*minimumBid = computed\(\(\) => auctionMinimumBid/);
+    expect(dnaItemSource).not.toMatch(/Math\.max\(10, Math\.ceil\(current \* 0\.05\)\)/);
     expect(dnaItemSource).toMatch(/setInterval[\s\S]*now\.value = Date\.now\(\)[\s\S]*clearInterval/);
     expect(dnaItemSource).not.toMatch(/\[props\.item\.creatorId, props\.item\.ownerUserId\]/);
     expect(dnaItemSource).toMatch(/walletOwnsDna[\s\S]*sameTonAddress\(props\.item\.ownerAddress, props\.walletAddress\)/);

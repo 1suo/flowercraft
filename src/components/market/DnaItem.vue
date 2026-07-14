@@ -39,6 +39,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Gavel, GitBranch, KeyRound, ShoppingCart } from 'lucide-vue-next';
 import { useStore } from '../../store/index.js';
 import { projectMarketActions } from '../../contracts/actionState.js';
+import { auctionMinimumBid } from '../../contracts/economy.js';
 import { sameTonAddress } from '../../contracts/tonAddress.js';
 import FlowerThumbnail from '../ui/FlowerThumbnail.vue';
 const props = withDefaults(defineProps<{ item: any; selected?: boolean; busy?: boolean; walletAddress?: string }>(), { busy: false, walletAddress: '' });
@@ -46,7 +47,7 @@ const emit = defineEmits(['center', 'buy', 'price', 'unlist', 'auction', 'bid', 
 const store = useStore();
 const priceTon = ref(Number(BigInt(props.item.tonPriceNano || '0')) / 1e9 || 0.1);
 const openingBid = ref(100);
-const bidAmount = ref(Math.max(1, Number(props.item.auction?.highestBid || props.item.auction?.openingBid || 0) + 10));
+const bidAmount = ref(auctionMinimumBid(props.item.auction?.highestBid, props.item.auction?.openingBid));
 const now = ref(Date.now());
 let clock: ReturnType<typeof setInterval> | null = null;
 const walletOwnsDna = computed(() => sameTonAddress(props.item.ownerAddress, props.walletAddress));
@@ -58,11 +59,7 @@ const ended = computed(() => Boolean(props.item.auction && props.item.auction.en
 const currentBidEscrow = computed(() => String(props.item.auction?.highestBidderId || '') === String(store.profile?.id || '')
   ? Math.max(0, Number(props.item.auction?.highestBid) || 0)
   : 0);
-const minimumBid = computed(() => {
-  const current = Number(props.item.auction?.highestBid) || 0;
-  if (!current) return Math.max(1, Math.floor(Number(props.item.auction?.openingBid) || 1));
-  return current + Math.max(10, Math.ceil(current * 0.05));
-});
+const minimumBid = computed(() => auctionMinimumBid(props.item.auction?.highestBid, props.item.auction?.openingBid));
 const actions = computed(() => projectMarketActions({
   busy: props.busy,
   connected: store.authenticated,

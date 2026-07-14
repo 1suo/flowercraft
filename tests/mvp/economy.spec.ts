@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LAUNCH_TASKS, POLLEN_LEAGUES, leagueForPollen as sharedLeagueForPollen, projectTaskState } from '../../src/contracts/progression.js';
 import { PRODUCTS as SHARED_PRODUCTS, PURCHASE_PRODUCTS } from '../../src/contracts/commerce.js';
-import { ECONOMY as SHARED_ECONOMY, growthRefillCost as sharedGrowthRefillCost, nextUtcDay as sharedNextUtcDay, utcDayKey as sharedUtcDayKey } from '../../src/contracts/economy.js';
+import { ECONOMY as SHARED_ECONOMY, auctionMinimumBid as sharedAuctionMinimumBid, growthRefillCost as sharedGrowthRefillCost, nextUtcDay as sharedNextUtcDay, utcDayKey as sharedUtcDayKey } from '../../src/contracts/economy.js';
 import { ECONOMY, LEAGUES, PRODUCTS, TASKS, auctionMinimumBid, growthRefillCost, leagueForPollen, nextUtcDay, resourceLimits, utcDayKey } from '../../api/_utils/economy';
 import gardenStoreSource from '../../src/store/gardenStore.js?raw';
 import referralSource from '../../src/components/social/ReferralProgram.vue?raw';
@@ -24,6 +24,7 @@ describe('MVP economy', () => {
   });
 
   it('requires the larger of ten coins and five percent for rebids', () => {
+    expect(auctionMinimumBid).toBe(sharedAuctionMinimumBid);
     expect(auctionMinimumBid(0, 25)).toBe(25);
     expect(auctionMinimumBid(100, 1)).toBe(110);
     expect(auctionMinimumBid(1_000, 1)).toBe(1_050);
