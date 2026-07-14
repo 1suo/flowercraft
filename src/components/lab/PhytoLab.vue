@@ -650,14 +650,7 @@ const bakeActiveToGarden = async () => {
   return gardenStore.bakeSelected(specimen, plantEvolutionRef.value?.getStats?.() || {});
 };
 
-const openGarden = async () => {
-  try {
-    await bakeActiveToGarden();
-  } catch (error) {
-    uiStore.addToast({ type: 'error', title: 'Garden snapshot failed', message: error instanceof Error ? error.message : 'The current flower could not be saved.' });
-  }
-  emit('open-garden');
-};
+const openGarden = () => emit('open-garden');
 
 defineExpose({ prepareGarden: bakeActiveToGarden });
 

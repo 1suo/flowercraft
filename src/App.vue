@@ -53,10 +53,12 @@ import AppHeader from './components/layout/AppHeader.vue';
 import { useStore } from './store/index.js';
 import { useLineageStore } from './store/lineageStore.js';
 import { useGardenStore } from './store/gardenStore.js';
+import { useUiStore } from './store/uiStore';
 
 const store = useStore();
 const lineageStore = useLineageStore();
 const gardenStore = useGardenStore();
+const uiStore = useUiStore();
 const currentPage = ref('lab');
 const labRef = ref<any>(null);
 const devFeatures = import.meta.env.VITE_ENABLE_DEV_TABS === 'true';
@@ -95,9 +97,15 @@ const handleNavigation = async (page: string) => {
   currentPage.value = page === 'chemistry' && !store.license.active ? 'license' : page;
 };
 
-const openGarden = async () => {
-  await labRef.value?.prepareGarden?.();
+const openGarden = () => {
   currentPage.value = 'garden';
+  void Promise.resolve(labRef.value?.prepareGarden?.()).catch((error) => {
+    uiStore.addToast({
+      type: 'error',
+      title: 'Garden snapshot failed',
+      message: error instanceof Error ? error.message : 'The current flower could not be saved.',
+    });
+  });
 };
 
 const openLab = () => { currentPage.value = 'lab'; };

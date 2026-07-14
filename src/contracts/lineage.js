@@ -14,16 +14,17 @@ export const LINEAGE_KIND = Object.freeze({
 export function lineageOwnership(node, userId, evidence = {}) {
   const minted = node?.tonDnaId !== null && node?.tonDnaId !== undefined;
   const creator = sameIdentity(node?.creatorId, userId);
+  const minter = minted && sameIdentity(node?.mintedByUserId, userId);
   const assignedOwner = !minted && sameIdentity(node?.ownerUserId, userId);
   const retainedLocal = !minted && Boolean(evidence.localGarden || evidence.ownershipKey);
   const local = !minted && (creator || assignedOwner || retainedLocal);
   const retainedCopy = Boolean(evidence.gardenCopy || evidence.localGarden);
   const entitled = Boolean(evidence.entitlement);
-  const hasCopy = local || creator || retainedCopy || entitled;
-  const maintainsNode = creator || local;
+  const hasCopy = local || creator || minter || retainedCopy || entitled;
+  const maintainsNode = creator || minter || local;
   const kind = local
     ? LINEAGE_KIND.LOCAL
-    : minted && creator
+    : minted && (creator || minter)
       ? LINEAGE_KIND.MINTED
       : minted && hasCopy
         ? LINEAGE_KIND.ACQUIRED
@@ -33,6 +34,7 @@ export function lineageOwnership(node, userId, evidence = {}) {
     kind,
     minted,
     creator,
+    minter,
     hasCopy,
     permissions: Object.freeze({
       view: hasCopy,
