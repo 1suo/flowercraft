@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ACTION_STATUS, actionState, projectAccountActions, projectGardenActions, projectLabActions, projectMarketActions } from '../../src/contracts/actionState.js';
-import { reconcileGardenItems } from '../../src/contracts/gardenState.js';
+import { acceptsGardenListing, reconcileGardenItems } from '../../src/contracts/gardenState.js';
 import { LINEAGE_KIND, gardenProtectionFor, lineageMintRecorderId, lineageNodeForUser, lineageOwnership } from '../../src/contracts/lineage.js';
 import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../../src/contracts/userState.js';
 
@@ -93,5 +93,12 @@ describe('application data contracts', () => {
       expect.objectContaining({ nodeId: 'kept', slotIndex: 2, placementRevision: 9 }),
     ]));
     expect(result.some((item) => item.nodeId === 'stale')).toBe(false);
+  });
+
+  it('accepts only garden listings at least as new as the current placement state', () => {
+    expect(acceptsGardenListing(9, 8)).toBe(false);
+    expect(acceptsGardenListing(9, 9)).toBe(true);
+    expect(acceptsGardenListing(9, 10)).toBe(true);
+    expect(reconcileGardenItems([{ nodeId: 'kept', serverSynced: true }], [{ slotIndex: 1 }])).toEqual([]);
   });
 });

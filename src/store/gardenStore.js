@@ -6,7 +6,7 @@ import { useLineageStore } from './lineageStore.js';
 import { toServerSpecimenRecord } from '../flower/specimenSnapshot.js';
 import { loadGardenSpecimen, saveGardenSpecimen } from './specimenRepository.js';
 import { gardenProtectionFor } from '../contracts/lineage.js';
-import { placementRevision as normalizePlacementRevision, reconcileGardenItems } from '../contracts/gardenState.js';
+import { acceptsGardenListing, placementRevision as normalizePlacementRevision, reconcileGardenItems } from '../contracts/gardenState.js';
 
 const GARDEN_STEP_MS = 60_000;
 const CHECKPOINT_STEPS = 10;
@@ -281,6 +281,7 @@ export const useGardenStore = defineStore('garden', () => {
     if (locallyStored.length) items.value = locallyStored;
     try {
       const result = await mainStore.lineageAction('listGarden');
+      if (!acceptsGardenListing(placementRevision.value, result?.placementRevision)) return items.value;
       const serverItems = Array.isArray(result?.items) ? result.items : [];
       const merged = new Map(locallyStored.map((item) => [item.nodeId, item]));
       for (const item of serverItems) {
@@ -389,7 +390,7 @@ export const useGardenStore = defineStore('garden', () => {
       }
     }
     const result = await mainStore.lineageAction('setGardenSlot', { nodeId: placementNodeId, slotIndex });
-    if (normalizePlacementRevision(result.placementRevision) < placementRevision.value) return result;
+    if (!acceptsGardenListing(placementRevision.value, result.placementRevision)) return result;
     placementRevision.value = normalizePlacementRevision(result.placementRevision);
     items.value = items.value.map((candidate) => ({
       ...candidate,
