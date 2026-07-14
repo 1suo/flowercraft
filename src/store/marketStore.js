@@ -34,7 +34,8 @@ export const useMarketStore = defineStore('market', () => {
       const owner = options.ownerAddress ? `&ownerAddress=${encodeURIComponent(options.ownerAddress)}` : '';
       const result = await mainStore.apiFetch(`/api/market?sort=${encodeURIComponent(sort.value)}&filter=${encodeURIComponent(filter.value)}&page=${nextPage}${owner}`);
       if (revision !== readRevision) return result;
-      items.value = nextPage === 1 ? result.items : [...items.value, ...result.items];
+      const acceptedItems = nextPage === 1 ? result.items : [...items.value, ...result.items];
+      items.value = [...new Map(acceptedItems.map((item) => [String(item.id), item])).values()];
       for (const item of result.items || []) {
         if (!item.lineageNodeId || !lineageStore.nodes[item.lineageNodeId]) continue;
         lineageStore.nodes[item.lineageNodeId] = {

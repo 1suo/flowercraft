@@ -40,6 +40,7 @@ describe('market state contract wiring', () => {
     expect(dnaMarketSectionSource).toMatch(/sameTonAddress\(item\.ownerAddress, connectedWalletAddress\.value\)/);
     expect(marketStoreSource).toMatch(/ownerAddress=\$\{encodeURIComponent\(options\.ownerAddress\)\}/);
     expect(marketStoreSource).toMatch(/readRevision[\s\S]*revision !== readRevision[\s\S]*if \(revision === readRevision\) loading\.value = false/);
+    expect(marketStoreSource).toMatch(/acceptedItems = nextPage === 1[\s\S]*new Map\(acceptedItems\.map\(\(item\) => \[String\(item\.id\), item\]\)\)/);
     expect(marketStoreSource).toMatch(/resetCatalog[\s\S]*readRevision \+= 1[\s\S]*items\.value = \[\][\s\S]*graph\.value = \{ centerId: null/);
     expect(dnaMarketSectionSource).toMatch(/watch\(connectedWalletAddress[\s\S]*market\.resetCatalog\(\)[\s\S]*if \(!address\) return/);
     expect(dnaMarketSectionSource).toMatch(/const actionBusy = ref\(false\)/);
