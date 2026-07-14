@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Aligned Market card action states and graph commerce data with auction server semantics.
+     Files changed: src/contracts/actionState.js, api/market.ts, src/components/market/DnaItem.vue, tests/mvp/{applicationContracts,marketStateContracts}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Grid and graph entries now carry identical active-auction and seller projections. Listing and auction creation validate entered amounts; bid states distinguish inactive, ended, seller, minimum, and insufficient-resource causes. A returning highest bidder is checked against only the increase beyond existing escrow, matching the transaction debit, and mounted cards refresh auction expiry. Code commit: 2044af6. Focused tests and an isolated clean-HEAD typecheck pass; the shared worktree typecheck remains blocked by concurrent unstaged Lab changes.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Enforced preview and Market seller capabilities through the actual lineage ownership permission contract.
      Files changed: src/contracts/lineage.js, api/{market,previews}.ts, src/components/market/DnaItem.vue, tests/mvp/{applicationContracts,marketStateContracts}.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org

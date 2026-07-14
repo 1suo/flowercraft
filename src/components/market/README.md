@@ -5,7 +5,7 @@ The Market provides fixed-price TON DNA ownership transfers through Edenica DNA 
 
 ## Views and Data Flow
 - Grid view pages server projections and filters by latest, popular, price direction, or auction state.
-- Graph view centers a selected lineage node, loads two ancestor and two descendant levels (maximum 60 nodes), and recenters on selection.
+- Graph view centers a selected lineage node, loads two ancestor and two descendant levels (maximum 60 nodes), and recenters on selection. Graph nodes carry the same active-auction and user-scoped seller projection as grid entries, so opening the graph does not erase commerce state.
 - Chain tab mode is graph-first and wallet-scoped. A missing TON wallet is a disconnected state, not an empty minted-DNA result; only a connected wallet with no returned entries shows the on-chain empty state.
 - Cards use a defined header/provenance/metrics/commerce hierarchy. Summaries expose labeled children, ownership purchases, access acquisitions, bids, TON sale state, and attached/inherited context without relying on icon-only counters.
 - TON actions use the generated v2 wrapper and environment-selected network/address. Ownership confirmation precedes backend entitlement recording.
@@ -15,6 +15,7 @@ The Market provides fixed-price TON DNA ownership transfers through Edenica DNA 
 ## Coin Auctions
 - Auctions last 24 hours and sell non-exclusive lineage access without changing TON ownership.
 - Minimum increment is the greater of 10 coins or 5%. A bid escrows the new amount and refunds the displaced leader transactionally.
+- A bidder who already leads needs available coins only for the increase above their existing escrow. The card refreshes closing-time state while mounted and reports closed, seller, minimum, and insufficient-coin states separately.
 - Bids in the final five minutes extend closing by five minutes. Seller cancellation is allowed only before the first bid.
 - Idempotent settlement pays 95% to the seller, burns 5%, and creates the winner entitlement.
 
