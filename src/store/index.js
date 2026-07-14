@@ -122,9 +122,16 @@ export const useStore = defineStore('main', () => {
     return data.result;
   };
 
-  const lineageAction = async (action, payload = {}) => usingDevelopmentSession.value
-    ? developmentSession.lineageAction(action, payload)
-    : apiFetch('/api/lineages', { method: 'POST', body: JSON.stringify({ action, payload }) });
+  const lineageAction = async (action, payload = {}) => {
+    const data = usingDevelopmentSession.value
+      ? await developmentSession.lineageAction(action, payload)
+      : await apiFetch('/api/lineages', { method: 'POST', body: JSON.stringify({ action, payload }) });
+    if (data?.user) applySnapshot(data.user);
+    if (data?.acquiredNodeId) {
+      acquiredNodeIds.value = [...new Set([...acquiredNodeIds.value, String(data.acquiredNodeId)])];
+    }
+    return data;
+  };
 
   const marketAction = async (action, payload = {}) => apiFetch('/api/market', {
     method: 'POST',

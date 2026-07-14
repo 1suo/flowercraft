@@ -452,9 +452,12 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       return { node: clone(node) };
     }
     if (action === 'acquireTon') {
-      if (!snapshot.acquiredNodeIds.includes(node.id)) snapshot.acquiredNodeIds.push(node.id);
+      const acquired = !snapshot.acquiredNodeIds.includes(node.id);
+      const walletChanged = snapshot.walletAddress !== payload.walletAddress;
+      if (acquired) snapshot.acquiredNodeIds.push(node.id);
       snapshot.walletAddress = payload.walletAddress;
-      return { node: clone(node) };
+      if (acquired || walletChanged) snapshot.stateRevision += 1;
+      return { node: clone(node), acquiredNodeId: node.id };
     }
     throw new Error(`Development lineage action ${action} is unavailable.`);
   };

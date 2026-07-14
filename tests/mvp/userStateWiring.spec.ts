@@ -8,5 +8,7 @@ describe('user state contract wiring', () => {
     expect(mainStoreSource).toMatch(/userSnapshotParts\(incoming\)[\s\S]*acceptUserSnapshot/);
     expect(mainStoreSource).toMatch(/if \(accepted === user\)[\s\S]*acquiredNodeIds\.value[\s\S]*referralLink\.value/);
     expect(mainStoreSource).toMatch(/const referral = computed[\s\S]*link: referralLink\.value/);
+    expect(mainStoreSource).toMatch(/lineageAction[\s\S]*data\?\.user[\s\S]*applySnapshot\(data\.user\)/);
+    expect(mainStoreSource).toMatch(/data\?\.acquiredNodeId[\s\S]*new Set\(\[\.\.\.acquiredNodeIds\.value/);
   });
 });

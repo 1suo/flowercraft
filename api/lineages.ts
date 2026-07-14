@@ -27,6 +27,14 @@ function serializeGarden(doc: DocumentSnapshot) {
   return { nodeId: doc.id, ...serverGardenRecord(doc.data() || {}) };
 }
 
+function userWithWallet(userDoc: DocumentSnapshot, walletAddress: string, now: number, forceRevision = false) {
+  const user = rollUserRecord(userDoc.data() || {}, now);
+  const walletChanged = user.walletAddress !== walletAddress;
+  user.walletAddress = walletAddress;
+  if (walletChanged || forceRevision) bumpUserRevision(user);
+  return user;
+}
+
 function serverGardenRecord(value: any) {
   const { bakedMesh: _bakedMesh, specimen: rawSpecimen, targetSpecimen: rawTarget, gardenSpecimen: rawGarden, ...record } = value || {};
   const legacySpecimen = rawSpecimen?.biology ? { version: 1, biology: rawSpecimen.biology } : null;
@@ -211,7 +219,7 @@ async function recoverTonEntry(nodeId: string, walletAddress: string, userId: st
           updatedAt: attachedAt,
         });
         if (freshGarden.exists) tx.update(freshGarden.ref, { tonDnaId: dnaId, pollenActiveAt: attachedAt, protection: 'minted', updatedAt: attachedAt });
-        tx.update(userDoc.ref, { walletAddress });
+        tx.set(userDoc.ref, userWithWallet(userDoc, walletAddress, attachedAt));
       });
       await publishNodePreview(nodeId, dnaId).catch(() => null);
       return dnaId;
@@ -1185,7 +1193,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (claimed.docs.some((doc) => doc.id !== nodeId)) {
         throw new ApiError(409, 'ton_attachment_conflict', 'This TON DNA is already attached to its canonical lineage node');
       }
-      await db.runTransaction(async (tx) => {
+      const updatedUser = await db.runTransaction(async (tx) => {
         const [nodeDoc, userDoc] = await Promise.all([tx.get(nodeRef), tx.get(db.collection('users').doc(userId))]);
         const gardenDoc = await tx.get(db.collection('users').doc(userId).collection('garden').doc(nodeId));
         const locallyOwned = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
@@ -1208,10 +1216,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           updatedAt: now,
         });
         if (gardenDoc.exists) tx.update(gardenDoc.ref, { tonDnaId, pollenActiveAt: now, protection: 'minted', updatedAt: now });
-        tx.update(userDoc.ref, { walletAddress });
+        const user = userWithWallet(userDoc, walletAddress, now);
+        tx.set(userDoc.ref, user);
+        return user;
       });
       await publishNodePreview(nodeId, tonDnaId).catch(() => null);
-      return res.status(200).json({ nodeId, tonDnaId });
+      return res.status(200).json({ nodeId, tonDnaId, user: userSnapshot(updatedUser, now) });
     }
 
     if (action === 'recoverTon') {
@@ -1235,7 +1245,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!nodeDoc.exists || nodeDoc.data()?.tonDnaId === null) throw new ApiError(404, 'ton_dna_not_found', 'Lineage node is not minted');
       const entry = await verifyTonOwner(BigInt(nodeDoc.data()?.tonDnaId), walletAddress);
       const entitlementRef = db.collection('users').doc(userId).collection('entitlements').doc(nodeId);
-      await db.runTransaction(async (tx) => {
+      const acquisition = await db.runTransaction(async (tx) => {
         const [freshNode, userDoc, existingEntitlement] = await Promise.all([
           tx.get(nodeRef),
           tx.get(db.collection('users').doc(userId)),
@@ -1251,9 +1261,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           accessCount: Math.max(0, Number(freshNode.data()?.accessCount) || 0) + (existingEntitlement.exists ? 0 : 1),
           updatedAt: now,
         });
-        tx.update(userDoc.ref, { walletAddress });
+        const acquired = !existingEntitlement.exists;
+        const user = userWithWallet(userDoc, walletAddress, now, acquired);
+        tx.set(userDoc.ref, user);
+        return { acquired, user };
       });
-      return res.status(200).json({ nodeId, acquired: true });
+      return res.status(200).json({
+        nodeId,
+        acquired: true,
+        acquiredNodeId: nodeId,
+        entitlementCreated: acquisition.acquired,
+        user: userSnapshot(acquisition.user, now),
+      });
     }
 
     if (action === 'loadNode') {
