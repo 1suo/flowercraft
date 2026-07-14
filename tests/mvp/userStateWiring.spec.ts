@@ -23,6 +23,6 @@ describe('user state contract wiring', () => {
     expect(mainStoreSource).toMatch(/fetchLeaderboard[\s\S]*leaderboardLoading\.value = true[\s\S]*leaderboardError\.value[\s\S]*revision === leaderboardReadRevision[\s\S]*leaderboardLoading\.value = false/);
     expect(mainStoreSource).toMatch(/fetchNotifications[\s\S]*\+\+notificationReadRevision[\s\S]*revision !== notificationReadRevision[\s\S]*new Map/);
     expect(mainStoreSource).toMatch(/fetchNotifications[\s\S]*notificationsLoading\.value = true[\s\S]*notificationsError\.value[\s\S]*revision === notificationReadRevision[\s\S]*notificationsLoading\.value = false/);
-    expect(mainStoreSource).toMatch(/markNotificationsRead[\s\S]*notificationReadRevision \+= 1[\s\S]*apiFetch\('\/api\/notifications'/);
+    expect(mainStoreSource).toMatch(/markNotificationsRead[\s\S]*notificationReadRevision \+= 1[\s\S]*notificationsLoading\.value = false[\s\S]*apiFetch\('\/api\/notifications'[\s\S]*notificationReadRevision \+= 1[\s\S]*notificationsLoading\.value = false[\s\S]*notificationsError\.value = ''/);
   });
 });

@@ -222,8 +222,11 @@ export const useStore = defineStore('main', () => {
   const markNotificationsRead = async (ids) => {
     if (!ids?.length) return;
     notificationReadRevision += 1;
+    notificationsLoading.value = false;
     const result = await apiFetch('/api/notifications', { method: 'POST', body: JSON.stringify({ ids }) });
     notificationReadRevision += 1;
+    notificationsLoading.value = false;
+    notificationsError.value = '';
     notifications.value = notifications.value.map((item) => ids.includes(item.id) ? { ...item, read: true } : item);
     if (result.user) applySnapshot(result.user);
   };
