@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Completed application-wide action, ownership, growth-refill, and account-state enforcement.
+     Files changed: api/lineages.ts, src/App.vue, src/contracts/actionState.js, src/components/{GardenTab,ChemicalRenderer}.vue, src/components/lab/*.vue, src/flower/{bioWorker,flower,hypergraph}.js, src/store/{gardenStore,lineageStore}.js, shared UI components, tests/mvp/*Contracts.spec.ts
+     Docs updated: README.md, api/README.md, src/contracts/README.md, src/components/README.md, src/components/lab/README.md, src/components/{layout,ui}/README.md, src/flower/README.md, src/store/README.md, TODO.org, src/components/TODO.org
+     Notes: Integrated the settled UI rework with fail-closed shared action states at both presentation and handler boundaries. Garden and Lab minting use canonical TON readiness; lineage mint preflight cannot mutate server state before that check. All lineage endpoint authorization now consumes the shared ownership projection. Grow 10 reports capacity-blocked topology rewrites and exposes early Refill instead of remaining a no-op. Accepted account identity changes reset hydrated lineage/Garden state, terminate pending workers, and invalidate stale persistence completions. Session-only Chemistry contexts are labeled accurately. Code commit: a7d8968. All 135 MVP tests and Vue typechecking pass in the integrated worktree.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Separated confirmed Market mutations from refresh failures.
      Files changed: src/components/market/DnaMarketSection.vue, tests/mvp/marketStateContracts.spec.ts
      Docs updated: src/components/market/README.md (COMPONENT), TODO.org

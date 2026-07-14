@@ -63,7 +63,7 @@ Tracked Supabase Postgres schema and indexes. See `supabase/README.md`.
 - The CPU hot path uses O(1) registry reuse for known molecules, direct formal-field reaction energy, revision-keyed ecology caches, staggered bounded reaction attempts, and a synchronous post-absorption transport snapshot. Neighbor flux is iteration-order independent, while renderer-only transfer telemetry is spatially rotated and bounded independently from the transported chemistry.
 
 ### 1. Flower Growth Loop
-The authenticated application keeps the Lab component mounted while other tabs are visible, preserving its renderer, worker, grown flower, draft, and local lineage cursor for the browser session.
+The authenticated application keeps the Lab component mounted while other tabs are visible, preserving its renderer, worker, grown flower, draft, and local lineage cursor for the browser session. If synchronization accepts a different Telegram identity, the shell resets the account-scoped Lab/Garden stores and terminates their pending local workers before the new account is rendered.
 
 1. `Flower` instance instantiated within `bioWorker.js` with a `Genotype`.
 2. UI or mutation preview flow sends `grow(steps)` message to worker.
@@ -75,7 +75,7 @@ The authenticated application keeps the Lab component mounted while other tabs a
    - **Reaction:** Deterministic background reactions and synthesis based on molecular topology, descriptor bytes, topology context, and VM action state (no runtime RNG).
    - **Update:** 64-bit Descriptor recomputed to sync physical and metabolic state.
    - **Reproductive Flux:** Descriptor/topology/VM phase projections can emit pollen particles as chemical mass leaving cells and can condense seeds as flower-level genotype+chemistry artifacts; seed variation uses deterministic context-derived mutation drivers.
-5. Worker sends an `update` after every requested grow step and a final `growComplete`. The optional `maxNewCells` budget is unbounded when omitted/null; only an explicit finite value caps new topology during that request.
+5. Worker sends an `update` after every requested grow step and a final `growComplete`. The optional `maxNewCells` budget is unbounded when omitted/null; only an explicit finite value caps new topology during that request. Capacity-rejected hypergraph rewrites report their required allocation width through `capacityBlockedRequired`; Lab uses that signal to replace a repeatedly no-op Grow 10 action with the authoritative early-refill action even when a small unusable remainder exists.
 6. Physics Worker and Renderer sync with sanitized Hypergraph graph data:
    - Physics links are unique unordered pairs; self-links are not emitted.
    - Existing node positions/velocities are preserved by id, while new nodes are seeded near connected preserved neighbors.
