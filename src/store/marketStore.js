@@ -14,13 +14,26 @@ export const useMarketStore = defineStore('market', () => {
   const graph = ref(/** @type {any} */ ({ centerId: null, nodes: [], contexts: {} }));
   const loading = ref(false);
   const error = ref('');
+  let readRevision = 0;
+
+  const resetCatalog = () => {
+    readRevision += 1;
+    items.value = [];
+    page.value = 1;
+    hasMore.value = false;
+    graph.value = { centerId: null, nodes: [], contexts: {} };
+    loading.value = false;
+    error.value = '';
+  };
 
   const fetchItems = async (nextPage = 1, options = {}) => {
+    const revision = ++readRevision;
     loading.value = true;
     error.value = '';
     try {
       const owner = options.ownerAddress ? `&ownerAddress=${encodeURIComponent(options.ownerAddress)}` : '';
       const result = await mainStore.apiFetch(`/api/market?sort=${encodeURIComponent(sort.value)}&filter=${encodeURIComponent(filter.value)}&page=${nextPage}${owner}`);
+      if (revision !== readRevision) return result;
       items.value = nextPage === 1 ? result.items : [...items.value, ...result.items];
       for (const item of result.items || []) {
         if (!item.lineageNodeId || !lineageStore.nodes[item.lineageNodeId]) continue;
@@ -36,22 +49,30 @@ export const useMarketStore = defineStore('market', () => {
       hasMore.value = result.hasMore;
       return result;
     } catch (cause) {
+      if (revision !== readRevision) return null;
       error.value = cause instanceof Error ? cause.message : 'Market unavailable.';
       throw cause;
-    } finally { loading.value = false; }
+    } finally {
+      if (revision === readRevision) loading.value = false;
+    }
   };
 
   const fetchGraph = async (nodeId) => {
+    const revision = ++readRevision;
     loading.value = true;
     error.value = '';
     try {
       const tonDnaId = String(nodeId).startsWith('ton:') ? String(nodeId).slice(4) : String(nodeId);
-      graph.value = await mainStore.apiFetch(`/api/market?graph=${encodeURIComponent(tonDnaId)}`);
-      return graph.value;
+      const result = await mainStore.apiFetch(`/api/market?graph=${encodeURIComponent(tonDnaId)}`);
+      if (revision === readRevision) graph.value = result;
+      return result;
     } catch (cause) {
+      if (revision !== readRevision) return null;
       error.value = cause instanceof Error ? cause.message : 'Lineage graph unavailable.';
       throw cause;
-    } finally { loading.value = false; }
+    } finally {
+      if (revision === readRevision) loading.value = false;
+    }
   };
 
   const setSort = async (value) => { sort.value = value; return fetchItems(1); };
@@ -61,5 +82,5 @@ export const useMarketStore = defineStore('market', () => {
   const settle = (auctionId) => mainStore.marketAction('settleAuction', { auctionId });
   const cancel = (auctionId) => mainStore.marketAction('cancelAuction', { auctionId });
 
-  return { items, page, hasMore, sort, filter, graph, loading, error, fetchItems, fetchGraph, setSort, setFilter, createAuction, bid, settle, cancel };
+  return { items, page, hasMore, sort, filter, graph, loading, error, resetCatalog, fetchItems, fetchGraph, setSort, setFilter, createAuction, bid, settle, cancel };
 });

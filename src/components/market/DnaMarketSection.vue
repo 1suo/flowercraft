@@ -62,8 +62,7 @@ onMounted(async () => {
 });
 watch(connectedWalletAddress, async (address) => {
   if (props.context !== 'chain') return;
-  market.items = [];
-  market.graph = { centerId: null, nodes: [], contexts: {} };
+  market.resetCatalog();
   selectedId.value = null;
   if (!address) return;
   await refresh();

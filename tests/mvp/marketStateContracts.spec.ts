@@ -37,6 +37,9 @@ describe('market state contract wiring', () => {
     expect(dnaMarketSectionSource).toMatch(/fetchItems\(page,[\s\S]*ownerAddress: connectedWalletAddress\.value/);
     expect(dnaMarketSectionSource).toMatch(/sameTonAddress\(item\.ownerAddress, connectedWalletAddress\.value\)/);
     expect(marketStoreSource).toMatch(/ownerAddress=\$\{encodeURIComponent\(options\.ownerAddress\)\}/);
+    expect(marketStoreSource).toMatch(/readRevision[\s\S]*revision !== readRevision[\s\S]*if \(revision === readRevision\) loading\.value = false/);
+    expect(marketStoreSource).toMatch(/resetCatalog[\s\S]*readRevision \+= 1[\s\S]*items\.value = \[\][\s\S]*graph\.value = \{ centerId: null/);
+    expect(dnaMarketSectionSource).toMatch(/watch\(connectedWalletAddress[\s\S]*market\.resetCatalog\(\)[\s\S]*if \(!address\) return/);
     expect(dnaMarketSectionSource).toMatch(/const actionBusy = ref\(false\)/);
     expect(dnaMarketSectionSource).toMatch(/:busy="actionBusy"[\s\S]*:wallet-address="connectedWalletAddress"/);
   });
