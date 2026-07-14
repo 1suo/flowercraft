@@ -9,10 +9,17 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Key-ranged specimen enumeration to the active account.
+     Files changed: src/store/specimenRepository.js, tests/mvp/specimenRepositoryContract.spec.ts
+     Docs updated: TODO.org
+     Notes: IndexedDB lineage enumeration now supplies the active user's key range to `getAll`, with a compatibility fallback when `IDBKeyRange` is unavailable. It therefore avoids loading other accounts' specimen graphs before applying the lineage/Garden record boundary. Same-account Garden rows remain in the shared object-store read and are filtered afterward; no stronger I/O claim is made. Code commit: 237e27d. The focused repository test and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Separated lineage enumeration from Garden-current IndexedDB snapshots.
      Files changed: src/store/specimenRepository.js, tests/mvp/specimenRepositoryContract.spec.ts
      Docs updated: TODO.org
-     Notes: The shared object store contains both retained lineage targets and Garden-current snapshots, but `listSpecimens()` is consumed only by lineage bootstrap. It now excludes records marked `garden` while preserving exact user scoping and the legacy key-prefix fallback, avoiding hydration of large irrelevant biology records. The concurrently edited store README was not swept into this commit. Code commit: 2e0a928. Eight focused repository/specimen tests and typechecking pass.
+     Notes: The shared object store contains both retained lineage targets and Garden-current snapshots, but `listSpecimens()` is consumed only by lineage bootstrap. It now excludes records marked `garden` while preserving exact user scoping and the legacy key-prefix fallback, avoiding lineage processing of irrelevant Garden records. The concurrently edited store README was not swept into this commit. Code commit: 2e0a928. Eight focused repository/specimen tests and typechecking pass.
      Status: WAITING
 
 *** Agent Notes
