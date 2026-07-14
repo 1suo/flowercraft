@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Aligned persisted development resource windows with production.
+     Files changed: src/contracts/economy.js, api/_utils/economy.ts, src/store/devSession.js, tests/mvp/{devSession,economy}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), TODO.org
+     Notes: UTC-day key/next-boundary functions are now shared. Development persistence records the claimed daily day, rolls expired growth and seed windows on reload, clears obsolete reservations, restores daily claimability on the next UTC day, revisions visible rollover once, and uses the shared referral target during legacy migration. Code commit: 1809b63. Forty-seven focused economy/user/development tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Aligned persisted referral normalization with the snapshot contract.
      Files changed: api/_utils/users.ts, tests/mvp/users.spec.ts
      Docs updated: api/README.md (CONTAINER), TODO.org
