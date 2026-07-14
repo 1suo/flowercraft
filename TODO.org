@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Revisioned resource rollover on idempotent game-event replay.
+     Files changed: api/game.ts, tests/mvp/gameReplayState.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: A repeated game request now compares the stored snapshot with request-time rolled state before its early idempotent return. If growth/seed/daily state changed since the original event, the API bumps stateRevision and persists that rolled record before returning the original result. Code commit: 268c2e4. Seventeen focused economy/user/replay tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Unified visible user-state revision checks across non-game persistence paths.
      Files changed: api/_utils/users.ts, api/{lineages,sync,notifications}.ts, tests/mvp/{users,syncRevision,notificationState,lineageUserState}.spec.ts
      Docs updated: api/README.md (CONTAINER), TODO.org
