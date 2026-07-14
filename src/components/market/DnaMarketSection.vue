@@ -80,9 +80,15 @@ const act = async (title, callback) => {
   try {
     await callback();
     ui.addToast({ type:'success', title, message:'Market state will refresh from confirmed data.' });
-    await refresh();
   } catch(error) {
     ui.addToast({ type:'error', title:`${title} failed`, message:error instanceof Error ? error.message : 'Market action failed.' });
+    actionBusy.value = false;
+    return;
+  }
+  try {
+    await refresh();
+  } catch(error) {
+    ui.addToast({ type:'error', title:'Market refresh failed', message:error instanceof Error ? `The action completed, but refreshed data is unavailable: ${error.message}` : 'The action completed, but refreshed Market data is unavailable.' });
   } finally {
     actionBusy.value = false;
   }

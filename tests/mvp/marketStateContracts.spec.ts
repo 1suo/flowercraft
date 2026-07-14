@@ -80,6 +80,7 @@ describe('market state contract wiring', () => {
     expect(dnaMarketSectionSource).toMatch(/setPrice[\s\S]*const ownerAddress = readyWalletAddress\(\)[\s\S]*setDnaPrice\([^\n]*ownerAddress\)[\s\S]*toggleDnaSale\([^\n]*ownerAddress\)[\s\S]*walletAddress:ownerAddress/);
     expect(dnaMarketSectionSource).toMatch(/unlist[\s\S]*const ownerAddress = readyWalletAddress\(\)[\s\S]*toggleDnaSale\([^\n]*ownerAddress\)[\s\S]*walletAddress:ownerAddress/);
     expect(dnaMarketSectionSource).toMatch(/const actionBusy = ref\(false\)/);
+    expect(dnaMarketSectionSource).toMatch(/await callback\(\)[\s\S]*\} catch\(error\) \{[\s\S]*`\$\{title\} failed`[\s\S]*actionBusy\.value = false;[\s\S]*return;[\s\S]*try \{[\s\S]*await refresh\(\)[\s\S]*Market refresh failed[\s\S]*The action completed[\s\S]*finally[\s\S]*actionBusy\.value = false/);
     expect(dnaMarketSectionSource).toMatch(/:busy="actionBusy"[\s\S]*:wallet-address="connectedWalletAddress"/);
   });
 });
