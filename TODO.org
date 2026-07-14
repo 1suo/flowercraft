@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Tightened the executable complete UserSnapshot schema.
+     Files changed: src/contracts/userState.js, tests/mvp/applicationContracts.spec.ts
+     Docs updated: TODO.org
+     Notes: Snapshot validation now requires strict numeric types, complete license/referral/task shapes, nullable wallet identity, valid league bounds, and exact growth/seed conservation. Malformed nested tasks or internally inconsistent resource totals cannot replace valid state even with a newer revision. Code commit: 0b8aca7. Twenty-nine focused tests and an isolated clean-HEAD typecheck pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Moved Telegram capability checks ahead of account side effects.
      Files changed: src/store/index.js, tests/mvp/accountActionWiring.spec.ts
      Docs updated: TODO.org
