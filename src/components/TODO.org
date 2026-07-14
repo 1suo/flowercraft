@@ -1,0 +1,258 @@
+* UI TODO list
+
+** WAITING App-wide mobile UI system consolidation
+*** Agent Notes
+    [2026-07-14] Simplified Garden scene labels and moved flower actions into app-space detail.
+    Files changed: src/components/GardenTab.vue, scripts/core-invariants.mjs, tests/mvp/{gardenRevisionWiring,persistenceContracts,uiDesignContracts}.spec.ts
+    Docs updated: src/components/README.md, src/components/TODO.org
+    Notes: Garden overlays now use independent compact age, pollen, and seed chips. The purchase overlay is only the coin icon plus numeric cost. Selecting a flower opens a bounded in-Garden detail panel for full state plus Harvest, Mint, Lab, and warned Remove; direct flower taps still attempt collection. Growth errors retain an in-scene indicator and their full message in detail. Code commit: 527cc63.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-14] Aligned the application identity and palette with the canonical Edenica mark.
+    Files changed: public/logo.{svg,png}, index.html, guide.html, src/designTokens.js, tailwind.config.js, src/assets/base.css, src/components/{ChemicalRenderer,GardenTab}.vue, src/components/lab/{CellViewer,LabStats,PhylogeneticTree,PlantEvolution}.vue, src/components/layout/{AppHeader,AuthenticationGate,BottomNavigation}.vue, src/components/market/{DnaItem,LineageGraph}.vue, src/components/social/{LeaderboardItem,Notifications}.vue, src/components/ui/{Button,IconContainer,ProgressBar}.vue, src/guide/GuideApp.vue, tests/mvp/{persistenceContracts,uiDesignContracts}.spec.ts
+    Docs updated: README.md, src/components/README.md, src/components/ui/README.md, src/components/layout/README.md, src/guide/README.md, src/components/TODO.org
+    Notes: The visible logo anchors brand green (#02fe7f), variation magenta (#ff00fe), and charcoal (#1a1a1a); the non-rendered SVG blue is not treated as a logo color. Shared surfaces and borders are neutral, selected/current states no longer use muddy dark-green fills, and decorative gradients/colored glows were removed while semantic TON violet, commerce amber, destructive red, and the flat growth-capacity meter remain distinct. Authentication, the central Lab destination, the standalone guide, favicons, and TON PNG endpoint now use the same mark. Tailwind and Garden Three.js selection consume src/designTokens.js. Code commit: a89f09b.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-14] Clarified Garden spot selection and reduced label action clutter.
+    Files changed: src/components/GardenTab.vue, tests/mvp/persistenceContracts.spec.ts, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/TODO.org
+    Notes: Selected occupied, empty, and purchasable cells now retain a primary-colored scene outline and inset glow through their interaction flow, while tapping outside or completing removal clears it. Mint appears only for the selected flower and remains the full-width primary chain action; selected Lab and Remove actions are compact icon controls. The top-right eye control hides only flower labels, leaving cell selection, harvest feedback, and Buy available. Code commit: a1b0b9f.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-14] Corrected Lab action, lineage, chemistry, and Garden placement layouts after device review.
+    Files changed: src/App.vue, src/assets/base.css, src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, src/components/lab/LineageTreeDialog.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, tests/mvp/persistenceContracts.spec.ts, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: README.md, src/components/README.md, src/components/lab/README.md, src/components/layout/README.md, src/components/ui/README.md, src/components/TODO.org
+    Notes: Restored the July 11 floating icon action layout while retaining shared semantic control roles and explicit action-state guards. Five viewport-derived action slots use 8 px gaps and grow to 68 px without overlap; the Grow capacity ring uses only its semantic biological color. Tree deletion lives beside the selected genotype, carries its node ID to a vertically centered confirmation, and preserves parent/siblings. The transparent centered ribbon derives width from both Lab insets so left Tree and right Mint/Chemistry retain screen padding; the chemistry panel closes on page changes. Garden Place prompts are neutral while coin purchases remain commerce-colored.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-14] Consolidated the active mobile UI around one layout and semantic action system.
+    Files changed: tailwind.config.js, src/assets/base.css, src/App.vue, src/components/ChemicalRenderer.vue, src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, src/components/lab/GenotypeViewer.vue, src/components/lab/LabPanel.vue, src/components/lab/LineageTreeDialog.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/components/layout/*.vue, src/components/market/*.vue, src/components/social/*.vue, src/components/ui/*.vue, src/guide/GuideApp.vue, src/guide/GuideView.vue, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/ui/README.md, src/components/layout/README.md, src/components/lab/README.md, src/components/market/README.md, src/components/social/README.md, src/guide/README.md, src/components/TODO.org
+    Notes: Preserved JetBrains Mono. App.vue exclusively owns 100dvh while shell header/navigation own vertical safe areas. Green now means biological progress/positive commit, rose variation, violet TON, amber Stars/coin commerce, neutral dark secondary/recovery, and filled red only confirmed destructive/reset actions. Active pages use solid shared surfaces, sized touch controls, truthful copy, and icon-only close controls where an accessible cross already communicates close.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-14] Corrected Garden interaction geometry, Lab stat slots, and leaderboard ranking pages.
+    Files changed: src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, api/leaderboard.ts, scripts/core-invariants.mjs, tests/mvp/accountActionWiring.spec.ts, tests/mvp/persistenceContracts.spec.ts, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/social/README.md, api/README.md, src/components/TODO.org
+    Notes: Free Garden placement now starts by tapping the actual empty scene cell; only paid expansion retains a projected high-contrast Buy control. Flower labels use a multi-row grid. Lab Cells/Age cards each use one shared action-slot width and Expression uses two. Leaderboard pages retain authoritative pollen-descending order while starting after the separately highlighted top five, eliminating duplicate ranks. Code commit: f7c80f4.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-14] Repaired Garden selection/placement flow, Buy clipping, and contextless genotype deletion.
+    Files changed: src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/contracts/actionState.js, src/store/gardenStore.js, src/store/lineageStore.js, tests/mvp/applicationContracts.spec.ts, tests/mvp/gardenRevisionWiring.spec.ts, tests/mvp/lineagePermissionWiring.spec.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/contracts/README.md, src/store/README.md, src/components/TODO.org
+    Notes: Empty-cell taps now always open placement; selectable nodes derive from retained biology and ownership instead of a current baked mesh, and placement failures are visible. Growth initialization preserves the retained target mesh through coordinate-free age-zero states. The Buy control is centered and clamped inside the viewport. Owned contextless subtrees that failed before server persistence can be previewed and deleted locally with the same protection checks. Code commit: ac60560.
+    Status: WAITING
+
+** WAITING Lab tab rework and some side-edits
+   New bottom bar tabs order: Chain (current dna market with same graph view as current tree view in lab, or d3-relaxed graph), Garden, Lab, Market, Hive (current Social).
+   Under header and status line, floating elements on flower renderer:
+   1. Top of the screen: ribbon of currently selected lineage, larger genotype cards. For selected one, mint button (bigger than current ones and no genotype structure preview and delete btns), dropdown with chemical contexts (hashed or some badge needed) that are saved for this genotype, w/ ability to delete it if it's not inherit from ancestor (there should be such thing in data model), and if it's descendants using it, warn that deleting context will transfer it to first child linked to it (implement this actually, make sure that it's ancestors should be linked to it now). Next to this dropdown there should be button to create new context, that will enable context edit mode (later on this).
+   2. Right below, in left corner, tree view button. It should work like dropdown. New tree button should be inside it, in header or btn shaped of gnotype card; it enables lineage start mode. Deleting genotypes should go here, in same way, w/ deleting ancestors.
+   3. Bottom buttons should be bigger and round, 4 slots fit on screen. Should have labels properly placed.
+   4. Stats and expression go over growth buttons properly designed for this place.
+   5. Mutation mode: mutation settings button should appear over mutate button. Need to indicate mode in top of screen.
+   6. Start lineage mode should resemble mutate mode + context edit mode, but settings are in mutually exclusive popups.
+   7. Context edit mode should, along with randomize button, include things from chemistry tab in settings (over randomize btn, like in other modes): registry view, periodic table with molecule editor and push to context. Periodic table should be much more compact (only labels, valence and radius are by rows/cols) and whole editor is usable. Chemistry tab gets removed from bottom bar (but component isn't removed from project).
+   8. All UI elements should follow project UI contracts, formalize existing and enforce if no any, and rewrite popups and stuff  to follow.
+
+*** Agent Notes
+    [2026-07-14] Integrated Lab/Garden UI rework with executable action and growth-capacity contracts.
+    Files changed: src/components/GardenTab.vue, src/components/ChemicalRenderer.vue, src/components/lab/{ActionButtons,LineageTreeDialog,PhylogeneticTree,PhytoLab}.vue, src/contracts/actionState.js, src/flower/{bioWorker,flower,hypergraph}.js, src/store/{gardenStore,lineageStore}.js, tests/mvp/{applicationContracts,persistenceContracts,chemicalContextState}.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org, src/contracts/README.md, src/flower/README.md, src/store/README.md
+    Notes: Visible controls and their handlers now consume the same fail-closed state projection, including context/delete/restore/mint actions and TON network readiness. Growth-engine capacity rejection switches a stalled Grow 10 slot to Refill even with unusable headroom remaining. Garden collection no longer duplicates harvestability checks, and Chemistry labels volatile contexts as session-only. Code commit: a7d8968.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-14] Reworked Lab context ownership and active lineage card layout against TODO requirements.
+    Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/components/lab/PeriodicTable.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: Removed the accidental bottom Context action. The active genotype card owns Mint, a Context hash dropdown, and a New context button; the dropdown panel is outside the horizontal scroller so it is not clipped. The active card controls now fit as Mint on the first row and Context/New side by side on the second row. Compact periodic-table layout derives from actual valence/radius buckets.
+
+*** Agent Notes
+    [2026-07-14] Removed duplicated chemical-context controls and restored lineage-card context list ownership.
+    Files changed: src/components/lab/LabPanel.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/store/README.md, src/components/TODO.org
+    Notes: The active genotype card Context dropdown is now a context list showing the active/inherited context plus saved contexts from chemicalStore. Selecting a saved context stages a chemical-context draft in PhytoLab and does not persist until Keep. New context and delete context close the lineage dropdown before opening/changing anything, preventing overlapping popups. LabPanel chemical-context mode no longer duplicates Random/Save/Saved controls in its header.
+
+*** Agent Notes
+    [2026-07-14] Corrected Lab TODO surface ownership and ribbon placement.
+    Files changed: src/components/lab/ActionButtons.vue, src/components/lab/LineageTreeDialog.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: The lineage ribbon now sits directly under the header/status area. Context controls are on the selected genotype card as a Context hash dropdown plus Create action; invented root/own/linked ribbon labels and the normal bottom Context button were removed. The tree dropdown owns named New and Delete lineage actions.
+
+*** Agent Notes
+    [2026-07-13] Follow-up implementation for visible Lab ribbon/control placement gaps.
+    Files changed: src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/components/lab/LabPanel.vue
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: The selected lineage card now owns the larger Mint action, context provenance dropdown, detachable override action, and New context draft entry. New-lineage and subtree deletion stay in the lineage tree sheet. Stats/expression sit above bottom growth controls while chemistry shortcuts remain top-right.
+
+*** Agent Notes
+    [2026-07-13] Corrected remaining Lab context-edit surface and selected-card action placement.
+    Files changed: src/components/lab/ContextChemistryEditor.vue, src/components/lab/LabPanel.vue, src/components/lab/PeriodicTable.vue, src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: Chemical-context settings no longer embed the full Chemistry page layout. The Lab popup now uses a compact Builder/Registry editor with PeriodicTable compact mode, sandbox reaction controls, saved-molecule loading, and Push-to-context. Saved-context loading belongs to the selected lineage-card Context dropdown. The selected lineage card presents Mint full-width with context dropdown and New context as adjacent controls.
+
+*** Agent Notes
+    [2026-07-14] Completed stricter Lab control placement pass against the numbered TODO.
+    Files changed: src/components/lab/PhylogeneticTree.vue, src/components/lab/LineageTreeDialog.vue, src/components/lab/ActionButtons.vue, src/components/lab/ContextChemistryEditor.vue, src/components/lab/LabPanel.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: The lineage tree trigger now sits below-left of the ribbon and opens the shared tree as a dropdown in Lab while Garden keeps the sheet. Normal Lab actions reserve four bottom slots without a bottom Context action: Mutate, empty slot, Regrow, Grow/Refill. Context edit mode exposes Random inside the compact Builder/Registry editor and still routes changes through the draft regrow path.
+
+*** Agent Notes
+    [2026-07-14] Removed legacy duplicated Lab context paths after TODO recheck.
+    Files changed: src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue, src/components/lab/ContextChemistryEditor.vue, src/components/lab/PhylogeneticTree.vue, src/components/README.md, src/components/lab/README.md, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: The Lab renderer no longer passes old chemical injection/load props through LabPanel. LabPanel no longer has a normal chemistry body, saved-context modal, header context buttons, or direct ChemicalRenderer embed. ContextChemistryEditor registry now loads saved molecules only; saved context list/dropdown ownership stays on the active lineage card, where New/select/delete close competing overlays before staging a chemical-context draft.
+
+*** Agent Notes
+    [2026-07-14] Re-anchored Lab context list and compacted context editing.
+    Files changed: src/components/lab/PhylogeneticTree.vue, src/components/lab/LabPanel.vue, src/components/lab/ContextChemistryEditor.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: The chemical-context list is now rendered inline inside the active genotype card action grid below Context/New, instead of as a separate navigator-level popup. Normal Lab mode no longer renders a fallback context panel. Chemical-context editing now uses a single-scroll bounded builder/registry surface so the sandbox, molecule rail, and compact periodic table fit inside the Lab settings popup without clipped controls or nested cramped scroll panes.
+
+*** Agent Notes
+    [2026-07-14] Prevented active-card context dropdown clipping.
+    Files changed: src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/components/TODO.org
+    Notes: The active genotype card still owns the chemical-context list in its action grid, but the dropdown panel now measures that card action area, teleports to body, and uses fixed positioning. This keeps the context list under Context/New without letting the horizontal lineage scroller clip, mask, or overwrite it; scrolling the ribbon closes the dropdown so it cannot detach from the active card.
+
+*** Agent Notes
+    [2026-07-14] Clarified Lab draft mode ownership and settings behavior.
+    Files changed: src/components/lab/PhytoLab.vue, src/components/lab/ActionButtons.vue, src/components/lab/LabPanel.vue, src/components/lab/ContextChemistryEditor.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/components/TODO.org
+    Notes: Draft modes now hide the normal lineage ribbon and use the mode indicator in that top space, so mutation/new-lineage/context editing does not sit under irrelevant lineage navigation. Entering a mode keeps settings closed until the Settings button is pressed. Chemical-context randomization is only the bottom mode action labeled Randomize; the chemistry settings popup no longer has a second Random button.
+
+*** Agent Notes
+    [2026-07-14] Separated Lab draft overlay bands to remove source-level overlap.
+    Files changed: src/components/lab/PhytoLab.vue, src/components/lab/ActionButtons.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/components/TODO.org
+    Notes: Draft mode popup top now starts below Parent/Discard/mode controls. The Settings button uses the shared settings-size variable over the left bottom action, and draft stats move above that settings row so controls do not occupy the same vertical band.
+
+*** Agent Notes
+    [2026-07-14] Removed the unused legacy LabTab stack.
+    Files changed: src/components/LabTab.vue, src/components/lab/LabHeader.vue, src/components/lab/GenerationTabs.vue, src/components/lab/DiscoveredChemicals.vue, src/components/lab/FlowerStats.vue
+    Docs updated: src/components/lab/README.md, src/components/TODO.org
+    Notes: App.vue renders PhytoLab directly, so the old static LabTab with placeholder header, duplicate generation tabs, discovered-chemistry panel, and hardcoded stats was orphaned. Removing it eliminates the stale Random generation button and prevents future imports from reintroducing controls outside the TODO-owned Lab layout.
+
+*** Agent Notes
+    [2026-07-14] Widened active-card chemical context dropdown.
+    Files changed: src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/components/TODO.org
+    Notes: The selected genotype card still owns Context/New, but the teleported context list now uses the whole active card for width/left anchoring and the action grid only for vertical placement. Saved context rows have more room while the ribbon scroller still cannot clip the dropdown.
+
+*** Agent Notes
+    [2026-07-14] Made the compact chemical periodic table keep all atom labels reachable.
+    Files changed: src/components/lab/PeriodicTable.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/components/TODO.org
+    Notes: Compact valence/radius rows now derive their minimum height from the largest active atom bucket and matrix cells scroll vertically instead of hiding labels. This keeps the chemical-context editor usable when a bucket contains the full electronegativity set.
+
+*** Agent Notes
+    [2026-07-14] Added saved-context id badges to the active genotype dropdown.
+    Files changed: src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/components/TODO.org
+    Notes: Saved context rows in the selected-card context list now show an id-derived badge, so both hashed contexts and local ctx_* records have a compact identifier instead of relying only on the display name and molecule count.
+
+*** Agent Notes
+    [2026-07-14] Reworked mobile Lab context ownership and layout contracts.
+    Files changed: src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/components/lab/ActionButtons.vue, src/components/lab/LabPanel.vue, src/components/lab/ContextChemistryEditor.vue, src/components/lab/PeriodicTable.vue, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/store/README.md, src/components/TODO.org
+    Notes: Context variants are now stored on the retained genotype and listed from the active genotype dropdown, with New context inside that dropdown. Bottom actions use four equal-width rounded-rectangle slots, stats move to a right-corner cluster, and the chemical settings popup covers the stats/settings band while keeping the bounded builder/table editor inside its mobile panel.
+
+*** Agent Notes
+    [2026-07-14] Fixed new context variant replacement and inherited descendant relink.
+    Files changed: src/store/lineageStore.js, tests/mvp/devSession.spec.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/store/README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: A newly kept chemical context now enters the genotype contextLibrary under a temporary draft id and is replaced by the persisted context id after setContext, preserving the previous context variant instead of overwriting it. Relink also updates local un-overridden unminted descendants immediately before server reconciliation, while explicit override descendants keep their own context.
+
+*** Agent Notes
+    [2026-07-14] Tightened mobile Lab stats cluster placement.
+    Files changed: src/components/lab/LabPanel.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/components/TODO.org
+    Notes: The Lab stats overlay now remains a compact right-corner cluster on mobile instead of spanning the screen width. Cells and Age share the top row and Expression spans only the cluster width below them, keeping the stats above the bottom action slots without occupying the left side of the viewport.
+
+*** Agent Notes
+    [2026-07-14] Simplified Lab action buttons and context dropdown row actions.
+    Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/components/TODO.org
+    Notes: Bottom Lab actions now render as quiet equal-slot rounded rectangles using the local project tokens (`bg-glass-bg`, `border-glass-border`, `shadow-glass`, and semantic color families) with readable labels, small left icons, and subtle semantic borders instead of large icon bubbles or glow-heavy controls. The genotype context dropdown now presents plain row actions (`Active`/`Inherited`, `Use`, `Delete`, `New`) so selecting, creating, or deleting a context is explicit without duplicated controls.
+
+*** Agent Notes
+    [2026-07-14] Reworked active-genotype context dropdown semantics.
+    Files changed: src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/store/README.md, src/components/TODO.org
+    Notes: The lineage context dropdown now distinguishes genotype-default chemistry from parent-linked chemistry, removes the generic Context/molecule-count text, and shows compact derived chemistry traits from the saved molecule graphs. Active override deletion still uses the server-backed clearContext transfer flow; inactive saved rows expose a local Remove action only when they are not the active/effective context.
+
+** WAITING Garden rework
+   1. Top panel gets removed completely. Archive should not exist at all.
+   2. Camera local X rotate (look top-down) should go from 0 to 75 (never look upwards and not directly downwards, only from forward to 75deg down)
+   3. On plus, open tree view (centralized component from lab), but tapping genotype places it. "storage" shouldn't exist.
+   4. Labels LOD should appear on close view, with text labels. Age should contain max, as before. Current popup w/ "lab, store, delete" should appear there in label; no "store" and "delete",  but "remove" which removes from garden cell, warn that it will reset growth.
+
+*** Agent Notes
+    [2026-07-14] Rebuilt the active-genotype chemistry picker around context ownership.
+    Files changed: src/components/lab/PhylogeneticTree.vue, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/store/README.md, src/components/TODO.org
+    Notes: The content-width trigger opens local context rows with four-axis chemistry glyphs and Default/Local/Linked state. Local default/final contexts cannot be deleted; linked overrides can be unlinked. A separate Other contexts list imports distinct contexts from retained genotypes, and plus starts a new context draft.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-14] Unified Garden purchase and Lab growth-refill coin glyphs.
+    Files changed: src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, tests/mvp/persistenceContracts.spec.ts, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: The Garden Buy control and both Lab refill render paths now use the same compact 2x2 coin glyph with their numeric amount, replacing mismatched Lucide coin icons while retaining amber commerce semantics.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-14] Corrected Garden empty-cell labels and pitch naming.
+    Files changed: src/components/GardenTab.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/TODO.org
+    Notes: Empty cells now expose close-view text labels for Place and Buy price using the same LOD/occlusion path as occupied labels. Placement still opens the shared LineageTreeDialog and tapping a genotype places it. Camera pitch constants now explicitly model local X pitch from 0 to 75 degrees.
+
+*** Agent Notes
+    [2026-07-14] Tightened Garden close-label LOD for empty-cell controls.
+    Files changed: src/components/GardenTab.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/TODO.org
+    Notes: Empty-cell plus/buy controls now obey the same close-view LOD gate as occupied Garden labels, so placement and purchase controls do not float at distant zoom.
+
+*** Agent Notes
+    [2026-07-13] Follow-up implementation for Garden remove/delete contract cleanup.
+    Files changed: src/components/GardenTab.vue, src/contracts/actionState.js
+    Docs updated: src/components/README.md, src/contracts/README.md, src/components/TODO.org
+    Notes: Garden action projection no longer accepts canDelete or exposes a lineage delete action. Garden keeps the existing warned Remove path that resets the placement/growth/output without deleting retained lineage data.
+
+*** Agent Notes
+    [2026-07-13] Corrected Garden close-label mint affordance.
+    Files changed: src/components/GardenTab.vue
+    Docs updated: src/components/TODO.org
+    Notes: Close-view Garden labels now show a text Mint action instead of an icon-only wallet button, while Lab and warned Remove remain in the expanded label.
+
+*** Agent Notes
+    [2026-07-14] Completed stricter Garden camera contract pass.
+    Files changed: src/components/GardenTab.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/TODO.org
+    Notes: Garden orbit pitch now uses named constants for forward-to-75-degrees-down limits, with source-level contract coverage. The existing plus-to-lineage-tree placement, close labels, warned Remove, and no archive/storage surfaces remain in place.
+
+*** Agent Notes
+    [2026-07-14] Fixed shared lineage tree header action layout.
+    Files changed: src/components/lab/LineageTreeDialog.vue, src/components/lab/README.md, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/components/TODO.org
+    Notes: The shared lineage tree title/subtitle column now has its own class and the New/Delete/Close action group remains a non-shrinking row. This removes the broad header div selector that could make tree header controls stack or overlap in the Lab dropdown and Garden placement sheet.
+
+*** Agent Notes
+    [2026-07-14] Scoped Lab context dropdown warning styling.
+    Files changed: src/components/lab/PhylogeneticTree.vue, src/components/lab/README.md, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/components/TODO.org
+    Notes: The selected-card context dropdown no longer applies the amber delete-warning style to every small line in the context list. Saved context molecule counts keep normal option styling; only the destructive inherited-context warning uses the warning treatment.
+
+*** Agent Notes
+    [2026-07-14] Formalized Flowercraft overlay primitives and fixed Garden placement growth/context contracts.
+    Files changed: src/assets/base.css, src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/store/gardenStore.js, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/ui/README.md, src/components/lab/README.md, src/store/README.md, src/components/TODO.org
+    Notes: Lab/Garden overlay controls now use the local `fc-*` surface/control/menu primitives instead of per-component hardcoded palettes. Saved context rows in the lineage dropdown apply directly instead of opening the chemical editor. Garden placement initializes growth for cached Lab specimens by retaining the target specimen, asks for a context when a genotype has multiple linked context variants, keeps mesh data as client helper/cache state, and removes Garden rows when their lineage subtree is deleted.

@@ -19,12 +19,15 @@
         :showControls="!draftFlower"
         :auto-grow-to-age="autoGrowToAge"
         :mutation-mode="false"
+        :workflow-mode="'normal'"
         :genome-length="genomeLength"
         :panel-open="panelOpen"
         :publish-status="!draftFlower || showComparison"
         @close-panel="$emit('close-panel')"
         @toggle-panel="$emit('toggle-panel')"
         @regrow-flower="$emit('regrow-flower', $event)"
+        @open-garden="$emit('open-garden')"
+        @specimen-change="$emit('specimen-change')"
       />
     </figure>
 
@@ -45,8 +48,9 @@
         :bg="'#000000'"
         :transparent="true"
         :showControls="true"
-        :auto-grow-to-age="autoGrowToAge"
+        :auto-grow-to-age="draftAutoGrowToAge"
         :mutation-mode="mutationMode"
+        :workflow-mode="workflowMode"
         :mutation-params="mutationParams"
         :genome-length="genomeLength"
         :panel-open="panelOpen"
@@ -54,6 +58,7 @@
         @close-panel="$emit('close-panel')"
         @toggle-panel="$emit('toggle-panel')"
         @regrow-flower="$emit('regrow-flower', $event)"
+        @specimen-change="$emit('specimen-change')"
       />
     </figure>
   </div>
@@ -62,23 +67,24 @@
 <script setup lang="ts">
 import FlowerRenderer from '../FlowerRenderer.vue';
 import { ref } from 'vue';
-import { Flower } from '../../flower/flower';
 
 const props = defineProps({
-  flower: Flower,
+  flower: { type: Object, default: null },
   draftFlower: { type: Object, default: null },
   autoGrowToAge: { type: Number, default: null },
+  draftAutoGrowToAge: { type: Number, default: null },
   mutationMode: { type: Boolean, default: false },
+  workflowMode: { type: String, default: 'normal' },
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
   showComparison: { type: Boolean, default: false },
   panelOpen: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['renderer-ready', 'close-panel', 'toggle-panel', 'regrow-flower', 'renderer-tap']);
+const emit = defineEmits(['renderer-ready', 'close-panel', 'toggle-panel', 'regrow-flower', 'renderer-tap', 'open-garden', 'specimen-change']);
 
-const baseRendererRef = ref(null);
-const draftRendererRef = ref(null);
+const baseRendererRef = ref<any>(null);
+const draftRendererRef = ref<any>(null);
 const tapStart = ref<{ pointerId: number; x: number; y: number; time: number } | null>(null);
 
 const cancelRendererTap = () => {
@@ -124,19 +130,27 @@ function getActiveRenderer() {
   return baseRendererRef.value;
 }
 
-function growActive(steps) {
-  getActiveRenderer()?.grow?.(steps);
+function growActive(steps, maxNewCells = null) {
+  return getActiveRenderer()?.grow?.(steps, maxNewCells);
 }
 
 defineExpose({
   growActive,
+  getStats: () => getActiveRenderer()?.getStats?.() || null,
+  getBakedMesh: () => getActiveRenderer()?.getBakedMesh?.() || null,
+  getSpecimenSnapshot: () => getActiveRenderer()?.getSpecimenSnapshot?.() || null,
+  captureThumbnail: () => getActiveRenderer()?.captureThumbnail?.() || null,
 });
 </script>
 
 <style scoped>
 .renderer-layer {
   @apply absolute inset-0 z-0 transition-opacity duration-100;
+  touch-action: none;
+  overscroll-behavior: none;
 }
+
+.renderer-layer :deep(canvas) { touch-action: none; }
 
 .renderer-layer-active {
   @apply opacity-100 pointer-events-auto;
@@ -147,25 +161,15 @@ defineExpose({
 }
 
 .plant-evolution {
-  @apply relative rounded-lg overflow-hidden flex-1;
-  background: linear-gradient(90deg, #0f0f0f 100%, #0a0a0a 0%);
+  @apply relative flex-1 overflow-hidden rounded-lg bg-dark-950;
 }
 
 .plant-display {
   @apply relative h-full flex items-center justify-center;
 }
 
-.plant-glow {
-  @apply absolute w-16 h-16 rounded-full opacity-20 blur-2xl;
-  background: linear-gradient(90deg, #00ff88 100%, #00cc6a 0%);
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-}
-
 .plant-emoji {
   @apply text-4xl relative z-10;
-  filter: drop-shadow(0 0 10px rgba(0, 255, 136, 0.4));
 }
 
 .generation-chart {

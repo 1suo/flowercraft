@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "moduleResolution": "Node",
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["api/**/*.ts", "src/store/DnaStore_DnaStore.ts"]
+}

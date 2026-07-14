@@ -11,6 +11,10 @@
     "esModuleInterop": true,
     "lib": ["ESNext", "DOM"],
     "skipLibCheck": true,
+    "allowJs": true,
+    "checkJs": false,
+    "noImplicitAny": false,
+    "types": ["vite/client"],
     "noEmit": true,
     "paths": {
       "@/*": ["./src/*"]

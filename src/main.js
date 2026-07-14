@@ -1,6 +1,6 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import { init, swipeBehavior } from '@telegram-apps/sdk-vue';
+import { init, postEvent } from '@telegram-apps/sdk-vue';
 
 import App from './App.vue'
 import './assets/tailwind.css'
@@ -8,12 +8,13 @@ import './assets/tailwind.css'
 const app = createApp(App);
 const pinia = createPinia();
 
-// init();
-if (swipeBehavior.mount.isAvailable()) {
-  swipeBehavior.mount();
-}
-if (swipeBehavior.disableVertical.isAvailable()) {
-  swipeBehavior.disableVertical();
+try {
+  init();
+  // Tell Telegram not to claim vertical gestures without mounting the SDK's
+  // swipe dispatcher, which otherwise competes with Three.js pointer controls.
+  postEvent('web_app_setup_swipe_behavior', { allow_vertical_swipe: false });
+} catch {
+  // The app renders an explicit Telegram authentication requirement outside Mini Apps.
 }
 
 app.use(pinia);

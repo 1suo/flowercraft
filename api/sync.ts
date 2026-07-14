@@ -1,86 +1,127 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
-import { verifyTelegramInitData } from './_utils/auth';
-import { db } from './_utils/firebase';
+import { db } from './_utils/database.js';
+import { ApiError, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
+import { bumpUserRevision, createUserRecord, hasVisibleUserChange, normalizePhotoUrl, normalizeUsername, notificationWrite, rollUserRecord, sameUserSnapshotContent, userSnapshot } from './_utils/users.js';
+import { VIP_USERNAMES } from './_utils/economy.js';
 
-const MAX_LEVEL = 100;
-const MAX_DNA_POINTS = 1_000_000;
+async function releaseExpiredReservations(userId: string, now: number) {
+  const userRef = db.collection('users').doc(userId);
+  const snapshot = await userRef.collection('growthReservations').where('status', '==', 'reserved').limit(50).get();
+  const expired = snapshot.docs.filter((doc) => Number(doc.data().expiresAt) <= now);
+  if (!expired.length) return;
 
-function sanitizeStats(stats: any) {
-  if (!stats || typeof stats !== 'object') return null;
-  const level = Number(stats.level);
-  const dnaPoints = Number(stats.dnaPoints);
-  return {
-    level: Number.isFinite(level) ? Math.max(1, Math.min(MAX_LEVEL, Math.floor(level))) : 1,
-    dnaPoints: Number.isFinite(dnaPoints) ? Math.max(0, Math.min(MAX_DNA_POINTS, Math.floor(dnaPoints))) : 0,
-  };
+  await db.runTransaction(async (tx) => {
+    const userDoc = await tx.get(userRef);
+    if (!userDoc.exists) return;
+    const source = userDoc.data() || {};
+    const user = rollUserRecord(source, now);
+    const freshReservations = await Promise.all(expired.map((reservation) => tx.get(reservation.ref)));
+    let released = 0;
+    for (let index = 0; index < expired.length; index += 1) {
+      const reservation = expired[index];
+      const fresh = freshReservations[index];
+      if (fresh.data()?.status !== 'reserved' || Number(fresh.data()?.expiresAt) > now) continue;
+      released += Math.max(0, Number(fresh.data()?.allowedCells) || 0);
+      tx.update(reservation.ref, { status: 'expired', releasedAt: now });
+    }
+    user.growth.reservedCells = Math.max(0, user.growth.reservedCells - released);
+    if (hasVisibleUserChange(source, user, now)) bumpUserRevision(user);
+    tx.set(userRef, user);
+  });
+}
+
+function referralLink(code: string) {
+  const bot = String(process.env.BOT_USERNAME || '').replace(/^@/, '');
+  return bot ? `https://t.me/${bot}?start=${encodeURIComponent(code)}` : null;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
-
-  const initData = req.headers.authorization?.replace(/^Bearer\s+/i, '');
-  if (!initData) {
-    return res.status(401).json({ error: 'Missing authorization' });
-  }
-
-  const user = verifyTelegramInitData(initData);
-  if (!user) {
-    return res.status(401).json({ error: 'Invalid authorization' });
-  }
-
-  const { stats, referralCode } = req.body;
-  const safeStats = sanitizeStats(stats);
-  const userRef = db.collection('users').doc(user.id.toString());
-  
   try {
-    const doc = await userRef.get();
-    let userData = doc.exists ? doc.data() : null;
+    requireMethod(req, 'POST');
+    const telegram = requireTelegramUser(req);
+    const body = bodyObject(req);
+    const now = Date.now();
+    const userId = String(telegram.id);
+    const userRef = db.collection('users').doc(userId);
+    const verifiedUsername = normalizeUsername(telegram.username);
+    const vipBindingRef = VIP_USERNAMES.has(verifiedUsername)
+      ? db.collection('system').doc('vipInviters').collection('bindings').doc(verifiedUsername)
+      : null;
+    await releaseExpiredReservations(userId, now);
 
-    if (!userData) {
-      // New user
-      userData = {
-        id: user.id,
-        name: user.username || user.first_name,
-        level: safeStats?.level || 1,
-        dnaPoints: safeStats?.dnaPoints || 0,
-        referralCode: Math.random().toString(36).substring(2, 10).toUpperCase(),
-        referredBy: referralCode || null,
-        createdAt: new Date(),
-        lastSync: new Date()
-      };
-      await userRef.set(userData);
+    const requestedReferral = String(body.referralCode || '').trim().toUpperCase().slice(0, 32);
+    const referrerQuery = requestedReferral
+      ? await db.collection('users').where('referralCode', '==', requestedReferral).limit(1).get()
+      : null;
+    const referrerRef = referrerQuery && !referrerQuery.empty ? referrerQuery.docs[0].ref : null;
 
-      // If referred, update referrer stats (simplified)
-      if (referralCode) {
-        const referrers = await db.collection('users').where('referralCode', '==', referralCode).limit(1).get();
-        if (!referrers.empty) {
-          const referrerDoc = referrers.docs[0];
-          await db.runTransaction(async (tx) => {
-            const freshReferrer = await tx.get(referrerDoc.ref);
-            tx.update(referrerDoc.ref, {
-              referralCount: (freshReferrer.data()?.referralCount || 0) + 1
-            });
-          });
+    const stored = await db.runTransaction(async (tx) => {
+      const existingDoc = await tx.get(userRef);
+      const vipBindingDoc = vipBindingRef ? await tx.get(vipBindingRef) : null;
+      const isNew = !existingDoc.exists;
+      const existing = existingDoc.data() || {};
+      const previousSyncAt = Number.isFinite(Number(existing.lastSync)) ? Number(existing.lastSync) : now;
+      const previousSnapshot = isNew ? null : userSnapshot(existing, previousSyncAt);
+      let user = isNew ? createUserRecord(telegram, now) : rollUserRecord(existing, now);
+      const username = verifiedUsername;
+      user.id = userId;
+      user.telegramId = telegram.id;
+      user.name = String(telegram.username || [telegram.first_name, telegram.last_name].filter(Boolean).join(' ') || user.name || 'Anonymous').slice(0, 64);
+      user.username = username;
+      user.photoUrl = normalizePhotoUrl(telegram.photo_url) || user.photoUrl || null;
+
+      const vipAuthorized = Boolean(vipBindingRef && (!vipBindingDoc?.exists || vipBindingDoc.data()?.userId === userId));
+      if (vipAuthorized) {
+        user.vipInviter = true;
+        if (!user.license?.active) user.license = { active: true, source: 'vip-creator', grantedAt: now };
+      }
+
+      if (isNew && referrerRef && referrerRef.id !== userId) {
+        const referrerDoc = await tx.get(referrerRef);
+        if (referrerDoc.exists) {
+          const referrer = rollUserRecord(referrerDoc.data() || {}, now);
+          user.referredBy = referrerRef.id;
+          referrer.referralCount = Math.max(0, Number(referrer.referralCount) || 0) + 1;
+          referrer.unreadNotifications += 1;
+          bumpUserRevision(referrer);
+          notificationWrite(tx, db, referrerRef.id, `referral-joined-${userId}`, {
+            type: 'referral',
+            title: 'New referral',
+            message: `${user.name} joined through your invite link.`,
+          }, now);
+
+          if (referrer.vipInviter) {
+            user.license = { active: true, source: 'vip-invite', grantedAt: now };
+            referrer.license = referrer.license?.active
+              ? referrer.license
+              : { active: true, source: 'vip-creator', grantedAt: now };
+          }
+          tx.set(referrerRef, referrer);
         }
       }
-    } else {
-      // Update existing user
-      const updates: any = {
-        lastSync: new Date()
-      };
-      if (safeStats) {
-        if (safeStats.level > (userData.level || 0)) updates.level = safeStats.level;
-        if (safeStats.dnaPoints > (userData.dnaPoints || 0)) updates.dnaPoints = safeStats.dnaPoints;
-      }
-      await userRef.update(updates);
-      userData = { ...userData, ...updates };
-    }
 
-    return res.status(200).json(userData);
+      user.lastSync = now;
+      if (previousSnapshot && !sameUserSnapshotContent(previousSnapshot, userSnapshot(user, now))) {
+        bumpUserRevision(user);
+      }
+      if (vipAuthorized && vipBindingRef && !vipBindingDoc?.exists) {
+        tx.create(vipBindingRef, { username, userId, boundAt: now });
+      }
+      tx.set(userRef, user);
+      return user;
+    });
+
+    const [entitlements, snapshot] = await Promise.all([
+      userRef.collection('entitlements').orderBy('acquiredAt', 'desc').limit(100).get(),
+      Promise.resolve(userSnapshot(stored, now)),
+    ]);
+    return res.status(200).json({
+      ...snapshot,
+      acquiredNodeIds: entitlements.docs.map((doc) => doc.id),
+      referral: { ...snapshot.referral, link: referralLink(snapshot.referral.code) },
+    });
   } catch (error) {
-    console.error('Sync error:', error);
-    return res.status(500).json({ error: 'Internal server error' });
+    if (error instanceof ApiError) return sendError(res, error);
+    return sendError(res, error);
   }
 }

@@ -1,4 +1,751 @@
-* FlowerCraft Project TODO
+* Edenica Project TODO
+
+** Refactor data model and app local state [WAITING]
+   Rename project documentation files to README.md everywhere, including links and mentions.
+   Need to develop data models, mostly lineage format and ownership, user data and local app state as contracts that will serve as foundation for top layers. Cover with tests. Reflect it in README files so that further development can rely on it.
+   1. Lineages and genotypes are mostly stored correctly now. Issue is ownership model, it's fucked up completely, owner checks fail everywhere, I'm the only user and I can't mint or place my own genotypes in garden. Minted ones should not be deleted, local ones can be in lab tree view.
+   2. Tasks and actions sometimes don't result in rewards, resources get reset sometimes.
+   3. Garden state isn't persisted reliably in supabase, flowers get removed from slots sometimes.
+   4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
+
+*** Agent Notes
+     [2026-07-14] Prevented zero-size WebGL framebuffers in hidden Lab renderers.
+     Files changed: src/components/FlowerRenderer.vue, src/flower/flowerRenderProfile.js, scripts/core-invariants.mjs
+     Docs updated: src/components/README.md (COMPONENT), TODO.org
+     Notes: Persistently mounted Lab renderers now clamp canvas/composer dimensions to at least 1x1 and observe their container so returning from display:none restores the real viewport. Core invariants cover zero-size normalization and the hidden-to-visible resize lifecycle. Code commit: 101f9bd. Core invariants, Vue typechecking, and diff checks pass; no build or dev server was run.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Restricted automated Vercel deployments to environment branches.
+     Files changed: vercel.json
+     Docs updated: README.md (SYSTEM), TODO.org
+     Notes: Only staging and main may trigger Git deployments in the single Edenica Vercel project. Development commits remain on local and reach Preview through the established local-to-staging merge flow. Code commit: 047d0dc.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Consolidated the active application under the Edenica identity.
+     Files changed: package metadata and environment examples; api/{bot,tonconnect-manifest}.ts; api/_utils/database.ts; active app/guide/store UI copy; src/store/{storageMigration,specimenRepository,gardenStore,lineageStore,devSession}.js; Supabase migrations; start-dev-edenica.sh; focused MVP contracts
+     Docs updated: README.md (SYSTEM), NEOLIT.md, api/README.md (CONTAINER), supabase/README.md (COMPONENT), src/{store,guide,flower}/README.md (COMPONENT), src/components/{README,lab/README,ui/README}.md, TODO.org
+     Notes: New app, URL, package, localStorage, IndexedDB, and Postgres identifiers use Edenica. One-time migration adapters move device records and rename the existing Supabase table/indexes without overwriting or discarding data. The repository now documents one Vercel project with branch-scoped staging/production configuration. All 155 MVP tests, core invariants, Vue typechecking, and diff checks pass. Code commit: 7a9d9ed.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Normalized TON contract destinations before wallet mint requests.
+     Files changed: src/contracts/tonAddress.js, src/store/flowerStore.js, tests/mvp/{applicationContracts,tonCatalogContracts}.spec.ts
+     Docs updated: src/contracts/{NEOLIT,README}.md, src/store/{NEOLIT,README}.md, TODO.org
+     Notes: The configured DNA contract was parsed for RPC access but its original environment string was copied into TonConnect messages. A raw workchain:hex staging value therefore reached Android wallets even though message destinations require TEP-2 user-friendly form, surfacing as a native getClass-on-null failure. The shared address contract now emits bounceable, URL-safe, testnet-aware message destinations; sender identity remains the validated raw connected account.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Started recipient bot chats before referral Mini App launch.
+     Files changed: api/sync.ts, tests/mvp/syncRevision.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), src/components/social/README.md (COMPONENT), TODO.org
+     Notes: Direct `startapp` referral links opened the named Mini App without sending `/start` to the recipient bot and could reuse a separately configured Telegram Mini App destination. Referral shares now use the classic bot `?start=<code>` link. The existing grammY `/start` handler carries that code into its staging Play button as `?ref=<code>`, and the authenticated store passes it to `/api/sync`. Code commit: 02047f4. The four focused sync/referral tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Recovered placed Garden growth and made eligible Mint actions connectable.
+     Files changed: src/store/gardenStore.js, src/components/GardenTab.vue, src/components/lab/{PhylogeneticTree,PhytoLab}.vue, tests/mvp/{gardenRevisionWiring,persistenceContracts}.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), src/components/README.md (COMPONENT), src/components/lab/README.md (COMPONENT), TODO.org
+     Notes: Slot inheritance and interrupted saves could produce an active placed record with growthInitialized false, while the elapsed loop skipped that state permanently. The shared initializer now runs from manual placement, placed bake completion, and elapsed recovery; initialization/growth failures remain visible on the Garden label. Eligible disconnected Mint controls now open TonConnect, while non-owned, busy, and wrong-network states remain disabled and transaction readiness is still rechecked before minting.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Restored immediate Garden entry and confirmed-minter auction permission.
+     Files changed: src/App.vue, src/components/lab/PhytoLab.vue, src/contracts/lineage.js, api/_utils/tonCatalog.ts, tests/mvp/{applicationContracts,gardenRevisionWiring,marketStateContracts}.spec.ts
+     Docs updated: api/{NEOLIT,README}.md, src/contracts/{NEOLIT,README}.md, src/components/market/README.md, src/components/lab/NEOLIT.md, TODO.org
+     Notes: Garden navigation previously awaited the complete Lab topology/relaxation capture before changing tabs, and the Lab action then triggered the same capture a second time through App. The App now switches immediately and owns one background persistence call with visible failure feedback. Mint attachment clears mutable ownerUserId, but auction projection recognized only creator/local ownership and dropped a legitimate non-creator minter; the ownership contract and TON catalog now preserve mintedByUserId as immutable maintenance provenance while acquired entitlement alone remains non-selling. Market grid/graph responses additionally enrich cached TON rows from canonical lineage records, so cache fallback cannot suppress the repaired permission. Code commits: 2ce7814, 5d9db6f. All 144 MVP tests and Vue typechecking passed for the integrated first fix; all 18 focused Market/Garden/ownership tests and Vue typechecking pass after canonical enrichment.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Repaired legacy authenticated identity during staging session synchronization.
+     Files changed: api/_utils/users.ts, api/sync.ts, tests/mvp/{users,syncRevision}.spec.ts
+     Docs updated: api/NEOLIT.md (CONTAINER), api/README.md (CONTAINER), TODO.org
+     Notes: The startup failure occurred at `/api/sync`, before Lab/refill state. Exact client validation rejects a snapshot with an empty id, while existing-record normalization trusted the embedded persisted id even though Telegram authentication and the user document path already provide the authoritative identity. Sync now overwrites both identity fields from verified Telegram data, and general record normalization falls back from a missing id to the persisted Telegram id. The repaired legacy snapshot passes the complete shared contract. Code commit: 1933a19. All 27 focused user/sync/application tests pass. The full suite currently has 140 passing and three failures caused by concurrent ActionButtons/PhylogeneticTree edits; Vue typechecking is likewise blocked by five missing helpers in that concurrently edited PhylogeneticTree.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Added the missing refill recovery transition for orphaned growth reservations.
+     Files changed: api/game.ts, src/store/devSession.js, src/components/lab/PhytoLab.vue, tests/mvp/{devSession,economy}.spec.ts
+     Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md (CONTAINER), src/{store,contracts}/NEOLIT.md (COMPONENT), src/components/lab/NEOLIT.md (COMPONENT), related README.md files, TODO.org
+     Notes: Refill previously pointed to a real action but that action rejected any pending reservation, leaving reload/interruption orphans with no state-machine exit. The API now closes current-window reservation records and conservatively charges their allowance as consumed in the same refill transaction, so they cannot later commit or grant free growth. The development session mirrors the behavior, insufficient coins preserve the reservation, and Lab displays the matching used-plus-reserved cost. Code commit: 7617b04. All 142 MVP tests and Vue typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Completed application-wide action, ownership, growth-refill, and account-state enforcement.
+     Files changed: api/lineages.ts, src/App.vue, src/contracts/actionState.js, src/components/{GardenTab,ChemicalRenderer}.vue, src/components/lab/*.vue, src/flower/{bioWorker,flower,hypergraph}.js, src/store/{gardenStore,lineageStore}.js, shared UI components, tests/mvp/*Contracts.spec.ts
+     Docs updated: README.md, api/README.md, src/contracts/README.md, src/components/README.md, src/components/lab/README.md, src/components/{layout,ui}/README.md, src/flower/README.md, src/store/README.md, TODO.org, src/components/TODO.org
+     Notes: Integrated the settled UI rework with fail-closed shared action states at both presentation and handler boundaries. Garden and Lab minting use canonical TON readiness; lineage mint preflight cannot mutate server state before that check. All lineage endpoint authorization now consumes the shared ownership projection. Grow 10 reports capacity-blocked topology rewrites and exposes early Refill instead of remaining a no-op. Accepted account identity changes reset hydrated lineage/Garden state, terminate pending workers, and invalidate stale persistence completions. Session-only Chemistry contexts are labeled accurately. Code commit: a7d8968. All 135 MVP tests and Vue typechecking pass in the integrated worktree.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Separated confirmed Market mutations from refresh failures.
+     Files changed: src/components/market/DnaMarketSection.vue, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Mutation and subsequent catalog refresh shared one catch block, so a completed purchase/list/bid could be reported as failed when only the read-back failed. Mutation failure now exits with its action-specific error; a later refresh failure explicitly says the action completed while refreshed data is unavailable. Busy state remains held through either path. Code commit: c688a9d. Thirteen focused Market/application tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Enforced the database membership-query bound.
+     Files changed: api/_utils/database.ts, tests/mvp/database.spec.ts
+     Docs updated: TODO.org
+     Notes: The new parameterized `in` operator now rejects non-array input and more than 500 values before SQL construction, so its documented bounded behavior is an adapter invariant rather than a caller convention. Code commit: 150fb30. Ten focused database/Market tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Scoped active-auction reads to the exact Market result set.
+     Files changed: api/_utils/database.ts, api/market.ts, tests/mvp/{database,marketStateContracts}.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Grid/graph enrichment previously loaded an arbitrary first 100 active auctions, so a relevant lineage could falsely appear auction-free beyond that global cap. The database adapter now supports parameterized membership queries, and Market requests auctions only for the linked lineage ids in the bounded TON result. Code commit: d1002a5. Seventeen focused database/Market/economy tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Bound account-scoped mutation completions to their initiating identity.
+     Files changed: src/store/index.js, tests/mvp/userStateWiring.spec.ts
+     Docs updated: TODO.org
+     Notes: A game, lineage, Market, notification, preview, or payment request sent as account A could previously complete after sync switched the live app to B, then apply A's response and switch Pinia back. Each mutation/upload/payment flow now captures the initiating account and rejects completion after an identity change; only session sync may replace identity. Server-side work already accepted for A remains A's idempotent state rather than contaminating B. The concurrently edited store README was not swept into this commit. Code commit: fdeba64. Five focused user/sync/notification tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Made session synchronization latest-only and environment-correct.
+     Files changed: src/store/index.js, tests/mvp/syncRevision.spec.ts
+     Docs updated: TODO.org
+     Notes: Complete-snapshot revisions protected data but not the surrounding authentication state, so a late failed `syncData()` could clear a newer successful session. Sync reads now have their own revision and only the latest may apply, fail, or clear authentication. A signed sync also explicitly leaves the development adapter before requesting `/api/sync`, so an earlier unsigned fallback cannot trap later signed sessions in mock state. The concurrently edited store README was not swept into this commit. Code commit: be31855. Eleven focused sync/user/application tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Key-ranged specimen enumeration to the active account.
+     Files changed: src/store/specimenRepository.js, tests/mvp/specimenRepositoryContract.spec.ts
+     Docs updated: TODO.org
+     Notes: IndexedDB lineage enumeration now supplies the active user's key range to `getAll`, with a compatibility fallback when `IDBKeyRange` is unavailable. It therefore avoids loading other accounts' specimen graphs before applying the lineage/Garden record boundary. Same-account Garden rows remain in the shared object-store read and are filtered afterward; no stronger I/O claim is made. Code commit: 237e27d. The focused repository test and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Separated lineage enumeration from Garden-current IndexedDB snapshots.
+     Files changed: src/store/specimenRepository.js, tests/mvp/specimenRepositoryContract.spec.ts
+     Docs updated: TODO.org
+     Notes: The shared object store contains both retained lineage targets and Garden-current snapshots, but `listSpecimens()` is consumed only by lineage bootstrap. It now excludes records marked `garden` while preserving exact user scoping and the legacy key-prefix fallback, avoiding lineage processing of irrelevant Garden records. The concurrently edited store README was not swept into this commit. Code commit: 2e0a928. Eight focused repository/specimen tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Distinguished session Chemistry drafts from canonical lineage contexts.
+     Files changed: src/store/chemicalStore.js, src/components/ChemicalRenderer.vue, tests/mvp/chemicalContextState.spec.ts
+     Docs updated: TODO.org
+     Notes: The standalone licensed Chemistry workspace keeps full molecule graphs only in Pinia memory, but labeled them generically as saved contexts; Lab lineage contexts are server-backed, content-addressed records. Chemistry now records and labels these as session-only contexts, including truthful expiry copy. Its modal also consumes the emitted `persist` statistic instead of the nonexistent `stab` field. Concurrent edits own both parent component/store READMEs, so those documentation lines were not swept into this commit. Code commit: 9f8ed5d. Nine focused chemistry/application tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Corrected authentication-gate state scope.
+     Files changed: src/components/layout/AuthenticationGate.vue, tests/mvp/headerStateContracts.spec.ts
+     Docs updated: TODO.org
+     Notes: Session synchronization loads the complete authenticated account snapshot, not Garden state alone. Required/loading copy now names the FlowerCraft account instead of claiming that authentication is a Garden load. The concurrently edited parent components README was not swept into this commit. Code commit: d3df8db. Five focused shell/snapshot tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Corrected the routed Chain header's data-scope claim.
+     Files changed: src/App.vue, tests/mvp/headerStateContracts.spec.ts
+     Docs updated: TODO.org
+     Notes: Chain queries and renders only the connected wallet's DNA, but global chrome described it as a global graph. The header now says `Wallet-scoped on-chain lineage graph`, consistent with the canonical Market component and its empty-state contract. Code commit: 9ab3dc5. Eight focused header/Market tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Removed the unrouted legacy Market/Chain implementation.
+     Files changed: src/components/MarketTab.vue (removed), tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: The dead component duplicated wallet/catalog state with a hard-coded testnet, global `getAllDnas`, placeholder cards, and the misleading global `No DNAs deployed yet` copy. App routes both Market and Chain exclusively through the canonical `market/DnaMarket.vue` flow; a regression guard enforces that route. The concurrently edited parent components README was not swept into this commit. Code commit: 1aa07b5. Thirteen focused Market/application tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Bound multi-step TON operations to one ready wallet identity.
+     Files changed: src/store/flowerStore.js, src/components/market/DnaMarketSection.vue, tests/mvp/{tonCatalogContracts,marketStateContracts}.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Mint/buy captured a wallet for confirmation but transaction submission reread the live TonConnect account; list used independent live accounts for its two messages. The shared sender now verifies an expected wallet, mint/buy pass their captured wallet, and list/unlist pass one captured address through every TON and backend step. The concurrently edited store README was intentionally not swept into this commit. Code commit: 7c3a555. Nineteen focused TON/Market/action tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Kept one ready wallet identity across Market TON and backend mutations.
+     Files changed: src/components/market/DnaMarketSection.vue, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Listing/unlisting previously reread TonConnect only after the wallet operation, so an account change while the wallet was open could attribute the lineage update to a different wallet. Handlers now enforce the canonical readiness decision up front and retain that exact address through the backend update. Code commit: 851aa02. Twelve focused Market/TON tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Scoped Market reads and seller projections to the authenticated account.
+     Files changed: src/store/marketStore.js, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Market rows contain user-scoped `canSellAccess`, but previously survived an identity change and could be restored by a late prior-account response. Catalog and graph reads now capture account identity, reject mismatched completion, and synchronously reset on identity change. The concurrently edited store README was intentionally not swept into this commit. Code commit: cdde83e. Seven focused Market/snapshot tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Reconciled retained Market editor state after canonical catalog refreshes.
+     Files changed: src/components/market/DnaItem.vue, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Vue reuses DNA cards by stable item id, so their TON-price and bid refs previously remained at mount-time values after server refresh. Untouched price input now follows a changed chain price, and the bid input follows a changed auction minimum when it was still on the prior default or has become invalid, while intentional valid edits remain intact. Code commit: dd465dd. Twelve focused Market/application tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Added configured-network readiness to the shared Garden mint state.
+     Files changed: src/contracts/actionState.js, tests/mvp/applicationContracts.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), TODO.org
+     Notes: Garden mint projection now distinguishes no wallet from a connected wallet on the wrong or unconfigured TON network, matching the canonical Flower store readiness decision already used by Chain and Market. Manageability remains a separate availability failure. Code commit: 6de78d1. Fourteen focused application/TON tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Enforced lifetime-license purchase state across UI, invoice creation, and pre-checkout.
+     Files changed: src/components/layout/LicenseGate.vue, api/{payments,bot}.ts, tests/mvp/accountActionWiring.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: License referral-alternative copy now derives both shared economy thresholds. The API refuses to create a redundant lifetime-license invoice, and Telegram pre-checkout revalidates the account, current catalog price, stored order amount, and current license state before charging. Coin packs and historical valid product ids remain supported. Code commit: ad556ff. Twenty-two focused account/economy/user tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Projected configured TON network readiness into Chain and Market controls.
+     Files changed: src/store/flowerStore.js, src/contracts/actionState.js, src/components/market/{DnaItem,DnaMarketSection}.vue, tests/mvp/{applicationContracts,marketStateContracts,tonCatalogContracts}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: The Flower store now owns one immutable connection decision for missing wallet, unconfigured contract, wrong chain, invalid address, or ready state, and transaction execution reuses it. Chain invalidates on both address and chain changes and shows the actual unavailable reason instead of loading/empty copy. Market fixed-price controls receive the same readiness and fail before emitting; app-coin auctions remain independent of TON wallet network. Code commit: 7b2f286. Nineteen focused Chain/Market/action tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Made shared product, task, and league records actually immutable.
+     Files changed: src/contracts/{commerce,progression}.js, tests/mvp/economy.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), TODO.org
+     Notes: The outer catalog maps/arrays were already frozen, but their coin products, task definitions, and league definitions remained mutable. Every shared record is now frozen too, so a client/server consumer cannot alter later validation facts in the same process. Code commit: 8989604. Twenty-eight focused economy/application/user tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Made generic action resource checks fail closed on malformed inputs.
+     Files changed: src/contracts/actionState.js, tests/mvp/applicationContracts.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), TODO.org
+     Notes: `NaN`, non-finite requirements, and negative requirements now project to `insufficient` instead of becoming enabled through JavaScript's false comparisons. Explicit infinite remaining capacity still supports local/non-resource actions. Code commit: 7744fdb. Eight focused application/account action tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Settled notification loading state when mark-read invalidates a read.
+     Files changed: src/store/index.js, tests/mvp/userStateWiring.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), src/components/social/README.md (COMPONENT), TODO.org
+     Notes: Mark-read still invalidates reads from both sides of its mutation, but now explicitly clears the obsolete loading flag at each boundary and clears the collection error after success. A stale request remains unable to restore unread rows without leaving the inbox permanently busy. Code commit: e9863b7. Three focused notification/account tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Stabilized every in-memory Market catalog sort by item identity.
+     Files changed: api/market.ts, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Latest, popularity, and both price orders now use canonical item id when their primary values tie. Equal prices correctly compare as equal before identity ordering instead of returning `1` in both directions, so server catalog page boundaries are deterministic. Code commit: a810032. Eight focused Market/database tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Stabilized ordered collection pagination by document identity.
+     Files changed: api/_utils/database.ts, tests/mvp/database.spec.ts
+     Docs updated: api/README.md (CONTAINER), supabase/README.md (COMPONENT), TODO.org
+     Notes: Every explicitly ordered JSONB collection query now appends document path as a deterministic secondary key. Equal pollen scores, notification timestamps, or other numeric order values can no longer move nondeterministically across offset pages and create missing/duplicate client rows. Code commit: 70dac6c. Five focused database/account read tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Made auction mutations semantically replay-safe and single-active.
+     Files changed: api/market.ts, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: A node-level active-auction id now serializes creation, so concurrent requests cannot create two live auctions for one lineage. Repeating the same seller/opening create, exact current-leading bid (including after its deadline), or cancellation returns the prior successful outcome; bid replay also rolls and revisions current user resources without charging or incrementing again. Cancel/settlement and their replay paths clear or repair the active pointer. Code commit: 35553e1. Eighteen focused Market/economy/application tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Deduplicated accepted Market catalog pages by canonical item id.
+     Files changed: src/store/marketStore.js, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Later Market pages now merge with current rows by stable catalog id instead of concatenating blindly. Retried or shifting page boundaries cannot render duplicate DNA cards, while the latest accepted projection replaces an older copy. Code commit: 38639c1. Ten focused Market/application contract tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Corrected account-wide header state labels.
+     Files changed: src/components/layout/AppHeader.vue, tests/mvp/headerStateContracts.spec.ts
+     Docs updated: TODO.org
+     Notes: The ticker no longer describes every unread inbox event as a Garden notification or labels Lab growth/mutation capacity as Garden resources. It now presents those snapshot fields at their actual account-wide scope. Code commit: 2d2f5fb. The focused header contract test and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Modeled Social collection reads and pagination through account action state.
+     Files changed: src/App.vue, src/contracts/actionState.js, src/store/index.js, src/components/social/{Leaderboard,Notifications}.vue, tests/mvp/{applicationContracts,accountActionWiring,userStateWiring}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), src/components/social/README.md (COMPONENT), TODO.org
+     Notes: Leaderboard and inbox reads now expose latest-request loading/error state, clear it with account scope, and keep stale responses from changing it. Pagination, retry, and inbox loading handlers enforce the shared connected/busy/page action projection. Startup leaderboard failure is captured as retryable state, and the inbox no longer claims it is empty while loading or failed. Code commit: df50db2. Nine focused state/action/wiring tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Enforced canonical lineage permissions in the development backend.
+     Files changed: src/store/devSession.js, tests/mvp/devSession.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Development lineage listing/loading, branching, context changes, Garden placement/protection, mint preparation/attachment/recovery, acquisition, and deletion now consume the shared user-scoped ownership decision instead of raw creator/owner checks or unconditional `canManage`. Persisted nodes no longer retain derived capability flags, minted ids cannot be overwritten through save replay, and existing local replay preserves genotype identity and parent child counts. Code commit: bd4c6b9. Twenty-seven focused development/ownership/store tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Derived the legacy license catalog entry and benefit copy from canonical contracts.
+     Files changed: src/contracts/commerce.js, tests/mvp/economy.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), TODO.org
+     Notes: The hidden historical `premium` invoice id is now an alias of the canonical license product instead of a duplicated record. Its growth-cell and seed benefit text derives from shared economy limits, so product validation and purchase UI cannot retain stale hardcoded resource facts. Code commit: ce0ec39. Seven focused economy tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Shared auction minimum-bid projection between UI and API.
+     Files changed: src/contracts/economy.js, api/_utils/economy.ts, src/components/market/DnaItem.vue, tests/mvp/{economy,marketStateContracts}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: The opening/rebid minimum now has one executable helper. DNA card initialization and reactive action states consume the same fixed-ten-or-five-percent rule as transactional bid validation; the UI no longer duplicates `+10`/`5%` arithmetic. Code commit: 9791af5. Seventeen focused economy/Market/state tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Scoped leaderboard and notification reads to the active account.
+     Files changed: src/store/index.js, tests/mvp/userStateWiring.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Authentication loss/account changes now clear leaderboard and notification rows and invalidate their pending reads along with other session state. Only the latest page response applies, notification pages deduplicate by id, and mark-read invalidates overlapping reads before and after its mutation so stale unread rows cannot return. Code commit: 17628ff. Twenty-six focused state/notification/development tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Rejected stale Chain and Market catalog reads.
+     Files changed: src/store/marketStore.js, src/components/market/DnaMarketSection.vue, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Market item/graph reads now apply only at the latest request revision. A Chain wallet change explicitly invalidates and clears prior catalog state before loading the new owner, so late responses cannot create false empty/results or overwrite current loading/errors. Stale failures are ignored instead of surfacing against the new request. Code commit: 230bfd7. Eleven focused Market/state tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Made development game mutations idempotent across retry and reload.
+     Files changed: src/store/{devSession,index}.js, tests/mvp/{devSession,userStateWiring}.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: The main store now passes its request id into the development backend. Successful mock events persist their result and replay by daily UTC day, task id, minted node id, or request id, so lost-success retries cannot spend a second seed, count a mint twice, or turn a completed task replay into an error. Code commit: 2c860ca. Twenty-eight focused state/replay/development tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Aligned persisted development resource windows with production.
+     Files changed: src/contracts/economy.js, api/_utils/economy.ts, src/store/devSession.js, tests/mvp/{devSession,economy}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), TODO.org
+     Notes: UTC-day key/next-boundary functions are now shared. Development persistence records the claimed daily day, rolls expired growth and seed windows on reload, clears obsolete reservations, restores daily claimability on the next UTC day, revisions visible rollover once, and uses the shared referral target during legacy migration. Code commit: 1809b63. Forty-seven focused economy/user/development tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Aligned persisted referral normalization with the snapshot contract.
+     Files changed: api/_utils/users.ts, tests/mvp/users.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: Server normalization now clamps qualified referrals to the total direct referral count. A corrupt historical row is repaired before emission instead of producing a snapshot that the client must reject. Code commit: 9e995f4. Twenty-six focused user/revision/contract tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Removed no-op inviter revision churn.
+     Files changed: api/game.ts, tests/mvp/gameReplayState.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: Referred-user mutations now compare the inviter's stored and fully mutated visible snapshots before persisting. Actual reward, qualification, license, and resource-rollover changes still bump once; unrelated accepted generations no longer rewrite the inviter or advance its revision. Code commit: fa6a3b5. Eighteen focused revision/user tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Corrected and centralized growth-refill semantics.
+     Files changed: src/contracts/{economy,userState}.js, api/_utils/{economy,users}.ts, api/game.ts, src/store/devSession.js, tests/mvp/{economy,applicationContracts,users,devSession}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: Refill cost now derives from consumed cells instead of remaining capacity. Full energy reports zero cost and cannot be refilled; exhausted free capacity costs 100 coins rather than being rejected as already full. Production mutation/snapshot, development state, and exact snapshot validation use the same helper and license-specific limit projection. Code commit: 1d8ecf3. Forty-five focused state/economy/API tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Removed hardcoded Social progression and referral facts.
+     Files changed: api/game.ts, src/components/social/{ReferralProgram,DailyTasks,Leaderboard}.vue, tests/mvp/economy.spec.ts
+     Docs updated: src/components/social/README.md (COMPONENT), TODO.org
+     Notes: Referral qualification/reward copy and the license notification derive from shared economy constants, task numbering derives from the shared task catalog, and leaderboard bounds/units derive from the active pollen league. The UI no longer labels pollen as points or falls back to a duplicated Sprout maximum. Code commit: 6811aef. Twenty-two focused state/API/UI tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Removed duplicated Garden spot-price fallbacks.
+     Files changed: src/store/gardenStore.js, tests/mvp/economy.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Garden's initial price and both cache/API fallback paths now derive from `ECONOMY.gardenSpotCoins`; changing the authoritative shared price cannot leave the active store at a stale hardcoded 100. Code commit: 9c6861a. Sixteen focused contract/Garden tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Enforced an exact core UserSnapshot schema.
+     Files changed: src/contracts/userState.js, src/store/index.js, tests/mvp/{applicationContracts,userStateWiring}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), TODO.org
+     Notes: The main store now splits sync-only entitlement/referral metadata before validation. Core and nested snapshot records reject unknown legacy fields, so stale `points`, `premium`, or arbitrary payload data cannot enter Pinia or create false equal-revision conflicts. Code commit: d5e9dd2. Forty-one focused state/API tests and the full live typecheck pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Enforced production snapshot boundaries in the development session.
+     Files changed: src/store/{devSession,index}.js, tests/mvp/{devSession,userStateWiring}.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Development entitlement/referral metadata now lives outside the revisioned user object, persisted user state must pass the complete shared contract, Garden spot purchases advance the revision, and each successful mock action sends a cloned complete snapshot through the main store's normal acceptance path. This removes raw-object mutations behind Vue's proxy and keeps local state updates observable. Code commit: 4bf0dc2. The commit also included already-staged concurrent Lab files; those files were not authored or reconciled by this task. Twenty-eight focused contract/development tests and typechecking passed at the time of the code change.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Shared economy constants across production, development, and snapshot validation.
+     Files changed: src/contracts/economy.js, api/_utils/economy.ts, src/contracts/userState.js, src/store/{devSession,index}.js, tests/mvp/{economy,applicationContracts,userStateWiring}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: Resource limits/windows, rewards, referral thresholds, auction parameters, refill conversion, and Garden spot price now have one executable source. Development derives its limits/costs/rewards/prices from it; complete snapshots reject wrong daily coins, referral target, or qualified count exceeding total referrals. Code commit: 0f9f11d. Thirty-nine focused economy/user/development tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Enforced semantic task and league consistency in complete UserSnapshots.
+     Files changed: src/contracts/{progression,userState}.js, api/_utils/economy.ts, tests/mvp/{applicationContracts,economy}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), TODO.org
+     Notes: Snapshot validation now derives the expected pollen league and full current/upcoming task projection from shared progression. Wrong league bounds, altered task ids/metrics/targets/rewards, inconsistent claimability, or incorrect upcoming tasks cannot replace valid client state. Code commit: dcf28d8. Twenty-five focused progression/user tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Removed hardcoded store league fallbacks.
+     Files changed: src/store/{index,devSession}.js, tests/mvp/userStateWiring.spec.ts
+     Docs updated: TODO.org
+     Notes: Main-store loading state and the development snapshot now derive Sprout from the shared POLLEN_LEAGUES contract instead of duplicating its bounds. Code commit: 6760afa. Twenty focused progression/store tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Removed the remaining hardcoded License-gate product copy.
+     Files changed: src/contracts/commerce.js, src/components/layout/LicenseGate.vue, tests/mvp/accountActionWiring.spec.ts
+     Docs updated: TODO.org
+     Notes: The gate now renders both benefits and Stars price from the shared commerce catalog; it contains no independent product facts. Code commit: 619615b. Six focused commerce/action tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Shared the Telegram Stars product catalog across server validation and purchase UI.
+     Files changed: src/contracts/commerce.js, api/_utils/economy.ts, src/components/market/BoostsSection.vue, src/components/layout/LicenseGate.vue, tests/mvp/{economy,accountActionWiring}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Product ids, titles, descriptions, Stars prices, rewards, and the hidden legacy premium id now have one executable source. Shop cards and the License gate cannot drift from payment/order validation, while the legacy id remains valid only for historical invoices. Code commit: 9fbea6f. Six focused catalog/action tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Added reload coverage for shared development task progression.
+     Files changed: tests/mvp/devSession.spec.ts
+     Docs updated: TODO.org
+     Notes: The development regression now proves that claimed-task index and accumulated future-task progress survive a reconstructed session using persisted browser state. Test commit: 133be0b. Eighteen focused progression/development tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Shared progression definitions and projection across backend and development state.
+     Files changed: src/contracts/progression.js, api/_utils/{economy,users}.ts, src/store/devSession.js, tests/mvp/{economy,devSession}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), src/components/social/README.md (COMPONENT), TODO.org
+     Notes: Launch tasks, pollen leagues, and sequential task projection now have one executable source. Development tracks max-age/max-cell/mint/generation progress across future tasks, exposes the same upcoming list and rewards as production, and persists progress across reloads instead of completing after the first claim. Code commit: a20e256. Thirty-two focused progression/user/development tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Made daily and sequential task rewards semantically idempotent.
+     Files changed: api/game.ts, src/components/social/DailyTasks.vue, src/store/devSession.js, tests/mvp/{gameReplayState,accountActionWiring}.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/social/README.md (COMPONENT), TODO.org
+     Notes: Daily events key by UTC day and task claims key by the displayed task id. The UI submits that id and both production/development handlers verify it against the active task. Retrying a lost success response replays the original result instead of claiming a second sequential task. Code commit: bb1dc75. Nineteen focused reward/API/UI tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Rejected contradictory equal-revision UserSnapshots.
+     Files changed: src/contracts/userState.js, tests/mvp/applicationContracts.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), TODO.org
+     Notes: Equal stateRevision responses are accepted only when their complete core content is semantically identical using order-independent comparison. Identical sync responses can still refresh separate session metadata, while a late conflicting response cannot overwrite resources under the same revision. Code commit: 28a3627. Eight focused snapshot/wiring tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Enforced canonical TON wallet identity in normalized user records and complete snapshots.
+     Files changed: api/_utils/users.ts, src/contracts/userState.js, tests/mvp/{users,applicationContracts}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), TODO.org
+     Notes: Server normalization migrates friendly TON wallet strings to canonical raw form and clears malformed historical values. Complete UserSnapshot validation accepts only null or canonical raw wallet identity, preventing format drift from re-entering client state. Code commit: bbb02c6. Twenty focused user/snapshot/lineage tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Canonicalized persisted user wallet identity.
+     Files changed: api/lineages.ts, tests/mvp/lineageUserState.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: The authoritative wallet update helper now stores raw canonical TON identity, regardless of whether mint/Market supplied a raw TonConnect or friendly catalog address. Equivalent encodings no longer cause false wallet-change revisions. Code commit: 7dd32b8. Nineteen focused user/lineage/address tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Canonicalized TON wallet identity across Chain filtering and Market actions.
+     Files changed: src/contracts/tonAddress.js, api/market.ts, src/components/market/{DnaItem,DnaMarketSection}.vue, tests/mvp/{applicationContracts,marketStateContracts}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Raw workchain:hex TonConnect addresses and friendly base64 catalog addresses now normalize to one canonical raw identity. Server owner filtering, Chain visibility, and card wallet-ownership checks share that contract; malformed owner filters return a 400 instead of looking like an empty wallet. Code commit: d706dad. Ten focused contract/Market tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Cleared all account-scoped session metadata on authentication loss or identity change.
+     Files changed: src/store/index.js, tests/mvp/userStateWiring.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: A shared clearSessionState resets the core snapshot, entitlement ids, referral URL, and observed Garden placement revision. Accepted account switches and authentication failure use that path, so a prior account cannot suppress another account's Garden listing or leak session metadata. Code commit: 0a45b5f. Ten focused user/Garden contract tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Revisioned resource rollover on idempotent auction-settlement replay.
+     Files changed: api/market.ts, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: Repeated settlement now evaluates the seller/winner record through the shared visible-change contract, persisting one revision before returning if resource windows rolled after the original settlement. The retry still cannot apply settlement twice. Code commit: dea7b42. Fifteen focused Market/user/replay tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Revisioned resource rollover on idempotent game-event replay.
+     Files changed: api/game.ts, tests/mvp/gameReplayState.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: A repeated game request now compares the stored snapshot with request-time rolled state before its early idempotent return. If growth/seed/daily state changed since the original event, the API bumps stateRevision and persists that rolled record before returning the original result. Code commit: 268c2e4. Seventeen focused economy/user/replay tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Unified visible user-state revision checks across non-game persistence paths.
+     Files changed: api/_utils/users.ts, api/{lineages,sync,notifications}.ts, tests/mvp/{users,syncRevision,notificationState,lineageUserState}.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: A shared hasVisibleUserChange comparison evaluates stored state at its prior lastSync boundary against the fully mutated request-time snapshot. Wallet attachment/acquisition, expired reservation release, and notification reads now advance stateRevision once for any combined visible change, including growth/seed/daily rollover, without separate double bumps. Code commit: faefd4b. Fifteen focused tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Made notification mutation counts and rollover revisions truthful.
+     Files changed: api/notifications.ts, tests/mvp/notificationState.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: Mark-read now returns the number of unread records actually changed instead of the requested id count. It compares the stored snapshot at its prior sync time with request-time rolled state, advancing stateRevision when growth/seed/daily state changes even if every requested notification was already read. Code commit: 8b471d6. Twelve focused user/sync/notification tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Returned authoritative user state on idempotent auction settlement replay.
+     Files changed: api/market.ts, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: If a successful settlement response is lost, a seller or winner retry now receives their current complete UserSnapshot while the transaction remains idempotent. Coins, notifications, and winner state no longer stay stale until an unrelated sync. Code commit: 0e079a0. Nine focused Market/contract tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Propagated published previews to legitimate non-creator minters.
+     Files changed: api/_utils/previews.ts, tests/mvp/previews.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: Preview publication now includes mintedByUserId when updating retained Garden metadata. After canonical mint clears singular ownerUserId, an authenticated assigned/local owner who performed the mint no longer retains stale private preview metadata. Code commit: 0a9a686. Five focused preview/provenance tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Removed duplicate Garden spot-purchase snapshot application.
+     Files changed: src/store/gardenStore.js, tests/mvp/gardenRevisionWiring.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: buyGardenSpot responses now update the complete UserSnapshot only once at the shared main-store lineageAction boundary. Garden updates only its spot count/price projection, avoiding a duplicate equal-revision state write. Code commit: 8af865c. Nine focused tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Enforced Market action projections inside the actual card handlers.
+     Files changed: src/components/market/DnaItem.vue, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Listing, unlisting, buying, auction creation, bidding, settlement, and cancellation now recheck their projectMarketActions result before emitting a wallet/API operation. Disabled presentation is no longer the only client-side guard. Code commit: 148d55c. Focused tests pass; shared typechecking reaches only four pre-existing errors in the concurrent Lab rewrite.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Propagated authoritative Garden placement revisions across production response paths.
+     Files changed: api/lineages.ts, src/store/{index,gardenStore,devSession}.js, tests/mvp/{devSession,gardenRevisionWiring}.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: Garden save, slot-transfer, reset, and lineage/Garden deletion responses now expose the accepted placementRevision. The main store records the highest revision from every lineage response, and Garden compares a listing against that shared value at response arrival before reconciling items. Late loads cannot restore a branch or slot map superseded outside the Garden view. Code commit: 9f13a08. Twenty-two focused tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Aligned the persisted development Garden with production placement revisions.
+     Files changed: src/store/devSession.js, tests/mvp/devSession.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: The local Telegram fallback now persists and returns a monotonic Garden placementRevision. Slot assignment, inherited/restored placement, reset, and deletion advance it, so local development exercises the same stale-list protection as production. Code commit: 1589e14. Nineteen focused tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Rejected stale Garden listings before persisted placement reconciliation.
+     Files changed: src/contracts/gardenState.js, src/store/gardenStore.js, tests/mvp/applicationContracts.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), TODO.org
+     Notes: Garden load now compares the response placementRevision with the latest accepted revision before applying records, slots, capacity, or price. Late older listings cannot erase a newer confirmed placement map. Reconciliation now uses a node-keyed linear merge and ignores malformed node-less records. Code commit: 03e762d. Focused contract tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Tightened the executable complete UserSnapshot schema.
+     Files changed: src/contracts/userState.js, tests/mvp/applicationContracts.spec.ts
+     Docs updated: TODO.org
+     Notes: Snapshot validation now requires strict numeric types, complete license/referral/task shapes, nullable wallet identity, valid league bounds, and exact growth/seed conservation. Malformed nested tasks or internally inconsistent resource totals cannot replace valid state even with a newer revision. Code commit: 0b8aca7. Twenty-nine focused tests and an isolated clean-HEAD typecheck pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Moved Telegram capability checks ahead of account side effects.
+     Files changed: src/store/index.js, tests/mvp/accountActionWiring.spec.ts
+     Docs updated: TODO.org
+     Notes: purchaseProduct now rejects unavailable Telegram invoices before creating a server payment order, and referral sharing reuses the same reactive sharing capability exposed to projectAccountActions. This enforces the projected state at the store boundary as well as the button/handler boundary. Code commit: aa561ee. Focused tests and an isolated clean-HEAD typecheck pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Removed the client-side raw owner-field bypass from lineage context management.
+     Files changed: src/store/lineageStore.js, tests/mvp/lineagePermissionWiring.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: relinkContext now requires the normalized contract-derived canManage permission; stale creatorId/ownerUserId values cannot override it. All local/server nodes already pass through lineageNodeForUser normalization, so the duplicate fallback was unnecessary and could authorize a state the API would reject. Code commit: 1822f0e. Six focused tests and an isolated clean-HEAD typecheck pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Enforced shared finite action states across Social and Stars purchase controls.
+     Files changed: src/contracts/actionState.js, src/store/index.js, src/components/social/{DailyTasks,ReferralProgram,Notifications}.vue, src/components/market/BoostsSection.vue, src/components/layout/LicenseGate.vue, tests/mvp/{applicationContracts,accountActionWiring}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/components/{README.md,social/README.md,market/README.md}, TODO.org
+     Notes: Daily/task claims, notification reads, referral sharing, license purchase, and coin-pack purchase now derive disabled reasons and handler guards from projectAccountActions. Authentication, busy state, claimability, unread count, active license, referral-link availability, and Telegram invoice/share capability are checked consistently before side effects; notification load/read failures now reach the shared status feedback. Code commit: 4bc7a7a. Seven focused tests and an isolated clean-HEAD typecheck pass; the shared worktree typecheck remains blocked by concurrent Lab changes.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Advanced user revisions for visible session-sync rollovers and verified profile changes.
+     Files changed: api/_utils/users.ts, api/sync.ts, tests/mvp/{users,syncRevision}.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: Existing sessions compare the prior user-visible snapshot at the stored sync time with the next rolled/profile/referral/license snapshot, excluding stateRevision itself. Only a visible change bumps the revision; lastSync alone does not. Late pre-rollover responses can therefore no longer carry the same revision as reset growth, seeds, daily status, license, or verified Telegram profile data. Code commit: ff7ba57. Seventeen focused tests and an isolated clean-HEAD typecheck pass; the shared worktree typecheck remains blocked by concurrent Lab changes.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Revisioned lineage wallet/entitlement mutations and applied their state immediately on the client.
+     Files changed: api/lineages.ts, src/store/{index,devSession}.js, tests/mvp/{userStateWiring,lineageUserState}.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: Direct attachment, recovery, and TON acquisition no longer patch walletAddress outside the UserSnapshot revision contract. Attachment/acquisition return a complete user snapshot; a newly created entitlement forces a revision and returns acquiredNodeId, which the main store adds to its separately tracked session metadata without reloading the entire entitlement collection. Code commit: 381a89e. Twenty focused tests and an isolated clean-HEAD typecheck pass; the shared worktree typecheck remains blocked by concurrent Lab changes.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Attributed idempotent mint rewards to the authenticated minter instead of only the original creator.
+     Files changed: src/contracts/lineage.js, api/{game,lineages}.ts, tests/mvp/{applicationContracts,mintRewardContract}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), api/README.md (CONTAINER), TODO.org
+     Notes: Direct TON attachment and bounded recovery now persist mintedByUserId. recordMint derives its authorized reward recipient from that provenance, with creator fallback for historical attachments, so assigned/local owners accepted by the mint ownership contract receive their task progress. Code commit: 593d9cf. Sixteen focused tests and an isolated clean-HEAD typecheck pass; the shared worktree typecheck remains blocked by concurrent Lab changes.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Prevented partial economy replacement and preserved session metadata across authoritative user updates.
+     Files changed: src/contracts/userState.js, src/store/index.js, tests/mvp/{applicationContracts,userStateWiring}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), api/README.md (CONTAINER), TODO.org
+     Notes: The revisioned UserSnapshot now has an executable completeness validator, so a partial higher-revision response cannot clear valid resources/tasks. Session-only entitlement ids and the derived referral share URL are split from the revisioned snapshot and updated only when an accepted response actually carries them; subsequent game, market, and notification snapshots no longer erase the referral link. Code commit: c83e2db. Sixteen focused tests and an isolated clean-HEAD typecheck pass; the shared worktree typecheck remains blocked by concurrent Lab changes.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Aligned Market card action states and graph commerce data with auction server semantics.
+     Files changed: src/contracts/actionState.js, api/market.ts, src/components/market/DnaItem.vue, tests/mvp/{applicationContracts,marketStateContracts}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Grid and graph entries now carry identical active-auction and seller projections. Listing and auction creation validate entered amounts; bid states distinguish inactive, ended, seller, minimum, and insufficient-resource causes. A returning highest bidder is checked against only the increase beyond existing escrow, matching the transaction debit, and mounted cards refresh auction expiry. Code commit: 2044af6. Focused tests and an isolated clean-HEAD typecheck pass; the shared worktree typecheck remains blocked by concurrent unstaged Lab changes.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Enforced preview and Market seller capabilities through the actual lineage ownership permission contract.
+     Files changed: src/contracts/lineage.js, api/{market,previews}.ts, src/components/market/DnaItem.vue, tests/mvp/{applicationContracts,marketStateContracts}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Removed calls to the nonexistent ownership.localOwner property. Preview writes and auction creation now enforce named updatePreview/sellAccess permissions; authenticated Market grid and graph responses project sellAccess for the card instead of the UI repeating creator/owner comparisons. Acquired copies cannot sell access, retained local owners can maintain their preview, and minted creators retain preview/access-sale capability. Code commit: 0169ec9. Focused tests and an isolated clean-HEAD typecheck pass; the shared worktree typecheck remains blocked by concurrent unstaged Lab changes.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-13] Defined executable ownership, user snapshot, Garden placement, and UI action-state contracts.
+     Files changed: src/contracts/*, api/_utils/users.ts, api/{bot,game,lineages,market,notifications,sync}.ts, src/store/{devSession,gardenStore,index,lineageStore}.js, src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, tests/mvp/{applicationContracts,persistenceContracts,users}.spec.ts
+     Docs updated: all project documentation files renamed to README.md; AGENTS.md, README.md, api/README.md, src/contracts/README.md, src/store/README.md, src/components/README.md, src/components/lab/README.md, TODO.org and historical links
+     Notes: User-scoped lineage permissions now derive from canonical node plus entitlement/Garden evidence, so unminted local DNA is manageable/mintable/deletable while minted DNA stays immutable. Monotonic user snapshot revisions reject late resource/reward responses. Garden slots are a serialized Supabase slot map with placement revisions and parent-slot restoration. Lab/Garden handlers and disabled states use shared finite action projections. Code commit: 089ace1. `npx vue-tsc --noEmit` and all 82 MVP tests pass against the staged code snapshot.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-13] Wired Market and preview surfaces into the application contracts without touching the active Lab/Garden rewrite files.
+     Files changed: api/{market,previews}.ts, src/contracts/actionState.js, src/components/market/{DnaItem,DnaMarketSection}.vue, tests/mvp/{applicationContracts,marketStateContracts}.spec.ts
+     Docs updated: api/README.md, src/contracts/README.md, src/components/market/README.md, TODO.org
+     Notes: Preview updates and coin-auction creation now authorize through `lineageOwnership` plus user Garden evidence instead of raw `creatorId`/`ownerUserId` checks. DNA market buttons use `projectMarketActions`, connected wallet ownership for TON listing/buying, authenticated app seller state for coin auctions, bid minimums, escrow coins, and a shared in-flight action lock. Lab and Garden component/store files were left unstaged for the other agent's rework. Code commit: 5df79b8.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-13] Split Chain tab wallet state from Market empty-data state.
+     Files changed: api/market.ts, src/store/marketStore.js, src/components/market/{DnaMarket,DnaMarketSection}.vue, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: api/README.md, src/components/market/README.md, TODO.org
+     Notes: Chain mode now requires a connected TON wallet before loading wallet-owned DNA, passes the owner address to `/api/market`, filters by canonical TON owner address on the server, and shows a disconnected-wallet message instead of claiming that no DNA was minted. Code commit: 5a05797.
+     Status: WAITING
+
+** Global refactor to MVP [WAITING]
+*** Agent Notes
+     [2026-07-13] Made the authenticated header and TonConnect control persistent across tab navigation.
+     Files changed: src/App.vue, src/components/ChemistryTab.vue, src/components/evolution/EvolutionTab.vue, src/components/lab/PhytoLab.vue, src/components/layout/PremiumGate.vue, src/components/market/DnaMarket.vue, src/components/social/SocialHub.vue, src/guide/GuideTab.vue, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: README.md (SYSTEM level), src/components/README.md (COMPONENT level), TODO.org
+     Notes: Removed tab-local AppHeader instances and mounted one shared header in the authenticated app shell. Lab-to-Garden view changes still update the shared subtitle. Added a regression invariant that rejects tab-local headers, preventing the singleton TonConnect root from being cleared by another tab's unmount lifecycle. `npx vue-tsc --noEmit` and all 43 MVP tests pass.
+
+     1. Add user database (probably supabase), user automatically logged with telegram login (commonly used pattern in such telegram mini apps). Need to design user data: is premium (not tg but edenica premium), acquired lineages (more on them later), coins (app-local, icon w/ 4 dots), points (to score in leaderboard), actions state (flower growth btn has "energy" that decreases in border around btn, reset in 4hrs, when is not enough to grow needed vertices count it becomes "reset for coins"), seeds (for accepting mutations, reset every day). Everyday coin bonuses. Users that came with user's referal link. Referal links generation. Who invited user (if any). Chemistry tab is locked for premium. Premium is granted for 5 invited users who made 10 generations each, for every invited user coins given to both, tips and notifications for each. App header displays actual state/resources with no meaningless crap. For payments of invited users points are given. For coins spent points are given. For every 10th generation seeded coins are given. For two TG accounts (@i1991 and @uvidimsyavseti) need invite links creation that will give premium. Premium gives bigger limits (2000->20000 cells grown in 4hrs, 10->100 seeds).
+     2. Lab tab: stats/expression should be in better layout. Chemical context buttons should be bigger, and not in 2 nested divs, like other btns. Lineage btns/items are bigger, from first generated genotype (or acquired) to last generated. Lineage is minted to global evolution tree as set of generations; if it starts from previously acquired genotype it links to it as to ancestor in global; if it's new it's orphan in global tree. Tapping on generation should not destroy previous ones.
+     3. In DNA market, need to design lineages as graph with LOD: selecting an item changes view scope to this genotype, it's children and it's ancestor, tapping on each does the same, and each genotype in graph displays children count, price, times bought, and bids (yes, need to develop auction for this one). Probably, can display 3 or 4 levels, not just ancestor-DNA-children. DNA market needs this tree view and regular cards grid view with filters by latest, popular, price sort, etc. Need to develop simple tokenomics and write specs for adjusting smart contract on TON for that.
+     4. Market should contain: buy premium for 1000 telegram stars, 5 lots for buying coins packs (100-10000).
+     5. Leaderboard is paginated by count and by leagues (auto by points), showing just user's league, first 5 highlighted. Tasks should be real (grow N flowers to N age, grow flower with N cells, mint lineage, seed N generations) which drop sequentially, add notifications.
+     6. Keep staging and main branches in the single `edenica` Vercel project. Main must work without development-only tabs; staging uses Preview-scoped testnet and test-bot configuration.
+     7. Need to check that everything displayed in app is working and reflects actual data, no placeholders and WIPs. Need overall visual design improvements (layouts, colors etc).
+
+*** Agent Notes
+     [2026-07-10] Implemented the global MVP refactor across FlowerCraft and Edenica DNA Store v2.
+     Files changed: api/* MVP functions, src/store/index.js, src/store/lineageStore.js, src/store/marketStore.js, src/store/flowerStore.js, Lab/Market/Social/layout components, src/flower growth bridge, deployment/test configuration; ../edenica-contract/contracts/dna_store.tact and tests/deployment script
+     Docs updated: README.md (SYSTEM), api/README.md, src/store/README.md, src/components/README.md, src/components/lab/README.md, src/components/market/README.md, src/components/social/README.md, TODO.org
+     Notes: Extended Firebase instead of adding Supabase; added server-owned resources, premium/referrals/Stars, retained context-inheriting lineages, TON ownership sales, coin access auctions, league/tasks/notifications, production feature gates, and testnet/mainnet configuration. Preserved the Telegram dev-environment mock path and existing evaluator data. Contract v2 commit: 8525344; FlowerCraft code commit: a2ede65. Network deployments remain reviewer-gated by funded wallet confirmation and their addresses must be copied into the Vercel environments.
+
+*** Agent Notes
+     [2026-07-10] Restored the Vite development garden session after the MVP authentication gate hid the app outside Telegram.
+     Files changed: src/store/index.js, src/store/devSession.js, tests/mvp/devSession.spec.ts
+     Docs updated: README.md (SYSTEM), src/store/README.md (COMPONENT), TODO.org
+     Notes: Missing Telegram launch data now selects a compile-time development-only premium snapshot with local resource and lineage/context behavior. Deployed builds still require verified Telegram initData. Code commit: b993a58.
+
+*** Agent Notes
+     [2026-07-11] Corrected flower visibility, lineage context semantics, and the MVP visual regressions reported during staging review.
+     Files changed: api/lineages.ts, src/components/lab/{ActionButtons,LabPanel,PhylogeneticTree,PhytoLab}.vue, src/components/layout/AppHeader.vue, src/components/market/DnaItem.vue, src/components/social/Leaderboard.vue, src/components/ui/ToastHost.vue, src/flower/bioWorker.js, src/store/{devSession,lineageStore}.js, tests/mvp/devSession.spec.ts
+     Docs updated: README.md component/container files for API, components, Lab, Market, flower, and stores; TODO.org
+     Notes: The first flower is supplied on initial render and the worker emits its root graph before auto-growth. Context changes relink the selected unminted genotype and propagate inheritance without creating a generation. Simplified the mobile header to coins/score/wallet, moved growth/seeds onto their actions, separated toasts from diagnostics, removed unexplained generation dots and filler league copy, and rebuilt DNA card hierarchy. Code commit: 0ef6eab.
+
+*** Agent Notes
+     [2026-07-11] Fixed Vercel Node ESM resolution for every serverless API dependency.
+     Files changed: api/*.ts, api/_utils/*.ts relative import specifiers
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: Relative backend imports now use explicit .js specifiers, which TypeScript resolves to source .ts files and Vercel resolves after emission. Verified by emitting the API to /tmp and confirming leaderboard.js imports existing .js utility artifacts. Code commit: c3bc1f6.
+
+*** Agent Notes
+     [2026-07-11] Fixed real Telegram Mini App authentication after staging always showed the open-from-bot gate.
+     Files changed: src/store/index.js, src/store/telegramLaunch.js, tests/mvp/telegramLaunch.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: The installed Telegram SDK exposes the signed query through retrieveRawInitData(), not the nonexistent initDataRaw launch property. Start parameters now use tgWebAppStartParam with parsed-init fallback. Code commit: de79b69.
+
+*** Agent Notes
+     [2026-07-11] Preserved structured Vercel/API failures in the authentication gate and diagnosed the staging deployment block.
+     Files changed: src/store/index.js, src/store/apiError.js, tests/mvp/apiError.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Nested Vercel errors no longer render as [object Object]. Direct endpoint checks identified the active preview response as Vercel Deployment Protection 401; restoring Telegram access requires making the bot's staging domain public in Vercel. Code commit: bf327e7.
+
+*** Agent Notes
+     [2026-07-11] Replaced the unprovisioned Firebase backend with an empty-start Supabase Postgres implementation.
+     Files changed: api/_utils/database.ts, all API database imports, supabase/migrations/202607110001_flowercraft_documents.sql, package.json, package-lock.json, environment examples; removed api/_utils/firebase.ts and firestore.indexes.json
+     Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), supabase/README.md (COMPONENT), src/store/README.md, src/components/market/README.md, TODO.org
+     Notes: Preserved Telegram identity and every API/domain path through an indexed JSONB document table. Economy, referrals, tasks, lineages, auctions, payments, and notifications retain serializable server transactions. Vercel uses a server-only Supabase transaction-pooler URI with prepared statements disabled; staging and production require separate empty Supabase projects. Code commit: 33eb61d.
+
+*** Agent Notes
+     [2026-07-11] Corrected Vercel cold-start out-of-memory failures on every serverless API route.
+     Files changed: package.json, package-lock.json
+     Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), TODO.org
+     Notes: The legacy Vercel project setting deployed functions on deprecated Node 20 and repeatedly killed cold `/api/sync` instances before handler execution. The repository now overrides the runtime with Node 24; the rebuilt staging deployment passed five cold request probes with no 500/OOM logs. Code commit: 1839da7.
+
+*** Agent Notes
+     [2026-07-11] Repaired Supabase document decoding, bounded user persistence, staging action consistency, and Telegram profile display.
+     Files changed: api/_utils/{database,users,auth}.ts, api/{sync,game,bot,notifications}.ts, src/store/{index,lineageStore}.js, src/components/lab/PhytoLab.vue, src/components/layout/AppHeader.vue, tests/mvp/{database,users}.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), src/components/README.md (COMPONENT), TODO.org
+     Notes: A JSON-string pooler payload had been treated as an object, causing missing reservation status, reverted coins/tasks, and anonymous leaderboard rows; a previously merged unknown field also inflated one user document to 126 MB. Document reads now decode pooled JSON, full users are canonical bounded replacements, concurrent lineage-root startup is deduplicated, the Lab keeps a visible loading flower/skeleton, and verified bounded HTTPS Telegram photos render in the header with initials fallback. Code commits: 419ecda, 38706ef, e5c8980, 8c95d52, 122c2a3, 0538205.
+
+*** Agent Notes
+     [2026-07-11] Reduced authoritative action latency and preserved the grown Lab flower across tab navigation.
+     Files changed: vercel.json, src/App.vue
+     Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), src/components/README.md (COMPONENT), TODO.org
+     Notes: Vercel APIs now execute in Frankfurt beside the eu-central-1 Supabase transaction pooler instead of crossing from Washington for every transaction. The authenticated Lab remains mounted under `v-show`, retaining renderer/worker growth and local draft/lineage state for the browser session. Code commit: 7477069.
+
+*** Agent Notes
+     [2026-07-11] Converted Lab interactions to local-first persistence and restored compact mobile action/header composition.
+     Files changed: src/store/lineageStore.js, src/components/lab/{PhytoLab,ActionButtons}.vue, src/components/layout/AppHeader.vue, api/lineages.ts; removed temporary diagnostic logs from api/{sync,game}.ts and api/_utils/database.ts
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), src/components/README.md, src/components/lab/README.md, TODO.org
+     Notes: Growth starts locally in parallel with server reservation and commits accounting in the background. Client-UUID lineage/context changes render immediately and persist through a serialized idempotent queue. Current owners as well as creators may relink unminted contexts. Mobile reserves a bounded TonConnect slot, and mutation seeds render as a corner badge rather than replacing the icon. Code commits: ab11e09, 9184fdd.
+
+*** Agent Notes
+     [2026-07-11] Kept action feedback and Telegram gestures out of the Lab interaction surface.
+     Files changed: src/main.js, src/components/ui/ToastHost.vue, src/components/layout/AppHeader.vue, src/components/lab/{LabPanel,PlantEvolution}.vue; staging Vercel APP_URL
+     Docs updated: README.md (SYSTEM), src/components/README.md (COMPONENT), src/components/lab/README.md (COMPONENT), TODO.org
+     Notes: Short-lived feedback is now a one-line header ticker instead of a floating stack. Flower stats are individual cards without an outer panel. Telegram vertical swipes are disabled through a direct host event without mounting the SDK dispatcher, while renderer canvases own touch gestures. Staging TonConnect now identifies the staging URL; production remains without testnet contract variables. Code commit: 7d291ee.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-11] Reconciled Garden ownership, complete mint ancestry, and canonical on-chain context provenance.
+     Files changed: api/lineages.ts, src/store/{lineageStore,devSession,DnaStore_DnaStore}.js/ts, src/components/{ui/ToastHost,lab/LabPanel}.vue; ../edenica-contract/{contracts/dna_store.tact,scripts/deployDnaStore.ts,tests/DnaStore.spec.ts,README.md}
+     Docs updated: README.md (SYSTEM), api/README.md, src/store/README.md, src/components/lab/README.md, TODO.org; ../edenica-contract/README.md
+     Notes: Minting now preflights ownership and reconstructs missing Garden-loaded ancestors before any TON prompt. Local Garden provenance repairs stale unminted owner metadata; context propagation stops at immutable minted descendants. DNA Store v3 auto-registers canonical context hashes with first-minter/time and reference counts while full molecule graphs remain content-addressed in Supabase. Status diagnostics use a compact ASCII-separated line; Lab stats use wider number cards and a thin viewport-wide expression row. FlowerCraft code commit: d45bf2a; contract commit: ef3abfc.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-11] Replaced the hanging Blueprint TonConnect deployment step with a staging browser flow.
+     Files changed: src/App.vue, src/components/ContractDeployment.vue
+     Docs updated: README.md (SYSTEM), src/components/README.md (COMPONENT), TODO.org
+     Notes: `?deploy-contract=1` is available only in staging builds with development features enabled. It uses FlowerCraft's staging manifest and browser TonConnect to derive and deploy DNA Store v3 with the connected wallet as treasury, avoiding Blueprint's stale Development identity and Node EventSource bridge. Code commit: 4bb1f86.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-12] Removed the temporary browser contract-deployment route after repairing Blueprint CLI TonConnect.
+     Files changed: src/App.vue; removed src/components/ContractDeployment.vue
+     Docs updated: README.md (SYSTEM), src/components/README.md (COMPONENT), TODO.org
+     Notes: Contract deployment is again owned exclusively by the Edenica Blueprint CLI. The contract repository tracks a postinstall dependency patch that keeps transient EventSource reconnects from rejecting the wallet connection promise; the standard testnet command now remains alive through the former failure window.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-12] Restored ownership of retained unminted Lab flowers before context and mint actions.
+     Files changed: api/lineages.ts, src/store/{lineageStore,devSession}.js, tests/mvp/devSession.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: New local nodes carry private 256-bit ownership capabilities persisted with specimens. Bootstrap claims and normalizes matching unminted server nodes before selection; legacy nodes permit a one-time claim only while no capability exists. Minted ownership remains exclusively TON-wallet authoritative. Code commit: 6d14475.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-12] Made new/local lineages mint parent-first and repaired missing ancestry boundaries.
+     Files changed: api/lineages.ts, src/store/lineageStore.js
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: Mint now idempotently replays every available local generation before server preflight. If the oldest owned unminted node references an ancestor absent from both Lab and persistence, it becomes an orphan root under its existing effective context, allowing the available branch to mint. Code commit: 9115175.
+     Status: WAITING
 
 ** Field Guide [WAITING]
    Added a geek-user Field Guide that documents Flowercraft chemistry, ontogenesis, evolution, application workflows, and glossary terms as both an in-app tab and a separately buildable static page.
@@ -6,14 +753,14 @@
 *** Agent Notes
      [2026-07-08] Implemented initial guide tab and standalone guide entry
      Files changed: package.json, tailwind.config.js, vite.guide.config.js, guide.html, src/App.vue, src/components/layout/BottomNavigation.vue, src/guide/content.js, src/guide/GuideView.vue, src/guide/GuideTab.vue, src/guide/GuideApp.vue, src/guide/guide-main.js
-     Docs updated: NEOLIT.md (SYSTEM level), src/components/NEOLIT.md (COMPONENT level), src/guide/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), src/components/README.md (COMPONENT level), src/guide/README.md (COMPONENT level), TODO.org
      Notes: Shared one structured static guide content source across the app tab and standalone entry. The standalone entry mounts without TonConnect, Telegram SDK setup, Pinia stores, backend calls, or simulation workers. Added npm run build:guide for dist-guide output.
      Status: WAITING
 
 *** Agent Notes
      [2026-07-09] Reworked guide into mobile-first Field Guide
      Files changed: package.json, tailwind.config.js, vite.guide.config.js, guide.html, src/App.vue, src/components/layout/BottomNavigation.vue, src/guide/content.js, src/guide/GuideView.vue, src/guide/GuideTab.vue, src/guide/GuideApp.vue, src/guide/guide-main.js
-     Docs updated: NEOLIT.md (SYSTEM level), src/components/NEOLIT.md (COMPONENT level), src/guide/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), src/components/README.md (COMPONENT level), src/guide/README.md (COMPONENT level), TODO.org
      Notes: Renamed the public feature to Field Guide, replaced the desktop index/article layout with a phone-first stacked guide, and rewrote content around user-facing chemical model, ontogenesis, evolution, reproduction, controls, and interpretation.
      Status: WAITING
 
@@ -23,14 +770,14 @@
 *** Agent Notes
      [2026-07-07] Implemented lobed-body topology and chemistry selection
      Files changed: scripts/evaluate-topology.mjs
-     Docs updated: NEOLIT.md, scripts/NEOLIT.md, src/flower/NEOLIT.md, src/components/evolution/NEOLIT.md, TODO.org
+     Docs updated: README.md, scripts/README.md, src/flower/README.md, src/components/evolution/README.md, TODO.org
      Notes: Added evaluator-only broad-lobe, thin-branch, amoeba, curvature, growth-front, role-separation, context-uptake, reaction/transport, ecology, and robustness-proxy metrics. Final selection now uses staged viability/body/pattern/chemistry fitness while retaining the old flat inner/boundary ratio as legacy diagnostics.
      Status: WAITING
 
 *** Agent Notes
      [2026-07-10] Replaced saturated evolution criteria with efficient banded morphology selection
      Files changed: scripts/evaluate-topology.mjs, scripts/core-invariants.mjs, src/components/evolution/EvolutionTab.vue, vite.config.js
-     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), src/components/evolution/NEOLIT.md (COMPONENT level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), src/components/evolution/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), TODO.org
      Notes: Added hard integrity eligibility, saturating size, root-distance band profiles with configurable count/direction/change rate, connected terminal lobes with target count and branch localization, topology order, sparse-snapshot development, and band-coherent color gradients. Removed runtime execution of saturated beauty/chemistry/context criteria and per-step cell instrumentation. Evaluation remains biological-graph-only: no renderer, XPBD, coordinate relaxation, or collision scoring participates.
      Status: WAITING
 
@@ -40,37 +787,37 @@
 *** Agent Notes
      [2026-05-31] Added flower renderer ambient glow and root-area indicator.
      Files changed: src/components/FlowerRenderer.vue
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), TODO.org
      Notes: Reused mesh node color data for a low-order glow layer rendered behind the mesh; anchored a concentric line indicator below fixed root vertex 0 without changing simulation or physics data.
 
 *** Agent Notes
      [2026-05-31] Refined flower renderer base marker and glow intensity.
      Files changed: src/components/FlowerRenderer.vue
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), TODO.org
      Notes: Replaced broken/dashed root marker rings with capped solid age-step circles and increased ambient glow size/alpha while keeping both layers render-only.
 
 *** Agent Notes
      [2026-05-31] Increased flower renderer glow radius.
      Files changed: src/components/FlowerRenderer.vue
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), TODO.org
      Notes: Expanded ambient glow point size range while leaving glow alpha, base marker, physics, and simulation data unchanged.
 
 *** Agent Notes
      [2026-05-31] Fixed zoomed-out glow collapse.
      Files changed: src/components/FlowerRenderer.vue
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), TODO.org
      Notes: Replaced per-vertex ambient glow sprites with a few broad, lower-alpha aura points around the flower bounds and added distance attenuation so zoomed-out views do not stack into a white flower-shaped disk.
 
 *** Agent Notes
      [2026-05-31] Restored ambient glow visibility after collapse fix.
      Files changed: src/components/FlowerRenderer.vue
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), TODO.org
      Notes: Raised aura opacity/color and softened shader falloff while keeping the bounded aura-point approach that prevents distant additive whitening.
 
 *** Agent Notes
      [2026-05-31] Replaced point aura with rendered-buffer flower glow.
      Files changed: src/components/FlowerRenderer.vue
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), TODO.org
      Notes: Added a render-target glow pipeline that renders live flower face/edge geometry into a mask scene, blurs it in low-resolution targets, and composites it behind the main scene before the crisp flower render.
 
 *** Agent Notes
@@ -82,25 +829,25 @@
 *** Agent Notes
      [2026-05-31] Smoothed buffered glow blur kernel.
      Files changed: src/components/FlowerRenderer.vue
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), TODO.org
      Notes: Replaced sparse five-tap blur sampling with a dense symmetric blur kernel so the buffer glow no longer appears as several shifted bloom copies.
 
 *** Agent Notes
      [2026-05-31] Replaced custom glow pipeline with Three UnrealBloomPass.
      Files changed: src/components/FlowerRenderer.vue
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), TODO.org
      Notes: Removed the custom render-target blur/composite code and routed the renderer through EffectComposer, RenderPass, UnrealBloomPass, and OutputPass for standard bloom.
 
 *** Agent Notes
      [2026-05-31] Arranged bloom pass behind main flower render.
      Files changed: src/components/FlowerRenderer.vue
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), TODO.org
      Notes: Rendered the UnrealBloomPass composer first, then cleared depth and rendered the normal scene over it with autoClear disabled so the bloom acts as background ambience.
 
 *** Agent Notes
      [2026-05-31] Simplified lab action layout and moved new-lineage control.
      Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue
-     Docs updated: src/components/lab/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
      Notes: Moved the dice new-lineage action into the lineage bar, made short canvas taps grow one step through the existing renderer grow path, removed tap-to-cell-inspector behavior, removed the one-step grow button, and kept Grow 10 as a golden direct action button.
 
 ** Core UI/UX Improvements [WAITING]
@@ -109,13 +856,13 @@
 *** Agent Notes
      [2026-05-26] Implemented core-first UI/UX pass.
      Files changed: package.json, package-lock.json, tailwind.config.js, src/assets/base.css, src/App.vue, src/store/uiStore.js, src/store/flowerStore.js, src/flower/genotype.js, src/components/* UI/layout/lab/market/social files
-     Docs updated: NEOLIT.md, src/components/NEOLIT.md, src/components/lab/NEOLIT.md, src/store/NEOLIT.md
+     Docs updated: README.md, src/components/README.md, src/components/lab/README.md, src/store/README.md
      Notes: Added lucide icons and global toasts, hid lab physics debug behind advanced controls, introduced mutation draft keep/discard flow, guarded random reset/context clear, capped chemistry injection controls, and demoted placeholder market/social actions.
 
 *** Agent Notes
      [2026-05-31] Added more lab overlay padding.
      Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue
-     Docs updated: src/components/lab/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
      Notes: Increased viewport-safe insets for on-screen action buttons, moved the lineage row slightly down/inward, and gave generation controls a little more internal padding and gap.
 
 ** Backend & Social Integration [0%]
@@ -123,12 +870,12 @@
 
 *** Design Document: Telegram Mini App Backend
     - **Hosting:** Vercel (Serverless Functions)
-    - **Database:** Firebase Firestore (Admin SDK)
+    - **Database:** Supabase Postgres through the serverless transaction pooler
     - **Auth:** Telegram WebApp `initData` validation via BOT_TOKEN
     - **Bot Framework:** grammY or telegraf
     - **API Path:** /api/* (Vercel automatic routing)
 
-*** Data Schema (Firestore)
+*** Data Schema (Supabase Postgres)
     - /users/{tg_id}: { name, level, dnaPoints, referralCode, referredBy, lastSync }
     - /leaderboard/global: { topBreeders: [...] } (Aggregated or cached)
     - /market/items: { id, sellerId, type, price, data }
@@ -136,10 +883,10 @@
 *** Implementation Tasks
     - [x] TODO: Initialize /api directory and TypeScript config for serverless functions
     - [x] TODO: Implement Telegram initData verification utility
-    - [x] TODO: Setup Firebase Admin SDK in backend
+    - [x] TODO: Setup transactional Supabase Postgres adapter and migration
     - [x] TODO: Implement /api/bot webhook for Telegram bot
     - [x] TODO: Implement /api/sync for user data persistence
-    - [x] TODO: Implement /api/leaderboard with Firestore aggregation
+    - [x] TODO: Implement /api/leaderboard with indexed Postgres queries
     - [x] TODO: Implement referral tracking logic in /api/sync
     - [x] TODO: Connect frontend (store/index.js) to new API endpoints
     - [x] TODO: Replace hardcoded referral code with dynamic one from backend
@@ -147,15 +894,13 @@
 **** Agent Notes
      [2026-05-26] Hardened Telegram sync and marketplace error surfaces.
      Files changed: api/_utils/auth.ts, api/sync.ts, api/leaderboard.ts, src/store/flowerStore.js, src/components/MarketTab.vue, src/components/market/DnaMarketSection.vue
-     Docs updated: api/NEOLIT.md, src/store/NEOLIT.md
+     Docs updated: api/README.md, src/store/README.md
      Notes: Added auth_date freshness validation, timing-safe hash comparison, bounded stat merges, transactional referral increments, sanitized leaderboard output, and wallet/contract readiness handling.
 
 *** Deployment & Configuration
-    - [ ] TODO: Add Environment Variables to Vercel:
+    - [ ] TODO: Add branch-scoped Environment Variables to the `edenica` Vercel project:
       * `BOT_TOKEN`: Telegram bot token from @BotFather
-      * `FIREBASE_PROJECT_ID`: Firebase project ID
-      * `FIREBASE_CLIENT_EMAIL`: Firebase service account email
-      * `FIREBASE_PRIVATE_KEY`: Firebase service account private key (ensure \n are handled)
+      * `SUPABASE_DATABASE_URL`: Supabase transaction-pooler URI (separate staging and production projects)
     - [ ] TODO: Set Telegram Webhook:
       * URL: `https://<your-vercel-domain>/api/bot`
       * Method: `POST`
@@ -165,91 +910,91 @@
 *** Agent Notes
      [2026-07-03] Simplified topology evaluator fitness to maximize 2D tissue size.
      Files changed: scripts/evaluate-topology.mjs, src/components/evolution/EvolutionTab.vue
-     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), src/components/evolution/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), src/components/evolution/README.md (COMPONENT level), TODO.org
      Notes: Removed topology, color, chemical context, connectedness, and legacy beauty metrics from positive selection; retained them as diagnostics while using raw largest connected flat 2D face count (`largestFlatSurfaceFaces`) minus a bounded sub-one-point degeneracy penalty. Removed the topology-class diversity cap from winner export so examples follow score order except for duplicate genotypes. Made status `current` point to the selected champion, added `evaluating` for sampled children, and split child mutation into local/medium/broad lanes so most children are incremental edits around the champion.
 
 *** Agent Notes
      [2026-07-04] Reduced 2D manifold selection guide to the evaluator criterion.
      Files changed: /data/data/com.termux/files/home/storage/shared/storage/emulated/0/flower/flowerlab/0_inbox/2d manifold evaluation.md
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), TODO.org
      Notes: Checked `scripts/evaluate-topology.mjs` automated evolution flow and documented that selection has one positive criterion: maximize the largest connected 2D-manifold-like flat surface (`largestFlatSurfaceFaces`), with all other metrics treated as diagnostics or bounded same-size tie ordering.
 
 *** Agent Notes
      [2026-07-04] Added Evolution tab run, pause, and stop controls.
      Files changed: vite.config.js, scripts/evaluate-topology.mjs, src/components/evolution/EvolutionTab.vue
-     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), src/components/evolution/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), src/components/README.md (COMPONENT level), src/components/evolution/README.md (COMPONENT level), TODO.org
      Notes: Added a Vite dev-only `/evolution/control` endpoint that starts/resumes the evaluator and writes `public/evolution/control.json` for pause/stop. The evaluator now cooperatively reads that control file between grow steps and candidate evaluations, emits paused/stopped status, and avoids overwriting example genotypes when stopped before any candidate completes. The Evolution tab now exposes Run/Pause/Stop buttons with status-line feedback while static hosting remains monitor-only.
 
 *** Agent Notes
      [2026-07-04] Added largest-flat-surface boundary/interior quality gate.
      Files changed: scripts/evaluate-topology.mjs, src/components/evolution/EvolutionTab.vue
-     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), src/flower/NEOLIT.md (COMPONENT level), src/components/evolution/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), src/components/evolution/README.md (COMPONENT level), TODO.org
      Notes: Added open/interior/overbound edge incidence metrics for the largest connected flat surface component. The resulting boundary/interior score feeds `boundaryGate` inside the bounded degeneracy penalty, so shredded high-boundary surfaces and overgrown non-manifold patches lose within the same flat-face-count band while `largestFlatSurfaceFaces` remains the only positive selection objective. Evolution tab candidate rows and inspector now show the largest-flat-component B/I ratio.
 
 *** Agent Notes
      [2026-07-04] Hardened evolution determinism, efficiency, and exploration mechanics.
      Files changed: vite.config.js, scripts/evaluate-topology.mjs, scripts/core-invariants.mjs, src/flower/chemical.js, src/flower/cell.js, src/flower/flower.js, src/flower/hypergraph.js
-     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), src/flower/NEOLIT.md (COMPONENT level), src/components/evolution/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), src/components/evolution/README.md (COMPONENT level), TODO.org
      Notes: Added a shared evaluator PID lock for Vite and CLI runs; split lightweight status updates from heavier best/checkpoint writes; added archive-parent and fresh-random child lanes; seeded evaluator random chemistry explicitly instead of depending on global atom counters; disabled cell history retention globally; changed graph export to use `cellsById`; replaced full hypergraph rewrite snapshot rollback with edge-delta transactions plus touched-edge validation; optimized connected-vertex traversal through cached neighbor sets; and scaled the boundary/interior quality floor by selected flat-surface size.
 
 *** Agent Notes
      [2026-07-04] Added configurable tissue-like topology constraints.
      Files changed: src/config.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
-     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), src/flower/README.md (COMPONENT level), TODO.org
      Notes: Added `config.hypergraph.localTopology` as a post-rewrite validation layer around `applyProceduralRule()` so VM `GG` match/action algebra stays unchanged. Rewrites now snapshot, execute, validate affected local neighborhoods against manifold-like pair incidence and local complexity limits, and roll back with a constrained result when rejected.
 
 *** Agent Notes
      [2026-07-04] Fixed GPU leaf-level repulsion.
      Files changed: src/flower/physicsGPU_octree.js
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), src/components/README.md (COMPONENT level), TODO.org
      Notes: Reverted the rejected physics config retune and restored exact edge settings. Updated the WebGPU Barnes-Hut shader so leaf octree nodes perform direct particle-particle force calculations instead of treating nearby/co-located vertices as one aggregate force center, targeting poor non-link repulsion without changing worker physics constants.
 
 *** Agent Notes
      [2026-07-04] Synced Evolution tab preview remounts to candidate age updates.
      Files changed: src/components/evolution/EvolutionTab.vue
-     Docs updated: src/components/evolution/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/evolution/README.md (COMPONENT level), TODO.org
      Notes: Fixed the Evolution preview to use the selected candidate's recorded evaluation age as a frozen render snapshot. The preview now stores that age on the local flower object and does not remount the same genotype/context candidate on later poll updates, matching evaluator behavior where a candidate age is fixed once evaluation returns.
 
 *** Agent Notes
      [2026-07-04] Reweighted topology fitness around boundary, debris, and branch quality.
      Files changed: scripts/evaluate-topology.mjs
-     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), src/components/evolution/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), src/components/evolution/README.md (COMPONENT level), TODO.org
      Notes: Replaced the old flat-count-minus-subone-penalty score with a multiplicative `largestFlatSurfaceFaces * qualityGate` fitness. The new `qualityGate` strongly compounds boundary, debris, overbound, size, cap, and branch-control gates so poor open/interior edge health, detached debris, or competing big branches materially suppress champion selection instead of acting only as tie breakers.
 
 *** Agent Notes
      [2026-07-04] Switched topology evolution to pure inner/boundary ratio fitness.
      Files changed: scripts/evaluate-topology.mjs
-     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), TODO.org
      Notes: Simplified the evaluator objective to a single raw ratio: `largestFlatInteriorEdges / max(1, largestFlatOpenEdges)` on the largest flat component. Left all other metrics in the payload as diagnostics only so selection pressure is isolated to boundary closure quality.
 
 *** Agent Notes
      [2026-07-04] Retuned topology mutation lanes for broader exploration.
      Files changed: scripts/evaluate-topology.mjs
-     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), TODO.org
      Notes: Increased default children per round from `32` to `64`, reduced overreliance on tiny local mutations, strengthened local/medium/archive mutation spans and rates, and expanded the broad-random lane so the ratio-only search is less likely to stall in one topology basin.
 
 *** Agent Notes
      [2026-07-04] Moved ratio-only topology fitness from largest component to whole mesh.
      Files changed: scripts/evaluate-topology.mjs
-     Docs updated: NEOLIT.md (SYSTEM level), scripts/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), TODO.org
      Notes: Added whole-flat-mesh edge-incidence totals (`flatInteriorEdges`, `flatOpenEdges`, related ratios) and changed the single-objective fitness to use those full-mesh counts instead of the largest flat component only.
 
 *** Agent Notes
      [2026-07-05] Added closed-surface hypergraph action constraints.
      Files changed: src/config.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
-     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), src/flower/README.md (COMPONENT level), TODO.org
      Notes: Added `config.hypergraph.localTopology.requireClosedSurface` and a post-rewrite validator that requires every validated triangular face pair to have exactly two incident triangular faces. This keeps unary/root and binary support edges possible while enforcing closed 2-manifold incidence for surface triangles without changing `GG` match/action algebra.
 
 *** Agent Notes
      [2026-07-05] Completed generated triangles before closed-surface validation.
      Files changed: src/config.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
-     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), src/flower/README.md (COMPONENT level), TODO.org
      Notes: Added `autoCloseIsolatedTriangles` so isolated triangular faces created by `GG` actions are completed into tetrahedral closed-surface primitives before the closed 2-manifold validator runs. This restores polygon generation while keeping open or overbound triangle surfaces constrained.
 
 *** Agent Notes
      [2026-07-05] Remapped hypergraph actions to closed-surface operations.
      Files changed: src/config.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
-     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), src/flower/README.md (COMPONENT level), TODO.org
      Notes: Added `mode: "closedSurface"` so existing `GG` action strings are interpreted as legal closed 2-manifold moves (seed tetrahedron, face split, edge split, edge flip, guarded degree-3 collapse) instead of raw edge/tree construction. Added single-root-surface validation and invariants that repeated closed-surface actions keep triangles renderable without naked binary edges.
 
 *** Agent Notes
@@ -261,173 +1006,216 @@
 *** Agent Notes
      [2026-07-05] Damped runtime physics for closed-surface renderer previews.
      Files changed: src/flower/physicsConfig.js, src/components/FlowerRenderer.vue
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), src/components/README.md (COMPONENT level), TODO.org
      Notes: Increased runtime edge/separation projection, made vertex separation run every frame, reduced charge/gravity/velocity/alpha kicks, and preserved the explicit `Worker (GPU fallback)` status label after GPU tick failures. This reduces closed-surface jitter but does not add triangle face collision or dihedral manifold constraints.
 
 *** Agent Notes
      [2026-07-05] Added XPBD closed-surface renderer physics backend.
      Files changed: src/config.js, src/flower/physicsConfig.js, src/flower/physicsXPBD.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
-     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), src/flower/README.md (COMPONENT level), src/components/README.md (COMPONENT level), TODO.org
      Notes: Added `config.physics.backend = "xpbd"` as the active renderer physics option while keeping WebGPU and worker graph relaxation available. The XPBD backend runs in the renderer RAF loop and solves edge length, triangle area, closed volume, hinge bending, vertex separation, and bounded vertex-face collision constraints from graph nodes/links/triangle indices.
 
 *** Agent Notes
      [2026-07-05] Made XPBD status explicit and fixed cramped rest-shape targets.
      Files changed: src/flower/physicsXPBD.js, src/components/FlowerRenderer.vue, src/components/ui/ToastHost.vue
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), src/components/README.md (COMPONENT level), TODO.org
      Notes: Changed the renderer backend label to `CPU XPBD` and updated the status host to distinguish CPU XPBD, CPU Worker, GPU, and CPU fallback. XPBD now targets configured link length, target triangle area, and a surface-area-derived minimum closed volume instead of preserving cramped handoff geometry as the rest shape.
 
 *** Agent Notes
      [2026-07-05] Restored WebGPU as default renderer physics backend.
      Files changed: src/config.js, src/flower/physicsXPBD.js, scripts/core-invariants.mjs
-     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), src/flower/README.md (COMPONENT level), src/components/README.md (COMPONENT level), TODO.org
      Notes: Changed `config.physics.backend` back to `gpu` so available WebGPU is used by default while CPU XPBD remains an experimental explicit option. Added a deterministic projection direction for coincident XPBD edge endpoints so collapsed linked vertices are not skipped by the edge constraint.
 
 *** Agent Notes
      [2026-07-05] Split physics algorithm from execution environment.
      Files changed: src/config.js, src/components/FlowerRenderer.vue
-     Docs updated: NEOLIT.md (SYSTEM level), src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), src/flower/README.md (COMPONENT level), src/components/README.md (COMPONENT level), TODO.org
      Notes: Replaced the overloaded renderer physics `backend` model with `config.physics.algorithm` and `config.physics.execution`. The active config is now CPU XPBD (`algorithm: "xpbd"`, `execution: "cpu"`), while graph relaxation can still run on WebGPU or the CPU d3 worker via the same two-axis model.
 
 *** Agent Notes
      [2026-07-05] Fixed XPBD link endpoint resolution and visible mesh updates.
      Files changed: src/flower/physicsXPBD.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), src/components/README.md (COMPONENT level), TODO.org
      Notes: Fixed XPBD to resolve numeric link endpoints as hypergraph node ids before falling back to array indices, preventing non-contiguous generated ids from creating invalid constraints. Renderer ticks now recompute mesh normals and bounds after physics position updates so XPBD movement is visible in faces and camera focus. Added core regression coverage for non-contiguous XPBD ids.
 
 *** Agent Notes
      [2026-07-05] Tightened CPU XPBD surface constraints.
      Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), TODO.org
      Notes: Made XPBD edge bars exact, increased solver iterations/substeps, switched triangle rest areas to equilateral targets, changed hinge rest lengths to graph-aware flat/equilateral targets, added non-adjacent edge-edge collision, disabled gravity bias, and added a final hard edge pass after collision/area/volume corrections. Hypergraph smoke edge spread improved from roughly 7.21-13.43 to 9.36-10.79 around the target length 10.
 
 *** Agent Notes
      [2026-07-05] Stabilized CPU XPBD visual runtime.
      Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js, src/components/FlowerRenderer.vue
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), src/components/README.md (COMPONENT level), TODO.org
      Notes: Reduced XPBD velocity feedback, suppressed inherited topology velocity for new vertices, smoothed renderer node positions toward solver output, and scaled displayed velocities by the same smoothing factor. This keeps strict edge relaxation while reducing root twisting, shell jitter, and one-frame pops when new vertices/faces appear.
 
 *** Agent Notes
      [2026-07-05] Reseeded CPU XPBD closed surfaces before relaxation.
      Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), TODO.org
      Notes: Added deterministic inflated-sphere reseeding for closed-surface XPBD initialization so the solver starts from a non-collapsed embedding instead of trying to untangle an already self-intersecting shell with local collision constraints. Hypergraph smoke relaxed from initial edge spread 8.90-25.72 to 9.19-10.82 around target length 10.
 
 *** Agent Notes
      [2026-07-05] Preserved XPBD embedding across topology updates.
      Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), TODO.org
      Notes: Disabled default whole-shell sphere reseeding and changed XPBD init to preserve existing solver positions/velocities by hypergraph vertex id when topology grows. New vertices still enter from renderer continuity, but existing shells are not remapped around the fixed root. Re-init smoke preserved existing vertices with zero average drift and relaxed grown topology to edge range 9.49-10.43 around target length 10.
 
 *** Agent Notes
      [2026-07-05] Replaced XPBD fixed-root pinning with centroid anchoring.
      Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), TODO.org
      Notes: XPBD now ignores renderer fixed vertex coordinates by default and keeps the closed surface stable with centroid anchoring instead of pinning root vertex `0`. This removes the single-vertex pivot that made the shell twist around root. Smoke check kept centroid drift at 0 with relaxed edge range 9.44-10.38 around target length 10.
 
 *** Agent Notes
      [2026-07-05] Restored fixed root for XPBD.
      Files changed: src/flower/physicsConfig.js
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), TODO.org
      Notes: Reverted the XPBD centroid-anchor experiment and restored fixed-root semantics (`ignoreFixedVertices: false`, `centroidAnchorStrength: 0`) so XPBD matches the graph relaxation contract where root vertex `0` is the literal anchored root.
 
 *** Agent Notes
      [2026-07-05] Smoothed XPBD growth insertion and root-centered spin.
      Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), TODO.org
      Notes: New XPBD vertices are now locally placed from preserved surface neighbors using centroid plus local-normal offset before relaxation, reducing newly grown face intersections. Added tangential velocity damping around the fixed root to reduce visible spinning while keeping root vertex `0` anchored. Growth/reinit smoke kept edge range 9.49-10.43 and max speed 0.036.
 
 *** Agent Notes
      [2026-07-05] Restored XPBD gravity bias and strengthened spin damping.
      Files changed: src/flower/physicsConfig.js
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), TODO.org
      Notes: Re-enabled XPBD upward `gravityY` target bias so CPU XPBD matches the graph solver's tropism semantics, and increased tangential damping around fixed root to reduce residual twisting. Smoke kept edge range 9.49-10.43 with low max speed 0.008.
 
 *** Agent Notes
      [2026-07-05] Added XPBD growth-relaxation regression tests.
      Files changed: scripts/core-invariants.mjs
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), TODO.org
      Notes: Added deterministic XPBD growth tests that repeatedly sync closed-surface topology, settle the CPU XPBD solver, and assert near-target edge lengths, zero non-adjacent edge-triangle intersections, low residual speed, low tangential spin around fixed root, and measurable upward gravity lift versus an identical no-gravity settle. These tests now gate the reported intersection, jitter, spin, and missing-gravity regressions.
 
 *** Agent Notes
      [2026-07-05] Added real app mesh XPBD regression and tested repair approaches.
      Files changed: package.json, scripts/xpbd-realmesh-regression.mjs, scripts/core-invariants.mjs, src/flower/physicsConfig.js, src/flower/physicsXPBD.js
-     Docs updated: scripts/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: scripts/README.md (COMPONENT level), TODO.org
      Notes: Added `npm run test:xpbd-realmesh`, which grows the actual first app champion genotype/context from `src/data/exampleGenotypes.json` through `Flower.grow()` and evaluates CPU XPBD on real graph snapshots. The real-mesh test reproduces the unresolved issue: around 120 nodes / 236 faces still retain edge-triangle intersections after settle. Tried soft old-vertex anchors, outward local placement, stronger scheduled intersection repair, and final intersection cleanup; final cleanup was too slow for runtime use and disabled. `test:core` passes; `test:xpbd-realmesh` remains the failing gate for future XPBD fixes.
 
 *** Agent Notes
      [2026-07-05] Made the initial closed-surface tetrahedron a root frame and continued XPBD stabilization.
      Files changed: src/config.js, src/flower/hypergraph.js, src/flower/physicsConfig.js, src/flower/physicsXPBD.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/xpbd-realmesh-regression.mjs
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), TODO.org
      Notes: `seedClosedSurface()` now records the first tetrahedron as `rootFrameVertexIds`, exports deterministic tetra coordinates plus `rootFrame: true`, keeps only vertex `0` hard-fixed, and prevents procedural collapse of root-frame vertices. Renderer continuity applies fixed coordinates immediately and passes root-frame metadata to XPBD. XPBD now uses the root tetra frame as the angular damping reference, places new vertices from incident triangle fans, clears topology velocity carry-over, and locally pre-relaxes new growth patches. At this point the CPU XPBD growth residual-speed gate was still failing; later notes supersede this with passing `test:core` and `test:xpbd-realmesh` results after topology-aware collision filtering.
 
 *** Agent Notes
      [2026-07-05] Added GPU execution path for XPBD renderer relaxation.
-     Files changed: src/config.js, src/components/FlowerRenderer.vue, src/flower/physicsXPBD_gpu.js, src/components/NEOLIT.md, src/flower/NEOLIT.md, TODO.org
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Files changed: src/config.js, src/components/FlowerRenderer.vue, src/flower/physicsXPBD_gpu.js, src/components/README.md, src/flower/README.md, TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), TODO.org
      Notes: Switched active renderer physics to `algorithm: "xpbd"`, `execution: "gpu"` and added `PhysicsXPBDGPU`, a WebGPU node-owned Jacobi relaxation backend for gravity/integration plus repeated linked-edge projection without edge write races. `FlowerRenderer` now initializes `GPU XPBD`, syncs it on topology updates, restarts/disposes it correctly, and falls back to `CPU XPBD (GPU fallback)` on WebGPU failure. This was the initial GPU path; later notes supersede its limitations with GPU area, hinge, vertex separation, vertex-face collision, and topology-aware local-neighborhood filtering.
 
 *** Agent Notes
      [2026-07-05] Fixed GPU XPBD startup and fallback visibility.
-     Files changed: src/components/FlowerRenderer.vue, src/components/ui/ToastHost.vue, src/components/NEOLIT.md, TODO.org
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Files changed: src/components/FlowerRenderer.vue, src/components/ui/ToastHost.vue, src/components/README.md, TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), TODO.org
      Notes: Prevented the GPU XPBD RAF loop from starting on an empty graph before the bio worker sends graph data, and stopped mount-time empty-graph fallback from leaving the renderer labeled as CPU. `updateGraphFromWorker()` now syncs and starts GPU XPBD once real graph nodes exist. The status line now shows `GPU XPBD` and `CPU XPBD fallback` distinctly instead of collapsing fallback labels to `CPU XPBD`.
 
 *** Agent Notes
      [2026-07-05] Expanded GPU XPBD beyond edge-only relaxation.
      Files changed: src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs
-     Docs updated: NEOLIT.md (SYSTEM level), src/components/NEOLIT.md (COMPONENT level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), src/components/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), TODO.org
      Notes: Replaced the initial GPU XPBD edge-only implementation with a node-owned WebGPU Jacobi solver for gravity/integration, linked-edge projection, triangle-area projection, hinge/opposite-vertex bending, vertex separation, and vertex-face collision. Added a core invariant that statically guards those GPU kernels/buffers so the active GPU path cannot silently regress to edge-only. Later notes supersede this intermediate parity status with GPU closed-volume, edge-edge, and explicit segment-triangle repair kernels.
 
 *** Agent Notes
      [2026-07-05] Rechecked XPBD on the real app mesh and kept only validated changes.
-     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js, src/components/FlowerRenderer.vue, scripts/xpbd-realmesh-regression.mjs, src/flower/NEOLIT.md
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js, src/components/FlowerRenderer.vue, scripts/xpbd-realmesh-regression.mjs, src/flower/README.md
+     Docs updated: src/flower/README.md (COMPONENT level), TODO.org
      Notes: `npm run test:core` passes and `node -e "await import('./src/flower/physicsXPBD_gpu.js')"` passes. At this point `npm run test:xpbd-realmesh` still failed on raw whole-mesh edge-triangle contacts, which were later classified by graph distance. The following topology-aware collision note supersedes this status with a passing nonlocal self-intersection gate.
 
 *** Agent Notes
      [2026-07-05] Made XPBD collision handling topology-aware and passed real app mesh gate.
      Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/xpbd-realmesh-regression.mjs
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), scripts/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), scripts/README.md (COMPONENT level), TODO.org
      Notes: Classified the reported real-mesh intersections by graph distance and found they were mostly one/two-ring local surface contacts rather than separated sheet crossings. CPU XPBD now filters graph-local pairs out of vertex-face and edge-triangle collision repair, and GPU XPBD mirrors this with WGSL `isLocalPair2` / `isLocalVertexTriangle` filters for vertex separation and vertex-face collision. Lowered XPBD velocity feedback to reduce visible jiggle. `npm run test:core`, GPU XPBD import, and `npm run test:xpbd-realmesh` now pass; the real mesh gate reported 93 nodes, 182 faces, edge range 8.24-11.40, nonlocal intersections 0, recent nonlocal intersections 0, max speed 0.031, and root-frame tangential speed 0.004.
 
 *** Agent Notes
      [2026-07-05] Added remaining GPU XPBD constraint parity kernels.
      Files changed: src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs
-     Docs updated: NEOLIT.md (SYSTEM level), src/components/NEOLIT.md (COMPONENT level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: README.md (SYSTEM level), src/components/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), TODO.org
      Notes: Added WebGPU node-owned kernels for closed-volume correction, topology-aware edge-edge collision, and explicit nonlocal segment-triangle repair. GPU XPBD now has kernel coverage for the same constraint categories as CPU XPBD: edge, area, volume, hinge, vertex separation, vertex-face, edge-edge, and segment-triangle repair. The volume kernel recomputes current signed volume per vertex invocation, which is intentionally slower than a future reduction-based implementation but keeps the execution path on GPU without write races. `node -e "await import('./src/flower/physicsXPBD_gpu.js')"` and `npm run test:core` pass; `npm run test:xpbd-realmesh` still passes through the CPU reference gate.
 
 *** Agent Notes
      [2026-07-05] Runtime-verified GPU XPBD in headless Brave.
      Files changed: src/flower/physicsXPBD_gpu.js, package.json, scripts/gpu-xpbd-browser-smoke.html, scripts/run-gpu-xpbd-browser-smoke.mjs
-     Docs updated: scripts/NEOLIT.md (COMPONENT level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: scripts/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), TODO.org
      Notes: Added `npm run test:xpbd-gpu-browser`, a CDP-driven headless Brave smoke that imports `PhysicsXPBDGPU`, creates a real WebGPU device, initializes a tetra root-frame mesh, runs one tick, and waits for `GPU_XPBD_PASS`. The first browser run exposed a real WebGPU validation failure: 16 storage buffers exceeded the device per-stage limit of 8. Refactored GPU XPBD to pack neighbor, triangle, hinge, incidence, and edge data into one `graphData` storage buffer and encode fixed flags in `positions.w`; the browser smoke now passes with `GPU_XPBD_PASS {"positions":4,"first":{"x":0,"y":0,"z":0}}`. Added a core invariant comparing XPBD with/without gravity so tropism cannot silently disappear. `npm run test:core`, `npm run test:xpbd-realmesh`, and `npm run test:xpbd-gpu-browser` all pass.
 
 *** Agent Notes
      [2026-07-05] Fixed GPU XPBD initial surface constraints.
      Files changed: src/components/FlowerRenderer.vue
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), TODO.org
      Notes: `initXPBDGPU()` now passes existing `graphData.indices` into `PhysicsXPBDGPU.init()` when graph data is already present. Without this, desktop Brave could show `GPU XPBD` while the initial solver state had links but no triangles, so area, volume, hinge, vertex-face, edge-edge, and segment-triangle constraints were absent until a later worker sync. `npm run test:core` and `npm run test:xpbd-gpu-browser` pass after the fix. Mobile Brave still falls back when `navigator.gpu` or `requestAdapter()` is unavailable, commonly from unsupported Android WebGPU or serving the app over non-secure LAN HTTP instead of HTTPS.
 
 *** Agent Notes
      [2026-07-05] Fixed root tetra anchoring, regrowth XPBD restart, and XPBD tropism.
      Files changed: src/flower/hypergraph.js, src/flower/physicsXPBD.js, src/flower/physicsXPBD_gpu.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), TODO.org
      Notes: All four initial tetrahedron vertices now export fixed coordinates instead of only vertex `0`, removing the single-pivot substrate. Closed-surface root-frame edge splits/flips are filtered because they create unsatisfiable target-length constraints against four fixed tetra points; root face splits remain allowed for growing tissue off the substrate. XPBD CPU/GPU upward bias now follows the d3 graph solver formula `(gravityY - y) * (gravityBase + mass * gravityMassInfluence) * alpha`, with CPU retaining its positional bias so constrained surfaces visibly grow upward. Renderer XPBD topology sync now cancels stale RAF callbacks, bumps the loop generation, sets alpha, clears stopped state, and restarts CPU/GPU XPBD after every regrowth update; CPU fallback labels are handled as CPU XPBD for resync/restart. CPU XPBD final cleanup now re-tightens edges and zeros cleanup-induced velocity feedback. The Brave GPU smoke now asserts actual linked-edge movement to target length instead of only finite output. `npm run test:core`, `npm run test:xpbd-gpu-browser`, and `npm run test:xpbd-realmesh` pass; the real mesh gate reported 98 nodes, 192 faces, nonlocal intersections 0, recent nonlocal intersections 0, max speed 0.0169, and tangential speed 0.0016.
 
 *** Agent Notes
      [2026-07-05] Fixed live renderer XPBD handoff and duplicate GPU loop start.
      Files changed: src/components/FlowerRenderer.vue, src/flower/physicsConfig.js
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), TODO.org
      Notes: Added first-update topology-based coordinate seeding for graph nodes that arrive without positions so the live renderer does not feed XPBD a collapsed auto-grown mesh. Removed a duplicate `runXPBDGPULoop()` call after `syncXPBDGPUFromGraph()` because the sync function already starts the GPU loop. Retuned XPBD final edge passes and velocity damping so the current real app mesh gate passes without nonlocal crossings or visible residual speed. Verified `npm run test:core`, `npm run test:xpbd-gpu-browser`, and `npm run test:xpbd-realmesh`; the current real mesh gate reports 90 nodes, 176 faces, edge range 8.54-10.99, nonlocal intersections 0, recent nonlocal intersections 0, max speed 0.000003, tangential speed 0.000001, averageY 5.97.
 
 *** Agent Notes
      [2026-07-05] Moved active GPU XPBD orchestration into a worker.
      Files changed: src/components/FlowerRenderer.vue, src/flower/xpbdGpuWorker.js, scripts/gpu-xpbd-browser-smoke.html
-     Docs updated: src/components/NEOLIT.md (COMPONENT level), src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/components/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), TODO.org
      Notes: `FlowerRenderer` no longer instantiates `PhysicsXPBDGPU` or drives GPU ticks/readback on the main thread. The active GPU XPBD path now creates `xpbdGpuWorker.js`, which owns the WebGPU device, solver, and async tick loop; the renderer sends plain cloneable graph payloads and only applies returned positions/status. GPU XPBD worker failure now reports `GPU XPBD unavailable` instead of falling back to main-thread CPU XPBD. The browser smoke now exercises the worker WebGPU path and asserts actual linked-edge relaxation. Fixed a `DataCloneError` by sanitizing worker payloads into plain node/link/index arrays. Worker update/restart/dispose messages are serialized behind the active GPU tick/readback so graph updates cannot destroy buffers while `mapAsync()` is pending. Verified `npm run test:core`, `npm run test:xpbd-gpu-browser`, and `npm run test:xpbd-realmesh`.
 
 *** Agent Notes
      [2026-07-05] Throttled GPU XPBD worker to avoid browser/GPU starvation.
      Files changed: src/flower/physicsConfig.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue
-     Docs updated: src/flower/NEOLIT.md (COMPONENT level), TODO.org
+     Docs updated: src/flower/README.md (COMPONENT level), TODO.org
      Notes: GPU XPBD worker no longer runs a tight `setTimeout(0)` compute/readback loop with the full CPU/reference iteration count. Added `gpuWorkerIterations` and `gpuWorkerFrameDelayMs`; worker GPU defaults now use a lower iteration budget and a 24ms frame delay so rendering can get GPU time. Removed duplicate restart posting from `restartSimulation()`. `npm run test:core` and `npm run test:xpbd-gpu-browser` pass; the browser smoke still proves worker WebGPU relaxes a compressed linked edge to target length.
+
+*** Agent Notes
+     [2026-07-13] Distinguished TON wallet broadcast from DNA contract confirmation.
+     Files changed: src/store/flowerStore.js, .env.staging.example, .env.production.example, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT level), TODO.org
+     Notes: Minting now rejects a wallet connected to the wrong chain, retains and hashes TonConnect's signed BOC, confirms the exact wallet transaction and outbound DNA Store message, and surfaces wallet, broadcast, delivery, and contract rejection failures separately before polling the DNA record. `npm run test:mvp` (59 tests) and `npx vue-tsc --noEmit` pass. Code commit: ef1a9cd.
+
+*** Agent Notes
+     [2026-07-13] Repaired retained Lab ownership during mint replay.
+     Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER level), TODO.org
+     Notes: Existing unminted lineage saves now recognize the authenticated current owner instead of checking only the original creator. Creator/current-owner or local-Garden evidence may rotate a stale retained key, and a matching retained key may repair stale owner metadata; unrelated users remain blocked. `npm run test:mvp` (59 tests) and `npx vue-tsc --noEmit` pass. Code commit: 79d7767.
+
+*** Agent Notes
+     [2026-07-13] Separated canonical minted DNA from user-owned copies and local branches.
+     Files changed: api/lineages.ts, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: README.md (SYSTEM level), api/README.md (CONTAINER level), src/store/README.md (COMPONENT level), TODO.org
+     Notes: Minted DNA is now an immutable shared ancestor with many-to-many user entitlements/Garden copies. Acquisition no longer overwrites a singular app owner. Mint replay skips acquired minted ancestors and persists/mints only the user's unminted continuation parent-first; a fully local root still starts a new TON tree. Mint preflight requires a creator copy, entitlement, or Garden copy for shared ancestors. `npm run test:mvp` (61 tests) and `npx vue-tsc --noEmit` pass. Code commit: 303c137.
+
+*** Agent Notes
+     [2026-07-13] Reconciled stale retained lineage UUIDs before mint persistence.
+     Files changed: api/lineages.ts, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER level), src/store/README.md (COMPONENT level), TODO.org
+     Notes: Accessible canonical minted rows now hydrate stale local metadata instead of being re-saved. A retained UUID occupied by another user's unminted row receives a fresh server UUID; local lineage references, selection, IndexedDB specimens, Garden mesh/state caches, and the user-scoped server Garden row follow the replacement. The focused reconciliation/canonical tests and `npx vue-tsc --noEmit` pass. The full MVP run passed 66/67; its unrelated concurrent Garden copy assertion still expected removed text `Mint to activate`. Code commit: 41abfbd.
+
+*** Agent Notes
+     [2026-07-13] Made retained UUID reconciliation server-default.
+     Files changed: api/lineages.ts, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: TODO.org
+     Notes: `saveNode` now reconciles stale/colliding retained identifiers unless explicitly disabled, so an older Telegram-cached client cannot surface `node_id_conflict`. The focused regression test and `npx vue-tsc --noEmit` pass. Code commit: 206ddbf.
+
+*** Agent Notes
+     [2026-07-13] Reconciled the lineage/copy state model and removed unbounded first-mint recovery.
+     Files changed: api/{lineages,game}.ts, api/_utils/tonCatalog.ts, src/store/{lineageStore,flowerStore,devSession}.js, tests/mvp/{persistenceContracts,tonCatalogContracts}.spec.ts
+     Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), src/store/README.md (COMPONENT), supabase/README.md (COMPONENT), TODO.org
+     Notes: User Garden records now participate as copy/access edges in lineage bootstrap, loading, and child creation. Mint replay keeps reconciled UUIDs, first attempts no longer scan 100 TON entries, and uncertain submissions persist a bounded wallet/start-id recovery marker. TON attachment accepts equivalent genotype encodings but validates unique canonical id, complete ancestry, and context; minted canonical nodes clear singular app ownership. Confirmed mint task updates are deterministic per node. Supabase Realtime remains intentionally unused.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-13] Preserved Garden access through lineage reconciliation and pinned TON sender selection.
+     Files changed: api/lineages.ts, src/store/gardenStore.js, src/store/flowerStore.js, tests/mvp/persistenceContracts.spec.ts, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER level), src/store/README.md (COMPONENT level), TODO.org
+     Notes: A retained user-scoped Garden record now proves copy access. Placement/baking carry the node id returned by reconciliation through Garden persistence and slot assignment. TonConnect requests explicitly include the validated chain and sender address, avoiding nullable native wallet account resolution on Android. `npm run test:mvp` (69 tests) and `npx vue-tsc --noEmit` pass. Code commits: 676fc5b, a9d6aeb.

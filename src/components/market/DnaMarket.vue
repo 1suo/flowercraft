@@ -1,66 +1,22 @@
 <template>
   <div class="dna-market">
-    <AppHeader
-      title="DNA.MARKET"
-      subtitle="Secondary marketplace surface"
-      status="Beta"
-      icon="M"
-      icon-variant="secondary"
-    />
-
-    <div class="market-content">
-      <!-- Category Tabs -->
-      <CategoryTabs :tabs="marketTabs" v-model:activeTab="activeTab" />
-
-      <!-- Market Sections -->
-      <BoostsSection v-if="activeTab === 'boosts'" />
-      <DnaMarketSection v-else-if="activeTab === 'dna'" />
+    <div class="market-content fc-page custom-scrollbar">
+      <CategoryTabs v-if="mode !== 'chain'" :tabs="marketTabs" v-model:activeTab="activeTab" />
+      <BoostsSection v-if="activeTab === 'shop'" />
+      <DnaMarketSection v-else :context="mode" :initial-view="mode === 'chain' ? 'graph' : 'grid'" />
     </div>
   </div>
 </template>
-
 <script setup lang="ts">
-import { ref } from 'vue'
-import AppHeader from '../layout/AppHeader.vue'
-import BoostsSection from './BoostsSection.vue'
-import DnaMarketSection from './DnaMarketSection.vue'
-import CategoryTabs from '../ui/CategoryTabs.vue'
-
-const activeTab = ref('boosts')
-
-const marketTabs = [
-  { id: 'boosts', title: 'BOOSTS' },
-  { id: 'dna', title: 'DNA FRAGMENTS' }
-]
+import { ref } from 'vue';
+import BoostsSection from './BoostsSection.vue';
+import DnaMarketSection from './DnaMarketSection.vue';
+import CategoryTabs from '../ui/CategoryTabs.vue';
+const props = withDefaults(defineProps<{ mode?: 'market' | 'chain' }>(), { mode: 'market' });
+const activeTab = ref(props.mode === 'chain' ? 'dna' : 'shop');
+const marketTabs = [{ id: 'shop', title: 'STARS SHOP' }, { id: 'dna', title: 'DNA LINEAGES' }];
 </script>
-
 <style scoped>
-.dna-market {
-  @apply h-screen flex flex-col overflow-hidden bg-void;
-}
-
-.market-content {
-  @apply flex-1 p-2 space-y-3 overflow-y-auto;
-}
-
-.market-tabs {
-  @apply flex;
-}
-
-.market-tab {
-  @apply flex-1 p-3 bg-membrane rounded-lg flex flex-col items-center justify-center transition-colors duration-200 border border-membrane;
-  margin-right: 8px;
-}
-
-.market-tab:last-child {
-  margin-right: 0;
-}
-
-.market-tab:first-child {
-  border-left-color: #00ff88;
-}
-
-.market-tab:last-child {
-  border-left-color: #6600ff;
-}
+.dna-market { @apply flex h-full flex-col overflow-hidden bg-transparent; }
+.market-content { @apply mx-auto w-full max-w-5xl flex-1 space-y-3; }
 </style>

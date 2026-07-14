@@ -1,13 +1,5 @@
 <template>
   <div class="evolution-tab">
-    <AppHeader
-      icon="E"
-      title="Evolution"
-      :subtitle="subtitle"
-      :status="statusLabel"
-      icon-variant="accent"
-    />
-
     <section class="evolution-layout">
       <aside class="side-panel custom-scrollbar">
         <div class="summary-strip">
@@ -209,7 +201,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Activity, CircleDot, Layers3, Pause, Play, Sparkles, Square, Waves } from 'lucide-vue-next';
-import AppHeader from '../layout/AppHeader.vue';
 import FlowerRenderer from '../FlowerRenderer.vue';
 import { Genotype } from '../../flower/genotype';
 import { Flower } from '../../flower/flower';
@@ -339,11 +330,6 @@ const statusLabel = computed(() => {
   return status.value?.status || 'waiting';
 });
 
-const subtitle = computed(() => {
-  const seed = status.value?.seed;
-  return seed ? `Seed ${seed} · ${status.value?.algorithm || 'background run'}` : 'Live background evolution';
-});
-
 const emptyMessage = computed(() => (
   lastError.value || 'Waiting for background evolution data'
 ));
@@ -415,7 +401,7 @@ function buildFlower(candidate: any) {
   if (!candidate?.genotypeHex) return null;
   try {
     const genotype = Genotype.fromHexString(candidate.genotypeHex);
-    const flower = new Flower(genotype);
+    const flower: any = new Flower(genotype);
     flower.id = candidateKey(candidate);
     flower.previewAutoGrowAge = normalizeCandidateAge(candidate);
     flower.creationContextSource = Array.isArray(candidate.contextSource)

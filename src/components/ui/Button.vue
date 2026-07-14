@@ -1,5 +1,6 @@
 <template>
   <button
+    type="button"
     :class="[
       'btn',
       variantClasses,
@@ -52,24 +53,24 @@ defineEmits<{
 
 const variantClasses = computed(() => {
   const variants = {
-    primary: 'bg-primary-500 text-dark-950 shadow-glow-green hover:brightness-110 active:scale-95',
-    secondary: 'bg-purple-500 text-white shadow-glow-purple hover:brightness-110 active:scale-95',
-    accent: 'bg-pink-500 text-white shadow-glow-pink hover:brightness-110 active:scale-95',
-    danger: 'bg-red-500/15 border border-red-500/30 text-red-300 hover:bg-red-500/25 active:scale-95',
-    outline: 'border border-glass-border text-white hover:bg-white/10 active:scale-95',
-    ghost: 'text-white hover:bg-white/5 active:scale-95',
-    glass: 'bg-glass-bg border border-glass-border backdrop-blur-glass text-white hover:bg-white/10 active:scale-95 shadow-glass'
+    primary: 'border border-transparent bg-primary-500 text-dark-950 hover:bg-primary-400',
+    secondary: 'border border-glass-border bg-dark-800 text-white hover:bg-dark-700',
+    accent: 'border border-transparent bg-pink-500 text-dark-950 hover:bg-pink-400',
+    danger: 'border border-red-400/25 bg-red-950/55 text-red-200 hover:bg-red-900/70',
+    outline: 'border border-glass-border bg-dark-950 text-white hover:bg-dark-800',
+    ghost: 'border border-transparent text-dark-200 hover:bg-dark-800 hover:text-white',
+    glass: 'border border-glass-border bg-dark-900 text-white shadow-surface hover:bg-dark-800'
   }
   return variants[props.variant]
 })
 
 const sizeClasses = computed(() => {
   const sizes = {
-    xs: 'px-2.5 py-1 text-[9px]',
-    sm: 'px-3 py-1.5 text-[10px]',
-    md: 'px-5 py-2.5 text-xs',
-    lg: 'px-8 py-4 text-sm',
-    icon: 'w-9 h-9 p-0 text-xs'
+    xs: 'min-h-8 px-2.5 py-1 text-[9px]',
+    sm: 'min-h-9 px-3 py-1.5 text-[10px]',
+    md: 'min-h-10 px-4 py-2.5 text-xs',
+    lg: 'min-h-12 px-6 py-3 text-sm',
+    icon: 'h-10 w-10 p-0 text-xs'
   }
   return sizes[props.size]
 })
@@ -79,19 +80,16 @@ const isLoading = computed(() => props.loading || props.processing)
 
 <style scoped>
 .btn {
-  @apply font-mono font-normal capitalize rounded-lg transition-all duration-200 inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void whitespace-nowrap;
+  @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg font-sans font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void active:translate-y-px;
 }
 
 .disabled {
-  @apply opacity-30 grayscale cursor-not-allowed;
+  @apply cursor-not-allowed opacity-35;
   transform: none !important;
 }
 
 .processing {
-  @apply cursor-wait grayscale opacity-50;
-  background-image: linear-gradient(to right, rgba(255,255,255,0.1), rgba(255,255,255,0.2));
-  background-size: 200% 100%;
-  animation: processing-animation 2s infinite linear;
+  @apply cursor-wait opacity-60 animate-pulse;
 }
 
 .btn-icon {
@@ -102,8 +100,4 @@ const isLoading = computed(() => props.loading || props.processing)
   @apply inline-block w-3.5 h-3.5 rounded-full border border-current border-t-transparent animate-spin;
 }
 
-@keyframes processing-animation {
-  from { background-position: 100% 0; }
-  to { background-position: -100% 0; }
-}
 </style>

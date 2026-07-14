@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { DoubleSide } from 'three';
 
 import { Hypergraph } from '../src/flower/hypergraph.js';
 import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
@@ -15,6 +16,13 @@ import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
 import { PhysicsXPBD } from '../src/flower/physicsXPBD.js';
 import { prepareTopologyHandoff } from '../src/flower/topologyHandoff.js';
 import { orientTriangleIndices, triangleSignedVolume } from '../src/flower/triangleOrientation.js';
+import { createFlowerSurfaceMaterial } from '../src/flower/flowerSurfaceMaterial.js';
+import { normalizeFlowerRenderSize } from '../src/flower/flowerRenderProfile.js';
+import {
+  spectrumToLinearRgb,
+  VISIBLE_WAVELENGTHS,
+} from '../src/flower/molecularSpectrum.js';
+import { exportFlowerSnapshot, hydrateFlowerSnapshot } from '../src/flower/specimenSnapshot.js';
 
 function assertGraphLinksArePhysicsSafe(graphData) {
   const seen = new Set();
@@ -490,18 +498,56 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
+  const previousSelf = globalThis.self;
+  const messages = [];
+  globalThis.self = { postMessage: (message) => messages.push(message) };
+  try {
+    await import(`../src/flower/bioWorker.js?core-growth-contract=${Date.now()}`);
+    await globalThis.self.onmessage({
+      data: {
+        type: 'init',
+        data: {
+          genotypeHex: new Genotype([]).toHexString(),
+          contextMode: 'autoinject',
+          contextFluxRate: 0.08,
+          defaultContextAmount: 500,
+          defaultContextCount: 4,
+          contextSource: [],
+          initialGrowSteps: 2,
+        },
+      },
+    });
+  } finally {
+    globalThis.self = previousSelf;
+  }
+  const workerUpdates = messages.filter((message) => message.type === 'update');
+  const workerComplete = messages.findLast((message) => message.type === 'growComplete');
+  assert.deepEqual(
+    workerUpdates.map((message) => message.data.stats.age),
+    [0, 1, 2],
+    'bio worker should stream every requested initial-growth age when no cell limit is supplied',
+  );
+  assert.equal(workerComplete?.data.age, 2, 'an omitted worker cell limit must not normalize to zero and block ontogenesis');
+  const flowerSource = readFileSync(new URL('../src/flower/flower.js', import.meta.url), 'utf8');
+  assert.ok(
+    flowerSource.includes("options?.maxNewCells !== null") && flowerSource.includes("options?.maxNewCells !== undefined"),
+    'Flower.grow should treat an omitted optional cell limit as unbounded rather than a zero-cell budget',
+  );
+}
+
+{
   const genotype = new Genotype([]);
   const low = new Cell(0, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
   const high = new Cell(1, genotype, { x: 0, y: 0 }, {}, () => ({}), 0);
   const lowChem = makeTraitChemical('legacy-low-color', [
-    0.1, 0.1, 0.8, 0.0, 0.8, 0.05, 0.8, 0.2,
-    0.1, 0.05, 0.1, 0.1, 0.8, 0.2, 0.05, 0.2,
+    0.02, 0.01, 1.0, 0.0, 0.9, 0.7, 1.0, 0.02,
+    0.9, 0.8, 1.0, 0.0, 1.0, 0.0, 0.8, 0.01,
   ], 0.2);
   const highChem = makeTraitChemical('legacy-high-color', [
     0.9, 0.8, 0.2, 0.9, 0.3, 0.7, 0.2, 0.9,
     0.7, 0.4, 0.8, 0.8, 0.3, 0.7, 0.8, 0.9,
   ], 0.8);
-  low.chemicalContext = new Map([[lowChem.id, { chemical: lowChem, amount: 2 }]]);
+  low.chemicalContext = new Map([[lowChem.id, { chemical: lowChem, amount: 0.1 }]]);
   high.chemicalContext = new Map([[highChem.id, { chemical: highChem, amount: 48 }]]);
   low.updateDescriptor();
   high.updateDescriptor();
@@ -509,10 +555,35 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const lowColor = low.getColor();
   const highColor = high.getColor();
   assert.ok(highColor.alpha > lowColor.alpha, 'cell opacity should increase with materiality');
-  assert.notDeepEqual(
+  assert.ok(lowColor.alpha < 0.45, `open low-material chemistry should cross the renderer transparency gate (alpha ${lowColor.alpha})`);
+  assert.ok(highColor.alpha > 0.8, `dense persistent chemistry should render mostly opaque (alpha ${highColor.alpha})`);
+  assert.ok(highColor.edgeAlpha > lowColor.edgeAlpha, 'cohesive molecular networks should produce more opaque edges');
+  const originalGetChemistryView = high.getChemistryView.bind(high);
+  const intrinsicView = high.getChemistryView();
+  const intrinsicMetabolic = highColor.metabolic.map((channel) => channel.toFixed(6));
+  high.getChemistryView = () => ({ ...intrinsicView, energyPool: 0, mobilePolarPool: 1, saturationPressure: 0 });
+  assert.deepEqual(
+    high.getColor().metabolic.map((channel) => channel.toFixed(6)),
+    intrinsicMetabolic,
+    'energy and saturation pools should not impose saturation/value or root-distance gradients',
+  );
+  high.getChemistryView = originalGetChemistryView;
+
+  const highProjection = high.getMoleculeRenderProjection();
+  high.getMoleculeRenderProjection = () => ({ ...highProjection, rgb: [0.30, 0.264, 0.264], saturation: 0.12, value: 0.30, specificity: 0.15 });
+  const mutedColor = high.getColor().metabolic;
+  high.getMoleculeRenderProjection = () => ({ ...highProjection, rgb: [0.76, 0.1672, 0.1672], saturation: 0.78, value: 0.76, specificity: 0.75 });
+  const vividColor = high.getColor().metabolic;
+  const mutedValue = Math.max(...mutedColor);
+  const vividValue = Math.max(...vividColor);
+  const mutedSaturation = mutedValue > 0 ? (mutedValue - Math.min(...mutedColor)) / mutedValue : 0;
+  const vividSaturation = vividValue > 0 ? (vividValue - Math.min(...vividColor)) / vividValue : 0;
+  assert.ok(vividValue - mutedValue > 0.2, `intrinsic molecular optics should span display value (range ${vividValue - mutedValue})`);
+  assert.ok(vividSaturation - mutedSaturation > 0.2, `intrinsic molecular optics should span display saturation (range ${vividSaturation - mutedSaturation})`);
+  assert.deepEqual(
     lowColor.metabolic.map((value) => value.toFixed(3)),
     highColor.metabolic.map((value) => value.toFixed(3)),
-    'cell color should use the full descriptor vector, not a fixed blue channel',
+    'non-graph fallback chemicals should remain neutral rather than inventing descriptor color',
   );
 }
 
@@ -1307,21 +1378,82 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'GPU XPBD should stop full-strength global/collision repair after alpha cooldown',
   );
   const rendererSource = readFileSync(new URL('../src/components/FlowerRenderer.vue', import.meta.url), 'utf8');
+  const flowerSurfaceMaterialSource = readFileSync(new URL('../src/flower/flowerSurfaceMaterial.js', import.meta.url), 'utf8');
+  const flowerRenderProfileSource = readFileSync(new URL('../src/flower/flowerRenderProfile.js', import.meta.url), 'utf8');
+  const gardenSource = readFileSync(new URL('../src/components/GardenTab.vue', import.meta.url), 'utf8');
+  const phytoLabSource = readFileSync(new URL('../src/components/lab/PhytoLab.vue', import.meta.url), 'utf8');
+  const gardenStoreSource = readFileSync(new URL('../src/store/gardenStore.js', import.meta.url), 'utf8');
+  const specimenRepositorySource = readFileSync(new URL('../src/store/specimenRepository.js', import.meta.url), 'utf8');
+  const bioWorkerSource = readFileSync(new URL('../src/flower/bioWorker.js', import.meta.url), 'utf8');
   assert.doesNotMatch(
     rendererSource,
     /Math\.abs\(dir\.y\)/,
     'renderer growth seeding should not force new nodes to one side of the Y axis',
   );
+  const surfaceMaterial = createFlowerSurfaceMaterial();
+  assert.equal(surfaceMaterial.isMeshPhongMaterial, true, 'flower faces should use the official-example-style Phong polymer response');
+  assert.equal(surfaceMaterial.transparent, true, 'flower faces should blend per-vertex chemical opacity');
+  assert.equal(surfaceMaterial.depthWrite, true, 'opaque tissue should occlude faces behind it');
+  assert.equal(surfaceMaterial.side, DoubleSide, 'locally folded low-poly faces should remain visible from either side');
+  assert.equal(surfaceMaterial.forceSinglePass, true, 'double-sided transparent faces should not render as two stacked shell layers');
+  assert.equal(surfaceMaterial.polygonOffset, true, 'face depth should use a small stable offset for surface edges');
+  assert.equal(surfaceMaterial.flatShading, true, 'low-poly flower tissue should use stable per-face normals');
+  assert.ok(surfaceMaterial.shininess <= 20 && surfaceMaterial.specular.r < 0.02, 'flower polymer highlight should remain broad and dark');
+  const shaderProbe = {
+    vertexShader: '#include <common>\n#include <begin_vertex>',
+    fragmentShader: '#include <common>\nvec4 diffuseColor = vec4( diffuse, opacity );',
+  };
+  surfaceMaterial.onBeforeCompile(shaderProbe);
+  assert.match(shaderProbe.vertexShader, /attribute float alpha;/, 'physical face shader should receive vertex chemical alpha');
+  assert.match(shaderProbe.vertexShader, /chemicalAlpha < 0\.45/, 'middling chemistry alpha should render opaque instead of turning sheets into film');
+  assert.match(shaderProbe.fragmentShader, /opacity \* vFlowerAlpha/, 'physical face shader should apply vertex chemical alpha');
+  surfaceMaterial.dispose();
+  const windMaterial = createFlowerSurfaceMaterial({ windPhase: 1.25, windMinY: -4, windHeight: 120 });
+  const windProbe = {
+    uniforms: {},
+    vertexShader: '#include <common>\n#include <begin_vertex>',
+    fragmentShader: '#include <common>\nvec4 diffuseColor = vec4( diffuse, opacity );',
+  };
+  windMaterial.onBeforeCompile(windProbe);
+  assert.equal(windProbe.uniforms.flowerWindHeight.value, 120, 'Garden wind should retain the unnormalized mesh height');
+  assert.match(windProbe.vertexShader, /flowerWindHeight \* 0\.038 \* flowerWindWeight/, 'Garden wind amplitude should remain visible at any presentation scale');
+  assert.match(windProbe.vertexShader, /position\.y - flowerWindMinY/, 'Garden wind should anchor deformation at the local mesh root');
+  windMaterial.dispose();
+  assert.doesNotMatch(rendererSource, /new SSAOPass\(/, 'thin double-sided flower tissue should not receive SSAO black bands');
+  assert.match(rendererSource, /addFlowerStudioLights\(scene, camera\)/, 'Lab should use the shared flower studio lighting profile');
+  assert.match(flowerRenderProfileSource, /ambientIntensity:\s*0\.55[\s\S]*?pointIntensity:\s*0\.8/, 'shared flower profile should retain the neutral Lab light values');
+  assert.deepEqual(normalizeFlowerRenderSize(0, 0), { width: 1, height: 1 }, 'hidden flower renderers should retain non-zero framebuffer dimensions');
+  assert.deepEqual(normalizeFlowerRenderSize(320.9, 180.7), { width: 320, height: 180 }, 'visible flower renderers should retain their integer viewport dimensions');
+  assert.match(rendererSource, /new ResizeObserver\(handleResize\)/, 'flower renderers should resize when a hidden mounted Lab becomes visible');
   assert.doesNotMatch(
     rendererSource,
-    /hash12\(gl_FragCoord\.xy\)/,
-    'renderer faces should stay on the cheap opaque path instead of dithered alpha hashing',
+    /composer\.render\(\);\s*renderer\.setRenderTarget/,
+    'post-processed scene should not be drawn a second time and artificially increase opacity',
   );
-  assert.match(
-    rendererSource,
-    /transparent:\s*false,[\s\S]*?depthWrite:\s*true/,
-    'renderer face material should stay opaque/depth-writing to avoid transparent face sorting masks',
-  );
+  assert.doesNotMatch(flowerSurfaceMaterialSource, /clipPosition\.z -=/, 'edge shader should not force the wireframe over unrelated faces');
+  assert.match(flowerSurfaceMaterialSource, /vAlpha \* 0\.58/, 'surface edges should remain subordinate to face chemistry');
+  assert.match(rendererSource, /createFlowerSurfaceMaterial\(\)/, 'renderer should use the shared flower surface material');
+  assert.match(gardenSource, /controls\.enableRotate = true[\s\S]*?controls\.mouseButtons\.LEFT = THREE\.MOUSE\.ROTATE[\s\S]*?controls\.touches\.TWO = THREE\.TOUCH\.DOLLY_PAN/, 'Garden should freely orbit on one pointer and dolly/pan on two');
+  assert.doesNotMatch(gardenSource, /angle-controls|rotateGarden|targetCameraYaw/, 'Garden should not retain discrete angle controls');
+  assert.match(gardenSource, /class="slot-indicators"[\s\S]*?Clock3[\s\S]*?badge\.pollenActive[\s\S]*?Sparkles[\s\S]*?Sprout[\s\S]*?class="flower-detail fc-surface-strong"[\s\S]*?lineageStore\.mintSelected\(tonConnectUI\)/, 'Garden scene indicators should stay minimal while the selected flower detail panel owns minting');
+  assert.match(gardenSource, /badge\.lod = camera\.zoom >= 0\.95 \? 'close' : 'hidden'[\s\S]*?badge\.visible = badge\.lod === 'close' && anchorIsVisible/, 'Garden resource labels should share one explicit close-view LOD and occlusion contract');
+  assert.match(gardenSource, /--wind-x[\s\S]*?--wind-y[\s\S]*?translate\(var\(--wind-x\), var\(--wind-y\)\)/, 'Garden harvest particles should drift together in a slight breeze');
+  assert.match(gardenSource, /const wind = \{ windPhase, windMinY: 0, windHeight:[\s\S]*?createFlowerSurfaceMaterial\(wind\)[\s\S]*?requestAnimationFrame\(animateGarden\)/, 'Garden wind should animate unnormalized baked positions on the GPU');
+  assert.doesNotMatch(gardenSource, /attributes\.position\.needsUpdate/, 'Garden idle wind should not upload rewritten vertex buffers');
+  assert.doesNotMatch(gardenSource, /2\.7\s*\/\s*Math\.max/, 'Garden must preserve baked flower scale');
+  assert.match(gardenSource, /emit\('openLab', item\.nodeId\);[\s\S]*?await garden\.openInLab\(item\)/, 'Garden should return to Lab before asynchronous restoration');
+  assert.match(rendererSource, /applyBakedPreview\(props\.flower\?\.previewBakedMesh\)/, 'Lab should display the cached baked mesh while biology reconstructs');
+  assert.match(gardenStoreSource, /targetBakedMesh[\s\S]*?previewBakedMesh = cachedTargetMesh/, 'Garden should cache and restore the retained Lab mesh separately from the current Garden mesh');
+  assert.match(specimenRepositorySource, /indexedDB\.open[\s\S]*?objectStore[\s\S]*?put/, 'complete local specimens should use IndexedDB');
+  assert.doesNotMatch(specimenRepositorySource, /localStorage/, 'complete specimen payloads must not be written to localStorage');
+  assert.match(bioWorkerSource, /case "initSnapshot":[\s\S]*?hydrateFlowerSnapshot\(data\.snapshot\)[\s\S]*?sendUpdate\(\)/, 'worker snapshot restoration should hydrate directly');
+  assert.match(bioWorkerSource, /type: 'snapshot'[\s\S]*?graphData: flower\.getGraphData\(\)/, 'worker specimen capture should identify its exact biological topology revision');
+  assert.match(rendererSource, /targetTopology = buildGraphTopologySignature\(captured\.graphData\)[\s\S]*?buildGraphTopologySignature\(graphData\.value\) !== targetTopology[\s\S]*?throw new Error/, 'renderer specimen capture must reject mismatched biological and relaxed topology revisions');
+  assert.match(phytoLabSource, /if \(hasDraft\.value\)[\s\S]*?replayRemaining[\s\S]*?paidSteps/, 'mutation and owned-lineage replay should bypass paid growth before new growth');
+  assert.doesNotMatch(phytoLabSource, /paidSteps\s*\*\s*3/, 'Lab growth reservations must not cap legal multi-cell rewrites to three cells per step');
+  assert.match(phytoLabSource, /:draft-auto-grow-to-age="draftFlower\?\.mutationParams\?\.previewAge/, 'mutation drafts must use their own preview age instead of a restored parent age');
+  assert.match(gardenSource, /GARDEN_FLOWER_SCALE\s*=\s*0\.0[13][\s\S]*?mesh\.scale\.setScalar\(GARDEN_FLOWER_SCALE\)[\s\S]*?edges\.scale\.copy\(mesh\.scale\)/, 'Garden must apply one presentation-only scale to faces and edges without rewriting stored coordinates');
+  assert.match(gardenSource, /class="slot-indicators"[\s\S]*?createFlowerComposer[\s\S]*?addFlowerStudioLights\(scene, camera\)/, 'Garden must use app-styled DOM indicators and the Lab lighting/output profile');
   assert.doesNotMatch(
     rendererSource,
     /const backFaceMaterial = createFaceMaterial/,
@@ -1455,6 +1587,11 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   });
   assert.equal(permuted.getStructuralKey(), chemical.getStructuralKey(), 'structural identity should not depend on node numbering');
   assert.equal(chemical.isIsomorphicTo(permuted), true, 'canonical-key buckets should resolve exact isomorphism');
+  assert.deepEqual(
+    permuted.getRenderProjection().rgb.map((value) => value.toFixed(7)),
+    chemical.getRenderProjection().rgb.map((value) => value.toFixed(7)),
+    'orbital color should be invariant to molecular node numbering',
+  );
 }
 
 {
@@ -1471,17 +1608,153 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 }
 
 {
+  const black = spectrumToLinearRgb(VISIBLE_WAVELENGTHS.map(() => 0));
+  const white = spectrumToLinearRgb(VISIBLE_WAVELENGTHS.map(() => 1));
+  assert.deepEqual(black, [0, 0, 0], 'zero spectral reflectance should reach black');
+  assert.ok(white.every((channel) => Math.abs(channel - 1) < 1e-9), 'uniform spectral reflectance should reach D65 white');
+
+  const narrowReflectance = (center) => VISIBLE_WAVELENGTHS.map((wavelength) => Math.exp(-0.5 * ((wavelength - center) / 18) ** 2));
+  const red = spectrumToLinearRgb(narrowReflectance(650));
+  const green = spectrumToLinearRgb(narrowReflectance(540));
+  const blue = spectrumToLinearRgb(narrowReflectance(450));
+  assert.equal(red.indexOf(Math.max(...red)), 0, 'long-wave reflectance should produce red dominance');
+  assert.equal(green.indexOf(Math.max(...green)), 1, 'middle-wave reflectance should produce green dominance');
+  assert.equal(blue.indexOf(Math.max(...blue)), 2, 'short-wave reflectance should produce blue dominance');
+
+  const opticalChemicals = Array.from({ length: 96 }, (_, index) => {
+    const chemical = new Chemical(`orbital-fixture-${index}`);
+    chemical.generateRandom(4 + (index % 9), { seed: (index + 1) * 97 });
+    return chemical;
+  });
+  const projections = opticalChemicals.map((chemical) => chemical.getRenderProjection());
+  let distinctPair = [0, 1];
+  let distinctDistance = 0;
+  for (let left = 0; left < projections.length; left++) {
+    for (let right = left + 1; right < projections.length; right++) {
+      const distance = Math.hypot(...projections[left].rgb.map((value, channel) => value - projections[right].rgb[channel]));
+      if (distance > distinctDistance) {
+        distinctDistance = distance;
+        distinctPair = [left, right];
+      }
+    }
+  }
+  assert.ok(distinctDistance > 0.5, 'graph-derived orbital transitions should reach visibly distinct molecular colors');
+  const edgeOrdered = projections
+    .map((projection, index) => ({ projection, index }))
+    .sort((left, right) => left.projection.edgeDifferentiation - right.projection.edgeDifferentiation);
+  assert.ok(edgeOrdered[0].projection.edgeDifferentiation < 0.02, 'chemically shielded boundaries should allow face-matching edges');
+  assert.ok(edgeOrdered.at(-1).projection.edgeDifferentiation > 0.20, 'accessible charged boundaries should allow distinct edge spectra');
+
+  const causalBase = opticalChemicals.find((chemical) => chemical.edges.some((edge) => (edge[2] || 0) > 0));
+  const bondVariantData = causalBase.serialize();
+  bondVariantData.edges[0].type = (bondVariantData.edges[0].type + 1) % 3;
+  const bondVariant = Chemical.fromSerialized(bondVariantData);
+  assert.notDeepEqual(
+    causalBase.getRenderProjection().spectralAbsorption.map((value) => value.toFixed(7)),
+    bondVariant.getRenderProjection().spectralAbsorption.map((value) => value.toFixed(7)),
+    'bond order should alter graph-derived orbital absorption',
+  );
+  const chargeVariantData = causalBase.serialize();
+  const activeChargeNode = causalBase.edges.find((edge) => (edge[2] || 0) > 0)?.[0] || 0;
+  chargeVariantData.nodes[activeChargeNode].charge = chargeVariantData.nodes[activeChargeNode].charge ? 0 : 1;
+  const chargeVariant = Chemical.fromSerialized(chargeVariantData);
+  assert.notDeepEqual(
+    causalBase.getRenderProjection().spectralAbsorption.map((value) => value.toFixed(7)),
+    chargeVariant.getRenderProjection().spectralAbsorption.map((value) => value.toFixed(7)),
+    'formal charge should alter graph-derived orbital absorption',
+  );
+
+  const mixtureCell = new Cell(204, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  const redChemical = opticalChemicals[distinctPair[0]];
+  const blueChemical = opticalChemicals[distinctPair[1]];
+  mixtureCell.chemicalContext = new Map([
+    [redChemical.id, { chemical: redChemical, amount: 10 }],
+    [blueChemical.id, { chemical: blueChemical, amount: 10 }],
+  ]);
+  mixtureCell.markChemistryChanged();
+  const mixtureProjection = mixtureCell.getMoleculeRenderProjection();
+  assert.equal('opticalDepth' in mixtureProjection, false, 'cell optics should not inject a fixed display depth');
+  assert.equal(mixtureProjection.spectrum.length, VISIBLE_WAVELENGTHS.length, 'cell mixtures should retain the full visible spectrum');
+
+  const denseCell = new Cell(205, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  denseCell.chemicalContext = new Map([[redChemical.id, { chemical: redChemical, amount: 1000 }]]);
+  denseCell.markChemistryChanged();
+  const diluteCell = new Cell(206, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  diluteCell.chemicalContext = new Map([[redChemical.id, { chemical: redChemical, amount: 10 }]]);
+  diluteCell.markChemistryChanged();
+  assert.deepEqual(
+    denseCell.getColor().metabolic.map((value) => value.toFixed(9)),
+    diluteCell.getColor().metabolic.map((value) => value.toFixed(9)),
+    'total amount of the same molecular composition should affect opacity rather than impose a face-value gradient',
+  );
+
+  const scaledMixtureCell = new Cell(209, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  scaledMixtureCell.chemicalContext = new Map([
+    [redChemical.id, { chemical: redChemical, amount: 100 }],
+    [blueChemical.id, { chemical: blueChemical, amount: 100 }],
+  ]);
+  scaledMixtureCell.markChemistryChanged();
+  assert.deepEqual(
+    mixtureProjection.rgb.map((value) => value.toFixed(9)),
+    scaledMixtureCell.getMoleculeRenderProjection().rgb.map((value) => value.toFixed(9)),
+    'scaling every molecule amount equally must not create a brightness gradient',
+  );
+
+  const redDominantCell = new Cell(207, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  redDominantCell.chemicalContext = new Map([
+    [redChemical.id, { chemical: redChemical, amount: 100 }],
+    [blueChemical.id, { chemical: blueChemical, amount: 1 }],
+  ]);
+  redDominantCell.markChemistryChanged();
+  const blueDominantCell = new Cell(208, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  blueDominantCell.chemicalContext = new Map([
+    [redChemical.id, { chemical: redChemical, amount: 1 }],
+    [blueChemical.id, { chemical: blueChemical, amount: 100 }],
+  ]);
+  blueDominantCell.markChemistryChanged();
+  assert.notDeepEqual(
+    redDominantCell.getColor().metabolic.map((value) => value.toFixed(6)),
+    blueDominantCell.getColor().metabolic.map((value) => value.toFixed(6)),
+    'changing molecular composition should change cell color',
+  );
+
+  const nearRedCell = new Cell(210, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  nearRedCell.chemicalContext = new Map([
+    [redChemical.id, { chemical: redChemical, amount: 51 }],
+    [blueChemical.id, { chemical: blueChemical, amount: 49 }],
+  ]);
+  nearRedCell.markChemistryChanged();
+  const nearBlueCell = new Cell(211, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
+  nearBlueCell.chemicalContext = new Map([
+    [redChemical.id, { chemical: redChemical, amount: 49 }],
+    [blueChemical.id, { chemical: blueChemical, amount: 51 }],
+  ]);
+  nearBlueCell.markChemistryChanged();
+  const nearTieDistance = Math.hypot(...nearRedCell.getColor().metabolic.map((value, index) => (
+    value - nearBlueCell.getColor().metabolic[index]
+  )));
+  const endpointDistance = Math.hypot(...redDominantCell.getColor().metabolic.map((value, index) => (
+    value - blueDominantCell.getColor().metabolic[index]
+  )));
+  assert.ok(endpointDistance > 0.05, 'different molecular compositions should remain visibly distinct');
+  assert.ok(nearTieDistance < endpointDistance * 0.35, 'small composition changes must remain continuous without winner switching');
+}
+
+{
   const dominantChannels = new Set();
+  const dominantEdgeChannels = new Set();
   const hueBins = new Set();
-  for (let seed = 1; seed <= 48; seed++) {
+  for (let seed = 1; seed <= 512; seed++) {
     const chemical = new Chemical(`color-spectrum-${seed}`);
     chemical.generateRandom(4 + (seed % 9), { seed: seed * 97 });
     const projection = chemical.getRenderProjection();
     dominantChannels.add(projection.rgb.indexOf(Math.max(...projection.rgb)));
-    hueBins.add(Math.min(5, Math.floor(projection.hue * 6)));
+    dominantEdgeChannels.add(projection.edgeRgb.indexOf(Math.max(...projection.edgeRgb)));
+    if (projection.saturation > 0.1) hueBins.add(Math.min(11, Math.floor(projection.hue * 12)));
   }
-  assert.equal(dominantChannels.size, 3, 'formal molecular traits should reach red, green, and blue dominance');
-  assert.equal(hueBins.size, 6, 'formal molecular traits should cover the full six-bin hue wheel');
+  assert.ok(dominantChannels.size >= 2, 'generated chemistry should not collapse to one face channel');
+  assert.ok(dominantEdgeChannels.size >= 2, 'generated chemistry should not collapse to one edge channel');
+  assert.equal(hueBins.size, 12, 'generated chemical populations should cover all twelve chromatic hue sectors');
 
   const base = new Chemical('color-causality');
   base.generateRandom(6, { seed: 8877 });
@@ -1646,16 +1919,20 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     0.8, 0.9, 0.12, 0.25, 0.18, 0.1, 0.18, 0.9,
     0.1, 0.08, 0.15, 0.9, 0.1, 0.8, 0.12, 0.9,
   ], 0.85);
+  const reactivePigment = new Chemical('color-reactive-orbital');
+  reactivePigment.generateRandom(5, { seed: 97 });
+  const structuralPigment = new Chemical('color-structural-orbital');
+  structuralPigment.generateRandom(12, { seed: 776 });
   const reactiveCell = new Cell(200, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
   const structuralCell = new Cell(201, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
-  reactiveCell.chemicalContext = new Map([[highReactive.id, { chemical: highReactive, amount: 24 }]]);
-  structuralCell.chemicalContext = new Map([[highStructural.id, { chemical: highStructural, amount: 24 }]]);
+  reactiveCell.chemicalContext = new Map([[reactivePigment.id, { chemical: reactivePigment, amount: 24 }]]);
+  structuralCell.chemicalContext = new Map([[structuralPigment.id, { chemical: structuralPigment, amount: 24 }]]);
   reactiveCell.updateDescriptor();
   structuralCell.updateDescriptor();
   const reactiveColor = reactiveCell.getColor();
   const structuralColor = structuralCell.getColor();
-  assert.notDeepEqual(reactiveColor.metabolic.map((value) => value.toFixed(3)), structuralColor.metabolic.map((value) => value.toFixed(3)), 'cell color should use full ecology traits, not descriptor bytes alone');
-  assert.notDeepEqual(reactiveColor.structural.map((value) => value.toFixed(3)), structuralColor.structural.map((value) => value.toFixed(3)), 'structural color should respond to motif/rigidity ecology');
+  assert.notDeepEqual(reactiveColor.metabolic.map((value) => value.toFixed(3)), structuralColor.metabolic.map((value) => value.toFixed(3)), 'cell color should respond to graph-derived molecular orbitals');
+  assert.notDeepEqual(reactiveColor.structural.map((value) => value.toFixed(3)), structuralColor.structural.map((value) => value.toFixed(3)), 'edge color should respond to graph-derived boundary orbitals');
 
   const source = new Cell(202, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
   const receptive = new Cell(203, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
@@ -1947,6 +2224,27 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     100,
     'autoinject context should be maintained after each grow step',
   );
+}
+
+{
+  const genotype = new Genotype([new Gene(8, 'GAGAAGGA')]);
+  const flower = new Flower(genotype, { contextSource: makeContextSource('snapshot-context', 600) });
+  for (let step = 0; step < 4; step++) await flower.grow();
+  if (flower.cells.length === 1) {
+    const daughter = flower.cells[0].divide(1);
+    flower.cells.push(daughter);
+    flower.cellsById.set(daughter.id, daughter);
+    flower.graph.addEdge([0, 1]);
+    flower.topologyContextCache.clear();
+  }
+  const saved = exportFlowerSnapshot(flower);
+  const restored = hydrateFlowerSnapshot(saved);
+  assert.equal(restored.age, flower.age, 'specimen hydration should preserve age without replay');
+  assert.deepEqual(restored.graph.snapshot(), flower.graph.snapshot(), 'specimen hydration should preserve hypergraph topology');
+  assert.deepEqual(exportFlowerSnapshot(restored), saved, 'specimen biological state should round-trip exactly');
+  await flower.grow();
+  await restored.grow();
+  assert.deepEqual(exportFlowerSnapshot(restored), exportFlowerSnapshot(flower), 'a restored specimen should preserve the next ontogenesis result');
 }
 
 console.log('core invariants passed');

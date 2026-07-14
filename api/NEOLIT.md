@@ -1,41 +1,24 @@
-# Backend Container (Vercel Functions)
+# Backend Container
 
-## Purpose
-Provides server-side logic for Telegram bot integration, secure user data synchronization, and global leaderboard management. Deployed as serverless functions on Vercel.
+Vercel functions authenticate Telegram Mini App requests and mutate Supabase-backed document records transactionally. [`game.ts`](game.ts) owns idempotent economy actions; [`sync.ts`](sync.ts) performs resource-window rollover and expires abandoned growth reservations.
 
-## Tech Stack
-- **Runtime:** Node.js (TypeScript)
-- **Framework:** grammY (Telegram Bot)
-- **Database:** Firebase Firestore (via `firebase-admin`)
-- **Authentication:** Telegram `initData` verification
+## Growth Records and Flow
 
-## Key Components
+- The user record stores `growth.usedCells`, `growth.reservedCells`, and `growth.windowStartedAt`.
+- `users/{id}/growthReservations/{requestId}` stores the granted capacity, status, and expiry.
+- `reserveGrowth` creates the reservation and increments `reservedCells` in one transaction.
+- `commitGrowth` consumes the actual cells and releases the unused portion.
+- `refillGrowth` atomically marks current-window pending reservations `settled_by_refill`, charges their full allowance as consumed, prices total consumption using [`../src/contracts/economy.js`](../src/contracts/economy.js), spends coins, and resets the window. This is the recovery transition for a browser that lost its reservation id; an unsettled concurrent reservation makes the caller retry.
+- [`sync.ts`](sync.ts) expires timed-out reservations and reconciles their reserved capacity.
 
-### 1. Telegram Bot (`api/bot.ts`)
-- Entry point for users from Telegram.
-- Handles `/start` command.
-- Provides Inline Button to launch the Mini App.
-- Webhook handled by Vercel.
+All successful actions advance `stateRevision`, store their idempotent event result, and return the complete user snapshot. See [`README.md`](README.md) for the complete API and persistence model.
 
-### 2. User Sync API (`api/sync.ts`)
-- **Endpoint:** `POST /api/sync`
-- **Auth:** Requires `Authorization` header with raw Telegram `initData`.
-- **Logic:** 
-  - Verifies Telegram data hash and `auth_date` freshness.
-  - Creates or updates user profile in Firestore.
-  - Handles referral tracking via `start_param` with a Firestore transaction for referrer counts.
-  - Merges bounded, monotonic client-side stats (`level`, `dnaPoints`) with server-side records.
+Session synchronization treats the verified Telegram id and the `users/{id}` document path as authoritative. It repairs legacy/malformed embedded `id` and `telegramId` fields before snapshot validation and persistence, so an otherwise valid existing account cannot be locked out by missing identity metadata.
 
-### 3. Leaderboard API (`api/leaderboard.ts`)
-- **Endpoint:** `GET /api/leaderboard`
-- **Logic:** Fetches top 50 users from Firestore ordered by `dnaPoints`.
-  - Response fields are sanitized before returning to clients.
+Market TON projections retain `mintedByUserId` from the attached canonical lineage. Grid and graph responses also enrich bounded TON rows from the current canonical lineage records before applying the shared ownership contract, so stale projection-cache data cannot suppress the minter's preview or access-auction maintenance permission after minting clears mutable `ownerUserId`.
 
-## Shared Utilities (`api/_utils/`)
-- **`auth.ts`**: Crypto-based verification of Telegram `initData`.
-- **`firebase.ts`**: Singleton initialization of Firebase Admin SDK.
+## Related
 
-## Data Flows
-1. **Onboarding:** User starts bot -> Bot sends link -> User opens Mini App.
-2. **Authentication:** App retrieves `initData` from Telegram SDK -> Sends to `/api/sync`.
-3. **Persistence:** `/api/sync` validates user -> Updates Firestore -> Returns synced user profile.
+- [`../src/contracts/NEOLIT.md`](../src/contracts/NEOLIT.md)
+- [`../src/store/NEOLIT.md`](../src/store/NEOLIT.md)
+- [`../src/components/lab/NEOLIT.md`](../src/components/lab/NEOLIT.md)

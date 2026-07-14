@@ -13,28 +13,28 @@
       </div>
       
       <div class="global-resources">
-        <span class="dna-points">{{ store.dnaPoints }}</span>
-        <span class="resource-label">DNA POINTS</span>
+        <span class="pollen-total">{{ store.pollen }}</span>
+        <span class="resource-label">POLLEN</span>
       </div>
     </div>
     
     <!-- User Stats Row -->
     <div class="user-stats-row">
       <div class="stat-card">
-        <span class="stat-label">LEVEL</span>
-        <span class="stat-value">{{ store.level }}</span>
+        <span class="stat-label">COINS</span>
+        <span class="stat-value">{{ store.coins }}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">S</span>
-        <span class="stat-value">{{ store.stars }}</span>
+        <span class="stat-label">ENERGY</span>
+        <span class="stat-value">{{ store.growth.remaining }}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">TON</span>
-        <span class="stat-value">{{ store.ton }}</span>
+        <span class="stat-label">SEEDS</span>
+        <span class="stat-value">{{ store.seeds.remaining }}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">FLOWERS</span>
-        <span class="stat-value">{{ store.flowers }}</span>
+        <span class="stat-label">LICENSE</span>
+        <span class="stat-value">{{ store.license.active ? 'YES' : 'NO' }}</span>
       </div>
     </div>
   </div>
@@ -47,8 +47,7 @@ const store = useStore();
 
 <style scoped>
 .lab-stats-header {
-  @apply w-full border-b border-membrane p-2 space-y-2;
-  background: linear-gradient(90deg, #1a1a1a 100%, #0f0f0f 0%);
+  @apply w-full space-y-2 border-b border-membrane bg-dark-900 p-2;
 }
 
 .brand-row {
@@ -60,8 +59,7 @@ const store = useStore();
 }
 
 .brand-icon {
-  @apply w-8 h-8 rounded-md flex items-center justify-center;
-  background: linear-gradient(90deg, #00cc6a 100%, #00ff88 0%);
+  @apply flex h-8 w-8 items-center justify-center rounded-md bg-primary-500;
 }
 
 .brand-symbol {
@@ -80,7 +78,7 @@ const store = useStore();
   @apply flex flex-col items-end;
 }
 
-.dna-points {
+.pollen-total {
   @apply text-primary-500 font-mono font-normal text-sm;
 }
 

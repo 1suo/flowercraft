@@ -36,6 +36,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const percentage = computed(() => {
+  if (!Number.isFinite(props.max) || props.max <= 0) return 0
   return Math.min(100, Math.max(0, (props.value / props.max) * 100))
 })
 
@@ -48,10 +49,10 @@ const displayValue = computed(() => {
 
 const colorClasses = computed(() => {
   const colors = {
-    green: 'bg-gradient-to-r from-primary-600 to-primary-500',
-    purple: 'bg-gradient-to-r from-purple-500 to-purple-600',
-    pink: 'bg-gradient-to-r from-pink-500 to-pink-600',
-    orange: 'bg-gradient-to-r from-orange-400 to-orange-500'
+    green: 'bg-primary-500',
+    purple: 'bg-purple-500',
+    pink: 'bg-pink-500',
+    orange: 'bg-orange-400'
   }
   return colors[props.color]
 })
@@ -63,10 +64,10 @@ const colorClasses = computed(() => {
 }
 
 .progress-bar {
-  @apply w-full h-2 bg-dark-700 rounded-full overflow-hidden;
+  @apply h-1.5 w-full overflow-hidden rounded-full bg-dark-700;
 }
 
 .progress-fill {
-  @apply h-full rounded-full transition-all duration-500 ease-out;
+  @apply h-full rounded-full transition-[width] duration-500 ease-out;
 }
 </style>

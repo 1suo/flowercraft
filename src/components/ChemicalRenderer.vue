@@ -1,7 +1,7 @@
 <template>
   <div class="chemical-designer-container absolute inset-0 overflow-hidden bg-void flex flex-col font-mono text-xs">
     <!-- Top Control Bar: Stats + Buttons -->
-    <div class="absolute top-4 inset-x-4 flex flex-col md:flex-row items-start gap-4 pointer-events-none z-[60]">
+    <div class="absolute top-2 inset-x-2 flex flex-col md:flex-row items-start gap-2 pointer-events-none z-[60]">
       <!-- Context Stats -->
       <div class="pointer-events-auto hidden md:block bg-glass-bg/20 border border-glass-border px-4 py-2 rounded-lg shadow-2xl flex-1 max-w-2xl w-full md:w-auto">
         <div class="flex items-center gap-x-4 gap-y-2 flex-wrap text-[10px]">
@@ -18,19 +18,19 @@
       </div>
 
       <!-- Control Buttons -->
-      <div class="flex gap-2 pointer-events-auto flex-wrap w-full md:w-auto md:shrink-0">
-        <button @click="cycleLabels" class="h-8 px-3 rounded-lg bg-black/60 border border-white/10 text-[9px] uppercase text-white/50 hover:text-white">
-          {{ ['Off', 'Topology', 'Full'][showLabels] }}
+      <div class="flex gap-1.5 pointer-events-auto flex-wrap w-full justify-end md:w-auto md:shrink-0">
+        <button type="button" @click="cycleLabels" class="fc-control h-9 px-3" aria-label="Change molecule labels">
+          Labels: {{ ['Off', 'Topology', 'Full'][showLabels] }}
         </button>
-        <button @click="reactRandomPair" class="h-8 px-4 rounded-lg bg-primary-500 text-dark-950 uppercase text-[10px] shadow-glow-primary inline-flex items-center gap-1.5"><Zap :size="13" />React</button>
-        <button @click="addRandomChemicals" class="h-8 px-3 rounded-lg bg-blue-500/20 text-blue-400 border border-blue-500/30 hover:bg-blue-500/40 text-[10px] uppercase inline-flex items-center gap-1.5"><Shuffle :size="13" />Random</button>
-        <button @click="saveCurrentContext" title="Save context" aria-label="Save context" class="h-8 w-8 flex-center rounded-lg bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
+        <button type="button" @click="reactRandomPair" class="fc-control fc-control-primary h-9 px-3"><Zap :size="13" />React</button>
+        <button type="button" @click="addRandomChemicals" class="fc-control fc-control-accent h-9 px-3"><Shuffle :size="13" />Random</button>
+        <button type="button" @click="saveCurrentContext" title="Keep session context" aria-label="Keep session context" class="fc-icon-button !h-9 !w-9 text-primary-300">
           <Save :size="14" />
         </button>
-        <button @click="showLoadContextModal = true" title="Load context" aria-label="Load context" class="h-8 w-8 flex-center rounded-lg bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
+        <button type="button" @click="showLoadContextModal = true" title="Load session context" aria-label="Load session context" class="fc-icon-button !h-9 !w-9 text-primary-300">
           <FolderOpen :size="14" />
         </button>
-        <button @click="showClearConfirm = true" title="Clear context" aria-label="Clear context" class="h-8 w-8 flex-center rounded-lg bg-red-500/20 text-red-400 border border-red-500/20 hover:bg-red-500/40">
+        <button type="button" @click="showClearConfirm = true" title="Clear context" aria-label="Clear context" class="fc-icon-button !h-9 !w-9 border-red-500/20 text-red-300">
           <Trash2 :size="15" />
         </button>
       </div>
@@ -44,20 +44,20 @@
       :enable-physics="true"
       class="absolute inset-0 w-full h-full z-10 touch-none"
     />
-    <div class="absolute bottom-4 inset-x-4 pointer-events-auto panel-glass rounded-lg flex flex-col z-50 transition-all duration-500 border-white/10 overflow-hidden shadow-2xl" :class="isFolded ? 'h-16' : 'h-[50vh] max-h-[calc(100vh-160px)]'">
-      <div class="flex items-center justify-between px-6 h-16 shrink-0 border-b border-white/10 bg-white/2 cursor-pointer" @click="isFolded = !isFolded">
-        <div class="flex p-1 bg-black/60 rounded-xl border border-white/10" @click.stop>
-          <button v-for="t in ['Builder', 'Registry', 'Logs']" :key="t" @click="activeTab = t" class="px-4 py-1.5 rounded-lg text-[10px] font-medium capitalize transition-all" :class="activeTab === t ? 'bg-primary-500 text-dark-950 shadow-glow-primary' : 'text-dark-400'">{{ t }}</button>
+    <div class="absolute bottom-2 inset-x-2 pointer-events-auto fc-surface flex flex-col z-50 transition-[height] duration-300 overflow-hidden" :class="isFolded ? 'h-12' : 'h-[62%] max-h-[calc(100%_-_3.5rem)]'">
+      <div class="flex items-center justify-between px-2 h-12 shrink-0 border-b border-glass-border bg-dark-950 cursor-pointer" @click="isFolded = !isFolded">
+        <div class="fc-segmented flex-1" @click.stop>
+          <button v-for="t in ['Builder', 'Registry', 'Logs']" :key="t" type="button" @click="activeTab = t" :class="{ active: activeTab === t }">{{ t }}</button>
         </div>
-        <div class="w-8 h-8 rounded-full bg-white/5 flex-center text-dark-400 transition-transform duration-500" :class="{ 'rotate-180': isFolded }">
+        <div class="ml-2 w-9 h-9 rounded-lg border border-glass-border bg-dark-800 flex-center text-dark-300 transition-transform duration-300" :class="{ 'rotate-180': isFolded }">
           <ChevronDown :size="16" />
         </div>
       </div>
       <div v-if="!isFolded" class="flex-1 overflow-hidden flex flex-col animate-in fade-in duration-300">
         <div v-if="activeTab === 'Builder'" class="flex-1 flex flex-col overflow-hidden">
-          <div class="flex-1 p-4 flex flex-col gap-4 overflow-y-auto custom-scrollbar">
+          <div class="flex-1 p-2 flex flex-col gap-2 overflow-y-auto custom-scrollbar">
             <div class="flex flex-col gap-2">
-              <div class="h-52 rounded-3xl bg-black/90 border border-white/10 relative overflow-hidden shrink-0 shadow-inner">
+              <div class="h-40 rounded-xl bg-black/75 border border-glass-border relative overflow-hidden shrink-0 shadow-inner">
                 <Chemical3DPreview 
                   ref="sandboxPreview"
                   :chemicals="sandboxMolecules"
@@ -67,10 +67,10 @@
                   :camera-distance="20"
                   class="absolute inset-0 z-10"
                 />
-                <div v-if="sandboxMolecules.length" class="absolute bottom-4 right-4 z-20 flex gap-2">
-                  <button v-if="sandboxMolecules.length > 1" @click="reactSandbox" class="h-8 px-4 rounded-xl bg-primary-500 text-dark-950 uppercase text-[10px] shadow-glow-primary">React</button>
-                  <button @click="injectSandboxToMain" class="btn-primary !py-1.5 !px-4 !rounded-lg !text-[10px] shadow-glow-primary uppercase">Push</button>
-                  <button @click="clearSandbox" class="btn-dna bg-red-500/10 text-red-400 border border-red-500/20 !py-1.5 !px-4 !rounded-lg text-[10px] uppercase">Reset</button>
+                <div v-if="sandboxMolecules.length" class="absolute bottom-2 right-2 z-20 flex gap-1.5">
+                  <button v-if="sandboxMolecules.length > 1" type="button" @click="reactSandbox" class="fc-control h-9 px-3">React</button>
+                  <button type="button" @click="injectSandboxToMain" class="fc-control fc-control-primary h-9 px-3">Add</button>
+                  <button type="button" @click="clearSandbox" class="fc-control fc-control-danger h-9 px-3">Reset</button>
                 </div>
               </div>
               <div v-if="sandboxFragments.length" class="flex flex-wrap gap-2">
@@ -81,15 +81,16 @@
                   :interactive="false"
                   @tap="() => {}"
                 >
-                  <button @click.stop="removeSandboxMolecule(i)" class="w-5 h-5 flex-center text-red-400 hover:text-red-300 ml-1 relative z-10" aria-label="Remove sandbox molecule"><X :size="12" /></button>
+                  <button type="button" @click.stop="removeSandboxMolecule(i)" class="w-7 h-7 flex-center text-red-300 hover:text-red-200 ml-1 relative z-10" aria-label="Remove sandbox molecule"><X :size="12" /></button>
                 </ChemicalTag>
               </div>
             </div>
-            <div class="flex-1 min-h-[300px]"><PeriodicTable @select-element="addAtomByType" /></div>
+            <div class="flex-1 min-h-[260px]"><PeriodicTable @select-element="addAtomByType" /></div>
           </div>
         </div>
         <div v-if="activeTab === 'Registry'" class="flex-1 flex flex-col overflow-hidden">
-          <div class="flex-1 overflow-y-auto custom-scrollbar p-6">
+          <div class="flex-1 overflow-y-auto custom-scrollbar p-3">
+            <p v-if="!contextMolecules.length" class="fc-empty">No molecules in this context.</p>
             <div class="flex flex-wrap gap-2">
               <ChemicalTag
                 v-for="(mol, idx) in contextMolecules"
@@ -98,10 +99,10 @@
                 :interactive="false"
                 @tap="() => {}"
               >
-                <button @click.stop="saveMolecule(mol)" class="ml-2 p-1 rounded bg-primary-500/10 text-primary-500 hover:bg-primary-500/20 relative z-10">
+                <button type="button" @click.stop="saveMolecule(mol)" class="fc-icon-button !h-8 !w-8 text-primary-300 relative z-10" aria-label="Save molecule to library">
                   <Save :size="12" />
                 </button>
-                <button @click.stop="removeMolecule(idx)" class="ml-1 p-1 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20 relative z-10">
+                <button type="button" @click.stop="removeMolecule(idx)" class="fc-icon-button !h-8 !w-8 border-red-500/20 text-red-300 relative z-10" aria-label="Remove molecule from context">
                   <X :size="12" />
                 </button>
               </ChemicalTag>
@@ -109,8 +110,9 @@
           </div>
         </div>
         <div v-if="activeTab === 'Logs'" class="flex-1 flex flex-col overflow-hidden">
-          <div class="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-3">
-            <div v-for="(log, lIdx) in reactionLogs" :key="lIdx" class="p-4 rounded-[1.5rem] bg-white/2 border border-white/5 flex flex-col gap-2">
+          <div class="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-2">
+            <p v-if="!reactionLogs.length" class="fc-empty">No reactions yet.</p>
+            <div v-for="(log, lIdx) in reactionLogs" :key="lIdx" class="p-3 rounded-xl bg-dark-900 border border-glass-border flex flex-col gap-2">
               <p class="text-[13px] text-white/90 leading-relaxed">{{ log.reaction }}</p>
               <div class="flex gap-4 text-[10px] text-white/60">
                 <span>{{ log.energy }}</span>
@@ -124,33 +126,33 @@
 
     <!-- Load Context Modal -->
     <div v-if="showLoadContextModal" class="absolute inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm" @click.self="showLoadContextModal = false">
-      <div class="w-[600px] max-h-[80vh] bg-glass-bg border border-glass-border rounded-3xl overflow-hidden flex flex-col shadow-2xl">
-        <div class="px-6 py-4 border-b border-glass-border flex justify-between items-center">
-          <h3 class="text-[14px] font-medium uppercase  text-white">Load Chemical Context</h3>
-          <button @click="showLoadContextModal = false" class="w-6 h-6 flex-center text-white/60 hover:text-white" aria-label="Close load context"><X :size="15" /></button>
+      <div class="mx-3 fc-dialog">
+        <div class="px-4 py-3 border-b border-glass-border flex justify-between items-center">
+          <h3 class="text-[13px] font-medium text-white">Session contexts</h3>
+          <button type="button" @click="showLoadContextModal = false" class="fc-icon-button" aria-label="Close session contexts"><X :size="15" /></button>
         </div>
         <div class="flex-1 overflow-y-auto custom-scrollbar p-4">
           <div v-if="chemicalStore.allContexts.length === 0" class="p-8 text-center text-white/40 text-[11px] uppercase ">
-            No saved contexts
+            No session contexts
           </div>
           <div v-else class="space-y-2">
             <div 
               v-for="ctx in chemicalStore.allContexts" 
               :key="ctx.id"
-              class="p-4 rounded-2xl bg-white/2 border border-white/5 hover:bg-white/5 cursor-pointer transition-all flex justify-between items-start"
+              class="p-3 rounded-xl bg-dark-900 border border-glass-border hover:bg-dark-800 cursor-pointer transition-colors flex justify-between items-start gap-2"
               @click="loadContext(ctx.id)"
             >
               <div class="flex-1">
                 <div class="text-[13px] font-medium text-white mb-2">{{ ctx.name }}</div>
-                <div class="flex gap-3 text-[9px] text-white/60">
-                  <span>Mols: {{ ctx.stats.mols }}</span>
+                <div class="flex flex-wrap gap-x-3 gap-y-1 text-[9px] text-white/60">
+                  <span>Molecules: {{ ctx.stats.mols }}</span>
                   <span>Mass: {{ ctx.stats.mass }}</span>
-                  <span>Stab: {{ ctx.stats.stab }}</span>
-                  <span>React: {{ ctx.stats.react }}</span>
+                  <span>Persistence: {{ ctx.stats.persist }}</span>
+                  <span>Reactivity: {{ ctx.stats.react }}</span>
                 </div>
                 <div class="text-[9px] text-white/40 mt-1">{{ new Date(ctx.createdAt).toLocaleString() }}</div>
               </div>
-              <button @click.stop="deleteContext(ctx.id)" class="p-1.5 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20" aria-label="Delete context">
+              <button type="button" @click.stop="deleteContext(ctx.id)" class="fc-icon-button !h-9 !w-9 border-red-500/20 text-red-300" aria-label="Delete context">
                 <X :size="13" />
               </button>
             </div>
@@ -160,16 +162,16 @@
     </div>
 
     <div v-if="showClearConfirm" class="absolute inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm" @click.self="showClearConfirm = false">
-      <div class="w-full max-w-sm mx-4 bg-glass-bg border border-glass-border rounded-lg overflow-hidden shadow-2xl">
+      <div class="mx-3 fc-dialog">
         <div class="px-5 py-4 border-b border-glass-border flex justify-between items-center">
           <h3 class="text-[13px] font-medium uppercase text-white">Clear chemical context?</h3>
-          <button @click="showClearConfirm = false" class="w-7 h-7 flex-center text-white/60 hover:text-white" aria-label="Close clear confirmation"><X :size="15" /></button>
+          <button type="button" @click="showClearConfirm = false" class="fc-icon-button" aria-label="Close clear confirmation"><X :size="15" /></button>
         </div>
         <div class="p-5 space-y-4">
           <p class="text-[11px] leading-relaxed text-white/50">This removes active molecules and reaction logs from the designer. Saved library molecules are not affected.</p>
           <div class="grid grid-cols-2 gap-2">
-            <button @click="showClearConfirm = false" class="h-9 rounded-lg border border-white/10 text-[10px] uppercase text-white/70 hover:bg-white/5">Cancel</button>
-            <button @click="cleanContext" class="h-9 rounded-lg border border-red-500/30 bg-red-500/15 text-[10px] uppercase text-red-300 hover:bg-red-500/25">Clear</button>
+            <button type="button" @click="showClearConfirm = false" class="fc-control h-10">Cancel</button>
+            <button type="button" @click="cleanContext" class="fc-control fc-control-danger-primary h-10">Clear context</button>
           </div>
         </div>
       </div>
@@ -255,7 +257,7 @@ function saveCurrentContext() {
   if (contextMolecules.value.length === 0) return;
   const name = `Context ${new Date().toLocaleString()}`;
   chemicalStore.saveContext(name, contextMolecules.value);
-  uiStore.addToast({ type: 'success', title: 'Context saved', message: `${contextMolecules.value.length} molecules saved.` });
+  uiStore.addToast({ type: 'success', title: 'Context saved for this session', message: `${contextMolecules.value.length} molecules are available until this app session ends.` });
 }
 
 function loadContext(contextId) {
@@ -263,7 +265,7 @@ function loadContext(contextId) {
   if (loaded) {
     contextMolecules.value = loaded;
     showLoadContextModal.value = false;
-    uiStore.addToast({ type: 'success', title: 'Context loaded', message: `${loaded.length} molecules loaded into the designer.` });
+    uiStore.addToast({ type: 'success', title: 'Session context loaded', message: `${loaded.length} molecules loaded into the designer.` });
     nextTick(() => {
       if (mainPreview.value) {
         mainPreview.value.updateScene();
@@ -275,7 +277,7 @@ function loadContext(contextId) {
 
 function deleteContext(contextId) {
   chemicalStore.deleteContext(contextId);
-  uiStore.addToast({ type: 'warning', title: 'Context deleted', message: 'Saved chemical context removed.' });
+  uiStore.addToast({ type: 'warning', title: 'Session context deleted', message: 'The session-only chemical context was removed.' });
 }
 
 function addRandomChemicals() {
@@ -349,7 +351,7 @@ function injectSandboxToMain() {
   const count = sandboxMolecules.value.length;
   contextMolecules.value.push(...sandboxMolecules.value);
   clearSandbox();
-  uiStore.addToast({ type: 'success', title: 'Sandbox pushed', message: `${count} molecules moved to the main context.` });
+  uiStore.addToast({ type: 'success', title: 'Molecules added', message: `${count} molecules moved to the active context.` });
 }
 
 function clearSandbox() {
@@ -526,7 +528,6 @@ watch(activeTab, (t) => {
 </script>
 
 <style>
-.shadow-glow-primary { box-shadow: 0 0 15px rgba(0, 255, 136, 0.3); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 .custom-scrollbar::-webkit-scrollbar { width: 4px; }

@@ -2,6 +2,7 @@ import { Hypergraph } from "./hypergraph.js";
 import { Cell } from "./cell.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
 import { DeterministicRng, orderedMapEntries, stableHashString, stableHashUint, structuralKeyOf, topologyPlacement } from "./determinism.js";
+import { exportFlowerSnapshot, hydrateFlowerSnapshot } from './specimenSnapshot.js';
 
 export const CONTEXT_MODES = {
   AUTOINJECT: "autoinject",
@@ -139,6 +140,14 @@ export class Flower {
     this._refreshIdentity();
 
     this.initializeRootCell();
+  }
+
+  exportSnapshot() {
+    return exportFlowerSnapshot(this);
+  }
+
+  static fromSnapshot(snapshot) {
+    return hydrateFlowerSnapshot(snapshot);
   }
 
   _refreshIdentity() {
@@ -661,7 +670,20 @@ export class Flower {
     });
   }
 
-  async grow() {
+  async grow(options = {}) {
+    const originalMaxVertices = this.graph.MAX_VERTICES;
+    this.graph.capacityBlockedRequired = 0;
+    const hasMaxNewCells = options?.maxNewCells !== null
+      && options?.maxNewCells !== undefined
+      && options?.maxNewCells !== '';
+    const requestedNewCells = hasMaxNewCells ? Number(options.maxNewCells) : NaN;
+    if (hasMaxNewCells && Number.isFinite(requestedNewCells)) {
+      this.graph.MAX_VERTICES = Math.min(
+        originalMaxVertices,
+        this.cells.length + Math.max(0, Math.floor(requestedNewCells)),
+      );
+    }
+    try {
     this.age++;
     this.transferEvents = [];
     this.stepPollenParticles();
@@ -752,6 +774,10 @@ export class Flower {
       }
     }
     this.finalizeTransferEvents();
+    } finally {
+      this.graph.MAX_VERTICES = originalMaxVertices;
+    }
+    return { capacityBlockedRequired: this.graph.capacityBlockedRequired };
   }
 
   // Helper: Get neighbor IDs from hypergraph
