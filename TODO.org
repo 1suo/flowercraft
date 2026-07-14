@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Removed no-op inviter revision churn.
+     Files changed: api/game.ts, tests/mvp/gameReplayState.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: Referred-user mutations now compare the inviter's stored and fully mutated visible snapshots before persisting. Actual reward, qualification, license, and resource-rollover changes still bump once; unrelated accepted generations no longer rewrite the inviter or advance its revision. Code commit: fa6a3b5. Eighteen focused revision/user tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Corrected and centralized growth-refill semantics.
      Files changed: src/contracts/{economy,userState}.js, api/_utils/{economy,users}.ts, api/game.ts, src/store/devSession.js, tests/mvp/{economy,applicationContracts,users,devSession}.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
