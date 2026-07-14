@@ -49,6 +49,9 @@ describe('MVP economy', () => {
     expect(PRODUCTS).toBe(SHARED_PRODUCTS);
     expect(PURCHASE_PRODUCTS.map((product) => product.id)).toEqual(['license', 'coins_100', 'coins_500', 'coins_1000', 'coins_5000', 'coins_10000']);
     expect(PURCHASE_PRODUCTS).not.toContainEqual(expect.objectContaining({ legacy: true }));
+    expect(SHARED_PRODUCTS.license.description).toContain(SHARED_ECONOMY.licenseGrowthCells.toLocaleString('en-US'));
+    expect(SHARED_PRODUCTS.license.description).toContain(`${SHARED_ECONOMY.licenseSeeds} daily seeds`);
+    expect(SHARED_PRODUCTS.premium).toEqual({ ...SHARED_PRODUCTS.license, id: 'premium', legacy: true });
   });
 
   it('uses the shared Garden spot price for every client fallback', () => {
