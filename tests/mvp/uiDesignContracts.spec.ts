@@ -25,6 +25,8 @@ describe('mobile UI design contracts', () => {
     expect(actionButtonsSource).toMatch(/fc-control-growth[^\"]*action-grow-ten/);
     expect(actionButtonsSource).toMatch(/fc-control-commerce-primary[^\"]*action-refill/);
     expect(gardenSource).toMatch(/mint-label fc-control fc-control-chain fc-control-chain-primary/);
+    expect(gardenSource).toMatch(/\.mint-label[^}]*h-9 w-full/);
+    expect(gardenSource).toMatch(/\.badge-actions button[^}]*h-9 w-9 min-w-9/);
     expect(gardenSource).toContain(":class=\"{ 'fc-control-danger-primary': removeConfirm }\"");
     expect(gardenSource).toMatch(/lot-control fc-control fc-control-commerce-primary/);
     expect(gardenSource).not.toMatch(/<span>Place<\/span>|openFreeLot/);

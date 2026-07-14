@@ -94,7 +94,7 @@ const act = async (title, callback) => {
   }
 };
 const adopt = async (nodeId) => {
-  if (!nodeId) throw new Error('This TON DNA has no recoverable FlowerCraft lineage metadata yet.');
+  if (!nodeId) throw new Error('This TON DNA has no recoverable Edenica lineage metadata yet.');
   const acquired = await main.lineageAction('loadNode', { nodeId });
   flower.setEnvironmentContextSource(acquired.context.source, 'acquired');
   const genotype = flower.genotypeFromHexString(acquired.node.genotypeHex);

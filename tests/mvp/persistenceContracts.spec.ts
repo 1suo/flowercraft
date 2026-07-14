@@ -33,7 +33,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     }
   });
 
-  it('uses the local Flowercraft UI primitives for Lab and Garden overlays', () => {
+  it('uses the local Edenica UI primitives for Lab and Garden overlays', () => {
     for (const primitive of ['fc-surface', 'fc-surface-strong', 'fc-control', 'fc-menu', 'fc-menu-row', 'fc-chip', 'fc-stat']) {
       expect(uiReadmeSource).toContain(primitive);
     }
@@ -239,6 +239,16 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenTabSource).toMatch(/class="mint-label[^"]*fc-control-chain/);
     expect(gardenTabSource).not.toMatch(/Mint to activate/);
     expect(gardenTabSource).toMatch(/--wind-x[\s\S]*--wind-y[\s\S]*@keyframes harvest-particle[\s\S]*translate\(var\(--wind-x\), var\(--wind-y\)\)/);
+  });
+
+  it('makes Garden cell selection visible without expanding every flower action', () => {
+    expect(gardenTabSource).toMatch(/class="labels-toggle fc-icon-button"[\s\S]*Hide flower labels[\s\S]*Show flower labels[\s\S]*Eye[\s\S]*EyeOff/);
+    expect(gardenTabSource).toMatch(/v-if="showLabels" class="slot-labels"[\s\S]*class="lot-controls"/);
+    expect(gardenTabSource).toMatch(/v-else-if="selected\?\.nodeId === badge\.nodeId" class="mint-label/);
+    expect(gardenTabSource).toMatch(/class="badge-actions"[\s\S]*class="fc-icon-button"[\s\S]*Open selected flower in Lab[\s\S]*class="remove fc-icon-button fc-control-danger"/);
+    expect(gardenTabSource).toMatch(/isGardenCell = true[\s\S]*isGardenCellOutline: true[\s\S]*updateSelectedCell/);
+    expect(gardenTabSource).toMatch(/const updateSelectedCell[\s\S]*activeSlot !== null && spotIndex === activeSlot[\s\S]*0xafe276/);
+    expect(gardenTabSource).toMatch(/await garden\.resetPlacement\(selected\.value\)[\s\S]*selectedSlot\.value = null[\s\S]*rebuildScene\(\)/);
   });
 
   it('shows all retained lineages as an actionable tree and stages every Lab edit mode', () => {

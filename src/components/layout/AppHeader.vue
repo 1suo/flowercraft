@@ -3,7 +3,7 @@
     <div class="identity">
       <div class="min-w-0">
         <div class="flex items-center gap-2 min-w-0">
-          <h1 class="header-title">{{ title || 'FlowerCraft' }}</h1>
+          <h1 class="header-title">{{ title || 'Edenica' }}</h1>
           <span v-if="store.license.active" class="license-badge">Licensed</span>
         </div>
         <p v-if="subtitle" class="header-subtitle">{{ subtitle }}</p>

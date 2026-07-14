@@ -3,10 +3,10 @@
     <div class="gate-card fc-surface-strong">
       <div v-if="status === 'loading'" class="spinner" />
       <Leaf v-else :size="34" class="text-primary-500" />
-      <h1>FLOWERCRAFT</h1>
-      <p v-if="status === 'required'">Open this Mini App from its Telegram bot to authenticate your FlowerCraft account.</p>
+      <h1>EDENICA</h1>
+      <p v-if="status === 'required'">Open this Mini App from its Telegram bot to authenticate your Edenica account.</p>
       <p v-else-if="status === 'error'">{{ message || 'The Telegram session could not be synchronized.' }}</p>
-      <p v-else>Loading your FlowerCraft account…</p>
+      <p v-else>Loading your Edenica account…</p>
       <button v-if="status === 'error'" type="button" class="fc-control fc-control-primary" @click="$emit('retry')">Retry</button>
     </div>
   </main>

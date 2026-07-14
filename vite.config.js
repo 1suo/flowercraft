@@ -97,7 +97,7 @@ function evolutionControlPlugin() {
     .flatMap(([key, value]) => [`--${fitnessOptions[key].arg}=${value}`]);
 
   return {
-    name: "flowercraft-evolution-control",
+    name: "edenica-evolution-control",
     configureServer(server) {
       server.middlewares.use("/evolution/control", async (req, res) => {
         if (req.method === "GET") {

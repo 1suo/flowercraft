@@ -90,7 +90,7 @@ export const useStore = defineStore('main', () => {
 
   const apiFetch = async (url, options = {}) => {
     if (usingDevelopmentSession.value) return developmentSession.apiFetch(url, options);
-    if (!initDataRaw.value) throw new Error('Open FlowerCraft inside Telegram to authenticate.');
+    if (!initDataRaw.value) throw new Error('Open Edenica inside Telegram to authenticate.');
     const response = await fetch(url, {
       ...options,
       headers: {
@@ -121,7 +121,7 @@ export const useStore = defineStore('main', () => {
       }
       authStatus.value = launch.telegram ? 'error' : 'required';
       error.value = launch.telegram
-        ? 'Telegram opened FlowerCraft without signed user data. Close this view and use the bot’s Play FlowerCraft button.'
+        ? 'Telegram opened Edenica without signed user data. Close this view and use the bot’s Play Edenica button.'
         : '';
       clearSessionState();
       return null;
@@ -191,7 +191,7 @@ export const useStore = defineStore('main', () => {
   const uploadPreview = async (nodeId, revision, blob) => {
     const actionAccountId = accountId();
     if (usingDevelopmentSession.value) return { preview: null, thumbnailUrl: URL.createObjectURL(blob) };
-    if (!initDataRaw.value) throw new Error('Open FlowerCraft inside Telegram to authenticate.');
+    if (!initDataRaw.value) throw new Error('Open Edenica inside Telegram to authenticate.');
     const response = await fetch(`/api/previews?nodeId=${encodeURIComponent(nodeId)}&revision=${encodeURIComponent(revision)}`, {
       method: 'POST',
       headers: { Accept: 'application/json', Authorization: initDataRaw.value, 'Content-Type': 'image/webp' },
@@ -268,7 +268,7 @@ export const useStore = defineStore('main', () => {
   const shareReferral = () => {
     if (!referral.value.link) throw new Error('Referral link is unavailable until the bot is configured.');
     if (!sharingAvailable.value) throw new Error('Telegram sharing is unavailable in this client.');
-    shareURL(referral.value.link, 'Grow a chemical flower with me in FlowerCraft.');
+    shareURL(referral.value.link, 'Grow a chemical flower with me in Edenica.');
   };
 
   return {

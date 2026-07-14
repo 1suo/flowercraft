@@ -141,7 +141,7 @@ export class Query {
     if (this.rowOffset) parameters.push(this.rowOffset);
     const offset = this.rowOffset ? `offset $${parameters.length}` : '';
     const rows = await sql.unsafe(
-      `select path, data from public.flowercraft_documents where ${clauses.join(' and ')} ${order} ${limit} ${offset}`,
+      `select path, data from public.edenica_documents where ${clauses.join(' and ')} ${order} ${limit} ${offset}`,
       parameters,
     );
     return new QuerySnapshot(rows.map((row: any) => new DocumentSnapshot(new DocumentReference(row.path), row.data)));
@@ -155,7 +155,7 @@ export class CollectionReference extends Query {
 
 async function readDocument(sql: SqlClient, ref: DocumentReference, lock: boolean) {
   const rows = await sql.unsafe(
-    `select data from public.flowercraft_documents where path = $1${lock ? ' for update' : ''}`,
+    `select data from public.edenica_documents where path = $1${lock ? ' for update' : ''}`,
     [ref.path],
   );
   return new DocumentSnapshot(ref, rows[0]?.data ?? null);
@@ -164,28 +164,28 @@ async function readDocument(sql: SqlClient, ref: DocumentReference, lock: boolea
 async function writeDocument(sql: SqlClient, write: Write) {
   const { ref } = write;
   if (write.kind === 'delete') {
-    await sql`delete from public.flowercraft_documents where path = ${ref.path}`;
+    await sql`delete from public.edenica_documents where path = ${ref.path}`;
     return;
   }
   const value = JSON.stringify(clean(write.data));
   if (write.kind === 'create') {
     await sql.unsafe(
-      'insert into public.flowercraft_documents(path, collection_path, data) values ($1, $2, $3::jsonb)',
+      'insert into public.edenica_documents(path, collection_path, data) values ($1, $2, $3::jsonb)',
       [ref.path, collectionOf(ref.path), value],
     );
     return;
   }
   if (write.kind === 'update') {
     const rows = await sql.unsafe(
-      'update public.flowercraft_documents set data = data || $2::jsonb, updated_at = now() where path = $1 returning path',
+      'update public.edenica_documents set data = data || $2::jsonb, updated_at = now() where path = $1 returning path',
       [ref.path, value],
     );
     if (!rows.length) throw new Error(`Document does not exist: ${ref.path}`);
     return;
   }
-  const update = write.merge ? 'data = flowercraft_documents.data || excluded.data' : 'data = excluded.data';
+  const update = write.merge ? 'data = edenica_documents.data || excluded.data' : 'data = excluded.data';
   await sql.unsafe(
-    `insert into public.flowercraft_documents(path, collection_path, data) values ($1, $2, $3::jsonb)
+    `insert into public.edenica_documents(path, collection_path, data) values ($1, $2, $3::jsonb)
      on conflict(path) do update set ${update}, collection_path = excluded.collection_path, updated_at = now()`,
     [ref.path, collectionOf(ref.path), value],
   );

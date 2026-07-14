@@ -1,6 +1,6 @@
-# Flowercraft System
+# Edenica System
 
-Flowercraft is a Vue 3/Pinia generative-flower game backed by authenticated Vercel functions and Supabase document storage. The biological simulation runs in browser workers; the server owns economy resources, persisted lineage/Garden state, and idempotent mutations. TON stores canonical minted DNA.
+Edenica is a Vue 3/Pinia generative-flower game backed by authenticated Vercel functions and Supabase document storage. The biological simulation runs in browser workers; the server owns economy resources, persisted lineage/Garden state, and idempotent mutations. TON stores canonical minted DNA.
 
 ## Components
 

@@ -1,4 +1,4 @@
-* FlowerCraft Project TODO
+* Edenica Project TODO
 
 ** Refactor data model and app local state [WAITING]
    Rename project documentation files to README.md everywhere, including links and mentions.
@@ -7,6 +7,20 @@
    2. Tasks and actions sometimes don't result in rewards, resources get reset sometimes.
    3. Garden state isn't persisted reliably in supabase, flowers get removed from slots sometimes.
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
+
+*** Agent Notes
+     [2026-07-14] Restricted automated Vercel deployments to environment branches.
+     Files changed: vercel.json
+     Docs updated: README.md (SYSTEM), TODO.org
+     Notes: Only staging and main may trigger Git deployments in the single Edenica Vercel project. Development commits remain on local and reach Preview through the established local-to-staging merge flow. Code commit: 047d0dc.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Consolidated the active application under the Edenica identity.
+     Files changed: package metadata and environment examples; api/{bot,tonconnect-manifest}.ts; api/_utils/database.ts; active app/guide/store UI copy; src/store/{storageMigration,specimenRepository,gardenStore,lineageStore,devSession}.js; Supabase migrations; start-dev-edenica.sh; focused MVP contracts
+     Docs updated: README.md (SYSTEM), NEOLIT.md, api/README.md (CONTAINER), supabase/README.md (COMPONENT), src/{store,guide,flower}/README.md (COMPONENT), src/components/{README,lab/README,ui/README}.md, TODO.org
+     Notes: New app, URL, package, localStorage, IndexedDB, and Postgres identifiers use Edenica. One-time migration adapters move device records and rename the existing Supabase table/indexes without overwriting or discarding data. The repository now documents one Vercel project with branch-scoped staging/production configuration. All 155 MVP tests, core invariants, Vue typechecking, and diff checks pass. Code commit: 7a9d9ed.
+     Status: WAITING
 
 *** Agent Notes
      [2026-07-14] Normalized TON contract destinations before wallet mint requests.
@@ -615,7 +629,7 @@
      3. In DNA market, need to design lineages as graph with LOD: selecting an item changes view scope to this genotype, it's children and it's ancestor, tapping on each does the same, and each genotype in graph displays children count, price, times bought, and bids (yes, need to develop auction for this one). Probably, can display 3 or 4 levels, not just ancestor-DNA-children. DNA market needs this tree view and regular cards grid view with filters by latest, popular, price sort, etc. Need to develop simple tokenomics and write specs for adjusting smart contract on TON for that.
      4. Market should contain: buy premium for 1000 telegram stars, 5 lots for buying coins packs (100-10000).
      5. Leaderboard is paginated by count and by leagues (auto by points), showing just user's league, first 5 highlighted. Tasks should be real (grow N flowers to N age, grow flower with N cells, mint lineage, seed N generations) which drop sequentially, add notifications.
-     6. Make two branches, staging and main, in main everything should work perfectly and dev features are disabled (evo, guide tabs are WIP). Create different deployments on vercel.
+     6. Keep staging and main branches in the single `edenica` Vercel project. Main must work without development-only tabs; staging uses Preview-scoped testnet and test-bot configuration.
      7. Need to check that everything displayed in app is working and reflects actual data, no placeholders and WIPs. Need overall visual design improvements (layouts, colors etc).
 
 *** Agent Notes
@@ -877,7 +891,7 @@
      Notes: Added auth_date freshness validation, timing-safe hash comparison, bounded stat merges, transactional referral increments, sanitized leaderboard output, and wallet/contract readiness handling.
 
 *** Deployment & Configuration
-    - [ ] TODO: Add Environment Variables to Vercel:
+    - [ ] TODO: Add branch-scoped Environment Variables to the `edenica` Vercel project:
       * `BOT_TOKEN`: Telegram bot token from @BotFather
       * `SUPABASE_DATABASE_URL`: Supabase transaction-pooler URI (separate staging and production projects)
     - [ ] TODO: Set Telegram Webhook:

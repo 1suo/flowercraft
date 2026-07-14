@@ -10,16 +10,16 @@ const bot = token ? new Bot(token) : null;
 if (bot) {
   bot.command('start', async (ctx) => {
     const referral = String(ctx.match || '').trim().slice(0, 32);
-    const appUrl = process.env.APP_URL || 'https://flowercraft.vercel.app';
+    const appUrl = process.env.APP_URL || 'https://edenica.vercel.app';
     const url = referral ? `${appUrl}?ref=${encodeURIComponent(referral)}` : appUrl;
-    await ctx.reply('Welcome to FlowerCraft! Grow unique flowers, preserve chemical lineages, and trade DNA.', {
-      reply_markup: { inline_keyboard: [[{ text: 'Play FlowerCraft', web_app: { url } }]] },
+    await ctx.reply('Welcome to Edenica! Grow unique flowers, preserve chemical lineages, and trade DNA.', {
+      reply_markup: { inline_keyboard: [[{ text: 'Play Edenica', web_app: { url } }]] },
     });
   });
 
-  bot.command('terms', (ctx) => ctx.reply(process.env.PAYMENT_TERMS_TEXT || 'FlowerCraft digital purchases are delivered in-app. Contact /paysupport for payment help.'));
-  bot.command('support', (ctx) => ctx.reply(process.env.SUPPORT_TEXT || 'For FlowerCraft support, contact the project team through the support address shown in the Mini App.'));
-  bot.command('paysupport', (ctx) => ctx.reply(process.env.PAYMENT_SUPPORT_TEXT || 'For payment disputes or refunds, contact the FlowerCraft operator and include the Telegram receipt charge id.'));
+  bot.command('terms', (ctx) => ctx.reply(process.env.PAYMENT_TERMS_TEXT || 'Edenica digital purchases are delivered in-app. Contact /paysupport for payment help.'));
+  bot.command('support', (ctx) => ctx.reply(process.env.SUPPORT_TEXT || 'For Edenica support, contact the project team through the support address shown in the Mini App.'));
+  bot.command('paysupport', (ctx) => ctx.reply(process.env.PAYMENT_SUPPORT_TEXT || 'For payment disputes or refunds, contact the Edenica operator and include the Telegram receipt charge id.'));
 
   bot.on('pre_checkout_query', async (ctx) => {
     const query = ctx.preCheckoutQuery;
@@ -42,7 +42,7 @@ if (bot) {
       && Number(data.stars) === query.total_amount
       && !licenseAlreadyActive
     );
-    await ctx.answerPreCheckoutQuery(valid, valid ? undefined : 'This FlowerCraft invoice is invalid or already used.');
+    await ctx.answerPreCheckoutQuery(valid, valid ? undefined : 'This Edenica invoice is invalid or already used.');
   });
 
   bot.on('message:successful_payment', async (ctx) => {

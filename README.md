@@ -1,7 +1,7 @@
 # System Architecture
 
 ## Project Overview
-Flowercraft is a generative flower breeding and simulation game where players grow, evolve, and trade digital flowers.
+Edenica is a generative flower breeding and simulation game where players grow, evolve, and trade digital flowers.
 The core engine is a digital-native simulation of emergent ontogenesis, modeling flower growth through genotype-driven cell division, procedural chemistry, and hypergraph-based structure.
 The project integrates with the TON blockchain to persist and trade unique flower genotypes (DNA).
 
@@ -31,6 +31,7 @@ Single deployable web application.
 
 ### 2. Backend Services (`api/`)
 Vercel Serverless Functions providing server-side logic and persistence.
+- **Deployment topology:** One Vercel project, `edenica`, owns both environments. Automated Git deployments are limited to `staging` and `main`; commits remain on `local` until they are merged into an environment branch. The production branch uses `edenica.vercel.app`; the staging branch uses `edenica-staging.vercel.app` with Preview-scoped environment values. The test and production Telegram bots use their matching branch URL and credentials.
 - **Telegram Bot** (`api/bot.ts`): grammY-based bot for user onboarding and web app entry.
 - **Sync API** (`api/sync.ts`): Secure user data persistence via Telegram auth and Supabase Postgres.
 - **Leaderboard API** (`api/leaderboard.ts`): League-filtered rankings from indexed Postgres documents.
@@ -110,7 +111,7 @@ The authenticated application keeps the Lab component mounted while other tabs a
    Normal first-time minting performs no historical-chain scan. A pending marker stores the wallet and exact next-DNA boundary only around wallet submission; uncertain submissions recover within that bounded range, while cancelled prompts clear the marker.
 4. Root DNA supplies a context hash; descendants inherit the primary parent's effective hash unless they override it.
 5. The ordered nodes become a global lineage. Acquired DNA may seed any number of independent user-owned local branches.
-6. Staging and production use separate TON configuration. Staging's `APP_URL` and TonConnect manifest identify `flowercraft-staging.vercel.app`; production must not receive the testnet contract address or RPC endpoint.
+6. Staging and production use separate TON configuration inside the single `edenica` Vercel project. Staging's Preview-scoped `APP_URL` and TonConnect manifest identify `edenica-staging.vercel.app`; production must not receive the testnet contract address or RPC endpoint.
 7. The first DNA using a canonical context hash automatically registers that hash on TON with its first minter/time; every later DNA increments its reference count. Supabase retains the full canonical molecule graph under the same SHA-256 because large graph payloads are not duplicated on-chain.
 8. Market discovery is chain-backed: the API reads the configured DNA Store and keeps a Supabase projection for paging, reverse-child traversal, contexts, auctions, and previews. A failed post-mint projection write cannot hide DNA that exists on TON.
 9. Browser-rendered 128 px WebP previews are stored privately in Supabase Storage while DNA is unminted. Mint confirmation publishes an immutable copy; IndexedDB may cache previews but is not their durable source.

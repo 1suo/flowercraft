@@ -24,7 +24,7 @@ export const guideSections = [
     blocks: [
       {
         type: 'p',
-        text: 'Flowercraft is a lab for cultivating digital organisms. The main object is not just a pretty mesh: it is a living run of DNA inside a chemical environment. A useful session usually loops through observe, change environment, regrow, mutate, compare, keep, and optionally mint.'
+        text: 'Edenica is a lab for cultivating digital organisms. The main object is not just a pretty mesh: it is a living run of DNA inside a chemical environment. A useful session usually loops through observe, change environment, regrow, mutate, compare, keep, and optionally mint.'
       },
       {
         type: 'steps',
@@ -93,7 +93,7 @@ export const guideSections = [
     blocks: [
       {
         type: 'p',
-        text: 'Ontogenesis is the unfolding process from seed-like initial state to grown organism. Flowercraft does not map gene 1 to petal 1. Instead, each cell projects a local chemical field and tissue neighborhood, matches that field against gene promoters, runs the best-matching gene, catalyzes chemistry, and may request a structural rewrite.'
+        text: 'Ontogenesis is the unfolding process from seed-like initial state to grown organism. Edenica does not map gene 1 to petal 1. Instead, each cell projects a local chemical field and tissue neighborhood, matches that field against gene promoters, runs the best-matching gene, catalyzes chemistry, and may request a structural rewrite.'
       },
       {
         type: 'steps',
