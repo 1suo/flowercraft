@@ -8,12 +8,26 @@ import { tonCatalog, tonGraphScope } from './_utils/tonCatalog.js';
 import { lineageOwnership } from '../src/contracts/lineage.js';
 import { canonicalTonAddress } from '../src/contracts/tonAddress.js';
 
+function compareNodeIdentity(left: any, right: any) {
+  const leftId = String(left.id ?? left.tonDnaId ?? '');
+  const rightId = String(right.id ?? right.tonDnaId ?? '');
+  return leftId < rightId ? -1 : leftId > rightId ? 1 : 0;
+}
+
 function sortNodes(nodes: any[], sort: string) {
   const copy = [...nodes];
-  if (sort === 'popular') return copy.sort((a, b) => (b.purchaseCount + b.accessCount) - (a.purchaseCount + a.accessCount));
-  if (sort === 'price-asc') return copy.sort((a, b) => BigInt(a.tonPriceNano) < BigInt(b.tonPriceNano) ? -1 : 1);
-  if (sort === 'price-desc') return copy.sort((a, b) => BigInt(a.tonPriceNano) > BigInt(b.tonPriceNano) ? -1 : 1);
-  return copy.sort((a, b) => b.createdAt - a.createdAt);
+  if (sort === 'popular') return copy.sort((a, b) => (b.purchaseCount + b.accessCount) - (a.purchaseCount + a.accessCount) || compareNodeIdentity(a, b));
+  if (sort === 'price-asc') return copy.sort((a, b) => {
+    const left = BigInt(a.tonPriceNano);
+    const right = BigInt(b.tonPriceNano);
+    return left < right ? -1 : left > right ? 1 : compareNodeIdentity(a, b);
+  });
+  if (sort === 'price-desc') return copy.sort((a, b) => {
+    const left = BigInt(a.tonPriceNano);
+    const right = BigInt(b.tonPriceNano);
+    return left > right ? -1 : left < right ? 1 : compareNodeIdentity(a, b);
+  });
+  return copy.sort((a, b) => b.createdAt - a.createdAt || compareNodeIdentity(a, b));
 }
 
 function marketNodeForUser(node: any, userId: string) {

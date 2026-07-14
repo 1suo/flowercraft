@@ -4,8 +4,19 @@ import previewsApiSource from '../../api/previews.ts?raw';
 import dnaItemSource from '../../src/components/market/DnaItem.vue?raw';
 import dnaMarketSectionSource from '../../src/components/market/DnaMarketSection.vue?raw';
 import marketStoreSource from '../../src/store/marketStore.js?raw';
+import { sortNodes } from '../../api/market';
 
 describe('market state contract wiring', () => {
+  it('stabilizes every catalog sort with canonical item identity', () => {
+    const nodes = [
+      { id: 'ton:2', createdAt: 1, purchaseCount: 1, accessCount: 1, tonPriceNano: '10' },
+      { id: 'ton:1', createdAt: 1, purchaseCount: 1, accessCount: 1, tonPriceNano: '10' },
+    ];
+    for (const sort of ['latest', 'popular', 'price-asc', 'price-desc']) {
+      expect(sortNodes(nodes, sort).map((node) => node.id)).toEqual(['ton:1', 'ton:2']);
+    }
+  });
+
   it('authorizes mutable lineage market actions through lineage ownership evidence', () => {
     expect(previewsApiSource).toMatch(/import \{ lineageOwnership \}[\s\S]*contracts\/lineage/);
     expect(previewsApiSource).toMatch(/lineageOwnership\(node, userId,[\s\S]*localGarden: locallyStored[\s\S]*!ownership\.permissions\.updatePreview/);
