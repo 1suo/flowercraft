@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Removed the client-side raw owner-field bypass from lineage context management.
+     Files changed: src/store/lineageStore.js, tests/mvp/lineagePermissionWiring.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: relinkContext now requires the normalized contract-derived canManage permission; stale creatorId/ownerUserId values cannot override it. All local/server nodes already pass through lineageNodeForUser normalization, so the duplicate fallback was unnecessary and could authorize a state the API would reject. Code commit: 1822f0e. Six focused tests and an isolated clean-HEAD typecheck pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Enforced shared finite action states across Social and Stars purchase controls.
      Files changed: src/contracts/actionState.js, src/store/index.js, src/components/social/{DailyTasks,ReferralProgram,Notifications}.vue, src/components/market/BoostsSection.vue, src/components/layout/LicenseGate.vue, tests/mvp/{applicationContracts,accountActionWiring}.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), src/components/{README.md,social/README.md,market/README.md}, TODO.org
