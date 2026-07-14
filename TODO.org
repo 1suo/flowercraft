@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Kept one ready wallet identity across Market TON and backend mutations.
+     Files changed: src/components/market/DnaMarketSection.vue, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Listing/unlisting previously reread TonConnect only after the wallet operation, so an account change while the wallet was open could attribute the lineage update to a different wallet. Handlers now enforce the canonical readiness decision up front and retain that exact address through the backend update. Code commit: 851aa02. Twelve focused Market/TON tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Scoped Market reads and seller projections to the authenticated account.
      Files changed: src/store/marketStore.js, tests/mvp/marketStateContracts.spec.ts
      Docs updated: src/components/market/README.md (COMPONENT), TODO.org
