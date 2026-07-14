@@ -3,7 +3,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db } from './_utils/database.js';
 import { ECONOMY, auctionMinimumBid } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
-import { bumpUserRevision, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
+import { bumpUserRevision, hasVisibleUserChange, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
 import { tonCatalog, tonGraphScope } from './_utils/tonCatalog.js';
 import { lineageOwnership } from '../src/contracts/lineage.js';
 
@@ -199,10 +199,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             : userId === winnerRef?.id
               ? winnerDoc
               : null;
+          const callerSource = caller?.data() || null;
+          const callerUser = callerSource ? rollUserRecord(callerSource, now) : null;
+          if (callerUser && hasVisibleUserChange(callerSource, callerUser, now)) {
+            bumpUserRevision(callerUser);
+            tx.set(caller!.ref, callerUser);
+          }
           return {
             repeated: true,
             winnerId: auction.highestBidderId,
-            user: caller?.exists ? userSnapshot(rollUserRecord(caller.data() || {}, now), now) : undefined,
+            user: callerUser ? userSnapshot(callerUser, now) : undefined,
           };
         }
         if (auction.status !== 'active' || Number(auction.endsAt) > now) throw new ApiError(409, 'auction_not_ended', 'Auction has not ended');
