@@ -20,3 +20,4 @@ This directory owns the Flowercraft Field Guide content and standalone guide ent
 - Keep the guide static and dependency-free so `dist-guide` can be hosted without backend APIs, Telegram initialization, TonConnect, simulation workers, or app store synchronization.
 - Write guide content for users, not maintainers: explain chemical model, ontogenesis, evolution, controls, and interpretation before naming internal technologies.
 - Keep the layout phone-first for Telegram Mini App use. Desktop should be an expanded version of the mobile reading flow, not a separate desktop-first index.
+- In-app rendering uses the shared solid page, toolbar, field, chip, and empty-state language. The standalone shell owns its top safe area; the in-app guide relies on the main application shell and does not duplicate vertical safe-area padding.

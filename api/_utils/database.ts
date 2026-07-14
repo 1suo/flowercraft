@@ -103,7 +103,8 @@ export class Query {
 
   where(field: string, op: string, value: any) {
     validateField(field);
-    if (!['==', '>=', '<=', 'array-contains'].includes(op)) throw new Error(`Unsupported query operator: ${op}`);
+    if (!['==', '>=', '<=', 'array-contains', 'in'].includes(op)) throw new Error(`Unsupported query operator: ${op}`);
+    if (op === 'in' && (!Array.isArray(value) || value.length > 500)) throw new Error('Membership query requires an array of at most 500 values');
     return new Query(this.path, [...this.filters, { field, op, value }], this.ordering, this.rowLimit, this.rowOffset);
   }
 
@@ -124,14 +125,16 @@ export class Query {
       parameters.push(filter.value);
       const index = parameters.length;
       if (filter.op === 'array-contains') clauses.push(`(data -> '${field}') @> $${index}::jsonb`);
+      else if (filter.op === 'in') clauses.push(`(data ->> '${field}') in (select jsonb_array_elements_text($${index}::jsonb))`);
       else if (filter.op === '>=') clauses.push(`coalesce((data ->> '${field}')::numeric, 0) >= $${index}`);
       else if (filter.op === '<=') clauses.push(`coalesce((data ->> '${field}')::numeric, 0) <= $${index}`);
       else clauses.push(`data ->> '${field}' = $${index}`);
       if (filter.op === 'array-contains') parameters[index - 1] = JSON.stringify([filter.value]);
+      else if (filter.op === 'in') parameters[index - 1] = JSON.stringify(Array.isArray(filter.value) ? filter.value.map(String) : []);
       else if (filter.op === '==') parameters[index - 1] = String(filter.value);
     }
     const order = this.ordering
-      ? `order by coalesce((data ->> '${validateField(this.ordering.field)}')::numeric, 0) ${this.ordering.direction}`
+      ? `order by coalesce((data ->> '${validateField(this.ordering.field)}')::numeric, 0) ${this.ordering.direction}, path asc`
       : 'order by path asc';
     if (this.rowLimit !== null) parameters.push(this.rowLimit);
     const limit = this.rowLimit !== null ? `limit $${parameters.length}` : '';

@@ -5,7 +5,7 @@ This component owns the empty-start Postgres schema used by both staging and pro
 
 ## Migration
 - `migrations/202607110001_flowercraft_documents.sql` creates `public.flowercraft_documents`, a path-addressed JSONB document table used only by the Vercel API. `migrations/202607130001_pollen_leaderboard.sql` replaces its legacy score index with the pollen ranking index.
-- `path` is the document primary key; `collection_path` identifies direct children for collection queries; `data` contains the server-owned domain record.
+- `path` is the document primary key; `collection_path` identifies direct children for collection queries; `data` contains the server-owned domain record. The API adapter uses `path` as the deterministic secondary order for every explicitly ordered collection query, stabilizing pagination when score or timestamp values tie.
 - Expression indexes cover the exact fields used by the pollen leaderboard, market, lineage, referral, notification, payment, and reservation queries. The parent-array GIN index supports lineage graph traversal. The pollen migration replaces the obsolete point-ranking index without rewriting JSON documents; authenticated normalization migrates legacy balances.
 - RLS is enabled and browser roles receive no grants. APIs connect through `SUPABASE_DATABASE_URL`; no Supabase browser key is shipped.
 - FlowerCraft does not subscribe to Supabase Realtime and owns no objects in the service-managed `realtime` schema. `realtime.subscription` errors originate outside the application schema; do not create or alter that relation from project migrations.
@@ -18,5 +18,5 @@ This component owns the empty-start Postgres schema used by both staging and pro
 - Migration history is source-controlled; do not create production tables manually in Table Editor.
 
 ## Related Components
-- `../api/NEOLIT.md`
-- `../src/store/NEOLIT.md`
+- `../api/README.md`
+- `../src/store/README.md`

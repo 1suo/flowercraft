@@ -1,7 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db } from './_utils/database.js';
 import { ApiError, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
-import { createUserRecord, normalizePhotoUrl, normalizeUsername, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
+import { bumpUserRevision, createUserRecord, hasVisibleUserChange, normalizePhotoUrl, normalizeUsername, notificationWrite, rollUserRecord, sameUserSnapshotContent, userSnapshot } from './_utils/users.js';
 import { VIP_USERNAMES } from './_utils/economy.js';
 
 async function releaseExpiredReservations(userId: string, now: number) {
@@ -13,7 +13,8 @@ async function releaseExpiredReservations(userId: string, now: number) {
   await db.runTransaction(async (tx) => {
     const userDoc = await tx.get(userRef);
     if (!userDoc.exists) return;
-    const user = rollUserRecord(userDoc.data() || {}, now);
+    const source = userDoc.data() || {};
+    const user = rollUserRecord(source, now);
     const freshReservations = await Promise.all(expired.map((reservation) => tx.get(reservation.ref)));
     let released = 0;
     for (let index = 0; index < expired.length; index += 1) {
@@ -24,6 +25,7 @@ async function releaseExpiredReservations(userId: string, now: number) {
       tx.update(reservation.ref, { status: 'expired', releasedAt: now });
     }
     user.growth.reservedCells = Math.max(0, user.growth.reservedCells - released);
+    if (hasVisibleUserChange(source, user, now)) bumpUserRevision(user);
     tx.set(userRef, user);
   });
 }
@@ -58,7 +60,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const existingDoc = await tx.get(userRef);
       const vipBindingDoc = vipBindingRef ? await tx.get(vipBindingRef) : null;
       const isNew = !existingDoc.exists;
-      let user = isNew ? createUserRecord(telegram, now) : rollUserRecord(existingDoc.data() || {}, now);
+      const existing = existingDoc.data() || {};
+      const previousSyncAt = Number.isFinite(Number(existing.lastSync)) ? Number(existing.lastSync) : now;
+      const previousSnapshot = isNew ? null : userSnapshot(existing, previousSyncAt);
+      let user = isNew ? createUserRecord(telegram, now) : rollUserRecord(existing, now);
       const username = verifiedUsername;
       user.name = String(telegram.username || [telegram.first_name, telegram.last_name].filter(Boolean).join(' ') || user.name || 'Anonymous').slice(0, 64);
       user.username = username;
@@ -77,6 +82,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           user.referredBy = referrerRef.id;
           referrer.referralCount = Math.max(0, Number(referrer.referralCount) || 0) + 1;
           referrer.unreadNotifications += 1;
+          bumpUserRevision(referrer);
           notificationWrite(tx, db, referrerRef.id, `referral-joined-${userId}`, {
             type: 'referral',
             title: 'New referral',
@@ -94,6 +100,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       user.lastSync = now;
+      if (previousSnapshot && !sameUserSnapshotContent(previousSnapshot, userSnapshot(user, now))) {
+        bumpUserRevision(user);
+      }
       if (vipAuthorized && vipBindingRef && !vipBindingDoc?.exists) {
         tx.create(vipBindingRef, { username, userId, boundAt: now });
       }

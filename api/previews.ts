@@ -2,6 +2,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db } from './_utils/database.js';
 import { ApiError, asString, requireTelegramUser, sendError } from './_utils/http.js';
 import { publishNodePreview, signedPreviewUrl, storePrivatePreview } from './_utils/previews.js';
+import { lineageOwnership } from '../src/contracts/lineage.js';
 
 function requestBytes(body: unknown) {
   if (Buffer.isBuffer(body)) return new Uint8Array(body);
@@ -26,7 +27,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
     const node: any = nodeDoc.data() || {};
     const locallyStored = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
-    if (String(node.creatorId) !== userId && String(node.ownerUserId) !== userId && !locallyStored) {
+    const ownership = lineageOwnership(node, userId, { gardenCopy: gardenDoc.exists, localGarden: locallyStored });
+    if (!ownership.permissions.updatePreview) {
       throw new ApiError(403, 'node_owner_required', 'Only the flower owner can update its preview');
     }
     const bytes = requestBytes(req.body);

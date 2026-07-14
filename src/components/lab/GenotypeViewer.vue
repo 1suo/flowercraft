@@ -1,38 +1,39 @@
 <template>
   <div class="genotype-viewer font-mono w-full" :class="{ 'compact': compact }">
-    <div v-if="!compact" class="mb-4 pb-3 border-b border-glass-border">
-      <div class="text-[10px] text-gray-500 capitalize  mb-1">Genome</div>
-      <div class="text-sm text-gray-400">{{ genes.length }} genes · {{ totalOpcodes }} opcodes</div>
+    <div v-if="!compact" class="mb-3 border-b border-glass-border pb-3">
+      <div class="text-label mb-1">Genome</div>
+      <div class="text-sm text-dark-300">{{ genes.length }} genes · {{ totalOpcodes }} opcodes</div>
     </div>
     
     <div class="space-y-2 pr-1 w-full" :class="!compact ? 'max-h-[65vh] overflow-y-auto' : ''">
       <div 
         v-for="(gene, index) in filteredGenes" 
         :key="gene.originalIndex"
-        class="bg-glass-bg border border-glass-border backdrop-blur-glass rounded-lg overflow-hidden transition-all w-full"
+        class="fc-surface-strong w-full overflow-hidden transition-colors"
         :class="{ 
-          'border-primary-500 bg-primary-500/5': !compact && selectedGene === gene.originalIndex,
+          '!border-primary-500/45': !compact && selectedGene === gene.originalIndex,
           'p-3': !compact,
           'p-2': compact
         }"
       >
-        <div 
-          class="flex items-center justify-between cursor-pointer" 
+        <button
+          type="button"
+          class="flex min-h-9 w-full items-center justify-between text-left"
+          :disabled="compact && initialGeneIndex !== null"
           @click="selectGene(gene.originalIndex)"
         >
           <div class="flex items-center gap-2">
-            <span class="text-[10px] text-primary-500 capitalize  font-normal">Gene {{ gene.originalIndex }}</span>
-            <span v-if="compact && isExecuting(gene.originalIndex)" class="text-[8px] bg-primary-500 text-void px-1 rounded font-normal animate-pulse">ACTIVE</span>
+            <span class="text-[10px] text-primary-300">Gene {{ gene.originalIndex }}</span>
+            <span v-if="compact && isExecuting(gene.originalIndex)" class="fc-chip !border-primary-500/25 !text-primary-300">Running</span>
           </div>
-          <span class="text-[9px] text-gray-500">{{ Math.floor(gene.sequence.length / 2) }} ops</span>
-        </div>
+          <span class="text-[9px] text-dark-500">{{ Math.floor(gene.sequence.length / 2) }} ops</span>
+        </button>
         
         <div v-if="selectedGene === gene.originalIndex" class="mt-3 space-y-1">
-          <!-- Register Dashboard (if cellState provided) -->
-          <div v-if="cellState" class="grid grid-cols-5 gap-1 mb-3 bg-void/80 p-2 rounded-lg border border-glass-border">
-            <div v-for="(val, reg) in vm.reg" :key="reg" class="flex flex-col items-center bg-membrane/50 rounded py-1 border border-white/5">
-              <span class="text-[7px] text-gray-500 capitalize font-normal mb-0.5">{{ reg }}</span>
-              <pre class="text-[10px] font-mono font-normal leading-none" :class="val !== 0 ? 'text-primary-500' : 'text-gray-600'">{{ 
+          <div v-if="cellState" class="mb-3 grid grid-cols-5 gap-1 rounded-lg border border-glass-border bg-dark-950 p-2">
+            <div v-for="(val, reg) in vm.reg" :key="reg" class="flex flex-col items-center rounded border border-glass-border bg-dark-800 py-1">
+              <span class="mb-0.5 text-[7px] text-dark-500">{{ reg }}</span>
+              <pre class="text-[10px] font-mono font-normal leading-none" :class="val !== 0 ? 'text-primary-300' : 'text-dark-600'">{{
                 ['X', 'P', 'L'].includes(reg) ? Math.floor(val) : 
                 reg === 'F' ? (val ? 'T' : 'F') : 
                 val.toFixed(2) 
@@ -48,11 +49,11 @@
               class="flex items-center gap-2 py-1 px-2 rounded text-[10px] transition-colors relative group"
               :class="[
                 getOpcodeColorClass(opcode.code),
-                vm.reg.P === opIndex * 2 ? 'bg-primary-500/20 border-l-2 border-primary-500' : 'bg-membrane/30 border-l-2 border-transparent'
+                vm.reg.P === opIndex * 2 ? 'bg-primary-500/15 border-l-2 border-primary-500' : 'bg-dark-950 border-l-2 border-transparent'
               ]"
             >
-              <span class="font-normal min-w-[20px] text-primary-500">{{ opcode.code }}</span>
-              <span class="text-gray-400 group-hover:text-gray-200 transition-colors truncate">{{ opcodeDescription(opcode.code) }}</span>
+              <span class="min-w-[20px] font-normal text-primary-300">{{ opcode.code }}</span>
+              <span class="truncate text-dark-300 transition-colors group-hover:text-white">{{ opcodeDescription(opcode.code) }}</span>
               
               <!-- Mini trace values -->
               <div v-if="opcode.trace" class="ml-auto flex gap-1">
@@ -70,11 +71,11 @@
           <div v-if="cellState" class="mt-3 flex gap-2">
             <button 
               @click.stop="stepVM" 
-              class="flex-1 py-1.5 bg-primary-500 text-void text-[10px] font-normal capitalize rounded hover:bg-primary-400 transition-colors"
+              class="fc-control fc-control-primary min-h-10 flex-1"
             >Step</button>
             <button 
               @click.stop="resetVM" 
-              class="px-3 py-1.5 bg-membrane text-gray-400 text-[10px] font-normal capitalize rounded hover:text-white transition-colors"
+              class="fc-control min-h-10 px-3"
             >Reset</button>
           </div>
         </div>

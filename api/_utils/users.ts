@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import { TelegramUser } from './auth.js';
-import { ECONOMY, TASKS, leagueForPollen, nextUtcDay, resourceLimits, utcDayKey } from './economy.js';
+import { ECONOMY, TASKS, growthRefillCost, leagueForPollen, nextUtcDay, resourceLimits, utcDayKey } from './economy.js';
 import { Database, Transaction } from './database.js';
+import { canonicalTonAddress } from '../../src/contracts/tonAddress.js';
+import { projectTaskState } from '../../src/contracts/progression.js';
 
 export type UserRecord = Record<string, any>;
 
@@ -55,6 +57,7 @@ export function createUserRecord(user: TelegramUser, now = Date.now()): UserReco
     photoUrl: normalizePhotoUrl(user.photo_url),
     license: { active: false, source: null, grantedAt: null },
     vipInviter: false,
+    stateRevision: 0,
     coins: 0,
     pollen: 0,
     growth: { windowStartedAt: now, usedCells: 0, reservedCells: 0 },
@@ -108,6 +111,7 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
       grantedAt: licenseSource.grantedAt == null ? null : timestamp(licenseSource.grantedAt, now),
     },
     vipInviter: Boolean(source.vipInviter),
+    stateRevision: nonNegativeInteger(source.stateRevision),
     coins: nonNegativeInteger(source.coins),
     pollen: Math.min(Number.MAX_SAFE_INTEGER, nonNegativeInteger(source.pollen) + nonNegativeInteger(source.points)),
     growth,
@@ -128,7 +132,7 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
       acceptedGenerations: nonNegativeInteger(source.taskProgress?.acceptedGenerations),
     },
     unreadNotifications: nonNegativeInteger(source.unreadNotifications),
-    walletAddress: nullableString(source.walletAddress, 128),
+    walletAddress: canonicalTonAddress(source.walletAddress) || null,
     // Accounts created before Garden spots were normalized receive one recovery spot.
     gardenSpotCount: source.gardenSpotCount === undefined ? 2 : Math.max(1, nonNegativeInteger(source.gardenSpotCount, 1_000)),
     createdAt: timestamp(source.createdAt, now),
@@ -138,6 +142,7 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
   growth.usedCells = Math.min(growth.usedCells, limits.growthCells);
   growth.reservedCells = Math.min(growth.reservedCells, Math.max(0, limits.growthCells - growth.usedCells));
   seeds.used = Math.min(seeds.used, limits.seeds);
+  user.qualifiedReferralCount = Math.min(user.referralCount, user.qualifiedReferralCount);
   return user;
 }
 
@@ -148,16 +153,13 @@ export function spendCoins(user: UserRecord, amount: number) {
   return true;
 }
 
+export function bumpUserRevision(user: UserRecord) {
+  user.stateRevision = nonNegativeInteger(user.stateRevision) + 1;
+  return user.stateRevision;
+}
+
 export function taskSnapshot(user: UserRecord) {
-  const task = TASKS[user.taskIndex] || null;
-  if (!task) return { complete: true, index: TASKS.length, current: null, upcoming: [] };
-  const progress = Math.max(0, Number(user.taskProgress?.[task.metric]) || 0);
-  return {
-    complete: false,
-    index: user.taskIndex,
-    current: { ...task, progress, claimable: progress >= task.target },
-    upcoming: TASKS.slice(user.taskIndex + 1).map(({ id, title }) => ({ id, title })),
-  };
+  return projectTaskState(user.taskIndex, user.taskProgress);
 }
 
 export function userSnapshot(user: UserRecord, now = Date.now()) {
@@ -170,6 +172,7 @@ export function userSnapshot(user: UserRecord, now = Date.now()) {
     name: rolled.name,
     username: rolled.username || null,
     photoUrl: rolled.photoUrl,
+    stateRevision: rolled.stateRevision,
     license: rolled.license,
     coins: rolled.coins,
     pollen: rolled.pollen,
@@ -179,7 +182,7 @@ export function userSnapshot(user: UserRecord, now = Date.now()) {
       reserved: rolled.growth.reservedCells,
       remaining: Math.max(0, limits.growthCells - rolled.growth.usedCells - rolled.growth.reservedCells),
       resetsAt: rolled.growth.windowStartedAt + ECONOMY.growthWindowMs,
-      refillCost: Math.ceil(Math.max(0, limits.growthCells - rolled.growth.usedCells) / ECONOMY.refillCellsPerCoin),
+      refillCost: growthRefillCost(rolled.growth.usedCells),
     },
     seeds: {
       limit: limits.seeds,
@@ -203,6 +206,17 @@ export function userSnapshot(user: UserRecord, now = Date.now()) {
     league,
     task: taskSnapshot(rolled),
   };
+}
+
+export function sameUserSnapshotContent(left: Record<string, any>, right: Record<string, any>) {
+  const { stateRevision: _leftRevision, ...leftContent } = left;
+  const { stateRevision: _rightRevision, ...rightContent } = right;
+  return JSON.stringify(leftContent) === JSON.stringify(rightContent);
+}
+
+export function hasVisibleUserChange(source: UserRecord, next: UserRecord, now = Date.now()) {
+  const previousSyncAt = Number.isFinite(Number(source?.lastSync)) ? Number(source.lastSync) : now;
+  return !sameUserSnapshotContent(userSnapshot(source, previousSyncAt), userSnapshot(next, now));
 }
 
 export function notificationWrite(

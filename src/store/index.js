@@ -4,6 +4,10 @@ import { openInvoice, retrieveLaunchParams, retrieveRawInitData, shareURL } from
 import { createDevelopmentSession } from './devSession.js';
 import { apiErrorMessage } from './apiError.js';
 import { normalizeTelegramLaunch } from './telegramLaunch.js';
+import { placementRevision as normalizePlacementRevision } from '../contracts/gardenState.js';
+import { POLLEN_LEAGUES } from '../contracts/progression.js';
+import { ECONOMY } from '../contracts/economy.js';
+import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../contracts/userState.js';
 
 const requestId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
 
@@ -13,9 +17,34 @@ export const useStore = defineStore('main', () => {
   const error = ref('');
   const initDataRaw = ref('');
   const leaderboard = ref(/** @type {any} */ ({ league: null, top: [], items: [], page: 1, hasMore: false }));
+  const leaderboardLoading = ref(false);
+  const leaderboardError = ref('');
   const notifications = ref(/** @type {any[]} */ ([]));
+  const notificationsLoading = ref(false);
+  const notificationsError = ref('');
+  const acquiredNodeIds = ref(/** @type {string[]} */ ([]));
+  const referralLink = ref(/** @type {string|null} */ (null));
+  const gardenPlacementRevision = ref(0);
   const developmentSession = import.meta.env.DEV ? createDevelopmentSession() : null;
   const usingDevelopmentSession = ref(false);
+  let leaderboardReadRevision = 0;
+  let notificationReadRevision = 0;
+  let syncReadRevision = 0;
+
+  const clearSessionState = () => {
+    leaderboardReadRevision += 1;
+    notificationReadRevision += 1;
+    snapshot.value = null;
+    acquiredNodeIds.value = [];
+    referralLink.value = null;
+    gardenPlacementRevision.value = 0;
+    leaderboard.value = { league: null, top: [], items: [], page: 1, hasMore: false };
+    leaderboardLoading.value = false;
+    leaderboardError.value = '';
+    notifications.value = [];
+    notificationsLoading.value = false;
+    notificationsError.value = '';
+  };
 
   const profile = computed(() => snapshot.value ? { id: snapshot.value.id, name: snapshot.value.name, username: snapshot.value.username, photoUrl: snapshot.value.photoUrl || null } : null);
   const license = computed(() => snapshot.value?.license || { active: false, source: null });
@@ -23,10 +52,33 @@ export const useStore = defineStore('main', () => {
   const pollen = computed(() => snapshot.value?.pollen ?? 0);
   const growth = computed(() => snapshot.value?.growth || { limit: 0, used: 0, reserved: 0, remaining: 0, resetsAt: 0, refillCost: 0 });
   const seeds = computed(() => snapshot.value?.seeds || { limit: 0, used: 0, remaining: 0, resetsAt: 0 });
-  const referral = computed(() => snapshot.value?.referral || { code: '', link: null, count: 0, qualifiedCount: 0, licenseTarget: 5, vip: false });
+  const referral = computed(() => ({
+    ...(snapshot.value?.referral || { code: '', count: 0, qualifiedCount: 0, licenseTarget: ECONOMY.licenseReferralCount, vip: false }),
+    link: referralLink.value,
+  }));
   const task = computed(() => snapshot.value?.task || { complete: false, current: null, upcoming: [] });
-  const league = computed(() => snapshot.value?.league || { id: 'sprout', name: 'Sprout', min: 0, max: 499 });
+  const league = computed(() => snapshot.value?.league || POLLEN_LEAGUES[0]);
   const authenticated = computed(() => authStatus.value === 'ready' && Boolean(snapshot.value));
+  const paymentsAvailable = computed(() => authenticated.value && openInvoice.isAvailable());
+  const sharingAvailable = computed(() => authenticated.value && shareURL.isAvailable());
+  const accountId = () => String(profile.value?.id || '');
+  const assertActionAccount = (expectedAccountId) => {
+    if (!expectedAccountId || expectedAccountId !== accountId()) {
+      throw new Error('The authenticated account changed while this action was being completed.');
+    }
+  };
+  const applySnapshot = (incoming) => {
+    const { user, metadata } = userSnapshotParts(incoming);
+    if (!isCompleteUserSnapshot(user)) throw new Error('Server returned incomplete user state.');
+    const accepted = acceptUserSnapshot(snapshot.value, user);
+    if (accepted === user) {
+      if (snapshot.value && String(snapshot.value.id) !== String(user.id)) clearSessionState();
+      if (metadata.acquiredNodeIds) acquiredNodeIds.value = metadata.acquiredNodeIds;
+      if (Object.prototype.hasOwnProperty.call(metadata, 'referralLink')) referralLink.value = metadata.referralLink;
+    }
+    snapshot.value = accepted;
+    return snapshot.value;
+  };
 
   const launchData = () => {
     try {
@@ -54,6 +106,7 @@ export const useStore = defineStore('main', () => {
   };
 
   const syncData = async () => {
+    const revision = ++syncReadRevision;
     error.value = '';
     authStatus.value = 'loading';
     const launch = launchData();
@@ -62,7 +115,7 @@ export const useStore = defineStore('main', () => {
     if (!initDataRaw.value) {
       if (developmentSession) {
         usingDevelopmentSession.value = true;
-        snapshot.value = developmentSession.snapshot;
+        applySnapshot(developmentSession.userSnapshot());
         authStatus.value = 'ready';
         return snapshot.value;
       }
@@ -70,44 +123,73 @@ export const useStore = defineStore('main', () => {
       error.value = launch.telegram
         ? 'Telegram opened FlowerCraft without signed user data. Close this view and use the bot’s Play FlowerCraft button.'
         : '';
-      snapshot.value = null;
+      clearSessionState();
       return null;
     }
+    usingDevelopmentSession.value = false;
     try {
-      snapshot.value = await apiFetch('/api/sync', {
+      const incoming = await apiFetch('/api/sync', {
         method: 'POST',
         body: JSON.stringify({ referralCode: launch.startParam || queryReferral }),
       });
+      if (revision !== syncReadRevision) return null;
+      applySnapshot(incoming);
       authStatus.value = 'ready';
       return snapshot.value;
     } catch (cause) {
+      if (revision !== syncReadRevision) return null;
       error.value = cause instanceof Error ? cause.message : 'Session synchronization failed.';
       authStatus.value = 'error';
-      snapshot.value = null;
+      clearSessionState();
       return null;
     }
   };
 
   const gameAction = async (action, payload = {}, id = requestId(action)) => {
-    if (usingDevelopmentSession.value) return developmentSession.gameAction(action, payload);
+    const actionAccountId = accountId();
+    if (usingDevelopmentSession.value) {
+      const result = await developmentSession.gameAction(action, payload, id);
+      assertActionAccount(actionAccountId);
+      applySnapshot(developmentSession.userSnapshot());
+      return result;
+    }
     const data = await apiFetch('/api/game', {
       method: 'POST',
       body: JSON.stringify({ action, requestId: id, payload }),
     });
-    if (data.user) snapshot.value = data.user;
+    assertActionAccount(actionAccountId);
+    if (data.user) applySnapshot(data.user);
     return data.result;
   };
 
-  const lineageAction = async (action, payload = {}) => usingDevelopmentSession.value
-    ? developmentSession.lineageAction(action, payload)
-    : apiFetch('/api/lineages', { method: 'POST', body: JSON.stringify({ action, payload }) });
+  const lineageAction = async (action, payload = {}) => {
+    const actionAccountId = accountId();
+    const data = usingDevelopmentSession.value
+      ? await developmentSession.lineageAction(action, payload)
+      : await apiFetch('/api/lineages', { method: 'POST', body: JSON.stringify({ action, payload }) });
+    assertActionAccount(actionAccountId);
+    if (usingDevelopmentSession.value) applySnapshot(developmentSession.userSnapshot());
+    else if (data?.user) applySnapshot(data.user);
+    gardenPlacementRevision.value = Math.max(gardenPlacementRevision.value, normalizePlacementRevision(data?.placementRevision));
+    if (data?.acquiredNodeId) {
+      acquiredNodeIds.value = [...new Set([...acquiredNodeIds.value, String(data.acquiredNodeId)])];
+    }
+    return data;
+  };
 
-  const marketAction = async (action, payload = {}) => apiFetch('/api/market', {
-    method: 'POST',
-    body: JSON.stringify({ action, payload }),
-  });
+  const marketAction = async (action, payload = {}) => {
+    const actionAccountId = accountId();
+    const data = await apiFetch('/api/market', {
+      method: 'POST',
+      body: JSON.stringify({ action, payload }),
+    });
+    assertActionAccount(actionAccountId);
+    if (data.user) applySnapshot(data.user);
+    return data;
+  };
 
   const uploadPreview = async (nodeId, revision, blob) => {
+    const actionAccountId = accountId();
     if (usingDevelopmentSession.value) return { preview: null, thumbnailUrl: URL.createObjectURL(blob) };
     if (!initDataRaw.value) throw new Error('Open FlowerCraft inside Telegram to authenticate.');
     const response = await fetch(`/api/previews?nodeId=${encodeURIComponent(nodeId)}&revision=${encodeURIComponent(revision)}`, {
@@ -117,40 +199,75 @@ export const useStore = defineStore('main', () => {
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) throw new Error(apiErrorMessage(data, response.status));
+    assertActionAccount(actionAccountId);
     return data;
   };
 
   const fetchLeaderboard = async (page = 1) => {
     if (!authenticated.value) return leaderboard.value;
-    leaderboard.value = await apiFetch(`/api/leaderboard?page=${page}`);
-    return leaderboard.value;
+    const revision = ++leaderboardReadRevision;
+    leaderboardLoading.value = true;
+    leaderboardError.value = '';
+    try {
+      const result = await apiFetch(`/api/leaderboard?page=${page}`);
+      if (revision === leaderboardReadRevision) leaderboard.value = result;
+      return result;
+    } catch (cause) {
+      if (revision === leaderboardReadRevision) leaderboardError.value = cause instanceof Error ? cause.message : 'Leaderboard unavailable.';
+      throw cause;
+    } finally {
+      if (revision === leaderboardReadRevision) leaderboardLoading.value = false;
+    }
   };
 
   const fetchNotifications = async (page = 1) => {
     if (!authenticated.value) return [];
-    const result = await apiFetch(`/api/notifications?page=${page}`);
-    notifications.value = page === 1 ? result.items : [...notifications.value, ...result.items];
-    return result;
+    const revision = ++notificationReadRevision;
+    notificationsLoading.value = true;
+    notificationsError.value = '';
+    try {
+      const result = await apiFetch(`/api/notifications?page=${page}`);
+      if (revision !== notificationReadRevision) return result;
+      notifications.value = page === 1
+        ? result.items
+        : [...new Map([...notifications.value, ...result.items].map((item) => [item.id, item])).values()];
+      return result;
+    } catch (cause) {
+      if (revision === notificationReadRevision) notificationsError.value = cause instanceof Error ? cause.message : 'Inbox unavailable.';
+      throw cause;
+    } finally {
+      if (revision === notificationReadRevision) notificationsLoading.value = false;
+    }
   };
 
   const markNotificationsRead = async (ids) => {
     if (!ids?.length) return;
-    await apiFetch('/api/notifications', { method: 'POST', body: JSON.stringify({ ids }) });
+    const actionAccountId = accountId();
+    notificationReadRevision += 1;
+    notificationsLoading.value = false;
+    const result = await apiFetch('/api/notifications', { method: 'POST', body: JSON.stringify({ ids }) });
+    assertActionAccount(actionAccountId);
+    notificationReadRevision += 1;
+    notificationsLoading.value = false;
+    notificationsError.value = '';
     notifications.value = notifications.value.map((item) => ids.includes(item.id) ? { ...item, read: true } : item);
-    if (snapshot.value) snapshot.value.unreadNotifications = Math.max(0, snapshot.value.unreadNotifications - ids.length);
+    if (result.user) applySnapshot(result.user);
   };
 
   const purchaseProduct = async (productId) => {
+    if (!paymentsAvailable.value) throw new Error('Telegram invoices are unavailable in this client.');
+    const actionAccountId = accountId();
     const order = await apiFetch('/api/payments', { method: 'POST', body: JSON.stringify({ productId }) });
-    if (!openInvoice.isAvailable()) throw new Error('Telegram invoices are unavailable in this client.');
+    assertActionAccount(actionAccountId);
     const status = await openInvoice(order.invoiceUrl, 'url');
+    assertActionAccount(actionAccountId);
     if (status === 'paid') await syncData();
     return status;
   };
 
   const shareReferral = () => {
     if (!referral.value.link) throw new Error('Referral link is unavailable until the bot is configured.');
-    if (!shareURL.isAvailable()) throw new Error('Telegram sharing is unavailable in this client.');
+    if (!sharingAvailable.value) throw new Error('Telegram sharing is unavailable in this client.');
     shareURL(referral.value.link, 'Grow a chemical flower with me in FlowerCraft.');
   };
 
@@ -159,6 +276,8 @@ export const useStore = defineStore('main', () => {
     authStatus,
     error,
     authenticated,
+    paymentsAvailable,
+    sharingAvailable,
     profile,
     license,
     coins,
@@ -166,10 +285,17 @@ export const useStore = defineStore('main', () => {
     growth,
     seeds,
     referral,
+    acquiredNodeIds,
+    gardenPlacementRevision,
     task,
     league,
     leaderboard,
+    leaderboardLoading,
+    leaderboardError,
     notifications,
+    notificationsLoading,
+    notificationsError,
+    applySnapshot,
     syncData,
     apiFetch,
     gameAction,

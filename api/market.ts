@@ -3,15 +3,43 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db } from './_utils/database.js';
 import { ECONOMY, auctionMinimumBid } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
-import { notificationWrite, rollUserRecord } from './_utils/users.js';
+import { bumpUserRevision, hasVisibleUserChange, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
 import { tonCatalog, tonGraphScope } from './_utils/tonCatalog.js';
+import { lineageOwnership } from '../src/contracts/lineage.js';
+import { canonicalTonAddress } from '../src/contracts/tonAddress.js';
+
+function compareNodeIdentity(left: any, right: any) {
+  const leftId = String(left.id ?? left.tonDnaId ?? '');
+  const rightId = String(right.id ?? right.tonDnaId ?? '');
+  return leftId < rightId ? -1 : leftId > rightId ? 1 : 0;
+}
 
 function sortNodes(nodes: any[], sort: string) {
   const copy = [...nodes];
-  if (sort === 'popular') return copy.sort((a, b) => (b.purchaseCount + b.accessCount) - (a.purchaseCount + a.accessCount));
-  if (sort === 'price-asc') return copy.sort((a, b) => BigInt(a.tonPriceNano) < BigInt(b.tonPriceNano) ? -1 : 1);
-  if (sort === 'price-desc') return copy.sort((a, b) => BigInt(a.tonPriceNano) > BigInt(b.tonPriceNano) ? -1 : 1);
-  return copy.sort((a, b) => b.createdAt - a.createdAt);
+  if (sort === 'popular') return copy.sort((a, b) => (b.purchaseCount + b.accessCount) - (a.purchaseCount + a.accessCount) || compareNodeIdentity(a, b));
+  if (sort === 'price-asc') return copy.sort((a, b) => {
+    const left = BigInt(a.tonPriceNano);
+    const right = BigInt(b.tonPriceNano);
+    return left < right ? -1 : left > right ? 1 : compareNodeIdentity(a, b);
+  });
+  if (sort === 'price-desc') return copy.sort((a, b) => {
+    const left = BigInt(a.tonPriceNano);
+    const right = BigInt(b.tonPriceNano);
+    return left > right ? -1 : left < right ? 1 : compareNodeIdentity(a, b);
+  });
+  return copy.sort((a, b) => b.createdAt - a.createdAt || compareNodeIdentity(a, b));
+}
+
+function marketNodeForUser(node: any, userId: string) {
+  const ownership = node.lineageNodeId ? lineageOwnership(node, userId) : null;
+  return { ...node, canSellAccess: Boolean(ownership?.permissions.sellAccess) };
+}
+
+async function activeAuctions(nodeIds: unknown[]) {
+  const scopedNodeIds = [...new Set(nodeIds.filter(Boolean).map(String))];
+  if (!scopedNodeIds.length) return new Map();
+  const snapshot = await db.collection('auctions').where('status', '==', 'active').where('nodeId', 'in', scopedNodeIds).get();
+  return new Map(snapshot.docs.map((doc) => [doc.data().nodeId, { id: doc.id, ...doc.data() }]));
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -24,23 +52,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const graphValue = Array.isArray(req.query.graph) ? req.query.graph[0] : req.query.graph;
       if (graphValue !== undefined) {
         const tonDnaId = asInteger(graphValue, 0, Number.MAX_SAFE_INTEGER);
-        return res.status(200).json(await tonGraphScope(tonDnaId));
+        const graph = await tonGraphScope(tonDnaId);
+        const auctions = await activeAuctions(graph.nodes.map((node: any) => node.lineageNodeId));
+        return res.status(200).json({
+          ...graph,
+          nodes: graph.nodes.map((node: any) => ({
+            ...marketNodeForUser(node, userId),
+            auction: node.lineageNodeId ? auctions.get(node.lineageNodeId) || null : null,
+          })),
+        });
       }
       const sort = String(Array.isArray(req.query.sort) ? req.query.sort[0] : req.query.sort || 'latest');
       const filter = String(Array.isArray(req.query.filter) ? req.query.filter[0] : req.query.filter || 'all');
+      const requestedOwner = req.query.ownerAddress === undefined
+        ? ''
+        : asString(Array.isArray(req.query.ownerAddress) ? req.query.ownerAddress[0] : req.query.ownerAddress, 'owner_address', 128);
+      const ownerAddress = requestedOwner ? canonicalTonAddress(requestedOwner) : '';
+      if (requestedOwner && !ownerAddress) throw new ApiError(400, 'invalid_owner_address', 'TON owner address is invalid');
       const page = asInteger(Array.isArray(req.query.page) ? req.query.page[0] : req.query.page, 1, 1000, 1);
       const pageSize = 20;
-      const [chainNodes, auctionSnapshot] = await Promise.all([
-        tonCatalog(),
-        db.collection('auctions').where('status', '==', 'active').limit(100).get(),
-      ]);
-      const auctions = new Map(auctionSnapshot.docs.map((doc) => [doc.data().nodeId, { id: doc.id, ...doc.data() }]));
+      const chainNodes = await tonCatalog();
+      const auctions = await activeAuctions(chainNodes.map((node: any) => node.lineageNodeId));
       let nodes = chainNodes.map((node) => ({
-        ...node,
+        ...marketNodeForUser(node, userId),
         auction: node.lineageNodeId ? auctions.get(node.lineageNodeId) || null : null,
       }));
       if (filter === 'auction') nodes = nodes.filter((node) => node.auction);
       if (filter === 'sale') nodes = nodes.filter((node) => node.isForSale);
+      if (ownerAddress) nodes = nodes.filter((node) => canonicalTonAddress(node.ownerAddress) === ownerAddress);
       nodes = sortNodes(nodes, sort);
       const start = (page - 1) * pageSize;
       return res.status(200).json({ items: nodes.slice(start, start + pageSize), page, pageSize, hasMore: start + pageSize < nodes.length });
@@ -55,14 +94,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
       const openingBid = asInteger(payload.openingBid, 1, 10_000_000);
       const existing = await db.collection('auctions').where('nodeId', '==', nodeId).where('status', '==', 'active').limit(1).get();
-      if (!existing.empty) throw new ApiError(409, 'auction_exists', 'An active auction already exists for this lineage');
+      if (!existing.empty) {
+        const active: any = existing.docs[0].data() || {};
+        if (String(active.sellerId) === userId && Number(active.openingBid) === openingBid) {
+          return res.status(200).json({ auctionId: existing.docs[0].id, endsAt: Number(active.endsAt), repeated: true });
+        }
+        throw new ApiError(409, 'auction_exists', 'An active auction already exists for this lineage');
+      }
       const auctionId = crypto.randomUUID();
       const auctionRef = db.collection('auctions').doc(auctionId);
       const nodeRef = db.collection('lineageNodes').doc(nodeId);
-      await db.runTransaction(async (tx) => {
-        const node = await tx.get(nodeRef);
+      const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
+      const created = await db.runTransaction(async (tx) => {
+        const [node, gardenDoc] = await Promise.all([tx.get(nodeRef), tx.get(gardenRef)]);
         if (!node.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
-        if (node.data()?.creatorId !== userId && node.data()?.ownerUserId !== userId) {
+        const activeAuctionId = node.data()?.activeAuctionId ? String(node.data()?.activeAuctionId) : '';
+        if (activeAuctionId) {
+          const activeAuction = await tx.get(db.collection('auctions').doc(activeAuctionId));
+          const active: any = activeAuction.data() || {};
+          if (activeAuction.exists && active.status === 'active') {
+            if (String(active.sellerId) === userId && Number(active.openingBid) === openingBid) {
+              return { auctionId: activeAuction.id, endsAt: Number(active.endsAt), repeated: true };
+            }
+            throw new ApiError(409, 'auction_exists', 'An active auction already exists for this lineage');
+          }
+        }
+        const ownership = lineageOwnership(node.data(), userId, {
+          gardenCopy: gardenDoc.exists,
+          localGarden: gardenDoc.data()?.protection === 'local',
+        });
+        if (!ownership.permissions.sellAccess) {
           throw new ApiError(403, 'auction_seller_required', 'Only the creator or current owner can auction lineage access');
         }
         tx.create(auctionRef, {
@@ -77,8 +138,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           createdAt: now,
           endsAt: now + ECONOMY.auctionDurationMs,
         });
+        tx.update(nodeRef, { activeAuctionId: auctionId, updatedAt: now });
+        return { auctionId, endsAt: now + ECONOMY.auctionDurationMs, repeated: false };
       });
-      return res.status(200).json({ auctionId, endsAt: now + ECONOMY.auctionDurationMs });
+      return res.status(200).json(created);
     }
 
     if (action === 'bid') {
@@ -86,11 +149,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const amount = asInteger(payload.amount, 1, 10_000_000);
       const auctionRef = db.collection('auctions').doc(auctionId);
       const bidderRef = db.collection('users').doc(userId);
-      await db.runTransaction(async (tx) => {
+      const bidResult = await db.runTransaction(async (tx) => {
         const auctionDoc = await tx.get(auctionRef);
         if (!auctionDoc.exists) throw new ApiError(404, 'auction_not_found', 'Auction not found');
         const auction: any = auctionDoc.data() || {};
-        if (auction.status !== 'active' || Number(auction.endsAt) <= now) throw new ApiError(409, 'auction_closed', 'Auction is closed');
         if (auction.sellerId === userId) throw new ApiError(409, 'seller_cannot_bid', 'Seller cannot bid on this auction');
 
         const previousBidderRef = auction.highestBidderId && auction.highestBidderId !== userId
@@ -101,20 +163,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           previousBidderRef ? tx.get(previousBidderRef) : Promise.resolve(null),
         ]);
         if (!bidderDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
+        const bidderSource = bidderDoc.data() || {};
+        const bidder = rollUserRecord(bidderSource, now);
+        if (auction.highestBidderId === userId && Number(auction.highestBid) === amount) {
+          if (hasVisibleUserChange(bidderSource, bidder, now)) {
+            bumpUserRevision(bidder);
+            tx.set(bidderRef, bidder, { merge: true });
+          }
+          return { bidder, repeated: true };
+        }
+        if (auction.status !== 'active' || Number(auction.endsAt) <= now) throw new ApiError(409, 'auction_closed', 'Auction is closed');
         const minimum = auctionMinimumBid(Number(auction.highestBid) || 0, Number(auction.openingBid) || 1);
         if (amount < minimum) throw new ApiError(409, 'bid_too_low', `Minimum bid is ${minimum} coins`);
 
-        const bidder = rollUserRecord(bidderDoc.data() || {}, now);
         const priorOwnBid = auction.highestBidderId === userId ? Number(auction.highestBid) || 0 : 0;
         const debit = amount - priorOwnBid;
         if (bidder.coins < debit) throw new ApiError(409, 'insufficient_coins', 'Not enough coins for this bid');
         bidder.coins -= debit;
+        bumpUserRevision(bidder);
         tx.set(bidderRef, bidder, { merge: true });
 
         if (previousBidderDoc?.exists) {
           const previous = rollUserRecord(previousBidderDoc.data() || {}, now);
           previous.coins += Math.max(0, Number(auction.highestBid) || 0);
           previous.unreadNotifications += 1;
+          bumpUserRevision(previous);
           tx.set(previousBidderDoc.ref, previous, { merge: true });
           notificationWrite(tx, db, previousBidderDoc.id, `outbid-${auctionId}-${auction.bidCount + 1}`, {
             type: 'auction', title: 'You were outbid', message: 'Your escrowed coins were returned.'
@@ -128,20 +201,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         tx.update(auctionRef, { highestBid: amount, highestBidderId: userId, bidCount, endsAt, updatedAt: now });
         tx.create(auctionRef.collection('bids').doc(`${bidCount}-${userId}`), { bidderId: userId, amount, createdAt: now });
         tx.update(db.collection('lineageNodes').doc(auction.nodeId), { bidCount, updatedAt: now });
+        return { bidder, repeated: false };
       });
-      return res.status(200).json({ auctionId, amount });
+      return res.status(200).json({ auctionId, amount, repeated: bidResult.repeated, user: userSnapshot(bidResult.bidder, now) });
     }
 
     if (action === 'cancelAuction') {
       const auctionId = asString(payload.auctionId, 'auction_id', 80);
       const auctionRef = db.collection('auctions').doc(auctionId);
-      await db.runTransaction(async (tx) => {
+      const canceled = await db.runTransaction(async (tx) => {
         const auction = await tx.get(auctionRef);
         if (!auction.exists || auction.data()?.sellerId !== userId) throw new ApiError(403, 'auction_seller_required', 'Only the seller can cancel this auction');
+        if (auction.data()?.status === 'canceled') {
+          tx.update(db.collection('lineageNodes').doc(String(auction.data()?.nodeId)), { activeAuctionId: null, updatedAt: now });
+          return { repeated: true };
+        }
         if (auction.data()?.status !== 'active' || Number(auction.data()?.bidCount) > 0) throw new ApiError(409, 'auction_not_cancelable', 'Auction cannot be canceled after a bid');
         tx.update(auctionRef, { status: 'canceled', canceledAt: now });
+        tx.update(db.collection('lineageNodes').doc(String(auction.data()?.nodeId)), { activeAuctionId: null, updatedAt: now });
+        return { repeated: false };
       });
-      return res.status(200).json({ auctionId, canceled: true });
+      return res.status(200).json({ auctionId, canceled: true, repeated: canceled.repeated });
     }
 
     if (action === 'settleAuction') {
@@ -163,12 +243,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           tx.get(nodeRef),
         ]);
         const auction: any = auctionDoc.data() || {};
-        if (auction.status === 'settled') return { repeated: true, winnerId: auction.highestBidderId };
+        if (auction.status === 'settled') {
+          const caller = userId === sellerRef.id
+            ? sellerDoc
+            : userId === winnerRef?.id
+              ? winnerDoc
+              : null;
+          const callerSource = caller?.data() || null;
+          const callerUser = callerSource ? rollUserRecord(callerSource, now) : null;
+          if (callerUser && hasVisibleUserChange(callerSource, callerUser, now)) {
+            bumpUserRevision(callerUser);
+            tx.set(caller!.ref, callerUser);
+          }
+          tx.update(nodeRef, { activeAuctionId: null, updatedAt: now });
+          return {
+            repeated: true,
+            winnerId: auction.highestBidderId,
+            user: callerUser ? userSnapshot(callerUser, now) : undefined,
+          };
+        }
         if (auction.status !== 'active' || Number(auction.endsAt) > now) throw new ApiError(409, 'auction_not_ended', 'Auction has not ended');
         if (!sellerDoc.exists) throw new ApiError(409, 'seller_missing', 'Auction seller is unavailable');
 
         if (!winnerDoc?.exists || !winnerRef || !entitlementRef) {
           tx.update(auctionRef, { status: 'settled', settledAt: now, settlement: 'no-bids' });
+          tx.update(nodeRef, { activeAuctionId: null, updatedAt: now });
           return { winnerId: null };
         }
 
@@ -179,11 +278,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         seller.coins += highestBid - fee;
         seller.unreadNotifications += 1;
         winner.unreadNotifications += 1;
+        bumpUserRevision(seller);
+        bumpUserRevision(winner);
 
         tx.set(sellerRef, seller);
         tx.set(winnerRef, winner);
         tx.set(entitlementRef, { nodeId: auction.nodeId, source: 'coin-auction', auctionId, acquiredAt: now }, { merge: true });
-        tx.update(nodeRef, { accessCount: Math.max(0, Number(nodeDoc.data()?.accessCount) || 0) + 1, updatedAt: now });
+        tx.update(nodeRef, { accessCount: Math.max(0, Number(nodeDoc.data()?.accessCount) || 0) + 1, activeAuctionId: null, updatedAt: now });
         tx.update(auctionRef, { status: 'settled', settledAt: now, protocolFeeCoins: fee, sellerProceedsCoins: highestBid - fee });
         notificationWrite(tx, db, sellerRef.id, `auction-sold-${auctionId}`, {
           type: 'auction', title: 'Lineage access sold', message: `Auction settled for ${highestBid} coins.`
@@ -191,7 +292,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         notificationWrite(tx, db, winnerRef.id, `auction-won-${auctionId}`, {
           type: 'auction', title: 'Auction won', message: 'Permanent lineage access is now available in the Lab.'
         }, now);
-        return { winnerId: winnerRef.id, highestBid, fee };
+        return {
+          winnerId: winnerRef.id,
+          highestBid,
+          fee,
+          user: userId === sellerRef.id ? userSnapshot(seller, now) : userId === winnerRef.id ? userSnapshot(winner, now) : undefined,
+        };
       });
       return res.status(200).json({ auctionId, ...settlement });
     }

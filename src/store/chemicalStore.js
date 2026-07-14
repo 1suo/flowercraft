@@ -19,6 +19,7 @@ export const useChemicalStore = defineStore('chemical', {
     saveContext(name, molecules) {
       const context = {
         id: `ctx_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        scope: 'session',
         name: name || `Context ${this.savedContexts.length + 1}`,
         molecules: molecules.map(m => ({
           ...m.serialize(),

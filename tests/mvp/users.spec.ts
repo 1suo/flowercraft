@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createUserRecord, normalizePhotoUrl, rollUserRecord, spendCoins, taskSnapshot, userSnapshot } from '../../api/_utils/users';
+import { Address } from '@ton/core';
+import { bumpUserRevision, createUserRecord, hasVisibleUserChange, normalizePhotoUrl, rollUserRecord, sameUserSnapshotContent, spendCoins, taskSnapshot, userSnapshot } from '../../api/_utils/users';
 
 const telegram = { id: 42, first_name: 'Ada', username: 'ada' };
 
@@ -8,17 +9,52 @@ describe('MVP user state', () => {
     const user = createUserRecord(telegram, Date.UTC(2026, 0, 1));
     const snapshot = userSnapshot(user, Date.UTC(2026, 0, 1));
     expect(snapshot.coins).toBe(0);
+    expect(snapshot.stateRevision).toBe(0);
     expect(snapshot.pollen).toBe(0);
     expect(snapshot).not.toHaveProperty('points');
     expect(snapshot.license.active).toBe(false);
     expect(snapshot.growth.remaining).toBe(2_000);
+    expect(snapshot.growth.refillCost).toBe(0);
     expect(snapshot.seeds.remaining).toBe(10);
+  });
+
+  it('prices growth refill by consumed cells', () => {
+    const user = createUserRecord(telegram, 1);
+    user.growth.usedCells = 2_000;
+    expect(userSnapshot(user, 2).growth.refillCost).toBe(100);
+  });
+
+  it('increments the monotonic snapshot revision for authoritative mutations', () => {
+    const user = createUserRecord(telegram, 1);
+    expect(bumpUserRevision(user)).toBe(1);
+    expect(userSnapshot(user, 2).stateRevision).toBe(1);
+    expect(sameUserSnapshotContent(userSnapshot(user, 2), { ...userSnapshot(user, 2), stateRevision: 99 })).toBe(true);
+    expect(sameUserSnapshotContent(userSnapshot(user, 2), { ...userSnapshot(user, 2), coins: 1 })).toBe(false);
+  });
+
+  it('detects request-time visible changes from the stored sync boundary', () => {
+    const start = Date.UTC(2026, 0, 1);
+    const source = createUserRecord(telegram, start);
+    source.lastSync = start;
+    expect(hasVisibleUserChange(source, rollUserRecord(source, start + 1), start + 1)).toBe(false);
+    expect(hasVisibleUserChange(source, rollUserRecord(source, start + 4 * 60 * 60 * 1000), start + 4 * 60 * 60 * 1000)).toBe(true);
+    expect(hasVisibleUserChange(source, { ...rollUserRecord(source, start + 1), walletAddress: `0:${'0'.repeat(64)}` }, start + 1)).toBe(true);
   });
 
   it('accepts only bounded HTTPS Telegram profile photos', () => {
     expect(normalizePhotoUrl('https://t.me/i/userpic/320/avatar.jpg')).toBe('https://t.me/i/userpic/320/avatar.jpg');
     expect(normalizePhotoUrl('http://example.com/avatar.jpg')).toBeNull();
     expect(normalizePhotoUrl('not a url')).toBeNull();
+  });
+
+  it('normalizes persisted wallet identity to canonical raw TON form', () => {
+    const raw = `0:${'0'.repeat(64)}`;
+    const friendly = Address.parse(raw).toString();
+    const user = createUserRecord(telegram, 1);
+    user.walletAddress = friendly;
+    expect(rollUserRecord(user, 2).walletAddress).toBe(raw);
+    user.walletAddress = 'invalid';
+    expect(rollUserRecord(user, 2).walletAddress).toBeNull();
   });
 
   it('rolls growth and seed windows', () => {
@@ -37,6 +73,13 @@ describe('MVP user state', () => {
     expect(rollUserRecord(user, 2).gardenSpotCount).toBe(4);
     delete user.gardenSpotCount;
     expect(rollUserRecord(user, 2).gardenSpotCount).toBe(2);
+  });
+
+  it('bounds qualified referrals by the persisted referral count', () => {
+    const user = createUserRecord(telegram, 1);
+    user.referralCount = 2;
+    user.qualifiedReferralCount = 7;
+    expect(rollUserRecord(user, 2).qualifiedReferralCount).toBe(2);
   });
 
   it('spends coins without manufacturing leaderboard pollen', () => {

@@ -184,7 +184,7 @@ export async function publishNodePreview(nodeId: string, tonDnaId: number) {
     updatedAt: Date.now(),
   };
   await nodeRef.update({ preview: published, updatedAt: Date.now() });
-  const gardenOwners = new Set([node.creatorId, node.ownerUserId].filter(Boolean).map(String));
+  const gardenOwners = new Set([node.creatorId, node.ownerUserId, node.mintedByUserId].filter(Boolean).map(String));
   await Promise.all(Array.from(gardenOwners).map(async (userId) => {
     const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
     const garden = await gardenRef.get();

@@ -1,14 +1,14 @@
 <template>
   <Teleport to="body">
-    <div v-if="open" class="tree-backdrop" @click.self="emit('close')">
-      <aside class="tree-sheet" role="dialog" aria-modal="true" :aria-label="title">
+    <div v-if="open" class="tree-backdrop" :class="variant" :style="dropdownStyle" @click.self="emit('close')">
+      <aside class="tree-sheet" :class="variant" role="dialog" aria-modal="true" :aria-label="title">
         <span class="sheet-handle" aria-hidden="true" />
         <header>
-          <div><strong>{{ title }}</strong><small>{{ subtitle || `${nodes.length} retained flowers` }}</small></div>
+          <div class="tree-title"><strong>{{ title }}</strong><small>{{ subtitle || `${nodes.length} retained flowers` }}</small></div>
           <div class="tree-header-actions">
-            <button v-if="allowNewLineage" type="button" class="new" aria-label="Start new lineage" @click="emit('new-lineage')"><Dices :size="15" /></button>
-            <button v-if="allowDeleteSelected" type="button" class="delete" aria-label="Delete selected lineage subtree" @click="emit('delete-selected')"><Trash2 :size="15" /></button>
-            <button type="button" aria-label="Close lineage tree" @click="emit('close')"><X :size="15" /></button>
+            <button v-if="allowNewLineage" type="button" class="new fc-control" aria-label="Start new lineage" :disabled="!newLineageState.enabled" :title="newLineageState.reason || 'Start new lineage'" @click="requestNewLineage"><Dices :size="15" /><span>New</span></button>
+            <button v-if="allowDeleteSelected" type="button" class="delete fc-control fc-control-danger" aria-label="Delete selected lineage subtree" :disabled="!deleteState.enabled" :title="deleteState.reason || 'Delete selected lineage subtree'" @click="requestDelete"><Trash2 :size="15" /><span>Delete</span></button>
+            <button type="button" class="fc-icon-button" aria-label="Close lineage tree" @click="emit('close')"><X :size="15" /></button>
           </div>
         </header>
         <div class="tree-scroll custom-scrollbar" role="tree" :aria-label="title">
@@ -31,7 +31,7 @@
             >
               <FlowerThumbnail class="tree-thumbnail" :src="entry.node.thumbnailUrl" :node-id="entry.node.id" :fallback-size="13" />
               <span class="tree-generation">G{{ entry.node.generationNum ?? entry.node.generation ?? 0 }}</span>
-              <span class="tree-context"><Link2 :size="8" />{{ contextShortLabel(entry.node) }}</span>
+              <span v-if="contextHashLabel(entry.node)" class="tree-context"><Link2 :size="8" />{{ contextHashLabel(entry.node) }}</span>
               <span v-if="entry.node.tonDnaId != null" class="tree-ton">#{{ entry.node.tonDnaId }}</span>
             </button>
           </div>
@@ -57,6 +57,10 @@ const props = withDefaults(defineProps<{
   subtitle?: string
   allowNewLineage?: boolean
   allowDeleteSelected?: boolean
+  newLineageState?: { enabled: boolean; reason?: string }
+  deleteState?: { enabled: boolean; reason?: string }
+  variant?: 'sheet' | 'dropdown'
+  dropdownTop?: string
 }>(), {
   nodes: () => [],
   activePath: () => [],
@@ -66,11 +70,18 @@ const props = withDefaults(defineProps<{
   subtitle: '',
   allowNewLineage: false,
   allowDeleteSelected: false,
+  newLineageState: () => ({ enabled: false, reason: 'Action state is unavailable.' }),
+  deleteState: () => ({ enabled: false, reason: 'Action state is unavailable.' }),
+  variant: 'sheet',
+  dropdownTop: 'calc(13.25rem + env(safe-area-inset-top))',
 });
 
 const emit = defineEmits<{ close: []; select: [node: any]; 'new-lineage': []; 'delete-selected': [] }>();
 const selectable = computed(() => props.selectableNodeIds ? new Set(props.selectableNodeIds) : null);
+const dropdownStyle = computed(() => props.variant === 'dropdown' ? { '--tree-dropdown-top': props.dropdownTop } : undefined);
 const isSelectable = (node: any) => !selectable.value || selectable.value.has(node.id);
+const requestNewLineage = () => { if (props.newLineageState.enabled) emit('new-lineage'); };
+const requestDelete = () => { if (props.deleteState.enabled) emit('delete-selected'); };
 
 const TREE_COLUMN_WIDTH = 82;
 const TREE_ROW_HEIGHT = 78;
@@ -126,36 +137,42 @@ const treeLayout = computed(() => {
   };
 });
 
-const contextShortLabel = (node: any) => !node.primaryParentNodeId ? 'root' : node.contextOverrideId ? 'own' : 'linked';
-const nodeTitle = (node: any) => `${node.contextOverrideId ? 'Attached' : 'Inherited'} context · ${node.tonDnaId != null ? `TON #${node.tonDnaId}` : (node.syncState || 'local')}`;
+const contextHashLabel = (node: any) => {
+  const value = String(node.contextOverrideId || node.effectiveContextId || '');
+  return /^[0-9a-f]{8,}$/i.test(value) ? value.slice(0, 8) : '';
+};
+const nodeTitle = (node: any) => `${contextHashLabel(node) ? `Context ${contextHashLabel(node)}` : 'Context'} · ${node.tonDnaId != null ? `TON #${node.tonDnaId}` : (node.syncState || 'local')}`;
 const select = (node: any) => { if (isSelectable(node)) emit('select', node); };
 </script>
 
 <style scoped>
 .tree-backdrop { @apply fixed inset-0 z-[1200] flex items-end justify-center bg-black/55 backdrop-blur-sm; }
-.tree-sheet { @apply relative mb-0 w-full max-w-xl overflow-hidden rounded-t-[1.75rem] border border-b-0 border-white/10 bg-dark-950/95 shadow-2xl backdrop-blur-2xl; max-height: min(72vh, 42rem); padding-bottom: env(safe-area-inset-bottom); }
+.tree-sheet { @apply relative mb-0 w-full max-w-xl overflow-hidden rounded-t-2xl border border-b-0 border-glass-border bg-dark-950 shadow-glass; max-height: min(72vh, 42rem); padding-bottom: env(safe-area-inset-bottom); }
+.tree-backdrop.dropdown { @apply items-start justify-start bg-transparent backdrop-blur-0; padding-top: var(--tree-dropdown-top, calc(13.25rem + env(safe-area-inset-top))); padding-left: calc(.95rem + env(safe-area-inset-left)); padding-right: .75rem; }
+.tree-sheet.dropdown { @apply mb-0 rounded-2xl border-b shadow-glass; width: min(34rem, calc(100vw - 1.7rem)); max-height: min(60vh, 32rem); padding-bottom: 0; }
 .sheet-handle { @apply mx-auto mt-2 block h-1 w-10 rounded-full bg-white/15; }
-.tree-sheet > header { @apply flex h-14 items-center justify-between border-b border-white/10 px-4; }
-.tree-sheet > header div { @apply flex flex-col; }
+.tree-sheet > header { @apply flex min-h-14 items-center justify-between border-b border-glass-border px-3 py-2; }
+.tree-title { @apply flex min-w-0 flex-col; }
 .tree-sheet > header strong { @apply font-mono text-[10px] font-normal uppercase tracking-wider text-white; }
 .tree-sheet > header small { @apply mt-0.5 font-mono text-[7px] text-dark-500; }
-.tree-header-actions { @apply flex flex-row items-center gap-1; }
-.tree-sheet > header .tree-header-actions button { @apply flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-dark-300; }
-.tree-sheet > header .tree-header-actions .new { @apply border-primary-500/25 bg-primary-500/10 text-primary-200; }
-.tree-sheet > header .tree-header-actions .delete { @apply border-red-500/25 bg-red-500/10 text-red-200; }
+.tree-header-actions { @apply flex shrink-0 flex-row items-center gap-1; }
+.tree-sheet > header .tree-header-actions button { @apply flex h-10 min-w-10 items-center justify-center gap-1 px-2; }
+.tree-sheet > header .tree-header-actions button:disabled { @apply cursor-not-allowed opacity-35; }
+.tree-sheet > header .tree-header-actions button span { @apply font-mono text-[7px] font-normal uppercase; }
+.tree-sheet > header .tree-header-actions .new { @apply border-pink-500/25 bg-pink-950/35 text-pink-200; }
 .tree-scroll { @apply overflow-auto p-2; max-height: calc(min(72vh, 42rem) - 4.5rem - env(safe-area-inset-bottom)); }
 .lineage-canvas { @apply relative min-w-full; }
 .tree-connectors { @apply pointer-events-none absolute inset-0 overflow-visible; }
 .tree-connectors path { fill: none; stroke: rgb(255 255 255 / .18); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
-.tree-node { @apply absolute left-0 top-0 h-[60px] w-[60px] overflow-hidden rounded-2xl border border-white/10 bg-black/70 text-left shadow-md transition-[border-color,filter] hover:border-white/25 hover:brightness-110; }
+.tree-node { @apply absolute left-0 top-0 h-[60px] w-[60px] overflow-hidden rounded-xl border border-glass-border bg-dark-900 text-left shadow-md transition-[border-color,filter] hover:border-white/25 hover:brightness-110; }
 .tree-node.active { @apply border-primary-400/55 ring-1 ring-primary-400/20; }
 .tree-node.disabled { @apply cursor-not-allowed grayscale opacity-35; }
-.tree-thumbnail { @apply h-full w-full rounded-2xl; }
+.tree-thumbnail { @apply h-full w-full rounded-xl; }
 .tree-generation { @apply absolute left-1 top-1 rounded-md bg-black/65 px-1 font-mono text-[7px] text-white; }
-.tree-context { @apply absolute bottom-1 left-1 flex max-w-[3.25rem] items-center gap-0.5 truncate rounded-full bg-black/70 px-1 py-0.5 font-mono text-[6px] text-cyan-100; }
+.tree-context { @apply absolute bottom-1 left-1 flex max-w-[3.25rem] items-center gap-0.5 truncate rounded-full bg-black/70 px-1 py-0.5 font-mono text-[6px] text-primary-100; }
 .tree-ton { @apply absolute right-1 top-1 rounded-md bg-purple-950/80 px-1 font-mono text-[6px] text-purple-100; }
 .tree-scroll > p { @apply py-6 text-center font-mono text-[9px] text-dark-500; }
 .custom-scrollbar::-webkit-scrollbar { width: 3px; height: 3px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 999px; }
-@media (min-width: 640px) { .tree-sheet { @apply mb-4 rounded-[1.75rem] border-b; } }
+@media (min-width: 640px) { .tree-sheet.sheet { @apply mb-4 rounded-[1.75rem] border-b; } }
 </style>

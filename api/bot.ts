@@ -2,7 +2,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { Bot, webhookCallback } from 'grammy';
 import { db } from './_utils/database.js';
 import { ECONOMY, PRODUCTS } from './_utils/economy.js';
-import { notificationWrite, rollUserRecord } from './_utils/users.js';
+import { bumpUserRevision, notificationWrite, rollUserRecord } from './_utils/users.js';
 
 const token = process.env.BOT_TOKEN;
 const bot = token ? new Bot(token) : null;
@@ -24,14 +24,23 @@ if (bot) {
   bot.on('pre_checkout_query', async (ctx) => {
     const query = ctx.preCheckoutQuery;
     const orderId = query.invoice_payload.startsWith('fc:') ? query.invoice_payload.slice(3) : '';
-    const order = orderId ? await db.collection('paymentOrders').doc(orderId).get() : null;
+    const [order, user] = await Promise.all([
+      orderId ? db.collection('paymentOrders').doc(orderId).get() : Promise.resolve(null),
+      db.collection('users').doc(String(query.from.id)).get(),
+    ]);
     const data = order?.data();
+    const product = data?.productId ? PRODUCTS[data.productId as keyof typeof PRODUCTS] : null;
+    const licenseAlreadyActive = Boolean(product && 'license' in product && product.license && user.exists && rollUserRecord(user.data() || {}).license.active);
     const valid = Boolean(
       data
+      && product
+      && user.exists
       && data.status === 'invoiced'
       && data.userId === String(query.from.id)
       && query.currency === 'XTR'
-      && Number(data.stars) === query.total_amount,
+      && Number(data.stars) === product.stars
+      && Number(data.stars) === query.total_amount
+      && !licenseAlreadyActive
     );
     await ctx.answerPreCheckoutQuery(valid, valid ? undefined : 'This FlowerCraft invoice is invalid or already used.');
   });
@@ -74,6 +83,7 @@ if (bot) {
       }
       if ('coins' in product && product.coins) user.coins += product.coins;
       user.unreadNotifications += 1;
+      bumpUserRevision(user);
       tx.set(userRef, user);
       notificationWrite(tx, db, userRef.id, `payment-${chargeId}`, {
         type: 'payment', title: 'Purchase delivered', message: `${product.title} is now active.`
@@ -84,6 +94,7 @@ if (bot) {
         const referralCoins = Math.floor(product.stars * ECONOMY.referredPaymentCoinPercent / 100);
         referrer.coins += referralCoins;
         referrer.unreadNotifications += 1;
+        bumpUserRevision(referrer);
         tx.set(referrerDoc.ref, referrer);
         notificationWrite(tx, db, referrerDoc.id, `referral-payment-${chargeId}`, {
           type: 'referral', title: 'Referral purchase', message: `A referral purchase awarded ${referralCoins} coins.`

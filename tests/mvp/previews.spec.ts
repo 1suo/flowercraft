@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inspectWebp, MAX_PREVIEW_BYTES, PREVIEW_SIZE } from '../../api/_utils/previews';
+import previewSource from '../../api/_utils/previews.ts?raw';
 
 function vp8x(width = PREVIEW_SIZE, height = PREVIEW_SIZE) {
   const bytes = new Uint8Array(30);
@@ -29,5 +30,9 @@ describe('flower preview contract', () => {
 
   it('rejects bytes that only claim the WebP content type', () => {
     expect(() => inspectWebp(new Uint8Array(30))).toThrow(/valid WebP/);
+  });
+
+  it('publishes retained Garden metadata for creator and authenticated minter provenance', () => {
+    expect(previewSource).toMatch(/gardenOwners = new Set\(\[node\.creatorId, node\.ownerUserId, node\.mintedByUserId\]/);
   });
 });

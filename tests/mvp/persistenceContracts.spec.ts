@@ -18,6 +18,11 @@ import phylogeneticTreeSource from '../../src/components/lab/PhylogeneticTree.vu
 import labPanelSource from '../../src/components/lab/LabPanel.vue?raw';
 import lineageTreeDialogSource from '../../src/components/lab/LineageTreeDialog.vue?raw';
 import bottomNavigationSource from '../../src/components/layout/BottomNavigation.vue?raw';
+import contextChemistryEditorSource from '../../src/components/lab/ContextChemistryEditor.vue?raw';
+import periodicTableSource from '../../src/components/lab/PeriodicTable.vue?raw';
+import uiReadmeSource from '../../src/components/ui/README.md?raw';
+
+const componentVueFiles = import.meta.glob('../../src/components/**/*.vue', { query: '?raw', import: 'default' });
 
 describe('non-destructive lineage and Garden persistence', () => {
   it('keeps one persistent TonConnect header outside tab lifecycles', () => {
@@ -28,13 +33,41 @@ describe('non-destructive lineage and Garden persistence', () => {
     }
   });
 
+  it('uses the local Flowercraft UI primitives for Lab and Garden overlays', () => {
+    for (const primitive of ['fc-surface', 'fc-surface-strong', 'fc-control', 'fc-menu', 'fc-menu-row', 'fc-chip', 'fc-stat']) {
+      expect(uiReadmeSource).toContain(primitive);
+    }
+    expect(actionButtonsSource).toMatch(/fc-control-accent[\s\S]*fc-control-primary[\s\S]*fc-control-commerce-primary/);
+    expect(phylogeneticTreeSource).toMatch(/fc-control-chain[\s\S]*fc-menu[\s\S]*fc-menu-row/);
+    expect(gardenTabSource).toMatch(/fc-surface/);
+    expect(gardenTabSource).toMatch(/fc-control-chain/);
+    expect(gardenTabSource).toMatch(/fc-control-primary/);
+    expect(gardenTabSource).toMatch(/fc-control-commerce-primary/);
+    expect(gardenTabSource).not.toMatch(/\.lot-control\.buy \{ @apply/);
+  });
+
+  it('enforces shared action states in Lab and Garden presentation and handlers', () => {
+    expect(actionButtonsSource).toMatch(/props\.states\[name\] \|\| \{ enabled: false, reason: 'Action state is unavailable\.'/);
+    expect(phytoLabSource).toMatch(/projectLabActions\([\s\S]*walletReady: tonConnection\.value\.ready[\s\S]*walletReason: tonConnection\.value\.reason/);
+    for (const action of ['mutate', 'keep', 'discard', 'draftAgain', 'grow', 'refill', 'newLineage', 'newContext', 'selectContext', 'restore', 'mint']) {
+      expect(phytoLabSource).toContain(`labActionStates.value.${action}.enabled`);
+    }
+    expect(phylogeneticTreeSource).toMatch(/const state = \(name: string\) => props\.states\[name\] \|\| \{ enabled: false/);
+    expect(phylogeneticTreeSource).toMatch(/:disabled="minting \|\| !state\('mint'\)\.enabled"/);
+    expect(gardenTabSource).toMatch(/tonConnectionState\(tonConnectUI\?\.account\)[\s\S]*walletReady: tonConnection\.value\.ready/);
+    expect(gardenTabSource).toMatch(/if \(!actionsFor\(item\)\.collect\.enabled\)/);
+    expect(lineageStoreSource).toMatch(/const connection = flowerStore\.tonConnectionState\(tonConnectUI\?\.account\)[\s\S]*if \(!connection\.ready[\s\S]*await persistenceQueue/);
+    expect(bioWorkerSource).toMatch(/capacityBlockedRequired[\s\S]*growth\?\.capacityBlockedRequired[\s\S]*type: 'growComplete'/);
+    expect(phytoLabSource).toMatch(/growthUnavailable = computed[\s\S]*growthCapacityBlocked\.value[\s\S]*capacityBlockedRequired[\s\S]*gameAction\('refillGrowth'\)[\s\S]*growthCapacityBlocked\.value = false/);
+  });
+
   it('captures biology and relaxation only at the same topology revision', () => {
     expect(bioWorkerSource).toMatch(/type: 'snapshot'[\s\S]*graphData: flower\.getGraphData\(\)/);
     expect(rendererSource).toMatch(/targetTopology = buildGraphTopologySignature\(captured\.graphData\)[\s\S]*buildGraphTopologySignature\(graphData\.value\) !== targetTopology[\s\S]*throw new Error/);
   });
 
   it('enumerates local lineage records before merging the server catalog', () => {
-    expect(specimenRepositorySource).toMatch(/objectStore\(STORE_NAME\)\.getAll\(\)/);
+    expect(specimenRepositorySource).toMatch(/objectStore\(STORE_NAME\)\.getAll\(range\)/);
     expect(lineageStoreSource).toMatch(/localRecords = await listSpecimens[\s\S]*lineageAction\('listUserLineages'\)/);
     expect(specimenRepositorySource).toMatch(/toPlainJson[\s\S]*specimen: toPlainJson\(specimen\)[\s\S]*lineage: toPlainJson\(lineage\)/);
     expect(rendererSource).toMatch(/restoredSnapshot[\s\S]*JSON\.parse\(JSON\.stringify\(props\.flower\.previewSpecimenSnapshot\.biology\)\)/);
@@ -44,6 +77,12 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phytoLabSource).not.toMatch(/lineageStore\.reset\(\)/);
     expect(gardenStoreSource).toMatch(/new Map\(locallyStored[\s\S]*merged\.set\(item\.nodeId/);
     expect(gardenStoreSource).toMatch(/syncState: 'pending'[\s\S]*lineageAction\('saveGarden'/);
+  });
+
+  it('clears account-scoped Lab and Garden state when the authenticated identity changes', () => {
+    expect(appSource).toMatch(/watch\(\(\) => store\.profile\?\.id[\s\S]*previousId[\s\S]*lineageStore\.reset\(\)[\s\S]*gardenStore\.reset\(\)/);
+    expect(lineageStoreSource).toMatch(/let storeEpoch = 0[\s\S]*operationEpoch !== storeEpoch[\s\S]*bootstrapEpoch[\s\S]*storeEpoch \+= 1/);
+    expect(gardenStoreSource).toMatch(/const reset = \(\) => \{[\s\S]*pendingRelaxations\.clear\(\)[\s\S]*pendingGrowth\.clear\(\)[\s\S]*items\.value = \[\]/);
   });
 
   it('keeps branch descendants visible and synchronizes local specimens before placement', () => {
@@ -60,7 +99,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageStoreSource).toMatch(/for \(let pathIndex = 0; pathIndex < localPath\.length; pathIndex \+= 1\)[\s\S]*if \(node\.tonDnaId !== null && node\.tonDnaId !== undefined\) continue;/);
     expect(lineageApiSource).toMatch(/locallyOwned = owned\.docs\.filter\([\s\S]*\.tonDnaId === null/);
     expect(lineageApiSource).toMatch(/minted_node_immutable/);
-    expect(lineageApiSource).toMatch(/hasCopy = node\.creatorId === userId \|\| entitlementDoc\.exists \|\| gardenDoc\.exists/);
+    expect(lineageApiSource).toMatch(/lineageOwnership\(node, userId, \{ entitlement: entitlementDoc\.exists, gardenCopy: gardenDoc\.exists \}\)[\s\S]*ownership\.permissions\.extend/);
     expect(lineageApiSource).toMatch(/tonDnaId,[\s\S]{0,180}ownerUserId: null/);
     expect(acquireTonSource).not.toMatch(/ownerUserId: userId/);
     expect(acquireTonSource).toMatch(/existingEntitlement\.exists \? 0 : 1/);
@@ -75,15 +114,15 @@ describe('non-destructive lineage and Garden persistence', () => {
   });
 
   it('uses retained Garden access and resolved lineage ids for placement', () => {
-    expect(lineageApiSource).toMatch(/hasAccess = node\.creatorId === userId[\s\S]*entitlementDoc\.exists \|\| existingGardenDoc\.exists/);
+    expect(lineageApiSource).toMatch(/action === 'saveGarden'[\s\S]*lineageOwnership\(node, userId,[\s\S]*ownership\.permissions\.place/);
     expect(gardenStoreSource).toMatch(/persistedNode = await lineageStore\.ensurePersisted\(node\.id\)[\s\S]*placementNodeId = persistedNode\.id[\s\S]*nodeId: placementNodeId/);
     expect(gardenStoreSource).toMatch(/lineageAction\('setGardenSlot', \{ nodeId: placementNodeId, slotIndex \}\)/);
   });
 
   it('treats every retained Garden record as a user copy across bootstrap, loading, and branching', () => {
     expect(lineageApiSource).toMatch(/action === 'listUserLineages'[\s\S]*gardenCopies[\s\S]*userRef\.collection\('garden'\)/);
-    expect(lineageApiSource).toMatch(/parentGardenRefs[\s\S]*gardenCopies[\s\S]*retainedCopy[\s\S]*!retainedCopy/);
-    expect(lineageApiSource).toMatch(/action === 'loadNode'[\s\S]*!entitlementDoc\.exists && !gardenDoc\.exists/);
+    expect(lineageApiSource).toMatch(/parentGardenRefs[\s\S]*gardenCopies[\s\S]*retainedCopy[\s\S]*lineageOwnership\(parent, userId[\s\S]*permissions\.extend/);
+    expect(lineageApiSource).toMatch(/action === 'loadNode'[\s\S]*lineageOwnership\(node, userId,[\s\S]*permissions\.view/);
     expect(lineageStoreSource).toMatch(/const resolvedId = saved\.node\.id !== node\.id[\s\S]*nodes\.value\[resolvedId\]/);
   });
 
@@ -96,13 +135,13 @@ describe('non-destructive lineage and Garden persistence', () => {
   it('canonicalizes equivalent genotype encodings before identity checks', () => {
     expect(lineageApiSource).toMatch(/function canonicalGenotypeHex[\s\S]*typeof value !== 'string'[\s\S]*\/\^\[0-9a-f\]\+\$\/[\s\S]*Genotype\.fromHexString\(raw\)\.toHexString\(\)/);
     expect(lineageApiSource).not.toMatch(/asString\(value, 'genotype'/);
-    expect(lineageApiSource).toMatch(/action === 'claimLocalNode'[\s\S]*Promise\.all\(\[tx\.get\(nodeRef\), tx\.get\(gardenRef\)\]\)[\s\S]*ownsLegacyNode = String\(node\.creatorId\) === userId[\s\S]*gardenDoc\.data\(\)\?\.protection === 'local'[\s\S]*if \(!node\.ownershipKeyHash && !ownsLegacyNode/);
+    expect(lineageApiSource).toMatch(/action === 'claimLocalNode'[\s\S]*Promise\.all\(\[tx\.get\(nodeRef\), tx\.get\(gardenRef\)\]\)[\s\S]*ownsLegacyNode = lineageOwnership\(node, userId,[\s\S]*localGarden:[\s\S]*permissions\.delete[\s\S]*if \(!node\.ownershipKeyHash && !ownsLegacyNode/);
     expect(lineageApiSource).toMatch(/!node\.ownershipKeyHash && ownsLegacyNode && retainedGenotype[\s\S]*\? retainedGenotype/);
     expect(lineageApiSource).toMatch(/function comparableGenotypeHex[\s\S]*catch \{[\s\S]*value\.trim\(\)/);
     expect(lineageApiSource).toMatch(/action === 'saveNode'[\s\S]*genotypeHex = comparableGenotypeHex\(payload\.genotypeHex\)/);
     expect(lineageApiSource).not.toMatch(/action === 'saveNode'[\s\S]{0,120}canonicalGenotypeHex\(payload\.genotypeHex\)/);
-    expect(lineageApiSource).toMatch(/if \(existingNode\.exists\)[\s\S]*hasOwnershipKey = Boolean\(existing\.ownershipKeyHash && existing\.ownershipKeyHash === keyHash\)[\s\S]*if \(!ownsExistingNode && !hasOwnershipKey\) throw new ApiError\(409, 'node_id_conflict'/);
-    expect(lineageApiSource).toMatch(/existing\.ownershipKeyHash !== keyHash && !ownsExistingNode[\s\S]*ownerUserId: userId,[\s\S]*ownershipKeyHash: keyHash/);
+    expect(lineageApiSource).toMatch(/if \(existingNode\.exists\)[\s\S]*hasOwnershipKey = Boolean\(existing\.ownershipKeyHash && existing\.ownershipKeyHash === keyHash\)[\s\S]*ownership = lineageOwnership\(existing, userId, \{ ownershipKey: hasOwnershipKey \}\)[\s\S]*if \(!ownership\.permissions\.delete\) throw new ApiError\(409, 'node_id_conflict'/);
+    expect(lineageApiSource).toMatch(/existing\.ownershipKeyHash !== keyHash && !metadataOwnership\.permissions\.delete[\s\S]*ownerUserId: userId,[\s\S]*ownershipKeyHash: keyHash/);
   });
 
   it('keeps the locally hydrated Garden usable when server reconciliation fails', () => {
@@ -127,6 +166,15 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenStoreSource).not.toMatch(/targetBakedMesh: lineage \? \(item\.targetBakedMesh \|\| item\.bakedMesh\)/);
   });
 
+  it('treats Garden mesh data as client cache while biology remains the placement target', () => {
+    expect(gardenStoreSource).toMatch(/targetSpecimen: specimen/);
+    expect(gardenStoreSource.match(/targetSpecimen: specimen/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(gardenStoreSource).toMatch(/const biology = initialize[\s\S]*item\.targetSpecimen\?\.biology/);
+    expect(gardenStoreSource).toMatch(/runGrowth\(placed, 0, true\)[\s\S]*initializeGardenGrowth/);
+    expect(gardenStoreSource).toMatch(/cacheMesh\(serverItem[\s\S]*bakedMesh\)/);
+    expect(gardenStoreSource).toMatch(/saveGardenSpecimen\(String\(mainStore\.profile\?\.id \|\| 'local'\), placed\.nodeId, initialized\.specimen\)/);
+  });
+
   it('updates nested Garden biology through the top-level JSONB contract', () => {
     expect(gameApiSource).toMatch(/const gardenSpecimen = garden\.gardenSpecimen\?\.biology[\s\S]*biology: \{[\s\S]*particles: \[\],[\s\S]*seeds: \[\]/);
     expect(gameApiSource).toMatch(/tx\.update\(gardenDoc\.ref, \{[\s\S]*gardenSpecimen,/);
@@ -138,7 +186,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/action === 'attachTon'[\s\S]*tonAttachedAt: now[\s\S]*pollenActiveAt: now/);
     expect(gameApiSource).toMatch(/action === 'collectGarden'[\s\S]*gardenNodeDoc[\s\S]*const pollenActive[\s\S]*const pollen = pollenActive/);
     expect(gardenStoreSource).toMatch(/const pollenActive[\s\S]*pendingPollen: pollenActive\(item\)[\s\S]*uncheckpointedPollen:/);
-    expect(gardenTabSource).toMatch(/badge\.pollenActive[\s\S]*class="mint-label"/);
+    expect(gardenTabSource).toMatch(/badge\.pollenActive[\s\S]*class="mint-label[^"]*fc-control-chain/);
   });
 
   it('settles growth reservations before exposing another Lab action', () => {
@@ -147,54 +195,151 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phytoLabSource).not.toMatch(/void mainStore\.gameAction\('commitGrowth'/);
     expect(actionButtonsSource).toMatch(/v-if="hasDraft \|\| !growthEmpty \|\| busy"/);
     expect(actionButtonsSource).toMatch(/v-if="!growthEmpty \|\| busy"/);
+    expect(actionButtonsSource).toMatch(/action-bottom-left[\s\S]*Mutate[\s\S]*action-slot action-bottom-left-secondary[\s\S]*action-bottom-right-secondary[\s\S]*Regrow[\s\S]*action-bottom-right[\s\S]*Grow 10/);
+    expect(actionButtonsSource).not.toMatch(/action-context|@click="\$emit\('context'\)|Context settings/);
   });
 
   it('exposes projected placement and purchase controls on empty Garden lots', () => {
     expect(gardenTabSource).toMatch(/class="lot-controls"[\s\S]*lot\.kind === 'buy' \? buyLot\(lot\) : openFreeLot\(lot\)/);
-    expect(gardenTabSource).toMatch(/class="coin-icon"[\s\S]*garden\.spotPrice[\s\S]*Plus v-else/);
-    expect(gardenTabSource).not.toMatch(/lot\.kind === 'buy' \? 'Buy' : 'Place'/);
+    expect(gardenTabSource).toMatch(/class="coin-icon"[\s\S]*Buy \{\{ garden\.spotPrice \}\}[\s\S]*<Plus[\s\S]*Place/);
+    expect(gardenTabSource).toMatch(/translate3d\(\$\{lot\.x\}px, \$\{lot\.y\}px, 0\) translate\(-50%, 12px\)/);
     expect(gardenTabSource).toMatch(/if \(!item\) \{[\s\S]*kind: isBuyCell \? 'buy' : 'free'/);
     expect(gardenTabSource).toMatch(/for \(const lot of lotControls\.value\)[\s\S]*lot\.anchor\.clone\(\)\.project\(camera!\)/);
     expect(gardenTabSource).toMatch(/visibility: badge\.visible/);
+    expect(gardenTabSource).toMatch(/lot\.lod = camera\.zoom >= 0\.95 \? 'close' : 'hidden'[\s\S]*lot\.visible = lot\.lod === 'close' && anchorIsVisible/);
     expect(gardenTabSource).toMatch(/anchorIsVisible[\s\S]*intersectObjects/);
   });
 
   it('uses free orbit controls and compact top-center Garden resource labels', () => {
     expect(gardenTabSource).toMatch(/anchor: new THREE\.Vector3\(x, y \+ 0\.25, z\)/);
     expect(gardenTabSource).toMatch(/translate\(-50%, 12px\)/);
-    expect(gardenTabSource).toMatch(/Clock3[\s\S]*badge\.age[\s\S]*badge\.pollenActive[\s\S]*Sparkles[\s\S]*class="mint-label"[\s\S]*Sprout[\s\S]*badge\.pendingSeeds/);
-    expect(gardenTabSource).not.toMatch(/badge\.lod|lod-near|lod-medium|lod-far/);
+    expect(gardenTabSource).toMatch(/badge\.age[\s\S]*Clock3[\s\S]*badge\.pollenActive[\s\S]*Sparkles[\s\S]*class="mint-label[^"]*fc-control-chain[\s\S]*Sprout[\s\S]*badge\.pendingSeeds/);
+    expect(gardenTabSource).toMatch(/badge\.lod = camera\.zoom >= 0\.95 \? 'close' : 'hidden'/);
+    expect(gardenTabSource).not.toMatch(/lod-near|lod-medium|lod-far/);
     expect(gardenTabSource).toMatch(/ownNodeId[\s\S]*hit\.object\.userData\?\.isFlower[\s\S]*nodeId === ownNodeId[\s\S]*anchorIsVisible\(badge\.anchor, projected, badge\.nodeId\)/);
     expect(gardenTabSource).toMatch(/controls\.enableRotate = true/);
     expect(gardenTabSource).toMatch(/controls\.mouseButtons\.LEFT = THREE\.MOUSE\.ROTATE/);
     expect(gardenTabSource).toMatch(/controls\.touches\.ONE = THREE\.TOUCH\.ROTATE/);
     expect(gardenTabSource).toMatch(/controls\.touches\.TWO = THREE\.TOUCH\.DOLLY_PAN/);
+    expect(gardenTabSource).toMatch(/GARDEN_FORWARD_POLAR_DEG = 90[\s\S]*GARDEN_MIN_LOCAL_X_PITCH_DEG = 0[\s\S]*GARDEN_MAX_LOCAL_X_PITCH_DEG = 75[\s\S]*GARDEN_MIN_POLAR_DEG[\s\S]*GARDEN_MAX_POLAR_DEG/);
+    expect(gardenTabSource).toMatch(/controls\.minPolarAngle = THREE\.MathUtils\.degToRad\(GARDEN_MIN_POLAR_DEG\)[\s\S]*controls\.maxPolarAngle = THREE\.MathUtils\.degToRad\(GARDEN_MAX_POLAR_DEG\)/);
     expect(gardenTabSource).not.toMatch(/angle-controls|rotateGarden|targetCameraYaw/);
-    expect(gardenTabSource).toMatch(/class="mint-label"[\s\S]*mintBadge\(badge\)[\s\S]*await garden\.openInLab\(item\)[\s\S]*await lineageStore\.mintSelected\(tonConnectUI\)/);
-    expect(gardenTabSource).toMatch(/\.mint-label \{ @apply[\s\S]*purple-500[\s\S]*purple-200/);
+    expect(gardenTabSource).toMatch(/class="mint-label[^"]*fc-control-chain[\s\S]*mintBadge\(badge\)[\s\S]*await garden\.openInLab\(item\)[\s\S]*await lineageStore\.mintSelected\(tonConnectUI\)/);
+    expect(gardenTabSource).toMatch(/class="mint-label[^"]*fc-control-chain/);
     expect(gardenTabSource).not.toMatch(/Mint to activate/);
     expect(gardenTabSource).toMatch(/--wind-x[\s\S]*--wind-y[\s\S]*@keyframes harvest-particle[\s\S]*translate\(var\(--wind-x\), var\(--wind-y\)\)/);
   });
 
   it('shows all retained lineages as an actionable tree and stages every Lab edit mode', () => {
+    for (const legacyPath of [
+      '../../src/components/LabTab.vue',
+      '../../src/components/lab/LabHeader.vue',
+      '../../src/components/lab/GenerationTabs.vue',
+      '../../src/components/lab/DiscoveredChemicals.vue',
+      '../../src/components/lab/FlowerStats.vue',
+    ]) {
+      expect(componentVueFiles, `${legacyPath} should not reintroduce the old Lab tab surface`).not.toHaveProperty(legacyPath);
+    }
     expect(phytoLabSource).toMatch(/Object\.values\(lineageStore\.nodes\)/);
     expect(phylogeneticTreeSource).toMatch(/LineageTreeDialog/);
     expect(lineageTreeDialogSource).toMatch(/role="tree"/);
-    expect(phylogeneticTreeSource).toMatch(/primaryParentNodeId/);
+    expect(lineageTreeDialogSource).toMatch(/primaryParentNodeId/);
     expect(phylogeneticTreeSource).toMatch(/class="generation-thumbnail"/);
     expect(lineageTreeDialogSource).toMatch(/nodeTitle/);
-    expect(phylogeneticTreeSource).toMatch(/class="generation-filmstrip"[\s\S]*class="generation-carousel/);
+    expect(phylogeneticTreeSource).toMatch(/class="generation-ribbon[\s\S]*class="generation-card/);
+    expect(phytoLabSource).toMatch(/v-if="lineageNodes\.length && !hasDraft"[\s\S]*class="lineage-under-panel"/);
+    expect(phytoLabSource).not.toMatch(/!hasDraft && !isPanelOpen/);
+    expect(phytoLabSource).toMatch(/class="lab-content" :class="\{ 'lab-mode-active': hasDraft \}"/);
+    expect(phytoLabSource).toMatch(/handleMutate[\s\S]*labMode\.value = 'mutation'[\s\S]*isPanelOpen\.value = false/);
+    expect(phytoLabSource).toMatch(/handleNewLineage[\s\S]*labMode\.value = 'new-lineage'[\s\S]*isPanelOpen\.value = false/);
+    expect(phytoLabSource).toMatch(/handleNewContext[\s\S]*labMode\.value = 'chemical-context'[\s\S]*isPanelOpen\.value = false/);
+    expect(phytoLabSource).toMatch(/handleSelectContext[\s\S]*lineageStore\.relinkContext\(targetNode, context\.source, \{ contextId: context\.id, name: context\.name \}\)[\s\S]*labMode\.value = 'normal'[\s\S]*isPanelOpen\.value = false/);
+    expect(phytoLabSource).not.toMatch(/isPanelOpen\.value = true/);
+    expect(phytoLabSource).toMatch(/--lab-lineage-top[\s\S]*--lab-lineage-height[\s\S]*--lab-mode-control-top[\s\S]*--lab-popup-top[\s\S]*--lab-stats-bottom/);
+    expect(phytoLabSource).toMatch(/lab-content\.lab-mode-active[\s\S]*--lab-popup-top: calc\(var\(--lab-lineage-top\) \+ 5\.25rem\)[\s\S]*--lab-settings-bottom: calc\(var\(--lab-bottom-action-inset\) \+ var\(--lab-bottom-action-size\) \+ 0\.4rem\)[\s\S]*--lab-popup-bottom: calc\(var\(--lab-bottom-action-inset\) \+ var\(--lab-bottom-action-size\) \+ 0\.15rem\)/);
+    expect(phytoLabSource).toMatch(/lineage-under-panel[\s\S]*top: var\(--lab-lineage-top\)[\s\S]*height: var\(--lab-lineage-height\)/);
+    expect(phylogeneticTreeSource).toMatch(/overflow-y: visible/);
+    expect(phylogeneticTreeSource).toMatch(/variant="dropdown"/);
+    expect(phylogeneticTreeSource).toMatch(/:dropdown-top="dropdownTop"/);
+    expect(lineageTreeDialogSource).toMatch(/dropdownStyle[\s\S]*--tree-dropdown-top[\s\S]*tree-backdrop\.dropdown[\s\S]*var\(--tree-dropdown-top/);
+    expect(lineageTreeDialogSource).toMatch(/tree-backdrop" :class="variant"[\s\S]*tree-sheet" :class="variant"/);
+    expect(lineageTreeDialogSource).toMatch(/variant: 'sheet'/);
     expect(lineageTreeDialogSource).toMatch(/Teleport to="body"[\s\S]*class="tree-backdrop"[\s\S]*class="tree-sheet"/);
+    expect(lineageTreeDialogSource).toMatch(/class="tree-title"[\s\S]*class="tree-header-actions"/);
+    expect(lineageTreeDialogSource).not.toMatch(/\.tree-sheet > header div \{/);
+    expect(lineageTreeDialogSource).toMatch(/\.tree-header-actions \{ @apply flex shrink-0 flex-row/);
     expect(lineageTreeDialogSource).toMatch(/class="lineage-canvas"[\s\S]*class="tree-connectors"[\s\S]*treeLayout\.nodes/);
     expect(lineageTreeDialogSource).toMatch(/layoutRow[\s\S]*row, column[\s\S]*childNodes\.slice\(1\)[\s\S]*nextRow\+\+/);
     expect(lineageTreeDialogSource).toMatch(/parent\.row === child\.row[\s\S]*H \$\{child\.x\}[\s\S]*V \$\{childY\} H \$\{child\.x\}/);
-    expect(phylogeneticTreeSource).toMatch(/class="mint"[\s\S]*emit\('mint'\)/);
-    expect(phylogeneticTreeSource).toMatch(/allow-new-lineage[\s\S]*allow-delete-selected[\s\S]*emit\('delete-subtree'\)/);
+    expect(phylogeneticTreeSource).toMatch(/class="mint[^"]*fc-control-chain[\s\S]*requestMint[\s\S]*emit\('mint'\)/);
+    expect(phylogeneticTreeSource).toMatch(/dnaLabel\(generation\)/);
+    expect(phylogeneticTreeSource).toMatch(/contextHashLabel\(generation\)/);
+    expect(phylogeneticTreeSource).toMatch(/\^\[0-9a-f\]\{12,\}/);
+    expect(phylogeneticTreeSource).toMatch(/genotypeContexts\(activeGeneration\)[\s\S]*selectSavedContext\(context\)/);
+    expect(phylogeneticTreeSource).toMatch(/activeContextTriggerLabel\(activeGeneration\)/);
+    expect(phylogeneticTreeSource).toMatch(/activeContextTitle\(activeGeneration\)[\s\S]*contextChemistryTraits\(activeGeneration\)[\s\S]*activeContextBadge\(activeGeneration\)/);
+    expect(phylogeneticTreeSource).toMatch(/contextChemistryTraits\(context\)[\s\S]*class="context-row-state">Use/);
+    expect(phylogeneticTreeSource).toMatch(/canRemoveLibraryContext\(activeGeneration, context\)[\s\S]*class="context-remove fc-control"[\s\S]*removeSavedContext\(context\)/);
+    expect(phytoLabSource).toMatch(/@remove-context="removeSavedContext"[\s\S]*lineageStore\.removeContextVariant\(activeNode\.value\.id, context\.id\)/);
+    expect(lineageStoreSource).toMatch(/removeContextVariant = \(nodeId, contextId\)[\s\S]*contextId === activeId[\s\S]*contextLibrary: node\.contextLibrary\.filter/);
+    expect(phylogeneticTreeSource).toMatch(/const contextBadgeLabel[\s\S]*replace\(\/\^ctx/);
+    expect(phylogeneticTreeSource).toMatch(/class="lineage-actions"[\s\S]*class="mint[^"]*fc-control-chain[\s\S]*class="context-menu"[\s\S]*Teleport to="body"[\s\S]*class="context-menu-panel fc-menu"[\s\S]*class="context-option context-create fc-menu-row"[\s\S]*emit\('new-context'\)/);
+    expect(phylogeneticTreeSource).not.toMatch(/class="generation-actions"/);
+    expect(phylogeneticTreeSource).not.toMatch(/class="context-new"/);
+    expect(phylogeneticTreeSource).toMatch(/placeContextPanel[\s\S]*actionAnchor = target\.closest\('\.lineage-actions'\)[\s\S]*actionRect\.right - width/);
+    expect(phylogeneticTreeSource).toMatch(/context-menu-panel fc-menu" :style="contextPanelStyle"/);
+    expect(phylogeneticTreeSource).toMatch(/generation-carousel[\s\S]*@scroll="contextOpen = false"/);
+    expect(uiReadmeSource).toMatch(/fc-menu/);
+    expect(phytoLabSource).toMatch(/@select-context="handleSelectContext"[\s\S]*setEnvironmentContextSource\(context\.source, 'lineage-saved'\)[\s\S]*lineageStore\.relinkContext\(targetNode, context\.source/);
+    expect(lineageTreeDialogSource).toMatch(/contextHashLabel\(entry\.node\)/);
+    expect(lineageTreeDialogSource).toMatch(/\^\[0-9a-f\]\{8,\}/);
+    expect(phylogeneticTreeSource).toMatch(/aria-label="Create chemical context"[\s\S]*<b class="fc-menu-row-title">New chemistry<\/b>/);
+    expect(phylogeneticTreeSource).not.toMatch(/contextMoleculeCount|contextSourceLabel/);
+    expect(phylogeneticTreeSource).toMatch(/class="context-delete fc-control fc-control-danger"[\s\S]*deleteActiveContext/);
+    expect(phylogeneticTreeSource).toMatch(/activeContextBadge = \(node: any\)[\s\S]*Default[\s\S]*Linked/);
+    expect(phylogeneticTreeSource).toMatch(/class="context-row-state"[\s\S]*Use[\s\S]*class="context-row-state">New/);
+    expect(phylogeneticTreeSource).not.toMatch(/context-action-text fc-chip/);
+    expect(phylogeneticTreeSource).not.toMatch(/class="context-warning"|class="context-empty"|context-menu-title/);
+    expect(phylogeneticTreeSource).not.toMatch(/\.context-menu-panel small \{/);
+    expect(phylogeneticTreeSource).toMatch(/closeOverlayKey[\s\S]*treeOpen\.value = false[\s\S]*contextOpen\.value = false/);
+    expect(phytoLabSource).toMatch(/togglePanel[\s\S]*closeLineageOverlays/);
+    expect(phytoLabSource).toMatch(/@overlay-open="closePanel"/);
+    expect(phylogeneticTreeSource).toMatch(/class="context-delete fc-control fc-control-danger"[\s\S]*:disabled="!state\('deleteContext'\)\.enabled"[\s\S]*deleteActiveContext/);
+    expect(phylogeneticTreeSource).toMatch(/allow-new-lineage[\s\S]*allow-delete-selected[\s\S]*emit\('delete-subtree', props\.selectedNodeId\)/);
+    expect(lineageTreeDialogSource).toMatch(/Start new lineage[\s\S]*<span>New<\/span>/);
+    expect(lineageTreeDialogSource).toMatch(/Delete selected lineage subtree[\s\S]*<span>Delete<\/span>/);
     expect(phytoLabSource).toMatch(/labMode = ref<'normal' \| 'mutation' \| 'new-lineage' \| 'chemical-context'>/);
     expect(phytoLabSource).toMatch(/labMode\.value === 'mutation'[\s\S]*acceptMutation[\s\S]*labMode\.value === 'new-lineage'[\s\S]*createRoot[\s\S]*labMode\.value === 'chemical-context'[\s\S]*relinkContext/);
+    expect(lineageStoreSource).toMatch(/localInheritedDescendantIds = \(nodeId\)[\s\S]*if \(child\.contextOverrideId\) continue[\s\S]*if \(child\.tonDnaId !== null && child\.tonDnaId !== undefined\) continue/);
+    expect(lineageStoreSource).toMatch(/reusableContextId = typeof options\.contextId === 'string'[\s\S]*optimisticContextId = reusableContextId \|\| draftContextId/);
+    expect(lineageStoreSource).toMatch(/attachContextLibraryEntry\(node, contextSource, \{ id: optimisticContextId \}\)[\s\S]*for \(const descendantId of localInheritedIds\)/);
+    expect(lineageStoreSource).toMatch(/replaceId: !reusableContextId && updated\.id === node\.id \? draftContextId : null/);
+    expect(lineageStoreSource).toMatch(/for \(const descendantId of localInheritedIds\)[\s\S]*effectiveContextId: context\.contextId[\s\S]*replaceId: reusableContextId \? null : draftContextId/);
     expect(actionButtonsSource).toMatch(/\$emit\('draft-again'\)/);
     expect(actionButtonsSource).toMatch(/draftMode === 'new-lineage'[\s\S]*draftMode === 'chemical-context'/);
+    expect(actionButtonsSource).toMatch(/draft-actions \.action-top-left[\s\S]*var\(--lab-mode-control-top/);
+    expect(actionButtonsSource).toMatch(/action-settings[\s\S]*var\(--lab-settings-bottom/);
+    expect(actionButtonsSource).toMatch(/<button v-if="!panelOpen" class="action-button fc-control action-settings"/);
+    expect(actionButtonsSource).toMatch(/--lab-action-slot: calc\(\(100vw - \(var\(--lab-action-gutter\) \* 2\)\) \/ 4\)[\s\S]*--lab-action-width: calc\(var\(--lab-action-slot\) - 0\.25rem\)/);
+    expect(actionButtonsSource).toMatch(/class="action-button fc-control/);
+    expect(uiReadmeSource).toMatch(/fc-control/);
+    expect(actionButtonsSource).toMatch(/\.action-button[\s\S]*width: var\(--lab-action-width\)[\s\S]*height: var\(--lab-action-size\)/);
+    expect(actionButtonsSource).toMatch(/--growth-progress[\s\S]*linear-gradient\(to right/);
+    expect(actionButtonsSource).toMatch(/action-mutate[^"]*fc-control-accent|fc-control-accent[^"]*action-mutate/);
+    expect(actionButtonsSource).toMatch(/action-keep[^"]*fc-control-primary|fc-control-primary[^"]*action-keep/);
+    expect(actionButtonsSource).toMatch(/action-grow-ten[^"]*fc-control-primary|fc-control-primary[^"]*action-grow-ten/);
+    expect(actionButtonsSource).not.toMatch(/conic-gradient|active:scale-\[0\.98\]/);
+    expect(actionButtonsSource).not.toMatch(/--lab-action-x1|--lab-action-x2|--lab-action-x3|--lab-action-x4/);
+    expect(actionButtonsSource).toMatch(/draftMode === 'chemical-context' \? 'Randomize chemical context'/);
     expect(labPanelSource).toMatch(/workflowMode === 'new-lineage'[\s\S]*New lineage[\s\S]*Chemical context/);
+    expect(labPanelSource).toMatch(/panelOpen && workflowMode !== 'normal'/);
+    expect(labPanelSource).toMatch(/panel-popup-body-chemistry/);
+    expect(labPanelSource).not.toMatch(/chem-settings-panel|top-panel-button/);
+    expect(labPanelSource).not.toMatch(/Select a lineage context/);
+    expect(labPanelSource).toMatch(/lab-stats-panels[\s\S]*absolute right-2[\s\S]*flex-wrap[\s\S]*width: min\(12\.5rem/);
+    expect(labPanelSource).toMatch(/expression-card \{ @apply h-9 min-w-0 basis-full/);
+    expect(labPanelSource).toMatch(/workflow-indicator[\s\S]*top: var\(--lab-mode-control-top/);
+    expect(labPanelSource).toMatch(/\.panel-popup \{[\s\S]*top: var\(--lab-popup-top[\s\S]*bottom: var\(--lab-popup-bottom/);
   });
 
   it('places through the shared lineage tree and removes only from a Garden cell', () => {
@@ -205,9 +350,38 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/action === 'resetGardenPlacement'[\s\S]*gardenAge: 0[\s\S]*pendingPollen: 0[\s\S]*pendingSeeds: 0/);
   });
 
+  it('requires an explicit context choice before placing a genotype with linked context variants', () => {
+    expect(gardenTabSource).toMatch(/placementContextChoice = ref/);
+    expect(gardenTabSource).toMatch(/const nodeContextChoices = \(node: any\)[\s\S]*node\?\.contextLibrary/);
+    expect(gardenTabSource).toMatch(/if \(contexts\.length > 1\)[\s\S]*placementContextChoice\.value = \{ item, node: sourceNode, slotIndex: selectedSlot\.value, contexts \}/);
+    expect(gardenTabSource).toMatch(/confirmPlacementContext[\s\S]*placeItemWithContext\(choice\.item, choice\.node, context, choice\.slotIndex\)/);
+    expect(gardenTabSource).toMatch(/lineageStore\.relinkContext\(node, context\.source, \{ contextId: context\.id, name: context\.name \}\)/);
+    expect(gardenTabSource).toMatch(/await garden\.place\(placedSource, slotIndex\)/);
+  });
+
+  it('removes deleted lineage subtrees from Garden persistence', () => {
+    expect(phytoLabSource).toMatch(/confirmSubtreeDeletion[\s\S]*gardenStore\.forgetNodes\(\[\.\.\.removedIds\]\)/);
+    expect(gardenStoreSource).toMatch(/const forgetNodes = \(nodeIds\)[\s\S]*items\.value = items\.value\.filter\(\(item\) => !removed\.has\(item\.nodeId\)\)[\s\S]*persistLocalState\(\)/);
+  });
+
   it('uses the five production tabs and keeps chemistry inside Lab context editing', () => {
     expect(bottomNavigationSource).toMatch(/'chain'[\s\S]*'garden'[\s\S]*'lab'[\s\S]*'market'[\s\S]*'social'/);
     expect(bottomNavigationSource).not.toMatch(/id: 'chemistry'/);
-    expect(labPanelSource).toMatch(/workflowMode === 'chemical-context'[\s\S]*ChemicalRenderer/);
+    expect(labPanelSource).toMatch(/workflowMode === 'chemical-context'[\s\S]*ContextChemistryEditor/);
+    expect(labPanelSource).not.toMatch(/showContextModal|Load Chemical Context|header-context-actions|header-tools|Save current context/);
+    expect(labPanelSource).not.toMatch(/ChemicalRenderer/);
+    expect(rendererSource).not.toMatch(/@add-chem|@add-notation-chem|@load-context|:chemicals|creation-context-source|handleAddChem|handleLoadContext/);
+    expect(phylogeneticTreeSource).toMatch(/class="context-menu-trigger fc-control"[\s\S]*genotypeContexts\(activeGeneration\)[\s\S]*emit\('select-context', context\)/);
+    expect(phylogeneticTreeSource).toMatch(/startNewContext[\s\S]*contextOpen\.value = false[\s\S]*treeOpen\.value = false[\s\S]*emit\('new-context'\)/);
+    expect(contextChemistryEditorSource).toMatch(/class="editor-status"[\s\S]*context-strip[\s\S]*saved-strip[\s\S]*sandbox-panel[\s\S]*PeriodicTable compact[\s\S]*pushSandboxToContext/);
+    expect(contextChemistryEditorSource).toMatch(/saved-strip[\s\S]*flowerStore\.customChemicals[\s\S]*pushSavedMoleculeToContext/);
+    expect(contextChemistryEditorSource).not.toMatch(/activeTab|context-editor-tabs|registry-layout|registry-section|chemicalStore\.allContexts|loadSavedContext|randomize-context|Shuffle|current-context-rail/);
+    expect(contextChemistryEditorSource).toMatch(/\.context-editor \{ @apply flex h-full min-h-0 flex-col gap-2 overflow-hidden/);
+    expect(contextChemistryEditorSource).toMatch(/\.builder-layout \{ @apply grid min-h-0 flex-1/);
+    expect(contextChemistryEditorSource).toMatch(/\.sandbox-panel \{ @apply grid min-h-0 overflow-hidden grid-cols-\[minmax\(0,1fr\)_4\.75rem\]/);
+    expect(periodicTableSource).toMatch(/compactRadii[\s\S]*compactRows[\s\S]*compactMaxCellSize[\s\S]*compactGridStyle/);
+    expect(periodicTableSource).toMatch(/--compact-cell-rows[\s\S]*Math\.ceil\(compactMaxCellSize\.value \/ 2\)/);
+    expect(periodicTableSource).toMatch(/v-if="compact"[\s\S]*:style="compactGridStyle"[\s\S]*R\{\{ radius\.toFixed\(1\) \}\}[\s\S]*V\{\{ row\.valence \}\}[\s\S]*compact-element-button/);
+    expect(periodicTableSource).toMatch(/\.compact-matrix \{[\s\S]*overflow-auto[\s\S]*grid-template-rows:[\s\S]*var\(--compact-cell-rows\)[\s\S]*\.matrix-cell \{ @apply grid min-h-0 grid-cols-2 content-start gap-1 overflow-hidden/);
   });
 });

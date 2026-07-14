@@ -36,6 +36,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const percentage = computed(() => {
+  if (!Number.isFinite(props.max) || props.max <= 0) return 0
   return Math.min(100, Math.max(0, (props.value / props.max) * 100))
 })
 
@@ -63,10 +64,10 @@ const colorClasses = computed(() => {
 }
 
 .progress-bar {
-  @apply w-full h-2 bg-dark-700 rounded-full overflow-hidden;
+  @apply h-1.5 w-full overflow-hidden rounded-full bg-dark-700;
 }
 
 .progress-fill {
-  @apply h-full rounded-full transition-all duration-500 ease-out;
+  @apply h-full rounded-full transition-[width] duration-500 ease-out;
 }
 </style>

@@ -24,6 +24,7 @@ export class Hypergraph {
       this.indexEdge(edge, 1);
     }
     this.MAX_VERTICES = config.hypergraph.maxVertices;
+    this.capacityBlockedRequired = 0;
   }
 
   edgeArray(edge) {
@@ -369,7 +370,10 @@ export class Hypergraph {
 
   executeRewriteSpec(vertex, encodedMatch, encodedAction, context = null) {
     if (!this.vertexInfo.has(vertex)) return { added: [], removed: [] };
-    if (this.vertexInfo.size >= this.MAX_VERTICES) return { added: [], removed: [] };
+    if (this.vertexInfo.size >= this.MAX_VERTICES) {
+      this.capacityBlockedRequired = Math.max(this.capacityBlockedRequired, 1);
+      return { added: [], removed: [] };
+    }
 
     if (this.faceByKey.size === 0) return this.seedClosedSurface(vertex);
 
@@ -848,6 +852,7 @@ export class Hypergraph {
 
   applyRewriteCandidate(candidate) {
     if (this.vertexInfo.size + candidate.allocations.length > this.MAX_VERTICES) {
+      this.capacityBlockedRequired = Math.max(this.capacityBlockedRequired, candidate.allocations.length);
       return { added: [], removed: [] };
     }
 
@@ -926,7 +931,10 @@ export class Hypergraph {
   }
 
   seedClosedSurface(vertex) {
-    if (this.vertexInfo.size + 3 > this.MAX_VERTICES) return { added: [], removed: [] };
+    if (this.vertexInfo.size + 3 > this.MAX_VERTICES) {
+      this.capacityBlockedRequired = Math.max(this.capacityBlockedRequired, 3);
+      return { added: [], removed: [] };
+    }
     const a = this.allocateVertex();
     const b = this.allocateVertex();
     const c = this.allocateVertex();

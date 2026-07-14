@@ -147,11 +147,11 @@ const scrollToSection = (id) => {
 
 <style scoped>
 .guide-view {
-  @apply h-full overflow-y-auto bg-void px-3 pb-6 pt-3 text-white sm:px-5;
+  @apply h-full overflow-y-auto bg-transparent px-3 pb-6 pt-3 text-white sm:px-5;
 }
 
 .guide-hero {
-  @apply rounded-lg border border-glass-border bg-white/[0.03] p-4;
+  @apply rounded-2xl border border-glass-border bg-dark-900 p-4 shadow-surface;
 }
 
 .guide-kicker {
@@ -167,7 +167,7 @@ const scrollToSection = (id) => {
 }
 
 .guide-search {
-  @apply sticky top-0 z-20 mt-3 flex h-11 items-center gap-2 rounded-lg border border-glass-border bg-substrate/95 px-3 backdrop-blur-glass;
+  @apply sticky top-0 z-20 mt-3 flex h-11 items-center gap-2 rounded-xl border border-glass-border bg-dark-950/95 px-3 shadow-surface backdrop-blur-xl;
 }
 
 .guide-search input {
@@ -179,7 +179,7 @@ const scrollToSection = (id) => {
 }
 
 .guide-highlight {
-  @apply rounded-lg border border-white/5 bg-white/[0.03] p-3;
+  @apply rounded-xl border border-glass-border bg-dark-900 p-3;
 }
 
 .guide-highlight span {
@@ -191,11 +191,11 @@ const scrollToSection = (id) => {
 }
 
 .guide-chip-row {
-  @apply sticky top-14 z-10 -mx-3 mt-3 flex gap-2 overflow-x-auto border-y border-glass-border bg-void/95 px-3 py-2 backdrop-blur-glass sm:-mx-5 sm:px-5;
+  @apply sticky top-14 z-10 -mx-3 mt-3 flex gap-2 overflow-x-auto border-y border-glass-border bg-dark-950/95 px-3 py-2 backdrop-blur-xl sm:-mx-5 sm:px-5;
 }
 
 .guide-chip {
-  @apply shrink-0 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-[10px] text-dark-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70;
+  @apply min-h-9 shrink-0 rounded-full border border-glass-border bg-dark-900 px-3 py-2 text-[10px] text-dark-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70;
 }
 
 .guide-chip.active {
@@ -231,7 +231,7 @@ const scrollToSection = (id) => {
 }
 
 .guide-steps li {
-  @apply rounded-lg border border-white/5 bg-white/[0.03] p-3;
+  @apply rounded-xl border border-glass-border bg-dark-900 p-3;
 }
 
 .guide-steps strong {

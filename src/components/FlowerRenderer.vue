@@ -4,17 +4,12 @@
     
     <LabPanel 
       v-if="showControls"
-      :chemicals="chemicalsList"
       :stats="flowerStats"
       :mutation-mode="mutationMode"
       :workflow-mode="workflowMode"
       :mutation-params="mutationParams"
       :genome-length="genomeLength || derivedGenomeLength"
       :panel-open="panelOpen"
-      :creation-context-source="flowerCreationContextSource"
-      @add-chem="handleAddChem"
-      @add-notation-chem="handleAddNotationChem"
-      @load-context="handleLoadContext"
       @close-panel="$emit('close-panel')"
       @toggle-panel="$emit('toggle-panel')"
       @regrow-flower="$emit('regrow-flower', $event)"
@@ -40,7 +35,6 @@ import { orientTriangleIndices } from "../flower/triangleOrientation.js";
 import { decodeBakedMesh, encodeBakedMesh } from "../flower/bakedMesh.js";
 import { config } from "../config.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
-import { useChemicalStore } from "../store/chemicalStore.js";
 import { useFlowerStore } from "../store/flowerStore.js";
 import { useUiStore } from "../store/uiStore";
 import LabPanel from "./lab/LabPanel.vue";
@@ -166,26 +160,6 @@ const gpuDebugInfo = ref({
 });
 const gpuError = ref(null);
 
-// Stats for LabPanel
-const chemicalsList = computed(() => {
-  if (!flower.value) return [];
-  const targetMap = flower.value.externalChemicals;
-  if (!targetMap) return [];
-  
-  return Array.from(targetMap.values())
-    .filter(item => item.amount > 0.01)
-    .map(item => {
-      return {
-        id: item.id,
-        name: item.name,
-        notation: item.notation,
-        amount: item.amount,
-        chemical: item.chemical,
-        props: item.chemical ? item.chemical.deriveMolecularProperties() : {}
-      };
-    });
-});
-
 const flowerStats = computed(() => {
   if (!flower.value) return { cellCount: 0, age: 0, geneExecPercent: 0 };
   
@@ -230,13 +204,6 @@ const derivedGenomeLength = computed(() => (
   || 0
 ));
 
-const flowerCreationContextSource = computed(() => (
-  Array.isArray(props.flower?.creationContextSource)
-    ? props.flower.creationContextSource
-    : []
-));
-
-
 let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPass, mesh, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
 let rootIndicatorFrame = null;
 let gpuRafId = null;
@@ -278,25 +245,6 @@ function handleGrow(amount, maxNewCells = null) {
   });
 }
 
-function handleAddChem(chemInput, amount = 10.0) {
-  if (!bioWorker.value) return;
-  const payload = typeof chemInput === 'object'
-    ? { molecule: chemInput, amount, target: 'env' }
-    : { chemId: chemInput, amount, target: 'env' };
-  bioWorker.value.postMessage({
-    type: "inject",
-    data: payload
-  });
-}
-
-function handleAddNotationChem(notation) {
-  if (!bioWorker.value) return;
-  bioWorker.value.postMessage({
-    type: "inject",
-    data: { notation, amount: 10.0, target: 'env' }
-  });
-}
-
 function cloneContextForWorker(contextSource) {
   if (!Array.isArray(contextSource)) return [];
   return contextSource
@@ -327,22 +275,6 @@ function replaceEnvironmentContext(contextSource) {
       molecules
     }
   });
-}
-
-function handleLoadContext(contextId, multiplier = 1) {
-  const chemicalStore = useChemicalStore();
-  const molecules = chemicalStore.loadContext(contextId);
-  if (!molecules || molecules.length === 0) {
-    console.warn('No molecules in context', contextId);
-    return;
-  }
-  chemicalStore.setCurrentContext(contextId);
-  const sourceAmount = Math.max(1, Number(flowerStore.defaultContextAmount) || 1) * Math.max(1, Number(multiplier) || 1);
-  const contextPayload = molecules.map(mol => ({
-    molecule: mol.serialize(),
-    amount: sourceAmount
-  }));
-  flowerStore.setEnvironmentContextSource(contextPayload, "saved");
 }
 
 function postContextSettings() {

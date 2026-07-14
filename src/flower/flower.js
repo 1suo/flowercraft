@@ -672,6 +672,7 @@ export class Flower {
 
   async grow(options = {}) {
     const originalMaxVertices = this.graph.MAX_VERTICES;
+    this.graph.capacityBlockedRequired = 0;
     const hasMaxNewCells = options?.maxNewCells !== null
       && options?.maxNewCells !== undefined
       && options?.maxNewCells !== '';
@@ -776,6 +777,7 @@ export class Flower {
     } finally {
       this.graph.MAX_VERTICES = originalMaxVertices;
     }
+    return { capacityBlockedRequired: this.graph.capacityBlockedRequired };
   }
 
   // Helper: Get neighbor IDs from hypergraph

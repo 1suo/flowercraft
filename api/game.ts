@@ -1,8 +1,9 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db, DocumentSnapshot } from './_utils/database.js';
-import { ECONOMY, TASKS, resourceLimits, utcDayKey } from './_utils/economy.js';
+import { ECONOMY, TASKS, growthRefillCost, resourceLimits, utcDayKey } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
-import { notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users.js';
+import { bumpUserRevision, hasVisibleUserChange, notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users.js';
+import { lineageMintRecorderId } from '../src/contracts/lineage.js';
 
 type PendingNotification = { userId: string; id: string; type: string; title: string; message: string };
 
@@ -17,22 +18,44 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const now = Date.now();
     const userId = String(telegram.id);
     const userRef = db.collection('users').doc(userId);
+    const refillReservationCandidates = action === 'refillGrowth'
+      ? (await userRef.collection('growthReservations').where('status', '==', 'reserved').limit(50).get()).docs
+      : [];
     const mintedNodeId = action === 'recordMint' ? asString(payload.nodeId, 'node_id', 80) : null;
-    const eventRef = db.collection('gameEvents').doc(`${userId}_${mintedNodeId ? `mint-${mintedNodeId}` : requestId}`);
+    const claimedTaskId = action === 'claimTask' ? asString(payload.taskId, 'task_id', 80) : null;
+    const eventKey = mintedNodeId
+      ? `mint-${mintedNodeId}`
+      : claimedTaskId
+        ? `task-${claimedTaskId}`
+        : action === 'claimDaily'
+          ? `daily-${utcDayKey(now)}`
+          : requestId;
+    const eventRef = db.collection('gameEvents').doc(`${userId}_${eventKey}`);
     const result = await db.runTransaction(async (tx) => {
       const [eventDoc, userDoc] = await Promise.all([tx.get(eventRef), tx.get(userRef)]);
       if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
-      let user = rollUserRecord(userDoc.data() || {}, now);
-      if (eventDoc.exists) return { user, result: eventDoc.data()?.result || { repeated: true } };
+      const source = userDoc.data() || {};
+      let user = rollUserRecord(source, now);
+      if (eventDoc.exists) {
+        if (hasVisibleUserChange(source, user, now)) {
+          bumpUserRevision(user);
+          tx.set(userRef, user);
+        }
+        return { user, result: eventDoc.data()?.result || { repeated: true } };
+      }
 
       let reservationDoc: DocumentSnapshot | null = null;
       let referrerDoc: DocumentSnapshot | null = null;
       let gardenDoc: DocumentSnapshot | null = null;
       let gardenNodeDoc: DocumentSnapshot | null = null;
       let mintedNodeDoc: DocumentSnapshot | null = null;
+      let refillReservationDocs: DocumentSnapshot[] = [];
       if (action === 'commitGrowth') {
         const reservationId = asString(payload.reservationId, 'reservation_id', 80);
         reservationDoc = await tx.get(userRef.collection('growthReservations').doc(reservationId));
+      }
+      if (action === 'refillGrowth' && refillReservationCandidates.length) {
+        refillReservationDocs = await Promise.all(refillReservationCandidates.map((reservation) => tx.get(reservation.ref)));
       }
       if (action === 'acceptMutation' && user.referredBy) {
         referrerDoc = await tx.get(db.collection('users').doc(String(user.referredBy)));
@@ -92,13 +115,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           break;
         }
         case 'refillGrowth': {
-          const missingCells = Math.max(0, limits.growthCells - user.growth.usedCells);
-          if (!missingCells) throw new ApiError(409, 'growth_full', 'Growth energy is already full');
-          if (user.growth.reservedCells) throw new ApiError(409, 'growth_reserved', 'Finish pending growth before refilling');
-          const cost = Math.ceil(missingCells / ECONOMY.refillCellsPerCoin);
+          let recoveredReservedCells = 0;
+          for (const reservationDoc of refillReservationDocs) {
+            const reservation = reservationDoc.data() || {};
+            if (reservation.status !== 'reserved') continue;
+            if (Number(reservation.createdAt) < Number(user.growth.windowStartedAt)) continue;
+            const allowedCells = Math.max(0, Number(reservation.allowedCells) || 0);
+            recoveredReservedCells += allowedCells;
+            tx.update(reservationDoc.ref, {
+              status: 'settled_by_refill',
+              actualCells: allowedCells,
+              settledAt: now,
+            });
+          }
+          const unsettledReservedCells = Math.max(0, user.growth.reservedCells - recoveredReservedCells);
+          if (unsettledReservedCells) {
+            throw new ApiError(409, 'growth_reserved', 'Growth reservation changed; retry refill');
+          }
+          const consumedCells = Math.min(limits.growthCells, Math.max(0, user.growth.usedCells) + recoveredReservedCells);
+          if (!consumedCells) throw new ApiError(409, 'growth_full', 'Growth energy is already full');
+          const cost = growthRefillCost(consumedCells);
           if (!spendCoins(user, cost)) throw new ApiError(409, 'insufficient_coins', 'Not enough coins to refill growth');
           user.growth = { windowStartedAt: now, usedCells: 0, reservedCells: 0 };
-          actionResult = { cost };
+          actionResult = { cost, recoveredReservedCells };
           break;
         }
         case 'acceptMutation': {
@@ -120,7 +159,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           }
 
           if (referrerDoc?.exists) {
-            const referrer = rollUserRecord(referrerDoc.data() || {}, now);
+            const referrerSource = referrerDoc.data() || {};
+            const referrer = rollUserRecord(referrerSource, now);
             if (!user.referralRewarded) {
               user.referralRewarded = true;
               referrer.coins += ECONOMY.referralCoins;
@@ -158,11 +198,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                   id: 'license-qualified-referrals',
                   type: 'license',
                   title: 'License unlocked',
-                  message: 'Five qualified referrals unlocked the Edenica License.',
+                  message: `${ECONOMY.licenseReferralCount} qualified referrals unlocked the Edenica License.`,
                 });
               }
             }
-            tx.set(referrerDoc.ref, referrer);
+            if (hasVisibleUserChange(referrerSource, referrer, now)) {
+              bumpUserRevision(referrer);
+              tx.set(referrerDoc.ref, referrer);
+            }
           }
           user.coins += rewardCoins;
           actionResult = { generation: user.acceptedGenerations, rewardCoins };
@@ -202,8 +245,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           if (!mintedNodeDoc?.exists || mintedNodeDoc.data()?.tonDnaId === null || mintedNodeDoc.data()?.tonDnaId === undefined) {
             throw new ApiError(409, 'mint_not_confirmed', 'The lineage node is not confirmed on TON');
           }
-          if (String(mintedNodeDoc.data()?.creatorId || '') !== userId) {
-            throw new ApiError(403, 'mint_creator_required', 'Only the lineage creator records this mint');
+          if (lineageMintRecorderId(mintedNodeDoc.data()) !== userId) {
+            throw new ApiError(403, 'mint_creator_required', 'Only the authenticated minter records this mint');
           }
           user.mintedLineages += 1;
           user.taskProgress.mintedLineages = user.mintedLineages;
@@ -213,6 +256,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         case 'claimTask': {
           const task = TASKS[user.taskIndex];
           if (!task) throw new ApiError(409, 'tasks_complete', 'All launch tasks are complete');
+          if (task.id !== claimedTaskId) throw new ApiError(409, 'task_changed', 'The active task changed; refresh before claiming');
           const progress = Math.max(0, Number(user.taskProgress?.[task.metric]) || 0);
           if (progress < task.target) throw new ApiError(409, 'task_incomplete', 'Current task is not complete');
           user.coins += task.rewardCoins;
@@ -233,6 +277,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const ownNotifications = notifications.filter((item) => item.userId === userId).length;
       user.unreadNotifications += ownNotifications;
+      bumpUserRevision(user);
       tx.set(userRef, user);
       for (const notification of notifications) {
         notificationWrite(tx, db, notification.userId, notification.id, notification, now);

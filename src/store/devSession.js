@@ -1,40 +1,105 @@
+import { POLLEN_LEAGUES, projectTaskState } from '../contracts/progression.js';
+import { ECONOMY, growthRefillCost, nextUtcDay, resourceLimits, utcDayKey } from '../contracts/economy.js';
+import { gardenProtectionFor, lineageNodeForUser, lineageOwnership } from '../contracts/lineage.js';
+import { canonicalTonAddress } from '../contracts/tonAddress.js';
+import { isCompleteUserSnapshot } from '../contracts/userState.js';
+
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const DEVELOPMENT_SESSION_VERSION = 1;
 const DEVELOPMENT_SESSION_KEY = 'flowercraft:development-session:v1';
 
 export function createDevelopmentSession(now = Date.now(), options = {}) {
-  const snapshot = {
+  let developmentTaskIndex = 0;
+  let developmentTaskProgress = { maxAge: 0, maxCells: 0, mintedLineages: 0, acceptedGenerations: 0 };
+  const defaultSnapshot = {
     id: 'dev-gardener',
     name: 'Development Garden',
     username: 'dev_gardener',
+    photoUrl: null,
+    stateRevision: 0,
     license: { active: true, source: 'development', grantedAt: now },
     coins: 2_500,
     pollen: 250,
-    growth: { limit: 20_000, used: 0, reserved: 0, remaining: 20_000, resetsAt: now + 4 * 60 * 60 * 1_000, refillCost: 1_000 },
-    seeds: { limit: 100, used: 0, remaining: 100, resetsAt: now + 24 * 60 * 60 * 1_000 },
-    dailyBonus: { claimable: true, coins: 25 },
-    referral: { code: 'DEV-GARDEN', link: null, count: 0, qualifiedCount: 0, licenseTarget: 5, referredBy: null, vip: false },
+    growth: { limit: ECONOMY.licenseGrowthCells, used: 0, reserved: 0, remaining: ECONOMY.licenseGrowthCells, resetsAt: now + ECONOMY.growthWindowMs, refillCost: 0 },
+    seeds: { limit: ECONOMY.licenseSeeds, used: 0, remaining: ECONOMY.licenseSeeds, resetsAt: nextUtcDay(now) },
+    dailyBonus: { claimable: true, coins: ECONOMY.dailyCoins },
+    referral: { code: 'DEV-GARDEN', count: 0, qualifiedCount: 0, licenseTarget: ECONOMY.licenseReferralCount, referredBy: null, vip: false },
     acceptedGenerations: 0,
     mintedLineages: 0,
     walletAddress: null,
     unreadNotifications: 0,
-    league: { id: 'sprout', name: 'Sprout', min: 0, max: 499 },
-    task: { complete: false, index: 0, current: { id: 'age-10', title: 'Grow a flower to age 10', metric: 'maxAge', target: 10, rewardCoins: 25, progress: 0, claimable: false }, upcoming: [] },
-    acquiredNodeIds: [],
+    league: { ...POLLEN_LEAGUES[0] },
+    task: projectTaskState(developmentTaskIndex, developmentTaskProgress),
+  };
+  const snapshot = clone(defaultSnapshot);
+  const metadata = { acquiredNodeIds: [], referralLink: null };
+  let dailyBonusDay = null;
+  const resetUserState = () => {
+    for (const key of Object.keys(snapshot)) delete snapshot[key];
+    Object.assign(snapshot, clone(defaultSnapshot));
+    metadata.acquiredNodeIds = [];
+    metadata.referralLink = null;
+    dailyBonusDay = null;
+    developmentTaskIndex = 0;
+    developmentTaskProgress = { maxAge: 0, maxCells: 0, mintedLineages: 0, acceptedGenerations: 0 };
   };
   const contexts = new Map();
   const nodes = new Map();
   const garden = new Map();
   const reservations = new Map();
+  const gameEvents = new Map();
   let sequence = 0;
   let gardenSpotCount = 1;
+  let gardenPlacementRevision = 0;
   const storage = options.storage === undefined ? globalThis.localStorage : options.storage;
   const storageKey = options.storageKey || DEVELOPMENT_SESSION_KEY;
+  const rollResourceWindows = () => {
+    const before = JSON.stringify({ growth: snapshot.growth, seeds: snapshot.seeds, dailyBonus: snapshot.dailyBonus });
+    const limits = resourceLimits(Boolean(snapshot.license?.active));
+    if (snapshot.growth && Number.isSafeInteger(snapshot.growth.used) && Number.isSafeInteger(snapshot.growth.reserved)) {
+      if (now >= Number(snapshot.growth.resetsAt)) {
+        snapshot.growth.used = 0;
+        snapshot.growth.reserved = 0;
+        snapshot.growth.resetsAt = now + ECONOMY.growthWindowMs;
+        reservations.clear();
+      }
+      snapshot.growth.limit = limits.growthCells;
+      snapshot.growth.used = Math.min(snapshot.growth.used, limits.growthCells);
+      snapshot.growth.reserved = Math.min(snapshot.growth.reserved, Math.max(0, limits.growthCells - snapshot.growth.used));
+      snapshot.growth.remaining = limits.growthCells - snapshot.growth.used - snapshot.growth.reserved;
+      snapshot.growth.refillCost = growthRefillCost(snapshot.growth.used);
+    }
+    if (snapshot.seeds && Number.isSafeInteger(snapshot.seeds.used)) {
+      if (now >= Number(snapshot.seeds.resetsAt)) {
+        snapshot.seeds.used = 0;
+        snapshot.seeds.resetsAt = nextUtcDay(now);
+      }
+      snapshot.seeds.limit = limits.seeds;
+      snapshot.seeds.used = Math.min(snapshot.seeds.used, limits.seeds);
+      snapshot.seeds.remaining = limits.seeds - snapshot.seeds.used;
+    }
+    if (snapshot.dailyBonus) {
+      snapshot.dailyBonus.coins = ECONOMY.dailyCoins;
+      snapshot.dailyBonus.claimable = dailyBonusDay !== utcDayKey(now);
+    }
+    if (JSON.stringify({ growth: snapshot.growth, seeds: snapshot.seeds, dailyBonus: snapshot.dailyBonus }) !== before) {
+      snapshot.stateRevision = Math.max(0, Number(snapshot.stateRevision) || 0) + 1;
+    }
+  };
 
   try {
     const saved = JSON.parse(storage?.getItem(storageKey) || 'null');
     if (saved?.version === DEVELOPMENT_SESSION_VERSION) {
       Object.assign(snapshot, saved.snapshot || {});
+      const acquiredNodeIds = Array.isArray(saved.metadata?.acquiredNodeIds)
+        ? saved.metadata.acquiredNodeIds
+        : (Array.isArray(snapshot.acquiredNodeIds) ? snapshot.acquiredNodeIds : []);
+      metadata.acquiredNodeIds = [...new Set(acquiredNodeIds.map(String))];
+      metadata.referralLink = typeof saved.metadata?.referralLink === 'string'
+        ? saved.metadata.referralLink
+        : (typeof snapshot.referral?.link === 'string' ? snapshot.referral.link : null);
+      delete snapshot.acquiredNodeIds;
+      if (snapshot.referral) delete snapshot.referral.link;
       const currentLicense = snapshot.license || {};
       const legacyLicense = snapshot.premium || {};
       snapshot.license = currentLicense.active ? currentLicense : legacyLicense.active ? legacyLicense : currentLicense;
@@ -42,21 +107,47 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         Math.max(0, Math.floor(Number(snapshot.pollen) || 0)) + Math.max(0, Math.floor(Number(snapshot.points) || 0)));
       snapshot.referral = {
         ...snapshot.referral,
-        licenseTarget: snapshot.referral?.licenseTarget ?? snapshot.referral?.premiumTarget ?? 5,
+        licenseTarget: snapshot.referral?.licenseTarget ?? snapshot.referral?.premiumTarget ?? ECONOMY.licenseReferralCount,
       };
       delete snapshot.premium;
       delete snapshot.points;
       delete snapshot.pointCoinRemainder;
       delete snapshot.referral.premiumTarget;
       for (const [key, value] of saved.contexts || []) contexts.set(key, value);
-      for (const [key, value] of saved.nodes || []) nodes.set(key, value);
+      for (const [key, value] of saved.nodes || []) {
+        const node = { ...value };
+        delete node.ownership;
+        delete node.canManage;
+        delete node.canDelete;
+        delete node.canMint;
+        delete node.canPlace;
+        nodes.set(key, node);
+      }
       for (const [key, value] of saved.garden || []) garden.set(key, value);
       for (const [key, value] of saved.reservations || []) reservations.set(key, value);
+      for (const [key, value] of saved.gameEvents || []) gameEvents.set(key, value);
+      dailyBonusDay = typeof saved.dailyBonusDay === 'string'
+        ? saved.dailyBonusDay
+        : (snapshot.dailyBonus?.claimable === false ? utcDayKey(now) : null);
       sequence = Math.max(0, Number(saved.sequence) || 0);
       gardenSpotCount = Math.max(1, Number(saved.gardenSpotCount) || 1);
+      gardenPlacementRevision = Math.max(0, Math.floor(Number(saved.gardenPlacementRevision) || 0));
+      developmentTaskIndex = Math.max(0, Math.floor(Number(saved.developmentTaskIndex ?? snapshot.task?.index) || 0));
+      developmentTaskProgress = {
+        ...developmentTaskProgress,
+        ...(saved.developmentTaskProgress || {}),
+        mintedLineages: Math.max(0, Number(saved.developmentTaskProgress?.mintedLineages ?? snapshot.mintedLineages) || 0),
+        acceptedGenerations: Math.max(0, Number(saved.developmentTaskProgress?.acceptedGenerations ?? snapshot.acceptedGenerations) || 0),
+      };
+      if (!saved.developmentTaskProgress && snapshot.task?.current?.metric) {
+        developmentTaskProgress[snapshot.task.current.metric] = Math.max(0, Number(snapshot.task.current.progress) || 0);
+      }
+      snapshot.task = projectTaskState(developmentTaskIndex, developmentTaskProgress);
+      rollResourceWindows();
+      if (!isCompleteUserSnapshot(snapshot)) resetUserState();
     }
   } catch {
-    // A malformed or unavailable browser cache starts a clean development session.
+    resetUserState();
   }
 
   const persist = () => {
@@ -64,6 +155,8 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       storage?.setItem(storageKey, JSON.stringify({
         version: DEVELOPMENT_SESSION_VERSION,
         snapshot,
+        metadata,
+        dailyBonusDay,
         contexts: [...contexts],
         nodes: [...nodes],
         garden: [...garden].map(([key, item]) => {
@@ -71,8 +164,12 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
           return [key, metadata];
         }),
         reservations: [...reservations],
+        gameEvents: [...gameEvents],
         sequence,
         gardenSpotCount,
+        gardenPlacementRevision,
+        developmentTaskIndex,
+        developmentTaskProgress,
       }));
     } catch {
       // The development fallback remains usable when browser storage is unavailable.
@@ -80,24 +177,52 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   };
 
   const id = (prefix) => `${prefix}-dev-${++sequence}`;
+  const userSnapshot = () => ({
+    ...clone(snapshot),
+    acquiredNodeIds: [...metadata.acquiredNodeIds],
+    referral: { ...clone(snapshot.referral), link: metadata.referralLink },
+  });
   const recalculateGrowth = () => {
     snapshot.growth.remaining = Math.max(0, snapshot.growth.limit - snapshot.growth.used - snapshot.growth.reserved);
-    snapshot.growth.refillCost = Math.ceil(Math.max(0, snapshot.growth.limit - snapshot.growth.used) / 20);
+    snapshot.growth.refillCost = growthRefillCost(snapshot.growth.used);
   };
+  const refreshTask = () => { snapshot.task = projectTaskState(developmentTaskIndex, developmentTaskProgress); };
   const updateTask = ({ age = 0, cellCount = 0 } = {}) => {
-    const task = snapshot.task.current;
-    if (!task) return;
-    if (task.metric === 'maxAge') task.progress = Math.max(task.progress, Number(age) || 0);
-    if (task.metric === 'maxCells') task.progress = Math.max(task.progress, Number(cellCount) || 0);
-    task.claimable = task.progress >= task.target;
+    developmentTaskProgress.maxAge = Math.max(developmentTaskProgress.maxAge, Number(age) || 0);
+    developmentTaskProgress.maxCells = Math.max(developmentTaskProgress.maxCells, Number(cellCount) || 0);
+    refreshTask();
   };
+  const lineageEvidence = (node) => {
+    const gardenItem = garden.get(node.id);
+    return {
+      entitlement: metadata.acquiredNodeIds.includes(String(node.id)),
+      gardenCopy: Boolean(gardenItem),
+      localGarden: gardenItem?.protection === 'local',
+    };
+  };
+  const ownershipFor = (node) => lineageOwnership(node, snapshot.id, lineageEvidence(node));
+  const nodeForUser = (node) => lineageNodeForUser(node, snapshot.id, lineageEvidence(node));
 
-  const gameAction = (action, payload = {}) => {
+  const gameAction = (action, payload = {}, requestId = '') => {
+    const eventKey = action === 'recordMint' && payload.nodeId
+      ? `mint-${payload.nodeId}`
+      : action === 'claimTask' && payload.taskId
+        ? `task-${payload.taskId}`
+        : action === 'claimDaily'
+          ? `daily-${utcDayKey(now)}`
+          : (requestId ? String(requestId) : null);
+    if (eventKey && gameEvents.has(eventKey)) return clone(gameEvents.get(eventKey));
+    const complete = (result) => {
+      snapshot.stateRevision = Math.max(0, Number(snapshot.stateRevision) || 0) + 1;
+      if (eventKey) gameEvents.set(eventKey, clone(result));
+      return result;
+    };
     if (action === 'claimDaily') {
       if (!snapshot.dailyBonus.claimable) throw new Error('Daily bonus already claimed.');
       snapshot.dailyBonus.claimable = false;
+      dailyBonusDay = utcDayKey(now);
       snapshot.coins += snapshot.dailyBonus.coins;
-      return { coins: snapshot.dailyBonus.coins };
+      return complete({ coins: snapshot.dailyBonus.coins });
     }
     if (action === 'reserveGrowth') {
       const allowedCells = Math.min(snapshot.growth.remaining, Math.max(1, Math.floor(Number(payload.requestedCells) || 1)));
@@ -106,7 +231,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       reservations.set(reservationId, allowedCells);
       snapshot.growth.reserved += allowedCells;
       recalculateGrowth();
-      return { reservationId, allowedCells };
+      return complete({ reservationId, allowedCells });
     }
     if (action === 'commitGrowth') {
       const allowed = reservations.get(payload.reservationId);
@@ -117,24 +242,29 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       snapshot.growth.used += actualCells;
       recalculateGrowth();
       updateTask(payload);
-      return { actualCells };
+      return complete({ actualCells });
     }
     if (action === 'refillGrowth') {
-      const cost = snapshot.growth.refillCost;
+      const recoveredReservedCells = snapshot.growth.reserved;
+      const consumedCells = Math.min(snapshot.growth.limit, snapshot.growth.used + recoveredReservedCells);
+      if (!consumedCells) throw new Error('Growth energy is already full.');
+      const cost = growthRefillCost(consumedCells);
       if (snapshot.coins < cost) throw new Error(`Refilling requires ${cost} coins.`);
       snapshot.coins -= cost;
       snapshot.growth.used = 0;
       snapshot.growth.reserved = 0;
       reservations.clear();
       recalculateGrowth();
-      return { cost };
+      return complete({ cost, recoveredReservedCells });
     }
     if (action === 'acceptMutation') {
       if (!snapshot.seeds.remaining) throw new Error('No mutation seeds remain.');
       snapshot.seeds.used += 1;
       snapshot.seeds.remaining -= 1;
       snapshot.acceptedGenerations += 1;
-      return { acceptedGenerations: snapshot.acceptedGenerations };
+      developmentTaskProgress.acceptedGenerations = snapshot.acceptedGenerations;
+      refreshTask();
+      return complete({ acceptedGenerations: snapshot.acceptedGenerations });
     }
     if (action === 'collectGarden') {
       const item = garden.get(payload.nodeId);
@@ -153,24 +283,28 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         item.gardenSpecimen.biology.particles = [];
         item.gardenSpecimen.biology.seeds = [];
       }
-      return { nodeId: item.nodeId, pollen, seeds, pendingSeeds: item.pendingSeeds };
+      return complete({ nodeId: item.nodeId, pollen, seeds, pendingSeeds: item.pendingSeeds });
     }
     if (action === 'recordMint') {
       snapshot.mintedLineages += 1;
-      return { mintedLineages: snapshot.mintedLineages };
+      developmentTaskProgress.mintedLineages = snapshot.mintedLineages;
+      refreshTask();
+      return complete({ mintedLineages: snapshot.mintedLineages });
     }
     if (action === 'claimTask') {
       if (!snapshot.task.current?.claimable) throw new Error('The current task is not complete.');
+      if (payload.taskId !== snapshot.task.current.id) throw new Error('The active task changed; refresh before claiming.');
       const rewardCoins = snapshot.task.current.rewardCoins;
       snapshot.coins += rewardCoins;
-      snapshot.task = { complete: true, index: 1, current: null, upcoming: [] };
-      return { rewardCoins };
+      developmentTaskIndex += 1;
+      refreshTask();
+      return complete({ rewardCoins });
     }
     throw new Error(`Development action ${action} is unavailable.`);
   };
 
   const lineageAction = (action, payload = {}) => {
-    if (action === 'listUserLineages') return { nodes: [...nodes.values()].map(clone), contexts: Object.fromEntries([...contexts].map(([key, value]) => [key, clone(value)])) };
+    if (action === 'listUserLineages') return { nodes: [...nodes.values()].map((node) => clone(nodeForUser(node))), contexts: Object.fromEntries([...contexts].map(([key, value]) => [key, clone(value)])) };
     if (action === 'saveContext') {
       const contextId = id('context');
       const context = { id: contextId, name: payload.name || 'Development context', source: clone(payload.source || []) };
@@ -178,19 +312,35 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       return { contextId, context };
     }
     if (action === 'saveNode') {
-      const parent = payload.primaryParentNodeId ? nodes.get(payload.primaryParentNodeId) : null;
       const nodeId = payload.nodeId || id('node');
+      const parentNodeIds = Array.isArray(payload.parentNodeIds) ? [...new Set(payload.parentNodeIds.map(String))].slice(0, 2) : [];
+      const primaryParentNodeId = payload.primaryParentNodeId ? String(payload.primaryParentNodeId) : null;
+      if (parentNodeIds.length && (!primaryParentNodeId || !parentNodeIds.includes(primaryParentNodeId))) throw new Error('Primary parent must be in the parent set.');
+      if (!parentNodeIds.length && !payload.contextOverrideId) throw new Error('A root lineage requires a chemical context.');
+      const existing = nodes.get(nodeId);
+      if (existing) {
+        const holdsKey = Boolean(existing.ownershipKeyHash && existing.ownershipKeyHash === payload.ownershipKey);
+        const ownership = ownershipFor(existing);
+        if (ownership.minted) throw new Error('Minted DNA cannot be re-saved as a local genotype.');
+        if (!ownership.permissions.mint && !holdsKey) throw new Error('Development lineage node id is already owned by another user.');
+        existing.ownerUserId = snapshot.id;
+        existing.ownershipKeyHash = payload.ownershipKey || existing.ownershipKeyHash;
+        return { node: clone(nodeForUser(existing)), context: clone(contexts.get(existing.effectiveContextId)) };
+      }
+      const parents = parentNodeIds.map((parentId) => nodes.get(parentId));
+      if (parents.some((parent) => !parent)) throw new Error('Development parent lineage node was not found.');
+      if (parents.some((parent) => !ownershipFor(parent).permissions.extend)) throw new Error('Acquire lineage access before branching from this node.');
+      const parent = primaryParentNodeId ? nodes.get(primaryParentNodeId) : null;
       const effectiveContextId = payload.contextOverrideId || parent?.effectiveContextId;
       if (!effectiveContextId || !contexts.has(effectiveContextId)) throw new Error('A development lineage requires a chemical context.');
       const node = {
         id: nodeId,
         creatorId: snapshot.id,
         ownerUserId: snapshot.id,
-        canManage: true,
         ownershipKeyHash: payload.ownershipKey,
         genotypeHex: payload.genotypeHex,
-        parentNodeIds: payload.parentNodeIds || [],
-        primaryParentNodeId: payload.primaryParentNodeId || null,
+        parentNodeIds,
+        primaryParentNodeId,
         contextOverrideId: payload.contextOverrideId || null,
         effectiveContextId,
         generation: parent ? parent.generation + 1 : 0,
@@ -205,11 +355,12 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       };
       nodes.set(nodeId, node);
       if (parent) parent.childCount += 1;
-      return { node: clone(node), context: clone(contexts.get(effectiveContextId)) };
+      return { node: clone(nodeForUser(node)), context: clone(contexts.get(effectiveContextId)) };
     }
     if (action === 'setContext') {
       const node = nodes.get(payload.nodeId);
       if (!node) throw new Error('Development lineage node was not found.');
+      if (!ownershipFor(node).permissions.changeContext) throw new Error('Only an owned unminted flower can change context.');
       if (!contexts.has(payload.contextId)) throw new Error('Development chemical context was not found.');
       const affected = [];
       const frontier = [node.id];
@@ -231,6 +382,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       const node = nodes.get(payload.nodeId);
       const parent = node?.primaryParentNodeId ? nodes.get(node.primaryParentNodeId) : null;
       if (!node || !parent || !node.contextOverrideId) throw new Error('Development context override was not found.');
+      if (!ownershipFor(node).permissions.changeContext) throw new Error('Only an owned unminted flower can change context.');
       const oldContextId = node.contextOverrideId;
       const children = [...nodes.values()].filter((candidate) => candidate.primaryParentNodeId === node.id && !candidate.contextOverrideId).sort((a, b) => a.createdAt - b.createdAt);
       const transfer = children[0] || null;
@@ -255,23 +407,33 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     if (action === 'prepareMint') {
       const path = [];
       let node = nodes.get(payload.nodeId);
+      const visited = new Set();
       while (node) {
-        path.unshift({ ...clone(node), canManage: true });
+        if (visited.has(node.id)) throw new Error('Development lineage ancestry contains a cycle.');
+        visited.add(node.id);
+        const ownership = ownershipFor(node);
+        if (ownership.minted ? !ownership.permissions.extend : !ownership.permissions.mint) {
+          throw new Error(ownership.minted ? 'Acquire this minted genotype before extending its lineage.' : 'An unminted lineage ancestor is not owned by this account.');
+        }
+        path.unshift(clone(nodeForUser(node)));
         node = node.primaryParentNodeId ? nodes.get(node.primaryParentNodeId) : null;
       }
+      if (!path.length) throw new Error('Development lineage node was not found.');
+      if (path.some((candidate) => !contexts.has(candidate.effectiveContextId))) throw new Error('A lineage chemical context is unavailable.');
       return {
         nodes: path,
         contexts: Object.fromEntries([...contexts].map(([contextId, context]) => [contextId, clone(context)])),
       };
     }
     if (action === 'listGarden') {
-      return { items: [...garden.values()].filter((item) => item.status !== 'superseded').sort((a, b) => b.updatedAt - a.updatedAt).map(clone), spotCount: gardenSpotCount, spotPrice: 100 };
+      return { items: [...garden.values()].filter((item) => item.status !== 'superseded').sort((a, b) => b.updatedAt - a.updatedAt).map(clone), spotCount: gardenSpotCount, spotPrice: ECONOMY.gardenSpotCoins, placementRevision: gardenPlacementRevision };
     }
     if (action === 'buyGardenSpot') {
-      if (snapshot.coins < 100) throw new Error('Not enough coins for another Garden spot.');
-      snapshot.coins -= 100;
+      if (snapshot.coins < ECONOMY.gardenSpotCoins) throw new Error('Not enough coins for another Garden spot.');
+      snapshot.coins -= ECONOMY.gardenSpotCoins;
       gardenSpotCount += 1;
-      return { spotCount: gardenSpotCount, spotPrice: 100, coins: snapshot.coins };
+      snapshot.stateRevision += 1;
+      return { spotCount: gardenSpotCount, spotPrice: ECONOMY.gardenSpotCoins, coins: snapshot.coins };
     }
     if (action === 'setGardenSlot') {
       const item = garden.get(payload.nodeId);
@@ -281,11 +443,13 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       item.slotIndex = payload.slotIndex;
       item.lastGrowthAt = payload.slotIndex === null ? null : (item.lastGrowthAt || Date.now());
       item.updatedAt = Date.now();
-      return { nodeId: item.nodeId, slotIndex: item.slotIndex, lastGrowthAt: item.lastGrowthAt, updatedAt: item.updatedAt };
+      gardenPlacementRevision += 1;
+      return { nodeId: item.nodeId, slotIndex: item.slotIndex, lastGrowthAt: item.lastGrowthAt, placementRevision: gardenPlacementRevision, updatedAt: item.updatedAt };
     }
     if (action === 'saveGarden') {
       const node = nodes.get(payload.nodeId);
       if (!node) throw new Error('Development lineage node was not found.');
+      if (!ownershipFor(node).permissions.place) throw new Error('Lineage access is required.');
       const now = Date.now();
       const specimen = payload.specimen?.biology
         ? { version: 1, biology: clone(payload.specimen.biology) }
@@ -296,7 +460,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         primaryParentNodeId: node.primaryParentNodeId,
         generation: node.generation,
         tonDnaId: node.tonDnaId,
-        protection: node.creatorId && node.creatorId !== snapshot.id ? 'acquired' : (node.tonDnaId === null ? 'local' : 'minted'),
+        protection: gardenProtectionFor(node, snapshot.id, lineageEvidence(node)),
         status: 'active',
         age: garden.get(node.id)?.gardenAge ?? Math.max(0, Number(payload.age) || 0),
         cellCount: Math.max(0, Number(payload.cellCount) || specimen?.biology?.cells?.length || 0),
@@ -319,8 +483,9 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         const parentGarden = garden.get(node.primaryParentNodeId);
         if (item.slotIndex === null) item.slotIndex = parentGarden.slotIndex ?? null;
         garden.set(node.primaryParentNodeId, { ...parentGarden, status: 'superseded', slotIndex: null, updatedAt: now });
+        if (item.slotIndex !== null) gardenPlacementRevision += 1;
       }
-      return { item: clone(item) };
+      return { item: clone(item), placementRevision: gardenPlacementRevision };
     }
     if (action === 'initializeGardenGrowth') {
       const item = garden.get(payload.nodeId);
@@ -343,7 +508,8 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         growthInitialized: true, growthRevision: item.growthRevision + 1,
         pendingPollen: 0, pendingSeeds: 0, lastGrowthAt: null, updatedAt: Date.now(),
       });
-      return { item: clone(item) };
+      gardenPlacementRevision += 1;
+      return { item: clone(item), placementRevision: gardenPlacementRevision };
     }
     if (action === 'checkpointGardenGrowth') {
       const item = garden.get(payload.nodeId);
@@ -380,7 +546,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       const item = garden.get(payload.nodeId);
       const node = nodes.get(payload.nodeId);
       if (!item || !node) throw new Error('Development garden flower was not found.');
-      if (item.protection !== 'local' || node.tonDnaId !== null) throw new Error('Minted or acquired flowers cannot be deleted.');
+      if (item.protection !== 'local' || !ownershipFor(node).permissions.delete) throw new Error('Minted or acquired flowers cannot be deleted.');
       if (node.childCount > 0) throw new Error('Only the last flower in a lineage can be deleted.');
       garden.delete(node.id);
       nodes.delete(node.id);
@@ -390,7 +556,8 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         const parentGarden = garden.get(node.primaryParentNodeId);
         if (parentGarden) Object.assign(parentGarden, { status: 'active', slotIndex: item.slotIndex ?? null, updatedAt: Date.now() });
       }
-      return { nodeId: node.id, deleted: true };
+      gardenPlacementRevision += 1;
+      return { nodeId: node.id, deleted: true, placementRevision: gardenPlacementRevision };
     }
     if (action === 'previewDeleteSubtree' || action === 'deleteLocalSubtree') {
       const root = nodes.get(payload.nodeId);
@@ -404,7 +571,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         subtree.push(current);
         for (const child of nodes.values()) if (child.primaryParentNodeId === currentId) frontier.push(child.id);
       }
-      const blockers = subtree.filter((node) => node.creatorId !== snapshot.id || (node.ownerUserId != null && node.ownerUserId !== snapshot.id) || node.tonDnaId != null);
+      const blockers = subtree.filter((node) => !ownershipFor(node).permissions.delete);
       const preview = { nodeId: root.id, parentNodeId: root.primaryParentNodeId, nodes: subtree.map((node) => ({ id: node.id, generation: node.generation })), blockers: blockers.map((node) => ({ id: node.id, generation: node.generation })), token: subtree.map((node) => node.id).sort().join(':') };
       if (action === 'previewDeleteSubtree') return clone(preview);
       if (blockers.length || payload.token !== preview.token) throw new Error('The lineage changed or contains protected flowers.');
@@ -413,43 +580,61 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         const parent = nodes.get(root.primaryParentNodeId);
         if (parent) parent.childCount = Math.max(0, parent.childCount - 1);
       }
-      return { ...clone(preview), deleted: true };
+      gardenPlacementRevision += 1;
+      return { ...clone(preview), deleted: true, placementRevision: gardenPlacementRevision };
     }
     const node = nodes.get(payload.nodeId);
     if (!node) throw new Error('Development lineage node was not found.');
-    if (action === 'loadNode') return { node: clone(node), context: clone(contexts.get(node.effectiveContextId)) };
-    if (action === 'recoverTon') return { nodeId: node.id, tonDnaId: node.tonDnaId, recovered: node.tonDnaId != null };
+    if (action === 'loadNode') {
+      if (!ownershipFor(node).permissions.view) throw new Error('Lineage access is required.');
+      return { node: clone(nodeForUser(node)), context: clone(contexts.get(node.effectiveContextId)) };
+    }
+    if (action === 'recoverTon') {
+      const ownership = ownershipFor(node);
+      if (ownership.minted ? !ownership.permissions.view : !ownership.permissions.mint) throw new Error('Lineage access is required.');
+      return { nodeId: node.id, tonDnaId: node.tonDnaId, recovered: node.tonDnaId != null };
+    }
     if (action === 'markMintPending') {
+      if (!ownershipFor(node).permissions.mint) throw new Error('This account does not own the unminted lineage node.');
       node.mintPendingAt = Date.now();
       node.mintPendingWalletAddress = payload.walletAddress;
       node.mintRecoveryStartId = payload.startDnaId;
       return { nodeId: node.id, pending: true };
     }
     if (action === 'clearMintPending') {
+      if (!ownershipFor(node).permissions.mint) throw new Error('This account does not own the unminted lineage node.');
       node.mintPendingAt = null;
       node.mintPendingWalletAddress = null;
       node.mintRecoveryStartId = null;
       return { nodeId: node.id, pending: false };
     }
     if (action === 'attachTon') {
+      if (!ownershipFor(node).permissions.mint) throw new Error('This account does not own the unminted lineage node.');
       node.tonDnaId = Number(payload.tonDnaId);
       node.tonOwnerAddress = payload.walletAddress;
       const gardenItem = garden.get(node.id);
       if (gardenItem) Object.assign(gardenItem, { tonDnaId: node.tonDnaId, protection: 'minted', updatedAt: Date.now() });
-      return { node: clone(node) };
+      return { node: clone(nodeForUser(node)) };
     }
     if (action === 'claimLocalNode') {
       const node = nodes.get(payload.nodeId);
       if (!node || node.genotypeHex !== payload.genotypeHex || node.tonDnaId != null) throw new Error('Retained development flower cannot be claimed.');
+      const ownsLegacyNode = ownershipFor(node).permissions.delete;
+      if (node.ownershipKeyHash && node.ownershipKeyHash !== payload.ownershipKey && !ownsLegacyNode) throw new Error('This retained development copy does not hold the node ownership key.');
       node.creatorId ||= snapshot.id;
       node.ownerUserId = snapshot.id;
-      node.canManage = true;
-      return { node: clone(node) };
+      return { node: clone(nodeForUser(node)) };
     }
     if (action === 'acquireTon') {
-      if (!snapshot.acquiredNodeIds.includes(node.id)) snapshot.acquiredNodeIds.push(node.id);
-      snapshot.walletAddress = payload.walletAddress;
-      return { node: clone(node) };
+      if (!ownershipFor(node).minted) throw new Error('Only minted DNA can be acquired.');
+      const walletAddress = canonicalTonAddress(payload.walletAddress);
+      if (!walletAddress) throw new Error('TON wallet address is invalid.');
+      const acquired = !metadata.acquiredNodeIds.includes(node.id);
+      const walletChanged = snapshot.walletAddress !== walletAddress;
+      if (acquired) metadata.acquiredNodeIds.push(node.id);
+      snapshot.walletAddress = walletAddress;
+      if (acquired || walletChanged) snapshot.stateRevision += 1;
+      return { node: clone(nodeForUser(node)), acquiredNodeId: node.id };
     }
     throw new Error(`Development lineage action ${action} is unavailable.`);
   };
@@ -476,5 +661,5 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     return result;
   };
 
-  return { snapshot, gameAction: persistedGameAction, lineageAction: persistedLineageAction, apiFetch };
+  return { snapshot, userSnapshot, gameAction: persistedGameAction, lineageAction: persistedLineageAction, apiFetch };
 }

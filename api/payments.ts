@@ -4,6 +4,7 @@ import { Bot } from 'grammy';
 import { db } from './_utils/database.js';
 import { PRODUCTS } from './_utils/economy.js';
 import { ApiError, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
+import { rollUserRecord } from './_utils/users.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
@@ -17,7 +18,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!token) throw new ApiError(503, 'payments_unconfigured', 'Telegram payments are not configured');
 
     const userRef = db.collection('users').doc(String(telegram.id));
-    if (!(await userRef.get()).exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
+    const userDoc = await userRef.get();
+    if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
+    if ('license' in product && product.license && rollUserRecord(userDoc.data() || {}).license.active) {
+      throw new ApiError(409, 'license_active', 'The Edenica License is already active');
+    }
     const orderId = crypto.randomUUID();
     const payload = `fc:${orderId}`;
     const orderRef = db.collection('paymentOrders').doc(orderId);
