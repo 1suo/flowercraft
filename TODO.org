@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Stabilized every in-memory Market catalog sort by item identity.
+     Files changed: api/market.ts, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Latest, popularity, and both price orders now use canonical item id when their primary values tie. Equal prices correctly compare as equal before identity ordering instead of returning `1` in both directions, so server catalog page boundaries are deterministic. Code commit: a810032. Eight focused Market/database tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Stabilized ordered collection pagination by document identity.
      Files changed: api/_utils/database.ts, tests/mvp/database.spec.ts
      Docs updated: api/README.md (CONTAINER), supabase/README.md (COMPONENT), TODO.org
