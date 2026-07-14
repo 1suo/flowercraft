@@ -15,6 +15,8 @@ All successful actions advance `stateRevision`, store their idempotent event res
 
 Session synchronization treats the verified Telegram id and the `users/{id}` document path as authoritative. It repairs legacy/malformed embedded `id` and `telegramId` fields before snapshot validation and persistence, so an otherwise valid existing account cannot be locked out by missing identity metadata.
 
+Market TON projections retain `mintedByUserId` from the attached canonical lineage. The shared ownership contract uses that immutable provenance for preview and access-auction maintenance after minting clears mutable `ownerUserId`.
+
 ## Related
 
 - [`../src/contracts/NEOLIT.md`](../src/contracts/NEOLIT.md)

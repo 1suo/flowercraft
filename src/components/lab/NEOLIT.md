@@ -12,6 +12,8 @@ The Lab keeps the active biological renderer, draft lifecycle, lineage cursor, a
 
 Draft preview growth is device-local and does not consume account capacity. See [`README.md`](README.md) for the complete Lab UI and lineage contracts.
 
+Garden navigation changes the active tab immediately, then persists the current Lab specimen in the background. The App shell owns this single preparation call for both bottom navigation and the Lab Garden action, so a slow relaxation/topology capture cannot block entry or execute twice.
+
 ## Related
 
 - [`../../contracts/NEOLIT.md`](../../contracts/NEOLIT.md)

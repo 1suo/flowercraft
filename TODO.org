@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Restored immediate Garden entry and confirmed-minter auction permission.
+     Files changed: src/App.vue, src/components/lab/PhytoLab.vue, src/contracts/lineage.js, api/_utils/tonCatalog.ts, tests/mvp/{applicationContracts,gardenRevisionWiring,marketStateContracts}.spec.ts
+     Docs updated: api/{NEOLIT,README}.md, src/contracts/{NEOLIT,README}.md, src/components/market/README.md, src/components/lab/NEOLIT.md, TODO.org
+     Notes: Garden navigation previously awaited the complete Lab topology/relaxation capture before changing tabs, and the Lab action then triggered the same capture a second time through App. The App now switches immediately and owns one background persistence call with visible failure feedback. Mint attachment clears mutable ownerUserId, but auction projection recognized only creator/local ownership and dropped a legitimate non-creator minter; the ownership contract and TON catalog now preserve mintedByUserId as immutable maintenance provenance while acquired entitlement alone remains non-selling. Code commit: 2ce7814. All 144 MVP tests and Vue typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Repaired legacy authenticated identity during staging session synchronization.
      Files changed: api/_utils/users.ts, api/sync.ts, tests/mvp/{users,syncRevision}.spec.ts
      Docs updated: api/NEOLIT.md (CONTAINER), api/README.md (CONTAINER), TODO.org
