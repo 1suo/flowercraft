@@ -16,7 +16,7 @@ The Social hub renders server-owned pollen-league rankings, sequential tasks, no
 
 ## Conventions
 - All values come from the authenticated snapshot/API or shared executable economy/progression contracts. Task step totals derive from the task catalog, and leaderboard ranges derive from the active pollen league; outside Telegram, show authentication required rather than fabricated users or balances.
-- Daily/task claims, notification reads, and referral sharing consume the shared account action projection in both button state and handlers. Busy, authentication, claimability, unread-count, referral-link, and Telegram sharing availability therefore resolve through one finite contract.
+- Daily/task claims, leaderboard paging/retry, notification loading/reads, and referral sharing consume the shared account action projection in both button state and handlers. Busy, authentication, page bounds, claimability, unread-count, referral-link, and Telegram sharing availability therefore resolve through one finite contract. Leaderboard and inbox loading/failure state belongs to the account store; empty copy appears only after a successful empty read, and startup failure remains retryable inside the Social hub.
 
 ## Related Components
 - `../../../api/README.md`
