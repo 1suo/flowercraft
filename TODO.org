@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Restricted automated Vercel deployments to environment branches.
+     Files changed: vercel.json
+     Docs updated: README.md (SYSTEM), TODO.org
+     Notes: Only staging and main may trigger Git deployments in the single Edenica Vercel project. Development commits remain on local and reach Preview through the established local-to-staging merge flow. Code commit: 047d0dc.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Consolidated the active application under the Edenica identity.
      Files changed: package metadata and environment examples; api/{bot,tonconnect-manifest}.ts; api/_utils/database.ts; active app/guide/store UI copy; src/store/{storageMigration,specimenRepository,gardenStore,lineageStore,devSession}.js; Supabase migrations; start-dev-edenica.sh; focused MVP contracts
      Docs updated: README.md (SYSTEM), NEOLIT.md, api/README.md (CONTAINER), supabase/README.md (COMPONENT), src/{store,guide,flower}/README.md (COMPONENT), src/components/{README,lab/README,ui/README}.md, TODO.org

@@ -31,7 +31,7 @@ Single deployable web application.
 
 ### 2. Backend Services (`api/`)
 Vercel Serverless Functions providing server-side logic and persistence.
-- **Deployment topology:** One Vercel project, `edenica`, owns both environments. The production branch uses `edenica.vercel.app`; the staging branch uses `edenica-staging.vercel.app` with Preview-scoped environment values. The test and production Telegram bots use their matching branch URL and credentials.
+- **Deployment topology:** One Vercel project, `edenica`, owns both environments. Automated Git deployments are limited to `staging` and `main`; commits remain on `local` until they are merged into an environment branch. The production branch uses `edenica.vercel.app`; the staging branch uses `edenica-staging.vercel.app` with Preview-scoped environment values. The test and production Telegram bots use their matching branch URL and credentials.
 - **Telegram Bot** (`api/bot.ts`): grammY-based bot for user onboarding and web app entry.
 - **Sync API** (`api/sync.ts`): Secure user data persistence via Telegram auth and Supabase Postgres.
 - **Leaderboard API** (`api/leaderboard.ts`): League-filtered rankings from indexed Postgres documents.
