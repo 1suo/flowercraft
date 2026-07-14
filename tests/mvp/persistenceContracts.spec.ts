@@ -264,6 +264,10 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/generation-carousel[\s\S]*justify-content: safe center/);
     expect(phylogeneticTreeSource).toMatch(/class="lineage-toolbar"[\s\S]*class="lineage-actions"/);
     expect(phylogeneticTreeSource).not.toMatch(/\.lineage-actions \{ @apply absolute/);
+    expect(phylogeneticTreeSource).toMatch(/lineage-toolbar \{ @apply flex[^}]*justify-between[^}]*overflow-visible[^}]*px-2/);
+    expect(phylogeneticTreeSource).toMatch(/lineage-actions \{ @apply[^}]*w-\[9\.375rem\][^}]*shrink-0[^}]*overflow-visible/);
+    expect(phylogeneticTreeSource).not.toMatch(/lineage-actions \{ @apply[^}]*(?:ml-auto|flex-1)/);
+    expect(phylogeneticTreeSource).toMatch(/lineage-actions > \.mint \{ @apply w-\[4\.5rem\][^}]*shrink-0[\s\S]*context-menu \{ @apply w-\[4\.5rem\]/);
     expect(phylogeneticTreeSource).toMatch(/aria-label="Open genotype chemistry"[\s\S]*<FlaskConical[\s\S]*contextBadgeLabel/);
     expect(phylogeneticTreeSource).not.toMatch(/<b>Chemistry<\/b>/);
     expect(phylogeneticTreeSource).toMatch(/variant="dropdown"/);

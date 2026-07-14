@@ -30,7 +30,6 @@
       <div
         v-if="activeGeneration"
         class="lineage-actions"
-        :class="{ 'mint-visible': activeGeneration.tonDnaId === null || activeGeneration.tonDnaId === undefined }"
       >
         <button
           v-if="activeGeneration.tonDnaId === null || activeGeneration.tonDnaId === undefined"
@@ -349,8 +348,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .lineage-navigator { @apply relative flex h-full w-full min-w-0 flex-col items-stretch gap-2; }
 .generation-filmstrip { @apply flex min-h-[6.5rem] w-full min-w-0 items-start bg-transparent; }
-.lineage-toolbar { @apply grid w-full min-w-0 grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2 overflow-hidden px-0.5; }
-.tree-toggle { @apply relative flex h-10 w-full min-w-0 items-center justify-center gap-1 rounded-lg border border-transparent bg-dark-900 px-2 text-dark-100 shadow-sm; }
+.lineage-toolbar { @apply flex w-full min-w-0 items-center justify-between gap-2 overflow-visible px-2; }
+.tree-toggle { @apply relative flex h-10 w-16 min-w-0 shrink-0 items-center justify-center gap-1 rounded-lg border border-transparent bg-dark-900 px-2 text-dark-100 shadow-sm; }
 .tree-toggle b { @apply font-mono text-[8px] font-normal uppercase leading-none; }
 .tree-toggle span { @apply absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-dark-700 px-1 font-mono text-[6px] text-dark-100; }
 .tree-toggle.active { @apply bg-dark-700 text-white; }
@@ -367,11 +366,10 @@ onBeforeUnmount(() => {
 .generation-copy em { @apply absolute bottom-1 right-1 hidden max-w-[3.8rem] truncate rounded bg-black/60 px-1 font-mono text-[7px] not-italic text-dark-200; }
 .generation-card.active .generation-copy em { @apply block; }
 .generation-copy i { @apply absolute right-1 top-1 rounded-md bg-purple-950/70 px-1 font-mono text-[6px] not-italic text-purple-100; }
-.lineage-actions { @apply z-[58] grid min-w-0 grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] gap-1.5 overflow-hidden; }
+.lineage-actions { @apply z-[58] flex w-[9.375rem] min-w-0 shrink-0 gap-1.5 overflow-visible; }
 .lineage-actions button, .context-menu-trigger { @apply flex h-10 min-w-0 items-center justify-center gap-1 px-2; }
-.lineage-actions > .mint { @apply col-start-1 w-full min-w-0; }
-.context-menu { @apply col-span-2 col-start-1 min-w-0; }
-.lineage-actions.mint-visible > .context-menu { @apply col-span-1 col-start-2; }
+.lineage-actions > .mint { @apply w-[4.5rem] shrink-0; }
+.context-menu { @apply w-[4.5rem] min-w-0 shrink-0; }
 .lineage-actions button b, .context-menu b { @apply truncate font-mono text-[8px] font-normal uppercase; }
 .context-menu-trigger { @apply w-full cursor-pointer overflow-hidden; }
 .context-menu-trigger i { @apply min-w-0 flex-1 truncate text-left font-mono text-[7px] not-italic text-dark-400; }
@@ -403,4 +401,11 @@ onBeforeUnmount(() => {
 .generation-spinner { @apply h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent; }
 .custom-scrollbar::-webkit-scrollbar { width: 3px; height: 3px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 999px; }
+@media (max-width: 280px) {
+  .lineage-toolbar { @apply gap-1 px-1; }
+  .tree-toggle { @apply w-14; }
+  .lineage-actions { @apply w-[8.25rem] gap-1; }
+  .lineage-actions > .mint,
+  .context-menu { @apply w-16; }
+}
 </style>
