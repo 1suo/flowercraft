@@ -22,7 +22,7 @@ The Market provides fixed-price TON DNA ownership transfers through Edenica DNA 
 ## Conventions
 - No disabled placeholder commerce is rendered. Unsupported wallet/network and empty/error states are explicit.
 - Full contexts stay in Supabase Postgres; cards/graphs use context ids, hashes, names, and inheritance metadata.
-- Shop purchase buttons and handlers use the shared account action projection. License purchase is unavailable when already active, and all Stars purchases require authenticated Telegram invoice capability before an order is created.
+- Shop purchase buttons and handlers use the shared account action projection. Product cards and the License gate read ids, copy, and Stars prices from the same commerce catalog used by server invoice validation. License purchase is unavailable when already active, and all Stars purchases require authenticated Telegram invoice capability before an order is created.
 
 ## Related Components
 - `../../../api/README.md`

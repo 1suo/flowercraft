@@ -12,6 +12,7 @@ This component contains environment-neutral, executable contracts shared by Vue 
 - `gardenState.js` normalizes Garden placement revisions, rejects a listing older than the store's accepted revision, and reconciles an accepted server listing with local pending records in node-keyed linear time. Accepted server records own placement; browser-only pending/error records remain available for retry.
 - `tonAddress.js` canonicalizes raw and friendly TON address encodings to the same raw identity. Chain filtering and wallet-ownership actions never compare display strings directly.
 - `progression.js` owns launch task definitions, pollen leagues, and sequential task projection. Backend snapshots and the development session consume the same task ids, metrics, targets, rewards, upcoming list, and completion semantics.
+- `commerce.js` owns the Stars product catalog consumed by invoice validation and purchase UI. Visible product ids, titles, descriptions, prices, rewards, and the legacy hidden id cannot drift between client and server.
 
 ## Data Flow
 

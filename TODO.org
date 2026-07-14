@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Shared the Telegram Stars product catalog across server validation and purchase UI.
+     Files changed: src/contracts/commerce.js, api/_utils/economy.ts, src/components/market/BoostsSection.vue, src/components/layout/LicenseGate.vue, tests/mvp/{economy,accountActionWiring}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Product ids, titles, descriptions, Stars prices, rewards, and the hidden legacy premium id now have one executable source. Shop cards and the License gate cannot drift from payment/order validation, while the legacy id remains valid only for historical invoices. Code commit: 9fbea6f. Six focused catalog/action tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Added reload coverage for shared development task progression.
      Files changed: tests/mvp/devSession.spec.ts
      Docs updated: TODO.org
