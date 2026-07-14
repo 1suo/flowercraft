@@ -35,7 +35,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { TonConnectUIProvider } from '@townsquarelabs/ui-vue';
 import PhytoLab from './components/lab/PhytoLab.vue';
 import GardenTab from './components/GardenTab.vue';
@@ -52,33 +52,41 @@ import ToastHost from './components/ui/ToastHost.vue';
 import AppHeader from './components/layout/AppHeader.vue';
 import { useStore } from './store/index.js';
 import { useLineageStore } from './store/lineageStore.js';
+import { useGardenStore } from './store/gardenStore.js';
 
 const store = useStore();
 const lineageStore = useLineageStore();
+const gardenStore = useGardenStore();
 const currentPage = ref('lab');
 const labRef = ref<any>(null);
 const devFeatures = import.meta.env.VITE_ENABLE_DEV_TABS === 'true';
 const manifestUrl = import.meta.env.VITE_TON_MANIFEST_URL || `${window.location.origin}/api/tonconnect-manifest`;
 const options = { manifestUrl };
 
+watch(() => store.profile?.id, (nextId, previousId) => {
+  if (!previousId || String(nextId || '') === String(previousId)) return;
+  lineageStore.reset();
+  gardenStore.reset();
+});
+
 const labSubtitle = computed(() => {
   const node: any = lineageStore.selectedNode;
-  if (!node) return 'Loading persistent lineage…';
+  if (!node) return 'Loading lineage…';
   const provenance = node.contextOverrideId ? 'attached' : 'inherited';
   return `G${node.generation} · context ${String(node.effectiveContextId).slice(0, 8)} · ${provenance}`;
 });
 
 const header = computed(() => {
   switch (currentPage.value) {
-    case 'chain': return { icon: 'C', title: 'Chain', subtitle: 'Wallet-scoped on-chain lineage graph', iconVariant: 'secondary' as const };
-    case 'garden': return { icon: 'G', title: 'Garden', subtitle: 'Placed flowers grow with elapsed time' };
-    case 'chemistry': return { icon: 'C', title: 'Chemistry', subtitle: 'Design molecular contexts for the lab' };
-    case 'license': return { icon: 'C', title: 'Chemistry', subtitle: 'Licensed molecular workspace' };
-    case 'evolution': return { icon: 'E', title: 'Evolution', subtitle: 'Live background evolution', iconVariant: 'accent' as const };
-    case 'guide': return { icon: 'G', title: 'Guide', subtitle: 'Chemistry, ontogenesis, evolution, application' };
-    case 'market': return { icon: 'M', title: 'Market', subtitle: 'Lineage ownership, access, and licensing', iconVariant: 'secondary' as const };
-    case 'social': return { icon: 'H', title: 'Hive', subtitle: `${store.league.name} league · ${store.pollen} pollen`, iconVariant: 'accent' as const };
-    default: return { icon: 'L', title: 'Lab', subtitle: labSubtitle.value };
+    case 'chain': return { title: 'Chain', subtitle: 'Your on-chain DNA' };
+    case 'garden': return { title: 'Garden', subtitle: 'Placed flowers' };
+    case 'chemistry': return { title: 'Chemistry', subtitle: 'Molecular contexts' };
+    case 'license': return { title: 'Chemistry', subtitle: 'License required' };
+    case 'evolution': return { title: 'Evolution', subtitle: 'Evaluator monitor' };
+    case 'guide': return { title: 'Guide', subtitle: 'Flowercraft field notes' };
+    case 'market': return { title: 'Market', subtitle: 'Stars and lineage access' };
+    case 'social': return { title: 'Hive', subtitle: `${store.league.name} league · ${store.pollen} pollen` };
+    default: return { title: 'Lab', subtitle: labSubtitle.value };
   }
 });
 
@@ -104,10 +112,10 @@ initialize();
 
 <style scoped>
 .app {
-  @apply h-[100dvh] w-full flex flex-col overflow-hidden bg-void;
+  @apply flex h-[100dvh] w-full flex-col overflow-hidden bg-transparent;
 }
 
 .main-content {
-  @apply flex-1 relative overflow-hidden;
+  @apply relative isolate min-h-0 flex-1 overflow-hidden;
 }
 </style>

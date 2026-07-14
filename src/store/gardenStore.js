@@ -367,6 +367,7 @@ export const useGardenStore = defineStore('garden', () => {
         ...saved.item,
         bakedMesh,
         specimen,
+        targetSpecimen: specimen,
         preview: saved.item.preview || persistedNode.preview || node.preview || null,
         thumbnailUrl: saved.item.thumbnailUrl || persistedNode.thumbnailUrl || node.thumbnailUrl || null,
         serverSynced: true,
@@ -424,6 +425,7 @@ export const useGardenStore = defineStore('garden', () => {
       cellCount: stats.rootCellCount || stats.cellCount || bakedMesh.vertexCount,
       bakedMesh,
       specimen: durableSpecimen,
+      targetSpecimen: specimen,
       preview: node.preview || existing?.preview || null,
       thumbnailUrl: node.thumbnailUrl || existing?.thumbnailUrl || null,
       slotIndex: existing?.slotIndex ?? null,
@@ -447,6 +449,7 @@ export const useGardenStore = defineStore('garden', () => {
         ...result.item,
         bakedMesh,
         specimen,
+        targetSpecimen: specimen,
         preview: result.item.preview || optimistic.preview,
         thumbnailUrl: result.item.thumbnailUrl || optimistic.thumbnailUrl,
         serverSynced: true,
@@ -561,5 +564,24 @@ export const useGardenStore = defineStore('garden', () => {
     for (const item of [...items.value]) if (item.uncheckpointedSteps) await checkpoint(item).catch(() => {});
   };
 
-  return { items, inventory, loading, error, spotCount, spotPrice, placementRevision, pollenActive, load, buySpot, place, bakeSelected, resetPlacement, forgetNodes, openInLab, advanceDue, flushGrowth, collect };
+  const reset = () => {
+    const failure = new Error('Garden account changed before local processing completed.');
+    for (const pending of pendingRelaxations.values()) pending.reject(failure);
+    for (const pending of pendingGrowth.values()) pending.reject(failure);
+    pendingRelaxations.clear();
+    pendingGrowth.clear();
+    relaxationWorker?.terminate();
+    growthWorker?.terminate();
+    relaxationWorker = null;
+    growthWorker = null;
+    items.value = [];
+    loading.value = false;
+    error.value = '';
+    spotCount.value = 1;
+    spotPrice.value = ECONOMY.gardenSpotCoins;
+    placementRevision.value = 0;
+    localStateHydrated = false;
+  };
+
+  return { items, inventory, loading, error, spotCount, spotPrice, placementRevision, pollenActive, load, buySpot, place, bakeSelected, resetPlacement, forgetNodes, openInLab, advanceDue, flushGrowth, collect, reset };
 });

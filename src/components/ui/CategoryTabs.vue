@@ -1,8 +1,9 @@
 <template>
-  <div class="category-tabs">
+  <div class="category-tabs fc-segmented" :style="{ '--tab-count': tabs.length }">
     <button
       v-for="(tab, index) in tabs"
       :key="index"
+      type="button"
       :class="['tab-button', { active: activeTab === tab.id }]"
       :aria-pressed="activeTab === tab.id"
       @click="$emit('update:activeTab', tab.id)"
@@ -31,19 +32,15 @@ defineEmits(['update:activeTab'])
 
 <style scoped>
 .category-tabs {
-  @apply flex gap-2;
+  @apply sticky top-0 z-20 grid w-full;
+  grid-template-columns: repeat(var(--tab-count), minmax(0, 1fr));
 }
 
 .tab-button {
-  @apply flex-1 p-2 bg-void rounded-lg flex flex-col items-center justify-center transition-colors duration-200;
-  @apply font-mono font-normal text-sm text-dark-400 border border-membrane focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-void;
+  @apply min-w-0 truncate;
 }
 
 .tab-button.active {
-  @apply bg-substrate text-white border-glass-border;
-}
-
-.tab-button:hover {
-  @apply bg-white/5;
+  @apply bg-dark-700 text-white;
 }
 </style>

@@ -11,7 +11,7 @@ describe('application header state copy', () => {
   });
 
   it('labels Chain data at its actual wallet scope', () => {
-    expect(appSource).toMatch(/case 'chain':[\s\S]*Wallet-scoped on-chain lineage graph/);
+    expect(appSource).toMatch(/case 'chain':[\s\S]*Your on-chain DNA/);
     expect(appSource).not.toMatch(/Global on-chain lineage graph/);
   });
 

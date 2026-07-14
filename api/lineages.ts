@@ -444,8 +444,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const [nodeDoc, entitlementDoc, existingGardenDoc] = await Promise.all([nodeRef.get(), entitlementRef.get(), gardenRef.get()]);
       if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
       const node: any = nodeDoc.data() || {};
-      const isMinted = node.tonDnaId !== null && node.tonDnaId !== undefined;
-      const hasAccess = node.creatorId === userId || (!isMinted && node.ownerUserId === userId) || entitlementDoc.exists || existingGardenDoc.exists;
       const ownership = lineageOwnership(node, userId, {
         entitlement: entitlementDoc.exists,
         gardenCopy: existingGardenDoc.exists,
@@ -781,9 +779,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           throw new ApiError(409, 'minted_ownership_immutable', 'Minted DNA ownership must be verified from TON');
         }
         const persistedGenotype = comparableGenotypeHex(node.genotypeHex);
-        const ownsLegacyNode = String(node.creatorId) === userId
-          || String(node.ownerUserId) === userId
-          || (gardenDoc.exists && gardenDoc.data()?.protection === 'local');
+        const ownsLegacyNode = lineageOwnership(node, userId, {
+          gardenCopy: gardenDoc.exists,
+          localGarden: gardenDoc.exists && gardenDoc.data()?.protection === 'local',
+        }).permissions.delete;
         if (node.ownershipKeyHash && node.ownershipKeyHash !== keyHash && !ownsLegacyNode) {
           throw new ApiError(403, 'node_owner_required', 'This retained Lab copy does not hold the node ownership key');
         }
@@ -847,15 +846,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const existingDoc = await nodeRef.get();
         if (existingDoc.exists) {
           const existing: any = existingDoc.data() || {};
-          const ownsExisting = [existing.creatorId, existing.ownerUserId].some((id) => String(id || '') === userId);
           const holdsKey = Boolean(existing.ownershipKeyHash && existing.ownershipKeyHash === keyHash);
+          const ownsExisting = lineageOwnership(existing, userId).permissions.delete;
           const isMinted = existing.tonDnaId !== null && existing.tonDnaId !== undefined;
           if (isMinted && comparableGenotypeHex(existing.genotypeHex) === genotypeHex) {
             const [entitlement, gardenCopy] = await Promise.all([
               db.collection('users').doc(userId).collection('entitlements').doc(requestedNodeId).get(),
               db.collection('users').doc(userId).collection('garden').doc(requestedNodeId).get(),
             ]);
-            if (existing.creatorId === userId || entitlement.exists || gardenCopy.exists) {
+            const ownership = lineageOwnership(existing, userId, {
+              entitlement: entitlement.exists,
+              gardenCopy: gardenCopy.exists,
+            });
+            if (ownership.permissions.view) {
               return res.status(200).json({ node: { id: existingDoc.id, ...existing }, canonicalized: true, replacesNodeId: null });
             }
           }
@@ -883,10 +886,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           if (existing.tonDnaId !== null && existing.tonDnaId !== undefined) {
             throw new ApiError(409, 'minted_node_immutable', 'Minted DNA is a shared canonical node and cannot be re-saved as a local genotype');
           }
-          const ownsExistingNode = [existing.creatorId, existing.ownerUserId].some((id) => String(id || '') === userId);
           const hasOwnershipKey = Boolean(existing.ownershipKeyHash && existing.ownershipKeyHash === keyHash);
-          if (!ownsExistingNode && !hasOwnershipKey) throw new ApiError(409, 'node_id_conflict', 'Lineage node id is already owned by another user');
-          if (existing.ownershipKeyHash && existing.ownershipKeyHash !== keyHash && !ownsExistingNode) {
+          const metadataOwnership = lineageOwnership(existing, userId);
+          const ownership = lineageOwnership(existing, userId, { ownershipKey: hasOwnershipKey });
+          if (!ownership.permissions.delete) throw new ApiError(409, 'node_id_conflict', 'Lineage node id is already owned by another user');
+          if (existing.ownershipKeyHash && existing.ownershipKeyHash !== keyHash && !metadataOwnership.permissions.delete) {
             throw new ApiError(409, 'node_id_conflict', 'Lineage node ownership key does not match');
           }
           const persistedGenotype = comparableGenotypeHex(existingNode.data()?.genotypeHex);
@@ -910,7 +914,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           const parent: any = doc.data() || {};
           const entitled = entitlements[index]?.exists;
           const retainedCopy = gardenCopies[index]?.exists;
-          if (parent.creatorId !== userId && parent.ownerUserId !== userId && !entitled && !retainedCopy) {
+          const ownership = lineageOwnership(parent, userId, { entitlement: entitled, gardenCopy: retainedCopy });
+          if (!ownership.permissions.extend) {
             throw new ApiError(403, 'lineage_access_required', 'Acquire lineage access before branching from this node');
           }
         });
@@ -1129,9 +1134,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             db.collection('users').doc(userId).collection('entitlements').doc(cursor).get(),
             db.collection('users').doc(userId).collection('garden').doc(cursor).get(),
           ]);
-          const hasCopy = node.creatorId === userId || entitlementDoc.exists || gardenDoc.exists;
           const ownership = lineageOwnership(node, userId, { entitlement: entitlementDoc.exists, gardenCopy: gardenDoc.exists });
-          if (!hasCopy || !ownership.permissions.extend) throw new ApiError(403, 'lineage_access_required', 'Acquire this minted genotype before extending its lineage');
+          if (!ownership.permissions.extend) throw new ApiError(403, 'lineage_access_required', 'Acquire this minted genotype before extending its lineage');
         }
         path.unshift(lineageNodeForUser(node, userId, { gardenCopy: true }));
         cursor = node.primaryParentNodeId || null;

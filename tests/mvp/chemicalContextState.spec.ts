@@ -22,10 +22,10 @@ describe('session chemical-context state', () => {
   });
 
   it('labels volatile context state and renders the emitted persistence statistic', () => {
-    expect(chemicalRendererSource).toMatch(/Session Chemical Contexts/);
+    expect(chemicalRendererSource).toMatch(/Session contexts/);
     expect(chemicalRendererSource).toMatch(/No session contexts/);
     expect(chemicalRendererSource).toMatch(/available until this app session ends/);
-    expect(chemicalRendererSource).toMatch(/Persist: \{\{ ctx\.stats\.persist \}\}/);
+    expect(chemicalRendererSource).toMatch(/Persistence: \{\{ ctx\.stats\.persist \}\}/);
     expect(chemicalRendererSource).not.toMatch(/ctx\.stats\.stab|No saved contexts/);
   });
 });

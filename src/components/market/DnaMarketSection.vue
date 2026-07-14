@@ -1,20 +1,20 @@
 <template>
-  <section class="dna-section">
-    <div class="toolbar">
-      <div class="segmented"><button :class="{ active: view === 'grid' }" @click="view = 'grid'">GRID</button><button :class="{ active: view === 'graph' }" :disabled="!selectedId" @click="openGraph(selectedId)">GRAPH</button></div>
-      <select :value="market.sort" @change="setSort(($event.target as HTMLSelectElement).value)"><option value="latest">Latest</option><option value="popular">Popular</option><option value="price-asc">Price ↑</option><option value="price-desc">Price ↓</option></select>
-      <select :value="market.filter" @change="setFilter(($event.target as HTMLSelectElement).value)"><option value="all">All</option><option value="sale">For sale</option><option value="auction">Auctions</option></select>
+  <section class="dna-section" :class="{ chain: props.context === 'chain' }">
+    <div class="toolbar fc-toolbar">
+      <div class="segmented fc-segmented"><button type="button" :class="{ active: view === 'grid' }" :aria-pressed="view === 'grid'" @click="view = 'grid'">Grid</button><button type="button" :class="{ active: view === 'graph' }" :aria-pressed="view === 'graph'" :disabled="!selectedId" @click="openGraph(selectedId)">Graph</button></div>
+      <select class="fc-input" aria-label="Lineage sort" :value="market.sort" @change="setSort(($event.target as HTMLSelectElement).value)"><option value="latest">Newest</option><option value="popular">Popular</option><option value="price-asc">Lowest price</option><option value="price-desc">Highest price</option></select>
+      <select class="fc-input" aria-label="Lineage filter" :value="market.filter" @change="setFilter(($event.target as HTMLSelectElement).value)"><option value="all">All lineages</option><option value="sale">For sale</option><option value="auction">Auctions</option></select>
     </div>
-    <p v-if="chainDisconnected" class="state">Connect TON wallet to load your on-chain DNA.</p>
+    <p v-if="chainDisconnected" class="state fc-empty">Connect your TON wallet to view its DNA.</p>
     <p v-else-if="chainUnavailable" class="error">{{ walletConnection.reason }}</p>
-    <p v-else-if="market.loading" class="state">Loading actual lineage data…</p>
-    <p v-else-if="market.error" class="error">{{ market.error }}</p>
+    <p v-else-if="market.loading" class="state fc-empty">Loading lineages…</p>
+    <p v-else-if="market.error" class="error"><span>{{ market.error }}</span><button type="button" class="fc-control" @click="refresh">Retry</button></p>
     <template v-else-if="view === 'grid'">
       <div v-if="visibleItems.length" class="items-grid"><DnaItem v-for="item in visibleItems" :key="item.id" :item="item" :selected="item.id === selectedId" :busy="actionBusy" :wallet-address="connectedWalletAddress" :wallet-ready="walletConnection.ready" :wallet-reason="walletConnection.reason" @center="select" @buy="buy" @price="setPrice" @unlist="unlist" @auction="createAuction" @bid="bid" @settle="settle" @cancel="cancel" /></div>
-      <p v-else class="state">{{ emptyMessage }}</p>
-      <button v-if="market.hasMore" class="more" @click="fetchPage(market.page + 1)">LOAD MORE</button>
+      <p v-else class="state fc-empty">{{ emptyMessage }}</p>
+      <button v-if="market.hasMore" type="button" class="more fc-control" @click="fetchPage(market.page + 1)">Load more</button>
     </template>
-    <template v-else><LineageGraph v-if="market.graph.nodes.length" :graph="market.graph" @select="openGraph" /><p v-else class="state">{{ emptyMessage }}</p><DnaItem v-if="centerItem" :item="centerItem" selected :busy="actionBusy" :wallet-address="connectedWalletAddress" :wallet-ready="walletConnection.ready" :wallet-reason="walletConnection.reason" @buy="buy" @price="setPrice" @unlist="unlist" @auction="createAuction" @bid="bid" @settle="settle" @cancel="cancel" /></template>
+    <template v-else><LineageGraph v-if="market.graph.nodes.length" :graph="market.graph" @select="openGraph" /><p v-else class="state fc-empty">{{ emptyMessage }}</p><DnaItem v-if="centerItem" :item="centerItem" selected :busy="actionBusy" :wallet-address="connectedWalletAddress" :wallet-ready="walletConnection.ready" :wallet-reason="walletConnection.reason" @buy="buy" @price="setPrice" @unlist="unlist" @auction="createAuction" @bid="bid" @settle="settle" @cancel="cancel" /></template>
   </section>
 </template>
 <script setup lang="ts">
@@ -79,7 +79,7 @@ const act = async (title, callback) => {
   actionBusy.value = true;
   try {
     await callback();
-    ui.addToast({ type:'success', title, message:'Market state will refresh from confirmed data.' });
+    ui.addToast({ type:'success', title, message:'Transaction confirmed.' });
   } catch(error) {
     ui.addToast({ type:'error', title:`${title} failed`, message:error instanceof Error ? error.message : 'Market action failed.' });
     actionBusy.value = false;
@@ -125,7 +125,15 @@ const settle = (auction) => act('Auction settled', () => market.settle(auction.i
 const cancel = (auction) => act('Auction canceled', () => market.cancel(auction.id));
 </script>
 <style scoped>
-.dna-section { @apply space-y-3; }.toolbar { @apply flex flex-wrap gap-2; }.toolbar select { @apply rounded-lg border border-white/10 bg-black/40 px-2 py-2 font-mono text-[9px] text-white; }
-.segmented { @apply flex rounded-lg bg-white/5 p-1; }.segmented button { @apply rounded-md px-3 py-1.5 font-mono text-[9px] text-dark-400 disabled:opacity-30; }.segmented button.active { @apply bg-primary-500 text-dark-950; }
-.items-grid { @apply grid gap-3 lg:grid-cols-2; }.state { @apply py-12 text-center font-mono text-xs text-dark-500; }.error { @apply rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-xs text-red-300; }.more { @apply mx-auto block rounded-xl bg-white/10 px-4 py-2 font-mono text-[10px] text-white; }
+.dna-section { @apply space-y-3; }
+.toolbar { @apply sticky top-[3.25rem] z-10 grid grid-cols-2 gap-1.5; }
+.chain .toolbar { @apply top-0; }
+.segmented { @apply col-span-2; }
+.toolbar select { @apply w-full appearance-none pr-7 text-[11px]; }
+.items-grid { @apply grid gap-3 sm:grid-cols-2; }
+.state { @apply text-sm text-dark-400; }
+.error { @apply flex items-center justify-between gap-3 rounded-xl border border-red-500/20 bg-red-950/35 p-3 text-xs text-red-200; }
+.error span { @apply min-w-0 flex-1; }
+.error button { @apply min-h-9 shrink-0; }
+.more { @apply mx-auto min-h-10 px-4; }
 </style>

@@ -7,20 +7,20 @@
       @pointerup="endPointerGesture"
       @pointercancel="cancelPointerGesture"
     >
-      <div v-if="garden.loading" class="garden-state">Loading baked flowers…</div>
+      <div v-if="garden.loading" class="garden-state">Loading garden…</div>
       <div v-else-if="garden.error" class="garden-state error">{{ garden.error }}</div>
       <div class="slot-labels">
-        <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge" :class="{ expanded: selected?.nodeId === badge.nodeId }" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
+        <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge fc-surface" :class="{ expanded: selected?.nodeId === badge.nodeId }" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
           <span class="badge-stat" :title="`Age ${badge.age} of ${badge.targetAge}`"><Clock3 :size="11" aria-hidden="true" /><b>Age {{ badge.age }}/{{ badge.targetAge }}</b></span>
           <span v-if="badge.pollenActive" class="badge-stat" :title="`${badge.pendingPollen} pollen`"><Sparkles :size="11" aria-hidden="true" /><b>Pollen {{ badge.pendingPollen }}</b></span>
-          <button v-else class="mint-label" title="Mint DNA to activate pollen" aria-label="Mint DNA to activate pollen" :disabled="!actionsForBadge(badge).mint.enabled || Boolean(lineageStore.mintingProgress)" @click.stop="mintBadge(badge)">
+          <button v-else class="mint-label fc-control fc-control-chain fc-control-chain-primary" :title="actionsForBadge(badge).mint.reason || 'Mint DNA to activate pollen'" aria-label="Mint DNA to activate pollen" :disabled="!actionsForBadge(badge).mint.enabled || Boolean(lineageStore.mintingProgress)" @click.stop="mintBadge(badge)">
             <span v-if="lineageStore.mintingProgress">{{ lineageStore.mintingProgress.current }}/{{ lineageStore.mintingProgress.total }}</span>
             <template v-else><Wallet :size="11" aria-hidden="true" /><b>Mint</b></template>
           </button>
           <span class="badge-stat" :title="`${badge.pendingSeeds} seeds`"><Sprout :size="11" aria-hidden="true" /><b>Seeds {{ badge.pendingSeeds }}</b></span>
           <span v-if="selected?.nodeId === badge.nodeId" class="badge-actions">
-            <button type="button" :disabled="busy" @click.stop="openSelected"><FlaskConical :size="12" /> Lab</button>
-            <button type="button" class="remove" :disabled="!actionsFor(selected).remove.enabled" @click.stop="requestRemoveSelected"><X :size="12" /> {{ removeConfirm ? 'Reset growth?' : 'Remove' }}</button>
+            <button type="button" class="fc-control" :disabled="busy" @click.stop="openSelected"><FlaskConical :size="12" /> Lab</button>
+            <button type="button" class="remove fc-control fc-control-danger" :class="{ 'fc-control-danger-primary': removeConfirm }" :disabled="!actionsFor(selected).remove.enabled" @click.stop="requestRemoveSelected"><X :size="12" /> {{ removeConfirm ? 'Reset growth' : 'Remove' }}</button>
           </span>
         </div>
       </div>
@@ -28,9 +28,9 @@
         <button
           v-for="lot in lotControls"
           :key="lot.key"
-          class="lot-control"
-          :class="lot.kind"
-          :style="{ transform: `translate3d(${lot.x}px, ${lot.y}px, 0)`, visibility: lot.visible ? 'visible' : 'hidden' }"
+          class="lot-control fc-control"
+          :class="[lot.kind, lot.kind === 'buy' ? 'fc-control-commerce-primary' : 'fc-control-primary']"
+          :style="{ transform: `translate3d(${lot.x}px, ${lot.y}px, 0) translate(-50%, 12px)`, visibility: lot.visible ? 'visible' : 'hidden' }"
           :disabled="!lotAction(lot).enabled"
           :aria-label="lot.kind === 'buy' ? `Buy Garden spot for ${garden.spotPrice} coins` : `Place a flower in spot ${lot.slotIndex + 1}`"
           @pointerdown.stop
@@ -39,13 +39,37 @@
         >
           <template v-if="lot.kind === 'buy'">
             <span class="coin-icon" aria-hidden="true"><i/><i/><i/><i/></span>
-            <span>{{ garden.spotPrice }}</span>
+            <span>Buy {{ garden.spotPrice }}</span>
           </template>
-          <Plus v-else :size="18" />
+          <template v-else>
+            <Plus :size="14" />
+            <span>Place</span>
+          </template>
         </button>
       </div>
+      <div v-if="placementContextChoice" class="placement-context-overlay" @pointerdown.stop @pointerup.stop>
+        <section class="placement-context-panel fc-surface-strong">
+          <header>
+            <b>Choose chemistry</b>
+            <button type="button" class="fc-control" @click="cancelPlacementContext">Cancel</button>
+          </header>
+          <button
+            v-for="context in placementContextChoice.contexts"
+            :key="context.id"
+            type="button"
+            class="fc-menu-row"
+            @click="confirmPlacementContext(context)"
+          >
+            <span>
+              <b class="fc-menu-row-title">{{ context.name || context.id }}</b>
+              <small class="fc-menu-row-meta">{{ context.id }} · {{ context.source.length }} molecules</small>
+            </span>
+            <i class="fc-chip">{{ context.id === placementContextChoice.node.effectiveContextId ? 'Active' : 'Use' }}</i>
+          </button>
+        </section>
+      </div>
       <span v-for="burst in harvestBursts" :key="burst.id" class="harvest-burst" :style="{ left: `${burst.x}px`, top: `${burst.y}px` }">
-        <b>{{ burst.pollen || burst.seeds ? `+${burst.pollen}P · +${burst.seeds}S` : 'Resting' }}</b>
+        <b>{{ burst.pollen || burst.seeds ? `+${burst.pollen} pollen · +${burst.seeds} seeds` : 'No yield yet' }}</b>
         <i v-for="index in 5" :key="index" :style="{ '--wind-x': `${10 + index * 1.5}px`, '--wind-y': `${-12 - index % 3 * 2}px`, '--delay': `${index * 35}ms` }" />
       </span>
     </div>
@@ -74,6 +98,7 @@ import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
 import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRenderProfile.js';
 import { useGardenStore } from '../store/gardenStore.js';
+import { useFlowerStore } from '../store/flowerStore.js';
 import { useStore } from '../store/index.js';
 import { useLineageStore } from '../store/lineageStore.js';
 import { useUiStore } from '../store/uiStore';
@@ -82,6 +107,7 @@ import { projectGardenActions } from '../contracts/actionState.js';
 
 const emit = defineEmits<{ openLab: [nodeId: string] }>();
 const garden = useGardenStore();
+const flowerStore = useFlowerStore();
 const lineageStore = useLineageStore();
 const ui = useUiStore();
 const mainStore = useStore();
@@ -93,12 +119,14 @@ const buySelected = ref(false);
 const treeOpen = ref(false);
 const removeConfirm = ref(false);
 const busy = ref(false);
+const placementContextChoice = ref<any>(null);
 const badges = ref<any[]>([]);
 const lotControls = ref<any[]>([]);
 const harvestBursts = ref<any[]>([]);
 const visibleItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === 'active' && item.slotIndex != null));
 const lineageNodes = computed<any[]>(() => Object.values(lineageStore.nodes).map((node: any) => ({ ...node, generationNum: Number(node.generation) || 0 })));
 const placeableNodeIds = computed(() => garden.inventory.filter((item: any) => item.bakedMesh && item.slotIndex == null).map((item: any) => item.nodeId));
+const tonConnection = computed(() => flowerStore.tonConnectionState(tonConnectUI?.account));
 const actionsFor = (item: any) => {
   const node: any = item ? lineageStore.nodes[item.nodeId] : null;
   return projectGardenActions({
@@ -107,7 +135,9 @@ const actionsFor = (item: any) => {
     hasFlower: Boolean(item),
     canPlace: Boolean(node?.canPlace ?? item),
     canMint: Boolean(node?.canMint),
-    walletConnected: Boolean(tonConnectUI?.account?.address),
+    walletConnected: tonConnection.value.connected,
+    walletReady: tonConnection.value.ready,
+    walletReason: tonConnection.value.reason,
     coins: mainStore.coins,
     spotPrice: garden.spotPrice,
     harvestable: Boolean((garden.pollenActive(item) ? Number(item?.pendingPollen) || 0 : 0) || Math.min(Number(item?.pendingSeeds) || 0, Number(mainStore.seeds?.used) || 0)),
@@ -117,6 +147,24 @@ const actionsForBadge = (badge: any) => actionsFor((garden.items as any[]).find(
 const lotAction = (lot: any) => lot.kind === 'buy'
   ? projectGardenActions({ busy: busy.value, connected: mainStore.authenticated, coins: mainStore.coins, spotPrice: garden.spotPrice }).buySpot
   : projectGardenActions({ busy: busy.value, connected: mainStore.authenticated, hasFlower: placeableNodeIds.value.length > 0, canPlace: placeableNodeIds.value.length > 0 }).place;
+
+const nodeContextChoices = (node: any) => {
+  const byId = new Map();
+  for (const context of node?.contextLibrary || []) {
+    if (!context?.source?.length) continue;
+    const id = String(context.id || `local:${byId.size}`);
+    if (!byId.has(id)) byId.set(id, { ...context, id });
+  }
+  if (node?.contextSource?.length) {
+    const currentId = String(node.contextOverrideId || node.effectiveContextId || 'current');
+    if (!byId.has(currentId)) byId.set(currentId, {
+      id: currentId,
+      name: 'Current context',
+      source: node.contextSource,
+    });
+  }
+  return [...byId.values()];
+};
 
 let scene: THREE.Scene | null = null;
 let camera: THREE.OrthographicCamera | null = null;
@@ -136,8 +184,10 @@ const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const GARDEN_FLOWER_SCALE = 0.03;
 const GARDEN_FORWARD_POLAR_DEG = 90;
-const GARDEN_MAX_DOWNWARD_PITCH_DEG = 75;
-const GARDEN_MIN_POLAR_DEG = GARDEN_FORWARD_POLAR_DEG - GARDEN_MAX_DOWNWARD_PITCH_DEG;
+const GARDEN_MIN_LOCAL_X_PITCH_DEG = 0;
+const GARDEN_MAX_LOCAL_X_PITCH_DEG = 75;
+const GARDEN_MIN_POLAR_DEG = GARDEN_FORWARD_POLAR_DEG - GARDEN_MAX_LOCAL_X_PITCH_DEG;
+const GARDEN_MAX_POLAR_DEG = GARDEN_FORWARD_POLAR_DEG - GARDEN_MIN_LOCAL_X_PITCH_DEG;
 
 const pyramidPosition = (index: number) => {
   let level = 1;
@@ -329,9 +379,10 @@ const updateBadges = () => {
   }
   for (const lot of lotControls.value) {
     const projected = lot.anchor.clone().project(camera!);
-    lot.x = (projected.x * 0.5 + 0.5) * width - 18;
-    lot.y = (-projected.y * 0.5 + 0.5) * height - 18;
-    lot.visible = anchorIsVisible(lot.anchor, projected);
+    lot.x = (projected.x * 0.5 + 0.5) * width;
+    lot.y = (-projected.y * 0.5 + 0.5) * height;
+    lot.lod = camera.zoom >= 0.95 ? 'close' : 'hidden';
+    lot.visible = lot.lod === 'close' && anchorIsVisible(lot.anchor, projected);
   }
 };
 
@@ -388,7 +439,7 @@ const triggerHarvestFeedback = (item: any, event: PointerEvent, pollen: number, 
 };
 
 const collectAtPointer = async (event: PointerEvent) => {
-  if (!viewport.value || !camera || !flowerGroup || busy.value) return;
+  if (!viewport.value || !camera || !flowerGroup) return;
   const bounds = viewport.value.getBoundingClientRect();
   pointer.set((event.clientX - bounds.left) / bounds.width * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
@@ -399,7 +450,7 @@ const collectAtPointer = async (event: PointerEvent) => {
   const beforePollen = garden.pollenActive(item) ? Number(item.pendingPollen) || 0 : 0;
   const beforeSeeds = Number(item.pendingSeeds) || 0;
   const collectibleSeeds = Math.min(beforeSeeds, Number(mainStore.seeds?.used) || 0);
-  if (beforePollen <= 0 && collectibleSeeds <= 0) {
+  if (!actionsFor(item).collect.enabled) {
     triggerHarvestFeedback(item, event, 0, 0);
     return;
   }
@@ -449,15 +500,41 @@ const buyLot = async (lot: any) => {
 const placeLineageNode = async (node: any) => {
   const item: any = garden.inventory.find((candidate: any) => candidate.nodeId === node?.id);
   if (!item || selectedSlot.value === null || !actionsFor(item).place.enabled) return;
+  const sourceNode: any = lineageStore.nodes[node.id] || node;
+  const contexts = nodeContextChoices(sourceNode);
+  if (contexts.length > 1) {
+    placementContextChoice.value = { item, node: sourceNode, slotIndex: selectedSlot.value, contexts };
+    treeOpen.value = false;
+    return;
+  }
+  await placeItemWithContext(item, sourceNode, contexts[0] || null, selectedSlot.value);
+};
+
+const placeItemWithContext = async (item: any, node: any, context: any, slotIndex: number) => {
   busy.value = true;
   try {
-    await garden.place(item, selectedSlot.value);
-    selected.value = { ...item, slotIndex: selectedSlot.value };
+    if (context?.source?.length && context.id !== (node.contextOverrideId || node.effectiveContextId)) {
+      await lineageStore.relinkContext(node, context.source, { contextId: context.id, name: context.name });
+    }
+    const placedSource = garden.inventory.find((candidate: any) => candidate.nodeId === item.nodeId) || item;
+    await garden.place(placedSource, slotIndex);
+    selected.value = { ...placedSource, slotIndex };
     treeOpen.value = false;
+    placementContextChoice.value = null;
     rebuildScene();
   } catch (error) {
     ui.addToast({ type: 'error', title: 'Placement failed', message: error instanceof Error ? error.message : 'The flower could not be placed.' });
   } finally { busy.value = false; }
+};
+
+const confirmPlacementContext = async (context: any) => {
+  const choice = placementContextChoice.value;
+  if (!choice || busy.value) return;
+  await placeItemWithContext(choice.item, choice.node, context, choice.slotIndex);
+};
+
+const cancelPlacementContext = () => {
+  placementContextChoice.value = null;
 };
 
 const requestRemoveSelected = async () => {
@@ -564,7 +641,7 @@ onMounted(async () => {
   controls.minZoom = 0.65;
   controls.maxZoom = 2.8;
   controls.minPolarAngle = THREE.MathUtils.degToRad(GARDEN_MIN_POLAR_DEG);
-  controls.maxPolarAngle = THREE.MathUtils.degToRad(GARDEN_FORWARD_POLAR_DEG);
+  controls.maxPolarAngle = THREE.MathUtils.degToRad(GARDEN_MAX_POLAR_DEG);
   controls.target.set(0, 1, 0);
   controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
   controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
@@ -593,6 +670,7 @@ watch(visibleItems, () => {
   if (!selected.value && selectedSlot.value !== null && selectedSlot.value >= garden.spotCount) selectedSlot.value = null;
   buySelected.value = false;
   removeConfirm.value = false;
+  placementContextChoice.value = null;
   rebuildScene();
 }, { deep: true });
 
@@ -616,16 +694,15 @@ onBeforeUnmount(() => {
 .garden-viewport { @apply relative min-h-0 flex-1 overflow-hidden; touch-action: none; }
 .garden-viewport :deep(canvas) { @apply absolute inset-0 h-full w-full; }
 .slot-labels { @apply pointer-events-none absolute inset-0 z-10 overflow-hidden; }
-.slot-badge { @apply pointer-events-auto absolute left-0 top-0 flex min-h-8 items-center gap-1 rounded-2xl border border-white/10 bg-black/80 px-1.5 text-left shadow-glass backdrop-blur-glass; }
+.slot-badge { @apply pointer-events-auto absolute left-0 top-0 flex min-h-9 items-center gap-1 px-1.5 text-left; }
 .slot-badge.expanded { @apply flex-wrap border-primary-500/25 py-1; max-width: min(24rem, calc(100vw - 1.5rem)); }
 .badge-stat { @apply flex h-5 min-w-7 items-center justify-center gap-1 rounded-full px-1 font-mono text-[8px] text-dark-200; }
 .badge-stat b { @apply font-normal; }
 .badge-stat:first-child { @apply text-primary-300; }
-.mint-label { @apply flex h-5 min-w-6 items-center justify-center gap-1 rounded-full border border-purple-500/30 bg-purple-500/15 px-1.5 font-mono text-[7px] text-purple-200 disabled:opacity-40; }
+.mint-label { @apply h-6 min-w-7 rounded-full px-1.5 text-[7px]; }
 .mint-label b { @apply font-normal; }
 .badge-actions { @apply flex basis-full items-center justify-end gap-1 border-t border-white/10 pt-1; }
-.badge-actions button { @apply flex h-7 items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 font-mono text-[7px] uppercase text-dark-200 disabled:opacity-40; }
-.badge-actions button.remove { @apply border-red-500/25 bg-red-500/10 text-red-200; }
+.badge-actions button { @apply h-9 px-2.5 text-[8px]; }
 .harvest-burst { @apply pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap; }
 .harvest-burst b { @apply relative z-10 rounded-full border border-primary-400/20 bg-black/75 px-2 py-1 font-mono text-[8px] font-normal text-primary-200; animation: harvest-rise 1200ms ease-in-out forwards; }
 .harvest-burst i { @apply absolute left-1/2 top-1/2 h-1 w-1 rounded-full bg-primary-300/70; animation: harvest-particle 1050ms ease-out forwards; }
@@ -633,10 +710,13 @@ onBeforeUnmount(() => {
 @keyframes harvest-particle { from { opacity: 0; transform: translate(-2px, 2px) scale(.65); } 18% { opacity: .55; } to { opacity: 0; transform: translate(var(--wind-x), var(--wind-y)) scale(.35); } }
 .harvest-burst i { animation-delay: var(--delay); }
 .lot-controls { @apply pointer-events-none absolute inset-0 z-20 overflow-hidden; }
-.lot-control { @apply pointer-events-auto absolute left-0 top-0 flex h-9 min-w-9 items-center justify-center gap-1 rounded-full border border-primary-500/30 bg-black/85 px-2 font-mono text-[8px] text-primary-200 shadow-glass backdrop-blur-glass disabled:cursor-not-allowed disabled:opacity-40; }
-.lot-control.buy { @apply border-amber-400/30 bg-amber-950/85 text-amber-200; }
+.lot-control { @apply absolute left-0 top-0 h-10 min-w-24 rounded-xl px-3 text-[9px]; }
 .lot-control .coin-icon { @apply grid h-3 w-3 grid-cols-2 gap-[1px]; }
 .lot-control .coin-icon i { @apply block rounded-full bg-orange-500; }
+.placement-context-overlay { @apply pointer-events-auto absolute inset-0 z-40 flex items-end justify-center bg-black/65 p-3 backdrop-blur-sm; }
+.placement-context-panel { @apply flex w-full max-w-sm flex-col gap-1 p-2; }
+.placement-context-panel header { @apply flex items-center justify-between gap-2 border-b border-glass-border pb-2; }
+.placement-context-panel header b { @apply font-mono text-[9px] font-normal uppercase text-white; }
 .garden-state { @apply absolute inset-0 z-10 flex items-center justify-center p-8 text-center font-mono text-xs text-dark-500 pointer-events-none; }
 .garden-state.error { @apply text-red-300; }
 </style>

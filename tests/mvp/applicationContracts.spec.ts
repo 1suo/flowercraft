@@ -5,6 +5,7 @@ import { LINEAGE_KIND, gardenProtectionFor, lineageMintRecorderId, lineageNodeFo
 import { acceptUserSnapshot, isCompleteUserSnapshot, sameUserSnapshotContent, userSnapshotParts } from '../../src/contracts/userState.js';
 import { canonicalTonAddress, sameTonAddress } from '../../src/contracts/tonAddress.js';
 import { projectTaskState } from '../../src/contracts/progression.js';
+import { Hypergraph } from '../../src/flower/hypergraph.js';
 import { Address } from '@ton/core';
 
 const snapshot = (overrides = {}) => ({
@@ -89,6 +90,12 @@ describe('application data contracts', () => {
     const lab = projectLabActions({ connected: true, hasFlower: true, growthRemaining: 0, coins: 2, refillCost: 5 });
     expect(lab.grow.status).toBe(ACTION_STATUS.INSUFFICIENT);
     expect(lab.refill.status).toBe(ACTION_STATUS.INSUFFICIENT);
+    const manageableLab = projectLabActions({ connected: true, hasFlower: true, canManage: true, canDelete: true, canMint: true, walletConnected: true, walletReady: true });
+    expect(manageableLab.newContext.status).toBe(ACTION_STATUS.READY);
+    expect(manageableLab.deleteSubtree.status).toBe(ACTION_STATUS.READY);
+    expect(manageableLab.mint.status).toBe(ACTION_STATUS.READY);
+    expect(projectLabActions({ connected: true, hasFlower: true, canMint: true, walletConnected: true, walletReady: false, walletReason: 'Wrong TON network.' }).mint).toMatchObject({ status: ACTION_STATUS.UNAVAILABLE, reason: 'Wrong TON network.' });
+    expect(projectLabActions({ connected: true, hasFlower: true, hasDraft: true, canManage: true }).newContext.reason).toContain('Finish');
     const garden = projectGardenActions({ connected: true, hasFlower: true, canMint: true, walletConnected: false });
     expect(garden.mint.status).toBe(ACTION_STATUS.DISCONNECTED);
     expect(projectGardenActions({ connected: true, hasFlower: true, canMint: true, walletConnected: true, walletReady: false, walletReason: 'Wrong TON network.' }).mint).toMatchObject({ status: ACTION_STATUS.UNAVAILABLE, reason: 'Wrong TON network.' });
@@ -141,5 +148,12 @@ describe('application data contracts', () => {
     expect(canonicalTonAddress(friendly)).toBe(raw);
     expect(sameTonAddress(raw, friendly)).toBe(true);
     expect(sameTonAddress(raw, 'invalid')).toBe(false);
+  });
+
+  it('reports topology rewrites blocked by remaining growth capacity', () => {
+    const graph = new Hypergraph();
+    graph.MAX_VERTICES = 1;
+    expect(graph.seedClosedSurface(0)).toEqual({ added: [], removed: [] });
+    expect(graph.capacityBlockedRequired).toBe(3);
   });
 });

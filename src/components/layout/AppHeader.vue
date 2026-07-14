@@ -1,13 +1,10 @@
 <template>
   <header class="app-header">
     <div class="identity">
-      <IconContainer :variant="iconVariant" size="md">
-        <span class="text-dark-950 font-mono">{{ icon }}</span>
-      </IconContainer>
       <div class="min-w-0">
         <div class="flex items-center gap-2 min-w-0">
           <h1 class="header-title">{{ title || 'FlowerCraft' }}</h1>
-          <span v-if="store.license.active" class="license-badge">LICENSE</span>
+          <span v-if="store.license.active" class="license-badge">Licensed</span>
         </div>
         <p v-if="subtitle" class="header-subtitle">{{ subtitle }}</p>
       </div>
@@ -59,11 +56,8 @@ import { Sparkles } from 'lucide-vue-next';
 import { TonConnectButton } from '@townsquarelabs/ui-vue';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore';
-import IconContainer from '../ui/IconContainer.vue';
 
-withDefaults(defineProps<{ icon: string; title?: string; subtitle?: string; iconVariant?: 'primary' | 'secondary' | 'accent' }>(), {
-  iconVariant: 'primary',
-});
+defineProps<{ title?: string; subtitle?: string }>();
 const store = useStore();
 const uiStore = useUiStore();
 type HeaderToast = { id: number; type?: string; title?: string; message?: string };
@@ -74,7 +68,7 @@ const tickerItems = computed<HeaderToast[]>(() => {
   const task = store.task?.current;
   if (task) items.push({ id: -1, type: task.claimable ? 'success' : 'info', title: task.claimable ? 'Task ready' : 'Current task', message: `${task.title} · ${task.progress || 0}/${task.target}` });
   if (store.snapshot?.unreadNotifications) items.push({ id: -2, type: 'info', title: 'Inbox', message: `${store.snapshot.unreadNotifications} unread notifications` });
-  if (store.snapshot?.mintedLineages) items.push({ id: -3, type: 'success', title: 'TON archive', message: `${store.snapshot.mintedLineages} lineages minted and protected` });
+  if (store.snapshot?.mintedLineages) items.push({ id: -3, type: 'success', title: 'Minted DNA', message: `${store.snapshot.mintedLineages} lineages protected on TON` });
   items.push({ id: -4, type: store.growth.remaining ? 'info' : 'warning', title: 'Resources', message: `${store.growth.remaining} growth cells · ${store.seeds.remaining} mutation seeds · ${store.pollen} pollen` });
   return items;
 });
@@ -100,17 +94,17 @@ const compact = (value: number) => Intl.NumberFormat(undefined, { notation: valu
 </script>
 
 <style scoped>
-.app-header { @apply w-full h-16 flex items-start justify-between gap-2 px-3 pt-2 pb-5 border-b border-glass-border bg-glass-bg backdrop-blur-glass shrink-0 z-50 relative; }
+.app-header { @apply relative z-50 flex w-full shrink-0 items-start justify-between gap-2 border-b border-glass-border bg-dark-950/95 px-3 pb-5 shadow-surface backdrop-blur-xl; min-height: calc(4.25rem + env(safe-area-inset-top)); padding-top: calc(.5rem + env(safe-area-inset-top)); }
 .identity { @apply flex items-center gap-2 min-w-0; }
-.header-title { @apply text-sm text-white font-mono font-normal uppercase leading-none truncate; }
+.header-title { @apply truncate font-sans text-sm font-semibold leading-none text-white; }
 .header-subtitle { @apply mt-1 text-[9px] text-dark-400 font-mono truncate; }
-.license-badge { @apply rounded-full border border-primary-500/30 bg-primary-500/10 px-1.5 py-0.5 text-[7px] text-primary-400; }
+.license-badge { @apply rounded-full border border-primary-500/25 bg-primary-500/10 px-1.5 py-0.5 font-mono text-[7px] text-primary-300; }
 .resources { @apply flex items-center justify-end gap-1 min-w-0; }
-.player { @apply flex h-9 min-w-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 p-1 pr-2; }
-.player img, .player-fallback { @apply h-7 w-7 shrink-0 rounded-full border border-white/10 object-cover; }
+.player { @apply flex h-9 min-w-0 items-center gap-1.5 rounded-lg border border-glass-border bg-dark-900 p-1 pr-2; }
+.player img, .player-fallback { @apply h-7 w-7 shrink-0 rounded-full border border-glass-border object-cover; }
 .player-fallback { @apply flex items-center justify-center bg-primary-500/15 font-mono text-[9px] text-primary-300; }
 .player-name { @apply max-w-24 truncate font-mono text-[8px] text-white/75; }
-.resource { @apply flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2 text-dark-300; }
+.resource { @apply flex h-9 items-center gap-1.5 rounded-lg border border-glass-border bg-dark-900 px-2 text-dark-300; }
 .resource > span:last-child { @apply flex flex-col leading-none; }
 .resource small { @apply mb-0.5 font-mono text-[6px] tracking-wide text-dark-500; }
 .resource strong { @apply font-mono text-[9px] font-normal text-white; }
@@ -118,7 +112,7 @@ const compact = (value: number) => Intl.NumberFormat(undefined, { notation: valu
 .coin-icon { @apply grid h-3 w-3 grid-cols-2 gap-[1px]; }
 .coin-icon i { @apply block rounded-full bg-orange-500; }
 .wallet { @apply block min-w-0 shrink; flex-basis: 8rem; }
-.wallet :deep(button) { @apply h-9 w-full min-w-0 px-2 text-[9px]; }
+.wallet :deep(button) { @apply h-9 w-full min-w-0 px-2 text-[9px]; background: #8b7cf6 !important; border-radius: .625rem !important; box-shadow: none !important; }
 .header-notice { @apply absolute bottom-0.5 left-3 right-3 flex h-4 min-w-0 items-center gap-1.5 overflow-hidden rounded px-1.5 text-left font-mono text-[8px] text-dark-300 transition-colors hover:bg-white/5; }
 .notice-window { @apply min-w-0 flex-1 overflow-hidden; }
 .notice-track { @apply inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap; }
@@ -130,7 +124,7 @@ const compact = (value: number) => Intl.NumberFormat(undefined, { notation: valu
 .notice-success .notice-dot { @apply bg-primary-500; }
 .notice-error .notice-dot { @apply bg-red-400; }
 .notice-warning .notice-dot { @apply bg-orange-400; }
-@media (max-width: 640px) { .identity { display: none; } .resources { @apply w-full justify-start gap-1; } .player { @apply border-0 bg-transparent p-0; } .player-name { display: none; } .resource { @apply px-1.5; } .resource small { display: none; } .wallet { @apply ml-auto; min-width: 6.5rem; max-width: 8rem; } }
+@media (max-width: 640px) { .identity { display: none; } .resources { @apply w-full justify-start gap-1; } .player { @apply border-0 bg-transparent p-0; } .player-name { display: none; } .resource { @apply border-0 bg-transparent px-1.5; } .resource small { display: none; } .wallet { @apply ml-auto; min-width: 6.5rem; max-width: 8rem; } }
 @keyframes notice-marquee { from { transform: translateX(0); } to { transform: translateX(-100%); } }
 @media (prefers-reduced-motion: reduce) { .header-notice.running .notice-track { animation: none; padding-left: 0; } }
 </style>

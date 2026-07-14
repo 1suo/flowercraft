@@ -1,6 +1,6 @@
 <template>
   <div class="social-hub">
-    <div class="social-content">
+    <div class="social-content fc-page custom-scrollbar">
       <CategoryTabs :tabs="tabs" v-model:activeTab="activeTab" />
       <Leaderboard v-if="activeTab === 'leaderboard'" />
       <DailyTasks v-else-if="activeTab === 'tasks'" />
@@ -17,8 +17,8 @@ import DailyTasks from './DailyTasks.vue';
 import ReferralProgram from './ReferralProgram.vue';
 import Notifications from './Notifications.vue';
 const activeTab = ref('leaderboard');
-const tabs = [{ id:'leaderboard', title:'LEAGUE' }, { id:'tasks', title:'TASK' }, { id:'referrals', title:'INVITE' }, { id:'notifications', title:'INBOX' }];
+const tabs = [{ id:'leaderboard', title:'LEAGUE' }, { id:'tasks', title:'TASKS' }, { id:'referrals', title:'INVITES' }, { id:'notifications', title:'INBOX' }];
 </script>
 <style scoped>
-.social-hub { @apply h-full flex flex-col bg-void; }.social-content { @apply flex-1 min-h-0 overflow-y-auto p-3 space-y-3; }
+.social-hub { @apply flex h-full flex-col bg-transparent; }.social-content { @apply mx-auto w-full max-w-3xl flex-1 space-y-3; }
 </style>

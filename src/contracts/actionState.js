@@ -47,9 +47,23 @@ export function projectLabActions(input = {}) {
     seedsRemaining = 0,
     coins = 0,
     refillCost = 0,
+    canManage = false,
+    canDelete = false,
+    canMint = false,
+    walletConnected = false,
+    walletReady = true,
+    walletReason = '',
   } = input;
   const local = (available, reason = '') => actionState({ busy, available, reason });
   const server = (options = {}) => actionState({ busy, connected, requiresConnection: true, ...options });
+  const wallet = (options = {}) => actionState({
+    busy,
+    connected: connected && walletConnected,
+    requiresConnection: true,
+    ...options,
+    available: walletReady && Boolean(options.available ?? true),
+    reason: walletReady ? options.reason : (walletReason || 'Switch to the configured TON network.'),
+  });
 
   return Object.freeze({
     compare: local(hasDraft, 'There is no draft to compare.'),
@@ -58,6 +72,7 @@ export function projectLabActions(input = {}) {
     mutate: local(hasFlower && !hasDraft, 'Select a committed flower first.'),
     draftAgain: local(hasDraft, 'There is no draft to regenerate.'),
     regrow: local(hasFlower, 'No flower is selected.'),
+    restore: local(hasFlower && !hasDraft, hasDraft ? 'Finish the current draft first.' : 'No flower is selected.'),
     grow: hasDraft
       ? local(hasFlower, 'No flower is selected.')
       : server({ available: hasFlower, remaining: growthRemaining, required: 1, reason: 'Growth capacity is empty.' }),
@@ -73,6 +88,13 @@ export function projectLabActions(input = {}) {
       required: refillCost,
       reason: growthRemaining > 0 ? 'Growth capacity is not empty.' : 'Not enough coins to refill growth.',
     }),
+    newLineage: local(hasFlower && !hasDraft, hasDraft ? 'Finish the current draft first.' : 'No flower is selected.'),
+    newContext: local(hasFlower && !hasDraft && canManage, !canManage ? 'Only manageable local DNA can change chemistry.' : 'Finish the current draft first.'),
+    selectContext: server({ available: hasFlower && !hasDraft && canManage, reason: !canManage ? 'Only manageable local DNA can change chemistry.' : 'Finish the current draft first.' }),
+    deleteContext: server({ available: hasFlower && !hasDraft && canManage, reason: !canManage ? 'Only manageable local DNA can change chemistry.' : 'Finish the current draft first.' }),
+    removeContext: local(hasFlower && !hasDraft && canManage, !canManage ? 'Only manageable local DNA can change chemistry.' : 'Finish the current draft first.'),
+    deleteSubtree: server({ available: hasFlower && !hasDraft && canDelete, reason: canDelete ? 'Finish the current draft first.' : 'Only locally owned DNA can be deleted.' }),
+    mint: wallet({ available: hasFlower && !hasDraft && canMint, reason: canMint ? 'Finish the current draft first.' : 'Only manageable local DNA can be minted.' }),
   });
 }
 

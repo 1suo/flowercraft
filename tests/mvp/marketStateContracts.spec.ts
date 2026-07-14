@@ -64,7 +64,7 @@ describe('market state contract wiring', () => {
     expect(dnaItemSource).toMatch(/:disabled="!actions\.list\.enabled"[\s\S]*:disabled="!actions\.buy\.enabled"[\s\S]*:disabled="!actions\.bid\.enabled"/);
     expect(dnaItemSource).toMatch(/const trigger = \(action:[\s\S]*if \(!actions\.value\[action\]\.enabled\) return;[\s\S]*emit\(event, \.\.\.args\)/);
     expect(dnaItemSource).not.toMatch(/@click="\$emit\('(buy|price|unlist|auction|bid|settle|cancel)'/);
-    expect(dnaMarketSectionSource).toMatch(/chainDisconnected[\s\S]*Connect TON wallet to load your on-chain DNA/);
+    expect(dnaMarketSectionSource).toMatch(/chainDisconnected[\s\S]*Connect your TON wallet to view its DNA/);
     expect(dnaMarketSectionSource).toMatch(/chainUnavailable[\s\S]*walletConnection\.reason/);
     expect(dnaMarketSectionSource).toMatch(/No on-chain DNA found for the connected wallet on this network/);
     expect(dnaMarketSectionSource).toMatch(/fetchItems\(page,[\s\S]*ownerAddress: connectedWalletAddress\.value/);

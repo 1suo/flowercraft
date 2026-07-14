@@ -12,6 +12,6 @@ import ChemicalRenderer from './ChemicalRenderer.vue';
 
 <style scoped>
 .chemistry-tab {
-  @apply h-full flex flex-col overflow-hidden bg-void;
+  @apply flex h-full flex-col overflow-hidden bg-transparent;
 }
 </style>

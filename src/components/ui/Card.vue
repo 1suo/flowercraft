@@ -21,17 +21,17 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  variant: 'glass', // Set default to glass
+  variant: 'default',
   padding: 'md',
   className: ''
 })
 
 const variantClasses = computed(() => {
   const variants = {
-    default: 'bg-substrate',
-    bordered: 'bg-substrate border border-membrane',
-    glow: 'bg-substrate border border-membrane shadow-glass',
-    glass: 'bg-glass-bg border border-glass-border backdrop-blur-glass shadow-glass'
+    default: 'border border-glass-border bg-dark-900',
+    bordered: 'border border-glass-border bg-dark-950',
+    glow: 'border border-glass-border bg-dark-900 shadow-surface',
+    glass: 'border border-glass-border bg-dark-950/95 shadow-surface'
   }
   return variants[props.variant]
 })
@@ -49,6 +49,6 @@ const paddingClasses = computed(() => {
 
 <style scoped>
 .card {
-  @apply rounded-lg transition-all duration-300;
+  @apply rounded-xl;
 }
 </style>

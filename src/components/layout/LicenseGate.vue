@@ -1,10 +1,10 @@
 <template>
   <div class="license-view">
-    <main class="license-card">
+    <main class="license-card fc-surface-strong">
       <LockKeyhole :size="32" class="text-orange-500" />
-      <h2>EDENICA LICENSE</h2>
+      <h2>Edenica license</h2>
       <p>{{ PRODUCTS.license.description }}</p>
-      <button :disabled="!actions.buyLicense.enabled" :title="actions.buyLicense.reason" @click="buy">{{ buying ? 'OPENING…' : store.license.active ? 'LICENSE ACTIVE' : `BUY FOR ${PRODUCTS.license.stars.toLocaleString()} STARS` }}</button>
+      <button class="fc-control fc-control-commerce-primary" :disabled="!actions.buyLicense.enabled" :title="actions.buyLicense.reason" @click="buy">{{ buying ? 'Opening…' : store.license.active ? 'License active' : `Buy for ${PRODUCTS.license.stars.toLocaleString()} Stars` }}</button>
       <span>Or invite {{ ECONOMY.licenseReferralCount }} growers who each accept {{ ECONOMY.qualifiedReferralGenerations }} generations.</span>
     </main>
   </div>
@@ -34,9 +34,9 @@ const buy = async () => {
 };
 </script>
 <style scoped>
-.license-view { @apply h-full flex flex-col bg-void; }
+.license-view { @apply flex h-full flex-col overflow-y-auto bg-transparent p-3; }
 .license-card { @apply m-auto flex max-w-sm flex-col items-center gap-4 p-8 text-center; }
-.license-card h2 { @apply font-mono text-xl text-white; }
+.license-card h2 { @apply font-sans text-xl font-semibold text-white; }
 .license-card p, .license-card span { @apply text-sm text-dark-400; }
-.license-card button { @apply rounded-2xl bg-orange-500 px-6 py-4 font-mono text-xs text-dark-950 disabled:opacity-60; }
+.license-card button { @apply min-h-12 px-6; }
 </style>

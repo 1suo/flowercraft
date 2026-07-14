@@ -26,6 +26,7 @@ async function growAndStreamUpdates(steps, maxNewCells = null) {
     ? Math.max(0, Math.round(Number(maxNewCells)))
     : null;
   const startingCells = flower?.cells?.length || 0;
+  let capacityBlockedRequired = 0;
   if (!flower || normalizedSteps <= 0) {
     sendUpdate();
     self.postMessage({ type: 'growComplete', data: { age: flower?.age || 0, cellCount: flower?.cells?.length || 0, actualCells: 0 } });
@@ -36,13 +37,14 @@ async function growAndStreamUpdates(steps, maxNewCells = null) {
     const actualCells = flower.cells.length - startingCells;
     const remainingCells = normalizedMaxNewCells === null ? null : normalizedMaxNewCells - actualCells;
     if (remainingCells !== null && remainingCells <= 0) break;
-    await flower.grow(remainingCells === null ? undefined : { maxNewCells: remainingCells });
+    const growth = await flower.grow(remainingCells === null ? undefined : { maxNewCells: remainingCells });
+    capacityBlockedRequired = Math.max(capacityBlockedRequired, Number(growth?.capacityBlockedRequired) || 0);
     sendUpdate();
     await nextTask();
   }
   self.postMessage({
     type: 'growComplete',
-    data: { age: flower.age, cellCount: flower.cells.length, actualCells: Math.max(0, flower.cells.length - startingCells) },
+    data: { age: flower.age, cellCount: flower.cells.length, actualCells: Math.max(0, flower.cells.length - startingCells), capacityBlockedRequired },
   });
 }
 

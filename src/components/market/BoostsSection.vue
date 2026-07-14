@@ -6,8 +6,8 @@
         <h3>{{ product.title }}</h3>
         <p>{{ product.description }}</p>
       </div>
-      <button :disabled="!productAction(product.id).enabled" :title="productAction(product.id).reason" @click="buy(product.id)">
-        {{ product.id === 'license' && store.license.active ? 'ACTIVE' : `${product.stars} ★` }}
+      <button type="button" class="fc-control fc-control-commerce-primary" :disabled="!productAction(product.id).enabled" :title="productAction(product.id).reason" @click="buy(product.id)">
+        {{ product.id === 'license' && store.license.active ? 'Active' : `${product.stars} Stars` }}
       </button>
     </article>
   </section>
@@ -32,7 +32,7 @@ const buy = async (id: string) => {
   buying.value = id;
   try {
     const status = await store.purchaseProduct(id);
-    if (status === 'paid') ui.addToast({ type: 'success', title: 'Purchase delivered', message: 'Your actual resources were refreshed.' });
+    if (status === 'paid') ui.addToast({ type: 'success', title: 'Purchase delivered', message: 'Your balance is up to date.' });
   } catch (error) {
     ui.addToast({ type: 'error', title: 'Purchase failed', message: error instanceof Error ? error.message : 'Payment unavailable.' });
   } finally { buying.value = ''; }
@@ -40,12 +40,12 @@ const buy = async (id: string) => {
 </script>
 <style scoped>
 .shop { @apply grid gap-3 sm:grid-cols-2; }
-.product { @apply flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3; }
-.product.license { @apply border-orange-500/30 bg-orange-500/10 sm:col-span-2; }
-.product-icon { @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-black/40 text-orange-400; }
+.product { @apply flex items-center gap-3 rounded-2xl border border-glass-border bg-dark-900 p-3 shadow-surface; }
+.product.license { @apply border-orange-500/30 bg-orange-900/20 sm:col-span-2; }
+.product-icon { @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-dark-950 text-orange-300; }
 .product-copy { @apply min-w-0 flex-1; }
 .product h3 { @apply font-mono text-sm text-white; }
 .product p { @apply mt-1 text-[10px] leading-relaxed text-dark-400; }
-.product button { @apply shrink-0 rounded-xl bg-primary-500 px-3 py-2 font-mono text-[10px] text-dark-950 disabled:bg-white/10 disabled:text-dark-500; }
+.product button { @apply min-h-10 shrink-0 px-3 disabled:bg-dark-800 disabled:text-dark-500; }
 .coin-grid { @apply grid h-5 w-5 grid-cols-2 gap-0.5; }.coin-grid i { @apply rounded-full bg-orange-500; }
 </style>
