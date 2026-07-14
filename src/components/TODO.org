@@ -196,6 +196,13 @@
    4. Labels LOD should appear on close view, with text labels. Age should contain max, as before. Current popup w/ "lab, store, delete" should appear there in label; no "store" and "delete",  but "remove" which removes from garden cell, warn that it will reset growth.
 
 *** Agent Notes
+    [2026-07-14] Rebuilt the active-genotype chemistry picker around context ownership.
+    Files changed: src/components/lab/PhylogeneticTree.vue, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/store/README.md, src/components/TODO.org
+    Notes: The content-width trigger opens local context rows with four-axis chemistry glyphs and Default/Local/Linked state. Local default/final contexts cannot be deleted; linked overrides can be unlinked. A separate Other contexts list imports distinct contexts from retained genotypes, and plus starts a new context draft.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-14] Unified Garden purchase and Lab growth-refill coin glyphs.
     Files changed: src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, tests/mvp/persistenceContracts.spec.ts, tests/mvp/uiDesignContracts.spec.ts
     Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
