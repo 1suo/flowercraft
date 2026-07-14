@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Enforced semantic task and league consistency in complete UserSnapshots.
+     Files changed: src/contracts/{progression,userState}.js, api/_utils/economy.ts, tests/mvp/{applicationContracts,economy}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), TODO.org
+     Notes: Snapshot validation now derives the expected pollen league and full current/upcoming task projection from shared progression. Wrong league bounds, altered task ids/metrics/targets/rewards, inconsistent claimability, or incorrect upcoming tasks cannot replace valid client state. Code commit: dcf28d8. Twenty-five focused progression/user tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Removed hardcoded store league fallbacks.
      Files changed: src/store/{index,devSession}.js, tests/mvp/userStateWiring.spec.ts
      Docs updated: TODO.org
