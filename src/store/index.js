@@ -5,6 +5,7 @@ import { createDevelopmentSession } from './devSession.js';
 import { apiErrorMessage } from './apiError.js';
 import { normalizeTelegramLaunch } from './telegramLaunch.js';
 import { placementRevision as normalizePlacementRevision } from '../contracts/gardenState.js';
+import { POLLEN_LEAGUES } from '../contracts/progression.js';
 import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../contracts/userState.js';
 
 const requestId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
@@ -40,7 +41,7 @@ export const useStore = defineStore('main', () => {
     link: referralLink.value,
   }));
   const task = computed(() => snapshot.value?.task || { complete: false, current: null, upcoming: [] });
-  const league = computed(() => snapshot.value?.league || { id: 'sprout', name: 'Sprout', min: 0, max: 499 });
+  const league = computed(() => snapshot.value?.league || POLLEN_LEAGUES[0]);
   const authenticated = computed(() => authStatus.value === 'ready' && Boolean(snapshot.value));
   const paymentsAvailable = computed(() => authenticated.value && openInvoice.isAvailable());
   const sharingAvailable = computed(() => authenticated.value && shareURL.isAvailable());

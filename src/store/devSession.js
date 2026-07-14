@@ -1,4 +1,4 @@
-import { projectTaskState } from '../contracts/progression.js';
+import { POLLEN_LEAGUES, projectTaskState } from '../contracts/progression.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const DEVELOPMENT_SESSION_VERSION = 1;
@@ -23,7 +23,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     mintedLineages: 0,
     walletAddress: null,
     unreadNotifications: 0,
-    league: { id: 'sprout', name: 'Sprout', min: 0, max: 499 },
+    league: { ...POLLEN_LEAGUES[0] },
     task: projectTaskState(developmentTaskIndex, developmentTaskProgress),
     acquiredNodeIds: [],
   };
