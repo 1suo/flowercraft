@@ -15,6 +15,9 @@ export function actionState({
   required = 0,
   reason = '',
 } = {}) {
+  const remainingAmount = Number(remaining);
+  const requiredAmount = Number(required);
+  const invalidResources = Number.isNaN(remainingAmount) || !Number.isFinite(requiredAmount) || requiredAmount < 0;
   let status = ACTION_STATUS.READY;
   let message = '';
   if (busy) {
@@ -26,7 +29,7 @@ export function actionState({
   } else if (!available) {
     status = ACTION_STATUS.UNAVAILABLE;
     message = reason || 'This action is unavailable.';
-  } else if (Number(remaining) < Number(required)) {
+  } else if (invalidResources || remainingAmount < requiredAmount) {
     status = ACTION_STATUS.INSUFFICIENT;
     message = reason || 'Required resources are unavailable.';
   }

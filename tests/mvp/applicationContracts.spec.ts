@@ -83,6 +83,9 @@ describe('application data contracts', () => {
   it('projects connection, availability, and resource failures into finite action states', () => {
     expect(actionState({ connected: false, requiresConnection: true }).status).toBe(ACTION_STATUS.DISCONNECTED);
     expect(actionState({ remaining: 0, required: 1 }).status).toBe(ACTION_STATUS.INSUFFICIENT);
+    expect(actionState({ remaining: Number.NaN, required: 1 }).status).toBe(ACTION_STATUS.INSUFFICIENT);
+    expect(actionState({ remaining: 10, required: -1 }).status).toBe(ACTION_STATUS.INSUFFICIENT);
+    expect(actionState({ remaining: Number.POSITIVE_INFINITY, required: 0 }).status).toBe(ACTION_STATUS.READY);
     const lab = projectLabActions({ connected: true, hasFlower: true, growthRemaining: 0, coins: 2, refillCost: 5 });
     expect(lab.grow.status).toBe(ACTION_STATUS.INSUFFICIENT);
     expect(lab.refill.status).toBe(ACTION_STATUS.INSUFFICIENT);
