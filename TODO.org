@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Stabilized ordered collection pagination by document identity.
+     Files changed: api/_utils/database.ts, tests/mvp/database.spec.ts
+     Docs updated: api/README.md (CONTAINER), supabase/README.md (COMPONENT), TODO.org
+     Notes: Every explicitly ordered JSONB collection query now appends document path as a deterministic secondary key. Equal pollen scores, notification timestamps, or other numeric order values can no longer move nondeterministically across offset pages and create missing/duplicate client rows. Code commit: 70dac6c. Five focused database/account read tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Made auction mutations semantically replay-safe and single-active.
      Files changed: api/market.ts, tests/mvp/marketStateContracts.spec.ts
      Docs updated: api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
