@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Rejected contradictory equal-revision UserSnapshots.
+     Files changed: src/contracts/userState.js, tests/mvp/applicationContracts.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), TODO.org
+     Notes: Equal stateRevision responses are accepted only when their complete core content is semantically identical using order-independent comparison. Identical sync responses can still refresh separate session metadata, while a late conflicting response cannot overwrite resources under the same revision. Code commit: 28a3627. Eight focused snapshot/wiring tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Enforced canonical TON wallet identity in normalized user records and complete snapshots.
      Files changed: api/_utils/users.ts, src/contracts/userState.js, tests/mvp/{users,applicationContracts}.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), TODO.org
