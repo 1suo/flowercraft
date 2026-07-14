@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Corrected and centralized growth-refill semantics.
+     Files changed: src/contracts/{economy,userState}.js, api/_utils/{economy,users}.ts, api/game.ts, src/store/devSession.js, tests/mvp/{economy,applicationContracts,users,devSession}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: Refill cost now derives from consumed cells instead of remaining capacity. Full energy reports zero cost and cannot be refilled; exhausted free capacity costs 100 coins rather than being rejected as already full. Production mutation/snapshot, development state, and exact snapshot validation use the same helper and license-specific limit projection. Code commit: 1d8ecf3. Forty-five focused state/economy/API tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Removed hardcoded Social progression and referral facts.
      Files changed: api/game.ts, src/components/social/{ReferralProgram,DailyTasks,Leaderboard}.vue, tests/mvp/economy.spec.ts
      Docs updated: src/components/social/README.md (COMPONENT), TODO.org
