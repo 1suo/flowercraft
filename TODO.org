@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Shared progression definitions and projection across backend and development state.
+     Files changed: src/contracts/progression.js, api/_utils/{economy,users}.ts, src/store/devSession.js, tests/mvp/{economy,devSession}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), src/components/social/README.md (COMPONENT), TODO.org
+     Notes: Launch tasks, pollen leagues, and sequential task projection now have one executable source. Development tracks max-age/max-cell/mint/generation progress across future tasks, exposes the same upcoming list and rewards as production, and persists progress across reloads instead of completing after the first claim. Code commit: a20e256. Thirty-two focused progression/user/development tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Made daily and sequential task rewards semantically idempotent.
      Files changed: api/game.ts, src/components/social/DailyTasks.vue, src/store/devSession.js, tests/mvp/{gameReplayState,accountActionWiring}.spec.ts
      Docs updated: api/README.md (CONTAINER), src/components/social/README.md (COMPONENT), TODO.org
