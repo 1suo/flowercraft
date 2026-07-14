@@ -10,4 +10,8 @@ describe('game event replay state', () => {
     expect(gameApiSource).toMatch(/claimedTaskId = action === 'claimTask'[\s\S]*`task-\$\{claimedTaskId\}`[\s\S]*`daily-\$\{utcDayKey\(now\)\}`/);
     expect(gameApiSource).toMatch(/case 'claimTask'[\s\S]*task\.id !== claimedTaskId[\s\S]*task_changed/);
   });
+
+  it('revisions an inviter only when their visible state changes', () => {
+    expect(gameApiSource).toMatch(/referrerSource = referrerDoc\.data\(\)[\s\S]*hasVisibleUserChange\(referrerSource, referrer, now\)[\s\S]*bumpUserRevision\(referrer\)[\s\S]*tx\.set\(referrerDoc\.ref, referrer\)/);
+  });
 });

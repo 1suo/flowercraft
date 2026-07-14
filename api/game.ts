@@ -136,7 +136,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           }
 
           if (referrerDoc?.exists) {
-            const referrer = rollUserRecord(referrerDoc.data() || {}, now);
+            const referrerSource = referrerDoc.data() || {};
+            const referrer = rollUserRecord(referrerSource, now);
             if (!user.referralRewarded) {
               user.referralRewarded = true;
               referrer.coins += ECONOMY.referralCoins;
@@ -178,8 +179,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 });
               }
             }
-            bumpUserRevision(referrer);
-            tx.set(referrerDoc.ref, referrer);
+            if (hasVisibleUserChange(referrerSource, referrer, now)) {
+              bumpUserRevision(referrer);
+              tx.set(referrerDoc.ref, referrer);
+            }
           }
           user.coins += rewardCoins;
           actionResult = { generation: user.acceptedGenerations, rewardCoins };
