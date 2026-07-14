@@ -1,15 +1,15 @@
 export const LAUNCH_TASKS = Object.freeze([
-  { id: 'age-10', title: 'Grow a flower to age 10', metric: 'maxAge', target: 10, rewardCoins: 25 },
-  { id: 'cells-100', title: 'Grow a flower to 100 cells', metric: 'maxCells', target: 100, rewardCoins: 50 },
-  { id: 'mint-lineage', title: 'Mint a lineage', metric: 'mintedLineages', target: 1, rewardCoins: 100 },
-  { id: 'accept-3', title: 'Accept three generations', metric: 'acceptedGenerations', target: 3, rewardCoins: 75 },
+  Object.freeze({ id: 'age-10', title: 'Grow a flower to age 10', metric: 'maxAge', target: 10, rewardCoins: 25 }),
+  Object.freeze({ id: 'cells-100', title: 'Grow a flower to 100 cells', metric: 'maxCells', target: 100, rewardCoins: 50 }),
+  Object.freeze({ id: 'mint-lineage', title: 'Mint a lineage', metric: 'mintedLineages', target: 1, rewardCoins: 100 }),
+  Object.freeze({ id: 'accept-3', title: 'Accept three generations', metric: 'acceptedGenerations', target: 3, rewardCoins: 75 }),
 ]);
 
 export const POLLEN_LEAGUES = Object.freeze([
-  { id: 'sprout', name: 'Sprout', min: 0, max: 499 },
-  { id: 'bud', name: 'Bud', min: 500, max: 1_999 },
-  { id: 'bloom', name: 'Bloom', min: 2_000, max: 9_999 },
-  { id: 'eden', name: 'Eden', min: 10_000, max: Number.MAX_SAFE_INTEGER },
+  Object.freeze({ id: 'sprout', name: 'Sprout', min: 0, max: 499 }),
+  Object.freeze({ id: 'bud', name: 'Bud', min: 500, max: 1_999 }),
+  Object.freeze({ id: 'bloom', name: 'Bloom', min: 2_000, max: 9_999 }),
+  Object.freeze({ id: 'eden', name: 'Eden', min: 10_000, max: Number.MAX_SAFE_INTEGER }),
 ]);
 
 export function leagueForPollen(pollen = 0) {

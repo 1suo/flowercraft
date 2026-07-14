@@ -43,6 +43,8 @@ describe('MVP economy', () => {
     expect(leagueForPollen).toBe(sharedLeagueForPollen);
     expect(projectTaskState(1, { maxCells: 100 })).toMatchObject({ index: 1, current: { id: 'cells-100', claimable: true } });
     expect(projectTaskState(LAUNCH_TASKS.length, {})).toEqual({ complete: true, index: 4, current: null, upcoming: [] });
+    expect(LAUNCH_TASKS.every(Object.isFrozen)).toBe(true);
+    expect(POLLEN_LEAGUES.every(Object.isFrozen)).toBe(true);
   });
 
   it('shares the visible Stars catalog with server validation', () => {
@@ -52,6 +54,7 @@ describe('MVP economy', () => {
     expect(SHARED_PRODUCTS.license.description).toContain(SHARED_ECONOMY.licenseGrowthCells.toLocaleString('en-US'));
     expect(SHARED_PRODUCTS.license.description).toContain(`${SHARED_ECONOMY.licenseSeeds} daily seeds`);
     expect(SHARED_PRODUCTS.premium).toEqual({ ...SHARED_PRODUCTS.license, id: 'premium', legacy: true });
+    expect(Object.values(SHARED_PRODUCTS).every(Object.isFrozen)).toBe(true);
   });
 
   it('uses the shared Garden spot price for every client fallback', () => {
