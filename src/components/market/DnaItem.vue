@@ -42,7 +42,7 @@ import { projectMarketActions } from '../../contracts/actionState.js';
 import { auctionMinimumBid } from '../../contracts/economy.js';
 import { sameTonAddress } from '../../contracts/tonAddress.js';
 import FlowerThumbnail from '../ui/FlowerThumbnail.vue';
-const props = withDefaults(defineProps<{ item: any; selected?: boolean; busy?: boolean; walletAddress?: string }>(), { busy: false, walletAddress: '' });
+const props = withDefaults(defineProps<{ item: any; selected?: boolean; busy?: boolean; walletAddress?: string; walletReady?: boolean; walletReason?: string }>(), { busy: false, walletAddress: '', walletReady: false, walletReason: '' });
 const emit = defineEmits(['center', 'buy', 'price', 'unlist', 'auction', 'bid', 'settle', 'cancel']);
 const store = useStore();
 const priceTon = ref(Number(BigInt(props.item.tonPriceNano || '0')) / 1e9 || 0.1);
@@ -64,6 +64,8 @@ const actions = computed(() => projectMarketActions({
   busy: props.busy,
   connected: store.authenticated,
   walletConnected: Boolean(props.walletAddress),
+  walletReady: props.walletReady,
+  walletReason: props.walletReason,
   walletOwnsDna: walletOwnsDna.value,
   appAccessSeller: appAccessSeller.value,
   lineageAvailable: Boolean(props.item.lineageNodeId),

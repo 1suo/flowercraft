@@ -95,6 +95,7 @@ describe('application data contracts', () => {
     expect(market.bid.status).toBe(ACTION_STATUS.UNAVAILABLE);
     expect(projectMarketActions({ connected: true, walletConnected: true, walletOwnsDna: true, lineageAvailable: true, listPriceTon: 0.1 }).list.status).toBe(ACTION_STATUS.READY);
     expect(projectMarketActions({ connected: true, walletConnected: true, walletOwnsDna: true, lineageAvailable: true, listPriceTon: 0 }).list.reason).toContain('greater than zero');
+    expect(projectMarketActions({ connected: true, walletConnected: true, walletReady: false, walletReason: 'Wrong TON network.', walletOwnsDna: true, lineageAvailable: true, listPriceTon: 1 }).list).toMatchObject({ status: ACTION_STATUS.UNAVAILABLE, reason: 'Wrong TON network.' });
     expect(projectMarketActions({ connected: true, appAccessSeller: true, lineageAvailable: true, openingBid: 0 }).auction.status).toBe(ACTION_STATUS.UNAVAILABLE);
     const raisedBid = projectMarketActions({ connected: true, auctionActive: true, coins: 15, bidAmount: 120, minimumBid: 110, currentBidEscrow: 100 });
     expect(raisedBid.bid.status).toBe(ACTION_STATUS.INSUFFICIENT);

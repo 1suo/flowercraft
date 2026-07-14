@@ -103,6 +103,8 @@ export function projectMarketActions(input = {}) {
     busy = false,
     connected = false,
     walletConnected = false,
+    walletReady = true,
+    walletReason = '',
     walletOwnsDna = false,
     appAccessSeller = false,
     lineageAvailable = false,
@@ -118,7 +120,14 @@ export function projectMarketActions(input = {}) {
     minimumBid = 1,
     currentBidEscrow = 0,
   } = input;
-  const wallet = (options = {}) => actionState({ busy, connected: connected && walletConnected, requiresConnection: true, ...options });
+  const wallet = (options = {}) => actionState({
+    busy,
+    connected: connected && walletConnected,
+    requiresConnection: true,
+    ...options,
+    available: walletReady && Boolean(options.available ?? true),
+    reason: walletReady ? options.reason : (walletReason || 'Switch to the configured TON network.'),
+  });
   const server = (options = {}) => actionState({ busy, connected, requiresConnection: true, ...options });
   const normalizedBid = Math.max(0, Math.floor(Number(bidAmount) || 0));
   const normalizedMinimum = Math.max(1, Math.floor(Number(minimumBid) || 1));

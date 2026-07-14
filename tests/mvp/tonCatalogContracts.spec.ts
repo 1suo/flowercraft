@@ -54,7 +54,7 @@ describe('chain-backed TON catalog and previews', () => {
 
   it('validates the wallet network and distinguishes broadcast from contract confirmation', () => {
     expect(flowerStoreSource).toMatch(/expectedWalletChain/);
-    expect(flowerStoreSource).toMatch(/account\.chain/);
+    expect(flowerStoreSource).toMatch(/tonConnectionState[\s\S]*account\.chain[\s\S]*ready: false[\s\S]*requireTon[\s\S]*!connection\.ready/);
     expect(flowerStoreSource).toMatch(/Cell\.fromBase64\(signedBoc\)/);
     expect(flowerStoreSource).toMatch(/candidate\.inMessage && messageHash\(candidate\.inMessage\) === signedHash/);
     expect(flowerStoreSource).toMatch(/tryLocateResultTx/);

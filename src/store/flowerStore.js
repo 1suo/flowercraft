@@ -345,14 +345,24 @@ export const useFlowerStore = defineStore("flower", () => {
     ? client.open(DnaStore.fromAddress(Address.parse(contractAddress)))
     : null;
 
+  const tonConnectionState = (account) => {
+    if (!account?.address) return Object.freeze({ connected: false, ready: false, reason: "Connect a TON wallet first." });
+    if (!contract) return Object.freeze({ connected: true, ready: false, reason: "DNA contract network is not configured." });
+    if (String(account.chain || "") !== expectedWalletChain) {
+      return Object.freeze({ connected: true, ready: false, reason: `Switch your wallet to TON ${tonNetwork}, then reconnect it.` });
+    }
+    try {
+      Address.parse(account.address);
+    } catch {
+      return Object.freeze({ connected: true, ready: false, reason: "Connected TON wallet address is invalid." });
+    }
+    return Object.freeze({ connected: true, ready: true, reason: "" });
+  };
+
   const requireTon = (tonConnectUI) => {
-    if (!contract || !contractAddress) throw new Error("DNA contract network is not configured.");
-    if (!tonConnectUI || typeof tonConnectUI.sendTransaction !== "function" || !tonConnectUI.account?.address) {
-      throw new Error("Connect a TON wallet before this action.");
-    }
-    if (String(tonConnectUI.account.chain || "") !== expectedWalletChain) {
-      throw new Error(`Switch your wallet to TON ${tonNetwork}, then reconnect it.`);
-    }
+    const connection = tonConnectionState(tonConnectUI?.account);
+    if (!tonConnectUI || typeof tonConnectUI.sendTransaction !== "function" || !connection.connected) throw new Error("Connect a TON wallet before this action.");
+    if (!connection.ready) throw new Error(connection.reason);
     return Address.parse(tonConnectUI.account.address);
   };
 
@@ -557,6 +567,7 @@ export const useFlowerStore = defineStore("flower", () => {
     setDnaPrice,
     toggleDnaSale,
     buyDna,
+    tonConnectionState,
     contract,
   };
 });

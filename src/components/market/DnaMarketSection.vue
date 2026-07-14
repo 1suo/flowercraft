@@ -6,14 +6,15 @@
       <select :value="market.filter" @change="setFilter(($event.target as HTMLSelectElement).value)"><option value="all">All</option><option value="sale">For sale</option><option value="auction">Auctions</option></select>
     </div>
     <p v-if="chainDisconnected" class="state">Connect TON wallet to load your on-chain DNA.</p>
+    <p v-else-if="chainUnavailable" class="error">{{ walletConnection.reason }}</p>
     <p v-else-if="market.loading" class="state">Loading actual lineage data…</p>
     <p v-else-if="market.error" class="error">{{ market.error }}</p>
     <template v-else-if="view === 'grid'">
-      <div v-if="visibleItems.length" class="items-grid"><DnaItem v-for="item in visibleItems" :key="item.id" :item="item" :selected="item.id === selectedId" :busy="actionBusy" :wallet-address="connectedWalletAddress" @center="select" @buy="buy" @price="setPrice" @unlist="unlist" @auction="createAuction" @bid="bid" @settle="settle" @cancel="cancel" /></div>
+      <div v-if="visibleItems.length" class="items-grid"><DnaItem v-for="item in visibleItems" :key="item.id" :item="item" :selected="item.id === selectedId" :busy="actionBusy" :wallet-address="connectedWalletAddress" :wallet-ready="walletConnection.ready" :wallet-reason="walletConnection.reason" @center="select" @buy="buy" @price="setPrice" @unlist="unlist" @auction="createAuction" @bid="bid" @settle="settle" @cancel="cancel" /></div>
       <p v-else class="state">{{ emptyMessage }}</p>
       <button v-if="market.hasMore" class="more" @click="fetchPage(market.page + 1)">LOAD MORE</button>
     </template>
-    <template v-else><LineageGraph v-if="market.graph.nodes.length" :graph="market.graph" @select="openGraph" /><p v-else class="state">{{ emptyMessage }}</p><DnaItem v-if="centerItem" :item="centerItem" selected :busy="actionBusy" :wallet-address="connectedWalletAddress" @buy="buy" @price="setPrice" @unlist="unlist" @auction="createAuction" @bid="bid" @settle="settle" @cancel="cancel" /></template>
+    <template v-else><LineageGraph v-if="market.graph.nodes.length" :graph="market.graph" @select="openGraph" /><p v-else class="state">{{ emptyMessage }}</p><DnaItem v-if="centerItem" :item="centerItem" selected :busy="actionBusy" :wallet-address="connectedWalletAddress" :wallet-ready="walletConnection.ready" :wallet-reason="walletConnection.reason" @buy="buy" @price="setPrice" @unlist="unlist" @auction="createAuction" @bid="bid" @settle="settle" @cancel="cancel" /></template>
   </section>
 </template>
 <script setup lang="ts">
@@ -39,7 +40,10 @@ const view = ref(props.initialView);
 const selectedId = ref(null);
 const actionBusy = ref(false);
 const connectedWalletAddress = computed(() => tonConnectUI.account?.address || '');
-const chainDisconnected = computed(() => props.context === 'chain' && !connectedWalletAddress.value);
+const walletConnection = computed(() => flower.tonConnectionState(tonConnectUI.account));
+const walletConnectionKey = computed(() => `${tonConnectUI.account?.address || ''}|${tonConnectUI.account?.chain || ''}`);
+const chainDisconnected = computed(() => props.context === 'chain' && !walletConnection.value.connected);
+const chainUnavailable = computed(() => props.context === 'chain' && walletConnection.value.connected && !walletConnection.value.ready);
 const visibleItems = computed(() => props.context === 'chain'
   ? market.items.filter((item: any) => sameTonAddress(item.ownerAddress, connectedWalletAddress.value))
   : market.items);
@@ -56,15 +60,15 @@ const refresh = () => fetchPage(1);
 const setSort = async (value: string) => { market.sort = value; return refresh(); };
 const setFilter = async (value: string) => { market.filter = value; return refresh(); };
 onMounted(async () => {
-  if (chainDisconnected.value) return;
+  if (props.context === 'chain' && !walletConnection.value.ready) return;
   await refresh();
   if (props.initialView === 'graph' && visibleItems.value[0]?.id) await openGraph(visibleItems.value[0].id);
 });
-watch(connectedWalletAddress, async (address) => {
+watch(walletConnectionKey, async () => {
   if (props.context !== 'chain') return;
   market.resetCatalog();
   selectedId.value = null;
-  if (!address) return;
+  if (!walletConnection.value.ready) return;
   await refresh();
   if (visibleItems.value[0]?.id) await openGraph(visibleItems.value[0].id);
 });
