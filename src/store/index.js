@@ -23,12 +23,18 @@ export const useStore = defineStore('main', () => {
   const gardenPlacementRevision = ref(0);
   const developmentSession = import.meta.env.DEV ? createDevelopmentSession() : null;
   const usingDevelopmentSession = ref(false);
+  let leaderboardReadRevision = 0;
+  let notificationReadRevision = 0;
 
   const clearSessionState = () => {
+    leaderboardReadRevision += 1;
+    notificationReadRevision += 1;
     snapshot.value = null;
     acquiredNodeIds.value = [];
     referralLink.value = null;
     gardenPlacementRevision.value = 0;
+    leaderboard.value = { league: null, top: [], items: [], page: 1, hasMore: false };
+    notifications.value = [];
   };
 
   const profile = computed(() => snapshot.value ? { id: snapshot.value.id, name: snapshot.value.name, username: snapshot.value.username, photoUrl: snapshot.value.photoUrl || null } : null);
@@ -170,20 +176,28 @@ export const useStore = defineStore('main', () => {
 
   const fetchLeaderboard = async (page = 1) => {
     if (!authenticated.value) return leaderboard.value;
-    leaderboard.value = await apiFetch(`/api/leaderboard?page=${page}`);
-    return leaderboard.value;
+    const revision = ++leaderboardReadRevision;
+    const result = await apiFetch(`/api/leaderboard?page=${page}`);
+    if (revision === leaderboardReadRevision) leaderboard.value = result;
+    return result;
   };
 
   const fetchNotifications = async (page = 1) => {
     if (!authenticated.value) return [];
+    const revision = ++notificationReadRevision;
     const result = await apiFetch(`/api/notifications?page=${page}`);
-    notifications.value = page === 1 ? result.items : [...notifications.value, ...result.items];
+    if (revision !== notificationReadRevision) return result;
+    notifications.value = page === 1
+      ? result.items
+      : [...new Map([...notifications.value, ...result.items].map((item) => [item.id, item])).values()];
     return result;
   };
 
   const markNotificationsRead = async (ids) => {
     if (!ids?.length) return;
+    notificationReadRevision += 1;
     const result = await apiFetch('/api/notifications', { method: 'POST', body: JSON.stringify({ ids }) });
+    notificationReadRevision += 1;
     notifications.value = notifications.value.map((item) => ids.includes(item.id) ? { ...item, read: true } : item);
     if (result.user) applySnapshot(result.user);
   };

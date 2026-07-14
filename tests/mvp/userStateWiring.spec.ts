@@ -10,7 +10,7 @@ describe('user state contract wiring', () => {
     expect(mainStoreSource).toMatch(/const referral = computed[\s\S]*link: referralLink\.value/);
     expect(mainStoreSource).toMatch(/lineageAction[\s\S]*data\?\.user[\s\S]*applySnapshot\(data\.user\)/);
     expect(mainStoreSource).toMatch(/data\?\.acquiredNodeId[\s\S]*new Set\(\[\.\.\.acquiredNodeIds\.value/);
-    expect(mainStoreSource).toMatch(/const clearSessionState[\s\S]*snapshot\.value = null[\s\S]*acquiredNodeIds\.value = \[\][\s\S]*referralLink\.value = null[\s\S]*gardenPlacementRevision\.value = 0/);
+    expect(mainStoreSource).toMatch(/const clearSessionState[\s\S]*leaderboardReadRevision \+= 1[\s\S]*notificationReadRevision \+= 1[\s\S]*snapshot\.value = null[\s\S]*acquiredNodeIds\.value = \[\][\s\S]*referralLink\.value = null[\s\S]*gardenPlacementRevision\.value = 0[\s\S]*leaderboard\.value = \{ league: null[\s\S]*notifications\.value = \[\]/);
     expect(mainStoreSource).toMatch(/snapshot\.value\.id[\s\S]*user\.id[\s\S]*clearSessionState\(\)/);
     expect(mainStoreSource.match(/clearSessionState\(\)/g)?.length).toBeGreaterThanOrEqual(2);
     expect(mainStoreSource).toMatch(/league = computed[\s\S]*POLLEN_LEAGUES\[0\]/);
@@ -19,5 +19,8 @@ describe('user state contract wiring', () => {
     expect(mainStoreSource).toMatch(/developmentSession\.gameAction\(action, payload, id\)/);
     expect(mainStoreSource).toMatch(/usingDevelopmentSession\.value[\s\S]*developmentSession\.lineageAction[\s\S]*applySnapshot\(developmentSession\.userSnapshot\(\)\)/);
     expect(mainStoreSource).not.toMatch(/snapshot\.value = developmentSession\.snapshot/);
+    expect(mainStoreSource).toMatch(/fetchLeaderboard[\s\S]*\+\+leaderboardReadRevision[\s\S]*revision === leaderboardReadRevision/);
+    expect(mainStoreSource).toMatch(/fetchNotifications[\s\S]*\+\+notificationReadRevision[\s\S]*revision !== notificationReadRevision[\s\S]*new Map/);
+    expect(mainStoreSource).toMatch(/markNotificationsRead[\s\S]*notificationReadRevision \+= 1[\s\S]*apiFetch\('\/api\/notifications'/);
   });
 });
