@@ -268,6 +268,47 @@ describe('development Telegram session fallback', () => {
     expect(session.lineageAction('loadNode', { nodeId: root.node.id }).node.childCount).toBe(0);
   });
 
+  it('enforces canonical lineage permissions in the development backend', () => {
+    const session = createDevelopmentSession(1_000);
+    const first = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const second = session.lineageAction('saveContext', { source: [{ atom: 'O' }] });
+    const root = session.lineageAction('saveNode', {
+      nodeId: 'permission-root',
+      genotypeHex: 'aa',
+      parentNodeIds: [],
+      contextOverrideId: first.contextId,
+      ownershipKey: 'a'.repeat(64),
+    });
+
+    session.lineageAction('attachTon', { nodeId: root.node.id, tonDnaId: 7, walletAddress: '0:dev' });
+
+    const minted = session.lineageAction('loadNode', { nodeId: root.node.id }).node;
+    expect(minted).toMatchObject({ canManage: false, canDelete: false, canMint: false, canPlace: true });
+    expect(minted.ownership).toMatchObject({ kind: 'minted', permissions: { extend: true, changeContext: false, delete: false } });
+    expect(() => session.lineageAction('setContext', { nodeId: root.node.id, contextId: second.contextId })).toThrow('owned unminted');
+    expect(() => session.lineageAction('saveNode', {
+      nodeId: root.node.id,
+      genotypeHex: 'bb',
+      parentNodeIds: [],
+      contextOverrideId: second.contextId,
+      ownershipKey: 'a'.repeat(64),
+    })).toThrow('Minted DNA cannot be re-saved');
+    expect(session.lineageAction('previewDeleteSubtree', { nodeId: root.node.id }).blockers).toEqual([{ id: root.node.id, generation: 0 }]);
+    expect(session.lineageAction('prepareMint', { nodeId: root.node.id }).nodes[0]).toMatchObject({ canManage: false, canMint: false });
+  });
+
+  it('replays an existing local node without changing its identity or child counts', () => {
+    const session = createDevelopmentSession(1_000);
+    const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const root = session.lineageAction('saveNode', { nodeId: 'replay-root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId, ownershipKey: 'a'.repeat(64) });
+    const childPayload = { nodeId: 'replay-child', genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id, ownershipKey: 'b'.repeat(64) };
+    const child = session.lineageAction('saveNode', childPayload);
+    const replay = session.lineageAction('saveNode', { ...childPayload, genotypeHex: 'cc' });
+
+    expect(replay.node.genotypeHex).toBe(child.node.genotypeHex);
+    expect(session.lineageAction('loadNode', { nodeId: root.node.id }).node.childCount).toBe(1);
+  });
+
   it('uses the complete shared sequential task progression', () => {
     const storage = memoryStorage();
     const session = createDevelopmentSession(1_000, { storage });
