@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Moved Telegram capability checks ahead of account side effects.
+     Files changed: src/store/index.js, tests/mvp/accountActionWiring.spec.ts
+     Docs updated: TODO.org
+     Notes: purchaseProduct now rejects unavailable Telegram invoices before creating a server payment order, and referral sharing reuses the same reactive sharing capability exposed to projectAccountActions. This enforces the projected state at the store boundary as well as the button/handler boundary. Code commit: aa561ee. Focused tests and an isolated clean-HEAD typecheck pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Removed the client-side raw owner-field bypass from lineage context management.
      Files changed: src/store/lineageStore.js, tests/mvp/lineagePermissionWiring.spec.ts
      Docs updated: src/store/README.md (COMPONENT), TODO.org
