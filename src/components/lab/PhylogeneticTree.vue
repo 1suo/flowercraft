@@ -46,13 +46,8 @@
         </div>
         <Teleport to="body">
           <section v-if="contextOpen" class="context-menu-panel fc-menu" :style="contextPanelStyle" role="dialog" aria-label="Genotype chemistry" @click.stop>
-          <header class="context-panel-header">
-            <strong>Generation {{ activeGeneration.generationNum }}</strong>
-            <i>{{ localContexts(activeGeneration).length }} local</i>
-          </header>
           <div class="context-panel-scroll custom-scrollbar">
             <section class="context-section saved-contexts">
-              <div class="context-section-label"><span>This genotype</span><small>{{ localContexts(activeGeneration).length }}</small></div>
               <div
                 v-for="context in localContexts(activeGeneration)"
                 :key="context.id"
@@ -66,7 +61,14 @@
                   :class="{ active: isActiveContext(activeGeneration, context) }"
                   @click="selectSavedContext(context)"
                 >
-                  <span class="context-glyph" aria-hidden="true"><i v-for="(value, index) in contextTraitVector(context)" :key="index" :style="{ opacity: value }" /></span>
+                  <span class="context-rose" role="img" :aria-label="contextRoseLabel(context)">
+                    <svg viewBox="0 0 88 76" aria-hidden="true">
+                      <polygon class="context-rose-grid" :points="ROSE_GRID_POINTS" />
+                      <line v-for="axis in ROSE_AXES" :key="axis.key" :x1="ROSE_CENTER.x" :y1="ROSE_CENTER.y" :x2="axis.x" :y2="axis.y" />
+                      <polygon class="context-rose-shape" :points="contextRosePoints(context)" />
+                      <text v-for="axis in ROSE_AXES" :key="`${axis.key}-label`" :x="axis.labelX" :y="axis.labelY">{{ axis.short }}</text>
+                    </svg>
+                  </span>
                   <span>
                     <b class="fc-menu-row-title">{{ contextDisplayName(context) }}</b>
                     <small class="context-meta"><i>{{ contextKind(activeGeneration, context) }}</i>{{ contextBadgeLabel(context) }}</small>
@@ -93,10 +95,16 @@
               </div>
             </section>
             <section v-if="sourceOpen" class="context-section source-contexts">
-              <div class="context-section-label"><span>Other genotypes</span><small>{{ externalContexts(activeGeneration).length }}</small></div>
               <p v-if="!externalContexts(activeGeneration).length" class="context-list-empty">No additional lineage contexts yet.</p>
               <button v-for="context in externalContexts(activeGeneration)" :key="`${context.ownerId}-${context.id}`" type="button" class="context-option fc-menu-row" :title="state('selectContext').reason || `Use ${contextDisplayName(context)}`" :disabled="!state('selectContext').enabled" @click="selectSavedContext(context)">
-                <span class="context-glyph" aria-hidden="true"><i v-for="(value, index) in contextTraitVector(context)" :key="index" :style="{ opacity: value }" /></span>
+                <span class="context-rose" role="img" :aria-label="contextRoseLabel(context)">
+                  <svg viewBox="0 0 88 76" aria-hidden="true">
+                    <polygon class="context-rose-grid" :points="ROSE_GRID_POINTS" />
+                    <line v-for="axis in ROSE_AXES" :key="axis.key" :x1="ROSE_CENTER.x" :y1="ROSE_CENTER.y" :x2="axis.x" :y2="axis.y" />
+                    <polygon class="context-rose-shape" :points="contextRosePoints(context)" />
+                    <text v-for="axis in ROSE_AXES" :key="`${axis.key}-label`" :x="axis.labelX" :y="axis.labelY">{{ axis.short }}</text>
+                  </svg>
+                </span>
                 <span><b class="fc-menu-row-title">{{ contextDisplayName(context) }}</b><small class="context-meta"><i>G{{ context.ownerGeneration }}</i>{{ contextBadgeLabel(context) }}</small></span>
               </button>
             </section>
@@ -281,7 +289,10 @@ const contextBadgeLabel = (context: any) => {
   if (/^[0-9a-f]{8,}$/i.test(value)) return value.slice(0, 8);
   return value.replace(/^ctx[_:-]?/i, '').slice(0, 8) || value.slice(0, 8);
 };
-const contextDisplayName = (context: any) => String(context?.name || '').trim() || contextBadgeLabel(context);
+const contextDisplayName = (context: any) => {
+  const name = String(context?.name || '').replace(/\bcontext\b/gi, '').replace(/\s+/g, ' ').trim();
+  return name || contextBadgeLabel(context);
+};
 const contextKind = (node: any, context: any) => {
   if (context?.isDefault) return 'Default';
   if (isActiveContext(node, context) && node?.contextOverrideId) return 'Linked';
@@ -292,45 +303,52 @@ const canRemoveLibraryContext = (node: any, context: any) => {
 };
 const sourceForContext = (entry: any) => Array.isArray(entry?.contextSource) ? entry.contextSource : Array.isArray(entry?.source) ? entry.source : [];
 const moleculeForSourceItem = (item: any) => item?.molecule || item?.chemical || item;
-const atomSymbol = (node: any) => {
-  if (typeof node?.symbol === 'string') return node.symbol;
-  if (typeof node?.element === 'string') return node.element;
-  if (node?.type !== undefined) return Chemical.getAtomSymbol({ type: node.type });
-  return 'X';
+const ROSE_CENTER = { x: 44, y: 38 };
+const ROSE_RADIUS = 22;
+const ROSE_TRAITS = [
+  { key: 'persistence', short: 'PER', label: 'persistence' },
+  { key: 'reactivity', short: 'REA', label: 'reactivity' },
+  { key: 'energy', short: 'ENE', label: 'energy' },
+  { key: 'mobility', short: 'MOB', label: 'mobility' },
+  { key: 'field', short: 'FLD', label: 'field strength' },
+  { key: 'motifEntropy', short: 'DIV', label: 'motif diversity' },
+];
+const rosePoint = (index: number, radius: number) => {
+  const angle = -Math.PI / 2 + index * (Math.PI * 2 / ROSE_TRAITS.length);
+  return {
+    x: ROSE_CENTER.x + Math.cos(angle) * radius,
+    y: ROSE_CENTER.y + Math.sin(angle) * radius,
+  };
 };
-const bondOrder = (edge: any) => Number(edge?.order ?? edge?.type ?? 0) + 1;
-const contextTraitVector = (entry: any) => {
-  const source = sourceForContext(entry);
-  const elements = new Map<string, number>();
-  let atomCount = 0;
-  let bondCount = 0;
-  let charge = 0;
-  let piBonds = 0;
-  let cyclic = 0;
-  for (const item of source) {
-    const molecule = moleculeForSourceItem(item);
-    const nodes = Array.isArray(molecule?.nodes) ? molecule.nodes : [];
-    const edges = Array.isArray(molecule?.edges) ? molecule.edges : [];
-    atomCount += nodes.length;
-    bondCount += edges.length;
-    for (const node of nodes) {
-      const symbol = atomSymbol(node);
-      elements.set(symbol, (elements.get(symbol) || 0) + 1);
-      charge += Number(node?.formalCharge ?? node?.charge ?? 0) || 0;
-    }
-    for (const edge of edges) {
-      if (bondOrder(edge) > 1) piBonds += 1;
-      if (edge?.cyclic) cyclic += 1;
-    }
+const ROSE_AXES = ROSE_TRAITS.map((trait, index) => {
+  const point = rosePoint(index, ROSE_RADIUS);
+  const label = rosePoint(index, ROSE_RADIUS + 10);
+  return { ...trait, ...point, labelX: label.x, labelY: label.y + 2 };
+});
+const ROSE_GRID_POINTS = ROSE_AXES.map((axis) => `${axis.x.toFixed(1)},${axis.y.toFixed(1)}`).join(' ');
+const contextRoseValues = (entry: any) => {
+  const totals = new Array(ROSE_TRAITS.length).fill(0);
+  let totalAmount = 0;
+  for (const item of sourceForContext(entry)) {
+    const amount = Math.max(0, Number(item?.amount) || 0);
+    if (!amount) continue;
+    try {
+      const molecule = moleculeForSourceItem(item);
+      const chemical = typeof molecule?.getFormalSummary === 'function' ? molecule : Chemical.fromSerialized(molecule);
+      const summary = chemical.getFormalSummary();
+      ROSE_TRAITS.forEach((trait, index) => { totals[index] += Number(summary?.[trait.key] || 0) * amount; });
+      totalAmount += amount;
+    } catch {}
   }
-  if (!atomCount) return [0.2, 0.2, 0.2, 0.2];
-  return [
-    Math.min(1, 0.3 + elements.size / 5),
-    Math.min(1, 0.25 + bondCount / Math.max(1, atomCount)),
-    Math.min(1, 0.2 + (Math.abs(charge) + piBonds) / 4),
-    Math.min(1, 0.2 + cyclic / Math.max(1, atomCount / 2)),
-  ];
+  return totalAmount ? totals.map((value) => Math.max(0, Math.min(1, value / totalAmount))) : totals;
 };
+const contextRosePoints = (entry: any) => contextRoseValues(entry)
+  .map((value, index) => rosePoint(index, ROSE_RADIUS * value))
+  .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
+  .join(' ');
+const contextRoseLabel = (entry: any) => contextRoseValues(entry)
+  .map((value, index) => `${ROSE_TRAITS[index].label} ${Math.round(value * 100)}%`)
+  .join(', ');
 const dnaLabel = (node: any) => String(node.genotypeHex || node.id || '').replace(/^fc01/i, '').slice(0, 8) || 'local';
 
 const closeContextFromOutside = (event: PointerEvent) => {
@@ -391,22 +409,21 @@ onBeforeUnmount(() => {
 .context-menu-trigger { @apply w-auto max-w-[5.5rem] cursor-pointer overflow-hidden; }
 .context-menu-trigger i { @apply min-w-0 truncate text-left font-mono text-[7px] not-italic text-dark-400; }
 .context-menu-panel { @apply flex max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden p-0; right: auto; }
-.context-panel-header { @apply flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-glass-border px-3 py-2.5; }
-.context-panel-header strong { @apply min-w-0 truncate font-mono text-[11px] font-medium text-white; }
-.context-panel-header > i { @apply rounded-full border border-primary-500/20 bg-primary-500/10 px-2 py-1 font-mono text-[7px] not-italic uppercase text-primary-200; }
 .context-panel-scroll { @apply min-h-0 flex-1 overflow-y-auto p-2; }
 .context-section + .context-section { @apply mt-2 border-t border-glass-border pt-2; }
-.context-section-label { @apply flex items-center justify-between px-1 pb-1.5 font-mono text-[7px] uppercase tracking-[.08em] text-dark-500; }
-.context-section-label small { @apply rounded bg-dark-800 px-1.5 py-0.5 text-[7px] text-dark-300; }
 .context-list-empty { @apply rounded-lg border border-dashed border-glass-border px-3 py-5 text-center font-mono text-[9px] leading-relaxed text-dark-500; }
 .context-option-row { @apply flex min-w-0 items-stretch gap-1.5; }
 .context-option-row + .context-option-row { @apply mt-1.5; }
-.context-option { @apply min-h-14 min-w-0 items-center gap-2; }
+.context-option { @apply min-h-20 min-w-0 items-center gap-2; }
 .context-option-row .context-option { @apply flex-1; }
 .context-option.active { @apply border-primary-500/60 bg-dark-800; }
 .context-option > span:last-child { @apply min-w-0; }
-.context-glyph { @apply grid h-7 w-7 shrink-0 grid-cols-2 gap-0.5 rounded-full border border-primary-500/35 bg-dark-950 p-1; }
-.context-glyph i { @apply block rounded-full bg-primary-400; }
+.context-rose { @apply h-[4.5rem] w-[5.25rem] shrink-0; }
+.context-rose svg { @apply block h-full w-full overflow-visible; }
+.context-rose-grid { @apply fill-none stroke-dark-600; stroke-width: 0.8; }
+.context-rose line { @apply stroke-dark-700; stroke-width: 0.6; }
+.context-rose-shape { @apply fill-primary-500/20 stroke-primary-400; stroke-width: 1.25; }
+.context-rose text { @apply fill-dark-400 font-mono text-[5px]; text-anchor: middle; }
 .context-meta { @apply mt-1 flex items-center gap-1.5 font-mono text-[7px] text-dark-400; }
 .context-meta i { @apply rounded-full border border-glass-border px-1 py-0.5 not-italic uppercase text-primary-200; }
 .context-remove { @apply h-auto min-h-11 w-10 shrink-0 border-red-500/15 text-red-300; }
