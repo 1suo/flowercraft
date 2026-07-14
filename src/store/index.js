@@ -4,7 +4,7 @@ import { openInvoice, retrieveLaunchParams, retrieveRawInitData, shareURL } from
 import { createDevelopmentSession } from './devSession.js';
 import { apiErrorMessage } from './apiError.js';
 import { normalizeTelegramLaunch } from './telegramLaunch.js';
-import { acceptUserSnapshot } from '../contracts/userState.js';
+import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../contracts/userState.js';
 
 const requestId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
 
@@ -15,6 +15,8 @@ export const useStore = defineStore('main', () => {
   const initDataRaw = ref('');
   const leaderboard = ref(/** @type {any} */ ({ league: null, top: [], items: [], page: 1, hasMore: false }));
   const notifications = ref(/** @type {any[]} */ ([]));
+  const acquiredNodeIds = ref(/** @type {string[]} */ ([]));
+  const referralLink = ref(/** @type {string|null} */ (null));
   const developmentSession = import.meta.env.DEV ? createDevelopmentSession() : null;
   const usingDevelopmentSession = ref(false);
 
@@ -24,12 +26,22 @@ export const useStore = defineStore('main', () => {
   const pollen = computed(() => snapshot.value?.pollen ?? 0);
   const growth = computed(() => snapshot.value?.growth || { limit: 0, used: 0, reserved: 0, remaining: 0, resetsAt: 0, refillCost: 0 });
   const seeds = computed(() => snapshot.value?.seeds || { limit: 0, used: 0, remaining: 0, resetsAt: 0 });
-  const referral = computed(() => snapshot.value?.referral || { code: '', link: null, count: 0, qualifiedCount: 0, licenseTarget: 5, vip: false });
+  const referral = computed(() => ({
+    ...(snapshot.value?.referral || { code: '', count: 0, qualifiedCount: 0, licenseTarget: 5, vip: false }),
+    link: referralLink.value,
+  }));
   const task = computed(() => snapshot.value?.task || { complete: false, current: null, upcoming: [] });
   const league = computed(() => snapshot.value?.league || { id: 'sprout', name: 'Sprout', min: 0, max: 499 });
   const authenticated = computed(() => authStatus.value === 'ready' && Boolean(snapshot.value));
   const applySnapshot = (incoming) => {
-    snapshot.value = acceptUserSnapshot(snapshot.value, incoming);
+    if (!isCompleteUserSnapshot(incoming)) throw new Error('Server returned incomplete user state.');
+    const { user, metadata } = userSnapshotParts(incoming);
+    const accepted = acceptUserSnapshot(snapshot.value, user);
+    if (accepted === user) {
+      if (metadata.acquiredNodeIds) acquiredNodeIds.value = metadata.acquiredNodeIds;
+      if (Object.prototype.hasOwnProperty.call(metadata, 'referralLink')) referralLink.value = metadata.referralLink;
+    }
+    snapshot.value = accepted;
     return snapshot.value;
   };
 
@@ -68,6 +80,8 @@ export const useStore = defineStore('main', () => {
       if (developmentSession) {
         usingDevelopmentSession.value = true;
         snapshot.value = developmentSession.snapshot;
+        acquiredNodeIds.value = [...(snapshot.value.acquiredNodeIds || [])];
+        referralLink.value = snapshot.value.referral?.link || null;
         authStatus.value = 'ready';
         return snapshot.value;
       }
@@ -76,6 +90,8 @@ export const useStore = defineStore('main', () => {
         ? 'Telegram opened FlowerCraft without signed user data. Close this view and use the bot’s Play FlowerCraft button.'
         : '';
       snapshot.value = null;
+      acquiredNodeIds.value = [];
+      referralLink.value = null;
       return null;
     }
     try {
@@ -90,6 +106,8 @@ export const useStore = defineStore('main', () => {
       error.value = cause instanceof Error ? cause.message : 'Session synchronization failed.';
       authStatus.value = 'error';
       snapshot.value = null;
+      acquiredNodeIds.value = [];
+      referralLink.value = null;
       return null;
     }
   };
@@ -175,6 +193,7 @@ export const useStore = defineStore('main', () => {
     growth,
     seeds,
     referral,
+    acquiredNodeIds,
     task,
     league,
     leaderboard,

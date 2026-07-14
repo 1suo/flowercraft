@@ -2,7 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { ACTION_STATUS, actionState, projectGardenActions, projectLabActions, projectMarketActions } from '../../src/contracts/actionState.js';
 import { reconcileGardenItems } from '../../src/contracts/gardenState.js';
 import { LINEAGE_KIND, gardenProtectionFor, lineageNodeForUser, lineageOwnership } from '../../src/contracts/lineage.js';
-import { acceptUserSnapshot } from '../../src/contracts/userState.js';
+import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../../src/contracts/userState.js';
+
+const snapshot = (overrides = {}) => ({
+  id: '7', name: 'Gardener', username: null, photoUrl: null, stateRevision: 4,
+  license: { active: false, source: null, grantedAt: null }, coins: 80, pollen: 0,
+  growth: { limit: 2_000, used: 0, reserved: 0, remaining: 2_000, resetsAt: 1, refillCost: 100 },
+  seeds: { limit: 10, used: 0, remaining: 10, resetsAt: 1 },
+  dailyBonus: { claimable: true, coins: 25 },
+  referral: { code: 'CODE', count: 0, qualifiedCount: 0, licenseTarget: 5, referredBy: null, vip: false },
+  acceptedGenerations: 0, mintedLineages: 0, walletAddress: null, unreadNotifications: 0,
+  league: { id: 'sprout', name: 'Sprout', min: 0, max: 499 },
+  task: { complete: true, index: 4, current: null, upcoming: [] },
+  ...overrides,
+});
 
 describe('application data contracts', () => {
   it('makes an owned unminted node mutable, mintable, placeable, and deletable', () => {
@@ -26,10 +39,16 @@ describe('application data contracts', () => {
   });
 
   it('rejects a late stale economy snapshot as one indivisible state', () => {
-    const current = { id: '7', stateRevision: 4, coins: 80, growth: { remaining: 10 }, task: { current: null } };
-    const stale = { id: '7', stateRevision: 3, coins: 100, growth: { remaining: 20 }, task: { current: { id: 'old' } } };
+    const current = snapshot();
+    const stale = snapshot({ stateRevision: 3, coins: 100 });
     expect(acceptUserSnapshot(current, stale)).toBe(current);
-    expect(acceptUserSnapshot(current, { ...current, stateRevision: 5, coins: 90 }).coins).toBe(90);
+    expect(acceptUserSnapshot(current, snapshot({ stateRevision: 5, coins: 90 })).coins).toBe(90);
+    expect(isCompleteUserSnapshot(current)).toBe(true);
+    expect(acceptUserSnapshot(current, { id: '7', stateRevision: 6, coins: 0 })).toBe(current);
+    const parts = userSnapshotParts(snapshot({ acquiredNodeIds: ['n1', 'n1'], referral: { ...current.referral, link: 'https://t.me/example' } }));
+    expect(parts.user).not.toHaveProperty('acquiredNodeIds');
+    expect(parts.user.referral).not.toHaveProperty('link');
+    expect(parts.metadata).toEqual({ acquiredNodeIds: ['n1'], referralLink: 'https://t.me/example' });
   });
 
   it('projects connection, availability, and resource failures into finite action states', () => {
