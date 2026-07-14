@@ -18,6 +18,10 @@ describe('market state contract wiring', () => {
     expect(marketApiSource).not.toMatch(/node\.data\(\)\?\.creatorId !== userId && node\.data\(\)\?\.ownerUserId !== userId/);
   });
 
+  it('returns authoritative user state when an auction settlement is replayed', () => {
+    expect(marketApiSource).toMatch(/auction\.status === 'settled'[\s\S]*userId === sellerRef\.id[\s\S]*userId === winnerRef\?\.id[\s\S]*userSnapshot\(rollUserRecord\(caller\.data\(\)/);
+  });
+
   it('projects DNA card commerce controls through the shared market action states', () => {
     expect(dnaItemSource).toMatch(/projectMarketActions/);
     expect(dnaItemSource).toMatch(/appAccessSeller[\s\S]*item\.canSellAccess === true/);

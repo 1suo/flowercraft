@@ -193,7 +193,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           tx.get(nodeRef),
         ]);
         const auction: any = auctionDoc.data() || {};
-        if (auction.status === 'settled') return { repeated: true, winnerId: auction.highestBidderId };
+        if (auction.status === 'settled') {
+          const caller = userId === sellerRef.id
+            ? sellerDoc
+            : userId === winnerRef?.id
+              ? winnerDoc
+              : null;
+          return {
+            repeated: true,
+            winnerId: auction.highestBidderId,
+            user: caller?.exists ? userSnapshot(rollUserRecord(caller.data() || {}, now), now) : undefined,
+          };
+        }
         if (auction.status !== 'active' || Number(auction.endsAt) > now) throw new ApiError(409, 'auction_not_ended', 'Auction has not ended');
         if (!sellerDoc.exists) throw new ApiError(409, 'seller_missing', 'Auction seller is unavailable');
 
