@@ -13,6 +13,8 @@ Vercel functions authenticate Telegram Mini App requests and mutate Supabase-bac
 
 All successful actions advance `stateRevision`, store their idempotent event result, and return the complete user snapshot. See [`README.md`](README.md) for the complete API and persistence model.
 
+Session synchronization treats the verified Telegram id and the `users/{id}` document path as authoritative. It repairs legacy/malformed embedded `id` and `telegramId` fields before snapshot validation and persistence, so an otherwise valid existing account cannot be locked out by missing identity metadata.
+
 ## Related
 
 - [`../src/contracts/NEOLIT.md`](../src/contracts/NEOLIT.md)
