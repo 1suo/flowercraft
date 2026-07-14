@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Corrected authentication-gate state scope.
+     Files changed: src/components/layout/AuthenticationGate.vue, tests/mvp/headerStateContracts.spec.ts
+     Docs updated: TODO.org
+     Notes: Session synchronization loads the complete authenticated account snapshot, not Garden state alone. Required/loading copy now names the FlowerCraft account instead of claiming that authentication is a Garden load. The concurrently edited parent components README was not swept into this commit. Code commit: d3df8db. Five focused shell/snapshot tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Corrected the routed Chain header's data-scope claim.
      Files changed: src/App.vue, tests/mvp/headerStateContracts.spec.ts
      Docs updated: TODO.org
