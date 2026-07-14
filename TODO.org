@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Shared auction minimum-bid projection between UI and API.
+     Files changed: src/contracts/economy.js, api/_utils/economy.ts, src/components/market/DnaItem.vue, tests/mvp/{economy,marketStateContracts}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: The opening/rebid minimum now has one executable helper. DNA card initialization and reactive action states consume the same fixed-ten-or-five-percent rule as transactional bid validation; the UI no longer duplicates `+10`/`5%` arithmetic. Code commit: 9791af5. Seventeen focused economy/Market/state tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Scoped leaderboard and notification reads to the active account.
      Files changed: src/store/index.js, tests/mvp/userStateWiring.spec.ts
      Docs updated: src/store/README.md (COMPONENT), TODO.org

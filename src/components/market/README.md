@@ -14,7 +14,7 @@ The Market provides fixed-price TON DNA ownership transfers through Edenica DNA 
 
 ## Coin Auctions
 - Auctions last 24 hours and sell non-exclusive lineage access without changing TON ownership.
-- Minimum increment is the greater of 10 coins or 5%. A bid escrows the new amount and refunds the displaced leader transactionally.
+- Minimum increment is the greater of 10 coins or 5%. The card's initial bid, reactive disabled-state minimum, and API transaction use one shared economy projection. A bid escrows the new amount and refunds the displaced leader transactionally.
 - A bidder who already leads needs available coins only for the increase above their existing escrow. The card refreshes closing-time state while mounted and reports closed, seller, minimum, and insufficient-coin states separately.
 - Bids in the final five minutes extend closing by five minutes. Seller cancellation is allowed only before the first bid.
 - Idempotent settlement pays 95% to the seller, burns 5%, and creates the winner entitlement. A repeated seller/winner request returns that caller's current user snapshot, allowing the client to recover from a lost first response without applying the settlement twice.

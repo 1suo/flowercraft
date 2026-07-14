@@ -13,7 +13,7 @@ This component contains environment-neutral, executable contracts shared by Vue 
 - `tonAddress.js` canonicalizes raw and friendly TON address encodings to the same raw identity. Chain filtering and wallet-ownership actions never compare display strings directly.
 - `progression.js` owns launch task definitions, pollen leagues, and sequential task projection. Backend snapshots and the development session consume the same task ids, metrics, targets, rewards, upcoming list, and completion semantics.
 - `commerce.js` owns the Stars product catalog consumed by invoice validation and purchase UI. Visible product ids, titles, descriptions, prices, rewards, and the legacy hidden id cannot drift between client and server.
-- `economy.js` owns resource windows/limits, UTC-day boundaries, rewards, referral thresholds, auction parameters, refill conversion, and Garden spot price. It projects license-specific resource limits, computes the next UTC reset, and prices a refill from consumed growth cells; backend mutations/snapshots, development state, and snapshot semantic validation consume those same functions.
+- `economy.js` owns resource windows/limits, UTC-day boundaries, rewards, referral thresholds, auction parameters, refill conversion, and Garden spot price. It projects license-specific resource limits, computes the next UTC reset, prices a refill from consumed growth cells, and derives the opening/rebid minimum; backend mutations/snapshots, development state, Market UI, and snapshot semantic validation consume those same functions.
 
 ## Data Flow
 
