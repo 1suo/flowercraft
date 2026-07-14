@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Reconciled retained Market editor state after canonical catalog refreshes.
+     Files changed: src/components/market/DnaItem.vue, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Vue reuses DNA cards by stable item id, so their TON-price and bid refs previously remained at mount-time values after server refresh. Untouched price input now follows a changed chain price, and the bid input follows a changed auction minimum when it was still on the prior default or has become invalid, while intentional valid edits remain intact. Code commit: dd465dd. Twelve focused Market/application tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Added configured-network readiness to the shared Garden mint state.
      Files changed: src/contracts/actionState.js, tests/mvp/applicationContracts.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), TODO.org
