@@ -196,6 +196,13 @@
    4. Labels LOD should appear on close view, with text labels. Age should contain max, as before. Current popup w/ "lab, store, delete" should appear there in label; no "store" and "delete",  but "remove" which removes from garden cell, warn that it will reset growth.
 
 *** Agent Notes
+    [2026-07-15] Replaced context molecule lists with a formal chemistry wind rose.
+    Files changed: src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/lab/README.md, src/components/TODO.org
+    Notes: Picker rows now plot amount-weighted persistence, reactivity, energy, mobility, field strength, and motif diversity from Chemical.getFormalSummary() on labeled radar axes. Molecule listings are removed, and generated card titles strip the redundant word context.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-14] Removed speculative and redundant context-picker decoration.
     Files changed: src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts
     Docs updated: src/components/lab/README.md, src/components/TODO.org
