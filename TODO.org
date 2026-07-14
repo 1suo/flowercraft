@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Removed duplicate Garden spot-purchase snapshot application.
+     Files changed: src/store/gardenStore.js, tests/mvp/gardenRevisionWiring.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: buyGardenSpot responses now update the complete UserSnapshot only once at the shared main-store lineageAction boundary. Garden updates only its spot count/price projection, avoiding a duplicate equal-revision state write. Code commit: 8af865c. Nine focused tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Enforced Market action projections inside the actual card handlers.
      Files changed: src/components/market/DnaItem.vue, tests/mvp/marketStateContracts.spec.ts
      Docs updated: src/components/market/README.md (COMPONENT), TODO.org
