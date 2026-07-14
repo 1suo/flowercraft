@@ -1,5 +1,5 @@
 import { PRODUCTS as SHARED_PRODUCTS } from '../../src/contracts/commerce.js';
-import { ECONOMY as SHARED_ECONOMY, growthRefillCost as sharedGrowthRefillCost, resourceLimits as sharedResourceLimits } from '../../src/contracts/economy.js';
+import { ECONOMY as SHARED_ECONOMY, growthRefillCost as sharedGrowthRefillCost, nextUtcDay as sharedNextUtcDay, resourceLimits as sharedResourceLimits, utcDayKey as sharedUtcDayKey } from '../../src/contracts/economy.js';
 import { LAUNCH_TASKS, POLLEN_LEAGUES, leagueForPollen as sharedLeagueForPollen } from '../../src/contracts/progression.js';
 
 export const ECONOMY = SHARED_ECONOMY;
@@ -11,14 +11,8 @@ export const LEAGUES = POLLEN_LEAGUES;
 
 export const VIP_USERNAMES = new Set(['i1991', 'uvidimsyavseti']);
 
-export function utcDayKey(now = Date.now()) {
-  return new Date(now).toISOString().slice(0, 10);
-}
-
-export function nextUtcDay(now = Date.now()) {
-  const date = new Date(now);
-  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
-}
+export const utcDayKey = sharedUtcDayKey;
+export const nextUtcDay = sharedNextUtcDay;
 
 export const leagueForPollen = sharedLeagueForPollen;
 export const resourceLimits = sharedResourceLimits;

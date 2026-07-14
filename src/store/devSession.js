@@ -1,5 +1,5 @@
 import { POLLEN_LEAGUES, projectTaskState } from '../contracts/progression.js';
-import { ECONOMY, growthRefillCost } from '../contracts/economy.js';
+import { ECONOMY, growthRefillCost, nextUtcDay, resourceLimits, utcDayKey } from '../contracts/economy.js';
 import { canonicalTonAddress } from '../contracts/tonAddress.js';
 import { isCompleteUserSnapshot } from '../contracts/userState.js';
 
@@ -20,7 +20,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     coins: 2_500,
     pollen: 250,
     growth: { limit: ECONOMY.licenseGrowthCells, used: 0, reserved: 0, remaining: ECONOMY.licenseGrowthCells, resetsAt: now + ECONOMY.growthWindowMs, refillCost: 0 },
-    seeds: { limit: ECONOMY.licenseSeeds, used: 0, remaining: ECONOMY.licenseSeeds, resetsAt: now + 24 * 60 * 60 * 1_000 },
+    seeds: { limit: ECONOMY.licenseSeeds, used: 0, remaining: ECONOMY.licenseSeeds, resetsAt: nextUtcDay(now) },
     dailyBonus: { claimable: true, coins: ECONOMY.dailyCoins },
     referral: { code: 'DEV-GARDEN', count: 0, qualifiedCount: 0, licenseTarget: ECONOMY.licenseReferralCount, referredBy: null, vip: false },
     acceptedGenerations: 0,
@@ -32,11 +32,13 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   };
   const snapshot = clone(defaultSnapshot);
   const metadata = { acquiredNodeIds: [], referralLink: null };
+  let dailyBonusDay = null;
   const resetUserState = () => {
     for (const key of Object.keys(snapshot)) delete snapshot[key];
     Object.assign(snapshot, clone(defaultSnapshot));
     metadata.acquiredNodeIds = [];
     metadata.referralLink = null;
+    dailyBonusDay = null;
     developmentTaskIndex = 0;
     developmentTaskProgress = { maxAge: 0, maxCells: 0, mintedLineages: 0, acceptedGenerations: 0 };
   };
@@ -49,6 +51,39 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   let gardenPlacementRevision = 0;
   const storage = options.storage === undefined ? globalThis.localStorage : options.storage;
   const storageKey = options.storageKey || DEVELOPMENT_SESSION_KEY;
+  const rollResourceWindows = () => {
+    const before = JSON.stringify({ growth: snapshot.growth, seeds: snapshot.seeds, dailyBonus: snapshot.dailyBonus });
+    const limits = resourceLimits(Boolean(snapshot.license?.active));
+    if (snapshot.growth && Number.isSafeInteger(snapshot.growth.used) && Number.isSafeInteger(snapshot.growth.reserved)) {
+      if (now >= Number(snapshot.growth.resetsAt)) {
+        snapshot.growth.used = 0;
+        snapshot.growth.reserved = 0;
+        snapshot.growth.resetsAt = now + ECONOMY.growthWindowMs;
+        reservations.clear();
+      }
+      snapshot.growth.limit = limits.growthCells;
+      snapshot.growth.used = Math.min(snapshot.growth.used, limits.growthCells);
+      snapshot.growth.reserved = Math.min(snapshot.growth.reserved, Math.max(0, limits.growthCells - snapshot.growth.used));
+      snapshot.growth.remaining = limits.growthCells - snapshot.growth.used - snapshot.growth.reserved;
+      snapshot.growth.refillCost = growthRefillCost(snapshot.growth.used);
+    }
+    if (snapshot.seeds && Number.isSafeInteger(snapshot.seeds.used)) {
+      if (now >= Number(snapshot.seeds.resetsAt)) {
+        snapshot.seeds.used = 0;
+        snapshot.seeds.resetsAt = nextUtcDay(now);
+      }
+      snapshot.seeds.limit = limits.seeds;
+      snapshot.seeds.used = Math.min(snapshot.seeds.used, limits.seeds);
+      snapshot.seeds.remaining = limits.seeds - snapshot.seeds.used;
+    }
+    if (snapshot.dailyBonus) {
+      snapshot.dailyBonus.coins = ECONOMY.dailyCoins;
+      snapshot.dailyBonus.claimable = dailyBonusDay !== utcDayKey(now);
+    }
+    if (JSON.stringify({ growth: snapshot.growth, seeds: snapshot.seeds, dailyBonus: snapshot.dailyBonus }) !== before) {
+      snapshot.stateRevision = Math.max(0, Number(snapshot.stateRevision) || 0) + 1;
+    }
+  };
 
   try {
     const saved = JSON.parse(storage?.getItem(storageKey) || 'null');
@@ -70,7 +105,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         Math.max(0, Math.floor(Number(snapshot.pollen) || 0)) + Math.max(0, Math.floor(Number(snapshot.points) || 0)));
       snapshot.referral = {
         ...snapshot.referral,
-        licenseTarget: snapshot.referral?.licenseTarget ?? snapshot.referral?.premiumTarget ?? 5,
+        licenseTarget: snapshot.referral?.licenseTarget ?? snapshot.referral?.premiumTarget ?? ECONOMY.licenseReferralCount,
       };
       delete snapshot.premium;
       delete snapshot.points;
@@ -80,6 +115,9 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       for (const [key, value] of saved.nodes || []) nodes.set(key, value);
       for (const [key, value] of saved.garden || []) garden.set(key, value);
       for (const [key, value] of saved.reservations || []) reservations.set(key, value);
+      dailyBonusDay = typeof saved.dailyBonusDay === 'string'
+        ? saved.dailyBonusDay
+        : (snapshot.dailyBonus?.claimable === false ? utcDayKey(now) : null);
       sequence = Math.max(0, Number(saved.sequence) || 0);
       gardenSpotCount = Math.max(1, Number(saved.gardenSpotCount) || 1);
       gardenPlacementRevision = Math.max(0, Math.floor(Number(saved.gardenPlacementRevision) || 0));
@@ -94,6 +132,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         developmentTaskProgress[snapshot.task.current.metric] = Math.max(0, Number(snapshot.task.current.progress) || 0);
       }
       snapshot.task = projectTaskState(developmentTaskIndex, developmentTaskProgress);
+      rollResourceWindows();
       if (!isCompleteUserSnapshot(snapshot)) resetUserState();
     }
   } catch {
@@ -106,6 +145,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         version: DEVELOPMENT_SESSION_VERSION,
         snapshot,
         metadata,
+        dailyBonusDay,
         contexts: [...contexts],
         nodes: [...nodes],
         garden: [...garden].map(([key, item]) => {
@@ -149,6 +189,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     if (action === 'claimDaily') {
       if (!snapshot.dailyBonus.claimable) throw new Error('Daily bonus already claimed.');
       snapshot.dailyBonus.claimable = false;
+      dailyBonusDay = utcDayKey(now);
       snapshot.coins += snapshot.dailyBonus.coins;
       return complete({ coins: snapshot.dailyBonus.coins });
     }

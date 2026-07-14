@@ -48,12 +48,15 @@ describe('development Telegram session fallback', () => {
     const session = createDevelopmentSession(1_000);
     const first = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
     const second = session.lineageAction('saveContext', { source: [{ atom: 'O' }] });
+    const explicit = session.lineageAction('saveContext', { source: [{ atom: 'N' }] });
     const root = session.lineageAction('saveNode', { genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: first.contextId });
     const child = session.lineageAction('saveNode', { genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id });
+    const overridden = session.lineageAction('saveNode', { genotypeHex: 'cc', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id, contextOverrideId: explicit.contextId });
     const result = session.lineageAction('setContext', { nodeId: root.node.id, contextId: second.contextId });
     expect(result.nodes).toHaveLength(2);
     expect(session.lineageAction('loadNode', { nodeId: child.node.id }).node.effectiveContextId).toBe(second.contextId);
     expect(session.lineageAction('loadNode', { nodeId: child.node.id }).node.generation).toBe(1);
+    expect(session.lineageAction('loadNode', { nodeId: overridden.node.id }).node).toMatchObject({ contextOverrideId: explicit.contextId, effectiveContextId: explicit.contextId });
   });
 
   it('detaches an override and transfers it to the first linked child', () => {
@@ -165,6 +168,26 @@ describe('development Telegram session fallback', () => {
     expect(garden.items[0].specimen).toBeUndefined();
     expect(reloaded.snapshot.coins).toBe(2_400);
     expect(reloaded.lineageAction('listUserLineages').nodes.map((node) => node.id)).toContain(root.node.id);
+  });
+
+  it('rolls persisted development resources at shared time boundaries', () => {
+    const storage = memoryStorage();
+    const start = Date.UTC(2026, 0, 1, 1);
+    const first = createDevelopmentSession(start, { storage });
+    first.gameAction('claimDaily');
+    first.gameAction('acceptMutation');
+    const reservation = first.gameAction('reserveGrowth', { requestedCells: 20 });
+    first.gameAction('commitGrowth', { reservationId: reservation.reservationId, actualCells: 20 });
+
+    const sameDay = createDevelopmentSession(start + 1_000, { storage });
+    expect(sameDay.snapshot.dailyBonus.claimable).toBe(false);
+    expect(sameDay.snapshot.seeds.used).toBe(1);
+    expect(sameDay.snapshot.growth.used).toBe(20);
+
+    const nextDay = createDevelopmentSession(start + 24 * 60 * 60 * 1_000, { storage });
+    expect(nextDay.snapshot.dailyBonus.claimable).toBe(true);
+    expect(nextDay.snapshot.seeds).toMatchObject({ used: 0, remaining: 100 });
+    expect(nextDay.snapshot.growth).toMatchObject({ used: 0, reserved: 0, remaining: 20_000, refillCost: 0 });
   });
 
   it('checkpoints passive Garden growth and harvests pollen plus seed credits', () => {

@@ -32,3 +32,12 @@ export function growthRefillCost(usedCells) {
   const consumed = Number.isFinite(Number(usedCells)) ? Math.max(0, Math.floor(Number(usedCells))) : 0;
   return Math.ceil(consumed / ECONOMY.refillCellsPerCoin);
 }
+
+export function utcDayKey(now = Date.now()) {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+export function nextUtcDay(now = Date.now()) {
+  const date = new Date(now);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
+}
