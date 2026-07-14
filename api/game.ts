@@ -3,6 +3,7 @@ import { db, DocumentSnapshot } from './_utils/database.js';
 import { ECONOMY, TASKS, resourceLimits, utcDayKey } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
 import { bumpUserRevision, notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users.js';
+import { lineageMintRecorderId } from '../src/contracts/lineage.js';
 
 type PendingNotification = { userId: string; id: string; type: string; title: string; message: string };
 
@@ -203,8 +204,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           if (!mintedNodeDoc?.exists || mintedNodeDoc.data()?.tonDnaId === null || mintedNodeDoc.data()?.tonDnaId === undefined) {
             throw new ApiError(409, 'mint_not_confirmed', 'The lineage node is not confirmed on TON');
           }
-          if (String(mintedNodeDoc.data()?.creatorId || '') !== userId) {
-            throw new ApiError(403, 'mint_creator_required', 'Only the lineage creator records this mint');
+          if (lineageMintRecorderId(mintedNodeDoc.data()) !== userId) {
+            throw new ApiError(403, 'mint_creator_required', 'Only the authenticated minter records this mint');
           }
           user.mintedLineages += 1;
           user.taskProgress.mintedLineages = user.mintedLineages;

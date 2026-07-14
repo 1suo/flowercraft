@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACTION_STATUS, actionState, projectGardenActions, projectLabActions, projectMarketActions } from '../../src/contracts/actionState.js';
 import { reconcileGardenItems } from '../../src/contracts/gardenState.js';
-import { LINEAGE_KIND, gardenProtectionFor, lineageNodeForUser, lineageOwnership } from '../../src/contracts/lineage.js';
+import { LINEAGE_KIND, gardenProtectionFor, lineageMintRecorderId, lineageNodeForUser, lineageOwnership } from '../../src/contracts/lineage.js';
 import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../../src/contracts/userState.js';
 
 const snapshot = (overrides = {}) => ({
@@ -36,6 +36,8 @@ describe('application data contracts', () => {
     expect(created.ownership.permissions).toMatchObject({ place: true, extend: true, mint: false, changeContext: false, updatePreview: true, sellAccess: true, delete: false });
     expect(acquired.kind).toBe(LINEAGE_KIND.ACQUIRED);
     expect(acquired.permissions).toMatchObject({ place: true, extend: true, updatePreview: false, sellAccess: false, delete: false });
+    expect(lineageMintRecorderId({ creatorId: 'creator', mintedByUserId: 'owner' })).toBe('owner');
+    expect(lineageMintRecorderId({ creatorId: 'legacy-creator' })).toBe('legacy-creator');
   });
 
   it('rejects a late stale economy snapshot as one indivisible state', () => {

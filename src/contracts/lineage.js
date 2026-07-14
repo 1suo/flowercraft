@@ -60,6 +60,11 @@ export function lineageNodeForUser(node, userId, evidence = {}) {
   };
 }
 
+/** Attribute mint progress to the authenticated attacher; retain historical creator fallback. */
+export function lineageMintRecorderId(node) {
+  return String(node?.mintedByUserId || node?.creatorId || '');
+}
+
 export function gardenProtectionFor(node, userId, evidence = {}) {
   const ownership = lineageOwnership(node, userId, evidence);
   if (ownership.kind === LINEAGE_KIND.LOCAL) return 'local';
