@@ -2,7 +2,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db, DocumentSnapshot } from './_utils/database.js';
 import { ECONOMY, TASKS, resourceLimits, utcDayKey } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
-import { bumpUserRevision, notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users.js';
+import { bumpUserRevision, hasVisibleUserChange, notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users.js';
 import { lineageMintRecorderId } from '../src/contracts/lineage.js';
 
 type PendingNotification = { userId: string; id: string; type: string; title: string; message: string };
@@ -23,8 +23,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const result = await db.runTransaction(async (tx) => {
       const [eventDoc, userDoc] = await Promise.all([tx.get(eventRef), tx.get(userRef)]);
       if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
-      let user = rollUserRecord(userDoc.data() || {}, now);
-      if (eventDoc.exists) return { user, result: eventDoc.data()?.result || { repeated: true } };
+      const source = userDoc.data() || {};
+      let user = rollUserRecord(source, now);
+      if (eventDoc.exists) {
+        if (hasVisibleUserChange(source, user, now)) {
+          bumpUserRevision(user);
+          tx.set(userRef, user);
+        }
+        return { user, result: eventDoc.data()?.result || { repeated: true } };
+      }
 
       let reservationDoc: DocumentSnapshot | null = null;
       let referrerDoc: DocumentSnapshot | null = null;
