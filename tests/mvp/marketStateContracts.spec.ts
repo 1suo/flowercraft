@@ -30,7 +30,9 @@ describe('market state contract wiring', () => {
     expect(marketApiSource).toMatch(/import \{ lineageOwnership \}[\s\S]*contracts\/lineage/);
     expect(marketApiSource).toMatch(/requestedOwner[\s\S]*canonicalTonAddress\(requestedOwner\)[\s\S]*canonicalTonAddress\(node\.ownerAddress\) === ownerAddress/);
     expect(marketApiSource).toMatch(/marketNodeForUser[\s\S]*permissions\.sellAccess/);
-    expect(marketApiSource).toMatch(/tonGraphScope\(tonDnaId\)[\s\S]*activeAuctions\(\)[\s\S]*auction: node\.lineageNodeId/);
+    expect(marketApiSource).toMatch(/tonGraphScope\(tonDnaId\)[\s\S]*activeAuctions\(graph\.nodes\.map[\s\S]*auction: node\.lineageNodeId/);
+    expect(marketApiSource).toMatch(/activeAuctions\(nodeIds[\s\S]*where\('nodeId', 'in', scopedNodeIds\)/);
+    expect(marketApiSource).not.toMatch(/where\('status', '==', 'active'\)\.limit\(100\)/);
     expect(marketApiSource).toMatch(/lineageOwnership\(node\.data\(\), userId,[\s\S]*gardenCopy: gardenDoc\.exists[\s\S]*!ownership\.permissions\.sellAccess/);
     expect(marketApiSource).not.toMatch(/ownership\.localOwner/);
     expect(marketApiSource).not.toMatch(/node\.data\(\)\?\.creatorId !== userId && node\.data\(\)\?\.ownerUserId !== userId/);

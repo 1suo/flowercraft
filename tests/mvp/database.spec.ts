@@ -30,4 +30,10 @@ describe('Supabase database adapter', () => {
   it('uses document identity to stabilize equal ordered values across pages', () => {
     expect(databaseSource).toMatch(/order by coalesce\(\(data ->> '[^']+'\)::numeric, 0\) \$\{this\.ordering\.direction\}, path asc/);
   });
+
+  it('supports bounded membership queries without interpolating values into SQL', () => {
+    expect(databaseSource).toMatch(/'array-contains', 'in'/);
+    expect(databaseSource).toMatch(/filter\.op === 'in'[\s\S]*jsonb_array_elements_text\(\$\$\{index\}::jsonb\)/);
+    expect(databaseSource).toMatch(/JSON\.stringify\(Array\.isArray\(filter\.value\) \? filter\.value\.map\(String\) : \[\]\)/);
+  });
 });

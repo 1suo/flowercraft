@@ -35,8 +35,10 @@ function marketNodeForUser(node: any, userId: string) {
   return { ...node, canSellAccess: Boolean(ownership?.permissions.sellAccess) };
 }
 
-async function activeAuctions() {
-  const snapshot = await db.collection('auctions').where('status', '==', 'active').limit(100).get();
+async function activeAuctions(nodeIds: unknown[]) {
+  const scopedNodeIds = [...new Set(nodeIds.filter(Boolean).map(String))];
+  if (!scopedNodeIds.length) return new Map();
+  const snapshot = await db.collection('auctions').where('status', '==', 'active').where('nodeId', 'in', scopedNodeIds).get();
   return new Map(snapshot.docs.map((doc) => [doc.data().nodeId, { id: doc.id, ...doc.data() }]));
 }
 
@@ -50,7 +52,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const graphValue = Array.isArray(req.query.graph) ? req.query.graph[0] : req.query.graph;
       if (graphValue !== undefined) {
         const tonDnaId = asInteger(graphValue, 0, Number.MAX_SAFE_INTEGER);
-        const [graph, auctions] = await Promise.all([tonGraphScope(tonDnaId), activeAuctions()]);
+        const graph = await tonGraphScope(tonDnaId);
+        const auctions = await activeAuctions(graph.nodes.map((node: any) => node.lineageNodeId));
         return res.status(200).json({
           ...graph,
           nodes: graph.nodes.map((node: any) => ({
@@ -68,11 +71,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (requestedOwner && !ownerAddress) throw new ApiError(400, 'invalid_owner_address', 'TON owner address is invalid');
       const page = asInteger(Array.isArray(req.query.page) ? req.query.page[0] : req.query.page, 1, 1000, 1);
       const pageSize = 20;
-      const [chainNodes, auctionSnapshot] = await Promise.all([
-        tonCatalog(),
-        activeAuctions(),
-      ]);
-      const auctions = auctionSnapshot;
+      const chainNodes = await tonCatalog();
+      const auctions = await activeAuctions(chainNodes.map((node: any) => node.lineageNodeId));
       let nodes = chainNodes.map((node) => ({
         ...marketNodeForUser(node, userId),
         auction: node.lineageNodeId ? auctions.get(node.lineageNodeId) || null : null,
