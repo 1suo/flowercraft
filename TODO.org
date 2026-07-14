@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Enforced lifetime-license purchase state across UI, invoice creation, and pre-checkout.
+     Files changed: src/components/layout/LicenseGate.vue, api/{payments,bot}.ts, tests/mvp/accountActionWiring.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: License referral-alternative copy now derives both shared economy thresholds. The API refuses to create a redundant lifetime-license invoice, and Telegram pre-checkout revalidates the account, current catalog price, stored order amount, and current license state before charging. Coin packs and historical valid product ids remain supported. Code commit: ad556ff. Twenty-two focused account/economy/user tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Projected configured TON network readiness into Chain and Market controls.
      Files changed: src/store/flowerStore.js, src/contracts/actionState.js, src/components/market/{DnaItem,DnaMarketSection}.vue, tests/mvp/{applicationContracts,marketStateContracts,tonCatalogContracts}.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), src/components/market/README.md (COMPONENT), TODO.org
