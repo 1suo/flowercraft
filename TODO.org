@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Separated confirmed Market mutations from refresh failures.
+     Files changed: src/components/market/DnaMarketSection.vue, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Mutation and subsequent catalog refresh shared one catch block, so a completed purchase/list/bid could be reported as failed when only the read-back failed. Mutation failure now exits with its action-specific error; a later refresh failure explicitly says the action completed while refreshed data is unavailable. Busy state remains held through either path. Code commit: c688a9d. Thirteen focused Market/application tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Enforced the database membership-query bound.
      Files changed: api/_utils/database.ts, tests/mvp/database.spec.ts
      Docs updated: TODO.org
