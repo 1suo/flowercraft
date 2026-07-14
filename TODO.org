@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Enforced the database membership-query bound.
+     Files changed: api/_utils/database.ts, tests/mvp/database.spec.ts
+     Docs updated: TODO.org
+     Notes: The new parameterized `in` operator now rejects non-array input and more than 500 values before SQL construction, so its documented bounded behavior is an adapter invariant rather than a caller convention. Code commit: 150fb30. Ten focused database/Market tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Scoped active-auction reads to the exact Market result set.
      Files changed: api/_utils/database.ts, api/market.ts, tests/mvp/{database,marketStateContracts}.spec.ts
      Docs updated: api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
