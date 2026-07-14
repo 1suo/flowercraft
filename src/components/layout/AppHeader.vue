@@ -111,8 +111,7 @@ const compact = (value: number) => Intl.NumberFormat(undefined, { notation: valu
 .pollen-resource > svg { @apply text-amber-200; }
 .coin-icon { @apply grid h-3 w-3 grid-cols-2 gap-[1px]; }
 .coin-icon i { @apply block rounded-full bg-orange-500; }
-.wallet { @apply block min-w-0 shrink; flex-basis: 8rem; }
-.wallet :deep(button) { @apply h-9 w-full min-w-0 px-2 text-[9px]; background: #8b7cf6 !important; border-radius: .625rem !important; box-shadow: none !important; }
+.wallet :deep(button) {  background: #8b7cf6 !important; }
 .header-notice { @apply absolute bottom-0.5 left-3 right-3 flex h-4 min-w-0 items-center gap-1.5 overflow-hidden rounded px-1.5 text-left font-mono text-[8px] text-dark-300 transition-colors hover:bg-white/5; }
 .notice-window { @apply min-w-0 flex-1 overflow-hidden; }
 .notice-track { @apply inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap; }
