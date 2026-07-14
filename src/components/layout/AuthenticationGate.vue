@@ -1,8 +1,10 @@
 <template>
-  <main class="gate">
+  <main class="gate" :aria-busy="status === 'loading'">
     <div class="gate-card fc-surface-strong">
-      <div v-if="status === 'loading'" class="spinner" />
-      <Leaf v-else :size="34" class="text-primary-500" />
+      <div class="gate-mark">
+        <img :src="designTokens.logo" alt="" aria-hidden="true" />
+        <span v-if="status === 'loading'" class="spinner" aria-hidden="true" />
+      </div>
       <h1>EDENICA</h1>
       <p v-if="status === 'required'">Open this Mini App from its Telegram bot to authenticate your Edenica account.</p>
       <p v-else-if="status === 'error'">{{ message || 'The Telegram session could not be synchronized.' }}</p>
@@ -12,7 +14,7 @@
   </main>
 </template>
 <script setup lang="ts">
-import { Leaf } from 'lucide-vue-next';
+import { designTokens } from '../../designTokens.js';
 defineProps<{ status: string; message?: string }>();
 defineEmits(['retry']);
 </script>
@@ -22,5 +24,7 @@ defineEmits(['retry']);
 .gate-card h1 { @apply font-sans text-lg font-semibold text-white; }
 .gate-card p { @apply text-sm leading-relaxed text-dark-400; }
 .gate-card button { @apply min-h-11 px-5; }
-.spinner { @apply h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent; }
+.gate-mark { @apply relative flex h-24 w-24 items-center justify-center; }
+.gate-mark img { @apply h-full w-full object-contain; }
+.spinner { @apply absolute inset-1 animate-spin rounded-full border border-primary-500 border-t-transparent; }
 </style>

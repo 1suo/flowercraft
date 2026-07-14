@@ -100,7 +100,7 @@ onMounted(() => { clock = setInterval(() => { now.value = Date.now(); }, 30_000)
 onUnmounted(() => { if (clock) clearInterval(clock); });
 </script>
 <style scoped>
-.dna-card { @apply overflow-hidden rounded-2xl border border-glass-border bg-dark-900 p-3 shadow-surface transition-colors; }.dna-card.selected { @apply border-primary-500/55 bg-primary-900/15; }
+.dna-card { @apply overflow-hidden rounded-2xl border border-glass-border bg-dark-900 p-3 shadow-surface transition-colors; }.dna-card.selected { @apply border-primary-500/55 bg-dark-800; }
 .dna-main { @apply w-full text-left; }.dna-heading { @apply flex items-center gap-2; }
 .dna-icon { @apply h-12 w-12 rounded-xl; }
 .dna-identity { @apply flex min-w-0 flex-1 flex-col; }.dna-identity small { @apply font-mono text-[7px] tracking-wide text-dark-500; }.dna-identity strong { @apply truncate font-mono text-sm font-normal text-white; }

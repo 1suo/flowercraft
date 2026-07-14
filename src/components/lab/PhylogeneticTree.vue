@@ -357,14 +357,14 @@ onBeforeUnmount(() => {
 .tree-toggle b { @apply font-mono text-[8px] font-normal uppercase leading-none; }
 .tree-toggle span { @apply absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-dark-700 px-1 font-mono text-[6px] text-dark-100; }
 .tree-toggle.active { @apply bg-dark-700 text-white; }
-.generation-carousel { @apply flex min-w-0 flex-1 items-start gap-2 overflow-x-auto py-0.5; overflow-y: visible; scroll-snap-type: x proximity; justify-content: center; justify-content: safe center; mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 1.5rem), transparent 100%); }
+.generation-carousel { @apply flex min-w-0 flex-1 items-start gap-2 overflow-x-auto py-0.5; overflow-y: visible; scroll-snap-type: x proximity; justify-content: center; justify-content: safe center; }
 .generation-card { @apply relative h-[5.5rem] w-[4.75rem] shrink-0 transition-[width,transform] duration-200; scroll-snap-align: nearest; }
 .generation-card:not(:last-child)::after { content: ''; @apply absolute left-full top-1/2 h-px w-2 bg-white/15; }
 .generation-card.active { @apply w-[5.5rem]; }
 .generation-select { @apply relative block h-[5.5rem] w-[4.75rem] overflow-hidden rounded-lg border border-transparent bg-dark-900 text-left shadow-sm transition-colors; }
 .generation-card.active .generation-select { @apply h-[5.5rem] w-[5.5rem] bg-dark-800 ring-1 ring-primary-500/50; }
 .generation-thumbnail { @apply h-full w-full rounded-lg; }
-.generation-copy { @apply pointer-events-none absolute inset-0; background: linear-gradient(to bottom, rgb(0 0 0 / .48), transparent 42%, rgb(0 0 0 / .78)); }
+.generation-copy { @apply pointer-events-none absolute inset-0 bg-black/45; }
 .generation-copy strong { @apply absolute left-1.5 top-1 rounded bg-black/50 px-1 font-mono text-[8px] font-normal text-white; }
 .generation-copy small { @apply absolute bottom-1 left-1 flex max-w-[3.6rem] items-center gap-0.5 truncate rounded-full bg-black/60 px-1.5 py-0.5 font-mono text-[7px] text-primary-100; }
 .generation-copy em { @apply absolute bottom-1 right-1 hidden max-w-[3.8rem] truncate rounded bg-black/60 px-1 font-mono text-[7px] not-italic text-dark-200; }
@@ -385,7 +385,7 @@ onBeforeUnmount(() => {
 .context-section + .context-section { @apply mt-2 border-t border-glass-border pt-2; }
 .context-section-label { @apply flex items-center justify-between px-1 pb-1.5 font-mono text-[7px] uppercase tracking-[.08em] text-dark-500; }
 .context-section-label small { @apply rounded bg-dark-800 px-1.5 py-0.5 text-[7px] text-dark-300; }
-.context-current { @apply flex min-h-14 min-w-0 items-center justify-between gap-2 rounded-lg border border-primary-500/20 bg-primary-900/20 px-3 py-2.5; }
+.context-current { @apply flex min-h-14 min-w-0 items-center justify-between gap-2 rounded-lg border border-primary-500/40 bg-dark-800 px-3 py-2.5; }
 .context-current > span { @apply min-w-0 flex-1; }
 .context-parent-action { @apply mt-1.5 min-h-10 w-full; }
 .context-list-empty { @apply rounded-lg border border-dashed border-glass-border px-3 py-5 text-center font-mono text-[9px] leading-relaxed text-dark-500; }

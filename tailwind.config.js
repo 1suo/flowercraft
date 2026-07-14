@@ -1,74 +1,27 @@
+import { designTokens, palette } from './src/designTokens.js';
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './guide.html', './src/**/*.{vue,js,ts,jsx,tsx}'],
   theme: {
     extend: {
       colors: {
-        // Botanical instrument palette
-        primary: {
-          50: '#f4fbea',
-          100: '#e7f7d2',
-          200: '#cfefa9',
-          300: '#afe276',
-          400: '#91d34f',
-          500: '#78bd3d',
-          600: '#5c972d',
-          700: '#477326',
-          800: '#3b5c23',
-          900: '#324d21',
-        },
-        purple: {
-          50: '#faf5ff',
-          100: '#f3e8ff',
-          200: '#e9d5ff',
-          300: '#d8b4fe',
-          400: '#c084fc',
-          500: '#8b7cf6',
-          600: '#7665e8',
-          700: '#6151c7',
-          800: '#4e42a0',
-          900: '#40377e',
-        },
-        pink: {
-          50: '#fdf2f8',
-          100: '#fce7f3',
-          200: '#fbcfe8',
-          300: '#f9a8d4',
-          400: '#f472b6',
-          500: '#e66f97',
-          600: '#cc527d',
-          700: '#be185d',
-          800: '#9d174d',
-          900: '#831843',
-        },
-        orange: {
-          400: '#f4bc67',
-          500: '#eaa64b',
-          600: '#cb8030',
-        },
-        dark: {
-          50: '#fafafa',
-          100: '#f5f5f5',
-          200: '#e5e5e5',
-          300: '#d4d4d4',
-          400: '#9aa293',
-          500: '#737c6e',
-          600: '#555e51',
-          700: '#3d463a',
-          800: '#282f26',
-          850: '#1d231c',
-          900: '#171c16',
-          950: '#0d110d',
-        },
+        // Edenica brand anchors derive from public/logo.svg; action roles remain semantic.
+        primary: palette.primary,
+        purple: palette.chain,
+        pink: palette.accent,
+        orange: palette.commerce,
+        red: palette.danger,
+        dark: palette.dark,
         // Core Design Tokens
-        void: '#080a08',
-        substrate: '#0d110d',
-        membrane: '#293027',
-        'glass-bg': 'rgba(13, 17, 13, 0.94)',
-        'glass-border': 'rgba(221, 235, 207, 0.13)',
+        void: designTokens.colors.void,
+        substrate: designTokens.colors.substrate,
+        membrane: designTokens.colors.membrane,
+        'glass-bg': designTokens.glass.bg,
+        'glass-border': designTokens.glass.border,
         // Semantic aliases
-        accent: '#8b7cf6',
-        secondary: '#5c972d',
+        accent: designTokens.colors.accent,
+        secondary: designTokens.colors.secondary,
       },
       fontFamily: {
         mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
@@ -95,10 +48,7 @@ export default {
         '88': '22rem',
       },
       boxShadow: {
-        'glow-green': '0 0 0 1px rgba(145, 211, 79, 0.18)',
-        'glow-purple': '0 0 0 1px rgba(139, 124, 246, 0.18)',
-        'glow-pink': '0 0 0 1px rgba(230, 111, 151, 0.18)',
-        'glass': '0 16px 40px rgba(0, 0, 0, 0.38)',
+        'glass': designTokens.glass.shadow,
         'surface': '0 10px 24px rgba(0, 0, 0, 0.28)',
       },
       backdropBlur: {

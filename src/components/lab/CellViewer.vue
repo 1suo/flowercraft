@@ -30,7 +30,7 @@
         <button 
           @click="viewingSnapshot = null"
           class="w-7 h-7 rounded-full transition-all border-2 flex-shrink-0"
-          :class="!viewingSnapshot ? 'bg-primary-500 border-primary-500 shadow-glow-primary' : 'bg-gray-700 border-transparent hover:bg-gray-500'"
+          :class="!viewingSnapshot ? 'bg-primary-500 border-primary-500' : 'bg-gray-700 border-transparent hover:bg-gray-500'"
           title="Current (Live) State"
         ></button>
       </div>
@@ -264,8 +264,6 @@ watch(() => props.cell.id, () => {
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
 .accordion-item { transition: all 0.2s ease-out; }
-
-.shadow-glow-primary { box-shadow: 0 0 10px rgba(0, 255, 136, 0.4); }
 
 .fade-enter-active, .fade-leave-active { transition: opacity 0.3s ease; }
 .fade-enter-from, .fade-leave-to { opacity: 0; }

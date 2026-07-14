@@ -24,10 +24,7 @@
   }
 
   body {
-    background:
-      radial-gradient(circle at 12% -8%, rgb(120 189 61 / .11), transparent 30rem),
-      radial-gradient(circle at 92% 105%, rgb(139 124 246 / .07), transparent 28rem),
-      #080a08;
+    background: theme('colors.void');
   }
 
   button, input, select, textarea { font: inherit; }
@@ -75,7 +72,7 @@
   }
 
   .btn-primary { @apply btn-dna bg-primary-500 text-dark-950 hover:bg-primary-400; }
-  .btn-accent { @apply btn-dna bg-purple-500 text-white hover:bg-purple-400; }
+  .btn-accent { @apply btn-dna bg-pink-500 text-dark-950 hover:bg-pink-400; }
   .btn-secondary { @apply btn-dna bg-dark-700 text-white hover:bg-dark-600; }
   .btn-ghost { @apply btn-dna bg-transparent text-dark-200 hover:bg-dark-800; }
   .btn-outline { @apply btn-dna border border-glass-border bg-dark-950 text-white hover:bg-dark-800; }
@@ -110,13 +107,13 @@
   }
 
   .fc-control-growth {
-    @apply border-primary-400/30 bg-primary-900/70 text-primary-100 hover:bg-primary-800;
+    @apply border-primary-500/55 bg-dark-800 text-primary-300 hover:bg-dark-700;
     --fc-growth-ring: theme('colors.primary.400');
-    --fc-growth-track: theme('colors.primary.800');
+    --fc-growth-track: theme('colors.dark.600');
   }
 
   .fc-control-accent {
-    @apply border-pink-400/20 bg-pink-500 text-white hover:bg-pink-400;
+    @apply border-pink-400/20 bg-pink-500 text-dark-950 hover:bg-pink-400;
   }
 
   .fc-control-chain {
@@ -124,7 +121,7 @@
   }
 
   .fc-control-chain-primary {
-    @apply border-transparent bg-purple-500 text-white hover:bg-purple-400;
+    @apply border-transparent bg-purple-600 text-white hover:bg-purple-500;
   }
 
   .fc-control-commerce,

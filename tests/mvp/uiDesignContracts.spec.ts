@@ -1,22 +1,60 @@
 import { describe, expect, it } from 'vitest';
 import appSource from '../../src/App.vue?raw';
+import appHtmlSource from '../../index.html?raw';
+import guideHtmlSource from '../../guide.html?raw';
+import logoSource from '../../public/logo.svg?raw';
+import baseCssSource from '../../src/assets/base.css?raw';
 import chemicalRendererSource from '../../src/components/ChemicalRenderer.vue?raw';
 import gardenSource from '../../src/components/GardenTab.vue?raw';
 import actionButtonsSource from '../../src/components/lab/ActionButtons.vue?raw';
 import genotypeViewerSource from '../../src/components/lab/GenotypeViewer.vue?raw';
 import phytoLabSource from '../../src/components/lab/PhytoLab.vue?raw';
 import appHeaderSource from '../../src/components/layout/AppHeader.vue?raw';
+import authenticationGateSource from '../../src/components/layout/AuthenticationGate.vue?raw';
 import bottomNavigationSource from '../../src/components/layout/BottomNavigation.vue?raw';
 import dnaItemSource from '../../src/components/market/DnaItem.vue?raw';
 import leaderboardSource from '../../src/components/social/Leaderboard.vue?raw';
 import notificationsSource from '../../src/components/social/Notifications.vue?raw';
 import chemicalModalSource from '../../src/components/ui/ChemicalModal.vue?raw';
+import iconContainerSource from '../../src/components/ui/IconContainer.vue?raw';
+import progressBarSource from '../../src/components/ui/ProgressBar.vue?raw';
+import guideAppSource from '../../src/guide/GuideApp.vue?raw';
+import { designTokens, palette } from '../../src/designTokens.js';
 import tailwindConfig from '../../tailwind.config.js';
 
 describe('mobile UI design contracts', () => {
   it('keeps the established JetBrains Mono typography', () => {
     expect(tailwindConfig.theme.extend.fontFamily.mono[0]).toBe('JetBrains Mono');
     expect(tailwindConfig.theme.extend.fontFamily.mono).toContain('monospace');
+  });
+
+  it('derives brand color and logo placement from the visible Edenica mark', () => {
+    expect(logoSource).toContain('#02fe7f');
+    expect(logoSource).toContain('#ff00fe');
+    expect(logoSource).toContain('#1a1a1a');
+    expect(designTokens.colors.primary).toBe('#02fe7f');
+    expect(designTokens.colors.accent).toBe('#ff00fe');
+    expect(designTokens.colors.membrane).toBe('#1a1a1a');
+    expect(designTokens.glass.border).toBe('rgba(255, 255, 255, 0.14)');
+    expect(tailwindConfig.theme.extend.colors.primary).toBe(palette.primary);
+    expect(tailwindConfig.theme.extend.colors.pink).toBe(palette.accent);
+    expect(tailwindConfig.theme.extend.colors.dark).toBe(palette.dark);
+    expect(authenticationGateSource).toMatch(/designTokens\.logo/);
+    expect(bottomNavigationSource).toMatch(/item\.brand[\s\S]*designTokens\.logo[\s\S]*id: 'lab'[\s\S]*brand: true/);
+    expect(guideAppSource).toMatch(/designTokens\.logo/);
+    expect(appHtmlSource).toMatch(/rel="icon"[^>]*href="\/logo\.svg"/);
+    expect(guideHtmlSource).toMatch(/rel="icon"[^>]*href="\/logo\.svg"/);
+  });
+
+  it('uses flat neutral surfaces instead of muddy green, glows, or decorative gradients', () => {
+    expect(palette.dark[900]).toBe('#1a1a1a');
+    expect(palette.dark[950]).toBe('#0d0d0d');
+    expect(JSON.stringify(palette)).not.toContain('#78bd3d');
+    expect(baseCssSource).not.toMatch(/radial-gradient|shadow-glow/);
+    expect(progressBarSource).not.toMatch(/gradient/);
+    expect(iconContainerSource).not.toMatch(/glow/i);
+    expect(gardenSource).toMatch(/designTokens\.renderer\.gardenSelectionOutline/);
+    expect(gardenSource).not.toMatch(/gardenSelectionEmissive|0xafe276|0x294a18/);
   });
 
   it('assigns action color by intent and severity', () => {

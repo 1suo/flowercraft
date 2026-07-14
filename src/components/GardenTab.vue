@@ -107,6 +107,7 @@ import { useFlowerStore } from '../store/flowerStore.js';
 import { useStore } from '../store/index.js';
 import { useLineageStore } from '../store/lineageStore.js';
 import { useUiStore } from '../store/uiStore';
+import { designTokens } from '../designTokens.js';
 import LineageTreeDialog from './lab/LineageTreeDialog.vue';
 import { projectGardenActions } from '../contracts/actionState.js';
 
@@ -237,11 +238,11 @@ const updateSelectedCell = () => {
     if (!Number.isInteger(spotIndex)) return;
     const isSelected = activeSlot !== null && spotIndex === activeSlot;
     if (object.userData?.isGardenCell) {
-      object.material?.emissive?.setHex(isSelected ? 0x294a18 : 0x000000);
-      object.material.emissiveIntensity = isSelected ? 0.8 : 0;
+      object.material?.emissive?.setHex(0x000000);
+      object.material.emissiveIntensity = 0;
     }
     if (object.userData?.isGardenCellOutline) {
-      object.material?.color?.setHex(isSelected ? 0xafe276 : (object.userData.buySpot ? 0xb4975a : 0x929292));
+      object.material?.color?.setHex(isSelected ? designTokens.renderer.gardenSelectionOutline : (object.userData.buySpot ? 0xb4975a : 0x929292));
       object.material.opacity = isSelected ? 1 : 0.78;
     }
   });

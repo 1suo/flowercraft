@@ -1,9 +1,12 @@
 <template>
   <main class="guide-app">
     <header class="guide-app-header">
-      <div>
-        <span class="guide-app-kicker">Edenica</span>
-        <h1>Field Guide</h1>
+      <div class="guide-app-identity">
+        <img :src="designTokens.logo" alt="" aria-hidden="true" />
+        <div>
+          <span class="guide-app-kicker">Edenica</span>
+          <h1>Field Guide</h1>
+        </div>
       </div>
       <a class="guide-app-link" href="/">Open app</a>
     </header>
@@ -16,6 +19,7 @@
 <script setup>
 import GuideView from './GuideView.vue'
 import { guideHighlights, guideSections, guideTitle } from './content.js'
+import { designTokens } from '../designTokens.js'
 </script>
 
 <style scoped>
@@ -25,6 +29,14 @@ import { guideHighlights, guideSections, guideTitle } from './content.js'
 
 .guide-app-header {
   @apply shrink-0 border-b border-glass-border bg-dark-950/95 px-4 pb-2 sm:px-6 flex items-center justify-between gap-4; min-height: calc(4rem + env(safe-area-inset-top)); padding-top: calc(.5rem + env(safe-area-inset-top));
+}
+
+.guide-app-identity {
+  @apply flex min-w-0 items-center gap-2;
+}
+
+.guide-app-identity img {
+  @apply h-10 w-10 shrink-0 object-contain;
 }
 
 .guide-app-kicker {

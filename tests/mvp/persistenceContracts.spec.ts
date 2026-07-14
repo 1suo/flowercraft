@@ -247,7 +247,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenTabSource).toMatch(/v-else-if="selected\?\.nodeId === badge\.nodeId" class="mint-label/);
     expect(gardenTabSource).toMatch(/class="badge-actions"[\s\S]*class="fc-icon-button"[\s\S]*Open selected flower in Lab[\s\S]*class="remove fc-icon-button fc-control-danger"/);
     expect(gardenTabSource).toMatch(/isGardenCell = true[\s\S]*isGardenCellOutline: true[\s\S]*updateSelectedCell/);
-    expect(gardenTabSource).toMatch(/const updateSelectedCell[\s\S]*activeSlot !== null && spotIndex === activeSlot[\s\S]*0xafe276/);
+    expect(gardenTabSource).toMatch(/const updateSelectedCell[\s\S]*activeSlot !== null && spotIndex === activeSlot[\s\S]*designTokens\.renderer\.gardenSelectionOutline/);
     expect(gardenTabSource).toMatch(/await garden\.resetPlacement\(selected\.value\)[\s\S]*selectedSlot\.value = null[\s\S]*rebuildScene\(\)/);
   });
 

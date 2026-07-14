@@ -47,8 +47,7 @@ const store = useStore();
 
 <style scoped>
 .lab-stats-header {
-  @apply w-full border-b border-membrane p-2 space-y-2;
-  background: linear-gradient(90deg, #1a1a1a 100%, #0f0f0f 0%);
+  @apply w-full space-y-2 border-b border-membrane bg-dark-900 p-2;
 }
 
 .brand-row {
@@ -60,8 +59,7 @@ const store = useStore();
 }
 
 .brand-icon {
-  @apply w-8 h-8 rounded-md flex items-center justify-center;
-  background: linear-gradient(90deg, #00cc6a 100%, #00ff88 0%);
+  @apply flex h-8 w-8 items-center justify-center rounded-md bg-primary-500;
 }
 
 .brand-symbol {

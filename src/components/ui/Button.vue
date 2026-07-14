@@ -55,7 +55,7 @@ const variantClasses = computed(() => {
   const variants = {
     primary: 'border border-transparent bg-primary-500 text-dark-950 hover:bg-primary-400',
     secondary: 'border border-glass-border bg-dark-800 text-white hover:bg-dark-700',
-    accent: 'border border-transparent bg-pink-500 text-white hover:bg-pink-400',
+    accent: 'border border-transparent bg-pink-500 text-dark-950 hover:bg-pink-400',
     danger: 'border border-red-400/25 bg-red-950/55 text-red-200 hover:bg-red-900/70',
     outline: 'border border-glass-border bg-dark-950 text-white hover:bg-dark-800',
     ghost: 'border border-transparent text-dark-200 hover:bg-dark-800 hover:text-white',
@@ -89,10 +89,7 @@ const isLoading = computed(() => props.loading || props.processing)
 }
 
 .processing {
-  @apply cursor-wait opacity-60;
-  background-image: linear-gradient(to right, rgb(255 255 255 / .04), rgb(255 255 255 / .12));
-  background-size: 200% 100%;
-  animation: processing-animation 2s infinite linear;
+  @apply cursor-wait opacity-60 animate-pulse;
 }
 
 .btn-icon {
@@ -103,8 +100,4 @@ const isLoading = computed(() => props.loading || props.processing)
   @apply inline-block w-3.5 h-3.5 rounded-full border border-current border-t-transparent animate-spin;
 }
 
-@keyframes processing-animation {
-  from { background-position: 100% 0; }
-  to { background-position: -100% 0; }
-}
 </style>

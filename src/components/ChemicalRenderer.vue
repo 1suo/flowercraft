@@ -528,7 +528,6 @@ watch(activeTab, (t) => {
 </script>
 
 <style>
-.shadow-glow-primary { box-shadow: 0 0 15px rgba(0, 255, 136, 0.3); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 .custom-scrollbar::-webkit-scrollbar { width: 4px; }

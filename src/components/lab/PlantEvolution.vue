@@ -161,25 +161,15 @@ defineExpose({
 }
 
 .plant-evolution {
-  @apply relative rounded-lg overflow-hidden flex-1;
-  background: linear-gradient(90deg, #0f0f0f 100%, #0a0a0a 0%);
+  @apply relative flex-1 overflow-hidden rounded-lg bg-dark-950;
 }
 
 .plant-display {
   @apply relative h-full flex items-center justify-center;
 }
 
-.plant-glow {
-  @apply absolute w-16 h-16 rounded-full opacity-20 blur-2xl;
-  background: linear-gradient(90deg, #00ff88 100%, #00cc6a 0%);
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-}
-
 .plant-emoji {
   @apply text-4xl relative z-10;
-  filter: drop-shadow(0 0 10px rgba(0, 255, 136, 0.4));
 }
 
 .generation-chart {
