@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Prevented partial economy replacement and preserved session metadata across authoritative user updates.
+     Files changed: src/contracts/userState.js, src/store/index.js, tests/mvp/{applicationContracts,userStateWiring}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), api/README.md (CONTAINER), TODO.org
+     Notes: The revisioned UserSnapshot now has an executable completeness validator, so a partial higher-revision response cannot clear valid resources/tasks. Session-only entitlement ids and the derived referral share URL are split from the revisioned snapshot and updated only when an accepted response actually carries them; subsequent game, market, and notification snapshots no longer erase the referral link. Code commit: c83e2db. Sixteen focused tests and an isolated clean-HEAD typecheck pass; the shared worktree typecheck remains blocked by concurrent Lab changes.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Aligned Market card action states and graph commerce data with auction server semantics.
      Files changed: src/contracts/actionState.js, api/market.ts, src/components/market/DnaItem.vue, tests/mvp/{applicationContracts,marketStateContracts}.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
