@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Made daily and sequential task rewards semantically idempotent.
+     Files changed: api/game.ts, src/components/social/DailyTasks.vue, src/store/devSession.js, tests/mvp/{gameReplayState,accountActionWiring}.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/social/README.md (COMPONENT), TODO.org
+     Notes: Daily events key by UTC day and task claims key by the displayed task id. The UI submits that id and both production/development handlers verify it against the active task. Retrying a lost success response replays the original result instead of claiming a second sequential task. Code commit: bb1dc75. Nineteen focused reward/API/UI tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Rejected contradictory equal-revision UserSnapshots.
      Files changed: src/contracts/userState.js, tests/mvp/applicationContracts.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), TODO.org
