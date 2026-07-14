@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Prevented zero-size WebGL framebuffers in hidden Lab renderers.
+     Files changed: src/components/FlowerRenderer.vue, src/flower/flowerRenderProfile.js, scripts/core-invariants.mjs
+     Docs updated: src/components/README.md (COMPONENT), TODO.org
+     Notes: Persistently mounted Lab renderers now clamp canvas/composer dimensions to at least 1x1 and observe their container so returning from display:none restores the real viewport. Core invariants cover zero-size normalization and the hidden-to-visible resize lifecycle. Code commit: 101f9bd. Core invariants, Vue typechecking, and diff checks pass; no build or dev server was run.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Restricted automated Vercel deployments to environment branches.
      Files changed: vercel.json
      Docs updated: README.md (SYSTEM), TODO.org

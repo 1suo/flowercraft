@@ -67,7 +67,7 @@ Reusable, stateless UI components implementing the local design system. See `ui/
   - Renders reproductive simulation projections as separate point layers: bloom halos from cell phase projection, pollen particles from emitted chemical packets, and seed points from flower-level seed artifacts. Pollen particles include serialized velocity and are locally extrapolated/faded between biological worker updates so they keep moving when mesh physics is idle; these layers are render-only and do not participate in physics.
   - Renders neighbor chemical transfer telemetry as short-lived edge blinks blended into the existing edge-line colors. Transfer blinks are render-only and do not participate in chemistry, topology, or physics.
   - Publishes physics status to `uiStore` only when `publishStatus` is enabled so hidden compare renderers can relax without overwriting the active status line.
-  - Owns renderer/physics animation-frame lifecycle and resize handling.
+  - Owns renderer/physics animation-frame lifecycle and resize handling. Viewport dimensions are clamped to at least `1×1`, and a container `ResizeObserver` restores the real renderer/composer size when the persistently mounted Lab returns from `display: none`; hidden navigation therefore cannot create zero-size WebGL framebuffer attachments.
 - `GenotypeExplorer.vue`: Visualizer for the genetic code.
 - `ChemicalRenderer.vue`: Interactive chemical designer and reaction simulator with context stats display from formal molecule projections (molecule count plus averaged mass, persistence, reactivity, energy, mobility, field, and motif entropy).
   - Uses `Chemical3DPreview` for main 3D view and sandbox builder preview; missing molecule coordinates are filled deterministically from graph-local node order.
