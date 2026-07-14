@@ -84,17 +84,27 @@ export function projectGardenActions(input = {}) {
     canPlace = false,
     canMint = false,
     walletConnected = false,
+    walletReady = true,
+    walletReason = '',
     coins = 0,
     spotPrice = 0,
     harvestable = false,
   } = input;
   const server = (options = {}) => actionState({ busy, connected, requiresConnection: true, ...options });
+  const wallet = (options = {}) => actionState({
+    busy,
+    connected: connected && walletConnected,
+    requiresConnection: true,
+    ...options,
+    available: walletReady && Boolean(options.available ?? true),
+    reason: walletReady ? options.reason : (walletReason || 'Switch to the configured TON network.'),
+  });
   return Object.freeze({
     place: server({ available: hasFlower && canPlace, reason: 'This flower cannot be placed.' }),
     remove: server({ available: hasFlower, reason: 'No Garden flower is selected.' }),
     collect: server({ available: hasFlower && harvestable, reason: 'No Garden resources are ready.' }),
     buySpot: server({ remaining: coins, required: spotPrice, reason: 'Not enough coins for another Garden spot.' }),
-    mint: actionState({ busy, connected: connected && walletConnected, requiresConnection: true, available: hasFlower && canMint, reason: 'Connect the owning wallet to mint local DNA.' }),
+    mint: wallet({ available: hasFlower && canMint, reason: 'Only manageable local DNA can be minted.' }),
   });
 }
 

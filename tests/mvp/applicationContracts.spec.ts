@@ -91,6 +91,8 @@ describe('application data contracts', () => {
     expect(lab.refill.status).toBe(ACTION_STATUS.INSUFFICIENT);
     const garden = projectGardenActions({ connected: true, hasFlower: true, canMint: true, walletConnected: false });
     expect(garden.mint.status).toBe(ACTION_STATUS.DISCONNECTED);
+    expect(projectGardenActions({ connected: true, hasFlower: true, canMint: true, walletConnected: true, walletReady: false, walletReason: 'Wrong TON network.' }).mint).toMatchObject({ status: ACTION_STATUS.UNAVAILABLE, reason: 'Wrong TON network.' });
+    expect(projectGardenActions({ connected: true, hasFlower: true, canMint: false, walletConnected: true, walletReady: true }).mint.reason).toContain('manageable local DNA');
     const market = projectMarketActions({ connected: true, walletConnected: true, auctionActive: true, listed: true, lineageAvailable: true, coins: 50, bidAmount: 40, minimumBid: 60 });
     expect(market.bid.status).toBe(ACTION_STATUS.UNAVAILABLE);
     expect(projectMarketActions({ connected: true, walletConnected: true, walletOwnsDna: true, lineageAvailable: true, listPriceTon: 0.1 }).list.status).toBe(ACTION_STATUS.READY);
