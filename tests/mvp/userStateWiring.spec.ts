@@ -10,5 +10,8 @@ describe('user state contract wiring', () => {
     expect(mainStoreSource).toMatch(/const referral = computed[\s\S]*link: referralLink\.value/);
     expect(mainStoreSource).toMatch(/lineageAction[\s\S]*data\?\.user[\s\S]*applySnapshot\(data\.user\)/);
     expect(mainStoreSource).toMatch(/data\?\.acquiredNodeId[\s\S]*new Set\(\[\.\.\.acquiredNodeIds\.value/);
+    expect(mainStoreSource).toMatch(/const clearSessionState[\s\S]*snapshot\.value = null[\s\S]*acquiredNodeIds\.value = \[\][\s\S]*referralLink\.value = null[\s\S]*gardenPlacementRevision\.value = 0/);
+    expect(mainStoreSource).toMatch(/snapshot\.value\.id[\s\S]*user\.id[\s\S]*clearSessionState\(\)/);
+    expect(mainStoreSource.match(/clearSessionState\(\)/g)?.length).toBeGreaterThanOrEqual(2);
   });
 });

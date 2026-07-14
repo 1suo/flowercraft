@@ -22,6 +22,13 @@ export const useStore = defineStore('main', () => {
   const developmentSession = import.meta.env.DEV ? createDevelopmentSession() : null;
   const usingDevelopmentSession = ref(false);
 
+  const clearSessionState = () => {
+    snapshot.value = null;
+    acquiredNodeIds.value = [];
+    referralLink.value = null;
+    gardenPlacementRevision.value = 0;
+  };
+
   const profile = computed(() => snapshot.value ? { id: snapshot.value.id, name: snapshot.value.name, username: snapshot.value.username, photoUrl: snapshot.value.photoUrl || null } : null);
   const license = computed(() => snapshot.value?.license || { active: false, source: null });
   const coins = computed(() => snapshot.value?.coins ?? 0);
@@ -42,6 +49,7 @@ export const useStore = defineStore('main', () => {
     const { user, metadata } = userSnapshotParts(incoming);
     const accepted = acceptUserSnapshot(snapshot.value, user);
     if (accepted === user) {
+      if (snapshot.value && String(snapshot.value.id) !== String(user.id)) clearSessionState();
       if (metadata.acquiredNodeIds) acquiredNodeIds.value = metadata.acquiredNodeIds;
       if (Object.prototype.hasOwnProperty.call(metadata, 'referralLink')) referralLink.value = metadata.referralLink;
     }
@@ -93,9 +101,7 @@ export const useStore = defineStore('main', () => {
       error.value = launch.telegram
         ? 'Telegram opened FlowerCraft without signed user data. Close this view and use the bot’s Play FlowerCraft button.'
         : '';
-      snapshot.value = null;
-      acquiredNodeIds.value = [];
-      referralLink.value = null;
+      clearSessionState();
       return null;
     }
     try {
@@ -109,9 +115,7 @@ export const useStore = defineStore('main', () => {
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : 'Session synchronization failed.';
       authStatus.value = 'error';
-      snapshot.value = null;
-      acquiredNodeIds.value = [];
-      referralLink.value = null;
+      clearSessionState();
       return null;
     }
   };
