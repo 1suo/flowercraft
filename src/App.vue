@@ -70,7 +70,7 @@ const labSubtitle = computed(() => {
 
 const header = computed(() => {
   switch (currentPage.value) {
-    case 'chain': return { icon: 'C', title: 'Chain', subtitle: 'Global on-chain lineage graph', iconVariant: 'secondary' as const };
+    case 'chain': return { icon: 'C', title: 'Chain', subtitle: 'Wallet-scoped on-chain lineage graph', iconVariant: 'secondary' as const };
     case 'garden': return { icon: 'G', title: 'Garden', subtitle: 'Placed flowers grow with elapsed time' };
     case 'chemistry': return { icon: 'C', title: 'Chemistry', subtitle: 'Design molecular contexts for the lab' };
     case 'license': return { icon: 'C', title: 'Chemistry', subtitle: 'Licensed molecular workspace' };
