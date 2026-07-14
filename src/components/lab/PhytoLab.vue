@@ -55,7 +55,7 @@
         :growth-empty="growthUnavailable"
         :growth-progress="mainStore.growth.limit ? mainStore.growth.remaining / mainStore.growth.limit : 0"
         :seeds-remaining="mainStore.seeds.remaining"
-        :refill-cost="mainStore.growth.refillCost"
+        :refill-cost="effectiveRefillCost"
         :panel-open="isPanelOpen"
         :states="labActionStates"
         @mutate="handleMutate"
@@ -104,6 +104,7 @@ import { useGardenStore } from '../../store/gardenStore.js';
 import { useUiStore } from '../../store/uiStore';
 import { usePreviewStore } from '../../store/previewStore.js';
 import { projectLabActions } from '../../contracts/actionState.js';
+import { growthRefillCost } from '../../contracts/economy.js';
 import PlantEvolution from './PlantEvolution.vue';
 import PhylogeneticTree from './PhylogeneticTree.vue';
 import ActionButtons from './ActionButtons.vue';
@@ -141,6 +142,7 @@ const activeFlower = computed(() => draftFlower.value || parentFlower.value);
 const hasDraft = computed(() => Boolean(draftFlower.value));
 const tonConnection = computed(() => flowerStore.tonConnectionState(tonConnectUI?.account));
 const growthUnavailable = computed(() => mainStore.growth.remaining <= 0 || growthCapacityBlocked.value);
+const effectiveRefillCost = computed(() => growthRefillCost(mainStore.growth.used + mainStore.growth.reserved));
 const labActionStates = computed(() => projectLabActions({
   busy: actionBusy.value || minting.value || deletionBusy.value,
   connected: mainStore.authenticated,
@@ -150,7 +152,7 @@ const labActionStates = computed(() => projectLabActions({
   growthRemaining: growthUnavailable.value ? 0 : mainStore.growth.remaining,
   seedsRemaining: mainStore.seeds.remaining,
   coins: mainStore.coins,
-  refillCost: mainStore.growth.refillCost,
+  refillCost: effectiveRefillCost.value,
   canManage: Boolean(activeNode.value?.canManage),
   canDelete: Boolean(activeNode.value?.canDelete),
   canMint: Boolean(activeNode.value?.canMint),
@@ -488,7 +490,14 @@ const handleRefillGrowth = async () => {
   try {
     const result = await mainStore.gameAction('refillGrowth');
     growthCapacityBlocked.value = false;
-    uiStore.addToast({ type: 'success', title: 'Growth refilled', message: `${result.cost} coins spent.` });
+    const recovered = Number(result.recoveredReservedCells) || 0;
+    uiStore.addToast({
+      type: 'success',
+      title: 'Growth refilled',
+      message: recovered
+        ? `${result.cost} coins spent; ${recovered} pending growth cells settled.`
+        : `${result.cost} coins spent.`,
+    });
   } catch (error) {
     uiStore.addToast({ type: 'error', title: 'Refill unavailable', message: error instanceof Error ? error.message : 'Could not refill growth.' });
   } finally { actionBusy.value = false; }

@@ -20,7 +20,8 @@ describe('MVP economy', () => {
     expect(growthRefillCost(2_000)).toBe(100);
     expect(nextUtcDay).toBe(sharedNextUtcDay);
     expect(utcDayKey).toBe(sharedUtcDayKey);
-    expect(gameSource).toMatch(/case 'refillGrowth'[\s\S]*growthRefillCost\(consumedCells\)/);
+    expect(gameSource).toMatch(/case 'refillGrowth'[\s\S]*status: 'settled_by_refill'[\s\S]*growthRefillCost\(consumedCells\)/);
+    expect(gameSource).not.toMatch(/Finish pending growth before refilling/);
   });
 
   it('requires the larger of ten coins and five percent for rebids', () => {

@@ -245,16 +245,17 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       return complete({ actualCells });
     }
     if (action === 'refillGrowth') {
-      if (!snapshot.growth.used) throw new Error('Growth energy is already full.');
-      if (snapshot.growth.reserved) throw new Error('Finish pending growth before refilling.');
-      const cost = growthRefillCost(snapshot.growth.used);
+      const recoveredReservedCells = snapshot.growth.reserved;
+      const consumedCells = Math.min(snapshot.growth.limit, snapshot.growth.used + recoveredReservedCells);
+      if (!consumedCells) throw new Error('Growth energy is already full.');
+      const cost = growthRefillCost(consumedCells);
       if (snapshot.coins < cost) throw new Error(`Refilling requires ${cost} coins.`);
       snapshot.coins -= cost;
       snapshot.growth.used = 0;
       snapshot.growth.reserved = 0;
       reservations.clear();
       recalculateGrowth();
-      return complete({ cost });
+      return complete({ cost, recoveredReservedCells });
     }
     if (action === 'acceptMutation') {
       if (!snapshot.seeds.remaining) throw new Error('No mutation seeds remain.');

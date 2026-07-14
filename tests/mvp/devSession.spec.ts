@@ -103,6 +103,26 @@ describe('development Telegram session fallback', () => {
     expect(session.snapshot.growth.refillCost).toBe(1);
   });
 
+  it('settles an orphaned growth reservation while refilling', () => {
+    const session = createDevelopmentSession(1_000);
+    session.gameAction('reserveGrowth', { requestedCells: 30 });
+
+    const result = session.gameAction('refillGrowth');
+
+    expect(result).toEqual({ cost: 2, recoveredReservedCells: 30 });
+    expect(session.snapshot.coins).toBe(2_498);
+    expect(session.snapshot.growth).toMatchObject({ used: 0, reserved: 0, remaining: 20_000, refillCost: 0 });
+  });
+
+  it('keeps an orphaned growth reservation when refill coins are insufficient', () => {
+    const session = createDevelopmentSession(1_000);
+    session.snapshot.coins = 1;
+    session.gameAction('reserveGrowth', { requestedCells: 30 });
+
+    expect(() => session.gameAction('refillGrowth')).toThrow('Refilling requires 2 coins.');
+    expect(session.snapshot.growth).toMatchObject({ used: 0, reserved: 30, remaining: 19_970 });
+  });
+
   it('keeps only lineage tips active in the development garden', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });

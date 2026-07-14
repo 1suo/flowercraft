@@ -18,6 +18,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const now = Date.now();
     const userId = String(telegram.id);
     const userRef = db.collection('users').doc(userId);
+    const refillReservationCandidates = action === 'refillGrowth'
+      ? (await userRef.collection('growthReservations').where('status', '==', 'reserved').limit(50).get()).docs
+      : [];
     const mintedNodeId = action === 'recordMint' ? asString(payload.nodeId, 'node_id', 80) : null;
     const claimedTaskId = action === 'claimTask' ? asString(payload.taskId, 'task_id', 80) : null;
     const eventKey = mintedNodeId
@@ -46,9 +49,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       let gardenDoc: DocumentSnapshot | null = null;
       let gardenNodeDoc: DocumentSnapshot | null = null;
       let mintedNodeDoc: DocumentSnapshot | null = null;
+      let refillReservationDocs: DocumentSnapshot[] = [];
       if (action === 'commitGrowth') {
         const reservationId = asString(payload.reservationId, 'reservation_id', 80);
         reservationDoc = await tx.get(userRef.collection('growthReservations').doc(reservationId));
+      }
+      if (action === 'refillGrowth' && refillReservationCandidates.length) {
+        refillReservationDocs = await Promise.all(refillReservationCandidates.map((reservation) => tx.get(reservation.ref)));
       }
       if (action === 'acceptMutation' && user.referredBy) {
         referrerDoc = await tx.get(db.collection('users').doc(String(user.referredBy)));
@@ -108,13 +115,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           break;
         }
         case 'refillGrowth': {
-          const consumedCells = Math.max(0, user.growth.usedCells);
+          let recoveredReservedCells = 0;
+          for (const reservationDoc of refillReservationDocs) {
+            const reservation = reservationDoc.data() || {};
+            if (reservation.status !== 'reserved') continue;
+            if (Number(reservation.createdAt) < Number(user.growth.windowStartedAt)) continue;
+            const allowedCells = Math.max(0, Number(reservation.allowedCells) || 0);
+            recoveredReservedCells += allowedCells;
+            tx.update(reservationDoc.ref, {
+              status: 'settled_by_refill',
+              actualCells: allowedCells,
+              settledAt: now,
+            });
+          }
+          const unsettledReservedCells = Math.max(0, user.growth.reservedCells - recoveredReservedCells);
+          if (unsettledReservedCells) {
+            throw new ApiError(409, 'growth_reserved', 'Growth reservation changed; retry refill');
+          }
+          const consumedCells = Math.min(limits.growthCells, Math.max(0, user.growth.usedCells) + recoveredReservedCells);
           if (!consumedCells) throw new ApiError(409, 'growth_full', 'Growth energy is already full');
-          if (user.growth.reservedCells) throw new ApiError(409, 'growth_reserved', 'Finish pending growth before refilling');
           const cost = growthRefillCost(consumedCells);
           if (!spendCoins(user, cost)) throw new ApiError(409, 'insufficient_coins', 'Not enough coins to refill growth');
           user.growth = { windowStartedAt: now, usedCells: 0, reservedCells: 0 };
-          actionResult = { cost };
+          actionResult = { cost, recoveredReservedCells };
           break;
         }
         case 'acceptMutation': {
