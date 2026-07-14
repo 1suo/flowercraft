@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Bound account-scoped mutation completions to their initiating identity.
+     Files changed: src/store/index.js, tests/mvp/userStateWiring.spec.ts
+     Docs updated: TODO.org
+     Notes: A game, lineage, Market, notification, preview, or payment request sent as account A could previously complete after sync switched the live app to B, then apply A's response and switch Pinia back. Each mutation/upload/payment flow now captures the initiating account and rejects completion after an identity change; only session sync may replace identity. Server-side work already accepted for A remains A's idempotent state rather than contaminating B. The concurrently edited store README was not swept into this commit. Code commit: fdeba64. Five focused user/sync/notification tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Made session synchronization latest-only and environment-correct.
      Files changed: src/store/index.js, tests/mvp/syncRevision.spec.ts
      Docs updated: TODO.org
