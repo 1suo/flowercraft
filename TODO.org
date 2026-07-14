@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Deduplicated accepted Market catalog pages by canonical item id.
+     Files changed: src/store/marketStore.js, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Later Market pages now merge with current rows by stable catalog id instead of concatenating blindly. Retried or shifting page boundaries cannot render duplicate DNA cards, while the latest accepted projection replaces an older copy. Code commit: 38639c1. Ten focused Market/application contract tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Corrected account-wide header state labels.
      Files changed: src/components/layout/AppHeader.vue, tests/mvp/headerStateContracts.spec.ts
      Docs updated: TODO.org
