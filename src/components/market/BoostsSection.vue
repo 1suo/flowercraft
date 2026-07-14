@@ -6,7 +6,7 @@
         <h3>{{ product.title }}</h3>
         <p>{{ product.description }}</p>
       </div>
-      <button :disabled="buying === product.id || (product.id === 'license' && store.license.active)" @click="buy(product.id)">
+      <button :disabled="!productAction(product.id).enabled" :title="productAction(product.id).reason" @click="buy(product.id)">
         {{ product.id === 'license' && store.license.active ? 'ACTIVE' : `${product.stars} ★` }}
       </button>
     </article>
@@ -17,6 +17,7 @@ import { ref } from 'vue';
 import { Crown } from 'lucide-vue-next';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore';
+import { projectAccountActions } from '../../contracts/actionState.js';
 const store = useStore();
 const ui = useUiStore();
 const buying = ref('');
@@ -28,7 +29,12 @@ const products = [
   { id: 'coins_5000', title: '5,000 Coins', description: 'Large garden reserve.', stars: 800 },
   { id: 'coins_10000', title: '10,000 Coins', description: 'Maximum launch coin pack.', stars: 1500 },
 ];
+const productAction = (id: string) => {
+  const actions = projectAccountActions({ busy: Boolean(buying.value), connected: store.authenticated, licenseActive: store.license.active, paymentsAvailable: store.paymentsAvailable });
+  return id === 'license' ? actions.buyLicense : actions.buyCoins;
+};
 const buy = async (id: string) => {
+  if (!productAction(id).enabled) return;
   buying.value = id;
   try {
     const status = await store.purchaseProduct(id);

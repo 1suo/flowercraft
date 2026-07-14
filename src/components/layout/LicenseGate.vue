@@ -4,21 +4,24 @@
       <LockKeyhole :size="32" class="text-orange-500" />
       <h2>EDENICA LICENSE</h2>
       <p>Unlock Chemistry, 20,000 growth cells every four hours, and 100 mutation seeds each day.</p>
-      <button :disabled="buying" @click="buy">{{ buying ? 'OPENING…' : 'BUY FOR 1,000 STARS' }}</button>
+      <button :disabled="!actions.buyLicense.enabled" :title="actions.buyLicense.reason" @click="buy">{{ buying ? 'OPENING…' : store.license.active ? 'LICENSE ACTIVE' : 'BUY FOR 1,000 STARS' }}</button>
       <span>Or invite five growers who each accept ten generations.</span>
     </main>
   </div>
 </template>
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { LockKeyhole } from 'lucide-vue-next';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore';
+import { projectAccountActions } from '../../contracts/actionState.js';
 const emit = defineEmits(['purchased']);
 const store = useStore();
 const ui = useUiStore();
 const buying = ref(false);
+const actions = computed(() => projectAccountActions({ busy: buying.value, connected: store.authenticated, licenseActive: store.license.active, paymentsAvailable: store.paymentsAvailable }));
 const buy = async () => {
+  if (!actions.value.buyLicense.enabled) return;
   buying.value = true;
   try {
     const status = await store.purchaseProduct('license');

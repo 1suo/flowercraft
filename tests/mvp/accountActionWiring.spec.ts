@@ -1,0 +1,19 @@
+import { describe, expect, it } from 'vitest';
+import dailyTasksSource from '../../src/components/social/DailyTasks.vue?raw';
+import referralSource from '../../src/components/social/ReferralProgram.vue?raw';
+import notificationsSource from '../../src/components/social/Notifications.vue?raw';
+import boostsSource from '../../src/components/market/BoostsSection.vue?raw';
+import licenseGateSource from '../../src/components/layout/LicenseGate.vue?raw';
+import mainStoreSource from '../../src/store/index.js?raw';
+
+describe('account action contract wiring', () => {
+  it('shares projected disabled states with every account action handler', () => {
+    expect(dailyTasksSource).toMatch(/projectAccountActions[\s\S]*actions\.value\.claimTask\.enabled/);
+    expect(referralSource).toMatch(/projectAccountActions[\s\S]*actions\.value\.claimDaily\.enabled[\s\S]*actions\.value\.shareReferral\.enabled/);
+    expect(notificationsSource).toMatch(/projectAccountActions[\s\S]*actions\.value\.markNotifications\.enabled/);
+    expect(boostsSource).toMatch(/projectAccountActions[\s\S]*productAction\(id\)\.enabled/);
+    expect(licenseGateSource).toMatch(/projectAccountActions[\s\S]*actions\.value\.buyLicense\.enabled/);
+    expect(mainStoreSource).toMatch(/paymentsAvailable[\s\S]*openInvoice\.isAvailable/);
+    expect(mainStoreSource).toMatch(/sharingAvailable[\s\S]*shareURL\.isAvailable/);
+  });
+});

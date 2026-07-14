@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTION_STATUS, actionState, projectGardenActions, projectLabActions, projectMarketActions } from '../../src/contracts/actionState.js';
+import { ACTION_STATUS, actionState, projectAccountActions, projectGardenActions, projectLabActions, projectMarketActions } from '../../src/contracts/actionState.js';
 import { reconcileGardenItems } from '../../src/contracts/gardenState.js';
 import { LINEAGE_KIND, gardenProtectionFor, lineageMintRecorderId, lineageNodeForUser, lineageOwnership } from '../../src/contracts/lineage.js';
 import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../../src/contracts/userState.js';
@@ -70,6 +70,12 @@ describe('application data contracts', () => {
     expect(raisedBid.bid.status).toBe(ACTION_STATUS.INSUFFICIENT);
     expect(projectMarketActions({ connected: true, auctionActive: true, coins: 20, bidAmount: 120, minimumBid: 110, currentBidEscrow: 100 }).bid.status).toBe(ACTION_STATUS.READY);
     expect(projectMarketActions({ connected: true, auctionActive: true, auctionEnded: true, bidAmount: 120, minimumBid: 110 }).bid.reason).toBe('This auction has ended.');
+    const account = projectAccountActions({ connected: true, dailyClaimable: true, taskAvailable: true, taskClaimable: false, unreadCount: 2, paymentsAvailable: false, referralLinkAvailable: true, sharingAvailable: false });
+    expect(account.claimDaily.status).toBe(ACTION_STATUS.READY);
+    expect(account.claimTask.status).toBe(ACTION_STATUS.UNAVAILABLE);
+    expect(account.markNotifications.status).toBe(ACTION_STATUS.READY);
+    expect(account.buyCoins.reason).toContain('invoices');
+    expect(account.shareReferral.reason).toContain('sharing');
   });
 
   it('keeps local retry records but lets a successful server list own persisted placement', () => {

@@ -33,6 +33,8 @@ export const useStore = defineStore('main', () => {
   const task = computed(() => snapshot.value?.task || { complete: false, current: null, upcoming: [] });
   const league = computed(() => snapshot.value?.league || { id: 'sprout', name: 'Sprout', min: 0, max: 499 });
   const authenticated = computed(() => authStatus.value === 'ready' && Boolean(snapshot.value));
+  const paymentsAvailable = computed(() => authenticated.value && openInvoice.isAvailable());
+  const sharingAvailable = computed(() => authenticated.value && shareURL.isAvailable());
   const applySnapshot = (incoming) => {
     if (!isCompleteUserSnapshot(incoming)) throw new Error('Server returned incomplete user state.');
     const { user, metadata } = userSnapshotParts(incoming);
@@ -193,6 +195,8 @@ export const useStore = defineStore('main', () => {
     authStatus,
     error,
     authenticated,
+    paymentsAvailable,
+    sharingAvailable,
     profile,
     license,
     coins,

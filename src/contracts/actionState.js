@@ -161,3 +161,36 @@ export function projectMarketActions(input = {}) {
     cancel: server({ available: auctionActive && auctionSeller && Number(auctionBidCount) <= 0, reason: Number(auctionBidCount) > 0 ? 'Auction already has bids.' : 'Only the seller can cancel this auction.' }),
   });
 }
+
+export function projectAccountActions(input = {}) {
+  const {
+    busy = false,
+    connected = false,
+    dailyClaimable = false,
+    taskAvailable = false,
+    taskClaimable = false,
+    unreadCount = 0,
+    licenseActive = false,
+    paymentsAvailable = false,
+    referralLinkAvailable = false,
+    sharingAvailable = false,
+  } = input;
+  const server = (options = {}) => actionState({ busy, connected, requiresConnection: true, ...options });
+  return Object.freeze({
+    claimDaily: server({ available: dailyClaimable, reason: 'Daily coins have already been claimed.' }),
+    claimTask: server({
+      available: taskAvailable && taskClaimable,
+      reason: taskAvailable ? 'The current task is not complete.' : 'There is no task to claim.',
+    }),
+    markNotifications: server({ available: Number(unreadCount) > 0, reason: 'There are no unread notifications.' }),
+    buyLicense: server({
+      available: paymentsAvailable && !licenseActive,
+      reason: licenseActive ? 'The Edenica License is already active.' : 'Telegram invoices are unavailable in this client.',
+    }),
+    buyCoins: server({ available: paymentsAvailable, reason: 'Telegram invoices are unavailable in this client.' }),
+    shareReferral: server({
+      available: referralLinkAvailable && sharingAvailable,
+      reason: !referralLinkAvailable ? 'Referral link is unavailable until the bot is configured.' : 'Telegram sharing is unavailable in this client.',
+    }),
+  });
+}
