@@ -213,6 +213,12 @@ export function userSnapshot(user: UserRecord, now = Date.now()) {
   };
 }
 
+export function sameUserSnapshotContent(left: Record<string, any>, right: Record<string, any>) {
+  const { stateRevision: _leftRevision, ...leftContent } = left;
+  const { stateRevision: _rightRevision, ...rightContent } = right;
+  return JSON.stringify(leftContent) === JSON.stringify(rightContent);
+}
+
 export function notificationWrite(
   tx: Transaction,
   db: Database,
