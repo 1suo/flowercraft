@@ -2,6 +2,13 @@
 
 ** WAITING App-wide mobile UI system consolidation
 *** Agent Notes
+    [2026-07-14] Clarified Garden spot selection and reduced label action clutter.
+    Files changed: src/components/GardenTab.vue, tests/mvp/persistenceContracts.spec.ts, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/TODO.org
+    Notes: Selected occupied, empty, and purchasable cells now retain a primary-colored scene outline and inset glow through their interaction flow, while tapping outside or completing removal clears it. Mint appears only for the selected flower and remains the full-width primary chain action; selected Lab and Remove actions are compact icon controls. The top-right eye control hides only flower labels, leaving cell selection, harvest feedback, and Buy available. Code commit: a1b0b9f.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-14] Corrected Lab action, lineage, chemistry, and Garden placement layouts after device review.
     Files changed: src/App.vue, src/assets/base.css, src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, src/components/lab/LineageTreeDialog.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, tests/mvp/persistenceContracts.spec.ts, tests/mvp/uiDesignContracts.spec.ts
     Docs updated: README.md, src/components/README.md, src/components/lab/README.md, src/components/layout/README.md, src/components/ui/README.md, src/components/TODO.org
