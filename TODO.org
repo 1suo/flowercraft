@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Derived the legacy license catalog entry and benefit copy from canonical contracts.
+     Files changed: src/contracts/commerce.js, tests/mvp/economy.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), TODO.org
+     Notes: The hidden historical `premium` invoice id is now an alias of the canonical license product instead of a duplicated record. Its growth-cell and seed benefit text derives from shared economy limits, so product validation and purchase UI cannot retain stale hardcoded resource facts. Code commit: ce0ec39. Seven focused economy tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Shared auction minimum-bid projection between UI and API.
      Files changed: src/contracts/economy.js, api/_utils/economy.ts, src/components/market/DnaItem.vue, tests/mvp/{economy,marketStateContracts}.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), src/components/market/README.md (COMPONENT), TODO.org
