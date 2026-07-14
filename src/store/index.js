@@ -29,6 +29,7 @@ export const useStore = defineStore('main', () => {
   const usingDevelopmentSession = ref(false);
   let leaderboardReadRevision = 0;
   let notificationReadRevision = 0;
+  let syncReadRevision = 0;
 
   const clearSessionState = () => {
     leaderboardReadRevision += 1;
@@ -99,6 +100,7 @@ export const useStore = defineStore('main', () => {
   };
 
   const syncData = async () => {
+    const revision = ++syncReadRevision;
     error.value = '';
     authStatus.value = 'loading';
     const launch = launchData();
@@ -118,15 +120,18 @@ export const useStore = defineStore('main', () => {
       clearSessionState();
       return null;
     }
+    usingDevelopmentSession.value = false;
     try {
       const incoming = await apiFetch('/api/sync', {
         method: 'POST',
         body: JSON.stringify({ referralCode: launch.startParam || queryReferral }),
       });
+      if (revision !== syncReadRevision) return null;
       applySnapshot(incoming);
       authStatus.value = 'ready';
       return snapshot.value;
     } catch (cause) {
+      if (revision !== syncReadRevision) return null;
       error.value = cause instanceof Error ? cause.message : 'Session synchronization failed.';
       authStatus.value = 'error';
       clearSessionState();
