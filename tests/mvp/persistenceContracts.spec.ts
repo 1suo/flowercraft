@@ -41,7 +41,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/fc-control-chain[\s\S]*fc-menu[\s\S]*fc-menu-row/);
     expect(gardenTabSource).toMatch(/fc-surface/);
     expect(gardenTabSource).toMatch(/fc-control-chain/);
-    expect(gardenTabSource).toContain(":class=\"[lot.kind, { 'fc-control-commerce-primary': lot.kind === 'buy' }]\"");
+    expect(gardenTabSource).toMatch(/lot-control fc-control fc-control-commerce-primary/);
     expect(gardenTabSource).toMatch(/fc-control-commerce-primary/);
     expect(gardenTabSource).not.toMatch(/\.lot-control\.buy \{ @apply/);
   });
@@ -202,11 +202,14 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(actionButtonsSource).not.toMatch(/action-context|@click="\$emit\('context'\)|Context settings/);
   });
 
-  it('exposes projected placement and purchase controls on empty Garden lots', () => {
-    expect(gardenTabSource).toMatch(/class="lot-controls"[\s\S]*lot\.kind === 'buy' \? buyLot\(lot\) : openFreeLot\(lot\)/);
-    expect(gardenTabSource).toMatch(/class="coin-icon"[\s\S]*Buy \{\{ garden\.spotPrice \}\}[\s\S]*<Plus[\s\S]*Place/);
+  it('places from free scene cells and reserves the projected control for purchases', () => {
+    expect(gardenTabSource).toMatch(/class="lot-controls"[\s\S]*fc-control-commerce-primary[\s\S]*@click\.stop="buyLot\(lot\)"/);
+    expect(gardenTabSource).toMatch(/<Coins[\s\S]*Buy spot[\s\S]*garden\.spotPrice \}\} coins/);
+    expect(gardenTabSource).not.toMatch(/<Plus|<span>Place<\/span>|openFreeLot/);
     expect(gardenTabSource).toMatch(/translate3d\(\$\{lot\.x\}px, \$\{lot\.y\}px, 0\) translate\(-50%, 12px\)/);
-    expect(gardenTabSource).toMatch(/if \(!item\) \{[\s\S]*kind: isBuyCell \? 'buy' : 'free'/);
+    expect(gardenTabSource).toMatch(/if \(!item && isBuyCell\) \{[\s\S]*kind: 'buy'/);
+    expect(gardenTabSource).toMatch(/const cellHit = hits\.find[\s\S]*!cellHit\.object\.userData\.item[\s\S]*!cellHit\.object\.userData\.buySpot[\s\S]*openFreeSlot/);
+    expect(gardenTabSource).toMatch(/const openFreeSlot[\s\S]*freePlacementAction\(\)\.enabled[\s\S]*treeOpen\.value = true/);
     expect(gardenTabSource).toMatch(/for \(const lot of lotControls\.value\)[\s\S]*lot\.anchor\.clone\(\)\.project\(camera!\)/);
     expect(gardenTabSource).toMatch(/visibility: badge\.visible/);
     expect(gardenTabSource).toMatch(/lot\.lod = camera\.zoom >= 0\.95 \? 'close' : 'hidden'[\s\S]*lot\.visible = lot\.lod === 'close' && anchorIsVisible/);
@@ -348,7 +351,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(uiReadmeSource).toMatch(/fc-control/);
     expect(actionButtonsSource).toMatch(/\.action-button[\s\S]*height: var\(--lab-action-size\)/);
     expect(phytoLabSource).toMatch(/--lab-bottom-action-size: clamp\(3rem, calc\(\(100vw - 3rem\) \/ 5\), 4\.25rem\)/);
-    expect(actionButtonsSource).toMatch(/max-width: 420px[\s\S]*--lab-action-edge: 0\.5rem; --lab-action-gap: 0\.5rem/);
+    expect(phytoLabSource).toMatch(/max-width: 420px[\s\S]*--lab-bottom-action-gap: 0\.5rem; --lab-bottom-action-edge: 0\.5rem/);
     expect(actionButtonsSource).toMatch(/--growth-angle[\s\S]*conic-gradient\(var\(--fc-growth-ring\)[\s\S]*var\(--fc-growth-track\)/);
     expect(actionButtonsSource).toMatch(/action-mutate[^"]*fc-control-accent|fc-control-accent[^"]*action-mutate/);
     expect(actionButtonsSource).toMatch(/action-keep[^"]*fc-control-primary|fc-control-primary[^"]*action-keep/);
@@ -361,8 +364,11 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(labPanelSource).toMatch(/panel-popup-body-chemistry/);
     expect(labPanelSource).not.toMatch(/chem-settings-panel|top-panel-button/);
     expect(labPanelSource).not.toMatch(/Select a lineage context/);
-    expect(labPanelSource).toMatch(/lab-stats-panels[\s\S]*absolute right-2[\s\S]*flex-wrap[\s\S]*width: min\(12\.5rem/);
-    expect(labPanelSource).toMatch(/expression-card \{ @apply h-9 min-w-0 basis-full/);
+    expect(phytoLabSource).toMatch(/--lab-bottom-action-size:[\s\S]*--lab-bottom-action-gap:[\s\S]*--lab-bottom-action-edge:/);
+    expect(actionButtonsSource).toMatch(/--lab-action-gap: var\(--lab-bottom-action-gap[\s\S]*--lab-action-edge: var\(--lab-bottom-action-edge/);
+    expect(labPanelSource).toMatch(/lab-stats-panels[\s\S]*grid-template-columns: repeat\(2, minmax\(0, var\(--lab-bottom-action-size\)\)\)[\s\S]*width: calc\(\(var\(--lab-bottom-action-size\) \* 2\) \+ var\(--lab-bottom-action-gap/);
+    expect(labPanelSource).toMatch(/stat-number \{ @apply w-full/);
+    expect(labPanelSource).toMatch(/expression-card \{ @apply col-span-2[\s\S]*w-full/);
     expect(labPanelSource).toMatch(/workflow-indicator[\s\S]*top: var\(--lab-mode-control-top/);
     expect(labPanelSource).toMatch(/\.panel-popup \{[\s\S]*top: var\(--lab-popup-top[\s\S]*bottom: var\(--lab-popup-bottom/);
   });

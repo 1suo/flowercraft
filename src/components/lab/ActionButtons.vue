@@ -170,8 +170,8 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
 .action-buttons {
   @apply pointer-events-none absolute inset-0 z-[70];
   --lab-action-size: var(--lab-bottom-action-size, 3.5rem);
-  --lab-action-gap: 0.75rem;
-  --lab-action-edge: 1rem;
+  --lab-action-gap: var(--lab-bottom-action-gap, 0.75rem);
+  --lab-action-edge: var(--lab-bottom-action-edge, 1rem);
 }
 
 .action-button {
@@ -223,13 +223,7 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
 }
 .action-refill { @apply flex-col gap-0 pb-2; }
 
-@media (min-width: 640px) {
-  .action-buttons { --lab-action-gap: 0.9rem; }
-}
-
 @media (max-width: 420px) {
-  .action-buttons { --lab-action-edge: 0.5rem; --lab-action-gap: 0.5rem; }
-
   .action-top-left,
   .action-top-right {
     top: 4.75rem;

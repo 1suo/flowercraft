@@ -256,18 +256,21 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 <style scoped>
 .lab-stats-panels {
-  @apply pointer-events-none absolute right-2 z-[60] flex flex-wrap items-end justify-end gap-1.5 text-[10px];
-  width: min(12.5rem, calc(100vw - 1rem));
+  @apply pointer-events-none absolute z-[60] grid items-end text-[10px];
+  right: calc(var(--lab-bottom-action-edge, 1rem) + env(safe-area-inset-right));
+  grid-template-columns: repeat(2, minmax(0, var(--lab-bottom-action-size)));
+  gap: var(--lab-bottom-action-gap, 0.75rem);
+  width: calc((var(--lab-bottom-action-size) * 2) + var(--lab-bottom-action-gap, 0.75rem));
   bottom: var(--lab-stats-bottom, calc(5.2rem + env(safe-area-inset-bottom)));
 }
 .workflow-indicator { @apply pointer-events-none absolute left-1/2 z-[70] flex -translate-x-1/2 items-center gap-1 rounded-full border border-primary-500/25 bg-dark-950 px-3 py-1.5 font-mono text-[8px] uppercase tracking-wider text-primary-200 shadow-surface; top: var(--lab-mode-control-top, 13.25rem); }
 
 .stat-card { @apply pointer-events-auto flex h-10 min-w-0 flex-col justify-center px-2 py-1; }
-.stat-number { @apply w-[3.7rem] shrink-0; }
+.stat-number { @apply w-full; }
 .stat-card > span,.stat-heading span { @apply truncate text-[7px] tracking-wide text-dark-500; }
 .stat-card > strong { @apply mt-0.5 truncate text-sm font-normal leading-none text-white; }
 .stat-card small { @apply mt-0.5 truncate text-[6px] leading-none text-amber-300; }
-.expression-card { @apply h-9 min-w-0 basis-full flex-row items-center gap-2 px-2 py-0; }
+.expression-card { @apply col-span-2 h-9 min-w-0 w-full flex-row items-center gap-2 px-2 py-0; }
 .expression-card .stat-heading { @apply w-16 shrink-0; }
 .stat-heading { @apply flex items-baseline justify-between gap-2; }
 .stat-heading strong { @apply text-[10px] font-normal text-purple-300; }
@@ -280,17 +283,8 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
   @apply h-full bg-purple-400 transition-all duration-700;
 }
 
-@media (max-width: 640px) {
-  .lab-stats-panels {
-    gap: 0.25rem;
-    width: min(11.75rem, calc(100vw - 1rem));
-  }
-
-}
-
 @media (max-width: 420px) {
   .stat-card { @apply h-9; }
-  .stat-number { @apply w-14; }
   .expression-card { @apply h-9; }
 
   .panel-popup {

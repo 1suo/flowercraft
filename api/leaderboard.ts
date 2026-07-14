@@ -24,16 +24,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const pollen = Math.max(0, Number(userDoc.data()?.pollen) || 0);
     const league = leagueForPollen(pollen);
     const page = asInteger(Array.isArray(req.query.page) ? req.query.page[0] : req.query.page, 1, 10_000, 1);
+    const leaderCount = 5;
     const pageSize = 20;
+    const pageOffset = leaderCount + (page - 1) * pageSize;
     const baseQuery = db.collection('users')
       .where('pollen', '>=', league.min)
       .where('pollen', '<=', league.max)
       .orderBy('pollen', 'desc');
     const [leaders, pageDocs] = await Promise.all([
-      baseQuery.limit(5).get(),
-      baseQuery.offset((page - 1) * pageSize).limit(pageSize + 1).get(),
+      baseQuery.limit(leaderCount).get(),
+      baseQuery.offset(pageOffset).limit(pageSize + 1).get(),
     ]);
-    const pageItems = pageDocs.docs.slice(0, pageSize).map((doc, index) => publicPlayer(doc, (page - 1) * pageSize + index + 1, userId));
+    const pageItems = pageDocs.docs.slice(0, pageSize).map((doc, index) => publicPlayer(doc, pageOffset + index + 1, userId));
     return res.status(200).json({
       league,
       page,

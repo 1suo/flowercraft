@@ -8,6 +8,7 @@ import licenseGateSource from '../../src/components/layout/LicenseGate.vue?raw';
 import mainStoreSource from '../../src/store/index.js?raw';
 import paymentsSource from '../../api/payments.ts?raw';
 import botSource from '../../api/bot.ts?raw';
+import leaderboardApiSource from '../../api/leaderboard.ts?raw';
 
 describe('account action contract wiring', () => {
   it('shares projected disabled states with every account action handler', () => {
@@ -31,5 +32,11 @@ describe('account action contract wiring', () => {
     expect(mainStoreSource).toMatch(/shareReferral[\s\S]*if \(!sharingAvailable\.value\)[\s\S]*shareURL\(/);
     expect(paymentsSource).toMatch(/product\.license[\s\S]*rollUserRecord\(userDoc\.data\(\) \|\| \{\}\)\.license\.active[\s\S]*license_active/);
     expect(botSource).toMatch(/pre_checkout_query[\s\S]*licenseAlreadyActive[\s\S]*!licenseAlreadyActive/);
+  });
+
+  it('ranks leaderboard pages by authoritative pollen without repeating the highlighted five', () => {
+    expect(leaderboardApiSource).toMatch(/orderBy\('pollen', 'desc'\)/);
+    expect(leaderboardApiSource).toMatch(/leaderCount = 5[\s\S]*pageOffset = leaderCount \+ \(page - 1\) \* pageSize/);
+    expect(leaderboardApiSource).toMatch(/baseQuery\.offset\(pageOffset\)[\s\S]*publicPlayer\(doc, pageOffset \+ index \+ 1/);
   });
 });
