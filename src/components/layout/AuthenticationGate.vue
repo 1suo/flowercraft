@@ -4,9 +4,9 @@
       <div v-if="status === 'loading'" class="spinner" />
       <Leaf v-else :size="34" class="text-primary-500" />
       <h1>FLOWERCRAFT</h1>
-      <p v-if="status === 'required'">Open this Mini App from its Telegram bot to authenticate your garden and resources.</p>
+      <p v-if="status === 'required'">Open this Mini App from its Telegram bot to authenticate your FlowerCraft account.</p>
       <p v-else-if="status === 'error'">{{ message || 'The Telegram session could not be synchronized.' }}</p>
-      <p v-else>Loading your garden…</p>
+      <p v-else>Loading your FlowerCraft account…</p>
       <button v-if="status === 'error'" type="button" @click="$emit('retry')">RETRY</button>
     </div>
   </main>
