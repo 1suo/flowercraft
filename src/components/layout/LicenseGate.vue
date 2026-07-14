@@ -3,7 +3,7 @@
     <main class="license-card">
       <LockKeyhole :size="32" class="text-orange-500" />
       <h2>EDENICA LICENSE</h2>
-      <p>Unlock Chemistry, 20,000 growth cells every four hours, and 100 mutation seeds each day.</p>
+      <p>{{ PRODUCTS.license.description }}</p>
       <button :disabled="!actions.buyLicense.enabled" :title="actions.buyLicense.reason" @click="buy">{{ buying ? 'OPENING…' : store.license.active ? 'LICENSE ACTIVE' : `BUY FOR ${PRODUCTS.license.stars.toLocaleString()} STARS` }}</button>
       <span>Or invite five growers who each accept ten generations.</span>
     </main>

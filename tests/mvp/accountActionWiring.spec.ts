@@ -16,6 +16,7 @@ describe('account action contract wiring', () => {
     expect(boostsSource).toMatch(/import \{ PURCHASE_PRODUCTS \}[\s\S]*const products = PURCHASE_PRODUCTS/);
     expect(licenseGateSource).toMatch(/projectAccountActions[\s\S]*actions\.value\.buyLicense\.enabled/);
     expect(licenseGateSource).toMatch(/PRODUCTS\.license\.stars\.toLocaleString\(\)/);
+    expect(licenseGateSource).toMatch(/PRODUCTS\.license\.description/);
     expect(mainStoreSource).toMatch(/paymentsAvailable[\s\S]*openInvoice\.isAvailable/);
     expect(mainStoreSource).toMatch(/sharingAvailable[\s\S]*shareURL\.isAvailable/);
     expect(mainStoreSource).toMatch(/purchaseProduct[\s\S]*if \(!paymentsAvailable\.value\)[\s\S]*apiFetch\('\/api\/payments'/);

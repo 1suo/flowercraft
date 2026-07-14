@@ -1,7 +1,7 @@
 export const PRODUCTS = Object.freeze({
-  license: { id: 'license', title: 'Edenica License', description: 'Lifetime Chemistry access, 20,000 growth cells, and 100 daily seeds.', stars: 1_000, license: true },
+  license: { id: 'license', title: 'Edenica License', description: 'Lifetime Chemistry access, 20,000 growth cells every four hours, and 100 daily seeds.', stars: 1_000, license: true },
   // Existing unpaid/late Telegram invoices retain their historical product id.
-  premium: { id: 'premium', title: 'Edenica License', description: 'Lifetime Chemistry access, 20,000 growth cells, and 100 daily seeds.', stars: 1_000, license: true, legacy: true },
+  premium: { id: 'premium', title: 'Edenica License', description: 'Lifetime Chemistry access, 20,000 growth cells every four hours, and 100 daily seeds.', stars: 1_000, license: true, legacy: true },
   coins_100: { id: 'coins_100', title: '100 Coins', description: 'App-local growth, auction, and lineage currency.', stars: 25, coins: 100 },
   coins_500: { id: 'coins_500', title: '500 Coins', description: 'A compact coin reserve.', stars: 100, coins: 500 },
   coins_1000: { id: 'coins_1000', title: '1,000 Coins', description: 'Best for active lineage bidding.', stars: 180, coins: 1_000 },
