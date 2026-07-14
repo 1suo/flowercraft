@@ -7,6 +7,7 @@ import { toServerSpecimenRecord } from '../flower/specimenSnapshot.js';
 import { loadGardenSpecimen, saveGardenSpecimen } from './specimenRepository.js';
 import { gardenProtectionFor } from '../contracts/lineage.js';
 import { acceptsGardenListing, placementRevision as normalizePlacementRevision, reconcileGardenItems } from '../contracts/gardenState.js';
+import { ECONOMY } from '../contracts/economy.js';
 
 const GARDEN_STEP_MS = 60_000;
 const CHECKPOINT_STEPS = 10;
@@ -17,7 +18,7 @@ export const useGardenStore = defineStore('garden', () => {
   const loading = ref(false);
   const error = ref('');
   const spotCount = ref(1);
-  const spotPrice = ref(100);
+  const spotPrice = ref(ECONOMY.gardenSpotCoins);
   const placementRevision = ref(0);
   const mainStore = useStore();
   const flowerStore = useFlowerStore();
@@ -110,7 +111,7 @@ export const useGardenStore = defineStore('garden', () => {
       if (!cached || !Array.isArray(cached.items)) return [];
       localStateHydrated = true;
       spotCount.value = Math.max(spotCount.value, Number(cached.spotCount) || 1);
-      spotPrice.value = Math.max(1, Number(cached.spotPrice) || 100);
+      spotPrice.value = Math.max(1, Number(cached.spotPrice) || ECONOMY.gardenSpotCoins);
       placementRevision.value = Math.max(placementRevision.value, normalizePlacementRevision(cached.placementRevision));
       return cached.items.map((item) => ({ ...item, bakedMesh: cachedMesh(item) }));
     } catch {
@@ -318,7 +319,7 @@ export const useGardenStore = defineStore('garden', () => {
       const reconciledServer = serverItems.map((item) => merged.get(item.nodeId)).filter(Boolean);
       items.value = reconcileGardenItems(locallyStored, reconciledServer).sort((a, b) => Number(b.updatedAt) - Number(a.updatedAt));
       spotCount.value = Math.max(spotCount.value, Number(result?.spotCount) || 1);
-      spotPrice.value = Math.max(1, Number(result?.spotPrice) || 100);
+      spotPrice.value = Math.max(1, Number(result?.spotPrice) || ECONOMY.gardenSpotCoins);
       placementRevision.value = Math.max(placementRevision.value, normalizePlacementRevision(result?.placementRevision));
       persistLocalState();
       for (const item of items.value) if (!item.bakedMesh && (item.gardenSpecimen || item.specimen)?.biology) void relaxServerItem({ ...item, specimen: item.gardenSpecimen || item.specimen }).catch(() => {});

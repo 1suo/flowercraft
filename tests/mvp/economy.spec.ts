@@ -3,6 +3,7 @@ import { LAUNCH_TASKS, POLLEN_LEAGUES, leagueForPollen as sharedLeagueForPollen,
 import { PRODUCTS as SHARED_PRODUCTS, PURCHASE_PRODUCTS } from '../../src/contracts/commerce.js';
 import { ECONOMY as SHARED_ECONOMY } from '../../src/contracts/economy.js';
 import { ECONOMY, LEAGUES, PRODUCTS, TASKS, auctionMinimumBid, leagueForPollen, resourceLimits } from '../../api/_utils/economy';
+import gardenStoreSource from '../../src/store/gardenStore.js?raw';
 
 describe('MVP economy', () => {
   it('uses the launch free and licensed limits', () => {
@@ -37,5 +38,11 @@ describe('MVP economy', () => {
     expect(PRODUCTS).toBe(SHARED_PRODUCTS);
     expect(PURCHASE_PRODUCTS.map((product) => product.id)).toEqual(['license', 'coins_100', 'coins_500', 'coins_1000', 'coins_5000', 'coins_10000']);
     expect(PURCHASE_PRODUCTS).not.toContainEqual(expect.objectContaining({ legacy: true }));
+  });
+
+  it('uses the shared Garden spot price for every client fallback', () => {
+    expect(gardenStoreSource).toMatch(/spotPrice = ref\(ECONOMY\.gardenSpotCoins\)/);
+    expect(gardenStoreSource.match(/\|\| ECONOMY\.gardenSpotCoins/g)).toHaveLength(2);
+    expect(gardenStoreSource).not.toMatch(/spotPrice[^\n]*100|cached\.spotPrice\) \|\| 100|result\?\.spotPrice\) \|\| 100/);
   });
 });
