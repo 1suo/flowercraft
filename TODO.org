@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Propagated published previews to legitimate non-creator minters.
+     Files changed: api/_utils/previews.ts, tests/mvp/previews.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: Preview publication now includes mintedByUserId when updating retained Garden metadata. After canonical mint clears singular ownerUserId, an authenticated assigned/local owner who performed the mint no longer retains stale private preview metadata. Code commit: 0a9a686. Five focused preview/provenance tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Removed duplicate Garden spot-purchase snapshot application.
      Files changed: src/store/gardenStore.js, tests/mvp/gardenRevisionWiring.spec.ts
      Docs updated: src/store/README.md (COMPONENT), TODO.org
