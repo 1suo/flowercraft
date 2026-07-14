@@ -47,6 +47,9 @@ describe('application data contracts', () => {
     expect(acceptUserSnapshot(current, snapshot({ stateRevision: 5, coins: 90 })).coins).toBe(90);
     expect(isCompleteUserSnapshot(current)).toBe(true);
     expect(acceptUserSnapshot(current, { id: '7', stateRevision: 6, coins: 0 })).toBe(current);
+    expect(isCompleteUserSnapshot(snapshot({ growth: { ...current.growth, remaining: 1_999 } }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ task: { complete: false, index: 0, current: { id: 'broken' }, upcoming: [] } }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ walletAddress: 42 }))).toBe(false);
     const parts = userSnapshotParts(snapshot({ acquiredNodeIds: ['n1', 'n1'], referral: { ...current.referral, link: 'https://t.me/example' } }));
     expect(parts.user).not.toHaveProperty('acquiredNodeIds');
     expect(parts.user.referral).not.toHaveProperty('link');

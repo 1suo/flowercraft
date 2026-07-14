@@ -4,9 +4,16 @@ export function snapshotRevision(snapshot) {
 }
 
 const record = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value));
-const integer = (value) => Number.isSafeInteger(Number(value)) && Number(value) >= 0;
+const integer = (value) => Number.isSafeInteger(value) && value >= 0;
 const nullableString = (value) => value === null || typeof value === 'string';
 const numericFields = (value, fields) => record(value) && fields.every((field) => integer(value[field]));
+const taskEntry = (value) => record(value)
+  && typeof value.id === 'string' && Boolean(value.id)
+  && typeof value.title === 'string' && Boolean(value.title);
+const currentTask = (value) => taskEntry(value)
+  && typeof value.metric === 'string' && Boolean(value.metric)
+  && numericFields(value, ['target', 'rewardCoins', 'progress'])
+  && typeof value.claimable === 'boolean';
 
 /** Validate the complete, revisioned server-owned user state. */
 export function isCompleteUserSnapshot(snapshot) {
@@ -18,17 +25,25 @@ export function isCompleteUserSnapshot(snapshot) {
     || !integer(snapshot.stateRevision)
     || !numericFields(snapshot, ['coins', 'pollen', 'acceptedGenerations', 'mintedLineages', 'unreadNotifications'])
     || !record(snapshot.license) || typeof snapshot.license.active !== 'boolean'
+    || !nullableString(snapshot.license.source)
+    || !(snapshot.license.grantedAt === null || integer(snapshot.license.grantedAt))
     || !numericFields(snapshot.growth, ['limit', 'used', 'reserved', 'remaining', 'resetsAt', 'refillCost'])
+    || snapshot.growth.used + snapshot.growth.reserved + snapshot.growth.remaining !== snapshot.growth.limit
     || !numericFields(snapshot.seeds, ['limit', 'used', 'remaining', 'resetsAt'])
+    || snapshot.seeds.used + snapshot.seeds.remaining !== snapshot.seeds.limit
     || !record(snapshot.dailyBonus) || typeof snapshot.dailyBonus.claimable !== 'boolean' || !integer(snapshot.dailyBonus.coins)
     || !record(snapshot.referral) || typeof snapshot.referral.code !== 'string'
     || !numericFields(snapshot.referral, ['count', 'qualifiedCount', 'licenseTarget'])
+    || !nullableString(snapshot.referral.referredBy)
     || typeof snapshot.referral.vip !== 'boolean'
+    || !nullableString(snapshot.walletAddress)
     || !record(snapshot.league) || typeof snapshot.league.id !== 'string' || typeof snapshot.league.name !== 'string'
     || !numericFields(snapshot.league, ['min', 'max'])
+    || snapshot.league.min > snapshot.league.max
     || !record(snapshot.task) || typeof snapshot.task.complete !== 'boolean' || !integer(snapshot.task.index)
     || !Array.isArray(snapshot.task.upcoming)
-    || !(snapshot.task.current === null || record(snapshot.task.current))) return false;
+    || !snapshot.task.upcoming.every(taskEntry)
+    || !(snapshot.task.complete ? snapshot.task.current === null : currentTask(snapshot.task.current))) return false;
   return true;
 }
 
