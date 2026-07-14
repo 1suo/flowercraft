@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Enforced canonical lineage permissions in the development backend.
+     Files changed: src/store/devSession.js, tests/mvp/devSession.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Development lineage listing/loading, branching, context changes, Garden placement/protection, mint preparation/attachment/recovery, acquisition, and deletion now consume the shared user-scoped ownership decision instead of raw creator/owner checks or unconditional `canManage`. Persisted nodes no longer retain derived capability flags, minted ids cannot be overwritten through save replay, and existing local replay preserves genotype identity and parent child counts. Code commit: bd4c6b9. Twenty-seven focused development/ownership/store tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Derived the legacy license catalog entry and benefit copy from canonical contracts.
      Files changed: src/contracts/commerce.js, tests/mvp/economy.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), TODO.org
