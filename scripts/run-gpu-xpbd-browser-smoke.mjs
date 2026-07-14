@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 
 const BRAVE = process.env.BRAVE_BIN || '/opt/brave.com/brave/brave';
 const PORT = Number(process.env.GPU_XPBD_SMOKE_PORT || 9222);
-const PROFILE = mkdtempSync(`${tmpdir()}/flowercraft-gpu-xpbd-`);
+const PROFILE = mkdtempSync(`${tmpdir()}/edenica-gpu-xpbd-`);
 const PAGE_URL = `file://${resolve('scripts/gpu-xpbd-browser-smoke.html')}`;
 
 function delay(ms) {

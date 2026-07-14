@@ -85,7 +85,7 @@ const header = computed(() => {
     case 'chemistry': return { title: 'Chemistry', subtitle: 'Molecular contexts' };
     case 'license': return { title: 'Chemistry', subtitle: 'License required' };
     case 'evolution': return { title: 'Evolution', subtitle: 'Evaluator monitor' };
-    case 'guide': return { title: 'Guide', subtitle: 'Flowercraft field notes' };
+    case 'guide': return { title: 'Guide', subtitle: 'Edenica field notes' };
     case 'market': return { title: 'Market', subtitle: 'Stars and lineage access' };
     case 'social': return { title: 'Hive', subtitle: `${store.league.name} league · ${store.pollen} pollen` };
     default: return { title: 'Lab', subtitle: labSubtitle.value };

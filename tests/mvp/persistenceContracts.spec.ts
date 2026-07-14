@@ -33,7 +33,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     }
   });
 
-  it('uses the local Flowercraft UI primitives for Lab and Garden overlays', () => {
+  it('uses the local Edenica UI primitives for Lab and Garden overlays', () => {
     for (const primitive of ['fc-surface', 'fc-surface-strong', 'fc-control', 'fc-menu', 'fc-menu-row', 'fc-chip', 'fc-stat']) {
       expect(uiReadmeSource).toContain(primitive);
     }

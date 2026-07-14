@@ -3,10 +3,11 @@ import { ECONOMY, growthRefillCost, nextUtcDay, resourceLimits, utcDayKey } from
 import { gardenProtectionFor, lineageNodeForUser, lineageOwnership } from '../contracts/lineage.js';
 import { canonicalTonAddress } from '../contracts/tonAddress.js';
 import { isCompleteUserSnapshot } from '../contracts/userState.js';
+import { readMigratedStorage, writeMigratedStorage } from './storageMigration.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const DEVELOPMENT_SESSION_VERSION = 1;
-const DEVELOPMENT_SESSION_KEY = 'flowercraft:development-session:v1';
+const DEVELOPMENT_SESSION_KEY = 'edenica:development-session:v1';
 
 export function createDevelopmentSession(now = Date.now(), options = {}) {
   let developmentTaskIndex = 0;
@@ -88,7 +89,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   };
 
   try {
-    const saved = JSON.parse(storage?.getItem(storageKey) || 'null');
+    const saved = JSON.parse((options.storageKey ? storage?.getItem(storageKey) : readMigratedStorage(storage, storageKey)) || 'null');
     if (saved?.version === DEVELOPMENT_SESSION_VERSION) {
       Object.assign(snapshot, saved.snapshot || {});
       const acquiredNodeIds = Array.isArray(saved.metadata?.acquiredNodeIds)
@@ -152,7 +153,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
 
   const persist = () => {
     try {
-      storage?.setItem(storageKey, JSON.stringify({
+      const serialized = JSON.stringify({
         version: DEVELOPMENT_SESSION_VERSION,
         snapshot,
         metadata,
@@ -170,7 +171,9 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         gardenPlacementRevision,
         developmentTaskIndex,
         developmentTaskProgress,
-      }));
+      });
+      if (options.storageKey) storage?.setItem(storageKey, serialized);
+      else writeMigratedStorage(storage, storageKey, serialized);
     } catch {
       // The development fallback remains usable when browser storage is unavailable.
     }

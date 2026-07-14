@@ -4,6 +4,7 @@ import { useStore } from './index.js';
 import { useFlowerStore } from './flowerStore.js';
 import { deleteGardenSpecimen, deleteSpecimen, listSpecimens, loadGardenSpecimen, loadSpecimen, saveGardenSpecimen, saveSpecimen } from './specimenRepository.js';
 import { lineageNodeForUser } from '../contracts/lineage.js';
+import { readMigratedStorage, removeMigratedStorage, writeMigratedStorage } from './storageMigration.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const ownershipKey = () => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -20,8 +21,8 @@ export const useLineageStore = defineStore('lineage', () => {
   let persistenceQueue = Promise.resolve();
   let storeEpoch = 0;
   const userId = () => String(mainStore.profile?.id || 'local');
-  const selectionKey = () => `flowercraft:lineage-selection:${userId()}`;
-  const branchTipKey = () => `flowercraft:lineage-tip:${userId()}`;
+  const selectionKey = () => `edenica:lineage-selection:${userId()}`;
+  const branchTipKey = () => `edenica:lineage-tip:${userId()}`;
   const normalizeNode = (node) => lineageNodeForUser(node, userId(), {
     ownershipKey: Boolean(node?.ownershipKey),
     gardenCopy: Boolean(node?.ownership?.hasCopy || node?.canPlace),
@@ -135,8 +136,8 @@ export const useLineageStore = defineStore('lineage', () => {
     };
     selectedNodeId.value = serverNode.id;
     branchTipNodeId.value = serverNode.id;
-    try { localStorage.setItem(selectionKey(), serverNode.id); } catch {}
-    try { localStorage.setItem(branchTipKey(), serverNode.id); } catch {}
+    try { writeMigratedStorage(localStorage, selectionKey(), serverNode.id); } catch {}
+    try { writeMigratedStorage(localStorage, branchTipKey(), serverNode.id); } catch {}
     flowerStore.setActiveGenotype(flower.genotype);
     if (contextSource?.length) flowerStore.setEnvironmentContextSource(contextSource, serverNode.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
     return nodes.value[serverNode.id];
@@ -196,18 +197,18 @@ export const useLineageStore = defineStore('lineage', () => {
     if (selectedNodeId.value === oldId) selectedNodeId.value = newId;
     if (branchTipNodeId.value === oldId) branchTipNodeId.value = newId;
     try {
-      if (localStorage.getItem(selectionKey()) === oldId) localStorage.setItem(selectionKey(), newId);
-      if (localStorage.getItem(branchTipKey()) === oldId) localStorage.setItem(branchTipKey(), newId);
-      const oldMeshKey = `flowercraft:garden-mesh:${userId()}:${oldId}`;
-      const newMeshKey = `flowercraft:garden-mesh:${userId()}:${newId}`;
-      const mesh = localStorage.getItem(oldMeshKey);
-      if (mesh) localStorage.setItem(newMeshKey, mesh);
-      localStorage.removeItem(oldMeshKey);
-      const stateKey = `flowercraft:garden-state:${userId()}`;
-      const state = JSON.parse(localStorage.getItem(stateKey) || 'null');
+      if (readMigratedStorage(localStorage, selectionKey()) === oldId) writeMigratedStorage(localStorage, selectionKey(), newId);
+      if (readMigratedStorage(localStorage, branchTipKey()) === oldId) writeMigratedStorage(localStorage, branchTipKey(), newId);
+      const oldMeshKey = `edenica:garden-mesh:${userId()}:${oldId}`;
+      const newMeshKey = `edenica:garden-mesh:${userId()}:${newId}`;
+      const mesh = readMigratedStorage(localStorage, oldMeshKey);
+      if (mesh) writeMigratedStorage(localStorage, newMeshKey, mesh);
+      removeMigratedStorage(localStorage, oldMeshKey);
+      const stateKey = `edenica:garden-state:${userId()}`;
+      const state = JSON.parse(readMigratedStorage(localStorage, stateKey) || 'null');
       if (Array.isArray(state?.items)) {
         state.items = state.items.map((item) => item.nodeId === oldId ? { ...item, nodeId: newId } : item);
-        localStorage.setItem(stateKey, JSON.stringify(state));
+        writeMigratedStorage(localStorage, stateKey, JSON.stringify(state));
       }
     } catch {}
     const storedSpecimen = node.specimen || await loadSpecimen(userId(), oldId).catch(() => null);
@@ -305,11 +306,11 @@ export const useLineageStore = defineStore('lineage', () => {
       await attachStoredSpecimen(node);
     }
     let preferred = null;
-    try { preferred = localStorage.getItem(selectionKey()); } catch {}
+    try { preferred = readMigratedStorage(localStorage, selectionKey()); } catch {}
     const selected = (preferred && nodes.value[preferred]) || Object.values(nodes.value).sort((a, b) => Number(b.updatedAt || b.createdAt) - Number(a.updatedAt || a.createdAt))[0];
     if (selected) {
       let preferredTip = null;
-      try { preferredTip = localStorage.getItem(branchTipKey()); } catch {}
+      try { preferredTip = readMigratedStorage(localStorage, branchTipKey()); } catch {}
       branchTipNodeId.value = preferredTip && nodes.value[preferredTip] ? preferredTip : selected.id;
       select(selected.id);
     }
@@ -512,12 +513,12 @@ export const useLineageStore = defineStore('lineage', () => {
     if (!node) return null;
     if (!displayPath.value.some((candidate) => candidate.id === nodeId)) {
       branchTipNodeId.value = nodeId;
-      try { localStorage.setItem(branchTipKey(), nodeId); } catch {}
+      try { writeMigratedStorage(localStorage, branchTipKey(), nodeId); } catch {}
     }
     selectedNodeId.value = nodeId;
     flowerStore.setActiveGenotype(node.flower.genotype);
     flowerStore.setEnvironmentContextSource(node.contextSource, node.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
-    try { localStorage.setItem(selectionKey(), nodeId); } catch {}
+    try { writeMigratedStorage(localStorage, selectionKey(), nodeId); } catch {}
     return node;
   };
 
@@ -635,7 +636,7 @@ export const useLineageStore = defineStore('lineage', () => {
         deleteSpecimen(userId(), nodeId).catch(() => {}),
         deleteGardenSpecimen(userId(), nodeId).catch(() => {}),
       ]);
-      try { localStorage.removeItem(`flowercraft:garden-mesh:${userId()}:${nodeId}`); } catch {}
+      try { removeMigratedStorage(localStorage, `edenica:garden-mesh:${userId()}:${nodeId}`); } catch {}
     }
     const fallback = result.parentNodeId && nodes.value[result.parentNodeId]
       ? result.parentNodeId

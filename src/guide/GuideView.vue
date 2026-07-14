@@ -7,7 +7,7 @@
       </div>
       <h1>Understand the organism you are growing</h1>
       <p>
-        A compact field guide to Flowercraft chemistry, ontogenesis, evolution, and
+        A compact field guide to Edenica chemistry, ontogenesis, evolution, and
         app decisions.
       </p>
     </header>

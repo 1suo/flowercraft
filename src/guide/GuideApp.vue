@@ -2,7 +2,7 @@
   <main class="guide-app">
     <header class="guide-app-header">
       <div>
-        <span class="guide-app-kicker">Flowercraft</span>
+        <span class="guide-app-kicker">Edenica</span>
         <h1>Field Guide</h1>
       </div>
       <a class="guide-app-link" href="/">Open app</a>

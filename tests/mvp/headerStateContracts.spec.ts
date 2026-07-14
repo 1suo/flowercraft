@@ -16,8 +16,8 @@ describe('application header state copy', () => {
   });
 
   it('labels authentication as account-wide synchronization', () => {
-    expect(authenticationGateSource).toMatch(/authenticate your FlowerCraft account/);
-    expect(authenticationGateSource).toMatch(/Loading your FlowerCraft account/);
+    expect(authenticationGateSource).toMatch(/authenticate your Edenica account/);
+    expect(authenticationGateSource).toMatch(/Loading your Edenica account/);
     expect(authenticationGateSource).not.toMatch(/authenticate your garden|Loading your garden/);
   });
 });

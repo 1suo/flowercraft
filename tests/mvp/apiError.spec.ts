@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { apiErrorMessage } from '../../src/store/apiError';
 
 describe('API error messages', () => {
-  it('formats FlowerCraft API errors', () => {
+  it('formats Edenica API errors', () => {
     expect(apiErrorMessage({ error: 'invalid_authorization', message: 'Invalid Telegram authorization' }, 401))
       .toBe('Invalid Telegram authorization (invalid_authorization)');
   });

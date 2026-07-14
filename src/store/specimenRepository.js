@@ -1,6 +1,83 @@
-const DB_NAME = 'flowercraft-specimens';
+const DB_NAME = 'edenica-specimens';
+const LEGACY_DB_NAME = 'flowercraft-specimens';
 const DB_VERSION = 1;
 const STORE_NAME = 'specimens';
+let migrationPromise = null;
+
+function openLegacyDatabase() {
+  return new Promise((resolve, reject) => {
+    let created = false;
+    const request = indexedDB.open(LEGACY_DB_NAME);
+    request.onupgradeneeded = () => { created = true; };
+    request.onsuccess = () => resolve({ database: request.result, created });
+    request.onerror = () => reject(request.error || new Error('Legacy specimen storage is unavailable.'));
+  });
+}
+
+function readAll(database) {
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, 'readonly');
+    const request = transaction.objectStore(STORE_NAME).getAll();
+    let records = [];
+    request.onsuccess = () => { records = request.result || []; };
+    request.onerror = () => reject(request.error || new Error('Legacy specimens could not be read.'));
+    transaction.oncomplete = () => resolve(records);
+    transaction.onerror = () => reject(transaction.error || new Error('Legacy specimens could not be read.'));
+  });
+}
+
+function copyMissing(database, records) {
+  if (!records.length) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(STORE_NAME, 'readwrite');
+    const store = transaction.objectStore(STORE_NAME);
+    const request = store.getAllKeys();
+    request.onsuccess = () => {
+      const existing = new Set(request.result || []);
+      for (const record of records) {
+        if (!existing.has(record.key)) store.put(record);
+      }
+    };
+    request.onerror = () => reject(request.error || new Error('Edenica specimen storage could not be inspected.'));
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || new Error('Legacy specimens could not be migrated.'));
+  });
+}
+
+function deleteLegacyDatabase() {
+  return new Promise((resolve) => {
+    const request = indexedDB.deleteDatabase(LEGACY_DB_NAME);
+    request.onsuccess = () => resolve();
+    request.onerror = () => resolve();
+    request.onblocked = () => resolve();
+  });
+}
+
+async function migrateLegacyDatabase(database) {
+  if (typeof indexedDB.databases === 'function') {
+    try {
+      const databases = await indexedDB.databases();
+      if (!databases.some((entry) => entry.name === LEGACY_DB_NAME)) return;
+    } catch {
+      // Older/private browser contexts may not permit database enumeration.
+    }
+  }
+  const legacy = await openLegacyDatabase();
+  if (legacy.created || !legacy.database.objectStoreNames.contains(STORE_NAME)) {
+    legacy.database.close();
+    await deleteLegacyDatabase();
+    return;
+  }
+  const records = await readAll(legacy.database);
+  legacy.database.close();
+  await copyMissing(database, records);
+  await deleteLegacyDatabase();
+}
+
+function ensureLegacyMigration(database) {
+  migrationPromise ||= migrateLegacyDatabase(database);
+  return migrationPromise;
+}
 
 function openDatabase() {
   if (!globalThis.indexedDB) return Promise.resolve(null);
@@ -9,7 +86,15 @@ function openDatabase() {
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains(STORE_NAME)) request.result.createObjectStore(STORE_NAME, { keyPath: 'key' });
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = async () => {
+      try {
+        await ensureLegacyMigration(request.result);
+        resolve(request.result);
+      } catch (error) {
+        request.result.close();
+        reject(error instanceof Error ? error : new Error('Legacy specimens could not be migrated.'));
+      }
+    };
     request.onerror = () => reject(request.error || new Error('Specimen storage is unavailable.'));
   });
 }

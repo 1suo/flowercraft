@@ -8,6 +8,7 @@ import { loadGardenSpecimen, saveGardenSpecimen } from './specimenRepository.js'
 import { gardenProtectionFor } from '../contracts/lineage.js';
 import { acceptsGardenListing, placementRevision as normalizePlacementRevision, reconcileGardenItems } from '../contracts/gardenState.js';
 import { ECONOMY } from '../contracts/economy.js';
+import { readMigratedStorage, writeMigratedStorage } from './storageMigration.js';
 
 const GARDEN_STEP_MS = 60_000;
 const CHECKPOINT_STEPS = 10;
@@ -55,12 +56,12 @@ export const useGardenStore = defineStore('garden', () => {
     return [...merged.values()];
   });
 
-  const meshCacheKey = (nodeId) => `flowercraft:garden-mesh:${mainStore.profile?.id || 'local'}:${nodeId}`;
-  const stateCacheKey = () => `flowercraft:garden-state:${mainStore.profile?.id || 'local'}`;
+  const meshCacheKey = (nodeId) => `edenica:garden-mesh:${mainStore.profile?.id || 'local'}:${nodeId}`;
+  const stateCacheKey = () => `edenica:garden-state:${mainStore.profile?.id || 'local'}`;
   const cacheMesh = (item, lineage = null, retainedTargetMesh = undefined) => {
     try {
-      const previous = JSON.parse(localStorage.getItem(meshCacheKey(item.nodeId)) || 'null');
-      localStorage.setItem(meshCacheKey(item.nodeId), JSON.stringify({
+      const previous = JSON.parse(readMigratedStorage(localStorage, meshCacheKey(item.nodeId)) || 'null');
+      writeMigratedStorage(localStorage, meshCacheKey(item.nodeId), JSON.stringify({
         ...previous,
         bakedMesh: item.bakedMesh,
         targetBakedMesh: retainedTargetMesh || previous?.targetBakedMesh,
@@ -75,7 +76,7 @@ export const useGardenStore = defineStore('garden', () => {
   };
   const cachedMesh = (item) => {
     try {
-      const cached = JSON.parse(localStorage.getItem(meshCacheKey(item.nodeId)) || 'null');
+      const cached = JSON.parse(readMigratedStorage(localStorage, meshCacheKey(item.nodeId)) || 'null');
       return cached?.bakedMesh || item.bakedMesh;
     } catch {
       return item.bakedMesh;
@@ -83,7 +84,7 @@ export const useGardenStore = defineStore('garden', () => {
   };
   const cachedTargetMesh = (item) => {
     try {
-      const cached = JSON.parse(localStorage.getItem(meshCacheKey(item.nodeId)) || 'null');
+      const cached = JSON.parse(readMigratedStorage(localStorage, meshCacheKey(item.nodeId)) || 'null');
       const targetAge = Number(item.targetAge ?? item.age);
       const cachedTargetAge = Number(cached?.targetAge ?? cached?.age);
       if (cached?.targetBakedMesh && cachedTargetAge === targetAge) return cached.targetBakedMesh;
@@ -94,12 +95,12 @@ export const useGardenStore = defineStore('garden', () => {
     }
   };
   const cachedLineage = (item) => {
-    try { return JSON.parse(localStorage.getItem(meshCacheKey(item.nodeId)) || 'null'); } catch { return null; }
+    try { return JSON.parse(readMigratedStorage(localStorage, meshCacheKey(item.nodeId)) || 'null'); } catch { return null; }
   };
   const persistLocalState = () => {
     try {
       const metadata = items.value.map(({ bakedMesh, specimen, targetSpecimen, gardenSpecimen, gardenLocalSpecimen, ...item }) => item);
-      localStorage.setItem(stateCacheKey(), JSON.stringify({ items: metadata, spotCount: spotCount.value, spotPrice: spotPrice.value, placementRevision: placementRevision.value }));
+      writeMigratedStorage(localStorage, stateCacheKey(), JSON.stringify({ items: metadata, spotCount: spotCount.value, spotPrice: spotPrice.value, placementRevision: placementRevision.value }));
     } catch {
       // Server state remains authoritative when browser storage is unavailable.
     }
@@ -107,7 +108,7 @@ export const useGardenStore = defineStore('garden', () => {
   const hydrateLocalState = () => {
     localStateHydrated = false;
     try {
-      const cached = JSON.parse(localStorage.getItem(stateCacheKey()) || 'null');
+      const cached = JSON.parse(readMigratedStorage(localStorage, stateCacheKey()) || 'null');
       if (!cached || !Array.isArray(cached.items)) return [];
       localStateHydrated = true;
       spotCount.value = Math.max(spotCount.value, Number(cached.spotCount) || 1);
