@@ -29,6 +29,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   const reservations = new Map();
   let sequence = 0;
   let gardenSpotCount = 1;
+  let gardenPlacementRevision = 0;
   const storage = options.storage === undefined ? globalThis.localStorage : options.storage;
   const storageKey = options.storageKey || DEVELOPMENT_SESSION_KEY;
 
@@ -55,6 +56,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       for (const [key, value] of saved.reservations || []) reservations.set(key, value);
       sequence = Math.max(0, Number(saved.sequence) || 0);
       gardenSpotCount = Math.max(1, Number(saved.gardenSpotCount) || 1);
+      gardenPlacementRevision = Math.max(0, Math.floor(Number(saved.gardenPlacementRevision) || 0));
     }
   } catch {
     // A malformed or unavailable browser cache starts a clean development session.
@@ -74,6 +76,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         reservations: [...reservations],
         sequence,
         gardenSpotCount,
+        gardenPlacementRevision,
       }));
     } catch {
       // The development fallback remains usable when browser storage is unavailable.
@@ -270,7 +273,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       };
     }
     if (action === 'listGarden') {
-      return { items: [...garden.values()].filter((item) => item.status !== 'superseded').sort((a, b) => b.updatedAt - a.updatedAt).map(clone), spotCount: gardenSpotCount, spotPrice: 100 };
+      return { items: [...garden.values()].filter((item) => item.status !== 'superseded').sort((a, b) => b.updatedAt - a.updatedAt).map(clone), spotCount: gardenSpotCount, spotPrice: 100, placementRevision: gardenPlacementRevision };
     }
     if (action === 'buyGardenSpot') {
       if (snapshot.coins < 100) throw new Error('Not enough coins for another Garden spot.');
@@ -286,7 +289,8 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       item.slotIndex = payload.slotIndex;
       item.lastGrowthAt = payload.slotIndex === null ? null : (item.lastGrowthAt || Date.now());
       item.updatedAt = Date.now();
-      return { nodeId: item.nodeId, slotIndex: item.slotIndex, lastGrowthAt: item.lastGrowthAt, updatedAt: item.updatedAt };
+      gardenPlacementRevision += 1;
+      return { nodeId: item.nodeId, slotIndex: item.slotIndex, lastGrowthAt: item.lastGrowthAt, placementRevision: gardenPlacementRevision, updatedAt: item.updatedAt };
     }
     if (action === 'saveGarden') {
       const node = nodes.get(payload.nodeId);
@@ -324,6 +328,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         const parentGarden = garden.get(node.primaryParentNodeId);
         if (item.slotIndex === null) item.slotIndex = parentGarden.slotIndex ?? null;
         garden.set(node.primaryParentNodeId, { ...parentGarden, status: 'superseded', slotIndex: null, updatedAt: now });
+        if (item.slotIndex !== null) gardenPlacementRevision += 1;
       }
       return { item: clone(item) };
     }
@@ -348,7 +353,8 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         growthInitialized: true, growthRevision: item.growthRevision + 1,
         pendingPollen: 0, pendingSeeds: 0, lastGrowthAt: null, updatedAt: Date.now(),
       });
-      return { item: clone(item) };
+      gardenPlacementRevision += 1;
+      return { item: clone(item), placementRevision: gardenPlacementRevision };
     }
     if (action === 'checkpointGardenGrowth') {
       const item = garden.get(payload.nodeId);
@@ -395,6 +401,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         const parentGarden = garden.get(node.primaryParentNodeId);
         if (parentGarden) Object.assign(parentGarden, { status: 'active', slotIndex: item.slotIndex ?? null, updatedAt: Date.now() });
       }
+      gardenPlacementRevision += 1;
       return { nodeId: node.id, deleted: true };
     }
     if (action === 'previewDeleteSubtree' || action === 'deleteLocalSubtree') {
@@ -418,6 +425,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         const parent = nodes.get(root.primaryParentNodeId);
         if (parent) parent.childCount = Math.max(0, parent.childCount - 1);
       }
+      gardenPlacementRevision += 1;
       return { ...clone(preview), deleted: true };
     }
     const node = nodes.get(payload.nodeId);

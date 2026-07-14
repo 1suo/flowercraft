@@ -108,8 +108,9 @@ describe('development Telegram session fallback', () => {
     expect(session.lineageAction('listGarden').spotCount).toBe(1);
     expect(session.lineageAction('buyGardenSpot').spotCount).toBe(2);
     expect(session.snapshot.coins).toBe(2_400);
-    session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 1 });
-    expect(session.lineageAction('listGarden').items[0].slotIndex).toBe(1);
+    const placed = session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 1 });
+    expect(placed.placementRevision).toBe(1);
+    expect(session.lineageAction('listGarden')).toMatchObject({ placementRevision: 1, items: [{ slotIndex: 1 }] });
   });
 
   it('resets Garden growth when removing a placed flower', () => {
@@ -120,6 +121,7 @@ describe('development Telegram session fallback', () => {
     session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 0 });
     const reset = session.lineageAction('resetGardenPlacement', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 0, cells: [{}], graph: { edges: [] } } } });
     expect(reset.item).toMatchObject({ slotIndex: null, gardenAge: 0, pendingPollen: 0, pendingSeeds: 0, lastGrowthAt: null });
+    expect(reset.placementRevision).toBe(2);
   });
 
   it('restores development Garden state after a page reload', () => {
@@ -138,6 +140,7 @@ describe('development Telegram session fallback', () => {
     const reloaded = createDevelopmentSession(2_000, { storage });
     const garden = reloaded.lineageAction('listGarden');
     expect(garden.spotCount).toBe(2);
+    expect(garden.placementRevision).toBe(1);
     expect(garden.items).toMatchObject([{ nodeId: root.node.id, slotIndex: 1 }]);
     expect(garden.items[0].specimen).toBeUndefined();
     expect(reloaded.snapshot.coins).toBe(2_400);
