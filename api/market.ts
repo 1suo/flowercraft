@@ -15,6 +15,11 @@ function sortNodes(nodes: any[], sort: string) {
   return copy.sort((a, b) => b.createdAt - a.createdAt);
 }
 
+function marketNodeForUser(node: any, userId: string) {
+  const ownership = node.lineageNodeId ? lineageOwnership(node, userId) : null;
+  return { ...node, canSellAccess: Boolean(ownership?.permissions.sellAccess) };
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const telegram = requireTelegramUser(req);
@@ -25,7 +30,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const graphValue = Array.isArray(req.query.graph) ? req.query.graph[0] : req.query.graph;
       if (graphValue !== undefined) {
         const tonDnaId = asInteger(graphValue, 0, Number.MAX_SAFE_INTEGER);
-        return res.status(200).json(await tonGraphScope(tonDnaId));
+        const graph = await tonGraphScope(tonDnaId);
+        return res.status(200).json({ ...graph, nodes: graph.nodes.map((node: any) => marketNodeForUser(node, userId)) });
       }
       const sort = String(Array.isArray(req.query.sort) ? req.query.sort[0] : req.query.sort || 'latest');
       const filter = String(Array.isArray(req.query.filter) ? req.query.filter[0] : req.query.filter || 'all');
@@ -40,7 +46,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ]);
       const auctions = new Map(auctionSnapshot.docs.map((doc) => [doc.data().nodeId, { id: doc.id, ...doc.data() }]));
       let nodes = chainNodes.map((node) => ({
-        ...node,
+        ...marketNodeForUser(node, userId),
         auction: node.lineageNodeId ? auctions.get(node.lineageNodeId) || null : null,
       }));
       if (filter === 'auction') nodes = nodes.filter((node) => node.auction);
@@ -72,7 +78,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           gardenCopy: gardenDoc.exists,
           localGarden: gardenDoc.data()?.protection === 'local',
         });
-        if (!ownership.creator && !ownership.localOwner) {
+        if (!ownership.permissions.sellAccess) {
           throw new ApiError(403, 'auction_seller_required', 'Only the creator or current owner can auction lineage access');
         }
         tx.create(auctionRef, {

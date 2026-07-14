@@ -20,6 +20,7 @@ export function lineageOwnership(node, userId, evidence = {}) {
   const retainedCopy = Boolean(evidence.gardenCopy || evidence.localGarden);
   const entitled = Boolean(evidence.entitlement);
   const hasCopy = local || creator || retainedCopy || entitled;
+  const maintainsNode = creator || local;
   const kind = local
     ? LINEAGE_KIND.LOCAL
     : minted && creator
@@ -39,6 +40,8 @@ export function lineageOwnership(node, userId, evidence = {}) {
       place: hasCopy,
       mint: local,
       changeContext: local,
+      updatePreview: maintainsNode,
+      sellAccess: maintainsNode,
       delete: local,
     }),
   });

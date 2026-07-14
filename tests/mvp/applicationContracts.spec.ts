@@ -7,9 +7,11 @@ import { acceptUserSnapshot } from '../../src/contracts/userState.js';
 describe('application data contracts', () => {
   it('makes an owned unminted node mutable, mintable, placeable, and deletable', () => {
     const node = lineageNodeForUser({ id: 'n1', creatorId: 7, ownerUserId: '7', tonDnaId: null }, '7');
+    const retained = lineageOwnership({ id: 'n2', creatorId: '8', ownerUserId: '8', tonDnaId: null }, '7', { localGarden: true });
     expect(node.ownership.kind).toBe(LINEAGE_KIND.LOCAL);
-    expect(node.ownership.permissions).toMatchObject({ view: true, extend: true, place: true, mint: true, changeContext: true, delete: true });
+    expect(node.ownership.permissions).toMatchObject({ view: true, extend: true, place: true, mint: true, changeContext: true, updatePreview: true, sellAccess: true, delete: true });
     expect(node).toMatchObject({ canManage: true, canDelete: true, canMint: true, canPlace: true });
+    expect(retained.permissions).toMatchObject({ updatePreview: true, sellAccess: true });
     expect(gardenProtectionFor(node, '7')).toBe('local');
   });
 
@@ -18,9 +20,9 @@ describe('application data contracts', () => {
     const acquired = lineageOwnership({ id: 'n2', creatorId: '8', ownerUserId: null, tonDnaId: 4 }, '7', { entitlement: true });
     expect(created.ownerUserId).toBeNull();
     expect(created.ownership.kind).toBe(LINEAGE_KIND.MINTED);
-    expect(created.ownership.permissions).toMatchObject({ place: true, extend: true, mint: false, changeContext: false, delete: false });
+    expect(created.ownership.permissions).toMatchObject({ place: true, extend: true, mint: false, changeContext: false, updatePreview: true, sellAccess: true, delete: false });
     expect(acquired.kind).toBe(LINEAGE_KIND.ACQUIRED);
-    expect(acquired.permissions).toMatchObject({ place: true, extend: true, delete: false });
+    expect(acquired.permissions).toMatchObject({ place: true, extend: true, updatePreview: false, sellAccess: false, delete: false });
   });
 
   it('rejects a late stale economy snapshot as one indivisible state', () => {

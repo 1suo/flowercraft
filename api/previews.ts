@@ -28,7 +28,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const node: any = nodeDoc.data() || {};
     const locallyStored = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
     const ownership = lineageOwnership(node, userId, { gardenCopy: gardenDoc.exists, localGarden: locallyStored });
-    if (!ownership.creator && !ownership.localOwner) {
+    if (!ownership.permissions.updatePreview) {
       throw new ApiError(403, 'node_owner_required', 'Only the flower owner can update its preview');
     }
     const bytes = requestBytes(req.body);

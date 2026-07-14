@@ -48,7 +48,7 @@ const openingBid = ref(100);
 const bidAmount = ref(Math.max(1, Number(props.item.auction?.highestBid || props.item.auction?.openingBid || 0) + 10));
 const normalizedAddress = (value: unknown) => String(value || '').trim().toLowerCase();
 const walletOwnsDna = computed(() => Boolean(props.walletAddress && normalizedAddress(props.item.ownerAddress) === normalizedAddress(props.walletAddress)));
-const appAccessSeller = computed(() => [props.item.creatorId, props.item.ownerUserId].some((id) => String(id || '') === String(store.profile?.id || '')));
+const appAccessSeller = computed(() => props.item.canSellAccess === true);
 const auctionSeller = computed(() => String(props.item.auction?.sellerId || '') === String(store.profile?.id || ''));
 const tonPrice = computed(() => (Number(BigInt(props.item.tonPriceNano || '0')) / 1e9).toLocaleString(undefined, { maximumFractionDigits: 4 }));
 const ends = computed(() => new Date(props.item.auction?.endsAt || 0).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
