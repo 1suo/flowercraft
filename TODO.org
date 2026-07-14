@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Removed duplicated Garden spot-price fallbacks.
+     Files changed: src/store/gardenStore.js, tests/mvp/economy.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Garden's initial price and both cache/API fallback paths now derive from `ECONOMY.gardenSpotCoins`; changing the authoritative shared price cannot leave the active store at a stale hardcoded 100. Code commit: 9c6861a. Sixteen focused contract/Garden tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Enforced an exact core UserSnapshot schema.
      Files changed: src/contracts/userState.js, src/store/index.js, tests/mvp/{applicationContracts,userStateWiring}.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), TODO.org
