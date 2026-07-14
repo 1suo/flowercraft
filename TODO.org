@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Rejected stale Garden listings before persisted placement reconciliation.
+     Files changed: src/contracts/gardenState.js, src/store/gardenStore.js, tests/mvp/applicationContracts.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), TODO.org
+     Notes: Garden load now compares the response placementRevision with the latest accepted revision before applying records, slots, capacity, or price. Late older listings cannot erase a newer confirmed placement map. Reconciliation now uses a node-keyed linear merge and ignores malformed node-less records. Code commit: 03e762d. Focused contract tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Tightened the executable complete UserSnapshot schema.
      Files changed: src/contracts/userState.js, tests/mvp/applicationContracts.spec.ts
      Docs updated: TODO.org
