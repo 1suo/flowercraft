@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Made generic action resource checks fail closed on malformed inputs.
+     Files changed: src/contracts/actionState.js, tests/mvp/applicationContracts.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), TODO.org
+     Notes: `NaN`, non-finite requirements, and negative requirements now project to `insufficient` instead of becoming enabled through JavaScript's false comparisons. Explicit infinite remaining capacity still supports local/non-resource actions. Code commit: 7744fdb. Eight focused application/account action tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Settled notification loading state when mark-read invalidates a read.
      Files changed: src/store/index.js, tests/mvp/userStateWiring.spec.ts
      Docs updated: src/store/README.md (COMPONENT), src/components/social/README.md (COMPONENT), TODO.org
