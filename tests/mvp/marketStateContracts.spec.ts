@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import appSource from '../../src/App.vue?raw';
 import marketApiSource from '../../api/market.ts?raw';
 import previewsApiSource from '../../api/previews.ts?raw';
 import dnaItemSource from '../../src/components/market/DnaItem.vue?raw';
@@ -7,6 +8,12 @@ import marketStoreSource from '../../src/store/marketStore.js?raw';
 import { sortNodes } from '../../api/market';
 
 describe('market state contract wiring', () => {
+  it('routes both Market and Chain through the canonical market component', () => {
+    expect(appSource).toMatch(/import DnaMarket from '.\/components\/market\/DnaMarket\.vue'/);
+    expect(appSource).toMatch(/<DnaMarket[^>]*currentPage === 'chain'[^>]*mode="chain"/);
+    expect(appSource).not.toMatch(/MarketTab/);
+  });
+
   it('stabilizes every catalog sort with canonical item identity', () => {
     const nodes = [
       { id: 'ton:2', createdAt: 1, purchaseCount: 1, accessCount: 1, tonPriceNano: '10' },
