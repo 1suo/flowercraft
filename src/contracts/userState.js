@@ -65,9 +65,23 @@ export function userSnapshotParts(snapshot) {
   return { user, metadata };
 }
 
+const orderedValue = (value) => Array.isArray(value)
+  ? value.map(orderedValue)
+  : record(value)
+    ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, orderedValue(value[key])]))
+    : value;
+
+export function sameUserSnapshotContent(left, right) {
+  return JSON.stringify(orderedValue(left)) === JSON.stringify(orderedValue(right));
+}
+
 /** Return the newest complete server snapshot without field-level stale merges. */
 export function acceptUserSnapshot(current, incoming) {
   if (!isCompleteUserSnapshot(incoming)) return current || null;
   if (!current || String(current.id || '') !== String(incoming.id || '')) return incoming;
-  return snapshotRevision(incoming) < snapshotRevision(current) ? current : incoming;
+  const currentRevision = snapshotRevision(current);
+  const incomingRevision = snapshotRevision(incoming);
+  if (incomingRevision < currentRevision) return current;
+  if (incomingRevision === currentRevision && !sameUserSnapshotContent(current, incoming)) return current;
+  return incoming;
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ACTION_STATUS, actionState, projectAccountActions, projectGardenActions, projectLabActions, projectMarketActions } from '../../src/contracts/actionState.js';
 import { acceptsGardenListing, reconcileGardenItems } from '../../src/contracts/gardenState.js';
 import { LINEAGE_KIND, gardenProtectionFor, lineageMintRecorderId, lineageNodeForUser, lineageOwnership } from '../../src/contracts/lineage.js';
-import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../../src/contracts/userState.js';
+import { acceptUserSnapshot, isCompleteUserSnapshot, sameUserSnapshotContent, userSnapshotParts } from '../../src/contracts/userState.js';
 import { canonicalTonAddress, sameTonAddress } from '../../src/contracts/tonAddress.js';
 import { Address } from '@ton/core';
 
@@ -47,6 +47,10 @@ describe('application data contracts', () => {
     const stale = snapshot({ stateRevision: 3, coins: 100 });
     expect(acceptUserSnapshot(current, stale)).toBe(current);
     expect(acceptUserSnapshot(current, snapshot({ stateRevision: 5, coins: 90 })).coins).toBe(90);
+    expect(acceptUserSnapshot(current, snapshot({ stateRevision: 4, coins: 90 }))).toBe(current);
+    expect(acceptUserSnapshot(current, snapshot())).not.toBe(current);
+    expect(sameUserSnapshotContent(current, snapshot())).toBe(true);
+    expect(sameUserSnapshotContent(current, { coins: current.coins, ...current })).toBe(true);
     expect(isCompleteUserSnapshot(current)).toBe(true);
     expect(acceptUserSnapshot(current, { id: '7', stateRevision: 6, coins: 0 })).toBe(current);
     expect(isCompleteUserSnapshot(snapshot({ growth: { ...current.growth, remaining: 1_999 } }))).toBe(false);
