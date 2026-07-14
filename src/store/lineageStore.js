@@ -322,11 +322,10 @@ export const useLineageStore = defineStore('lineage', () => {
 
   const relinkContext = async (node, contextSource) => {
     if (!node) throw new Error('Select a genotype before changing its context.');
-    const userId = String(mainStore.profile?.id || '');
     if (node.tonDnaId != null) {
       throw new Error('Minted lineage chemistry is immutable. Create a child before changing its context.');
     }
-    if (!node.canManage && ![node.creatorId, node.ownerUserId].map(String).includes(userId)) {
+    if (!node.canManage) {
       throw new Error('This Lab copy is not marked as owned. Reopen it from Garden to refresh ownership.');
     }
     nodes.value[node.id] = { ...node, contextSource: clone(contextSource), syncState: 'pending' };
