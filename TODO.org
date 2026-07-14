@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Returned authoritative user state on idempotent auction settlement replay.
+     Files changed: api/market.ts, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: If a successful settlement response is lost, a seller or winner retry now receives their current complete UserSnapshot while the transaction remains idempotent. Coins, notifications, and winner state no longer stay stale until an unrelated sync. Code commit: 0e079a0. Nine focused Market/contract tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Propagated published previews to legitimate non-creator minters.
      Files changed: api/_utils/previews.ts, tests/mvp/previews.spec.ts
      Docs updated: api/README.md (CONTAINER), TODO.org
