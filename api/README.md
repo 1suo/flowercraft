@@ -8,7 +8,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 - The package runs as native ESM. Relative imports inside `api/` use explicit `.js` specifiers; TypeScript resolves them to the `.ts` sources and Vercel resolves the emitted `.js` modules at runtime.
 - User APIs require fresh Telegram Mini App `initData` in `Authorization`; identity is never accepted from a request body.
 - Verified Telegram profile photos are accepted only as bounded HTTPS URLs and returned in the user snapshot for the header avatar.
-- SQL transactions own all balance/resource/reward mutations. Product prices and economy constants are server-side.
+- SQL transactions own all balance/resource/reward mutations. Product prices and economy constants are executable shared contracts consumed by server validation/calculation and read-only client/development projections; authoritative mutations remain server-side.
 - The JSONB compatibility adapter merges top-level fields only. Domain handlers that change nested specimen state must write a complete updated top-level specimen object; Firestore-style dotted field names would otherwise become literal JSON keys.
 
 ## APIs

@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Shared economy constants across production, development, and snapshot validation.
+     Files changed: src/contracts/economy.js, api/_utils/economy.ts, src/contracts/userState.js, src/store/{devSession,index}.js, tests/mvp/{economy,applicationContracts,userStateWiring}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: Resource limits/windows, rewards, referral thresholds, auction parameters, refill conversion, and Garden spot price now have one executable source. Development derives its limits/costs/rewards/prices from it; complete snapshots reject wrong daily coins, referral target, or qualified count exceeding total referrals. Code commit: 0f9f11d. Thirty-nine focused economy/user/development tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Enforced semantic task and league consistency in complete UserSnapshots.
      Files changed: src/contracts/{progression,userState}.js, api/_utils/economy.ts, tests/mvp/{applicationContracts,economy}.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), TODO.org
