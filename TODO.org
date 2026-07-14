@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Removed hardcoded Social progression and referral facts.
+     Files changed: api/game.ts, src/components/social/{ReferralProgram,DailyTasks,Leaderboard}.vue, tests/mvp/economy.spec.ts
+     Docs updated: src/components/social/README.md (COMPONENT), TODO.org
+     Notes: Referral qualification/reward copy and the license notification derive from shared economy constants, task numbering derives from the shared task catalog, and leaderboard bounds/units derive from the active pollen league. The UI no longer labels pollen as points or falls back to a duplicated Sprout maximum. Code commit: 6811aef. Twenty-two focused state/API/UI tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Removed duplicated Garden spot-price fallbacks.
      Files changed: src/store/gardenStore.js, tests/mvp/economy.spec.ts
      Docs updated: src/store/README.md (COMPONENT), TODO.org

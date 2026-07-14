@@ -10,12 +10,12 @@ The Social hub renders server-owned pollen-league rankings, sequential tasks, no
 
 ## Referrals and Notifications
 - Telegram `startapp` links bind a direct inviter once; self-referral and rebinding are rejected.
-- Both sides receive 100 coins on first qualified activity. Referral-purchase rewards are coins, never pollen. Five referrals reaching ten accepted generations grant a lifetime license.
+- Both sides receive the shared economy contract's referral reward on first qualified activity. Referral-purchase rewards are coins, never pollen. Qualification generations and the lifetime-license referral target come from that same contract; visible copy and server notifications do not restate those values independently.
 - Verified special inviters `@i1991` and `@uvidimsyavseti` receive a bound VIP link; creator and valid invitee receive a lifetime license once.
 - Notifications cover joins, rewards, milestones, licenses, payments, tasks, auctions, and acquisitions.
 
 ## Conventions
-- All values come from the authenticated snapshot/API. Outside Telegram, show authentication required rather than fabricated users or balances.
+- All values come from the authenticated snapshot/API or shared executable economy/progression contracts. Task step totals derive from the task catalog, and leaderboard ranges derive from the active pollen league; outside Telegram, show authentication required rather than fabricated users or balances.
 - Daily/task claims, notification reads, and referral sharing consume the shared account action projection in both button state and handlers. Busy, authentication, claimability, unread-count, referral-link, and Telegram sharing availability therefore resolve through one finite contract.
 
 ## Related Components
