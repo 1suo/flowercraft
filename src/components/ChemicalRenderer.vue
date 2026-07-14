@@ -24,10 +24,10 @@
         </button>
         <button @click="reactRandomPair" class="h-8 px-4 rounded-lg bg-primary-500 text-dark-950 uppercase text-[10px] shadow-glow-primary inline-flex items-center gap-1.5"><Zap :size="13" />React</button>
         <button @click="addRandomChemicals" class="h-8 px-3 rounded-lg bg-blue-500/20 text-blue-400 border border-blue-500/30 hover:bg-blue-500/40 text-[10px] uppercase inline-flex items-center gap-1.5"><Shuffle :size="13" />Random</button>
-        <button @click="saveCurrentContext" title="Save context" aria-label="Save context" class="h-8 w-8 flex-center rounded-lg bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
+        <button @click="saveCurrentContext" title="Keep session context" aria-label="Keep session context" class="h-8 w-8 flex-center rounded-lg bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
           <Save :size="14" />
         </button>
-        <button @click="showLoadContextModal = true" title="Load context" aria-label="Load context" class="h-8 w-8 flex-center rounded-lg bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
+        <button @click="showLoadContextModal = true" title="Load session context" aria-label="Load session context" class="h-8 w-8 flex-center rounded-lg bg-primary-500/20 text-primary-500 border border-primary-500/30 hover:bg-primary-500/40">
           <FolderOpen :size="14" />
         </button>
         <button @click="showClearConfirm = true" title="Clear context" aria-label="Clear context" class="h-8 w-8 flex-center rounded-lg bg-red-500/20 text-red-400 border border-red-500/20 hover:bg-red-500/40">
@@ -126,12 +126,12 @@
     <div v-if="showLoadContextModal" class="absolute inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm" @click.self="showLoadContextModal = false">
       <div class="w-[600px] max-h-[80vh] bg-glass-bg border border-glass-border rounded-3xl overflow-hidden flex flex-col shadow-2xl">
         <div class="px-6 py-4 border-b border-glass-border flex justify-between items-center">
-          <h3 class="text-[14px] font-medium uppercase  text-white">Load Chemical Context</h3>
+          <h3 class="text-[14px] font-medium uppercase  text-white">Session Chemical Contexts</h3>
           <button @click="showLoadContextModal = false" class="w-6 h-6 flex-center text-white/60 hover:text-white" aria-label="Close load context"><X :size="15" /></button>
         </div>
         <div class="flex-1 overflow-y-auto custom-scrollbar p-4">
           <div v-if="chemicalStore.allContexts.length === 0" class="p-8 text-center text-white/40 text-[11px] uppercase ">
-            No saved contexts
+            No session contexts
           </div>
           <div v-else class="space-y-2">
             <div 
@@ -145,7 +145,7 @@
                 <div class="flex gap-3 text-[9px] text-white/60">
                   <span>Mols: {{ ctx.stats.mols }}</span>
                   <span>Mass: {{ ctx.stats.mass }}</span>
-                  <span>Stab: {{ ctx.stats.stab }}</span>
+                  <span>Persist: {{ ctx.stats.persist }}</span>
                   <span>React: {{ ctx.stats.react }}</span>
                 </div>
                 <div class="text-[9px] text-white/40 mt-1">{{ new Date(ctx.createdAt).toLocaleString() }}</div>
@@ -255,7 +255,7 @@ function saveCurrentContext() {
   if (contextMolecules.value.length === 0) return;
   const name = `Context ${new Date().toLocaleString()}`;
   chemicalStore.saveContext(name, contextMolecules.value);
-  uiStore.addToast({ type: 'success', title: 'Context saved', message: `${contextMolecules.value.length} molecules saved.` });
+  uiStore.addToast({ type: 'success', title: 'Session context kept', message: `${contextMolecules.value.length} molecules are available until this app session ends.` });
 }
 
 function loadContext(contextId) {
@@ -263,7 +263,7 @@ function loadContext(contextId) {
   if (loaded) {
     contextMolecules.value = loaded;
     showLoadContextModal.value = false;
-    uiStore.addToast({ type: 'success', title: 'Context loaded', message: `${loaded.length} molecules loaded into the designer.` });
+    uiStore.addToast({ type: 'success', title: 'Session context loaded', message: `${loaded.length} molecules loaded into the designer.` });
     nextTick(() => {
       if (mainPreview.value) {
         mainPreview.value.updateScene();
@@ -275,7 +275,7 @@ function loadContext(contextId) {
 
 function deleteContext(contextId) {
   chemicalStore.deleteContext(contextId);
-  uiStore.addToast({ type: 'warning', title: 'Context deleted', message: 'Saved chemical context removed.' });
+  uiStore.addToast({ type: 'warning', title: 'Session context deleted', message: 'The session-only chemical context was removed.' });
 }
 
 function addRandomChemicals() {
