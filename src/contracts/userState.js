@@ -1,4 +1,5 @@
 import { canonicalTonAddress } from './tonAddress.js';
+import { ECONOMY } from './economy.js';
 import { LAUNCH_TASKS, leagueForPollen, projectTaskState } from './progression.js';
 
 export function snapshotRevision(snapshot) {
@@ -40,9 +41,11 @@ export function isCompleteUserSnapshot(snapshot) {
     || snapshot.growth.used + snapshot.growth.reserved + snapshot.growth.remaining !== snapshot.growth.limit
     || !numericFields(snapshot.seeds, ['limit', 'used', 'remaining', 'resetsAt'])
     || snapshot.seeds.used + snapshot.seeds.remaining !== snapshot.seeds.limit
-    || !record(snapshot.dailyBonus) || typeof snapshot.dailyBonus.claimable !== 'boolean' || !integer(snapshot.dailyBonus.coins)
+    || !record(snapshot.dailyBonus) || typeof snapshot.dailyBonus.claimable !== 'boolean' || snapshot.dailyBonus.coins !== ECONOMY.dailyCoins
     || !record(snapshot.referral) || typeof snapshot.referral.code !== 'string'
     || !numericFields(snapshot.referral, ['count', 'qualifiedCount', 'licenseTarget'])
+    || snapshot.referral.licenseTarget !== ECONOMY.licenseReferralCount
+    || snapshot.referral.qualifiedCount > snapshot.referral.count
     || !nullableString(snapshot.referral.referredBy)
     || typeof snapshot.referral.vip !== 'boolean'
     || !nullableString(snapshot.walletAddress)

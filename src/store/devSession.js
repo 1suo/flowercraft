@@ -1,4 +1,5 @@
 import { POLLEN_LEAGUES, projectTaskState } from '../contracts/progression.js';
+import { ECONOMY } from '../contracts/economy.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const DEVELOPMENT_SESSION_VERSION = 1;
@@ -15,10 +16,10 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     license: { active: true, source: 'development', grantedAt: now },
     coins: 2_500,
     pollen: 250,
-    growth: { limit: 20_000, used: 0, reserved: 0, remaining: 20_000, resetsAt: now + 4 * 60 * 60 * 1_000, refillCost: 1_000 },
-    seeds: { limit: 100, used: 0, remaining: 100, resetsAt: now + 24 * 60 * 60 * 1_000 },
-    dailyBonus: { claimable: true, coins: 25 },
-    referral: { code: 'DEV-GARDEN', link: null, count: 0, qualifiedCount: 0, licenseTarget: 5, referredBy: null, vip: false },
+    growth: { limit: ECONOMY.licenseGrowthCells, used: 0, reserved: 0, remaining: ECONOMY.licenseGrowthCells, resetsAt: now + ECONOMY.growthWindowMs, refillCost: ECONOMY.licenseGrowthCells / ECONOMY.refillCellsPerCoin },
+    seeds: { limit: ECONOMY.licenseSeeds, used: 0, remaining: ECONOMY.licenseSeeds, resetsAt: now + 24 * 60 * 60 * 1_000 },
+    dailyBonus: { claimable: true, coins: ECONOMY.dailyCoins },
+    referral: { code: 'DEV-GARDEN', link: null, count: 0, qualifiedCount: 0, licenseTarget: ECONOMY.licenseReferralCount, referredBy: null, vip: false },
     acceptedGenerations: 0,
     mintedLineages: 0,
     walletAddress: null,
@@ -103,7 +104,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   const id = (prefix) => `${prefix}-dev-${++sequence}`;
   const recalculateGrowth = () => {
     snapshot.growth.remaining = Math.max(0, snapshot.growth.limit - snapshot.growth.used - snapshot.growth.reserved);
-    snapshot.growth.refillCost = Math.ceil(Math.max(0, snapshot.growth.limit - snapshot.growth.used) / 20);
+    snapshot.growth.refillCost = Math.ceil(Math.max(0, snapshot.growth.limit - snapshot.growth.used) / ECONOMY.refillCellsPerCoin);
   };
   const refreshTask = () => { snapshot.task = projectTaskState(developmentTaskIndex, developmentTaskProgress); };
   const updateTask = ({ age = 0, cellCount = 0 } = {}) => {
@@ -295,13 +296,13 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       };
     }
     if (action === 'listGarden') {
-      return { items: [...garden.values()].filter((item) => item.status !== 'superseded').sort((a, b) => b.updatedAt - a.updatedAt).map(clone), spotCount: gardenSpotCount, spotPrice: 100, placementRevision: gardenPlacementRevision };
+      return { items: [...garden.values()].filter((item) => item.status !== 'superseded').sort((a, b) => b.updatedAt - a.updatedAt).map(clone), spotCount: gardenSpotCount, spotPrice: ECONOMY.gardenSpotCoins, placementRevision: gardenPlacementRevision };
     }
     if (action === 'buyGardenSpot') {
-      if (snapshot.coins < 100) throw new Error('Not enough coins for another Garden spot.');
-      snapshot.coins -= 100;
+      if (snapshot.coins < ECONOMY.gardenSpotCoins) throw new Error('Not enough coins for another Garden spot.');
+      snapshot.coins -= ECONOMY.gardenSpotCoins;
       gardenSpotCount += 1;
-      return { spotCount: gardenSpotCount, spotPrice: 100, coins: snapshot.coins };
+      return { spotCount: gardenSpotCount, spotPrice: ECONOMY.gardenSpotCoins, coins: snapshot.coins };
     }
     if (action === 'setGardenSlot') {
       const item = garden.get(payload.nodeId);

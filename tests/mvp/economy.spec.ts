@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { LAUNCH_TASKS, POLLEN_LEAGUES, leagueForPollen as sharedLeagueForPollen, projectTaskState } from '../../src/contracts/progression.js';
 import { PRODUCTS as SHARED_PRODUCTS, PURCHASE_PRODUCTS } from '../../src/contracts/commerce.js';
+import { ECONOMY as SHARED_ECONOMY } from '../../src/contracts/economy.js';
 import { ECONOMY, LEAGUES, PRODUCTS, TASKS, auctionMinimumBid, leagueForPollen, resourceLimits } from '../../api/_utils/economy';
 
 describe('MVP economy', () => {
   it('uses the launch free and licensed limits', () => {
+    expect(ECONOMY).toBe(SHARED_ECONOMY);
     expect(resourceLimits(false)).toEqual({ growthCells: 2_000, seeds: 10 });
     expect(resourceLimits(true)).toEqual({ growthCells: 20_000, seeds: 100 });
     expect(ECONOMY.licenseReferralCount).toBe(5);

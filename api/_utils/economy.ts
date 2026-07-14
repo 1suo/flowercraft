@@ -1,29 +1,8 @@
 import { PRODUCTS as SHARED_PRODUCTS } from '../../src/contracts/commerce.js';
+import { ECONOMY as SHARED_ECONOMY } from '../../src/contracts/economy.js';
 import { LAUNCH_TASKS, POLLEN_LEAGUES, leagueForPollen as sharedLeagueForPollen } from '../../src/contracts/progression.js';
 
-export const ECONOMY = Object.freeze({
-  growthWindowMs: 4 * 60 * 60 * 1000,
-  growthReservationMs: 10 * 60 * 1000,
-  freeGrowthCells: 2_000,
-  licenseGrowthCells: 20_000,
-  freeSeeds: 10,
-  licenseSeeds: 100,
-  dailyCoins: 25,
-  referralCoins: 100,
-  generationMilestoneEvery: 10,
-  generationMilestoneCoins: 50,
-  qualifiedReferralGenerations: 10,
-  licenseReferralCount: 5,
-  refillCellsPerCoin: 20,
-  referredPaymentCoinPercent: 10,
-  auctionFeeBps: 500,
-  auctionDurationMs: 24 * 60 * 60 * 1000,
-  auctionExtensionWindowMs: 5 * 60 * 1000,
-  auctionExtensionMs: 5 * 60 * 1000,
-  auctionMinIncrementCoins: 10,
-  auctionMinIncrementPercent: 5,
-  gardenSpotCoins: 100,
-});
+export const ECONOMY = SHARED_ECONOMY;
 
 export const PRODUCTS = SHARED_PRODUCTS;
 

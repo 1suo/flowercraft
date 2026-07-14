@@ -14,5 +14,6 @@ describe('user state contract wiring', () => {
     expect(mainStoreSource).toMatch(/snapshot\.value\.id[\s\S]*user\.id[\s\S]*clearSessionState\(\)/);
     expect(mainStoreSource.match(/clearSessionState\(\)/g)?.length).toBeGreaterThanOrEqual(2);
     expect(mainStoreSource).toMatch(/league = computed[\s\S]*POLLEN_LEAGUES\[0\]/);
+    expect(mainStoreSource).toMatch(/licenseTarget: ECONOMY\.licenseReferralCount/);
   });
 });

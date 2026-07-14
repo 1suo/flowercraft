@@ -6,6 +6,7 @@ import { apiErrorMessage } from './apiError.js';
 import { normalizeTelegramLaunch } from './telegramLaunch.js';
 import { placementRevision as normalizePlacementRevision } from '../contracts/gardenState.js';
 import { POLLEN_LEAGUES } from '../contracts/progression.js';
+import { ECONOMY } from '../contracts/economy.js';
 import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../contracts/userState.js';
 
 const requestId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
@@ -37,7 +38,7 @@ export const useStore = defineStore('main', () => {
   const growth = computed(() => snapshot.value?.growth || { limit: 0, used: 0, reserved: 0, remaining: 0, resetsAt: 0, refillCost: 0 });
   const seeds = computed(() => snapshot.value?.seeds || { limit: 0, used: 0, remaining: 0, resetsAt: 0 });
   const referral = computed(() => ({
-    ...(snapshot.value?.referral || { code: '', count: 0, qualifiedCount: 0, licenseTarget: 5, vip: false }),
+    ...(snapshot.value?.referral || { code: '', count: 0, qualifiedCount: 0, licenseTarget: ECONOMY.licenseReferralCount, vip: false }),
     link: referralLink.value,
   }));
   const task = computed(() => snapshot.value?.task || { complete: false, current: null, upcoming: [] });

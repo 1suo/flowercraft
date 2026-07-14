@@ -62,6 +62,9 @@ describe('application data contracts', () => {
     expect(isCompleteUserSnapshot(snapshot({ task: { ...activeTask, current: { ...activeTask.current, claimable: false } } }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ league: { id: 'eden', name: 'Eden', min: 10_000, max: Number.MAX_SAFE_INTEGER } }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ walletAddress: 42 }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ dailyBonus: { claimable: true, coins: 99 } }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ referral: { ...current.referral, licenseTarget: 9 } }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ referral: { ...current.referral, count: 0, qualifiedCount: 1 } }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ walletAddress: Address.parse(`0:${'0'.repeat(64)}`).toString() }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ walletAddress: `0:${'0'.repeat(64)}` }))).toBe(true);
     const parts = userSnapshotParts(snapshot({ acquiredNodeIds: ['n1', 'n1'], referral: { ...current.referral, link: 'https://t.me/example' } }));
