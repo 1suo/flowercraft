@@ -190,7 +190,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/action === 'attachTon'[\s\S]*tonAttachedAt: now[\s\S]*pollenActiveAt: now/);
     expect(gameApiSource).toMatch(/action === 'collectGarden'[\s\S]*gardenNodeDoc[\s\S]*const pollenActive[\s\S]*const pollen = pollenActive/);
     expect(gardenStoreSource).toMatch(/const pollenActive[\s\S]*pendingPollen: pollenActive\(item\)[\s\S]*uncheckpointedPollen:/);
-    expect(gardenTabSource).toMatch(/badge\.pollenActive[\s\S]*class="mint-label[^"]*fc-control-chain/);
+    expect(gardenTabSource).toMatch(/badge\.pollenActive[\s\S]*class="garden-indicator garden-pollen"[\s\S]*class="flower-detail fc-surface-strong"[\s\S]*fc-control-chain fc-control-chain-primary/);
   });
 
   it('settles growth reservations before exposing another Lab action', () => {
@@ -206,7 +206,8 @@ describe('non-destructive lineage and Garden persistence', () => {
 
   it('places from free scene cells and reserves the projected control for purchases', () => {
     expect(gardenTabSource).toMatch(/class="lot-controls"[\s\S]*fc-control-commerce-primary[\s\S]*@click\.stop="buyLot\(lot\)"/);
-    expect(gardenTabSource).toMatch(/<Coins[\s\S]*Buy spot[\s\S]*garden\.spotPrice \}\} coins/);
+    expect(gardenTabSource).toMatch(/<Coins[\s\S]*<b>\{\{ garden\.spotPrice \}\}<\/b>/);
+    expect(gardenTabSource).not.toMatch(/Buy spot|coins<\/small>/);
     expect(gardenTabSource).not.toMatch(/<Plus|<span>Place<\/span>|openFreeLot/);
     expect(gardenTabSource).toMatch(/translate3d\(\$\{lot\.x\}px, \$\{lot\.y\}px, 0\) translate\(-50%, -50%\)/);
     expect(gardenTabSource).toMatch(/if \(!item && isBuyCell\) \{[\s\S]*kind: 'buy'/);
@@ -221,10 +222,10 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenTabSource).toMatch(/anchorIsVisible[\s\S]*intersectObjects/);
   });
 
-  it('uses free orbit controls and compact top-center Garden resource labels', () => {
+  it('uses free orbit controls and minimal Garden resource indicators', () => {
     expect(gardenTabSource).toMatch(/anchor: new THREE\.Vector3\(x, y \+ 0\.25, z\)/);
     expect(gardenTabSource).toMatch(/translate\(-50%, 12px\)/);
-    expect(gardenTabSource).toMatch(/badge\.age[\s\S]*Clock3[\s\S]*badge\.pollenActive[\s\S]*Sparkles[\s\S]*class="mint-label[^"]*fc-control-chain[\s\S]*Sprout[\s\S]*badge\.pendingSeeds/);
+    expect(gardenTabSource).toMatch(/class="slot-indicators"[\s\S]*Clock3[\s\S]*badge\.pollenActive[\s\S]*Sparkles[\s\S]*Sprout[\s\S]*badge\.pendingSeeds/);
     expect(gardenTabSource).toMatch(/badge\.lod = camera\.zoom >= 0\.95 \? 'close' : 'hidden'/);
     expect(gardenTabSource).not.toMatch(/lod-near|lod-medium|lod-far/);
     expect(gardenTabSource).toMatch(/ownNodeId[\s\S]*hit\.object\.userData\?\.isFlower[\s\S]*nodeId === ownNodeId[\s\S]*anchorIsVisible\(badge\.anchor, projected, badge\.nodeId\)/);
@@ -235,17 +236,18 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenTabSource).toMatch(/GARDEN_FORWARD_POLAR_DEG = 90[\s\S]*GARDEN_MIN_LOCAL_X_PITCH_DEG = 0[\s\S]*GARDEN_MAX_LOCAL_X_PITCH_DEG = 75[\s\S]*GARDEN_MIN_POLAR_DEG[\s\S]*GARDEN_MAX_POLAR_DEG/);
     expect(gardenTabSource).toMatch(/controls\.minPolarAngle = THREE\.MathUtils\.degToRad\(GARDEN_MIN_POLAR_DEG\)[\s\S]*controls\.maxPolarAngle = THREE\.MathUtils\.degToRad\(GARDEN_MAX_POLAR_DEG\)/);
     expect(gardenTabSource).not.toMatch(/angle-controls|rotateGarden|targetCameraYaw/);
-    expect(gardenTabSource).toMatch(/class="mint-label[^"]*fc-control-chain[\s\S]*mintBadge\(badge\)[\s\S]*await garden\.openInLab\(item\)[\s\S]*await lineageStore\.mintSelected\(tonConnectUI\)/);
-    expect(gardenTabSource).toMatch(/class="mint-label[^"]*fc-control-chain/);
+    expect(gardenTabSource).toMatch(/class="flower-detail fc-surface-strong"[\s\S]*Harvest[\s\S]*mintBadge\(selected\)[\s\S]*openSelected[\s\S]*requestRemoveSelected/);
+    expect(gardenTabSource).toMatch(/mintBadge\(selected\)[\s\S]*await garden\.openInLab\(item\)[\s\S]*await lineageStore\.mintSelected\(tonConnectUI\)/);
     expect(gardenTabSource).not.toMatch(/Mint to activate/);
     expect(gardenTabSource).toMatch(/--wind-x[\s\S]*--wind-y[\s\S]*@keyframes harvest-particle[\s\S]*translate\(var\(--wind-x\), var\(--wind-y\)\)/);
   });
 
-  it('makes Garden cell selection visible without expanding every flower action', () => {
+  it('makes Garden cell selection visible while moving actions into the detail panel', () => {
     expect(gardenTabSource).toMatch(/class="labels-toggle fc-icon-button"[\s\S]*Hide flower labels[\s\S]*Show flower labels[\s\S]*Eye[\s\S]*EyeOff/);
     expect(gardenTabSource).toMatch(/v-if="showLabels" class="slot-labels"[\s\S]*class="lot-controls"/);
-    expect(gardenTabSource).toMatch(/v-else-if="selected\?\.nodeId === badge\.nodeId" class="mint-label/);
-    expect(gardenTabSource).toMatch(/class="badge-actions"[\s\S]*class="fc-icon-button"[\s\S]*Open selected flower in Lab[\s\S]*class="remove fc-icon-button fc-control-danger"/);
+    expect(gardenTabSource).toMatch(/class="slot-indicators"[\s\S]*class="garden-indicator garden-age"[\s\S]*class="garden-indicator garden-pollen"[\s\S]*class="garden-indicator garden-seeds"/);
+    expect(gardenTabSource).toMatch(/class="flower-detail fc-surface-strong"[\s\S]*role="dialog"[\s\S]*Close Garden flower details[\s\S]*class="flower-detail-actions"[\s\S]*Open selected flower in Lab[\s\S]*class="fc-icon-button fc-control-danger"/);
+    expect(gardenTabSource).not.toMatch(/mint-label|badge-actions|slot-badge/);
     expect(gardenTabSource).toMatch(/isGardenCell = true[\s\S]*isGardenCellOutline: true[\s\S]*updateSelectedCell/);
     expect(gardenTabSource).toMatch(/const updateSelectedCell[\s\S]*activeSlot !== null && spotIndex === activeSlot[\s\S]*designTokens\.renderer\.gardenSelectionOutline/);
     expect(gardenTabSource).toMatch(/await garden\.resetPlacement\(selected\.value\)[\s\S]*selectedSlot\.value = null[\s\S]*rebuildScene\(\)/);

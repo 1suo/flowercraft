@@ -21,20 +21,12 @@
         @click.stop="showLabels = !showLabels"
       ><Eye v-if="showLabels" :size="17" aria-hidden="true" /><EyeOff v-else :size="17" aria-hidden="true" /></button>
       <div v-if="showLabels" class="slot-labels">
-        <div v-for="badge in badges" :key="badge.nodeId" class="slot-badge fc-surface" :class="{ expanded: selected?.nodeId === badge.nodeId }" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
-          <span class="badge-stat badge-age" :title="`Age ${badge.age} of ${badge.targetAge}`"><Clock3 :size="11" aria-hidden="true" /><b>Age {{ badge.age }}/{{ badge.targetAge }}</b></span>
-          <span v-if="badge.growthError" class="badge-stat growth-error" :title="badge.growthError"><b>Growth unavailable</b></span>
-          <span v-if="badge.pollenActive" class="badge-stat badge-yield" :title="`${badge.pendingPollen} pollen`"><Sparkles :size="11" aria-hidden="true" /><b>Pollen {{ badge.pendingPollen }}</b></span>
-          <button v-else-if="selected?.nodeId === badge.nodeId" class="mint-label fc-control fc-control-chain fc-control-chain-primary" :title="actionsForBadge(badge).mint.reason || 'Mint DNA to activate pollen'" aria-label="Mint DNA to activate pollen" :disabled="!mintInteractive(badge) || Boolean(lineageStore.mintingProgress)" @click.stop="mintBadge(badge)">
-            <span v-if="lineageStore.mintingProgress">{{ lineageStore.mintingProgress.current }}/{{ lineageStore.mintingProgress.total }}</span>
-            <template v-else><Wallet :size="11" aria-hidden="true" /><b>Mint</b></template>
-          </button>
-          <span class="badge-stat badge-seeds" :title="`${badge.pendingSeeds} seeds`"><Sprout :size="11" aria-hidden="true" /><b>Seeds {{ badge.pendingSeeds }}</b></span>
-          <span v-if="selected?.nodeId === badge.nodeId" class="badge-actions">
-            <button type="button" class="fc-icon-button" title="Open in Lab" aria-label="Open selected flower in Lab" :disabled="busy" @click.stop="openSelected"><FlaskConical :size="14" aria-hidden="true" /></button>
-            <button type="button" class="remove fc-icon-button fc-control-danger" :class="{ 'fc-control-danger-primary': removeConfirm }" :title="removeConfirm ? 'Confirm remove and reset growth' : 'Remove from Garden'" :aria-label="removeConfirm ? 'Confirm remove and reset growth' : 'Remove selected flower from Garden'" :disabled="!actionsFor(selected).remove.enabled" @click.stop="requestRemoveSelected"><X :size="14" aria-hidden="true" /></button>
-          </span>
-        </div>
+        <button v-for="badge in badges" :key="badge.nodeId" type="button" class="slot-indicators" :class="{ selected: selected?.nodeId === badge.nodeId }" :style="{ transform: `translate3d(${badge.x}px, ${badge.y}px, 0) translate(-50%, 12px)`, visibility: badge.visible ? 'visible' : 'hidden' }" :aria-label="`Open Garden flower at age ${badge.age} of ${badge.targetAge}`" @pointerdown.stop @pointerup.stop @click.stop="selectBadge(badge)">
+          <span class="garden-indicator garden-age" :title="`Age ${badge.age} of ${badge.targetAge}`"><Clock3 :size="11" aria-hidden="true" /><b>{{ badge.age }}/{{ badge.targetAge }}</b></span>
+          <span v-if="badge.pollenActive" class="garden-indicator garden-pollen" :title="`${badge.pendingPollen} pollen`"><Sparkles :size="11" aria-hidden="true" /><b>{{ badge.pendingPollen }}</b></span>
+          <span class="garden-indicator garden-seeds" :title="`${badge.pendingSeeds} seeds`"><Sprout :size="11" aria-hidden="true" /><b>{{ badge.pendingSeeds }}</b></span>
+          <span v-if="badge.growthError" class="garden-indicator garden-error" :title="badge.growthError">!</span>
+        </button>
       </div>
       <div class="lot-controls">
         <button
@@ -49,9 +41,27 @@
           @click.stop="buyLot(lot)"
         >
           <Coins :size="17" aria-hidden="true" />
-          <span class="buy-copy"><b>Buy spot</b><small>{{ garden.spotPrice }} coins</small></span>
+          <b>{{ garden.spotPrice }}</b>
         </button>
       </div>
+      <section v-if="selected" class="flower-detail fc-surface-strong" role="dialog" aria-label="Garden flower details" @pointerdown.stop @pointerup.stop>
+        <header class="flower-detail-header">
+          <span>G{{ selected.generation }}</span>
+          <button type="button" class="fc-icon-button" aria-label="Close Garden flower details" @click="clearSelection"><X :size="16" aria-hidden="true" /></button>
+        </header>
+        <div class="flower-detail-stats">
+          <span><Clock3 :size="14" aria-hidden="true" /><b>Age</b><i>{{ selectedBadge?.age || 0 }}/{{ selectedBadge?.targetAge || 0 }}</i></span>
+          <span><Sparkles :size="14" aria-hidden="true" /><b>Pollen</b><i>{{ garden.pollenActive(selected) ? selected.pendingPollen || 0 : 0 }}</i></span>
+          <span><Sprout :size="14" aria-hidden="true" /><b>Seeds</b><i>{{ selected.pendingSeeds || 0 }}</i></span>
+        </div>
+        <p v-if="selected.growthError" class="flower-detail-error">{{ selected.growthError }}</p>
+        <div class="flower-detail-actions">
+          <button type="button" class="fc-control fc-control-primary" :disabled="!actionsFor(selected).collect.enabled" @click="collectSelected"><Sparkles :size="15" aria-hidden="true" />Harvest</button>
+          <button v-if="!garden.pollenActive(selected)" type="button" class="fc-control fc-control-chain fc-control-chain-primary" :title="actionsFor(selected).mint.reason || 'Mint DNA to activate pollen'" :disabled="!mintInteractive(selected) || Boolean(lineageStore.mintingProgress)" @click="mintBadge(selected)"><span v-if="lineageStore.mintingProgress">{{ lineageStore.mintingProgress.current }}/{{ lineageStore.mintingProgress.total }}</span><template v-else><Wallet :size="15" aria-hidden="true" />Mint</template></button>
+          <button type="button" class="fc-icon-button" title="Open in Lab" aria-label="Open selected flower in Lab" :disabled="busy" @click="openSelected"><FlaskConical :size="15" aria-hidden="true" /></button>
+          <button type="button" class="fc-icon-button fc-control-danger" :class="{ 'fc-control-danger-primary': removeConfirm }" :title="removeConfirm ? 'Confirm remove and reset growth' : 'Remove from Garden'" :aria-label="removeConfirm ? 'Confirm remove and reset growth' : 'Remove selected flower from Garden'" :disabled="!actionsFor(selected).remove.enabled" @click="requestRemoveSelected"><X :size="15" aria-hidden="true" /></button>
+        </div>
+      </section>
       <div v-if="placementContextChoice" class="placement-context-overlay" @pointerdown.stop @pointerup.stop>
         <section class="placement-context-panel fc-surface-strong">
           <header>
@@ -131,6 +141,7 @@ const badges = ref<any[]>([]);
 const lotControls = ref<any[]>([]);
 const harvestBursts = ref<any[]>([]);
 const visibleItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === 'active' && item.slotIndex != null));
+const selectedBadge = computed(() => badges.value.find((badge: any) => badge.nodeId === selected.value?.nodeId) || null);
 const lineageNodes = computed<any[]>(() => Object.values(lineageStore.nodes).map((node: any) => ({ ...node, generationNum: Number(node.generation) || 0 })));
 const placeableNodeIds = computed(() => garden.inventory.filter((item: any) => {
   const node: any = lineageStore.nodes[item.nodeId];
@@ -154,7 +165,6 @@ const actionsFor = (item: any) => {
     harvestable: Boolean((garden.pollenActive(item) ? Number(item?.pendingPollen) || 0 : 0) || Math.min(Number(item?.pendingSeeds) || 0, Number(mainStore.seeds?.used) || 0)),
   });
 };
-const actionsForBadge = (badge: any) => actionsFor((garden.items as any[]).find((item: any) => item.nodeId === badge?.nodeId));
 const mintInteractive = (badge: any) => {
   const item: any = (garden.items as any[]).find((candidate: any) => candidate.nodeId === badge?.nodeId);
   const node: any = item ? lineageStore.nodes[item.nodeId] : null;
@@ -246,6 +256,14 @@ const updateSelectedCell = () => {
       object.material.opacity = isSelected ? 1 : 0.78;
     }
   });
+};
+
+const clearSelection = () => {
+  selected.value = null;
+  selectedSlot.value = null;
+  buySelected.value = false;
+  removeConfirm.value = false;
+  updateSelectedCell();
 };
 
 const updateCamera = () => {
@@ -417,8 +435,8 @@ const updateBadges = () => {
   }
   for (const lot of lotControls.value) {
     const projected = lot.anchor.clone().project(camera!);
-    lot.x = clampOverlayCoordinate((projected.x * 0.5 + 0.5) * width, width, 128);
-    lot.y = clampOverlayCoordinate((-projected.y * 0.5 + 0.5) * height, height, 48);
+    lot.x = clampOverlayCoordinate((projected.x * 0.5 + 0.5) * width, width, 72);
+    lot.y = clampOverlayCoordinate((-projected.y * 0.5 + 0.5) * height, height, 40);
     lot.lod = camera.zoom >= 0.95 ? 'close' : 'hidden';
     lot.visible = lot.lod === 'close' && anchorIsVisible(lot.anchor, projected);
   }
@@ -472,7 +490,7 @@ const mintBadge = async (badge: any) => {
   } finally { busy.value = false; }
 };
 
-const triggerHarvestFeedback = (item: any, event: PointerEvent, pollen: number, seeds: number) => {
+const triggerHarvestFeedback = (item: any, event: MouseEvent | PointerEvent, pollen: number, seeds: number) => {
   const startedAt = performance.now();
   const until = startedAt + 420;
   flowerGroup?.children.forEach((object: any) => {
@@ -484,6 +502,29 @@ const triggerHarvestFeedback = (item: any, event: PointerEvent, pollen: number, 
   const id = ++burstSequence;
   harvestBursts.value.push({ id, x: event.clientX - (bounds?.left || 0), y: event.clientY - (bounds?.top || 0), pollen, seeds });
   window.setTimeout(() => { harvestBursts.value = harvestBursts.value.filter((burst: any) => burst.id !== id); }, 1_200);
+};
+
+const collectItem = async (item: any, event: MouseEvent | PointerEvent) => {
+  const beforePollen = garden.pollenActive(item) ? Number(item.pendingPollen) || 0 : 0;
+  const beforeSeeds = Number(item.pendingSeeds) || 0;
+  if (!actionsFor(item).collect.enabled) {
+    triggerHarvestFeedback(item, event, 0, 0);
+    return;
+  }
+  busy.value = true;
+  try {
+    const result: any = await garden.collect(item);
+    const pollen = Number(result?.pollen ?? beforePollen) || 0;
+    const seeds = Number(result?.seeds ?? Math.min(beforeSeeds, Number(mainStore.seeds?.used) || 0)) || 0;
+    triggerHarvestFeedback(item, event, pollen, seeds);
+    ui.addToast({ type: 'success', title: 'Garden harvest', message: `${pollen} pollen · ${seeds} seed${seeds === 1 ? '' : 's'} collected.` });
+  } catch (error) {
+    ui.addToast({ type: 'error', title: 'Harvest failed', message: error instanceof Error ? error.message : 'Garden resources could not be collected.' });
+  } finally { busy.value = false; }
+};
+
+const collectSelected = (event: MouseEvent) => {
+  if (selected.value && !busy.value) void collectItem(selected.value, event);
 };
 
 const collectAtPointer = async (event: PointerEvent) => {
@@ -504,23 +545,7 @@ const collectAtPointer = async (event: PointerEvent) => {
   }
   const item = flowerHit.object.userData.item;
   selectBadge({ nodeId: item.nodeId });
-  const beforePollen = garden.pollenActive(item) ? Number(item.pendingPollen) || 0 : 0;
-  const beforeSeeds = Number(item.pendingSeeds) || 0;
-  const collectibleSeeds = Math.min(beforeSeeds, Number(mainStore.seeds?.used) || 0);
-  if (!actionsFor(item).collect.enabled) {
-    triggerHarvestFeedback(item, event, 0, 0);
-    return;
-  }
-  busy.value = true;
-  try {
-    const result: any = await garden.collect(item);
-    const pollen = Number(result?.pollen ?? beforePollen) || 0;
-    const seeds = Number(result?.seeds ?? Math.min(beforeSeeds, Number(mainStore.seeds?.used) || 0)) || 0;
-    triggerHarvestFeedback(item, event, pollen, seeds);
-    ui.addToast({ type: 'success', title: 'Garden harvest', message: `${pollen} pollen · ${seeds} seed${seeds === 1 ? '' : 's'} collected.` });
-  } catch (error) {
-    ui.addToast({ type: 'error', title: 'Harvest failed', message: error instanceof Error ? error.message : 'Garden resources could not be collected.' });
-  } finally { busy.value = false; }
+  await collectItem(item, event);
 };
 
 const buySelectedSpot = async () => {
@@ -614,9 +639,7 @@ const requestRemoveSelected = async () => {
   busy.value = true;
   try {
     await garden.resetPlacement(selected.value);
-    selected.value = null;
-    selectedSlot.value = null;
-    removeConfirm.value = false;
+    clearSelection();
     rebuildScene();
   } catch (error) {
     ui.addToast({ type: 'error', title: 'Removal failed', message: error instanceof Error ? error.message : 'The flower could not be removed.' });
@@ -764,22 +787,14 @@ onBeforeUnmount(() => {
 .labels-toggle { @apply absolute right-3 top-3 z-30; }
 .labels-toggle.labels-visible { @apply border-primary-400/30 text-primary-200; }
 .slot-labels { @apply pointer-events-none absolute inset-0 z-10 overflow-hidden; }
-.slot-badge {
-  @apply pointer-events-auto absolute left-0 top-0 grid min-h-9 grid-cols-2 gap-1 p-1.5 text-left;
-  width: min(9rem, calc(100vw - 1.5rem));
-  grid-template-areas: "age seeds" "yield yield" "error error" "actions actions";
-}
-.slot-badge.expanded { @apply border-primary-500/25; }
-.badge-stat { @apply flex h-5 min-w-0 items-center justify-start gap-1 rounded-full px-1 font-mono text-[8px] text-dark-200; }
-.badge-stat b { @apply font-normal; }
-.badge-age { grid-area: age; @apply text-primary-300; }
-.badge-yield { grid-area: yield; }
-.badge-seeds { grid-area: seeds; }
-.badge-stat.growth-error { grid-area: error; @apply text-red-300; }
-.mint-label { grid-area: yield; @apply h-9 w-full min-w-0 rounded-lg px-2 text-[8px]; }
-.mint-label b { @apply font-normal; }
-.badge-actions { grid-area: actions; @apply flex items-center justify-end gap-1 border-t border-white/10 pt-1; }
-.badge-actions button { @apply h-9 w-9 min-w-9 p-0; }
+.slot-indicators { @apply pointer-events-auto absolute left-0 top-0 flex items-center gap-1 text-left; }
+.slot-indicators.selected .garden-indicator { @apply border-primary-500/55 text-primary-200; }
+.garden-indicator { @apply inline-flex h-6 items-center gap-1 rounded-full border border-glass-border bg-dark-950/95 px-1.5 font-mono text-[8px] text-dark-200 shadow-sm; }
+.garden-indicator b { @apply font-normal; }
+.garden-age { @apply text-primary-300; }
+.garden-pollen { @apply text-purple-200; }
+.garden-seeds { @apply text-orange-200; }
+.garden-error { @apply border-red-400/45 text-red-300; }
 .harvest-burst { @apply pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap; }
 .harvest-burst b { @apply relative z-10 rounded-full border border-primary-400/20 bg-black/75 px-2 py-1 font-mono text-[8px] font-normal text-primary-200; animation: harvest-rise 1200ms ease-in-out forwards; }
 .harvest-burst i { @apply absolute left-1/2 top-1/2 h-1 w-1 rounded-full bg-primary-300/70; animation: harvest-particle 1050ms ease-out forwards; }
@@ -787,10 +802,21 @@ onBeforeUnmount(() => {
 @keyframes harvest-particle { from { opacity: 0; transform: translate(-2px, 2px) scale(.65); } 18% { opacity: .55; } to { opacity: 0; transform: translate(var(--wind-x), var(--wind-y)) scale(.35); } }
 .harvest-burst i { animation-delay: var(--delay); }
 .lot-controls { @apply pointer-events-none absolute inset-0 z-20 overflow-hidden; }
-.lot-control { @apply absolute left-0 top-0 h-12 min-w-32 justify-start rounded-xl px-3 text-left shadow-surface; }
-.buy-copy { @apply flex min-w-0 flex-col items-start leading-none; }
-.buy-copy b { @apply font-mono text-[9px] font-normal; }
-.buy-copy small { @apply mt-1 font-mono text-[7px] opacity-75; }
+.lot-control { @apply absolute left-0 top-0 h-10 min-w-0 rounded-lg px-2 text-[10px] shadow-surface; }
+.lot-control b { @apply font-mono font-normal; }
+.flower-detail { @apply absolute inset-x-3 bottom-3 z-30 flex flex-col gap-2 p-3; }
+.flower-detail-header { @apply flex items-center justify-between border-b border-glass-border pb-2; }
+.flower-detail-header > span { @apply font-mono text-[10px] text-primary-300; }
+.flower-detail-header button { @apply h-8 w-8; }
+.flower-detail-stats { @apply grid grid-cols-3 gap-2; }
+.flower-detail-stats > span { @apply flex min-w-0 flex-col gap-1 rounded-lg bg-dark-800 px-2 py-2 font-mono text-[8px] text-dark-300; }
+.flower-detail-stats svg { @apply text-primary-300; }
+.flower-detail-stats b { @apply font-normal text-dark-400; }
+.flower-detail-stats i { @apply truncate font-normal not-italic text-white; }
+.flower-detail-error { @apply text-[9px] leading-relaxed text-red-300; }
+.flower-detail-actions { @apply flex items-center gap-2 border-t border-glass-border pt-2; }
+.flower-detail-actions > .fc-control { @apply h-10 flex-1 px-3; }
+.flower-detail-actions > .fc-icon-button { @apply h-10 w-10; }
 .placement-context-overlay { @apply pointer-events-auto absolute inset-0 z-40 flex items-end justify-center bg-black/65 p-3 backdrop-blur-sm; }
 .placement-context-panel { @apply flex w-full max-w-sm flex-col gap-1 p-2; }
 .placement-context-panel header { @apply flex items-center justify-between gap-2 border-b border-glass-border pb-2; }
