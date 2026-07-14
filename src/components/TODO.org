@@ -196,6 +196,13 @@
    4. Labels LOD should appear on close view, with text labels. Age should contain max, as before. Current popup w/ "lab, store, delete" should appear there in label; no "store" and "delete",  but "remove" which removes from garden cell, warn that it will reset growth.
 
 *** Agent Notes
+    [2026-07-14] Unified Garden purchase and Lab growth-refill coin glyphs.
+    Files changed: src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, tests/mvp/persistenceContracts.spec.ts, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: The Garden Buy control and both Lab refill render paths now use the same compact 2x2 coin glyph with their numeric amount, replacing mismatched Lucide coin icons while retaining amber commerce semantics.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-14] Corrected Garden empty-cell labels and pitch naming.
     Files changed: src/components/GardenTab.vue, tests/mvp/persistenceContracts.spec.ts
     Docs updated: src/components/README.md, src/components/TODO.org
