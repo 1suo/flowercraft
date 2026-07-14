@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bumpUserRevision, createUserRecord, normalizePhotoUrl, rollUserRecord, sameUserSnapshotContent, spendCoins, taskSnapshot, userSnapshot } from '../../api/_utils/users';
+import { bumpUserRevision, createUserRecord, hasVisibleUserChange, normalizePhotoUrl, rollUserRecord, sameUserSnapshotContent, spendCoins, taskSnapshot, userSnapshot } from '../../api/_utils/users';
 
 const telegram = { id: 42, first_name: 'Ada', username: 'ada' };
 
@@ -22,6 +22,15 @@ describe('MVP user state', () => {
     expect(userSnapshot(user, 2).stateRevision).toBe(1);
     expect(sameUserSnapshotContent(userSnapshot(user, 2), { ...userSnapshot(user, 2), stateRevision: 99 })).toBe(true);
     expect(sameUserSnapshotContent(userSnapshot(user, 2), { ...userSnapshot(user, 2), coins: 1 })).toBe(false);
+  });
+
+  it('detects request-time visible changes from the stored sync boundary', () => {
+    const start = Date.UTC(2026, 0, 1);
+    const source = createUserRecord(telegram, start);
+    source.lastSync = start;
+    expect(hasVisibleUserChange(source, rollUserRecord(source, start + 1), start + 1)).toBe(false);
+    expect(hasVisibleUserChange(source, rollUserRecord(source, start + 4 * 60 * 60 * 1000), start + 4 * 60 * 60 * 1000)).toBe(true);
+    expect(hasVisibleUserChange(source, { ...rollUserRecord(source, start + 1), walletAddress: 'wallet' }, start + 1)).toBe(true);
   });
 
   it('accepts only bounded HTTPS Telegram profile photos', () => {

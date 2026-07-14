@@ -1,7 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db } from './_utils/database.js';
 import { ApiError, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
-import { bumpUserRevision, createUserRecord, normalizePhotoUrl, normalizeUsername, notificationWrite, rollUserRecord, sameUserSnapshotContent, userSnapshot } from './_utils/users.js';
+import { bumpUserRevision, createUserRecord, hasVisibleUserChange, normalizePhotoUrl, normalizeUsername, notificationWrite, rollUserRecord, sameUserSnapshotContent, userSnapshot } from './_utils/users.js';
 import { VIP_USERNAMES } from './_utils/economy.js';
 
 async function releaseExpiredReservations(userId: string, now: number) {
@@ -13,7 +13,8 @@ async function releaseExpiredReservations(userId: string, now: number) {
   await db.runTransaction(async (tx) => {
     const userDoc = await tx.get(userRef);
     if (!userDoc.exists) return;
-    const user = rollUserRecord(userDoc.data() || {}, now);
+    const source = userDoc.data() || {};
+    const user = rollUserRecord(source, now);
     const freshReservations = await Promise.all(expired.map((reservation) => tx.get(reservation.ref)));
     let released = 0;
     for (let index = 0; index < expired.length; index += 1) {
@@ -24,7 +25,7 @@ async function releaseExpiredReservations(userId: string, now: number) {
       tx.update(reservation.ref, { status: 'expired', releasedAt: now });
     }
     user.growth.reservedCells = Math.max(0, user.growth.reservedCells - released);
-    if (released) bumpUserRevision(user);
+    if (hasVisibleUserChange(source, user, now)) bumpUserRevision(user);
     tx.set(userRef, user);
   });
 }

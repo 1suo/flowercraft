@@ -219,6 +219,11 @@ export function sameUserSnapshotContent(left: Record<string, any>, right: Record
   return JSON.stringify(leftContent) === JSON.stringify(rightContent);
 }
 
+export function hasVisibleUserChange(source: UserRecord, next: UserRecord, now = Date.now()) {
+  const previousSyncAt = Number.isFinite(Number(source?.lastSync)) ? Number(source.lastSync) : now;
+  return !sameUserSnapshotContent(userSnapshot(source, previousSyncAt), userSnapshot(next, now));
+}
+
 export function notificationWrite(
   tx: Transaction,
   db: Database,

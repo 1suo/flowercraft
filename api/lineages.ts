@@ -11,7 +11,7 @@ import { Genotype } from '../src/flower/genotype.js';
 import { ECONOMY } from './_utils/economy.js';
 import { publishNodePreview, withPreviewUrls } from './_utils/previews.js';
 import { gardenProtectionFor, lineageNodeForUser, lineageOwnership } from '../src/contracts/lineage.js';
-import { bumpUserRevision, rollUserRecord, userSnapshot } from './_utils/users.js';
+import { bumpUserRevision, hasVisibleUserChange, rollUserRecord, userSnapshot } from './_utils/users.js';
 
 const GARDEN_STEP_MS = 60_000;
 // Bound the lineage and Garden document writes held by one serializable transaction.
@@ -28,10 +28,10 @@ function serializeGarden(doc: DocumentSnapshot) {
 }
 
 function userWithWallet(userDoc: DocumentSnapshot, walletAddress: string, now: number, forceRevision = false) {
-  const user = rollUserRecord(userDoc.data() || {}, now);
-  const walletChanged = user.walletAddress !== walletAddress;
+  const source = userDoc.data() || {};
+  const user = rollUserRecord(source, now);
   user.walletAddress = walletAddress;
-  if (walletChanged || forceRevision) bumpUserRevision(user);
+  if (forceRevision || hasVisibleUserChange(source, user, now)) bumpUserRevision(user);
   return user;
 }
 

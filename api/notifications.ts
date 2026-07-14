@@ -1,7 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db } from './_utils/database.js';
 import { ApiError, asInteger, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
-import { bumpUserRevision, rollUserRecord, sameUserSnapshotContent, userSnapshot } from './_utils/users.js';
+import { bumpUserRevision, hasVisibleUserChange, rollUserRecord, userSnapshot } from './_utils/users.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
@@ -41,11 +41,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       });
       const now = Date.now();
-      const previousSyncAt = Number(userDoc.data()?.lastSync) || now;
-      const previousSnapshot = userSnapshot(userDoc.data() || {}, previousSyncAt);
-      const user = rollUserRecord(userDoc.data() || {}, now);
+      const source = userDoc.data() || {};
+      const user = rollUserRecord(source, now);
       user.unreadNotifications = Math.max(0, user.unreadNotifications - marked);
-      if (marked || !sameUserSnapshotContent(previousSnapshot, userSnapshot(user, now))) bumpUserRevision(user);
+      if (hasVisibleUserChange(source, user, now)) bumpUserRevision(user);
       tx.set(userRef, user);
       return { marked, user };
     });
