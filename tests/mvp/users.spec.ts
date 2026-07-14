@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Address } from '@ton/core';
 import { bumpUserRevision, createUserRecord, hasVisibleUserChange, normalizePhotoUrl, rollUserRecord, sameUserSnapshotContent, spendCoins, taskSnapshot, userSnapshot } from '../../api/_utils/users';
+import { isCompleteUserSnapshot } from '../../src/contracts/userState.js';
 
 const telegram = { id: 42, first_name: 'Ada', username: 'ada' };
 
@@ -16,6 +17,16 @@ describe('MVP user state', () => {
     expect(snapshot.growth.remaining).toBe(2_000);
     expect(snapshot.growth.refillCost).toBe(0);
     expect(snapshot.seeds.remaining).toBe(10);
+  });
+
+  it('repairs a legacy record missing its snapshot id from Telegram identity', () => {
+    const user = createUserRecord(telegram, 1);
+    delete user.id;
+
+    const snapshot = userSnapshot(user, 2);
+
+    expect(snapshot.id).toBe(String(telegram.id));
+    expect(isCompleteUserSnapshot(snapshot)).toBe(true);
   });
 
   it('prices growth refill by consumed cells', () => {

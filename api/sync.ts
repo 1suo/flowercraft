@@ -65,6 +65,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const previousSnapshot = isNew ? null : userSnapshot(existing, previousSyncAt);
       let user = isNew ? createUserRecord(telegram, now) : rollUserRecord(existing, now);
       const username = verifiedUsername;
+      user.id = userId;
+      user.telegramId = telegram.id;
       user.name = String(telegram.username || [telegram.first_name, telegram.last_name].filter(Boolean).join(' ') || user.name || 'Anonymous').slice(0, 64);
       user.username = username;
       user.photoUrl = normalizePhotoUrl(telegram.photo_url) || user.photoUrl || null;

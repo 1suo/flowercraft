@@ -100,7 +100,7 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
     ? { day, used: nonNegativeInteger(source.seeds?.used) }
     : { day, used: 0 };
   const user = {
-    id: boundedString(source.id, 32),
+    id: boundedString(source.id ?? source.telegramId, 32),
     telegramId: nonNegativeInteger(source.telegramId),
     name: boundedString(source.name, 64, 'Anonymous') || 'Anonymous',
     username: normalizeUsername(boundedString(source.username, 64)),

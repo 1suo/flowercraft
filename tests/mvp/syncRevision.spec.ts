@@ -5,6 +5,7 @@ import mainStoreSource from '../../src/store/index.js?raw';
 
 describe('session sync revision contract', () => {
   it('revisions only changes visible in the complete user snapshot', () => {
+    expect(syncApiSource).toMatch(/user\.id = userId[\s\S]*user\.telegramId = telegram\.id/);
     expect(syncApiSource).toMatch(/previousSyncAt[\s\S]*previousSnapshot[\s\S]*userSnapshot\(existing, previousSyncAt\)/);
     expect(syncApiSource).toMatch(/sameUserSnapshotContent\(previousSnapshot, userSnapshot\(user, now\)\)[\s\S]*bumpUserRevision\(user\)/);
     expect(syncApiSource).toMatch(/user\.lastSync = now[\s\S]*sameUserSnapshotContent/);

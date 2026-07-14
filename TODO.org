@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Repaired legacy authenticated identity during staging session synchronization.
+     Files changed: api/_utils/users.ts, api/sync.ts, tests/mvp/{users,syncRevision}.spec.ts
+     Docs updated: api/NEOLIT.md (CONTAINER), api/README.md (CONTAINER), TODO.org
+     Notes: The startup failure occurred at `/api/sync`, before Lab/refill state. Exact client validation rejects a snapshot with an empty id, while existing-record normalization trusted the embedded persisted id even though Telegram authentication and the user document path already provide the authoritative identity. Sync now overwrites both identity fields from verified Telegram data, and general record normalization falls back from a missing id to the persisted Telegram id. The repaired legacy snapshot passes the complete shared contract. Code commit: 1933a19. All 27 focused user/sync/application tests pass. The full suite currently has 140 passing and three failures caused by concurrent ActionButtons/PhylogeneticTree edits; Vue typechecking is likewise blocked by five missing helpers in that concurrently edited PhylogeneticTree.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Added the missing refill recovery transition for orphaned growth reservations.
      Files changed: api/game.ts, src/store/devSession.js, src/components/lab/PhytoLab.vue, tests/mvp/{devSession,economy}.spec.ts
      Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md (CONTAINER), src/{store,contracts}/NEOLIT.md (COMPONENT), src/components/lab/NEOLIT.md (COMPONENT), related README.md files, TODO.org
