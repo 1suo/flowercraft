@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Unified visible user-state revision checks across non-game persistence paths.
+     Files changed: api/_utils/users.ts, api/{lineages,sync,notifications}.ts, tests/mvp/{users,syncRevision,notificationState,lineageUserState}.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: A shared hasVisibleUserChange comparison evaluates stored state at its prior lastSync boundary against the fully mutated request-time snapshot. Wallet attachment/acquisition, expired reservation release, and notification reads now advance stateRevision once for any combined visible change, including growth/seed/daily rollover, without separate double bumps. Code commit: faefd4b. Fifteen focused tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Made notification mutation counts and rollover revisions truthful.
      Files changed: api/notifications.ts, tests/mvp/notificationState.spec.ts
      Docs updated: api/README.md (CONTAINER), TODO.org
