@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Scoped leaderboard and notification reads to the active account.
+     Files changed: src/store/index.js, tests/mvp/userStateWiring.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Authentication loss/account changes now clear leaderboard and notification rows and invalidate their pending reads along with other session state. Only the latest page response applies, notification pages deduplicate by id, and mark-read invalidates overlapping reads before and after its mutation so stale unread rows cannot return. Code commit: 17628ff. Twenty-six focused state/notification/development tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Rejected stale Chain and Market catalog reads.
      Files changed: src/store/marketStore.js, src/components/market/DnaMarketSection.vue, tests/mvp/marketStateContracts.spec.ts
      Docs updated: src/components/market/README.md (COMPONENT), TODO.org
