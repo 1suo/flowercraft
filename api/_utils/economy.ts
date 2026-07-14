@@ -1,3 +1,6 @@
+import { PRODUCTS as SHARED_PRODUCTS } from '../../src/contracts/commerce.js';
+import { LAUNCH_TASKS, POLLEN_LEAGUES } from '../../src/contracts/progression.js';
+
 export const ECONOMY = Object.freeze({
   growthWindowMs: 4 * 60 * 60 * 1000,
   growthReservationMs: 10 * 60 * 1000,
@@ -22,16 +25,7 @@ export const ECONOMY = Object.freeze({
   gardenSpotCoins: 100,
 });
 
-export const PRODUCTS = Object.freeze({
-  license: { id: 'license', title: 'Edenica License', description: 'Lifetime licensed limits and Chemistry access', stars: 1_000, license: true },
-  // Existing unpaid/late Telegram invoices retain their historical product id.
-  premium: { id: 'premium', title: 'Edenica License', description: 'Lifetime licensed limits and Chemistry access', stars: 1_000, license: true, legacy: true },
-  coins_100: { id: 'coins_100', title: '100 Edenica Coins', description: '100 app-local FlowerCraft coins', stars: 25, coins: 100 },
-  coins_500: { id: 'coins_500', title: '500 Edenica Coins', description: '500 app-local FlowerCraft coins', stars: 100, coins: 500 },
-  coins_1000: { id: 'coins_1000', title: '1,000 Edenica Coins', description: '1,000 app-local FlowerCraft coins', stars: 180, coins: 1_000 },
-  coins_5000: { id: 'coins_5000', title: '5,000 Edenica Coins', description: '5,000 app-local FlowerCraft coins', stars: 800, coins: 5_000 },
-  coins_10000: { id: 'coins_10000', title: '10,000 Edenica Coins', description: '10,000 app-local FlowerCraft coins', stars: 1_500, coins: 10_000 },
-});
+export const PRODUCTS = SHARED_PRODUCTS;
 
 export const TASKS = LAUNCH_TASKS;
 export const LEAGUES = POLLEN_LEAGUES;
@@ -65,4 +59,3 @@ export function auctionMinimumBid(currentBid: number, openingBid: number) {
     Math.ceil(currentBid * ECONOMY.auctionMinIncrementPercent / 100),
   );
 }
-import { LAUNCH_TASKS, POLLEN_LEAGUES } from '../../src/contracts/progression.js';

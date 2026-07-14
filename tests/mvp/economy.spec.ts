@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LAUNCH_TASKS, POLLEN_LEAGUES, projectTaskState } from '../../src/contracts/progression.js';
-import { ECONOMY, LEAGUES, TASKS, auctionMinimumBid, leagueForPollen, resourceLimits } from '../../api/_utils/economy';
+import { PRODUCTS as SHARED_PRODUCTS, PURCHASE_PRODUCTS } from '../../src/contracts/commerce.js';
+import { ECONOMY, LEAGUES, PRODUCTS, TASKS, auctionMinimumBid, leagueForPollen, resourceLimits } from '../../api/_utils/economy';
 
 describe('MVP economy', () => {
   it('uses the launch free and licensed limits', () => {
@@ -27,5 +28,11 @@ describe('MVP economy', () => {
     expect(LEAGUES).toBe(POLLEN_LEAGUES);
     expect(projectTaskState(1, { maxCells: 100 })).toMatchObject({ index: 1, current: { id: 'cells-100', claimable: true } });
     expect(projectTaskState(LAUNCH_TASKS.length, {})).toEqual({ complete: true, index: 4, current: null, upcoming: [] });
+  });
+
+  it('shares the visible Stars catalog with server validation', () => {
+    expect(PRODUCTS).toBe(SHARED_PRODUCTS);
+    expect(PURCHASE_PRODUCTS.map((product) => product.id)).toEqual(['license', 'coins_100', 'coins_500', 'coins_1000', 'coins_5000', 'coins_10000']);
+    expect(PURCHASE_PRODUCTS).not.toContainEqual(expect.objectContaining({ legacy: true }));
   });
 });

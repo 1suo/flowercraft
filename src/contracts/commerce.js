@@ -1,0 +1,12 @@
+export const PRODUCTS = Object.freeze({
+  license: { id: 'license', title: 'Edenica License', description: 'Lifetime Chemistry access, 20,000 growth cells, and 100 daily seeds.', stars: 1_000, license: true },
+  // Existing unpaid/late Telegram invoices retain their historical product id.
+  premium: { id: 'premium', title: 'Edenica License', description: 'Lifetime Chemistry access, 20,000 growth cells, and 100 daily seeds.', stars: 1_000, license: true, legacy: true },
+  coins_100: { id: 'coins_100', title: '100 Coins', description: 'App-local growth, auction, and lineage currency.', stars: 25, coins: 100 },
+  coins_500: { id: 'coins_500', title: '500 Coins', description: 'A compact coin reserve.', stars: 100, coins: 500 },
+  coins_1000: { id: 'coins_1000', title: '1,000 Coins', description: 'Best for active lineage bidding.', stars: 180, coins: 1_000 },
+  coins_5000: { id: 'coins_5000', title: '5,000 Coins', description: 'Large Garden reserve.', stars: 800, coins: 5_000 },
+  coins_10000: { id: 'coins_10000', title: '10,000 Coins', description: 'Maximum launch coin pack.', stars: 1_500, coins: 10_000 },
+});
+
+export const PURCHASE_PRODUCTS = Object.freeze(Object.values(PRODUCTS).filter((product) => !product.legacy));

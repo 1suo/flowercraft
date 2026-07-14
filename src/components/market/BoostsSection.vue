@@ -18,17 +18,11 @@ import { Crown } from 'lucide-vue-next';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore';
 import { projectAccountActions } from '../../contracts/actionState.js';
+import { PURCHASE_PRODUCTS } from '../../contracts/commerce.js';
 const store = useStore();
 const ui = useUiStore();
 const buying = ref('');
-const products = [
-  { id: 'license', title: 'Edenica License', description: 'Lifetime Chemistry access, 20,000 growth cells, and 100 daily seeds.', stars: 1000 },
-  { id: 'coins_100', title: '100 Coins', description: 'App-local growth, auction, and lineage currency.', stars: 25 },
-  { id: 'coins_500', title: '500 Coins', description: 'A compact coin reserve.', stars: 100 },
-  { id: 'coins_1000', title: '1,000 Coins', description: 'Best for active lineage bidding.', stars: 180 },
-  { id: 'coins_5000', title: '5,000 Coins', description: 'Large garden reserve.', stars: 800 },
-  { id: 'coins_10000', title: '10,000 Coins', description: 'Maximum launch coin pack.', stars: 1500 },
-];
+const products = PURCHASE_PRODUCTS;
 const productAction = (id: string) => {
   const actions = projectAccountActions({ busy: Boolean(buying.value), connected: store.authenticated, licenseActive: store.license.active, paymentsAvailable: store.paymentsAvailable });
   return id === 'license' ? actions.buyLicense : actions.buyCoins;

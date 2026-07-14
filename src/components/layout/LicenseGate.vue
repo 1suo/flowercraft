@@ -4,7 +4,7 @@
       <LockKeyhole :size="32" class="text-orange-500" />
       <h2>EDENICA LICENSE</h2>
       <p>Unlock Chemistry, 20,000 growth cells every four hours, and 100 mutation seeds each day.</p>
-      <button :disabled="!actions.buyLicense.enabled" :title="actions.buyLicense.reason" @click="buy">{{ buying ? 'OPENING…' : store.license.active ? 'LICENSE ACTIVE' : 'BUY FOR 1,000 STARS' }}</button>
+      <button :disabled="!actions.buyLicense.enabled" :title="actions.buyLicense.reason" @click="buy">{{ buying ? 'OPENING…' : store.license.active ? 'LICENSE ACTIVE' : `BUY FOR ${PRODUCTS.license.stars.toLocaleString()} STARS` }}</button>
       <span>Or invite five growers who each accept ten generations.</span>
     </main>
   </div>
@@ -15,6 +15,7 @@ import { LockKeyhole } from 'lucide-vue-next';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore';
 import { projectAccountActions } from '../../contracts/actionState.js';
+import { PRODUCTS } from '../../contracts/commerce.js';
 const emit = defineEmits(['purchased']);
 const store = useStore();
 const ui = useUiStore();
