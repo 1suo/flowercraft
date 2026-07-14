@@ -41,10 +41,11 @@ export async function listSpecimens(userId) {
   if (!db) return [];
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readonly');
-    const request = transaction.objectStore(STORE_NAME).getAll();
+    const scopedUserId = String(userId || 'local');
+    const prefix = `${scopedUserId}:`;
+    const range = globalThis.IDBKeyRange?.bound(prefix, `${prefix}\uffff`);
+    const request = transaction.objectStore(STORE_NAME).getAll(range);
     request.onsuccess = () => {
-      const scopedUserId = String(userId || 'local');
-      const prefix = `${scopedUserId}:`;
       resolve((request.result || []).filter((record) => (
         !record.garden
         && (record.userId === scopedUserId || String(record.key).startsWith(prefix))
