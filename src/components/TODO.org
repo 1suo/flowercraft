@@ -1,5 +1,13 @@
 * UI TODO list
 
+** WAITING App-wide mobile UI system consolidation
+*** Agent Notes
+    [2026-07-14] Consolidated the active mobile UI around one layout and semantic action system.
+    Files changed: tailwind.config.js, src/assets/base.css, src/App.vue, src/components/ChemicalRenderer.vue, src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, src/components/lab/GenotypeViewer.vue, src/components/lab/LabPanel.vue, src/components/lab/LineageTreeDialog.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/components/layout/*.vue, src/components/market/*.vue, src/components/social/*.vue, src/components/ui/*.vue, src/guide/GuideApp.vue, src/guide/GuideView.vue, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/ui/README.md, src/components/layout/README.md, src/components/lab/README.md, src/components/market/README.md, src/components/social/README.md, src/guide/README.md, src/components/TODO.org
+    Notes: Preserved JetBrains Mono. App.vue exclusively owns 100dvh while shell header/navigation own vertical safe areas. Green now means biological progress/positive commit, rose variation, violet TON, amber Stars/coin commerce, neutral dark secondary/recovery, and filled red only confirmed destructive/reset actions. Active pages use solid shared surfaces, sized touch controls, truthful copy, and icon-only close controls where an accessible cross already communicates close.
+    Status: WAITING
+
 ** WAITING Lab tab rework and some side-edits
    New bottom bar tabs order: Chain (current dna market with same graph view as current tree view in lab, or d3-relaxed graph), Garden, Lab, Market, Hive (current Social).
    Under header and status line, floating elements on flower renderer:

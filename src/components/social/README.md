@@ -17,6 +17,8 @@ The Social hub renders server-owned pollen-league rankings, sequential tasks, no
 ## Conventions
 - All values come from the authenticated snapshot/API or shared executable economy/progression contracts. Task step totals derive from the task catalog, and leaderboard ranges derive from the active pollen league; outside Telegram, show authentication required rather than fabricated users or balances.
 - Daily/task claims, leaderboard paging/retry, notification loading/reads, and referral sharing consume the shared account action projection in both button state and handlers. Busy, authentication, page bounds, claimability, unread-count, referral-link, and Telegram sharing availability therefore resolve through one finite contract. Leaderboard and inbox loading/failure state belongs to the account store; empty copy appears only after a successful empty read, startup failure remains retryable inside the Social hub, and marking rows read settles any invalidated collection-loading state.
+- Claims and sharing are green primary progress actions. Paging, marking read, and retries are neutral controls; an error container can carry red state without incorrectly presenting Retry as destructive. Stars/license qualification uses amber only where commerce is involved.
+- The hub owns one sticky segmented navigation row and one scrolling content column inside the app shell. Child views must not add competing page headers or device safe-area padding.
 
 ## Related Components
 - `../../../api/README.md`

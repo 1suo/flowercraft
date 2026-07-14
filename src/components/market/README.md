@@ -24,6 +24,8 @@ The Market provides fixed-price TON DNA ownership transfers through Edenica DNA 
 
 ## Conventions
 - No disabled placeholder commerce is rendered. Unsupported wallet/network and empty/error states are explicit.
+- Market cards use the shared action hierarchy: fixed-price TON purchase is the filled violet primary, TON listing/update is violet-tinted, coin auction commits are filled amber, and unlist/cancel/retry remain neutral. Error containers may be red, but recovery actions are not destructive and therefore do not inherit danger styling.
+- The routed page scrolls inside the shell content region. Its sticky segmented/filter toolbar, responsive single-column card grid, bounded fields, and graph scroller must not add duplicate device top/bottom safe-area padding.
 - Full contexts stay in Supabase Postgres; cards/graphs use context ids, hashes, names, and inheritance metadata.
 - Shop purchase buttons and handlers use the shared account action projection. Product cards and the License gate read ids, copy, Stars prices, and referral alternative requirements from the shared commerce/economy contracts used by server validation. License purchase is unavailable when already active in both UI and API; Telegram pre-checkout revalidates current account/catalog/amount/license state. All Stars purchases require authenticated Telegram invoice capability before an order is created.
 
