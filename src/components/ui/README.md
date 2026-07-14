@@ -1,7 +1,7 @@
 # UI Primitives Component
 
 ## Scope
-This directory contains reusable Vue UI primitives plus the shared Flowercraft overlay styling contract used by feature components.
+This directory contains reusable Vue UI primitives plus the shared Edenica overlay styling contract used by feature components.
 
 ## Design System Contract
 - Global tokens live in `tailwind.config.js`; shared app primitives live in `src/assets/base.css` under the `fc-*` prefix.

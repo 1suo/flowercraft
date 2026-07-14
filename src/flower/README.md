@@ -1,7 +1,7 @@
 # Flower Component (CODE Level)
 
 ## Overview
-This directory contains the core biological simulation logic for Flowercraft. It handles the procedural growth of flowers, their genetic encoding, and the emergent chemical/physical interactions.
+This directory contains the core biological simulation logic for Edenica. It handles the procedural growth of flowers, their genetic encoding, and the emergent chemical/physical interactions.
 
 ## Chemistry and GeneVM V2 Contract
 - Existing `fc01` DNA bytes are intentionally reinterpreted. Every gene compiles deterministically into a chemistry/topology promoter plus four molecule/site/motif receptor lobes; compiled contracts are cached and never serialized.
