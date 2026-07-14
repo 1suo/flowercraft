@@ -215,7 +215,7 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
   inset: -3px;
   border-radius: inherit;
   padding: 2px;
-  background: conic-gradient(currentColor var(--growth-angle), color-mix(in srgb, currentColor 18%, transparent) 0);
+  background: conic-gradient(var(--fc-growth-ring) var(--growth-angle), var(--fc-growth-track) 0);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;

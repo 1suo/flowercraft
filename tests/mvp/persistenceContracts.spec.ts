@@ -347,7 +347,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(actionButtonsSource).toMatch(/\.action-button[\s\S]*height: var\(--lab-action-size\)/);
     expect(phytoLabSource).toMatch(/--lab-bottom-action-size: clamp\(3rem, calc\(\(100vw - 3rem\) \/ 5\), 4\.25rem\)/);
     expect(actionButtonsSource).toMatch(/max-width: 420px[\s\S]*--lab-action-edge: 0\.5rem; --lab-action-gap: 0\.5rem/);
-    expect(actionButtonsSource).toMatch(/--growth-angle[\s\S]*conic-gradient\(currentColor[\s\S]*color-mix\(in srgb, currentColor 18%, transparent\)/);
+    expect(actionButtonsSource).toMatch(/--growth-angle[\s\S]*conic-gradient\(var\(--fc-growth-ring\)[\s\S]*var\(--fc-growth-track\)/);
     expect(actionButtonsSource).toMatch(/action-mutate[^"]*fc-control-accent|fc-control-accent[^"]*action-mutate/);
     expect(actionButtonsSource).toMatch(/action-keep[^"]*fc-control-primary|fc-control-primary[^"]*action-keep/);
     expect(actionButtonsSource).toMatch(/action-grow-ten[^"]*fc-control-growth|fc-control-growth[^"]*action-grow-ten/);

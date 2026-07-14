@@ -111,6 +111,8 @@
 
   .fc-control-growth {
     @apply border-primary-400/30 bg-primary-900/70 text-primary-100 hover:bg-primary-800;
+    --fc-growth-ring: theme('colors.primary.400');
+    --fc-growth-track: theme('colors.primary.800');
   }
 
   .fc-control-accent {
