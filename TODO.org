@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Canonicalized persisted user wallet identity.
+     Files changed: api/lineages.ts, tests/mvp/lineageUserState.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: The authoritative wallet update helper now stores raw canonical TON identity, regardless of whether mint/Market supplied a raw TonConnect or friendly catalog address. Equivalent encodings no longer cause false wallet-change revisions. Code commit: 7dd32b8. Nineteen focused user/lineage/address tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Canonicalized TON wallet identity across Chain filtering and Market actions.
      Files changed: src/contracts/tonAddress.js, api/market.ts, src/components/market/{DnaItem,DnaMarketSection}.vue, tests/mvp/{applicationContracts,marketStateContracts}.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
