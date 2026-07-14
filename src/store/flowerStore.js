@@ -14,6 +14,7 @@ import {
   storeSetDnaPrice,
   storeToggleDnaSale,
 } from "./DnaStore_DnaStore.ts";
+import { tonMessageAddress } from "../contracts/tonAddress.js";
 
 const exampleGenotypeList = Array.isArray(exampleGenotypes.examples)
   ? exampleGenotypes.examples
@@ -344,6 +345,7 @@ export const useFlowerStore = defineStore("flower", () => {
   const contract = client && contractAddress
     ? client.open(DnaStore.fromAddress(Address.parse(contractAddress)))
     : null;
+  const contractMessageAddress = contract ? tonMessageAddress(contractAddress, tonNetwork === "testnet") : "";
 
   const tonConnectionState = (account) => {
     if (!account?.address) return Object.freeze({ connected: false, ready: false, reason: "Connect a TON wallet first." });
@@ -376,7 +378,7 @@ export const useFlowerStore = defineStore("flower", () => {
       validUntil: Math.floor(Date.now() / 1000) + 360,
       network: expectedWalletChain,
       from: tonConnectUI.account.address,
-      messages: [{ address: contractAddress, amount: amount.toString(), payload: body.toBoc().toString("base64") }],
+      messages: [{ address: contractMessageAddress, amount: amount.toString(), payload: body.toBoc().toString("base64") }],
     });
     if (!signed?.boc) throw new Error("The wallet did not return a signed TON transaction.");
     return signed;
