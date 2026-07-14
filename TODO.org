@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Revisioned lineage wallet/entitlement mutations and applied their state immediately on the client.
+     Files changed: api/lineages.ts, src/store/{index,devSession}.js, tests/mvp/{userStateWiring,lineageUserState}.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: Direct attachment, recovery, and TON acquisition no longer patch walletAddress outside the UserSnapshot revision contract. Attachment/acquisition return a complete user snapshot; a newly created entitlement forces a revision and returns acquiredNodeId, which the main store adds to its separately tracked session metadata without reloading the entire entitlement collection. Code commit: 381a89e. Twenty focused tests and an isolated clean-HEAD typecheck pass; the shared worktree typecheck remains blocked by concurrent Lab changes.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Attributed idempotent mint rewards to the authenticated minter instead of only the original creator.
      Files changed: src/contracts/lineage.js, api/{game,lineages}.ts, tests/mvp/{applicationContracts,mintRewardContract}.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), api/README.md (CONTAINER), TODO.org
