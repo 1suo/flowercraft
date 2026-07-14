@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Bound multi-step TON operations to one ready wallet identity.
+     Files changed: src/store/flowerStore.js, src/components/market/DnaMarketSection.vue, tests/mvp/{tonCatalogContracts,marketStateContracts}.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Mint/buy captured a wallet for confirmation but transaction submission reread the live TonConnect account; list used independent live accounts for its two messages. The shared sender now verifies an expected wallet, mint/buy pass their captured wallet, and list/unlist pass one captured address through every TON and backend step. The concurrently edited store README was intentionally not swept into this commit. Code commit: 7c3a555. Nineteen focused TON/Market/action tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Kept one ready wallet identity across Market TON and backend mutations.
      Files changed: src/components/market/DnaMarketSection.vue, tests/mvp/marketStateContracts.spec.ts
      Docs updated: src/components/market/README.md (COMPONENT), TODO.org
