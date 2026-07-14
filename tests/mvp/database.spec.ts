@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { db, DocumentReference, DocumentSnapshot } from '../../api/_utils/database';
+import databaseSource from '../../api/_utils/database.ts?raw';
 
 describe('Supabase database adapter', () => {
   const originalUrl = process.env.SUPABASE_DATABASE_URL;
@@ -24,5 +25,9 @@ describe('Supabase database adapter', () => {
 
     expect(snapshot.exists).toBe(true);
     expect(snapshot.data()).toEqual({ status: 'reserved', allowedCells: 30 });
+  });
+
+  it('uses document identity to stabilize equal ordered values across pages', () => {
+    expect(databaseSource).toMatch(/order by coalesce\(\(data ->> '[^']+'\)::numeric, 0\) \$\{this\.ordering\.direction\}, path asc/);
   });
 });

@@ -131,7 +131,7 @@ export class Query {
       else if (filter.op === '==') parameters[index - 1] = String(filter.value);
     }
     const order = this.ordering
-      ? `order by coalesce((data ->> '${validateField(this.ordering.field)}')::numeric, 0) ${this.ordering.direction}`
+      ? `order by coalesce((data ->> '${validateField(this.ordering.field)}')::numeric, 0) ${this.ordering.direction}, path asc`
       : 'order by path asc';
     if (this.rowLimit !== null) parameters.push(this.rowLimit);
     const limit = this.rowLimit !== null ? `limit $${parameters.length}` : '';
