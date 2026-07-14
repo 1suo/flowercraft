@@ -11,6 +11,7 @@ import { Genotype } from '../src/flower/genotype.js';
 import { ECONOMY } from './_utils/economy.js';
 import { publishNodePreview, withPreviewUrls } from './_utils/previews.js';
 import { gardenProtectionFor, lineageNodeForUser, lineageOwnership } from '../src/contracts/lineage.js';
+import { canonicalTonAddress } from '../src/contracts/tonAddress.js';
 import { bumpUserRevision, hasVisibleUserChange, rollUserRecord, userSnapshot } from './_utils/users.js';
 
 const GARDEN_STEP_MS = 60_000;
@@ -30,7 +31,7 @@ function serializeGarden(doc: DocumentSnapshot) {
 function userWithWallet(userDoc: DocumentSnapshot, walletAddress: string, now: number, forceRevision = false) {
   const source = userDoc.data() || {};
   const user = rollUserRecord(source, now);
-  user.walletAddress = walletAddress;
+  user.walletAddress = canonicalTonAddress(walletAddress);
   if (forceRevision || hasVisibleUserChange(source, user, now)) bumpUserRevision(user);
   return user;
 }
