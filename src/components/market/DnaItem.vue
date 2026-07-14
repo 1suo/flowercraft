@@ -19,17 +19,17 @@
       <span class="commerce-label">{{ walletOwnsDna ? 'Wallet DNA' : item.isForSale ? 'Fixed-price TON sale' : 'Not for sale' }}</span>
       <template v-if="walletOwnsDna">
         <label class="price-field"><span>TON</span><input v-model.number="priceTon" type="number" min="0.01" step="0.01" aria-label="TON price" /></label>
-        <button type="button" class="chain-action" :disabled="!actions.list.enabled" :title="actionTitle('list')" @click="trigger('list', 'price', item, priceTon)">{{ item.isForSale ? 'Update price' : 'List for sale' }}</button>
-        <button v-if="item.isForSale" type="button" class="muted" :disabled="!actions.unlist.enabled" :title="actionTitle('unlist')" @click="trigger('unlist', 'unlist', item)">Unlist</button>
+        <button type="button" class="fc-control fc-control-chain" :disabled="!actions.list.enabled" :title="actionTitle('list')" @click="trigger('list', 'price', item, priceTon)">{{ item.isForSale ? 'Update price' : 'List for sale' }}</button>
+        <button v-if="item.isForSale" type="button" class="fc-control" :disabled="!actions.unlist.enabled" :title="actionTitle('unlist')" @click="trigger('unlist', 'unlist', item)">Unlist</button>
       </template>
-      <button v-else-if="item.isForSale && item.lineageNodeId" type="button" class="buy" :disabled="!actions.buy.enabled" :title="actionTitle('buy')" @click="trigger('buy', 'buy', item)">Buy for {{ tonPrice }} TON</button>
+      <button v-else-if="item.isForSale && item.lineageNodeId" type="button" class="buy fc-control fc-control-chain-primary" :disabled="!actions.buy.enabled" :title="actionTitle('buy')" @click="trigger('buy', 'buy', item)">Buy for {{ tonPrice }} TON</button>
       <span v-else-if="item.isForSale" class="chain-only">App details unavailable for this chain record</span>
-      <div v-if="!item.auction && item.lineageNodeId && appAccessSeller" class="auction-row"><label class="auction-field"><span>Opening bid</span><input v-model.number="openingBid" type="number" min="1" step="1" aria-label="Opening coin bid" /></label><button type="button" class="coin-action" :disabled="!actions.auction.enabled" :title="actionTitle('auction')" @click="trigger('auction', 'auction', item, openingBid)">Start auction</button></div>
+      <div v-if="!item.auction && item.lineageNodeId && appAccessSeller" class="auction-row"><label class="auction-field"><span>Opening bid</span><input v-model.number="openingBid" type="number" min="1" step="1" aria-label="Opening coin bid" /></label><button type="button" class="fc-control fc-control-commerce-primary" :disabled="!actions.auction.enabled" :title="actionTitle('auction')" @click="trigger('auction', 'auction', item, openingBid)">Start auction</button></div>
       <div v-if="item.auction" class="auction-row">
         <span>{{ item.auction.highestBid || item.auction.openingBid }} coins · {{ ends }}</span>
-        <button v-if="ended" type="button" class="coin-action" :disabled="!actions.settle.enabled" :title="actionTitle('settle')" @click="trigger('settle', 'settle', item.auction)">Settle</button>
-        <button v-else-if="auctionSeller && !item.auction.bidCount" type="button" class="muted" :disabled="!actions.cancel.enabled" :title="actionTitle('cancel')" @click="trigger('cancel', 'cancel', item.auction)">Cancel</button>
-        <template v-else-if="!auctionSeller"><label class="auction-field"><span>Your bid</span><input v-model.number="bidAmount" type="number" min="1" step="1" aria-label="Coin bid" /></label><button type="button" class="coin-action" :disabled="!actions.bid.enabled" :title="actionTitle('bid')" @click="trigger('bid', 'bid', item.auction, bidAmount)">Place bid</button></template>
+        <button v-if="ended" type="button" class="fc-control fc-control-commerce-primary" :disabled="!actions.settle.enabled" :title="actionTitle('settle')" @click="trigger('settle', 'settle', item.auction)">Settle auction</button>
+        <button v-else-if="auctionSeller && !item.auction.bidCount" type="button" class="fc-control" :disabled="!actions.cancel.enabled" :title="actionTitle('cancel')" @click="trigger('cancel', 'cancel', item.auction)">Cancel auction</button>
+        <template v-else-if="!auctionSeller"><label class="auction-field"><span>Your bid</span><input v-model.number="bidAmount" type="number" min="1" step="1" aria-label="Coin bid" /></label><button type="button" class="fc-control fc-control-commerce-primary" :disabled="!actions.bid.enabled" :title="actionTitle('bid')" @click="trigger('bid', 'bid', item.auction, bidAmount)">Place bid</button></template>
       </div>
     </div>
   </article>
@@ -109,7 +109,7 @@ onUnmounted(() => { if (clock) clearInterval(clock); });
 .metrics { @apply mt-3 grid grid-cols-4 overflow-hidden rounded-xl border border-glass-border bg-dark-950/60; }.metrics div { @apply border-r border-glass-border px-2 py-2 last:border-r-0; }.metrics dt { @apply flex items-center gap-1 font-mono text-[7px] text-dark-500; }.metrics dd { @apply mt-1 font-mono text-sm text-white; }
 .actions { @apply mt-3 flex flex-wrap items-center gap-2 border-t border-glass-border pt-3; }.commerce-label { @apply min-w-full font-mono text-[8px] tracking-wide text-dark-400; }.actions input { @apply min-w-0 flex-1 bg-transparent px-1 py-1 font-mono text-[11px] text-white outline-none; }
 .price-field,.auction-field { @apply flex min-h-10 min-w-0 flex-1 items-center rounded-lg border border-glass-border bg-dark-950 px-2; }.price-field span,.auction-field span { @apply shrink-0 font-mono text-[7px] uppercase text-dark-500; }
-.actions button { @apply min-h-10 rounded-lg border border-glass-border bg-dark-800 px-3 font-sans text-[10px] font-semibold text-white disabled:opacity-35; }.actions .buy { @apply flex-1 border-transparent bg-purple-500 text-white; }.actions .chain-action { @apply border-purple-400/25 bg-purple-900/70 text-purple-100; }.actions .coin-action { @apply border-orange-400/25 bg-orange-900/45 text-orange-100; }.actions .muted { @apply bg-dark-800 text-dark-300; }
+.actions button { @apply min-h-10 px-3; }.actions .buy { @apply flex-1; }
 .chain-only { @apply text-[9px] leading-relaxed text-dark-400; }
 .auction-row { @apply flex min-w-full flex-wrap items-center gap-2 text-[9px] text-orange-200; }.auction-row > span { @apply min-w-full font-mono text-[8px] text-dark-300; }
 @media (max-width: 420px) { .metrics dt :deep(svg) { display: none; } .metrics div { @apply px-1.5; } .context-badge { @apply max-w-20 text-center leading-tight; } }

@@ -99,10 +99,10 @@
                 :interactive="false"
                 @tap="() => {}"
               >
-                <button @click.stop="saveMolecule(mol)" class="ml-2 p-1 rounded bg-primary-500/10 text-primary-500 hover:bg-primary-500/20 relative z-10">
+                <button type="button" @click.stop="saveMolecule(mol)" class="fc-icon-button !h-8 !w-8 text-primary-300 relative z-10" aria-label="Save molecule to library">
                   <Save :size="12" />
                 </button>
-                <button @click.stop="removeMolecule(idx)" class="ml-1 p-1 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20 relative z-10">
+                <button type="button" @click.stop="removeMolecule(idx)" class="fc-icon-button !h-8 !w-8 border-red-500/20 text-red-300 relative z-10" aria-label="Remove molecule from context">
                   <X :size="12" />
                 </button>
               </ChemicalTag>
@@ -129,7 +129,7 @@
       <div class="mx-3 fc-dialog">
         <div class="px-4 py-3 border-b border-glass-border flex justify-between items-center">
           <h3 class="text-[13px] font-medium text-white">Session contexts</h3>
-          <button type="button" @click="showLoadContextModal = false" class="fc-icon-button" aria-label="Close saved contexts"><X :size="15" /></button>
+          <button type="button" @click="showLoadContextModal = false" class="fc-icon-button" aria-label="Close session contexts"><X :size="15" /></button>
         </div>
         <div class="flex-1 overflow-y-auto custom-scrollbar p-4">
           <div v-if="chemicalStore.allContexts.length === 0" class="p-8 text-center text-white/40 text-[11px] uppercase ">

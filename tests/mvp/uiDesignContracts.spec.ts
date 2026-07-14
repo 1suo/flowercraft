@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import appSource from '../../src/App.vue?raw';
+import chemicalRendererSource from '../../src/components/ChemicalRenderer.vue?raw';
+import gardenSource from '../../src/components/GardenTab.vue?raw';
+import actionButtonsSource from '../../src/components/lab/ActionButtons.vue?raw';
+import genotypeViewerSource from '../../src/components/lab/GenotypeViewer.vue?raw';
+import phytoLabSource from '../../src/components/lab/PhytoLab.vue?raw';
+import appHeaderSource from '../../src/components/layout/AppHeader.vue?raw';
+import bottomNavigationSource from '../../src/components/layout/BottomNavigation.vue?raw';
+import dnaItemSource from '../../src/components/market/DnaItem.vue?raw';
+import leaderboardSource from '../../src/components/social/Leaderboard.vue?raw';
+import notificationsSource from '../../src/components/social/Notifications.vue?raw';
+import chemicalModalSource from '../../src/components/ui/ChemicalModal.vue?raw';
+import tailwindConfig from '../../tailwind.config.js';
+
+describe('mobile UI design contracts', () => {
+  it('keeps the established JetBrains Mono typography', () => {
+    expect(tailwindConfig.theme.extend.fontFamily.mono[0]).toBe('JetBrains Mono');
+    expect(tailwindConfig.theme.extend.fontFamily.mono).toContain('monospace');
+  });
+
+  it('assigns action color by intent and severity', () => {
+    expect(actionButtonsSource).toMatch(/fc-control-accent action-bottom-left action-mutate/);
+    expect(actionButtonsSource).toMatch(/fc-control-primary action-bottom-left-secondary action-keep/);
+    expect(actionButtonsSource).toMatch(/fc-control-primary action-bottom-right action-grow-ten/);
+    expect(actionButtonsSource).toMatch(/fc-control-commerce-primary action-bottom-right action-refill/);
+    expect(gardenSource).toMatch(/mint-label fc-control fc-control-chain fc-control-chain-primary/);
+    expect(gardenSource).toContain(":class=\"{ 'fc-control-danger-primary': removeConfirm }\"");
+    expect(gardenSource).toMatch(/lot\.kind === 'buy' \? 'fc-control-commerce-primary' : 'fc-control-primary'/);
+    expect(dnaItemSource).toMatch(/fc-control-chain-primary[\s\S]*Buy for/);
+    expect(dnaItemSource).toMatch(/fc-control-commerce-primary[\s\S]*Start auction/);
+    expect(dnaItemSource).toMatch(/fc-control-commerce-primary[\s\S]*Place bid/);
+    expect(leaderboardSource).toMatch(/class="fc-control"[\s\S]*>Retry</);
+    expect(notificationsSource).toMatch(/class="fc-control"[\s\S]*>Retry</);
+  });
+
+  it('lets the shell own vertical safe areas and page height', () => {
+    expect(appSource).toMatch(/\.app[\s\S]*h-\[100dvh\]/);
+    expect(appSource).toMatch(/\.main-content[\s\S]*min-h-0/);
+    expect(appHeaderSource).toMatch(/env\(safe-area-inset-top\)/);
+    expect(bottomNavigationSource).toMatch(/env\(safe-area-inset-bottom\)/);
+    expect(phytoLabSource).toMatch(/--lab-lineage-top: 0\.75rem/);
+    expect(phytoLabSource).toMatch(/--lab-bottom-action-inset: 1rem/);
+  });
+
+  it('uses icon-only close controls when the cross already communicates close', () => {
+    expect(chemicalModalSource).toMatch(/aria-label="Close molecule details"[\s\S]*<X/);
+    expect(chemicalModalSource).not.toMatch(/Acknowledge Record|>\s*Close\s*</);
+    expect(chemicalRendererSource).toMatch(/aria-label="Close session contexts"[\s\S]*<X/);
+    expect(chemicalRendererSource).not.toMatch(/Molecular insight|No saved contexts/);
+  });
+
+  it('uses solid shared surfaces for active detail panels', () => {
+    expect(genotypeViewerSource).toMatch(/fc-surface-strong/);
+    expect(genotypeViewerSource).not.toMatch(/bg-glass-bg|backdrop-blur-glass|shadow-glow/);
+  });
+});
