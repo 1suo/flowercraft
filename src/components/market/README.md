@@ -10,7 +10,7 @@ The Market provides fixed-price TON DNA ownership transfers through Edenica DNA 
 - Cards use a defined header/provenance/metrics/commerce hierarchy. Summaries expose labeled children, ownership purchases, access acquisitions, bids, TON sale state, and attached/inherited context without relying on icon-only counters.
 - TON actions use the generated v2 wrapper and environment-selected network/address. Ownership confirmation precedes backend entitlement recording.
 - Grid cards and graph nodes use the latest minted public flower thumbnail, with a DNA fallback for legacy/chain-only records. Linked records resolve session previews through `lineageNodeId` rather than their synthetic `ton:<id>` catalog key. Catalog and parent edges originate from TON; Supabase supplies app lineage ids, contexts, auctions, and preview URLs when available.
-- Commerce controls consume `projectMarketActions`, so fixed-price listing/buying is gated by connected wallet ownership while coin auctions are gated by authenticated app lineage seller state, bid minimums, escrow coins, and active action state.
+- Commerce controls consume `projectMarketActions`, so fixed-price listing/buying is gated by connected wallet ownership while coin auctions are gated by the API's user-scoped `sellAccess` lineage permission, bid minimums, escrow coins, and active action state. Cards do not infer app ownership again from canonical creator/owner fields.
 
 ## Coin Auctions
 - Auctions last 24 hours and sell non-exclusive lineage access without changing TON ownership.

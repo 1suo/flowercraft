@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Enforced preview and Market seller capabilities through the actual lineage ownership permission contract.
+     Files changed: src/contracts/lineage.js, api/{market,previews}.ts, src/components/market/DnaItem.vue, tests/mvp/{applicationContracts,marketStateContracts}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Removed calls to the nonexistent ownership.localOwner property. Preview writes and auction creation now enforce named updatePreview/sellAccess permissions; authenticated Market grid and graph responses project sellAccess for the card instead of the UI repeating creator/owner comparisons. Acquired copies cannot sell access, retained local owners can maintain their preview, and minted creators retain preview/access-sale capability. Code commit: 0169ec9. Focused tests and an isolated clean-HEAD typecheck pass; the shared worktree typecheck remains blocked by concurrent unstaged Lab changes.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-13] Defined executable ownership, user snapshot, Garden placement, and UI action-state contracts.
      Files changed: src/contracts/*, api/_utils/users.ts, api/{bot,game,lineages,market,notifications,sync}.ts, src/store/{devSession,gardenStore,index,lineageStore}.js, src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, tests/mvp/{applicationContracts,persistenceContracts,users}.spec.ts
      Docs updated: all project documentation files renamed to README.md; AGENTS.md, README.md, api/README.md, src/contracts/README.md, src/store/README.md, src/components/README.md, src/components/lab/README.md, TODO.org and historical links
