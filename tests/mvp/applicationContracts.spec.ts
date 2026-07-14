@@ -3,7 +3,7 @@ import { ACTION_STATUS, actionState, projectAccountActions, projectGardenActions
 import { acceptsGardenListing, reconcileGardenItems } from '../../src/contracts/gardenState.js';
 import { LINEAGE_KIND, gardenProtectionFor, lineageMintRecorderId, lineageNodeForUser, lineageOwnership } from '../../src/contracts/lineage.js';
 import { acceptUserSnapshot, isCompleteUserSnapshot, sameUserSnapshotContent, userSnapshotParts } from '../../src/contracts/userState.js';
-import { canonicalTonAddress, sameTonAddress } from '../../src/contracts/tonAddress.js';
+import { canonicalTonAddress, sameTonAddress, tonMessageAddress } from '../../src/contracts/tonAddress.js';
 import { projectTaskState } from '../../src/contracts/progression.js';
 import { Hypergraph } from '../../src/flower/hypergraph.js';
 import { Address } from '@ton/core';
@@ -22,6 +22,18 @@ const snapshot = (overrides = {}) => ({
 });
 
 describe('application data contracts', () => {
+  it('emits wallet message destinations in TEP-2 user-friendly form', () => {
+    const raw = `0:${'1'.repeat(64)}`;
+    const mainnet = tonMessageAddress(raw);
+    const testnet = tonMessageAddress(raw, true);
+    expect(mainnet).not.toContain(':');
+    expect(testnet).not.toContain(':');
+    expect(Address.parse(mainnet).toRawString()).toBe(raw);
+    expect(Address.parse(testnet).toRawString()).toBe(raw);
+    expect(mainnet).not.toBe(testnet);
+    expect(tonMessageAddress('invalid')).toBe('');
+  });
+
   it('makes an owned unminted node mutable, mintable, placeable, and deletable', () => {
     const node = lineageNodeForUser({ id: 'n1', creatorId: 7, ownerUserId: '7', tonDnaId: null }, '7');
     const retained = lineageOwnership({ id: 'n2', creatorId: '8', ownerUserId: '8', tonDnaId: null }, '7', { localGarden: true });

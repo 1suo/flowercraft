@@ -64,6 +64,9 @@ describe('chain-backed TON catalog and previews', () => {
     expect(flowerStoreSource).toMatch(/DNA contract rejected the mint/);
     expect(flowerStoreSource).toMatch(/network: expectedWalletChain/);
     expect(flowerStoreSource).toMatch(/from: tonConnectUI\.account\.address/);
+    expect(flowerStoreSource).toMatch(/contractMessageAddress = contract \? tonMessageAddress\(contractAddress, tonNetwork === "testnet"\)/);
+    expect(flowerStoreSource).toMatch(/messages: \[\{ address: contractMessageAddress/);
+    expect(flowerStoreSource).not.toMatch(/messages: \[\{ address: contractAddress/);
   });
 
   it('keeps captured previews visible across linked in-session listings', () => {
