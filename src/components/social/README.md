@@ -16,6 +16,7 @@ The Social hub renders server-owned pollen-league rankings, sequential tasks, no
 
 ## Conventions
 - All values come from the authenticated snapshot/API. Outside Telegram, show authentication required rather than fabricated users or balances.
+- Daily/task claims, notification reads, and referral sharing consume the shared account action projection in both button state and handlers. Busy, authentication, claimability, unread-count, referral-link, and Telegram sharing availability therefore resolve through one finite contract.
 
 ## Related Components
 - `../../../api/README.md`

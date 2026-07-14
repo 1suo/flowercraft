@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Enforced shared finite action states across Social and Stars purchase controls.
+     Files changed: src/contracts/actionState.js, src/store/index.js, src/components/social/{DailyTasks,ReferralProgram,Notifications}.vue, src/components/market/BoostsSection.vue, src/components/layout/LicenseGate.vue, tests/mvp/{applicationContracts,accountActionWiring}.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), src/components/{README.md,social/README.md,market/README.md}, TODO.org
+     Notes: Daily/task claims, notification reads, referral sharing, license purchase, and coin-pack purchase now derive disabled reasons and handler guards from projectAccountActions. Authentication, busy state, claimability, unread count, active license, referral-link availability, and Telegram invoice/share capability are checked consistently before side effects; notification load/read failures now reach the shared status feedback. Code commit: 4bc7a7a. Seven focused tests and an isolated clean-HEAD typecheck pass; the shared worktree typecheck remains blocked by concurrent Lab changes.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Advanced user revisions for visible session-sync rollovers and verified profile changes.
      Files changed: api/_utils/users.ts, api/sync.ts, tests/mvp/{users,syncRevision}.spec.ts
      Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
