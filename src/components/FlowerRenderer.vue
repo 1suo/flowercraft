@@ -22,7 +22,7 @@
 import { ref, onMounted, onUnmounted, watch, computed, nextTick } from "vue";
 import * as THREE from "three";
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';
-import { addFlowerStudioLights, createFlowerComposer } from '../flower/flowerRenderProfile.js';
+import { addFlowerStudioLights, createFlowerComposer, normalizeFlowerRenderSize } from '../flower/flowerRenderProfile.js';
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Hypergraph } from "../flower/hypergraph.js";
 import { Flower } from "../flower/flower.js";
@@ -210,6 +210,7 @@ let gpuRafId = null;
 let xpbdRafId = null;
 let xpbdGpuRafId = null;
 let renderRafId = null;
+let rendererResizeObserver = null;
 let renderDirty = true;
 let gpuLoopGeneration = 0;
 let xpbdLoopGeneration = 0;
@@ -662,20 +663,24 @@ function updateTransferBlinkAnimation() {
   return active || hadBlinks;
 }
 
-function resizeBloomPipeline() {
-  if (!composer || !rendererContainer.value) return;
-  const width = rendererContainer.value.clientWidth;
-  const height = rendererContainer.value.clientHeight;
-  if (!width || !height) return;
-  composer.setSize(width, height);
-  bloomPass?.setSize(width, height);
+function getRendererSize() {
+  return normalizeFlowerRenderSize(
+    rendererContainer.value?.clientWidth,
+    rendererContainer.value?.clientHeight,
+  );
 }
 
-function initBloomPipeline() {
+function resizeBloomPipeline(size = getRendererSize()) {
+  if (!composer || !rendererContainer.value) return;
+  composer.setSize(size.width, size.height);
+  bloomPass?.setSize(size.width, size.height);
+}
+
+function initBloomPipeline(size = getRendererSize()) {
   ({ composer, renderPass, bloomPass, outputPass } = createFlowerComposer(
-    renderer, scene, camera, rendererContainer.value.clientWidth, rendererContainer.value.clientHeight, window.devicePixelRatio,
+    renderer, scene, camera, size.width, size.height, window.devicePixelRatio,
   ));
-  resizeBloomPipeline();
+  resizeBloomPipeline(size);
 }
 
 function disposeBloomPipeline() {
@@ -1663,15 +1668,13 @@ onMounted(async () => {
   renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = false;
   rendererContainer.value.appendChild(renderer.domElement);
-  renderer.setSize(
-    rendererContainer.value.clientWidth,
-    rendererContainer.value.clientHeight
-  );
+  const initialSize = getRendererSize();
+  renderer.setSize(initialSize.width, initialSize.height);
 
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(
     75,
-    rendererContainer.value.clientWidth / rendererContainer.value.clientHeight,
+    initialSize.width / initialSize.height,
     0.1,
     10000
   );
@@ -1683,7 +1686,7 @@ onMounted(async () => {
   controls.enablePan = false;
   controls.addEventListener('change', markRenderDirty);
 
-  initBloomPipeline();
+  initBloomPipeline(initialSize);
   initBioWorker();
 
   if (USE_XPBD_GPU) {
@@ -1722,6 +1725,8 @@ onMounted(async () => {
   // Add click handler for cell selection
   rendererContainer.value.addEventListener('click', onMouseClick);
   window.addEventListener('resize', handleResize);
+  rendererResizeObserver = new ResizeObserver(handleResize);
+  rendererResizeObserver.observe(rendererContainer.value);
 });
 
 // Add click handler for cell selection (outside onMounted to access mesh)
@@ -1773,13 +1778,11 @@ const onMouseClick = (event) => {
 
 function handleResize() {
   if (!renderer || !camera || !rendererContainer.value) return;
-  const width = rendererContainer.value.clientWidth;
-  const height = rendererContainer.value.clientHeight;
-  if (!width || !height) return;
-  renderer.setSize(width, height);
-  camera.aspect = width / height;
+  const size = getRendererSize();
+  renderer.setSize(size.width, size.height);
+  camera.aspect = size.width / size.height;
   camera.updateProjectionMatrix();
-  resizeBloomPipeline();
+  resizeBloomPipeline(size);
   markRenderDirty();
 }
 
@@ -1803,6 +1806,8 @@ onUnmounted(() => {
   }
   rendererContainer.value?.removeEventListener('click', onMouseClick);
   window.removeEventListener('resize', handleResize);
+  rendererResizeObserver?.disconnect();
+  rendererResizeObserver = null;
   if (gpuRafId !== null) {
     cancelAnimationFrame(gpuRafId);
     gpuRafId = null;

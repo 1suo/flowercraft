@@ -17,6 +17,7 @@ import { PhysicsXPBD } from '../src/flower/physicsXPBD.js';
 import { prepareTopologyHandoff } from '../src/flower/topologyHandoff.js';
 import { orientTriangleIndices, triangleSignedVolume } from '../src/flower/triangleOrientation.js';
 import { createFlowerSurfaceMaterial } from '../src/flower/flowerSurfaceMaterial.js';
+import { normalizeFlowerRenderSize } from '../src/flower/flowerRenderProfile.js';
 import {
   spectrumToLinearRgb,
   VISIBLE_WAVELENGTHS,
@@ -1421,6 +1422,9 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.doesNotMatch(rendererSource, /new SSAOPass\(/, 'thin double-sided flower tissue should not receive SSAO black bands');
   assert.match(rendererSource, /addFlowerStudioLights\(scene, camera\)/, 'Lab should use the shared flower studio lighting profile');
   assert.match(flowerRenderProfileSource, /ambientIntensity:\s*0\.55[\s\S]*?pointIntensity:\s*0\.8/, 'shared flower profile should retain the neutral Lab light values');
+  assert.deepEqual(normalizeFlowerRenderSize(0, 0), { width: 1, height: 1 }, 'hidden flower renderers should retain non-zero framebuffer dimensions');
+  assert.deepEqual(normalizeFlowerRenderSize(320.9, 180.7), { width: 320, height: 180 }, 'visible flower renderers should retain their integer viewport dimensions');
+  assert.match(rendererSource, /new ResizeObserver\(handleResize\)/, 'flower renderers should resize when a hidden mounted Lab becomes visible');
   assert.doesNotMatch(
     rendererSource,
     /composer\.render\(\);\s*renderer\.setRenderTarget/,
