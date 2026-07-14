@@ -65,12 +65,16 @@ describe('application data contracts', () => {
     expect(isCompleteUserSnapshot(snapshot({ dailyBonus: { claimable: true, coins: 99 } }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ referral: { ...current.referral, licenseTarget: 9 } }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ referral: { ...current.referral, count: 0, qualifiedCount: 1 } }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ points: 0 }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ license: { ...current.license, premium: false } }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ referral: { ...current.referral, code: '' } }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ walletAddress: Address.parse(`0:${'0'.repeat(64)}`).toString() }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ walletAddress: `0:${'0'.repeat(64)}` }))).toBe(true);
     const parts = userSnapshotParts(snapshot({ acquiredNodeIds: ['n1', 'n1'], referral: { ...current.referral, link: 'https://t.me/example' } }));
     expect(parts.user).not.toHaveProperty('acquiredNodeIds');
     expect(parts.user.referral).not.toHaveProperty('link');
     expect(parts.metadata).toEqual({ acquiredNodeIds: ['n1'], referralLink: 'https://t.me/example' });
+    expect(isCompleteUserSnapshot(parts.user)).toBe(true);
   });
 
   it('projects connection, availability, and resource failures into finite action states', () => {

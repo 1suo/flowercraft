@@ -10,6 +10,9 @@ export function snapshotRevision(snapshot) {
 const record = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const integer = (value) => Number.isSafeInteger(value) && value >= 0;
 const nullableString = (value) => value === null || typeof value === 'string';
+const exactFields = (value, fields) => record(value)
+  && Object.keys(value).length === fields.length
+  && fields.every((field) => Object.prototype.hasOwnProperty.call(value, field));
 const numericFields = (value, fields) => record(value) && fields.every((field) => integer(value[field]));
 const taskEntry = (value) => record(value)
   && typeof value.id === 'string' && Boolean(value.id)
@@ -27,22 +30,25 @@ const validTaskState = (task) => {
 
 /** Validate the complete, revisioned server-owned user state. */
 export function isCompleteUserSnapshot(snapshot) {
-  if (!record(snapshot)
+  if (!exactFields(snapshot, ['id', 'name', 'username', 'photoUrl', 'stateRevision', 'license', 'coins', 'pollen', 'growth', 'seeds', 'dailyBonus', 'referral', 'acceptedGenerations', 'mintedLineages', 'walletAddress', 'unreadNotifications', 'league', 'task'])
     || typeof snapshot.id !== 'string' || !snapshot.id
-    || typeof snapshot.name !== 'string'
+    || typeof snapshot.name !== 'string' || !snapshot.name
     || !nullableString(snapshot.username)
     || !nullableString(snapshot.photoUrl)
     || !integer(snapshot.stateRevision)
     || !numericFields(snapshot, ['coins', 'pollen', 'acceptedGenerations', 'mintedLineages', 'unreadNotifications'])
-    || !record(snapshot.license) || typeof snapshot.license.active !== 'boolean'
+    || !exactFields(snapshot.license, ['active', 'source', 'grantedAt']) || typeof snapshot.license.active !== 'boolean'
     || !nullableString(snapshot.license.source)
     || !(snapshot.license.grantedAt === null || integer(snapshot.license.grantedAt))
+    || !exactFields(snapshot.growth, ['limit', 'used', 'reserved', 'remaining', 'resetsAt', 'refillCost'])
     || !numericFields(snapshot.growth, ['limit', 'used', 'reserved', 'remaining', 'resetsAt', 'refillCost'])
     || snapshot.growth.used + snapshot.growth.reserved + snapshot.growth.remaining !== snapshot.growth.limit
+    || !exactFields(snapshot.seeds, ['limit', 'used', 'remaining', 'resetsAt'])
     || !numericFields(snapshot.seeds, ['limit', 'used', 'remaining', 'resetsAt'])
     || snapshot.seeds.used + snapshot.seeds.remaining !== snapshot.seeds.limit
-    || !record(snapshot.dailyBonus) || typeof snapshot.dailyBonus.claimable !== 'boolean' || snapshot.dailyBonus.coins !== ECONOMY.dailyCoins
-    || !record(snapshot.referral) || typeof snapshot.referral.code !== 'string'
+    || !exactFields(snapshot.dailyBonus, ['claimable', 'coins']) || typeof snapshot.dailyBonus.claimable !== 'boolean' || snapshot.dailyBonus.coins !== ECONOMY.dailyCoins
+    || !exactFields(snapshot.referral, ['code', 'count', 'qualifiedCount', 'licenseTarget', 'referredBy', 'vip'])
+    || typeof snapshot.referral.code !== 'string' || !snapshot.referral.code
     || !numericFields(snapshot.referral, ['count', 'qualifiedCount', 'licenseTarget'])
     || snapshot.referral.licenseTarget !== ECONOMY.licenseReferralCount
     || snapshot.referral.qualifiedCount > snapshot.referral.count

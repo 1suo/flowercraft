@@ -47,8 +47,8 @@ export const useStore = defineStore('main', () => {
   const paymentsAvailable = computed(() => authenticated.value && openInvoice.isAvailable());
   const sharingAvailable = computed(() => authenticated.value && shareURL.isAvailable());
   const applySnapshot = (incoming) => {
-    if (!isCompleteUserSnapshot(incoming)) throw new Error('Server returned incomplete user state.');
     const { user, metadata } = userSnapshotParts(incoming);
+    if (!isCompleteUserSnapshot(user)) throw new Error('Server returned incomplete user state.');
     const accepted = acceptUserSnapshot(snapshot.value, user);
     if (accepted === user) {
       if (snapshot.value && String(snapshot.value.id) !== String(user.id)) clearSessionState();
