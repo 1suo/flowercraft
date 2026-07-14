@@ -22,6 +22,13 @@
     Notes: Free Garden placement now starts by tapping the actual empty scene cell; only paid expansion retains a projected high-contrast Buy control. Flower labels use a multi-row grid. Lab Cells/Age cards each use one shared action-slot width and Expression uses two. Leaderboard pages retain authoritative pollen-descending order while starting after the separately highlighted top five, eliminating duplicate ranks. Code commit: f7c80f4.
     Status: WAITING
 
+*** Agent Notes
+    [2026-07-14] Repaired Garden selection/placement flow, Buy clipping, and contextless genotype deletion.
+    Files changed: src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/contracts/actionState.js, src/store/gardenStore.js, src/store/lineageStore.js, tests/mvp/applicationContracts.spec.ts, tests/mvp/gardenRevisionWiring.spec.ts, tests/mvp/lineagePermissionWiring.spec.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/components/lab/README.md, src/contracts/README.md, src/store/README.md, src/components/TODO.org
+    Notes: Empty-cell taps now always open placement; selectable nodes derive from retained biology and ownership instead of a current baked mesh, and placement failures are visible. Growth initialization preserves the retained target mesh through coordinate-free age-zero states. The Buy control is centered and clamped inside the viewport. Owned contextless subtrees that failed before server persistence can be previewed and deleted locally with the same protection checks. Code commit: ac60560.
+    Status: WAITING
+
 ** WAITING Lab tab rework and some side-edits
    New bottom bar tabs order: Chain (current dna market with same graph view as current tree view in lab, or d3-relaxed graph), Garden, Lab, Market, Hive (current Social).
    Under header and status line, floating elements on flower renderer:
