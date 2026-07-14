@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { useStore } from './index.js';
 import { useLineageStore } from './lineageStore.js';
@@ -15,6 +15,7 @@ export const useMarketStore = defineStore('market', () => {
   const loading = ref(false);
   const error = ref('');
   let readRevision = 0;
+  const accountId = () => String(mainStore.profile?.id || '');
 
   const resetCatalog = () => {
     readRevision += 1;
@@ -28,12 +29,13 @@ export const useMarketStore = defineStore('market', () => {
 
   const fetchItems = async (nextPage = 1, options = {}) => {
     const revision = ++readRevision;
+    const readAccountId = accountId();
     loading.value = true;
     error.value = '';
     try {
       const owner = options.ownerAddress ? `&ownerAddress=${encodeURIComponent(options.ownerAddress)}` : '';
       const result = await mainStore.apiFetch(`/api/market?sort=${encodeURIComponent(sort.value)}&filter=${encodeURIComponent(filter.value)}&page=${nextPage}${owner}`);
-      if (revision !== readRevision) return result;
+      if (revision !== readRevision || readAccountId !== accountId()) return result;
       const acceptedItems = nextPage === 1 ? result.items : [...items.value, ...result.items];
       items.value = [...new Map(acceptedItems.map((item) => [String(item.id), item])).values()];
       for (const item of result.items || []) {
@@ -50,29 +52,30 @@ export const useMarketStore = defineStore('market', () => {
       hasMore.value = result.hasMore;
       return result;
     } catch (cause) {
-      if (revision !== readRevision) return null;
+      if (revision !== readRevision || readAccountId !== accountId()) return null;
       error.value = cause instanceof Error ? cause.message : 'Market unavailable.';
       throw cause;
     } finally {
-      if (revision === readRevision) loading.value = false;
+      if (revision === readRevision && readAccountId === accountId()) loading.value = false;
     }
   };
 
   const fetchGraph = async (nodeId) => {
     const revision = ++readRevision;
+    const readAccountId = accountId();
     loading.value = true;
     error.value = '';
     try {
       const tonDnaId = String(nodeId).startsWith('ton:') ? String(nodeId).slice(4) : String(nodeId);
       const result = await mainStore.apiFetch(`/api/market?graph=${encodeURIComponent(tonDnaId)}`);
-      if (revision === readRevision) graph.value = result;
+      if (revision === readRevision && readAccountId === accountId()) graph.value = result;
       return result;
     } catch (cause) {
-      if (revision !== readRevision) return null;
+      if (revision !== readRevision || readAccountId !== accountId()) return null;
       error.value = cause instanceof Error ? cause.message : 'Lineage graph unavailable.';
       throw cause;
     } finally {
-      if (revision === readRevision) loading.value = false;
+      if (revision === readRevision && readAccountId === accountId()) loading.value = false;
     }
   };
 
@@ -82,6 +85,8 @@ export const useMarketStore = defineStore('market', () => {
   const bid = (auctionId, amount) => mainStore.marketAction('bid', { auctionId, amount });
   const settle = (auctionId) => mainStore.marketAction('settleAuction', { auctionId });
   const cancel = (auctionId) => mainStore.marketAction('cancelAuction', { auctionId });
+
+  watch(accountId, resetCatalog, { flush: 'sync' });
 
   return { items, page, hasMore, sort, filter, graph, loading, error, resetCatalog, fetchItems, fetchGraph, setSort, setFilter, createAuction, bid, settle, cancel };
 });

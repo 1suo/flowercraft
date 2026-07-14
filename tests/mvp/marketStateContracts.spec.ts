@@ -61,7 +61,8 @@ describe('market state contract wiring', () => {
     expect(dnaMarketSectionSource).toMatch(/fetchItems\(page,[\s\S]*ownerAddress: connectedWalletAddress\.value/);
     expect(dnaMarketSectionSource).toMatch(/sameTonAddress\(item\.ownerAddress, connectedWalletAddress\.value\)/);
     expect(marketStoreSource).toMatch(/ownerAddress=\$\{encodeURIComponent\(options\.ownerAddress\)\}/);
-    expect(marketStoreSource).toMatch(/readRevision[\s\S]*revision !== readRevision[\s\S]*if \(revision === readRevision\) loading\.value = false/);
+    expect(marketStoreSource).toMatch(/readRevision[\s\S]*revision !== readRevision[\s\S]*readAccountId !== accountId\(\)[\s\S]*readAccountId === accountId\(\)[\s\S]*loading\.value = false/);
+    expect(marketStoreSource).toMatch(/const accountId = \(\) => String\(mainStore\.profile\?\.id \|\| ''\)[\s\S]*watch\(accountId, resetCatalog, \{ flush: 'sync' \}\)/);
     expect(marketStoreSource).toMatch(/acceptedItems = nextPage === 1[\s\S]*new Map\(acceptedItems\.map\(\(item\) => \[String\(item\.id\), item\]\)\)/);
     expect(marketStoreSource).toMatch(/resetCatalog[\s\S]*readRevision \+= 1[\s\S]*items\.value = \[\][\s\S]*graph\.value = \{ centerId: null/);
     expect(dnaMarketSectionSource).toMatch(/watch\(walletConnectionKey[\s\S]*market\.resetCatalog\(\)[\s\S]*if \(!walletConnection\.value\.ready\) return/);
