@@ -179,7 +179,7 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
   width: var(--lab-action-size);
   height: var(--lab-action-size);
 }
-.action-button svg { @apply shrink-0; }
+.action-button svg { @apply h-6 w-6 shrink-0; }
 .action-value { @apply absolute bottom-1 font-mono text-[7px] leading-none; }
 
 .action-top-left {
@@ -215,7 +215,7 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
   inset: -3px;
   border-radius: inherit;
   padding: 2px;
-  background: conic-gradient(currentColor var(--growth-angle), rgb(255 255 255 / .10) 0);
+  background: conic-gradient(currentColor var(--growth-angle), color-mix(in srgb, currentColor 18%, transparent) 0);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -228,7 +228,7 @@ defineEmits(['mutate', 'draft-again', 'grow', 'refill', 'regrow', 'keep', 'disca
 }
 
 @media (max-width: 420px) {
-  .action-buttons { --lab-action-edge: 0.75rem; --lab-action-gap: 0.5rem; }
+  .action-buttons { --lab-action-edge: 0.5rem; --lab-action-gap: 0.5rem; }
 
   .action-top-left,
   .action-top-right {

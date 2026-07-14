@@ -47,18 +47,18 @@
         <Teleport to="body">
           <section v-if="contextOpen" class="context-menu-panel fc-menu" :style="contextPanelStyle" role="dialog" aria-label="Genotype chemistry" @click.stop>
           <header class="context-panel-header">
-            <span><small>Chemistry</small><strong>Generation {{ activeGeneration.generationNum }}</strong></span>
+            <strong>Generation {{ activeGeneration.generationNum }}</strong>
             <i>{{ contextProvenance(activeGeneration) }}</i>
           </header>
           <div class="context-panel-scroll custom-scrollbar">
             <section class="context-section">
-              <div class="context-section-label"><span>Current</span><small>{{ contextBadgeLabel({ id: activeGeneration.effectiveContextId }) }}</small></div>
+              <div class="context-section-label"><span>Current</span></div>
               <article class="context-current">
                 <span>
                   <b class="fc-menu-row-title">{{ currentContextName(activeGeneration) }}</b>
+                  <small v-if="currentContextHasName(activeGeneration)" class="context-id">{{ contextBadgeLabel({ id: activeGeneration.effectiveContextId }) }}</small>
                   <small class="fc-menu-row-meta">{{ contextChemistryTraits(activeGeneration) }}</small>
                 </span>
-                <i class="context-row-state">In use</i>
               </article>
               <button
                 v-if="activeGeneration.contextOverrideId && activeGeneration.primaryParentNodeId"
@@ -86,10 +86,9 @@
                 >
                   <span>
                     <b class="fc-menu-row-title">{{ contextDisplayName(context) }}</b>
-                    <small class="context-id">{{ contextBadgeLabel(context) }}</small>
+                    <small v-if="contextHasName(context)" class="context-id">{{ contextBadgeLabel(context) }}</small>
                     <small class="fc-menu-row-meta">{{ contextChemistryTraits(context) }}</small>
                   </span>
-                  <i class="context-row-state">Use</i>
                 </button>
                 <button
                   v-if="canRemoveLibraryContext(activeGeneration, context)"
@@ -268,9 +267,11 @@ const contextBadgeLabel = (context: any) => {
   if (/^[0-9a-f]{8,}$/i.test(value)) return value.slice(0, 8);
   return value.replace(/^ctx[_:-]?/i, '').slice(0, 8) || value.slice(0, 8);
 };
-const contextDisplayName = (context: any) => String(context?.name || '').trim() || `Chemistry ${contextBadgeLabel(context)}`;
+const contextHasName = (context: any) => Boolean(String(context?.name || '').trim());
+const contextDisplayName = (context: any) => String(context?.name || '').trim() || contextBadgeLabel(context);
 const currentContextEntry = (node: any) => (node?.contextLibrary || []).find((context: any) => context.id === node?.effectiveContextId);
-const currentContextName = (node: any) => currentContextEntry(node)?.name || `Chemistry ${contextBadgeLabel({ id: node?.effectiveContextId })}`;
+const currentContextHasName = (node: any) => contextHasName(currentContextEntry(node));
+const currentContextName = (node: any) => String(currentContextEntry(node)?.name || '').trim() || contextBadgeLabel({ id: node?.effectiveContextId });
 const contextProvenance = (node: any) => node?.contextOverrideId ? 'Attached' : node?.primaryParentNodeId ? 'Inherited' : 'Local';
 const canRemoveLibraryContext = (node: any, context: any) => {
   const activeId = node?.contextOverrideId || node?.effectiveContextId;
@@ -346,7 +347,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.lineage-navigator { @apply relative flex h-full w-full min-w-0 flex-col items-stretch gap-2; }
+.lineage-navigator { @apply relative flex h-full min-w-0 flex-col items-stretch gap-2; }
 .generation-filmstrip { @apply flex min-h-[6.5rem] w-full min-w-0 items-start bg-transparent; }
 .lineage-toolbar { @apply flex w-full min-w-0 items-center justify-between gap-2 overflow-visible px-2; }
 .tree-toggle { @apply relative flex h-10 w-16 min-w-0 shrink-0 items-center justify-center gap-1 rounded-lg border border-transparent bg-dark-900 px-2 text-dark-100 shadow-sm; }
@@ -375,9 +376,7 @@ onBeforeUnmount(() => {
 .context-menu-trigger i { @apply min-w-0 flex-1 truncate text-left font-mono text-[7px] not-italic text-dark-400; }
 .context-menu-panel { @apply flex max-w-[calc(100vw-1rem)] flex-col gap-0 overflow-hidden p-0; right: auto; }
 .context-panel-header { @apply flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-glass-border px-3 py-2.5; }
-.context-panel-header span { @apply flex min-w-0 flex-col; }
-.context-panel-header small { @apply font-mono text-[7px] uppercase tracking-[.08em] text-dark-500; }
-.context-panel-header strong { @apply truncate font-mono text-[11px] font-medium text-white; }
+.context-panel-header strong { @apply min-w-0 truncate font-mono text-[11px] font-medium text-white; }
 .context-panel-header > i { @apply rounded-full border border-primary-500/20 bg-primary-500/10 px-2 py-1 font-mono text-[7px] not-italic uppercase text-primary-200; }
 .context-panel-scroll { @apply min-h-0 flex-1 overflow-y-auto p-2; }
 .context-section + .context-section { @apply mt-2 border-t border-glass-border pt-2; }
@@ -392,8 +391,6 @@ onBeforeUnmount(() => {
 .context-option-row .context-option { @apply min-w-0 flex-1; }
 .context-option span { @apply min-w-0; }
 .context-id { @apply mb-0.5 block font-mono text-[7px] text-primary-300; }
-.context-row-state { @apply ml-2 flex w-12 shrink-0 justify-end text-right font-mono text-[7px] not-italic uppercase text-dark-400; }
-.context-option:hover .context-row-state { @apply text-white; }
 .context-remove { @apply h-auto min-h-11 w-10 shrink-0 border-red-500/15 text-red-300; }
 .context-panel-footer { @apply shrink-0 border-t border-glass-border p-2; }
 .context-create { @apply min-h-11 w-full; }

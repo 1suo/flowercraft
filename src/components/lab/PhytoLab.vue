@@ -672,7 +672,7 @@ onBeforeUnmount(() => {
   --lab-mode-control-top: calc(var(--lab-lineage-top) + var(--lab-lineage-height) - 0.2rem);
   --lab-popup-top: calc(var(--lab-lineage-top) + var(--lab-lineage-height) + 1.55rem);
   --lab-bottom-action-inset: 1rem;
-  --lab-bottom-action-size: 3.5rem;
+  --lab-bottom-action-size: clamp(3rem, calc((100vw - 3rem) / 5), 4.25rem);
   --lab-stats-bottom: calc(var(--lab-bottom-action-inset) + var(--lab-bottom-action-size) + 0.65rem);
   --lab-popup-bottom: calc(var(--lab-stats-bottom) + 3.45rem);
 }
@@ -687,7 +687,7 @@ onBeforeUnmount(() => {
 .lab-loading small { @apply text-[10px] text-white/35; }
 .lab-loading-mark { @apply h-8 w-8 rounded-full border border-white/15 border-t-primary-400 animate-spin; }
 .lineage-under-panel { @apply absolute pointer-events-auto z-[55]; top: var(--lab-lineage-top); left: calc(.5rem + env(safe-area-inset-left)); right: calc(.5rem + env(safe-area-inset-right)); height: var(--lab-lineage-height); }
-.modal-overlay { @apply fixed inset-0 z-[1000] flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center; }
+.modal-overlay { @apply fixed inset-0 z-[1000] flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm; }
 .modal-content { @apply max-w-2xl; }
 .modal-header { @apply flex items-center justify-between border-b border-white/10 p-4 text-white; }
 .modal-header h2 { @apply font-mono text-base; }
@@ -700,7 +700,6 @@ onBeforeUnmount(() => {
 .deletion-actions { @apply flex justify-end gap-2 p-4; }
 .deletion-actions button { @apply min-h-10 px-3 disabled:opacity-40; }
 @media (min-width: 640px) {
-  .lab-content { --lab-bottom-action-size: 4rem; }
+  .lab-content { --lab-bottom-action-size: 4.25rem; }
 }
-@media (max-width: 420px) { .lab-content { --lab-bottom-action-size: 3rem; } }
 </style>

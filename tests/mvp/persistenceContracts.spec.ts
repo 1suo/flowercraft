@@ -265,6 +265,8 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/class="lineage-toolbar"[\s\S]*class="lineage-actions"/);
     expect(phylogeneticTreeSource).not.toMatch(/\.lineage-actions \{ @apply absolute/);
     expect(phylogeneticTreeSource).toMatch(/lineage-toolbar \{ @apply flex[^}]*justify-between[^}]*overflow-visible[^}]*px-2/);
+    expect(phylogeneticTreeSource).toMatch(/lineage-navigator \{ @apply relative flex h-full min-w-0/);
+    expect(phylogeneticTreeSource).not.toMatch(/lineage-navigator \{ @apply[^}]*w-full/);
     expect(phylogeneticTreeSource).toMatch(/lineage-actions \{ @apply[^}]*w-\[9\.375rem\][^}]*shrink-0[^}]*overflow-visible/);
     expect(phylogeneticTreeSource).not.toMatch(/lineage-actions \{ @apply[^}]*(?:ml-auto|flex-1)/);
     expect(phylogeneticTreeSource).toMatch(/lineage-actions > \.mint \{ @apply w-\[4\.5rem\][^}]*shrink-0[\s\S]*context-menu \{ @apply w-\[4\.5rem\]/);
@@ -289,7 +291,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/genotypeContexts\(activeGeneration\)[\s\S]*selectSavedContext\(context\)/);
     expect(phylogeneticTreeSource).toMatch(/currentContextName\(activeGeneration\)[\s\S]*contextChemistryTraits\(activeGeneration\)/);
     expect(phylogeneticTreeSource).toMatch(/contextProvenance\(activeGeneration\)[\s\S]*Attached[\s\S]*Inherited/);
-    expect(phylogeneticTreeSource).toMatch(/contextChemistryTraits\(context\)[\s\S]*class="context-row-state">Use/);
+    expect(phylogeneticTreeSource).toMatch(/@click="selectSavedContext\(context\)"[\s\S]*contextChemistryTraits\(context\)/);
     expect(phylogeneticTreeSource).toMatch(/canRemoveLibraryContext\(activeGeneration, context\)[\s\S]*class="context-remove fc-icon-button"[\s\S]*removeSavedContext\(context\)/);
     expect(phytoLabSource).toMatch(/@remove-context="removeSavedContext"[\s\S]*lineageStore\.removeContextVariant\(activeNode\.value\.id, context\.id\)/);
     expect(lineageStoreSource).toMatch(/removeContextVariant = \(nodeId, contextId\)[\s\S]*contextId === activeId[\s\S]*contextLibrary: node\.contextLibrary\.filter/);
@@ -305,11 +307,11 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phytoLabSource).toMatch(/@select-context="handleSelectContext"[\s\S]*setEnvironmentContextSource\(context\.source, 'lineage-saved'\)[\s\S]*lineageStore\.relinkContext\(targetNode, context\.source/);
     expect(lineageTreeDialogSource).toMatch(/contextHashLabel\(entry\.node\)/);
     expect(lineageTreeDialogSource).toMatch(/\^\[0-9a-f\]\{8,\}/);
-    expect(phylogeneticTreeSource).toMatch(/class="context-panel-header"[\s\S]*class="context-section-label"><span>Current[\s\S]*Saved variants[\s\S]*New chemistry/);
+    expect(phylogeneticTreeSource).toMatch(/class="context-panel-header"[\s\S]*Generation \{\{ activeGeneration\.generationNum \}\}[\s\S]*class="context-section-label"><span>Current[\s\S]*Saved variants[\s\S]*New chemistry/);
     expect(phylogeneticTreeSource).not.toMatch(/contextMoleculeCount|contextSourceLabel/);
     expect(phylogeneticTreeSource).toMatch(/Use parent chemistry[\s\S]*requestParentContext[\s\S]*emit\('inherit-context'\)/);
     expect(phylogeneticTreeSource).not.toMatch(/deleteActiveContext|Delete context|Default for genotype/);
-    expect(phylogeneticTreeSource).toMatch(/class="context-row-state"[\s\S]*In use[\s\S]*class="context-row-state">Use/);
+    expect(phylogeneticTreeSource).not.toMatch(/context-row-state|>In use<|>Use<|<small>Chemistry<\/small>/);
     expect(phylogeneticTreeSource).not.toMatch(/context-action-text fc-chip/);
     expect(phylogeneticTreeSource).not.toMatch(/class="context-warning"|class="context-empty"|context-menu-title/);
     expect(phylogeneticTreeSource).not.toMatch(/\.context-menu-panel small \{/);
@@ -326,6 +328,8 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageTreeDialogSource).toMatch(/class="tree-node-entry"[\s\S]*class="tree-node-delete fc-icon-button fc-control-danger"[\s\S]*@click\.stop="requestDelete\(entry\.node\.id\)"/);
     expect(lineageTreeDialogSource).not.toMatch(/<span>Delete<\/span>/);
     expect(phytoLabSource).toMatch(/previewSubtreeDeletion = async \(nodeId\?: string\)[\s\S]*targetId = nodeId \|\| activeNode\.value\?\.id[\s\S]*previewDeleteSubtree\(targetId\)/);
+    expect(phytoLabSource).toMatch(/\.modal-overlay \{ @apply fixed inset-0 z-\[1000\] flex items-center justify-center/);
+    expect(phytoLabSource).not.toMatch(/\.modal-overlay \{ @apply[^}]*items-end/);
     expect(phytoLabSource).toMatch(/labMode = ref<'normal' \| 'mutation' \| 'new-lineage' \| 'chemical-context'>/);
     expect(phytoLabSource).toMatch(/labMode\.value === 'mutation'[\s\S]*acceptMutation[\s\S]*labMode\.value === 'new-lineage'[\s\S]*createRoot[\s\S]*labMode\.value === 'chemical-context'[\s\S]*relinkContext/);
     expect(lineageStoreSource).toMatch(/localInheritedDescendantIds = \(nodeId\)[\s\S]*if \(child\.contextOverrideId\) continue[\s\S]*if \(child\.tonDnaId !== null && child\.tonDnaId !== undefined\) continue/);
@@ -341,7 +345,9 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(actionButtonsSource).toMatch(/class="action-button fc-control/);
     expect(uiReadmeSource).toMatch(/fc-control/);
     expect(actionButtonsSource).toMatch(/\.action-button[\s\S]*height: var\(--lab-action-size\)/);
-    expect(actionButtonsSource).toMatch(/--growth-angle[\s\S]*conic-gradient\(currentColor/);
+    expect(phytoLabSource).toMatch(/--lab-bottom-action-size: clamp\(3rem, calc\(\(100vw - 3rem\) \/ 5\), 4\.25rem\)/);
+    expect(actionButtonsSource).toMatch(/max-width: 420px[\s\S]*--lab-action-edge: 0\.5rem; --lab-action-gap: 0\.5rem/);
+    expect(actionButtonsSource).toMatch(/--growth-angle[\s\S]*conic-gradient\(currentColor[\s\S]*color-mix\(in srgb, currentColor 18%, transparent\)/);
     expect(actionButtonsSource).toMatch(/action-mutate[^"]*fc-control-accent|fc-control-accent[^"]*action-mutate/);
     expect(actionButtonsSource).toMatch(/action-keep[^"]*fc-control-primary|fc-control-primary[^"]*action-keep/);
     expect(actionButtonsSource).toMatch(/action-grow-ten[^"]*fc-control-growth|fc-control-growth[^"]*action-grow-ten/);
