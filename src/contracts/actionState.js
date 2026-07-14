@@ -49,6 +49,7 @@ export function projectLabActions(input = {}) {
     refillCost = 0,
     canManage = false,
     canDelete = false,
+    deleteRequiresConnection = true,
     canMint = false,
     walletConnected = false,
     walletReady = true,
@@ -93,7 +94,9 @@ export function projectLabActions(input = {}) {
     selectContext: server({ available: hasFlower && !hasDraft && canManage, reason: !canManage ? 'Only manageable local DNA can change chemistry.' : 'Finish the current draft first.' }),
     deleteContext: server({ available: hasFlower && !hasDraft && canManage, reason: !canManage ? 'Only manageable local DNA can change chemistry.' : 'Finish the current draft first.' }),
     removeContext: local(hasFlower && !hasDraft && canManage, !canManage ? 'Only manageable local DNA can change chemistry.' : 'Finish the current draft first.'),
-    deleteSubtree: server({ available: hasFlower && !hasDraft && canDelete, reason: canDelete ? 'Finish the current draft first.' : 'Only locally owned DNA can be deleted.' }),
+    deleteSubtree: deleteRequiresConnection
+      ? server({ available: hasFlower && !hasDraft && canDelete, reason: canDelete ? 'Finish the current draft first.' : 'Only locally owned DNA can be deleted.' })
+      : local(hasFlower && !hasDraft && canDelete, canDelete ? 'Finish the current draft first.' : 'Only locally owned DNA can be deleted.'),
     mint: wallet({ available: hasFlower && !hasDraft && canMint, reason: canMint ? 'Finish the current draft first.' : 'Only manageable local DNA can be minted.' }),
   });
 }

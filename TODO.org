@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Started recipient bot chats before referral Mini App launch.
+     Files changed: api/sync.ts, tests/mvp/syncRevision.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), src/components/social/README.md (COMPONENT), TODO.org
+     Notes: Direct `startapp` referral links opened the named Mini App without sending `/start` to the recipient bot and could reuse a separately configured Telegram Mini App destination. Referral shares now use the classic bot `?start=<code>` link. The existing grammY `/start` handler carries that code into its staging Play button as `?ref=<code>`, and the authenticated store passes it to `/api/sync`. Code commit: 02047f4. The four focused sync/referral tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Recovered placed Garden growth and made eligible Mint actions connectable.
      Files changed: src/store/gardenStore.js, src/components/GardenTab.vue, src/components/lab/{PhylogeneticTree,PhytoLab}.vue, tests/mvp/{gardenRevisionWiring,persistenceContracts}.spec.ts
      Docs updated: src/store/README.md (COMPONENT), src/components/README.md (COMPONENT), src/components/lab/README.md (COMPONENT), TODO.org

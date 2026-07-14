@@ -580,27 +580,54 @@ export const useLineageStore = defineStore('lineage', () => {
     void deleteSpecimen(userId(), nodeId).catch(() => {});
   };
 
+  const localSubtreeNodes = (nodeId) => Object.values(nodes.value)
+    .filter((candidate) => {
+      let cursor = candidate;
+      const visited = new Set();
+      while (cursor && !visited.has(cursor.id)) {
+        if (cursor.id === nodeId) return true;
+        visited.add(cursor.id);
+        cursor = cursor.primaryParentNodeId ? nodes.value[cursor.primaryParentNodeId] : null;
+      }
+      return false;
+    })
+    .sort((a, b) => Number(a.generation) - Number(b.generation));
+
   const previewDeleteSubtree = async (nodeId) => {
     await persistenceQueue.catch(() => {});
-    const descendants = Object.values(nodes.value)
-      .filter((candidate) => {
-        let cursor = candidate;
-        const visited = new Set();
-        while (cursor && !visited.has(cursor.id)) {
-          if (cursor.id === nodeId) return true;
-          visited.add(cursor.id);
-          cursor = cursor.primaryParentNodeId ? nodes.value[cursor.primaryParentNodeId] : null;
-        }
-        return false;
-      })
-      .filter((candidate) => candidate.tonDnaId == null)
-      .sort((a, b) => Number(a.generation) - Number(b.generation));
-    for (const candidate of descendants) await ensurePersisted(candidate.id);
+    const descendants = localSubtreeNodes(nodeId);
+    const contextlessLocalOnly = descendants.length > 0 && descendants.every((candidate) => (
+      candidate.syncState === 'error'
+      && !candidate.effectiveContextId
+      && candidate.tonDnaId == null
+    ));
+    if (contextlessLocalOnly) {
+      return {
+        nodeId,
+        parentNodeId: descendants.find((candidate) => candidate.id === nodeId)?.primaryParentNodeId || null,
+        nodes: descendants.map((candidate) => ({ id: candidate.id, generation: Number(candidate.generation) || 0, tonDnaId: null })),
+        blockers: descendants.filter((candidate) => !candidate.canDelete).map((candidate) => ({ id: candidate.id, generation: Number(candidate.generation) || 0 })),
+        token: `local:${descendants.map((candidate) => candidate.id).sort().join(':')}`,
+        localOnly: true,
+      };
+    }
+    const unminted = descendants.filter((candidate) => candidate.tonDnaId == null);
+    for (const candidate of unminted) await ensurePersisted(candidate.id);
     return mainStore.lineageAction('previewDeleteSubtree', { nodeId });
   };
 
   const deleteLocalSubtree = async (preview) => {
-    const result = await mainStore.lineageAction('deleteLocalSubtree', { nodeId: preview.nodeId, token: preview.token });
+    let result;
+    if (preview.localOnly) {
+      const current = localSubtreeNodes(preview.nodeId);
+      const previewIds = [...(preview.nodes || [])].map((node) => node.id).sort();
+      const currentIds = current.map((node) => node.id).sort();
+      if (!previewIds.length || JSON.stringify(previewIds) !== JSON.stringify(currentIds)) throw new Error('The lineage changed; review deletion again.');
+      if (current.some((node) => !node.canDelete || node.tonDnaId != null)) throw new Error('The subtree contains protected DNA.');
+      result = { nodes: preview.nodes, parentNodeId: preview.parentNodeId || null, localOnly: true };
+    } else {
+      result = await mainStore.lineageAction('deleteLocalSubtree', { nodeId: preview.nodeId, token: preview.token });
+    }
     const ids = new Set((result.nodes || []).map((node) => node.id));
     for (const nodeId of ids) {
       delete nodes.value[nodeId];

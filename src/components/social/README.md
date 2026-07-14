@@ -9,7 +9,7 @@ The Social hub renders server-owned pollen-league rankings, sequential tasks, no
 - Tasks unlock sequentially: reach age 10, reach 100 cells, mint a lineage, then accept three generations. Definitions and task projection live in the shared progression contract used by backend and development state. The client submits the displayed task id; claims are idempotent by that stable id, so retrying a lost response cannot claim the next task.
 
 ## Referrals and Notifications
-- Telegram `startapp` links bind a direct inviter once; self-referral and rebinding are rejected.
+- Telegram bot `?start=<code>` links start the recipient's bot chat before its Play button opens the Mini App with the same referral code. Sync binds a direct inviter once; self-referral and rebinding are rejected.
 - Both sides receive the shared economy contract's referral reward on first qualified activity. Referral-purchase rewards are coins, never pollen. Qualification generations and the lifetime-license referral target come from that same contract; visible copy and server notifications do not restate those values independently.
 - Verified special inviters `@i1991` and `@uvidimsyavseti` receive a bound VIP link; creator and valid invitee receive a lifetime license once.
 - Notifications cover joins, rewards, milestones, licenses, payments, tasks, auctions, and acquisitions.

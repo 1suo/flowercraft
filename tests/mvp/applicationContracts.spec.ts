@@ -96,6 +96,7 @@ describe('application data contracts', () => {
     expect(manageableLab.newContext.status).toBe(ACTION_STATUS.READY);
     expect(manageableLab.deleteSubtree.status).toBe(ACTION_STATUS.READY);
     expect(manageableLab.mint.status).toBe(ACTION_STATUS.READY);
+    expect(projectLabActions({ connected: false, hasFlower: true, canDelete: true, deleteRequiresConnection: false }).deleteSubtree.status).toBe(ACTION_STATUS.READY);
     expect(projectLabActions({ connected: true, hasFlower: true, canMint: true, walletConnected: true, walletReady: false, walletReason: 'Wrong TON network.' }).mint).toMatchObject({ status: ACTION_STATUS.UNAVAILABLE, reason: 'Wrong TON network.' });
     expect(projectLabActions({ connected: true, hasFlower: true, hasDraft: true, canManage: true }).newContext.reason).toContain('Finish');
     const garden = projectGardenActions({ connected: true, hasFlower: true, canMint: true, walletConnected: false });

@@ -36,6 +36,7 @@ describe('Garden placement revision wiring', () => {
     expect(gardenStoreSource).toMatch(/const initializeGrowth = async[\s\S]*initializeGardenGrowth/);
     expect(gardenStoreSource).toMatch(/const advanceDue = async[\s\S]*if \(!item\.growthInitialized\)[\s\S]*await initializeGrowth\(item\)/);
     expect(gardenStoreSource).toMatch(/syncedItem\.slotIndex != null && !syncedItem\.growthInitialized[\s\S]*initializeGrowth\(syncedItem\)/);
+    expect(gardenStoreSource).toMatch(/targetSpecimen = item\.targetSpecimen \|\| item\.specimen[\s\S]*bakedMesh: initialized\.specimen\.bakedMesh \|\| targetBakedMesh/);
     expect(gardenTabSource).toMatch(/badge\.growthError[\s\S]*Growth unavailable/);
   });
 
