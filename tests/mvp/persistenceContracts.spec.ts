@@ -311,9 +311,12 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/contextHashLabel\(generation\)/);
     expect(phylogeneticTreeSource).toMatch(/\^\[0-9a-f\]\{12,\}/);
     expect(phylogeneticTreeSource).toMatch(/localContexts\(activeGeneration\)[\s\S]*selectSavedContext\(context\)/);
-    expect(phylogeneticTreeSource).toMatch(/contextKind\(activeGeneration, context\)[\s\S]*contextCompounds\(context\)/);
+    expect(phylogeneticTreeSource).toMatch(/contextRoseLabel\(context\)[\s\S]*contextKind\(activeGeneration, context\)/);
     expect(phylogeneticTreeSource).toMatch(/sourceOpen[\s\S]*externalContexts\(activeGeneration\)/);
-    expect(phylogeneticTreeSource).toMatch(/contextCompounds = \(entry: any\)[\s\S]*moleculeLabel[\s\S]*item\.amount/);
+    expect(phylogeneticTreeSource).toMatch(/ROSE_TRAITS[\s\S]*persistence[\s\S]*reactivity[\s\S]*energy[\s\S]*mobility[\s\S]*field[\s\S]*motifEntropy/);
+    expect(phylogeneticTreeSource).toMatch(/contextRoseValues = \(entry: any\)[\s\S]*item\?\.amount[\s\S]*getFormalSummary\(\)/);
+    expect(phylogeneticTreeSource).toMatch(/contextDisplayName[\s\S]*replace\(\/\\bcontext\\b\/gi, ''\)/);
+    expect(phylogeneticTreeSource).not.toMatch(/contextCompounds|context-glyph/);
     expect(phylogeneticTreeSource).toMatch(/canRemoveLibraryContext\(activeGeneration, context\)[\s\S]*class="context-remove fc-icon-button"[\s\S]*removeSavedContext\(context\)/);
     expect(phytoLabSource).toMatch(/@remove-context="removeSavedContext"[\s\S]*lineageStore\.removeContextVariant\(activeNode\.value\.id, context\.id\)/);
     expect(lineageStoreSource).toMatch(/removeContextVariant = \(nodeId, contextId\)[\s\S]*contextId === activeId[\s\S]*contextLibrary: node\.contextLibrary\.filter/);

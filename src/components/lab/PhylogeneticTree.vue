@@ -61,10 +61,17 @@
                   :class="{ active: isActiveContext(activeGeneration, context) }"
                   @click="selectSavedContext(context)"
                 >
+                  <span class="context-rose" role="img" :aria-label="contextRoseLabel(context)">
+                    <svg viewBox="0 0 88 76" aria-hidden="true">
+                      <polygon class="context-rose-grid" :points="ROSE_GRID_POINTS" />
+                      <line v-for="axis in ROSE_AXES" :key="axis.key" :x1="ROSE_CENTER.x" :y1="ROSE_CENTER.y" :x2="axis.x" :y2="axis.y" />
+                      <polygon class="context-rose-shape" :points="contextRosePoints(context)" />
+                      <text v-for="axis in ROSE_AXES" :key="`${axis.key}-label`" :x="axis.labelX" :y="axis.labelY">{{ axis.short }}</text>
+                    </svg>
+                  </span>
                   <span>
                     <b class="fc-menu-row-title">{{ contextDisplayName(context) }}</b>
                     <small class="context-meta"><i>{{ contextKind(activeGeneration, context) }}</i>{{ contextBadgeLabel(context) }}</small>
-                    <span class="context-compounds"><i v-for="(compound, index) in contextCompounds(context)" :key="`${compound.label}-${index}`">{{ compound.label }} <small>×{{ compound.amount }}</small></i></span>
                   </span>
                 </button>
                 <button
@@ -90,7 +97,15 @@
             <section v-if="sourceOpen" class="context-section source-contexts">
               <p v-if="!externalContexts(activeGeneration).length" class="context-list-empty">No additional lineage contexts yet.</p>
               <button v-for="context in externalContexts(activeGeneration)" :key="`${context.ownerId}-${context.id}`" type="button" class="context-option fc-menu-row" :title="state('selectContext').reason || `Use ${contextDisplayName(context)}`" :disabled="!state('selectContext').enabled" @click="selectSavedContext(context)">
-                <span><b class="fc-menu-row-title">{{ contextDisplayName(context) }}</b><small class="context-meta"><i>G{{ context.ownerGeneration }}</i>{{ contextBadgeLabel(context) }}</small><span class="context-compounds"><i v-for="(compound, index) in contextCompounds(context)" :key="`${compound.label}-${index}`">{{ compound.label }} <small>×{{ compound.amount }}</small></i></span></span>
+                <span class="context-rose" role="img" :aria-label="contextRoseLabel(context)">
+                  <svg viewBox="0 0 88 76" aria-hidden="true">
+                    <polygon class="context-rose-grid" :points="ROSE_GRID_POINTS" />
+                    <line v-for="axis in ROSE_AXES" :key="axis.key" :x1="ROSE_CENTER.x" :y1="ROSE_CENTER.y" :x2="axis.x" :y2="axis.y" />
+                    <polygon class="context-rose-shape" :points="contextRosePoints(context)" />
+                    <text v-for="axis in ROSE_AXES" :key="`${axis.key}-label`" :x="axis.labelX" :y="axis.labelY">{{ axis.short }}</text>
+                  </svg>
+                </span>
+                <span><b class="fc-menu-row-title">{{ contextDisplayName(context) }}</b><small class="context-meta"><i>G{{ context.ownerGeneration }}</i>{{ contextBadgeLabel(context) }}</small></span>
               </button>
             </section>
           </div>
@@ -274,7 +289,10 @@ const contextBadgeLabel = (context: any) => {
   if (/^[0-9a-f]{8,}$/i.test(value)) return value.slice(0, 8);
   return value.replace(/^ctx[_:-]?/i, '').slice(0, 8) || value.slice(0, 8);
 };
-const contextDisplayName = (context: any) => String(context?.name || '').trim() || contextBadgeLabel(context);
+const contextDisplayName = (context: any) => {
+  const name = String(context?.name || '').replace(/\bcontext\b/gi, '').replace(/\s+/g, ' ').trim();
+  return name || contextBadgeLabel(context);
+};
 const contextKind = (node: any, context: any) => {
   if (context?.isDefault) return 'Default';
   if (isActiveContext(node, context) && node?.contextOverrideId) return 'Linked';
@@ -285,18 +303,52 @@ const canRemoveLibraryContext = (node: any, context: any) => {
 };
 const sourceForContext = (entry: any) => Array.isArray(entry?.contextSource) ? entry.contextSource : Array.isArray(entry?.source) ? entry.source : [];
 const moleculeForSourceItem = (item: any) => item?.molecule || item?.chemical || item;
-const moleculeLabel = (molecule: any) => {
-  if (typeof molecule?.generateRationalNotation === 'function') return molecule.generateRationalNotation(0);
-  if (String(molecule?.notation || '').trim()) return String(molecule.notation).trim();
-  try { return Chemical.fromSerialized(molecule).generateRationalNotation(0); }
-  catch { return String(molecule?.name || molecule?.id || 'molecule'); }
+const ROSE_CENTER = { x: 44, y: 38 };
+const ROSE_RADIUS = 22;
+const ROSE_TRAITS = [
+  { key: 'persistence', short: 'PER', label: 'persistence' },
+  { key: 'reactivity', short: 'REA', label: 'reactivity' },
+  { key: 'energy', short: 'ENE', label: 'energy' },
+  { key: 'mobility', short: 'MOB', label: 'mobility' },
+  { key: 'field', short: 'FLD', label: 'field strength' },
+  { key: 'motifEntropy', short: 'DIV', label: 'motif diversity' },
+];
+const rosePoint = (index: number, radius: number) => {
+  const angle = -Math.PI / 2 + index * (Math.PI * 2 / ROSE_TRAITS.length);
+  return {
+    x: ROSE_CENTER.x + Math.cos(angle) * radius,
+    y: ROSE_CENTER.y + Math.sin(angle) * radius,
+  };
 };
-const contextCompounds = (entry: any) => {
-  return sourceForContext(entry).map((item: any) => ({
-    label: moleculeLabel(moleculeForSourceItem(item)),
-    amount: Number.isInteger(Number(item?.amount)) ? String(Number(item.amount)) : Number(item?.amount || 0).toFixed(1),
-  })).slice(0, 3);
+const ROSE_AXES = ROSE_TRAITS.map((trait, index) => {
+  const point = rosePoint(index, ROSE_RADIUS);
+  const label = rosePoint(index, ROSE_RADIUS + 10);
+  return { ...trait, ...point, labelX: label.x, labelY: label.y + 2 };
+});
+const ROSE_GRID_POINTS = ROSE_AXES.map((axis) => `${axis.x.toFixed(1)},${axis.y.toFixed(1)}`).join(' ');
+const contextRoseValues = (entry: any) => {
+  const totals = new Array(ROSE_TRAITS.length).fill(0);
+  let totalAmount = 0;
+  for (const item of sourceForContext(entry)) {
+    const amount = Math.max(0, Number(item?.amount) || 0);
+    if (!amount) continue;
+    try {
+      const molecule = moleculeForSourceItem(item);
+      const chemical = typeof molecule?.getFormalSummary === 'function' ? molecule : Chemical.fromSerialized(molecule);
+      const summary = chemical.getFormalSummary();
+      ROSE_TRAITS.forEach((trait, index) => { totals[index] += Number(summary?.[trait.key] || 0) * amount; });
+      totalAmount += amount;
+    } catch {}
+  }
+  return totalAmount ? totals.map((value) => Math.max(0, Math.min(1, value / totalAmount))) : totals;
 };
+const contextRosePoints = (entry: any) => contextRoseValues(entry)
+  .map((value, index) => rosePoint(index, ROSE_RADIUS * value))
+  .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
+  .join(' ');
+const contextRoseLabel = (entry: any) => contextRoseValues(entry)
+  .map((value, index) => `${ROSE_TRAITS[index].label} ${Math.round(value * 100)}%`)
+  .join(', ');
 const dnaLabel = (node: any) => String(node.genotypeHex || node.id || '').replace(/^fc01/i, '').slice(0, 8) || 'local';
 
 const closeContextFromOutside = (event: PointerEvent) => {
@@ -362,15 +414,18 @@ onBeforeUnmount(() => {
 .context-list-empty { @apply rounded-lg border border-dashed border-glass-border px-3 py-5 text-center font-mono text-[9px] leading-relaxed text-dark-500; }
 .context-option-row { @apply flex min-w-0 items-stretch gap-1.5; }
 .context-option-row + .context-option-row { @apply mt-1.5; }
-.context-option { @apply min-h-14 min-w-0 items-center; }
+.context-option { @apply min-h-20 min-w-0 items-center gap-2; }
 .context-option-row .context-option { @apply flex-1; }
 .context-option.active { @apply border-primary-500/60 bg-dark-800; }
 .context-option > span:last-child { @apply min-w-0; }
+.context-rose { @apply h-[4.5rem] w-[5.25rem] shrink-0; }
+.context-rose svg { @apply block h-full w-full overflow-visible; }
+.context-rose-grid { @apply fill-none stroke-dark-600; stroke-width: 0.8; }
+.context-rose line { @apply stroke-dark-700; stroke-width: 0.6; }
+.context-rose-shape { @apply fill-primary-500/20 stroke-primary-400; stroke-width: 1.25; }
+.context-rose text { @apply fill-dark-400 font-mono text-[5px]; text-anchor: middle; }
 .context-meta { @apply mt-1 flex items-center gap-1.5 font-mono text-[7px] text-dark-400; }
 .context-meta i { @apply rounded-full border border-glass-border px-1 py-0.5 not-italic uppercase text-primary-200; }
-.context-compounds { @apply mt-1.5 flex min-w-0 gap-1 overflow-hidden; }
-.context-compounds > i { @apply max-w-24 truncate rounded bg-dark-950 px-1.5 py-1 font-mono text-[7px] not-italic text-dark-200; }
-.context-compounds small { @apply ml-0.5 text-dark-500; }
 .context-remove { @apply h-auto min-h-11 w-10 shrink-0 border-red-500/15 text-red-300; }
 .source-contexts .context-option + .context-option { @apply mt-1.5; }
 .context-panel-footer { @apply flex shrink-0 gap-1.5 border-t border-glass-border p-2; }
