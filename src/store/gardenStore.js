@@ -207,7 +207,9 @@ export const useGardenStore = defineStore('garden', () => {
 
   const initializeGrowth = async (item) => {
     if (item.growthInitialized) return item;
-    if (!item.targetSpecimen?.biology) throw new Error('Garden target specimen is unavailable.');
+    const targetSpecimen = item.targetSpecimen || item.specimen;
+    if (!targetSpecimen?.biology) throw new Error('Garden target specimen is unavailable.');
+    const targetBakedMesh = targetSpecimen?.bakedMesh || cachedTargetMesh(item) || item.bakedMesh;
     const initialized = await runGrowth(item, 0, true);
     const saved = await mainStore.lineageAction('initializeGardenGrowth', {
       nodeId: item.nodeId,
@@ -217,9 +219,10 @@ export const useGardenStore = defineStore('garden', () => {
       ...item,
       ...saved.item,
       specimen: initialized.specimen,
+      targetSpecimen,
       gardenSpecimen: initialized.specimen,
       gardenLocalSpecimen: initialized.specimen,
-      bakedMesh: initialized.specimen.bakedMesh,
+      bakedMesh: initialized.specimen.bakedMesh || targetBakedMesh,
       uncheckpointedSteps: 0,
       uncheckpointedPollen: 0,
       uncheckpointedSeeds: 0,
@@ -227,7 +230,7 @@ export const useGardenStore = defineStore('garden', () => {
     };
     items.value = items.value.map((candidate) => candidate.nodeId === updated.nodeId ? updated : candidate);
     await saveGardenSpecimen(String(mainStore.profile?.id || 'local'), updated.nodeId, initialized.specimen).catch(() => {});
-    cacheMesh(updated);
+    cacheMesh(updated, null, targetBakedMesh);
     persistLocalState();
     return updated;
   };
@@ -291,7 +294,7 @@ export const useGardenStore = defineStore('garden', () => {
           age: specimen.biology.age,
           cellCount: specimen.biology.cells.length,
           gardenLocalSpecimen: specimen,
-          bakedMesh: specimen.bakedMesh,
+          bakedMesh: specimen.bakedMesh || item.bakedMesh,
           pendingPollen: pollenActive(item) ? (item.pendingPollen || 0) + result.pollen : 0,
           pendingSeeds: (item.pendingSeeds || 0) + result.seeds,
           uncheckpointedSteps: localSteps + result.steps,
@@ -493,6 +496,8 @@ export const useGardenStore = defineStore('garden', () => {
     const current = items.value.find((candidate) => candidate.nodeId === item.nodeId);
     if (!current) throw new Error('Garden flower is unavailable.');
     const initialized = await runGrowth(current, 0, true);
+    const targetSpecimen = current.targetSpecimen || current.specimen;
+    const targetBakedMesh = targetSpecimen?.bakedMesh || cachedTargetMesh(current) || current.bakedMesh;
     const result = await mainStore.lineageAction('resetGardenPlacement', {
       nodeId: current.nodeId,
       specimen: toServerSpecimenRecord(initialized.specimen),
@@ -503,16 +508,17 @@ export const useGardenStore = defineStore('garden', () => {
       ...result.item,
       slotIndex: null,
       specimen: initialized.specimen,
+      targetSpecimen,
       gardenSpecimen: initialized.specimen,
       gardenLocalSpecimen: initialized.specimen,
-      bakedMesh: initialized.specimen.bakedMesh,
+      bakedMesh: initialized.specimen.bakedMesh || targetBakedMesh,
       uncheckpointedSteps: 0,
       uncheckpointedPollen: 0,
       uncheckpointedSeeds: 0,
     };
     items.value = items.value.map((candidate) => candidate.nodeId === current.nodeId ? updated : candidate);
     await saveGardenSpecimen(String(mainStore.profile?.id || 'local'), current.nodeId, initialized.specimen).catch(() => {});
-    cacheMesh(updated);
+    cacheMesh(updated, null, targetBakedMesh);
     persistLocalState();
     return updated;
   };

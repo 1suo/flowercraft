@@ -30,7 +30,7 @@
           v-for="lot in lotControls"
           :key="lot.key"
           class="lot-control fc-control fc-control-commerce-primary"
-          :style="{ transform: `translate3d(${lot.x}px, ${lot.y}px, 0) translate(-50%, 12px)`, visibility: lot.visible ? 'visible' : 'hidden' }"
+          :style="{ transform: `translate3d(${lot.x}px, ${lot.y}px, 0) translate(-50%, -50%)`, visibility: lot.visible ? 'visible' : 'hidden' }"
           :disabled="!lotAction(lot).enabled"
           :aria-label="`Buy Garden spot for ${garden.spotPrice} coins`"
           @pointerdown.stop
@@ -119,7 +119,11 @@ const lotControls = ref<any[]>([]);
 const harvestBursts = ref<any[]>([]);
 const visibleItems = computed<any[]>(() => garden.items.filter((item: any) => item.status === 'active' && item.slotIndex != null));
 const lineageNodes = computed<any[]>(() => Object.values(lineageStore.nodes).map((node: any) => ({ ...node, generationNum: Number(node.generation) || 0 })));
-const placeableNodeIds = computed(() => garden.inventory.filter((item: any) => item.bakedMesh && item.slotIndex == null).map((item: any) => item.nodeId));
+const placeableNodeIds = computed(() => garden.inventory.filter((item: any) => {
+  const node: any = lineageStore.nodes[item.nodeId];
+  const specimen = item.targetSpecimen || item.specimen || node?.specimen || node?.flower?.previewSpecimenSnapshot;
+  return item.slotIndex == null && Boolean(specimen?.biology) && Boolean(node?.canPlace ?? item);
+}).map((item: any) => item.nodeId));
 const tonConnection = computed(() => flowerStore.tonConnectionState(tonConnectUI?.account));
 const actionsFor = (item: any) => {
   const node: any = item ? lineageStore.nodes[item.nodeId] : null;
@@ -145,12 +149,6 @@ const mintInteractive = (badge: any) => {
   return state.enabled || (String(state.status) === 'disconnected' && Boolean(node?.canMint));
 };
 const lotAction = (_lot: any) => projectGardenActions({ busy: busy.value, connected: mainStore.authenticated, coins: mainStore.coins, spotPrice: garden.spotPrice }).buySpot;
-const freePlacementAction = () => projectGardenActions({
-  busy: busy.value,
-  connected: mainStore.authenticated,
-  hasFlower: placeableNodeIds.value.length > 0,
-  canPlace: placeableNodeIds.value.length > 0,
-}).place;
 
 const nodeContextChoices = (node: any) => {
   const byId = new Map();
@@ -363,6 +361,10 @@ const updateBadges = () => {
   badgeCameraSignature = signature;
   const width = viewport.value.clientWidth;
   const height = viewport.value.clientHeight;
+  const clampOverlayCoordinate = (value: number, extent: number, contentSize: number) => {
+    const inset = Math.min(extent / 2, contentSize / 2 + 8);
+    return Math.max(inset, Math.min(extent - inset, value));
+  };
   const anchorIsVisible = (anchor: THREE.Vector3, projected: THREE.Vector3, ownNodeId: string | null = null) => {
     if (projected.z <= -1 || projected.z >= 1 || Math.abs(projected.x) >= 1 || Math.abs(projected.y) >= 1) return false;
     pointer.set(projected.x, projected.y);
@@ -383,8 +385,8 @@ const updateBadges = () => {
   }
   for (const lot of lotControls.value) {
     const projected = lot.anchor.clone().project(camera!);
-    lot.x = (projected.x * 0.5 + 0.5) * width;
-    lot.y = (-projected.y * 0.5 + 0.5) * height;
+    lot.x = clampOverlayCoordinate((projected.x * 0.5 + 0.5) * width, width, 128);
+    lot.y = clampOverlayCoordinate((-projected.y * 0.5 + 0.5) * height, height, 48);
     lot.lod = camera.zoom >= 0.95 ? 'close' : 'hidden';
     lot.visible = lot.lod === 'close' && anchorIsVisible(lot.anchor, projected);
   }
@@ -467,6 +469,7 @@ const collectAtPointer = async (event: PointerEvent) => {
     return;
   }
   const item = flowerHit.object.userData.item;
+  selectBadge({ nodeId: item.nodeId });
   const beforePollen = garden.pollenActive(item) ? Number(item.pendingPollen) || 0 : 0;
   const beforeSeeds = Number(item.pendingSeeds) || 0;
   const collectibleSeeds = Math.min(beforeSeeds, Number(mainStore.seeds?.used) || 0);
@@ -501,7 +504,6 @@ const buySelectedSpot = async () => {
 };
 
 const openFreeSlot = (slotIndex: number) => {
-  if (!freePlacementAction().enabled) return;
   selected.value = null;
   selectedSlot.value = slotIndex;
   buySelected.value = false;
@@ -520,7 +522,15 @@ const buyLot = async (lot: any) => {
 
 const placeLineageNode = async (node: any) => {
   const item: any = garden.inventory.find((candidate: any) => candidate.nodeId === node?.id);
-  if (!item || selectedSlot.value === null || !actionsFor(item).place.enabled) return;
+  if (!item || selectedSlot.value === null) {
+    ui.addToast({ type: 'error', title: 'Placement unavailable', message: 'This retained flower is not available for the selected Garden cell.' });
+    return;
+  }
+  const placement = actionsFor(item).place;
+  if (!placement.enabled) {
+    ui.addToast({ type: 'error', title: 'Placement unavailable', message: placement.reason || 'This flower cannot be placed.' });
+    return;
+  }
   const sourceNode: any = lineageStore.nodes[node.id] || node;
   const contexts = nodeContextChoices(sourceNode);
   if (contexts.length > 1) {

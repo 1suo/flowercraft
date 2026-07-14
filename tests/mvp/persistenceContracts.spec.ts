@@ -175,6 +175,8 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenStoreSource).toMatch(/const advanceDue = async[\s\S]*!item\.growthInitialized[\s\S]*initializeGrowth\(item\)/);
     expect(gardenStoreSource).toMatch(/cacheMesh\(serverItem[\s\S]*bakedMesh\)/);
     expect(gardenStoreSource).toMatch(/saveGardenSpecimen\(String\(mainStore\.profile\?\.id \|\| 'local'\), updated\.nodeId, initialized\.specimen\)/);
+    expect(gardenStoreSource).toMatch(/targetBakedMesh = targetSpecimen\?\.bakedMesh[\s\S]*bakedMesh: initialized\.specimen\.bakedMesh \|\| targetBakedMesh[\s\S]*cacheMesh\(updated, null, targetBakedMesh\)/);
+    expect(gardenStoreSource).toMatch(/bakedMesh: specimen\.bakedMesh \|\| item\.bakedMesh/);
   });
 
   it('updates nested Garden biology through the top-level JSONB contract', () => {
@@ -206,10 +208,13 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenTabSource).toMatch(/class="lot-controls"[\s\S]*fc-control-commerce-primary[\s\S]*@click\.stop="buyLot\(lot\)"/);
     expect(gardenTabSource).toMatch(/<Coins[\s\S]*Buy spot[\s\S]*garden\.spotPrice \}\} coins/);
     expect(gardenTabSource).not.toMatch(/<Plus|<span>Place<\/span>|openFreeLot/);
-    expect(gardenTabSource).toMatch(/translate3d\(\$\{lot\.x\}px, \$\{lot\.y\}px, 0\) translate\(-50%, 12px\)/);
+    expect(gardenTabSource).toMatch(/translate3d\(\$\{lot\.x\}px, \$\{lot\.y\}px, 0\) translate\(-50%, -50%\)/);
     expect(gardenTabSource).toMatch(/if \(!item && isBuyCell\) \{[\s\S]*kind: 'buy'/);
     expect(gardenTabSource).toMatch(/const cellHit = hits\.find[\s\S]*!cellHit\.object\.userData\.item[\s\S]*!cellHit\.object\.userData\.buySpot[\s\S]*openFreeSlot/);
-    expect(gardenTabSource).toMatch(/const openFreeSlot[\s\S]*freePlacementAction\(\)\.enabled[\s\S]*treeOpen\.value = true/);
+    expect(gardenTabSource).toMatch(/const openFreeSlot[\s\S]*selectedSlot\.value = slotIndex[\s\S]*treeOpen\.value = true/);
+    expect(gardenTabSource).toMatch(/clampOverlayCoordinate[\s\S]*lot\.x = clampOverlayCoordinate[\s\S]*lot\.y = clampOverlayCoordinate/);
+    expect(gardenTabSource).toMatch(/const placeableNodeIds[\s\S]*specimen\?\.biology[\s\S]*node\?\.canPlace/);
+    expect(gardenTabSource).not.toMatch(/const placeableNodeIds[^;]*item\.bakedMesh/);
     expect(gardenTabSource).toMatch(/for \(const lot of lotControls\.value\)[\s\S]*lot\.anchor\.clone\(\)\.project\(camera!\)/);
     expect(gardenTabSource).toMatch(/visibility: badge\.visible/);
     expect(gardenTabSource).toMatch(/lot\.lod = camera\.zoom >= 0\.95 \? 'close' : 'hidden'[\s\S]*lot\.visible = lot\.lod === 'close' && anchorIsVisible/);
