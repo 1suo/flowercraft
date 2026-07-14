@@ -32,8 +32,7 @@ async function releaseExpiredReservations(userId: string, now: number) {
 
 function referralLink(code: string) {
   const bot = String(process.env.BOT_USERNAME || '').replace(/^@/, '');
-  const app = String(process.env.TELEGRAM_APP_SHORT_NAME || 'flowercraft');
-  return bot ? `https://t.me/${bot}/${app}?startapp=${encodeURIComponent(code)}` : null;
+  return bot ? `https://t.me/${bot}?start=${encodeURIComponent(code)}` : null;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
