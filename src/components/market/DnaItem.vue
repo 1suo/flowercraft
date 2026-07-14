@@ -19,17 +19,17 @@
       <span class="commerce-label">{{ walletOwnsDna ? 'YOUR WALLET DNA' : item.isForSale ? 'FIXED PRICE' : 'NOT LISTED' }}</span>
       <template v-if="walletOwnsDna">
         <label class="price-field"><span>TON</span><input v-model.number="priceTon" type="number" min="0.01" step="0.01" aria-label="TON price" /></label>
-        <button :disabled="!actions.list.enabled" :title="actionTitle('list')" @click="$emit('price', item, priceTon)">{{ item.isForSale ? 'UPDATE' : 'LIST' }}</button>
-        <button v-if="item.isForSale" class="muted" :disabled="!actions.unlist.enabled" :title="actionTitle('unlist')" @click="$emit('unlist', item)">UNLIST</button>
+        <button :disabled="!actions.list.enabled" :title="actionTitle('list')" @click="trigger('list', 'price', item, priceTon)">{{ item.isForSale ? 'UPDATE' : 'LIST' }}</button>
+        <button v-if="item.isForSale" class="muted" :disabled="!actions.unlist.enabled" :title="actionTitle('unlist')" @click="trigger('unlist', 'unlist', item)">UNLIST</button>
       </template>
-      <button v-else-if="item.isForSale && item.lineageNodeId" class="buy" :disabled="!actions.buy.enabled" :title="actionTitle('buy')" @click="$emit('buy', item)">BUY {{ tonPrice }} TON</button>
+      <button v-else-if="item.isForSale && item.lineageNodeId" class="buy" :disabled="!actions.buy.enabled" :title="actionTitle('buy')" @click="trigger('buy', 'buy', item)">BUY {{ tonPrice }} TON</button>
       <span v-else-if="item.isForSale" class="chain-only">CHAIN RECORD · METADATA RECOVERY PENDING</span>
-      <div v-if="!item.auction && item.lineageNodeId && appAccessSeller" class="auction-row"><input v-model.number="openingBid" type="number" min="1" step="1" aria-label="Opening coin bid" /><button :disabled="!actions.auction.enabled" :title="actionTitle('auction')" @click="$emit('auction', item, openingBid)">AUCTION</button></div>
+      <div v-if="!item.auction && item.lineageNodeId && appAccessSeller" class="auction-row"><input v-model.number="openingBid" type="number" min="1" step="1" aria-label="Opening coin bid" /><button :disabled="!actions.auction.enabled" :title="actionTitle('auction')" @click="trigger('auction', 'auction', item, openingBid)">AUCTION</button></div>
       <div v-if="item.auction" class="auction-row">
         <span>{{ item.auction.highestBid || item.auction.openingBid }} coins · {{ ends }}</span>
-        <button v-if="ended" :disabled="!actions.settle.enabled" :title="actionTitle('settle')" @click="$emit('settle', item.auction)">SETTLE</button>
-        <button v-else-if="auctionSeller && !item.auction.bidCount" class="muted" :disabled="!actions.cancel.enabled" :title="actionTitle('cancel')" @click="$emit('cancel', item.auction)">CANCEL</button>
-        <template v-else-if="!auctionSeller"><input v-model.number="bidAmount" type="number" min="1" step="1" aria-label="Coin bid" /><button :disabled="!actions.bid.enabled" :title="actionTitle('bid')" @click="$emit('bid', item.auction, bidAmount)">BID</button></template>
+        <button v-if="ended" :disabled="!actions.settle.enabled" :title="actionTitle('settle')" @click="trigger('settle', 'settle', item.auction)">SETTLE</button>
+        <button v-else-if="auctionSeller && !item.auction.bidCount" class="muted" :disabled="!actions.cancel.enabled" :title="actionTitle('cancel')" @click="trigger('cancel', 'cancel', item.auction)">CANCEL</button>
+        <template v-else-if="!auctionSeller"><input v-model.number="bidAmount" type="number" min="1" step="1" aria-label="Coin bid" /><button :disabled="!actions.bid.enabled" :title="actionTitle('bid')" @click="trigger('bid', 'bid', item.auction, bidAmount)">BID</button></template>
       </div>
     </div>
   </article>
@@ -41,7 +41,7 @@ import { useStore } from '../../store/index.js';
 import { projectMarketActions } from '../../contracts/actionState.js';
 import FlowerThumbnail from '../ui/FlowerThumbnail.vue';
 const props = withDefaults(defineProps<{ item: any; selected?: boolean; busy?: boolean; walletAddress?: string }>(), { busy: false, walletAddress: '' });
-defineEmits(['center', 'buy', 'price', 'unlist', 'auction', 'bid', 'settle', 'cancel']);
+const emit = defineEmits(['center', 'buy', 'price', 'unlist', 'auction', 'bid', 'settle', 'cancel']);
 const store = useStore();
 const priceTon = ref(Number(BigInt(props.item.tonPriceNano || '0')) / 1e9 || 0.1);
 const openingBid = ref(100);
@@ -82,6 +82,12 @@ const actions = computed(() => projectMarketActions({
   minimumBid: minimumBid.value,
   currentBidEscrow: currentBidEscrow.value,
 }));
+type CommerceEvent = 'buy' | 'price' | 'unlist' | 'auction' | 'bid' | 'settle' | 'cancel';
+type CommerceAction = 'list' | 'unlist' | 'buy' | 'auction' | 'bid' | 'settle' | 'cancel';
+const trigger = (action: CommerceAction, event: CommerceEvent, ...args: any[]) => {
+  if (!actions.value[action].enabled) return;
+  emit(event, ...args);
+};
 const actionTitle = (name: string) => (actions.value as Record<string, { reason?: string }>)[name]?.reason || '';
 const short = (value: unknown) => String(value || 'unknown').slice(0, 8);
 onMounted(() => { clock = setInterval(() => { now.value = Date.now(); }, 30_000); });
