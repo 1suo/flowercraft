@@ -1,4 +1,5 @@
 import { canonicalTonAddress } from './tonAddress.js';
+import { LAUNCH_TASKS, leagueForPollen, projectTaskState } from './progression.js';
 
 export function snapshotRevision(snapshot) {
   const revision = Number(snapshot?.stateRevision);
@@ -16,6 +17,12 @@ const currentTask = (value) => taskEntry(value)
   && typeof value.metric === 'string' && Boolean(value.metric)
   && numericFields(value, ['target', 'rewardCoins', 'progress'])
   && typeof value.claimable === 'boolean';
+const validTaskState = (task) => {
+  if (!record(task) || typeof task.complete !== 'boolean' || !integer(task.index) || !Array.isArray(task.upcoming)) return false;
+  if (task.complete) return task.index === LAUNCH_TASKS.length && task.current === null && task.upcoming.length === 0;
+  if (!currentTask(task.current)) return false;
+  return sameUserSnapshotContent(task, projectTaskState(task.index, { [task.current.metric]: task.current.progress }));
+};
 
 /** Validate the complete, revisioned server-owned user state. */
 export function isCompleteUserSnapshot(snapshot) {
@@ -40,13 +47,8 @@ export function isCompleteUserSnapshot(snapshot) {
     || typeof snapshot.referral.vip !== 'boolean'
     || !nullableString(snapshot.walletAddress)
     || (snapshot.walletAddress !== null && canonicalTonAddress(snapshot.walletAddress) !== snapshot.walletAddress)
-    || !record(snapshot.league) || typeof snapshot.league.id !== 'string' || typeof snapshot.league.name !== 'string'
-    || !numericFields(snapshot.league, ['min', 'max'])
-    || snapshot.league.min > snapshot.league.max
-    || !record(snapshot.task) || typeof snapshot.task.complete !== 'boolean' || !integer(snapshot.task.index)
-    || !Array.isArray(snapshot.task.upcoming)
-    || !snapshot.task.upcoming.every(taskEntry)
-    || !(snapshot.task.complete ? snapshot.task.current === null : currentTask(snapshot.task.current))) return false;
+    || !record(snapshot.league) || !sameUserSnapshotContent(snapshot.league, leagueForPollen(snapshot.pollen))
+    || !validTaskState(snapshot.task)) return false;
   return true;
 }
 

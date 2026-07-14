@@ -12,6 +12,11 @@ export const POLLEN_LEAGUES = Object.freeze([
   { id: 'eden', name: 'Eden', min: 10_000, max: Number.MAX_SAFE_INTEGER },
 ]);
 
+export function leagueForPollen(pollen = 0) {
+  const normalized = Math.max(0, Math.floor(Number(pollen) || 0));
+  return POLLEN_LEAGUES.find((league) => normalized >= league.min && normalized <= league.max) || POLLEN_LEAGUES[0];
+}
+
 export function projectTaskState(index, progress = {}) {
   const taskIndex = Math.min(LAUNCH_TASKS.length, Math.max(0, Math.floor(Number(index) || 0)));
   const task = LAUNCH_TASKS[taskIndex] || null;

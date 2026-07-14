@@ -1,5 +1,5 @@
 import { PRODUCTS as SHARED_PRODUCTS } from '../../src/contracts/commerce.js';
-import { LAUNCH_TASKS, POLLEN_LEAGUES } from '../../src/contracts/progression.js';
+import { LAUNCH_TASKS, POLLEN_LEAGUES, leagueForPollen as sharedLeagueForPollen } from '../../src/contracts/progression.js';
 
 export const ECONOMY = Object.freeze({
   growthWindowMs: 4 * 60 * 60 * 1000,
@@ -41,10 +41,7 @@ export function nextUtcDay(now = Date.now()) {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
 }
 
-export function leagueForPollen(pollen = 0) {
-  const normalized = Math.max(0, Math.floor(Number(pollen) || 0));
-  return LEAGUES.find((league) => normalized >= league.min && normalized <= league.max) || LEAGUES[0];
-}
+export const leagueForPollen = sharedLeagueForPollen;
 
 export function resourceLimits(license: boolean) {
   return license

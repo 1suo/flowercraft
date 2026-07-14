@@ -4,6 +4,7 @@ import { acceptsGardenListing, reconcileGardenItems } from '../../src/contracts/
 import { LINEAGE_KIND, gardenProtectionFor, lineageMintRecorderId, lineageNodeForUser, lineageOwnership } from '../../src/contracts/lineage.js';
 import { acceptUserSnapshot, isCompleteUserSnapshot, sameUserSnapshotContent, userSnapshotParts } from '../../src/contracts/userState.js';
 import { canonicalTonAddress, sameTonAddress } from '../../src/contracts/tonAddress.js';
+import { projectTaskState } from '../../src/contracts/progression.js';
 import { Address } from '@ton/core';
 
 const snapshot = (overrides = {}) => ({
@@ -55,6 +56,11 @@ describe('application data contracts', () => {
     expect(acceptUserSnapshot(current, { id: '7', stateRevision: 6, coins: 0 })).toBe(current);
     expect(isCompleteUserSnapshot(snapshot({ growth: { ...current.growth, remaining: 1_999 } }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ task: { complete: false, index: 0, current: { id: 'broken' }, upcoming: [] } }))).toBe(false);
+    const activeTask = projectTaskState(0, { maxAge: 10 });
+    expect(isCompleteUserSnapshot(snapshot({ task: activeTask }))).toBe(true);
+    expect(isCompleteUserSnapshot(snapshot({ task: { ...activeTask, current: { ...activeTask.current, rewardCoins: 999 } } }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ task: { ...activeTask, current: { ...activeTask.current, claimable: false } } }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ league: { id: 'eden', name: 'Eden', min: 10_000, max: Number.MAX_SAFE_INTEGER } }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ walletAddress: 42 }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ walletAddress: Address.parse(`0:${'0'.repeat(64)}`).toString() }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ walletAddress: `0:${'0'.repeat(64)}` }))).toBe(true);

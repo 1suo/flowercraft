@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LAUNCH_TASKS, POLLEN_LEAGUES, projectTaskState } from '../../src/contracts/progression.js';
+import { LAUNCH_TASKS, POLLEN_LEAGUES, leagueForPollen as sharedLeagueForPollen, projectTaskState } from '../../src/contracts/progression.js';
 import { PRODUCTS as SHARED_PRODUCTS, PURCHASE_PRODUCTS } from '../../src/contracts/commerce.js';
 import { ECONOMY, LEAGUES, PRODUCTS, TASKS, auctionMinimumBid, leagueForPollen, resourceLimits } from '../../api/_utils/economy';
 
@@ -26,6 +26,7 @@ describe('MVP economy', () => {
   it('shares task and league definitions with client progression', () => {
     expect(TASKS).toBe(LAUNCH_TASKS);
     expect(LEAGUES).toBe(POLLEN_LEAGUES);
+    expect(leagueForPollen).toBe(sharedLeagueForPollen);
     expect(projectTaskState(1, { maxCells: 100 })).toMatchObject({ index: 1, current: { id: 'cells-100', claimable: true } });
     expect(projectTaskState(LAUNCH_TASKS.length, {})).toEqual({ complete: true, index: 4, current: null, upcoming: [] });
   });
