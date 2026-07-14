@@ -90,12 +90,14 @@ describe('development Telegram session fallback', () => {
     session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 4, graph: { edges: [[0, 1, 2]] } } }, age: 4 });
     session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 0 });
     const specimen = { version: 1, biology: { age: 8, graph: { edges: [[0, 1, 2]] } } };
-    session.lineageAction('saveGarden', { nodeId: child.node.id, specimen, age: 8 });
+    const savedChild = session.lineageAction('saveGarden', { nodeId: child.node.id, specimen, age: 8 });
+    expect(savedChild.placementRevision).toBe(2);
     expect(session.lineageAction('listGarden').items.map((item) => item.nodeId)).toEqual(['child']);
     expect(session.lineageAction('listGarden').items[0].slotIndex).toBe(0);
     expect(session.lineageAction('listGarden').items[0].specimen).toEqual(specimen);
     expect(session.lineageAction('listGarden').items[0]).not.toHaveProperty('bakedMesh');
-    session.lineageAction('deleteGarden', { nodeId: child.node.id });
+    const deletedChild = session.lineageAction('deleteGarden', { nodeId: child.node.id });
+    expect(deletedChild.placementRevision).toBe(3);
     expect(session.lineageAction('listGarden').items.map((item) => item.nodeId)).toEqual(['root']);
     expect(session.lineageAction('listGarden').items[0].slotIndex).toBe(0);
   });
@@ -203,7 +205,8 @@ describe('development Telegram session fallback', () => {
     const preview = session.lineageAction('previewDeleteSubtree', { nodeId: child.node.id });
     expect(preview.blockers).toEqual([]);
     expect(preview.nodes.map((node) => node.id)).toEqual(['tree-child', 'tree-tip']);
-    session.lineageAction('deleteLocalSubtree', { nodeId: child.node.id, token: preview.token });
+    const deleted = session.lineageAction('deleteLocalSubtree', { nodeId: child.node.id, token: preview.token });
+    expect(deleted.placementRevision).toBe(1);
 
     expect(session.lineageAction('listUserLineages').nodes.map((node) => node.id)).toEqual(['tree-root']);
     expect(session.lineageAction('loadNode', { nodeId: root.node.id }).node.childCount).toBe(0);

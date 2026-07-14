@@ -330,7 +330,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         garden.set(node.primaryParentNodeId, { ...parentGarden, status: 'superseded', slotIndex: null, updatedAt: now });
         if (item.slotIndex !== null) gardenPlacementRevision += 1;
       }
-      return { item: clone(item) };
+      return { item: clone(item), placementRevision: gardenPlacementRevision };
     }
     if (action === 'initializeGardenGrowth') {
       const item = garden.get(payload.nodeId);
@@ -402,7 +402,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         if (parentGarden) Object.assign(parentGarden, { status: 'active', slotIndex: item.slotIndex ?? null, updatedAt: Date.now() });
       }
       gardenPlacementRevision += 1;
-      return { nodeId: node.id, deleted: true };
+      return { nodeId: node.id, deleted: true, placementRevision: gardenPlacementRevision };
     }
     if (action === 'previewDeleteSubtree' || action === 'deleteLocalSubtree') {
       const root = nodes.get(payload.nodeId);
@@ -426,7 +426,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         if (parent) parent.childCount = Math.max(0, parent.childCount - 1);
       }
       gardenPlacementRevision += 1;
-      return { ...clone(preview), deleted: true };
+      return { ...clone(preview), deleted: true, placementRevision: gardenPlacementRevision };
     }
     const node = nodes.get(payload.nodeId);
     if (!node) throw new Error('Development lineage node was not found.');

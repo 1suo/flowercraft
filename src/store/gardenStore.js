@@ -281,7 +281,11 @@ export const useGardenStore = defineStore('garden', () => {
     if (locallyStored.length) items.value = locallyStored;
     try {
       const result = await mainStore.lineageAction('listGarden');
-      if (!acceptsGardenListing(placementRevision.value, result?.placementRevision)) return items.value;
+      placementRevision.value = Math.max(placementRevision.value, normalizePlacementRevision(mainStore.gardenPlacementRevision));
+      if (!acceptsGardenListing(placementRevision.value, result?.placementRevision)) {
+        persistLocalState();
+        return items.value;
+      }
       const serverItems = Array.isArray(result?.items) ? result.items : [];
       const merged = new Map(locallyStored.map((item) => [item.nodeId, item]));
       for (const item of serverItems) {
@@ -438,6 +442,7 @@ export const useGardenStore = defineStore('garden', () => {
         age: optimistic.age,
         cellCount: optimistic.cellCount,
       });
+      placementRevision.value = Math.max(placementRevision.value, normalizePlacementRevision(result.placementRevision));
       const syncedItem = {
         ...result.item,
         bakedMesh,

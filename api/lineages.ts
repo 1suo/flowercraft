@@ -459,6 +459,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         localGarden: existingGardenDoc.data()?.protection === 'local',
       });
       const existingRecord = serverGardenRecord(existingGardenDoc.data() || {});
+      let placementRevision = 0;
       let record: any = {
         nodeId,
         rootNodeId: String(node.rootNodeId || node.id || nodeId),
@@ -486,6 +487,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       };
       await db.runTransaction(async (tx) => {
         const [existing, stateDoc] = await Promise.all([tx.get(gardenRef), tx.get(stateRef)]);
+        placementRevision = Math.max(0, Math.floor(Number(stateDoc.data()?.placementRevision) || 0));
         let inheritedSlot = existing.data()?.slotIndex ?? null;
         if (node.primaryParentNodeId) {
           const parentGardenRef = db.collection('users').doc(userId).collection('garden').doc(String(node.primaryParentNodeId));
@@ -501,14 +503,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           const slots: Record<string, string> = { ...(stateDoc.data()?.slots || {}) };
           for (const [key, occupantId] of Object.entries(slots)) if (occupantId === nodeId || occupantId === node.primaryParentNodeId) delete slots[key];
           slots[String(inheritedSlot)] = nodeId;
+          placementRevision += 1;
           tx.set(stateRef, {
             slots,
-            placementRevision: Math.max(0, Math.floor(Number(stateDoc.data()?.placementRevision) || 0)) + 1,
+            placementRevision,
             updatedAt: now,
           }, { merge: true });
         }
       });
-      return res.status(200).json({ item: serverGardenRecord(record) });
+      return res.status(200).json({ item: serverGardenRecord(record), placementRevision });
     }
 
     if (action === 'initializeGardenGrowth') {
@@ -672,6 +675,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const parentRef = root.primaryParentNodeId ? db.collection('lineageNodes').doc(String(root.primaryParentNodeId)) : null;
       const stateRef = userRef.collection('gardenState').doc('config');
       const parentGardenRef = root.primaryParentNodeId ? userRef.collection('garden').doc(String(root.primaryParentNodeId)) : null;
+      let placementRevision = 0;
       await db.runTransaction(async (tx) => {
         const [freshNodes, freshGarden, parent, parentGarden, stateDoc] = await Promise.all([
           Promise.all(subtree.map((doc) => tx.get(doc.ref))),
@@ -694,13 +698,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const slots: Record<string, string> = { ...(stateDoc.data()?.slots || {}) };
         for (const [key, occupantId] of Object.entries(slots)) if (deletedIds.has(String(occupantId))) delete slots[key];
         if (inheritedSlot !== null && parentGardenRef && parentGarden?.exists) slots[String(inheritedSlot)] = parentGardenRef.id;
+        placementRevision = Math.max(0, Math.floor(Number(stateDoc.data()?.placementRevision) || 0)) + 1;
         tx.set(stateRef, {
           slots,
-          placementRevision: Math.max(0, Math.floor(Number(stateDoc.data()?.placementRevision) || 0)) + 1,
+          placementRevision,
           updatedAt: now,
         }, { merge: true });
       });
-      return res.status(200).json({ ...preview, deleted: true });
+      return res.status(200).json({ ...preview, deleted: true, placementRevision });
     }
 
     if (action === 'deleteGarden') {
@@ -709,6 +714,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const userRef = db.collection('users').doc(userId);
       const gardenRef = userRef.collection('garden').doc(nodeId);
       const stateRef = userRef.collection('gardenState').doc('config');
+      let placementRevision = 0;
       await db.runTransaction(async (tx) => {
         const [nodeDoc, gardenDoc, stateDoc] = await Promise.all([tx.get(nodeRef), tx.get(gardenRef), tx.get(stateRef)]);
         if (!nodeDoc.exists || !gardenDoc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
@@ -733,13 +739,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           if (node.primaryParentNodeId) slots[key] = String(node.primaryParentNodeId);
           else delete slots[key];
         }
+        placementRevision = Math.max(0, Math.floor(Number(stateDoc.data()?.placementRevision) || 0)) + 1;
         tx.set(stateRef, {
           slots,
-          placementRevision: Math.max(0, Math.floor(Number(stateDoc.data()?.placementRevision) || 0)) + 1,
+          placementRevision,
           updatedAt: now,
         }, { merge: true });
       });
-      return res.status(200).json({ nodeId, deleted: true });
+      return res.status(200).json({ nodeId, deleted: true, placementRevision });
     }
 
     if (action === 'saveContext') {

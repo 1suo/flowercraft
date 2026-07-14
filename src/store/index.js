@@ -4,6 +4,7 @@ import { openInvoice, retrieveLaunchParams, retrieveRawInitData, shareURL } from
 import { createDevelopmentSession } from './devSession.js';
 import { apiErrorMessage } from './apiError.js';
 import { normalizeTelegramLaunch } from './telegramLaunch.js';
+import { placementRevision as normalizePlacementRevision } from '../contracts/gardenState.js';
 import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../contracts/userState.js';
 
 const requestId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
@@ -17,6 +18,7 @@ export const useStore = defineStore('main', () => {
   const notifications = ref(/** @type {any[]} */ ([]));
   const acquiredNodeIds = ref(/** @type {string[]} */ ([]));
   const referralLink = ref(/** @type {string|null} */ (null));
+  const gardenPlacementRevision = ref(0);
   const developmentSession = import.meta.env.DEV ? createDevelopmentSession() : null;
   const usingDevelopmentSession = ref(false);
 
@@ -129,6 +131,7 @@ export const useStore = defineStore('main', () => {
       ? await developmentSession.lineageAction(action, payload)
       : await apiFetch('/api/lineages', { method: 'POST', body: JSON.stringify({ action, payload }) });
     if (data?.user) applySnapshot(data.user);
+    gardenPlacementRevision.value = Math.max(gardenPlacementRevision.value, normalizePlacementRevision(data?.placementRevision));
     if (data?.acquiredNodeId) {
       acquiredNodeIds.value = [...new Set([...acquiredNodeIds.value, String(data.acquiredNodeId)])];
     }
@@ -205,6 +208,7 @@ export const useStore = defineStore('main', () => {
     seeds,
     referral,
     acquiredNodeIds,
+    gardenPlacementRevision,
     task,
     league,
     leaderboard,
