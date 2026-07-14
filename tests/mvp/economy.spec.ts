@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ECONOMY, auctionMinimumBid, leagueForPollen, resourceLimits } from '../../api/_utils/economy';
+import { LAUNCH_TASKS, POLLEN_LEAGUES, projectTaskState } from '../../src/contracts/progression.js';
+import { ECONOMY, LEAGUES, TASKS, auctionMinimumBid, leagueForPollen, resourceLimits } from '../../api/_utils/economy';
 
 describe('MVP economy', () => {
   it('uses the launch free and licensed limits', () => {
@@ -19,5 +20,12 @@ describe('MVP economy', () => {
     expect(leagueForPollen(500).id).toBe('bud');
     expect(leagueForPollen(2_000).id).toBe('bloom');
     expect(leagueForPollen(10_000).id).toBe('eden');
+  });
+
+  it('shares task and league definitions with client progression', () => {
+    expect(TASKS).toBe(LAUNCH_TASKS);
+    expect(LEAGUES).toBe(POLLEN_LEAGUES);
+    expect(projectTaskState(1, { maxCells: 100 })).toMatchObject({ index: 1, current: { id: 'cells-100', claimable: true } });
+    expect(projectTaskState(LAUNCH_TASKS.length, {})).toEqual({ complete: true, index: 4, current: null, upcoming: [] });
   });
 });

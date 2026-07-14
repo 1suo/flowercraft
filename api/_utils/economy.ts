@@ -33,19 +33,8 @@ export const PRODUCTS = Object.freeze({
   coins_10000: { id: 'coins_10000', title: '10,000 Edenica Coins', description: '10,000 app-local FlowerCraft coins', stars: 1_500, coins: 10_000 },
 });
 
-export const TASKS = Object.freeze([
-  { id: 'age-10', title: 'Grow a flower to age 10', metric: 'maxAge', target: 10, rewardCoins: 25 },
-  { id: 'cells-100', title: 'Grow a flower to 100 cells', metric: 'maxCells', target: 100, rewardCoins: 50 },
-  { id: 'mint-lineage', title: 'Mint a lineage', metric: 'mintedLineages', target: 1, rewardCoins: 100 },
-  { id: 'accept-3', title: 'Accept three generations', metric: 'acceptedGenerations', target: 3, rewardCoins: 75 },
-]);
-
-export const LEAGUES = Object.freeze([
-  { id: 'sprout', name: 'Sprout', min: 0, max: 499 },
-  { id: 'bud', name: 'Bud', min: 500, max: 1_999 },
-  { id: 'bloom', name: 'Bloom', min: 2_000, max: 9_999 },
-  { id: 'eden', name: 'Eden', min: 10_000, max: Number.MAX_SAFE_INTEGER },
-]);
+export const TASKS = LAUNCH_TASKS;
+export const LEAGUES = POLLEN_LEAGUES;
 
 export const VIP_USERNAMES = new Set(['i1991', 'uvidimsyavseti']);
 
@@ -76,3 +65,4 @@ export function auctionMinimumBid(currentBid: number, openingBid: number) {
     Math.ceil(currentBid * ECONOMY.auctionMinIncrementPercent / 100),
   );
 }
+import { LAUNCH_TASKS, POLLEN_LEAGUES } from '../../src/contracts/progression.js';

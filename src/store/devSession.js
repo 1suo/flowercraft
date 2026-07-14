@@ -1,8 +1,12 @@
+import { projectTaskState } from '../contracts/progression.js';
+
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const DEVELOPMENT_SESSION_VERSION = 1;
 const DEVELOPMENT_SESSION_KEY = 'flowercraft:development-session:v1';
 
 export function createDevelopmentSession(now = Date.now(), options = {}) {
+  let developmentTaskIndex = 0;
+  let developmentTaskProgress = { maxAge: 0, maxCells: 0, mintedLineages: 0, acceptedGenerations: 0 };
   const snapshot = {
     id: 'dev-gardener',
     name: 'Development Garden',
@@ -20,7 +24,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     walletAddress: null,
     unreadNotifications: 0,
     league: { id: 'sprout', name: 'Sprout', min: 0, max: 499 },
-    task: { complete: false, index: 0, current: { id: 'age-10', title: 'Grow a flower to age 10', metric: 'maxAge', target: 10, rewardCoins: 25, progress: 0, claimable: false }, upcoming: [] },
+    task: projectTaskState(developmentTaskIndex, developmentTaskProgress),
     acquiredNodeIds: [],
   };
   const contexts = new Map();
@@ -57,6 +61,17 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       sequence = Math.max(0, Number(saved.sequence) || 0);
       gardenSpotCount = Math.max(1, Number(saved.gardenSpotCount) || 1);
       gardenPlacementRevision = Math.max(0, Math.floor(Number(saved.gardenPlacementRevision) || 0));
+      developmentTaskIndex = Math.max(0, Math.floor(Number(saved.developmentTaskIndex ?? snapshot.task?.index) || 0));
+      developmentTaskProgress = {
+        ...developmentTaskProgress,
+        ...(saved.developmentTaskProgress || {}),
+        mintedLineages: Math.max(0, Number(saved.developmentTaskProgress?.mintedLineages ?? snapshot.mintedLineages) || 0),
+        acceptedGenerations: Math.max(0, Number(saved.developmentTaskProgress?.acceptedGenerations ?? snapshot.acceptedGenerations) || 0),
+      };
+      if (!saved.developmentTaskProgress && snapshot.task?.current?.metric) {
+        developmentTaskProgress[snapshot.task.current.metric] = Math.max(0, Number(snapshot.task.current.progress) || 0);
+      }
+      snapshot.task = projectTaskState(developmentTaskIndex, developmentTaskProgress);
     }
   } catch {
     // A malformed or unavailable browser cache starts a clean development session.
@@ -77,6 +92,8 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         sequence,
         gardenSpotCount,
         gardenPlacementRevision,
+        developmentTaskIndex,
+        developmentTaskProgress,
       }));
     } catch {
       // The development fallback remains usable when browser storage is unavailable.
@@ -88,12 +105,11 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     snapshot.growth.remaining = Math.max(0, snapshot.growth.limit - snapshot.growth.used - snapshot.growth.reserved);
     snapshot.growth.refillCost = Math.ceil(Math.max(0, snapshot.growth.limit - snapshot.growth.used) / 20);
   };
+  const refreshTask = () => { snapshot.task = projectTaskState(developmentTaskIndex, developmentTaskProgress); };
   const updateTask = ({ age = 0, cellCount = 0 } = {}) => {
-    const task = snapshot.task.current;
-    if (!task) return;
-    if (task.metric === 'maxAge') task.progress = Math.max(task.progress, Number(age) || 0);
-    if (task.metric === 'maxCells') task.progress = Math.max(task.progress, Number(cellCount) || 0);
-    task.claimable = task.progress >= task.target;
+    developmentTaskProgress.maxAge = Math.max(developmentTaskProgress.maxAge, Number(age) || 0);
+    developmentTaskProgress.maxCells = Math.max(developmentTaskProgress.maxCells, Number(cellCount) || 0);
+    refreshTask();
   };
 
   const gameAction = (action, payload = {}) => {
@@ -142,6 +158,8 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       snapshot.seeds.used += 1;
       snapshot.seeds.remaining -= 1;
       snapshot.acceptedGenerations += 1;
+      developmentTaskProgress.acceptedGenerations = snapshot.acceptedGenerations;
+      refreshTask();
       return complete({ acceptedGenerations: snapshot.acceptedGenerations });
     }
     if (action === 'collectGarden') {
@@ -165,6 +183,8 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     }
     if (action === 'recordMint') {
       snapshot.mintedLineages += 1;
+      developmentTaskProgress.mintedLineages = snapshot.mintedLineages;
+      refreshTask();
       return complete({ mintedLineages: snapshot.mintedLineages });
     }
     if (action === 'claimTask') {
@@ -172,7 +192,8 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       if (payload.taskId !== snapshot.task.current.id) throw new Error('The active task changed; refresh before claiming.');
       const rewardCoins = snapshot.task.current.rewardCoins;
       snapshot.coins += rewardCoins;
-      snapshot.task = { complete: true, index: 1, current: null, upcoming: [] };
+      developmentTaskIndex += 1;
+      refreshTask();
       return complete({ rewardCoins });
     }
     throw new Error(`Development action ${action} is unavailable.`);

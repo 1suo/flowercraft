@@ -3,6 +3,7 @@ import { TelegramUser } from './auth.js';
 import { ECONOMY, TASKS, leagueForPollen, nextUtcDay, resourceLimits, utcDayKey } from './economy.js';
 import { Database, Transaction } from './database.js';
 import { canonicalTonAddress } from '../../src/contracts/tonAddress.js';
+import { projectTaskState } from '../../src/contracts/progression.js';
 
 export type UserRecord = Record<string, any>;
 
@@ -157,15 +158,7 @@ export function bumpUserRevision(user: UserRecord) {
 }
 
 export function taskSnapshot(user: UserRecord) {
-  const task = TASKS[user.taskIndex] || null;
-  if (!task) return { complete: true, index: TASKS.length, current: null, upcoming: [] };
-  const progress = Math.max(0, Number(user.taskProgress?.[task.metric]) || 0);
-  return {
-    complete: false,
-    index: user.taskIndex,
-    current: { ...task, progress, claimable: progress >= task.target },
-    upcoming: TASKS.slice(user.taskIndex + 1).map(({ id, title }) => ({ id, title })),
-  };
+  return projectTaskState(user.taskIndex, user.taskProgress);
 }
 
 export function userSnapshot(user: UserRecord, now = Date.now()) {

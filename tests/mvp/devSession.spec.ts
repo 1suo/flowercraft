@@ -211,4 +211,16 @@ describe('development Telegram session fallback', () => {
     expect(session.lineageAction('listUserLineages').nodes.map((node) => node.id)).toEqual(['tree-root']);
     expect(session.lineageAction('loadNode', { nodeId: root.node.id }).node.childCount).toBe(0);
   });
+
+  it('uses the complete shared sequential task progression', () => {
+    const session = createDevelopmentSession(1_000);
+    expect(session.snapshot.task).toMatchObject({ index: 0, current: { id: 'age-10' } });
+    expect(session.snapshot.task.upcoming.map((task) => task.id)).toEqual(['cells-100', 'mint-lineage', 'accept-3']);
+    const reservation = session.gameAction('reserveGrowth', { requestedCells: 100 });
+    session.gameAction('commitGrowth', { reservationId: reservation.reservationId, actualCells: 100, age: 10, cellCount: 100 });
+    session.gameAction('claimTask', { taskId: 'age-10' });
+    expect(session.snapshot.task).toMatchObject({ index: 1, current: { id: 'cells-100', progress: 100, claimable: true } });
+    session.gameAction('claimTask', { taskId: 'cells-100' });
+    expect(session.snapshot.task).toMatchObject({ index: 2, current: { id: 'mint-lineage' } });
+  });
 });
