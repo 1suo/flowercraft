@@ -8,6 +8,10 @@ Pinia stores bridge authenticated server state, browser simulation state, lineag
 
 The snapshot exposes `limit`, `used`, `reserved`, `remaining`, `resetsAt`, and `refillCost`. A paid growth request reserves capacity before worker execution and settles it afterward. Refill recovers an orphaned pending reservation by treating its allowance as consumed, checking the resulting coin cost, and clearing it with the capacity reset. The development session mirrors this production transition and preserves the reservation when coins are insufficient.
 
+## TON Transactions
+
+`flowerStore.js` validates the configured contract and connected account with `Address.parse`, pins the configured network and raw sender on every TonConnect request, and converts the contract destination to a TEP-2 user-friendly address before handing the request to a wallet. Environment configuration may use raw or friendly address syntax; that representation never leaks into a transaction message.
+
 ## Related
 
 - [`../contracts/NEOLIT.md`](../contracts/NEOLIT.md)

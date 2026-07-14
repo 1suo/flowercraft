@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Normalized TON contract destinations before wallet mint requests.
+     Files changed: src/contracts/tonAddress.js, src/store/flowerStore.js, tests/mvp/{applicationContracts,tonCatalogContracts}.spec.ts
+     Docs updated: src/contracts/{NEOLIT,README}.md, src/store/{NEOLIT,README}.md, TODO.org
+     Notes: The configured DNA contract was parsed for RPC access but its original environment string was copied into TonConnect messages. A raw workchain:hex staging value therefore reached Android wallets even though message destinations require TEP-2 user-friendly form, surfacing as a native getClass-on-null failure. The shared address contract now emits bounceable, URL-safe, testnet-aware message destinations; sender identity remains the validated raw connected account.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Started recipient bot chats before referral Mini App launch.
      Files changed: api/sync.ts, tests/mvp/syncRevision.spec.ts
      Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), src/components/social/README.md (COMPONENT), TODO.org

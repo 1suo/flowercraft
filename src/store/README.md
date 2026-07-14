@@ -18,7 +18,7 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 ### Flower Store (`flowerStore.js`)
 - Creates simulation `Flower` instances from genotype plus the resolved serialized environment context.
 - Owns mutation/context/new-lineage controls and the active genotype used by the renderer.
-- TON network, RPC, DNA Store v2 address, and manifest URL come from build environment variables.
+- TON network, RPC, DNA Store v2 address, and manifest URL come from build environment variables. The configured contract may use raw or friendly syntax internally, but transaction messages always send its parsed TEP-2 user-friendly form (including the test-only flag on testnet) because wallet message destinations do not accept raw `workchain:hex` addresses consistently.
 - Exposes one immutable TON connection projection for the configured contract/network. Chain/Market controls consume its missing-wallet, unconfigured-contract, wrong-network, invalid-address, and ready states; transaction execution reuses the same projection before parsing/sending.
 - Uses generated v3 ABI helpers for deploy, price, sale, buy, and on-chain context-registry reads; no contract payload is hand-coded.
 
