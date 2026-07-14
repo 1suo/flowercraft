@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Revisioned resource rollover on idempotent auction-settlement replay.
+     Files changed: api/market.ts, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: Repeated settlement now evaluates the seller/winner record through the shared visible-change contract, persisting one revision before returning if resource windows rolled after the original settlement. The retry still cannot apply settlement twice. Code commit: dea7b42. Fifteen focused Market/user/replay tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Revisioned resource rollover on idempotent game-event replay.
      Files changed: api/game.ts, tests/mvp/gameReplayState.spec.ts
      Docs updated: api/README.md (CONTAINER), TODO.org
