@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Aligned persisted referral normalization with the snapshot contract.
+     Files changed: api/_utils/users.ts, tests/mvp/users.spec.ts
+     Docs updated: api/README.md (CONTAINER), TODO.org
+     Notes: Server normalization now clamps qualified referrals to the total direct referral count. A corrupt historical row is repaired before emission instead of producing a snapshot that the client must reject. Code commit: 9e995f4. Twenty-six focused user/revision/contract tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Removed no-op inviter revision churn.
      Files changed: api/game.ts, tests/mvp/gameReplayState.spec.ts
      Docs updated: api/README.md (CONTAINER), TODO.org
