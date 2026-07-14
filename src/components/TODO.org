@@ -2,6 +2,13 @@
 
 ** WAITING App-wide mobile UI system consolidation
 *** Agent Notes
+    [2026-07-14] Corrected Lab action, lineage, chemistry, and Garden placement layouts after device review.
+    Files changed: src/App.vue, src/assets/base.css, src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, src/components/lab/LineageTreeDialog.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, tests/mvp/persistenceContracts.spec.ts, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: README.md, src/components/README.md, src/components/lab/README.md, src/components/layout/README.md, src/components/ui/README.md, src/components/TODO.org
+    Notes: Restored the July 11 floating icon action layout while retaining shared semantic control roles and explicit action-state guards. Five viewport-derived action slots use 8 px gaps and grow to 68 px without overlap; the Grow capacity ring uses only its semantic biological color. Tree deletion lives beside the selected genotype, carries its node ID to a vertically centered confirmation, and preserves parent/siblings. The transparent centered ribbon derives width from both Lab insets so left Tree and right Mint/Chemistry retain screen padding; the chemistry panel closes on page changes. Garden Place prompts are neutral while coin purchases remain commerce-colored.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-14] Consolidated the active mobile UI around one layout and semantic action system.
     Files changed: tailwind.config.js, src/assets/base.css, src/App.vue, src/components/ChemicalRenderer.vue, src/components/GardenTab.vue, src/components/lab/ActionButtons.vue, src/components/lab/GenotypeViewer.vue, src/components/lab/LabPanel.vue, src/components/lab/LineageTreeDialog.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/components/layout/*.vue, src/components/market/*.vue, src/components/social/*.vue, src/components/ui/*.vue, src/guide/GuideApp.vue, src/guide/GuideView.vue, tests/mvp/uiDesignContracts.spec.ts
     Docs updated: src/components/README.md, src/components/ui/README.md, src/components/layout/README.md, src/components/lab/README.md, src/components/market/README.md, src/components/social/README.md, src/guide/README.md, src/components/TODO.org

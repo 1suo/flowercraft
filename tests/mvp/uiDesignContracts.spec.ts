@@ -20,13 +20,14 @@ describe('mobile UI design contracts', () => {
   });
 
   it('assigns action color by intent and severity', () => {
-    expect(actionButtonsSource).toMatch(/fc-control-accent action-bottom-left action-mutate/);
-    expect(actionButtonsSource).toMatch(/fc-control-primary action-bottom-left-secondary action-keep/);
-    expect(actionButtonsSource).toMatch(/fc-control-primary action-bottom-right action-grow-ten/);
-    expect(actionButtonsSource).toMatch(/fc-control-commerce-primary action-bottom-right action-refill/);
+    expect(actionButtonsSource).toMatch(/fc-control-accent[^\"]*action-mutate/);
+    expect(actionButtonsSource).toMatch(/fc-control-primary[^\"]*action-keep/);
+    expect(actionButtonsSource).toMatch(/fc-control-growth[^\"]*action-grow-ten/);
+    expect(actionButtonsSource).toMatch(/fc-control-commerce-primary[^\"]*action-refill/);
     expect(gardenSource).toMatch(/mint-label fc-control fc-control-chain fc-control-chain-primary/);
     expect(gardenSource).toContain(":class=\"{ 'fc-control-danger-primary': removeConfirm }\"");
-    expect(gardenSource).toMatch(/lot\.kind === 'buy' \? 'fc-control-commerce-primary' : 'fc-control-primary'/);
+    expect(gardenSource).toContain(":class=\"[lot.kind, { 'fc-control-commerce-primary': lot.kind === 'buy' }]\"");
+    expect(gardenSource).not.toMatch(/lot\.kind === 'free'[\s\S]*fc-control-primary/);
     expect(dnaItemSource).toMatch(/fc-control-chain-primary[\s\S]*Buy for/);
     expect(dnaItemSource).toMatch(/fc-control-commerce-primary[\s\S]*Start auction/);
     expect(dnaItemSource).toMatch(/fc-control-commerce-primary[\s\S]*Place bid/);

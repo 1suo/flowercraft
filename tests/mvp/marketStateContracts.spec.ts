@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import appSource from '../../src/App.vue?raw';
 import marketApiSource from '../../api/market.ts?raw';
+import tonCatalogSource from '../../api/_utils/tonCatalog.ts?raw';
 import previewsApiSource from '../../api/previews.ts?raw';
 import dnaItemSource from '../../src/components/market/DnaItem.vue?raw';
 import dnaMarketSectionSource from '../../src/components/market/DnaMarketSection.vue?raw';
@@ -30,7 +31,9 @@ describe('market state contract wiring', () => {
     expect(marketApiSource).toMatch(/import \{ lineageOwnership \}[\s\S]*contracts\/lineage/);
     expect(marketApiSource).toMatch(/requestedOwner[\s\S]*canonicalTonAddress\(requestedOwner\)[\s\S]*canonicalTonAddress\(node\.ownerAddress\) === ownerAddress/);
     expect(marketApiSource).toMatch(/marketNodeForUser[\s\S]*permissions\.sellAccess/);
-    expect(marketApiSource).toMatch(/tonGraphScope\(tonDnaId\)[\s\S]*activeAuctions\(graph\.nodes\.map[\s\S]*auction: node\.lineageNodeId/);
+    expect(marketApiSource).toMatch(/marketNodesForUser[\s\S]*db\.getAll[\s\S]*mintedByUserId: lineage\.mintedByUserId/);
+    expect(tonCatalogSource).toMatch(/record\.mintedByUserId = node\.mintedByUserId/);
+    expect(marketApiSource).toMatch(/tonGraphScope\(tonDnaId\)[\s\S]*marketNodesForUser\(graph\.nodes[\s\S]*activeAuctions\(projectedNodes\.map[\s\S]*auction: node\.lineageNodeId/);
     expect(marketApiSource).toMatch(/activeAuctions\(nodeIds[\s\S]*where\('nodeId', 'in', scopedNodeIds\)/);
     expect(marketApiSource).not.toMatch(/where\('status', '==', 'active'\)\.limit\(100\)/);
     expect(marketApiSource).toMatch(/lineageOwnership\(node\.data\(\), userId,[\s\S]*gardenCopy: gardenDoc\.exists[\s\S]*!ownership\.permissions\.sellAccess/);

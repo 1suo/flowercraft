@@ -80,6 +80,7 @@ async function normalizeEntry(entry: any, identity: ReturnType<typeof config>) {
     const node: any = lineage.data() || {};
     record.lineageNodeId = lineage.id;
     record.creatorId = node.creatorId;
+    record.mintedByUserId = node.mintedByUserId;
     record.ownerUserId = node.ownerUserId;
     record.rootNodeId = node.rootNodeId;
     record.preview = node.preview || null;

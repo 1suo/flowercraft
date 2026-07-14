@@ -34,10 +34,12 @@ describe('application data contracts', () => {
 
   it('keeps canonical minted DNA immutable while creator and entitlement copies remain usable', () => {
     const created = lineageNodeForUser({ id: 'n1', creatorId: '7', ownerUserId: '7', tonDnaId: 3 }, 7);
+    const mintedByOwner = lineageOwnership({ id: 'n3', creatorId: '8', mintedByUserId: '7', ownerUserId: null, tonDnaId: 5 }, '7');
     const acquired = lineageOwnership({ id: 'n2', creatorId: '8', ownerUserId: null, tonDnaId: 4 }, '7', { entitlement: true });
     expect(created.ownerUserId).toBeNull();
     expect(created.ownership.kind).toBe(LINEAGE_KIND.MINTED);
     expect(created.ownership.permissions).toMatchObject({ place: true, extend: true, mint: false, changeContext: false, updatePreview: true, sellAccess: true, delete: false });
+    expect(mintedByOwner.permissions).toMatchObject({ place: true, extend: true, updatePreview: true, sellAccess: true, delete: false });
     expect(acquired.kind).toBe(LINEAGE_KIND.ACQUIRED);
     expect(acquired.permissions).toMatchObject({ place: true, extend: true, updatePreview: false, sellAccess: false, delete: false });
     expect(lineageMintRecorderId({ creatorId: 'creator', mintedByUserId: 'owner' })).toBe('owner');

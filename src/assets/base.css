@@ -109,6 +109,12 @@
     @apply bg-primary-500 text-void hover:bg-primary-400;
   }
 
+  .fc-control-growth {
+    @apply border-primary-400/30 bg-primary-900/70 text-primary-100 hover:bg-primary-800;
+    --fc-growth-ring: theme('colors.primary.400');
+    --fc-growth-track: theme('colors.primary.800');
+  }
+
   .fc-control-accent {
     @apply border-pink-400/20 bg-pink-500 text-white hover:bg-pink-400;
   }

@@ -35,6 +35,23 @@ function marketNodeForUser(node: any, userId: string) {
   return { ...node, canSellAccess: Boolean(ownership?.permissions.sellAccess) };
 }
 
+async function marketNodesForUser(nodes: any[], userId: string) {
+  const nodeIds = [...new Set(nodes.map((node) => node.lineageNodeId).filter(Boolean).map(String))];
+  const canonical = nodeIds.length
+    ? await db.getAll(...nodeIds.map((nodeId) => db.collection('lineageNodes').doc(nodeId)))
+    : [];
+  const provenance = new Map(canonical.filter((doc) => doc.exists).map((doc) => [doc.id, doc.data() || {}]));
+  return nodes.map((node) => {
+    const lineage = provenance.get(String(node.lineageNodeId));
+    return marketNodeForUser(lineage ? {
+      ...node,
+      creatorId: lineage.creatorId,
+      mintedByUserId: lineage.mintedByUserId,
+      ownerUserId: lineage.ownerUserId,
+    } : node, userId);
+  });
+}
+
 async function activeAuctions(nodeIds: unknown[]) {
   const scopedNodeIds = [...new Set(nodeIds.filter(Boolean).map(String))];
   if (!scopedNodeIds.length) return new Map();
@@ -53,11 +70,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (graphValue !== undefined) {
         const tonDnaId = asInteger(graphValue, 0, Number.MAX_SAFE_INTEGER);
         const graph = await tonGraphScope(tonDnaId);
-        const auctions = await activeAuctions(graph.nodes.map((node: any) => node.lineageNodeId));
+        const projectedNodes = await marketNodesForUser(graph.nodes, userId);
+        const auctions = await activeAuctions(projectedNodes.map((node: any) => node.lineageNodeId));
         return res.status(200).json({
           ...graph,
-          nodes: graph.nodes.map((node: any) => ({
-            ...marketNodeForUser(node, userId),
+          nodes: projectedNodes.map((node: any) => ({
+            ...node,
             auction: node.lineageNodeId ? auctions.get(node.lineageNodeId) || null : null,
           })),
         });
@@ -72,9 +90,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const page = asInteger(Array.isArray(req.query.page) ? req.query.page[0] : req.query.page, 1, 1000, 1);
       const pageSize = 20;
       const chainNodes = await tonCatalog();
-      const auctions = await activeAuctions(chainNodes.map((node: any) => node.lineageNodeId));
-      let nodes = chainNodes.map((node) => ({
-        ...marketNodeForUser(node, userId),
+      const projectedNodes = await marketNodesForUser(chainNodes, userId);
+      const auctions = await activeAuctions(projectedNodes.map((node: any) => node.lineageNodeId));
+      let nodes = projectedNodes.map((node) => ({
+        ...node,
         auction: node.lineageNodeId ? auctions.get(node.lineageNodeId) || null : null,
       }));
       if (filter === 'auction') nodes = nodes.filter((node) => node.auction);

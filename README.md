@@ -63,7 +63,7 @@ Tracked Supabase Postgres schema and indexes. See `supabase/README.md`.
 - The CPU hot path uses O(1) registry reuse for known molecules, direct formal-field reaction energy, revision-keyed ecology caches, staggered bounded reaction attempts, and a synchronous post-absorption transport snapshot. Neighbor flux is iteration-order independent, while renderer-only transfer telemetry is spatially rotated and bounded independently from the transported chemistry.
 
 ### 1. Flower Growth Loop
-The authenticated application keeps the Lab component mounted while other tabs are visible, preserving its renderer, worker, grown flower, draft, and local lineage cursor for the browser session. If synchronization accepts a different Telegram identity, the shell resets the account-scoped Lab/Garden stores and terminates their pending local workers before the new account is rendered.
+The authenticated application keeps the Lab component mounted while other tabs are visible, preserving its renderer, worker, grown flower, draft, and local lineage cursor for the browser session. The shell still signals inactive page state so Lab closes transient menus, teleported sheets, dialogs, and comparison overlays on navigation. If synchronization accepts a different Telegram identity, the shell resets the account-scoped Lab/Garden stores and terminates their pending local workers before the new account is rendered.
 
 1. `Flower` instance instantiated within `bioWorker.js` with a `Genotype`.
 2. UI or mutation preview flow sends `grow(steps)` message to worker.

@@ -9,6 +9,20 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Recovered placed Garden growth and made eligible Mint actions connectable.
+     Files changed: src/store/gardenStore.js, src/components/GardenTab.vue, src/components/lab/{PhylogeneticTree,PhytoLab}.vue, tests/mvp/{gardenRevisionWiring,persistenceContracts}.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), src/components/README.md (COMPONENT), src/components/lab/README.md (COMPONENT), TODO.org
+     Notes: Slot inheritance and interrupted saves could produce an active placed record with growthInitialized false, while the elapsed loop skipped that state permanently. The shared initializer now runs from manual placement, placed bake completion, and elapsed recovery; initialization/growth failures remain visible on the Garden label. Eligible disconnected Mint controls now open TonConnect, while non-owned, busy, and wrong-network states remain disabled and transaction readiness is still rechecked before minting.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-14] Restored immediate Garden entry and confirmed-minter auction permission.
+     Files changed: src/App.vue, src/components/lab/PhytoLab.vue, src/contracts/lineage.js, api/_utils/tonCatalog.ts, tests/mvp/{applicationContracts,gardenRevisionWiring,marketStateContracts}.spec.ts
+     Docs updated: api/{NEOLIT,README}.md, src/contracts/{NEOLIT,README}.md, src/components/market/README.md, src/components/lab/NEOLIT.md, TODO.org
+     Notes: Garden navigation previously awaited the complete Lab topology/relaxation capture before changing tabs, and the Lab action then triggered the same capture a second time through App. The App now switches immediately and owns one background persistence call with visible failure feedback. Mint attachment clears mutable ownerUserId, but auction projection recognized only creator/local ownership and dropped a legitimate non-creator minter; the ownership contract and TON catalog now preserve mintedByUserId as immutable maintenance provenance while acquired entitlement alone remains non-selling. Market grid/graph responses additionally enrich cached TON rows from canonical lineage records, so cache fallback cannot suppress the repaired permission. Code commits: 2ce7814, 5d9db6f. All 144 MVP tests and Vue typechecking passed for the integrated first fix; all 18 focused Market/Garden/ownership tests and Vue typechecking pass after canonical enrichment.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Repaired legacy authenticated identity during staging session synchronization.
      Files changed: api/_utils/users.ts, api/sync.ts, tests/mvp/{users,syncRevision}.spec.ts
      Docs updated: api/NEOLIT.md (CONTAINER), api/README.md (CONTAINER), TODO.org

@@ -42,7 +42,7 @@
         @mint="handleMint"
         @view-genotype="showGenotypeViewer = true"
         @delete-subtree="previewSubtreeDeletion"
-        @delete-context="removeActiveContext"
+        @inherit-context="previewParentContextInheritance"
         @remove-context="removeSavedContext"
         @new-context="handleNewContext"
         @select-context="handleSelectContext"
@@ -90,6 +90,17 @@
         </div>
       </div>
     </div>
+    <div v-if="contextInheritancePreview" class="modal-overlay" @click.self="contextInheritancePreview = null">
+      <div class="modal-content fc-dialog context-inheritance-modal">
+        <div class="modal-header"><h2>Use parent chemistry?</h2><button type="button" class="fc-icon-button" aria-label="Close chemistry confirmation" @click="contextInheritancePreview = null"><X :size="18" /></button></div>
+        <p>Generation {{ contextInheritancePreview.generation }} will stop using attached chemistry {{ contextInheritancePreview.attachedContextId }} and inherit {{ contextInheritancePreview.parentContextId }} from generation {{ contextInheritancePreview.parentGeneration }}.</p>
+        <p>Descendants that still depend on the attached chemistry retain it at the first linked child.</p>
+        <div class="deletion-actions">
+          <button type="button" class="fc-control" @click="contextInheritancePreview = null">Cancel</button>
+          <button type="button" class="fc-control fc-control-primary" :disabled="actionBusy" @click="confirmParentContextInheritance">Use parent</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -110,6 +121,8 @@ import PhylogeneticTree from './PhylogeneticTree.vue';
 import ActionButtons from './ActionButtons.vue';
 import GenotypeViewer from './GenotypeViewer.vue';
 
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true });
+
 const mainStore = useStore();
 const flowerStore = useFlowerStore();
 const lineageStore = useLineageStore();
@@ -129,7 +142,7 @@ const isPanelOpen = ref(false);
 const lineageOverlayCloseKey = ref(0);
 const deletionPreview = ref<any>(null);
 const deletionBusy = ref(false);
-const contextRemovalArmed = ref(false);
+const contextInheritancePreview = ref<any>(null);
 const growthCapacityBlocked = ref(false);
 let specimenSaveTimer = 0;
 const startupFlower = ref<any>(lineageStore.selectedNode
@@ -177,6 +190,15 @@ const togglePanel = () => {
   isPanelOpen.value = !isPanelOpen.value;
   if (isPanelOpen.value) closeLineageOverlays();
 };
+watch(() => props.active, (active) => {
+  if (active) return;
+  closeLineageOverlays();
+  closePanel();
+  stopComparison();
+  showGenotypeViewer.value = false;
+  deletionPreview.value = null;
+  contextInheritancePreview.value = null;
+});
 const startComparison = () => {
   if (labActionStates.value.compare.enabled) isComparingDraft.value = true;
 };
@@ -199,11 +221,13 @@ const capturePreview = async (node: any, revision = String(Date.now())) => {
   return result;
 };
 
-const previewSubtreeDeletion = async () => {
+const previewSubtreeDeletion = async (nodeId?: string) => {
   if (!labActionStates.value.deleteSubtree.enabled) return;
   closePanel();
-  if (!activeNode.value?.id) return;
-  try { deletionPreview.value = await lineageStore.previewDeleteSubtree(activeNode.value.id); }
+  const targetId = nodeId || activeNode.value?.id;
+  const targetNode: any = targetId ? lineageStore.nodes[targetId] : null;
+  if (!targetNode?.canDelete) return;
+  try { deletionPreview.value = await lineageStore.previewDeleteSubtree(targetId); }
   catch (error) { uiStore.addToast({ type: 'error', title: 'Deletion unavailable', message: error instanceof Error ? error.message : 'Could not inspect this lineage.' }); }
 };
 
@@ -221,22 +245,32 @@ const confirmSubtreeDeletion = async () => {
   } finally { deletionBusy.value = false; }
 };
 
-const removeActiveContext = async () => {
+const previewParentContextInheritance = () => {
   if (!labActionStates.value.deleteContext.enabled) return;
   if (!activeNode.value?.contextOverrideId || !activeNode.value?.primaryParentNodeId) return;
-  if (!contextRemovalArmed.value) {
-    contextRemovalArmed.value = true;
-    uiStore.addToast({ type: 'warning', title: 'Delete chemical context?', message: 'Tap Delete again. Descendants still using this context will keep it from the first linked child.' });
-    window.setTimeout(() => { contextRemovalArmed.value = false; }, 5_000);
-    return;
-  }
-  contextRemovalArmed.value = false;
+  const parent: any = lineageStore.nodes[activeNode.value.primaryParentNodeId];
+  if (!parent?.effectiveContextId) return;
+  closeLineageOverlays();
+  contextInheritancePreview.value = {
+    nodeId: activeNode.value.id,
+    generation: Number(activeNode.value.generation) || 0,
+    attachedContextId: String(activeNode.value.contextOverrideId).slice(0, 8),
+    parentContextId: String(parent.effectiveContextId).slice(0, 8),
+    parentGeneration: Number(parent.generation) || 0,
+  };
+};
+
+const confirmParentContextInheritance = async () => {
+  const preview = contextInheritancePreview.value;
+  if (!preview || actionBusy.value || activeNode.value?.id !== preview.nodeId || !labActionStates.value.deleteContext.enabled) return;
+  actionBusy.value = true;
   try {
     await lineageStore.clearContext(activeNode.value);
-    uiStore.addToast({ type: 'success', title: 'Context deleted', message: 'This genotype now inherits chemistry from its parent.' });
+    contextInheritancePreview.value = null;
+    uiStore.addToast({ type: 'success', title: 'Parent chemistry applied', message: `Generation ${preview.generation} now inherits ${preview.parentContextId}.` });
   } catch (error) {
-    uiStore.addToast({ type: 'error', title: 'Context unchanged', message: error instanceof Error ? error.message : 'The context could not be removed.' });
-  }
+    uiStore.addToast({ type: 'error', title: 'Context unchanged', message: error instanceof Error ? error.message : 'Parent chemistry could not be applied.' });
+  } finally { actionBusy.value = false; }
 };
 
 const removeSavedContext = (context: any) => {
@@ -592,6 +626,11 @@ const restoreNode = async (nodeId) => {
 };
 
 const handleMint = async () => {
+  if (String(labActionStates.value.mint.status) === 'disconnected' && activeNode.value?.canMint) {
+    try { await tonConnectUI?.openModal?.(); }
+    catch (error) { uiStore.addToast({ type: 'error', title: 'Wallet unavailable', message: error instanceof Error ? error.message : 'TON wallet connection could not be opened.' }); }
+    return;
+  }
   if (!labActionStates.value.mint.enabled) return;
   minting.value = true;
   try {
@@ -616,14 +655,7 @@ const bakeActiveToGarden = async () => {
   return gardenStore.bakeSelected(specimen, plantEvolutionRef.value?.getStats?.() || {});
 };
 
-const openGarden = async () => {
-  try {
-    await bakeActiveToGarden();
-  } catch (error) {
-    uiStore.addToast({ type: 'error', title: 'Garden snapshot failed', message: error instanceof Error ? error.message : 'The current flower could not be saved.' });
-  }
-  emit('open-garden');
-};
+const openGarden = () => emit('open-garden');
 
 defineExpose({ prepareGarden: bakeActiveToGarden });
 
@@ -645,16 +677,13 @@ onBeforeUnmount(() => {
   --lab-mode-control-top: calc(var(--lab-lineage-top) + var(--lab-lineage-height) - 0.2rem);
   --lab-popup-top: calc(var(--lab-lineage-top) + var(--lab-lineage-height) + 1.55rem);
   --lab-bottom-action-inset: 1rem;
-  --lab-bottom-action-size: 3.3rem;
-  --lab-settings-size: 3.25rem;
+  --lab-bottom-action-size: clamp(3rem, calc((100vw - 3rem) / 5), 4.25rem);
   --lab-stats-bottom: calc(var(--lab-bottom-action-inset) + var(--lab-bottom-action-size) + 0.65rem);
   --lab-popup-bottom: calc(var(--lab-stats-bottom) + 3.45rem);
-  --lab-settings-bottom: calc(var(--lab-bottom-action-inset) + var(--lab-bottom-action-size) + 0.7rem);
 }
 .lab-content.lab-mode-active {
   --lab-mode-control-top: calc(var(--lab-lineage-top) + .35rem);
   --lab-popup-top: calc(var(--lab-lineage-top) + 5.25rem);
-  --lab-settings-bottom: calc(var(--lab-bottom-action-inset) + var(--lab-bottom-action-size) + 0.4rem);
   --lab-stats-bottom: calc(var(--lab-bottom-action-inset) + var(--lab-bottom-action-size) + 0.7rem);
   --lab-popup-bottom: calc(var(--lab-bottom-action-inset) + var(--lab-bottom-action-size) + 0.15rem);
 }
@@ -663,7 +692,7 @@ onBeforeUnmount(() => {
 .lab-loading small { @apply text-[10px] text-white/35; }
 .lab-loading-mark { @apply h-8 w-8 rounded-full border border-white/15 border-t-primary-400 animate-spin; }
 .lineage-under-panel { @apply absolute pointer-events-auto z-[55]; top: var(--lab-lineage-top); left: calc(.5rem + env(safe-area-inset-left)); right: calc(.5rem + env(safe-area-inset-right)); height: var(--lab-lineage-height); }
-.modal-overlay { @apply fixed inset-0 z-[1000] flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center; }
+.modal-overlay { @apply fixed inset-0 z-[1000] flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm; }
 .modal-content { @apply max-w-2xl; }
 .modal-header { @apply flex items-center justify-between border-b border-white/10 p-4 text-white; }
 .modal-header h2 { @apply font-mono text-base; }
@@ -671,7 +700,11 @@ onBeforeUnmount(() => {
 .deletion-modal { @apply max-w-md; }
 .deletion-modal > p { @apply px-4 pt-4 font-mono text-[10px] leading-relaxed text-dark-300; }
 .deletion-modal .deletion-blocked { @apply text-red-300; }
+.context-inheritance-modal { @apply max-w-md; }
+.context-inheritance-modal > p { @apply px-4 pt-4 font-mono text-[10px] leading-relaxed text-dark-300; }
 .deletion-actions { @apply flex justify-end gap-2 p-4; }
 .deletion-actions button { @apply min-h-10 px-3 disabled:opacity-40; }
-@media (min-width: 640px) { .lab-content { --lab-bottom-action-size: 3.55rem; } }
+@media (min-width: 640px) {
+  .lab-content { --lab-bottom-action-size: 4.25rem; }
+}
 </style>
