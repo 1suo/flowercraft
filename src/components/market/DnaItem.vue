@@ -35,7 +35,7 @@
   </article>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Gavel, GitBranch, KeyRound, ShoppingCart } from 'lucide-vue-next';
 import { useStore } from '../../store/index.js';
 import { projectMarketActions } from '../../contracts/actionState.js';
@@ -45,7 +45,8 @@ import FlowerThumbnail from '../ui/FlowerThumbnail.vue';
 const props = withDefaults(defineProps<{ item: any; selected?: boolean; busy?: boolean; walletAddress?: string; walletReady?: boolean; walletReason?: string }>(), { busy: false, walletAddress: '', walletReady: false, walletReason: '' });
 const emit = defineEmits(['center', 'buy', 'price', 'unlist', 'auction', 'bid', 'settle', 'cancel']);
 const store = useStore();
-const priceTon = ref(Number(BigInt(props.item.tonPriceNano || '0')) / 1e9 || 0.1);
+const priceFromNano = (value: unknown) => Number(BigInt(String(value || '0'))) / 1e9 || 0.1;
+const priceTon = ref(priceFromNano(props.item.tonPriceNano));
 const openingBid = ref(100);
 const bidAmount = ref(auctionMinimumBid(props.item.auction?.highestBid, props.item.auction?.openingBid));
 const now = ref(Date.now());
@@ -60,6 +61,12 @@ const currentBidEscrow = computed(() => String(props.item.auction?.highestBidder
   ? Math.max(0, Number(props.item.auction?.highestBid) || 0)
   : 0);
 const minimumBid = computed(() => auctionMinimumBid(props.item.auction?.highestBid, props.item.auction?.openingBid));
+watch(() => props.item.tonPriceNano, (next, previous) => {
+  if (priceTon.value === priceFromNano(previous)) priceTon.value = priceFromNano(next);
+});
+watch(minimumBid, (next, previous) => {
+  if (!Number.isFinite(bidAmount.value) || bidAmount.value === previous || bidAmount.value < next) bidAmount.value = next;
+});
 const actions = computed(() => projectMarketActions({
   busy: props.busy,
   connected: store.authenticated,
