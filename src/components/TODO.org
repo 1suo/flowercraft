@@ -2,6 +2,13 @@
 
 ** WAITING App-wide mobile UI system consolidation
 *** Agent Notes
+    [2026-07-14] Simplified Garden scene labels and moved flower actions into app-space detail.
+    Files changed: src/components/GardenTab.vue, scripts/core-invariants.mjs, tests/mvp/{gardenRevisionWiring,persistenceContracts,uiDesignContracts}.spec.ts
+    Docs updated: src/components/README.md, src/components/TODO.org
+    Notes: Garden overlays now use independent compact age, pollen, and seed chips. The purchase overlay is only the coin icon plus numeric cost. Selecting a flower opens a bounded in-Garden detail panel for full state plus Harvest, Mint, Lab, and warned Remove; direct flower taps still attempt collection. Growth errors retain an in-scene indicator and their full message in detail. Code commit: 527cc63.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-14] Aligned the application identity and palette with the canonical Edenica mark.
     Files changed: public/logo.{svg,png}, index.html, guide.html, src/designTokens.js, tailwind.config.js, src/assets/base.css, src/components/{ChemicalRenderer,GardenTab}.vue, src/components/lab/{CellViewer,LabStats,PhylogeneticTree,PlantEvolution}.vue, src/components/layout/{AppHeader,AuthenticationGate,BottomNavigation}.vue, src/components/market/{DnaItem,LineageGraph}.vue, src/components/social/{LeaderboardItem,Notifications}.vue, src/components/ui/{Button,IconContainer,ProgressBar}.vue, src/guide/GuideApp.vue, tests/mvp/{persistenceContracts,uiDesignContracts}.spec.ts
     Docs updated: README.md, src/components/README.md, src/components/ui/README.md, src/components/layout/README.md, src/guide/README.md, src/components/TODO.org
