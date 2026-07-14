@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Added configured-network readiness to the shared Garden mint state.
+     Files changed: src/contracts/actionState.js, tests/mvp/applicationContracts.spec.ts
+     Docs updated: src/contracts/README.md (COMPONENT), TODO.org
+     Notes: Garden mint projection now distinguishes no wallet from a connected wallet on the wrong or unconfigured TON network, matching the canonical Flower store readiness decision already used by Chain and Market. Manageability remains a separate availability failure. Code commit: 6de78d1. Fourteen focused application/TON tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Enforced lifetime-license purchase state across UI, invoice creation, and pre-checkout.
      Files changed: src/components/layout/LicenseGate.vue, api/{payments,bot}.ts, tests/mvp/accountActionWiring.spec.ts
      Docs updated: api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
