@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Added the missing refill recovery transition for orphaned growth reservations.
+     Files changed: api/game.ts, src/store/devSession.js, src/components/lab/PhytoLab.vue, tests/mvp/{devSession,economy}.spec.ts
+     Docs updated: NEOLIT.md (SYSTEM), api/NEOLIT.md (CONTAINER), src/{store,contracts}/NEOLIT.md (COMPONENT), src/components/lab/NEOLIT.md (COMPONENT), related README.md files, TODO.org
+     Notes: Refill previously pointed to a real action but that action rejected any pending reservation, leaving reload/interruption orphans with no state-machine exit. The API now closes current-window reservation records and conservatively charges their allowance as consumed in the same refill transaction, so they cannot later commit or grant free growth. The development session mirrors the behavior, insufficient coins preserve the reservation, and Lab displays the matching used-plus-reserved cost. Code commit: 7617b04. All 142 MVP tests and Vue typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Completed application-wide action, ownership, growth-refill, and account-state enforcement.
      Files changed: api/lineages.ts, src/App.vue, src/contracts/actionState.js, src/components/{GardenTab,ChemicalRenderer}.vue, src/components/lab/*.vue, src/flower/{bioWorker,flower,hypergraph}.js, src/store/{gardenStore,lineageStore}.js, shared UI components, tests/mvp/*Contracts.spec.ts
      Docs updated: README.md, api/README.md, src/contracts/README.md, src/components/README.md, src/components/lab/README.md, src/components/{layout,ui}/README.md, src/flower/README.md, src/store/README.md, TODO.org, src/components/TODO.org
