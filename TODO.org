@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Removed the remaining hardcoded License-gate product copy.
+     Files changed: src/contracts/commerce.js, src/components/layout/LicenseGate.vue, tests/mvp/accountActionWiring.spec.ts
+     Docs updated: TODO.org
+     Notes: The gate now renders both benefits and Stars price from the shared commerce catalog; it contains no independent product facts. Code commit: 619615b. Six focused commerce/action tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Shared the Telegram Stars product catalog across server validation and purchase UI.
      Files changed: src/contracts/commerce.js, api/_utils/economy.ts, src/components/market/BoostsSection.vue, src/components/layout/LicenseGate.vue, tests/mvp/{economy,accountActionWiring}.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
