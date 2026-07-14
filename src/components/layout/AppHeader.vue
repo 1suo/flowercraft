@@ -73,9 +73,9 @@ const tickerItems = computed<HeaderToast[]>(() => {
   const items: HeaderToast[] = [];
   const task = store.task?.current;
   if (task) items.push({ id: -1, type: task.claimable ? 'success' : 'info', title: task.claimable ? 'Task ready' : 'Current task', message: `${task.title} · ${task.progress || 0}/${task.target}` });
-  if (store.snapshot?.unreadNotifications) items.push({ id: -2, type: 'info', title: 'Inbox', message: `${store.snapshot.unreadNotifications} unread garden notifications` });
+  if (store.snapshot?.unreadNotifications) items.push({ id: -2, type: 'info', title: 'Inbox', message: `${store.snapshot.unreadNotifications} unread notifications` });
   if (store.snapshot?.mintedLineages) items.push({ id: -3, type: 'success', title: 'TON archive', message: `${store.snapshot.mintedLineages} lineages minted and protected` });
-  items.push({ id: -4, type: store.growth.remaining ? 'info' : 'warning', title: 'Garden resources', message: `${store.growth.remaining} growth cells · ${store.seeds.remaining} mutation seeds · ${store.pollen} pollen` });
+  items.push({ id: -4, type: store.growth.remaining ? 'info' : 'warning', title: 'Resources', message: `${store.growth.remaining} growth cells · ${store.seeds.remaining} mutation seeds · ${store.pollen} pollen` });
   return items;
 });
 const notice = computed<HeaderToast | null>(() => latestToast.value || tickerItems.value[noticeIndex.value % Math.max(1, tickerItems.value.length)] || null);
