@@ -16,6 +16,7 @@ describe('user state contract wiring', () => {
     expect(mainStoreSource).toMatch(/league = computed[\s\S]*POLLEN_LEAGUES\[0\]/);
     expect(mainStoreSource).toMatch(/licenseTarget: ECONOMY\.licenseReferralCount/);
     expect(mainStoreSource).toMatch(/usingDevelopmentSession\.value[\s\S]*developmentSession\.gameAction[\s\S]*applySnapshot\(developmentSession\.userSnapshot\(\)\)/);
+    expect(mainStoreSource).toMatch(/developmentSession\.gameAction\(action, payload, id\)/);
     expect(mainStoreSource).toMatch(/usingDevelopmentSession\.value[\s\S]*developmentSession\.lineageAction[\s\S]*applySnapshot\(developmentSession\.userSnapshot\(\)\)/);
     expect(mainStoreSource).not.toMatch(/snapshot\.value = developmentSession\.snapshot/);
   });

@@ -190,6 +190,21 @@ describe('development Telegram session fallback', () => {
     expect(nextDay.snapshot.growth).toMatchObject({ used: 0, reserved: 0, remaining: 20_000, refillCost: 0 });
   });
 
+  it('replays persisted development game events without applying rewards twice', () => {
+    const storage = memoryStorage();
+    const first = createDevelopmentSession(1_000, { storage });
+    const mutation = first.gameAction('acceptMutation', {}, 'mutation-request');
+    expect(first.gameAction('acceptMutation', {}, 'mutation-request')).toEqual(mutation);
+    expect(first.snapshot.seeds.used).toBe(1);
+    expect(first.gameAction('recordMint', { nodeId: 'node-1' })).toEqual({ mintedLineages: 1 });
+    expect(first.gameAction('recordMint', { nodeId: 'node-1' })).toEqual({ mintedLineages: 1 });
+
+    const reloaded = createDevelopmentSession(2_000, { storage });
+    expect(reloaded.gameAction('acceptMutation', {}, 'mutation-request')).toEqual(mutation);
+    expect(reloaded.snapshot.seeds.used).toBe(1);
+    expect(reloaded.snapshot.mintedLineages).toBe(1);
+  });
+
   it('checkpoints passive Garden growth and harvests pollen plus seed credits', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });

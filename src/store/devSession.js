@@ -46,6 +46,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   const nodes = new Map();
   const garden = new Map();
   const reservations = new Map();
+  const gameEvents = new Map();
   let sequence = 0;
   let gardenSpotCount = 1;
   let gardenPlacementRevision = 0;
@@ -115,6 +116,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       for (const [key, value] of saved.nodes || []) nodes.set(key, value);
       for (const [key, value] of saved.garden || []) garden.set(key, value);
       for (const [key, value] of saved.reservations || []) reservations.set(key, value);
+      for (const [key, value] of saved.gameEvents || []) gameEvents.set(key, value);
       dailyBonusDay = typeof saved.dailyBonusDay === 'string'
         ? saved.dailyBonusDay
         : (snapshot.dailyBonus?.claimable === false ? utcDayKey(now) : null);
@@ -153,6 +155,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
           return [key, metadata];
         }),
         reservations: [...reservations],
+        gameEvents: [...gameEvents],
         sequence,
         gardenSpotCount,
         gardenPlacementRevision,
@@ -181,9 +184,18 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     refreshTask();
   };
 
-  const gameAction = (action, payload = {}) => {
+  const gameAction = (action, payload = {}, requestId = '') => {
+    const eventKey = action === 'recordMint' && payload.nodeId
+      ? `mint-${payload.nodeId}`
+      : action === 'claimTask' && payload.taskId
+        ? `task-${payload.taskId}`
+        : action === 'claimDaily'
+          ? `daily-${utcDayKey(now)}`
+          : (requestId ? String(requestId) : null);
+    if (eventKey && gameEvents.has(eventKey)) return clone(gameEvents.get(eventKey));
     const complete = (result) => {
       snapshot.stateRevision = Math.max(0, Number(snapshot.stateRevision) || 0) + 1;
+      if (eventKey) gameEvents.set(eventKey, clone(result));
       return result;
     };
     if (action === 'claimDaily') {

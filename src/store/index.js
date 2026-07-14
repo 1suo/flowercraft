@@ -122,7 +122,7 @@ export const useStore = defineStore('main', () => {
 
   const gameAction = async (action, payload = {}, id = requestId(action)) => {
     if (usingDevelopmentSession.value) {
-      const result = await developmentSession.gameAction(action, payload);
+      const result = await developmentSession.gameAction(action, payload, id);
       applySnapshot(developmentSession.userSnapshot());
       return result;
     }
