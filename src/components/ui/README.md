@@ -10,7 +10,7 @@ This directory contains reusable Vue UI primitives plus the shared Flowercraft o
 - Use `fc-dialog-backdrop`, `fc-dialog`, and `fc-icon-button` for modal surfaces. A visible cross with an accessible close label is the sole close control; do not add a second text Close action.
 - Use `fc-control` for neutral secondary actions such as Cancel, Regrow, Retry, paging, and settings. Full fills are reserved for the primary action on the current surface.
 - Use `fc-control-primary` for the single positive commit action on a surface, such as Keep, Add, Claim, or Share.
-- Use `fc-control-growth` for repeatable Grow actions. It uses the primary biological palette without the prominence of a filled commit control.
+- Use `fc-control-growth` for repeatable Grow actions. It uses the primary biological palette without the prominence of a filled commit control; `--fc-growth-ring` and `--fc-growth-track` provide visibly green progress-outline colors from the centralized primary scale.
 - Use `fc-control-accent` for mutation, randomization, and other variation-generating actions.
 - Use `fc-control-chain` for secondary TON actions and `fc-control-chain-primary` for the primary wallet transaction such as Mint or Buy DNA.
 - Use `fc-control-commerce` (or the compatibility alias `fc-control-warning`) for secondary Stars/coin actions and `fc-control-commerce-primary` when the action spends, refills, purchases, bids, or settles commerce.
