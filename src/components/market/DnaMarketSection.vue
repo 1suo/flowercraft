@@ -25,6 +25,7 @@ import { useFlowerStore } from '../../store/flowerStore.js';
 import { useMarketStore } from '../../store/marketStore.js';
 import { useLineageStore } from '../../store/lineageStore.js';
 import { useUiStore } from '../../store/uiStore';
+import { sameTonAddress } from '../../contracts/tonAddress.js';
 import DnaItem from './DnaItem.vue';
 import LineageGraph from './LineageGraph.vue';
 const props = withDefaults(defineProps<{ context?: 'market' | 'chain'; initialView?: 'grid' | 'graph' }>(), { context: 'market', initialView: 'grid' });
@@ -38,10 +39,9 @@ const view = ref(props.initialView);
 const selectedId = ref(null);
 const actionBusy = ref(false);
 const connectedWalletAddress = computed(() => tonConnectUI.account?.address || '');
-const sameAddress = (left: unknown, right: unknown) => String(left || '').trim().toLowerCase() === String(right || '').trim().toLowerCase();
 const chainDisconnected = computed(() => props.context === 'chain' && !connectedWalletAddress.value);
 const visibleItems = computed(() => props.context === 'chain'
-  ? market.items.filter((item: any) => sameAddress(item.ownerAddress, connectedWalletAddress.value))
+  ? market.items.filter((item: any) => sameTonAddress(item.ownerAddress, connectedWalletAddress.value))
   : market.items);
 const emptyMessage = computed(() => props.context === 'chain'
   ? 'No on-chain DNA found for the connected wallet on this network.'

@@ -6,6 +6,7 @@ import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendErr
 import { bumpUserRevision, hasVisibleUserChange, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
 import { tonCatalog, tonGraphScope } from './_utils/tonCatalog.js';
 import { lineageOwnership } from '../src/contracts/lineage.js';
+import { canonicalTonAddress } from '../src/contracts/tonAddress.js';
 
 function sortNodes(nodes: any[], sort: string) {
   const copy = [...nodes];
@@ -46,9 +47,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const sort = String(Array.isArray(req.query.sort) ? req.query.sort[0] : req.query.sort || 'latest');
       const filter = String(Array.isArray(req.query.filter) ? req.query.filter[0] : req.query.filter || 'all');
-      const ownerAddress = req.query.ownerAddress === undefined
+      const requestedOwner = req.query.ownerAddress === undefined
         ? ''
-        : asString(Array.isArray(req.query.ownerAddress) ? req.query.ownerAddress[0] : req.query.ownerAddress, 'owner_address', 128).trim().toLowerCase();
+        : asString(Array.isArray(req.query.ownerAddress) ? req.query.ownerAddress[0] : req.query.ownerAddress, 'owner_address', 128);
+      const ownerAddress = requestedOwner ? canonicalTonAddress(requestedOwner) : '';
+      if (requestedOwner && !ownerAddress) throw new ApiError(400, 'invalid_owner_address', 'TON owner address is invalid');
       const page = asInteger(Array.isArray(req.query.page) ? req.query.page[0] : req.query.page, 1, 1000, 1);
       const pageSize = 20;
       const [chainNodes, auctionSnapshot] = await Promise.all([
@@ -62,7 +65,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }));
       if (filter === 'auction') nodes = nodes.filter((node) => node.auction);
       if (filter === 'sale') nodes = nodes.filter((node) => node.isForSale);
-      if (ownerAddress) nodes = nodes.filter((node) => String(node.ownerAddress || '').trim().toLowerCase() === ownerAddress);
+      if (ownerAddress) nodes = nodes.filter((node) => canonicalTonAddress(node.ownerAddress) === ownerAddress);
       nodes = sortNodes(nodes, sort);
       const start = (page - 1) * pageSize;
       return res.status(200).json({ items: nodes.slice(start, start + pageSize), page, pageSize, hasMore: start + pageSize < nodes.length });

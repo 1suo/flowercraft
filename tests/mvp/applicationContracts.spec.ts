@@ -3,6 +3,8 @@ import { ACTION_STATUS, actionState, projectAccountActions, projectGardenActions
 import { acceptsGardenListing, reconcileGardenItems } from '../../src/contracts/gardenState.js';
 import { LINEAGE_KIND, gardenProtectionFor, lineageMintRecorderId, lineageNodeForUser, lineageOwnership } from '../../src/contracts/lineage.js';
 import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../../src/contracts/userState.js';
+import { canonicalTonAddress, sameTonAddress } from '../../src/contracts/tonAddress.js';
+import { Address } from '@ton/core';
 
 const snapshot = (overrides = {}) => ({
   id: '7', name: 'Gardener', username: null, photoUrl: null, stateRevision: 4,
@@ -100,5 +102,13 @@ describe('application data contracts', () => {
     expect(acceptsGardenListing(9, 9)).toBe(true);
     expect(acceptsGardenListing(9, 10)).toBe(true);
     expect(reconcileGardenItems([{ nodeId: 'kept', serverSynced: true }], [{ slotIndex: 1 }])).toEqual([]);
+  });
+
+  it('treats raw and friendly TON addresses as one wallet identity', () => {
+    const raw = `0:${'0'.repeat(64)}`;
+    const friendly = Address.parse(raw).toString();
+    expect(canonicalTonAddress(friendly)).toBe(raw);
+    expect(sameTonAddress(raw, friendly)).toBe(true);
+    expect(sameTonAddress(raw, 'invalid')).toBe(false);
   });
 });
