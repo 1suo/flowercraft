@@ -19,7 +19,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 - **`GET|POST /api/previews`** accepts bounded authenticated WebP thumbnails, returns owner-only signed URLs for unminted DNA, and publishes immutable public copies after verified TON attachment. Preview mutation is limited to the lineage creator or local owner derived by the shared ownership contract.
 - **`POST /api/payments`** creates server-priced Telegram Stars (`XTR`) invoice links; goods are delivered only by the bot's successful-payment handler.
 - **`GET|POST /api/leaderboard`** selects the authenticated user's pollen league, pages 20 users, and returns the league top five.
-- **`GET|POST /api/notifications`** pages notifications and marks them read.
+- **`GET|POST /api/notifications`** pages notifications and marks them read. The mutation reports the number of unread records actually changed; resource-window rollover performed during the request advances `stateRevision` even when every requested notification was already read.
 - **`POST /api/bot`** handles `/start`, support/terms commands, pre-checkout validation, and idempotent successful-payment delivery.
 
 ## Supabase Model
