@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Enforced Market action projections inside the actual card handlers.
+     Files changed: src/components/market/DnaItem.vue, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: src/components/market/README.md (COMPONENT), TODO.org
+     Notes: Listing, unlisting, buying, auction creation, bidding, settlement, and cancellation now recheck their projectMarketActions result before emitting a wallet/API operation. Disabled presentation is no longer the only client-side guard. Code commit: 148d55c. Focused tests pass; shared typechecking reaches only four pre-existing errors in the concurrent Lab rewrite.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Propagated authoritative Garden placement revisions across production response paths.
      Files changed: api/lineages.ts, src/store/{index,gardenStore,devSession}.js, tests/mvp/{devSession,gardenRevisionWiring}.spec.ts
      Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
