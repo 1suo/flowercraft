@@ -177,8 +177,8 @@ export const useStore = defineStore('main', () => {
   };
 
   const purchaseProduct = async (productId) => {
+    if (!paymentsAvailable.value) throw new Error('Telegram invoices are unavailable in this client.');
     const order = await apiFetch('/api/payments', { method: 'POST', body: JSON.stringify({ productId }) });
-    if (!openInvoice.isAvailable()) throw new Error('Telegram invoices are unavailable in this client.');
     const status = await openInvoice(order.invoiceUrl, 'url');
     if (status === 'paid') await syncData();
     return status;
@@ -186,7 +186,7 @@ export const useStore = defineStore('main', () => {
 
   const shareReferral = () => {
     if (!referral.value.link) throw new Error('Referral link is unavailable until the bot is configured.');
-    if (!shareURL.isAvailable()) throw new Error('Telegram sharing is unavailable in this client.');
+    if (!sharingAvailable.value) throw new Error('Telegram sharing is unavailable in this client.');
     shareURL(referral.value.link, 'Grow a chemical flower with me in FlowerCraft.');
   };
 

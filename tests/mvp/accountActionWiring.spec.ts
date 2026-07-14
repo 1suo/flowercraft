@@ -15,5 +15,7 @@ describe('account action contract wiring', () => {
     expect(licenseGateSource).toMatch(/projectAccountActions[\s\S]*actions\.value\.buyLicense\.enabled/);
     expect(mainStoreSource).toMatch(/paymentsAvailable[\s\S]*openInvoice\.isAvailable/);
     expect(mainStoreSource).toMatch(/sharingAvailable[\s\S]*shareURL\.isAvailable/);
+    expect(mainStoreSource).toMatch(/purchaseProduct[\s\S]*if \(!paymentsAvailable\.value\)[\s\S]*apiFetch\('\/api\/payments'/);
+    expect(mainStoreSource).toMatch(/shareReferral[\s\S]*if \(!sharingAvailable\.value\)[\s\S]*shareURL\(/);
   });
 });
