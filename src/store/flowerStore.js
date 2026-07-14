@@ -359,15 +359,19 @@ export const useFlowerStore = defineStore("flower", () => {
     return Object.freeze({ connected: true, ready: true, reason: "" });
   };
 
-  const requireTon = (tonConnectUI) => {
+  const requireTon = (tonConnectUI, expectedWalletAddress = '') => {
     const connection = tonConnectionState(tonConnectUI?.account);
     if (!tonConnectUI || typeof tonConnectUI.sendTransaction !== "function" || !connection.connected) throw new Error("Connect a TON wallet before this action.");
     if (!connection.ready) throw new Error(connection.reason);
-    return Address.parse(tonConnectUI.account.address);
+    const wallet = Address.parse(tonConnectUI.account.address);
+    if (expectedWalletAddress && !wallet.equals(Address.parse(expectedWalletAddress))) {
+      throw new Error("Connected TON wallet changed before the transaction was submitted.");
+    }
+    return wallet;
   };
 
-  const sendContractMessage = async (tonConnectUI, body, amount) => {
-    requireTon(tonConnectUI);
+  const sendContractMessage = async (tonConnectUI, body, amount, expectedWalletAddress = '') => {
+    requireTon(tonConnectUI, expectedWalletAddress);
     const signed = await tonConnectUI.sendTransaction({
       validUntil: Math.floor(Date.now() / 1000) + 360,
       network: expectedWalletChain,
@@ -479,7 +483,7 @@ export const useFlowerStore = defineStore("flower", () => {
     await options.onPrepared?.({ startDnaId: Number(startId) });
     let signed;
     try {
-      signed = await sendContractMessage(tonConnectUI, body, toNano("0.1"));
+      signed = await sendContractMessage(tonConnectUI, body, toNano("0.1"), wallet.toRawString());
     } catch (error) {
       await options.onCancelled?.().catch(() => {});
       throw error;
@@ -498,20 +502,20 @@ export const useFlowerStore = defineStore("flower", () => {
     });
   };
 
-  const setDnaPrice = async (tonConnectUI, dnaId, priceNano) => {
+  const setDnaPrice = async (tonConnectUI, dnaId, priceNano, expectedWalletAddress = '') => {
     const body = beginCell().store(storeSetDnaPrice({ $$type: "SetDnaPrice", queryId: BigInt(Date.now()), dnaId: BigInt(dnaId), newPrice: BigInt(priceNano) })).endCell();
-    return sendContractMessage(tonConnectUI, body, toNano("0.1"));
+    return sendContractMessage(tonConnectUI, body, toNano("0.1"), expectedWalletAddress);
   };
 
-  const toggleDnaSale = async (tonConnectUI, dnaId, onSale) => {
+  const toggleDnaSale = async (tonConnectUI, dnaId, onSale, expectedWalletAddress = '') => {
     const body = beginCell().store(storeToggleDnaSale({ $$type: "ToggleDnaSale", queryId: BigInt(Date.now()), dnaId: BigInt(dnaId), onSale: Boolean(onSale) })).endCell();
-    return sendContractMessage(tonConnectUI, body, toNano("0.1"));
+    return sendContractMessage(tonConnectUI, body, toNano("0.1"), expectedWalletAddress);
   };
 
   const buyDna = async (tonConnectUI, dnaId, priceNano) => {
     const wallet = requireTon(tonConnectUI);
     const body = beginCell().store(storeBuyDna({ $$type: "BuyDna", queryId: BigInt(Date.now()), dnaId: BigInt(dnaId) })).endCell();
-    await sendContractMessage(tonConnectUI, body, BigInt(priceNano) + toNano("0.1"));
+    await sendContractMessage(tonConnectUI, body, BigInt(priceNano) + toNano("0.1"), wallet.toRawString());
     return waitForDna(BigInt(dnaId), (entry) => entry.id === BigInt(dnaId) && entry.owner.equals(wallet), 20);
   };
 

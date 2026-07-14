@@ -104,13 +104,13 @@ const readyWalletAddress = () => {
 };
 const setPrice = (item, priceTon) => act('DNA listed', async () => {
   const ownerAddress = readyWalletAddress();
-  await flower.setDnaPrice(tonConnectUI, item.tonDnaId, toNano(String(priceTon)));
-  await flower.toggleDnaSale(tonConnectUI, item.tonDnaId, true);
+  await flower.setDnaPrice(tonConnectUI, item.tonDnaId, toNano(String(priceTon)), ownerAddress);
+  await flower.toggleDnaSale(tonConnectUI, item.tonDnaId, true, ownerAddress);
   if (item.lineageNodeId) await main.lineageAction('acquireTon', { nodeId:item.lineageNodeId, walletAddress:ownerAddress });
 });
 const unlist = (item) => act('DNA unlisted', async () => {
   const ownerAddress = readyWalletAddress();
-  await flower.toggleDnaSale(tonConnectUI, item.tonDnaId, false);
+  await flower.toggleDnaSale(tonConnectUI, item.tonDnaId, false, ownerAddress);
   if (item.lineageNodeId) await main.lineageAction('acquireTon', { nodeId:item.lineageNodeId, walletAddress:ownerAddress });
 });
 const createAuction = (item, openingBid) => act('Auction created', () => { if (!item.lineageNodeId) throw new Error('Recover this DNA lineage before creating an auction.'); return market.createAuction(item.lineageNodeId, openingBid); });
