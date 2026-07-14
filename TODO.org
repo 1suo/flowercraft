@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Aligned the persisted development Garden with production placement revisions.
+     Files changed: src/store/devSession.js, tests/mvp/devSession.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: The local Telegram fallback now persists and returns a monotonic Garden placementRevision. Slot assignment, inherited/restored placement, reset, and deletion advance it, so local development exercises the same stale-list protection as production. Code commit: 1589e14. Nineteen focused tests pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Rejected stale Garden listings before persisted placement reconciliation.
      Files changed: src/contracts/gardenState.js, src/store/gardenStore.js, tests/mvp/applicationContracts.spec.ts
      Docs updated: src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), TODO.org
