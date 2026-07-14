@@ -4,8 +4,8 @@
 This directory contains the Vue 3 components that make up the user interface of the Edenica application. It follows an Atomic Design-inspired structure, with reusable primitives in `ui/` and feature-specific components in their respective folders.
 
 ## UI Color Semantics
-- Active surfaces use the local Edenica `fc-*` primitives defined in `src/assets/base.css`; component-scoped CSS owns layout only and should not introduce new ad hoc button palettes or glass treatments. See `ui/README.md`.
-- Green identifies biological progress and positive commit actions, rose identifies variation, violet identifies TON/blockchain actions, amber identifies Stars/coin commerce, and red is reserved for destructive choices. Filled semantic controls mark the primary action at that hierarchy level; secondary actions remain dark or tinted.
+- `src/designTokens.js` owns the logo-derived green/magenta anchors, flat neutral surface scale, and semantic action scales; Tailwind and non-CSS renderers consume the same source. Active surfaces use the local Edenica `fc-*` primitives defined in `src/assets/base.css`; component-scoped CSS owns layout only and should not introduce ad hoc palettes, gradients, or glow treatments. See `ui/README.md`.
+- Neon green identifies biological progress and positive commit actions, neon magenta identifies variation, violet identifies TON/blockchain actions, amber identifies Stars/coin commerce, and red is reserved for destructive choices. Filled semantic controls mark the primary action at that hierarchy level; secondary actions use neutral charcoal surfaces with crisp semantic borders/text rather than muddy dark-color fills.
 
 ## Structure
 

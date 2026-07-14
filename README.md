@@ -13,6 +13,7 @@ The project integrates with the TON blockchain to persist and trade unique flowe
 - **3D Rendering:** Three.js
 - **Physics/Layout:** CPU XPBD closed-surface relaxation, WebGPU graph relaxation, and d3-force-3d worker graph relaxation
 - **Icons/Feedback:** lucide-vue-next + compact header notification ticker; staging-only physics diagnostics remain a separate status line
+- **Brand/UI tokens:** `public/logo.svg` is the canonical Edenica mark and `src/designTokens.js` is the source for its neon-green/magenta brand anchors, neutral surfaces, and semantic action palettes consumed by Tailwind, shared primitives, and non-CSS renderers.
 - **Blockchain:** @ton/ton, @telegram-apps/sdk-vue (TON Blockchain integration)
 - **Backend/Services:** Node.js 24 Vercel Functions in Frankfurt (`fra1`), colocated with Supabase Postgres in `eu-central-1`; Telegram Mini App authentication; Local Simulation Engine
 

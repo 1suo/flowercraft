@@ -7,7 +7,7 @@ This directory owns the Edenica Field Guide content and standalone guide entry. 
 - `content.js`: Structured guide content shared by both render surfaces. Its ontogenesis/DNA sections describe sequence-derived promoter competition, four receptor lobes, catalytic conserved chemistry, and chemical payment for accepted growth.
 - `GuideView.vue`: Stateless mobile-first reader UI with search, horizontal section chips, highlights, and stacked article sections.
 - `GuideTab.vue`: In-app tab wrapper using the normal Edenica app chrome.
-- `GuideApp.vue`: Standalone guide shell for separate static hosting.
+- `GuideApp.vue`: Standalone guide shell for separate static hosting; its header and document favicon use the canonical Edenica mark.
 - `guide-main.js`: Standalone Vue entry that mounts `GuideApp`.
 
 ## Data Flow

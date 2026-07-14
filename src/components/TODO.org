@@ -2,6 +2,13 @@
 
 ** WAITING App-wide mobile UI system consolidation
 *** Agent Notes
+    [2026-07-14] Aligned the application identity and palette with the canonical Edenica mark.
+    Files changed: public/logo.{svg,png}, index.html, guide.html, src/designTokens.js, tailwind.config.js, src/assets/base.css, src/components/{ChemicalRenderer,GardenTab}.vue, src/components/lab/{CellViewer,LabStats,PhylogeneticTree,PlantEvolution}.vue, src/components/layout/{AppHeader,AuthenticationGate,BottomNavigation}.vue, src/components/market/{DnaItem,LineageGraph}.vue, src/components/social/{LeaderboardItem,Notifications}.vue, src/components/ui/{Button,IconContainer,ProgressBar}.vue, src/guide/GuideApp.vue, tests/mvp/{persistenceContracts,uiDesignContracts}.spec.ts
+    Docs updated: README.md, src/components/README.md, src/components/ui/README.md, src/components/layout/README.md, src/guide/README.md, src/components/TODO.org
+    Notes: The visible logo anchors brand green (#02fe7f), variation magenta (#ff00fe), and charcoal (#1a1a1a); the non-rendered SVG blue is not treated as a logo color. Shared surfaces and borders are neutral, selected/current states no longer use muddy dark-green fills, and decorative gradients/colored glows were removed while semantic TON violet, commerce amber, destructive red, and the flat growth-capacity meter remain distinct. Authentication, the central Lab destination, the standalone guide, favicons, and TON PNG endpoint now use the same mark. Tailwind and Garden Three.js selection consume src/designTokens.js. Code commit: a89f09b.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-14] Clarified Garden spot selection and reduced label action clutter.
     Files changed: src/components/GardenTab.vue, tests/mvp/persistenceContracts.spec.ts, tests/mvp/uiDesignContracts.spec.ts
     Docs updated: src/components/README.md, src/components/TODO.org

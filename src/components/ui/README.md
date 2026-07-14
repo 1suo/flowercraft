@@ -4,13 +4,14 @@
 This directory contains reusable Vue UI primitives plus the shared Edenica overlay styling contract used by feature components.
 
 ## Design System Contract
-- Global tokens live in `tailwind.config.js`; shared app primitives live in `src/assets/base.css` under the `fc-*` prefix.
+- `src/designTokens.js` is the canonical palette source. `tailwind.config.js` imports its scales, and shared app primitives live in `src/assets/base.css` under the `fc-*` prefix. `public/logo.svg` supplies the visible `#02fe7f` green, `#ff00fe` magenta, and `#1a1a1a` charcoal brand anchors; TON violet, commerce amber, and destructive red remain separate semantic colors.
+- Surfaces and universal borders are neutral charcoal/white, never green-tinted. Neon colors are flat, sparse semantic signals; shared UI does not use decorative gradients or colored glow shadows. Selected/current cards keep a neutral fill and use a vivid border or text signal.
 - JetBrains Mono remains the application typeface. Controls inherit it; feature components must not introduce a competing display or body font.
 - Use `fc-surface` and `fc-surface-strong` for solid floating panels and sheets. Use `fc-page`, `fc-toolbar`, `fc-input`, `fc-segmented`, and `fc-empty` for scroll regions, filters, fields, tab groups, and loading/empty states.
 - Use `fc-dialog-backdrop`, `fc-dialog`, and `fc-icon-button` for modal surfaces. A visible cross with an accessible close label is the sole close control; do not add a second text Close action.
 - Use `fc-control` for neutral secondary actions such as Cancel, Regrow, Retry, paging, and settings. Full fills are reserved for the primary action on the current surface.
 - Use `fc-control-primary` for the single positive commit action on a surface, such as Keep, Add, Claim, or Share.
-- Use `fc-control-growth` for repeatable Grow actions. It uses the primary biological palette without the prominence of a filled commit control; `--fc-growth-ring` and `--fc-growth-track` provide visibly green progress-outline colors from the centralized primary scale.
+- Use `fc-control-growth` for repeatable Grow actions. It uses a neutral fill with a vivid biological border/text rather than a dark-green fill; `--fc-growth-ring` and `--fc-growth-track` provide a flat green-on-neutral capacity outline.
 - Use `fc-control-accent` for mutation, randomization, and other variation-generating actions.
 - Use `fc-control-chain` for secondary TON actions and `fc-control-chain-primary` for the primary wallet transaction such as Mint or Buy DNA.
 - Use `fc-control-commerce` (or the compatibility alias `fc-control-warning`) for secondary Stars/coin actions and `fc-control-commerce-primary` when the action spends, refills, purchases, bids, or settles commerce.
