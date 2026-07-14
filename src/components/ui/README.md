@@ -9,11 +9,13 @@ This directory contains reusable Vue UI primitives plus the shared Flowercraft o
 - Use `fc-surface` and `fc-surface-strong` for solid floating panels and sheets. Use `fc-page`, `fc-toolbar`, `fc-input`, `fc-segmented`, and `fc-empty` for scroll regions, filters, fields, tab groups, and loading/empty states.
 - Use `fc-dialog-backdrop`, `fc-dialog`, and `fc-icon-button` for modal surfaces. A visible cross with an accessible close label is the sole close control; do not add a second text Close action.
 - Use `fc-control` for neutral secondary actions such as Cancel, Regrow, Retry, paging, and settings. Full fills are reserved for the primary action on the current surface.
-- Use `fc-control-primary` for biological progress and positive commit actions such as Grow, Keep, Place, Add, Claim, and Share.
+- Use `fc-control-primary` for the single positive commit action on a surface, such as Keep, Add, Claim, or Share.
+- Use `fc-control-growth` for repeatable Grow actions. It uses the primary biological palette without the prominence of a filled commit control.
 - Use `fc-control-accent` for mutation, randomization, and other variation-generating actions.
 - Use `fc-control-chain` for secondary TON actions and `fc-control-chain-primary` for the primary wallet transaction such as Mint or Buy DNA.
 - Use `fc-control-commerce` (or the compatibility alias `fc-control-warning`) for secondary Stars/coin actions and `fc-control-commerce-primary` when the action spends, refills, purchases, bids, or settles commerce.
 - Use `fc-control-danger` for a destructive option before confirmation and `fc-control-danger-primary` only for the explicit final destructive/reset confirmation.
+- Repeated spatial prompts such as Garden Place remain neutral `fc-control`; their position and label already provide context, while purchase prompts retain commerce color.
 - Use `fc-menu`, `fc-menu-row`, `fc-menu-row-title`, `fc-menu-row-meta`, and `fc-chip` for solid dark dropdowns, rows, row labels, metadata, and compact action/status tags.
 - Use `fc-stat` for compact instrument readouts such as Lab stats.
 - Interactive controls target at least 40 px on general mobile surfaces; dense renderer overlays may use smaller labeled badges only when the whole badge remains directly tappable.

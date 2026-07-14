@@ -11,6 +11,7 @@ This directory owns the authenticated mobile shell around every routed applicati
 
 ## Layout Contract
 - `App.vue` is the only `100dvh` owner. It stacks header, a `min-height: 0` content region, and bottom navigation; routed pages fill and scroll inside that content region.
+- `PhytoLab` stays mounted under `v-show`, but receives an explicit active-page prop. Leaving Lab closes its transient menus, teleported sheets, dialogs, and draft comparison without resetting the renderer or committed flower.
 - Header and navigation own device top/bottom safe-area padding. Feature pages and their overlays must not add duplicate vertical shell insets; horizontal full-bleed overlays may still respect left/right device insets.
 - Mobile keeps the avatar, coins, pollen, and wallet action visible. Page identity may collapse before account actions are squeezed or pushed off-screen.
 - The bottom navigation uses equal-width destinations with icon and short visible labels. Active state must remain distinguishable without relying only on color.
