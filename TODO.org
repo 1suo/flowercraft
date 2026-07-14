@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Made auction mutations semantically replay-safe and single-active.
+     Files changed: api/market.ts, tests/mvp/marketStateContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/market/README.md (COMPONENT), TODO.org
+     Notes: A node-level active-auction id now serializes creation, so concurrent requests cannot create two live auctions for one lineage. Repeating the same seller/opening create, exact current-leading bid (including after its deadline), or cancellation returns the prior successful outcome; bid replay also rolls and revisions current user resources without charging or incrementing again. Cancel/settlement and their replay paths clear or repair the active pointer. Code commit: 35553e1. Eighteen focused Market/economy/application tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Deduplicated accepted Market catalog pages by canonical item id.
      Files changed: src/store/marketStore.js, tests/mvp/marketStateContracts.spec.ts
      Docs updated: src/components/market/README.md (COMPONENT), TODO.org
