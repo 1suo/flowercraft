@@ -4,6 +4,10 @@ import { PRODUCTS as SHARED_PRODUCTS, PURCHASE_PRODUCTS } from '../../src/contra
 import { ECONOMY as SHARED_ECONOMY } from '../../src/contracts/economy.js';
 import { ECONOMY, LEAGUES, PRODUCTS, TASKS, auctionMinimumBid, leagueForPollen, resourceLimits } from '../../api/_utils/economy';
 import gardenStoreSource from '../../src/store/gardenStore.js?raw';
+import referralSource from '../../src/components/social/ReferralProgram.vue?raw';
+import dailyTasksSource from '../../src/components/social/DailyTasks.vue?raw';
+import leaderboardSource from '../../src/components/social/Leaderboard.vue?raw';
+import gameSource from '../../api/game.ts?raw';
 
 describe('MVP economy', () => {
   it('uses the launch free and licensed limits', () => {
@@ -44,5 +48,15 @@ describe('MVP economy', () => {
     expect(gardenStoreSource).toMatch(/spotPrice = ref\(ECONOMY\.gardenSpotCoins\)/);
     expect(gardenStoreSource.match(/\|\| ECONOMY\.gardenSpotCoins/g)).toHaveLength(2);
     expect(gardenStoreSource).not.toMatch(/spotPrice[^\n]*100|cached\.spotPrice\) \|\| 100|result\?\.spotPrice\) \|\| 100/);
+  });
+
+  it('derives visible progression and referral copy from shared contracts', () => {
+    expect(referralSource).toMatch(/ECONOMY\.qualifiedReferralGenerations[\s\S]*ECONOMY\.referralCoins/);
+    expect(referralSource).not.toMatch(/ten accepted generations|100 coins on first activity/);
+    expect(dailyTasksSource).toMatch(/LAUNCH_TASKS\.length/);
+    expect(dailyTasksSource).not.toMatch(/store\.task\.index \+ 1 \}\/4/);
+    expect(gameSource).toMatch(/`\$\{ECONOMY\.licenseReferralCount\} qualified referrals unlocked/);
+    expect(leaderboardSource).toMatch(/activeLeague\.min[\s\S]*maxLabel \}\} POLLEN/);
+    expect(leaderboardSource).not.toMatch(/\bPTS\b|\?\? 499/);
   });
 });

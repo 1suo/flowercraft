@@ -1,7 +1,7 @@
 <template>
   <section class="referrals">
     <article class="daily"><div><strong>DAILY COINS</strong><p>One server-timed claim per UTC day.</p></div><button :disabled="!actions.claimDaily.enabled" :title="actions.claimDaily.reason" @click="claimDaily">{{ store.snapshot?.dailyBonus.claimable ? `CLAIM ${store.snapshot.dailyBonus.coins}` : 'CLAIMED' }}</button></article>
-    <article class="license-progress"><header><Crown :size="18" /><strong>LICENSE REFERRALS</strong><span>{{ store.referral.qualifiedCount }}/{{ store.referral.licenseTarget }}</span></header><div class="bar"><div :style="{ width: `${Math.min(100, store.referral.qualifiedCount / store.referral.licenseTarget * 100)}%` }" /></div><p>Each direct invite qualifies after ten accepted generations. Both growers receive 100 coins on first activity.</p></article>
+    <article class="license-progress"><header><Crown :size="18" /><strong>LICENSE REFERRALS</strong><span>{{ store.referral.qualifiedCount }}/{{ store.referral.licenseTarget }}</span></header><div class="bar"><div :style="{ width: `${Math.min(100, store.referral.qualifiedCount / store.referral.licenseTarget * 100)}%` }" /></div><p>Each direct invite qualifies after {{ ECONOMY.qualifiedReferralGenerations }} accepted generations. Both growers receive {{ ECONOMY.referralCoins }} coins on first activity.</p></article>
     <article class="link"><span>{{ store.referral.vip ? 'VIP LICENSE LINK' : 'YOUR INVITE LINK' }}</span><code>{{ store.referral.link || store.referral.code }}</code><button :disabled="!actions.shareReferral.enabled" :title="actions.shareReferral.reason" @click="share"><Share2 :size="14" />SHARE IN TELEGRAM</button></article>
     <div class="stats"><div><strong>{{ store.referral.count }}</strong><span>INVITED</span></div><div><strong>{{ store.referral.qualifiedCount }}</strong><span>QUALIFIED</span></div><div><strong>{{ store.license.active ? 'YES' : 'NO' }}</strong><span>LICENSE</span></div></div>
   </section>
@@ -11,6 +11,7 @@ import { computed, ref } from 'vue';
 import { Crown, Share2 } from 'lucide-vue-next';
 import { useStore } from '../../store/index.js'; import { useUiStore } from '../../store/uiStore';
 import { projectAccountActions } from '../../contracts/actionState.js';
+import { ECONOMY } from '../../contracts/economy.js';
 const store=useStore(); const ui=useUiStore(); const claimingDaily=ref(false);
 const actions=computed(()=>projectAccountActions({busy:claimingDaily.value,connected:store.authenticated,dailyClaimable:Boolean(store.snapshot?.dailyBonus.claimable),referralLinkAvailable:Boolean(store.referral.link),sharingAvailable:store.sharingAvailable}));
 const claimDaily=async()=>{if(!actions.value.claimDaily.enabled)return;claimingDaily.value=true;try{const result=await store.gameAction('claimDaily');ui.addToast({type:'success',title:'Daily coins',message:`+${result.coins} coins.`});}catch(error){ui.addToast({type:'error',title:'Daily claim failed',message:error instanceof Error?error.message:'Claim unavailable.'});}finally{claimingDaily.value=false;}};

@@ -1,6 +1,6 @@
 <template>
   <section class="leaderboard">
-    <header><h2>{{ data.league?.name || store.league.name }} LEAGUE</h2><span>{{ data.league?.min ?? 0 }}–{{ maxLabel }} PTS</span></header>
+    <header><h2>{{ activeLeague.name }} LEAGUE</h2><span>{{ activeLeague.min }}–{{ maxLabel }} POLLEN</span></header>
     <div class="top-five"><LeaderboardItem v-for="player in data.top" :key="`top-${player.id}`" :player="player" :rank="player.rank" highlighted /></div>
     <div class="list"><LeaderboardItem v-for="player in data.items" :key="player.id" :player="player" :rank="player.rank" /></div>
     <footer><button :disabled="data.page <= 1" @click="load(data.page - 1)">PREV</button><span>PAGE {{ data.page }}</span><button :disabled="!data.hasMore" @click="load(data.page + 1)">NEXT</button></footer>
@@ -12,7 +12,8 @@ import { useStore } from '../../store/index.js';
 import LeaderboardItem from './LeaderboardItem.vue';
 const store = useStore();
 const data = computed(() => store.leaderboard);
-const maxLabel = computed(() => data.value.league?.max >= Number.MAX_SAFE_INTEGER ? '∞' : data.value.league?.max ?? 499);
+const activeLeague = computed(() => data.value.league || store.league);
+const maxLabel = computed(() => activeLeague.value.max >= Number.MAX_SAFE_INTEGER ? '∞' : activeLeague.value.max);
 const load = (page) => store.fetchLeaderboard(page);
 onMounted(() => load(1));
 </script>

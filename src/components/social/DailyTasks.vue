@@ -1,7 +1,7 @@
 <template>
   <section class="tasks">
     <article v-if="store.task.current" class="current-task">
-      <span class="step">STEP {{ store.task.index + 1 }}/4</span><h2>{{ store.task.current.title }}</h2>
+      <span class="step">STEP {{ store.task.index + 1 }}/{{ LAUNCH_TASKS.length }}</span><h2>{{ store.task.current.title }}</h2>
       <div class="progress"><div :style="{ width: percent + '%' }" /></div><p>{{ store.task.current.progress }}/{{ store.task.current.target }}</p>
       <button :disabled="!actions.claimTask.enabled" :title="actions.claimTask.reason" @click="claim">CLAIM {{ store.task.current.rewardCoins }} COINS</button>
     </article>
@@ -15,6 +15,7 @@ import { CheckCircle2, LockKeyhole } from 'lucide-vue-next';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore';
 import { projectAccountActions } from '../../contracts/actionState.js';
+import { LAUNCH_TASKS } from '../../contracts/progression.js';
 const store = useStore(); const ui = useUiStore(); const claiming = ref(false);
 const percent = computed(() => store.task.current ? Math.min(100, store.task.current.progress / store.task.current.target * 100) : 100);
 const actions = computed(() => projectAccountActions({ busy: claiming.value, connected: store.authenticated, taskAvailable: Boolean(store.task.current), taskClaimable: Boolean(store.task.current?.claimable) }));

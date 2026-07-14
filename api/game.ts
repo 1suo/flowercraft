@@ -174,7 +174,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                   id: 'license-qualified-referrals',
                   type: 'license',
                   title: 'License unlocked',
-                  message: 'Five qualified referrals unlocked the Edenica License.',
+                  message: `${ECONOMY.licenseReferralCount} qualified referrals unlocked the Edenica License.`,
                 });
               }
             }
