@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Advanced user revisions for visible session-sync rollovers and verified profile changes.
+     Files changed: api/_utils/users.ts, api/sync.ts, tests/mvp/{users,syncRevision}.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: Existing sessions compare the prior user-visible snapshot at the stored sync time with the next rolled/profile/referral/license snapshot, excluding stateRevision itself. Only a visible change bumps the revision; lastSync alone does not. Late pre-rollover responses can therefore no longer carry the same revision as reset growth, seeds, daily status, license, or verified Telegram profile data. Code commit: ff7ba57. Seventeen focused tests and an isolated clean-HEAD typecheck pass; the shared worktree typecheck remains blocked by concurrent Lab changes.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Revisioned lineage wallet/entitlement mutations and applied their state immediately on the client.
      Files changed: api/lineages.ts, src/store/{index,devSession}.js, tests/mvp/{userStateWiring,lineageUserState}.spec.ts
      Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
