@@ -1,5 +1,5 @@
 import { PRODUCTS as SHARED_PRODUCTS } from '../../src/contracts/commerce.js';
-import { ECONOMY as SHARED_ECONOMY } from '../../src/contracts/economy.js';
+import { ECONOMY as SHARED_ECONOMY, growthRefillCost as sharedGrowthRefillCost, resourceLimits as sharedResourceLimits } from '../../src/contracts/economy.js';
 import { LAUNCH_TASKS, POLLEN_LEAGUES, leagueForPollen as sharedLeagueForPollen } from '../../src/contracts/progression.js';
 
 export const ECONOMY = SHARED_ECONOMY;
@@ -21,12 +21,8 @@ export function nextUtcDay(now = Date.now()) {
 }
 
 export const leagueForPollen = sharedLeagueForPollen;
-
-export function resourceLimits(license: boolean) {
-  return license
-    ? { growthCells: ECONOMY.licenseGrowthCells, seeds: ECONOMY.licenseSeeds }
-    : { growthCells: ECONOMY.freeGrowthCells, seeds: ECONOMY.freeSeeds };
-}
+export const resourceLimits = sharedResourceLimits;
+export const growthRefillCost = sharedGrowthRefillCost;
 
 export function auctionMinimumBid(currentBid: number, openingBid: number) {
   if (!currentBid) return Math.max(1, Math.floor(openingBid));

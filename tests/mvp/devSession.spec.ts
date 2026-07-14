@@ -97,6 +97,7 @@ describe('development Telegram session fallback', () => {
     expect(session.snapshot.growth.used).toBe(12);
     expect(session.snapshot.growth.reserved).toBe(0);
     expect(session.snapshot.growth.remaining).toBe(19_988);
+    expect(session.snapshot.growth.refillCost).toBe(1);
   });
 
   it('keeps only lineage tips active in the development garden', () => {

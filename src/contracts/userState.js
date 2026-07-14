@@ -1,5 +1,5 @@
 import { canonicalTonAddress } from './tonAddress.js';
-import { ECONOMY } from './economy.js';
+import { ECONOMY, growthRefillCost, resourceLimits } from './economy.js';
 import { LAUNCH_TASKS, leagueForPollen, projectTaskState } from './progression.js';
 
 export function snapshotRevision(snapshot) {
@@ -30,6 +30,7 @@ const validTaskState = (task) => {
 
 /** Validate the complete, revisioned server-owned user state. */
 export function isCompleteUserSnapshot(snapshot) {
+  const limits = resourceLimits(Boolean(snapshot?.license?.active));
   if (!exactFields(snapshot, ['id', 'name', 'username', 'photoUrl', 'stateRevision', 'license', 'coins', 'pollen', 'growth', 'seeds', 'dailyBonus', 'referral', 'acceptedGenerations', 'mintedLineages', 'walletAddress', 'unreadNotifications', 'league', 'task'])
     || typeof snapshot.id !== 'string' || !snapshot.id
     || typeof snapshot.name !== 'string' || !snapshot.name
@@ -42,9 +43,12 @@ export function isCompleteUserSnapshot(snapshot) {
     || !(snapshot.license.grantedAt === null || integer(snapshot.license.grantedAt))
     || !exactFields(snapshot.growth, ['limit', 'used', 'reserved', 'remaining', 'resetsAt', 'refillCost'])
     || !numericFields(snapshot.growth, ['limit', 'used', 'reserved', 'remaining', 'resetsAt', 'refillCost'])
+    || snapshot.growth.limit !== limits.growthCells
     || snapshot.growth.used + snapshot.growth.reserved + snapshot.growth.remaining !== snapshot.growth.limit
+    || snapshot.growth.refillCost !== growthRefillCost(snapshot.growth.used)
     || !exactFields(snapshot.seeds, ['limit', 'used', 'remaining', 'resetsAt'])
     || !numericFields(snapshot.seeds, ['limit', 'used', 'remaining', 'resetsAt'])
+    || snapshot.seeds.limit !== limits.seeds
     || snapshot.seeds.used + snapshot.seeds.remaining !== snapshot.seeds.limit
     || !exactFields(snapshot.dailyBonus, ['claimable', 'coins']) || typeof snapshot.dailyBonus.claimable !== 'boolean' || snapshot.dailyBonus.coins !== ECONOMY.dailyCoins
     || !exactFields(snapshot.referral, ['code', 'count', 'qualifiedCount', 'licenseTarget', 'referredBy', 'vip'])

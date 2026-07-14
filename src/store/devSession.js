@@ -1,5 +1,5 @@
 import { POLLEN_LEAGUES, projectTaskState } from '../contracts/progression.js';
-import { ECONOMY } from '../contracts/economy.js';
+import { ECONOMY, growthRefillCost } from '../contracts/economy.js';
 import { canonicalTonAddress } from '../contracts/tonAddress.js';
 import { isCompleteUserSnapshot } from '../contracts/userState.js';
 
@@ -19,7 +19,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     license: { active: true, source: 'development', grantedAt: now },
     coins: 2_500,
     pollen: 250,
-    growth: { limit: ECONOMY.licenseGrowthCells, used: 0, reserved: 0, remaining: ECONOMY.licenseGrowthCells, resetsAt: now + ECONOMY.growthWindowMs, refillCost: ECONOMY.licenseGrowthCells / ECONOMY.refillCellsPerCoin },
+    growth: { limit: ECONOMY.licenseGrowthCells, used: 0, reserved: 0, remaining: ECONOMY.licenseGrowthCells, resetsAt: now + ECONOMY.growthWindowMs, refillCost: 0 },
     seeds: { limit: ECONOMY.licenseSeeds, used: 0, remaining: ECONOMY.licenseSeeds, resetsAt: now + 24 * 60 * 60 * 1_000 },
     dailyBonus: { claimable: true, coins: ECONOMY.dailyCoins },
     referral: { code: 'DEV-GARDEN', count: 0, qualifiedCount: 0, licenseTarget: ECONOMY.licenseReferralCount, referredBy: null, vip: false },
@@ -132,7 +132,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   });
   const recalculateGrowth = () => {
     snapshot.growth.remaining = Math.max(0, snapshot.growth.limit - snapshot.growth.used - snapshot.growth.reserved);
-    snapshot.growth.refillCost = Math.ceil(Math.max(0, snapshot.growth.limit - snapshot.growth.used) / ECONOMY.refillCellsPerCoin);
+    snapshot.growth.refillCost = growthRefillCost(snapshot.growth.used);
   };
   const refreshTask = () => { snapshot.task = projectTaskState(developmentTaskIndex, developmentTaskProgress); };
   const updateTask = ({ age = 0, cellCount = 0 } = {}) => {
@@ -173,7 +173,9 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       return complete({ actualCells });
     }
     if (action === 'refillGrowth') {
-      const cost = snapshot.growth.refillCost;
+      if (!snapshot.growth.used) throw new Error('Growth energy is already full.');
+      if (snapshot.growth.reserved) throw new Error('Finish pending growth before refilling.');
+      const cost = growthRefillCost(snapshot.growth.used);
       if (snapshot.coins < cost) throw new Error(`Refilling requires ${cost} coins.`);
       snapshot.coins -= cost;
       snapshot.growth.used = 0;

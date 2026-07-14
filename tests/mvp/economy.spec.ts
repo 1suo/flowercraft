@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { LAUNCH_TASKS, POLLEN_LEAGUES, leagueForPollen as sharedLeagueForPollen, projectTaskState } from '../../src/contracts/progression.js';
 import { PRODUCTS as SHARED_PRODUCTS, PURCHASE_PRODUCTS } from '../../src/contracts/commerce.js';
-import { ECONOMY as SHARED_ECONOMY } from '../../src/contracts/economy.js';
-import { ECONOMY, LEAGUES, PRODUCTS, TASKS, auctionMinimumBid, leagueForPollen, resourceLimits } from '../../api/_utils/economy';
+import { ECONOMY as SHARED_ECONOMY, growthRefillCost as sharedGrowthRefillCost } from '../../src/contracts/economy.js';
+import { ECONOMY, LEAGUES, PRODUCTS, TASKS, auctionMinimumBid, growthRefillCost, leagueForPollen, resourceLimits } from '../../api/_utils/economy';
 import gardenStoreSource from '../../src/store/gardenStore.js?raw';
 import referralSource from '../../src/components/social/ReferralProgram.vue?raw';
 import dailyTasksSource from '../../src/components/social/DailyTasks.vue?raw';
@@ -15,6 +15,10 @@ describe('MVP economy', () => {
     expect(resourceLimits(false)).toEqual({ growthCells: 2_000, seeds: 10 });
     expect(resourceLimits(true)).toEqual({ growthCells: 20_000, seeds: 100 });
     expect(ECONOMY.licenseReferralCount).toBe(5);
+    expect(growthRefillCost).toBe(sharedGrowthRefillCost);
+    expect(growthRefillCost(0)).toBe(0);
+    expect(growthRefillCost(2_000)).toBe(100);
+    expect(gameSource).toMatch(/case 'refillGrowth'[\s\S]*growthRefillCost\(consumedCells\)/);
   });
 
   it('requires the larger of ten coins and five percent for rebids', () => {

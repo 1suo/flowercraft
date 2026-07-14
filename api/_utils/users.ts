@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { TelegramUser } from './auth.js';
-import { ECONOMY, TASKS, leagueForPollen, nextUtcDay, resourceLimits, utcDayKey } from './economy.js';
+import { ECONOMY, TASKS, growthRefillCost, leagueForPollen, nextUtcDay, resourceLimits, utcDayKey } from './economy.js';
 import { Database, Transaction } from './database.js';
 import { canonicalTonAddress } from '../../src/contracts/tonAddress.js';
 import { projectTaskState } from '../../src/contracts/progression.js';
@@ -181,7 +181,7 @@ export function userSnapshot(user: UserRecord, now = Date.now()) {
       reserved: rolled.growth.reservedCells,
       remaining: Math.max(0, limits.growthCells - rolled.growth.usedCells - rolled.growth.reservedCells),
       resetsAt: rolled.growth.windowStartedAt + ECONOMY.growthWindowMs,
-      refillCost: Math.ceil(Math.max(0, limits.growthCells - rolled.growth.usedCells) / ECONOMY.refillCellsPerCoin),
+      refillCost: growthRefillCost(rolled.growth.usedCells),
     },
     seeds: {
       limit: limits.seeds,

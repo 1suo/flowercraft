@@ -1,6 +1,6 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db, DocumentSnapshot } from './_utils/database.js';
-import { ECONOMY, TASKS, resourceLimits, utcDayKey } from './_utils/economy.js';
+import { ECONOMY, TASKS, growthRefillCost, resourceLimits, utcDayKey } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
 import { bumpUserRevision, hasVisibleUserChange, notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users.js';
 import { lineageMintRecorderId } from '../src/contracts/lineage.js';
@@ -108,10 +108,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           break;
         }
         case 'refillGrowth': {
-          const missingCells = Math.max(0, limits.growthCells - user.growth.usedCells);
-          if (!missingCells) throw new ApiError(409, 'growth_full', 'Growth energy is already full');
+          const consumedCells = Math.max(0, user.growth.usedCells);
+          if (!consumedCells) throw new ApiError(409, 'growth_full', 'Growth energy is already full');
           if (user.growth.reservedCells) throw new ApiError(409, 'growth_reserved', 'Finish pending growth before refilling');
-          const cost = Math.ceil(missingCells / ECONOMY.refillCellsPerCoin);
+          const cost = growthRefillCost(consumedCells);
           if (!spendCoins(user, cost)) throw new ApiError(409, 'insufficient_coins', 'Not enough coins to refill growth');
           user.growth = { windowStartedAt: now, usedCells: 0, reservedCells: 0 };
           actionResult = { cost };

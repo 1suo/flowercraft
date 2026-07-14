@@ -21,3 +21,14 @@ export const ECONOMY = Object.freeze({
   auctionMinIncrementPercent: 5,
   gardenSpotCoins: 100,
 });
+
+export function resourceLimits(license) {
+  return license
+    ? { growthCells: ECONOMY.licenseGrowthCells, seeds: ECONOMY.licenseSeeds }
+    : { growthCells: ECONOMY.freeGrowthCells, seeds: ECONOMY.freeSeeds };
+}
+
+export function growthRefillCost(usedCells) {
+  const consumed = Number.isFinite(Number(usedCells)) ? Math.max(0, Math.floor(Number(usedCells))) : 0;
+  return Math.ceil(consumed / ECONOMY.refillCellsPerCoin);
+}

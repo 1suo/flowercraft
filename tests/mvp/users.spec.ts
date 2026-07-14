@@ -14,7 +14,14 @@ describe('MVP user state', () => {
     expect(snapshot).not.toHaveProperty('points');
     expect(snapshot.license.active).toBe(false);
     expect(snapshot.growth.remaining).toBe(2_000);
+    expect(snapshot.growth.refillCost).toBe(0);
     expect(snapshot.seeds.remaining).toBe(10);
+  });
+
+  it('prices growth refill by consumed cells', () => {
+    const user = createUserRecord(telegram, 1);
+    user.growth.usedCells = 2_000;
+    expect(userSnapshot(user, 2).growth.refillCost).toBe(100);
   });
 
   it('increments the monotonic snapshot revision for authoritative mutations', () => {

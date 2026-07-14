@@ -10,7 +10,7 @@ import { Address } from '@ton/core';
 const snapshot = (overrides = {}) => ({
   id: '7', name: 'Gardener', username: null, photoUrl: null, stateRevision: 4,
   license: { active: false, source: null, grantedAt: null }, coins: 80, pollen: 0,
-  growth: { limit: 2_000, used: 0, reserved: 0, remaining: 2_000, resetsAt: 1, refillCost: 100 },
+  growth: { limit: 2_000, used: 0, reserved: 0, remaining: 2_000, resetsAt: 1, refillCost: 0 },
   seeds: { limit: 10, used: 0, remaining: 10, resetsAt: 1 },
   dailyBonus: { claimable: true, coins: 25 },
   referral: { code: 'CODE', count: 0, qualifiedCount: 0, licenseTarget: 5, referredBy: null, vip: false },
@@ -55,6 +55,9 @@ describe('application data contracts', () => {
     expect(isCompleteUserSnapshot(current)).toBe(true);
     expect(acceptUserSnapshot(current, { id: '7', stateRevision: 6, coins: 0 })).toBe(current);
     expect(isCompleteUserSnapshot(snapshot({ growth: { ...current.growth, remaining: 1_999 } }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ growth: { ...current.growth, limit: 3_000, remaining: 3_000 } }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ growth: { ...current.growth, used: 20, remaining: 1_980, refillCost: 0 } }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ seeds: { ...current.seeds, limit: 20, remaining: 20 } }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ task: { complete: false, index: 0, current: { id: 'broken' }, upcoming: [] } }))).toBe(false);
     const activeTask = projectTaskState(0, { maxAge: 10 });
     expect(isCompleteUserSnapshot(snapshot({ task: activeTask }))).toBe(true);
