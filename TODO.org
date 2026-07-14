@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-14] Distinguished session Chemistry drafts from canonical lineage contexts.
+     Files changed: src/store/chemicalStore.js, src/components/ChemicalRenderer.vue, tests/mvp/chemicalContextState.spec.ts
+     Docs updated: TODO.org
+     Notes: The standalone licensed Chemistry workspace keeps full molecule graphs only in Pinia memory, but labeled them generically as saved contexts; Lab lineage contexts are server-backed, content-addressed records. Chemistry now records and labels these as session-only contexts, including truthful expiry copy. Its modal also consumes the emitted `persist` statistic instead of the nonexistent `stab` field. Concurrent edits own both parent component/store READMEs, so those documentation lines were not swept into this commit. Code commit: 9f8ed5d. Nine focused chemistry/application tests and typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Corrected authentication-gate state scope.
      Files changed: src/components/layout/AuthenticationGate.vue, tests/mvp/headerStateContracts.spec.ts
      Docs updated: TODO.org
