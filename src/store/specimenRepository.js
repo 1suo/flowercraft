@@ -43,8 +43,12 @@ export async function listSpecimens(userId) {
     const transaction = db.transaction(STORE_NAME, 'readonly');
     const request = transaction.objectStore(STORE_NAME).getAll();
     request.onsuccess = () => {
-      const prefix = `${String(userId || 'local')}:`;
-      resolve((request.result || []).filter((record) => record.userId === String(userId || 'local') || String(record.key).startsWith(prefix)));
+      const scopedUserId = String(userId || 'local');
+      const prefix = `${scopedUserId}:`;
+      resolve((request.result || []).filter((record) => (
+        !record.garden
+        && (record.userId === scopedUserId || String(record.key).startsWith(prefix))
+      )));
     };
     request.onerror = () => reject(request.error || new Error('Specimen catalog could not be loaded.'));
     transaction.oncomplete = () => db.close();
