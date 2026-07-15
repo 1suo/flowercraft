@@ -47,7 +47,7 @@ const stats = computed(() => {
   if (!uiStore.selectedChemical) return {};
   const s = formalSummary.value;
   return {
-    'Motif': s.label,
+    ...(s.label ? { 'Motif': s.label } : {}),
     'Reactivity': s.reactivity.toFixed(2),
     'Rigidity': s.rigidity.toFixed(2),
     'Mobility': s.mobility.toFixed(2),
@@ -69,7 +69,7 @@ const formalSummary = computed(() => {
       reactiveSites: 0,
       motifs: [],
       motifEntropy: 0,
-      legacy: { archetype: 'Unknown' },
+      legacy: {},
     };
   }
   return uiStore.selectedChemical.getFormalSummary();

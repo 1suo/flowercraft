@@ -251,10 +251,14 @@ function cloneContextForWorker(contextSource) {
   return contextSource
     .map((item) => {
       const molecule = item?.molecule || (Array.isArray(item?.nodes) ? item : null);
-      if (!molecule) return null;
+      const amount = Number(item?.quantity ?? item?.amount);
+      if (!molecule || !Number.isFinite(amount) || amount <= 0) return null;
       return {
         molecule: JSON.parse(JSON.stringify(molecule)),
-        amount: Math.max(1, Number(item.amount) || 1),
+        amount,
+        ...(item?.context && typeof item.context === 'object'
+          ? { context: JSON.parse(JSON.stringify(item.context)) }
+          : {}),
       };
     })
     .filter(Boolean);

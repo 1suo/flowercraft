@@ -1498,6 +1498,9 @@ export class PhysicsXPBDGPU {
   shouldRunReadbackRepair() {
     if (this.alpha <= Math.max(0, finite(this.options.settledAlpha, 0))) return false;
     if (this.options.gpuIntersectionRepairEnabled !== true) return false;
+    const lowAlphaThreshold = Math.max(0, finite(this.options.gpuReadbackLowAlphaRepairThreshold, 0));
+    const lowAlphaInterval = Math.max(1, Math.round(this.options.gpuReadbackLowAlphaRepairInterval ?? 1));
+    if (lowAlphaThreshold > 0 && this.alpha < lowAlphaThreshold && (this.readbackCount || 0) % lowAlphaInterval !== 0) return false;
     const vertexEnabled = this.options.gpuReadbackVertexSeparationEnabled === true;
     const vertexMaxNodes = Math.max(0, Math.round(this.options.gpuReadbackVertexSeparationMaxNodes ?? 0));
     const vertexInterval = Math.max(1, Math.round(this.options.gpuReadbackVertexSeparationInterval ?? 1));

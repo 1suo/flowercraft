@@ -1303,7 +1303,7 @@ export class Chemical {
       legacy,
       label: dominantMotif
         ? `M${Math.round((dominantMotif.hashUnit || 0) * 255).toString(16).padStart(2, "0")}`
-        : legacy.archetype,
+        : '',
       hue: traitColor.hue,
       saturation: traitColor.saturation,
       value: traitColor.value,

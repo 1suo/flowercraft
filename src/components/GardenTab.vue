@@ -66,21 +66,19 @@
         <section class="placement-context-panel fc-surface-strong">
           <header>
             <b>Choose chemistry</b>
-            <button type="button" class="fc-control" @click="cancelPlacementContext">Cancel</button>
+            <button type="button" class="fc-icon-button" aria-label="Cancel chemistry choice" @click="cancelPlacementContext"><X :size="16" aria-hidden="true" /></button>
           </header>
-          <button
-            v-for="context in placementContextChoice.contexts"
-            :key="context.id"
-            type="button"
-            class="fc-menu-row"
-            @click="confirmPlacementContext(context)"
-          >
-            <span>
-              <b class="fc-menu-row-title">{{ context.name || context.id }}</b>
-              <small class="fc-menu-row-meta">{{ context.id }} · {{ context.source.length }} molecules</small>
-            </span>
-            <i class="fc-chip">{{ context.id === placementContextChoice.node.effectiveContextId ? 'Active' : 'Use' }}</i>
-          </button>
+          <div class="placement-context-list">
+            <ChemistryContextCard
+              v-for="context in placementContextChoice.contexts"
+              :key="`${context.id}:${contextSourceFingerprint(context)}`"
+              :context="context"
+              :status="placementContextStatus(context)"
+              :active="context.id === placementContextChoice.node.effectiveContextId"
+              :title="`Place with ${context.name || context.id}`"
+              @select="confirmPlacementContext(context)"
+            />
+          </div>
         </section>
       </div>
       <span v-for="burst in harvestBursts" :key="burst.id" class="harvest-burst" :style="{ left: `${burst.x}px`, top: `${burst.y}px` }">
@@ -119,6 +117,8 @@ import { useLineageStore } from '../store/lineageStore.js';
 import { useUiStore } from '../store/uiStore';
 import { designTokens } from '../designTokens.js';
 import LineageTreeDialog from './lab/LineageTreeDialog.vue';
+import ChemistryContextCard from './ui/ChemistryContextCard.vue';
+import { chemistryContextSourceFingerprint } from './ui/chemistryContext.js';
 import { projectGardenActions } from '../contracts/actionState.js';
 
 const emit = defineEmits<{ openLab: [nodeId: string] }>();
@@ -127,6 +127,7 @@ const flowerStore = useFlowerStore();
 const lineageStore = useLineageStore();
 const ui = useUiStore();
 const mainStore = useStore();
+const contextSourceFingerprint = chemistryContextSourceFingerprint;
 const [tonConnectUI] = useTonConnectUI();
 const viewport = ref<HTMLElement | null>(null);
 const selected = ref<any>(null);
@@ -184,11 +185,15 @@ const nodeContextChoices = (node: any) => {
     const currentId = String(node.contextOverrideId || node.effectiveContextId || 'current');
     if (!byId.has(currentId)) byId.set(currentId, {
       id: currentId,
-      name: 'Current context',
+      name: '',
       source: node.contextSource,
     });
   }
   return [...byId.values()];
+};
+const placementContextStatus = (context: any) => {
+  if (context?.id === placementContextChoice.value?.node?.effectiveContextId) return 'Active';
+  return context?.isDefault ? 'Default' : 'Local';
 };
 
 let scene: THREE.Scene | null = null;
@@ -820,9 +825,11 @@ onBeforeUnmount(() => {
 .flower-detail-actions > .fc-control { @apply h-10 flex-1 px-3; }
 .flower-detail-actions > .fc-icon-button { @apply h-10 w-10; }
 .placement-context-overlay { @apply pointer-events-auto absolute inset-0 z-40 flex items-end justify-center bg-black/65 p-3 backdrop-blur-sm; }
-.placement-context-panel { @apply flex w-full max-w-sm flex-col gap-1 p-2; }
+.placement-context-panel { @apply flex max-h-[75dvh] w-full max-w-sm flex-col gap-2 p-2; }
 .placement-context-panel header { @apply flex items-center justify-between gap-2 border-b border-glass-border pb-2; }
 .placement-context-panel header b { @apply font-mono text-[9px] font-normal uppercase text-white; }
+.placement-context-panel header .fc-icon-button { @apply h-10 w-10; }
+.placement-context-list { @apply flex min-h-0 flex-col gap-1.5 overflow-y-auto; }
 .garden-state { @apply absolute inset-0 z-10 flex items-center justify-center p-8 text-center font-mono text-xs text-dark-500 pointer-events-none; }
 .garden-state.error { @apply text-red-300; }
 </style>

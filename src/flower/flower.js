@@ -14,6 +14,9 @@ const DEFAULT_CONTEXT_MODE = CONTEXT_MODES.AUTOINJECT;
 const DEFAULT_CONTEXT_FLUX_RATE = 0.08;
 export const DEFAULT_CONTEXT_AMOUNT = 2000;
 export const DEFAULT_CONTEXT_COUNT = 12;
+const LEGACY_CONTEXT_TOTAL_THRESHOLD = 128;
+const RUNTIME_CONTEXT_TOTAL_TARGET = 96;
+const GENERATED_CONTEXT_TOTAL_TARGET = 48;
 const MAX_POLLEN_PARTICLES = 260;
 const MAX_SEEDS = 64;
 const POLLEN_TTL = 34;
@@ -97,6 +100,20 @@ function normalizeContextCount(count) {
   return Math.max(1, Math.min(64, Math.round(count)));
 }
 
+function runtimeContextAmountScale(items = []) {
+  const list = Array.from(items || []);
+  const total = list.reduce((sum, item) => {
+    const amount = Number(item?.quantity ?? item?.amount);
+    return sum + (Number.isFinite(amount) && amount > 0 ? amount : 0);
+  }, 0);
+  if (total <= 0) return 1;
+  if (total > LEGACY_CONTEXT_TOTAL_THRESHOLD) return RUNTIME_CONTEXT_TOTAL_TARGET / total;
+  const hasGeneratedEnvelope = list.some((item) => item?.context?.version === 'fc-context-2');
+  return hasGeneratedEnvelope && total < GENERATED_CONTEXT_TOTAL_TARGET
+    ? GENERATED_CONTEXT_TOTAL_TARGET / total
+    : 1;
+}
+
 function contextItemsSignature(items = []) {
   return Array.from(items || [])
     .map((item) => {
@@ -121,13 +138,15 @@ export class Flower {
     this.contextFluxRate = normalizeFluxRate(options.contextFluxRate);
     this.defaultContextAmount = normalizeContextAmount(options.defaultContextAmount);
     this.defaultContextCount = normalizeContextCount(options.defaultContextCount);
+    this.preserveContextAmounts = Boolean(options.preserveContextAmounts);
     this.identityKey = "";
     this.identitySeed = 0;
 
-    // External chemical pool and its maintenance source are separate:
-    // the pool is what cells absorb from, source is the target field/reservoir.
+    // Each cell samples its own exterior surface reservoir. `externalChemicals`
+    // remains a compact average view for UI and legacy snapshots.
     this.externalChemicals = new Map();
     this.contextSource = new Map();
+    this.exteriorChemicalsByCellId = new Map();
     this.usesGeneratedDefaultContext = false;
     this.expressedGeneIndices = new Set();
     this.topologyContextCache = new Map();
@@ -201,31 +220,165 @@ export class Flower {
     return registered.id;
   }
 
+  _cloneChemicalMap(source, scale = 1) {
+    const amountScale = Number.isFinite(scale) ? Math.max(0, scale) : 1;
+    return new Map(Array.from(source.entries()).map(([id, item]) => [
+      id,
+      { chemical: item.chemical, amount: item.amount * amountScale },
+    ]).filter(([, item]) => item.amount > 0));
+  }
+
+  _sourceReservoir() {
+    return this.contextSource.size ? this.contextSource : this.externalChemicals;
+  }
+
+  createChemistrySnapshots(cells = this.cells) {
+    return new Map(cells.map((cell) => {
+      const view = cell.getChemistryView();
+      return [cell.id, {
+        view,
+        membrane: cell.getEffectiveMembraneProperties(view),
+        mass: Math.max(0.000001, cell.metrics?.chemicalMass || 0),
+      }];
+    }));
+  }
+
+  getEnvironmentExposure(cell, chemistrySnapshot = null) {
+    if (!cell) return 1;
+    const membrane = chemistrySnapshot?.membrane || cell.getEffectiveMembraneProperties?.() || {};
+    const permeability = membrane.permeability || 0;
+    const transfer = membrane.transfer || 0;
+    const view = chemistrySnapshot?.view || cell.getChemistryView?.() || {};
+    const topology = this.getTopologyContextBytes(cell.id);
+    const localConnectivity = clamp01(
+      0.42 * (topology[0] / 255)
+      + 0.30 * (topology[4] / 255)
+      + 0.28 * (1 - topology[6] / 255)
+    );
+    return clamp01(
+      0.04
+      + 0.40 * permeability
+      + 0.18 * transfer
+      + 0.20 * (view.transportAffinity || 0)
+      + 0.18 * localConnectivity
+    );
+  }
+
+  _seedExteriorReservoir(cellId, source = this._sourceReservoir(), scale = null) {
+    const cell = this.cellsById.get(cellId);
+    const reservoirScale = scale === null ? this.getEnvironmentExposure(cell) : scale;
+    const reservoir = this._cloneChemicalMap(source, reservoirScale);
+    this.exteriorChemicalsByCellId.set(cellId, reservoir);
+    return reservoir;
+  }
+
+  _ensureExteriorReservoir(cellId) {
+    const existing = this.exteriorChemicalsByCellId.get(cellId);
+    if (existing) return existing;
+    return this._seedExteriorReservoir(cellId);
+  }
+
+  _resetExteriorReservoirsFromSource() {
+    this.exteriorChemicalsByCellId.clear();
+    for (const cell of this.cells) {
+      this._seedExteriorReservoir(cell.id, this._sourceReservoir(), this.getEnvironmentExposure(cell));
+    }
+    this._syncExternalChemicalsFromExterior();
+  }
+
+  _splitExteriorReservoir(parentId, daughterIds = []) {
+    const participantIds = [parentId, ...daughterIds].filter((id) => this.cellsById.has(id));
+    if (participantIds.length <= 1) return;
+    const parentReservoir = this._ensureExteriorReservoir(parentId);
+    const divisor = participantIds.length;
+    const split = new Map();
+    for (const [id, item] of parentReservoir.entries()) {
+      const share = (Number(item.amount) || 0) / divisor;
+      if (share > 0.000001) split.set(id, { chemical: item.chemical, amount: share });
+    }
+    for (const id of participantIds) {
+      this.exteriorChemicalsByCellId.set(id, this._cloneChemicalMap(split));
+    }
+  }
+
+  _syncExternalChemicalsFromExterior() {
+    const currentIds = new Set();
+    for (const cell of this.cells) {
+      currentIds.add(cell.id);
+      if (!this.exteriorChemicalsByCellId.has(cell.id)) this._seedExteriorReservoir(cell.id);
+    }
+    for (const id of Array.from(this.exteriorChemicalsByCellId.keys())) {
+      if (!currentIds.has(id)) this.exteriorChemicalsByCellId.delete(id);
+    }
+
+    const totals = new Map();
+    let reservoirCount = 0;
+    for (const cell of this.cells) {
+      const reservoir = this.exteriorChemicalsByCellId.get(cell.id);
+      if (!reservoir) continue;
+      reservoirCount += 1;
+      for (const [id, item] of reservoir.entries()) {
+        if (!item?.chemical || !Number.isFinite(item.amount) || item.amount <= 0) continue;
+        const total = totals.get(id);
+        if (total) total.amount += item.amount;
+        else totals.set(id, { chemical: item.chemical, amount: item.amount });
+      }
+    }
+
+    this.externalChemicals.clear();
+    if (reservoirCount > 0) {
+      for (const [id, item] of totals.entries()) {
+        this.externalChemicals.set(id, {
+          chemical: item.chemical,
+          amount: item.amount / reservoirCount,
+        });
+      }
+      return;
+    }
+
+    for (const [id, item] of this.contextSource.entries()) {
+      this.externalChemicals.set(id, { chemical: item.chemical, amount: item.amount });
+    }
+  }
+
   replaceExternalContext(items = [], usesGeneratedDefaultContext = false) {
     this.externalChemicals.clear();
     this.contextSource.clear();
+    this.exteriorChemicalsByCellId.clear();
     this.usesGeneratedDefaultContext = usesGeneratedDefaultContext;
+    const runtimeScale = usesGeneratedDefaultContext || this.preserveContextAmounts
+      ? 1
+      : runtimeContextAmountScale(items);
 
     for (const item of items) {
       const chemical = item.chemical || item;
-      const amount = Number.isFinite(item.amount) ? item.amount : 1;
-      const id = this._setContextItem(this.externalChemicals, chemical, amount);
+      const rawAmount = Number(item.quantity ?? item.amount);
+      const amount = (Number.isFinite(rawAmount) && rawAmount > 0 ? rawAmount : 1) * runtimeScale;
+      const id = this._setContextItem(this.contextSource, chemical, amount);
       if (id) {
-        this.contextSource.set(id, {
-          chemical: this.externalChemicals.get(id).chemical,
-          amount,
-        });
+        this.externalChemicals.set(id, { chemical: this.contextSource.get(id).chemical, amount });
       }
     }
+    this._resetExteriorReservoirsFromSource();
     this._refreshIdentity();
   }
 
   addExternalChemical(chemical, amount, updateSource = false) {
     if (!chemical || !Number.isFinite(amount) || amount <= 0) return;
     const registered = ChemicalRegistry.register(chemical);
-    const existing = this.externalChemicals.get(registered.id);
-    if (existing) existing.amount += amount;
-    else this.externalChemicals.set(registered.id, { chemical: registered, amount });
+    if (this.cells.length === 0) {
+      const existing = this.externalChemicals.get(registered.id);
+      if (existing) existing.amount += amount;
+      else this.externalChemicals.set(registered.id, { chemical: registered, amount });
+    } else {
+      for (const cell of this.cells) {
+        const reservoir = this._ensureExteriorReservoir(cell.id);
+        const existing = reservoir.get(registered.id);
+        if (existing) existing.amount += amount;
+        else reservoir.set(registered.id, { chemical: registered, amount });
+      }
+      this._syncExternalChemicalsFromExterior();
+    }
 
     if (updateSource) {
       const source = this.contextSource.get(registered.id);
@@ -248,47 +401,58 @@ export class Flower {
     if (this.defaultContextCount > previousDefaultCount) {
       for (let i = previousDefaultCount; i < this.defaultContextCount; i++) {
         const item = this._createDefaultContextItem(i);
-        const id = this._setContextItem(this.externalChemicals, item.chemical, item.amount);
-        if (id) {
-          this.contextSource.set(id, {
-            chemical: this.externalChemicals.get(id).chemical,
-            amount: item.amount,
-          });
-        }
+        this._setContextItem(this.contextSource, item.chemical, item.amount);
       }
     } else if (this.defaultContextCount < previousDefaultCount) {
       for (const id of Array.from(this.contextSource.keys()).slice(this.defaultContextCount)) {
         this.contextSource.delete(id);
-        this.externalChemicals.delete(id);
       }
     }
 
     if (this.defaultContextAmount !== previousDefaultAmount || this.defaultContextCount !== previousDefaultCount) {
       for (const [id, sourceItem] of this.contextSource.entries()) {
         sourceItem.amount = this.defaultContextAmount;
-        const existing = this.externalChemicals.get(id);
-        if (existing && existing.amount < sourceItem.amount) {
-          existing.amount = sourceItem.amount;
-        }
       }
+      this._resetExteriorReservoirsFromSource();
       this._refreshIdentity();
     }
   }
 
-  maintainExternalContext() {
-    if (this.contextMode !== CONTEXT_MODES.AUTOINJECT) return;
-
-    for (const [id, sourceItem] of this.contextSource.entries()) {
-      const existing = this.externalChemicals.get(id);
-      const currentAmount = existing?.amount || 0;
-      const targetAmount = sourceItem.amount;
-      const deficit = targetAmount - currentAmount;
-      if (deficit <= 0) continue;
-
-      const flux = Math.min(deficit, Math.max(1, targetAmount * this.contextFluxRate));
-      if (existing) existing.amount += flux;
-      else this.externalChemicals.set(id, { chemical: sourceItem.chemical, amount: flux });
+  maintainExternalContext(chemistrySnapshots = null) {
+    if (this.contextMode !== CONTEXT_MODES.AUTOINJECT) {
+      this._syncExternalChemicalsFromExterior();
+      return;
     }
+
+    for (const cell of this.cells) {
+      const reservoir = this._ensureExteriorReservoir(cell.id);
+      for (const [id, sourceItem] of this.contextSource.entries()) {
+        const existing = reservoir.get(id);
+        const currentAmount = existing?.amount || 0;
+        const exposure = this.getEnvironmentExposure(cell, chemistrySnapshots?.get(cell.id));
+        if (exposure <= 0) continue;
+        const targetAmount = sourceItem.amount * exposure;
+        const deficit = targetAmount - currentAmount;
+        if (deficit <= 0) continue;
+
+        const flux = Math.min(deficit, sourceItem.amount * this.contextFluxRate * exposure);
+        if (flux <= 0) continue;
+        if (existing) existing.amount += flux;
+        else reservoir.set(id, { chemical: sourceItem.chemical, amount: flux });
+      }
+    }
+    this._syncExternalChemicalsFromExterior();
+  }
+
+  absorbExternalChemistry(rate = 0.1, chemistrySnapshots = null) {
+    for (const cell of this.cells) {
+      const context = this.contextMode === CONTEXT_MODES.ENDLESS
+        ? this._cloneChemicalMap(this._sourceReservoir())
+        : this._ensureExteriorReservoir(cell.id);
+      cell.absorbChemicals(context, rate, { membrane: chemistrySnapshots?.get(cell.id)?.membrane });
+    }
+
+    this._syncExternalChemicalsFromExterior();
   }
 
   recordExpressionGene(cell) {
@@ -334,6 +498,8 @@ export class Flower {
     root.metrics.organ = "root";
     this.cells.push(root);
     this.cellsById.set(root.id, root);
+    this._seedExteriorReservoir(root.id);
+    this._syncExternalChemicalsFromExterior();
   }
 
   getGraphData() {
@@ -398,6 +564,7 @@ export class Flower {
             .map((id) => this.cellsById.get(id)?.position)
             .filter(Boolean);
 
+          const daughterIds = [];
           for (const [index, newId] of result.added.entries()) {
             const daughter = parentCell.divide(newId, totalEntities);
             daughter.position = topologyPlacement({
@@ -410,19 +577,26 @@ export class Flower {
             });
             this.cells.push(daughter);
             this.cellsById.set(daughter.id, daughter);
+            daughterIds.push(daughter.id);
           }
+          this._splitExteriorReservoir(parentCell.id, daughterIds);
         }
       }
 
       // Handle removed cells
       if (result.removed && result.removed.length > 0) {
         this.cells = this.cells.filter((c) => !result.removed.includes(c.id));
-        result.removed.forEach(id => this.cellsById.delete(id));
+        result.removed.forEach((id) => {
+          this.cellsById.delete(id);
+          this.exteriorChemicalsByCellId.delete(id);
+        });
+        this._syncExternalChemicalsFromExterior();
       }
       
       // Invalidate neighbor caches after graph changes
       if ((result.added && result.added.length > 0) || (result.removed && result.removed.length > 0)) {
         this.cells.forEach(c => c.invalidateNeighborCache());
+        this._syncExternalChemicalsFromExterior();
       }
 
       this.topologyContextCache.clear();
@@ -687,28 +861,18 @@ export class Flower {
     this.age++;
     this.transferEvents = [];
     this.stepPollenParticles();
-    this.maintainExternalContext();
+    const preAbsorptionChemistry = this.createChemistrySnapshots();
+    this.maintainExternalContext(preAbsorptionChemistry);
 
     // Phase 1: Absorption (all cells, cheap operation)
-    for (const cell of this.cells) {
-      const reservoir = this.contextSource.size ? this.contextSource : this.externalChemicals;
-      const context = this.contextMode === CONTEXT_MODES.ENDLESS
-        ? new Map(Array.from(reservoir.entries()).map(([id, item]) => [
-          id,
-          { chemical: item.chemical, amount: item.amount },
-        ]))
-        : this.externalChemicals;
-      cell.absorbChemicals(context, 0.1);
-    }
-    this.maintainExternalContext();
+    this.absorbExternalChemistry(0.1, preAbsorptionChemistry);
+    const transferChemistryViews = this.createChemistrySnapshots();
+    this.maintainExternalContext(transferChemistryViews);
 
     // Phase 2 & 3: Full Update
     const currentCells = [...this.cells];
     // Transport is a synchronous phase: every flux decision reads the same
     // post-absorption chemistry snapshot, independent of cell iteration order.
-    const transferChemistryViews = new Map(
-      currentCells.map((cell) => [cell.id, cell.getChemistryView()]),
-    );
     const transferEventStride = Math.max(1, Math.ceil(currentCells.length / MAX_TRANSFER_EVENTS));
     const transferEventPhase = this.age % transferEventStride;
     const transferEventLimit = (cell) => cell.id % transferEventStride === transferEventPhase ? 1 : 0;

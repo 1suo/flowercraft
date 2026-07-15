@@ -17,6 +17,7 @@
     "test:xpbd-gpu-browser": "node scripts/run-gpu-xpbd-browser-smoke.mjs",
     "evaluate:topology": "node scripts/evaluate-topology.mjs",
     "profile:chemistry": "node scripts/profile-chemistry.mjs",
+    "preview:motifs": "node scripts/preview-chemical-motifs.mjs",
     "audit:projections": "node scripts/audit-projections.mjs"
   },
   "dependencies": {

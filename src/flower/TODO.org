@@ -1,1115 +1,476 @@
 * Flower TODO
 
-** TODO Custom chemical building function
-   Need advanced ways to build chemicals, not just random synthesis. Manual construction of specific molecules from atoms and bonds.
-
-** WAITING Scale to 5000-30K cells
-   Current: 5000 cells, grow() takes forever
-   Target: grow() < 1 second
-   
-*** Current State
-    [2026-01-05] Gates already work optimally:
-    - ✅ Actions gated by descriptor thresholds
-    - ✅ Transfer neighbor-only (hypergraph)
-    - ✅ Dormancy NOT needed (gates handle it)
-    
-    REAL BOTTLENECKS:
-    1. Unlimited chemistry capacity (cells iterate 50-100+ chemicals)
-    2. Every reactive cell reacts (if 70%+ reactive = 500ms+)
-    3. Possible: chemistry model creates too many reactive cells
-    
-*** Implementation Plan
-    
-    1. TODO: Chemistry capacity limit (CRITICAL)
-       - Max 16-32 chemicals per cell
-       - Limits iteration in transfer/reactions
-       - Enables GPU fixed encoding
-       - Implementation details in sub-task below
-    
-    2. TODO: Analyze chemistry energy model
-       - Are too many cells ending up reactive?
-       - Check stability vs reactivity balance
-       - Profile actual 5000-cell descriptor distribution
-    
-    3. TODO: WebGPU batch reactions
-       - Requires capacity limit first
-       - Batch all reactive cells in one dispatch
-       - Details in sub-task below
-
-*** User Notes
-    [2026-01-05 Пн]
-    Capacity done. WebGPU isn't applicable here.
-    Need more analysis of chemistry model, flower/cell data model and execution flow.
-
-*** V2 receptor, conservation, and material-growth revision [2026-07-10]
-    - Existing `fc01` bytes are reinterpreted: genes compile into bounded chemistry/topology promoters and four molecule/site/motif receptor lobes.
-    - `GC` reads receptor affinity unless the VM flag selects direct topology sensing. `GA` emits a catalytic request; it never edits a molecule or creates atoms directly.
-    - Cell reactions use Celsius-to-Kelvin conversion, exact materialized `deltaE`, molecule-count stoichiometry, atom/formal-charge conservation, and bounded unary/pair candidate search.
-    - Bond orders and formal charge become reachable and causal. Chirality remains serialized non-causal metadata.
-    - Canonical molecule identity is node-order invariant; motif canonicalization overflow and truncated-spectrum overflow are separate diagnostics.
-    - Allocating `GG` rewrites require a chemical quote and convert paid molecule amount into structural mass only after topology acceptance and before daughter division.
-    - Molecular face and edge color comes from graph-derived orbital absorption/scattering, Kubelka-Munk reflectance, and D65/CIE XYZ, with no canonical identity tint or HSV/display remapping.
-    - Projection audits compare contexts with one fixed genotype, measure formal trait/reaction/promoter coverage, and verify conservation and deterministic replay.
-    - Chemistry profiling reduced the instrumented 5000-cell/16-molecule step from 9.22s to 1.32s by removing repeat canonicalization/motif work and snapshotting transport inputs. Exact transition materialization and conservation remain active.
-
-*** Agent Notes
-    [2026-07-12] Claimed retained lineage ownership before idempotent recreation
-    Files changed: src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
-    Docs updated: src/store/README.md, src/flower/TODO.org
-    Notes: ensurePersisted previously called saveNode first, so an existing legacy row with a stale creatorId produced a foreign-owner conflict even when this browser held the retained private ownership key. It now recursively claims existing unminted nodes first and creates only after the API confirms the row is absent.
-    Status: WAITING
-
-    [2026-07-12] Replaced trait-band coloring with graph-derived molecular orbitals
-    Files changed: src/flower/molecularSpectrum.js, src/flower/chemical.js, src/flower/cell.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
-    Docs updated: README.md (SYSTEM), src/flower/README.md (COMPONENT), scripts/README.md (COMPONENT), src/flower/TODO.org
-    Notes: Removed the fixed 445/535/625 nm bands, hand-selected trait-to-band groups, Hill/oscillator surface weighting, and fixed optical depth. Visible absorption now comes from a cached symmetric frontier-orbital Hamiltonian over unsaturated/charged graph sites with cyclic coupling context, using atom electronegativity/charge and bond order/covalent fit/strain; invariant transition moments and an oscillator sum-rule budget generate spectral absorption. Boundary accessibility and charge perturb the same Hamiltonian for edge spectra. Cell coefficients mix strictly by mole fraction and use Kubelka-Munk reflectance. The audit now separates isolated molecules from whole-cell mixtures and fails channel/hue or saturation/value compression; 12 seeded cell mixtures cover all three dominant RGB channels and six hue sectors with saturation 0.098-0.793 and value 0.247-1.000. No evolution was run and ontogenesis was not changed.
-    Status: WAITING
-
-    [2026-07-12] Recreated missing canonical lineage ancestry before Garden writes
-    Files changed: src/store/gardenStore.js, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
-    Docs updated: src/store/README.md, src/flower/TODO.org
-    Notes: A retained IndexedDB specimen can outlive a failed or missing server lineage node. Garden placement and baking now call ensurePersisted, which recursively verifies/recreates creator-owned ancestors, persists required root/override contexts, and idempotently saves the target lineage before saveGarden and setGardenSlot.
-    Status: WAITING
-
-    [2026-07-12] Separated lineage branch display from selection and made Garden placement synchronize retained specimens
-    Files changed: src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/store/gardenStore.js, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
-    Docs updated: src/components/lab/README.md, src/store/README.md, src/flower/TODO.org
-    Notes: Ancestor selection now changes only the active cursor while a separate branch-tip cursor keeps descendants visible. Garden storage is the union of server Garden rows and all retained grown specimen snapshots. Client records carry explicit serverSynced state; placement uploads unsynced specimens with saveGarden before setGardenSlot, preventing the former flower-not-found failure.
-    Status: WAITING
-
-    [2026-07-12] Replaced renderer heuristics with continuous molecular surface optics
-    Files changed: src/flower/molecularSpectrum.js, src/flower/cell.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
-    Docs updated: README.md (SYSTEM), src/flower/README.md (COMPONENT), scripts/README.md (COMPONENT), src/flower/TODO.org
-    Notes: Removed the discontinuous most-abundant chromophore branch. Cell face and boundary colors now independently mix full absorption/scattering coefficients through continuous cooperative surface occupancy at fixed optical depth; equal scaling of all molecule amounts cannot alter RGB, and close composition changes cannot switch colors discontinuously. Spectral oscillator response remains RGB-native and maps all 16 molecular traits without identity, topology, age, HSV, or root-distance modulation. The 1000-molecule audit covers all 12 hue sectors with saturation 0.001-0.914 and value 0.265-1.000. A bounded age-30 existing specimen reached saturation 0.350-0.497, value 0.443-0.563, and root-distance/value correlation -0.134. No evolution was run and ontogenesis code was not changed.
-    Status: WAITING
-
-    [2026-07-12] Removed flower-wide spectral averaging and root-value gradients
-    Files changed: src/flower/cell.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
-    Docs updated: README.md (SYSTEM), src/flower/README.md (COMPONENT), scripts/README.md (COMPONENT), src/flower/TODO.org
-    Notes: Measured the current age-20 champion before correction: hue 0.419-0.441, amount/value correlation -0.857, and root-distance/value correlation +0.517 because every cell averaged 13-15 spectra and total transported mass drove optical depth. Replaced bulk spectral averaging with deterministic local concentration competition: the most abundant molecule owns face/edge spectrum at reference depth, while all molecules continue contributing to opacity and biology. The same specimen now exposes five local chromophore species, hue 0.298-0.598, saturation 0.373-0.525, and no total-mass value ramp. Core fixtures require same-chromophore RGB invariance across amount and color replacement when the local concentration winner changes. No evolution was run.
-    Status: WAITING
-
-    [2026-07-12] Removed Vue proxies from specimen structured-clone boundaries
-    Files changed: src/components/FlowerRenderer.vue, src/store/specimenRepository.js, tests/mvp/persistenceContracts.spec.ts
-    Docs updated: src/store/README.md, src/flower/TODO.org
-    Notes: Pinia makes nested specimen objects reactive. IndexedDB put and Worker postMessage reject those proxies with DataCloneError. Both persistence and worker restoration now serialize the versioned JSON contract back to plain data before structured cloning; regression guards cover both boundaries.
-    Status: WAITING
-
-    [2026-07-12] Implemented full molecular spectra and emergent edge differentiation
-    Files changed: src/flower/molecularSpectrum.js, src/flower/chemical.js, src/flower/cell.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
-    Docs updated: README.md (SYSTEM), src/flower/README.md (COMPONENT), scripts/README.md (COMPONENT), src/flower/TODO.org
-    Notes: Replaced direct three-channel trait averaging with cached 31-sample absorption/scattering spectra over 400-700 nm, D65/CIE XYZ integration, and linear-sRGB output. Every formal trait has measured spectral sensitivity; the 1000-molecule audit covers all 12 hue sectors with saturation p10/p50/p90 0.200/0.462/0.674 and value 0.433/0.601/0.847. Cell mixtures use absolute amount through bounded optical packing depth. Boundary chemistry owns a separate spectrum blended by exposed-surface activity versus bulk cohesion, reaching both near-identical and strongly contrasting face/edge fixtures. Repaired neutrality from a near-duplicate inverse-field signal to formal-charge density, reducing field/neutrality correlation from -0.979 to -0.927. No evolution or renderer-material changes were run.
-    Status: WAITING
-
-    [2026-07-12] Made lineage and Garden persistence non-destructive under topology/API failure
-    Files changed: scripts/core-invariants.mjs, src/components/FlowerRenderer.vue, src/components/lab/PhytoLab.vue, src/flower/bioWorker.js, src/flower/specimenSnapshot.js, src/store/gardenStore.js, src/store/lineageStore.js, src/store/specimenRepository.js, tests/mvp/persistenceContracts.spec.ts
-    Docs updated: src/components/README.md, src/flower/README.md, src/store/README.md, src/flower/TODO.org
-    Notes: The original complete-snapshot implementation combined the latest biology with whichever GPU topology was currently displayed, so Garden validation could reject real saves. Capture now carries the worker graph revision and waits for the matching handoff. IndexedDB records now include enumerable lineage metadata and bootstrap local-first; server listing failures cannot empty them. Garden reconciles by node id and writes an optimistic durable local record before upload. Creating another root no longer clears the in-session lineage catalog.
-    Status: WAITING
-
-    [2026-07-12] Refactored retained flowers around complete specimen snapshots and repaired Garden presentation
-    Files changed: api/lineages.ts, scripts/core-invariants.mjs, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/flower/bioWorker.js, src/flower/flower.js, src/flower/flowerRenderProfile.js, src/flower/specimenSnapshot.js, src/store/devSession.js, src/store/gardenStore.js, src/store/lineageStore.js, src/store/specimenRepository.js, tests/mvp/devSession.spec.ts, tests/mvp/specimenSnapshot.spec.ts
-    Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), scripts/README.md, src/components/README.md, src/components/lab/README.md, src/flower/README.md, src/store/README.md, src/flower/TODO.org
-    Notes: Added versioned direct biological hydration with a deduplicated molecule table, cell-id relaxation, IndexedDB storage for every local grown node, server lineage bootstrap, and database-complete Garden specimens. Legacy baked-only Garden records remain visible, replay free once, and backfill. Garden now shares Lab lighting/composer/materials and uses app-token DOM badges in a neutral clinical archive scene.
-    Status: WAITING
-
-    [2026-07-12] Restored mutation growth and reduced Garden display scale
-    Files changed: scripts/core-invariants.mjs, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue
-    Docs updated: src/components/README.md, src/components/lab/README.md, src/flower/TODO.org
-    Notes: Mutation drafts now receive their own configured preview age instead of inheriting a restored parent's baked replay target, which had kept the draft renderer busy and made grow actions no-op. Garden face and edge objects use the same presentation-only 0.01 scale; baked storage and Lab restoration coordinates remain unchanged.
-    Status: WAITING
-
-    [2026-07-12] Removed the UI growth cap that stalled legal ontogenesis
-    Files changed: scripts/core-invariants.mjs, src/components/lab/PhytoLab.vue
-    Docs updated: src/components/lab/README.md, src/flower/TODO.org
-    Notes: Direct current-champion smoke growth reached 23 cells/42 faces by age 12, proving Flower.grow remained active. The Lab accounting path instead passed paidSteps*3 as graph MAX_VERTICES headroom; repeated one-step actions stalled at 11 cells/18 faces when the next synchronous multi-cell rewrites needed more capacity. Paid actions now reserve all remaining capacity temporarily and commit only actual new cells. A core guard rejects restoration of the three-cells-per-step cap. GPU XPBD browser smoke also passed.
-    Status: WAITING
-
-    [2026-07-12] Preserved Garden mesh scale and made Lab restoration navigation unconditional
-    Files changed: scripts/core-invariants.mjs, src/components/GardenTab.vue, src/store/gardenStore.js
-    Docs updated: src/components/README.md, src/store/README.md, src/flower/TODO.org
-    Notes: Removed 2.7/maxDimension normalization; Garden now applies translation only and retains exact baked scale. The selected-flower action returns to Lab before awaiting network restoration. Per-node cache entries now retain genotype hex and complete context source alongside mesh/age, allowing fresh local Flower reconstruction when canonical loadNode is temporarily unavailable. Core guards reject scale normalization and enforce immediate navigation ordering.
-    Status: WAITING
-
-    [2026-07-12] Replaced display color tuning with direct formal molecular RGB
-    Files changed: src/flower/chemical.js, src/flower/cell.js, scripts/core-invariants.mjs
-    Docs updated: README.md (SYSTEM), src/flower/README.md (COMPONENT), scripts/README.md (COMPONENT), src/flower/TODO.org
-    Notes: All 16 formal molecular traits now participate in direct linear RGB channels. Saturation, value, and hue are derived telemetry only. Cell faces and structural edges mix molecule projections strictly by chemical amount, with no HSV reconstruction, observed-range calibration, dominant/activity display weighting, absorption recoloring, topology tint, or post-mix chroma/value gain. Core boundaries prove black, white, face/edge primaries, magnitude behavior, and exact equal-amount mixing. No topology evolution was run.
-    Status: WAITING
-
-    [2026-07-12] Restored uncapped bio-worker ontogenesis
-    Files changed: src/flower/bioWorker.js, src/flower/flower.js, scripts/core-invariants.mjs
-    Docs updated: README.md (SYSTEM), src/flower/README.md (COMPONENT), scripts/README.md (COMPONENT), src/flower/TODO.org
-    Notes: Fixed optional `maxNewCells` normalization at both worker and Flower boundaries. Null/omitted limits previously became numeric zero, so initial auto-grow and ordinary Grow requests exited before stepping or advanced age under a zero-vertex budget that rejected every division. The worker now omits the Flower option when uncapped, and Flower independently treats null/undefined/empty limits as unbounded. The real worker message harness streams ages 0-10 and grows the current champion from 1 to 21 cells without running evolution.
-    Status: WAITING
-
-    [2026-07-12] Isolated and mirrored persistent Garden state
-    Files changed: api/lineages.ts, src/store/gardenStore.js
-    Docs updated: api/README.md, src/store/README.md, src/flower/TODO.org
-    Notes: Moved authoritative purchased capacity into users/{id}/gardenState/config so user normalization cannot erase it; listGarden migrates from the legacy field and maximum assigned slot. Added a per-user localStorage inventory/layout mirror separate from per-node mesh blobs. Garden hydrates locally before its API read, reconciles server records, and persists the mirror after every state-changing action.
-    Status: WAITING
-
-    [2026-07-12] Fixed Garden purchase/placement loss and local-flower Lab access
-    Files changed: api/_utils/users.ts, api/lineages.ts, src/store/devSession.js, tests/mvp/devSession.spec.ts, tests/mvp/users.spec.ts
-    Docs updated: api/README.md, src/store/README.md, src/flower/TODO.org
-    Notes: Added gardenSpotCount to user creation/normalization so Telegram sync cannot erase purchases. Legacy accounts missing the field receive one compensating second spot, and listGarden also infers capacity from assigned slots. New lineage tips atomically inherit the superseded parent's slot and deletion transfers it back. loadNode now recognizes a locally stored Garden record during access authorization rather than only afterward. Regression tests cover purchased-count rolling and bidirectional tip slot inheritance.
-    Status: WAITING
-
-    [2026-07-12] Reworked Garden UI/performance and added cached Lab mesh replay
-    Files changed: scripts/core-invariants.mjs, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/flower/flowerSurfaceMaterial.js, src/store/gardenStore.js
-    Docs updated: scripts/README.md, src/components/README.md, src/components/lab/README.md, src/flower/README.md, src/store/README.md, src/flower/TODO.org
-    Notes: Added permanent Garden-to-Lab access, removed rings/native select/ground disc, added outlined cubes, cell badges, a custom storage drawer, and gradient sky. Wind moved from CPU buffer uploads to face/edge vertex uniforms. Bakes cache in localStorage and display immediately in Lab while canonical genotype/chemistry regrow. Mutation and owned-lineage replay through baked age are free.
-    Status: WAITING
-
-    [2026-07-11] Added Garden spot ownership, storage placement, and canonical Lab restoration
-    Files changed: api/_utils/economy.ts, api/lineages.ts, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/store/devSession.js, src/store/gardenStore.js, tests/mvp/devSession.spec.ts
-    Docs updated: api/README.md, src/components/lab/README.md, src/store/README.md, src/flower/TODO.org
-    Notes: Removed the Lab view tab strip and routed Garden through the stats/chem row. Garden records are storage with optional slot assignments; one cube cell is free, additional permanent hanging cells cost the server-owned 100-coin price, and stored flowers can be placed/unplaced. Lab restoration now always reloads canonical genotype and complete chemistry, creates a fresh Flower id, and grows to baked age.
-    Status: WAITING
-
-    [2026-07-11] Added quarter-turn Garden controls and render-only wind
-    Files changed: scripts/core-invariants.mjs, src/components/GardenTab.vue
-    Docs updated: scripts/README.md, src/components/README.md, src/flower/TODO.org
-    Notes: Garden reserves one-pointer horizontal swipes/left drags for damped 90-degree camera snaps, uses right-drag or two-finger gestures for pan, and OrbitControls wheel/pinch zoom. Its idle loop computes subtle height-weighted wind from immutable normalized baked positions on every frame and drives reconstructed line endpoints from the same deformed vertices plus their normal lift; no animated coordinate is persisted or accumulated.
-    Status: WAITING
-
-    [2026-07-11] Restored complete Garden appearance, saved growth age, and active lineage path
-    Files changed: src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/flower/bakedMesh.js, src/flower/flowerSurfaceMaterial.js, src/store/gardenStore.js, tests/mvp/bakedMesh.spec.ts
-    Docs updated: src/components/README.md, src/components/lab/README.md, src/flower/README.md, src/store/README.md, src/flower/TODO.org
-    Notes: Baked records now include per-vertex structural edge RGB/opacity as well as face appearance, and Garden reconstructs unique triangle edges with the exact shared live edge material; legacy records fall back to face appearance. Opening a Garden record applies its saved age even when the flower is already cached, and PhytoLab passes that age into worker initialization. The generation strip now receives only the selected ancestry path and maps persisted generation values, eliminating flattened sibling branches and duplicate apparent actives.
-    Status: WAITING
-
-    [2026-07-11] Moved Garden into Lab and unified flower surface rendering
-    Files changed: scripts/core-invariants.mjs, src/App.vue, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/components/layout/BottomNavigation.vue, src/flower/flowerSurfaceMaterial.js
-    Docs updated: README.md, scripts/README.md, src/components/README.md, src/components/lab/README.md, src/flower/README.md, src/flower/TODO.org
-    Notes: Replaced the global Garden destination with Specimen/Garden tabs inside Lab while keeping the live renderer mounted. The Garden gallery now assigns each flower a dark plinth and selectable halo on a restrained axonometric floor. Live and baked surfaces share one ShaderMaterial factory and the baked geometry restores both RGB and optical-density attributes, eliminating the incorrect generic lit material.
-    Status: WAITING
-
-    [2026-07-11] Added persistent baked-mesh Garden and actionable status ticker
-    Files changed: api/lineages.ts, src/App.vue, src/components/FlowerRenderer.vue, src/components/GardenTab.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/components/layout/AppHeader.vue, src/components/layout/BottomNavigation.vue, src/flower/bakedMesh.js, src/store/devSession.js, src/store/gardenStore.js, src/store/lineageStore.js, src/store/uiStore.js, tests/mvp/bakedMesh.spec.ts, tests/mvp/devSession.spec.ts
-    Docs updated: README.md, api/README.md, src/components/README.md, src/components/lab/README.md, src/flower/README.md, src/store/README.md, src/flower/TODO.org
-    Notes: Garden navigation snapshots the committed renderer's relaxed surface with a bounded quantized typed-array codec, persists user-scoped lineage-tip records, and renders them without physics in an orthographic axonometric grid. Local leaf records are deletable; minted/acquired records are archive-only and all retained records reopen their lineage in Lab. Context writes are rejected locally for minted/non-owned nodes, confirmed TON attachment accepts creator or current owner, and the header ticker scrolls full errors while rotating useful account activity when idle.
-    Status: WAITING
-
-    [2026-07-10] Restored full chemistry-driven cell color range
-    Files changed: src/flower/chemical.js, scripts/core-invariants.mjs
-    Docs updated: README.md (SYSTEM level), src/flower/README.md, scripts/README.md (COMPONENT levels), src/flower/TODO.org
-    Notes: Removed structural-key tint and identity-based edge rotation. All 16 normalized formal traits now contribute to a balanced circular hue projection; trait spread and reactive-site activity control chroma, while energy/mobility/persistence/field/optical density shape value and the existing six-band absorption model. Edge color is complementary but uses the same causal trait projection. Core invariants require all RGB dominant channels, all six hue bins, and identical color after a chirality-only metadata change. The 1000-molecule audit spans hue 0.006-0.996 with average saturation 0.599; six fixed-genotype contexts now cover all three dominant channels with minimum RGB distance 0.048, removing the generated-context color-bias finding. `npm run test:core` and `npm run audit:projections` pass; evolution was not run.
-    Status: WAITING
-
-    [2026-07-10] Rebuilt chemistry-driven gene expression, conserved metabolism, and material growth
-    Files changed: src/flower/chemical.js, src/flower/genotype.js, src/flower/genevm.js, src/flower/cell.js, src/flower/flower.js, src/config.js, src/components/lab/CellViewer.vue, src/components/lab/GenotypeViewer.vue, src/guide/content.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs, scripts/profile-chemistry.mjs
-    Docs updated: README.md (SYSTEM level), src/flower/README.md, scripts/README.md, src/components/lab/README.md, src/guide/README.md (COMPONENT levels), src/flower/TODO.org
-    Notes: Existing fc01 DNA now compiles cached promoter/receptor contracts. GC senses four gene-specific chemical lobes or explicitly flagged topology; GA biases one bounded conserved local reaction and cannot synthesize atoms. Reactions use Kelvin, exact product energy, active bond order/formal charge, and atom/charge conservation. Accepted GG allocation consumes a deterministic chemical quote into structural mass. Molecular optics use six causal absorption bands plus a 10% identity tint. Motif entropy now combines exact identity with coarse causal topology so random atom identities do not saturate the trait. Performance work added known-molecule registry reuse, direct formal-field energy, revision caches, synchronous transport snapshots, staggered bounded reactions, and bounded rotating transfer telemetry. The instrumented 5000-cell/16-molecule case fell from 9.22s to 1.32s in the uncontended comparison; later runs were CPU-contended by an externally started evaluator. `npm run test:core`, `npm run audit:projections`, `npm run profile:chemistry`, syntax checks, and a temporary 8-candidate evaluator smoke pass. The smoke champion reached 94 cells by age 30. Exact finite champion regeneration was not started because an existing infinite evaluator (seed 20260530) owns `.tmp/evolution.pid` and is actively rewriting the evolution outputs; it was not interrupted or committed.
-    Status: WAITING
-
-    [2026-07-10] Added rotation-invariant per-tick GPU inversion barrier
-    Files changed: src/flower/physicsXPBD_gpu.js, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: README.md (SYSTEM level), src/flower/README.md (COMPONENT level), scripts/README.md (COMPONENT level), src/flower/TODO.org
-    Notes: Replaced the rejected topology-handoff/world-space signed-area target with a temporal constraint. The existing topology metadata buffer now stores each vertex position at the start of the current GPU tick in a fourth row, and triangle area projects against that immediately previous local normal. The reference co-rotates every tick instead of making the mesh search for an old layout, while an attempted within-tick collapse/flip receives a restoring correction. No ninth storage buffer was added. The velocity-driven inversion fixture finishes at positive orientation `23.236` with `inversionReadbackAdjusted: false`; the broader WebGPU smoke retains late contact drift `0.146`. `npm run test:xpbd-gpu-browser`, `npm run test:core`, GPU module import, and `git diff --check` pass; no build or dev server was run.
-    Status: WAITING
-
-    [2026-07-10] Reverted world-anchored signed-area GPU constraint
-    Files changed: src/flower/physicsXPBD_gpu.js, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/TODO.org
-    Notes: User visual acceptance showed the attempted live signed-area constraint made the whole mesh continuously move in search of its topology-handoff pose. Reverted commit `cd2f2fe` as normal commit `d0b0d5a`, restoring the prior unsigned live area solve plus bounded readback inversion repair while retaining the accepted branch-contact collision changes. Removed the uncommitted signed-area documentation. `npm run test:xpbd-gpu-browser` passes on the restored solver with late contact drift `0.146`; no build or dev server was run.
-    Status: WAITING
-
-    [2026-07-10] Settled overlapping GPU branch contacts without spin
-    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: README.md (SYSTEM level), src/flower/README.md (COMPONENT level), scripts/README.md (COMPONENT level), src/flower/TODO.org
-    Notes: Fixed the remaining slow-spin contact loop: the live segment-triangle pass had pushed the two endpoints of a piercing edge toward opposite sides, while structural constraints repeatedly pulled the stretched edge back through the face. Piercing endpoints now move together toward the consistently wound outside; readback edge/face corrections are translation-balanced, and ordinary exterior proximity uses the shortest contact vector instead of adding tangential torque. Increased collision cadence/clearance and allowed a wider edge-length band so separation persists. The extended WebGPU fixture remains uncrossed and limits branch-midpoint drift to 0.146 over the latter 24 of 48 solver ticks. `npm run test:xpbd-gpu-browser`, GPU module import, and `git diff --check` pass. `npm run test:core` reaches unrelated in-progress chemical registry assertions before failing; no build or dev server was run.
-    Status: WAITING
-
-    [2026-07-10] Resolved two-ring foldovers and preserved pre-growth orientation
-    Files changed: src/flower/topologyHandoff.js, src/flower/physicsXPBD_gpu.js, src/flower/physicsConfig.js, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: README.md (SYSTEM level), src/flower/README.md (COMPONENT level), scripts/README.md (COMPONENT level), src/flower/TODO.org
-    Notes: Follow-up after visual acceptance still showed many overlaps. Reduced proximity and edge-edge collision locality exclusion from two graph hops to direct adjacency, and made exact segment-triangle repair reject only shared endpoints so branch-root foldovers are no longer silently exempt. Piercing and proximity correction now follow consistently wound local face normals instead of the whole-mesh center or whichever side a penetrated vertex already occupies. Topology handoff carries pre-rewrite incident normals into the GPU inversion reference, and established inversions receive a bounded 1.5-unit recovery step so the unsigned area constraint cannot keep expanding them on the wrong side. WebGPU smoke now proves a topologically local piercing is fully removed and an initially inverted triangle is restored from negative to positive orientation. `npm run test:xpbd-gpu-browser`, `npm run test:core`, targeted module/reference-normal checks, and `git diff --check` pass; no build or dev server was run.
-    Status: WAITING
-
-    [2026-07-10] Prevented concave growth inversion and strengthened surface contact
-    Files changed: src/flower/topologyHandoff.js, src/flower/physicsXPBD_gpu.js, src/flower/physicsConfig.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: README.md (SYSTEM level), src/flower/README.md (COMPONENT level), src/components/README.md (COMPONENT level), scripts/README.md (COMPONENT level), src/flower/TODO.org
-    Notes: Removed the global-center re-flip of consistently wound incident normals and made new concave-patch vertices prefer preserved local surface normals. Added bounded readback signed-area repair against per-topology reference normals for flipped/near-flipped triangles, plus symmetric nonlocal vertex-triangle proximity separation for overlaps without an edge crossing. Surface repair is staggered across four vertex slices and capped at four nearest contacts/32 scanned candidates per vertex. On the 637-node/1270-face champion handoff the inversion scan took about 4ms and one surface slice about 16ms in the Node diagnostic, with 97 contacts and about 3 units aggregate correction. WebGPU smoke restored a deliberately inverted triangle to positive orientation and moved a nonlocal point/triangle separation from 0.15 to 2.39. `npm run test:core`, `npm run test:xpbd-gpu-browser`, GPU module import, and `git diff --check` passed; no build or dev server was run.
-    Status: WAITING
-
-    [2026-07-10] Stabilized topology-changing GPU XPBD growth and renderer handoff
-    Files changed: src/flower/topologyHandoff.js, src/flower/physicsXPBD_gpu.js, src/flower/physicsConfig.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: README.md (SYSTEM level), src/flower/README.md (COMPONENT level), src/components/README.md (COMPONENT level), scripts/README.md (COMPONENT level), src/flower/TODO.org
-    Notes: GPU topology handoff now diffs nodes/edges/faces, gives untouched/root-frame tissue fading anchors, carries new edge and changed-patch area/hinge birth shapes into gradual solver maturation, and uses a handoff/repair edge band. GPU volume preserves prepared signed volume, sphere inflation is disabled, live collision runs after structural passes and refreshes current-position candidates, and growth alpha replaces rather than raises the previous value. FlowerRenderer double-buffers displayed/pending topology, coalesces rapid uploads, accepts ticks for the displayed version until atomic handoff, and uses appearance-only updates for same-topology chemistry. The bundled champion's step-30 handoff was finite at 637 nodes/1270 faces with 407 patch nodes, 232 anchors, and 480 maturing edges. `npm run test:core`, `npm run test:xpbd-gpu-browser`, GPU module import, and `git diff --check` passed; no build or dev server was run.
-    Status: WAITING
-
-    [2026-07-09] Made optical density and structural edge color visible
-    Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue
-    Docs updated: src/flower/README.md, src/components/README.md, src/flower/TODO.org
-    Notes: Confirmed face alpha was computed but ignored by the face shader (`vec4(vColor, 1.0)`) and that renderer edge colors were blended back toward metabolic face color. Kept faces opaque/depth-writing to avoid shell transparency sorting artifacts, but now the face shader reads the `alpha` attribute as an opaque density/saturation/value cue. `Cell.getColor()` now lets signal-bearing material increase optical density/chroma/value and lets permeability reduce optical density/read as more open. Edge alpha uses molecule edge opacity plus signal/permeability, and renderer edge color is weighted mostly toward structural color. `npm run test:core` passed; latest `npm run audit:projections` has no `cell-color` findings.
-    Status: WAITING
-
-    [2026-07-09] Replaced ecology-mixed color with molecule-owned optical color
-    Files changed: src/flower/chemical.js, src/flower/cell.js
-    Docs updated: src/flower/README.md, src/flower/TODO.org
-    Notes: Removed the cell-side ecology/environment hue/saturation/value modulation from `Cell.getColor()`. `Chemical.getRenderProjection()` now owns molecule color through formal semantic reflectance, motif/structural chromophore tone, spectral absorption bands, optical density, and a separate edge projection. `Cell.getMoleculeRenderProjection()` aggregates absorbed molecule reflectance/absorbance with dominant-molecule retention so trace chemicals do not wash every cell into the same color; display value maps the molecule optical value range, not root distance or age. Fixed `quantizedUnitHash()` to use numeric `stableHashUint()` instead of coercing the base36 hash string, restoring molecule edge channel diversity. `npm run test:core` passed. Latest `npm run audit:projections` has no `cell-color` findings; remaining findings are unrelated growth-envelope cap, VM/hypergraph no-op dominance, and synthetic projection edge-band reporting.
-    Status: WAITING
-
-    [2026-07-09] Moved molecule color identity into chemical render projection
-    Files changed: src/flower/chemical.js, src/flower/cell.js
-    Docs updated: src/flower/README.md, src/flower/TODO.org
-    Notes: Superseded by the later molecule-owned optical color pass above. This step added cached `Chemical.getRenderProjection()` so each molecule owns a formal render identity; the current implementation no longer mixes cell ecology into face hue/saturation/value. External context still affects color only after absorption.
-    Status: WAITING
-
-    [2026-07-09] Gate GPU XPBD uploads by topology signature
-    Files changed: src/components/FlowerRenderer.vue, src/flower/physicsConfig.js, src/flower/xpbdGpuWorker.js, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, src/components/README.md, src/flower/TODO.org
-    Notes: Reverted the earlier cooldown-stop behavior because stopping animation hides failed relaxation. Added a renderer topology signature over ordered node ids, unique links, and triangle indices so same-topology bio-worker updates do not bump GPU topology version, post handoff frames, rebuild GPU buffers, or reset solver alpha. Real topology changes still upload immediately so new vertices appear through worker-side handoff and then relax.
-    Status: WAITING
-
-    [2026-07-09] Widened chemistry color value projection
-    Files changed: src/flower/cell.js
-    Docs updated: src/flower/README.md, src/flower/TODO.org
-    Notes: Superseded by the later molecule-owned optical color pass above. This step widened face value without reintroducing a root-distance gradient, but the current implementation maps value from molecule optical projection instead of internal ecology signature.
-    Status: WAITING
-
-    [2026-07-09] Fixed chemistry color projection collapse
-    Files changed: src/flower/cell.js, src/flower/flower.js, src/components/FlowerRenderer.vue, scripts/audit-projections.mjs, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, src/components/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Final color projection is cell-local and chemistry-driven: removed the direct source-context color palette because it violated the model philosophy. External chemistry now affects color only by being absorbed into cells and changing each cell's local chemical context. Cell face RGB mixes absorbed molecule semantic colors with slow ecology channels, saturation/value are separate chemistry projections, and fast energy/transport/mass/age do not drive hue. Structural edge RGB uses a separate internal ecology projection with channel ordering derived from the cell ecology signature so red/blue do not globally dominate every edge. Face alpha remains computed as optical density, but faces stay opaque/depth-writing to avoid transparent shell sorting artifacts; edge alpha remains chemistry-derived on lifted depth-tested wire segments. `npm run audit:projections` checks generated contexts by growing flowers and comparing actual cell colors instead of reading a global palette; latest run had no `cell-color` findings and generated contexts used all three dominant channels.
-    Status: WAITING
-
-    [2026-07-09] Bounded GPU XPBD live collision rebuild cost
-    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js
-    Docs updated: src/flower/README.md, src/flower/TODO.org
-    Notes: Follow-up after the full live collision pass made runtime extremely slow. Removed same-topology/readback collision-topology rebuilds, cached graph-distance locality per topology, and lowered live collision candidate budgets with a 900-node cap. The live solver still keeps volume, topology-filtered vertex-triangle repair, and edge-edge repair for bounded meshes while readback repair remains the fallback for larger/uncached contacts. Verified `npm run test:core` and `npm run test:xpbd-gpu-browser`.
-    Status: WAITING
-
-    [2026-07-09] Implemented full GPU XPBD live volume and collision pass
-    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: GPU XPBD now keeps live topology-filtered vertex-triangle/segment-triangle candidates, topology-filtered edge-edge candidates, and signed closed-volume correction in the WebGPU solve loop. Edge-edge candidates are packed into the existing triangle item buffer to stay under the portable WebGPU eight-storage-buffer limit. Readback repair now also skips graph-local one/two-ring contacts so local folds are not pushed apart as nonlocal collisions. Browser smoke now covers nonlocal edge-edge separation and no-fixed-Y drift semantics. `npm run test:core` and `npm run test:xpbd-gpu-browser` pass; `npm run test:xpbd-realmesh` was stopped after several minutes with no output.
-    Status: WAITING
-
-    [2026-07-08] Damped GPU root spin and strengthened outside placement fallback
-    Files changed: src/components/FlowerRenderer.vue, src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Follow-up for remaining inside-out branch pieces, root spin, and residual pulse. GPU XPBD now uses the configured angular damping around the fixed root, applies mild mass-weighted mobility in edge/area/hinge projection from the per-cell mass lane, and softens shell pressure cadence/strength. New-node continuity placement now falls back to preserved neighbor incident normals when the new face itself cannot provide an outside normal.
-    Status: WAITING
-
-    [2026-07-07] Added outside-normal growth placement and bounded GPU shell pressure
-    Files changed: src/components/FlowerRenderer.vue, src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Addressed inside-out growth as a source-level topology handoff issue: new render vertices now prefer oriented incident face normals, and for not-yet-positioned vertices infer outside direction from the incident positioned edge and shell center. Added a bounded readback shell-pressure pass for GPU XPBD that derives a target radius from surface area, pushes only under-radius vertices by a clamped step along outward normal/radial direction, damps corrected velocities, and re-tightens linked edges. Added browser smoke coverage for collapsed-shell inflation.
-    Status: WAITING
-
-    [2026-07-07] Added current-winner topology evolution start option
-    Files changed: scripts/evaluate-topology.mjs, scripts/core-invariants.mjs
-    Docs updated: README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Added `--from-current-winner=true` and `--winner-in=path` to seed the first initial evaluator candidate from the highest saved winner, preserving both genotype and context source, while keeping default all-random initialization. Verified with a bounded `/tmp` evaluator run that marks the loaded candidate as role `winner`.
-    Status: WAITING
-
-    [2026-07-07] Smoothed GPU XPBD readback separation
-    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Kept the overlap-helping readback vertex separation but changed it from chunkier cadence-3 corrections to smaller every-readback corrections with a 0.45 world-unit cap, lower separation distance, damped corrected velocities, and slightly slower renderer smoothing. Continuous live nearby-triangle repair remains disabled.
-    Status: WAITING
-
-    [2026-07-07] Replaced live nearby-triangle repair with damped readback separation
-    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Forward-fixed the regression from enabling continuous live nearby-triangle repair by disabling that pass again, removing its smoke expectation, and restoring the earlier useful pieces: damped GPU XPBD alpha kicks, zeroed same-topology handoff velocity, and softened readback non-linked vertex separation. Kept fixed-axis target-Y and radial position kicks disabled.
-    Status: WAITING
-
-    [2026-07-07] Enabled bounded live GPU nearby-triangle repair
-    Files changed: src/flower/physicsConfig.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Turned on the existing live GPU nearby vertex-triangle repair pass with bounded local candidates and conservative strength so close sheets get separated during solve iterations instead of only relying on delayed readback edge-triangle piercing repair. Added core config guards and wired the existing browser collision fixture into the WebGPU smoke test.
-    Status: WAITING
-
-    [2026-07-07] Removed fixed-axis GPU growth bias
-    Files changed: src/components/FlowerRenderer.vue, src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Removed two fixed-axis sources behind visible regrow bias: renderer fallback placement no longer clamps/magnitudes Y for missing new node positions, and live GPU XPBD defaults `gpuGravityStrength` to zero so it does not apply a target-Y attractor. Kept bounded edge-triangle readback repair unchanged. Core invariants now guard against `Math.abs(dir.y)` returning and against nonzero default GPU target-Y attraction.
-    Status: WAITING
-
-    [2026-07-07] Replaced promoter probing with context-addressed expression
-    Files changed: src/flower/cell.js, src/flower/genevm.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
-    Docs updated: README.md, src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Removed the artificial read-only regulation probe, the first-8-opcode cap, and the `GC` + VM flag eligibility rule. Cells now compute a deterministic expression address directly from descriptor bytes, local topology bytes, division phase, and generation, then execute only that addressed gene normally. Core invariants now assert descriptor/topology address movement and parent/daughter expression-address divergence.
-    Status: WAITING
-
-    [2026-07-07] Kept physics and pollen rendering alive after cooldown
-    Files changed: src/components/FlowerRenderer.vue, src/flower/xpbdGpuWorker.js, src/flower/simworker.js, src/flower/bioWorker.js, scripts/core-invariants.mjs
-    Docs updated: src/components/README.md, src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Removed alpha-floor shutdown from GPU XPBD worker/main/CPU loops and graph GPU/d3 worker cooldown paths so only explicit stop/dispose/topology lifecycle halts simulation. Serialized pollen velocity and added render-only pollen extrapolation/fade so particle point layers continue animating when mesh physics is idle. Added core invariant coverage for GPU worker cooldown continuation.
-    Status: WAITING
-
-    [2026-07-07] Extended GPU XPBD piercing repair coverage
-    Files changed: src/flower/physicsConfig.js, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Follow-up after reverting jitter regressions. Kept the restored live GPU XPBD force/alpha/handoff behavior unchanged and only raised the bounded readback edge-triangle repair ceiling/candidate budget so medium branched shells continue checking piercings instead of disabling repair above 1200 nodes.
-    Status: WAITING
-
-    [2026-07-07] Reverted GPU XPBD jitter regressions
-    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: User reported hard pulsing and worse overlaps after the GPU XPBD changes made during this session. Reverted those code changes as a normal commit instead of leaving a mixed partial state, restoring the previous live GPU XPBD behavior and smoke expectations. Verified with `npm run test:xpbd-gpu-browser` and `npm run test:core`.
-    Status: WAITING
-
-    [2026-07-07] Replaced signaling with transfer and gated expression
-    Files changed: src/flower/genevm.js, src/flower/cell.js, src/flower/flower.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, src/components/lab/CellViewer.vue, scripts/core-invariants.mjs, scripts/audit-projections.mjs, scripts/profile-chemistry.mjs
-    Docs updated: README.md, src/flower/README.md, src/components/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Renamed neighbor signaling semantics to deterministic chemical transfer, added bounded transfer telemetry from the worker, and rendered transfer as short-lived mesh edge blinks. The expression-regulation attempt in this note was superseded later the same day by context-addressed expression.
-    Status: WAITING
-
-    [2026-07-07] Capped GPU XPBD topology-update alpha
-    Files changed: src/flower/physicsXPBD_gpu.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Follow-up after pulsing persisted. Found topology rebuilds still restored `initialAlpha` and `setAlpha()` only raised alpha, so frequent topology-changing grow updates could keep the live GPU solver at the high initial kick. Rebuilds now keep current alpha after the first init, and worker/main growth syncs replace alpha with the requested growth value.
-    Status: WAITING
-
-    [2026-07-07] Reduced GPU XPBD live pulsing
-    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Follow-up after hard pulsing report. Changed radial unwrap from a direct per-step position expansion into a small velocity nudge, lowered GPU XPBD initial/growth/reset alpha kicks, and made same-topology GPU handoff preserve solver positions while only refreshing fixed anchors and mass lanes. This avoids repeatedly feeding renderer-smoothed positions back into the live solver while keeping mass-weighted gravity current.
-    Status: WAITING
-
-    [2026-07-07] Replaced continuous readback pushes with smooth GPU unwrap pressure
-    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Follow-up after remaining jiggle/intersection reports. Disabled continuous readback vertex and vertex-triangle proximity pushes by default because they write discontinuous positions back into the live GPU loop. Kept edge-triangle piercing repair as the bounded readback safety net, added stronger GPU-only radial unwrap pressure through `gpuGravityPositionBias`, and kept slower GPU alpha decay so relaxation continues after growth updates.
-    Status: WAITING
-
-    [2026-07-07] Tuned GPU XPBD overlap repair and restored weighted gravity
-    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Follow-up after visual overlap/jitter regression. Reduced the hard readback vertex-only separation cadence and strength, added a bounded vertex-triangle proximity repair on readback so near/coplanar shell overlaps get a surface correction even without edge piercings, kept all repair paths spatial-grid bounded, restored a small mass-weighted GPU XPBD gravity term without reintroducing the old target-Y attractor, slowed GPU alpha decay, and lowered render smoothing to reduce visible jiggle.
-    Status: WAITING
-
-    [2026-07-07] Investigated and adjusted GPU XPBD overlap relaxation
-    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Found that live GPU XPBD had no active non-linked vertex repulsion, relied on throttled edge-triangle readback repair only, and still applied a forceY-style world-axis velocity target. Added bounded readback non-linked vertex separation every readback, kept heavier edge-triangle piercing repair throttled, decoupled radial growth kicks from GPU gravity, and set GPU XPBD gravity strength to zero by default so regrow no longer has a fixed world-Y velocity bias.
-    Status: WAITING
-
-    [2026-07-05] Reduced large-mesh GPU XPBD CPU overhead
-    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, src/flower/TODO.org
-    Notes: Stopped rebuilding disabled nearby-triangle collision candidate topology on same-topology updates and every GPU readback, throttled global readback intersection repair to every fourth readback, capped it at 1200 nodes, and updated the browser smoke to wait for the throttled repair interval.
-    Status: WAITING
-
-    [2026-07-05] Bounded live cell chemistry capacity and signaling
-    Files changed: src/flower/cell.js, src/flower/bioWorker.js, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, src/flower/TODO.org
-    Notes: Routed reaction, VM synthesis/break, division, and root injection chemistry through `Cell.storeChemical()`, enforced the 16-chemical per-cell cap after product-generating paths, limited signaling to the top four transferable chemicals per cell per tick, and added core invariants covering absorb/signal/reaction/synthesis/break/division capacity.
-    Status: WAITING
-
-    [2026-07-05] Added global GPU XPBD readback intersection repair
-    Files changed: src/flower/physicsConfig.js, src/flower/physicsXPBD_gpu.js, src/flower/xpbdGpuWorker.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, src/components/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Replaced the jittery live nearby-triangle repair default with a bounded readback broadphase that queries linked edge-triangle crossings across the mesh, accumulates center-oriented corrections, retightens linked bars, writes corrected flat positions back to GPU buffers, and exposes repair count/displacement telemetry through the worker.
-    Status: WAITING
-
-    [2026-07-05] Added GPU XPBD readback intersection repair
-    Files changed: src/flower/physicsXPBD_gpu.js
-    Docs updated: src/flower/README.md, src/flower/TODO.org
-    Notes: Added a bounded CPU spatial-grid edge-triangle repair on the flat readback positions returned to the renderer, zeroed repaired velocities, and wrote repaired positions back into GPU buffers so the next tick starts from the visible anti-intersection correction.
-    Status: WAITING
-
-    [2026-07-05] Changed GPU XPBD growth kick to radial center push
-    Files changed: src/flower/physicsXPBD_gpu.js
-    Docs updated: src/flower/README.md, src/flower/TODO.org
-    Notes: Replaced the direct GPU positional Y bias with a radial bias from the current mesh center while preserving upward velocity tropism, so alpha resets after growth expand the shell instead of nudging the whole mesh upward into intersections.
-    Status: WAITING
-
-    [2026-07-05] Strengthened GPU XPBD intersection repair
-    Files changed: src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, src/components/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Refreshed spatial collision candidates from GPU readback positions, added bounded linked edge-triangle piercing repair to the existing nearby-triangle kernel, and extended the browser smoke with an edge-through-face fixture.
-    Status: WAITING
-
-    [2026-07-05] Configured one-root fixation and disabled vertex removal
-    Files changed: src/config.js, src/flower/hypergraph.js, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, src/flower/TODO.org
-    Notes: Added `rootFrameFixedVertexCount: 1` so the seed tetra keeps deterministic bootstrap coordinates but only vertex 0 is hard-fixed for physics, and added `allowVertexRemoval: false` so direct removal and closed-surface collapse become no-ops by config.
-    Status: WAITING
-
-    [2026-07-05] Added bounded GPU XPBD nearby triangle repair
-    Files changed: src/flower/physicsXPBD_gpu.js, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, src/components/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Added a capped live GPU vertex-triangle repair pass using CPU spatial-grid candidate generation during topology buffer rebuilds, packed candidates into the existing triangle storage buffer to stay under WebGPU storage-buffer limits, and extended the browser smoke with a direct nearby-triangle separation fixture.
-    Status: WAITING
-
-    [2026-07-05] Rebuilt live GPU XPBD layout and scheduling
-    Files changed: src/flower/physicsXPBD_gpu.js, src/flower/xpbdGpuWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/gpu-xpbd-browser-smoke.html
-    Docs updated: src/flower/README.md, src/components/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Replaced the monolithic GPU XPBD graph-data buffer and live all-pairs/global kernels with persistent live-mode buffers for dynamic state and topology groups, worker/main live-mode options, topology-signature reuse for same-topology dynamic writes, flat worker readback payload assertions, and a browser fixture that sends an update while an 80-node/126-face live mesh is ticking.
-    Status: WAITING
-
-    [2026-07-04] Hardened evolution determinism, efficiency, and exploration mechanics
-    Files changed: vite.config.js, scripts/evaluate-topology.mjs, scripts/core-invariants.mjs, src/flower/chemical.js, src/flower/cell.js, src/flower/flower.js, src/flower/hypergraph.js
-    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/components/evolution/README.md, TODO.org, src/flower/TODO.org
-    Notes: Added evaluator PID locking, separated lightweight status from round-level best writes, added archive/random exploration lanes, made evaluator random chemistry explicitly seeded, disabled cell history retention, changed graph export to `cellsById`, replaced full rewrite snapshots with hypergraph edge-delta rollback and touched-edge validation, optimized connected traversal, and scaled largest-flat-surface boundary/interior gating by selected surface size.
-    Status: WAITING
-
-    [2026-07-03] Reoriented background evolution selection to 2D tissue surfaces
-    Files changed: scripts/evaluate-topology.mjs
-    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
-    Notes: Replaced the broad beauty-led champion score with a `tissue2dScore`-dominant objective. The new primary metric rewards largest connected dual-surface face tissue, total face count, sheet/fold/rim face ratio, connected surface coherence, low debris, manifold open/closed/overbound band quality, useful face density, and face growth across snapshots. Topology, connectedness, vertex count, legacy tissue coherence, color richness, and chemical context now act as weak stabilizers/tie-breakers; the old beauty criteria remain serialized for diagnostics. Loosened the size penalty so early face-producing candidates retain an optimization gradient.
-    Status: WAITING
-
-    [2026-07-02] Added plant-mesh beauty criteria to evolution scoring
-    Files changed: scripts/evaluate-topology.mjs, src/components/evolution/EvolutionTab.vue
-    Docs updated: README.md, scripts/README.md, src/components/evolution/README.md, src/flower/TODO.org
-    Notes: Added a dominant 20-part beautyCriteria aggregate using deterministic topology/descriptor proxies for plant mesh qualities such as connected body, radial balance, layered whorls, controlled branching, branch hierarchy, surface continuity, low intersection proxies, vertex density, petal-like tissue, tips, silhouette richness, color-region coherence, and growth gradient. Existing tissue/topology/connectedness/vertex/color/context goals remain secondary. Size, big-branch, and early-branch gates suppress visually poor candidates, and a direct small-vertex penalty prevents tiny meshes from winning. Evolution status and best JSON now expose beautyCriteriaScore and full criteria details for live inspection.
-    Status: WAITING
-
-    [2026-07-02] Added bounded runtime vertex separation to physics relaxation
-    Files changed: src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js
-    Docs updated: src/flower/README.md, src/components/README.md, src/flower/TODO.org
-    Notes: GPU and worker relaxation now apply exact edge projection, periodic non-linked vertex separation for bounded-size meshes, and a second exact edge projection so crossings are reduced without leaving spring lengths loose. The change addresses poor visual relaxation where charge plus edge-only constraints left close non-linked vertices intersecting.
-    Status: WAITING
-
-    [2026-07-02] Added live background evolution goals and monitor
-    Files changed: scripts/evaluate-topology.mjs, src/App.vue, src/components/FlowerRenderer.vue, src/components/layout/BottomNavigation.vue, src/components/evolution/EvolutionTab.vue
-    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/components/README.md, src/components/lab/README.md, src/components/evolution/README.md, src/data/README.md, src/flower/TODO.org
-    Notes: Evaluator candidates now evolve genotype plus chemical context, score explicit topology/tissue/connectedness/vertex-count/attachment/color/context goals, apply a tissue gate, subtract strong small-vertex, big-branch, and early-branching penalties, and stream live status plus best candidates to public/evolution JSON. Child mutation uses wide random per-child gene/opcode/span rates and stronger context mutation. Added a separate Evolution tab that polls the live files and renders selected winners with their evolved context without changing lab lineage state. The preview follows the current rank-1 candidate by default and stops only when another row is explicitly selected. Evolution is open-ended by default and checkpoints winner examples every round; finite rounds are only an explicit diagnostic option. Polling status no longer remounts the preview, so a winner is regrown only when its candidate identity replaces the previous selected winner. The tab also shows a compact current-process/champion strip sourced from live status JSON.
-    Status: WAITING
-
-    [2026-05-31] Enforced exact linked-edge length without growth contraction
-    Files changed: src/components/FlowerRenderer.vue, src/flower/edgeConstraints.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, src/components/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Set minRelaxedEdgeLength and maxRelaxedEdgeLength equal to linkDistance and applied the edge constraint in GPU/worker runtime after force integration. This is edge-only and does not run vertex separation or surface collision. Topology handoff now locks preserved rendered node ids during the exact edge cleanup so new vertices absorb correction and growth updates do not pull the existing flower inward.
-    Status: WAITING
-
-    [2026-05-31] Removed runtime hard projection and bounded upward tropism
-    Files changed: src/components/FlowerRenderer.vue, src/flower/edgeConstraints.js, src/flower/geometryConstraints.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, src/flower/vertexSeparation.js, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, src/components/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Removed per-tick hard geometry projection from GPU and worker physics because it added visible solver wobble without solving true surface intersections. Geometry projection is now only a topology-handoff sanitizer before mesh rebuild/physics restart. Removed the velocity-reconciliation and phased tick-separation complexity tied to that runtime path. Reduced the upward force target from the effectively unbounded 1000-unit pull to the bounded flower-scale canopy range.
-    Status: WAITING
-
-    [2026-05-31] Reconciled geometry projection velocities to reduce relaxation vibration
-    Files changed: src/flower/geometryConstraints.js, src/flower/vertexSeparation.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, src/components/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Shared geometry projection now captures pre-projection kinematics, runs edge/separation constraints without inner edge velocity damping, then rewrites velocities from total projected displacement with projection damping and the existing max-velocity cap. Tick separation now runs as deterministic phased slices across the configured interval instead of a whole-mesh pulse every N frames.
-    Status: WAITING
-
-    [2026-05-31] Alternated local geometry relaxation for cramped meshes
-    Files changed: src/flower/geometryConstraints.js, src/flower/edgeConstraints.js, src/flower/vertexSeparation.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, src/components/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Added a shared geometry projection boundary that alternates tight edge-length constraints with local non-link vertex separation, then finishes with separation so near-neighbor overlaps are not reintroduced by edge tightening. Renderer topology handoff uses the stronger default projection before mesh rebuild; GPU and worker physics project edges every tick and run capped periodic separation from physicsConfig so realtime relaxation keeps the same rule without paying the full handoff cost. Tick mode skips diagnostic min-distance scans. Vertex separation now has a deterministic near-coincident direction nudge for almost overlapping pairs.
-    Status: WAITING
-
-    [2026-05-31] Split stats/chemistry panels and moved new-lineage genotype settings to dice hold
-    Files changed: src/components/lab/LabPanel.vue, src/components/lab/PhylogeneticTree.vue
-    Docs updated: src/components/README.md, src/components/lab/README.md, src/flower/TODO.org
-    Notes: Separated the top flower stats panel from the chemistry shortcuts/settings panel. The normal settings popup now contains only chemistry context controls; new-lineage gene count/size controls moved to a hold-open popover on the dice lineage button. Corrected the active generation semantics by keeping the active generation chip as an indicator/hold-for-genotype target and adding a distinct adjacent wallet button for minting.
-    Status: WAITING
-
-    [2026-05-31] Bound mint and genotype explorer to active generation icon
-    Files changed: src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue
-    Docs updated: src/components/README.md, src/components/lab/README.md, src/flower/TODO.org
-    Notes: Removed mint and DNA-explorer controls from the top/popup panel path. The active lineage generation button now mints on tap/click, shows minting state, and opens the genotype explorer on hold; non-active generation buttons still restore ancestors.
-    Status: WAITING
-
-    [2026-05-31] Moved plain regrow control into bottom grow cluster
-    Files changed: src/components/lab/LabPanel.vue, src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue
-    Docs updated: src/components/README.md, src/components/lab/README.md, src/flower/TODO.org
-    Notes: Removed the standalone top-panel regrow icon and routed a new bottom-right regrow action through ActionButtons to the existing PhytoLab regrow flow. The regrow button now sits immediately beside Grow 10 in normal and draft modes, while chemistry random/restore shortcuts remain in the compact top panel.
-    Status: WAITING
-
-    [2026-05-31] Made runtime growth deterministic from genotype and chemistry
-    Files changed: src/flower/determinism.js, src/flower/cell.js, src/flower/flower.js, src/flower/chemical.js, src/flower/genotype.js, src/components/lab/Chemical3DPreview.vue, scripts/core-invariants.mjs
-    Docs updated: README.md, src/flower/README.md, scripts/README.md, src/components/README.md, src/components/lab/README.md, src/flower/TODO.org
-    Notes: Removed hidden runtime randomness from growth-critical cell and flower paths. Absorption/signaling now use deterministic continuous flow and canonical ordering; VM synthesis derives molecules from current chemistry, descriptor/topology context, and execution state instead of random molecule generation; daughter placement is topology-derived; seed mutation uses deterministic context-seeded RNG based on the genotype plus maintained source chemistry; molecule previews use deterministic fallback coordinates. Core invariants now assert replay identity for same genotype/context and guard against Math.random/random chemistry generation in flower.js and cell.js.
-    Status: WAITING
-
-    [2026-05-31] Replaced lab library shortcut with chemistry context shortcuts
-    Files changed: src/store/flowerStore.js, src/components/lab/LabPanel.vue, src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
-    Docs updated: README.md, src/store/README.md, src/components/README.md, src/components/lab/README.md, src/flower/TODO.org
-    Notes: Removed the evaluator winner picker from the lab top button flow. The former library slot now gives visually grouped chemical context shortcuts for regenerating the store-owned random environment source and restoring the serialized environment source that created the currently rendered lineage or draft flower, plus a separate explicit regrow button. Context changes and saved-context loads now request a lineage/draft flower restart from the same genotype so new chemistry affects growth from step zero. Flowers created through flowerStore now retain creationContextSource so lineage/draft context restore is tied to the actual flower object.
-    Status: WAITING
-
-    [2026-05-31] Simplified settings header and reduced idle rendering work
-    Files changed: src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, src/components/FlowerRenderer.vue, src/store/flowerStore.js
-    Docs updated: src/store/README.md, src/components/README.md, src/components/lab/README.md, src/flower/TODO.org
-    Notes: The normal settings popup header now replaces the Panel label and Auto/Endless switch with Random and Save context actions. Random explicitly regenerates the store-owned generated context source; Save persists the current environment source to the chemical context library. Mutation mode now hides the lineage bar because draft action buttons own that space. Renderer idle work is reduced by stopping the GPU loop at the worker alpha floor and skipping scene renders when no physics, controls, topology update, resize, or mutation animation requires a frame.
-    Status: WAITING
-
-    [2026-05-31] Fixed worker context payload cloning
-    Files changed: src/store/flowerStore.js, src/components/FlowerRenderer.vue
-    Docs updated: src/store/README.md, src/components/README.md, src/flower/TODO.org
-    Notes: Environment context sources now cross the Pinia/worker boundary as JSON-cloned serialized molecule payloads. This prevents Vue reactive proxies from reaching bioWorker.postMessage and causing DataCloneError during renderer initialization or saved-context replacement.
-    Status: WAITING
-
-    [2026-05-31] Made lab environment context source persistent
-    Files changed: src/store/flowerStore.js, src/components/FlowerRenderer.vue
-    Docs updated: README.md, src/store/README.md, src/components/README.md, src/components/lab/README.md, src/flower/TODO.org
-    Notes: The flower store now lazily generates one default serialized environment source and reuses it across new lineages and mutation previews. Saved context selection replaces that store source, uses default context amount times multiplier per molecule, records the selected context, and active renderers watch the source to replace worker environment automatically.
-    Status: WAITING
-
-    [2026-05-31] Kept camera focused on root-connected mesh
-    Files changed: src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue
-    Docs updated: src/components/README.md, src/components/lab/README.md, src/flower/TODO.org
-    Notes: The renderer now computes the graph component connected to root cell id 0, counts all other components as debris, uses only the root component for camera targeting and root indicator tint/radius, and shows loose-cell debris count in the top cell stat. Detached pieces still render and relax normally without pulling the camera upward.
-    Status: WAITING
-
-    [2026-05-31] Simplified mutation root marker to wavy rings
-    Files changed: src/components/FlowerRenderer.vue
-    Docs updated: src/components/README.md, src/flower/TODO.org
-    Notes: Replaced the broken arcs, spokes, and strand marker with three continuous flower-tinted wavy rings. Mutation mode now reads through the same root indicator location with quieter rotation and pulse motion.
-    Status: WAITING
-
-    [2026-05-31] Added animated mutation-mode root indicator
-    Files changed: src/components/FlowerRenderer.vue
-    Docs updated: src/components/README.md, src/flower/TODO.org
-    Notes: Normal renderer mode keeps the existing age-step root circles, while mutation mode now rebuilds that indicator as a local asymmetric broken-field marker and animates it with rotation/pulse transforms so draft mutation is visually distinct without adding another UI overlay.
-    Status: WAITING
-
-    [2026-05-31] Made evaluator champion the default genotype
-    Files changed: src/store/flowerStore.js
-    Docs updated: src/store/README.md, src/flower/TODO.org
-    Notes: The flower store now decodes the first evaluator example as the initial active genotype, so the lab starts from the current champion by default. Random/new lineage generation remains random and still uses configured genotype dimensions.
-    Status: WAITING
-
-    [2026-05-31] Ran full surface-fitness genotype evolution
-    Files changed: src/data/exampleGenotypes.json
-    Docs updated: src/flower/TODO.org
-    Notes: Regenerated the main example genotype library with the dual-surface evaluator and per-child random gene/opcode rates. Run used seed 20260531, 32 initial genotypes, 64 rounds, 32 children per round, 2080 total evaluations, 2047 unique candidates, and saved 8 unique examples. Best saved score is 0.1717 with 534 dual-surface faces, largest component 451 faces, and 2 significant chunk types.
-    Status: WAITING
-
-    [2026-05-31] Added dual-surface fitness and randomized child mutation rates
-    Files changed: scripts/evaluate-topology.mjs
-    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/data/README.md, src/flower/TODO.org
-    Notes: Replaced the entropy-heavy evaluator score with dual-surface metrics: connected face components, chunk classes, rooted early-branching gates, debris/overbound gates, and a non-additive descriptor attachment multiplier. Child mutation now samples gene rate, opcode rate, and flattened span independently per child and records the sampled mutation plan in candidate/example metadata.
-    Status: WAITING
-
-    [2026-05-30] Replaced evaluator with champion hill-climber
-    Files changed: scripts/evaluate-topology.mjs, src/data/exampleGenotypes.json
-    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/data/README.md, src/flower/TODO.org
-    Notes: Changed evaluator from the shallow generation/elite approach to the requested champion-plus-children loop: 32 initial random genotypes, 32 champion-mutated children per round, selection from champion + children, repeated for 64 rounds. Regenerated examples from 2080 total evaluations and 2078 unique candidates, saving 8 unique genotype examples.
-    Status: WAITING
-
-    [2026-05-30] Added topology evaluator winners as lab examples
-    Files changed: package.json, scripts/evaluate-topology.mjs, scripts/core-invariants.mjs, src/config.js, src/flower/genotype.js, src/store/flowerStore.js, src/data/exampleGenotypes.json, src/components/lab/LabPanel.vue, src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
-    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/store/README.md, src/components/README.md, src/components/lab/README.md, src/data/README.md, src/flower/TODO.org
-    Notes: Increased default random lineage genotype shape to 96x64, replaced fixed genotype hex persistence with self-describing fc01 encoding while keeping legacy 32x34 decode support, added a topology-first evaluator that saves winner genotypes to src/data/exampleGenotypes.json, and added a lab top-panel example picker that resets the active lineage to selected evaluator winners.
-    Status: WAITING
-
-    [2026-05-30] Moved lab drawer controls into top-triggered popup
-    Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue, src/components/lab/PhylogeneticTree.vue
-    Docs updated: src/components/README.md, src/components/lab/README.md, src/flower/TODO.org
-    Notes: Removed the folded/unfoldable bottom LabPanel drawer and made the larger chemistry/genotype/mutation controls a controlled popup. Moved small persistent settings and mint controls into the top LabPanel in both normal and draft modes, restored draft preview-parent and discard as large top-corner action buttons, split bottom controls into Grow/Grow10 and mutation/decision groups, moved lineage directly under the top status panel as a label-free and background-free overlay, constrained the popup below the top status/lineage area and above bottom groups, and moved DNA explorer access into the popup Genotype tab.
-    Status: WAITING
-
-    [2026-05-30] Corrected lab action row grow controls and colors
-    Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue
-    Docs updated: src/components/lab/README.md, src/flower/TODO.org
-    Notes: Removed the nested 1/10x grow switch from the overlay action row and replaced it with two same-size icon buttons that emit 1-step and 10-step growth directly. Restored action colors from the shared button variant semantics instead of the later tinted overlay palette: mutation accent, growth/keep primary, mint secondary, DNA/preview outline/glass, and random/discard danger.
-    Status: WAITING
-
-    [2026-05-30] Fixed duplicate FlowerRenderer expose macro
-    Files changed: src/components/FlowerRenderer.vue
-    Docs updated: src/flower/TODO.org
-    Notes: Merged the grow/isGrowing renderer API into the existing FlowerRenderer defineExpose block so Vue sees a single SFC macro call while preserving stopSimulation, restartSimulation, and bioWorker exposure.
-    Status: WAITING
-
-    [2026-05-30] Reworked grow controls and added local vertex separation
-    Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/components/lab/LabPanel.vue, src/components/FlowerRenderer.vue, src/store/flowerStore.js, src/flower/vertexSeparation.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, scripts/core-invariants.mjs
-    Docs updated: README.md, src/components/README.md, src/components/lab/README.md, src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Default grow/preview step count is now 10. Grow moved from the drawer status bar into the bottom action row with a 1/10x toggle; default mode now uses Mutate/Grow/Random with a dice icon, and draft mode uses Mutate/Grow/Keep. The context drawer header no longer has random chemistry injection; it keeps saved-context loading and adds a compact genome-length slider. Added shared spatial-hash vertex separation after force integration and on renderer topology handoff so close non-linked vertices are pushed apart when many-body approximation misses a near pair, while edge constraints still own link length.
-    Status: WAITING
-
-    [2026-05-30] Reworked lab action overlay and drawer controls
-    Files changed: src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue, src/components/lab/LabPanel.vue, src/components/FlowerRenderer.vue
-    Docs updated: src/components/README.md, src/components/lab/README.md, src/flower/TODO.org
-    Notes: Replaced the bottom text action bar with large icon-only corner actions over the renderer: default mode uses Mint/DNA on top and Mutate/Random on bottom, while draft mode uses Preview-parent/Discard on top and Mutate-again/Keep on bottom. The lab drawer no longer exposes an env/root target switch or Manual context mode; chemistry actions route to the environment and stale Manual state normalizes to Auto. Mutation drawer range controls now include sliders, and folded draft mode exposes a compact gene mutation-rate slider in the drawer header.
-    Status: WAITING
-
-    [2026-05-30] Tightened mesh edge length band during growth
-    Files changed: src/flower/edgeConstraints.js, src/flower/physicsConfig.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/audit-projections.mjs
-    Docs updated: src/flower/README.md, src/components/README.md, scripts/README.md
-    Notes: Replaced the old one-sided relaxed max cap with a tight min/max edge-length band around the physics target (`9..11` for `linkDistance = 10`). The shared constraint now handles compressed and overstretched links, damps velocities only when they push farther outside the band, exits early once tolerance is satisfied, and is applied immediately on renderer topology handoff before mesh rebuild/physics restart so rapid growth updates do not render long links while relaxation catches up. Projection audit now validates the same runtime band instead of the old display-only edge cap.
-    Status: WAITING
-
-    [2026-05-30] Fixed GPU upward force parity with worker physics
-    Files changed: src/flower/physicsGPU_octree.js, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, scripts/README.md
-    Notes: GPU physics was applying upward bias as a tiny constant velocity increment, while the worker uses d3.forceY target-distance semantics. GPU integration now applies (gravityY - currentY) * (gravityBase + mass * gravityMassInfluence) * alpha and passes gravityY through the shared uniform buffer. Core invariants now guard the GPU shader and params wiring so upward tropism cannot silently degrade back to near-zero.
-    Status: WAITING
-
-    [2026-05-30] Stabilized face and edge render depth ordering
-    Files changed: src/components/FlowerRenderer.vue
-    Docs updated: src/components/README.md
-    Notes: Transparent mesh and edge line objects were still subject to camera-dependent Three.js transparent-object sorting. Faces now render before edges, write depth, and use a small polygon offset; edge lines render after faces with depth testing still enabled and depth writes disabled. This keeps visible surface edges from falling behind co-planar faces without turning all edges into a screen overlay through the mesh.
-    Status: WAITING
-
-    [2026-05-30] Removed alpha floor and separated edge structural color
-    Files changed: src/flower/cell.js
-    Docs updated: src/flower/README.md
-    Notes: Changed cell alpha to a Beer-Lambert-style optical density projection with no additive floor: zero optical material can render at alpha 0, while actual/descriptor mass, chemical saturation, maturity, stiffness, and stability push cells asymptotically toward full opacity. Porosity increases optical path transparency without preventing dense cells from becoming opaque. Edge color is again a distinct structural map rather than the face metabolic hue with a small lift.
-    Status: WAITING
-
-    [2026-05-30] Made transparency rare and restored natural edge depth
-    Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue, scripts/audit-projections.mjs
-    Docs updated: src/flower/README.md, src/components/README.md, scripts/README.md
-    Notes: Replaced the linear opacity trait with a saturating optical-density model. Alpha now rises quickly with actual/descriptor mass plus stiffness/stability, and only porous transport traits can make materially thin cells visibly translucent. Raw age is still not used. Restored natural depth-tested mesh/edge rendering by removing forced edge overlay order and re-enabling face depth writes. Projection audit now distinguishes unwanted default semi-transparency from intentionally opaque cells.
-    Status: WAITING
-
-    [2026-05-30] Simplified cell color projection and fixed transparent edge ordering
-    Files changed: src/flower/cell.js, src/components/FlowerRenderer.vue
-    Docs updated: src/flower/README.md, src/components/README.md
-    Notes: Replaced the descriptor-opponent color projection with explicit range-normalized RGBA trait channels. Cell hue now maps reactivity/activity, signal field, and permeability/fluidity transport directly; edge color keeps the same hue family with a stiffness/stability lift instead of a separate violet-prone structural ramp. Alpha is material opacity from actual cell mass plus stiffness/stability/energy, not raw age. Transparent faces no longer write depth and edge lines render after faces, preventing streamed growth from making the edge layer appear behind stale face depth.
-    Status: WAITING
-
-    [2026-05-30] Balanced cell color projection and made growth control explicit
-    Files changed: src/flower/cell.js, src/flower/genevm.js, src/flower/chemical.js, src/flower/edgeConstraints.js, src/flower/physicsConfig.js, src/flower/physicsGPU_octree.js, src/flower/simworker.js, scripts/core-invariants.mjs, scripts/audit-projections.mjs
-    Docs updated: README.md, src/flower/README.md, scripts/README.md
-    Notes: Replaced direct signal-to-blue and hash-like hue projection with continuous descriptor-opponent color projections, changed alpha to descriptor-weighted opacity, made live GG matches topology-situated while keeping action bits program-derived, and added cell-level growth potential vs topology action cost gating for GG rewrites. Added shared post-force edge constraints so GPU and worker relaxation cap overstretched links instead of only segmenting them for rendering. Audit now reports color dominance, opacity bands, growth-control gate/acceptance metrics, and renderer/relaxation edge caps; expression coverage remains execution coverage, while growth is controlled by repeated GG actions passing cell context and hypergraph action gates. ChemicalRegistry.clear now resets deterministic generation counters so seeded diagnostics are stable.
-    Status: WAITING
-
-    [2026-05-30] Implemented core projection mechanics beyond audit-only phases
-    Files changed: src/flower/genevm.js, src/flower/cell.js, src/flower/flower.js, src/flower/chemical.js, src/flower/hypergraph.js, src/flower/genotype.js, src/config.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs, scripts/audit-projections.mjs
-    Docs updated: README.md, src/flower/README.md, src/components/README.md, scripts/README.md
-    Notes: Added a 16-byte VM context bus with separate chemical descriptor and hypergraph topology banks; fixed VM address/register scaling; added per-cell expressionCursor scanning while preserving activeGeneIndex as division/development offset; changed random gene templates so evaluator genes do not always emit actions; normalized molecular reactivity and cell energy aggregation; made root vertex pruning impossible; added renderer-only edge segmentation cap without touching physics links. Projection audit now shows diversified GC reads, non-saturated cell energy/color, full expression coverage, and lower no-op dominance; age-60 audit hits the bounded growth cap at 750 cells by age 58.
-    Status: WAITING
-
-    [2026-05-30] Added core projection audit harness
-    Files changed: scripts/audit-projections.mjs, package.json
-    Docs updated: README.md, scripts/README.md, src/flower/README.md
-    Notes: Added seeded projection audits across chemistry property distributions, descriptor/color collapse, generated-gene and live VM execution, genotype expression dynamics, VM-to-hypergraph rewrite acceptance/deltas, tissue signatures, and synthetic renderer edge-cap pressure. Current mechanics are observed only; no simulation rules or physics internals were changed.
-    Status: WAITING
-
-    [2026-05-28] Streamed auto-grow and multi-step grow updates one step at a time
-    Files changed: src/flower/bioWorker.js
-    Docs updated: src/flower/README.md, src/components/lab/README.md
-    Notes: Worker grow loops now send an update after every individual Flower.grow() call, including initial auto-grow, and yield between steps. This makes configured step growth follow the same renderer/context/physics update path as repeated one-step grow actions instead of hiding intermediate simulation states.
-    Status: WAITING
-
-    [2026-05-28] Added executed-gene expression coverage without changing gene-index mechanics
-    Files changed: src/flower/genevm.js, src/flower/cell.js, src/flower/flower.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md
-    Notes: Replaced the failed activeGeneIndex-per-tick and opcode-count approaches with unique executed-gene coverage. Expression now means executed gene indices divided by total genotype genes; repeated execution of the same metabolism gene does not inflate it, while activeGeneIndex stays tied to division/developmental lineage.
-    Status: WAITING
-
-    [2026-05-28] Restored compact genotype expression bar and genotype numeric inputs
-    Files changed: src/components/lab/LabPanel.vue
-    Docs updated: src/components/lab/README.md
-    Notes: Removed the extra Mode cell from the lab stats grid and restored the old compact genotype Expression readout: label, percent, and purple progress bar. Added editable number inputs beside the new-lineage gene count and gene size sliders.
-    Status: WAITING
-
-    [2026-05-28] Replaced duplicated lab physics panel with expression and genotype controls
-    Files changed: src/components/lab/LabPanel.vue, src/components/FlowerRenderer.vue, src/store/flowerStore.js, src/components/lab/PhytoLab.vue
-    Docs updated: src/components/lab/README.md, src/components/README.md, src/store/README.md
-    Notes: Lab stats no longer expands to duplicate backend/tick/alpha controls from the global status line; it keeps the Expression progress bar as the sole expression readout. The chemistry drawer now has Context/Genotype tabs, and genotype tab settings control gene count/size for future random/new lineages while resetting mutation range to the generated genome length.
-    Status: WAITING
-
-    [2026-05-28] Optimized behavior-preserving chemistry hot paths
-    Files changed: src/flower/chemical.js, src/flower/cell.js, scripts/core-invariants.mjs, scripts/profile-chemistry.mjs
-    Docs updated: src/flower/README.md
-    Notes: Registry dedupe now uses exact structural keys instead of canonical notation; reaction thermodynamic insight reads core properties instead of full UI properties; cell history stores lightweight snapshots and serializes molecules only on selected-cell JSON; signaling uses direct single-chemical absorption instead of temporary maps. Local profiler: organic age 40-60 improved from ~151ms to ~38ms/grow, 5K synthetic 16-chemical improved from ~1032ms to ~369ms/grow.
-    Status: WAITING
-
-    [2026-05-28] Added chemistry profiling harness
-    Files changed: scripts/profile-chemistry.mjs, package.json
-    Docs updated: src/flower/README.md
-    Notes: The profiler instruments current Flower/Cell/Chemical methods and reports organic plus synthetic 1K/5K timing splits. Initial profile shows canonical notation/registry/history serialization, absorption/signaling, and reaction transition scans as the dominant CPU costs; the absorption-only capacity guard does not prevent reaction/synthesis from pushing cells above 16 chemicals.
-    Status: WAITING
-
-    [2026-05-27] Stabilized lab top-panel layout
-    Files changed: src/components/lab/LabPanel.vue
-    Docs updated: src/components/lab/README.md
-    Notes: The lab overlay no longer uses flex-wrap for the top control row; it now has fixed grid tracks and fixed grow-button width so loading text, mode changes, and viewport width do not make it jump between one and two lines.
-    Status: WAITING
-
-    [2026-05-27] Raised hard hypergraph vertex ceiling past old 5K cap
-    Files changed: src/config.js, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md
-    Notes: Runtime growth still used config.hypergraph.maxVertices=5000 even after renderer/physics work; it now permits 30K vertices, and a core invariant guards against accidental regression to the old cap.
-    Status: WAITING
-
-    [2026-05-27] Precompute parent and draft renderers for instant compare
-    Files changed: src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue, src/components/FlowerRenderer.vue
-    Docs updated: src/components/lab/README.md, src/components/README.md
-    Notes: Draft comparison now keeps committed parent and draft renderers mounted in parallel; only the active visible renderer publishes status, and hold-to-compare flips pre-relaxed layers by opacity instead of remounting/regrowing.
-    Status: WAITING
-
-    [2026-05-27] Added configurable mutation ranges, top status, grow loading, and compare hold
-    Files changed: src/flower/genotype.js, src/store/flowerStore.js, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, src/components/lab/ActionButtons.vue, src/components/lab/PlantEvolution.vue, src/components/FlowerRenderer.vue, src/components/ui/ToastHost.vue, src/App.vue, scripts/core-invariants.mjs
-    Docs updated: README.md, src/components/README.md, src/components/lab/README.md, src/store/README.md, src/flower/README.md
-    Notes: Mutation drafts now use configurable gene/opcode rates and flattened genotype range controls; status line moved to the top and notifications replace it; grow shows loading; draft mode has a hold-to-compare parent control.
-    Status: WAITING
-
-    [2026-05-27] Display mutation draft parameters instead of chemistry controls
-    Files changed: src/components/lab/PhytoLab.vue, src/components/lab/PlantEvolution.vue, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue
-    Docs updated: src/components/lab/README.md, src/components/README.md
-    Notes: Draft mutations now carry the actual random gene/opcode rates and genotype diff counts used to create them, and the lab drawer switches to those mutation params while a draft is active.
-    Status: WAITING
-
-    [2026-05-27] Fixed autoinjected context maintenance and larger defaults
-    Files changed: src/flower/flower.js, src/store/flowerStore.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue, scripts/core-invariants.mjs
-    Docs updated: src/flower/README.md, src/store/README.md, src/components/lab/README.md
-    Notes: Autoinject now also maintains the visible reservoir after absorption every grow step; default generated context is larger by amount and molecule count, and both knobs are exposed in the lab drawer.
-    Status: WAITING
-
-    [2026-05-27] Restored manual grow action using configured step count
-    Files changed: src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue
-    Docs updated: src/components/lab/README.md
-    Notes: The lab step input now drives both mutation preview initialization and a Grow button that advances the active flower further by the configured number of worker grow steps.
-    Status: WAITING
-
-    [2026-05-27] Restored physics status line semantics
-    Files changed: src/components/ui/ToastHost.vue, src/store/uiStore.js, src/components/FlowerRenderer.vue, src/flower/simworker.js
-    Docs updated: src/components/README.md, src/store/README.md, src/flower/README.md
-    Notes: The bottom status line now shows actual physics backend/tick/alpha and exposes a restart action that re-kicks the active renderer relaxation instead of showing synthetic chemistry settings.
-    Status: WAITING
-
-    [2026-05-27] Fixed lineage flower auto-grow defaulting to age 1
-    Files changed: src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
-    Docs updated: src/components/lab/README.md
-    Notes: Renderer initial grow step resolution now uses explicit configured ages without a hardcoded 1-step fallback, and PhytoLab passes the mutation preview age for initial/committed lineage flowers as well as drafts.
-    Status: WAITING
-
-    [2026-05-27] Corrected status chrome, lineage reset, and default context sizing
-    Files changed: src/components/ui/ToastHost.vue, src/App.vue, src/store/flowerStore.js, src/flower/flower.js, src/flower/bioWorker.js, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, src/components/lab/PhylogeneticTree.vue, scripts/core-invariants.mjs
-    Docs updated: src/components/README.md, src/components/lab/README.md, src/store/README.md, src/flower/README.md
-    Notes: Status now remains in normal layout and shows real simulation parameters without filler text, default generated context amount is 500 and adjustable, random lineage reset is direct, and the lineage strip is compact again.
-    Status: WAITING
-
-    [2026-05-27] Fixed dev API fallback handling, WebGPU remount race, and status feedback
-    Files changed: src/store/index.js, src/components/FlowerRenderer.vue, src/components/ui/ToastHost.vue
-    Docs updated: README.md, src/store/README.md, src/components/README.md, src/flower/README.md
-    Notes: Leaderboard fetch now ignores non-JSON dev fallbacks, stale WebGPU loops are invalidated before buffer disposal, and transient feedback renders as a thin status line with simulation parameters instead of popup toasts.
-    Status: WAITING
-
-    [2026-05-27] Fixed mutation preview auto-grow target timing
-    Files changed: src/flower/bioWorker.js, src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
-    Docs updated: none (existing lab docs already describe auto-grow behavior)
-    Notes: Draft flowers now carry their preview age explicitly, renderer remounts per flower id, and worker init performs initial grow steps before its first update so previews start at the requested age.
-    Status: WAITING
-
-    [2026-05-27] Implemented chemical context maintenance and mutation auto-grow
-    Files changed: src/flower/flower.js, src/flower/bioWorker.js, src/store/flowerStore.js, src/components/FlowerRenderer.vue, src/components/lab/LabPanel.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue, scripts/core-invariants.mjs
-    Docs updated: README.md, src/flower/README.md, src/store/README.md, src/components/lab/README.md
-    Notes: Added autoinject/endless/manual outer context modes, centralized simulation settings in flowerStore, and replaced visible grow buttons with mutation preview age driving worker grow steps.
-    Status: WAITING
-
-    [2026-05-26] Stabilized core graph, chemistry transport, and physics continuity.
-    Files changed: hypergraph.js, genevm.js, chemical.js, cell.js, flower.js consumers via bioWorker.js, physicsGPU_octree.js, simworker.js, FlowerRenderer.vue
-    Docs updated: README.md (SYSTEM), src/flower/README.md, src/components/README.md, src/components/lab/README.md
-    Notes: Physics graph output now excludes self-links/duplicate reverse links; procedural graph rules use encoded match checks; molecule graph serialization is used for hot UI/worker transport; descriptor bytes are clamped; daughter chemical splitting is equal; GPU physics performs one readback per tick, avoids same-pass velocity feedback in link solving, uses calmer shared constants, and cleans up buffers.
-
-** WAITING Explore ability to create seeds in flower. 
-   Need to inspect flower lifecycle to see if seeds can be generated during growth. It needs to be distinctive from existing mesh, probably little spheres at cell centers.
-   Need to understand how cell comes to have a seed. Options come to mind:
-   - Genotype via opcode, but need meta-programming so that it needs to be explicitly coded, requirements satisfied etc.
-   - Chemical context - certain combination of cell parameters triggers seed creation
-   - What else?
-
-*** Exploration [2026-01-06]
-
-    SYSTEM STATE:
-    - Flower grows via cell division driven by genotype
-    - All cells share immutable genotype reference
-    - Breeding happens externally (UI calls genotype.mutate/crossover)
-    - No lifecycle stages (flowers grow indefinitely)
-    - Hypergraph supports structural changes via procedural rules
-    - Chemistry is emergent from molecular graph topology
-    - Cells have 64-bit descriptor for physics/rendering sync
-    
-    FUNDAMENTAL QUESTION: What purpose do seeds serve?
-    
-    Current breeding: Click "MUTATE" button → instant new genotype
-    With seeds: ???
-    
-    Seeds only valuable if they add something NOT achievable now.
-    
-    POSSIBLE PURPOSES:
-    
-    1. TIME INVESTMENT
-       - Must grow flower to maturity before breeding
-       - Seeds appear only after X ticks / conditions met
-       - Adds scarcity: good genotypes harder to propagate
-       - Problem: Just slows down gameplay, doesn't add depth
-    
-    2. AUTONOMOUS VARIATION
-       - Seeds have genotype DIFFERENT from parent
-       - Chemistry/environment causes mutations during seed formation
-       - Creates "natural" evolution within simulation
-       - Problem: Less player control, could be frustrating
-    
-    3. SPATIAL/ENVIRONMENTAL
-       - Seeds can be "planted" in different locations
-       - Environment affects seed germination/growth
-       - Multiple flowers grown from same parent in different conditions
-       - Problem: No environment variation exists currently
-    
-    4. TRADING/ECONOMY
-       - Seeds as discrete tradeable items (vs whole genotypes)
-       - Different from DNA on blockchain
-       - Can trade seeds without revealing full genotype?
-       - Problem: Genotype already serializable to hex
-    
-    5. RESOURCE MECHANIC
-       - Seeds store accumulated chemicals/energy
-       - Planting seed gives starting boost to new flower
-       - Incentivizes growing to full maturity
-       - Problem: Flowers already start with substrate
-    
-    VISUAL/MECHANICAL OPTIONS:
-    
-    A. Descriptor bit flag
-       - Byte 6, bit 7 marks "has seed"
-       - Triggered by thresholds (energy, stability, age)
-       - Renderer shows golden sphere
-       - Simple, uses existing architecture
-    
-    B. Chemical as seed
-       - Special stable molecule encodes genotype
-       - Formed through emergent chemistry
-       - fromNotation() could decode back to genotype
-       - Beautiful but likely impossible (2176 bits → topology)
-    
-    C. Hypergraph terminal nodes
-       - Seed = special vertex that doesn't divide further
-       - Created via GeneVM "produce seed" rule
-       - Detaches from main structure
-       - Interesting but hypergraph has no data payload
-    
-    D. Flower-level collection
-       - Flower.seeds = array of {genotype, chemicals, position}
-       - Cells trigger seed production via modifyGraph()
-       - UI harvests from this array
-       - Clean separation, easy to implement
-    
-    UNRESOLVED DESIGN QUESTIONS:
-    
-    - What makes seeds different from "mutate" button?
-    - Do seeds inherit exact or modified genotype?
-    - Can single flower produce multiple seeds?
-    - What triggers seed formation?
-    - Are seeds consumed on planting or reusable?
-    - Do seeds have rarity/quality variations?
-    - How does this connect to blockchain/trading?
-    
-    CANNOT PROCEED WITHOUT ANSWERING: What is the CORE PURPOSE of seeds in gameplay?
-
-*** Agent Notes
-    [2026-01-06 07:38 UTC] Exploration incomplete
-    Files examined: cell.js, flower.js, hypergraph.js, chemical.js, PhytoLab.vue
-    Core finding: Need design decision on seed purpose before implementation
-    Status: WAITING for design direction
-
-*** User Notes
-    [2026-01-06 Вт] Now we are talking.
-    I can't talk about "core purpose", probably it's a kind of "completing the system" thing.
-    What totally makes sense is: 
-    1. Seeds are tradeable items
-    2. Seeds replace "mutate" button, so player has to grow flowers to get seeds
-    3. Genotype in seed is mutated, mutation is affected by flower's chemistry/environment
-    4. Seeds are emergent from flower growth. Probably an opcode that triggers seed creation, and some chemical/context conditions. Anyway, it must be emergent and true to system (low-level, naturally digital, elegant), and the less hardcoded the better.
-    
-    Answers to unresolved design questions:
-    - Can single flower produce multiple seeds?
-      * Yes, it's not even a question. I repeat, everthing in system must be emergent except computation limits.
-    - Are seeds consumed on planting or reusable?
-      * Interesting question. Probably consumed on planting, and then it's a root cell for new flower. It makes a need to compose some chemical context in it to kickstart growth. I don't know yet how to do it properly. Of course, it needs to be emergent from system.
-    - Do seeds have rarity/quality variations?
-      * Fully emergent, no hardcoded traits.
-    - How does this connect to blockchain/trading? 
-      * I think seed can replace genotype in blockchain as tradeable item. But it adds complexity layer: need to store initial chemical context as well. So for now trade genotypes directly, and just think about expanding to seeds.
-
-*** Continued Design [2026-01-06 08:02 UTC]
-
-    DESIGN DIRECTION CONFIRMED:
-    - Seeds replace "mutate" button (emergent breeding)
-    - Genotype mutated by chemistry/environment
-    - Multiple seeds per flower (emergent)
-    - Seed = root cell with chemical context (consumed on planting)
-    - Fully emergent, minimal hardcoding
-    
-    IMPLEMENTATION APPROACH:
-    
-    Core concept: Seed is a CELL SNAPSHOT that can become a new flower
-    
-    Data structure:
-    ```javascript
-    {
-      id: string,
-      genotype: Genotype,          // mutated from parent
-      chemicalContext: Map,        // inherited from seed cell
-      position: {x, y},            // for harvesting UI
-      timestamp: number,           // flower age when produced
-      parentCellId: number         // lineage tracking
-    }
-    ```
-    
-    MUTATION MECHANISM:
-    
-    Key insight: Use chemistry to drive genotype mutation
-    
-    Approach: Hash cell's chemical state → mutation parameters
-    - Chemical composition determines mutation rate
-    - Specific molecules affect specific genes
-    - Deterministic: same chemistry → same mutations
-    
-    Algorithm sketch:
-    ```javascript
-    function mutateGenotype(genotype, chemicalContext) {
-      // Hash chemistry to get mutation seed
-      const chemHash = hashChemicals(chemicalContext);
-      const rng = new RNG(chemHash);
-      
-      // Mutation rate from chemistry
-      const totalEnergy = sumChemicalEnergies(chemicalContext);
-      const stability = getStabilityMetric(chemicalContext);
-      const mutationRate = (1 - stability) * (totalEnergy / 100);
-      
-      // Apply mutations
-      return genotype.mutate(mutationRate, rng);
-    }
-    ```
-    
-    TRIGGER MECHANISM - FINAL DESIGN:
-    
-    All 16 opcodes used, must overload existing one.
-    
-    CHOSEN: Extend GA (chemistry action)
-    - Current: X % 4 → [bond, break, synthesize, react]
-    - Extend: X >= 4 → seed production
-    
-    Implementation:
-    ```javascript
-    case "GA": {
-      const actionIdx = Math.floor(Math.abs(this.reg.X)) % 8; // changed from %4
-      if (actionIdx >= 4) {
-        // Seed production
-        this.cell.requestSeedProduction();
-      } else {
-        const actions = ["bond", "break", "synthesize", "react"];
-        this.cell.executeChemistryAction(actions[actionIdx]);
-      }
-      break;
-    }
-    ```
-    
-    Cell method:
-    ```javascript
-    requestSeedProduction() {
-      if (this.canProduceSeed()) {
-        this.modifyGraph({ type: 'produceSeed', cellId: this.id });
-      }
-    }
-    
-    canProduceSeed() {
-      // Chemical conditions check
-      if (this.chemicalContext.size < 3) return false;
-      if (this.metrics.age < 50) return false;
-      
-      let complexCount = 0;
-      let stableCount = 0;
-      for (const {chemical, amount} of this.chemicalContext.values()) {
-        const desc = chemical.getDescriptor();
-        const stability = Number((desc >> 56n) & 0xFFn) / 255;
-        const complexity = chemical.getComplexity();
-        if (complexity > 0.5) complexCount++;
-        if (stability > 0.7 && amount > 5) stableCount++;
-      }
-      
-      return complexCount >= 2 && stableCount >= 1;
-    }
-    ```
-    
-    CHEMICAL CONDITIONS:
-    
-    Instead of hardcoded thresholds, use chemical COMPOSITION:
-    - Seed requires specific chemical ratios
-    - High stability + specific molecule types
-    - Emergent from what chemicals cell accumulated
-    
-    Check:
-    ```javascript
-    function canProduceSeed(cell) {
-      const ctx = cell.chemicalContext;
-      if (ctx.size < 3) return false;  // Need variety
-      
-      // Check for stable, complex chemicals
-      let complexCount = 0;
-      let stableCount = 0;
-      for (const {chemical, amount} of ctx.values()) {
-        if (chemical.getComplexity() > 0.5) complexCount++;
-        if (chemical.getStability() > 0.7) stableCount++;
-      }
-      
-      return complexCount >= 2 && stableCount >= 1;
-    }
-    ```
-    
-    RENDERING:
-    
-    Descriptor bit 7 of Byte 6 = seed flag
-    Renderer checks bit, spawns sphere geometry
-    
-    NEXT STEPS:
-    1. ✓ Identify trigger opcode → GA with X >= 4
-    2. Implement Flower.seeds array and produceSeed()
-    3. Implement Cell.canProduceSeed() with chemical conditions
-    4. Implement Cell.requestSeedProduction()
-    5. Modify GA opcode in genevm.js (X % 8 instead of X % 4)
-    6. Implement chemistry-based Genotype.mutate() variant
-    7. Update Cell.updateDescriptor() to encode seed bit
-    8. Add FlowerRenderer seed sphere visualization
-    9. Add UI for harvesting seeds
-    10. Add UI for planting seeds (replaces mutate button)
-    
-    IMPLEMENTATION PRIORITY: Not urgent, but design is ready
-    Status: WAITING → TODO (design complete)
-
-*** User Notes
-    [2026-01-06 Вт] Too verbose, but I want to keep it for reference. No, design is of course not ready.
-    - Seed structure you intoduced brings new fields to cell with zero value.
-    - You are wrong about all opcodes being used. (in geneVM yes, but no GT in current config. Probably need to rethink opcode set a bit)
-    - How you evaluate canProduceSeed() is degeneracy. We have descriptor for such things.
-    - Mutation mechanism might be coupled with chemistry model to be truly emergent. Need really smart connection, not just "hash chemicals". You need to understand chemistry model and genotype structure deeply to do it right.
-    - You need to determine where systems "click". Take inspiration from existing byte-atoms, graph-tissue, RNA-vm designs, or if nothing "clicks" propose your concepts that click
-    - Probably, regular genotype execution can be triggered by certain chemical parameters
-    Propose your ideas after deep thought and study of system. Be brief but exact.
-
-** TODO Fix generated chemistry context convergence
+** WAITING Fix generated chemistry context convergence
    Findings:
    - Default contexts average 12 IID, equal-amount molecules; mean trait cosine is
      0.9966, so their projections converge.
    - Sparse atom inventories reduced trait cosine to 0.9688 but reaction responses
      still overlapped. Sixteen reaction steps reduced separation from 1.52x to 1.45x.
    - The first unresolved question is where distinction is lost: reaction kernel,
-     projection/sensing, or generation.
-   - The deterministic H1-H5 audit measured molecule-trait effective rank `3.187`,
-     current context trait cosine `0.9964`, saturated receptors at `1`, and C64/reaction
-     distance correlation `0.113`.
-   - Four species with broad proportions and total amount `32` raised reaction-trajectory
-     RMS distance from `0.1050` to `0.2074` and fixed-genotype distance from `0.0147`
-     to `0.0729`; autoinject and endless supply matched through age 24.
+     chemistry projection, or generation.
+   - CellEcology/C64 averages every species for trait mean/variance, but its motif and
+     site channels inspect only four highest-amount species. Equal amounts therefore
+     make part of C64 depend on a tie-key-selected subset rather than the full context.
+   - Reaction molecule scoring uses `amount/(amount+8)`; the default amount `2000`
+     projects to `0.996`, so broad concentration changes can disappear before selection.
+   - The deterministic chemistry audit measured molecule-trait effective rank `3.187`,
+     current context trait cosine `0.9964`, and C64/reaction distance correlation `0.113`.
+   - A broad-proportion total-`32` scenario raised reaction-trajectory RMS distance from
+     `0.1050` to `0.2074`, but it changed fixed context size at the same time. It is
+     evidence for an inventory-and-flux experiment, not for any fixed species count.
+   - Receptor, fixed-genotype, growth, and age-24 supply-mode results from that audit are
+     downstream diagnostics only. They cannot select the chemistry contract, but must be
+     rechecked by the blocking biological integration task after chemistry qualifies.
+   - Reaction energy is currently normalized within each molecule and then summed across
+     reactants/products. A two-molecule reactant becoming one product can therefore receive
+     a molecule-count advantage unrelated to the local bond edit.
+   - Unary and bimolecular transitions share an eagerly allocated, barrier-sorted truncation
+     path. Low-barrier unary work can consume the bounded evaluation slots even when legal
+     cross-molecule candidates exist, while cross-site combinations are allocated before
+     they are truncated.
+   - Runtime pairing covers distinct stored species but not two units of the same stored
+     species. Cross-molecule edits are limited to synthesis and one-break/one-form exchange;
+     charge transfer is intramolecular and reaction extent assumes unit reactant multiplicity.
+   - Current paired response fingerprinting is exploratory only: it samples too few contexts
+     for categorization, uses assumed diagnostic volumes while runtime has no independent
+     volume state, and cannot validate descriptions or UI classes.
+   - The shared context card renders a lossy exact-source preview from the sparse
+     motif/opportunity fingerprint. It is not a causal response fingerprint, category,
+     or description.
+     Emergent categorization and human descriptions are not achieved.
 
-   - [ ] Add a deterministic audit from exact molecule/reaction state through traits,
-         CellEcology, Descriptor8, receptor reads, and fixed-genotype behavior.
-   - [ ] Ablate amounts, atom inventory, molecule topology, and reaction depth one at
-         a time; audit byte-atom, energy, compatibility, barrier, and selection collapse.
+   Context representation:
+   - The authoritative context is the complete, versioned chemical boundary condition:
+     exact molecular graphs and quantities, compartment volume, initial reservoir inventory,
+     replenishment flux, speciation/refill law, residual ledger, and every kinetic boundary
+     parameter needed for deterministic replay. Only this layer is complete.
+   - A chemical fingerprint is the exact context's measured response to a fixed,
+     context-independent chemical probe panel. It is meaningful only where it preserves
+     predeclared causal response differences. A named property such as acidity exists only
+     when defined by a corresponding probe reaction; it is never an assigned molecule trait.
+   - Emergent context organization is discovered only from qualified fingerprint geometry.
+     Discrete categories are optional: the valid result may instead be a continuous or
+     hierarchical response space. Category count, names, and generator targets are never
+     specified in advance.
+   - A source UI preview is a small, deliberately lossy visualization of exact source
+     composition/opportunities. A response UI preview can only be derived from a qualified
+     fingerprint. Neither can replace the authoritative context or claim unsupported behavior.
+
+   - [X] Add a procedural source-context analysis vector from exact quantities, generator
+         inventory/residual ledgers, atom fields, molecular graph topology, and formal traits.
+         This vector is allowed to support clustering/comparison, but it must not assign
+         category names or replace response-fingerprint validation.
+   - [X] Expand the procedural source-context vector with explicit graph cut/cycle/branch
+         topology, local motif-state diversity, formal energy/strain/charge fields, and
+         bounded unary, distinct-pair, and same-species opportunity estimates. This remains
+         source analysis: it can improve comparison geometry but does not qualify categories
+         until paired response fingerprints separate and predict held-out chemistry.
+   - [X] Add a sparse coupled motif/opportunity fingerprint where topology, atom identity,
+         bond order, charge, strain, accessibility, local field state, and source quantity
+         are encoded together instead of averaged as independent marginals. Use it for
+         source-space distance, attribution, and provisional grouping only; it is not a
+         category system until response-fingerprint validation supports the groups.
+   - [X] Promote motif fingerprinting to a stronger source-space categorization vector:
+         expose explicit supply/concentration-scale features, use a larger 512-slot sketch
+         only as a compatibility projection, audit sparse feature-weight distances directly,
+         and rank same/distinct pair opportunities before applying bounded truncation.
+   - [X] Add whole-molecule and distribution-level source-space features to motif
+         fingerprinting: topology summaries, atom composition histograms, molecule field
+         summaries, per-atom field bins, and per-bond order/polarity/strain/energy bins.
+   - [X] Add graph-distance and topology-role spectra to motif fingerprinting so graph
+         path length, disconnected pairs, terminal/branch/cyclic roles, and field placement
+         over those roles are represented directly.
+   - [X] Add graph-spectral and radial-centrality features to motif fingerprinting so
+         weighted walk moments, triangle structure, weighted degree spread, and
+         central/peripheral field placement are represented with topology and energy.
+   - [X] Add weak-bond decomposition, repeated fragment, and cautious stereo-candidate
+         features so labile boundaries, repeated substructures, and serialized/candidate
+         stereochemical centers are represented without replacing whole-graph context.
+   - [X] Add block-cut, bridge, articulation, and ring-system features to motif
+         fingerprinting so biconnected subgraphs, structural cut points, bridge bonds,
+         and cyclic block systems are represented with field and energy state.
+   - [X] Add topology-field autocorrelation features to motif fingerprinting so
+         same-topology compounds with different charge/field/strain placement over
+         graph distance produce explainable sparse differences.
+   - [X] Add bounded topology-path-state features and a concrete molecule dev preview
+         so shortest-path bond order/energy/strain sequences can be inspected on
+         large diverse graphs without storing categories or stale meaning.
+   - [X] Replace the shared context-card preview projection with the sparse motif/opportunity
+         fingerprint so Lab and Garden no longer preview contexts through atom-bin or
+         procedural source-analysis averages.
+
+   Reaction-kernel correction (only if the audit localizes the first collapse here):
+   - Preserve or reduce the current hot-path work envelope. Richer chemistry must reuse a
+     fixed candidate portfolio; it cannot increase molecule/pair/materialization bounds,
+     add unbounded graph matching, or enumerate reactant triples.
+   - Performance is a blocking contract, not a later optimization. Capture the current
+     organic and synthetic-profiler distributions, operation counts, and allocations before
+     each kernel change. Reject a change whose latency or allocation increase exceeds
+     calibrated run-to-run noise on any existing profiling scenario.
+
+   - [ ] Add a deterministic chemistry audit from exact graphs, quantities, volume, and
+         derived concentrations through atom/bond fields, energy, compatibility, barriers,
+         legal transitions, selected products, reaction trajectories, traits,
+         CellEcology/C64, and Descriptor8.
+   - [ ] Instrument reaction opportunity and pruning without changing selection. For unary,
+         distinct-species pair, and same-species pair chemistry, report candidates generated,
+         retained, exactly evaluated, selected, and rejected by reason for every operator.
+         Record graph-field work, product materializations, allocations, and time separately
+         so a nominally reachable pair operator cannot be mistaken for an active pathway.
+         Keep counters in the audit/profiler harness or behind a zero-allocation disabled path;
+         production growth must not pay per-reaction telemetry cost.
+   - [ ] Replace molecule-normalized reactant/product energy comparison with an extensive
+         or topology-local potential whose delta is invariant to representing unchanged
+         disconnected matter as separate molecules or one disconnected graph. Cache unchanged
+         atom/bond fields, score bounded local edits before product construction, and retain
+         exact atom-type/formal-charge/product validation for the selected bounded candidates.
+   - [ ] Replace the shared eager candidate list with deterministic bounded per-family
+         selection inside the existing total work budget. Reserve opportunity for unary and
+         bimolecular families, let unused family slots spill over, and apply one final chemical
+         ranking so low-barrier unary candidates cannot remove every pair reaction before
+         evaluation. Stream top candidates rather than allocating every cross-site combination.
+   - [ ] Define the stoichiometry contract before adding any new pair family. If quantities
+         represent multiple independent molecular units, specify how same-species pair
+         opportunities are represented, debited, and tested. Do not treat their current
+         absence as a failure without that contract.
+   - [ ] Give each transition an explicit bounded edit and stoichiometry contract: reactant
+         multiplicities, bond removals/additions, charge moves, and connected product components.
+         First verify current synthesis, fragmentation, and fragment-transfer exchange. Add
+         cross-molecule charge transfer and bounded substitution/metathesis templates only when
+         reserved probes demonstrate a missing response family; do not add named reactions,
+         arbitrary subgraph rules, or more than two reacting molecular units in this pass.
+   - [ ] Separate structural compatibility from concentration-dependent propensity. Use
+         declared concentrations and reactant multiplicities for event propensity and extent,
+         including reversible forward/reverse opportunities where both edits are legal, without
+         changing candidate-count limits. Do not use the current saturating amount score as a
+         substitute for kinetics.
+   - [ ] Verify emergent reaction chains with small fixed chemical probes in which a
+         bimolecular product later reacts, fragments, reverses, or transfers a component.
+         Require the behavior to arise from the generic bounded edit contracts, and compare it
+         with matched inert/insufficient-energy controls rather than hard-coding pathways.
+   - [ ] Freeze a context-independent chemical probe panel and its exact response vector
+         before comparing projections: legal operator frequencies, raw delta energy,
+         barrier/activation distributions, no-op rate, product/site-field changes, product
+         count, and quantity/concentration flux. This response is the chemical fingerprint.
+   - [ ] Specify a paired probe protocol. Run every probe on an independent exact context
+         clone beside a no-probe control; fix and ledger probe graph, atom/charge inventory,
+         quantity, volume change, temperature/energy boundary, and observation horizons.
+         Define response relative to its paired control so probe order, destructive carry-over,
+         and untracked probe matter cannot create fingerprint differences.
+   - [ ] Reserve disjoint discovery and validation probes plus disjoint calibration and final
+         context seeds before changing chemistry. Use discovery probes to define fingerprint
+         geometry; keep validation-probe responses and final contexts untouched for testing
+         whether any discovered organization predicts chemistry outside its construction set.
+   - [ ] Define fingerprint geometry before category or projection work. Scale continuous
+         channels by declared chemical units, calibrated null noise, and meaningful-effect
+         floors; predeclare response-block weights so dimensionality cannot dominate distance.
+         Treat circular, categorical, missing, and no-op signals with appropriate separate
+         metrics and propagate measurement uncertainty into every context distance.
+   - [ ] Ablate initial atom-inventory composition and magnitude, replenishment-flux
+         composition and rate, molecule construction/speciation, molecule topology, and
+         reaction depth one at a time, including concentration values around every
+         saturation knee. Measure realized chemical richness but never set species count
+         as a generator target. Report clamp frequency, quantization collisions,
+         covariance rank, and distance distributions at every boundary.
    - [ ] Treat the current formal algebra, CellEcology/C64, and Descriptor8 as
          hypotheses, not constraints. Retain, revise, or remove each term or projection
          only when causal ablation and separation tests support it.
-   - [ ] First test a source contract with four species, broad normalized proportions,
-         and a separate total supply near the active concentration range. Keep the
-         existing supply mode until a longer trajectory shows a causal difference.
+   - [ ] Require any retained C64 projection to be invariant to species ordering and
+         splitting one species across duplicate entries, continuous under small amount
+         changes, and explicit about global amount scaling. Equal-amount ties or bounded
+         top-k work must not silently discard unrepresented species/mass/site response.
+   - [ ] Compare C64 distances with exact reaction-response distances. If exact chemistry
+         already collapses, repair generation/kernel and do not tune C64. If exact
+         chemistry separates and C64 collapses, redesign only C64. If C64 is faithful,
+         leave it unchanged and test the next chemistry projection separately.
+   - [ ] Separate molecular quantity from concentration. For compartment volume `V`,
+         `c[m] = n[m] / V` and `I[a] = sum(n[m] * atomCount(m,a))`; quantities `n[m]`, `V`,
+         and the per-atom-type inventory are authoritative. If runtime chemistry retains
+         `amount`, explicitly define it as quantity in a fixed unit-volume compartment.
+         Conserve inventory and formal charge separately; scalar total matter and species
+         count are telemetry only.
+   - [ ] Replace fixed `defaultContextCount` plus per-species `defaultContextAmount` with
+         the authoritative context contract defined above. Persist and version every field
+         that affects deterministic replay, including exact molecule quantities, volume,
+         initial atom/charge state, per-tick atom/charge flux, speciation/refill law,
+         residual state, and cumulative injected/exported ledgers.
+   - [ ] Construct source molecules by debiting inventory, never by generating arbitrary
+         graphs and assigning amounts afterward. Propose a valid graph using only atom
+         types present in the residual, choose an affordable positive quantity, debit its
+         exact quantity-weighted atom vector, and repeat until no valid molecule above the
+         numeric resolution can be afforded. Specify graph priority and quantity selection
+         independently of candidate enumeration order. If runtime capacity stops construction,
+         preserve the residual and verify that reasonable capacity changes do not silently
+         select a different chemical regime.
+   - [ ] Complete a matched inventory-and-flux matrix before selecting a source contract.
+         Reuse seeded initial inventory vectors while independently varying inventory
+         composition/magnitude, replenishment composition/rate, and speciation law across
+         active concentration ranges. Hold reaction depth and unrelated source semantics
+         fixed. Compare the emergent richness distribution without optimizing or filtering
+         toward a target context size.
+   - [ ] Evaluate source candidates on unconditional chemistry behavior first. Report
+         per-context no-op/success rates and min/p10/median exact-response distances.
+         Then stratify by predeclared activity bands and report within-band and between-band
+         contributions as diagnostics; never match, filter, or adjust the primary result
+         using reaction success or no-op rate.
+   - [ ] Report effective rank from raw covariance and from standardized covariance
+         only for dimensions whose variance exceeds deterministic replay and
+         quantization floors. List excluded dimensions; low raw rank alone does not
+         prove that formal traits are chemically redundant.
+   - [ ] Score every candidate fingerprint projection, including C64, only on declared,
+         semantically scaled continuous channels. Exclude structural/identity hash values
+         from distance calculations and report uncertainty across seeds. Test the full
+         emergent richness range, including contexts above the bounded detail limit, so
+         source generation cannot hide the top-k projection defect.
+   - [ ] Specify constant environmental supply as initial reservoir atom/charge state,
+         atom-inventory and charge replenishment flux per tick, and a molecular
+         speciation/refill law.
+         Compare supply modes with chemistry-only trajectories while recording reservoir,
+         cell, residual, cumulative injected/exported inventory, concentration, absorption,
+         refill, and reaction flux at several horizons. Retain the existing mode unless
+         these chemical ledgers show a causal difference.
+   - [ ] Calibrate gates before changing runtime chemistry: measure deterministic replay,
+         floating-point, quantization, and declared null-perturbation distributions on
+         calibration seeds, then choose consumer-meaningful minimum effects. Freeze the
+         metric, tolerance, confidence procedure, activity limits, and excluded dimensions
+         before evaluating candidate fixes on separate held-out seeds.
    - [ ] Fix only the first collapsing boundary. Do not combine generator, kernel, and
          projection changes.
    - [ ] Keep burn-in disabled unless it improves separation at every tested depth.
-   - [ ] Keep exact graphs/concentrations authoritative and UI work last.
+   - [ ] Derive any response UI preview only after a chemical fingerprint qualifies. Test
+         that it distinguishes the qualified contexts it displays; never use it as context
+         identity. Display category names or boundaries only after the separate emergent-
+         organization task qualifies them.
    - [ ] Version persisted chemistry semantics before integration.
 
    Completion:
-   - Conserves atom inventory and formal charge; deterministic replay and reaction
-     invariances pass.
-   - Between-family p10 distance exceeds within-family p90 for exact reaction response
-     and fixed-genotype behavior.
-   - Any bounded runtime projection preserves response ordering and passes the same
-     separation test.
+   - The authoritative per-atom-type ledger balances initial inventory plus cumulative
+     replenishment against every molecular reservoir, transfer, product, export/sink, and
+     residual; formal charge, deterministic replay, species-order invariance, and
+     duplicate-entry splitting invariance pass independently.
+   - For each controlled intervention, the lower confidence bound on its predeclared
+     unconditional exact-response effect exceeds both the upper replay/quantization/null
+     noise bound and its frozen meaningful-effect floor on held-out seeds. Generated
+     contexts pass the calibrated no-op and dominant-response limits; activity-band
+     stratification is diagnostic and cannot replace or condition the unconditional gate.
+   - The exact context replays fully from its authoritative contract. Each chemical
+     fingerprint and UI projection declares its supported response signals, metric,
+     tolerance, and confidence bound, then passes without identity/hash contribution.
+     Categorical/hash channels are tested separately; no bounded projection is called full.
+   - Paired probe responses conserve the context-plus-probe atom/charge ledger and are
+     independent of probe execution order. Fingerprint distances use the frozen geometry;
+     reserved validation probes and final contexts remain untouched for downstream tests.
+   - Reaction delta energy is invariant to molecule-container partitioning of unchanged
+     disconnected matter. Same-species and distinct-species stoichiometry, every retained
+     edit template, reversible opportunities, and multi-step product reuse pass exact
+     atom-type, formal-charge, quantity, determinism, and negative-control tests.
+   - Bimolecular candidates are not discarded solely because unary candidates were enumerated
+     first. Any added operator must improve held-out chemical-response coverage beyond the
+     calibrated meaningful-effect floor; otherwise it is removed rather than consuming a
+     permanent candidate slot.
+   - Kernel qualification does not increase worst-case candidate generation, graph
+     materializations, or asymptotic graph work. Organic and 1K/5K synthetic chemistry
+     profiles show no latency or allocation regression beyond their frozen baseline noise;
+     failure blocks integration regardless of chemical-separation improvement.
+   - Chemistry selection ends at exact chemistry and its chemistry projections. The
+     separate fixed-biological-probe task is blocking for the overall convergence fix;
+     its result cannot retroactively select among chemistry candidates that passed here.
+
+*** Agent Notes
+    [2026-07-15] Added sparse coupled chemistry motif fingerprinting
+    Files changed: src/flower/chemicalMotifFingerprint.js, scripts/audit-projections.mjs, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Added `fc-chemical-motif-fingerprint-1`, a sparse source-context fingerprint over rooted energy-decorated graph motifs plus unary, distinct-pair, and same-species opportunity spectra. Motif tokens couple atom type, valence, bond order, charge, free valence, accessibility, strain, cycle/branch state, and local field state. The module emits a 128-slot sketch for audits, sparse weights for distance, attribution deltas for descriptions, and deterministic provisional groups without category names. Tests cover order/split invariance, chain-versus-ring topology separation, same-topology charge/bond-order separation, attribution text, and deterministic grouping. `npm run audit:projections` shows motifFingerprint effective rank near `9.8`, but inventory-flux response correlation is `0.411` versus proceduralContext `0.558`, C64 `0.455`, and Descriptor8 `0.503`, so the layer is more expressive but not yet response-aligned or category-qualified.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Strengthened sparse chemistry motif fingerprint geometry
+    Files changed: src/flower/chemicalMotifFingerprint.js, scripts/audit-projections.mjs, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-2`. Added explicit `context.scale` features for total supply, mixture entropy, and per-species supply so equal-proportion sources at different absolute quantities no longer collapse. Increased the compatibility sketch to 512 slots while keeping sparse `featureWeights` as the authoritative comparison representation. Ranked same-species and distinct-species pair opportunity candidates by computed potential/quantity score before truncation, so zero/weak early traversal candidates cannot consume the bounded pair budget. `npm run audit:projections` now reports sparse motif fingerprint dispersion and response-distance correlation separately from `motifFingerprintSketch`; inventory-flux sparse distance averaged `0.8991`, sparse response correlation was `0.351`, and sketch response correlation was `0.405`. Targeted chemistry tests, full MVP tests, and projection audit passed. This improves source-space categorization geometry but still does not qualify UI category names or phenotype claims.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added global molecule coverage to motif fingerprinting
+    Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-3`. Added sparse whole-molecule topology, atom-composition, molecule-field, atom-field, and bond-field feature families so large differences in atom makeup, component/cycle topology, charge separation, formal potential, bond order, bond polarity, strain, stability, and bond energy are represented directly instead of only through local rooted motifs. Added controlled tests proving atom-identity, mixed-composition, disconnected-topology, and charged-field differences each produce sparse distances greater than `0.65`, while attribution includes whole-molecule atom composition. `npm run audit:projections` passed; inventory-flux sparse motif distance averaged `0.8938`, sparse response correlation was `0.383`, sketch response correlation was `0.446`, and average sparse feature count was `305.5`. This makes the source-space vector broader and more interpretable; response-qualified UI categories remain separate.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added topology role and graph-distance spectra to motif fingerprinting
+    Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-4`. Added sparse `topology.role` and `topology.distance` feature families so terminal/branch/cyclic/disconnected roles and field placement across graph distances are represented directly. Tests cover chain-vs-star topology, chain-vs-disconnected topology, and same-star center-charge vs leaf-charge field placement; targeted chemistry tests, full MVP tests, and projection audit passed. `npm run audit:projections` reported inventory-flux sparse motif distance average `0.8945`, sparse response correlation `0.383`, sketch response correlation `0.423`, and generated-context sparse feature count average `415.6`. This broadens source-space topology/field representation; it still does not qualify UI category names or phenotype claims.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added graph spectral and radial centrality motif features
+    Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-5`. Added sparse `topology.spectrum` weighted graph walk moments and `topology.centrality` radial field-placement features so triangle structure, weighted degree spread, central/peripheral charge, and central/peripheral strain are represented with atom and energy fields. Tests cover square-cycle vs triangle-tail connectivity and same-chain inner-charge vs outer-charge placement; targeted chemistry tests, full MVP tests, and projection audit passed. `npm run audit:projections` reported inventory-flux sparse motif distance average `0.8929`, sparse response correlation `0.421`, sketch response correlation `0.422`, and generated-context sparse feature count average `458.6`. This improves source-space topology/energy geometry; it still does not qualify UI category names or phenotype claims.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added weak-fragment, repeat, and stereo-candidate motif features
+    Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-6`. Added bounded weak-bond decomposition from bond stability, strain, order, energy, and polarity; sparse `topology.fragment`, `motif.fragment`, and `topology.repeat` families retain whole-graph context while representing labile cuts and repeated post-cut substructures. Added cautious `stereo.candidate` features for tetrahedral/implicit centers and double-bond stereo-capable boundaries, using serialized chirality metadata only as metadata rather than category meaning. Tests cover repeated weak-bond fragments vs asymmetric substituents, explicit chirality metadata, and double-bond candidate boundaries; targeted chemistry tests, full MVP tests, and projection audit passed. `npm run audit:projections` reported inventory-flux sparse motif distance average `0.8936`, sparse response correlation `0.415`, sketch response correlation `0.420`, and generated-context sparse feature count average `470.2`. This broadens source-space structure coverage; it still does not qualify UI category names or phenotype claims.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added block-cut and ring-system motif features
+    Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-7`. Added bounded block-cut decomposition over exact graph topology, emitting sparse `topology.block`, `topology.ringSystem`, `topology.articulation`, and `topology.bridge` features so biconnected subgraphs, cyclic blocks, articulation sites, bridge bonds, side sizes, and separator field/energy state are represented independently of weak-bond cuts. Tests cover a single six-ring versus two bridged three-ring systems; targeted chemistry tests, full MVP tests, and projection audit passed. `npm run audit:projections` reported inventory-flux sparse motif distance average `0.8934`, sparse response correlation `0.446`, sketch response correlation `0.418`, and generated-context sparse feature count average `518.0`. This improves source-space block/topology geometry; it still does not qualify UI category names or phenotype claims.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added topology-field autocorrelation motif features
+    Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-8`. Added sparse `topology.fieldCorrelation` distance buckets over every unordered atom pair, coupling graph distance with dominant atom-pair type, charge product, charge delta, polarity-field delta, local strain, free valence, and source quantity. Tests cover alternating versus clustered charge placement on the same six-ring topology with matched atom composition, quantity, and charge counts; targeted chemistry tests, full MVP tests, and projection audit passed. `npm run audit:projections` reported inventory-flux sparse motif distance average `0.8942`, sparse response correlation `0.444`, sketch response correlation `0.424`, and generated-context sparse feature count average `536.75`. This improves same-topology field-placement geometry; it still does not qualify UI category names or phenotype claims.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added topology path-state motif features and dev preview
+    Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts, scripts/preview-chemical-motifs.mjs, tests/mvp/chemicalMotifPreview.spec.ts, package.json
+    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-9`. Added bounded `topology.pathState` features from deterministic shortest paths up to six bonds, coupling endpoint roles/atoms with bond-order sequence, cyclicity, strain, stability, energy, polarity flow, and endpoint charge. Added `npm run preview:motifs`, which computes live motif fingerprints for four concrete 14-18 atom molecule graphs and prints feature highlights, pairwise sparse distances, and explanation slices without category labels. Tests cover same-ring high-order bond relocation and the dev preview's large/diverse examples. This improves on-the-fly source-space path/energy geometry and inspection; it still does not qualify UI category names or phenotype claims.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Moved motif preview into Chemistry 3D view
+    Files changed: src/components/ChemistryTab.vue, scripts/preview-chemical-motifs.mjs, tests/mvp/chemicalMotifPreview.spec.ts
+    Docs updated: src/components/README.md, src/flower/TODO.org
+    Notes: Replaced the text-only development preview path with a dev-only Chemistry tab overlay that renders the concrete preview molecules through `Chemical3DPreview`, while retaining live sparse motif highlights, pairwise distances, and largest-contrast explanation. The preview module now exposes molecule examples for browser use without clearing the global chemical registry and guards the CLI `process` entrypoint for browser imports. This is still only an inspection surface over computed vectors, not category naming or phenotype qualification.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added Chemistry to development bottom navigation
+    Files changed: src/components/layout/BottomNavigation.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/flower/TODO.org
+    Notes: The bottom navigation still keeps the five production tabs, but `VITE_ENABLE_DEV_TABS=true` now inserts the Chemistry tab before Evolution and Guide so the 3D chemistry/motif inspection surface is reachable in development.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Replaced separate motif preview with fingerprint display mode
+    Files changed: src/components/ChemistryTab.vue, src/components/ChemicalRenderer.vue, tests/mvp/chemicalMotifPreview.spec.ts
+    Docs updated: src/components/README.md, src/flower/TODO.org
+    Notes: Removed the separate dev-only 3D molecule example overlay from `ChemistryTab`. Added a `Motifs` panel inside the existing Chemistry renderer that computes the sparse motif fingerprint from the currently displayed context molecules and lists feature families, normalized weights, and descriptions so the fingerprint can be inspected directly. This remains a diagnostic display mode, not category naming.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Fixed recursive motif display computation
+    Files changed: src/components/ChemicalRenderer.vue, tests/mvp/chemicalMotifPreview.spec.ts
+    Docs updated: src/components/README.md, src/flower/TODO.org
+    Notes: Replaced the reactive `motifFingerprint` computed path with an explicit Motifs display-mode snapshot. The snapshot clones raw molecule graphs before calling `buildChemicalMotifFingerprint()`, so d3/Three physics position updates cannot recursively trigger fingerprint recomputation. The display now separates context-mixture features from per-molecule feature rows and is refreshed by user action rather than tied to live render updates.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Made motif display compact and visual
+    Files changed: src/components/ChemicalRenderer.vue, tests/mvp/chemicalMotifPreview.spec.ts
+    Docs updated: src/components/README.md, src/flower/TODO.org
+    Notes: Replaced the bottom-sheet motif display with a compact side inspector that leaves the main Chemistry 3D view visible. The inspector reuses `chemicalContextPreviewCells()` for the same 8x8 visual fingerprint as Lab context cards, shows an exact selected molecule through `Chemical3DPreview`, and scopes sparse feature rows to either the context mixture or one selected molecule.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Fixed motif molecule tap freeze
+    Files changed: src/components/lab/Chemical3DPreview.vue, tests/mvp/chemicalMotifPreview.spec.ts
+    Docs updated: src/components/lab/README.md, src/flower/TODO.org
+    Notes: `Chemical3DPreview` no longer writes deterministic fallback coordinates into molecule props while constructing the render scene. Missing coordinates are projected into local buffer positions instead, so selecting a molecule in the Motifs inspector cannot trigger the component's deep prop watchers through render-time prop mutation.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added weak-bond-localized motif detection
+    Files changed: src/flower/chemicalMotifFingerprint.js, src/components/ChemicalRenderer.vue, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Weak-bond decomposition now builds a cut graph view and runs rooted motif extraction inside each retained fragment, emitting `motif.fragment.local` features in addition to fragment summaries, cut boundaries, and repeat features. This makes weak-bond cuts participate directly in motif detection instead of only producing adjacent topology diagnostics.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Expanded procedural chemistry context analysis
+    Files changed: src/flower/chemicalContextAnalysis.js, src/flower/chemicalContextPreview.js, tests/mvp/chemicalContextAnalysis.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped source analysis to `fc-chemical-context-analysis-2` and extended it from 32 to 64 dimensions with graph edge density, degree entropy/spread, articulation/bridge/triangle topology, exposed/reactive/strained/polar/cyclic motif fractions, local motif diversity, formal potential, bond stability/strain/energy spread, field/charge/frontier tension, and unary/distinct-pair/same-species opportunity estimates. Added matched atom/quantity tests that separate chain versus ring topology and same-shape energy/charge fields. `npm run audit:projections` now reports inventory-flux proceduralContext/runtimeTrajectory correlation `0.543` versus C64 `0.439`, but response fingerprint geometry remains low-rank and categories/descriptions are still unqualified.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Replaced collapsed context-card C64 preview
+    Files changed: src/flower/chemicalContextPreview.js, src/components/ui/ChemistryContextCard.vue, tests/mvp/chemistryContextPreview.spec.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/ui/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Added `fc-chemical-context-preview-1`, a deterministic 64-cell exact-source preview combining per-atom-type inventory bins with the existing source-analysis vector. The shared context card now uses this preview and removes visible C64 wording. This remains a source preview only; causal response fingerprinting and emergent categories are still unqualified.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Planned performance-bounded reaction-kernel corrections
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Added conditional diagnostics for pair-reaction starvation, partition-invariant energy, bounded family selection, same-species stoichiometry, generic bimolecular edit templates, concentration propensity, reaction-chain probes, and blocking organic/1K/5K performance gates. New operators remain conditional on held-out chemical evidence and must fit the existing work envelope.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added causal fingerprint and emergent-organization prerequisites
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Added independent paired probe controls, probe atom/charge ledgers, frozen fingerprint geometry, and disjoint discovery/validation probes and contexts. Categorization is now an optional downstream inference from qualified response geometry rather than a predefined chemistry class or generator target.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Separated complete contexts from meaningful fingerprints and UI previews
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Defined the full context as a replayable chemical boundary condition, chemical meaning as fixed-probe response, and UI as a qualified lossy projection. Separated quantity from concentration, added capacity sensitivity, and made meaningful-effect floors part of completion.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Made atom inventory and environmental flux authoritative
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Replaced the scalar matter budget with a per-atom-type inventory and replenishment-flux ledger. Source graphs now debit affordable atoms, unconditional behavior precedes activity stratification, gates calibrate on baseline noise before held-out evaluation, and a separate fixed-probe task blocks overall convergence completion without selecting chemistry.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Fixed runtime environment supply topology
+    Files changed: src/flower/flower.js, src/flower/specimenSnapshot.js, scripts/core-invariants.mjs, tests/mvp/contextChemistry.spec.ts, tests/mvp/specimenSnapshot.spec.ts
+    Docs updated: README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Replaced the shared flower-wide absorption bucket with cell-id-addressed exterior reservoirs on the closed surface. `contextSource` remains the replay/source target, `externalChemicals` is now an average UI view, and snapshots persist local exterior depletion. Added tests for independent local absorption, proportional autoinject refill, and hydration replay.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added procedural chemistry context analysis vector
+    Files changed: src/flower/chemicalContextAnalysis.js, scripts/audit-projections.mjs, tests/mvp/chemicalContextAnalysis.spec.ts
+    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Added `fc-chemical-context-analysis-1`, a deterministic bounded vector over exact source quantities, source/inventory type distributions, generator residual ledger use, atom fields, molecular graph topology, and formal trait fields. The vector is order-invariant, duplicate-split invariant, separated across different generated contexts in tests, and is now reported as the `proceduralContext` layer in `audit:projections`. It emits no category names or class labels.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added paired chemistry response fingerprint primitive
+    Files changed: src/flower/chemicalResponseFingerprint.js, scripts/audit-projections.mjs, tests/mvp/chemicalResponseFingerprint.spec.ts
+    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Extracted response fingerprinting from the audit into a chemistry-only paired-control primitive. It normalizes exact source quantities, is source-order and duplicate-split invariant, uses a bounded deterministic pair-reaction portfolio with fixed source-independent probes and source-only/probe-only/empty controls, and emits only a continuous response vector. The routine audit uses a small smoke sample and remains exploratory; it does not publish categories, novelty, class names, or qualification.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Replaced fixed context size with a matter-budget contract
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Removed fixed species-count candidates and controls from the active plan. Generated source richness now emerges from a conserved atom-equivalent matter budget and deterministic allocation law, while raw amount remains concentration telemetry. Added frozen quantitative consumer gates, conditional separation against no-op bimodality, and a chemistry-only completion boundary; genotype and receptor behavior remain downstream only.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Corrected chemistry-audit acceptance gates
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Added balanced species subsets and a variance floor, replaced the universal projection correlation target, and restored generated-context and fixed-genotype end-to-end gates.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added chemistry-audit follow-up proposals
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Replaced the premature four-species preference with matched source-contract controls, continuous-response and standardized-rank checks, hash-free C64 fidelity, and chemistry-only supply-mode qualification. The task remains WAITING; no runtime chemistry was changed.
+    Status: WAITING
 
 *** Agent Notes
     [2026-07-15] Added the deterministic chemistry convergence audit
@@ -1119,13 +480,137 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-15] Tightened the chemistry-only convergence and C64 plan
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Removed receptor/genotype behavior from the causal audit and completion gate. Added an exact reaction-response vector, concentration-knee and numerical-collapse measurements, C64 ordering/splitting/continuity requirements, conditional generator-kernel-projection decision gates, and controlled-family qualification for the separation metric.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-15] Condensed the chemistry convergence plan
     Files changed: src/flower/TODO.org
     Docs updated: src/flower/TODO.org
     Notes: Kept only measured findings, the unresolved causal boundary, ordered experiments, and completion conditions. Current algebra and projections are explicitly provisional.
     Status: WAITING
 
-** TODO Formalize emergent chemistry algebra and projection language
+*** Agent Notes
+    [2026-07-15] Corrected the executed convergence implementation
+    Files changed: src/flower/contextChemistry.js, src/flower/chemicalEcology.js, src/flower/chemical.js, src/flower/cell.js, src/flower/flower.js, src/store/flowerStore.js, src/components/FlowerRenderer.vue, scripts/audit-projections.mjs, tests/mvp/contextChemistry.spec.ts, tests/mvp/chemistryContextPreview.spec.ts
+    Docs updated: README.md, src/flower/README.md, src/store/README.md, scripts/README.md, src/flower/TODO.org
+    Notes: Retained the inventory source, exact fractional quantities, proportional refill, worker quantity preservation, and bounded C64 projection work. Retracted the unsupported reaction-kernel barrier change and all qualification claims from C64/descriptor/receptor/fixed-genotype metrics; those numbers remain diagnostics until exact response geometry qualifies.
+    Status: WAITING
+
+** WAITING Discover and validate emergent chemical context organization
+   Dependency:
+   Run only after the authoritative context, paired probe protocol, and fingerprint geometry
+   qualify. This task evaluates organization in chemical response space; it must not alter
+   source generation, exact chemistry, probe responses, or fingerprint scaling to create
+   cleaner categories.
+
+   Principles:
+   - Context identity remains the authoritative replay contract. Fingerprints provide
+     response geometry; categories, neighborhoods, and coordinates are derived views.
+   - Do not predeclare a category count, named chemistry classes, or desired cluster balance.
+     A continuous manifold, hierarchy, overlapping regions, or no stable organization is a
+     valid result and must be reported instead of forcing assignments.
+   - Controlled audit-family labels, molecule identity/hash, UI projections, genotype, and
+     biological outcomes cannot participate in discovery or category scoring.
+
+   - [ ] Fit candidate continuous, hierarchical, or density-based organization only on
+         calibration contexts and frozen discovery-probe fingerprints. Predeclare model
+         selection, resampling, stability, uncertainty, and complexity rules; do not select
+         a model from final contexts or reserved validation-probe responses.
+   - [ ] Freeze the selected organization and evaluate untouched final contexts. Require
+         discovered neighborhoods or categories to predict reserved validation-probe
+         responses beyond the global fingerprint baseline and meaningful-effect floor;
+         internal compactness or silhouette alone is insufficient.
+   - [ ] Test stability under context/probe resampling, deterministic replay, equivalent
+         species ordering and duplicate splitting, small inventory/concentration/volume/flux
+         perturbations, reasonable runtime-capacity changes, and declared reaction horizons.
+         Report which perturbations are chemically meaningful enough to change assignment.
+   - [ ] Provide assignment uncertainty and an explicit novel/unclassified result. Never
+         force a new context into an existing region when its fingerprint is outside calibrated
+         support or when competing assignments are unresolved.
+   - [ ] Derive human-readable descriptions only after validation from reproducible probe
+         response contrasts. Scope every description to supported probes and horizons; never
+         feed names, assignments, or target proportions back into context generation.
+   - [ ] Expose only qualified continuous coordinates, neighborhoods, hierarchy, categories,
+         uncertainty, and novelty state to UI/evaluation consumers. Version the probe panel,
+         geometry, organization model, and assignment semantics together.
+
+   Completion:
+   - A discrete or hierarchical category system qualifies only when its frozen stability and
+     held-out validation-probe prediction gates pass on untouched final contexts. Otherwise
+     the system explicitly publishes continuous fingerprint geometry without category claims.
+   - Equivalent representations retain the same organization result, local perturbations are
+     stable within calibrated uncertainty, and novel contexts can remain unassigned.
+   - Every exposed description is supported by measured probe responses; no identity/hash,
+     audit-family label, biological result, or UI projection contributed to discovery.
+
+*** Agent Notes
+    [2026-07-15] Added emergent context organization qualification
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Added category-free continuous and hierarchical discovery, held-out probe prediction, resampling and perturbation stability, novelty-aware assignment, and post-validation descriptions. The plan permits no discrete categories when response geometry does not support them.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Retracted invalid response organization
+    Files changed: scripts/audit-projections.mjs, src/components/ui/ChemistryContextCard.vue, src/components/ui/ChemicalTag.vue, src/components/ui/ChemicalModal.vue
+    Docs updated: src/flower/README.md, scripts/README.md, src/components/ui/README.md, src/flower/TODO.org
+    Notes: Removed hard-coded response labels and UI category fallbacks. The context card now exposes only a provisional C64 ecology map. The audit keeps `fc-response-geometry-1` as an exploratory diagnostic with assumed-volume/concentration scaling, source-only and perturbant-only controls, and an empty-system baseline; it no longer emits self-fit cluster, uncertainty, novelty, or class outputs.
+    Status: WAITING
+
+** WAITING Validate qualified chemistry through fixed biological probes
+   Dependency:
+   Run only after "Fix generated chemistry context convergence" passes its exact-chemistry
+   and projection gates. This task remains blocking for closing the overall convergence
+   problem, but its results cannot choose the source inventory, flux, or speciation contract.
+
+   - [ ] Reserve disjoint calibration and final context seeds before qualification. Freeze
+         and version the probe panel, consumer metrics, meaningful-effect floors, coverage
+         requirements, and false-positive limits on calibration data only. Do not evolve,
+         select, or tune genotypes/receptor contracts against final context results.
+   - [ ] Run the frozen panel on untouched final contexts with identical non-chemistry
+         initial state and deterministic replay. Measure receptor reads, selected reaction
+         histories, cell chemistry trajectories, and growth/topology outcomes.
+   - [ ] If behavior remains homogeneous, identify the first failing downstream boundary:
+         chemistry projection, receptor read, expression/reaction selection, or growth.
+         Fix that boundary independently. Reopen chemistry qualification only if its exact
+         ledger or declared projection contract is shown to have regressed.
+
+   Completion:
+   - Predeclared pathway aggregates and the required fraction of probe-context effects
+     exceed both their calibrated noise bounds and meaningful-effect floors on untouched
+     final contexts. Declared negative controls remain below the false-positive limit.
+   - Receptor, reaction-history, and growth outcomes meet the frozen coverage/diversity
+     gates rather than requiring every probe to respond; all probes replay deterministically
+     and no genotype was selected from the result.
+   - Failure keeps the overall convergence problem open even when the chemistry contract
+     itself has qualified.
+
+*** Agent Notes
+    [2026-07-15] Removed leakage and universal-response bias from biological validation
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Split calibration from untouched final contexts, froze meaningful-effect and coverage gates before evaluation, and allowed declared negative controls and legitimately insensitive probes.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added the blocking biological propagation gate
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Added held-out fixed-probe validation after chemistry qualification. It blocks the overall convergence result, localizes the first downstream collapse, and cannot select or tune the chemistry source contract.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Retracted fixed biological propagation qualification
+    Files changed: scripts/audit-projections.mjs, src/flower/TODO.org
+    Docs updated: README.md, src/flower/README.md, scripts/README.md, src/flower/TODO.org
+    Notes: Removed the false biological qualification claim. Biological propagation remains a downstream validation task after exact chemistry and response geometry qualify; receptor/descriptor/reaction/growth results cannot select chemistry or category labels.
+    Status: WAITING
+
+** WAITING Formalize emergent chemistry algebra and projection language
    [2026-07-09] Proper implementation task for the next chemistry model pass.
    Status: TODO
 
@@ -1681,4 +1166,39 @@
     Files changed: src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts
     Docs updated: src/components/lab/README.md, src/flower/TODO.org
     Notes: Replaced the vertically indented storage list with a fixed two-dimensional generation layout. Generation columns advance left-to-right; the active/preferred child continues on its parent's row; each sibling child starts a new row; independent roots start separate rows. SVG elbow connectors occupy the gaps between fixed-size preview cards, and the modal sheet scrolls in both axes without squeezing deep trees.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Replaced context-card preview with motif fingerprint projection
+    Files changed: src/flower/chemicalContextPreview.js, src/components/ui/ChemistryContextCard.vue, tests/mvp/chemistryContextPreview.spec.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: README.md, src/flower/README.md, src/components/ui/README.md, src/components/lab/README.md, src/flower/TODO.org
+    Notes: The shared Lab/Garden context card now derives its 64-cell source preview from the sparse motif/opportunity fingerprint instead of atom-inventory bins plus procedural source-analysis averages. Cell intensity comes from hashed motif feature weight; cell color comes from the dominant source feature kind. The preview remains a lossy source visualization, not a causal response fingerprint or category system.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Applied per-cell motif fingerprint coloring
+    Files changed: src/flower/cell.js, src/flower/molecularSpectrum.js, tests/mvp/phenotypeChemistry.spec.ts
+    Docs updated: README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Cell face and edge colors keep molecular optics as the only RGB source. Cyclic, strained, and exposed free-valence motifs now participate in the molecular optical basis and perturb orbital energy/coupling as chemistry. Cell-level coefficient mixing uses chromophore competition from the same graph-derived molecule RGB so weak carriers cannot wash every cell into one muddy color. A cached signal from the cell's own internal sparse motif/opportunity fingerprint can strengthen local contrast, but it does not assign motif hues or replace molecular RGB channel ordering. The selected global context is not used as a shared color; cells diverge visually only when their absorbed/reacted internal chemistry diverges. Added a regression test for same-species cells with different internal motif proportions.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Made environment supply and transfer membrane/molecule gated
+    Files changed: src/flower/flower.js, src/flower/cell.js, tests/mvp/phenotypeChemistry.spec.ts
+    Docs updated: README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: `absorbExternalChemistry()` still routes through `Cell.absorbChemical()` and now uses an effective membrane state derived from descriptor-gated live chemical ecology plus molecule mobility/permeability/size/field/accessibility. `autoinject` refills each local exterior reservoir only toward exposure-scaled source capacity, and daughter cells split the parent's exterior reservoir instead of receiving a fresh full context. Neighbor transfer now ranks amount by molecule transferability and only moves chemicals down concentration gradients into receptive neighbors.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Reduced growth and relaxation hot-path costs
+    Files changed: src/flower/flower.js, src/flower/cell.js, src/flower/physicsConfig.js, src/flower/physicsXPBD.js, src/flower/physicsXPBD_gpu.js
+    Docs updated: README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Added per-grow pre/post chemistry snapshots for view, membrane, and mass so exterior refill, absorption, and transfer do not repeatedly recompute ecology per species/neighbor check. Batched absorption, transfer, division, and reaction-product insertion defer repeated chemistry revision bumps while preserving one invalidation per changed cell. CPU XPBD final intersection cleanup now has an explicit scan cap, and GPU readback repair throttles at low alpha while continuing visual readback. Local profiling improved the 5000-cell/16-chemical synthetic grow baseline from about 2489 ms to about 885 ms and reduced the synthetic 1860-node CPU XPBD tick from about 8763 ms to about 354 ms.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Fixed gene expression selector collapse
+    Files changed: src/flower/cell.js, tests/mvp/phenotypeChemistry.spec.ts
+    Docs updated: README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Replaced global near-top promoter selection with chemistry/topology/development addressing across the whole genotype followed by promoter ranking inside the addressed local window. This keeps one selected gene per cell tick and keeps chemistry relevance, but prevents a tiny global promoter set from monopolizing expression. A default 80-step diagnostic reached 90 unique expressed genes out of 256 instead of collapsing to a few genes.
     Status: WAITING

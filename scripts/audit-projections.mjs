@@ -5,6 +5,22 @@ import { compileGeneContract, Gene, Genotype } from '../src/flower/genotype.js';
 import { GeneVM } from '../src/flower/genevm.js';
 import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
 import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
+import {
+  generateContextContract,
+} from '../src/flower/contextChemistry.js';
+import {
+  CHEMICAL_RESPONSE_FINGERPRINT_DEFAULTS,
+  CHEMICAL_RESPONSE_FINGERPRINT_VERSION,
+  chemicalResponseFingerprint,
+  createChemicalResponseProbePanel,
+} from '../src/flower/chemicalResponseFingerprint.js';
+import {
+  analyzeChemicalContext,
+} from '../src/flower/chemicalContextAnalysis.js';
+import {
+  buildChemicalMotifFingerprint,
+  chemicalMotifFingerprintDistance,
+} from '../src/flower/chemicalMotifFingerprint.js';
 
 const DESCRIPTOR_LABELS = [
   'stiffness',
@@ -574,7 +590,23 @@ const CONVERGENCE_CONTEXT_VARIANTS = [
     totalAmount: 32,
     contextMode: 'endless',
   },
+  {
+    id: 'inventory-flux-v2-autoinject',
+    generator: 'inventory-v2',
+    contextMode: 'autoinject',
+  },
 ];
+
+const RESPONSE_GEOMETRY_CONTROL = Object.freeze({
+  assumedVolumes: [32],
+  totalConcentrations: [1],
+  perturbantConcentration: CHEMICAL_RESPONSE_FINGERPRINT_DEFAULTS.probeConcentration,
+  trajectorySteps: 4,
+  reactionCandidateLimit: 24,
+  sampleContexts: 4,
+  calibrationPerturbants: 2,
+  heldOutPerturbants: 1,
+});
 
 function cosineSimilarity(left, right) {
   let dot = 0;
@@ -661,6 +693,16 @@ function pairwiseRmsDistances(vectors) {
   return distances;
 }
 
+function pairwiseDistances(items, distanceFn) {
+  const distances = [];
+  for (let left = 0; left < items.length; left++) {
+    for (let right = left + 1; right < items.length; right++) {
+      distances.push(distanceFn(items[left], items[right]));
+    }
+  }
+  return distances;
+}
+
 function ranks(values) {
   const ordered = values
     .map((value, index) => ({ value, index }))
@@ -689,7 +731,32 @@ function distanceRankCorrelation(reference, projection) {
   ])).toFixed(3);
 }
 
+function distanceRankCorrelationByMetric(reference, projection, distanceFn) {
+  const sampleCount = Math.min(reference.length, projection.length);
+  const referenceDistances = pairwiseRmsDistances(reference.slice(0, sampleCount));
+  const projectionDistances = pairwiseDistances(projection.slice(0, sampleCount), distanceFn);
+  if (referenceDistances.length < 3) return 0;
+  const referenceRanks = ranks(referenceDistances);
+  const projectionRanks = ranks(projectionDistances);
+  return +correlation(referenceRanks.map((value, index) => [
+    value,
+    projectionRanks[index],
+  ])).toFixed(3);
+}
+
+function sparseFingerprintDispersion(fingerprints) {
+  return {
+    samples: fingerprints.length,
+    representation: 'sparse featureWeights',
+    featureCount: summarize(fingerprints.map((fingerprint) => Object.keys(fingerprint.featureWeights || {}).length), 3),
+    totalQuantity: summarize(fingerprints.map((fingerprint) => fingerprint.source?.totalQuantity || 0), 4),
+    sparseDistance: summarize(pairwiseDistances(fingerprints, chemicalMotifFingerprintDistance), 4),
+    sketch: vectorDispersion(fingerprints.map((fingerprint) => fingerprint.vector || [])),
+  };
+}
+
 function buildConvergenceContext(seed, variant) {
+  if (variant.generator === 'inventory-v2') return generateContextContract(seed).species;
   const random = seededRandom((seed ^ 0x9e3779b9) >>> 0);
   const chemicals = Array.from({ length: variant.species }, (_, index) => {
     const chemical = new Chemical(`convergence-${variant.id}-${seed}-${index}`);
@@ -757,10 +824,10 @@ function kernelResponseVector(cell, availableEnergy) {
   const entries = [...cell.chemicalContext.values()]
     .filter((item) => item?.chemical && item.amount > 0)
     .sort((left, right) => String(left.chemical.id).localeCompare(String(right.chemical.id)));
-  const probes = entries.map((entry) => [entry.chemical, null]);
+  const interactions = entries.map((entry) => [entry.chemical, null]);
   for (let left = 0; left < entries.length; left++) {
     for (let right = left + 1; right < entries.length; right++) {
-      probes.push([entries[left].chemical, entries[right].chemical]);
+      interactions.push([entries[left].chemical, entries[right].chemical]);
     }
   }
   const counts = new Map();
@@ -771,7 +838,7 @@ function kernelResponseVector(cell, availableEnergy) {
   const environment = Number.isFinite(availableEnergy)
     ? { ...baseEnvironment, availableEnergy }
     : baseEnvironment;
-  for (const [left, right] of probes.slice(0, 32)) {
+  for (const [left, right] of interactions.slice(0, 32)) {
     const result = left.interactionWith(right, environment);
     inc(counts, result.transitionKind || 'NO_OP');
     compatibility.push(result.compatibility || 0);
@@ -860,6 +927,46 @@ function reactionTrajectoryVector(cell, steps = 12) {
   };
 }
 
+function geometryPerturbants(count, offset = 0) {
+  return createChemicalResponseProbePanel(count, { offset });
+}
+
+function controlledResponseVector(source, perturbants) {
+  return chemicalResponseFingerprint(source, {
+    probes: perturbants,
+    assumedVolumes: RESPONSE_GEOMETRY_CONTROL.assumedVolumes,
+    totalConcentrations: RESPONSE_GEOMETRY_CONTROL.totalConcentrations,
+    probeConcentration: RESPONSE_GEOMETRY_CONTROL.perturbantConcentration,
+    reactionSteps: RESPONSE_GEOMETRY_CONTROL.trajectorySteps,
+    reactionCandidateLimit: RESPONSE_GEOMETRY_CONTROL.reactionCandidateLimit,
+  }).vector;
+}
+
+function pairDistance(left, right) {
+  const dimensions = Math.max(1, left.length, right.length);
+  let squared = 0;
+  for (let index = 0; index < dimensions; index++) {
+    const delta = (Number(left[index]) || 0) - (Number(right[index]) || 0);
+    squared += delta * delta;
+  }
+  return Math.sqrt(squared / dimensions);
+}
+
+function nearestNeighborDistances(vectors) {
+  return vectors.map((vector, index) => vectors
+    .map((candidate, candidateIndex) => candidateIndex === index ? Infinity : pairDistance(vector, candidate))
+    .sort((a, b) => a - b)[0] || 0);
+}
+
+function responseGeometrySummary(vectors) {
+  return {
+    exploratory: true,
+    dispersion: vectorDispersion(vectors),
+    pairwiseRmsDistance: summarize(pairwiseRmsDistances(vectors), 5),
+    nearestNeighborRmsDistance: summarize(nearestNeighborDistances(vectors), 5),
+  };
+}
+
 function projectionResponse(source, genotype, contract) {
   const cell = makeConvergenceCell(source, genotype);
   const ecology = Array.from(cell.getChemicalEcologyDescriptor(true));
@@ -916,11 +1023,14 @@ async function chemistryConvergenceAudit() {
         permissiveKernel: [],
         runtimeKernel: [],
         runtimeTrajectory: [],
+        proceduralContext: [],
+        motifFingerprintSketch: [],
         c64: [],
         descriptor8: [],
         receptors: [],
         fixedGenotype: [],
       };
+      const motifFingerprints = [];
       const legalPct = { permissive: [], runtime: [], trajectory: [] };
       const amountSaturation = [];
 
@@ -931,6 +1041,10 @@ async function chemistryConvergenceAudit() {
         }
         layers.traitMoments.push(weightedTraitMoments(source));
         const projection = projectionResponse(source, genotype, contract);
+        layers.proceduralContext.push(analyzeChemicalContext(source).vector);
+        const motifFingerprint = buildChemicalMotifFingerprint(source);
+        motifFingerprints.push(motifFingerprint);
+        layers.motifFingerprintSketch.push(motifFingerprint.vector);
         layers.c64.push(projection.c64);
         layers.descriptor8.push(projection.descriptor8);
         layers.receptors.push(projection.receptors);
@@ -969,20 +1083,65 @@ async function chemistryConvergenceAudit() {
           receptors: summarize(layers.receptors.flat(), 4),
         },
         responseDistanceCorrelation: {
+          proceduralContext: distanceRankCorrelation(layers.runtimeTrajectory, layers.proceduralContext),
+          motifFingerprint: distanceRankCorrelationByMetric(layers.runtimeTrajectory, motifFingerprints, chemicalMotifFingerprintDistance),
+          motifFingerprintSketch: distanceRankCorrelation(layers.runtimeTrajectory, layers.motifFingerprintSketch),
           c64: distanceRankCorrelation(layers.runtimeTrajectory, layers.c64),
           descriptor8: distanceRankCorrelation(layers.runtimeTrajectory, layers.descriptor8),
           receptors: distanceRankCorrelation(layers.runtimeTrajectory, layers.receptors),
           fixedGenotype: distanceRankCorrelation(layers.runtimeTrajectory, layers.fixedGenotype),
         },
-        layers: Object.fromEntries(
-          Object.entries(layers).map(([key, vectors]) => [key, vectorDispersion(vectors)]),
-        ),
+        layers: {
+          ...Object.fromEntries(
+            Object.entries(layers).map(([key, vectors]) => [key, vectorDispersion(vectors)]),
+          ),
+          motifFingerprint: sparseFingerprintDispersion(motifFingerprints),
+        },
       });
     }
 
     return {
       moleculeTraits: vectorDispersion(moleculeTraits),
       variants,
+    };
+  });
+}
+
+async function responseGeometryAudit() {
+  return withSeed(0x6e0a37, async () => {
+    const sampleSeeds = Array.from({ length: RESPONSE_GEOMETRY_CONTROL.sampleContexts }, (_, index) => 2003 + index * 3571);
+    const calibrationPerturbants = geometryPerturbants(RESPONSE_GEOMETRY_CONTROL.calibrationPerturbants, 0);
+    const heldOutPerturbants = geometryPerturbants(RESPONSE_GEOMETRY_CONTROL.heldOutPerturbants, 100);
+    const calibrationVectors = [];
+    const heldOutVectors = [];
+    const sampleIds = [];
+
+    for (const seed of sampleSeeds) {
+      const source = buildConvergenceContext(seed, { generator: 'inventory-v2' });
+      sampleIds.push(`context-${seed}`);
+      calibrationVectors.push(controlledResponseVector(source, calibrationPerturbants));
+      heldOutVectors.push(controlledResponseVector(source, heldOutPerturbants));
+    }
+
+    return {
+      version: CHEMICAL_RESPONSE_FINGERPRINT_VERSION,
+      controls: {
+        assumedVolumes: RESPONSE_GEOMETRY_CONTROL.assumedVolumes,
+        totalConcentrations: RESPONSE_GEOMETRY_CONTROL.totalConcentrations,
+        perturbantConcentration: RESPONSE_GEOMETRY_CONTROL.perturbantConcentration,
+        trajectorySteps: RESPONSE_GEOMETRY_CONTROL.trajectorySteps,
+        reactionCandidateLimit: RESPONSE_GEOMETRY_CONTROL.reactionCandidateLimit,
+        sampleContexts: RESPONSE_GEOMETRY_CONTROL.sampleContexts,
+        contrast: 'exposed minus source-only control minus perturbant-only control plus empty-system baseline',
+        response: 'paired chemistry-only source/probe/empty controlled fingerprint',
+        limitation: 'routine audit uses a small smoke sample; assumedVolumes define diagnostic chemistry compartments and runtime still has no independent compartment-volume state',
+        calibrationPerturbants: calibrationPerturbants.length,
+        heldOutPerturbants: heldOutPerturbants.length,
+      },
+      sampleIds,
+      calibration: responseGeometrySummary(calibrationVectors),
+      heldOut: responseGeometrySummary(heldOutVectors),
+      calibrationHeldOutDistanceCorrelation: distanceRankCorrelation(calibrationVectors, heldOutVectors),
     };
   });
 }
@@ -1267,7 +1426,6 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
     const chiralities = new Set();
     const candidateOperators = new Map();
     const selectedOperators = new Map();
-    const archetypes = new Map();
     const chemicals = [];
 
     for (let i = 0; i < count; i++) {
@@ -1275,7 +1433,6 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
       chemicals.push(chemical);
       const molecular = chemical.deriveMolecularProperties();
       for (const key of Object.keys(props)) props[key].push(molecular[key] || 0);
-      inc(archetypes, molecular.archetype || 'unknown');
       const traits = chemical.getTraitVector();
       traitLabels.forEach((label, index) => formalTraits[label].push(traits[index] || 0));
       const projection = chemical.getRenderProjection();
@@ -1334,7 +1491,6 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
     return {
       seed,
       sampledChemicals: count,
-      archetypes: sortedCounts(archetypes),
       properties: Object.fromEntries(Object.entries(props).map(([key, values]) => [key, summarize(values)])),
       formalTraits: Object.fromEntries(Object.entries(formalTraits).map(([key, values]) => [key, summarize(values)])),
       optical: Object.fromEntries(Object.entries(optical).map(([key, values]) => [key, summarize(values)])),
@@ -1535,21 +1691,12 @@ function buildFindings(report) {
       detail: missingOperators.join(', '),
     });
   }
-  const dominantArchetype = dominantShare(report.chemicalSample.archetypes);
-  if (dominantArchetype?.pct > 60) {
-    findings.push({
-      area: 'chemistry',
-      signal: 'generated context archetype skew',
-      detail: `${dominantArchetype.key} is ${dominantArchetype.pct}% of sampled generated molecules`,
-    });
-  }
-
   const staticGc = dominantShare(report.geneSample.gcReads);
   if (staticGc?.pct > 70) {
     findings.push({
       area: 'genotype-vm',
       signal: 'descriptor sensing skew in generated gene execution',
-      detail: `GC reads ${staticGc.key} ${staticGc.pct}% of the time in generated-gene probes`,
+      detail: `GC reads ${staticGc.key} ${staticGc.pct}% of the time in generated-gene samples`,
     });
   }
 
@@ -1777,6 +1924,7 @@ async function main() {
     geneSample,
     scenarios,
     chemistryConvergenceAudit: await chemistryConvergenceAudit(),
+    responseGeometryAudit: await responseGeometryAudit(),
     contextPaletteAudit: await contextPaletteAudit(),
     syntheticProjectionCapAudit: syntheticProjectionCapAudit(),
   };

@@ -22,6 +22,9 @@
         <button type="button" @click="cycleLabels" class="fc-control h-9 px-3" aria-label="Change molecule labels">
           Labels: {{ ['Off', 'Topology', 'Full'][showLabels] }}
         </button>
+        <button type="button" @click="toggleMotifDisplay" class="fc-control h-9 px-3" :class="{ 'fc-control-primary': motifDisplayMode }" aria-label="Toggle motif fingerprint display mode">
+          Motifs: {{ motifDisplayMode ? 'On' : 'Off' }}
+        </button>
         <button type="button" @click="reactRandomPair" class="fc-control fc-control-primary h-9 px-3"><Zap :size="13" />React</button>
         <button type="button" @click="addRandomChemicals" class="fc-control fc-control-accent h-9 px-3"><Shuffle :size="13" />Random</button>
         <button type="button" @click="saveCurrentContext" title="Keep session context" aria-label="Keep session context" class="fc-icon-button !h-9 !w-9 text-primary-300">
@@ -44,6 +47,108 @@
       :enable-physics="true"
       class="absolute inset-0 w-full h-full z-10 touch-none"
     />
+    <aside v-if="motifDisplayMode" class="motif-inspector fc-surface">
+      <div class="motif-inspector-header">
+        <div class="min-w-0">
+          <b>Motif fingerprint</b>
+          <small>Same source preview map as Lab context dropdown.</small>
+        </div>
+        <div class="flex gap-1">
+          <button type="button" class="fc-control h-8 px-2" @click="refreshMotifSnapshot">Refresh</button>
+          <button type="button" class="fc-icon-button !h-8 !w-8" aria-label="Close motif fingerprint display" @click="motifDisplayMode = false"><X :size="13" /></button>
+        </div>
+      </div>
+
+      <div v-if="motifSnapshot" class="motif-inspector-body custom-scrollbar">
+        <div class="motif-visual-row">
+          <span class="motif-preview-map" role="img" aria-label="Chemical source preview from sparse graph motif fingerprint">
+            <i
+              v-for="cell in motifPreviewCells"
+              :key="cell.key"
+              class="motif-preview-cell"
+              :class="`chemistry-${cell.color}`"
+              :style="{ opacity: cell.opacity }"
+            />
+          </span>
+          <div class="min-w-0">
+            <b>{{ motifSnapshot.version }}</b>
+            <small>{{ motifSnapshot.context.featureCount }} context features · {{ motifSnapshot.molecules.length }} molecules</small>
+          </div>
+        </div>
+
+        <div class="motif-selected-preview">
+          <Chemical3DPreview
+            v-if="selectedMotifMolecule"
+            :key="selectedMotifMolecule.id"
+            :chemical="selectedMotifMolecule.chemical"
+            :show-labels="1"
+            :enable-physics="false"
+            :enable-controls="false"
+            :camera-distance="24"
+          />
+          <div v-else class="motif-context-selected">
+            <span class="motif-preview-map large">
+              <i
+                v-for="cell in motifPreviewCells"
+                :key="`large-${cell.key}`"
+                class="motif-preview-cell"
+                :class="`chemistry-${cell.color}`"
+                :style="{ opacity: cell.opacity }"
+              />
+            </span>
+          </div>
+        </div>
+
+        <div class="motif-scope-list">
+          <button
+            type="button"
+            :class="{ active: selectedMotifScope === 'context' }"
+            @click="selectMotifScope('context')"
+          >
+            <span>Context</span>
+            <small>{{ motifSnapshot.context.featureCount }} features</small>
+          </button>
+          <button
+            v-for="molecule in motifSnapshot.molecules"
+            :key="molecule.id"
+            type="button"
+            :class="{ active: selectedMotifScope === molecule.id }"
+            @click="selectMotifScope(molecule.id)"
+          >
+            <span>M{{ molecule.index + 1 }} · {{ molecule.atomCount }} atoms</span>
+            <small>{{ molecule.notation }}</small>
+          </button>
+        </div>
+
+        <div class="motif-family-list">
+          <button type="button" :class="{ active: selectedMotifKind === 'all' }" @click="selectedMotifKind = 'all'">All</button>
+          <button
+            v-for="row in selectedMotifView.kindRows"
+            :key="row.kind"
+            type="button"
+            :class="{ active: selectedMotifKind === row.kind }"
+            @click="selectedMotifKind = row.kind"
+          >
+            {{ row.label }} <small>{{ row.count }}</small>
+          </button>
+        </div>
+
+        <div class="motif-feature-list">
+          <article v-for="feature in selectedMotifFeatures" :key="feature.key">
+            <div>
+              <span>{{ motifKindLabel(feature.kind) }}</span>
+              <strong>{{ feature.weight.toFixed(5) }}</strong>
+            </div>
+            <p>{{ feature.description }}</p>
+          </article>
+        </div>
+      </div>
+
+      <div v-else class="motif-empty">
+        <p>No motif snapshot yet.</p>
+        <button type="button" class="fc-control fc-control-primary h-9 px-3" @click="refreshMotifSnapshot">Analyze current molecules</button>
+      </div>
+    </aside>
     <div class="absolute bottom-2 inset-x-2 pointer-events-auto fc-surface flex flex-col z-50 transition-[height] duration-300 overflow-hidden" :class="isFolded ? 'h-12' : 'h-[62%] max-h-[calc(100%_-_3.5rem)]'">
       <div class="flex items-center justify-between px-2 h-12 shrink-0 border-b border-glass-border bg-dark-950 cursor-pointer" @click="isFolded = !isFolded">
         <div class="fc-segmented flex-1" @click.stop>
@@ -180,7 +285,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref, computed, watch, nextTick } from "vue";
+import { onMounted, ref, computed, watch, nextTick, toRaw } from "vue";
 import { ChevronDown, FolderOpen, Save, Shuffle, Trash2, X, Zap } from "lucide-vue-next";
 import { Chemical } from "../flower/chemical.js";
 import PeriodicTable from "./lab/PeriodicTable.vue";
@@ -189,12 +294,21 @@ import ChemicalTag from "./ui/ChemicalTag.vue";
 import { useFlowerStore } from "../store/flowerStore";
 import { useChemicalStore } from "../store/chemicalStore";
 import { useUiStore } from "../store/uiStore";
+import { buildChemicalMotifFingerprint } from "../flower/chemicalMotifFingerprint.js";
+import {
+  CHEMICAL_CONTEXT_PREVIEW_FAMILIES,
+  chemicalContextPreviewCells,
+} from "../flower/chemicalContextPreview.js";
 
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();
 const uiStore = useUiStore();
 const isFolded = ref(true);
 const activeTab = ref('Builder');
+const motifDisplayMode = ref(false);
+const motifSnapshot = ref(null);
+const selectedMotifScope = ref('context');
+const selectedMotifKind = ref('all');
 const showLabels = ref(1);
 const showLoadContextModal = ref(false);
 const showClearConfirm = ref(false);
@@ -242,6 +356,159 @@ const contextStats = computed(() => {
     signal: { val: totals.signal / count, max: 1, color: 'purple' }
   };
 });
+
+const MOTIF_KIND_LABELS = Object.freeze({
+  'atom.composition': 'Atom composition',
+  'atom.field': 'Atom field sites',
+  'bond.field': 'Bond fields',
+  'context.scale': 'Source quantity',
+  'molecule.composition': 'Whole composition',
+  'molecule.field': 'Whole field/energy',
+  'molecule.topology': 'Whole topology',
+  'motif.exact': 'Exact local motifs',
+  'motif.family': 'Local motif families',
+  'motif.fragment': 'Fragment motifs',
+  'motif.fragment.local': 'Fragment-local motifs',
+  'opportunity.pair.distinct': 'Distinct-pair opportunities',
+  'opportunity.pair.same': 'Same-species opportunities',
+  'opportunity.unary': 'Unary opportunities',
+  'stereo.candidate': 'Stereo candidates',
+  'topology.articulation': 'Articulation sites',
+  'topology.block': 'Block-cut topology',
+  'topology.bridge': 'Bridge bonds',
+  'topology.centrality': 'Centrality fields',
+  'topology.distance': 'Graph-distance fields',
+  'topology.fieldCorrelation': 'Field autocorrelation',
+  'topology.fragment': 'Weak-bond fragments',
+  'topology.pathState': 'Path state',
+  'topology.repeat': 'Repeated fragments',
+  'topology.ringSystem': 'Ring systems',
+  'topology.role': 'Topology roles',
+  'topology.spectrum': 'Graph spectrum',
+});
+
+function motifKindLabel(kind) {
+  return MOTIF_KIND_LABELS[kind] || kind;
+}
+
+function motifKindRowsFor(features) {
+  const rows = new Map();
+  for (const feature of features || []) {
+    const row = rows.get(feature.kind) || { kind: feature.kind, label: motifKindLabel(feature.kind), count: 0, weight: 0 };
+    row.count += 1;
+    row.weight += feature.weight;
+    rows.set(feature.kind, row);
+  }
+  return [...rows.values()]
+    .map((row) => ({ ...row, weight: row.weight.toFixed(4) }))
+    .sort((left, right) => Number(right.weight) - Number(left.weight) || left.label.localeCompare(right.label));
+}
+
+function cloneChemicalForMotif(source, index) {
+  const raw = toRaw(source);
+  const clone = new Chemical(`motif_snapshot_${index}`);
+  clone.nodes = (raw.nodes || []).map((node, nodeIndex) => ({
+    id: Number.isFinite(node.id) ? node.id : nodeIndex,
+    atomId: `motif_snapshot_${index}_${nodeIndex}`,
+    type: node.type,
+    charge: node.charge || 0,
+    chirality: node.chirality || 0,
+  }));
+  clone.edges = (raw.edges || []).map((edge) => {
+    if (Array.isArray(edge)) return [edge[0], edge[1], edge[2] || 0];
+    return [edge.a, edge.b, edge.type || 0];
+  });
+  clone.topology = [];
+  clone.initTopology?.();
+  return clone;
+}
+
+function summarizeMotifFingerprint(fingerprint) {
+  return {
+    version: fingerprint.version,
+    featureCount: fingerprint.features.length,
+    features: fingerprint.features.slice(0, 96),
+    kindRows: motifKindRowsFor(fingerprint.features),
+  };
+}
+
+function refreshMotifSnapshot() {
+  const molecules = contextMolecules.value.map((chemical, index) => {
+    const clone = cloneChemicalForMotif(chemical, index);
+    const fingerprint = buildChemicalMotifFingerprint([{ chemical: clone, amount: 1 }]);
+    return {
+      id: `molecule:${index}`,
+      index,
+      notation: clone.generateRationalNotation(0),
+      atomCount: clone.nodes.length,
+      bondCount: clone.edges.length,
+      chemical: clone,
+      ...summarizeMotifFingerprint(fingerprint),
+    };
+  });
+  const contextFingerprint = buildChemicalMotifFingerprint(molecules.map((molecule) => ({
+    chemical: molecule.chemical,
+    amount: 1,
+  })));
+  motifSnapshot.value = {
+    version: contextFingerprint.version,
+    previewCells: chemicalContextPreviewCells(molecules.map((molecule) => ({
+      molecule: molecule.chemical.serialize(),
+      amount: 1,
+    }))),
+    context: {
+      id: 'context',
+      title: 'Context mixture',
+      ...summarizeMotifFingerprint(contextFingerprint),
+    },
+    molecules,
+  };
+  selectedMotifScope.value = 'context';
+  selectedMotifKind.value = 'all';
+}
+
+function selectMotifScope(scope) {
+  selectedMotifScope.value = scope;
+  selectedMotifKind.value = 'all';
+}
+
+function toggleMotifDisplay() {
+  motifDisplayMode.value = !motifDisplayMode.value;
+  if (motifDisplayMode.value) {
+    refreshMotifSnapshot();
+  }
+}
+
+const selectedMotifView = computed(() => {
+  const snapshot = motifSnapshot.value;
+  if (!snapshot) return { title: 'No snapshot', featureCount: 0, features: [], kindRows: [] };
+  if (selectedMotifScope.value === 'context') return snapshot.context;
+  const molecule = snapshot.molecules.find((entry) => entry.id === selectedMotifScope.value);
+  if (!molecule) return snapshot.context;
+  return {
+    ...molecule,
+    title: `M${molecule.index + 1} · ${molecule.atomCount} atoms / ${molecule.bondCount} bonds`,
+  };
+});
+
+const selectedMotifFeatures = computed(() => selectedMotifView.value.features
+  .filter((feature) => selectedMotifKind.value === 'all' || feature.kind === selectedMotifKind.value)
+  .slice(0, 48));
+
+const selectedMotifMolecule = computed(() => {
+  if (!motifSnapshot.value || selectedMotifScope.value === 'context') return null;
+  return motifSnapshot.value.molecules.find((entry) => entry.id === selectedMotifScope.value) || null;
+});
+
+const motifPreviewCells = computed(() => (motifSnapshot.value?.previewCells || [])
+  .map((cell, index) => {
+    const value = Math.max(0, Math.min(1, Number(cell.value) || 0));
+    return {
+      key: index,
+      color: cell.family || CHEMICAL_CONTEXT_PREVIEW_FAMILIES[index] || 'material',
+      opacity: (0.06 + (value ** 0.55) * 0.94).toFixed(3),
+    };
+  }));
 
 function initDefaultMolecules() {
   if (contextMolecules.value.length === 0) {
@@ -534,4 +801,188 @@ watch(activeTab, (t) => {
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 2px; }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.2); }
+.motif-inspector {
+  position: absolute;
+  right: 0.5rem;
+  top: 3.75rem;
+  z-index: 55;
+  display: flex;
+  max-height: calc(100% - 8.5rem);
+  width: min(22rem, calc(100vw - 1rem));
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+}
+.motif-inspector-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 0.65rem;
+}
+.motif-inspector-header b,
+.motif-visual-row b {
+  display: block;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.72rem;
+  line-height: 1.1;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.motif-inspector-header small,
+.motif-visual-row small,
+.motif-scope-list small {
+  display: block;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 0.62rem;
+  line-height: 1.2;
+}
+.motif-inspector-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.55rem;
+  overflow: auto;
+  padding: 0.65rem;
+}
+.motif-visual-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.motif-preview-map {
+  display: grid;
+  height: 3.5rem;
+  width: 3.5rem;
+  flex-shrink: 0;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.375rem;
+  background: #0d0d0d;
+  padding: 0.25rem;
+}
+.motif-preview-map.large {
+  height: 6.5rem;
+  width: 6.5rem;
+}
+.motif-preview-cell {
+  display: block;
+  min-height: 0;
+  min-width: 0;
+  border-radius: 1px;
+  background: currentColor;
+}
+.motif-selected-preview {
+  position: relative;
+  height: 9rem;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.75rem;
+  background: rgba(0, 0, 0, 0.45);
+}
+.motif-context-selected {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+}
+.motif-scope-list,
+.motif-family-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.motif-scope-list button,
+.motif-family-list button {
+  max-width: 10rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.55rem;
+  background: rgba(26, 26, 26, 0.86);
+  padding: 0.4rem 0.5rem;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.65);
+}
+.motif-family-list button {
+  font-size: 0.65rem;
+  line-height: 1.1;
+}
+.motif-family-list small {
+  margin-left: 0.2rem;
+  color: rgba(255, 255, 255, 0.35);
+}
+.motif-scope-list button.active,
+.motif-family-list button.active {
+  border-color: rgba(2, 254, 127, 0.65);
+  background: rgba(2, 254, 127, 0.1);
+  color: rgba(210, 255, 230, 0.95);
+}
+.motif-scope-list span {
+  display: block;
+  color: inherit;
+  font-size: 0.67rem;
+  line-height: 1.1;
+}
+.motif-scope-list small {
+  max-width: 8.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.motif-feature-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.motif-feature-list article {
+  border-left: 2px solid rgba(2, 254, 127, 0.35);
+  background: rgba(0, 0, 0, 0.24);
+  padding: 0.45rem 0.5rem;
+}
+.motif-feature-list article > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.motif-feature-list span {
+  color: rgba(2, 254, 127, 0.8);
+  font-size: 0.65rem;
+}
+.motif-feature-list strong {
+  color: rgba(255, 255, 255, 0.8);
+  font-family: monospace;
+  font-size: 0.62rem;
+}
+.motif-feature-list p,
+.motif-empty p {
+  margin: 0.2rem 0 0;
+  color: rgba(255, 255, 255, 0.64);
+  font-size: 0.68rem;
+  line-height: 1.35;
+}
+.motif-empty {
+  padding: 0.75rem;
+}
+.chemistry-material { @apply text-chemistry-material; }
+.chemistry-structure { @apply text-chemistry-structure; }
+.chemistry-transport { @apply text-chemistry-transport; }
+.chemistry-energy { @apply text-chemistry-energy; }
+.chemistry-field { @apply text-chemistry-field; }
+.chemistry-reaction { @apply text-chemistry-reaction; }
+.chemistry-persistence { @apply text-chemistry-persistence; }
+.chemistry-motif { @apply text-chemistry-motif; }
+.chemistry-strain { @apply text-chemistry-strain; }
+@media (max-width: 700px) {
+  .motif-inspector {
+    left: 0.5rem;
+    right: 0.5rem;
+    top: 6.5rem;
+    width: auto;
+    max-height: calc(100% - 11rem);
+  }
+}
 </style>

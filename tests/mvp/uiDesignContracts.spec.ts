@@ -19,7 +19,7 @@ import chemicalModalSource from '../../src/components/ui/ChemicalModal.vue?raw';
 import iconContainerSource from '../../src/components/ui/IconContainer.vue?raw';
 import progressBarSource from '../../src/components/ui/ProgressBar.vue?raw';
 import guideAppSource from '../../src/guide/GuideApp.vue?raw';
-import { designTokens, palette } from '../../src/designTokens.js';
+import { chemistryPalette, designTokens, palette } from '../../src/designTokens.js';
 import tailwindConfig from '../../tailwind.config.js';
 
 describe('mobile UI design contracts', () => {
@@ -39,6 +39,8 @@ describe('mobile UI design contracts', () => {
     expect(tailwindConfig.theme.extend.colors.primary).toBe(palette.primary);
     expect(tailwindConfig.theme.extend.colors.pink).toBe(palette.accent);
     expect(tailwindConfig.theme.extend.colors.dark).toBe(palette.dark);
+    expect(designTokens.colors.chemistry).toBe(chemistryPalette);
+    expect(tailwindConfig.theme.extend.colors.chemistry).toBe(chemistryPalette);
     expect(authenticationGateSource).toMatch(/designTokens\.logo/);
     expect(bottomNavigationSource).toMatch(/item\.brand[\s\S]*designTokens\.logo[\s\S]*id: 'lab'[\s\S]*brand: true/);
     expect(guideAppSource).toMatch(/designTokens\.logo/);

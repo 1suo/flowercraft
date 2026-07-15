@@ -20,7 +20,15 @@ import lineageTreeDialogSource from '../../src/components/lab/LineageTreeDialog.
 import bottomNavigationSource from '../../src/components/layout/BottomNavigation.vue?raw';
 import contextChemistryEditorSource from '../../src/components/lab/ContextChemistryEditor.vue?raw';
 import periodicTableSource from '../../src/components/lab/PeriodicTable.vue?raw';
+import chemistryContextCardSource from '../../src/components/ui/ChemistryContextCard.vue?raw';
+import chemistryContextHelpersSource from '../../src/components/ui/chemistryContext.js?raw';
+import chemicalTagSource from '../../src/components/ui/ChemicalTag.vue?raw';
+import chemicalModalSource from '../../src/components/ui/ChemicalModal.vue?raw';
+import chemicalEcologySource from '../../src/flower/chemicalEcology.js?raw';
+import chemicalContextPreviewSource from '../../src/flower/chemicalContextPreview.js?raw';
+import chemicalResponseFingerprintSource from '../../src/flower/chemicalResponseFingerprint.js?raw';
 import uiReadmeSource from '../../src/components/ui/README.md?raw';
+import auditProjectionsSource from '../../scripts/audit-projections.mjs?raw';
 
 const componentVueFiles = import.meta.glob('../../src/components/**/*.vue', { query: '?raw', import: 'default' });
 
@@ -311,16 +319,43 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/contextHashLabel\(generation\)/);
     expect(phylogeneticTreeSource).toMatch(/\^\[0-9a-f\]\{12,\}/);
     expect(phylogeneticTreeSource).toMatch(/localContexts\(activeGeneration\)[\s\S]*selectSavedContext\(context\)/);
-    expect(phylogeneticTreeSource).toMatch(/contextRoseLabel\(context\)[\s\S]*contextKind\(activeGeneration, context\)/);
+    expect(phylogeneticTreeSource).toMatch(/ChemistryContextCard[\s\S]*contextKind\(activeGeneration, context\)/);
+    expect(gardenTabSource).toMatch(/ChemistryContextCard[\s\S]*placementContextStatus\(context\)[\s\S]*confirmPlacementContext\(context\)/);
     expect(phylogeneticTreeSource).toMatch(/sourceOpen[\s\S]*externalContexts\(activeGeneration\)/);
-    expect(phylogeneticTreeSource).toMatch(/ROSE_TRAITS[\s\S]*persistence[\s\S]*reactivity[\s\S]*energy[\s\S]*mobility[\s\S]*field[\s\S]*motifEntropy/);
-    expect(phylogeneticTreeSource).toMatch(/contextRoseValues = \(entry: any\)[\s\S]*item\?\.amount[\s\S]*getFormalSummary\(\)/);
-    expect(phylogeneticTreeSource).toMatch(/contextDisplayName[\s\S]*replace\(\/\\bcontext\\b\/gi, ''\)/);
+    expect(chemistryContextCardSource).toMatch(/chemicalContextPreviewCells\(source\.value\)/);
+    expect(chemistryContextCardSource).toMatch(/CHEMICAL_CONTEXT_PREVIEW_FAMILIES/);
+    expect(chemistryContextCardSource).toMatch(/grid-cols-8 grid-rows-8/);
+    expect(chemistryContextCardSource).toMatch(/requestIdleCallback/);
+    expect(chemistryContextCardSource).not.toMatch(/C64 map|Provisional C64 ecology map/);
+    expect(chemicalContextPreviewSource).toMatch(/CHEMICAL_CONTEXT_PREVIEW_VERSION = 'fc-chemical-context-preview-2'/);
+    expect(chemicalContextPreviewSource).toMatch(/buildChemicalMotifFingerprint\(sourceOrContract/);
+    expect(chemicalContextPreviewSource).not.toMatch(/atomInventoryOf|analyzeChemicalContext/);
+    expect(chemistryContextCardSource).not.toMatch(/probe|responseClass|contextReactionFingerprint/i);
+    expect(chemicalTagSource).not.toMatch(/deriveMolecularProperties\?\.\(\)\.archetype/);
+    expect(chemicalModalSource).not.toMatch(/archetype: 'Unknown'/);
+    expect(chemicalEcologySource).toMatch(/canonicalEntries[\s\S]*new Float32Array\(64\)[\s\S]*ecology\[16 \+ index\][\s\S]*TAIL_TRAITS[\s\S]*ecology\[63\]/);
+    expect(chemicalEcologySource).not.toMatch(/ECOLOGY_DETAIL_LIMIT|hashUnit/);
+    expect(chemistryContextHelpersSource).toMatch(/chemistryContextSourceFingerprint[\s\S]*JSON\.stringify\(chemistryContextSource\(context\)\)/);
+    expect(phylogeneticTreeSource).toMatch(/:key="`\$\{context\.id\}:\$\{contextSourceFingerprint\(context\)\}`"/);
+    expect(gardenTabSource).toMatch(/:key="`\$\{context\.id\}:\$\{contextSourceFingerprint\(context\)\}`"/);
+    expect(chemistryContextCardSource).not.toMatch(/context-rose|ROSE_|<svg|<text|molecules|weightedQuantile|PREVIEW_TRAITS/);
+    expect(rendererSource).toMatch(/Number\(item\?\.quantity \?\? item\?\.amount\)[\s\S]*amount,/);
+    expect(rendererSource).not.toMatch(/amount: Math\.max\(1, Number\(item\.amount\)/);
+    expect(chemicalResponseFingerprintSource).toMatch(/CHEMICAL_RESPONSE_FINGERPRINT_VERSION = 'fc-chemical-response-fingerprint-1'/);
+    expect(chemicalResponseFingerprintSource).toMatch(/controlledChemicalContrast\(exposed, sourceControl, probeControl, emptyControl\)/);
+    expect(chemicalResponseFingerprintSource).toMatch(/createChemicalResponseProbePanel/);
+    expect(auditProjectionsSource).toMatch(/CHEMICAL_RESPONSE_FINGERPRINT_VERSION/);
+    expect(auditProjectionsSource).toMatch(/chemicalResponseFingerprint\(source/);
+    expect(auditProjectionsSource).toMatch(/contrast: 'exposed minus source-only control minus perturbant-only control plus empty-system baseline'/);
+    expect(auditProjectionsSource).toMatch(/assumedVolumes/);
+    expect(auditProjectionsSource).toMatch(/responseGeometryAudit: await responseGeometryAudit\(\)/);
+    expect(auditProjectionsSource).not.toMatch(/contextResponseClass|contextReactionFingerprint|archetypes: sortedCounts|dbscan|clusterCandidates|novelSamples|uncertainty/);
+    expect(chemistryContextHelpersSource).toMatch(/chemistryContextName[\s\S]*replace\(\/\\bcontext\\b\/gi, ''\)/);
     expect(phylogeneticTreeSource).not.toMatch(/contextCompounds|context-glyph/);
     expect(phylogeneticTreeSource).toMatch(/canRemoveLibraryContext\(activeGeneration, context\)[\s\S]*class="context-remove fc-icon-button"[\s\S]*removeSavedContext\(context\)/);
     expect(phytoLabSource).toMatch(/@remove-context="removeSavedContext"[\s\S]*lineageStore\.removeContextVariant\(activeNode\.value\.id, context\.id\)/);
     expect(lineageStoreSource).toMatch(/removeContextVariant = \(nodeId, contextId\)[\s\S]*contextId === activeId[\s\S]*contextLibrary: node\.contextLibrary\.filter/);
-    expect(phylogeneticTreeSource).toMatch(/const contextBadgeLabel[\s\S]*replace\(\/\^ctx/);
+    expect(chemistryContextHelpersSource).toMatch(/chemistryContextShortId[\s\S]*replace\(\/\^ctx/);
     expect(phylogeneticTreeSource).toMatch(/class="lineage-actions"[\s\S]*class="mint[^"]*fc-control-chain[\s\S]*class="context-menu"[\s\S]*Teleport to="body"[\s\S]*class="context-menu-panel fc-menu"[\s\S]*class="context-create fc-icon-button fc-control-accent"[\s\S]*emit\('new-context'\)/);
     expect(phylogeneticTreeSource).not.toMatch(/class="generation-actions"/);
     expect(phylogeneticTreeSource).not.toMatch(/class="context-new"/);
@@ -416,9 +451,10 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenStoreSource).toMatch(/const forgetNodes = \(nodeIds\)[\s\S]*items\.value = items\.value\.filter\(\(item\) => !removed\.has\(item\.nodeId\)\)[\s\S]*persistLocalState\(\)/);
   });
 
-  it('uses the five production tabs and keeps chemistry inside Lab context editing', () => {
+  it('uses the five production tabs and exposes Chemistry only with dev tabs', () => {
     expect(bottomNavigationSource).toMatch(/'chain'[\s\S]*'garden'[\s\S]*'lab'[\s\S]*'market'[\s\S]*'social'/);
-    expect(bottomNavigationSource).not.toMatch(/id: 'chemistry'/);
+    expect(bottomNavigationSource).toMatch(/props\.devFeatures \? \[\{ id: 'chemistry', label: 'CHEM'/);
+    expect(bottomNavigationSource).toMatch(/id: 'chemistry'[\s\S]*id: 'evolution'[\s\S]*id: 'guide'/);
     expect(labPanelSource).toMatch(/workflowMode === 'chemical-context'[\s\S]*ContextChemistryEditor/);
     expect(labPanelSource).not.toMatch(/showContextModal|Load Chemical Context|header-context-actions|header-tools|Save current context/);
     expect(labPanelSource).not.toMatch(/ChemicalRenderer/);

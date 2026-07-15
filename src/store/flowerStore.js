@@ -3,6 +3,12 @@ import { ref, computed } from "vue";
 import exampleGenotypes from "../data/exampleGenotypes.json";
 import { Flower } from "../flower/flower";
 import { Chemical } from "../flower/chemical";
+import {
+  CONTEXT_CHEMISTRY_VERSION,
+  contextContractFromSource,
+  contextSourceFromContract,
+  generateContextContract,
+} from "../flower/contextChemistry.js";
 import { Genotype, Gene } from "../flower/genotype";
 import { config } from "../config";
 import { Address, beginCell, Cell, Dictionary, storeMessage, toNano } from "@ton/core";
@@ -56,7 +62,7 @@ export const useFlowerStore = defineStore("flower", () => {
   const mutationRangeStart = ref(0);
   const mutationRangeEnd = ref(config.genotype.defaults.geneCount * config.genotype.defaults.geneLength);
   const contextMultiplier = ref(1);
-  const defaultContextAmount = ref(2000);
+  const defaultContextAmount = ref(4);
   const defaultContextCount = ref(12);
   const newLineageGeneCount = ref(config.genotype.defaults.geneCount);
   const newLineageGeneLength = ref(config.genotype.defaults.geneLength);
@@ -87,12 +93,15 @@ export const useFlowerStore = defineStore("flower", () => {
   const serializeContextChemical = (chemical, amount) => ({
     molecule: chemical.serialize(),
     amount,
+    quantity: amount,
   });
 
-  const createGeneratedContextItem = (index) => {
-    const chemical = new Chemical(`env_${index}`);
-    chemical.generateRandom(Math.floor(Math.random() * 8) + 2);
-    return serializeContextChemical(chemical, defaultContextAmount.value);
+  let contextGenerationSerial = 0;
+  const createGeneratedContextSource = () => {
+    const seed = globalThis.crypto?.randomUUID?.()
+      || `${Date.now()}:${contextGenerationSerial++}:${Math.random()}`;
+    const contract = generateContextContract(seed);
+    return contextSourceFromContract(contract);
   };
 
   const normalizeContextSource = (source) => {
@@ -104,8 +113,15 @@ export const useFlowerStore = defineStore("flower", () => {
           || item?.serialize?.()
           || (Array.isArray(item?.nodes) ? item : null)
           || (item?.notation ? item : null);
-        const amount = Math.max(1, Number(item?.amount) || defaultContextAmount.value);
-        return molecule ? { molecule, amount } : null;
+        const amount = Math.max(0.000001, Number(item?.quantity ?? item?.amount) || defaultContextAmount.value);
+        return molecule ? {
+          molecule,
+          amount,
+          quantity: amount,
+          ...(item?.context && typeof item.context === 'object'
+            ? { context: JSON.parse(JSON.stringify(item.context)) }
+            : {}),
+        } : null;
       })
       .filter(Boolean);
   };
@@ -116,47 +132,30 @@ export const useFlowerStore = defineStore("flower", () => {
     return normalized.map((item) => ({
       molecule: JSON.parse(JSON.stringify(item.molecule)),
       amount: item.amount,
+      quantity: item.quantity,
+      ...(item.context ? { context: JSON.parse(JSON.stringify(item.context)) } : {}),
     }));
   };
 
   const ensureEnvironmentContextSource = () => {
     if (!environmentContextSource.value?.length) {
-      environmentContextSource.value = Array.from(
-        { length: defaultContextCount.value },
-        (_, index) => createGeneratedContextItem(index),
-      );
+      environmentContextSource.value = createGeneratedContextSource();
       environmentContextSourceKind.value = "generated";
     }
     return environmentContextSource.value;
   };
 
   const regenerateEnvironmentContextSource = () => {
-    environmentContextSource.value = Array.from(
-      { length: defaultContextCount.value },
-      (_, index) => createGeneratedContextItem(index),
-    );
+    environmentContextSource.value = createGeneratedContextSource();
     environmentContextSourceKind.value = "generated";
     return cloneContextSource(environmentContextSource.value);
-  };
-
-  const updateGeneratedContextSource = () => {
-    if (environmentContextSourceKind.value !== "generated" || !environmentContextSource.value?.length) return;
-
-    const nextSource = environmentContextSource.value
-      .slice(0, defaultContextCount.value)
-      .map((item) => ({ ...item, amount: defaultContextAmount.value }));
-
-    while (nextSource.length < defaultContextCount.value) {
-      nextSource.push(createGeneratedContextItem(nextSource.length));
-    }
-
-    environmentContextSource.value = nextSource;
   };
 
   const instantiateEnvironmentContextSource = (source) => (
     (cloneContextSource(source || ensureEnvironmentContextSource()) || []).map((item) => ({
       chemical: Chemical.fromSerialized(item.molecule),
       amount: item.amount,
+      ...(item.context ? { context: JSON.parse(JSON.stringify(item.context)) } : {}),
     }))
   );
 
@@ -300,15 +299,13 @@ export const useFlowerStore = defineStore("flower", () => {
   const setDefaultContextAmount = (amount) => {
     const normalized = Math.round(Number(amount));
     if (!Number.isFinite(normalized)) return;
-    defaultContextAmount.value = Math.max(100, Math.min(50000, normalized));
-    updateGeneratedContextSource();
+    defaultContextAmount.value = Math.max(1, Math.min(64, normalized));
   };
 
   const setDefaultContextCount = (count) => {
     const normalized = Math.round(Number(count));
     if (!Number.isFinite(normalized)) return;
     defaultContextCount.value = Math.max(1, Math.min(64, normalized));
-    updateGeneratedContextSource();
   };
 
   const setNewLineageGeneCount = (count) => {
@@ -328,6 +325,12 @@ export const useFlowerStore = defineStore("flower", () => {
     const stored = normalized?.length ? normalized : null;
     environmentContextSource.value = stored;
     environmentContextSourceKind.value = stored ? kind : "generated";
+    const hasReplayEnvelope = stored?.some((item) => item?.context?.version === CONTEXT_CHEMISTRY_VERSION);
+    if (hasReplayEnvelope) {
+      const contract = contextContractFromSource(stored);
+      setContextFluxRate(contract.fluxRate);
+      if (["autoinject", "endless", "manual"].includes(contract.mode)) setContextMode(contract.mode);
+    }
     return cloneContextSource(stored);
   };
 

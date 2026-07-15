@@ -50,30 +50,18 @@
             <section class="context-section saved-contexts">
               <div
                 v-for="context in localContexts(activeGeneration)"
-                :key="context.id"
+                :key="`${context.id}:${contextSourceFingerprint(context)}`"
                 class="context-option-row"
               >
-                <button
-                  type="button"
+                <ChemistryContextCard
                   class="context-option fc-menu-row"
+                  :context="context"
+                  :status="contextKind(activeGeneration, context)"
                   :title="state('selectContext').reason || `Use ${contextDisplayName(context)}`"
                   :disabled="!state('selectContext').enabled"
-                  :class="{ active: isActiveContext(activeGeneration, context) }"
-                  @click="selectSavedContext(context)"
-                >
-                  <span class="context-rose" role="img" :aria-label="contextRoseLabel(context)">
-                    <svg viewBox="0 0 88 76" aria-hidden="true">
-                      <polygon class="context-rose-grid" :points="ROSE_GRID_POINTS" />
-                      <line v-for="axis in ROSE_AXES" :key="axis.key" :x1="ROSE_CENTER.x" :y1="ROSE_CENTER.y" :x2="axis.x" :y2="axis.y" />
-                      <polygon class="context-rose-shape" :points="contextRosePoints(context)" />
-                      <text v-for="axis in ROSE_AXES" :key="`${axis.key}-label`" :x="axis.labelX" :y="axis.labelY">{{ axis.short }}</text>
-                    </svg>
-                  </span>
-                  <span>
-                    <b class="fc-menu-row-title">{{ contextDisplayName(context) }}</b>
-                    <small class="context-meta"><i>{{ contextKind(activeGeneration, context) }}</i>{{ contextBadgeLabel(context) }}</small>
-                  </span>
-                </button>
+                  :active="isActiveContext(activeGeneration, context)"
+                  @select="selectSavedContext(context)"
+                />
                 <button
                   v-if="isActiveContext(activeGeneration, context) && activeGeneration.contextOverrideId && activeGeneration.primaryParentNodeId"
                   type="button"
@@ -96,17 +84,16 @@
             </section>
             <section v-if="sourceOpen" class="context-section source-contexts">
               <p v-if="!externalContexts(activeGeneration).length" class="context-list-empty">No additional lineage contexts yet.</p>
-              <button v-for="context in externalContexts(activeGeneration)" :key="`${context.ownerId}-${context.id}`" type="button" class="context-option fc-menu-row" :title="state('selectContext').reason || `Use ${contextDisplayName(context)}`" :disabled="!state('selectContext').enabled" @click="selectSavedContext(context)">
-                <span class="context-rose" role="img" :aria-label="contextRoseLabel(context)">
-                  <svg viewBox="0 0 88 76" aria-hidden="true">
-                    <polygon class="context-rose-grid" :points="ROSE_GRID_POINTS" />
-                    <line v-for="axis in ROSE_AXES" :key="axis.key" :x1="ROSE_CENTER.x" :y1="ROSE_CENTER.y" :x2="axis.x" :y2="axis.y" />
-                    <polygon class="context-rose-shape" :points="contextRosePoints(context)" />
-                    <text v-for="axis in ROSE_AXES" :key="`${axis.key}-label`" :x="axis.labelX" :y="axis.labelY">{{ axis.short }}</text>
-                  </svg>
-                </span>
-                <span><b class="fc-menu-row-title">{{ contextDisplayName(context) }}</b><small class="context-meta"><i>G{{ context.ownerGeneration }}</i>{{ contextBadgeLabel(context) }}</small></span>
-              </button>
+              <ChemistryContextCard
+                v-for="context in externalContexts(activeGeneration)"
+                :key="`${context.ownerId}-${context.id}:${contextSourceFingerprint(context)}`"
+                class="context-option"
+                :context="context"
+                :status="`G${context.ownerGeneration}`"
+                :title="state('selectContext').reason || `Use ${contextDisplayName(context)}`"
+                :disabled="!state('selectContext').enabled"
+                @select="selectSavedContext(context)"
+              />
             </section>
           </div>
           <footer class="context-panel-footer">
@@ -142,7 +129,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ChevronDown, FlaskConical, GitFork, Link2, Link2Off, Plus, Trash2, Wallet } from 'lucide-vue-next';
-import { Chemical } from '../../flower/chemical.js';
+import ChemistryContextCard from '../ui/ChemistryContextCard.vue';
+import { chemistryContextName, chemistryContextShortId, chemistryContextSourceFingerprint } from '../ui/chemistryContext.js';
 import FlowerThumbnail from '../ui/FlowerThumbnail.vue';
 import LineageTreeDialog from './LineageTreeDialog.vue';
 
@@ -283,16 +271,9 @@ const externalContexts = (node: any) => {
     return true;
   });
 };
-const contextBadgeLabel = (context: any) => {
-  const value = String(context?.id || '');
-  if (!value) return 'local';
-  if (/^[0-9a-f]{8,}$/i.test(value)) return value.slice(0, 8);
-  return value.replace(/^ctx[_:-]?/i, '').slice(0, 8) || value.slice(0, 8);
-};
-const contextDisplayName = (context: any) => {
-  const name = String(context?.name || '').replace(/\bcontext\b/gi, '').replace(/\s+/g, ' ').trim();
-  return name || contextBadgeLabel(context);
-};
+const contextBadgeLabel = chemistryContextShortId;
+const contextDisplayName = chemistryContextName;
+const contextSourceFingerprint = chemistryContextSourceFingerprint;
 const contextKind = (node: any, context: any) => {
   if (context?.isDefault) return 'Default';
   if (isActiveContext(node, context) && node?.contextOverrideId) return 'Linked';
@@ -301,54 +282,6 @@ const contextKind = (node: any, context: any) => {
 const canRemoveLibraryContext = (node: any, context: any) => {
   return Boolean(context?.id && !context.isDefault && !isActiveContext(node, context) && localContexts(node).length > 1);
 };
-const sourceForContext = (entry: any) => Array.isArray(entry?.contextSource) ? entry.contextSource : Array.isArray(entry?.source) ? entry.source : [];
-const moleculeForSourceItem = (item: any) => item?.molecule || item?.chemical || item;
-const ROSE_CENTER = { x: 44, y: 38 };
-const ROSE_RADIUS = 22;
-const ROSE_TRAITS = [
-  { key: 'persistence', short: 'PER', label: 'persistence' },
-  { key: 'reactivity', short: 'REA', label: 'reactivity' },
-  { key: 'energy', short: 'ENE', label: 'energy' },
-  { key: 'mobility', short: 'MOB', label: 'mobility' },
-  { key: 'field', short: 'FLD', label: 'field strength' },
-  { key: 'motifEntropy', short: 'DIV', label: 'motif diversity' },
-];
-const rosePoint = (index: number, radius: number) => {
-  const angle = -Math.PI / 2 + index * (Math.PI * 2 / ROSE_TRAITS.length);
-  return {
-    x: ROSE_CENTER.x + Math.cos(angle) * radius,
-    y: ROSE_CENTER.y + Math.sin(angle) * radius,
-  };
-};
-const ROSE_AXES = ROSE_TRAITS.map((trait, index) => {
-  const point = rosePoint(index, ROSE_RADIUS);
-  const label = rosePoint(index, ROSE_RADIUS + 10);
-  return { ...trait, ...point, labelX: label.x, labelY: label.y + 2 };
-});
-const ROSE_GRID_POINTS = ROSE_AXES.map((axis) => `${axis.x.toFixed(1)},${axis.y.toFixed(1)}`).join(' ');
-const contextRoseValues = (entry: any) => {
-  const totals = new Array(ROSE_TRAITS.length).fill(0);
-  let totalAmount = 0;
-  for (const item of sourceForContext(entry)) {
-    const amount = Math.max(0, Number(item?.amount) || 0);
-    if (!amount) continue;
-    try {
-      const molecule = moleculeForSourceItem(item);
-      const chemical = typeof molecule?.getFormalSummary === 'function' ? molecule : Chemical.fromSerialized(molecule);
-      const summary = chemical.getFormalSummary();
-      ROSE_TRAITS.forEach((trait, index) => { totals[index] += Number(summary?.[trait.key] || 0) * amount; });
-      totalAmount += amount;
-    } catch {}
-  }
-  return totalAmount ? totals.map((value) => Math.max(0, Math.min(1, value / totalAmount))) : totals;
-};
-const contextRosePoints = (entry: any) => contextRoseValues(entry)
-  .map((value, index) => rosePoint(index, ROSE_RADIUS * value))
-  .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
-  .join(' ');
-const contextRoseLabel = (entry: any) => contextRoseValues(entry)
-  .map((value, index) => `${ROSE_TRAITS[index].label} ${Math.round(value * 100)}%`)
-  .join(', ');
 const dnaLabel = (node: any) => String(node.genotypeHex || node.id || '').replace(/^fc01/i, '').slice(0, 8) || 'local';
 
 const closeContextFromOutside = (event: PointerEvent) => {
@@ -414,18 +347,8 @@ onBeforeUnmount(() => {
 .context-list-empty { @apply rounded-lg border border-dashed border-glass-border px-3 py-5 text-center font-mono text-[9px] leading-relaxed text-dark-500; }
 .context-option-row { @apply flex min-w-0 items-stretch gap-1.5; }
 .context-option-row + .context-option-row { @apply mt-1.5; }
-.context-option { @apply min-h-20 min-w-0 items-center gap-2; }
+.context-option { @apply min-w-0; }
 .context-option-row .context-option { @apply flex-1; }
-.context-option.active { @apply border-primary-500/60 bg-dark-800; }
-.context-option > span:last-child { @apply min-w-0; }
-.context-rose { @apply h-[4.5rem] w-[5.25rem] shrink-0; }
-.context-rose svg { @apply block h-full w-full overflow-visible; }
-.context-rose-grid { @apply fill-none stroke-dark-600; stroke-width: 0.8; }
-.context-rose line { @apply stroke-dark-700; stroke-width: 0.6; }
-.context-rose-shape { @apply fill-primary-500/20 stroke-primary-400; stroke-width: 1.25; }
-.context-rose text { @apply fill-dark-400 font-mono text-[5px]; text-anchor: middle; }
-.context-meta { @apply mt-1 flex items-center gap-1.5 font-mono text-[7px] text-dark-400; }
-.context-meta i { @apply rounded-full border border-glass-border px-1 py-0.5 not-italic uppercase text-primary-200; }
 .context-remove { @apply h-auto min-h-11 w-10 shrink-0 border-red-500/15 text-red-300; }
 .source-contexts .context-option + .context-option { @apply mt-1.5; }
 .context-panel-footer { @apply flex shrink-0 gap-1.5 border-t border-glass-border p-2; }

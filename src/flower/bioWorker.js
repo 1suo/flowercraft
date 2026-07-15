@@ -14,7 +14,11 @@ function deserializeContextItems(items = []) {
       const chemical = item.chemical
         || (item.molecule ? Chemical.fromSerialized(item.molecule) : null)
         || (item.notation ? Chemical.fromNotation(item.notation) : null);
-      return chemical ? { chemical, amount: item.amount || 1 } : null;
+      return chemical ? {
+        chemical,
+        amount: item.amount || 1,
+        ...(item.context && typeof item.context === 'object' ? { context: item.context } : {}),
+      } : null;
     })
     .filter(Boolean);
 }
