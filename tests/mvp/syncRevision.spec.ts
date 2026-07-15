@@ -29,5 +29,7 @@ describe('session sync revision contract', () => {
     expect(syncApiSource).not.toMatch(/\?startapp=/);
     expect(botApiSource).toMatch(/bot\.command\('start'[\s\S]*ctx\.match[\s\S]*\?ref=\$\{encodeURIComponent\(referral\)\}/);
     expect(mainStoreSource).toMatch(/queryReferral[\s\S]*referralCode: launch\.startParam \|\| queryReferral/);
+    expect(syncApiSource).toMatch(/!user\.referredBy && referrerRef && referrerRef\.id !== userId/);
+    expect(syncApiSource).not.toMatch(/isNew && referrerRef/);
   });
 });

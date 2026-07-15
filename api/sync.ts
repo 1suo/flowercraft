@@ -76,7 +76,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!user.license?.active) user.license = { active: true, source: 'vip-creator', grantedAt: now };
       }
 
-      if (isNew && referrerRef && referrerRef.id !== userId) {
+      if (!user.referredBy && referrerRef && referrerRef.id !== userId) {
         const referrerDoc = await tx.get(referrerRef);
         if (referrerDoc.exists) {
           const referrer = rollUserRecord(referrerDoc.data() || {}, now);
