@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   atomInventoryOf,
   contextContractFromSource,
-  contextReactionFingerprint,
-  contextResponseClass,
   contextSourceFromContract,
   generateContextContract,
 } from '../../src/flower/contextChemistry.js';
@@ -19,23 +17,23 @@ describe('generated chemistry context contract', () => {
     expect(contract.species.length).toBeLessThanOrEqual(16);
 
     const used = atomInventoryOf(contract);
-    const residual = new Map(contract.residualInventory.map((item) => [item.type, item.quantity]));
-    for (const item of contract.initialInventory) {
+    const residual = new Map(contract.generation.residualInventory.map((item) => [item.type, item.quantity]));
+    for (const item of contract.generation.initialInventory) {
       expect((used[item.type] || 0) + (residual.get(item.type) || 0)).toBeCloseTo(item.quantity, 5);
     }
   });
 
-  it('round-trips versioned replay metadata through the persisted array contract', () => {
+  it('persists only fields consumed by runtime replay', () => {
     const contract = generateContextContract('persisted-envelope');
     const source = contextSourceFromContract(contract);
     const restored = contextContractFromSource(JSON.parse(JSON.stringify(source)));
+    const envelope = source.find((item) => item.context)?.context;
 
     expect(restored.version).toBe(contract.version);
-    expect(restored.volume).toBe(contract.volume);
+    expect(restored.mode).toBe(contract.mode);
     expect(restored.fluxRate).toBe(contract.fluxRate);
-    expect(restored.speciationLaw).toBe(contract.speciationLaw);
-    expect(restored.initialInventory).toEqual(contract.initialInventory);
     expect(restored.species).toEqual(contract.species);
+    expect(Object.keys(envelope).sort()).toEqual(['fluxRate', 'mode', 'version']);
   });
 
   it('replenishes every reservoir species at its declared proportional flux', () => {
@@ -57,28 +55,5 @@ describe('generated chemistry context contract', () => {
 
     expect(flower.externalChemicals.get(id).amount)
       .toBeCloseTo(source.amount * contract.fluxRate, 10);
-  });
-});
-
-describe('paired reaction fingerprint', () => {
-  it('is deterministic and invariant to species order and duplicate splitting', () => {
-    const source = contextSourceFromContract(generateContextContract('fingerprint-invariance'));
-    const original = contextReactionFingerprint(source);
-    const reordered = contextReactionFingerprint([...source].reverse());
-    const split = source.flatMap((item, index) => index === 0
-      ? [{ ...item, amount: item.amount / 2, quantity: item.quantity / 2 }, { ...item, context: undefined, amount: item.amount / 2, quantity: item.quantity / 2 }]
-      : [item]);
-
-    expect(reordered).toEqual(original);
-    expect(contextReactionFingerprint(split)).toEqual(original);
-  });
-
-  it('separates generated contexts and derives response classes from measured probes', () => {
-    const left = contextReactionFingerprint(generateContextContract('fingerprint-left'));
-    const right = contextReactionFingerprint(generateContextContract('fingerprint-right'));
-    expect(left.vector).toHaveLength(103);
-    expect(left.probes).toHaveLength(8);
-    expect(left.vector).not.toEqual(right.vector);
-    expect(contextResponseClass(left).label).toMatch(/^(Joining|Merging|Exchanging|Charge-shifting|Cleaving|Fragmenting|Quiet|Mixed)$/);
   });
 });

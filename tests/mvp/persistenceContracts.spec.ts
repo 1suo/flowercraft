@@ -22,8 +22,11 @@ import contextChemistryEditorSource from '../../src/components/lab/ContextChemis
 import periodicTableSource from '../../src/components/lab/PeriodicTable.vue?raw';
 import chemistryContextCardSource from '../../src/components/ui/ChemistryContextCard.vue?raw';
 import chemistryContextHelpersSource from '../../src/components/ui/chemistryContext.js?raw';
+import chemicalTagSource from '../../src/components/ui/ChemicalTag.vue?raw';
+import chemicalModalSource from '../../src/components/ui/ChemicalModal.vue?raw';
 import chemicalEcologySource from '../../src/flower/chemicalEcology.js?raw';
 import uiReadmeSource from '../../src/components/ui/README.md?raw';
+import auditProjectionsSource from '../../scripts/audit-projections.mjs?raw';
 
 const componentVueFiles = import.meta.glob('../../src/components/**/*.vue', { query: '?raw', import: 'default' });
 
@@ -317,10 +320,15 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/ChemistryContextCard[\s\S]*contextKind\(activeGeneration, context\)/);
     expect(gardenTabSource).toMatch(/ChemistryContextCard[\s\S]*placementContextStatus\(context\)[\s\S]*confirmPlacementContext\(context\)/);
     expect(phylogeneticTreeSource).toMatch(/sourceOpen[\s\S]*externalContexts\(activeGeneration\)/);
-    expect(chemistryContextCardSource).toMatch(/contextReactionFingerprint\(snapshot\)/);
-    expect(chemistryContextCardSource).toMatch(/requestIdleCallback[\s\S]*scheduleMeasurement/);
-    expect(chemistryContextCardSource).toMatch(/contextResponseClass\(fingerprint\.value\)[\s\S]*responseRows/);
-    expect(chemistryContextCardSource).toMatch(/embeddedContext\.value\?\.fingerprint \|\| measuredFingerprint\.value/);
+    expect(chemistryContextCardSource).toMatch(/contextSourceEcology\(source\.value\)/);
+    expect(chemistryContextCardSource).toMatch(/rowColors = \[[^\]]*'material'[^\]]*'persistence'/);
+    expect(chemistryContextCardSource).toMatch(/grid-cols-8 grid-rows-8/);
+    expect(chemistryContextCardSource).toMatch(/requestIdleCallback/);
+    expect(chemistryContextCardSource).toMatch(/provisional map/);
+    expect(chemistryContextCardSource).toMatch(/Provisional 64-field response map/);
+    expect(chemistryContextCardSource).not.toMatch(/probe|responseClass|contextReactionFingerprint/i);
+    expect(chemicalTagSource).not.toMatch(/deriveMolecularProperties\?\.\(\)\.archetype/);
+    expect(chemicalModalSource).not.toMatch(/archetype: 'Unknown'/);
     expect(chemicalEcologySource).toMatch(/canonicalEntries[\s\S]*new Float32Array\(64\)[\s\S]*ecology\[16 \+ index\][\s\S]*TAIL_TRAITS[\s\S]*ecology\[63\]/);
     expect(chemicalEcologySource).not.toMatch(/ECOLOGY_DETAIL_LIMIT|hashUnit/);
     expect(chemistryContextHelpersSource).toMatch(/chemistryContextSourceFingerprint[\s\S]*JSON\.stringify\(chemistryContextSource\(context\)\)/);
@@ -329,6 +337,10 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(chemistryContextCardSource).not.toMatch(/context-rose|ROSE_|<svg|<text|molecules|weightedQuantile|PREVIEW_TRAITS/);
     expect(rendererSource).toMatch(/Number\(item\?\.quantity \?\? item\?\.amount\)[\s\S]*amount,/);
     expect(rendererSource).not.toMatch(/amount: Math\.max\(1, Number\(item\.amount\)/);
+    expect(auditProjectionsSource).toMatch(/RESPONSE_GEOMETRY_VERSION = 'fc-response-geometry-1'/);
+    expect(auditProjectionsSource).toMatch(/contrast: 'exposed minus source-only control minus perturbant-only control/);
+    expect(auditProjectionsSource).toMatch(/responseGeometryAudit: await responseGeometryAudit\(\)/);
+    expect(auditProjectionsSource).not.toMatch(/contextResponseClass|contextReactionFingerprint|archetypes: sortedCounts/);
     expect(chemistryContextHelpersSource).toMatch(/chemistryContextName[\s\S]*replace\(\/\\bcontext\\b\/gi, ''\)/);
     expect(phylogeneticTreeSource).not.toMatch(/contextCompounds|context-glyph/);
     expect(phylogeneticTreeSource).toMatch(/canRemoveLibraryContext\(activeGeneration, context\)[\s\S]*class="context-remove fc-icon-button"[\s\S]*removeSavedContext\(context\)/);

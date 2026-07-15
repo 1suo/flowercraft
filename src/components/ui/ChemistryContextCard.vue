@@ -7,11 +7,11 @@
     :title="title"
     @click="emit('select')"
   >
-    <span class="context-response-map" role="img" :aria-label="previewLabel" :style="responseMapStyle">
+    <span class="context-ecology-map" role="img" :aria-label="previewLabel">
       <i
-        v-for="cell in responseCells"
+        v-for="cell in ecologyCells"
         :key="cell.key"
-        class="context-response-cell"
+        class="context-ecology-cell"
         :class="`chemistry-${cell.color}`"
         :style="{ opacity: cell.opacity }"
       />
@@ -20,7 +20,7 @@
       <b class="fc-menu-row-title">{{ displayName }}</b>
       <small class="chemistry-context-meta">
         <i>{{ status }}</i>
-        <strong v-if="responseClass">{{ responseClass.label }}</strong>
+        <span class="chemistry-context-map-note">provisional map</span>
       </small>
     </span>
   </button>
@@ -28,12 +28,14 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue';
-import { contextReactionFingerprint, contextResponseClass } from '../../flower/contextChemistry.js';
+import { contextSourceEcology } from '../../flower/chemicalEcology.js';
 import {
   chemistryContextName,
   chemistryContextSource,
   chemistryContextSourceFingerprint,
 } from './chemistryContext.js';
+
+const ecologyCache = new Map<string, number[]>();
 
 const props = defineProps({
   context: { type: Object as any, required: true },
@@ -46,78 +48,64 @@ const emit = defineEmits<{ select: [] }>();
 
 const displayName = computed(() => chemistryContextName(props.context));
 const source = computed(() => chemistryContextSource(props.context));
-const embeddedContext = computed(() => source.value.find((item: any) => item?.context)?.context);
-const measuredFingerprint = shallowRef<any>(null);
-let cancelMeasurement = () => {};
+const ecology = shallowRef<number[]>(new Array(64).fill(0));
 let measurementRevision = 0;
-const scheduleMeasurement = () => {
+let cancelMeasurement = () => {};
+watch(() => chemistryContextSourceFingerprint(props.context), (key) => {
   cancelMeasurement();
   const revision = ++measurementRevision;
-  measuredFingerprint.value = null;
-  if (embeddedContext.value?.fingerprint || !source.value.length) return;
-  const snapshot = source.value.map((item: any) => ({
-    ...item,
-    molecule: item?.molecule ? JSON.parse(JSON.stringify(item.molecule)) : item?.molecule,
-  }));
+  const cached = ecologyCache.get(key);
+  ecology.value = cached || new Array(64).fill(0);
+  if (cached || !source.value.length) return;
   const run = () => {
     if (revision !== measurementRevision) return;
-    measuredFingerprint.value = contextReactionFingerprint(snapshot);
+    const measured = Array.from(contextSourceEcology(source.value));
+    ecologyCache.set(key, measured);
+    if (ecologyCache.size > 128) ecologyCache.delete(ecologyCache.keys().next().value as string);
+    ecology.value = measured;
   };
   const requestIdle = (globalThis as any).requestIdleCallback;
   if (typeof requestIdle === 'function') {
-    const handle = requestIdle(run, { timeout: 500 });
+    const handle = requestIdle(run);
     cancelMeasurement = () => (globalThis as any).cancelIdleCallback?.(handle);
   } else {
-    const handle = globalThis.setTimeout(run, 0);
+    const handle = globalThis.setTimeout(run, 16);
     cancelMeasurement = () => globalThis.clearTimeout(handle);
   }
-};
-watch(() => chemistryContextSourceFingerprint(props.context), scheduleMeasurement, { immediate: true });
+}, { immediate: true });
 onBeforeUnmount(() => {
   measurementRevision++;
   cancelMeasurement();
 });
 
-const fingerprint = computed(() => embeddedContext.value?.fingerprint || measuredFingerprint.value);
-const responseClass = computed(() => embeddedContext.value?.responseClass
-  || (fingerprint.value ? contextResponseClass(fingerprint.value) : null));
-const responseRows = [
-  { color: () => 'reaction', intensity: (value: number) => value },
-  { color: (value: number) => value >= 0.5 ? 'structure' : 'strain', intensity: (value: number) => Math.abs(value - 0.5) * 2 },
-  { color: () => 'field', intensity: (value: number) => value },
-  { color: (value: number) => value >= 0.5 ? 'energy' : 'strain', intensity: (value: number) => Math.abs(value - 0.5) * 2 },
-];
-const responseCells = computed(() => responseRows.flatMap((row, rowIndex) => (
-  (fingerprint.value?.probes || Array.from({ length: 8 }, (_, index) => ({ id: index, preview: [] }))).map((probe: any) => {
-    const value = Number(probe.preview[rowIndex]);
-    const intensity = Number.isFinite(value) ? row.intensity(value) : 0;
-    return {
-      key: `${rowIndex}:${probe.id}`,
-      color: row.color(Number.isFinite(value) ? value : 0),
-      opacity: (0.08 + Math.max(0, Math.min(1, intensity)) * 0.92).toFixed(3),
-    };
-  })
-)));
-const responseMapStyle = computed(() => ({
-  gridTemplateColumns: `repeat(${Math.max(1, fingerprint.value?.probes?.length || 8)}, minmax(0, 1fr))`,
+const rowColors = ['material', 'reaction', 'structure', 'strain', 'energy', 'transport', 'field', 'persistence'];
+const ecologyCells = computed(() => ecology.value.map((raw, index) => {
+  const value = Math.max(0, Math.min(1, Number(raw) || 0));
+  return {
+    key: index,
+    color: rowColors[Math.floor(index / 8)],
+    opacity: (0.10 + Math.sqrt(value) * 0.90).toFixed(3),
+  };
 }));
-const previewLabel = computed(() => responseClass.value
-  ? `${responseClass.value.label} chemistry. Rows show activity, joining versus cleavage, charge exchange, and energy response across fixed probes.`
-  : 'Chemistry response measurement pending.');
+const previewLabel = 'Provisional 64-field response map: material, reaction, structure, strain, energy, transport, field, and persistence rows.';
 </script>
 
 <style scoped>
-.chemistry-context-card { @apply min-h-14 w-full min-w-0 items-center justify-start gap-2.5; }
+.chemistry-context-card { @apply min-h-16 w-full min-w-0 items-center justify-start gap-2.5; }
 .chemistry-context-card.active { @apply border-primary-500/70 bg-dark-800; }
-.context-response-map { @apply grid h-10 w-16 shrink-0 grid-rows-4 gap-px rounded-md border border-glass-border bg-dark-950 p-1; }
-.context-response-cell { @apply block min-h-0 min-w-0 rounded-[1px] bg-current not-italic; }
+.context-ecology-map { @apply grid h-14 w-14 shrink-0 grid-cols-8 grid-rows-8 gap-px rounded-md border border-glass-border bg-dark-950 p-1; }
+.context-ecology-cell { @apply block min-h-0 min-w-0 rounded-[1px] bg-current not-italic; }
+.chemistry-material { @apply text-chemistry-material; }
 .chemistry-structure { @apply text-chemistry-structure; }
+.chemistry-transport { @apply text-chemistry-transport; }
 .chemistry-energy { @apply text-chemistry-energy; }
 .chemistry-field { @apply text-chemistry-field; }
 .chemistry-reaction { @apply text-chemistry-reaction; }
+.chemistry-persistence { @apply text-chemistry-persistence; }
 .chemistry-strain { @apply text-chemistry-strain; }
 .chemistry-context-copy { @apply min-w-0 flex-1; }
 .chemistry-context-meta { @apply mt-1 flex min-w-0 items-center gap-1.5 font-mono text-[7px] text-dark-400; }
 .chemistry-context-meta i { @apply shrink-0 rounded-full border border-glass-border px-1 py-0.5 not-italic uppercase text-primary-200; }
+.chemistry-context-map-note { @apply truncate uppercase text-dark-500; }
 .chemistry-context-meta strong { @apply truncate font-normal text-dark-300; }
 </style>

@@ -71,7 +71,7 @@ const tagStyle = computed(() => {
 });
 
 const formalSummary = computed(() => props.chemical.getFormalSummary?.() || {
-  label: props.chemical.deriveMolecularProperties?.().archetype || 'CHEM',
+  label: '',
   hue: 0,
   saturation: 0,
   value: 0,

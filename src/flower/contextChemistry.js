@@ -1,42 +1,14 @@
 import { Chemical } from './chemical.js';
-import { Cell } from './cell.js';
 import { DeterministicRng, stableHashString, structuralKeyOf } from './determinism.js';
 
 export const CONTEXT_CHEMISTRY_VERSION = 'fc-context-2';
-export const CONTEXT_PROBE_VERSION = 'fc-probes-1';
 export const CONTEXT_SPECIES_LIMIT = 16;
-export const CONTEXT_VOLUME = 1;
 
 const MIN_QUANTITY = 0.25;
-const OPERATORS = [
-  'BOND_FORM',
-  'SYNTHESIS',
-  'EXCHANGE',
-  'CHARGE_TRANSFER',
-  'BOND_BREAK',
-  'FRAGMENTATION',
-  'NO_OP',
-];
-const PROBE_DEFINITIONS = Object.freeze([
-  { id: 'p0', atoms: [[1, 0, 0, 1]], edges: [] },
-  { id: 'p1', atoms: [[1, 255, 255, -1]], edges: [] },
-  { id: 'p2', atoms: [[4, 0, 64, 0], [1, 255, 192, 0]], edges: [[0, 1, 0]] },
-  { id: 'p3', atoms: [[4, 255, 192, 0], [1, 0, 64, 0]], edges: [[0, 1, 0]] },
-  { id: 'p4', atoms: [[2, 64, 64, 0], [2, 128, 128, 0], [2, 224, 192, 0]], edges: [[0, 1, 0], [1, 2, 0], [2, 0, 0]] },
-  { id: 'p5', atoms: [[4, 32, 192, 1], [4, 224, 64, -1]], edges: [[0, 1, 1]] },
-  { id: 'p6', atoms: [[3, 16, 64, 0], [2, 96, 128, 0], [2, 176, 192, 0], [1, 240, 255, 0]], edges: [[0, 1, 0], [1, 2, 0], [2, 3, 0]] },
-  { id: 'p7', atoms: [[4, 128, 128, 0], [1, 0, 64, 0], [1, 80, 64, 0], [1, 176, 192, 0], [1, 255, 255, 0]], edges: [[0, 1, 0], [0, 2, 0], [0, 3, 0], [0, 4, 0]] },
-]);
-const fingerprintCache = new Map();
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(1, value));
-}
-
-function clampSigned(value) {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(-1, Math.min(1, value));
 }
 
 function weightedChoice(items, weightOf, rng) {
@@ -227,151 +199,15 @@ export function generateContextContract(seed, options = {}) {
     .map((item) => ({ type: item.type, quantity: +item.quantity.toFixed(6) }));
   return {
     version: CONTEXT_CHEMISTRY_VERSION,
-    seed: String(seed),
-    volume: CONTEXT_VOLUME,
     mode: 'autoinject',
     fluxRate: Number.isFinite(options.fluxRate) ? clamp01(options.fluxRate) : 0.08,
-    speciationLaw: 'bond-stability-v1',
     species,
-    initialInventory: compactInventory(initialInventory),
-    residualInventory: compactInventory(residual),
-    formalCharge: 0,
-  };
-}
-
-function fixedProbes() {
-  return PROBE_DEFINITIONS.map((definition) => {
-    const chemical = new Chemical(`probe_${definition.id}`);
-    chemical.nodes = definition.atoms.map(([valence, enByte, radiusByte, charge], index) => ({
-      atomId: index,
-      id: index,
-      type: Chemical.composeAtomType({ valence, enByte, radiusByte }),
-      charge,
-      x: 0,
-      y: 0,
-      z: 0,
-    }));
-    chemical.edges = definition.edges.map((edge) => [...edge]);
-    chemical.initTopology();
-    return { ...definition, chemical };
-  });
-}
-
-function trajectoryResponse(entries, probe = null, steps = 12) {
-  const cell = new Cell(
-    0,
-    null,
-    { x: 0, y: 0 },
-    { light: 1, temperature: 25 },
-    () => ({ success: false }),
-    0,
-    0,
-    () => new Array(8).fill(0),
-  );
-  const sourceLimit = CONTEXT_SPECIES_LIMIT - 1;
-  const source = entries
-    .slice()
-    .sort((left, right) => right.quantity - left.quantity
-      || structuralKeyOf(left.chemical).localeCompare(structuralKeyOf(right.chemical)))
-    .slice(0, sourceLimit);
-  for (const entry of source) cell.storeChemical(entry.chemical, entry.quantity);
-  if (probe) cell.storeChemical(probe, 2);
-
-  const counts = new Map();
-  const activation = [];
-  const deltaEnergy = [];
-  const extent = [];
-  for (let step = 0; step < steps; step++) {
-    cell.metrics.age = step * 6;
-    const reaction = cell.requestReaction(null);
-    const operator = reaction?.operator || 'NO_OP';
-    counts.set(operator, (counts.get(operator) || 0) + 1);
-    if (!reaction) continue;
-    activation.push(reaction.activation || 0);
-    deltaEnergy.push(reaction.deltaE || 0);
-    extent.push(reaction.extent || 0);
-  }
-  const mean = (values) => values.reduce((sum, value) => sum + value, 0) / Math.max(1, values.length);
-  return [
-    ...OPERATORS.map((operator) => (counts.get(operator) || 0) / steps),
-    activation.length / steps,
-    clamp01(mean(activation)),
-    clampSigned(mean(deltaEnergy)),
-    clamp01(mean(extent)),
-  ];
-}
-
-export function contextReactionFingerprint(sourceOrContract = []) {
-  const entries = normalizeSource(sourceOrContract);
-  const metadata = contextSpecies(sourceOrContract).find((item) => item?.context)?.context;
-  const volume = Math.max(
-    1e-9,
-    Number(sourceOrContract?.volume ?? metadata?.volume) || CONTEXT_VOLUME,
-  );
-  const totalQuantity = entries.reduce((sum, entry) => sum + entry.quantity, 0);
-  const sourceHash = stableHashString(entries
-    .map((entry) => `${structuralKeyOf(entry.chemical)}:${entry.quantity.toFixed(6)}`)
-    .sort()
-    .join('|'));
-  const cacheKey = `${CONTEXT_PROBE_VERSION}:${volume}:${sourceHash}`;
-  if (fingerprintCache.has(cacheKey)) return fingerprintCache.get(cacheKey);
-  const concentrations = entries.map((entry) => entry.quantity / volume);
-  const baseline = trajectoryResponse(entries);
-  const probeBlocks = [];
-  for (const probe of fixedProbes()) {
-    const exposed = trajectoryResponse(entries, probe.chemical);
-    const delta = exposed.map((value, index) => value - baseline[index]);
-    probeBlocks.push({
-      id: probe.id,
-      vector: delta,
-      response: exposed,
-      preview: [
-        clamp01(exposed[7]),
-        clamp01(0.5 + (exposed[0] + exposed[1] - exposed[4] - exposed[5]) / 2),
-        clamp01(exposed[2] + exposed[3]),
-        clamp01(0.5 - exposed[9] / 2),
-      ],
-    });
-  }
-
-  const vector = [
-    totalQuantity / (totalQuantity + 32),
-    entries.length / CONTEXT_SPECIES_LIMIT,
-    concentrations.length ? Math.min(...concentrations) / (Math.min(...concentrations) + 8) : 0,
-    concentrations.length ? Math.max(...concentrations) / (Math.max(...concentrations) + 8) : 0,
-    ...baseline,
-    ...probeBlocks.flatMap((block) => block.vector),
-  ];
-  const fingerprint = {
-    version: CONTEXT_PROBE_VERSION,
-    vector,
-    probes: probeBlocks,
-    sourceHash,
-  };
-  fingerprintCache.set(cacheKey, fingerprint);
-  if (fingerprintCache.size > 128) fingerprintCache.delete(fingerprintCache.keys().next().value);
-  return fingerprint;
-}
-
-export function contextResponseClass(fingerprint) {
-  const totals = new Float64Array(6);
-  for (const block of (fingerprint?.probes || []).slice(0, 4)) {
-    const response = block.response || block.vector || [];
-    for (let index = 0; index < totals.length; index++) totals[index] += Math.max(0, response[index] || 0);
-  }
-  const ordered = [...totals]
-    .map((value, index) => ({ value, index }))
-    .sort((left, right) => right.value - left.value || left.index - right.index);
-  const dominant = ordered[0].index;
-  const labels = ['Joining', 'Merging', 'Exchanging', 'Charge-shifting', 'Cleaving', 'Fragmenting'];
-  const strength = ordered[0].value || 0;
-  const margin = strength - (ordered[1]?.value || 0);
-  if (strength <= 0.04) return { id: 'quiet', label: 'Quiet', confidence: clamp01(1 - strength * 4) };
-  if (margin <= 0.04) return { id: 'mixed', label: 'Mixed', confidence: clamp01(margin * 4) };
-  return {
-    id: OPERATORS[dominant].toLowerCase(),
-    label: labels[dominant],
-    confidence: clamp01(margin / 4),
+    generation: {
+      seed: String(seed),
+      speciationLaw: 'bond-stability-v1',
+      initialInventory: compactInventory(initialInventory),
+      residualInventory: compactInventory(residual),
+    },
   };
 }
 
@@ -383,14 +219,8 @@ export function contextSpecies(sourceOrContract = []) {
 export function contextSourceFromContract(contract) {
   const metadata = {
     version: contract?.version || CONTEXT_CHEMISTRY_VERSION,
-    seed: String(contract?.seed || ''),
-    volume: Math.max(1e-9, Number(contract?.volume) || CONTEXT_VOLUME),
     mode: String(contract?.mode || 'autoinject'),
     fluxRate: clamp01(Number(contract?.fluxRate) || 0),
-    speciationLaw: String(contract?.speciationLaw || ''),
-    formalCharge: Number(contract?.formalCharge) || 0,
-    initialInventory: contract?.initialInventory || [],
-    residualInventory: contract?.residualInventory || [],
   };
   return contextSpecies(contract).map((item, index) => ({
     molecule: item.molecule || item.chemical || item,
@@ -409,17 +239,8 @@ export function contextContractFromSource(source = []) {
   const metadata = contextSpecies(source).find((item) => item?.context)?.context || {};
   return {
     version: metadata.version || 'fc-context-1',
-    seed: String(metadata.seed || ''),
-    volume: Math.max(1e-9, Number(metadata.volume) || CONTEXT_VOLUME),
     mode: String(metadata.mode || 'autoinject'),
     fluxRate: clamp01(Number(metadata.fluxRate) || 0),
-    speciationLaw: String(metadata.speciationLaw || 'legacy-explicit-species'),
-    formalCharge: Number(metadata.formalCharge) || 0,
-    initialInventory: metadata.initialInventory || Array.from(atomInventoryOf(species), (quantity, type) => ({ type, quantity }))
-      .filter((item) => item.quantity > 1e-9),
-    residualInventory: metadata.residualInventory || [],
-    fingerprint: metadata.fingerprint || null,
-    responseClass: metadata.responseClass || null,
     species,
   };
 }

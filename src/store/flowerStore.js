@@ -4,6 +4,8 @@ import exampleGenotypes from "../data/exampleGenotypes.json";
 import { Flower } from "../flower/flower";
 import { Chemical } from "../flower/chemical";
 import {
+  CONTEXT_CHEMISTRY_VERSION,
+  contextContractFromSource,
   contextSourceFromContract,
   generateContextContract,
 } from "../flower/contextChemistry.js";
@@ -322,9 +324,12 @@ export const useFlowerStore = defineStore("flower", () => {
     const stored = normalized?.length ? normalized : null;
     environmentContextSource.value = stored;
     environmentContextSourceKind.value = stored ? kind : "generated";
-    const contract = stored?.[0]?.context;
-    if (Number.isFinite(Number(contract?.fluxRate))) setContextFluxRate(Number(contract.fluxRate));
-    if (["autoinject", "endless", "manual"].includes(contract?.mode)) setContextMode(contract.mode);
+    const hasReplayEnvelope = stored?.some((item) => item?.context?.version === CONTEXT_CHEMISTRY_VERSION);
+    if (hasReplayEnvelope) {
+      const contract = contextContractFromSource(stored);
+      setContextFluxRate(contract.fluxRate);
+      if (["autoinject", "endless", "manual"].includes(contract.mode)) setContextMode(contract.mode);
+    }
     return cloneContextSource(stored);
   };
 

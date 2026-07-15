@@ -6,8 +6,6 @@ import { GeneVM } from '../src/flower/genevm.js';
 import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
 import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
 import {
-  contextReactionFingerprint,
-  contextResponseClass,
   generateContextContract,
 } from '../src/flower/contextChemistry.js';
 
@@ -586,6 +584,16 @@ const CONVERGENCE_CONTEXT_VARIANTS = [
   },
 ];
 
+const RESPONSE_GEOMETRY_VERSION = 'fc-response-geometry-1';
+const RESPONSE_GEOMETRY_CONTROL = Object.freeze({
+  volumes: [16, 64],
+  totalConcentrations: [0.25, 1],
+  perturbantConcentration: 0.25,
+  trajectorySteps: 6,
+  calibrationPerturbants: 4,
+  heldOutPerturbants: 2,
+});
+
 function cosineSimilarity(left, right) {
   let dot = 0;
   let leftNorm = 0;
@@ -768,10 +776,10 @@ function kernelResponseVector(cell, availableEnergy) {
   const entries = [...cell.chemicalContext.values()]
     .filter((item) => item?.chemical && item.amount > 0)
     .sort((left, right) => String(left.chemical.id).localeCompare(String(right.chemical.id)));
-  const probes = entries.map((entry) => [entry.chemical, null]);
+  const interactions = entries.map((entry) => [entry.chemical, null]);
   for (let left = 0; left < entries.length; left++) {
     for (let right = left + 1; right < entries.length; right++) {
-      probes.push([entries[left].chemical, entries[right].chemical]);
+      interactions.push([entries[left].chemical, entries[right].chemical]);
     }
   }
   const counts = new Map();
@@ -782,7 +790,7 @@ function kernelResponseVector(cell, availableEnergy) {
   const environment = Number.isFinite(availableEnergy)
     ? { ...baseEnvironment, availableEnergy }
     : baseEnvironment;
-  for (const [left, right] of probes.slice(0, 32)) {
+  for (const [left, right] of interactions.slice(0, 32)) {
     const result = left.interactionWith(right, environment);
     inc(counts, result.transitionKind || 'NO_OP');
     compatibility.push(result.compatibility || 0);
@@ -871,6 +879,167 @@ function reactionTrajectoryVector(cell, steps = 12) {
   };
 }
 
+function subtractVectors(vector, ...controls) {
+  return vector.map((value, index) => (
+    (Number(value) || 0) - controls.reduce((sum, control) => sum + (Number(control[index]) || 0), 0)
+  ));
+}
+
+function scaleSourceToGeometry(source, volume, totalConcentration) {
+  const entries = instantiateContext(source);
+  const totalAmount = entries.reduce((sum, entry) => sum + Math.max(0, entry.amount), 0) || 1;
+  const targetAmount = Math.max(0.000001, volume * totalConcentration);
+  return entries.map((entry) => {
+    const amount = (Math.max(0, entry.amount) / totalAmount) * targetAmount;
+    return {
+      molecule: entry.chemical.serialize(),
+      amount,
+      quantity: amount,
+    };
+  });
+}
+
+function geometryPerturbants(count, offset = 0) {
+  return Array.from({ length: count }, (_, index) => {
+    const chemical = new Chemical(`response-geometry-${offset + index}`);
+    chemical.generateRandom(3 + ((offset + index * 5) % 7), { seed: 0x9f4a + (offset + index) * 4099 });
+    return chemical.serialize();
+  });
+}
+
+function trajectoryForGeometry(source, genotype, steps) {
+  return reactionTrajectoryVector(makeConvergenceCell(source, genotype), steps).vector;
+}
+
+function controlledResponseVector(source, genotype, perturbants) {
+  const vector = [];
+  const steps = RESPONSE_GEOMETRY_CONTROL.trajectorySteps;
+  for (const volume of RESPONSE_GEOMETRY_CONTROL.volumes) {
+    for (const totalConcentration of RESPONSE_GEOMETRY_CONTROL.totalConcentrations) {
+      const scaledSource = scaleSourceToGeometry(source, volume, totalConcentration);
+      const sourceControl = trajectoryForGeometry(scaledSource, genotype, steps);
+      for (const perturbant of perturbants) {
+        const perturbantAmount = Math.max(0.000001, volume * RESPONSE_GEOMETRY_CONTROL.perturbantConcentration);
+        const perturbantSource = [{ molecule: perturbant, amount: perturbantAmount, quantity: perturbantAmount }];
+        const perturbantControl = trajectoryForGeometry(perturbantSource, genotype, steps);
+        const exposed = trajectoryForGeometry([...scaledSource, ...perturbantSource], genotype, steps);
+        vector.push(...subtractVectors(exposed, sourceControl, perturbantControl));
+      }
+    }
+  }
+  return vector;
+}
+
+function dbscan(vectors, epsilon, minPoints = 3) {
+  const labels = new Array(vectors.length).fill(undefined);
+  const neighbors = vectors.map((vector) => vectors
+    .map((candidate, index) => ({ index, distance: pairDistance(vector, candidate) }))
+    .filter((entry) => entry.distance <= epsilon)
+    .map((entry) => entry.index));
+  let clusterId = 0;
+
+  for (let point = 0; point < vectors.length; point++) {
+    if (labels[point] !== undefined) continue;
+    if (neighbors[point].length < minPoints) {
+      labels[point] = -1;
+      continue;
+    }
+    labels[point] = clusterId;
+    const queue = neighbors[point].filter((index) => index !== point);
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const candidate = queue[cursor];
+      if (labels[candidate] === -1) labels[candidate] = clusterId;
+      if (labels[candidate] !== undefined) continue;
+      labels[candidate] = clusterId;
+      if (neighbors[candidate].length >= minPoints) {
+        for (const next of neighbors[candidate]) {
+          if (!queue.includes(next)) queue.push(next);
+        }
+      }
+    }
+    clusterId++;
+  }
+
+  return labels.map((label) => label ?? -1);
+}
+
+function pairDistance(left, right) {
+  const dimensions = Math.max(1, left.length, right.length);
+  let squared = 0;
+  for (let index = 0; index < dimensions; index++) {
+    const delta = (Number(left[index]) || 0) - (Number(right[index]) || 0);
+    squared += delta * delta;
+  }
+  return Math.sqrt(squared / dimensions);
+}
+
+function centroid(vectors) {
+  if (!vectors.length) return [];
+  return Array.from({ length: vectors[0].length }, (_, dimension) => (
+    vectors.reduce((sum, vector) => sum + (Number(vector[dimension]) || 0), 0) / vectors.length
+  ));
+}
+
+function clusterSummary(vectors, labels, sampleIds) {
+  const clusterIds = [...new Set(labels.filter((label) => label >= 0))].sort((a, b) => a - b);
+  const centroids = new Map(clusterIds.map((id) => [
+    id,
+    centroid(vectors.filter((_, index) => labels[index] === id)),
+  ]));
+  const uncertainty = [];
+  for (let index = 0; index < vectors.length; index++) {
+    const label = labels[index];
+    if (label < 0) {
+      uncertainty.push(1);
+      continue;
+    }
+    if (clusterIds.length < 2) {
+      uncertainty.push(0);
+      continue;
+    }
+    const own = pairDistance(vectors[index], centroids.get(label));
+    const nearestOther = Math.min(...clusterIds
+      .filter((id) => id !== label)
+      .map((id) => pairDistance(vectors[index], centroids.get(id))));
+    uncertainty.push(clamp01(1 - (nearestOther - own) / Math.max(1e-9, nearestOther)));
+  }
+  return {
+    clusterCount: clusterIds.length,
+    noiseCount: labels.filter((label) => label < 0).length,
+    clusters: clusterIds.map((id) => ({
+      id,
+      size: labels.filter((label) => label === id).length,
+      samples: sampleIds.filter((_, index) => labels[index] === id),
+    })),
+    uncertainty: summarize(uncertainty, 3),
+  };
+}
+
+function responseStructure(vectors, sampleIds) {
+  const pairDistances = pairwiseRmsDistances(vectors);
+  const k = Math.min(3, Math.max(1, vectors.length - 1));
+  const knnDistances = vectors.map((vector, index) => vectors
+    .map((candidate, candidateIndex) => candidateIndex === index ? Infinity : pairDistance(vector, candidate))
+    .sort((a, b) => a - b)[k - 1] || 0);
+  const epsilons = [0.2, 0.3, 0.4].map((q) => quantile(pairDistances, q));
+  const clusterCandidates = epsilons.map((epsilon) => ({
+    epsilon: +epsilon.toFixed(5),
+    ...clusterSummary(vectors, dbscan(vectors, epsilon), sampleIds),
+  }));
+  const q75 = quantile(knnDistances, 0.75);
+  const q25 = quantile(knnDistances, 0.25);
+  const noveltyThreshold = Math.max(quantile(knnDistances, 0.9), q75 + (q75 - q25) * 1.5);
+  return {
+    samples: vectors.length,
+    dimensions: vectors[0]?.length || 0,
+    continuous: vectorDispersion(vectors),
+    localDensity: summarize(knnDistances, 5),
+    noveltyThreshold: +noveltyThreshold.toFixed(5),
+    novelSamples: sampleIds.filter((_, index) => knnDistances[index] > noveltyThreshold),
+    clusterCandidates,
+  };
+}
+
 function projectionResponse(source, genotype, contract) {
   const cell = makeConvergenceCell(source, genotype);
   const ecology = Array.from(cell.getChemicalEcologyDescriptor(true));
@@ -931,7 +1100,6 @@ async function chemistryConvergenceAudit() {
         descriptor8: [],
         receptors: [],
         fixedGenotype: [],
-        reactionFingerprint: [],
       };
       const legalPct = { permissive: [], runtime: [], trajectory: [] };
       const amountSaturation = [];
@@ -946,7 +1114,6 @@ async function chemistryConvergenceAudit() {
         layers.c64.push(projection.c64);
         layers.descriptor8.push(projection.descriptor8);
         layers.receptors.push(projection.receptors);
-        layers.reactionFingerprint.push(contextReactionFingerprint(source).vector);
         amountSaturation.push(...source.map((item) => item.amount / (item.amount + 8)));
 
         const permissiveKernel = kernelResponseVector(projection.cell, 1);
@@ -986,7 +1153,6 @@ async function chemistryConvergenceAudit() {
           descriptor8: distanceRankCorrelation(layers.runtimeTrajectory, layers.descriptor8),
           receptors: distanceRankCorrelation(layers.runtimeTrajectory, layers.receptors),
           fixedGenotype: distanceRankCorrelation(layers.runtimeTrajectory, layers.fixedGenotype),
-          reactionFingerprint: distanceRankCorrelation(layers.runtimeTrajectory, layers.reactionFingerprint),
         },
         layers: Object.fromEntries(
           Object.entries(layers).map(([key, vectors]) => [key, vectorDispersion(vectors)]),
@@ -997,6 +1163,41 @@ async function chemistryConvergenceAudit() {
     return {
       moleculeTraits: vectorDispersion(moleculeTraits),
       variants,
+    };
+  });
+}
+
+async function responseGeometryAudit() {
+  return withSeed(0x6e0a37, async () => {
+    const genotype = new Genotype();
+    const sampleSeeds = Array.from({ length: 16 }, (_, index) => 2003 + index * 3571);
+    const calibrationPerturbants = geometryPerturbants(RESPONSE_GEOMETRY_CONTROL.calibrationPerturbants, 0);
+    const heldOutPerturbants = geometryPerturbants(RESPONSE_GEOMETRY_CONTROL.heldOutPerturbants, 100);
+    const calibrationVectors = [];
+    const heldOutVectors = [];
+    const sampleIds = [];
+
+    for (const seed of sampleSeeds) {
+      const source = buildConvergenceContext(seed, { generator: 'inventory-v2' });
+      sampleIds.push(`context-${seed}`);
+      calibrationVectors.push(controlledResponseVector(source, genotype, calibrationPerturbants));
+      heldOutVectors.push(controlledResponseVector(source, genotype, heldOutPerturbants));
+    }
+
+    return {
+      version: RESPONSE_GEOMETRY_VERSION,
+      controls: {
+        volumes: RESPONSE_GEOMETRY_CONTROL.volumes,
+        totalConcentrations: RESPONSE_GEOMETRY_CONTROL.totalConcentrations,
+        perturbantConcentration: RESPONSE_GEOMETRY_CONTROL.perturbantConcentration,
+        trajectorySteps: RESPONSE_GEOMETRY_CONTROL.trajectorySteps,
+        contrast: 'exposed minus source-only control minus perturbant-only control at matching volume and concentration',
+        calibrationPerturbants: calibrationPerturbants.length,
+        heldOutPerturbants: heldOutPerturbants.length,
+      },
+      calibration: responseStructure(calibrationVectors, sampleIds),
+      heldOut: responseStructure(heldOutVectors, sampleIds),
+      calibrationHeldOutDistanceCorrelation: distanceRankCorrelation(calibrationVectors, heldOutVectors),
     };
   });
 }
@@ -1047,147 +1248,6 @@ async function contextPaletteAudit() {
       hueSectors: [...new Set(palettes.map((entry) => Math.floor(entry.hue * 12) % 12))].sort((a, b) => a - b),
       saturation: summarize(palettes.map((entry) => entry.saturation)),
       value: summarize(palettes.map((entry) => entry.value)),
-    };
-  });
-}
-
-function meanVector(vectors) {
-  if (!vectors.length) return [];
-  return Array.from({ length: vectors[0].length }, (_, dimension) => (
-    vectors.reduce((sum, vector) => sum + (Number(vector[dimension]) || 0), 0) / vectors.length
-  ));
-}
-
-function squaredError(vector, expected) {
-  return vector.reduce((sum, value, index) => sum + (value - (expected[index] || 0)) ** 2, 0);
-}
-
-function organizationSample(seed) {
-  const contract = generateContextContract(seed);
-  const fingerprint = contextReactionFingerprint(contract);
-  return {
-    contract,
-    fingerprint,
-    responseClass: contextResponseClass(fingerprint),
-    validationResponse: fingerprint.probes.slice(4).flatMap((probe) => probe.response),
-  };
-}
-
-async function contextOrganizationAudit() {
-  const calibration = Array.from({ length: 16 }, (_, index) => organizationSample(`organization:calibration:${index}`));
-  const final = Array.from({ length: 16 }, (_, index) => organizationSample(`organization:final:${index}`));
-  const globalResponse = meanVector(calibration.map((sample) => sample.validationResponse));
-  const calibrationByClass = new Map();
-  for (const sample of calibration) {
-    const bucket = calibrationByClass.get(sample.responseClass.id) || [];
-    bucket.push(sample.validationResponse);
-    calibrationByClass.set(sample.responseClass.id, bucket);
-  }
-  const classResponses = new Map([...calibrationByClass].map(([id, vectors]) => [id, meanVector(vectors)]));
-  let baselineError = 0;
-  let classError = 0;
-  let novel = 0;
-  for (const sample of final) {
-    baselineError += squaredError(sample.validationResponse, globalResponse);
-    const expected = classResponses.get(sample.responseClass.id);
-    if (!expected) novel++;
-    classError += squaredError(sample.validationResponse, expected || globalResponse);
-  }
-  const stabilitySamples = final.slice(0, 8);
-  let stable = 0;
-  for (const sample of stabilitySamples) {
-    const expected = sample.responseClass.id;
-    const reordered = contextResponseClass(contextReactionFingerprint([...sample.contract.species].reverse())).id;
-    const scaled = contextResponseClass(contextReactionFingerprint(sample.contract.species.map((item) => ({
-      ...item,
-      amount: item.amount * 1.01,
-      quantity: item.quantity * 1.01,
-    })))).id;
-    if (reordered === expected && scaled === expected) stable++;
-  }
-  const predictiveImprovement = baselineError > 1e-12 ? 1 - classError / baselineError : 0;
-  const classCounts = (samples) => samples.reduce((counts, sample) => ({
-    ...counts,
-    [sample.responseClass.label]: (counts[sample.responseClass.label] || 0) + 1,
-  }), {});
-  const stabilityPct = pct(stable, stabilitySamples.length);
-  return {
-    discoveryProbeCount: 4,
-    validationProbeCount: 4,
-    calibrationClassCounts: classCounts(calibration),
-    finalClassCounts: classCounts(final),
-    predictiveImprovement: +predictiveImprovement.toFixed(3),
-    stabilityPct,
-    novelFinalContexts: novel,
-    qualified: classResponses.size >= 2 && predictiveImprovement >= 0.10 && stabilityPct >= 87.5,
-  };
-}
-
-function biologicalPairDistances(sources, genotypeHex, contract) {
-  const responses = sources.map((source) => fixedGenotypeBehavior(
-    source,
-    genotypeHex,
-    contract,
-    'autoinject',
-  ));
-  return {
-    responses,
-    distances: pairwiseRmsDistances(responses),
-  };
-}
-
-async function biologicalContextAudit() {
-  return withSeed(0xb10c0de, async () => {
-    const genotypeHexes = [new Genotype().toHexString(), new Genotype().toHexString()];
-    const contracts = genotypeHexes.map((hex) => {
-      const genotype = Genotype.fromHexString(hex);
-      return compileGeneContract(genotype.genes[0], 0);
-    });
-    const calibrationSources = Array.from({ length: 6 }, (_, index) => (
-      generateContextContract(`biology:calibration:${index}`).species
-    ));
-    const finalSources = Array.from({ length: 6 }, (_, index) => (
-      generateContextContract(`biology:final:${index}`).species
-    ));
-    const calibration = genotypeHexes.map((genotypeHex, index) => (
-      biologicalPairDistances(calibrationSources, genotypeHex, contracts[index])
-    ));
-    const final = genotypeHexes.map((genotypeHex, index) => (
-      biologicalPairDistances(finalSources, genotypeHex, contracts[index])
-    ));
-    const finalDistances = final.flatMap((sample) => sample.distances);
-    const meaningfulEffectFloor = 0.04;
-    const coveragePct = pct(
-      finalDistances.filter((distance) => distance >= meaningfulEffectFloor).length,
-      finalDistances.length,
-    );
-    const replayA = fixedGenotypeBehavior(
-      finalSources[0],
-      genotypeHexes[0],
-      contracts[0],
-      'autoinject',
-    );
-    const replayB = fixedGenotypeBehavior(
-      finalSources[0],
-      genotypeHexes[0],
-      contracts[0],
-      'autoinject',
-    );
-    const replayRms = Math.sqrt(replayA.reduce((sum, value, index) => (
-      sum + (value - replayB[index]) ** 2
-    ), 0) / replayA.length);
-    const finalSummary = summarize(finalDistances, 4);
-    return {
-      genotypeCount: genotypeHexes.length,
-      calibrationContextCount: calibrationSources.length,
-      finalContextCount: finalSources.length,
-      meaningfulEffectFloor,
-      calibrationDistance: summarize(calibration.flatMap((sample) => sample.distances), 4),
-      finalDistance: finalSummary,
-      finalCoveragePct: coveragePct,
-      deterministicReplayRms: +replayRms.toFixed(8),
-      finalLayers: final.map((sample) => vectorDispersion(sample.responses)),
-      qualified: replayRms <= 1e-9 && finalSummary.p50 >= meaningfulEffectFloor && coveragePct >= 60,
     };
   });
 }
@@ -1422,7 +1482,6 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
     const chiralities = new Set();
     const candidateOperators = new Map();
     const selectedOperators = new Map();
-    const archetypes = new Map();
     const chemicals = [];
 
     for (let i = 0; i < count; i++) {
@@ -1430,7 +1489,6 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
       chemicals.push(chemical);
       const molecular = chemical.deriveMolecularProperties();
       for (const key of Object.keys(props)) props[key].push(molecular[key] || 0);
-      inc(archetypes, molecular.archetype || 'unknown');
       const traits = chemical.getTraitVector();
       traitLabels.forEach((label, index) => formalTraits[label].push(traits[index] || 0));
       const projection = chemical.getRenderProjection();
@@ -1489,7 +1547,6 @@ function collectChemicalPropertySample({ seed, count = 1000 }) {
     return {
       seed,
       sampledChemicals: count,
-      archetypes: sortedCounts(archetypes),
       properties: Object.fromEntries(Object.entries(props).map(([key, values]) => [key, summarize(values)])),
       formalTraits: Object.fromEntries(Object.entries(formalTraits).map(([key, values]) => [key, summarize(values)])),
       optical: Object.fromEntries(Object.entries(optical).map(([key, values]) => [key, summarize(values)])),
@@ -1634,20 +1691,6 @@ function buildFindings(report) {
       detail: `Spearman correlation is ${currentContext?.responseDistanceCorrelation?.c64 || 0}`,
     });
   }
-  if (report.contextOrganizationAudit && !report.contextOrganizationAudit.qualified) {
-    findings.push({
-      area: 'chemistry-organization',
-      signal: 'response classes did not qualify',
-      detail: `held-out improvement ${report.contextOrganizationAudit.predictiveImprovement}, stability ${report.contextOrganizationAudit.stabilityPct}%`,
-    });
-  }
-  if (report.biologicalContextAudit && !report.biologicalContextAudit.qualified) {
-    findings.push({
-      area: 'chemistry-biology',
-      signal: 'qualified chemistry did not propagate through fixed biological probes',
-      detail: `median effect ${report.biologicalContextAudit.finalDistance.p50}, coverage ${report.biologicalContextAudit.finalCoveragePct}%`,
-    });
-  }
   for (const [trait, summary] of Object.entries(report.chemicalSample.formalTraits || {})) {
     if (!summary || summary.p90 - summary.p10 >= 0.05) continue;
     findings.push({
@@ -1704,21 +1747,12 @@ function buildFindings(report) {
       detail: missingOperators.join(', '),
     });
   }
-  const dominantArchetype = dominantShare(report.chemicalSample.archetypes);
-  if (dominantArchetype?.pct > 60) {
-    findings.push({
-      area: 'chemistry',
-      signal: 'generated context archetype skew',
-      detail: `${dominantArchetype.key} is ${dominantArchetype.pct}% of sampled generated molecules`,
-    });
-  }
-
   const staticGc = dominantShare(report.geneSample.gcReads);
   if (staticGc?.pct > 70) {
     findings.push({
       area: 'genotype-vm',
       signal: 'descriptor sensing skew in generated gene execution',
-      detail: `GC reads ${staticGc.key} ${staticGc.pct}% of the time in generated-gene probes`,
+      detail: `GC reads ${staticGc.key} ${staticGc.pct}% of the time in generated-gene samples`,
     });
   }
 
@@ -1946,8 +1980,7 @@ async function main() {
     geneSample,
     scenarios,
     chemistryConvergenceAudit: await chemistryConvergenceAudit(),
-    contextOrganizationAudit: await contextOrganizationAudit(),
-    biologicalContextAudit: await biologicalContextAudit(),
+    responseGeometryAudit: await responseGeometryAudit(),
     contextPaletteAudit: await contextPaletteAudit(),
     syntheticProjectionCapAudit: syntheticProjectionCapAudit(),
   };

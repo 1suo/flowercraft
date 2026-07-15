@@ -1303,7 +1303,7 @@ export class Chemical {
       legacy,
       label: dominantMotif
         ? `M${Math.round((dominantMotif.hashUnit || 0) * 255).toString(16).padStart(2, "0")}`
-        : legacy.archetype,
+        : '',
       hue: traitColor.hue,
       saturation: traitColor.saturation,
       value: traitColor.value,
@@ -1503,13 +1503,7 @@ export class Chemical {
 
     for (const edge of selfFields.edges) {
       const deltaE = edge.bondStability - edge.bondStrain - selfEnergy;
-      const strainRelief = edge.bondStrain * 0.55 + (1 - edge.bondStability) * 0.45;
-      const barrier = clamp01(
-        0.12
-        + 0.38 * edge.bondStability
-        + 0.18 * (1 - edge.bondStrain)
-        - 0.28 * strainRelief,
-      );
+      const barrier = clamp01(0.25 + 0.35 * edge.bondStability + 0.2 * (1 - edge.bondStrain));
       const separates = this._edgeSeparates(edge.a, edge.b);
       pushCandidate({
         operator: separates ? "FRAGMENTATION" : "BOND_BREAK",
@@ -1586,12 +1580,7 @@ export class Chemical {
         if (breakNodes.has(left.atomIndex) && breakNodes.has(right.atomIndex)) continue;
         const compatibility = this._siteCompatibility(left, right, env);
         const strainRelief = edge.bondStrain * 0.45 + (1 - edge.bondStability) * 0.25;
-        const barrier = clamp01(
-          0.12
-          + 0.22 * edge.bondStability
-          + 0.18 * (1 - compatibility)
-          - 0.30 * strainRelief,
-        );
+        const barrier = clamp01(0.28 + 0.28 * edge.bondStability + 0.22 * (1 - compatibility));
         pushCandidate({
           operator: "EXCHANGE",
           type: "exchange",
@@ -1662,12 +1651,7 @@ export class Chemical {
             breakI: edge.a,
             breakJ: edge.b,
             deltaE: clampSigned((cross.deltaE || 0) - strainRelief),
-            barrier: clamp01(
-              0.08
-              + 0.55 * (cross.barrier || 0)
-              + 0.18 * edge.bondStability
-              - 0.28 * strainRelief,
-            ),
+            barrier: clamp01((cross.barrier || 0) + 0.12 * edge.bondStability),
             tieKey: `EXCHANGE:${mol}:${edge.a}-${edge.b}:${cross.i}-${cross.j}`,
           });
         }
