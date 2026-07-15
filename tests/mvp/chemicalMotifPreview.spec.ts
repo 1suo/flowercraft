@@ -38,6 +38,11 @@ describe('chemical motif development preview', () => {
     expect(chemicalRendererSource).toMatch(/Motifs: \{\{ motifDisplayMode \? 'On' : 'Off' \}\}/);
     expect(chemicalRendererSource).toMatch(/'Builder', 'Registry', 'Logs'/);
     expect(chemicalRendererSource).not.toMatch(/'Builder', 'Registry', 'Motifs', 'Logs'/);
+    expect(chemicalRendererSource).toMatch(/class="motif-inspector fc-surface"/);
+    expect(chemicalRendererSource).toMatch(/chemicalContextPreviewCells/);
+    expect(chemicalRendererSource).toMatch(/motifPreviewCells/);
+    expect(chemicalRendererSource).toMatch(/selectedMotifMolecule/);
+    expect(chemicalRendererSource).toMatch(/Same source preview map as Lab context dropdown/);
     expect(chemicalRendererSource).toMatch(/buildChemicalMotifFingerprint/);
     expect(chemicalRendererSource).toMatch(/cloneChemicalForMotif/);
     expect(chemicalRendererSource).toMatch(/toRaw/);

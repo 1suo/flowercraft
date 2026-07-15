@@ -47,17 +47,111 @@
       :enable-physics="true"
       class="absolute inset-0 w-full h-full z-10 touch-none"
     />
+    <aside v-if="motifDisplayMode" class="motif-inspector fc-surface">
+      <div class="motif-inspector-header">
+        <div class="min-w-0">
+          <b>Motif fingerprint</b>
+          <small>Same source preview map as Lab context dropdown.</small>
+        </div>
+        <div class="flex gap-1">
+          <button type="button" class="fc-control h-8 px-2" @click="refreshMotifSnapshot">Refresh</button>
+          <button type="button" class="fc-icon-button !h-8 !w-8" aria-label="Close motif fingerprint display" @click="motifDisplayMode = false"><X :size="13" /></button>
+        </div>
+      </div>
+
+      <div v-if="motifSnapshot" class="motif-inspector-body custom-scrollbar">
+        <div class="motif-visual-row">
+          <span class="motif-preview-map" role="img" aria-label="Chemical source preview from sparse graph motif fingerprint">
+            <i
+              v-for="cell in motifPreviewCells"
+              :key="cell.key"
+              class="motif-preview-cell"
+              :class="`chemistry-${cell.color}`"
+              :style="{ opacity: cell.opacity }"
+            />
+          </span>
+          <div class="min-w-0">
+            <b>{{ motifSnapshot.version }}</b>
+            <small>{{ motifSnapshot.context.featureCount }} context features · {{ motifSnapshot.molecules.length }} molecules</small>
+          </div>
+        </div>
+
+        <div class="motif-selected-preview">
+          <Chemical3DPreview
+            v-if="selectedMotifMolecule"
+            :key="selectedMotifMolecule.id"
+            :chemical="selectedMotifMolecule.chemical"
+            :show-labels="1"
+            :enable-physics="false"
+            :enable-controls="false"
+            :camera-distance="24"
+          />
+          <div v-else class="motif-context-selected">
+            <span class="motif-preview-map large">
+              <i
+                v-for="cell in motifPreviewCells"
+                :key="`large-${cell.key}`"
+                class="motif-preview-cell"
+                :class="`chemistry-${cell.color}`"
+                :style="{ opacity: cell.opacity }"
+              />
+            </span>
+          </div>
+        </div>
+
+        <div class="motif-scope-list">
+          <button
+            type="button"
+            :class="{ active: selectedMotifScope === 'context' }"
+            @click="selectMotifScope('context')"
+          >
+            <span>Context</span>
+            <small>{{ motifSnapshot.context.featureCount }} features</small>
+          </button>
+          <button
+            v-for="molecule in motifSnapshot.molecules"
+            :key="molecule.id"
+            type="button"
+            :class="{ active: selectedMotifScope === molecule.id }"
+            @click="selectMotifScope(molecule.id)"
+          >
+            <span>M{{ molecule.index + 1 }} · {{ molecule.atomCount }} atoms</span>
+            <small>{{ molecule.notation }}</small>
+          </button>
+        </div>
+
+        <div class="motif-family-list">
+          <button type="button" :class="{ active: selectedMotifKind === 'all' }" @click="selectedMotifKind = 'all'">All</button>
+          <button
+            v-for="row in selectedMotifView.kindRows"
+            :key="row.kind"
+            type="button"
+            :class="{ active: selectedMotifKind === row.kind }"
+            @click="selectedMotifKind = row.kind"
+          >
+            {{ row.label }} <small>{{ row.count }}</small>
+          </button>
+        </div>
+
+        <div class="motif-feature-list">
+          <article v-for="feature in selectedMotifFeatures" :key="feature.key">
+            <div>
+              <span>{{ motifKindLabel(feature.kind) }}</span>
+              <strong>{{ feature.weight.toFixed(5) }}</strong>
+            </div>
+            <p>{{ feature.description }}</p>
+          </article>
+        </div>
+      </div>
+
+      <div v-else class="motif-empty">
+        <p>No motif snapshot yet.</p>
+        <button type="button" class="fc-control fc-control-primary h-9 px-3" @click="refreshMotifSnapshot">Analyze current molecules</button>
+      </div>
+    </aside>
     <div class="absolute bottom-2 inset-x-2 pointer-events-auto fc-surface flex flex-col z-50 transition-[height] duration-300 overflow-hidden" :class="isFolded ? 'h-12' : 'h-[62%] max-h-[calc(100%_-_3.5rem)]'">
       <div class="flex items-center justify-between px-2 h-12 shrink-0 border-b border-glass-border bg-dark-950 cursor-pointer" @click="isFolded = !isFolded">
-        <div v-if="motifDisplayMode" class="flex min-w-0 flex-1 items-center gap-2" @click.stop>
-          <div class="min-w-0 flex-1">
-            <b class="block truncate text-[11px] uppercase tracking-wider text-primary-200">Motif fingerprint display</b>
-            <small class="block truncate text-[9px] text-white/40">Static snapshot from current molecules; refresh after edits.</small>
-          </div>
-          <button type="button" class="fc-control h-8 px-2" @click="refreshMotifSnapshot">Refresh</button>
-          <button type="button" class="fc-control h-8 px-2" @click="motifDisplayMode = false">Close</button>
-        </div>
-        <div v-else class="fc-segmented flex-1" @click.stop>
+        <div class="fc-segmented flex-1" @click.stop>
           <button v-for="t in ['Builder', 'Registry', 'Logs']" :key="t" type="button" @click="activeTab = t" :class="{ active: activeTab === t }">{{ t }}</button>
         </div>
         <div class="ml-2 w-9 h-9 rounded-lg border border-glass-border bg-dark-800 flex-center text-dark-300 transition-transform duration-300" :class="{ 'rotate-180': isFolded }">
@@ -65,98 +159,7 @@
         </div>
       </div>
       <div v-if="!isFolded" class="flex-1 overflow-hidden flex flex-col animate-in fade-in duration-300">
-        <div v-if="motifDisplayMode" class="flex-1 flex flex-col overflow-hidden">
-          <div class="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3">
-            <p v-if="!contextMolecules.length" class="fc-empty">No molecules in this context.</p>
-            <template v-else-if="motifSnapshot">
-              <div class="grid grid-cols-3 gap-2">
-                <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
-                  <small class="block text-[8px] uppercase tracking-wider text-white/40">Fingerprint</small>
-                  <strong class="mt-1 block text-[11px] text-primary-300">{{ motifSnapshot.version }}</strong>
-                </div>
-                <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
-                  <small class="block text-[8px] uppercase tracking-wider text-white/40">Scope</small>
-                  <strong class="mt-1 block text-[12px] text-white">{{ selectedMotifView.title }}</strong>
-                </div>
-                <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
-                  <small class="block text-[8px] uppercase tracking-wider text-white/40">Features</small>
-                  <strong class="mt-1 block text-[13px] text-white">{{ selectedMotifView.featureCount }}</strong>
-                </div>
-              </div>
-
-              <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
-                <div class="mb-2 flex items-center justify-between gap-2">
-                  <h3 class="text-[11px] uppercase tracking-wider text-white/70">Analyzed molecules</h3>
-                  <small class="text-[9px] text-white/40">{{ motifSnapshot.molecules.length }} molecules</small>
-                </div>
-                <div class="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    class="rounded-lg border px-2.5 py-1.5 text-left"
-                    :class="selectedMotifScope === 'context' ? 'border-primary-400 bg-primary-400/10 text-primary-200' : 'border-glass-border bg-dark-800 text-white/65'"
-                    @click="selectedMotifScope = 'context'"
-                  >
-                    <span class="block text-[10px]">Context mixture</span>
-                    <small class="block text-[8px] text-white/40">{{ motifSnapshot.context.featureCount }} features</small>
-                  </button>
-                  <button
-                    v-for="molecule in motifSnapshot.molecules"
-                    :key="molecule.id"
-                    type="button"
-                    class="rounded-lg border px-2.5 py-1.5 text-left"
-                    :class="selectedMotifScope === molecule.id ? 'border-primary-400 bg-primary-400/10 text-primary-200' : 'border-glass-border bg-dark-800 text-white/65'"
-                    @click="selectedMotifScope = molecule.id"
-                  >
-                    <span class="block text-[10px]">M{{ molecule.index + 1 }} · {{ molecule.atomCount }} atoms</span>
-                    <small class="block max-w-[9rem] truncate text-[8px] text-white/40">{{ molecule.notation }}</small>
-                  </button>
-                </div>
-              </div>
-
-              <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
-                <div class="mb-2 flex items-center justify-between gap-2">
-                  <h3 class="text-[11px] uppercase tracking-wider text-white/70">Feature families</h3>
-                  <button type="button" class="text-[9px] text-primary-300" @click="selectedMotifKind = 'all'">All</button>
-                </div>
-                <div class="flex flex-wrap gap-1.5">
-                  <button
-                    v-for="row in selectedMotifView.kindRows"
-                    :key="row.kind"
-                    type="button"
-                    class="rounded-lg border px-2.5 py-1.5 text-left"
-                    :class="selectedMotifKind === row.kind ? 'border-primary-400 bg-primary-400/10 text-primary-200' : 'border-glass-border bg-dark-800 text-white/65'"
-                    @click="selectedMotifKind = row.kind"
-                  >
-                    <span class="block text-[10px]">{{ row.label }}</span>
-                    <small class="block text-[8px] text-white/40">{{ row.count }} · {{ row.weight }}</small>
-                  </button>
-                </div>
-              </div>
-
-              <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
-                <div class="mb-2 flex items-center justify-between gap-2">
-                  <h3 class="text-[11px] uppercase tracking-wider text-white/70">{{ selectedMotifKind === 'all' ? 'Strongest motif signals' : motifKindLabel(selectedMotifKind) }}</h3>
-                  <small class="text-[9px] text-white/40">Snapshot weights; not live physics data</small>
-                </div>
-                <div class="space-y-2">
-                  <article v-for="feature in selectedMotifFeatures" :key="feature.key" class="rounded-lg border border-white/10 bg-black/25 p-2.5">
-                    <div class="mb-1 flex items-center justify-between gap-2">
-                      <span class="text-[10px] text-primary-200">{{ motifKindLabel(feature.kind) }}</span>
-                      <strong class="font-mono text-[10px] text-white">{{ feature.weight.toFixed(5) }}</strong>
-                    </div>
-                    <p class="text-[11px] leading-relaxed text-white/70">{{ feature.description }}</p>
-                    <small class="mt-1 block break-all font-mono text-[8px] text-white/30">{{ feature.kind }}</small>
-                  </article>
-                </div>
-              </div>
-            </template>
-            <div v-else class="rounded-xl border border-glass-border bg-dark-900 p-4">
-              <p class="mb-3 text-[11px] leading-relaxed text-white/60">Motif display uses an explicit snapshot so molecule layout physics cannot recursively recompute the fingerprint.</p>
-              <button type="button" class="fc-control fc-control-primary h-9 px-3" @click="refreshMotifSnapshot">Analyze current molecules</button>
-            </div>
-          </div>
-        </div>
-        <div v-else-if="activeTab === 'Builder'" class="flex-1 flex flex-col overflow-hidden">
+        <div v-if="activeTab === 'Builder'" class="flex-1 flex flex-col overflow-hidden">
           <div class="flex-1 p-2 flex flex-col gap-2 overflow-y-auto custom-scrollbar">
             <div class="flex flex-col gap-2">
               <div class="h-40 rounded-xl bg-black/75 border border-glass-border relative overflow-hidden shrink-0 shadow-inner">
@@ -190,7 +193,7 @@
             <div class="flex-1 min-h-[260px]"><PeriodicTable @select-element="addAtomByType" /></div>
           </div>
         </div>
-        <div v-if="!motifDisplayMode && activeTab === 'Registry'" class="flex-1 flex flex-col overflow-hidden">
+        <div v-if="activeTab === 'Registry'" class="flex-1 flex flex-col overflow-hidden">
           <div class="flex-1 overflow-y-auto custom-scrollbar p-3">
             <p v-if="!contextMolecules.length" class="fc-empty">No molecules in this context.</p>
             <div class="flex flex-wrap gap-2">
@@ -211,7 +214,7 @@
             </div>
           </div>
         </div>
-        <div v-if="!motifDisplayMode && activeTab === 'Logs'" class="flex-1 flex flex-col overflow-hidden">
+        <div v-if="activeTab === 'Logs'" class="flex-1 flex flex-col overflow-hidden">
           <div class="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-2">
             <p v-if="!reactionLogs.length" class="fc-empty">No reactions yet.</p>
             <div v-for="(log, lIdx) in reactionLogs" :key="lIdx" class="p-3 rounded-xl bg-dark-900 border border-glass-border flex flex-col gap-2">
@@ -292,6 +295,10 @@ import { useFlowerStore } from "../store/flowerStore";
 import { useChemicalStore } from "../store/chemicalStore";
 import { useUiStore } from "../store/uiStore";
 import { buildChemicalMotifFingerprint } from "../flower/chemicalMotifFingerprint.js";
+import {
+  CHEMICAL_CONTEXT_PREVIEW_FAMILIES,
+  chemicalContextPreviewCells,
+} from "../flower/chemicalContextPreview.js";
 
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();
@@ -435,15 +442,20 @@ function refreshMotifSnapshot() {
       notation: clone.generateRationalNotation(0),
       atomCount: clone.nodes.length,
       bondCount: clone.edges.length,
+      chemical: clone,
       ...summarizeMotifFingerprint(fingerprint),
     };
   });
   const contextFingerprint = buildChemicalMotifFingerprint(molecules.map((molecule) => ({
-    chemical: cloneChemicalForMotif(contextMolecules.value[molecule.index], molecule.index),
+    chemical: molecule.chemical,
     amount: 1,
   })));
   motifSnapshot.value = {
     version: contextFingerprint.version,
+    previewCells: chemicalContextPreviewCells(molecules.map((molecule) => ({
+      molecule: molecule.chemical.serialize(),
+      amount: 1,
+    }))),
     context: {
       id: 'context',
       title: 'Context mixture',
@@ -455,10 +467,14 @@ function refreshMotifSnapshot() {
   selectedMotifKind.value = 'all';
 }
 
+function selectMotifScope(scope) {
+  selectedMotifScope.value = scope;
+  selectedMotifKind.value = 'all';
+}
+
 function toggleMotifDisplay() {
   motifDisplayMode.value = !motifDisplayMode.value;
   if (motifDisplayMode.value) {
-    isFolded.value = false;
     refreshMotifSnapshot();
   }
 }
@@ -478,6 +494,21 @@ const selectedMotifView = computed(() => {
 const selectedMotifFeatures = computed(() => selectedMotifView.value.features
   .filter((feature) => selectedMotifKind.value === 'all' || feature.kind === selectedMotifKind.value)
   .slice(0, 48));
+
+const selectedMotifMolecule = computed(() => {
+  if (!motifSnapshot.value || selectedMotifScope.value === 'context') return null;
+  return motifSnapshot.value.molecules.find((entry) => entry.id === selectedMotifScope.value) || null;
+});
+
+const motifPreviewCells = computed(() => (motifSnapshot.value?.previewCells || [])
+  .map((cell, index) => {
+    const value = Math.max(0, Math.min(1, Number(cell.value) || 0));
+    return {
+      key: index,
+      color: cell.family || CHEMICAL_CONTEXT_PREVIEW_FAMILIES[index] || 'material',
+      opacity: (0.06 + (value ** 0.55) * 0.94).toFixed(3),
+    };
+  }));
 
 function initDefaultMolecules() {
   if (contextMolecules.value.length === 0) {
@@ -770,4 +801,188 @@ watch(activeTab, (t) => {
 .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 2px; }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.2); }
+.motif-inspector {
+  position: absolute;
+  right: 0.5rem;
+  top: 3.75rem;
+  z-index: 55;
+  display: flex;
+  max-height: calc(100% - 8.5rem);
+  width: min(22rem, calc(100vw - 1rem));
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: auto;
+}
+.motif-inspector-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 0.65rem;
+}
+.motif-inspector-header b,
+.motif-visual-row b {
+  display: block;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.72rem;
+  line-height: 1.1;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.motif-inspector-header small,
+.motif-visual-row small,
+.motif-scope-list small {
+  display: block;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 0.62rem;
+  line-height: 1.2;
+}
+.motif-inspector-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.55rem;
+  overflow: auto;
+  padding: 0.65rem;
+}
+.motif-visual-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.motif-preview-map {
+  display: grid;
+  height: 3.5rem;
+  width: 3.5rem;
+  flex-shrink: 0;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.375rem;
+  background: #0d0d0d;
+  padding: 0.25rem;
+}
+.motif-preview-map.large {
+  height: 6.5rem;
+  width: 6.5rem;
+}
+.motif-preview-cell {
+  display: block;
+  min-height: 0;
+  min-width: 0;
+  border-radius: 1px;
+  background: currentColor;
+}
+.motif-selected-preview {
+  position: relative;
+  height: 9rem;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.75rem;
+  background: rgba(0, 0, 0, 0.45);
+}
+.motif-context-selected {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+}
+.motif-scope-list,
+.motif-family-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.motif-scope-list button,
+.motif-family-list button {
+  max-width: 10rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.55rem;
+  background: rgba(26, 26, 26, 0.86);
+  padding: 0.4rem 0.5rem;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.65);
+}
+.motif-family-list button {
+  font-size: 0.65rem;
+  line-height: 1.1;
+}
+.motif-family-list small {
+  margin-left: 0.2rem;
+  color: rgba(255, 255, 255, 0.35);
+}
+.motif-scope-list button.active,
+.motif-family-list button.active {
+  border-color: rgba(2, 254, 127, 0.65);
+  background: rgba(2, 254, 127, 0.1);
+  color: rgba(210, 255, 230, 0.95);
+}
+.motif-scope-list span {
+  display: block;
+  color: inherit;
+  font-size: 0.67rem;
+  line-height: 1.1;
+}
+.motif-scope-list small {
+  max-width: 8.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.motif-feature-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.motif-feature-list article {
+  border-left: 2px solid rgba(2, 254, 127, 0.35);
+  background: rgba(0, 0, 0, 0.24);
+  padding: 0.45rem 0.5rem;
+}
+.motif-feature-list article > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.motif-feature-list span {
+  color: rgba(2, 254, 127, 0.8);
+  font-size: 0.65rem;
+}
+.motif-feature-list strong {
+  color: rgba(255, 255, 255, 0.8);
+  font-family: monospace;
+  font-size: 0.62rem;
+}
+.motif-feature-list p,
+.motif-empty p {
+  margin: 0.2rem 0 0;
+  color: rgba(255, 255, 255, 0.64);
+  font-size: 0.68rem;
+  line-height: 1.35;
+}
+.motif-empty {
+  padding: 0.75rem;
+}
+.chemistry-material { @apply text-chemistry-material; }
+.chemistry-structure { @apply text-chemistry-structure; }
+.chemistry-transport { @apply text-chemistry-transport; }
+.chemistry-energy { @apply text-chemistry-energy; }
+.chemistry-field { @apply text-chemistry-field; }
+.chemistry-reaction { @apply text-chemistry-reaction; }
+.chemistry-persistence { @apply text-chemistry-persistence; }
+.chemistry-motif { @apply text-chemistry-motif; }
+.chemistry-strain { @apply text-chemistry-strain; }
+@media (max-width: 700px) {
+  .motif-inspector {
+    left: 0.5rem;
+    right: 0.5rem;
+    top: 6.5rem;
+    width: auto;
+    max-height: calc(100% - 11rem);
+  }
+}
 </style>
