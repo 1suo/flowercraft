@@ -18,9 +18,10 @@ function makeChemical(
   edges: Array<[number, number, number?]>,
   charges: number[] = [],
   atomTypes: number | number[] = ANALYSIS_ATOM,
+  atomCount = Array.isArray(atomTypes) ? atomTypes.length : 4,
 ) {
   const chemical = new Chemical(id);
-  chemical.nodes = Array.from({ length: 4 }, (_, index) => ({
+  chemical.nodes = Array.from({ length: atomCount }, (_, index) => ({
     id: index,
     atomId: `${id}-${index}`,
     type: Array.isArray(atomTypes) ? atomTypes[index] : atomTypes,
@@ -65,6 +66,8 @@ describe('chemical motif fingerprint', () => {
     expect(fingerprint.features.some((feature) => feature.kind === 'bond.field')).toBe(true);
     expect(fingerprint.features.some((feature) => feature.kind === 'topology.role')).toBe(true);
     expect(fingerprint.features.some((feature) => feature.kind === 'topology.distance')).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind === 'topology.spectrum')).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind === 'topology.centrality')).toBe(true);
     expect(Object.keys(fingerprint).join(' ')).not.toMatch(/category|class/i);
   });
 
@@ -179,6 +182,29 @@ describe('chemical motif fingerprint', () => {
     expect(fieldPlacementExplanation.map((item) => item.kind).join(' ')).toMatch(/topology\.role/);
     expect(fieldPlacementExplanation.map((item) => item.kind).join(' ')).toMatch(/topology\.distance/);
     expect(fieldPlacementExplanation.map((item) => item.description).join(' ')).toMatch(/branch|terminal/);
+  });
+
+  it('captures graph spectral moments and radial field centrality', () => {
+    const squareCycle = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-spectrum-square-cycle', [[0, 1], [1, 2], [2, 3], [3, 0]]),
+    ));
+    const triangleTail = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-spectrum-triangle-tail', [[0, 1], [1, 2], [2, 0], [2, 3]]),
+    ));
+    const innerChargedChain = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-centrality-inner-charge', [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5]], [0, 0, 1, 0, 0, 0], ANALYSIS_ATOM, 6),
+    ));
+    const outerChargedChain = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-centrality-outer-charge', [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5]], [0, 1, 0, 0, 0, 0], ANALYSIS_ATOM, 6),
+    ));
+    const topologyExplanation = explainChemicalMotifDifference(squareCycle, triangleTail, { limit: 32 });
+    const centralityExplanation = explainChemicalMotifDifference(outerChargedChain, innerChargedChain, { limit: 32 });
+
+    expect(chemicalMotifFingerprintDistance(squareCycle, triangleTail)).toBeGreaterThan(0.25);
+    expect(chemicalMotifFingerprintDistance(outerChargedChain, innerChargedChain)).toBeGreaterThan(0.15);
+    expect(topologyExplanation.map((item) => item.kind).join(' ')).toMatch(/topology\.spectrum/);
+    expect(centralityExplanation.map((item) => item.kind).join(' ')).toMatch(/topology\.centrality/);
+    expect(centralityExplanation.map((item) => item.description).join(' ')).toMatch(/inner|outer|core|fringe/);
   });
 
   it('keeps absolute source supply visible instead of normalizing it away', () => {

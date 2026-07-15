@@ -1,7 +1,7 @@
 import { Chemical } from './chemical.js';
 import { stableHashString, stableHashUint, structuralKeyOf } from './determinism.js';
 
-export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-4';
+export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-5';
 
 const EPSILON = 1e-9;
 const DEFAULT_RADII = Object.freeze([1, 2]);
@@ -25,6 +25,11 @@ function bin(value, bins = 4) {
 
 function signedBin(value, bins = 5) {
   return Math.max(0, Math.min(bins - 1, Math.floor(((clampSigned(value) + 1) / 2) * bins)));
+}
+
+function saturatingBin(value, scale = 1, bins = 8) {
+  const normalized = Math.max(0, Number(value) || 0) / (Math.max(EPSILON, scale) + Math.max(0, Number(value) || 0));
+  return bin(normalized, bins);
 }
 
 function logQuantityBin(quantity, bins = 16) {
@@ -140,6 +145,13 @@ function pairRole(left, right) {
   return left < right ? `${left}-${right}` : `${right}-${left}`;
 }
 
+function centralityLabel(score) {
+  if (score >= 0.7) return 'core';
+  if (score >= 0.55) return 'inner';
+  if (score >= 0.35) return 'outer';
+  return 'fringe';
+}
+
 function graphDistanceMatrix(adjacency) {
   return adjacency.map((neighbors, start) => {
     const distance = new Int16Array(adjacency.length).fill(-1);
@@ -155,6 +167,63 @@ function graphDistanceMatrix(adjacency) {
     }
     return distance;
   });
+}
+
+function radialCentrality(distances, atoms) {
+  const finite = Array.from(distances || []).filter((distance) => distance > 0);
+  if (!finite.length) return { score: 0, eccentricity: 0, meanDistance: 0, reachable: 0 };
+  const reachable = finite.length / Math.max(1, atoms - 1);
+  const meanDistance = average(finite);
+  const eccentricity = Math.max(...finite);
+  return {
+    score: clamp01(reachable * (1 - meanDistance / Math.max(1, atoms - 1))),
+    eccentricity,
+    meanDistance,
+    reachable,
+  };
+}
+
+function edgeSpectralWeight(edge) {
+  return Math.max(0.25, edge.order || 1)
+    * (0.65 + 0.35 * (edge.bondStability || 0))
+    * (1 + 0.20 * Math.abs(edge.polarity || 0))
+    * (1 + 0.15 * (edge.bondStrain || 0));
+}
+
+function graphSpectralMoments(fields, view) {
+  const nodes = fields.nodes || [];
+  const weightedDegree = Array.from({ length: nodes.length }, () => 0);
+  const edgeWeightByKey = new Map();
+  let walk2 = 0;
+  for (const edge of fields.edges || []) {
+    const weight = edgeSpectralWeight(edge);
+    edgeWeightByKey.set(edgeKey(edge.a, edge.b), weight);
+    weightedDegree[edge.a] = (weightedDegree[edge.a] || 0) + weight;
+    weightedDegree[edge.b] = (weightedDegree[edge.b] || 0) + weight;
+    walk2 += 2 * weight * weight;
+  }
+
+  let triangleWalk3 = 0;
+  for (let a = 0; a < nodes.length; a++) {
+    for (const b of view.adjacency[a] || []) {
+      if (b <= a) continue;
+      for (const c of view.adjacency[b] || []) {
+        if (c <= b) continue;
+        const ab = edgeWeightByKey.get(edgeKey(a, b));
+        const bc = edgeWeightByKey.get(edgeKey(b, c));
+        const ac = edgeWeightByKey.get(edgeKey(a, c));
+        if (ab && bc && ac) triangleWalk3 += 6 * ab * bc * ac;
+      }
+    }
+  }
+
+  return {
+    weightedDegree,
+    walk2,
+    triangleWalk3,
+    weightedDegreeMean: average(weightedDegree),
+    weightedDegreeSpread: spread(weightedDegree),
+  };
 }
 
 function chargeLabel(charge) {
@@ -383,6 +452,14 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
     .sort((left, right) => left[0] - right[0])
     .map(([type, count]) => `atom${type}x${count}`);
   const roles = nodes.map((node) => topologyRole(node, degrees[node.index] || 0));
+  const distances = graphDistanceMatrix(view.adjacency);
+  const centrality = nodes.map((node) => radialCentrality(distances[node.index], atoms));
+  const centralityScores = centrality.map((item) => item.score);
+  const centralCharge = average(nodes.map((node, index) => Math.abs(node.charge || 0) * centralityScores[index]));
+  const peripheralCharge = average(nodes.map((node, index) => Math.abs(node.charge || 0) * (1 - centralityScores[index])));
+  const centralStrain = average(nodes.map((node, index) => (node.localBondStrain || 0) * centralityScores[index]));
+  const peripheralStrain = average(nodes.map((node, index) => (node.localBondStrain || 0) * (1 - centralityScores[index])));
+  const spectral = graphSpectralMoments(fields, view);
 
   addFeature(features, {
     key: [
@@ -401,6 +478,39 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
     kind: 'molecule.topology',
     description: `whole-molecule topology with ${atoms} atoms, ${bonds} bonds, ${components} components, cycle rank ${cycleRank}`,
     weight: 1.8,
+  }, entry.quantity);
+
+  addFeature(features, {
+    key: [
+      'topology.spectrum.moments',
+      `atoms${Math.min(63, atoms)}`,
+      `components${Math.min(15, components)}`,
+      `walk2${saturatingBin(spectral.walk2, Math.max(1, atoms * 2), 10)}`,
+      `triangle3${saturatingBin(spectral.triangleWalk3, Math.max(1, atoms * 3), 10)}`,
+      `wDegreeMean${saturatingBin(spectral.weightedDegreeMean, 3, 10)}`,
+      `wDegreeSpread${saturatingBin(spectral.weightedDegreeSpread, 2, 10)}`,
+      `cycleRank${Math.min(15, cycleRank)}`,
+    ].join(':'),
+    kind: 'topology.spectrum',
+    description: `weighted graph walk spectrum with walk-2 ${(spectral.walk2 || 0).toFixed(3)}, triangle walk-3 ${(spectral.triangleWalk3 || 0).toFixed(3)}, and weighted degree spread ${(spectral.weightedDegreeSpread || 0).toFixed(3)}`,
+    weight: 1.25 + 0.20 * clamp01(cycleRank / Math.max(1, atoms)) + 0.15 * clamp01(spectral.weightedDegreeSpread / 3),
+  }, entry.quantity);
+
+  addFeature(features, {
+    key: [
+      'topology.centrality.summary',
+      `spread${bin(spread(centralityScores), 8)}`,
+      `coreCharge${bin(centralCharge, 8)}`,
+      `rimCharge${bin(peripheralCharge, 8)}`,
+      `coreStrain${bin(centralStrain, 8)}`,
+      `rimStrain${bin(peripheralStrain, 8)}`,
+      `meanDistance${bin(average(centrality.map((item) => item.meanDistance / Math.max(1, atoms - 1))), 8)}`,
+    ].join(':'),
+    kind: 'topology.centrality',
+    description: `radial field placement with central charge ${centralCharge.toFixed(3)}, peripheral charge ${peripheralCharge.toFixed(3)}, and centrality spread ${spread(centralityScores).toFixed(3)}`,
+    weight: 1.15
+      + 0.25 * Math.abs(centralCharge - peripheralCharge)
+      + 0.15 * Math.abs(centralStrain - peripheralStrain),
   }, entry.quantity);
 
   addFeature(features, {
@@ -438,6 +548,7 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
   const atomScale = entry.quantity / Math.max(1, atoms);
   for (const node of nodes) {
     const role = roles[node.index] || topologyRole(node, (view.adjacency[node.index] || []).length);
+    const radial = centrality[node.index] || radialCentrality([], atoms);
     addFeature(features, {
       key: [
         'atom.composition',
@@ -487,6 +598,26 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
         + 0.15 * (node.free || 0)
         + 0.10 * (node.localBondStrain || 0),
     }, atomScale);
+    addFeature(features, {
+      key: [
+        'topology.centrality.field',
+        centralityLabel(radial.score),
+        `centrality${bin(radial.score, 8)}`,
+        `ecc${bin(radial.eccentricity / Math.max(1, atoms - 1), 8)}`,
+        role,
+        `atom${node.type & 0xff}`,
+        `q${chargeLabel(node.charge || 0)}`,
+        `free-${freeLabel(node.free || 0)}`,
+        strainLabel(node.localBondStrain || 0),
+        `polarity${signedBin(node.polarityContext || 0, 9)}`,
+      ].join(':'),
+      kind: 'topology.centrality',
+      description: `${centralityLabel(radial.score)} ${role} atom-${node.type & 0xff} radial field with ${chargeLabel(node.charge || 0)} charge and eccentricity ${radial.eccentricity}`,
+      weight: 0.70
+        + 0.18 * radial.score
+        + 0.20 * Math.abs(node.charge || 0)
+        + 0.12 * (node.localBondStrain || 0),
+    }, atomScale);
   }
 
   const bondScale = entry.quantity / Math.max(1, bonds);
@@ -510,7 +641,6 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
     }, bondScale);
   }
 
-  const distances = graphDistanceMatrix(view.adjacency);
   const pairScale = entry.quantity / Math.max(1, atoms * (atoms - 1) / 2);
   for (let leftIndex = 0; leftIndex < nodes.length; leftIndex++) {
     for (let rightIndex = leftIndex + 1; rightIndex < nodes.length; rightIndex++) {
@@ -825,7 +955,7 @@ export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {
       siteLimit,
       pairLimit,
       vectorDimensions,
-      representation: 'sparse coupled molecule, atom, bond, graph-distance, topology-role, energy-decorated motif and opportunity spectrum',
+      representation: 'sparse coupled molecule, atom, bond, graph-distance, topology-role, centrality, graph-spectrum, energy-decorated motif and opportunity spectrum',
     },
     vectorLabels: Array.from({ length: vectorDimensions }, (_, index) => `motifSketch.${index}`),
     vector: normalized.vector,
