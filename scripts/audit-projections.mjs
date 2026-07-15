@@ -5,6 +5,11 @@ import { compileGeneContract, Gene, Genotype } from '../src/flower/genotype.js';
 import { GeneVM } from '../src/flower/genevm.js';
 import { constrainEdgeLengths } from '../src/flower/edgeConstraints.js';
 import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
+import {
+  contextReactionFingerprint,
+  contextResponseClass,
+  generateContextContract,
+} from '../src/flower/contextChemistry.js';
 
 const DESCRIPTOR_LABELS = [
   'stiffness',
@@ -574,6 +579,11 @@ const CONVERGENCE_CONTEXT_VARIANTS = [
     totalAmount: 32,
     contextMode: 'endless',
   },
+  {
+    id: 'inventory-flux-v2-autoinject',
+    generator: 'inventory-v2',
+    contextMode: 'autoinject',
+  },
 ];
 
 function cosineSimilarity(left, right) {
@@ -690,6 +700,7 @@ function distanceRankCorrelation(reference, projection) {
 }
 
 function buildConvergenceContext(seed, variant) {
+  if (variant.generator === 'inventory-v2') return generateContextContract(seed).species;
   const random = seededRandom((seed ^ 0x9e3779b9) >>> 0);
   const chemicals = Array.from({ length: variant.species }, (_, index) => {
     const chemical = new Chemical(`convergence-${variant.id}-${seed}-${index}`);
@@ -920,6 +931,7 @@ async function chemistryConvergenceAudit() {
         descriptor8: [],
         receptors: [],
         fixedGenotype: [],
+        reactionFingerprint: [],
       };
       const legalPct = { permissive: [], runtime: [], trajectory: [] };
       const amountSaturation = [];
@@ -934,6 +946,7 @@ async function chemistryConvergenceAudit() {
         layers.c64.push(projection.c64);
         layers.descriptor8.push(projection.descriptor8);
         layers.receptors.push(projection.receptors);
+        layers.reactionFingerprint.push(contextReactionFingerprint(source).vector);
         amountSaturation.push(...source.map((item) => item.amount / (item.amount + 8)));
 
         const permissiveKernel = kernelResponseVector(projection.cell, 1);
@@ -973,6 +986,7 @@ async function chemistryConvergenceAudit() {
           descriptor8: distanceRankCorrelation(layers.runtimeTrajectory, layers.descriptor8),
           receptors: distanceRankCorrelation(layers.runtimeTrajectory, layers.receptors),
           fixedGenotype: distanceRankCorrelation(layers.runtimeTrajectory, layers.fixedGenotype),
+          reactionFingerprint: distanceRankCorrelation(layers.runtimeTrajectory, layers.reactionFingerprint),
         },
         layers: Object.fromEntries(
           Object.entries(layers).map(([key, vectors]) => [key, vectorDispersion(vectors)]),
@@ -1033,6 +1047,147 @@ async function contextPaletteAudit() {
       hueSectors: [...new Set(palettes.map((entry) => Math.floor(entry.hue * 12) % 12))].sort((a, b) => a - b),
       saturation: summarize(palettes.map((entry) => entry.saturation)),
       value: summarize(palettes.map((entry) => entry.value)),
+    };
+  });
+}
+
+function meanVector(vectors) {
+  if (!vectors.length) return [];
+  return Array.from({ length: vectors[0].length }, (_, dimension) => (
+    vectors.reduce((sum, vector) => sum + (Number(vector[dimension]) || 0), 0) / vectors.length
+  ));
+}
+
+function squaredError(vector, expected) {
+  return vector.reduce((sum, value, index) => sum + (value - (expected[index] || 0)) ** 2, 0);
+}
+
+function organizationSample(seed) {
+  const contract = generateContextContract(seed);
+  const fingerprint = contextReactionFingerprint(contract);
+  return {
+    contract,
+    fingerprint,
+    responseClass: contextResponseClass(fingerprint),
+    validationResponse: fingerprint.probes.slice(4).flatMap((probe) => probe.response),
+  };
+}
+
+async function contextOrganizationAudit() {
+  const calibration = Array.from({ length: 16 }, (_, index) => organizationSample(`organization:calibration:${index}`));
+  const final = Array.from({ length: 16 }, (_, index) => organizationSample(`organization:final:${index}`));
+  const globalResponse = meanVector(calibration.map((sample) => sample.validationResponse));
+  const calibrationByClass = new Map();
+  for (const sample of calibration) {
+    const bucket = calibrationByClass.get(sample.responseClass.id) || [];
+    bucket.push(sample.validationResponse);
+    calibrationByClass.set(sample.responseClass.id, bucket);
+  }
+  const classResponses = new Map([...calibrationByClass].map(([id, vectors]) => [id, meanVector(vectors)]));
+  let baselineError = 0;
+  let classError = 0;
+  let novel = 0;
+  for (const sample of final) {
+    baselineError += squaredError(sample.validationResponse, globalResponse);
+    const expected = classResponses.get(sample.responseClass.id);
+    if (!expected) novel++;
+    classError += squaredError(sample.validationResponse, expected || globalResponse);
+  }
+  const stabilitySamples = final.slice(0, 8);
+  let stable = 0;
+  for (const sample of stabilitySamples) {
+    const expected = sample.responseClass.id;
+    const reordered = contextResponseClass(contextReactionFingerprint([...sample.contract.species].reverse())).id;
+    const scaled = contextResponseClass(contextReactionFingerprint(sample.contract.species.map((item) => ({
+      ...item,
+      amount: item.amount * 1.01,
+      quantity: item.quantity * 1.01,
+    })))).id;
+    if (reordered === expected && scaled === expected) stable++;
+  }
+  const predictiveImprovement = baselineError > 1e-12 ? 1 - classError / baselineError : 0;
+  const classCounts = (samples) => samples.reduce((counts, sample) => ({
+    ...counts,
+    [sample.responseClass.label]: (counts[sample.responseClass.label] || 0) + 1,
+  }), {});
+  const stabilityPct = pct(stable, stabilitySamples.length);
+  return {
+    discoveryProbeCount: 4,
+    validationProbeCount: 4,
+    calibrationClassCounts: classCounts(calibration),
+    finalClassCounts: classCounts(final),
+    predictiveImprovement: +predictiveImprovement.toFixed(3),
+    stabilityPct,
+    novelFinalContexts: novel,
+    qualified: classResponses.size >= 2 && predictiveImprovement >= 0.10 && stabilityPct >= 87.5,
+  };
+}
+
+function biologicalPairDistances(sources, genotypeHex, contract) {
+  const responses = sources.map((source) => fixedGenotypeBehavior(
+    source,
+    genotypeHex,
+    contract,
+    'autoinject',
+  ));
+  return {
+    responses,
+    distances: pairwiseRmsDistances(responses),
+  };
+}
+
+async function biologicalContextAudit() {
+  return withSeed(0xb10c0de, async () => {
+    const genotypeHexes = [new Genotype().toHexString(), new Genotype().toHexString()];
+    const contracts = genotypeHexes.map((hex) => {
+      const genotype = Genotype.fromHexString(hex);
+      return compileGeneContract(genotype.genes[0], 0);
+    });
+    const calibrationSources = Array.from({ length: 6 }, (_, index) => (
+      generateContextContract(`biology:calibration:${index}`).species
+    ));
+    const finalSources = Array.from({ length: 6 }, (_, index) => (
+      generateContextContract(`biology:final:${index}`).species
+    ));
+    const calibration = genotypeHexes.map((genotypeHex, index) => (
+      biologicalPairDistances(calibrationSources, genotypeHex, contracts[index])
+    ));
+    const final = genotypeHexes.map((genotypeHex, index) => (
+      biologicalPairDistances(finalSources, genotypeHex, contracts[index])
+    ));
+    const finalDistances = final.flatMap((sample) => sample.distances);
+    const meaningfulEffectFloor = 0.04;
+    const coveragePct = pct(
+      finalDistances.filter((distance) => distance >= meaningfulEffectFloor).length,
+      finalDistances.length,
+    );
+    const replayA = fixedGenotypeBehavior(
+      finalSources[0],
+      genotypeHexes[0],
+      contracts[0],
+      'autoinject',
+    );
+    const replayB = fixedGenotypeBehavior(
+      finalSources[0],
+      genotypeHexes[0],
+      contracts[0],
+      'autoinject',
+    );
+    const replayRms = Math.sqrt(replayA.reduce((sum, value, index) => (
+      sum + (value - replayB[index]) ** 2
+    ), 0) / replayA.length);
+    const finalSummary = summarize(finalDistances, 4);
+    return {
+      genotypeCount: genotypeHexes.length,
+      calibrationContextCount: calibrationSources.length,
+      finalContextCount: finalSources.length,
+      meaningfulEffectFloor,
+      calibrationDistance: summarize(calibration.flatMap((sample) => sample.distances), 4),
+      finalDistance: finalSummary,
+      finalCoveragePct: coveragePct,
+      deterministicReplayRms: +replayRms.toFixed(8),
+      finalLayers: final.map((sample) => vectorDispersion(sample.responses)),
+      qualified: replayRms <= 1e-9 && finalSummary.p50 >= meaningfulEffectFloor && coveragePct >= 60,
     };
   });
 }
@@ -1479,6 +1634,20 @@ function buildFindings(report) {
       detail: `Spearman correlation is ${currentContext?.responseDistanceCorrelation?.c64 || 0}`,
     });
   }
+  if (report.contextOrganizationAudit && !report.contextOrganizationAudit.qualified) {
+    findings.push({
+      area: 'chemistry-organization',
+      signal: 'response classes did not qualify',
+      detail: `held-out improvement ${report.contextOrganizationAudit.predictiveImprovement}, stability ${report.contextOrganizationAudit.stabilityPct}%`,
+    });
+  }
+  if (report.biologicalContextAudit && !report.biologicalContextAudit.qualified) {
+    findings.push({
+      area: 'chemistry-biology',
+      signal: 'qualified chemistry did not propagate through fixed biological probes',
+      detail: `median effect ${report.biologicalContextAudit.finalDistance.p50}, coverage ${report.biologicalContextAudit.finalCoveragePct}%`,
+    });
+  }
   for (const [trait, summary] of Object.entries(report.chemicalSample.formalTraits || {})) {
     if (!summary || summary.p90 - summary.p10 >= 0.05) continue;
     findings.push({
@@ -1777,6 +1946,8 @@ async function main() {
     geneSample,
     scenarios,
     chemistryConvergenceAudit: await chemistryConvergenceAudit(),
+    contextOrganizationAudit: await contextOrganizationAudit(),
+    biologicalContextAudit: await biologicalContextAudit(),
     contextPaletteAudit: await contextPaletteAudit(),
     syntheticProjectionCapAudit: syntheticProjectionCapAudit(),
   };

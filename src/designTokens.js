@@ -80,6 +80,20 @@ export const palette = {
   },
 };
 
+export const chemistryPalette = {
+  material: palette.primary[400],
+  structure: palette.chain[400],
+  transport: '#22d3ee',
+  energy: palette.commerce[400],
+  field: '#60a5fa',
+  reaction: palette.accent[400],
+  persistence: palette.primary[300],
+  motif: palette.chain[300],
+  strain: palette.danger[400],
+  reproduction: palette.primary[500],
+  neutral: palette.dark[200],
+};
+
 const hexNumber = (value) => Number.parseInt(value.slice(1), 16);
 
 export const designTokens = {
@@ -97,6 +111,7 @@ export const designTokens = {
     chain: palette.chain[500],
     commerce: palette.commerce[400],
     danger: palette.danger[500],
+    chemistry: chemistryPalette,
     void: '#060606',
     substrate: palette.dark[950],
     membrane: '#1a1a1a',

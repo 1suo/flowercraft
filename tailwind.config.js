@@ -13,6 +13,7 @@ export default {
         orange: palette.commerce,
         red: palette.danger,
         dark: palette.dark,
+        chemistry: designTokens.colors.chemistry,
         // Core Design Tokens
         void: designTokens.colors.void,
         substrate: designTokens.colors.substrate,

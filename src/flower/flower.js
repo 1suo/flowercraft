@@ -285,7 +285,8 @@ export class Flower {
       const deficit = targetAmount - currentAmount;
       if (deficit <= 0) continue;
 
-      const flux = Math.min(deficit, Math.max(1, targetAmount * this.contextFluxRate));
+      const flux = Math.min(deficit, targetAmount * this.contextFluxRate);
+      if (flux <= 0) continue;
       if (existing) existing.amount += flux;
       else this.externalChemicals.set(id, { chemical: sourceItem.chemical, amount: flux });
     }

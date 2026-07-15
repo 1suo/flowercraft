@@ -1,5 +1,6 @@
 import { GeneVM } from "./genevm.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
+import { aggregateChemicalEcology } from "./chemicalEcology.js";
 import { orderedMapEntries, stableHashUint, structuralKeyOf } from "./determinism.js";
 import { mixSpectralCoefficients, reflectanceFromCoefficients, spectrumToLinearRgb, VISIBLE_WAVELENGTHS } from "./molecularSpectrum.js";
 
@@ -7,7 +8,6 @@ const MAX_CHEMICALS_BASE = 8; // Visual saturation reference.
 const CHEMICAL_CAPACITY = 16;
 const TRANSFER_CHEMICAL_LIMIT = 4;
 const CONTEXT_BYTE_COUNT = 16;
-const ECOLOGY_DETAIL_LIMIT = 4;
 const REACTION_MOLECULE_LIMIT = 4;
 const REACTION_TRANSITION_LIMIT = 4;
 const REACTION_INTERACTION_LIMIT = 3;
@@ -75,22 +75,6 @@ function mixRgb(a, b, t) {
     clamp01((a[0] || 0) * (1 - mix) + (b[0] || 0) * mix),
     clamp01((a[1] || 0) * (1 - mix) + (b[1] || 0) * mix),
     clamp01((a[2] || 0) * (1 - mix) + (b[2] || 0) * mix),
-  ];
-}
-
-function structuralColor(key) {
-  const hash = stableHashUint(key);
-  const r = 0.18 + ((hash & 0xff) / 255) * 0.82;
-  const g = 0.18 + (((hash >>> 8) & 0xff) / 255) * 0.82;
-  const b = 0.18 + (((hash >>> 16) & 0xff) / 255) * 0.82;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  if (max - min >= 0.18) return [r, g, b];
-  const accent = hash % 3;
-  return [
-    accent === 0 ? 0.94 : r * 0.72,
-    accent === 1 ? 0.94 : g * 0.72,
-    accent === 2 ? 0.94 : b * 0.72,
   ];
 }
 
@@ -201,7 +185,6 @@ export class Cell {
     if (!force && this._ecologyCache?.revision === this._chemistryRevision) return this._ecologyCache.values;
     const signature = `r${this._chemistryRevision}:s${Math.round(this.structuralMass * 1000000)}`;
 
-    const ecology = new Float32Array(64);
     const entries = [];
     let totalAmount = 0;
     for (const [id, item] of this.chemicalContext.entries()) {
@@ -222,95 +205,12 @@ export class Cell {
     this.metrics.chemicalMass = totalAmount;
     this.metrics.mass = totalAmount + this.structuralMass;
     if (totalAmount <= 0) {
+      const ecology = new Float32Array(64);
       this._ecologyCache = { signature, revision: this._chemistryRevision, values: ecology };
       return ecology;
     }
 
-    for (const entry of entries) {
-      const weight = entry.amount / totalAmount;
-      for (let i = 0; i < 16; i++) ecology[i] += (entry.traits[i] || 0) * weight;
-    }
-    for (const entry of entries) {
-      const weight = entry.amount / totalAmount;
-      for (let i = 0; i < 16; i++) {
-        const delta = (entry.traits[i] || 0) - ecology[i];
-        ecology[16 + i] += delta * delta * weight;
-      }
-    }
-
-    const motifBins = new Map();
-    let motifOverflowWeight = 0;
-    let motifOverflowCount = 0;
-    let siteWeighted = new Float32Array(8);
-    let siteWeight = 0;
-    const reactiveEntries = entries
-      .slice()
-      .sort((a, b) => (b.traits[5] || 0) - (a.traits[5] || 0));
-    const reactiveTopCount = Math.max(1, Math.ceil(reactiveEntries.length * 0.25));
-    ecology[40] = reactiveEntries
-      .slice(0, reactiveTopCount)
-      .reduce((sum, entry) => sum + (entry.traits[5] || 0) * (entry.amount / totalAmount), 0);
-
-    const detailedEntries = entries
-      .slice()
-      .sort((a, b) => b.amount - a.amount || String(a.id).localeCompare(String(b.id)))
-      .slice(0, ECOLOGY_DETAIL_LIMIT);
-
-    for (const entry of detailedEntries) {
-      const amount = entry.amount;
-      const traits = entry.traits;
-      ecology[41] += amount * (traits[3] || 0) * (traits[8] || 0);
-      ecology[42] += amount * (traits[2] || 0) * (traits[4] || 0) * (traits[6] || 0);
-      const motifs = entry.chemical?.getMotifSpectrum?.(2, 16) || [];
-      for (const motif of motifs) {
-        const current = motifBins.get(motif.hash) || { hashUnit: motif.hashUnit || 0, weight: 0 };
-        current.weight += amount * (motif.weight || 0);
-        motifBins.set(motif.hash, current);
-      }
-      const diag = entry.chemical?._cache?.motifDiagnostics;
-      motifOverflowWeight += amount * (diag?.overflowWeight || 0);
-      motifOverflowCount += amount * (diag?.overflowCount || 0);
-
-      const sites = entry.chemical?.getSiteDescriptors?.(8) || [];
-      for (const site of sites) {
-        const values = site.values || [];
-        const w = amount * (site.score || 1);
-        siteWeighted[0] += (values[1] || 0) * w;
-        siteWeighted[1] += (values[2] || 0) * w;
-        siteWeighted[2] += clamp01(((values[3] || 0) + 1) / 2) * w;
-        siteWeighted[3] += (values[4] || 0) * w;
-        siteWeighted[4] += (values[5] || 0) * w;
-        siteWeighted[5] += (values[6] || 0) * w;
-        siteWeighted[6] += clamp01(((values[7] || 0) + 1) / 2) * w;
-        siteWeighted[7] += 1 * w;
-        siteWeight += w;
-      }
-    }
-
-    const motifs = [...motifBins.values()].sort((a, b) => b.weight - a.weight || a.hashUnit - b.hashUnit).slice(0, 4);
-    for (let i = 0; i < 4; i++) {
-      ecology[32 + i * 2] = motifs[i]?.hashUnit || 0;
-      ecology[33 + i * 2] = saturate(motifs[i]?.weight || 0, 16);
-    }
-
-    ecology[41] = saturate(ecology[41], 16);
-    ecology[42] = saturate(ecology[42], 16);
-    ecology[43] = ecology[7];
-    ecology[44] = ecology[23];
-    ecology[45] = saturate(totalAmount, 32);
-    ecology[46] = saturate(entries.reduce((sum, entry) => sum + entry.amount * (entry.traits[0] || 0), 0), 32);
-    ecology[47] = clamp01(ecology[45] * (0.5 + 0.5 * ecology[46]) * (0.5 + 0.5 * ecology[1]));
-    if (siteWeight > 0) {
-      for (let i = 0; i < 8; i++) ecology[48 + i] = clamp01(siteWeighted[i] / siteWeight);
-    }
-    ecology[56] = saturate(entries.length, 16);
-    ecology[57] = saturate(motifOverflowWeight, 16);
-    ecology[58] = saturate(motifOverflowCount, 16);
-    ecology[59] = clamp01(0.35 * ecology[5] + 0.25 * ecology[40] + 0.2 * ecology[48] + 0.2 * ecology[52]);
-    ecology[60] = clamp01(0.35 * ecology[6] + 0.25 * ecology[2] + 0.2 * ecology[42] + 0.2 * (1 - ecology[47]));
-    ecology[61] = clamp01(0.35 * ecology[15] + 0.25 * ecology[4] + 0.2 * ecology[11] + 0.2 * ecology[33]);
-    ecology[62] = clamp01(0.25 * ecology[41] + 0.2 * ecology[43] + 0.2 * ecology[14] + 0.2 * ecology[10] + 0.15 * ecology[47]);
-    ecology[63] = clamp01(0.3 * ecology[5] + 0.25 * ecology[9] + 0.2 * ecology[10] + 0.15 * ecology[40] + 0.1 * ecology[57]);
+    const ecology = aggregateChemicalEcology(entries);
 
     this._ecologyCache = { signature, revision: this._chemistryRevision, values: ecology };
     return ecology;
@@ -373,10 +273,10 @@ export class Cell {
       renderPigment: e[61] || 0,
       reproductionAffinity: e[62] || 0,
       regulatoryTension: e[63] || 0,
-      motifHueA: e[32] || 0,
-      motifWeightA: e[33] || 0,
-      motifHueB: e[34] || 0,
-      motifWeightB: e[35] || 0,
+      energyTail: e[32] || 0,
+      fieldTail: e[33] || 0,
+      reactivityTail: e[34] || 0,
+      persistenceTail: e[35] || 0,
     };
     this._chemistryViewCache = { signature, value: view };
     return view;
@@ -437,8 +337,8 @@ export class Cell {
       this._receptorCacheSignature = signature;
     }
 
-    const candidates = [];
-    for (const [id, item] of this.chemicalContext.entries()) {
+    let responseSignal = 0;
+    for (const item of this.chemicalContext.values()) {
       if (!item?.chemical || item.amount <= 0) continue;
       const traits = item.chemical.getTraitVector?.() || traitVectorFromDescriptor(item.chemical.getDescriptor?.() || 0n);
       const vector = [traits[3], traits[4], traits[5], traits[6], traits[7], traits[8], traits[9], traits[12]];
@@ -456,11 +356,9 @@ export class Cell {
         : 0;
       const affinity = gaussianAffinity(traitDistance, contract.receptorBandwidth)
         * (0.48 + motifAffinity * 0.30 + siteAffinity * 0.22);
-      const concentration = saturate(item.amount, 8);
-      candidates.push({ id, affinity, response: affinity * concentration });
+      responseSignal += affinity * item.amount;
     }
-    candidates.sort((a, b) => b.response - a.response || String(a.id).localeCompare(String(b.id)));
-    const response = clamp01(candidates.slice(0, 4).reduce((sum, candidate, index) => sum + candidate.response / (index + 1), 0));
+    const response = clamp01(1 - Math.exp(-responseSignal / 2));
     this._receptorCache.set(cacheKey, response);
     return response;
   }
@@ -660,13 +558,11 @@ export class Cell {
     const signature = this._ecologyCache?.signature || "";
     if (this._ecologyPaletteCache?.signature === signature) return this._ecologyPaletteCache.value;
 
-    const motifKey = [
-      Math.round((ecology[32] || 0) * 65535),
-      Math.round((ecology[34] || 0) * 65535),
-      Math.round((ecology[36] || 0) * 65535),
-      Math.round((ecology[38] || 0) * 65535),
-    ].join(":");
-    const motifColor = structuralColor(motifKey);
+    const responseColor = [
+      clamp01(0.12 + (ecology[34] || 0) * 0.68 + (ecology[32] || 0) * 0.20),
+      clamp01(0.12 + (ecology[35] || 0) * 0.50 + (ecology[36] || 0) * 0.32),
+      clamp01(0.12 + (ecology[33] || 0) * 0.62 + (ecology[38] || 0) * 0.26),
+    ];
     const siteColor = [
       clamp01(0.18 + (ecology[48] || 0) * 0.44 + (ecology[52] || 0) * 0.38),
       clamp01(0.18 + (ecology[54] || 0) * 0.48 + (ecology[49] || 0) * 0.34),
@@ -677,9 +573,8 @@ export class Cell {
       clamp01(0.22 + Math.sqrt(ecology[20] || 0) * 1.35 + (ecology[42] || 0) * 0.18),
       clamp01(0.22 + Math.sqrt(ecology[22] || 0) * 1.35 + (ecology[60] || 0) * 0.18),
     ];
-    let rgb = mixRgb(motifColor, siteColor, 0.44);
+    let rgb = mixRgb(responseColor, siteColor, 0.44);
     rgb = mixRgb(rgb, varianceColor, 0.34);
-    rgb = mixRgb(rgb, structuralColor(signature), 0.38);
     const mean = (rgb[0] + rgb[1] + rgb[2]) / 3;
     rgb = rgb.map((channel) => clamp01(0.5 + (channel - mean) * 1.45));
 
