@@ -372,6 +372,13 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-15] Fixed motif molecule tap freeze
+    Files changed: src/components/lab/Chemical3DPreview.vue, tests/mvp/chemicalMotifPreview.spec.ts
+    Docs updated: src/components/lab/README.md, src/flower/TODO.org
+    Notes: `Chemical3DPreview` no longer writes deterministic fallback coordinates into molecule props while constructing the render scene. Missing coordinates are projected into local buffer positions instead, so selecting a molecule in the Motifs inspector cannot trigger the component's deep prop watchers through render-time prop mutation.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-15] Added weak-bond-localized motif detection
     Files changed: src/flower/chemicalMotifFingerprint.js, src/components/ChemicalRenderer.vue, tests/mvp/chemicalMotifFingerprint.spec.ts
     Docs updated: src/flower/README.md, src/flower/TODO.org
