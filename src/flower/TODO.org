@@ -1079,7 +1079,12 @@
    - Sparse atom inventories reduced trait cosine to 0.9688 but reaction responses
      still overlapped. Sixteen reaction steps reduced separation from 1.52x to 1.45x.
    - The first unresolved question is where distinction is lost: reaction kernel,
-     projection/sensing, or generation.
+     chemistry projection, or generation.
+   - CellEcology/C64 averages every species for trait mean/variance, but its motif and
+     site channels inspect only four highest-amount species. Equal amounts therefore
+     make part of C64 depend on a tie-key-selected subset rather than the full context.
+   - Reaction molecule scoring uses `amount/(amount+8)`; the default amount `2000`
+     projects to `0.996`, so broad concentration changes can disappear before selection.
    - The deterministic H1-H5 audit measured molecule-trait effective rank `3.187`,
      current context trait cosine `0.9964`, saturated receptors at `1`, and C64/reaction
      distance correlation `0.113`.
@@ -1087,16 +1092,52 @@
      RMS distance from `0.1050` to `0.2074` and fixed-genotype distance from `0.0147`
      to `0.0729`; autoinject and endless supply matched through age 24.
 
-   - [ ] Add a deterministic audit from exact molecule/reaction state through traits,
-         CellEcology, Descriptor8, receptor reads, and fixed-genotype behavior.
-   - [ ] Ablate amounts, atom inventory, molecule topology, and reaction depth one at
-         a time; audit byte-atom, energy, compatibility, barrier, and selection collapse.
+   - [ ] Add a deterministic chemistry audit from exact graphs/concentrations through
+         atom/bond fields, energy, compatibility, barriers, legal transitions, selected
+         products, reaction trajectories, traits, CellEcology/C64, and Descriptor8.
+   - [ ] Define the exact reaction-response vector before comparing projections: legal
+         operator frequencies, raw delta energy, barrier/activation distributions,
+         no-op rate, product/site-field changes, product count, and concentration flux.
+   - [ ] Ablate amount shape and scale (including values around every saturation knee),
+         atom inventory, molecule topology, species count, and reaction depth one at a
+         time. Report clamp frequency, quantization collisions, covariance rank, and
+         distance distributions at every boundary.
    - [ ] Treat the current formal algebra, CellEcology/C64, and Descriptor8 as
          hypotheses, not constraints. Retain, revise, or remove each term or projection
          only when causal ablation and separation tests support it.
-   - [ ] First test a source contract with four species, broad normalized proportions,
-         and a separate total supply near the active concentration range. Keep the
-         existing supply mode until a longer trajectory shows a causal difference.
+   - [ ] Require any retained C64 projection to be invariant to species ordering and
+         splitting one species across duplicate entries, continuous under small amount
+         changes, and explicit about global amount scaling. Equal-amount ties or bounded
+         top-k work must not silently discard unrepresented species/mass/site response.
+   - [ ] Compare C64 distances with exact reaction-response distances. If exact chemistry
+         already collapses, repair generation/kernel and do not tune C64. If exact
+         chemistry separates and C64 collapses, redesign only C64. If C64 is faithful,
+         leave it unchanged and test the next chemistry projection separately.
+   - [ ] Complete a matched source-contract matrix before selecting a default. Reuse
+         the same molecule graphs and seeds while independently varying species count
+         (`4`, `12`), amount shape (equal, broad normalized), and total supply across
+         the reaction/C64 saturation knees plus the current high-amount baseline. Add
+         the missing four-species equal-amount and high-amount controls; hold supply
+         mode and reaction depth fixed within each comparison. Rotate balanced
+         four-species subsets instead of always taking the first four molecules.
+   - [ ] Treat 12-species proportional total-`32` and four-species proportional
+         total-`32` as co-leading candidates. Do not prefer four species from mean RMS
+         alone: require continuous separation across contexts, report per-context
+         no-op/success rates and min/p10/median distances, and reject gains explained
+         mainly by a split between inactive and fully reacting trajectories.
+   - [ ] Report effective rank from raw covariance and from standardized covariance
+         only for dimensions whose variance exceeds deterministic replay and
+         quantization floors. List excluded dimensions; low raw rank alone does not
+         prove that formal traits are chemically redundant.
+   - [ ] Score C64 fidelity only on declared, semantically scaled continuous channels;
+         exclude structural/identity hash values from distance calculations and report
+         uncertainty across seeds. Test contexts with more than four species so a
+         four-species source cannot hide the bounded top-k projection defect.
+   - [ ] Compare supply modes with chemistry-only trajectories: hold exact source graphs
+         and starting concentrations fixed, record external/internal concentration,
+         absorption/refill/reaction flux, and repeat at several horizons. Do not use
+         receptor or genotype behavior to choose the chemistry supply contract; retain
+         the existing mode unless these chemical measurements show a causal difference.
    - [ ] Fix only the first collapsing boundary. Do not combine generator, kernel, and
          projection changes.
    - [ ] Keep burn-in disabled unless it improves separation at every tested depth.
@@ -1105,17 +1146,43 @@
 
    Completion:
    - Conserves atom inventory and formal charge; deterministic replay and reaction
-     invariances pass.
-   - Between-family p10 distance exceeds within-family p90 for exact reaction response
-     and fixed-genotype behavior.
-   - Any bounded runtime projection preserves response ordering and passes the same
-     separation test.
+     invariances, including species-order and duplicate-entry splitting, pass.
+   - Controlled interventions change exact reaction responses beyond deterministic
+     replay and within-family perturbation noise. Generated contexts also produce a
+     continuous response distribution rather than a few no-op/fully-reacting classes.
+   - Each bounded projection declares its consumer-relevant continuous signals and
+     reports preservation with uncertainty. Categorical/hash channels are tested
+     separately; there is no universal correlation threshold.
+   - After chemistry and projections pass, one fixed genotype produces separated
+     receptor reads, reaction histories, and growth outcomes across generated contexts.
+     This is an end-to-end gate, not a criterion for choosing the supply contract.
+
+*** Agent Notes
+    [2026-07-15] Corrected chemistry-audit acceptance gates
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Added balanced species subsets and a variance floor, replaced the universal projection correlation target, and restored generated-context and fixed-genotype end-to-end gates.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added chemistry-audit follow-up proposals
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Replaced the premature four-species preference with matched source-contract controls, continuous-response and standardized-rank checks, hash-free C64 fidelity, and chemistry-only supply-mode qualification. The task remains WAITING; no runtime chemistry was changed.
+    Status: WAITING
 
 *** Agent Notes
     [2026-07-15] Added the deterministic chemistry convergence audit
     Files changed: scripts/audit-projections.mjs
     Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
     Notes: All five hypotheses reproduced. Sparse proportional moderate supply improved reaction and fixed-genotype separation, but C64 and receptors still failed to preserve reaction-distance ordering. Runtime chemistry was not changed.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Tightened the chemistry-only convergence and C64 plan
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org
+    Notes: Removed receptor/genotype behavior from the causal audit and completion gate. Added an exact reaction-response vector, concentration-knee and numerical-collapse measurements, C64 ordering/splitting/continuity requirements, conditional generator-kernel-projection decision gates, and controlled-family qualification for the separation metric.
     Status: WAITING
 
 *** Agent Notes
