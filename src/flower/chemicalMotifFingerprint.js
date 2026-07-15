@@ -1,7 +1,7 @@
 import { Chemical } from './chemical.js';
 import { stableHashString, stableHashUint, structuralKeyOf } from './determinism.js';
 
-export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-8';
+export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-9';
 
 const EPSILON = 1e-9;
 const DEFAULT_RADII = Object.freeze([1, 2]);
@@ -15,6 +15,8 @@ const MAX_REPEAT_FEATURES = 8;
 const MAX_BLOCK_FEATURES = 12;
 const MAX_BRIDGE_FEATURES = 8;
 const MAX_FIELD_DISTANCE_BUCKETS = 7;
+const MAX_PATH_STATE_FEATURES = 48;
+const MAX_PATH_STATE_DISTANCE = 6;
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
@@ -154,6 +156,24 @@ function pairRole(left, right) {
 
 function distanceBucket(distance) {
   return distance < 0 ? 'disconnected' : `d${Math.min(6, distance)}`;
+}
+
+function shortestPathSteps(view, distances, start, end) {
+  const totalDistance = distances[start]?.[end] ?? -1;
+  if (totalDistance <= 0 || totalDistance > MAX_PATH_STATE_DISTANCE) return [];
+  let current = start;
+  const steps = [];
+  for (let remaining = totalDistance; remaining > 0; remaining--) {
+    const next = (view.adjacency[current] || [])
+      .filter((neighbor) => (distances[neighbor]?.[end] ?? -1) === remaining - 1)
+      .sort((left, right) => left - right)[0];
+    if (next === undefined) return [];
+    const edge = view.edgeByKey.get(edgeKey(current, next));
+    if (!edge) return [];
+    steps.push({ edge, from: current, to: next });
+    current = next;
+  }
+  return current === end ? steps : [];
 }
 
 function centralityLabel(score) {
@@ -1067,6 +1087,76 @@ function addFieldCorrelationFeatures(features, entry, fields, distances) {
     });
 }
 
+function addPathStateFeatures(features, entry, fields, view, distances, roles) {
+  const nodes = fields.nodes || [];
+  if (nodes.length < 2) return;
+  const possiblePairs = Math.max(1, nodes.length * (nodes.length - 1) / 2);
+  const candidates = [];
+
+  for (let leftIndex = 0; leftIndex < nodes.length; leftIndex++) {
+    for (let rightIndex = leftIndex + 1; rightIndex < nodes.length; rightIndex++) {
+      const left = nodes[leftIndex];
+      const right = nodes[rightIndex];
+      const distance = distances[left.index]?.[right.index] ?? -1;
+      if (distance <= 0 || distance > MAX_PATH_STATE_DISTANCE) continue;
+      const steps = shortestPathSteps(view, distances, left.index, right.index);
+      if (steps.length !== distance) continue;
+
+      const pathEdges = steps.map((step) => step.edge);
+      const orderSequence = pathEdges.map((edge) => edge.order || 0).join('');
+      const cyclicEdges = pathEdges.filter((edge) => edge.cyclic).length;
+      const meanStrain = average(pathEdges.map((edge) => edge.bondStrain || 0));
+      const maxStrain = Math.max(0, ...pathEdges.map((edge) => edge.bondStrain || 0));
+      const meanStability = average(pathEdges.map((edge) => edge.bondStability || 0));
+      const meanEnergy = average(pathEdges.map((edge) => edge.bondEnergy || 0));
+      const energySpread = spread(pathEdges.map((edge) => edge.bondEnergy || 0));
+      const signedPolarity = average(steps.map(({ edge, from }) => (edge.a === from ? edge.polarity || 0 : -(edge.polarity || 0))));
+      const chargeProduct = (left.charge || 0) * (right.charge || 0);
+      const leftRole = roles[left.index] || topologyRole(left, (view.adjacency[left.index] || []).length);
+      const rightRole = roles[right.index] || topologyRole(right, (view.adjacency[right.index] || []).length);
+      const weight = 0.62
+        + 0.07 * distance
+        + 0.18 * meanStrain
+        + 0.14 * (1 - meanStability)
+        + 0.12 * Math.abs(meanEnergy)
+        + 0.12 * Math.abs(signedPolarity)
+        + 0.10 * Math.abs(chargeProduct);
+      const feature = {
+        key: [
+          'topology.path-state.shortest',
+          distanceBucket(distance),
+          pairRole(leftRole, rightRole),
+          pairRole(`atom${left.type & 0xff}`, `atom${right.type & 0xff}`),
+          `orders${orderSequence}`,
+          `cyclic${Math.min(7, cyclicEdges)}`,
+          `strain${bin(meanStrain, 8)}`,
+          `maxStrain${bin(maxStrain, 8)}`,
+          `stable${bin(meanStability, 8)}`,
+          `energy${signedBin(meanEnergy, 9)}`,
+          `energySpread${bin(energySpread, 8)}`,
+          `polarity${signedBin(signedPolarity, 9)}`,
+          `q${signedBin(chargeProduct, 7)}`,
+        ].join(':'),
+        kind: 'topology.pathState',
+        description: `${distance}-bond shortest path ${leftRole}/${rightRole} ${pairRole(`atom-${left.type & 0xff}`, `atom-${right.type & 0xff}`)} with bond order sequence ${orderSequence}, mean strain ${meanStrain.toFixed(3)}, mean energy ${meanEnergy.toFixed(3)}, and polarity flow ${signedPolarity.toFixed(3)}`,
+        weight,
+      };
+      candidates.push({
+        feature,
+        amountScale: entry.quantity / possiblePairs,
+        score: weight
+          * (1 + 0.08 * distance)
+          * (1 + 0.22 * maxStrain + 0.18 * Math.abs(meanEnergy) + 0.16 * Math.abs(signedPolarity) + 0.12 * Math.abs(chargeProduct)),
+      });
+    }
+  }
+
+  candidates
+    .sort((left, right) => right.score - left.score || left.feature.key.localeCompare(right.feature.key))
+    .slice(0, MAX_PATH_STATE_FEATURES)
+    .forEach((candidate) => addFeature(features, candidate.feature, candidate.amountScale));
+}
+
 function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotential) {
   const nodes = fields.nodes || [];
   const edges = fields.edges || [];
@@ -1159,6 +1249,7 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
 
   addBlockTopologyFeatures(features, entry, fields, view, centrality);
   addFieldCorrelationFeatures(features, entry, fields, distances);
+  addPathStateFeatures(features, entry, fields, view, distances, roles);
   addWeakFragmentFeatures(features, entry, fields, view);
   addStereoCandidateFeatures(features, entry, fields, view);
 
@@ -1604,7 +1695,7 @@ export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {
       siteLimit,
       pairLimit,
       vectorDimensions,
-      representation: 'sparse coupled molecule, atom, bond, block-cut, bridge, ring-system, topology-field correlation, weak-fragment, repeat, stereo-candidate, graph-distance, topology-role, centrality, graph-spectrum, energy-decorated motif and opportunity spectrum',
+      representation: 'sparse coupled molecule, atom, bond, block-cut, bridge, ring-system, topology-field correlation, topology-path-state, weak-fragment, repeat, stereo-candidate, graph-distance, topology-role, centrality, graph-spectrum, energy-decorated motif and opportunity spectrum',
     },
     vectorLabels: Array.from({ length: vectorDimensions }, (_, index) => `motifSketch.${index}`),
     vector: normalized.vector,

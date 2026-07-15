@@ -76,6 +76,7 @@ describe('chemical motif fingerprint', () => {
     expect(fingerprint.features.some((feature) => feature.kind === 'topology.block')).toBe(true);
     expect(fingerprint.features.some((feature) => feature.kind === 'topology.ringSystem')).toBe(true);
     expect(fingerprint.features.some((feature) => feature.kind === 'topology.fieldCorrelation')).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind === 'topology.pathState')).toBe(true);
     expect(Object.keys(fingerprint).join(' ')).not.toMatch(/category|class/i);
   });
 
@@ -249,6 +250,32 @@ describe('chemical motif fingerprint', () => {
     expect(chemicalMotifFingerprintDistance(alternatingChargeRing, clusteredChargeRing)).toBeGreaterThan(0.4);
     expect(explanation.map((item) => item.kind).join(' ')).toMatch(/topology\.fieldCorrelation/);
     expect(explanation.map((item) => item.description).join(' ')).toMatch(/field autocorrelation|charge product|charge delta/);
+  });
+
+  it('captures shortest-path bond state on the same ring topology', () => {
+    const adjacentHighOrderRing = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-path-adjacent-ring', [[0, 1, 1], [1, 2, 1], [2, 3], [3, 4], [4, 5], [5, 0]], [], ANALYSIS_ATOM, 6),
+    ));
+    const separatedHighOrderRing = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-path-separated-ring', [[0, 1, 1], [1, 2], [2, 3], [3, 4, 1], [4, 5], [5, 0]], [], ANALYSIS_ATOM, 6),
+    ));
+    const adjacentPathKeys = adjacentHighOrderRing.features
+      .filter((feature) => feature.kind === 'topology.pathState')
+      .map((feature) => feature.key);
+    const separatedPathKeys = separatedHighOrderRing.features
+      .filter((feature) => feature.kind === 'topology.pathState')
+      .map((feature) => feature.key);
+    const separatedPathDescriptions = separatedHighOrderRing.features
+      .filter((feature) => feature.kind === 'topology.pathState')
+      .map((feature) => feature.description)
+      .join(' ');
+
+    expect(adjacentPathKeys.length).toBeGreaterThan(0);
+    expect(separatedPathKeys.length).toBeGreaterThan(0);
+    expect(adjacentPathKeys.some((key) => !separatedPathKeys.includes(key))).toBe(true);
+    expect(separatedPathKeys.some((key) => !adjacentPathKeys.includes(key))).toBe(true);
+    expect(chemicalMotifFingerprintDistance(adjacentHighOrderRing, separatedHighOrderRing)).toBeGreaterThan(0.18);
+    expect(separatedPathDescriptions).toMatch(/shortest path|bond order sequence/);
   });
 
   it('captures weak-bond fragments and repeated substructures without replacing the whole graph', () => {
