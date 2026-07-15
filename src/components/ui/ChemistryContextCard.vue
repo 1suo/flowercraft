@@ -20,7 +20,7 @@
       <b class="fc-menu-row-title">{{ displayName }}</b>
       <small class="chemistry-context-meta">
         <i>{{ status }}</i>
-        <span class="chemistry-context-map-note">provisional map</span>
+        <span class="chemistry-context-map-note">C64 map</span>
       </small>
     </span>
   </button>
@@ -87,7 +87,7 @@ const ecologyCells = computed(() => ecology.value.map((raw, index) => {
     opacity: (0.10 + Math.sqrt(value) * 0.90).toFixed(3),
   };
 }));
-const previewLabel = 'Provisional 64-field response map: material, reaction, structure, strain, energy, transport, field, and persistence rows.';
+const previewLabel = 'Provisional C64 ecology map: material, reaction, structure, strain, energy, transport, field, and persistence rows.';
 </script>
 
 <style scoped>

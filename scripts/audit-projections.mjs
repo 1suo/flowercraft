@@ -586,7 +586,7 @@ const CONVERGENCE_CONTEXT_VARIANTS = [
 
 const RESPONSE_GEOMETRY_VERSION = 'fc-response-geometry-1';
 const RESPONSE_GEOMETRY_CONTROL = Object.freeze({
-  volumes: [16, 64],
+  assumedVolumes: [16, 64],
   totalConcentrations: [0.25, 1],
   perturbantConcentration: 0.25,
   trajectorySteps: 6,
@@ -879,16 +879,19 @@ function reactionTrajectoryVector(cell, steps = 12) {
   };
 }
 
-function subtractVectors(vector, ...controls) {
-  return vector.map((value, index) => (
-    (Number(value) || 0) - controls.reduce((sum, control) => sum + (Number(control[index]) || 0), 0)
+function controlledContrast(exposed, sourceControl, perturbantControl, emptyControl) {
+  return exposed.map((value, index) => (
+    (Number(value) || 0)
+    - (Number(sourceControl[index]) || 0)
+    - (Number(perturbantControl[index]) || 0)
+    + (Number(emptyControl[index]) || 0)
   ));
 }
 
-function scaleSourceToGeometry(source, volume, totalConcentration) {
+function scaleSourceToGeometry(source, assumedVolume, totalConcentration) {
   const entries = instantiateContext(source);
   const totalAmount = entries.reduce((sum, entry) => sum + Math.max(0, entry.amount), 0) || 1;
-  const targetAmount = Math.max(0.000001, volume * totalConcentration);
+  const targetAmount = Math.max(0.000001, assumedVolume * totalConcentration);
   return entries.map((entry) => {
     const amount = (Math.max(0, entry.amount) / totalAmount) * targetAmount;
     return {
@@ -914,53 +917,21 @@ function trajectoryForGeometry(source, genotype, steps) {
 function controlledResponseVector(source, genotype, perturbants) {
   const vector = [];
   const steps = RESPONSE_GEOMETRY_CONTROL.trajectorySteps;
-  for (const volume of RESPONSE_GEOMETRY_CONTROL.volumes) {
+  const emptyControl = trajectoryForGeometry([], genotype, steps);
+  for (const assumedVolume of RESPONSE_GEOMETRY_CONTROL.assumedVolumes) {
     for (const totalConcentration of RESPONSE_GEOMETRY_CONTROL.totalConcentrations) {
-      const scaledSource = scaleSourceToGeometry(source, volume, totalConcentration);
+      const scaledSource = scaleSourceToGeometry(source, assumedVolume, totalConcentration);
       const sourceControl = trajectoryForGeometry(scaledSource, genotype, steps);
       for (const perturbant of perturbants) {
-        const perturbantAmount = Math.max(0.000001, volume * RESPONSE_GEOMETRY_CONTROL.perturbantConcentration);
+        const perturbantAmount = Math.max(0.000001, assumedVolume * RESPONSE_GEOMETRY_CONTROL.perturbantConcentration);
         const perturbantSource = [{ molecule: perturbant, amount: perturbantAmount, quantity: perturbantAmount }];
         const perturbantControl = trajectoryForGeometry(perturbantSource, genotype, steps);
         const exposed = trajectoryForGeometry([...scaledSource, ...perturbantSource], genotype, steps);
-        vector.push(...subtractVectors(exposed, sourceControl, perturbantControl));
+        vector.push(...controlledContrast(exposed, sourceControl, perturbantControl, emptyControl));
       }
     }
   }
   return vector;
-}
-
-function dbscan(vectors, epsilon, minPoints = 3) {
-  const labels = new Array(vectors.length).fill(undefined);
-  const neighbors = vectors.map((vector) => vectors
-    .map((candidate, index) => ({ index, distance: pairDistance(vector, candidate) }))
-    .filter((entry) => entry.distance <= epsilon)
-    .map((entry) => entry.index));
-  let clusterId = 0;
-
-  for (let point = 0; point < vectors.length; point++) {
-    if (labels[point] !== undefined) continue;
-    if (neighbors[point].length < minPoints) {
-      labels[point] = -1;
-      continue;
-    }
-    labels[point] = clusterId;
-    const queue = neighbors[point].filter((index) => index !== point);
-    for (let cursor = 0; cursor < queue.length; cursor++) {
-      const candidate = queue[cursor];
-      if (labels[candidate] === -1) labels[candidate] = clusterId;
-      if (labels[candidate] !== undefined) continue;
-      labels[candidate] = clusterId;
-      if (neighbors[candidate].length >= minPoints) {
-        for (const next of neighbors[candidate]) {
-          if (!queue.includes(next)) queue.push(next);
-        }
-      }
-    }
-    clusterId++;
-  }
-
-  return labels.map((label) => label ?? -1);
 }
 
 function pairDistance(left, right) {
@@ -973,70 +944,18 @@ function pairDistance(left, right) {
   return Math.sqrt(squared / dimensions);
 }
 
-function centroid(vectors) {
-  if (!vectors.length) return [];
-  return Array.from({ length: vectors[0].length }, (_, dimension) => (
-    vectors.reduce((sum, vector) => sum + (Number(vector[dimension]) || 0), 0) / vectors.length
-  ));
-}
-
-function clusterSummary(vectors, labels, sampleIds) {
-  const clusterIds = [...new Set(labels.filter((label) => label >= 0))].sort((a, b) => a - b);
-  const centroids = new Map(clusterIds.map((id) => [
-    id,
-    centroid(vectors.filter((_, index) => labels[index] === id)),
-  ]));
-  const uncertainty = [];
-  for (let index = 0; index < vectors.length; index++) {
-    const label = labels[index];
-    if (label < 0) {
-      uncertainty.push(1);
-      continue;
-    }
-    if (clusterIds.length < 2) {
-      uncertainty.push(0);
-      continue;
-    }
-    const own = pairDistance(vectors[index], centroids.get(label));
-    const nearestOther = Math.min(...clusterIds
-      .filter((id) => id !== label)
-      .map((id) => pairDistance(vectors[index], centroids.get(id))));
-    uncertainty.push(clamp01(1 - (nearestOther - own) / Math.max(1e-9, nearestOther)));
-  }
-  return {
-    clusterCount: clusterIds.length,
-    noiseCount: labels.filter((label) => label < 0).length,
-    clusters: clusterIds.map((id) => ({
-      id,
-      size: labels.filter((label) => label === id).length,
-      samples: sampleIds.filter((_, index) => labels[index] === id),
-    })),
-    uncertainty: summarize(uncertainty, 3),
-  };
-}
-
-function responseStructure(vectors, sampleIds) {
-  const pairDistances = pairwiseRmsDistances(vectors);
-  const k = Math.min(3, Math.max(1, vectors.length - 1));
-  const knnDistances = vectors.map((vector, index) => vectors
+function nearestNeighborDistances(vectors) {
+  return vectors.map((vector, index) => vectors
     .map((candidate, candidateIndex) => candidateIndex === index ? Infinity : pairDistance(vector, candidate))
-    .sort((a, b) => a - b)[k - 1] || 0);
-  const epsilons = [0.2, 0.3, 0.4].map((q) => quantile(pairDistances, q));
-  const clusterCandidates = epsilons.map((epsilon) => ({
-    epsilon: +epsilon.toFixed(5),
-    ...clusterSummary(vectors, dbscan(vectors, epsilon), sampleIds),
-  }));
-  const q75 = quantile(knnDistances, 0.75);
-  const q25 = quantile(knnDistances, 0.25);
-  const noveltyThreshold = Math.max(quantile(knnDistances, 0.9), q75 + (q75 - q25) * 1.5);
+    .sort((a, b) => a - b)[0] || 0);
+}
+
+function responseGeometrySummary(vectors) {
   return {
-    samples: vectors.length,
-    dimensions: vectors[0]?.length || 0,
-    continuous: vectorDispersion(vectors),
-    localDensity: summarize(knnDistances, 5),
-    noveltyThreshold: +noveltyThreshold.toFixed(5),
-    novelSamples: sampleIds.filter((_, index) => knnDistances[index] > noveltyThreshold),
-    clusterCandidates,
+    exploratory: true,
+    dispersion: vectorDispersion(vectors),
+    pairwiseRmsDistance: summarize(pairwiseRmsDistances(vectors), 5),
+    nearestNeighborRmsDistance: summarize(nearestNeighborDistances(vectors), 5),
   };
 }
 
@@ -1187,16 +1106,18 @@ async function responseGeometryAudit() {
     return {
       version: RESPONSE_GEOMETRY_VERSION,
       controls: {
-        volumes: RESPONSE_GEOMETRY_CONTROL.volumes,
+        assumedVolumes: RESPONSE_GEOMETRY_CONTROL.assumedVolumes,
         totalConcentrations: RESPONSE_GEOMETRY_CONTROL.totalConcentrations,
         perturbantConcentration: RESPONSE_GEOMETRY_CONTROL.perturbantConcentration,
         trajectorySteps: RESPONSE_GEOMETRY_CONTROL.trajectorySteps,
-        contrast: 'exposed minus source-only control minus perturbant-only control at matching volume and concentration',
+        contrast: 'exposed minus source-only control minus perturbant-only control plus empty-system baseline',
+        limitation: 'assumedVolumes rescale molecule amounts for diagnostics; runtime does not have an independent compartment-volume state',
         calibrationPerturbants: calibrationPerturbants.length,
         heldOutPerturbants: heldOutPerturbants.length,
       },
-      calibration: responseStructure(calibrationVectors, sampleIds),
-      heldOut: responseStructure(heldOutVectors, sampleIds),
+      sampleIds,
+      calibration: responseGeometrySummary(calibrationVectors),
+      heldOut: responseGeometrySummary(heldOutVectors),
       calibrationHeldOutDistanceCorrelation: distanceRankCorrelation(calibrationVectors, heldOutVectors),
     };
   });

@@ -324,8 +324,8 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(chemistryContextCardSource).toMatch(/rowColors = \[[^\]]*'material'[^\]]*'persistence'/);
     expect(chemistryContextCardSource).toMatch(/grid-cols-8 grid-rows-8/);
     expect(chemistryContextCardSource).toMatch(/requestIdleCallback/);
-    expect(chemistryContextCardSource).toMatch(/provisional map/);
-    expect(chemistryContextCardSource).toMatch(/Provisional 64-field response map/);
+    expect(chemistryContextCardSource).toMatch(/C64 map/);
+    expect(chemistryContextCardSource).toMatch(/Provisional C64 ecology map/);
     expect(chemistryContextCardSource).not.toMatch(/probe|responseClass|contextReactionFingerprint/i);
     expect(chemicalTagSource).not.toMatch(/deriveMolecularProperties\?\.\(\)\.archetype/);
     expect(chemicalModalSource).not.toMatch(/archetype: 'Unknown'/);
@@ -338,9 +338,11 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(rendererSource).toMatch(/Number\(item\?\.quantity \?\? item\?\.amount\)[\s\S]*amount,/);
     expect(rendererSource).not.toMatch(/amount: Math\.max\(1, Number\(item\.amount\)/);
     expect(auditProjectionsSource).toMatch(/RESPONSE_GEOMETRY_VERSION = 'fc-response-geometry-1'/);
-    expect(auditProjectionsSource).toMatch(/contrast: 'exposed minus source-only control minus perturbant-only control/);
+    expect(auditProjectionsSource).toMatch(/emptyControl = trajectoryForGeometry\(\[\], genotype, steps\)/);
+    expect(auditProjectionsSource).toMatch(/contrast: 'exposed minus source-only control minus perturbant-only control plus empty-system baseline'/);
+    expect(auditProjectionsSource).toMatch(/assumedVolumes/);
     expect(auditProjectionsSource).toMatch(/responseGeometryAudit: await responseGeometryAudit\(\)/);
-    expect(auditProjectionsSource).not.toMatch(/contextResponseClass|contextReactionFingerprint|archetypes: sortedCounts/);
+    expect(auditProjectionsSource).not.toMatch(/contextResponseClass|contextReactionFingerprint|archetypes: sortedCounts|dbscan|clusterCandidates|novelSamples|uncertainty/);
     expect(chemistryContextHelpersSource).toMatch(/chemistryContextName[\s\S]*replace\(\/\\bcontext\\b\/gi, ''\)/);
     expect(phylogeneticTreeSource).not.toMatch(/contextCompounds|context-glyph/);
     expect(phylogeneticTreeSource).toMatch(/canRemoveLibraryContext\(activeGeneration, context\)[\s\S]*class="context-remove fc-icon-button"[\s\S]*removeSavedContext\(context\)/);
