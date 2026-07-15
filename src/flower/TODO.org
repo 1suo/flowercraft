@@ -82,6 +82,9 @@
    - [X] Add graph-spectral and radial-centrality features to motif fingerprinting so
          weighted walk moments, triangle structure, weighted degree spread, and
          central/peripheral field placement are represented with topology and energy.
+   - [X] Add weak-bond decomposition, repeated fragment, and cautious stereo-candidate
+         features so labile boundaries, repeated substructures, and serialized/candidate
+         stereochemical centers are represented without replacing whole-graph context.
 
 
    Reaction-kernel correction (only if the audit localizes the first collapse here):
@@ -294,6 +297,13 @@
     Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
     Docs updated: src/flower/README.md, src/flower/TODO.org
     Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-5`. Added sparse `topology.spectrum` weighted graph walk moments and `topology.centrality` radial field-placement features so triangle structure, weighted degree spread, central/peripheral charge, and central/peripheral strain are represented with atom and energy fields. Tests cover square-cycle vs triangle-tail connectivity and same-chain inner-charge vs outer-charge placement; targeted chemistry tests, full MVP tests, and projection audit passed. `npm run audit:projections` reported inventory-flux sparse motif distance average `0.8929`, sparse response correlation `0.421`, sketch response correlation `0.422`, and generated-context sparse feature count average `458.6`. This improves source-space topology/energy geometry; it still does not qualify UI category names or phenotype claims.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added weak-fragment, repeat, and stereo-candidate motif features
+    Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-6`. Added bounded weak-bond decomposition from bond stability, strain, order, energy, and polarity; sparse `topology.fragment`, `motif.fragment`, and `topology.repeat` families retain whole-graph context while representing labile cuts and repeated post-cut substructures. Added cautious `stereo.candidate` features for tetrahedral/implicit centers and double-bond stereo-capable boundaries, using serialized chirality metadata only as metadata rather than category meaning. Tests cover repeated weak-bond fragments vs asymmetric substituents, explicit chirality metadata, and double-bond candidate boundaries; targeted chemistry tests, full MVP tests, and projection audit passed. `npm run audit:projections` reported inventory-flux sparse motif distance average `0.8936`, sparse response correlation `0.415`, sketch response correlation `0.420`, and generated-context sparse feature count average `470.2`. This broadens source-space structure coverage; it still does not qualify UI category names or phenotype claims.
     Status: WAITING
 
 *** Agent Notes
