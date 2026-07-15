@@ -12,6 +12,11 @@ import {
 const ANALYSIS_ATOM = 3 | (8 << 2) | (1 << 6);
 const LOW_FIELD_ATOM = 7 | (2 << 2) | (3 << 6);
 const HIGH_FIELD_ATOM = 15 | (14 << 2) | (2 << 6);
+const CORE_ATOM = 3 | (8 << 2) | (1 << 6);
+const LEAF_A_ATOM = 0 | (2 << 2) | (0 << 6);
+const LEAF_B_ATOM = 0 | (5 << 2) | (1 << 6);
+const LEAF_C_ATOM = 0 | (9 << 2) | (2 << 6);
+const LEAF_D_ATOM = 0 | (13 << 2) | (3 << 6);
 
 function makeChemical(
   id: string,
@@ -205,6 +210,66 @@ describe('chemical motif fingerprint', () => {
     expect(topologyExplanation.map((item) => item.kind).join(' ')).toMatch(/topology\.spectrum/);
     expect(centralityExplanation.map((item) => item.kind).join(' ')).toMatch(/topology\.centrality/);
     expect(centralityExplanation.map((item) => item.description).join(' ')).toMatch(/inner|outer|core|fringe/);
+  });
+
+  it('captures weak-bond fragments and repeated substructures without replacing the whole graph', () => {
+    const repeatedSubstituents = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-fragment-repeated', [[0, 1], [0, 2], [0, 3], [0, 4]], [], [
+        CORE_ATOM,
+        LEAF_A_ATOM,
+        LEAF_A_ATOM,
+        LEAF_A_ATOM,
+        LEAF_B_ATOM,
+      ]),
+    ));
+    const asymmetricSubstituents = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-fragment-asymmetric', [[0, 1], [0, 2], [0, 3], [0, 4]], [], [
+        CORE_ATOM,
+        LEAF_A_ATOM,
+        LEAF_B_ATOM,
+        LEAF_C_ATOM,
+        LEAF_D_ATOM,
+      ]),
+    ));
+    const explanation = explainChemicalMotifDifference(asymmetricSubstituents, repeatedSubstituents, { limit: 32 });
+
+    expect(repeatedSubstituents.features.some((feature) => feature.kind === 'molecule.topology')).toBe(true);
+    expect(repeatedSubstituents.features.some((feature) => feature.kind === 'topology.fragment')).toBe(true);
+    expect(repeatedSubstituents.features.some((feature) => feature.kind === 'motif.fragment')).toBe(true);
+    expect(repeatedSubstituents.features.some((feature) => feature.kind === 'topology.repeat')).toBe(true);
+    expect(chemicalMotifFingerprintDistance(asymmetricSubstituents, repeatedSubstituents)).toBeGreaterThan(0.1);
+    expect(explanation.map((item) => item.kind).join(' ')).toMatch(/topology\.repeat|motif\.fragment/);
+    expect(explanation.map((item) => item.description).join(' ')).toMatch(/repeated|fragment/);
+  });
+
+  it('records stereo-capable centers and double-bond candidates without assigning handed categories', () => {
+    const chiralCenter = makeChemical('motif-stereo-center', [[0, 1], [0, 2], [0, 3], [0, 4]], [], [
+      CORE_ATOM,
+      LEAF_A_ATOM,
+      LEAF_B_ATOM,
+      LEAF_C_ATOM,
+      LEAF_D_ATOM,
+    ]);
+    chiralCenter.nodes[0].chirality = 1;
+    const stereoBond = makeChemical('motif-stereo-bond', [[0, 1, 1], [0, 2], [0, 3], [1, 4], [1, 5]], [], [
+      CORE_ATOM,
+      CORE_ATOM,
+      LEAF_A_ATOM,
+      LEAF_B_ATOM,
+      LEAF_C_ATOM,
+      LEAF_D_ATOM,
+    ], 6);
+    const fingerprint = buildChemicalMotifFingerprint([
+      ...sourceFrom(chiralCenter),
+      ...sourceFrom(stereoBond),
+    ]);
+    const stereoFeatures = fingerprint.features.filter((feature) => feature.kind === 'stereo.candidate');
+
+    expect(stereoFeatures.some((feature) => feature.key.includes('stereo.candidate.center'))).toBe(true);
+    expect(stereoFeatures.some((feature) => feature.key.includes('stereo.candidate.bond'))).toBe(true);
+    expect(stereoFeatures.map((feature) => feature.description).join(' ')).toMatch(/stereo-capable/);
+    expect(stereoFeatures.map((feature) => feature.description).join(' ')).toMatch(/chirality metadata/);
+    expect(stereoFeatures.map((feature) => feature.key).join(' ')).not.toMatch(/category|class/i);
   });
 
   it('keeps absolute source supply visible instead of normalizing it away', () => {

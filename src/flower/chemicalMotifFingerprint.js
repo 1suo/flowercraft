@@ -1,13 +1,17 @@
 import { Chemical } from './chemical.js';
 import { stableHashString, stableHashUint, structuralKeyOf } from './determinism.js';
 
-export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-5';
+export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-6';
 
 const EPSILON = 1e-9;
 const DEFAULT_RADII = Object.freeze([1, 2]);
 const DEFAULT_VECTOR_DIMENSIONS = 512;
 const DEFAULT_SITE_LIMIT = 4;
 const DEFAULT_PAIR_LIMIT = 96;
+const WEAK_BOND_THRESHOLDS = Object.freeze([0.36, 0.58]);
+const MAX_FRAGMENT_FEATURES = 16;
+const MAX_FRAGMENT_CUT_FEATURES = 8;
+const MAX_REPEAT_FEATURES = 8;
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
@@ -226,6 +230,127 @@ function graphSpectralMoments(fields, view) {
   };
 }
 
+function bondWeakness(edge) {
+  const orderWeakness = 1 - Math.min(1, (edge.order || 1) / 3);
+  return clamp01(
+    0.34 * (1 - (edge.bondStability || 0))
+    + 0.30 * (edge.bondStrain || 0)
+    + 0.16 * orderWeakness
+    + 0.12 * Math.max(0, -(edge.bondEnergy || 0))
+    + 0.08 * Math.abs(edge.polarity || 0)
+  );
+}
+
+function weakBondLabel(score) {
+  if (score >= 0.66) return 'labile';
+  if (score >= 0.5) return 'weak';
+  return 'soft';
+}
+
+function componentsAfterCuts(adjacency, cutKeys) {
+  const visited = new Set();
+  const components = [];
+  for (let index = 0; index < adjacency.length; index++) {
+    if (visited.has(index)) continue;
+    const stack = [index];
+    const ids = [];
+    visited.add(index);
+    while (stack.length) {
+      const current = stack.pop();
+      ids.push(current);
+      for (const next of adjacency[current] || []) {
+        if (cutKeys.has(edgeKey(current, next)) || visited.has(next)) continue;
+        visited.add(next);
+        stack.push(next);
+      }
+    }
+    components.push(ids.sort((left, right) => left - right));
+  }
+  return components.sort((left, right) => right.length - left.length || left[0] - right[0]);
+}
+
+function fragmentEdges(fields, ids, cutKeys = new Set()) {
+  const idSet = new Set(ids);
+  return (fields.edges || [])
+    .filter((edge) => (
+      idSet.has(edge.a) &&
+      idSet.has(edge.b) &&
+      !cutKeys.has(edgeKey(edge.a, edge.b))
+    ))
+    .sort((left, right) => (
+      Math.min(left.a, left.b) - Math.min(right.a, right.b) ||
+      Math.max(left.a, left.b) - Math.max(right.a, right.b)
+    ));
+}
+
+function fragmentSignature(fields, ids, edges) {
+  const idSet = new Set(ids);
+  let colors = new Map(ids.map((id) => [id, compactNodeToken(fields.nodes[id], false, 0)]));
+  for (let round = 0; round < 3; round++) {
+    const nextColors = new Map();
+    for (const id of ids) {
+      const neighbors = edges
+        .filter((edge) => edge.a === id || edge.b === id)
+        .map((edge) => {
+          const neighbor = edge.a === id ? edge.b : edge.a;
+          if (!idSet.has(neighbor)) return null;
+          return `${compactEdgeToken(edge)}>${colors.get(neighbor)}`;
+        })
+        .filter(Boolean)
+        .sort();
+      nextColors.set(id, stableHashString(`${colors.get(id)}|${neighbors.join(',')}`));
+    }
+    colors = nextColors;
+  }
+  const nodeColors = ids.map((id) => colors.get(id)).sort();
+  const edgeTokens = edges.map((edge) => {
+    const left = colors.get(edge.a);
+    const right = colors.get(edge.b);
+    return `${left < right ? left : right}-${left < right ? right : left}:${compactEdgeToken(edge)}`;
+  }).sort();
+  return stableHashString([
+    `n${ids.length}`,
+    nodeColors.join('|'),
+    edgeTokens.join('|'),
+  ].join('::'));
+}
+
+function fragmentAtomSummary(fields, ids) {
+  const counts = new Map();
+  for (const id of ids) {
+    const node = fields.nodes[id];
+    if (!node) continue;
+    counts.set(node.type & 0xff, (counts.get(node.type & 0xff) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((left, right) => left[0] - right[0])
+    .map(([type, count]) => `atom${type}x${count}`)
+    .join('.');
+}
+
+function substituentSignature(fields, view, centerIndex, neighborIndex) {
+  const visited = new Set([centerIndex, neighborIndex]);
+  const stack = [neighborIndex];
+  const ids = [];
+  while (stack.length) {
+    const current = stack.pop();
+    ids.push(current);
+    for (const next of view.adjacency[current] || []) {
+      if (visited.has(next)) continue;
+      visited.add(next);
+      stack.push(next);
+    }
+  }
+  const edges = fragmentEdges(fields, ids, new Set([edgeKey(centerIndex, neighborIndex)]));
+  return fragmentSignature(fields, ids.sort((left, right) => left - right), edges);
+}
+
+function chiralityLabel(chirality) {
+  if (chirality > 0) return 'declared-positive';
+  if (chirality < 0) return 'declared-negative';
+  return 'candidate-only';
+}
+
 function chargeLabel(charge) {
   if (charge < -0.2) return 'negative';
   if (charge > 0.2) return 'positive';
@@ -423,6 +548,200 @@ function addFeature(features, feature, amountScale = 1) {
   }
 }
 
+function addWeakFragmentFeatures(features, entry, fields, view) {
+  const nodes = fields.nodes || [];
+  const edges = fields.edges || [];
+  if (nodes.length < 2 || edges.length === 0) return;
+
+  const scoredEdges = edges
+    .map((edge) => ({ edge, score: bondWeakness(edge) }))
+    .sort((left, right) => right.score - left.score || edgeKey(left.edge.a, left.edge.b).localeCompare(edgeKey(right.edge.a, right.edge.b)));
+  const atoms = nodes.length;
+
+  for (const threshold of WEAK_BOND_THRESHOLDS) {
+    const cuts = scoredEdges.filter((item) => item.score >= threshold);
+    if (!cuts.length) continue;
+
+    const cutKeys = new Set(cuts.map(({ edge }) => edgeKey(edge.a, edge.b)));
+    const componentIds = componentsAfterCuts(view.adjacency, cutKeys);
+    if (componentIds.length <= 1) continue;
+
+    const fragments = componentIds.map((ids) => {
+      const edgesInFragment = fragmentEdges(fields, ids, cutKeys);
+      const signature = fragmentSignature(fields, ids, edgesInFragment);
+      const fragmentNodes = ids.map((id) => fields.nodes[id]).filter(Boolean);
+      const fragmentBondStrains = edgesInFragment.map((edge) => edge.bondStrain || 0);
+      return {
+        ids,
+        edges: edgesInFragment,
+        signature,
+        atomSummary: fragmentAtomSummary(fields, ids),
+        meanCharge: average(fragmentNodes.map((node) => Math.abs(node.charge || 0))),
+        meanStrain: average(fragmentBondStrains.length ? fragmentBondStrains : fragmentNodes.map((node) => node.localBondStrain || 0)),
+        meanExposure: average(fragmentNodes.map((node) => node.accessibility || 0)),
+        cyclicFraction: average(fragmentNodes.map((node) => (node.cycle || 0) > 0 ? 1 : 0)),
+      };
+    });
+    const largestFraction = Math.max(...fragments.map((fragment) => fragment.ids.length)) / atoms;
+    const cutWeakness = average(cuts.map((item) => item.score));
+    const cutStrain = average(cuts.map((item) => item.edge.bondStrain || 0));
+    const cutStability = average(cuts.map((item) => item.edge.bondStability || 0));
+
+    addFeature(features, {
+      key: [
+        'topology.fragment.weak-cut',
+        `threshold${bin(threshold, 8)}`,
+        `fragments${Math.min(31, fragments.length)}`,
+        `cuts${Math.min(31, cuts.length)}`,
+        `largest${bin(largestFraction, 8)}`,
+        `weak${bin(cutWeakness, 8)}`,
+        `strain${bin(cutStrain, 8)}`,
+        `stable${bin(cutStability, 8)}`,
+      ].join(':'),
+      kind: 'topology.fragment',
+      description: `${weakBondLabel(cutWeakness)}-bond decomposition into ${fragments.length} fragments after ${cuts.length} cut candidates`,
+      weight: 1.05 + 0.45 * cutWeakness + 0.20 * (1 - largestFraction),
+    }, entry.quantity);
+
+    const fragmentOf = new Map();
+    fragments.forEach((fragment, index) => {
+      for (const id of fragment.ids) fragmentOf.set(id, index);
+    });
+
+    fragments
+      .slice(0, MAX_FRAGMENT_FEATURES)
+      .forEach((fragment) => {
+        const share = fragment.ids.length / atoms;
+        addFeature(features, {
+          key: [
+            'motif.fragment.weak-cut',
+            `threshold${bin(threshold, 8)}`,
+            `hash${fragment.signature}`,
+            `atoms${Math.min(31, fragment.ids.length)}`,
+            `bonds${Math.min(31, fragment.edges.length)}`,
+            `charge${bin(fragment.meanCharge, 8)}`,
+            `strain${bin(fragment.meanStrain, 8)}`,
+            `cyclic${bin(fragment.cyclicFraction, 8)}`,
+            fragment.atomSummary,
+          ].join(':'),
+          kind: 'motif.fragment',
+          description: `${weakBondLabel(threshold)}-bond fragment ${fragment.atomSummary || 'empty'} with ${fragment.ids.length} atoms/${fragment.edges.length} bonds`,
+          weight: 0.75 + 0.35 * share + 0.20 * fragment.meanCharge + 0.15 * fragment.meanStrain,
+        }, entry.quantity * share);
+      });
+
+    cuts
+      .slice(0, MAX_FRAGMENT_CUT_FEATURES)
+      .forEach(({ edge, score }) => {
+        const leftFragment = fragments[fragmentOf.get(edge.a)];
+        const rightFragment = fragments[fragmentOf.get(edge.b)];
+        const left = nodes[edge.a];
+        const right = nodes[edge.b];
+        addFeature(features, {
+          key: [
+            'topology.fragment.cut-boundary',
+            `threshold${bin(threshold, 8)}`,
+            `weak${bin(score, 8)}`,
+            `order${edge.order || 0}`,
+            `stable${bin(edge.bondStability || 0, 8)}`,
+            `strain${bin(edge.bondStrain || 0, 8)}`,
+            pairRole(`atom${left?.type & 0xff}`, `atom${right?.type & 0xff}`),
+            `left${Math.min(31, leftFragment?.ids.length || 0)}`,
+            `right${Math.min(31, rightFragment?.ids.length || 0)}`,
+          ].join(':'),
+          kind: 'topology.fragment',
+          description: `${weakBondLabel(score)} ${chargeLabel(edge.polarity || 0)} cut boundary between ${leftFragment?.ids.length || 0}-atom and ${rightFragment?.ids.length || 0}-atom fragments`,
+          weight: 0.55 + 0.45 * score,
+        }, entry.quantity / Math.max(1, cuts.length));
+      });
+
+    const repeatCounts = new Map();
+    for (const fragment of fragments) {
+      const existing = repeatCounts.get(fragment.signature) || { count: 0, fragment };
+      existing.count++;
+      repeatCounts.set(fragment.signature, existing);
+    }
+    [...repeatCounts.values()]
+      .filter((repeat) => repeat.count > 1)
+      .sort((left, right) => right.count - left.count || left.fragment.signature.localeCompare(right.fragment.signature))
+      .slice(0, MAX_REPEAT_FEATURES)
+      .forEach((repeat) => {
+        const share = repeat.count * repeat.fragment.ids.length / atoms;
+        addFeature(features, {
+          key: [
+            'topology.repeat.fragment',
+            `threshold${bin(threshold, 8)}`,
+            `hash${repeat.fragment.signature}`,
+            `count${Math.min(15, repeat.count)}`,
+            `atoms${Math.min(31, repeat.fragment.ids.length)}`,
+            `share${bin(share, 8)}`,
+            repeat.fragment.atomSummary,
+          ].join(':'),
+          kind: 'topology.repeat',
+          description: `repeated weak-bond fragment ${repeat.fragment.atomSummary || 'empty'} appears ${repeat.count} times`,
+          weight: 0.85 + 0.20 * repeat.count + 0.25 * share,
+        }, entry.quantity);
+      });
+  }
+}
+
+function addStereoCandidateFeatures(features, entry, fields, view) {
+  const rawNodes = entry.chemical?.nodes || [];
+  const nodes = fields.nodes || [];
+  for (const node of nodes) {
+    const neighbors = view.adjacency[node.index] || [];
+    if (neighbors.length < 3) continue;
+    const signatures = neighbors.map((neighbor) => substituentSignature(fields, view, node.index, neighbor));
+    const distinctSubstituents = new Set(signatures).size;
+    if (distinctSubstituents < Math.min(3, neighbors.length)) continue;
+    const chirality = Math.sign(rawNodes[node.index]?.chirality || 0);
+    addFeature(features, {
+      key: [
+        'stereo.candidate.center',
+        neighbors.length >= 4 ? 'tetrahedral' : 'implicit',
+        chiralityLabel(chirality),
+        `atom${node.type & 0xff}`,
+        `degree${Math.min(7, neighbors.length)}`,
+        `distinct${Math.min(7, distinctSubstituents)}`,
+        `q${chargeLabel(node.charge || 0)}`,
+        `free-${freeLabel(node.free || 0)}`,
+        strainLabel(node.localBondStrain || 0),
+      ].join(':'),
+      kind: 'stereo.candidate',
+      description: `${neighbors.length >= 4 ? 'tetrahedral' : 'implicit'} stereo-capable atom-${node.type & 0xff} center with ${distinctSubstituents} distinct substituent fields and ${chiralityLabel(chirality)} chirality metadata`,
+      weight: (neighbors.length >= 4 ? 0.75 : 0.45)
+        + 0.20 * Math.min(1, distinctSubstituents / 4)
+        + (chirality ? 0.25 : 0),
+    }, entry.quantity / Math.max(1, nodes.length));
+  }
+
+  for (const edge of fields.edges || []) {
+    if ((edge.order || 0) < 2) continue;
+    const leftSubs = (view.adjacency[edge.a] || []).filter((id) => id !== edge.b);
+    const rightSubs = (view.adjacency[edge.b] || []).filter((id) => id !== edge.a);
+    if (leftSubs.length < 2 || rightSubs.length < 2) continue;
+    const leftDistinct = new Set(leftSubs.map((id) => substituentSignature(fields, view, edge.a, id))).size;
+    const rightDistinct = new Set(rightSubs.map((id) => substituentSignature(fields, view, edge.b, id))).size;
+    if (leftDistinct < 2 || rightDistinct < 2) continue;
+    const left = nodes[edge.a];
+    const right = nodes[edge.b];
+    addFeature(features, {
+      key: [
+        'stereo.candidate.bond',
+        `order${edge.order || 0}`,
+        pairRole(`atom${left?.type & 0xff}`, `atom${right?.type & 0xff}`),
+        `leftDistinct${Math.min(7, leftDistinct)}`,
+        `rightDistinct${Math.min(7, rightDistinct)}`,
+        `polar${signedBin(edge.polarity || 0, 7)}`,
+        `strain${bin(edge.bondStrain || 0, 8)}`,
+      ].join(':'),
+      kind: 'stereo.candidate',
+      description: `double-bond stereo-capable boundary with ${leftDistinct}/${rightDistinct} distinct substituent fields`,
+      weight: 0.55 + 0.15 * Math.min(3, edge.order || 0) + 0.10 * (1 - (edge.bondStrain || 0)),
+    }, entry.quantity / Math.max(1, fields.edges?.length || 1));
+  }
+}
+
 function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotential) {
   const nodes = fields.nodes || [];
   const edges = fields.edges || [];
@@ -512,6 +831,9 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
       + 0.25 * Math.abs(centralCharge - peripheralCharge)
       + 0.15 * Math.abs(centralStrain - peripheralStrain),
   }, entry.quantity);
+
+  addWeakFragmentFeatures(features, entry, fields, view);
+  addStereoCandidateFeatures(features, entry, fields, view);
 
   addFeature(features, {
     key: [
@@ -955,7 +1277,7 @@ export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {
       siteLimit,
       pairLimit,
       vectorDimensions,
-      representation: 'sparse coupled molecule, atom, bond, graph-distance, topology-role, centrality, graph-spectrum, energy-decorated motif and opportunity spectrum',
+      representation: 'sparse coupled molecule, atom, bond, weak-fragment, repeat, stereo-candidate, graph-distance, topology-role, centrality, graph-spectrum, energy-decorated motif and opportunity spectrum',
     },
     vectorLabels: Array.from({ length: vectorDimensions }, (_, index) => `motifSketch.${index}`),
     vector: normalized.vector,
