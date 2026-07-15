@@ -25,6 +25,7 @@ This directory contains reusable Vue UI primitives plus the shared Edenica overl
 ## Components
 - `Button.vue`, `Card.vue`, `Badge.vue`, `ProgressBar.vue`, and `IconContainer.vue` are small reusable primitives.
 - `FlowerThumbnail.vue` renders retained lineage, Garden, market, and graph previews with a deterministic fallback.
+- `ChemistryContextCard.vue` is the shared Lab/Garden context row. It shows a compact four-channel by eight-probe response map plus source status and a validated dominant-response class; it never lists molecules or treats the preview as identity. Legacy sources are measured after layout during idle time and cached by the chemistry probe layer.
 - `ToastHost.vue` is the development diagnostics/status host; user action feedback belongs in the app header ticker or `uiStore.addToast()` consumers.
 
 ## Related

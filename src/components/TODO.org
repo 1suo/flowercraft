@@ -203,6 +203,13 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-15] Replaced the context radar with a minimal formal-trait distribution preview.
+    Files changed: src/designTokens.js, tailwind.config.js, src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: README.md, src/components/lab/README.md, src/components/TODO.org
+    Notes: Context rows now use six design-token color columns showing amount-weighted 10th-to-90th-percentile molecule-trait ranges and median markers on the shared formal 0-1 scale. The preview has no visible labels or radar geometry and does not present the six molecule traits as a complete genotype-relative ecology summary.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-14] Removed speculative and redundant context-picker decoration.
     Files changed: src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts
     Docs updated: src/components/lab/README.md, src/components/TODO.org
