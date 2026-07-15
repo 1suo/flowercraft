@@ -410,6 +410,13 @@ export const useLineageStore = defineStore('lineage', () => {
     if (node.tonDnaId != null) {
       throw new Error('Minted lineage chemistry is immutable. Create a child before changing its context.');
     }
+    if (node.ownershipKey || !node.canManage) {
+      const restored = await ensurePersisted(node.id).catch((error) => {
+        if (!node.canManage) throw error;
+        return node;
+      });
+      node = nodes.value[restored.id] || restored;
+    }
     if (!node.canManage) {
       throw new Error('This Lab copy is not marked as owned. Reopen it from Garden to refresh ownership.');
     }
@@ -532,7 +539,8 @@ export const useLineageStore = defineStore('lineage', () => {
     if (!node) throw new Error('Retained lineage node is unavailable.');
     await persistenceQueue.catch(() => {});
     const currentUserId = userId();
-    if (node.syncState === 'synced' && String(node.creatorId) !== currentUserId) return node;
+    const needsOwnershipRepair = node.tonDnaId == null && node.ownershipKey && String(node.ownerUserId || '') !== currentUserId;
+    if (node.syncState === 'synced' && String(node.creatorId) !== currentUserId && !needsOwnershipRepair) return node;
     if (visiting.has(nodeId)) throw new Error('Retained lineage contains a parent cycle.');
     visiting.add(nodeId);
     if (node.primaryParentNodeId) await ensurePersisted(node.primaryParentNodeId, visiting);
