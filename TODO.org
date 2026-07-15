@@ -36,6 +36,13 @@
      Status: WAITING
 
 *** Agent Notes
+     [2026-07-15] Sent TonConnect mint sender as raw wallet address.
+     Files changed: src/store/flowerStore.js, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: TonConnect declares transaction `from` as raw `wc:hex`, but mint requests copied the provider account string directly. Wallets that expose a friendly account address could fail natively while resolving the sender. Transaction creation now validates the connected wallet once and sends `from: wallet.toRawString()` while keeping numeric network pinning and the user-friendly contract destination. Focused TON catalog contracts pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Consolidated the active application under the Edenica identity.
      Files changed: package metadata and environment examples; api/{bot,tonconnect-manifest}.ts; api/_utils/database.ts; active app/guide/store UI copy; src/store/{storageMigration,specimenRepository,gardenStore,lineageStore,devSession}.js; Supabase migrations; start-dev-edenica.sh; focused MVP contracts
      Docs updated: README.md (SYSTEM), NEOLIT.md, api/README.md (CONTAINER), supabase/README.md (COMPONENT), src/{store,guide,flower}/README.md (COMPONENT), src/components/{README,lab/README,ui/README}.md, TODO.org
