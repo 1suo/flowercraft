@@ -1080,6 +1080,12 @@
      still overlapped. Sixteen reaction steps reduced separation from 1.52x to 1.45x.
    - The first unresolved question is where distinction is lost: reaction kernel,
      projection/sensing, or generation.
+   - The deterministic H1-H5 audit measured molecule-trait effective rank `3.187`,
+     current context trait cosine `0.9964`, saturated receptors at `1`, and C64/reaction
+     distance correlation `0.113`.
+   - Four species with broad proportions and total amount `32` raised reaction-trajectory
+     RMS distance from `0.1050` to `0.2074` and fixed-genotype distance from `0.0147`
+     to `0.0729`; autoinject and endless supply matched through age 24.
 
    - [ ] Add a deterministic audit from exact molecule/reaction state through traits,
          CellEcology, Descriptor8, receptor reads, and fixed-genotype behavior.
@@ -1088,6 +1094,9 @@
    - [ ] Treat the current formal algebra, CellEcology/C64, and Descriptor8 as
          hypotheses, not constraints. Retain, revise, or remove each term or projection
          only when causal ablation and separation tests support it.
+   - [ ] First test a source contract with four species, broad normalized proportions,
+         and a separate total supply near the active concentration range. Keep the
+         existing supply mode until a longer trajectory shows a causal difference.
    - [ ] Fix only the first collapsing boundary. Do not combine generator, kernel, and
          projection changes.
    - [ ] Keep burn-in disabled unless it improves separation at every tested depth.
@@ -1101,6 +1110,13 @@
      and fixed-genotype behavior.
    - Any bounded runtime projection preserves response ordering and passes the same
      separation test.
+
+*** Agent Notes
+    [2026-07-15] Added the deterministic chemistry convergence audit
+    Files changed: scripts/audit-projections.mjs
+    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: All five hypotheses reproduced. Sparse proportional moderate supply improved reaction and fixed-genotype separation, but C64 and receptors still failed to preserve reaction-distance ordering. Runtime chemistry was not changed.
+    Status: WAITING
 
 *** Agent Notes
     [2026-07-15] Condensed the chemistry convergence plan
