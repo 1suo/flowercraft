@@ -1,7 +1,7 @@
 import { Chemical } from './chemical.js';
 import { stableHashString, stableHashUint, structuralKeyOf } from './determinism.js';
 
-export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-6';
+export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-7';
 
 const EPSILON = 1e-9;
 const DEFAULT_RADII = Object.freeze([1, 2]);
@@ -12,6 +12,8 @@ const WEAK_BOND_THRESHOLDS = Object.freeze([0.36, 0.58]);
 const MAX_FRAGMENT_FEATURES = 16;
 const MAX_FRAGMENT_CUT_FEATURES = 8;
 const MAX_REPEAT_FEATURES = 8;
+const MAX_BLOCK_FEATURES = 12;
+const MAX_BRIDGE_FEATURES = 8;
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
@@ -349,6 +351,113 @@ function chiralityLabel(chirality) {
   if (chirality > 0) return 'declared-positive';
   if (chirality < 0) return 'declared-negative';
   return 'candidate-only';
+}
+
+function graphBlockAnalysis(fields, view) {
+  const nodes = fields.nodes || [];
+  const discovery = new Int32Array(nodes.length).fill(-1);
+  const low = new Int32Array(nodes.length).fill(-1);
+  const parent = new Int32Array(nodes.length).fill(-1);
+  const edgeStack = [];
+  const articulation = new Set();
+  const bridgeKeys = new Set();
+  const blocks = [];
+  let time = 0;
+
+  const popBlock = (stopKey) => {
+    const edges = [];
+    while (edgeStack.length) {
+      const item = edgeStack.pop();
+      edges.push(item.edge);
+      if (item.key === stopKey) break;
+    }
+    if (!edges.length) return;
+    const ids = [...new Set(edges.flatMap((edge) => [edge.a, edge.b]))].sort((left, right) => left - right);
+    blocks.push({ ids, edges });
+  };
+
+  const visit = (current) => {
+    discovery[current] = time;
+    low[current] = time;
+    time++;
+    let childCount = 0;
+    for (const next of view.adjacency[current] || []) {
+      const key = edgeKey(current, next);
+      const edge = view.edgeByKey.get(key);
+      if (!edge) continue;
+      if (discovery[next] === -1) {
+        parent[next] = current;
+        childCount++;
+        edgeStack.push({ key, edge });
+        visit(next);
+        low[current] = Math.min(low[current], low[next]);
+        if ((parent[current] === -1 && childCount > 1) || (parent[current] !== -1 && low[next] >= discovery[current])) {
+          articulation.add(current);
+          popBlock(key);
+        } else if (parent[current] === -1 && low[next] >= discovery[current]) {
+          popBlock(key);
+        }
+        if (low[next] > discovery[current]) bridgeKeys.add(key);
+      } else if (next !== parent[current] && discovery[next] < discovery[current]) {
+        edgeStack.push({ key, edge });
+        low[current] = Math.min(low[current], discovery[next]);
+      }
+    }
+  };
+
+  for (let index = 0; index < nodes.length; index++) {
+    if (discovery[index] !== -1) continue;
+    visit(index);
+    if (edgeStack.length) popBlock(edgeStack[edgeStack.length - 1].key);
+    if (!(view.adjacency[index] || []).length) blocks.push({ ids: [index], edges: [] });
+  }
+
+  const bridges = [...bridgeKeys]
+    .map((key) => view.edgeByKey.get(key))
+    .filter(Boolean)
+    .sort((left, right) => edgeKey(left.a, left.b).localeCompare(edgeKey(right.a, right.b)));
+  return {
+    articulation: [...articulation].sort((left, right) => left - right),
+    bridges,
+    blocks: blocks.sort((left, right) => right.ids.length - left.ids.length || left.ids[0] - right.ids[0]),
+  };
+}
+
+function bridgeSideSizes(adjacency, bridge) {
+  const cut = edgeKey(bridge.a, bridge.b);
+  const visited = new Set([bridge.a]);
+  const stack = [bridge.a];
+  while (stack.length) {
+    const current = stack.pop();
+    for (const next of adjacency[current] || []) {
+      if (edgeKey(current, next) === cut || visited.has(next)) continue;
+      visited.add(next);
+      stack.push(next);
+    }
+  }
+  const left = visited.size;
+  const right = Math.max(0, adjacency.length - left);
+  return left < right ? [left, right] : [right, left];
+}
+
+function blockStats(fields, block) {
+  const ids = block.ids || [];
+  const edges = block.edges || [];
+  const nodes = ids.map((id) => fields.nodes[id]).filter(Boolean);
+  const components = ids.length ? 1 : 0;
+  const cycleRank = Math.max(0, edges.length - ids.length + components);
+  return {
+    ids,
+    edges,
+    signature: fragmentSignature(fields, ids, edges),
+    atomSummary: fragmentAtomSummary(fields, ids),
+    cycleRank,
+    meanCharge: average(nodes.map((node) => Math.abs(node.charge || 0))),
+    meanStrain: average(edges.length ? edges.map((edge) => edge.bondStrain || 0) : nodes.map((node) => node.localBondStrain || 0)),
+    meanStability: average(edges.map((edge) => edge.bondStability || 0)),
+    meanEnergy: average(edges.map((edge) => edge.bondEnergy || 0)),
+    cyclicFraction: average(nodes.map((node) => (node.cycle || 0) > 0 ? 1 : 0)),
+  };
 }
 
 function chargeLabel(charge) {
@@ -742,6 +851,142 @@ function addStereoCandidateFeatures(features, entry, fields, view) {
   }
 }
 
+function addBlockTopologyFeatures(features, entry, fields, view, centrality) {
+  const nodes = fields.nodes || [];
+  const edges = fields.edges || [];
+  if (!nodes.length) return;
+  const analysis = graphBlockAnalysis(fields, view);
+  const blocks = analysis.blocks.map((block) => blockStats(fields, block));
+  const cyclicBlocks = blocks.filter((block) => block.cycleRank > 0);
+  const bridgeStrain = average(analysis.bridges.map((edge) => edge.bondStrain || 0));
+  const bridgeStability = average(analysis.bridges.map((edge) => edge.bondStability || 0));
+  const articulationCentrality = average(analysis.articulation.map((id) => centrality[id]?.score || 0));
+
+  addFeature(features, {
+    key: [
+      'topology.block.summary',
+      `blocks${Math.min(31, blocks.length)}`,
+      `rings${Math.min(15, cyclicBlocks.length)}`,
+      `bridges${Math.min(31, analysis.bridges.length)}`,
+      `articulation${Math.min(31, analysis.articulation.length)}`,
+      `largest${bin((blocks[0]?.ids.length || 0) / Math.max(1, nodes.length), 8)}`,
+      `bridgeStrain${bin(bridgeStrain, 8)}`,
+      `artCore${bin(articulationCentrality, 8)}`,
+    ].join(':'),
+    kind: 'topology.block',
+    description: `block-cut topology with ${blocks.length} blocks, ${analysis.articulation.length} articulation sites, ${analysis.bridges.length} bridges, and ${cyclicBlocks.length} cyclic blocks`,
+    weight: 1.15
+      + 0.12 * Math.min(4, blocks.length)
+      + 0.18 * Math.min(4, analysis.bridges.length)
+      + 0.18 * Math.min(4, cyclicBlocks.length),
+  }, entry.quantity);
+
+  blocks
+    .slice(0, MAX_BLOCK_FEATURES)
+    .forEach((block) => {
+      const share = block.ids.length / Math.max(1, nodes.length);
+      addFeature(features, {
+        key: [
+          'topology.block.system',
+          `hash${block.signature}`,
+          `atoms${Math.min(31, block.ids.length)}`,
+          `bonds${Math.min(31, block.edges.length)}`,
+          `cycleRank${Math.min(15, block.cycleRank)}`,
+          `charge${bin(block.meanCharge, 8)}`,
+          `strain${bin(block.meanStrain, 8)}`,
+          `stable${bin(block.meanStability, 8)}`,
+          block.atomSummary,
+        ].join(':'),
+        kind: 'topology.block',
+        description: `${block.cycleRank > 0 ? 'cyclic' : 'acyclic'} graph block ${block.atomSummary || 'empty'} with ${block.ids.length} atoms/${block.edges.length} bonds`,
+        weight: 0.78
+          + 0.28 * share
+          + 0.16 * Math.min(1, block.cycleRank / 3)
+          + 0.12 * block.meanStrain,
+      }, entry.quantity * share);
+
+      if (block.cycleRank <= 0) return;
+      addFeature(features, {
+        key: [
+          'topology.ring-system.block',
+          `hash${block.signature}`,
+          `atoms${Math.min(31, block.ids.length)}`,
+          `bonds${Math.min(31, block.edges.length)}`,
+          `cycleRank${Math.min(15, block.cycleRank)}`,
+          `cyclic${bin(block.cyclicFraction, 8)}`,
+          `energy${signedBin(block.meanEnergy, 9)}`,
+          `strain${bin(block.meanStrain, 8)}`,
+          block.atomSummary,
+        ].join(':'),
+        kind: 'topology.ringSystem',
+        description: `ring-system block ${block.atomSummary || 'empty'} with cycle rank ${block.cycleRank}, mean strain ${block.meanStrain.toFixed(3)}, and mean energy ${block.meanEnergy.toFixed(3)}`,
+        weight: 0.90
+          + 0.22 * Math.min(1, block.cycleRank / 3)
+          + 0.14 * block.meanStrain
+          + 0.10 * Math.max(0, -block.meanEnergy),
+      }, entry.quantity * share);
+    });
+
+  analysis.articulation
+    .slice(0, MAX_BLOCK_FEATURES)
+    .forEach((id) => {
+      const node = nodes[id];
+      if (!node) return;
+      const degree = (view.adjacency[id] || []).length;
+      const incidentBlocks = blocks.filter((block) => block.ids.includes(id)).length;
+      const incidentBridges = analysis.bridges.filter((edge) => edge.a === id || edge.b === id).length;
+      const radial = centrality[id] || radialCentrality([], nodes.length);
+      addFeature(features, {
+        key: [
+          'topology.articulation.field',
+          centralityLabel(radial.score),
+          topologyRole(node, degree),
+          `atom${node.type & 0xff}`,
+          `blocks${Math.min(15, incidentBlocks)}`,
+          `bridges${Math.min(15, incidentBridges)}`,
+          `q${chargeLabel(node.charge || 0)}`,
+          `free-${freeLabel(node.free || 0)}`,
+          strainLabel(node.localBondStrain || 0),
+        ].join(':'),
+        kind: 'topology.articulation',
+        description: `${centralityLabel(radial.score)} articulation ${topologyRole(node, degree)} atom-${node.type & 0xff} joining ${incidentBlocks} blocks and ${incidentBridges} bridges`,
+        weight: 0.8
+          + 0.20 * Math.min(1, incidentBlocks / 4)
+          + 0.18 * Math.min(1, incidentBridges / 4)
+          + 0.16 * radial.score
+          + 0.12 * (node.localBondStrain || 0),
+      }, entry.quantity / Math.max(1, analysis.articulation.length));
+    });
+
+  analysis.bridges
+    .slice(0, MAX_BRIDGE_FEATURES)
+    .forEach((edge) => {
+      const left = nodes[edge.a];
+      const right = nodes[edge.b];
+      const [smallSide, largeSide] = bridgeSideSizes(view.adjacency, edge);
+      addFeature(features, {
+        key: [
+          'topology.bridge.field',
+          `order${edge.order || 0}`,
+          pairRole(topologyRole(left, (view.adjacency[edge.a] || []).length), topologyRole(right, (view.adjacency[edge.b] || []).length)),
+          pairRole(`atom${left?.type & 0xff}`, `atom${right?.type & 0xff}`),
+          `small${Math.min(31, smallSide)}`,
+          `large${Math.min(31, largeSide)}`,
+          `stable${bin(edge.bondStability || 0, 8)}`,
+          `strain${bin(edge.bondStrain || 0, 8)}`,
+          `energy${signedBin(edge.bondEnergy || 0, 9)}`,
+          `polar${signedBin(edge.polarity || 0, 7)}`,
+        ].join(':'),
+        kind: 'topology.bridge',
+        description: `bridge bond connecting ${smallSide}-atom and ${largeSide}-atom graph sides with ${strainLabel(edge.bondStrain || 0)} strain and ${chargeLabel(edge.polarity || 0)} polarity`,
+        weight: 0.74
+          + 0.15 * Math.min(3, edge.order || 0)
+          + 0.18 * (edge.bondStrain || 0)
+          + 0.16 * (1 - (edge.bondStability || 0)),
+      }, entry.quantity / Math.max(1, analysis.bridges.length));
+    });
+}
+
 function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotential) {
   const nodes = fields.nodes || [];
   const edges = fields.edges || [];
@@ -832,6 +1077,7 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
       + 0.15 * Math.abs(centralStrain - peripheralStrain),
   }, entry.quantity);
 
+  addBlockTopologyFeatures(features, entry, fields, view, centrality);
   addWeakFragmentFeatures(features, entry, fields, view);
   addStereoCandidateFeatures(features, entry, fields, view);
 
@@ -1277,7 +1523,7 @@ export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {
       siteLimit,
       pairLimit,
       vectorDimensions,
-      representation: 'sparse coupled molecule, atom, bond, weak-fragment, repeat, stereo-candidate, graph-distance, topology-role, centrality, graph-spectrum, energy-decorated motif and opportunity spectrum',
+      representation: 'sparse coupled molecule, atom, bond, block-cut, bridge, ring-system, weak-fragment, repeat, stereo-candidate, graph-distance, topology-role, centrality, graph-spectrum, energy-decorated motif and opportunity spectrum',
     },
     vectorLabels: Array.from({ length: vectorDimensions }, (_, index) => `motifSketch.${index}`),
     vector: normalized.vector,
