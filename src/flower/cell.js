@@ -1501,12 +1501,13 @@ export class Cell {
           moved += stored;
           touchedNeighbors.add(neighbor);
           if (events.length < eventLimit) {
+            const relativeTransfer = stored / Math.max(0.000001, totalToTransfer);
             events.push({
               sourceCellId: this.id,
               targetCellId: neighbor.id,
               moleculeId: id,
               amount: stored,
-              intensity: clamp01(stored / Math.max(1, totalToTransfer)),
+              intensity: clamp01(0.18 + relativeTransfer * 0.82),
             });
           }
         }

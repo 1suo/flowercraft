@@ -149,10 +149,12 @@ describe('phenotype chemistry runtime coupling', () => {
     source.updateDescriptor();
     target.updateDescriptor();
 
-    source.transferChemicalsToNeighbors([target]);
+    const transferEvents = source.transferChemicalsToNeighbors([target]);
 
     expect(target.chemicalContext.get('mobile-transfer')?.amount || 0)
       .toBeGreaterThan((target.chemicalContext.get('dense-transfer')?.amount || 0) * 2);
+    expect(transferEvents.length).toBeGreaterThan(0);
+    expect(Math.min(...transferEvents.map((event) => event.intensity || 0))).toBeGreaterThanOrEqual(0.18);
 
     const before = target.chemicalContext.get('mobile-transfer')?.amount || 0;
     source.chemicalContext.set('mobile-transfer', { chemical: mobile, amount: 0.2 });

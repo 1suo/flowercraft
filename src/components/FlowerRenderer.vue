@@ -610,9 +610,14 @@ function replaceLineGeometry(lineSegments, positions, colors, alphas) {
   lineSegments.geometry = geometry;
 }
 
+function transferEndpointId(endpoint) {
+  if (endpoint && typeof endpoint === "object") return Number(endpoint.id ?? endpoint.index);
+  return Number(endpoint);
+}
+
 function transferEdgeKey(source, target) {
-  const a = Number(source);
-  const b = Number(target);
+  const a = transferEndpointId(source);
+  const b = transferEndpointId(target);
   if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
   return a < b ? `${a}-${b}` : `${b}-${a}`;
 }
@@ -625,7 +630,8 @@ function ingestTransferEvents(events = []) {
     if (!key) continue;
     const existing = transferBlinks.get(key);
     const amount = Math.max(0, Number(event.amount) || 0);
-    const intensity = Math.min(1, Math.max(Number(event.intensity) || 0, Math.min(1, amount / 10)));
+    const eventIntensity = Math.max(Number(event.intensity) || 0, Math.min(1, amount / 10));
+    const intensity = Math.min(1, Math.max(0.24, eventIntensity));
     transferBlinks.set(key, {
       intensity: Math.min(1, (existing?.intensity || 0) + intensity),
       expiresAt: now + TRANSFER_BLINK_MS,

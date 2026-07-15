@@ -1202,3 +1202,10 @@
     Docs updated: README.md, src/flower/README.md, src/flower/TODO.org
     Notes: Replaced global near-top promoter selection with chemistry/topology/development addressing across the whole genotype followed by promoter ranking inside the addressed local window. This keeps one selected gene per cell tick and keeps chemistry relevance, but prevents a tiny global promoter set from monopolizing expression. A default 80-step diagnostic reached 90 unique expressed genes out of 256 instead of collapsing to a few genes.
     Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Made intercell transfer edge blinks visible
+    Files changed: src/flower/cell.js, src/flower/flower.js, src/components/FlowerRenderer.vue, tests/mvp/phenotypeChemistry.spec.ts
+    Docs updated: src/flower/README.md, src/components/README.md, src/flower/TODO.org
+    Notes: Transfer flux was present but many telemetry events normalized to near-zero intensity, so renderer blending could be mathematically active and visually invisible. Transfer events now report a minimum visual pulse, Flower samples a wider capped rotating slice, and renderer edge matching accepts both numeric ids and object endpoints without changing molecular flux amounts.
+    Status: WAITING
