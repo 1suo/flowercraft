@@ -32,7 +32,7 @@ This directory contains the Vue 3 components that make up the user interface of 
 - See `layout/README.md` for the authenticated mobile shell and safe-area contract.
 - `AppHeader.vue`: One authenticated-shell instance, mounted by `App.vue` outside all tab lifecycles, contains the Telegram avatar/name with initials fallback, account-wide coins, pollen, license state, and the sole TonConnect button root. Tab navigation changes its page metadata without mounting or destroying the singleton wallet UI. Mobile keeps the avatar visible while collapsing its name and gives the wallet a bounded 104–128 px flex slot so it cannot be squeezed off-screen; action-specific growth and mutation budgets do not live in global chrome. The single-line ticker horizontally scrolls long action/error messages and otherwise rotates current task, inbox, mint, growth, and seed summaries; persistent notifications remain in Social/Inbox.
 - `LicenseGate.vue`: The Chemistry license purchase uses the shared account action projection for authentication, Telegram invoice capability, active-license state, and in-flight locking; its handler re-checks the same state before creating an invoice.
-- `BottomNavigation.vue`: Production order is Chain, Garden, Lab, Market, Hive. Chain opens DNA lineages directly in graph mode; Chemistry remains implemented but is entered through Lab context editing. Staging may additionally enable Evolution and Guide.
+- `BottomNavigation.vue`: Production order is Chain, Garden, Lab, Market, Hive. Chain opens DNA lineages directly in graph mode; Chemistry remains implemented but production enters it through Lab context editing. Dev tabs add Chemistry, Evolution, and Guide for inspection surfaces.
 
 ### 3. Primitives (`ui/`)
 Reusable, stateless UI components implementing the local design system. See `ui/README.md` for the `fc-*` class contract used by dense Lab/Garden overlays.
@@ -71,7 +71,7 @@ Reusable, stateless UI components implementing the local design system. See `ui/
 - `GenotypeExplorer.vue`: Visualizer for the genetic code.
 - `ChemicalRenderer.vue`: Interactive chemical designer and reaction simulator with context stats display from formal molecule projections (molecule count plus averaged mass, persistence, reactivity, energy, mobility, field, and motif entropy).
   - Uses `Chemical3DPreview` for main 3D view and sandbox builder preview; missing molecule coordinates are filled deterministically from graph-local node order.
-  - In development, `ChemistryTab.vue` overlays a motif-fingerprint preview that renders concrete 14-18 atom molecules through `Chemical3DPreview` and shows their live sparse motif highlights, pairwise distances, and largest contrast explanation. This is an inspection surface only; it does not assign category names or phenotype meaning.
+  - The Motifs panel computes `buildChemicalMotifFingerprint()` over the current context molecules and displays grouped sparse feature families, normalized weights, and feature descriptions. It is an inspection mode for understanding the fingerprint, not a category or phenotype claim.
   - Features: React, save/load, guarded clear context, random molecule injection, and label toggle (Off/Topology/Full)
   - Tabbed interface: Builder (periodic table + sandbox), Registry (molecule list), Logs (reaction history)
   - Saves molecule graph data for later injection instead of notation-only reconstruction.

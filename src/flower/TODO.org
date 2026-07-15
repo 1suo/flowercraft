@@ -344,6 +344,20 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-15] Added Chemistry to development bottom navigation
+    Files changed: src/components/layout/BottomNavigation.vue, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/README.md, src/flower/TODO.org
+    Notes: The bottom navigation still keeps the five production tabs, but `VITE_ENABLE_DEV_TABS=true` now inserts the Chemistry tab before Evolution and Guide so the 3D chemistry/motif inspection surface is reachable in development.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Replaced separate motif preview with fingerprint display mode
+    Files changed: src/components/ChemistryTab.vue, src/components/ChemicalRenderer.vue, tests/mvp/chemicalMotifPreview.spec.ts
+    Docs updated: src/components/README.md, src/flower/TODO.org
+    Notes: Removed the separate dev-only 3D molecule example overlay from `ChemistryTab`. Added a `Motifs` panel inside the existing Chemistry renderer that computes the sparse motif fingerprint from the currently displayed context molecules and lists feature families, normalized weights, and descriptions so the fingerprint can be inspected directly. This remains a diagnostic display mode, not category naming.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-15] Expanded procedural chemistry context analysis
     Files changed: src/flower/chemicalContextAnalysis.js, src/flower/chemicalContextPreview.js, tests/mvp/chemicalContextAnalysis.spec.ts
     Docs updated: src/flower/README.md, src/flower/TODO.org
