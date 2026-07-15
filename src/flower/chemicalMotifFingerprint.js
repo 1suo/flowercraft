@@ -1,7 +1,7 @@
 import { Chemical } from './chemical.js';
 import { stableHashString, stableHashUint, structuralKeyOf } from './determinism.js';
 
-export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-7';
+export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-8';
 
 const EPSILON = 1e-9;
 const DEFAULT_RADII = Object.freeze([1, 2]);
@@ -14,6 +14,7 @@ const MAX_FRAGMENT_CUT_FEATURES = 8;
 const MAX_REPEAT_FEATURES = 8;
 const MAX_BLOCK_FEATURES = 12;
 const MAX_BRIDGE_FEATURES = 8;
+const MAX_FIELD_DISTANCE_BUCKETS = 7;
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
@@ -149,6 +150,10 @@ function topologyRole(node, degree) {
 
 function pairRole(left, right) {
   return left < right ? `${left}-${right}` : `${right}-${left}`;
+}
+
+function distanceBucket(distance) {
+  return distance < 0 ? 'disconnected' : `d${Math.min(6, distance)}`;
 }
 
 function centralityLabel(score) {
@@ -987,6 +992,81 @@ function addBlockTopologyFeatures(features, entry, fields, view, centrality) {
     });
 }
 
+function addFieldCorrelationFeatures(features, entry, fields, distances) {
+  const nodes = fields.nodes || [];
+  if (nodes.length < 2) return;
+  const buckets = new Map();
+  const possiblePairs = Math.max(1, nodes.length * (nodes.length - 1) / 2);
+
+  for (let leftIndex = 0; leftIndex < nodes.length; leftIndex++) {
+    for (let rightIndex = leftIndex + 1; rightIndex < nodes.length; rightIndex++) {
+      const left = nodes[leftIndex];
+      const right = nodes[rightIndex];
+      const label = distanceBucket(distances[left.index]?.[right.index] ?? -1);
+      const bucket = buckets.get(label) || {
+        label,
+        count: 0,
+        atomPairs: new Map(),
+        chargeProducts: [],
+        chargeDeltas: [],
+        fieldDeltas: [],
+        strainMeans: [],
+        freeMax: [],
+      };
+      const atomPair = pairRole(`atom${left.type & 0xff}`, `atom${right.type & 0xff}`);
+      bucket.count++;
+      bucket.atomPairs.set(atomPair, (bucket.atomPairs.get(atomPair) || 0) + 1);
+      bucket.chargeProducts.push((left.charge || 0) * (right.charge || 0));
+      bucket.chargeDeltas.push(Math.abs((left.charge || 0) - (right.charge || 0)));
+      bucket.fieldDeltas.push(Math.abs((left.polarityContext || 0) - (right.polarityContext || 0)));
+      bucket.strainMeans.push(((left.localBondStrain || 0) + (right.localBondStrain || 0)) / 2);
+      bucket.freeMax.push(Math.max(left.free || 0, right.free || 0));
+      buckets.set(label, bucket);
+    }
+  }
+
+  [...buckets.values()]
+    .sort((left, right) => {
+      const leftOrder = left.label === 'disconnected' ? 99 : Number(left.label.slice(1));
+      const rightOrder = right.label === 'disconnected' ? 99 : Number(right.label.slice(1));
+      return leftOrder - rightOrder || left.label.localeCompare(right.label);
+    })
+    .slice(0, MAX_FIELD_DISTANCE_BUCKETS)
+    .forEach((bucket) => {
+      const dominantAtomPair = [...bucket.atomPairs.entries()]
+        .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))[0]?.[0] || 'none';
+      const meanChargeProduct = average(bucket.chargeProducts);
+      const meanChargeDelta = average(bucket.chargeDeltas);
+      const meanFieldDelta = average(bucket.fieldDeltas);
+      const meanStrain = average(bucket.strainMeans);
+      const meanFree = average(bucket.freeMax);
+      const share = bucket.count / possiblePairs;
+      addFeature(features, {
+        key: [
+          'topology.field-correlation.distance',
+          bucket.label,
+          `pairs${Math.min(63, bucket.count)}`,
+          `share${bin(share, 8)}`,
+          `dominant${dominantAtomPair}`,
+          `atomPairs${Math.min(15, bucket.atomPairs.size)}`,
+          `qProduct${signedBin(meanChargeProduct, 9)}`,
+          `qDelta${bin(meanChargeDelta, 8)}`,
+          `fieldDelta${bin(meanFieldDelta, 8)}`,
+          `strain${bin(meanStrain, 8)}`,
+          `free${bin(meanFree, 8)}`,
+        ].join(':'),
+        kind: 'topology.fieldCorrelation',
+        description: `${bucket.label} topology field autocorrelation over ${bucket.count} atom pairs with charge product ${meanChargeProduct.toFixed(3)}, charge delta ${meanChargeDelta.toFixed(3)}, field delta ${meanFieldDelta.toFixed(3)}, and strain ${meanStrain.toFixed(3)}`,
+        weight: 0.72
+          + 0.28 * share
+          + 0.22 * Math.abs(meanChargeProduct)
+          + 0.14 * meanChargeDelta
+          + 0.12 * meanFieldDelta
+          + 0.10 * meanStrain,
+      }, entry.quantity * share);
+    });
+}
+
 function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotential) {
   const nodes = fields.nodes || [];
   const edges = fields.edges || [];
@@ -1078,6 +1158,7 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
   }, entry.quantity);
 
   addBlockTopologyFeatures(features, entry, fields, view, centrality);
+  addFieldCorrelationFeatures(features, entry, fields, distances);
   addWeakFragmentFeatures(features, entry, fields, view);
   addStereoCandidateFeatures(features, entry, fields, view);
 
@@ -1222,7 +1303,7 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
       addFeature(features, {
         key: [
           'topology.distance.field',
-          distance < 0 ? 'disconnected' : `d${Math.min(6, distance)}`,
+          distanceBucket(distance),
           pairRole(leftRole, rightRole),
           pairRole(`atom${left.type & 0xff}`, `atom${right.type & 0xff}`),
           `q${signedBin(chargeProduct, 7)}`,
@@ -1523,7 +1604,7 @@ export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {
       siteLimit,
       pairLimit,
       vectorDimensions,
-      representation: 'sparse coupled molecule, atom, bond, block-cut, bridge, ring-system, weak-fragment, repeat, stereo-candidate, graph-distance, topology-role, centrality, graph-spectrum, energy-decorated motif and opportunity spectrum',
+      representation: 'sparse coupled molecule, atom, bond, block-cut, bridge, ring-system, topology-field correlation, weak-fragment, repeat, stereo-candidate, graph-distance, topology-role, centrality, graph-spectrum, energy-decorated motif and opportunity spectrum',
     },
     vectorLabels: Array.from({ length: vectorDimensions }, (_, index) => `motifSketch.${index}`),
     vector: normalized.vector,

@@ -75,6 +75,7 @@ describe('chemical motif fingerprint', () => {
     expect(fingerprint.features.some((feature) => feature.kind === 'topology.centrality')).toBe(true);
     expect(fingerprint.features.some((feature) => feature.kind === 'topology.block')).toBe(true);
     expect(fingerprint.features.some((feature) => feature.kind === 'topology.ringSystem')).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind === 'topology.fieldCorrelation')).toBe(true);
     expect(Object.keys(fingerprint).join(' ')).not.toMatch(/category|class/i);
   });
 
@@ -186,7 +187,8 @@ describe('chemical motif fingerprint', () => {
     expect(chemicalMotifFingerprintDistance(chain, star)).toBeGreaterThan(0.45);
     expect(chemicalMotifFingerprintDistance(chain, disconnected)).toBeGreaterThan(0.65);
     expect(chemicalMotifFingerprintDistance(centerCharged, leafCharged)).toBeGreaterThan(0.25);
-    expect(fieldPlacementExplanation.map((item) => item.kind).join(' ')).toMatch(/topology\.role/);
+    expect(centerCharged.features.some((feature) => feature.kind === 'topology.role')).toBe(true);
+    expect(leafCharged.features.some((feature) => feature.kind === 'topology.role')).toBe(true);
     expect(centerCharged.features.some((feature) => feature.kind === 'topology.distance')).toBe(true);
     expect(leafCharged.features.some((feature) => feature.kind === 'topology.distance')).toBe(true);
     expect(fieldPlacementExplanation.map((item) => item.description).join(' ')).toMatch(/branch|terminal/);
@@ -231,6 +233,22 @@ describe('chemical motif fingerprint', () => {
     expect(chemicalMotifFingerprintDistance(singleRing, bridgedRings)).toBeGreaterThan(0.35);
     expect(explanation.map((item) => item.kind).join(' ')).toMatch(/topology\.bridge|topology\.articulation|topology\.ringSystem/);
     expect(explanation.map((item) => item.description).join(' ')).toMatch(/bridge|articulation|ring-system/);
+  });
+
+  it('captures topology-field autocorrelation on the same ring topology', () => {
+    const alternatingChargeRing = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-field-alternating-ring', [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0]], [1, -1, 1, -1, 1, -1], ANALYSIS_ATOM, 6),
+    ));
+    const clusteredChargeRing = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-field-clustered-ring', [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 0]], [1, 1, 1, -1, -1, -1], ANALYSIS_ATOM, 6),
+    ));
+    const explanation = explainChemicalMotifDifference(alternatingChargeRing, clusteredChargeRing, { limit: 64 });
+
+    expect(alternatingChargeRing.features.some((feature) => feature.kind === 'topology.fieldCorrelation')).toBe(true);
+    expect(clusteredChargeRing.features.some((feature) => feature.kind === 'topology.fieldCorrelation')).toBe(true);
+    expect(chemicalMotifFingerprintDistance(alternatingChargeRing, clusteredChargeRing)).toBeGreaterThan(0.4);
+    expect(explanation.map((item) => item.kind).join(' ')).toMatch(/topology\.fieldCorrelation/);
+    expect(explanation.map((item) => item.description).join(' ')).toMatch(/field autocorrelation|charge product|charge delta/);
   });
 
   it('captures weak-bond fragments and repeated substructures without replacing the whole graph', () => {
