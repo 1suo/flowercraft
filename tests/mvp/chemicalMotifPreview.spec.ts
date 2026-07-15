@@ -6,6 +6,7 @@ import {
   previewMoleculeDefinitions,
 } from '../../scripts/preview-chemical-motifs.mjs';
 import chemicalRendererSource from '../../src/components/ChemicalRenderer.vue?raw';
+import chemical3dPreviewSource from '../../src/components/lab/Chemical3DPreview.vue?raw';
 import chemistryTabSource from '../../src/components/ChemistryTab.vue?raw';
 
 describe('chemical motif development preview', () => {
@@ -51,5 +52,12 @@ describe('chemical motif development preview', () => {
     expect(chemicalRendererSource).toMatch(/selectedMotifScope/);
     expect(chemicalRendererSource).not.toMatch(/const motifFingerprint = computed/);
     expect(chemistryTabSource).not.toMatch(/motif-dev-preview|buildMotifPreviewExamples|Chemical3DPreview/);
+  });
+
+  it('does not mutate molecule props while rendering motif preview coordinates', () => {
+    expect(chemical3dPreviewSource).toMatch(/function nodePosition/);
+    expect(chemical3dPreviewSource).not.toMatch(/n\.x = Math\.cos/);
+    expect(chemical3dPreviewSource).not.toMatch(/n\.y = Math\.sin/);
+    expect(chemical3dPreviewSource).not.toMatch(/n\.z = \(\(i % 2\)/);
   });
 });

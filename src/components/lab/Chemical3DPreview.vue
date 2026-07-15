@@ -32,6 +32,19 @@ let worker = null;
 let mainGroup = null;
 const atomIndex = new Map();
 
+function nodePosition(node, index, total) {
+  if (Number.isFinite(node?.x) && Number.isFinite(node?.y) && Number.isFinite(node?.z)) {
+    return { x: node.x, y: node.y, z: node.z };
+  }
+  const angle = (index / Math.max(1, total)) * Math.PI * 2;
+  const shell = 1 + (index % 3) * 0.35;
+  return {
+    x: Math.cos(angle) * shell * 2,
+    y: Math.sin(angle) * shell * 2,
+    z: ((index % 2) - 0.5) * 0.8,
+  };
+}
+
 function initThree() {
   if (!container.value) return;
 
@@ -141,16 +154,10 @@ function createMoleculeGroup(chem) {
   const col = new Float32Array(chem.nodes.length * 3);
 
   chem.nodes.forEach((n, i) => {
-    if (n.x === undefined || n.y === undefined || n.z === undefined) {
-      const angle = (i / Math.max(1, chem.nodes.length)) * Math.PI * 2;
-      const shell = 1 + (i % 3) * 0.35;
-      n.x = Math.cos(angle) * shell * 2;
-      n.y = Math.sin(angle) * shell * 2;
-      n.z = ((i % 2) - 0.5) * 0.8;
-    }
-    pos[i * 3] = n.x;
-    pos[i * 3 + 1] = n.y;
-    pos[i * 3 + 2] = n.z;
+    const localPosition = nodePosition(n, i, chem.nodes.length);
+    pos[i * 3] = localPosition.x;
+    pos[i * 3 + 1] = localPosition.y;
+    pos[i * 3 + 2] = localPosition.z;
     const [r, g, b] = Chemical.getNodeColor(n);
     col[i * 3] = r;
     col[i * 3 + 1] = g;
@@ -219,9 +226,10 @@ function updateMeshInGroup(molGroup, mol) {
   const col = new Float32Array(mol.nodes.length * 3);
 
   mol.nodes.forEach((n, i) => {
-    pos[i * 3] = n.x || 0;
-    pos[i * 3 + 1] = n.y || 0;
-    pos[i * 3 + 2] = n.z || 0;
+    const localPosition = nodePosition(n, i, mol.nodes.length);
+    pos[i * 3] = localPosition.x;
+    pos[i * 3 + 1] = localPosition.y;
+    pos[i * 3 + 2] = localPosition.z;
     const [r, g, b] = Chemical.getNodeColor(n);
     col[i * 3] = r;
     col[i * 3 + 1] = g;
@@ -275,10 +283,11 @@ function updateMeshInGroup(molGroup, mol) {
   if (props.showLabels === 1) {
     // Show topology notation and stats at molecule center
     const center = { x: 0, y: 0, z: 0 };
-    mol.nodes.forEach(n => {
-      center.x += n.x || 0;
-      center.y += n.y || 0;
-      center.z += n.z || 0;
+    mol.nodes.forEach((n, index) => {
+      const localPosition = nodePosition(n, index, mol.nodes.length);
+      center.x += localPosition.x;
+      center.y += localPosition.y;
+      center.z += localPosition.z;
     });
     center.x /= mol.nodes.length;
     center.y /= mol.nodes.length;
@@ -303,7 +312,7 @@ function updateMeshInGroup(molGroup, mol) {
     molGroup.add(lbl);
   } else if (props.showLabels === 2) {
     // Show full atom labels with valence dots
-    mol.nodes.forEach((n) => {
+    mol.nodes.forEach((n, index) => {
       const labelData = mol.getAtomLabel(n);
       const div = document.createElement("div");
       div.className = "atom-label";
@@ -312,7 +321,8 @@ function updateMeshInGroup(molGroup, mol) {
       div.innerHTML = `<div class="type-container" style="background-color: rgba(${r * 255}, ${g * 255}, ${b * 255}, 0.7); color: ${(r * 0.299 + g * 0.587 + b * 0.114 > 0.5) ? '#000' : '#fff'}"><span>${labelData.type}</span></div><div class="valence-dots">${Array(labelData.valence).fill().map((_, dI) => `<span class="dot ${dI < labelData.usedValence ? 'filled' : ''}"></span>`).join('')}</div>`;
       
       const lbl = new CSS2DObject(div);
-      lbl.position.set(n.x || 0, n.y || 0, n.z || 0);
+      const localPosition = nodePosition(n, index, mol.nodes.length);
+      lbl.position.set(localPosition.x, localPosition.y, localPosition.z);
       molGroup.add(lbl);
     });
   }
@@ -380,10 +390,11 @@ function updateScene() {
     if (props.showLabels === 1) {
       // Show topology notation and stats at molecule center
       const center = { x: 0, y: 0, z: 0 };
-      chem.nodes.forEach(n => {
-        center.x += n.x || 0;
-        center.y += n.y || 0;
-        center.z += n.z || 0;
+      chem.nodes.forEach((n, index) => {
+        const localPosition = nodePosition(n, index, chem.nodes.length);
+        center.x += localPosition.x;
+        center.y += localPosition.y;
+        center.z += localPosition.z;
       });
       center.x /= chem.nodes.length;
       center.y /= chem.nodes.length;
@@ -410,7 +421,7 @@ function updateScene() {
       g.add(lbl);
     } else if (props.showLabels === 2) {
       // Show full atom labels with valence dots
-      chem.nodes.forEach((n) => {
+      chem.nodes.forEach((n, index) => {
         const labelData = chem.getAtomLabel(n);
         const div = document.createElement("div");
         div.className = "atom-label";
@@ -446,7 +457,8 @@ function updateScene() {
           r * 0.299 + gr * 0.587 + b * 0.114 > 0.5 ? "#000" : "#fff";
         
         const lbl = new CSS2DObject(div);
-        lbl.position.set(n.x || 0, n.y || 0, n.z || 0);
+        const localPosition = nodePosition(n, index, chem.nodes.length);
+        lbl.position.set(localPosition.x, localPosition.y, localPosition.z);
         g.add(lbl);
       });
     }
