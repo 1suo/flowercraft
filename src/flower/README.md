@@ -91,6 +91,7 @@ This directory contains the core biological simulation logic for Edenica. It han
 
 ### Projection Auditing
 - `npm run audit:projections` runs a seeded observation harness without changing simulation mechanics. It samples generated chemicals, generated genes, organic flower growth, and a synthetic renderer/relaxation edge-band case.
+- Its chemistry-convergence section tests equal versus broad-proportion source amounts, matched autoinject/endless supply, exact reaction-kernel and structural-trajectory responses, C64/Descriptor8/receptor projections, and age-24 behavior under one serialized genotype.
 - The report connects interfaces that need to stay generative and interoperable: chemical properties -> cell descriptors/colors -> VM descriptor reads, VM opcodes -> hypergraph match/action rewrites, hypergraph tissue signatures -> renderer projection counts, and genotype templates -> execution/effect distributions.
 - The top-level `findings` array flags projection collapse or skew such as descriptor saturation, color channel dominance, root-distance value correlation, default semi-transparency, one-byte GC sensing dominance, high rewrite no-op rates, low expression coverage, growth-envelope caps, or renderer/physics edge-band failure.
 

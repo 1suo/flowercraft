@@ -1,4 +1,5 @@
 import { Flower } from '../src/flower/flower.js';
+import { Cell } from '../src/flower/cell.js';
 import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
 import { compileGeneContract, Gene, Genotype } from '../src/flower/genotype.js';
 import { GeneVM } from '../src/flower/genevm.js';
@@ -520,6 +521,472 @@ function buildGeneratedContext(seed, count = 12) {
   });
 }
 
+const CONVERGENCE_OPERATORS = [
+  'BOND_FORM',
+  'SYNTHESIS',
+  'EXCHANGE',
+  'CHARGE_TRANSFER',
+  'BOND_BREAK',
+  'FRAGMENTATION',
+  'NO_OP',
+];
+
+const CONVERGENCE_CONTEXT_VARIANTS = [
+  {
+    id: 'current-12-equal-2000-autoinject',
+    species: 12,
+    amountMode: 'equal',
+    amountPerSpecies: 2000,
+    contextMode: 'autoinject',
+  },
+  {
+    id: '12-equal-total32-autoinject',
+    species: 12,
+    amountMode: 'equal',
+    totalAmount: 32,
+    contextMode: 'autoinject',
+  },
+  {
+    id: '12-equal-total32-endless',
+    species: 12,
+    amountMode: 'equal',
+    totalAmount: 32,
+    contextMode: 'endless',
+  },
+  {
+    id: '12-proportional-total32-endless',
+    species: 12,
+    amountMode: 'proportional',
+    totalAmount: 32,
+    contextMode: 'endless',
+  },
+  {
+    id: '4-proportional-total32-autoinject',
+    species: 4,
+    amountMode: 'proportional',
+    totalAmount: 32,
+    contextMode: 'autoinject',
+  },
+  {
+    id: '4-proportional-total32-endless',
+    species: 4,
+    amountMode: 'proportional',
+    totalAmount: 32,
+    contextMode: 'endless',
+  },
+];
+
+function cosineSimilarity(left, right) {
+  let dot = 0;
+  let leftNorm = 0;
+  let rightNorm = 0;
+  const length = Math.max(left.length, right.length);
+  for (let index = 0; index < length; index++) {
+    const a = Number(left[index]) || 0;
+    const b = Number(right[index]) || 0;
+    dot += a * b;
+    leftNorm += a * a;
+    rightNorm += b * b;
+  }
+  if (leftNorm <= 1e-12 && rightNorm <= 1e-12) return 1;
+  if (leftNorm <= 1e-12 || rightNorm <= 1e-12) return 0;
+  return dot / Math.sqrt(leftNorm * rightNorm);
+}
+
+function effectiveRank(vectors) {
+  if (vectors.length < 2 || !vectors[0]?.length) return 0;
+  const dimensions = vectors[0].length;
+  const means = Array.from({ length: dimensions }, (_, dimension) => (
+    vectors.reduce((sum, vector) => sum + (Number(vector[dimension]) || 0), 0) / vectors.length
+  ));
+  const covariance = Array.from({ length: dimensions }, () => new Float64Array(dimensions));
+  for (const vector of vectors) {
+    for (let left = 0; left < dimensions; left++) {
+      const a = (Number(vector[left]) || 0) - means[left];
+      for (let right = 0; right < dimensions; right++) {
+        covariance[left][right] += a * ((Number(vector[right]) || 0) - means[right]);
+      }
+    }
+  }
+  const denominator = Math.max(1, vectors.length - 1);
+  let trace = 0;
+  let squaredNorm = 0;
+  for (let left = 0; left < dimensions; left++) {
+    for (let right = 0; right < dimensions; right++) {
+      const value = covariance[left][right] / denominator;
+      squaredNorm += value * value;
+      if (left === right) trace += value;
+    }
+  }
+  return squaredNorm > 1e-18 ? (trace * trace) / squaredNorm : 0;
+}
+
+function vectorDispersion(vectors) {
+  const cosine = [];
+  const rmsDistance = [];
+  for (let left = 0; left < vectors.length; left++) {
+    for (let right = left + 1; right < vectors.length; right++) {
+      cosine.push(cosineSimilarity(vectors[left], vectors[right]));
+      const dimensions = Math.max(1, vectors[left].length, vectors[right].length);
+      let squared = 0;
+      for (let index = 0; index < dimensions; index++) {
+        const delta = (Number(vectors[left][index]) || 0) - (Number(vectors[right][index]) || 0);
+        squared += delta * delta;
+      }
+      rmsDistance.push(Math.sqrt(squared / dimensions));
+    }
+  }
+  return {
+    samples: vectors.length,
+    dimensions: vectors[0]?.length || 0,
+    effectiveRank: +effectiveRank(vectors).toFixed(3),
+    cosine: summarize(cosine, 4),
+    rmsDistance: summarize(rmsDistance, 4),
+  };
+}
+
+function pairwiseRmsDistances(vectors) {
+  const distances = [];
+  for (let left = 0; left < vectors.length; left++) {
+    for (let right = left + 1; right < vectors.length; right++) {
+      const dimensions = Math.max(1, vectors[left].length, vectors[right].length);
+      let squared = 0;
+      for (let index = 0; index < dimensions; index++) {
+        const delta = (Number(vectors[left][index]) || 0) - (Number(vectors[right][index]) || 0);
+        squared += delta * delta;
+      }
+      distances.push(Math.sqrt(squared / dimensions));
+    }
+  }
+  return distances;
+}
+
+function ranks(values) {
+  const ordered = values
+    .map((value, index) => ({ value, index }))
+    .sort((left, right) => left.value - right.value || left.index - right.index);
+  const result = new Float64Array(values.length);
+  for (let start = 0; start < ordered.length;) {
+    let end = start + 1;
+    while (end < ordered.length && Math.abs(ordered[end].value - ordered[start].value) <= 1e-12) end++;
+    const rank = (start + end - 1) / 2;
+    for (let index = start; index < end; index++) result[ordered[index].index] = rank;
+    start = end;
+  }
+  return [...result];
+}
+
+function distanceRankCorrelation(reference, projection) {
+  const sampleCount = Math.min(reference.length, projection.length);
+  const referenceDistances = pairwiseRmsDistances(reference.slice(0, sampleCount));
+  const projectionDistances = pairwiseRmsDistances(projection.slice(0, sampleCount));
+  if (referenceDistances.length < 3) return 0;
+  const referenceRanks = ranks(referenceDistances);
+  const projectionRanks = ranks(projectionDistances);
+  return +correlation(referenceRanks.map((value, index) => [
+    value,
+    projectionRanks[index],
+  ])).toFixed(3);
+}
+
+function buildConvergenceContext(seed, variant) {
+  const random = seededRandom((seed ^ 0x9e3779b9) >>> 0);
+  const chemicals = Array.from({ length: variant.species }, (_, index) => {
+    const chemical = new Chemical(`convergence-${variant.id}-${seed}-${index}`);
+    const moleculeSeed = Math.floor(random() * 0xffffffff) >>> 0;
+    chemical.generateRandom(2 + Math.floor(random() * 8), { seed: moleculeSeed });
+    return chemical;
+  });
+  const rawWeights = chemicals.map(() => (
+    variant.amountMode === 'proportional' ? 10 ** (random() * 2) : 1
+  ));
+  const rawTotal = rawWeights.reduce((sum, weight) => sum + weight, 0);
+  return chemicals.map((chemical, index) => ({
+    molecule: chemical.serialize(),
+    amount: variant.amountPerSpecies
+      ?? ((variant.totalAmount || 1) * rawWeights[index]) / rawTotal,
+  }));
+}
+
+function instantiateContext(source) {
+  return source.map((item) => ({
+    chemical: Chemical.fromSerialized(item.molecule),
+    amount: item.amount,
+  }));
+}
+
+function makeConvergenceCell(source, genotype) {
+  ChemicalRegistry.clear();
+  const cell = new Cell(
+    0,
+    genotype,
+    { x: 0, y: 0 },
+    { light: 1, temperature: 25 },
+    () => ({ success: false }),
+    0,
+    0,
+    () => new Array(8).fill(0),
+  );
+  for (const item of instantiateContext(source)) cell.storeChemical(item.chemical, item.amount);
+  cell.updateDescriptor(true);
+  return cell;
+}
+
+function weightedTraitMoments(source) {
+  const entries = instantiateContext(source);
+  const totalAmount = entries.reduce((sum, entry) => sum + entry.amount, 0) || 1;
+  const means = new Float64Array(16);
+  const deviations = new Float64Array(16);
+  for (const entry of entries) {
+    const weight = entry.amount / totalAmount;
+    const traits = entry.chemical.getTraitVector();
+    for (let index = 0; index < 16; index++) means[index] += (traits[index] || 0) * weight;
+  }
+  for (const entry of entries) {
+    const weight = entry.amount / totalAmount;
+    const traits = entry.chemical.getTraitVector();
+    for (let index = 0; index < 16; index++) {
+      const delta = (traits[index] || 0) - means[index];
+      deviations[index] += delta * delta * weight;
+    }
+  }
+  return [...means, ...deviations].map((value) => Number(value) || 0);
+}
+
+function kernelResponseVector(cell, availableEnergy) {
+  const entries = [...cell.chemicalContext.values()]
+    .filter((item) => item?.chemical && item.amount > 0)
+    .sort((left, right) => String(left.chemical.id).localeCompare(String(right.chemical.id)));
+  const probes = entries.map((entry) => [entry.chemical, null]);
+  for (let left = 0; left < entries.length; left++) {
+    for (let right = left + 1; right < entries.length; right++) {
+      probes.push([entries[left].chemical, entries[right].chemical]);
+    }
+  }
+  const counts = new Map();
+  const compatibility = [];
+  const barrier = [];
+  const deltaEnergy = [];
+  const baseEnvironment = cell.getReactionEnvironment(null);
+  const environment = Number.isFinite(availableEnergy)
+    ? { ...baseEnvironment, availableEnergy }
+    : baseEnvironment;
+  for (const [left, right] of probes.slice(0, 32)) {
+    const result = left.interactionWith(right, environment);
+    inc(counts, result.transitionKind || 'NO_OP');
+    compatibility.push(result.compatibility || 0);
+    barrier.push(result.barrier || 0);
+    deltaEnergy.push(result.deltaE || 0);
+  }
+  const total = Math.max(1, compatibility.length);
+  const mean = (values) => values.reduce((sum, value) => sum + value, 0) / Math.max(1, values.length);
+  return {
+    vector: [
+      ...CONVERGENCE_OPERATORS.map((operator) => (counts.get(operator) || 0) / total),
+      mean(compatibility),
+      mean(barrier),
+      (mean(deltaEnergy) + 1) / 2,
+    ],
+    legalPct: pct(total - (counts.get('NO_OP') || 0), total),
+    operators: sortedCounts(counts),
+    compatibility: summarize(compatibility, 4),
+    barrier: summarize(barrier, 4),
+    deltaEnergy: summarize(deltaEnergy, 4),
+  };
+}
+
+function structuralStateVector(cell) {
+  const bondOrders = new Float64Array(3);
+  const charges = new Float64Array(7);
+  const degrees = new Float64Array(7);
+  const sizes = new Float64Array(9);
+  for (const item of cell.chemicalContext.values()) {
+    const amount = Math.max(0, Number(item?.amount) || 0);
+    const chemical = item?.chemical;
+    if (!amount || !chemical) continue;
+    sizes[Math.min(8, Math.max(0, chemical.nodes.length - 1))] += amount;
+    const degree = new Uint8Array(chemical.nodes.length);
+    for (const edge of chemical.edges) {
+      bondOrders[Math.min(2, Math.max(0, Number(edge[2]) || 0))] += amount;
+      if (degree[edge[0]] !== undefined) degree[edge[0]]++;
+      if (degree[edge[1]] !== undefined) degree[edge[1]]++;
+    }
+    for (let index = 0; index < chemical.nodes.length; index++) {
+      charges[Math.min(6, Math.max(0, Math.round(chemical.nodes[index].charge || 0) + 3))] += amount;
+      degrees[Math.min(6, degree[index] || 0)] += amount;
+    }
+  }
+  const normalized = (values) => {
+    const total = values.reduce((sum, value) => sum + value, 0) || 1;
+    return [...values].map((value) => value / total);
+  };
+  return [
+    ...normalized(bondOrders),
+    ...normalized(charges),
+    ...normalized(degrees),
+    ...normalized(sizes),
+  ];
+}
+
+function reactionTrajectoryVector(cell, steps = 12) {
+  const counts = new Map();
+  const activation = [];
+  const deltaEnergy = [];
+  const extent = [];
+  const initialStructure = structuralStateVector(cell);
+  for (let step = 0; step < steps; step++) {
+    cell.metrics.age = step * 6;
+    const reaction = cell.requestReaction(null);
+    inc(counts, reaction?.operator || 'NO_OP');
+    if (!reaction) continue;
+    activation.push(reaction.activation || 0);
+    deltaEnergy.push(reaction.deltaE || 0);
+    extent.push(reaction.extent || 0);
+  }
+  const mean = (values) => values.reduce((sum, value) => sum + value, 0) / Math.max(1, values.length);
+  const finalStructure = structuralStateVector(cell);
+  return {
+    vector: [
+      ...CONVERGENCE_OPERATORS.map((operator) => (counts.get(operator) || 0) / steps),
+      activation.length / steps,
+      mean(activation),
+      (mean(deltaEnergy) + 1) / 2,
+      clamp01(mean(extent)),
+      clamp01(cell.chemicalContext.size / Cell.CHEMICAL_CAPACITY),
+      ...finalStructure.map((value, index) => value - initialStructure[index]),
+    ],
+    successfulPct: pct(activation.length, steps),
+    operators: sortedCounts(counts),
+  };
+}
+
+function projectionResponse(source, genotype, contract) {
+  const cell = makeConvergenceCell(source, genotype);
+  const ecology = Array.from(cell.getChemicalEcologyDescriptor(true));
+  cell.updateDescriptor(true);
+  return {
+    cell,
+    c64: ecology,
+    descriptor8: descriptorBytes(cell).map((value) => value / 255),
+    receptors: Array.from({ length: 4 }, (_, index) => cell.evaluateChemicalReceptor(contract, index)),
+    amountSaturation: summarize(source.map((item) => item.amount / (item.amount + 8)), 4),
+  };
+}
+
+function fixedGenotypeBehavior(source, genotypeHex, contract, contextMode, steps = 24) {
+  ChemicalRegistry.clear();
+  const flower = new Flower(Genotype.fromHexString(genotypeHex), {
+    contextSource: instantiateContext(source),
+    contextMode,
+    contextFluxRate: 0.08,
+  });
+  for (let step = 0; step < steps; step++) flower.grow();
+  const graph = flower.getGraphData();
+  const descriptorMeans = Array.from({ length: 8 }, (_, index) => (
+    flower.cells.reduce((sum, cell) => sum + cell.getDescriptorByte(index) / 255, 0)
+      / Math.max(1, flower.cells.length)
+  ));
+  const receptorMeans = Array.from({ length: 4 }, (_, index) => (
+    flower.cells.reduce((sum, cell) => sum + cell.evaluateChemicalReceptor(contract, index), 0)
+      / Math.max(1, flower.cells.length)
+  ));
+  const reactedCells = flower.cells.filter((cell) => cell.lastReaction).length;
+  return [
+    clamp01(flower.cells.length / 128),
+    clamp01((graph.links?.length || 0) / 384),
+    clamp01((graph.indices?.length || 0) / (256 * 3)),
+    clamp01(reactedCells / Math.max(1, flower.cells.length)),
+    ...descriptorMeans,
+    ...receptorMeans,
+  ];
+}
+
+async function chemistryConvergenceAudit() {
+  return withSeed(0xc011a95e, async () => {
+    const genotype = new Genotype();
+    const genotypeHex = genotype.toHexString();
+    const contract = compileGeneContract(genotype.genes[0], 0);
+    const seeds = Array.from({ length: 12 }, (_, index) => 1009 + index * 7919);
+    const variants = [];
+    const moleculeTraits = [];
+
+    for (const variant of CONVERGENCE_CONTEXT_VARIANTS) {
+      const layers = {
+        traitMoments: [],
+        permissiveKernel: [],
+        runtimeKernel: [],
+        runtimeTrajectory: [],
+        c64: [],
+        descriptor8: [],
+        receptors: [],
+        fixedGenotype: [],
+      };
+      const legalPct = { permissive: [], runtime: [], trajectory: [] };
+      const amountSaturation = [];
+
+      for (let index = 0; index < seeds.length; index++) {
+        const source = buildConvergenceContext(seeds[index], variant);
+        if (variant === CONVERGENCE_CONTEXT_VARIANTS[0]) {
+          for (const item of instantiateContext(source)) moleculeTraits.push(item.chemical.getTraitVector());
+        }
+        layers.traitMoments.push(weightedTraitMoments(source));
+        const projection = projectionResponse(source, genotype, contract);
+        layers.c64.push(projection.c64);
+        layers.descriptor8.push(projection.descriptor8);
+        layers.receptors.push(projection.receptors);
+        amountSaturation.push(...source.map((item) => item.amount / (item.amount + 8)));
+
+        const permissiveKernel = kernelResponseVector(projection.cell, 1);
+        const runtimeKernel = kernelResponseVector(projection.cell);
+        const trajectory = reactionTrajectoryVector(makeConvergenceCell(source, genotype));
+        layers.permissiveKernel.push(permissiveKernel.vector);
+        layers.runtimeKernel.push(runtimeKernel.vector);
+        layers.runtimeTrajectory.push(trajectory.vector);
+        legalPct.permissive.push(permissiveKernel.legalPct);
+        legalPct.runtime.push(runtimeKernel.legalPct);
+        legalPct.trajectory.push(trajectory.successfulPct);
+
+        if (index < 6) {
+          layers.fixedGenotype.push(fixedGenotypeBehavior(
+            source,
+            genotypeHex,
+            contract,
+            variant.contextMode,
+          ));
+        }
+      }
+
+      variants.push({
+        id: variant.id,
+        species: variant.species,
+        contextMode: variant.contextMode,
+        amountSaturation: summarize(amountSaturation, 4),
+        legalReactionPct: Object.fromEntries(
+          Object.entries(legalPct).map(([key, values]) => [key, summarize(values, 2)]),
+        ),
+        levels: {
+          descriptor8: summarize(layers.descriptor8.flat(), 4),
+          receptors: summarize(layers.receptors.flat(), 4),
+        },
+        responseDistanceCorrelation: {
+          c64: distanceRankCorrelation(layers.runtimeTrajectory, layers.c64),
+          descriptor8: distanceRankCorrelation(layers.runtimeTrajectory, layers.descriptor8),
+          receptors: distanceRankCorrelation(layers.runtimeTrajectory, layers.receptors),
+          fixedGenotype: distanceRankCorrelation(layers.runtimeTrajectory, layers.fixedGenotype),
+        },
+        layers: Object.fromEntries(
+          Object.entries(layers).map(([key, vectors]) => [key, vectorDispersion(vectors)]),
+        ),
+      });
+    }
+
+    return {
+      moleculeTraits: vectorDispersion(moleculeTraits),
+      variants,
+    };
+  });
+}
+
 async function contextPaletteAudit() {
   return withSeed(0x51ade, async () => {
     const seeds = [11, 22, 33, 44, 55, 66, 77, 88, 99, 111, 222, 333];
@@ -968,6 +1435,50 @@ function dominantShare(counts) {
 
 function buildFindings(report) {
   const findings = [];
+  const convergence = report.chemistryConvergenceAudit;
+  const currentContext = convergence?.variants?.find((variant) => variant.id.startsWith('current-'));
+  if (convergence?.moleculeTraits?.effectiveRank < 4) {
+    findings.push({
+      area: 'chemistry-convergence',
+      signal: 'H2 formal molecule traits are low-rank',
+      detail: `effective rank is ${convergence.moleculeTraits.effectiveRank} across 16 traits`,
+    });
+  }
+  if (currentContext?.layers?.traitMoments?.cosine?.avg > 0.99) {
+    findings.push({
+      area: 'chemistry-convergence',
+      signal: 'H1 equal-species generation averages contexts together',
+      detail: `mean context trait cosine is ${currentContext.layers.traitMoments.cosine.avg}`,
+    });
+  }
+  if (currentContext?.amountSaturation?.min > 0.95) {
+    findings.push({
+      area: 'chemistry-convergence',
+      signal: 'H3 context amounts saturate reaction and receptor scoring',
+      detail: `amount/(amount+8) is ${currentContext.amountSaturation.min}-${currentContext.amountSaturation.max}`,
+    });
+  }
+  if (currentContext?.layers?.runtimeTrajectory?.effectiveRank < 2) {
+    findings.push({
+      area: 'chemistry-convergence',
+      signal: 'H4 selected reaction trajectories are low-rank',
+      detail: `effective rank is ${currentContext.layers.runtimeTrajectory.effectiveRank}`,
+    });
+  }
+  if (currentContext?.levels?.receptors?.min === currentContext?.levels?.receptors?.max) {
+    findings.push({
+      area: 'chemistry-convergence',
+      signal: 'H5 receptor projection erases generated-context differences',
+      detail: `all fixed-contract receptor outputs are ${currentContext.levels.receptors.min}`,
+    });
+  }
+  if (Math.abs(currentContext?.responseDistanceCorrelation?.c64 || 0) < 0.2) {
+    findings.push({
+      area: 'chemistry-convergence',
+      signal: 'H5 C64 distance does not track reaction-trajectory distance',
+      detail: `Spearman correlation is ${currentContext?.responseDistanceCorrelation?.c64 || 0}`,
+    });
+  }
   for (const [trait, summary] of Object.entries(report.chemicalSample.formalTraits || {})) {
     if (!summary || summary.p90 - summary.p10 >= 0.05) continue;
     findings.push({
@@ -1265,6 +1776,7 @@ async function main() {
     chemicalSample,
     geneSample,
     scenarios,
+    chemistryConvergenceAudit: await chemistryConvergenceAudit(),
     contextPaletteAudit: await contextPaletteAudit(),
     syntheticProjectionCapAudit: syntheticProjectionCapAudit(),
   };

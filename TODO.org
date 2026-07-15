@@ -1219,3 +1219,10 @@
      Files changed: api/lineages.ts, src/store/gardenStore.js, src/store/flowerStore.js, tests/mvp/persistenceContracts.spec.ts, tests/mvp/tonCatalogContracts.spec.ts
      Docs updated: api/README.md (CONTAINER level), src/store/README.md (COMPONENT level), TODO.org
      Notes: A retained user-scoped Garden record now proves copy access. Placement/baking carry the node id returned by reconciliation through Garden persistence and slot assignment. TonConnect requests explicitly include the validated chain and sender address, avoiding nullable native wallet account resolution on Android. `npm run test:mvp` (69 tests) and `npx vue-tsc --noEmit` pass. Code commits: 676fc5b, a9d6aeb.
+
+*** Agent Notes
+     [2026-07-15] Recovered one-time referral binding after an ordinary app launch.
+     Files changed: api/sync.ts, tests/mvp/syncRevision.spec.ts
+     Docs updated: api/README.md (CONTAINER level), TODO.org
+     Notes: Kept the bot-first `?start=<code>` flow and its referral-bearing Play button. Sync now accepts an inviter whenever the account remains unbound, so an earlier app launch cannot permanently discard the referral; existing inviter bindings and self-referral remain rejected. Focused sync revision tests pass.
+     Status: WAITING
