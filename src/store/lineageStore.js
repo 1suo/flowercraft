@@ -692,6 +692,7 @@ export const useLineageStore = defineStore('lineage', () => {
       });
       const resolvedId = saved.node.id !== node.id ? await rekeyLocalNode(node.id, saved.node.id) : node.id;
       nodes.value[resolvedId] = { ...normalizeNode({ ...nodes.value[resolvedId], ...saved.node, ownershipKey: node.ownershipKey }), syncState: 'synced' };
+      localPath[pathIndex] = nodes.value[resolvedId];
     }
     const prepared = await mainStore.lineageAction('prepareMint', {
       nodeId: selectedNodeId.value,
@@ -715,7 +716,7 @@ export const useLineageStore = defineStore('lineage', () => {
     if (!path.length) throw new Error('No lineage path is selected.');
     const unminted = path.filter((node) => node.tonDnaId === null || node.tonDnaId === undefined);
     for (let index = 0; index < unminted.length; index += 1) {
-      const node = unminted[index];
+      let node = nodes.value[unminted[index].id] || unminted[index];
       const primaryParent = node.primaryParentNodeId ? nodes.value[node.primaryParentNodeId] : null;
       if (primaryParent && (primaryParent.tonDnaId === null || primaryParent.tonDnaId === undefined)) {
         throw new Error('Parent DNA must be confirmed before its child can be minted.');
@@ -740,6 +741,7 @@ export const useLineageStore = defineStore('lineage', () => {
           });
           recovered = { tonDnaId: Number(entry.id) };
         } catch (error) {
+          node = nodes.value[node.id] || node;
           recovered = await mainStore.lineageAction('recoverTon', { nodeId: node.id, walletAddress }).catch(() => ({ tonDnaId: null }));
           if (recovered.tonDnaId === null || recovered.tonDnaId === undefined) throw error;
         }

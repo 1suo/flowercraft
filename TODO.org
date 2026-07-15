@@ -15,6 +15,13 @@
      Notes: Chemical context relinking now runs retained ownership restoration before calling `setContext`, and context attach/detach sends the retained private ownership key so the API authorizes the same local-DNA capability used by save/claim/mint paths. Garden placement no longer treats a stale UUID pointing at different keyless DNA as terminal `genotype_mismatch`; the client falls through to save/reconcile and the API allocates a fresh canonical id instead of overwriting the old row. Minted DNA remains immutable and raw owner fields still cannot bypass normalized permissions.
      Status: WAITING
 
+*** Agent Notes
+     [2026-07-15] Kept mint recovery on reconciled lineage ids.
+     Files changed: src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Mint replay can save a retained local node whose stale UUID is reconciled to a new canonical id. The in-flight mint path now replaces that path entry with the resolved node before `prepareMint`, and each unminted mint step re-reads the live node before recovery/pending/attachment calls. This prevents interrupted mint recovery from calling the API with an already-replaced local id and surfacing `Lineage node not found`.
+     Status: WAITING
+
      [2026-07-14] Prevented zero-size WebGL framebuffers in hidden Lab renderers.
      Files changed: src/components/FlowerRenderer.vue, src/flower/flowerRenderProfile.js, scripts/core-invariants.mjs
      Docs updated: src/components/README.md (COMPONENT), TODO.org
@@ -40,6 +47,13 @@
      Files changed: src/store/flowerStore.js, tests/mvp/tonCatalogContracts.spec.ts
      Docs updated: src/store/README.md (COMPONENT), TODO.org
      Notes: TonConnect declares transaction `from` as raw `wc:hex`, but mint requests copied the provider account string directly. Wallets that expose a friendly account address could fail natively while resolving the sender. Transaction creation now validates the connected wallet once and sends `from: wallet.toRawString()` while keeping numeric network pinning and the user-friendly contract destination. Focused TON catalog contracts pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-15] Omitted optional TonConnect sender field for Android wallet compatibility.
+     Files changed: src/store/flowerStore.js, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: The DNA Store contract was not redeployed; the testnet deployment record remains v3 at its original address. The wallet crash remained before contract execution, so the app now validates the connected chain/address locally but omits optional `from` from `sendTransaction`, letting the wallet use its current selected account. Numeric network pinning and the user-friendly contract destination remain.
      Status: WAITING
 
 *** Agent Notes
