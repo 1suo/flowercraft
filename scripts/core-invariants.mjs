@@ -2203,11 +2203,12 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     contextSource: makeContextSource('autoinject-context', 100),
   });
   const id = Array.from(flower.externalChemicals.keys())[0];
-  flower.externalChemicals.get(id).amount = 0;
+  flower.exteriorChemicalsByCellId.get(0).get(id).amount = 0;
+  flower._syncExternalChemicalsFromExterior();
   await flower.grow();
   assert.ok(
-    flower.externalChemicals.get(id).amount > 0,
-    'autoinject context should replenish depleted outer chemicals before absorption',
+    flower.exteriorChemicalsByCellId.get(0).get(id).amount > 0,
+    'autoinject context should replenish depleted local exterior chemicals before absorption',
   );
 }
 
@@ -2220,9 +2221,9 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const id = Array.from(flower.externalChemicals.keys())[0];
   await flower.grow();
   assert.equal(
-    flower.externalChemicals.get(id).amount,
+    flower.exteriorChemicalsByCellId.get(0).get(id).amount,
     100,
-    'autoinject context should be maintained after each grow step',
+    'autoinject local exterior context should be maintained after each grow step',
   );
 }
 

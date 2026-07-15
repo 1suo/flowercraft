@@ -28,6 +28,23 @@ function deserializeChemicalMap(entries, molecules) {
   return result;
 }
 
+function serializeExteriorReservoirs(reservoirs, registerMolecule) {
+  return Array.from(reservoirs.entries()).map(([cellId, chemicals]) => ({
+    cellId,
+    chemicals: serializeChemicalMap(chemicals, registerMolecule),
+  }));
+}
+
+function deserializeExteriorReservoirs(entries, molecules) {
+  const result = new Map();
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const cellId = Number(entry?.cellId);
+    if (!Number.isInteger(cellId) || cellId < 0) continue;
+    result.set(cellId, deserializeChemicalMap(entry.chemicals, molecules));
+  }
+  return result;
+}
+
 function serializeCell(cell, registerMolecule) {
   return {
     id: cell.id,
@@ -67,6 +84,10 @@ export function validateSpecimenSnapshot(value) {
   for (const edge of value.graph.edges) {
     if (!Array.isArray(edge) || !edge.length || edge.some((id) => !ids.has(id))) throw new Error('Specimen topology references an unknown cell.');
   }
+  for (const entry of Array.isArray(value.exteriorChemicalsByCellId) ? value.exteriorChemicalsByCellId : []) {
+    if (!Number.isInteger(entry?.cellId) || !ids.has(entry.cellId)) throw new Error('Specimen exterior chemistry references an unknown cell.');
+    if (!Array.isArray(entry.chemicals)) throw new Error('Specimen exterior chemistry is invalid.');
+  }
   return value;
 }
 
@@ -101,6 +122,7 @@ export function toServerSpecimenRecord(value) {
 }
 
 export function exportFlowerSnapshot(flower) {
+  flower._syncExternalChemicalsFromExterior?.();
   const molecules = {};
   const registerMolecule = (chemical) => {
     const id = chemical?.id || chemical?.getStructuralKey?.();
@@ -124,6 +146,7 @@ export function exportFlowerSnapshot(flower) {
     molecules,
     externalChemicals: serializeChemicalMap(flower.externalChemicals, registerMolecule),
     contextSource: serializeChemicalMap(flower.contextSource, registerMolecule),
+    exteriorChemicalsByCellId: serializeExteriorReservoirs(flower.exteriorChemicalsByCellId || new Map(), registerMolecule),
     graph: {
       edges: flower.graph.snapshot(),
       maxVertexId: flower.graph.maxVertexId,
@@ -183,6 +206,12 @@ export function hydrateFlowerSnapshot(input) {
   flower.age = Math.max(0, Number(snapshot.age) || 0);
   flower.externalChemicals = deserializeChemicalMap(snapshot.externalChemicals, snapshot.molecules);
   flower.contextSource = deserializeChemicalMap(snapshot.contextSource, snapshot.molecules);
+  flower.exteriorChemicalsByCellId = deserializeExteriorReservoirs(snapshot.exteriorChemicalsByCellId, snapshot.molecules);
+  const fallbackExterior = flower.externalChemicals.size ? flower.externalChemicals : flower.contextSource;
+  for (const cell of flower.cells) {
+    if (!flower.exteriorChemicalsByCellId.has(cell.id)) flower._seedExteriorReservoir(cell.id, fallbackExterior);
+  }
+  flower._syncExternalChemicalsFromExterior();
   flower.usesGeneratedDefaultContext = Boolean(snapshot.usesGeneratedDefaultContext);
   flower.expressedGeneIndices = new Set(snapshot.expressedGeneIndices || []);
   flower.particles = (snapshot.particles || []).map((particle) => ({

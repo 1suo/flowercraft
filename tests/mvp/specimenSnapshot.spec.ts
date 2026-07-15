@@ -42,6 +42,18 @@ describe('complete specimen snapshot contract', () => {
     expect(target.age).toBe(2);
   });
 
+  it('persists depleted exterior reservoirs by cell id', () => {
+    const flower = new Flower(new Genotype([]));
+    const [id] = flower.contextSource.keys();
+    flower.exteriorChemicalsByCellId.get(0).get(id).amount = 17;
+    flower._syncExternalChemicalsFromExterior();
+    const snapshot = exportFlowerSnapshot(flower);
+    const restored = hydrateFlowerSnapshot(snapshot);
+
+    expect(restored.exteriorChemicalsByCellId.get(0).get(id).amount).toBe(17);
+    expect(exportFlowerSnapshot(restored)).toEqual(snapshot);
+  });
+
   it('keeps pre-surface Garden growth valid before a mesh can be baked', async () => {
     const target = exportFlowerSnapshot(new Flower(new Genotype([])));
     const result = await growGardenSpecimen(target, 0, true);

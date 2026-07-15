@@ -5,9 +5,28 @@ import {
   contextSourceFromContract,
   generateContextContract,
 } from '../../src/flower/contextChemistry.js';
+import { Cell } from '../../src/flower/cell.js';
 import { Chemical } from '../../src/flower/chemical.js';
-import { Flower } from '../../src/flower/flower.js';
+import { CONTEXT_MODES, Flower } from '../../src/flower/flower.js';
 import { Genotype } from '../../src/flower/genotype.js';
+
+function addTestCell(flower, id) {
+  const cell = new Cell(
+    id,
+    flower.genotype,
+    { x: 0, y: 0 },
+    { light: 1, temperature: 25 },
+    flower.modifyGraph.bind(flower),
+    0,
+    0,
+    flower.getTopologyContextBytes.bind(flower),
+  );
+  flower.cells.push(cell);
+  flower.cellsById.set(id, cell);
+  flower._seedExteriorReservoir(id);
+  flower._syncExternalChemicalsFromExterior();
+  return cell;
+}
 
 describe('generated chemistry context contract', () => {
   it('replays deterministically and balances its per-atom inventory', () => {
@@ -49,11 +68,62 @@ describe('generated chemistry context contract', () => {
     });
     const [id, source] = [...flower.contextSource.entries()]
       .sort((left, right) => left[1].amount - right[1].amount)[0];
-    flower.externalChemicals.get(id).amount = 0;
+    const reservoir = flower.exteriorChemicalsByCellId.get(flower.cells[0].id);
+    reservoir.get(id).amount = 0;
 
     flower.maintainExternalContext();
 
+    expect(reservoir.get(id).amount)
+      .toBeCloseTo(source.amount * contract.fluxRate, 10);
     expect(flower.externalChemicals.get(id).amount)
       .toBeCloseTo(source.amount * contract.fluxRate, 10);
+  });
+
+  it('absorbs from per-cell exterior reservoirs instead of one shared global pool', () => {
+    const [species] = generateContextContract('local-exterior-reservoir').species;
+    const contextSource = [{ chemical: Chemical.fromSerialized(species.molecule), amount: 10 }];
+    const flower = new Flower(new Genotype(), {
+      contextSource,
+      contextMode: CONTEXT_MODES.MANUAL,
+    });
+    const root = flower.cells[0];
+    const neighbor = addTestCell(flower, 1);
+    root.descriptor = 255n << 40n;
+    neighbor.descriptor = 0n;
+
+    const [id] = flower.contextSource.keys();
+    const rootReservoir = flower.exteriorChemicalsByCellId.get(root.id);
+    const neighborReservoir = flower.exteriorChemicalsByCellId.get(neighbor.id);
+    rootReservoir.get(id).amount = 10;
+    neighborReservoir.get(id).amount = 10;
+
+    flower.absorbExternalChemistry(0.5);
+
+    expect(rootReservoir.get(id).amount).toBeCloseTo(5, 10);
+    expect(neighborReservoir.get(id).amount).toBeCloseTo(10, 10);
+    expect(flower.externalChemicals.get(id).amount).toBeCloseTo(7.5, 10);
+  });
+
+  it('refills each local exterior reservoir independently in autoinject mode', () => {
+    const [species] = generateContextContract('local-autoinject-reservoir').species;
+    const contextSource = [{ chemical: Chemical.fromSerialized(species.molecule), amount: 12 }];
+    const flower = new Flower(new Genotype(), {
+      contextSource,
+      contextMode: CONTEXT_MODES.AUTOINJECT,
+      contextFluxRate: 0.25,
+    });
+    addTestCell(flower, 1);
+
+    const [id] = flower.contextSource.keys();
+    for (const reservoir of flower.exteriorChemicalsByCellId.values()) {
+      reservoir.get(id).amount = 0;
+    }
+
+    flower.maintainExternalContext();
+
+    for (const reservoir of flower.exteriorChemicalsByCellId.values()) {
+      expect(reservoir.get(id).amount).toBeCloseTo(3, 10);
+    }
+    expect(flower.externalChemicals.get(id).amount).toBeCloseTo(3, 10);
   });
 });
