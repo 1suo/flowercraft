@@ -59,6 +59,11 @@
          inventory/residual ledgers, atom fields, molecular graph topology, and formal traits.
          This vector is allowed to support clustering/comparison, but it must not assign
          category names or replace response-fingerprint validation.
+   - [X] Expand the procedural source-context vector with explicit graph cut/cycle/branch
+         topology, local motif-state diversity, formal energy/strain/charge fields, and
+         bounded unary, distinct-pair, and same-species opportunity estimates. This remains
+         source analysis: it can improve comparison geometry but does not qualify categories
+         until paired response fingerprints separate and predict held-out chemistry.
 
    Reaction-kernel correction (only if the audit localizes the first collapse here):
    - Preserve or reduce the current hot-path work envelope. Richer chemistry must reuse a
@@ -236,6 +241,13 @@
    - Chemistry selection ends at exact chemistry and its chemistry projections. The
      separate fixed-biological-probe task is blocking for the overall convergence fix;
      its result cannot retroactively select among chemistry candidates that passed here.
+
+*** Agent Notes
+    [2026-07-15] Expanded procedural chemistry context analysis
+    Files changed: src/flower/chemicalContextAnalysis.js, src/flower/chemicalContextPreview.js, tests/mvp/chemicalContextAnalysis.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped source analysis to `fc-chemical-context-analysis-2` and extended it from 32 to 64 dimensions with graph edge density, degree entropy/spread, articulation/bridge/triangle topology, exposed/reactive/strained/polar/cyclic motif fractions, local motif diversity, formal potential, bond stability/strain/energy spread, field/charge/frontier tension, and unary/distinct-pair/same-species opportunity estimates. Added matched atom/quantity tests that separate chain versus ring topology and same-shape energy/charge fields. `npm run audit:projections` now reports inventory-flux proceduralContext/runtimeTrajectory correlation `0.543` versus C64 `0.439`, but response fingerprint geometry remains low-rank and categories/descriptions are still unqualified.
+    Status: WAITING
 
 *** Agent Notes
     [2026-07-15] Replaced collapsed context-card C64 preview
