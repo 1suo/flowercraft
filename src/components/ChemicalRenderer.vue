@@ -361,6 +361,7 @@ const MOTIF_KIND_LABELS = Object.freeze({
   'motif.exact': 'Exact local motifs',
   'motif.family': 'Local motif families',
   'motif.fragment': 'Fragment motifs',
+  'motif.fragment.local': 'Fragment-local motifs',
   'opportunity.pair.distinct': 'Distinct-pair opportunities',
   'opportunity.pair.same': 'Same-species opportunities',
   'opportunity.unary': 'Unary opportunities',

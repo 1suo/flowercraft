@@ -302,6 +302,11 @@ describe('chemical motif fingerprint', () => {
     expect(repeatedSubstituents.features.some((feature) => feature.kind === 'molecule.topology')).toBe(true);
     expect(repeatedSubstituents.features.some((feature) => feature.kind === 'topology.fragment')).toBe(true);
     expect(repeatedSubstituents.features.some((feature) => feature.kind === 'motif.fragment')).toBe(true);
+    expect(repeatedSubstituents.features.some((feature) => feature.kind === 'motif.fragment.local')).toBe(true);
+    expect(repeatedSubstituents.features
+      .filter((feature) => feature.kind === 'motif.fragment.local')
+      .map((feature) => feature.description)
+      .join(' ')).toMatch(/fragment-local motif/);
     expect(repeatedSubstituents.features.some((feature) => feature.kind === 'topology.repeat')).toBe(true);
     expect(chemicalMotifFingerprintDistance(asymmetricSubstituents, repeatedSubstituents)).toBeGreaterThan(0.1);
     expect(explanation.map((item) => item.kind).join(' ')).toMatch(/topology\.repeat|motif\.fragment/);

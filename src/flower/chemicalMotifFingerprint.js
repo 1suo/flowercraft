@@ -11,6 +11,7 @@ const DEFAULT_PAIR_LIMIT = 96;
 const WEAK_BOND_THRESHOLDS = Object.freeze([0.36, 0.58]);
 const MAX_FRAGMENT_FEATURES = 16;
 const MAX_FRAGMENT_CUT_FEATURES = 8;
+const MAX_FRAGMENT_LOCAL_MOTIFS = 32;
 const MAX_REPEAT_FEATURES = 8;
 const MAX_BLOCK_FEATURES = 12;
 const MAX_BRIDGE_FEATURES = 8;
@@ -116,6 +117,21 @@ function graphView(fields) {
     adjacency[edge.a].push(edge.b);
     adjacency[edge.b].push(edge.a);
     edgeByKey.set(edgeKey(edge.a, edge.b), edge);
+  }
+  for (const neighbors of adjacency) neighbors.sort((a, b) => a - b);
+  return { adjacency, edgeByKey };
+}
+
+function graphViewWithoutEdges(fields, omittedEdgeKeys = new Set()) {
+  const adjacency = Array.from({ length: fields.nodes?.length || 0 }, () => []);
+  const edgeByKey = new Map();
+  for (const edge of fields.edges || []) {
+    if (!adjacency[edge.a] || !adjacency[edge.b]) continue;
+    const key = edgeKey(edge.a, edge.b);
+    edgeByKey.set(key, edge);
+    if (omittedEdgeKeys.has(key)) continue;
+    adjacency[edge.a].push(edge.b);
+    adjacency[edge.b].push(edge.a);
   }
   for (const neighbors of adjacency) neighbors.sort((a, b) => a - b);
   return { adjacency, edgeByKey };
@@ -638,6 +654,31 @@ function rootedMotifFeature(fields, view, rootIndex, radius) {
   };
 }
 
+function fragmentLocalMotifFeatures(motif, threshold, fragment, root, radius) {
+  const scope = [
+    `threshold${bin(threshold, 8)}`,
+    `fragment${fragment.signature}`,
+    `atoms${Math.min(31, fragment.ids.length)}`,
+    `root${root?.type & 0xff}`,
+    `r${radius}`,
+  ].join(':');
+  const prefix = `${weakBondLabel(threshold)} fragment-local motif ${fragment.atomSummary || 'empty'}`;
+  return [
+    {
+      key: `motif.fragment.local.exact:${scope}:${motif.exact.key}`,
+      kind: 'motif.fragment.local',
+      description: `${prefix}: exact ${motif.exact.description}`,
+      weight: motif.exact.weight * 0.85,
+    },
+    {
+      key: `motif.fragment.local.family:${scope}:${motif.family.key}`,
+      kind: 'motif.fragment.local',
+      description: `${prefix}: family ${motif.family.description}`,
+      weight: motif.family.weight * 0.85,
+    },
+  ];
+}
+
 function siteScore(node) {
   return clamp01(
     0.42 * (node.free || 0)
@@ -682,7 +723,7 @@ function addFeature(features, feature, amountScale = 1) {
   }
 }
 
-function addWeakFragmentFeatures(features, entry, fields, view) {
+function addWeakFragmentFeatures(features, entry, fields, view, radii = DEFAULT_RADII) {
   const nodes = fields.nodes || [];
   const edges = fields.edges || [];
   if (nodes.length < 2 || edges.length === 0) return;
@@ -697,6 +738,7 @@ function addWeakFragmentFeatures(features, entry, fields, view) {
     if (!cuts.length) continue;
 
     const cutKeys = new Set(cuts.map(({ edge }) => edgeKey(edge.a, edge.b)));
+    const cutView = graphViewWithoutEdges(fields, cutKeys);
     const componentIds = componentsAfterCuts(view.adjacency, cutKeys);
     if (componentIds.length <= 1) continue;
 
@@ -763,6 +805,25 @@ function addWeakFragmentFeatures(features, entry, fields, view) {
           weight: 0.75 + 0.35 * share + 0.20 * fragment.meanCharge + 0.15 * fragment.meanStrain,
         }, entry.quantity * share);
       });
+
+    let localMotifsEmitted = 0;
+    for (const fragment of fragments.slice(0, MAX_FRAGMENT_FEATURES)) {
+      if (localMotifsEmitted >= MAX_FRAGMENT_LOCAL_MOTIFS) break;
+      const share = fragment.ids.length / atoms;
+      for (const radius of radii) {
+        if (localMotifsEmitted >= MAX_FRAGMENT_LOCAL_MOTIFS) break;
+        for (const nodeIndex of fragment.ids) {
+          if (localMotifsEmitted >= MAX_FRAGMENT_LOCAL_MOTIFS) break;
+          const root = nodes[nodeIndex];
+          const motif = rootedMotifFeature(fields, cutView, nodeIndex, radius);
+          if (!motif) continue;
+          for (const feature of fragmentLocalMotifFeatures(motif, threshold, fragment, root, radius)) {
+            addFeature(features, feature, entry.quantity * share);
+          }
+          localMotifsEmitted++;
+        }
+      }
+    }
 
     cuts
       .slice(0, MAX_FRAGMENT_CUT_FEATURES)
@@ -1250,7 +1311,6 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
   addBlockTopologyFeatures(features, entry, fields, view, centrality);
   addFieldCorrelationFeatures(features, entry, fields, distances);
   addPathStateFeatures(features, entry, fields, view, distances, roles);
-  addWeakFragmentFeatures(features, entry, fields, view);
   addStereoCandidateFeatures(features, entry, fields, view);
 
   addFeature(features, {
@@ -1662,6 +1722,7 @@ export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {
       }
     })();
     addMoleculeGlobalFeatures(features, entry, fields, view, formalPotential);
+    addWeakFragmentFeatures(features, entry, fields, view, radii);
     for (const radius of radii) {
       for (const node of fields.nodes || []) {
         const motif = rootedMotifFeature(fields, view, node.index, radius);
