@@ -5,6 +5,7 @@ import {
   formatMotifPreviewReport,
   previewMoleculeDefinitions,
 } from '../../scripts/preview-chemical-motifs.mjs';
+import chemicalRendererSource from '../../src/components/ChemicalRenderer.vue?raw';
 import chemistryTabSource from '../../src/components/ChemistryTab.vue?raw';
 
 describe('chemical motif development preview', () => {
@@ -28,15 +29,17 @@ describe('chemical motif development preview', () => {
     expect(formatted).toMatch(/Computed on demand/);
   });
 
-  it('keeps the Chemistry tab preview as an actual 3D molecule surface', () => {
+  it('keeps motif inspection inside the existing Chemistry renderer', () => {
     const examples = buildMotifPreviewExamples({ resetRegistry: false });
 
     expect(examples).toHaveLength(4);
     expect(examples.every((example) => example.chemical?.nodes?.length >= 14)).toBe(true);
     expect(examples.every((example) => example.fingerprint?.features?.length > 80)).toBe(true);
-    expect(chemistryTabSource).toMatch(/Chemical3DPreview/);
-    expect(chemistryTabSource).toMatch(/buildMotifPreviewExamples/);
-    expect(chemistryTabSource).toMatch(/import\.meta\.env\.DEV/);
-    expect(chemistryTabSource).toMatch(/motif-dev-preview/);
+    expect(chemicalRendererSource).toMatch(/'Builder', 'Registry', 'Motifs', 'Logs'/);
+    expect(chemicalRendererSource).toMatch(/buildChemicalMotifFingerprint/);
+    expect(chemicalRendererSource).toMatch(/contextMolecules\.value\.map\(\(chemical\) => \(\{ chemical, amount: 1 \}\)\)/);
+    expect(chemicalRendererSource).toMatch(/motifKindRows/);
+    expect(chemicalRendererSource).toMatch(/motifFeatureRows/);
+    expect(chemistryTabSource).not.toMatch(/motif-dev-preview|buildMotifPreviewExamples|Chemical3DPreview/);
   });
 });

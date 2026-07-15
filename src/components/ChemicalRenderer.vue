@@ -47,7 +47,7 @@
     <div class="absolute bottom-2 inset-x-2 pointer-events-auto fc-surface flex flex-col z-50 transition-[height] duration-300 overflow-hidden" :class="isFolded ? 'h-12' : 'h-[62%] max-h-[calc(100%_-_3.5rem)]'">
       <div class="flex items-center justify-between px-2 h-12 shrink-0 border-b border-glass-border bg-dark-950 cursor-pointer" @click="isFolded = !isFolded">
         <div class="fc-segmented flex-1" @click.stop>
-          <button v-for="t in ['Builder', 'Registry', 'Logs']" :key="t" type="button" @click="activeTab = t" :class="{ active: activeTab === t }">{{ t }}</button>
+          <button v-for="t in ['Builder', 'Registry', 'Motifs', 'Logs']" :key="t" type="button" @click="activeTab = t" :class="{ active: activeTab === t }">{{ t }}</button>
         </div>
         <div class="ml-2 w-9 h-9 rounded-lg border border-glass-border bg-dark-800 flex-center text-dark-300 transition-transform duration-300" :class="{ 'rotate-180': isFolded }">
           <ChevronDown :size="16" />
@@ -107,6 +107,64 @@
                 </button>
               </ChemicalTag>
             </div>
+          </div>
+        </div>
+        <div v-if="activeTab === 'Motifs'" class="flex-1 flex flex-col overflow-hidden">
+          <div class="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3">
+            <p v-if="!contextMolecules.length" class="fc-empty">No molecules in this context.</p>
+            <template v-else>
+              <div class="grid grid-cols-3 gap-2">
+                <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
+                  <small class="block text-[8px] uppercase tracking-wider text-white/40">Fingerprint</small>
+                  <strong class="mt-1 block text-[11px] text-primary-300">{{ motifFingerprint.version }}</strong>
+                </div>
+                <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
+                  <small class="block text-[8px] uppercase tracking-wider text-white/40">Features</small>
+                  <strong class="mt-1 block text-[13px] text-white">{{ motifFingerprint.features.length }}</strong>
+                </div>
+                <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
+                  <small class="block text-[8px] uppercase tracking-wider text-white/40">Molecules</small>
+                  <strong class="mt-1 block text-[13px] text-white">{{ contextMolecules.length }}</strong>
+                </div>
+              </div>
+
+              <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
+                <div class="mb-2 flex items-center justify-between gap-2">
+                  <h3 class="text-[11px] uppercase tracking-wider text-white/70">Feature families</h3>
+                  <button type="button" class="text-[9px] text-primary-300" @click="selectedMotifKind = 'all'">All</button>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button
+                    v-for="row in motifKindRows"
+                    :key="row.kind"
+                    type="button"
+                    class="rounded-lg border px-2.5 py-1.5 text-left"
+                    :class="selectedMotifKind === row.kind ? 'border-primary-400 bg-primary-400/10 text-primary-200' : 'border-glass-border bg-dark-800 text-white/65'"
+                    @click="selectedMotifKind = row.kind"
+                  >
+                    <span class="block text-[10px]">{{ row.label }}</span>
+                    <small class="block text-[8px] text-white/40">{{ row.count }} · {{ row.weight }}</small>
+                  </button>
+                </div>
+              </div>
+
+              <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
+                <div class="mb-2 flex items-center justify-between gap-2">
+                  <h3 class="text-[11px] uppercase tracking-wider text-white/70">{{ selectedMotifKind === 'all' ? 'Strongest motif signals' : motifKindLabel(selectedMotifKind) }}</h3>
+                  <small class="text-[9px] text-white/40">weight is normalized sparse contribution</small>
+                </div>
+                <div class="space-y-2">
+                  <article v-for="feature in motifFeatureRows" :key="feature.key" class="rounded-lg border border-white/10 bg-black/25 p-2.5">
+                    <div class="mb-1 flex items-center justify-between gap-2">
+                      <span class="text-[10px] text-primary-200">{{ motifKindLabel(feature.kind) }}</span>
+                      <strong class="font-mono text-[10px] text-white">{{ feature.weight.toFixed(5) }}</strong>
+                    </div>
+                    <p class="text-[11px] leading-relaxed text-white/70">{{ feature.description }}</p>
+                    <small class="mt-1 block break-all font-mono text-[8px] text-white/30">{{ feature.kind }}</small>
+                  </article>
+                </div>
+              </div>
+            </template>
           </div>
         </div>
         <div v-if="activeTab === 'Logs'" class="flex-1 flex flex-col overflow-hidden">
@@ -189,12 +247,14 @@ import ChemicalTag from "./ui/ChemicalTag.vue";
 import { useFlowerStore } from "../store/flowerStore";
 import { useChemicalStore } from "../store/chemicalStore";
 import { useUiStore } from "../store/uiStore";
+import { buildChemicalMotifFingerprint } from "../flower/chemicalMotifFingerprint.js";
 
 const flowerStore = useFlowerStore();
 const chemicalStore = useChemicalStore();
 const uiStore = useUiStore();
 const isFolded = ref(true);
 const activeTab = ref('Builder');
+const selectedMotifKind = ref('all');
 const showLabels = ref(1);
 const showLoadContextModal = ref(false);
 const showClearConfirm = ref(false);
@@ -242,6 +302,60 @@ const contextStats = computed(() => {
     signal: { val: totals.signal / count, max: 1, color: 'purple' }
   };
 });
+
+const MOTIF_KIND_LABELS = Object.freeze({
+  'atom.composition': 'Atom composition',
+  'atom.field': 'Atom field sites',
+  'bond.field': 'Bond fields',
+  'context.scale': 'Source quantity',
+  'molecule.composition': 'Whole composition',
+  'molecule.field': 'Whole field/energy',
+  'molecule.topology': 'Whole topology',
+  'motif.exact': 'Exact local motifs',
+  'motif.family': 'Local motif families',
+  'motif.fragment': 'Fragment motifs',
+  'opportunity.pair.distinct': 'Distinct-pair opportunities',
+  'opportunity.pair.same': 'Same-species opportunities',
+  'opportunity.unary': 'Unary opportunities',
+  'stereo.candidate': 'Stereo candidates',
+  'topology.articulation': 'Articulation sites',
+  'topology.block': 'Block-cut topology',
+  'topology.bridge': 'Bridge bonds',
+  'topology.centrality': 'Centrality fields',
+  'topology.distance': 'Graph-distance fields',
+  'topology.fieldCorrelation': 'Field autocorrelation',
+  'topology.fragment': 'Weak-bond fragments',
+  'topology.pathState': 'Path state',
+  'topology.repeat': 'Repeated fragments',
+  'topology.ringSystem': 'Ring systems',
+  'topology.role': 'Topology roles',
+  'topology.spectrum': 'Graph spectrum',
+});
+
+function motifKindLabel(kind) {
+  return MOTIF_KIND_LABELS[kind] || kind;
+}
+
+const motifFingerprint = computed(() => buildChemicalMotifFingerprint(
+  contextMolecules.value.map((chemical) => ({ chemical, amount: 1 })),
+));
+
+const motifKindRows = computed(() => {
+  const rows = new Map();
+  for (const feature of motifFingerprint.value.features) {
+    const row = rows.get(feature.kind) || { kind: feature.kind, label: motifKindLabel(feature.kind), count: 0, weight: 0 };
+    row.count += 1;
+    row.weight += feature.weight;
+    rows.set(feature.kind, row);
+  }
+  return [...rows.values()]
+    .map((row) => ({ ...row, weight: row.weight.toFixed(4) }))
+    .sort((left, right) => Number(right.weight) - Number(left.weight) || left.label.localeCompare(right.label));
+});
+
+const motifFeatureRows = computed(() => motifFingerprint.value.features
+  .filter((feature) => selectedMotifKind.value === 'all' || feature.kind === selectedMotifKind.value)
+  .slice(0, 48));
 
 function initDefaultMolecules() {
   if (contextMolecules.value.length === 0) {
