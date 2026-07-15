@@ -43,6 +43,13 @@
      Status: WAITING
 
 *** Agent Notes
+     [2026-07-15] Omitted optional TonConnect sender field for Android wallet compatibility.
+     Files changed: src/store/flowerStore.js, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: The DNA Store contract was not redeployed; the testnet deployment record remains v3 at its original address. The wallet crash remained before contract execution, so the app now validates the connected chain/address locally but omits optional `from` from `sendTransaction`, letting the wallet use its current selected account. Numeric network pinning and the user-friendly contract destination remain.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Consolidated the active application under the Edenica identity.
      Files changed: package metadata and environment examples; api/{bot,tonconnect-manifest}.ts; api/_utils/database.ts; active app/guide/store UI copy; src/store/{storageMigration,specimenRepository,gardenStore,lineageStore,devSession}.js; Supabase migrations; start-dev-edenica.sh; focused MVP contracts
      Docs updated: README.md (SYSTEM), NEOLIT.md, api/README.md (CONTAINER), supabase/README.md (COMPONENT), src/{store,guide,flower}/README.md (COMPONENT), src/components/{README,lab/README,ui/README}.md, TODO.org
