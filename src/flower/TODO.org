@@ -91,6 +91,9 @@
    - [X] Add topology-field autocorrelation features to motif fingerprinting so
          same-topology compounds with different charge/field/strain placement over
          graph distance produce explainable sparse differences.
+   - [X] Add bounded topology-path-state features and a concrete molecule dev preview
+         so shortest-path bond order/energy/strain sequences can be inspected on
+         large diverse graphs without storing categories or stale meaning.
 
 
    Reaction-kernel correction (only if the audit localizes the first collapse here):
@@ -324,6 +327,13 @@
     Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
     Docs updated: src/flower/README.md, src/flower/TODO.org
     Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-8`. Added sparse `topology.fieldCorrelation` distance buckets over every unordered atom pair, coupling graph distance with dominant atom-pair type, charge product, charge delta, polarity-field delta, local strain, free valence, and source quantity. Tests cover alternating versus clustered charge placement on the same six-ring topology with matched atom composition, quantity, and charge counts; targeted chemistry tests, full MVP tests, and projection audit passed. `npm run audit:projections` reported inventory-flux sparse motif distance average `0.8942`, sparse response correlation `0.444`, sketch response correlation `0.424`, and generated-context sparse feature count average `536.75`. This improves same-topology field-placement geometry; it still does not qualify UI category names or phenotype claims.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added topology path-state motif features and dev preview
+    Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts, scripts/preview-chemical-motifs.mjs, tests/mvp/chemicalMotifPreview.spec.ts, package.json
+    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-9`. Added bounded `topology.pathState` features from deterministic shortest paths up to six bonds, coupling endpoint roles/atoms with bond-order sequence, cyclicity, strain, stability, energy, polarity flow, and endpoint charge. Added `npm run preview:motifs`, which computes live motif fingerprints for four concrete 14-18 atom molecule graphs and prints feature highlights, pairwise sparse distances, and explanation slices without category labels. Tests cover same-ring high-order bond relocation and the dev preview's large/diverse examples. This improves on-the-fly source-space path/energy geometry and inspection; it still does not qualify UI category names or phenotype claims.
     Status: WAITING
 
 *** Agent Notes
