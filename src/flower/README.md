@@ -7,10 +7,10 @@ This directory contains the core biological simulation logic for Edenica. It han
 - Existing `fc01` DNA bytes are intentionally reinterpreted. Every gene compiles deterministically into a chemistry/topology promoter plus four molecule/site/motif receptor lobes; compiled contracts are cached and never serialized.
 - Expression selects the best-affinity gene from bounded promoter buckets. `GC` reads a receptor response unless the VM flag selects one of the eight direct topology bytes. `GA` emits a catalytic request that can only select and bias transitions returned by the molecule interaction kernel.
 - Runtime chemistry uses Kelvin reaction context, exact materialized product/reactant energy, molecule-count stoichiometry, atom/formal-charge conservation, and bounded unary/pair candidate search. Runtime VM actions never create atoms from descriptors.
-- `contextChemistry.js` generates sparse heavy-tailed environments from a conserved pseudo-atom inventory. Its persisted replay envelope keeps exact graph quantities, unit volume, initial/residual inventory, proportional molecular refill, and speciation version; derived probe responses never participate in context identity.
+- `contextChemistry.js` generates sparse heavy-tailed environments from a conserved pseudo-atom inventory. Exact source graphs/quantities are the chemical state. The persisted envelope contains only version, supply mode, and proportional refill rate; seed, initial/residual inventory, and speciation law remain generator diagnostics and are not described as runtime inputs.
 - Bond order and formal charge are active causal graph fields. Chirality remains backward-compatible serialized metadata but is not an active trait until a spatial stereochemistry contract exists.
 - Canonical molecule identity is invariant to node numbering. Canonicalization-search overflow and motif-spectrum truncation are separate diagnostics.
-- Ecology-level motif entropy blends exact canonical motif diversity with coarse causal coordination/free-valence/strain/polarity/cycle classes, preventing atom-identity noise from saturating the trait. Exact motif hashes remain available to gene receptors.
+- Ecology-level motif entropy blends exact canonical motif diversity with coarse causal coordination/free-valence/strain/polarity/cycle bins, preventing atom-identity noise from saturating the trait. Exact motif hashes remain available to gene receptors.
 - The 64-slot ecology and 8-byte descriptor remain bounded cell projections, not the complete genetic chemistry interface. C64 canonicalizes duplicate species and aggregates every represented species into continuous means, variance, response tails, concentration pools, site fields, and diversity; it contains no structural identity hashes or amount-tie-selected top four. Allocating `GG` rewrites require a deterministic chemical quote and convert paid chemistry into structural mass only after topology acceptance and before daughter division.
 - Molecular color is a cached graph-orbital spectrum with no canonical identity tint. The active basis contains atoms participating in unsaturated bonds or carrying charge, while cyclic context affects coupling and transition moments; atom electronegativity and formal/partial charge set on-site energy, while bond order, covalent fit, strain, and exposed-boundary coupling set resonance. A symmetric eigensolve yields occupied/unoccupied frontier orbitals; energy gaps and invariant node/bond transition moments determine absorption oscillator strengths under a sum-rule budget. Saturated molecules can be visibly transparent. Mass/compactness determine wavelength-dependent scattering, Kubelka-Munk produces reflectance, and D65/CIE XYZ integration produces linear sRGB. Boundary accessibility, polarity, free valence, and coupling perturb the same graph Hamiltonian for edge color. Hue/S/V are telemetry only, and non-causal chirality metadata cannot change optics.
 - Registered molecule instances have an O(1) alias fast path. Reaction energy reads cached formal bond/field topology rather than forcing motif canonicalization. Cell ecology is revision-keyed, exact reaction evaluation is bounded/staggered, and `Flower.grow()` computes one post-absorption chemistry-view snapshot for the whole transfer phase so flux decisions are synchronous and iteration-order independent. Transfer-event rendering samples a rotating spatial slice capped at 160 events; sampling never gates actual molecular flux.
@@ -22,7 +22,7 @@ This directory contains the core biological simulation logic for Edenica. It han
 - `genevm.js`: Virtual machine for executing genetic instructions.
 - `chemical.js`: Emergent chemistry system based on molecular graph topology.
 - `chemicalEcology.js`: Order/split-invariant 64-slot population projection shared by live cells and serialized-context diagnostics.
-- `contextChemistry.js`: Versioned inventory-based context generation, replay envelope conversion, paired fixed-probe response fingerprints, and response-derived class assignment.
+- `contextChemistry.js`: Versioned inventory-based context generation, generator-ledger diagnostics, and conversion between exact source arrays and the runtime-consumed replay envelope.
 - `molecularSpectrum.js`: Pure graph-Hamiltonian eigensolve, orbital-transition absorption, wavelength scattering, Kubelka-Munk reflectance, 31-sample D65/CIE integration, coefficient mixing, and six-band summaries shared by molecule and cell optics.
 - `determinism.js`: Stable hashing, canonical ordering, deterministic local RNG for explicit seeded mutation, and topology-derived placement helpers used to keep runtime growth replayable.
 - `hypergraph.js`: Structural backbone of the flower, enabling procedural geometry. Capacity-rejected rewrite candidates record the exact allocation width that exceeded the temporary Lab vertex budget.
@@ -95,7 +95,8 @@ This directory contains the core biological simulation logic for Edenica. It han
 
 ### Projection Auditing
 - `npm run audit:projections` runs a seeded observation harness without changing simulation mechanics. It samples generated chemicals, generated genes, organic flower growth, and a synthetic renderer/relaxation edge-band case.
-- Its chemistry-convergence section tests equal versus inventory-derived source amounts, matched supply modes, exact reaction-kernel and structural-trajectory responses, C64/Descriptor8/receptor projections, and age-24 behavior under fixed serialized genotypes. Separate gates use paired fixed probes to validate response classes against reserved probes/final contexts and require deterministic, meaningful held-out biological divergence.
+- Its chemistry-convergence section compares equal versus inventory-derived source amounts, supply modes, exact reaction-kernel and structural-trajectory responses, C64/Descriptor8/receptor projections, and age-24 behavior under fixed serialized genotypes. It reports correspondence and dispersion without declaring a context taxonomy or pass/fail qualification.
+- Its `fc-response-geometry-1` section freezes a provisional response geometry for later organization work. It scales each exact context by declared volume and total concentration, computes every perturbation as exposed minus source-only and perturbant-only controls at the same boundary conditions, separates calibration from held-out perturbants, and reports continuous dispersion, cluster candidates, uncertainty, and novelty without human class names.
 - The report connects interfaces that need to stay generative and interoperable: chemical properties -> cell descriptors/colors -> VM descriptor reads, VM opcodes -> hypergraph match/action rewrites, hypergraph tissue signatures -> renderer projection counts, and genotype templates -> execution/effect distributions.
 - The top-level `findings` array flags projection collapse or skew such as descriptor saturation, color channel dominance, root-distance value correlation, default semi-transparency, one-byte GC sensing dominance, high rewrite no-op rates, low expression coverage, growth-envelope caps, or renderer/physics edge-band failure.
 
@@ -171,27 +172,3 @@ This directory contains the core biological simulation logic for Edenica. It han
 - **Genotype Explorer**: Visualizes opcodes and allows step-by-step VM tracing with register tracking.
 
 - **Cell Explorer**: Interactive inspector for 3D cells, showing real-time descriptor/chemistry state. Historical timelines remain empty because cell history is disabled.
-
-
-# Chemical Archetypes
-
-The 8 emergent classes derived from the three orthogonal master axes:
-1. **Reactivity**: Chemical Potential (Hunger + Tension)
-2. **Stiffness**: Structure/Phase (Cycles + Connectivity + Mass)
-3. **Polarity**: Field Strength (EN Variance + Dipoles)
-
-| Archetype | Description | Reactivity | Stiffness | Polarity | Analog |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **VAYU** | Inert Gas | Low | Low | Low | Helium, Methane |
-| **AMBU** | Solvent | Low | Low | High | Water |
-| **KATIN** | Inert Solid | Low | High | Low | Plastic, Carbon Fiber |
-| **KACHA** | Crystal | Low | High | High | Glass, Ceramic |
-| **DAHAN** | Volatile Fuel | High | Low | Low | Petrol, Ether |
-| **RASA** | Reagent | High | Low | High | Acid, Base, Enzyme |
-| **VAJRA** | Explosive | High | High | Low | Gunpowder, Unstable Lattice |
-| **LAVANA** | Reactive Salt | High | High | High | Ionic Salt, Catalyst |
-
-## Logic Thresholds
-*   **Reactive**: Reactivity > 0.35
-*   **Stiff**: Stiffness > 0.4
-*   **Polar**: Polarity > 0.3

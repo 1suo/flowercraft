@@ -296,10 +296,10 @@
     Status: WAITING
 
 *** Agent Notes
-    [2026-07-15] Executed the context convergence plan
+    [2026-07-15] Corrected the executed convergence implementation
     Files changed: src/flower/contextChemistry.js, src/flower/chemicalEcology.js, src/flower/chemical.js, src/flower/cell.js, src/flower/flower.js, src/store/flowerStore.js, src/components/FlowerRenderer.vue, scripts/audit-projections.mjs, tests/mvp/contextChemistry.spec.ts, tests/mvp/chemistryContextPreview.spec.ts
     Docs updated: README.md, src/flower/README.md, src/store/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Replaced equal high-amount generation with a versioned conserved-inventory source and exact fractional quantities. Corrected inaccessible strained/exchange barriers, proportional refill, worker quantity clamping, C64 top-four/hash loss, and receptor clipping. Held-out inventory contexts reached reaction-trajectory RMS 0.1512; response/C64 distance correlation rose from 0.115 to 0.401 and response/Descriptor8 to 0.465. Core invariants and the 1K/5K chemistry profile pass.
+    Notes: Retained the inventory source, exact fractional quantities, proportional refill, worker quantity preservation, and bounded C64 projection work. Retracted the unsupported reaction-kernel barrier change and all qualification claims from C64/descriptor/receptor/fixed-genotype metrics; those numbers remain diagnostics until exact response geometry qualifies.
     Status: WAITING
 
 ** WAITING Discover and validate emergent chemical context organization
@@ -357,10 +357,10 @@
     Status: WAITING
 
 *** Agent Notes
-    [2026-07-15] Implemented and qualified response organization
-    Files changed: src/flower/contextChemistry.js, scripts/audit-projections.mjs, src/components/ui/ChemistryContextCard.vue, src/components/lab/PhylogeneticTree.vue, src/components/GardenTab.vue
+    [2026-07-15] Retracted invalid response organization
+    Files changed: scripts/audit-projections.mjs, src/components/ui/ChemistryContextCard.vue, src/components/ui/ChemicalTag.vue, src/components/ui/ChemicalModal.vue
     Docs updated: src/flower/README.md, scripts/README.md, src/components/ui/README.md, src/flower/TODO.org
-    Notes: Added eight fixed paired probes, four-probe discovery and four-probe validation partitions, response-derived operator classes, and the shared minimal response map. Calibration produced Charge-shifting and Merging families; frozen labels improved reserved-probe prediction by 13.2% on final contexts and stayed 100% stable under reorder and a 1% quantity perturbation. Derived fingerprints/classes remain outside canonical context identity.
+    Notes: Removed hard-coded response labels and UI category fallbacks. The context card now exposes only a provisional response map. The audit freezes `fc-response-geometry-1` with volume/concentration scaling, source-only and perturbant-only controls, calibration versus held-out contrasts, continuous dispersion, cluster candidates, uncertainty, and novelty reporting; it does not publish human chemistry classes.
     Status: WAITING
 
 ** WAITING Validate qualified chemistry through fixed biological probes
@@ -406,10 +406,10 @@
     Status: WAITING
 
 *** Agent Notes
-    [2026-07-15] Executed fixed biological propagation validation
-    Files changed: scripts/audit-projections.mjs, src/flower/cell.js, src/flower/flower.js, src/components/FlowerRenderer.vue
+    [2026-07-15] Retracted fixed biological propagation qualification
+    Files changed: scripts/audit-projections.mjs, src/flower/TODO.org
     Docs updated: README.md, src/flower/README.md, scripts/README.md, src/flower/TODO.org
-    Notes: Tested two frozen genotypes on six calibration and six untouched final contexts with a predeclared 0.04 RMS effect floor. Final median effect was 0.4346, coverage was 90%, and deterministic replay RMS was zero, so qualified chemistry reaches receptor/descriptor, reaction, and growth/topology consumers without selecting a genotype from final results.
+    Notes: Removed the false biological qualification claim. Biological propagation remains a downstream validation task after exact chemistry and response geometry qualify; receptor/descriptor/reaction/growth results cannot select chemistry or category labels.
     Status: WAITING
 
 ** WAITING Formalize emergent chemistry algebra and projection language
