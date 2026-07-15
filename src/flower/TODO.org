@@ -34,8 +34,9 @@
    - Current paired response fingerprinting is exploratory only: it samples too few contexts
      for categorization, uses assumed diagnostic volumes while runtime has no independent
      volume state, and cannot validate descriptions or UI classes.
-   - The shared C64 context card is a provisional bounded ecology preview, not a causal
-     response fingerprint. Emergent categorization and human descriptions are not achieved.
+   - The shared context card renders a lossy exact-source preview from atom inventory and
+     source-analysis cells. It is not a causal response fingerprint, category, or description.
+     Emergent categorization and human descriptions are not achieved.
 
    Context representation:
    - The authoritative context is the complete, versioned chemical boundary condition:
@@ -50,8 +51,9 @@
      Discrete categories are optional: the valid result may instead be a continuous or
      hierarchical response space. Category count, names, and generator targets are never
      specified in advance.
-   - A UI preview is a small, deliberately lossy projection of the qualified fingerprint.
-     It cannot replace the authoritative context or claim to summarize unsupported behavior.
+   - A source UI preview is a small, deliberately lossy visualization of exact source
+     composition/analysis. A response UI preview can only be derived from a qualified
+     fingerprint. Neither can replace the authoritative context or claim unsupported behavior.
 
    - [X] Add a procedural source-context analysis vector from exact quantities, generator
          inventory/residual ledgers, atom fields, molecular graph topology, and formal traits.
@@ -196,10 +198,10 @@
    - [ ] Fix only the first collapsing boundary. Do not combine generator, kernel, and
          projection changes.
    - [ ] Keep burn-in disabled unless it improves separation at every tested depth.
-   - [ ] Derive the UI preview only after a chemical fingerprint qualifies. Test that it
-         distinguishes the qualified contexts it displays; never use it as context identity.
-         Display category names or boundaries only after the separate emergent-organization
-         task qualifies them.
+   - [ ] Derive any response UI preview only after a chemical fingerprint qualifies. Test
+         that it distinguishes the qualified contexts it displays; never use it as context
+         identity. Display category names or boundaries only after the separate emergent-
+         organization task qualifies them.
    - [ ] Version persisted chemistry semantics before integration.
 
    Completion:
@@ -234,6 +236,13 @@
    - Chemistry selection ends at exact chemistry and its chemistry projections. The
      separate fixed-biological-probe task is blocking for the overall convergence fix;
      its result cannot retroactively select among chemistry candidates that passed here.
+
+*** Agent Notes
+    [2026-07-15] Replaced collapsed context-card C64 preview
+    Files changed: src/flower/chemicalContextPreview.js, src/components/ui/ChemistryContextCard.vue, tests/mvp/chemistryContextPreview.spec.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: src/components/ui/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Added `fc-chemical-context-preview-1`, a deterministic 64-cell exact-source preview combining per-atom-type inventory bins with the existing source-analysis vector. The shared context card now uses this preview and removes visible C64 wording. This remains a source preview only; causal response fingerprinting and emergent categories are still unqualified.
+    Status: WAITING
 
 *** Agent Notes
     [2026-07-15] Planned performance-bounded reaction-kernel corrections
