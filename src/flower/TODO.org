@@ -266,6 +266,13 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-15] Fixed runtime environment supply topology
+    Files changed: src/flower/flower.js, src/flower/specimenSnapshot.js, scripts/core-invariants.mjs, tests/mvp/contextChemistry.spec.ts, tests/mvp/specimenSnapshot.spec.ts
+    Docs updated: README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Replaced the shared flower-wide absorption bucket with cell-id-addressed exterior reservoirs on the closed surface. `contextSource` remains the replay/source target, `externalChemicals` is now an average UI view, and snapshots persist local exterior depletion. Added tests for independent local absorption, proportional autoinject refill, and hydration replay.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-15] Replaced fixed context size with a matter-budget contract
     Files changed: src/flower/TODO.org
     Docs updated: src/flower/TODO.org

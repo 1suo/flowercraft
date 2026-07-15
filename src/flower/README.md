@@ -31,7 +31,7 @@ This directory contains the core biological simulation logic for Edenica. It han
 - `vertexSeparation.js`: Low-level close-range vertex separation projection used to prevent non-linked vertices from occupying the same local space when charge approximation misses a near pair.
 - `topologyHandoff.js`: Pure GPU-XPBD topology handoff preparation. It merges new biological topology with the worker's latest relaxed positions by cell id, diffs nodes/edges/faces to mark the changed patch and untouched temporary anchors, seeds only new vertices, orients triangles, applies locked banded edge projection, and records the starting length of new edges for gradual maturation. New concave-patch placement trusts the consistently wound preserved surface normal; it does not flip a valid local normal merely because it points toward the whole-mesh center.
 - `bakedMesh.js`: Versioned browser-local Garden display codec. Positions are per-axis bounded and quantized to unsigned 16-bit values, face and structural-edge RGB/opacity use bytes, and triangle indices use unsigned 16-bit values before base64 storage. Validation caps vertices, triangles, and encoded payload size; decoding reconstructs typed arrays for static Three.js geometry. Records without the optional edge payload remain readable by falling back to face appearance.
-- `specimenSnapshot.js`: Defines separate specimen boundaries. The server record validates and serializes biological topology, cell chemistry/development state, environmental chemistry, and reproduction state while excluding relaxation/baked coordinates. A complete local record augments that biology with cell-id-addressed relaxation and an optional baked visual warm start. Hydration reconstructs a `Flower` without executing ontogenesis.
+- `specimenSnapshot.js`: Defines separate specimen boundaries. The server record validates and serializes biological topology, cell chemistry/development state, source/environment chemistry, cell-id-addressed exterior reservoirs, and reproduction state while excluding relaxation/baked coordinates. A complete local record augments that biology with cell-id-addressed relaxation and an optional baked visual warm start. Hydration reconstructs a `Flower` without executing ontogenesis.
 - `specimenRelaxationWorker.js`: Reconstructs a missing device-local mesh from a server biological snapshot. It hydrates the hypergraph, seeds topology through the normal handoff contract, runs bounded CPU XPBD off the UI thread, derives current molecular face/edge appearance, and returns a complete relaxation plus baked mesh for local caching.
 - `gardenGrowthWorker.js`: Hydrates a coordinate-free Garden snapshot, awaits requested deterministic one-step growth sequentially, measures pollen/seed creation from monotonic ids, and returns current biology plus a browser-local baked/relaxed specimen once a renderable surface exists. Valid age-zero/pre-surface states remain coordinate-free instead of failing the growth clock. It never calls account growth accounting.
 - `flowerSurfaceMaterial.js`: Shared alpha-capable flat-shaded `MeshPhongMaterial` face and transparent structural-edge `ShaderMaterial` factories used by Lab and Garden. Optional Garden wind uniforms apply matching root-anchored, mesh-height-relative vertex deformation to faces and edges on the GPU; this preserves visible motion without normalizing stored geometry. Live Lab remains still unless physics moves it. The face contract retains broad dark Phong highlights, double-sided single-pass folded facets, selective chemistry alpha, depth writing, and polygon-offset edge stability.
@@ -42,7 +42,7 @@ This directory contains the core biological simulation logic for Edenica. It han
 
 ### Specimen snapshot
 - `SpecimenSnapshotV1` biological state is the cross-device restoration boundary between Lab, the biology worker, and Garden persistence. Genotype/context plus saved age is not a restorable flower. Relaxation/baked coordinates extend that record only inside browser storage.
-- Biological state is authoritative for future growth; local relaxation is keyed by stable cell id and carries the exact worker graph topology signature. Capture waits for the displayed GPU topology to match that signature; restoration applies relaxation only on the same signature. With no local coordinates, the biological graph is seeded and relaxed anew. Molecule graphs are stored once in a specimen-level table and referenced by cell/context entries. Restoring or relaxing a snapshot never calls `grow()` or growth accounting.
+- Biological state is authoritative for future growth; local relaxation is keyed by stable cell id and carries the exact worker graph topology signature. Capture waits for the displayed GPU topology to match that signature; restoration applies relaxation only on the same signature. With no local coordinates, the biological graph is seeded and relaxed anew. Molecule graphs are stored once in a specimen-level table and referenced by cell/context/exterior entries. Restoring or relaxing a snapshot never calls `grow()` or growth accounting.
 
 ### Cell
 - `descriptor`: 64-bit BigInt encoding 8 biological traits:
@@ -66,10 +66,11 @@ This directory contains the core biological simulation logic for Edenica. It han
 - `getGrowthPotential()`: Cell-side topology gate derived from materiality/mass, energy, permeability, reactivity, stability, and open-boundary topology. `GG` rewrite requests whose encoded action cost exceeds this potential are rejected before reaching the hypergraph writer.
 
 ### Flower Context
-- `externalChemicals`: Outer chemical pool that cells absorb from.
-- `contextSource`: Serialized/source chemical field used to maintain the outer pool.
-- `contextMode`: `autoinject` refills toward the source each grow step, `endless` lets cells absorb from a non-depleting reservoir, and `manual` leaves the pool to deplete naturally.
-- `contextFluxRate`: Fraction of each source amount that can refill the outer pool per grow step in `autoinject` mode.
+- `contextSource`: Serialized/source chemical field used as the target composition for environment supply, identity hashing, and deterministic replay.
+- `exteriorChemicalsByCellId`: Cell-id-addressed exterior reservoirs. Every closed-surface cell samples its own local outside reservoir during absorption; there is no single finite flower-wide bucket.
+- `externalChemicals`: Average view of local exterior reservoirs used for UI transport and legacy snapshot compatibility. It is not the authoritative absorption store.
+- `contextMode`: `autoinject` refills each local exterior reservoir toward the source each grow step, `endless` lets each cell absorb from a fresh non-depleting source clone, and `manual` leaves local exterior reservoirs to deplete naturally.
+- `contextFluxRate`: Fraction of each source amount that can refill each local exterior reservoir per grow step in `autoinject` mode.
 - Generated app contexts use the `fc-context-2` envelope. The source quantities define both the initial molecular reservoir and its fixed refill proportions; the renderer worker and refill loop preserve sub-unit values exactly. The older count/amount defaults remain only as a fallback when no explicit source exists.
 - `defaultContextAmount`: Amount assigned to each generated default environment molecule when no saved context source is loaded.
 - `defaultContextCount`: Number of generated default environment molecules when no saved context source is loaded.
@@ -111,8 +112,8 @@ This directory contains the core biological simulation logic for Edenica. It han
 
 ### Growth Loop
 1. `Flower.grow()` is called (usually in a worker).
-2. The outer chemical context is maintained according to `contextMode`.
-3. Cells absorb from the outer context, then `Cell.tick()` executes for each cell:
+2. Per-cell exterior reservoirs are maintained according to `contextMode`.
+3. Cells absorb from their local exterior reservoir, then `Cell.tick()` executes for each cell:
    - Reads descriptor and topology context through the VM context bus.
    - Computes an expression address from local descriptor/topology context plus division phase and generation.
    - Executes only the addressed gene for that tick; there is no fallback full-genotype scan or read-only promoter probe.
@@ -121,7 +122,7 @@ This directory contains the core biological simulation logic for Edenica. It han
    - Performs internal chemistry reactions and deterministic VM-driven synthesis. Runtime synthesis extends or derives molecules from current reactants, descriptors, topology bytes, and VM action context; it does not call random molecule generation.
    - Updates descriptor based on internal chemical state.
    - Resolves reproductive flux: bloom phase is projected from current descriptor/topology/VM state, pollen emission consumes carrier-like chemicals into bounded particles, and seed condensation stores genotype+chemistry artifacts when repeated phase potential accumulates.
-4. In `autoinject`, the outer context is maintained again after absorption so the visible reservoir is updated at the end of every grow step.
+4. In `autoinject`, local exterior reservoirs are maintained again after absorption so the UI average view is updated at the end of every grow step.
 5. `Flower` resolves global interactions, including deterministic chemical transfer between neighbors and bounded transfer-event telemetry for renderer edge blinks.
 - `bioWorker` sends the age-zero root graph immediately after initialization, then streams one `update` after each requested grow step, including initial auto-grow. Omitted/null `maxNewCells` is an unbounded optional budget in both the worker and `Flower.grow()`; only explicit finite limits cap division. A bounded request also returns `capacityBlockedRequired` when a legal rewrite could not fit its remaining cell headroom, allowing Lab to offer account refill instead of leaving a repeatedly no-op Grow action. The renderer therefore has visible flower geometry before potentially expensive automatic growth finishes.
 
