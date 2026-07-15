@@ -1,7 +1,7 @@
 import { Chemical } from './chemical.js';
 import { stableHashString, structuralKeyOf } from './determinism.js';
 
-export const CHEMICAL_CONTEXT_ANALYSIS_VERSION = 'fc-chemical-context-analysis-1';
+export const CHEMICAL_CONTEXT_ANALYSIS_VERSION = 'fc-chemical-context-analysis-2';
 
 export const CHEMICAL_CONTEXT_VECTOR_LABELS = Object.freeze([
   'quantity.speciesRichness',
@@ -36,6 +36,38 @@ export const CHEMICAL_CONTEXT_VECTOR_LABELS = Object.freeze([
   'trait.reactivity',
   'trait.permeability',
   'trait.persistence',
+  'topology.edgeDensity',
+  'topology.degreeEntropy',
+  'topology.degreeSpread',
+  'topology.terminalFraction',
+  'topology.articulationFraction',
+  'topology.bridgeFraction',
+  'topology.triangleFraction',
+  'topology.componentFragmentation',
+  'motif.exposedSiteFraction',
+  'motif.reactiveSiteFraction',
+  'motif.strainedSiteFraction',
+  'motif.polarSiteFraction',
+  'motif.cyclicSiteFraction',
+  'motif.entropy',
+  'motif.dominance',
+  'motif.localDiversity',
+  'energy.formalPotential',
+  'energy.bondStabilityMean',
+  'energy.bondStrainMean',
+  'energy.positiveBondEnergyMean',
+  'energy.bondEnergySpread',
+  'energy.fieldVariance',
+  'energy.chargeSeparation',
+  'energy.frontierTension',
+  'opportunity.unaryBreakPotential',
+  'opportunity.unaryChargeTransfer',
+  'opportunity.unaryRingClosure',
+  'opportunity.distinctPairSynthesis',
+  'opportunity.distinctPairPolarity',
+  'opportunity.distinctPairEnergyGradient',
+  'opportunity.sameSpeciesPairSynthesis',
+  'opportunity.sameSpeciesPairPolarity',
 ]);
 
 const EPSILON = 1e-9;
@@ -133,6 +165,16 @@ function mean(values) {
     : 0;
 }
 
+function varianceOf(values) {
+  if (!values.length) return 0;
+  const avg = mean(values);
+  return mean(values.map((value) => (value - avg) ** 2));
+}
+
+function edgeOrder(edge) {
+  return 1 + Math.max(0, Number(edge?.[2]) || 0);
+}
+
 function coefficientOfVariation(values) {
   const positive = values.filter((value) => value > EPSILON);
   if (positive.length <= 1) return 0;
@@ -140,6 +182,11 @@ function coefficientOfVariation(values) {
   if (avg <= EPSILON) return 0;
   const variance = mean(positive.map((value) => (value - avg) ** 2));
   return saturate(Math.sqrt(variance) / avg, 1);
+}
+
+function signedSpread(values) {
+  if (values.length <= 1) return 0;
+  return saturate(Math.sqrt(varianceOf(values)), 0.5);
 }
 
 function connectedComponents(chemical) {
@@ -171,6 +218,154 @@ function connectedComponents(chemical) {
   return components;
 }
 
+function graphTopologyStats(nodeCount, edges = []) {
+  if (nodeCount <= 0) {
+    return {
+      edgeDensity: 0,
+      degreeEntropy: 0,
+      degreeSpread: 0,
+      terminalFraction: 0,
+      articulationFraction: 0,
+      bridgeFraction: 0,
+      triangleFraction: 0,
+      componentFragmentation: 0,
+      componentIds: [],
+    };
+  }
+
+  const adjacency = Array.from({ length: nodeCount }, () => new Set());
+  const edgeKeys = new Set();
+  for (const edge of edges) {
+    const left = Number(edge?.[0]);
+    const right = Number(edge?.[1]);
+    if (!Number.isInteger(left) || !Number.isInteger(right) || left === right) continue;
+    if (left < 0 || right < 0 || left >= nodeCount || right >= nodeCount) continue;
+    const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+    if (edgeKeys.has(key)) continue;
+    edgeKeys.add(key);
+    adjacency[left].add(right);
+    adjacency[right].add(left);
+  }
+
+  const degree = adjacency.map((neighbors) => neighbors.size);
+  const possibleEdges = nodeCount * (nodeCount - 1) / 2;
+  const possibleTriangles = nodeCount * (nodeCount - 1) * (nodeCount - 2) / 6;
+  let triangles = 0;
+  if (nodeCount <= 64) {
+    for (let a = 0; a < nodeCount; a++) {
+      for (let b = a + 1; b < nodeCount; b++) {
+        if (!adjacency[a].has(b)) continue;
+        for (let c = b + 1; c < nodeCount; c++) {
+          if (adjacency[a].has(c) && adjacency[b].has(c)) triangles++;
+        }
+      }
+    }
+  }
+
+  const discovery = new Int32Array(nodeCount).fill(-1);
+  const low = new Int32Array(nodeCount).fill(-1);
+  const componentIds = new Int32Array(nodeCount).fill(-1);
+  const articulations = new Set();
+  let bridgeCount = 0;
+  let time = 0;
+  let component = 0;
+
+  const visit = (node, parent) => {
+    discovery[node] = time;
+    low[node] = time;
+    time++;
+    componentIds[node] = component;
+    let children = 0;
+    for (const next of adjacency[node]) {
+      if (next === parent) continue;
+      if (discovery[next] === -1) {
+        children++;
+        visit(next, node);
+        low[node] = Math.min(low[node], low[next]);
+        if (parent !== -1 && low[next] >= discovery[node]) articulations.add(node);
+        if (low[next] > discovery[node]) bridgeCount++;
+      } else {
+        low[node] = Math.min(low[node], discovery[next]);
+      }
+    }
+    if (parent === -1 && children > 1) articulations.add(node);
+  };
+
+  for (let node = 0; node < nodeCount; node++) {
+    if (discovery[node] !== -1) continue;
+    visit(node, -1);
+    component++;
+  }
+
+  return {
+    edgeDensity: possibleEdges > 0 ? edgeKeys.size / possibleEdges : 0,
+    degreeEntropy: entropyOfWeights(degree),
+    degreeSpread: coefficientOfVariation(degree),
+    terminalFraction: degree.filter((value) => value === 1).length / nodeCount,
+    articulationFraction: articulations.size / nodeCount,
+    bridgeFraction: edgeKeys.size ? bridgeCount / edgeKeys.size : 0,
+    triangleFraction: possibleTriangles > 0 ? triangles / possibleTriangles : 0,
+    componentFragmentation: saturate(Math.max(0, component - 1), 3),
+    componentIds: Array.from(componentIds),
+  };
+}
+
+function localStateDiversity(nodes = []) {
+  const bins = new Map();
+  for (const node of nodes) {
+    const key = [
+      Math.min(3, Math.floor((node.degree || 0))),
+      Math.min(3, Math.floor((node.free || 0) * 4)),
+      Math.min(3, Math.floor((node.localBondStrain || 0) * 4)),
+      (node.charge || 0) < -0.2 ? -1 : (node.charge || 0) > 0.2 ? 1 : 0,
+      (node.cycle || 0) > 0 ? 1 : 0,
+    ].join(':');
+    bins.set(key, (bins.get(key) || 0) + 1);
+  }
+  return entropyOfWeights([...bins.values()]);
+}
+
+function sitePairPotential(left, right) {
+  const freeFit = Math.min(left?.free || 0, right?.free || 0);
+  const accessFit = Math.min(left?.accessibility || 0, right?.accessibility || 0);
+  const chargeAffinity = clamp01((-(left?.charge || 0) * (right?.charge || 0) + 1) / 2);
+  const polarityAffinity = clamp01(1 - Math.abs(Math.abs(left?.polarityContext || 0) - Math.abs(right?.polarityContext || 0)));
+  return clamp01((0.55 * freeFit + 0.45 * accessFit) * (0.65 * chargeAffinity + 0.35 * polarityAffinity));
+}
+
+function internalOpportunityStats(nodes = [], edges = [], topology = { componentIds: [] }) {
+  const bonded = new Set(edges.map((edge) => {
+    const left = Number(edge?.[0]);
+    const right = Number(edge?.[1]);
+    return left < right ? `${left}:${right}` : `${right}:${left}`;
+  }));
+  let ringClosureTotal = 0;
+  let ringClosureCount = 0;
+  for (let left = 0; left < nodes.length; left++) {
+    if ((nodes[left]?.freeRaw || 0) < 1) continue;
+    for (let right = left + 1; right < nodes.length; right++) {
+      if ((nodes[right]?.freeRaw || 0) < 1) continue;
+      const key = `${left}:${right}`;
+      if (bonded.has(key)) continue;
+      if (topology.componentIds[left] !== topology.componentIds[right]) continue;
+      ringClosureTotal += sitePairPotential(nodes[left], nodes[right]);
+      ringClosureCount++;
+    }
+  }
+  return {
+    unaryRingClosure: ringClosureCount ? ringClosureTotal / ringClosureCount : 0,
+  };
+}
+
+function formalFieldsOf(chemical) {
+  try {
+    chemical.initTopology?.();
+    return chemical._computeFormalFields?.() || { nodes: [], edges: [], cycleRankNorm: 0, compactness: 0, components: 0 };
+  } catch {
+    return { nodes: [], edges: [], cycleRankNorm: 0, compactness: 0, components: 0 };
+  }
+}
+
 function moleculeStats(entry) {
   const chemical = entry.chemical;
   const nodes = chemical.nodes || [];
@@ -198,7 +393,7 @@ function moleculeStats(entry) {
   for (const edge of edges) {
     const left = nodes[edge[0]];
     const right = nodes[edge[1]];
-    const order = 1 + Math.max(0, Number(edge[2]) || 0);
+    const order = edgeOrder(edge);
     if (degrees[edge[0]] !== undefined) degrees[edge[0]] += order;
     if (degrees[edge[1]] !== undefined) degrees[edge[1]] += order;
     usedValenceTotal += order * 2;
@@ -211,6 +406,42 @@ function moleculeStats(entry) {
   const cycleRank = Math.max(0, edges.length - nodes.length + components);
   const branchCount = Array.from(degrees).filter((degree) => degree >= 3).length;
   const traits = chemical.getTraitVector();
+  const fields = formalFieldsOf(chemical);
+  const fieldNodes = fields.nodes || [];
+  const fieldEdges = fields.edges || [];
+  const topology = graphTopologyStats(nodes.length, edges);
+  const internalOpportunity = internalOpportunityStats(fieldNodes, edges, topology);
+  const meanFree = mean(fieldNodes.map((node) => node.free || 0));
+  const meanStrain = mean(fieldEdges.map((edge) => edge.bondStrain || 0));
+  const meanChargeMagnitude = mean(fieldNodes.map((node) => Math.abs(node.charge || 0)));
+  const freeSiteStrength = mean(fieldNodes.map((node) => (node.free || 0) * (node.accessibility || 0)));
+  const positiveSiteStrength = mean(fieldNodes.map((node) => Math.max(0, node.charge || 0) * (node.free || 0) * (node.accessibility || 0)));
+  const negativeSiteStrength = mean(fieldNodes.map((node) => Math.max(0, -(node.charge || 0)) * (node.free || 0) * (node.accessibility || 0)));
+  const bondStabilityValues = fieldEdges.map((edge) => edge.bondStability || 0);
+  const bondStrainValues = fieldEdges.map((edge) => edge.bondStrain || 0);
+  const bondEnergyValues = fieldEdges.map((edge) => edge.bondEnergy || 0);
+  const formalPotential = (() => {
+    try {
+      return chemical._formalEnergy?.({ temperatureK: 298.15, availableEnergy: 0.65 }) || 0;
+    } catch {
+      return 0;
+    }
+  })();
+  const unaryBreakPotential = mean(fieldEdges.map((edge) => (
+    (0.55 * (edge.bondStrain || 0) + 0.45 * (1 - (edge.bondStability || 0)))
+    * (0.5 + 0.5 * mean([
+      fieldNodes[edge.a]?.accessibility || 0,
+      fieldNodes[edge.b]?.accessibility || 0,
+    ]))
+  )));
+  const unaryChargeTransfer = mean(fieldEdges.map((edge) => (
+    (edge.enDiff || 0)
+    * (1 - (edge.bondStrain || 0))
+    * (0.5 + 0.5 * Math.max(
+      Math.abs(fieldNodes[edge.a]?.charge || 0),
+      Math.abs(fieldNodes[edge.b]?.charge || 0),
+    ))
+  )));
   return {
     nodeCount: nodes.length,
     edgeCount: edges.length,
@@ -227,6 +458,87 @@ function moleculeStats(entry) {
     branchFraction: branchCount / nodeCount,
     polarBondFraction: edges.length ? polarBondTotal / edges.length : 0,
     traits,
+    ...topology,
+    exposedSiteFraction: fieldNodes.length ? fieldNodes.filter((node) => (node.accessibility || 0) > 0.35).length / fieldNodes.length : 0,
+    reactiveSiteFraction: fieldNodes.length ? fieldNodes.filter((node) => (node.accessibility || 0) > 0.35 && (node.free || 0) > 0.2).length / fieldNodes.length : 0,
+    strainedSiteFraction: fieldNodes.length ? fieldNodes.filter((node) => (node.localBondStrain || 0) > 0.35).length / fieldNodes.length : 0,
+    polarSiteFraction: fieldNodes.length ? fieldNodes.filter((node) => Math.abs(node.charge || 0) > 0.25).length / fieldNodes.length : 0,
+    cyclicSiteFraction: fieldNodes.length ? fieldNodes.filter((node) => (node.cycle || 0) > 0).length / fieldNodes.length : 0,
+    motifEntropy: traits[10] || 0,
+    motifDominance: traits[11] || 0,
+    localDiversity: localStateDiversity(fieldNodes),
+    formalPotential,
+    bondStabilityMean: mean(bondStabilityValues),
+    bondStrainMean: mean(bondStrainValues),
+    positiveBondEnergyMean: mean(bondEnergyValues.map((value) => Math.max(0, value))),
+    bondEnergySpread: signedSpread(bondEnergyValues),
+    fieldVariance: clamp01(Math.sqrt(varianceOf(fieldNodes.map((node) => node.enN || 0))) * 2),
+    chargeSeparation: meanChargeMagnitude,
+    frontierTension: clamp01(0.45 * meanFree + 0.35 * meanStrain + 0.2 * meanChargeMagnitude),
+    unaryBreakPotential,
+    unaryChargeTransfer,
+    unaryRingClosure: internalOpportunity.unaryRingClosure,
+    freeSiteStrength,
+    positiveSiteStrength,
+    negativeSiteStrength,
+  };
+}
+
+function pairOpportunity(left, right) {
+  const freeComplement = Math.sqrt(Math.max(0, left.freeSiteStrength || 0) * Math.max(0, right.freeSiteStrength || 0));
+  const polarityComplement = saturate(
+    (Math.max(0, left.positiveSiteStrength || 0) * Math.max(0, right.negativeSiteStrength || 0))
+    + (Math.max(0, right.positiveSiteStrength || 0) * Math.max(0, left.negativeSiteStrength || 0)),
+    0.08
+  );
+  const energyGradient = Math.abs((left.formalPotential || 0) - (right.formalPotential || 0));
+  return {
+    synthesis: clamp01(freeComplement * (0.65 + 0.35 * polarityComplement)),
+    polarity: polarityComplement,
+    energyGradient,
+  };
+}
+
+function contextOpportunityStats(entries, stats) {
+  const totalQuantity = entries.reduce((sum, entry) => sum + entry.quantity, 0);
+  if (totalQuantity <= EPSILON) {
+    return {
+      distinctPairSynthesis: 0,
+      distinctPairPolarity: 0,
+      distinctPairEnergyGradient: 0,
+      sameSpeciesPairSynthesis: 0,
+      sameSpeciesPairPolarity: 0,
+    };
+  }
+
+  let distinctPairSynthesis = 0;
+  let distinctPairPolarity = 0;
+  let distinctPairEnergyGradient = 0;
+  let sameSpeciesPairSynthesis = 0;
+  let sameSpeciesPairPolarity = 0;
+
+  for (let left = 0; left < entries.length; left++) {
+    const leftShare = entries[left].quantity / totalQuantity;
+    const same = pairOpportunity(stats[left], stats[left]);
+    const sameWeight = leftShare * leftShare * saturate(entries[left].quantity, 2);
+    sameSpeciesPairSynthesis += sameWeight * same.synthesis;
+    sameSpeciesPairPolarity += sameWeight * same.polarity;
+    for (let right = left + 1; right < entries.length; right++) {
+      const rightShare = entries[right].quantity / totalQuantity;
+      const weight = 2 * leftShare * rightShare;
+      const pair = pairOpportunity(stats[left], stats[right]);
+      distinctPairSynthesis += weight * pair.synthesis;
+      distinctPairPolarity += weight * pair.polarity;
+      distinctPairEnergyGradient += weight * pair.energyGradient;
+    }
+  }
+
+  return {
+    distinctPairSynthesis: clamp01(distinctPairSynthesis),
+    distinctPairPolarity: clamp01(distinctPairPolarity),
+    distinctPairEnergyGradient: clamp01(distinctPairEnergyGradient),
+    sameSpeciesPairSynthesis: clamp01(sameSpeciesPairSynthesis),
+    sameSpeciesPairPolarity: clamp01(sameSpeciesPairPolarity),
   };
 }
 
@@ -266,6 +578,7 @@ export function analyzeChemicalContext(sourceOrContract = []) {
     : sourceAtomInventory.map((quantity, index) => quantity + generation.residualInventory[index]);
   const initialTotal = Math.max(EPSILON, inventoryTotal(initialInventory));
   const stats = entries.map(moleculeStats);
+  const opportunities = contextOpportunityStats(entries, stats);
   const valueOf = (key) => weightedMean(entries, (entry) => stats[entries.indexOf(entry)]?.[key] || 0);
   const traitOf = (index) => weightedMean(entries, (entry) => {
     const stat = stats[entries.indexOf(entry)];
@@ -307,6 +620,38 @@ export function analyzeChemicalContext(sourceOrContract = []) {
     clamp01(traitOf(5)),
     clamp01(traitOf(6)),
     clamp01(traitOf(7)),
+    clamp01(valueOf('edgeDensity')),
+    clamp01(valueOf('degreeEntropy')),
+    clamp01(valueOf('degreeSpread')),
+    clamp01(valueOf('terminalFraction')),
+    clamp01(valueOf('articulationFraction')),
+    clamp01(valueOf('bridgeFraction')),
+    saturate(valueOf('triangleFraction'), 0.25),
+    clamp01(valueOf('componentFragmentation')),
+    clamp01(valueOf('exposedSiteFraction')),
+    clamp01(valueOf('reactiveSiteFraction')),
+    clamp01(valueOf('strainedSiteFraction')),
+    clamp01(valueOf('polarSiteFraction')),
+    clamp01(valueOf('cyclicSiteFraction')),
+    clamp01(valueOf('motifEntropy')),
+    clamp01(valueOf('motifDominance')),
+    clamp01(valueOf('localDiversity')),
+    clamp01(valueOf('formalPotential')),
+    clamp01(valueOf('bondStabilityMean')),
+    clamp01(valueOf('bondStrainMean')),
+    clamp01(valueOf('positiveBondEnergyMean')),
+    clamp01(valueOf('bondEnergySpread')),
+    clamp01(valueOf('fieldVariance')),
+    clamp01(valueOf('chargeSeparation')),
+    clamp01(valueOf('frontierTension')),
+    clamp01(valueOf('unaryBreakPotential')),
+    clamp01(valueOf('unaryChargeTransfer')),
+    clamp01(valueOf('unaryRingClosure')),
+    clamp01(opportunities.distinctPairSynthesis),
+    clamp01(opportunities.distinctPairPolarity),
+    clamp01(opportunities.distinctPairEnergyGradient),
+    clamp01(opportunities.sameSpeciesPairSynthesis),
+    clamp01(opportunities.sameSpeciesPairPolarity),
   ].map(clamp01);
 
   return {

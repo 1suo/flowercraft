@@ -21,6 +21,9 @@ const COMPOSITION_FAMILIES = Object.freeze([
 function familyForAnalysisLabel(label) {
   if (label.startsWith('quantity.')) return 'material';
   if (label.startsWith('inventory.')) return 'transport';
+  if (label.startsWith('topology.') || label.startsWith('motif.')) return 'structure';
+  if (label.startsWith('energy.')) return 'energy';
+  if (label.startsWith('opportunity.')) return 'reaction';
   if (label === 'atom.massMean' || label === 'atom.radiusMean') return 'material';
   if (label === 'atom.valenceMean' || label.startsWith('graph.')) return 'structure';
   if (label === 'atom.electronegativityMean' || label.startsWith('atom.charge')) return 'field';
@@ -36,7 +39,7 @@ function familyForAnalysisLabel(label) {
 export const CHEMICAL_CONTEXT_PREVIEW_FAMILIES = Object.freeze([
   ...COMPOSITION_FAMILIES,
   ...CHEMICAL_CONTEXT_VECTOR_LABELS.map(familyForAnalysisLabel),
-]);
+].slice(0, PREVIEW_CELL_COUNT));
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
