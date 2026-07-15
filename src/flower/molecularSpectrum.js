@@ -151,9 +151,14 @@ export function projectMolecularGraphSpectrum(fields, { boundary = false } = {})
       unsaturated.add(edge.a);
       unsaturated.add(edge.b);
     }
+    if (edge.cyclic || (edge.bondStrain || 0) > 0.32) {
+      unsaturated.add(edge.a);
+      unsaturated.add(edge.b);
+    }
   }
   for (const node of allNodes) {
     if (Math.abs(node.charge || 0) > 0.18 || Math.abs(node.formalCharge || 0) > 0) unsaturated.add(node.index);
+    if ((node.cycle || 0) > 0.15 || ((node.free || 0) > 0.24 && (node.accessibility || 0) > 0.30)) unsaturated.add(node.index);
   }
   const nodes = allNodes.filter((node) => unsaturated.has(node.index));
   const basisIndex = new Map(nodes.map((node, index) => [node.index, index]));
@@ -184,6 +189,9 @@ export function projectMolecularGraphSpectrum(fields, { boundary = false } = {})
     hamiltonian[basis][basis] = -(node.en || 0)
       + 0.75 * (node.formalCharge || 0)
       + 0.35 * (node.partialCharge || 0)
+      + 0.20 * (node.polarityContext || 0)
+      + 0.16 * (node.localBondStrain || 0)
+      - 0.10 * (node.motifContext || 0)
       + surfaceShift;
   }
   for (const edge of edges) {
@@ -193,7 +201,8 @@ export function projectMolecularGraphSpectrum(fields, { boundary = false } = {})
     const coupling = -PI_RESONANCE_EV
       * Math.sqrt(Math.max(0.1, piOrder))
       * (0.25 + 0.75 * (edge.covalentFit || 0))
-      * (1 - 0.45 * (edge.bondStrain || 0))
+      * (1 - 0.36 * (edge.bondStrain || 0))
+      * (1 + (edge.cyclic ? 0.18 : 0))
       * boundaryCoupling;
     const left = basisIndex.get(edge.a);
     const right = basisIndex.get(edge.b);

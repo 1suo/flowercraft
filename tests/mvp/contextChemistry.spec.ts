@@ -55,7 +55,7 @@ describe('generated chemistry context contract', () => {
     expect(Object.keys(envelope).sort()).toEqual(['fluxRate', 'mode', 'version']);
   });
 
-  it('replenishes every reservoir species at its declared proportional flux', () => {
+  it('replenishes every reservoir species at its exposure-scaled proportional flux', () => {
     const contract = generateContextContract('proportional-flux');
     const contextSource = contract.species.map((item) => ({
       chemical: Chemical.fromSerialized(item.molecule),
@@ -68,15 +68,17 @@ describe('generated chemistry context contract', () => {
     });
     const [id, source] = [...flower.contextSource.entries()]
       .sort((left, right) => left[1].amount - right[1].amount)[0];
-    const reservoir = flower.exteriorChemicalsByCellId.get(flower.cells[0].id);
+    const cell = flower.cells[0];
+    const reservoir = flower.exteriorChemicalsByCellId.get(cell.id);
     reservoir.get(id).amount = 0;
+    const exposure = flower.getEnvironmentExposure(cell);
 
     flower.maintainExternalContext();
 
     expect(reservoir.get(id).amount)
-      .toBeCloseTo(source.amount * contract.fluxRate, 10);
+      .toBeCloseTo(source.amount * contract.fluxRate * exposure, 10);
     expect(flower.externalChemicals.get(id).amount)
-      .toBeCloseTo(source.amount * contract.fluxRate, 10);
+      .toBeCloseTo(source.amount * contract.fluxRate * exposure, 10);
   });
 
   it('absorbs from per-cell exterior reservoirs instead of one shared global pool', () => {
@@ -96,15 +98,16 @@ describe('generated chemistry context contract', () => {
     const neighborReservoir = flower.exteriorChemicalsByCellId.get(neighbor.id);
     rootReservoir.get(id).amount = 10;
     neighborReservoir.get(id).amount = 10;
+    const absorbed = 10 * root.getChemicalAbsorptionFactor(contextSource[0].chemical) * 0.5;
 
     flower.absorbExternalChemistry(0.5);
 
-    expect(rootReservoir.get(id).amount).toBeCloseTo(5, 10);
+    expect(rootReservoir.get(id).amount).toBeCloseTo(10 - absorbed, 10);
     expect(neighborReservoir.get(id).amount).toBeCloseTo(10, 10);
-    expect(flower.externalChemicals.get(id).amount).toBeCloseTo(7.5, 10);
+    expect(flower.externalChemicals.get(id).amount).toBeCloseTo((20 - absorbed) / 2, 10);
   });
 
-  it('refills each local exterior reservoir independently in autoinject mode', () => {
+  it('refills each local exterior reservoir independently by exposure in autoinject mode', () => {
     const [species] = generateContextContract('local-autoinject-reservoir').species;
     const contextSource = [{ chemical: Chemical.fromSerialized(species.molecule), amount: 12 }];
     const flower = new Flower(new Genotype(), {
@@ -115,15 +118,21 @@ describe('generated chemistry context contract', () => {
     addTestCell(flower, 1);
 
     const [id] = flower.contextSource.keys();
-    for (const reservoir of flower.exteriorChemicalsByCellId.values()) {
+    const expected = new Map();
+    for (const cell of flower.cells) {
+      const reservoir = flower.exteriorChemicalsByCellId.get(cell.id);
       reservoir.get(id).amount = 0;
+      expected.set(cell.id, 12 * 0.25 * flower.getEnvironmentExposure(cell));
     }
 
     flower.maintainExternalContext();
 
-    for (const reservoir of flower.exteriorChemicalsByCellId.values()) {
-      expect(reservoir.get(id).amount).toBeCloseTo(3, 10);
+    let total = 0;
+    for (const cell of flower.cells) {
+      const amount = flower.exteriorChemicalsByCellId.get(cell.id).get(id).amount;
+      expect(amount).toBeCloseTo(expected.get(cell.id), 10);
+      total += amount;
     }
-    expect(flower.externalChemicals.get(id).amount).toBeCloseTo(3, 10);
+    expect(flower.externalChemicals.get(id).amount).toBeCloseTo(total / flower.cells.length, 10);
   });
 });

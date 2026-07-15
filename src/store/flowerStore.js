@@ -155,6 +155,7 @@ export const useFlowerStore = defineStore("flower", () => {
     (cloneContextSource(source || ensureEnvironmentContextSource()) || []).map((item) => ({
       chemical: Chemical.fromSerialized(item.molecule),
       amount: item.amount,
+      ...(item.context ? { context: JSON.parse(JSON.stringify(item.context)) } : {}),
     }))
   );
 

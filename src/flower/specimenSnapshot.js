@@ -237,6 +237,7 @@ export function createGardenSeedSnapshot(input) {
     contextFluxRate: snapshot.contextFluxRate,
     defaultContextAmount: snapshot.defaultContextAmount,
     defaultContextCount: snapshot.defaultContextCount,
+    preserveContextAmounts: true,
     contextSource: [...source.values()].map(({ chemical, amount }) => ({ chemical, amount })),
   });
   flower.usesGeneratedDefaultContext = Boolean(snapshot.usesGeneratedDefaultContext);

@@ -1116,7 +1116,9 @@ export class PhysicsXPBD {
     const interval = Math.max(1, Math.round(this.options.finalIntersectionCleanupInterval || 1));
     if (substep !== 0 || this.tickCount % interval !== 0) return 0;
     const distance = PHYSICS_CONFIG.linkDistance * Math.max(0, this.options.finalIntersectionCleanupDistance || 0);
+    const maxTests = Math.max(0, Math.round(this.options.maxFinalIntersectionCleanupTests ?? this.options.maxIntersectionRepairTests ?? 0));
     let totalRepaired = 0;
+    let tests = 0;
 
     for (let pass = 0; pass < passes; pass++) {
       let repaired = 0;
@@ -1126,6 +1128,7 @@ export class PhysicsXPBD {
         const p1 = this.nodes[link.b];
         if (!p0 || !p1) continue;
         for (const tri of this.triangles) {
+          if (maxTests > 0 && tests++ >= maxTests) return totalRepaired;
           if (tri.a === link.a || tri.a === link.b || tri.b === link.a || tri.b === link.b || tri.c === link.a || tri.c === link.b) continue;
           if (this.isLocalEdgeTriangle(link.a, link.b, tri)) continue;
           const a = this.nodes[tri.a];

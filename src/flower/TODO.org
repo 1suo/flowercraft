@@ -34,8 +34,9 @@
    - Current paired response fingerprinting is exploratory only: it samples too few contexts
      for categorization, uses assumed diagnostic volumes while runtime has no independent
      volume state, and cannot validate descriptions or UI classes.
-   - The shared context card renders a lossy exact-source preview from atom inventory and
-     source-analysis cells. It is not a causal response fingerprint, category, or description.
+   - The shared context card renders a lossy exact-source preview from the sparse
+     motif/opportunity fingerprint. It is not a causal response fingerprint, category,
+     or description.
      Emergent categorization and human descriptions are not achieved.
 
    Context representation:
@@ -52,7 +53,7 @@
      hierarchical response space. Category count, names, and generator targets are never
      specified in advance.
    - A source UI preview is a small, deliberately lossy visualization of exact source
-     composition/analysis. A response UI preview can only be derived from a qualified
+     composition/opportunities. A response UI preview can only be derived from a qualified
      fingerprint. Neither can replace the authoritative context or claim unsupported behavior.
 
    - [X] Add a procedural source-context analysis vector from exact quantities, generator
@@ -94,7 +95,9 @@
    - [X] Add bounded topology-path-state features and a concrete molecule dev preview
          so shortest-path bond order/energy/strain sequences can be inspected on
          large diverse graphs without storing categories or stale meaning.
-
+   - [X] Replace the shared context-card preview projection with the sparse motif/opportunity
+         fingerprint so Lab and Garden no longer preview contexts through atom-bin or
+         procedural source-analysis averages.
 
    Reaction-kernel correction (only if the audit localizes the first collapse here):
    - Preserve or reduce the current hot-path work envelope. Richer chemistry must reuse a
@@ -1163,4 +1166,39 @@
     Files changed: src/components/lab/PhylogeneticTree.vue, tests/mvp/persistenceContracts.spec.ts
     Docs updated: src/components/lab/README.md, src/flower/TODO.org
     Notes: Replaced the vertically indented storage list with a fixed two-dimensional generation layout. Generation columns advance left-to-right; the active/preferred child continues on its parent's row; each sibling child starts a new row; independent roots start separate rows. SVG elbow connectors occupy the gaps between fixed-size preview cards, and the modal sheet scrolls in both axes without squeezing deep trees.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Replaced context-card preview with motif fingerprint projection
+    Files changed: src/flower/chemicalContextPreview.js, src/components/ui/ChemistryContextCard.vue, tests/mvp/chemistryContextPreview.spec.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: README.md, src/flower/README.md, src/components/ui/README.md, src/components/lab/README.md, src/flower/TODO.org
+    Notes: The shared Lab/Garden context card now derives its 64-cell source preview from the sparse motif/opportunity fingerprint instead of atom-inventory bins plus procedural source-analysis averages. Cell intensity comes from hashed motif feature weight; cell color comes from the dominant source feature kind. The preview remains a lossy source visualization, not a causal response fingerprint or category system.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Applied per-cell motif fingerprint coloring
+    Files changed: src/flower/cell.js, src/flower/molecularSpectrum.js, tests/mvp/phenotypeChemistry.spec.ts
+    Docs updated: README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Cell face and edge colors keep molecular optics as the only RGB source. Cyclic, strained, and exposed free-valence motifs now participate in the molecular optical basis and perturb orbital energy/coupling as chemistry. Cell-level coefficient mixing uses chromophore competition from the same graph-derived molecule RGB so weak carriers cannot wash every cell into one muddy color. A cached signal from the cell's own internal sparse motif/opportunity fingerprint can strengthen local contrast, but it does not assign motif hues or replace molecular RGB channel ordering. The selected global context is not used as a shared color; cells diverge visually only when their absorbed/reacted internal chemistry diverges. Added a regression test for same-species cells with different internal motif proportions.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Made environment supply and transfer membrane/molecule gated
+    Files changed: src/flower/flower.js, src/flower/cell.js, tests/mvp/phenotypeChemistry.spec.ts
+    Docs updated: README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: `absorbExternalChemistry()` still routes through `Cell.absorbChemical()` and now uses an effective membrane state derived from descriptor-gated live chemical ecology plus molecule mobility/permeability/size/field/accessibility. `autoinject` refills each local exterior reservoir only toward exposure-scaled source capacity, and daughter cells split the parent's exterior reservoir instead of receiving a fresh full context. Neighbor transfer now ranks amount by molecule transferability and only moves chemicals down concentration gradients into receptive neighbors.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Reduced growth and relaxation hot-path costs
+    Files changed: src/flower/flower.js, src/flower/cell.js, src/flower/physicsConfig.js, src/flower/physicsXPBD.js, src/flower/physicsXPBD_gpu.js
+    Docs updated: README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Added per-grow pre/post chemistry snapshots for view, membrane, and mass so exterior refill, absorption, and transfer do not repeatedly recompute ecology per species/neighbor check. Batched absorption, transfer, division, and reaction-product insertion defer repeated chemistry revision bumps while preserving one invalidation per changed cell. CPU XPBD final intersection cleanup now has an explicit scan cap, and GPU readback repair throttles at low alpha while continuing visual readback. Local profiling improved the 5000-cell/16-chemical synthetic grow baseline from about 2489 ms to about 885 ms and reduced the synthetic 1860-node CPU XPBD tick from about 8763 ms to about 354 ms.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Fixed gene expression selector collapse
+    Files changed: src/flower/cell.js, tests/mvp/phenotypeChemistry.spec.ts
+    Docs updated: README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Replaced global near-top promoter selection with chemistry/topology/development addressing across the whole genotype followed by promoter ranking inside the addressed local window. This keeps one selected gene per cell tick and keeps chemistry relevance, but prevents a tiny global promoter set from monopolizing expression. A default 80-step diagnostic reached 90 unique expressed genes out of 256 instead of collapsing to a few genes.
     Status: WAITING

@@ -256,6 +256,9 @@ function cloneContextForWorker(contextSource) {
       return {
         molecule: JSON.parse(JSON.stringify(molecule)),
         amount,
+        ...(item?.context && typeof item.context === 'object'
+          ? { context: JSON.parse(JSON.stringify(item.context)) }
+          : {}),
       };
     })
     .filter(Boolean);
