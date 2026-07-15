@@ -365,6 +365,20 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-15] Made motif display compact and visual
+    Files changed: src/components/ChemicalRenderer.vue, tests/mvp/chemicalMotifPreview.spec.ts
+    Docs updated: src/components/README.md, src/flower/TODO.org
+    Notes: Replaced the bottom-sheet motif display with a compact side inspector that leaves the main Chemistry 3D view visible. The inspector reuses `chemicalContextPreviewCells()` for the same 8x8 visual fingerprint as Lab context cards, shows an exact selected molecule through `Chemical3DPreview`, and scopes sparse feature rows to either the context mixture or one selected molecule.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added weak-bond-localized motif detection
+    Files changed: src/flower/chemicalMotifFingerprint.js, src/components/ChemicalRenderer.vue, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Weak-bond decomposition now builds a cut graph view and runs rooted motif extraction inside each retained fragment, emitting `motif.fragment.local` features in addition to fragment summaries, cut boundaries, and repeat features. This makes weak-bond cuts participate directly in motif detection instead of only producing adjacent topology diagnostics.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-15] Expanded procedural chemistry context analysis
     Files changed: src/flower/chemicalContextAnalysis.js, src/flower/chemicalContextPreview.js, tests/mvp/chemicalContextAnalysis.spec.ts
     Docs updated: src/flower/README.md, src/flower/TODO.org
