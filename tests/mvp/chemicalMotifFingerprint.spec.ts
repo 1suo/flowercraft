@@ -10,13 +10,20 @@ import {
 } from '../../src/flower/chemicalMotifFingerprint.js';
 
 const ANALYSIS_ATOM = 3 | (8 << 2) | (1 << 6);
+const LOW_FIELD_ATOM = 7 | (2 << 2) | (3 << 6);
+const HIGH_FIELD_ATOM = 15 | (14 << 2) | (2 << 6);
 
-function makeChemical(id: string, edges: Array<[number, number, number?]>, charges: number[] = []) {
+function makeChemical(
+  id: string,
+  edges: Array<[number, number, number?]>,
+  charges: number[] = [],
+  atomTypes: number | number[] = ANALYSIS_ATOM,
+) {
   const chemical = new Chemical(id);
   chemical.nodes = Array.from({ length: 4 }, (_, index) => ({
     id: index,
     atomId: `${id}-${index}`,
-    type: ANALYSIS_ATOM,
+    type: Array.isArray(atomTypes) ? atomTypes[index] : atomTypes,
     charge: charges[index] || 0,
   }));
   chemical.topology = [];
@@ -50,6 +57,12 @@ describe('chemical motif fingerprint', () => {
     expect(fingerprint.features.some((feature) => feature.kind === 'motif.family')).toBe(true);
     expect(fingerprint.features.some((feature) => feature.kind.startsWith('opportunity.'))).toBe(true);
     expect(fingerprint.features.some((feature) => feature.kind === 'context.scale')).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind === 'molecule.topology')).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind === 'molecule.composition')).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind === 'molecule.field')).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind === 'atom.composition')).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind === 'atom.field')).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind === 'bond.field')).toBe(true);
     expect(Object.keys(fingerprint).join(' ')).not.toMatch(/category|class/i);
   });
 
@@ -107,6 +120,37 @@ describe('chemical motif fingerprint', () => {
     expect(chemicalMotifFingerprintDistance(neutral, doubleBonded)).toBeGreaterThan(0.1);
     expect(chargedExplanation.map((item) => item.description).join(' ')).toMatch(/positive|negative|charge/i);
     expect(doubleExplanation.map((item) => item.key).join(' ')).toMatch(/order2|bond/i);
+  });
+
+  it('produces large sparse distances for large atom, topology, and field differences', () => {
+    const base = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-large-base', [[0, 1], [1, 2], [2, 3]]),
+    ));
+    const atomShift = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-large-atom-shift', [[0, 1], [1, 2], [2, 3]], [], LOW_FIELD_ATOM),
+    ));
+    const mixedAtoms = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-large-mixed-atoms', [[0, 1], [1, 2], [2, 3]], [], [
+        ANALYSIS_ATOM,
+        LOW_FIELD_ATOM,
+        HIGH_FIELD_ATOM,
+        ANALYSIS_ATOM,
+      ]),
+    ));
+    const disconnected = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-large-open-sites', []),
+    ));
+    const charged = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-large-charged', [[0, 1], [1, 2], [2, 3]], [1, -1, 1, -1]),
+    ));
+    const mixedExplanation = explainChemicalMotifDifference(base, mixedAtoms, { limit: 16 });
+
+    expect(chemicalMotifFingerprintDistance(base, atomShift)).toBeGreaterThan(0.65);
+    expect(chemicalMotifFingerprintDistance(base, mixedAtoms)).toBeGreaterThan(0.65);
+    expect(chemicalMotifFingerprintDistance(base, disconnected)).toBeGreaterThan(0.65);
+    expect(chemicalMotifFingerprintDistance(base, charged)).toBeGreaterThan(0.65);
+    expect(mixedExplanation.map((item) => item.kind).join(' ')).toMatch(/molecule\.composition/);
+    expect(mixedExplanation.map((item) => item.description).join(' ')).toMatch(/atom composition/);
   });
 
   it('keeps absolute source supply visible instead of normalizing it away', () => {

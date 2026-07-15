@@ -1,7 +1,7 @@
 import { Chemical } from './chemical.js';
 import { stableHashString, stableHashUint, structuralKeyOf } from './determinism.js';
 
-export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-2';
+export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-3';
 
 const EPSILON = 1e-9;
 const DEFAULT_RADII = Object.freeze([1, 2]);
@@ -30,6 +30,17 @@ function signedBin(value, bins = 5) {
 function logQuantityBin(quantity, bins = 16) {
   if (!Number.isFinite(quantity) || quantity <= EPSILON) return 0;
   return bin(Math.log2(quantity + 1) / 8, bins);
+}
+
+function average(values) {
+  if (!values.length) return 0;
+  return values.reduce((sum, value) => sum + (Number(value) || 0), 0) / values.length;
+}
+
+function spread(values) {
+  if (values.length < 2) return 0;
+  const avg = average(values);
+  return Math.sqrt(average(values.map((value) => ((Number(value) || 0) - avg) ** 2)));
 }
 
 function sourceItems(sourceOrContract = []) {
@@ -94,6 +105,26 @@ function graphView(fields) {
   }
   for (const neighbors of adjacency) neighbors.sort((a, b) => a - b);
   return { adjacency, edgeByKey };
+}
+
+function componentCount(adjacency) {
+  const visited = new Set();
+  let count = 0;
+  for (let index = 0; index < adjacency.length; index++) {
+    if (visited.has(index)) continue;
+    count++;
+    const stack = [index];
+    visited.add(index);
+    while (stack.length) {
+      const current = stack.pop();
+      for (const next of adjacency[current] || []) {
+        if (visited.has(next)) continue;
+        visited.add(next);
+        stack.push(next);
+      }
+    }
+  }
+  return count;
 }
 
 function chargeLabel(charge) {
@@ -290,6 +321,143 @@ function addFeature(features, feature, amountScale = 1) {
       description: feature.description || feature.key,
       rawWeight: weight,
     });
+  }
+}
+
+function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotential) {
+  const nodes = fields.nodes || [];
+  const edges = fields.edges || [];
+  if (!nodes.length) return;
+  const degrees = nodes.map((node) => (view.adjacency[node.index] || []).length);
+  const components = componentCount(view.adjacency);
+  const atoms = nodes.length;
+  const bonds = edges.length;
+  const possibleEdges = Math.max(1, atoms * (atoms - 1) / 2);
+  const cycleRank = Math.max(0, bonds - atoms + components);
+  const terminalFraction = degrees.filter((degree) => degree <= 1).length / atoms;
+  const branchFraction = degrees.filter((degree) => degree >= 3).length / atoms;
+  const isolatedFraction = degrees.filter((degree) => degree === 0).length / atoms;
+  const cyclicFraction = nodes.filter((node) => (node.cycle || 0) > 0).length / atoms;
+  const chargeValues = nodes.map((node) => node.charge || 0);
+  const positiveCharge = chargeValues.reduce((sum, charge) => sum + Math.max(0, charge), 0);
+  const negativeCharge = chargeValues.reduce((sum, charge) => sum + Math.max(0, -charge), 0);
+  const chargeSeparation = Math.min(1, Math.min(positiveCharge, negativeCharge));
+  const localStrains = nodes.map((node) => node.localBondStrain || 0);
+  const polarityContext = nodes.map((node) => node.polarityContext || 0);
+  const bondStabilities = edges.map((edge) => edge.bondStability || 0);
+  const bondStrains = edges.map((edge) => edge.bondStrain || 0);
+  const bondEnergies = edges.map((edge) => edge.bondEnergy || 0);
+  const atomCounts = new Map();
+  for (const node of nodes) atomCounts.set(node.type & 0xff, (atomCounts.get(node.type & 0xff) || 0) + 1);
+  const atomComposition = [...atomCounts.entries()]
+    .sort((left, right) => left[0] - right[0])
+    .map(([type, count]) => `atom${type}x${count}`);
+
+  addFeature(features, {
+    key: [
+      'molecule.topology',
+      `atoms${Math.min(63, atoms)}`,
+      `bonds${Math.min(63, bonds)}`,
+      `components${Math.min(15, components)}`,
+      `cycleRank${Math.min(15, cycleRank)}`,
+      `density${bin(bonds / possibleEdges, 8)}`,
+      `degreeSpread${bin(spread(degrees) / 4, 8)}`,
+      `terminal${bin(terminalFraction, 8)}`,
+      `branch${bin(branchFraction, 8)}`,
+      `isolated${bin(isolatedFraction, 8)}`,
+      `cyclic${bin(cyclicFraction, 8)}`,
+    ].join(':'),
+    kind: 'molecule.topology',
+    description: `whole-molecule topology with ${atoms} atoms, ${bonds} bonds, ${components} components, cycle rank ${cycleRank}`,
+    weight: 1.8,
+  }, entry.quantity);
+
+  addFeature(features, {
+    key: [
+      'molecule.composition',
+      ...atomComposition,
+      `valenceMean${bin(average(nodes.map((node) => (node.valence || 0) / 4)), 8)}`,
+      `enMean${bin(average(nodes.map((node) => node.enN || 0)), 8)}`,
+      `radiusMean${bin(average(nodes.map((node) => node.rN || 0)), 8)}`,
+    ].join(':'),
+    kind: 'molecule.composition',
+    description: `whole-molecule atom composition ${atomComposition.join(', ')}`,
+    weight: 1.6,
+  }, entry.quantity);
+
+  addFeature(features, {
+    key: [
+      'molecule.field',
+      `formalEnergy${signedBin(formalPotential || 0, 11)}`,
+      `chargeMean${signedBin(average(chargeValues), 9)}`,
+      `chargeAbs${bin(average(chargeValues.map(Math.abs)), 8)}`,
+      `chargeSep${bin(chargeSeparation, 8)}`,
+      `polaritySpread${bin(spread(polarityContext), 8)}`,
+      `strainMean${bin(average(localStrains), 8)}`,
+      `bondStrain${bin(average(bondStrains), 8)}`,
+      `bondStable${bin(average(bondStabilities), 8)}`,
+      `bondEnergy${signedBin(average(bondEnergies), 11)}`,
+      `bondEnergySpread${bin(spread(bondEnergies), 8)}`,
+    ].join(':'),
+    kind: 'molecule.field',
+    description: `whole-molecule field/energy state with formal potential ${(formalPotential || 0).toFixed(3)}, charge separation ${chargeSeparation.toFixed(3)}, and mean strain ${average(localStrains).toFixed(3)}`,
+    weight: 1.55 + 0.35 * chargeSeparation + 0.25 * average(localStrains),
+  }, entry.quantity);
+
+  const atomScale = entry.quantity / Math.max(1, atoms);
+  for (const node of nodes) {
+    addFeature(features, {
+      key: [
+        'atom.composition',
+        `atom${node.type & 0xff}`,
+        `valence${node.valence || 0}`,
+        `en${bin(node.enN || 0, 8)}`,
+        `radius${bin(node.rN || 0, 8)}`,
+      ].join(':'),
+      kind: 'atom.composition',
+      description: `atom-${node.type & 0xff} composition with valence ${node.valence || 0}`,
+      weight: 0.9,
+    }, atomScale);
+    addFeature(features, {
+      key: [
+        'atom.field',
+        `atom${node.type & 0xff}`,
+        `q${chargeLabel(node.charge || 0)}`,
+        `free-${freeLabel(node.free || 0)}`,
+        strainLabel(node.localBondStrain || 0),
+        exposureLabel(node.accessibility || 0),
+        (node.cycle || 0) > 0 ? 'cyclic' : 'acyclic',
+        (node.branch || 0) > 0 ? 'branched' : 'linear',
+        `polarity${signedBin(node.polarityContext || 0, 9)}`,
+      ].join(':'),
+      kind: 'atom.field',
+      description: `atom-${node.type & 0xff} ${chargeLabel(node.charge || 0)} ${freeLabel(node.free || 0)} ${exposureLabel(node.accessibility || 0)} field site`,
+      weight: 0.55
+        + 0.20 * Math.abs(node.charge || 0)
+        + 0.15 * (node.free || 0)
+        + 0.10 * (node.accessibility || 0),
+    }, atomScale);
+  }
+
+  const bondScale = entry.quantity / Math.max(1, bonds);
+  for (const edge of edges) {
+    addFeature(features, {
+      key: [
+        'bond.field',
+        `order${edge.order || 0}`,
+        `polar${signedBin(edge.polarity || 0, 9)}`,
+        `strain${bin(edge.bondStrain || 0, 8)}`,
+        `stable${bin(edge.bondStability || 0, 8)}`,
+        `energy${signedBin(edge.bondEnergy || 0, 11)}`,
+        edge.cyclic ? 'cyclic' : 'acyclic',
+      ].join(':'),
+      kind: 'bond.field',
+      description: `order-${edge.order || 0} ${edge.cyclic ? 'cyclic' : 'acyclic'} bond field with ${strainLabel(edge.bondStrain || 0)} strain and ${chargeLabel(edge.polarity || 0)} polarity`,
+      weight: 0.8
+        + 0.10 * Math.min(3, edge.order || 0)
+        + 0.15 * Math.abs(edge.polarity || 0)
+        + 0.15 * (edge.bondStrain || 0),
+    }, bondScale);
   }
 }
 
@@ -534,6 +702,14 @@ export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {
   for (const entry of entries) {
     const fields = formalFieldsOf(entry.chemical);
     const view = graphView(fields);
+    const formalPotential = (() => {
+      try {
+        return entry.chemical._formalEnergy?.({ temperatureK: 298.15, availableEnergy: 0.55 }) || 0;
+      } catch {
+        return 0;
+      }
+    })();
+    addMoleculeGlobalFeatures(features, entry, fields, view, formalPotential);
     for (const radius of radii) {
       for (const node of fields.nodes || []) {
         const motif = rootedMotifFeature(fields, view, node.index, radius);
@@ -547,13 +723,7 @@ export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {
       ...entry,
       fields,
       sites: orderedSites(fields, siteLimit),
-      formalPotential: (() => {
-        try {
-          return entry.chemical._formalEnergy?.({ temperatureK: 298.15, availableEnergy: 0.55 }) || 0;
-        } catch {
-          return 0;
-        }
-      })(),
+      formalPotential,
     });
   }
 
@@ -573,7 +743,7 @@ export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {
       siteLimit,
       pairLimit,
       vectorDimensions,
-      representation: 'sparse coupled energy-decorated graph motif and opportunity spectrum',
+      representation: 'sparse coupled molecule, atom, bond, energy-decorated graph motif and opportunity spectrum',
     },
     vectorLabels: Array.from({ length: vectorDimensions }, (_, index) => `motifSketch.${index}`),
     vector: normalized.vector,
