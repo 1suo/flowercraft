@@ -1085,6 +1085,9 @@
          CellEcology, Descriptor8, receptor reads, and fixed-genotype behavior.
    - [ ] Ablate amounts, atom inventory, molecule topology, and reaction depth one at
          a time; audit byte-atom, energy, compatibility, barrier, and selection collapse.
+   - [ ] Treat the current formal algebra, CellEcology/C64, and Descriptor8 as
+         hypotheses, not constraints. Retain, revise, or remove each term or projection
+         only when causal ablation and separation tests support it.
    - [ ] Fix only the first collapsing boundary. Do not combine generator, kernel, and
          projection changes.
    - [ ] Keep burn-in disabled unless it improves separation at every tested depth.
@@ -1103,7 +1106,7 @@
     [2026-07-15] Condensed the chemistry convergence plan
     Files changed: src/flower/TODO.org
     Docs updated: src/flower/TODO.org
-    Notes: Kept only measured findings, the unresolved causal boundary, ordered experiments, and completion conditions.
+    Notes: Kept only measured findings, the unresolved causal boundary, ordered experiments, and completion conditions. Current algebra and projections are explicitly provisional.
     Status: WAITING
 
 ** TODO Formalize emergent chemistry algebra and projection language
