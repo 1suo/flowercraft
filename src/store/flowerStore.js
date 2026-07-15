@@ -66,7 +66,9 @@ export const useFlowerStore = defineStore("flower", () => {
   const contractAddress = import.meta.env.VITE_DNA_CONTRACT_ADDRESS || "";
   const tonEndpoint = import.meta.env.VITE_TON_RPC_URL || "";
   const tonNetwork = String(import.meta.env.VITE_TON_NETWORK || (tonEndpoint.includes("testnet") ? "testnet" : "mainnet")).toLowerCase();
-  const expectedWalletChain = tonNetwork === "testnet" ? "-3" : "-239";
+  // TonConnect expects the chain id as a number in transaction requests;
+  // wallet account payloads may still expose it as a string.
+  const expectedWalletChain = tonNetwork === "testnet" ? -3 : -239;
   const client = tonEndpoint ? new TonClient({ endpoint: tonEndpoint, apiKey: import.meta.env.VITE_TON_RPC_API_KEY }) : null;
 
   const generateGenotype = (genes) => {
@@ -350,7 +352,7 @@ export const useFlowerStore = defineStore("flower", () => {
   const tonConnectionState = (account) => {
     if (!account?.address) return Object.freeze({ connected: false, ready: false, reason: "Connect a TON wallet first." });
     if (!contract) return Object.freeze({ connected: true, ready: false, reason: "DNA contract network is not configured." });
-    if (String(account.chain || "") !== expectedWalletChain) {
+    if (String(account.chain || "") !== String(expectedWalletChain)) {
       return Object.freeze({ connected: true, ready: false, reason: `Switch your wallet to TON ${tonNetwork}, then reconnect it.` });
     }
     try {

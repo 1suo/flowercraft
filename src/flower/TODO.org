@@ -1072,6 +1072,240 @@
     - Probably, regular genotype execution can be triggered by certain chemical parameters
     Propose your ideas after deep thought and study of system. Be brief but exact.
 
+** TODO Remove generated-context behavioral convergence
+   [2026-07-15] Evidence-gated chemistry correction plan.
+   Status: TODO
+
+   Problem:
+   The exact molecule graphs differ, but the default generator draws 12 independent
+   molecules from one narrow distribution, assigns every species amount 2000, and
+   then projects the mixture through correlated normalized molecule traits and
+   weighted context averages. Generated contexts therefore become structurally
+   different records with nearly indistinguishable causal projections.
+
+   Measured baseline and rejected first proposal:
+   - 500 current generated contexts had mean pairwise cosine similarity 0.9966 over
+     their 16 weighted-mean traits. Context trait standard deviations were only
+     0.29-0.32 of molecule standard deviations, matching 1/sqrt(12) averaging.
+   - The isolated whole-mixture prototype used sparse per-context atom palettes,
+     heavy-tailed concentrations, and conserved graph-reaction burn-in. Across 24
+     palette families with three independent mixtures each, mean trait cosine fell
+     from 0.9962 to 0.9688 and atom-inventory family separation reached 4.94x.
+   - That prototype did not solve behavioral convergence. Reaction-response family
+     separation was only 1.52x with strongly overlapping within/between-family
+     distributions. Sixteen accepted conserved reactions reduced separation to
+     1.45x rather than creating more distinct chemistry. Burn-in is therefore not
+     part of the proposed fix unless a later depth experiment proves otherwise.
+   - The prototype conserved weighted atom inventory to 2.4e-15. Conservation alone
+     is necessary but does not demonstrate behavioral diversity.
+
+   Scope and constraints:
+   - The authoritative context remains the exact canonical molecule graph to amount
+     map. A trait vector, descriptor, preview, structural hash, or generated label
+     must never replace that state as chemical truth.
+   - Preserve byte-atoms, explicit bond order/formal charge, canonical molecule
+     identity, graph rewrite operators, exact atom/formal-charge conservation,
+     deterministic replay, and bounded mobile runtime.
+   - Do not add named molecule classes, target traits, random colors, context
+     archetypes, environmental sliders, or UI-only differentiation.
+   - Do not assume that more generator randomness fixes the reaction algebra. Do not
+     change multiple causal layers in one experiment.
+   - `getTraitVector()`, `CellEcology[64]`, and `Descriptor8` are diagnostics or
+     bounded control projections. Their current values are not acceptance oracles.
+   - This task supersedes the context-generation, `CellEcology[64]` identity, and
+     causal trait-averaging parts of "Formalize emergent chemistry algebra and
+     projection language" below. Its molecule-local graph fields, motifs, rewrite
+     operators, conservation rules, and serialization constraints remain inputs to
+     the audit rather than being discarded preemptively.
+
+*** TODO Phase 1: Build a deterministic convergence oracle
+    Add a repository diagnostic script rather than testing candidate chemistry in
+    UI components. It must accept generator and reaction-kernel adapters so current
+    and candidate models run over identical seeds.
+
+    Required experiment corpus:
+    - At least 256 context families with at least four independent realizations per
+      family for routine diagnostics; allow a larger offline audit without changing
+      the metric contract.
+    - Current IID/equal-amount contexts as the permanent failing control.
+    - Exact replay duplicates as the deterministic zero-distance control.
+    - One-species, dominant-plus-trace, balanced, and high-species-count fixtures.
+    - Reaction depths 0, 16, 64, and 256 accepted events, with the exact same initial
+      context evaluated at each checkpoint.
+
+    Measure each layer separately:
+    - Primitive composition: weighted atom-type, formal-charge, bond-order, local
+      site, topology, molecule-size, and concentration distributions.
+    - Exact reaction response: concentration-weighted legal operator frequencies,
+      raw product/reactant energy difference, activation/barrier distribution,
+      changed local-site fields, product count, and no-op rate. Product structural
+      hashes may verify replay but may not contribute to behavioral distance.
+    - Cell response: run fixed genotype/topology fixtures and capture actual receptor
+      reads, selected reactions, transported amounts, descriptor-bus traces, material
+      allocation, and accepted topology actions. Keep genotype and all non-chemical
+      inputs identical across contexts.
+    - Projection loss: compare exact response, molecule traits, `CellEcology[64]`,
+      `Descriptor8`, and GeneVM receptor outputs at each boundary.
+    - Numerical health: saturation/clamp frequency, quantization collisions,
+      covariance effective rank, pairwise distance distribution, operator coverage,
+      atom/charge conservation error, and deterministic replay mismatch.
+
+    The full pairwise transition enumeration is an offline oracle and may be O(N^2).
+    It must not be copied into the mobile runtime path.
+
+*** TODO Phase 2: Locate the first collapsing boundary
+    Run controlled ablations. Change one factor at a time and retain machine-readable
+    results so an apparent improvement cannot be attributed to another change.
+
+    Generator ablations:
+    1. Current molecule generation with equal amounts.
+    2. Current molecules with only a heavy-tailed amount distribution.
+    3. Context-specific atom inventory with equal amounts.
+    4. Context-specific atom inventory with heavy-tailed amounts.
+    5. Context-specific size/topology distributions while atom distribution stays
+       fixed.
+    6. Each viable initial-state generator at reaction depths 0/16/64/256.
+
+    Primitive and reaction-kernel audits:
+    - Enumerate all 256 byte-atom types and their legal local pair/site contexts.
+      Group response-equivalent cases and prove whether each equivalence follows
+      from identical primitive fields or is introduced by normalization/weighting.
+    - Measure collisions and rank loss independently in `_computeFormalFields()`,
+      `_formalEnergy()`, `_siteCompatibility()`, candidate barriers,
+      `evaluateTransitionCandidate()`, and final transition selection.
+    - Report how often `_formalEnergy()` and barriers clamp to 0 or 1, whether molecule
+      size changes energy scale, and whether fragmentation changes energy merely by
+      changing the number of independently normalized product molecules.
+    - Test spectator invariance: adding the same unchanged molecule to both sides of
+      a reaction must not change `deltaE` or candidate ordering.
+    - Test concentration sensitivity independently from structural compatibility.
+      Splitting one species across duplicate map entries must change nothing; scaling
+      all amounts must follow the explicitly documented concentration semantics.
+
+    Decision gates:
+    - If exact transition responses separate but traits/ecology collapse, keep the
+      reaction kernel and replace only projections and consumers.
+    - If exact transition responses already collapse, repair energy, compatibility,
+      barrier, or selection before touching generation again.
+    - If exact chemistry separates but fixed-genotype cell traces collapse, repair
+      receptor/control bandwidth rather than the molecule model.
+    - If all causal layers separate and only current generated contexts collapse,
+      replace only the generator.
+    - Do not proceed with a combined production design until the first collapsing
+      boundary is identified by an ablation.
+
+*** TODO Phase 3: Repair the reaction kernel only if Phase 2 requires it
+    The current normalized formal energy and weighted compatibility equations are
+    hypotheses, not protected outputs. Preserve their useful local fields but remove
+    any demonstrated many-to-one causal bottleneck.
+
+    Candidate correction to test against the unchanged generator:
+    - Compute an unbounded internal reaction energy as additive atom-local, bond-local,
+      formal-charge, and topology terms. Normalize only diagnostic/UI projections,
+      never the reactant/product energy used for `deltaE`.
+    - Derive `deltaE` from exact raw product minus reactant energy. Unchanged spectator
+      terms must cancel exactly and conserved atom baselines must not reward splitting
+      or merging molecules.
+    - Derive activation from the local neighborhood actually changed by the rewrite,
+      including broken/formed bond terms, local valence, charge redistribution,
+      steric accessibility, and topology strain. Do not use whole-molecule trait
+      means as a substitute for the changed site.
+    - Keep candidate legality and chemistry ranking separate. Concentration controls
+      reaction propensity/extent after a candidate is legal; it must not make an
+      incompatible site chemically compatible.
+    - A catalyst must match and alter the barrier of a specific legal transition while
+      remaining materially unchanged. A generic scalar drive must not uniformly
+      subtract from unrelated barriers.
+    - Preserve deterministic runtime through stable propensity accumulation and
+      structural tie keys. Do not introduce unseeded runtime randomness.
+
+    Reject this correction if it merely spreads numeric values while exact reaction
+    operators, products, and fixed-cell traces remain behaviorally overlapping.
+
+*** TODO Phase 4: Replace the generator only after the kernel passes
+    Implement a whole-context generator rather than independent item generation.
+
+    Required properties:
+    - One seed deterministically defines a correlated primitive atom inventory and
+      finite total concentration in the fixed context volume.
+    - Initial species are constructed from that inventory without assigning desired
+      traits or biological roles. Atom and formal-charge inventory is exact and
+      serializable before any optional reaction step.
+    - Species concentrations are non-equal and broad enough that dominant and trace
+      chemistry can exist, but concentration parameters are global generator rules,
+      not hidden per-context archetype labels.
+    - Species count is not part of context identity or preview layout. The data
+      contract must accept one or many species; mobile simulation may keep a bounded
+      active set through explicit concentration/propensity rules without changing the
+      stored source context.
+    - Reaction burn-in remains disabled unless the 0/16/64/256 experiment shows that
+      it improves or preserves behavioral separation and does not create attractor
+      collapse. The current 16-event result fails this gate.
+    - Generated contexts are never selected or rejected because they hit desired
+      trait-vector, color, phenotype, or preview targets. Reject only invalid,
+      non-conserved, non-canonical, or exact duplicate outputs.
+
+*** TODO Phase 5: Replace lossy causal projections after chemistry separates
+    - Keep the exact species map and exact transition kernel authoritative.
+    - Retain molecule-local fields and traits only where the audit proves that their
+      consumer needs those exact measurements.
+    - Replace mean-of-means context control with the smallest bounded projection that
+      preserves the verified reaction and fixed-cell response ordering. Select its
+      fields from audit evidence; do not reserve 64 slots first and invent formulas
+      to fill them.
+    - Receptor reads must integrate binding/compatibility against actual local species
+      and concentrations. Global context averages must not choose a molecule or stand
+      in for binding occupancy.
+    - Growth, transfer, reproduction, and mutation must consume actual material flux,
+      accepted reaction events, receptor state, or explicitly verified projections.
+      Remove direct use of named trait averages when no causal measurement supports it.
+    - Build the minimal context-card preview only after the causal projection passes.
+      The preview must visualize the same verified bounded response and must not add
+      identity hashes, per-molecule rows, decorative noise, or labels to manufacture
+      visible difference.
+
+*** Acceptance gates
+    Correctness:
+    - Exact replay produces identical contexts, candidate order, products, reaction
+      traces, cell traces, and projections.
+    - Every accepted generation/reaction path conserves weighted atom inventory and
+      formal charge to 1e-12 or better; integer molecule rewrites conserve exactly.
+    - Reaction `deltaE` passes spectator, entry-splitting, ordering, and serialization
+      invariance tests.
+
+    Behavioral separation:
+    - For both exact reaction responses and fixed-genotype cell traces, the 10th
+      percentile between-family distance must exceed the 90th percentile within-family
+      distance. The sparse-inventory prototype fails this gate and is not shippable.
+    - If burn-in is retained, the separation gate must pass at 0, 16, 64, and 256
+      events, and between/within separation must not decrease with depth beyond the
+      confidence interval reported by the audit.
+    - A bounded production projection must retain reaction-response pair ordering with
+      Spearman correlation at least 0.90 and must independently pass the same family
+      separation gate. Structural hashes cannot contribute to this score.
+    - Fixed-genotype tests must demonstrate that context differences reach actual
+      receptor/reaction/material/topology traces rather than only diagnostic vectors.
+
+    Bounds and migration:
+    - Runtime reaction selection remains bounded by indexed local sites and fixed
+      candidate budgets; no production cell tick performs all-species pair scans.
+    - Record chemistry profiling before each causal change and reject unexplained hot
+      path regressions. The offline oracle is exempt from runtime budgets.
+    - Add an explicit chemistry-algebra version before changing persisted context
+      behavior. Decide and document whether canonical context hashes include this
+      version; never silently reinterpret minted/saved chemistry across incompatible
+      algebra versions.
+    - Update `src/flower/README.md`, `scripts/README.md`, projection audits, core
+      invariants, persistence fixtures, and the system Chemistry/GeneVM workflow only
+      after the corresponding implementation phase is accepted.
+
+*** Agent Notes
+    [2026-07-15] Reframed context diversity as a measured causal-boundary problem
+    Files changed: src/flower/TODO.org
+    Docs updated: src/flower/TODO.org (COMPONENT task plan)
+    Notes: Recorded the current 0.996 context-trait convergence and the isolated sparse-inventory experiment. The experiment disproved generator-only burn-in as a sufficient fix: atom inventories separated, but reaction responses overlapped and burn-in reduced separation. Added staged generator/kernel/projection ablations, explicit decision gates, conservation and invariance checks, fixed-genotype causal traces, behavioral separation thresholds, runtime bounds, and versioned persistence requirements. Phase headings are actionable Org tasks; acceptance gates are a plain criteria subsection. No chemistry implementation or app source changed.
+    Status: WAITING
+
 ** TODO Formalize emergent chemistry algebra and projection language
    [2026-07-09] Proper implementation task for the next chemistry model pass.
    Status: TODO
