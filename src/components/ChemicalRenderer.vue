@@ -22,6 +22,9 @@
         <button type="button" @click="cycleLabels" class="fc-control h-9 px-3" aria-label="Change molecule labels">
           Labels: {{ ['Off', 'Topology', 'Full'][showLabels] }}
         </button>
+        <button type="button" @click="toggleMotifDisplay" class="fc-control h-9 px-3" :class="{ 'fc-control-primary': motifDisplayMode }" aria-label="Toggle motif fingerprint display mode">
+          Motifs: {{ motifDisplayMode ? 'On' : 'Off' }}
+        </button>
         <button type="button" @click="reactRandomPair" class="fc-control fc-control-primary h-9 px-3"><Zap :size="13" />React</button>
         <button type="button" @click="addRandomChemicals" class="fc-control fc-control-accent h-9 px-3"><Shuffle :size="13" />Random</button>
         <button type="button" @click="saveCurrentContext" title="Keep session context" aria-label="Keep session context" class="fc-icon-button !h-9 !w-9 text-primary-300">
@@ -46,15 +49,114 @@
     />
     <div class="absolute bottom-2 inset-x-2 pointer-events-auto fc-surface flex flex-col z-50 transition-[height] duration-300 overflow-hidden" :class="isFolded ? 'h-12' : 'h-[62%] max-h-[calc(100%_-_3.5rem)]'">
       <div class="flex items-center justify-between px-2 h-12 shrink-0 border-b border-glass-border bg-dark-950 cursor-pointer" @click="isFolded = !isFolded">
-        <div class="fc-segmented flex-1" @click.stop>
-          <button v-for="t in ['Builder', 'Registry', 'Motifs', 'Logs']" :key="t" type="button" @click="activeTab = t" :class="{ active: activeTab === t }">{{ t }}</button>
+        <div v-if="motifDisplayMode" class="flex min-w-0 flex-1 items-center gap-2" @click.stop>
+          <div class="min-w-0 flex-1">
+            <b class="block truncate text-[11px] uppercase tracking-wider text-primary-200">Motif fingerprint display</b>
+            <small class="block truncate text-[9px] text-white/40">Static snapshot from current molecules; refresh after edits.</small>
+          </div>
+          <button type="button" class="fc-control h-8 px-2" @click="refreshMotifSnapshot">Refresh</button>
+          <button type="button" class="fc-control h-8 px-2" @click="motifDisplayMode = false">Close</button>
+        </div>
+        <div v-else class="fc-segmented flex-1" @click.stop>
+          <button v-for="t in ['Builder', 'Registry', 'Logs']" :key="t" type="button" @click="activeTab = t" :class="{ active: activeTab === t }">{{ t }}</button>
         </div>
         <div class="ml-2 w-9 h-9 rounded-lg border border-glass-border bg-dark-800 flex-center text-dark-300 transition-transform duration-300" :class="{ 'rotate-180': isFolded }">
           <ChevronDown :size="16" />
         </div>
       </div>
       <div v-if="!isFolded" class="flex-1 overflow-hidden flex flex-col animate-in fade-in duration-300">
-        <div v-if="activeTab === 'Builder'" class="flex-1 flex flex-col overflow-hidden">
+        <div v-if="motifDisplayMode" class="flex-1 flex flex-col overflow-hidden">
+          <div class="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3">
+            <p v-if="!contextMolecules.length" class="fc-empty">No molecules in this context.</p>
+            <template v-else-if="motifSnapshot">
+              <div class="grid grid-cols-3 gap-2">
+                <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
+                  <small class="block text-[8px] uppercase tracking-wider text-white/40">Fingerprint</small>
+                  <strong class="mt-1 block text-[11px] text-primary-300">{{ motifSnapshot.version }}</strong>
+                </div>
+                <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
+                  <small class="block text-[8px] uppercase tracking-wider text-white/40">Scope</small>
+                  <strong class="mt-1 block text-[12px] text-white">{{ selectedMotifView.title }}</strong>
+                </div>
+                <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
+                  <small class="block text-[8px] uppercase tracking-wider text-white/40">Features</small>
+                  <strong class="mt-1 block text-[13px] text-white">{{ selectedMotifView.featureCount }}</strong>
+                </div>
+              </div>
+
+              <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
+                <div class="mb-2 flex items-center justify-between gap-2">
+                  <h3 class="text-[11px] uppercase tracking-wider text-white/70">Analyzed molecules</h3>
+                  <small class="text-[9px] text-white/40">{{ motifSnapshot.molecules.length }} molecules</small>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    class="rounded-lg border px-2.5 py-1.5 text-left"
+                    :class="selectedMotifScope === 'context' ? 'border-primary-400 bg-primary-400/10 text-primary-200' : 'border-glass-border bg-dark-800 text-white/65'"
+                    @click="selectedMotifScope = 'context'"
+                  >
+                    <span class="block text-[10px]">Context mixture</span>
+                    <small class="block text-[8px] text-white/40">{{ motifSnapshot.context.featureCount }} features</small>
+                  </button>
+                  <button
+                    v-for="molecule in motifSnapshot.molecules"
+                    :key="molecule.id"
+                    type="button"
+                    class="rounded-lg border px-2.5 py-1.5 text-left"
+                    :class="selectedMotifScope === molecule.id ? 'border-primary-400 bg-primary-400/10 text-primary-200' : 'border-glass-border bg-dark-800 text-white/65'"
+                    @click="selectedMotifScope = molecule.id"
+                  >
+                    <span class="block text-[10px]">M{{ molecule.index + 1 }} · {{ molecule.atomCount }} atoms</span>
+                    <small class="block max-w-[9rem] truncate text-[8px] text-white/40">{{ molecule.notation }}</small>
+                  </button>
+                </div>
+              </div>
+
+              <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
+                <div class="mb-2 flex items-center justify-between gap-2">
+                  <h3 class="text-[11px] uppercase tracking-wider text-white/70">Feature families</h3>
+                  <button type="button" class="text-[9px] text-primary-300" @click="selectedMotifKind = 'all'">All</button>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button
+                    v-for="row in selectedMotifView.kindRows"
+                    :key="row.kind"
+                    type="button"
+                    class="rounded-lg border px-2.5 py-1.5 text-left"
+                    :class="selectedMotifKind === row.kind ? 'border-primary-400 bg-primary-400/10 text-primary-200' : 'border-glass-border bg-dark-800 text-white/65'"
+                    @click="selectedMotifKind = row.kind"
+                  >
+                    <span class="block text-[10px]">{{ row.label }}</span>
+                    <small class="block text-[8px] text-white/40">{{ row.count }} · {{ row.weight }}</small>
+                  </button>
+                </div>
+              </div>
+
+              <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
+                <div class="mb-2 flex items-center justify-between gap-2">
+                  <h3 class="text-[11px] uppercase tracking-wider text-white/70">{{ selectedMotifKind === 'all' ? 'Strongest motif signals' : motifKindLabel(selectedMotifKind) }}</h3>
+                  <small class="text-[9px] text-white/40">Snapshot weights; not live physics data</small>
+                </div>
+                <div class="space-y-2">
+                  <article v-for="feature in selectedMotifFeatures" :key="feature.key" class="rounded-lg border border-white/10 bg-black/25 p-2.5">
+                    <div class="mb-1 flex items-center justify-between gap-2">
+                      <span class="text-[10px] text-primary-200">{{ motifKindLabel(feature.kind) }}</span>
+                      <strong class="font-mono text-[10px] text-white">{{ feature.weight.toFixed(5) }}</strong>
+                    </div>
+                    <p class="text-[11px] leading-relaxed text-white/70">{{ feature.description }}</p>
+                    <small class="mt-1 block break-all font-mono text-[8px] text-white/30">{{ feature.kind }}</small>
+                  </article>
+                </div>
+              </div>
+            </template>
+            <div v-else class="rounded-xl border border-glass-border bg-dark-900 p-4">
+              <p class="mb-3 text-[11px] leading-relaxed text-white/60">Motif display uses an explicit snapshot so molecule layout physics cannot recursively recompute the fingerprint.</p>
+              <button type="button" class="fc-control fc-control-primary h-9 px-3" @click="refreshMotifSnapshot">Analyze current molecules</button>
+            </div>
+          </div>
+        </div>
+        <div v-else-if="activeTab === 'Builder'" class="flex-1 flex flex-col overflow-hidden">
           <div class="flex-1 p-2 flex flex-col gap-2 overflow-y-auto custom-scrollbar">
             <div class="flex flex-col gap-2">
               <div class="h-40 rounded-xl bg-black/75 border border-glass-border relative overflow-hidden shrink-0 shadow-inner">
@@ -88,7 +190,7 @@
             <div class="flex-1 min-h-[260px]"><PeriodicTable @select-element="addAtomByType" /></div>
           </div>
         </div>
-        <div v-if="activeTab === 'Registry'" class="flex-1 flex flex-col overflow-hidden">
+        <div v-if="!motifDisplayMode && activeTab === 'Registry'" class="flex-1 flex flex-col overflow-hidden">
           <div class="flex-1 overflow-y-auto custom-scrollbar p-3">
             <p v-if="!contextMolecules.length" class="fc-empty">No molecules in this context.</p>
             <div class="flex flex-wrap gap-2">
@@ -109,65 +211,7 @@
             </div>
           </div>
         </div>
-        <div v-if="activeTab === 'Motifs'" class="flex-1 flex flex-col overflow-hidden">
-          <div class="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3">
-            <p v-if="!contextMolecules.length" class="fc-empty">No molecules in this context.</p>
-            <template v-else>
-              <div class="grid grid-cols-3 gap-2">
-                <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
-                  <small class="block text-[8px] uppercase tracking-wider text-white/40">Fingerprint</small>
-                  <strong class="mt-1 block text-[11px] text-primary-300">{{ motifFingerprint.version }}</strong>
-                </div>
-                <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
-                  <small class="block text-[8px] uppercase tracking-wider text-white/40">Features</small>
-                  <strong class="mt-1 block text-[13px] text-white">{{ motifFingerprint.features.length }}</strong>
-                </div>
-                <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
-                  <small class="block text-[8px] uppercase tracking-wider text-white/40">Molecules</small>
-                  <strong class="mt-1 block text-[13px] text-white">{{ contextMolecules.length }}</strong>
-                </div>
-              </div>
-
-              <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
-                <div class="mb-2 flex items-center justify-between gap-2">
-                  <h3 class="text-[11px] uppercase tracking-wider text-white/70">Feature families</h3>
-                  <button type="button" class="text-[9px] text-primary-300" @click="selectedMotifKind = 'all'">All</button>
-                </div>
-                <div class="flex flex-wrap gap-1.5">
-                  <button
-                    v-for="row in motifKindRows"
-                    :key="row.kind"
-                    type="button"
-                    class="rounded-lg border px-2.5 py-1.5 text-left"
-                    :class="selectedMotifKind === row.kind ? 'border-primary-400 bg-primary-400/10 text-primary-200' : 'border-glass-border bg-dark-800 text-white/65'"
-                    @click="selectedMotifKind = row.kind"
-                  >
-                    <span class="block text-[10px]">{{ row.label }}</span>
-                    <small class="block text-[8px] text-white/40">{{ row.count }} · {{ row.weight }}</small>
-                  </button>
-                </div>
-              </div>
-
-              <div class="rounded-xl border border-glass-border bg-dark-900 p-3">
-                <div class="mb-2 flex items-center justify-between gap-2">
-                  <h3 class="text-[11px] uppercase tracking-wider text-white/70">{{ selectedMotifKind === 'all' ? 'Strongest motif signals' : motifKindLabel(selectedMotifKind) }}</h3>
-                  <small class="text-[9px] text-white/40">weight is normalized sparse contribution</small>
-                </div>
-                <div class="space-y-2">
-                  <article v-for="feature in motifFeatureRows" :key="feature.key" class="rounded-lg border border-white/10 bg-black/25 p-2.5">
-                    <div class="mb-1 flex items-center justify-between gap-2">
-                      <span class="text-[10px] text-primary-200">{{ motifKindLabel(feature.kind) }}</span>
-                      <strong class="font-mono text-[10px] text-white">{{ feature.weight.toFixed(5) }}</strong>
-                    </div>
-                    <p class="text-[11px] leading-relaxed text-white/70">{{ feature.description }}</p>
-                    <small class="mt-1 block break-all font-mono text-[8px] text-white/30">{{ feature.kind }}</small>
-                  </article>
-                </div>
-              </div>
-            </template>
-          </div>
-        </div>
-        <div v-if="activeTab === 'Logs'" class="flex-1 flex flex-col overflow-hidden">
+        <div v-if="!motifDisplayMode && activeTab === 'Logs'" class="flex-1 flex flex-col overflow-hidden">
           <div class="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-2">
             <p v-if="!reactionLogs.length" class="fc-empty">No reactions yet.</p>
             <div v-for="(log, lIdx) in reactionLogs" :key="lIdx" class="p-3 rounded-xl bg-dark-900 border border-glass-border flex flex-col gap-2">
@@ -238,7 +282,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref, computed, watch, nextTick } from "vue";
+import { onMounted, ref, computed, watch, nextTick, toRaw } from "vue";
 import { ChevronDown, FolderOpen, Save, Shuffle, Trash2, X, Zap } from "lucide-vue-next";
 import { Chemical } from "../flower/chemical.js";
 import PeriodicTable from "./lab/PeriodicTable.vue";
@@ -254,6 +298,9 @@ const chemicalStore = useChemicalStore();
 const uiStore = useUiStore();
 const isFolded = ref(true);
 const activeTab = ref('Builder');
+const motifDisplayMode = ref(false);
+const motifSnapshot = ref(null);
+const selectedMotifScope = ref('context');
 const selectedMotifKind = ref('all');
 const showLabels = ref(1);
 const showLoadContextModal = ref(false);
@@ -336,13 +383,9 @@ function motifKindLabel(kind) {
   return MOTIF_KIND_LABELS[kind] || kind;
 }
 
-const motifFingerprint = computed(() => buildChemicalMotifFingerprint(
-  contextMolecules.value.map((chemical) => ({ chemical, amount: 1 })),
-));
-
-const motifKindRows = computed(() => {
+function motifKindRowsFor(features) {
   const rows = new Map();
-  for (const feature of motifFingerprint.value.features) {
+  for (const feature of features || []) {
     const row = rows.get(feature.kind) || { kind: feature.kind, label: motifKindLabel(feature.kind), count: 0, weight: 0 };
     row.count += 1;
     row.weight += feature.weight;
@@ -351,9 +394,87 @@ const motifKindRows = computed(() => {
   return [...rows.values()]
     .map((row) => ({ ...row, weight: row.weight.toFixed(4) }))
     .sort((left, right) => Number(right.weight) - Number(left.weight) || left.label.localeCompare(right.label));
+}
+
+function cloneChemicalForMotif(source, index) {
+  const raw = toRaw(source);
+  const clone = new Chemical(`motif_snapshot_${index}`);
+  clone.nodes = (raw.nodes || []).map((node, nodeIndex) => ({
+    id: Number.isFinite(node.id) ? node.id : nodeIndex,
+    atomId: `motif_snapshot_${index}_${nodeIndex}`,
+    type: node.type,
+    charge: node.charge || 0,
+    chirality: node.chirality || 0,
+  }));
+  clone.edges = (raw.edges || []).map((edge) => {
+    if (Array.isArray(edge)) return [edge[0], edge[1], edge[2] || 0];
+    return [edge.a, edge.b, edge.type || 0];
+  });
+  clone.topology = [];
+  clone.initTopology?.();
+  return clone;
+}
+
+function summarizeMotifFingerprint(fingerprint) {
+  return {
+    version: fingerprint.version,
+    featureCount: fingerprint.features.length,
+    features: fingerprint.features.slice(0, 96),
+    kindRows: motifKindRowsFor(fingerprint.features),
+  };
+}
+
+function refreshMotifSnapshot() {
+  const molecules = contextMolecules.value.map((chemical, index) => {
+    const clone = cloneChemicalForMotif(chemical, index);
+    const fingerprint = buildChemicalMotifFingerprint([{ chemical: clone, amount: 1 }]);
+    return {
+      id: `molecule:${index}`,
+      index,
+      notation: clone.generateRationalNotation(0),
+      atomCount: clone.nodes.length,
+      bondCount: clone.edges.length,
+      ...summarizeMotifFingerprint(fingerprint),
+    };
+  });
+  const contextFingerprint = buildChemicalMotifFingerprint(molecules.map((molecule) => ({
+    chemical: cloneChemicalForMotif(contextMolecules.value[molecule.index], molecule.index),
+    amount: 1,
+  })));
+  motifSnapshot.value = {
+    version: contextFingerprint.version,
+    context: {
+      id: 'context',
+      title: 'Context mixture',
+      ...summarizeMotifFingerprint(contextFingerprint),
+    },
+    molecules,
+  };
+  selectedMotifScope.value = 'context';
+  selectedMotifKind.value = 'all';
+}
+
+function toggleMotifDisplay() {
+  motifDisplayMode.value = !motifDisplayMode.value;
+  if (motifDisplayMode.value) {
+    isFolded.value = false;
+    refreshMotifSnapshot();
+  }
+}
+
+const selectedMotifView = computed(() => {
+  const snapshot = motifSnapshot.value;
+  if (!snapshot) return { title: 'No snapshot', featureCount: 0, features: [], kindRows: [] };
+  if (selectedMotifScope.value === 'context') return snapshot.context;
+  const molecule = snapshot.molecules.find((entry) => entry.id === selectedMotifScope.value);
+  if (!molecule) return snapshot.context;
+  return {
+    ...molecule,
+    title: `M${molecule.index + 1} · ${molecule.atomCount} atoms / ${molecule.bondCount} bonds`,
+  };
 });
 
-const motifFeatureRows = computed(() => motifFingerprint.value.features
+const selectedMotifFeatures = computed(() => selectedMotifView.value.features
   .filter((feature) => selectedMotifKind.value === 'all' || feature.kind === selectedMotifKind.value)
   .slice(0, 48));
 
