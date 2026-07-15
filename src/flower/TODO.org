@@ -31,6 +31,11 @@
    - Runtime pairing covers distinct stored species but not two units of the same stored
      species. Cross-molecule edits are limited to synthesis and one-break/one-form exchange;
      charge transfer is intramolecular and reaction extent assumes unit reactant multiplicity.
+   - Current response geometry is exploratory only: it samples too few contexts for
+     categorization, rescales amount as an assumed-volume diagnostic while runtime has no
+     independent volume state, and cannot validate descriptions or UI classes.
+   - The shared C64 context card is a provisional bounded ecology preview, not a causal
+     response fingerprint. Emergent categorization and human descriptions are not achieved.
 
    Context representation:
    - The authoritative context is the complete, versioned chemical boundary condition:
@@ -360,7 +365,7 @@
     [2026-07-15] Retracted invalid response organization
     Files changed: scripts/audit-projections.mjs, src/components/ui/ChemistryContextCard.vue, src/components/ui/ChemicalTag.vue, src/components/ui/ChemicalModal.vue
     Docs updated: src/flower/README.md, scripts/README.md, src/components/ui/README.md, src/flower/TODO.org
-    Notes: Removed hard-coded response labels and UI category fallbacks. The context card now exposes only a provisional response map. The audit freezes `fc-response-geometry-1` with volume/concentration scaling, source-only and perturbant-only controls, calibration versus held-out contrasts, continuous dispersion, cluster candidates, uncertainty, and novelty reporting; it does not publish human chemistry classes.
+    Notes: Removed hard-coded response labels and UI category fallbacks. The context card now exposes only a provisional C64 ecology map. The audit keeps `fc-response-geometry-1` as an exploratory diagnostic with assumed-volume/concentration scaling, source-only and perturbant-only controls, and an empty-system baseline; it no longer emits self-fit cluster, uncertainty, novelty, or class outputs.
     Status: WAITING
 
 ** WAITING Validate qualified chemistry through fixed biological probes
