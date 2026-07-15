@@ -69,6 +69,10 @@
          are encoded together instead of averaged as independent marginals. Use it for
          source-space distance, attribution, and provisional grouping only; it is not a
          category system until response-fingerprint validation supports the groups.
+   - [X] Promote motif fingerprinting to a stronger source-space categorization vector:
+         expose explicit supply/concentration-scale features, use a larger 512-slot sketch
+         only as a compatibility projection, audit sparse feature-weight distances directly,
+         and rank same/distinct pair opportunities before applying bounded truncation.
 
    Reaction-kernel correction (only if the audit localizes the first collapse here):
    - Preserve or reduce the current hot-path work envelope. Richer chemistry must reuse a
@@ -252,6 +256,13 @@
     Files changed: src/flower/chemicalMotifFingerprint.js, scripts/audit-projections.mjs, tests/mvp/chemicalMotifFingerprint.spec.ts
     Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
     Notes: Added `fc-chemical-motif-fingerprint-1`, a sparse source-context fingerprint over rooted energy-decorated graph motifs plus unary, distinct-pair, and same-species opportunity spectra. Motif tokens couple atom type, valence, bond order, charge, free valence, accessibility, strain, cycle/branch state, and local field state. The module emits a 128-slot sketch for audits, sparse weights for distance, attribution deltas for descriptions, and deterministic provisional groups without category names. Tests cover order/split invariance, chain-versus-ring topology separation, same-topology charge/bond-order separation, attribution text, and deterministic grouping. `npm run audit:projections` shows motifFingerprint effective rank near `9.8`, but inventory-flux response correlation is `0.411` versus proceduralContext `0.558`, C64 `0.455`, and Descriptor8 `0.503`, so the layer is more expressive but not yet response-aligned or category-qualified.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Strengthened sparse chemistry motif fingerprint geometry
+    Files changed: src/flower/chemicalMotifFingerprint.js, scripts/audit-projections.mjs, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-2`. Added explicit `context.scale` features for total supply, mixture entropy, and per-species supply so equal-proportion sources at different absolute quantities no longer collapse. Increased the compatibility sketch to 512 slots while keeping sparse `featureWeights` as the authoritative comparison representation. Ranked same-species and distinct-species pair opportunity candidates by computed potential/quantity score before truncation, so zero/weak early traversal candidates cannot consume the bounded pair budget. `npm run audit:projections` now reports sparse motif fingerprint dispersion and response-distance correlation separately from `motifFingerprintSketch`; inventory-flux sparse distance averaged `0.8991`, sparse response correlation was `0.351`, and sketch response correlation was `0.405`. Targeted chemistry tests, full MVP tests, and projection audit passed. This improves source-space categorization geometry but still does not qualify UI category names or phenotype claims.
     Status: WAITING
 
 *** Agent Notes
