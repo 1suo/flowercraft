@@ -135,6 +135,8 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/parentGardenRefs[\s\S]*gardenCopies[\s\S]*retainedCopy[\s\S]*lineageOwnership\(parent, userId[\s\S]*permissions\.extend/);
     expect(lineageApiSource).toMatch(/action === 'loadNode'[\s\S]*lineageOwnership\(node, userId,[\s\S]*permissions\.view/);
     expect(lineageStoreSource).toMatch(/const resolvedId = saved\.node\.id !== node\.id[\s\S]*nodes\.value\[resolvedId\]/);
+    expect(lineageStoreSource).toMatch(/localPath\[pathIndex\] = nodes\.value\[resolvedId\]/);
+    expect(lineageStoreSource).toMatch(/let node = nodes\.value\[unminted\[index\]\.id\] \|\| unminted\[index\][\s\S]*lineageAction\('recoverTon', \{ nodeId: node\.id/);
   });
 
   it('records each confirmed creator mint idempotently from authoritative TON attachment', () => {
