@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Chemical } from '../../src/flower/chemical.js';
+import { generateContextContract } from '../../src/flower/contextChemistry.js';
 import {
   CHEMICAL_MOTIF_FINGERPRINT_VERSION,
   buildChemicalMotifFingerprint,
@@ -43,11 +44,12 @@ describe('chemical motif fingerprint', () => {
     ));
 
     expect(fingerprint.version).toBe(CHEMICAL_MOTIF_FINGERPRINT_VERSION);
-    expect(fingerprint.vector).toHaveLength(128);
+    expect(fingerprint.vector).toHaveLength(512);
     expect(fingerprint.vector.every((value) => Number.isFinite(value))).toBe(true);
     expect(fingerprint.features.length).toBeGreaterThan(6);
     expect(fingerprint.features.some((feature) => feature.kind === 'motif.family')).toBe(true);
     expect(fingerprint.features.some((feature) => feature.kind.startsWith('opportunity.'))).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind === 'context.scale')).toBe(true);
     expect(Object.keys(fingerprint).join(' ')).not.toMatch(/category|class/i);
   });
 
@@ -105,6 +107,39 @@ describe('chemical motif fingerprint', () => {
     expect(chemicalMotifFingerprintDistance(neutral, doubleBonded)).toBeGreaterThan(0.1);
     expect(chargedExplanation.map((item) => item.description).join(' ')).toMatch(/positive|negative|charge/i);
     expect(doubleExplanation.map((item) => item.key).join(' ')).toMatch(/order2|bond/i);
+  });
+
+  it('keeps absolute source supply visible instead of normalizing it away', () => {
+    const chemical = makeChemical('motif-scale-chain', [[0, 1], [1, 2], [2, 3]]);
+    const trace = buildChemicalMotifFingerprint(sourceFrom(chemical, 1));
+    const abundant = buildChemicalMotifFingerprint(sourceFrom(chemical, 64));
+    const explanation = explainChemicalMotifDifference(trace, abundant, { limit: 8 });
+
+    expect(trace.source.totalQuantity).toBe(1);
+    expect(abundant.source.totalQuantity).toBe(64);
+    expect(chemicalMotifFingerprintDistance(trace, abundant)).toBeGreaterThan(0.08);
+    expect(explanation.map((item) => item.description).join(' ')).toMatch(/supply|concentration/i);
+  });
+
+  it('ranks pair opportunities before applying the pair limit', () => {
+    const ring = { chemical: makeChemical('motif-limited-ring', [[0, 1], [1, 2], [2, 3], [3, 0]]), amount: 1 };
+    const open = { chemical: makeChemical('motif-limited-open', []), amount: 32 };
+    const fingerprint = buildChemicalMotifFingerprint([ring, open], { pairLimit: 1 });
+    const pairFeatures = fingerprint.features.filter((feature) => feature.kind.startsWith('opportunity.pair.'));
+
+    expect(pairFeatures).toHaveLength(1);
+    expect(pairFeatures[0].description).toMatch(/open neutral and open neutral/);
+  });
+
+  it('separates generated source contexts beyond fixed toy molecules', () => {
+    const first = buildChemicalMotifFingerprint(generateContextContract(1009).species);
+    const second = buildChemicalMotifFingerprint(generateContextContract(8928).species);
+    const explanation = explainChemicalMotifDifference(first, second, { limit: 12 });
+
+    expect(first.features.length).toBeGreaterThan(40);
+    expect(second.features.length).toBeGreaterThan(40);
+    expect(chemicalMotifFingerprintDistance(first, second)).toBeGreaterThan(0.1);
+    expect(explanation.length).toBeGreaterThan(4);
   });
 
   it('can form deterministic provisional groups from sparse motif distances', () => {

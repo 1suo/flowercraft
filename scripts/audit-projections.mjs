@@ -19,6 +19,7 @@ import {
 } from '../src/flower/chemicalContextAnalysis.js';
 import {
   buildChemicalMotifFingerprint,
+  chemicalMotifFingerprintDistance,
 } from '../src/flower/chemicalMotifFingerprint.js';
 
 const DESCRIPTOR_LABELS = [
@@ -692,6 +693,16 @@ function pairwiseRmsDistances(vectors) {
   return distances;
 }
 
+function pairwiseDistances(items, distanceFn) {
+  const distances = [];
+  for (let left = 0; left < items.length; left++) {
+    for (let right = left + 1; right < items.length; right++) {
+      distances.push(distanceFn(items[left], items[right]));
+    }
+  }
+  return distances;
+}
+
 function ranks(values) {
   const ordered = values
     .map((value, index) => ({ value, index }))
@@ -718,6 +729,30 @@ function distanceRankCorrelation(reference, projection) {
     value,
     projectionRanks[index],
   ])).toFixed(3);
+}
+
+function distanceRankCorrelationByMetric(reference, projection, distanceFn) {
+  const sampleCount = Math.min(reference.length, projection.length);
+  const referenceDistances = pairwiseRmsDistances(reference.slice(0, sampleCount));
+  const projectionDistances = pairwiseDistances(projection.slice(0, sampleCount), distanceFn);
+  if (referenceDistances.length < 3) return 0;
+  const referenceRanks = ranks(referenceDistances);
+  const projectionRanks = ranks(projectionDistances);
+  return +correlation(referenceRanks.map((value, index) => [
+    value,
+    projectionRanks[index],
+  ])).toFixed(3);
+}
+
+function sparseFingerprintDispersion(fingerprints) {
+  return {
+    samples: fingerprints.length,
+    representation: 'sparse featureWeights',
+    featureCount: summarize(fingerprints.map((fingerprint) => Object.keys(fingerprint.featureWeights || {}).length), 3),
+    totalQuantity: summarize(fingerprints.map((fingerprint) => fingerprint.source?.totalQuantity || 0), 4),
+    sparseDistance: summarize(pairwiseDistances(fingerprints, chemicalMotifFingerprintDistance), 4),
+    sketch: vectorDispersion(fingerprints.map((fingerprint) => fingerprint.vector || [])),
+  };
 }
 
 function buildConvergenceContext(seed, variant) {
@@ -989,12 +1024,13 @@ async function chemistryConvergenceAudit() {
         runtimeKernel: [],
         runtimeTrajectory: [],
         proceduralContext: [],
-        motifFingerprint: [],
+        motifFingerprintSketch: [],
         c64: [],
         descriptor8: [],
         receptors: [],
         fixedGenotype: [],
       };
+      const motifFingerprints = [];
       const legalPct = { permissive: [], runtime: [], trajectory: [] };
       const amountSaturation = [];
 
@@ -1006,7 +1042,9 @@ async function chemistryConvergenceAudit() {
         layers.traitMoments.push(weightedTraitMoments(source));
         const projection = projectionResponse(source, genotype, contract);
         layers.proceduralContext.push(analyzeChemicalContext(source).vector);
-        layers.motifFingerprint.push(buildChemicalMotifFingerprint(source).vector);
+        const motifFingerprint = buildChemicalMotifFingerprint(source);
+        motifFingerprints.push(motifFingerprint);
+        layers.motifFingerprintSketch.push(motifFingerprint.vector);
         layers.c64.push(projection.c64);
         layers.descriptor8.push(projection.descriptor8);
         layers.receptors.push(projection.receptors);
@@ -1046,15 +1084,19 @@ async function chemistryConvergenceAudit() {
         },
         responseDistanceCorrelation: {
           proceduralContext: distanceRankCorrelation(layers.runtimeTrajectory, layers.proceduralContext),
-          motifFingerprint: distanceRankCorrelation(layers.runtimeTrajectory, layers.motifFingerprint),
+          motifFingerprint: distanceRankCorrelationByMetric(layers.runtimeTrajectory, motifFingerprints, chemicalMotifFingerprintDistance),
+          motifFingerprintSketch: distanceRankCorrelation(layers.runtimeTrajectory, layers.motifFingerprintSketch),
           c64: distanceRankCorrelation(layers.runtimeTrajectory, layers.c64),
           descriptor8: distanceRankCorrelation(layers.runtimeTrajectory, layers.descriptor8),
           receptors: distanceRankCorrelation(layers.runtimeTrajectory, layers.receptors),
           fixedGenotype: distanceRankCorrelation(layers.runtimeTrajectory, layers.fixedGenotype),
         },
-        layers: Object.fromEntries(
-          Object.entries(layers).map(([key, vectors]) => [key, vectorDispersion(vectors)]),
-        ),
+        layers: {
+          ...Object.fromEntries(
+            Object.entries(layers).map(([key, vectors]) => [key, vectorDispersion(vectors)]),
+          ),
+          motifFingerprint: sparseFingerprintDispersion(motifFingerprints),
+        },
       });
     }
 

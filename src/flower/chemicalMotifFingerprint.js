@@ -1,11 +1,11 @@
 import { Chemical } from './chemical.js';
 import { stableHashString, stableHashUint, structuralKeyOf } from './determinism.js';
 
-export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-1';
+export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-2';
 
 const EPSILON = 1e-9;
 const DEFAULT_RADII = Object.freeze([1, 2]);
-const DEFAULT_VECTOR_DIMENSIONS = 128;
+const DEFAULT_VECTOR_DIMENSIONS = 512;
 const DEFAULT_SITE_LIMIT = 4;
 const DEFAULT_PAIR_LIMIT = 96;
 
@@ -25,6 +25,11 @@ function bin(value, bins = 4) {
 
 function signedBin(value, bins = 5) {
   return Math.max(0, Math.min(bins - 1, Math.floor(((clampSigned(value) + 1) / 2) * bins)));
+}
+
+function logQuantityBin(quantity, bins = 16) {
+  if (!Number.isFinite(quantity) || quantity <= EPSILON) return 0;
+  return bin(Math.log2(quantity + 1) / 8, bins);
 }
 
 function sourceItems(sourceOrContract = []) {
@@ -288,6 +293,55 @@ function addFeature(features, feature, amountScale = 1) {
   }
 }
 
+function addSupplyScaleFeatures(features, entryAnalyses, totalQuantity) {
+  if (totalQuantity <= EPSILON || entryAnalyses.length === 0) return;
+  const species = entryAnalyses.length;
+  const shares = entryAnalyses.map((entry) => entry.quantity / totalQuantity);
+  const entropy = -shares.reduce((sum, share) => (
+    share > EPSILON ? sum + share * Math.log2(share) : sum
+  ), 0) / Math.max(EPSILON, Math.log2(Math.max(2, species)));
+  addFeature(features, {
+    key: [
+      'context.scale.total',
+      `q${logQuantityBin(totalQuantity, 20)}`,
+      `sat${bin(totalQuantity / (totalQuantity + 8), 8)}`,
+      `species${Math.min(31, species)}`,
+    ].join(':'),
+    kind: 'context.scale',
+    description: `total source supply ${totalQuantity.toFixed(3)} across ${species} species`,
+    weight: 2.4,
+  }, totalQuantity);
+  addFeature(features, {
+    key: [
+      'context.scale.mixture',
+      `entropy${bin(entropy, 8)}`,
+      `mean${logQuantityBin(totalQuantity / species, 16)}`,
+    ].join(':'),
+    kind: 'context.scale',
+    description: `source concentration spread with ${entropy.toFixed(3)} normalized supply entropy`,
+    weight: 1.1,
+  }, totalQuantity);
+
+  for (const entry of entryAnalyses) {
+    const share = entry.quantity / totalQuantity;
+    const atoms = entry.fields?.nodes?.length || 0;
+    const bonds = entry.fields?.edges?.length || 0;
+    addFeature(features, {
+      key: [
+        'context.scale.species',
+        `q${logQuantityBin(entry.quantity, 20)}`,
+        `share${bin(share, 10)}`,
+        `atoms${Math.min(31, atoms)}`,
+        `bonds${Math.min(31, bonds)}`,
+        `energy${signedBin(entry.formalPotential || 0, 9)}`,
+      ].join(':'),
+      kind: 'context.scale',
+      description: `species supply ${entry.quantity.toFixed(3)} (${(share * 100).toFixed(1)}%) over ${atoms} atoms/${bonds} bonds`,
+      weight: 0.45 + 0.55 * share,
+    }, entry.quantity);
+  }
+}
+
 function addUnaryOpportunityFeatures(features, entry, fields, view) {
   const scale = entry.quantity;
   for (const edge of fields.edges || []) {
@@ -366,17 +420,17 @@ function sameComponent(left, right, adjacency) {
   return false;
 }
 
-function addPairOpportunityFeature(features, leftEntry, leftSite, rightEntry, rightSite, mode, totalQuantity) {
+function pairOpportunityCandidate(leftEntry, leftSite, rightEntry, rightSite, mode, totalQuantity) {
   const left = leftSite.node;
   const right = rightSite.node;
   const potential = sitePairPotential(left, right);
-  if (potential <= EPSILON) return;
+  if (potential <= EPSILON) return null;
   const leftShare = leftEntry.quantity / Math.max(EPSILON, totalQuantity);
   const rightShare = rightEntry.quantity / Math.max(EPSILON, totalQuantity);
   const quantityWeight = mode === 'same'
     ? leftShare * leftShare * clamp01(leftEntry.quantity / (leftEntry.quantity + 2))
     : 2 * leftShare * rightShare;
-  addFeature(features, {
+  const feature = {
     key: [
       `opportunity.pair.${mode}.synthesis`,
       siteClass(left),
@@ -387,32 +441,40 @@ function addPairOpportunityFeature(features, leftEntry, leftSite, rightEntry, ri
     kind: `opportunity.pair.${mode}`,
     description: `${mode}-species synthesis opportunity between ${freeLabel(left.free || 0)} ${chargeLabel(left.charge || 0)} and ${freeLabel(right.free || 0)} ${chargeLabel(right.charge || 0)} sites`,
     weight: potential * quantityWeight,
-  }, Math.max(EPSILON, totalQuantity));
+  };
+  const amountScale = Math.max(EPSILON, totalQuantity);
+  return {
+    feature,
+    amountScale,
+    score: feature.weight * amountScale,
+  };
 }
 
 function addPairOpportunityFeatures(features, entryAnalyses, totalQuantity, siteLimit, pairLimit) {
-  let emitted = 0;
+  if (pairLimit <= 0 || totalQuantity <= EPSILON) return;
+  const candidates = [];
   for (let leftIndex = 0; leftIndex < entryAnalyses.length; leftIndex++) {
     const left = entryAnalyses[leftIndex];
     for (let siteA = 0; siteA < left.sites.length; siteA++) {
-      for (let siteB = 0; siteB < left.sites.length; siteB++) {
-        if (siteA === siteB) continue;
-        addPairOpportunityFeature(features, left, left.sites[siteA], left, left.sites[siteB], 'same', totalQuantity);
-        emitted++;
-        if (emitted >= pairLimit) return;
+      for (let siteB = siteA; siteB < left.sites.length; siteB++) {
+        const candidate = pairOpportunityCandidate(left, left.sites[siteA], left, left.sites[siteB], 'same', totalQuantity);
+        if (candidate) candidates.push(candidate);
       }
     }
     for (let rightIndex = leftIndex + 1; rightIndex < entryAnalyses.length; rightIndex++) {
       const right = entryAnalyses[rightIndex];
       for (const leftSite of left.sites.slice(0, siteLimit)) {
         for (const rightSite of right.sites.slice(0, siteLimit)) {
-          addPairOpportunityFeature(features, left, leftSite, right, rightSite, 'distinct', totalQuantity);
-          emitted++;
-          if (emitted >= pairLimit) return;
+          const candidate = pairOpportunityCandidate(left, leftSite, right, rightSite, 'distinct', totalQuantity);
+          if (candidate) candidates.push(candidate);
         }
       }
     }
   }
+  candidates
+    .sort((left, right) => right.score - left.score || left.feature.key.localeCompare(right.feature.key))
+    .slice(0, pairLimit)
+    .forEach((candidate) => addFeature(features, candidate.feature, candidate.amountScale));
 }
 
 function normalizeFeatureMap(features, vectorDimensions) {
@@ -463,7 +525,7 @@ export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {
     .map((radius) => Math.max(1, Math.min(3, Math.round(Number(radius) || 1))));
   const siteLimit = Math.max(1, Math.min(8, Math.round(Number(options.siteLimit) || DEFAULT_SITE_LIMIT)));
   const pairLimit = Math.max(0, Math.min(256, Math.round(Number(options.pairLimit) || DEFAULT_PAIR_LIMIT)));
-  const vectorDimensions = Math.max(16, Math.min(512, Math.round(Number(options.vectorDimensions) || DEFAULT_VECTOR_DIMENSIONS)));
+  const vectorDimensions = Math.max(16, Math.min(2048, Math.round(Number(options.vectorDimensions) || DEFAULT_VECTOR_DIMENSIONS)));
   const entries = normalizeEntries(sourceOrContract);
   const features = new Map();
   const entryAnalyses = [];
@@ -495,6 +557,7 @@ export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {
     });
   }
 
+  addSupplyScaleFeatures(features, entryAnalyses, totalQuantity);
   addPairOpportunityFeatures(features, entryAnalyses, totalQuantity, siteLimit, pairLimit);
   const normalized = normalizeFeatureMap(features, vectorDimensions);
 
