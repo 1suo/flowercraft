@@ -9,6 +9,12 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-15] Repaired retained local ownership before chemical-context relinks and Garden placement.
+     Files changed: api/lineages.ts, src/store/lineageStore.js, tests/mvp/lineagePermissionWiring.spec.ts, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
+     Notes: Chemical context relinking now runs retained ownership restoration before calling `setContext`, matching the mint/placement path. Garden placement no longer treats a stale UUID pointing at different keyless DNA as terminal `genotype_mismatch`; the client falls through to save/reconcile and the API allocates a fresh canonical id instead of overwriting the old row. Minted DNA remains immutable and raw owner fields still cannot bypass normalized permissions.
+     Status: WAITING
+
      [2026-07-14] Prevented zero-size WebGL framebuffers in hidden Lab renderers.
      Files changed: src/components/FlowerRenderer.vue, src/flower/flowerRenderProfile.js, scripts/core-invariants.mjs
      Docs updated: src/components/README.md (COMPONENT), TODO.org

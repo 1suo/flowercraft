@@ -862,7 +862,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               return res.status(200).json({ node: { id: existingDoc.id, ...existing }, canonicalized: true, replacesNodeId: null });
             }
           }
-          if (isMinted || (!ownsExisting && !holdsKey)) {
+          const existingGenotype = comparableGenotypeHex(existing.genotypeHex);
+          const staleKeylessGenotype = !isMinted && !existing.ownershipKeyHash && existingGenotype && existingGenotype !== genotypeHex;
+          if (isMinted || (!ownsExisting && !holdsKey) || staleKeylessGenotype) {
             replacesNodeId = requestedNodeId;
             nodeId = crypto.randomUUID();
             nodeRef = db.collection('lineageNodes').doc(nodeId);
