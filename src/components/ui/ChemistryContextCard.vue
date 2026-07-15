@@ -29,7 +29,7 @@
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue';
 import {
   CHEMICAL_CONTEXT_PREVIEW_FAMILIES,
-  chemicalContextPreviewVector,
+  chemicalContextPreviewCells,
 } from '../../flower/chemicalContextPreview.js';
 import {
   chemistryContextName,
@@ -37,7 +37,13 @@ import {
   chemistryContextSourceFingerprint,
 } from './chemistryContext.js';
 
-const previewCache = new Map<string, number[]>();
+type PreviewCell = { value: number; family: string };
+
+const emptyPreview = () => Array.from({ length: 64 }, (_, index) => ({
+  value: 0,
+  family: CHEMICAL_CONTEXT_PREVIEW_FAMILIES[index] || 'material',
+}));
+const previewCache = new Map<string, PreviewCell[]>();
 
 const props = defineProps({
   context: { type: Object as any, required: true },
@@ -50,18 +56,18 @@ const emit = defineEmits<{ select: [] }>();
 
 const displayName = computed(() => chemistryContextName(props.context));
 const source = computed(() => chemistryContextSource(props.context));
-const preview = shallowRef<number[]>(new Array(64).fill(0));
+const preview = shallowRef<PreviewCell[]>(emptyPreview());
 let measurementRevision = 0;
 let cancelMeasurement = () => {};
 watch(() => chemistryContextSourceFingerprint(props.context), (key) => {
   cancelMeasurement();
   const revision = ++measurementRevision;
   const cached = previewCache.get(key);
-  preview.value = cached || new Array(64).fill(0);
+  preview.value = cached || emptyPreview();
   if (cached || !source.value.length) return;
   const run = () => {
     if (revision !== measurementRevision) return;
-    const measured = Array.from(chemicalContextPreviewVector(source.value));
+    const measured = chemicalContextPreviewCells(source.value);
     previewCache.set(key, measured);
     if (previewCache.size > 128) previewCache.delete(previewCache.keys().next().value as string);
     preview.value = measured;
@@ -80,15 +86,15 @@ onBeforeUnmount(() => {
   cancelMeasurement();
 });
 
-const previewCells = computed(() => preview.value.map((raw, index) => {
-  const value = Math.max(0, Math.min(1, Number(raw) || 0));
+const previewCells = computed(() => preview.value.map((cell, index) => {
+  const value = Math.max(0, Math.min(1, Number(cell.value) || 0));
   return {
     key: index,
-    color: CHEMICAL_CONTEXT_PREVIEW_FAMILIES[index] || 'material',
+    color: cell.family || CHEMICAL_CONTEXT_PREVIEW_FAMILIES[index] || 'material',
     opacity: (0.06 + (value ** 0.55) * 0.94).toFixed(3),
   };
 }));
-const previewLabel = 'Chemical source preview from exact atom inventory and source analysis.';
+const previewLabel = 'Chemical source preview from sparse graph motif fingerprint.';
 </script>
 
 <style scoped>
@@ -103,6 +109,7 @@ const previewLabel = 'Chemical source preview from exact atom inventory and sour
 .chemistry-field { @apply text-chemistry-field; }
 .chemistry-reaction { @apply text-chemistry-reaction; }
 .chemistry-persistence { @apply text-chemistry-persistence; }
+.chemistry-motif { @apply text-chemistry-motif; }
 .chemistry-strain { @apply text-chemistry-strain; }
 .chemistry-context-copy { @apply min-w-0 flex-1; }
 .chemistry-context-meta { @apply mt-1 flex min-w-0 items-center gap-1.5 font-mono text-[7px] text-dark-400; }

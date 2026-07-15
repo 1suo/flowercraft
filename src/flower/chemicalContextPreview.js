@@ -1,80 +1,83 @@
-import { atomInventoryOf } from './contextChemistry.js';
-import { analyzeChemicalContext, CHEMICAL_CONTEXT_VECTOR_LABELS } from './chemicalContextAnalysis.js';
+import { buildChemicalMotifFingerprint } from './chemicalMotifFingerprint.js';
+import { stableHashUint } from './determinism.js';
 
-export const CHEMICAL_CONTEXT_PREVIEW_VERSION = 'fc-chemical-context-preview-1';
+export const CHEMICAL_CONTEXT_PREVIEW_VERSION = 'fc-chemical-context-preview-2';
 
-const COMPOSITION_CELL_COUNT = 32;
 const PREVIEW_CELL_COUNT = 64;
 const EPSILON = 1e-9;
-
-const COMPOSITION_FAMILIES = Object.freeze([
-  'material', 'material', 'structure', 'structure',
-  'field', 'field', 'reaction', 'reaction',
-  'energy', 'energy', 'transport', 'transport',
-  'strain', 'strain', 'persistence', 'persistence',
-  'material', 'structure', 'field', 'reaction',
-  'energy', 'transport', 'strain', 'persistence',
-  'material', 'structure', 'field', 'reaction',
-  'energy', 'transport', 'strain', 'persistence',
+const FALLBACK_FAMILIES = Object.freeze([
+  'motif', 'structure', 'reaction', 'field',
+  'energy', 'transport', 'strain', 'material',
 ]);
 
-function familyForAnalysisLabel(label) {
-  if (label.startsWith('quantity.')) return 'material';
-  if (label.startsWith('inventory.')) return 'transport';
-  if (label.startsWith('topology.') || label.startsWith('motif.')) return 'structure';
-  if (label.startsWith('energy.')) return 'energy';
-  if (label.startsWith('opportunity.')) return 'reaction';
-  if (label === 'atom.massMean' || label === 'atom.radiusMean') return 'material';
-  if (label === 'atom.valenceMean' || label.startsWith('graph.')) return 'structure';
-  if (label === 'atom.electronegativityMean' || label.startsWith('atom.charge')) return 'field';
-  if (label === 'trait.mass') return 'material';
-  if (label === 'trait.mobility' || label === 'trait.permeability') return 'transport';
-  if (label === 'trait.energy') return 'energy';
-  if (label === 'trait.field') return 'field';
-  if (label === 'trait.reactivity') return 'reaction';
-  if (label === 'trait.persistence') return 'persistence';
-  return 'strain';
-}
-
-export const CHEMICAL_CONTEXT_PREVIEW_FAMILIES = Object.freeze([
-  ...COMPOSITION_FAMILIES,
-  ...CHEMICAL_CONTEXT_VECTOR_LABELS.map(familyForAnalysisLabel),
-].slice(0, PREVIEW_CELL_COUNT));
+export const CHEMICAL_CONTEXT_PREVIEW_FAMILIES = Object.freeze(
+  Array.from({ length: PREVIEW_CELL_COUNT }, (_, index) => FALLBACK_FAMILIES[index % FALLBACK_FAMILIES.length]),
+);
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(1, value));
 }
 
-function normalizeLog(values) {
-  const max = values.reduce((current, value) => Math.max(current, value), 0);
-  if (max <= EPSILON) return values.map(() => 0);
-  const denominator = Math.log1p(max);
-  return values.map((value) => clamp01(Math.log1p(Math.max(0, value)) / denominator));
+function featureFamily(feature) {
+  const key = String(feature?.key || '');
+  const kind = String(feature?.kind || '');
+  const description = String(feature?.description || '');
+  const text = `${key} ${description}`.toLowerCase();
+  if (kind === 'motif.exact') return 'motif';
+  if (text.includes('charge') || text.includes('polar')) return 'field';
+  if (text.includes('bondenergy') || text.includes('energy')) return 'energy';
+  if (text.includes('break') || text.includes('strain') || text.includes('strained')) return 'strain';
+  if (text.includes('ring') || text.includes('cyclic') || text.includes('branch')) return 'structure';
+  if (text.includes('access') || text.includes('exposed') || text.includes('transport')) return 'transport';
+  if (kind.startsWith('opportunity.')) return 'reaction';
+  if (kind === 'motif.family') return 'structure';
+  return 'material';
 }
 
-function compositionBins(sourceOrContract) {
-  const inventory = atomInventoryOf(sourceOrContract);
-  const bins = new Array(COMPOSITION_CELL_COUNT).fill(0);
-  for (let type = 0; type < inventory.length; type++) {
-    bins[Math.floor((type & 0xff) / 8)] += Math.max(0, inventory[type] || 0);
+function dominantFamily(familyWeights, fallback) {
+  let bestFamily = fallback;
+  let bestWeight = 0;
+  for (const [family, weight] of familyWeights.entries()) {
+    if (weight > bestWeight || (weight === bestWeight && family < bestFamily)) {
+      bestFamily = family;
+      bestWeight = weight;
+    }
   }
-  return normalizeLog(bins);
+  return bestFamily;
 }
 
-function analysisVector(sourceOrContract) {
+export function chemicalContextPreviewCells(sourceOrContract = []) {
+  const slots = Array.from({ length: PREVIEW_CELL_COUNT }, (_, index) => ({
+    value: 0,
+    familyWeights: new Map(),
+    fallbackFamily: CHEMICAL_CONTEXT_PREVIEW_FAMILIES[index],
+  }));
+
+  let fingerprint = null;
   try {
-    return analyzeChemicalContext(sourceOrContract).vector.map(clamp01);
+    fingerprint = buildChemicalMotifFingerprint(sourceOrContract, { vectorDimensions: PREVIEW_CELL_COUNT });
   } catch {
-    return new Array(CHEMICAL_CONTEXT_VECTOR_LABELS.length).fill(0);
+    fingerprint = null;
   }
+
+  for (const feature of fingerprint?.features || []) {
+    const weight = Math.max(0, Number(feature.weight) || 0);
+    if (weight <= EPSILON) continue;
+    const index = stableHashUint(feature.key) % PREVIEW_CELL_COUNT;
+    const slot = slots[index];
+    slot.value += weight;
+    const family = featureFamily(feature);
+    slot.familyWeights.set(family, (slot.familyWeights.get(family) || 0) + weight);
+  }
+
+  const maxValue = slots.reduce((max, slot) => Math.max(max, slot.value), 0);
+  return slots.map((slot) => ({
+    value: maxValue > EPSILON ? clamp01(slot.value / maxValue) : 0,
+    family: dominantFamily(slot.familyWeights, slot.fallbackFamily),
+  }));
 }
 
 export function chemicalContextPreviewVector(sourceOrContract = []) {
-  const vector = [
-    ...compositionBins(sourceOrContract),
-    ...analysisVector(sourceOrContract),
-  ].slice(0, PREVIEW_CELL_COUNT);
-  while (vector.length < PREVIEW_CELL_COUNT) vector.push(0);
-  return Float32Array.from(vector);
+  return Float32Array.from(chemicalContextPreviewCells(sourceOrContract), (cell) => cell.value);
 }

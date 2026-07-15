@@ -322,14 +322,14 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/ChemistryContextCard[\s\S]*contextKind\(activeGeneration, context\)/);
     expect(gardenTabSource).toMatch(/ChemistryContextCard[\s\S]*placementContextStatus\(context\)[\s\S]*confirmPlacementContext\(context\)/);
     expect(phylogeneticTreeSource).toMatch(/sourceOpen[\s\S]*externalContexts\(activeGeneration\)/);
-    expect(chemistryContextCardSource).toMatch(/chemicalContextPreviewVector\(source\.value\)/);
+    expect(chemistryContextCardSource).toMatch(/chemicalContextPreviewCells\(source\.value\)/);
     expect(chemistryContextCardSource).toMatch(/CHEMICAL_CONTEXT_PREVIEW_FAMILIES/);
     expect(chemistryContextCardSource).toMatch(/grid-cols-8 grid-rows-8/);
     expect(chemistryContextCardSource).toMatch(/requestIdleCallback/);
     expect(chemistryContextCardSource).not.toMatch(/C64 map|Provisional C64 ecology map/);
-    expect(chemicalContextPreviewSource).toMatch(/CHEMICAL_CONTEXT_PREVIEW_VERSION = 'fc-chemical-context-preview-1'/);
-    expect(chemicalContextPreviewSource).toMatch(/atomInventoryOf\(sourceOrContract\)/);
-    expect(chemicalContextPreviewSource).toMatch(/analyzeChemicalContext\(sourceOrContract\)/);
+    expect(chemicalContextPreviewSource).toMatch(/CHEMICAL_CONTEXT_PREVIEW_VERSION = 'fc-chemical-context-preview-2'/);
+    expect(chemicalContextPreviewSource).toMatch(/buildChemicalMotifFingerprint\(sourceOrContract/);
+    expect(chemicalContextPreviewSource).not.toMatch(/atomInventoryOf|analyzeChemicalContext/);
     expect(chemistryContextCardSource).not.toMatch(/probe|responseClass|contextReactionFingerprint/i);
     expect(chemicalTagSource).not.toMatch(/deriveMolecularProperties\?\.\(\)\.archetype/);
     expect(chemicalModalSource).not.toMatch(/archetype: 'Unknown'/);
