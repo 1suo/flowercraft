@@ -25,6 +25,7 @@ import chemistryContextHelpersSource from '../../src/components/ui/chemistryCont
 import chemicalTagSource from '../../src/components/ui/ChemicalTag.vue?raw';
 import chemicalModalSource from '../../src/components/ui/ChemicalModal.vue?raw';
 import chemicalEcologySource from '../../src/flower/chemicalEcology.js?raw';
+import chemicalContextPreviewSource from '../../src/flower/chemicalContextPreview.js?raw';
 import chemicalResponseFingerprintSource from '../../src/flower/chemicalResponseFingerprint.js?raw';
 import uiReadmeSource from '../../src/components/ui/README.md?raw';
 import auditProjectionsSource from '../../scripts/audit-projections.mjs?raw';
@@ -321,12 +322,14 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/ChemistryContextCard[\s\S]*contextKind\(activeGeneration, context\)/);
     expect(gardenTabSource).toMatch(/ChemistryContextCard[\s\S]*placementContextStatus\(context\)[\s\S]*confirmPlacementContext\(context\)/);
     expect(phylogeneticTreeSource).toMatch(/sourceOpen[\s\S]*externalContexts\(activeGeneration\)/);
-    expect(chemistryContextCardSource).toMatch(/contextSourceEcology\(source\.value\)/);
-    expect(chemistryContextCardSource).toMatch(/rowColors = \[[^\]]*'material'[^\]]*'persistence'/);
+    expect(chemistryContextCardSource).toMatch(/chemicalContextPreviewVector\(source\.value\)/);
+    expect(chemistryContextCardSource).toMatch(/CHEMICAL_CONTEXT_PREVIEW_FAMILIES/);
     expect(chemistryContextCardSource).toMatch(/grid-cols-8 grid-rows-8/);
     expect(chemistryContextCardSource).toMatch(/requestIdleCallback/);
-    expect(chemistryContextCardSource).toMatch(/C64 map/);
-    expect(chemistryContextCardSource).toMatch(/Provisional C64 ecology map/);
+    expect(chemistryContextCardSource).not.toMatch(/C64 map|Provisional C64 ecology map/);
+    expect(chemicalContextPreviewSource).toMatch(/CHEMICAL_CONTEXT_PREVIEW_VERSION = 'fc-chemical-context-preview-1'/);
+    expect(chemicalContextPreviewSource).toMatch(/atomInventoryOf\(sourceOrContract\)/);
+    expect(chemicalContextPreviewSource).toMatch(/analyzeChemicalContext\(sourceOrContract\)/);
     expect(chemistryContextCardSource).not.toMatch(/probe|responseClass|contextReactionFingerprint/i);
     expect(chemicalTagSource).not.toMatch(/deriveMolecularProperties\?\.\(\)\.archetype/);
     expect(chemicalModalSource).not.toMatch(/archetype: 'Unknown'/);
