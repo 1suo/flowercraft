@@ -9,7 +9,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Activity, BookOpen, Dna, Flower2, LockKeyhole, ShoppingBag, Users } from 'lucide-vue-next';
+import { Activity, BookOpen, Dna, FlaskConical, Flower2, LockKeyhole, ShoppingBag, Users } from 'lucide-vue-next';
 import { designTokens } from '../../designTokens.js';
 const props = defineProps<{ currentPage: string; devFeatures?: boolean; chemistryLocked?: boolean }>();
 defineEmits<{ navigate: [page: string] }>();
@@ -18,7 +18,7 @@ const navItems = computed(() => [
   { id: 'chain', label: 'CHAIN', icon: Dna, brand: false, locked: false },
   { id: 'garden', label: 'GARDEN', icon: Flower2, brand: false, locked: false },
   { id: 'lab', label: 'LAB', icon: null, brand: true, locked: false },
-  ...(props.devFeatures ? [{ id: 'evolution', label: 'EVO', icon: Activity, brand: false, locked: false }, { id: 'guide', label: 'GUIDE', icon: BookOpen, brand: false, locked: false }] : []),
+  ...(props.devFeatures ? [{ id: 'chemistry', label: 'CHEM', icon: FlaskConical, brand: false, locked: false }, { id: 'evolution', label: 'EVO', icon: Activity, brand: false, locked: false }, { id: 'guide', label: 'GUIDE', icon: BookOpen, brand: false, locked: false }] : []),
   { id: 'market', label: 'MARKET', icon: ShoppingBag, brand: false, locked: false },
   { id: 'social', label: 'HIVE', icon: Users, brand: false, locked: false },
 ]);

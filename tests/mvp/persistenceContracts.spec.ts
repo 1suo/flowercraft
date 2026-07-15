@@ -451,9 +451,10 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenStoreSource).toMatch(/const forgetNodes = \(nodeIds\)[\s\S]*items\.value = items\.value\.filter\(\(item\) => !removed\.has\(item\.nodeId\)\)[\s\S]*persistLocalState\(\)/);
   });
 
-  it('uses the five production tabs and keeps chemistry inside Lab context editing', () => {
+  it('uses the five production tabs and exposes Chemistry only with dev tabs', () => {
     expect(bottomNavigationSource).toMatch(/'chain'[\s\S]*'garden'[\s\S]*'lab'[\s\S]*'market'[\s\S]*'social'/);
-    expect(bottomNavigationSource).not.toMatch(/id: 'chemistry'/);
+    expect(bottomNavigationSource).toMatch(/props\.devFeatures \? \[\{ id: 'chemistry', label: 'CHEM'/);
+    expect(bottomNavigationSource).toMatch(/id: 'chemistry'[\s\S]*id: 'evolution'[\s\S]*id: 'guide'/);
     expect(labPanelSource).toMatch(/workflowMode === 'chemical-context'[\s\S]*ContextChemistryEditor/);
     expect(labPanelSource).not.toMatch(/showContextModal|Load Chemical Context|header-context-actions|header-tools|Save current context/);
     expect(labPanelSource).not.toMatch(/ChemicalRenderer/);
