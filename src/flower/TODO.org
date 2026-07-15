@@ -79,6 +79,9 @@
    - [X] Add graph-distance and topology-role spectra to motif fingerprinting so graph
          path length, disconnected pairs, terminal/branch/cyclic roles, and field placement
          over those roles are represented directly.
+   - [X] Add graph-spectral and radial-centrality features to motif fingerprinting so
+         weighted walk moments, triangle structure, weighted degree spread, and
+         central/peripheral field placement are represented with topology and energy.
 
 
    Reaction-kernel correction (only if the audit localizes the first collapse here):
@@ -284,6 +287,13 @@
     Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
     Docs updated: src/flower/README.md, src/flower/TODO.org
     Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-4`. Added sparse `topology.role` and `topology.distance` feature families so terminal/branch/cyclic/disconnected roles and field placement across graph distances are represented directly. Tests cover chain-vs-star topology, chain-vs-disconnected topology, and same-star center-charge vs leaf-charge field placement; targeted chemistry tests, full MVP tests, and projection audit passed. `npm run audit:projections` reported inventory-flux sparse motif distance average `0.8945`, sparse response correlation `0.383`, sketch response correlation `0.423`, and generated-context sparse feature count average `415.6`. This broadens source-space topology/field representation; it still does not qualify UI category names or phenotype claims.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added graph spectral and radial centrality motif features
+    Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-5`. Added sparse `topology.spectrum` weighted graph walk moments and `topology.centrality` radial field-placement features so triangle structure, weighted degree spread, central/peripheral charge, and central/peripheral strain are represented with atom and energy fields. Tests cover square-cycle vs triangle-tail connectivity and same-chain inner-charge vs outer-charge placement; targeted chemistry tests, full MVP tests, and projection audit passed. `npm run audit:projections` reported inventory-flux sparse motif distance average `0.8929`, sparse response correlation `0.421`, sketch response correlation `0.422`, and generated-context sparse feature count average `458.6`. This improves source-space topology/energy geometry; it still does not qualify UI category names or phenotype claims.
     Status: WAITING
 
 *** Agent Notes
