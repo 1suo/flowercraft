@@ -337,6 +337,13 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-15] Moved motif preview into Chemistry 3D view
+    Files changed: src/components/ChemistryTab.vue, scripts/preview-chemical-motifs.mjs, tests/mvp/chemicalMotifPreview.spec.ts
+    Docs updated: src/components/README.md, src/flower/TODO.org
+    Notes: Replaced the text-only development preview path with a dev-only Chemistry tab overlay that renders the concrete preview molecules through `Chemical3DPreview`, while retaining live sparse motif highlights, pairwise distances, and largest-contrast explanation. The preview module now exposes molecule examples for browser use without clearing the global chemical registry and guards the CLI `process` entrypoint for browser imports. This is still only an inspection surface over computed vectors, not category naming or phenotype qualification.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-15] Expanded procedural chemistry context analysis
     Files changed: src/flower/chemicalContextAnalysis.js, src/flower/chemicalContextPreview.js, tests/mvp/chemicalContextAnalysis.spec.ts
     Docs updated: src/flower/README.md, src/flower/TODO.org
