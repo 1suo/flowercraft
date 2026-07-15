@@ -1,7 +1,7 @@
 import { Chemical } from './chemical.js';
 import { stableHashString, stableHashUint, structuralKeyOf } from './determinism.js';
 
-export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-3';
+export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-4';
 
 const EPSILON = 1e-9;
 const DEFAULT_RADII = Object.freeze([1, 2]);
@@ -125,6 +125,36 @@ function componentCount(adjacency) {
     }
   }
   return count;
+}
+
+function topologyRole(node, degree) {
+  if (degree <= 0) return 'isolated';
+  if ((node.cycle || 0) > 0 && degree >= 3) return 'cyclic-branch';
+  if ((node.cycle || 0) > 0) return 'cyclic';
+  if (degree >= 3) return 'branch';
+  if (degree === 1) return 'terminal';
+  return 'chain';
+}
+
+function pairRole(left, right) {
+  return left < right ? `${left}-${right}` : `${right}-${left}`;
+}
+
+function graphDistanceMatrix(adjacency) {
+  return adjacency.map((neighbors, start) => {
+    const distance = new Int16Array(adjacency.length).fill(-1);
+    const queue = [start];
+    distance[start] = 0;
+    for (let head = 0; head < queue.length; head++) {
+      const current = queue[head];
+      for (const next of adjacency[current] || []) {
+        if (distance[next] !== -1) continue;
+        distance[next] = distance[current] + 1;
+        queue.push(next);
+      }
+    }
+    return distance;
+  });
 }
 
 function chargeLabel(charge) {
@@ -352,6 +382,7 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
   const atomComposition = [...atomCounts.entries()]
     .sort((left, right) => left[0] - right[0])
     .map(([type, count]) => `atom${type}x${count}`);
+  const roles = nodes.map((node) => topologyRole(node, degrees[node.index] || 0));
 
   addFeature(features, {
     key: [
@@ -406,6 +437,7 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
 
   const atomScale = entry.quantity / Math.max(1, atoms);
   for (const node of nodes) {
+    const role = roles[node.index] || topologyRole(node, (view.adjacency[node.index] || []).length);
     addFeature(features, {
       key: [
         'atom.composition',
@@ -437,6 +469,24 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
         + 0.15 * (node.free || 0)
         + 0.10 * (node.accessibility || 0),
     }, atomScale);
+    addFeature(features, {
+      key: [
+        'topology.role.field',
+        role,
+        `atom${node.type & 0xff}`,
+        `q${chargeLabel(node.charge || 0)}`,
+        `free-${freeLabel(node.free || 0)}`,
+        exposureLabel(node.accessibility || 0),
+        strainLabel(node.localBondStrain || 0),
+        `polarity${signedBin(node.polarityContext || 0, 9)}`,
+      ].join(':'),
+      kind: 'topology.role',
+      description: `${role} topology role carrying atom-${node.type & 0xff} ${chargeLabel(node.charge || 0)} ${freeLabel(node.free || 0)} ${exposureLabel(node.accessibility || 0)} field`,
+      weight: 0.75
+        + 0.20 * Math.abs(node.charge || 0)
+        + 0.15 * (node.free || 0)
+        + 0.10 * (node.localBondStrain || 0),
+    }, atomScale);
   }
 
   const bondScale = entry.quantity / Math.max(1, bonds);
@@ -458,6 +508,38 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
         + 0.15 * Math.abs(edge.polarity || 0)
         + 0.15 * (edge.bondStrain || 0),
     }, bondScale);
+  }
+
+  const distances = graphDistanceMatrix(view.adjacency);
+  const pairScale = entry.quantity / Math.max(1, atoms * (atoms - 1) / 2);
+  for (let leftIndex = 0; leftIndex < nodes.length; leftIndex++) {
+    for (let rightIndex = leftIndex + 1; rightIndex < nodes.length; rightIndex++) {
+      const left = nodes[leftIndex];
+      const right = nodes[rightIndex];
+      const distance = distances[left.index]?.[right.index] ?? -1;
+      const leftRole = roles[left.index] || topologyRole(left, (view.adjacency[left.index] || []).length);
+      const rightRole = roles[right.index] || topologyRole(right, (view.adjacency[right.index] || []).length);
+      const chargeProduct = (left.charge || 0) * (right.charge || 0);
+      const fieldDelta = Math.abs((left.polarityContext || 0) - (right.polarityContext || 0));
+      addFeature(features, {
+        key: [
+          'topology.distance.field',
+          distance < 0 ? 'disconnected' : `d${Math.min(6, distance)}`,
+          pairRole(leftRole, rightRole),
+          pairRole(`atom${left.type & 0xff}`, `atom${right.type & 0xff}`),
+          `q${signedBin(chargeProduct, 7)}`,
+          `free${bin(Math.max(left.free || 0, right.free || 0), 6)}`,
+          `fieldDelta${bin(fieldDelta, 8)}`,
+          `strain${bin(((left.localBondStrain || 0) + (right.localBondStrain || 0)) / 2, 8)}`,
+        ].join(':'),
+        kind: 'topology.distance',
+        description: `${distance < 0 ? 'disconnected' : `${distance}-bond`} ${leftRole}/${rightRole} pair with ${chargeLabel(left.charge || 0)}-${chargeLabel(right.charge || 0)} field placement`,
+        weight: 0.5
+          + 0.18 * Math.min(1, Math.max(0, distance < 0 ? 1 : distance / Math.max(1, atoms - 1)))
+          + 0.18 * Math.abs(chargeProduct)
+          + 0.14 * clamp01(fieldDelta),
+      }, pairScale);
+    }
   }
 }
 
@@ -743,7 +825,7 @@ export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {
       siteLimit,
       pairLimit,
       vectorDimensions,
-      representation: 'sparse coupled molecule, atom, bond, energy-decorated graph motif and opportunity spectrum',
+      representation: 'sparse coupled molecule, atom, bond, graph-distance, topology-role, energy-decorated motif and opportunity spectrum',
     },
     vectorLabels: Array.from({ length: vectorDimensions }, (_, index) => `motifSketch.${index}`),
     vector: normalized.vector,

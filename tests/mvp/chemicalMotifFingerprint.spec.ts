@@ -63,6 +63,8 @@ describe('chemical motif fingerprint', () => {
     expect(fingerprint.features.some((feature) => feature.kind === 'atom.composition')).toBe(true);
     expect(fingerprint.features.some((feature) => feature.kind === 'atom.field')).toBe(true);
     expect(fingerprint.features.some((feature) => feature.kind === 'bond.field')).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind === 'topology.role')).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind === 'topology.distance')).toBe(true);
     expect(Object.keys(fingerprint).join(' ')).not.toMatch(/category|class/i);
   });
 
@@ -151,6 +153,32 @@ describe('chemical motif fingerprint', () => {
     expect(chemicalMotifFingerprintDistance(base, charged)).toBeGreaterThan(0.65);
     expect(mixedExplanation.map((item) => item.kind).join(' ')).toMatch(/molecule\.composition/);
     expect(mixedExplanation.map((item) => item.description).join(' ')).toMatch(/atom composition/);
+  });
+
+  it('captures graph-distance spectra and topology-role field placement', () => {
+    const chain = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-spectrum-chain', [[0, 1], [1, 2], [2, 3]]),
+    ));
+    const star = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-spectrum-star', [[0, 1], [0, 2], [0, 3]]),
+    ));
+    const disconnected = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-spectrum-disconnected', []),
+    ));
+    const centerCharged = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-spectrum-center-charge', [[0, 1], [0, 2], [0, 3]], [1, 0, 0, 0]),
+    ));
+    const leafCharged = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-spectrum-leaf-charge', [[0, 1], [0, 2], [0, 3]], [0, 1, 0, 0]),
+    ));
+    const fieldPlacementExplanation = explainChemicalMotifDifference(centerCharged, leafCharged, { limit: 32 });
+
+    expect(chemicalMotifFingerprintDistance(chain, star)).toBeGreaterThan(0.45);
+    expect(chemicalMotifFingerprintDistance(chain, disconnected)).toBeGreaterThan(0.65);
+    expect(chemicalMotifFingerprintDistance(centerCharged, leafCharged)).toBeGreaterThan(0.25);
+    expect(fieldPlacementExplanation.map((item) => item.kind).join(' ')).toMatch(/topology\.role/);
+    expect(fieldPlacementExplanation.map((item) => item.kind).join(' ')).toMatch(/topology\.distance/);
+    expect(fieldPlacementExplanation.map((item) => item.description).join(' ')).toMatch(/branch|terminal/);
   });
 
   it('keeps absolute source supply visible instead of normalizing it away', () => {
