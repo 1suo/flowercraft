@@ -873,9 +873,9 @@ export class Flower {
     const currentCells = [...this.cells];
     // Transport is a synchronous phase: every flux decision reads the same
     // post-absorption chemistry snapshot, independent of cell iteration order.
-    const transferEventStride = Math.max(1, Math.ceil(currentCells.length / MAX_TRANSFER_EVENTS));
+    const transferEventStride = Math.max(1, Math.ceil(currentCells.length / (MAX_TRANSFER_EVENTS * 2)));
     const transferEventPhase = this.age % transferEventStride;
-    const transferEventLimit = (cell) => cell.id % transferEventStride === transferEventPhase ? 1 : 0;
+    const transferEventLimit = (cell) => cell.id % transferEventStride === transferEventPhase ? 2 : 0;
     
     // If GPU available, batch reactions
     if (this.chemistryGPU) {
