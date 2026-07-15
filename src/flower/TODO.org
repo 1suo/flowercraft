@@ -76,6 +76,9 @@
    - [X] Add whole-molecule and distribution-level source-space features to motif
          fingerprinting: topology summaries, atom composition histograms, molecule field
          summaries, per-atom field bins, and per-bond order/polarity/strain/energy bins.
+   - [X] Add graph-distance and topology-role spectra to motif fingerprinting so graph
+         path length, disconnected pairs, terminal/branch/cyclic roles, and field placement
+         over those roles are represented directly.
 
 
    Reaction-kernel correction (only if the audit localizes the first collapse here):
@@ -274,6 +277,13 @@
     Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
     Docs updated: src/flower/README.md, src/flower/TODO.org
     Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-3`. Added sparse whole-molecule topology, atom-composition, molecule-field, atom-field, and bond-field feature families so large differences in atom makeup, component/cycle topology, charge separation, formal potential, bond order, bond polarity, strain, stability, and bond energy are represented directly instead of only through local rooted motifs. Added controlled tests proving atom-identity, mixed-composition, disconnected-topology, and charged-field differences each produce sparse distances greater than `0.65`, while attribution includes whole-molecule atom composition. `npm run audit:projections` passed; inventory-flux sparse motif distance averaged `0.8938`, sparse response correlation was `0.383`, sketch response correlation was `0.446`, and average sparse feature count was `305.5`. This makes the source-space vector broader and more interpretable; response-qualified UI categories remain separate.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added topology role and graph-distance spectra to motif fingerprinting
+    Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-4`. Added sparse `topology.role` and `topology.distance` feature families so terminal/branch/cyclic/disconnected roles and field placement across graph distances are represented directly. Tests cover chain-vs-star topology, chain-vs-disconnected topology, and same-star center-charge vs leaf-charge field placement; targeted chemistry tests, full MVP tests, and projection audit passed. `npm run audit:projections` reported inventory-flux sparse motif distance average `0.8945`, sparse response correlation `0.383`, sketch response correlation `0.423`, and generated-context sparse feature count average `415.6`. This broadens source-space topology/field representation; it still does not qualify UI category names or phenotype claims.
     Status: WAITING
 
 *** Agent Notes
