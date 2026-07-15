@@ -15,6 +15,13 @@
      Notes: Chemical context relinking now runs retained ownership restoration before calling `setContext`, and context attach/detach sends the retained private ownership key so the API authorizes the same local-DNA capability used by save/claim/mint paths. Garden placement no longer treats a stale UUID pointing at different keyless DNA as terminal `genotype_mismatch`; the client falls through to save/reconcile and the API allocates a fresh canonical id instead of overwriting the old row. Minted DNA remains immutable and raw owner fields still cannot bypass normalized permissions.
      Status: WAITING
 
+*** Agent Notes
+     [2026-07-15] Kept mint recovery on reconciled lineage ids.
+     Files changed: src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Mint replay can save a retained local node whose stale UUID is reconciled to a new canonical id. The in-flight mint path now replaces that path entry with the resolved node before `prepareMint`, and each unminted mint step re-reads the live node before recovery/pending/attachment calls. This prevents interrupted mint recovery from calling the API with an already-replaced local id and surfacing `Lineage node not found`.
+     Status: WAITING
+
      [2026-07-14] Prevented zero-size WebGL framebuffers in hidden Lab renderers.
      Files changed: src/components/FlowerRenderer.vue, src/flower/flowerRenderProfile.js, scripts/core-invariants.mjs
      Docs updated: src/components/README.md (COMPONENT), TODO.org
