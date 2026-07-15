@@ -358,6 +358,13 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-15] Fixed recursive motif display computation
+    Files changed: src/components/ChemicalRenderer.vue, tests/mvp/chemicalMotifPreview.spec.ts
+    Docs updated: src/components/README.md, src/flower/TODO.org
+    Notes: Replaced the reactive `motifFingerprint` computed path with an explicit Motifs display-mode snapshot. The snapshot clones raw molecule graphs before calling `buildChemicalMotifFingerprint()`, so d3/Three physics position updates cannot recursively trigger fingerprint recomputation. The display now separates context-mixture features from per-molecule feature rows and is refreshed by user action rather than tied to live render updates.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-15] Expanded procedural chemistry context analysis
     Files changed: src/flower/chemicalContextAnalysis.js, src/flower/chemicalContextPreview.js, tests/mvp/chemicalContextAnalysis.spec.ts
     Docs updated: src/flower/README.md, src/flower/TODO.org
