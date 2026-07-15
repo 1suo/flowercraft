@@ -64,6 +64,11 @@
          bounded unary, distinct-pair, and same-species opportunity estimates. This remains
          source analysis: it can improve comparison geometry but does not qualify categories
          until paired response fingerprints separate and predict held-out chemistry.
+   - [X] Add a sparse coupled motif/opportunity fingerprint where topology, atom identity,
+         bond order, charge, strain, accessibility, local field state, and source quantity
+         are encoded together instead of averaged as independent marginals. Use it for
+         source-space distance, attribution, and provisional grouping only; it is not a
+         category system until response-fingerprint validation supports the groups.
 
    Reaction-kernel correction (only if the audit localizes the first collapse here):
    - Preserve or reduce the current hot-path work envelope. Richer chemistry must reuse a
@@ -241,6 +246,13 @@
    - Chemistry selection ends at exact chemistry and its chemistry projections. The
      separate fixed-biological-probe task is blocking for the overall convergence fix;
      its result cannot retroactively select among chemistry candidates that passed here.
+
+*** Agent Notes
+    [2026-07-15] Added sparse coupled chemistry motif fingerprinting
+    Files changed: src/flower/chemicalMotifFingerprint.js, scripts/audit-projections.mjs, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Added `fc-chemical-motif-fingerprint-1`, a sparse source-context fingerprint over rooted energy-decorated graph motifs plus unary, distinct-pair, and same-species opportunity spectra. Motif tokens couple atom type, valence, bond order, charge, free valence, accessibility, strain, cycle/branch state, and local field state. The module emits a 128-slot sketch for audits, sparse weights for distance, attribution deltas for descriptions, and deterministic provisional groups without category names. Tests cover order/split invariance, chain-versus-ring topology separation, same-topology charge/bond-order separation, attribution text, and deterministic grouping. `npm run audit:projections` shows motifFingerprint effective rank near `9.8`, but inventory-flux response correlation is `0.411` versus proceduralContext `0.558`, C64 `0.455`, and Descriptor8 `0.503`, so the layer is more expressive but not yet response-aligned or category-qualified.
+    Status: WAITING
 
 *** Agent Notes
     [2026-07-15] Expanded procedural chemistry context analysis
