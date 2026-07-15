@@ -25,6 +25,7 @@ import chemistryContextHelpersSource from '../../src/components/ui/chemistryCont
 import chemicalTagSource from '../../src/components/ui/ChemicalTag.vue?raw';
 import chemicalModalSource from '../../src/components/ui/ChemicalModal.vue?raw';
 import chemicalEcologySource from '../../src/flower/chemicalEcology.js?raw';
+import chemicalResponseFingerprintSource from '../../src/flower/chemicalResponseFingerprint.js?raw';
 import uiReadmeSource from '../../src/components/ui/README.md?raw';
 import auditProjectionsSource from '../../scripts/audit-projections.mjs?raw';
 
@@ -337,8 +338,11 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(chemistryContextCardSource).not.toMatch(/context-rose|ROSE_|<svg|<text|molecules|weightedQuantile|PREVIEW_TRAITS/);
     expect(rendererSource).toMatch(/Number\(item\?\.quantity \?\? item\?\.amount\)[\s\S]*amount,/);
     expect(rendererSource).not.toMatch(/amount: Math\.max\(1, Number\(item\.amount\)/);
-    expect(auditProjectionsSource).toMatch(/RESPONSE_GEOMETRY_VERSION = 'fc-response-geometry-1'/);
-    expect(auditProjectionsSource).toMatch(/emptyControl = trajectoryForGeometry\(\[\], genotype, steps\)/);
+    expect(chemicalResponseFingerprintSource).toMatch(/CHEMICAL_RESPONSE_FINGERPRINT_VERSION = 'fc-chemical-response-fingerprint-1'/);
+    expect(chemicalResponseFingerprintSource).toMatch(/controlledChemicalContrast\(exposed, sourceControl, probeControl, emptyControl\)/);
+    expect(chemicalResponseFingerprintSource).toMatch(/createChemicalResponseProbePanel/);
+    expect(auditProjectionsSource).toMatch(/CHEMICAL_RESPONSE_FINGERPRINT_VERSION/);
+    expect(auditProjectionsSource).toMatch(/chemicalResponseFingerprint\(source/);
     expect(auditProjectionsSource).toMatch(/contrast: 'exposed minus source-only control minus perturbant-only control plus empty-system baseline'/);
     expect(auditProjectionsSource).toMatch(/assumedVolumes/);
     expect(auditProjectionsSource).toMatch(/responseGeometryAudit: await responseGeometryAudit\(\)/);

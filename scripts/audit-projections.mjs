@@ -8,6 +8,15 @@ import { PHYSICS_CONFIG } from '../src/flower/physicsConfig.js';
 import {
   generateContextContract,
 } from '../src/flower/contextChemistry.js';
+import {
+  CHEMICAL_RESPONSE_FINGERPRINT_DEFAULTS,
+  CHEMICAL_RESPONSE_FINGERPRINT_VERSION,
+  chemicalResponseFingerprint,
+  createChemicalResponseProbePanel,
+} from '../src/flower/chemicalResponseFingerprint.js';
+import {
+  analyzeChemicalContext,
+} from '../src/flower/chemicalContextAnalysis.js';
 
 const DESCRIPTOR_LABELS = [
   'stiffness',
@@ -584,14 +593,15 @@ const CONVERGENCE_CONTEXT_VARIANTS = [
   },
 ];
 
-const RESPONSE_GEOMETRY_VERSION = 'fc-response-geometry-1';
 const RESPONSE_GEOMETRY_CONTROL = Object.freeze({
-  assumedVolumes: [16, 64],
-  totalConcentrations: [0.25, 1],
-  perturbantConcentration: 0.25,
-  trajectorySteps: 6,
-  calibrationPerturbants: 4,
-  heldOutPerturbants: 2,
+  assumedVolumes: [32],
+  totalConcentrations: [1],
+  perturbantConcentration: CHEMICAL_RESPONSE_FINGERPRINT_DEFAULTS.probeConcentration,
+  trajectorySteps: 4,
+  reactionCandidateLimit: 24,
+  sampleContexts: 4,
+  calibrationPerturbants: 2,
+  heldOutPerturbants: 1,
 });
 
 function cosineSimilarity(left, right) {
@@ -879,59 +889,19 @@ function reactionTrajectoryVector(cell, steps = 12) {
   };
 }
 
-function controlledContrast(exposed, sourceControl, perturbantControl, emptyControl) {
-  return exposed.map((value, index) => (
-    (Number(value) || 0)
-    - (Number(sourceControl[index]) || 0)
-    - (Number(perturbantControl[index]) || 0)
-    + (Number(emptyControl[index]) || 0)
-  ));
-}
-
-function scaleSourceToGeometry(source, assumedVolume, totalConcentration) {
-  const entries = instantiateContext(source);
-  const totalAmount = entries.reduce((sum, entry) => sum + Math.max(0, entry.amount), 0) || 1;
-  const targetAmount = Math.max(0.000001, assumedVolume * totalConcentration);
-  return entries.map((entry) => {
-    const amount = (Math.max(0, entry.amount) / totalAmount) * targetAmount;
-    return {
-      molecule: entry.chemical.serialize(),
-      amount,
-      quantity: amount,
-    };
-  });
-}
-
 function geometryPerturbants(count, offset = 0) {
-  return Array.from({ length: count }, (_, index) => {
-    const chemical = new Chemical(`response-geometry-${offset + index}`);
-    chemical.generateRandom(3 + ((offset + index * 5) % 7), { seed: 0x9f4a + (offset + index) * 4099 });
-    return chemical.serialize();
-  });
+  return createChemicalResponseProbePanel(count, { offset });
 }
 
-function trajectoryForGeometry(source, genotype, steps) {
-  return reactionTrajectoryVector(makeConvergenceCell(source, genotype), steps).vector;
-}
-
-function controlledResponseVector(source, genotype, perturbants) {
-  const vector = [];
-  const steps = RESPONSE_GEOMETRY_CONTROL.trajectorySteps;
-  const emptyControl = trajectoryForGeometry([], genotype, steps);
-  for (const assumedVolume of RESPONSE_GEOMETRY_CONTROL.assumedVolumes) {
-    for (const totalConcentration of RESPONSE_GEOMETRY_CONTROL.totalConcentrations) {
-      const scaledSource = scaleSourceToGeometry(source, assumedVolume, totalConcentration);
-      const sourceControl = trajectoryForGeometry(scaledSource, genotype, steps);
-      for (const perturbant of perturbants) {
-        const perturbantAmount = Math.max(0.000001, assumedVolume * RESPONSE_GEOMETRY_CONTROL.perturbantConcentration);
-        const perturbantSource = [{ molecule: perturbant, amount: perturbantAmount, quantity: perturbantAmount }];
-        const perturbantControl = trajectoryForGeometry(perturbantSource, genotype, steps);
-        const exposed = trajectoryForGeometry([...scaledSource, ...perturbantSource], genotype, steps);
-        vector.push(...controlledContrast(exposed, sourceControl, perturbantControl, emptyControl));
-      }
-    }
-  }
-  return vector;
+function controlledResponseVector(source, perturbants) {
+  return chemicalResponseFingerprint(source, {
+    probes: perturbants,
+    assumedVolumes: RESPONSE_GEOMETRY_CONTROL.assumedVolumes,
+    totalConcentrations: RESPONSE_GEOMETRY_CONTROL.totalConcentrations,
+    probeConcentration: RESPONSE_GEOMETRY_CONTROL.perturbantConcentration,
+    reactionSteps: RESPONSE_GEOMETRY_CONTROL.trajectorySteps,
+    reactionCandidateLimit: RESPONSE_GEOMETRY_CONTROL.reactionCandidateLimit,
+  }).vector;
 }
 
 function pairDistance(left, right) {
@@ -1015,6 +985,7 @@ async function chemistryConvergenceAudit() {
         permissiveKernel: [],
         runtimeKernel: [],
         runtimeTrajectory: [],
+        proceduralContext: [],
         c64: [],
         descriptor8: [],
         receptors: [],
@@ -1030,6 +1001,7 @@ async function chemistryConvergenceAudit() {
         }
         layers.traitMoments.push(weightedTraitMoments(source));
         const projection = projectionResponse(source, genotype, contract);
+        layers.proceduralContext.push(analyzeChemicalContext(source).vector);
         layers.c64.push(projection.c64);
         layers.descriptor8.push(projection.descriptor8);
         layers.receptors.push(projection.receptors);
@@ -1068,6 +1040,7 @@ async function chemistryConvergenceAudit() {
           receptors: summarize(layers.receptors.flat(), 4),
         },
         responseDistanceCorrelation: {
+          proceduralContext: distanceRankCorrelation(layers.runtimeTrajectory, layers.proceduralContext),
           c64: distanceRankCorrelation(layers.runtimeTrajectory, layers.c64),
           descriptor8: distanceRankCorrelation(layers.runtimeTrajectory, layers.descriptor8),
           receptors: distanceRankCorrelation(layers.runtimeTrajectory, layers.receptors),
@@ -1088,8 +1061,7 @@ async function chemistryConvergenceAudit() {
 
 async function responseGeometryAudit() {
   return withSeed(0x6e0a37, async () => {
-    const genotype = new Genotype();
-    const sampleSeeds = Array.from({ length: 16 }, (_, index) => 2003 + index * 3571);
+    const sampleSeeds = Array.from({ length: RESPONSE_GEOMETRY_CONTROL.sampleContexts }, (_, index) => 2003 + index * 3571);
     const calibrationPerturbants = geometryPerturbants(RESPONSE_GEOMETRY_CONTROL.calibrationPerturbants, 0);
     const heldOutPerturbants = geometryPerturbants(RESPONSE_GEOMETRY_CONTROL.heldOutPerturbants, 100);
     const calibrationVectors = [];
@@ -1099,19 +1071,22 @@ async function responseGeometryAudit() {
     for (const seed of sampleSeeds) {
       const source = buildConvergenceContext(seed, { generator: 'inventory-v2' });
       sampleIds.push(`context-${seed}`);
-      calibrationVectors.push(controlledResponseVector(source, genotype, calibrationPerturbants));
-      heldOutVectors.push(controlledResponseVector(source, genotype, heldOutPerturbants));
+      calibrationVectors.push(controlledResponseVector(source, calibrationPerturbants));
+      heldOutVectors.push(controlledResponseVector(source, heldOutPerturbants));
     }
 
     return {
-      version: RESPONSE_GEOMETRY_VERSION,
+      version: CHEMICAL_RESPONSE_FINGERPRINT_VERSION,
       controls: {
         assumedVolumes: RESPONSE_GEOMETRY_CONTROL.assumedVolumes,
         totalConcentrations: RESPONSE_GEOMETRY_CONTROL.totalConcentrations,
         perturbantConcentration: RESPONSE_GEOMETRY_CONTROL.perturbantConcentration,
         trajectorySteps: RESPONSE_GEOMETRY_CONTROL.trajectorySteps,
+        reactionCandidateLimit: RESPONSE_GEOMETRY_CONTROL.reactionCandidateLimit,
+        sampleContexts: RESPONSE_GEOMETRY_CONTROL.sampleContexts,
         contrast: 'exposed minus source-only control minus perturbant-only control plus empty-system baseline',
-        limitation: 'assumedVolumes rescale molecule amounts for diagnostics; runtime does not have an independent compartment-volume state',
+        response: 'paired chemistry-only source/probe/empty controlled fingerprint',
+        limitation: 'routine audit uses a small smoke sample; assumedVolumes define diagnostic chemistry compartments and runtime still has no independent compartment-volume state',
         calibrationPerturbants: calibrationPerturbants.length,
         heldOutPerturbants: heldOutPerturbants.length,
       },
