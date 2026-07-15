@@ -17,6 +17,9 @@ import {
 import {
   analyzeChemicalContext,
 } from '../src/flower/chemicalContextAnalysis.js';
+import {
+  buildChemicalMotifFingerprint,
+} from '../src/flower/chemicalMotifFingerprint.js';
 
 const DESCRIPTOR_LABELS = [
   'stiffness',
@@ -986,6 +989,7 @@ async function chemistryConvergenceAudit() {
         runtimeKernel: [],
         runtimeTrajectory: [],
         proceduralContext: [],
+        motifFingerprint: [],
         c64: [],
         descriptor8: [],
         receptors: [],
@@ -1002,6 +1006,7 @@ async function chemistryConvergenceAudit() {
         layers.traitMoments.push(weightedTraitMoments(source));
         const projection = projectionResponse(source, genotype, contract);
         layers.proceduralContext.push(analyzeChemicalContext(source).vector);
+        layers.motifFingerprint.push(buildChemicalMotifFingerprint(source).vector);
         layers.c64.push(projection.c64);
         layers.descriptor8.push(projection.descriptor8);
         layers.receptors.push(projection.receptors);
@@ -1041,6 +1046,7 @@ async function chemistryConvergenceAudit() {
         },
         responseDistanceCorrelation: {
           proceduralContext: distanceRankCorrelation(layers.runtimeTrajectory, layers.proceduralContext),
+          motifFingerprint: distanceRankCorrelation(layers.runtimeTrajectory, layers.motifFingerprint),
           c64: distanceRankCorrelation(layers.runtimeTrajectory, layers.c64),
           descriptor8: distanceRankCorrelation(layers.runtimeTrajectory, layers.descriptor8),
           receptors: distanceRankCorrelation(layers.runtimeTrajectory, layers.receptors),

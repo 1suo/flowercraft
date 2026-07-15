@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import { Chemical } from '../../src/flower/chemical.js';
+import {
+  CHEMICAL_MOTIF_FINGERPRINT_VERSION,
+  buildChemicalMotifFingerprint,
+  chemicalMotifFingerprintDistance,
+  discoverChemicalMotifGroups,
+  explainChemicalMotifDifference,
+} from '../../src/flower/chemicalMotifFingerprint.js';
+
+const ANALYSIS_ATOM = 3 | (8 << 2) | (1 << 6);
+
+function makeChemical(id: string, edges: Array<[number, number, number?]>, charges: number[] = []) {
+  const chemical = new Chemical(id);
+  chemical.nodes = Array.from({ length: 4 }, (_, index) => ({
+    id: index,
+    atomId: `${id}-${index}`,
+    type: ANALYSIS_ATOM,
+    charge: charges[index] || 0,
+  }));
+  chemical.topology = [];
+  for (const [left, right, order = 0] of edges) {
+    expect(chemical.addEdgeIncremental(left, right, order)).toBe(true);
+  }
+  return chemical;
+}
+
+function sourceFrom(chemical: Chemical, amount = 8) {
+  return [{ chemical, amount }];
+}
+
+function expectVectorClose(left: number[], right: number[]) {
+  expect(left.length).toBe(right.length);
+  for (let index = 0; index < left.length; index++) {
+    expect(left[index]).toBeCloseTo(right[index], 12);
+  }
+}
+
+describe('chemical motif fingerprint', () => {
+  it('emits a sparse coupled graph-field fingerprint without category output', () => {
+    const fingerprint = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-ring', [[0, 1], [1, 2], [2, 3], [3, 0]]),
+    ));
+
+    expect(fingerprint.version).toBe(CHEMICAL_MOTIF_FINGERPRINT_VERSION);
+    expect(fingerprint.vector).toHaveLength(128);
+    expect(fingerprint.vector.every((value) => Number.isFinite(value))).toBe(true);
+    expect(fingerprint.features.length).toBeGreaterThan(6);
+    expect(fingerprint.features.some((feature) => feature.kind === 'motif.family')).toBe(true);
+    expect(fingerprint.features.some((feature) => feature.kind.startsWith('opportunity.'))).toBe(true);
+    expect(Object.keys(fingerprint).join(' ')).not.toMatch(/category|class/i);
+  });
+
+  it('is deterministic, source-order invariant, and duplicate-split invariant', () => {
+    const chain = { chemical: makeChemical('motif-chain-a', [[0, 1], [1, 2], [2, 3]]), amount: 3 };
+    const ring = { chemical: makeChemical('motif-ring-a', [[0, 1], [1, 2], [2, 3], [3, 0]]), amount: 5 };
+    const source = [chain, ring];
+    const split = [
+      { ...chain, amount: 1 },
+      { ...ring },
+      { ...chain, amount: 2 },
+    ];
+
+    const baseline = buildChemicalMotifFingerprint(source);
+    const repeated = buildChemicalMotifFingerprint(source);
+    const reversed = buildChemicalMotifFingerprint([...source].reverse());
+    const splitFingerprint = buildChemicalMotifFingerprint(split);
+
+    expect(baseline.source.signature).toBe(repeated.source.signature);
+    expect(baseline.source.signature).toBe(reversed.source.signature);
+    expect(baseline.source.signature).toBe(splitFingerprint.source.signature);
+    expectVectorClose(baseline.vector, repeated.vector);
+    expectVectorClose(baseline.vector, reversed.vector);
+    expectVectorClose(baseline.vector, splitFingerprint.vector);
+    expect(chemicalMotifFingerprintDistance(baseline, splitFingerprint)).toBeCloseTo(0, 12);
+  });
+
+  it('separates topology when atom composition and quantity are matched', () => {
+    const chain = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-chain-topology', [[0, 1], [1, 2], [2, 3]]),
+    ));
+    const ring = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-ring-topology', [[0, 1], [1, 2], [2, 3], [3, 0]]),
+    ));
+    const explanation = explainChemicalMotifDifference(chain, ring, { limit: 12 });
+
+    expect(chemicalMotifFingerprintDistance(chain, ring)).toBeGreaterThan(0.2);
+    expect(explanation.map((item) => item.description).join(' ')).toMatch(/cyclic|acyclic|ring/i);
+  });
+
+  it('separates energy and charge fields on the same topology', () => {
+    const neutral = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-neutral-chain', [[0, 1], [1, 2], [2, 3]]),
+    ));
+    const charged = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-charged-chain', [[0, 1], [1, 2], [2, 3]], [1, -1, 1, -1]),
+    ));
+    const doubleBonded = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-double-chain', [[0, 1, 1], [1, 2, 1], [2, 3, 1]]),
+    ));
+    const chargedExplanation = explainChemicalMotifDifference(neutral, charged, { limit: 12 });
+    const doubleExplanation = explainChemicalMotifDifference(neutral, doubleBonded, { limit: 12 });
+
+    expect(chemicalMotifFingerprintDistance(neutral, charged)).toBeGreaterThan(0.2);
+    expect(chemicalMotifFingerprintDistance(neutral, doubleBonded)).toBeGreaterThan(0.1);
+    expect(chargedExplanation.map((item) => item.description).join(' ')).toMatch(/positive|negative|charge/i);
+    expect(doubleExplanation.map((item) => item.key).join(' ')).toMatch(/order2|bond/i);
+  });
+
+  it('can form deterministic provisional groups from sparse motif distances', () => {
+    const chain = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-group-chain', [[0, 1], [1, 2], [2, 3]]),
+    ));
+    const chainCopy = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-group-chain-copy', [[0, 1], [1, 2], [2, 3]]),
+    ));
+    const ring = buildChemicalMotifFingerprint(sourceFrom(
+      makeChemical('motif-group-ring', [[0, 1], [1, 2], [2, 3], [3, 0]]),
+    ));
+    const groups = discoverChemicalMotifGroups([ring, chainCopy, chain], { maxDistance: 0.05 });
+
+    expect(groups).toHaveLength(2);
+    expect(groups.map((group) => group.size).sort((a, b) => a - b)).toEqual([1, 2]);
+    expect(groups.flatMap((group) => group.descriptionFeatures).length).toBeGreaterThan(0);
+  });
+});

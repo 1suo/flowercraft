@@ -1,0 +1,600 @@
+import { Chemical } from './chemical.js';
+import { stableHashString, stableHashUint, structuralKeyOf } from './determinism.js';
+
+export const CHEMICAL_MOTIF_FINGERPRINT_VERSION = 'fc-chemical-motif-fingerprint-1';
+
+const EPSILON = 1e-9;
+const DEFAULT_RADII = Object.freeze([1, 2]);
+const DEFAULT_VECTOR_DIMENSIONS = 128;
+const DEFAULT_SITE_LIMIT = 4;
+const DEFAULT_PAIR_LIMIT = 96;
+
+function clamp01(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function clampSigned(value) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(-1, Math.min(1, value));
+}
+
+function bin(value, bins = 4) {
+  return Math.max(0, Math.min(bins - 1, Math.floor(clamp01(value) * bins)));
+}
+
+function signedBin(value, bins = 5) {
+  return Math.max(0, Math.min(bins - 1, Math.floor(((clampSigned(value) + 1) / 2) * bins)));
+}
+
+function sourceItems(sourceOrContract = []) {
+  if (Array.isArray(sourceOrContract)) return sourceOrContract;
+  return sourceOrContract?.species || sourceOrContract?.source || [];
+}
+
+function sourceChemicalOf(item) {
+  if (item?.chemical?._computeFormalFields) return item.chemical;
+  const serialized = item?.molecule || item?.chemical || item;
+  if (!serialized) return null;
+  if (serialized?.nodes || serialized?.notation) return Chemical.fromSerialized(serialized);
+  return null;
+}
+
+function sourceQuantityOf(item) {
+  const quantity = Number(item?.quantity ?? item?.amount);
+  return Number.isFinite(quantity) && quantity > EPSILON ? quantity : 0;
+}
+
+function normalizeEntries(sourceOrContract = []) {
+  const grouped = new Map();
+  for (const item of sourceItems(sourceOrContract)) {
+    const chemical = sourceChemicalOf(item);
+    const quantity = sourceQuantityOf(item);
+    if (!chemical || quantity <= EPSILON) continue;
+    const key = structuralKeyOf(chemical);
+    const existing = grouped.get(key);
+    if (existing) existing.quantity += quantity;
+    else grouped.set(key, { key, chemical, quantity });
+  }
+  return [...grouped.values()].sort((left, right) => left.key.localeCompare(right.key));
+}
+
+function sourceSignature(entries) {
+  return stableHashString(entries
+    .map((entry) => `${entry.key}:${Math.round(entry.quantity * 1_000_000)}`)
+    .join('|'));
+}
+
+function formalFieldsOf(chemical) {
+  try {
+    chemical.initTopology?.();
+    return chemical._computeFormalFields?.() || { nodes: [], edges: [] };
+  } catch {
+    return { nodes: [], edges: [] };
+  }
+}
+
+function edgeKey(left, right) {
+  return left < right ? `${left}:${right}` : `${right}:${left}`;
+}
+
+function graphView(fields) {
+  const adjacency = Array.from({ length: fields.nodes?.length || 0 }, () => []);
+  const edgeByKey = new Map();
+  for (const edge of fields.edges || []) {
+    if (!adjacency[edge.a] || !adjacency[edge.b]) continue;
+    adjacency[edge.a].push(edge.b);
+    adjacency[edge.b].push(edge.a);
+    edgeByKey.set(edgeKey(edge.a, edge.b), edge);
+  }
+  for (const neighbors of adjacency) neighbors.sort((a, b) => a - b);
+  return { adjacency, edgeByKey };
+}
+
+function chargeLabel(charge) {
+  if (charge < -0.2) return 'negative';
+  if (charge > 0.2) return 'positive';
+  return 'neutral';
+}
+
+function freeLabel(free) {
+  if (free > 0.66) return 'open';
+  if (free > 0.25) return 'partial';
+  return 'saturated';
+}
+
+function strainLabel(strain) {
+  if (strain > 0.5) return 'strained';
+  if (strain > 0.25) return 'tensed';
+  return 'relaxed';
+}
+
+function exposureLabel(accessibility) {
+  if (accessibility > 0.66) return 'exposed';
+  if (accessibility > 0.33) return 'surface';
+  return 'buried';
+}
+
+function siteClass(node) {
+  return [
+    `atom${node.type & 0xff}`,
+    `v${node.valence || 0}`,
+    `en${bin(node.enN || 0, 5)}`,
+    `q${chargeLabel(node.charge || 0)}`,
+    `free-${freeLabel(node.free || 0)}`,
+    strainLabel(node.localBondStrain || 0),
+    exposureLabel(node.accessibility || 0),
+    (node.cycle || 0) > 0 ? 'cyclic' : 'acyclic',
+    (node.branch || 0) > 0 ? 'branched' : 'linear',
+  ].join('.');
+}
+
+function compactNodeToken(node, root = false, distance = 0) {
+  return [
+    root ? 'root' : `d${distance}`,
+    `a${node.type & 0xff}`,
+    `v${node.valence || 0}`,
+    `en${bin(node.enN || 0, 6)}`,
+    `r${bin(node.rN || 0, 4)}`,
+    `q${signedBin(node.charge || 0, 7)}`,
+    `free${bin(node.free || 0, 5)}`,
+    `use${bin(node.satVal || 0, 5)}`,
+    `x${bin(node.accessibility || 0, 5)}`,
+    `strain${bin(node.localBondStrain || 0, 5)}`,
+    `branch${bin(node.branch || 0, 4)}`,
+    `cycle${bin(node.cycle || 0, 4)}`,
+  ].join(':');
+}
+
+function compactEdgeToken(edge) {
+  return [
+    `o${edge.order || 0}`,
+    `p${signedBin(edge.polarity || 0, 7)}`,
+    `s${bin(edge.bondStrain || 0, 5)}`,
+    `stable${bin(edge.bondStability || 0, 5)}`,
+    `e${signedBin(edge.bondEnergy || 0, 7)}`,
+    edge.cyclic ? 'cyclic' : 'acyclic',
+  ].join(':');
+}
+
+function collectNeighborhood(rootIndex, radius, adjacency) {
+  const distance = new Int16Array(adjacency.length).fill(-1);
+  const queue = [rootIndex];
+  distance[rootIndex] = 0;
+  for (let head = 0; head < queue.length; head++) {
+    const current = queue[head];
+    if (distance[current] >= radius) continue;
+    for (const next of adjacency[current] || []) {
+      if (distance[next] !== -1) continue;
+      distance[next] = distance[current] + 1;
+      queue.push(next);
+    }
+  }
+  return { ids: queue.filter((id) => distance[id] >= 0 && distance[id] <= radius), distance };
+}
+
+function rootedMotifFeature(fields, view, rootIndex, radius) {
+  const root = fields.nodes[rootIndex];
+  if (!root) return null;
+  const { ids, distance } = collectNeighborhood(rootIndex, radius, view.adjacency);
+  const idSet = new Set(ids);
+  let colors = new Map(ids.map((id) => [
+    id,
+    compactNodeToken(fields.nodes[id], id === rootIndex, distance[id]),
+  ]));
+
+  for (let round = 0; round < radius + 2; round++) {
+    const nextColors = new Map();
+    for (const id of ids) {
+      const neighbors = (view.adjacency[id] || [])
+        .filter((neighbor) => idSet.has(neighbor))
+        .map((neighbor) => {
+          const edge = view.edgeByKey.get(edgeKey(id, neighbor));
+          return `${compactEdgeToken(edge)}>${colors.get(neighbor)}`;
+        })
+        .sort();
+      nextColors.set(id, stableHashString(`${colors.get(id)}|${neighbors.join(',')}`));
+    }
+    colors = nextColors;
+  }
+
+  const nodeColors = ids.map((id) => colors.get(id)).sort();
+  const edgeTokens = [];
+  let polarEdges = 0;
+  let strainedEdges = 0;
+  let maxOrder = 0;
+  for (const edge of fields.edges || []) {
+    if (!idSet.has(edge.a) || !idSet.has(edge.b)) continue;
+    const left = colors.get(edge.a);
+    const right = colors.get(edge.b);
+    edgeTokens.push(`${left < right ? left : right}-${left < right ? right : left}:${compactEdgeToken(edge)}`);
+    maxOrder = Math.max(maxOrder, edge.order || 0);
+    if (Math.abs(edge.polarity || 0) > 0.35) polarEdges++;
+    if ((edge.bondStrain || 0) > 0.35) strainedEdges++;
+  }
+  edgeTokens.sort();
+
+  const localEdgeCount = edgeTokens.length;
+  const exactHash = stableHashString([
+    `r${radius}`,
+    colors.get(rootIndex),
+    nodeColors.join('|'),
+    edgeTokens.join('|'),
+  ].join('::'));
+  const familyKey = [
+    `motif.family.r${radius}`,
+    siteClass(root),
+    `n${Math.min(8, ids.length)}`,
+    `e${Math.min(8, localEdgeCount)}`,
+    `order${Math.min(3, maxOrder)}`,
+    `polar${Math.min(4, polarEdges)}`,
+    `strained${Math.min(4, strainedEdges)}`,
+  ].join(':');
+  const exactKey = `motif.exact.r${radius}:${exactHash}`;
+  const description = `${radius}-hop ${chargeLabel(root.charge || 0)} ${freeLabel(root.free || 0)} ${strainLabel(root.localBondStrain || 0)} ${exposureLabel(root.accessibility || 0)} ${root.cycle > 0 ? 'cyclic' : 'acyclic'} ${root.branch > 0 ? 'branched' : 'linear'} atom-${root.type & 0xff} site over ${ids.length} atoms/${localEdgeCount} bonds with max order-${maxOrder}`;
+  const weight = 1
+    + 0.35 * (root.accessibility || 0)
+    + 0.30 * (root.free || 0)
+    + 0.25 * (root.localBondStrain || 0)
+    + 0.10 * Math.abs(root.charge || 0);
+
+  return {
+    exact: { key: exactKey, kind: 'motif.exact', description, weight },
+    family: { key: familyKey, kind: 'motif.family', description, weight: weight * 0.7 },
+  };
+}
+
+function siteScore(node) {
+  return clamp01(
+    0.42 * (node.free || 0)
+    + 0.28 * (node.accessibility || 0)
+    + 0.16 * Math.abs(node.charge || 0)
+    + 0.14 * (node.localBondStrain || 0)
+  );
+}
+
+function orderedSites(fields, limit) {
+  return (fields.nodes || [])
+    .filter((node) => (node.freeRaw || 0) >= 1 || (node.free || 0) > 0.18 || Math.abs(node.charge || 0) > 0.25)
+    .map((node) => ({ node, score: siteScore(node) }))
+    .filter((site) => site.score > EPSILON)
+    .sort((left, right) => right.score - left.score || left.node.index - right.node.index)
+    .slice(0, limit);
+}
+
+function sitePairPotential(left, right) {
+  const freeFit = Math.min(left.free || 0, right.free || 0);
+  const accessFit = Math.min(left.accessibility || 0, right.accessibility || 0);
+  const chargeAffinity = clamp01((-(left.charge || 0) * (right.charge || 0) + 1) / 2);
+  const fieldMatch = clamp01(1 - Math.abs(Math.abs(left.polarityContext || 0) - Math.abs(right.polarityContext || 0)));
+  const strainDrive = clamp01(((left.localBondStrain || 0) + (right.localBondStrain || 0)) / 2);
+  return clamp01((0.45 * freeFit + 0.30 * accessFit + 0.25 * strainDrive) * (0.65 * chargeAffinity + 0.35 * fieldMatch));
+}
+
+function addFeature(features, feature, amountScale = 1) {
+  if (!feature?.key) return;
+  const weight = Math.max(0, Number(feature.weight) || 0) * Math.max(0, amountScale);
+  if (weight <= EPSILON) return;
+  const existing = features.get(feature.key);
+  if (existing) {
+    existing.rawWeight += weight;
+  } else {
+    features.set(feature.key, {
+      key: feature.key,
+      kind: feature.kind || 'feature',
+      description: feature.description || feature.key,
+      rawWeight: weight,
+    });
+  }
+}
+
+function addUnaryOpportunityFeatures(features, entry, fields, view) {
+  const scale = entry.quantity;
+  for (const edge of fields.edges || []) {
+    const left = fields.nodes[edge.a];
+    const right = fields.nodes[edge.b];
+    if (!left || !right) continue;
+    const exposure = ((left.accessibility || 0) + (right.accessibility || 0)) / 2;
+    const breakWeight = clamp01((0.55 * (edge.bondStrain || 0) + 0.45 * (1 - (edge.bondStability || 0))) * (0.45 + 0.55 * exposure));
+    addFeature(features, {
+      key: [
+        'opportunity.unary.break',
+        `order${edge.order || 0}`,
+        `strain${bin(edge.bondStrain || 0, 5)}`,
+        `stable${bin(edge.bondStability || 0, 5)}`,
+        `polar${signedBin(edge.polarity || 0, 7)}`,
+        edge.cyclic ? 'cyclic' : 'acyclic',
+      ].join(':'),
+      kind: 'opportunity.unary',
+      description: `break opportunity on order-${edge.order || 0} ${strainLabel(edge.bondStrain || 0)} ${edge.cyclic ? 'cyclic' : 'acyclic'} bond`,
+      weight: breakWeight,
+    }, scale);
+
+    const chargeWeight = clamp01((edge.enDiff || 0) * (1 - (edge.bondStrain || 0)) * Math.max(Math.abs(left.charge || 0), Math.abs(right.charge || 0)));
+    addFeature(features, {
+      key: [
+        'opportunity.unary.charge-transfer',
+        `en${bin(edge.enDiff || 0, 5)}`,
+        `strain${bin(edge.bondStrain || 0, 5)}`,
+        `q${signedBin((left.charge || 0) - (right.charge || 0), 7)}`,
+      ].join(':'),
+      kind: 'opportunity.unary',
+      description: `charge-transfer opportunity across ${chargeLabel(left.charge || 0)}-${chargeLabel(right.charge || 0)} bond`,
+      weight: chargeWeight,
+    }, scale);
+  }
+
+  const sites = orderedSites(fields, DEFAULT_SITE_LIMIT + 2);
+  const bonded = new Set((fields.edges || []).map((edge) => edgeKey(edge.a, edge.b)));
+  let emitted = 0;
+  for (let leftIndex = 0; leftIndex < sites.length; leftIndex++) {
+    for (let rightIndex = leftIndex + 1; rightIndex < sites.length; rightIndex++) {
+      const left = sites[leftIndex].node;
+      const right = sites[rightIndex].node;
+      if (bonded.has(edgeKey(left.index, right.index))) continue;
+      if (!sameComponent(left.index, right.index, view.adjacency)) continue;
+      const potential = sitePairPotential(left, right);
+      addFeature(features, {
+        key: [
+          'opportunity.unary.ring-closure',
+          siteClass(left),
+          siteClass(right),
+          `fit${bin(potential, 5)}`,
+        ].join(':'),
+        kind: 'opportunity.unary',
+        description: `ring-closure opportunity between ${freeLabel(left.free || 0)} ${chargeLabel(left.charge || 0)} and ${freeLabel(right.free || 0)} ${chargeLabel(right.charge || 0)} sites`,
+        weight: potential,
+      }, scale);
+      emitted++;
+      if (emitted >= DEFAULT_PAIR_LIMIT) return;
+    }
+  }
+}
+
+function sameComponent(left, right, adjacency) {
+  const visited = new Set([left]);
+  const stack = [left];
+  while (stack.length) {
+    const current = stack.pop();
+    if (current === right) return true;
+    for (const next of adjacency[current] || []) {
+      if (visited.has(next)) continue;
+      visited.add(next);
+      stack.push(next);
+    }
+  }
+  return false;
+}
+
+function addPairOpportunityFeature(features, leftEntry, leftSite, rightEntry, rightSite, mode, totalQuantity) {
+  const left = leftSite.node;
+  const right = rightSite.node;
+  const potential = sitePairPotential(left, right);
+  if (potential <= EPSILON) return;
+  const leftShare = leftEntry.quantity / Math.max(EPSILON, totalQuantity);
+  const rightShare = rightEntry.quantity / Math.max(EPSILON, totalQuantity);
+  const quantityWeight = mode === 'same'
+    ? leftShare * leftShare * clamp01(leftEntry.quantity / (leftEntry.quantity + 2))
+    : 2 * leftShare * rightShare;
+  addFeature(features, {
+    key: [
+      `opportunity.pair.${mode}.synthesis`,
+      siteClass(left),
+      siteClass(right),
+      `fit${bin(potential, 5)}`,
+      `gradient${bin(Math.abs((leftEntry.formalPotential || 0) - (rightEntry.formalPotential || 0)), 5)}`,
+    ].join(':'),
+    kind: `opportunity.pair.${mode}`,
+    description: `${mode}-species synthesis opportunity between ${freeLabel(left.free || 0)} ${chargeLabel(left.charge || 0)} and ${freeLabel(right.free || 0)} ${chargeLabel(right.charge || 0)} sites`,
+    weight: potential * quantityWeight,
+  }, Math.max(EPSILON, totalQuantity));
+}
+
+function addPairOpportunityFeatures(features, entryAnalyses, totalQuantity, siteLimit, pairLimit) {
+  let emitted = 0;
+  for (let leftIndex = 0; leftIndex < entryAnalyses.length; leftIndex++) {
+    const left = entryAnalyses[leftIndex];
+    for (let siteA = 0; siteA < left.sites.length; siteA++) {
+      for (let siteB = 0; siteB < left.sites.length; siteB++) {
+        if (siteA === siteB) continue;
+        addPairOpportunityFeature(features, left, left.sites[siteA], left, left.sites[siteB], 'same', totalQuantity);
+        emitted++;
+        if (emitted >= pairLimit) return;
+      }
+    }
+    for (let rightIndex = leftIndex + 1; rightIndex < entryAnalyses.length; rightIndex++) {
+      const right = entryAnalyses[rightIndex];
+      for (const leftSite of left.sites.slice(0, siteLimit)) {
+        for (const rightSite of right.sites.slice(0, siteLimit)) {
+          addPairOpportunityFeature(features, left, leftSite, right, rightSite, 'distinct', totalQuantity);
+          emitted++;
+          if (emitted >= pairLimit) return;
+        }
+      }
+    }
+  }
+}
+
+function normalizeFeatureMap(features, vectorDimensions) {
+  const total = [...features.values()].reduce((sum, feature) => sum + feature.rawWeight, 0);
+  const normalized = [...features.values()]
+    .map((feature) => ({
+      key: feature.key,
+      kind: feature.kind,
+      description: feature.description,
+      weight: total > EPSILON ? feature.rawWeight / total : 0,
+    }))
+    .filter((feature) => feature.weight > EPSILON)
+    .sort((left, right) => right.weight - left.weight || left.key.localeCompare(right.key));
+  return {
+    features: normalized,
+    featureWeights: Object.fromEntries(normalized.map((feature) => [feature.key, feature.weight])),
+    vector: sketchFeatures(normalized, vectorDimensions),
+  };
+}
+
+function sketchFeatures(features, dimensions) {
+  const vector = new Float64Array(dimensions);
+  for (const feature of features) {
+    const index = stableHashUint(feature.key) % dimensions;
+    vector[index] += feature.weight;
+  }
+  const norm = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
+  return Array.from(vector, (value) => (norm > EPSILON ? value / norm : 0));
+}
+
+function fingerprintFromWeights(featureWeights) {
+  if (Array.isArray(featureWeights)) return { featureWeights: Object.fromEntries(featureWeights.map((value, index) => [String(index), Number(value) || 0])) };
+  return featureWeights?.featureWeights ? featureWeights : { featureWeights: featureWeights || {} };
+}
+
+function sparseCentroid(fingerprints) {
+  const weights = new Map();
+  for (const fingerprint of fingerprints) {
+    for (const [key, value] of Object.entries(fingerprint.featureWeights || {})) {
+      weights.set(key, (weights.get(key) || 0) + value / Math.max(1, fingerprints.length));
+    }
+  }
+  return { featureWeights: Object.fromEntries([...weights.entries()].sort(([left], [right]) => left.localeCompare(right))) };
+}
+
+export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {}) {
+  const radii = (options.radii?.length ? options.radii : DEFAULT_RADII)
+    .map((radius) => Math.max(1, Math.min(3, Math.round(Number(radius) || 1))));
+  const siteLimit = Math.max(1, Math.min(8, Math.round(Number(options.siteLimit) || DEFAULT_SITE_LIMIT)));
+  const pairLimit = Math.max(0, Math.min(256, Math.round(Number(options.pairLimit) || DEFAULT_PAIR_LIMIT)));
+  const vectorDimensions = Math.max(16, Math.min(512, Math.round(Number(options.vectorDimensions) || DEFAULT_VECTOR_DIMENSIONS)));
+  const entries = normalizeEntries(sourceOrContract);
+  const features = new Map();
+  const entryAnalyses = [];
+  const totalQuantity = entries.reduce((sum, entry) => sum + entry.quantity, 0);
+
+  for (const entry of entries) {
+    const fields = formalFieldsOf(entry.chemical);
+    const view = graphView(fields);
+    for (const radius of radii) {
+      for (const node of fields.nodes || []) {
+        const motif = rootedMotifFeature(fields, view, node.index, radius);
+        if (!motif) continue;
+        addFeature(features, motif.exact, entry.quantity);
+        addFeature(features, motif.family, entry.quantity);
+      }
+    }
+    addUnaryOpportunityFeatures(features, entry, fields, view);
+    entryAnalyses.push({
+      ...entry,
+      fields,
+      sites: orderedSites(fields, siteLimit),
+      formalPotential: (() => {
+        try {
+          return entry.chemical._formalEnergy?.({ temperatureK: 298.15, availableEnergy: 0.55 }) || 0;
+        } catch {
+          return 0;
+        }
+      })(),
+    });
+  }
+
+  addPairOpportunityFeatures(features, entryAnalyses, totalQuantity, siteLimit, pairLimit);
+  const normalized = normalizeFeatureMap(features, vectorDimensions);
+
+  return {
+    version: CHEMICAL_MOTIF_FINGERPRINT_VERSION,
+    source: {
+      species: entries.length,
+      totalQuantity,
+      signature: sourceSignature(entries),
+    },
+    protocol: {
+      radii,
+      siteLimit,
+      pairLimit,
+      vectorDimensions,
+      representation: 'sparse coupled energy-decorated graph motif and opportunity spectrum',
+    },
+    vectorLabels: Array.from({ length: vectorDimensions }, (_, index) => `motifSketch.${index}`),
+    vector: normalized.vector,
+    features: normalized.features,
+    featureWeights: normalized.featureWeights,
+  };
+}
+
+export function chemicalMotifFingerprintDistance(left, right) {
+  const leftWeights = fingerprintFromWeights(left).featureWeights;
+  const rightWeights = fingerprintFromWeights(right).featureWeights;
+  const keys = new Set([...Object.keys(leftWeights), ...Object.keys(rightWeights)]);
+  let dot = 0;
+  let leftNorm = 0;
+  let rightNorm = 0;
+  for (const key of keys) {
+    const leftValue = Number(leftWeights[key]) || 0;
+    const rightValue = Number(rightWeights[key]) || 0;
+    dot += leftValue * rightValue;
+    leftNorm += leftValue * leftValue;
+    rightNorm += rightValue * rightValue;
+  }
+  if (leftNorm <= EPSILON && rightNorm <= EPSILON) return 0;
+  if (leftNorm <= EPSILON || rightNorm <= EPSILON) return 1;
+  return clamp01(1 - dot / (Math.sqrt(leftNorm) * Math.sqrt(rightNorm)));
+}
+
+export function explainChemicalMotifDifference(left, right, options = {}) {
+  const limit = Math.max(1, Math.min(32, Math.round(Number(options.limit) || 8)));
+  const leftFeatureMap = new Map((left.features || []).map((feature) => [feature.key, feature]));
+  const rightFeatureMap = new Map((right.features || []).map((feature) => [feature.key, feature]));
+  const leftWeights = fingerprintFromWeights(left).featureWeights;
+  const rightWeights = fingerprintFromWeights(right).featureWeights;
+  const keys = new Set([...Object.keys(leftWeights), ...Object.keys(rightWeights)]);
+  return [...keys].map((key) => {
+    const delta = (Number(rightWeights[key]) || 0) - (Number(leftWeights[key]) || 0);
+    const feature = rightFeatureMap.get(key) || leftFeatureMap.get(key);
+    return {
+      key,
+      kind: feature?.kind || 'feature',
+      description: feature?.description || key,
+      delta,
+      direction: delta >= 0 ? 'right' : 'left',
+      magnitude: Math.abs(delta),
+    };
+  })
+    .filter((item) => item.magnitude > EPSILON)
+    .sort((a, b) => b.magnitude - a.magnitude || a.key.localeCompare(b.key))
+    .slice(0, limit);
+}
+
+export function discoverChemicalMotifGroups(fingerprints = [], options = {}) {
+  const maxDistance = Number.isFinite(options.maxDistance) ? Math.max(0, Number(options.maxDistance)) : 0.35;
+  const sorted = [...fingerprints].sort((left, right) => (
+    String(left?.source?.signature || '').localeCompare(String(right?.source?.signature || ''))
+  ));
+  const groups = [];
+  for (const fingerprint of sorted) {
+    let best = null;
+    for (const group of groups) {
+      const distance = chemicalMotifFingerprintDistance(fingerprint, group.centroid);
+      if (!best || distance < best.distance) best = { group, distance };
+    }
+    if (!best || best.distance > maxDistance) {
+      groups.push({
+        id: `motif-group-${groups.length}`,
+        members: [fingerprint],
+        centroid: sparseCentroid([fingerprint]),
+      });
+    } else {
+      best.group.members.push(fingerprint);
+      best.group.centroid = sparseCentroid(best.group.members);
+    }
+  }
+  return groups.map((group, index) => {
+    const centroidFeatures = Object.entries(group.centroid.featureWeights)
+      .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+      .slice(0, 8);
+    return {
+      id: `motif-group-${index}`,
+      size: group.members.length,
+      memberSignatures: group.members.map((member) => member.source?.signature),
+      centroid: group.centroid,
+      descriptionFeatures: centroidFeatures.map(([key, weight]) => ({ key, weight })),
+    };
+  });
+}
