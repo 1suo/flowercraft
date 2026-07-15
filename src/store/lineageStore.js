@@ -447,7 +447,7 @@ export const useLineageStore = defineStore('lineage', () => {
       const context = reusableContextId
         ? { contextId: reusableContextId }
         : await persistContext(contextSource, options.name || `Generation ${node.generation} context`);
-      const result = await mainStore.lineageAction('setContext', { nodeId: node.id, contextId: context.contextId });
+      const result = await mainStore.lineageAction('setContext', { nodeId: node.id, contextId: context.contextId, ownershipKey: node.ownershipKey });
       affectedIds = [...new Set([...(result.nodes || []).map((updated) => updated.id), ...localInheritedIds])];
       for (const updated of result.nodes || []) {
         const local = nodes.value[updated.id];
@@ -493,7 +493,7 @@ export const useLineageStore = defineStore('lineage', () => {
     if (!parent?.contextSource?.length) throw new Error('The inherited parent context is unavailable.');
     const detachedSource = clone(node.contextSource || []);
     const inheritedSource = clone(parent.contextSource);
-    const result = await mainStore.lineageAction('clearContext', { nodeId: node.id });
+    const result = await mainStore.lineageAction('clearContext', { nodeId: node.id, ownershipKey: node.ownershipKey });
     for (const updated of result.nodes || []) {
       const local = nodes.value[updated.id];
       if (!local) continue;

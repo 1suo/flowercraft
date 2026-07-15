@@ -992,6 +992,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (action === 'setContext') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
       const contextId = asString(payload.contextId, 'context_id', 64);
+      const keyHash = ownershipKeyHash(payload.ownershipKey);
       const nodeRef = db.collection('lineageNodes').doc(nodeId);
       const contextRef = db.collection('chemicalContexts').doc(contextId);
       const descendants = await inheritedDescendants(nodeId);
@@ -1009,7 +1010,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (node.tonDnaId !== null && node.tonDnaId !== undefined) {
           throw new ApiError(409, 'minted_context_immutable', 'Minted genotype chemistry is immutable; create a child to use another context');
         }
-        if (!lineageOwnership(node, userId, { localGarden: locallyOwned, gardenCopy: gardenDoc.exists }).permissions.changeContext) {
+        const holdsKey = Boolean(node.ownershipKeyHash && node.ownershipKeyHash === keyHash);
+        if (!lineageOwnership(node, userId, { localGarden: locallyOwned, gardenCopy: gardenDoc.exists, ownershipKey: holdsKey }).permissions.changeContext) {
           throw new ApiError(403, 'node_owner_required', 'Only the genotype creator or current owner can change its chemical context');
         }
         if (!contextDoc.exists) throw new ApiError(404, 'context_not_found', 'Chemical context not found');
@@ -1034,6 +1036,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'clearContext') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const keyHash = ownershipKeyHash(payload.ownershipKey);
       const nodeRef = db.collection('lineageNodes').doc(nodeId);
       const nodeDoc = await nodeRef.get();
       if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
@@ -1042,7 +1045,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (node.tonDnaId !== null && node.tonDnaId !== undefined) throw new ApiError(409, 'minted_context_immutable', 'Minted genotype chemistry is immutable');
       const gardenDoc = await db.collection('users').doc(userId).collection('garden').doc(nodeId).get();
       const locallyOwned = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
-      if (!lineageOwnership(node, userId, { localGarden: locallyOwned, gardenCopy: gardenDoc.exists }).permissions.changeContext) {
+      const holdsKey = Boolean(node.ownershipKeyHash && node.ownershipKeyHash === keyHash);
+      if (!lineageOwnership(node, userId, { localGarden: locallyOwned, gardenCopy: gardenDoc.exists, ownershipKey: holdsKey }).permissions.changeContext) {
         throw new ApiError(403, 'node_owner_required', 'Only the genotype creator or current owner can remove its context');
       }
       const [parentDoc, descendants] = await Promise.all([

@@ -86,6 +86,13 @@ function contrastRgb(rgb, factor) {
   return rgb.map((channel) => clamp01(mean + ((channel || 0) - mean) * factor));
 }
 
+function applyPigmentDepth(rgb, depth) {
+  const opticalDepth = clamp01(depth);
+  const density = 0.62 + opticalDepth * 0.38;
+  const residualScatter = 0.04 * (1 - opticalDepth);
+  return rgb.map((channel) => clamp01((channel || 0) * density + residualScatter));
+}
+
 function descriptorByte(descriptor, index) {
   return Number((descriptor >> BigInt(index * 8)) & 0xFFn);
 }
@@ -713,8 +720,18 @@ export class Cell {
       const edgeCompetitionRgb = directRgbWeight > 0
         ? directEdgeRgb.map((channel) => clamp01(channel / directRgbWeight))
         : spectralEdgeRgb;
-      const rgb = mixRgb(spectralRgb, faceCompetitionRgb, 0.78);
-      const edgeRgb = mixRgb(spectralEdgeRgb, edgeCompetitionRgb, 0.70);
+      const opticalDepth = clamp01((Math.log1p(visibleWeightTotal) - Math.log1p(16)) / (Math.log1p(5000) - Math.log1p(16)));
+      const displayDepth = visibleWeightTotal > 0 ? clamp01(0.22 + opticalDepth * 0.78) : 1;
+      const rgb = mixRgb(
+        applyPigmentDepth(spectralRgb, displayDepth),
+        applyPigmentDepth(faceCompetitionRgb, displayDepth),
+        0.78,
+      );
+      const edgeRgb = mixRgb(
+        applyPigmentDepth(spectralEdgeRgb, displayDepth),
+        applyPigmentDepth(edgeCompetitionRgb, clamp01(displayDepth * 0.86 + 0.08)),
+        0.70,
+      );
       const rgbMax = Math.max(...rgb);
       const rgbMin = Math.min(...rgb);
       projection = {
@@ -734,6 +751,7 @@ export class Cell {
         opacity: clamp01(opacity / totalWeight),
         edgeOpacity: clamp01(edgeOpacity / totalWeight),
         specificity: clamp01(specificity / totalWeight),
+        opticalDepth,
       };
     } else {
       projection = {
