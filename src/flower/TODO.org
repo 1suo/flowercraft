@@ -1264,7 +1264,7 @@
       identity hashes, per-molecule rows, decorative noise, or labels to manufacture
       visible difference.
 
-*** TODO Acceptance gates
+*** Acceptance gates
     Correctness:
     - Exact replay produces identical contexts, candidate order, products, reaction
       traces, cell traces, and projections.
@@ -1303,7 +1303,7 @@
     [2026-07-15] Reframed context diversity as a measured causal-boundary problem
     Files changed: src/flower/TODO.org
     Docs updated: src/flower/TODO.org (COMPONENT task plan)
-    Notes: Recorded the current 0.996 context-trait convergence and the isolated sparse-inventory experiment. The experiment disproved generator-only burn-in as a sufficient fix: atom inventories separated, but reaction responses overlapped and burn-in reduced separation. Added staged generator/kernel/projection ablations, explicit decision gates, conservation and invariance checks, fixed-genotype causal traces, behavioral separation thresholds, runtime bounds, and versioned persistence requirements. No chemistry implementation or app source changed.
+    Notes: Recorded the current 0.996 context-trait convergence and the isolated sparse-inventory experiment. The experiment disproved generator-only burn-in as a sufficient fix: atom inventories separated, but reaction responses overlapped and burn-in reduced separation. Added staged generator/kernel/projection ablations, explicit decision gates, conservation and invariance checks, fixed-genotype causal traces, behavioral separation thresholds, runtime bounds, and versioned persistence requirements. Phase headings are actionable Org tasks; acceptance gates are a plain criteria subsection. No chemistry implementation or app source changed.
     Status: WAITING
 
 ** TODO Formalize emergent chemistry algebra and projection language
