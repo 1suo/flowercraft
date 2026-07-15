@@ -279,4 +279,34 @@ describe('phenotype chemistry runtime coupling', () => {
     expect(dominantChannel(ringDominant.getColor().metabolic))
       .toBe(dominantChannel(ringDominant.getMoleculeRenderProjection().rgb));
   });
+
+  it('keeps cell render color sensitive to pigment load, not only molecule proportions', () => {
+    const pigment = {
+      ...fakeChemical('cell-optical-depth-pigment', { 5: 0.9, 10: 0.8, 12: 0.8, 14: 0.9, 15: 0.9 }),
+      getRenderProjection: () => ({
+        rgb: [0.12, 0.42, 0.92],
+        edgeRgb: [0.10, 0.48, 0.86],
+        spectralAbsorption: Array.from({ length: 31 }, (_, index) => index < 12 ? 0.22 : 0.74),
+        spectralScattering: Array.from({ length: 31 }, () => 0.36),
+        edgeSpectralAbsorption: Array.from({ length: 31 }, (_, index) => index < 16 ? 0.28 : 0.68),
+        edgeSpectralScattering: Array.from({ length: 31 }, () => 0.34),
+        saturation: 0.86,
+        specificity: 0.92,
+        opacity: 0.88,
+        edgeOpacity: 0.82,
+        edgeDifferentiation: 0.4,
+      }),
+    };
+    const dilute = testCell();
+    const dense = testCell();
+    dilute.chemicalContext.set('pigment', { chemical: pigment, amount: 2 });
+    dense.chemicalContext.set('pigment', { chemical: pigment, amount: 80 });
+    dilute.updateDescriptor();
+    dense.updateDescriptor();
+
+    expect(dense.getMoleculeRenderProjection().opticalDepth)
+      .toBeGreaterThan(dilute.getMoleculeRenderProjection().opticalDepth);
+    expect(colorDistance(dilute.getColor().metabolic, dense.getColor().metabolic))
+      .toBeGreaterThan(0.05);
+  });
 });

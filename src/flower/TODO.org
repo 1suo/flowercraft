@@ -1209,3 +1209,10 @@
     Docs updated: src/flower/README.md, src/components/README.md, src/flower/TODO.org
     Notes: Transfer flux was present but many telemetry events normalized to near-zero intensity, so renderer blending could be mathematically active and visually invisible. Transfer events now report a minimum visual pulse, Flower samples a wider capped rotating slice, and renderer edge matching accepts both numeric ids and object endpoints without changing molecular flux amounts.
     Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Restored pigment-load variation in cell colors
+    Files changed: src/flower/cell.js, tests/mvp/phenotypeChemistry.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Cell molecular color mixing normalized spectral coefficients by chromophore weights, so mature cells with the same molecule proportions but different internal pigment load collapsed to almost identical RGB. The render projection now applies log-scaled chromophore optical depth before mixing graph-derived molecule RGB, preserving molecule color ordering while making dense and dilute chemistry visually distinct.
+    Status: WAITING
