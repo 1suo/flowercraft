@@ -19,7 +19,7 @@ function atom(type, charge = 0, chirality = 0) {
   return { type, charge, chirality };
 }
 
-function makeChemical({ id, atoms, edges }) {
+export function makePreviewChemical({ id, atoms, edges }) {
   const chemical = new Chemical(id);
   chemical.nodes = atoms.map((entry, index) => ({
     id: index,
@@ -146,15 +146,16 @@ function highlightsFor(fingerprint) {
     .map(shortFeature);
 }
 
-export function buildMotifPreviewReport() {
-  ChemicalRegistry.clear();
-  const examples = previewMoleculeDefinitions().map((definition) => {
-    const chemical = makeChemical(definition);
+export function buildMotifPreviewExamples({ resetRegistry = true } = {}) {
+  if (resetRegistry) ChemicalRegistry.clear();
+  return previewMoleculeDefinitions().map((definition) => {
+    const chemical = makePreviewChemical(definition);
     const fingerprint = buildChemicalMotifFingerprint([{ chemical, amount: definition.amount }]);
     return {
       id: definition.id,
       name: definition.name,
       amount: definition.amount,
+      chemical,
       atoms: chemical.nodes.length,
       bonds: chemical.edges.length,
       fingerprint,
@@ -164,6 +165,10 @@ export function buildMotifPreviewReport() {
       highlights: highlightsFor(fingerprint),
     };
   });
+}
+
+export function buildMotifPreviewReport(options = {}) {
+  const examples = buildMotifPreviewExamples(options);
 
   const distances = [];
   for (let leftIndex = 0; leftIndex < examples.length; leftIndex++) {
@@ -203,7 +208,7 @@ export function buildMotifPreviewReport() {
   return {
     version: CHEMICAL_MOTIF_FINGERPRINT_VERSION,
     note: 'Computed on demand from concrete molecule graphs; no categories or stored meaning are assigned.',
-    examples: examples.map(({ fingerprint, ...example }) => example),
+    examples: examples.map(({ chemical, fingerprint, ...example }) => example),
     distances,
     contrasts,
   };
@@ -246,6 +251,8 @@ export function formatMotifPreviewReport(report = buildMotifPreviewReport()) {
   return `${lines.join('\n')}\n`;
 }
 
-if (process.argv[1] && decodeURIComponent(new URL(import.meta.url).pathname) === process.argv[1]) {
+const nodeArgv = typeof process !== 'undefined' && Array.isArray(process.argv) ? process.argv : null;
+
+if (nodeArgv?.[1] && decodeURIComponent(new URL(import.meta.url).pathname) === nodeArgv[1]) {
   process.stdout.write(formatMotifPreviewReport());
 }

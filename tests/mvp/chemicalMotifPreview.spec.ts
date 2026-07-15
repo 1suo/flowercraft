@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildMotifPreviewExamples,
   buildMotifPreviewReport,
   formatMotifPreviewReport,
   previewMoleculeDefinitions,
 } from '../../scripts/preview-chemical-motifs.mjs';
+import chemistryTabSource from '../../src/components/ChemistryTab.vue?raw';
 
 describe('chemical motif development preview', () => {
   it('explains concrete large diverse molecules from live motif fingerprints', () => {
@@ -24,5 +26,17 @@ describe('chemical motif development preview', () => {
     expect(formatted).toMatch(/cage with repeated polar arms/);
     expect(formatted).toMatch(/topology\.fieldCorrelation|topology\.pathState|topology\.block/);
     expect(formatted).toMatch(/Computed on demand/);
+  });
+
+  it('keeps the Chemistry tab preview as an actual 3D molecule surface', () => {
+    const examples = buildMotifPreviewExamples({ resetRegistry: false });
+
+    expect(examples).toHaveLength(4);
+    expect(examples.every((example) => example.chemical?.nodes?.length >= 14)).toBe(true);
+    expect(examples.every((example) => example.fingerprint?.features?.length > 80)).toBe(true);
+    expect(chemistryTabSource).toMatch(/Chemical3DPreview/);
+    expect(chemistryTabSource).toMatch(/buildMotifPreviewExamples/);
+    expect(chemistryTabSource).toMatch(/import\.meta\.env\.DEV/);
+    expect(chemistryTabSource).toMatch(/motif-dev-preview/);
   });
 });
