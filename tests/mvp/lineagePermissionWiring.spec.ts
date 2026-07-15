@@ -7,6 +7,11 @@ describe('lineage permission wiring', () => {
     expect(lineageStoreSource).not.toMatch(/!node\.canManage && !\[node\.creatorId, node\.ownerUserId\]/);
   });
 
+  it('restores retained ownership evidence before changing lineage context', () => {
+    expect(lineageStoreSource).toMatch(/relinkContext[\s\S]*node\.ownershipKey \|\| !node\.canManage[\s\S]*ensurePersisted\(node\.id\)[\s\S]*lineageAction\('setContext'/);
+    expect(lineageStoreSource).toMatch(/needsOwnershipRepair = node\.tonDnaId == null && node\.ownershipKey[\s\S]*String\(node\.ownerUserId \|\| ''\) !== currentUserId[\s\S]*!needsOwnershipRepair\) return node/);
+  });
+
   it('deletes owned contextless nodes locally without requiring impossible persistence', () => {
     expect(lineageStoreSource).toMatch(/contextlessLocalOnly[\s\S]*candidate\.syncState === 'error'[\s\S]*!candidate\.effectiveContextId/);
     expect(lineageStoreSource).toMatch(/localOnly: true[\s\S]*if \(preview\.localOnly\)[\s\S]*current\.some\(\(node\) => !node\.canDelete \|\| node\.tonDnaId != null\)/);

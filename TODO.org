@@ -23,6 +23,13 @@
      Status: WAITING
 
 *** Agent Notes
+     [2026-07-15] Bound the staging Vercel domain to the staging Git branch.
+     Files changed: Vercel project domain configuration
+     Docs updated: TODO.org
+     Notes: `edenica-staging.vercel.app` was only a manual alias to an older Preview deployment, while `edenica-git-staging-1suos-projects.vercel.app` tracked the newest staging deployment. The Edenica Vercel project now has `edenica-staging.vercel.app` as a verified project domain with `gitBranch: staging`, so commits merged to `staging` update the configured staging app URL.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-14] Consolidated the active application under the Edenica identity.
      Files changed: package metadata and environment examples; api/{bot,tonconnect-manifest}.ts; api/_utils/database.ts; active app/guide/store UI copy; src/store/{storageMigration,specimenRepository,gardenStore,lineageStore,devSession}.js; Supabase migrations; start-dev-edenica.sh; focused MVP contracts
      Docs updated: README.md (SYSTEM), NEOLIT.md, api/README.md (CONTAINER), supabase/README.md (COMPONENT), src/{store,guide,flower}/README.md (COMPONENT), src/components/{README,lab/README,ui/README}.md, TODO.org
