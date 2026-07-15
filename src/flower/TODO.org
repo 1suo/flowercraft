@@ -88,6 +88,9 @@
    - [X] Add block-cut, bridge, articulation, and ring-system features to motif
          fingerprinting so biconnected subgraphs, structural cut points, bridge bonds,
          and cyclic block systems are represented with field and energy state.
+   - [X] Add topology-field autocorrelation features to motif fingerprinting so
+         same-topology compounds with different charge/field/strain placement over
+         graph distance produce explainable sparse differences.
 
 
    Reaction-kernel correction (only if the audit localizes the first collapse here):
@@ -314,6 +317,13 @@
     Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
     Docs updated: src/flower/README.md, src/flower/TODO.org
     Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-7`. Added bounded block-cut decomposition over exact graph topology, emitting sparse `topology.block`, `topology.ringSystem`, `topology.articulation`, and `topology.bridge` features so biconnected subgraphs, cyclic blocks, articulation sites, bridge bonds, side sizes, and separator field/energy state are represented independently of weak-bond cuts. Tests cover a single six-ring versus two bridged three-ring systems; targeted chemistry tests, full MVP tests, and projection audit passed. `npm run audit:projections` reported inventory-flux sparse motif distance average `0.8934`, sparse response correlation `0.446`, sketch response correlation `0.418`, and generated-context sparse feature count average `518.0`. This improves source-space block/topology geometry; it still does not qualify UI category names or phenotype claims.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-15] Added topology-field autocorrelation motif features
+    Files changed: src/flower/chemicalMotifFingerprint.js, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: src/flower/README.md, src/flower/TODO.org
+    Notes: Bumped motif fingerprinting to `fc-chemical-motif-fingerprint-8`. Added sparse `topology.fieldCorrelation` distance buckets over every unordered atom pair, coupling graph distance with dominant atom-pair type, charge product, charge delta, polarity-field delta, local strain, free valence, and source quantity. Tests cover alternating versus clustered charge placement on the same six-ring topology with matched atom composition, quantity, and charge counts; targeted chemistry tests, full MVP tests, and projection audit passed. `npm run audit:projections` reported inventory-flux sparse motif distance average `0.8942`, sparse response correlation `0.444`, sketch response correlation `0.424`, and generated-context sparse feature count average `536.75`. This improves same-topology field-placement geometry; it still does not qualify UI category names or phenotype claims.
     Status: WAITING
 
 *** Agent Notes
