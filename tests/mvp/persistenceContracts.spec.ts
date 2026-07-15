@@ -118,7 +118,9 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/payload\.reconcileLocal !== false/);
     expect(lineageApiSource).toMatch(/canonicalized: true/);
     expect(lineageApiSource).toMatch(/replacesNodeId = requestedNodeId[\s\S]*nodeId = crypto\.randomUUID\(\)/);
+    expect(lineageApiSource).toMatch(/staleKeylessGenotype = !isMinted && !existing\.ownershipKeyHash[\s\S]*existingGenotype !== genotypeHex[\s\S]*staleKeylessGenotype/);
     expect(lineageStoreSource).toMatch(/const rekeyLocalNode = async[\s\S]*candidate\.parentNodeIds = candidate\.parentNodeIds\.map[\s\S]*selectedNodeId\.value = newId/);
+    expect(lineageStoreSource).toMatch(/not persisted\|not found\|genotype does not match\|genotype_mismatch/);
     expect(lineageStoreSource.match(/reconcileLocal: true/g)?.length).toBeGreaterThanOrEqual(4);
   });
 

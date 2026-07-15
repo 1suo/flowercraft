@@ -558,7 +558,7 @@ export const useLineageStore = defineStore('lineage', () => {
         return nodes.value[nodeId];
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error || '');
-        if (!/not persisted|not found/i.test(message)) throw error;
+        if (!/not persisted|not found|genotype does not match|genotype_mismatch/i.test(message)) throw error;
       }
     }
 
