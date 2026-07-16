@@ -72,9 +72,8 @@ export const useFlowerStore = defineStore("flower", () => {
   const contractAddress = import.meta.env.VITE_DNA_CONTRACT_ADDRESS || "";
   const tonEndpoint = import.meta.env.VITE_TON_RPC_URL || "";
   const tonNetwork = String(import.meta.env.VITE_TON_NETWORK || (tonEndpoint.includes("testnet") ? "testnet" : "mainnet")).toLowerCase();
-  // TonConnect expects the chain id as a number in transaction requests;
-  // wallet account payloads may still expose it as a string.
-  const expectedWalletChain = tonNetwork === "testnet" ? -3 : -239;
+  // TonConnect CHAIN values are strings in both account and transaction payloads.
+  const expectedWalletChain = tonNetwork === "testnet" ? "-3" : "-239";
   const client = tonEndpoint ? new TonClient({ endpoint: tonEndpoint, apiKey: import.meta.env.VITE_TON_RPC_API_KEY }) : null;
 
   const generateGenotype = (genes) => {

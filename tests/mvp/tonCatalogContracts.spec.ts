@@ -53,7 +53,8 @@ describe('chain-backed TON catalog and previews', () => {
   });
 
   it('validates the wallet network and distinguishes broadcast from contract confirmation', () => {
-    expect(flowerStoreSource).toMatch(/expectedWalletChain/);
+    expect(flowerStoreSource).toMatch(/expectedWalletChain = tonNetwork === "testnet" \? "-3" : "-239"/);
+    expect(flowerStoreSource).not.toMatch(/expectedWalletChain = tonNetwork === "testnet" \? -3 : -239/);
     expect(flowerStoreSource).toMatch(/tonConnectionState[\s\S]*account\.chain[\s\S]*ready: false[\s\S]*requireTon[\s\S]*!connection\.ready/);
     expect(flowerStoreSource).toMatch(/requireTon = \(tonConnectUI, expectedWalletAddress = ''\)[\s\S]*wallet\.equals\(Address\.parse\(expectedWalletAddress\)\)[\s\S]*wallet changed/);
     expect(flowerStoreSource).toMatch(/sendContractMessage[\s\S]*expectedWalletAddress[\s\S]*requireTon\(tonConnectUI, expectedWalletAddress\)/);
