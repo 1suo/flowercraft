@@ -694,9 +694,13 @@ export const useLineageStore = defineStore('lineage', () => {
       nodes.value[resolvedId] = { ...normalizeNode({ ...nodes.value[resolvedId], ...saved.node, ownershipKey: node.ownershipKey }), syncState: 'synced' };
       localPath[pathIndex] = nodes.value[resolvedId];
     }
+    const ownershipKeys = Object.fromEntries(localPath
+      .filter((node) => (node.tonDnaId === null || node.tonDnaId === undefined) && /^[0-9a-f]{64}$/i.test(node.ownershipKey || ''))
+      .map((node) => [node.id, node.ownershipKey]));
     const prepared = await mainStore.lineageAction('prepareMint', {
       nodeId: selectedNodeId.value,
       walletAddress,
+      ownershipKeys,
     });
     for (const serverNode of prepared.nodes || []) {
       const existing = nodes.value[serverNode.id];

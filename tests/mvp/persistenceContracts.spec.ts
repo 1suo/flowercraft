@@ -122,6 +122,13 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageStoreSource).toMatch(/const rekeyLocalNode = async[\s\S]*candidate\.parentNodeIds = candidate\.parentNodeIds\.map[\s\S]*selectedNodeId\.value = newId/);
     expect(lineageStoreSource).toMatch(/not persisted\|not found\|genotype does not match\|genotype_mismatch/);
     expect(lineageStoreSource.match(/reconcileLocal: true/g)?.length).toBeGreaterThanOrEqual(4);
+    expect(lineageApiSource).toMatch(/previousParentNodeIds[\s\S]*removedParentIds[\s\S]*addedParentIds[\s\S]*parentNodeIds,[\s\S]*primaryParentNodeId,[\s\S]*rootNodeId,[\s\S]*generation,[\s\S]*contextOverrideId,[\s\S]*effectiveContextId/);
+    expect(lineageApiSource).toMatch(/removedParents\.forEach[\s\S]*childCount:[\s\S]*- 1[\s\S]*addedParentIds\.includes[\s\S]*childCount:[\s\S]*\+ 1/);
+  });
+
+  it('proves retained ancestor ownership during mint preflight', () => {
+    expect(lineageStoreSource).toMatch(/const ownershipKeys = Object\.fromEntries\(localPath[\s\S]*\^\[0-9a-f\]\{64\}\$[\s\S]*lineageAction\('prepareMint',[\s\S]*ownershipKeys/);
+    expect(lineageApiSource).toMatch(/action === 'prepareMint'[\s\S]*ownershipKeys\[cursor\][\s\S]*ownershipKeyHash\(ownershipKey\)[\s\S]*ownershipKey: holdsKey[\s\S]*locallyOwned \|\| holdsKey/);
   });
 
   it('uses retained Garden access and resolved lineage ids for placement', () => {
