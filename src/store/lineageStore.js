@@ -676,7 +676,8 @@ export const useLineageStore = defineStore('lineage', () => {
       const parentNodeIds = missingLocalParent ? [] : (node.parentNodeIds || []);
       const primaryParentNodeId = missingLocalParent ? null : (node.primaryParentNodeId || null);
       let contextOverrideId = node.contextOverrideId || null;
-      if (!primaryParentNodeId && !contextOverrideId) {
+      const inheritedContextMissing = primaryParentNodeId && !nodes.value[primaryParentNodeId]?.effectiveContextId;
+      if (!contextOverrideId && (!primaryParentNodeId || inheritedContextMissing)) {
         const context = await persistContext(node.contextSource, `Generation ${node.generation || 0} context`);
         contextOverrideId = context.contextId;
       }
