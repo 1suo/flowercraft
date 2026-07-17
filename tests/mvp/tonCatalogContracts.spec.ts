@@ -63,8 +63,7 @@ describe('chain-backed TON catalog and previews', () => {
     expect(flowerStoreSource).toMatch(/candidate\.inMessage && messageHash\(candidate\.inMessage\) === signedHash/);
     expect(flowerStoreSource).toMatch(/tryLocateResultTx/);
     expect(flowerStoreSource).toMatch(/DNA contract rejected the mint/);
-    expect(flowerStoreSource).toMatch(/network: expectedWalletChain/);
-    expect(flowerStoreSource).toMatch(/sendContractMessage[\s\S]*sendTransaction\(\{[\s\S]*network: expectedWalletChain/);
+    expect(flowerStoreSource).not.toMatch(/sendTransaction\(\{[\s\S]{0,180}network:/);
     expect(flowerStoreSource).not.toMatch(/from:/);
     expect(flowerStoreSource).toMatch(/contractMessageAddress = contract \? tonMessageAddress\(contractAddress, tonNetwork === "testnet"\)/);
     expect(flowerStoreSource).toMatch(/messages: \[\{ address: contractMessageAddress/);
