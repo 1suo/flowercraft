@@ -105,7 +105,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { useTonConnectUI } from '@townsquarelabs/ui-vue';
+import { useTonConnectUI } from '../tonconnect';
 import { Clock3, Eye, EyeOff, FlaskConical, Sparkles, Sprout, Wallet, X } from 'lucide-vue-next';
 import { decodeBakedMesh } from '../flower/bakedMesh.js';
 import { createFlowerEdgeMaterial, createFlowerSurfaceMaterial } from '../flower/flowerSurfaceMaterial.js';

@@ -20,7 +20,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { toNano } from '@ton/core';
-import { useTonConnectUI } from '@townsquarelabs/ui-vue';
+import { useTonConnectUI } from '../../tonconnect';
 import { useStore } from '../../store/index.js';
 import { useFlowerStore } from '../../store/flowerStore.js';
 import { useMarketStore } from '../../store/marketStore.js';

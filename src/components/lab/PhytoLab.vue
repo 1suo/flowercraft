@@ -107,7 +107,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { X } from 'lucide-vue-next';
-import { useTonConnectUI } from '@townsquarelabs/ui-vue';
+import { useTonConnectUI } from '../../tonconnect';
 import { useStore } from '../../store/index.js';
 import { useFlowerStore } from '../../store/flowerStore.js';
 import { useLineageStore } from '../../store/lineageStore.js';

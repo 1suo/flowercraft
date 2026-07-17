@@ -36,7 +36,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { TonConnectUIProvider } from '@townsquarelabs/ui-vue';
+import { TonConnectUIProvider } from './tonconnect';
 import PhytoLab from './components/lab/PhytoLab.vue';
 import GardenTab from './components/GardenTab.vue';
 import ChemistryTab from './components/ChemistryTab.vue';

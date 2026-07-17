@@ -53,7 +53,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Sparkles } from 'lucide-vue-next';
-import { TonConnectButton } from '@townsquarelabs/ui-vue';
+import { TonConnectButton } from '../../tonconnect';
 import { useStore } from '../../store/index.js';
 import { useUiStore } from '../../store/uiStore';
 
