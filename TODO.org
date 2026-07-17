@@ -37,6 +37,12 @@
      Status: WAITING
 
 *** Agent Notes
+     [2026-07-17] Documented lineage ownership and Garden geometry-cache lifecycles with ASCII diagrams.
+     Files changed: src/store/README.md
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Added documentation-only diagrams for unminted local DNA, minted canonical DNA, acquired/Garden copy access, lineage creation/context/mint lifecycle, and Garden biological-state versus local geometry-cache lifecycle.
+     Status: WAITING
+
      [2026-07-15] Repaired retained local ownership before chemical-context relinks and Garden placement.
      Files changed: api/lineages.ts, src/store/lineageStore.js, tests/mvp/lineagePermissionWiring.spec.ts, tests/mvp/persistenceContracts.spec.ts
      Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org

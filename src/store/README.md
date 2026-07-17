@@ -92,6 +92,161 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 - `localStorage` holds only compact device/session metadata such as selected lineage id, displayed branch tip, Garden layout/cache keys, and the development-only Telegram mock snapshot. Production identity and durable cross-device state never originate there.
 - Supabase through `/api/*` is authoritative for Telegram user/economy state, canonical contexts and lineage nodes, per-user entitlement/Garden copy edges, coordinate-free biological checkpoints, previews, and TON projections. TON is authoritative for canonical minted DNA, ancestry/context hashes, prices, and current wallet ownership.
 
+### Ownership Model
+
+```text
+UNMINTED LOCAL DNA
+
+Browser retained specimen
+  lineage.id
+  genotypeHex
+  ownershipKey --------------+
+  contextSource              |
+                             v
+Supabase lineageNodes/{id} --+-- ownershipKeyHash
+  creatorId                      ownerUserId
+  tonDnaId = null                effectiveContextId
+  contextOverrideId
+
+Permissions for matching user/key:
+  view + extend + place + mint + changeContext + delete
+
+Allowed writes:
+  saveNode / claimLocalNode / setContext / clearContext / prepareMint
+
+Rule:
+  The private retained key is a user-scoped local-DNA capability.
+  creatorId and ownerUserId are metadata evidence, not the only proof.
+```
+
+```text
+MINTED CANONICAL DNA
+
+TON DNA Store
+  dnaId
+  owner wallet
+  parent ids
+  effective context hash
+          |
+          v
+Supabase lineageNodes/{id}
+  tonDnaId != null
+  ownerUserId = null
+  mintedByUserId = provenance only
+  creatorId = provenance only
+
+Permissions:
+  creator/minter copy: view + extend + place + updatePreview + sellAccess
+  entitlement copy:    view + extend + place
+  Garden copy:         view + extend + place
+
+Denied:
+  changeContext, delete, reminting same canonical row, mutable owner rewrite
+
+Rule:
+  Minted DNA has no singular app owner. Access is copy/entitlement based.
+```
+
+```text
+ACQUIRED / RETAINED COPY
+
+TON owner or auction/buy action
+          |
+          v
+users/{userId}/entitlements/{nodeId}
+          |
+          +--> lineageOwnership(..., entitlement: true)
+                    |
+                    v
+              view + extend + place
+
+users/{userId}/garden/{nodeId}
+          |
+          +--> lineageOwnership(..., gardenCopy: true)
+                    |
+                    v
+              view + extend + place
+
+Acquired canonical ancestor
+          |
+          v
+New child mutation/saveNode
+          |
+          v
+User-owned unminted continuation
+  ownerUserId = userId
+  ownershipKeyHash = retained key
+```
+
+### Lineage Lifecycle
+
+```text
+New root in Lab
+  |
+  v
+createRoot()
+  - generate client UUID
+  - generate ownershipKey
+  - attach current context source
+  - select local pending node immediately
+  |
+  v
+queuePersistence()
+  |
+  +--> saveContext(source) -> chemicalContexts/{hash}
+  |
+  +--> saveNode(nodeId, genotypeHex, contextOverrideId, ownershipKey)
+            |
+            +-- if UUID free:
+            |     create lineageNodes/{nodeId}
+            |
+            +-- if UUID is accessible minted same DNA:
+            |     hydrate canonical row, do not overwrite it
+            |
+            +-- if UUID collides with another local/keyless different DNA:
+                  allocate fresh UUID
+                  rekey local lineage/specimen/Garden caches
+
+Mutation
+  |
+  v
+createChild(parent)
+  - child inherits parent effectiveContextId unless override supplied
+  - child gets its own ownershipKey
+  - saveNode verifies parent access by creator/entitlement/Garden copy
+
+Context relink
+  |
+  v
+relinkContext(node)
+  - ensurePersisted(node.id)
+  - send ownershipKey to setContext
+  - API accepts creator/current-owner/local-Garden/matching-key evidence
+  - update selected node override
+  - propagate to unoverridden unminted descendants only
+  - stop at minted descendants
+
+Mint selected path
+  |
+  v
+persist unminted selected-path nodes parent-first
+  |
+  v
+prepareMint(nodeId, wallet)
+  - minted ancestors are shared inputs
+  - unminted continuation must be locally owned/proven by key
+  |
+  v
+TonConnect transaction
+  |
+  v
+attach confirmed TON DNA
+  - set tonDnaId
+  - clear ownerUserId
+  - record mintedByUserId provenance
+  - publish preview
+```
+
 ### Simulation and Resources
 1. Main store syncs actual rolling growth and daily seed state.
 2. A grow action starts renderer growth in parallel with its server capacity reservation, records both outcomes even if either fails, and settles every successful reservation with the actual cell count (or zero after failed local growth) before unlocking Lab actions. The commit uses a reservation-derived idempotency key so retrying a lost response cannot double-charge. If interruption loses that client settlement path, refill closes the current-window reservation as fully consumed and includes it in the displayed/server price before resetting capacity. The server remains authoritative for totals.
@@ -111,6 +266,105 @@ Pinia stores bridge authenticated MVP state, retained lineage/context data, the 
 1. Navigation from Lab to Garden snapshots the selected renderer's already-relaxed positions, colors, and triangle indices.
 2. `/api/lineages` validates and stores biological state/topology plus the user-scoped Garden layout, never relaxed coordinates. Garden/Lab use a matching local coordinate cache when available or relax the server topology and populate that cache otherwise.
 3. Garden has no archive or lineage-deletion UI. Removing a placed flower calls `resetGardenPlacement`, clears its slot and pending output, and restores its Garden-current specimen to age zero while retaining the lineage and target specimen.
+
+### Garden Flower Lifecycle and Geometry Cache
+
+```text
+Retained Lab flower
+  node id
+  target biological specimen
+  optional retained target relaxation/baked mesh in IndexedDB
+          |
+          | place / bakeSelected()
+          v
+ensurePersisted(node.id)
+  - claim/reconcile retained ownership key
+  - follow any server UUID replacement
+          |
+          v
+saveGarden(nodeId, specimen without bakedMesh)
+  |
+  +--> Supabase users/{userId}/garden/{nodeId}
+  |      nodeId, slotIndex, protection
+  |      current biological specimen
+  |      target biological specimen
+  |      age, lastGrowthAt, pending pollen/seeds
+  |      no relaxed coordinates
+  |
+  +--> Browser cache
+         IndexedDB:
+           retained target specimen + relaxation nodes
+           Garden-current specimen + relaxation nodes
+         localStorage:
+           compact Garden metadata
+           baked mesh warm starts
+
+Garden render load
+  |
+  +-- matching local baked mesh exists?
+  |      |
+  |      +-- yes -> draw immediately
+  |               use server biology as authority
+  |
+  +-- no -> hydrate server biological topology
+           run specimenRelaxationWorker
+           cache relaxation + baked mesh locally
+           do not grow or charge capacity
+
+Elapsed passive growth
+  |
+  v
+gardenGrowthWorker
+  - hydrate current biological specimen
+  - run deterministic Flower.grow() for elapsed minutes
+  - count pollen/seeds by monotonic ids
+  - relax completed topology locally
+  |
+  +--> IndexedDB current specimen/cache
+  |
+  +--> periodic saveGardenCheckpoint()
+         server stores biology + age + output only
+
+Open in Lab
+  |
+  +-- hot session flower exists -> select it
+  |
+  +-- cached retained target mesh matches target age/topology
+  |      -> warm start Lab renderer
+  |
+  +-- otherwise load canonical node/context and relax from biology
+
+Remove from Garden
+  |
+  v
+resetGardenPlacement()
+  - clear slot
+  - reset Garden-current biology/output to age zero
+  - keep lineage node and retained Lab target
+  - local current mesh cache may be discarded
+```
+
+```text
+Geometry authority boundary
+
+Supabase:
+  biology/topology/chemistry/reproduction/age/output/slots
+
+IndexedDB:
+  full local specimens
+  cell-id relaxation coordinates
+  retained-target cache
+  Garden-current cache
+
+localStorage:
+  compact Garden mirror
+  baked mesh warm starts
+
+Renderer:
+  may display cached geometry immediately
+  must not make geometry the server truth
+  must replace or rebuild cache when topology signature/age does not match
+```
 
 ### Commerce
 1. Fixed-price TON actions use the generated wrapper and environment-selected v2 address.
