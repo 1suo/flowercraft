@@ -63,11 +63,14 @@ describe('chain-backed TON catalog and previews', () => {
     expect(flowerStoreSource).toMatch(/candidate\.inMessage && messageHash\(candidate\.inMessage\) === signedHash/);
     expect(flowerStoreSource).toMatch(/tryLocateResultTx/);
     expect(flowerStoreSource).toMatch(/DNA contract rejected the mint/);
-    expect(flowerStoreSource).not.toMatch(/sendTransaction\(\{[\s\S]{0,180}network:/);
+    expect(flowerStoreSource).toMatch(/sendTransaction\(\{[\s\S]{0,180}network: expectedWalletChain/);
     expect(flowerStoreSource).not.toMatch(/from:/);
     expect(flowerStoreSource).toMatch(/contractMessageAddress = contract \? tonMessageAddress\(contractAddress, tonNetwork === "testnet"\)/);
     expect(flowerStoreSource).toMatch(/messages: \[\{ address: contractMessageAddress/);
     expect(flowerStoreSource).not.toMatch(/messages: \[\{ address: contractAddress/);
+    expect(flowerStoreSource).toMatch(/loadDeployDna\(body\.beginParse\(\)\)/);
+    expect(flowerStoreSource).toMatch(/getGetProtocolConfig\(\)[\s\S]*protocol\.version !== 3n/);
+    expect(flowerStoreSource).toMatch(/getGetDnaById\(parentId\)[\s\S]*does not exist in the configured contract/);
   });
 
   it('keeps captured previews visible across linked in-session listings', () => {

@@ -64,6 +64,13 @@
      Status: WAITING
 
 *** Agent Notes
+     [2026-07-17] Updated the TonConnect mint client and added automatic live preflight.
+     Files changed: package.json, package-lock.json, src/App.vue, src/components/{GardenTab.vue,lab/PhytoLab.vue,layout/AppHeader.vue,market/DnaMarketSection.vue}, src/store/flowerStore.js, src/tonconnect/index.ts, tests/mvp/{tonCatalogContracts,tonMintPayload}.spec.ts
+     Docs updated: README.md (SYSTEM), src/store/README.md (COMPONENT), src/tonconnect/README.md (COMPONENT), TODO.org
+     Notes: Replaced the 2024 third-party Vue wrapper and TonConnect SDK 3.0.4 with official @tonconnect/ui 3.0.0 and SDK 4.0.0. Mint requests now include the validated network and, before any pending marker or wallet prompt, round-trip the generated body, require live DNA Store protocol v3, and resolve every parent on-chain. A realistic 9,224-character inherited payload is covered by the MVP suite. Code commit: ba96675. All 210 MVP tests and Vue typechecking pass; core invariants remain blocked by the unrelated pre-existing src/flower/cell.js worktree change.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-15] Bound the staging Vercel domain to the staging Git branch.
      Files changed: Vercel project domain configuration
      Docs updated: TODO.org

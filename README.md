@@ -14,7 +14,7 @@ The project integrates with the TON blockchain to persist and trade unique flowe
 - **Physics/Layout:** CPU XPBD closed-surface relaxation, WebGPU graph relaxation, and d3-force-3d worker graph relaxation
 - **Icons/Feedback:** lucide-vue-next + compact header notification ticker; staging-only physics diagnostics remain a separate status line
 - **Brand/UI tokens:** `public/logo.svg` is the canonical Edenica mark and `src/designTokens.js` is the source for its neon-green/magenta brand anchors, neutral surfaces, semantic action palettes, and chemistry preview swatches consumed by Tailwind, shared primitives, and non-CSS renderers.
-- **Blockchain:** @ton/ton, @telegram-apps/sdk-vue (TON Blockchain integration)
+- **Blockchain:** @ton/ton, official @tonconnect/ui client, @telegram-apps/sdk-vue
 - **Backend/Services:** Node.js 24 Vercel Functions in Frankfurt (`fra1`), colocated with Supabase Postgres in `eu-central-1`; Telegram Mini App authentication; Local Simulation Engine
 
 ## Containers & Components
@@ -24,6 +24,7 @@ Single deployable web application.
 - **Application shell** (`src/App.vue`, `src/components/layout/`): Authenticated tabs share one persistent header and one TonConnect button root; switching pages updates header metadata without resetting the wallet widget.
 - **Simulation Engine** (`src/flower/`) ...
 - **State Management** (`src/store/`) ...
+- **TonConnect** (`src/tonconnect/`): Vue provider/button adapter around the official TonConnect UI client; DNA transaction validation and execution remain in the state layer.
 - **Application Contracts** (`src/contracts/`): Environment-neutral ownership, snapshot revision, Garden reconciliation, and UI action-state projections shared by the frontend and API.
 - **UI Components** (`src/components/`) ...
 - **Garden** (`src/components/GardenTab.vue`, `src/store/gardenStore.js`): A top-level passive-growth view backed server-side by biological state/topology and layout metadata. The shared Lab lineage tree places grown genotypes into cells; removing a flower unplaces it and resets Garden growth/output without deleting its lineage. Relaxed/baked coordinates remain browser-local.

@@ -15,6 +15,7 @@ import { Address, beginCell, Cell, Dictionary, storeMessage, toNano } from "@ton
 import { TonClient } from "@ton/ton";
 import {
   DnaStore,
+  loadDeployDna,
   storeBuyDna,
   storeDeployDna,
   storeSetDnaPrice,
@@ -380,6 +381,7 @@ export const useFlowerStore = defineStore("flower", () => {
     requireTon(tonConnectUI, expectedWalletAddress);
     const signed = await tonConnectUI.sendTransaction({
       validUntil: Math.floor(Date.now() / 1000) + 360,
+      network: expectedWalletChain,
       messages: [{ address: contractMessageAddress, amount: amount.toString(), payload: body.toBoc().toString("base64") }],
     });
     if (!signed?.boc) throw new Error("The wallet did not return a signed TON transaction.");
@@ -484,6 +486,28 @@ export const useFlowerStore = defineStore("flower", () => {
       contextOverrideHash,
     };
     const body = beginCell().store(storeDeployDna(message)).endCell();
+    const decoded = loadDeployDna(body.beginParse());
+    if (decoded.dnaData !== genotypeHex || decoded.parentDnaIds.size !== parents.size) {
+      throw new Error("The DNA mint payload could not be encoded safely.");
+    }
+    const protocol = await contract.getGetProtocolConfig();
+    if (protocol.version !== 3n) {
+      throw new Error(`The configured DNA contract uses unsupported protocol v${protocol.version}.`);
+    }
+    if (expectedPrimaryParentId !== null && !parents.has(expectedPrimaryParentId)) {
+      throw new Error("The primary parent is missing from the DNA ancestry.");
+    }
+    for (const parentId of expectedParentIds) {
+      let parent;
+      try {
+        parent = await contract.getGetDnaById(parentId);
+      } catch {
+        throw new Error(`Parent DNA ${parentId} does not exist in the configured contract.`);
+      }
+      if (parent.id !== parentId) {
+        throw new Error(`Parent DNA ${parentId} could not be verified in the configured contract.`);
+      }
+    }
     await options.onPrepared?.({ startDnaId: Number(startId) });
     let signed;
     try {
