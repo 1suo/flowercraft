@@ -1308,3 +1308,10 @@
      Docs updated: api/README.md (CONTAINER level), TODO.org
      Notes: Kept the bot-first `?start=<code>` flow and its referral-bearing Play button. Sync now accepts an inviter whenever the account remains unbound, so an earlier app launch cannot permanently discard the referral; existing inviter bindings and self-referral remain rejected. Focused sync revision tests pass.
      Status: WAITING
+
+*** Agent Notes
+     [2026-07-17] Rewrote the target lineage, context, ownership, and Garden contract.
+     Files changed: src/contracts/SPEC.md
+     Docs updated: src/contracts/SPEC.md (COMPONENT specification), TODO.org
+     Notes: Defined immediate ownership for new-lineage drafts, user-scoped app copies separate from immutable chain references, genotype/context pair identity, context-link inheritance and deletion, mint/acquisition authority, Garden placement semantics, and the Supabase-biology/browser-geometry cache boundary.
+     Status: WAITING
