@@ -380,7 +380,6 @@ export const useFlowerStore = defineStore("flower", () => {
     requireTon(tonConnectUI, expectedWalletAddress);
     const signed = await tonConnectUI.sendTransaction({
       validUntil: Math.floor(Date.now() / 1000) + 360,
-      network: expectedWalletChain,
       messages: [{ address: contractMessageAddress, amount: amount.toString(), payload: body.toBoc().toString("base64") }],
     });
     if (!signed?.boc) throw new Error("The wallet did not return a signed TON transaction.");

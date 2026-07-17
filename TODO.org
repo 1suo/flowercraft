@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-17] Restored the minimal TonConnect request accepted by the Android wallet.
+     Files changed: src/store/flowerStore.js, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: The app already validates the connected account's chain and address before submission. The optional TonConnect `from` field had been removed, but the later-added optional `network` field remained in the wallet request and the Android wallet failed while parsing it with a null-object `getClass` exception. Requests now use the previously working minimal shape (`validUntil` and messages only); network validation remains mandatory before submission. Code commit: 5ec511a. All 208 MVP tests and `npx vue-tsc --noEmit` pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-17] Restored retained chemistry at a broken mint inheritance boundary.
      Files changed: src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
      Docs updated: src/store/README.md (COMPONENT), TODO.org
