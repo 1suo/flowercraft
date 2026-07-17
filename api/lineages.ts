@@ -883,8 +883,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           Promise.all(parentGardenRefs.map((ref) => tx.get(ref))),
           contextRef ? tx.get(contextRef) : Promise.resolve(null),
         ]);
+        let existing: any = null;
+        let retainedGenotype = genotypeHex;
         if (existingNode.exists) {
-          const existing = existingNode.data() || {};
+          existing = existingNode.data() || {};
           if (existing.tonDnaId !== null && existing.tonDnaId !== undefined) {
             throw new ApiError(409, 'minted_node_immutable', 'Minted DNA is a shared canonical node and cannot be re-saved as a local genotype');
           }
@@ -899,17 +901,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           if (!existingNode.data()?.ownershipKeyHash && persistedGenotype !== genotypeHex) {
             throw new ApiError(409, 'genotype_mismatch', 'Retained Lab genotype does not match the persisted node');
           }
-          const retainedGenotype = persistedGenotype || genotypeHex;
-          if (existing.ownerUserId !== userId || existing.ownershipKeyHash !== keyHash || existing.genotypeHex !== retainedGenotype) {
-            tx.update(nodeRef, {
-              ownerUserId: userId,
-              ownershipKeyHash: keyHash,
-              genotypeHex: retainedGenotype,
-              genotypeHash: crypto.createHash('sha256').update(retainedGenotype).digest('hex'),
-              updatedAt: now,
-            });
-          }
-          return { id: existingNode.id, ...existing, ownerUserId: userId, ownershipKeyHash: keyHash, genotypeHex: retainedGenotype, genotypeHash: crypto.createHash('sha256').update(retainedGenotype).digest('hex') };
+          retainedGenotype = persistedGenotype || genotypeHex;
         }
         if (parents.some((doc) => !doc.exists)) throw new ApiError(404, 'parent_not_found', 'Parent lineage node not found');
         parents.forEach((doc, index) => {
@@ -934,10 +926,57 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!effectiveContextId) throw new ApiError(400, 'effective_context_required', 'Unable to resolve chemical context');
         const rootNodeId = primary?.rootNodeId || nodeId;
         const generation = primary ? Math.max(0, Number(primary.generation) || 0) + 1 : 0;
+        const genotypeHash = crypto.createHash('sha256').update(retainedGenotype).digest('hex');
+        if (existingNode.exists) {
+          const previousParentNodeIds: string[] = Array.isArray(existing.parentNodeIds)
+            ? Array.from(new Set<string>(existing.parentNodeIds.map((id: unknown) => String(id))))
+            : [];
+          const previousParents = new Set(previousParentNodeIds);
+          const nextParents = new Set(parentNodeIds);
+          const removedParentIds = previousParentNodeIds.filter((id) => !nextParents.has(id));
+          const addedParentIds = parentNodeIds.filter((id) => !previousParents.has(id));
+          const removedParents = await Promise.all(removedParentIds.map((id) => tx.get(db.collection('lineageNodes').doc(id))));
+          tx.update(nodeRef, {
+            ownerUserId: userId,
+            ownershipKeyHash: keyHash,
+            genotypeHex: retainedGenotype,
+            genotypeHash,
+            parentNodeIds,
+            primaryParentNodeId,
+            rootNodeId,
+            generation,
+            contextOverrideId,
+            effectiveContextId,
+            updatedAt: now,
+          });
+          removedParents.forEach((parent) => {
+            if (parent.exists) tx.update(parent.ref, { childCount: Math.max(0, Number(parent.data()?.childCount) || 0) - 1, updatedAt: now });
+          });
+          parents.forEach((parent, index) => {
+            if (addedParentIds.includes(parentNodeIds[index])) {
+              tx.update(parent.ref, { childCount: Math.max(0, Number(parent.data()?.childCount) || 0) + 1, updatedAt: now });
+            }
+          });
+          return {
+            id: existingNode.id,
+            ...existing,
+            ownerUserId: userId,
+            ownershipKeyHash: keyHash,
+            genotypeHex: retainedGenotype,
+            genotypeHash,
+            parentNodeIds,
+            primaryParentNodeId,
+            rootNodeId,
+            generation,
+            contextOverrideId,
+            effectiveContextId,
+            updatedAt: now,
+          };
+        }
         const node = {
           id: nodeId,
-          genotypeHex,
-          genotypeHash: crypto.createHash('sha256').update(genotypeHex).digest('hex'),
+          genotypeHex: retainedGenotype,
+          genotypeHash,
           parentNodeIds,
           primaryParentNodeId,
           rootNodeId,
@@ -1092,6 +1131,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'prepareMint') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const ownershipKeys = payload.ownershipKeys && typeof payload.ownershipKeys === 'object' && !Array.isArray(payload.ownershipKeys)
+        ? payload.ownershipKeys as Record<string, unknown>
+        : {};
       const path: any[] = [];
       let cursor: string | null = nodeId;
       const visited = new Set<string>();
@@ -1128,10 +1170,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (node.tonDnaId === null || node.tonDnaId === undefined) {
           const gardenDoc = await db.collection('users').doc(userId).collection('garden').doc(cursor).get();
           const locallyOwned = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
-          if (!lineageOwnership(node, userId, { localGarden: locallyOwned, gardenCopy: gardenDoc.exists }).permissions.mint) {
+          const ownershipKey = ownershipKeys[cursor];
+          const holdsKey = typeof ownershipKey === 'string' && /^[0-9a-f]{64}$/i.test(ownershipKey)
+            && Boolean(node.ownershipKeyHash && node.ownershipKeyHash === ownershipKeyHash(ownershipKey));
+          if (!lineageOwnership(node, userId, { localGarden: locallyOwned, gardenCopy: gardenDoc.exists, ownershipKey: holdsKey }).permissions.mint) {
             throw new ApiError(403, 'node_owner_required', 'An unminted lineage ancestor is not owned by this Telegram account');
           }
-          if (locallyOwned && node.ownerUserId !== userId) {
+          if ((locallyOwned || holdsKey) && node.ownerUserId !== userId) {
             await nodeDoc.ref.update({ ownerUserId: userId, updatedAt: now });
             node.ownerUserId = userId;
           }
