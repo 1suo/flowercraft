@@ -64,6 +64,13 @@
      Status: WAITING
 
 *** Agent Notes
+     [2026-07-17] Removed the post-success Tonkeeper testnet request regression.
+     Files changed: src/store/flowerStore.js, tests/mvp/tonCatalogContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: The last confirmed Edenica v3 mint used the same 9,224-character payload but sent only validUntil and messages. Commit a9d6aeb subsequently added optional network/from hints. A matching open Tonkeeper Android report reproduces the same Object.getClass() native exception with network "-3" despite successful contract emulation and execution through another wallet. Edenica continues to validate the connected account chain before submission, while its raw TonConnect request again matches the confirmed working envelope and omits both hints. Code commit: 221d2f5. The nine focused TON tests and Vue typechecking pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-17] Updated the TonConnect mint client and added automatic live preflight.
      Files changed: package.json, package-lock.json, src/App.vue, src/components/{GardenTab.vue,lab/PhytoLab.vue,layout/AppHeader.vue,market/DnaMarketSection.vue}, src/store/flowerStore.js, src/tonconnect/index.ts, tests/mvp/{tonCatalogContracts,tonMintPayload}.spec.ts
      Docs updated: README.md (SYSTEM), src/store/README.md (COMPONENT), src/tonconnect/README.md (COMPONENT), TODO.org
