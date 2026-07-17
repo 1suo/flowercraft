@@ -131,6 +131,10 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/action === 'prepareMint'[\s\S]*ownershipKeys\[cursor\][\s\S]*ownershipKeyHash\(ownershipKey\)[\s\S]*ownershipKey: holdsKey[\s\S]*locallyOwned \|\| holdsKey/);
   });
 
+  it('repairs a retained mint boundary whose parent has no chemical context', () => {
+    expect(lineageStoreSource).toMatch(/inheritedContextMissing = primaryParentNodeId && !nodes\.value\[primaryParentNodeId\]\?\.effectiveContextId[\s\S]*!contextOverrideId && \(!primaryParentNodeId \|\| inheritedContextMissing\)[\s\S]*persistContext\(node\.contextSource/);
+  });
+
   it('uses retained Garden access and resolved lineage ids for placement', () => {
     expect(lineageApiSource).toMatch(/action === 'saveGarden'[\s\S]*lineageOwnership\(node, userId,[\s\S]*ownership\.permissions\.place/);
     expect(gardenStoreSource).toMatch(/persistedNode = await lineageStore\.ensurePersisted\(node\.id\)[\s\S]*placementNodeId = persistedNode\.id[\s\S]*nodeId: placementNodeId/);

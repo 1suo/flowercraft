@@ -9,6 +9,13 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-17] Restored retained chemistry at a broken mint inheritance boundary.
+     Files changed: src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Mint replay previously attached a context only when promoting a missing-parent node to a root. A retained parent row could still exist without an effective context, causing the child save to fail with `Unable to resolve chemical context`. Replay now detects that boundary and persists the child's retained chemical source as an explicit canonical override before preflight. Code commit: 66ffbfd. All 208 MVP tests and `npx vue-tsc --noEmit` pass.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-17] Reconciled retained ancestry before mint authorization.
      Files changed: api/lineages.ts, src/store/lineageStore.js, tests/mvp/persistenceContracts.spec.ts
      Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
