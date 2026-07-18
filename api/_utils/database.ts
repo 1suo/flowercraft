@@ -28,8 +28,23 @@ function clean(value: any) {
   return JSON.parse(JSON.stringify(value ?? {}));
 }
 
-function decodeDocument(value: any) {
+export function decodeDocument(value: any) {
   let decoded = value;
+  if (Array.isArray(decoded) && decoded.every((item) => typeof item === 'string')) {
+    const parts = decoded.map((item) => {
+      try {
+        const parsed = JSON.parse(item);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+      } catch {
+        return null;
+      }
+    });
+    if (parts.every(Boolean)) decoded = Object.assign({}, ...parts);
+    else {
+      try { decoded = JSON.parse(decoded.join('')); }
+      catch {}
+    }
+  }
   for (let depth = 0; depth < 2 && typeof decoded === 'string'; depth += 1) {
     try {
       decoded = JSON.parse(decoded);

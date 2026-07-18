@@ -20,6 +20,19 @@ describe('lineage workspace ownership wiring', () => {
     expect(`${lineageStoreSource}\n${lineageApiSource}`).not.toMatch(/ownershipKey|claimLocalNode|gardenProtectionFor|entitlement|gardenCopy/);
   });
 
+  it('materializes exact context objects before roots, relinks, and retained nodes use them', () => {
+    const rootCommit = lineageStoreSource.match(/const commitRootDraft = async[\s\S]*?\n  \};/)?.[0] || '';
+    const relink = lineageStoreSource.match(/const relinkContext = async[\s\S]*?\n  \};/)?.[0] || '';
+    const retainedPersistence = lineageStoreSource.match(/const ensurePersisted = async[\s\S]*?\n  \};/)?.[0] || '';
+    expect(rootCommit).toMatch(/const context = await persistContext\(contextSource/);
+    expect(rootCommit).not.toMatch(/needsContextPersistence|draft-context-/);
+    expect(relink).toMatch(/const context = await persistContext\(contextSource/);
+    expect(relink).not.toMatch(/reusableContextId/);
+    expect(retainedPersistence).toMatch(/await persistenceQueue\.catch\(\(\) => \{\}\)/);
+    expect(retainedPersistence).toMatch(/const context = await persistContext\(node\.contextSource/);
+    expect(retainedPersistence).not.toMatch(/if \(!\/\^\[0-9a-f\]\{64\}\$\/i\.test/);
+  });
+
   it('persists owned drafts before deleting an explicit workspace subtree', () => {
     expect(lineageStoreSource).toMatch(/previewDeleteSubtree[\s\S]*for \(const candidate of descendants\) await ensurePersisted\(candidate\.id\)[\s\S]*lineageAction\('previewDeleteSubtree'/);
     expect(lineageStoreSource).toMatch(/deleteLocalSubtree[\s\S]*lineageAction\('deleteLocalSubtree'[\s\S]*delete nodes\.value\[nodeId\]/);
