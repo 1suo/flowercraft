@@ -14,6 +14,7 @@ This Vitest component suite covers shared application contracts, API/store wirin
 - `npm run test:mvp` runs the complete MVP suite.
 
 ## Related
+- `../e2e/README.md`
 - `../../src/contracts/README.md`
 - `../../src/store/README.md`
 - `../../api/README.md`
