@@ -10,7 +10,7 @@ The background evaluator is monitored in the staging-only `evolution/` tab. The 
 ### 1. Main View
 - **`PhytoLab.vue`:** The container component for the lab view. Orchestrates the layout between the 3D renderer and the overlay UI.
   - Lab remains mounted while top-level navigation changes. `App.vue` passes its active-page state so hidden Lab menus, dialogs, comparison state, and teleported lineage overlays close without destroying the renderer. Entering Garden snapshots the committed relaxed specimen before switching tabs; Garden can hydrate/select a flower before returning to Lab.
-  - Mounts a bundled/default flower into the renderer immediately. Champion lookup, acquired-lineage loading, and root persistence happen while that flower is already visible; successful persistence replaces the provisional view without an empty canvas interval.
+  - Mounts a bundled/default flower into the renderer immediately. Champion lookup, acquired-lineage loading, and root persistence happen while that flower is already visible; successful persistence replaces the provisional view without an empty canvas interval. Fresh root creation adopts the evaluator champion genotype without adopting legacy evaluator chemistry, preserving the generated `fc-context-3` environment that the current server can persist.
 
 ### 2. Simulation Control & Monitoring
 - **`LabPanel.vue`:** Bottom-positioned flower stats/expression overlays and a controlled popup for chemical-context, mutation, and new-lineage draft parameters. Integrated directly into `FlowerRenderer`.
