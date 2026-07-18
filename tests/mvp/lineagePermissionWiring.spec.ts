@@ -3,6 +3,7 @@ import lineageApiSource from '../../api/lineages.ts?raw';
 import lineageWorkspaceSource from '../../api/_utils/lineageWorkspace.ts?raw';
 import lineageContractSource from '../../src/contracts/lineage.js?raw';
 import lineageStoreSource from '../../src/store/lineageStore.js?raw';
+import workspaceContextRepairSource from '../../supabase/migrations/202607180005_repair_workspace_context_links.sql?raw';
 
 describe('lineage workspace ownership wiring', () => {
   it('authorizes only explicit Telegram-account genotype and context objects', () => {
@@ -31,6 +32,13 @@ describe('lineage workspace ownership wiring', () => {
     expect(retainedPersistence).toMatch(/await persistenceQueue\.catch\(\(\) => \{\}\)/);
     expect(retainedPersistence).toMatch(/const context = await persistContext\(node\.contextSource/);
     expect(retainedPersistence).not.toMatch(/if \(!\/\^\[0-9a-f\]\{64\}\$\/i\.test/);
+  });
+
+  it('repairs missing context objects only from explicit persisted workspace links', () => {
+    expect(workspaceContextRepairSource).toMatch(/users\/%\/lineageObjects\/%[\s\S]*selectedContextId[\s\S]*contextLinks[\s\S]*chainLinks/);
+    expect(workspaceContextRepairSource).toMatch(/collection_path = 'chemicalContexts'[\s\S]*users\/%s\/contextObjects\/%s/);
+    expect(workspaceContextRepairSource).toMatch(/on conflict \(path\) do nothing/);
+    expect(workspaceContextRepairSource).not.toMatch(/creatorId|createdByUserId|mintedByUserId|ownerUserId'\)|\/garden\/|entitlement|market/i);
   });
 
   it('persists owned drafts before deleting an explicit workspace subtree', () => {
