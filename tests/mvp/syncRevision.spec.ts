@@ -14,7 +14,7 @@ describe('session sync revision contract', () => {
 
   it('uses the same visible-change comparison for cleanup and wallet writes', () => {
     expect(syncApiSource).toMatch(/releaseExpiredReservations[\s\S]*hasVisibleUserChange\(source, user, now\)[\s\S]*bumpUserRevision\(user\)/);
-    expect(lineageApiSource).toMatch(/function userWithWallet[\s\S]*forceRevision \|\| hasVisibleUserChange\(source, user, now\)[\s\S]*bumpUserRevision\(user\)/);
+    expect(lineageApiSource).toMatch(/function updatedUserRecord[\s\S]*forceRevision \|\| hasVisibleUserChange\(source, user, now\)[\s\S]*bumpUserRevision\(user\)/);
   });
 
   it('lets only the latest session read own authentication state', () => {

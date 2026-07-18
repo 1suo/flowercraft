@@ -1190,6 +1190,12 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-18] Made generated context matter exact and replayable
+    Files changed: src/flower/contextChemistry.js, src/flower/flower.js, api/_utils/lineage.ts, src/components/lab/LabPanel.vue, tests/mvp/contextChemistry.spec.ts, tests/mvp/lineageContextEncoding.spec.ts
+    Docs updated: README.md, api/README.md, src/components/lab/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Added the fc-context-3 atom-count-v1 envelope with an exact integer 1–64 atom-matter budget, deterministic full-ledger allocation, structural aggregation of isomorphic molecules, exact runtime replay, and atomic editor rejection above the cap. Legacy fc-context-2 sources keep their prior proportional scaling semantics.
+    Status: WAITING
+
     [2026-07-15] Reduced growth and relaxation hot-path costs
     Files changed: src/flower/flower.js, src/flower/cell.js, src/flower/physicsConfig.js, src/flower/physicsXPBD.js, src/flower/physicsXPBD_gpu.js
     Docs updated: README.md, src/flower/README.md, src/flower/TODO.org
@@ -1215,4 +1221,11 @@
     Files changed: src/flower/cell.js, tests/mvp/phenotypeChemistry.spec.ts
     Docs updated: src/flower/README.md, src/flower/TODO.org
     Notes: Cell molecular color mixing normalized spectral coefficients by chromophore weights, so mature cells with the same molecule proportions but different internal pigment load collapsed to almost identical RGB. The render projection now applies log-scaled chromophore optical depth before mixing graph-derived molecule RGB, preserving molecule color ordering while making dense and dilute chemistry visually distinct.
+    Status: WAITING
+
+*** Agent Notes
+    [2026-07-18] Optimized chemistry growth and projection without changing validated mechanics
+    Files changed: scripts/profile-chemistry.mjs, src/flower/bioWorker.js, src/flower/cell.js, src/flower/chemical.js, src/flower/chemicalEcology.js, src/flower/chemicalMotifFingerprint.js, src/flower/flower.js, tests/mvp/chemistryHotPath.spec.ts, tests/mvp/chemicalMotifFingerprint.spec.ts
+    Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Added exact per-tick snapshot/fingerprint equivalence oracles, bounded formal-field/motif/site/fingerprint caches, exact raw-graph mutation detection, exact bounded feature and pair ranking, shared ordered-mixture motif-signal reuse, grow-scoped absorption/transfer projections with descriptor-only and canonically ordered unplanned-species fallbacks, fused order-preserving ecology scans, and compact worker color transport. No reaction candidate, energy, stoichiometry, kinetics, amount, gradient, or capacity rule was approximated. Local profiling measures engine plus cell-field projection only; it does not qualify chemistry categorization or claim emergent behavior.
     Status: WAITING

@@ -1,13 +1,39 @@
 import { POLLEN_LEAGUES, projectTaskState } from '../contracts/progression.js';
+import { sha256_sync } from '@ton/crypto';
 import { ECONOMY, growthRefillCost, nextUtcDay, resourceLimits, utcDayKey } from '../contracts/economy.js';
-import { gardenProtectionFor, lineageNodeForUser, lineageOwnership } from '../contracts/lineage.js';
+import {
+  CHAIN_LINK_SOURCE,
+  CONTEXT_LINK_KIND,
+  CONTEXT_OBJECT_ORIGIN,
+  LINEAGE_OBJECT_ORIGIN,
+  compositionChainLink,
+  compositionId,
+  compositionPreview,
+  createContextObject,
+  createLineageObject,
+  immutableGenotypeEqual,
+  lineageNodeForUser,
+  normalizeChainLinks,
+  normalizeContextLinks,
+  ownsContextObject,
+  ownsLineageObject,
+  selectedContextLink,
+} from '../contracts/lineage.js';
 import { canonicalTonAddress } from '../contracts/tonAddress.js';
 import { isCompleteUserSnapshot } from '../contracts/userState.js';
 import { readMigratedStorage, writeMigratedStorage } from './storageMigration.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
-const DEVELOPMENT_SESSION_VERSION = 1;
-const DEVELOPMENT_SESSION_KEY = 'edenica:development-session:v1';
+const canonicalize = (value) => {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonicalize(value[key])]));
+  }
+  return value;
+};
+const sha256Hex = (value) => sha256_sync(value).toString('hex');
+const DEVELOPMENT_SESSION_VERSION = 2;
+const DEVELOPMENT_SESSION_KEY = 'edenica:development-session:v2';
 
 export function createDevelopmentSession(now = Date.now(), options = {}) {
   let developmentTaskIndex = 0;
@@ -33,12 +59,11 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     task: projectTaskState(developmentTaskIndex, developmentTaskProgress),
   };
   const snapshot = clone(defaultSnapshot);
-  const metadata = { acquiredNodeIds: [], referralLink: null };
+  const metadata = { referralLink: null };
   let dailyBonusDay = null;
   const resetUserState = () => {
     for (const key of Object.keys(snapshot)) delete snapshot[key];
     Object.assign(snapshot, clone(defaultSnapshot));
-    metadata.acquiredNodeIds = [];
     metadata.referralLink = null;
     dailyBonusDay = null;
     developmentTaskIndex = 0;
@@ -46,6 +71,9 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   };
   const contexts = new Map();
   const nodes = new Map();
+  const lineageObjects = new Map();
+  const contextObjects = new Map();
+  const chainCompositions = new Map();
   const garden = new Map();
   const reservations = new Map();
   const gameEvents = new Map();
@@ -92,10 +120,6 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     const saved = JSON.parse((options.storageKey ? storage?.getItem(storageKey) : readMigratedStorage(storage, storageKey)) || 'null');
     if (saved?.version === DEVELOPMENT_SESSION_VERSION) {
       Object.assign(snapshot, saved.snapshot || {});
-      const acquiredNodeIds = Array.isArray(saved.metadata?.acquiredNodeIds)
-        ? saved.metadata.acquiredNodeIds
-        : (Array.isArray(snapshot.acquiredNodeIds) ? snapshot.acquiredNodeIds : []);
-      metadata.acquiredNodeIds = [...new Set(acquiredNodeIds.map(String))];
       metadata.referralLink = typeof saved.metadata?.referralLink === 'string'
         ? saved.metadata.referralLink
         : (typeof snapshot.referral?.link === 'string' ? snapshot.referral.link : null);
@@ -115,15 +139,10 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       delete snapshot.pointCoinRemainder;
       delete snapshot.referral.premiumTarget;
       for (const [key, value] of saved.contexts || []) contexts.set(key, value);
-      for (const [key, value] of saved.nodes || []) {
-        const node = { ...value };
-        delete node.ownership;
-        delete node.canManage;
-        delete node.canDelete;
-        delete node.canMint;
-        delete node.canPlace;
-        nodes.set(key, node);
-      }
+      for (const [key, value] of saved.nodes || []) nodes.set(key, value);
+      for (const [key, value] of saved.lineageObjects || []) lineageObjects.set(key, value);
+      for (const [key, value] of saved.contextObjects || []) contextObjects.set(key, value);
+      for (const [key, value] of saved.chainCompositions || []) chainCompositions.set(key, value);
       for (const [key, value] of saved.garden || []) garden.set(key, value);
       for (const [key, value] of saved.reservations || []) reservations.set(key, value);
       for (const [key, value] of saved.gameEvents || []) gameEvents.set(key, value);
@@ -160,6 +179,9 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         dailyBonusDay,
         contexts: [...contexts],
         nodes: [...nodes],
+        lineageObjects: [...lineageObjects],
+        contextObjects: [...contextObjects],
+        chainCompositions: [...chainCompositions],
         garden: [...garden].map(([key, item]) => {
           const { specimen: _specimen, targetSpecimen: _targetSpecimen, gardenSpecimen: _gardenSpecimen, ...metadata } = item;
           return [key, metadata];
@@ -180,9 +202,12 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
   };
 
   const id = (prefix) => `${prefix}-dev-${++sequence}`;
+  const acquiredNodeIds = () => [...lineageObjects.values()]
+    .filter((object) => object?.origin === LINEAGE_OBJECT_ORIGIN.ACQUIRED_COPY)
+    .map((object) => String(object.nodeId));
   const userSnapshot = () => ({
     ...clone(snapshot),
-    acquiredNodeIds: [...metadata.acquiredNodeIds],
+    acquiredNodeIds: acquiredNodeIds(),
     referral: { ...clone(snapshot.referral), link: metadata.referralLink },
   });
   const recalculateGrowth = () => {
@@ -195,20 +220,50 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     developmentTaskProgress.maxCells = Math.max(developmentTaskProgress.maxCells, Number(cellCount) || 0);
     refreshTask();
   };
-  const lineageEvidence = (node) => {
-    const gardenItem = garden.get(node.id);
-    return {
-      entitlement: metadata.acquiredNodeIds.includes(String(node.id)),
-      gardenCopy: Boolean(gardenItem),
-      localGarden: gardenItem?.protection === 'local',
-    };
+  const childCount = (nodeId) => [...lineageObjects.keys()]
+    .map((id) => nodes.get(id))
+    .filter((node) => node?.parentNodeIds?.includes(nodeId)).length;
+  const nodeForUser = (node) => {
+    const lineageObject = lineageObjects.get(node?.id) || null;
+    const contextObject = lineageObject
+      ? contextObjects.get(String(lineageObject.selectedContextId)) || null
+      : null;
+    return lineageNodeForUser(
+      { ...node, childCount: childCount(node?.id) },
+      snapshot.id,
+      lineageObject,
+      contextObject,
+    );
   };
-  const ownershipFor = (node) => lineageOwnership(node, snapshot.id, lineageEvidence(node));
-  const nodeForUser = (node) => lineageNodeForUser(node, snapshot.id, lineageEvidence(node));
+  const ownedNode = (nodeId) => {
+    const node = nodes.get(String(nodeId));
+    const object = lineageObjects.get(String(nodeId));
+    if (!node || !ownsLineageObject(object, snapshot.id, nodeId)) throw new Error('Development lineage genotype is outside this workspace.');
+    return { node, object };
+  };
+  const ownedContext = (contextId) => {
+    const context = contexts.get(String(contextId));
+    const object = contextObjects.get(String(contextId));
+    if (!context || !ownsContextObject(object, snapshot.id, contextId)) throw new Error('Development chemical context is outside this workspace.');
+    return { context, object };
+  };
+  const exactGardenItem = (payload) => {
+    const nodeId = String(payload?.nodeId || '');
+    const contextId = String(payload?.contextId || '');
+    const item = garden.get(nodeId);
+    if (!item) throw new Error('Development garden flower was not found.');
+    if (!contextId || item.contextId !== contextId) throw new Error('Development Garden composition changed.');
+    const { object } = ownedNode(nodeId);
+    ownedContext(contextId);
+    if (!normalizeContextLinks(object.contextLinks).some((link) => link.contextId === contextId)) {
+      throw new Error('Development Garden context is no longer linked.');
+    }
+    return item;
+  };
 
   const gameAction = (action, payload = {}, requestId = '') => {
     const eventKey = action === 'recordMint' && payload.nodeId
-      ? `mint-${payload.nodeId}`
+      ? `mint-${payload.nodeId}-${payload.contextId || ''}`
       : action === 'claimTask' && payload.taskId
         ? `task-${payload.taskId}`
         : action === 'claimDaily'
@@ -270,12 +325,10 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       return complete({ acceptedGenerations: snapshot.acceptedGenerations });
     }
     if (action === 'collectGarden') {
-      const item = garden.get(payload.nodeId);
-      if (!item) throw new Error('Development garden flower was not found.');
-      const node = nodes.get(item.nodeId);
-      const pollen = node?.tonDnaId == null ? 0 : Math.max(0, Number(item.pendingPollen) || 0);
+      const item = exactGardenItem(payload);
+      const pollen = item.tonDnaId == null ? 0 : Math.max(0, Number(item.pendingPollen) || 0);
       const seeds = Math.min(Math.max(0, Number(item.pendingSeeds) || 0), snapshot.seeds.used);
-      const discardedPollen = node?.tonDnaId == null ? Math.max(0, Number(item.pendingPollen) || 0) : 0;
+      const discardedPollen = item.tonDnaId == null ? Math.max(0, Number(item.pendingPollen) || 0) : 0;
       if (!pollen && !seeds && !discardedPollen) throw new Error('No Garden resources are ready.');
       snapshot.pollen += pollen;
       snapshot.seeds.used -= seeds;
@@ -289,6 +342,10 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       return complete({ nodeId: item.nodeId, pollen, seeds, pendingSeeds: item.pendingSeeds });
     }
     if (action === 'recordMint') {
+      const { object } = ownedNode(payload.nodeId);
+      const chainLink = compositionChainLink(object, payload.contextId);
+      if (chainLink?.tonDnaId !== Number(payload.tonDnaId)) throw new Error('The exact development composition is not confirmed on TON.');
+      if (String(chainLink.mintedByUserId || '') !== snapshot.id) throw new Error('Only the development minter records this mint.');
       snapshot.mintedLineages += 1;
       developmentTaskProgress.mintedLineages = snapshot.mintedLineages;
       refreshTask();
@@ -306,131 +363,520 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     throw new Error(`Development action ${action} is unavailable.`);
   };
 
+  const relationWithSelection = (object, contextId, kind, parentNodeId = null, replaceInherited = false) => {
+    const selected = selectedContextLink(object);
+    const links = normalizeContextLinks(object.contextLinks)
+      .filter((link) => !(replaceInherited && selected?.kind === CONTEXT_LINK_KIND.INHERITED && link.contextId === selected.contextId));
+    return createLineageObject({
+      ...object,
+      selectedContextId: contextId,
+      contextLinks: normalizeContextLinks([
+        ...links,
+        {
+          contextId,
+          kind,
+          parentNodeId: kind === CONTEXT_LINK_KIND.INHERITED ? parentNodeId : null,
+          linkedAt: Date.now(),
+        },
+      ]),
+      updatedAt: Date.now(),
+    });
+  };
+
+  const relationWithChainLink = (object, nodeId, contextId, tonDnaId, source) => createLineageObject({
+    ...object,
+    chainLinks: normalizeChainLinks([
+      ...(object.chainLinks || []),
+      {
+        nodeId,
+        contextId,
+        compositionId: compositionId(nodeId, contextId),
+        tonDnaId,
+        source,
+        mintedByUserId: source === CHAIN_LINK_SOURCE.MINT ? snapshot.id : null,
+        linkedAt: Date.now(),
+      },
+    ]),
+    mintPending: null,
+    updatedAt: Date.now(),
+  });
+
   const lineageAction = (action, payload = {}) => {
-    if (action === 'listUserLineages') return { nodes: [...nodes.values()].map((node) => clone(nodeForUser(node))), contexts: Object.fromEntries([...contexts].map(([key, value]) => [key, clone(value)])) };
-    if (action === 'saveContext') {
-      const contextId = id('context');
-      const context = { id: contextId, name: payload.name || 'Development context', source: clone(payload.source || []) };
-      contexts.set(contextId, context);
-      return { contextId, context };
+    if (action === 'listUserLineages') {
+      const visibleContexts = [...contextObjects.entries()]
+        .filter(([contextId, object]) => ownsContextObject(object, snapshot.id, contextId) && contexts.has(contextId))
+        .map(([contextId]) => [contextId, clone(contexts.get(contextId))]);
+      return {
+        nodes: [...lineageObjects.keys()].map((nodeId) => nodes.get(nodeId)).filter(Boolean).map((node) => clone(nodeForUser(node))),
+        contexts: Object.fromEntries(visibleContexts),
+      };
     }
-    if (action === 'saveNode') {
-      const nodeId = payload.nodeId || id('node');
-      const parentNodeIds = Array.isArray(payload.parentNodeIds) ? [...new Set(payload.parentNodeIds.map(String))].slice(0, 2) : [];
-      const primaryParentNodeId = payload.primaryParentNodeId ? String(payload.primaryParentNodeId) : null;
-      if (parentNodeIds.length && (!primaryParentNodeId || !parentNodeIds.includes(primaryParentNodeId))) throw new Error('Primary parent must be in the parent set.');
-      if (!parentNodeIds.length && !payload.contextOverrideId) throw new Error('A root lineage requires a chemical context.');
-      const existing = nodes.get(nodeId);
-      if (existing) {
-        const holdsKey = Boolean(existing.ownershipKeyHash && existing.ownershipKeyHash === payload.ownershipKey);
-        const ownership = ownershipFor(existing);
-        if (ownership.minted) throw new Error('Minted DNA cannot be re-saved as a local genotype.');
-        if (!ownership.permissions.mint && !holdsKey) throw new Error('Development lineage node id is already owned by another user.');
-        existing.ownerUserId = snapshot.id;
-        existing.ownershipKeyHash = payload.ownershipKey || existing.ownershipKeyHash;
-        return { node: clone(nodeForUser(existing)), context: clone(contexts.get(existing.effectiveContextId)) };
+
+    if (action === 'saveContext') {
+      const source = canonicalize(clone(payload.source || []));
+      if (!source.length) throw new Error('A development chemical context requires a non-empty molecular graph.');
+      const contextData = JSON.stringify(source);
+      const contextId = sha256Hex(contextData);
+      const createdAt = Date.now();
+      const context = {
+        id: contextId,
+        hash: contextId,
+        name: payload.name || 'Development context',
+        source,
+        contextData,
+        stats: payload.stats && typeof payload.stats === 'object' ? clone(payload.stats) : null,
+        createdAt,
+      };
+      contexts.set(contextId, context);
+      contextObjects.set(contextId, {
+        ...createContextObject({
+          contextId,
+          ownerUserId: snapshot.id,
+          origin: CONTEXT_OBJECT_ORIGIN.LOCAL_ORIGINAL,
+          createdAt,
+          updatedAt: createdAt,
+        }),
+        name: context.name,
+      });
+      return { contextId, hash: contextId, contextData, context: clone(context) };
+    }
+
+    if (action === 'savePreview') {
+      const target = ownedNode(String(payload.nodeId || ''));
+      const contextId = String(payload.contextId || '');
+      if (target.object.selectedContextId !== contextId || compositionChainLink(target.object, contextId) || target.object.mintPending) {
+        throw new Error('The development flower composition preview is immutable or no longer selected.');
       }
-      const parents = parentNodeIds.map((parentId) => nodes.get(parentId));
-      if (parents.some((parent) => !parent)) throw new Error('Development parent lineage node was not found.');
-      if (parents.some((parent) => !ownershipFor(parent).permissions.extend)) throw new Error('Acquire lineage access before branching from this node.');
-      const parent = primaryParentNodeId ? nodes.get(primaryParentNodeId) : null;
-      const effectiveContextId = payload.contextOverrideId || parent?.effectiveContextId;
-      if (!effectiveContextId || !contexts.has(effectiveContextId)) throw new Error('A development lineage requires a chemical context.');
-      const node = {
+      ownedContext(contextId);
+      const preview = clone(payload.preview || null);
+      if (preview?.contextId !== contextId || !preview?.ipfsCid || !/^[0-9a-f]{64}$/.test(String(preview?.contentHash || ''))) {
+        throw new Error('The development flower preview is invalid.');
+      }
+      lineageObjects.set(target.node.id, createLineageObject({
+        ...target.object,
+        previewsByContext: { ...(target.object.previewsByContext || {}), [contextId]: preview },
+        updatedAt: Date.now(),
+      }));
+      return { preview: clone(preview) };
+    }
+
+    if (action === 'saveNode') {
+      const nodeId = String(payload.nodeId || id('node'));
+      const genotypeHex = String(payload.genotypeHex || '');
+      if (!genotypeHex) throw new Error('A development genotype is required.');
+      const parentNodeIds = Array.isArray(payload.parentNodeIds)
+        ? [...new Set(payload.parentNodeIds.map(String))].slice(0, 2)
+        : [];
+      const primaryParentNodeId = payload.primaryParentNodeId ? String(payload.primaryParentNodeId) : null;
+      const selectedContextId = String(payload.selectedContextId || '');
+      const contextLinkKind = payload.contextLinkKind === CONTEXT_LINK_KIND.INHERITED
+        ? CONTEXT_LINK_KIND.INHERITED
+        : CONTEXT_LINK_KIND.EXPLICIT;
+      if (parentNodeIds.length && (!primaryParentNodeId || !parentNodeIds.includes(primaryParentNodeId))) {
+        throw new Error('Primary parent must be in the parent set.');
+      }
+      if (!parentNodeIds.length && contextLinkKind !== CONTEXT_LINK_KIND.EXPLICIT) {
+        throw new Error('A root genotype requires an explicit chemical context link.');
+      }
+      ownedContext(selectedContextId);
+      const parents = parentNodeIds.map((parentId) => ownedNode(parentId));
+      const primary = primaryParentNodeId
+        ? parents[parentNodeIds.indexOf(primaryParentNodeId)]
+        : null;
+      if (contextLinkKind === CONTEXT_LINK_KIND.INHERITED && String(primary?.object.selectedContextId || '') !== selectedContextId) {
+        throw new Error('The primary parent selected another context; review the draft.');
+      }
+      const createdAt = Date.now();
+      const candidate = {
         id: nodeId,
-        creatorId: snapshot.id,
-        ownerUserId: snapshot.id,
-        ownershipKeyHash: payload.ownershipKey,
-        genotypeHex: payload.genotypeHex,
+        genotypeHex,
         parentNodeIds,
         primaryParentNodeId,
-        contextOverrideId: payload.contextOverrideId || null,
-        effectiveContextId,
-        generation: parent ? parent.generation + 1 : 0,
-        rootNodeId: parent?.rootNodeId || nodeId,
-        source: payload.source || 'generated',
-        childCount: 0,
-        purchaseCount: 0,
-        bidCount: 0,
-        tonDnaId: null,
-        tonOwnerAddress: null,
-        createdAt: Date.now(),
+        rootNodeId: primary?.node.rootNodeId || nodeId,
+        generation: primary ? Math.max(0, Number(primary.node.generation) || 0) + 1 : 0,
+        source: payload.source || (primary ? 'mutation' : 'generated'),
+        createdAt,
       };
-      nodes.set(nodeId, node);
-      if (parent) parent.childCount += 1;
-      return { node: clone(nodeForUser(node)), context: clone(contexts.get(effectiveContextId)) };
-    }
-    if (action === 'setContext') {
-      const node = nodes.get(payload.nodeId);
-      if (!node) throw new Error('Development lineage node was not found.');
-      if (!ownershipFor(node).permissions.changeContext) throw new Error('Only an owned unminted flower can change context.');
-      if (!contexts.has(payload.contextId)) throw new Error('Development chemical context was not found.');
-      const affected = [];
-      const frontier = [node.id];
-      while (frontier.length) {
-        const currentId = frontier.shift();
-        const current = nodes.get(currentId);
-        if (!current) continue;
-        if (current.id !== node.id && current.contextOverrideId) continue;
-        current.effectiveContextId = payload.contextId;
-        if (current.id === node.id) current.contextOverrideId = payload.contextId;
-        const gardenItem = garden.get(current.id);
-        if (gardenItem) gardenItem.specimen = null;
-        affected.push(clone(current));
-        for (const child of nodes.values()) if (child.primaryParentNodeId === current.id) frontier.push(child.id);
-      }
-      return { contextId: payload.contextId, nodes: affected };
-    }
-    if (action === 'clearContext') {
-      const node = nodes.get(payload.nodeId);
-      const parent = node?.primaryParentNodeId ? nodes.get(node.primaryParentNodeId) : null;
-      if (!node || !parent || !node.contextOverrideId) throw new Error('Development context override was not found.');
-      if (!ownershipFor(node).permissions.changeContext) throw new Error('Only an owned unminted flower can change context.');
-      const oldContextId = node.contextOverrideId;
-      const children = [...nodes.values()].filter((candidate) => candidate.primaryParentNodeId === node.id && !candidate.contextOverrideId).sort((a, b) => a.createdAt - b.createdAt);
-      const transfer = children[0] || null;
-      node.contextOverrideId = null;
-      node.effectiveContextId = parent.effectiveContextId;
-      const affected = [clone(node)];
-      if (transfer) {
-        transfer.contextOverrideId = oldContextId;
-        transfer.effectiveContextId = oldContextId;
-        affected.push(clone(transfer));
-      }
-      const frontier = children.filter((child) => child.id !== transfer?.id).map((child) => child.id);
-      while (frontier.length) {
-        const current = nodes.get(frontier.shift());
-        if (!current || current.contextOverrideId) continue;
-        current.effectiveContextId = parent.effectiveContextId;
-        affected.push(clone(current));
-        for (const child of nodes.values()) if (child.primaryParentNodeId === current.id) frontier.push(child.id);
-      }
-      return { transferredToNodeId: transfer?.id || null, nodes: affected };
-    }
-    if (action === 'prepareMint') {
-      const path = [];
-      let node = nodes.get(payload.nodeId);
-      const visited = new Set();
-      while (node) {
-        if (visited.has(node.id)) throw new Error('Development lineage ancestry contains a cycle.');
-        visited.add(node.id);
-        const ownership = ownershipFor(node);
-        if (ownership.minted ? !ownership.permissions.extend : !ownership.permissions.mint) {
-          throw new Error(ownership.minted ? 'Acquire this minted genotype before extending its lineage.' : 'An unminted lineage ancestor is not owned by this account.');
+      const existing = nodes.get(nodeId);
+      if (existing) {
+        const existingObject = lineageObjects.get(nodeId);
+        if (!immutableGenotypeEqual(existing, candidate)) {
+          throw new Error('The genotype identity is already bound to different bytes or ancestry.');
         }
-        path.unshift(clone(nodeForUser(node)));
-        node = node.primaryParentNodeId ? nodes.get(node.primaryParentNodeId) : null;
+        if (!ownsLineageObject(existingObject, snapshot.id, nodeId)) {
+          throw new Error('The genotype identity already exists outside this workspace.');
+        }
+        if (String(existingObject.selectedContextId || '') !== selectedContextId) {
+          throw new Error('The persisted genotype selected another context; reload the workspace.');
+        }
+        return { node: clone(nodeForUser(existing)) };
       }
-      if (!path.length) throw new Error('Development lineage node was not found.');
-      if (path.some((candidate) => !contexts.has(candidate.effectiveContextId))) throw new Error('A lineage chemical context is unavailable.');
+      const link = {
+        contextId: selectedContextId,
+        kind: contextLinkKind,
+        parentNodeId: contextLinkKind === CONTEXT_LINK_KIND.INHERITED ? primaryParentNodeId : null,
+        linkedAt: createdAt,
+      };
+      const object = createLineageObject({
+        nodeId,
+        ownerUserId: snapshot.id,
+        origin: LINEAGE_OBJECT_ORIGIN.LOCAL_ORIGINAL,
+        selectedContextId,
+        contextLinks: [link],
+        createdAt,
+        updatedAt: createdAt,
+      });
+      nodes.set(nodeId, candidate);
+      lineageObjects.set(nodeId, object);
+      return { node: clone(nodeForUser(candidate)) };
+    }
+
+    if (action === 'setContext') {
+      const nodeId = String(payload.nodeId || '');
+      const contextId = String(payload.contextId || '');
+      ownedContext(contextId);
+      const target = ownedNode(nodeId);
+      if (target.object.mintPending) throw new Error('Resolve the pending mint before changing its chemical context.');
+      const updates = new Map();
+      updates.set(nodeId, relationWithSelection(target.object, contextId, CONTEXT_LINK_KIND.EXPLICIT));
+      const frontier = [nodeId];
+      while (frontier.length) {
+        const parentId = frontier.shift();
+        for (const [childId, childObject] of lineageObjects) {
+          if (updates.has(childId)) continue;
+          const childNode = nodes.get(childId);
+          if (String(childNode?.primaryParentNodeId || '') !== parentId) continue;
+          const selected = selectedContextLink(childObject);
+          if (selected?.kind !== CONTEXT_LINK_KIND.INHERITED || selected.parentNodeId !== parentId) continue;
+          updates.set(
+            childId,
+            relationWithSelection(childObject, contextId, CONTEXT_LINK_KIND.INHERITED, parentId, true),
+          );
+          frontier.push(childId);
+        }
+      }
+      if ([...updates.values()].some((object) => object.mintPending)) {
+        throw new Error('Resolve pending descendant mints before changing this chemical context.');
+      }
+      for (const [updatedId, object] of updates) lineageObjects.set(updatedId, object);
       return {
-        nodes: path,
-        contexts: Object.fromEntries([...contexts].map(([contextId, context]) => [contextId, clone(context)])),
+        contextId,
+        nodes: [...updates.keys()].map((updatedId) => clone(nodeForUser(nodes.get(updatedId)))),
       };
     }
-    if (action === 'listGarden') {
-      return { items: [...garden.values()].filter((item) => item.status !== 'superseded').sort((a, b) => b.updatedAt - a.updatedAt).map(clone), spotCount: gardenSpotCount, spotPrice: ECONOMY.gardenSpotCoins, placementRevision: gardenPlacementRevision };
+
+    if (action === 'clearContext') {
+      const nodeId = String(payload.nodeId || '');
+      const target = ownedNode(nodeId);
+      if (target.object.mintPending) throw new Error('Resolve the pending mint before changing its chemical context.');
+      const selected = selectedContextLink(target.object);
+      const parentNodeId = String(target.node.primaryParentNodeId || '');
+      if (!parentNodeId || selected?.kind !== CONTEXT_LINK_KIND.EXPLICIT) {
+        throw new Error('This genotype has no removable explicit context link.');
+      }
+      const dependent = [...lineageObjects.entries()].find(([candidateId, object]) => {
+        const link = selectedContextLink(object);
+        return candidateId !== nodeId
+          && link?.kind === CONTEXT_LINK_KIND.INHERITED
+          && link.parentNodeId === nodeId
+          && link.contextId === selected.contextId;
+      });
+      if (dependent) throw new Error('A child still inherits through this context link.');
+      const parent = ownedNode(parentNodeId);
+      const parentContextId = String(parent.object.selectedContextId || '');
+      ownedContext(parentContextId);
+      const next = createLineageObject({
+        ...target.object,
+        selectedContextId: parentContextId,
+        contextLinks: normalizeContextLinks([
+          ...target.object.contextLinks,
+          {
+            contextId: parentContextId,
+            kind: CONTEXT_LINK_KIND.INHERITED,
+            parentNodeId,
+            linkedAt: Date.now(),
+          },
+        ]),
+        updatedAt: Date.now(),
+      });
+      lineageObjects.set(nodeId, next);
+      return { nodes: [clone(nodeForUser(target.node))] };
     }
+
+    if (action === 'removeContextLink') {
+      const nodeId = String(payload.nodeId || '');
+      const contextId = String(payload.contextId || '');
+      const target = ownedNode(nodeId);
+      if (String(target.object.selectedContextId) === contextId) {
+        throw new Error('Select another context before removing this link.');
+      }
+      const dependent = [...lineageObjects.values()].find((object) => normalizeContextLinks(object.contextLinks).some((link) => (
+        link.kind === CONTEXT_LINK_KIND.INHERITED
+        && link.parentNodeId === nodeId
+        && link.contextId === contextId
+      )));
+      if (dependent) throw new Error('A child still inherits through this context link.');
+      const gardenItem = garden.get(nodeId);
+      if (gardenItem?.contextId === contextId) {
+        throw new Error('Remove or replace the Garden placement before unlinking this context.');
+      }
+      const next = createLineageObject({
+        ...target.object,
+        contextLinks: normalizeContextLinks(target.object.contextLinks).filter((link) => link.contextId !== contextId),
+        updatedAt: Date.now(),
+      });
+      lineageObjects.set(nodeId, next);
+      return { nodeId, contextId, removed: true };
+    }
+
+    if (action === 'deleteContextObject') {
+      const contextId = String(payload.contextId || '');
+      ownedContext(contextId);
+      const linked = [...lineageObjects.values()].some((object) => (
+        normalizeContextLinks(object.contextLinks).some((link) => link.contextId === contextId)
+        || normalizeChainLinks(object.chainLinks).some((link) => link.contextId === contextId)
+      ));
+      const placed = [...garden.values()].some((item) => item.contextId === contextId);
+      if (linked || placed) throw new Error('Remove every genotype and Garden link before deleting this context.');
+      contextObjects.delete(contextId);
+      return { contextId, deleted: true };
+    }
+
+    if (action === 'prepareMint') {
+      const ordered = [];
+      const preparedContexts = new Map();
+      const visited = new Set();
+      const visiting = new Set();
+      const visit = (nodeId) => {
+        if (visited.has(nodeId)) return;
+        if (visiting.has(nodeId)) throw new Error('Development lineage ancestry contains a cycle.');
+        if (visited.size >= 128) throw new Error('Development lineage ancestry exceeds the minting limit.');
+        visiting.add(nodeId);
+        const current = ownedNode(nodeId);
+        const chainLink = compositionChainLink(current.object, current.object.selectedContextId);
+        if (!chainLink) for (const parentId of current.node.parentNodeIds || []) visit(String(parentId));
+        const selectedContextId = String(current.object.selectedContextId || '');
+        const currentContext = ownedContext(selectedContextId);
+        const preview = compositionPreview(current.object, selectedContextId);
+        if (!chainLink && (!preview?.ipfsCid || !/^[0-9a-f]{64}$/.test(String(preview.contentHash || '')))) {
+          throw new Error('Capture the exact development flower preview before minting.');
+        }
+        ordered.push({ ...clone(nodeForUser(current.node)), preview: clone(preview) });
+        preparedContexts.set(selectedContextId, {
+          ...clone(currentContext.context),
+          contextData: currentContext.context.contextData || JSON.stringify(canonicalize(currentContext.context.source)),
+        });
+        visiting.delete(nodeId);
+        visited.add(nodeId);
+      };
+      visit(String(payload.nodeId || ''));
+      return { nodes: ordered, contexts: Object.fromEntries(preparedContexts) };
+    }
+
+    if (action === 'markMintPending' || action === 'clearMintPending') {
+      const nodeId = String(payload.nodeId || '');
+      const target = ownedNode(nodeId);
+      const selectedChain = compositionChainLink(target.object, target.object.selectedContextId);
+      if (action === 'markMintPending' && selectedChain) {
+        throw new Error('The selected composition already has a chain link.');
+      }
+      if (action === 'clearMintPending') {
+        const pendingWallet = String(target.object.mintPending?.walletAddress || '');
+        if (pendingWallet && pendingWallet !== String(payload.walletAddress || '')) {
+          return { nodeId, pending: true };
+        }
+      }
+      const selectedPreview = compositionPreview(target.object);
+      if (action === 'markMintPending' && (
+        String(payload.contextId || '') !== target.object.selectedContextId
+        || String(payload.thumbnailHash || '') !== selectedPreview?.contentHash
+        || String(payload.ipfsCid || '') !== selectedPreview?.ipfsCid
+      )) {
+        throw new Error('The development flower composition changed before the wallet request.');
+      }
+      const mintPending = action === 'markMintPending'
+        ? {
+            contextId: target.object.selectedContextId,
+            thumbnailHash: selectedPreview.contentHash,
+            ipfsCid: selectedPreview.ipfsCid,
+            walletAddress: String(payload.walletAddress || ''),
+            startDnaId: Math.max(0, Number(payload.startDnaId) || 0),
+            createdAt: Date.now(),
+          }
+        : null;
+      lineageObjects.set(nodeId, createLineageObject({
+        ...target.object,
+        mintPending,
+        updatedAt: Date.now(),
+      }));
+      return { nodeId, contextId: target.object.selectedContextId, pending: Boolean(mintPending) };
+    }
+
+    if (action === 'attachTon') {
+      const nodeId = String(payload.nodeId || '');
+      const tonDnaId = Number(payload.tonDnaId);
+      if (!Number.isSafeInteger(tonDnaId) || tonDnaId < 0) throw new Error('Development TON DNA id is invalid.');
+      const target = ownedNode(nodeId);
+      const contextId = String(target.object.selectedContextId || '');
+      ownedContext(contextId);
+      const existingLink = compositionChainLink(target.object, contextId);
+      if (existingLink) {
+        if (existingLink.tonDnaId === tonDnaId) {
+          return { nodeId, contextId, compositionId: existingLink.compositionId, tonDnaId, repeated: true };
+        }
+        throw new Error('The selected composition already has a different chain link.');
+      }
+      const claimed = [...chainCompositions.values()].find((composition) => (
+        Number(composition.tonDnaId) === tonDnaId
+        && composition.id !== compositionId(nodeId, contextId)
+      ));
+      if (claimed) throw new Error('This TON DNA is already linked to another app composition.');
+      const parentIds = (target.node.parentNodeIds || []).map(String);
+      const parentObjects = parentIds.map((parentId) => ownedNode(parentId).object);
+      const parentLinks = parentObjects.map((object) => compositionChainLink(object, object.selectedContextId));
+      if (parentLinks.some((link) => !link)) {
+        throw new Error('Every parent composition must be chain-linked first.');
+      }
+      const preview = compositionPreview(target.object, contextId);
+      if (!preview?.ipfsCid || !/^[0-9a-f]{64}$/.test(String(preview.contentHash || ''))) {
+        throw new Error('The exact development flower preview is not pinned.');
+      }
+      const next = relationWithChainLink(target.object, nodeId, contextId, tonDnaId, CHAIN_LINK_SOURCE.MINT);
+      lineageObjects.set(nodeId, next);
+      const primaryIndex = target.node.primaryParentNodeId
+        ? parentIds.indexOf(String(target.node.primaryParentNodeId))
+        : -1;
+      const chainId = compositionId(nodeId, contextId);
+      chainCompositions.set(chainId, {
+        id: chainId,
+        genotypeNodeId: nodeId,
+        lineageNodeId: nodeId,
+        contextId,
+        contextLinkKind: selectedContextLink(target.object)?.kind || CONTEXT_LINK_KIND.EXPLICIT,
+        parentCompositionIds: parentLinks.map((link) => link.compositionId),
+        primaryParentCompositionId: primaryIndex >= 0 ? parentLinks[primaryIndex].compositionId : null,
+        tonDnaId,
+        ownerAddress: canonicalTonAddress(payload.walletAddress) || String(payload.walletAddress || ''),
+        mintedByUserId: snapshot.id,
+        thumbnailHash: preview.contentHash,
+        ipfsCid: preview.ipfsCid,
+        preview: clone(preview),
+        createdAt: Date.now(),
+        linkedAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      snapshot.walletAddress = canonicalTonAddress(payload.walletAddress) || String(payload.walletAddress || '');
+      const gardenItem = garden.get(nodeId);
+      if (gardenItem && gardenItem.contextId === contextId) {
+        Object.assign(gardenItem, { tonDnaId, chainLinkedAt: Date.now(), updatedAt: Date.now() });
+      }
+      return { nodeId, contextId, compositionId: chainId, tonDnaId };
+    }
+
+    if (action === 'recoverTon') {
+      const target = ownedNode(String(payload.nodeId || ''));
+      const contextId = String(target.object.selectedContextId || '');
+      const link = compositionChainLink(target.object, contextId);
+      return {
+        nodeId: target.node.id,
+        contextId,
+        tonDnaId: link?.tonDnaId ?? null,
+        recovered: Boolean(link),
+      };
+    }
+
+    if (action === 'acquireTon') {
+      const nodeId = String(payload.nodeId || '');
+      const tonDnaId = Number(payload.tonDnaId);
+      if (!Number.isSafeInteger(tonDnaId) || tonDnaId < 0) throw new Error('Development TON DNA id is invalid.');
+      const chain = [...chainCompositions.values()].find((composition) => (
+        composition.genotypeNodeId === nodeId && Number(composition.tonDnaId) === tonDnaId
+      ));
+      if (!chain || !nodes.has(nodeId) || !contexts.has(chain.contextId)) {
+        throw new Error('The development chain composition was not found.');
+      }
+      const walletAddress = canonicalTonAddress(payload.walletAddress);
+      if (!walletAddress) throw new Error('TON wallet address is invalid.');
+      const existingObject = lineageObjects.get(nodeId);
+      const existingLink = existingObject ? compositionChainLink(existingObject, chain.contextId) : null;
+      if (!contextObjects.has(chain.contextId)) {
+        contextObjects.set(chain.contextId, createContextObject({
+          contextId: chain.contextId,
+          ownerUserId: snapshot.id,
+          origin: CONTEXT_OBJECT_ORIGIN.ACQUIRED_COPY,
+          chainOriginContextId: chain.contextId,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        }));
+      }
+      let next = existingObject
+        ? createLineageObject({
+            ...existingObject,
+            contextLinks: normalizeContextLinks([
+              ...(existingObject.contextLinks || []),
+              {
+                contextId: chain.contextId,
+                kind: CONTEXT_LINK_KIND.EXPLICIT,
+                parentNodeId: null,
+                linkedAt: Date.now(),
+              },
+            ]),
+            mintPending: existingObject.mintPending?.contextId === chain.contextId ? null : existingObject.mintPending,
+            updatedAt: Date.now(),
+            previewsByContext: { ...(existingObject.previewsByContext || {}), [chain.contextId]: clone(chain.preview) },
+          })
+        : createLineageObject({
+            nodeId,
+            ownerUserId: snapshot.id,
+            origin: LINEAGE_OBJECT_ORIGIN.ACQUIRED_COPY,
+            selectedContextId: chain.contextId,
+            contextLinks: [{
+              contextId: chain.contextId,
+              kind: CONTEXT_LINK_KIND.EXPLICIT,
+              parentNodeId: null,
+              linkedAt: Date.now(),
+            }],
+            previewsByContext: chain.preview ? { [chain.contextId]: clone(chain.preview) } : {},
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          });
+      next = relationWithChainLink(next, nodeId, chain.contextId, tonDnaId, CHAIN_LINK_SOURCE.ACQUISITION);
+      lineageObjects.set(nodeId, next);
+      chainCompositions.set(chain.id, { ...chain, ownerAddress: walletAddress, updatedAt: Date.now() });
+      snapshot.walletAddress = walletAddress;
+      snapshot.stateRevision += existingLink ? 0 : 1;
+      return {
+        node: clone(nodeForUser(nodes.get(nodeId))),
+        nodeId,
+        contextId: chain.contextId,
+        tonDnaId,
+        acquired: true,
+        acquiredNodeId: nodeId,
+        appCopyCreated: !existingLink,
+        context: { id: chain.contextId, source: clone(contexts.get(chain.contextId).source) },
+      };
+    }
+
+    if (action === 'listGarden') {
+      return {
+        items: [...garden.values()]
+          .filter((item) => {
+            const lineageObject = lineageObjects.get(item.nodeId);
+            return Boolean(item.nodeId && item.contextId)
+              && item.status !== 'superseded'
+              && item.compositionId === compositionId(item.nodeId, item.contextId)
+              && ownsLineageObject(lineageObject, snapshot.id, item.nodeId)
+              && ownsContextObject(contextObjects.get(item.contextId), snapshot.id, item.contextId)
+              && normalizeContextLinks(lineageObject?.contextLinks).some((link) => link.contextId === item.contextId);
+          })
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+          .map(clone),
+        spotCount: gardenSpotCount,
+        spotPrice: ECONOMY.gardenSpotCoins,
+        placementRevision: gardenPlacementRevision,
+      };
+    }
+
     if (action === 'buyGardenSpot') {
       if (snapshot.coins < ECONOMY.gardenSpotCoins) throw new Error('Not enough coins for another Garden spot.');
       snapshot.coins -= ECONOMY.gardenSpotCoins;
@@ -438,85 +884,128 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       snapshot.stateRevision += 1;
       return { spotCount: gardenSpotCount, spotPrice: ECONOMY.gardenSpotCoins, coins: snapshot.coins };
     }
+
     if (action === 'setGardenSlot') {
-      const item = garden.get(payload.nodeId);
-      if (!item) throw new Error('Development stored flower was not found.');
-      if (payload.slotIndex !== null && (payload.slotIndex < 0 || payload.slotIndex >= gardenSpotCount)) throw new Error('Buy this Garden spot first.');
-      for (const candidate of garden.values()) if (candidate.slotIndex === payload.slotIndex) candidate.slotIndex = null;
+      const item = exactGardenItem(payload);
+      if (payload.slotIndex !== null && (payload.slotIndex < 0 || payload.slotIndex >= gardenSpotCount)) {
+        throw new Error('Buy this Garden spot first.');
+      }
+      for (const candidate of garden.values()) {
+        if (candidate.nodeId !== item.nodeId && candidate.slotIndex === payload.slotIndex) candidate.slotIndex = null;
+      }
       item.slotIndex = payload.slotIndex;
       item.lastGrowthAt = payload.slotIndex === null ? null : (item.lastGrowthAt || Date.now());
       item.updatedAt = Date.now();
       gardenPlacementRevision += 1;
-      return { nodeId: item.nodeId, slotIndex: item.slotIndex, lastGrowthAt: item.lastGrowthAt, placementRevision: gardenPlacementRevision, updatedAt: item.updatedAt };
+      return {
+        nodeId: item.nodeId,
+        contextId: item.contextId,
+        slotIndex: item.slotIndex,
+        lastGrowthAt: item.lastGrowthAt,
+        placementRevision: gardenPlacementRevision,
+        updatedAt: item.updatedAt,
+      };
     }
+
     if (action === 'saveGarden') {
-      const node = nodes.get(payload.nodeId);
-      if (!node) throw new Error('Development lineage node was not found.');
-      if (!ownershipFor(node).permissions.place) throw new Error('Lineage access is required.');
-      const now = Date.now();
+      const nodeId = String(payload.nodeId || '');
+      const target = ownedNode(nodeId);
+      const contextId = String(payload.contextId || target.object.selectedContextId || '');
+      const contextLink = normalizeContextLinks(target.object.contextLinks)
+        .find((link) => link.contextId === contextId);
+      ownedContext(contextId);
+      if (!contextLink) throw new Error('Garden placement requires a linked workspace context.');
       const specimen = payload.specimen?.biology
         ? { version: 1, biology: clone(payload.specimen.biology) }
         : null;
+      const existing = garden.get(nodeId);
+      const sameComposition = Boolean(existing && existing.contextId === contextId);
+      const chainLink = compositionChainLink(target.object, contextId);
+      const targetAge = Math.max(0, Number(payload.age) || specimen?.biology?.age || 0);
+      const createdAt = existing?.createdAt || Date.now();
       const item = {
-        nodeId: node.id,
-        rootNodeId: node.rootNodeId || node.id,
-        primaryParentNodeId: node.primaryParentNodeId,
-        generation: node.generation,
-        tonDnaId: node.tonDnaId,
-        protection: gardenProtectionFor(node, snapshot.id, lineageEvidence(node)),
+        nodeId,
+        contextId,
+        compositionId: compositionId(nodeId, contextId),
+        rootNodeId: target.node.rootNodeId || nodeId,
+        primaryParentNodeId: target.node.primaryParentNodeId || null,
+        generation: Math.max(0, Number(target.node.generation) || 0),
+        tonDnaId: chainLink?.tonDnaId ?? null,
+        origin: target.object.origin,
         status: 'active',
-        age: garden.get(node.id)?.gardenAge ?? Math.max(0, Number(payload.age) || 0),
+        age: sameComposition ? Math.max(0, Number(existing.gardenAge) || 0) : 0,
         cellCount: Math.max(0, Number(payload.cellCount) || specimen?.biology?.cells?.length || 0),
-        specimen: garden.get(node.id)?.gardenSpecimen || specimen,
-        targetSpecimen: specimen,
-        gardenSpecimen: garden.get(node.id)?.gardenSpecimen || specimen,
-        targetAge: Math.max(garden.get(node.id)?.targetAge || 0, Math.max(0, Number(payload.age) || specimen?.biology?.age || 0)),
-        gardenAge: garden.get(node.id)?.gardenAge ?? Math.max(0, Number(payload.age) || specimen?.biology?.age || 0),
-        growthInitialized: garden.has(node.id) ? (garden.get(node.id).growthInitialized ?? (Boolean(garden.get(node.id).specimen) || Number(garden.get(node.id).gardenAge ?? garden.get(node.id).age) >= Number(garden.get(node.id).targetAge ?? garden.get(node.id).age))) : false,
-        growthRevision: garden.get(node.id)?.growthRevision || 0,
-        pendingPollen: garden.get(node.id)?.pendingPollen || 0,
-        pendingSeeds: garden.get(node.id)?.pendingSeeds || 0,
-        lastGrowthAt: garden.get(node.id)?.lastGrowthAt || null,
-        slotIndex: garden.get(node.id)?.slotIndex ?? null,
-        createdAt: garden.get(node.id)?.createdAt || now,
-        updatedAt: now,
+        targetSpecimen: specimen || existing?.targetSpecimen || null,
+        gardenSpecimen: sameComposition ? existing?.gardenSpecimen || null : null,
+        specimen: sameComposition ? existing?.gardenSpecimen || null : null,
+        targetAge,
+        gardenAge: sameComposition ? Math.max(0, Number(existing.gardenAge) || 0) : 0,
+        growthInitialized: sameComposition ? Boolean(existing.growthInitialized) : false,
+        growthRevision: sameComposition ? Math.max(0, Number(existing.growthRevision) || 0) : Math.max(0, Number(existing?.growthRevision) || 0) + 1,
+        pendingPollen: sameComposition ? Math.max(0, Number(existing.pendingPollen) || 0) : 0,
+        pendingSeeds: sameComposition ? Math.max(0, Number(existing.pendingSeeds) || 0) : 0,
+        lastGrowthAt: sameComposition ? existing?.lastGrowthAt || null : null,
+        slotIndex: existing?.slotIndex ?? null,
+        createdAt,
+        updatedAt: Date.now(),
       };
-      garden.set(node.id, item);
-      if (node.primaryParentNodeId && garden.has(node.primaryParentNodeId)) {
-        const parentGarden = garden.get(node.primaryParentNodeId);
+      garden.set(nodeId, item);
+      if (target.node.primaryParentNodeId && garden.has(target.node.primaryParentNodeId)) {
+        const parentGarden = garden.get(target.node.primaryParentNodeId);
         if (item.slotIndex === null) item.slotIndex = parentGarden.slotIndex ?? null;
-        garden.set(node.primaryParentNodeId, { ...parentGarden, status: 'superseded', slotIndex: null, updatedAt: now });
+        garden.set(target.node.primaryParentNodeId, {
+          ...parentGarden,
+          status: 'superseded',
+          slotIndex: null,
+          updatedAt: Date.now(),
+        });
         if (item.slotIndex !== null) gardenPlacementRevision += 1;
       }
       return { item: clone(item), placementRevision: gardenPlacementRevision };
     }
+
     if (action === 'initializeGardenGrowth') {
-      const item = garden.get(payload.nodeId);
-      if (!item) throw new Error('Development garden flower was not found.');
-      if (!item.growthInitialized) Object.assign(item, {
-        gardenSpecimen: clone(payload.specimen), specimen: clone(payload.specimen),
-        gardenAge: 0, age: 0, cellCount: payload.specimen?.biology?.cells?.length || 0,
-        growthInitialized: true, growthRevision: item.growthRevision + 1,
-        lastGrowthAt: item.slotIndex == null ? null : Date.now(), updatedAt: Date.now(),
-      });
+      const item = exactGardenItem(payload);
+      if (item.growthRevision !== payload.revision) throw new Error('Development Garden composition changed.');
+      if (!item.growthInitialized) {
+        Object.assign(item, {
+          gardenSpecimen: clone(payload.specimen),
+          specimen: clone(payload.specimen),
+          gardenAge: 0,
+          age: 0,
+          cellCount: payload.specimen?.biology?.cells?.length || 0,
+          growthInitialized: true,
+          growthRevision: item.growthRevision + 1,
+          lastGrowthAt: item.slotIndex == null ? null : Date.now(),
+          updatedAt: Date.now(),
+        });
+      }
       return { item: clone(item) };
     }
+
     if (action === 'resetGardenPlacement') {
-      const item = garden.get(payload.nodeId);
-      if (!item) throw new Error('Development garden flower was not found.');
+      const item = exactGardenItem(payload);
+      if (item.growthRevision !== payload.revision) throw new Error('Development Garden composition changed.');
       Object.assign(item, {
         slotIndex: null,
-        gardenSpecimen: clone(payload.specimen), specimen: clone(payload.specimen),
-        gardenAge: 0, age: 0, cellCount: payload.specimen?.biology?.cells?.length || 0,
-        growthInitialized: true, growthRevision: item.growthRevision + 1,
-        pendingPollen: 0, pendingSeeds: 0, lastGrowthAt: null, updatedAt: Date.now(),
+        gardenSpecimen: clone(payload.specimen),
+        specimen: clone(payload.specimen),
+        gardenAge: 0,
+        age: 0,
+        cellCount: payload.specimen?.biology?.cells?.length || 0,
+        growthInitialized: true,
+        growthRevision: item.growthRevision + 1,
+        pendingPollen: 0,
+        pendingSeeds: 0,
+        lastGrowthAt: null,
+        updatedAt: Date.now(),
       });
       gardenPlacementRevision += 1;
       return { item: clone(item), placementRevision: gardenPlacementRevision };
     }
+
     if (action === 'checkpointGardenGrowth') {
-      const item = garden.get(payload.nodeId);
-      if (!item) throw new Error('Development garden flower was not found.');
+      const item = exactGardenItem(payload);
       if (item.growthRevision !== payload.revision) throw new Error('Garden flower changed on another device.');
       const previousBiology = item.gardenSpecimen?.biology || {};
       const nextBiology = payload.specimen?.biology || {};
@@ -527,10 +1016,12 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         throw new Error('Garden yield does not match the biological checkpoint.');
       }
       Object.assign(item, {
-        gardenSpecimen: clone(payload.specimen), specimen: clone(payload.specimen),
-        gardenAge: item.gardenAge + payload.steps, age: item.gardenAge + payload.steps,
+        gardenSpecimen: clone(payload.specimen),
+        specimen: clone(payload.specimen),
+        gardenAge: item.gardenAge + payload.steps,
+        age: item.gardenAge + payload.steps,
         cellCount: payload.specimen?.biology?.cells?.length || item.cellCount,
-        pendingPollen: nodes.get(item.nodeId)?.tonDnaId == null ? 0 : item.pendingPollen + (payload.pollen || 0),
+        pendingPollen: item.tonDnaId == null ? 0 : item.pendingPollen + (payload.pollen || 0),
         pendingSeeds: item.pendingSeeds + (payload.seeds || 0),
         growthRevision: item.growthRevision + 1,
         lastGrowthAt: (item.lastGrowthAt || Date.now()) + payload.steps * 60_000,
@@ -538,108 +1029,73 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       });
       return { item: clone(item) };
     }
+
     if (action === 'setGardenStatus') {
-      const item = garden.get(payload.nodeId);
-      if (!item) throw new Error('Development garden flower was not found.');
-      if (item.protection === 'local') throw new Error('Only minted or acquired flowers are archived; local flowers can be deleted.');
+      const item = exactGardenItem(payload);
+      if (!['active', 'archived'].includes(payload.status)) throw new Error('Development Garden status is invalid.');
       Object.assign(item, { status: payload.status, updatedAt: Date.now() });
       return { item: clone(item) };
     }
+
     if (action === 'deleteGarden') {
-      const item = garden.get(payload.nodeId);
-      const node = nodes.get(payload.nodeId);
-      if (!item || !node) throw new Error('Development garden flower was not found.');
-      if (item.protection !== 'local' || !ownershipFor(node).permissions.delete) throw new Error('Minted or acquired flowers cannot be deleted.');
-      if (node.childCount > 0) throw new Error('Only the last flower in a lineage can be deleted.');
-      garden.delete(node.id);
-      nodes.delete(node.id);
-      if (node.primaryParentNodeId) {
-        const parent = nodes.get(node.primaryParentNodeId);
-        if (parent) parent.childCount = Math.max(0, parent.childCount - 1);
-        const parentGarden = garden.get(node.primaryParentNodeId);
-        if (parentGarden) Object.assign(parentGarden, { status: 'active', slotIndex: item.slotIndex ?? null, updatedAt: Date.now() });
-      }
+      const item = exactGardenItem(payload);
+      const nodeId = item.nodeId;
+      garden.delete(nodeId);
       gardenPlacementRevision += 1;
-      return { nodeId: node.id, deleted: true, placementRevision: gardenPlacementRevision };
+      return { nodeId, contextId: item.contextId, placementDeleted: true, placementRevision: gardenPlacementRevision };
     }
+
     if (action === 'previewDeleteSubtree' || action === 'deleteLocalSubtree') {
-      const root = nodes.get(payload.nodeId);
-      if (!root) throw new Error('Development lineage node was not found.');
+      const root = ownedNode(String(payload.nodeId || ''));
       const subtree = [];
-      const frontier = [root.id];
+      const frontier = [root.node.id];
       while (frontier.length) {
         const currentId = frontier.shift();
+        const currentObject = lineageObjects.get(currentId);
         const current = nodes.get(currentId);
-        if (!current) continue;
-        subtree.push(current);
-        for (const child of nodes.values()) if (child.primaryParentNodeId === currentId) frontier.push(child.id);
+        if (!current || !ownsLineageObject(currentObject, snapshot.id, currentId)) continue;
+        subtree.push({ node: current, object: currentObject });
+        for (const childId of lineageObjects.keys()) {
+          const child = nodes.get(childId);
+          if (child?.primaryParentNodeId === currentId) frontier.push(childId);
+        }
       }
-      const blockers = subtree.filter((node) => !ownershipFor(node).permissions.delete);
-      const preview = { nodeId: root.id, parentNodeId: root.primaryParentNodeId, nodes: subtree.map((node) => ({ id: node.id, generation: node.generation })), blockers: blockers.map((node) => ({ id: node.id, generation: node.generation })), token: subtree.map((node) => node.id).sort().join(':') };
+      const token = subtree
+        .map(({ node, object }) => node.id + ':' + (object.updatedAt || object.createdAt || 0))
+        .sort()
+        .join('|');
+      const preview = {
+        nodeId: root.node.id,
+        parentNodeId: root.node.primaryParentNodeId || null,
+        nodes: subtree.map(({ node, object }) => ({
+          id: node.id,
+          generation: Number(node.generation) || 0,
+          tonDnaId: compositionChainLink(object, object.selectedContextId)?.tonDnaId ?? null,
+        })),
+        blockers: subtree
+          .filter(({ object }) => Boolean(object.mintPending))
+          .map(({ node }) => ({ nodeId: node.id, reason: 'mint-pending' })),
+        token,
+      };
       if (action === 'previewDeleteSubtree') return clone(preview);
-      if (blockers.length || payload.token !== preview.token) throw new Error('The lineage changed or contains protected flowers.');
-      for (const node of subtree) { nodes.delete(node.id); garden.delete(node.id); }
-      if (root.primaryParentNodeId) {
-        const parent = nodes.get(root.primaryParentNodeId);
-        if (parent) parent.childCount = Math.max(0, parent.childCount - 1);
+      if (preview.blockers.length) throw new Error('Resolve pending mints before deleting this workspace subtree.');
+      if (payload.token !== token) throw new Error('The lineage changed; review deletion again.');
+      for (const { node } of subtree) {
+        lineageObjects.delete(node.id);
+        garden.delete(node.id);
       }
       gardenPlacementRevision += 1;
       return { ...clone(preview), deleted: true, placementRevision: gardenPlacementRevision };
     }
-    const node = nodes.get(payload.nodeId);
-    if (!node) throw new Error('Development lineage node was not found.');
+
     if (action === 'loadNode') {
-      if (!ownershipFor(node).permissions.view) throw new Error('Lineage access is required.');
-      return { node: clone(nodeForUser(node)), context: clone(contexts.get(node.effectiveContextId)) };
+      const target = ownedNode(String(payload.nodeId || ''));
+      const contextId = String(target.object.selectedContextId || '');
+      const context = ownedContext(contextId).context;
+      return { node: clone(nodeForUser(target.node)), context: clone(context) };
     }
-    if (action === 'recoverTon') {
-      const ownership = ownershipFor(node);
-      if (ownership.minted ? !ownership.permissions.view : !ownership.permissions.mint) throw new Error('Lineage access is required.');
-      return { nodeId: node.id, tonDnaId: node.tonDnaId, recovered: node.tonDnaId != null };
-    }
-    if (action === 'markMintPending') {
-      if (!ownershipFor(node).permissions.mint) throw new Error('This account does not own the unminted lineage node.');
-      node.mintPendingAt = Date.now();
-      node.mintPendingWalletAddress = payload.walletAddress;
-      node.mintRecoveryStartId = payload.startDnaId;
-      return { nodeId: node.id, pending: true };
-    }
-    if (action === 'clearMintPending') {
-      if (!ownershipFor(node).permissions.mint) throw new Error('This account does not own the unminted lineage node.');
-      node.mintPendingAt = null;
-      node.mintPendingWalletAddress = null;
-      node.mintRecoveryStartId = null;
-      return { nodeId: node.id, pending: false };
-    }
-    if (action === 'attachTon') {
-      if (!ownershipFor(node).permissions.mint) throw new Error('This account does not own the unminted lineage node.');
-      node.tonDnaId = Number(payload.tonDnaId);
-      node.tonOwnerAddress = payload.walletAddress;
-      const gardenItem = garden.get(node.id);
-      if (gardenItem) Object.assign(gardenItem, { tonDnaId: node.tonDnaId, protection: 'minted', updatedAt: Date.now() });
-      return { node: clone(nodeForUser(node)) };
-    }
-    if (action === 'claimLocalNode') {
-      const node = nodes.get(payload.nodeId);
-      if (!node || node.genotypeHex !== payload.genotypeHex || node.tonDnaId != null) throw new Error('Retained development flower cannot be claimed.');
-      const ownsLegacyNode = ownershipFor(node).permissions.delete;
-      if (node.ownershipKeyHash && node.ownershipKeyHash !== payload.ownershipKey && !ownsLegacyNode) throw new Error('This retained development copy does not hold the node ownership key.');
-      node.creatorId ||= snapshot.id;
-      node.ownerUserId = snapshot.id;
-      return { node: clone(nodeForUser(node)) };
-    }
-    if (action === 'acquireTon') {
-      if (!ownershipFor(node).minted) throw new Error('Only minted DNA can be acquired.');
-      const walletAddress = canonicalTonAddress(payload.walletAddress);
-      if (!walletAddress) throw new Error('TON wallet address is invalid.');
-      const acquired = !metadata.acquiredNodeIds.includes(node.id);
-      const walletChanged = snapshot.walletAddress !== walletAddress;
-      if (acquired) metadata.acquiredNodeIds.push(node.id);
-      snapshot.walletAddress = walletAddress;
-      if (acquired || walletChanged) snapshot.stateRevision += 1;
-      return { node: clone(nodeForUser(node)), acquiredNodeId: node.id };
-    }
-    throw new Error(`Development lineage action ${action} is unavailable.`);
+
+    throw new Error('Development lineage action ' + action + ' is unavailable.');
   };
 
   const apiFetch = (url) => {
@@ -648,7 +1104,14 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     if (url.startsWith('/api/market')) return { items: [], page: 1, hasMore: false };
     if (url.startsWith('/api/lineages?')) {
       const centerId = new URL(url, window.location.origin).searchParams.get('nodeId');
-      return { centerId, nodes: [...nodes.values()].map(clone), contexts: Object.fromEntries([...contexts].map(([key, value]) => [key, clone(value)])) };
+      const visibleNodeIds = [...lineageObjects.keys()];
+      const visibleContexts = [...contextObjects.keys()]
+        .filter((contextId) => contexts.has(contextId));
+      return {
+        centerId,
+        nodes: visibleNodeIds.map((nodeId) => nodes.get(nodeId)).filter(Boolean).map((node) => clone(nodeForUser(node))),
+        contexts: Object.fromEntries(visibleContexts.map((contextId) => [contextId, clone(contexts.get(contextId))])),
+      };
     }
     throw new Error('This operation requires the Telegram-backed API.');
   };

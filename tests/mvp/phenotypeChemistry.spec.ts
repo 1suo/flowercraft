@@ -99,11 +99,14 @@ describe('phenotype chemistry runtime coupling', () => {
     expect([...flower.exteriorChemicalsByCellId.values()][0].size).toBe(2);
   });
 
-  it('scales low-quantity generated envelopes to a usable exterior budget', () => {
+  it('preserves the generated atom-matter budget in the exterior field', () => {
     const flower = new Flower(new Genotype([]), {
       contextSource: runtimeSourceFromEnvelope('generated-envelope-runtime-budget'),
     });
-    const total = [...flower.contextSource.values()].reduce((sum, item) => sum + item.amount, 0);
+    const total = [...flower.contextSource.values()].reduce(
+      (sum, item) => sum + item.amount * item.chemical.nodes.length,
+      0,
+    );
 
     expect(total).toBeCloseTo(48, 10);
   });

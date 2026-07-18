@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
+import { rawCidV1FromSha256Hex } from '../contracts/ipfs.js';
 import { openInvoice, retrieveLaunchParams, retrieveRawInitData, shareURL } from '@telegram-apps/sdk-vue';
 import { createDevelopmentSession } from './devSession.js';
 import { apiErrorMessage } from './apiError.js';
@@ -8,8 +9,11 @@ import { placementRevision as normalizePlacementRevision } from '../contracts/ga
 import { POLLEN_LEAGUES } from '../contracts/progression.js';
 import { ECONOMY } from '../contracts/economy.js';
 import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../contracts/userState.js';
+import { canonicalTonAddress, sameTonAddress } from '../contracts/tonAddress.js';
 
 const requestId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+const expectedTonChain = String(import.meta.env.VITE_TON_NETWORK || '').toLowerCase() === 'mainnet' ? '-239' : '-3';
+const tonWalletSessionHeader = 'X-Edenica-Wallet-Session';
 
 export const useStore = defineStore('main', () => {
   const snapshot = ref(/** @type {any} */ (null));
@@ -25,11 +29,42 @@ export const useStore = defineStore('main', () => {
   const acquiredNodeIds = ref(/** @type {string[]} */ ([]));
   const referralLink = ref(/** @type {string|null} */ (null));
   const gardenPlacementRevision = ref(0);
+  const tonWalletProof = ref(/** @type {any} */ (null));
+  const tonWalletProofStatus = ref('idle');
+  const tonWalletProofError = ref('');
   const developmentSession = import.meta.env.DEV ? createDevelopmentSession() : null;
   const usingDevelopmentSession = ref(false);
+  let tonWalletSessionToken = '';
+  let tonWalletSessionUserId = '';
+  let tonWalletSessionEpoch = 0;
+  let tonWalletSessionContext = '';
   let leaderboardReadRevision = 0;
   let notificationReadRevision = 0;
   let syncReadRevision = 0;
+
+  const tonProofStorageKey = (userId) => `edenica:ton-proof:${String(userId || '')}`;
+  const setTonWalletProofStatus = (status, message = '') => {
+    tonWalletProofStatus.value = ['idle', 'loading', 'ready', 'error'].includes(status) ? status : 'error';
+    tonWalletProofError.value = tonWalletProofStatus.value === 'error' ? String(message || 'Reconnect the TON wallet to verify ownership.') : '';
+  };
+  const clearTonWalletMemory = (removeStored = false, expected = null) => {
+    const targetToken = String(expected?.token ?? tonWalletSessionToken);
+    const targetUserId = String(expected?.userId ?? tonWalletSessionUserId);
+    if (removeStored && targetUserId) {
+      try {
+        if (!expected || localStorage.getItem(tonProofStorageKey(targetUserId)) === targetToken) {
+          localStorage.removeItem(tonProofStorageKey(targetUserId));
+        }
+      } catch {}
+    }
+    if (expected && (tonWalletSessionToken !== targetToken || tonWalletSessionUserId !== targetUserId)) {
+      return false;
+    }
+    tonWalletSessionToken = '';
+    tonWalletSessionUserId = '';
+    tonWalletProof.value = null;
+    return true;
+  };
 
   const clearSessionState = () => {
     leaderboardReadRevision += 1;
@@ -38,6 +73,10 @@ export const useStore = defineStore('main', () => {
     acquiredNodeIds.value = [];
     referralLink.value = null;
     gardenPlacementRevision.value = 0;
+    clearTonWalletMemory();
+    tonWalletSessionContext = '';
+    tonWalletSessionEpoch += 1;
+    setTonWalletProofStatus('idle');
     leaderboard.value = { league: null, top: [], items: [], page: 1, hasMore: false };
     leaderboardLoading.value = false;
     leaderboardError.value = '';
@@ -62,6 +101,17 @@ export const useStore = defineStore('main', () => {
   const paymentsAvailable = computed(() => authenticated.value && openInvoice.isAvailable());
   const sharingAvailable = computed(() => authenticated.value && shareURL.isAvailable());
   const accountId = () => String(profile.value?.id || '');
+  const beginTonWalletSessionContext = (walletKey = '') => {
+    const next = `${accountId()}|${usingDevelopmentSession.value ? 'development' : 'server'}|${String(walletKey || '')}`;
+    if (next !== tonWalletSessionContext) {
+      tonWalletSessionContext = next;
+      tonWalletSessionEpoch += 1;
+    }
+    return tonWalletSessionEpoch;
+  };
+  const isCurrentTonWalletSession = (epoch, userId) => (
+    epoch === tonWalletSessionEpoch && String(userId || '') === accountId()
+  );
   const assertActionAccount = (expectedAccountId) => {
     if (!expectedAccountId || expectedAccountId !== accountId()) {
       throw new Error('The authenticated account changed while this action was being completed.');
@@ -96,6 +146,7 @@ export const useStore = defineStore('main', () => {
       headers: {
         Accept: 'application/json',
         Authorization: initDataRaw.value,
+        ...(tonWalletSessionToken ? { 'X-Edenica-Wallet-Session': tonWalletSessionToken } : {}),
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
         ...(options.headers || {}),
       },
@@ -145,6 +196,171 @@ export const useStore = defineStore('main', () => {
     }
   };
 
+  const requestTonProofChallenge = async () => {
+    if (usingDevelopmentSession.value) throw new Error('TON wallet proof is unavailable in the local development session.');
+    return apiFetch('/api/tonconnect-proof', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'challenge' }),
+    });
+  };
+
+  const revokeTonWalletToken = async (token, authorization) => {
+    if (!token || !authorization) return null;
+    const response = await fetch('/api/tonconnect-proof', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        Authorization: authorization,
+        'Content-Type': 'application/json',
+        [tonWalletSessionHeader]: token,
+      },
+      body: JSON.stringify({ action: 'revoke' }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(apiErrorMessage(data, response.status));
+    return data;
+  };
+
+  const acceptTonWalletSession = (result, token, userId, persistToken = true) => {
+    const walletAddress = canonicalTonAddress(result?.walletAddress);
+    if (!token || !walletAddress
+      || String(result.chain || '') !== expectedTonChain
+      || !Number.isSafeInteger(Number(result.expiresAt))
+      || Number(result.expiresAt) <= Date.now()) {
+      throw new Error('Server returned an invalid TON wallet verification session.');
+    }
+    tonWalletSessionToken = String(token);
+    tonWalletSessionUserId = String(userId);
+    tonWalletProof.value = {
+      walletAddress,
+      chain: String(result.chain),
+      verifiedAt: Number(result.verifiedAt) || 0,
+      expiresAt: Number(result.expiresAt),
+    };
+    if (persistToken) {
+      try { localStorage.setItem(tonProofStorageKey(userId), tonWalletSessionToken); } catch {}
+    }
+    return tonWalletProof.value;
+  };
+
+  const verifyTonWalletProof = async (account, proof, epoch = tonWalletSessionEpoch) => {
+    if (usingDevelopmentSession.value) throw new Error('TON wallet proof is unavailable in the local development session.');
+    const userId = accountId();
+    const authorization = initDataRaw.value;
+    if (!userId || !account?.address || !account?.walletStateInit || !proof) {
+      throw new Error('Reconnect the TON wallet to verify ownership.');
+    }
+    const result = await apiFetch('/api/tonconnect-proof', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'verify',
+        address: account.address,
+        network: account.chain,
+        walletStateInit: account.walletStateInit,
+        proof,
+      }),
+    });
+    if (!isCurrentTonWalletSession(epoch, userId)) {
+      const revoked = await revokeTonWalletToken(result?.sessionToken, authorization).catch(() => null);
+      if (revoked?.user && accountId() === userId) applySnapshot(revoked.user);
+      return null;
+    }
+    try {
+      assertActionAccount(userId);
+      if (!sameTonAddress(result.walletAddress, account.address) || String(result.chain) !== String(account.chain)) {
+        throw new Error('Verified TON wallet does not match the connected account.');
+      }
+      const session = acceptTonWalletSession(result, result.sessionToken, userId);
+      if (result.user) applySnapshot(result.user);
+      setTonWalletProofStatus('ready');
+      return session;
+    } catch (cause) {
+      const revoked = await revokeTonWalletToken(result?.sessionToken, authorization).catch(() => null);
+      clearTonWalletMemory(true, { token: String(result?.sessionToken || ''), userId });
+      if (revoked?.user && accountId() === userId) applySnapshot(revoked.user);
+      throw cause;
+    }
+  };
+
+  const restoreTonWalletSession = async (account, epoch = tonWalletSessionEpoch) => {
+    if (usingDevelopmentSession.value || !account?.address || !account?.chain) return null;
+    const userId = accountId();
+    if (!userId) return null;
+    const memoryToken = tonWalletSessionUserId === userId ? tonWalletSessionToken : '';
+    let token = memoryToken;
+    if (!token) {
+      try { token = localStorage.getItem(tonProofStorageKey(userId)) || ''; } catch { token = ''; }
+    }
+    if (!token) return null;
+    let removeStoredOnFailure = true;
+    try {
+      const result = await apiFetch('/api/tonconnect-proof', {
+        method: 'POST',
+        headers: { [tonWalletSessionHeader]: token },
+        body: JSON.stringify({ action: 'session' }),
+      });
+      // A successful server validation can still belong to another wallet
+      // open in another tab. Do not delete that tab's persisted token.
+      removeStoredOnFailure = false;
+      if (!isCurrentTonWalletSession(epoch, userId)) return null;
+      const currentMemoryToken = tonWalletSessionUserId === userId ? tonWalletSessionToken : '';
+      if ((memoryToken && currentMemoryToken !== token)
+        || (!memoryToken && currentMemoryToken && currentMemoryToken !== token)) return null;
+      assertActionAccount(userId);
+      if (!sameTonAddress(result.walletAddress, account.address) || String(result.chain) !== String(account.chain)) {
+        throw new Error('The cached wallet proof belongs to another TON account.');
+      }
+      let persistToken = true;
+      try {
+        const storedToken = localStorage.getItem(tonProofStorageKey(userId)) || '';
+        persistToken = !storedToken || storedToken === token;
+      } catch {}
+      const session = acceptTonWalletSession(result, token, userId, persistToken);
+      setTonWalletProofStatus('ready');
+      return session;
+    } catch {
+      if (isCurrentTonWalletSession(epoch, userId)) {
+        clearTonWalletMemory(removeStoredOnFailure, { token, userId });
+      }
+      return null;
+    }
+  };
+
+  const requireProvedTonWallet = async (account) => {
+    if (!account?.address || !account?.chain) throw new Error('Connect a TON wallet first.');
+    if (String(account.chain) !== expectedTonChain) throw new Error('The connected wallet is on the wrong TON network.');
+    const epoch = beginTonWalletSessionContext(`${account.address}|${account.chain}`);
+    // Validate against the server immediately before every protected or
+    // irreversible wallet action; a local unexpired timestamp is not proof
+    // that another tab has not revoked or rotated this token.
+    const session = await restoreTonWalletSession(account, epoch);
+    if (!session || !sameTonAddress(session.walletAddress, account.address)
+      || String(session.chain) !== String(account.chain)) {
+      const message = 'Disconnect and reconnect the TON wallet to verify ownership.';
+      setTonWalletProofStatus('error', message);
+      throw new Error(message);
+    }
+    setTonWalletProofStatus('ready');
+    return String(session.walletAddress);
+  };
+
+  const revokeTonWalletSession = async (epoch = tonWalletSessionEpoch) => {
+    const userId = accountId();
+    const authorization = initDataRaw.value;
+    const token = tonWalletSessionUserId === userId ? tonWalletSessionToken : '';
+    try {
+      if (token && userId) {
+        const result = await revokeTonWalletToken(token, authorization);
+        if (accountId() === userId && result?.user) applySnapshot(result.user);
+        return result;
+      }
+      return null;
+    } finally {
+      clearTonWalletMemory(true, { token, userId });
+      if (isCurrentTonWalletSession(epoch, userId)) setTonWalletProofStatus('idle');
+    }
+  };
+
   const gameAction = async (action, payload = {}, id = requestId(action)) => {
     const actionAccountId = accountId();
     if (usingDevelopmentSession.value) {
@@ -164,6 +380,7 @@ export const useStore = defineStore('main', () => {
 
   const lineageAction = async (action, payload = {}) => {
     const actionAccountId = accountId();
+    const actionWalletToken = tonWalletSessionToken;
     const data = usingDevelopmentSession.value
       ? await developmentSession.lineageAction(action, payload)
       : await apiFetch('/api/lineages', { method: 'POST', body: JSON.stringify({ action, payload }) });
@@ -173,6 +390,25 @@ export const useStore = defineStore('main', () => {
     gardenPlacementRevision.value = Math.max(gardenPlacementRevision.value, normalizePlacementRevision(data?.placementRevision));
     if (data?.acquiredNodeId) {
       acquiredNodeIds.value = [...new Set([...acquiredNodeIds.value, String(data.acquiredNodeId)])];
+    }
+    if (!usingDevelopmentSession.value && action === 'markMintPending' && actionWalletToken) {
+      data.cancelPending = async () => {
+        const cleared = await apiFetch('/api/lineages', {
+          method: 'POST',
+          headers: { [tonWalletSessionHeader]: actionWalletToken },
+          body: JSON.stringify({
+            action: 'clearMintPending',
+            payload: {
+              nodeId: payload.nodeId,
+              pendingId: data.pendingId,
+              createdAt: data.createdAt,
+              validUntil: data.validUntil,
+            },
+          }),
+        });
+        assertActionAccount(actionAccountId);
+        return cleared;
+      };
     }
     return data;
   };
@@ -185,14 +421,37 @@ export const useStore = defineStore('main', () => {
     });
     assertActionAccount(actionAccountId);
     if (data.user) applySnapshot(data.user);
+    if (data?.acquiredNodeId) {
+      acquiredNodeIds.value = [...new Set([...acquiredNodeIds.value, String(data.acquiredNodeId)])];
+    }
     return data;
   };
 
-  const uploadPreview = async (nodeId, revision, blob) => {
+  const uploadPreview = async (nodeId, contextId, revision, blob) => {
     const actionAccountId = accountId();
-    if (usingDevelopmentSession.value) return { preview: null, thumbnailUrl: URL.createObjectURL(blob) };
+    if (usingDevelopmentSession.value) {
+      const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+      const contentHash = [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+      const ipfsCid = rawCidV1FromSha256Hex(contentHash);
+      const preview = {
+        contentHash,
+        contextId,
+        revision,
+        width: 128,
+        height: 128,
+        byteSize: blob.size,
+        mimeType: 'image/webp',
+        visibility: 'ipfs',
+        ipfsCid,
+        ipfsUri: `ipfs://${ipfsCid}`,
+        ipfsPinnedAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      developmentSession.lineageAction('savePreview', { nodeId, contextId, preview });
+      return { preview, thumbnailUrl: null };
+    }
     if (!initDataRaw.value) throw new Error('Open Edenica inside Telegram to authenticate.');
-    const response = await fetch(`/api/previews?nodeId=${encodeURIComponent(nodeId)}&revision=${encodeURIComponent(revision)}`, {
+    const response = await fetch(`/api/previews?nodeId=${encodeURIComponent(nodeId)}&contextId=${encodeURIComponent(contextId)}&revision=${encodeURIComponent(revision)}`, {
       method: 'POST',
       headers: { Accept: 'application/json', Authorization: initDataRaw.value, 'Content-Type': 'image/webp' },
       body: blob,
@@ -286,7 +545,11 @@ export const useStore = defineStore('main', () => {
     seeds,
     referral,
     acquiredNodeIds,
+    usingDevelopmentSession,
     gardenPlacementRevision,
+    tonWalletProof,
+    tonWalletProofStatus,
+    tonWalletProofError,
     task,
     league,
     leaderboard,
@@ -297,6 +560,13 @@ export const useStore = defineStore('main', () => {
     notificationsError,
     applySnapshot,
     syncData,
+    requestTonProofChallenge,
+    beginTonWalletSessionContext,
+    setTonWalletProofStatus,
+    verifyTonWalletProof,
+    restoreTonWalletSession,
+    requireProvedTonWallet,
+    revokeTonWalletSession,
     apiFetch,
     gameAction,
     lineageAction,

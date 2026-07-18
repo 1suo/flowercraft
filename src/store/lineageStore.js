@@ -2,12 +2,20 @@ import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
 import { useStore } from './index.js';
 import { useFlowerStore } from './flowerStore.js';
-import { deleteGardenSpecimen, deleteSpecimen, listSpecimens, loadGardenSpecimen, loadSpecimen, saveGardenSpecimen, saveSpecimen } from './specimenRepository.js';
-import { lineageNodeForUser } from '../contracts/lineage.js';
-import { readMigratedStorage, removeMigratedStorage, writeMigratedStorage } from './storageMigration.js';
+import { deleteGardenSpecimen, deleteSpecimen, listSpecimens, loadSpecimen, saveSpecimen } from './specimenRepository.js';
+import {
+  CONTEXT_LINK_KIND,
+  CONTEXT_OBJECT_ORIGIN,
+  LINEAGE_OBJECT_ORIGIN,
+  createContextObject,
+  createLineageDraft,
+  createLineageObject,
+  lineageNodeForUser,
+} from '../contracts/lineage.js';
+import { readMigratedStorage, writeMigratedStorage } from './storageMigration.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
-const ownershipKey = () => Array.from(globalThis.crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+const draftContextId = () => `draft-context-${globalThis.crypto.randomUUID()}`;
 
 export const useLineageStore = defineStore('lineage', () => {
   const nodes = ref(/** @type {Record<string, any>} */ ({}));
@@ -23,10 +31,12 @@ export const useLineageStore = defineStore('lineage', () => {
   const userId = () => String(mainStore.profile?.id || 'local');
   const selectionKey = () => `edenica:lineage-selection:${userId()}`;
   const branchTipKey = () => `edenica:lineage-tip:${userId()}`;
-  const normalizeNode = (node) => lineageNodeForUser(node, userId(), {
-    ownershipKey: Boolean(node?.ownershipKey),
-    gardenCopy: Boolean(node?.ownership?.hasCopy || node?.canPlace),
-  });
+  const normalizeNode = (node) => lineageNodeForUser(
+    node,
+    userId(),
+    node?.lineageObject || null,
+    node?.contextObject || null,
+  );
 
   const queuePersistence = (nodeId, task) => {
     const operationEpoch = storeEpoch;
@@ -36,11 +46,11 @@ export const useLineageStore = defineStore('lineage', () => {
       .then(task)
       .then(async (serverNode) => {
         if (operationEpoch !== storeEpoch) return serverNode;
-        const resolvedId = serverNode?.id && serverNode.id !== nodeId
-          ? await rekeyLocalNode(nodeId, serverNode.id)
-          : nodeId;
-        const local = nodes.value[resolvedId];
-        if (local) nodes.value[resolvedId] = { ...local, ...normalizeNode({ ...local, ...serverNode }), syncState: 'synced' };
+        if (serverNode?.id && serverNode.id !== nodeId) {
+          throw new Error('The server changed an immutable genotype identity.');
+        }
+        const local = nodes.value[nodeId];
+        if (local) nodes.value[nodeId] = { ...local, ...normalizeNode({ ...local, ...serverNode }), syncState: 'synced' };
         persistenceError.value = '';
         return serverNode;
       })
@@ -73,22 +83,6 @@ export const useLineageStore = defineStore('lineage', () => {
     }
     return result;
   }, {}));
-
-  const localInheritedDescendantIds = (nodeId) => {
-    const affected = [];
-    const frontier = [nodeId];
-    while (frontier.length) {
-      const parentId = frontier.shift();
-      for (const child of Object.values(nodes.value)) {
-        if (child.primaryParentNodeId !== parentId) continue;
-        if (child.contextOverrideId) continue;
-        if (child.tonDnaId !== null && child.tonDnaId !== undefined) continue;
-        affected.push(child.id);
-        frontier.push(child.id);
-      }
-    }
-    return affected;
-  };
 
   const persistContext = async (source, name) => {
     const normalized = clone(source || []);
@@ -127,7 +121,11 @@ export const useLineageStore = defineStore('lineage', () => {
   };
 
   const storeNode = (serverNode, flower, contextSource) => {
-    const normalized = normalizeNode(serverNode);
+    const previous = nodes.value[serverNode.id];
+    const normalized = normalizeNode({
+      ...serverNode,
+      contextLibrary: previous?.contextLibrary || serverNode.contextLibrary,
+    });
     const source = clone(contextSource || []);
     nodes.value[normalized.id] = {
       ...normalized,
@@ -154,12 +152,9 @@ export const useLineageStore = defineStore('lineage', () => {
       primaryParentNodeId: node.primaryParentNodeId || null,
       rootNodeId: node.rootNodeId || node.id,
       generation: Number(node.generation) || 0,
-      contextOverrideId: node.contextOverrideId || null,
-      effectiveContextId: node.effectiveContextId || null,
-      creatorId: node.creatorId,
-      ownerUserId: node.ownerUserId,
-      ownershipKey: node.ownershipKey,
-      canManage: node.canManage,
+      selectedContextId: node.selectedContextId || null,
+      lineageObject: clone(node.lineageObject),
+      contextObject: clone(node.contextObject),
       source: node.source,
       tonDnaId: node.tonDnaId ?? null,
       createdAt: node.createdAt,
@@ -175,52 +170,6 @@ export const useLineageStore = defineStore('lineage', () => {
       node.flower.previewAutoGrowAge = specimen.biology?.age ?? node.flower.previewAutoGrowAge;
     }
     return true;
-  };
-
-  const rekeyLocalNode = async (oldId, newId) => {
-    if (!oldId || !newId || oldId === newId) return newId || oldId;
-    const node = nodes.value[oldId];
-    if (!node) return newId;
-    node.id = newId;
-    nodes.value[newId] = node;
-    delete nodes.value[oldId];
-    const affected = [node];
-    for (const candidate of Object.values(nodes.value)) {
-      let changed = false;
-      if (Array.isArray(candidate.parentNodeIds) && candidate.parentNodeIds.includes(oldId)) {
-        candidate.parentNodeIds = candidate.parentNodeIds.map((id) => id === oldId ? newId : id);
-        changed = true;
-      }
-      if (candidate.primaryParentNodeId === oldId) { candidate.primaryParentNodeId = newId; changed = true; }
-      if (candidate.rootNodeId === oldId) { candidate.rootNodeId = newId; changed = true; }
-      if (changed && candidate !== node) affected.push(candidate);
-    }
-    if (selectedNodeId.value === oldId) selectedNodeId.value = newId;
-    if (branchTipNodeId.value === oldId) branchTipNodeId.value = newId;
-    try {
-      if (readMigratedStorage(localStorage, selectionKey()) === oldId) writeMigratedStorage(localStorage, selectionKey(), newId);
-      if (readMigratedStorage(localStorage, branchTipKey()) === oldId) writeMigratedStorage(localStorage, branchTipKey(), newId);
-      const oldMeshKey = `edenica:garden-mesh:${userId()}:${oldId}`;
-      const newMeshKey = `edenica:garden-mesh:${userId()}:${newId}`;
-      const mesh = readMigratedStorage(localStorage, oldMeshKey);
-      if (mesh) writeMigratedStorage(localStorage, newMeshKey, mesh);
-      removeMigratedStorage(localStorage, oldMeshKey);
-      const stateKey = `edenica:garden-state:${userId()}`;
-      const state = JSON.parse(readMigratedStorage(localStorage, stateKey) || 'null');
-      if (Array.isArray(state?.items)) {
-        state.items = state.items.map((item) => item.nodeId === oldId ? { ...item, nodeId: newId } : item);
-        writeMigratedStorage(localStorage, stateKey, JSON.stringify(state));
-      }
-    } catch {}
-    const storedSpecimen = node.specimen || await loadSpecimen(userId(), oldId).catch(() => null);
-    if (storedSpecimen) await persistSpecimen(newId, storedSpecimen);
-    await deleteSpecimen(userId(), oldId).catch(() => {});
-    const gardenSpecimen = await loadGardenSpecimen(userId(), oldId).catch(() => null);
-    if (gardenSpecimen) await saveGardenSpecimen(userId(), newId, gardenSpecimen).catch(() => {});
-    await deleteGardenSpecimen(userId(), oldId).catch(() => {});
-    await Promise.all(affected.filter((candidate) => candidate !== node && candidate.specimen)
-      .map((candidate) => persistSpecimen(candidate.id, candidate.specimen).catch(() => false)));
-    return newId;
   };
 
   const attachStoredSpecimen = async (node) => {
@@ -254,11 +203,12 @@ export const useLineageStore = defineStore('lineage', () => {
     assertCurrentBootstrap();
     for (const record of localRecords) {
       const lineage = record.lineage;
-      if (!lineage?.id || !lineage.genotypeHex) continue;
-      lineage.ownershipKey ||= ownershipKey();
+      if (!lineage?.id || !lineage.genotypeHex || !lineage.lineageObject || !lineage.contextObject) continue;
+      const normalizedLineage = normalizeNode(lineage);
+      if (!normalizedLineage.ownership.owned) continue;
       const flower = flowerStore.createFlower(flowerStore.genotypeFromHexString(lineage.genotypeHex));
       nodes.value[lineage.id] = {
-        ...normalizeNode(lineage),
+        ...normalizedLineage,
         flower,
         specimen: record.specimen,
         contextSource: clone(lineage.contextSource || []),
@@ -266,21 +216,6 @@ export const useLineageStore = defineStore('lineage', () => {
         syncState: 'local',
       };
       await attachStoredSpecimen(nodes.value[lineage.id]);
-      if (lineage.tonDnaId == null) {
-        try {
-          const claimed = await mainStore.lineageAction('claimLocalNode', {
-            nodeId: lineage.id,
-            genotypeHex: lineage.genotypeHex,
-            ownershipKey: lineage.ownershipKey,
-          });
-          assertCurrentBootstrap();
-          nodes.value[lineage.id] = normalizeNode({ ...nodes.value[lineage.id], ...claimed.node, ownershipKey: lineage.ownershipKey });
-          await persistSpecimen(lineage.id, record.specimen);
-        } catch (error) {
-          assertCurrentBootstrap();
-          nodes.value[lineage.id].claimError = error instanceof Error ? error.message : 'Retained flower ownership could not be restored.';
-        }
-      }
     }
     let result = null;
     try {
@@ -295,12 +230,22 @@ export const useLineageStore = defineStore('lineage', () => {
       const contextSource = result.contexts?.[serverNode.effectiveContextId]?.source || existing?.contextSource || [];
       const flower = existing?.flower || flowerStore.createFlower(flowerStore.genotypeFromHexString(serverNode.genotypeHex));
       const normalized = normalizeNode({ ...existing, ...serverNode });
+      let contextLibrary = clone(existing?.contextLibrary || []);
+      for (const link of normalized.contextLinks || []) {
+        const context = result.contexts?.[link.contextId];
+        if (!context?.source?.length) continue;
+        contextLibrary = attachContextLibraryEntry(
+          { ...existing, ...normalized, contextLibrary },
+          context.source,
+          { id: link.contextId, name: context.name, createdAt: context.createdAt },
+        );
+      }
       const node = {
         ...existing,
         ...normalized,
         flower,
         contextSource: clone(contextSource),
-        contextLibrary: attachContextLibraryEntry({ ...existing, ...normalized }, contextSource),
+        contextLibrary,
         syncState: 'synced',
       };
       nodes.value[node.id] = node;
@@ -318,45 +263,128 @@ export const useLineageStore = defineStore('lineage', () => {
     return selected || null;
   };
 
+  const beginRootDraft = (flower, contextSource, source = 'generated') => {
+    const now = Date.now();
+    const nodeId = globalThis.crypto.randomUUID();
+    const contextId = draftContextId();
+    const draft = createLineageDraft({
+      draftId: globalThis.crypto.randomUUID(),
+      nodeId,
+      ownerUserId: userId(),
+      genotypeHex: flower.genotype.toHexString(),
+      selectedContextId: contextId,
+      contextLinks: [{ contextId, kind: CONTEXT_LINK_KIND.EXPLICIT, linkedAt: now }],
+      createdAt: now,
+    });
+    const contextObject = createContextObject({
+      contextId,
+      ownerUserId: userId(),
+      origin: CONTEXT_OBJECT_ORIGIN.LOCAL_ORIGINAL,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const node = normalizeNode({
+      id: nodeId,
+      genotypeHex: flower.genotype.toHexString(),
+      parentNodeIds: [],
+      primaryParentNodeId: null,
+      rootNodeId: nodeId,
+      generation: 0,
+      source,
+      createdAt: now,
+      lineageObject: draft.lineageObject,
+      contextObject,
+    });
+    return {
+      ...node,
+      draftId: draft.draftId,
+      isDraft: true,
+      flower,
+      contextSource: clone(contextSource || []),
+      contextLibrary: attachContextLibraryEntry(node, contextSource || [], { id: contextId, isDefault: true }),
+      syncState: 'draft',
+    };
+  };
+
+  const replaceRootDraftGenotype = (draftNode, flower) => {
+    if (!draftNode?.isDraft) throw new Error('New-lineage draft is unavailable.');
+    const replacement = beginRootDraft(flower, draftNode.contextSource, draftNode.source || 'generated');
+    const selectedContextId = draftNode.selectedContextId;
+    const lineageObject = createLineageObject({
+      ...replacement.lineageObject,
+      selectedContextId,
+      contextLinks: clone(draftNode.contextLinks),
+      createdAt: draftNode.lineageObject.createdAt,
+      updatedAt: Date.now(),
+    });
+    return normalizeNode({
+      ...replacement,
+      draftId: draftNode.draftId,
+      lineageObject,
+      contextObject: clone(draftNode.contextObject),
+      contextLibrary: clone(draftNode.contextLibrary),
+    });
+  };
+
+  const selectDraftContext = (draftNode, context) => {
+    if (!draftNode?.isDraft || !context?.id || !context?.source?.length) throw new Error('Draft context is unavailable.');
+    const now = Date.now();
+    const contextId = String(context.id);
+    const lineageObject = createLineageObject({
+      ...draftNode.lineageObject,
+      selectedContextId: contextId,
+      contextLinks: [
+        ...(draftNode.contextLinks || []),
+        { contextId, kind: CONTEXT_LINK_KIND.EXPLICIT, parentNodeId: null, linkedAt: now },
+      ],
+      updatedAt: now,
+    });
+    const contextObject = createContextObject({
+      contextId,
+      ownerUserId: userId(),
+      origin: context.origin === CONTEXT_OBJECT_ORIGIN.ACQUIRED_COPY
+        ? CONTEXT_OBJECT_ORIGIN.ACQUIRED_COPY
+        : CONTEXT_OBJECT_ORIGIN.LOCAL_ORIGINAL,
+      createdAt: context.createdAt || now,
+      updatedAt: now,
+    });
+    return {
+      ...normalizeNode({ ...draftNode, lineageObject, contextObject }),
+      isDraft: true,
+      contextSource: clone(context.source),
+      contextLibrary: attachContextLibraryEntry(draftNode, context.source, context),
+    };
+  };
+
+  const replaceDraftContextSource = (draftNode, contextSource, name = 'Draft context') => {
+    if (!draftNode?.isDraft) throw new Error('New-lineage draft is unavailable.');
+    const contextId = draftContextId();
+    return selectDraftContext(draftNode, { id: contextId, name, source: contextSource, createdAt: Date.now() });
+  };
+
+  const commitRootDraft = async (draftNode, flower, contextSource = draftNode?.contextSource, source = draftNode?.source || 'generated') => {
+    if (!draftNode?.isDraft || !flower) throw new Error('New-lineage draft is unavailable.');
+    const selectedLibraryContext = (draftNode.contextLibrary || []).find((context) => context.id === draftNode.selectedContextId);
+    const sourceChanged = !sameContextSource(selectedLibraryContext?.source, contextSource);
+    const needsContextPersistence = /^draft-context-/.test(String(draftNode.selectedContextId || '')) || sourceChanged;
+    const context = needsContextPersistence
+      ? await persistContext(contextSource, selectedLibraryContext?.name || 'Lineage root context')
+      : { contextId: draftNode.selectedContextId };
+    const result = await mainStore.lineageAction('saveNode', {
+      nodeId: draftNode.id,
+      genotypeHex: flower.genotype.toHexString(),
+      parentNodeIds: [],
+      primaryParentNodeId: null,
+      selectedContextId: context.contextId,
+      contextLinkKind: CONTEXT_LINK_KIND.EXPLICIT,
+      source,
+    });
+    return storeNode(result.node, flower, contextSource);
+  };
+
   const createRoot = async (flower, contextSource, source = 'generated') => {
     if (rootCreation) return rootCreation;
-    rootCreation = Promise.resolve().then(() => {
-      const nodeId = globalThis.crypto.randomUUID();
-      const localNode = {
-        id: nodeId,
-        genotypeHex: flower.genotype.toHexString(),
-        parentNodeIds: [],
-        primaryParentNodeId: null,
-        rootNodeId: nodeId,
-        generation: 0,
-        contextOverrideId: null,
-        effectiveContextId: null,
-        creatorId: String(mainStore.profile?.id || ''),
-        ownerUserId: String(mainStore.profile?.id || ''),
-        canManage: true,
-        ownershipKey: ownershipKey(),
-        source,
-        tonDnaId: null,
-        createdAt: Date.now(),
-        syncState: 'pending',
-      };
-      const local = storeNode(localNode, flower, contextSource);
-      queuePersistence(nodeId, async () => {
-      const context = await persistContext(contextSource, 'Lineage root context');
-      const result = await mainStore.lineageAction('saveNode', {
-        nodeId,
-        genotypeHex: flower.genotype.toHexString(),
-        parentNodeIds: [],
-        primaryParentNodeId: null,
-        contextOverrideId: context.contextId,
-        ownershipKey: localNode.ownershipKey,
-        reconcileLocal: true,
-        source,
-      });
-        return result.node;
-      });
-      return local;
-    });
+    rootCreation = Promise.resolve().then(async () => commitRootDraft(beginRootDraft(flower, contextSource, source), flower, contextSource, source));
     try {
       return await rootCreation;
     } finally {
@@ -367,7 +395,28 @@ export const useLineageStore = defineStore('lineage', () => {
   const createChild = async (parent, flower, contextOverrideSource = /** @type {any} */ (null), source = 'mutation') => {
     if (!parent) throw new Error('Select a parent generation first.');
     const nodeId = globalThis.crypto.randomUUID();
-    const contextSource = contextOverrideSource?.length ? contextOverrideSource : parent.contextSource;
+    const explicit = Boolean(contextOverrideSource?.length);
+    const selectedContextId = explicit ? draftContextId() : String(parent.selectedContextId || parent.effectiveContextId || '');
+    if (!selectedContextId) throw new Error('The parent selected context is unavailable.');
+    const contextSource = explicit ? contextOverrideSource : parent.contextSource;
+    const now = Date.now();
+    const lineageObject = createLineageObject({
+      nodeId,
+      ownerUserId: userId(),
+      origin: LINEAGE_OBJECT_ORIGIN.LOCAL_ORIGINAL,
+      selectedContextId,
+      contextLinks: [{
+        contextId: selectedContextId,
+        kind: explicit ? CONTEXT_LINK_KIND.EXPLICIT : CONTEXT_LINK_KIND.INHERITED,
+        parentNodeId: explicit ? null : parent.id,
+        linkedAt: now,
+      }],
+      createdAt: now,
+      updatedAt: now,
+    });
+    const contextObject = explicit
+      ? createContextObject({ contextId: selectedContextId, ownerUserId: userId(), createdAt: now, updatedAt: now })
+      : clone(parent.contextObject);
     const local = storeNode({
       id: nodeId,
       genotypeHex: flower.genotype.toHexString(),
@@ -375,30 +424,24 @@ export const useLineageStore = defineStore('lineage', () => {
       primaryParentNodeId: parent.id,
       rootNodeId: parent.rootNodeId || parent.id,
       generation: Number(parent.generation || 0) + 1,
-      contextOverrideId: null,
-      effectiveContextId: parent.effectiveContextId || null,
-      creatorId: String(mainStore.profile?.id || ''),
-      ownerUserId: String(mainStore.profile?.id || ''),
-      canManage: true,
-      ownershipKey: ownershipKey(),
       source,
-      tonDnaId: null,
-      createdAt: Date.now(),
+      createdAt: now,
+      lineageObject,
+      contextObject,
       syncState: 'pending',
     }, flower, contextSource);
     queuePersistence(nodeId, async () => {
-      const context = contextOverrideSource?.length
+      const context = explicit
         ? await persistContext(contextOverrideSource, `Generation ${Number(parent.generation || 0) + 1} context`)
-        : null;
+        : { contextId: selectedContextId };
       const result = await mainStore.lineageAction('saveNode', {
         nodeId,
-      genotypeHex: flower.genotype.toHexString(),
-      parentNodeIds: [parent.id],
-      primaryParentNodeId: parent.id,
-      contextOverrideId: context?.contextId || null,
-      ownershipKey: local.ownershipKey,
-      reconcileLocal: true,
-      source,
+        genotypeHex: flower.genotype.toHexString(),
+        parentNodeIds: [parent.id],
+        primaryParentNodeId: parent.id,
+        selectedContextId: context.contextId,
+        contextLinkKind: explicit ? CONTEXT_LINK_KIND.EXPLICIT : CONTEXT_LINK_KIND.INHERITED,
+        source,
       });
       return result.node;
     });
@@ -407,113 +450,70 @@ export const useLineageStore = defineStore('lineage', () => {
 
   const relinkContext = async (node, contextSource, options = {}) => {
     if (!node) throw new Error('Select a genotype before changing its context.');
-    if (node.tonDnaId != null) {
-      throw new Error('Minted lineage chemistry is immutable. Create a child before changing its context.');
-    }
-    if (node.ownershipKey || !node.canManage) {
-      const restored = await ensurePersisted(node.id).catch((error) => {
-        if (!node.canManage) throw error;
-        return node;
-      });
-      node = nodes.value[restored.id] || restored;
-    }
-    if (!node.canManage) {
-      throw new Error('This Lab copy is not marked as owned. Reopen it from Garden to refresh ownership.');
-    }
-    const reusableContextId = typeof options.contextId === 'string' && !/^(draft|local)-/.test(options.contextId)
+    node = await ensurePersisted(node.id);
+    if (!node.canManage) throw new Error('This genotype is outside the authenticated workspace.');
+    const reusableContextId = typeof options.contextId === 'string' && /^[0-9a-f]{64}$/i.test(options.contextId)
       ? options.contextId
       : null;
-    const draftContextId = `draft-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
-    const optimisticContextId = reusableContextId || draftContextId;
-    const localInheritedIds = localInheritedDescendantIds(node.id);
-    nodes.value[node.id] = {
-      ...node,
-      contextSource: clone(contextSource),
-      contextLibrary: attachContextLibraryEntry(node, contextSource, { id: optimisticContextId }),
-      syncState: 'pending',
-    };
-    for (const descendantId of localInheritedIds) {
-      const descendant = nodes.value[descendantId];
-      if (!descendant) continue;
-      nodes.value[descendantId] = {
-        ...descendant,
+    const context = reusableContextId
+      ? { contextId: reusableContextId }
+      : await persistContext(contextSource, options.name || `Generation ${node.generation} context`);
+    const result = await mainStore.lineageAction('setContext', { nodeId: node.id, contextId: context.contextId });
+    const affectedIds = [];
+    for (const updated of result.nodes || []) {
+      const local = nodes.value[updated.id];
+      if (!local) continue;
+      affectedIds.push(updated.id);
+      const normalized = normalizeNode({ ...local, ...updated });
+      nodes.value[updated.id] = {
+        ...local,
+        ...normalized,
         contextSource: clone(contextSource),
-        contextLibrary: attachContextLibraryEntry(descendant, contextSource, { id: optimisticContextId }),
+        contextLibrary: attachContextLibraryEntry({ ...local, ...normalized }, contextSource, {
+          id: context.contextId,
+          name: options.name,
+        }),
+        syncState: 'synced',
       };
+      await discardSpecimen(updated.id);
     }
-    flowerStore.setEnvironmentContextSource(contextSource, 'lineage-override');
-    let affectedIds = [node.id, ...localInheritedIds];
-    queuePersistence(node.id, async () => {
-      const context = reusableContextId
-        ? { contextId: reusableContextId }
-        : await persistContext(contextSource, options.name || `Generation ${node.generation} context`);
-      const result = await mainStore.lineageAction('setContext', { nodeId: node.id, contextId: context.contextId, ownershipKey: node.ownershipKey });
-      affectedIds = [...new Set([...(result.nodes || []).map((updated) => updated.id), ...localInheritedIds])];
-      for (const updated of result.nodes || []) {
-        const local = nodes.value[updated.id];
-        if (local) {
-          const normalized = normalizeNode({ ...local, ...updated });
-          nodes.value[updated.id] = {
-            ...local,
-            ...normalized,
-            contextSource: clone(contextSource),
-            contextLibrary: attachContextLibraryEntry({ ...local, ...normalized }, contextSource, {
-              id: updated.contextOverrideId || updated.effectiveContextId,
-              replaceId: !reusableContextId && updated.id === node.id ? draftContextId : null,
-            }),
-          };
-        }
-        await discardSpecimen(updated.id);
-      }
-      for (const descendantId of localInheritedIds) {
-        if ((result.nodes || []).some((updated) => updated.id === descendantId)) continue;
-        const local = nodes.value[descendantId];
-        if (!local) continue;
-        nodes.value[descendantId] = {
-          ...local,
-          effectiveContextId: context.contextId,
-          contextSource: clone(contextSource),
-          contextLibrary: attachContextLibraryEntry(local, contextSource, {
-            id: context.contextId,
-            replaceId: reusableContextId ? null : draftContextId,
-          }),
-        };
-        await discardSpecimen(descendantId);
-      }
-      return result.nodes?.find((updated) => updated.id === node.id) || nodes.value[node.id];
-    });
-    await persistenceQueue;
+    flowerStore.setEnvironmentContextSource(contextSource, 'lineage-explicit');
     return { node: nodes.value[node.id], affectedIds };
   };
 
   const clearContext = async (node) => {
-    if (!node?.contextOverrideId || !node.primaryParentNodeId) throw new Error('This genotype does not have a removable context override.');
-    if (node.tonDnaId != null) throw new Error('Minted lineage chemistry is immutable.');
+    if (!node?.contextOverrideId || !node.primaryParentNodeId) throw new Error('This genotype does not have a removable explicit context link.');
     const parent = nodes.value[node.primaryParentNodeId];
     if (!parent?.contextSource?.length) throw new Error('The inherited parent context is unavailable.');
-    const detachedSource = clone(node.contextSource || []);
+    const result = await mainStore.lineageAction('clearContext', { nodeId: node.id });
+    const updated = result.nodes?.[0];
+    if (!updated) throw new Error('The context relation was not updated.');
     const inheritedSource = clone(parent.contextSource);
-    const result = await mainStore.lineageAction('clearContext', { nodeId: node.id, ownershipKey: node.ownershipKey });
-    for (const updated of result.nodes || []) {
-      const local = nodes.value[updated.id];
-      if (!local) continue;
-      const contextSource = updated.effectiveContextId === node.contextOverrideId ? detachedSource : inheritedSource;
-      nodes.value[updated.id] = { ...local, ...normalizeNode({ ...local, ...updated }), contextSource };
-      await discardSpecimen(updated.id);
-    }
+    nodes.value[node.id] = {
+      ...nodes.value[node.id],
+      ...normalizeNode({ ...nodes.value[node.id], ...updated }),
+      contextSource: inheritedSource,
+      syncState: 'synced',
+    };
+    await discardSpecimen(node.id);
     flowerStore.setEnvironmentContextSource(inheritedSource, 'lineage-inherited');
     return nodes.value[node.id];
   };
 
-  const removeContextVariant = (nodeId, contextId) => {
+  const removeContextVariant = async (nodeId, contextId) => {
     const node = nodes.value[nodeId];
-    if (!node?.contextLibrary?.length || !contextId) return;
-    const activeId = node.contextOverrideId || node.effectiveContextId;
-    if (contextId === activeId) return;
+    if (!node?.contextLibrary?.length || !contextId || contextId === node.selectedContextId) return false;
+    await mainStore.lineageAction('removeContextLink', { nodeId, contextId });
     nodes.value[nodeId] = {
       ...node,
+      contextLinks: (node.contextLinks || []).filter((link) => link.contextId !== contextId),
+      lineageObject: {
+        ...node.lineageObject,
+        contextLinks: (node.lineageObject?.contextLinks || []).filter((link) => link.contextId !== contextId),
+      },
       contextLibrary: node.contextLibrary.filter((context) => context.id !== contextId),
     };
+    return true;
   };
 
   const select = (nodeId) => {
@@ -532,55 +532,48 @@ export const useLineageStore = defineStore('lineage', () => {
 
   const addAcquiredNode = (serverNode, flower, contextSource) => storeNode(serverNode, flower, contextSource);
 
+  const addAcquiredContext = (nodeId, contextId, contextSource) => {
+    const node = nodes.value[nodeId];
+    const source = clone(contextSource || []);
+    if (!node || !contextId || !source.length) return null;
+    node.contextLibrary = attachContextLibraryEntry(node, source, {
+      id: String(contextId),
+      name: `Chain context ${String(contextId).slice(0, 8)}`,
+    });
+    return node;
+  };
+
   const flushPersistence = () => persistenceQueue;
 
   const ensurePersisted = async (nodeId, visiting = new Set()) => {
-    const node = nodes.value[nodeId];
-    if (!node) throw new Error('Retained lineage node is unavailable.');
-    await persistenceQueue.catch(() => {});
-    const currentUserId = userId();
-    const needsOwnershipRepair = node.tonDnaId == null && node.ownershipKey && String(node.ownerUserId || '') !== currentUserId;
-    if (node.syncState === 'synced' && String(node.creatorId) !== currentUserId && !needsOwnershipRepair) return node;
+    let node = nodes.value[nodeId];
+    if (!node) throw new Error('Retained lineage genotype is unavailable.');
+    await persistenceQueue;
+    node = nodes.value[nodeId] || node;
+    if (node.syncState === 'synced') return node;
+    if (!node.ownership?.owned) throw new Error('This genotype is outside the authenticated workspace.');
     if (visiting.has(nodeId)) throw new Error('Retained lineage contains a parent cycle.');
     visiting.add(nodeId);
-    if (node.primaryParentNodeId) await ensurePersisted(node.primaryParentNodeId, visiting);
-
-    if (node.tonDnaId == null && node.ownershipKey) {
-      try {
-        const claimed = await mainStore.lineageAction('claimLocalNode', {
-          nodeId: node.id,
-          genotypeHex: node.genotypeHex || node.flower?.genotype?.toHexString?.(),
-          ownershipKey: node.ownershipKey,
-        });
-        nodes.value[nodeId] = { ...normalizeNode({ ...node, ...claimed.node, ownershipKey: node.ownershipKey }), syncState: 'synced' };
-        visiting.delete(nodeId);
-        await persistSpecimen(nodeId, node.specimen || node.flower?.previewSpecimenSnapshot);
-        return nodes.value[nodeId];
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error || '');
-        if (!/not persisted|not found|genotype does not match|genotype_mismatch/i.test(message)) throw error;
-      }
-    }
-
-    let contextOverrideId = node.contextOverrideId || null;
-    if (!node.primaryParentNodeId || contextOverrideId) {
-      const context = await persistContext(node.contextSource, `Generation ${Number(node.generation) || 0} restored context`);
-      contextOverrideId = context.contextId;
+    for (const parentId of node.parentNodeIds || []) await ensurePersisted(parentId, visiting);
+    const selectedLink = (node.contextLinks || []).find((link) => link.contextId === node.selectedContextId);
+    if (!selectedLink) throw new Error('The selected chemical context is not linked.');
+    let selectedContextId = node.selectedContextId;
+    if (!/^[0-9a-f]{64}$/i.test(String(selectedContextId || ''))) {
+      const context = await persistContext(node.contextSource, `Generation ${Number(node.generation) || 0} context`);
+      selectedContextId = context.contextId;
     }
     const result = await mainStore.lineageAction('saveNode', {
       nodeId: node.id,
       genotypeHex: node.genotypeHex || node.flower?.genotype?.toHexString?.(),
       parentNodeIds: node.parentNodeIds || (node.primaryParentNodeId ? [node.primaryParentNodeId] : []),
       primaryParentNodeId: node.primaryParentNodeId || null,
-      contextOverrideId,
-      ownershipKey: node.ownershipKey,
-      reconcileLocal: true,
+      selectedContextId,
+      contextLinkKind: selectedLink.kind,
       source: node.source || (node.primaryParentNodeId ? 'mutation' : 'generated'),
     });
-    const resolvedId = result.node.id !== nodeId ? await rekeyLocalNode(nodeId, result.node.id) : nodeId;
-    nodes.value[resolvedId] = { ...normalizeNode({ ...nodes.value[resolvedId], ...result.node, contextOverrideId }), syncState: 'synced' };
+    nodes.value[nodeId] = { ...node, ...normalizeNode({ ...node, ...result.node }), syncState: 'synced' };
     visiting.delete(nodeId);
-    return nodes.value[resolvedId];
+    return nodes.value[nodeId];
   };
 
   const removeLocalNode = (nodeId) => {
@@ -604,40 +597,14 @@ export const useLineageStore = defineStore('lineage', () => {
     .sort((a, b) => Number(a.generation) - Number(b.generation));
 
   const previewDeleteSubtree = async (nodeId) => {
-    await persistenceQueue.catch(() => {});
+    await persistenceQueue;
     const descendants = localSubtreeNodes(nodeId);
-    const contextlessLocalOnly = descendants.length > 0 && descendants.every((candidate) => (
-      candidate.syncState === 'error'
-      && !candidate.effectiveContextId
-      && candidate.tonDnaId == null
-    ));
-    if (contextlessLocalOnly) {
-      return {
-        nodeId,
-        parentNodeId: descendants.find((candidate) => candidate.id === nodeId)?.primaryParentNodeId || null,
-        nodes: descendants.map((candidate) => ({ id: candidate.id, generation: Number(candidate.generation) || 0, tonDnaId: null })),
-        blockers: descendants.filter((candidate) => !candidate.canDelete).map((candidate) => ({ id: candidate.id, generation: Number(candidate.generation) || 0 })),
-        token: `local:${descendants.map((candidate) => candidate.id).sort().join(':')}`,
-        localOnly: true,
-      };
-    }
-    const unminted = descendants.filter((candidate) => candidate.tonDnaId == null);
-    for (const candidate of unminted) await ensurePersisted(candidate.id);
+    for (const candidate of descendants) await ensurePersisted(candidate.id);
     return mainStore.lineageAction('previewDeleteSubtree', { nodeId });
   };
 
   const deleteLocalSubtree = async (preview) => {
-    let result;
-    if (preview.localOnly) {
-      const current = localSubtreeNodes(preview.nodeId);
-      const previewIds = [...(preview.nodes || [])].map((node) => node.id).sort();
-      const currentIds = current.map((node) => node.id).sort();
-      if (!previewIds.length || JSON.stringify(previewIds) !== JSON.stringify(currentIds)) throw new Error('The lineage changed; review deletion again.');
-      if (current.some((node) => !node.canDelete || node.tonDnaId != null)) throw new Error('The subtree contains protected DNA.');
-      result = { nodes: preview.nodes, parentNodeId: preview.parentNodeId || null, localOnly: true };
-    } else {
-      result = await mainStore.lineageAction('deleteLocalSubtree', { nodeId: preview.nodeId, token: preview.token });
-    }
+    const result = await mainStore.lineageAction('deleteLocalSubtree', { nodeId: preview.nodeId, token: preview.token });
     const ids = new Set((result.nodes || []).map((node) => node.id));
     for (const nodeId of ids) {
       delete nodes.value[nodeId];
@@ -645,7 +612,6 @@ export const useLineageStore = defineStore('lineage', () => {
         deleteSpecimen(userId(), nodeId).catch(() => {}),
         deleteGardenSpecimen(userId(), nodeId).catch(() => {}),
       ]);
-      try { removeMigratedStorage(localStorage, `edenica:garden-mesh:${userId()}:${nodeId}`); } catch {}
     }
     const fallback = result.parentNodeId && nodes.value[result.parentNodeId]
       ? result.parentNodeId
@@ -660,102 +626,106 @@ export const useLineageStore = defineStore('lineage', () => {
 
   const mintSelected = async (tonConnectUI) => {
     try {
-    const connection = flowerStore.tonConnectionState(tonConnectUI?.account);
-    if (!connection.ready || typeof tonConnectUI?.sendTransaction !== 'function') {
-      throw new Error(connection.reason || 'Connect a TON wallet before minting.');
-    }
-    const walletAddress = String(tonConnectUI.account.address);
-      await persistenceQueue;
-    if (!selectedNodeId.value) throw new Error('No lineage path is selected.');
-    const localPath = selectedPath.value;
-    for (let pathIndex = 0; pathIndex < localPath.length; pathIndex += 1) {
-      const node = localPath[pathIndex];
-      if (node.tonDnaId !== null && node.tonDnaId !== undefined) continue;
-      node.ownershipKey ||= ownershipKey();
-      const missingLocalParent = pathIndex === 0 && node.primaryParentNodeId && !nodes.value[node.primaryParentNodeId];
-      const parentNodeIds = missingLocalParent ? [] : (node.parentNodeIds || []);
-      const primaryParentNodeId = missingLocalParent ? null : (node.primaryParentNodeId || null);
-      let contextOverrideId = node.contextOverrideId || null;
-      const inheritedContextMissing = primaryParentNodeId && !nodes.value[primaryParentNodeId]?.effectiveContextId;
-      if (!contextOverrideId && (!primaryParentNodeId || inheritedContextMissing)) {
-        const context = await persistContext(node.contextSource, `Generation ${node.generation || 0} context`);
-        contextOverrideId = context.contextId;
+      if (mainStore.usingDevelopmentSession) {
+        throw new Error('Local development previews are simulated and cannot be committed to TON or IPFS. Open the staging Telegram app to mint.');
       }
-      const saved = await mainStore.lineageAction('saveNode', {
-        nodeId: node.id,
-        genotypeHex: node.genotypeHex || node.flower?.genotype?.toHexString?.(),
-        parentNodeIds,
-        primaryParentNodeId,
-        contextOverrideId,
-        ownershipKey: node.ownershipKey,
-        reconcileLocal: true,
-        source: node.source || 'mutation',
-      });
-      const resolvedId = saved.node.id !== node.id ? await rekeyLocalNode(node.id, saved.node.id) : node.id;
-      nodes.value[resolvedId] = { ...normalizeNode({ ...nodes.value[resolvedId], ...saved.node, ownershipKey: node.ownershipKey }), syncState: 'synced' };
-      localPath[pathIndex] = nodes.value[resolvedId];
-    }
-    const ownershipKeys = Object.fromEntries(localPath
-      .filter((node) => (node.tonDnaId === null || node.tonDnaId === undefined) && /^[0-9a-f]{64}$/i.test(node.ownershipKey || ''))
-      .map((node) => [node.id, node.ownershipKey]));
-    const prepared = await mainStore.lineageAction('prepareMint', {
-      nodeId: selectedNodeId.value,
-      walletAddress,
-      ownershipKeys,
-    });
-    for (const serverNode of prepared.nodes || []) {
-      const existing = nodes.value[serverNode.id];
-      const contextSource = prepared.contexts?.[serverNode.effectiveContextId]?.source || existing?.contextSource || [];
-      let flower = existing?.flower;
-      if (!flower) {
-        flowerStore.setEnvironmentContextSource(contextSource, serverNode.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
-        flower = flowerStore.createFlower(flowerStore.genotypeFromHexString(serverNode.genotypeHex));
+      const connection = flowerStore.tonConnectionState(tonConnectUI?.account);
+      if (!connection.ready || typeof tonConnectUI?.sendTransaction !== 'function') {
+        throw new Error(connection.reason || 'Connect a TON wallet before minting.');
       }
-      nodes.value[serverNode.id] = { ...normalizeNode({ ...existing, ...serverNode }), flower, contextSource: clone(contextSource), syncState: 'synced' };
-    }
-    const selected = nodes.value[selectedNodeId.value];
-    if (selected?.contextSource?.length) {
-      flowerStore.setEnvironmentContextSource(selected.contextSource, selected.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
-    }
-    const path = selectedPath.value;
-    if (!path.length) throw new Error('No lineage path is selected.');
-    const unminted = path.filter((node) => node.tonDnaId === null || node.tonDnaId === undefined);
-    for (let index = 0; index < unminted.length; index += 1) {
-      let node = nodes.value[unminted[index].id] || unminted[index];
-      const primaryParent = node.primaryParentNodeId ? nodes.value[node.primaryParentNodeId] : null;
-      if (primaryParent && (primaryParent.tonDnaId === null || primaryParent.tonDnaId === undefined)) {
-        throw new Error('Parent DNA must be confirmed before its child can be minted.');
-      }
-      mintingProgress.value = { current: index + 1, total: unminted.length, generation: node.generation };
-      let recovered = await mainStore.lineageAction('recoverTon', { nodeId: node.id, walletAddress });
-      if (recovered.tonDnaId === null || recovered.tonDnaId === undefined) {
-        try {
-          const entry = await flowerStore.deployDna(tonConnectUI, {
-            genotype: node.flower.genotype,
-            parentDnaIds: primaryParent ? [primaryParent.tonDnaId] : [],
-            primaryParentDnaId: primaryParent?.tonDnaId ?? null,
-            contextOverrideHash: node.contextOverrideId,
-            effectiveContextHash: node.effectiveContextId,
-            onPrepared: ({ startDnaId }) => mainStore.lineageAction('markMintPending', { nodeId: node.id, walletAddress, startDnaId }),
-            onCancelled: () => mainStore.lineageAction('clearMintPending', { nodeId: node.id, walletAddress }),
-          });
-          await mainStore.lineageAction('attachTon', {
-            nodeId: node.id,
-            tonDnaId: Number(entry.id),
-            walletAddress,
-          });
-          recovered = { tonDnaId: Number(entry.id) };
-        } catch (error) {
-          node = nodes.value[node.id] || node;
-          recovered = await mainStore.lineageAction('recoverTon', { nodeId: node.id, walletAddress }).catch(() => ({ tonDnaId: null }));
-          if (recovered.tonDnaId === null || recovered.tonDnaId === undefined) throw error;
+      await mainStore.requireProvedTonWallet(tonConnectUI.account);
+      if (!selectedNodeId.value) throw new Error('No lineage composition is selected.');
+      await ensurePersisted(selectedNodeId.value);
+      const prepared = await mainStore.lineageAction('prepareMint', { nodeId: selectedNodeId.value });
+      for (const serverNode of prepared.nodes || []) {
+        const existing = nodes.value[serverNode.id];
+        const contextSource = prepared.contexts?.[serverNode.selectedContextId]?.source || existing?.contextSource || [];
+        let flower = existing?.flower;
+        if (!flower) {
+          flowerStore.setEnvironmentContextSource(contextSource, serverNode.contextOverrideId ? 'lineage-explicit' : 'lineage-inherited');
+          flower = flowerStore.createFlower(flowerStore.genotypeFromHexString(serverNode.genotypeHex));
         }
+        nodes.value[serverNode.id] = {
+          ...existing,
+          ...normalizeNode({ ...existing, ...serverNode }),
+          preview: serverNode.preview || existing?.preview || null,
+          flower,
+          contextSource: clone(contextSource),
+          contextLibrary: attachContextLibraryEntry({ ...existing, ...serverNode }, contextSource, { id: serverNode.selectedContextId }),
+          syncState: 'synced',
+        };
       }
-      nodes.value[node.id] = { ...node, tonDnaId: Number(recovered.tonDnaId), tonOwnerAddress: walletAddress };
-      await mainStore.gameAction('recordMint', { nodeId: node.id }, `mint-${node.id}`);
-    }
-    persistenceError.value = '';
-    return selectedNode.value;
+      const queue = (prepared.nodes || []).filter((node) => node.tonDnaId === null || node.tonDnaId === undefined);
+      for (let index = 0; index < queue.length; index += 1) {
+        const provedWalletAddress = await mainStore.requireProvedTonWallet(tonConnectUI.account);
+        let node = nodes.value[queue[index].id] || queue[index];
+        const parents = (node.parentNodeIds || []).map((parentId) => nodes.value[parentId]).filter(Boolean);
+        if (!node.tonNodeRegistered
+          && (parents.length !== (node.parentNodeIds || []).length || parents.some((parent) => parent.tonDnaId == null))) {
+          throw new Error('Every parent composition must be confirmed before its child can be minted.');
+        }
+        const primaryParent = node.primaryParentNodeId ? nodes.value[node.primaryParentNodeId] : null;
+        mintingProgress.value = { current: index + 1, total: queue.length, generation: node.generation };
+        let recovered = await mainStore.lineageAction('recoverTon', { nodeId: node.id });
+        if (recovered.tonDnaId === null || recovered.tonDnaId === undefined) {
+          try {
+            const context = prepared.contexts?.[node.selectedContextId];
+            const thumbnailHash = node.preview?.contentHash;
+            if (!context?.contextData) throw new Error('The canonical chemical context is unavailable for minting.');
+            if (!node.preview?.ipfsCid || !/^[0-9a-f]{64}$/.test(String(thumbnailHash || ''))) {
+              throw new Error('The exact flower composition thumbnail was not pinned before minting.');
+            }
+            const entry = await flowerStore.deployDna(tonConnectUI, {
+              nodeId: node.id,
+              genotype: node.flower.genotype,
+              parentNodeIds: node.parentNodeIds || [],
+              primaryParentNodeId: node.primaryParentNodeId ?? null,
+              parentDnaIds: parents.filter((parent) => parent.tonDnaId != null).map((parent) => parent.tonDnaId),
+              primaryParentDnaId: primaryParent?.tonDnaId ?? null,
+              contextOverrideHash: node.contextOverrideId,
+              effectiveContextHash: node.selectedContextId,
+              contextData: context.contextData,
+              thumbnailHash,
+              expectedWalletAddress: provedWalletAddress,
+              onPrepared: ({ startDnaId, parentDnaIds, primaryParentDnaId, contextOverrideHash }) => mainStore.lineageAction('markMintPending', {
+                nodeId: node.id,
+                contextId: node.selectedContextId,
+                thumbnailHash,
+                ipfsCid: node.preview.ipfsCid,
+                startDnaId,
+                parentTonDnaIds: parentDnaIds,
+                primaryParentTonDnaId: primaryParentDnaId,
+                contextOverrideHash,
+              }),
+              onCancelled: () => mainStore.lineageAction('clearMintPending', { nodeId: node.id }),
+            });
+            await mainStore.lineageAction('attachTon', {
+              nodeId: node.id,
+              tonDnaId: Number(entry.id),
+            });
+            recovered = { tonDnaId: Number(entry.id) };
+          } catch (error) {
+            recovered = await mainStore.lineageAction('recoverTon', { nodeId: node.id }).catch(() => ({ tonDnaId: null }));
+            if (recovered.tonDnaId === null || recovered.tonDnaId === undefined) throw error;
+          }
+        }
+        const loaded = await mainStore.lineageAction('loadNode', { nodeId: node.id });
+        const contextSource = loaded.context?.source || node.contextSource || [];
+        nodes.value[node.id] = {
+          ...node,
+          ...normalizeNode({ ...node, ...loaded.node }),
+          contextSource: clone(contextSource),
+          syncState: 'synced',
+        };
+        node = nodes.value[node.id];
+        await mainStore.gameAction(
+          'recordMint',
+          { nodeId: node.id, contextId: node.selectedContextId, tonDnaId: Number(recovered.tonDnaId) },
+          `mint-${node.id}-${node.selectedContextId}`,
+        );
+      }
+      persistenceError.value = '';
+      return selectedNode.value;
     } finally {
       mintingProgress.value = null;
     }
@@ -781,12 +751,18 @@ export const useLineageStore = defineStore('lineage', () => {
     childrenByParent,
     mintingProgress,
     persistenceError,
+    beginRootDraft,
+    replaceRootDraftGenotype,
+    selectDraftContext,
+    replaceDraftContextSource,
+    commitRootDraft,
     createRoot,
     createChild,
     relinkContext,
     clearContext,
     removeContextVariant,
     addAcquiredNode,
+    addAcquiredContext,
     flushPersistence,
     ensurePersisted,
     removeLocalNode,

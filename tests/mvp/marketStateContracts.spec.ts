@@ -25,20 +25,19 @@ describe('market state contract wiring', () => {
     }
   });
 
-  it('authorizes mutable lineage market actions through lineage ownership evidence', () => {
-    expect(previewsApiSource).toMatch(/import \{ lineageOwnership \}[\s\S]*contracts\/lineage/);
-    expect(previewsApiSource).toMatch(/lineageOwnership\(node, userId,[\s\S]*localGarden: locallyStored[\s\S]*!ownership\.permissions\.updatePreview/);
-    expect(marketApiSource).toMatch(/import \{ lineageOwnership \}[\s\S]*contracts\/lineage/);
-    expect(marketApiSource).toMatch(/requestedOwner[\s\S]*canonicalTonAddress\(requestedOwner\)[\s\S]*canonicalTonAddress\(node\.ownerAddress\) === ownerAddress/);
+  it('authorizes exact composition actions through explicit workspace objects', () => {
+    expect(previewsApiSource).toMatch(/lineageOwnership,[\s\S]*ownsContextObject,[\s\S]*ownsLineageObject/);
+    expect(previewsApiSource).toMatch(/lineageObjectRef\(db, userId, nodeId\)[\s\S]*contextObjectRef\(db, userId, contextId\)[\s\S]*!ownership\.permissions\.updatePreview/);
+    expect(marketApiSource).toMatch(/lineageOwnership,[\s\S]*ownsContextObject,[\s\S]*ownsLineageObject/);
+    expect(marketApiSource).toMatch(/mineValue === '1'[\s\S]*requireProvedWallet\(req, userId\)[\s\S]*canonicalTonAddress\(node\.ownerAddress\) === ownerAddress/);
     expect(marketApiSource).toMatch(/marketNodeForUser[\s\S]*permissions\.sellAccess/);
-    expect(marketApiSource).toMatch(/marketNodesForUser[\s\S]*db\.getAll[\s\S]*mintedByUserId: lineage\.mintedByUserId/);
-    expect(tonCatalogSource).toMatch(/record\.mintedByUserId = node\.mintedByUserId/);
-    expect(marketApiSource).toMatch(/tonGraphScope\(tonDnaId\)[\s\S]*marketNodesForUser\(graph\.nodes[\s\S]*activeAuctions\(projectedNodes\.map[\s\S]*auction: node\.lineageNodeId/);
-    expect(marketApiSource).toMatch(/activeAuctions\(nodeIds[\s\S]*where\('nodeId', 'in', scopedNodeIds\)/);
+    expect(marketApiSource).toMatch(/marketNodesForUser[\s\S]*lineageObjectRef[\s\S]*contextObjectRef/);
+    expect(tonCatalogSource).toMatch(/mintedByUserId: composition\.mintedByUserId \|\| null/);
+    expect(marketApiSource).toMatch(/tonGraphScope\(tonDnaId\)[\s\S]*marketNodesForUser\(graph\.nodes[\s\S]*activeAuctions\(projectedNodes\.map[\s\S]*auction: node\.compositionId/);
+    expect(marketApiSource).toMatch(/activeAuctions\(compositionIds[\s\S]*where\('compositionId', 'in', scopedCompositionIds/);
     expect(marketApiSource).not.toMatch(/where\('status', '==', 'active'\)\.limit\(100\)/);
-    expect(marketApiSource).toMatch(/lineageOwnership\(node\.data\(\), userId,[\s\S]*gardenCopy: gardenDoc\.exists[\s\S]*!ownership\.permissions\.sellAccess/);
-    expect(marketApiSource).not.toMatch(/ownership\.localOwner/);
-    expect(marketApiSource).not.toMatch(/node\.data\(\)\?\.creatorId !== userId && node\.data\(\)\?\.ownerUserId !== userId/);
+    expect(marketApiSource).toMatch(/createAuction[\s\S]*compositionChainLink\(exactObject, contextId\)[\s\S]*permissions\.sellAccess[\s\S]*chainLink\?\.tonDnaId !== tonDnaId/);
+    expect(marketApiSource).not.toMatch(/entitlement|gardenCopy|ownershipKey|creatorId !== userId|ownerUserId !== userId/);
   });
 
   it('returns authoritative user state when an auction settlement is replayed', () => {
@@ -47,7 +46,7 @@ describe('market state contract wiring', () => {
 
   it('makes auction creation, exact bids, and cancellation semantic replays', () => {
     expect(marketApiSource).toMatch(/action === 'createAuction'[\s\S]*active\.sellerId[\s\S]*active\.openingBid[\s\S]*repeated: true/);
-    expect(marketApiSource).toMatch(/activeAuctionId[\s\S]*tx\.get\(db\.collection\('auctions'\)\.doc\(activeAuctionId\)\)[\s\S]*tx\.update\(nodeRef, \{ activeAuctionId: auctionId/);
+    expect(marketApiSource).toMatch(/activeAuctionId[\s\S]*tx\.get\(db\.collection\('auctions'\)\.doc\(activeAuctionId\)\)[\s\S]*tx\.update\(compositionRef, \{ activeAuctionId: auctionId/);
     expect(marketApiSource).toMatch(/action === 'bid'[\s\S]*auction\.highestBidderId === userId && Number\(auction\.highestBid\) === amount[\s\S]*hasVisibleUserChange[\s\S]*repeated: true/);
     expect(marketApiSource).toMatch(/action === 'cancelAuction'[\s\S]*status === 'canceled'[\s\S]*repeated: true[\s\S]*activeAuctionId: null/);
     expect(marketApiSource.match(/activeAuctionId: null/g)?.length).toBeGreaterThanOrEqual(4);
@@ -65,23 +64,37 @@ describe('market state contract wiring', () => {
     expect(dnaItemSource).not.toMatch(/\[props\.item\.creatorId, props\.item\.ownerUserId\]/);
     expect(dnaItemSource).toMatch(/walletOwnsDna[\s\S]*sameTonAddress\(props\.item\.ownerAddress, props\.walletAddress\)/);
     expect(dnaItemSource).toMatch(/:disabled="!actions\.list\.enabled"[\s\S]*:disabled="!actions\.buy\.enabled"[\s\S]*:disabled="!actions\.bid\.enabled"/);
+    expect(dnaItemSource).toMatch(/!appAccessSeller[\s\S]*actions\.acquire\.enabled[\s\S]*Add to Lab/);
     expect(dnaItemSource).toMatch(/const trigger = \(action:[\s\S]*if \(!actions\.value\[action\]\.enabled\) return;[\s\S]*emit\(event, \.\.\.args\)/);
     expect(dnaItemSource).not.toMatch(/@click="\$emit\('(buy|price|unlist|auction|bid|settle|cancel)'/);
     expect(dnaMarketSectionSource).toMatch(/chainDisconnected[\s\S]*Connect your TON wallet to view its DNA/);
-    expect(dnaMarketSectionSource).toMatch(/chainUnavailable[\s\S]*walletConnection\.reason/);
+    expect(dnaMarketSectionSource).toMatch(/chainUnavailable[\s\S]*walletActionReason/);
     expect(dnaMarketSectionSource).toMatch(/No on-chain DNA found for the connected wallet on this network/);
-    expect(dnaMarketSectionSource).toMatch(/fetchItems\(page,[\s\S]*ownerAddress: connectedWalletAddress\.value/);
+    expect(dnaMarketSectionSource).toMatch(/catalogRecoveryIncomplete/);
+    expect(dnaMarketSectionSource).toMatch(/Recovering TON catalog/);
+    expect(dnaMarketSectionSource).toMatch(/catalogRecoveryStalled[\s\S]*Retry/);
+    expect(dnaMarketSectionSource).toMatch(/requireProvedTonWallet\(tonConnectUI\.account\)[\s\S]*fetchItems\(page,[\s\S]*mine: true/);
     expect(dnaMarketSectionSource).toMatch(/sameTonAddress\(item\.ownerAddress, connectedWalletAddress\.value\)/);
-    expect(marketStoreSource).toMatch(/ownerAddress=\$\{encodeURIComponent\(options\.ownerAddress\)\}/);
+    expect(marketStoreSource).toMatch(/options\.mine \? '&mine=1'/);
     expect(marketStoreSource).toMatch(/readRevision[\s\S]*revision !== readRevision[\s\S]*readAccountId !== accountId\(\)[\s\S]*readAccountId === accountId\(\)[\s\S]*loading\.value = false/);
     expect(marketStoreSource).toMatch(/const accountId = \(\) => String\(mainStore\.profile\?\.id \|\| ''\)[\s\S]*watch\(accountId, resetCatalog, \{ flush: 'sync' \}\)/);
     expect(marketStoreSource).toMatch(/acceptedItems = nextPage === 1[\s\S]*new Map\(acceptedItems\.map\(\(item\) => \[String\(item\.id\), item\]\)\)/);
     expect(marketStoreSource).toMatch(/resetCatalog[\s\S]*readRevision \+= 1[\s\S]*items\.value = \[\][\s\S]*graph\.value = \{ centerId: null/);
-    expect(dnaMarketSectionSource).toMatch(/watch\(walletConnectionKey[\s\S]*market\.resetCatalog\(\)[\s\S]*if \(!walletConnection\.value\.ready\) return/);
-    expect(dnaMarketSectionSource).toMatch(/:wallet-ready="walletConnection\.ready"[\s\S]*:wallet-reason="walletConnection\.reason"/);
-    expect(dnaMarketSectionSource).toMatch(/readyWalletAddress[\s\S]*const account = tonConnectUI\.account[\s\S]*tonConnectionState\(account\)[\s\S]*if \(!connection\.ready \|\| !account\) throw new Error\(connection\.reason\)/);
-    expect(dnaMarketSectionSource).toMatch(/setPrice[\s\S]*const ownerAddress = readyWalletAddress\(\)[\s\S]*setDnaPrice\([^\n]*ownerAddress\)[\s\S]*toggleDnaSale\([^\n]*ownerAddress\)[\s\S]*walletAddress:ownerAddress/);
-    expect(dnaMarketSectionSource).toMatch(/unlist[\s\S]*const ownerAddress = readyWalletAddress\(\)[\s\S]*toggleDnaSale\([^\n]*ownerAddress\)[\s\S]*walletAddress:ownerAddress/);
+    expect(marketStoreSource).toMatch(/CATALOG_CONTINUATION_DELAY_MS[\s\S]*setTimeout[\s\S]*continuation: true/);
+    expect(marketStoreSource).toMatch(/catalogRecoveryAdvanced\(previousProgress, nextProgress\)[\s\S]*catalogRecoveryStalled\.value = true/);
+    expect(marketStoreSource).toMatch(/stopCatalogRecovery\(\)[\s\S]*catalogProgress\.value = null[\s\S]*watch\(accountId, resetCatalog/);
+    expect(dnaMarketSectionSource).toMatch(/watch\(walletConnectionKey[\s\S]*market\.resetCatalog\(\)[\s\S]*if \(!walletProofReady\.value\) return/);
+    expect(dnaMarketSectionSource).toMatch(/openGraphSafely[\s\S]*selectedId\.value === id && !market\.graph\.nodes\.length[\s\S]*selectedId\.value = null/);
+    expect(dnaMarketSectionSource).toMatch(/openFirstVisibleGraph[\s\S]*view\.value !== 'graph'[\s\S]*selectedId\.value[\s\S]*market\.graph\.nodes\.length[\s\S]*openGraphSafely\(firstId\)/);
+    expect(dnaMarketSectionSource).toMatch(/retryRefresh = async[\s\S]*fetchPageSafely\(1\)[\s\S]*openFirstVisibleGraph\(\)/);
+    expect(dnaMarketSectionSource).toMatch(/watch\(\(\) => visibleItems\.value\[0\]\?\.id \|\| null[\s\S]*openFirstVisibleGraph\(\)/);
+    expect(dnaMarketSectionSource).toMatch(/:wallet-ready="walletActionReady"[\s\S]*:wallet-reason="walletActionReason"/);
+    expect(dnaMarketSectionSource).toMatch(/provedWalletAddress[\s\S]*const account = tonConnectUI\.account[\s\S]*tonConnectionState\(account\)[\s\S]*if \(!connection\.ready \|\| !account\) throw new Error\(connection\.reason\)[\s\S]*requireProvedTonWallet\(account\)/);
+    expect(dnaMarketSectionSource).toMatch(/setPrice[\s\S]*const ownerAddress = await provedWalletAddress\(\)[\s\S]*setDnaPrice\([^\n]*ownerAddress\)[\s\S]*toggleDnaSale\([^\n]*ownerAddress\)[\s\S]*acquireTon[\s\S]*tonDnaId:item\.tonDnaId/);
+    expect(dnaMarketSectionSource).toMatch(/unlist[\s\S]*const ownerAddress = await provedWalletAddress\(\)[\s\S]*toggleDnaSale\([^\n]*ownerAddress\)[\s\S]*acquireTon[\s\S]*tonDnaId:item\.tonDnaId/);
+    expect(dnaMarketSectionSource).toMatch(/const acquire = \(item\)[\s\S]*provedWalletAddress\(\)[\s\S]*acquireTon[\s\S]*adopt\(item\.lineageNodeId, acquisition\.context\)/);
+    expect(dnaMarketSectionSource).toMatch(/const adopt = async \(nodeId, acquiredContext:[^=]+ = null\)[\s\S]*addAcquiredContext\(nodeId, acquiredContext\.id, acquiredContext\.source\)/);
+    expect(dnaMarketSectionSource).not.toMatch(/walletAddress:ownerAddress/);
     expect(dnaMarketSectionSource).toMatch(/const actionBusy = ref\(false\)/);
     expect(dnaMarketSectionSource).toMatch(/await callback\(\)[\s\S]*\} catch\(error\) \{[\s\S]*`\$\{title\} failed`[\s\S]*actionBusy\.value = false;[\s\S]*return;[\s\S]*try \{[\s\S]*await refresh\(\)[\s\S]*Market refresh failed[\s\S]*The action completed[\s\S]*finally[\s\S]*actionBusy\.value = false/);
     expect(dnaMarketSectionSource).toMatch(/:busy="actionBusy"[\s\S]*:wallet-address="connectedWalletAddress"/);

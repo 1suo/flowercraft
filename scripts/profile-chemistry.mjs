@@ -90,6 +90,9 @@ function installInstrumentation() {
   wrapMethod(Cell.prototype, 'tick', 'cell.tick');
   wrapMethod(Cell.prototype, 'updateDescriptor', 'cell.descriptor');
   wrapMethod(Cell.prototype, 'getChemicalEcologyDescriptor', 'cell.ecology');
+  wrapMethod(Cell.prototype, 'getColor', 'cell.color');
+  wrapMethod(Cell.prototype, 'getMoleculeRenderProjection', 'cell.renderProjection');
+  wrapMethod(Cell.prototype, 'getMotifFingerprintSignal', 'cell.motifFingerprint');
   wrapMethod(Cell.prototype, 'recordHistorySnapshot', 'cell.history');
   wrapMethod(Cell.prototype, 'reactInternal', 'cell.reactInternal');
   wrapMethod(Cell.prototype, 'requestReaction', 'cell.requestReaction');
@@ -255,45 +258,76 @@ function populationStats(flower) {
   };
 }
 
-async function runScenario(scenario) {
-  return withSeed(scenario.seed, async () => {
-    const flower = scenario.synthetic
-      ? buildSyntheticFlower(scenario.synthetic)
-      : buildOrganicFlower();
+function projectWorkerCells(flower) {
+  for (const cell of flower.cells) {
+    const view = cell.getChemistryView();
+    cell.getPhysicalBody();
+    cell.getColor(view, { includeRenderTraits: false });
+  }
+}
 
-    for (let i = 0; i < (scenario.warmupSteps || 0); i++) {
+async function prepareScenario(scenario, includeWorkerProjection = false) {
+  const flower = scenario.synthetic
+    ? buildSyntheticFlower(scenario.synthetic)
+    : buildOrganicFlower();
+
+  for (let i = 0; i < (scenario.warmupSteps || 0); i++) {
+    await flower.grow();
+    if (includeWorkerProjection) projectWorkerCells(flower);
+    if (flower.cells.length > (scenario.maxWarmupCells || 5000)) break;
+  }
+  populationStats(flower);
+  return flower;
+}
+
+async function measureFreshBaseline(scenario, includeWorkerProjection = false) {
+  return withSeed(scenario.seed, async () => {
+    const flower = await prepareScenario(scenario, includeWorkerProjection);
+    const started = performance.now();
+    for (let i = 0; i < scenario.profileSteps; i++) {
       await flower.grow();
-      if (flower.cells.length > (scenario.maxWarmupCells || 5000)) break;
+      if (includeWorkerProjection) projectWorkerCells(flower);
     }
+    return (performance.now() - started) / scenario.profileSteps;
+  });
+}
+
+async function runScenario(scenario) {
+  const profiled = await withSeed(scenario.seed, async () => {
+    const flower = await prepareScenario(scenario);
 
     const before = populationStats(flower);
     const profiler = new Profiler(scenario.name);
-    activeProfiler = profiler;
-    const totalFrame = profiler.start('profile.total');
-    for (let i = 0; i < scenario.profileSteps; i++) {
-      await profiler.measure('flower.grow', () => flower.grow());
+    try {
+      activeProfiler = profiler;
+      const totalFrame = profiler.start('profile.total');
+      for (let i = 0; i < scenario.profileSteps; i++) {
+        await profiler.measure('flower.grow', () => flower.grow());
+      }
+      profiler.end(totalFrame);
+    } finally {
+      activeProfiler = null;
     }
-    profiler.end(totalFrame);
-    activeProfiler = null;
 
     const after = populationStats(flower);
-    const baselineStarted = performance.now();
-    for (let i = 0; i < scenario.profileSteps; i++) await flower.grow();
-    const baselineTotalMs = performance.now() - baselineStarted;
-
     const total = profiler.records.get('profile.total')?.total || 0;
     return {
-      scenario,
       before,
       after,
       totalMs: total,
       msPerStep: total / scenario.profileSteps,
-      baselineMsPerStep: baselineTotalMs / scenario.profileSteps,
       msPerThousandCells:
         before.cells > 0 ? total / scenario.profileSteps / (before.cells / 1000) : 0,
       rows: profiler.rows(),
     };
   });
+
+  return {
+    scenario,
+    ...profiled,
+    baselineMsPerStep: await measureFreshBaseline(scenario),
+    workerMsPerStep: await measureFreshBaseline(scenario, true),
+  };
 }
 
 function fmt(value, digits = 2) {
@@ -301,11 +335,12 @@ function fmt(value, digits = 2) {
 }
 
 function printScenario(result) {
-  const { scenario, before, after, rows, totalMs, msPerStep, baselineMsPerStep, msPerThousandCells } = result;
+  const { scenario, before, after, rows, totalMs, msPerStep, baselineMsPerStep, workerMsPerStep, msPerThousandCells } = result;
+  const projectionOverheadMsPerStep = Math.max(0, workerMsPerStep - baselineMsPerStep);
   console.log(`\n## ${scenario.name}`);
   console.log(`steps=${scenario.profileSteps} age=${before.age}->${after.age} cells=${before.cells}->${after.cells}`);
   console.log(`avgChem=${fmt(before.avgChemicals)} maxChem=${before.maxChemicals} uniqueChem=${before.uniqueChemicals} reactive=${fmt(before.reactivePct, 1)}% transfer=${fmt(before.transferPct, 1)}% permeability=${fmt(before.avgPermeability, 3)}`);
-  console.log(`totalMs=${fmt(totalMs)} instrumentedMsPerStep=${fmt(msPerStep)} baselineMsPerStep=${fmt(baselineMsPerStep)} msPer1kCells=${fmt(msPerThousandCells)}`);
+  console.log(`totalMs=${fmt(totalMs)} instrumentedMsPerStep=${fmt(msPerStep)} baselineGrowMsPerStep=${fmt(baselineMsPerStep)} growAndProjectMsPerStep=${fmt(workerMsPerStep)} projectionOverheadMsPerStep=${fmt(projectionOverheadMsPerStep)} msPer1kCells=${fmt(msPerThousandCells)}`);
   console.log('| process | self ms | incl ms | calls | avg incl us | total % |');
   console.log('| --- | ---: | ---: | ---: | ---: | ---: |');
 

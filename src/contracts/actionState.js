@@ -65,6 +65,8 @@ export function projectLabActions(input = {}) {
     available: walletReady && Boolean(options.available ?? true),
     reason: walletReady ? options.reason : (walletReason || 'Switch to the configured TON network.'),
   });
+  const draftOwnsComposition = hasDraft && draftMode === 'new-lineage';
+  const contextAvailable = hasFlower && canManage && (!hasDraft || draftOwnsComposition);
 
   return Object.freeze({
     compare: local(hasDraft, 'There is no draft to compare.'),
@@ -90,14 +92,16 @@ export function projectLabActions(input = {}) {
       reason: growthRemaining > 0 ? 'Growth capacity is not empty.' : 'Not enough coins to refill growth.',
     }),
     newLineage: local(hasFlower && !hasDraft, hasDraft ? 'Finish the current draft first.' : 'No flower is selected.'),
-    newContext: local(hasFlower && !hasDraft && canManage, !canManage ? 'Only manageable local DNA can change chemistry.' : 'Finish the current draft first.'),
-    selectContext: server({ available: hasFlower && !hasDraft && canManage, reason: !canManage ? 'Only manageable local DNA can change chemistry.' : 'Finish the current draft first.' }),
-    deleteContext: server({ available: hasFlower && !hasDraft && canManage, reason: !canManage ? 'Only manageable local DNA can change chemistry.' : 'Finish the current draft first.' }),
-    removeContext: local(hasFlower && !hasDraft && canManage, !canManage ? 'Only manageable local DNA can change chemistry.' : 'Finish the current draft first.'),
+    newContext: local(contextAvailable, !canManage ? 'The selected genotype is outside this workspace.' : 'Finish the current draft first.'),
+    selectContext: draftOwnsComposition
+      ? local(contextAvailable, 'The draft context is unavailable.')
+      : server({ available: contextAvailable, reason: !canManage ? 'The selected genotype is outside this workspace.' : 'Finish the current draft first.' }),
+    deleteContext: server({ available: hasFlower && !hasDraft && canManage, reason: !canManage ? 'The selected genotype is outside this workspace.' : 'Finish the current draft first.' }),
+    removeContext: local(contextAvailable, !canManage ? 'The selected genotype is outside this workspace.' : 'Finish the current draft first.'),
     deleteSubtree: deleteRequiresConnection
-      ? server({ available: hasFlower && !hasDraft && canDelete, reason: canDelete ? 'Finish the current draft first.' : 'Only locally owned DNA can be deleted.' })
-      : local(hasFlower && !hasDraft && canDelete, canDelete ? 'Finish the current draft first.' : 'Only locally owned DNA can be deleted.'),
-    mint: wallet({ available: hasFlower && !hasDraft && canMint, reason: canMint ? 'Finish the current draft first.' : 'Only manageable local DNA can be minted.' }),
+      ? server({ available: hasFlower && !hasDraft && canDelete, reason: canDelete ? 'Finish the current draft first.' : 'The selected genotype is outside this workspace.' })
+      : local(hasFlower && !hasDraft && canDelete, canDelete ? 'Finish the current draft first.' : 'The selected genotype is outside this workspace.'),
+    mint: wallet({ available: hasFlower && !hasDraft && canMint, reason: canMint ? 'Finish the current draft first.' : 'The selected composition is already chain-linked or unavailable.' }),
   });
 }
 
@@ -129,7 +133,7 @@ export function projectGardenActions(input = {}) {
     remove: server({ available: hasFlower, reason: 'No Garden flower is selected.' }),
     collect: server({ available: hasFlower && harvestable, reason: 'No Garden resources are ready.' }),
     buySpot: server({ remaining: coins, required: spotPrice, reason: 'Not enough coins for another Garden spot.' }),
-    mint: wallet({ available: hasFlower && canMint, reason: 'Only manageable local DNA can be minted.' }),
+    mint: wallet({ available: hasFlower && canMint, reason: 'The selected composition is already chain-linked or unavailable.' }),
   });
 }
 
@@ -188,6 +192,16 @@ export function projectMarketActions(input = {}) {
           : 'Not enough coins for this bid increase.';
 
   return Object.freeze({
+    acquire: wallet({
+      available: walletOwnsDna && lineageAvailable && !appAccessSeller,
+      reason: !lineageAvailable
+        ? 'Lineage metadata is unavailable.'
+        : !walletOwnsDna
+          ? 'Connected wallet does not own this DNA.'
+          : appAccessSeller
+            ? 'This DNA is already available in your Lab.'
+            : '',
+    }),
     list: wallet({ available: walletOwnsDna && lineageAvailable && validListPrice, reason: listReason }),
     unlist: wallet({ available: walletOwnsDna && listed, reason: listed ? 'Connected wallet does not own this DNA.' : 'This DNA is not listed.' }),
     buy: wallet({

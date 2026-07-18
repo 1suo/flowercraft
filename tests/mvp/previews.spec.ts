@@ -32,7 +32,13 @@ describe('flower preview contract', () => {
     expect(() => inspectWebp(new Uint8Array(30))).toThrow(/valid WebP/);
   });
 
-  it('publishes retained Garden metadata for creator and authenticated minter provenance', () => {
-    expect(previewSource).toMatch(/gardenOwners = new Set\(\[node\.creatorId, node\.ownerUserId, node\.mintedByUserId\]/);
+  it('pins only the exact mutable workspace composition before minting', () => {
+    expect(previewSource).toMatch(/pinWorkspacePreview\(userId: string, nodeId: string, contextId: string\)/);
+    expect(previewSource).toMatch(/compositionPreview\(lineageObject, contextId\)[\s\S]*ownsLineageObject\(lineageObject, userId, nodeId\)/);
+    expect(previewSource).toMatch(/chainLink \|\| !preview\?\.storagePath \|\| preview\.contextId !== contextId/);
+    expect(previewSource).toMatch(/pinWebpToIpfs\(bytes\)[\s\S]*pinned\.digestHex !== preview\.contentHash/);
+    expect(previewSource).toMatch(/previewsByContext:[\s\S]*\[contextId\]: published/);
+    expect(previewSource).toMatch(/garden\.exists && String\(garden\.data\(\)\?\.contextId \|\| ''\) === contextId/);
+    expect(previewSource).not.toMatch(/creatorId|ownerUserId|gardenOwners/);
   });
 });

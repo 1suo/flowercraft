@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { createDevelopmentSession } from '../../src/store/devSession';
 import { isCompleteUserSnapshot, userSnapshotParts } from '../../src/contracts/userState.js';
+import { rawCidV1FromSha256Hex } from '../../src/contracts/ipfs.js';
 
 describe('development Telegram session fallback', () => {
+  const pinPreview = (session: any, nodeId: string, contextId: string, digit = '1') => {
+    const contentHash = digit.repeat(64);
+    const ipfsCid = rawCidV1FromSha256Hex(contentHash);
+    return session.lineageAction('savePreview', {
+      nodeId,
+      contextId,
+      preview: { contextId, contentHash, ipfsCid, ipfsUri: `ipfs://${ipfsCid}`, visibility: 'ipfs' },
+    });
+  };
+
   const memoryStorage = () => {
     const values = new Map<string, string>();
     return {
@@ -37,8 +48,14 @@ describe('development Telegram session fallback', () => {
   it('persists local lineage context inheritance', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
-    const root = session.lineageAction('saveNode', { genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
-    const child = session.lineageAction('saveNode', { genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id });
+    const root = session.lineageAction('saveNode', { genotypeHex: 'aa', parentNodeIds: [], selectedContextId: contextId, contextLinkKind: 'explicit' });
+    const child = session.lineageAction('saveNode', {
+      genotypeHex: 'bb',
+      parentNodeIds: [root.node.id],
+      primaryParentNodeId: root.node.id,
+      selectedContextId: contextId,
+      contextLinkKind: 'inherited',
+    });
     expect(child.node.effectiveContextId).toBe(contextId);
     expect(child.node.generation).toBe(1);
     expect(session.lineageAction('listUserLineages').nodes.map((node) => node.id)).toEqual([root.node.id, child.node.id]);
@@ -49,9 +66,9 @@ describe('development Telegram session fallback', () => {
     const first = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
     const second = session.lineageAction('saveContext', { source: [{ atom: 'O' }] });
     const explicit = session.lineageAction('saveContext', { source: [{ atom: 'N' }] });
-    const root = session.lineageAction('saveNode', { genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: first.contextId });
-    const child = session.lineageAction('saveNode', { genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id });
-    const overridden = session.lineageAction('saveNode', { genotypeHex: 'cc', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id, contextOverrideId: explicit.contextId });
+    const root = session.lineageAction('saveNode', { genotypeHex: 'aa', parentNodeIds: [], selectedContextId: first.contextId, contextLinkKind: 'explicit' });
+    const child = session.lineageAction('saveNode', { genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id, selectedContextId: first.contextId, contextLinkKind: 'inherited' });
+    const overridden = session.lineageAction('saveNode', { genotypeHex: 'cc', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id, selectedContextId: explicit.contextId, contextLinkKind: 'explicit' });
     const result = session.lineageAction('setContext', { nodeId: root.node.id, contextId: second.contextId });
     expect(result.nodes).toHaveLength(2);
     expect(session.lineageAction('loadNode', { nodeId: child.node.id }).node.effectiveContextId).toBe(second.contextId);
@@ -59,38 +76,37 @@ describe('development Telegram session fallback', () => {
     expect(session.lineageAction('loadNode', { nodeId: overridden.node.id }).node).toMatchObject({ contextOverrideId: explicit.contextId, effectiveContextId: explicit.contextId });
   });
 
-  it('detaches an override and transfers it to the first linked child', () => {
+  it('does not orphan an inherited child when removing an explicit context link', () => {
     const session = createDevelopmentSession(1_000);
     const inherited = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
     const attached = session.lineageAction('saveContext', { source: [{ atom: 'O' }] });
-    const root = session.lineageAction('saveNode', { genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: inherited.contextId });
-    const child = session.lineageAction('saveNode', { genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id, contextOverrideId: attached.contextId });
-    const grandchild = session.lineageAction('saveNode', { genotypeHex: 'cc', parentNodeIds: [child.node.id], primaryParentNodeId: child.node.id });
+    const root = session.lineageAction('saveNode', { genotypeHex: 'aa', parentNodeIds: [], selectedContextId: inherited.contextId, contextLinkKind: 'explicit' });
+    const child = session.lineageAction('saveNode', { genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id, selectedContextId: attached.contextId, contextLinkKind: 'explicit' });
+    const grandchild = session.lineageAction('saveNode', { genotypeHex: 'cc', parentNodeIds: [child.node.id], primaryParentNodeId: child.node.id, selectedContextId: attached.contextId, contextLinkKind: 'inherited' });
 
+    expect(() => session.lineageAction('clearContext', { nodeId: child.node.id })).toThrow('still inherits');
+    session.lineageAction('setContext', { nodeId: grandchild.node.id, contextId: attached.contextId });
     const result = session.lineageAction('clearContext', { nodeId: child.node.id });
 
-    expect(result.transferredToNodeId).toBe(grandchild.node.id);
+    expect(result.nodes).toHaveLength(1);
     expect(session.lineageAction('loadNode', { nodeId: child.node.id }).node).toMatchObject({ contextOverrideId: null, effectiveContextId: inherited.contextId });
     expect(session.lineageAction('loadNode', { nodeId: grandchild.node.id }).node).toMatchObject({ contextOverrideId: attached.contextId, effectiveContextId: attached.contextId });
   });
 
-  it('restores management of a retained unminted Lab flower', () => {
+  it('records ownership explicitly when a genotype is first retained', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
     const root = session.lineageAction('saveNode', {
       nodeId: 'retained-root',
       genotypeHex: 'aa',
       parentNodeIds: [],
-      contextOverrideId: contextId,
-      ownershipKey: 'a'.repeat(64),
+      selectedContextId: contextId,
+      contextLinkKind: 'explicit',
     });
-    const claimed = session.lineageAction('claimLocalNode', {
-      nodeId: root.node.id,
-      genotypeHex: 'aa',
-      ownershipKey: 'a'.repeat(64),
-    });
-    expect(claimed.node.ownerUserId).toBe(session.snapshot.id);
-    expect(claimed.node.canManage).toBe(true);
+    expect(root.node.lineageObject).toMatchObject({ ownerUserId: session.snapshot.id, origin: 'local-original' });
+    expect(root.node.contextObject).toMatchObject({ ownerUserId: session.snapshot.id, origin: 'local-original' });
+    expect(root.node.canManage).toBe(true);
+    expect(() => session.lineageAction('claimLocalNode', { nodeId: root.node.id })).toThrow('unavailable');
   });
 
   it('accounts for local growth reservations', () => {
@@ -126,32 +142,32 @@ describe('development Telegram session fallback', () => {
   it('keeps only lineage tips active in the development garden', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
-    const root = session.lineageAction('saveNode', { nodeId: 'root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
-    const child = session.lineageAction('saveNode', { nodeId: 'child', genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id });
+    const root = session.lineageAction('saveNode', { nodeId: 'root', genotypeHex: 'aa', parentNodeIds: [], selectedContextId: contextId, contextLinkKind: 'explicit' });
+    const child = session.lineageAction('saveNode', { nodeId: 'child', genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id, selectedContextId: contextId, contextLinkKind: 'inherited' });
     session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 4, graph: { edges: [[0, 1, 2]] } } }, age: 4 });
-    session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 0 });
+    session.lineageAction('setGardenSlot', { nodeId: root.node.id, contextId, slotIndex: 0 });
     const specimen = { version: 1, biology: { age: 8, graph: { edges: [[0, 1, 2]] } } };
     const savedChild = session.lineageAction('saveGarden', { nodeId: child.node.id, specimen, age: 8 });
     expect(savedChild.placementRevision).toBe(2);
     expect(session.lineageAction('listGarden').items.map((item) => item.nodeId)).toEqual(['child']);
     expect(session.lineageAction('listGarden').items[0].slotIndex).toBe(0);
-    expect(session.lineageAction('listGarden').items[0].specimen).toEqual(specimen);
+    expect(session.lineageAction('listGarden').items[0].targetSpecimen).toEqual(specimen);
     expect(session.lineageAction('listGarden').items[0]).not.toHaveProperty('bakedMesh');
-    const deletedChild = session.lineageAction('deleteGarden', { nodeId: child.node.id });
+    const deletedChild = session.lineageAction('deleteGarden', { nodeId: child.node.id, contextId });
     expect(deletedChild.placementRevision).toBe(3);
-    expect(session.lineageAction('listGarden').items.map((item) => item.nodeId)).toEqual(['root']);
-    expect(session.lineageAction('listGarden').items[0].slotIndex).toBe(0);
+    expect(session.lineageAction('listGarden').items).toEqual([]);
+    expect(session.lineageAction('loadNode', { nodeId: child.node.id }).node.canPlace).toBe(true);
   });
 
   it('buys Garden spots and places stored flowers independently', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
-    const root = session.lineageAction('saveNode', { nodeId: 'root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
+    const root = session.lineageAction('saveNode', { nodeId: 'root', genotypeHex: 'aa', parentNodeIds: [], selectedContextId: contextId, contextLinkKind: 'explicit' });
     session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 4, graph: { edges: [[0, 1, 2]] } } }, age: 4 });
     expect(session.lineageAction('listGarden').spotCount).toBe(1);
     expect(session.lineageAction('buyGardenSpot').spotCount).toBe(2);
     expect(session.snapshot.coins).toBe(2_400);
-    const placed = session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 1 });
+    const placed = session.lineageAction('setGardenSlot', { nodeId: root.node.id, contextId, slotIndex: 1 });
     expect(placed.placementRevision).toBe(1);
     expect(session.lineageAction('listGarden')).toMatchObject({ placementRevision: 1, items: [{ slotIndex: 1 }] });
   });
@@ -159,10 +175,10 @@ describe('development Telegram session fallback', () => {
   it('resets Garden growth when removing a placed flower', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
-    const root = session.lineageAction('saveNode', { nodeId: 'reset-root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
-    session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 4, cells: [{}], graph: { edges: [] } } }, age: 4 });
-    session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 0 });
-    const reset = session.lineageAction('resetGardenPlacement', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 0, cells: [{}], graph: { edges: [] } } } });
+    const root = session.lineageAction('saveNode', { nodeId: 'reset-root', genotypeHex: 'aa', parentNodeIds: [], selectedContextId: contextId, contextLinkKind: 'explicit' });
+    const saved = session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 4, cells: [{}], graph: { edges: [] } } }, age: 4 });
+    session.lineageAction('setGardenSlot', { nodeId: root.node.id, contextId, slotIndex: 0 });
+    const reset = session.lineageAction('resetGardenPlacement', { nodeId: root.node.id, contextId, revision: saved.item.growthRevision, specimen: { version: 1, biology: { age: 0, cells: [{}], graph: { edges: [] } } } });
     expect(reset.item).toMatchObject({ slotIndex: null, gardenAge: 0, pendingPollen: 0, pendingSeeds: 0, lastGrowthAt: null });
     expect(reset.placementRevision).toBe(2);
   });
@@ -171,14 +187,14 @@ describe('development Telegram session fallback', () => {
     const storage = memoryStorage();
     const first = createDevelopmentSession(1_000, { storage });
     const { contextId } = first.lineageAction('saveContext', { source: [{ atom: 'H' }] });
-    const root = first.lineageAction('saveNode', { nodeId: 'persisted-root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
+    const root = first.lineageAction('saveNode', { nodeId: 'persisted-root', genotypeHex: 'aa', parentNodeIds: [], selectedContextId: contextId, contextLinkKind: 'explicit' });
     first.lineageAction('saveGarden', {
       nodeId: root.node.id,
       specimen: { version: 1, biology: { age: 4, graph: { edges: [[0, 1, 2]] } } },
       age: 4,
     });
     first.lineageAction('buyGardenSpot');
-    first.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 1 });
+    first.lineageAction('setGardenSlot', { nodeId: root.node.id, contextId, slotIndex: 1 });
 
     const reloaded = createDevelopmentSession(2_000, { storage });
     const garden = reloaded.lineageAction('listGarden');
@@ -216,8 +232,13 @@ describe('development Telegram session fallback', () => {
     const mutation = first.gameAction('acceptMutation', {}, 'mutation-request');
     expect(first.gameAction('acceptMutation', {}, 'mutation-request')).toEqual(mutation);
     expect(first.snapshot.seeds.used).toBe(1);
-    expect(first.gameAction('recordMint', { nodeId: 'node-1' })).toEqual({ mintedLineages: 1 });
-    expect(first.gameAction('recordMint', { nodeId: 'node-1' })).toEqual({ mintedLineages: 1 });
+    const { contextId } = first.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const root = first.lineageAction('saveNode', { nodeId: 'minted-node', genotypeHex: 'aa', parentNodeIds: [], selectedContextId: contextId, contextLinkKind: 'explicit' });
+    pinPreview(first, root.node.id, contextId);
+    first.lineageAction('attachTon', { nodeId: root.node.id, tonDnaId: 9, walletAddress: `0:${'1'.repeat(64)}` });
+    const mintPayload = { nodeId: root.node.id, contextId, tonDnaId: 9 };
+    expect(first.gameAction('recordMint', mintPayload)).toEqual({ mintedLineages: 1 });
+    expect(first.gameAction('recordMint', mintPayload)).toEqual({ mintedLineages: 1 });
 
     const reloaded = createDevelopmentSession(2_000, { storage });
     expect(reloaded.gameAction('acceptMutation', {}, 'mutation-request')).toEqual(mutation);
@@ -228,13 +249,15 @@ describe('development Telegram session fallback', () => {
   it('checkpoints passive Garden growth and harvests pollen plus seed credits', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
-    const root = session.lineageAction('saveNode', { nodeId: 'growing-root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
+    const root = session.lineageAction('saveNode', { nodeId: 'growing-root', genotypeHex: 'aa', parentNodeIds: [], selectedContextId: contextId, contextLinkKind: 'explicit' });
+    pinPreview(session, root.node.id, contextId);
     session.lineageAction('attachTon', { nodeId: root.node.id, tonDnaId: 42, walletAddress: 'dev-wallet' });
-    session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 4, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } }, age: 4 });
-    session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 0 });
-    const initialized = session.lineageAction('initializeGardenGrowth', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 0, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } } });
+    const saved = session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 4, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } }, age: 4 });
+    session.lineageAction('setGardenSlot', { nodeId: root.node.id, contextId, slotIndex: 0 });
+    const initialized = session.lineageAction('initializeGardenGrowth', { nodeId: root.node.id, contextId, revision: saved.item.growthRevision, specimen: { version: 1, biology: { age: 0, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } } });
     const grown = session.lineageAction('checkpointGardenGrowth', {
       nodeId: root.node.id,
+      contextId,
       revision: initialized.item.growthRevision,
       steps: 1,
       pollen: 3,
@@ -244,7 +267,7 @@ describe('development Telegram session fallback', () => {
     expect(grown.item).toMatchObject({ gardenAge: 1, targetAge: 4, pendingPollen: 3, pendingSeeds: 2 });
 
     session.gameAction('acceptMutation');
-    const harvest = session.gameAction('collectGarden', { nodeId: root.node.id });
+    const harvest = session.gameAction('collectGarden', { nodeId: root.node.id, contextId });
     expect(harvest).toEqual({ nodeId: root.node.id, pollen: 3, seeds: 1, pendingSeeds: 1 });
     expect(session.snapshot.pollen).toBe(253);
     expect(session.snapshot.seeds.used).toBe(0);
@@ -254,12 +277,13 @@ describe('development Telegram session fallback', () => {
   it('discards pre-mint pollen while preserving seed yield', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
-    const root = session.lineageAction('saveNode', { nodeId: 'local-growing-root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
-    session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 2, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } }, age: 2 });
-    session.lineageAction('setGardenSlot', { nodeId: root.node.id, slotIndex: 0 });
-    const initialized = session.lineageAction('initializeGardenGrowth', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 0, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } } });
+    const root = session.lineageAction('saveNode', { nodeId: 'local-growing-root', genotypeHex: 'aa', parentNodeIds: [], selectedContextId: contextId, contextLinkKind: 'explicit' });
+    const saved = session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 2, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } }, age: 2 });
+    session.lineageAction('setGardenSlot', { nodeId: root.node.id, contextId, slotIndex: 0 });
+    const initialized = session.lineageAction('initializeGardenGrowth', { nodeId: root.node.id, contextId, revision: saved.item.growthRevision, specimen: { version: 1, biology: { age: 0, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } } });
     const grown = session.lineageAction('checkpointGardenGrowth', {
       nodeId: root.node.id,
+      contextId,
       revision: initialized.item.growthRevision,
       steps: 1,
       pollen: 2,
@@ -274,9 +298,9 @@ describe('development Telegram session fallback', () => {
   it('previews and deletes a complete unprotected local subtree', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
-    const root = session.lineageAction('saveNode', { nodeId: 'tree-root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId });
-    const child = session.lineageAction('saveNode', { nodeId: 'tree-child', genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id });
-    session.lineageAction('saveNode', { nodeId: 'tree-tip', genotypeHex: 'cc', parentNodeIds: [child.node.id], primaryParentNodeId: child.node.id });
+    const root = session.lineageAction('saveNode', { nodeId: 'tree-root', genotypeHex: 'aa', parentNodeIds: [], selectedContextId: contextId, contextLinkKind: 'explicit' });
+    const child = session.lineageAction('saveNode', { nodeId: 'tree-child', genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id, selectedContextId: contextId, contextLinkKind: 'inherited' });
+    session.lineageAction('saveNode', { nodeId: 'tree-tip', genotypeHex: 'cc', parentNodeIds: [child.node.id], primaryParentNodeId: child.node.id, selectedContextId: contextId, contextLinkKind: 'inherited' });
 
     const preview = session.lineageAction('previewDeleteSubtree', { nodeId: child.node.id });
     expect(preview.blockers).toEqual([]);
@@ -288,7 +312,7 @@ describe('development Telegram session fallback', () => {
     expect(session.lineageAction('loadNode', { nodeId: root.node.id }).node.childCount).toBe(0);
   });
 
-  it('enforces canonical lineage permissions in the development backend', () => {
+  it('preserves app ownership after linking a composition to TON', () => {
     const session = createDevelopmentSession(1_000);
     const first = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
     const second = session.lineageAction('saveContext', { source: [{ atom: 'O' }] });
@@ -296,36 +320,39 @@ describe('development Telegram session fallback', () => {
       nodeId: 'permission-root',
       genotypeHex: 'aa',
       parentNodeIds: [],
-      contextOverrideId: first.contextId,
-      ownershipKey: 'a'.repeat(64),
+      selectedContextId: first.contextId,
+      contextLinkKind: 'explicit',
     });
 
+    pinPreview(session, root.node.id, first.contextId);
     session.lineageAction('attachTon', { nodeId: root.node.id, tonDnaId: 7, walletAddress: '0:dev' });
 
     const minted = session.lineageAction('loadNode', { nodeId: root.node.id }).node;
-    expect(minted).toMatchObject({ canManage: false, canDelete: false, canMint: false, canPlace: true });
-    expect(minted.ownership).toMatchObject({ kind: 'minted', permissions: { extend: true, changeContext: false, delete: false } });
-    expect(() => session.lineageAction('setContext', { nodeId: root.node.id, contextId: second.contextId })).toThrow('owned unminted');
+    expect(minted).toMatchObject({ canManage: true, canDelete: true, canMint: false, canPlace: true });
+    expect(minted.ownership).toMatchObject({ owned: true, minted: true, permissions: { extend: true, changeContext: true, delete: true } });
+    session.lineageAction('setContext', { nodeId: root.node.id, contextId: second.contextId });
+    pinPreview(session, root.node.id, second.contextId, '2');
+    const recomposed = session.lineageAction('loadNode', { nodeId: root.node.id }).node;
+    expect(recomposed).toMatchObject({ selectedContextId: second.contextId, canManage: true, canMint: true, tonDnaId: null });
     expect(() => session.lineageAction('saveNode', {
       nodeId: root.node.id,
       genotypeHex: 'bb',
       parentNodeIds: [],
-      contextOverrideId: second.contextId,
-      ownershipKey: 'a'.repeat(64),
-    })).toThrow('Minted DNA cannot be re-saved');
-    expect(session.lineageAction('previewDeleteSubtree', { nodeId: root.node.id }).blockers).toEqual([{ id: root.node.id, generation: 0 }]);
-    expect(session.lineageAction('prepareMint', { nodeId: root.node.id }).nodes[0]).toMatchObject({ canManage: false, canMint: false });
+      selectedContextId: second.contextId,
+      contextLinkKind: 'explicit',
+    })).toThrow('different bytes or ancestry');
+    expect(session.lineageAction('previewDeleteSubtree', { nodeId: root.node.id }).blockers).toEqual([]);
+    expect(session.lineageAction('prepareMint', { nodeId: root.node.id }).nodes[0]).toMatchObject({ canManage: true, canMint: true });
   });
 
-  it('replays an existing local node without changing its identity or child counts', () => {
+  it('rejects attempts to replay an immutable genotype with different bytes', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
-    const root = session.lineageAction('saveNode', { nodeId: 'replay-root', genotypeHex: 'aa', parentNodeIds: [], contextOverrideId: contextId, ownershipKey: 'a'.repeat(64) });
-    const childPayload = { nodeId: 'replay-child', genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id, ownershipKey: 'b'.repeat(64) };
-    const child = session.lineageAction('saveNode', childPayload);
-    const replay = session.lineageAction('saveNode', { ...childPayload, genotypeHex: 'cc' });
+    const root = session.lineageAction('saveNode', { nodeId: 'replay-root', genotypeHex: 'aa', parentNodeIds: [], selectedContextId: contextId, contextLinkKind: 'explicit' });
+    const childPayload = { nodeId: 'replay-child', genotypeHex: 'bb', parentNodeIds: [root.node.id], primaryParentNodeId: root.node.id, selectedContextId: contextId, contextLinkKind: 'inherited' };
+    session.lineageAction('saveNode', childPayload);
 
-    expect(replay.node.genotypeHex).toBe(child.node.genotypeHex);
+    expect(() => session.lineageAction('saveNode', { ...childPayload, genotypeHex: 'cc' })).toThrow('different bytes or ancestry');
     expect(session.lineageAction('loadNode', { nodeId: root.node.id }).node.childCount).toBe(1);
   });
 

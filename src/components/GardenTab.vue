@@ -74,7 +74,7 @@
               :key="`${context.id}:${contextSourceFingerprint(context)}`"
               :context="context"
               :status="placementContextStatus(context)"
-              :active="context.id === placementContextChoice.node.effectiveContextId"
+              :active="context.id === placementContextChoice.node.selectedContextId"
               :title="`Place with ${context.name || context.id}`"
               @select="confirmPlacementContext(context)"
             />
@@ -179,10 +179,11 @@ const nodeContextChoices = (node: any) => {
   for (const context of node?.contextLibrary || []) {
     if (!context?.source?.length) continue;
     const id = String(context.id || `local:${byId.size}`);
+    if (id !== String(node?.selectedContextId || '')) continue;
     if (!byId.has(id)) byId.set(id, { ...context, id });
   }
   if (node?.contextSource?.length) {
-    const currentId = String(node.contextOverrideId || node.effectiveContextId || 'current');
+    const currentId = String(node.selectedContextId || 'current');
     if (!byId.has(currentId)) byId.set(currentId, {
       id: currentId,
       name: '',
@@ -192,8 +193,8 @@ const nodeContextChoices = (node: any) => {
   return [...byId.values()];
 };
 const placementContextStatus = (context: any) => {
-  if (context?.id === placementContextChoice.value?.node?.effectiveContextId) return 'Active';
-  return context?.isDefault ? 'Default' : 'Local';
+  if (context?.id === placementContextChoice.value?.node?.selectedContextId) return 'Selected';
+  return 'Linked';
 };
 
 let scene: THREE.Scene | null = null;
@@ -335,6 +336,18 @@ const rebuildScene = () => {
       if (!item) return;
       const targetAge = Math.max(Number(item.targetAge ?? item.age) || 0, 1);
       nextBadges.push({ nodeId: item.nodeId, generation: item.generation, age: Number(item.gardenAge ?? item.age) || 0, targetAge, growthError: item.growthError || '', pollenActive: garden.pollenActive(item), pendingPollen: item.pendingPollen || 0, pendingSeeds: item.pendingSeeds || 0, anchor: new THREE.Vector3(x, y + 0.25, z), x: 0, y: 0, visible: false });
+      if (!item.bakedMesh) {
+        const seed = new THREE.Mesh(
+          new THREE.SphereGeometry(0.13, 12, 8),
+          new THREE.MeshStandardMaterial({ color: 0x78975a, roughness: 0.82, metalness: 0.02 }),
+        );
+        seed.position.set(x, y + 0.52, z);
+        seed.userData.item = item;
+        seed.userData.isFlower = true;
+        seed.userData.baseScale = 1;
+        flowerGroup?.add(seed);
+        return;
+      }
       const baked = decodeBakedMesh(item.bakedMesh);
       const geometry = new THREE.BufferGeometry();
       const positions = baked.positions.slice();
@@ -610,12 +623,9 @@ const placeLineageNode = async (node: any) => {
 const placeItemWithContext = async (item: any, node: any, context: any, slotIndex: number) => {
   busy.value = true;
   try {
-    if (context?.source?.length && context.id !== (node.contextOverrideId || node.effectiveContextId)) {
-      await lineageStore.relinkContext(node, context.source, { contextId: context.id, name: context.name });
-    }
     const placedSource = garden.inventory.find((candidate: any) => candidate.nodeId === item.nodeId) || item;
-    await garden.place(placedSource, slotIndex);
-    selected.value = { ...placedSource, slotIndex };
+    await garden.place(placedSource, slotIndex, context?.id || node.selectedContextId);
+    selected.value = garden.items.find((candidate: any) => candidate.nodeId === placedSource.nodeId) || null;
     treeOpen.value = false;
     placementContextChoice.value = null;
     rebuildScene();

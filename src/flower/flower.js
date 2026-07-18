@@ -1,6 +1,11 @@
 import { Hypergraph } from "./hypergraph.js";
 import { Cell } from "./cell.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
+import {
+  CONTEXT_CHEMISTRY_VERSION,
+  CONTEXT_MATTER_BASIS,
+  MAX_CONTEXT_TOTAL_MATTER,
+} from "./contextChemistry.js";
 import { DeterministicRng, orderedMapEntries, stableHashString, stableHashUint, structuralKeyOf, topologyPlacement } from "./determinism.js";
 import { exportFlowerSnapshot, hydrateFlowerSnapshot } from './specimenSnapshot.js';
 
@@ -102,6 +107,24 @@ function normalizeContextCount(count) {
 
 function runtimeContextAmountScale(items = []) {
   const list = Array.from(items || []);
+  const hasExactMatterEnvelope = list.some((item) => (
+    item?.context?.version === CONTEXT_CHEMISTRY_VERSION
+    && item?.context?.matterBasis === CONTEXT_MATTER_BASIS
+  ));
+  if (hasExactMatterEnvelope) {
+    const totalMatter = list.reduce((sum, item) => {
+      const amount = Number(item?.quantity ?? item?.amount);
+      const chemical = item?.chemical || item?.molecule || item;
+      const atomCount = Array.isArray(chemical?.nodes) ? chemical.nodes.length : 0;
+      return sum + (Number.isFinite(amount) && amount > 0 ? amount * atomCount : 0);
+    }, 0);
+    if (totalMatter > MAX_CONTEXT_TOTAL_MATTER) {
+      throw new RangeError(
+        `${CONTEXT_CHEMISTRY_VERSION} context atom matter exceeds the ${MAX_CONTEXT_TOTAL_MATTER}-unit limit`,
+      );
+    }
+    return 1;
+  }
   const total = list.reduce((sum, item) => {
     const amount = Number(item?.quantity ?? item?.amount);
     return sum + (Number.isFinite(amount) && amount > 0 ? amount : 0);
@@ -213,6 +236,11 @@ export class Flower {
   _setContextItem(map, chemical, amount) {
     if (!chemical || !Number.isFinite(amount) || amount <= 0) return null;
     const registered = ChemicalRegistry.register(chemical);
+    const existing = map.get(registered.id);
+    if (existing) {
+      existing.amount += amount;
+      return registered.id;
+    }
     map.set(registered.id, {
       chemical: registered,
       amount,
@@ -232,15 +260,58 @@ export class Flower {
     return this.contextSource.size ? this.contextSource : this.externalChemicals;
   }
 
+  _orderedExteriorChemicals() {
+    const chemicals = new Map(this.contextSource);
+    for (const [id, item] of this.externalChemicals.entries()) {
+      if (!chemicals.has(id)) chemicals.set(id, item);
+    }
+    const entries = orderedMapEntries(chemicals, ([id, item]) => `${structuralKeyOf(item.chemical)}:${id}`)
+      .map(([id, item]) => {
+        const canPrecomputeTraits = typeof item.chemical?.getTraitVector === 'function';
+        const traits = canPrecomputeTraits ? item.chemical.getTraitVector() : null;
+        const mobility = traits?.[2] || 0;
+        const moleculePermeability = traits?.[6] || 0;
+        return {
+          id,
+          chemical: item.chemical,
+          traits,
+          absorptionProfile: canPrecomputeTraits ? {
+            mobility,
+            moleculeField: traits[4] || 0,
+            moleculePermeability,
+            moleculeAccess: clamp01(
+              0.34 * moleculePermeability
+              + 0.24 * mobility
+              + 0.16 * (1 - (traits[0] || 0))
+              + 0.12 * (1 - (traits[1] || 0))
+              + 0.14 * (traits[12] || 0)
+            ),
+          } : null,
+          registeredChemical: ChemicalRegistry.isCanonical(item.chemical) ? item.chemical : null,
+        };
+      });
+    return {
+      entries,
+      ids: new Set(entries.map((entry) => entry.id)),
+      byId: new Map(entries.map((entry) => [entry.id, entry])),
+    };
+  }
+
   createChemistrySnapshots(cells = this.cells) {
-    return new Map(cells.map((cell) => {
+    const snapshots = new Map();
+    for (const cell of cells) {
       const view = cell.getChemistryView();
-      return [cell.id, {
+      const membrane = cell.getEffectiveMembraneProperties();
+      const transfer = cell.getChemicalTransferProjection(view, membrane);
+      snapshots.set(cell.id, {
         view,
-        membrane: cell.getEffectiveMembraneProperties(view),
+        membrane,
         mass: Math.max(0.000001, cell.metrics?.chemicalMass || 0),
-      }];
-    }));
+        transferStrength: transfer.strength,
+        transferReceptivity: transfer.receptivity,
+      });
+    }
+    return snapshots;
   }
 
   getEnvironmentExposure(cell, chemistrySnapshot = null) {
@@ -356,7 +427,8 @@ export class Flower {
       const amount = (Number.isFinite(rawAmount) && rawAmount > 0 ? rawAmount : 1) * runtimeScale;
       const id = this._setContextItem(this.contextSource, chemical, amount);
       if (id) {
-        this.externalChemicals.set(id, { chemical: this.contextSource.get(id).chemical, amount });
+        const sourceItem = this.contextSource.get(id);
+        this.externalChemicals.set(id, { chemical: sourceItem.chemical, amount: sourceItem.amount });
       }
     }
     this._resetExteriorReservoirsFromSource();
@@ -418,19 +490,19 @@ export class Flower {
     }
   }
 
-  maintainExternalContext(chemistrySnapshots = null) {
+  maintainExternalContext(chemistrySnapshots = null, options = {}) {
     if (this.contextMode !== CONTEXT_MODES.AUTOINJECT) {
-      this._syncExternalChemicalsFromExterior();
+      if (options.deferSync !== true) this._syncExternalChemicalsFromExterior();
       return;
     }
 
     for (const cell of this.cells) {
       const reservoir = this._ensureExteriorReservoir(cell.id);
+      const exposure = this.getEnvironmentExposure(cell, chemistrySnapshots?.get(cell.id));
+      if (exposure <= 0) continue;
       for (const [id, sourceItem] of this.contextSource.entries()) {
         const existing = reservoir.get(id);
         const currentAmount = existing?.amount || 0;
-        const exposure = this.getEnvironmentExposure(cell, chemistrySnapshots?.get(cell.id));
-        if (exposure <= 0) continue;
         const targetAmount = sourceItem.amount * exposure;
         const deficit = targetAmount - currentAmount;
         if (deficit <= 0) continue;
@@ -441,18 +513,23 @@ export class Flower {
         else reservoir.set(id, { chemical: sourceItem.chemical, amount: flux });
       }
     }
-    this._syncExternalChemicalsFromExterior();
+    if (options.deferSync !== true) this._syncExternalChemicalsFromExterior();
   }
 
-  absorbExternalChemistry(rate = 0.1, chemistrySnapshots = null) {
+  absorbExternalChemistry(rate = 0.1, chemistrySnapshots = null, options = {}) {
     for (const cell of this.cells) {
       const context = this.contextMode === CONTEXT_MODES.ENDLESS
         ? this._cloneChemicalMap(this._sourceReservoir())
         : this._ensureExteriorReservoir(cell.id);
-      cell.absorbChemicals(context, rate, { membrane: chemistrySnapshots?.get(cell.id)?.membrane });
+      cell.absorbChemicals(context, rate, {
+        membrane: chemistrySnapshots?.get(cell.id)?.membrane,
+        orderedChemicals: options.orderedChemicals,
+        orderedChemicalIds: options.orderedChemicalIds,
+        orderedChemicalById: options.orderedChemicalById,
+      });
     }
 
-    this._syncExternalChemicalsFromExterior();
+    if (options.deferSync !== true) this._syncExternalChemicalsFromExterior();
   }
 
   recordExpressionGene(cell) {
@@ -763,23 +840,25 @@ export class Flower {
 
   collectSeedCondensate(cell, phase) {
     const cellView = cell.getChemistryView();
-    const sorted = orderedMapEntries(cell.chemicalContext, ([id, item]) => `${structuralKeyOf(item.chemical)}:${id}`)
-      .filter(([, item]) => item.amount >= 1 && item.chemical)
-      .map(([id, item]) => {
-        const traits = traitVectorOf(item.chemical);
-        const motifs = item.chemical.getMotifSpectrum?.(2, 4) || [];
-        const motifWeight = clamp01(motifs.reduce((sum, motif) => sum + (motif.weight || 0), 0) / 16);
-        const energy = clamp01(0.58 * traits[3] + 0.24 * traits[8] + 0.18 * cellView.energyPool);
-        const signal = clamp01(0.44 * traits[4] + 0.24 * traits[12] + 0.18 * cellView.reproductionAffinity + 0.14 * motifWeight);
-        const stability = clamp01(0.52 * traits[7] + 0.24 * traits[15] + 0.14 * cellView.stabilityDistribution + 0.10 * traits[11]);
-        return {
-          id,
-          item,
-          score: item.amount * (0.30 + energy * 0.24 + signal * 0.22 + stability * 0.24),
-        };
-      })
-      .sort((a, b) => b.score - a.score || structuralKeyOf(a.item.chemical).localeCompare(structuralKeyOf(b.item.chemical)))
-      .slice(0, 6);
+    const sorted = [];
+    for (const [id, item] of cell.chemicalContext.entries()) {
+      if (item.amount < 1 || !item.chemical) continue;
+      const traits = traitVectorOf(item.chemical);
+      const motifs = item.chemical.getMotifSpectrum?.(2, 4) || [];
+      const motifWeight = clamp01(motifs.reduce((sum, motif) => sum + (motif.weight || 0), 0) / 16);
+      const energy = clamp01(0.58 * traits[3] + 0.24 * traits[8] + 0.18 * cellView.energyPool);
+      const signal = clamp01(0.44 * traits[4] + 0.24 * traits[12] + 0.18 * cellView.reproductionAffinity + 0.14 * motifWeight);
+      const stability = clamp01(0.52 * traits[7] + 0.24 * traits[15] + 0.14 * cellView.stabilityDistribution + 0.10 * traits[11]);
+      sorted.push({
+        id,
+        item,
+        score: item.amount * (0.30 + energy * 0.24 + signal * 0.22 + stability * 0.24),
+      });
+    }
+    sorted.sort((a, b) => b.score - a.score
+      || structuralKeyOf(a.item.chemical).localeCompare(structuralKeyOf(b.item.chemical))
+      || String(a.id).localeCompare(String(b.id)));
+    if (sorted.length > 6) sorted.length = 6;
 
     const condensate = [];
     for (const entry of sorted) {
@@ -862,10 +941,17 @@ export class Flower {
     this.transferEvents = [];
     this.stepPollenParticles();
     const preAbsorptionChemistry = this.createChemistrySnapshots();
-    this.maintainExternalContext(preAbsorptionChemistry);
+    const deferExteriorSync = this.contextSource.size > 0;
+    this.maintainExternalContext(preAbsorptionChemistry, { deferSync: deferExteriorSync });
 
     // Phase 1: Absorption (all cells, cheap operation)
-    this.absorbExternalChemistry(0.1, preAbsorptionChemistry);
+    const absorptionPlan = this._orderedExteriorChemicals();
+    this.absorbExternalChemistry(0.1, preAbsorptionChemistry, {
+      deferSync: deferExteriorSync,
+      orderedChemicals: absorptionPlan.entries,
+      orderedChemicalIds: absorptionPlan.ids,
+      orderedChemicalById: absorptionPlan.byId,
+    });
     const transferChemistryViews = this.createChemistrySnapshots();
     this.maintainExternalContext(transferChemistryViews);
 
@@ -893,7 +979,8 @@ export class Flower {
           const neighborIds = this._getNeighborIds(cell.id);
           cell._neighborCache = neighborIds
             .map(id => this.cellsById.get(id))
-            .filter(Boolean);
+            .filter(Boolean)
+            .sort((a, b) => a.id - b.id);
           cell._neighborCacheValid = true;
         }
         this.recordTransferEvents(cell.transferChemicalsToNeighbors(
@@ -921,7 +1008,8 @@ export class Flower {
           const neighborIds = this._getNeighborIds(cell.id);
           cell._neighborCache = neighborIds
             .map(id => this.cellsById.get(id))
-            .filter(Boolean);
+            .filter(Boolean)
+            .sort((a, b) => a.id - b.id);
           cell._neighborCacheValid = true;
         }
         

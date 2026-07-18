@@ -3,7 +3,7 @@ import { db, DocumentSnapshot } from './_utils/database.js';
 import { ECONOMY, TASKS, growthRefillCost, resourceLimits, utcDayKey } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
 import { bumpUserRevision, hasVisibleUserChange, notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users.js';
-import { lineageMintRecorderId } from '../src/contracts/lineage.js';
+import { compositionChainLink, ownsLineageObject } from '../src/contracts/lineage.js';
 
 type PendingNotification = { userId: string; id: string; type: string; title: string; message: string };
 
@@ -22,9 +22,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ? (await userRef.collection('growthReservations').where('status', '==', 'reserved').limit(50).get()).docs
       : [];
     const mintedNodeId = action === 'recordMint' ? asString(payload.nodeId, 'node_id', 80) : null;
+    const mintedContextId = action === 'recordMint' ? asString(payload.contextId, 'context_id', 80) : null;
+    const mintedTonDnaId = action === 'recordMint' ? asInteger(payload.tonDnaId, 0, Number.MAX_SAFE_INTEGER) : null;
+    const gardenContextId = action === 'collectGarden' ? asString(payload.contextId, 'context_id', 64).toLowerCase() : null;
+    if (gardenContextId && !/^[0-9a-f]{64}$/.test(gardenContextId)) {
+      throw new ApiError(400, 'invalid_context_id', 'Chemical context identity is invalid');
+    }
     const claimedTaskId = action === 'claimTask' ? asString(payload.taskId, 'task_id', 80) : null;
     const eventKey = mintedNodeId
-      ? `mint-${mintedNodeId}`
+      ? `mint-${mintedNodeId}-${mintedContextId}`
       : claimedTaskId
         ? `task-${claimedTaskId}`
         : action === 'claimDaily'
@@ -47,8 +53,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       let reservationDoc: DocumentSnapshot | null = null;
       let referrerDoc: DocumentSnapshot | null = null;
       let gardenDoc: DocumentSnapshot | null = null;
-      let gardenNodeDoc: DocumentSnapshot | null = null;
-      let mintedNodeDoc: DocumentSnapshot | null = null;
+      let mintedObjectDoc: DocumentSnapshot | null = null;
       let refillReservationDocs: DocumentSnapshot[] = [];
       if (action === 'commitGrowth') {
         const reservationId = asString(payload.reservationId, 'reservation_id', 80);
@@ -63,9 +68,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (action === 'collectGarden') {
         const nodeId = asString(payload.nodeId, 'node_id', 80);
         gardenDoc = await tx.get(userRef.collection('garden').doc(nodeId));
-        gardenNodeDoc = await tx.get(db.collection('lineageNodes').doc(nodeId));
       }
-      if (mintedNodeId) mintedNodeDoc = await tx.get(db.collection('lineageNodes').doc(mintedNodeId));
+      if (mintedNodeId) mintedObjectDoc = await tx.get(userRef.collection('lineageObjects').doc(mintedNodeId));
 
       const notifications: PendingNotification[] = [];
       let actionResult: Record<string, any> = {};
@@ -214,7 +218,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         case 'collectGarden': {
           if (!gardenDoc?.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
           const garden = gardenDoc.data() || {};
-          const pollenActive = gardenNodeDoc?.exists && gardenNodeDoc.data()?.tonDnaId !== null && gardenNodeDoc.data()?.tonDnaId !== undefined;
+          if (String(garden.contextId || '') !== gardenContextId) {
+            throw new ApiError(409, 'garden_composition_changed', 'The Garden placement now references another chemical context');
+          }
+          const pollenActive = garden.tonDnaId !== null && garden.tonDnaId !== undefined;
           const pollen = pollenActive ? Math.max(0, Math.floor(Number(garden.pendingPollen) || 0)) : 0;
           const pendingSeeds = Math.max(0, Math.floor(Number(garden.pendingSeeds) || 0));
           const seedCapacity = Math.max(0, user.seeds.used);
@@ -242,10 +249,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           break;
         }
         case 'recordMint': {
-          if (!mintedNodeDoc?.exists || mintedNodeDoc.data()?.tonDnaId === null || mintedNodeDoc.data()?.tonDnaId === undefined) {
-            throw new ApiError(409, 'mint_not_confirmed', 'The lineage node is not confirmed on TON');
+          const lineageObject = mintedObjectDoc?.data() || null;
+          const chainLink = compositionChainLink(lineageObject, mintedContextId);
+          if (!mintedObjectDoc?.exists || !ownsLineageObject(lineageObject, userId, mintedNodeId)
+            || chainLink?.tonDnaId !== mintedTonDnaId) {
+            throw new ApiError(409, 'mint_not_confirmed', 'The exact workspace composition is not confirmed on TON');
           }
-          if (lineageMintRecorderId(mintedNodeDoc.data()) !== userId) {
+          if (String(chainLink.mintedByUserId || '') !== userId) {
             throw new ApiError(403, 'mint_creator_required', 'Only the authenticated minter records this mint');
           }
           user.mintedLineages += 1;

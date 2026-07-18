@@ -221,16 +221,19 @@ let chemicalCounter = 0;
 export class ChemicalRegistry {
   static registry = new Map(); // invariant structural key -> isomorphism bucket
   static aliases = new Map(); // ids / explicit lookup keys -> Chemical instance
+  static ambiguousAliases = new Set(); // ids reused by non-isomorphic molecules
 
   static clear() {
     this.registry.clear();
     this.aliases.clear();
+    this.ambiguousAliases.clear();
     atomCounter = 0;
     chemicalCounter = 0;
   }
 
   static get(key) {
     if (!key) return null;
+    if (this.ambiguousAliases.has(key)) return null;
     if (this.aliases.has(key)) {
       return this.aliases.get(key);
     }
@@ -243,24 +246,32 @@ export class ChemicalRegistry {
     return registered;
   }
 
+  static isCanonical(chemical) {
+    return Boolean(chemical?.id && this.aliases.get(chemical.id) === chemical);
+  }
+
   static register(chemical) {
-    const aliased = this.aliases.get(chemical.id);
-    if (aliased) return aliased;
+    const aliasIsAmbiguous = this.ambiguousAliases.has(chemical.id);
+    const aliased = aliasIsAmbiguous ? null : this.aliases.get(chemical.id);
+    if (aliased) {
+      if (aliased === chemical || aliased.isIsomorphicTo(chemical)) return aliased;
+      this.aliases.delete(chemical.id);
+      this.ambiguousAliases.add(chemical.id);
+    }
     const key = chemical.getStructuralKey();
     if (this.registry.has(key)) {
       const bucket = this.registry.get(key);
       const existing = bucket.find((candidate) => candidate.isIsomorphicTo(chemical));
       if (existing) {
-        this.aliases.set(chemical.id, existing);
+        if (!this.ambiguousAliases.has(chemical.id)) this.aliases.set(chemical.id, existing);
         return existing;
       }
       bucket.push(chemical);
-      this.aliases.set(chemical.id, chemical);
+      if (!this.ambiguousAliases.has(chemical.id)) this.aliases.set(chemical.id, chemical);
       return chemical;
     }
     this.registry.set(key, [chemical]);
-    this.aliases.set(key, chemical);
-    this.aliases.set(chemical.id, chemical);
+    if (!this.ambiguousAliases.has(chemical.id)) this.aliases.set(chemical.id, chemical);
     return chemical;
   }
 }
@@ -341,14 +352,19 @@ export class Chemical {
       core: null,
       full: null,
       formalFields: null,
+      formalEnergyTerms: null,
+      formalChargeTotal: null,
       traitVector: null,
       renderProjection: null,
       siteDescriptors: null,
+      siteDescriptorValues: null,
       motifSpectrum: null,
       motifDiagnostics: null,
       siteDescriptorsByLimit: new Map(),
       motifSpectrumByKey: new Map(),
       motifDiagnosticsByKey: new Map(),
+      motifHistogramByRadius: new Map(),
+      edgeSeparatesByKey: new Map(),
     };
     this._descriptor = null; // BigUint64 bit-packed properties
     this._structuralKey = null;
@@ -359,6 +375,11 @@ export class Chemical {
     if (this._structuralKey) return this._structuralKey;
 
     if (!this.topology || this.topology.length !== this.nodes.length) this.initTopology();
+    const edgeByPair = new Map();
+    for (const edge of this.edges) {
+      const key = Chemical._edgeKey(edge[0], edge[1]);
+      if (!edgeByPair.has(key)) edgeByPair.set(key, edge);
+    }
     let labels = this.nodes.map((node, index) => [
       node.type ?? 0,
       node.charge || 0,
@@ -369,10 +390,7 @@ export class Chemical {
       const next = this.nodes.map((_, index) => {
         const neighborhood = [];
         for (const neighbor of this.topology[index]?.adj || []) {
-          const edge = this.edges.find((candidate) => (
-            (candidate[0] === index && candidate[1] === neighbor) ||
-            (candidate[1] === index && candidate[0] === neighbor)
-          ));
+          const edge = edgeByPair.get(Chemical._edgeKey(index, neighbor));
           neighborhood.push(`${this._edgeOrder(edge)}>${labels[neighbor]}`);
         }
         neighborhood.sort();
@@ -598,14 +616,19 @@ export class Chemical {
     this._cache.core = null;
     this._cache.full = null;
     this._cache.formalFields = null;
+    this._cache.formalEnergyTerms = null;
+    this._cache.formalChargeTotal = null;
     this._cache.traitVector = null;
     this._cache.renderProjection = null;
     this._cache.siteDescriptors = null;
+    this._cache.siteDescriptorValues = null;
     this._cache.motifSpectrum = null;
     this._cache.motifDiagnostics = null;
-    this._cache.siteDescriptorsByLimit = new Map();
-    this._cache.motifSpectrumByKey = new Map();
-    this._cache.motifDiagnosticsByKey = new Map();
+    this._cache.siteDescriptorsByLimit.clear();
+    this._cache.motifSpectrumByKey.clear();
+    this._cache.motifDiagnosticsByKey.clear();
+    this._cache.motifHistogramByRadius.clear();
+    this._cache.edgeSeparatesByKey.clear();
     // this._descriptor stays as is, getDescriptor handles it via valid flag, 
     // but we can clear it to be safe/clean
     this._descriptor = null; 
@@ -882,8 +905,11 @@ export class Chemical {
     const cycleRank = Math.max(0, this.edges.length - this.nodes.length + components);
     const weightedUse = new Array(this.nodes.length).fill(0);
     const degree = new Array(this.nodes.length).fill(0);
+    const edgeByPair = new Map();
     for (const edge of this.edges) {
       const [a, b] = edge;
+      const edgeKey = Chemical._edgeKey(a, b);
+      if (!edgeByPair.has(edgeKey)) edgeByPair.set(edgeKey, edge);
       const order = this._edgeOrder(edge);
       if (weightedUse[a] !== undefined) weightedUse[a] += order;
       if (weightedUse[b] !== undefined) weightedUse[b] += order;
@@ -919,10 +945,7 @@ export class Chemical {
       const rN = clamp01((radius - rMin) / (rMax - rMin));
       let chargeSum = 0;
       for (const nb of this.topology[index]?.adj || []) {
-        const edge = this.edges.find((candidate) => (
-          (candidate[0] === index && candidate[1] === nb) ||
-          (candidate[1] === index && candidate[0] === nb)
-        ));
+        const edge = edgeByPair.get(Chemical._edgeKey(index, nb));
         const order = this._edgeOrder(edge);
         chargeSum += order * (Chemical.extractEN(this.nodes[nb].type) - en);
       }
@@ -1133,28 +1156,38 @@ export class Chemical {
       this._cache.motifDiagnostics = cached.diagnostics;
       return cached.values;
     }
-    const fields = this._computeFormalFields();
-    const histogram = new Map();
-    let canonicalizationOverflowWeight = 0;
-    let canonicalizationOverflowCount = 0;
-    for (let root = 0; root < this.nodes.length; root++) {
-      for (let r = 1; r <= safeRadius; r++) {
-        const canonical = this._motifCanonicalToken(root, r, fields);
-        const hash = stableHashString(canonical.token);
-        const weight = 1 + 0.25 * canonical.edgeCount + 0.25 * canonical.accessibilityWeight;
-        const current = histogram.get(hash) || { hash, radius: r, count: 0, weight: 0 };
-        current.count += 1;
-        current.weight += weight;
-        current.radius = Math.min(current.radius, r);
-        histogram.set(hash, current);
-        if (canonical.overflow) {
-          canonicalizationOverflowCount += 1;
-          canonicalizationOverflowWeight += weight;
+    let histogramData = this._cache.motifHistogramByRadius.get(safeRadius);
+    if (!histogramData) {
+      const fields = this._computeFormalFields();
+      const histogram = new Map();
+      let canonicalizationOverflowWeight = 0;
+      let canonicalizationOverflowCount = 0;
+      for (let root = 0; root < this.nodes.length; root++) {
+        for (let r = 1; r <= safeRadius; r++) {
+          const canonical = this._motifCanonicalToken(root, r, fields);
+          const hash = stableHashString(canonical.token);
+          const weight = 1 + 0.25 * canonical.edgeCount + 0.25 * canonical.accessibilityWeight;
+          const current = histogram.get(hash) || { hash, radius: r, count: 0, weight: 0 };
+          current.count += 1;
+          current.weight += weight;
+          current.radius = Math.min(current.radius, r);
+          histogram.set(hash, current);
+          if (canonical.overflow) {
+            canonicalizationOverflowCount += 1;
+            canonicalizationOverflowWeight += weight;
+          }
         }
       }
+      const orderedEntries = [...histogram.values()]
+        .sort((a, b) => b.weight - a.weight || a.radius - b.radius || String(a.hash).localeCompare(String(b.hash)));
+      histogramData = {
+        orderedEntries,
+        canonicalizationOverflowWeight,
+        canonicalizationOverflowCount,
+      };
+      this._cache.motifHistogramByRadius.set(safeRadius, histogramData);
     }
-    const orderedEntries = [...histogram.values()]
-      .sort((a, b) => b.weight - a.weight || a.radius - b.radius || String(a.hash).localeCompare(String(b.hash)));
+    const { orderedEntries, canonicalizationOverflowWeight, canonicalizationOverflowCount } = histogramData;
     const discardedEntries = orderedEntries.slice(safeLimit);
     const values = orderedEntries.slice(0, safeLimit)
       .map((entry) => ({
@@ -1185,28 +1218,33 @@ export class Chemical {
       this._cache.siteDescriptors = { limit: safeLimit, values: cached };
       return cached;
     }
-    const fields = this._computeFormalFields();
-    const values = fields.nodes
-      .map((node) => ({
-        atomIndex: node.index,
-        values: [
-          node.index,
-          node.free,
-          node.enN,
-          node.charge,
-          node.accessibility,
-          node.localBondStrain,
-          node.motifContext,
-          node.polarityContext,
-        ],
-        score: 0.4 * node.free + 0.25 * node.accessibility + 0.2 * node.localBondStrain + 0.15 * Math.abs(node.polarityContext),
-        free: node.free,
-        strain: node.localBondStrain,
-        accessibility: node.accessibility,
-        polarity: node.polarityContext,
-      }))
-      .sort((a, b) => b.score - a.score || b.free - a.free || b.strain - a.strain || a.atomIndex - b.atomIndex)
-      .slice(0, safeLimit);
+    if (!this._cache.siteDescriptorValues) {
+      const fields = this._computeFormalFields();
+      this._cache.siteDescriptorValues = fields.nodes
+        .map((node) => ({
+          atomIndex: node.index,
+          values: [
+            node.index,
+            node.free,
+            node.enN,
+            node.charge,
+            node.accessibility,
+            node.localBondStrain,
+            node.motifContext,
+            node.polarityContext,
+          ],
+          score: 0.4 * node.free + 0.25 * node.accessibility + 0.2 * node.localBondStrain + 0.15 * Math.abs(node.polarityContext),
+          free: node.free,
+          strain: node.localBondStrain,
+          accessibility: node.accessibility,
+          polarity: node.polarityContext,
+        }))
+        .sort((a, b) => b.score - a.score || b.free - a.free || b.strain - a.strain || a.atomIndex - b.atomIndex);
+    }
+    const values = this._cache.siteDescriptorValues.slice(0, safeLimit).map((entry) => ({
+      ...entry,
+      values: [...entry.values],
+    }));
     this._cache.siteDescriptors = { limit: safeLimit, values };
     this._cache.siteDescriptorsByLimit.set(safeLimit, values);
     return values;
@@ -1398,22 +1436,33 @@ export class Chemical {
   }
 
   _formalEnergy(env = {}) {
-    const fields = this._computeFormalFields();
-    const eAtom = mean(fields.nodes.map((node) => 0.35 * node.over + 0.2 * node.steric + 0.15 * Math.abs(node.charge) + 0.15 * node.branch + 0.15 * (1 - node.free) * node.cycle));
-    const eBond = mean(fields.edges.map((edge) => 0.55 * (1 - edge.bondStability) + 0.45 * edge.bondStrain));
-    const eField = variance(fields.nodes.map((node) => node.enN)) * (0.5 + 0.5 * mean(fields.nodes.map((node) => Math.abs(node.charge))));
-    const eMotif = clamp01(
-      0.38 * fields.cycleRankNorm
-      + 0.32 * fields.meanCycleStrain
-      + 0.20 * fields.compactness
-      + 0.10 * saturate(Math.max(0, fields.components - 1), 3)
-    );
-    const intrinsic = clamp01(0.3 * eAtom + 0.3 * eBond + 0.2 * eField + 0.2 * eMotif);
-    return clamp01(intrinsic + 0.1 * (env.pressure || 0) * mean(fields.nodes.map((node) => node.steric)) - 0.1 * (env.fieldAlignment || 0) * mean(fields.nodes.map((node) => Math.abs(node.charge))));
+    if (!this._cache.formalEnergyTerms) {
+      const fields = this._computeFormalFields();
+      const meanAbsoluteCharge = mean(fields.nodes.map((node) => Math.abs(node.charge)));
+      const eAtom = mean(fields.nodes.map((node) => 0.35 * node.over + 0.2 * node.steric + 0.15 * Math.abs(node.charge) + 0.15 * node.branch + 0.15 * (1 - node.free) * node.cycle));
+      const eBond = mean(fields.edges.map((edge) => 0.55 * (1 - edge.bondStability) + 0.45 * edge.bondStrain));
+      const eField = variance(fields.nodes.map((node) => node.enN)) * (0.5 + 0.5 * meanAbsoluteCharge);
+      const eMotif = clamp01(
+        0.38 * fields.cycleRankNorm
+        + 0.32 * fields.meanCycleStrain
+        + 0.20 * fields.compactness
+        + 0.10 * saturate(Math.max(0, fields.components - 1), 3)
+      );
+      this._cache.formalEnergyTerms = {
+        intrinsic: clamp01(0.3 * eAtom + 0.3 * eBond + 0.2 * eField + 0.2 * eMotif),
+        meanSteric: mean(fields.nodes.map((node) => node.steric)),
+        meanAbsoluteCharge,
+      };
+    }
+    const { intrinsic, meanSteric, meanAbsoluteCharge } = this._cache.formalEnergyTerms;
+    return clamp01(intrinsic + 0.1 * (env.pressure || 0) * meanSteric - 0.1 * (env.fieldAlignment || 0) * meanAbsoluteCharge);
   }
 
   _formalChargeTotal() {
-    return this.nodes.reduce((sum, node) => sum + Math.max(-3, Math.min(3, Math.round(node.charge || 0))), 0);
+    if (this._cache.formalChargeTotal === null) {
+      this._cache.formalChargeTotal = this.nodes.reduce((sum, node) => sum + Math.max(-3, Math.min(3, Math.round(node.charge || 0))), 0);
+    }
+    return this._cache.formalChargeTotal;
   }
 
   _normalizeReactionEnvironment(env = {}) {
@@ -2838,18 +2887,26 @@ export class Chemical {
   }
   _edgeSeparates(aIdx, bIdx) {
     if (!this._hasBond(aIdx, bIdx)) return false;
+    const edgeKey = Chemical._edgeKey(aIdx, bIdx);
+    if (this._cache.edgeSeparatesByKey.has(edgeKey)) {
+      return this._cache.edgeSeparatesByKey.get(edgeKey);
+    }
     const visited = new Set([aIdx]);
     const stack = [aIdx];
     while (stack.length) {
       const cur = stack.pop();
       for (const nb of this.topology[cur]?.adj || []) {
         if ((cur === aIdx && nb === bIdx) || (cur === bIdx && nb === aIdx)) continue;
-        if (nb === bIdx) return false;
+        if (nb === bIdx) {
+          this._cache.edgeSeparatesByKey.set(edgeKey, false);
+          return false;
+        }
         if (visited.has(nb)) continue;
         visited.add(nb);
         stack.push(nb);
       }
     }
+    this._cache.edgeSeparatesByKey.set(edgeKey, true);
     return true;
   }
   detectCycle(a, b) {

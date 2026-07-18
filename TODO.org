@@ -1,6 +1,33 @@
 * Edenica Project TODO
 
-** Refactor data model and app local state [WAITING]
+** WAITING Implement chain-authoritative chemistry and composition thumbnails [WAITING]
+   Store each canonical chemical context once in DNA Store v5, mint globally unique exact genotype/context compositions with deterministic IPFS thumbnail identities, and recover minted assets when Supabase projections are absent.
+
+*** Agent Notes
+    [2026-07-18] Closed mint retry, catalog continuation, exact chemistry replay, and genotype-size gaps
+    Files changed: api/_utils/ipfs.ts, api/_utils/lineage.ts, api/_utils/mintPending.ts, api/_utils/tonCatalog.ts, api/lineages.ts, api/market.ts, scripts/profile-chemistry.mjs, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, src/components/market/DnaItem.vue, src/components/market/DnaMarketSection.vue, src/contracts/actionState.js, src/contracts/lineage.js, src/flower/bioWorker.js, src/flower/cell.js, src/flower/chemical.js, src/flower/chemicalEcology.js, src/flower/chemicalMotifFingerprint.js, src/flower/contextChemistry.js, src/flower/flower.js, src/store/flowerStore.js, src/store/index.js, src/store/lineageStore.js, src/store/marketStore.js, tests/mvp/chemistryHotPath.spec.ts, tests/mvp/chemicalMotifFingerprint.spec.ts, tests/mvp/contextChemistry.spec.ts, tests/mvp/ipfs.spec.ts, tests/mvp/lineageContextEncoding.spec.ts, tests/mvp/marketCatalogRecovery.spec.ts, tests/mvp/marketStateContracts.spec.ts, tests/mvp/mintPending.spec.ts, tests/mvp/phenotypeChemistry.spec.ts, tests/mvp/tonCatalogContracts.spec.ts, tests/mvp/tonMintPayload.spec.ts
+    Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), api/_utils/README.md (CODE), scripts/README.md, src/components/lab/README.md, src/components/market/README.md, src/contracts/README.md, src/contracts/SPEC.md, src/flower/README.md, src/flower/TODO.org, src/store/README.md, src/tonconnect/README.md, TODO.org
+    Notes: Mint markers now carry a unique id and the exact server-issued TonConnect deadline; uncertain submissions remain recoverable, and only an exact expired marker with no chain composition may be cleared after the finality margin. Legacy ancestry-free markers validate any found composition from actual chain data or expire unchanged instead of blocking descendants forever. Canonical fc01 payloads have a 16,000-byte application cap enforced from UI through API/catalog. Cold TON catalogs expose progress and continue in bounded batches while advancing, and cached IPFS CIDs must match the on-chain digest. Generated fc-context-3 chemistry now conserves and exactly replays a bounded integer atom-matter ledger, including structurally merged duplicates, while the chemistry hot path keeps exact results through bounded caches. Status: WAITING.
+
+    [2026-07-18] Hardened the TON catalog application payload boundary
+    Files changed: api/_utils/lineage.ts, api/_utils/tonCatalog.ts, api/lineages.ts, src/flower/chemical.js, tests/mvp/lineage.spec.ts, tests/mvp/lineageContextEncoding.spec.ts, tests/mvp/tonCatalogContracts.spec.ts
+    Docs updated: api/README.md (CONTAINER level), src/flower/README.md (COMPONENT level), TODO.org
+    Notes: Chain DNA must now use the exact bounded canonical fc01 genotype encoding. Canonical context JSON is also schema-validated without coercion: source entries, replay metadata, molecule fields, graph sizes, atom/bond domains, quantities, and coordinates are bounded before projection or hydration. Duplicate ids within one context are rejected, while registry id collisions between different graphs no longer substitute an earlier molecule during replay. The catalog validation epoch was advanced so cached records are revalidated; deterministic payload and immutable node/context/composition projection conflicts are quarantined without overwriting local immutable data or stopping unrelated recovery. Review status remains WAITING.
+
+    [2026-07-18] Bounded cold TON catalog recovery to the Vercel request budget
+    Files changed: api/_utils/tonCatalog.ts, tests/mvp/tonCatalogContracts.spec.ts
+    Docs updated: api/README.md (CONTAINER level), TODO.org
+    Notes: Missing chain projections now advance in parent-first batches of eight inside a 24-entry total refresh cap. Projection work uses eight bounded workers while preserving input order; retryable gaps remain eligible on the next request while successful ids make room for later independent records. Review status remains WAITING.
+
+    [2026-07-18] Completed the DNA Store v5 composition, recovery, catalog, and wallet-proof boundary
+    Files changed: api/_utils/ipfs.ts, api/_utils/tonCatalog.ts, api/_utils/tonProof.ts, api/lineages.ts, api/market.ts, api/tonconnect-proof.ts, package.json, package-lock.json, src/components/lab/PhytoLab.vue, src/components/market/DnaMarketSection.vue, src/contracts/lineage.js, src/store/DnaStore_DnaStore.ts, src/store/devSession.js, src/store/flowerStore.js, src/store/index.js, src/store/lineageStore.js, src/store/marketStore.js, src/tonconnect/index.ts, supabase/migrations/202607180002_unique_chain_composition_ton.sql, tests/mvp/applicationContracts.spec.ts, tests/mvp/ipfs.spec.ts, tests/mvp/lineage.spec.ts, tests/mvp/lineageUserState.spec.ts, tests/mvp/marketStateContracts.spec.ts, tests/mvp/syncRevision.spec.ts, tests/mvp/tonCatalogContracts.spec.ts, tests/mvp/tonMintPayload.spec.ts, tests/mvp/tonProof.spec.ts, tests/mvp/tonProofWiring.spec.ts
+    Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), src/components/lab/README.md, src/components/market/README.md, src/contracts/README.md, src/contracts/SPEC.md, src/store/README.md, src/tonconnect/README.md, supabase/README.md (COMPONENT), TODO.org
+    Notes: TON now registers stable UUID-derived node identity and exact ancestry once, enforces one DNA per `(nodeId, contextHash)`, stores canonical chemistry under its SHA-256, and stores the exact 128x128 WebP digest. Recovery uses the direct contract composition index rather than a historical scan. Catalog projection validates the retrieved IPFS bytes, quarantines only deterministic invalid entries, and keeps transient failures retryable. Every wallet-sensitive API operation now requires a one-time TonConnect proof challenge and a Telegram-scoped proved-wallet session; caller-supplied addresses have no authority. Supabase remains private pre-mint storage plus replaceable projection/cache. Status: WAITING.
+
+** TODO Investigate poor chemistry states in cells.
+   I see convergence in all the flower's cells with aging. THere seem no cases where cell's chemical permeability becomes blocking absorption, no things like chemical signaling and affecting other cells behavior, almost no difference in color (except new cells and some rare cases)
+
+** WAITING Refactor data model and app local state [WAITING]
    Rename project documentation files to README.md everywhere, including links and mentions.
    Need to develop data models, mostly lineage format and ownership, user data and local app state as contracts that will serve as foundation for top layers. Cover with tests. Reflect it in README files so that further development can rely on it.
    1. Lineages and genotypes are mostly stored correctly now. Issue is ownership model, it's fucked up completely, owner checks fail everywhere, I'm the only user and I can't mint or place my own genotypes in garden. Minted ones should not be deleted, local ones can be in lab tree view.
@@ -9,6 +36,12 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-18] Kept Garden geometry at its displayed age and recovered purchased staging slots.
+     Files changed: api/lineages.ts, src/components/GardenTab.vue, src/contracts/gardenState.js, src/store/gardenStore.js, tests/mvp/applicationContracts.spec.ts, tests/mvp/gardenRevisionWiring.spec.ts, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), src/components/README.md, src/contracts/README.md, src/store/README.md (COMPONENT), TODO.org
+     Notes: Age-zero and pre-surface Garden states no longer render the retained Lab target mesh; they use a selectable seed marker until the exact current biology produces a surface. Geometry cache v2 rejects target-contaminated v1 entries. Garden listing, purchase, and placement reconcile capacity across gardenState, retained normalized user count, and assigned slots, while a successful listing replaces stale browser capacity. Focused Garden/state tests and Vue typechecking pass; the full MVP run has two unrelated failures in concurrent chemistry changes.
+     Status: WAITING
+
      [2026-07-17] Restored the minimal TonConnect request accepted by the Android wallet.
      Files changed: src/store/flowerStore.js, tests/mvp/tonCatalogContracts.spec.ts
      Docs updated: src/store/README.md (COMPONENT), TODO.org
@@ -37,6 +70,12 @@
      Status: WAITING
 
 *** Agent Notes
+     [2026-07-17] Documented lineage ownership and Garden geometry-cache lifecycles with ASCII diagrams.
+     Files changed: src/store/README.md
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Added documentation-only diagrams for unminted local DNA, minted canonical DNA, acquired/Garden copy access, lineage creation/context/mint lifecycle, and Garden biological-state versus local geometry-cache lifecycle.
+     Status: WAITING
+
      [2026-07-15] Repaired retained local ownership before chemical-context relinks and Garden placement.
      Files changed: api/lineages.ts, src/store/lineageStore.js, tests/mvp/lineagePermissionWiring.spec.ts, tests/mvp/persistenceContracts.spec.ts
      Docs updated: api/README.md (CONTAINER), src/store/README.md (COMPONENT), TODO.org
@@ -1301,4 +1340,18 @@
      Files changed: api/sync.ts, tests/mvp/syncRevision.spec.ts
      Docs updated: api/README.md (CONTAINER level), TODO.org
      Notes: Kept the bot-first `?start=<code>` flow and its referral-bearing Play button. Sync now accepts an inviter whenever the account remains unbound, so an earlier app launch cannot permanently discard the referral; existing inviter bindings and self-referral remain rejected. Focused sync revision tests pass.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-17] Rewrote the target lineage, context, ownership, and Garden contract.
+     Files changed: src/contracts/SPEC.md
+     Docs updated: src/contracts/SPEC.md (COMPONENT specification), TODO.org
+     Notes: Defined immediate ownership for new-lineage drafts, user-scoped app copies separate from immutable chain references, genotype/context pair identity, context-link inheritance and deletion, mint/acquisition authority, Garden placement semantics, and the Supabase-biology/browser-geometry cache boundary.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-18] Corrected object immutability and copy terminology in the target contract.
+     Files changed: src/contracts/SPEC.md
+     Docs updated: src/contracts/SPEC.md (COMPONENT specification), TODO.org
+     Notes: Locally created genotypes and contexts are now defined as immutable originals rather than copies. Acquired app objects and minted chain objects are immutable copies; mutation and chemistry editing create new originals, while selection, inheritance, provenance, and Garden placement remain separate links or state records.
      Status: WAITING

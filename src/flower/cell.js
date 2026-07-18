@@ -1,7 +1,10 @@
 import { GeneVM } from "./genevm.js";
 import { Chemical, ChemicalRegistry } from "./chemical.js";
 import { aggregateChemicalEcology } from "./chemicalEcology.js";
-import { buildChemicalMotifFingerprint } from "./chemicalMotifFingerprint.js";
+import {
+  buildChemicalMotifFingerprint,
+  getChemicalMotifFormalFields,
+} from "./chemicalMotifFingerprint.js";
 import { orderedMapEntries, stableHashUint, structuralKeyOf } from "./determinism.js";
 import { mixSpectralCoefficients, reflectanceFromCoefficients, spectrumToLinearRgb, VISIBLE_WAVELENGTHS } from "./molecularSpectrum.js";
 
@@ -16,6 +19,11 @@ const REACTION_COOLDOWN_TICKS = 6;
 const GROWTH_COOLDOWN_TICKS = 4;
 const CHEMICAL_TRACE_AMOUNT = 0.001;
 const MOTIF_PALETTE_FEATURE_LIMIT = 24;
+const MAX_SHARED_MOTIF_SIGNALS = 1024;
+const SHARED_MOTIF_SIGNAL_CACHE = new Map();
+const FORMAL_FIELDS_ID_CACHE = new WeakMap();
+const CHEMICAL_TRANSFER_FACTOR_CACHE = new WeakMap();
+let nextFormalFieldsId = 1;
 const FORMAL_COLOR_BYTE_RANGES = [
   [55, 110],  // rigidity/stiffness produced by formal ecology projection
   [140, 200], // mobility/fluidity
@@ -124,6 +132,47 @@ function traitVectorFromDescriptor(descriptor) {
   ]);
 }
 
+function sharedMotifSignalKey(source) {
+  const parts = [];
+  for (const item of source) {
+    const fields = getChemicalMotifFormalFields(item.chemical);
+    if (!fields || typeof fields !== "object") return null;
+    let fieldsId = FORMAL_FIELDS_ID_CACHE.get(fields);
+    if (fieldsId === undefined) {
+      fieldsId = nextFormalFieldsId++;
+      FORMAL_FIELDS_ID_CACHE.set(fields, fieldsId);
+    }
+    parts.push(`${fieldsId}:${item.amount}`);
+  }
+  return parts.join("|");
+}
+
+function sharedMotifSignal(cacheKey) {
+  if (!cacheKey) return null;
+  const cached = SHARED_MOTIF_SIGNAL_CACHE.get(cacheKey);
+  if (!cached) return null;
+  SHARED_MOTIF_SIGNAL_CACHE.delete(cacheKey);
+  SHARED_MOTIF_SIGNAL_CACHE.set(cacheKey, cached);
+  return {
+    strength: cached[0],
+    focus: cached[1],
+    featureCount: cached[2],
+  };
+}
+
+function retainSharedMotifSignal(cacheKey, signal) {
+  if (!cacheKey || !signal) return;
+  if (SHARED_MOTIF_SIGNAL_CACHE.size >= MAX_SHARED_MOTIF_SIGNALS) {
+    const oldestKey = SHARED_MOTIF_SIGNAL_CACHE.keys().next().value;
+    if (oldestKey !== undefined) SHARED_MOTIF_SIGNAL_CACHE.delete(oldestKey);
+  }
+  SHARED_MOTIF_SIGNAL_CACHE.set(cacheKey, [
+    signal.strength,
+    signal.focus,
+    signal.featureCount,
+  ]);
+}
+
 function chemicalMassOf(context) {
   if (!context) return 0;
   let total = 0;
@@ -218,6 +267,18 @@ export class Cell {
     this._chemistryRevision++;
   }
 
+  _getOrderedChemicalEntries() {
+    if (this._orderedChemicalEntriesCache?.revision === this._chemistryRevision) {
+      return this._orderedChemicalEntriesCache.entries;
+    }
+    const entries = orderedMapEntries(
+      this.chemicalContext,
+      ([key, entry]) => `${structuralKeyOf(entry.chemical)}:${key}`,
+    );
+    this._orderedChemicalEntriesCache = { revision: this._chemistryRevision, entries };
+    return entries;
+  }
+
   getChemicalEcologyDescriptor(force = false) {
     if (!force && this._ecologyCache?.revision === this._chemistryRevision) return this._ecologyCache.values;
     const signature = `r${this._chemistryRevision}:s${Math.round(this.structuralMass * 1000000)}`;
@@ -227,6 +288,7 @@ export class Cell {
     for (const [id, item] of this.chemicalContext.entries()) {
       if (item.amount < CHEMICAL_TRACE_AMOUNT) {
         this.chemicalContext.delete(id);
+        this._orderedChemicalEntriesCache = null;
         continue;
       }
       const amount = Number(item.amount) || 0;
@@ -400,23 +462,20 @@ export class Cell {
     return response;
   }
 
-  getChemicalAbsorptionFactor(chemical, membraneOverride = null) {
+  getChemicalAbsorptionFactor(chemical, membraneOverride = null, traitsOverride = null, profileOverride = null) {
     const membrane = membraneOverride || this.getEffectiveMembraneProperties();
     const permeability = membrane.permeability;
     if (!chemical || permeability < 0.01) return 0;
-    const traits = chemical.getTraitVector?.() || traitVectorFromDescriptor(chemical.getDescriptor?.() || 0n);
-    const mobility = traits[2] || 0;
-    const moleculeField = traits[4] || 0;
-    const moleculePermeability = traits[6] || 0;
-    const sizeBarrier = 1 - (traits[0] || 0);
-    const rigidityBarrier = 1 - (traits[1] || 0);
-    const exposedPolar = traits[12] || 0;
-    const moleculeAccess = clamp01(
+    const traits = traitsOverride || chemical.getTraitVector?.() || traitVectorFromDescriptor(chemical.getDescriptor?.() || 0n);
+    const mobility = profileOverride?.mobility ?? (traits[2] || 0);
+    const moleculeField = profileOverride?.moleculeField ?? (traits[4] || 0);
+    const moleculePermeability = profileOverride?.moleculePermeability ?? (traits[6] || 0);
+    const moleculeAccess = profileOverride?.moleculeAccess ?? clamp01(
       0.34 * moleculePermeability
       + 0.24 * mobility
-      + 0.16 * sizeBarrier
-      + 0.12 * rigidityBarrier
-      + 0.14 * exposedPolar
+      + 0.16 * (1 - (traits[0] || 0))
+      + 0.12 * (1 - (traits[1] || 0))
+      + 0.14 * (traits[12] || 0)
     );
     const fieldMatch = 1 - Math.abs(membrane.field - moleculeField);
     const transportMatch = clamp01(0.5 + 0.5 * membrane.transfer * (0.5 * mobility + 0.5 * moleculePermeability));
@@ -474,7 +533,17 @@ export class Cell {
     const exposedPolar = traits[12] || 0;
     const persistenceRelease = 1 - (traits[7] || 0);
     const fieldCarrier = traits[4] || 0;
-    return clamp01(
+    const cached = CHEMICAL_TRANSFER_FACTOR_CACHE.get(chemical);
+    if (cached
+      && cached.traits === traits
+      && cached.mobility === mobility
+      && cached.moleculePermeability === moleculePermeability
+      && cached.sizePass === sizePass
+      && cached.rigidityPass === rigidityPass
+      && cached.exposedPolar === exposedPolar
+      && cached.persistenceRelease === persistenceRelease
+      && cached.fieldCarrier === fieldCarrier) return cached.factor;
+    const factor = clamp01(
       0.30 * mobility
       + 0.24 * moleculePermeability
       + 0.16 * sizePass
@@ -483,6 +552,41 @@ export class Cell {
       + 0.06 * persistenceRelease
       + 0.04 * fieldCarrier
     );
+    CHEMICAL_TRANSFER_FACTOR_CACHE.set(chemical, {
+      traits,
+      mobility,
+      moleculePermeability,
+      sizePass,
+      rigidityPass,
+      exposedPolar,
+      persistenceRelease,
+      fieldCarrier,
+      factor,
+    });
+    return factor;
+  }
+
+  getChemicalTransferProjection(viewOverride = null, membraneOverride = null) {
+    const view = viewOverride || this.getChemistryView();
+    const membrane = membraneOverride || this.getEffectiveMembraneProperties(viewOverride);
+    return {
+      strength: clamp01(
+        0.38 * view.transportAffinity
+        + 0.18 * view.permeability
+        + 0.15 * view.mobilePolarPool
+        + 0.09 * (1 - view.saturationPressure)
+        + 0.12 * membrane.transfer
+        + 0.08 * membrane.permeability
+      ),
+      receptivity: clamp01(
+        0.34 * view.permeability
+        + 0.22 * view.transportAffinity
+        + 0.16 * (1 - view.saturationPressure)
+        + 0.10 * view.mobilePolarPool
+        + 0.12 * membrane.permeability
+        + 0.06 * membrane.transfer
+      ),
+    };
   }
 
   getTopologyByte(index) {
@@ -490,8 +594,8 @@ export class Cell {
     return clampByte(bytes[index] || 0);
   }
 
-  getColor() {
-    const view = this.getChemistryView();
+  getColor(viewOverride = null, options = {}) {
+    const view = viewOverride || this.getChemistryView();
     const opticalMass = Math.max(this.metrics.mass || 0, this.getDescriptorByte(7));
     const chemicalSaturation = clamp01(this.chemicalContext.size / MAX_CHEMICALS_BASE);
     const moleculeProjection = this.getMoleculeRenderProjection();
@@ -552,6 +656,17 @@ export class Cell {
       - permeability * 0.18
     );
 
+    const bloom = this.getPhaseProjection(view);
+    if (options.includeRenderTraits === false) {
+      return {
+        metabolic,
+        structural,
+        stability: this.getDescriptorByte(6) / 255,
+        alpha,
+        edgeAlpha,
+        bloom,
+      };
+    }
     return {
       metabolic,
       structural,
@@ -565,7 +680,7 @@ export class Cell {
         moleculeProjection,
         motifSignal,
       },
-      bloom: this.getPhaseProjection(),
+      bloom,
     };
   }
 
@@ -577,21 +692,33 @@ export class Cell {
     const signature = this._ecologyCache?.signature || "";
     if (this._motifSignalCache?.signature === signature) return this._motifSignalCache.value;
 
-    const source = orderedMapEntries(this.chemicalContext, ([key, entry]) => `${structuralKeyOf(entry.chemical)}:${key}`)
-      .map(([, item]) => ({
-        chemical: item?.chemical,
-        amount: Number(item?.amount) || 0,
-      }))
-      .filter((item) => item.chemical && item.amount > CHEMICAL_TRACE_AMOUNT);
+    const source = [];
+    for (const [, item] of this._getOrderedChemicalEntries()) {
+      const amount = Number(item?.amount) || 0;
+      if (!item?.chemical || amount <= CHEMICAL_TRACE_AMOUNT) continue;
+      source.push({ chemical: item.chemical, amount });
+    }
     if (!source.length) {
       const empty = { strength: 0, focus: 0, featureCount: 0 };
       this._motifSignalCache = { signature, value: empty };
       return empty;
     }
 
+    const sharedCacheKey = sharedMotifSignalKey(source);
+    const cachedSignal = sharedMotifSignal(sharedCacheKey);
+    if (cachedSignal) {
+      this._motifSignalCache = { signature, value: cachedSignal };
+      return cachedSignal;
+    }
+
     let fingerprint = null;
     try {
-      fingerprint = buildChemicalMotifFingerprint(source, { vectorDimensions: 64, pairLimit: 64 });
+      fingerprint = buildChemicalMotifFingerprint(source, {
+        vectorDimensions: 64,
+        pairLimit: 64,
+        featureRankingOnly: true,
+        featureLimit: MOTIF_PALETTE_FEATURE_LIMIT,
+      });
     } catch {
       fingerprint = null;
     }
@@ -630,7 +757,7 @@ export class Cell {
 
     let signal;
     if (total > 0) {
-      const featureCount = fingerprint?.features?.length || 0;
+      const featureCount = fingerprint?.featureCount ?? fingerprint?.features?.length ?? 0;
       const featureDiversity = clamp01(Math.log1p(featureCount) / Math.log1p(128));
       const exactShare = clamp01(exactWeight / total);
       const opportunityShare = clamp01(opportunityWeight / total);
@@ -645,6 +772,7 @@ export class Cell {
     }
 
     this._motifSignalCache = { signature, value: signal };
+    retainSharedMotifSignal(sharedCacheKey, signal);
     return signal;
   }
 
@@ -664,12 +792,13 @@ export class Cell {
     const directFaceRgb = [0, 0, 0];
     const directEdgeRgb = [0, 0, 0];
     let directRgbWeight = 0;
-    const molecules = orderedMapEntries(this.chemicalContext, ([key, entry]) => `${structuralKeyOf(entry.chemical)}:${key}`)
-      .map(([, item]) => ({
-        amount: Number(item?.amount) || 0,
-        chemical: item?.chemical,
-      }))
-      .filter((item) => item.chemical && item.amount > 0);
+    let dominantSurface = null;
+    const molecules = [];
+    for (const [, item] of this._getOrderedChemicalEntries()) {
+      const amount = Number(item?.amount) || 0;
+      if (!item?.chemical || amount <= 0) continue;
+      molecules.push({ amount, chemical: item.chemical });
+    }
     const totalAmount = molecules.reduce((sum, item) => sum + item.amount, 0);
     for (const { amount, chemical } of molecules) {
       const projection = chemical.getRenderProjection?.() || this.getFallbackMoleculeProjection(chemical);
@@ -682,6 +811,10 @@ export class Cell {
       );
       const weight = amount;
       const moleFraction = amount / totalAmount;
+      const surfaceScore = chromophoreWeight * (0.55 + moleFraction * 0.45);
+      if (surfaceScore > 0 && (!dominantSurface || surfaceScore > dominantSurface.score)) {
+        dominantSurface = { projection, score: surfaceScore };
+      }
       faceComponents.push({
         weight: chromophoreWeight,
         absorption: projection.spectralAbsorption,
@@ -722,16 +855,22 @@ export class Cell {
         : spectralEdgeRgb;
       const opticalDepth = clamp01((Math.log1p(visibleWeightTotal) - Math.log1p(16)) / (Math.log1p(5000) - Math.log1p(16)));
       const displayDepth = visibleWeightTotal > 0 ? clamp01(0.22 + opticalDepth * 0.78) : 1;
-      const rgb = mixRgb(
+      const dominantShare = clamp01((dominantSurface?.score || 0) / Math.max(0.000001, visibleWeightTotal));
+      const dominantRgb = dominantSurface?.projection?.rgb?.map(clamp01) || faceCompetitionRgb;
+      const dominantEdgeRgb = dominantSurface?.projection?.edgeRgb?.map(clamp01) || edgeCompetitionRgb;
+      const blendedFaceRgb = mixRgb(
         applyPigmentDepth(spectralRgb, displayDepth),
         applyPigmentDepth(faceCompetitionRgb, displayDepth),
-        0.78,
+        0.36,
       );
-      const edgeRgb = mixRgb(
+      const blendedEdgeRgb = mixRgb(
         applyPigmentDepth(spectralEdgeRgb, displayDepth),
         applyPigmentDepth(edgeCompetitionRgb, clamp01(displayDepth * 0.86 + 0.08)),
-        0.70,
+        0.34,
       );
+      const localCompetition = clamp01(0.46 + dominantShare * 0.42);
+      const rgb = mixRgb(blendedFaceRgb, applyPigmentDepth(dominantRgb, displayDepth), localCompetition);
+      const edgeRgb = mixRgb(blendedEdgeRgb, applyPigmentDepth(dominantEdgeRgb, clamp01(displayDepth * 0.86 + 0.08)), clamp01(localCompetition * 0.88));
       const rgbMax = Math.max(...rgb);
       const rgbMin = Math.min(...rgb);
       projection = {
@@ -846,8 +985,8 @@ export class Cell {
     return rgb;
   }
 
-  getPhaseProjection() {
-    const view = this.getChemistryView();
+  getPhaseProjection(viewOverride = null) {
+    const view = viewOverride || this.getChemistryView();
     const stiffness = clamp01(0.68 * view.rigidity + 0.20 * view.motifDominance + 0.12 * view.saturationPressure);
     const fluidity = clamp01(0.62 * view.mobility + 0.24 * view.transportAffinity + 0.14 * (1 - stiffness));
     const reactivity = clamp01(0.52 * view.reactivity + 0.24 * view.reactiveTail + 0.24 * view.reactionAffinity);
@@ -927,13 +1066,21 @@ export class Cell {
 
   getPollenCandidate() {
     let best = null;
-    for (const [id, item] of orderedMapEntries(this.chemicalContext, ([key, entry]) => `${structuralKeyOf(entry.chemical)}:${key}`)) {
+    let bestKey = "";
+    let bestId = "";
+    for (const [id, item] of this.chemicalContext.entries()) {
       if (!item?.chemical || item.amount < 1) continue;
       const affinity = this.getPollenChemicalAffinity(item.chemical);
       const reserve = clamp01(item.amount / 24);
       const score = affinity * reserve;
-      if (!best || score > best.score || (score === best.score && structuralKeyOf(item.chemical) < structuralKeyOf(best.item.chemical))) {
+      const key = structuralKeyOf(item.chemical);
+      const idKey = String(id);
+      if (!best
+        || score > best.score
+        || (score === best.score && (key < bestKey || (key === bestKey && idKey.localeCompare(bestId) < 0)))) {
         best = { id, item, affinity, score };
+        bestKey = key;
+        bestId = idKey;
       }
     }
     return best && best.score > 0 ? best : null;
@@ -993,15 +1140,17 @@ export class Cell {
       : [];
     const allocationHint = 1 + ((encoded[3] || 0) % 3);
     const required = 0.2 + cost * (0.8 + allocationHint * 0.35);
-    const resources = orderedMapEntries(this.chemicalContext, ([id, item]) => `${structuralKeyOf(item.chemical)}:${id}`)
-      .map(([id, item]) => {
-        const traits = item.chemical?.getTraitVector?.() || traitVectorFromDescriptor(item.chemical?.getDescriptor?.() || 0n);
-        const quality = clamp01(0.34 * traits[0] + 0.24 * traits[3] + 0.18 * traits[7] + 0.24 * traits[15]);
-        const reserve = this.getGrowthReserveAmount(item.chemical, item.amount);
-        const spendableAmount = Math.max(0, item.amount - reserve);
-        return { id, item, quality, reserve, spendableAmount, contribution: spendableAmount * Math.max(0.05, quality) };
-      })
-      .sort((a, b) => b.contribution - a.contribution || structuralKeyOf(a.item.chemical).localeCompare(structuralKeyOf(b.item.chemical)));
+    const resources = [];
+    for (const [id, item] of this.chemicalContext.entries()) {
+      const traits = item.chemical?.getTraitVector?.() || traitVectorFromDescriptor(item.chemical?.getDescriptor?.() || 0n);
+      const quality = clamp01(0.34 * traits[0] + 0.24 * traits[3] + 0.18 * traits[7] + 0.24 * traits[15]);
+      const reserve = this.getGrowthReserveAmount(item.chemical, item.amount);
+      const spendableAmount = Math.max(0, item.amount - reserve);
+      resources.push({ id, item, quality, reserve, spendableAmount, contribution: spendableAmount * Math.max(0.05, quality) });
+    }
+    resources.sort((a, b) => b.contribution - a.contribution
+      || structuralKeyOf(a.item.chemical).localeCompare(structuralKeyOf(b.item.chemical))
+      || String(a.id).localeCompare(String(b.id)));
     const entries = [];
     let remaining = required;
     for (const resource of resources) {
@@ -1071,15 +1220,15 @@ export class Cell {
     return this.graphWriter(data);
   }
 
-  getExpressionAddress() {
-    const promoterField = this.getPromoterField();
+  getExpressionAddress(promoterField = null) {
+    const field = promoterField || this.getPromoterField();
     const descriptorAddress = Array.from({ length: 8 }, (_, index) =>
       this.getDescriptorByte(index) * (index + 1)
     ).reduce((sum, value) => sum + value, 0);
     const topologyAddress = Array.from({ length: 8 }, (_, index) =>
       this.getTopologyByte(index) * (index + 9)
     ).reduce((sum, value) => sum + value, 0);
-    const chemistryAddress = promoterField.reduce((sum, value, index) => (
+    const chemistryAddress = field.reduce((sum, value, index) => (
       sum + Math.round(clamp01(value) * 4095) * (index * 13 + 17)
     ), 0);
     const developmentalAddress = Math.abs(Math.floor(this.activeGeneIndex)) * 17
@@ -1094,7 +1243,7 @@ export class Cell {
     if (genes.length === 0) return null;
     const field = this.getPromoterField();
     const contracts = this.genotype.getCompiledGeneContracts?.() || [];
-    const address = this.getExpressionAddress();
+    const address = this.getExpressionAddress(field);
     const addressIndex = Math.abs(Math.floor(address)) % genes.length;
     const windowRadius = Math.max(4, Math.min(24, Math.ceil(Math.sqrt(genes.length))));
     const windowedContracts = contracts.filter((contract) => {
@@ -1134,10 +1283,10 @@ export class Cell {
       : top;
     const selected = selectedEntry?.contract || null;
     const bestAffinity = selectedEntry?.affinity ?? -1;
-    const geneIndex = selected?.geneIndex ?? (Math.abs(Math.floor(this.getExpressionAddress())) % genes.length);
+    const geneIndex = selected?.geneIndex ?? (Math.abs(Math.floor(address)) % genes.length);
     this.currentGeneContract = selected || this.genotype.getCompiledGeneContracts?.()[geneIndex] || null;
     this.lastRegulation = {
-      address: this.getExpressionAddress(),
+      address,
       geneIndex,
       geneCount: genes.length,
       promoterAffinity: Math.max(0, bestAffinity),
@@ -1226,38 +1375,42 @@ export class Cell {
 
   getReactionEnvironment(request = null) {
     const temperatureC = Number.isFinite(this.environment?.temperature) ? this.environment.temperature : 25;
+    const view = this.getChemistryView();
     return {
       temperatureK: temperatureC + 273.15,
       catalyticDrive: clamp01(request?.catalyticDrive || 0),
-      fieldAlignment: this.getChemistryView().field,
-      pressure: this.getChemistryView().saturationPressure,
+      fieldAlignment: view.field,
+      pressure: view.saturationPressure,
       strainTolerance: 0.18,
     };
   }
 
   getReactionMoleculeCandidates(request = null) {
     const lobe = request?.contract?.receptorLobes?.[Math.abs(Math.floor(request?.lobeIndex || 0)) % 4];
-    return orderedMapEntries(this.chemicalContext, ([id, item]) => `${structuralKeyOf(item.chemical)}:${id}`)
-      .filter(([, item]) => item?.chemical && item.amount > 0.000001)
-      .map(([id, item]) => {
-        const traits = item.chemical.getTraitVector?.() || traitVectorFromDescriptor(item.chemical.getDescriptor?.() || 0n);
-        let affinity = clamp01(0.52 * (traits[5] || 0) + 0.24 * (traits[8] || 0) + 0.24 * (traits[14] || 0));
-        if (lobe) {
-          const vector = [traits[3], traits[4], traits[5], traits[6], traits[7], traits[8], traits[9], traits[12]];
-          const distanceSquared = vector.reduce((sum, value, index) => {
-            const delta = (value || 0) - (lobe.target[index] || 0);
-            return sum + delta * delta;
-          }, 0) / vector.length;
-          const motifs = item.chemical.getMotifSpectrum?.(2, 4) || [];
-          const motifAffinity = motifs.length
-            ? Math.max(...motifs.map((motif) => 1 - circularDistance(motif.hashUnit || 0, lobe.motifTarget || 0)))
-            : 0.5;
-          affinity = gaussianAffinity(distanceSquared, request.contract.receptorBandwidth) * (0.72 + motifAffinity * 0.28);
-        }
-        return { id, item, affinity, score: affinity * saturate(item.amount, 8) };
-      })
-      .sort((a, b) => b.score - a.score || structuralKeyOf(a.item.chemical).localeCompare(structuralKeyOf(b.item.chemical)))
-      .slice(0, REACTION_MOLECULE_LIMIT);
+    const candidates = [];
+    for (const [id, item] of this.chemicalContext.entries()) {
+      if (!item?.chemical || item.amount <= 0.000001) continue;
+      const traits = item.chemical.getTraitVector?.() || traitVectorFromDescriptor(item.chemical.getDescriptor?.() || 0n);
+      let affinity = clamp01(0.52 * (traits[5] || 0) + 0.24 * (traits[8] || 0) + 0.24 * (traits[14] || 0));
+      if (lobe) {
+        const vector = [traits[3], traits[4], traits[5], traits[6], traits[7], traits[8], traits[9], traits[12]];
+        const distanceSquared = vector.reduce((sum, value, index) => {
+          const delta = (value || 0) - (lobe.target[index] || 0);
+          return sum + delta * delta;
+        }, 0) / vector.length;
+        const motifs = item.chemical.getMotifSpectrum?.(2, 4) || [];
+        const motifAffinity = motifs.length
+          ? Math.max(...motifs.map((motif) => 1 - circularDistance(motif.hashUnit || 0, lobe.motifTarget || 0)))
+          : 0.5;
+        affinity = gaussianAffinity(distanceSquared, request.contract.receptorBandwidth) * (0.72 + motifAffinity * 0.28);
+      }
+      candidates.push({ id, item, affinity, score: affinity * saturate(item.amount, 8) });
+    }
+    candidates.sort((a, b) => b.score - a.score
+      || structuralKeyOf(a.item.chemical).localeCompare(structuralKeyOf(b.item.chemical))
+      || String(a.id).localeCompare(String(b.id)));
+    if (candidates.length > REACTION_MOLECULE_LIMIT) candidates.length = REACTION_MOLECULE_LIMIT;
+    return candidates;
   }
 
   requestReaction(request = null) {
@@ -1350,12 +1503,54 @@ export class Cell {
     if (!externalChemicals) return;
     let absorbed = 0;
     const membrane = options.membrane || null;
-
-    for (const [, externalItem] of orderedMapEntries(externalChemicals, ([id, item]) => `${structuralKeyOf(item.chemical)}:${id}`)) {
-      absorbed += this.absorbChemical(externalItem.chemical, externalItem.amount, rate, externalItem, {
+    const absorptionRate = rate === undefined ? 1.0 : rate;
+    const absorbItem = (externalItem, planned = null) => {
+      const chemical = externalItem?.chemical;
+      const availableAmount = externalItem?.amount;
+      if (!chemical || availableAmount <= 0.000001) return;
+      const matchingPlan = planned?.chemical === chemical ? planned : null;
+      const absorptionFactor = this.getChemicalAbsorptionFactor(
+        chemical,
         membrane,
+        matchingPlan?.traits,
+        matchingPlan?.absorptionProfile,
+      );
+      if (absorptionFactor <= 0) return;
+      const rawAmount = availableAmount * absorptionFactor * absorptionRate;
+      absorbed += this.storeChemical(chemical, rawAmount, externalItem, {
         deferChange: true,
+        registeredChemical: matchingPlan?.registeredChemical,
       });
+    };
+
+    if (options.orderedChemicals) {
+      const plannedIds = options.orderedChemicalIds
+        || new Set(options.orderedChemicals.map((planned) => planned.id));
+      let hasUnplanned = false;
+      for (const id of externalChemicals.keys()) {
+        if (!plannedIds.has(id)) {
+          hasUnplanned = true;
+          break;
+        }
+      }
+      if (hasUnplanned) {
+        const plannedById = options.orderedChemicalById
+          || new Map(options.orderedChemicals.map((planned) => [planned.id, planned]));
+        for (const [id, externalItem] of orderedMapEntries(
+          externalChemicals,
+          ([entryId, item]) => `${structuralKeyOf(item.chemical)}:${entryId}`,
+        )) {
+          absorbItem(externalItem, plannedById.get(id));
+        }
+      } else {
+        for (const planned of options.orderedChemicals) {
+          absorbItem(externalChemicals.get(planned.id), planned);
+        }
+      }
+    } else {
+      for (const [, externalItem] of orderedMapEntries(externalChemicals, ([id, item]) => `${structuralKeyOf(item.chemical)}:${id}`)) {
+        absorbItem(externalItem);
+      }
     }
     if (absorbed > 0) this.markChemistryChanged();
   }
@@ -1371,7 +1566,9 @@ export class Cell {
 
   storeChemical(chemical, amount, sourceItem = null, options = {}) {
     if (!chemical || !Number.isFinite(amount) || amount <= 0.000001) return 0;
-    const registered = ChemicalRegistry.register(chemical);
+    const registered = options.registeredChemical === chemical
+      ? chemical
+      : ChemicalRegistry.register(chemical);
     const amountToStore = sourceItem
       ? Math.min(amount, Math.max(0, Number(sourceItem.amount) || 0))
       : amount;
@@ -1439,82 +1636,75 @@ export class Cell {
     const sourceSnapshot = chemistryViews?.get(this.id);
     const view = snapshotView(sourceSnapshot, this);
     const membrane = snapshotMembrane(sourceSnapshot, this);
-    const transferStrength = clamp01(
-      0.38 * view.transportAffinity
-      + 0.18 * view.permeability
-      + 0.15 * view.mobilePolarPool
-      + 0.09 * (1 - view.saturationPressure)
-      + 0.12 * membrane.transfer
-      + 0.08 * membrane.permeability
-    );
+    const transferStrength = sourceSnapshot?.transferStrength
+      ?? this.getChemicalTransferProjection(view, membrane).strength;
     if (transferStrength < 0.1) return [];
 
-    const orderedNeighbors = [...neighbors]
-      .filter(Boolean)
-      .sort((a, b) => a.id - b.id);
-    const weightedNeighbors = orderedNeighbors
-      .map((neighbor) => {
-        const neighborSnapshot = chemistryViews?.get(neighbor.id);
-        const neighborView = snapshotView(neighborSnapshot, neighbor);
-        const neighborMembrane = snapshotMembrane(neighborSnapshot, neighbor);
-        return {
-          neighbor,
-          receptivity: clamp01(
-            0.34 * neighborView.permeability
-            + 0.22 * neighborView.transportAffinity
-            + 0.16 * (1 - neighborView.saturationPressure)
-            + 0.10 * neighborView.mobilePolarPool
-            + 0.12 * neighborMembrane.permeability
-            + 0.06 * neighborMembrane.transfer
-          ),
-        };
-      })
-      .filter((entry) => entry.receptivity >= 0.01);
+    const orderedNeighbors = neighbors === this._neighborCache && this._neighborCacheValid
+      ? neighbors
+      : [...neighbors].filter(Boolean).sort((a, b) => a.id - b.id);
+    const weightedNeighbors = [];
+    for (const neighbor of orderedNeighbors) {
+      const neighborSnapshot = chemistryViews?.get(neighbor.id);
+      const neighborView = snapshotView(neighborSnapshot, neighbor);
+      const neighborMembrane = snapshotMembrane(neighborSnapshot, neighbor);
+      const receptivity = neighborSnapshot?.transferReceptivity
+        ?? neighbor.getChemicalTransferProjection(neighborView, neighborMembrane).receptivity;
+      if (receptivity < 0.01) continue;
+      weightedNeighbors.push({
+        neighbor,
+        snapshotMass: neighborSnapshot ? snapshotMass(neighborSnapshot, neighbor) : null,
+        receptivity,
+      });
+    }
     if (weightedNeighbors.length === 0) return [];
 
     const sourceMass = snapshotMass(sourceSnapshot, this);
-    const transferable = orderedMapEntries(this.chemicalContext, ([id, item]) => `${structuralKeyOf(item.chemical)}:${id}`)
-      .map(([id, item]) => {
-        const transferability = this.getChemicalTransferFactor(item.chemical);
-        return {
-          id,
-          item,
-          transferability,
-          score: (Number(item.amount) || 0) * transferability,
-        };
-      })
-      .filter((entry) => entry.score > 0.000001 && entry.transferability > 0.01)
-      .sort((a, b) => b.score - a.score || structuralKeyOf(a.item.chemical).localeCompare(structuralKeyOf(b.item.chemical)) || String(a.id).localeCompare(String(b.id)))
-      .slice(0, TRANSFER_CHEMICAL_LIMIT);
+    const transferable = [];
+    for (const [id, item] of this.chemicalContext.entries()) {
+      const transferability = this.getChemicalTransferFactor(item.chemical);
+      const score = (Number(item.amount) || 0) * transferability;
+      if (score <= 0.000001 || transferability <= 0.01) continue;
+      transferable.push({ id, item, transferability, score });
+    }
+    transferable.sort((a, b) => b.score - a.score
+      || structuralKeyOf(a.item.chemical).localeCompare(structuralKeyOf(b.item.chemical))
+      || String(a.id).localeCompare(String(b.id)));
+    if (transferable.length > TRANSFER_CHEMICAL_LIMIT) transferable.length = TRANSFER_CHEMICAL_LIMIT;
 
     const events = [];
     for (const { id, item, transferability } of transferable) {
       if (item.amount <= 0.000001) continue;
 
       const sourceConcentration = item.amount / sourceMass;
-      const neighborTargets = weightedNeighbors
-        .map(({ neighbor, receptivity }) => {
-          const neighborMass = snapshotMass(chemistryViews?.get(neighbor.id), neighbor);
-          const neighborAmount = neighbor.chemicalContext.get(id)?.amount || 0;
-          const neighborConcentration = neighborAmount / neighborMass;
-          const gradient = sourceConcentration - neighborConcentration;
-          if (gradient <= 0) return null;
-          const gradientDrive = clamp01(gradient / Math.max(sourceConcentration, 0.000001));
-          const weight = receptivity * gradientDrive;
-          return weight > 0.000001 ? { neighbor, weight } : null;
-        })
-        .filter(Boolean);
-      const targetTotal = neighborTargets.reduce((sum, entry) => sum + entry.weight, 0);
+      const neighborTargets = [];
+      let targetTotal = 0;
+      for (const { neighbor, receptivity, snapshotMass: cachedMass } of weightedNeighbors) {
+        const neighborMass = cachedMass ?? snapshotMass(chemistryViews?.get(neighbor.id), neighbor);
+        const neighborAmount = neighbor.chemicalContext.get(id)?.amount || 0;
+        const neighborConcentration = neighborAmount / neighborMass;
+        const gradient = sourceConcentration - neighborConcentration;
+        if (gradient <= 0) continue;
+        const gradientDrive = clamp01(gradient / Math.max(sourceConcentration, 0.000001));
+        const weight = receptivity * gradientDrive;
+        if (weight <= 0.000001) continue;
+        neighborTargets.push({ neighbor, weight });
+        targetTotal += weight;
+      }
       if (targetTotal <= 0) continue;
 
       const totalToTransfer = Math.min(item.amount, item.amount * transferStrength * transferability * 0.14);
       if (totalToTransfer <= 0.000001) continue;
+      const registeredChemical = ChemicalRegistry.isCanonical(item.chemical) ? item.chemical : null;
       let moved = 0;
       const touchedNeighbors = new Set();
       for (const { neighbor, weight } of neighborTargets) {
         const targetAmount = totalToTransfer * (weight / targetTotal);
         if (targetAmount <= 0.000001) continue;
-        const stored = neighbor.storeChemical(item.chemical, targetAmount, null, { deferChange: true });
+        const stored = neighbor.storeChemical(item.chemical, targetAmount, null, {
+          deferChange: true,
+          registeredChemical,
+        });
         if (stored > 0.000001) {
           moved += stored;
           touchedNeighbors.add(neighbor);
