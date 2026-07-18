@@ -48,6 +48,12 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-18] Unblocked contextless lineage deletion and resilient Garden removal.
+     Files changed: api/lineages.ts, src/components/lab/PhytoLab.vue, tests/e2e/lineageGardenJourney.spec.ts, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/lab/README.md (COMPONENT), src/store/README.md (COMPONENT), TODO.org
+     Notes: Subtree deletion is now projected as a local workspace-object action whenever the selected node is deletable, independent of missing or stale selected chemistry. Garden removal still checks exact composition and growth revision, but malformed browser biology no longer blocks unplacing; the API accepts a valid age-zero payload, derives one from the retained target, or clears current biology so later placement can reinitialize. E2E lifecycle coverage now includes invalid removal biology. Full MVP tests, E2E tests, and Vue typechecking pass.
+     Status: WAITING
+
      [2026-07-18] Kept Garden geometry at its displayed age and recovered purchased staging slots.
      Files changed: api/lineages.ts, src/components/GardenTab.vue, src/contracts/gardenState.js, src/store/gardenStore.js, tests/mvp/applicationContracts.spec.ts, tests/mvp/gardenRevisionWiring.spec.ts, tests/mvp/persistenceContracts.spec.ts
      Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), src/components/README.md, src/contracts/README.md, src/store/README.md (COMPONENT), TODO.org
