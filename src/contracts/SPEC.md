@@ -9,7 +9,7 @@ This document defines the target product contract. `MUST`, `MUST NOT`, and `MAY`
 1. Every genotype or chemical context shown in a user's Lab, phylogenetic tree, or Garden MUST be owned by that Telegram account. Global Market/catalog results are not owned until acquired.
 2. A locally created genotype or context is an original user-owned app object, not a copy.
 3. Genotypes and chemical contexts are immutable. Mutation, crossover, or chemical editing creates a new object with a new identity; it never rewrites an existing object.
-4. A flower is a composition of `(genotype, selected chemical context)`. The genotype, context, and lineage ancestry remain immutable; links and selection between them are separate relations.
+4. In the application, a flower composition is identified exactly by `(nodeId, contextId)`: one immutable genotype node and one selected immutable chemical context. The genotype, context, and lineage ancestry remain immutable; links and selection between them are separate relations.
 5. Visibility inside the user workspace is sufficient app-ownership evidence. Workspace actions MUST NOT reject an object because its creator, minter, or current chain owner is different.
 6. Ownership is assigned when a local draft is created, not when it is later persisted.
 
@@ -70,16 +70,20 @@ Creator and minter fields are provenance. They MUST NOT replace ownership of app
 
 1. Any composition of a user-owned genotype object and user-owned context object MAY be minted when that exact composition has no chain link.
 2. A composition that already has a chain link is already minted and MUST be presented as such rather than rejected by an ownership gate.
-3. Minting creates an immutable chain copy containing the selected genotype, selected context hash, required ancestry, and the exact thumbnail content digest, then records a provenance link back to the app objects.
-4. Minting MUST NOT convert, mutate, remove, or transfer the local original or acquired app copy used as its source.
-5. The resulting TON DNA asset is owned by the minting wallet. Transferring it changes wallet ownership but does not silently delete previously retained app objects.
-6. Acquiring a chain asset or non-exclusive lineage access creates immutable Telegram-account app copies. Chain-owner-only operations still require proof from the current wallet.
-7. On first use of a context hash, minting MUST supply the exact canonical serialized context whose SHA-256 is that hash. The DNA contract stores that serialization once in its immutable shared context registry; later DNA references the existing registry entry and MUST NOT overwrite it.
-8. A registered context is canonical chain data shared by every referencing DNA, not a separately transferable wallet asset. Standalone transferable context assets are deferred.
-9. A thumbnail belongs to one exact `(genotype, selected context)` chain composition. Before a wallet request opens, the server MUST pin the exact bounded 128 px WebP bytes to IPFS and return their SHA-256 digest.
-10. The mint message MUST contain that thumbnail digest. Its CID is CIDv1 using the raw codec and SHA2-256 multihash, so the public IPFS identity can be reconstructed from chain data without Supabase.
-11. Mint attachment and recovery MUST verify genotype, ancestry, effective context, and thumbnail digest before linking a chain copy to app records.
-12. Supabase MAY project/cache canonical chain chemistry, composition links, and IPFS metadata, but a missing projection MUST be recoverable from TON plus IPFS and MUST NOT hide a valid minted composition.
+3. Every app `nodeId` sent to chain MUST be a UUID v4 mapped reversibly to one unsigned 128-bit value. The first composition for that id registers its immutable genotype, complete parent DNA set, and primary parent; every later composition MUST match and reuse the registered node record.
+4. DNA Store MUST enforce at most one DNA entry for each `(nodeId, contextHash)` pair. Because both original and acquired app copies may create alternative compositions, the first valid chain transaction for an unminted pair claims that global pair; app preflight does not reserve it. Preflight and uncertain-transaction recovery MUST query that exact composition index instead of inferring identity from genotype or scanning historical DNA ranges.
+5. Minting creates an immutable chain copy containing the stable node id, selected genotype, selected context hash, required ancestry, and exact thumbnail content digest, then records a provenance link back to the app objects.
+6. Minting MUST NOT convert, mutate, remove, or transfer the local original or acquired app copy used as its source.
+7. The resulting TON DNA asset is owned by the minting wallet. Transferring it changes wallet ownership but does not silently delete previously retained app objects.
+8. Acquiring a chain asset or non-exclusive lineage access creates immutable Telegram-account app copies. Every API operation that relies on current TON ownership MUST require a cryptographic wallet proof bound to the authenticated Telegram account, expected application domain, and configured network; a caller-supplied address is not proof.
+9. On first use of a context hash, minting MUST supply the exact canonical serialized context whose SHA-256 is that hash. The DNA contract stores that serialization once in its immutable shared context registry; later DNA references the existing registry entry and MUST NOT overwrite it.
+10. A registered context is canonical chain data shared by every referencing DNA, not a separately transferable wallet asset. Standalone transferable context assets are deferred.
+11. A thumbnail belongs to one exact application `(nodeId, contextId)` chain composition. Before a wallet request opens, the server MUST validate and pin the exact static 128x128 WebP bytes to IPFS and return their SHA-256 digest.
+12. The mint message MUST contain that thumbnail digest. Its CID is CIDv1 using the raw codec and SHA2-256 multihash, so the public IPFS identity can be reconstructed from chain data without Supabase.
+13. Mint attachment and recovery MUST verify proved owner, stable node id, genotype, exact ancestry, effective context, and thumbnail digest before linking a chain copy to app records.
+14. Supabase MAY project/cache canonical chain chemistry, composition links, and IPFS metadata, but a missing projection MUST be rebuilt from TON. Projection MUST retrieve and verify the exact IPFS bytes against the chain digest before catalog eligibility. Deterministically invalid entries MUST be excluded without treating transient gateway or RPC failures as permanent corruption.
+15. An application mint marker MUST bind a unique marker id, proved wallet, complete immutable composition tuple, and the exact server-issued TonConnect `validUntil`. Uncertain submission MUST query the unique composition first; an empty result permits marker expiry only after the transaction deadline plus a finality margin and an atomic comparison with the complete current marker.
+16. Edenica MUST reject a canonical `fc01` application genotype larger than 16,000 UTF-8 bytes before wallet submission, even when the lower-level contract cell limit could accept it.
 
 ## Garden Lifecycle
 
@@ -124,6 +128,9 @@ A geometry cache key MUST include the user-owned composition, biological age, to
 - Every genotype shown in Lab, the phylogenetic tree, or Garden can be placed and can participate in context compositions because it is user-owned.
 - Acquiring DNA materializes immutable genotype and context app copies and permits local composition, branching, and placement.
 - Minting preserves its source app objects and links the exact selected genotype/context composition to an immutable chain copy.
+- A stable node can be minted under multiple contexts while its chain genotype and ancestry remain identical, and the same exact node/context composition cannot be minted twice.
+- Clearing Supabase projections does not remove chain discovery: valid DNA, canonical chemistry, exact ancestry, and verified thumbnail identity can be reconstructed from TON plus IPFS.
+- No wallet-sensitive API action trusts an address supplied by the caller; the address must come from a valid Telegram-scoped TonConnect proof session.
 - Context-link deletion cannot orphan inherited descendants.
 - Garden removal resets Garden growth without deleting genotype, context, or lineage data.
 - A second device can reconstruct the current Garden flower from Supabase biology by running client relaxation without server-stored baked geometry.
