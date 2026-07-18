@@ -1,5 +1,14 @@
 * Edenica Project TODO
 
+** Implement chain-authoritative chemistry and composition thumbnails [WAITING]
+   Store each canonical chemical context once in DNA Store v4, mint exact genotype/context compositions with deterministic IPFS thumbnail identities, and recover minted assets when Supabase projections are absent.
+
+*** Agent Notes
+    [2026-07-18] Integrated DNA Store v4 chemistry, composition preview, and chain-recovery contracts
+    Files changed: api/_utils/ipfs.ts, api/_utils/lineage.ts, api/_utils/lineageWorkspace.ts, api/_utils/previews.ts, api/_utils/tonCatalog.ts, api/lineages.ts, api/market.ts, api/previews.ts, src/contracts/ipfs.js, src/contracts/lineage.js, src/store/DnaStore_DnaStore.ts, src/store/devSession.js, src/store/flowerStore.js, src/store/index.js, src/store/lineageStore.js, src/store/previewStore.js, src/components/lab/PhytoLab.vue, supabase/migrations/202607180001_chain_composition_workspace_indexes.sql, tests/mvp/applicationContracts.spec.ts, tests/mvp/devSession.spec.ts, tests/mvp/ipfs.spec.ts, tests/mvp/lineageContextEncoding.spec.ts, tests/mvp/marketStateContracts.spec.ts, tests/mvp/persistenceContracts.spec.ts, tests/mvp/previews.spec.ts, tests/mvp/tonCatalogContracts.spec.ts, tests/mvp/tonMintPayload.spec.ts
+    Docs updated: README.md (SYSTEM), api/README.md, src/contracts/README.md, src/contracts/SPEC.md, src/store/README.md, src/components/lab/README.md, src/components/market/README.md, supabase/README.md (COMPONENT)
+    Notes: TON is authoritative for minted genotype, ancestry, canonical context bytes, and thumbnail digest; IPFS is authoritative for minted WebP bytes; Supabase retains private pre-mint bytes plus replaceable application projections. Wallet submission starts only after exact 128x128 WebP pinning and context/hash verification. Review status remains WAITING.
+
 ** Refactor data model and app local state [WAITING]
    Rename project documentation files to README.md everywhere, including links and mentions.
    Need to develop data models, mostly lineage format and ownership, user data and local app state as contracts that will serve as foundation for top layers. Cover with tests. Reflect it in README files so that further development can rely on it.
@@ -9,6 +18,12 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-18] Kept Garden geometry at its displayed age and recovered purchased staging slots.
+     Files changed: api/lineages.ts, src/components/GardenTab.vue, src/contracts/gardenState.js, src/store/gardenStore.js, tests/mvp/applicationContracts.spec.ts, tests/mvp/gardenRevisionWiring.spec.ts, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), src/components/README.md, src/contracts/README.md, src/store/README.md (COMPONENT), TODO.org
+     Notes: Age-zero and pre-surface Garden states no longer render the retained Lab target mesh; they use a selectable seed marker until the exact current biology produces a surface. Geometry cache v2 rejects target-contaminated v1 entries. Garden listing, purchase, and placement reconcile capacity across gardenState, retained normalized user count, and assigned slots, while a successful listing replaces stale browser capacity. Focused Garden/state tests and Vue typechecking pass; the full MVP run has two unrelated failures in concurrent chemistry changes.
+     Status: WAITING
+
      [2026-07-17] Restored the minimal TonConnect request accepted by the Android wallet.
      Files changed: src/store/flowerStore.js, tests/mvp/tonCatalogContracts.spec.ts
      Docs updated: src/store/README.md (COMPONENT), TODO.org

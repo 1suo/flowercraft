@@ -27,7 +27,7 @@ Single deployable web application.
 - **TonConnect** (`src/tonconnect/`): Vue provider/button adapter around the official TonConnect UI client; DNA transaction validation and execution remain in the state layer.
 - **Application Contracts** (`src/contracts/`): Environment-neutral ownership, snapshot revision, Garden reconciliation, and UI action-state projections shared by the frontend and API.
 - **UI Components** (`src/components/`) ...
-- **Garden** (`src/components/GardenTab.vue`, `src/store/gardenStore.js`): A top-level passive-growth view backed server-side by biological state/topology and layout metadata. The shared Lab lineage tree places grown genotypes into cells; removing a flower unplaces it and resets Garden growth/output without deleting its lineage. Relaxed/baked coordinates remain browser-local.
+- **Garden** (`src/components/GardenTab.vue`, `src/store/gardenStore.js`): A top-level passive-growth view backed server-side by target/current biological state and authoritative purchased layout capacity. Placement initializes independent age-zero biology; only an exact current-age browser mesh may render, while the retained Lab mesh remains separate. Removing a flower resets Garden growth/output without deleting its lineage.
 - **Field Guide** (`src/guide/`): Shared static guide content rendered as an in-app tab and as a standalone static entry.
 - **Generated Data** (`src/data/`) ...
 

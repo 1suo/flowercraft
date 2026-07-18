@@ -70,12 +70,16 @@ Creator and minter fields are provenance. They MUST NOT replace ownership of app
 
 1. Any composition of a user-owned genotype object and user-owned context object MAY be minted when that exact composition has no chain link.
 2. A composition that already has a chain link is already minted and MUST be presented as such rather than rejected by an ownership gate.
-3. Minting creates an immutable chain copy containing the selected genotype, selected context hash, and required ancestry, then records a provenance link back to the app objects.
+3. Minting creates an immutable chain copy containing the selected genotype, selected context hash, required ancestry, and the exact thumbnail content digest, then records a provenance link back to the app objects.
 4. Minting MUST NOT convert, mutate, remove, or transfer the local original or acquired app copy used as its source.
 5. The resulting TON DNA asset is owned by the minting wallet. Transferring it changes wallet ownership but does not silently delete previously retained app objects.
 6. Acquiring a chain asset or non-exclusive lineage access creates immutable Telegram-account app copies. Chain-owner-only operations still require proof from the current wallet.
-7. Full chemical-context graphs remain in Supabase under their canonical hash. The current DNA contract stores and references that hash; it does not make the context a separately transferable asset.
-8. Standalone context assets are deferred. If introduced, minting one creates a wallet-owned chain copy while preserving the local context original or acquired app copy and its links.
+7. On first use of a context hash, minting MUST supply the exact canonical serialized context whose SHA-256 is that hash. The DNA contract stores that serialization once in its immutable shared context registry; later DNA references the existing registry entry and MUST NOT overwrite it.
+8. A registered context is canonical chain data shared by every referencing DNA, not a separately transferable wallet asset. Standalone transferable context assets are deferred.
+9. A thumbnail belongs to one exact `(genotype, selected context)` chain composition. Before a wallet request opens, the server MUST pin the exact bounded 128 px WebP bytes to IPFS and return their SHA-256 digest.
+10. The mint message MUST contain that thumbnail digest. Its CID is CIDv1 using the raw codec and SHA2-256 multihash, so the public IPFS identity can be reconstructed from chain data without Supabase.
+11. Mint attachment and recovery MUST verify genotype, ancestry, effective context, and thumbnail digest before linking a chain copy to app records.
+12. Supabase MAY project/cache canonical chain chemistry, composition links, and IPFS metadata, but a missing projection MUST be recoverable from TON plus IPFS and MUST NOT hide a valid minted composition.
 
 ## Garden Lifecycle
 
