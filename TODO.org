@@ -754,6 +754,13 @@
      Status: WAITING
 
 *** Agent Notes
+     [2026-07-18] Added explicit workspace-context repair for retained lineage objects.
+     Files changed: supabase/migrations/202607180005_repair_workspace_context_links.sql, tests/mvp/lineagePermissionWiring.spec.ts
+     Docs updated: supabase/README.md, TODO.org
+     Notes: The migration derives missing `users/{id}/contextObjects` only from authenticated workspace lineage objects' selected context, context links, and chain links, joined to canonical `chemicalContexts`. It intentionally does not infer ownership from creator/provenance metadata, Garden placement, Market, or entitlements. The focused lineage permission wiring test passes.
+     Status: WAITING
+
+*** Agent Notes
      [2026-07-13] Made the authenticated header and TonConnect control persistent across tab navigation.
      Files changed: src/App.vue, src/components/ChemistryTab.vue, src/components/evolution/EvolutionTab.vue, src/components/lab/PhytoLab.vue, src/components/layout/PremiumGate.vue, src/components/market/DnaMarket.vue, src/components/social/SocialHub.vue, src/guide/GuideTab.vue, tests/mvp/persistenceContracts.spec.ts
      Docs updated: README.md (SYSTEM level), src/components/README.md (COMPONENT level), TODO.org
