@@ -35,10 +35,11 @@ describe('lineage workspace ownership wiring', () => {
   });
 
   it('repairs missing context objects only from explicit persisted workspace links', () => {
-    expect(workspaceContextRepairSource).toMatch(/users\/%\/lineageObjects\/%[\s\S]*selectedContextId[\s\S]*contextLinks[\s\S]*chainLinks/);
+    expect(workspaceContextRepairSource).toMatch(/lineageObjects[\s\S]*selectedContextId[\s\S]*contextLinks[\s\S]*chainLinks/);
+    expect(workspaceContextRepairSource).toMatch(/object ->> 'ownerUserId' = user_id[\s\S]*object ->> 'nodeId' = node_id/);
     expect(workspaceContextRepairSource).toMatch(/collection_path = 'chemicalContexts'[\s\S]*users\/%s\/contextObjects\/%s/);
     expect(workspaceContextRepairSource).toMatch(/on conflict \(path\) do nothing/);
-    expect(workspaceContextRepairSource).not.toMatch(/creatorId|createdByUserId|mintedByUserId|ownerUserId'\)|\/garden\/|entitlement|market/i);
+    expect(workspaceContextRepairSource).not.toMatch(/creatorId|createdByUserId|mintedByUserId|\/garden\/|entitlement|market/i);
   });
 
   it('persists owned drafts before deleting an explicit workspace subtree', () => {
