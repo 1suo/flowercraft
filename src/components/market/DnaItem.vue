@@ -18,6 +18,7 @@
     <div class="actions">
       <span class="commerce-label">{{ walletOwnsDna ? 'Wallet DNA' : item.isForSale ? 'Fixed-price TON sale' : 'Not for sale' }}</span>
       <template v-if="walletOwnsDna">
+        <button v-if="!appAccessSeller" type="button" class="fc-control fc-control-chain-primary" :disabled="!actions.acquire.enabled" :title="actionTitle('acquire')" @click="trigger('acquire', 'acquire', item)">Add to Lab</button>
         <label class="price-field"><span>TON</span><input v-model.number="priceTon" type="number" min="0.01" step="0.01" aria-label="TON price" /></label>
         <button type="button" class="fc-control fc-control-chain" :disabled="!actions.list.enabled" :title="actionTitle('list')" @click="trigger('list', 'price', item, priceTon)">{{ item.isForSale ? 'Update price' : 'List for sale' }}</button>
         <button v-if="item.isForSale" type="button" class="fc-control" :disabled="!actions.unlist.enabled" :title="actionTitle('unlist')" @click="trigger('unlist', 'unlist', item)">Unlist</button>
@@ -43,7 +44,7 @@ import { auctionMinimumBid } from '../../contracts/economy.js';
 import { sameTonAddress } from '../../contracts/tonAddress.js';
 import FlowerThumbnail from '../ui/FlowerThumbnail.vue';
 const props = withDefaults(defineProps<{ item: any; selected?: boolean; busy?: boolean; walletAddress?: string; walletReady?: boolean; walletReason?: string }>(), { busy: false, walletAddress: '', walletReady: false, walletReason: '' });
-const emit = defineEmits(['center', 'buy', 'price', 'unlist', 'auction', 'bid', 'settle', 'cancel']);
+const emit = defineEmits(['center', 'acquire', 'buy', 'price', 'unlist', 'auction', 'bid', 'settle', 'cancel']);
 const store = useStore();
 const priceFromNano = (value: unknown) => Number(BigInt(String(value || '0'))) / 1e9 || 0.1;
 const priceTon = ref(priceFromNano(props.item.tonPriceNano));
@@ -88,8 +89,8 @@ const actions = computed(() => projectMarketActions({
   minimumBid: minimumBid.value,
   currentBidEscrow: currentBidEscrow.value,
 }));
-type CommerceEvent = 'buy' | 'price' | 'unlist' | 'auction' | 'bid' | 'settle' | 'cancel';
-type CommerceAction = 'list' | 'unlist' | 'buy' | 'auction' | 'bid' | 'settle' | 'cancel';
+type CommerceEvent = 'acquire' | 'buy' | 'price' | 'unlist' | 'auction' | 'bid' | 'settle' | 'cancel';
+type CommerceAction = 'acquire' | 'list' | 'unlist' | 'buy' | 'auction' | 'bid' | 'settle' | 'cancel';
 const trigger = (action: CommerceAction, event: CommerceEvent, ...args: any[]) => {
   if (!actions.value[action].enabled) return;
   emit(event, ...args);

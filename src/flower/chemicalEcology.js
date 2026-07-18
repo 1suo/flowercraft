@@ -31,17 +31,6 @@ function canonicalEntries(sourceEntries) {
   return [...grouped.values()].sort((left, right) => left.key.localeCompare(right.key));
 }
 
-function softHighTail(entries, traitIndex) {
-  let numerator = 0;
-  let denominator = 0;
-  for (const entry of entries) {
-    const value = clamp01(entry.traits[traitIndex] || 0);
-    numerator += entry.amount * value * value;
-    denominator += entry.amount * value;
-  }
-  return denominator > 1e-12 ? clamp01(numerator / denominator) : 0;
-}
-
 export function aggregateChemicalEcology(sourceEntries = []) {
   const ecology = new Float32Array(64);
   const entries = canonicalEntries(sourceEntries);
@@ -62,8 +51,30 @@ export function aggregateChemicalEcology(sourceEntries = []) {
 
   const siteWeighted = new Float32Array(8);
   let siteWeight = 0;
+  const tailNumerators = new Array(TAIL_TRAITS.length).fill(0);
+  const tailDenominators = new Array(TAIL_TRAITS.length).fill(0);
+  let energyFlux = 0;
+  let transportFlux = 0;
+  let sizeMass = 0;
+  let atomMass = 0;
+  let entropy = 0;
+  for (const entry of entries) {
+    for (let index = 0; index < TAIL_TRAITS.length; index++) {
+      const value = clamp01(entry.traits[TAIL_TRAITS[index]] || 0);
+      tailNumerators[index] += entry.amount * value * value;
+      tailDenominators[index] += entry.amount * value;
+    }
+    energyFlux += entry.amount * (entry.traits[3] || 0) * (entry.traits[8] || 0);
+    transportFlux += entry.amount * (entry.traits[2] || 0) * (entry.traits[4] || 0) * (entry.traits[6] || 0);
+    sizeMass += entry.amount * (entry.traits[0] || 0);
+    atomMass += entry.amount * (entry.chemical?.nodes?.length || 0);
+    const probability = entry.amount / totalAmount;
+    if (probability > 0) entropy -= probability * Math.log(probability);
+  }
   for (let index = 0; index < TAIL_TRAITS.length; index++) {
-    ecology[32 + index] = softHighTail(entries, TAIL_TRAITS[index]);
+    ecology[32 + index] = tailDenominators[index] > 1e-12
+      ? clamp01(tailNumerators[index] / tailDenominators[index])
+      : 0;
   }
 
   for (const entry of entries) {
@@ -85,33 +96,22 @@ export function aggregateChemicalEcology(sourceEntries = []) {
   }
 
   ecology[40] = ecology[34];
-  ecology[41] = saturate(entries.reduce((sum, entry) => (
-    sum + entry.amount * (entry.traits[3] || 0) * (entry.traits[8] || 0)
-  ), 0), 4);
-  ecology[42] = saturate(entries.reduce((sum, entry) => (
-    sum + entry.amount * (entry.traits[2] || 0) * (entry.traits[4] || 0) * (entry.traits[6] || 0)
-  ), 0), 4);
+  ecology[41] = saturate(energyFlux, 4);
+  ecology[42] = saturate(transportFlux, 4);
   ecology[43] = ecology[7];
   ecology[44] = clamp01(Math.sqrt(ecology[23] || 0));
   ecology[45] = saturate(totalAmount, 8);
-  ecology[46] = saturate(entries.reduce((sum, entry) => sum + entry.amount * (entry.traits[0] || 0), 0), 8);
+  ecology[46] = saturate(sizeMass, 8);
   ecology[47] = clamp01(ecology[45] * (0.5 + 0.5 * ecology[46]) * (0.5 + 0.5 * ecology[1]));
   if (siteWeight > 0) {
     for (let index = 0; index < 7; index++) ecology[48 + index] = clamp01(siteWeighted[index] / siteWeight);
   }
   ecology[55] = saturate(siteWeight, 8);
 
-  let entropy = 0;
-  for (const entry of entries) {
-    const probability = entry.amount / totalAmount;
-    if (probability > 0) entropy -= probability * Math.log(probability);
-  }
   const effectiveSpecies = Math.exp(entropy);
   ecology[56] = clamp01((effectiveSpecies - 1) / 15);
   ecology[57] = entries.length > 1 ? clamp01(entropy / Math.log(entries.length)) : 0;
-  ecology[58] = saturate(entries.reduce((sum, entry) => (
-    sum + entry.amount * (entry.chemical?.nodes?.length || 0)
-  ), 0) / totalAmount, 8);
+  ecology[58] = saturate(atomMass / totalAmount, 8);
   ecology[59] = clamp01(0.35 * ecology[5] + 0.25 * ecology[40] + 0.2 * ecology[48] + 0.2 * ecology[52]);
   ecology[60] = clamp01(0.35 * ecology[6] + 0.25 * ecology[2] + 0.2 * ecology[42] + 0.2 * (1 - ecology[47]));
   ecology[61] = clamp01(0.35 * ecology[15] + 0.25 * ecology[4] + 0.2 * ecology[12] + 0.2 * ecology[33]);

@@ -192,6 +192,16 @@ export function projectMarketActions(input = {}) {
           : 'Not enough coins for this bid increase.';
 
   return Object.freeze({
+    acquire: wallet({
+      available: walletOwnsDna && lineageAvailable && !appAccessSeller,
+      reason: !lineageAvailable
+        ? 'Lineage metadata is unavailable.'
+        : !walletOwnsDna
+          ? 'Connected wallet does not own this DNA.'
+          : appAccessSeller
+            ? 'This DNA is already available in your Lab.'
+            : '',
+    }),
     list: wallet({ available: walletOwnsDna && lineageAvailable && validListPrice, reason: listReason }),
     unlist: wallet({ available: walletOwnsDna && listed, reason: listed ? 'Connected wallet does not own this DNA.' : 'This DNA is not listed.' }),
     buy: wallet({

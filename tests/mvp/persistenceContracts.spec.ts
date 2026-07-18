@@ -101,6 +101,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenStoreSource).toMatch(/if \(slotIndex !== null && \(!serverItem\?\.serverSynced \|\| serverItem\.contextId !== selectedContextId\)\)[\s\S]*lineageAction\('saveGarden'[\s\S]*lineageAction\('setGardenSlot'/);
     expect(lineageStoreSource).toMatch(/ensurePersisted = async[\s\S]*!node\.ownership\?\.owned[\s\S]*for \(const parentId of node\.parentNodeIds[\s\S]*lineageAction\('saveNode'/);
     expect(gardenStoreSource).toMatch(/ensurePersisted\(node\.id\)[\s\S]*lineageAction\('saveGarden'/);
+    expect(lineageStoreSource).toMatch(/const storeNode[\s\S]*previous\?\.contextLibrary \|\| serverNode\.contextLibrary[\s\S]*attachContextLibraryEntry\(normalized, source\)/);
   });
 
   it('keeps canonical genotype data immutable while mint and acquisition preserve app objects', () => {
@@ -109,6 +110,9 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/tx\.create\(nodeRef, node\)[\s\S]*tx\.create\(objectRef, lineageObject\)/);
     expect(acquireTonSource).toMatch(/acquiredLineageObject\(nodeId, contextId, userId, tonDnaId, now\)/);
     expect(acquireTonSource).toMatch(/acquiredContextObject\(contextId, userId, now\)/);
+    expect(acquireTonSource).toMatch(/existingPending[\s\S]*contextLinks: normalizeContextLinks[\s\S]*contextLink\(contextId, CONTEXT_LINK_KIND\.EXPLICIT[\s\S]*mintPending: existingPending\?\.contextId === contextId \? null/);
+    expect(acquireTonSource).toMatch(/context: \{ id: contextId, source: acquiredContextSource \}/);
+    expect(lineageStoreSource).toMatch(/addAcquiredContext[\s\S]*attachContextLibraryEntry[\s\S]*Chain context/);
     expect(acquireTonSource).toMatch(/withChainLink\([\s\S]*CHAIN_LINK_SOURCE\.ACQUISITION/);
     expect(acquireTonSource).not.toMatch(/tx\.(update|set)\(nodeDoc\.ref|entitlement|ownerUserId: userId/);
   });

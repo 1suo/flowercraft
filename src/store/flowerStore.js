@@ -13,6 +13,8 @@ import { Genotype, Gene } from "../flower/genotype";
 import { config } from "../config";
 import { Address, beginCell, Cell, Dictionary, storeMessage, toNano } from "@ton/core";
 import { TonClient } from "@ton/ton";
+import { sha256_sync } from "@ton/crypto";
+import { UserRejectsError } from "@tonconnect/sdk";
 import {
   DnaStore,
   loadDeployDna,
@@ -22,6 +24,9 @@ import {
   storeToggleDnaSale,
 } from "./DnaStore_DnaStore.ts";
 import { tonMessageAddress } from "../contracts/tonAddress.js";
+import { MAX_CHAIN_GENOTYPE_BYTES, nodeIdFromUint128, nodeIdToUint128 } from "../contracts/lineage.js";
+
+class DefinitiveTonFailure extends Error {}
 
 const exampleGenotypeList = Array.isArray(exampleGenotypes.examples)
   ? exampleGenotypes.examples
@@ -47,6 +52,20 @@ const decodeChampionGenotype = (candidate) => {
   } catch {
     return null;
   }
+};
+
+const uniformGenotypeBytes = (geneCount, geneLength) => (
+  8 + geneCount * (4 + Math.ceil(geneLength / 4) * 2)
+);
+const maxGeneCountForLength = (geneLength) => Math.max(1, Math.min(
+  config.genotype.numGenes.max,
+  Math.floor((MAX_CHAIN_GENOTYPE_BYTES - 8) / (4 + Math.ceil(geneLength / 4) * 2)),
+));
+const maxGeneLengthForCount = (geneCount) => {
+  for (let length = config.genotype.geneLength.max; length >= 2; length -= 1) {
+    if (uniformGenotypeBytes(geneCount, length) <= MAX_CHAIN_GENOTYPE_BYTES) return length;
+  }
+  return 2;
 };
 
 export const useFlowerStore = defineStore("flower", () => {
@@ -135,6 +154,33 @@ export const useFlowerStore = defineStore("flower", () => {
       quantity: item.quantity,
       ...(item.context ? { context: JSON.parse(JSON.stringify(item.context)) } : {}),
     }));
+  };
+
+  const mergeEquivalentContextSource = (source) => {
+    const merged = [];
+    const buckets = new Map();
+    for (const item of source || []) {
+      const chemical = Chemical.fromSerialized(item.molecule);
+      const key = chemical.getStructuralKey();
+      const bucket = buckets.get(key) || [];
+      const existing = bucket.find((candidate) => candidate.chemical.isIsomorphicTo(chemical));
+      if (existing) {
+        existing.item.amount += item.amount;
+        existing.item.quantity = existing.item.amount;
+        continue;
+      }
+      const entry = {
+        item: {
+          ...item,
+          molecule: JSON.parse(JSON.stringify(item.molecule)),
+        },
+        chemical,
+      };
+      bucket.push(entry);
+      buckets.set(key, bucket);
+      merged.push(entry.item);
+    }
+    return merged;
   };
 
   const ensureEnvironmentContextSource = () => {
@@ -311,13 +357,13 @@ export const useFlowerStore = defineStore("flower", () => {
   const setNewLineageGeneCount = (count) => {
     const normalized = Math.round(Number(count));
     if (!Number.isFinite(normalized)) return;
-    newLineageGeneCount.value = Math.max(1, Math.min(128, normalized));
+    newLineageGeneCount.value = Math.max(1, Math.min(maxGeneCountForLength(newLineageGeneLength.value), normalized));
   };
 
   const setNewLineageGeneLength = (length) => {
     const normalized = Math.round(Number(length));
     if (!Number.isFinite(normalized)) return;
-    newLineageGeneLength.value = Math.max(2, Math.min(512, normalized));
+    newLineageGeneLength.value = Math.max(2, Math.min(maxGeneLengthForCount(newLineageGeneCount.value), normalized));
   };
 
   const setEnvironmentContextSource = (source, kind = "saved") => {
@@ -325,17 +371,20 @@ export const useFlowerStore = defineStore("flower", () => {
       ? environmentContextSource.value?.find((item) => item?.context)?.context
       : null;
     const normalized = cloneContextSource(source);
-    const stored = normalized?.length ? normalized : null;
-    const envelope = stored?.find((item) => item?.context)?.context || previousEditorEnvelope;
+    const envelope = normalized?.find((item) => item?.context)?.context || previousEditorEnvelope;
+    const merged = kind === "editor" && normalized?.length
+      ? mergeEquivalentContextSource(normalized)
+      : normalized;
+    const stored = merged?.length ? merged : null;
     if (stored?.length && envelope) {
       for (const item of stored) delete item.context;
       stored[0].context = JSON.parse(JSON.stringify(envelope));
     }
+    const hasReplayEnvelope = stored?.some((item) => isContextChemistryVersion(item?.context?.version));
+    const contract = hasReplayEnvelope ? contextContractFromSource(stored) : null;
     environmentContextSource.value = stored;
     environmentContextSourceKind.value = stored ? kind : "generated";
-    const hasReplayEnvelope = stored?.some((item) => isContextChemistryVersion(item?.context?.version));
     if (hasReplayEnvelope) {
-      const contract = contextContractFromSource(stored);
       setContextFluxRate(contract.fluxRate);
       if (["autoinject", "endless", "manual"].includes(contract.mode)) setContextMode(contract.mode);
     }
@@ -385,10 +434,21 @@ export const useFlowerStore = defineStore("flower", () => {
     return wallet;
   };
 
-  const sendContractMessage = async (tonConnectUI, body, amount, expectedWalletAddress = '') => {
+  const sendContractMessage = async (
+    tonConnectUI,
+    body,
+    amount,
+    expectedWalletAddress = '',
+    validUntil = Math.floor(Date.now() / 1000) + 360,
+  ) => {
     requireTon(tonConnectUI, expectedWalletAddress);
+    const transactionValidUntil = Number(validUntil);
+    if (!Number.isSafeInteger(transactionValidUntil)
+      || transactionValidUntil <= Math.floor(Date.now() / 1000)) {
+      throw new Error("The TON transaction validity window has expired.");
+    }
     const signed = await tonConnectUI.sendTransaction({
-      validUntil: Math.floor(Date.now() / 1000) + 360,
+      validUntil: transactionValidUntil,
       messages: [{ address: contractMessageAddress, amount: amount.toString(), payload: body.toBoc().toString("base64") }],
     });
     if (!signed?.boc) throw new Error("The wallet did not return a signed TON transaction.");
@@ -416,12 +476,12 @@ export const useFlowerStore = defineStore("flower", () => {
         if (transaction.description?.aborted) {
           const compute = transaction.description.computePhase;
           const exitCode = compute?.type === "vm" ? compute.exitCode : "unknown";
-          throw new Error(`Your wallet rejected the TON transfer on-chain (exit code ${exitCode}).`);
+          throw new DefinitiveTonFailure(`Your wallet rejected the TON transfer on-chain (exit code ${exitCode}).`);
         }
         const contractMessage = transaction.outMessages.values().find((message) => (
           message.info.type === "internal" && message.info.dest.equals(Address.parse(contractAddress))
         ));
-        if (!contractMessage) throw new Error("The wallet transaction confirmed but did not send the mint message to the DNA contract.");
+        if (!contractMessage) throw new DefinitiveTonFailure("The wallet transaction confirmed but did not send the mint message to the DNA contract.");
         return contractMessage;
       }
       await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -440,11 +500,11 @@ export const useFlowerStore = defineStore("flower", () => {
         if (transaction.description?.aborted) {
           const compute = transaction.description.computePhase;
           const exitCode = compute?.type === "vm" ? compute.exitCode : "unknown";
-          throw new Error(`The DNA contract rejected the mint (exit code ${exitCode}).`);
+          throw new DefinitiveTonFailure(`The DNA contract rejected the mint (exit code ${exitCode}).`);
         }
         return transaction;
       } catch (error) {
-        if (error instanceof Error && error.message.startsWith("The DNA contract rejected")) throw error;
+        if (error instanceof DefinitiveTonFailure) throw error;
       }
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
@@ -467,14 +527,34 @@ export const useFlowerStore = defineStore("flower", () => {
     throw new Error("TON transaction was sent but confirmation is still pending. Retry mint to recover it without sending a duplicate.");
   };
 
+  const waitForComposition = async (nodeId, contextHash, predicate, attempts = 60) => {
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      try {
+        const dnaId = await contract.getGetDnaIdByComposition(nodeId, contextHash);
+        if (dnaId !== null) {
+          const entry = await contract.getGetDnaById(dnaId);
+          if (predicate(entry)) return entry;
+          throw new DefinitiveTonFailure("TON registered the composition with data that differs from this mint request.");
+        }
+      } catch (error) {
+        if (error instanceof DefinitiveTonFailure) throw error;
+        // TON RPCs can lag or briefly fail after wallet broadcast; keep polling.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    throw new Error("TON transaction was sent but composition confirmation is still pending. Retry mint to recover it without sending a duplicate.");
+  };
+
   const deployDna = async (tonConnectUI, options) => {
-    const wallet = requireTon(tonConnectUI);
+    const wallet = requireTon(tonConnectUI, options.expectedWalletAddress || '');
+    const nodeId = nodeIdToUint128(options.nodeId);
     const genotypeHex = options.genotype?.toHexString?.() || options.genotypeHex;
     if (!genotypeHex) throw new Error("No genotype is available to mint.");
-    const parents = Dictionary.empty(Dictionary.Keys.BigInt(257), Dictionary.Values.Bool());
-    for (const id of options.parentDnaIds || []) parents.set(BigInt(id), true);
+    if (String(genotypeHex).length > MAX_CHAIN_GENOTYPE_BYTES) {
+      throw new Error(`This genotype exceeds the ${MAX_CHAIN_GENOTYPE_BYTES}-byte TON mint limit.`);
+    }
     const startId = await contract.getGetNextDnaId();
-    const contextOverrideHash = options.contextOverrideHash
+    const requestedContextOverrideHash = options.contextOverrideHash
       ? BigInt(`0x${String(options.contextOverrideHash).replace(/^0x/, "")}`)
       : null;
     const effectiveContextId = String(options.effectiveContextHash || '').replace(/^0x/, '').toLowerCase();
@@ -485,40 +565,41 @@ export const useFlowerStore = defineStore("flower", () => {
       throw new Error("Minting requires a pinned thumbnail for this exact flower composition.");
     }
     const thumbnailHash = BigInt(`0x${thumbnailHashHex}`);
-    const expectedParentIds = [...(options.parentDnaIds || [])].map((id) => BigInt(id)).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
-    const expectedPrimaryParentId = options.primaryParentDnaId === null || options.primaryParentDnaId === undefined
+    let expectedParentIds = [...(options.parentDnaIds || [])].map((id) => BigInt(id)).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+    let expectedPrimaryParentId = options.primaryParentDnaId === null || options.primaryParentDnaId === undefined
       ? null
       : BigInt(options.primaryParentDnaId);
+    if (expectedParentIds.length > 2) throw new Error("DNA supports at most two parents.");
+    if (requestedContextOverrideHash !== null && requestedContextOverrideHash !== effectiveContextHash) {
+      throw new Error("The explicit chemical context does not match the selected composition.");
+    }
     const protocol = await contract.getGetProtocolConfig();
-    if (protocol.version !== 4n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
+    if (protocol.version !== 5n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
       throw new Error(`The configured DNA contract uses unsupported protocol v${protocol.version}.`);
+    }
+    if (await contract.getHasNode(nodeId)) {
+      const registered = await contract.getGetNodeById(nodeId);
+      const genotypeHash = BigInt(`0x${sha256_sync(genotypeHex).toString('hex')}`);
+      if (registered.genotypeHash !== genotypeHash) {
+        throw new Error("The registered TON node belongs to a different immutable genotype.");
+      }
+      expectedParentIds = registered.parentDnaIds.keys().sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+      expectedPrimaryParentId = registered.primaryParentDnaId;
+    }
+    const parents = Dictionary.empty(Dictionary.Keys.BigInt(257), Dictionary.Values.Bool());
+    for (const id of expectedParentIds) parents.set(id, true);
+    if (!expectedParentIds.length && expectedPrimaryParentId !== null) {
+      throw new Error("Root DNA cannot have a primary parent.");
+    }
+    if (expectedParentIds.length && (expectedPrimaryParentId === null || !parents.has(expectedPrimaryParentId))) {
+      throw new Error("Descendant DNA requires a primary parent from its ancestry.");
     }
     const contextExists = await contract.getHasContext(effectiveContextHash);
     const contextData = contextExists ? null : options.contextData;
     if (!contextExists && (typeof contextData !== 'string' || !contextData)) {
       throw new Error("The canonical chemical context is required for its first TON registration.");
     }
-    const message = {
-      $$type: "DeployDna",
-      queryId: BigInt(Date.now()),
-      dnaData: genotypeHex,
-      parentDnaIds: parents,
-      primaryParentDnaId: options.primaryParentDnaId === null || options.primaryParentDnaId === undefined ? null : BigInt(options.primaryParentDnaId),
-      contextOverrideHash,
-      contextData,
-      thumbnailHash,
-    };
-    const body = beginCell().store(storeDeployDna(message)).endCell();
-    const decoded = loadDeployDna(body.beginParse());
-    if (decoded.dnaData !== genotypeHex
-      || decoded.parentDnaIds.size !== parents.size
-      || decoded.contextData !== contextData
-      || decoded.thumbnailHash !== thumbnailHash) {
-      throw new Error("The DNA mint payload could not be encoded safely.");
-    }
-    if (expectedPrimaryParentId !== null && !parents.has(expectedPrimaryParentId)) {
-      throw new Error("The primary parent is missing from the DNA ancestry.");
-    }
+    const parentEntries = [];
     for (const parentId of expectedParentIds) {
       let parent;
       try {
@@ -529,29 +610,115 @@ export const useFlowerStore = defineStore("flower", () => {
       if (parent.id !== parentId) {
         throw new Error(`Parent DNA ${parentId} could not be verified in the configured contract.`);
       }
+      parentEntries.push(parent);
     }
-    const mintValue = await contract.getGetMintValue(genotypeHex, effectiveContextHash, contextData);
-    await options.onPrepared?.({ startDnaId: Number(startId) });
+    const expectedParentNodeIds = [...(options.parentNodeIds || [])].map(String).sort();
+    const chainParentNodeIds = parentEntries.map((parent) => nodeIdFromUint128(parent.nodeId)).sort();
+    if (JSON.stringify(chainParentNodeIds) !== JSON.stringify(expectedParentNodeIds)) {
+      throw new Error("The registered TON ancestry does not match the immutable genotype parents.");
+    }
+    const expectedPrimaryNodeId = options.primaryParentNodeId == null ? null : String(options.primaryParentNodeId);
+    const primaryParent = expectedPrimaryParentId === null
+      ? null
+      : parentEntries.find((parent) => parent.id === expectedPrimaryParentId) || null;
+    if ((primaryParent ? nodeIdFromUint128(primaryParent.nodeId) : null) !== expectedPrimaryNodeId) {
+      throw new Error("The registered TON primary parent does not match the immutable genotype ancestry.");
+    }
+    let contextOverrideHash = requestedContextOverrideHash;
+    if (expectedParentIds.length && (
+      !primaryParent
+      || primaryParent.effectiveContextHash !== effectiveContextHash
+      || parentEntries.some((parent) => parent.effectiveContextHash !== primaryParent.effectiveContextHash)
+    )) {
+      contextOverrideHash = effectiveContextHash;
+    }
+    if (!expectedParentIds.length && contextOverrideHash === null) contextOverrideHash = effectiveContextHash;
+    const message = {
+      $$type: "DeployDna",
+      queryId: BigInt(Date.now()),
+      nodeId,
+      dnaData: genotypeHex,
+      parentDnaIds: parents,
+      primaryParentDnaId: expectedPrimaryParentId,
+      contextOverrideHash,
+      contextData,
+      thumbnailHash,
+    };
+    const body = beginCell().store(storeDeployDna(message)).endCell();
+    const decoded = loadDeployDna(body.beginParse());
+    if (decoded.nodeId !== nodeId
+      || decoded.dnaData !== genotypeHex
+      || decoded.parentDnaIds.size !== parents.size
+      || decoded.contextData !== contextData
+      || decoded.thumbnailHash !== thumbnailHash) {
+      throw new Error("The DNA mint payload could not be encoded safely.");
+    }
+    if (contextOverrideHash === null && expectedPrimaryParentId !== null) {
+      const primaryParent = parentEntries.find((parent) => parent.id === expectedPrimaryParentId);
+      if (!primaryParent || primaryParent.effectiveContextHash !== effectiveContextHash) {
+        throw new Error("The selected inherited chemical context does not match the primary parent.");
+      }
+      if (parentEntries.some((parent) => parent.effectiveContextHash !== primaryParent.effectiveContextHash)) {
+        throw new Error("Parents with different chemical contexts require an explicit context selection.");
+      }
+    }
+    const mintValue = await contract.getGetMintValue(nodeId, genotypeHex, effectiveContextHash, contextData);
+    requireTon(tonConnectUI, wallet.toRawString());
+    const preparedResult = await options.onPrepared?.({
+      startDnaId: Number(startId),
+      parentDnaIds: expectedParentIds.map(Number),
+      primaryParentDnaId: expectedPrimaryParentId === null ? null : Number(expectedPrimaryParentId),
+      contextOverrideHash: contextOverrideHash === null ? null : contextOverrideHash.toString(16).padStart(64, '0'),
+    });
+    if (preparedResult?.repeated) {
+      throw new Error("This exact mint is already pending confirmation. Retry after its recovery window if it never appears on TON.");
+    }
+    const cancelPrepared = typeof preparedResult?.cancelPending === 'function'
+      ? preparedResult.cancelPending
+      : options.onCancelled;
+    const transactionValidUntil = Number(preparedResult?.validUntil);
+    const currentUnixTime = Math.floor(Date.now() / 1000);
+    if (!Number.isSafeInteger(transactionValidUntil)
+      || transactionValidUntil <= currentUnixTime + 30
+      || transactionValidUntil > currentUnixTime + 600) {
+      await cancelPrepared?.().catch(() => {});
+      throw new Error("The server returned an invalid or expired TON transaction window. Prepare the mint again.");
+    }
     let signed;
+    let transactionRequested = false;
     try {
-      signed = await sendContractMessage(tonConnectUI, body, mintValue, wallet.toRawString());
+      requireTon(tonConnectUI, wallet.toRawString());
+      transactionRequested = true;
+      signed = await sendContractMessage(
+        tonConnectUI,
+        body,
+        mintValue,
+        wallet.toRawString(),
+        transactionValidUntil,
+      );
     } catch (error) {
-      await options.onCancelled?.().catch(() => {});
+      if (!transactionRequested || error instanceof UserRejectsError) await cancelPrepared?.().catch(() => {});
       throw error;
     }
-    const outboundMessage = await waitForWalletBroadcast(wallet, signed.boc);
-    await waitForContractExecution(wallet, outboundMessage);
-    return waitForDna(startId, (entry) => {
-      const parentIds = entry.parentDnaIds.keys().sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
-      return entry.owner.equals(wallet)
-        && entry.dnaData === genotypeHex
-        && entry.contextOverrideHash === contextOverrideHash
-        && entry.effectiveContextHash === effectiveContextHash
-        && entry.thumbnailHash === thumbnailHash
-        && entry.primaryParentDnaId === expectedPrimaryParentId
-        && parentIds.length === expectedParentIds.length
-        && parentIds.every((id, index) => id === expectedParentIds[index]);
-    });
+    try {
+      const outboundMessage = await waitForWalletBroadcast(wallet, signed.boc);
+      await waitForContractExecution(wallet, outboundMessage);
+      return await waitForComposition(nodeId, effectiveContextHash, (entry) => {
+        const parentIds = entry.parentDnaIds.keys().sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+        return entry.owner.equals(wallet)
+          && entry.nodeId === nodeId
+          && entry.dnaData === genotypeHex
+          && entry.contextOverrideHash === contextOverrideHash
+          && entry.effectiveContextHash === effectiveContextHash
+          && entry.thumbnailHash === thumbnailHash
+          && entry.primaryParentDnaId === expectedPrimaryParentId
+          && parentIds.length === expectedParentIds.length
+          && parentIds.every((id, index) => id === expectedParentIds[index]);
+      });
+    } catch (error) {
+      if (error instanceof DefinitiveTonFailure) await cancelPrepared?.().catch(() => {});
+      throw error;
+    }
   };
 
   const setDnaPrice = async (tonConnectUI, dnaId, priceNano, expectedWalletAddress = '') => {
@@ -564,8 +731,8 @@ export const useFlowerStore = defineStore("flower", () => {
     return sendContractMessage(tonConnectUI, body, toNano("0.1"), expectedWalletAddress);
   };
 
-  const buyDna = async (tonConnectUI, dnaId, priceNano) => {
-    const wallet = requireTon(tonConnectUI);
+  const buyDna = async (tonConnectUI, dnaId, priceNano, expectedWalletAddress = '') => {
+    const wallet = requireTon(tonConnectUI, expectedWalletAddress);
     const body = beginCell().store(storeBuyDna({ $$type: "BuyDna", queryId: BigInt(Date.now()), dnaId: BigInt(dnaId) })).endCell();
     await sendContractMessage(tonConnectUI, body, BigInt(priceNano) + toNano("0.1"), wallet.toRawString());
     return waitForDna(BigInt(dnaId), (entry) => entry.id === BigInt(dnaId) && entry.owner.equals(wallet), 20);
@@ -589,6 +756,8 @@ export const useFlowerStore = defineStore("flower", () => {
     defaultContextCount: computed(() => defaultContextCount.value),
     newLineageGeneCount: computed(() => newLineageGeneCount.value),
     newLineageGeneLength: computed(() => newLineageGeneLength.value),
+    newLineageMaxGeneCount: computed(() => maxGeneCountForLength(newLineageGeneLength.value)),
+    newLineageMaxGeneLength: computed(() => maxGeneLengthForCount(newLineageGeneCount.value)),
     newLineageGenomeLength: computed(() => newLineageGeneCount.value * newLineageGeneLength.value),
     environmentContextSource: computed(() => cloneContextSource(environmentContextSource.value)),
     environmentContextSourceKind: computed(() => environmentContextSourceKind.value),

@@ -4,7 +4,8 @@ import { db } from './_utils/database.js';
 import { ECONOMY, auctionMinimumBid } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
 import { bumpUserRevision, hasVisibleUserChange, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
-import { tonCatalog, tonGraphScope } from './_utils/tonCatalog.js';
+import { isVerifiedTonCatalogRecord, tonCatalog, tonGraphScope } from './_utils/tonCatalog.js';
+import { requireProvedWallet } from './_utils/tonProof.js';
 import {
   CHAIN_LINK_SOURCE,
   CONTEXT_LINK_KIND,
@@ -65,6 +66,7 @@ function marketNodeForUser(node: any, userId: string, genotype: any, lineageObje
 }
 
 async function marketNodesForUser(nodes: any[], userId: string) {
+  nodes = nodes.filter(isVerifiedTonCatalogRecord);
   const nodeIds = [...new Set(nodes.map((node) => node.lineageNodeId).filter(Boolean).map(String))];
   const contextIds = [...new Set(nodes.map((node) => node.contextId || node.effectiveContextId).filter(Boolean).map(String))];
   const [canonical, lineageObjects, contextObjects] = await Promise.all([
@@ -122,15 +124,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const sort = String(Array.isArray(req.query.sort) ? req.query.sort[0] : req.query.sort || 'latest');
       const filter = String(Array.isArray(req.query.filter) ? req.query.filter[0] : req.query.filter || 'all');
-      const requestedOwner = req.query.ownerAddress === undefined
+      const mineValue = req.query.mine === undefined
         ? ''
-        : asString(Array.isArray(req.query.ownerAddress) ? req.query.ownerAddress[0] : req.query.ownerAddress, 'owner_address', 128);
-      const ownerAddress = requestedOwner ? canonicalTonAddress(requestedOwner) : '';
-      if (requestedOwner && !ownerAddress) throw new ApiError(400, 'invalid_owner_address', 'TON owner address is invalid');
+        : String(Array.isArray(req.query.mine) ? req.query.mine[0] : req.query.mine);
+      if (mineValue && mineValue !== '1') throw new ApiError(400, 'invalid_mine_filter', 'mine must be 1 when provided');
+      const ownerAddress = mineValue === '1'
+        ? (await requireProvedWallet(req, userId)).walletAddress
+        : '';
       const page = asInteger(Array.isArray(req.query.page) ? req.query.page[0] : req.query.page, 1, 1000, 1);
       const pageSize = 20;
-      const chainNodes = await tonCatalog();
-      const projectedNodes = await marketNodesForUser(chainNodes, userId);
+      const catalog = await tonCatalog();
+      const projectedNodes = await marketNodesForUser(catalog.records, userId);
       const auctions = await activeAuctions(projectedNodes.map((node: any) => node.compositionId));
       let nodes = projectedNodes.map((node) => ({
         ...node,
@@ -141,7 +145,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (ownerAddress) nodes = nodes.filter((node) => canonicalTonAddress(node.ownerAddress) === ownerAddress);
       nodes = sortNodes(nodes, sort);
       const start = (page - 1) * pageSize;
-      return res.status(200).json({ items: nodes.slice(start, start + pageSize), page, pageSize, hasMore: start + pageSize < nodes.length });
+      return res.status(200).json({
+        items: nodes.slice(start, start + pageSize),
+        page,
+        pageSize,
+        hasMore: start + pageSize < nodes.length,
+        catalogProgress: catalog.progress,
+      });
     }
     if (req.method !== 'POST') throw new ApiError(405, 'method_not_allowed', 'Method not allowed');
 
@@ -155,6 +165,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const tonDnaId = asInteger(payload.tonDnaId, 0, Number.MAX_SAFE_INTEGER);
       const exactCompositionId = compositionId(nodeId, contextId);
       const openingBid = asInteger(payload.openingBid, 1, 10_000_000);
+      const catalogComposition = await chainCompositionRef(db, nodeId, contextId).get();
+      if (!catalogComposition.exists || catalogComposition.data()?.catalogStatus !== 'verified') {
+        throw new ApiError(404, 'composition_not_found', 'The exact chain composition was not found');
+      }
       const existing = await db.collection('auctions')
         .where('compositionId', '==', exactCompositionId)
         .where('status', '==', 'active')
@@ -180,7 +194,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           tx.get(ownedContextRef),
           tx.get(compositionRef),
         ]);
-        if (!node.exists || !compositionDoc.exists || Number(compositionDoc.data()?.tonDnaId) !== tonDnaId) {
+        if (!node.exists || !compositionDoc.exists || Number(compositionDoc.data()?.tonDnaId) !== tonDnaId
+          || compositionDoc.data()?.catalogStatus !== 'verified') {
           throw new ApiError(404, 'composition_not_found', 'The exact chain composition was not found');
         }
         const lineageObject: any = objectDoc.data() || {};
@@ -240,6 +255,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const auctionDoc = await tx.get(auctionRef);
         if (!auctionDoc.exists) throw new ApiError(404, 'auction_not_found', 'Auction not found');
         const auction: any = auctionDoc.data() || {};
+        const compositionDoc = await tx.get(db.collection('chainCompositions').doc(String(auction.compositionId || '')));
+        if (!compositionDoc.exists || compositionDoc.data()?.catalogStatus !== 'verified') {
+          throw new ApiError(409, 'auction_composition_unavailable', 'Auction chain composition is unavailable');
+        }
         if (auction.sellerId === userId) throw new ApiError(409, 'seller_cannot_bid', 'Seller cannot bid on this auction');
 
         const previousBidderRef = auction.highestBidderId && auction.highestBidderId !== userId
@@ -370,7 +389,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
         if (!sellerDoc.exists) throw new ApiError(409, 'seller_missing', 'Auction seller is unavailable');
         if (!nodeDoc.exists || !contextDoc.exists || !compositionDoc.exists
-          || Number(compositionDoc.data()?.tonDnaId) !== Number(auction.tonDnaId)) {
+          || Number(compositionDoc.data()?.tonDnaId) !== Number(auction.tonDnaId)
+          || compositionDoc.data()?.catalogStatus !== 'verified') {
           throw new ApiError(409, 'auction_composition_missing', 'Auction chain composition is unavailable');
         }
 

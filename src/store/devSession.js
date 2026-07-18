@@ -536,6 +536,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       const contextId = String(payload.contextId || '');
       ownedContext(contextId);
       const target = ownedNode(nodeId);
+      if (target.object.mintPending) throw new Error('Resolve the pending mint before changing its chemical context.');
       const updates = new Map();
       updates.set(nodeId, relationWithSelection(target.object, contextId, CONTEXT_LINK_KIND.EXPLICIT));
       const frontier = [nodeId];
@@ -554,6 +555,9 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
           frontier.push(childId);
         }
       }
+      if ([...updates.values()].some((object) => object.mintPending)) {
+        throw new Error('Resolve pending descendant mints before changing this chemical context.');
+      }
       for (const [updatedId, object] of updates) lineageObjects.set(updatedId, object);
       return {
         contextId,
@@ -564,6 +568,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     if (action === 'clearContext') {
       const nodeId = String(payload.nodeId || '');
       const target = ownedNode(nodeId);
+      if (target.object.mintPending) throw new Error('Resolve the pending mint before changing its chemical context.');
       const selected = selectedContextLink(target.object);
       const parentNodeId = String(target.node.primaryParentNodeId || '');
       if (!parentNodeId || selected?.kind !== CONTEXT_LINK_KIND.EXPLICIT) {
@@ -816,6 +821,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
                 linkedAt: Date.now(),
               },
             ]),
+            mintPending: existingObject.mintPending?.contextId === chain.contextId ? null : existingObject.mintPending,
             updatedAt: Date.now(),
             previewsByContext: { ...(existingObject.previewsByContext || {}), [chain.contextId]: clone(chain.preview) },
           })
@@ -847,6 +853,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         acquired: true,
         acquiredNodeId: nodeId,
         appCopyCreated: !existingLink,
+        context: { id: chain.contextId, source: clone(contexts.get(chain.contextId).source) },
       };
     }
 
@@ -1065,10 +1072,13 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
           generation: Number(node.generation) || 0,
           tonDnaId: compositionChainLink(object, object.selectedContextId)?.tonDnaId ?? null,
         })),
-        blockers: [],
+        blockers: subtree
+          .filter(({ object }) => Boolean(object.mintPending))
+          .map(({ node }) => ({ nodeId: node.id, reason: 'mint-pending' })),
         token,
       };
       if (action === 'previewDeleteSubtree') return clone(preview);
+      if (preview.blockers.length) throw new Error('Resolve pending mints before deleting this workspace subtree.');
       if (payload.token !== token) throw new Error('The lineage changed; review deletion again.');
       for (const { node } of subtree) {
         lineageObjects.delete(node.id);

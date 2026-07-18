@@ -1,10 +1,13 @@
 import { Chemical } from './chemical.js';
 import { DeterministicRng, stableHashString, structuralKeyOf } from './determinism.js';
 
-export const CONTEXT_CHEMISTRY_VERSION = 'fc-context-2';
-export const CONTEXT_SPECIES_LIMIT = 16;
+export const CONTEXT_CHEMISTRY_VERSION = 'fc-context-3';
+export const CONTEXT_SOURCE_ENTRY_LIMIT = 64;
+export const CONTEXT_MATTER_BASIS = 'atom-count-v1';
+export const DEFAULT_CONTEXT_TOTAL_MATTER = 48;
+export const MAX_CONTEXT_TOTAL_MATTER = 64;
 
-const MIN_QUANTITY = 0.25;
+const MAX_MOLECULE_BATCH_QUANTITY = 4;
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
@@ -47,15 +50,25 @@ function normalizeSource(sourceOrContract = []) {
     .sort((left, right) => structuralKeyOf(left.chemical).localeCompare(structuralKeyOf(right.chemical)));
 }
 
-function sparseInventory(rng) {
-  const typeCount = 5 + Math.floor(rng.next() * 8);
+function normalizedTotalMatter(value) {
+  if (value === undefined) return DEFAULT_CONTEXT_TOTAL_MATTER;
+  if (!Number.isSafeInteger(value) || value < 1 || value > MAX_CONTEXT_TOTAL_MATTER) {
+    throw new RangeError(`totalMatter must be an integer from 1 to ${MAX_CONTEXT_TOTAL_MATTER}`);
+  }
+  return value;
+}
+
+function sparseInventory(rng, totalMatter) {
+  const typeCount = Math.min(totalMatter, 4 + Math.floor(rng.next() * 5));
   const types = new Set();
   while (types.size < typeCount) types.add(Math.floor(rng.next() * 256));
   const weighted = [...types].map((type) => ({ type, weight: 10 ** (rng.next() * 1.5) }));
-  const weightTotal = weighted.reduce((sum, item) => sum + item.weight, 0);
-  const atomTotal = 48 * (2 ** (rng.next() * 2));
   const inventory = new Float64Array(256);
-  for (const item of weighted) inventory[item.type] = atomTotal * item.weight / weightTotal;
+  for (const item of weighted) inventory[item.type] = 1;
+  for (let allocated = typeCount; allocated < totalMatter; allocated++) {
+    const selected = weightedChoice(weighted, (item) => item.weight, rng);
+    inventory[selected.type]++;
+  }
   return inventory;
 }
 
@@ -69,7 +82,7 @@ function buildMolecule(residual, rng, serial, speciationDrive) {
   for (let index = 0; index < desiredSize; index++) {
     const availableTypes = [];
     for (let type = 0; type < residual.length; type++) {
-      if (residual[type] >= (atomCounts[type] + 1) * MIN_QUANTITY) availableTypes.push(type);
+      if (residual[type] >= atomCounts[type] + 1) availableTypes.push(type);
     }
     if (!availableTypes.length) break;
     const anchors = nodes
@@ -144,54 +157,62 @@ export function atomInventoryOf(sourceOrContract = []) {
 
 export function generateContextContract(seed, options = {}) {
   const rng = new DeterministicRng(`context:${seed}`);
-  const initialInventory = sparseInventory(rng);
+  const totalMatter = normalizedTotalMatter(options.totalMatter);
+  const initialInventory = sparseInventory(rng, totalMatter);
   const residual = Float64Array.from(initialInventory);
-  const candidates = [];
-  const structuralKeys = new Set();
-  const speciesLimit = Math.max(1, Math.min(
-    CONTEXT_SPECIES_LIMIT,
-    Math.round(options.speciesLimit || CONTEXT_SPECIES_LIMIT),
-  ));
+  const palette = Array.from(initialInventory, (quantity, type) => ({ type, quantity }))
+    .filter((item) => item.quantity > 0);
+  const speciesByStructure = new Map();
 
-  for (let attempt = 0; attempt < speciesLimit * 10 && candidates.length < speciesLimit; attempt++) {
-    const built = buildMolecule(initialInventory, rng, attempt, rng.next());
-    if (!built) break;
-    const key = structuralKeyOf(built.chemical);
-    if (structuralKeys.has(key)) continue;
-    structuralKeys.add(key);
-    candidates.push({ ...built, weight: 10 ** (rng.next() * 2) });
-  }
+  const addSpecies = (chemical, quantity) => {
+    const key = structuralKeyOf(chemical);
+    const existing = speciesByStructure.get(key);
+    if (existing) existing.quantity += quantity;
+    else speciesByStructure.set(key, { chemical, quantity });
+  };
 
-  let allocatedCandidates = candidates;
-  let allocationScale = 0;
-  while (allocatedCandidates.length) {
-    const requestedInventory = new Float64Array(256);
-    for (const candidate of allocatedCandidates) {
-      for (let type = 0; type < candidate.atomCounts.length; type++) {
-        requestedInventory[type] += candidate.atomCounts[type] * candidate.weight;
+  // Every proposal consumes one complete molecule from the residual atom
+  // inventory. Species count is an outcome: only structurally identical graphs
+  // are aggregated, and the 64-atom input bound guarantees the serialized API
+  // limit cannot bind or influence palette/speciation choices.
+  let remainingMatter = totalMatter;
+  let serial = 0;
+  while (remainingMatter > 0) {
+    const built = buildMolecule(residual, rng, serial, rng.next());
+    if (!built) throw new Error('Unable to construct a molecule from remaining context inventory');
+    let affordableQuantity = Infinity;
+    for (let type = 0; type < built.atomCounts.length; type++) {
+      if (built.atomCounts[type] > 0) {
+        affordableQuantity = Math.min(
+          affordableQuantity,
+          Math.floor(residual[type] / built.atomCounts[type]),
+        );
       }
     }
-    allocationScale = Infinity;
-    for (let type = 0; type < requestedInventory.length; type++) {
-      if (requestedInventory[type] > 0) {
-        allocationScale = Math.min(allocationScale, initialInventory[type] / requestedInventory[type]);
-      }
+    const quantity = Math.min(
+      affordableQuantity,
+      1 + Math.floor(rng.next() * MAX_MOLECULE_BATCH_QUANTITY),
+    );
+    if (!Number.isFinite(quantity) || quantity < 1) {
+      throw new Error('Unable to allocate a positive molecule quantity from remaining context inventory');
     }
-    allocationScale = Number.isFinite(allocationScale) ? allocationScale * 0.94 : 0;
-    const viable = allocatedCandidates.filter((candidate) => candidate.weight * allocationScale >= MIN_QUANTITY);
-    if (viable.length === allocatedCandidates.length) break;
-    allocatedCandidates = viable.length
-      ? viable
-      : [allocatedCandidates.slice().sort((left, right) => right.weight - left.weight)[0]];
+    for (let type = 0; type < built.atomCounts.length; type++) {
+      if (built.atomCounts[type] > 0) residual[type] -= built.atomCounts[type] * quantity;
+    }
+    addSpecies(built.chemical, quantity);
+    remainingMatter -= built.chemical.nodes.length * quantity;
+    serial++;
   }
-  const species = [];
-  for (const candidate of allocatedCandidates) {
-    const quantity = Math.floor(candidate.weight * allocationScale * 1e6) / 1e6;
-    if (quantity < MIN_QUANTITY) continue;
-    for (let type = 0; type < candidate.atomCounts.length; type++) {
-      if (candidate.atomCounts[type]) residual[type] -= quantity * candidate.atomCounts[type];
-    }
-    species.push({ molecule: candidate.chemical.serialize(), quantity, amount: quantity });
+
+  const species = [...speciesByStructure.entries()]
+    .sort((left, right) => left[0].localeCompare(right[0]))
+    .map(([, item]) => ({
+      molecule: item.chemical.serialize(),
+      quantity: item.quantity,
+      amount: item.quantity,
+    }));
+  if (species.length > CONTEXT_SOURCE_ENTRY_LIMIT) {
+    throw new Error(`Generated context exceeds ${CONTEXT_SOURCE_ENTRY_LIMIT} serialized species`);
   }
 
   const compactInventory = (inventory) => Array.from(inventory, (quantity, type) => ({ type, quantity }))
@@ -201,10 +222,13 @@ export function generateContextContract(seed, options = {}) {
     version: CONTEXT_CHEMISTRY_VERSION,
     mode: 'autoinject',
     fluxRate: Number.isFinite(options.fluxRate) ? clamp01(options.fluxRate) : 0.08,
+    matterBasis: CONTEXT_MATTER_BASIS,
+    totalMatter,
     species,
     generation: {
       seed: String(seed),
-      speciationLaw: 'bond-stability-v1',
+      speciationLaw: 'unit-residual-debit-v3',
+      atomTypes: palette.map((item) => item.type),
       initialInventory: compactInventory(initialInventory),
       residualInventory: compactInventory(residual),
     },
@@ -221,6 +245,9 @@ export function contextSourceFromContract(contract) {
     version: contract?.version || CONTEXT_CHEMISTRY_VERSION,
     mode: String(contract?.mode || 'autoinject'),
     fluxRate: clamp01(Number(contract?.fluxRate) || 0),
+    ...(contract?.matterBasis === CONTEXT_MATTER_BASIS
+      ? { matterBasis: CONTEXT_MATTER_BASIS }
+      : {}),
   };
   return contextSpecies(contract).map((item, index) => ({
     molecule: item.molecule || item.chemical || item,
@@ -237,10 +264,37 @@ export function contextContractFromSource(source = []) {
     quantity: Math.max(0, Number(item.quantity ?? item.amount) || 0),
   }));
   const metadata = contextSpecies(source).find((item) => item?.context)?.context || {};
+  const version = metadata.version || 'fc-context-1';
+  const hasExactMatterEnvelope = version === CONTEXT_CHEMISTRY_VERSION;
+  const totalMatter = hasExactMatterEnvelope
+    ? Array.from(atomInventoryOf(species)).reduce((sum, quantity) => sum + quantity, 0)
+    : null;
+  if (hasExactMatterEnvelope && metadata.matterBasis !== CONTEXT_MATTER_BASIS) {
+    throw new RangeError(`${CONTEXT_CHEMISTRY_VERSION} requires ${CONTEXT_MATTER_BASIS} matter accounting`);
+  }
+  if (hasExactMatterEnvelope && (
+    !Number.isFinite(totalMatter)
+    || totalMatter <= 0
+    || totalMatter > MAX_CONTEXT_TOTAL_MATTER
+  )) {
+    throw new RangeError(
+      `${CONTEXT_CHEMISTRY_VERSION} context atom matter must be positive and at most ${MAX_CONTEXT_TOTAL_MATTER}`,
+    );
+  }
   return {
-    version: metadata.version || 'fc-context-1',
+    version,
     mode: String(metadata.mode || 'autoinject'),
     fluxRate: clamp01(Number(metadata.fluxRate) || 0),
+    ...(hasExactMatterEnvelope
+      ? {
+        matterBasis: CONTEXT_MATTER_BASIS,
+        totalMatter,
+      }
+      : {}),
     species,
   };
+}
+
+export function isContextChemistryVersion(version) {
+  return version === 'fc-context-2' || version === CONTEXT_CHEMISTRY_VERSION;
 }

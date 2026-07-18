@@ -121,7 +121,11 @@ export const useLineageStore = defineStore('lineage', () => {
   };
 
   const storeNode = (serverNode, flower, contextSource) => {
-    const normalized = normalizeNode(serverNode);
+    const previous = nodes.value[serverNode.id];
+    const normalized = normalizeNode({
+      ...serverNode,
+      contextLibrary: previous?.contextLibrary || serverNode.contextLibrary,
+    });
     const source = clone(contextSource || []);
     nodes.value[normalized.id] = {
       ...normalized,
@@ -528,6 +532,17 @@ export const useLineageStore = defineStore('lineage', () => {
 
   const addAcquiredNode = (serverNode, flower, contextSource) => storeNode(serverNode, flower, contextSource);
 
+  const addAcquiredContext = (nodeId, contextId, contextSource) => {
+    const node = nodes.value[nodeId];
+    const source = clone(contextSource || []);
+    if (!node || !contextId || !source.length) return null;
+    node.contextLibrary = attachContextLibraryEntry(node, source, {
+      id: String(contextId),
+      name: `Chain context ${String(contextId).slice(0, 8)}`,
+    });
+    return node;
+  };
+
   const flushPersistence = () => persistenceQueue;
 
   const ensurePersisted = async (nodeId, visiting = new Set()) => {
@@ -611,14 +626,17 @@ export const useLineageStore = defineStore('lineage', () => {
 
   const mintSelected = async (tonConnectUI) => {
     try {
+      if (mainStore.usingDevelopmentSession) {
+        throw new Error('Local development previews are simulated and cannot be committed to TON or IPFS. Open the staging Telegram app to mint.');
+      }
       const connection = flowerStore.tonConnectionState(tonConnectUI?.account);
       if (!connection.ready || typeof tonConnectUI?.sendTransaction !== 'function') {
         throw new Error(connection.reason || 'Connect a TON wallet before minting.');
       }
-      const walletAddress = String(tonConnectUI.account.address);
+      await mainStore.requireProvedTonWallet(tonConnectUI.account);
       if (!selectedNodeId.value) throw new Error('No lineage composition is selected.');
       await ensurePersisted(selectedNodeId.value);
-      const prepared = await mainStore.lineageAction('prepareMint', { nodeId: selectedNodeId.value, walletAddress });
+      const prepared = await mainStore.lineageAction('prepareMint', { nodeId: selectedNodeId.value });
       for (const serverNode of prepared.nodes || []) {
         const existing = nodes.value[serverNode.id];
         const contextSource = prepared.contexts?.[serverNode.selectedContextId]?.source || existing?.contextSource || [];
@@ -639,14 +657,16 @@ export const useLineageStore = defineStore('lineage', () => {
       }
       const queue = (prepared.nodes || []).filter((node) => node.tonDnaId === null || node.tonDnaId === undefined);
       for (let index = 0; index < queue.length; index += 1) {
+        const provedWalletAddress = await mainStore.requireProvedTonWallet(tonConnectUI.account);
         let node = nodes.value[queue[index].id] || queue[index];
         const parents = (node.parentNodeIds || []).map((parentId) => nodes.value[parentId]).filter(Boolean);
-        if (parents.length !== (node.parentNodeIds || []).length || parents.some((parent) => parent.tonDnaId == null)) {
+        if (!node.tonNodeRegistered
+          && (parents.length !== (node.parentNodeIds || []).length || parents.some((parent) => parent.tonDnaId == null))) {
           throw new Error('Every parent composition must be confirmed before its child can be minted.');
         }
         const primaryParent = node.primaryParentNodeId ? nodes.value[node.primaryParentNodeId] : null;
         mintingProgress.value = { current: index + 1, total: queue.length, generation: node.generation };
-        let recovered = await mainStore.lineageAction('recoverTon', { nodeId: node.id, walletAddress });
+        let recovered = await mainStore.lineageAction('recoverTon', { nodeId: node.id });
         if (recovered.tonDnaId === null || recovered.tonDnaId === undefined) {
           try {
             const context = prepared.contexts?.[node.selectedContextId];
@@ -656,31 +676,36 @@ export const useLineageStore = defineStore('lineage', () => {
               throw new Error('The exact flower composition thumbnail was not pinned before minting.');
             }
             const entry = await flowerStore.deployDna(tonConnectUI, {
+              nodeId: node.id,
               genotype: node.flower.genotype,
-              parentDnaIds: parents.map((parent) => parent.tonDnaId),
+              parentNodeIds: node.parentNodeIds || [],
+              primaryParentNodeId: node.primaryParentNodeId ?? null,
+              parentDnaIds: parents.filter((parent) => parent.tonDnaId != null).map((parent) => parent.tonDnaId),
               primaryParentDnaId: primaryParent?.tonDnaId ?? null,
               contextOverrideHash: node.contextOverrideId,
               effectiveContextHash: node.selectedContextId,
               contextData: context.contextData,
               thumbnailHash,
-              onPrepared: ({ startDnaId }) => mainStore.lineageAction('markMintPending', {
+              expectedWalletAddress: provedWalletAddress,
+              onPrepared: ({ startDnaId, parentDnaIds, primaryParentDnaId, contextOverrideHash }) => mainStore.lineageAction('markMintPending', {
                 nodeId: node.id,
                 contextId: node.selectedContextId,
                 thumbnailHash,
                 ipfsCid: node.preview.ipfsCid,
-                walletAddress,
                 startDnaId,
+                parentTonDnaIds: parentDnaIds,
+                primaryParentTonDnaId: primaryParentDnaId,
+                contextOverrideHash,
               }),
-              onCancelled: () => mainStore.lineageAction('clearMintPending', { nodeId: node.id, walletAddress }),
+              onCancelled: () => mainStore.lineageAction('clearMintPending', { nodeId: node.id }),
             });
             await mainStore.lineageAction('attachTon', {
               nodeId: node.id,
               tonDnaId: Number(entry.id),
-              walletAddress,
             });
             recovered = { tonDnaId: Number(entry.id) };
           } catch (error) {
-            recovered = await mainStore.lineageAction('recoverTon', { nodeId: node.id, walletAddress }).catch(() => ({ tonDnaId: null }));
+            recovered = await mainStore.lineageAction('recoverTon', { nodeId: node.id }).catch(() => ({ tonDnaId: null }));
             if (recovered.tonDnaId === null || recovered.tonDnaId === undefined) throw error;
           }
         }
@@ -737,6 +762,7 @@ export const useLineageStore = defineStore('lineage', () => {
     clearContext,
     removeContextVariant,
     addAcquiredNode,
+    addAcquiredContext,
     flushPersistence,
     ensurePersisted,
     removeLocalNode,

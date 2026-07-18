@@ -18,6 +18,7 @@ const MAX_BRIDGE_FEATURES = 8;
 const MAX_FIELD_DISTANCE_BUCKETS = 7;
 const MAX_PATH_STATE_FEATURES = 48;
 const MAX_PATH_STATE_DISTANCE = 6;
+const CHEMICAL_GRAPH_INPUT_SNAPSHOTS = new WeakMap();
 
 function clamp01(value) {
   if (!Number.isFinite(value)) return 0;
@@ -76,12 +77,63 @@ function sourceQuantityOf(item) {
   return Number.isFinite(quantity) && quantity > EPSILON ? quantity : 0;
 }
 
+function graphInputMatches(snapshot, chemical) {
+  const nodes = Array.isArray(chemical?.nodes) ? chemical.nodes : [];
+  const edges = Array.isArray(chemical?.edges) ? chemical.edges : [];
+  if (!snapshot || snapshot.nodes.length !== nodes.length || snapshot.edges.length !== edges.length) return false;
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index] || {};
+    const cached = snapshot.nodes[index];
+    if (!Object.is(cached[0], node.type)
+      || !Object.is(cached[1], node.charge)
+      || !Object.is(cached[2], node.chirality)) return false;
+  }
+  for (let index = 0; index < edges.length; index++) {
+    const edge = edges[index] || [];
+    const cached = snapshot.edges[index];
+    if (!Object.is(cached[0], edge[0])
+      || !Object.is(cached[1], edge[1])
+      || !Object.is(cached[2], edge[2])) return false;
+  }
+  return true;
+}
+
+function retainGraphInputSnapshot(chemical) {
+  CHEMICAL_GRAPH_INPUT_SNAPSHOTS.set(chemical, {
+    nodes: (Array.isArray(chemical?.nodes) ? chemical.nodes : []).map((node) => [
+      node?.type,
+      node?.charge,
+      node?.chirality,
+    ]),
+    edges: (Array.isArray(chemical?.edges) ? chemical.edges : []).map((edge) => [
+      edge?.[0],
+      edge?.[1],
+      edge?.[2],
+    ]),
+  });
+}
+
+function ensureChemicalMotifGraph(chemical) {
+  if (!chemical || typeof chemical !== 'object') return;
+  try {
+    const inputChanged = !graphInputMatches(CHEMICAL_GRAPH_INPUT_SNAPSHOTS.get(chemical), chemical);
+    const topologyMissing = !chemical.topology || chemical.topology.length !== chemical.nodes?.length;
+    if (inputChanged || topologyMissing) chemical.initTopology?.();
+    if (inputChanged || topologyMissing || !CHEMICAL_GRAPH_INPUT_SNAPSHOTS.has(chemical)) {
+      retainGraphInputSnapshot(chemical);
+    }
+  } catch {
+    // Malformed custom inputs retain the fingerprint caller's empty-field fallback.
+  }
+}
+
 function normalizeEntries(sourceOrContract = []) {
   const grouped = new Map();
   for (const item of sourceItems(sourceOrContract)) {
     const chemical = sourceChemicalOf(item);
     const quantity = sourceQuantityOf(item);
     if (!chemical || quantity <= EPSILON) continue;
+    ensureChemicalMotifGraph(chemical);
     const key = structuralKeyOf(chemical);
     const existing = grouped.get(key);
     if (existing) existing.quantity += quantity;
@@ -96,14 +148,16 @@ function sourceSignature(entries) {
     .join('|'));
 }
 
-function formalFieldsOf(chemical) {
+export function getChemicalMotifFormalFields(chemical) {
   try {
-    chemical.initTopology?.();
+    ensureChemicalMotifGraph(chemical);
     return chemical._computeFormalFields?.() || { nodes: [], edges: [] };
   } catch {
     return { nodes: [], edges: [] };
   }
 }
+
+const formalFieldsOf = getChemicalMotifFormalFields;
 
 function edgeKey(left, right) {
   return left < right ? `${left}:${right}` : `${right}:${left}`;
@@ -694,7 +748,8 @@ function orderedSites(fields, limit) {
     .map((node) => ({ node, score: siteScore(node) }))
     .filter((site) => site.score > EPSILON)
     .sort((left, right) => right.score - left.score || left.node.index - right.node.index)
-    .slice(0, limit);
+    .slice(0, limit)
+    .map((site) => ({ ...site, classKey: siteClass(site.node) }));
 }
 
 function sitePairPotential(left, right) {
@@ -723,7 +778,38 @@ function addFeature(features, feature, amountScale = 1) {
   }
 }
 
-function addWeakFragmentFeatures(features, entry, fields, view, radii = DEFAULT_RADII) {
+const FEATURE_SCALE_QUANTITY = 0;
+const FEATURE_SCALE_MULTIPLY = 1;
+const FEATURE_SCALE_DIVIDE = 2;
+const MAX_CACHED_MOLECULE_ANALYSES = 128;
+const MAX_CACHED_PROTOCOLS_PER_MOLECULE = 3;
+const MOLECULE_FINGERPRINT_ANALYSIS_CACHE = new Map();
+const PAIR_OPPORTUNITY_TEMPLATE_CACHE = new WeakMap();
+
+function planQuantityFeature(plan, feature) {
+  if (feature?.key) plan.push([feature, FEATURE_SCALE_QUANTITY, 1]);
+}
+
+function planMultipliedFeature(plan, feature, multiplier) {
+  if (feature?.key) plan.push([feature, FEATURE_SCALE_MULTIPLY, multiplier]);
+}
+
+function planDividedFeature(plan, feature, divisor) {
+  if (feature?.key) plan.push([feature, FEATURE_SCALE_DIVIDE, divisor]);
+}
+
+function replayMoleculeFeaturePlan(features, plan, quantity) {
+  for (const [feature, operation, operand] of plan) {
+    const amountScale = operation === FEATURE_SCALE_MULTIPLY
+      ? quantity * operand
+      : operation === FEATURE_SCALE_DIVIDE
+        ? quantity / operand
+        : quantity;
+    addFeature(features, feature, amountScale);
+  }
+}
+
+function addWeakFragmentFeatures(plan, fields, view, radii = DEFAULT_RADII) {
   const nodes = fields.nodes || [];
   const edges = fields.edges || [];
   if (nodes.length < 2 || edges.length === 0) return;
@@ -763,7 +849,7 @@ function addWeakFragmentFeatures(features, entry, fields, view, radii = DEFAULT_
     const cutStrain = average(cuts.map((item) => item.edge.bondStrain || 0));
     const cutStability = average(cuts.map((item) => item.edge.bondStability || 0));
 
-    addFeature(features, {
+    planQuantityFeature(plan, {
       key: [
         'topology.fragment.weak-cut',
         `threshold${bin(threshold, 8)}`,
@@ -777,7 +863,7 @@ function addWeakFragmentFeatures(features, entry, fields, view, radii = DEFAULT_
       kind: 'topology.fragment',
       description: `${weakBondLabel(cutWeakness)}-bond decomposition into ${fragments.length} fragments after ${cuts.length} cut candidates`,
       weight: 1.05 + 0.45 * cutWeakness + 0.20 * (1 - largestFraction),
-    }, entry.quantity);
+    });
 
     const fragmentOf = new Map();
     fragments.forEach((fragment, index) => {
@@ -788,7 +874,7 @@ function addWeakFragmentFeatures(features, entry, fields, view, radii = DEFAULT_
       .slice(0, MAX_FRAGMENT_FEATURES)
       .forEach((fragment) => {
         const share = fragment.ids.length / atoms;
-        addFeature(features, {
+        planMultipliedFeature(plan, {
           key: [
             'motif.fragment.weak-cut',
             `threshold${bin(threshold, 8)}`,
@@ -803,7 +889,7 @@ function addWeakFragmentFeatures(features, entry, fields, view, radii = DEFAULT_
           kind: 'motif.fragment',
           description: `${weakBondLabel(threshold)}-bond fragment ${fragment.atomSummary || 'empty'} with ${fragment.ids.length} atoms/${fragment.edges.length} bonds`,
           weight: 0.75 + 0.35 * share + 0.20 * fragment.meanCharge + 0.15 * fragment.meanStrain,
-        }, entry.quantity * share);
+        }, share);
       });
 
     let localMotifsEmitted = 0;
@@ -818,7 +904,7 @@ function addWeakFragmentFeatures(features, entry, fields, view, radii = DEFAULT_
           const motif = rootedMotifFeature(fields, cutView, nodeIndex, radius);
           if (!motif) continue;
           for (const feature of fragmentLocalMotifFeatures(motif, threshold, fragment, root, radius)) {
-            addFeature(features, feature, entry.quantity * share);
+            planMultipliedFeature(plan, feature, share);
           }
           localMotifsEmitted++;
         }
@@ -832,7 +918,7 @@ function addWeakFragmentFeatures(features, entry, fields, view, radii = DEFAULT_
         const rightFragment = fragments[fragmentOf.get(edge.b)];
         const left = nodes[edge.a];
         const right = nodes[edge.b];
-        addFeature(features, {
+        planDividedFeature(plan, {
           key: [
             'topology.fragment.cut-boundary',
             `threshold${bin(threshold, 8)}`,
@@ -847,7 +933,7 @@ function addWeakFragmentFeatures(features, entry, fields, view, radii = DEFAULT_
           kind: 'topology.fragment',
           description: `${weakBondLabel(score)} ${chargeLabel(edge.polarity || 0)} cut boundary between ${leftFragment?.ids.length || 0}-atom and ${rightFragment?.ids.length || 0}-atom fragments`,
           weight: 0.55 + 0.45 * score,
-        }, entry.quantity / Math.max(1, cuts.length));
+        }, Math.max(1, cuts.length));
       });
 
     const repeatCounts = new Map();
@@ -862,7 +948,7 @@ function addWeakFragmentFeatures(features, entry, fields, view, radii = DEFAULT_
       .slice(0, MAX_REPEAT_FEATURES)
       .forEach((repeat) => {
         const share = repeat.count * repeat.fragment.ids.length / atoms;
-        addFeature(features, {
+        planQuantityFeature(plan, {
           key: [
             'topology.repeat.fragment',
             `threshold${bin(threshold, 8)}`,
@@ -875,13 +961,13 @@ function addWeakFragmentFeatures(features, entry, fields, view, radii = DEFAULT_
           kind: 'topology.repeat',
           description: `repeated weak-bond fragment ${repeat.fragment.atomSummary || 'empty'} appears ${repeat.count} times`,
           weight: 0.85 + 0.20 * repeat.count + 0.25 * share,
-        }, entry.quantity);
+        });
       });
   }
 }
 
-function addStereoCandidateFeatures(features, entry, fields, view) {
-  const rawNodes = entry.chemical?.nodes || [];
+function addStereoCandidateFeatures(plan, chemical, fields, view) {
+  const rawNodes = chemical?.nodes || [];
   const nodes = fields.nodes || [];
   for (const node of nodes) {
     const neighbors = view.adjacency[node.index] || [];
@@ -890,7 +976,7 @@ function addStereoCandidateFeatures(features, entry, fields, view) {
     const distinctSubstituents = new Set(signatures).size;
     if (distinctSubstituents < Math.min(3, neighbors.length)) continue;
     const chirality = Math.sign(rawNodes[node.index]?.chirality || 0);
-    addFeature(features, {
+    planDividedFeature(plan, {
       key: [
         'stereo.candidate.center',
         neighbors.length >= 4 ? 'tetrahedral' : 'implicit',
@@ -907,7 +993,7 @@ function addStereoCandidateFeatures(features, entry, fields, view) {
       weight: (neighbors.length >= 4 ? 0.75 : 0.45)
         + 0.20 * Math.min(1, distinctSubstituents / 4)
         + (chirality ? 0.25 : 0),
-    }, entry.quantity / Math.max(1, nodes.length));
+    }, Math.max(1, nodes.length));
   }
 
   for (const edge of fields.edges || []) {
@@ -920,7 +1006,7 @@ function addStereoCandidateFeatures(features, entry, fields, view) {
     if (leftDistinct < 2 || rightDistinct < 2) continue;
     const left = nodes[edge.a];
     const right = nodes[edge.b];
-    addFeature(features, {
+    planDividedFeature(plan, {
       key: [
         'stereo.candidate.bond',
         `order${edge.order || 0}`,
@@ -933,11 +1019,11 @@ function addStereoCandidateFeatures(features, entry, fields, view) {
       kind: 'stereo.candidate',
       description: `double-bond stereo-capable boundary with ${leftDistinct}/${rightDistinct} distinct substituent fields`,
       weight: 0.55 + 0.15 * Math.min(3, edge.order || 0) + 0.10 * (1 - (edge.bondStrain || 0)),
-    }, entry.quantity / Math.max(1, fields.edges?.length || 1));
+    }, Math.max(1, fields.edges?.length || 1));
   }
 }
 
-function addBlockTopologyFeatures(features, entry, fields, view, centrality) {
+function addBlockTopologyFeatures(plan, fields, view, centrality) {
   const nodes = fields.nodes || [];
   const edges = fields.edges || [];
   if (!nodes.length) return;
@@ -948,7 +1034,7 @@ function addBlockTopologyFeatures(features, entry, fields, view, centrality) {
   const bridgeStability = average(analysis.bridges.map((edge) => edge.bondStability || 0));
   const articulationCentrality = average(analysis.articulation.map((id) => centrality[id]?.score || 0));
 
-  addFeature(features, {
+  planQuantityFeature(plan, {
     key: [
       'topology.block.summary',
       `blocks${Math.min(31, blocks.length)}`,
@@ -965,13 +1051,13 @@ function addBlockTopologyFeatures(features, entry, fields, view, centrality) {
       + 0.12 * Math.min(4, blocks.length)
       + 0.18 * Math.min(4, analysis.bridges.length)
       + 0.18 * Math.min(4, cyclicBlocks.length),
-  }, entry.quantity);
+  });
 
   blocks
     .slice(0, MAX_BLOCK_FEATURES)
     .forEach((block) => {
       const share = block.ids.length / Math.max(1, nodes.length);
-      addFeature(features, {
+      planMultipliedFeature(plan, {
         key: [
           'topology.block.system',
           `hash${block.signature}`,
@@ -989,10 +1075,10 @@ function addBlockTopologyFeatures(features, entry, fields, view, centrality) {
           + 0.28 * share
           + 0.16 * Math.min(1, block.cycleRank / 3)
           + 0.12 * block.meanStrain,
-      }, entry.quantity * share);
+      }, share);
 
       if (block.cycleRank <= 0) return;
-      addFeature(features, {
+      planMultipliedFeature(plan, {
         key: [
           'topology.ring-system.block',
           `hash${block.signature}`,
@@ -1010,7 +1096,7 @@ function addBlockTopologyFeatures(features, entry, fields, view, centrality) {
           + 0.22 * Math.min(1, block.cycleRank / 3)
           + 0.14 * block.meanStrain
           + 0.10 * Math.max(0, -block.meanEnergy),
-      }, entry.quantity * share);
+      }, share);
     });
 
   analysis.articulation
@@ -1022,7 +1108,7 @@ function addBlockTopologyFeatures(features, entry, fields, view, centrality) {
       const incidentBlocks = blocks.filter((block) => block.ids.includes(id)).length;
       const incidentBridges = analysis.bridges.filter((edge) => edge.a === id || edge.b === id).length;
       const radial = centrality[id] || radialCentrality([], nodes.length);
-      addFeature(features, {
+      planDividedFeature(plan, {
         key: [
           'topology.articulation.field',
           centralityLabel(radial.score),
@@ -1041,7 +1127,7 @@ function addBlockTopologyFeatures(features, entry, fields, view, centrality) {
           + 0.18 * Math.min(1, incidentBridges / 4)
           + 0.16 * radial.score
           + 0.12 * (node.localBondStrain || 0),
-      }, entry.quantity / Math.max(1, analysis.articulation.length));
+      }, Math.max(1, analysis.articulation.length));
     });
 
   analysis.bridges
@@ -1050,7 +1136,7 @@ function addBlockTopologyFeatures(features, entry, fields, view, centrality) {
       const left = nodes[edge.a];
       const right = nodes[edge.b];
       const [smallSide, largeSide] = bridgeSideSizes(view.adjacency, edge);
-      addFeature(features, {
+      planDividedFeature(plan, {
         key: [
           'topology.bridge.field',
           `order${edge.order || 0}`,
@@ -1069,11 +1155,11 @@ function addBlockTopologyFeatures(features, entry, fields, view, centrality) {
           + 0.15 * Math.min(3, edge.order || 0)
           + 0.18 * (edge.bondStrain || 0)
           + 0.16 * (1 - (edge.bondStability || 0)),
-      }, entry.quantity / Math.max(1, analysis.bridges.length));
+      }, Math.max(1, analysis.bridges.length));
     });
 }
 
-function addFieldCorrelationFeatures(features, entry, fields, distances) {
+function addFieldCorrelationFeatures(plan, fields, distances) {
   const nodes = fields.nodes || [];
   if (nodes.length < 2) return;
   const buckets = new Map();
@@ -1122,7 +1208,7 @@ function addFieldCorrelationFeatures(features, entry, fields, distances) {
       const meanStrain = average(bucket.strainMeans);
       const meanFree = average(bucket.freeMax);
       const share = bucket.count / possiblePairs;
-      addFeature(features, {
+      planMultipliedFeature(plan, {
         key: [
           'topology.field-correlation.distance',
           bucket.label,
@@ -1144,11 +1230,11 @@ function addFieldCorrelationFeatures(features, entry, fields, distances) {
           + 0.14 * meanChargeDelta
           + 0.12 * meanFieldDelta
           + 0.10 * meanStrain,
-      }, entry.quantity * share);
+      }, share);
     });
 }
 
-function addPathStateFeatures(features, entry, fields, view, distances, roles) {
+function addPathStateFeatures(plan, fields, view, distances, roles) {
   const nodes = fields.nodes || [];
   if (nodes.length < 2) return;
   const possiblePairs = Math.max(1, nodes.length * (nodes.length - 1) / 2);
@@ -1204,7 +1290,7 @@ function addPathStateFeatures(features, entry, fields, view, distances, roles) {
       };
       candidates.push({
         feature,
-        amountScale: entry.quantity / possiblePairs,
+        divisor: possiblePairs,
         score: weight
           * (1 + 0.08 * distance)
           * (1 + 0.22 * maxStrain + 0.18 * Math.abs(meanEnergy) + 0.16 * Math.abs(signedPolarity) + 0.12 * Math.abs(chargeProduct)),
@@ -1215,10 +1301,10 @@ function addPathStateFeatures(features, entry, fields, view, distances, roles) {
   candidates
     .sort((left, right) => right.score - left.score || left.feature.key.localeCompare(right.feature.key))
     .slice(0, MAX_PATH_STATE_FEATURES)
-    .forEach((candidate) => addFeature(features, candidate.feature, candidate.amountScale));
+    .forEach((candidate) => planDividedFeature(plan, candidate.feature, candidate.divisor));
 }
 
-function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotential) {
+function addMoleculeGlobalFeatures(plan, chemical, fields, view, formalPotential) {
   const nodes = fields.nodes || [];
   const edges = fields.edges || [];
   if (!nodes.length) return;
@@ -1256,7 +1342,7 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
   const peripheralStrain = average(nodes.map((node, index) => (node.localBondStrain || 0) * (1 - centralityScores[index])));
   const spectral = graphSpectralMoments(fields, view);
 
-  addFeature(features, {
+  planQuantityFeature(plan, {
     key: [
       'molecule.topology',
       `atoms${Math.min(63, atoms)}`,
@@ -1273,9 +1359,9 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
     kind: 'molecule.topology',
     description: `whole-molecule topology with ${atoms} atoms, ${bonds} bonds, ${components} components, cycle rank ${cycleRank}`,
     weight: 1.8,
-  }, entry.quantity);
+  });
 
-  addFeature(features, {
+  planQuantityFeature(plan, {
     key: [
       'topology.spectrum.moments',
       `atoms${Math.min(63, atoms)}`,
@@ -1289,9 +1375,9 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
     kind: 'topology.spectrum',
     description: `weighted graph walk spectrum with walk-2 ${(spectral.walk2 || 0).toFixed(3)}, triangle walk-3 ${(spectral.triangleWalk3 || 0).toFixed(3)}, and weighted degree spread ${(spectral.weightedDegreeSpread || 0).toFixed(3)}`,
     weight: 1.25 + 0.20 * clamp01(cycleRank / Math.max(1, atoms)) + 0.15 * clamp01(spectral.weightedDegreeSpread / 3),
-  }, entry.quantity);
+  });
 
-  addFeature(features, {
+  planQuantityFeature(plan, {
     key: [
       'topology.centrality.summary',
       `spread${bin(spread(centralityScores), 8)}`,
@@ -1306,14 +1392,14 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
     weight: 1.15
       + 0.25 * Math.abs(centralCharge - peripheralCharge)
       + 0.15 * Math.abs(centralStrain - peripheralStrain),
-  }, entry.quantity);
+  });
 
-  addBlockTopologyFeatures(features, entry, fields, view, centrality);
-  addFieldCorrelationFeatures(features, entry, fields, distances);
-  addPathStateFeatures(features, entry, fields, view, distances, roles);
-  addStereoCandidateFeatures(features, entry, fields, view);
+  addBlockTopologyFeatures(plan, fields, view, centrality);
+  addFieldCorrelationFeatures(plan, fields, distances);
+  addPathStateFeatures(plan, fields, view, distances, roles);
+  addStereoCandidateFeatures(plan, chemical, fields, view);
 
-  addFeature(features, {
+  planQuantityFeature(plan, {
     key: [
       'molecule.composition',
       ...atomComposition,
@@ -1324,9 +1410,9 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
     kind: 'molecule.composition',
     description: `whole-molecule atom composition ${atomComposition.join(', ')}`,
     weight: 1.6,
-  }, entry.quantity);
+  });
 
-  addFeature(features, {
+  planQuantityFeature(plan, {
     key: [
       'molecule.field',
       `formalEnergy${signedBin(formalPotential || 0, 11)}`,
@@ -1343,13 +1429,13 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
     kind: 'molecule.field',
     description: `whole-molecule field/energy state with formal potential ${(formalPotential || 0).toFixed(3)}, charge separation ${chargeSeparation.toFixed(3)}, and mean strain ${average(localStrains).toFixed(3)}`,
     weight: 1.55 + 0.35 * chargeSeparation + 0.25 * average(localStrains),
-  }, entry.quantity);
+  });
 
-  const atomScale = entry.quantity / Math.max(1, atoms);
+  const atomDivisor = Math.max(1, atoms);
   for (const node of nodes) {
     const role = roles[node.index] || topologyRole(node, (view.adjacency[node.index] || []).length);
     const radial = centrality[node.index] || radialCentrality([], atoms);
-    addFeature(features, {
+    planDividedFeature(plan, {
       key: [
         'atom.composition',
         `atom${node.type & 0xff}`,
@@ -1360,8 +1446,8 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
       kind: 'atom.composition',
       description: `atom-${node.type & 0xff} composition with valence ${node.valence || 0}`,
       weight: 0.9,
-    }, atomScale);
-    addFeature(features, {
+    }, atomDivisor);
+    planDividedFeature(plan, {
       key: [
         'atom.field',
         `atom${node.type & 0xff}`,
@@ -1379,8 +1465,8 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
         + 0.20 * Math.abs(node.charge || 0)
         + 0.15 * (node.free || 0)
         + 0.10 * (node.accessibility || 0),
-    }, atomScale);
-    addFeature(features, {
+    }, atomDivisor);
+    planDividedFeature(plan, {
       key: [
         'topology.role.field',
         role,
@@ -1397,8 +1483,8 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
         + 0.20 * Math.abs(node.charge || 0)
         + 0.15 * (node.free || 0)
         + 0.10 * (node.localBondStrain || 0),
-    }, atomScale);
-    addFeature(features, {
+    }, atomDivisor);
+    planDividedFeature(plan, {
       key: [
         'topology.centrality.field',
         centralityLabel(radial.score),
@@ -1417,12 +1503,12 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
         + 0.18 * radial.score
         + 0.20 * Math.abs(node.charge || 0)
         + 0.12 * (node.localBondStrain || 0),
-    }, atomScale);
+    }, atomDivisor);
   }
 
-  const bondScale = entry.quantity / Math.max(1, bonds);
+  const bondDivisor = Math.max(1, bonds);
   for (const edge of edges) {
-    addFeature(features, {
+    planDividedFeature(plan, {
       key: [
         'bond.field',
         `order${edge.order || 0}`,
@@ -1438,10 +1524,10 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
         + 0.10 * Math.min(3, edge.order || 0)
         + 0.15 * Math.abs(edge.polarity || 0)
         + 0.15 * (edge.bondStrain || 0),
-    }, bondScale);
+    }, bondDivisor);
   }
 
-  const pairScale = entry.quantity / Math.max(1, atoms * (atoms - 1) / 2);
+  const pairDivisor = Math.max(1, atoms * (atoms - 1) / 2);
   for (let leftIndex = 0; leftIndex < nodes.length; leftIndex++) {
     for (let rightIndex = leftIndex + 1; rightIndex < nodes.length; rightIndex++) {
       const left = nodes[leftIndex];
@@ -1451,7 +1537,7 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
       const rightRole = roles[right.index] || topologyRole(right, (view.adjacency[right.index] || []).length);
       const chargeProduct = (left.charge || 0) * (right.charge || 0);
       const fieldDelta = Math.abs((left.polarityContext || 0) - (right.polarityContext || 0));
-      addFeature(features, {
+      planDividedFeature(plan, {
         key: [
           'topology.distance.field',
           distanceBucket(distance),
@@ -1468,7 +1554,7 @@ function addMoleculeGlobalFeatures(features, entry, fields, view, formalPotentia
           + 0.18 * Math.min(1, Math.max(0, distance < 0 ? 1 : distance / Math.max(1, atoms - 1)))
           + 0.18 * Math.abs(chargeProduct)
           + 0.14 * clamp01(fieldDelta),
-      }, pairScale);
+      }, pairDivisor);
     }
   }
 }
@@ -1522,15 +1608,14 @@ function addSupplyScaleFeatures(features, entryAnalyses, totalQuantity) {
   }
 }
 
-function addUnaryOpportunityFeatures(features, entry, fields, view) {
-  const scale = entry.quantity;
+function addUnaryOpportunityFeatures(plan, fields, view) {
   for (const edge of fields.edges || []) {
     const left = fields.nodes[edge.a];
     const right = fields.nodes[edge.b];
     if (!left || !right) continue;
     const exposure = ((left.accessibility || 0) + (right.accessibility || 0)) / 2;
     const breakWeight = clamp01((0.55 * (edge.bondStrain || 0) + 0.45 * (1 - (edge.bondStability || 0))) * (0.45 + 0.55 * exposure));
-    addFeature(features, {
+    planQuantityFeature(plan, {
       key: [
         'opportunity.unary.break',
         `order${edge.order || 0}`,
@@ -1542,10 +1627,10 @@ function addUnaryOpportunityFeatures(features, entry, fields, view) {
       kind: 'opportunity.unary',
       description: `break opportunity on order-${edge.order || 0} ${strainLabel(edge.bondStrain || 0)} ${edge.cyclic ? 'cyclic' : 'acyclic'} bond`,
       weight: breakWeight,
-    }, scale);
+    });
 
     const chargeWeight = clamp01((edge.enDiff || 0) * (1 - (edge.bondStrain || 0)) * Math.max(Math.abs(left.charge || 0), Math.abs(right.charge || 0)));
-    addFeature(features, {
+    planQuantityFeature(plan, {
       key: [
         'opportunity.unary.charge-transfer',
         `en${bin(edge.enDiff || 0, 5)}`,
@@ -1555,7 +1640,7 @@ function addUnaryOpportunityFeatures(features, entry, fields, view) {
       kind: 'opportunity.unary',
       description: `charge-transfer opportunity across ${chargeLabel(left.charge || 0)}-${chargeLabel(right.charge || 0)} bond`,
       weight: chargeWeight,
-    }, scale);
+    });
   }
 
   const sites = orderedSites(fields, DEFAULT_SITE_LIMIT + 2);
@@ -1563,22 +1648,24 @@ function addUnaryOpportunityFeatures(features, entry, fields, view) {
   let emitted = 0;
   for (let leftIndex = 0; leftIndex < sites.length; leftIndex++) {
     for (let rightIndex = leftIndex + 1; rightIndex < sites.length; rightIndex++) {
-      const left = sites[leftIndex].node;
-      const right = sites[rightIndex].node;
+      const leftSite = sites[leftIndex];
+      const rightSite = sites[rightIndex];
+      const left = leftSite.node;
+      const right = rightSite.node;
       if (bonded.has(edgeKey(left.index, right.index))) continue;
       if (!sameComponent(left.index, right.index, view.adjacency)) continue;
       const potential = sitePairPotential(left, right);
-      addFeature(features, {
+      planQuantityFeature(plan, {
         key: [
           'opportunity.unary.ring-closure',
-          siteClass(left),
-          siteClass(right),
+          leftSite.classKey,
+          rightSite.classKey,
           `fit${bin(potential, 5)}`,
         ].join(':'),
         kind: 'opportunity.unary',
         description: `ring-closure opportunity between ${freeLabel(left.free || 0)} ${chargeLabel(left.charge || 0)} and ${freeLabel(right.free || 0)} ${chargeLabel(right.charge || 0)} sites`,
         weight: potential,
-      }, scale);
+      });
       emitted++;
       if (emitted >= DEFAULT_PAIR_LIMIT) return;
     }
@@ -1600,65 +1687,229 @@ function sameComponent(left, right, adjacency) {
   return false;
 }
 
-function pairOpportunityCandidate(leftEntry, leftSite, rightEntry, rightSite, mode, totalQuantity) {
+function pairOpportunityTemplate(leftEntry, leftSite, rightEntry, rightSite, mode) {
+  let byRightSite = PAIR_OPPORTUNITY_TEMPLATE_CACHE.get(leftSite);
+  if (!byRightSite) {
+    byRightSite = new WeakMap();
+    PAIR_OPPORTUNITY_TEMPLATE_CACHE.set(leftSite, byRightSite);
+  }
+  let byMode = byRightSite.get(rightSite);
+  if (!byMode) {
+    byMode = new Map();
+    byRightSite.set(rightSite, byMode);
+  }
+  if (byMode.has(mode)) return byMode.get(mode);
+
   const left = leftSite.node;
   const right = rightSite.node;
   const potential = sitePairPotential(left, right);
-  if (potential <= EPSILON) return null;
-  const leftShare = leftEntry.quantity / Math.max(EPSILON, totalQuantity);
-  const rightShare = rightEntry.quantity / Math.max(EPSILON, totalQuantity);
+  const template = potential > EPSILON
+    ? {
+      key: [
+        `opportunity.pair.${mode}.synthesis`,
+        leftSite.classKey,
+        rightSite.classKey,
+        `fit${bin(potential, 5)}`,
+        `gradient${bin(Math.abs((leftEntry.formalPotential || 0) - (rightEntry.formalPotential || 0)), 5)}`,
+      ].join(':'),
+      kind: `opportunity.pair.${mode}`,
+      description: `${mode}-species synthesis opportunity between ${freeLabel(left.free || 0)} ${chargeLabel(left.charge || 0)} and ${freeLabel(right.free || 0)} ${chargeLabel(right.charge || 0)} sites`,
+      potential,
+    }
+    : null;
+  byMode.set(mode, template);
+  return template;
+}
+
+function pairOpportunityCandidate(
+  leftEntry,
+  leftSite,
+  rightEntry,
+  rightSite,
+  mode,
+  leftShare,
+  rightShare,
+  sameSpeciesAvailability,
+  amountScale,
+) {
+  const template = pairOpportunityTemplate(leftEntry, leftSite, rightEntry, rightSite, mode);
+  if (!template) return null;
   const quantityWeight = mode === 'same'
-    ? leftShare * leftShare * clamp01(leftEntry.quantity / (leftEntry.quantity + 2))
+    ? leftShare * leftShare * sameSpeciesAvailability
     : 2 * leftShare * rightShare;
-  const feature = {
-    key: [
-      `opportunity.pair.${mode}.synthesis`,
-      siteClass(left),
-      siteClass(right),
-      `fit${bin(potential, 5)}`,
-      `gradient${bin(Math.abs((leftEntry.formalPotential || 0) - (rightEntry.formalPotential || 0)), 5)}`,
-    ].join(':'),
-    kind: `opportunity.pair.${mode}`,
-    description: `${mode}-species synthesis opportunity between ${freeLabel(left.free || 0)} ${chargeLabel(left.charge || 0)} and ${freeLabel(right.free || 0)} ${chargeLabel(right.charge || 0)} sites`,
-    weight: potential * quantityWeight,
-  };
-  const amountScale = Math.max(EPSILON, totalQuantity);
+  const weight = template.potential * quantityWeight;
   return {
-    feature,
+    key: template.key,
+    kind: template.kind,
+    description: template.description,
+    weight,
     amountScale,
-    score: feature.weight * amountScale,
+    score: weight * amountScale,
   };
 }
 
-function addPairOpportunityFeatures(features, entryAnalyses, totalQuantity, siteLimit, pairLimit) {
+function comparePairOpportunityCandidates(left, right) {
+  return right.score - left.score || left.key.localeCompare(right.key);
+}
+
+function retainPairOpportunityCandidate(candidates, candidate, limit) {
+  if (!candidate) return;
+  if (
+    candidates.length >= limit
+    && comparePairOpportunityCandidates(candidate, candidates[candidates.length - 1]) >= 0
+  ) return;
+  let low = 0;
+  let high = candidates.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (comparePairOpportunityCandidates(candidate, candidates[middle]) < 0) high = middle;
+    else low = middle + 1;
+  }
+  candidates.splice(low, 0, candidate);
+  if (candidates.length > limit) candidates.pop();
+}
+
+function addPairOpportunityFeatures(features, entryAnalyses, totalQuantity, pairLimit) {
   if (pairLimit <= 0 || totalQuantity <= EPSILON) return;
   const candidates = [];
+  const amountScale = Math.max(EPSILON, totalQuantity);
+  const shares = entryAnalyses.map((entry) => entry.quantity / amountScale);
+  const sameSpeciesAvailability = entryAnalyses.map((entry) => (
+    clamp01(entry.quantity / (entry.quantity + 2))
+  ));
   for (let leftIndex = 0; leftIndex < entryAnalyses.length; leftIndex++) {
     const left = entryAnalyses[leftIndex];
     for (let siteA = 0; siteA < left.sites.length; siteA++) {
       for (let siteB = siteA; siteB < left.sites.length; siteB++) {
-        const candidate = pairOpportunityCandidate(left, left.sites[siteA], left, left.sites[siteB], 'same', totalQuantity);
-        if (candidate) candidates.push(candidate);
+        retainPairOpportunityCandidate(candidates, pairOpportunityCandidate(
+          left,
+          left.sites[siteA],
+          left,
+          left.sites[siteB],
+          'same',
+          shares[leftIndex],
+          shares[leftIndex],
+          sameSpeciesAvailability[leftIndex],
+          amountScale,
+        ), pairLimit);
       }
     }
     for (let rightIndex = leftIndex + 1; rightIndex < entryAnalyses.length; rightIndex++) {
       const right = entryAnalyses[rightIndex];
-      for (const leftSite of left.sites.slice(0, siteLimit)) {
-        for (const rightSite of right.sites.slice(0, siteLimit)) {
-          const candidate = pairOpportunityCandidate(left, leftSite, right, rightSite, 'distinct', totalQuantity);
-          if (candidate) candidates.push(candidate);
+      for (const leftSite of left.sites) {
+        for (const rightSite of right.sites) {
+          retainPairOpportunityCandidate(candidates, pairOpportunityCandidate(
+            left,
+            leftSite,
+            right,
+            rightSite,
+            'distinct',
+            shares[leftIndex],
+            shares[rightIndex],
+            sameSpeciesAvailability[leftIndex],
+            amountScale,
+          ), pairLimit);
         }
       }
     }
   }
-  candidates
-    .sort((left, right) => right.score - left.score || left.feature.key.localeCompare(right.feature.key))
-    .slice(0, pairLimit)
-    .forEach((candidate) => addFeature(features, candidate.feature, candidate.amountScale));
+  candidates.forEach((candidate) => addFeature(features, candidate, candidate.amountScale));
 }
 
-function normalizeFeatureMap(features, vectorDimensions) {
-  const total = [...features.values()].reduce((sum, feature) => sum + feature.rawWeight, 0);
+function moleculeFingerprintAnalysis(chemical, radii, siteLimit) {
+  const fields = formalFieldsOf(chemical);
+  const cacheKey = `r${radii.join(',')}|s${siteLimit}`;
+  const cachedProtocols = MOLECULE_FINGERPRINT_ANALYSIS_CACHE.get(fields);
+  const cached = cachedProtocols?.get(cacheKey);
+  if (cached) {
+    MOLECULE_FINGERPRINT_ANALYSIS_CACHE.delete(fields);
+    MOLECULE_FINGERPRINT_ANALYSIS_CACHE.set(fields, cachedProtocols);
+    return cached;
+  }
+
+  const view = graphView(fields);
+  const formalPotential = (() => {
+    try {
+      return chemical._formalEnergy?.({ temperatureK: 298.15, availableEnergy: 0.55 }) || 0;
+    } catch {
+      return 0;
+    }
+  })();
+  const featurePlan = [];
+  addMoleculeGlobalFeatures(featurePlan, chemical, fields, view, formalPotential);
+  addWeakFragmentFeatures(featurePlan, fields, view, radii);
+  for (const radius of radii) {
+    for (const node of fields.nodes || []) {
+      const motif = rootedMotifFeature(fields, view, node.index, radius);
+      if (!motif) continue;
+      planQuantityFeature(featurePlan, motif.exact);
+      planQuantityFeature(featurePlan, motif.family);
+    }
+  }
+  addUnaryOpportunityFeatures(featurePlan, fields, view);
+
+  const analysis = {
+    fields,
+    sites: orderedSites(fields, siteLimit),
+    formalPotential,
+    featurePlan,
+  };
+  const protocols = cachedProtocols || new Map();
+  if (protocols.size >= MAX_CACHED_PROTOCOLS_PER_MOLECULE) {
+    const oldestProtocol = protocols.keys().next().value;
+    if (oldestProtocol !== undefined) protocols.delete(oldestProtocol);
+  }
+  protocols.set(cacheKey, analysis);
+  if (!cachedProtocols && MOLECULE_FINGERPRINT_ANALYSIS_CACHE.size >= MAX_CACHED_MOLECULE_ANALYSES) {
+    const oldestFields = MOLECULE_FINGERPRINT_ANALYSIS_CACHE.keys().next().value;
+    if (oldestFields !== undefined) MOLECULE_FINGERPRINT_ANALYSIS_CACHE.delete(oldestFields);
+  }
+  MOLECULE_FINGERPRINT_ANALYSIS_CACHE.delete(fields);
+  MOLECULE_FINGERPRINT_ANALYSIS_CACHE.set(fields, protocols);
+  return analysis;
+}
+
+function compareNormalizedFeatures(left, right) {
+  return right.weight - left.weight || left.key.localeCompare(right.key);
+}
+
+function normalizeFeatureMap(features, vectorDimensions, includeProjection = true, featureLimit = Infinity) {
+  let total = 0;
+  for (const feature of features.values()) total += feature.rawWeight;
+  if (!includeProjection && Number.isFinite(featureLimit)) {
+    const ranked = [];
+    let featureCount = 0;
+    for (const feature of features.values()) {
+      const weight = total > EPSILON ? feature.rawWeight / total : 0;
+      if (weight <= EPSILON) continue;
+      featureCount++;
+      const candidate = {
+        key: feature.key,
+        kind: feature.kind,
+        description: feature.description,
+        weight,
+      };
+      if (
+        ranked.length >= featureLimit
+        && compareNormalizedFeatures(candidate, ranked[ranked.length - 1]) >= 0
+      ) continue;
+      let low = 0;
+      let high = ranked.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (compareNormalizedFeatures(candidate, ranked[middle]) < 0) high = middle;
+        else low = middle + 1;
+      }
+      ranked.splice(low, 0, candidate);
+      if (ranked.length > featureLimit) ranked.pop();
+    }
+    return {
+      features: ranked,
+      featureCount,
+      featureWeights: null,
+      vector: null,
+    };
+  }
   const normalized = [...features.values()]
     .map((feature) => ({
       key: feature.key,
@@ -1667,11 +1918,14 @@ function normalizeFeatureMap(features, vectorDimensions) {
       weight: total > EPSILON ? feature.rawWeight / total : 0,
     }))
     .filter((feature) => feature.weight > EPSILON)
-    .sort((left, right) => right.weight - left.weight || left.key.localeCompare(right.key));
+    .sort(compareNormalizedFeatures);
   return {
     features: normalized,
-    featureWeights: Object.fromEntries(normalized.map((feature) => [feature.key, feature.weight])),
-    vector: sketchFeatures(normalized, vectorDimensions),
+    featureCount: normalized.length,
+    featureWeights: includeProjection
+      ? Object.fromEntries(normalized.map((feature) => [feature.key, feature.weight]))
+      : null,
+    vector: includeProjection ? sketchFeatures(normalized, vectorDimensions) : null,
   };
 }
 
@@ -1712,37 +1966,30 @@ export function buildChemicalMotifFingerprint(sourceOrContract = [], options = {
   const totalQuantity = entries.reduce((sum, entry) => sum + entry.quantity, 0);
 
   for (const entry of entries) {
-    const fields = formalFieldsOf(entry.chemical);
-    const view = graphView(fields);
-    const formalPotential = (() => {
-      try {
-        return entry.chemical._formalEnergy?.({ temperatureK: 298.15, availableEnergy: 0.55 }) || 0;
-      } catch {
-        return 0;
-      }
-    })();
-    addMoleculeGlobalFeatures(features, entry, fields, view, formalPotential);
-    addWeakFragmentFeatures(features, entry, fields, view, radii);
-    for (const radius of radii) {
-      for (const node of fields.nodes || []) {
-        const motif = rootedMotifFeature(fields, view, node.index, radius);
-        if (!motif) continue;
-        addFeature(features, motif.exact, entry.quantity);
-        addFeature(features, motif.family, entry.quantity);
-      }
-    }
-    addUnaryOpportunityFeatures(features, entry, fields, view);
+    const analysis = moleculeFingerprintAnalysis(entry.chemical, radii, siteLimit);
+    replayMoleculeFeaturePlan(features, analysis.featurePlan, entry.quantity);
     entryAnalyses.push({
       ...entry,
-      fields,
-      sites: orderedSites(fields, siteLimit),
-      formalPotential,
+      fields: analysis.fields,
+      sites: analysis.sites,
+      formalPotential: analysis.formalPotential,
     });
   }
 
   addSupplyScaleFeatures(features, entryAnalyses, totalQuantity);
-  addPairOpportunityFeatures(features, entryAnalyses, totalQuantity, siteLimit, pairLimit);
-  const normalized = normalizeFeatureMap(features, vectorDimensions);
+  addPairOpportunityFeatures(features, entryAnalyses, totalQuantity, pairLimit);
+  const featureRankingOnly = options.featureRankingOnly === true;
+  const featureLimit = featureRankingOnly
+    ? Math.max(1, Math.min(256, Math.round(Number(options.featureLimit) || 24)))
+    : Infinity;
+  const normalized = normalizeFeatureMap(features, vectorDimensions, !featureRankingOnly, featureLimit);
+
+  if (featureRankingOnly) {
+    return {
+      features: normalized.features,
+      featureCount: normalized.featureCount,
+    };
+  }
 
   return {
     version: CHEMICAL_MOTIF_FINGERPRINT_VERSION,

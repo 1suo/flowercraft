@@ -229,11 +229,12 @@ function sendUpdate() {
   const graphData = flower.getGraphData();
   // Only send minimal data for rendering
   const cellsData = flower.cells.map(c => {
+    const chemistryView = c.getChemistryView();
     const phys = c.getPhysicalBody();
     return {
       id: c.id,
-      color: c.getColor(),
-      chemistryView: c.getChemistryView(),
+      color: c.getColor(chemistryView, { includeRenderTraits: false }),
+      chemistryView,
       activeGeneIndex: c.activeGeneIndex,
       mass: phys.mass,
       stiffness: phys.stiffness,

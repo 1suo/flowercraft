@@ -21,8 +21,33 @@ export const CHAIN_LINK_SOURCE = Object.freeze({
   ACQUISITION: 'acquisition',
 });
 
+// Tact's v5 DNA payload accepts at most 128 snake cells. Keeping canonical
+// fc01 text below 16 KB leaves headroom for the string cell layout.
+export const MAX_CHAIN_GENOTYPE_BYTES = 16_000;
+
 const validOrigin = (value, origins) => Object.values(origins).includes(value);
 const normalizedId = (value) => value == null ? '' : String(value);
+
+export function nodeIdToUint128(value) {
+  const nodeId = normalizedId(value).trim().toLowerCase();
+  const hex = nodeId.replaceAll('-', '');
+  if (!/^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/.test(hex)) {
+    throw new Error('Lineage node identity must be a UUID v4.');
+  }
+  const numeric = BigInt(`0x${hex}`);
+  if (numeric <= 0n) throw new Error('Lineage node identity cannot be zero.');
+  return numeric;
+}
+
+export function nodeIdFromUint128(value) {
+  const numeric = BigInt(value);
+  if (numeric <= 0n || numeric >= (1n << 128n)) throw new Error('TON lineage node identity is invalid.');
+  const hex = numeric.toString(16).padStart(32, '0');
+  if (!/^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/.test(hex)) {
+    throw new Error('TON lineage node identity is not a UUID v4.');
+  }
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 
 export function compositionId(nodeId, contextId) {
   const node = normalizedId(nodeId);
@@ -237,7 +262,7 @@ export function lineageOwnership(node, userId, lineageObject = null, contextObje
       place: compositionReady,
       mint: compositionReady && !chainLink,
       changeContext: owned,
-      updatePreview: compositionReady,
+      updatePreview: compositionReady && !chainLink,
       sellAccess: compositionReady && Boolean(chainLink),
       delete: owned,
     }),

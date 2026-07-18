@@ -166,11 +166,11 @@
           <div class="mutation-controls">
             <div class="context-controls" @click.stop>
               <label><span>Genes</span><strong>{{ flowerStore.newLineageGeneCount }}</strong></label>
-              <input :value="flowerStore.newLineageGeneCount" type="range" min="1" max="128" step="1" @input="setNewLineageGeneCount" />
+              <input :value="flowerStore.newLineageGeneCount" type="range" min="1" :max="flowerStore.newLineageMaxGeneCount" step="1" @input="setNewLineageGeneCount" />
             </div>
             <div class="context-controls" @click.stop>
               <label><span>Gene size</span><strong>{{ flowerStore.newLineageGeneLength }}</strong></label>
-              <input :value="flowerStore.newLineageGeneLength" type="range" min="2" max="512" step="2" @input="setNewLineageGeneLength" />
+              <input :value="flowerStore.newLineageGeneLength" type="range" min="2" :max="flowerStore.newLineageMaxGeneLength" step="2" @input="setNewLineageGeneLength" />
             </div>
           </div>
           <div class="mutation-grid">

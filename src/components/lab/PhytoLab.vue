@@ -83,7 +83,7 @@
       <div class="modal-content fc-dialog deletion-modal">
         <div class="modal-header"><h2>Delete lineage subtree</h2><button type="button" class="fc-icon-button" aria-label="Close deletion warning" @click="deletionPreview = null"><X :size="18" /></button></div>
         <p>This permanently removes {{ deletionPreview.nodes.length }} local flower{{ deletionPreview.nodes.length === 1 ? '' : 's' }}, G{{ deletionMinGeneration }}–G{{ deletionMaxGeneration }}. Sibling branches and the parent remain.</p>
-        <p v-if="deletionPreview.blockers.length" class="deletion-blocked">Protected generations prevent deletion.</p>
+        <p v-if="deletionPreview.blockers.length" class="deletion-blocked">Resolve pending mints before deleting this subtree.</p>
         <div class="deletion-actions">
           <button type="button" class="fc-control" @click="deletionPreview = null">Cancel</button>
           <button type="button" class="danger fc-control fc-control-danger-primary" :disabled="deletionBusy || deletionPreview.blockers.length" @click="confirmSubtreeDeletion">{{ deletionBusy ? 'Deleting…' : 'Delete subtree' }}</button>

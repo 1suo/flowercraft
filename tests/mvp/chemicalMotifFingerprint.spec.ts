@@ -98,10 +98,47 @@ describe('chemical motif fingerprint', () => {
     expect(baseline.source.signature).toBe(repeated.source.signature);
     expect(baseline.source.signature).toBe(reversed.source.signature);
     expect(baseline.source.signature).toBe(splitFingerprint.source.signature);
+    expect(repeated).toEqual(baseline);
+    expect(reversed).toEqual(baseline);
+    expect(splitFingerprint).toEqual(baseline);
     expectVectorClose(baseline.vector, repeated.vector);
     expectVectorClose(baseline.vector, reversed.vector);
     expectVectorClose(baseline.vector, splitFingerprint.vector);
     expect(chemicalMotifFingerprintDistance(baseline, splitFingerprint)).toBeCloseTo(0, 12);
+  });
+
+  it('keeps cached feature rankings exact across protocols and graph mutation', () => {
+    const chain = makeChemical('motif-cache-chain', [[0, 1], [1, 2], [2, 3]]);
+    const source = sourceFrom(chain, 7);
+    for (const options of [
+      { radii: [2, 1, 2], siteLimit: 1, pairLimit: 1 },
+      { radii: [1, 2], siteLimit: 4, pairLimit: 64 },
+      { radii: [2], siteLimit: 8, pairLimit: 64 },
+    ]) {
+      const full = buildChemicalMotifFingerprint(source, options);
+      const repeated = buildChemicalMotifFingerprint(source, options);
+      const ranking = buildChemicalMotifFingerprint(source, {
+        ...options,
+        featureRankingOnly: true,
+        featureLimit: 24,
+      });
+      expect(repeated).toEqual(full);
+      expect(ranking.features).toEqual(full.features.slice(0, 24));
+      expect(ranking.featureCount).toBe(full.features.length);
+    }
+
+    const beforeMutation = buildChemicalMotifFingerprint(source);
+    expect(chain.addEdgeIncremental(0, 3, 0)).toBe(true);
+    const afterMutation = buildChemicalMotifFingerprint(source);
+    expect(afterMutation).toEqual(buildChemicalMotifFingerprint(source));
+    expect(afterMutation).not.toEqual(beforeMutation);
+
+    const beforeDirectMutation = buildChemicalMotifFingerprint(source);
+    chain.edges[0][2] = chain.edges[0][2] === 0 ? 1 : 0;
+    const afterDirectMutation = buildChemicalMotifFingerprint(source);
+    expect(afterDirectMutation).not.toEqual(beforeDirectMutation);
+    chain.initTopology();
+    expect(buildChemicalMotifFingerprint(source)).toEqual(afterDirectMutation);
   });
 
   it('separates topology when atom composition and quantity are matched', () => {

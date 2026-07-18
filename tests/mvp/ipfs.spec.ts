@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  fetchVerifiedIpfsPreview,
   ipfsGatewayUrl,
   MAX_IPFS_WEBP_BYTES,
   pinWebpToIpfs,
@@ -19,15 +20,15 @@ const originalEnv = Object.fromEntries(ENV_NAMES.map((name) => [name, process.en
 function vp8x() {
   const bytes = new Uint8Array(30);
   bytes.set(new TextEncoder().encode('RIFF'), 0);
+  new DataView(bytes.buffer).setUint32(4, bytes.byteLength - 8, true);
   bytes.set(new TextEncoder().encode('WEBP'), 8);
-  bytes.set(new TextEncoder().encode('VP8X'), 12);
-  const encodedSize = PREVIEW_SIZE - 1;
-  bytes[24] = encodedSize & 0xff;
-  bytes[25] = encodedSize >> 8 & 0xff;
-  bytes[26] = encodedSize >> 16 & 0xff;
-  bytes[27] = encodedSize & 0xff;
-  bytes[28] = encodedSize >> 8 & 0xff;
-  bytes[29] = encodedSize >> 16 & 0xff;
+  bytes.set(new TextEncoder().encode('VP8 '), 12);
+  new DataView(bytes.buffer).setUint32(16, 10, true);
+  bytes.set(Uint8Array.of(0x9d, 0x01, 0x2a), 23);
+  bytes[26] = PREVIEW_SIZE & 0xff;
+  bytes[27] = PREVIEW_SIZE >> 8;
+  bytes[28] = PREVIEW_SIZE & 0xff;
+  bytes[29] = PREVIEW_SIZE >> 8;
   return bytes;
 }
 
@@ -155,6 +156,62 @@ describe('IPFS thumbnail pinning', () => {
     await expect(pinWebpToIpfs(vp8x())).rejects.toMatchObject({
       status: 502,
       code: 'ipfs_invalid_response',
+    });
+  });
+});
+
+describe('IPFS thumbnail retrieval verification', () => {
+  it('accepts gateway bytes only when their exact digest and WebP dimensions match', async () => {
+    const bytes = vp8x();
+    const digestHex = Buffer.from(sha256Digest(bytes)).toString('hex');
+    const cid = rawCidV1FromDigest(digestHex);
+    process.env.IPFS_GATEWAY_URL = 'https://gateway.example';
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      expect(String(input)).toBe(`https://gateway.example/ipfs/${cid}`);
+      expect(new Headers(init?.headers).get('accept')).toBe('image/webp');
+      return new Response(bytes);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(fetchVerifiedIpfsPreview(digestHex)).resolves.toEqual({
+      cid,
+      digestHex,
+      ipfsUri: `ipfs://${cid}`,
+      gatewayUrl: `https://gateway.example/ipfs/${cid}`,
+      byteSize: bytes.byteLength,
+      width: PREVIEW_SIZE,
+      height: PREVIEW_SIZE,
+      mimeType: 'image/webp',
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('distinguishes exact but app-invalid content from retryable gateway integrity failures', async () => {
+    const invalidDimensions = vp8x();
+    invalidDimensions[26] = 64;
+    const invalidDigest = Buffer.from(sha256Digest(invalidDimensions)).toString('hex');
+    process.env.IPFS_GATEWAY_URL = 'https://gateway.example';
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(invalidDimensions)));
+
+    await expect(fetchVerifiedIpfsPreview(invalidDigest)).rejects.toMatchObject({
+      status: 400,
+      code: 'invalid_preview_size',
+      name: 'InvalidIpfsThumbnailError',
+    });
+
+    const malformedWebp = vp8x();
+    malformedWebp[23] = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(malformedWebp)));
+    await expect(fetchVerifiedIpfsPreview(Buffer.from(sha256Digest(malformedWebp)).toString('hex'))).rejects.toMatchObject({
+      status: 400,
+      code: 'invalid_preview',
+      name: 'InvalidIpfsThumbnailError',
+    });
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(vp8x())));
+    await expect(fetchVerifiedIpfsPreview('0'.repeat(64))).rejects.toMatchObject({
+      status: 502,
+      code: 'ipfs_gateway_digest_mismatch',
     });
   });
 });

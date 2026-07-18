@@ -8,6 +8,7 @@ import { rawCidV1DigestHex } from './_utils/ipfs.js';
 import {
   contextDataHash,
   parseCanonicalContextData,
+  parseCanonicalGenotypeData,
   serializeContextSource,
   validateContextSource,
 } from './_utils/lineage.js';
@@ -17,9 +18,18 @@ import { Genotype } from '../src/flower/genotype.js';
 import { ECONOMY } from './_utils/economy.js';
 import { pinWorkspacePreview, withPreviewUrls } from './_utils/previews.js';
 import { ensureTonProjection } from './_utils/tonCatalog.js';
+import { requireProvedWallet } from './_utils/tonProof.js';
+import {
+  hasExactMintPendingPayload,
+  MINT_TRANSACTION_TTL_SECONDS,
+  mintPendingExpiresAt,
+  normalizedMintPending,
+  sameMintPending,
+} from './_utils/mintPending.js';
 import {
   CHAIN_LINK_SOURCE,
   CONTEXT_LINK_KIND,
+  MAX_CHAIN_GENOTYPE_BYTES,
   LINEAGE_OBJECT_ORIGIN,
   compositionChainLink,
   compositionId,
@@ -29,6 +39,8 @@ import {
   lineageOwnership,
   normalizeChainLinks,
   normalizeContextLinks,
+  nodeIdFromUint128,
+  nodeIdToUint128,
   ownsContextObject,
   ownsLineageObject,
   selectedContextLink,
@@ -52,8 +64,14 @@ import {
 const GARDEN_STEP_MS = 60_000;
 // Bound the lineage and Garden document writes held by one serializable transaction.
 const MAX_SUBTREE_NODES = 200;
-const MAX_TON_RECOVERY_SCAN = 100;
-const MINT_PENDING_MS = 7 * 60_000;
+const TON_WALLET_ACTIONS = new Set([
+  'prepareMint',
+  'markMintPending',
+  'clearMintPending',
+  'attachTon',
+  'recoverTon',
+  'acquireTon',
+]);
 
 function gardenSpotCapacity(user: any, state: any, assignedCount = 0) {
   const retainedUserCount = user
@@ -87,10 +105,9 @@ function serializeGarden(doc: DocumentSnapshot) {
   return { nodeId: doc.id, ...serverGardenRecord(doc.data() || {}) };
 }
 
-function userWithWallet(userDoc: DocumentSnapshot, walletAddress: string, now: number, forceRevision = false) {
+function updatedUserRecord(userDoc: DocumentSnapshot, now: number, forceRevision = false) {
   const source = userDoc.data() || {};
   const user = rollUserRecord(source, now);
-  user.walletAddress = canonicalTonAddress(walletAddress);
   if (forceRevision || hasVisibleUserChange(source, user, now)) bumpUserRevision(user);
   return user;
 }
@@ -121,8 +138,13 @@ function canonicalGenotypeHex(value: unknown) {
   const raw = value.trim().toLowerCase();
   if (!raw || !/^[0-9a-f]+$/.test(raw)) throw new ApiError(400, 'invalid_genotype', 'Genotype encoding is invalid');
   try {
-    return Genotype.fromHexString(raw).toHexString();
-  } catch {
+    const canonical = Genotype.fromHexString(raw).toHexString();
+    if (Buffer.byteLength(canonical, 'utf8') > MAX_CHAIN_GENOTYPE_BYTES) {
+      throw new ApiError(400, 'genotype_too_large', `Genotype exceeds the ${MAX_CHAIN_GENOTYPE_BYTES}-byte TON limit`);
+    }
+    return canonical;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
     throw new ApiError(400, 'invalid_genotype', 'Genotype encoding is invalid');
   }
 }
@@ -191,8 +213,8 @@ async function verifyTonOwner(dnaId: bigint, walletAddress: string) {
   }
   if (!entry.owner.equals(expected)) throw new ApiError(409, 'ton_owner_mismatch', 'Connected wallet does not own this DNA');
   const protocol = await contract.getGetProtocolConfig();
-  if (protocol.version !== 4n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
-    throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v4');
+  if (protocol.version !== 5n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
+    throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v5');
   }
   return { entry, contract };
 }
@@ -211,6 +233,38 @@ async function verifyTonContext(contract: any, contextId: string, expectedContex
 }
 
 const tonParentIds = (entry: any) => entry.parentDnaIds.keys().map(Number).sort((a: number, b: number) => a - b);
+const sameStringSet = (left: unknown[], right: unknown[]) => JSON.stringify(left.map(String).sort()) === JSON.stringify(right.map(String).sort());
+
+async function tonAncestryFromIds(contract: any, parentTonDnaIds: number[], primaryParentTonDnaId: number | null) {
+  const parentEntries = await Promise.all(parentTonDnaIds.map((id) => contract.getGetDnaById(BigInt(id))));
+  const parentNodeIds = parentEntries.map((parent) => nodeIdFromUint128(parent.nodeId));
+  const parentContextIds = parentEntries.map((parent) => parent.effectiveContextHash.toString(16).padStart(64, '0'));
+  const parentCompositionIds = parentEntries.map((parent, index) => compositionId(
+    parentNodeIds[index],
+    parentContextIds[index],
+  ));
+  const primaryIndex = primaryParentTonDnaId === null
+    ? -1
+    : parentTonDnaIds.indexOf(primaryParentTonDnaId);
+  if ((parentTonDnaIds.length === 0) !== (primaryIndex < 0)) {
+    throw new ApiError(409, 'ton_primary_parent_mismatch', 'TON primary ancestry is inconsistent');
+  }
+  return {
+    parentTonDnaIds,
+    parentNodeIds,
+    parentContextIds,
+    parentCompositionIds,
+    primaryParentTonDnaId: primaryIndex < 0 ? null : parentTonDnaIds[primaryIndex],
+    primaryParentNodeId: primaryIndex < 0 ? null : parentNodeIds[primaryIndex],
+    primaryParentCompositionId: primaryIndex < 0 ? null : parentCompositionIds[primaryIndex],
+  };
+}
+
+const tonAncestry = (contract: any, entry: any) => tonAncestryFromIds(
+  contract,
+  tonParentIds(entry),
+  entry.primaryParentDnaId === null ? null : Number(entry.primaryParentDnaId),
+);
 
 function requirePinnedCompositionPreview(lineageObject: any, contextId: string, expectedHash?: string, expectedCid?: string) {
   const preview: any = compositionPreview(lineageObject, contextId);
@@ -229,7 +283,7 @@ function requirePinnedCompositionPreview(lineageObject: any, contextId: string, 
 }
 
 async function workspaceLineageSubtree(userId: string, nodeId: string) {
-  const objectSnapshot = await db.collection('users').doc(userId).collection('lineageObjects').limit(MAX_SUBTREE_NODES + 1).get();
+  const objectSnapshot = await db.collection('users').doc(userId).collection('lineageObjects').get();
   const objectMap = new Map(objectSnapshot.docs
     .filter((doc) => ownsLineageObject(doc.data(), userId, doc.id))
     .map((doc) => [doc.id, doc]));
@@ -249,7 +303,7 @@ async function workspaceLineageSubtree(userId: string, nodeId: string) {
     rows.push({ node, object });
     if (rows.length > MAX_SUBTREE_NODES) throw new ApiError(409, 'lineage_too_large', 'Lineage subtree exceeds the deletion limit');
     for (const candidate of nodeMap.values()) {
-      if (String(candidate.data()?.primaryParentNodeId || '') === currentId) frontier.push(candidate.id);
+      if ((candidate.data()?.parentNodeIds || []).map(String).includes(currentId)) frontier.push(candidate.id);
     }
   }
   return rows;
@@ -261,7 +315,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const userId = String(telegram.id);
     if (req.method === 'GET') {
       const centerId = canonicalNodeId(Array.isArray(req.query.nodeId) ? req.query.nodeId[0] : req.query.nodeId);
-      const objectSnapshot = await db.collection('users').doc(userId).collection('lineageObjects').limit(400).get();
+      const objectSnapshot = await db.collection('users').doc(userId).collection('lineageObjects').get();
       const objectMap = new Map(objectSnapshot.docs
         .filter((doc) => ownsLineageObject(doc.data(), userId, doc.id))
         .map((doc) => [doc.id, doc.data()]));
@@ -305,10 +359,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const action = asString(body.action, 'action', 32);
     const payload = body.payload && typeof body.payload === 'object' ? body.payload : {};
     const now = Date.now();
+    const provedWallet = TON_WALLET_ACTIONS.has(action)
+      ? await requireProvedWallet(req, userId)
+      : null;
 
     if (action === 'listUserLineages') {
       const userRef = db.collection('users').doc(userId);
-      const objectSnapshot = await userRef.collection('lineageObjects').limit(400).get();
+      const objectSnapshot = await userRef.collection('lineageObjects').get();
       const objectMap = new Map(objectSnapshot.docs
         .filter((doc) => ownsLineageObject(doc.data(), userId, doc.id))
         .map((doc) => [doc.id, doc.data()]));
@@ -706,6 +763,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const token = crypto.createHash('sha256').update(rows
         .map((node: any) => `${node.id}:${node.lineageObject.updatedAt || node.lineageObject.createdAt || 0}`)
         .sort().join('|')).digest('hex');
+      const blockers = rows
+        .filter((node: any) => Boolean(node.lineageObject.mintPending))
+        .map((node: any) => ({ nodeId: node.id, reason: 'mint-pending' }));
       const preview = {
         nodeId,
         parentNodeId: rows.find((node: any) => node.id === nodeId)?.primaryParentNodeId || null,
@@ -714,10 +774,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           generation: Number(node.generation) || 0,
           tonDnaId: selectedChainLink(node.lineageObject)?.tonDnaId ?? null,
         })),
-        blockers: [],
+        blockers,
         token,
       };
       if (action === 'previewDeleteSubtree') return res.status(200).json(preview);
+      if (blockers.length) throw new ApiError(409, 'mint_already_pending', 'Resolve pending mints before deleting this workspace subtree');
       if (asString(payload.token, 'deletion_token', 64) !== token) throw new ApiError(409, 'lineage_subtree_changed', 'The lineage changed; review deletion again');
       const root: any = rows.find((node: any) => node.id === nodeId);
       const stateRef = userRef.collection('gardenState').doc('config');
@@ -919,6 +980,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (existingObject.exists) throw new ApiError(409, 'workspace_object_conflict', 'The workspace identity already exists without its genotype');
         tx.create(nodeRef, node);
         tx.create(objectRef, lineageObject);
+        tx.update(selectedContextObjectRef, {
+          updatedAt: Math.max(now, Number(selectedContextObject.data()?.updatedAt || 0) + 1),
+        });
+        parentObjectRefs.forEach((ref, index) => tx.update(ref, {
+          updatedAt: Math.max(now, Number(parentObjects[index].data()?.updatedAt || 0) + 1),
+        }));
         return projectWorkspaceNode(node, userId, lineageObject, new Map([[selectedContextId, selectedContextObject.data()]]));
       });
       return res.status(200).json({ node: created });
@@ -927,12 +994,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (action === 'setContext') {
       const nodeId = canonicalNodeId(payload.nodeId);
       const contextId = canonicalContextId(payload.contextId);
-      const objectSnapshot = await db.collection('users').doc(userId).collection('lineageObjects').limit(400).get();
+      const objectSnapshot = await db.collection('users').doc(userId).collection('lineageObjects').get();
       const objectMap = new Map(objectSnapshot.docs
         .filter((doc) => ownsLineageObject(doc.data(), userId, doc.id))
         .map((doc) => [doc.id, doc]));
       const targetObject = objectMap.get(nodeId);
       if (!targetObject) throw new ApiError(403, 'workspace_object_required', 'This genotype is outside the authenticated workspace');
+      if (targetObject.data()?.mintPending) throw new ApiError(409, 'mint_already_pending', 'Resolve the pending mint before changing its chemical context');
       const [canonicalContext, contextObject, ...nodeDocs] = await Promise.all([
         db.collection('chemicalContexts').doc(contextId).get(),
         contextObjectRef(db, userId, contextId).get(),
@@ -968,11 +1036,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       }
       await db.runTransaction(async (tx) => {
-        const fresh = await Promise.all([...updates.keys()].map((id) => tx.get(lineageObjectRef(db, userId, id))));
-        if (fresh.some((doc) => !doc.exists || !ownsLineageObject(doc.data(), userId, doc.id))) {
+        const [freshWorkspace, freshContext] = await Promise.all([
+          Promise.all([...objectMap.keys()].map((id) => tx.get(lineageObjectRef(db, userId, id)))),
+          tx.get(contextObject.ref),
+        ]);
+        const freshById = new Map(freshWorkspace.map((doc) => [doc.id, doc]));
+        const pendingParentIds = new Set<string>();
+        for (const doc of freshWorkspace) {
+          if (!doc.data()?.mintPending) continue;
+          for (const parentId of nodeMap.get(doc.id)?.data()?.parentNodeIds || []) pendingParentIds.add(String(parentId));
+        }
+        const fresh = [...updates.keys()].map((id) => freshById.get(id)!);
+        if (!freshContext.exists || !ownsContextObject(freshContext.data(), userId, contextId)
+          || [...updates.keys()].some((id) => pendingParentIds.has(id)) || fresh.some((doc) => {
+          const original = objectMap.get(doc.id)?.data() || {};
+          const current = doc.data() || {};
+          return !doc.exists || !ownsLineageObject(current, userId, doc.id)
+            || current.mintPending
+            || Number(current.updatedAt || 0) !== Number(original.updatedAt || 0);
+        })) {
           throw new ApiError(409, 'workspace_changed', 'The lineage workspace changed; review it again');
         }
         [...updates].forEach(([id, object]) => tx.set(lineageObjectRef(db, userId, id), object));
+        tx.update(contextObject.ref, {
+          updatedAt: Math.max(now, Number(freshContext.data()?.updatedAt || 0) + 1),
+        });
       });
       const updated = [...updates].map(([id, object]) => projectWorkspaceNode(
         { id, ...nodeMap.get(id)?.data() },
@@ -986,15 +1074,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (action === 'clearContext') {
       const nodeId = canonicalNodeId(payload.nodeId);
       const bundle = await workspaceBundle(userId, nodeId);
+      if (bundle.lineageObject.mintPending) {
+        throw new ApiError(409, 'mint_already_pending', 'Resolve the pending mint before changing its chemical context');
+      }
       const parentNodeId = String(bundle.node.primaryParentNodeId || '');
       const selected = selectedContextLink(bundle.lineageObject);
       if (!parentNodeId || selected?.kind !== CONTEXT_LINK_KIND.EXPLICIT) {
         throw new ApiError(409, 'context_override_required', 'This genotype has no removable explicit context link');
       }
-      const [parentObjectDoc, parentNodeDoc, objectSnapshot] = await Promise.all([
+      const [parentObjectDoc, parentNodeDoc, objectSnapshot, childNodeSnapshot] = await Promise.all([
         lineageObjectRef(db, userId, parentNodeId).get(),
         db.collection('lineageNodes').doc(parentNodeId).get(),
-        db.collection('users').doc(userId).collection('lineageObjects').limit(400).get(),
+        db.collection('users').doc(userId).collection('lineageObjects').get(),
+        db.collection('lineageNodes').where('parentNodeIds', 'array-contains', nodeId).limit(MAX_SUBTREE_NODES).get(),
       ]);
       if (!parentObjectDoc.exists || !parentNodeDoc.exists || !ownsLineageObject(parentObjectDoc.data(), userId, parentNodeId)) {
         throw new ApiError(409, 'workspace_parent_required', 'The primary parent is outside the authenticated workspace');
@@ -1011,8 +1103,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         throw new ApiError(409, 'workspace_context_required', 'The parent selected context is unavailable');
       }
       const inheritedLink = contextLink(parentContextId, CONTEXT_LINK_KIND.INHERITED, parentNodeId, now);
-      const nextObject = withSelectedContext(bundle.lineageObject, inheritedLink, now);
-      await bundle.objectRef.set(nextObject);
+      const nextObject = await db.runTransaction(async (tx) => {
+        const [freshTarget, freshParent, freshContext, freshChildren] = await Promise.all([
+          tx.get(bundle.objectRef),
+          tx.get(parentObjectDoc.ref),
+          tx.get(parentContextObject.ref),
+          Promise.all(childNodeSnapshot.docs.map((child) => tx.get(lineageObjectRef(db, userId, child.id)))),
+        ]);
+        const target: any = freshTarget.data() || {};
+        if (!freshTarget.exists || !ownsLineageObject(target, userId, nodeId)
+          || target.mintPending
+          || Number(target.updatedAt || 0) !== Number(bundle.lineageObject.updatedAt || 0)
+          || !freshParent.exists || !ownsLineageObject(freshParent.data(), userId, parentNodeId)
+          || String(freshParent.data()?.selectedContextId || '') !== parentContextId
+          || !freshContext.exists || !ownsContextObject(freshContext.data(), userId, parentContextId)
+          || freshChildren.some((child) => child.data()?.mintPending)) {
+          throw new ApiError(409, 'workspace_changed', 'The lineage workspace changed; review it again');
+        }
+        const updated = withSelectedContext(target, inheritedLink, now);
+        tx.set(bundle.objectRef, updated);
+        return updated;
+      });
       const updated = projectWorkspaceNode(bundle.node, userId, nextObject, new Map([[parentContextId, parentContextObject.data()]]));
       return res.status(200).json({ nodes: [updated] });
     }
@@ -1025,7 +1136,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         throw new ApiError(409, 'selected_context_link', 'Select another context before removing this link');
       }
       const [objectSnapshot, gardenDoc] = await Promise.all([
-        db.collection('users').doc(userId).collection('lineageObjects').limit(400).get(),
+        db.collection('users').doc(userId).collection('lineageObjects').get(),
         db.collection('users').doc(userId).collection('garden').doc(nodeId).get(),
       ]);
       const dependent = objectSnapshot.docs.find((doc) => normalizeContextLinks(doc.data()?.contextLinks).some((link) => (
@@ -1049,7 +1160,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const objectRef = contextObjectRef(db, userId, contextId);
       const [objectDoc, lineageObjects, gardenLinks] = await Promise.all([
         objectRef.get(),
-        db.collection('users').doc(userId).collection('lineageObjects').limit(400).get(),
+        db.collection('users').doc(userId).collection('lineageObjects').get(),
         db.collection('users').doc(userId).collection('garden').where('contextId', '==', contextId).limit(1).get(),
       ]);
       if (!objectDoc.exists || !ownsContextObject(objectDoc.data(), userId, contextId)) {
@@ -1062,8 +1173,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         throw new ApiError(409, 'context_object_in_use', 'Remove every genotype and Garden link before deleting this context');
       }
       await db.runTransaction(async (tx) => {
-        const fresh = await tx.get(objectRef);
-        if (!fresh.exists || !ownsContextObject(fresh.data(), userId, contextId)) {
+        const [fresh, freshLineages] = await Promise.all([
+          tx.get(objectRef),
+          Promise.all(lineageObjects.docs.map((doc) => tx.get(doc.ref))),
+        ]);
+        if (!fresh.exists || !ownsContextObject(fresh.data(), userId, contextId)
+          || Number(fresh.data()?.updatedAt || 0) !== Number(objectDoc.data()?.updatedAt || 0)
+          || freshLineages.some((doc) => (
+            normalizeContextLinks(doc.data()?.contextLinks).some((link) => link.contextId === contextId)
+            || normalizeChainLinks(doc.data()?.chainLinks).some((link) => link.contextId === contextId)
+          ))) {
           throw new ApiError(409, 'workspace_changed', 'The context workspace changed; review it again');
         }
         tx.delete(objectRef);
@@ -1073,6 +1192,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'prepareMint') {
       const nodeId = canonicalNodeId(payload.nodeId);
+      const contractAddress = process.env.DNA_CONTRACT_ADDRESS;
+      const endpoint = process.env.TON_RPC_URL;
+      if (!contractAddress || !endpoint) throw new ApiError(503, 'ton_unconfigured', 'TON mint verification is not configured');
+      const tonClient = new TonClient({ endpoint, apiKey: process.env.TON_RPC_API_KEY });
+      const contract = tonClient.open(DnaStore.fromAddress(Address.parse(contractAddress)));
+      const protocol = await contract.getGetProtocolConfig();
+      if (protocol.version !== 5n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
+        throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v5');
+      }
       const ordered: any[] = [];
       const contexts = new Map<string, any>();
       const visited = new Set<string>();
@@ -1080,14 +1208,51 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const visit = async (currentId: string) => {
         if (visited.has(currentId)) return;
         if (visiting.has(currentId)) throw new ApiError(409, 'lineage_cycle', 'Lineage ancestry contains a cycle');
-        if (visited.size >= 128) throw new ApiError(409, 'lineage_too_deep', 'Lineage ancestry exceeds the minting limit');
         visiting.add(currentId);
-        const bundle = await workspaceBundle(userId, currentId);
-        const existingChainLink = selectedChainLink(bundle.lineageObject);
+        let bundle = await workspaceBundle(userId, currentId);
+        canonicalGenotypeHex(bundle.node.genotypeHex);
+        let existingChainLink = selectedChainLink(bundle.lineageObject);
+        const contextId = canonicalContextId(bundle.lineageObject.selectedContextId);
         if (!existingChainLink) {
+          const chainDnaId = await contract.getGetDnaIdByComposition(nodeIdToUint128(currentId), BigInt(`0x${contextId}`));
+          if (chainDnaId !== null) {
+            const projection = await ensureTonProjection(Number(chainDnaId));
+            if (projection.lineageNodeId !== currentId || projection.effectiveContextId !== contextId) {
+              throw new ApiError(409, 'ton_projection_conflict', 'TON returned a different exact application composition');
+            }
+            const linkedObject = await db.runTransaction(async (tx) => {
+              const freshDoc = await tx.get(bundle.objectRef);
+              const fresh: any = freshDoc.data() || {};
+              if (!freshDoc.exists || !ownsLineageObject(fresh, userId, currentId)
+                || String(fresh.selectedContextId || '') !== contextId) {
+                throw new ApiError(409, 'workspace_changed', 'The selected composition changed during TON recovery');
+              }
+              const preview = projection.preview || compositionPreview(fresh, contextId);
+              const withPreview = createLineageObject({
+                ...fresh,
+                previewsByContext: { ...(fresh.previewsByContext || {}), ...(preview ? { [contextId]: preview } : {}) },
+                preview: preview || fresh.preview,
+                mintPending: null,
+                updatedAt: now,
+              });
+              const linked = withChainLink(withPreview, {
+                nodeId: currentId,
+                contextId,
+                tonDnaId: Number(chainDnaId),
+                source: CHAIN_LINK_SOURCE.ACQUISITION,
+                linkedAt: now,
+              });
+              tx.set(bundle.objectRef, linked);
+              return linked;
+            });
+            bundle = { ...bundle, lineageObject: linkedObject };
+            existingChainLink = selectedChainLink(linkedObject);
+          }
+        }
+        const nodeRegistered = existingChainLink || await contract.getHasNode(nodeIdToUint128(currentId));
+        if (!nodeRegistered) {
           for (const parentId of bundle.node.parentNodeIds || []) await visit(String(parentId));
         }
-        const contextId = canonicalContextId(bundle.lineageObject.selectedContextId);
         const contextDoc = await db.collection('chemicalContexts').doc(contextId).get();
         if (!contextDoc.exists) throw new ApiError(409, 'context_not_found', 'A lineage chemical context is unavailable');
         const contextData = serializeContextSource(contextDoc.data()?.source);
@@ -1110,7 +1275,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const preview = existingChainLink
           ? compositionPreview(bundle.lineageObject, contextId)
           : await pinWorkspacePreview(userId, currentId, contextId);
-        ordered.push({ ...projected, preview });
+        ordered.push({ ...projected, preview, tonNodeRegistered: Boolean(nodeRegistered) });
         contexts.set(contextDoc.id, { id: contextDoc.id, ...contextDoc.data(), contextData });
         visiting.delete(currentId);
         visited.add(currentId);
@@ -1124,55 +1289,148 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'markMintPending' || action === 'clearMintPending') {
       const nodeId = canonicalNodeId(payload.nodeId);
-      const walletAddress = asString(payload.walletAddress, 'wallet_address', 128);
+      const walletAddress = provedWallet!.walletAddress;
       const wallet = Address.parse(walletAddress).toRawString();
       const bundle = await workspaceBundle(userId, nodeId);
-      if (action === 'markMintPending' && !bundle.ownership.permissions.mint) {
-        throw new ApiError(409, 'composition_already_linked', 'The selected composition already has a chain link');
-      }
-      const selectedPreview: any = action === 'markMintPending'
-        ? requirePinnedCompositionPreview(bundle.lineageObject, bundle.lineageObject.selectedContextId)
+      const requestedContextId = action === 'markMintPending' ? canonicalContextId(payload.contextId) : null;
+      const requestedStartDnaId = action === 'markMintPending'
+        ? asInteger(payload.startDnaId, 0, Number.MAX_SAFE_INTEGER)
         : null;
-      if (action === 'markMintPending' && (
-        canonicalContextId(payload.contextId) !== bundle.lineageObject.selectedContextId
-        || String(payload.thumbnailHash || '') !== selectedPreview.contentHash
-        || String(payload.ipfsCid || '') !== selectedPreview.ipfsCid
-      )) {
-        throw new ApiError(409, 'workspace_changed', 'The flower composition changed before the wallet request');
-      }
-      const pending = action === 'markMintPending'
-        ? {
-            contextId: bundle.lineageObject.selectedContextId,
-            thumbnailHash: selectedPreview.contentHash,
-            ipfsCid: selectedPreview.ipfsCid,
-            walletAddress: wallet,
-            startDnaId: asInteger(payload.startDnaId, 0, Number.MAX_SAFE_INTEGER),
-            createdAt: now,
-          }
+      const requestedParentTonDnaIds = action === 'markMintPending'
+        ? [...new Set((Array.isArray(payload.parentTonDnaIds) ? payload.parentTonDnaIds : [])
+            .map((id: unknown) => asInteger(id, 0, Number.MAX_SAFE_INTEGER)))].sort((left, right) => left - right)
+        : [];
+      if (requestedParentTonDnaIds.length > 2) throw new ApiError(400, 'invalid_parent_count', 'DNA supports at most two parents');
+      const requestedPrimaryParentTonDnaId = action === 'markMintPending' && payload.primaryParentTonDnaId != null
+        ? asInteger(payload.primaryParentTonDnaId, 0, Number.MAX_SAFE_INTEGER)
         : null;
-      if (action === 'clearMintPending') {
-        const currentWallet = bundle.lineageObject.mintPending?.walletAddress;
-        if (currentWallet && !Address.parse(String(currentWallet)).equals(Address.parse(walletAddress))) {
-          return res.status(200).json({ nodeId, pending: true });
+      const requestedContextOverrideId = action === 'markMintPending' && payload.contextOverrideHash != null
+        ? canonicalContextId(payload.contextOverrideHash)
+        : null;
+      const requestedPendingCreatedAt = action === 'clearMintPending'
+        ? asInteger(payload.createdAt, 1, Number.MAX_SAFE_INTEGER)
+        : null;
+      const requestedPendingValidUntil = action === 'clearMintPending'
+        ? asInteger(payload.validUntil, 1, Number.MAX_SAFE_INTEGER)
+        : null;
+      const requestedPendingId = action === 'clearMintPending'
+        ? asString(payload.pendingId, 'pending_id', 64)
+        : null;
+      const newPendingId = action === 'markMintPending' ? crypto.randomUUID() : null;
+      let requestedAncestry: Awaited<ReturnType<typeof tonAncestryFromIds>> | null = null;
+      if (action === 'markMintPending') {
+        const contractAddress = process.env.DNA_CONTRACT_ADDRESS;
+        const endpoint = process.env.TON_RPC_URL;
+        if (!contractAddress || !endpoint) throw new ApiError(503, 'ton_unconfigured', 'TON mint verification is not configured');
+        const client = new TonClient({ endpoint, apiKey: process.env.TON_RPC_API_KEY });
+        const contract = client.open(DnaStore.fromAddress(Address.parse(contractAddress)));
+        requestedAncestry = await tonAncestryFromIds(contract, requestedParentTonDnaIds, requestedPrimaryParentTonDnaId);
+        const expectedParentNodeIds = (bundle.node.parentNodeIds || []).map(String);
+        if (!sameStringSet(requestedAncestry.parentNodeIds, expectedParentNodeIds)
+          || requestedAncestry.primaryParentNodeId !== (bundle.node.primaryParentNodeId == null ? null : String(bundle.node.primaryParentNodeId))) {
+          throw new ApiError(409, 'ton_lineage_mismatch', 'The wallet payload ancestry does not match the immutable genotype');
         }
       }
-      const nextObject = createLineageObject({ ...bundle.lineageObject, mintPending: pending, updatedAt: now });
-      await bundle.objectRef.set(nextObject);
-      return res.status(200).json({ nodeId, contextId: nextObject.selectedContextId, pending: Boolean(pending) });
+      const mutation = await db.runTransaction(async (tx) => {
+        const freshDoc = await tx.get(bundle.objectRef);
+        const fresh: any = freshDoc.data() || {};
+        if (!freshDoc.exists || !ownsLineageObject(fresh, userId, nodeId)) {
+          throw new ApiError(409, 'workspace_changed', 'The lineage workspace changed before the wallet request');
+        }
+        if (action === 'clearMintPending') {
+          const current = normalizedMintPending(fresh.mintPending);
+          if (!current
+            || !Address.parse(current.walletAddress).equals(Address.parse(walletAddress))
+            || current.pendingId !== requestedPendingId
+            || current.createdAt !== requestedPendingCreatedAt
+            || current.validUntil !== requestedPendingValidUntil) {
+            return { lineageObject: fresh, repeated: false };
+          }
+          const cleared = createLineageObject({ ...fresh, mintPending: null, updatedAt: now });
+          tx.set(bundle.objectRef, cleared);
+          return { lineageObject: cleared, repeated: false };
+        }
+        const contextId = canonicalContextId(fresh.selectedContextId);
+        if (requestedContextOverrideId !== null && requestedContextOverrideId !== contextId) {
+          throw new ApiError(409, 'ton_context_mismatch', 'The wallet payload override differs from the selected composition');
+        }
+        const contextDoc = await tx.get(contextObjectRef(db, userId, contextId));
+        if (!contextDoc.exists || !ownsContextObject(contextDoc.data(), userId, contextId)) {
+          throw new ApiError(409, 'workspace_context_required', 'The selected context left this workspace before the wallet request');
+        }
+        if (compositionChainLink(fresh, contextId)) {
+          throw new ApiError(409, 'composition_already_linked', 'The selected composition already has a chain link');
+        }
+        const ancestry = requestedAncestry!;
+        const parentTonDnaIds = ancestry.parentTonDnaIds;
+        const primaryParentTonDnaId = ancestry.primaryParentTonDnaId;
+        const selectedPreview: any = requirePinnedCompositionPreview(fresh, contextId);
+        if (requestedContextId !== contextId
+          || String(payload.thumbnailHash || '') !== selectedPreview.contentHash
+          || String(payload.ipfsCid || '') !== selectedPreview.ipfsCid) {
+          throw new ApiError(409, 'workspace_changed', 'The flower composition changed before the wallet request');
+        }
+        const existingPending = normalizedMintPending(fresh.mintPending);
+        const pending = {
+          pendingId: existingPending ? existingPending.pendingId : newPendingId,
+          contextId,
+          thumbnailHash: selectedPreview.contentHash,
+          ipfsCid: selectedPreview.ipfsCid,
+          walletAddress: wallet,
+          startDnaId: requestedStartDnaId,
+          parentTonDnaIds,
+          parentCompositionIds: ancestry.parentCompositionIds,
+          parents: ancestry.parentTonDnaIds.map((tonDnaId, index) => ({
+            nodeId: ancestry.parentNodeIds[index],
+            contextId: ancestry.parentContextIds[index],
+            compositionId: ancestry.parentCompositionIds[index],
+            tonDnaId,
+          })),
+          primaryParentTonDnaId,
+          primaryParentCompositionId: ancestry.primaryParentCompositionId,
+          contextOverrideId: requestedContextOverrideId,
+          createdAt: existingPending?.createdAt ?? now,
+          validUntil: existingPending?.validUntil
+            ?? Math.floor(now / 1_000) + MINT_TRANSACTION_TTL_SECONDS,
+        };
+        if (fresh.mintPending) {
+          if (!sameMintPending(fresh.mintPending, pending)) {
+            throw new ApiError(409, 'mint_already_pending', 'Another mint is already pending for this genotype');
+          }
+          return { lineageObject: fresh, repeated: true };
+        }
+        const marked = createLineageObject({ ...fresh, mintPending: pending, updatedAt: now });
+        tx.set(bundle.objectRef, marked);
+        return { lineageObject: marked, repeated: false };
+      });
+      const nextObject = mutation.lineageObject;
+      const markedPending = normalizedMintPending(nextObject.mintPending);
+      return res.status(200).json({
+        nodeId,
+        contextId: nextObject.selectedContextId,
+        pending: Boolean(markedPending),
+        repeated: mutation.repeated,
+        pendingId: markedPending?.pendingId ?? null,
+        createdAt: markedPending?.createdAt ?? null,
+        validUntil: markedPending?.validUntil ?? null,
+      });
     }
 
     if (action === 'attachTon') {
       const nodeId = canonicalNodeId(payload.nodeId);
       const tonDnaId = asInteger(payload.tonDnaId, 0, Number.MAX_SAFE_INTEGER);
-      const walletAddress = asString(payload.walletAddress, 'wallet_address', 128);
+      const walletAddress = provedWallet!.walletAddress;
       const verifiedTon = await verifyTonOwner(BigInt(tonDnaId), walletAddress);
       const entry = verifiedTon.entry;
       const bundle = await workspaceBundle(userId, nodeId);
+      if (nodeIdFromUint128(entry.nodeId) !== nodeId) {
+        throw new ApiError(409, 'ton_node_mismatch', 'TON DNA is linked to another immutable genotype node');
+      }
       const existing = selectedChainLink(bundle.lineageObject);
       if (!bundle.ownership.permissions.mint) {
         if (existing?.tonDnaId !== tonDnaId) throw new ApiError(409, 'composition_already_linked', 'The selected composition already has a different chain link');
       }
-      if (comparableGenotypeHex(entry.dnaData) !== comparableGenotypeHex(bundle.node.genotypeHex)) {
+      if (parseCanonicalGenotypeData(entry.dnaData) !== comparableGenotypeHex(bundle.node.genotypeHex)) {
         throw new ApiError(409, 'ton_genotype_mismatch', 'TON DNA does not match the immutable genotype');
       }
       const contextId = canonicalContextId(bundle.lineageObject.selectedContextId);
@@ -1189,23 +1447,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         throw new ApiError(409, 'ton_thumbnail_mismatch', 'TON thumbnail does not match the selected flower composition');
       }
       const selectedLink = selectedContextLink(bundle.lineageObject);
-      const expectedOverride = selectedLink?.kind === CONTEXT_LINK_KIND.EXPLICIT ? BigInt(`0x${contextId}`) : null;
-      if (entry.contextOverrideHash !== expectedOverride) {
+      const chainContextLinkKind = entry.contextOverrideHash === null ? CONTEXT_LINK_KIND.INHERITED : CONTEXT_LINK_KIND.EXPLICIT;
+      if ((entry.contextOverrideHash !== null && entry.contextOverrideHash !== BigInt(`0x${contextId}`))
+        || (selectedLink?.kind === CONTEXT_LINK_KIND.EXPLICIT && entry.contextOverrideHash !== BigInt(`0x${contextId}`))) {
         throw new ApiError(409, 'ton_context_link_mismatch', 'TON context inheritance does not match the selected composition');
       }
-      const parentIds = Array.isArray(bundle.node.parentNodeIds) ? bundle.node.parentNodeIds.map(String) : [];
-      const parentBundles = await Promise.all(parentIds.map((id: string) => workspaceBundle(userId, id)));
-      const parentLinks = parentBundles.map((parent) => selectedChainLink(parent.lineageObject));
-      if (parentLinks.some((link) => !link)) {
-        throw new ApiError(409, 'ton_parent_unconfirmed', 'Every parent composition must be chain-linked first');
-      }
-      const expectedParents = parentLinks.map((link) => Number(link.tonDnaId)).sort((a, b) => a - b);
-      const primaryIndex = bundle.node.primaryParentNodeId
-        ? parentIds.indexOf(String(bundle.node.primaryParentNodeId))
-        : -1;
-      const expectedPrimary = primaryIndex >= 0 ? Number(parentLinks[primaryIndex].tonDnaId) : null;
-      if (JSON.stringify(tonParentIds(entry)) !== JSON.stringify(expectedParents)
-        || (entry.primaryParentDnaId === null ? null : Number(entry.primaryParentDnaId)) !== expectedPrimary) {
+      const ancestry = await tonAncestry(verifiedTon.contract, entry);
+      if (!sameStringSet(ancestry.parentNodeIds, bundle.node.parentNodeIds || [])
+        || ancestry.primaryParentNodeId !== (bundle.node.primaryParentNodeId == null ? null : String(bundle.node.primaryParentNodeId))) {
         throw new ApiError(409, 'ton_lineage_mismatch', 'TON DNA ancestry does not match the immutable genotype ancestry');
       }
       const compositionRef = chainCompositionRef(db, nodeId, contextId);
@@ -1243,10 +1492,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           genotypeNodeId: nodeId,
           lineageNodeId: nodeId,
           contextId,
-          contextLinkKind: selectedLink?.kind || CONTEXT_LINK_KIND.EXPLICIT,
-          parentCompositionIds: parentLinks.map((link) => link.compositionId),
-          primaryParentCompositionId: primaryIndex >= 0 ? parentLinks[primaryIndex].compositionId : null,
+          contextLinkKind: chainContextLinkKind,
+          parentCompositionIds: ancestry.parentCompositionIds,
+          primaryParentCompositionId: ancestry.primaryParentCompositionId,
           tonDnaId,
+          catalogStatus: 'verified',
+          catalogQuarantineCode: null,
           ownerAddress: canonicalTonAddress(walletAddress),
           mintedByUserId: userId,
           projectionSource: 'app-attachment',
@@ -1262,7 +1513,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (gardenDoc.exists && String(gardenDoc.data()?.contextId || '') === contextId) {
           tx.update(gardenDoc.ref, { tonDnaId, chainLinkedAt: linkedAt, updatedAt: now });
         }
-        const user = userWithWallet(userDoc, walletAddress, now);
+        const user = updatedUserRecord(userDoc, now);
         tx.set(userDoc.ref, user);
         return user;
       });
@@ -1278,13 +1529,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'recoverTon') {
       const nodeId = canonicalNodeId(payload.nodeId);
-      const walletAddress = asString(payload.walletAddress, 'wallet_address', 128);
+      const walletAddress = provedWallet!.walletAddress;
       const bundle = await workspaceBundle(userId, nodeId);
       const existingLink = selectedChainLink(bundle.lineageObject);
       if (existingLink) {
         return res.status(200).json({ nodeId, contextId: existingLink.contextId, tonDnaId: existingLink.tonDnaId, recovered: true });
       }
-      const pending = bundle.lineageObject.mintPending;
+      const pending = normalizedMintPending(bundle.lineageObject.mintPending);
       const contextId = canonicalContextId(bundle.lineageObject.selectedContextId);
       const expectedOwner = Address.parse(walletAddress);
       const pendingOwner = pending?.walletAddress ? Address.parse(String(pending.walletAddress)) : null;
@@ -1301,16 +1552,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         pending.ipfsCid,
       );
       const expectedThumbnailHash = BigInt(`0x${pending.thumbnailHash}`);
-      const parentIds = Array.isArray(bundle.node.parentNodeIds) ? bundle.node.parentNodeIds.map(String) : [];
-      const parentBundles = await Promise.all(parentIds.map((id: string) => workspaceBundle(userId, id)));
-      const parentLinks = parentBundles.map((parent) => selectedChainLink(parent.lineageObject));
-      if (parentLinks.some((link) => !link)) return res.status(200).json({ nodeId, contextId, tonDnaId: null, recovered: false });
-      const expectedParents = parentLinks.map((link) => Number(link.tonDnaId)).sort((a, b) => a - b);
-      const primaryIndex = bundle.node.primaryParentNodeId ? parentIds.indexOf(String(bundle.node.primaryParentNodeId)) : -1;
-      const expectedPrimary = primaryIndex >= 0 ? Number(parentLinks[primaryIndex].tonDnaId) : null;
-      const expectedOverride = selectedContextLink(bundle.lineageObject)?.kind === CONTEXT_LINK_KIND.EXPLICIT
-        ? BigInt(`0x${contextId}`)
-        : null;
+      const expectedParents = (pending.parentTonDnaIds || []).map(Number).sort((a: number, b: number) => a - b);
+      const expectedPrimary = pending.primaryParentTonDnaId == null ? null : Number(pending.primaryParentTonDnaId);
+      const expectedOverride = pending.contextOverrideId == null ? null : BigInt(`0x${pending.contextOverrideId}`);
+      const exactPending = hasExactMintPendingPayload(pending);
       const contractAddress = process.env.DNA_CONTRACT_ADDRESS;
       const endpoint = process.env.TON_RPC_URL;
       if (!contractAddress || !endpoint) throw new ApiError(503, 'ton_unconfigured', 'TON ownership verification is not configured');
@@ -1321,34 +1566,81 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const contextData = serializeContextSource(contextDoc.data()?.source);
       if (contextDataHash(contextData) !== contextId) throw new ApiError(409, 'context_hash_mismatch', 'The selected chemical context identity is inconsistent');
       const protocol = await contract.getGetProtocolConfig();
-      if (protocol.version !== 4n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
-        throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v4');
+      if (protocol.version !== 5n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
+        throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v5');
       }
-      const nextId = Number(await contract.getGetNextDnaId());
-      const firstId = Math.max(0, Number(pending.startDnaId));
-      if (nextId - firstId > MAX_TON_RECOVERY_SCAN) {
-        throw new ApiError(409, 'mint_recovery_window_exceeded', 'Too many newer DNA records exist to recover this mint safely');
-      }
-      let recoveredEntry: any = null;
-      for (let upper = nextId - 1; upper >= firstId && !recoveredEntry; upper -= 6) {
-        const ids = Array.from({ length: Math.min(6, upper - firstId + 1) }, (_, offset) => upper - offset);
-        const entries = await Promise.all(ids.map((dnaId) => contract.getGetDnaById(BigInt(dnaId))));
-        recoveredEntry = entries.find((entry) => (
-          entry.owner.equals(expectedOwner)
-          && comparableGenotypeHex(entry.dnaData) === comparableGenotypeHex(bundle.node.genotypeHex)
-          && entry.effectiveContextHash === BigInt(`0x${contextId}`)
-          && entry.thumbnailHash === expectedThumbnailHash
-          && entry.contextOverrideHash === expectedOverride
-          && (entry.primaryParentDnaId === null ? null : Number(entry.primaryParentDnaId)) === expectedPrimary
-          && JSON.stringify(tonParentIds(entry)) === JSON.stringify(expectedParents)
-        )) || null;
-      }
-      if (!recoveredEntry) {
-        if (Date.now() - Number(pending.createdAt || 0) < MINT_PENDING_MS) {
-          throw new ApiError(409, 'mint_confirmation_pending', 'The submitted TON mint is still awaiting confirmation');
+      if (exactPending) {
+        const pendingAncestry = await tonAncestryFromIds(contract, expectedParents, expectedPrimary);
+        if (!sameStringSet(pendingAncestry.parentNodeIds, bundle.node.parentNodeIds || [])
+          || pendingAncestry.primaryParentNodeId !== (bundle.node.primaryParentNodeId == null ? null : String(bundle.node.primaryParentNodeId))) {
+          throw new ApiError(409, 'ton_lineage_mismatch', 'The pending TON ancestry no longer matches the immutable genotype');
         }
-        await bundle.objectRef.set(createLineageObject({ ...bundle.lineageObject, mintPending: null, updatedAt: now }));
-        return res.status(200).json({ nodeId, contextId, tonDnaId: null, recovered: false });
+      }
+      const firstId = Math.max(0, Number(pending.startDnaId));
+      const recoveredId = await contract.getGetDnaIdByComposition(
+        nodeIdToUint128(nodeId),
+        BigInt(`0x${contextId}`),
+      );
+      if (recoveredId === null) {
+        const expiresAt = mintPendingExpiresAt(pending);
+        if (expiresAt !== null && Date.now() > expiresAt) {
+          await db.runTransaction(async (tx) => {
+            const freshObject = await tx.get(bundle.objectRef);
+            const freshData: any = freshObject.data() || {};
+            if (!freshObject.exists
+              || !ownsLineageObject(freshData, userId, nodeId)
+              || String(freshData.selectedContextId || '') !== contextId
+              || !sameMintPending(freshData.mintPending, pending)) {
+              throw new ApiError(409, 'workspace_changed', 'The lineage workspace changed before mint recovery expired');
+            }
+            requirePinnedCompositionPreview(freshData, contextId, pending.thumbnailHash, pending.ipfsCid);
+            const freshExpiry = mintPendingExpiresAt(freshData.mintPending);
+            if (freshExpiry === null || Date.now() <= freshExpiry) {
+              throw new ApiError(409, 'mint_confirmation_pending', 'The submitted TON mint is still inside its confirmation window');
+            }
+            tx.set(bundle.objectRef, createLineageObject({
+              ...freshData,
+              mintPending: null,
+              updatedAt: Date.now(),
+            }));
+          });
+          return res.status(200).json({
+            nodeId,
+            contextId,
+            tonDnaId: null,
+            recovered: false,
+            expired: true,
+            markerCleared: true,
+          });
+        }
+        throw new ApiError(409, 'mint_confirmation_pending', 'The submitted TON mint has not appeared on-chain; its recovery marker is retained to prevent a duplicate');
+      }
+      const recoveredEntry = await contract.getGetDnaById(recoveredId);
+      const recoveredAncestry = await tonAncestry(contract, recoveredEntry);
+      if (!sameStringSet(recoveredAncestry.parentNodeIds, bundle.node.parentNodeIds || [])
+        || recoveredAncestry.primaryParentNodeId !== (bundle.node.primaryParentNodeId == null ? null : String(bundle.node.primaryParentNodeId))) {
+        throw new ApiError(409, 'ton_lineage_mismatch', 'Recovered TON DNA ancestry does not match the immutable genotype');
+      }
+      const selectedLink = selectedContextLink(bundle.lineageObject);
+      const recoveredContextId = BigInt(`0x${contextId}`);
+      const exactPayloadMismatch = exactPending && (
+        recoveredEntry.contextOverrideHash !== expectedOverride
+        || (recoveredEntry.primaryParentDnaId === null ? null : Number(recoveredEntry.primaryParentDnaId)) !== expectedPrimary
+        || JSON.stringify(tonParentIds(recoveredEntry)) !== JSON.stringify(expectedParents)
+      );
+      const legacyContextMismatch = !exactPending && (
+        (recoveredEntry.contextOverrideHash !== null && recoveredEntry.contextOverrideHash !== recoveredContextId)
+        || (selectedLink?.kind === CONTEXT_LINK_KIND.EXPLICIT && recoveredEntry.contextOverrideHash !== recoveredContextId)
+      );
+      if (Number(recoveredEntry.id) < firstId
+        || !recoveredEntry.owner.equals(expectedOwner)
+        || nodeIdFromUint128(recoveredEntry.nodeId) !== nodeId
+        || parseCanonicalGenotypeData(recoveredEntry.dnaData) !== comparableGenotypeHex(bundle.node.genotypeHex)
+        || recoveredEntry.effectiveContextHash !== recoveredContextId
+        || recoveredEntry.thumbnailHash !== expectedThumbnailHash
+        || exactPayloadMismatch
+        || legacyContextMismatch) {
+        throw new ApiError(409, 'ton_recovery_mismatch', 'The chain composition does not match the pending mint request');
       }
       await verifyTonContext(contract, contextId, contextData);
       const tonDnaId = Number(recoveredEntry.id);
@@ -1364,12 +1656,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           tx.get(db.collection('users').doc(userId)),
           tx.get(db.collection('users').doc(userId).collection('garden').doc(nodeId)),
         ]);
-        if (!freshObject.exists || String(freshObject.data()?.selectedContextId || '') !== contextId || !userDoc.exists) {
+        const freshData: any = freshObject.data() || {};
+        if (!freshObject.exists
+          || !ownsLineageObject(freshData, userId, nodeId)
+          || String(freshData.selectedContextId || '') !== contextId
+          || !sameMintPending(freshData.mintPending, pending)
+          || !userDoc.exists) {
           throw new ApiError(409, 'workspace_changed', 'The lineage workspace changed before recovery');
         }
-        requirePinnedCompositionPreview(freshObject.data(), contextId, pending.thumbnailHash, pending.ipfsCid);
+        requirePinnedCompositionPreview(freshData, contextId, pending.thumbnailHash, pending.ipfsCid);
         const nextObject = withChainLink(
-          { ...freshObject.data(), mintPending: null },
+          { ...freshData, mintPending: null },
           { nodeId, contextId, tonDnaId, source: CHAIN_LINK_SOURCE.MINT, mintedByUserId: userId, linkedAt: now },
         );
         tx.set(bundle.objectRef, nextObject);
@@ -1379,16 +1676,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           genotypeNodeId: nodeId,
           lineageNodeId: nodeId,
           contextId,
-          contextLinkKind: selectedContextLink(freshObject.data())?.kind || CONTEXT_LINK_KIND.EXPLICIT,
-          parentCompositionIds: parentLinks.map((link) => link.compositionId),
-          primaryParentCompositionId: primaryIndex >= 0 ? parentLinks[primaryIndex].compositionId : null,
+          contextLinkKind: recoveredEntry.contextOverrideHash === null ? CONTEXT_LINK_KIND.INHERITED : CONTEXT_LINK_KIND.EXPLICIT,
+          parentCompositionIds: recoveredAncestry.parentCompositionIds,
+          primaryParentCompositionId: recoveredAncestry.primaryParentCompositionId,
           tonDnaId,
+          catalogStatus: 'verified',
+          catalogQuarantineCode: null,
           ownerAddress: canonicalTonAddress(walletAddress),
           mintedByUserId: userId,
           projectionSource: 'app-attachment',
           thumbnailHash: pending.thumbnailHash,
           ipfsCid: pending.ipfsCid,
-          preview: compositionPreview(freshObject.data(), contextId),
+          preview: compositionPreview(freshData, contextId),
           createdAt: freshComposition.data()?.createdAt || now,
           linkedAt: now,
           updatedAt: now,
@@ -1398,7 +1697,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (gardenDoc.exists && String(gardenDoc.data()?.contextId || '') === contextId) {
           tx.update(gardenDoc.ref, { tonDnaId, chainLinkedAt: now, updatedAt: now });
         }
-        tx.set(userDoc.ref, userWithWallet(userDoc, walletAddress, now));
+        tx.set(userDoc.ref, updatedUserRecord(userDoc, now));
       });
       return res.status(200).json({ nodeId, contextId, tonDnaId, recovered: true });
     }
@@ -1406,7 +1705,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (action === 'acquireTon') {
       const nodeId = canonicalNodeId(payload.nodeId);
       const tonDnaId = asInteger(payload.tonDnaId, 0, Number.MAX_SAFE_INTEGER);
-      const walletAddress = asString(payload.walletAddress, 'wallet_address', 128);
+      const walletAddress = provedWallet!.walletAddress;
       const projection = await ensureTonProjection(tonDnaId);
       if (String(projection.lineageNodeId || '') !== nodeId) {
         throw new ApiError(409, 'ton_genotype_mismatch', 'TON DNA does not match the requested immutable genotype');
@@ -1426,6 +1725,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const canonicalContext = await db.collection('chemicalContexts').doc(contextId).get();
       if (!canonicalContext.exists) throw new ApiError(409, 'context_not_found', 'The chain chemical context graph is unavailable');
       const contextData = serializeContextSource(canonicalContext.data()?.source);
+      const acquiredContextSource = JSON.parse(contextData);
       await verifyTonContext(verifiedTon.contract, contextId, contextData);
       const compositionPreviewRecord: any = compositionDoc.data()?.preview || null;
       if (entry.thumbnailHash !== BigInt(`0x${String(compositionDoc.data()?.thumbnailHash || '').padStart(64, '0')}`)
@@ -1449,6 +1749,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (existingContext.exists && !ownsContextObject(existingContext.data(), userId, contextId)) {
           throw new ApiError(409, 'context_object_conflict', 'The workspace context identity is invalid');
         }
+        const existingPending = existingObject.data()?.mintPending;
         const existingChainLink = existingObject.exists
           ? compositionChainLink(existingObject.data(), contextId)
           : null;
@@ -1464,6 +1765,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           : acquiredLineageObject(nodeId, contextId, userId, tonDnaId, now);
         nextObject = createLineageObject({
           ...nextObject,
+          mintPending: existingPending?.contextId === contextId ? null : nextObject.mintPending,
           previewsByContext: {
             ...(nextObject.previewsByContext || {}),
             ...(compositionDoc.data()?.preview ? { [contextId]: compositionDoc.data()?.preview } : {}),
@@ -1479,6 +1781,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
         tx.set(objectRef, nextObject);
         if (!existingContext.exists) tx.create(ownedContextRef, acquiredContextObject(contextId, userId, now));
+        else tx.update(ownedContextRef, {
+          updatedAt: Math.max(now, Number(existingContext.data()?.updatedAt || 0) + 1),
+        });
         tx.update(freshComposition.ref, {
           ownerAddress: canonicalTonAddress(walletAddress),
           purchaseCount: Number(entry.purchaseCount),
@@ -1488,7 +1793,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           updatedAt: now,
         });
         const acquired = !existingChainLink;
-        const user = userWithWallet(userDoc, walletAddress, now, acquired);
+        const user = updatedUserRecord(userDoc, now, acquired);
         tx.set(userDoc.ref, user);
         return { acquired, user, lineageObject: nextObject };
       });
@@ -1499,6 +1804,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         acquired: true,
         acquiredNodeId: nodeId,
         appCopyCreated: acquisition.acquired,
+        context: { id: contextId, source: acquiredContextSource },
         user: userSnapshot(acquisition.user, now),
       });
     }

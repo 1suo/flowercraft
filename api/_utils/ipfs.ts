@@ -15,36 +15,128 @@ export type PinnedIpfsPreview = {
   byteSize: number;
 };
 
+export type VerifiedIpfsPreview = PinnedIpfsPreview & {
+  width: typeof THUMBNAIL_SIZE;
+  height: typeof THUMBNAIL_SIZE;
+  mimeType: 'image/webp';
+};
+
+export class InvalidIpfsThumbnailError extends ApiError {
+  constructor(status: number, code: string, message: string) {
+    super(status, code, message);
+    this.name = 'InvalidIpfsThumbnailError';
+  }
+}
+
 function requireBytes(value: unknown, code: string, message: string) {
   if (!(value instanceof Uint8Array)) throw new ApiError(400, code, message);
   return value;
 }
 
-function validateThumbnailWebp(bytes: Uint8Array) {
+export function validateThumbnailWebp(bytes: Uint8Array) {
   if (bytes.byteLength > MAX_IPFS_WEBP_BYTES) {
-    throw new ApiError(413, 'preview_too_large', `Flower preview exceeds ${MAX_IPFS_WEBP_BYTES} bytes`);
+    throw new InvalidIpfsThumbnailError(413, 'preview_too_large', `Flower preview exceeds ${MAX_IPFS_WEBP_BYTES} bytes`);
   }
-  if (bytes.byteLength < 30
+  if (bytes.byteLength < 26
     || Buffer.from(bytes.subarray(0, 4)).toString('ascii') !== 'RIFF'
-    || Buffer.from(bytes.subarray(8, 12)).toString('ascii') !== 'WEBP') {
-    throw new ApiError(400, 'invalid_preview', 'Flower preview must be a valid WebP image');
+    || Buffer.from(bytes.subarray(8, 12)).toString('ascii') !== 'WEBP'
+    || Buffer.from(bytes).readUInt32LE(4) + 8 !== bytes.byteLength) {
+    throw new InvalidIpfsThumbnailError(400, 'invalid_preview', 'Flower preview must be a valid WebP image');
   }
-  const chunk = Buffer.from(bytes.subarray(12, 16)).toString('ascii');
+  let offset = 12;
+  let canvasWidth = 0;
+  let canvasHeight = 0;
   let width = 0;
   let height = 0;
-  if (chunk === 'VP8X') {
-    width = 1 + bytes[24] + (bytes[25] << 8) + (bytes[26] << 16);
-    height = 1 + bytes[27] + (bytes[28] << 8) + (bytes[29] << 16);
-  } else if (chunk === 'VP8 ') {
-    width = (bytes[26] | (bytes[27] << 8)) & 0x3fff;
-    height = (bytes[28] | (bytes[29] << 8)) & 0x3fff;
-  } else if (chunk === 'VP8L' && bytes[20] === 0x2f) {
-    width = 1 + bytes[21] + ((bytes[22] & 0x3f) << 8);
-    height = 1 + (bytes[22] >> 6) + (bytes[23] << 2) + ((bytes[24] & 0x0f) << 10);
+  let imageChunks = 0;
+  while (offset < bytes.byteLength) {
+    if (offset + 8 > bytes.byteLength) {
+      throw new InvalidIpfsThumbnailError(400, 'invalid_preview', 'Flower preview must be a valid WebP image');
+    }
+    const chunk = Buffer.from(bytes.subarray(offset, offset + 4)).toString('ascii');
+    const chunkSize = Buffer.from(bytes).readUInt32LE(offset + 4);
+    const dataOffset = offset + 8;
+    const nextOffset = dataOffset + chunkSize + (chunkSize & 1);
+    if (nextOffset > bytes.byteLength) {
+      throw new InvalidIpfsThumbnailError(400, 'invalid_preview', 'Flower preview must be a valid WebP image');
+    }
+    if (chunk === 'VP8X') {
+      const flags = bytes[dataOffset];
+      if (chunkSize !== 10 || (flags & 0xc3) !== 0
+        || bytes[dataOffset + 1] !== 0 || bytes[dataOffset + 2] !== 0 || bytes[dataOffset + 3] !== 0) {
+        throw new InvalidIpfsThumbnailError(400, 'invalid_preview', 'Flower preview must be a valid static WebP image');
+      }
+      canvasWidth = 1 + bytes[dataOffset + 4] + (bytes[dataOffset + 5] << 8) + (bytes[dataOffset + 6] << 16);
+      canvasHeight = 1 + bytes[dataOffset + 7] + (bytes[dataOffset + 8] << 8) + (bytes[dataOffset + 9] << 16);
+    } else if (chunk === 'VP8 ') {
+      if (chunkSize < 10 || (bytes[dataOffset] & 1) !== 0
+        || bytes[dataOffset + 3] !== 0x9d || bytes[dataOffset + 4] !== 0x01 || bytes[dataOffset + 5] !== 0x2a) {
+        throw new InvalidIpfsThumbnailError(400, 'invalid_preview', 'Flower preview must be a valid WebP image');
+      }
+      width = (bytes[dataOffset + 6] | (bytes[dataOffset + 7] << 8)) & 0x3fff;
+      height = (bytes[dataOffset + 8] | (bytes[dataOffset + 9] << 8)) & 0x3fff;
+      imageChunks += 1;
+    } else if (chunk === 'VP8L') {
+      if (chunkSize < 5 || bytes[dataOffset] !== 0x2f || (bytes[dataOffset + 4] & 0xe0) !== 0) {
+        throw new InvalidIpfsThumbnailError(400, 'invalid_preview', 'Flower preview must be a valid WebP image');
+      }
+      width = 1 + bytes[dataOffset + 1] + ((bytes[dataOffset + 2] & 0x3f) << 8);
+      height = 1 + (bytes[dataOffset + 2] >> 6) + (bytes[dataOffset + 3] << 2) + ((bytes[dataOffset + 4] & 0x0f) << 10);
+      imageChunks += 1;
+    } else if (chunk === 'ANIM' || chunk === 'ANMF') {
+      throw new InvalidIpfsThumbnailError(400, 'invalid_preview', 'Flower preview must be a valid static WebP image');
+    }
+    offset = nextOffset;
+  }
+  if (imageChunks !== 1 || (canvasWidth && (canvasWidth !== width || canvasHeight !== height))) {
+    throw new InvalidIpfsThumbnailError(400, 'invalid_preview', 'Flower preview must be a valid WebP image');
   }
   if (width !== THUMBNAIL_SIZE || height !== THUMBNAIL_SIZE) {
-    throw new ApiError(400, 'invalid_preview_size', `Flower preview must be ${THUMBNAIL_SIZE}×${THUMBNAIL_SIZE}`);
+    throw new InvalidIpfsThumbnailError(400, 'invalid_preview_size', `Flower preview must be ${THUMBNAIL_SIZE}×${THUMBNAIL_SIZE}`);
   }
+  return { width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE } as const;
+}
+
+async function boundedGatewayBytes(response: Response) {
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > MAX_IPFS_WEBP_BYTES) {
+      throw new InvalidIpfsThumbnailError(413, 'preview_too_large', `Flower preview exceeds ${MAX_IPFS_WEBP_BYTES} bytes`);
+    }
+    return bytes;
+  }
+  const chunks: Uint8Array[] = [];
+  let byteLength = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value?.byteLength) continue;
+      byteLength += value.byteLength;
+      if (byteLength > MAX_IPFS_WEBP_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new InvalidIpfsThumbnailError(
+          413,
+          'preview_too_large',
+          `Flower preview exceeds ${MAX_IPFS_WEBP_BYTES} bytes`,
+        );
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    if (error instanceof InvalidIpfsThumbnailError) throw error;
+    throw new ApiError(502, 'ipfs_gateway_unavailable', 'IPFS gateway response could not be read');
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(byteLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }
 
 function base32Encode(bytes: Uint8Array) {
@@ -156,6 +248,39 @@ export function ipfsGatewayUrl(cid: string) {
   const basePath = url.pathname.replace(/\/+$/, '');
   url.pathname = `${basePath.endsWith('/ipfs') ? basePath : `${basePath}/ipfs`}/${cid}`;
   return url.toString();
+}
+
+export async function fetchVerifiedIpfsPreview(digest: Uint8Array | string): Promise<VerifiedIpfsPreview> {
+  const expectedDigestHex = Buffer.from(digestBytes(digest)).toString('hex');
+  const cid = rawCidV1FromDigest(expectedDigestHex);
+  const gatewayUrl = ipfsGatewayUrl(cid);
+  let response: Response;
+  try {
+    response = await fetch(gatewayUrl, {
+      headers: { Accept: 'image/webp' },
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new ApiError(502, 'ipfs_gateway_unavailable', 'IPFS gateway is unavailable');
+  }
+  if (!response.ok) {
+    throw new ApiError(502, 'ipfs_gateway_fetch_failed', `IPFS gateway returned ${response.status}`);
+  }
+  const bytes = await boundedGatewayBytes(response);
+  const actualDigestHex = Buffer.from(sha256Digest(bytes)).toString('hex');
+  if (actualDigestHex !== expectedDigestHex) {
+    throw new ApiError(502, 'ipfs_gateway_digest_mismatch', 'IPFS gateway returned bytes that do not match the chain digest');
+  }
+  const dimensions = validateThumbnailWebp(bytes);
+  return {
+    cid,
+    digestHex: expectedDigestHex,
+    ipfsUri: `ipfs://${cid}`,
+    gatewayUrl,
+    byteSize: bytes.byteLength,
+    ...dimensions,
+    mimeType: 'image/webp',
+  };
 }
 
 export async function pinWebpToIpfs(bytes: Uint8Array): Promise<PinnedIpfsPreview> {

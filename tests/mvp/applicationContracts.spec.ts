@@ -80,7 +80,7 @@ describe('application data contracts', () => {
     const created = lineageNodeForUser({ id: 'n1', creatorId: 'other' }, '7', local, ownerContext);
     const copy = lineageOwnership({ id: 'n1' }, '8', acquired, acquiredContext);
     expect(created).toMatchObject({ tonDnaId: 3, canManage: true, canDelete: true, canMint: false, canPlace: true });
-    expect(created.ownership.permissions).toMatchObject({ place: true, extend: true, mint: false, changeContext: true, updatePreview: true, sellAccess: true, delete: true });
+    expect(created.ownership.permissions).toMatchObject({ place: true, extend: true, mint: false, changeContext: true, updatePreview: false, sellAccess: true, delete: true });
     expect(copy).toMatchObject({ acquiredCopy: true, minted: true });
     expect(copy.permissions).toMatchObject({ place: true, extend: true, changeContext: true, delete: true });
   });
@@ -181,6 +181,9 @@ describe('application data contracts', () => {
     const market = projectMarketActions({ connected: true, walletConnected: true, auctionActive: true, listed: true, lineageAvailable: true, coins: 50, bidAmount: 40, minimumBid: 60 });
     expect(market.bid.status).toBe(ACTION_STATUS.UNAVAILABLE);
     expect(projectMarketActions({ connected: true, walletConnected: true, walletOwnsDna: true, lineageAvailable: true, listPriceTon: 0.1 }).list.status).toBe(ACTION_STATUS.READY);
+    expect(projectMarketActions({ connected: true, walletConnected: true, walletOwnsDna: true, lineageAvailable: true }).acquire.status).toBe(ACTION_STATUS.READY);
+    expect(projectMarketActions({ connected: true, walletConnected: true, walletOwnsDna: true, lineageAvailable: true, appAccessSeller: true }).acquire.reason).toContain('already available');
+    expect(projectMarketActions({ connected: true, walletConnected: true, walletOwnsDna: false, lineageAvailable: true }).acquire.reason).toContain('does not own');
     expect(projectMarketActions({ connected: true, walletConnected: true, walletOwnsDna: true, lineageAvailable: true, listPriceTon: 0 }).list.reason).toContain('greater than zero');
     expect(projectMarketActions({ connected: true, walletConnected: true, walletReady: false, walletReason: 'Wrong TON network.', walletOwnsDna: true, lineageAvailable: true, listPriceTon: 1 }).list).toMatchObject({ status: ACTION_STATUS.UNAVAILABLE, reason: 'Wrong TON network.' });
     expect(projectMarketActions({ connected: true, appAccessSeller: true, lineageAvailable: true, openingBid: 0 }).auction.status).toBe(ACTION_STATUS.UNAVAILABLE);
