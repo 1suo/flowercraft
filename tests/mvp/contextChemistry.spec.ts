@@ -243,6 +243,30 @@ describe('generated chemistry context contract', () => {
     expect(runtimeMatter).toBe(restored.totalMatter);
   });
 
+  it('can load a champion genotype without replacing a fresh persistable environment', async () => {
+    setActivePinia(createPinia());
+    const championContext = contextSourceFromContract(generateContextContract('champion-context'));
+    const championHex = new Genotype().toHexString();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      current: { genotypeHex: championHex, contextSource: championContext },
+    })));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const retainedStore = useFlowerStore();
+    retainedStore.createFlower(new Genotype());
+    const retainedEnvironment = retainedStore.environmentContextSource;
+    await retainedStore.loadCurrentChampionDefault({ adoptContext: false });
+    expect(retainedStore.activeGenotypeSource).toBe('live-champion');
+    expect(retainedStore.environmentContextSource).toEqual(retainedEnvironment);
+
+    setActivePinia(createPinia());
+    const adoptingStore = useFlowerStore();
+    await adoptingStore.loadCurrentChampionDefault();
+    expect(adoptingStore.environmentContextSource).toEqual(championContext);
+
+    vi.unstubAllGlobals();
+  });
+
   it('merges an equivalent editor molecule into its canonical source row', () => {
     setActivePinia(createPinia());
     const store = useFlowerStore();

@@ -1155,15 +1155,15 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     '/evolution/status.json',
     '/evolution/best.json',
     'adoptChampionCandidate(status?.current || status?.champion || status?.best?.[0]',
-    'setEnvironmentContextSource(candidate.contextSource, "champion")',
+    'adoptContext && candidate.contextSource?.length',
     'activeGenotypeSource',
   ]) {
     assert.ok(flowerStoreSource.includes(token), `flower store champion default should include ${token}`);
   }
   const phytoLabSource = readFileSync(new URL('../src/components/lab/PhytoLab.vue', import.meta.url), 'utf8');
   assert.ok(
-    phytoLabSource.includes('await flowerStore.loadCurrentChampionDefault()'),
-    'Lab should load current champion before creating generation zero',
+    phytoLabSource.includes('await flowerStore.loadCurrentChampionDefault({ adoptContext: false })'),
+    'Lab should load the current champion genotype before generation zero without adopting legacy evaluator chemistry',
   );
 }
 
