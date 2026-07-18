@@ -106,15 +106,13 @@ function serializeGarden(doc: DocumentSnapshot) {
 }
 
 function gardenRecordWithIdentity(doc: DocumentSnapshot, node: any = null) {
-  const record = serverGardenRecord(doc.data() || {});
-  const contextId = String(record.contextId || node?.effectiveContextId || node?.contextOverrideId || '');
-  return {
-    ...record,
-    ...(contextId ? {
-      contextId,
-      compositionId: record.compositionId || compositionId(doc.id, contextId),
-    } : {}),
-  };
+  const item = serializeGarden(doc);
+  const contextId = String(item.contextId || node?.effectiveContextId || node?.contextOverrideId || '');
+  return contextId ? {
+    ...item,
+    contextId,
+    compositionId: compositionId(doc.id, contextId),
+  } : item;
 }
 
 function updatedUserRecord(userDoc: DocumentSnapshot, now: number, forceRevision = false) {
@@ -431,18 +429,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const rawGardenRows = garden.docs.map((doc) => ({ doc, item: serializeGarden(doc) }));
       const nodeDocs = rawGardenRows.length ? await db.getAll(...rawGardenRows.map(({ doc }) => db.collection('lineageNodes').doc(doc.id))) : [];
       const nodeMap = new Map(nodeDocs.filter((doc) => doc.exists).map((doc) => [doc.id, { id: doc.id, ...doc.data() }]));
-      const gardenRows = rawGardenRows.map(({ doc, item }) => {
-        const node: any = nodeMap.get(doc.id) || null;
-        const contextId = String(item.contextId || node?.effectiveContextId || node?.contextOverrideId || '');
-        return {
-          doc,
-          item: contextId ? {
-            ...item,
-            contextId,
-            compositionId: item.compositionId || compositionId(doc.id, contextId),
-          } : item,
-        };
-      });
+      const gardenRows = rawGardenRows.map(({ doc }) => ({
+        doc,
+        item: gardenRecordWithIdentity(doc, nodeMap.get(doc.id)),
+      }));
       const contextIds = [...new Set(gardenRows.map(({ item }) => String(item.contextId || '')).filter(Boolean))];
       const [lineageObjects, contextObjects] = await Promise.all([
         gardenRows.length ? db.getAll(...gardenRows.map(({ doc }) => lineageObjectRef(db, userId, doc.id))) : [],
@@ -462,15 +452,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
       const items = await withPreviewUrls(visibleRows.map(({ item }) => item));
       await Promise.all(visibleRows
-        .filter(({ doc }) => doc.data()?.bakedMesh || doc.data()?.specimen?.relaxation || doc.data()?.specimen?.bakedMesh)
-        .map(({ doc, item }) => {
-          const record = {
-            ...(doc.data() || {}),
-            contextId: item.contextId,
-            compositionId: item.compositionId,
-          };
-          return doc.ref.set(serverGardenRecord(record));
-        }));
+        .filter(({ doc, item }) => String(doc.data()?.contextId || '') !== item.contextId
+          || String(doc.data()?.compositionId || '') !== item.compositionId
+          || doc.data()?.bakedMesh
+          || doc.data()?.specimen?.relaxation
+          || doc.data()?.specimen?.bakedMesh)
+        .map(({ doc, item }) => doc.ref.set(serverGardenRecord({
+          ...(doc.data() || {}),
+          contextId: item.contextId,
+          compositionId: item.compositionId,
+        }))));
       const assignedCount = items.reduce((count, item) => Math.max(count, Number(item.slotIndex) + 1 || 0), 0);
       const slots = Object.fromEntries(items
         .filter((item) => item.slotIndex !== null && item.slotIndex !== undefined)

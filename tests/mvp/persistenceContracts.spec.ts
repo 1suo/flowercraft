@@ -168,8 +168,9 @@ describe('non-destructive lineage and Garden persistence', () => {
   it('keeps legacy Garden biology from being reset during compatibility listing', () => {
     expect(databaseAdapterSource).toMatch(/Array\.isArray\(decoded\)[\s\S]*Object\.assign\(\{\}, \.\.\.parts\)/);
     expect(lineageApiSource).toMatch(/growthInitialized: Boolean\(record\.growthInitialized \|\| gardenSpecimen\?\.biology\)/);
-    expect(lineageApiSource).toMatch(/const nodeDocs = rawGardenRows\.length[\s\S]*node\?\.effectiveContextId \|\| node\?\.contextOverrideId[\s\S]*compositionId\(doc\.id, contextId\)/);
-    expect(lineageApiSource).toMatch(/visibleRows[\s\S]*contextId: item\.contextId[\s\S]*compositionId: item\.compositionId[\s\S]*doc\.ref\.set\(serverGardenRecord/);
+    expect(lineageApiSource).toMatch(/function gardenRecordWithIdentity[\s\S]*node\?\.effectiveContextId \|\| node\?\.contextOverrideId[\s\S]*compositionId\(doc\.id, contextId\)/);
+    expect(lineageApiSource).toMatch(/const nodeDocs = rawGardenRows\.length[\s\S]*gardenRecordWithIdentity\(doc, nodeMap\.get\(doc\.id\)\)/);
+    expect(lineageApiSource).toMatch(/visibleRows[\s\S]*doc\.ref\.set\(serverGardenRecord[\s\S]*contextId: item\.contextId[\s\S]*compositionId: item\.compositionId/);
     expect(lineageApiSource).toMatch(/action === 'resetGardenPlacement'[\s\S]*tx\.get\(db\.collection\('lineageNodes'\)\.doc\(nodeId\)\)[\s\S]*gardenRecordWithIdentity\(doc, nodeDoc\.data\(\)\)/);
     expect(lineageApiSource).toMatch(/Garden composition changed before removal[\s\S]*garden_revision_conflict[\s\S]*Garden flower changed before removal/);
   });

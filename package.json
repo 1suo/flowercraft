@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "test:core": "node scripts/core-invariants.mjs",
     "test:mvp": "vitest run tests/mvp",
+    "test:e2e": "vitest run tests/e2e",
     "test:xpbd-realmesh": "node scripts/xpbd-realmesh-regression.mjs",
     "test:xpbd-gpu-browser": "node scripts/run-gpu-xpbd-browser-smoke.mjs",
     "evaluate:topology": "node scripts/evaluate-topology.mjs",
