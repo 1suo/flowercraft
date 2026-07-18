@@ -105,6 +105,18 @@ function serializeGarden(doc: DocumentSnapshot) {
   return { nodeId: doc.id, ...serverGardenRecord(doc.data() || {}) };
 }
 
+function gardenRecordWithIdentity(doc: DocumentSnapshot, node: any = null) {
+  const record = serverGardenRecord(doc.data() || {});
+  const contextId = String(record.contextId || node?.effectiveContextId || node?.contextOverrideId || '');
+  return {
+    ...record,
+    ...(contextId ? {
+      contextId,
+      compositionId: record.compositionId || compositionId(doc.id, contextId),
+    } : {}),
+  };
+}
+
 function updatedUserRecord(userDoc: DocumentSnapshot, now: number, forceRevision = false) {
   const source = userDoc.data() || {};
   const user = rollUserRecord(source, now);
@@ -450,9 +462,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
       const items = await withPreviewUrls(visibleRows.map(({ item }) => item));
       await Promise.all(visibleRows
-        .map(({ doc }) => doc)
-        .filter((doc) => doc.data()?.bakedMesh || doc.data()?.specimen?.relaxation || doc.data()?.specimen?.bakedMesh)
-        .map((doc) => doc.ref.set(serverGardenRecord(doc.data() || {}))));
+        .filter(({ doc }) => doc.data()?.bakedMesh || doc.data()?.specimen?.relaxation || doc.data()?.specimen?.bakedMesh)
+        .map(({ doc, item }) => {
+          const record = {
+            ...(doc.data() || {}),
+            contextId: item.contextId,
+            compositionId: item.compositionId,
+          };
+          return doc.ref.set(serverGardenRecord(record));
+        }));
       const assignedCount = items.reduce((count, item) => Math.max(count, Number(item.slotIndex) + 1 || 0), 0);
       const slots = Object.fromEntries(items
         .filter((item) => item.slotIndex !== null && item.slotIndex !== undefined)
@@ -681,14 +699,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       let result: any = null;
       let placementRevision = 0;
       await db.runTransaction(async (tx) => {
-        const [doc, stateDoc] = await Promise.all([tx.get(gardenRef), tx.get(stateRef)]);
+        const [doc, stateDoc, nodeDoc] = await Promise.all([
+          tx.get(gardenRef),
+          tx.get(stateRef),
+          tx.get(db.collection('lineageNodes').doc(nodeId)),
+        ]);
         if (!doc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
-        const current = serverGardenRecord(doc.data() || {});
-        if (String(doc.data()?.contextId || '') !== contextId || current.growthRevision !== revision) {
+        const current = gardenRecordWithIdentity(doc, nodeDoc.data());
+        if (String(current.contextId || '') !== contextId || current.compositionId !== compositionId(nodeId, contextId)) {
           throw new ApiError(409, 'garden_composition_changed', 'The Garden composition changed before removal');
         }
+        if (current.growthRevision !== revision) throw new ApiError(409, 'garden_revision_conflict', 'Garden flower changed before removal');
         result = {
           ...doc.data(),
+          contextId: current.contextId,
+          compositionId: current.compositionId,
           slotIndex: null,
           gardenSpecimen: specimen,
           gardenAge: 0,
