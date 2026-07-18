@@ -4,15 +4,50 @@ import { Address } from '@ton/core';
 import { TonClient } from '@ton/ton';
 import { db, DocumentSnapshot } from './_utils/database.js';
 import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
-import { sha256Json, validateContextSource } from './_utils/lineage.js';
+import { rawCidV1DigestHex } from './_utils/ipfs.js';
+import {
+  contextDataHash,
+  parseCanonicalContextData,
+  serializeContextSource,
+  validateContextSource,
+} from './_utils/lineage.js';
 import { DnaStore } from '../src/store/DnaStore_DnaStore.js';
 import { toServerSpecimenRecord } from '../src/flower/specimenSnapshot.js';
 import { Genotype } from '../src/flower/genotype.js';
 import { ECONOMY } from './_utils/economy.js';
-import { publishNodePreview, withPreviewUrls } from './_utils/previews.js';
-import { gardenProtectionFor, lineageNodeForUser, lineageOwnership } from '../src/contracts/lineage.js';
+import { pinWorkspacePreview, withPreviewUrls } from './_utils/previews.js';
+import { ensureTonProjection } from './_utils/tonCatalog.js';
+import {
+  CHAIN_LINK_SOURCE,
+  CONTEXT_LINK_KIND,
+  LINEAGE_OBJECT_ORIGIN,
+  compositionChainLink,
+  compositionId,
+  compositionPreview,
+  createLineageObject,
+  immutableGenotypeEqual,
+  lineageOwnership,
+  normalizeChainLinks,
+  normalizeContextLinks,
+  ownsContextObject,
+  ownsLineageObject,
+  selectedContextLink,
+} from '../src/contracts/lineage.js';
 import { canonicalTonAddress } from '../src/contracts/tonAddress.js';
 import { bumpUserRevision, hasVisibleUserChange, rollUserRecord, userSnapshot } from './_utils/users.js';
+import {
+  acquiredContextObject,
+  acquiredLineageObject,
+  chainCompositionRef,
+  contextLink,
+  contextObjectRef,
+  lineageObjectRef,
+  localContextObject,
+  projectWorkspaceNode,
+  selectedChainLink,
+  withChainLink,
+  withSelectedContext,
+} from './_utils/lineageWorkspace.js';
 
 const GARDEN_STEP_MS = 60_000;
 // Bound the lineage and Garden document writes held by one serializable transaction.
@@ -20,8 +55,32 @@ const MAX_SUBTREE_NODES = 200;
 const MAX_TON_RECOVERY_SCAN = 100;
 const MINT_PENDING_MS = 7 * 60_000;
 
+function gardenSpotCapacity(user: any, state: any, assignedCount = 0) {
+  const retainedUserCount = user
+    ? (user.gardenSpotCount === undefined ? 2 : Number(user.gardenSpotCount))
+    : 1;
+  return Math.min(1_000, Math.max(
+    1,
+    Math.floor(Number(assignedCount) || 0),
+    Math.floor(Number(state?.spotCount) || 0),
+    Math.floor(retainedUserCount || 0),
+  ));
+}
+
 function serializeNode(doc: DocumentSnapshot) {
-  return { id: doc.id, ...doc.data() };
+  const value: any = doc.data() || {};
+  return {
+    id: doc.id,
+    genotypeHex: value.genotypeHex,
+    genotypeHash: value.genotypeHash,
+    parentNodeIds: Array.isArray(value.parentNodeIds) ? value.parentNodeIds.map(String) : [],
+    primaryParentNodeId: value.primaryParentNodeId == null ? null : String(value.primaryParentNodeId),
+    rootNodeId: String(value.rootNodeId || doc.id),
+    generation: Math.max(0, Number(value.generation) || 0),
+    source: value.source,
+    createdByUserId: value.createdByUserId == null ? null : String(value.createdByUserId),
+    createdAt: Math.max(0, Number(value.createdAt) || 0),
+  };
 }
 
 function serializeGarden(doc: DocumentSnapshot) {
@@ -37,32 +96,24 @@ function userWithWallet(userDoc: DocumentSnapshot, walletAddress: string, now: n
 }
 
 function serverGardenRecord(value: any) {
-  const { bakedMesh: _bakedMesh, specimen: rawSpecimen, targetSpecimen: rawTarget, gardenSpecimen: rawGarden, ...record } = value || {};
-  const legacySpecimen = rawSpecimen?.biology ? { version: 1, biology: rawSpecimen.biology } : null;
+  const { bakedMesh: _bakedMesh, specimen: _specimen, targetSpecimen: rawTarget, gardenSpecimen: rawGarden, ...record } = value || {};
   const clean = (candidate: any) => candidate?.biology ? { version: 1, biology: candidate.biology } : null;
-  const targetSpecimen = clean(rawTarget || legacySpecimen);
-  const gardenSpecimen = clean(rawGarden || legacySpecimen || rawTarget);
+  const targetSpecimen = clean(rawTarget);
+  const gardenSpecimen = clean(rawGarden);
   const targetAge = Math.max(0, Math.floor(Number(record.targetAge ?? record.age ?? targetSpecimen?.biology?.age) || 0));
   const gardenAge = Math.max(0, Math.floor(Number(record.gardenAge ?? record.age ?? gardenSpecimen?.biology?.age) || 0));
   return {
     ...record,
     targetSpecimen,
     gardenSpecimen,
-    specimen: gardenSpecimen,
     targetAge,
     gardenAge,
     age: gardenAge,
     growthRevision: Math.max(0, Math.floor(Number(record.growthRevision) || 0)),
     pendingPollen: Math.max(0, Math.floor(Number(record.pendingPollen) || 0)),
     pendingSeeds: Math.max(0, Math.floor(Number(record.pendingSeeds) || 0)),
-    growthInitialized: record.growthInitialized === undefined ? Boolean(legacySpecimen) : Boolean(record.growthInitialized),
+    growthInitialized: Boolean(record.growthInitialized),
   };
-}
-
-function ownershipKeyHash(value: unknown) {
-  const key = asString(value, 'ownership_key', 128);
-  if (!/^[0-9a-f]{64}$/i.test(key)) throw new ApiError(400, 'invalid_ownership_key', 'Lineage ownership key is invalid');
-  return crypto.createHash('sha256').update(key).digest('hex');
 }
 
 function canonicalGenotypeHex(value: unknown) {
@@ -76,42 +127,51 @@ function canonicalGenotypeHex(value: unknown) {
   }
 }
 
+function canonicalNodeId(value: unknown) {
+  const nodeId = asString(value, 'node_id', 80);
+  if (!/^[A-Za-z0-9:_-]+$/.test(nodeId)) throw new ApiError(400, 'invalid_node_id', 'Lineage node identity is invalid');
+  return nodeId;
+}
+
+function canonicalContextId(value: unknown) {
+  const contextId = asString(value, 'context_id', 64).toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(contextId)) throw new ApiError(400, 'invalid_context_id', 'Chemical context identity is invalid');
+  return contextId;
+}
+
+async function workspaceBundle(userId: string, nodeId: string) {
+  const nodeRef = db.collection('lineageNodes').doc(nodeId);
+  const objectRef = lineageObjectRef(db, userId, nodeId);
+  const [nodeDoc, objectDoc] = await Promise.all([nodeRef.get(), objectRef.get()]);
+  if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage genotype not found');
+  if (!objectDoc.exists || !ownsLineageObject(objectDoc.data(), userId, nodeId)) {
+    throw new ApiError(403, 'workspace_object_required', 'This genotype is outside the authenticated workspace');
+  }
+  const lineageObject: any = objectDoc.data() || {};
+  const contextId = String(lineageObject.selectedContextId || '');
+  const contextRef = contextObjectRef(db, userId, contextId);
+  const contextDoc = await contextRef.get();
+  const contextObject = contextDoc.data() || null;
+  const node = serializeNode(nodeDoc);
+  const ownership = lineageOwnership(node, userId, lineageObject, contextObject);
+  if (!ownership.permissions.view) {
+    throw new ApiError(409, 'workspace_context_required', 'The selected chemical context is not owned by this workspace');
+  }
+  return { nodeRef, nodeDoc, node, objectRef, objectDoc, lineageObject, contextRef, contextDoc, contextObject, ownership };
+}
+
+async function workspaceContextMap(userId: string, contextIds: string[]) {
+  const ids = [...new Set(contextIds.filter(Boolean).map(String))];
+  const docs = ids.length ? await db.getAll(...ids.map((id) => contextObjectRef(db, userId, id))) : [];
+  return new Map(docs.filter((doc) => doc.exists && ownsContextObject(doc.data(), userId, doc.id)).map((doc) => [doc.id, doc.data()]));
+}
+
 function comparableGenotypeHex(value: unknown) {
   try {
     return canonicalGenotypeHex(value);
   } catch {
     return typeof value === 'string' && value.trim() ? value.trim() : null;
   }
-}
-
-async function graphScope(centerId: string) {
-  const nodes = new Map<string, any>();
-  let cursor = centerId;
-  for (let depth = 0; depth <= 2 && cursor; depth += 1) {
-    const doc = await db.collection('lineageNodes').doc(cursor).get();
-    if (!doc.exists) break;
-    const node: any = serializeNode(doc);
-    nodes.set(doc.id, node);
-    cursor = node.primaryParentNodeId || null;
-  }
-
-  let frontier = [centerId];
-  for (let depth = 0; depth < 2 && frontier.length && nodes.size < 60; depth += 1) {
-    const next: string[] = [];
-    for (const parentId of frontier) {
-      if (nodes.size >= 60) break;
-      const children = await db.collection('lineageNodes')
-        .where('parentNodeIds', 'array-contains', parentId)
-        .limit(Math.min(30, 60 - nodes.size))
-        .get();
-      for (const child of children.docs) {
-        nodes.set(child.id, serializeNode(child));
-        next.push(child.id);
-      }
-    }
-    frontier = next;
-  }
-  return Array.from(nodes.values());
 }
 
 async function verifyTonOwner(dnaId: bigint, walletAddress: string) {
@@ -130,147 +190,69 @@ async function verifyTonOwner(dnaId: bigint, walletAddress: string) {
     throw new ApiError(502, 'ton_rpc_unavailable', 'TON could not be reached while verifying the minted DNA');
   }
   if (!entry.owner.equals(expected)) throw new ApiError(409, 'ton_owner_mismatch', 'Connected wallet does not own this DNA');
-  return entry;
+  const protocol = await contract.getGetProtocolConfig();
+  if (protocol.version !== 4n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
+    throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v4');
+  }
+  return { entry, contract };
+}
+
+async function verifyTonContext(contract: any, contextId: string, expectedContextData: string | null = null) {
+  let entry: any;
+  try { entry = await contract.getGetContextByHash(BigInt(`0x${contextId}`)); }
+  catch {
+    throw new ApiError(409, 'ton_context_unavailable', 'TON chemical context could not be resolved');
+  }
+  const parsed = parseCanonicalContextData(entry.contextData, contextId);
+  if (expectedContextData !== null && parsed.contextData !== expectedContextData) {
+    throw new ApiError(409, 'ton_context_data_mismatch', 'TON chemical context differs from the selected canonical chemistry');
+  }
+  return { ...parsed, entry };
 }
 
 const tonParentIds = (entry: any) => entry.parentDnaIds.keys().map(Number).sort((a: number, b: number) => a - b);
 
-async function recoverTonEntry(nodeId: string, walletAddress: string, userId: string) {
-  const nodeRef = db.collection('lineageNodes').doc(nodeId);
-  const nodeDoc = await nodeRef.get();
-  if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
-  const node: any = nodeDoc.data() || {};
-  const gardenDoc = await db.collection('users').doc(userId).collection('garden').doc(nodeId).get();
-  const locallyOwned = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
-  if (node.tonDnaId !== null && node.tonDnaId !== undefined) {
-    if (!lineageOwnership(node, userId, { gardenCopy: gardenDoc.exists }).permissions.view) {
-      throw new ApiError(403, 'lineage_access_required', 'This Telegram account does not have a copy of the minted DNA');
-    }
-    if (gardenDoc.exists && (gardenDoc.data()?.tonDnaId == null || gardenDoc.data()?.protection === 'local')) {
-      await gardenDoc.ref.update({ tonDnaId: Number(node.tonDnaId), protection: 'minted', updatedAt: Date.now() });
-    }
-    return Number(node.tonDnaId);
+function requirePinnedCompositionPreview(lineageObject: any, contextId: string, expectedHash?: string, expectedCid?: string) {
+  const preview: any = compositionPreview(lineageObject, contextId);
+  if (!preview?.ipfsCid || !/^[0-9a-f]{64}$/.test(String(preview.contentHash || ''))) {
+    throw new ApiError(409, 'preview_not_pinned', 'The exact flower composition preview is not pinned to IPFS');
   }
-  if (!lineageOwnership(node, userId, { localGarden: locallyOwned, gardenCopy: gardenDoc.exists }).permissions.mint) {
-    throw new ApiError(403, 'node_owner_required', 'Only the genotype creator or current owner can recover minted DNA');
+  let cidDigest = '';
+  try { cidDigest = rawCidV1DigestHex(preview.ipfsCid); }
+  catch { throw new ApiError(409, 'preview_ipfs_mismatch', 'The flower preview IPFS identity is invalid'); }
+  if (cidDigest !== preview.contentHash
+    || (expectedHash && preview.contentHash !== expectedHash)
+    || (expectedCid && preview.ipfsCid !== expectedCid)) {
+    throw new ApiError(409, 'preview_ipfs_mismatch', 'The flower preview IPFS identity does not match its exact bytes');
   }
-  const expectedOwner = Address.parse(walletAddress);
-  const pendingOwner = node.mintPendingWalletAddress
-    ? Address.parse(String(node.mintPendingWalletAddress))
-    : null;
-  if (!pendingOwner?.equals(expectedOwner) || !Number.isSafeInteger(Number(node.mintRecoveryStartId))) return null;
-  const parentIds = Array.isArray(node.parentNodeIds) ? node.parentNodeIds : [];
-  const parentDocs = parentIds.length
-    ? await db.getAll(...parentIds.map((id: string) => db.collection('lineageNodes').doc(String(id))))
-    : [];
-  const expectedParents = parentDocs.map((doc) => Number(doc.data()?.tonDnaId)).filter(Number.isFinite).sort((a, b) => a - b);
-  if (expectedParents.length !== parentIds.length) return null;
-  const primaryParent = node.primaryParentNodeId
-    ? parentDocs.find((doc) => doc.id === String(node.primaryParentNodeId))
-    : null;
-  const expectedPrimary = primaryParent ? Number(primaryParent.data()?.tonDnaId) : null;
-  const expectedEffective = BigInt(`0x${String(node.effectiveContextId).replace(/^0x/, '')}`);
-  const expectedOverride = node.contextOverrideId
-    ? BigInt(`0x${String(node.contextOverrideId).replace(/^0x/, '')}`)
-    : null;
-  const contractAddress = process.env.DNA_CONTRACT_ADDRESS;
-  const endpoint = process.env.TON_RPC_URL;
-  if (!contractAddress || !endpoint) throw new ApiError(503, 'ton_unconfigured', 'TON ownership verification is not configured');
-  const client = new TonClient({ endpoint, apiKey: process.env.TON_RPC_API_KEY });
-  const contract = client.open(DnaStore.fromAddress(Address.parse(contractAddress)));
-  const nextId = Number(await contract.getGetNextDnaId());
-  const firstId = Math.max(0, Number(node.mintRecoveryStartId));
-  if (nextId - firstId > MAX_TON_RECOVERY_SCAN) {
-    throw new ApiError(409, 'mint_recovery_window_exceeded', 'Too many newer DNA records exist to recover this mint safely');
-  }
-  for (let upper = nextId - 1; upper >= firstId; upper -= 6) {
-    const ids = Array.from({ length: Math.min(6, upper - firstId + 1) }, (_, offset) => upper - offset);
-    const entries = await Promise.all(ids.map((dnaId) => contract.getGetDnaById(BigInt(dnaId))));
-    for (let offset = 0; offset < entries.length; offset += 1) {
-      const dnaId = ids[offset];
-      const entry = entries[offset];
-      if (!entry.owner.equals(expectedOwner)
-        || comparableGenotypeHex(entry.dnaData) !== comparableGenotypeHex(node.genotypeHex)
-        || entry.effectiveContextHash !== expectedEffective
-        || entry.contextOverrideHash !== expectedOverride
-        || (entry.primaryParentDnaId === null ? null : Number(entry.primaryParentDnaId)) !== expectedPrimary
-        || JSON.stringify(tonParentIds(entry)) !== JSON.stringify(expectedParents)) continue;
-      const claimed = await db.collection('lineageNodes').where('tonDnaId', '==', dnaId).limit(2).get();
-      if (claimed.docs.some((doc) => doc.id !== nodeId)) continue;
-      const attachedAt = Date.now();
-      await db.runTransaction(async (tx) => {
-        const [freshNode, userDoc, freshGarden] = await Promise.all([
-          tx.get(nodeRef),
-          tx.get(db.collection('users').doc(userId)),
-          tx.get(db.collection('users').doc(userId).collection('garden').doc(nodeId)),
-        ]);
-        if (!freshNode.exists || !userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
-        if (freshNode.data()?.tonDnaId !== null && freshNode.data()?.tonDnaId !== undefined && Number(freshNode.data()?.tonDnaId) !== dnaId) {
-          throw new ApiError(409, 'ton_attachment_conflict', 'The lineage node is already attached to another TON DNA');
-        }
-        tx.update(nodeRef, {
-          tonDnaId: dnaId,
-          tonOwnerAddress: walletAddress,
-          tonAttachedAt: attachedAt,
-          mintedByUserId: userId,
-          ownerUserId: null,
-          mintPendingAt: null,
-          mintPendingWalletAddress: null,
-          mintRecoveryStartId: null,
-          updatedAt: attachedAt,
-        });
-        if (freshGarden.exists) tx.update(freshGarden.ref, { tonDnaId: dnaId, pollenActiveAt: attachedAt, protection: 'minted', updatedAt: attachedAt });
-        tx.set(userDoc.ref, userWithWallet(userDoc, walletAddress, attachedAt));
-      });
-      await publishNodePreview(nodeId, dnaId).catch(() => null);
-      return dnaId;
-    }
-  }
-  if (Date.now() - Number(node.mintPendingAt || 0) < MINT_PENDING_MS) {
-    throw new ApiError(409, 'mint_confirmation_pending', 'The submitted TON mint is still awaiting confirmation');
-  }
-  await nodeRef.update({ mintPendingAt: null, mintPendingWalletAddress: null, mintRecoveryStartId: null, updatedAt: Date.now() });
-  return null;
+  return preview;
 }
 
-async function inheritedDescendants(nodeId: string) {
-  const descendants: DocumentSnapshot[] = [];
-  let frontier = [nodeId];
-  while (frontier.length) {
-    const next: string[] = [];
-    for (const parentId of frontier) {
-      const children = await db.collection('lineageNodes').where('primaryParentNodeId', '==', parentId).get();
-      for (const child of children.docs) {
-        if (child.data().contextOverrideId) continue;
-        // A minted descendant has already committed its effective hash on TON.
-        // It becomes an immutable inheritance boundary for its own subtree.
-        if (child.data().tonDnaId !== null && child.data().tonDnaId !== undefined) continue;
-        descendants.push(child);
-        next.push(child.id);
-        if (descendants.length > 400) throw new ApiError(409, 'lineage_too_large', 'Context relink exceeds the safe lineage update limit');
-      }
-    }
-    frontier = next;
-  }
-  return descendants;
-}
-
-async function lineageSubtree(nodeId: string) {
-  const nodes: DocumentSnapshot[] = [];
-  let frontier = [nodeId];
+async function workspaceLineageSubtree(userId: string, nodeId: string) {
+  const objectSnapshot = await db.collection('users').doc(userId).collection('lineageObjects').limit(MAX_SUBTREE_NODES + 1).get();
+  const objectMap = new Map(objectSnapshot.docs
+    .filter((doc) => ownsLineageObject(doc.data(), userId, doc.id))
+    .map((doc) => [doc.id, doc]));
+  if (!objectMap.has(nodeId)) return [];
+  const nodeDocs = await db.getAll(...[...objectMap.keys()].map((id) => db.collection('lineageNodes').doc(id)));
+  const nodeMap = new Map(nodeDocs.filter((doc) => doc.exists).map((doc) => [doc.id, doc]));
+  const rows: Array<{ node: DocumentSnapshot; object: DocumentSnapshot }> = [];
+  const frontier = [nodeId];
   const seen = new Set<string>();
   while (frontier.length) {
-    const current = frontier.splice(0, 40).filter((id) => !seen.has(id));
-    current.forEach((id) => seen.add(id));
-    const currentDocs = await db.getAll(...current.map((id) => db.collection('lineageNodes').doc(id)));
-    for (const doc of currentDocs) if (doc.exists) nodes.push(doc);
-    if (nodes.length > MAX_SUBTREE_NODES) throw new ApiError(409, 'lineage_too_large', 'Lineage subtree exceeds the deletion limit');
-    for (const id of current) {
-      const children = await db.collection('lineageNodes').where('primaryParentNodeId', '==', id).limit(MAX_SUBTREE_NODES + 1).get();
-      frontier.push(...children.docs.map((doc) => doc.id));
+    const currentId = frontier.shift()!;
+    if (seen.has(currentId)) continue;
+    seen.add(currentId);
+    const node = nodeMap.get(currentId);
+    const object = objectMap.get(currentId);
+    if (!node || !object) continue;
+    rows.push({ node, object });
+    if (rows.length > MAX_SUBTREE_NODES) throw new ApiError(409, 'lineage_too_large', 'Lineage subtree exceeds the deletion limit');
+    for (const candidate of nodeMap.values()) {
+      if (String(candidate.data()?.primaryParentNodeId || '') === currentId) frontier.push(candidate.id);
     }
   }
-  return nodes;
+  return rows;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -278,19 +260,43 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const telegram = requireTelegramUser(req);
     const userId = String(telegram.id);
     if (req.method === 'GET') {
-      const centerId = asString(Array.isArray(req.query.nodeId) ? req.query.nodeId[0] : req.query.nodeId, 'node_id', 80);
-      const nodes = await graphScope(centerId);
-      if (!nodes.length) throw new ApiError(404, 'lineage_not_found', 'Lineage node not found');
-      const contextIds = Array.from(new Set(nodes.map((node) => node.effectiveContextId).filter(Boolean)));
-      const contextDocs = contextIds.length
-        ? await db.getAll(...contextIds.map((id) => db.collection('chemicalContexts').doc(id)))
-        : [];
-      const contexts = Object.fromEntries(contextDocs.filter((doc) => doc.exists).map((doc) => [doc.id, {
-        id: doc.id,
-        name: doc.data()?.name,
-        hash: doc.data()?.hash,
-        stats: doc.data()?.stats || null,
-      }]));
+      const centerId = canonicalNodeId(Array.isArray(req.query.nodeId) ? req.query.nodeId[0] : req.query.nodeId);
+      const objectSnapshot = await db.collection('users').doc(userId).collection('lineageObjects').limit(400).get();
+      const objectMap = new Map(objectSnapshot.docs
+        .filter((doc) => ownsLineageObject(doc.data(), userId, doc.id))
+        .map((doc) => [doc.id, doc.data()]));
+      if (!objectMap.has(centerId)) throw new ApiError(404, 'workspace_object_not_found', 'Lineage genotype is not in this workspace');
+      const nodeDocs = await db.getAll(...[...objectMap.keys()].map((id) => db.collection('lineageNodes').doc(id)));
+      const nodeMap = new Map(nodeDocs.filter((doc) => doc.exists).map((doc) => [doc.id, serializeNode(doc)]));
+      const selectedIds = new Set<string>([centerId]);
+      let cursor = nodeMap.get(centerId)?.primaryParentNodeId || null;
+      for (let depth = 0; depth < 2 && cursor && objectMap.has(String(cursor)); depth += 1) {
+        selectedIds.add(String(cursor));
+        cursor = nodeMap.get(String(cursor))?.primaryParentNodeId || null;
+      }
+      let frontier = [centerId];
+      for (let depth = 0; depth < 2; depth += 1) {
+        const next = [...nodeMap.values()]
+          .filter((node: any) => (node.parentNodeIds || []).some((parentId: string) => frontier.includes(String(parentId))))
+          .map((node: any) => String(node.id));
+        next.forEach((id) => selectedIds.add(id));
+        frontier = next;
+      }
+      const selectedObjects = [...selectedIds].map((id) => objectMap.get(id)).filter(Boolean);
+      const contextIds = [...new Set(selectedObjects.flatMap((object: any) => [
+        ...normalizeContextLinks(object.contextLinks).map((link) => link.contextId),
+        ...normalizeChainLinks(object.chainLinks).map((link) => link.contextId),
+      ]))];
+      const [contextObjects, contextDocs] = await Promise.all([
+        workspaceContextMap(userId, contextIds),
+        contextIds.length ? db.getAll(...contextIds.map((id) => db.collection('chemicalContexts').doc(id))) : [],
+      ]);
+      const nodes = [...selectedIds]
+        .map((id) => nodeMap.get(id) && projectWorkspaceNode(nodeMap.get(id), userId, objectMap.get(id), contextObjects))
+        .filter((node: any) => node?.ownership?.permissions?.view);
+      const contexts = Object.fromEntries(contextDocs
+        .filter((doc) => doc.exists && contextObjects.has(doc.id))
+        .map((doc) => [doc.id, { id: doc.id, ...doc.data() }]));
       return res.status(200).json({ centerId, nodes: await withPreviewUrls(nodes), contexts });
     }
     if (req.method !== 'POST') throw new ApiError(405, 'method_not_allowed', 'Method not allowed');
@@ -302,44 +308,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'listUserLineages') {
       const userRef = db.collection('users').doc(userId);
-      const [created, owned, entitlements, gardenCopies] = await Promise.all([
-        db.collection('lineageNodes').where('creatorId', '==', userId).limit(240).get(),
-        db.collection('lineageNodes').where('ownerUserId', '==', userId).limit(240).get(),
-        userRef.collection('entitlements').limit(240).get(),
-        userRef.collection('garden').limit(240).get(),
+      const objectSnapshot = await userRef.collection('lineageObjects').limit(400).get();
+      const objectMap = new Map(objectSnapshot.docs
+        .filter((doc) => ownsLineageObject(doc.data(), userId, doc.id))
+        .map((doc) => [doc.id, doc.data()]));
+      const nodeDocs = objectMap.size
+        ? await db.getAll(...[...objectMap.keys()].map((id) => db.collection('lineageNodes').doc(id)))
+        : [];
+      const contextIds = [...new Set([...objectMap.values()]
+        .flatMap((object: any) => [
+          ...normalizeContextLinks(object.contextLinks).map((link) => link.contextId),
+          ...normalizeChainLinks(object.chainLinks).map((link) => link.contextId),
+        ]))];
+      const [contextObjects, contextDocs] = await Promise.all([
+        workspaceContextMap(userId, contextIds),
+        contextIds.length ? db.getAll(...contextIds.map((id) => db.collection('chemicalContexts').doc(id))) : [],
       ]);
-      const acquiredIds = Array.from(new Set([
-        ...entitlements.docs.map((doc) => String(doc.data()?.nodeId || doc.id)),
-        ...gardenCopies.docs.map((doc) => String(doc.data()?.nodeId || doc.id)),
-      ]));
-      const acquired = acquiredIds.length ? await db.getAll(...acquiredIds.map((id) => db.collection('lineageNodes').doc(id))) : [];
-      const locallyOwned = owned.docs.filter((doc) => doc.data()?.tonDnaId === null || doc.data()?.tonDnaId === undefined);
-      const nodeMap = new Map([...created.docs, ...locallyOwned, ...acquired.filter((doc) => doc.exists)].map((doc) => [doc.id, serializeNode(doc)]));
-      let ancestry = [...nodeMap.values()].map((node: any) => node.primaryParentNodeId).filter(Boolean);
-      while (ancestry.length && nodeMap.size < 400) {
-        const ids = Array.from(new Set(ancestry.filter((id) => !nodeMap.has(String(id))))).slice(0, 80);
-        if (!ids.length) break;
-        const docs = await db.getAll(...ids.map((id) => db.collection('lineageNodes').doc(String(id))));
-        ancestry = [];
-        for (const doc of docs) {
-          if (!doc.exists) continue;
-          const node: any = serializeNode(doc);
-          nodeMap.set(doc.id, node);
-          if (node.primaryParentNodeId) ancestry.push(node.primaryParentNodeId);
-        }
+      const childCounts = new Map<string, number>();
+      for (const doc of nodeDocs) {
+        if (!doc.exists) continue;
+        const parentId = String(doc.data()?.primaryParentNodeId || '');
+        if (parentId && objectMap.has(parentId)) childCounts.set(parentId, (childCounts.get(parentId) || 0) + 1);
       }
-      const entitlementIds = new Set(entitlements.docs.map((doc) => String(doc.data()?.nodeId || doc.id)));
-      const gardenByNode = new Map(gardenCopies.docs.map((doc) => [String(doc.data()?.nodeId || doc.id), doc.data() || {}]));
-      const nodes = [...nodeMap.values()]
-        .map((node: any) => lineageNodeForUser(node, userId, {
-          entitlement: entitlementIds.has(String(node.id)),
-          gardenCopy: gardenByNode.has(String(node.id)),
-          localGarden: gardenByNode.get(String(node.id))?.protection === 'local',
-        }))
+      const nodes = nodeDocs
+        .filter((doc) => doc.exists)
+        .map((doc) => projectWorkspaceNode({ ...serializeNode(doc), childCount: childCounts.get(doc.id) || 0 }, userId, objectMap.get(doc.id), contextObjects))
+        .filter((node: any) => node.ownership.permissions.view)
         .sort((a: any, b: any) => Number(a.createdAt) - Number(b.createdAt));
-      const contextIds = Array.from(new Set(nodes.map((node: any) => node.effectiveContextId).filter(Boolean)));
-      const contextDocs = contextIds.length ? await db.getAll(...contextIds.map((id) => db.collection('chemicalContexts').doc(String(id)))) : [];
-      const contexts = Object.fromEntries(contextDocs.filter((doc) => doc.exists).map((doc) => [doc.id, { id: doc.id, ...doc.data() }]));
+      const contexts = Object.fromEntries(contextDocs
+        .filter((doc) => doc.exists && contextObjects.has(doc.id))
+        .map((doc) => [doc.id, { id: doc.id, ...doc.data() }]));
       return res.status(200).json({ nodes: await withPreviewUrls(nodes), contexts });
     }
 
@@ -350,17 +348,42 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .orderBy('updatedAt', 'desc')
         .limit(120)
         .get(), userRef.get(), stateRef.get()]);
-      const items = await withPreviewUrls(garden.docs.map(serializeGarden).filter((item) => item.status !== 'superseded'));
-      await Promise.all(garden.docs
+      const gardenRows = garden.docs.map((doc) => ({ doc, item: serializeGarden(doc) }));
+      const contextIds = [...new Set(gardenRows.map(({ item }) => String(item.contextId || '')).filter(Boolean))];
+      const [lineageObjects, contextObjects] = await Promise.all([
+        gardenRows.length ? db.getAll(...gardenRows.map(({ doc }) => lineageObjectRef(db, userId, doc.id))) : [],
+        contextIds.length ? db.getAll(...contextIds.map((contextId) => contextObjectRef(db, userId, contextId))) : [],
+      ]);
+      const lineageObjectMap = new Map(lineageObjects.filter((doc) => doc.exists).map((doc) => [doc.id, doc.data()]));
+      const contextObjectMap = new Map(contextObjects.filter((doc) => doc.exists).map((doc) => [doc.id, doc.data()]));
+      const visibleRows = gardenRows.filter(({ doc, item }) => {
+        const contextId = String(item.contextId || '');
+        const lineageObject: any = lineageObjectMap.get(doc.id);
+        return Boolean(contextId)
+          && item.status !== 'superseded'
+          && item.compositionId === compositionId(doc.id, contextId)
+          && ownsLineageObject(lineageObject, userId, doc.id)
+          && ownsContextObject(contextObjectMap.get(contextId), userId, contextId)
+          && normalizeContextLinks(lineageObject?.contextLinks).some((link) => link.contextId === contextId);
+      });
+      const items = await withPreviewUrls(visibleRows.map(({ item }) => item));
+      await Promise.all(visibleRows
+        .map(({ doc }) => doc)
         .filter((doc) => doc.data()?.bakedMesh || doc.data()?.specimen?.relaxation || doc.data()?.specimen?.bakedMesh)
         .map((doc) => doc.ref.set(serverGardenRecord(doc.data() || {}))));
       const assignedCount = items.reduce((count, item) => Math.max(count, Number(item.slotIndex) + 1 || 0), 0);
       const slots = Object.fromEntries(items
         .filter((item) => item.slotIndex !== null && item.slotIndex !== undefined)
         .map((item) => [String(item.slotIndex), item.nodeId]));
-      const legacyCount = userDoc.data()?.gardenSpotCount === undefined ? 2 : Number(userDoc.data()?.gardenSpotCount);
-      const spotCount = Math.max(1, assignedCount, Math.floor(Number(stateDoc.data()?.spotCount) || legacyCount || 1));
-      if (!stateDoc.exists || !stateDoc.data()?.slots) await stateRef.set({ spotCount, slots, createdAt: stateDoc.data()?.createdAt || now, updatedAt: now }, { merge: true });
+      const spotCount = gardenSpotCapacity(userDoc.data(), stateDoc.data(), assignedCount);
+      if (!stateDoc.exists || Number(stateDoc.data()?.spotCount) !== spotCount || !stateDoc.data()?.slots) {
+        await stateRef.set({
+          spotCount,
+          ...(!stateDoc.data()?.slots ? { slots } : {}),
+          createdAt: stateDoc.data()?.createdAt || now,
+          updatedAt: now,
+        }, { merge: true });
+      }
       return res.status(200).json({
         items,
         spotCount,
@@ -379,7 +402,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const user: any = rollUserRecord(userDoc.data() || {}, now);
         const coins = Math.max(0, Math.floor(Number(user.coins) || 0));
         if (coins < ECONOMY.gardenSpotCoins) throw new ApiError(409, 'insufficient_coins', 'Not enough coins for another Garden spot');
-        const currentCount = Math.max(1, Math.floor(Number(stateDoc.data()?.spotCount) || Number(user.gardenSpotCount) || 1));
+        const currentCount = gardenSpotCapacity(user, stateDoc.data());
+        if (currentCount >= 1_000) throw new ApiError(409, 'garden_spot_limit', 'Garden spot limit reached');
         const spotCount = currentCount + 1;
         user.coins = coins - ECONOMY.gardenSpotCoins;
         user.gardenSpotCount = spotCount;
@@ -393,6 +417,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'setGardenSlot') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const contextId = canonicalContextId(payload.contextId);
       const rawSlot = payload.slotIndex;
       const slotIndex = rawSlot === null || rawSlot === undefined ? null : asInteger(rawSlot, 0, 999);
       const userRef = db.collection('users').doc(userId);
@@ -404,7 +429,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await db.runTransaction(async (tx) => {
         const [userDoc, stateDoc, gardenDoc] = await Promise.all([tx.get(userRef), tx.get(stateRef), tx.get(gardenRef)]);
         if (!gardenDoc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Stored flower not found');
-        const spotCount = Math.max(1, Math.floor(Number(stateDoc.data()?.spotCount) || Number(userDoc.data()?.gardenSpotCount) || 1));
+        if (String(gardenDoc.data()?.contextId || '') !== contextId) {
+          throw new ApiError(409, 'garden_composition_changed', 'The Garden placement now references another chemical context');
+        }
+        const spotCount = gardenSpotCapacity(userDoc.data(), stateDoc.data());
         if (slotIndex !== null && slotIndex >= spotCount) throw new ApiError(409, 'garden_spot_required', 'Buy this Garden spot first');
         const slots: Record<string, string> = { ...(stateDoc.data()?.slots || {}) };
         for (const [key, occupantId] of Object.entries(slots)) if (occupantId === nodeId) delete slots[key];
@@ -423,11 +451,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
         tx.set(stateRef, { spotCount, slots, placementRevision, updatedAt: now }, { merge: true });
       });
-      return res.status(200).json({ nodeId, slotIndex, lastGrowthAt, placementRevision, updatedAt: now });
+      return res.status(200).json({ nodeId, contextId, slotIndex, lastGrowthAt, placementRevision, updatedAt: now });
     }
 
     if (action === 'saveGarden') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const nodeId = canonicalNodeId(payload.nodeId);
       let specimen: any = null;
       if (payload.specimen) {
         try {
@@ -436,56 +464,66 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           throw new ApiError(400, 'invalid_specimen', error instanceof Error ? error.message : 'Specimen snapshot is invalid');
         }
       }
-      const nodeRef = db.collection('lineageNodes').doc(nodeId);
       const userRef = db.collection('users').doc(userId);
-      const entitlementRef = userRef.collection('entitlements').doc(nodeId);
       const gardenRef = userRef.collection('garden').doc(nodeId);
       const stateRef = userRef.collection('gardenState').doc('config');
-      const [nodeDoc, entitlementDoc, existingGardenDoc] = await Promise.all([nodeRef.get(), entitlementRef.get(), gardenRef.get()]);
-      if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
-      const node: any = nodeDoc.data() || {};
-      const ownership = lineageOwnership(node, userId, {
-        entitlement: entitlementDoc.exists,
-        gardenCopy: existingGardenDoc.exists,
-        localGarden: existingGardenDoc.data()?.protection === 'local',
-      });
-      if (!ownership.permissions.place) {
-        throw new ApiError(403, 'lineage_access_required', 'Lineage access is required');
+      const bundle = await workspaceBundle(userId, nodeId);
+      const node: any = bundle.node;
+      const contextId = payload.contextId
+        ? canonicalContextId(payload.contextId)
+        : canonicalContextId(bundle.lineageObject.selectedContextId);
+      const linkedContext = normalizeContextLinks(bundle.lineageObject.contextLinks).find((link) => link.contextId === contextId);
+      const contextDoc = await contextObjectRef(db, userId, contextId).get();
+      if (!linkedContext || !contextDoc.exists || !ownsContextObject(contextDoc.data(), userId, contextId)) {
+        throw new ApiError(409, 'workspace_context_required', 'Garden placement requires a linked workspace context');
       }
-      const protection = gardenProtectionFor(node, userId, {
-        entitlement: entitlementDoc.exists,
-        gardenCopy: existingGardenDoc.exists,
-        localGarden: existingGardenDoc.data()?.protection === 'local',
-      });
+      const placementObject = { ...bundle.lineageObject, selectedContextId: contextId };
+      const ownership = lineageOwnership(node, userId, placementObject, contextDoc.data());
+      if (!ownership.permissions.place) throw new ApiError(403, 'workspace_object_required', 'This composition is outside the authenticated workspace');
+      const existingGardenDoc = await gardenRef.get();
       const existingRecord = serverGardenRecord(existingGardenDoc.data() || {});
+      const sameComposition = existingGardenDoc.exists && String(existingGardenDoc.data()?.contextId || '') === contextId;
+      const chainLink = compositionChainLink(bundle.lineageObject, contextId);
       let placementRevision = 0;
       let record: any = {
         nodeId,
+        contextId,
+        compositionId: compositionId(nodeId, contextId),
         rootNodeId: String(node.rootNodeId || node.id || nodeId),
         primaryParentNodeId: node.primaryParentNodeId || null,
         generation: Math.max(0, Number(node.generation) || 0),
         genotypeHash: String(node.genotypeHash || ''),
-        tonDnaId: node.tonDnaId ?? null,
-        protection,
+        tonDnaId: chainLink?.tonDnaId ?? null,
+        origin: bundle.lineageObject.origin,
         status: 'active',
-        age: existingGardenDoc.exists ? existingRecord.gardenAge : Math.max(0, Math.floor(Number(payload.age) || 0)),
+        age: sameComposition ? existingRecord.gardenAge : 0,
         cellCount: Math.max(0, Math.floor(Number(payload.cellCount) || specimen?.biology?.cells?.length || 0)),
-        targetAge: Math.max(existingRecord.targetAge || 0, Math.max(0, Math.floor(Number(payload.age) || specimen?.biology?.age || 0))),
-        gardenAge: existingGardenDoc.exists ? existingRecord.gardenAge : Math.max(0, Math.floor(Number(payload.age) || specimen?.biology?.age || 0)),
+        targetAge: Math.max(0, Math.floor(Number(payload.age) || specimen?.biology?.age || 0)),
+        gardenAge: sameComposition ? existingRecord.gardenAge : 0,
         targetSpecimen: specimen || existingRecord.targetSpecimen,
-        gardenSpecimen: existingGardenDoc.exists ? existingRecord.gardenSpecimen : specimen,
-        growthInitialized: existingGardenDoc.exists ? existingRecord.growthInitialized : false,
-        growthRevision: existingRecord.growthRevision || 0,
-        pendingPollen: existingRecord.pendingPollen || 0,
-        pendingSeeds: existingRecord.pendingSeeds || 0,
-        preview: node.preview || existingRecord.preview || null,
-        lastGrowthAt: existingGardenDoc.data()?.lastGrowthAt || null,
+        gardenSpecimen: sameComposition ? existingRecord.gardenSpecimen : null,
+        growthInitialized: sameComposition ? existingRecord.growthInitialized : false,
+        growthRevision: sameComposition ? existingRecord.growthRevision : existingRecord.growthRevision + 1,
+        pendingPollen: sameComposition ? existingRecord.pendingPollen : 0,
+        pendingSeeds: sameComposition ? existingRecord.pendingSeeds : 0,
+        preview: compositionPreview(bundle.lineageObject, contextId) || existingRecord.preview || null,
+        lastGrowthAt: sameComposition ? existingGardenDoc.data()?.lastGrowthAt || null : null,
         slotIndex: existingGardenDoc.data()?.slotIndex ?? null,
         createdAt: now,
         updatedAt: now,
       };
       await db.runTransaction(async (tx) => {
-        const [existing, stateDoc] = await Promise.all([tx.get(gardenRef), tx.get(stateRef)]);
+        const [existing, stateDoc, freshObject, freshContext] = await Promise.all([
+          tx.get(gardenRef),
+          tx.get(stateRef),
+          tx.get(bundle.objectRef),
+          tx.get(contextObjectRef(db, userId, contextId)),
+        ]);
+        if (!freshObject.exists || !ownsLineageObject(freshObject.data(), userId, nodeId)
+          || !freshContext.exists || !ownsContextObject(freshContext.data(), userId, contextId)
+          || !normalizeContextLinks(freshObject.data()?.contextLinks).some((link) => link.contextId === contextId)) {
+          throw new ApiError(409, 'workspace_changed', 'The Garden composition left this workspace before it was saved');
+        }
         placementRevision = Math.max(0, Math.floor(Number(stateDoc.data()?.placementRevision) || 0));
         let inheritedSlot = existing.data()?.slotIndex ?? null;
         if (node.primaryParentNodeId) {
@@ -515,6 +553,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'initializeGardenGrowth') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const contextId = canonicalContextId(payload.contextId);
+      const revision = asInteger(payload.revision, 0, Number.MAX_SAFE_INTEGER);
       let specimen: any;
       try { specimen = toServerSpecimenRecord(payload.specimen); }
       catch (error) { throw new ApiError(400, 'invalid_specimen', error instanceof Error ? error.message : 'Specimen snapshot is invalid'); }
@@ -525,6 +565,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const doc = await tx.get(gardenRef);
         if (!doc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
         const current = serverGardenRecord(doc.data() || {});
+        if (String(doc.data()?.contextId || '') !== contextId || current.growthRevision !== revision) {
+          throw new ApiError(409, 'garden_composition_changed', 'The Garden composition changed before growth initialization');
+        }
         if (doc.data()?.growthInitialized) { result = current; return; }
         result = {
           ...doc.data(),
@@ -544,6 +587,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'resetGardenPlacement') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const contextId = canonicalContextId(payload.contextId);
+      const revision = asInteger(payload.revision, 0, Number.MAX_SAFE_INTEGER);
       let specimen: any;
       try { specimen = toServerSpecimenRecord(payload.specimen); }
       catch (error) { throw new ApiError(400, 'invalid_specimen', error instanceof Error ? error.message : 'Specimen snapshot is invalid'); }
@@ -557,6 +602,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const [doc, stateDoc] = await Promise.all([tx.get(gardenRef), tx.get(stateRef)]);
         if (!doc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
         const current = serverGardenRecord(doc.data() || {});
+        if (String(doc.data()?.contextId || '') !== contextId || current.growthRevision !== revision) {
+          throw new ApiError(409, 'garden_composition_changed', 'The Garden composition changed before removal');
+        }
         result = {
           ...doc.data(),
           slotIndex: null,
@@ -582,6 +630,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'checkpointGardenGrowth') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const contextId = canonicalContextId(payload.contextId);
       const revision = asInteger(payload.revision, 0, Number.MAX_SAFE_INTEGER);
       const steps = asInteger(payload.steps, 1, 10_000);
       const pollen = asInteger(payload.pollen, 0, 1_000_000, 0);
@@ -590,13 +639,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       try { specimen = toServerSpecimenRecord(payload.specimen); }
       catch (error) { throw new ApiError(400, 'invalid_specimen', error instanceof Error ? error.message : 'Specimen snapshot is invalid'); }
       const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
-      const nodeRef = db.collection('lineageNodes').doc(nodeId);
       let result: any = null;
       await db.runTransaction(async (tx) => {
-        const [doc, nodeDoc] = await Promise.all([tx.get(gardenRef), tx.get(nodeRef)]);
+        const doc = await tx.get(gardenRef);
         if (!doc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
-        if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
         const current = serverGardenRecord(doc.data() || {});
+        if (String(doc.data()?.contextId || '') !== contextId) {
+          throw new ApiError(409, 'garden_composition_changed', 'The Garden placement now references another chemical context');
+        }
         if (current.growthRevision !== revision) throw new ApiError(409, 'garden_revision_conflict', 'Garden flower changed on another device');
         if (doc.data()?.slotIndex == null || doc.data()?.status !== 'active' || !doc.data()?.lastGrowthAt) throw new ApiError(409, 'garden_growth_paused', 'Garden flower is not actively placed');
         const due = Math.floor((now - Number(doc.data()?.lastGrowthAt)) / GARDEN_STEP_MS);
@@ -609,9 +659,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (pollenDelta !== pollen || seedDelta !== seeds || pollen > cellStepBound * 3 || seeds > cellStepBound) {
           throw new ApiError(409, 'garden_yield_mismatch', 'Garden yield does not match the biological checkpoint');
         }
-        const tonDnaId = nodeDoc.data()?.tonDnaId ?? null;
-        const tonAttachedAt = Number(nodeDoc.data()?.tonAttachedAt) || 0;
-        const pollenActive = tonDnaId !== null && (!tonAttachedAt || tonAttachedAt <= Number(doc.data()?.lastGrowthAt));
+        const tonDnaId = doc.data()?.tonDnaId ?? null;
+        const chainLinkedAt = Number(doc.data()?.chainLinkedAt) || 0;
+        const pollenActive = tonDnaId !== null && (!chainLinkedAt || chainLinkedAt <= Number(doc.data()?.lastGrowthAt));
         const creditedPollen = pollenActive ? pollen : 0;
         result = {
           ...doc.data(),
@@ -632,65 +682,63 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (action === 'setGardenStatus') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const nodeId = canonicalNodeId(payload.nodeId);
+      const contextId = canonicalContextId(payload.contextId);
       const status = asString(payload.status, 'garden_status', 16);
       if (!['active', 'archived'].includes(status)) throw new ApiError(400, 'invalid_garden_status', 'Garden status is invalid');
       const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
       const gardenDoc = await gardenRef.get();
       if (!gardenDoc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
-      if (gardenDoc.data()?.protection === 'local') {
-        throw new ApiError(409, 'archive_protected_only', 'Only minted or acquired flowers are archived; local flowers can be deleted');
+      if (String(gardenDoc.data()?.contextId || '') !== contextId) {
+        throw new ApiError(409, 'garden_composition_changed', 'The Garden placement now references another chemical context');
       }
       await gardenRef.update({ status, updatedAt: now });
       return res.status(200).json({ item: { nodeId, ...serverGardenRecord(gardenDoc.data() || {}), status, updatedAt: now } });
     }
 
     if (action === 'previewDeleteSubtree' || action === 'deleteLocalSubtree') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
-      const subtree = await lineageSubtree(nodeId);
+      const nodeId = canonicalNodeId(payload.nodeId);
+      const subtree = await workspaceLineageSubtree(userId, nodeId);
       if (!subtree.length) throw new ApiError(404, 'lineage_not_found', 'Lineage node not found');
-      const rows = subtree.map((doc) => ({ id: doc.id, ...doc.data() }));
+      const rows = subtree.map(({ node, object }) => ({ id: node.id, ...node.data(), lineageObject: object.data() }));
       const userRef = db.collection('users').doc(userId);
       const gardenRefs = rows.map((node: any) => userRef.collection('garden').doc(node.id));
-      const gardenEvidence = await db.getAll(...gardenRefs);
-      const blockers = rows.filter((node: any, index: number) => !lineageOwnership(node, userId, {
-        gardenCopy: gardenEvidence[index]?.exists,
-        localGarden: gardenEvidence[index]?.data()?.protection === 'local',
-      }).permissions.delete);
       const token = crypto.createHash('sha256').update(rows
-        .map((node: any) => `${node.id}:${node.updatedAt || node.createdAt || 0}:${node.childCount || 0}`)
+        .map((node: any) => `${node.id}:${node.lineageObject.updatedAt || node.lineageObject.createdAt || 0}`)
         .sort().join('|')).digest('hex');
       const preview = {
         nodeId,
         parentNodeId: rows.find((node: any) => node.id === nodeId)?.primaryParentNodeId || null,
-        nodes: rows.map((node: any) => ({ id: node.id, generation: Number(node.generation) || 0, tonDnaId: node.tonDnaId ?? null })),
-        blockers: blockers.map((node: any) => ({ id: node.id, generation: Number(node.generation) || 0 })),
+        nodes: rows.map((node: any) => ({
+          id: node.id,
+          generation: Number(node.generation) || 0,
+          tonDnaId: selectedChainLink(node.lineageObject)?.tonDnaId ?? null,
+        })),
+        blockers: [],
         token,
       };
       if (action === 'previewDeleteSubtree') return res.status(200).json(preview);
-      if (blockers.length) throw new ApiError(409, 'lineage_subtree_protected', 'The subtree contains minted, acquired, or non-owned flowers');
       if (asString(payload.token, 'deletion_token', 64) !== token) throw new ApiError(409, 'lineage_subtree_changed', 'The lineage changed; review deletion again');
       const root: any = rows.find((node: any) => node.id === nodeId);
-      const parentRef = root.primaryParentNodeId ? db.collection('lineageNodes').doc(String(root.primaryParentNodeId)) : null;
       const stateRef = userRef.collection('gardenState').doc('config');
       const parentGardenRef = root.primaryParentNodeId ? userRef.collection('garden').doc(String(root.primaryParentNodeId)) : null;
       let placementRevision = 0;
       await db.runTransaction(async (tx) => {
-        const [freshNodes, freshGarden, parent, parentGarden, stateDoc] = await Promise.all([
-          Promise.all(subtree.map((doc) => tx.get(doc.ref))),
+        const [freshObjects, freshGarden, parentGarden, stateDoc] = await Promise.all([
+          Promise.all(subtree.map(({ object }) => tx.get(object.ref))),
           Promise.all(gardenRefs.map((ref) => tx.get(ref))),
-          parentRef ? tx.get(parentRef) : Promise.resolve(null),
           parentGardenRef ? tx.get(parentGardenRef) : Promise.resolve(null),
           tx.get(stateRef),
         ]);
-        const freshToken = crypto.createHash('sha256').update(freshNodes.map((doc) => {
-          const node: any = doc.data() || {};
-          return `${doc.id}:${node.updatedAt || node.createdAt || 0}:${node.childCount || 0}`;
+        const freshToken = crypto.createHash('sha256').update(freshObjects.map((doc) => {
+          const object: any = doc.data() || {};
+          return `${doc.id}:${object.updatedAt || object.createdAt || 0}`;
         }).sort().join('|')).digest('hex');
-        if (freshNodes.some((doc) => !doc.exists) || freshToken !== token) throw new ApiError(409, 'lineage_subtree_changed', 'The lineage changed; review deletion again');
-        freshNodes.forEach((doc) => tx.delete(doc.ref));
+        if (freshObjects.some((doc) => !doc.exists || !ownsLineageObject(doc.data(), userId, doc.id)) || freshToken !== token) {
+          throw new ApiError(409, 'lineage_subtree_changed', 'The lineage changed; review deletion again');
+        }
+        freshObjects.forEach((doc) => tx.delete(doc.ref));
         freshGarden.forEach((doc) => { if (doc.exists) tx.delete(doc.ref); });
-        if (parentRef && parent?.exists) tx.update(parentRef, { childCount: Math.max(0, Number(parent.data()?.childCount || 0) - 1), updatedAt: now });
         const inheritedSlot = freshGarden.map((doc) => doc.data()?.slotIndex).find((slot) => slot !== null && slot !== undefined) ?? null;
         if (parentGardenRef && parentGarden?.exists) tx.update(parentGardenRef, { status: 'active', slotIndex: inheritedSlot, updatedAt: now });
         const deletedIds = new Set(rows.map((node: any) => String(node.id)));
@@ -708,36 +756,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (action === 'deleteGarden') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
-      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      const nodeId = canonicalNodeId(payload.nodeId);
+      const contextId = canonicalContextId(payload.contextId);
       const userRef = db.collection('users').doc(userId);
       const gardenRef = userRef.collection('garden').doc(nodeId);
       const stateRef = userRef.collection('gardenState').doc('config');
       let placementRevision = 0;
       await db.runTransaction(async (tx) => {
-        const [nodeDoc, gardenDoc, stateDoc] = await Promise.all([tx.get(nodeRef), tx.get(gardenRef), tx.get(stateRef)]);
-        if (!nodeDoc.exists || !gardenDoc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
-        const node: any = nodeDoc.data() || {};
-        if (gardenDoc.data()?.protection !== 'local' || !lineageOwnership(node, userId, { localGarden: true, gardenCopy: true }).permissions.delete) {
-          throw new ApiError(409, 'garden_flower_protected', 'Minted or acquired flowers cannot be deleted');
-        }
-        if (Math.max(0, Number(node.childCount) || 0) > 0) {
-          throw new ApiError(409, 'lineage_tip_required', 'Only the last flower in a lineage can be deleted');
+        const [gardenDoc, stateDoc] = await Promise.all([tx.get(gardenRef), tx.get(stateRef)]);
+        if (!gardenDoc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Garden flower not found');
+        if (String(gardenDoc.data()?.contextId || '') !== contextId) {
+          throw new ApiError(409, 'garden_composition_changed', 'The Garden placement now references another chemical context');
         }
         tx.delete(gardenRef);
-        tx.delete(nodeRef);
-        if (node.primaryParentNodeId) {
-          const parentRef = db.collection('lineageNodes').doc(String(node.primaryParentNodeId));
-          const parentGardenRef = userRef.collection('garden').doc(String(node.primaryParentNodeId));
-          const [parentDoc, parentGarden] = await Promise.all([tx.get(parentRef), tx.get(parentGardenRef)]);
-          if (parentDoc.exists) tx.update(parentRef, { childCount: Math.max(0, (Number(parentDoc.data()?.childCount) || 0) - 1), updatedAt: now });
-          if (parentGarden.exists) tx.update(parentGardenRef, { status: 'active', slotIndex: gardenDoc.data()?.slotIndex ?? null, updatedAt: now });
-        }
         const slots: Record<string, string> = { ...(stateDoc.data()?.slots || {}) };
-        for (const [key, occupantId] of Object.entries(slots)) if (occupantId === nodeId) {
-          if (node.primaryParentNodeId) slots[key] = String(node.primaryParentNodeId);
-          else delete slots[key];
-        }
+        for (const [key, occupantId] of Object.entries(slots)) if (occupantId === nodeId) delete slots[key];
         placementRevision = Math.max(0, Math.floor(Number(stateDoc.data()?.placementRevision) || 0)) + 1;
         tx.set(stateRef, {
           slots,
@@ -745,619 +778,743 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           updatedAt: now,
         }, { merge: true });
       });
-      return res.status(200).json({ nodeId, deleted: true, placementRevision });
+      return res.status(200).json({ nodeId, contextId, placementDeleted: true, placementRevision });
     }
 
     if (action === 'saveContext') {
       const source = validateContextSource(payload.source);
-      const hash = sha256Json(source);
+      const contextData = serializeContextSource(source);
+      const hash = contextDataHash(contextData);
       const contextRef = db.collection('chemicalContexts').doc(hash);
-      await contextRef.set({
-        id: hash,
-        hash,
-        ownerId: userId,
-        name: String(payload.name || `Context ${hash.slice(0, 6)}`).slice(0, 64),
-        source,
-        stats: payload.stats && typeof payload.stats === 'object' ? payload.stats : null,
-        createdAt: now,
-      }, { merge: true });
-      return res.status(200).json({ contextId: hash, hash, hashUint256: BigInt(`0x${hash}`).toString() });
-    }
-
-    if (action === 'claimLocalNode') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
-      const retainedGenotype = comparableGenotypeHex(payload.genotypeHex);
-      const keyHash = ownershipKeyHash(payload.ownershipKey);
-      const nodeRef = db.collection('lineageNodes').doc(nodeId);
-      const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
-      let claimed: any = null;
+      const objectRef = contextObjectRef(db, userId, hash);
+      const name = String(payload.name || `Context ${hash.slice(0, 6)}`).slice(0, 64);
       await db.runTransaction(async (tx) => {
-        const [nodeDoc, gardenDoc] = await Promise.all([tx.get(nodeRef), tx.get(gardenRef)]);
-        if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Retained Lab flower is not persisted yet');
-        const node: any = nodeDoc.data() || {};
-        if (node.tonDnaId !== null && node.tonDnaId !== undefined) {
-          throw new ApiError(409, 'minted_ownership_immutable', 'Minted DNA ownership must be verified from TON');
+        const [contextDoc, objectDoc] = await Promise.all([tx.get(contextRef), tx.get(objectRef)]);
+        if (contextDoc.exists) {
+          let existingHash = '';
+          let existingData = '';
+          try {
+            existingData = serializeContextSource(contextDoc.data()?.source);
+            existingHash = contextDataHash(existingData);
+          } catch {}
+          if (String(contextDoc.data()?.hash || '') !== hash || existingHash !== hash) {
+            throw new ApiError(409, 'immutable_context_conflict', 'The canonical context identity is already bound to different chemistry');
+          }
+          if (contextDoc.data()?.contextData && contextDoc.data()?.contextData !== existingData) {
+            throw new ApiError(409, 'immutable_context_conflict', 'The canonical context serialization is inconsistent');
+          }
         }
-        const persistedGenotype = comparableGenotypeHex(node.genotypeHex);
-        const ownsLegacyNode = lineageOwnership(node, userId, {
-          gardenCopy: gardenDoc.exists,
-          localGarden: gardenDoc.exists && gardenDoc.data()?.protection === 'local',
-        }).permissions.delete;
-        if (node.ownershipKeyHash && node.ownershipKeyHash !== keyHash && !ownsLegacyNode) {
-          throw new ApiError(403, 'node_owner_required', 'This retained Lab copy does not hold the node ownership key');
-        }
-        if (!node.ownershipKeyHash && !ownsLegacyNode && (!retainedGenotype || persistedGenotype !== retainedGenotype)) {
-          throw new ApiError(409, 'genotype_mismatch', 'Retained Lab genotype does not match the persisted node');
-        }
-        const genotypeHex = !node.ownershipKeyHash && ownsLegacyNode && retainedGenotype
-          ? retainedGenotype
-          : (persistedGenotype || retainedGenotype);
-        if (!genotypeHex) throw new ApiError(409, 'genotype_missing', 'Persisted lineage genotype is missing');
-        tx.update(nodeRef, {
-          creatorId: node.creatorId || userId,
-          ownerUserId: userId,
-          ownershipKeyHash: ownsLegacyNode ? keyHash : (node.ownershipKeyHash || keyHash),
-          genotypeHex,
-          genotypeHash: crypto.createHash('sha256').update(genotypeHex).digest('hex'),
-          updatedAt: now,
+        if (!contextDoc.exists) tx.create(contextRef, {
+          id: hash,
+          hash,
+          name,
+          source,
+          contextData,
+          stats: payload.stats && typeof payload.stats === 'object' ? payload.stats : null,
+          createdByUserId: userId,
+          createdAt: now,
         });
-        claimed = {
-          id: nodeDoc.id,
-          ...node,
-          creatorId: node.creatorId || userId,
-          ownerUserId: userId,
-          genotypeHex,
-          genotypeHash: crypto.createHash('sha256').update(genotypeHex).digest('hex'),
-          canManage: true,
-          updatedAt: now,
-        };
+        if (objectDoc.exists && !ownsContextObject(objectDoc.data(), userId, hash)) {
+          throw new ApiError(409, 'context_object_conflict', 'The workspace context identity is invalid');
+        }
+        if (!objectDoc.exists) tx.create(objectRef, { ...localContextObject(hash, userId, now), name });
       });
-      return res.status(200).json({ node: claimed });
+      return res.status(200).json({ contextId: hash, hash, contextData, hashUint256: BigInt(`0x${hash}`).toString() });
     }
 
     if (action === 'saveNode') {
-      const genotypeHex = comparableGenotypeHex(payload.genotypeHex);
-      if (!genotypeHex) throw new ApiError(400, 'invalid_genotype', 'Genotype is missing');
+      const genotypeHex = canonicalGenotypeHex(payload.genotypeHex);
       const parentNodeIds: string[] = Array.isArray(payload.parentNodeIds)
-        ? Array.from(new Set<string>(payload.parentNodeIds.map((id: unknown) => asString(id, 'parent_id', 80) as string))).slice(0, 2)
+        ? Array.from(new Set<string>(payload.parentNodeIds.map((id: unknown) => canonicalNodeId(id)))).slice(0, 2)
         : [];
-      const primaryParentNodeId = payload.primaryParentNodeId
-        ? asString(payload.primaryParentNodeId, 'primary_parent_id', 80)
-        : null;
-      const contextOverrideId = payload.contextOverrideId
-        ? asString(payload.contextOverrideId, 'context_override_id', 64)
-        : null;
-      const keyHash = ownershipKeyHash(payload.ownershipKey);
+      const primaryParentNodeId = payload.primaryParentNodeId ? canonicalNodeId(payload.primaryParentNodeId) : null;
+      const selectedContextId = canonicalContextId(payload.selectedContextId);
+      const requestedLinkKind = payload.contextLinkKind === CONTEXT_LINK_KIND.INHERITED
+        ? CONTEXT_LINK_KIND.INHERITED
+        : CONTEXT_LINK_KIND.EXPLICIT;
       if (parentNodeIds.length && (!primaryParentNodeId || !parentNodeIds.includes(primaryParentNodeId))) {
         throw new ApiError(400, 'invalid_primary_parent', 'Primary parent must be in the parent set');
       }
-      if (!parentNodeIds.length && !contextOverrideId) {
-        throw new ApiError(400, 'root_context_required', 'Root lineage node requires a chemical context');
+      if (!parentNodeIds.length && requestedLinkKind !== CONTEXT_LINK_KIND.EXPLICIT) {
+        throw new ApiError(400, 'root_context_required', 'Root genotype requires an explicit context link');
       }
 
-      const requestedNodeId = payload.nodeId ? asString(payload.nodeId, 'node_id', 80) : crypto.randomUUID();
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedNodeId)) {
+      const nodeId = payload.nodeId ? canonicalNodeId(payload.nodeId) : crypto.randomUUID();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(nodeId)) {
         throw new ApiError(400, 'invalid_node_id', 'Node id must be a UUID v4');
       }
-      let nodeId = requestedNodeId;
-      let nodeRef = db.collection('lineageNodes').doc(nodeId);
-      let replacesNodeId: string | null = null;
-      if (payload.reconcileLocal !== false) {
-        const existingDoc = await nodeRef.get();
-        if (existingDoc.exists) {
-          const existing: any = existingDoc.data() || {};
-          const holdsKey = Boolean(existing.ownershipKeyHash && existing.ownershipKeyHash === keyHash);
-          const ownsExisting = lineageOwnership(existing, userId).permissions.delete;
-          const isMinted = existing.tonDnaId !== null && existing.tonDnaId !== undefined;
-          if (isMinted && comparableGenotypeHex(existing.genotypeHex) === genotypeHex) {
-            const [entitlement, gardenCopy] = await Promise.all([
-              db.collection('users').doc(userId).collection('entitlements').doc(requestedNodeId).get(),
-              db.collection('users').doc(userId).collection('garden').doc(requestedNodeId).get(),
-            ]);
-            const ownership = lineageOwnership(existing, userId, {
-              entitlement: entitlement.exists,
-              gardenCopy: gardenCopy.exists,
-            });
-            if (ownership.permissions.view) {
-              return res.status(200).json({ node: { id: existingDoc.id, ...existing }, canonicalized: true, replacesNodeId: null });
-            }
-          }
-          const existingGenotype = comparableGenotypeHex(existing.genotypeHex);
-          const staleKeylessGenotype = !isMinted && !existing.ownershipKeyHash && existingGenotype && existingGenotype !== genotypeHex;
-          if (isMinted || (!ownsExisting && !holdsKey) || staleKeylessGenotype) {
-            replacesNodeId = requestedNodeId;
-            nodeId = crypto.randomUUID();
-            nodeRef = db.collection('lineageNodes').doc(nodeId);
-          }
-        }
-      }
+      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      const objectRef = lineageObjectRef(db, userId, nodeId);
       const parentRefs = parentNodeIds.map((id) => db.collection('lineageNodes').doc(id));
-      const entitlementRefs = parentNodeIds.map((id) => db.collection('users').doc(userId).collection('entitlements').doc(id));
-      const parentGardenRefs = parentNodeIds.map((id) => db.collection('users').doc(userId).collection('garden').doc(id));
-      const contextRef = contextOverrideId ? db.collection('chemicalContexts').doc(contextOverrideId) : null;
+      const parentObjectRefs = parentNodeIds.map((id) => lineageObjectRef(db, userId, id));
+      const contextRef = db.collection('chemicalContexts').doc(selectedContextId);
+      const selectedContextObjectRef = contextObjectRef(db, userId, selectedContextId);
       const created = await db.runTransaction(async (tx) => {
-        const [existingNode, parents, entitlements, gardenCopies, contextDoc] = await Promise.all([
+        const [existingNode, existingObject, parents, parentObjects, contextDoc, selectedContextObject] = await Promise.all([
           tx.get(nodeRef),
+          tx.get(objectRef),
           Promise.all(parentRefs.map((ref) => tx.get(ref))),
-          Promise.all(entitlementRefs.map((ref) => tx.get(ref))),
-          Promise.all(parentGardenRefs.map((ref) => tx.get(ref))),
-          contextRef ? tx.get(contextRef) : Promise.resolve(null),
+          Promise.all(parentObjectRefs.map((ref) => tx.get(ref))),
+          tx.get(contextRef),
+          tx.get(selectedContextObjectRef),
         ]);
-        let existing: any = null;
-        let retainedGenotype = genotypeHex;
-        if (existingNode.exists) {
-          existing = existingNode.data() || {};
-          if (existing.tonDnaId !== null && existing.tonDnaId !== undefined) {
-            throw new ApiError(409, 'minted_node_immutable', 'Minted DNA is a shared canonical node and cannot be re-saved as a local genotype');
-          }
-          const hasOwnershipKey = Boolean(existing.ownershipKeyHash && existing.ownershipKeyHash === keyHash);
-          const metadataOwnership = lineageOwnership(existing, userId);
-          const ownership = lineageOwnership(existing, userId, { ownershipKey: hasOwnershipKey });
-          if (!ownership.permissions.delete) throw new ApiError(409, 'node_id_conflict', 'Lineage node id is already owned by another user');
-          if (existing.ownershipKeyHash && existing.ownershipKeyHash !== keyHash && !metadataOwnership.permissions.delete) {
-            throw new ApiError(409, 'node_id_conflict', 'Lineage node ownership key does not match');
-          }
-          const persistedGenotype = comparableGenotypeHex(existingNode.data()?.genotypeHex);
-          if (!existingNode.data()?.ownershipKeyHash && persistedGenotype !== genotypeHex) {
-            throw new ApiError(409, 'genotype_mismatch', 'Retained Lab genotype does not match the persisted node');
-          }
-          retainedGenotype = persistedGenotype || genotypeHex;
+        if (parents.some((doc) => !doc.exists)) throw new ApiError(404, 'parent_not_found', 'Parent lineage genotype not found');
+        if (parentObjects.some((doc, index) => !doc.exists || !ownsLineageObject(doc.data(), userId, parentNodeIds[index]))) {
+          throw new ApiError(403, 'workspace_parent_required', 'Every parent genotype must be in the authenticated workspace');
         }
-        if (parents.some((doc) => !doc.exists)) throw new ApiError(404, 'parent_not_found', 'Parent lineage node not found');
-        parents.forEach((doc, index) => {
-          const parent: any = doc.data() || {};
-          const entitled = entitlements[index]?.exists;
-          const retainedCopy = gardenCopies[index]?.exists;
-          const ownership = lineageOwnership(parent, userId, { entitlement: entitled, gardenCopy: retainedCopy });
-          if (!ownership.permissions.extend) {
-            throw new ApiError(403, 'lineage_access_required', 'Acquire lineage access before branching from this node');
-          }
-        });
-        if (contextRef && !contextDoc?.exists) throw new ApiError(404, 'context_not_found', 'Chemical context not found');
+        if (!contextDoc.exists || !selectedContextObject.exists || !ownsContextObject(selectedContextObject.data(), userId, selectedContextId)) {
+          throw new ApiError(403, 'workspace_context_required', 'The selected context must be in the authenticated workspace');
+        }
 
         const primary: any = primaryParentNodeId
           ? parents[parentNodeIds.indexOf(primaryParentNodeId)]?.data()
           : null;
-        if (parents.length > 1 && !contextOverrideId) {
-          const contexts = new Set(parents.map((doc) => doc.data()?.effectiveContextId));
-          if (contexts.size > 1) throw new ApiError(400, 'mixed_context_override_required', 'Mixed parent contexts require an override');
+        const primaryObject: any = primaryParentNodeId
+          ? parentObjects[parentNodeIds.indexOf(primaryParentNodeId)]?.data()
+          : null;
+        if (requestedLinkKind === CONTEXT_LINK_KIND.INHERITED && String(primaryObject?.selectedContextId || '') !== selectedContextId) {
+          throw new ApiError(409, 'inherited_context_changed', 'The primary parent selected another context; review the draft');
         }
-        const effectiveContextId = contextOverrideId || primary?.effectiveContextId;
-        if (!effectiveContextId) throw new ApiError(400, 'effective_context_required', 'Unable to resolve chemical context');
         const rootNodeId = primary?.rootNodeId || nodeId;
         const generation = primary ? Math.max(0, Number(primary.generation) || 0) + 1 : 0;
-        const genotypeHash = crypto.createHash('sha256').update(retainedGenotype).digest('hex');
-        if (existingNode.exists) {
-          const previousParentNodeIds: string[] = Array.isArray(existing.parentNodeIds)
-            ? Array.from(new Set<string>(existing.parentNodeIds.map((id: unknown) => String(id))))
-            : [];
-          const previousParents = new Set(previousParentNodeIds);
-          const nextParents = new Set(parentNodeIds);
-          const removedParentIds = previousParentNodeIds.filter((id) => !nextParents.has(id));
-          const addedParentIds = parentNodeIds.filter((id) => !previousParents.has(id));
-          const removedParents = await Promise.all(removedParentIds.map((id) => tx.get(db.collection('lineageNodes').doc(id))));
-          tx.update(nodeRef, {
-            ownerUserId: userId,
-            ownershipKeyHash: keyHash,
-            genotypeHex: retainedGenotype,
-            genotypeHash,
-            parentNodeIds,
-            primaryParentNodeId,
-            rootNodeId,
-            generation,
-            contextOverrideId,
-            effectiveContextId,
-            updatedAt: now,
-          });
-          removedParents.forEach((parent) => {
-            if (parent.exists) tx.update(parent.ref, { childCount: Math.max(0, Number(parent.data()?.childCount) || 0) - 1, updatedAt: now });
-          });
-          parents.forEach((parent, index) => {
-            if (addedParentIds.includes(parentNodeIds[index])) {
-              tx.update(parent.ref, { childCount: Math.max(0, Number(parent.data()?.childCount) || 0) + 1, updatedAt: now });
-            }
-          });
-          return {
-            id: existingNode.id,
-            ...existing,
-            ownerUserId: userId,
-            ownershipKeyHash: keyHash,
-            genotypeHex: retainedGenotype,
-            genotypeHash,
-            parentNodeIds,
-            primaryParentNodeId,
-            rootNodeId,
-            generation,
-            contextOverrideId,
-            effectiveContextId,
-            updatedAt: now,
-          };
-        }
         const node = {
           id: nodeId,
-          genotypeHex: retainedGenotype,
-          genotypeHash,
+          genotypeHex,
+          genotypeHash: crypto.createHash('sha256').update(genotypeHex).digest('hex'),
           parentNodeIds,
           primaryParentNodeId,
           rootNodeId,
           generation,
-          contextOverrideId,
-          effectiveContextId,
-          creatorId: userId,
-          ownerUserId: userId,
-          ownershipKeyHash: keyHash,
+          createdByUserId: userId,
           source: ['generated', 'mutation', 'context', 'acquired', 'crossover'].includes(payload.source) ? payload.source : 'mutation',
-          tonDnaId: null,
-          tonOwnerAddress: null,
-          tonPriceNano: '0',
-          isForSale: false,
-        purchaseCount: 0,
-          accessCount: 0,
-          bidCount: 0,
-          childCount: 0,
           createdAt: now,
-        updatedAt: now,
-      };
-        tx.create(nodeRef, node);
-        for (const parent of parents) {
-          tx.update(parent.ref, { childCount: Math.max(0, Number(parent.data()?.childCount) || 0) + 1, updatedAt: now });
-        }
-        return node;
-      });
-      if (replacesNodeId) {
-        const oldGardenRef = db.collection('users').doc(userId).collection('garden').doc(replacesNodeId);
-        const newGardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
-        await db.runTransaction(async (tx) => {
-          const [oldGarden, newGarden] = await Promise.all([tx.get(oldGardenRef), tx.get(newGardenRef)]);
-          if (!oldGarden.exists || newGarden.exists) return;
-          const garden = oldGarden.data() || {};
-          tx.set(newGardenRef, {
-            ...garden,
-            nodeId,
-            rootNodeId: created.rootNodeId,
-            primaryParentNodeId: created.primaryParentNodeId,
-            generation: created.generation,
-            genotypeHash: created.genotypeHash,
-            tonDnaId: null,
-            protection: 'local',
-            updatedAt: now,
-          });
-          tx.delete(oldGardenRef);
+        };
+        const link = contextLink(selectedContextId, requestedLinkKind, primaryParentNodeId, now);
+        const lineageObject = createLineageObject({
+          nodeId,
+          ownerUserId: userId,
+          origin: LINEAGE_OBJECT_ORIGIN.LOCAL_ORIGINAL,
+          selectedContextId,
+          contextLinks: [link],
+          createdAt: now,
+          updatedAt: now,
         });
-      }
-      return res.status(200).json({ node: created, replacesNodeId });
+        if (existingNode.exists) {
+          if (!immutableGenotypeEqual(existingNode.data(), node)) {
+            throw new ApiError(409, 'immutable_genotype_conflict', 'The genotype identity is already bound to different bytes or ancestry');
+          }
+          if (!existingObject.exists || !ownsLineageObject(existingObject.data(), userId, nodeId)) {
+            throw new ApiError(409, 'workspace_object_conflict', 'The genotype identity already exists outside this workspace');
+          }
+          if (String(existingObject.data()?.selectedContextId || '') !== selectedContextId) {
+            throw new ApiError(409, 'workspace_changed', 'The persisted genotype selected another context; reload the workspace');
+          }
+          return projectWorkspaceNode(
+            { id: existingNode.id, ...existingNode.data() },
+            userId,
+            existingObject.data(),
+            new Map([[selectedContextId, selectedContextObject.data()]]),
+          );
+        }
+        if (existingObject.exists) throw new ApiError(409, 'workspace_object_conflict', 'The workspace identity already exists without its genotype');
+        tx.create(nodeRef, node);
+        tx.create(objectRef, lineageObject);
+        return projectWorkspaceNode(node, userId, lineageObject, new Map([[selectedContextId, selectedContextObject.data()]]));
+      });
+      return res.status(200).json({ node: created });
     }
 
     if (action === 'setContext') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
-      const contextId = asString(payload.contextId, 'context_id', 64);
-      const keyHash = ownershipKeyHash(payload.ownershipKey);
-      const nodeRef = db.collection('lineageNodes').doc(nodeId);
-      const contextRef = db.collection('chemicalContexts').doc(contextId);
-      const descendants = await inheritedDescendants(nodeId);
-      const descendantRefs = descendants.map((doc) => doc.ref);
-      const updated = await db.runTransaction(async (tx) => {
-        const [nodeDoc, contextDoc, ...freshDescendants] = await Promise.all([
-          tx.get(nodeRef),
-          tx.get(contextRef),
-          ...descendantRefs.map((ref) => tx.get(ref)),
-        ]);
-        if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
-        const node = nodeDoc.data() || {};
-        const gardenDoc = await tx.get(db.collection('users').doc(userId).collection('garden').doc(nodeId));
-        const locallyOwned = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
-        if (node.tonDnaId !== null && node.tonDnaId !== undefined) {
-          throw new ApiError(409, 'minted_context_immutable', 'Minted genotype chemistry is immutable; create a child to use another context');
+      const nodeId = canonicalNodeId(payload.nodeId);
+      const contextId = canonicalContextId(payload.contextId);
+      const objectSnapshot = await db.collection('users').doc(userId).collection('lineageObjects').limit(400).get();
+      const objectMap = new Map(objectSnapshot.docs
+        .filter((doc) => ownsLineageObject(doc.data(), userId, doc.id))
+        .map((doc) => [doc.id, doc]));
+      const targetObject = objectMap.get(nodeId);
+      if (!targetObject) throw new ApiError(403, 'workspace_object_required', 'This genotype is outside the authenticated workspace');
+      const [canonicalContext, contextObject, ...nodeDocs] = await Promise.all([
+        db.collection('chemicalContexts').doc(contextId).get(),
+        contextObjectRef(db, userId, contextId).get(),
+        ...[...objectMap.keys()].map((id) => db.collection('lineageNodes').doc(id).get()),
+      ]);
+      if (!canonicalContext.exists || !contextObject.exists || !ownsContextObject(contextObject.data(), userId, contextId)) {
+        throw new ApiError(403, 'workspace_context_required', 'The selected context is outside the authenticated workspace');
+      }
+      const nodeMap = new Map(nodeDocs.filter((doc) => doc.exists).map((doc) => [doc.id, doc]));
+      if (!nodeMap.has(nodeId)) throw new ApiError(404, 'node_not_found', 'Lineage genotype not found');
+      const updates = new Map<string, any>();
+      updates.set(nodeId, withSelectedContext(targetObject.data(), contextLink(contextId, CONTEXT_LINK_KIND.EXPLICIT, null, now), now));
+      const frontier = [nodeId];
+      while (frontier.length) {
+        const parentId = frontier.shift()!;
+        for (const [childId, childNode] of nodeMap) {
+          if (String(childNode.data()?.primaryParentNodeId || '') !== parentId || updates.has(childId)) continue;
+          const childObjectDoc = objectMap.get(childId);
+          if (!childObjectDoc) continue;
+          const selected = selectedContextLink(childObjectDoc.data());
+          if (selected?.kind !== CONTEXT_LINK_KIND.INHERITED || selected.parentNodeId !== parentId) continue;
+          const next = withSelectedContext(
+            {
+              ...childObjectDoc.data(),
+              contextLinks: normalizeContextLinks(childObjectDoc.data()?.contextLinks)
+                .filter((link) => link.contextId !== selected.contextId),
+            },
+            contextLink(contextId, CONTEXT_LINK_KIND.INHERITED, parentId, now),
+            now,
+          );
+          updates.set(childId, next);
+          frontier.push(childId);
         }
-        const holdsKey = Boolean(node.ownershipKeyHash && node.ownershipKeyHash === keyHash);
-        if (!lineageOwnership(node, userId, { localGarden: locallyOwned, gardenCopy: gardenDoc.exists, ownershipKey: holdsKey }).permissions.changeContext) {
-          throw new ApiError(403, 'node_owner_required', 'Only the genotype creator or current owner can change its chemical context');
+      }
+      await db.runTransaction(async (tx) => {
+        const fresh = await Promise.all([...updates.keys()].map((id) => tx.get(lineageObjectRef(db, userId, id))));
+        if (fresh.some((doc) => !doc.exists || !ownsLineageObject(doc.data(), userId, doc.id))) {
+          throw new ApiError(409, 'workspace_changed', 'The lineage workspace changed; review it again');
         }
-        if (!contextDoc.exists) throw new ApiError(404, 'context_not_found', 'Chemical context not found');
-        const affected = [nodeDoc, ...freshDescendants];
-        tx.update(nodeRef, { contextOverrideId: contextId, effectiveContextId: contextId, ownerUserId: userId, updatedAt: now });
-        freshDescendants.forEach((doc) => tx.update(doc.ref, { effectiveContextId: contextId, updatedAt: now }));
-        return affected.map((doc, index) => ({
-          id: doc.id,
-          ...doc.data(),
-          ...(index === 0 ? { contextOverrideId: contextId } : {}),
-          effectiveContextId: contextId,
-          updatedAt: now,
-        }));
+        [...updates].forEach(([id, object]) => tx.set(lineageObjectRef(db, userId, id), object));
       });
-      await Promise.all(updated.map(async (item) => {
-        const gardenRef = db.collection('users').doc(userId).collection('garden').doc(item.id);
-        const gardenDoc = await gardenRef.get();
-        if (gardenDoc.exists) await gardenRef.update({ specimen: null, updatedAt: now });
-      }));
+      const updated = [...updates].map(([id, object]) => projectWorkspaceNode(
+        { id, ...nodeMap.get(id)?.data() },
+        userId,
+        object,
+        new Map([[contextId, contextObject.data()]]),
+      ));
       return res.status(200).json({ contextId, nodes: updated });
     }
 
     if (action === 'clearContext') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
-      const keyHash = ownershipKeyHash(payload.ownershipKey);
-      const nodeRef = db.collection('lineageNodes').doc(nodeId);
-      const nodeDoc = await nodeRef.get();
-      if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
-      const node: any = nodeDoc.data() || {};
-      if (!node.primaryParentNodeId || !node.contextOverrideId) throw new ApiError(409, 'context_override_required', 'This genotype has no removable context override');
-      if (node.tonDnaId !== null && node.tonDnaId !== undefined) throw new ApiError(409, 'minted_context_immutable', 'Minted genotype chemistry is immutable');
-      const gardenDoc = await db.collection('users').doc(userId).collection('garden').doc(nodeId).get();
-      const locallyOwned = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
-      const holdsKey = Boolean(node.ownershipKeyHash && node.ownershipKeyHash === keyHash);
-      if (!lineageOwnership(node, userId, { localGarden: locallyOwned, gardenCopy: gardenDoc.exists, ownershipKey: holdsKey }).permissions.changeContext) {
-        throw new ApiError(403, 'node_owner_required', 'Only the genotype creator or current owner can remove its context');
+      const nodeId = canonicalNodeId(payload.nodeId);
+      const bundle = await workspaceBundle(userId, nodeId);
+      const parentNodeId = String(bundle.node.primaryParentNodeId || '');
+      const selected = selectedContextLink(bundle.lineageObject);
+      if (!parentNodeId || selected?.kind !== CONTEXT_LINK_KIND.EXPLICIT) {
+        throw new ApiError(409, 'context_override_required', 'This genotype has no removable explicit context link');
       }
-      const [parentDoc, descendants] = await Promise.all([
-        db.collection('lineageNodes').doc(String(node.primaryParentNodeId)).get(),
-        inheritedDescendants(nodeId),
+      const [parentObjectDoc, parentNodeDoc, objectSnapshot] = await Promise.all([
+        lineageObjectRef(db, userId, parentNodeId).get(),
+        db.collection('lineageNodes').doc(parentNodeId).get(),
+        db.collection('users').doc(userId).collection('lineageObjects').limit(400).get(),
       ]);
-      if (!parentDoc.exists || !parentDoc.data()?.effectiveContextId) throw new ApiError(409, 'parent_context_missing', 'The parent context is unavailable');
-      const inheritedContextId = String(parentDoc.data()?.effectiveContextId);
-      const oldContextId = String(node.contextOverrideId);
-      const directChildren = descendants.filter((doc) => doc.data()?.primaryParentNodeId === nodeId)
-        .sort((a, b) => Number(a.data()?.createdAt || 0) - Number(b.data()?.createdAt || 0));
-      const transfer = directChildren[0] || null;
-      const descendantByParent = new Map<string, DocumentSnapshot[]>();
-      for (const doc of descendants) {
-        const parentId = String(doc.data()?.primaryParentNodeId || '');
-        const list = descendantByParent.get(parentId) || [];
-        list.push(doc);
-        descendantByParent.set(parentId, list);
+      if (!parentObjectDoc.exists || !parentNodeDoc.exists || !ownsLineageObject(parentObjectDoc.data(), userId, parentNodeId)) {
+        throw new ApiError(409, 'workspace_parent_required', 'The primary parent is outside the authenticated workspace');
       }
-      const retained = new Set<string>();
-      const frontier = transfer ? [transfer.id] : [];
-      while (frontier.length) {
-        const id = frontier.shift()!;
-        retained.add(id);
-        for (const child of descendantByParent.get(id) || []) frontier.push(child.id);
-      }
-      const updated = await db.runTransaction(async (tx) => {
-        const fresh = await Promise.all([tx.get(nodeRef), ...descendants.map((doc) => tx.get(doc.ref))]);
-        if (!fresh[0].exists || fresh[0].data()?.contextOverrideId !== oldContextId) throw new ApiError(409, 'context_changed', 'The lineage context changed; review it again');
-        tx.update(nodeRef, { contextOverrideId: null, effectiveContextId: inheritedContextId, updatedAt: now });
-        descendants.forEach((doc) => tx.update(doc.ref, {
-          ...(doc.id === transfer?.id ? { contextOverrideId: oldContextId } : {}),
-          effectiveContextId: retained.has(doc.id) ? oldContextId : inheritedContextId,
-          updatedAt: now,
-        }));
-        return [
-          { id: nodeId, ...node, contextOverrideId: null, effectiveContextId: inheritedContextId, updatedAt: now },
-          ...descendants.map((doc) => ({ id: doc.id, ...doc.data(), ...(doc.id === transfer?.id ? { contextOverrideId: oldContextId } : {}), effectiveContextId: retained.has(doc.id) ? oldContextId : inheritedContextId, updatedAt: now })),
-        ];
+      const dependent = objectSnapshot.docs.find((doc) => {
+        const link = selectedContextLink(doc.data());
+        return doc.id !== nodeId && link?.kind === CONTEXT_LINK_KIND.INHERITED
+          && link.parentNodeId === nodeId && link.contextId === selected.contextId;
       });
-      return res.status(200).json({ transferredToNodeId: transfer?.id || null, nodes: updated });
+      if (dependent) throw new ApiError(409, 'context_link_in_use', 'A child still inherits through this context link');
+      const parentContextId = canonicalContextId(parentObjectDoc.data()?.selectedContextId);
+      const parentContextObject = await contextObjectRef(db, userId, parentContextId).get();
+      if (!parentContextObject.exists || !ownsContextObject(parentContextObject.data(), userId, parentContextId)) {
+        throw new ApiError(409, 'workspace_context_required', 'The parent selected context is unavailable');
+      }
+      const inheritedLink = contextLink(parentContextId, CONTEXT_LINK_KIND.INHERITED, parentNodeId, now);
+      const nextObject = withSelectedContext(bundle.lineageObject, inheritedLink, now);
+      await bundle.objectRef.set(nextObject);
+      const updated = projectWorkspaceNode(bundle.node, userId, nextObject, new Map([[parentContextId, parentContextObject.data()]]));
+      return res.status(200).json({ nodes: [updated] });
+    }
+
+    if (action === 'removeContextLink') {
+      const nodeId = canonicalNodeId(payload.nodeId);
+      const contextId = canonicalContextId(payload.contextId);
+      const bundle = await workspaceBundle(userId, nodeId);
+      if (bundle.lineageObject.selectedContextId === contextId) {
+        throw new ApiError(409, 'selected_context_link', 'Select another context before removing this link');
+      }
+      const [objectSnapshot, gardenDoc] = await Promise.all([
+        db.collection('users').doc(userId).collection('lineageObjects').limit(400).get(),
+        db.collection('users').doc(userId).collection('garden').doc(nodeId).get(),
+      ]);
+      const dependent = objectSnapshot.docs.find((doc) => normalizeContextLinks(doc.data()?.contextLinks).some((link) => (
+        link.kind === CONTEXT_LINK_KIND.INHERITED && link.parentNodeId === nodeId && link.contextId === contextId
+      )));
+      if (dependent) throw new ApiError(409, 'context_link_in_use', 'A child still inherits through this context link');
+      if (gardenDoc.exists && String(gardenDoc.data()?.contextId || '') === contextId) {
+        throw new ApiError(409, 'context_link_in_garden', 'Remove or replace the Garden placement before unlinking this context');
+      }
+      const nextObject = createLineageObject({
+        ...bundle.lineageObject,
+        contextLinks: normalizeContextLinks(bundle.lineageObject.contextLinks).filter((link) => link.contextId !== contextId),
+        updatedAt: now,
+      });
+      await bundle.objectRef.set(nextObject);
+      return res.status(200).json({ nodeId, contextId, removed: true });
+    }
+
+    if (action === 'deleteContextObject') {
+      const contextId = canonicalContextId(payload.contextId);
+      const objectRef = contextObjectRef(db, userId, contextId);
+      const [objectDoc, lineageObjects, gardenLinks] = await Promise.all([
+        objectRef.get(),
+        db.collection('users').doc(userId).collection('lineageObjects').limit(400).get(),
+        db.collection('users').doc(userId).collection('garden').where('contextId', '==', contextId).limit(1).get(),
+      ]);
+      if (!objectDoc.exists || !ownsContextObject(objectDoc.data(), userId, contextId)) {
+        throw new ApiError(404, 'workspace_context_not_found', 'Chemical context is not in this workspace');
+      }
+      if (!gardenLinks.empty || lineageObjects.docs.some((doc) => (
+        normalizeContextLinks(doc.data()?.contextLinks).some((link) => link.contextId === contextId)
+        || normalizeChainLinks(doc.data()?.chainLinks).some((link) => link.contextId === contextId)
+      ))) {
+        throw new ApiError(409, 'context_object_in_use', 'Remove every genotype and Garden link before deleting this context');
+      }
+      await db.runTransaction(async (tx) => {
+        const fresh = await tx.get(objectRef);
+        if (!fresh.exists || !ownsContextObject(fresh.data(), userId, contextId)) {
+          throw new ApiError(409, 'workspace_changed', 'The context workspace changed; review it again');
+        }
+        tx.delete(objectRef);
+      });
+      return res.status(200).json({ contextId, deleted: true });
     }
 
     if (action === 'prepareMint') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
-      const ownershipKeys = payload.ownershipKeys && typeof payload.ownershipKeys === 'object' && !Array.isArray(payload.ownershipKeys)
-        ? payload.ownershipKeys as Record<string, unknown>
-        : {};
-      const path: any[] = [];
-      let cursor: string | null = nodeId;
+      const nodeId = canonicalNodeId(payload.nodeId);
+      const ordered: any[] = [];
+      const contexts = new Map<string, any>();
       const visited = new Set<string>();
-      while (cursor && path.length < 128) {
-        if (visited.has(cursor)) throw new ApiError(409, 'lineage_cycle', 'Lineage ancestry contains a cycle');
-        visited.add(cursor);
-        const nodeDoc = await db.collection('lineageNodes').doc(cursor).get();
-        if (!nodeDoc.exists) {
-          const boundary = path[0];
-          if (!boundary || boundary.tonDnaId !== null && boundary.tonDnaId !== undefined) {
-            throw new ApiError(404, 'node_not_found', 'Lineage ancestor not found');
-          }
-          const boundaryRef = db.collection('lineageNodes').doc(boundary.id);
-          await boundaryRef.update({
-            parentNodeIds: [],
-            primaryParentNodeId: null,
-            rootNodeId: boundary.id,
-            generation: 0,
-            contextOverrideId: boundary.effectiveContextId,
-            updatedAt: now,
-          });
-          path[0] = {
-            ...boundary,
-            parentNodeIds: [],
-            primaryParentNodeId: null,
-            rootNodeId: boundary.id,
-            generation: 0,
-            contextOverrideId: boundary.effectiveContextId,
-          };
-          cursor = null;
-          break;
+      const visiting = new Set<string>();
+      const visit = async (currentId: string) => {
+        if (visited.has(currentId)) return;
+        if (visiting.has(currentId)) throw new ApiError(409, 'lineage_cycle', 'Lineage ancestry contains a cycle');
+        if (visited.size >= 128) throw new ApiError(409, 'lineage_too_deep', 'Lineage ancestry exceeds the minting limit');
+        visiting.add(currentId);
+        const bundle = await workspaceBundle(userId, currentId);
+        const existingChainLink = selectedChainLink(bundle.lineageObject);
+        if (!existingChainLink) {
+          for (const parentId of bundle.node.parentNodeIds || []) await visit(String(parentId));
         }
-        const node: any = { id: nodeDoc.id, ...nodeDoc.data() };
-        if (node.tonDnaId === null || node.tonDnaId === undefined) {
-          const gardenDoc = await db.collection('users').doc(userId).collection('garden').doc(cursor).get();
-          const locallyOwned = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
-          const ownershipKey = ownershipKeys[cursor];
-          const holdsKey = typeof ownershipKey === 'string' && /^[0-9a-f]{64}$/i.test(ownershipKey)
-            && Boolean(node.ownershipKeyHash && node.ownershipKeyHash === ownershipKeyHash(ownershipKey));
-          if (!lineageOwnership(node, userId, { localGarden: locallyOwned, gardenCopy: gardenDoc.exists, ownershipKey: holdsKey }).permissions.mint) {
-            throw new ApiError(403, 'node_owner_required', 'An unminted lineage ancestor is not owned by this Telegram account');
-          }
-          if ((locallyOwned || holdsKey) && node.ownerUserId !== userId) {
-            await nodeDoc.ref.update({ ownerUserId: userId, updatedAt: now });
-            node.ownerUserId = userId;
-          }
-        } else {
-          const [entitlementDoc, gardenDoc] = await Promise.all([
-            db.collection('users').doc(userId).collection('entitlements').doc(cursor).get(),
-            db.collection('users').doc(userId).collection('garden').doc(cursor).get(),
-          ]);
-          const ownership = lineageOwnership(node, userId, { entitlement: entitlementDoc.exists, gardenCopy: gardenDoc.exists });
-          if (!ownership.permissions.extend) throw new ApiError(403, 'lineage_access_required', 'Acquire this minted genotype before extending its lineage');
+        const contextId = canonicalContextId(bundle.lineageObject.selectedContextId);
+        const contextDoc = await db.collection('chemicalContexts').doc(contextId).get();
+        if (!contextDoc.exists) throw new ApiError(409, 'context_not_found', 'A lineage chemical context is unavailable');
+        const contextData = serializeContextSource(contextDoc.data()?.source);
+        if (contextDataHash(contextData) !== contextId) {
+          throw new ApiError(409, 'context_hash_mismatch', 'The selected chemical context does not match its immutable identity');
         }
-        path.unshift(lineageNodeForUser(node, userId, { gardenCopy: true }));
-        cursor = node.primaryParentNodeId || null;
-      }
-      if (cursor) throw new ApiError(409, 'lineage_too_deep', 'Lineage ancestry exceeds the minting limit');
-      const contextIds = Array.from(new Set(path.map((node) => node.effectiveContextId).filter(Boolean)));
-      const contextDocs = contextIds.length
-        ? await db.getAll(...contextIds.map((id) => db.collection('chemicalContexts').doc(String(id))))
-        : [];
-      const contexts = Object.fromEntries(contextDocs.filter((doc) => doc.exists).map((doc) => [doc.id, { id: doc.id, ...doc.data() }]));
-      if (path.some((node) => !contexts[node.effectiveContextId])) {
-        throw new ApiError(409, 'context_not_found', 'A lineage chemical context is unavailable');
-      }
-      return res.status(200).json({ nodes: path, contexts });
+        if (contextDoc.data()?.contextData && contextDoc.data()?.contextData !== contextData) {
+          throw new ApiError(409, 'context_data_mismatch', 'The selected chemical context serialization is inconsistent');
+        }
+        if (!contextDoc.data()?.contextData) await contextDoc.ref.set({ contextData }, { merge: true });
+        const projected = projectWorkspaceNode(
+          bundle.node,
+          userId,
+          bundle.lineageObject,
+          new Map([[contextDoc.id, bundle.contextObject]]),
+        );
+        if (!projected.ownership.permissions.view) {
+          throw new ApiError(403, 'workspace_object_required', 'A lineage ancestor is outside the authenticated workspace');
+        }
+        const preview = existingChainLink
+          ? compositionPreview(bundle.lineageObject, contextId)
+          : await pinWorkspacePreview(userId, currentId, contextId);
+        ordered.push({ ...projected, preview });
+        contexts.set(contextDoc.id, { id: contextDoc.id, ...contextDoc.data(), contextData });
+        visiting.delete(currentId);
+        visited.add(currentId);
+      };
+      await visit(nodeId);
+      return res.status(200).json({
+        nodes: ordered,
+        contexts: Object.fromEntries(contexts),
+      });
     }
 
     if (action === 'markMintPending' || action === 'clearMintPending') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const nodeId = canonicalNodeId(payload.nodeId);
       const walletAddress = asString(payload.walletAddress, 'wallet_address', 128);
       const wallet = Address.parse(walletAddress).toRawString();
-      const nodeRef = db.collection('lineageNodes').doc(nodeId);
-      const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
-      await db.runTransaction(async (tx) => {
-        const [nodeDoc, gardenDoc] = await Promise.all([tx.get(nodeRef), tx.get(gardenRef)]);
-        if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
-        const node: any = nodeDoc.data() || {};
-        const locallyOwned = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
-        if (node.tonDnaId !== null && node.tonDnaId !== undefined) return;
-        if (!lineageOwnership(node, userId, { localGarden: locallyOwned, gardenCopy: gardenDoc.exists }).permissions.mint) {
-          throw new ApiError(403, 'node_owner_required', 'This Telegram account does not own the unminted lineage node');
+      const bundle = await workspaceBundle(userId, nodeId);
+      if (action === 'markMintPending' && !bundle.ownership.permissions.mint) {
+        throw new ApiError(409, 'composition_already_linked', 'The selected composition already has a chain link');
+      }
+      const selectedPreview: any = action === 'markMintPending'
+        ? requirePinnedCompositionPreview(bundle.lineageObject, bundle.lineageObject.selectedContextId)
+        : null;
+      if (action === 'markMintPending' && (
+        canonicalContextId(payload.contextId) !== bundle.lineageObject.selectedContextId
+        || String(payload.thumbnailHash || '') !== selectedPreview.contentHash
+        || String(payload.ipfsCid || '') !== selectedPreview.ipfsCid
+      )) {
+        throw new ApiError(409, 'workspace_changed', 'The flower composition changed before the wallet request');
+      }
+      const pending = action === 'markMintPending'
+        ? {
+            contextId: bundle.lineageObject.selectedContextId,
+            thumbnailHash: selectedPreview.contentHash,
+            ipfsCid: selectedPreview.ipfsCid,
+            walletAddress: wallet,
+            startDnaId: asInteger(payload.startDnaId, 0, Number.MAX_SAFE_INTEGER),
+            createdAt: now,
+          }
+        : null;
+      if (action === 'clearMintPending') {
+        const currentWallet = bundle.lineageObject.mintPending?.walletAddress;
+        if (currentWallet && !Address.parse(String(currentWallet)).equals(Address.parse(walletAddress))) {
+          return res.status(200).json({ nodeId, pending: true });
         }
-        if (action === 'markMintPending') {
-          const startId = asInteger(payload.startDnaId, 0, Number.MAX_SAFE_INTEGER);
-          tx.update(nodeRef, { mintPendingAt: now, mintPendingWalletAddress: wallet, mintRecoveryStartId: startId, updatedAt: now });
-        } else if (!node.mintPendingWalletAddress || Address.parse(String(node.mintPendingWalletAddress)).equals(Address.parse(walletAddress))) {
-          tx.update(nodeRef, { mintPendingAt: null, mintPendingWalletAddress: null, mintRecoveryStartId: null, updatedAt: now });
-        }
-      });
-      return res.status(200).json({ nodeId, pending: action === 'markMintPending' });
+      }
+      const nextObject = createLineageObject({ ...bundle.lineageObject, mintPending: pending, updatedAt: now });
+      await bundle.objectRef.set(nextObject);
+      return res.status(200).json({ nodeId, contextId: nextObject.selectedContextId, pending: Boolean(pending) });
     }
 
     if (action === 'attachTon') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const nodeId = canonicalNodeId(payload.nodeId);
       const tonDnaId = asInteger(payload.tonDnaId, 0, Number.MAX_SAFE_INTEGER);
       const walletAddress = asString(payload.walletAddress, 'wallet_address', 128);
-      const entry = await verifyTonOwner(BigInt(tonDnaId), walletAddress);
-      const nodeRef = db.collection('lineageNodes').doc(nodeId);
-      const nodeSnapshot = await nodeRef.get();
-      if (!nodeSnapshot.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
-      const node: any = nodeSnapshot.data() || {};
-      const parentIds = Array.isArray(node.parentNodeIds) ? node.parentNodeIds.map(String) : [];
-      const parentDocs = parentIds.length
-        ? await db.getAll(...parentIds.map((id: string) => db.collection('lineageNodes').doc(id)))
-        : [];
-      const expectedParents = parentDocs.map((doc) => Number(doc.data()?.tonDnaId)).filter(Number.isFinite).sort((a, b) => a - b);
-      const expectedPrimary = node.primaryParentNodeId
-        ? Number(parentDocs.find((doc) => doc.id === String(node.primaryParentNodeId))?.data()?.tonDnaId)
-        : null;
-      const expectedOverride = node.contextOverrideId ? BigInt(`0x${String(node.contextOverrideId).replace(/^0x/, '')}`) : null;
-      if (expectedParents.length !== parentIds.length
-        || JSON.stringify(tonParentIds(entry)) !== JSON.stringify(expectedParents)
-        || (entry.primaryParentDnaId === null ? null : Number(entry.primaryParentDnaId)) !== expectedPrimary
-        || entry.contextOverrideHash !== expectedOverride) {
-        throw new ApiError(409, 'ton_lineage_mismatch', 'TON DNA ancestry does not match the lineage node');
+      const verifiedTon = await verifyTonOwner(BigInt(tonDnaId), walletAddress);
+      const entry = verifiedTon.entry;
+      const bundle = await workspaceBundle(userId, nodeId);
+      const existing = selectedChainLink(bundle.lineageObject);
+      if (!bundle.ownership.permissions.mint) {
+        if (existing?.tonDnaId !== tonDnaId) throw new ApiError(409, 'composition_already_linked', 'The selected composition already has a different chain link');
       }
-      const claimed = await db.collection('lineageNodes').where('tonDnaId', '==', tonDnaId).limit(2).get();
-      if (claimed.docs.some((doc) => doc.id !== nodeId)) {
-        throw new ApiError(409, 'ton_attachment_conflict', 'This TON DNA is already attached to its canonical lineage node');
+      if (comparableGenotypeHex(entry.dnaData) !== comparableGenotypeHex(bundle.node.genotypeHex)) {
+        throw new ApiError(409, 'ton_genotype_mismatch', 'TON DNA does not match the immutable genotype');
+      }
+      const contextId = canonicalContextId(bundle.lineageObject.selectedContextId);
+      if (entry.effectiveContextHash !== BigInt(`0x${contextId}`)) {
+        throw new ApiError(409, 'ton_context_mismatch', 'TON chemical context does not match the selected composition');
+      }
+      const contextDoc = await db.collection('chemicalContexts').doc(contextId).get();
+      if (!contextDoc.exists) throw new ApiError(409, 'context_not_found', 'The selected canonical chemical context is unavailable');
+      const contextData = serializeContextSource(contextDoc.data()?.source);
+      if (contextDataHash(contextData) !== contextId) throw new ApiError(409, 'context_hash_mismatch', 'The selected chemical context identity is inconsistent');
+      await verifyTonContext(verifiedTon.contract, contextId, contextData);
+      const expectedPreview = requirePinnedCompositionPreview(bundle.lineageObject, contextId);
+      if (entry.thumbnailHash !== BigInt(`0x${expectedPreview.contentHash}`)) {
+        throw new ApiError(409, 'ton_thumbnail_mismatch', 'TON thumbnail does not match the selected flower composition');
+      }
+      const selectedLink = selectedContextLink(bundle.lineageObject);
+      const expectedOverride = selectedLink?.kind === CONTEXT_LINK_KIND.EXPLICIT ? BigInt(`0x${contextId}`) : null;
+      if (entry.contextOverrideHash !== expectedOverride) {
+        throw new ApiError(409, 'ton_context_link_mismatch', 'TON context inheritance does not match the selected composition');
+      }
+      const parentIds = Array.isArray(bundle.node.parentNodeIds) ? bundle.node.parentNodeIds.map(String) : [];
+      const parentBundles = await Promise.all(parentIds.map((id: string) => workspaceBundle(userId, id)));
+      const parentLinks = parentBundles.map((parent) => selectedChainLink(parent.lineageObject));
+      if (parentLinks.some((link) => !link)) {
+        throw new ApiError(409, 'ton_parent_unconfirmed', 'Every parent composition must be chain-linked first');
+      }
+      const expectedParents = parentLinks.map((link) => Number(link.tonDnaId)).sort((a, b) => a - b);
+      const primaryIndex = bundle.node.primaryParentNodeId
+        ? parentIds.indexOf(String(bundle.node.primaryParentNodeId))
+        : -1;
+      const expectedPrimary = primaryIndex >= 0 ? Number(parentLinks[primaryIndex].tonDnaId) : null;
+      if (JSON.stringify(tonParentIds(entry)) !== JSON.stringify(expectedParents)
+        || (entry.primaryParentDnaId === null ? null : Number(entry.primaryParentDnaId)) !== expectedPrimary) {
+        throw new ApiError(409, 'ton_lineage_mismatch', 'TON DNA ancestry does not match the immutable genotype ancestry');
+      }
+      const compositionRef = chainCompositionRef(db, nodeId, contextId);
+      const claimed = await db.collection('chainCompositions').where('tonDnaId', '==', tonDnaId).limit(2).get();
+      if (claimed.docs.some((doc) => doc.id !== compositionRef.id)) {
+        throw new ApiError(409, 'ton_attachment_conflict', 'This TON DNA is already linked to another app composition');
       }
       const updatedUser = await db.runTransaction(async (tx) => {
-        const [nodeDoc, userDoc] = await Promise.all([tx.get(nodeRef), tx.get(db.collection('users').doc(userId))]);
-        const gardenDoc = await tx.get(db.collection('users').doc(userId).collection('garden').doc(nodeId));
-        const locallyOwned = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
-        if (!nodeDoc.exists || !lineageOwnership(nodeDoc.data(), userId, { localGarden: locallyOwned, gardenCopy: gardenDoc.exists }).permissions.mint) {
-          throw new ApiError(403, 'node_owner_required', 'Only the genotype creator or current owner can attach minted DNA');
+        const [freshObject, freshComposition, userDoc, gardenDoc] = await Promise.all([
+          tx.get(bundle.objectRef),
+          tx.get(compositionRef),
+          tx.get(db.collection('users').doc(userId)),
+          tx.get(db.collection('users').doc(userId).collection('garden').doc(nodeId)),
+        ]);
+        if (!freshObject.exists || !ownsLineageObject(freshObject.data(), userId, nodeId)) {
+          throw new ApiError(409, 'workspace_changed', 'The lineage workspace changed; review it again');
         }
+        if (String(freshObject.data()?.selectedContextId || '') !== contextId) {
+          throw new ApiError(409, 'workspace_changed', 'The selected context changed before attachment');
+        }
+        requirePinnedCompositionPreview(freshObject.data(), contextId, expectedPreview.contentHash, expectedPreview.ipfsCid);
         if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
-        if (comparableGenotypeHex(entry.dnaData) !== comparableGenotypeHex(nodeDoc.data()?.genotypeHex)) throw new ApiError(409, 'ton_genotype_mismatch', 'TON DNA does not match the lineage genotype');
-        const expectedContext = BigInt(`0x${String(nodeDoc.data()?.effectiveContextId).replace(/^0x/, '')}`);
-        if (entry.effectiveContextHash !== expectedContext) throw new ApiError(409, 'ton_context_mismatch', 'TON chemical context does not match the lineage node');
-        tx.update(nodeRef, {
+        if (freshComposition.exists && Number(freshComposition.data()?.tonDnaId) !== tonDnaId) {
+          throw new ApiError(409, 'composition_chain_conflict', 'This composition already has another chain link');
+        }
+        const linkedAt = now;
+        const nextObject = withChainLink(
+          { ...freshObject.data(), mintPending: null },
+          { nodeId, contextId, tonDnaId, source: CHAIN_LINK_SOURCE.MINT, mintedByUserId: userId, linkedAt },
+        );
+        tx.set(bundle.objectRef, nextObject);
+        const composition = {
+          ...(freshComposition.data() || {}),
+          id: compositionRef.id,
+          genotypeNodeId: nodeId,
+          lineageNodeId: nodeId,
+          contextId,
+          contextLinkKind: selectedLink?.kind || CONTEXT_LINK_KIND.EXPLICIT,
+          parentCompositionIds: parentLinks.map((link) => link.compositionId),
+          primaryParentCompositionId: primaryIndex >= 0 ? parentLinks[primaryIndex].compositionId : null,
           tonDnaId,
-          tonOwnerAddress: walletAddress,
-          tonAttachedAt: now,
+          ownerAddress: canonicalTonAddress(walletAddress),
           mintedByUserId: userId,
-          ownerUserId: null,
-          mintPendingAt: null,
-          mintPendingWalletAddress: null,
-          mintRecoveryStartId: null,
+          projectionSource: 'app-attachment',
+          thumbnailHash: expectedPreview.contentHash,
+          ipfsCid: expectedPreview.ipfsCid,
+          preview: compositionPreview(freshObject.data(), contextId),
+          createdAt: freshComposition.data()?.createdAt || now,
+          linkedAt,
           updatedAt: now,
-        });
-        if (gardenDoc.exists) tx.update(gardenDoc.ref, { tonDnaId, pollenActiveAt: now, protection: 'minted', updatedAt: now });
+        };
+        if (freshComposition.exists) tx.set(compositionRef, composition);
+        else tx.create(compositionRef, composition);
+        if (gardenDoc.exists && String(gardenDoc.data()?.contextId || '') === contextId) {
+          tx.update(gardenDoc.ref, { tonDnaId, chainLinkedAt: linkedAt, updatedAt: now });
+        }
         const user = userWithWallet(userDoc, walletAddress, now);
         tx.set(userDoc.ref, user);
         return user;
       });
-      await publishNodePreview(nodeId, tonDnaId).catch(() => null);
-      return res.status(200).json({ nodeId, tonDnaId, user: userSnapshot(updatedUser, now) });
+      return res.status(200).json({
+        nodeId,
+        contextId,
+        compositionId: compositionRef.id,
+        tonDnaId,
+        repeated: existing?.tonDnaId === tonDnaId,
+        user: userSnapshot(updatedUser, now),
+      });
     }
 
     if (action === 'recoverTon') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const nodeId = canonicalNodeId(payload.nodeId);
       const walletAddress = asString(payload.walletAddress, 'wallet_address', 128);
-      let tonDnaId: number | null;
-      try { tonDnaId = await recoverTonEntry(nodeId, walletAddress, userId); }
-      catch (error) {
-        if (error instanceof ApiError) throw error;
-        console.error('TON mint recovery failed', error);
-        throw new ApiError(502, 'ton_rpc_unavailable', 'TON could not be reached while recovering the mint');
+      const bundle = await workspaceBundle(userId, nodeId);
+      const existingLink = selectedChainLink(bundle.lineageObject);
+      if (existingLink) {
+        return res.status(200).json({ nodeId, contextId: existingLink.contextId, tonDnaId: existingLink.tonDnaId, recovered: true });
       }
-      return res.status(200).json({ nodeId, tonDnaId, recovered: tonDnaId !== null });
+      const pending = bundle.lineageObject.mintPending;
+      const contextId = canonicalContextId(bundle.lineageObject.selectedContextId);
+      const expectedOwner = Address.parse(walletAddress);
+      const pendingOwner = pending?.walletAddress ? Address.parse(String(pending.walletAddress)) : null;
+      if (pending?.contextId !== contextId || !pendingOwner?.equals(expectedOwner)
+        || !Number.isSafeInteger(Number(pending.startDnaId))
+        || !/^[0-9a-f]{64}$/.test(String(pending.thumbnailHash || ''))
+        || !pending.ipfsCid) {
+        return res.status(200).json({ nodeId, contextId, tonDnaId: null, recovered: false });
+      }
+      const expectedPreview = requirePinnedCompositionPreview(
+        bundle.lineageObject,
+        contextId,
+        pending.thumbnailHash,
+        pending.ipfsCid,
+      );
+      const expectedThumbnailHash = BigInt(`0x${pending.thumbnailHash}`);
+      const parentIds = Array.isArray(bundle.node.parentNodeIds) ? bundle.node.parentNodeIds.map(String) : [];
+      const parentBundles = await Promise.all(parentIds.map((id: string) => workspaceBundle(userId, id)));
+      const parentLinks = parentBundles.map((parent) => selectedChainLink(parent.lineageObject));
+      if (parentLinks.some((link) => !link)) return res.status(200).json({ nodeId, contextId, tonDnaId: null, recovered: false });
+      const expectedParents = parentLinks.map((link) => Number(link.tonDnaId)).sort((a, b) => a - b);
+      const primaryIndex = bundle.node.primaryParentNodeId ? parentIds.indexOf(String(bundle.node.primaryParentNodeId)) : -1;
+      const expectedPrimary = primaryIndex >= 0 ? Number(parentLinks[primaryIndex].tonDnaId) : null;
+      const expectedOverride = selectedContextLink(bundle.lineageObject)?.kind === CONTEXT_LINK_KIND.EXPLICIT
+        ? BigInt(`0x${contextId}`)
+        : null;
+      const contractAddress = process.env.DNA_CONTRACT_ADDRESS;
+      const endpoint = process.env.TON_RPC_URL;
+      if (!contractAddress || !endpoint) throw new ApiError(503, 'ton_unconfigured', 'TON ownership verification is not configured');
+      const client = new TonClient({ endpoint, apiKey: process.env.TON_RPC_API_KEY });
+      const contract = client.open(DnaStore.fromAddress(Address.parse(contractAddress)));
+      const contextDoc = await db.collection('chemicalContexts').doc(contextId).get();
+      if (!contextDoc.exists) throw new ApiError(409, 'context_not_found', 'The selected canonical chemical context is unavailable');
+      const contextData = serializeContextSource(contextDoc.data()?.source);
+      if (contextDataHash(contextData) !== contextId) throw new ApiError(409, 'context_hash_mismatch', 'The selected chemical context identity is inconsistent');
+      const protocol = await contract.getGetProtocolConfig();
+      if (protocol.version !== 4n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
+        throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v4');
+      }
+      const nextId = Number(await contract.getGetNextDnaId());
+      const firstId = Math.max(0, Number(pending.startDnaId));
+      if (nextId - firstId > MAX_TON_RECOVERY_SCAN) {
+        throw new ApiError(409, 'mint_recovery_window_exceeded', 'Too many newer DNA records exist to recover this mint safely');
+      }
+      let recoveredEntry: any = null;
+      for (let upper = nextId - 1; upper >= firstId && !recoveredEntry; upper -= 6) {
+        const ids = Array.from({ length: Math.min(6, upper - firstId + 1) }, (_, offset) => upper - offset);
+        const entries = await Promise.all(ids.map((dnaId) => contract.getGetDnaById(BigInt(dnaId))));
+        recoveredEntry = entries.find((entry) => (
+          entry.owner.equals(expectedOwner)
+          && comparableGenotypeHex(entry.dnaData) === comparableGenotypeHex(bundle.node.genotypeHex)
+          && entry.effectiveContextHash === BigInt(`0x${contextId}`)
+          && entry.thumbnailHash === expectedThumbnailHash
+          && entry.contextOverrideHash === expectedOverride
+          && (entry.primaryParentDnaId === null ? null : Number(entry.primaryParentDnaId)) === expectedPrimary
+          && JSON.stringify(tonParentIds(entry)) === JSON.stringify(expectedParents)
+        )) || null;
+      }
+      if (!recoveredEntry) {
+        if (Date.now() - Number(pending.createdAt || 0) < MINT_PENDING_MS) {
+          throw new ApiError(409, 'mint_confirmation_pending', 'The submitted TON mint is still awaiting confirmation');
+        }
+        await bundle.objectRef.set(createLineageObject({ ...bundle.lineageObject, mintPending: null, updatedAt: now }));
+        return res.status(200).json({ nodeId, contextId, tonDnaId: null, recovered: false });
+      }
+      await verifyTonContext(contract, contextId, contextData);
+      const tonDnaId = Number(recoveredEntry.id);
+      const compositionRef = chainCompositionRef(db, nodeId, contextId);
+      const claimed = await db.collection('chainCompositions').where('tonDnaId', '==', tonDnaId).limit(2).get();
+      if (claimed.docs.some((doc) => doc.id !== compositionRef.id)) {
+        throw new ApiError(409, 'ton_attachment_conflict', 'Recovered TON DNA is linked to another app composition');
+      }
+      await db.runTransaction(async (tx) => {
+        const [freshObject, freshComposition, userDoc, gardenDoc] = await Promise.all([
+          tx.get(bundle.objectRef),
+          tx.get(compositionRef),
+          tx.get(db.collection('users').doc(userId)),
+          tx.get(db.collection('users').doc(userId).collection('garden').doc(nodeId)),
+        ]);
+        if (!freshObject.exists || String(freshObject.data()?.selectedContextId || '') !== contextId || !userDoc.exists) {
+          throw new ApiError(409, 'workspace_changed', 'The lineage workspace changed before recovery');
+        }
+        requirePinnedCompositionPreview(freshObject.data(), contextId, pending.thumbnailHash, pending.ipfsCid);
+        const nextObject = withChainLink(
+          { ...freshObject.data(), mintPending: null },
+          { nodeId, contextId, tonDnaId, source: CHAIN_LINK_SOURCE.MINT, mintedByUserId: userId, linkedAt: now },
+        );
+        tx.set(bundle.objectRef, nextObject);
+        const composition = {
+          ...(freshComposition.data() || {}),
+          id: compositionRef.id,
+          genotypeNodeId: nodeId,
+          lineageNodeId: nodeId,
+          contextId,
+          contextLinkKind: selectedContextLink(freshObject.data())?.kind || CONTEXT_LINK_KIND.EXPLICIT,
+          parentCompositionIds: parentLinks.map((link) => link.compositionId),
+          primaryParentCompositionId: primaryIndex >= 0 ? parentLinks[primaryIndex].compositionId : null,
+          tonDnaId,
+          ownerAddress: canonicalTonAddress(walletAddress),
+          mintedByUserId: userId,
+          projectionSource: 'app-attachment',
+          thumbnailHash: pending.thumbnailHash,
+          ipfsCid: pending.ipfsCid,
+          preview: compositionPreview(freshObject.data(), contextId),
+          createdAt: freshComposition.data()?.createdAt || now,
+          linkedAt: now,
+          updatedAt: now,
+        };
+        if (freshComposition.exists) tx.set(compositionRef, composition);
+        else tx.create(compositionRef, composition);
+        if (gardenDoc.exists && String(gardenDoc.data()?.contextId || '') === contextId) {
+          tx.update(gardenDoc.ref, { tonDnaId, chainLinkedAt: now, updatedAt: now });
+        }
+        tx.set(userDoc.ref, userWithWallet(userDoc, walletAddress, now));
+      });
+      return res.status(200).json({ nodeId, contextId, tonDnaId, recovered: true });
     }
 
     if (action === 'acquireTon') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const nodeId = canonicalNodeId(payload.nodeId);
+      const tonDnaId = asInteger(payload.tonDnaId, 0, Number.MAX_SAFE_INTEGER);
       const walletAddress = asString(payload.walletAddress, 'wallet_address', 128);
-      const nodeRef = db.collection('lineageNodes').doc(nodeId);
-      const nodeDoc = await nodeRef.get();
-      if (!nodeDoc.exists || nodeDoc.data()?.tonDnaId === null) throw new ApiError(404, 'ton_dna_not_found', 'Lineage node is not minted');
-      const entry = await verifyTonOwner(BigInt(nodeDoc.data()?.tonDnaId), walletAddress);
-      const entitlementRef = db.collection('users').doc(userId).collection('entitlements').doc(nodeId);
+      const projection = await ensureTonProjection(tonDnaId);
+      if (String(projection.lineageNodeId || '') !== nodeId) {
+        throw new ApiError(409, 'ton_genotype_mismatch', 'TON DNA does not match the requested immutable genotype');
+      }
+      const [nodeDoc, compositionSnapshot] = await Promise.all([
+        db.collection('lineageNodes').doc(nodeId).get(),
+        db.collection('chainCompositions').where('tonDnaId', '==', tonDnaId).limit(2).get(),
+      ]);
+      const compositionDoc = compositionSnapshot.docs.find((doc) => String(doc.data()?.genotypeNodeId || '') === nodeId);
+      if (!nodeDoc.exists || !compositionDoc) throw new ApiError(404, 'ton_dna_not_found', 'The chain composition is not linked to this genotype');
+      const verifiedTon = await verifyTonOwner(BigInt(tonDnaId), walletAddress);
+      const entry = verifiedTon.entry;
+      const contextId = canonicalContextId(compositionDoc.data()?.contextId);
+      if (entry.effectiveContextHash !== BigInt(`0x${contextId}`)) {
+        throw new ApiError(409, 'ton_context_mismatch', 'TON chemical context does not match the linked composition');
+      }
+      const canonicalContext = await db.collection('chemicalContexts').doc(contextId).get();
+      if (!canonicalContext.exists) throw new ApiError(409, 'context_not_found', 'The chain chemical context graph is unavailable');
+      const contextData = serializeContextSource(canonicalContext.data()?.source);
+      await verifyTonContext(verifiedTon.contract, contextId, contextData);
+      const compositionPreviewRecord: any = compositionDoc.data()?.preview || null;
+      if (entry.thumbnailHash !== BigInt(`0x${String(compositionDoc.data()?.thumbnailHash || '').padStart(64, '0')}`)
+        || !compositionPreviewRecord?.ipfsCid
+        || rawCidV1DigestHex(compositionPreviewRecord.ipfsCid) !== String(compositionDoc.data()?.thumbnailHash || '')) {
+        throw new ApiError(409, 'ton_thumbnail_mismatch', 'TON thumbnail projection does not match this chain composition');
+      }
+      const objectRef = lineageObjectRef(db, userId, nodeId);
+      const ownedContextRef = contextObjectRef(db, userId, contextId);
       const acquisition = await db.runTransaction(async (tx) => {
-        const [freshNode, userDoc, existingEntitlement] = await Promise.all([
-          tx.get(nodeRef),
+        const [userDoc, existingObject, existingContext, freshComposition] = await Promise.all([
           tx.get(db.collection('users').doc(userId)),
-          tx.get(entitlementRef),
+          tx.get(objectRef),
+          tx.get(ownedContextRef),
+          tx.get(compositionDoc.ref),
         ]);
         if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
-        tx.set(entitlementRef, { nodeId, source: 'ton-ownership', acquiredAt: now, tonDnaId: Number(entry.id) }, { merge: true });
-        tx.update(nodeRef, {
-          tonOwnerAddress: walletAddress,
+        if (existingObject.exists && !ownsLineageObject(existingObject.data(), userId, nodeId)) {
+          throw new ApiError(409, 'workspace_object_conflict', 'The workspace genotype identity is invalid');
+        }
+        if (existingContext.exists && !ownsContextObject(existingContext.data(), userId, contextId)) {
+          throw new ApiError(409, 'context_object_conflict', 'The workspace context identity is invalid');
+        }
+        const existingChainLink = existingObject.exists
+          ? compositionChainLink(existingObject.data(), contextId)
+          : null;
+        let nextObject = existingObject.exists
+          ? createLineageObject({
+              ...existingObject.data(),
+              contextLinks: normalizeContextLinks([
+                ...(existingObject.data()?.contextLinks || []),
+                contextLink(contextId, CONTEXT_LINK_KIND.EXPLICIT, null, now),
+              ]),
+              updatedAt: now,
+            })
+          : acquiredLineageObject(nodeId, contextId, userId, tonDnaId, now);
+        nextObject = createLineageObject({
+          ...nextObject,
+          previewsByContext: {
+            ...(nextObject.previewsByContext || {}),
+            ...(compositionDoc.data()?.preview ? { [contextId]: compositionDoc.data()?.preview } : {}),
+          },
+          updatedAt: now,
+        });
+        nextObject = withChainLink(nextObject, {
+          nodeId,
+          contextId,
+          tonDnaId,
+          source: CHAIN_LINK_SOURCE.ACQUISITION,
+          linkedAt: now,
+        });
+        tx.set(objectRef, nextObject);
+        if (!existingContext.exists) tx.create(ownedContextRef, acquiredContextObject(contextId, userId, now));
+        tx.update(freshComposition.ref, {
+          ownerAddress: canonicalTonAddress(walletAddress),
           purchaseCount: Number(entry.purchaseCount),
           isForSale: entry.isForSale,
           tonPriceNano: entry.price.toString(),
-          accessCount: Math.max(0, Number(freshNode.data()?.accessCount) || 0) + (existingEntitlement.exists ? 0 : 1),
+          accessCount: Math.max(0, Number(freshComposition.data()?.accessCount) || 0) + (existingChainLink ? 0 : 1),
           updatedAt: now,
         });
-        const acquired = !existingEntitlement.exists;
+        const acquired = !existingChainLink;
         const user = userWithWallet(userDoc, walletAddress, now, acquired);
         tx.set(userDoc.ref, user);
-        return { acquired, user };
+        return { acquired, user, lineageObject: nextObject };
       });
       return res.status(200).json({
         nodeId,
+        contextId,
+        tonDnaId,
         acquired: true,
         acquiredNodeId: nodeId,
-        entitlementCreated: acquisition.acquired,
+        appCopyCreated: acquisition.acquired,
         user: userSnapshot(acquisition.user, now),
       });
     }
 
     if (action === 'loadNode') {
-      const nodeId = asString(payload.nodeId, 'node_id', 80);
-      const [nodeDoc, entitlementDoc, gardenDoc] = await Promise.all([
-        db.collection('lineageNodes').doc(nodeId).get(),
-        db.collection('users').doc(userId).collection('entitlements').doc(nodeId).get(),
-        db.collection('users').doc(userId).collection('garden').doc(nodeId).get(),
-      ]);
-      if (!nodeDoc.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
-      const node: any = nodeDoc.data() || {};
-      const locallyStored = gardenDoc.exists && gardenDoc.data()?.protection === 'local';
-      if (!lineageOwnership(node, userId, { entitlement: entitlementDoc.exists, gardenCopy: gardenDoc.exists, localGarden: locallyStored }).permissions.view) {
-        throw new ApiError(403, 'lineage_access_required', 'Lineage access is required');
-      }
-      const contextDoc = await db.collection('chemicalContexts').doc(String(node.effectiveContextId)).get();
+      const nodeId = canonicalNodeId(payload.nodeId);
+      const bundle = await workspaceBundle(userId, nodeId);
+      const contextId = canonicalContextId(bundle.lineageObject.selectedContextId);
+      const contextDoc = await db.collection('chemicalContexts').doc(contextId).get();
       if (!contextDoc.exists) throw new ApiError(409, 'context_not_found', 'Lineage chemical context is unavailable');
-      const scopedNode = lineageNodeForUser({ id: nodeDoc.id, ...node }, userId, {
-        entitlement: entitlementDoc.exists,
-        gardenCopy: gardenDoc.exists,
-        localGarden: locallyStored,
-      });
+      const scopedNode = projectWorkspaceNode(
+        bundle.node,
+        userId,
+        bundle.lineageObject,
+        new Map([[contextId, bundle.contextObject]]),
+      );
       return res.status(200).json({ node: scopedNode, context: { id: contextDoc.id, ...contextDoc.data() } });
     }
 

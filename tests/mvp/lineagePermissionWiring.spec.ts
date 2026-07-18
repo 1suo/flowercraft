@@ -1,25 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import lineageApiSource from '../../api/lineages.ts?raw';
+import lineageWorkspaceSource from '../../api/_utils/lineageWorkspace.ts?raw';
+import lineageContractSource from '../../src/contracts/lineage.js?raw';
 import lineageStoreSource from '../../src/store/lineageStore.js?raw';
 
-describe('lineage permission wiring', () => {
-  it('does not let raw owner fields bypass normalized context permission', () => {
-    expect(lineageStoreSource).toMatch(/relinkContext[\s\S]*if \(!node\.canManage\)/);
-    expect(lineageStoreSource).not.toMatch(/!node\.canManage && !\[node\.creatorId, node\.ownerUserId\]/);
+describe('lineage workspace ownership wiring', () => {
+  it('authorizes only explicit Telegram-account genotype and context objects', () => {
+    expect(lineageContractSource).toMatch(/ownsLineageObject\(lineageObject, userId, node\?\.id \|\| node\?\.nodeId\)/);
+    expect(lineageContractSource).toMatch(/ownsContextObject\(contextObject, userId, selectedLink\.contextId\)/);
+    expect(lineageContractSource).not.toMatch(/node\?\.(creatorId|createdByUserId|mintedByUserId|ownerUserId)/);
+    expect(lineageWorkspaceSource).toMatch(/users'[\s\S]*LINEAGE_OBJECT_COLLECTION[\s\S]*CONTEXT_OBJECT_COLLECTION/);
+    expect(lineageApiSource).toMatch(/listUserLineages[\s\S]*collection\('lineageObjects'\)[\s\S]*ownsLineageObject/);
   });
 
-  it('restores retained ownership evidence before changing lineage context', () => {
-    expect(lineageStoreSource).toMatch(/relinkContext[\s\S]*node\.ownershipKey \|\| !node\.canManage[\s\S]*ensurePersisted\(node\.id\)[\s\S]*lineageAction\('setContext'/);
-    expect(lineageStoreSource).toMatch(/lineageAction\('setContext', \{ nodeId: node\.id, contextId: context\.contextId, ownershipKey: node\.ownershipKey \}\)/);
-    expect(lineageStoreSource).toMatch(/lineageAction\('clearContext', \{ nodeId: node\.id, ownershipKey: node\.ownershipKey \}\)/);
-    expect(lineageApiSource).toMatch(/action === 'setContext'[\s\S]*keyHash = ownershipKeyHash\(payload\.ownershipKey\)[\s\S]*ownershipKey: holdsKey[\s\S]*permissions\.changeContext/);
-    expect(lineageApiSource).toMatch(/action === 'clearContext'[\s\S]*keyHash = ownershipKeyHash\(payload\.ownershipKey\)[\s\S]*ownershipKey: holdsKey[\s\S]*permissions\.changeContext/);
-    expect(lineageStoreSource).toMatch(/needsOwnershipRepair = node\.tonDnaId == null && node\.ownershipKey[\s\S]*String\(node\.ownerUserId \|\| ''\) !== currentUserId[\s\S]*!needsOwnershipRepair\) return node/);
+  it('changes context through owned relation records without retained capabilities', () => {
+    expect(lineageStoreSource).toMatch(/relinkContext[\s\S]*ensurePersisted\(node\.id\)[\s\S]*!node\.canManage[\s\S]*lineageAction\('setContext', \{ nodeId: node\.id, contextId: context\.contextId \}\)/);
+    expect(lineageApiSource).toMatch(/action === 'setContext'[\s\S]*collection\('lineageObjects'\)[\s\S]*ownsLineageObject[\s\S]*contextObjectRef\(db, userId, contextId\)[\s\S]*ownsContextObject/);
+    expect(lineageApiSource).toMatch(/action === 'clearContext'[\s\S]*workspaceBundle\(userId, nodeId\)[\s\S]*workspace_parent_required/);
+    expect(`${lineageStoreSource}\n${lineageApiSource}`).not.toMatch(/ownershipKey|claimLocalNode|gardenProtectionFor|entitlement|gardenCopy/);
   });
 
-  it('deletes owned contextless nodes locally without requiring impossible persistence', () => {
-    expect(lineageStoreSource).toMatch(/contextlessLocalOnly[\s\S]*candidate\.syncState === 'error'[\s\S]*!candidate\.effectiveContextId/);
-    expect(lineageStoreSource).toMatch(/localOnly: true[\s\S]*if \(preview\.localOnly\)[\s\S]*current\.some\(\(node\) => !node\.canDelete \|\| node\.tonDnaId != null\)/);
-    expect(lineageStoreSource).toMatch(/else \{[\s\S]*lineageAction\('deleteLocalSubtree'/);
+  it('persists owned drafts before deleting an explicit workspace subtree', () => {
+    expect(lineageStoreSource).toMatch(/previewDeleteSubtree[\s\S]*for \(const candidate of descendants\) await ensurePersisted\(candidate\.id\)[\s\S]*lineageAction\('previewDeleteSubtree'/);
+    expect(lineageStoreSource).toMatch(/deleteLocalSubtree[\s\S]*lineageAction\('deleteLocalSubtree'[\s\S]*delete nodes\.value\[nodeId\]/);
+    expect(lineageApiSource).toMatch(/workspaceLineageSubtree\(userId, nodeId\)[\s\S]*ownsLineageObject/);
+    expect(lineageApiSource).toMatch(/freshObjects\.some\(\(doc\) => !doc\.exists \|\| !ownsLineageObject/);
   });
 });

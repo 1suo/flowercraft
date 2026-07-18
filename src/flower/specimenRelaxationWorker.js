@@ -64,11 +64,11 @@ export function relaxSpecimenRecord(biology, maxTicks = 72) {
 
 if (typeof self !== 'undefined') {
   self.onmessage = (event) => {
-    const { nodeId, biology } = event.data || {};
+    const { requestId, nodeId, contextId, biology } = event.data || {};
     try {
-      self.postMessage({ nodeId, specimen: relaxSpecimenRecord(biology) });
+      self.postMessage({ requestId, nodeId, contextId, specimen: relaxSpecimenRecord(biology) });
     } catch (error) {
-      self.postMessage({ nodeId, error: error instanceof Error ? error.message : 'Specimen relaxation failed.' });
+      self.postMessage({ requestId, nodeId, contextId, error: error instanceof Error ? error.message : 'Specimen relaxation failed.' });
     }
   };
 }

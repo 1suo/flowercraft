@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
+import { rawCidV1FromSha256Hex } from '../contracts/ipfs.js';
 import { openInvoice, retrieveLaunchParams, retrieveRawInitData, shareURL } from '@telegram-apps/sdk-vue';
 import { createDevelopmentSession } from './devSession.js';
 import { apiErrorMessage } from './apiError.js';
@@ -185,14 +186,37 @@ export const useStore = defineStore('main', () => {
     });
     assertActionAccount(actionAccountId);
     if (data.user) applySnapshot(data.user);
+    if (data?.acquiredNodeId) {
+      acquiredNodeIds.value = [...new Set([...acquiredNodeIds.value, String(data.acquiredNodeId)])];
+    }
     return data;
   };
 
-  const uploadPreview = async (nodeId, revision, blob) => {
+  const uploadPreview = async (nodeId, contextId, revision, blob) => {
     const actionAccountId = accountId();
-    if (usingDevelopmentSession.value) return { preview: null, thumbnailUrl: URL.createObjectURL(blob) };
+    if (usingDevelopmentSession.value) {
+      const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+      const contentHash = [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+      const ipfsCid = rawCidV1FromSha256Hex(contentHash);
+      const preview = {
+        contentHash,
+        contextId,
+        revision,
+        width: 128,
+        height: 128,
+        byteSize: blob.size,
+        mimeType: 'image/webp',
+        visibility: 'ipfs',
+        ipfsCid,
+        ipfsUri: `ipfs://${ipfsCid}`,
+        ipfsPinnedAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      developmentSession.lineageAction('savePreview', { nodeId, contextId, preview });
+      return { preview, thumbnailUrl: null };
+    }
     if (!initDataRaw.value) throw new Error('Open Edenica inside Telegram to authenticate.');
-    const response = await fetch(`/api/previews?nodeId=${encodeURIComponent(nodeId)}&revision=${encodeURIComponent(revision)}`, {
+    const response = await fetch(`/api/previews?nodeId=${encodeURIComponent(nodeId)}&contextId=${encodeURIComponent(contextId)}&revision=${encodeURIComponent(revision)}`, {
       method: 'POST',
       headers: { Accept: 'application/json', Authorization: initDataRaw.value, 'Content-Type': 'image/webp' },
       body: blob,

@@ -3,6 +3,7 @@ import { db } from './_utils/database.js';
 import { ApiError, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
 import { bumpUserRevision, createUserRecord, hasVisibleUserChange, normalizePhotoUrl, normalizeUsername, notificationWrite, rollUserRecord, sameUserSnapshotContent, userSnapshot } from './_utils/users.js';
 import { VIP_USERNAMES } from './_utils/economy.js';
+import { LINEAGE_OBJECT_ORIGIN, ownsLineageObject } from '../src/contracts/lineage.js';
 
 async function releaseExpiredReservations(userId: string, now: number) {
   const userRef = db.collection('users').doc(userId);
@@ -111,13 +112,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return user;
     });
 
-    const [entitlements, snapshot] = await Promise.all([
-      userRef.collection('entitlements').orderBy('acquiredAt', 'desc').limit(100).get(),
+    const [lineageObjects, snapshot] = await Promise.all([
+      userRef.collection('lineageObjects').where('origin', '==', LINEAGE_OBJECT_ORIGIN.ACQUIRED_COPY).limit(100).get(),
       Promise.resolve(userSnapshot(stored, now)),
     ]);
     return res.status(200).json({
       ...snapshot,
-      acquiredNodeIds: entitlements.docs.map((doc) => doc.id),
+      acquiredNodeIds: lineageObjects.docs
+        .filter((doc) => ownsLineageObject(doc.data(), userId, doc.id))
+        .map((doc) => doc.id),
       referral: { ...snapshot.referral, link: referralLink(snapshot.referral.code) },
     });
   } catch (error) {

@@ -101,7 +101,7 @@ const adopt = async (nodeId) => {
   const instance = flower.createFlower(genotype);
   lineage.addAcquiredNode(acquired.node, instance, acquired.context.source);
 };
-const buy = (item) => act('DNA purchased', async () => { if (!item.lineageNodeId) throw new Error('This TON DNA is visible but its app lineage metadata is unavailable.'); const entry = await flower.buyDna(tonConnectUI, item.tonDnaId, item.tonPriceNano); await main.lineageAction('acquireTon', { nodeId:item.lineageNodeId, walletAddress:entry.owner.toString() }); await adopt(item.lineageNodeId); });
+const buy = (item) => act('DNA purchased', async () => { if (!item.lineageNodeId) throw new Error('This TON DNA is visible but its app lineage metadata is unavailable.'); const entry = await flower.buyDna(tonConnectUI, item.tonDnaId, item.tonPriceNano); await main.lineageAction('acquireTon', { nodeId:item.lineageNodeId, tonDnaId:item.tonDnaId, walletAddress:entry.owner.toString() }); await adopt(item.lineageNodeId); });
 const readyWalletAddress = () => {
   const account = tonConnectUI.account;
   const connection = flower.tonConnectionState(account);
@@ -112,14 +112,14 @@ const setPrice = (item, priceTon) => act('DNA listed', async () => {
   const ownerAddress = readyWalletAddress();
   await flower.setDnaPrice(tonConnectUI, item.tonDnaId, toNano(String(priceTon)), ownerAddress);
   await flower.toggleDnaSale(tonConnectUI, item.tonDnaId, true, ownerAddress);
-  if (item.lineageNodeId) await main.lineageAction('acquireTon', { nodeId:item.lineageNodeId, walletAddress:ownerAddress });
+  if (item.lineageNodeId) await main.lineageAction('acquireTon', { nodeId:item.lineageNodeId, tonDnaId:item.tonDnaId, walletAddress:ownerAddress });
 });
 const unlist = (item) => act('DNA unlisted', async () => {
   const ownerAddress = readyWalletAddress();
   await flower.toggleDnaSale(tonConnectUI, item.tonDnaId, false, ownerAddress);
-  if (item.lineageNodeId) await main.lineageAction('acquireTon', { nodeId:item.lineageNodeId, walletAddress:ownerAddress });
+  if (item.lineageNodeId) await main.lineageAction('acquireTon', { nodeId:item.lineageNodeId, tonDnaId:item.tonDnaId, walletAddress:ownerAddress });
 });
-const createAuction = (item, openingBid) => act('Auction created', () => { if (!item.lineageNodeId) throw new Error('Recover this DNA lineage before creating an auction.'); return market.createAuction(item.lineageNodeId, openingBid); });
+const createAuction = (item, openingBid) => act('Auction created', () => { if (!item.lineageNodeId || !item.compositionId) throw new Error('Recover this DNA composition before creating an auction.'); return market.createAuction(item, openingBid); });
 const bid = (auction, amount) => act('Bid placed', () => market.bid(auction.id, amount));
 const settle = (auction) => act('Auction settled', () => market.settle(auction.id));
 const cancel = (auction) => act('Auction canceled', () => market.cancel(auction.id));

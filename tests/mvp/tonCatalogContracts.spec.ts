@@ -15,8 +15,12 @@ describe('chain-backed TON catalog and previews', () => {
   it('discovers DNA from TON instead of requiring an attached lineage projection', () => {
     expect(marketApiSource).toMatch(/tonCatalog\(\)/);
     expect(tonCatalogSource).toMatch(/getGetNextDnaId\(\)/);
-    expect(tonCatalogSource).toMatch(/getGetDnaById\(BigInt\(id\)\)/);
-    expect(tonCatalogSource).toMatch(/matchingLineageNode/);
+    expect(tonCatalogSource).toMatch(/getGetDnaById\(BigInt\(dnaId\)\)/);
+    expect(tonCatalogSource).toMatch(/getGetContextByHash\(entry\.effectiveContextHash\)/);
+    expect(tonCatalogSource).toMatch(/parseCanonicalContextData\(contextEntry\.contextData, effectiveContextId\)/);
+    expect(tonCatalogSource).toMatch(/collection\('lineageNodes'\)[\s\S]*collection\('chainCompositions'\)/);
+    expect(tonCatalogSource).toMatch(/rawCidV1FromDigest\(thumbnailHash\)/);
+    expect(tonCatalogSource).toMatch(/collection\('tonDna'\)[\s\S]*\.set\(record\)/);
   });
 
   it('loads graph scopes by TON DNA id', () => {
@@ -34,22 +38,23 @@ describe('chain-backed TON catalog and previews', () => {
 
   it('recovers late mint confirmation before a retry can send a duplicate', () => {
     expect(lineageStoreSource).toMatch(/lineageAction\('recoverTon'/);
-    expect(lineageApiSource).toMatch(/entry\.effectiveContextHash !== expectedEffective/);
+    expect(lineageApiSource).toMatch(/entry\.effectiveContextHash !== BigInt\(`0x\$\{contextId\}`\)/);
     expect(lineageApiSource).toMatch(/claimed\.docs\.some/);
     expect(flowerStoreSource).toMatch(/attempts = 60/);
     expect(flowerStoreSource).toMatch(/keep polling/);
-    expect(lineageApiSource).toMatch(/mintRecoveryStartId[\s\S]*return null;[\s\S]*getGetNextDnaId/);
-    expect(lineageApiSource).toMatch(/markMintPending[\s\S]*mintPendingAt/);
-    expect(lineageApiSource).toMatch(/clearMintPending[\s\S]*mintPendingWalletAddress: null/);
+    expect(lineageApiSource).toMatch(/recoverTon[\s\S]*pending\.startDnaId[\s\S]*getGetNextDnaId/);
+    expect(lineageApiSource).toMatch(/markMintPending[\s\S]*mintPending:[\s\S]*startDnaId/);
+    expect(lineageApiSource).toMatch(/clearMintPending[\s\S]*mintPending: pending/);
     expect(flowerStoreSource).toMatch(/onPrepared[\s\S]*sendContractMessage[\s\S]*onCancelled/);
     expect(lineageStoreSource).toMatch(/onPrepared:[\s\S]*markMintPending[\s\S]*onCancelled:[\s\S]*clearMintPending/);
   });
 
   it('attaches only one canonical TON node with equivalent genotype and exact ancestry', () => {
-    expect(lineageApiSource).toMatch(/comparableGenotypeHex\(entry\.dnaData\) !== comparableGenotypeHex\(nodeDoc\.data\(\)\?\.genotypeHex\)/);
+    expect(lineageApiSource).toMatch(/comparableGenotypeHex\(entry\.dnaData\) !== comparableGenotypeHex\(bundle\.node\.genotypeHex\)/);
     expect(lineageApiSource).toMatch(/tonParentIds\(entry\)[\s\S]*ton_lineage_mismatch/);
     expect(lineageApiSource).toMatch(/where\('tonDnaId', '==', tonDnaId\)[\s\S]*ton_attachment_conflict/);
-    expect(lineageApiSource).toMatch(/ownerUserId: null,[\s\S]*mintPendingAt: null/);
+    expect(lineageApiSource).toMatch(/chainCompositionRef\(db, nodeId, contextId\)[\s\S]*withChainLink/);
+    expect(lineageApiSource).not.toMatch(/tx\.update\(nodeRef,[\s\S]{0,300}tonDnaId/);
   });
 
   it('validates the wallet network and distinguishes broadcast from contract confirmation', () => {
@@ -69,7 +74,9 @@ describe('chain-backed TON catalog and previews', () => {
     expect(flowerStoreSource).toMatch(/messages: \[\{ address: contractMessageAddress/);
     expect(flowerStoreSource).not.toMatch(/messages: \[\{ address: contractAddress/);
     expect(flowerStoreSource).toMatch(/loadDeployDna\(body\.beginParse\(\)\)/);
-    expect(flowerStoreSource).toMatch(/getGetProtocolConfig\(\)[\s\S]*protocol\.version !== 3n/);
+    expect(flowerStoreSource).toMatch(/getGetProtocolConfig\(\)[\s\S]*protocol\.version !== 4n/);
+    expect(flowerStoreSource).toMatch(/getHasContext\(effectiveContextHash\)[\s\S]*getGetMintValue/);
+    expect(flowerStoreSource).toMatch(/thumbnailHash === thumbnailHash/);
     expect(flowerStoreSource).toMatch(/getGetDnaById\(parentId\)[\s\S]*does not exist in the configured contract/);
   });
 

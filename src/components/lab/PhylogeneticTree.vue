@@ -275,9 +275,16 @@ const contextBadgeLabel = chemistryContextShortId;
 const contextDisplayName = chemistryContextName;
 const contextSourceFingerprint = chemistryContextSourceFingerprint;
 const contextKind = (node: any, context: any) => {
-  if (context?.isDefault) return 'Default';
-  if (isActiveContext(node, context) && node?.contextOverrideId) return 'Linked';
-  return 'Local';
+  const relation = (node?.contextLinks || []).find((link: any) => link.contextId === context?.id);
+  const chainLinked = (node?.chainLinks || []).some((link: any) => link.contextId === context?.id);
+  const selected = isActiveContext(node, context);
+  if (relation?.kind === 'inherited') {
+    const parent = (props.storage || []).find((candidate: any) => candidate.id === relation.parentNodeId);
+    const label = `Inherited from G${Number(parent?.generationNum ?? parent?.generation) || 0}`;
+    return `${selected ? 'Selected · ' : ''}${label}${chainLinked ? ' · chain-linked' : ''}`;
+  }
+  if (selected) return chainLinked ? 'Selected · chain-linked' : 'Selected';
+  return chainLinked ? 'Linked · chain-linked' : 'Linked';
 };
 const canRemoveLibraryContext = (node: any, context: any) => {
   return Boolean(context?.id && !context.isDefault && !isActiveContext(node, context) && localContexts(node).length > 1);

@@ -27,11 +27,11 @@ export async function growGardenSpecimen(biology, steps = 1, initialize = false)
 
 if (typeof self !== 'undefined') {
   self.onmessage = async (event) => {
-    const { nodeId, biology, steps, initialize } = event.data || {};
+    const { requestId, nodeId, contextId, biology, steps, initialize } = event.data || {};
     try {
-      self.postMessage({ nodeId, ...await growGardenSpecimen(biology, steps, initialize) });
+      self.postMessage({ requestId, nodeId, contextId, ...await growGardenSpecimen(biology, steps, initialize) });
     } catch (error) {
-      self.postMessage({ nodeId, error: error instanceof Error ? error.message : 'Garden growth failed.' });
+      self.postMessage({ requestId, nodeId, contextId, error: error instanceof Error ? error.message : 'Garden growth failed.' });
     }
   };
 }

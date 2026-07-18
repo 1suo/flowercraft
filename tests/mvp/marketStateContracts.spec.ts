@@ -25,20 +25,19 @@ describe('market state contract wiring', () => {
     }
   });
 
-  it('authorizes mutable lineage market actions through lineage ownership evidence', () => {
-    expect(previewsApiSource).toMatch(/import \{ lineageOwnership \}[\s\S]*contracts\/lineage/);
-    expect(previewsApiSource).toMatch(/lineageOwnership\(node, userId,[\s\S]*localGarden: locallyStored[\s\S]*!ownership\.permissions\.updatePreview/);
-    expect(marketApiSource).toMatch(/import \{ lineageOwnership \}[\s\S]*contracts\/lineage/);
+  it('authorizes exact composition actions through explicit workspace objects', () => {
+    expect(previewsApiSource).toMatch(/lineageOwnership,[\s\S]*ownsContextObject,[\s\S]*ownsLineageObject/);
+    expect(previewsApiSource).toMatch(/lineageObjectRef\(db, userId, nodeId\)[\s\S]*contextObjectRef\(db, userId, contextId\)[\s\S]*!ownership\.permissions\.updatePreview/);
+    expect(marketApiSource).toMatch(/lineageOwnership,[\s\S]*ownsContextObject,[\s\S]*ownsLineageObject/);
     expect(marketApiSource).toMatch(/requestedOwner[\s\S]*canonicalTonAddress\(requestedOwner\)[\s\S]*canonicalTonAddress\(node\.ownerAddress\) === ownerAddress/);
     expect(marketApiSource).toMatch(/marketNodeForUser[\s\S]*permissions\.sellAccess/);
-    expect(marketApiSource).toMatch(/marketNodesForUser[\s\S]*db\.getAll[\s\S]*mintedByUserId: lineage\.mintedByUserId/);
-    expect(tonCatalogSource).toMatch(/record\.mintedByUserId = node\.mintedByUserId/);
-    expect(marketApiSource).toMatch(/tonGraphScope\(tonDnaId\)[\s\S]*marketNodesForUser\(graph\.nodes[\s\S]*activeAuctions\(projectedNodes\.map[\s\S]*auction: node\.lineageNodeId/);
-    expect(marketApiSource).toMatch(/activeAuctions\(nodeIds[\s\S]*where\('nodeId', 'in', scopedNodeIds\)/);
+    expect(marketApiSource).toMatch(/marketNodesForUser[\s\S]*lineageObjectRef[\s\S]*contextObjectRef/);
+    expect(tonCatalogSource).toMatch(/mintedByUserId: composition\.mintedByUserId \|\| null/);
+    expect(marketApiSource).toMatch(/tonGraphScope\(tonDnaId\)[\s\S]*marketNodesForUser\(graph\.nodes[\s\S]*activeAuctions\(projectedNodes\.map[\s\S]*auction: node\.compositionId/);
+    expect(marketApiSource).toMatch(/activeAuctions\(compositionIds[\s\S]*where\('compositionId', 'in', scopedCompositionIds/);
     expect(marketApiSource).not.toMatch(/where\('status', '==', 'active'\)\.limit\(100\)/);
-    expect(marketApiSource).toMatch(/lineageOwnership\(node\.data\(\), userId,[\s\S]*gardenCopy: gardenDoc\.exists[\s\S]*!ownership\.permissions\.sellAccess/);
-    expect(marketApiSource).not.toMatch(/ownership\.localOwner/);
-    expect(marketApiSource).not.toMatch(/node\.data\(\)\?\.creatorId !== userId && node\.data\(\)\?\.ownerUserId !== userId/);
+    expect(marketApiSource).toMatch(/createAuction[\s\S]*compositionChainLink\(exactObject, contextId\)[\s\S]*permissions\.sellAccess[\s\S]*chainLink\?\.tonDnaId !== tonDnaId/);
+    expect(marketApiSource).not.toMatch(/entitlement|gardenCopy|ownershipKey|creatorId !== userId|ownerUserId !== userId/);
   });
 
   it('returns authoritative user state when an auction settlement is replayed', () => {
@@ -47,7 +46,7 @@ describe('market state contract wiring', () => {
 
   it('makes auction creation, exact bids, and cancellation semantic replays', () => {
     expect(marketApiSource).toMatch(/action === 'createAuction'[\s\S]*active\.sellerId[\s\S]*active\.openingBid[\s\S]*repeated: true/);
-    expect(marketApiSource).toMatch(/activeAuctionId[\s\S]*tx\.get\(db\.collection\('auctions'\)\.doc\(activeAuctionId\)\)[\s\S]*tx\.update\(nodeRef, \{ activeAuctionId: auctionId/);
+    expect(marketApiSource).toMatch(/activeAuctionId[\s\S]*tx\.get\(db\.collection\('auctions'\)\.doc\(activeAuctionId\)\)[\s\S]*tx\.update\(compositionRef, \{ activeAuctionId: auctionId/);
     expect(marketApiSource).toMatch(/action === 'bid'[\s\S]*auction\.highestBidderId === userId && Number\(auction\.highestBid\) === amount[\s\S]*hasVisibleUserChange[\s\S]*repeated: true/);
     expect(marketApiSource).toMatch(/action === 'cancelAuction'[\s\S]*status === 'canceled'[\s\S]*repeated: true[\s\S]*activeAuctionId: null/);
     expect(marketApiSource.match(/activeAuctionId: null/g)?.length).toBeGreaterThanOrEqual(4);

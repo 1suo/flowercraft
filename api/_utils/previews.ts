@@ -1,6 +1,13 @@
 import crypto from 'node:crypto';
 import { db } from './database.js';
 import { ApiError } from './http.js';
+import {
+  compositionChainLink,
+  compositionPreview,
+  createLineageObject,
+  ownsLineageObject,
+} from '../../src/contracts/lineage.js';
+import { lineageObjectRef } from './lineageWorkspace.js';
 
 export const PRIVATE_PREVIEW_BUCKET = 'flower-previews';
 export const PUBLIC_PREVIEW_BUCKET = 'minted-flower-previews';
@@ -14,9 +21,13 @@ export type PreviewRecord = {
   height: number;
   byteSize: number;
   mimeType: 'image/webp';
-  visibility: 'private' | 'public';
-  storagePath: string;
-  bucket: string;
+  contextId: string;
+  visibility: 'private' | 'public' | 'ipfs';
+  storagePath?: string;
+  bucket?: string;
+  ipfsCid?: string;
+  ipfsUri?: string;
+  ipfsPinnedAt?: number;
   updatedAt: number;
 };
 
@@ -73,10 +84,10 @@ export function inspectWebp(bytes: Uint8Array) {
   return { width, height };
 }
 
-export async function storePrivatePreview(userId: string, nodeId: string, bytes: Uint8Array, revision: string) {
+export async function storePrivatePreview(userId: string, nodeId: string, contextId: string, bytes: Uint8Array, revision: string) {
   const { width, height } = inspectWebp(bytes);
   const contentHash = crypto.createHash('sha256').update(bytes).digest('hex');
-  const storagePath = `${userId}/${nodeId}.webp`;
+  const storagePath = `${userId}/${nodeId}/${contextId}.webp`;
   await storageRequest(`/object/${PRIVATE_PREVIEW_BUCKET}/${objectPath(storagePath)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'image/webp', 'Cache-Control': '3600', 'x-upsert': 'true' },
@@ -89,6 +100,7 @@ export async function storePrivatePreview(userId: string, nodeId: string, bytes:
     height,
     byteSize: bytes.byteLength,
     mimeType: 'image/webp',
+    contextId,
     visibility: 'private',
     storagePath,
     bucket: PRIVATE_PREVIEW_BUCKET,
@@ -97,7 +109,11 @@ export async function storePrivatePreview(userId: string, nodeId: string, bytes:
 }
 
 export async function signedPreviewUrl(preview: PreviewRecord | null | undefined) {
-  if (!preview?.storagePath) return null;
+  if (preview?.ipfsCid) {
+    const { ipfsGatewayUrl } = await import('./ipfs.js');
+    return ipfsGatewayUrl(preview.ipfsCid);
+  }
+  if (!preview?.storagePath || !preview.bucket) return null;
   if (preview.visibility === 'public') return publicPreviewUrl(preview);
   const response = await storageRequest(`/object/sign/${preview.bucket}/${objectPath(preview.storagePath)}`, {
     method: 'POST',
@@ -112,7 +128,15 @@ export async function signedPreviewUrl(preview: PreviewRecord | null | undefined
 }
 
 export function publicPreviewUrl(preview: PreviewRecord | null | undefined) {
-  if (!preview?.storagePath) return null;
+  if (preview?.ipfsCid) {
+    const raw = String(process.env.IPFS_GATEWAY_URL || '').trim();
+    if (!raw) throw new ApiError(503, 'ipfs_gateway_unconfigured', 'IPFS_GATEWAY_URL is not configured');
+    const url = new URL(raw);
+    const basePath = url.pathname.replace(/\/+$/, '');
+    url.pathname = `${basePath.endsWith('/ipfs') ? basePath : `${basePath}/ipfs`}/${preview.ipfsCid}`;
+    return url.toString();
+  }
+  if (!preview?.storagePath || !preview.bucket) return null;
   const { url } = storageConfig();
   return `${url}/storage/v1/object/public/${preview.bucket}/${objectPath(preview.storagePath)}`;
 }
@@ -147,7 +171,7 @@ export async function withPreviewUrls<T extends { preview?: PreviewRecord | null
   return values.map((value) => {
     let thumbnailUrl = null;
     try {
-      thumbnailUrl = value.preview?.visibility === 'public'
+      thumbnailUrl = value.preview?.visibility === 'public' || value.preview?.visibility === 'ipfs'
         ? publicPreviewUrl(value.preview)
         : signedByPath.get(value.preview?.storagePath || '') || null;
     } catch {}
@@ -155,40 +179,77 @@ export async function withPreviewUrls<T extends { preview?: PreviewRecord | null
   });
 }
 
-export async function publishNodePreview(nodeId: string, tonDnaId: number) {
-  const nodeRef = db.collection('lineageNodes').doc(nodeId);
-  const nodeDoc = await nodeRef.get();
-  const node: any = nodeDoc.data() || {};
-  const preview = node.preview as PreviewRecord | undefined;
-  if (!nodeDoc.exists || !preview?.storagePath) return null;
-  if (preview.visibility === 'public') return preview;
-  const network = process.env.TON_NETWORK === 'mainnet' ? 'mainnet' : 'testnet';
-  const contract = String(process.env.DNA_CONTRACT_ADDRESS || 'unconfigured').replace(/[^a-zA-Z0-9_-]/g, '_');
-  const destination = `${network}/${contract}/${tonDnaId}/${preview.contentHash}.webp`;
-  await storageRequest('/object/copy', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      bucketId: preview.bucket,
-      sourceKey: preview.storagePath,
-      destinationBucket: PUBLIC_PREVIEW_BUCKET,
-      destinationKey: destination,
-      copyMetadata: true,
-    }),
-  });
+async function storedPreviewBytes(preview: PreviewRecord) {
+  if (!preview.storagePath || !preview.bucket) {
+    throw new ApiError(409, 'preview_content_unavailable', 'Stored flower preview bytes are unavailable');
+  }
+  const response = await storageRequest(`/object/${preview.bucket}/${objectPath(preview.storagePath)}`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  inspectWebp(bytes);
+  const contentHash = crypto.createHash('sha256').update(bytes).digest('hex');
+  if (bytes.byteLength !== preview.byteSize || contentHash !== preview.contentHash) {
+    throw new ApiError(409, 'preview_content_changed', 'Stored flower preview no longer matches its recorded content hash');
+  }
+  return bytes;
+}
+
+export async function pinWorkspacePreview(userId: string, nodeId: string, contextId: string) {
+  const objectRef = lineageObjectRef(db, userId, nodeId);
+  const objectDoc = await objectRef.get();
+  const lineageObject: any = objectDoc.data() || {};
+  const chainLink = compositionChainLink(lineageObject, contextId);
+  const preview = compositionPreview(lineageObject, contextId) as PreviewRecord | undefined;
+  if (!objectDoc.exists || !ownsLineageObject(lineageObject, userId, nodeId)
+    || String(lineageObject.selectedContextId || '') !== contextId
+    || chainLink || !preview?.storagePath || preview.contextId !== contextId) {
+    throw new ApiError(409, 'preview_composition_unavailable', 'This exact unminted flower composition has no mutable preview');
+  }
+  if (preview.ipfsCid) {
+    const { rawCidV1DigestHex } = await import('./ipfs.js');
+    if (rawCidV1DigestHex(preview.ipfsCid) !== preview.contentHash) {
+      throw new ApiError(409, 'preview_ipfs_mismatch', 'Pinned flower preview does not match its recorded content hash');
+    }
+    return preview;
+  }
+  if (lineageObject.mintPending) {
+    throw new ApiError(409, 'mint_already_pending', 'The pending mint preview cannot be replaced or repinned');
+  }
+  const bytes = await storedPreviewBytes(preview);
+  const { pinWebpToIpfs } = await import('./ipfs.js');
+  const pinned = await pinWebpToIpfs(bytes);
+  if (pinned.digestHex !== preview.contentHash) {
+    throw new ApiError(409, 'preview_ipfs_mismatch', 'IPFS returned a different flower preview digest');
+  }
+  const updatedAt = Date.now();
   const published: PreviewRecord = {
     ...preview,
-    visibility: 'public',
-    bucket: PUBLIC_PREVIEW_BUCKET,
-    storagePath: destination,
-    updatedAt: Date.now(),
+    visibility: 'ipfs',
+    ipfsCid: pinned.cid,
+    ipfsUri: pinned.ipfsUri,
+    ipfsPinnedAt: updatedAt,
+    updatedAt,
   };
-  await nodeRef.update({ preview: published, updatedAt: Date.now() });
-  const gardenOwners = new Set([node.creatorId, node.ownerUserId, node.mintedByUserId].filter(Boolean).map(String));
-  await Promise.all(Array.from(gardenOwners).map(async (userId) => {
-    const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
-    const garden = await gardenRef.get();
-    if (garden.exists) await gardenRef.update({ preview: published, protection: 'minted', tonDnaId, updatedAt: Date.now() });
-  }));
+  const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
+  await db.runTransaction(async (tx) => {
+    const [freshObject, garden] = await Promise.all([
+      tx.get(objectRef),
+      tx.get(gardenRef),
+    ]);
+    const fresh: any = freshObject.data() || {};
+    const freshLink = compositionChainLink(fresh, contextId);
+    const freshPreview = compositionPreview(fresh, contextId) as PreviewRecord | null;
+    if (!freshObject.exists || !ownsLineageObject(fresh, userId, nodeId) || freshLink
+      || fresh.mintPending || freshPreview?.contentHash !== preview.contentHash) {
+      throw new ApiError(409, 'workspace_changed', 'The preview composition changed before IPFS pinning completed');
+    }
+    tx.set(objectRef, createLineageObject({
+      ...fresh,
+      previewsByContext: { ...(fresh.previewsByContext || {}), [contextId]: published },
+      updatedAt,
+    }));
+    if (garden.exists && String(garden.data()?.contextId || '') === contextId) {
+      tx.update(gardenRef, { preview: published, updatedAt });
+    }
+  });
   return published;
 }

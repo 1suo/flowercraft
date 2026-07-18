@@ -26,12 +26,12 @@
         @specimen-change="scheduleActiveSpecimenSave"
       />
       <PhylogeneticTree
-        v-if="lineageNodes.length && !hasDraft"
+        v-if="visibleLineageNodes.length && (!hasDraft || labMode === 'new-lineage')"
         class="lineage-under-panel"
         dropdown-top="var(--lab-lineage-tree-dropdown-top, 13.25rem)"
-        :lineage="lineageNodes"
+        :lineage="visibleLineageNodes"
         :storage="storageNodes"
-        :selected-node-id="lineageStore.selectedNodeId || undefined"
+        :selected-node-id="draftLineageNode?.id || lineageStore.selectedNodeId || undefined"
         :minting="minting"
         :minting-progress="lineageStore.mintingProgress"
         :deletable="canDeleteSubtree"
@@ -94,7 +94,7 @@
       <div class="modal-content fc-dialog context-inheritance-modal">
         <div class="modal-header"><h2>Use parent chemistry?</h2><button type="button" class="fc-icon-button" aria-label="Close chemistry confirmation" @click="contextInheritancePreview = null"><X :size="18" /></button></div>
         <p>Generation {{ contextInheritancePreview.generation }} will stop using attached chemistry {{ contextInheritancePreview.attachedContextId }} and inherit {{ contextInheritancePreview.parentContextId }} from generation {{ contextInheritancePreview.parentGeneration }}.</p>
-        <p>Descendants that still depend on the attached chemistry retain it at the first linked child.</p>
+        <p>Removal is blocked while any child still inherits through the attached context link.</p>
         <div class="deletion-actions">
           <button type="button" class="fc-control" @click="contextInheritancePreview = null">Cancel</button>
           <button type="button" class="fc-control fc-control-primary" :disabled="actionBusy" @click="confirmParentContextInheritance">Use parent</button>
@@ -132,6 +132,7 @@ const previewStore = usePreviewStore();
 const emit = defineEmits<{ (event: 'open-garden'): void }>();
 const [tonConnectUI] = useTonConnectUI();
 const draftFlower = ref<any>(null);
+const draftLineageNode = ref<any>(null);
 const labMode = ref<'normal' | 'mutation' | 'new-lineage' | 'chemical-context'>('normal');
 const isComparingDraft = ref(false);
 const showGenotypeViewer = ref(false);
@@ -166,7 +167,7 @@ const labActionStates = computed(() => projectLabActions({
   seedsRemaining: mainStore.seeds.remaining,
   coins: mainStore.coins,
   refillCost: effectiveRefillCost.value,
-  canManage: Boolean(activeNode.value?.canManage),
+  canManage: Boolean((labMode.value === 'new-lineage' ? draftLineageNode.value : activeNode.value)?.canManage),
   canDelete: Boolean(activeNode.value?.canDelete),
   deleteRequiresConnection: activeNode.value?.syncState !== 'error' || Boolean(activeNode.value?.effectiveContextId),
   canMint: Boolean(activeNode.value?.canMint),
@@ -182,6 +183,9 @@ const deletionMinGeneration = computed(() => Math.min(...(deletionPreview.value?
 const deletionMaxGeneration = computed(() => Math.max(...(deletionPreview.value?.nodes || []).map((node: any) => Number(node.generation) || 0)));
 const genomeLength = computed(() => activeFlower.value?.genotype?.getLinearLength?.() || 0);
 const lineageNodes = computed(() => lineageStore.displayPath.map((node: any) => ({ ...node, generationNum: Number(node.generation) || 0 })));
+const visibleLineageNodes = computed(() => draftLineageNode.value
+  ? [{ ...draftLineageNode.value, generationNum: 0 }]
+  : lineageNodes.value);
 const storageNodes = computed(() => Object.values(lineageStore.nodes).map((node: any) => ({ ...node, generationNum: Number(node.generation) || 0 })));
 const contextSource = () => flowerStore.environmentContextSource || flowerStore.getSimulationSettings().contextSource || [];
 const closeLineageOverlays = () => { lineageOverlayCloseKey.value += 1; };
@@ -213,12 +217,14 @@ const settleGrowthReservation = (reservation: any, result: any = null) => mainSt
 }, `commit-${reservation.reservationId}`);
 
 const capturePreview = async (node: any, revision = String(Date.now())) => {
-  if (!node?.id) return null;
-  const result = await previewStore.captureAndUpload(node.id, plantEvolutionRef.value, revision).catch(() => null);
+  if (!node?.id || !node?.selectedContextId) return null;
+  const result = await previewStore.captureAndUpload(node.id, node.selectedContextId, plantEvolutionRef.value, revision).catch(() => null);
   if (!result) return null;
   const patch = { preview: result.preview || node.preview || null, thumbnailUrl: result.thumbnailUrl || null };
   if (lineageStore.nodes[node.id]) lineageStore.nodes[node.id] = { ...lineageStore.nodes[node.id], ...patch };
-  gardenStore.items = (gardenStore.items as any[]).map((item: any) => item.nodeId === node.id ? { ...item, ...patch } : item) as any;
+  gardenStore.items = (gardenStore.items as any[]).map((item: any) => (
+    item.nodeId === node.id && item.contextId === node.selectedContextId ? { ...item, ...patch } : item
+  )) as any;
   return result;
 };
 
@@ -274,9 +280,12 @@ const confirmParentContextInheritance = async () => {
   } finally { actionBusy.value = false; }
 };
 
-const removeSavedContext = (context: any) => {
+const removeSavedContext = async (context: any) => {
   if (!labActionStates.value.removeContext.enabled || !activeNode.value?.id || !context?.id) return;
-  lineageStore.removeContextVariant(activeNode.value.id, context.id);
+  try { await lineageStore.removeContextVariant(activeNode.value.id, context.id); }
+  catch (error) {
+    uiStore.addToast({ type: 'error', title: 'Context link retained', message: error instanceof Error ? error.message : 'The context link could not be removed.' });
+  }
 };
 
 const scheduleActiveSpecimenSave = () => {
@@ -287,8 +296,6 @@ const scheduleActiveSpecimenSave = () => {
     if (specimen && activeNode.value?.id) {
       await lineageStore.persistSpecimen(activeNode.value.id, specimen).catch(() => {});
       await capturePreview(activeNode.value, String(specimen.savedAt || Date.now()));
-      const legacyGardenItem: any = (gardenStore.items as any[]).find((item: any) => item.nodeId === activeNode.value.id && !item.specimen);
-      if (legacyGardenItem) await gardenStore.bakeSelected(specimen, plantEvolutionRef.value?.getStats?.() || {}).catch(() => {});
     }
   }, 350);
 };
@@ -402,11 +409,9 @@ const handleKeepDraft = async () => {
       await mainStore.gameAction('acceptMutation', { parentNodeId: activeNode.value.id });
       savedNode = await lineageStore.createChild(activeNode.value, draftFlower.value, null, 'mutation');
     } else if (labMode.value === 'new-lineage') {
-      savedNode = await lineageStore.createRoot(draftFlower.value, contextSource(), 'generated');
+      savedNode = await lineageStore.commitRootDraft(draftLineageNode.value, draftFlower.value, contextSource(), 'generated');
     } else if (labMode.value === 'chemical-context') {
-      const relinked = await lineageStore.relinkContext(activeNode.value, contextSource());
-      const affected = new Set(relinked.affectedIds);
-      gardenStore.items = (gardenStore.items as any[]).map((item: any) => affected.has(item.nodeId) ? { ...item, specimen: null } : item) as any;
+      await lineageStore.relinkContext(activeNode.value, contextSource());
       lineageStore.nodes[activeNode.value.id] = { ...lineageStore.nodes[activeNode.value.id], flower: draftFlower.value };
       savedNode = lineageStore.nodes[activeNode.value.id];
     }
@@ -415,6 +420,7 @@ const handleKeepDraft = async () => {
     await capturePreview(savedNode, String(specimen?.savedAt || Date.now()));
     const completedMode = labMode.value;
     draftFlower.value = null;
+    draftLineageNode.value = null;
     labMode.value = 'normal';
     isComparingDraft.value = false;
     isPanelOpen.value = false;
@@ -431,10 +437,11 @@ const handleKeepDraft = async () => {
 
 const handleDiscardDraft = () => {
   if (!labActionStates.value.discard.enabled) return;
-  if (labMode.value === 'chemical-context' && activeNode.value?.contextSource?.length) {
+  if ((labMode.value === 'chemical-context' || labMode.value === 'new-lineage') && activeNode.value?.contextSource?.length) {
     flowerStore.setEnvironmentContextSource(activeNode.value.contextSource, activeNode.value.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
   }
   draftFlower.value = null;
+  draftLineageNode.value = null;
   labMode.value = 'normal';
   isComparingDraft.value = false;
   isPanelOpen.value = false;
@@ -452,6 +459,7 @@ const handleDraftAgain = () => {
       genomeLength: flower.genotype.getLinearLength?.() || 0,
     };
     draftFlower.value = flower;
+    draftLineageNode.value = lineageStore.replaceRootDraftGenotype(draftLineageNode.value, flower);
     return;
   }
   if (labMode.value === 'chemical-context') {
@@ -474,7 +482,7 @@ const handleGrow = async (steps = 10) => {
     }
     const stats = plantEvolutionRef.value?.getStats?.() || {};
     const stored: any = (gardenStore.items as any[]).find((item: any) => item.nodeId === activeNode.value?.id);
-    const replayRemaining = activeNode.value?.ownership?.kind === 'local'
+    const replayRemaining = activeNode.value?.ownership?.owned
       ? Math.max(0, Number(stored?.age) - Number(stats.age || 0))
       : 0;
     const replaySteps = Math.min(requestedSteps, replayRemaining);
@@ -570,14 +578,24 @@ const handleNewLineage = async () => {
     genomeLength: flower.genotype.getLinearLength?.() || 0,
   };
   draftFlower.value = flower;
+  draftLineageNode.value = lineageStore.beginRootDraft(flower, contextSource(), 'generated');
   labMode.value = 'new-lineage';
   isComparingDraft.value = false;
   isPanelOpen.value = false;
 };
 
 const handleNewContext = async () => {
-  if (!labActionStates.value.newContext.enabled || !parentFlower.value) return;
+  if (!labActionStates.value.newContext.enabled || (!parentFlower.value && !draftFlower.value)) return;
   closeLineageOverlays();
+  if (labMode.value === 'new-lineage' && draftFlower.value && draftLineageNode.value) {
+    flowerStore.regenerateEnvironmentContextSource();
+    draftLineageNode.value = lineageStore.replaceDraftContextSource(draftLineageNode.value, contextSource(), 'Draft context');
+    const flower = createRegrownFlower(draftFlower.value);
+    if (flower) draftFlower.value = flower;
+    isPanelOpen.value = true;
+    uiStore.addToast({ type: 'info', title: 'Chemical context draft', message: 'Edit chemistry, then Keep to retain this lineage.' });
+    return;
+  }
   if (!hasDraft.value) await persistActiveSpecimenNow();
   const flower = createRegrownFlower(parentFlower.value);
   if (!flower) return;
@@ -589,19 +607,27 @@ const handleNewContext = async () => {
 };
 
 const handleSelectContext = async (context: any) => {
-  if (!labActionStates.value.selectContext.enabled || !parentFlower.value || !activeNode.value || !context?.source?.length) return;
+  if (!labActionStates.value.selectContext.enabled || !context?.source?.length) return;
   closeLineageOverlays();
+  if (labMode.value === 'new-lineage' && draftFlower.value && draftLineageNode.value) {
+    flowerStore.setEnvironmentContextSource(context.source, 'draft-selected');
+    draftLineageNode.value = lineageStore.selectDraftContext(draftLineageNode.value, context);
+    const flower = createRegrownFlower(draftFlower.value);
+    if (flower) draftFlower.value = flower;
+    uiStore.addToast({ type: 'success', title: 'Context selected', message: `${context.name || 'Saved context'} will be kept with this lineage.` });
+    return;
+  }
+  if (!parentFlower.value || !activeNode.value) return;
   const targetNode = activeNode.value;
   actionBusy.value = true;
   try {
     if (!hasDraft.value) await persistActiveSpecimenNow();
     flowerStore.setEnvironmentContextSource(context.source, 'lineage-saved');
-    const relinked = await lineageStore.relinkContext(targetNode, context.source, { contextId: context.id, name: context.name });
-    const affected = new Set(relinked.affectedIds);
-    gardenStore.items = (gardenStore.items as any[]).map((item: any) => affected.has(item.nodeId) ? { ...item, specimen: null } : item) as any;
+    await lineageStore.relinkContext(targetNode, context.source, { contextId: context.id, name: context.name });
     const flower = createRegrownFlower(parentFlower.value);
     if (flower && lineageStore.nodes[targetNode.id]) lineageStore.nodes[targetNode.id] = { ...lineageStore.nodes[targetNode.id], flower };
     draftFlower.value = null;
+    draftLineageNode.value = null;
     labMode.value = 'normal';
     isComparingDraft.value = false;
     isPanelOpen.value = false;
@@ -621,6 +647,7 @@ const restoreNode = async (nodeId) => {
   if (!labActionStates.value.restore.enabled) return;
   await persistActiveSpecimenNow();
   draftFlower.value = null;
+  draftLineageNode.value = null;
   labMode.value = 'normal';
   isComparingDraft.value = false;
   lineageStore.select(nodeId);

@@ -5,8 +5,27 @@ import { ECONOMY, auctionMinimumBid } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
 import { bumpUserRevision, hasVisibleUserChange, notificationWrite, rollUserRecord, userSnapshot } from './_utils/users.js';
 import { tonCatalog, tonGraphScope } from './_utils/tonCatalog.js';
-import { lineageOwnership } from '../src/contracts/lineage.js';
+import {
+  CHAIN_LINK_SOURCE,
+  CONTEXT_LINK_KIND,
+  compositionChainLink,
+  compositionId,
+  createLineageObject,
+  lineageOwnership,
+  normalizeContextLinks,
+  ownsContextObject,
+  ownsLineageObject,
+} from '../src/contracts/lineage.js';
 import { canonicalTonAddress } from '../src/contracts/tonAddress.js';
+import {
+  acquiredContextObject,
+  acquiredLineageObject,
+  chainCompositionRef,
+  contextLink,
+  contextObjectRef,
+  lineageObjectRef,
+  withChainLink,
+} from './_utils/lineageWorkspace.js';
 
 function compareNodeIdentity(left: any, right: any) {
   const leftId = String(left.id ?? left.tonDnaId ?? '');
@@ -30,33 +49,54 @@ function sortNodes(nodes: any[], sort: string) {
   return copy.sort((a, b) => b.createdAt - a.createdAt || compareNodeIdentity(a, b));
 }
 
-function marketNodeForUser(node: any, userId: string) {
-  const ownership = node.lineageNodeId ? lineageOwnership(node, userId) : null;
+function marketNodeForUser(node: any, userId: string, genotype: any, lineageObject: any, contextObject: any) {
+  const contextId = String(node.contextId || node.effectiveContextId || '');
+  const linked = compositionChainLink(lineageObject, contextId);
+  let exactObject = null;
+  if (linked?.tonDnaId === Number(node.tonDnaId)
+    && normalizeContextLinks(lineageObject?.contextLinks).some((link) => link.contextId === contextId)) {
+    try { exactObject = createLineageObject({ ...lineageObject, selectedContextId: contextId }); }
+    catch {}
+  }
+  const ownership = genotype && exactObject
+    ? lineageOwnership(genotype, userId, exactObject, contextObject)
+    : null;
   return { ...node, canSellAccess: Boolean(ownership?.permissions.sellAccess) };
 }
 
 async function marketNodesForUser(nodes: any[], userId: string) {
   const nodeIds = [...new Set(nodes.map((node) => node.lineageNodeId).filter(Boolean).map(String))];
-  const canonical = nodeIds.length
-    ? await db.getAll(...nodeIds.map((nodeId) => db.collection('lineageNodes').doc(nodeId)))
-    : [];
-  const provenance = new Map(canonical.filter((doc) => doc.exists).map((doc) => [doc.id, doc.data() || {}]));
+  const contextIds = [...new Set(nodes.map((node) => node.contextId || node.effectiveContextId).filter(Boolean).map(String))];
+  const [canonical, lineageObjects, contextObjects] = await Promise.all([
+    nodeIds.length ? db.getAll(...nodeIds.map((nodeId) => db.collection('lineageNodes').doc(nodeId))) : [],
+    nodeIds.length ? db.getAll(...nodeIds.map((nodeId) => lineageObjectRef(db, userId, nodeId))) : [],
+    contextIds.length ? db.getAll(...contextIds.map((contextId) => contextObjectRef(db, userId, contextId))) : [],
+  ]);
+  const genotypeMap = new Map(canonical.filter((doc) => doc.exists).map((doc) => [doc.id, { id: doc.id, ...doc.data() }]));
+  const objectMap = new Map(lineageObjects
+    .filter((doc) => doc.exists && ownsLineageObject(doc.data(), userId, doc.id))
+    .map((doc) => [doc.id, doc.data()]));
+  const contextMap = new Map(contextObjects
+    .filter((doc) => doc.exists && ownsContextObject(doc.data(), userId, doc.id))
+    .map((doc) => [doc.id, doc.data()]));
   return nodes.map((node) => {
-    const lineage = provenance.get(String(node.lineageNodeId));
-    return marketNodeForUser(lineage ? {
-      ...node,
-      creatorId: lineage.creatorId,
-      mintedByUserId: lineage.mintedByUserId,
-      ownerUserId: lineage.ownerUserId,
-    } : node, userId);
+    const nodeId = String(node.lineageNodeId || '');
+    const contextId = String(node.contextId || node.effectiveContextId || '');
+    return marketNodeForUser(node, userId, genotypeMap.get(nodeId), objectMap.get(nodeId), contextMap.get(contextId));
   });
 }
 
-async function activeAuctions(nodeIds: unknown[]) {
-  const scopedNodeIds = [...new Set(nodeIds.filter(Boolean).map(String))];
-  if (!scopedNodeIds.length) return new Map();
-  const snapshot = await db.collection('auctions').where('status', '==', 'active').where('nodeId', 'in', scopedNodeIds).get();
-  return new Map(snapshot.docs.map((doc) => [doc.data().nodeId, { id: doc.id, ...doc.data() }]));
+async function activeAuctions(compositionIds: unknown[]) {
+  const scopedCompositionIds = [...new Set(compositionIds.filter(Boolean).map(String))];
+  if (!scopedCompositionIds.length) return new Map();
+  const snapshots = await Promise.all(Array.from({ length: Math.ceil(scopedCompositionIds.length / 30) }, (_, index) => (
+    db.collection('auctions')
+      .where('status', '==', 'active')
+      .where('compositionId', 'in', scopedCompositionIds.slice(index * 30, index * 30 + 30))
+      .get()
+  )));
+  return new Map(snapshots.flatMap((snapshot) => snapshot.docs)
+    .map((doc) => [doc.data().compositionId, { id: doc.id, ...doc.data() }]));
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -71,12 +111,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const tonDnaId = asInteger(graphValue, 0, Number.MAX_SAFE_INTEGER);
         const graph = await tonGraphScope(tonDnaId);
         const projectedNodes = await marketNodesForUser(graph.nodes, userId);
-        const auctions = await activeAuctions(projectedNodes.map((node: any) => node.lineageNodeId));
+        const auctions = await activeAuctions(projectedNodes.map((node: any) => node.compositionId));
         return res.status(200).json({
           ...graph,
           nodes: projectedNodes.map((node: any) => ({
             ...node,
-            auction: node.lineageNodeId ? auctions.get(node.lineageNodeId) || null : null,
+            auction: node.compositionId ? auctions.get(node.compositionId) || null : null,
           })),
         });
       }
@@ -91,10 +131,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const pageSize = 20;
       const chainNodes = await tonCatalog();
       const projectedNodes = await marketNodesForUser(chainNodes, userId);
-      const auctions = await activeAuctions(projectedNodes.map((node: any) => node.lineageNodeId));
+      const auctions = await activeAuctions(projectedNodes.map((node: any) => node.compositionId));
       let nodes = projectedNodes.map((node) => ({
         ...node,
-        auction: node.lineageNodeId ? auctions.get(node.lineageNodeId) || null : null,
+        auction: node.compositionId ? auctions.get(node.compositionId) || null : null,
       }));
       if (filter === 'auction') nodes = nodes.filter((node) => node.auction);
       if (filter === 'sale') nodes = nodes.filter((node) => node.isForSale);
@@ -111,23 +151,47 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'createAuction') {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
+      const contextId = asString(payload.contextId, 'context_id', 80);
+      const tonDnaId = asInteger(payload.tonDnaId, 0, Number.MAX_SAFE_INTEGER);
+      const exactCompositionId = compositionId(nodeId, contextId);
       const openingBid = asInteger(payload.openingBid, 1, 10_000_000);
-      const existing = await db.collection('auctions').where('nodeId', '==', nodeId).where('status', '==', 'active').limit(1).get();
+      const existing = await db.collection('auctions')
+        .where('compositionId', '==', exactCompositionId)
+        .where('status', '==', 'active')
+        .limit(1)
+        .get();
       if (!existing.empty) {
         const active: any = existing.docs[0].data() || {};
         if (String(active.sellerId) === userId && Number(active.openingBid) === openingBid) {
           return res.status(200).json({ auctionId: existing.docs[0].id, endsAt: Number(active.endsAt), repeated: true });
         }
-        throw new ApiError(409, 'auction_exists', 'An active auction already exists for this lineage');
+        throw new ApiError(409, 'auction_exists', 'An active auction already exists for this composition');
       }
       const auctionId = crypto.randomUUID();
       const auctionRef = db.collection('auctions').doc(auctionId);
       const nodeRef = db.collection('lineageNodes').doc(nodeId);
-      const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
+      const objectRef = lineageObjectRef(db, userId, nodeId);
+      const ownedContextRef = contextObjectRef(db, userId, contextId);
+      const compositionRef = chainCompositionRef(db, nodeId, contextId);
       const created = await db.runTransaction(async (tx) => {
-        const [node, gardenDoc] = await Promise.all([tx.get(nodeRef), tx.get(gardenRef)]);
-        if (!node.exists) throw new ApiError(404, 'node_not_found', 'Lineage node not found');
-        const activeAuctionId = node.data()?.activeAuctionId ? String(node.data()?.activeAuctionId) : '';
+        const [node, objectDoc, contextDoc, compositionDoc] = await Promise.all([
+          tx.get(nodeRef),
+          tx.get(objectRef),
+          tx.get(ownedContextRef),
+          tx.get(compositionRef),
+        ]);
+        if (!node.exists || !compositionDoc.exists || Number(compositionDoc.data()?.tonDnaId) !== tonDnaId) {
+          throw new ApiError(404, 'composition_not_found', 'The exact chain composition was not found');
+        }
+        const lineageObject: any = objectDoc.data() || {};
+        const contextObject = contextDoc.data() || null;
+        if (!objectDoc.exists || !ownsLineageObject(lineageObject, userId, nodeId)
+          || !contextDoc.exists || !ownsContextObject(contextObject, userId, contextId)) {
+          throw new ApiError(403, 'workspace_object_required', 'This composition is outside the authenticated workspace');
+        }
+        const activeAuctionId = compositionDoc.data()?.activeAuctionId
+          ? String(compositionDoc.data()?.activeAuctionId)
+          : '';
         if (activeAuctionId) {
           const activeAuction = await tx.get(db.collection('auctions').doc(activeAuctionId));
           const active: any = activeAuction.data() || {};
@@ -135,19 +199,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (String(active.sellerId) === userId && Number(active.openingBid) === openingBid) {
               return { auctionId: activeAuction.id, endsAt: Number(active.endsAt), repeated: true };
             }
-            throw new ApiError(409, 'auction_exists', 'An active auction already exists for this lineage');
+            throw new ApiError(409, 'auction_exists', 'An active auction already exists for this composition');
           }
         }
-        const ownership = lineageOwnership(node.data(), userId, {
-          gardenCopy: gardenDoc.exists,
-          localGarden: gardenDoc.data()?.protection === 'local',
-        });
-        if (!ownership.permissions.sellAccess) {
-          throw new ApiError(403, 'auction_seller_required', 'Only the creator or current owner can auction lineage access');
+        let exactObject: any;
+        try { exactObject = createLineageObject({ ...lineageObject, selectedContextId: contextId }); }
+        catch { throw new ApiError(409, 'context_link_required', 'The auction context is not linked to this workspace genotype'); }
+        const chainLink = compositionChainLink(exactObject, contextId);
+        const ownership = lineageOwnership({ id: node.id, ...node.data() }, userId, exactObject, contextObject);
+        if (!ownership.permissions.sellAccess || chainLink?.tonDnaId !== tonDnaId) {
+          throw new ApiError(403, 'auction_seller_required', 'The exact chain composition is not owned in this workspace');
         }
         tx.create(auctionRef, {
           id: auctionId,
+          compositionId: exactCompositionId,
           nodeId,
+          contextId,
+          tonDnaId,
           sellerId: userId,
           openingBid,
           highestBid: 0,
@@ -157,7 +225,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           createdAt: now,
           endsAt: now + ECONOMY.auctionDurationMs,
         });
-        tx.update(nodeRef, { activeAuctionId: auctionId, updatedAt: now });
+        tx.update(compositionRef, { activeAuctionId: auctionId, updatedAt: now });
         return { auctionId, endsAt: now + ECONOMY.auctionDurationMs, repeated: false };
       });
       return res.status(200).json(created);
@@ -219,7 +287,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const bidCount = Math.max(0, Number(auction.bidCount) || 0) + 1;
         tx.update(auctionRef, { highestBid: amount, highestBidderId: userId, bidCount, endsAt, updatedAt: now });
         tx.create(auctionRef.collection('bids').doc(`${bidCount}-${userId}`), { bidderId: userId, amount, createdAt: now });
-        tx.update(db.collection('lineageNodes').doc(auction.nodeId), { bidCount, updatedAt: now });
+        tx.update(db.collection('chainCompositions').doc(String(auction.compositionId)), { bidCount, updatedAt: now });
         return { bidder, repeated: false };
       });
       return res.status(200).json({ auctionId, amount, repeated: bidResult.repeated, user: userSnapshot(bidResult.bidder, now) });
@@ -231,13 +299,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const canceled = await db.runTransaction(async (tx) => {
         const auction = await tx.get(auctionRef);
         if (!auction.exists || auction.data()?.sellerId !== userId) throw new ApiError(403, 'auction_seller_required', 'Only the seller can cancel this auction');
+        const compositionRef = db.collection('chainCompositions').doc(String(auction.data()?.compositionId || ''));
         if (auction.data()?.status === 'canceled') {
-          tx.update(db.collection('lineageNodes').doc(String(auction.data()?.nodeId)), { activeAuctionId: null, updatedAt: now });
+          tx.update(compositionRef, { activeAuctionId: null, updatedAt: now });
           return { repeated: true };
         }
         if (auction.data()?.status !== 'active' || Number(auction.data()?.bidCount) > 0) throw new ApiError(409, 'auction_not_cancelable', 'Auction cannot be canceled after a bid');
         tx.update(auctionRef, { status: 'canceled', canceledAt: now });
-        tx.update(db.collection('lineageNodes').doc(String(auction.data()?.nodeId)), { activeAuctionId: null, updatedAt: now });
+        tx.update(compositionRef, { activeAuctionId: null, updatedAt: now });
         return { repeated: false };
       });
       return res.status(200).json({ auctionId, canceled: true, repeated: canceled.repeated });
@@ -249,17 +318,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const initial = await auctionRef.get();
       if (!initial.exists) throw new ApiError(404, 'auction_not_found', 'Auction not found');
       const initialAuction: any = initial.data() || {};
-      const winnerRef = initialAuction.highestBidderId ? db.collection('users').doc(String(initialAuction.highestBidderId)) : null;
+      const winnerRef = initialAuction.highestBidderId
+        ? db.collection('users').doc(String(initialAuction.highestBidderId))
+        : null;
       const sellerRef = db.collection('users').doc(String(initialAuction.sellerId));
-      const nodeRef = db.collection('lineageNodes').doc(String(initialAuction.nodeId));
-      const entitlementRef = winnerRef?.collection('entitlements').doc(String(initialAuction.nodeId)) || null;
+      const nodeId = String(initialAuction.nodeId || '');
+      const contextId = String(initialAuction.contextId || '');
+      const exactCompositionId = compositionId(nodeId, contextId);
+      if (exactCompositionId !== String(initialAuction.compositionId || '')) {
+        throw new ApiError(409, 'auction_composition_invalid', 'Auction composition identity is invalid');
+      }
+      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      const canonicalContextRef = db.collection('chemicalContexts').doc(contextId);
+      const compositionRef = db.collection('chainCompositions').doc(exactCompositionId);
+      const winnerObjectRef = winnerRef ? lineageObjectRef(db, winnerRef.id, nodeId) : null;
+      const winnerContextRef = winnerRef ? contextObjectRef(db, winnerRef.id, contextId) : null;
 
       const settlement = await db.runTransaction(async (tx) => {
-        const [auctionDoc, sellerDoc, winnerDoc, nodeDoc] = await Promise.all([
+        const [auctionDoc, sellerDoc, winnerDoc, nodeDoc, contextDoc, compositionDoc, winnerObjectDoc, winnerContextDoc] = await Promise.all([
           tx.get(auctionRef),
           tx.get(sellerRef),
           winnerRef ? tx.get(winnerRef) : Promise.resolve(null),
           tx.get(nodeRef),
+          tx.get(canonicalContextRef),
+          tx.get(compositionRef),
+          winnerObjectRef ? tx.get(winnerObjectRef) : Promise.resolve(null),
+          winnerContextRef ? tx.get(winnerContextRef) : Promise.resolve(null),
         ]);
         const auction: any = auctionDoc.data() || {};
         if (auction.status === 'settled') {
@@ -274,21 +358,61 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             bumpUserRevision(callerUser);
             tx.set(caller!.ref, callerUser);
           }
-          tx.update(nodeRef, { activeAuctionId: null, updatedAt: now });
+          if (compositionDoc.exists) tx.update(compositionRef, { activeAuctionId: null, updatedAt: now });
           return {
             repeated: true,
             winnerId: auction.highestBidderId,
             user: callerUser ? userSnapshot(callerUser, now) : undefined,
           };
         }
-        if (auction.status !== 'active' || Number(auction.endsAt) > now) throw new ApiError(409, 'auction_not_ended', 'Auction has not ended');
+        if (auction.status !== 'active' || Number(auction.endsAt) > now) {
+          throw new ApiError(409, 'auction_not_ended', 'Auction has not ended');
+        }
         if (!sellerDoc.exists) throw new ApiError(409, 'seller_missing', 'Auction seller is unavailable');
+        if (!nodeDoc.exists || !contextDoc.exists || !compositionDoc.exists
+          || Number(compositionDoc.data()?.tonDnaId) !== Number(auction.tonDnaId)) {
+          throw new ApiError(409, 'auction_composition_missing', 'Auction chain composition is unavailable');
+        }
 
-        if (!winnerDoc?.exists || !winnerRef || !entitlementRef) {
+        if (!winnerDoc?.exists || !winnerRef || !winnerObjectRef || !winnerContextRef) {
           tx.update(auctionRef, { status: 'settled', settledAt: now, settlement: 'no-bids' });
-          tx.update(nodeRef, { activeAuctionId: null, updatedAt: now });
+          tx.update(compositionRef, { activeAuctionId: null, updatedAt: now });
           return { winnerId: null };
         }
+
+        const existingObject: any = winnerObjectDoc?.data() || null;
+        const existingContext: any = winnerContextDoc?.data() || null;
+        if (winnerObjectDoc?.exists && !ownsLineageObject(existingObject, winnerRef.id, nodeId)) {
+          throw new ApiError(409, 'workspace_object_conflict', 'The winner workspace genotype identity is invalid');
+        }
+        if (winnerContextDoc?.exists && !ownsContextObject(existingContext, winnerRef.id, contextId)) {
+          throw new ApiError(409, 'context_object_conflict', 'The winner workspace context identity is invalid');
+        }
+        let nextObject = winnerObjectDoc?.exists
+          ? createLineageObject({
+              ...existingObject,
+              contextLinks: normalizeContextLinks([
+                ...(existingObject.contextLinks || []),
+                contextLink(contextId, CONTEXT_LINK_KIND.EXPLICIT, null, now),
+              ]),
+              updatedAt: now,
+            })
+          : acquiredLineageObject(nodeId, contextId, winnerRef.id, Number(auction.tonDnaId), now);
+        nextObject = createLineageObject({
+          ...nextObject,
+          previewsByContext: {
+            ...(nextObject.previewsByContext || {}),
+            ...(compositionDoc.data()?.preview ? { [contextId]: compositionDoc.data()?.preview } : {}),
+          },
+          updatedAt: now,
+        });
+        nextObject = withChainLink(nextObject, {
+          nodeId,
+          contextId,
+          tonDnaId: Number(auction.tonDnaId),
+          source: CHAIN_LINK_SOURCE.ACQUISITION,
+          linkedAt: now,
+        });
 
         const highestBid = Math.max(0, Number(auction.highestBid) || 0);
         const fee = Math.floor(highestBid * ECONOMY.auctionFeeBps / 10_000);
@@ -302,19 +426,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         tx.set(sellerRef, seller);
         tx.set(winnerRef, winner);
-        tx.set(entitlementRef, { nodeId: auction.nodeId, source: 'coin-auction', auctionId, acquiredAt: now }, { merge: true });
-        tx.update(nodeRef, { accessCount: Math.max(0, Number(nodeDoc.data()?.accessCount) || 0) + 1, activeAuctionId: null, updatedAt: now });
-        tx.update(auctionRef, { status: 'settled', settledAt: now, protocolFeeCoins: fee, sellerProceedsCoins: highestBid - fee });
-        notificationWrite(tx, db, sellerRef.id, `auction-sold-${auctionId}`, {
-          type: 'auction', title: 'Lineage access sold', message: `Auction settled for ${highestBid} coins.`
+        tx.set(winnerObjectRef, nextObject);
+        if (!winnerContextDoc?.exists) tx.create(winnerContextRef, acquiredContextObject(contextId, winnerRef.id, now));
+        tx.update(compositionRef, {
+          accessCount: Math.max(0, Number(compositionDoc.data()?.accessCount) || 0) + 1,
+          activeAuctionId: null,
+          updatedAt: now,
+        });
+        tx.update(auctionRef, {
+          status: 'settled',
+          settledAt: now,
+          protocolFeeCoins: fee,
+          sellerProceedsCoins: highestBid - fee,
+        });
+        notificationWrite(tx, db, sellerRef.id, 'auction-sold-' + auctionId, {
+          type: 'auction', title: 'Lineage access sold', message: 'Auction settled for ' + highestBid + ' coins.'
         }, now);
-        notificationWrite(tx, db, winnerRef.id, `auction-won-${auctionId}`, {
-          type: 'auction', title: 'Auction won', message: 'Permanent lineage access is now available in the Lab.'
+        notificationWrite(tx, db, winnerRef.id, 'auction-won-' + auctionId, {
+          type: 'auction', title: 'Auction won', message: 'A genotype and context app copy is now available in the Lab.'
         }, now);
         return {
           winnerId: winnerRef.id,
           highestBid,
           fee,
+          acquiredNodeId: userId === winnerRef.id ? nodeId : undefined,
           user: userId === sellerRef.id ? userSnapshot(seller, now) : userId === winnerRef.id ? userSnapshot(winner, now) : undefined,
         };
       });

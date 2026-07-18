@@ -4,10 +4,10 @@ import exampleGenotypes from "../data/exampleGenotypes.json";
 import { Flower } from "../flower/flower";
 import { Chemical } from "../flower/chemical";
 import {
-  CONTEXT_CHEMISTRY_VERSION,
   contextContractFromSource,
   contextSourceFromContract,
   generateContextContract,
+  isContextChemistryVersion,
 } from "../flower/contextChemistry.js";
 import { Genotype, Gene } from "../flower/genotype";
 import { config } from "../config";
@@ -321,11 +321,19 @@ export const useFlowerStore = defineStore("flower", () => {
   };
 
   const setEnvironmentContextSource = (source, kind = "saved") => {
+    const previousEditorEnvelope = kind === "editor"
+      ? environmentContextSource.value?.find((item) => item?.context)?.context
+      : null;
     const normalized = cloneContextSource(source);
     const stored = normalized?.length ? normalized : null;
+    const envelope = stored?.find((item) => item?.context)?.context || previousEditorEnvelope;
+    if (stored?.length && envelope) {
+      for (const item of stored) delete item.context;
+      stored[0].context = JSON.parse(JSON.stringify(envelope));
+    }
     environmentContextSource.value = stored;
     environmentContextSourceKind.value = stored ? kind : "generated";
-    const hasReplayEnvelope = stored?.some((item) => item?.context?.version === CONTEXT_CHEMISTRY_VERSION);
+    const hasReplayEnvelope = stored?.some((item) => isContextChemistryVersion(item?.context?.version));
     if (hasReplayEnvelope) {
       const contract = contextContractFromSource(stored);
       setContextFluxRate(contract.fluxRate);
@@ -469,13 +477,27 @@ export const useFlowerStore = defineStore("flower", () => {
     const contextOverrideHash = options.contextOverrideHash
       ? BigInt(`0x${String(options.contextOverrideHash).replace(/^0x/, "")}`)
       : null;
-    const effectiveContextHash = options.effectiveContextHash
-      ? BigInt(`0x${String(options.effectiveContextHash).replace(/^0x/, "")}`)
-      : null;
+    const effectiveContextId = String(options.effectiveContextHash || '').replace(/^0x/, '').toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(effectiveContextId)) throw new Error("The selected chemical context identity is invalid.");
+    const effectiveContextHash = BigInt(`0x${effectiveContextId}`);
+    const thumbnailHashHex = String(options.thumbnailHash || '').replace(/^0x/, '').toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(thumbnailHashHex) || /^0+$/.test(thumbnailHashHex)) {
+      throw new Error("Minting requires a pinned thumbnail for this exact flower composition.");
+    }
+    const thumbnailHash = BigInt(`0x${thumbnailHashHex}`);
     const expectedParentIds = [...(options.parentDnaIds || [])].map((id) => BigInt(id)).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
     const expectedPrimaryParentId = options.primaryParentDnaId === null || options.primaryParentDnaId === undefined
       ? null
       : BigInt(options.primaryParentDnaId);
+    const protocol = await contract.getGetProtocolConfig();
+    if (protocol.version !== 4n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
+      throw new Error(`The configured DNA contract uses unsupported protocol v${protocol.version}.`);
+    }
+    const contextExists = await contract.getHasContext(effectiveContextHash);
+    const contextData = contextExists ? null : options.contextData;
+    if (!contextExists && (typeof contextData !== 'string' || !contextData)) {
+      throw new Error("The canonical chemical context is required for its first TON registration.");
+    }
     const message = {
       $$type: "DeployDna",
       queryId: BigInt(Date.now()),
@@ -483,15 +505,16 @@ export const useFlowerStore = defineStore("flower", () => {
       parentDnaIds: parents,
       primaryParentDnaId: options.primaryParentDnaId === null || options.primaryParentDnaId === undefined ? null : BigInt(options.primaryParentDnaId),
       contextOverrideHash,
+      contextData,
+      thumbnailHash,
     };
     const body = beginCell().store(storeDeployDna(message)).endCell();
     const decoded = loadDeployDna(body.beginParse());
-    if (decoded.dnaData !== genotypeHex || decoded.parentDnaIds.size !== parents.size) {
+    if (decoded.dnaData !== genotypeHex
+      || decoded.parentDnaIds.size !== parents.size
+      || decoded.contextData !== contextData
+      || decoded.thumbnailHash !== thumbnailHash) {
       throw new Error("The DNA mint payload could not be encoded safely.");
-    }
-    const protocol = await contract.getGetProtocolConfig();
-    if (protocol.version !== 3n) {
-      throw new Error(`The configured DNA contract uses unsupported protocol v${protocol.version}.`);
     }
     if (expectedPrimaryParentId !== null && !parents.has(expectedPrimaryParentId)) {
       throw new Error("The primary parent is missing from the DNA ancestry.");
@@ -507,10 +530,11 @@ export const useFlowerStore = defineStore("flower", () => {
         throw new Error(`Parent DNA ${parentId} could not be verified in the configured contract.`);
       }
     }
+    const mintValue = await contract.getGetMintValue(genotypeHex, effectiveContextHash, contextData);
     await options.onPrepared?.({ startDnaId: Number(startId) });
     let signed;
     try {
-      signed = await sendContractMessage(tonConnectUI, body, toNano("0.1"), wallet.toRawString());
+      signed = await sendContractMessage(tonConnectUI, body, mintValue, wallet.toRawString());
     } catch (error) {
       await options.onCancelled?.().catch(() => {});
       throw error;
@@ -522,7 +546,8 @@ export const useFlowerStore = defineStore("flower", () => {
       return entry.owner.equals(wallet)
         && entry.dnaData === genotypeHex
         && entry.contextOverrideHash === contextOverrideHash
-        && (effectiveContextHash === null || entry.effectiveContextHash === effectiveContextHash)
+        && entry.effectiveContextHash === effectiveContextHash
+        && entry.thumbnailHash === thumbnailHash
         && entry.primaryParentDnaId === expectedPrimaryParentId
         && parentIds.length === expectedParentIds.length
         && parentIds.every((id, index) => id === expectedParentIds[index]);

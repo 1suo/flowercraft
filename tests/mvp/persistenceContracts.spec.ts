@@ -65,7 +65,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phytoLabSource).toMatch(/mint\.status\) === 'disconnected'[\s\S]*openModal/);
     expect(gardenTabSource).toMatch(/tonConnectionState\(tonConnectUI\?\.account\)[\s\S]*walletReady: tonConnection\.value\.ready/);
     expect(gardenTabSource).toMatch(/if \(!actionsFor\(item\)\.collect\.enabled\)/);
-    expect(lineageStoreSource).toMatch(/const connection = flowerStore\.tonConnectionState\(tonConnectUI\?\.account\)[\s\S]*if \(!connection\.ready[\s\S]*await persistenceQueue/);
+    expect(lineageStoreSource).toMatch(/mintSelected[\s\S]*tonConnectionState\(tonConnectUI\?\.account\)[\s\S]*!connection\.ready[\s\S]*ensurePersisted\(selectedNodeId\.value\)[\s\S]*lineageAction\('prepareMint'/);
     expect(bioWorkerSource).toMatch(/capacityBlockedRequired[\s\S]*growth\?\.capacityBlockedRequired[\s\S]*type: 'growComplete'/);
     expect(phytoLabSource).toMatch(/growthUnavailable = computed[\s\S]*growthCapacityBlocked\.value[\s\S]*capacityBlockedRequired[\s\S]*gameAction\('refillGrowth'\)[\s\S]*growthCapacityBlocked\.value = false/);
   });
@@ -98,74 +98,61 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageStoreSource).toMatch(/branchTipNodeId[\s\S]*displayPath = computed/);
     expect(lineageStoreSource).toMatch(/if \(!displayPath\.value\.some[\s\S]*branchTipNodeId\.value = nodeId/);
     expect(gardenStoreSource).toMatch(/const inventory = computed[\s\S]*specimen\?\.bakedMesh[\s\S]*localOnly: true/);
-    expect(gardenStoreSource).toMatch(/if \(slotIndex !== null && !serverItem\?\.serverSynced[\s\S]*lineageAction\('saveGarden'[\s\S]*lineageAction\('setGardenSlot'/);
-    expect(lineageStoreSource).toMatch(/ensurePersisted = async[\s\S]*primaryParentNodeId\) await ensurePersisted[\s\S]*lineageAction\('claimLocalNode'[\s\S]*not persisted\|not found[\s\S]*lineageAction\('saveNode'/);
+    expect(gardenStoreSource).toMatch(/if \(slotIndex !== null && \(!serverItem\?\.serverSynced \|\| serverItem\.contextId !== selectedContextId\)\)[\s\S]*lineageAction\('saveGarden'[\s\S]*lineageAction\('setGardenSlot'/);
+    expect(lineageStoreSource).toMatch(/ensurePersisted = async[\s\S]*!node\.ownership\?\.owned[\s\S]*for \(const parentId of node\.parentNodeIds[\s\S]*lineageAction\('saveNode'/);
     expect(gardenStoreSource).toMatch(/ensurePersisted\(node\.id\)[\s\S]*lineageAction\('saveGarden'/);
   });
 
-  it('keeps minted DNA canonical while users own independent copies and local branches', () => {
+  it('keeps canonical genotype data immutable while mint and acquisition preserve app objects', () => {
     const acquireTonSource = lineageApiSource.match(/if \(action === 'acquireTon'\)([\s\S]*?)if \(action === 'loadNode'\)/)?.[1] || '';
-    expect(lineageStoreSource).toMatch(/for \(let pathIndex = 0; pathIndex < localPath\.length; pathIndex \+= 1\)[\s\S]*if \(node\.tonDnaId !== null && node\.tonDnaId !== undefined\) continue;/);
-    expect(lineageApiSource).toMatch(/locallyOwned = owned\.docs\.filter\([\s\S]*\.tonDnaId === null/);
-    expect(lineageApiSource).toMatch(/minted_node_immutable/);
-    expect(lineageApiSource).toMatch(/lineageOwnership\(node, userId, \{ entitlement: entitlementDoc\.exists, gardenCopy: gardenDoc\.exists \}\)[\s\S]*ownership\.permissions\.extend/);
-    expect(lineageApiSource).toMatch(/tonDnaId,[\s\S]{0,180}ownerUserId: null/);
-    expect(acquireTonSource).not.toMatch(/ownerUserId: userId/);
-    expect(acquireTonSource).toMatch(/existingEntitlement\.exists \? 0 : 1/);
+    expect(lineageApiSource).toMatch(/if \(existingNode\.exists\)[\s\S]*immutableGenotypeEqual\(existingNode\.data\(\), node\)[\s\S]*immutable_genotype_conflict/);
+    expect(lineageApiSource).toMatch(/tx\.create\(nodeRef, node\)[\s\S]*tx\.create\(objectRef, lineageObject\)/);
+    expect(acquireTonSource).toMatch(/acquiredLineageObject\(nodeId, contextId, userId, tonDnaId, now\)/);
+    expect(acquireTonSource).toMatch(/acquiredContextObject\(contextId, userId, now\)/);
+    expect(acquireTonSource).toMatch(/withChainLink\([\s\S]*CHAIN_LINK_SOURCE\.ACQUISITION/);
+    expect(acquireTonSource).not.toMatch(/tx\.(update|set)\(nodeDoc\.ref|entitlement|ownerUserId: userId/);
   });
 
-  it('reconciles stale retained UUIDs without surfacing ownership conflicts', () => {
-    expect(lineageApiSource).toMatch(/payload\.reconcileLocal !== false/);
-    expect(lineageApiSource).toMatch(/canonicalized: true/);
-    expect(lineageApiSource).toMatch(/replacesNodeId = requestedNodeId[\s\S]*nodeId = crypto\.randomUUID\(\)/);
-    expect(lineageApiSource).toMatch(/staleKeylessGenotype = !isMinted && !existing\.ownershipKeyHash[\s\S]*existingGenotype !== genotypeHex[\s\S]*staleKeylessGenotype/);
-    expect(lineageStoreSource).toMatch(/const rekeyLocalNode = async[\s\S]*candidate\.parentNodeIds = candidate\.parentNodeIds\.map[\s\S]*selectedNodeId\.value = newId/);
-    expect(lineageStoreSource).toMatch(/not persisted\|not found\|genotype does not match\|genotype_mismatch/);
-    expect(lineageStoreSource.match(/reconcileLocal: true/g)?.length).toBeGreaterThanOrEqual(4);
-    expect(lineageApiSource).toMatch(/previousParentNodeIds[\s\S]*removedParentIds[\s\S]*addedParentIds[\s\S]*parentNodeIds,[\s\S]*primaryParentNodeId,[\s\S]*rootNodeId,[\s\S]*generation,[\s\S]*contextOverrideId,[\s\S]*effectiveContextId/);
-    expect(lineageApiSource).toMatch(/removedParents\.forEach[\s\S]*childCount:[\s\S]*- 1[\s\S]*addedParentIds\.includes[\s\S]*childCount:[\s\S]*\+ 1/);
+  it('uses stable UUID identities and rejects identity collisions instead of rewriting local objects', () => {
+    expect(lineageApiSource).toMatch(/nodeId = payload\.nodeId \? canonicalNodeId\(payload\.nodeId\) : crypto\.randomUUID\(\)/);
+    expect(lineageApiSource).toMatch(/Node id must be a UUID v4/);
+    expect(lineageApiSource).toMatch(/immutable_genotype_conflict/);
+    expect(`${lineageApiSource}\n${lineageStoreSource}`).not.toMatch(/reconcileLocal|rekeyLocalNode|ownershipKeyHash|claimLocalNode/);
   });
 
-  it('proves retained ancestor ownership during mint preflight', () => {
-    expect(lineageStoreSource).toMatch(/const ownershipKeys = Object\.fromEntries\(localPath[\s\S]*\^\[0-9a-f\]\{64\}\$[\s\S]*lineageAction\('prepareMint',[\s\S]*ownershipKeys/);
-    expect(lineageApiSource).toMatch(/action === 'prepareMint'[\s\S]*ownershipKeys\[cursor\][\s\S]*ownershipKeyHash\(ownershipKey\)[\s\S]*ownershipKey: holdsKey[\s\S]*locallyOwned \|\| holdsKey/);
+  it('preflights complete ancestry through explicit workspace objects parent first', () => {
+    expect(lineageApiSource).toMatch(/action === 'prepareMint'[\s\S]*const visit = async[\s\S]*workspaceBundle\(userId, currentId\)[\s\S]*for \(const parentId[\s\S]*await visit\(String\(parentId\)\)[\s\S]*ordered\.push/);
+    expect(lineageStoreSource).toMatch(/prepareMint[\s\S]*queue = \(prepared\.nodes[\s\S]*for \(let index = 0; index < queue\.length/);
+    expect(`${lineageApiSource}\n${lineageStoreSource}`).not.toMatch(/ownershipKeys|holdsKey|mint boundary|orphan root/);
   });
 
-  it('repairs a retained mint boundary whose parent has no chemical context', () => {
-    expect(lineageStoreSource).toMatch(/inheritedContextMissing = primaryParentNodeId && !nodes\.value\[primaryParentNodeId\]\?\.effectiveContextId[\s\S]*!contextOverrideId && \(!primaryParentNodeId \|\| inheritedContextMissing\)[\s\S]*persistContext\(node\.contextSource/);
+  it('authorizes and mutates Garden state through the exact retained composition', () => {
+    expect(lineageApiSource).toMatch(/action === 'saveGarden'[\s\S]*contextObjectRef\(db, userId, contextId\)[\s\S]*ownership\.permissions\.place/);
+    expect(lineageApiSource).toMatch(/compositionId: compositionId\(nodeId, contextId\)/);
+    expect(gardenStoreSource).toMatch(/persistedNode = await lineageStore\.ensurePersisted\(node\.id\)[\s\S]*contextId: selectedContextId[\s\S]*lineageAction\('setGardenSlot', \{[\s\S]*contextId: selectedContextId/);
   });
 
-  it('uses retained Garden access and resolved lineage ids for placement', () => {
-    expect(lineageApiSource).toMatch(/action === 'saveGarden'[\s\S]*lineageOwnership\(node, userId,[\s\S]*ownership\.permissions\.place/);
-    expect(gardenStoreSource).toMatch(/persistedNode = await lineageStore\.ensurePersisted\(node\.id\)[\s\S]*placementNodeId = persistedNode\.id[\s\S]*nodeId: placementNodeId/);
-    expect(gardenStoreSource).toMatch(/lineageAction\('setGardenSlot', \{ nodeId: placementNodeId, slotIndex \}\)/);
+  it('does not infer Lab ownership from Garden, provenance, or catalog visibility', () => {
+    const listSource = lineageApiSource.match(/if \(action === 'listUserLineages'\)([\s\S]*?)if \(action === 'listGarden'\)/)?.[1] || '';
+    expect(listSource).toMatch(/collection\('lineageObjects'\)/);
+    expect(listSource).toMatch(/ownsLineageObject/);
+    expect(listSource).not.toMatch(/collection\('garden'\)|creatorId|createdByUserId|mintedByUserId|entitlement/);
+    expect(lineageStoreSource).toMatch(/localRecords[\s\S]*lineage\.lineageObject[\s\S]*lineage\.contextObject[\s\S]*normalizedLineage\.ownership\.owned/);
   });
 
-  it('treats every retained Garden record as a user copy across bootstrap, loading, and branching', () => {
-    expect(lineageApiSource).toMatch(/action === 'listUserLineages'[\s\S]*gardenCopies[\s\S]*userRef\.collection\('garden'\)/);
-    expect(lineageApiSource).toMatch(/parentGardenRefs[\s\S]*gardenCopies[\s\S]*retainedCopy[\s\S]*lineageOwnership\(parent, userId[\s\S]*permissions\.extend/);
-    expect(lineageApiSource).toMatch(/action === 'loadNode'[\s\S]*lineageOwnership\(node, userId,[\s\S]*permissions\.view/);
-    expect(lineageStoreSource).toMatch(/const resolvedId = saved\.node\.id !== node\.id[\s\S]*nodes\.value\[resolvedId\]/);
-    expect(lineageStoreSource).toMatch(/localPath\[pathIndex\] = nodes\.value\[resolvedId\]/);
-    expect(lineageStoreSource).toMatch(/let node = nodes\.value\[unminted\[index\]\.id\] \|\| unminted\[index\][\s\S]*lineageAction\('recoverTon', \{ nodeId: node\.id/);
+  it('records each confirmed exact composition mint idempotently', () => {
+    expect(gameApiSource).toMatch(/mintedNodeId = action === 'recordMint'[\s\S]*mintedContextId[\s\S]*`mint-\$\{mintedNodeId\}-\$\{mintedContextId\}`/);
+    expect(gameApiSource).toMatch(/case 'recordMint':[\s\S]*compositionChainLink\(lineageObject, mintedContextId\)[\s\S]*mint_not_confirmed[\s\S]*mint_creator_required/);
+    expect(lineageStoreSource).toMatch(/gameAction\([\s\S]*'recordMint',[\s\S]*contextId: node\.selectedContextId[\s\S]*`mint-\$\{node\.id\}-\$\{node\.selectedContextId\}`/);
   });
 
-  it('records each confirmed creator mint idempotently from authoritative TON attachment', () => {
-    expect(gameApiSource).toMatch(/mintedNodeId = action === 'recordMint'[\s\S]*`mint-\$\{mintedNodeId\}`/);
-    expect(gameApiSource).toMatch(/case 'recordMint':[\s\S]*mint_not_confirmed[\s\S]*mint_creator_required/);
-    expect(lineageStoreSource).toMatch(/gameAction\('recordMint',[\s\S]*`mint-\$\{node\.id\}`/);
-  });
-
-  it('canonicalizes equivalent genotype encodings before identity checks', () => {
+  it('canonicalizes genotype encoding once and enforces immutable identity on retries', () => {
     expect(lineageApiSource).toMatch(/function canonicalGenotypeHex[\s\S]*typeof value !== 'string'[\s\S]*\/\^\[0-9a-f\]\+\$\/[\s\S]*Genotype\.fromHexString\(raw\)\.toHexString\(\)/);
     expect(lineageApiSource).not.toMatch(/asString\(value, 'genotype'/);
-    expect(lineageApiSource).toMatch(/action === 'claimLocalNode'[\s\S]*Promise\.all\(\[tx\.get\(nodeRef\), tx\.get\(gardenRef\)\]\)[\s\S]*ownsLegacyNode = lineageOwnership\(node, userId,[\s\S]*localGarden:[\s\S]*permissions\.delete[\s\S]*if \(!node\.ownershipKeyHash && !ownsLegacyNode/);
-    expect(lineageApiSource).toMatch(/!node\.ownershipKeyHash && ownsLegacyNode && retainedGenotype[\s\S]*\? retainedGenotype/);
     expect(lineageApiSource).toMatch(/function comparableGenotypeHex[\s\S]*catch \{[\s\S]*value\.trim\(\)/);
-    expect(lineageApiSource).toMatch(/action === 'saveNode'[\s\S]*genotypeHex = comparableGenotypeHex\(payload\.genotypeHex\)/);
-    expect(lineageApiSource).not.toMatch(/action === 'saveNode'[\s\S]{0,120}canonicalGenotypeHex\(payload\.genotypeHex\)/);
-    expect(lineageApiSource).toMatch(/if \(existingNode\.exists\)[\s\S]*hasOwnershipKey = Boolean\(existing\.ownershipKeyHash && existing\.ownershipKeyHash === keyHash\)[\s\S]*ownership = lineageOwnership\(existing, userId, \{ ownershipKey: hasOwnershipKey \}\)[\s\S]*if \(!ownership\.permissions\.delete\) throw new ApiError\(409, 'node_id_conflict'/);
-    expect(lineageApiSource).toMatch(/existing\.ownershipKeyHash !== keyHash && !metadataOwnership\.permissions\.delete[\s\S]*ownerUserId: userId,[\s\S]*ownershipKeyHash: keyHash/);
+    expect(lineageApiSource).toMatch(/action === 'saveNode'[\s\S]*genotypeHex = canonicalGenotypeHex\(payload\.genotypeHex\)/);
+    expect(lineageApiSource).toMatch(/if \(existingNode\.exists\)[\s\S]*immutableGenotypeEqual[\s\S]*workspace_object_conflict/);
+    expect(lineageApiSource).not.toMatch(/claimLocalNode|ownershipKey|staleKeylessGenotype|metadataOwnership/);
   });
 
   it('keeps the locally hydrated Garden usable when server reconciliation fails', () => {
@@ -174,7 +161,7 @@ describe('non-destructive lineage and Garden persistence', () => {
   });
 
   it('keeps relaxed coordinates client-only and reconstructs missing Garden meshes', () => {
-    expect(lineageApiSource).toMatch(/function serverGardenRecord[\s\S]*bakedMesh: _bakedMesh[\s\S]*version: 1, biology: rawSpecimen\.biology/);
+    expect(lineageApiSource).toMatch(/function serverGardenRecord[\s\S]*bakedMesh: _bakedMesh, specimen: _specimen[\s\S]*clean = \(candidate[\s\S]*version: 1, biology: candidate\.biology/);
     expect(lineageApiSource).not.toMatch(/record = \{[\s\S]{0,900}\bbakedMesh,/);
     expect(gardenStoreSource).toMatch(/specimen: toServerSpecimenRecord\(durableSpecimen\)/);
     expect(gardenStoreSource.match(/specimen: toServerSpecimenRecord\(durableSpecimen\)/g)).toHaveLength(2);
@@ -183,23 +170,29 @@ describe('non-destructive lineage and Garden persistence', () => {
   });
 
   it('uses plain worker payloads and keeps current Garden meshes out of the retained target cache', () => {
-    expect(gardenStoreSource).toMatch(/postMessage\(\{ nodeId: item\.nodeId, biology: toPlainJson\(item\.specimen\.biology\) \}\)/);
-    expect(gardenStoreSource).toMatch(/postMessage\(\{ nodeId: item\.nodeId, biology: toPlainJson\(biology\), steps, initialize \}\)/);
-    expect(gardenStoreSource).toMatch(/retainedTargetMesh \|\| previous\?\.targetBakedMesh/);
-    expect(gardenStoreSource).toMatch(/cachedTargetAge === targetAge/);
+    expect(gardenStoreSource).toMatch(/postMessage\(\{ requestId, nodeId, contextId, biology: toPlainJson\(item\.specimen\.biology\) \}\)/);
+    expect(gardenStoreSource).toMatch(/postMessage\(\{ requestId, nodeId, contextId, biology: toPlainJson\(biology\), steps, initialize \}\)/);
+    expect(gardenStoreSource).toMatch(/currentKey !== pending\.geometryKey[\s\S]*Garden composition changed during relaxation/);
+    expect(gardenStoreSource).toMatch(/currentSourceKey !== pending\.sourceKey[\s\S]*current\.growthRevision/);
     expect(gardenStoreSource).not.toMatch(/targetBakedMesh: lineage \? \(item\.targetBakedMesh \|\| item\.bakedMesh\)/);
   });
 
   it('treats Garden mesh data as client cache while biology remains the placement target', () => {
     expect(gardenStoreSource).toMatch(/targetSpecimen: specimen/);
     expect(gardenStoreSource.match(/targetSpecimen: specimen/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(gardenStoreSource).toMatch(/const biology = initialize[\s\S]*item\.targetSpecimen\?\.biology/);
+    expect(gardenStoreSource).toMatch(/const growthBiology = \(item, initialize\) => initialize[\s\S]*item\.targetSpecimen\?\.biology/);
     expect(gardenStoreSource).toMatch(/const initializeGrowth = async[\s\S]*runGrowth\(item, 0, true\)[\s\S]*initializeGardenGrowth/);
     expect(gardenStoreSource).toMatch(/const advanceDue = async[\s\S]*!item\.growthInitialized[\s\S]*initializeGrowth\(item\)/);
     expect(gardenStoreSource).toMatch(/cacheMesh\(serverItem[\s\S]*bakedMesh\)/);
-    expect(gardenStoreSource).toMatch(/saveGardenSpecimen\(String\(mainStore\.profile\?\.id \|\| 'local'\), updated\.nodeId, initialized\.specimen\)/);
-    expect(gardenStoreSource).toMatch(/targetBakedMesh = targetSpecimen\?\.bakedMesh[\s\S]*bakedMesh: initialized\.specimen\.bakedMesh \|\| targetBakedMesh[\s\S]*cacheMesh\(updated, null, targetBakedMesh\)/);
-    expect(gardenStoreSource).toMatch(/bakedMesh: specimen\.bakedMesh \|\| item\.bakedMesh/);
+    expect(gardenStoreSource).toMatch(/saveGardenSpecimen\(String\(mainStore\.profile\?\.id \|\| 'local'\), updated\.nodeId, updated\.contextId, initialized\.specimen\)/);
+    expect(gardenStoreSource).toMatch(/targetBakedMesh = targetSpecimen\?\.bakedMesh[\s\S]*bakedMesh: initialized\.specimen\.bakedMesh \|\| null[\s\S]*cacheMesh\(updated, null, targetBakedMesh\)/);
+    expect(gardenStoreSource).toMatch(/bakedMesh: specimen\.bakedMesh \|\| null/);
+    expect(gardenStoreSource).not.toMatch(/bakedMesh: initialized\.specimen\.bakedMesh \|\| targetBakedMesh/);
+    expect(gardenStoreSource).toMatch(/currentAge = gardenLocalSpecimen[\s\S]*gardenAge: currentAge,[\s\S]*age: currentAge/);
+    expect(gardenStoreSource).toMatch(/preserveLocalGrowth = Boolean[\s\S]*existing\?\.gardenLocalSpecimen\?\.biology[\s\S]*syncedAge[\s\S]*gardenAge: syncedAge,[\s\S]*age: syncedAge/);
+    expect(gardenStoreSource).toMatch(/const bakeSelected = async[\s\S]*currentSpecimen[\s\S]*bakedMesh: currentMesh,[\s\S]*targetSpecimen: specimen/);
+    expect(gardenStoreSource).toMatch(/lineageAction\('saveGarden'[\s\S]*age: optimistic\.targetAge/);
+    expect(gardenTabSource).toMatch(/if \(!item\.bakedMesh\)[\s\S]*new THREE\.SphereGeometry[\s\S]*seed\.userData\.isFlower = true/);
   });
 
   it('updates nested Garden biology through the top-level JSONB contract', () => {
@@ -209,9 +202,9 @@ describe('non-destructive lineage and Garden persistence', () => {
   });
 
   it('credits Garden pollen only after a confirmed TON attachment while seeds remain unconditional', () => {
-    expect(lineageApiSource).toMatch(/action === 'checkpointGardenGrowth'[\s\S]*tonAttachedAt[\s\S]*pollenActive[\s\S]*pendingPollen: pollenActive[\s\S]*pendingSeeds: current\.pendingSeeds \+ seeds/);
-    expect(lineageApiSource).toMatch(/action === 'attachTon'[\s\S]*tonAttachedAt: now[\s\S]*pollenActiveAt: now/);
-    expect(gameApiSource).toMatch(/action === 'collectGarden'[\s\S]*gardenNodeDoc[\s\S]*const pollenActive[\s\S]*const pollen = pollenActive/);
+    expect(lineageApiSource).toMatch(/action === 'checkpointGardenGrowth'[\s\S]*chainLinkedAt[\s\S]*pollenActive[\s\S]*pendingPollen: pollenActive[\s\S]*pendingSeeds: current\.pendingSeeds \+ seeds/);
+    expect(lineageApiSource).toMatch(/action === 'attachTon'[\s\S]*gardenDoc\.exists[\s\S]*contextId[\s\S]*chainLinkedAt: linkedAt/);
+    expect(gameApiSource).toMatch(/case 'collectGarden':[\s\S]*garden\.contextId[\s\S]*const pollenActive[\s\S]*const pollen = pollenActive/);
     expect(gardenStoreSource).toMatch(/const pollenActive[\s\S]*pendingPollen: pollenActive\(item\)[\s\S]*uncheckpointedPollen:/);
     expect(gardenTabSource).toMatch(/badge\.pollenActive[\s\S]*class="garden-indicator garden-pollen"[\s\S]*class="flower-detail fc-surface-strong"[\s\S]*fc-control-chain fc-control-chain-primary/);
   });
@@ -293,14 +286,14 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/class="generation-thumbnail"/);
     expect(lineageTreeDialogSource).toMatch(/nodeTitle/);
     expect(phylogeneticTreeSource).toMatch(/class="generation-ribbon[\s\S]*class="generation-card/);
-    expect(phytoLabSource).toMatch(/v-if="lineageNodes\.length && !hasDraft"[\s\S]*class="lineage-under-panel"/);
+    expect(phytoLabSource).toMatch(/v-if="visibleLineageNodes\.length && \(!hasDraft \|\| labMode === 'new-lineage'\)"[\s\S]*class="lineage-under-panel"/);
     expect(phytoLabSource).not.toMatch(/!hasDraft && !isPanelOpen/);
     expect(phytoLabSource).toMatch(/class="lab-content" :class="\{ 'lab-mode-active': hasDraft \}"/);
     expect(phytoLabSource).toMatch(/handleMutate[\s\S]*labMode\.value = 'mutation'[\s\S]*isPanelOpen\.value = false/);
     expect(phytoLabSource).toMatch(/handleNewLineage[\s\S]*labMode\.value = 'new-lineage'[\s\S]*isPanelOpen\.value = false/);
     expect(phytoLabSource).toMatch(/handleNewContext[\s\S]*labMode\.value = 'chemical-context'[\s\S]*isPanelOpen\.value = false/);
     expect(phytoLabSource).toMatch(/handleSelectContext[\s\S]*lineageStore\.relinkContext\(targetNode, context\.source, \{ contextId: context\.id, name: context\.name \}\)[\s\S]*labMode\.value = 'normal'[\s\S]*isPanelOpen\.value = false/);
-    expect(phytoLabSource).not.toMatch(/isPanelOpen\.value = true/);
+    expect(phytoLabSource).toMatch(/labMode\.value === 'new-lineage'[\s\S]*replaceDraftContextSource[\s\S]*isPanelOpen\.value = true/);
     expect(phytoLabSource).toMatch(/--lab-lineage-top[\s\S]*--lab-lineage-height[\s\S]*--lab-mode-control-top[\s\S]*--lab-popup-top[\s\S]*--lab-stats-bottom/);
     expect(phytoLabSource).toMatch(/lab-content\.lab-mode-active[\s\S]*--lab-popup-top: calc\(var\(--lab-lineage-top\) \+ 5\.25rem\)[\s\S]*--lab-popup-bottom: calc\(var\(--lab-bottom-action-inset\) \+ var\(--lab-bottom-action-size\) \+ 0\.15rem\)/);
     expect(phytoLabSource).toMatch(/lineage-under-panel[\s\S]*top: var\(--lab-lineage-top\)[\s\S]*height: var\(--lab-lineage-height\)/);
@@ -369,7 +362,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).not.toMatch(/contextCompounds|context-glyph/);
     expect(phylogeneticTreeSource).toMatch(/canRemoveLibraryContext\(activeGeneration, context\)[\s\S]*class="context-remove fc-icon-button"[\s\S]*removeSavedContext\(context\)/);
     expect(phytoLabSource).toMatch(/@remove-context="removeSavedContext"[\s\S]*lineageStore\.removeContextVariant\(activeNode\.value\.id, context\.id\)/);
-    expect(lineageStoreSource).toMatch(/removeContextVariant = \(nodeId, contextId\)[\s\S]*contextId === activeId[\s\S]*contextLibrary: node\.contextLibrary\.filter/);
+    expect(lineageStoreSource).toMatch(/removeContextVariant = async \(nodeId, contextId\)[\s\S]*contextId === node\.selectedContextId[\s\S]*lineageAction\('removeContextLink'[\s\S]*contextLibrary: node\.contextLibrary\.filter/);
     expect(chemistryContextHelpersSource).toMatch(/chemistryContextShortId[\s\S]*replace\(\/\^ctx/);
     expect(phylogeneticTreeSource).toMatch(/class="lineage-actions"[\s\S]*class="mint[^"]*fc-control-chain[\s\S]*class="context-menu"[\s\S]*Teleport to="body"[\s\S]*class="context-menu-panel fc-menu"[\s\S]*class="context-create fc-icon-button fc-control-accent"[\s\S]*emit\('new-context'\)/);
     expect(phylogeneticTreeSource).not.toMatch(/class="generation-actions"/);
@@ -407,12 +400,9 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phytoLabSource).toMatch(/\.modal-overlay \{ @apply fixed inset-0 z-\[1000\] flex items-center justify-center/);
     expect(phytoLabSource).not.toMatch(/\.modal-overlay \{ @apply[^}]*items-end/);
     expect(phytoLabSource).toMatch(/labMode = ref<'normal' \| 'mutation' \| 'new-lineage' \| 'chemical-context'>/);
-    expect(phytoLabSource).toMatch(/labMode\.value === 'mutation'[\s\S]*acceptMutation[\s\S]*labMode\.value === 'new-lineage'[\s\S]*createRoot[\s\S]*labMode\.value === 'chemical-context'[\s\S]*relinkContext/);
-    expect(lineageStoreSource).toMatch(/localInheritedDescendantIds = \(nodeId\)[\s\S]*if \(child\.contextOverrideId\) continue[\s\S]*if \(child\.tonDnaId !== null && child\.tonDnaId !== undefined\) continue/);
-    expect(lineageStoreSource).toMatch(/reusableContextId = typeof options\.contextId === 'string'[\s\S]*optimisticContextId = reusableContextId \|\| draftContextId/);
-    expect(lineageStoreSource).toMatch(/attachContextLibraryEntry\(node, contextSource, \{ id: optimisticContextId \}\)[\s\S]*for \(const descendantId of localInheritedIds\)/);
-    expect(lineageStoreSource).toMatch(/replaceId: !reusableContextId && updated\.id === node\.id \? draftContextId : null/);
-    expect(lineageStoreSource).toMatch(/for \(const descendantId of localInheritedIds\)[\s\S]*effectiveContextId: context\.contextId[\s\S]*replaceId: reusableContextId \? null : draftContextId/);
+    expect(phytoLabSource).toMatch(/labMode\.value === 'mutation'[\s\S]*gameAction\('acceptMutation'[\s\S]*createChild[\s\S]*labMode\.value === 'new-lineage'[\s\S]*commitRootDraft[\s\S]*labMode\.value === 'chemical-context'[\s\S]*relinkContext/);
+    expect(lineageStoreSource).toMatch(/reusableContextId = typeof options\.contextId === 'string'[\s\S]*const context = reusableContextId[\s\S]*persistContext\(contextSource/);
+    expect(lineageStoreSource).toMatch(/lineageAction\('setContext', \{ nodeId: node\.id, contextId: context\.contextId \}\)[\s\S]*for \(const updated of result\.nodes \|\| \[\]\)[\s\S]*attachContextLibraryEntry[\s\S]*discardSpecimen\(updated\.id\)/);
     expect(actionButtonsSource).toMatch(/\$emit\('draft-again'\)/);
     expect(actionButtonsSource).toMatch(/draftMode === 'new-lineage'[\s\S]*draftMode === 'chemical-context'/);
     expect(actionButtonsSource).toMatch(/draft-actions \.action-top-left[\s\S]*var\(--lab-mode-control-top/);
@@ -457,8 +447,8 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenTabSource).toMatch(/const nodeContextChoices = \(node: any\)[\s\S]*node\?\.contextLibrary/);
     expect(gardenTabSource).toMatch(/if \(contexts\.length > 1\)[\s\S]*placementContextChoice\.value = \{ item, node: sourceNode, slotIndex: selectedSlot\.value, contexts \}/);
     expect(gardenTabSource).toMatch(/confirmPlacementContext[\s\S]*placeItemWithContext\(choice\.item, choice\.node, context, choice\.slotIndex\)/);
-    expect(gardenTabSource).toMatch(/lineageStore\.relinkContext\(node, context\.source, \{ contextId: context\.id, name: context\.name \}\)/);
-    expect(gardenTabSource).toMatch(/await garden\.place\(placedSource, slotIndex\)/);
+    expect(gardenTabSource).not.toMatch(/lineageStore\.relinkContext/);
+    expect(gardenTabSource).toMatch(/await garden\.place\(placedSource, slotIndex, context\?\.id \|\| node\.selectedContextId\)/);
   });
 
   it('removes deleted lineage subtrees from Garden persistence', () => {

@@ -1,59 +1,270 @@
 const sameIdentity = (left, right) => left != null && right != null && String(left) === String(right);
+const clone = (value) => value == null ? value : JSON.parse(JSON.stringify(value));
 
-export const LINEAGE_KIND = Object.freeze({
-  LOCAL: 'local',
-  MINTED: 'minted',
-  ACQUIRED: 'acquired',
-  FOREIGN: 'foreign',
+export const LINEAGE_OBJECT_ORIGIN = Object.freeze({
+  LOCAL_ORIGINAL: 'local-original',
+  ACQUIRED_COPY: 'acquired-copy',
 });
 
-/**
- * Derive user-scoped lineage semantics from canonical node data and copy evidence.
- * Canonical minted nodes never receive a mutable app owner.
- */
-export function lineageOwnership(node, userId, evidence = {}) {
-  const minted = node?.tonDnaId !== null && node?.tonDnaId !== undefined;
-  const creator = sameIdentity(node?.creatorId, userId);
-  const minter = minted && sameIdentity(node?.mintedByUserId, userId);
-  const assignedOwner = !minted && sameIdentity(node?.ownerUserId, userId);
-  const retainedLocal = !minted && Boolean(evidence.localGarden || evidence.ownershipKey);
-  const local = !minted && (creator || assignedOwner || retainedLocal);
-  const retainedCopy = Boolean(evidence.gardenCopy || evidence.localGarden);
-  const entitled = Boolean(evidence.entitlement);
-  const hasCopy = local || creator || minter || retainedCopy || entitled;
-  const maintainsNode = creator || minter || local;
-  const kind = local
-    ? LINEAGE_KIND.LOCAL
-    : minted && (creator || minter)
-      ? LINEAGE_KIND.MINTED
-      : minted && hasCopy
-        ? LINEAGE_KIND.ACQUIRED
-        : LINEAGE_KIND.FOREIGN;
+export const CONTEXT_OBJECT_ORIGIN = Object.freeze({
+  LOCAL_ORIGINAL: 'local-original',
+  ACQUIRED_COPY: 'acquired-copy',
+});
 
+export const CONTEXT_LINK_KIND = Object.freeze({
+  EXPLICIT: 'explicit',
+  INHERITED: 'inherited',
+});
+
+export const CHAIN_LINK_SOURCE = Object.freeze({
+  MINT: 'mint',
+  ACQUISITION: 'acquisition',
+});
+
+const validOrigin = (value, origins) => Object.values(origins).includes(value);
+const normalizedId = (value) => value == null ? '' : String(value);
+
+export function compositionId(nodeId, contextId) {
+  const node = normalizedId(nodeId);
+  const context = normalizedId(contextId);
+  if (!node || !context || node.includes('/') || context.includes('/')) throw new Error('Composition identity is invalid.');
+  return `${node}~${context}`;
+}
+
+export function normalizeContextLinks(value) {
+  const links = Array.isArray(value) ? value : [];
+  const byContext = new Map();
+  for (const candidate of links) {
+    const contextId = normalizedId(candidate?.contextId);
+    const kind = candidate?.kind === CONTEXT_LINK_KIND.INHERITED
+      ? CONTEXT_LINK_KIND.INHERITED
+      : CONTEXT_LINK_KIND.EXPLICIT;
+    const parentNodeId = kind === CONTEXT_LINK_KIND.INHERITED ? normalizedId(candidate?.parentNodeId) : '';
+    if (!contextId || (kind === CONTEXT_LINK_KIND.INHERITED && !parentNodeId)) continue;
+    byContext.set(contextId, {
+      contextId,
+      kind,
+      parentNodeId: parentNodeId || null,
+      linkedAt: Math.max(0, Number(candidate?.linkedAt) || 0),
+    });
+  }
+  return [...byContext.values()];
+}
+
+export function normalizeChainLinks(value) {
+  const links = Array.isArray(value) ? value : [];
+  const byContext = new Map();
+  for (const candidate of links) {
+    const contextId = normalizedId(candidate?.contextId);
+    const tonDnaId = Number(candidate?.tonDnaId);
+    if (!contextId || !Number.isSafeInteger(tonDnaId) || tonDnaId < 0) continue;
+    const linkedCompositionId = normalizedId(candidate?.compositionId)
+      || (candidate?.nodeId ? compositionId(candidate.nodeId, contextId) : '');
+    if (!linkedCompositionId) continue;
+    byContext.set(contextId, {
+      contextId,
+      compositionId: linkedCompositionId,
+      tonDnaId,
+      source: candidate?.source === CHAIN_LINK_SOURCE.ACQUISITION
+        ? CHAIN_LINK_SOURCE.ACQUISITION
+        : CHAIN_LINK_SOURCE.MINT,
+      linkedAt: Math.max(0, Number(candidate?.linkedAt) || 0),
+      mintedByUserId: candidate?.mintedByUserId == null ? null : String(candidate.mintedByUserId),
+    });
+  }
+  return [...byContext.values()];
+}
+
+function normalizePreviewsByContext(value, selectedContextId = '', legacyPreview = null) {
+  const previews = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  const normalized = {};
+  for (const [contextId, preview] of Object.entries(previews)) {
+    if (normalizedId(contextId) && preview && typeof preview === 'object') normalized[contextId] = clone(preview);
+  }
+  const selected = normalizedId(selectedContextId);
+  if (selected && legacyPreview && typeof legacyPreview === 'object' && !normalized[selected]) {
+    normalized[selected] = clone(legacyPreview);
+  }
+  return normalized;
+}
+
+export function createLineageObject({
+  nodeId,
+  ownerUserId,
+  origin = LINEAGE_OBJECT_ORIGIN.LOCAL_ORIGINAL,
+  selectedContextId,
+  contextLinks = [],
+  chainLinks = [],
+  createdAt = Date.now(),
+  updatedAt = createdAt,
+  preview = null,
+  previewsByContext = {},
+  mintPending = null,
+} = {}) {
+  const id = normalizedId(nodeId);
+  const owner = normalizedId(ownerUserId);
+  const selected = normalizedId(selectedContextId);
+  const links = normalizeContextLinks(contextLinks);
+  if (!id || !owner) throw new Error('Lineage workspace identity is required.');
+  if (!validOrigin(origin, LINEAGE_OBJECT_ORIGIN)) throw new Error('Lineage workspace origin is invalid.');
+  if (!selected || !links.some((link) => link.contextId === selected)) {
+    throw new Error('A lineage workspace object requires a linked selected context.');
+  }
+  const normalizedPreviews = normalizePreviewsByContext(previewsByContext, selected, preview);
+  return {
+    nodeId: id,
+    ownerUserId: owner,
+    origin,
+    selectedContextId: selected,
+    contextLinks: links,
+    chainLinks: normalizeChainLinks(chainLinks),
+    previewsByContext: normalizedPreviews,
+    preview: clone(normalizedPreviews[selected] || null),
+    mintPending: mintPending && typeof mintPending === 'object' ? clone(mintPending) : null,
+    createdAt: Math.max(0, Number(createdAt) || 0),
+    updatedAt: Math.max(0, Number(updatedAt) || 0),
+  };
+}
+
+export function compositionPreview(lineageObject, contextId = lineageObject?.selectedContextId) {
+  const selected = normalizedId(contextId);
+  if (!selected) return null;
+  const previews = normalizePreviewsByContext(lineageObject?.previewsByContext, lineageObject?.selectedContextId, lineageObject?.preview);
+  return clone(previews[selected] || null);
+}
+
+export function createContextObject({
+  contextId,
+  ownerUserId,
+  origin = CONTEXT_OBJECT_ORIGIN.LOCAL_ORIGINAL,
+  chainOriginContextId = null,
+  createdAt = Date.now(),
+  updatedAt = createdAt,
+} = {}) {
+  const id = normalizedId(contextId);
+  const owner = normalizedId(ownerUserId);
+  if (!id || !owner) throw new Error('Context workspace identity is required.');
+  if (!validOrigin(origin, CONTEXT_OBJECT_ORIGIN)) throw new Error('Context workspace origin is invalid.');
+  return {
+    contextId: id,
+    ownerUserId: owner,
+    origin,
+    chainOriginContextId: chainOriginContextId == null ? null : String(chainOriginContextId),
+    createdAt: Math.max(0, Number(createdAt) || 0),
+    updatedAt: Math.max(0, Number(updatedAt) || 0),
+  };
+}
+
+export function createLineageDraft({
+  draftId,
+  nodeId,
+  ownerUserId,
+  genotypeHex,
+  selectedContextId,
+  contextLinks,
+  createdAt = Date.now(),
+} = {}) {
+  const lineageObject = createLineageObject({
+    nodeId,
+    ownerUserId,
+    selectedContextId,
+    contextLinks,
+    createdAt,
+    updatedAt: createdAt,
+  });
+  const id = normalizedId(draftId);
+  const genotype = normalizedId(genotypeHex);
+  if (!id || !genotype) throw new Error('Draft identity and genotype are required.');
+  return {
+    draftId: id,
+    ownerUserId: String(ownerUserId),
+    genotype: Object.freeze({ id: String(nodeId), genotypeHex: genotype }),
+    lineageObject,
+    createdAt: Math.max(0, Number(createdAt) || 0),
+  };
+}
+
+export function ownsLineageObject(lineageObject, userId, nodeId = null) {
+  return Boolean(
+    lineageObject
+    && sameIdentity(lineageObject.ownerUserId, userId)
+    && (!nodeId || sameIdentity(lineageObject.nodeId, nodeId)),
+  );
+}
+
+export function ownsContextObject(contextObject, userId, contextId = null) {
+  return Boolean(
+    contextObject
+    && sameIdentity(contextObject.ownerUserId, userId)
+    && (!contextId || sameIdentity(contextObject.contextId, contextId)),
+  );
+}
+
+export function selectedContextLink(lineageObject) {
+  const selected = normalizedId(lineageObject?.selectedContextId);
+  return normalizeContextLinks(lineageObject?.contextLinks).find((link) => link.contextId === selected) || null;
+}
+
+export function compositionChainLink(lineageObject, contextId = lineageObject?.selectedContextId) {
+  const selected = normalizedId(contextId);
+  return normalizeChainLinks(lineageObject?.chainLinks).find((link) => link.contextId === selected) || null;
+}
+
+/**
+ * App authorization is derived only from explicit user workspace records.
+ * Canonical creator/minter metadata, Garden rows, browser keys, and Market visibility
+ * are deliberately ignored.
+ */
+export function lineageOwnership(node, userId, lineageObject = null, contextObject = null) {
+  const owned = ownsLineageObject(lineageObject, userId, node?.id || node?.nodeId);
+  const selectedLink = owned ? selectedContextLink(lineageObject) : null;
+  const contextOwned = Boolean(selectedLink && ownsContextObject(contextObject, userId, selectedLink.contextId));
+  const chainLink = owned ? compositionChainLink(lineageObject) : null;
+  const compositionReady = owned && contextOwned;
   return Object.freeze({
-    kind,
-    minted,
-    creator,
-    minter,
-    hasCopy,
+    owned,
+    origin: owned ? lineageObject.origin : null,
+    localOriginal: owned && lineageObject.origin === LINEAGE_OBJECT_ORIGIN.LOCAL_ORIGINAL,
+    acquiredCopy: owned && lineageObject.origin === LINEAGE_OBJECT_ORIGIN.ACQUIRED_COPY,
+    selectedContextId: selectedLink?.contextId || null,
+    selectedLink,
+    contextOwned,
+    chainLink,
+    minted: Boolean(chainLink),
     permissions: Object.freeze({
-      view: hasCopy,
-      extend: hasCopy,
-      place: hasCopy,
-      mint: local,
-      changeContext: local,
-      updatePreview: maintainsNode,
-      sellAccess: maintainsNode,
-      delete: local,
+      view: compositionReady,
+      extend: compositionReady,
+      place: compositionReady,
+      mint: compositionReady && !chainLink,
+      changeContext: owned,
+      updatePreview: compositionReady,
+      sellAccess: compositionReady && Boolean(chainLink),
+      delete: owned,
     }),
   });
 }
 
-export function lineageNodeForUser(node, userId, evidence = {}) {
-  const ownership = lineageOwnership(node, userId, evidence);
+export function lineageNodeForUser(node, userId, lineageObject = null, contextObject = null) {
+  const ownership = lineageOwnership(node, userId, lineageObject, contextObject);
+  const selected = ownership.selectedContextId;
+  const selectedLink = ownership.selectedLink;
+  const chainLink = ownership.chainLink;
+  const projectedNode = { ...node };
+  for (const field of [
+    'ownerUserId', 'activeAuctionId',
+    'tonOwnerAddress', 'tonPriceNano', 'isForSale', 'purchaseCount', 'accessCount', 'bidCount',
+  ]) delete projectedNode[field];
   return {
-    ...node,
-    ownerUserId: ownership.minted ? null : (node?.ownerUserId ?? null),
+    ...projectedNode,
+    lineageObject: lineageObject ? clone(lineageObject) : null,
+    contextObject: contextObject ? clone(contextObject) : null,
+    contextLinks: lineageObject ? normalizeContextLinks(lineageObject.contextLinks) : [],
+    chainLinks: lineageObject ? normalizeChainLinks(lineageObject.chainLinks) : [],
+    selectedContextId: selected,
+    effectiveContextId: selected,
+    contextOverrideId: selectedLink?.kind === CONTEXT_LINK_KIND.EXPLICIT ? selected : null,
+    tonDnaId: chainLink?.tonDnaId ?? null,
+    preview: compositionPreview(lineageObject, selected),
     ownership,
     canManage: ownership.permissions.changeContext,
     canDelete: ownership.permissions.delete,
@@ -62,14 +273,20 @@ export function lineageNodeForUser(node, userId, evidence = {}) {
   };
 }
 
-/** Attribute mint progress to the authenticated attacher; retain historical creator fallback. */
-export function lineageMintRecorderId(node) {
-  return String(node?.mintedByUserId || node?.creatorId || '');
+export function immutableGenotypeEqual(left, right) {
+  const ids = (value) => [...new Set((Array.isArray(value) ? value : []).map(String))].sort();
+  return normalizedId(left?.genotypeHex) === normalizedId(right?.genotypeHex)
+    && JSON.stringify(ids(left?.parentNodeIds)) === JSON.stringify(ids(right?.parentNodeIds))
+    && normalizedId(left?.primaryParentNodeId) === normalizedId(right?.primaryParentNodeId)
+    && normalizedId(left?.rootNodeId) === normalizedId(right?.rootNodeId)
+    && Number(left?.generation || 0) === Number(right?.generation || 0);
 }
 
-export function gardenProtectionFor(node, userId, evidence = {}) {
-  const ownership = lineageOwnership(node, userId, evidence);
-  if (ownership.kind === LINEAGE_KIND.LOCAL) return 'local';
-  if (ownership.kind === LINEAGE_KIND.MINTED) return 'minted';
-  return 'acquired';
+export function immutableContextEqual(left, right) {
+  try {
+    return normalizedId(left?.hash || left?.id) === normalizedId(right?.hash || right?.id)
+      && JSON.stringify(left?.source) === JSON.stringify(right?.source);
+  } catch {
+    return false;
+  }
 }

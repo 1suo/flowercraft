@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { ACTION_STATUS, actionState, projectAccountActions, projectGardenActions, projectLabActions, projectMarketActions } from '../../src/contracts/actionState.js';
-import { acceptsGardenListing, reconcileGardenItems } from '../../src/contracts/gardenState.js';
-import { LINEAGE_KIND, gardenProtectionFor, lineageMintRecorderId, lineageNodeForUser, lineageOwnership } from '../../src/contracts/lineage.js';
+import { acceptsGardenListing, gardenGeometryCacheIdentity, gardenGeometryCacheKey, reconcileGardenItems } from '../../src/contracts/gardenState.js';
+import {
+  CHAIN_LINK_SOURCE,
+  CONTEXT_LINK_KIND,
+  LINEAGE_OBJECT_ORIGIN,
+  compositionId,
+  compositionPreview,
+  createContextObject,
+  createLineageDraft,
+  createLineageObject,
+  immutableGenotypeEqual,
+  lineageNodeForUser,
+  lineageOwnership,
+} from '../../src/contracts/lineage.js';
 import { acceptUserSnapshot, isCompleteUserSnapshot, sameUserSnapshotContent, userSnapshotParts } from '../../src/contracts/userState.js';
 import { canonicalTonAddress, sameTonAddress, tonMessageAddress } from '../../src/contracts/tonAddress.js';
 import { projectTaskState } from '../../src/contracts/progression.js';
@@ -34,28 +46,79 @@ describe('application data contracts', () => {
     expect(tonMessageAddress('invalid')).toBe('');
   });
 
-  it('makes an owned unminted node mutable, mintable, placeable, and deletable', () => {
-    const node = lineageNodeForUser({ id: 'n1', creatorId: 7, ownerUserId: '7', tonDnaId: null }, '7');
-    const retained = lineageOwnership({ id: 'n2', creatorId: '8', ownerUserId: '8', tonDnaId: null }, '7', { localGarden: true });
-    expect(node.ownership.kind).toBe(LINEAGE_KIND.LOCAL);
-    expect(node.ownership.permissions).toMatchObject({ view: true, extend: true, place: true, mint: true, changeContext: true, updatePreview: true, sellAccess: true, delete: true });
+  it('authorizes an exact composition only from explicit user workspace objects', () => {
+    const workspace = createLineageObject({
+      nodeId: 'n1', ownerUserId: '7', selectedContextId: 'c1',
+      contextLinks: [{ contextId: 'c1', kind: CONTEXT_LINK_KIND.EXPLICIT }],
+    });
+    const context = createContextObject({ contextId: 'c1', ownerUserId: '7' });
+    const node = lineageNodeForUser({ id: 'n1', creatorId: 'someone-else' }, '7', workspace, context);
+    const inferred = lineageOwnership({ id: 'n1', creatorId: '7', ownerUserId: '7' }, '7', null, null);
+    expect(node.ownership.origin).toBe(LINEAGE_OBJECT_ORIGIN.LOCAL_ORIGINAL);
+    expect(node.ownership.permissions).toMatchObject({ view: true, extend: true, place: true, mint: true, changeContext: true, updatePreview: true, sellAccess: false, delete: true });
     expect(node).toMatchObject({ canManage: true, canDelete: true, canMint: true, canPlace: true });
-    expect(retained.permissions).toMatchObject({ updatePreview: true, sellAccess: true });
-    expect(gardenProtectionFor(node, '7')).toBe('local');
+    expect(inferred.permissions).toMatchObject({ view: false, place: false, mint: false, changeContext: false, delete: false });
   });
 
-  it('keeps canonical minted DNA immutable while creator and entitlement copies remain usable', () => {
-    const created = lineageNodeForUser({ id: 'n1', creatorId: '7', ownerUserId: '7', tonDnaId: 3 }, 7);
-    const mintedByOwner = lineageOwnership({ id: 'n3', creatorId: '8', mintedByUserId: '7', ownerUserId: null, tonDnaId: 5 }, '7');
-    const acquired = lineageOwnership({ id: 'n2', creatorId: '8', ownerUserId: null, tonDnaId: 4 }, '7', { entitlement: true });
-    expect(created.ownerUserId).toBeNull();
-    expect(created.ownership.kind).toBe(LINEAGE_KIND.MINTED);
-    expect(created.ownership.permissions).toMatchObject({ place: true, extend: true, mint: false, changeContext: false, updatePreview: true, sellAccess: true, delete: false });
-    expect(mintedByOwner.permissions).toMatchObject({ place: true, extend: true, updatePreview: true, sellAccess: true, delete: false });
-    expect(acquired.kind).toBe(LINEAGE_KIND.ACQUIRED);
-    expect(acquired.permissions).toMatchObject({ place: true, extend: true, updatePreview: false, sellAccess: false, delete: false });
-    expect(lineageMintRecorderId({ creatorId: 'creator', mintedByUserId: 'owner' })).toBe('owner');
-    expect(lineageMintRecorderId({ creatorId: 'legacy-creator' })).toBe('legacy-creator');
+  it('keeps app objects after minting and makes chain state exact-context specific', () => {
+    const chainLink = {
+      contextId: 'c1', compositionId: compositionId('n1', 'c1'), tonDnaId: 3,
+      source: CHAIN_LINK_SOURCE.MINT, mintedByUserId: '7',
+    };
+    const local = createLineageObject({
+      nodeId: 'n1', ownerUserId: '7', selectedContextId: 'c1',
+      contextLinks: [{ contextId: 'c1', kind: CONTEXT_LINK_KIND.EXPLICIT }],
+      chainLinks: [chainLink],
+    });
+    const acquired = createLineageObject({
+      nodeId: 'n1', ownerUserId: '8', origin: LINEAGE_OBJECT_ORIGIN.ACQUIRED_COPY, selectedContextId: 'c1',
+      contextLinks: [{ contextId: 'c1', kind: CONTEXT_LINK_KIND.EXPLICIT }],
+      chainLinks: [{ ...chainLink, source: CHAIN_LINK_SOURCE.ACQUISITION }],
+    });
+    const ownerContext = createContextObject({ contextId: 'c1', ownerUserId: '7' });
+    const acquiredContext = createContextObject({ contextId: 'c1', ownerUserId: '8', origin: 'acquired-copy' });
+    const created = lineageNodeForUser({ id: 'n1', creatorId: 'other' }, '7', local, ownerContext);
+    const copy = lineageOwnership({ id: 'n1' }, '8', acquired, acquiredContext);
+    expect(created).toMatchObject({ tonDnaId: 3, canManage: true, canDelete: true, canMint: false, canPlace: true });
+    expect(created.ownership.permissions).toMatchObject({ place: true, extend: true, mint: false, changeContext: true, updatePreview: true, sellAccess: true, delete: true });
+    expect(copy).toMatchObject({ acquiredCopy: true, minted: true });
+    expect(copy.permissions).toMatchObject({ place: true, extend: true, changeContext: true, delete: true });
+  });
+
+  it('keeps a distinct immutable thumbnail candidate for each context composition', () => {
+    const workspace = createLineageObject({
+      nodeId: 'n1',
+      ownerUserId: '7',
+      selectedContextId: 'c1',
+      contextLinks: [
+        { contextId: 'c1', kind: CONTEXT_LINK_KIND.EXPLICIT },
+        { contextId: 'c2', kind: CONTEXT_LINK_KIND.EXPLICIT },
+      ],
+      previewsByContext: {
+        c1: { contextId: 'c1', contentHash: '1'.repeat(64) },
+        c2: { contextId: 'c2', contentHash: '2'.repeat(64) },
+      },
+    });
+    expect(workspace.preview).toEqual({ contextId: 'c1', contentHash: '1'.repeat(64) });
+    expect(compositionPreview(workspace, 'c2')).toEqual({ contextId: 'c2', contentHash: '2'.repeat(64) });
+    const switched = createLineageObject({ ...workspace, selectedContextId: 'c2' });
+    expect(switched.preview).toEqual({ contextId: 'c2', contentHash: '2'.repeat(64) });
+  });
+
+  it('owns a new-lineage draft immediately and never rewrites immutable genotype ancestry', () => {
+    const draft = createLineageDraft({
+      draftId: 'd1', nodeId: 'n1', ownerUserId: '7', genotypeHex: 'abcd', selectedContextId: 'c1',
+      contextLinks: [{ contextId: 'c1', kind: CONTEXT_LINK_KIND.EXPLICIT }],
+    });
+    expect(draft).toMatchObject({ draftId: 'd1', ownerUserId: '7', genotype: { id: 'n1', genotypeHex: 'abcd' } });
+    expect(immutableGenotypeEqual(
+      { genotypeHex: 'abcd', parentNodeIds: ['p1'], primaryParentNodeId: 'p1', rootNodeId: 'p1', generation: 1 },
+      { genotypeHex: 'abcd', parentNodeIds: ['p1'], primaryParentNodeId: 'p1', rootNodeId: 'p1', generation: 1 },
+    )).toBe(true);
+    expect(immutableGenotypeEqual(
+      { genotypeHex: 'abcd', parentNodeIds: ['p1'], primaryParentNodeId: 'p1', rootNodeId: 'p1', generation: 1 },
+      { genotypeHex: 'dcba', parentNodeIds: ['p1'], primaryParentNodeId: 'p1', rootNodeId: 'p1', generation: 1 },
+    )).toBe(false);
   });
 
   it('rejects a late stale economy snapshot as one indivisible state', () => {
@@ -110,11 +173,11 @@ describe('application data contracts', () => {
     expect(manageableLab.mint.status).toBe(ACTION_STATUS.READY);
     expect(projectLabActions({ connected: false, hasFlower: true, canDelete: true, deleteRequiresConnection: false }).deleteSubtree.status).toBe(ACTION_STATUS.READY);
     expect(projectLabActions({ connected: true, hasFlower: true, canMint: true, walletConnected: true, walletReady: false, walletReason: 'Wrong TON network.' }).mint).toMatchObject({ status: ACTION_STATUS.UNAVAILABLE, reason: 'Wrong TON network.' });
-    expect(projectLabActions({ connected: true, hasFlower: true, hasDraft: true, canManage: true }).newContext.reason).toContain('Finish');
+    expect(projectLabActions({ connected: true, hasFlower: true, hasDraft: true, draftMode: 'new-lineage', canManage: true }).newContext.status).toBe(ACTION_STATUS.READY);
     const garden = projectGardenActions({ connected: true, hasFlower: true, canMint: true, walletConnected: false });
     expect(garden.mint.status).toBe(ACTION_STATUS.DISCONNECTED);
     expect(projectGardenActions({ connected: true, hasFlower: true, canMint: true, walletConnected: true, walletReady: false, walletReason: 'Wrong TON network.' }).mint).toMatchObject({ status: ACTION_STATUS.UNAVAILABLE, reason: 'Wrong TON network.' });
-    expect(projectGardenActions({ connected: true, hasFlower: true, canMint: false, walletConnected: true, walletReady: true }).mint.reason).toContain('manageable local DNA');
+    expect(projectGardenActions({ connected: true, hasFlower: true, canMint: false, walletConnected: true, walletReady: true }).mint.reason).toContain('chain-linked');
     const market = projectMarketActions({ connected: true, walletConnected: true, auctionActive: true, listed: true, lineageAvailable: true, coins: 50, bidAmount: 40, minimumBid: 60 });
     expect(market.bid.status).toBe(ACTION_STATUS.UNAVAILABLE);
     expect(projectMarketActions({ connected: true, walletConnected: true, walletOwnsDna: true, lineageAvailable: true, listPriceTon: 0.1 }).list.status).toBe(ACTION_STATUS.READY);
@@ -155,6 +218,23 @@ describe('application data contracts', () => {
     expect(acceptsGardenListing(9, 9)).toBe(true);
     expect(acceptsGardenListing(9, 10)).toBe(true);
     expect(reconcileGardenItems([{ nodeId: 'kept', serverSynced: true }], [{ slotIndex: 1 }])).toEqual([]);
+  });
+
+  it('keys disposable Garden geometry by exact composition, age, topology, and implementation versions', () => {
+    const biology = {
+      version: 1,
+      cells: [{ id: 0 }, { id: 1 }, { id: 2 }],
+      graph: { edges: [[2, 1, 0]], maxVertexId: 2, rootFrameVertexIds: [0] },
+    };
+    const input = { userId: '7', nodeId: 'n1', contextId: 'c1', age: 4, biology };
+    const identity = gardenGeometryCacheIdentity(input);
+    const key = gardenGeometryCacheKey(input);
+    expect(identity).toMatchObject({ cacheVersion: 2, userId: '7', nodeId: 'n1', contextId: 'c1', age: 4, topologyId: expect.any(String), relaxationVersion: 'xpbd-cpu-1', rendererVersion: 'baked-mesh-1' });
+    expect(gardenGeometryCacheKey({ ...input, biology: { ...biology, graph: { ...biology.graph, edges: [[0, 1, 2]] } } })).toBe(key);
+    expect(gardenGeometryCacheKey({ ...input, contextId: 'c2' })).not.toBe(key);
+    expect(gardenGeometryCacheKey({ ...input, age: 5 })).not.toBe(key);
+    expect(gardenGeometryCacheKey({ ...input, biology: { ...biology, graph: { ...biology.graph, edges: [[0, 1]] } } })).not.toBe(key);
+    expect(gardenGeometryCacheKey({ ...input, rendererVersion: 'baked-mesh-2' })).not.toBe(key);
   });
 
   it('treats raw and friendly TON addresses as one wallet identity', () => {

@@ -100,7 +100,10 @@ function openDatabase() {
 }
 
 const keyFor = (userId, nodeId) => `${userId || 'local'}:${nodeId}`;
-const gardenKeyFor = (userId, nodeId) => `${userId || 'local'}:garden:${nodeId}`;
+const gardenKeyFor = (userId, nodeId, contextId) => {
+  if (!contextId) throw new Error('Garden specimen context identity is required.');
+  return `${userId || 'local'}:garden:${nodeId}:${contextId}`;
+};
 const toPlainJson = (value) => value == null ? value : JSON.parse(JSON.stringify(value));
 
 export async function saveSpecimen(userId, nodeId, specimen, lineage = null) {
@@ -164,15 +167,16 @@ export async function deleteSpecimen(userId, nodeId) {
   });
 }
 
-export async function saveGardenSpecimen(userId, nodeId, specimen) {
+export async function saveGardenSpecimen(userId, nodeId, contextId, specimen) {
   const db = await openDatabase();
   if (!db) return false;
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readwrite');
     transaction.objectStore(STORE_NAME).put({
-      key: gardenKeyFor(userId, nodeId),
+      key: gardenKeyFor(userId, nodeId, contextId),
       userId: String(userId || 'local'),
       nodeId,
+      contextId,
       garden: true,
       specimen: toPlainJson(specimen),
       updatedAt: Date.now(),
@@ -182,24 +186,35 @@ export async function saveGardenSpecimen(userId, nodeId, specimen) {
   });
 }
 
-export async function loadGardenSpecimen(userId, nodeId) {
+export async function loadGardenSpecimen(userId, nodeId, contextId) {
   const db = await openDatabase();
   if (!db) return null;
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readonly');
-    const request = transaction.objectStore(STORE_NAME).get(gardenKeyFor(userId, nodeId));
+    const request = transaction.objectStore(STORE_NAME).get(gardenKeyFor(userId, nodeId, contextId));
     request.onsuccess = () => resolve(request.result?.specimen || null);
     request.onerror = () => reject(request.error || new Error('Garden specimen could not be loaded.'));
     transaction.oncomplete = () => db.close();
   });
 }
 
-export async function deleteGardenSpecimen(userId, nodeId) {
+export async function deleteGardenSpecimen(userId, nodeId, contextId = null) {
   const db = await openDatabase();
   if (!db) return;
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readwrite');
-    transaction.objectStore(STORE_NAME).delete(gardenKeyFor(userId, nodeId));
+    const store = transaction.objectStore(STORE_NAME);
+    if (contextId) {
+      store.delete(gardenKeyFor(userId, nodeId, contextId));
+    } else {
+      const prefix = `${userId || 'local'}:garden:${nodeId}:`;
+      const range = globalThis.IDBKeyRange?.bound(prefix, `${prefix}\uffff`);
+      const request = store.getAllKeys(range);
+      request.onsuccess = () => {
+        for (const key of request.result || []) store.delete(key);
+      };
+      request.onerror = () => reject(request.error || new Error('Garden specimens could not be listed for deletion.'));
+    }
     transaction.oncomplete = () => { db.close(); resolve(); };
     transaction.onerror = () => { db.close(); reject(transaction.error || new Error('Garden specimen could not be deleted.')); };
   });

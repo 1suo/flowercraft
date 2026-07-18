@@ -21,6 +21,8 @@ describe('TON mint client compatibility', () => {
       parentDnaIds: parents,
       primaryParentDnaId: 0n,
       contextOverrideHash: null,
+      contextData: null,
+      thumbnailHash: 1n,
     };
 
     const body = beginCell().store(storeDeployDna(message)).endCell();
@@ -30,5 +32,7 @@ describe('TON mint client compatibility', () => {
     expect(decoded.parentDnaIds.keys()).toEqual([0n]);
     expect(decoded.primaryParentDnaId).toBe(0n);
     expect(decoded.contextOverrideHash).toBeNull();
+    expect(decoded.contextData).toBeNull();
+    expect(decoded.thumbnailHash).toBe(1n);
   });
 });

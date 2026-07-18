@@ -7,32 +7,36 @@ export const usePreviewStore = defineStore('previews', () => {
   const urls = ref({});
   const queues = new Map();
 
-  const setUrl = (nodeId, url) => {
+  const compositionKey = (nodeId, contextId) => `${nodeId}~${contextId}`;
+
+  const setUrl = (nodeId, contextId, url) => {
+    const key = compositionKey(nodeId, contextId);
     if (url) {
-      const previous = urls.value[nodeId];
-      urls.value = { ...urls.value, [nodeId]: url };
+      const previous = urls.value[key];
+      urls.value = { ...urls.value, [key]: url };
       if (previous?.startsWith?.('blob:') && previous !== url) URL.revokeObjectURL(previous);
     }
     return url || null;
   };
 
-  const captureAndUpload = (nodeId, renderer, revision = String(Date.now())) => {
-    if (!nodeId || !renderer?.captureThumbnail) return Promise.resolve(null);
-    const previous = queues.get(nodeId) || Promise.resolve();
+  const captureAndUpload = (nodeId, contextId, renderer, revision = String(Date.now())) => {
+    if (!nodeId || !contextId || !renderer?.captureThumbnail) return Promise.resolve(null);
+    const key = compositionKey(nodeId, contextId);
+    const previous = queues.get(key) || Promise.resolve();
     const queued = previous.catch(() => {}).then(async () => {
       const blob = await renderer.captureThumbnail();
       if (!blob) return null;
-      const localUrl = setUrl(nodeId, URL.createObjectURL(blob));
+      const localUrl = setUrl(nodeId, contextId, URL.createObjectURL(blob));
       try {
-        const result = await mainStore.uploadPreview(nodeId, revision, blob);
-        setUrl(nodeId, result.thumbnailUrl);
+        const result = await mainStore.uploadPreview(nodeId, contextId, revision, blob);
+        setUrl(nodeId, contextId, result.thumbnailUrl);
         return { ...result, thumbnailUrl: result.thumbnailUrl || localUrl };
       } catch {
         return { preview: null, thumbnailUrl: localUrl, persisted: false };
       }
     });
-    queues.set(nodeId, queued);
-    return queued.finally(() => { if (queues.get(nodeId) === queued) queues.delete(nodeId); });
+    queues.set(key, queued);
+    return queued.finally(() => { if (queues.get(key) === queued) queues.delete(key); });
   };
 
   return { urls, setUrl, captureAndUpload };

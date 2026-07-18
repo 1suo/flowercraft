@@ -1,11 +1,9 @@
 import { ref, watch } from 'vue';
 import { defineStore } from 'pinia';
 import { useStore } from './index.js';
-import { useLineageStore } from './lineageStore.js';
 
 export const useMarketStore = defineStore('market', () => {
   const mainStore = useStore();
-  const lineageStore = useLineageStore();
   const items = ref(/** @type {any[]} */ ([]));
   const page = ref(1);
   const hasMore = ref(false);
@@ -38,16 +36,6 @@ export const useMarketStore = defineStore('market', () => {
       if (revision !== readRevision || readAccountId !== accountId()) return result;
       const acceptedItems = nextPage === 1 ? result.items : [...items.value, ...result.items];
       items.value = [...new Map(acceptedItems.map((item) => [String(item.id), item])).values()];
-      for (const item of result.items || []) {
-        if (!item.lineageNodeId || !lineageStore.nodes[item.lineageNodeId]) continue;
-        lineageStore.nodes[item.lineageNodeId] = {
-          ...lineageStore.nodes[item.lineageNodeId],
-          tonDnaId: item.tonDnaId,
-          tonOwnerAddress: item.ownerAddress,
-          preview: item.preview || lineageStore.nodes[item.lineageNodeId].preview || null,
-          thumbnailUrl: item.thumbnailUrl || lineageStore.nodes[item.lineageNodeId].thumbnailUrl || null,
-        };
-      }
       page.value = result.page;
       hasMore.value = result.hasMore;
       return result;
@@ -81,7 +69,12 @@ export const useMarketStore = defineStore('market', () => {
 
   const setSort = async (value) => { sort.value = value; return fetchItems(1); };
   const setFilter = async (value) => { filter.value = value; return fetchItems(1); };
-  const createAuction = (nodeId, openingBid) => mainStore.marketAction('createAuction', { nodeId, openingBid });
+  const createAuction = (item, openingBid) => mainStore.marketAction('createAuction', {
+    nodeId: item.lineageNodeId,
+    contextId: item.contextId || item.effectiveContextId,
+    tonDnaId: item.tonDnaId,
+    openingBid,
+  });
   const bid = (auctionId, amount) => mainStore.marketAction('bid', { auctionId, amount });
   const settle = (auctionId) => mainStore.marketAction('settleAuction', { auctionId });
   const cancel = (auctionId) => mainStore.marketAction('cancelAuction', { auctionId });
