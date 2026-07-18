@@ -754,10 +754,10 @@
      Status: WAITING
 
 *** Agent Notes
-     [2026-07-18] Added explicit workspace-context repair for retained lineage objects.
-     Files changed: supabase/migrations/202607180005_repair_workspace_context_links.sql, tests/mvp/lineagePermissionWiring.spec.ts
-     Docs updated: supabase/README.md, TODO.org
-     Notes: The migration derives missing `users/{id}/contextObjects` only from authenticated workspace lineage objects' selected context, context links, and chain links, joined to canonical `chemicalContexts`. It intentionally does not infer ownership from creator/provenance metadata, Garden placement, Market, or entitlements. The focused lineage permission wiring test passes.
+     [2026-07-18] Repaired workspace-context materialization for context saves and mint preflight.
+     Files changed: src/store/lineageStore.js, supabase/migrations/202607180005_repair_workspace_context_links.sql, tests/mvp/lineagePermissionWiring.spec.ts
+     Docs updated: src/store/README.md, supabase/README.md, tests/mvp/README.md, TODO.org
+     Notes: Root commits, saved-context relinks, and retained-node retries now idempotently save the exact context source before referencing its user-scoped context object; a rejected persistence queue no longer prevents the retry from running. The migration repairs missing `users/{id}/contextObjects` only from valid explicit workspace lineage objects whose path and embedded owner/node identities agree, joined to canonical `chemicalContexts`. Creator/minter provenance, Garden placement, Market visibility, and entitlements remain non-authoritative. All 281 MVP tests and `npx vue-tsc --noEmit` pass.
      Status: WAITING
 
 *** Agent Notes
