@@ -1,0 +1,19 @@
+# MVP Contract Tests
+
+## Scope
+This Vitest component suite covers shared application contracts, API/store wiring, persistence boundaries, chemistry invariants, Garden state, TON payload/recovery behavior, and authenticated user-state handling.
+
+## Conventions
+- Pure behavior tests import executable modules directly.
+- Wiring tests import source files with Vite's `?raw` query when the boundary depends on framework or server integration that is not available in the test process.
+- Persistence regressions must assert the authority record being used; creator, Garden, Market, and browser metadata are not ownership substitutes.
+- Keep focused fixtures deterministic and avoid network, wallet, Supabase, or browser dependencies.
+
+## Execution
+- `npx vitest run tests/mvp/<file>.spec.ts` runs a focused contract.
+- `npm run test:mvp` runs the complete MVP suite.
+
+## Related
+- `../../src/contracts/README.md`
+- `../../src/store/README.md`
+- `../../api/README.md`
