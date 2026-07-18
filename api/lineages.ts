@@ -188,6 +188,20 @@ async function workspaceContextMap(userId: string, contextIds: string[]) {
   return new Map(docs.filter((doc) => doc.exists && ownsContextObject(doc.data(), userId, doc.id)).map((doc) => [doc.id, doc.data()]));
 }
 
+async function requireDnaStoreV5(contract: any) {
+  let protocol: any;
+  try {
+    protocol = await contract.getGetProtocolConfig();
+  } catch (error) {
+    console.error('TON protocol config lookup failed', error);
+    throw new ApiError(502, 'ton_protocol_unavailable', 'TON DNA Store protocol could not be verified');
+  }
+  if (protocol.version !== 5n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
+    throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v5');
+  }
+  return protocol;
+}
+
 function comparableGenotypeHex(value: unknown) {
   try {
     return canonicalGenotypeHex(value);
@@ -212,10 +226,7 @@ async function verifyTonOwner(dnaId: bigint, walletAddress: string) {
     throw new ApiError(502, 'ton_rpc_unavailable', 'TON could not be reached while verifying the minted DNA');
   }
   if (!entry.owner.equals(expected)) throw new ApiError(409, 'ton_owner_mismatch', 'Connected wallet does not own this DNA');
-  const protocol = await contract.getGetProtocolConfig();
-  if (protocol.version !== 5n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
-    throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v5');
-  }
+  await requireDnaStoreV5(contract);
   return { entry, contract };
 }
 
@@ -1211,10 +1222,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!contractAddress || !endpoint) throw new ApiError(503, 'ton_unconfigured', 'TON mint verification is not configured');
       const tonClient = new TonClient({ endpoint, apiKey: process.env.TON_RPC_API_KEY });
       const contract = tonClient.open(DnaStore.fromAddress(Address.parse(contractAddress)));
-      const protocol = await contract.getGetProtocolConfig();
-      if (protocol.version !== 5n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
-        throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v5');
-      }
+      await requireDnaStoreV5(contract);
       const ordered: any[] = [];
       const contexts = new Map<string, any>();
       const visited = new Set<string>();
@@ -1579,10 +1587,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!contextDoc.exists) throw new ApiError(409, 'context_not_found', 'The selected canonical chemical context is unavailable');
       const contextData = serializeContextSource(contextDoc.data()?.source);
       if (contextDataHash(contextData) !== contextId) throw new ApiError(409, 'context_hash_mismatch', 'The selected chemical context identity is inconsistent');
-      const protocol = await contract.getGetProtocolConfig();
-      if (protocol.version !== 5n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
-        throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v5');
-      }
+      await requireDnaStoreV5(contract);
       if (exactPending) {
         const pendingAncestry = await tonAncestryFromIds(contract, expectedParents, expectedPrimary);
         if (!sameStringSet(pendingAncestry.parentNodeIds, bundle.node.parentNodeIds || [])
