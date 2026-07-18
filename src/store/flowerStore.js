@@ -225,18 +225,18 @@ export const useFlowerStore = defineStore("flower", () => {
     return flower;
   };
 
-  const adoptChampionCandidate = (candidate, source) => {
+  const adoptChampionCandidate = (candidate, source, { adoptContext = true } = {}) => {
     const genotype = decodeChampionGenotype(candidate);
     if (!genotype) return false;
     activeGenotype.value = genotype;
     activeGenotypeSource.value = source;
-    if (candidate.contextSource?.length) {
+    if (adoptContext && candidate.contextSource?.length) {
       setEnvironmentContextSource(candidate.contextSource, "champion");
     }
     return true;
   };
 
-  const loadCurrentChampionDefault = async () => {
+  const loadCurrentChampionDefault = async ({ adoptContext = true } = {}) => {
     if (championDefaultLoaded.value) return activeGenotype.value;
     championDefaultLoaded.value = true;
 
@@ -248,7 +248,7 @@ export const useFlowerStore = defineStore("flower", () => {
 
     try {
       const status = await fetchJson("/evolution/status.json");
-      if (adoptChampionCandidate(status?.current || status?.champion || status?.best?.[0], "live-champion")) {
+      if (adoptChampionCandidate(status?.current || status?.champion || status?.best?.[0], "live-champion", { adoptContext })) {
         return activeGenotype.value;
       }
     } catch {
@@ -257,14 +257,14 @@ export const useFlowerStore = defineStore("flower", () => {
 
     try {
       const best = await fetchJson("/evolution/best.json");
-      if (adoptChampionCandidate(best?.examples?.[0] || best?.candidates?.[0], "saved-champion")) {
+      if (adoptChampionCandidate(best?.examples?.[0] || best?.candidates?.[0], "saved-champion", { adoptContext })) {
         return activeGenotype.value;
       }
     } catch {
       // Bundled fallback below is expected when evolution JSON is unavailable.
     }
 
-    if (!activeGenotype.value && adoptChampionCandidate(exampleGenotypeList[0], "bundled-champion")) {
+    if (!activeGenotype.value && adoptChampionCandidate(exampleGenotypeList[0], "bundled-champion", { adoptContext })) {
       return activeGenotype.value;
     }
     return activeGenotype.value;

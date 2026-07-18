@@ -365,7 +365,7 @@ onMounted(async () => {
       startupFlower.value = null;
       return;
     }
-    await flowerStore.loadCurrentChampionDefault();
+    await flowerStore.loadCurrentChampionDefault({ adoptContext: false });
     const flower = flowerStore.createFlower(flowerStore.activeGenotype || flowerStore.generateGenotype());
     await lineageStore.createRoot(flower, contextSource(), flowerStore.activeGenotypeSource === 'user' ? 'acquired' : 'generated');
     startupFlower.value = null;
