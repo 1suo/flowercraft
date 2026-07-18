@@ -6,78 +6,91 @@ This document defines the target product contract. `MUST`, `MUST NOT`, and `MAY`
 
 ## Core Model
 
-1. Every genotype or chemical context shown in a user's Lab, phylogenetic tree, or Garden MUST be a user-scoped app copy owned by that Telegram account. Global Market/catalog results are not owned until acquired.
-2. A flower is the pair `(genotype copy, selected chemical context)`. Genotype ancestry and context identity are related but independent.
-3. Visibility inside the user workspace is sufficient app-ownership evidence. Workspace actions MUST NOT reject an item because its original creator, minter, or current chain owner is different.
-4. Shared on-chain records remain immutable. Editing a user copy MUST NOT rewrite an existing on-chain genotype/context pair or another user's copy.
-5. Ownership is assigned when a local draft is created, not when it is later persisted.
+1. Every genotype or chemical context shown in a user's Lab, phylogenetic tree, or Garden MUST be owned by that Telegram account. Global Market/catalog results are not owned until acquired.
+2. A locally created genotype or context is an original user-owned app object, not a copy.
+3. Genotypes and chemical contexts are immutable. Mutation, crossover, or chemical editing creates a new object with a new identity; it never rewrites an existing object.
+4. A flower is a composition of `(genotype, selected chemical context)`. The genotype, context, and lineage ancestry remain immutable; links and selection between them are separate relations.
+5. Visibility inside the user workspace is sufficient app-ownership evidence. Workspace actions MUST NOT reject an object because its creator, minter, or current chain owner is different.
+6. Ownership is assigned when a local draft is created, not when it is later persisted.
+
+## Object Terminology
+
+- **Local original:** An immutable genotype or context first created in the user's app workspace.
+- **Acquired app copy:** An immutable app object materialized for the user from an existing chain object or acquired lineage access.
+- **Chain copy:** An immutable TON object created by minting a selected app genotype/context composition.
+- **Link:** A mutable user-owned relation between immutable objects. Context selection, inheritance, chain provenance, and Garden placement are links or state records, not mutations of genotype/context objects.
 
 ## Ownership Authorities
 
-| Object | Owner | Authority |
+| Object | Owner | Allowed operations |
 | --- | --- | --- |
-| New-lineage draft | Telegram account | Edit genotype/context, keep, or discard |
-| Local genotype copy | Telegram account | Link/select contexts, branch, place, delete, or mint |
-| Local context copy | Telegram account | Edit, link, unlink, or use for minting |
-| Acquired app copy | Telegram account | Same workspace rights as a locally created copy |
+| New-lineage draft | Telegram account | Select referenced context, keep, replace, or discard draft contents |
+| Local genotype original | Telegram account | Link/select contexts, branch, place, delete, or mint |
+| Local context original | Telegram account | Link, unlink, delete when unused, or mint when supported |
+| Acquired genotype/context copy | Telegram account | Link/select, branch, place, delete locally, or use in a mintable composition |
 | Garden placement and growth state | Telegram account | Place, remove, resume, and collect |
 | TON DNA asset | Current wallet | Chain transfer, sale, and other chain-owner actions |
 | Canonical chain projection | No mutable app owner | Shared immutable genotype/context/ancestry reference |
 
-Creator and minter fields are provenance. They MUST NOT replace app-copy ownership or current wallet ownership.
+Creator and minter fields are provenance. They MUST NOT replace ownership of app objects or current wallet ownership.
 
 ## New-Lineage Lifecycle
 
-1. `New Lineage` MUST immediately create a user-owned draft with a draft id, genotype, and selected context.
-2. The user MUST be able to create, edit, link, and select chemical contexts while the new-lineage draft is active.
-3. `Keep` MUST persist the same draft as a user-owned unminted genotype copy and preserve its selected context.
-4. `Discard` MUST delete only the draft and MUST NOT alter the previously selected lineage.
-5. Persistence, reload, reconciliation, or Garden placement MUST NOT remove ownership of an unminted user copy.
+1. `New Lineage` MUST immediately create a user-owned draft containing a draft id, a newly created immutable genotype original, and a selected context reference.
+2. The draft MAY replace its genotype or selected context reference, but replacement MUST NOT mutate any genotype or context object.
+3. The user MUST be able to create a context, link an existing context, and select the draft's context before Keep.
+4. `Keep` MUST persist the draft genotype as a user-owned local original and preserve the selected context link.
+5. `Discard` MUST delete only the draft and MUST NOT alter the previously selected lineage or any immutable object already retained elsewhere.
+6. Persistence, reload, reconciliation, or Garden placement MUST NOT remove ownership of a user-owned object.
 
 ## Genotype and Lineage Lifecycle
 
-1. Creating, mutating, or crossing genotypes produces a user-owned genotype copy.
-2. A lineage edge records genotype ancestry. A child defaults to its primary parent's selected context but MAY link or select another context.
-3. Acquiring a TON genotype MUST materialize a user-scoped genotype copy and the chemical context referenced by the acquired chain entry.
-4. The acquired copy MUST preserve its immutable chain origin while remaining editable inside the user's workspace.
-5. Branches from local or acquired copies are user-owned. When minted, missing intermediate lineage entries MUST be attached in ancestry order; already linked chain ancestors MUST be reused.
-6. Deleting a user copy MUST NOT delete a canonical chain record, another user's copy, or descendants that were not explicitly included in the deletion.
+1. Creating a genotype produces a local original. Mutating or crossing existing genotypes produces another local original with immutable ancestry links to its parent genotype(s).
+2. Existing genotype bytes and ancestry MUST NOT change after creation.
+3. A child defaults to a link to its primary parent's selected context but MAY link or select another context.
+4. Acquiring TON DNA MUST materialize an acquired genotype copy and an acquired context copy for the referenced chain composition.
+5. Acquired copies are immutable. Their chain-origin links are preserved, while the user MAY add context links, select another context, place the resulting composition, or create new local descendants.
+6. A branch from either a local original or an acquired copy creates a new user-owned local original.
+7. When a branch is minted, missing intermediate lineage objects MUST be attached in ancestry order and existing chain ancestors MUST be reused.
+8. Deleting an app object MUST NOT delete its chain source, another user's object, or descendants not explicitly included in the deletion.
 
 ## Chemical Context Lifecycle
 
-1. Chemical contexts exist independently of genotypes and have stable identities.
-2. A genotype copy MAY link many context copies and MUST identify one selected context for its active flower.
-3. Context links MUST record whether they are explicit or inherited and, when inherited, the parent link they depend on.
-4. Selecting another linked context changes the active flower pair without changing genotype ancestry.
-5. Changing context on a chain-linked genotype copy changes only the user's app copy. The existing chain pair remains immutable; the newly selected pair is unlinked from chain until independently minted or matched to an existing chain entry.
-6. A context link MAY be removed only when no child still inherits through it. The user MUST first reassign dependent children or give them explicit context links.
-7. A context copy MAY be deleted only after all links to it have been removed.
-8. UI labels MUST expose concrete relation state: selected, linked, inherited from a named parent, or chain-linked. `Local` and `linked` alone are insufficient ownership descriptions.
+1. A chemical context is an immutable, independently identified molecular graph.
+2. Creating or editing chemistry produces a new local context original with a new identity/hash. It MUST NOT rewrite the source context.
+3. A genotype MAY have links to many contexts and MUST identify one selected context for its active flower composition.
+4. Context links MUST record whether they are explicit or inherited and, when inherited, the parent link on which they depend.
+5. Selecting another linked context changes the active composition without changing either immutable object or genotype ancestry.
+6. Selecting a new context for a chain-linked genotype creates a new app composition. The existing chain composition remains unchanged; the new composition has no chain link until minted or matched to an existing chain entry.
+7. A context link MAY be removed only when no child still inherits through it. Dependent children MUST first be reassigned or given explicit context links.
+8. A context app object MAY be deleted only after all of that user's links to it are removed. Deletion MUST NOT affect a chain object or another user's copy.
+9. UI labels MUST expose concrete relation state: selected, linked, inherited from a named parent, or chain-linked. `Local` and `linked` alone are insufficient ownership descriptions.
 
 ## Minting and Acquisition
 
-1. Any user-owned genotype/context pair that has no chain link MAY be minted. Mint authorization MUST depend on ownership of the app copy, not original creator provenance.
-2. A pair that already has a chain link is already minted; it MUST be presented as such rather than rejected by an ownership gate.
-3. Minting MUST attach the selected genotype, selected context hash, and required ancestry. It MUST NOT remove or transfer the user's app copy.
-4. The resulting TON DNA asset is owned by the minting wallet. Transferring that asset changes wallet ownership but does not silently delete previously acquired app copies.
-5. Acquiring a chain asset or non-exclusive lineage access creates a Telegram-account app copy. Chain-owner-only operations still require proof from the current wallet.
-6. Full chemical-context graphs remain in Supabase under their canonical hash. The current DNA contract stores and references that hash; it does not make the context a separately transferable asset.
-7. Standalone context assets are deferred. If introduced, minting one will create a wallet-owned chain asset while preserving the Telegram user's app copy and existing context links.
+1. Any composition of a user-owned genotype object and user-owned context object MAY be minted when that exact composition has no chain link.
+2. A composition that already has a chain link is already minted and MUST be presented as such rather than rejected by an ownership gate.
+3. Minting creates an immutable chain copy containing the selected genotype, selected context hash, and required ancestry, then records a provenance link back to the app objects.
+4. Minting MUST NOT convert, mutate, remove, or transfer the local original or acquired app copy used as its source.
+5. The resulting TON DNA asset is owned by the minting wallet. Transferring it changes wallet ownership but does not silently delete previously retained app objects.
+6. Acquiring a chain asset or non-exclusive lineage access creates immutable Telegram-account app copies. Chain-owner-only operations still require proof from the current wallet.
+7. Full chemical-context graphs remain in Supabase under their canonical hash. The current DNA contract stores and references that hash; it does not make the context a separately transferable asset.
+8. Standalone context assets are deferred. If introduced, minting one creates a wallet-owned chain copy while preserving the local context original or acquired app copy and its links.
 
 ## Garden Lifecycle
 
-1. Any genotype copy in the user's workspace MAY be placed in that user's Garden.
-2. Placement MUST bind a specific linked chemical context and capture the Lab target biological snapshot and target age.
+1. Any user-owned genotype/context composition MAY be placed in that user's Garden.
+2. Placement MUST bind that exact immutable genotype and context and capture the Lab target biological snapshot and target age.
 3. A placed flower starts Garden-current growth at age zero and advances at most one biological step per elapsed minute until target age.
-4. Context changes made elsewhere MUST NOT silently rewrite an active placement. The user must remove/re-place or explicitly replace the placement context.
-5. Removing a flower MUST clear its slot, reset Garden-current age and pending output, and retain the genotype copy, context links, and Lab target snapshot.
+4. Later context selection elsewhere MUST NOT rewrite an active placement. The user must remove/re-place or explicitly replace the placement.
+5. Removing a flower MUST clear its slot, reset Garden-current age and pending output, and retain the genotype, context, links, and Lab target snapshot.
 6. Garden growth checkpoints MUST be bounded and revisioned. The client MAY batch steps, but MUST checkpoint at target completion, collection, background/exit, and before destructive placement changes.
 
 ## Garden Geometry Cache
 
 Supabase is authoritative for:
 
-- Garden slot, selected context, current age, target age, and growth revision.
+- Garden slot, bound genotype/context identities, current age, target age, and growth revision.
 - Current and target biological snapshots, including cells, chemistry, and topology/connectivity.
 - Pending server-validated pollen and seed output.
 
@@ -87,7 +100,7 @@ The browser is authoritative only for disposable geometry caches:
 - Baked render mesh, colors, and indices.
 - Renderer warm-start data.
 
-A geometry cache key MUST include the user copy, selected context, biological age, topology identity, and relaxation/renderer version. On load:
+A geometry cache key MUST include the user-owned composition, biological age, topology identity, and relaxation/renderer version. On load:
 
 1. A matching local cache MAY render immediately.
 2. A missing or stale cache MUST hydrate the Supabase biological snapshot, relax it on the client without advancing biology, and write a new local cache.
@@ -95,17 +108,18 @@ A geometry cache key MUST include the user copy, selected context, biological ag
 
 ## Authorization Invariants
 
-1. APIs MUST scope workspace records by authenticated Telegram account. A user-scoped record is ownership evidence for ordinary app actions.
-2. Market/catalog visibility MUST NOT insert a foreign canonical record directly into the workspace; acquisition must first materialize the user's copy.
+1. APIs MUST scope workspace objects and links by authenticated Telegram account. A user-scoped record is ownership evidence for ordinary app actions.
+2. Market/catalog visibility MUST NOT insert a foreign canonical record directly into the workspace; acquisition must first materialize immutable app copies.
 3. Ownership failures are valid only for objects outside the user's workspace or for wallet-exclusive chain actions.
-4. Operations on owned copies MAY still fail for malformed data, missing dependencies, resource limits, revision conflicts, or wallet/network failures, but MUST NOT report those failures as lack of ownership.
+4. Operations on owned objects MAY still fail for malformed data, missing dependencies, resource limits, revision conflicts, or wallet/network failures, but MUST NOT report those failures as lack of ownership.
 
 ## Acceptance Criteria
 
-- A new-lineage draft can select or create its context before Keep.
-- Every genotype shown in Lab, the phylogenetic tree, or Garden can be placed and can select contexts through its user-owned copy.
-- Acquiring DNA also acquires/materializes its referenced context and permits local branching and context selection.
-- Minting preserves the app copy and links the exact selected genotype/context pair to chain.
+- A new-lineage draft owns its newly created genotype immediately and can select or create its context before Keep.
+- No operation rewrites genotype bytes, context graphs, or persisted ancestry; mutation and editing create new immutable objects.
+- Every genotype shown in Lab, the phylogenetic tree, or Garden can be placed and can participate in context compositions because it is user-owned.
+- Acquiring DNA materializes immutable genotype and context app copies and permits local composition, branching, and placement.
+- Minting preserves its source app objects and links the exact selected genotype/context composition to an immutable chain copy.
 - Context-link deletion cannot orphan inherited descendants.
-- Garden removal resets Garden growth without deleting lineage or context data.
+- Garden removal resets Garden growth without deleting genotype, context, or lineage data.
 - A second device can reconstruct the current Garden flower from Supabase biology by running client relaxation without server-stored baked geometry.

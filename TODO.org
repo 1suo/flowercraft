@@ -1315,3 +1315,10 @@
      Docs updated: src/contracts/SPEC.md (COMPONENT specification), TODO.org
      Notes: Defined immediate ownership for new-lineage drafts, user-scoped app copies separate from immutable chain references, genotype/context pair identity, context-link inheritance and deletion, mint/acquisition authority, Garden placement semantics, and the Supabase-biology/browser-geometry cache boundary.
      Status: WAITING
+
+*** Agent Notes
+     [2026-07-18] Corrected object immutability and copy terminology in the target contract.
+     Files changed: src/contracts/SPEC.md
+     Docs updated: src/contracts/SPEC.md (COMPONENT specification), TODO.org
+     Notes: Locally created genotypes and contexts are now defined as immutable originals rather than copies. Acquired app objects and minted chain objects are immutable copies; mutation and chemistry editing create new originals, while selection, inheritance, provenance, and Garden placement remain separate links or state records.
+     Status: WAITING
