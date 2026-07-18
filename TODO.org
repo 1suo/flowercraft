@@ -4,6 +4,12 @@
    Store each canonical chemical context once in DNA Store v5, mint globally unique exact genotype/context compositions with deterministic IPFS thumbnail identities, and recover minted assets when Supabase projections are absent.
 
 *** Agent Notes
+    [2026-07-18] Normalized staging TON protocol failures.
+    Files changed: api/lineages.ts, api/_utils/tonCatalog.ts, tests/mvp/tonCatalogContracts.spec.ts
+    Docs updated: api/README.md, api/_utils/README.md, TODO.org
+    Notes: Live staging logs showed `getGetProtocolConfig()` failing with TON tuple EOF in `/api/lineages` and `/api/market`, which matches a configured contract that does not expose the DNA Store v5 getter. Mint/catalog paths now wrap that getter and return `ton_protocol_unavailable` instead of a raw 500. Local deployment records still show only the v3 testnet contract, so successful staging minting still requires deploying/configuring DNA Store v5. Focused TON catalog contract tests pass.
+    Status: WAITING
+
     [2026-07-18] Restored staging lineage bootstrap and workspace visibility
     Files changed: src/store/flowerStore.js, src/components/lab/PhytoLab.vue, scripts/core-invariants.mjs, tests/mvp/contextChemistry.spec.ts, supabase/migrations/202607180003_backfill_workspace_objects.sql
     Docs updated: src/store/README.md, src/components/lab/README.md, supabase/README.md, TODO.org
