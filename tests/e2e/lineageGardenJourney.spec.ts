@@ -253,7 +253,7 @@ describe('lineage and Garden customer journeys', () => {
       nodeId: ROOT_ID,
       contextId: first.contextId,
       revision: grown.item.growthRevision,
-      specimen: specimen(ROOT_GENOTYPE, 0),
+      specimen: { version: 1, biology: { version: 1, age: 99, cells: [], graph: { edges: [] } } },
     });
     expect(removed.item).toMatchObject({
       contextId: first.contextId,
@@ -261,8 +261,14 @@ describe('lineage and Garden customer journeys', () => {
       slotIndex: null,
       gardenAge: 0,
       targetAge: 3,
+      growthInitialized: true,
       pendingPollen: 0,
       pendingSeeds: 0,
+    });
+    expect(removed.item.gardenSpecimen.biology).toMatchObject({
+      genotypeHex: ROOT_GENOTYPE,
+      age: 0,
+      cells: [{ id: 0 }],
     });
 
     const reloaded = await ok('listGarden');

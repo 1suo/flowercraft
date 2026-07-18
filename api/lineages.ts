@@ -13,7 +13,7 @@ import {
   validateContextSource,
 } from './_utils/lineage.js';
 import { DnaStore } from '../src/store/DnaStore_DnaStore.js';
-import { toServerSpecimenRecord } from '../src/flower/specimenSnapshot.js';
+import { createGardenSeedSnapshot, toServerSpecimenRecord } from '../src/flower/specimenSnapshot.js';
 import { Genotype } from '../src/flower/genotype.js';
 import { ECONOMY } from './_utils/economy.js';
 import { pinWorkspacePreview, withPreviewUrls } from './_utils/previews.js';
@@ -301,6 +301,18 @@ function requirePinnedCompositionPreview(lineageObject: any, contextId: string, 
     throw new ApiError(409, 'preview_ipfs_mismatch', 'The flower preview IPFS identity does not match its exact bytes');
   }
   return preview;
+}
+
+function removalSeedSpecimen(payloadSpecimen: any, currentRecord: any) {
+  try {
+    const specimen = toServerSpecimenRecord(payloadSpecimen);
+    if (Number(specimen.biology.age) === 0) return specimen;
+  } catch {}
+  try {
+    const target = currentRecord?.targetSpecimen?.biology || currentRecord?.targetSpecimen;
+    if (target) return toServerSpecimenRecord({ version: 1, biology: createGardenSeedSnapshot(target) });
+  } catch {}
+  return null;
 }
 
 async function workspaceLineageSubtree(userId: string, nodeId: string) {
@@ -680,10 +692,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
       const contextId = canonicalContextId(payload.contextId);
       const revision = asInteger(payload.revision, 0, Number.MAX_SAFE_INTEGER);
-      let specimen: any;
-      try { specimen = toServerSpecimenRecord(payload.specimen); }
-      catch (error) { throw new ApiError(400, 'invalid_specimen', error instanceof Error ? error.message : 'Specimen snapshot is invalid'); }
-      if (Number(specimen.biology.age) !== 0) throw new ApiError(400, 'garden_seed_age', 'Removed Garden growth must reset to age zero');
       const userRef = db.collection('users').doc(userId);
       const gardenRef = userRef.collection('garden').doc(nodeId);
       const stateRef = userRef.collection('gardenState').doc('config');
@@ -701,6 +709,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           throw new ApiError(409, 'garden_composition_changed', 'The Garden composition changed before removal');
         }
         if (current.growthRevision !== revision) throw new ApiError(409, 'garden_revision_conflict', 'Garden flower changed before removal');
+        const specimen = removalSeedSpecimen(payload.specimen, current);
         result = {
           ...doc.data(),
           contextId: current.contextId,
@@ -709,8 +718,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           gardenSpecimen: specimen,
           gardenAge: 0,
           age: 0,
-          cellCount: specimen.biology.cells.length,
-          growthInitialized: true,
+          cellCount: specimen?.biology?.cells?.length || 0,
+          growthInitialized: Boolean(specimen),
           growthRevision: current.growthRevision + 1,
           pendingPollen: 0,
           pendingSeeds: 0,

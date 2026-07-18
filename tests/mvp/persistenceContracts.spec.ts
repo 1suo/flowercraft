@@ -172,6 +172,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageApiSource).toMatch(/const nodeDocs = rawGardenRows\.length[\s\S]*gardenRecordWithIdentity\(doc, nodeMap\.get\(doc\.id\)\)/);
     expect(lineageApiSource).toMatch(/visibleRows[\s\S]*doc\.ref\.set\(serverGardenRecord[\s\S]*contextId: item\.contextId[\s\S]*compositionId: item\.compositionId/);
     expect(lineageApiSource).toMatch(/action === 'resetGardenPlacement'[\s\S]*tx\.get\(db\.collection\('lineageNodes'\)\.doc\(nodeId\)\)[\s\S]*gardenRecordWithIdentity\(doc, nodeDoc\.data\(\)\)/);
+    expect(lineageApiSource).toMatch(/function removalSeedSpecimen[\s\S]*createGardenSeedSnapshot\(target\)[\s\S]*return null/);
     expect(lineageApiSource).toMatch(/Garden composition changed before removal[\s\S]*garden_revision_conflict[\s\S]*Garden flower changed before removal/);
   });
 
@@ -412,6 +413,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(lineageTreeDialogSource).toMatch(/class="tree-node-entry"[\s\S]*class="tree-node-delete fc-icon-button fc-control-danger"[\s\S]*@click\.stop="requestDelete\(entry\.node\.id\)"/);
     expect(lineageTreeDialogSource).not.toMatch(/<span>Delete<\/span>/);
     expect(phytoLabSource).toMatch(/previewSubtreeDeletion = async \(nodeId\?: string\)[\s\S]*targetId = nodeId \|\| activeNode\.value\?\.id[\s\S]*previewDeleteSubtree\(targetId\)/);
+    expect(phytoLabSource).toMatch(/deleteRequiresConnection: false/);
     expect(phytoLabSource).toMatch(/\.modal-overlay \{ @apply fixed inset-0 z-\[1000\] flex items-center justify-center/);
     expect(phytoLabSource).not.toMatch(/\.modal-overlay \{ @apply[^}]*items-end/);
     expect(phytoLabSource).toMatch(/labMode = ref<'normal' \| 'mutation' \| 'new-lineage' \| 'chemical-context'>/);
