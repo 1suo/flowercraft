@@ -26,9 +26,10 @@ $$;
 with workspace_objects as (
   select
     split_part(path, '/', 2) as user_id,
+    split_part(path, '/', 4) as node_id,
     pg_temp.edenica_decode_workspace_document(data) as object
   from public.edenica_documents
-  where path like 'users/%/lineageObjects/%'
+  where path ~ '^users/[^/]+/lineageObjects/[^/]+$'
 ),
 linked_contexts as (
   select
@@ -63,6 +64,8 @@ linked_contexts as (
       case when object ->> 'updatedAt' ~ '^[0-9]+$' then (object ->> 'updatedAt')::bigint else 0 end as updated_at
   ) as timestamps
   where user_id <> ''
+    and object ->> 'ownerUserId' = user_id
+    and object ->> 'nodeId' = node_id
     and context_id ~ '^[0-9a-f]{64}$'
   group by user_id, context_id
 ),
