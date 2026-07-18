@@ -753,11 +753,11 @@
 
 ** Global refactor to MVP [WAITING]
 *** Agent Notes
-     [2026-07-18] Repaired legacy Garden rows that collapsed on slot open.
-     Files changed: api/_utils/database.ts, api/lineages.ts, supabase/migrations/202607180004_decode_legacy_chunk_documents.sql, tests/mvp/databaseAdapter.spec.ts, tests/mvp/persistenceContracts.spec.ts
-     Docs updated: api/_utils/README.md, supabase/README.md, src/store/README.md, src/components/README.md, TODO.org
-     Notes: Supabase document reads now decode legacy JSON-string arrays by merging object shards before snapshots reach lineage listing. Garden listing derives missing row context/composition ids from decoded canonical lineage nodes, and existing current Garden biology is treated as initialized so the load timer cannot overwrite it with age-zero seed biology. A staging repair normalized 72 legacy lineage nodes, restored 71 workspace lineage/context objects, patched all 6 Garden rows, and marked 4 current-biological Garden rows initialized. Focused adapter and persistence-contract tests pass.
-     Status: WAITING
+    [2026-07-18] Repaired legacy Garden rows that collapsed on slot open.
+    Files changed: api/_utils/database.ts, api/lineages.ts, supabase/migrations/202607180004_decode_legacy_chunk_documents.sql, tests/mvp/databaseAdapter.spec.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: api/_utils/README.md, supabase/README.md, src/store/README.md, src/components/README.md, TODO.org
+    Notes: Supabase document reads now decode legacy JSON-string arrays by merging object shards before snapshots reach lineage listing. Garden listing derives missing row context/composition ids from decoded canonical lineage nodes, cleanup retains those repaired identities, and existing current Garden biology is treated as initialized so the load timer cannot overwrite it with age-zero seed biology. Garden removal now rechecks the canonical composition separately from the growth revision. A staging repair normalized 72 legacy lineage nodes, restored 71 workspace lineage/context objects, patched all 6 Garden rows, and marked 4 current-biological Garden rows initialized. Focused adapter and persistence-contract tests pass.
+    Status: WAITING
 
 *** Agent Notes
      [2026-07-18] Repaired workspace-context materialization for context saves and mint preflight.
