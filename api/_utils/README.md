@@ -8,7 +8,7 @@ These modules implement the shared authenticated and persistence boundary used b
 
 - `auth.ts` verifies Telegram Mini App `initData` and derives the authenticated Telegram identity.
 - `http.ts` provides bounded JSON parsing, method handling, CORS, and normalized API errors.
-- `database.ts` is the path-addressed Supabase Postgres document adapter. It owns stable collection ordering, transactional retries, and parameterized membership queries.
+- `database.ts` is the path-addressed Supabase Postgres document adapter. It owns stable collection ordering, transactional retries, parameterized membership queries, and read compatibility for legacy JSON-string documents plus string-array object shards.
 - `users.ts` normalizes authoritative user records, resource windows, and complete revisioned snapshots.
 - `economy.ts` applies transactional referral, task, payment, and resource mutations using the shared contracts under `src/contracts/`.
 - `lineage.ts` validates immutable genotype/context payloads and chain projections. Canonical TON genotypes are lowercase `fc01` strings no larger than 16,000 UTF-8 bytes; canonical contexts are hash-checked bounded molecule graphs, with `fc-context-3` limited to 64 atom-matter units.

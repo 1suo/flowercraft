@@ -129,7 +129,7 @@ function serverGardenRecord(value: any) {
     growthRevision: Math.max(0, Math.floor(Number(record.growthRevision) || 0)),
     pendingPollen: Math.max(0, Math.floor(Number(record.pendingPollen) || 0)),
     pendingSeeds: Math.max(0, Math.floor(Number(record.pendingSeeds) || 0)),
-    growthInitialized: Boolean(record.growthInitialized),
+    growthInitialized: Boolean(record.growthInitialized || gardenSpecimen?.biology),
   };
 }
 
@@ -405,7 +405,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .orderBy('updatedAt', 'desc')
         .limit(120)
         .get(), userRef.get(), stateRef.get()]);
-      const gardenRows = garden.docs.map((doc) => ({ doc, item: serializeGarden(doc) }));
+      const rawGardenRows = garden.docs.map((doc) => ({ doc, item: serializeGarden(doc) }));
+      const nodeDocs = rawGardenRows.length ? await db.getAll(...rawGardenRows.map(({ doc }) => db.collection('lineageNodes').doc(doc.id))) : [];
+      const nodeMap = new Map(nodeDocs.filter((doc) => doc.exists).map((doc) => [doc.id, { id: doc.id, ...doc.data() }]));
+      const gardenRows = rawGardenRows.map(({ doc, item }) => {
+        const node: any = nodeMap.get(doc.id) || null;
+        const contextId = String(item.contextId || node?.effectiveContextId || node?.contextOverrideId || '');
+        return {
+          doc,
+          item: contextId ? {
+            ...item,
+            contextId,
+            compositionId: item.compositionId || compositionId(doc.id, contextId),
+          } : item,
+        };
+      });
       const contextIds = [...new Set(gardenRows.map(({ item }) => String(item.contextId || '')).filter(Boolean))];
       const [lineageObjects, contextObjects] = await Promise.all([
         gardenRows.length ? db.getAll(...gardenRows.map(({ doc }) => lineageObjectRef(db, userId, doc.id))) : [],

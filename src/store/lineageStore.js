@@ -365,11 +365,7 @@ export const useLineageStore = defineStore('lineage', () => {
   const commitRootDraft = async (draftNode, flower, contextSource = draftNode?.contextSource, source = draftNode?.source || 'generated') => {
     if (!draftNode?.isDraft || !flower) throw new Error('New-lineage draft is unavailable.');
     const selectedLibraryContext = (draftNode.contextLibrary || []).find((context) => context.id === draftNode.selectedContextId);
-    const sourceChanged = !sameContextSource(selectedLibraryContext?.source, contextSource);
-    const needsContextPersistence = /^draft-context-/.test(String(draftNode.selectedContextId || '')) || sourceChanged;
-    const context = needsContextPersistence
-      ? await persistContext(contextSource, selectedLibraryContext?.name || 'Lineage root context')
-      : { contextId: draftNode.selectedContextId };
+    const context = await persistContext(contextSource, selectedLibraryContext?.name || 'Lineage root context');
     const result = await mainStore.lineageAction('saveNode', {
       nodeId: draftNode.id,
       genotypeHex: flower.genotype.toHexString(),
@@ -452,12 +448,7 @@ export const useLineageStore = defineStore('lineage', () => {
     if (!node) throw new Error('Select a genotype before changing its context.');
     node = await ensurePersisted(node.id);
     if (!node.canManage) throw new Error('This genotype is outside the authenticated workspace.');
-    const reusableContextId = typeof options.contextId === 'string' && /^[0-9a-f]{64}$/i.test(options.contextId)
-      ? options.contextId
-      : null;
-    const context = reusableContextId
-      ? { contextId: reusableContextId }
-      : await persistContext(contextSource, options.name || `Generation ${node.generation} context`);
+    const context = await persistContext(contextSource, options.name || `Generation ${node.generation} context`);
     const result = await mainStore.lineageAction('setContext', { nodeId: node.id, contextId: context.contextId });
     const affectedIds = [];
     for (const updated of result.nodes || []) {
@@ -548,7 +539,7 @@ export const useLineageStore = defineStore('lineage', () => {
   const ensurePersisted = async (nodeId, visiting = new Set()) => {
     let node = nodes.value[nodeId];
     if (!node) throw new Error('Retained lineage genotype is unavailable.');
-    await persistenceQueue;
+    await persistenceQueue.catch(() => {});
     node = nodes.value[nodeId] || node;
     if (node.syncState === 'synced') return node;
     if (!node.ownership?.owned) throw new Error('This genotype is outside the authenticated workspace.');
@@ -557,11 +548,8 @@ export const useLineageStore = defineStore('lineage', () => {
     for (const parentId of node.parentNodeIds || []) await ensurePersisted(parentId, visiting);
     const selectedLink = (node.contextLinks || []).find((link) => link.contextId === node.selectedContextId);
     if (!selectedLink) throw new Error('The selected chemical context is not linked.');
-    let selectedContextId = node.selectedContextId;
-    if (!/^[0-9a-f]{64}$/i.test(String(selectedContextId || ''))) {
-      const context = await persistContext(node.contextSource, `Generation ${Number(node.generation) || 0} context`);
-      selectedContextId = context.contextId;
-    }
+    const context = await persistContext(node.contextSource, `Generation ${Number(node.generation) || 0} context`);
+    const selectedContextId = context.contextId;
     const result = await mainStore.lineageAction('saveNode', {
       nodeId: node.id,
       genotypeHex: node.genotypeHex || node.flower?.genotype?.toHexString?.(),

@@ -3,6 +3,7 @@ import lineageApiSource from '../../api/lineages.ts?raw';
 import lineageWorkspaceSource from '../../api/_utils/lineageWorkspace.ts?raw';
 import lineageContractSource from '../../src/contracts/lineage.js?raw';
 import lineageStoreSource from '../../src/store/lineageStore.js?raw';
+import workspaceContextRepairSource from '../../supabase/migrations/202607180005_repair_workspace_context_links.sql?raw';
 
 describe('lineage workspace ownership wiring', () => {
   it('authorizes only explicit Telegram-account genotype and context objects', () => {
@@ -18,6 +19,26 @@ describe('lineage workspace ownership wiring', () => {
     expect(lineageApiSource).toMatch(/action === 'setContext'[\s\S]*collection\('lineageObjects'\)[\s\S]*ownsLineageObject[\s\S]*contextObjectRef\(db, userId, contextId\)[\s\S]*ownsContextObject/);
     expect(lineageApiSource).toMatch(/action === 'clearContext'[\s\S]*workspaceBundle\(userId, nodeId\)[\s\S]*workspace_parent_required/);
     expect(`${lineageStoreSource}\n${lineageApiSource}`).not.toMatch(/ownershipKey|claimLocalNode|gardenProtectionFor|entitlement|gardenCopy/);
+  });
+
+  it('materializes exact context objects before roots, relinks, and retained nodes use them', () => {
+    const rootCommit = lineageStoreSource.match(/const commitRootDraft = async[\s\S]*?\n  \};/)?.[0] || '';
+    const relink = lineageStoreSource.match(/const relinkContext = async[\s\S]*?\n  \};/)?.[0] || '';
+    const retainedPersistence = lineageStoreSource.match(/const ensurePersisted = async[\s\S]*?\n  \};/)?.[0] || '';
+    expect(rootCommit).toMatch(/const context = await persistContext\(contextSource/);
+    expect(rootCommit).not.toMatch(/needsContextPersistence|draft-context-/);
+    expect(relink).toMatch(/const context = await persistContext\(contextSource/);
+    expect(relink).not.toMatch(/reusableContextId/);
+    expect(retainedPersistence).toMatch(/await persistenceQueue\.catch\(\(\) => \{\}\)/);
+    expect(retainedPersistence).toMatch(/const context = await persistContext\(node\.contextSource/);
+    expect(retainedPersistence).not.toMatch(/if \(!\/\^\[0-9a-f\]\{64\}\$\/i\.test/);
+  });
+
+  it('repairs missing context objects only from explicit persisted workspace links', () => {
+    expect(workspaceContextRepairSource).toMatch(/users\/%\/lineageObjects\/%[\s\S]*selectedContextId[\s\S]*contextLinks[\s\S]*chainLinks/);
+    expect(workspaceContextRepairSource).toMatch(/collection_path = 'chemicalContexts'[\s\S]*users\/%s\/contextObjects\/%s/);
+    expect(workspaceContextRepairSource).toMatch(/on conflict \(path\) do nothing/);
+    expect(workspaceContextRepairSource).not.toMatch(/creatorId|createdByUserId|mintedByUserId|ownerUserId'\)|\/garden\/|entitlement|market/i);
   });
 
   it('persists owned drafts before deleting an explicit workspace subtree', () => {

@@ -6,6 +6,7 @@ import gardenStoreSource from '../../src/store/gardenStore.js?raw';
 import gardenTabSource from '../../src/components/GardenTab.vue?raw';
 import lineageStoreSource from '../../src/store/lineageStore.js?raw';
 import specimenRepositorySource from '../../src/store/specimenRepository.js?raw';
+import databaseAdapterSource from '../../api/_utils/database.ts?raw';
 import lineageApiSource from '../../api/lineages.ts?raw';
 import relaxationWorkerSource from '../../src/flower/specimenRelaxationWorker.js?raw';
 import appSource from '../../src/App.vue?raw';
@@ -162,6 +163,12 @@ describe('non-destructive lineage and Garden persistence', () => {
   it('keeps the locally hydrated Garden usable when server reconciliation fails', () => {
     expect(gardenStoreSource).toMatch(/localStateHydrated = true[\s\S]*catch \(cause\) \{[\s\S]*if \(localStateHydrated\)[\s\S]*error\.value = ''[\s\S]*return items\.value/);
     expect(gardenStoreSource).not.toMatch(/cached\.items\.map[\s\S]*\.filter\(\(item\) => item\.bakedMesh\)/);
+  });
+
+  it('keeps legacy Garden biology from being reset during compatibility listing', () => {
+    expect(databaseAdapterSource).toMatch(/Array\.isArray\(decoded\)[\s\S]*Object\.assign\(\{\}, \.\.\.parts\)/);
+    expect(lineageApiSource).toMatch(/growthInitialized: Boolean\(record\.growthInitialized \|\| gardenSpecimen\?\.biology\)/);
+    expect(lineageApiSource).toMatch(/const nodeDocs = rawGardenRows\.length[\s\S]*node\?\.effectiveContextId \|\| node\?\.contextOverrideId[\s\S]*compositionId\(doc\.id, contextId\)/);
   });
 
   it('keeps relaxed coordinates client-only and reconstructs missing Garden meshes', () => {
@@ -405,7 +412,8 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phytoLabSource).not.toMatch(/\.modal-overlay \{ @apply[^}]*items-end/);
     expect(phytoLabSource).toMatch(/labMode = ref<'normal' \| 'mutation' \| 'new-lineage' \| 'chemical-context'>/);
     expect(phytoLabSource).toMatch(/labMode\.value === 'mutation'[\s\S]*gameAction\('acceptMutation'[\s\S]*createChild[\s\S]*labMode\.value === 'new-lineage'[\s\S]*commitRootDraft[\s\S]*labMode\.value === 'chemical-context'[\s\S]*relinkContext/);
-    expect(lineageStoreSource).toMatch(/reusableContextId = typeof options\.contextId === 'string'[\s\S]*const context = reusableContextId[\s\S]*persistContext\(contextSource/);
+    expect(lineageStoreSource).toMatch(/const context = await persistContext\(contextSource, options\.name \|\| `Generation \$\{node\.generation\} context`\)/);
+    expect(lineageStoreSource).not.toMatch(/reusableContextId/);
     expect(lineageStoreSource).toMatch(/lineageAction\('setContext', \{ nodeId: node\.id, contextId: context\.contextId \}\)[\s\S]*for \(const updated of result\.nodes \|\| \[\]\)[\s\S]*attachContextLibraryEntry[\s\S]*discardSpecimen\(updated\.id\)/);
     expect(actionButtonsSource).toMatch(/\$emit\('draft-again'\)/);
     expect(actionButtonsSource).toMatch(/draftMode === 'new-lineage'[\s\S]*draftMode === 'chemical-context'/);
