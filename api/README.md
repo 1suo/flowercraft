@@ -60,7 +60,7 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 
 ## Runtime Configuration
 
-- `DNA_CONTRACT_ADDRESS`, `TON_RPC_URL`, `TON_RPC_API_KEY`, and `TON_NETWORK` configure server-side v5 reads, proof verification, and recovery. `VITE_DNA_CONTRACT_ADDRESS` and `VITE_TON_NETWORK` must identify the same deployed contract/network for wallet messages. `APP_URL` must be the exact public HTTPS application origin whose dotted host wallets sign in `ton_proof`.
+- `DNA_CONTRACT_ADDRESS`, `TON_RPC_URL`, `TON_RPC_API_KEY`, and `TON_NETWORK` configure server-side v5 reads, proof verification, and recovery. `VITE_DNA_CONTRACT_ADDRESS` and `VITE_TON_NETWORK` must identify the same deployed contract/network for wallet messages. The server verifies the v5 protocol before mint/catalog reads and returns typed TON configuration errors instead of raw getter failures. `APP_URL` must be the exact public HTTPS application origin whose dotted host wallets sign in `ton_proof`.
 - `IPFS_API_URL` is the base URL of a Kubo-compatible server API. `IPFS_API_TOKEN` is an optional server-only bearer token; `IPFS_GATEWAY_URL` is the public gateway base used to render deterministic CIDs. None of these credentials use a `VITE_` prefix.
 - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are required for private pre-mint preview bytes. Deploy/configure DNA Store v5, apply the projection-uniqueness migration, and configure the Kubo/IPFS endpoint before enabling staging mint actions; an older contract or missing pin endpoint intentionally fails preflight before TonConnect.
 

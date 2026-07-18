@@ -288,6 +288,7 @@ describe('chain-backed TON catalog and previews', () => {
     expect(flowerStoreSource).not.toMatch(/messages: \[\{ address: contractAddress/);
     expect(flowerStoreSource).toMatch(/loadDeployDna\(body\.beginParse\(\)\)/);
     expect(flowerStoreSource).toMatch(/getGetProtocolConfig\(\)[\s\S]*protocol\.version !== 5n/);
+    expect(`${lineageApiSource}\n${tonCatalogSource}`).toMatch(/getGetProtocolConfig\(\)[\s\S]*ton_protocol_unavailable/);
     expect(flowerStoreSource).toMatch(/getHasContext\(effectiveContextHash\)[\s\S]*getGetMintValue/);
     expect(flowerStoreSource).toMatch(/thumbnailHash === thumbnailHash/);
     expect(flowerStoreSource).toMatch(/getGetDnaById\(parentId\)[\s\S]*does not exist in the configured contract/);

@@ -168,7 +168,13 @@ export async function scanCatalogRefreshIds<T>(
 }
 
 async function requireV5(contract: any) {
-  const protocol = await contract.getGetProtocolConfig();
+  let protocol: any;
+  try {
+    protocol = await contract.getGetProtocolConfig();
+  } catch (error) {
+    console.error('TON protocol config lookup failed', error);
+    throw new ApiError(502, 'ton_protocol_unavailable', 'TON DNA Store protocol could not be verified');
+  }
   if (protocol.version !== 5n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
     throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v5');
   }

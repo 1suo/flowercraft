@@ -31,7 +31,7 @@ These modules implement the shared authenticated and persistence boundary used b
 
 ### Catalog recovery
 
-Each request refreshes at most 24 entries, with at most eight missing entries and eight concurrent reads. The response reports `{ complete, remaining, total }`; the client schedules another bounded first-page read only while the completed count advances. Verified cached rows may serve a global transient TON outage, but cached CIDs are trusted only when their embedded multihash equals the stored thumbnail digest.
+Each request refreshes at most 24 entries, with at most eight missing entries and eight concurrent reads. The response reports `{ complete, remaining, total }`; the client schedules another bounded first-page read only while the completed count advances. Verified cached rows may serve a global transient TON outage, but cached CIDs are trusted only when their embedded multihash equals the stored thumbnail digest. If the configured contract cannot answer the DNA Store v5 protocol getter, catalog and mint APIs return `ton_protocol_unavailable` instead of surfacing the raw TON tuple error as an internal server failure.
 
 ## Related Components
 
