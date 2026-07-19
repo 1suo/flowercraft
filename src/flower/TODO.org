@@ -277,6 +277,13 @@
      its result cannot retroactively select among chemistry candidates that passed here.
 
 *** Agent Notes
+    [2026-07-19] Stabilized mint preview and TON preflight boundaries
+    Files changed: api/_utils/database.ts, api/_utils/previews.ts, api/_utils/tonCatalog.ts, api/_utils/tonRpc.ts, api/lineages.ts, api/previews.ts, src/components/lab/PhytoLab.vue, src/contracts/tonRpc.js, src/store/flowerStore.js, src/store/previewStore.js, supabase/migrations/202607130001_flower_previews_and_ton_catalog.sql, supabase/migrations/202607130001_pollen_leaderboard.sql (consolidated), supabase/migrations/202607190001_repair_mixed_workspace_documents.sql, tests/mvp/database.spec.ts, tests/mvp/lineagePermissionWiring.spec.ts, tests/mvp/previews.spec.ts, tests/mvp/tonRpc.spec.ts
+    Docs updated: README.md, api/README.md, api/_utils/README.md, src/components/lab/README.md, src/contracts/README.md, src/store/README.md, supabase/README.md, src/flower/TODO.org
+    Notes: Live staging evidence showed that Vercel's parsed binary request returned 400 for every WebP upload and that three immediate anonymous TON Center getters then returned 429 as an untyped 500. Preview uploads now use an exact bounded raw stream and are mandatory for mint; anonymous contract getters share bounded pacing/retry with typed exhaustion. Existing malformed path-owned workspace rows are repaired before permission projection, stored JSON null remains distinguishable from absence, and the targeted migration merges only the verified mixed shard shape under explicit workspace/canonical identity gates. The duplicate 202607130001 migration files were consolidated so Supabase can track and dry-run the repair safely.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-15] Added sparse coupled chemistry motif fingerprinting
     Files changed: src/flower/chemicalMotifFingerprint.js, scripts/audit-projections.mjs, tests/mvp/chemicalMotifFingerprint.spec.ts
     Docs updated: README.md, scripts/README.md, src/flower/README.md, src/flower/TODO.org
