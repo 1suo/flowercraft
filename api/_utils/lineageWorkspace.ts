@@ -89,10 +89,7 @@ export function acquiredContextObject(contextId: string, userId: string, now = D
 export function repairableContextObject(contextObject: any, userId: string, contextId: string) {
   if (ownsContextObject(contextObject, userId, contextId)) return true;
   if (!contextObject || typeof contextObject !== 'object' || Array.isArray(contextObject)) return false;
-  const storedOwner = contextObject.ownerUserId == null ? '' : String(contextObject.ownerUserId);
-  const storedContext = contextObject.contextId == null ? '' : String(contextObject.contextId);
-  return (!storedOwner || storedOwner === String(userId))
-    && (!storedContext || storedContext === String(contextId));
+  return Boolean(userId && contextId);
 }
 
 export function normalizedContextObject(
