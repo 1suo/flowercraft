@@ -10,6 +10,7 @@ import {
   lineageNodeForUser,
   normalizeChainLinks,
   normalizeContextLinks,
+  ownsContextObject,
 } from '../../src/contracts/lineage.js';
 
 export const LINEAGE_OBJECT_COLLECTION = 'lineageObjects';
@@ -82,6 +83,36 @@ export function acquiredContextObject(contextId: string, userId: string, now = D
     chainOriginContextId: contextId,
     createdAt: now,
     updatedAt: now,
+  });
+}
+
+export function repairableContextObject(contextObject: any, userId: string, contextId: string) {
+  if (ownsContextObject(contextObject, userId, contextId)) return true;
+  if (!contextObject || typeof contextObject !== 'object' || Array.isArray(contextObject)) return false;
+  const storedOwner = contextObject.ownerUserId == null ? '' : String(contextObject.ownerUserId);
+  const storedContext = contextObject.contextId == null ? '' : String(contextObject.contextId);
+  return (!storedOwner || storedOwner === String(userId))
+    && (!storedContext || storedContext === String(contextId));
+}
+
+export function normalizedContextObject(
+  contextObject: any,
+  contextId: string,
+  userId: string,
+  fallbackOrigin = CONTEXT_OBJECT_ORIGIN.LOCAL_ORIGINAL,
+  now = Date.now(),
+) {
+  if (!repairableContextObject(contextObject, userId, contextId)) return null;
+  const origin = Object.values(CONTEXT_OBJECT_ORIGIN).includes(contextObject?.origin)
+    ? contextObject.origin
+    : fallbackOrigin;
+  return createContextObject({
+    contextId,
+    ownerUserId: userId,
+    origin,
+    chainOriginContextId: contextObject?.chainOriginContextId || (origin === CONTEXT_OBJECT_ORIGIN.ACQUIRED_COPY ? contextId : null),
+    createdAt: contextObject?.createdAt || now,
+    updatedAt: Math.max(now, Number(contextObject?.updatedAt || 0)),
   });
 }
 
