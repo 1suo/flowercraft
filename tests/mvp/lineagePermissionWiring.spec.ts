@@ -55,9 +55,11 @@ describe('lineage workspace ownership wiring', () => {
     expect(workspaceContextRepairSource).not.toMatch(/creatorId|createdByUserId|mintedByUserId|\/garden\/|entitlement|market/i);
   });
 
-  it('persists owned drafts before deleting an explicit workspace subtree', () => {
-    expect(lineageStoreSource).toMatch(/previewDeleteSubtree[\s\S]*for \(const candidate of descendants\) await ensurePersisted\(candidate\.id\)[\s\S]*lineageAction\('previewDeleteSubtree'/);
-    expect(lineageStoreSource).toMatch(/deleteLocalSubtree[\s\S]*lineageAction\('deleteLocalSubtree'[\s\S]*delete nodes\.value\[nodeId\]/);
+  it('deletes workspace subtrees even when broken local contexts cannot be persisted', () => {
+    expect(lineageStoreSource).toMatch(/previewDeleteSubtree[\s\S]*await persistenceQueue\.catch\(\(\) => \{\}\)[\s\S]*try \{ await ensurePersisted\(candidate\.id\); \}[\s\S]*catch \{ failed\.push\(candidate\.id\); \}/);
+    expect(lineageStoreSource).toMatch(/localDeletionPreview[\s\S]*localOnly: true/);
+    expect(lineageStoreSource).toMatch(/serverToken: serverPreview\.token[\s\S]*token: `\$\{serverPreview\.token\}\|local:\$\{localPreview\.token\}`/);
+    expect(lineageStoreSource).toMatch(/deleteLocalSubtree[\s\S]*preview\.localOnly[\s\S]*preview\.serverToken \|\| preview\.token[\s\S]*delete nodes\.value\[nodeId\]/);
     expect(lineageApiSource).toMatch(/workspaceLineageSubtree\(userId, nodeId\)[\s\S]*ownsLineageObject/);
     expect(lineageApiSource).toMatch(/freshObjects\.some\(\(doc\) => !doc\.exists \|\| !ownsLineageObject/);
   });
