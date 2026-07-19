@@ -584,16 +584,63 @@ export const useLineageStore = defineStore('lineage', () => {
     })
     .sort((a, b) => Number(a.generation) - Number(b.generation));
 
+  const localDeletionToken = (items) => items
+    .map((node) => `${node.id}:${node.lineageObject?.updatedAt || node.updatedAt || node.createdAt || 0}`)
+    .sort()
+    .join('|');
+
+  const localDeletionPreview = (nodeId, descendants) => ({
+    nodeId,
+    parentNodeId: nodes.value[nodeId]?.primaryParentNodeId || null,
+    nodes: descendants.map((node) => ({
+      id: node.id,
+      generation: Number(node.generation) || 0,
+      tonDnaId: node.tonDnaId ?? null,
+    })),
+    blockers: descendants
+      .filter((node) => Boolean(node.lineageObject?.mintPending))
+      .map((node) => ({ nodeId: node.id, reason: 'mint-pending' })),
+    token: localDeletionToken(descendants),
+    localOnly: true,
+  });
+
   const previewDeleteSubtree = async (nodeId) => {
-    await persistenceQueue;
+    await persistenceQueue.catch(() => {});
     const descendants = localSubtreeNodes(nodeId);
-    for (const candidate of descendants) await ensurePersisted(candidate.id);
-    return mainStore.lineageAction('previewDeleteSubtree', { nodeId });
+    const failed = [];
+    for (const candidate of descendants) {
+      try { await ensurePersisted(candidate.id); }
+      catch { failed.push(candidate.id); }
+    }
+    const refreshed = localSubtreeNodes(nodeId);
+    const localPreview = localDeletionPreview(nodeId, refreshed);
+    let serverPreview = null;
+    try {
+      serverPreview = await mainStore.lineageAction('previewDeleteSubtree', { nodeId });
+    } catch (error) {
+      if (!failed.length && refreshed.every((node) => node.syncState === 'synced')) throw error;
+      return localPreview;
+    }
+    if (!failed.length) return serverPreview;
+    const serverIds = new Set((serverPreview.nodes || []).map((node) => node.id));
+    const localNodes = localPreview.nodes.filter((node) => !serverIds.has(node.id));
+    return {
+      ...serverPreview,
+      nodes: [...(serverPreview.nodes || []), ...localNodes],
+      blockers: [...(serverPreview.blockers || []), ...localPreview.blockers.filter((blocker) => !serverIds.has(blocker.nodeId))],
+      serverToken: serverPreview.token,
+      token: `${serverPreview.token}|local:${localPreview.token}`,
+    };
   };
 
   const deleteLocalSubtree = async (preview) => {
-    const result = await mainStore.lineageAction('deleteLocalSubtree', { nodeId: preview.nodeId, token: preview.token });
-    const ids = new Set((result.nodes || []).map((node) => node.id));
+    const result = preview.localOnly
+      ? { ...preview, deleted: true }
+      : await mainStore.lineageAction('deleteLocalSubtree', { nodeId: preview.nodeId, token: preview.serverToken || preview.token });
+    const ids = new Set([
+      ...(preview.nodes || []).map((node) => node.id),
+      ...(result.nodes || []).map((node) => node.id),
+    ]);
     for (const nodeId of ids) {
       delete nodes.value[nodeId];
       await Promise.all([
