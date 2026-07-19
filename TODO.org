@@ -48,6 +48,12 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-19] Let broken local lineage subtrees delete without context repair.
+     Files changed: src/store/lineageStore.js, tests/mvp/lineagePermissionWiring.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Deletion preview now treats descendant persistence as best-effort. If a local node cannot be saved because its chemical context is empty or invalid, the preview still includes that local workspace record, uses the server token only for server-known rows, and confirmation removes both server-deleted and local-only ids from Pinia/IndexedDB. Context validation remains strict for save, mint, and Garden placement.
+     Status: WAITING
+
      [2026-07-18] Unblocked contextless lineage deletion and resilient Garden removal.
      Files changed: api/lineages.ts, src/components/lab/PhytoLab.vue, tests/e2e/lineageGardenJourney.spec.ts, tests/mvp/persistenceContracts.spec.ts
      Docs updated: api/README.md (CONTAINER), src/components/lab/README.md (COMPONENT), src/store/README.md (COMPONENT), TODO.org
