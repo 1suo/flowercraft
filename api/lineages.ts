@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { Address } from '@ton/core';
-import { TonClient } from '@ton/ton';
 import { db, DocumentSnapshot } from './_utils/database.js';
 import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
 import { rawCidV1DigestHex } from './_utils/ipfs.js';
@@ -19,6 +18,7 @@ import { ECONOMY } from './_utils/economy.js';
 import { pinWorkspacePreview, withPreviewUrls } from './_utils/previews.js';
 import { ensureTonProjection } from './_utils/tonCatalog.js';
 import { requireProvedWallet } from './_utils/tonProof.js';
+import { createServerTonClient } from './_utils/tonRpc.js';
 import {
   hasExactMintPendingPayload,
   MINT_TRANSACTION_TTL_SECONDS,
@@ -184,7 +184,14 @@ async function workspaceBundle(userId: string, nodeId: string) {
   const contextId = String(lineageObject.selectedContextId || '');
   const contextRef = contextObjectRef(db, userId, contextId);
   const contextDoc = await contextRef.get();
-  const contextObject = contextDoc.data() || null;
+  let contextObject = contextDoc.data() || null;
+  if (contextDoc.exists && !ownsContextObject(contextObject, userId, contextId)) {
+    const repairedContextObject = normalizedContextObject(contextDoc.data(), contextId, userId);
+    if (repairedContextObject) {
+      await contextRef.set(repairedContextObject);
+      contextObject = repairedContextObject;
+    }
+  }
   const node = serializeNode(nodeDoc);
   const ownership = lineageOwnership(node, userId, lineageObject, contextObject);
   if (!ownership.permissions.view) {
@@ -204,6 +211,7 @@ async function requireDnaStoreV5(contract: any) {
   try {
     protocol = await contract.getGetProtocolConfig();
   } catch (error) {
+    if (error instanceof ApiError) throw error;
     console.error('TON protocol config lookup failed', error);
     throw new ApiError(502, 'ton_protocol_unavailable', 'TON DNA Store protocol could not be verified');
   }
@@ -228,11 +236,12 @@ async function verifyTonOwner(dnaId: bigint, walletAddress: string) {
   let expected: Address;
   try { expected = Address.parse(walletAddress); }
   catch { throw new ApiError(400, 'invalid_wallet_address', 'Connected TON wallet address is invalid'); }
-  const client = new TonClient({ endpoint, apiKey: process.env.TON_RPC_API_KEY });
+  const client = createServerTonClient(endpoint);
   const contract = client.open(DnaStore.fromAddress(Address.parse(contractAddress)));
   let entry: any;
   try { entry = await contract.getGetDnaById(dnaId); }
   catch (error) {
+    if (error instanceof ApiError) throw error;
     console.error('TON ownership verification failed', error);
     throw new ApiError(502, 'ton_rpc_unavailable', 'TON could not be reached while verifying the minted DNA');
   }
@@ -244,7 +253,8 @@ async function verifyTonOwner(dnaId: bigint, walletAddress: string) {
 async function verifyTonContext(contract: any, contextId: string, expectedContextData: string | null = null) {
   let entry: any;
   try { entry = await contract.getGetContextByHash(BigInt(`0x${contextId}`)); }
-  catch {
+  catch (error) {
+    if (error instanceof ApiError) throw error;
     throw new ApiError(409, 'ton_context_unavailable', 'TON chemical context could not be resolved');
   }
   const parsed = parseCanonicalContextData(entry.contextData, contextId);
@@ -1263,7 +1273,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const contractAddress = process.env.DNA_CONTRACT_ADDRESS;
       const endpoint = process.env.TON_RPC_URL;
       if (!contractAddress || !endpoint) throw new ApiError(503, 'ton_unconfigured', 'TON mint verification is not configured');
-      const tonClient = new TonClient({ endpoint, apiKey: process.env.TON_RPC_API_KEY });
+      const tonClient = createServerTonClient(endpoint);
       const contract = tonClient.open(DnaStore.fromAddress(Address.parse(contractAddress)));
       await requireDnaStoreV5(contract);
       const ordered: any[] = [];
@@ -1387,7 +1397,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const contractAddress = process.env.DNA_CONTRACT_ADDRESS;
         const endpoint = process.env.TON_RPC_URL;
         if (!contractAddress || !endpoint) throw new ApiError(503, 'ton_unconfigured', 'TON mint verification is not configured');
-        const client = new TonClient({ endpoint, apiKey: process.env.TON_RPC_API_KEY });
+        const client = createServerTonClient(endpoint);
         const contract = client.open(DnaStore.fromAddress(Address.parse(contractAddress)));
         requestedAncestry = await tonAncestryFromIds(contract, requestedParentTonDnaIds, requestedPrimaryParentTonDnaId);
         const expectedParentNodeIds = (bundle.node.parentNodeIds || []).map(String);
@@ -1628,7 +1638,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const contractAddress = process.env.DNA_CONTRACT_ADDRESS;
       const endpoint = process.env.TON_RPC_URL;
       if (!contractAddress || !endpoint) throw new ApiError(503, 'ton_unconfigured', 'TON ownership verification is not configured');
-      const client = new TonClient({ endpoint, apiKey: process.env.TON_RPC_API_KEY });
+      const client = createServerTonClient(endpoint);
       const contract = client.open(DnaStore.fromAddress(Address.parse(contractAddress)));
       const contextDoc = await db.collection('chemicalContexts').doc(contextId).get();
       if (!contextDoc.exists) throw new ApiError(409, 'context_not_found', 'The selected canonical chemical context is unavailable');

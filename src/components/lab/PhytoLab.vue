@@ -216,9 +216,23 @@ const settleGrowthReservation = (reservation: any, result: any = null) => mainSt
   cellCount: result?.rootCellCount || result?.cellCount || 0,
 }, `commit-${reservation.reservationId}`);
 
-const capturePreview = async (node: any, revision = String(Date.now())) => {
-  if (!node?.id || !node?.selectedContextId) return null;
-  const result = await previewStore.captureAndUpload(node.id, node.selectedContextId, plantEvolutionRef.value, revision).catch(() => null);
+const capturePreview = async (node: any, revision = String(Date.now()), { required = false } = {}) => {
+  if (!node?.id || !node?.selectedContextId) {
+    if (required) throw new Error('The selected flower composition cannot be captured.');
+    return null;
+  }
+  let result = null;
+  try {
+    result = await previewStore.captureAndUpload(
+      node.id,
+      node.selectedContextId,
+      plantEvolutionRef.value,
+      revision,
+      { required },
+    );
+  } catch (error) {
+    if (required) throw error;
+  }
   if (!result) return null;
   const patch = { preview: result.preview || node.preview || null, thumbnailUrl: result.thumbnailUrl || null };
   if (lineageStore.nodes[node.id]) lineageStore.nodes[node.id] = { ...lineageStore.nodes[node.id], ...patch };
@@ -665,8 +679,8 @@ const handleMint = async () => {
     const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.().catch?.(() => null);
     if (specimen && activeNode.value?.id) {
       await lineageStore.persistSpecimen(activeNode.value.id, specimen).catch(() => {});
-      await capturePreview(activeNode.value, String(specimen.savedAt || Date.now()));
     }
+    await capturePreview(activeNode.value, String(specimen?.savedAt || Date.now()), { required: true });
     await lineageStore.mintSelected(tonConnectUI);
     uiStore.addToast({ type: 'success', title: 'Lineage minted', message: 'Every generation in the selected path is confirmed on TON.' });
   } catch (error) {
