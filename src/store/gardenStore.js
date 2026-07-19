@@ -631,31 +631,32 @@ export const useGardenStore = defineStore('garden', () => {
   const resetPlacement = async (item) => {
     const current = items.value.find((candidate) => candidate.nodeId === item.nodeId);
     if (!current) throw new Error('Garden flower is unavailable.');
-    const initialized = await runGrowth(current, 0, true);
+    const initialized = await runGrowth(current, 0, true).catch(() => null);
     const targetSpecimen = current.targetSpecimen || current.specimen;
     const targetBakedMesh = targetSpecimen?.bakedMesh || cachedTargetMesh(current) || null;
     const result = await mainStore.lineageAction('resetGardenPlacement', {
       nodeId: current.nodeId,
       contextId: current.contextId,
       revision: current.growthRevision,
-      specimen: toServerSpecimenRecord(initialized.specimen),
+      ...(initialized?.specimen ? { specimen: toServerSpecimenRecord(initialized.specimen) } : {}),
     });
+    const resetSpecimen = initialized?.specimen || result.item?.gardenSpecimen || null;
     placementRevision.value = Math.max(placementRevision.value, normalizePlacementRevision(result.placementRevision));
     const updated = {
       ...current,
       ...result.item,
       slotIndex: null,
-      specimen: initialized.specimen,
+      specimen: resetSpecimen,
       targetSpecimen,
-      gardenSpecimen: initialized.specimen,
-      gardenLocalSpecimen: initialized.specimen,
-      bakedMesh: initialized.specimen.bakedMesh || null,
+      gardenSpecimen: resetSpecimen,
+      gardenLocalSpecimen: resetSpecimen,
+      bakedMesh: resetSpecimen?.bakedMesh || null,
       uncheckpointedSteps: 0,
       uncheckpointedPollen: 0,
       uncheckpointedSeeds: 0,
     };
     items.value = items.value.map((candidate) => candidate.nodeId === current.nodeId ? updated : candidate);
-    await saveGardenSpecimen(String(mainStore.profile?.id || 'local'), current.nodeId, current.contextId, initialized.specimen).catch(() => {});
+    if (resetSpecimen) await saveGardenSpecimen(String(mainStore.profile?.id || 'local'), current.nodeId, current.contextId, resetSpecimen).catch(() => {});
     cacheMesh(updated, null, targetBakedMesh);
     persistLocalState();
     return updated;

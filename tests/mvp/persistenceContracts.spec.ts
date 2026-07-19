@@ -217,6 +217,13 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gameApiSource).not.toMatch(/'gardenSpecimen\.biology\./);
   });
 
+  it('does not block Garden removal on missing local biological snapshots', () => {
+    expect(gardenStoreSource).toMatch(/const resetPlacement = async[\s\S]*runGrowth\(current, 0, true\)\.catch\(\(\) => null\)/);
+    expect(gardenStoreSource).toMatch(/resetGardenPlacement[\s\S]*\.\.\.\(initialized\?\.specimen \? \{ specimen: toServerSpecimenRecord\(initialized\.specimen\) \} : \{\}\)/);
+    expect(gardenStoreSource).toMatch(/const resetSpecimen = initialized\?\.specimen \|\| result\.item\?\.gardenSpecimen \|\| null/);
+    expect(gardenStoreSource).toMatch(/if \(resetSpecimen\) await saveGardenSpecimen/);
+  });
+
   it('credits Garden pollen only after a confirmed TON attachment while seeds remain unconditional', () => {
     expect(lineageApiSource).toMatch(/action === 'checkpointGardenGrowth'[\s\S]*chainLinkedAt[\s\S]*pollenActive[\s\S]*pendingPollen: pollenActive[\s\S]*pendingSeeds: current\.pendingSeeds \+ seeds/);
     expect(lineageApiSource).toMatch(/action === 'attachTon'[\s\S]*gardenDoc\.exists[\s\S]*contextId[\s\S]*chainLinkedAt: linkedAt/);
