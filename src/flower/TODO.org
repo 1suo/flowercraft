@@ -1155,6 +1155,13 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-19] Repaired legacy workspace context object identity
+    Files changed: api/_utils/lineageWorkspace.ts, api/lineages.ts, tests/mvp/lineagePermissionWiring.spec.ts
+    Docs updated: api/_utils/README.md, src/flower/TODO.org
+    Notes: Context write actions now normalize a legacy context object already stored under the authenticated user's exact context-object path when owner/context fields are missing. Rows that explicitly name another owner or context still fail as workspace identity conflicts.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-13] Separated generation navigation from lineage storage
     Files changed: src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue
     Docs updated: src/components/lab/README.md, src/flower/TODO.org
