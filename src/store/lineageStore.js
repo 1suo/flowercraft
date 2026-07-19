@@ -12,10 +12,22 @@ import {
   createLineageObject,
   lineageNodeForUser,
 } from '../contracts/lineage.js';
+import { flowerPreviewStoragePath, MINTED_FLOWER_PREVIEW_BUCKET } from '../contracts/preview.js';
+import { rawCidV1FromSha256Hex } from '../contracts/ipfs.js';
 import { readMigratedStorage, writeMigratedStorage } from './storageMigration.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const draftContextId = () => `draft-context-${globalThis.crypto.randomUUID()}`;
+const validMintPreview = (preview) => {
+  const contentHash = String(preview?.contentHash || '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(contentHash)) return false;
+  if (preview?.visibility === 'public') {
+    return preview.bucket === MINTED_FLOWER_PREVIEW_BUCKET
+      && preview.storagePath === flowerPreviewStoragePath(contentHash);
+  }
+  return preview?.visibility === 'ipfs'
+    && preview.ipfsCid === rawCidV1FromSha256Hex(contentHash);
+};
 
 export const useLineageStore = defineStore('lineage', () => {
   const nodes = ref(/** @type {Record<string, any>} */ ({}));
@@ -464,6 +476,8 @@ export const useLineageStore = defineStore('lineage', () => {
           id: context.contextId,
           name: options.name,
         }),
+        preview: null,
+        thumbnailUrl: null,
         syncState: 'synced',
       };
       await discardSpecimen(updated.id);
@@ -484,6 +498,8 @@ export const useLineageStore = defineStore('lineage', () => {
       ...nodes.value[node.id],
       ...normalizeNode({ ...nodes.value[node.id], ...updated }),
       contextSource: inheritedSource,
+      preview: null,
+      thumbnailUrl: null,
       syncState: 'synced',
     };
     await discardSpecimen(node.id);
@@ -662,7 +678,7 @@ export const useLineageStore = defineStore('lineage', () => {
   const mintSelected = async (tonConnectUI) => {
     try {
       if (mainStore.usingDevelopmentSession) {
-        throw new Error('Local development previews are simulated and cannot be committed to TON or IPFS. Open the staging Telegram app to mint.');
+        throw new Error('Local development previews are simulated and cannot be committed to TON. Open the staging Telegram app to mint.');
       }
       const connection = flowerStore.tonConnectionState(tonConnectUI?.account);
       if (!connection.ready || typeof tonConnectUI?.sendTransaction !== 'function') {
@@ -707,8 +723,8 @@ export const useLineageStore = defineStore('lineage', () => {
             const context = prepared.contexts?.[node.selectedContextId];
             const thumbnailHash = node.preview?.contentHash;
             if (!context?.contextData) throw new Error('The canonical chemical context is unavailable for minting.');
-            if (!node.preview?.ipfsCid || !/^[0-9a-f]{64}$/.test(String(thumbnailHash || ''))) {
-              throw new Error('The exact flower composition thumbnail was not pinned before minting.');
+            if (!validMintPreview(node.preview)) {
+              throw new Error('The exact flower composition thumbnail was not published before minting.');
             }
             const entry = await flowerStore.deployDna(tonConnectUI, {
               nodeId: node.id,
@@ -726,7 +742,6 @@ export const useLineageStore = defineStore('lineage', () => {
                 nodeId: node.id,
                 contextId: node.selectedContextId,
                 thumbnailHash,
-                ipfsCid: node.preview.ipfsCid,
                 startDnaId,
                 parentTonDnaIds: parentDnaIds,
                 primaryParentTonDnaId: primaryParentDnaId,

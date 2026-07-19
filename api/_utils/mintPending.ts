@@ -19,9 +19,12 @@ export function normalizedMintPending(value: any) {
       compositionId: String(parent?.compositionId || ''),
       tonDnaId: Number(parent?.tonDnaId),
     }));
+    const thumbnailHash = String(value.thumbnailHash || '').toLowerCase();
+    const ipfsCid = value.ipfsCid == null || value.ipfsCid === '' ? null : String(value.ipfsCid);
     if (!Number.isSafeInteger(createdAt) || createdAt <= 0
       || !Number.isSafeInteger(startDnaId) || startDnaId < 0
       || !Number.isSafeInteger(validUntil) || validUntil <= 0
+      || !/^[0-9a-f]{64}$/.test(thumbnailHash)
       || (pendingId !== null
         && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(pendingId))
       || parentTonDnaIds.length > 2
@@ -34,8 +37,8 @@ export function normalizedMintPending(value: any) {
     return {
       pendingId,
       contextId: String(value.contextId || ''),
-      thumbnailHash: String(value.thumbnailHash || ''),
-      ipfsCid: String(value.ipfsCid || ''),
+      thumbnailHash,
+      ipfsCid,
       walletAddress: Address.parse(String(value.walletAddress || '')).toRawString(),
       startDnaId,
       parentTonDnaIds,
@@ -65,7 +68,8 @@ export function hasExactMintPendingPayload(value: any) {
 export function sameMintPending(left: any, right: any) {
   const normalizedLeft = normalizedMintPending(left);
   const normalizedRight = normalizedMintPending(right);
-  return normalizedLeft !== null
-    && normalizedRight !== null
-    && JSON.stringify(normalizedLeft) === JSON.stringify(normalizedRight);
+  if (normalizedLeft === null || normalizedRight === null) return false;
+  const { ipfsCid: _leftLegacyProvider, ...leftIdentity } = normalizedLeft;
+  const { ipfsCid: _rightLegacyProvider, ...rightIdentity } = normalizedRight;
+  return JSON.stringify(leftIdentity) === JSON.stringify(rightIdentity);
 }

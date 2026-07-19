@@ -9,6 +9,22 @@ export const usePreviewStore = defineStore('previews', () => {
 
   const compositionKey = (nodeId, contextId) => `${nodeId}~${contextId}`;
 
+  const urlFor = (nodeId, contextId) => (
+    nodeId && contextId ? urls.value[compositionKey(nodeId, contextId)] || null : null
+  );
+
+  const clearUrl = (nodeId, contextId) => {
+    if (!nodeId || !contextId) return null;
+    const key = compositionKey(nodeId, contextId);
+    const previous = urls.value[key];
+    if (!previous) return null;
+    if (previous.startsWith?.('blob:')) URL.revokeObjectURL(previous);
+    const next = { ...urls.value };
+    delete next[key];
+    urls.value = next;
+    return null;
+  };
+
   const setUrl = (nodeId, contextId, url) => {
     const key = compositionKey(nodeId, contextId);
     if (url) {
@@ -36,8 +52,11 @@ export const usePreviewStore = defineStore('previews', () => {
       try {
         const result = await mainStore.uploadPreview(nodeId, contextId, revision, blob);
         if (required && !result?.preview) throw new Error('Flower preview upload did not persist the captured image.');
-        setUrl(nodeId, contextId, result.thumbnailUrl);
-        return { ...result, thumbnailUrl: result.thumbnailUrl || localUrl };
+        return {
+          ...result,
+          remoteThumbnailUrl: result.thumbnailUrl || null,
+          thumbnailUrl: localUrl,
+        };
       } catch (error) {
         if (required) throw error;
         return { preview: null, thumbnailUrl: localUrl, persisted: false };
@@ -47,5 +66,5 @@ export const usePreviewStore = defineStore('previews', () => {
     return queued.finally(() => { if (queues.get(key) === queued) queues.delete(key); });
   };
 
-  return { urls, setUrl, captureAndUpload };
+  return { urls, urlFor, setUrl, clearUrl, captureAndUpload };
 });

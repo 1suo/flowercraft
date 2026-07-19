@@ -9,7 +9,7 @@
           :class="{ active: generation.id === selectedNodeId }"
         >
           <button class="generation-select" type="button" :aria-label="`Open generation ${generation.generationNum}`" @click="selectGeneration(generation)">
-            <FlowerThumbnail class="generation-thumbnail" :src="generation.thumbnailUrl" :node-id="generation.id" :fallback-size="15" />
+            <FlowerThumbnail class="generation-thumbnail" :src="generation.thumbnailUrl" :node-id="generation.id" :context-id="generation.selectedContextId || generation.effectiveContextId" :fallback-size="15" />
             <span class="generation-copy">
               <strong>G{{ generation.generationNum }}</strong>
               <small v-if="contextHashLabel(generation)"><Link2 v-if="!generation.contextOverrideId && generation.primaryParentNodeId" :size="9" /><FlaskConical v-else :size="9" />{{ contextHashLabel(generation) }}</small>

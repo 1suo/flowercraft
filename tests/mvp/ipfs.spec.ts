@@ -8,16 +8,18 @@ import {
   rawCidV1FromBytes,
   rawCidV1FromDigest,
   sha256Digest,
+  validateThumbnailWebp,
 } from '../../api/_utils/ipfs';
 import { rawCidV1FromSha256Hex } from '../../src/contracts/ipfs.js';
+import { FLOWER_PREVIEW_SIZE, LEGACY_FLOWER_PREVIEW_SIZE } from '../../src/contracts/preview.js';
 
 const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 const EMPTY_RAW_CID = 'bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku';
-const PREVIEW_SIZE = 128;
+const PREVIEW_SIZE = LEGACY_FLOWER_PREVIEW_SIZE;
 const ENV_NAMES = ['IPFS_API_URL', 'IPFS_API_TOKEN', 'IPFS_GATEWAY_URL'] as const;
 const originalEnv = Object.fromEntries(ENV_NAMES.map((name) => [name, process.env[name]]));
 
-function vp8x() {
+function vp8x(size = PREVIEW_SIZE) {
   const bytes = new Uint8Array(30);
   bytes.set(new TextEncoder().encode('RIFF'), 0);
   new DataView(bytes.buffer).setUint32(4, bytes.byteLength - 8, true);
@@ -25,10 +27,10 @@ function vp8x() {
   bytes.set(new TextEncoder().encode('VP8 '), 12);
   new DataView(bytes.buffer).setUint32(16, 10, true);
   bytes.set(Uint8Array.of(0x9d, 0x01, 0x2a), 23);
-  bytes[26] = PREVIEW_SIZE & 0xff;
-  bytes[27] = PREVIEW_SIZE >> 8;
-  bytes[28] = PREVIEW_SIZE & 0xff;
-  bytes[29] = PREVIEW_SIZE >> 8;
+  bytes[26] = size & 0xff;
+  bytes[27] = size >> 8;
+  bytes[28] = size & 0xff;
+  bytes[29] = size >> 8;
   return bytes;
 }
 
@@ -161,6 +163,17 @@ describe('IPFS thumbnail pinning', () => {
 });
 
 describe('IPFS thumbnail retrieval verification', () => {
+  it('keeps legacy 128px IPFS thumbnails readable while accepting current 256px bytes', () => {
+    expect(validateThumbnailWebp(vp8x(LEGACY_FLOWER_PREVIEW_SIZE))).toEqual({
+      width: LEGACY_FLOWER_PREVIEW_SIZE,
+      height: LEGACY_FLOWER_PREVIEW_SIZE,
+    });
+    expect(validateThumbnailWebp(vp8x(FLOWER_PREVIEW_SIZE))).toEqual({
+      width: FLOWER_PREVIEW_SIZE,
+      height: FLOWER_PREVIEW_SIZE,
+    });
+  });
+
   it('accepts gateway bytes only when their exact digest and WebP dimensions match', async () => {
     const bytes = vp8x();
     const digestHex = Buffer.from(sha256Digest(bytes)).toString('hex');

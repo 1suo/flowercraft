@@ -222,17 +222,24 @@ const capturePreview = async (node: any, revision = String(Date.now()), { requir
     return null;
   }
   let result = null;
-  try {
-    result = await previewStore.captureAndUpload(
-      node.id,
-      node.selectedContextId,
-      plantEvolutionRef.value,
-      revision,
-      { required },
-    );
-  } catch (error) {
-    if (required) throw error;
+  let lastError: unknown = null;
+  const attempts = required ? 2 : 1;
+  for (let attempt = 0; attempt < attempts && !result; attempt += 1) {
+    try {
+      result = await previewStore.captureAndUpload(
+        node.id,
+        node.selectedContextId,
+        plantEvolutionRef.value,
+        revision,
+        { required },
+      );
+    } catch (error) {
+      lastError = error;
+      if (!required) break;
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    }
   }
+  if (!result && required) throw lastError || new Error('Flower preview capture returned no image.');
   if (!result) return null;
   const patch = { preview: result.preview || node.preview || null, thumbnailUrl: result.thumbnailUrl || null };
   if (lineageStore.nodes[node.id]) lineageStore.nodes[node.id] = { ...lineageStore.nodes[node.id], ...patch };
@@ -303,14 +310,23 @@ const removeSavedContext = async (context: any) => {
 };
 
 const scheduleActiveSpecimenSave = () => {
-  if (hasDraft.value || !activeNode.value?.id) return;
+  // Explicit Grow/Keep/Mint paths persist after their operation finishes. Ignore
+  // their intermediate renderer notifications so one state is not uploaded twice.
+  if (hasDraft.value || actionBusy.value || minting.value || !activeNode.value?.id) return;
+  const scheduledNodeId = activeNode.value.id;
+  const scheduledContextId = activeNode.value.selectedContextId;
   window.clearTimeout(specimenSaveTimer);
   specimenSaveTimer = window.setTimeout(async () => {
+    if (hasDraft.value || actionBusy.value || minting.value
+      || activeNode.value?.id !== scheduledNodeId
+      || activeNode.value?.selectedContextId !== scheduledContextId) return;
     const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.().catch?.(() => null);
-    if (specimen && activeNode.value?.id) {
-      await lineageStore.persistSpecimen(activeNode.value.id, specimen).catch(() => {});
-      await capturePreview(activeNode.value, String(specimen.savedAt || Date.now()));
-    }
+    if (!specimen) return;
+    await lineageStore.persistSpecimen(scheduledNodeId, specimen).catch(() => {});
+    if (hasDraft.value || actionBusy.value || minting.value
+      || activeNode.value?.id !== scheduledNodeId
+      || activeNode.value?.selectedContextId !== scheduledContextId) return;
+    await capturePreview(activeNode.value, String(specimen.savedAt || Date.now()));
   }, 350);
 };
 
@@ -431,6 +447,7 @@ const handleKeepDraft = async () => {
     }
     if (!savedNode) throw new Error('The active Lab mode cannot be saved.');
     if (specimen) await lineageStore.persistSpecimen(savedNode.id, specimen);
+    await lineageStore.ensurePersisted(savedNode.id);
     await capturePreview(savedNode, String(specimen?.savedAt || Date.now()));
     const completedMode = labMode.value;
     draftFlower.value = null;
@@ -675,6 +692,7 @@ const handleMint = async () => {
   }
   if (!labActionStates.value.mint.enabled) return;
   minting.value = true;
+  window.clearTimeout(specimenSaveTimer);
   try {
     const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.().catch?.(() => null);
     if (specimen && activeNode.value?.id) {
@@ -690,10 +708,11 @@ const handleMint = async () => {
 
 const bakeActiveToGarden = async () => {
   if (hasDraft.value || !activeNode.value) return null;
+  window.clearTimeout(specimenSaveTimer);
   const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.();
   if (!specimen?.bakedMesh) return null;
   await lineageStore.persistSpecimen(activeNode.value.id, specimen);
-  await capturePreview(activeNode.value, String(specimen.savedAt || Date.now()));
+  await capturePreview(activeNode.value, String(specimen.savedAt || Date.now()), { required: true });
   return gardenStore.bakeSelected(specimen, plantEvolutionRef.value?.getStats?.() || {});
 };
 

@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { createDevelopmentSession } from '../../src/store/devSession';
 import { isCompleteUserSnapshot, userSnapshotParts } from '../../src/contracts/userState.js';
+import { MINTED_FLOWER_PREVIEW_BUCKET, flowerPreviewStoragePath } from '../../src/contracts/preview.js';
 import { rawCidV1FromSha256Hex } from '../../src/contracts/ipfs.js';
 
 describe('development Telegram session fallback', () => {
-  const pinPreview = (session: any, nodeId: string, contextId: string, digit = '1') => {
+  const publishPreview = (session: any, nodeId: string, contextId: string, digit = '1') => {
     const contentHash = digit.repeat(64);
-    const ipfsCid = rawCidV1FromSha256Hex(contentHash);
     return session.lineageAction('savePreview', {
       nodeId,
       contextId,
-      preview: { contextId, contentHash, ipfsCid, ipfsUri: `ipfs://${ipfsCid}`, visibility: 'ipfs' },
+      preview: {
+        contextId,
+        contentHash,
+        visibility: 'public',
+        bucket: MINTED_FLOWER_PREVIEW_BUCKET,
+        storagePath: flowerPreviewStoragePath(contentHash),
+      },
     });
   };
 
@@ -234,7 +240,7 @@ describe('development Telegram session fallback', () => {
     expect(first.snapshot.seeds.used).toBe(1);
     const { contextId } = first.lineageAction('saveContext', { source: [{ atom: 'H' }] });
     const root = first.lineageAction('saveNode', { nodeId: 'minted-node', genotypeHex: 'aa', parentNodeIds: [], selectedContextId: contextId, contextLinkKind: 'explicit' });
-    pinPreview(first, root.node.id, contextId);
+    publishPreview(first, root.node.id, contextId);
     first.lineageAction('attachTon', { nodeId: root.node.id, tonDnaId: 9, walletAddress: `0:${'1'.repeat(64)}` });
     const mintPayload = { nodeId: root.node.id, contextId, tonDnaId: 9 };
     expect(first.gameAction('recordMint', mintPayload)).toEqual({ mintedLineages: 1 });
@@ -250,7 +256,7 @@ describe('development Telegram session fallback', () => {
     const session = createDevelopmentSession(1_000);
     const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
     const root = session.lineageAction('saveNode', { nodeId: 'growing-root', genotypeHex: 'aa', parentNodeIds: [], selectedContextId: contextId, contextLinkKind: 'explicit' });
-    pinPreview(session, root.node.id, contextId);
+    publishPreview(session, root.node.id, contextId);
     session.lineageAction('attachTon', { nodeId: root.node.id, tonDnaId: 42, walletAddress: 'dev-wallet' });
     const saved = session.lineageAction('saveGarden', { nodeId: root.node.id, specimen: { version: 1, biology: { age: 4, cells: [{}], graph: { edges: [] }, nextParticleId: 0, nextSeedId: 0 } }, age: 4 });
     session.lineageAction('setGardenSlot', { nodeId: root.node.id, contextId, slotIndex: 0 });
@@ -324,14 +330,14 @@ describe('development Telegram session fallback', () => {
       contextLinkKind: 'explicit',
     });
 
-    pinPreview(session, root.node.id, first.contextId);
+    publishPreview(session, root.node.id, first.contextId);
     session.lineageAction('attachTon', { nodeId: root.node.id, tonDnaId: 7, walletAddress: '0:dev' });
 
     const minted = session.lineageAction('loadNode', { nodeId: root.node.id }).node;
     expect(minted).toMatchObject({ canManage: true, canDelete: true, canMint: false, canPlace: true });
     expect(minted.ownership).toMatchObject({ owned: true, minted: true, permissions: { extend: true, changeContext: true, delete: true } });
     session.lineageAction('setContext', { nodeId: root.node.id, contextId: second.contextId });
-    pinPreview(session, root.node.id, second.contextId, '2');
+    publishPreview(session, root.node.id, second.contextId, '2');
     const recomposed = session.lineageAction('loadNode', { nodeId: root.node.id }).node;
     expect(recomposed).toMatchObject({ selectedContextId: second.contextId, canManage: true, canMint: true, tonDnaId: null });
     expect(() => session.lineageAction('saveNode', {
@@ -343,6 +349,37 @@ describe('development Telegram session fallback', () => {
     })).toThrow('different bytes or ancestry');
     expect(session.lineageAction('previewDeleteSubtree', { nodeId: root.node.id }).blockers).toEqual([]);
     expect(session.lineageAction('prepareMint', { nodeId: root.node.id }).nodes[0]).toMatchObject({ canManage: true, canMint: true });
+  });
+
+  it('accepts a retained legacy IPFS preview without requiring it for new previews', () => {
+    const session = createDevelopmentSession(1_000);
+    const contentHash = 'a'.repeat(64);
+    const ipfsCid = rawCidV1FromSha256Hex(contentHash);
+    const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const root = session.lineageAction('saveNode', {
+      nodeId: 'legacy-preview-root',
+      genotypeHex: 'aa',
+      parentNodeIds: [],
+      selectedContextId: contextId,
+      contextLinkKind: 'explicit',
+    });
+    expect(() => session.lineageAction('savePreview', {
+      nodeId: root.node.id,
+      contextId,
+      preview: { contextId, contentHash, visibility: 'ipfs', ipfsCid: 'bafk-invalid' },
+    })).toThrow('preview is invalid');
+    session.lineageAction('savePreview', {
+      nodeId: root.node.id,
+      contextId,
+      preview: {
+        contextId,
+        contentHash,
+        visibility: 'ipfs',
+        ipfsCid,
+      },
+    });
+    expect(session.lineageAction('prepareMint', { nodeId: root.node.id }).nodes[0].preview)
+      .toMatchObject({ visibility: 'ipfs', ipfsCid });
   });
 
   it('rejects attempts to replay an immutable genotype with different bytes', () => {

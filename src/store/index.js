@@ -1,6 +1,5 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import { rawCidV1FromSha256Hex } from '../contracts/ipfs.js';
 import { openInvoice, retrieveLaunchParams, retrieveRawInitData, shareURL } from '@telegram-apps/sdk-vue';
 import { createDevelopmentSession } from './devSession.js';
 import { apiErrorMessage } from './apiError.js';
@@ -10,6 +9,11 @@ import { POLLEN_LEAGUES } from '../contracts/progression.js';
 import { ECONOMY } from '../contracts/economy.js';
 import { acceptUserSnapshot, isCompleteUserSnapshot, userSnapshotParts } from '../contracts/userState.js';
 import { canonicalTonAddress, sameTonAddress } from '../contracts/tonAddress.js';
+import {
+  FLOWER_PREVIEW_SIZE,
+  MINTED_FLOWER_PREVIEW_BUCKET,
+  flowerPreviewStoragePath,
+} from '../contracts/preview.js';
 
 const requestId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
 const expectedTonChain = String(import.meta.env.VITE_TON_NETWORK || '').toLowerCase() === 'mainnet' ? '-239' : '-3';
@@ -432,19 +436,17 @@ export const useStore = defineStore('main', () => {
     if (usingDevelopmentSession.value) {
       const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
       const contentHash = [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-      const ipfsCid = rawCidV1FromSha256Hex(contentHash);
       const preview = {
         contentHash,
         contextId,
         revision,
-        width: 128,
-        height: 128,
+        width: FLOWER_PREVIEW_SIZE,
+        height: FLOWER_PREVIEW_SIZE,
         byteSize: blob.size,
         mimeType: 'image/webp',
-        visibility: 'ipfs',
-        ipfsCid,
-        ipfsUri: `ipfs://${ipfsCid}`,
-        ipfsPinnedAt: Date.now(),
+        visibility: 'public',
+        bucket: MINTED_FLOWER_PREVIEW_BUCKET,
+        storagePath: flowerPreviewStoragePath(contentHash),
         updatedAt: Date.now(),
       };
       developmentSession.lineageAction('savePreview', { nodeId, contextId, preview });
