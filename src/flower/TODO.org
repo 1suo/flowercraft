@@ -1155,6 +1155,13 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-19] Repaired malformed context object rows during mint
+    Files changed: api/_utils/lineageWorkspace.ts, tests/mvp/lineagePermissionWiring.spec.ts
+    Docs updated: api/_utils/README.md, src/flower/TODO.org
+    Notes: Context object repair now overwrites malformed scalar/array legacy rows found at the authenticated context-object path instead of requiring the existing JSON value to be object-shaped before normalization.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-19] Trusted path identity for context object repair
     Files changed: api/_utils/lineageWorkspace.ts, tests/mvp/lineagePermissionWiring.spec.ts
     Docs updated: api/_utils/README.md, src/flower/TODO.org
