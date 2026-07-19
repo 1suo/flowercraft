@@ -21,11 +21,12 @@ describe('lineage workspace ownership wiring', () => {
     expect(`${lineageStoreSource}\n${lineageApiSource}`).not.toMatch(/ownershipKey|claimLocalNode|gardenProtectionFor|entitlement|gardenCopy/);
   });
 
-  it('repairs legacy context object shape only when path identity is not contradictory', () => {
+  it('repairs legacy context object shape from the authenticated document path', () => {
     const repair = lineageWorkspaceSource.match(/export function repairableContextObject[\s\S]*?\n\}/)?.[0] || '';
     const normalize = lineageWorkspaceSource.match(/export function normalizedContextObject[\s\S]*?\n\}/)?.[0] || '';
     expect(repair).toMatch(/ownsContextObject\(contextObject, userId, contextId\)/);
-    expect(repair).toMatch(/storedOwner[\s\S]*storedContext[\s\S]*\(!storedOwner \|\| storedOwner === String\(userId\)\)[\s\S]*\(!storedContext \|\| storedContext === String\(contextId\)\)/);
+    expect(repair).toMatch(/Boolean\(userId && contextId\)/);
+    expect(repair).not.toMatch(/storedOwner|storedContext/);
     expect(normalize).toMatch(/createContextObject\(\{[\s\S]*contextId,[\s\S]*ownerUserId: userId/);
     expect(lineageApiSource).toMatch(/action === 'saveContext'[\s\S]*normalizedContextObject\(objectDoc\.data\(\), hash, userId/);
     expect(lineageApiSource).toMatch(/action === 'saveNode'[\s\S]*normalizedContextObject\(selectedContextObject\.data\(\), selectedContextId, userId/);
