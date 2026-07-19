@@ -48,6 +48,12 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-19] Removed local Garden biology as a placement-removal blocker.
+     Files changed: src/store/gardenStore.js, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: src/store/README.md (COMPONENT), TODO.org
+     Notes: Garden removal no longer calls the growth worker as a mandatory preflight. If the browser can derive an age-zero specimen it sends it; otherwise `resetGardenPlacement` proceeds without a specimen and accepts the server-derived reset or cleared current biology. Exact composition and growth revision checks remain authoritative.
+     Status: WAITING
+
      [2026-07-19] Let broken local lineage subtrees delete without context repair.
      Files changed: src/store/lineageStore.js, tests/mvp/lineagePermissionWiring.spec.ts
      Docs updated: src/store/README.md (COMPONENT), TODO.org
