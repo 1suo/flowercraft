@@ -1,7 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db } from './_utils/database.js';
 import { ApiError, asString, requireTelegramUser, sendError } from './_utils/http.js';
-import { signedPreviewUrl, storePrivatePreview } from './_utils/previews.js';
+import { readPreviewRequestBytes, signedPreviewUrl, storePrivatePreview } from './_utils/previews.js';
 import {
   compositionChainLink,
   createLineageObject,
@@ -11,15 +11,7 @@ import {
 } from '../src/contracts/lineage.js';
 import { contextObjectRef, lineageObjectRef } from './_utils/lineageWorkspace.js';
 
-function requestBytes(body: unknown) {
-  if (Buffer.isBuffer(body)) return new Uint8Array(body);
-  if (body instanceof Uint8Array) return body;
-  if (body && typeof body === 'object' && (body as any).type === 'Buffer' && Array.isArray((body as any).data)) {
-    return new Uint8Array((body as any).data);
-  }
-  if (typeof body === 'string') return new Uint8Array(Buffer.from(body, 'binary'));
-  throw new ApiError(400, 'invalid_preview_body', 'Flower preview body is unavailable');
-}
+export const config = { api: { bodyParser: false } };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
@@ -30,6 +22,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const contextId = asString(Array.isArray(req.query.contextId) ? req.query.contextId[0] : req.query.contextId, 'context_id', 64).toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(contextId)) throw new ApiError(400, 'invalid_context_id', 'Chemical context identity is invalid');
     const revision = asString(Array.isArray(req.query.revision) ? req.query.revision[0] : req.query.revision, 'preview_revision', 128);
+    const contentType = String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
+    if (contentType !== 'image/webp') {
+      throw new ApiError(415, 'invalid_preview_content_type', 'Flower preview content type must be image/webp');
+    }
     const nodeRef = db.collection('lineageNodes').doc(nodeId);
     const objectRef = lineageObjectRef(db, userId, nodeId);
     const gardenRef = db.collection('users').doc(userId).collection('garden').doc(nodeId);
@@ -49,7 +45,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (compositionChainLink(lineageObject, contextId) || lineageObject.mintPending) {
       throw new ApiError(409, 'immutable_chain_preview', 'A submitted or minted composition preview cannot be replaced');
     }
-    const bytes = requestBytes(req.body);
+    const bytes = await readPreviewRequestBytes(req);
     const preview = await storePrivatePreview(userId, nodeId, contextId, bytes, revision);
     await db.runTransaction(async (tx) => {
       const [fresh, freshContext, freshGarden] = await Promise.all([

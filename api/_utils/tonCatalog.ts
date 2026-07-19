@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import { Address } from '@ton/core';
-import { TonClient } from '@ton/ton';
 import { DnaStore } from '../../src/store/DnaStore_DnaStore.js';
 import { db } from './database.js';
 import { ApiError } from './http.js';
@@ -13,10 +12,12 @@ import {
   rawCidV1DigestHex,
 } from './ipfs.js';
 import { publicPreviewUrl } from './previews.js';
+import { createServerTonClient } from './tonRpc.js';
 
 const MAX_CATALOG_REFRESH = 24;
 const MAX_MISSING_CATALOG_REFRESH = 8;
 const CATALOG_REFRESH_CONCURRENCY = 8;
+const ANONYMOUS_CATALOG_REFRESH = 4;
 const LATEST_CATALOG_REFRESH = 20;
 const REFRESH_MS = 30_000;
 const CATALOG_VALIDATION_VERSION = 2;
@@ -172,6 +173,7 @@ async function requireV5(contract: any) {
   try {
     protocol = await contract.getGetProtocolConfig();
   } catch (error) {
+    if (error instanceof ApiError) throw error;
     console.error('TON protocol config lookup failed', error);
     throw new ApiError(502, 'ton_protocol_unavailable', 'TON DNA Store protocol could not be verified');
   }
@@ -552,7 +554,7 @@ export async function ensureTonProjection(dnaId: number) {
     && isCurrentQuarantine(cached.data())) {
     throw new ApiError(422, 'ton_dna_quarantined', 'TON DNA is invalid for this application and cannot be acquired');
   }
-  const client = new TonClient({ endpoint: identity.endpoint, apiKey: process.env.TON_RPC_API_KEY });
+  const client = createServerTonClient(identity.endpoint);
   const contract = client.open(DnaStore.fromAddress(Address.parse(identity.contractAddress)));
   await requireV5(contract);
   const nextId = Number(await contract.getGetNextDnaId());
@@ -568,7 +570,7 @@ export async function ensureTonProjection(dnaId: number) {
 
 export async function syncTonCatalog() {
   const identity = config();
-  const client = new TonClient({ endpoint: identity.endpoint, apiKey: process.env.TON_RPC_API_KEY });
+  const client = createServerTonClient(identity.endpoint);
   const contract = client.open(DnaStore.fromAddress(Address.parse(identity.contractAddress)));
   await requireV5(contract);
   const nextId = Number(await contract.getGetNextDnaId());
@@ -582,7 +584,9 @@ export async function syncTonCatalog() {
   const projections = new Map<number, Promise<any>>();
   try {
     await scanCatalogRefreshIds(
-      plan.refreshIds,
+      String(process.env.TON_RPC_API_KEY || '').trim()
+        ? plan.refreshIds
+        : plan.refreshIds.slice(0, ANONYMOUS_CATALOG_REFRESH),
       (id) => projectDna(id, identity, contract, projections, plan.cachedById, true),
       async (id, error) => {
         const record = await quarantineTonDna(id, identity, error);

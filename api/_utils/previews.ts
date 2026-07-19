@@ -14,6 +14,11 @@ export const PUBLIC_PREVIEW_BUCKET = 'minted-flower-previews';
 export const MAX_PREVIEW_BYTES = 32 * 1024;
 export const PREVIEW_SIZE = 128;
 
+type PreviewByteRequest = {
+  body?: unknown;
+  [Symbol.asyncIterator]?: () => AsyncIterator<unknown>;
+};
+
 export type PreviewRecord = {
   contentHash: string;
   revision: string;
@@ -30,6 +35,49 @@ export type PreviewRecord = {
   ipfsPinnedAt?: number;
   updatedAt: number;
 };
+
+function previewChunkBytes(chunk: unknown) {
+  if (Buffer.isBuffer(chunk)) return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+  if (chunk instanceof Uint8Array) return chunk;
+  if (chunk && typeof chunk === 'object' && (chunk as any).type === 'Buffer' && Array.isArray((chunk as any).data)) {
+    return new Uint8Array((chunk as any).data);
+  }
+  if (typeof chunk === 'string') return new Uint8Array(Buffer.from(chunk, 'binary'));
+  throw new ApiError(400, 'invalid_preview_body', 'Flower preview body is unavailable');
+}
+
+function boundedPreviewChunk(chunk: unknown) {
+  const bytes = previewChunkBytes(chunk);
+  if (bytes.byteLength > MAX_PREVIEW_BYTES) {
+    throw new ApiError(413, 'preview_too_large', `Flower preview exceeds ${MAX_PREVIEW_BYTES} bytes`);
+  }
+  return bytes;
+}
+
+export async function readPreviewRequestBytes(req: PreviewByteRequest) {
+  if (req.body !== undefined && req.body !== null) return boundedPreviewChunk(req.body);
+  if (typeof req[Symbol.asyncIterator] !== 'function') {
+    throw new ApiError(400, 'invalid_preview_body', 'Flower preview body is unavailable');
+  }
+  const chunks: Uint8Array[] = [];
+  let byteSize = 0;
+  for await (const chunk of req as AsyncIterable<unknown>) {
+    const bytes = previewChunkBytes(chunk);
+    byteSize += bytes.byteLength;
+    if (byteSize > MAX_PREVIEW_BYTES) {
+      throw new ApiError(413, 'preview_too_large', `Flower preview exceeds ${MAX_PREVIEW_BYTES} bytes`);
+    }
+    chunks.push(bytes);
+  }
+  if (!byteSize) throw new ApiError(400, 'invalid_preview_body', 'Flower preview body is unavailable');
+  const result = new Uint8Array(byteSize);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
 
 function storageConfig() {
   const url = String(process.env.SUPABASE_URL || '').replace(/\/$/, '');

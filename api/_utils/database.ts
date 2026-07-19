@@ -75,14 +75,16 @@ function collectionOf(path: string) {
 export class DocumentSnapshot {
   readonly ref: DocumentReference;
   private readonly value: any;
+  private readonly present: boolean;
 
-  constructor(ref: DocumentReference, value: any = null) {
+  constructor(ref: DocumentReference, value: any = null, present = value !== null) {
     this.ref = ref;
-    this.value = value === null ? null : decodeDocument(value);
+    this.present = present;
+    this.value = present ? decodeDocument(value) : null;
   }
 
   get id() { return this.ref.id; }
-  get exists() { return this.value !== null; }
+  get exists() { return this.present; }
   data() { return this.exists ? clean(this.value) : undefined; }
 }
 
@@ -159,7 +161,7 @@ export class Query {
       `select path, data from public.edenica_documents where ${clauses.join(' and ')} ${order} ${limit} ${offset}`,
       parameters,
     );
-    return new QuerySnapshot(rows.map((row: any) => new DocumentSnapshot(new DocumentReference(row.path), row.data)));
+    return new QuerySnapshot(rows.map((row: any) => new DocumentSnapshot(new DocumentReference(row.path), row.data, true)));
   }
 }
 
@@ -173,7 +175,7 @@ async function readDocument(sql: SqlClient, ref: DocumentReference, lock: boolea
     `select data from public.edenica_documents where path = $1${lock ? ' for update' : ''}`,
     [ref.path],
   );
-  return new DocumentSnapshot(ref, rows[0]?.data ?? null);
+  return new DocumentSnapshot(ref, rows.length ? rows[0].data : null, rows.length > 0);
 }
 
 async function writeDocument(sql: SqlClient, write: Write) {

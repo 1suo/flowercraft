@@ -19,19 +19,27 @@ export const usePreviewStore = defineStore('previews', () => {
     return url || null;
   };
 
-  const captureAndUpload = (nodeId, contextId, renderer, revision = String(Date.now())) => {
-    if (!nodeId || !contextId || !renderer?.captureThumbnail) return Promise.resolve(null);
+  const captureAndUpload = (nodeId, contextId, renderer, revision = String(Date.now()), { required = false } = {}) => {
+    if (!nodeId || !contextId || !renderer?.captureThumbnail) {
+      const error = new Error('Flower preview capture is unavailable.');
+      return required ? Promise.reject(error) : Promise.resolve(null);
+    }
     const key = compositionKey(nodeId, contextId);
     const previous = queues.get(key) || Promise.resolve();
     const queued = previous.catch(() => {}).then(async () => {
       const blob = await renderer.captureThumbnail();
-      if (!blob) return null;
+      if (!blob) {
+        if (required) throw new Error('Flower preview capture returned no image.');
+        return null;
+      }
       const localUrl = setUrl(nodeId, contextId, URL.createObjectURL(blob));
       try {
         const result = await mainStore.uploadPreview(nodeId, contextId, revision, blob);
+        if (required && !result?.preview) throw new Error('Flower preview upload did not persist the captured image.');
         setUrl(nodeId, contextId, result.thumbnailUrl);
         return { ...result, thumbnailUrl: result.thumbnailUrl || localUrl };
-      } catch {
+      } catch (error) {
+        if (required) throw error;
         return { preview: null, thumbnailUrl: localUrl, persisted: false };
       }
     });

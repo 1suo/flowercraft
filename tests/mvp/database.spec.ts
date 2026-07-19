@@ -27,6 +27,18 @@ describe('Supabase database adapter', () => {
     expect(snapshot.data()).toEqual({ status: 'reserved', allowedCells: 30 });
   });
 
+  it('distinguishes a stored JSON null row from an absent document', () => {
+    const ref = new DocumentReference('users/42/contextObjects/context-1');
+    const absent = new DocumentSnapshot(ref, null);
+    const storedNull = new DocumentSnapshot(ref, null, true);
+
+    expect(absent.exists).toBe(false);
+    expect(absent.data()).toBeUndefined();
+    expect(storedNull.exists).toBe(true);
+    expect(storedNull.data()).toEqual({});
+    expect(databaseSource).toMatch(/new DocumentSnapshot\(ref, rows\.length \? rows\[0\]\.data : null, rows\.length > 0\)/);
+  });
+
   it('uses document identity to stabilize equal ordered values across pages', () => {
     expect(databaseSource).toMatch(/order by coalesce\(\(data ->> '[^']+'\)::numeric, 0\) \$\{this\.ordering\.direction\}, path asc/);
   });

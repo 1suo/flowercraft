@@ -25,6 +25,7 @@ import {
 } from "./DnaStore_DnaStore.ts";
 import { tonMessageAddress } from "../contracts/tonAddress.js";
 import { MAX_CHAIN_GENOTYPE_BYTES, nodeIdFromUint128, nodeIdToUint128 } from "../contracts/lineage.js";
+import { paceTonClientGetters, TonRpcRateLimitError } from "../contracts/tonRpc.js";
 
 class DefinitiveTonFailure extends Error {}
 
@@ -94,7 +95,11 @@ export const useFlowerStore = defineStore("flower", () => {
   const tonNetwork = String(import.meta.env.VITE_TON_NETWORK || (tonEndpoint.includes("testnet") ? "testnet" : "mainnet")).toLowerCase();
   // TonConnect CHAIN values are strings in both account and transaction payloads.
   const expectedWalletChain = tonNetwork === "testnet" ? "-3" : "-239";
-  const client = tonEndpoint ? new TonClient({ endpoint: tonEndpoint, apiKey: import.meta.env.VITE_TON_RPC_API_KEY }) : null;
+  const tonApiKey = import.meta.env.VITE_TON_RPC_API_KEY;
+  const client = tonEndpoint ? paceTonClientGetters(
+    new TonClient({ endpoint: tonEndpoint, apiKey: tonApiKey }),
+    { apiKey: tonApiKey },
+  ) : null;
 
   const generateGenotype = (genes) => {
     if (genes) return new Genotype(genes);
@@ -604,7 +609,8 @@ export const useFlowerStore = defineStore("flower", () => {
       let parent;
       try {
         parent = await contract.getGetDnaById(parentId);
-      } catch {
+      } catch (error) {
+        if (error instanceof TonRpcRateLimitError) throw error;
         throw new Error(`Parent DNA ${parentId} does not exist in the configured contract.`);
       }
       if (parent.id !== parentId) {
