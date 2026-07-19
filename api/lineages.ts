@@ -55,6 +55,7 @@ import {
   contextObjectRef,
   lineageObjectRef,
   localContextObject,
+  normalizedContextObject,
   projectWorkspaceNode,
   selectedChainLink,
   withChainLink,
@@ -925,10 +926,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           createdByUserId: userId,
           createdAt: now,
         });
-        if (objectDoc.exists && !ownsContextObject(objectDoc.data(), userId, hash)) {
+        const nextObject = objectDoc.exists
+          ? normalizedContextObject(objectDoc.data(), hash, userId, undefined, now)
+          : { ...localContextObject(hash, userId, now), name };
+        if (!nextObject) {
           throw new ApiError(409, 'context_object_conflict', 'The workspace context identity is invalid');
         }
-        if (!objectDoc.exists) tx.create(objectRef, { ...localContextObject(hash, userId, now), name });
+        if (!objectDoc.exists) tx.create(objectRef, nextObject);
+        else if (!ownsContextObject(objectDoc.data(), userId, hash)) {
+          tx.set(objectRef, { ...nextObject, name: objectDoc.data()?.name || name });
+        }
       });
       return res.status(200).json({ contextId: hash, hash, contextData, hashUint256: BigInt(`0x${hash}`).toString() });
     }
@@ -973,7 +980,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (parentObjects.some((doc, index) => !doc.exists || !ownsLineageObject(doc.data(), userId, parentNodeIds[index]))) {
           throw new ApiError(403, 'workspace_parent_required', 'Every parent genotype must be in the authenticated workspace');
         }
-        if (!contextDoc.exists || !selectedContextObject.exists || !ownsContextObject(selectedContextObject.data(), userId, selectedContextId)) {
+        const selectedContext = selectedContextObject.exists
+          ? normalizedContextObject(selectedContextObject.data(), selectedContextId, userId, undefined, now)
+          : null;
+        if (!contextDoc.exists || !selectedContext) {
           throw new ApiError(403, 'workspace_context_required', 'The selected context must be in the authenticated workspace');
         }
 
@@ -1024,19 +1034,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             { id: existingNode.id, ...existingNode.data() },
             userId,
             existingObject.data(),
-            new Map([[selectedContextId, selectedContextObject.data()]]),
+            new Map([[selectedContextId, selectedContext]]),
           );
         }
         if (existingObject.exists) throw new ApiError(409, 'workspace_object_conflict', 'The workspace identity already exists without its genotype');
         tx.create(nodeRef, node);
         tx.create(objectRef, lineageObject);
-        tx.update(selectedContextObjectRef, {
+        tx.set(selectedContextObjectRef, {
+          ...selectedContext,
           updatedAt: Math.max(now, Number(selectedContextObject.data()?.updatedAt || 0) + 1),
         });
         parentObjectRefs.forEach((ref, index) => tx.update(ref, {
           updatedAt: Math.max(now, Number(parentObjects[index].data()?.updatedAt || 0) + 1),
         }));
-        return projectWorkspaceNode(node, userId, lineageObject, new Map([[selectedContextId, selectedContextObject.data()]]));
+        return projectWorkspaceNode(node, userId, lineageObject, new Map([[selectedContextId, selectedContext]]));
       });
       return res.status(200).json({ node: created });
     }
@@ -1056,7 +1067,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         contextObjectRef(db, userId, contextId).get(),
         ...[...objectMap.keys()].map((id) => db.collection('lineageNodes').doc(id).get()),
       ]);
-      if (!canonicalContext.exists || !contextObject.exists || !ownsContextObject(contextObject.data(), userId, contextId)) {
+      const selectedContext = contextObject.exists
+        ? normalizedContextObject(contextObject.data(), contextId, userId, undefined, now)
+        : null;
+      if (!canonicalContext.exists || !selectedContext) {
         throw new ApiError(403, 'workspace_context_required', 'The selected context is outside the authenticated workspace');
       }
       const nodeMap = new Map(nodeDocs.filter((doc) => doc.exists).map((doc) => [doc.id, doc]));
@@ -1097,7 +1111,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           for (const parentId of nodeMap.get(doc.id)?.data()?.parentNodeIds || []) pendingParentIds.add(String(parentId));
         }
         const fresh = [...updates.keys()].map((id) => freshById.get(id)!);
-        if (!freshContext.exists || !ownsContextObject(freshContext.data(), userId, contextId)
+        const freshSelectedContext = freshContext.exists
+          ? normalizedContextObject(freshContext.data(), contextId, userId, undefined, now)
+          : null;
+        if (!freshSelectedContext
           || [...updates.keys()].some((id) => pendingParentIds.has(id)) || fresh.some((doc) => {
           const original = objectMap.get(doc.id)?.data() || {};
           const current = doc.data() || {};
@@ -1108,7 +1125,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           throw new ApiError(409, 'workspace_changed', 'The lineage workspace changed; review it again');
         }
         [...updates].forEach(([id, object]) => tx.set(lineageObjectRef(db, userId, id), object));
-        tx.update(contextObject.ref, {
+        tx.set(contextObject.ref, {
+          ...freshSelectedContext,
           updatedAt: Math.max(now, Number(freshContext.data()?.updatedAt || 0) + 1),
         });
       });
@@ -1116,7 +1134,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         { id, ...nodeMap.get(id)?.data() },
         userId,
         object,
-        new Map([[contextId, contextObject.data()]]),
+        new Map([[contextId, selectedContext]]),
       ));
       return res.status(200).json({ contextId, nodes: updated });
     }
@@ -1402,9 +1420,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           throw new ApiError(409, 'ton_context_mismatch', 'The wallet payload override differs from the selected composition');
         }
         const contextDoc = await tx.get(contextObjectRef(db, userId, contextId));
-        if (!contextDoc.exists || !ownsContextObject(contextDoc.data(), userId, contextId)) {
+        const selectedContext = contextDoc.exists
+          ? normalizedContextObject(contextDoc.data(), contextId, userId, undefined, now)
+          : null;
+        if (!selectedContext) {
           throw new ApiError(409, 'workspace_context_required', 'The selected context left this workspace before the wallet request');
         }
+        tx.set(contextDoc.ref, selectedContext);
         if (compositionChainLink(fresh, contextId)) {
           throw new ApiError(409, 'composition_already_linked', 'The selected composition already has a chain link');
         }
@@ -1790,7 +1812,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (existingObject.exists && !ownsLineageObject(existingObject.data(), userId, nodeId)) {
           throw new ApiError(409, 'workspace_object_conflict', 'The workspace genotype identity is invalid');
         }
-        if (existingContext.exists && !ownsContextObject(existingContext.data(), userId, contextId)) {
+        const nextContext = existingContext.exists
+          ? normalizedContextObject(existingContext.data(), contextId, userId, undefined, now)
+          : acquiredContextObject(contextId, userId, now);
+        if (!nextContext) {
           throw new ApiError(409, 'context_object_conflict', 'The workspace context identity is invalid');
         }
         const existingPending = existingObject.data()?.mintPending;
@@ -1824,8 +1849,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           linkedAt: now,
         });
         tx.set(objectRef, nextObject);
-        if (!existingContext.exists) tx.create(ownedContextRef, acquiredContextObject(contextId, userId, now));
-        else tx.update(ownedContextRef, {
+        if (!existingContext.exists) tx.create(ownedContextRef, nextContext);
+        else tx.set(ownedContextRef, {
+          ...nextContext,
           updatedAt: Math.max(now, Number(existingContext.data()?.updatedAt || 0) + 1),
         });
         tx.update(freshComposition.ref, {
