@@ -8,11 +8,17 @@ import { parseCanonicalContextData, parseCanonicalGenotypeData, serializeContext
 import {
   fetchVerifiedIpfsPreview,
   InvalidIpfsThumbnailError,
-  MAX_IPFS_WEBP_BYTES,
   rawCidV1DigestHex,
 } from './ipfs.js';
-import { publicPreviewUrl } from './previews.js';
+import { fetchVerifiedPublicPreview, publicPreviewUrl } from './previews.js';
 import { createServerTonClient } from './tonRpc.js';
+import {
+  FLOWER_PREVIEW_MAX_BYTES,
+  FLOWER_PREVIEW_SIZE,
+  LEGACY_FLOWER_PREVIEW_SIZE,
+  MINTED_FLOWER_PREVIEW_BUCKET,
+  flowerPreviewStoragePath,
+} from '../../src/contracts/preview.js';
 
 const MAX_CATALOG_REFRESH = 24;
 const MAX_MISSING_CATALOG_REFRESH = 8;
@@ -20,7 +26,7 @@ const CATALOG_REFRESH_CONCURRENCY = 8;
 const ANONYMOUS_CATALOG_REFRESH = 4;
 const LATEST_CATALOG_REFRESH = 20;
 const REFRESH_MS = 30_000;
-const CATALOG_VALIDATION_VERSION = 2;
+const CATALOG_VALIDATION_VERSION = 3;
 
 export class CatalogEntryInvalidError extends Error {
   code: string;
@@ -56,8 +62,21 @@ const sameStrings = (left: unknown, right: unknown) => Array.isArray(left)
   && JSON.stringify(left.map(String).sort()) === JSON.stringify(right.map(String).sort());
 
 function thumbnailIdentityMatches(record: any) {
+  const preview = record?.preview;
+  const thumbnailHash = String(record?.thumbnailHash || '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(thumbnailHash)) return false;
+  if (preview?.visibility === 'public') {
+    return preview.bucket === MINTED_FLOWER_PREVIEW_BUCKET
+      && preview.storagePath === flowerPreviewStoragePath(thumbnailHash)
+      && preview.width === FLOWER_PREVIEW_SIZE
+      && preview.height === FLOWER_PREVIEW_SIZE;
+  }
+  const ipfsSize = Number(preview?.width);
+  if (preview?.visibility !== 'ipfs'
+    || preview.height !== ipfsSize
+    || ![LEGACY_FLOWER_PREVIEW_SIZE, FLOWER_PREVIEW_SIZE].includes(ipfsSize)) return false;
   try {
-    return rawCidV1DigestHex(record?.ipfsCid) === record?.thumbnailHash;
+    return rawCidV1DigestHex(preview.ipfsCid || record?.ipfsCid) === thumbnailHash;
   } catch {
     return false;
   }
@@ -70,15 +89,12 @@ export function isVerifiedTonCatalogRecord(record: any) {
     && record?.preview?.thumbnailVerificationVersion === CATALOG_VALIDATION_VERSION
     && record?.preview?.contentHash === record?.thumbnailHash
     && record?.preview?.digestHex === record?.thumbnailHash
-    && record?.preview?.ipfsCid === record?.ipfsCid
-    && record?.preview?.width === 128
-    && record?.preview?.height === 128
     && record?.preview?.mimeType === 'image/webp'
     && Number.isSafeInteger(Number(record?.preview?.byteSize))
     && Number(record?.preview?.byteSize) > 0
-    && Number(record?.preview?.byteSize) <= MAX_IPFS_WEBP_BYTES
+    && Number(record?.preview?.byteSize) <= FLOWER_PREVIEW_MAX_BYTES
     && thumbnailIdentityMatches(record)
-    && Boolean(record.lineageNodeId && record.compositionId && record.effectiveContextId && record.thumbnailHash && record.ipfsCid);
+    && Boolean(record.lineageNodeId && record.compositionId && record.effectiveContextId && record.thumbnailHash);
 }
 
 function isCurrentQuarantine(record: any) {
@@ -278,34 +294,57 @@ async function normalizeEntry(
   }
   const cached = cachedById.get(tonDnaId);
   const cachedPreview = cached?.preview;
-  let verifiedPreview: Awaited<ReturnType<typeof fetchVerifiedIpfsPreview>>;
-  let ipfsVerifiedAt: number;
+  let verifiedPreview: any;
+  let thumbnailVerifiedAt: number;
   if (isVerifiedTonCatalogRecord(cached)
     && cached.thumbnailHash === thumbnailHash
     && cachedPreview?.digestHex === thumbnailHash) {
-    verifiedPreview = {
-      cid: cached.ipfsCid,
+    verifiedPreview = cachedPreview.visibility === 'public' ? {
+      contentHash: thumbnailHash,
       digestHex: thumbnailHash,
-      ipfsUri: `ipfs://${cached.ipfsCid}`,
+      byteSize: Number(cachedPreview.byteSize),
+      width: FLOWER_PREVIEW_SIZE,
+      height: FLOWER_PREVIEW_SIZE,
+      mimeType: 'image/webp',
+      visibility: 'public',
+      bucket: MINTED_FLOWER_PREVIEW_BUCKET,
+      storagePath: flowerPreviewStoragePath(thumbnailHash),
+      publicUrl: '',
+    } : {
+      cid: cachedPreview.ipfsCid || cached.ipfsCid,
+      digestHex: thumbnailHash,
+      ipfsUri: `ipfs://${cachedPreview.ipfsCid || cached.ipfsCid}`,
       gatewayUrl: '',
       byteSize: Number(cachedPreview.byteSize),
-      width: 128,
-      height: 128,
+      width: Number(cachedPreview.width),
+      height: Number(cachedPreview.height),
       mimeType: 'image/webp',
+      visibility: 'ipfs',
     };
-    ipfsVerifiedAt = Number(cachedPreview.ipfsVerifiedAt) || Date.now();
+    thumbnailVerifiedAt = Number(cachedPreview.thumbnailVerifiedAt
+      || cachedPreview.publicVerifiedAt
+      || cachedPreview.ipfsVerifiedAt) || Date.now();
   } else {
     try {
-      verifiedPreview = await fetchVerifiedIpfsPreview(thumbnailHash);
-    } catch (error) {
-      if (error instanceof InvalidIpfsThumbnailError) {
-        throw new CatalogEntryInvalidError(error.code, error.message, error);
+      verifiedPreview = await fetchVerifiedPublicPreview(thumbnailHash);
+    } catch (publicError) {
+      if (publicError instanceof ApiError && publicError.code === 'preview_public_invalid') {
+        throw new CatalogEntryInvalidError(publicError.code, publicError.message, publicError);
       }
-      throw error;
+      if (!String(process.env.IPFS_GATEWAY_URL || '').trim()) throw publicError;
+      try {
+        verifiedPreview = { ...await fetchVerifiedIpfsPreview(thumbnailHash), visibility: 'ipfs' };
+      } catch (error) {
+        if (error instanceof InvalidIpfsThumbnailError) {
+          throw new CatalogEntryInvalidError(error.code, error.message, error);
+        }
+        throw error;
+      }
     }
-    ipfsVerifiedAt = Date.now();
+    thumbnailVerifiedAt = Date.now();
   }
-  const ipfsCid = verifiedPreview.cid;
+  const isPublicPreview = verifiedPreview.visibility === 'public';
+  const ipfsCid = isPublicPreview ? null : verifiedPreview.cid;
   const canonicalPreview = {
     contentHash: thumbnailHash,
     digestHex: verifiedPreview.digestHex,
@@ -314,13 +353,21 @@ async function normalizeEntry(
     height: verifiedPreview.height,
     byteSize: verifiedPreview.byteSize,
     mimeType: verifiedPreview.mimeType,
-    visibility: 'ipfs',
-    ipfsCid,
-    ipfsUri: verifiedPreview.ipfsUri,
-    ipfsPinnedAt: Number(entry.mintedAt) * 1000,
+    ...(isPublicPreview ? {
+      visibility: 'public',
+      bucket: MINTED_FLOWER_PREVIEW_BUCKET,
+      storagePath: flowerPreviewStoragePath(thumbnailHash),
+      publicVerifiedAt: thumbnailVerifiedAt,
+    } : {
+      visibility: 'ipfs',
+      ipfsCid,
+      ipfsUri: verifiedPreview.ipfsUri,
+      ipfsPinnedAt: Number(entry.mintedAt) * 1000,
+      ipfsVerifiedAt: thumbnailVerifiedAt,
+    }),
     thumbnailVerified: true,
     thumbnailVerificationVersion: CATALOG_VALIDATION_VERSION,
-    ipfsVerifiedAt,
+    thumbnailVerifiedAt,
     updatedAt: Date.now(),
   };
   const contextRef = db.collection('chemicalContexts').doc(effectiveContextId);
@@ -603,7 +650,7 @@ export async function syncTonCatalog() {
 }
 
 function present(record: any, childCounts: Map<number, number>) {
-  let thumbnailUrl = null;
+  let thumbnailUrl: string | null = null;
   try { if (record.preview?.visibility === 'public' || record.preview?.visibility === 'ipfs') thumbnailUrl = publicPreviewUrl(record.preview); } catch {}
   return {
     ...record,

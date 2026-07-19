@@ -35,6 +35,11 @@ import { orientTriangleIndices } from "../flower/triangleOrientation.js";
 import { decodeBakedMesh, encodeBakedMesh } from "../flower/bakedMesh.js";
 import { config } from "../config.js";
 import { Chemical, ChemicalRegistry } from "../flower/chemical.js";
+import {
+  FLOWER_PREVIEW_MAX_BYTES,
+  FLOWER_PREVIEW_QUALITIES,
+  FLOWER_PREVIEW_SIZE,
+} from "../contracts/preview.js";
 import { useFlowerStore } from "../store/flowerStore.js";
 import { useUiStore } from "../store/uiStore";
 import LabPanel from "./lab/LabPanel.vue";
@@ -212,6 +217,7 @@ let xpbdGpuRafId = null;
 let renderRafId = null;
 let rendererResizeObserver = null;
 let renderDirty = true;
+let thumbnailCaptureActive = false;
 let gpuLoopGeneration = 0;
 let xpbdLoopGeneration = 0;
 let THROTTLE = 0;
@@ -2178,9 +2184,31 @@ function getBakedMesh() {
 }
 
 async function captureThumbnail() {
-  if (!renderer || !scene || !camera || !graphData.value?.nodes?.length) return null;
-  const size = 128;
-  const points = graphData.value.nodes.map((node) => new THREE.Vector3(finiteOr(node.x), finiteOr(node.y), finiteOr(node.z)));
+  if (thumbnailCaptureActive || !renderer || !scene || !camera || !composer || !renderPass || !graphData.value?.nodes?.length) return null;
+  const { nodes, links, indices } = graphData.value;
+  if (!mesh?.visible || !mesh.geometry?.index || mesh.geometry.index.count < 3 || !(indices?.length >= 3)) return null;
+  const rootIds = analyzeRootComponent(nodes, links).rootIds;
+  const rootNodeIndexes = new Set();
+  const focusNodes = nodes.filter((node, index) => {
+    if (!rootIds.has(node.id)) return false;
+    rootNodeIndexes.add(index);
+    return true;
+  });
+  let hasRenderableTriangle = false;
+  for (let index = 0; index + 2 < indices.length; index += 3) {
+    const a = Number(indices[index]);
+    const b = Number(indices[index + 1]);
+    const c = Number(indices[index + 2]);
+    if (a !== b && b !== c && a !== c
+      && rootNodeIndexes.has(a) && rootNodeIndexes.has(b) && rootNodeIndexes.has(c)) {
+      hasRenderableTriangle = true;
+      break;
+    }
+  }
+  if (!hasRenderableTriangle || focusNodes.length < 3) return null;
+
+  const size = FLOWER_PREVIEW_SIZE;
+  const points = focusNodes.map((node) => new THREE.Vector3(finiteOr(node.x), finiteOr(node.y), finiteOr(node.z)));
   const bounds = new THREE.Box3().setFromPoints(points);
   const sphere = bounds.getBoundingSphere(new THREE.Sphere());
   if (!Number.isFinite(sphere.radius)) return null;
@@ -2194,19 +2222,61 @@ async function captureThumbnail() {
   thumbCamera.lookAt(sphere.center);
   thumbCamera.updateProjectionMatrix();
 
-  const target = new THREE.WebGLRenderTarget(size, size, { depthBuffer: true, stencilBuffer: false });
   const previousTarget = renderer.getRenderTarget();
   const pixels = new Uint8Array(size * size * 4);
+  const previousCameraVisible = camera.visible;
+  let thumbnailPipeline = null;
+  let captureTarget = null;
+  thumbnailCaptureActive = true;
   try {
-    renderer.setRenderTarget(target);
-    renderer.clear();
-    renderer.render(scene, thumbCamera);
-    await renderer.readRenderTargetPixelsAsync(target, 0, 0, size, size, pixels);
+    captureTarget = new THREE.WebGLRenderTarget(size, size, {
+      depthBuffer: true,
+      stencilBuffer: false,
+      type: THREE.UnsignedByteType,
+    });
+    thumbnailPipeline = createFlowerComposer(renderer, scene, thumbCamera, size, size, 1);
+    thumbnailPipeline.composer.setSize(size, size);
+    thumbnailPipeline.composer.renderToScreen = false;
+    thumbnailPipeline.outputPass.enabled = false;
+
+    try {
+      thumbCamera.visible = true;
+      scene.add(thumbCamera);
+      camera.visible = false;
+      thumbCamera.updateMatrixWorld(true);
+      thumbnailPipeline.composer.render();
+      thumbnailPipeline.outputPass.renderToScreen = false;
+      thumbnailPipeline.outputPass.render(
+        renderer,
+        captureTarget,
+        thumbnailPipeline.composer.readBuffer,
+      );
+    } finally {
+      camera.visible = previousCameraVisible;
+      scene.remove(thumbCamera);
+      renderer.setRenderTarget(previousTarget);
+      markRenderDirty();
+    }
+
+    try {
+      if (typeof renderer.readRenderTargetPixelsAsync !== 'function') throw new Error('Async pixel readback is unavailable.');
+      await renderer.readRenderTargetPixelsAsync(captureTarget, 0, 0, size, size, pixels);
+    } catch {
+      renderer.readRenderTargetPixels(captureTarget, 0, 0, size, size, pixels);
+    }
   } finally {
+    thumbnailCaptureActive = false;
+    camera.visible = previousCameraVisible;
+    if (thumbCamera.parent === scene) scene.remove(thumbCamera);
     renderer.setRenderTarget(previousTarget);
-    target.dispose();
+    thumbnailPipeline?.composer?.dispose?.();
+    thumbnailPipeline?.renderPass?.dispose?.();
+    thumbnailPipeline?.bloomPass?.dispose?.();
+    thumbnailPipeline?.outputPass?.dispose?.();
+    captureTarget?.dispose?.();
     markRenderDirty();
   }
+  if (!pixels.some((channel, index) => index % 4 !== 3 && channel > 0)) return null;
 
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -2220,10 +2290,11 @@ async function captureThumbnail() {
   }
   context.putImageData(new ImageData(upright, size, size), 0, 0);
   const encode = (quality) => new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
-  let blob = await encode(0.65);
-  if (blob?.size > 32 * 1024) blob = await encode(0.5);
-  if (!blob || blob.type !== 'image/webp' || blob.size > 32 * 1024) return null;
-  return blob;
+  for (const quality of FLOWER_PREVIEW_QUALITIES) {
+    const blob = await encode(quality);
+    if (blob?.type === 'image/webp' && blob.size <= FLOWER_PREVIEW_MAX_BYTES) return blob;
+  }
+  return null;
 }
 
 
@@ -2777,6 +2848,7 @@ defineExpose({
 
 function animate() {
   renderRafId = requestAnimationFrame(animate);
+  if (thumbnailCaptureActive) return;
   controls.update();
   if (props.mutationMode) animateRootIndicator();
   const transferBlinkActive = updateTransferBlinkAnimation();

@@ -4,6 +4,7 @@ import { Address } from '@ton/core';
 import { db, DocumentSnapshot } from './_utils/database.js';
 import { ApiError, asInteger, asString, bodyObject, requireTelegramUser, sendError } from './_utils/http.js';
 import { rawCidV1DigestHex } from './_utils/ipfs.js';
+import { flowerPreviewStoragePath, MINTED_FLOWER_PREVIEW_BUCKET } from '../src/contracts/preview.js';
 import {
   contextDataHash,
   parseCanonicalContextData,
@@ -15,7 +16,7 @@ import { DnaStore } from '../src/store/DnaStore_DnaStore.js';
 import { createGardenSeedSnapshot, toServerSpecimenRecord } from '../src/flower/specimenSnapshot.js';
 import { Genotype } from '../src/flower/genotype.js';
 import { ECONOMY } from './_utils/economy.js';
-import { pinWorkspacePreview, withPreviewUrls } from './_utils/previews.js';
+import { publishWorkspacePreview, withPreviewUrls } from './_utils/previews.js';
 import { ensureTonProjection } from './_utils/tonCatalog.js';
 import { requireProvedWallet } from './_utils/tonProof.js';
 import { createServerTonClient } from './_utils/tonRpc.js';
@@ -298,18 +299,23 @@ const tonAncestry = (contract: any, entry: any) => tonAncestryFromIds(
   entry.primaryParentDnaId === null ? null : Number(entry.primaryParentDnaId),
 );
 
-function requirePinnedCompositionPreview(lineageObject: any, contextId: string, expectedHash?: string, expectedCid?: string) {
+function validPublishedPreview(preview: any, expectedHash?: string) {
+  const contentHash = String(preview?.contentHash || '').toLowerCase();
+  const expected = expectedHash == null ? null : String(expectedHash).toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(contentHash) || (expected && contentHash !== expected)) return false;
+  const publicIdentity = preview?.visibility === 'public'
+    && preview?.bucket === MINTED_FLOWER_PREVIEW_BUCKET
+    && preview?.storagePath === flowerPreviewStoragePath(contentHash);
+  if (publicIdentity) return true;
+  if (preview?.visibility !== 'ipfs' || !preview?.ipfsCid) return false;
+  try { return rawCidV1DigestHex(preview.ipfsCid) === contentHash; }
+  catch { return false; }
+}
+
+function requirePublishedCompositionPreview(lineageObject: any, contextId: string, expectedHash?: string) {
   const preview: any = compositionPreview(lineageObject, contextId);
-  if (!preview?.ipfsCid || !/^[0-9a-f]{64}$/.test(String(preview.contentHash || ''))) {
-    throw new ApiError(409, 'preview_not_pinned', 'The exact flower composition preview is not pinned to IPFS');
-  }
-  let cidDigest = '';
-  try { cidDigest = rawCidV1DigestHex(preview.ipfsCid); }
-  catch { throw new ApiError(409, 'preview_ipfs_mismatch', 'The flower preview IPFS identity is invalid'); }
-  if (cidDigest !== preview.contentHash
-    || (expectedHash && preview.contentHash !== expectedHash)
-    || (expectedCid && preview.ipfsCid !== expectedCid)) {
-    throw new ApiError(409, 'preview_ipfs_mismatch', 'The flower preview IPFS identity does not match its exact bytes');
+  if (!validPublishedPreview(preview, expectedHash)) {
+    throw new ApiError(409, 'preview_not_published', 'The exact flower composition preview is not publicly available');
   }
   return preview;
 }
@@ -1349,7 +1355,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
         const preview = existingChainLink
           ? compositionPreview(bundle.lineageObject, contextId)
-          : await pinWorkspacePreview(userId, currentId, contextId);
+          : await publishWorkspacePreview(userId, currentId, contextId);
         ordered.push({ ...projected, preview, tonNodeRegistered: Boolean(nodeRegistered) });
         contexts.set(contextDoc.id, { id: contextDoc.id, ...contextDoc.data(), contextData });
         visiting.delete(currentId);
@@ -1443,10 +1449,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const ancestry = requestedAncestry!;
         const parentTonDnaIds = ancestry.parentTonDnaIds;
         const primaryParentTonDnaId = ancestry.primaryParentTonDnaId;
-        const selectedPreview: any = requirePinnedCompositionPreview(fresh, contextId);
+        const selectedPreview: any = requirePublishedCompositionPreview(fresh, contextId);
         if (requestedContextId !== contextId
-          || String(payload.thumbnailHash || '') !== selectedPreview.contentHash
-          || String(payload.ipfsCid || '') !== selectedPreview.ipfsCid) {
+          || String(payload.thumbnailHash || '').toLowerCase() !== selectedPreview.contentHash) {
           throw new ApiError(409, 'workspace_changed', 'The flower composition changed before the wallet request');
         }
         const existingPending = normalizedMintPending(fresh.mintPending);
@@ -1454,7 +1459,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           pendingId: existingPending ? existingPending.pendingId : newPendingId,
           contextId,
           thumbnailHash: selectedPreview.contentHash,
-          ipfsCid: selectedPreview.ipfsCid,
+          ipfsCid: selectedPreview.ipfsCid || existingPending?.ipfsCid || null,
           walletAddress: wallet,
           startDnaId: requestedStartDnaId,
           parentTonDnaIds,
@@ -1521,7 +1526,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const contextData = serializeContextSource(contextDoc.data()?.source);
       if (contextDataHash(contextData) !== contextId) throw new ApiError(409, 'context_hash_mismatch', 'The selected chemical context identity is inconsistent');
       await verifyTonContext(verifiedTon.contract, contextId, contextData);
-      const expectedPreview = requirePinnedCompositionPreview(bundle.lineageObject, contextId);
+      const expectedPreview = requirePublishedCompositionPreview(bundle.lineageObject, contextId);
       if (entry.thumbnailHash !== BigInt(`0x${expectedPreview.contentHash}`)) {
         throw new ApiError(409, 'ton_thumbnail_mismatch', 'TON thumbnail does not match the selected flower composition');
       }
@@ -1554,7 +1559,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (String(freshObject.data()?.selectedContextId || '') !== contextId) {
           throw new ApiError(409, 'workspace_changed', 'The selected context changed before attachment');
         }
-        requirePinnedCompositionPreview(freshObject.data(), contextId, expectedPreview.contentHash, expectedPreview.ipfsCid);
+        requirePublishedCompositionPreview(freshObject.data(), contextId, expectedPreview.contentHash);
         if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
         if (freshComposition.exists && Number(freshComposition.data()?.tonDnaId) !== tonDnaId) {
           throw new ApiError(409, 'composition_chain_conflict', 'This composition already has another chain link');
@@ -1581,7 +1586,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           mintedByUserId: userId,
           projectionSource: 'app-attachment',
           thumbnailHash: expectedPreview.contentHash,
-          ipfsCid: expectedPreview.ipfsCid,
+          ...(expectedPreview.ipfsCid ? { ipfsCid: expectedPreview.ipfsCid } : {}),
           preview: compositionPreview(freshObject.data(), contextId),
           createdAt: freshComposition.data()?.createdAt || now,
           linkedAt,
@@ -1620,15 +1625,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const pendingOwner = pending?.walletAddress ? Address.parse(String(pending.walletAddress)) : null;
       if (pending?.contextId !== contextId || !pendingOwner?.equals(expectedOwner)
         || !Number.isSafeInteger(Number(pending.startDnaId))
-        || !/^[0-9a-f]{64}$/.test(String(pending.thumbnailHash || ''))
-        || !pending.ipfsCid) {
+        || !/^[0-9a-f]{64}$/.test(String(pending.thumbnailHash || ''))) {
         return res.status(200).json({ nodeId, contextId, tonDnaId: null, recovered: false });
       }
-      const expectedPreview = requirePinnedCompositionPreview(
+      const expectedPreview = requirePublishedCompositionPreview(
         bundle.lineageObject,
         contextId,
         pending.thumbnailHash,
-        pending.ipfsCid,
       );
       const expectedThumbnailHash = BigInt(`0x${pending.thumbnailHash}`);
       const expectedParents = (pending.parentTonDnaIds || []).map(Number).sort((a: number, b: number) => a - b);
@@ -1669,7 +1672,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               || !sameMintPending(freshData.mintPending, pending)) {
               throw new ApiError(409, 'workspace_changed', 'The lineage workspace changed before mint recovery expired');
             }
-            requirePinnedCompositionPreview(freshData, contextId, pending.thumbnailHash, pending.ipfsCid);
+            requirePublishedCompositionPreview(freshData, contextId, pending.thumbnailHash);
             const freshExpiry = mintPendingExpiresAt(freshData.mintPending);
             if (freshExpiry === null || Date.now() <= freshExpiry) {
               throw new ApiError(409, 'mint_confirmation_pending', 'The submitted TON mint is still inside its confirmation window');
@@ -1740,7 +1743,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           || !userDoc.exists) {
           throw new ApiError(409, 'workspace_changed', 'The lineage workspace changed before recovery');
         }
-        requirePinnedCompositionPreview(freshData, contextId, pending.thumbnailHash, pending.ipfsCid);
+        requirePublishedCompositionPreview(freshData, contextId, pending.thumbnailHash);
         const nextObject = withChainLink(
           { ...freshData, mintPending: null },
           { nodeId, contextId, tonDnaId, source: CHAIN_LINK_SOURCE.MINT, mintedByUserId: userId, linkedAt: now },
@@ -1762,7 +1765,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           mintedByUserId: userId,
           projectionSource: 'app-attachment',
           thumbnailHash: pending.thumbnailHash,
-          ipfsCid: pending.ipfsCid,
+          ...(expectedPreview.ipfsCid ? { ipfsCid: expectedPreview.ipfsCid } : {}),
           preview: compositionPreview(freshData, contextId),
           createdAt: freshComposition.data()?.createdAt || now,
           linkedAt: now,
@@ -1805,8 +1808,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await verifyTonContext(verifiedTon.contract, contextId, contextData);
       const compositionPreviewRecord: any = compositionDoc.data()?.preview || null;
       if (entry.thumbnailHash !== BigInt(`0x${String(compositionDoc.data()?.thumbnailHash || '').padStart(64, '0')}`)
-        || !compositionPreviewRecord?.ipfsCid
-        || rawCidV1DigestHex(compositionPreviewRecord.ipfsCid) !== String(compositionDoc.data()?.thumbnailHash || '')) {
+        || !validPublishedPreview(compositionPreviewRecord, String(compositionDoc.data()?.thumbnailHash || ''))) {
         throw new ApiError(409, 'ton_thumbnail_mismatch', 'TON thumbnail projection does not match this chain composition');
       }
       const objectRef = lineageObjectRef(db, userId, nodeId);

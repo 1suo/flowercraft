@@ -1,11 +1,16 @@
 import crypto from 'node:crypto';
 import { ApiError } from './http.js';
+import {
+  FLOWER_PREVIEW_MAX_BYTES,
+  FLOWER_PREVIEW_SIZE,
+  LEGACY_FLOWER_PREVIEW_SIZE,
+} from '../../src/contracts/preview.js';
 
 const BASE32_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
 const RAW_SHA256_CID_PREFIX = Uint8Array.of(0x01, 0x55, 0x12, 0x20);
 const SHA256_BYTES = 32;
-const THUMBNAIL_SIZE = 128;
-export const MAX_IPFS_WEBP_BYTES = 32 * 1024;
+const THUMBNAIL_SIZES = new Set([LEGACY_FLOWER_PREVIEW_SIZE, FLOWER_PREVIEW_SIZE]);
+export const MAX_IPFS_WEBP_BYTES = FLOWER_PREVIEW_MAX_BYTES;
 
 export type PinnedIpfsPreview = {
   cid: string;
@@ -16,8 +21,8 @@ export type PinnedIpfsPreview = {
 };
 
 export type VerifiedIpfsPreview = PinnedIpfsPreview & {
-  width: typeof THUMBNAIL_SIZE;
-  height: typeof THUMBNAIL_SIZE;
+  width: number;
+  height: number;
   mimeType: 'image/webp';
 };
 
@@ -91,10 +96,14 @@ export function validateThumbnailWebp(bytes: Uint8Array) {
   if (imageChunks !== 1 || (canvasWidth && (canvasWidth !== width || canvasHeight !== height))) {
     throw new InvalidIpfsThumbnailError(400, 'invalid_preview', 'Flower preview must be a valid WebP image');
   }
-  if (width !== THUMBNAIL_SIZE || height !== THUMBNAIL_SIZE) {
-    throw new InvalidIpfsThumbnailError(400, 'invalid_preview_size', `Flower preview must be ${THUMBNAIL_SIZE}×${THUMBNAIL_SIZE}`);
+  if (width !== height || !THUMBNAIL_SIZES.has(width)) {
+    throw new InvalidIpfsThumbnailError(
+      400,
+      'invalid_preview_size',
+      `Flower preview must be ${LEGACY_FLOWER_PREVIEW_SIZE}×${LEGACY_FLOWER_PREVIEW_SIZE} or ${FLOWER_PREVIEW_SIZE}×${FLOWER_PREVIEW_SIZE}`,
+    );
   }
-  return { width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE } as const;
+  return { width, height };
 }
 
 async function boundedGatewayBytes(response: Response) {

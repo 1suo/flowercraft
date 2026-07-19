@@ -31,7 +31,7 @@
                 :title="nodeTitle(entry.node)"
                 @click="select(entry.node)"
               >
-                <FlowerThumbnail class="tree-thumbnail" :src="entry.node.thumbnailUrl" :node-id="entry.node.id" :fallback-size="13" />
+                <FlowerThumbnail class="tree-thumbnail" :src="entry.node.thumbnailUrl" :node-id="entry.node.id" :context-id="entry.node.selectedContextId || entry.node.effectiveContextId" :fallback-size="13" />
                 <span class="tree-generation">G{{ entry.node.generationNum ?? entry.node.generation ?? 0 }}</span>
                 <span v-if="contextHashLabel(entry.node)" class="tree-context"><Link2 :size="8" />{{ contextHashLabel(entry.node) }}</span>
                 <span v-if="entry.node.tonDnaId != null" class="tree-ton">#{{ entry.node.tonDnaId }}</span>

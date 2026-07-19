@@ -20,6 +20,12 @@ import {
 } from '../../api/_utils/tonCatalog';
 import { rawCidV1FromDigest } from '../../api/_utils/ipfs';
 import mintPendingSource from '../../api/_utils/mintPending.ts?raw';
+import {
+  FLOWER_PREVIEW_SIZE,
+  LEGACY_FLOWER_PREVIEW_SIZE,
+  MINTED_FLOWER_PREVIEW_BUCKET,
+  flowerPreviewStoragePath,
+} from '../../src/contracts/preview.js';
 
 describe('chain-backed TON catalog and previews', () => {
   it('recovers an empty catalog in bounded batches without starving later ids behind a retryable gap', () => {
@@ -35,16 +41,17 @@ describe('chain-backed TON catalog and previews', () => {
       compositionId: `composition-${tonDnaId}`,
       effectiveContextId: 'a'.repeat(64),
       thumbnailHash: 'b'.repeat(64),
-      ipfsCid: rawCidV1FromDigest('b'.repeat(64)),
       preview: {
         thumbnailVerified: true,
-        thumbnailVerificationVersion: 2,
+        thumbnailVerificationVersion: 3,
         contentHash: 'b'.repeat(64),
         digestHex: 'b'.repeat(64),
-        ipfsCid: rawCidV1FromDigest('b'.repeat(64)),
+        visibility: 'public',
+        bucket: MINTED_FLOWER_PREVIEW_BUCKET,
+        storagePath: flowerPreviewStoragePath('b'.repeat(64)),
         byteSize: 30,
-        width: 128,
-        height: 128,
+        width: FLOWER_PREVIEW_SIZE,
+        height: FLOWER_PREVIEW_SIZE,
         mimeType: 'image/webp',
       },
       refreshedAt,
@@ -83,9 +90,8 @@ describe('chain-backed TON catalog and previews', () => {
     expect(recovered.size).toBe(249);
   });
 
-  it('trusts a cached preview only when its raw CID digest matches the thumbnail hash', () => {
+  it('trusts deterministic public previews and retains verified legacy IPFS records', () => {
     const thumbnailHash = 'b'.repeat(64);
-    const ipfsCid = rawCidV1FromDigest(thumbnailHash);
     const record = {
       tonDnaId: 0,
       protocolVersion: 5,
@@ -94,35 +100,52 @@ describe('chain-backed TON catalog and previews', () => {
       compositionId: 'composition-0',
       effectiveContextId: 'a'.repeat(64),
       thumbnailHash,
-      ipfsCid,
       preview: {
         thumbnailVerified: true,
-        thumbnailVerificationVersion: 2,
+        thumbnailVerificationVersion: 3,
         contentHash: thumbnailHash,
         digestHex: thumbnailHash,
-        ipfsCid,
+        visibility: 'public',
+        bucket: MINTED_FLOWER_PREVIEW_BUCKET,
+        storagePath: flowerPreviewStoragePath(thumbnailHash),
         byteSize: 30,
-        width: 128,
-        height: 128,
+        width: FLOWER_PREVIEW_SIZE,
+        height: FLOWER_PREVIEW_SIZE,
         mimeType: 'image/webp',
       },
       refreshedAt: 100_000,
     };
     expect(isVerifiedTonCatalogRecord(record)).toBe(true);
 
-    const unrelatedCid = rawCidV1FromDigest('c'.repeat(64));
     const forged = {
       ...record,
-      ipfsCid: unrelatedCid,
-      preview: { ...record.preview, ipfsCid: unrelatedCid },
+      preview: { ...record.preview, storagePath: flowerPreviewStoragePath('c'.repeat(64)) },
     };
     expect(isVerifiedTonCatalogRecord(forged)).toBe(false);
     expect(catalogRefreshPlan(1, [forged], 100_000).refreshIds).toEqual([0]);
-    expect(isVerifiedTonCatalogRecord({
+    const ipfsCid = rawCidV1FromDigest(thumbnailHash);
+    const legacyIpfsRecord = {
       ...record,
-      ipfsCid: 'not-a-cid',
-      preview: { ...record.preview, ipfsCid: 'not-a-cid' },
-    })).toBe(false);
+      ipfsCid,
+      preview: {
+        ...record.preview,
+        visibility: 'ipfs',
+        bucket: undefined,
+        storagePath: undefined,
+        ipfsCid,
+        width: LEGACY_FLOWER_PREVIEW_SIZE,
+        height: LEGACY_FLOWER_PREVIEW_SIZE,
+      },
+    };
+    expect(isVerifiedTonCatalogRecord(legacyIpfsRecord)).toBe(true);
+    expect(isVerifiedTonCatalogRecord({
+      ...legacyIpfsRecord,
+      preview: {
+        ...legacyIpfsRecord.preview,
+        width: FLOWER_PREVIEW_SIZE,
+        height: FLOWER_PREVIEW_SIZE,
+      },
+    })).toBe(true);
   });
 
   it('quarantines deterministic invalid DNA and continues, but aborts on transient failures', async () => {
@@ -186,7 +209,7 @@ describe('chain-backed TON catalog and previews', () => {
       tonDnaId: 1,
       protocolVersion: 5,
       catalogStatus: 'quarantined',
-      quarantine: { code: 'invalid_preview', validationVersion: 2 },
+      quarantine: { code: 'invalid_preview', validationVersion: 3 },
       refreshedAt: 0,
     };
     expect(isVerifiedTonCatalogRecord(quarantined)).toBe(false);
@@ -209,7 +232,9 @@ describe('chain-backed TON catalog and previews', () => {
     expect(tonCatalogSource).toMatch(/throw new CatalogEntryInvalidError\('ton_projection_conflict'/);
     expect(tonCatalogSource).not.toMatch(/throw new ApiError\(409, '(?:immutable_context_conflict|immutable_genotype_conflict|ton_projection_conflict)'/);
     expect(tonCatalogSource).toMatch(/collection\('lineageNodes'\)[\s\S]*collection\('chainCompositions'\)/);
-    expect(tonCatalogSource).toMatch(/fetchVerifiedIpfsPreview\(thumbnailHash\)/);
+    expect(tonCatalogSource).toMatch(/fetchVerifiedPublicPreview\(thumbnailHash\)/);
+    expect(tonCatalogSource).toMatch(/publicError instanceof ApiError && publicError\.code === 'preview_public_invalid'[\s\S]*new CatalogEntryInvalidError/);
+    expect(tonCatalogSource).toMatch(/IPFS_GATEWAY_URL[\s\S]*fetchVerifiedIpfsPreview\(thumbnailHash\)/);
     expect(tonCatalogSource).toMatch(/thumbnailVerified: true/);
     expect(tonCatalogSource).toMatch(/collection\('tonDna'\)[\s\S]*\.set\(record\)/);
     expect(tonCatalogSource).toMatch(/catalogRefreshPlan\(nextId,[\s\S]*plan\.allIds\.map/);
@@ -248,7 +273,7 @@ describe('chain-backed TON catalog and previews', () => {
     expect(flowerStoreSource).toMatch(/cancelPending[\s\S]*onCancelled/);
     expect(flowerStoreSource).toMatch(/error instanceof UserRejectsError[\s\S]*cancelPrepared/);
     expect(lineageStoreSource).toMatch(/onPrepared:[\s\S]*markMintPending[\s\S]*onCancelled:[\s\S]*clearMintPending/);
-    expect(lineageStoreSource).toMatch(/usingDevelopmentSession[\s\S]*cannot be committed to TON or IPFS/);
+    expect(lineageStoreSource).toMatch(/usingDevelopmentSession[\s\S]*cannot be committed to TON/);
     expect(mintPendingSource).toMatch(/MINT_TRANSACTION_TTL_SECONDS = 360/);
     expect(mintPendingSource).toMatch(/MINT_FINALITY_MARGIN_MS = 2 \* 60_000/);
     expect(lineageApiSource).toMatch(/exactPending = hasExactMintPendingPayload\(pending\)[\s\S]*if \(exactPending\)[\s\S]*tonAncestryFromIds[\s\S]*getGetDnaIdByComposition/);

@@ -10,10 +10,15 @@ import { computed, ref, watch } from 'vue';
 import { Dna } from 'lucide-vue-next';
 import { usePreviewStore } from '../../store/previewStore.js';
 
-const props = withDefaults(defineProps<{ src?: string | null; nodeId?: string | null; fallbackSize?: number }>(), { fallbackSize: 18 });
+const props = withDefaults(defineProps<{
+  src?: string | null
+  nodeId?: string | null
+  contextId?: string | null
+  fallbackSize?: number
+}>(), { fallbackSize: 18 });
 const previews = usePreviewStore();
 const imageFailed = ref(false);
-const resolvedUrl = computed(() => props.src || (props.nodeId ? previews.urls[props.nodeId] : null) || null);
+const resolvedUrl = computed(() => previews.urlFor(props.nodeId, props.contextId) || props.src || null);
 watch(resolvedUrl, () => { imageFailed.value = false; });
 </script>
 

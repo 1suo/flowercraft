@@ -1,9 +1,16 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db } from './_utils/database.js';
 import { ApiError, asString, requireTelegramUser, sendError } from './_utils/http.js';
-import { readPreviewRequestBytes, signedPreviewUrl, storePrivatePreview } from './_utils/previews.js';
+import {
+  readPreviewRequestBytes,
+  removePrivatePreview,
+  signedPreviewUrl,
+  storePrivatePreview,
+} from './_utils/previews.js';
+import type { PreviewRecord } from './_utils/previews.js';
 import {
   compositionChainLink,
+  compositionPreview,
   createLineageObject,
   lineageOwnership,
   ownsContextObject,
@@ -47,6 +54,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     const bytes = await readPreviewRequestBytes(req);
     const preview = await storePrivatePreview(userId, nodeId, contextId, bytes, revision);
+    let supersededPreview: PreviewRecord | null = null;
     await db.runTransaction(async (tx) => {
       const [fresh, freshContext, freshGarden] = await Promise.all([
         tx.get(objectRef),
@@ -60,6 +68,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         || compositionChainLink(object, contextId) || object.mintPending) {
         throw new ApiError(409, 'workspace_changed', 'The flower composition changed during preview capture');
       }
+      supersededPreview = compositionPreview(object, contextId) as PreviewRecord | null;
       tx.set(objectRef, createLineageObject({
         ...object,
         previewsByContext: { ...(object.previewsByContext || {}), [contextId]: preview },
@@ -69,6 +78,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         tx.update(gardenRef, { preview, updatedAt: Date.now() });
       }
     });
+    await removePrivatePreview(supersededPreview, preview.storagePath).catch(() => {});
     return res.status(200).json({ preview, thumbnailUrl: await signedPreviewUrl(preview) });
   } catch (error) {
     return sendError(res, error);

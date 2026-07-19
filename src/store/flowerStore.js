@@ -567,7 +567,7 @@ export const useFlowerStore = defineStore("flower", () => {
     const effectiveContextHash = BigInt(`0x${effectiveContextId}`);
     const thumbnailHashHex = String(options.thumbnailHash || '').replace(/^0x/, '').toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(thumbnailHashHex) || /^0+$/.test(thumbnailHashHex)) {
-      throw new Error("Minting requires a pinned thumbnail for this exact flower composition.");
+      throw new Error("Minting requires a published thumbnail for this exact flower composition.");
     }
     const thumbnailHash = BigInt(`0x${thumbnailHashHex}`);
     let expectedParentIds = [...(options.parentDnaIds || [])].map((id) => BigInt(id)).sort((a, b) => a < b ? -1 : a > b ? 1 : 0);

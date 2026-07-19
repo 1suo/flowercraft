@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDevelopmentSession } from '../../src/store/devSession';
-import { rawCidV1FromSha256Hex } from '../../src/contracts/ipfs.js';
+import { MINTED_FLOWER_PREVIEW_BUCKET, flowerPreviewStoragePath } from '../../src/contracts/preview.js';
 
 const STORAGE_KEY = 'chain-copy-journey';
 const NODE_ID = '33333333-3333-4333-8333-333333333333';
@@ -15,18 +15,17 @@ function memoryStorage() {
   };
 }
 
-function pinPreview(session: any, nodeId: string, contextId: string) {
+function publishPreview(session: any, nodeId: string, contextId: string) {
   const contentHash = '3'.repeat(64);
-  const ipfsCid = rawCidV1FromSha256Hex(contentHash);
   session.lineageAction('savePreview', {
     nodeId,
     contextId,
     preview: {
       contextId,
       contentHash,
-      ipfsCid,
-      ipfsUri: `ipfs://${ipfsCid}`,
-      visibility: 'ipfs',
+      visibility: 'public',
+      bucket: MINTED_FLOWER_PREVIEW_BUCKET,
+      storagePath: flowerPreviewStoragePath(contentHash),
     },
   });
 }
@@ -46,7 +45,7 @@ describe('mint and acquisition customer journey', () => {
       source: 'generated',
     });
 
-    pinPreview(minter, NODE_ID, first.contextId);
+    publishPreview(minter, NODE_ID, first.contextId);
     minter.lineageAction('attachTon', { nodeId: NODE_ID, tonDnaId: 17, walletAddress: WALLET });
     expect(minter.lineageAction('loadNode', { nodeId: NODE_ID }).node).toMatchObject({
       id: retained.node.id,

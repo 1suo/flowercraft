@@ -21,6 +21,8 @@ import {
 } from '../contracts/lineage.js';
 import { canonicalTonAddress } from '../contracts/tonAddress.js';
 import { isCompleteUserSnapshot } from '../contracts/userState.js';
+import { flowerPreviewStoragePath, MINTED_FLOWER_PREVIEW_BUCKET } from '../contracts/preview.js';
+import { rawCidV1FromSha256Hex } from '../contracts/ipfs.js';
 import { readMigratedStorage, writeMigratedStorage } from './storageMigration.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -32,6 +34,16 @@ const canonicalize = (value) => {
   return value;
 };
 const sha256Hex = (value) => sha256_sync(value).toString('hex');
+const validPublishedPreview = (preview) => {
+  const contentHash = String(preview?.contentHash || '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(contentHash)) return false;
+  if (preview?.visibility === 'public') {
+    return preview.bucket === MINTED_FLOWER_PREVIEW_BUCKET
+      && preview.storagePath === flowerPreviewStoragePath(contentHash);
+  }
+  return preview?.visibility === 'ipfs'
+    && preview.ipfsCid === rawCidV1FromSha256Hex(contentHash);
+};
 const DEVELOPMENT_SESSION_VERSION = 2;
 const DEVELOPMENT_SESSION_KEY = 'edenica:development-session:v2';
 
@@ -449,7 +461,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       }
       ownedContext(contextId);
       const preview = clone(payload.preview || null);
-      if (preview?.contextId !== contextId || !preview?.ipfsCid || !/^[0-9a-f]{64}$/.test(String(preview?.contentHash || ''))) {
+      if (preview?.contextId !== contextId || !validPublishedPreview(preview)) {
         throw new Error('The development flower preview is invalid.');
       }
       lineageObjects.set(target.node.id, createLineageObject({
@@ -658,8 +670,8 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         const selectedContextId = String(current.object.selectedContextId || '');
         const currentContext = ownedContext(selectedContextId);
         const preview = compositionPreview(current.object, selectedContextId);
-        if (!chainLink && (!preview?.ipfsCid || !/^[0-9a-f]{64}$/.test(String(preview.contentHash || '')))) {
-          throw new Error('Capture the exact development flower preview before minting.');
+        if (!chainLink && !validPublishedPreview(preview)) {
+          throw new Error('Publish the exact development flower preview before minting.');
         }
         ordered.push({ ...clone(nodeForUser(current.node)), preview: clone(preview) });
         preparedContexts.set(selectedContextId, {
@@ -689,8 +701,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       const selectedPreview = compositionPreview(target.object);
       if (action === 'markMintPending' && (
         String(payload.contextId || '') !== target.object.selectedContextId
-        || String(payload.thumbnailHash || '') !== selectedPreview?.contentHash
-        || String(payload.ipfsCid || '') !== selectedPreview?.ipfsCid
+        || String(payload.thumbnailHash || '').toLowerCase() !== selectedPreview?.contentHash
       )) {
         throw new Error('The development flower composition changed before the wallet request.');
       }
@@ -698,7 +709,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         ? {
             contextId: target.object.selectedContextId,
             thumbnailHash: selectedPreview.contentHash,
-            ipfsCid: selectedPreview.ipfsCid,
+            ...(selectedPreview.ipfsCid ? { ipfsCid: selectedPreview.ipfsCid } : {}),
             walletAddress: String(payload.walletAddress || ''),
             startDnaId: Math.max(0, Number(payload.startDnaId) || 0),
             createdAt: Date.now(),
@@ -738,8 +749,8 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         throw new Error('Every parent composition must be chain-linked first.');
       }
       const preview = compositionPreview(target.object, contextId);
-      if (!preview?.ipfsCid || !/^[0-9a-f]{64}$/.test(String(preview.contentHash || ''))) {
-        throw new Error('The exact development flower preview is not pinned.');
+      if (!validPublishedPreview(preview)) {
+        throw new Error('The exact development flower preview is not published.');
       }
       const next = relationWithChainLink(target.object, nodeId, contextId, tonDnaId, CHAIN_LINK_SOURCE.MINT);
       lineageObjects.set(nodeId, next);
@@ -759,7 +770,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         ownerAddress: canonicalTonAddress(payload.walletAddress) || String(payload.walletAddress || ''),
         mintedByUserId: snapshot.id,
         thumbnailHash: preview.contentHash,
-        ipfsCid: preview.ipfsCid,
+        ...(preview.ipfsCid ? { ipfsCid: preview.ipfsCid } : {}),
         preview: clone(preview),
         createdAt: Date.now(),
         linkedAt: Date.now(),

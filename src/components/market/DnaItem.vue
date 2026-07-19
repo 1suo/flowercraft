@@ -2,7 +2,7 @@
   <article class="dna-card" :class="{ selected }">
     <button class="dna-main" type="button" @click="$emit('center', item.id)">
       <div class="dna-heading">
-        <FlowerThumbnail class="dna-icon" :src="item.thumbnailUrl" :node-id="item.lineageNodeId || item.id" />
+        <FlowerThumbnail class="dna-icon" :src="item.thumbnailUrl" :node-id="item.lineageNodeId || item.id" :context-id="item.effectiveContextId || item.contextId" />
         <span class="dna-identity"><small>GENERATION {{ item.generation }}</small><strong>{{ short(item.genotypeHash) }}</strong></span>
         <span class="context-badge" :class="{ inherited: !item.contextOverrideId }">{{ item.contextOverrideId ? 'Linked' : 'Inherited' }}</span>
       </div>
