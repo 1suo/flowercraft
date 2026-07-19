@@ -1155,6 +1155,13 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-19] Trusted path identity for context object repair
+    Files changed: api/_utils/lineageWorkspace.ts, tests/mvp/lineagePermissionWiring.spec.ts
+    Docs updated: api/_utils/README.md, src/flower/TODO.org
+    Notes: Context object repair now treats the authenticated `users/{userId}/contextObjects/{contextId}` document path as the authoritative workspace identity and rewrites stale embedded owner/context fields instead of rejecting them.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-19] Repaired legacy workspace context object identity
     Files changed: api/_utils/lineageWorkspace.ts, api/lineages.ts, tests/mvp/lineagePermissionWiring.spec.ts
     Docs updated: api/_utils/README.md, src/flower/TODO.org
