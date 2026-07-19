@@ -169,7 +169,7 @@ const labActionStates = computed(() => projectLabActions({
   refillCost: effectiveRefillCost.value,
   canManage: Boolean((labMode.value === 'new-lineage' ? draftLineageNode.value : activeNode.value)?.canManage),
   canDelete: Boolean(activeNode.value?.canDelete),
-  deleteRequiresConnection: activeNode.value?.syncState !== 'error' || Boolean(activeNode.value?.effectiveContextId),
+  deleteRequiresConnection: false,
   canMint: Boolean(activeNode.value?.canMint),
   walletConnected: tonConnection.value.connected,
   walletReady: tonConnection.value.ready,

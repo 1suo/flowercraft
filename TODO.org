@@ -48,6 +48,12 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-18] Unblocked contextless lineage deletion and resilient Garden removal.
+     Files changed: api/lineages.ts, src/components/lab/PhytoLab.vue, tests/e2e/lineageGardenJourney.spec.ts, tests/mvp/persistenceContracts.spec.ts
+     Docs updated: api/README.md (CONTAINER), src/components/lab/README.md (COMPONENT), src/store/README.md (COMPONENT), TODO.org
+     Notes: Subtree deletion is now projected as a local workspace-object action whenever the selected node is deletable, independent of missing or stale selected chemistry. Garden removal still checks exact composition and growth revision, but malformed browser biology no longer blocks unplacing; the API accepts a valid age-zero payload, derives one from the retained target, or clears current biology so later placement can reinitialize. E2E lifecycle coverage now includes invalid removal biology. Full MVP tests, E2E tests, and Vue typechecking pass.
+     Status: WAITING
+
      [2026-07-18] Kept Garden geometry at its displayed age and recovered purchased staging slots.
      Files changed: api/lineages.ts, src/components/GardenTab.vue, src/contracts/gardenState.js, src/store/gardenStore.js, tests/mvp/applicationContracts.spec.ts, tests/mvp/gardenRevisionWiring.spec.ts, tests/mvp/persistenceContracts.spec.ts
      Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), src/components/README.md, src/contracts/README.md, src/store/README.md (COMPONENT), TODO.org
@@ -752,6 +758,13 @@
      Status: WAITING
 
 ** Global refactor to MVP [WAITING]
+*** Agent Notes
+    [2026-07-18] Repaired Garden removal identity persistence and added lifecycle journey coverage.
+    Files changed: api/lineages.ts, package.json, tests/e2e/{memoryDatabase,lineageGardenJourney.spec,chainCopyJourney.spec}.ts, tests/mvp/persistenceContracts.spec.ts
+    Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), src/store/README.md (COMPONENT), tests/{e2e,mvp}/README.md, TODO.org
+    Notes: `listGarden` now persists every ownership-verified legacy context/composition repair rather than coupling that write to the presence of obsolete geometry. `resetGardenPlacement` resolves the same canonical fallback for cached clients and reports stale growth revisions separately from composition changes. The real lineage API journey covers owned local creation, inheritance/relinking, cross-account isolation, immutable replay, paid placement, age-zero growth, checkpoint/reload, geometry stripping, legacy repair, and removal; the development chain journey covers retained originals, alternate compositions, acquired copies, branching, and Garden placement. Code commit: bd1d502. `npm run test:e2e` (3 journeys), all 281 MVP tests, and `npx vue-tsc --noEmit` pass.
+    Status: WAITING
+
 *** Agent Notes
     [2026-07-18] Repaired legacy Garden rows that collapsed on slot open.
     Files changed: api/_utils/database.ts, api/lineages.ts, supabase/migrations/202607180004_decode_legacy_chunk_documents.sql, tests/mvp/databaseAdapter.spec.ts, tests/mvp/persistenceContracts.spec.ts

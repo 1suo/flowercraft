@@ -58,6 +58,10 @@ Tracked Supabase Postgres schema and indexes. See `supabase/README.md`.
 - A global lineage is an immutable genotype ancestry DAG with at most two parents per node and one designated primary parent. A descendant normally inherits the primary parent's selected context, or selects an explicit override. The first mint using a context stores its exact canonical serialized molecule graph once in TON's shared context registry under the matching 256-bit hash.
 - Lineage ownership is derived only from authenticated `users/{id}/lineageObjects` and `users/{id}/contextObjects` workspace records. Creator/minter metadata, Market visibility, and Garden rows are provenance or placement state, not substitutes for app-object ownership.
 
+### 7. Test Suites (`tests/`)
+- **MVP contracts** (`tests/mvp/`): deterministic module behavior and source-boundary wiring, run with `npm run test:mvp`.
+- **Lifecycle journeys** (`tests/e2e/`): real API-entrypoint and development-adapter customer journeys over deterministic in-memory persistence, run with `npm run test:e2e`. External Telegram identity, TON, IPFS, and Supabase transport are boundary mocks; ownership, lineage, composition, and Garden transactions use production contracts.
+
 ## Critical Workflows
 
 ### Chemistry/GeneVM V2

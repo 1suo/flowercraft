@@ -13,7 +13,7 @@ import {
   validateContextSource,
 } from './_utils/lineage.js';
 import { DnaStore } from '../src/store/DnaStore_DnaStore.js';
-import { toServerSpecimenRecord } from '../src/flower/specimenSnapshot.js';
+import { createGardenSeedSnapshot, toServerSpecimenRecord } from '../src/flower/specimenSnapshot.js';
 import { Genotype } from '../src/flower/genotype.js';
 import { ECONOMY } from './_utils/economy.js';
 import { pinWorkspacePreview, withPreviewUrls } from './_utils/previews.js';
@@ -106,15 +106,13 @@ function serializeGarden(doc: DocumentSnapshot) {
 }
 
 function gardenRecordWithIdentity(doc: DocumentSnapshot, node: any = null) {
-  const record = serverGardenRecord(doc.data() || {});
-  const contextId = String(record.contextId || node?.effectiveContextId || node?.contextOverrideId || '');
-  return {
-    ...record,
-    ...(contextId ? {
-      contextId,
-      compositionId: record.compositionId || compositionId(doc.id, contextId),
-    } : {}),
-  };
+  const item = serializeGarden(doc);
+  const contextId = String(item.contextId || node?.effectiveContextId || node?.contextOverrideId || '');
+  return contextId ? {
+    ...item,
+    contextId,
+    compositionId: compositionId(doc.id, contextId),
+  } : item;
 }
 
 function updatedUserRecord(userDoc: DocumentSnapshot, now: number, forceRevision = false) {
@@ -305,6 +303,18 @@ function requirePinnedCompositionPreview(lineageObject: any, contextId: string, 
   return preview;
 }
 
+function removalSeedSpecimen(payloadSpecimen: any, currentRecord: any) {
+  try {
+    const specimen = toServerSpecimenRecord(payloadSpecimen);
+    if (Number(specimen.biology.age) === 0) return specimen;
+  } catch {}
+  try {
+    const target = currentRecord?.targetSpecimen?.biology || currentRecord?.targetSpecimen;
+    if (target) return toServerSpecimenRecord({ version: 1, biology: createGardenSeedSnapshot(target) });
+  } catch {}
+  return null;
+}
+
 async function workspaceLineageSubtree(userId: string, nodeId: string) {
   const objectSnapshot = await db.collection('users').doc(userId).collection('lineageObjects').get();
   const objectMap = new Map(objectSnapshot.docs
@@ -431,18 +441,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const rawGardenRows = garden.docs.map((doc) => ({ doc, item: serializeGarden(doc) }));
       const nodeDocs = rawGardenRows.length ? await db.getAll(...rawGardenRows.map(({ doc }) => db.collection('lineageNodes').doc(doc.id))) : [];
       const nodeMap = new Map(nodeDocs.filter((doc) => doc.exists).map((doc) => [doc.id, { id: doc.id, ...doc.data() }]));
-      const gardenRows = rawGardenRows.map(({ doc, item }) => {
-        const node: any = nodeMap.get(doc.id) || null;
-        const contextId = String(item.contextId || node?.effectiveContextId || node?.contextOverrideId || '');
-        return {
-          doc,
-          item: contextId ? {
-            ...item,
-            contextId,
-            compositionId: item.compositionId || compositionId(doc.id, contextId),
-          } : item,
-        };
-      });
+      const gardenRows = rawGardenRows.map(({ doc }) => ({
+        doc,
+        item: gardenRecordWithIdentity(doc, nodeMap.get(doc.id)),
+      }));
       const contextIds = [...new Set(gardenRows.map(({ item }) => String(item.contextId || '')).filter(Boolean))];
       const [lineageObjects, contextObjects] = await Promise.all([
         gardenRows.length ? db.getAll(...gardenRows.map(({ doc }) => lineageObjectRef(db, userId, doc.id))) : [],
@@ -462,15 +464,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
       const items = await withPreviewUrls(visibleRows.map(({ item }) => item));
       await Promise.all(visibleRows
-        .filter(({ doc }) => doc.data()?.bakedMesh || doc.data()?.specimen?.relaxation || doc.data()?.specimen?.bakedMesh)
-        .map(({ doc, item }) => {
-          const record = {
-            ...(doc.data() || {}),
-            contextId: item.contextId,
-            compositionId: item.compositionId,
-          };
-          return doc.ref.set(serverGardenRecord(record));
-        }));
+        .filter(({ doc, item }) => String(doc.data()?.contextId || '') !== item.contextId
+          || String(doc.data()?.compositionId || '') !== item.compositionId
+          || doc.data()?.bakedMesh
+          || doc.data()?.specimen?.relaxation
+          || doc.data()?.specimen?.bakedMesh)
+        .map(({ doc, item }) => doc.ref.set(serverGardenRecord({
+          ...(doc.data() || {}),
+          contextId: item.contextId,
+          compositionId: item.compositionId,
+        }))));
       const assignedCount = items.reduce((count, item) => Math.max(count, Number(item.slotIndex) + 1 || 0), 0);
       const slots = Object.fromEntries(items
         .filter((item) => item.slotIndex !== null && item.slotIndex !== undefined)
@@ -689,10 +692,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const nodeId = asString(payload.nodeId, 'node_id', 80);
       const contextId = canonicalContextId(payload.contextId);
       const revision = asInteger(payload.revision, 0, Number.MAX_SAFE_INTEGER);
-      let specimen: any;
-      try { specimen = toServerSpecimenRecord(payload.specimen); }
-      catch (error) { throw new ApiError(400, 'invalid_specimen', error instanceof Error ? error.message : 'Specimen snapshot is invalid'); }
-      if (Number(specimen.biology.age) !== 0) throw new ApiError(400, 'garden_seed_age', 'Removed Garden growth must reset to age zero');
       const userRef = db.collection('users').doc(userId);
       const gardenRef = userRef.collection('garden').doc(nodeId);
       const stateRef = userRef.collection('gardenState').doc('config');
@@ -710,6 +709,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           throw new ApiError(409, 'garden_composition_changed', 'The Garden composition changed before removal');
         }
         if (current.growthRevision !== revision) throw new ApiError(409, 'garden_revision_conflict', 'Garden flower changed before removal');
+        const specimen = removalSeedSpecimen(payload.specimen, current);
         result = {
           ...doc.data(),
           contextId: current.contextId,
@@ -718,8 +718,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           gardenSpecimen: specimen,
           gardenAge: 0,
           age: 0,
-          cellCount: specimen.biology.cells.length,
-          growthInitialized: true,
+          cellCount: specimen?.biology?.cells?.length || 0,
+          growthInitialized: Boolean(specimen),
           growthRevision: current.growthRevision + 1,
           pendingPollen: 0,
           pendingSeeds: 0,
