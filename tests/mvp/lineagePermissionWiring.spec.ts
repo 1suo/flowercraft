@@ -26,7 +26,8 @@ describe('lineage workspace ownership wiring', () => {
     const normalize = lineageWorkspaceSource.match(/export function normalizedContextObject[\s\S]*?\n\}/)?.[0] || '';
     expect(repair).toMatch(/ownsContextObject\(contextObject, userId, contextId\)/);
     expect(repair).toMatch(/Boolean\(userId && contextId\)/);
-    expect(repair).not.toMatch(/storedOwner|storedContext/);
+    expect(repair).not.toMatch(/storedOwner|storedContext|Array\.isArray/);
+    expect(normalize).toMatch(/typeof contextObject === 'object'[\s\S]*: \{\}/);
     expect(normalize).toMatch(/createContextObject\(\{[\s\S]*contextId,[\s\S]*ownerUserId: userId/);
     expect(lineageApiSource).toMatch(/action === 'saveContext'[\s\S]*normalizedContextObject\(objectDoc\.data\(\), hash, userId/);
     expect(lineageApiSource).toMatch(/action === 'saveNode'[\s\S]*normalizedContextObject\(selectedContextObject\.data\(\), selectedContextId, userId/);

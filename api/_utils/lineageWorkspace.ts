@@ -88,7 +88,6 @@ export function acquiredContextObject(contextId: string, userId: string, now = D
 
 export function repairableContextObject(contextObject: any, userId: string, contextId: string) {
   if (ownsContextObject(contextObject, userId, contextId)) return true;
-  if (!contextObject || typeof contextObject !== 'object' || Array.isArray(contextObject)) return false;
   return Boolean(userId && contextId);
 }
 
@@ -100,16 +99,19 @@ export function normalizedContextObject(
   now = Date.now(),
 ) {
   if (!repairableContextObject(contextObject, userId, contextId)) return null;
-  const origin = Object.values(CONTEXT_OBJECT_ORIGIN).includes(contextObject?.origin)
-    ? contextObject.origin
+  const source = contextObject && typeof contextObject === 'object' && !Array.isArray(contextObject)
+    ? contextObject
+    : {};
+  const origin = Object.values(CONTEXT_OBJECT_ORIGIN).includes(source.origin)
+    ? source.origin
     : fallbackOrigin;
   return createContextObject({
     contextId,
     ownerUserId: userId,
     origin,
-    chainOriginContextId: contextObject?.chainOriginContextId || (origin === CONTEXT_OBJECT_ORIGIN.ACQUIRED_COPY ? contextId : null),
-    createdAt: contextObject?.createdAt || now,
-    updatedAt: Math.max(now, Number(contextObject?.updatedAt || 0)),
+    chainOriginContextId: source.chainOriginContextId || (origin === CONTEXT_OBJECT_ORIGIN.ACQUIRED_COPY ? contextId : null),
+    createdAt: source.createdAt || now,
+    updatedAt: Math.max(now, Number(source.updatedAt || 0)),
   });
 }
 
