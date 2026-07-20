@@ -1,5 +1,15 @@
 * Edenica Project TODO
 
+** WAITING Show mutation choices as an auto-growing grid [WAITING]
+   Mutation mode should keep the player in mutation selection, show the current parent among multiple grown children, and let a tapped child become the next generation while seeds remain.
+
+*** Agent Notes
+    [2026-07-20] Added the mutation grid selection flow.
+    Files changed: src/components/lab/PlantEvolution.vue, src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation mode now renders a 3x3 grid with a freshly regrown parent preview in the center and eight auto-growing child candidates around it. All nine tiles start from age 0 and grow to the configured preview age together. Tapping a child consumes one mutation seed through the existing acceptMutation action, persists that child and its selected tile specimen/preview when available, keeps the Lab in mutation mode, and generates the next batch until seeds run out. The old parent-eye comparison and Keep button are hidden only for mutation mode because the grid makes them redundant.
+    Status: WAITING
+
 ** WAITING Implement chain-authoritative chemistry and composition thumbnails [WAITING]
    Store each canonical chemical context once in DNA Store v5, mint globally unique exact genotype/context compositions with deterministic IPFS thumbnail identities, and recover minted assets when Supabase projections are absent.
 
