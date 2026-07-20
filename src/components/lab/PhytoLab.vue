@@ -391,10 +391,10 @@ const createRegrownFlower = (sourceFlower) => {
   return flower;
 };
 
-const createMutationParentPreview = () => {
-  if (!parentFlower.value?.genotype) return null;
-  const genotype = parentFlower.value.genotype.mutate?.(0, 0) || parentFlower.value.genotype;
-  const flower: any = flowerStore.createFlower(genotype, { contextSource: activeNode.value?.contextSource || contextSource() });
+const createMutationParentPreview = (parentNode = activeNode.value, sourceFlower = parentFlower.value) => {
+  if (!sourceFlower?.genotype) return null;
+  const genotype = sourceFlower.genotype.mutate?.(0, 0) || sourceFlower.genotype;
+  const flower: any = flowerStore.createFlower(genotype, { contextSource: parentNode?.contextSource || contextSource() });
   flower.genotype = genotype;
   flower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;
   return {
@@ -425,9 +425,9 @@ const contextAtomMatter = (source: any[] = []) => source.reduce((sum, item) => {
   return sum + atomCount * Math.max(0, Number(item?.quantity ?? item?.amount) || 0);
 }, 0);
 
-const createMutatedContextSource = (index: number, genotype: any) => {
+const createMutatedContextSource = (index: number, genotype: any, parentNode = activeNode.value) => {
   if (!flowerStore.mutationContextEnabled) return null;
-  const parentSource = activeNode.value?.contextSource || contextSource();
+  const parentSource = parentNode?.contextSource || contextSource();
   const source = cloneContextSource(parentSource)
     .map((item: any) => ({
       ...item,
@@ -440,7 +440,7 @@ const createMutatedContextSource = (index: number, genotype: any) => {
   const signature = stableHashString(JSON.stringify(source));
   const rng = new DeterministicRng([
     'mutation-context',
-    activeNode.value?.id || 'root',
+    parentNode?.id || 'root',
     index,
     genotype?.toHexString?.() || '',
     signature,
@@ -491,20 +491,20 @@ onMounted(async () => {
   }
 });
 
-const createMutationCandidate = (index = 0) => {
-  if (!parentFlower.value) return;
-  const settings = flowerStore.getMutationSettings(parentFlower.value.genotype.getLinearLength());
-  const genotype = parentFlower.value.genotype.mutate(settings.geneRate, settings.opcodeRate, settings);
-  const contextOverrideSource = createMutatedContextSource(index, genotype);
+const createMutationCandidate = (index = 0, parentNode = activeNode.value, sourceFlower = parentFlower.value) => {
+  if (!sourceFlower?.genotype) return;
+  const settings = flowerStore.getMutationSettings(sourceFlower.genotype.getLinearLength());
+  const genotype = sourceFlower.genotype.mutate(settings.geneRate, settings.opcodeRate, settings);
+  const contextOverrideSource = createMutatedContextSource(index, genotype, parentNode);
   const flower: any = flowerStore.createFlower(genotype, contextOverrideSource ? { contextSource: contextOverrideSource } : {});
   flower.mutationParams = {
     previewAge: flowerStore.mutationAutoGrowAge,
-    parentGeneration: Number(activeNode.value?.generation) || 0,
-    childGeneration: (Number(activeNode.value?.generation) || 0) + 1,
+    parentGeneration: Number(parentNode?.generation) || 0,
+    childGeneration: (Number(parentNode?.generation) || 0) + 1,
     dna: genotype.toHexString().slice(0, 12),
     contextMode: contextOverrideSource ? 'mutated' : 'inherited',
     ...settings,
-    ...summarizeMutation(parentFlower.value.genotype, genotype),
+    ...summarizeMutation(sourceFlower.genotype, genotype),
   };
   return {
     id: `${Date.now()}-${index}-${flower.id || flower.mutationParams.dna}`,
@@ -513,9 +513,9 @@ const createMutationCandidate = (index = 0) => {
   };
 };
 
-const createMutationBatch = () => {
-  const children = Array.from({ length: 8 }, (_, index) => createMutationCandidate(index)).filter(Boolean);
-  const parent = createMutationParentPreview();
+const createMutationBatch = (parentNode = activeNode.value, sourceFlower = parentFlower.value) => {
+  const children = Array.from({ length: 8 }, (_, index) => createMutationCandidate(index, parentNode, sourceFlower)).filter(Boolean);
+  const parent = createMutationParentPreview(parentNode, sourceFlower);
   return parent
     ? [...children.slice(0, 4), parent, ...children.slice(4, 8)]
     : children;
@@ -597,7 +597,7 @@ const handleMutationCandidateSelect = async (selection: any) => {
     const remainingSeeds = Number(mainStore.seeds.remaining) || 0;
     uiStore.addToast({ type: 'success', title: 'Generation accepted', message: `G${savedNode.generation} saved; ${remainingSeeds} seeds remain.` });
     if (remainingSeeds > 0) {
-      const candidates = createMutationBatch();
+      const candidates = createMutationBatch(persistedNode, selection.flower);
       mutationCandidates.value = candidates;
       draftFlower.value = candidates.find((candidate: any) => !candidate.parent)?.flower || null;
       labMode.value = 'mutation';

@@ -740,6 +740,7 @@ function resizeBloomPipeline(size = getRendererSize()) {
 }
 
 function initBloomPipeline(size = getRendererSize()) {
+  if (props.compactFrame) return;
   ({ composer, renderPass, bloomPass, outputPass } = createFlowerComposer(
     renderer, scene, camera, size.width, size.height, window.devicePixelRatio,
   ));
@@ -751,6 +752,10 @@ function disposeBloomPipeline() {
   renderPass?.dispose?.();
   bloomPass?.dispose?.();
   outputPass?.dispose?.();
+  composer = null;
+  renderPass = null;
+  bloomPass = null;
+  outputPass = null;
 }
 
 function finiteVector(value) {
@@ -2336,7 +2341,7 @@ function getBakedMesh() {
 }
 
 async function captureThumbnail() {
-  if (thumbnailCaptureActive || !renderer || !scene || !camera || !composer || !renderPass || !graphData.value?.nodes?.length) return null;
+  if (thumbnailCaptureActive || !renderer || !scene || !camera || !graphData.value?.nodes?.length) return null;
   const { nodes, links, indices } = graphData.value;
   if (!mesh?.visible || !mesh.geometry?.index || mesh.geometry.index.count < 3 || !(indices?.length >= 3)) return null;
   const rootIds = analyzeRootComponent(nodes, links).rootIds;
