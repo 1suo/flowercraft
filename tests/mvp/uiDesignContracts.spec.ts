@@ -9,6 +9,7 @@ import gardenSource from '../../src/components/GardenTab.vue?raw';
 import actionButtonsSource from '../../src/components/lab/ActionButtons.vue?raw';
 import genotypeViewerSource from '../../src/components/lab/GenotypeViewer.vue?raw';
 import labPanelSource from '../../src/components/lab/LabPanel.vue?raw';
+import plantEvolutionSource from '../../src/components/lab/PlantEvolution.vue?raw';
 import phytoLabSource from '../../src/components/lab/PhytoLab.vue?raw';
 import appHeaderSource from '../../src/components/layout/AppHeader.vue?raw';
 import authenticationGateSource from '../../src/components/layout/AuthenticationGate.vue?raw';
@@ -77,6 +78,7 @@ describe('mobile UI design contracts', () => {
     expect(labPanelSource).toMatch(/Mutate chemistry[\s\S]*mutationContextEnabled/);
     expect(phytoLabSource).toMatch(/contextOverrideSource[\s\S]*lineageStore\.createChild/);
     expect(phytoLabSource).toMatch(/createMutationBatch\(persistedNode,\s*selection\.flower\)/);
+    expect(plantEvolutionSource).toMatch(/mobileWebglLimited[\s\S]*renderLive: !\(mobileWebglLimited\.value && candidate\.parent\)/);
     expect(leaderboardSource).toMatch(/class="fc-control"[\s\S]*>Retry</);
     expect(notificationsSource).toMatch(/class="fc-control"[\s\S]*>Retry</);
   });

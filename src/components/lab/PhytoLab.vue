@@ -397,6 +397,12 @@ const createMutationParentPreview = (parentNode = activeNode.value, sourceFlower
   const flower: any = flowerStore.createFlower(genotype, { contextSource: parentNode?.contextSource || contextSource() });
   flower.genotype = genotype;
   flower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;
+  flower.mutationParams = {
+    previewAge: flowerStore.mutationAutoGrowAge,
+    parentGeneration: Number(parentNode?.generation) || 0,
+    childGeneration: (Number(parentNode?.generation) || 0) + 1,
+    contextMode: parentNode?.contextOverrideId ? 'mutated' : 'inherited',
+  };
   return {
     id: `parent-${Date.now()}-${flower.id}`,
     flower,
