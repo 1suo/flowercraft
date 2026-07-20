@@ -4,6 +4,12 @@
    Mutation mode should keep the player in mutation selection, show the current parent among multiple grown children, and let a tapped child become the next generation while seeds remain.
 
 *** Agent Notes
+    [2026-07-20] Restored mutation settings panel above the grid.
+    Files changed: src/components/lab/LabPanel.vue, src/components/lab/PlantEvolution.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation grid tiles still disable their embedded FlowerRenderer panels, but PlantEvolution now mounts one shared LabPanel overlay above the grid so Settings has an owner in mutation mode. LabPanel accepts showStats=false for this overlay, preventing synthetic zero stats from appearing over the grid while preserving the mutation settings popup and close/regrow event path.
+    Status: WAITING
+
     [2026-07-20] Hardened mutation tile WebGL lifecycle.
     Files changed: src/components/FlowerRenderer.vue
     Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
