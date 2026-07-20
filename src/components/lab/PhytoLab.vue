@@ -392,10 +392,11 @@ const createRegrownFlower = (sourceFlower) => {
 };
 
 const createMutationParentPreview = () => {
-  const flower = createRegrownFlower(parentFlower.value);
-  if (!flower) return null;
+  if (!parentFlower.value?.genotype) return null;
+  const genotype = parentFlower.value.genotype.mutate?.(0, 0) || parentFlower.value.genotype;
+  const flower: any = flowerStore.createFlower(genotype);
+  flower.genotype = genotype;
   flower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;
-  flower.previewBatchId = `mutation-parent-${Date.now()}-${flower.id}`;
   return flower;
 };
 

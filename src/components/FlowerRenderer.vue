@@ -121,10 +121,6 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
-  forceFreshBiology: {
-    type: Boolean,
-    default: false,
-  },
 });
 
 const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "toggle-panel", "regrow-flower", "open-garden", "specimen-change"]);
@@ -1754,7 +1750,7 @@ onMounted(async () => {
   }
 
   createMesh();
-  if (!props.forceFreshBiology) applyBakedPreview(props.flower?.previewBakedMesh);
+  applyBakedPreview(props.flower?.previewBakedMesh);
   animate();
   
   // Add click handler for cell selection
@@ -2108,7 +2104,7 @@ function initBioWorker(skipInitialGrowth = false) {
     const initialGrowSteps = skipInitialGrowth ? 0 : Math.max(0, Math.round(Number(initialGrowAge()) || 0));
     isGrowing.value = initialGrowSteps > 0;
     pendingGrowTargetAge.value = initialGrowSteps > 0 ? initialGrowSteps : null;
-    const restoredSnapshot = !props.forceFreshBiology && props.flower?.previewSpecimenSnapshot?.biology
+    const restoredSnapshot = props.flower?.previewSpecimenSnapshot?.biology
       ? JSON.parse(JSON.stringify(props.flower.previewSpecimenSnapshot.biology))
       : null;
     bioWorker.value.postMessage(restoredSnapshot ? {

@@ -31,14 +31,13 @@
           :bg="'#000000'"
           :transparent="true"
           :showControls="false"
-          :auto-grow-to-age="tile.parent && !mutationParentFlower ? autoGrowToAge : draftAutoGrowToAge"
+          :auto-grow-to-age="draftAutoGrowToAge"
           :mutation-mode="!tile.parent"
           :workflow-mode="tile.parent ? 'normal' : workflowMode"
           :mutation-params="tile.flower?.mutationParams || mutationParams"
           :genome-length="genomeLength"
           :panel-open="false"
           :publish-status="false"
-          :force-fresh-biology="true"
           @specimen-change="$emit('specimen-change')"
         />
         <span v-if="tile.parent" class="mutation-parent-label">Parent</span>
@@ -150,7 +149,7 @@ const mutationTiles = computed(() => {
     flower: candidate.flower || candidate,
     parent: false,
   }));
-  const parentKey = `parent-${parentFlower?.previewBatchId || parentFlower?.id || 'current'}`;
+  const parentKey = `parent-${parentFlower?.id || 'current'}`;
   return [
     ...candidates.slice(0, 4),
     { id: 'parent', renderKey: parentKey, flower: parentFlower, parent: true },
