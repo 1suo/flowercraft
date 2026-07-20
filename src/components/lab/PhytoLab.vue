@@ -121,6 +121,7 @@ import { useUiStore } from '../../store/uiStore';
 import { usePreviewStore } from '../../store/previewStore.js';
 import { projectLabActions } from '../../contracts/actionState.js';
 import { growthRefillCost } from '../../contracts/economy.js';
+import { DeterministicRng, stableHashString } from '../../flower/determinism.js';
 import PlantEvolution from './PlantEvolution.vue';
 import PhylogeneticTree from './PhylogeneticTree.vue';
 import ActionButtons from './ActionButtons.vue';
@@ -195,6 +196,7 @@ const visibleLineageNodes = computed(() => draftLineageNode.value
   : lineageNodes.value);
 const storageNodes = computed(() => Object.values(lineageStore.nodes).map((node: any) => ({ ...node, generationNum: Number(node.generation) || 0 })));
 const contextSource = () => flowerStore.environmentContextSource || flowerStore.getSimulationSettings().contextSource || [];
+const cloneContextSource = (source: any[] = []) => JSON.parse(JSON.stringify(source || []));
 const closeLineageOverlays = () => { lineageOverlayCloseKey.value += 1; };
 const closePanel = () => { isPanelOpen.value = false; };
 const togglePanel = () => {
@@ -392,7 +394,7 @@ const createRegrownFlower = (sourceFlower) => {
 const createMutationParentPreview = () => {
   if (!parentFlower.value?.genotype) return null;
   const genotype = parentFlower.value.genotype.mutate?.(0, 0) || parentFlower.value.genotype;
-  const flower: any = flowerStore.createFlower(genotype);
+  const flower: any = flowerStore.createFlower(genotype, { contextSource: activeNode.value?.contextSource || contextSource() });
   flower.genotype = genotype;
   flower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;
   return {
@@ -416,6 +418,50 @@ const summarizeMutation = (parentGeno, childGeno) => {
     if (changed) changedGenes += 1;
   });
   return { changedGenes, totalGenes: parentGeno.genes.length, changedBases, totalBases };
+};
+
+const contextAtomMatter = (source: any[] = []) => source.reduce((sum, item) => {
+  const atomCount = Array.isArray(item?.molecule?.nodes) ? item.molecule.nodes.length : 1;
+  return sum + atomCount * Math.max(0, Number(item?.quantity ?? item?.amount) || 0);
+}, 0);
+
+const createMutatedContextSource = (index: number, genotype: any) => {
+  if (!flowerStore.mutationContextEnabled) return null;
+  const parentSource = activeNode.value?.contextSource || contextSource();
+  const source = cloneContextSource(parentSource)
+    .map((item: any) => ({
+      ...item,
+      amount: Math.max(0.000001, Number(item?.quantity ?? item?.amount) || 0),
+      quantity: Math.max(0.000001, Number(item?.quantity ?? item?.amount) || 0),
+    }))
+    .filter((item: any) => item?.molecule && item.amount > 0);
+  if (!source.length) return null;
+
+  const signature = stableHashString(JSON.stringify(source));
+  const rng = new DeterministicRng([
+    'mutation-context',
+    activeNode.value?.id || 'root',
+    index,
+    genotype?.toHexString?.() || '',
+    signature,
+  ].join(':'));
+  const edits = Math.min(source.length, 1 + Math.floor(rng.next() * 3));
+  for (let edit = 0; edit < edits; edit += 1) {
+    const target = source[Math.floor(rng.next() * source.length)];
+    const multiplier = 0.72 + rng.next() * 0.56;
+    target.amount = Math.max(0.000001, Number((target.amount * multiplier).toFixed(6)));
+    target.quantity = target.amount;
+  }
+
+  const totalMatter = contextAtomMatter(source);
+  if (totalMatter > 64) {
+    const scale = 64 / totalMatter;
+    source.forEach((item: any) => {
+      item.amount = Math.max(0.000001, Number((item.amount * scale).toFixed(6)));
+      item.quantity = item.amount;
+    });
+  }
+  return source;
 };
 
 onMounted(async () => {
@@ -449,18 +495,21 @@ const createMutationCandidate = (index = 0) => {
   if (!parentFlower.value) return;
   const settings = flowerStore.getMutationSettings(parentFlower.value.genotype.getLinearLength());
   const genotype = parentFlower.value.genotype.mutate(settings.geneRate, settings.opcodeRate, settings);
-  const flower: any = flowerStore.createFlower(genotype);
+  const contextOverrideSource = createMutatedContextSource(index, genotype);
+  const flower: any = flowerStore.createFlower(genotype, contextOverrideSource ? { contextSource: contextOverrideSource } : {});
   flower.mutationParams = {
     previewAge: flowerStore.mutationAutoGrowAge,
     parentGeneration: Number(activeNode.value?.generation) || 0,
     childGeneration: (Number(activeNode.value?.generation) || 0) + 1,
     dna: genotype.toHexString().slice(0, 12),
+    contextMode: contextOverrideSource ? 'mutated' : 'inherited',
     ...settings,
     ...summarizeMutation(parentFlower.value.genotype, genotype),
   };
   return {
     id: `${Date.now()}-${index}-${flower.id || flower.mutationParams.dna}`,
     flower,
+    contextOverrideSource,
   };
 };
 
@@ -536,13 +585,13 @@ const handleMutationCandidateSelect = async (selection: any) => {
     const renderer = selection.renderer || null;
     const specimen = await renderer?.getSpecimenSnapshot?.().catch?.(() => null);
     await mainStore.gameAction('acceptMutation', { parentNodeId: parentNode.id });
-    const savedNode = await lineageStore.createChild(parentNode, selection.flower, null, 'mutation');
+    const savedNode = await lineageStore.createChild(parentNode, selection.flower, selection.contextOverrideSource || null, 'mutation');
     if (specimen) await lineageStore.persistSpecimen(savedNode.id, specimen);
-    await lineageStore.ensurePersisted(savedNode.id);
+    const persistedNode = await lineageStore.ensurePersisted(savedNode.id);
     if (renderer) {
-      await capturePreviewWithRenderer(savedNode, renderer, String(specimen?.savedAt || Date.now()));
+      await capturePreviewWithRenderer(persistedNode, renderer, String(specimen?.savedAt || Date.now()));
     } else {
-      await capturePreview(savedNode, String(specimen?.savedAt || Date.now()));
+      await capturePreview(persistedNode, String(specimen?.savedAt || Date.now()));
     }
 
     const remainingSeeds = Number(mainStore.seeds.remaining) || 0;
