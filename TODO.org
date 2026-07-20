@@ -4,6 +4,12 @@
    Mutation mode should keep the player in mutation selection, show the current parent among multiple grown children, and let a tapped child become the next generation while seeds remain.
 
 *** Agent Notes
+    [2026-07-20] Added compact synchronized mutation tile cameras.
+    Files changed: src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation tile renderers now opt into compact auto-framing while untouched, using a tighter fit around the root component so flowers fill most of each tile. OrbitControls changes emit a shared camera orientation/distance state from the active tile and the grid applies it to all other mutation tile renderers, keeping rotate/zoom gestures synchronized as one-for-all controls. The shared camera state resets between mutation batches.
+    Status: WAITING
+
     [2026-07-20] Tightened mutation grid lifecycle and action-state behavior.
     Files changed: src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
     Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
