@@ -4,6 +4,12 @@
    Mutation mode should keep the player in mutation selection, show the current parent among multiple grown children, and let a tapped child become the next generation while seeds remain.
 
 *** Agent Notes
+    [2026-07-20] Made mutation continuation use the accepted child explicitly.
+    Files changed: src/components/lab/PhytoLab.vue, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation acceptance no longer relies on activeNode/parentFlower computed state settling before the next batch is generated. Mutation batch helpers now accept an explicit parent node and source flower, and the selection handler passes the persisted accepted child plus its selected flower into createMutationBatch, guaranteeing the next center parent and eight children continue from the chosen generation.
+    Status: WAITING
+
     [2026-07-20] Reduced compact mutation tile GPU allocations.
     Files changed: src/components/FlowerRenderer.vue
     Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
