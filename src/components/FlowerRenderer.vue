@@ -234,6 +234,7 @@ let cameraUserControlled = false;
 let applyingSharedCamera = false;
 let framingCamera = false;
 let compactFrameDistance = 0;
+let webglContextLost = false;
 let gpuLoopGeneration = 0;
 let xpbdLoopGeneration = 0;
 let THROTTLE = 0;
@@ -442,6 +443,36 @@ function interpolateChannel(values, fromIndex, toIndex, t) {
 
 function markRenderDirty() {
   renderDirty = true;
+}
+
+function handleWebGLContextLost(event) {
+  event.preventDefault();
+  webglContextLost = true;
+  stopped.value = true;
+  if (props.publishStatus) {
+    uiStore.updateSimulationStatus({
+      backend: 'WebGL context lost',
+      stopped: true,
+      tickCount: 0,
+      alpha: '0.000',
+    });
+  }
+}
+
+function handleWebGLContextRestored() {
+  webglContextLost = false;
+  markRenderDirty();
+}
+
+function disposeRendererContext() {
+  if (!renderer) return;
+  const canvas = renderer.domElement;
+  canvas?.removeEventListener?.('webglcontextlost', handleWebGLContextLost);
+  canvas?.removeEventListener?.('webglcontextrestored', handleWebGLContextRestored);
+  renderer.dispose();
+  renderer.forceContextLoss?.();
+  canvas?.parentNode?.removeChild(canvas);
+  renderer = null;
 }
 
 function analyzeRootComponent(nodes = [], links = []) {
@@ -1787,10 +1818,13 @@ onMounted(async () => {
   const gpuOk = wantsXPBD || wantsWorker ? false : await initGPU();
   
   renderer = new THREE.WebGLRenderer({
-    antialias: true,
+    antialias: !props.compactFrame,
     alpha: props.transparent,
+    powerPreference: props.compactFrame ? 'low-power' : 'high-performance',
   });
-  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.domElement.addEventListener('webglcontextlost', handleWebGLContextLost, false);
+  renderer.domElement.addEventListener('webglcontextrestored', handleWebGLContextRestored, false);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, props.compactFrame ? 1.25 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1;
@@ -1981,14 +2015,13 @@ onUnmounted(() => {
   }
   physicsXPBD = null;
   disposeBloomPipeline();
-  if (renderer) {
-    renderer.dispose();
-    scene?.clear();
-  }
   if (controls) {
     controls.removeEventListener('change', handleControlsChange);
     controls.dispose();
+    controls = null;
   }
+  scene?.clear();
+  disposeRendererContext();
 });
 
 watch(
@@ -2976,6 +3009,7 @@ defineExpose({
 
 function animate() {
   renderRafId = requestAnimationFrame(animate);
+  if (webglContextLost) return;
   if (thumbnailCaptureActive) return;
   controls.update();
   if (props.mutationMode) animateRootIndicator();
