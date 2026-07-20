@@ -2,6 +2,7 @@
   <div class="action-buttons" :class="{ 'draft-actions': hasDraft }">
     <template v-if="hasDraft">
       <button
+        v-if="draftMode !== 'mutation'"
         class="action-button fc-control action-top-left action-preview"
         type="button"
         :title="stateTitle('compare', 'Preview parent')"
@@ -39,6 +40,7 @@
         <span v-if="draftMode === 'mutation'" class="action-count">{{ seedsRemaining }}</span>
       </button>
       <button
+        v-if="draftMode !== 'mutation'"
         class="action-button fc-control fc-control-primary action-bottom-left-secondary action-keep"
         type="button"
         :title="stateTitle('keep', keepLabel)"
