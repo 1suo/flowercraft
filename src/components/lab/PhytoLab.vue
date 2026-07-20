@@ -21,6 +21,8 @@
         :show-comparison="isComparingDraft"
         :panel-open="isPanelOpen"
         :busy="actionBusy"
+        :choosing-mutation-id="choosingMutationId"
+        :mutation-select-state="labActionStates.keep"
         @close-panel="closePanel"
         @toggle-panel="togglePanel"
         @regrow-flower="handleRegrowCurrent"
@@ -144,6 +146,7 @@ const isComparingDraft = ref(false);
 const showGenotypeViewer = ref(false);
 const minting = ref(false);
 const actionBusy = ref(false);
+const choosingMutationId = ref('');
 const plantEvolutionRef = ref<any>(null);
 const isPanelOpen = ref(false);
 const lineageOverlayCloseKey = ref(0);
@@ -392,6 +395,7 @@ const createMutationParentPreview = () => {
   const flower = createRegrownFlower(parentFlower.value);
   if (!flower) return null;
   flower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;
+  flower.previewBatchId = `mutation-parent-${Date.now()}-${flower.id}`;
   return flower;
 };
 
@@ -521,6 +525,7 @@ const handleMutationCandidateSelect = async (selection: any) => {
   if (labMode.value !== 'mutation' || actionBusy.value || !selection?.flower || !activeNode.value) return;
   if (!labActionStates.value.keep.enabled) return;
   actionBusy.value = true;
+  choosingMutationId.value = String(selection.id || '');
   try {
     const parentNode = activeNode.value;
     const renderer = selection.renderer || null;
@@ -554,7 +559,10 @@ const handleMutationCandidateSelect = async (selection: any) => {
     isPanelOpen.value = false;
   } catch (error) {
     uiStore.addToast({ type: 'error', title: 'Mutation not saved', message: error instanceof Error ? error.message : 'Could not save the selected mutation.' });
-  } finally { actionBusy.value = false; }
+  } finally {
+    actionBusy.value = false;
+    choosingMutationId.value = '';
+  }
 };
 
 const handleDiscardDraft = () => {

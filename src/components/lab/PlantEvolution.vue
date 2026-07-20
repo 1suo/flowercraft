@@ -11,12 +11,13 @@
     >
       <button
         v-for="tile in mutationTiles"
-        :key="tile.id"
+        :key="tile.renderKey"
         type="button"
         class="mutation-tile"
-        :class="{ 'mutation-tile-parent': tile.parent, 'mutation-tile-disabled': busy }"
-        :disabled="busy || tile.parent"
-        :aria-label="tile.parent ? 'Current parent' : 'Choose mutation candidate'"
+        :class="{ 'mutation-tile-parent': tile.parent, 'mutation-tile-disabled': !mutationSelectReady || tile.parent, 'mutation-tile-loading': choosingMutationId === tile.id }"
+        :disabled="!mutationSelectReady || tile.parent"
+        :title="tile.parent ? 'Current parent' : mutationSelectTitle"
+        :aria-label="tile.parent ? 'Current parent' : mutationSelectTitle"
         @pointerdown.stop="startMutationTileTap(tile, $event)"
         @pointermove.stop="moveMutationTileTap(tile, $event)"
         @pointerup.stop="finishMutationTileTap(tile, $event)"
@@ -25,7 +26,7 @@
       >
         <FlowerRenderer
           :ref="(el) => setMutationRendererRef(tile.id, el)"
-          :key="tile.flower?.id || tile.id"
+          :key="tile.renderKey"
           :flower="tile.flower"
           :bg="'#000000'"
           :transparent="true"
@@ -37,9 +38,11 @@
           :genome-length="genomeLength"
           :panel-open="false"
           :publish-status="false"
+          :force-fresh-biology="true"
           @specimen-change="$emit('specimen-change')"
         />
         <span v-if="tile.parent" class="mutation-parent-label">Parent</span>
+        <span v-else-if="choosingMutationId === tile.id" class="mutation-choice-loading" aria-hidden="true" />
       </button>
     </div>
 
@@ -126,6 +129,8 @@ const props = defineProps({
   showComparison: { type: Boolean, default: false },
   panelOpen: { type: Boolean, default: false },
   busy: { type: Boolean, default: false },
+  choosingMutationId: { type: String, default: '' },
+  mutationSelectState: { type: Object, default: () => ({ enabled: true, reason: '' }) },
 });
 
 const emit = defineEmits(['renderer-ready', 'close-panel', 'toggle-panel', 'regrow-flower', 'renderer-tap', 'open-garden', 'specimen-change', 'mutation-select']);
@@ -141,16 +146,22 @@ const mutationTiles = computed(() => {
   const parentFlower = props.mutationParentFlower || props.flower;
   const candidates = props.mutationCandidates.slice(0, 8).map((candidate: any, index: number) => ({
     id: String(candidate.id || candidate.flower?.id || `candidate-${index}`),
+    renderKey: String(candidate.id || candidate.flower?.id || `candidate-${index}`),
     flower: candidate.flower || candidate,
     parent: false,
   }));
+  const parentKey = `parent-${parentFlower?.previewBatchId || parentFlower?.id || 'current'}`;
   return [
     ...candidates.slice(0, 4),
-    { id: 'parent', flower: parentFlower, parent: true },
+    { id: 'parent', renderKey: parentKey, flower: parentFlower, parent: true },
     ...candidates.slice(4, 8),
   ];
 });
 const mutationGridActive = computed(() => mutationTiles.value.length > 0);
+const mutationSelectReady = computed(() => Boolean(props.mutationSelectState?.enabled) && !props.busy && !props.choosingMutationId);
+const mutationSelectTitle = computed(() => props.mutationSelectState?.enabled
+  ? 'Choose mutation candidate'
+  : props.mutationSelectState?.reason || 'Mutation selection is unavailable.');
 
 watch(mutationTiles, (tiles) => {
   const ids = new Set(tiles.map((tile) => tile.id));
@@ -232,7 +243,7 @@ function growActive(steps, maxNewCells = null) {
 }
 
 function selectMutationTile(tile: any) {
-  if (!tile || tile.parent || props.busy) return;
+  if (!tile || tile.parent || !mutationSelectReady.value) return;
   emit('mutation-select', {
     id: tile.id,
     flower: tile.flower,
@@ -241,7 +252,7 @@ function selectMutationTile(tile: any) {
 }
 
 function startMutationTileTap(tile: any, event: PointerEvent) {
-  if (!tile || tile.parent || props.busy || event.button !== 0) {
+  if (!tile || tile.parent || !mutationSelectReady.value || event.button !== 0) {
     cancelMutationTileTap();
     return;
   }
@@ -297,7 +308,11 @@ defineExpose({
 }
 
 .mutation-grid {
-  @apply absolute inset-0 grid gap-1.5 p-2;
+  @apply absolute grid gap-1.5 p-2;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--lab-bottom-action-inset, 1rem) + var(--lab-bottom-action-size, 3.5rem) + 0.5rem);
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-rows: repeat(3, minmax(0, 1fr));
   touch-action: none;
@@ -321,8 +336,21 @@ defineExpose({
   @apply opacity-70;
 }
 
+.mutation-tile-loading {
+  @apply opacity-100;
+}
+
+.mutation-choice-loading {
+  @apply pointer-events-none absolute right-2 top-2 h-4 w-4 rounded-full border border-white/20 border-t-primary-300;
+  animation: mutation-spin 0.75s linear infinite;
+}
+
 .mutation-parent-label {
   @apply pointer-events-none absolute left-2 top-2 rounded bg-black/65 px-1.5 py-0.5 font-mono text-[8px] uppercase text-primary-200;
+}
+
+@keyframes mutation-spin {
+  to { transform: rotate(360deg); }
 }
 
 .plant-evolution {

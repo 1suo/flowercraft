@@ -121,6 +121,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  forceFreshBiology: {
+    type: Boolean,
+    default: false,
+  },
 });
 
 const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "toggle-panel", "regrow-flower", "open-garden", "specimen-change"]);
@@ -704,6 +708,21 @@ function disposeBloomPipeline() {
   renderPass?.dispose?.();
   bloomPass?.dispose?.();
   outputPass?.dispose?.();
+}
+
+function resetRendererStateForFlowerChange() {
+  restoredRelaxationApplied = false;
+  pendingGrowTargetAge.value = null;
+  pendingGrowResolve?.({ ...flowerStats.value, actualCells: 0 });
+  pendingGrowResolve = null;
+  for (const resolve of pendingSnapshotRequests.values()) resolve(null);
+  pendingSnapshotRequests.clear();
+  xpbdGpuTopologySignature = '';
+  xpbdGpuTopologyDirty = false;
+  xpbdGpuPendingGraph = null;
+  xpbdGpuGraphsByVersion.clear();
+  graphData.value = null;
+  meshTopologyStats.value = { rootCellCount: 0, debrisCount: 0, debrisComponents: 0 };
 }
 
 function deterministicOffset(nodeId, anchorId) {
@@ -1735,7 +1754,7 @@ onMounted(async () => {
   }
 
   createMesh();
-  applyBakedPreview(props.flower?.previewBakedMesh);
+  if (!props.forceFreshBiology) applyBakedPreview(props.flower?.previewBakedMesh);
   animate();
   
   // Add click handler for cell selection
@@ -1884,6 +1903,7 @@ watch(
   async (newFlower, oldFlower) => {
     if (newFlower) {
       await nextTick();
+      resetRendererStateForFlowerChange();
       flower.value.genotype = newFlower.genotype;
       initBioWorker();
     }
@@ -2088,7 +2108,7 @@ function initBioWorker(skipInitialGrowth = false) {
     const initialGrowSteps = skipInitialGrowth ? 0 : Math.max(0, Math.round(Number(initialGrowAge()) || 0));
     isGrowing.value = initialGrowSteps > 0;
     pendingGrowTargetAge.value = initialGrowSteps > 0 ? initialGrowSteps : null;
-    const restoredSnapshot = props.flower?.previewSpecimenSnapshot?.biology
+    const restoredSnapshot = !props.forceFreshBiology && props.flower?.previewSpecimenSnapshot?.biology
       ? JSON.parse(JSON.stringify(props.flower.previewSpecimenSnapshot.biology))
       : null;
     bioWorker.value.postMessage(restoredSnapshot ? {
