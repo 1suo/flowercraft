@@ -118,7 +118,6 @@ import { computed, ref, watch } from 'vue';
 const props = defineProps({
   flower: { type: Object, default: null },
   draftFlower: { type: Object, default: null },
-  mutationParentFlower: { type: Object, default: null },
   mutationCandidates: { type: Array, default: () => [] },
   autoGrowToAge: { type: Number, default: null },
   draftAutoGrowToAge: { type: Number, default: null },
@@ -142,20 +141,13 @@ const tapStart = ref<{ pointerId: number; x: number; y: number; time: number } |
 const mutationTapStart = ref<{ id: string; pointerId: number; x: number; y: number; time: number } | null>(null);
 
 const mutationTiles = computed(() => {
-  if (!(props.mutationMode && props.flower && props.mutationCandidates.length)) return [];
-  const parentFlower = props.mutationParentFlower || props.flower;
-  const candidates = props.mutationCandidates.slice(0, 8).map((candidate: any, index: number) => ({
+  if (!(props.mutationMode && props.mutationCandidates.length)) return [];
+  return props.mutationCandidates.slice(0, 9).map((candidate: any, index: number) => ({
     id: String(candidate.id || candidate.flower?.id || `candidate-${index}`),
     renderKey: String(candidate.id || candidate.flower?.id || `candidate-${index}`),
     flower: candidate.flower || candidate,
-    parent: false,
+    parent: Boolean(candidate.parent),
   }));
-  const parentKey = `parent-${parentFlower?.id || 'current'}`;
-  return [
-    ...candidates.slice(0, 4),
-    { id: 'parent', renderKey: parentKey, flower: parentFlower, parent: true },
-    ...candidates.slice(4, 8),
-  ];
 });
 const mutationGridActive = computed(() => mutationTiles.value.length > 0);
 const mutationSelectReady = computed(() => Boolean(props.mutationSelectState?.enabled) && !props.busy && !props.choosingMutationId);
@@ -233,7 +225,6 @@ function getActiveRenderer() {
 function growActive(steps, maxNewCells = null) {
   if (props.mutationMode && props.mutationCandidates.length) {
     const renderers = mutationTiles.value
-      .filter((tile) => !tile.parent)
       .map((tile) => mutationRendererRefs.get(tile.id))
       .filter(Boolean);
     return Promise.all(renderers.map((renderer) => renderer.grow?.(steps, maxNewCells)))
