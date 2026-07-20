@@ -4,6 +4,12 @@
    Mutation mode should keep the player in mutation selection, show the current parent among multiple grown children, and let a tapped child become the next generation while seeds remain.
 
 *** Agent Notes
+    [2026-07-20] Kept compact mutation cameras synchronized during growth.
+    Files changed: src/components/FlowerRenderer.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Applying shared camera state now marks follower renderers as user-controlled so later growth updates do not auto-frame over synchronized zoom/rotation. Compact renderers continue to recenter on their own growing flower while preserving camera offset, and their compact fit distance still refreshes during growth so relative zoom stays current.
+    Status: WAITING
+
     [2026-07-20] Stabilized synchronized mutation tile zoom.
     Files changed: src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue
     Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
