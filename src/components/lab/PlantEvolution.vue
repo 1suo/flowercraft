@@ -39,6 +39,9 @@
           :genome-length="genomeLength"
           :panel-open="false"
           :publish-status="false"
+          :compact-frame="true"
+          :shared-camera-state="mutationCameraState"
+          @camera-change="syncMutationCamera"
           @specimen-change="$emit('specimen-change')"
         />
         <span v-if="tile.parent" class="mutation-parent-label">Parent</span>
@@ -136,6 +139,7 @@ const emit = defineEmits(['renderer-ready', 'close-panel', 'toggle-panel', 'regr
 
 const baseRendererRef = ref<any>(null);
 const draftRendererRef = ref<any>(null);
+const mutationCameraState = ref<any>(null);
 const mutationRendererRefs = new Map<string, any>();
 const tapStart = ref<{ pointerId: number; x: number; y: number; time: number } | null>(null);
 const mutationTapStart = ref<{ id: string; pointerId: number; x: number; y: number; time: number } | null>(null);
@@ -160,11 +164,20 @@ watch(mutationTiles, (tiles) => {
   for (const id of mutationRendererRefs.keys()) {
     if (!ids.has(id)) mutationRendererRefs.delete(id);
   }
+  mutationCameraState.value = null;
 });
 
 const setMutationRendererRef = (id: string, el: any) => {
   if (el) mutationRendererRefs.set(id, el);
   else mutationRendererRefs.delete(id);
+};
+
+const syncMutationCamera = (state: any) => {
+  if (!mutationGridActive.value || !state) return;
+  mutationCameraState.value = {
+    direction: { ...state.direction },
+    distance: Number(state.distance),
+  };
 };
 
 const cancelRendererTap = () => {
