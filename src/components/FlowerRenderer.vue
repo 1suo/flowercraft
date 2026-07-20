@@ -752,6 +752,7 @@ function applySharedCameraState(state) {
     : fallbackDistance;
   if (!direction || !Number.isFinite(distance) || distance <= 0) return;
   direction.normalize();
+  cameraUserControlled = true;
   applyingSharedCamera = true;
   camera.position.copy(controls.target).add(direction.multiplyScalar(distance));
   camera.updateProjectionMatrix();
@@ -770,7 +771,6 @@ function handleControlsChange() {
 
 function frameCameraToGraph({ force = false } = {}) {
   if (!props.compactFrame || !camera || !controls || !graphData.value?.nodes?.length) return;
-  if (cameraUserControlled && !force) return;
   const topology = analyzeRootComponent(graphData.value.nodes, graphData.value.links || []);
   const focusNodes = topology.rootIds?.size
     ? graphData.value.nodes.filter(node => topology.rootIds.has(node.id))
@@ -789,6 +789,7 @@ function frameCameraToGraph({ force = false } = {}) {
     sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov * 0.5)) * padding,
   );
   compactFrameDistance = distance;
+  if (cameraUserControlled && !force) return;
   framingCamera = true;
   controls.target.copy(sphere.center);
   camera.position.copy(sphere.center).add(direction.multiplyScalar(distance));
@@ -2908,8 +2909,13 @@ function ticked() {
   const center = new THREE.Vector3();
   box?.getCenter(center);
   if (Number.isFinite(center.x) && Number.isFinite(center.y) && Number.isFinite(center.z)) {
-    if (props.compactFrame && !cameraUserControlled) controls.target.copy(center);
-    else controls.target.lerp(center, 0.08);
+    if (props.compactFrame) {
+      const offset = camera.position.clone().sub(controls.target);
+      controls.target.copy(center);
+      camera.position.copy(center).add(offset);
+    } else {
+      controls.target.lerp(center, 0.08);
+    }
   }
   frameCameraToGraph();
   markRenderDirty();
