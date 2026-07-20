@@ -80,6 +80,7 @@ export const useFlowerStore = defineStore("flower", () => {
   const mutationAutoGrowAge = ref(10);
   const mutationGeneRate = ref(0.35);
   const mutationOpcodeRate = ref(0.2);
+  const mutationContextEnabled = ref(false);
   const mutationRangeStart = ref(0);
   const mutationRangeEnd = ref(config.genotype.defaults.geneCount * config.genotype.defaults.geneLength);
   const contextMultiplier = ref(1);
@@ -219,8 +220,8 @@ export const useFlowerStore = defineStore("flower", () => {
     return activeGenotype.value;
   };
 
-  const createFlower = (genotype) => {
-    const creationContextSource = cloneContextSource(ensureEnvironmentContextSource()) || [];
+  const createFlower = (genotype, options = {}) => {
+    const creationContextSource = cloneContextSource(options.contextSource || ensureEnvironmentContextSource()) || [];
     const flower = new Flower(genotype, {
       defaultContextAmount: defaultContextAmount.value,
       defaultContextCount: defaultContextCount.value,
@@ -314,6 +315,10 @@ export const useFlowerStore = defineStore("flower", () => {
     const normalized = Number(rate);
     if (!Number.isFinite(normalized)) return;
     mutationOpcodeRate.value = Math.max(0, Math.min(1, normalized));
+  };
+
+  const setMutationContextEnabled = (enabled) => {
+    mutationContextEnabled.value = Boolean(enabled);
   };
 
   const setMutationRangeStart = (start) => {
@@ -755,6 +760,7 @@ export const useFlowerStore = defineStore("flower", () => {
     mutationAutoGrowAge: computed(() => mutationAutoGrowAge.value),
     mutationGeneRate: computed(() => mutationGeneRate.value),
     mutationOpcodeRate: computed(() => mutationOpcodeRate.value),
+    mutationContextEnabled: computed(() => mutationContextEnabled.value),
     mutationRangeStart: computed(() => mutationRangeStart.value),
     mutationRangeEnd: computed(() => mutationRangeEnd.value),
     contextMultiplier: computed(() => contextMultiplier.value),
@@ -775,6 +781,7 @@ export const useFlowerStore = defineStore("flower", () => {
     setMutationAutoGrowAge,
     setMutationGeneRate,
     setMutationOpcodeRate,
+    setMutationContextEnabled,
     setMutationRangeStart,
     setMutationRangeEnd,
     getMutationSettings,

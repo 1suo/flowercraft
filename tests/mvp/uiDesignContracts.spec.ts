@@ -8,6 +8,7 @@ import chemicalRendererSource from '../../src/components/ChemicalRenderer.vue?ra
 import gardenSource from '../../src/components/GardenTab.vue?raw';
 import actionButtonsSource from '../../src/components/lab/ActionButtons.vue?raw';
 import genotypeViewerSource from '../../src/components/lab/GenotypeViewer.vue?raw';
+import labPanelSource from '../../src/components/lab/LabPanel.vue?raw';
 import phytoLabSource from '../../src/components/lab/PhytoLab.vue?raw';
 import appHeaderSource from '../../src/components/layout/AppHeader.vue?raw';
 import authenticationGateSource from '../../src/components/layout/AuthenticationGate.vue?raw';
@@ -73,6 +74,8 @@ describe('mobile UI design contracts', () => {
     expect(dnaItemSource).toMatch(/fc-control-chain-primary[\s\S]*Buy for/);
     expect(dnaItemSource).toMatch(/fc-control-commerce-primary[\s\S]*Start auction/);
     expect(dnaItemSource).toMatch(/fc-control-commerce-primary[\s\S]*Place bid/);
+    expect(labPanelSource).toMatch(/Mutate chemistry[\s\S]*mutationContextEnabled/);
+    expect(phytoLabSource).toMatch(/contextOverrideSource[\s\S]*lineageStore\.createChild/);
     expect(leaderboardSource).toMatch(/class="fc-control"[\s\S]*>Retry</);
     expect(notificationsSource).toMatch(/class="fc-control"[\s\S]*>Retry</);
   });

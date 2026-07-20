@@ -121,9 +121,21 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  compactFrame: {
+    type: Boolean,
+    default: false,
+  },
+  sharedCameraState: {
+    type: Object,
+    default: null,
+  },
+  cameraSyncActive: {
+    type: Boolean,
+    default: true,
+  },
 });
 
-const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "toggle-panel", "regrow-flower", "open-garden", "specimen-change"]);
+const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "toggle-panel", "regrow-flower", "open-garden", "specimen-change", "camera-change"]);
 
 const rendererContainer = ref(null);
 const flowerStore = useFlowerStore();
@@ -218,6 +230,11 @@ let renderRafId = null;
 let rendererResizeObserver = null;
 let renderDirty = true;
 let thumbnailCaptureActive = false;
+let cameraUserControlled = false;
+let applyingSharedCamera = false;
+let framingCamera = false;
+let compactFrameDistance = 0;
+let webglContextLost = false;
 let gpuLoopGeneration = 0;
 let xpbdLoopGeneration = 0;
 let THROTTLE = 0;
@@ -426,6 +443,36 @@ function interpolateChannel(values, fromIndex, toIndex, t) {
 
 function markRenderDirty() {
   renderDirty = true;
+}
+
+function handleWebGLContextLost(event) {
+  event.preventDefault();
+  webglContextLost = true;
+  stopped.value = true;
+  if (props.publishStatus) {
+    uiStore.updateSimulationStatus({
+      backend: 'WebGL context lost',
+      stopped: true,
+      tickCount: 0,
+      alpha: '0.000',
+    });
+  }
+}
+
+function handleWebGLContextRestored() {
+  webglContextLost = false;
+  markRenderDirty();
+}
+
+function disposeRendererContext() {
+  if (!renderer) return;
+  const canvas = renderer.domElement;
+  canvas?.removeEventListener?.('webglcontextlost', handleWebGLContextLost);
+  canvas?.removeEventListener?.('webglcontextrestored', handleWebGLContextRestored);
+  renderer.dispose();
+  renderer.forceContextLoss?.();
+  canvas?.parentNode?.removeChild(canvas);
+  renderer = null;
 }
 
 function analyzeRootComponent(nodes = [], links = []) {
@@ -704,6 +751,102 @@ function disposeBloomPipeline() {
   renderPass?.dispose?.();
   bloomPass?.dispose?.();
   outputPass?.dispose?.();
+}
+
+function finiteVector(value) {
+  if (!value || !Number.isFinite(value.x) || !Number.isFinite(value.y) || !Number.isFinite(value.z)) return null;
+  return new THREE.Vector3(value.x, value.y, value.z);
+}
+
+function currentCameraSyncState() {
+  if (!camera || !controls) return null;
+  const offset = camera.position.clone().sub(controls.target);
+  const distance = offset.length();
+  if (!Number.isFinite(distance) || distance <= 0) return null;
+  offset.normalize();
+  const zoom = compactFrameDistance > 0 ? distance / compactFrameDistance : 1;
+  return {
+    direction: { x: offset.x, y: offset.y, z: offset.z },
+    distance,
+    zoom,
+  };
+}
+
+function applySharedCameraState(state) {
+  if (props.cameraSyncActive) return;
+  if (!camera || !controls || !state) return;
+  const direction = finiteVector(state.direction);
+  const zoom = Number(state.zoom);
+  const fallbackDistance = Number(state.distance);
+  const distance = Number.isFinite(zoom) && zoom > 0 && compactFrameDistance > 0
+    ? compactFrameDistance * zoom
+    : fallbackDistance;
+  if (!direction || !Number.isFinite(distance) || distance <= 0) return;
+  direction.normalize();
+  cameraUserControlled = true;
+  applyingSharedCamera = true;
+  camera.position.copy(controls.target).add(direction.multiplyScalar(distance));
+  camera.updateProjectionMatrix();
+  controls.update();
+  applyingSharedCamera = false;
+  markRenderDirty();
+}
+
+function handleControlsChange() {
+  markRenderDirty();
+  if (framingCamera || applyingSharedCamera || !props.cameraSyncActive) return;
+  cameraUserControlled = true;
+  const state = currentCameraSyncState();
+  if (state) emit('camera-change', state);
+}
+
+function frameCameraToGraph({ force = false } = {}) {
+  if (!props.compactFrame || !camera || !controls || !graphData.value?.nodes?.length) return;
+  const topology = analyzeRootComponent(graphData.value.nodes, graphData.value.links || []);
+  const focusNodes = topology.rootIds?.size
+    ? graphData.value.nodes.filter(node => topology.rootIds.has(node.id))
+    : graphData.value.nodes;
+  const box = buildNodeBounds(focusNodes);
+  if (!box) return;
+  const sphere = new THREE.Sphere();
+  box.getBoundingSphere(sphere);
+  if (!Number.isFinite(sphere.radius) || sphere.radius <= 0) return;
+  const direction = camera.position.clone().sub(controls.target);
+  if (!Number.isFinite(direction.length()) || direction.length() <= 0) direction.set(1, 0.72, 1);
+  direction.normalize();
+  const padding = 1.08;
+  const distance = Math.max(
+    6,
+    sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov * 0.5)) * padding,
+  );
+  compactFrameDistance = distance;
+  if (cameraUserControlled && !force) return;
+  framingCamera = true;
+  controls.target.copy(sphere.center);
+  camera.position.copy(sphere.center).add(direction.multiplyScalar(distance));
+  camera.near = Math.max(0.01, distance - sphere.radius * 3);
+  camera.far = distance + sphere.radius * 5 + 100;
+  camera.updateProjectionMatrix();
+  controls.update();
+  framingCamera = false;
+  markRenderDirty();
+}
+
+function resetRendererStateForFlowerChange() {
+  restoredRelaxationApplied = false;
+  cameraUserControlled = false;
+  compactFrameDistance = 0;
+  pendingGrowTargetAge.value = null;
+  pendingGrowResolve?.({ ...flowerStats.value, actualCells: 0 });
+  pendingGrowResolve = null;
+  for (const resolve of pendingSnapshotRequests.values()) resolve(null);
+  pendingSnapshotRequests.clear();
+  xpbdGpuTopologySignature = '';
+  xpbdGpuTopologyDirty = false;
+  xpbdGpuPendingGraph = null;
+  xpbdGpuGraphsByVersion.clear();
+  graphData.value = null;
+  meshTopologyStats.value = { rootCellCount: 0, debrisCount: 0, debrisComponents: 0 };
 }
 
 function deterministicOffset(nodeId, anchorId) {
@@ -1675,10 +1818,13 @@ onMounted(async () => {
   const gpuOk = wantsXPBD || wantsWorker ? false : await initGPU();
   
   renderer = new THREE.WebGLRenderer({
-    antialias: true,
+    antialias: !props.compactFrame,
     alpha: props.transparent,
+    powerPreference: props.compactFrame ? 'low-power' : 'high-performance',
   });
-  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.domElement.addEventListener('webglcontextlost', handleWebGLContextLost, false);
+  renderer.domElement.addEventListener('webglcontextrestored', handleWebGLContextRestored, false);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, props.compactFrame ? 1.25 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1;
@@ -1700,7 +1846,7 @@ onMounted(async () => {
   addFlowerStudioLights(scene, camera);
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
-  controls.addEventListener('change', markRenderDirty);
+  controls.addEventListener('change', handleControlsChange);
 
   initBloomPipeline(initialSize);
   initBioWorker();
@@ -1869,14 +2015,13 @@ onUnmounted(() => {
   }
   physicsXPBD = null;
   disposeBloomPipeline();
-  if (renderer) {
-    renderer.dispose();
-    scene?.clear();
-  }
   if (controls) {
-    controls.removeEventListener('change', markRenderDirty);
+    controls.removeEventListener('change', handleControlsChange);
     controls.dispose();
+    controls = null;
   }
+  scene?.clear();
+  disposeRendererContext();
 });
 
 watch(
@@ -1884,6 +2029,7 @@ watch(
   async (newFlower, oldFlower) => {
     if (newFlower) {
       await nextTick();
+      resetRendererStateForFlowerChange();
       flower.value.genotype = newFlower.genotype;
       initBioWorker();
     }
@@ -1932,6 +2078,12 @@ watch(
     animateRootIndicator();
     markRenderDirty();
   }
+);
+
+watch(
+  () => props.sharedCameraState,
+  (state) => applySharedCameraState(state),
+  { deep: true }
 );
 
 function createMesh() {
@@ -2713,6 +2865,7 @@ function updateMeshAppearance() {
   updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
   updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphas, mesh.geometry.attributes.normal?.array);
   updateReproductiveGeometry(nodes);
+  frameCameraToGraph();
   markRenderDirty();
 }
 
@@ -2754,6 +2907,7 @@ function updateMesh() {
   mesh.geometry.attributes.color.needsUpdate = true;
   if (graph.geometry.attributes.color) graph.geometry.attributes.color.needsUpdate = true;
   if (graph.geometry.attributes.alpha) graph.geometry.attributes.alpha.needsUpdate = true;
+  frameCameraToGraph();
   markRenderDirty();
 }
 
@@ -2788,8 +2942,15 @@ function ticked() {
   const center = new THREE.Vector3();
   box?.getCenter(center);
   if (Number.isFinite(center.x) && Number.isFinite(center.y) && Number.isFinite(center.z)) {
-    controls.target.lerp(center, 0.08);
+    if (props.compactFrame) {
+      const offset = camera.position.clone().sub(controls.target);
+      controls.target.copy(center);
+      camera.position.copy(center).add(offset);
+    } else {
+      controls.target.lerp(center, 0.08);
+    }
   }
+  frameCameraToGraph();
   markRenderDirty();
 }
 
@@ -2848,6 +3009,7 @@ defineExpose({
 
 function animate() {
   renderRafId = requestAnimationFrame(animate);
+  if (webglContextLost) return;
   if (thumbnailCaptureActive) return;
   controls.update();
   if (props.mutationMode) animateRootIndicator();

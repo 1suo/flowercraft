@@ -1,5 +1,57 @@
 * Edenica Project TODO
 
+** WAITING Show mutation choices as an auto-growing grid [WAITING]
+   Mutation mode should keep the player in mutation selection, show the current parent among multiple grown children, and let a tapped child become the next generation while seeds remain.
+
+*** Agent Notes
+    [2026-07-20] Restored mutation settings panel above the grid.
+    Files changed: src/components/lab/LabPanel.vue, src/components/lab/PlantEvolution.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation grid tiles still disable their embedded FlowerRenderer panels, but PlantEvolution now mounts one shared LabPanel overlay above the grid so Settings has an owner in mutation mode. LabPanel accepts showStats=false for this overlay, preventing synthetic zero stats from appearing over the grid while preserving the mutation settings popup and close/regrow event path.
+    Status: WAITING
+
+    [2026-07-20] Hardened mutation tile WebGL lifecycle.
+    Files changed: src/components/FlowerRenderer.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Compact mutation renderers now use lower-cost WebGL settings and cap pixel ratio to reduce per-tile GPU pressure. FlowerRenderer listens for WebGL context loss/restoration, stops rendering while lost, and explicitly disposes plus force-releases/removes its canvas context on unmount so old mutation batches cannot keep browser WebGL context slots alive while the next nine-tile batch mounts.
+    Status: WAITING
+
+    [2026-07-20] Added optional chemistry mutation for mutation children.
+    Files changed: src/store/flowerStore.js, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/lab/README.md (COMPONENT level), src/store/README.md (COMPONENT level), TODO.org
+    Notes: Mutation settings now expose a Mutate chemistry toggle. When enabled, each child candidate gets a deterministic mutated copy of the parent's selected chemical context for preview rendering; the parent tile keeps the original context. Selecting a child passes that candidate context into the existing explicit createChild context override path, so only the chosen context is persisted and unselected candidates remain local.
+    Status: WAITING
+
+    [2026-07-20] Kept compact mutation cameras synchronized during growth.
+    Files changed: src/components/FlowerRenderer.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Applying shared camera state now marks follower renderers as user-controlled so later growth updates do not auto-frame over synchronized zoom/rotation. Compact renderers continue to recenter on their own growing flower while preserving camera offset, and their compact fit distance still refreshes during growth so relative zoom stays current.
+    Status: WAITING
+
+    [2026-07-20] Stabilized synchronized mutation tile zoom.
+    Files changed: src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation camera sync now treats the tile under pointer control as the only broadcaster and skips applying its own shared state back onto that renderer. Shared zoom is stored as a relative factor from each tile's compact auto-frame distance, with absolute distance kept only as fallback, so flowers with different bounds no longer compete over one zoom level.
+    Status: WAITING
+
+    [2026-07-20] Added compact synchronized mutation tile cameras.
+    Files changed: src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation tile renderers now opt into compact auto-framing while untouched, using a tighter fit around the root component so flowers fill most of each tile. OrbitControls changes emit a shared camera orientation/distance state from the active tile and the grid applies it to all other mutation tile renderers, keeping rotate/zoom gestures synchronized as one-for-all controls. The shared camera state resets between mutation batches.
+    Status: WAITING
+
+    [2026-07-20] Tightened mutation grid lifecycle and action-state behavior.
+    Files changed: src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation grid center now uses a normal new Flower built from the current parent's genotype, so it enters FlowerRenderer through the same age-zero path as child candidates and grows to the configured preview age with them. FlowerRenderer clears stale topology/snapshot handoff state when its flower prop changes. Grid selection consumes the projected Lab keep action state, disables unavailable selections, and shows a selected-tile loading spinner while persistence runs. The grid is inset above bottom action buttons.
+    Status: WAITING
+
+    [2026-07-20] Added the mutation grid selection flow.
+    Files changed: src/components/lab/PlantEvolution.vue, src/components/lab/ActionButtons.vue, src/components/lab/PhytoLab.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mutation mode now renders a 3x3 grid with a freshly regrown parent preview in the center and eight auto-growing child candidates around it. All nine tiles start from age 0 and grow to the configured preview age together. Tapping a child consumes one mutation seed through the existing acceptMutation action, persists that child and its selected tile specimen/preview when available, keeps the Lab in mutation mode, and generates the next batch until seeds run out. The old parent-eye comparison and Keep button are hidden only for mutation mode because the grid makes them redundant.
+    Status: WAITING
+
 ** WAITING Implement chain-authoritative chemistry and composition thumbnails [WAITING]
    Store each canonical chemical context once in DNA Store v5, mint globally unique exact genotype/context compositions with deterministic IPFS thumbnail identities, and recover minted assets when Supabase projections are absent.
 

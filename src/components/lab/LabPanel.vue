@@ -1,7 +1,7 @@
 <template>
   <div class="lab-panel-container absolute inset-0 pointer-events-none font-mono text-white select-none overflow-hidden">
     <div v-if="workflowMode !== 'normal'" class="workflow-indicator"><Sparkles v-if="workflowMode === 'mutation'" :size="12" /><Dices v-else-if="workflowMode === 'new-lineage'" :size="12" /><FlaskConical v-else :size="12" />{{ workflowTitle }}</div>
-    <div class="lab-stats-panels">
+    <div v-if="showStats" class="lab-stats-panels">
       <div class="stat-card fc-stat stat-number">
         <span>CELLS</span>
         <strong>{{ stats.rootCellCount ?? stats.cellCount }}</strong>
@@ -79,6 +79,14 @@
                 @input="setMutationOpcodeRate"
               />
             </div>
+            <label class="mutation-toggle" @click.stop>
+              <span>Mutate chemistry</span>
+              <input
+                :checked="flowerStore.mutationContextEnabled"
+                type="checkbox"
+                @change="setMutationContextEnabled"
+              />
+            </label>
             <div class="mutation-range" @click.stop>
               <label class="mutation-range-control">
                 <div class="mutation-range-header">
@@ -159,6 +167,10 @@
               <span>Generation</span>
               <strong>G{{ mutationParams?.parentGeneration ?? 0 }} -> G{{ mutationParams?.childGeneration ?? 1 }}</strong>
             </div>
+            <div class="mutation-param">
+              <span>Chemistry</span>
+              <strong>{{ mutationParams?.contextMode === 'mutated' ? 'Mutated' : 'Inherited' }}</strong>
+            </div>
           </div>
         </template>
 
@@ -203,6 +215,7 @@ const props = defineProps({
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
   panelOpen: { type: Boolean, default: false },
+  showStats: { type: Boolean, default: true },
 });
 const emit = defineEmits(['close-panel', 'toggle-panel', 'regrow-flower', 'open-garden']);
 const workflowTitle = computed(() => props.workflowMode === 'new-lineage'
@@ -219,6 +232,10 @@ function setMutationGeneRate(event) {
 
 function setMutationOpcodeRate(event) {
   flowerStore.setMutationOpcodeRate(event.target.value);
+}
+
+function setMutationContextEnabled(event) {
+  flowerStore.setMutationContextEnabled(event.target.checked);
 }
 
 function setNewLineageGeneCount(event) {
@@ -327,6 +344,14 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 
 .mutation-range {
   @apply grid grid-cols-2 gap-2;
+}
+
+.mutation-toggle {
+  @apply flex h-10 items-center justify-between rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-[8px] uppercase text-gray-500;
+}
+
+.mutation-toggle input {
+  @apply h-4 w-4 accent-primary-400;
 }
 
 .mutation-range-control {
