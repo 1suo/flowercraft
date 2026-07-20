@@ -1,7 +1,7 @@
 <template>
   <div class="lab-panel-container absolute inset-0 pointer-events-none font-mono text-white select-none overflow-hidden">
     <div v-if="workflowMode !== 'normal'" class="workflow-indicator"><Sparkles v-if="workflowMode === 'mutation'" :size="12" /><Dices v-else-if="workflowMode === 'new-lineage'" :size="12" /><FlaskConical v-else :size="12" />{{ workflowTitle }}</div>
-    <div class="lab-stats-panels">
+    <div v-if="showStats" class="lab-stats-panels">
       <div class="stat-card fc-stat stat-number">
         <span>CELLS</span>
         <strong>{{ stats.rootCellCount ?? stats.cellCount }}</strong>
@@ -215,6 +215,7 @@ const props = defineProps({
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
   panelOpen: { type: Boolean, default: false },
+  showStats: { type: Boolean, default: true },
 });
 const emit = defineEmits(['close-panel', 'toggle-panel', 'regrow-flower', 'open-garden']);
 const workflowTitle = computed(() => props.workflowMode === 'new-lineage'

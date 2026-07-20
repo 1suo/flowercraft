@@ -49,6 +49,20 @@
         <span v-else-if="choosingMutationId === tile.id" class="mutation-choice-loading" aria-hidden="true" />
       </button>
     </div>
+    <LabPanel
+      v-if="mutationGridActive"
+      :stats="{}"
+      :mutation-mode="mutationMode"
+      :workflow-mode="workflowMode"
+      :mutation-params="mutationParams"
+      :genome-length="genomeLength"
+      :panel-open="panelOpen"
+      :show-stats="false"
+      @close-panel="$emit('close-panel')"
+      @toggle-panel="$emit('toggle-panel')"
+      @regrow-flower="$emit('regrow-flower', $event)"
+      @open-garden="$emit('open-garden')"
+    />
 
     <figure
       v-else
@@ -117,6 +131,7 @@
 
 <script setup lang="ts">
 import FlowerRenderer from '../FlowerRenderer.vue';
+import LabPanel from './LabPanel.vue';
 import { computed, ref, watch } from 'vue';
 
 const props = defineProps({
