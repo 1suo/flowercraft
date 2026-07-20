@@ -4,6 +4,12 @@
    Mutation mode should keep the player in mutation selection, show the current parent among multiple grown children, and let a tapped child become the next generation while seeds remain.
 
 *** Agent Notes
+    [2026-07-20] Removed mobile parent fallback and staged mutation grid after Lab renderer teardown.
+    Files changed: src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Removed the coarse-pointer parent-marker fallback because mutation mode must keep a grown parent tile. PlantEvolution no longer renders the normal Lab FlowerRenderer while labMode is mutation and candidates are still empty. PhytoLab now enters mutation mode with an empty grid, waits for Vue plus one animation frame so the normal Lab WebGL context can unmount/release, then mounts the full nine-tile grid. The proper long-term fix remains a shared mutation grid renderer with one WebGL context and per-tile scenes/cameras.
+    Status: WAITING
+
     [2026-07-20] Kept mobile mutation grid under WebGL context limits.
     Files changed: src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue, tests/mvp/uiDesignContracts.spec.ts
     Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
