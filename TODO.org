@@ -4,6 +4,12 @@
    Mutation mode should keep the player in mutation selection, show the current parent among multiple grown children, and let a tapped child become the next generation while seeds remain.
 
 *** Agent Notes
+    [2026-07-20] Kept mobile mutation grid under WebGL context limits.
+    Files changed: src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Mobile/coarse-pointer mutation mode now keeps the 3x3 grid but does not mount a WebGL FlowerRenderer for the non-selectable center parent tile, keeping the screen to eight live child WebGL contexts. Desktop still renders the parent tile live. The parent fallback carries the parent generation, while accepted children still become the explicit parent for the next batch.
+    Status: WAITING
+
     [2026-07-20] Made mutation continuation use the accepted child explicitly.
     Files changed: src/components/lab/PhytoLab.vue, tests/mvp/uiDesignContracts.spec.ts
     Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
