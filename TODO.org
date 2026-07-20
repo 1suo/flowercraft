@@ -4,6 +4,12 @@
    Mutation mode should keep the player in mutation selection, show the current parent among multiple grown children, and let a tapped child become the next generation while seeds remain.
 
 *** Agent Notes
+    [2026-07-20] Hardened mutation tile WebGL lifecycle.
+    Files changed: src/components/FlowerRenderer.vue
+    Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
+    Notes: Compact mutation renderers now use lower-cost WebGL settings and cap pixel ratio to reduce per-tile GPU pressure. FlowerRenderer listens for WebGL context loss/restoration, stops rendering while lost, and explicitly disposes plus force-releases/removes its canvas context on unmount so old mutation batches cannot keep browser WebGL context slots alive while the next nine-tile batch mounts.
+    Status: WAITING
+
     [2026-07-20] Added optional chemistry mutation for mutation children.
     Files changed: src/store/flowerStore.js, src/components/lab/LabPanel.vue, src/components/lab/PhytoLab.vue, tests/mvp/uiDesignContracts.spec.ts
     Docs updated: src/components/lab/README.md (COMPONENT level), src/store/README.md (COMPONENT level), TODO.org
