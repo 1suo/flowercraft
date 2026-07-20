@@ -76,6 +76,7 @@ describe('mobile UI design contracts', () => {
     expect(dnaItemSource).toMatch(/fc-control-commerce-primary[\s\S]*Place bid/);
     expect(labPanelSource).toMatch(/Mutate chemistry[\s\S]*mutationContextEnabled/);
     expect(phytoLabSource).toMatch(/contextOverrideSource[\s\S]*lineageStore\.createChild/);
+    expect(phytoLabSource).toMatch(/createMutationBatch\(persistedNode,\s*selection\.flower\)/);
     expect(leaderboardSource).toMatch(/class="fc-control"[\s\S]*>Retry</);
     expect(notificationsSource).toMatch(/class="fc-control"[\s\S]*>Retry</);
   });
