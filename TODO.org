@@ -7,7 +7,7 @@
     [2026-07-20] Tightened mutation grid lifecycle and action-state behavior.
     Files changed: src/components/FlowerRenderer.vue, src/components/lab/PlantEvolution.vue, src/components/lab/PhytoLab.vue
     Docs updated: src/components/lab/README.md (COMPONENT level), TODO.org
-    Notes: Mutation grid tiles now force fresh biological replay and ignore retained specimens/baked meshes, so the parent center tile starts from age 0 and grows with the children. Parent preview tiles get batch-specific render keys to prevent stale renderer reuse. FlowerRenderer clears stale topology/snapshot handoff state when its flower prop changes. Grid selection consumes the projected Lab keep action state, disables unavailable selections, and shows a selected-tile loading spinner while persistence runs. The grid is inset above bottom action buttons.
+    Notes: Mutation grid center now uses a normal new Flower built from the current parent's genotype, so it enters FlowerRenderer through the same age-zero path as child candidates and grows to the configured preview age with them. FlowerRenderer clears stale topology/snapshot handoff state when its flower prop changes. Grid selection consumes the projected Lab keep action state, disables unavailable selections, and shows a selected-tile loading spinner while persistence runs. The grid is inset above bottom action buttons.
     Status: WAITING
 
     [2026-07-20] Added the mutation grid selection flow.
