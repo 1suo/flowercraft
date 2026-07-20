@@ -26,7 +26,6 @@
         @pointerleave.stop="cancelMutationTileTap"
       >
         <FlowerRenderer
-          v-if="tile.renderLive"
           :ref="(el) => setMutationRendererRef(tile.id, el)"
           :key="tile.renderKey"
           :flower="tile.flower"
@@ -46,11 +45,7 @@
           @camera-change="syncMutationCamera(tile.id, $event)"
           @specimen-change="$emit('specimen-change')"
         />
-        <div v-else class="mutation-tile-fallback" aria-hidden="true">
-          <span>Parent</span>
-          <strong>G{{ tile.generation }}</strong>
-        </div>
-        <span v-if="tile.parent && tile.renderLive" class="mutation-parent-label">Parent</span>
+        <span v-if="tile.parent" class="mutation-parent-label">Parent</span>
         <span v-else-if="choosingMutationId === tile.id" class="mutation-choice-loading" aria-hidden="true" />
       </button>
     </div>
@@ -70,7 +65,7 @@
     />
 
     <figure
-      v-else
+      v-else-if="!mutationMode"
       class="renderer-layer"
       :class="!draftFlower || showComparison ? 'renderer-layer-active' : 'renderer-layer-inactive'"
       @pointerdown="handleRendererPointerDown"
@@ -137,7 +132,7 @@
 <script setup lang="ts">
 import FlowerRenderer from '../FlowerRenderer.vue';
 import LabPanel from './LabPanel.vue';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 const props = defineProps({
   flower: { type: Object, default: null },
@@ -165,8 +160,6 @@ const mutationRendererRefs = new Map<string, any>();
 const tapStart = ref<{ pointerId: number; x: number; y: number; time: number } | null>(null);
 const mutationTapStart = ref<{ id: string; pointerId: number; x: number; y: number; time: number } | null>(null);
 const activeCameraTileId = ref('');
-const mobileWebglLimited = ref(false);
-let mobileWebglMediaQuery: MediaQueryList | null = null;
 
 const mutationTiles = computed(() => {
   if (!(props.mutationMode && props.mutationCandidates.length)) return [];
@@ -175,8 +168,6 @@ const mutationTiles = computed(() => {
     renderKey: String(candidate.id || candidate.flower?.id || `candidate-${index}`),
     flower: candidate.flower || candidate,
     parent: Boolean(candidate.parent),
-    renderLive: !(mobileWebglLimited.value && candidate.parent),
-    generation: candidate.flower?.mutationParams?.parentGeneration ?? candidate.flower?.mutationParams?.childGeneration ?? 0,
   }));
 });
 const mutationGridActive = computed(() => mutationTiles.value.length > 0);
@@ -184,22 +175,6 @@ const mutationSelectReady = computed(() => Boolean(props.mutationSelectState?.en
 const mutationSelectTitle = computed(() => props.mutationSelectState?.enabled
   ? 'Choose mutation candidate'
   : props.mutationSelectState?.reason || 'Mutation selection is unavailable.');
-
-const updateMobileWebglLimit = () => {
-  mobileWebglLimited.value = Boolean(mobileWebglMediaQuery?.matches);
-};
-
-onMounted(() => {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-  mobileWebglMediaQuery = window.matchMedia('(pointer: coarse), (max-width: 760px)');
-  updateMobileWebglLimit();
-  mobileWebglMediaQuery.addEventListener?.('change', updateMobileWebglLimit);
-});
-
-onBeforeUnmount(() => {
-  mobileWebglMediaQuery?.removeEventListener?.('change', updateMobileWebglLimit);
-  mobileWebglMediaQuery = null;
-});
 
 watch(mutationTiles, (tiles) => {
   const ids = new Set(tiles.map((tile) => tile.id));
@@ -387,18 +362,6 @@ defineExpose({
 
 .mutation-tile-loading {
   @apply opacity-100;
-}
-
-.mutation-tile-fallback {
-  @apply flex h-full w-full flex-col items-center justify-center gap-1 bg-black text-primary-200;
-}
-
-.mutation-tile-fallback span {
-  @apply text-[8px] uppercase tracking-wider text-primary-300/70;
-}
-
-.mutation-tile-fallback strong {
-  @apply font-mono text-lg font-normal;
 }
 
 .mutation-choice-loading {

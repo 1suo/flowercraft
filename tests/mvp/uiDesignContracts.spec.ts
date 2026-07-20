@@ -78,7 +78,8 @@ describe('mobile UI design contracts', () => {
     expect(labPanelSource).toMatch(/Mutate chemistry[\s\S]*mutationContextEnabled/);
     expect(phytoLabSource).toMatch(/contextOverrideSource[\s\S]*lineageStore\.createChild/);
     expect(phytoLabSource).toMatch(/createMutationBatch\(persistedNode,\s*selection\.flower\)/);
-    expect(plantEvolutionSource).toMatch(/mobileWebglLimited[\s\S]*renderLive: !\(mobileWebglLimited\.value && candidate\.parent\)/);
+    expect(plantEvolutionSource).toMatch(/v-else-if="!mutationMode"/);
+    expect(phytoLabSource).toMatch(/mutationCandidates\.value = \[\][\s\S]*await waitForRendererContextRelease\(\)[\s\S]*createMutationBatch/);
     expect(leaderboardSource).toMatch(/class="fc-control"[\s\S]*>Retry</);
     expect(notificationsSource).toMatch(/class="fc-control"[\s\S]*>Retry</);
   });

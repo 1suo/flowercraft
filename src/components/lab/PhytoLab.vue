@@ -110,7 +110,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { X } from 'lucide-vue-next';
 import { useTonConnectUI } from '../../tonconnect';
 import { useStore } from '../../store/index.js';
@@ -154,6 +154,7 @@ const deletionBusy = ref(false);
 const contextInheritancePreview = ref<any>(null);
 const growthCapacityBlocked = ref(false);
 let specimenSaveTimer = 0;
+let mutationDraftSerial = 0;
 const startupFlower = ref<any>(lineageStore.selectedNode
   ? null
   : flowerStore.createFlower(flowerStore.activeGenotype || flowerStore.generateGenotype()));
@@ -527,20 +528,32 @@ const createMutationBatch = (parentNode = activeNode.value, sourceFlower = paren
     : children;
 };
 
-const createMutationDraft = () => {
+const waitForRendererContextRelease = async () => {
+  await nextTick();
+  await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+};
+
+const createMutationDraft = async () => {
   if (!parentFlower.value) return;
+  const serial = ++mutationDraftSerial;
+  const parentNode = activeNode.value;
+  const sourceFlower = parentFlower.value;
   closeLineageOverlays();
-  const candidates = createMutationBatch();
-  mutationCandidates.value = candidates;
-  draftFlower.value = candidates.find((candidate: any) => !candidate.parent)?.flower || null;
+  mutationCandidates.value = [];
+  draftFlower.value = null;
   labMode.value = 'mutation';
   isComparingDraft.value = false;
   isPanelOpen.value = false;
+  await waitForRendererContextRelease();
+  if (serial !== mutationDraftSerial || labMode.value !== 'mutation') return;
+  const candidates = createMutationBatch(parentNode, sourceFlower);
+  mutationCandidates.value = candidates;
+  draftFlower.value = candidates.find((candidate: any) => !candidate.parent)?.flower || null;
 };
 
 const handleMutate = () => {
   if (!labActionStates.value.mutate.enabled) return;
-  createMutationDraft();
+  void createMutationDraft();
 };
 
 const handleKeepDraft = async () => {
@@ -639,7 +652,10 @@ const handleDiscardDraft = () => {
 
 const handleDraftAgain = () => {
   if (!labActionStates.value.draftAgain.enabled) return;
-  if (labMode.value === 'mutation') return createMutationDraft();
+  if (labMode.value === 'mutation') {
+    void createMutationDraft();
+    return;
+  }
   if (labMode.value === 'new-lineage') {
     const flower = createNewFlower();
     flower.mutationParams = {
@@ -741,7 +757,7 @@ const handleRefillGrowth = async () => {
 
 const handleRegrowCurrent = async (feedback: any = {}) => {
   if (labMode.value === 'mutation') {
-    createMutationDraft();
+    await createMutationDraft();
     return;
   }
   const contextChanged = !draftFlower.value && /^Context |^Flower context/.test(String(feedback?.title || ''));
