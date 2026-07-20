@@ -41,7 +41,8 @@
           :publish-status="false"
           :compact-frame="true"
           :shared-camera-state="mutationCameraState"
-          @camera-change="syncMutationCamera"
+          :camera-sync-active="activeCameraTileId === tile.id"
+          @camera-change="syncMutationCamera(tile.id, $event)"
           @specimen-change="$emit('specimen-change')"
         />
         <span v-if="tile.parent" class="mutation-parent-label">Parent</span>
@@ -143,6 +144,7 @@ const mutationCameraState = ref<any>(null);
 const mutationRendererRefs = new Map<string, any>();
 const tapStart = ref<{ pointerId: number; x: number; y: number; time: number } | null>(null);
 const mutationTapStart = ref<{ id: string; pointerId: number; x: number; y: number; time: number } | null>(null);
+const activeCameraTileId = ref('');
 
 const mutationTiles = computed(() => {
   if (!(props.mutationMode && props.mutationCandidates.length)) return [];
@@ -165,6 +167,7 @@ watch(mutationTiles, (tiles) => {
     if (!ids.has(id)) mutationRendererRefs.delete(id);
   }
   mutationCameraState.value = null;
+  activeCameraTileId.value = '';
 });
 
 const setMutationRendererRef = (id: string, el: any) => {
@@ -172,11 +175,12 @@ const setMutationRendererRef = (id: string, el: any) => {
   else mutationRendererRefs.delete(id);
 };
 
-const syncMutationCamera = (state: any) => {
-  if (!mutationGridActive.value || !state) return;
+const syncMutationCamera = (tileId: string, state: any) => {
+  if (!mutationGridActive.value || !state || activeCameraTileId.value !== tileId) return;
   mutationCameraState.value = {
     direction: { ...state.direction },
     distance: Number(state.distance),
+    zoom: Number(state.zoom),
   };
 };
 
@@ -256,6 +260,7 @@ function selectMutationTile(tile: any) {
 }
 
 function startMutationTileTap(tile: any, event: PointerEvent) {
+  if (tile?.id) activeCameraTileId.value = tile.id;
   if (!tile || tile.parent || !mutationSelectReady.value || event.button !== 0) {
     cancelMutationTileTap();
     return;

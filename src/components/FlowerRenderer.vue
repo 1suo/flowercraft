@@ -129,6 +129,10 @@ const props = defineProps({
     type: Object,
     default: null,
   },
+  cameraSyncActive: {
+    type: Boolean,
+    default: true,
+  },
 });
 
 const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "toggle-panel", "regrow-flower", "open-garden", "specimen-change", "camera-change"]);
@@ -229,6 +233,7 @@ let thumbnailCaptureActive = false;
 let cameraUserControlled = false;
 let applyingSharedCamera = false;
 let framingCamera = false;
+let compactFrameDistance = 0;
 let gpuLoopGeneration = 0;
 let xpbdLoopGeneration = 0;
 let THROTTLE = 0;
@@ -728,16 +733,23 @@ function currentCameraSyncState() {
   const distance = offset.length();
   if (!Number.isFinite(distance) || distance <= 0) return null;
   offset.normalize();
+  const zoom = compactFrameDistance > 0 ? distance / compactFrameDistance : 1;
   return {
     direction: { x: offset.x, y: offset.y, z: offset.z },
     distance,
+    zoom,
   };
 }
 
 function applySharedCameraState(state) {
+  if (props.cameraSyncActive) return;
   if (!camera || !controls || !state) return;
   const direction = finiteVector(state.direction);
-  const distance = Number(state.distance);
+  const zoom = Number(state.zoom);
+  const fallbackDistance = Number(state.distance);
+  const distance = Number.isFinite(zoom) && zoom > 0 && compactFrameDistance > 0
+    ? compactFrameDistance * zoom
+    : fallbackDistance;
   if (!direction || !Number.isFinite(distance) || distance <= 0) return;
   direction.normalize();
   applyingSharedCamera = true;
@@ -750,7 +762,7 @@ function applySharedCameraState(state) {
 
 function handleControlsChange() {
   markRenderDirty();
-  if (framingCamera || applyingSharedCamera) return;
+  if (framingCamera || applyingSharedCamera || !props.cameraSyncActive) return;
   cameraUserControlled = true;
   const state = currentCameraSyncState();
   if (state) emit('camera-change', state);
@@ -776,6 +788,7 @@ function frameCameraToGraph({ force = false } = {}) {
     6,
     sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov * 0.5)) * padding,
   );
+  compactFrameDistance = distance;
   framingCamera = true;
   controls.target.copy(sphere.center);
   camera.position.copy(sphere.center).add(direction.multiplyScalar(distance));
@@ -790,6 +803,7 @@ function frameCameraToGraph({ force = false } = {}) {
 function resetRendererStateForFlowerChange() {
   restoredRelaxationApplied = false;
   cameraUserControlled = false;
+  compactFrameDistance = 0;
   pendingGrowTargetAge.value = null;
   pendingGrowResolve?.({ ...flowerStats.value, actualCells: 0 });
   pendingGrowResolve = null;
