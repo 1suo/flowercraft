@@ -15,6 +15,7 @@
     "test:mvp": "vitest run tests/mvp",
     "test:e2e": "vitest run tests/e2e",
     "test:xpbd-realmesh": "node scripts/xpbd-realmesh-regression.mjs",
+    "test:evolution-primitives": "node scripts/primitive-evolution-invariants.mjs",
     "test:xpbd-gpu-browser": "node scripts/run-gpu-xpbd-browser-smoke.mjs",
     "evaluate:topology": "node scripts/evaluate-topology.mjs",
     "profile:chemistry": "node scripts/profile-chemistry.mjs",

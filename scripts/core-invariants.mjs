@@ -421,7 +421,11 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
 
 {
   const evaluatorSource = readFileSync(new URL('./evaluate-topology.mjs', import.meta.url), 'utf8');
-  assert.equal(/physicsXPBD|geometryConstraints|relaxGeometry|FlowerRenderer|PhysicsXPBD/.test(evaluatorSource), false, 'automated evolution should not import physics or relaxation');
+  assert.match(evaluatorSource, /import \{ PhysicsXPBD \}/, 'automated evolution should verify embedded geometry with CPU XPBD');
+  assert.match(evaluatorSource, /prepareTopologyHandoff/, 'automated evolution should use the renderer topology handoff');
+  assert.match(evaluatorSource, /analyzeMorphology/, 'automated evolution should score fitted primitive parts');
+  assert.match(evaluatorSource, /MapElitesArchive/, 'automated evolution should preserve morphology niches');
+  assert.equal(/FlowerRenderer/.test(evaluatorSource), false, 'automated evolution must not import the UI renderer');
 }
 
 {
@@ -1180,39 +1184,38 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     assert.ok(evaluatorSource.includes(token), `topology evaluator current-winner resume should include ${token}`);
   }
   for (const token of [
-    'bandArchitectureMetrics',
-    'lobeOrganizationMetrics',
-    'developmentalOrderMetrics',
-    'bandColorMetrics',
-    'profileRoughness',
-    'branchLocalization',
-    'frontLocalization',
-    'integrityEligible',
-    'morphologyQuality * 100 + sizeBonus',
-    'fitnessBandsWeight',
-    'bandSizeDirection',
-    'normalizedFitnessWeights',
-    'buildGraphAnalysis',
-    'finalSnapshot.topologies?.get',
-    'const analysis = buildGraphAnalysis(graph)',
+    'targetVertices',
+    'minimumVertices',
+    'maxAge',
+    'maturityMilestones',
+    'relaxGrowthSnapshots',
+    'minimumFitScore: 0.55',
+    'minimumFitMargin: 0.03',
+    'promotionCandidates',
+    'writeArchiveCheckpoint',
+    'primitive-map-elites-v1',
   ]) {
-    assert.ok(evaluatorSource.includes(token), `topology evaluator grouped morphology selection should include ${token}`);
+    assert.ok(evaluatorSource.includes(token), `primitive morphology evolution should include ${token}`);
   }
   assert.ok(
-    evaluatorSource.includes('step % options.snapshotEvery === 0 || step === options.steps'),
-    'development scoring should reuse sparse topology snapshots rather than evaluate every growth step',
+    evaluatorSource.includes('[128, 256, 512, targetVertices]'),
+    'development convergence should use fixed sparse maturity milestones',
   );
   const viteConfigSource = readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
   for (const token of [
-    'fitnessOptions',
-    'sanitizeFitness',
-    'fitnessArgs',
-    'fitness-bands',
-    'band-size-direction',
-    'color-gradient-target',
+    'criteriaOptions',
+    'sanitizeCriteria',
+    'criteriaArgs',
+    'target-vertices',
+    'max-age',
+    'symmetry-weight',
+    'repetition-weight',
   ]) {
-    assert.ok(viteConfigSource.includes(token), `evolution control morphology sliders should include ${token}`);
+    assert.ok(viteConfigSource.includes(token), `evolution control primitive criteria should include ${token}`);
   }
+  const evolutionTabSource = readFileSync(new URL('../src/components/evolution/EvolutionTab.vue', import.meta.url), 'utf8');
+  assert.ok(evolutionTabSource.includes("viewMode === 'parts'"), 'Evolution tab should expose part coloring');
+  assert.ok(evolutionTabSource.includes(':selected-part-index'), 'Evolution tab should pass selected part highlighting to the renderer');
 }
 
 {

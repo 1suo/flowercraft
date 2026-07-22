@@ -5,15 +5,35 @@ import { config } from '../src/config.js';
 import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
 import { Flower } from '../src/flower/flower.js';
 import { Gene, Genotype } from '../src/flower/genotype.js';
+import { PhysicsXPBD } from '../src/flower/physicsXPBD.js';
+import { prepareTopologyHandoff } from '../src/flower/topologyHandoff.js';
+import {
+  analyzeMorphology,
+  compactMorphology,
+  developmentalConvergence,
+} from './evolution/primitive-fit.mjs';
+import {
+  MapElitesArchive,
+  evolutionConfigHash,
+  mutationLane,
+  readArchiveCheckpoint,
+  writeArchiveCheckpoint,
+} from './evolution/map-elites.mjs';
 
 const DEFAULT_OPTIONS = {
   seed: 20260530,
   population: 32,
   children: 64,
   rounds: Infinity,
-  steps: 50,
-  snapshotEvery: 10,
-  capCells: 900,
+  steps: 300,
+  capCells: 850,
+  targetVertices: 800,
+  minimumVertices: 500,
+  maxAge: 300,
+  promotionLimit: 12,
+  convergenceWeight: 0.25,
+  symmetryWeight: 0.30,
+  repetitionWeight: 0.20,
   winners: 8,
   mutationGeneRateMin: 0.02,
   mutationGeneRateMax: 0.86,
@@ -26,21 +46,12 @@ const DEFAULT_OPTIONS = {
   contextMinCount: 6,
   contextMaxCount: 18,
   candidateArchiveLimit: 4096,
-  fitnessBandsWeight: 2.2,
-  fitnessLobesWeight: 1.5,
-  fitnessOrderWeight: 2.0,
-  fitnessDevelopmentWeight: 1.4,
-  fitnessColorGradientWeight: 0.8,
-  bandCountTarget: 10,
-  bandSizeDirection: 0.25,
-  bandSizeChangeRate: 0.18,
-  lobeCountTarget: 5,
-  colorGradientTarget: 0.35,
   out: 'src/data/exampleGenotypes.json',
   statusOut: 'public/evolution/status.json',
   bestOut: 'public/evolution/best.json',
   controlIn: 'public/evolution/control.json',
   lockOut: '.tmp/evolution.pid',
+  archiveOut: '.tmp/evolution-archive.json',
   fromCurrentWinner: false,
   winnerIn: 'src/data/exampleGenotypes.json',
 };
@@ -48,6 +59,13 @@ const DEFAULT_OPTIONS = {
 const OPTION_ALIASES = {
   generations: 'rounds',
   'max-cells': 'capCells',
+  'target-vertices': 'targetVertices',
+  'minimum-vertices': 'minimumVertices',
+  'max-age': 'maxAge',
+  'promotion-limit': 'promotionLimit',
+  'convergence-weight': 'convergenceWeight',
+  'symmetry-weight': 'symmetryWeight',
+  'repetition-weight': 'repetitionWeight',
   'gene-rate-min': 'mutationGeneRateMin',
   'gene-rate-max': 'mutationGeneRateMax',
   'opcode-rate-min': 'mutationOpcodeRateMin',
@@ -58,22 +76,12 @@ const OPTION_ALIASES = {
   'context-amount-jitter': 'contextAmountJitter',
   'context-min-count': 'contextMinCount',
   'context-max-count': 'contextMaxCount',
-  'snapshot-every': 'snapshotEvery',
   'candidate-archive-limit': 'candidateArchiveLimit',
-  'fitness-bands': 'fitnessBandsWeight',
-  'fitness-lobes': 'fitnessLobesWeight',
-  'fitness-order': 'fitnessOrderWeight',
-  'fitness-development': 'fitnessDevelopmentWeight',
-  'fitness-color-gradient': 'fitnessColorGradientWeight',
-  'band-count': 'bandCountTarget',
-  'band-size-direction': 'bandSizeDirection',
-  'band-size-change-rate': 'bandSizeChangeRate',
-  'lobe-count': 'lobeCountTarget',
-  'color-gradient-target': 'colorGradientTarget',
   'status-out': 'statusOut',
   'best-out': 'bestOut',
   'control-in': 'controlIn',
   'lock-out': 'lockOut',
+  'archive-out': 'archiveOut',
   'from-current-winner': 'fromCurrentWinner',
   'winner-in': 'winnerIn',
 };
@@ -1858,6 +1866,115 @@ function mutateContextSource(parentSource, options) {
   return next;
 }
 
+const FAST_RELAXATION = {
+  substeps: 1,
+  iterations: 6,
+  finalEdgeIterations: 7,
+  growthPatchPreRelaxSteps: 2,
+  growthPatchSettleTicks: 6,
+  collisionThickness: 0,
+  maxCollisionVertices: 0,
+  maxVertexFaceTests: 0,
+  maxEdgeEdgeTests: 0,
+  maxIntersectionRepairTests: 0,
+  maxFinalIntersectionCleanupTests: 0,
+  finalIntersectionCleanupPasses: 0,
+  gravityStrength: 0,
+  gravityPositionBias: 0,
+};
+
+function copyGraph(graph) {
+  return {
+    nodes: (graph.nodes || []).map((node) => ({ ...node })),
+    links: (graph.links || []).map((link) => ({ ...link })),
+    indices: [...(graph.indices || [])],
+  };
+}
+
+function maturityMilestones(targetVertices) {
+  return [...new Set([128, 256, 512, targetVertices]
+    .map((value) => Math.max(4, Math.round(value)))
+    .filter((value) => value <= targetVertices))]
+    .sort((left, right) => left - right);
+}
+
+function solvedGraph(prepared, physics) {
+  return {
+    nodes: physics.nodes.map((node) => ({ ...node })),
+    links: prepared.links.map((link) => ({ ...link })),
+    indices: [...prepared.indices],
+  };
+}
+
+function relaxationTicks(index, count, full) {
+  const fast = [3, 3, 5, 10];
+  const verified = [4, 4, 6, 12];
+  const profile = full ? verified : fast;
+  const profileIndex = count <= 1 ? profile.length - 1 : Math.round(index * (profile.length - 1) / (count - 1));
+  return profile[profileIndex];
+}
+
+function relaxGrowthSnapshots(rawSnapshots, full = false) {
+  const physics = new PhysicsXPBD(full ? {} : FAST_RELAXATION);
+  const relaxed = [];
+  let previous = null;
+  for (let index = 0; index < rawSnapshots.length; index++) {
+    const snapshot = rawSnapshots[index];
+    const prepared = prepareTopologyHandoff(snapshot.graph, previous).graph;
+    physics.init(prepared.nodes, prepared.links, prepared.indices);
+    physics.tick(relaxationTicks(index, rawSnapshots.length, full));
+    previous = solvedGraph(prepared, physics);
+    relaxed.push({ age: snapshot.age, milestone: snapshot.milestone, graph: copyGraph(previous) });
+  }
+  return relaxed;
+}
+
+function morphologyOptions(options, { full = false, convergence = 1, developmental = false } = {}) {
+  return {
+    minimumVertices: developmental ? 0 : options.minimumVertices,
+    maximumVertices: developmental ? Infinity : options.capCells,
+    convergence,
+    convergenceWeight: options.convergenceWeight,
+    symmetryWeight: options.symmetryWeight,
+    repetitionWeight: options.repetitionWeight,
+    checkIntersections: full && !developmental,
+    geometryValidation: !developmental,
+    fit: {
+      minimumFitScore: 0.55,
+      minimumFitMargin: 0.03,
+      referenceSamples: full ? 512 : 96,
+      referenceRings: full ? 14 : 9,
+      referenceSegments: full ? 20 : 12,
+    },
+    segmentation: {
+      minimumPersistenceShells: 4,
+      minimumPersistenceRatio: 0.08,
+      minimumRegionFaces: 48,
+      minimumBands: 6,
+      maximumBands: 24,
+      minimumBandFaces: 12,
+      minimumSegmentBands: 3,
+      maximumSegmentsPerArc: 4,
+      segmentPenalty: 0.08,
+      unknownResidual: 0.60,
+    },
+  };
+}
+
+function analyzeRelaxedGrowth(relaxed, options, full) {
+  const developmental = relaxed.map((snapshot) => analyzeMorphology(
+    snapshot.graph,
+    morphologyOptions(options, { full: false, developmental: true }),
+  ));
+  const convergence = developmentalConvergence(developmental);
+  const final = relaxed.at(-1);
+  const morphology = analyzeMorphology(
+    final.graph,
+    morphologyOptions(options, { full, convergence }),
+  );
+  return { morphology, convergence };
+}
+
 async function evaluateGenotype(genotype, options, id, contextSource = null, runState = null) {
   ChemicalRegistry.clear();
   const evaluationContextSource = cloneContextSource(contextSource?.length ? contextSource : generateContextSource(options));
@@ -1868,189 +1985,93 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
     defaultContextCount: 12,
     contextSource: instantiateContextSource(evaluationContextSource),
   });
-  const snapshots = [];
-  let capped = false;
+  const targetVertices = Math.max(options.minimumVertices, Math.round(options.targetVertices));
+  const maximumVertices = Math.max(targetVertices, Math.round(options.capCells));
+  const maximumAge = Math.max(1, Math.round(options.maxAge));
+  const milestones = maturityMilestones(targetVertices);
+  const rawSnapshots = [];
+  const captured = new Set();
 
-  for (let step = 1; step <= options.steps; step++) {
+  for (let age = 1; age <= maximumAge; age++) {
     await obeyEvolutionControl(options, runState);
-    await flower.grow();
-    if (step % options.snapshotEvery === 0 || step === options.steps) {
-      snapshots.push(collectTopologySnapshot(flower));
+    const remaining = Math.max(0, maximumVertices - flower.cells.length);
+    if (!remaining) break;
+    await flower.grow({ maxNewCells: remaining });
+    for (const milestone of milestones) {
+      if (captured.has(milestone) || flower.cells.length < milestone) continue;
+      rawSnapshots.push({ age: flower.age, milestone, graph: copyGraph(flower.getGraphData()) });
+      captured.add(milestone);
     }
-    if (flower.cells.length >= options.capCells) {
-      capped = true;
-      if (snapshots[snapshots.length - 1]?.age !== flower.age) {
-        snapshots.push(collectTopologySnapshot(flower));
-      }
-      break;
-    }
+    if (flower.cells.length >= targetVertices) break;
   }
 
-  if (snapshots.length === 0) snapshots.push(collectTopologySnapshot(flower));
-  const finalSnapshot = snapshots[snapshots.length - 1];
-  const topology = scoreTopology(finalSnapshot, snapshots, capped);
-  const connectedness = connectednessMetrics(finalSnapshot);
-  const vertexCount = vertexCountMetrics(finalSnapshot, options);
-  const tissue = tissueMetrics(finalSnapshot);
-  const tissue2d = tissue2dMetrics(finalSnapshot, snapshots, tissue);
-  const bodyPlan = bodyPlanMetrics(flower.graph, finalSnapshot, snapshots);
-  const regularity = finalSnapshot.architecture.regularity;
-  const bands = bandArchitectureMetrics(finalSnapshot, options);
-  const lobes = lobeOrganizationMetrics(finalSnapshot, bodyPlan, options);
-  const development = developmentalOrderMetrics(snapshots);
-  const colorGradient = bandColorMetrics(flower, finalSnapshot, options);
-  const fitnessWeights = normalizedFitnessWeights(options);
-  const bigBranchPenalty = topology.parts.bigBranchPenalty || 0;
-  const sizeGate = clamp01((1 - vertexCount.smallVertexPenalty) ** 1.15);
-  const branchGate = clamp01(1 - bigBranchPenalty * 0.45);
-  const earlyBranchGate = clamp01(0.45 + topology.parts.earlyBranchGate * 0.55);
-  const surfaceGate = clamp01(0.08 + tissue2d.tissue2dGate * 0.92);
-  const sheetGate = clamp01(1 - tissue2d.junctionPenalty * 0.45 - tissue2d.stemPenalty * 0.25);
-  const boundaryGate = tissue2d.boundaryInteriorScore;
-  const debrisGate = clamp01(1 - finalSnapshot.architecture.debrisRatio * 0.70);
-  const overboundGate = clamp01(1 - finalSnapshot.overboundRatio * 4.5);
-  const capGate = capped ? 0.74 : 1;
-  const topologyDegrees = (finalSnapshot.vertexIds || [])
-    .map((vertex) => finalSnapshot.topologies?.get(vertex)?.degree || 0);
-  const topologyDefects = topologyDegrees.filter((degree) => degree < 3 || degree > 9).length;
-  const extremeDefectClean = clamp01(1 - topologyDefects / Math.max(1, finalSnapshot.vertices * 0.08));
-  const valenceOrder = clamp01(1 - mean(topologyDegrees.map((degree) => Math.abs(degree - 6))) / 2.5);
-  const defectCleanScore = clamp01(extremeDefectClean * 0.55 + valenceOrder * 0.45);
-  const tissueOrderScore = clamp01(
-    regularity.regularStructureScore * 0.48
-    + bands.profileSmoothness * 0.27
-    + defectCleanScore * 0.25,
-  );
-  const groupScores = {
-    bands: bands.bandScore,
-    lobes: lobes.lobeScore,
-    order: tissueOrderScore,
-    development: development.developmentScore,
-    colorGradient: colorGradient.colorGradientScore,
+  if (!rawSnapshots.length || rawSnapshots.at(-1).age !== flower.age) {
+    rawSnapshots.push({ age: flower.age, milestone: 'final', graph: copyGraph(flower.getGraphData()) });
+  }
+  const relaxed = relaxGrowthSnapshots(rawSnapshots, false);
+  const analysis = analyzeRelaxedGrowth(relaxed, options, false);
+  const targetReached = flower.cells.length >= targetVertices;
+  const maturity = {
+    targetVertices,
+    minimumVertices: options.minimumVertices,
+    maximumVertices,
+    maximumAge,
+    targetReached,
+    stoppedBy: targetReached ? 'target' : flower.cells.length >= maximumVertices ? 'cap' : 'age',
+    milestones: rawSnapshots.map((snapshot) => ({
+      milestone: snapshot.milestone,
+      age: snapshot.age,
+      vertices: snapshot.graph.nodes.length,
+      faces: snapshot.graph.indices.length / 3,
+    })),
   };
-  const activeWeight = Object.values(fitnessWeights).reduce((sum, weight) => sum + weight, 0);
-  const weightedQuality = activeWeight > 0
-    ? Object.entries(fitnessWeights).reduce(
-      (sum, [key, weight]) => sum + groupScores[key] * weight,
-      0,
-    ) / activeWeight
-    : mean(Object.values(groupScores));
-  const thinTissueGate = clamp01(0.30 + Math.pow(lobes.thinTissueScore, 1.6) * 0.70);
-  const morphologyQuality = clamp01(weightedQuality * thinTissueGate);
-  const rootConnected = connectedness.rootReachRatio >= 0.97;
-  const singleSurface = finalSnapshot.architecture.surfaceComponentCount === 1;
-  const manifold = finalSnapshot.overboundRatio <= 0.001;
-  const usefulSurface = finalSnapshot.architecture.faceCount >= 48;
-  const integrityEligible = rootConnected && singleSurface && manifold && usefulSurface;
-  const integrityScore = clamp01(
-    connectedness.rootReachRatio * 0.30
-    + (singleSurface ? 1 : 0) * 0.24
-    + overboundGate * 0.20
-    + debrisGate * 0.14
-    + saturationScore(finalSnapshot.architecture.faceCount, 48) * 0.12,
-  );
-  const sizeBonus = saturationScore(finalSnapshot.architecture.faceCount, 600) * 8;
-  const stagedFitness = integrityEligible
-    ? morphologyQuality * 100 + sizeBonus
-    : integrityScore * 0.5;
-  const qualityGate = round(morphologyQuality);
-  const degeneracyPenalty = round(1 - thinTissueGate);
-  const score = stagedFitness;
-
-  return {
+  const morphology = compactMorphology({ ...analysis.morphology, maturity }, true);
+  morphology.maturity = maturity;
+  const entry = {
     id,
     genotype,
     genotypeHex: genotype.toHexString(),
     contextSource: cloneContextSource(evaluationContextSource),
-    score: round(score),
-    topologyScore: topology.topologyScore,
-    tissue2dScore: tissue2d.tissue2dScore,
-    tissue2dGate: tissue2d.tissue2dGate,
-    tissueScore: tissue.tissueScore,
-    tissueGate: tissue.tissueGate,
-    connectednessScore: connectedness.connectednessScore,
-    vertexCountScore: vertexCount.vertexCountScore,
-    sizeGate: round(sizeGate),
-    degeneracyPenalty,
-    surfaceGate: round(surfaceGate),
-    sheetGate: round(sheetGate),
-    boundaryGate: round(boundaryGate),
-    debrisGate: round(debrisGate),
-    overboundGate: round(overboundGate),
-    capGate: round(capGate),
-    branchGate: round(branchGate),
-    earlyBranchScoreGate: round(earlyBranchGate),
-    qualityGate: round(qualityGate),
-    bigBranchPenalty,
-    bodyPlanScore: bodyPlan.bodyPlanScore,
-    regularStructureScore: regularity.regularStructureScore,
-    bandScore: bands.bandScore,
-    lobeScore: lobes.lobeScore,
-    tissueOrderScore: round(tissueOrderScore),
-    developmentScore: development.developmentScore,
-    colorGradientScore: colorGradient.colorGradientScore,
-    stagedFitness: {
-      integrityEligible,
-      integrityScore: round(integrityScore),
-      morphologyQuality: round(morphologyQuality),
-      sizeBonus: round(sizeBonus),
-      tissueOrderScore: round(tissueOrderScore),
-      topologyDefects,
-      defectCleanScore: round(defectCleanScore),
-      valenceOrder: round(valenceOrder),
-      groupScores: Object.fromEntries(Object.entries(groupScores).map(([key, value]) => [key, round(value)])),
-      fitnessWeights: Object.fromEntries(Object.entries(fitnessWeights).map(([key, value]) => [key, round(value)])),
-    },
-    capped,
+    score: morphology.scores.quality,
+    provisionalScore: morphology.scores.quality,
+    verified: false,
+    verification: 'provisional',
+    maturity,
+    morphology,
+    capped: flower.cells.length >= maximumVertices,
     age: flower.age,
     cells: flower.cells.length,
     seeds: flower.seeds.length,
     pollen: flower.particles.length,
     genotypeSummary: summarizeGenotype(genotype),
     topology: {
-      vertices: finalSnapshot.vertices,
-      hyperedges: finalSnapshot.hyperedges,
-      maxDistance: finalSnapshot.maxDistance,
-      avgDegree: round(finalSnapshot.avgDegree),
-      maxDegree: finalSnapshot.maxDegree,
-      openRatio: round(finalSnapshot.openRatio),
-      closedRatio: round(finalSnapshot.closedRatio),
-      overboundRatio: round(finalSnapshot.overboundRatio),
-      signatureEntropy: round(finalSnapshot.signatureEntropy),
-      signatureClasses: finalSnapshot.signatureClasses,
-      shellEntropy: round(finalSnapshot.shellEntropy),
-      shellCount: finalSnapshot.shellCount,
-      architecture: finalSnapshot.architecture,
+      vertices: morphology.integrity.vertices,
+      faces: morphology.integrity.faces,
+      edges: morphology.integrity.edges,
+      maxDistance: morphology.decomposition.maximumDistance,
     },
-    topologyParts: topology.parts,
-    tissue2d,
-    tissue,
-    connectedness,
-    vertexCount,
-    bodyPlan,
-    bands,
-    lobes,
-    development,
-    colorGradient,
-    regularity,
-    trajectory: snapshots.map((snapshot) => ({
-      age: snapshot.age,
-      vertices: snapshot.vertices,
-      hyperedges: snapshot.hyperedges,
-      maxDistance: snapshot.maxDistance,
-      openRatio: round(snapshot.openRatio),
-      signatureEntropy: round(snapshot.signatureEntropy),
-      shellCount: snapshot.shellCount,
-      faceCount: snapshot.architecture.faceCount,
-      flatSurfaceFaceCount: snapshot.architecture.flatSurfaceFaceCount,
-      largestFlatSurfaceFaces: snapshot.architecture.largestFlatSurfaceFaces,
-      largestSurfaceRatio: snapshot.architecture.largestSurfaceRatio,
-      chunkDiversityScore: snapshot.architecture.chunks.chunkDiversityScore,
-      earlyBranchingPenalty: snapshot.architecture.branching.earlyBranchingPenalty,
-      regularStructureScore: snapshot.architecture.regularity.regularStructureScore,
-      shellSizes: shellProfile(snapshot),
-    })),
+    trajectory: maturity.milestones,
   };
+  Object.defineProperty(entry, '_rawSnapshots', { value: rawSnapshots, enumerable: false });
+  return entry;
+}
+
+function verifyCandidate(entry, options) {
+  const relaxed = relaxGrowthSnapshots(entry._rawSnapshots, true);
+  const analysis = analyzeRelaxedGrowth(relaxed, options, true);
+  const morphology = compactMorphology({ ...analysis.morphology, maturity: entry.maturity }, true);
+  morphology.maturity = entry.maturity;
+  entry.morphology = morphology;
+  entry.score = morphology.scores.quality;
+  entry.verified = true;
+  entry.verification = morphology.integrity.hardEligible ? 'full' : 'rejected';
+  entry.topology = {
+    vertices: morphology.integrity.vertices,
+    faces: morphology.integrity.faces,
+    edges: morphology.integrity.edges,
+    maxDistance: morphology.decomposition.maximumDistance,
+  };
+  return entry;
 }
 
 function generateInitialPopulation(size) {
@@ -2158,8 +2179,8 @@ function mutateChampion(parent, parentContextSource, options) {
 }
 
 function mutationLaneOptions(options, index, childCount) {
-  const ratio = index / Math.max(1, childCount);
-  if (ratio < 0.42) {
+  const lane = mutationLane(index, childCount);
+  if (lane === 'local') {
     return {
       ...options,
       mutationGeneRateMin: 0.010,
@@ -2173,7 +2194,7 @@ function mutationLaneOptions(options, index, childCount) {
       mutationLane: 'local',
     };
   }
-  if (ratio < 0.72) {
+  if (lane === 'medium') {
     return {
       ...options,
       mutationGeneRateMin: 0.050,
@@ -2187,31 +2208,25 @@ function mutationLaneOptions(options, index, childCount) {
       mutationLane: 'medium',
     };
   }
-  if (ratio < 0.84) {
+  if (lane === 'broad') {
     return {
       ...options,
-      mutationGeneRateMin: 0.025,
-      mutationGeneRateMax: 0.160,
-      mutationOpcodeRateMin: 0.006,
-      mutationOpcodeRateMax: 0.080,
-      mutationSpanMin: 0.035,
-      mutationSpanMax: 0.220,
-      contextMutationRate: Math.min(options.contextMutationRate, 0.16),
-      contextAmountJitter: Math.min(options.contextAmountJitter, 0.28),
-      mutationLane: 'archive',
+      mutationGeneRateMin: 0.12,
+      mutationGeneRateMax: 0.48,
+      mutationOpcodeRateMin: 0.04,
+      mutationOpcodeRateMax: 0.22,
+      mutationSpanMin: 0.18,
+      mutationSpanMax: 0.55,
+      contextMutationRate: Math.min(options.contextMutationRate, 0.34),
+      contextAmountJitter: Math.min(options.contextAmountJitter, 0.60),
+      mutationLane: 'broad',
     };
   }
-  return { ...options, mutationLane: 'broad' };
+  return { ...options, mutationLane: 'fresh' };
 }
 
-function chooseArchiveParent(allEvaluated, champion) {
-  const archive = topEntries(allEvaluated, 6).filter((entry) => entry?.genotype);
-  if (archive.length === 0) return champion;
-  return archive[Math.floor(Math.random() * archive.length)] || champion;
-}
-
-function createChildCandidate(champion, allEvaluated, childOptions) {
-  if (childOptions.mutationLane === 'broad') {
+function createChildCandidate(champion, archive, childOptions) {
+  if (childOptions.mutationLane === 'fresh') {
     return {
       genotype: new Genotype(),
       contextSource: generateContextSource(childOptions),
@@ -2227,9 +2242,7 @@ function createChildCandidate(champion, allEvaluated, childOptions) {
     };
   }
 
-  const parent = childOptions.mutationLane === 'archive'
-    ? chooseArchiveParent(allEvaluated, champion)
-    : champion;
+  const parent = archive.selectParent(childOptions.mutationLane) || champion;
   const child = mutateChampion(parent.genotype, parent.contextSource, childOptions);
   return {
     ...child,
@@ -2241,55 +2254,20 @@ function createChildCandidate(champion, allEvaluated, childOptions) {
   };
 }
 
-function selectUniqueWinners(evaluated, options) {
-  const sorted = [...evaluated].sort((a, b) => b.score - a.score);
-  const selected = [];
-  const seenGenotypes = new Set();
-
-  for (const entry of sorted) {
-    if (seenGenotypes.has(entry.genotypeHex)) continue;
-    selected.push(entry);
-    seenGenotypes.add(entry.genotypeHex);
-    if (selected.length >= options.winners) break;
-  }
-
-  return selected;
+function exportedMorphology(entry, includeOverlay) {
+  if (!entry?.morphology) return null;
+  const { overlay, ...morphology } = entry.morphology;
+  return includeOverlay ? { ...morphology, overlay } : morphology;
 }
 
-function toExample(entry, index, options) {
+function toExample(entry, index, options, includeOverlay = false) {
   return {
-    id: `topology-${options.seed}-${index + 1}`,
-    name: `Topology ${index + 1}`,
+    id: `morphology-${options.seed}-${index + 1}`,
+    name: `Morphology ${index + 1}`,
     genotypeHex: entry.genotypeHex,
     contextSource: entry.contextSource,
     score: entry.score,
-    topologyScore: entry.topologyScore,
-    tissue2dScore: entry.tissue2dScore,
-    tissue2dGate: entry.tissue2dGate,
-    tissueScore: entry.tissueScore,
-    tissueGate: entry.tissueGate,
-    connectednessScore: entry.connectednessScore,
-    vertexCountScore: entry.vertexCountScore,
-    sizeGate: entry.sizeGate,
-    degeneracyPenalty: entry.degeneracyPenalty,
-    qualityGate: entry.qualityGate,
-    surfaceGate: entry.surfaceGate,
-    sheetGate: entry.sheetGate,
-    boundaryGate: entry.boundaryGate,
-    debrisGate: entry.debrisGate,
-    overboundGate: entry.overboundGate,
-    capGate: entry.capGate,
-    branchGate: entry.branchGate,
-    earlyBranchScoreGate: entry.earlyBranchScoreGate,
-    bigBranchPenalty: entry.bigBranchPenalty,
-    bodyPlanScore: entry.bodyPlanScore,
-    regularStructureScore: entry.regularStructureScore,
-    bandScore: entry.bandScore,
-    lobeScore: entry.lobeScore,
-    tissueOrderScore: entry.tissueOrderScore,
-    developmentScore: entry.developmentScore,
-    colorGradientScore: entry.colorGradientScore,
-    stagedFitness: entry.stagedFitness,
+    verified: entry.verified,
     mutation: entry.mutation,
     sourcePath: entry.sourcePath,
     sourceId: entry.sourceId,
@@ -2300,21 +2278,8 @@ function toExample(entry, index, options) {
     pollen: entry.pollen,
     genomeLength: entry.genotypeSummary.genomeLength,
     genes: entry.genotypeSummary.genes,
-    metrics: {
-      topology: entry.topology,
-      topologyParts: entry.topologyParts,
-      tissue2d: entry.tissue2d,
-      tissue: entry.tissue,
-      connectedness: entry.connectedness,
-      vertexCount: entry.vertexCount,
-      bodyPlan: entry.bodyPlan,
-      bands: entry.bands,
-      lobes: entry.lobes,
-      development: entry.development,
-      colorGradient: entry.colorGradient,
-      stagedFitness: entry.stagedFitness,
-      trajectory: entry.trajectory,
-    },
+    morphology: exportedMorphology(entry, includeOverlay),
+    legacyDiagnostics: entry.legacyDiagnostics,
   };
 }
 
@@ -2330,104 +2295,66 @@ function compactCandidate(entry, rank = null) {
     sourceScore: entry.sourceScore,
     index: entry.index,
     score: entry.score,
-    topologyScore: entry.topologyScore,
-    tissue2dScore: entry.tissue2dScore,
-    tissue2dGate: entry.tissue2dGate,
-    tissueScore: entry.tissueScore,
-    tissueGate: entry.tissueGate,
-    connectednessScore: entry.connectednessScore,
-    vertexCountScore: entry.vertexCountScore,
-    sizeGate: entry.sizeGate,
-    degeneracyPenalty: entry.degeneracyPenalty,
-    qualityGate: entry.qualityGate,
-    surfaceGate: entry.surfaceGate,
-    sheetGate: entry.sheetGate,
-    boundaryGate: entry.boundaryGate,
-    debrisGate: entry.debrisGate,
-    overboundGate: entry.overboundGate,
-    capGate: entry.capGate,
-    branchGate: entry.branchGate,
-    earlyBranchScoreGate: entry.earlyBranchScoreGate,
-    bigBranchPenalty: entry.bigBranchPenalty,
-    bodyPlanScore: entry.bodyPlanScore,
-    regularStructureScore: entry.regularStructureScore,
-    bandScore: entry.bandScore,
-    lobeScore: entry.lobeScore,
-    tissueOrderScore: entry.tissueOrderScore,
-    developmentScore: entry.developmentScore,
-    colorGradientScore: entry.colorGradientScore,
-    stagedFitness: entry.stagedFitness,
+    provisionalScore: entry.provisionalScore,
+    verified: entry.verified,
+    verification: entry.verification,
     cells: entry.cells,
     age: entry.age,
     seeds: entry.seeds,
     pollen: entry.pollen,
     genotypeHex: entry.genotypeHex,
     contextSource: entry.contextSource,
-    topology: entry.topology,
-    tissue2d: entry.tissue2d,
-    tissue: entry.tissue,
-    connectedness: entry.connectedness,
-    vertexCount: entry.vertexCount,
-    bodyPlan: entry.bodyPlan,
-    bands: entry.bands,
-    lobes: entry.lobes,
-    development: entry.development,
-    colorGradient: entry.colorGradient,
+    maturity: entry.maturity,
+    morphology: exportedMorphology(entry, true),
   };
 }
 
 function goalSummary(options = DEFAULT_OPTIONS) {
-  const weights = normalizedFitnessWeights(options);
   return [
     {
-      id: 'bands',
-      label: 'Bands',
-      weight: weights.bands,
-      option: 'fitnessBandsWeight',
-      metrics: ['bandScore', 'profileSmoothness', 'sizeDirectionScore'],
+      id: 'targetVertices',
+      label: 'Target vertices',
+      weight: options.targetVertices,
+      option: 'targetVertices',
+      metrics: ['maturity.targetReached'],
     },
     {
-      id: 'lobes',
-      label: 'Lobes',
-      weight: weights.lobes,
-      option: 'fitnessLobesWeight',
-      metrics: ['lobeScore', 'lobeCountScore', 'branchLocalization'],
+      id: 'maxAge',
+      label: 'Maximum age',
+      weight: options.maxAge,
+      option: 'maxAge',
+      metrics: ['maturity.stoppedBy'],
     },
     {
-      id: 'order',
-      label: 'Order',
-      weight: weights.order,
-      option: 'fitnessOrderWeight',
-      metrics: ['tissueOrderScore', 'regularStructureScore', 'defectCleanScore'],
+      id: 'canonicality',
+      label: 'Primitive fit',
+      metrics: ['canonicality', 'classifiedAreaRatio', 'areaWeightedFit'],
     },
     {
-      id: 'development',
-      label: 'Growth',
-      weight: weights.development,
-      option: 'fitnessDevelopmentWeight',
-      metrics: ['developmentScore', 'frontLocalization', 'growthSteadiness'],
+      id: 'interfaces',
+      label: 'Interfaces',
+      metrics: ['interface'],
     },
     {
-      id: 'colorGradient',
-      label: 'Color',
-      weight: weights.colorGradient,
-      option: 'fitnessColorGradientWeight',
-      metrics: ['colorGradientScore', 'gradientSmoothness', 'bandCoherence'],
+      id: 'convergence',
+      label: 'Convergence',
+      weight: options.convergenceWeight,
+      option: 'convergenceWeight',
+      metrics: ['convergence'],
     },
     {
-      id: 'bandCount', label: 'Band count', weight: options.bandCountTarget, option: 'bandCountTarget',
+      id: 'symmetry',
+      label: 'Symmetry',
+      weight: options.symmetryWeight,
+      option: 'symmetryWeight',
+      metrics: ['symmetry', 'mappingCoverage'],
     },
     {
-      id: 'bandDirection', label: 'Band direction', weight: options.bandSizeDirection, option: 'bandSizeDirection',
-    },
-    {
-      id: 'bandRate', label: 'Band change', weight: options.bandSizeChangeRate, option: 'bandSizeChangeRate',
-    },
-    {
-      id: 'lobeCount', label: 'Lobe count', weight: options.lobeCountTarget, option: 'lobeCountTarget',
-    },
-    {
-      id: 'colorTarget', label: 'Color gradient', weight: options.colorGradientTarget, option: 'colorGradientTarget',
+      id: 'repetition',
+      label: 'Repeated parts',
+      weight: options.repetitionWeight,
+      option: 'repetitionWeight',
+      metrics: ['repetition', 'siblingSimilarity'],
     },
   ];
 }
@@ -2448,7 +2375,7 @@ function topEntries(entries, limit) {
 }
 
 function writeEvolutionStatus(options, state) {
-  const best = topEntries(state.allEvaluated, 8);
+  const best = state.archive?.elites().slice(0, 8) || [];
   const elapsedMs = Date.now() - state.startedAt;
   const infinite = state.infinite || !Number.isFinite(state.totalPlanned);
   const totalPlanned = infinite ? null : Math.max(1, state.totalPlanned);
@@ -2457,7 +2384,7 @@ function writeEvolutionStatus(options, state) {
     generatedAt: new Date().toISOString(),
     status: state.status,
     seed: options.seed,
-    algorithm: 'integrity-gated/banded-morphology',
+    algorithm: 'primitive-map-elites-v1',
     goals: goalSummary(options),
     progress: {
       phase: state.phase,
@@ -2474,15 +2401,23 @@ function writeEvolutionStatus(options, state) {
     evaluating: state.evaluating ? compactCandidate(state.evaluating) : null,
     champion: state.champion ? compactCandidate(state.champion, 1) : null,
     best: best.map((entry, index) => compactCandidate(entry, index + 1)),
+    archive: {
+      occupiedNiches: state.archive?.size || 0,
+      fullyVerified: best.length,
+      provisional: state.provisionalCount || 0,
+      promotionQueue: state.promotionQueue || 0,
+    },
   });
 }
 
-function writeEvolutionBest(options, allEvaluated) {
-  const best = topEntries(allEvaluated, Math.max(8, options.winners));
+function writeEvolutionBest(options, archive) {
+  if (archive.size === 0) return;
+  const best = archive.diverse(Math.max(8, options.winners));
   writeJson(options.bestOut, {
     generatedAt: new Date().toISOString(),
     goals: goalSummary(options),
-    examples: best.map((entry, index) => toExample(entry, index, options)),
+    archive: { occupiedNiches: archive.size },
+    examples: best.map((entry, index) => toExample(entry, index, options, true)),
   });
 }
 
@@ -2499,76 +2434,69 @@ function pruneCandidateArchive(entries, options, champion) {
   return entries;
 }
 
-function buildEvaluationResult(options, allEvaluated, run) {
-  const winners = selectUniqueWinners(allEvaluated, options);
+function buildEvaluationResult(options, archive, allEvaluated, run) {
+  const winners = archive.diverse(options.winners);
   return {
     generatedAt: new Date().toISOString(),
-    evaluatorVersion: 9,
+    evaluatorVersion: 10,
     genotypeDefaults: {
       geneCount: config.genotype.defaults.geneCount,
       geneLength: config.genotype.defaults.geneLength,
     },
     run,
     examples: winners.map((entry, index) => toExample(entry, index, options)),
-    candidates: allEvaluated.slice(0, Math.max(options.winners, 20)).map((entry) => ({
-      id: entry.id,
-      generation: entry.generation,
-      role: entry.role,
-      mutation: entry.mutation,
-      sourcePath: entry.sourcePath,
-      sourceId: entry.sourceId,
-      sourceScore: entry.sourceScore,
-      index: entry.index,
-      score: entry.score,
-      topologyScore: entry.topologyScore,
-      tissue2dScore: entry.tissue2dScore,
-      tissue2dGate: entry.tissue2dGate,
-      tissueScore: entry.tissueScore,
-      tissueGate: entry.tissueGate,
-      connectednessScore: entry.connectednessScore,
-      vertexCountScore: entry.vertexCountScore,
-      sizeGate: entry.sizeGate,
-      degeneracyPenalty: entry.degeneracyPenalty,
-      qualityGate: entry.qualityGate,
-      surfaceGate: entry.surfaceGate,
-      sheetGate: entry.sheetGate,
-      boundaryGate: entry.boundaryGate,
-      debrisGate: entry.debrisGate,
-      overboundGate: entry.overboundGate,
-      capGate: entry.capGate,
-      branchGate: entry.branchGate,
-      earlyBranchScoreGate: entry.earlyBranchScoreGate,
-      bigBranchPenalty: entry.bigBranchPenalty,
-      bodyPlanScore: entry.bodyPlanScore,
-      regularStructureScore: entry.regularStructureScore,
-      bandScore: entry.bandScore,
-      lobeScore: entry.lobeScore,
-      tissueOrderScore: entry.tissueOrderScore,
-      developmentScore: entry.developmentScore,
-      colorGradientScore: entry.colorGradientScore,
-      stagedFitness: entry.stagedFitness,
-      cells: entry.cells,
-      age: entry.age,
-      topology: entry.topology,
-      tissue2d: entry.tissue2d,
-      tissue: entry.tissue,
-      connectedness: entry.connectedness,
-      vertexCount: entry.vertexCount,
-      bodyPlan: entry.bodyPlan,
-      bands: entry.bands,
-      lobes: entry.lobes,
-      development: entry.development,
-      colorGradient: entry.colorGradient,
-    })),
+    archive: archive.snapshot().statistics,
+    candidates: topEntries(allEvaluated, Math.max(options.winners, 20)).map((entry) => compactCandidate(entry)),
   };
 }
 
-function checkpointExamples(options, allEvaluated, run) {
-  if (!options.out || allEvaluated.length === 0) return null;
+function checkpointExamples(options, archive, allEvaluated, run) {
+  if (!options.out || archive.size === 0) return null;
   allEvaluated.sort((a, b) => b.score - a.score);
-  const result = buildEvaluationResult(options, allEvaluated, run);
+  const result = buildEvaluationResult(options, archive, allEvaluated, run);
   writeJson(options.out, result);
   return result;
+}
+
+function promotionCandidates(entries, limit) {
+  const eligible = entries
+    .filter((entry) => !entry.verified && entry.morphology?.integrity?.hardEligible)
+    .sort((left, right) => right.provisionalScore - left.provisionalScore);
+  const selected = [];
+  const niches = new Set();
+  if (eligible[0]) {
+    selected.push(eligible[0]);
+    niches.add(JSON.stringify(eligible[0].morphology.niche));
+  }
+  for (const entry of eligible.slice(1)) {
+    const niche = JSON.stringify(entry.morphology.niche);
+    if (niches.has(niche)) continue;
+    selected.push(entry);
+    niches.add(niche);
+    if (selected.length >= limit) return selected;
+  }
+  for (const entry of eligible) {
+    if (selected.includes(entry)) continue;
+    selected.push(entry);
+    if (selected.length >= limit) break;
+  }
+  return selected;
+}
+
+function hydrateCheckpointEntry(saved) {
+  if (!saved?.genotypeHex || !saved?.morphology) return null;
+  try {
+    const genotype = Genotype.fromHexString(saved.genotypeHex);
+    return {
+      ...saved,
+      genotype,
+      genotypeSummary: summarizeGenotype(genotype),
+      verified: true,
+      verification: 'checkpoint',
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function runEvaluation(options) {
@@ -2577,10 +2505,50 @@ async function runEvaluation(options) {
     const infinite = !Number.isFinite(Number(options.rounds));
     const rounds = infinite ? Infinity : Math.max(0, Math.round(options.rounds));
     const winnersRequested = Math.max(1, Math.round(options.winners));
-    options = { ...options, population: initialPopulation, rounds, winners: winnersRequested };
-
+    const minimumVertices = Math.max(4, Math.round(options.minimumVertices));
+    const targetVertices = Math.max(minimumVertices, Math.round(options.targetVertices));
+    const capCells = Math.max(targetVertices, Math.round(options.capCells));
+    const maxAge = Math.max(1, Math.round(options.maxAge));
+    options = {
+      ...options,
+      population: initialPopulation,
+      rounds,
+      winners: winnersRequested,
+      minimumVertices,
+      targetVertices,
+      capCells,
+      maxAge,
+      steps: maxAge,
+    };
+    const configHash = evolutionConfigHash({
+      evaluatorVersion: 10,
+      minimumVertices,
+      targetVertices,
+      capCells,
+      maxAge,
+      convergenceWeight: options.convergenceWeight,
+      symmetryWeight: options.symmetryWeight,
+      repetitionWeight: options.repetitionWeight,
+      primitiveFit: 'reference-v1',
+      segmentation: 'contour-band-dp-v1',
+    });
+    const archive = new MapElitesArchive(configHash);
+    const checkpoint = readArchiveCheckpoint(options.archiveOut, configHash);
     const population = generateInitialCandidates(options, initialPopulation);
     const allEvaluated = [];
+    if (checkpoint.compatible) {
+      for (const saved of checkpoint.seeds) {
+        const restored = hydrateCheckpointEntry(saved);
+        if (!restored) continue;
+        archive.insert(restored);
+        allEvaluated.push(restored);
+      }
+    } else {
+      for (let index = 0; index < Math.min(population.length, checkpoint.seeds.length); index++) {
+        const seed = candidateFromSavedWinner(checkpoint.seeds[index], options.archiveOut);
+        if (seed) population[index] = { ...seed, role: 'archive-seed' };
+      }
+    }
     const childCount = Math.max(1, Math.round(options.children));
     const runState = {
       startedAt: Date.now(),
@@ -2592,22 +2560,28 @@ async function runEvaluation(options) {
       totalPlanned: infinite ? Infinity : initialPopulation + rounds * childCount,
       evaluatedTotal: 0,
       allEvaluated,
-      champion: null,
-      current: null,
+      archive,
+      champion: archive.champion(),
+      current: archive.champion(),
       evaluating: null,
+      provisionalCount: 0,
+      promotionQueue: 0,
     };
     const mutation = normalizeMutationOptions(options);
     const buildRunMetadata = () => ({
       seed: options.seed,
-      algorithm: 'champion-plus-children/context-mutating',
+      algorithm: 'primitive-map-elites-v1',
+      configHash,
       infinite,
       initialPopulation,
       childrenPerRound: childCount,
       roundsCompleted: runState.round,
       rounds: infinite ? null : rounds,
-      steps: options.steps,
-      snapshotEvery: options.snapshotEvery,
-      maxCells: options.capCells,
+      maturity: { minimumVertices, targetVertices, maximumVertices: capCells, maxAge },
+      promotionLimit: Math.max(1, Math.round(options.promotionLimit)),
+      archiveNiches: archive.size,
+      archiveRestored: checkpoint.compatible ? checkpoint.seeds.length : 0,
+      archiveSeedsReevaluated: checkpoint.compatible ? 0 : checkpoint.seeds.length,
       winners: winnersRequested,
       totalEvaluations: runState.evaluatedTotal,
       uniqueCandidates: new Set(allEvaluated.map((entry) => entry.genotypeHex)).size,
@@ -2625,107 +2599,130 @@ async function runEvaluation(options) {
       fromCurrentWinner: options.fromCurrentWinner === true,
       winnerIn: options.fromCurrentWinner === true ? options.winnerIn : null,
     });
+    const updateCandidateCounts = () => {
+      runState.provisionalCount = allEvaluated.filter((entry) => !entry.verified).length;
+      runState.champion = archive.champion() || topEntries(allEvaluated, 1)[0] || null;
+      runState.current = runState.champion;
+    };
+    const promote = async (entries) => {
+      const queue = promotionCandidates(entries, Math.max(1, Math.round(options.promotionLimit)));
+      runState.promotionQueue = queue.length;
+      runState.phase = 'verification';
+      writeEvolutionStatus(options, runState);
+      for (const entry of queue) {
+        await obeyEvolutionControl(options, runState);
+        runState.evaluating = entry;
+        verifyCandidate(entry, options);
+        archive.insert(entry);
+        runState.promotionQueue -= 1;
+        updateCandidateCounts();
+        writeEvolutionStatus(options, runState);
+      }
+      runState.phase = runState.round === 0 ? 'initial' : 'rounds';
+      updateCandidateCounts();
+    };
     writeEvolutionStatus(options, runState);
 
     try {
-    const initialEvaluated = [];
-    for (let index = 0; index < population.length; index++) {
-      await obeyEvolutionControl(options, runState);
-      const candidate = population[index];
-      const contextSource = candidate.contextSource?.length ? candidate.contextSource : generateContextSource(options);
-      const entry = await evaluateGenotype(candidate.genotype, options, `initial:${index}`, contextSource, runState);
-      initialEvaluated.push({
-        ...entry,
-        generation: 0,
-        round: 0,
-        index,
-        role: candidate.role || 'initial',
-        sourcePath: candidate.sourcePath,
-        sourceId: candidate.sourceId,
-        sourceScore: candidate.sourceScore,
-      });
-      runState.evaluatedTotal += 1;
-      runState.evaluating = initialEvaluated[initialEvaluated.length - 1];
-      runState.current = [...initialEvaluated].sort((a, b) => b.score - a.score)[0];
-      writeEvolutionStatus(options, runState);
-    }
-    initialEvaluated.sort((a, b) => b.score - a.score);
-    allEvaluated.push(...initialEvaluated);
-
-    let champion = initialEvaluated[0];
-    runState.champion = champion;
-    runState.current = champion;
-    runState.phase = 'rounds';
-    writeEvolutionStatus(options, runState);
-    checkpointExamples(options, allEvaluated, buildRunMetadata());
-    writeEvolutionBest(options, allEvaluated);
-    console.log(
-      `initial ${initialPopulation}: champion=${champion.score} bands=${champion.bandScore} lobes=${champion.lobeScore} order=${champion.tissueOrderScore} growth=${champion.developmentScore} color=${champion.colorGradientScore} eligible=${champion.stagedFitness.integrityEligible} cells=${champion.cells} depth=${champion.topology.maxDistance}`,
-    );
-
-    for (let roundIndex = 1; infinite || roundIndex <= rounds; roundIndex++) {
-      runState.round = roundIndex;
-      const evaluatedChildren = [];
-      for (let index = 0; index < childCount; index++) {
+      const initialEvaluated = [];
+      for (let index = 0; index < population.length; index++) {
         await obeyEvolutionControl(options, runState);
-        const childOptions = mutationLaneOptions(options, index, childCount);
-        const child = createChildCandidate(champion, allEvaluated, childOptions);
-        const entry = await evaluateGenotype(child.genotype, options, `${roundIndex}:${index}`, child.contextSource, runState);
-        evaluatedChildren.push({
-          ...entry,
-          generation: roundIndex,
-          round: roundIndex,
+        const candidate = population[index];
+        const contextSource = candidate.contextSource?.length ? candidate.contextSource : generateContextSource(options);
+        const entry = await evaluateGenotype(candidate.genotype, options, `initial:${index}`, contextSource, runState);
+        Object.assign(entry, {
+          generation: 0,
+          round: 0,
           index,
-          role: 'child',
-          mutation: child.mutation,
+          role: candidate.role || 'initial',
+          sourcePath: candidate.sourcePath,
+          sourceId: candidate.sourceId,
+          sourceScore: candidate.sourceScore,
         });
+        initialEvaluated.push(entry);
+        allEvaluated.push(entry);
         runState.evaluatedTotal += 1;
-        runState.evaluating = evaluatedChildren[evaluatedChildren.length - 1];
-        runState.current = champion;
+        runState.evaluating = entry;
+        updateCandidateCounts();
         writeEvolutionStatus(options, runState);
       }
-      evaluatedChildren.sort((a, b) => b.score - a.score);
-      allEvaluated.push(...evaluatedChildren);
-
-      const previousChampion = champion;
-      const bestChild = evaluatedChildren[0];
-      champion = [champion, bestChild].sort((a, b) => b.score - a.score)[0];
+      await promote(initialEvaluated);
+      let champion = archive.champion() || topEntries(initialEvaluated, 1)[0];
       runState.champion = champion;
       runState.current = champion;
-      runState.evaluating = bestChild;
-      const improved = champion !== previousChampion;
-      pruneCandidateArchive(allEvaluated, options, champion);
+      runState.phase = 'rounds';
       writeEvolutionStatus(options, runState);
-      checkpointExamples(options, allEvaluated, buildRunMetadata());
-      writeEvolutionBest(options, allEvaluated);
+      checkpointExamples(options, archive, allEvaluated, buildRunMetadata());
+      writeEvolutionBest(options, archive);
+      writeArchiveCheckpoint(options.archiveOut, archive);
       console.log(
-        `round ${roundIndex}/${infinite ? '∞' : rounds}: child=${bestChild.score} champion=${champion.score} bands=${champion.bandScore} lobes=${champion.lobeScore} order=${champion.tissueOrderScore} growth=${champion.developmentScore} color=${champion.colorGradientScore} eligible=${champion.stagedFitness.integrityEligible} cells=${champion.cells} depth=${champion.topology.maxDistance}${improved ? ' improved' : ''}`,
+        `initial ${initialPopulation}: champion=${champion?.score || 0} archive=${archive.size} verified=${initialEvaluated.filter((entry) => entry.verified).length} cells=${champion?.cells || 0}`,
       );
-    }
 
-    allEvaluated.sort((a, b) => b.score - a.score);
-    const result = buildEvaluationResult(options, allEvaluated, buildRunMetadata());
-    runState.status = 'complete';
-    runState.phase = 'complete';
-    runState.round = rounds;
-    runState.champion = allEvaluated[0];
-    runState.current = allEvaluated[0];
-    writeEvolutionStatus(options, runState);
-    writeEvolutionBest(options, allEvaluated);
-    return result;
+      for (let roundIndex = 1; infinite || roundIndex <= rounds; roundIndex++) {
+        runState.round = roundIndex;
+        const evaluatedChildren = [];
+        for (let index = 0; index < childCount; index++) {
+          await obeyEvolutionControl(options, runState);
+          const childOptions = mutationLaneOptions(options, index, childCount);
+          const child = createChildCandidate(champion, archive, childOptions);
+          const entry = await evaluateGenotype(child.genotype, options, `${roundIndex}:${index}`, child.contextSource, runState);
+          Object.assign(entry, {
+            generation: roundIndex,
+            round: roundIndex,
+            index,
+            role: 'child',
+            mutation: child.mutation,
+          });
+          evaluatedChildren.push(entry);
+          allEvaluated.push(entry);
+          runState.evaluatedTotal += 1;
+          runState.evaluating = entry;
+          updateCandidateCounts();
+          writeEvolutionStatus(options, runState);
+        }
+        const previousChampion = archive.champion();
+        await promote(evaluatedChildren);
+        champion = archive.champion() || topEntries(allEvaluated, 1)[0];
+        runState.champion = champion;
+        runState.current = champion;
+        runState.evaluating = topEntries(evaluatedChildren, 1)[0] || null;
+        pruneCandidateArchive(allEvaluated, options, champion);
+        writeEvolutionStatus(options, runState);
+        checkpointExamples(options, archive, allEvaluated, buildRunMetadata());
+        writeEvolutionBest(options, archive);
+        writeArchiveCheckpoint(options.archiveOut, archive);
+        console.log(
+          `round ${roundIndex}/${infinite ? 'infinity' : rounds}: champion=${champion?.score || 0} archive=${archive.size} promoted=${evaluatedChildren.filter((entry) => entry.verified).length}${archive.champion() !== previousChampion ? ' improved' : ''}`,
+        );
+      }
+
+      allEvaluated.sort((a, b) => b.score - a.score);
+      const result = buildEvaluationResult(options, archive, allEvaluated, buildRunMetadata());
+      runState.status = 'complete';
+      runState.phase = 'complete';
+      runState.round = rounds;
+      runState.champion = archive.champion() || allEvaluated[0] || null;
+      runState.current = runState.champion;
+      runState.evaluating = null;
+      writeEvolutionStatus(options, runState);
+      writeEvolutionBest(options, archive);
+      writeArchiveCheckpoint(options.archiveOut, archive);
+      return result;
     } catch (error) {
       if (!(error instanceof EvolutionStopSignal)) throw error;
       allEvaluated.sort((a, b) => b.score - a.score);
-      const result = buildEvaluationResult(options, allEvaluated, buildRunMetadata());
+      const result = buildEvaluationResult(options, archive, allEvaluated, buildRunMetadata());
       runState.status = 'stopped';
       runState.phase = 'stopped';
-      runState.champion = allEvaluated[0] || runState.champion || null;
-      runState.current = allEvaluated[0] || runState.current || null;
+      runState.champion = archive.champion() || runState.champion || null;
+      runState.current = runState.champion;
       runState.evaluating = null;
       writeEvolutionStatus(options, runState);
       if (allEvaluated.length === 0) return null;
-      checkpointExamples(options, allEvaluated, buildRunMetadata());
-      writeEvolutionBest(options, allEvaluated);
+      checkpointExamples(options, archive, allEvaluated, buildRunMetadata());
+      writeEvolutionBest(options, archive);
+      writeArchiveCheckpoint(options.archiveOut, archive);
       return result;
     }
   });
@@ -2735,9 +2732,11 @@ const options = parseArgs(process.argv.slice(2));
 const releaseLock = acquireRunLock(options.lockOut);
 try {
   const result = await runEvaluation(options);
-  if (result) {
+  if (result?.examples?.length) {
     writeJson(options.out, result);
-    console.log(`saved ${result.examples.length} topology examples to ${options.out}`);
+    console.log(`saved ${result.examples.length} morphology examples to ${options.out}`);
+  } else if (result) {
+    console.log('no fully verified morphology reached an archive niche; existing examples were preserved');
   }
 } finally {
   releaseLock();

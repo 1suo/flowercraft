@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+
+import {
+  buildSurfaceMesh,
+  segmentSurfaceParts,
+  topologySignature,
+  validateSurfaceTopology,
+} from './evolution/mesh-analysis.mjs';
+import {
+  PLATONIC_FAMILIES,
+  PRIMITIVE_FAMILIES,
+  generatePrimitive,
+} from './evolution/primitive-library.mjs';
+import {
+  analyzeMorphology,
+  fitPrimitivePart,
+  morphologyNicheKey,
+} from './evolution/primitive-fit.mjs';
+import {
+  MapElitesArchive,
+  evolutionConfigHash,
+  mutationLane,
+} from './evolution/map-elites.mjs';
+import { orientTriangleIndices } from '../src/flower/triangleOrientation.js';
+
+function wholeSurfacePart(mesh) {
+  return {
+    faceIndices: mesh.faces.map((_, index) => index),
+    vertexIndices: mesh.nodes.map((_, index) => index),
+  };
+}
+
+function referenceParameters(family) {
+  return family === 'ellipsoid' ? { radii: [1, 1.6, 0.55] } : {};
+}
+
+function branchedSphereFixture(levels = 12) {
+  const rawVertices = [[1, 1, 1], [-1, -1, 1], [-1, 1, -1], [1, -1, -1]];
+  const normalize = (point) => {
+    const length = Math.hypot(...point) || 1;
+    return point.map((value) => value / length);
+  };
+  const nodes = rawVertices.map((point, id) => {
+    const [x, y, z] = normalize(point);
+    return { id, x, y, z };
+  });
+  const baseFaces = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]];
+  const faces = [];
+  for (const baseFace of baseFaces) {
+    const baseCenter = baseFace.map((index) => nodes[index]).reduce((sum, node) => [
+      sum[0] + node.x / 3,
+      sum[1] + node.y / 3,
+      sum[2] + node.z / 3,
+    ], [0, 0, 0]);
+    const direction = normalize(baseCenter);
+    let previous = [...baseFace];
+    for (let level = 1; level <= levels; level++) {
+      const ring = baseFace.map((vertex) => {
+        const source = nodes[vertex];
+        const center = direction.map((value) => value * (1 + level * 0.55));
+        const id = nodes.length;
+        nodes.push({
+          id,
+          x: center[0] + (source.x - baseCenter[0]) * 0.38,
+          y: center[1] + (source.y - baseCenter[1]) * 0.38,
+          z: center[2] + (source.z - baseCenter[2]) * 0.38,
+        });
+        return id;
+      });
+      for (let index = 0; index < 3; index++) {
+        const next = (index + 1) % 3;
+        faces.push([previous[index], previous[next], ring[next]]);
+        faces.push([previous[index], ring[next], ring[index]]);
+      }
+      previous = ring;
+    }
+    const tip = nodes.length;
+    nodes.push({
+      id: tip,
+      x: direction[0] * (1 + (levels + 1) * 0.55),
+      y: direction[1] * (1 + (levels + 1) * 0.55),
+      z: direction[2] * (1 + (levels + 1) * 0.55),
+    });
+    for (let index = 0; index < 3; index++) faces.push([previous[index], previous[(index + 1) % 3], tip]);
+  }
+  return { nodes, links: [], indices: orientTriangleIndices(nodes, faces.flat()) };
+}
+
+for (const family of PRIMITIVE_FAMILIES) {
+  const graph = generatePrimitive(family, referenceParameters(family));
+  const topology = validateSurfaceTopology(graph, { minimumVertices: 0, maximumVertices: 10_000 });
+  assert.equal(topology.eligible, true, `${family} reference must be a closed orientable sphere-like surface: ${topology.reasons}`);
+  assert.equal(topology.eulerCharacteristic, 2, `${family} reference must have Euler characteristic 2`);
+
+  const mesh = buildSurfaceMesh(graph);
+  const fit = fitPrimitivePart(mesh, wholeSurfacePart(mesh));
+  assert.equal(fit.accepted, true, `${family} reference should clear fit and margin thresholds`);
+  assert.equal(fit.family, family, `${family} reference should classify as itself, got ${fit.family}`);
+  assert.ok(fit.fitScore >= 0.55, `${family} reference fit is below the canonical threshold`);
+  assert.ok(fit.margin >= 0.03, `${family} reference is not separated from its nearest alternative`);
+  if (PLATONIC_FAMILIES.has(family)) assert.equal(fit.familyGroup, 'platonic');
+}
+
+{
+  const graph = branchedSphereFixture();
+  const topology = validateSurfaceTopology(graph, { minimumVertices: 0, maximumVertices: 10_000 });
+  assert.equal(topology.eligible, true, `branched fixture must remain one closed sphere-like surface: ${topology.reasons}`);
+  const decomposition = segmentSurfaceParts(graph);
+  assert.ok(decomposition.terminalCandidates >= 4, 'contour-tree plateaus should detect the four graph-separated tips');
+  assert.ok(decomposition.retainedTerminals >= 3, 'persistent terminal basins should survive body/tip pruning');
+  const body = decomposition.regions.find((region) => region.kind === 'body');
+  assert.ok(body?.faceIndices.length, 'branch decomposition should retain an explicit connected core region');
+  assert.equal(body.geodesicStart, 0, 'the body region should contain the root contour');
+  const assignedFaces = decomposition.regions.flatMap((region) => region.faceIndices);
+  assert.equal(new Set(assignedFaces).size, graph.indices.length / 3, 'body and terminal regions must partition the connected surface');
+}
+
+{
+  const graph = generatePrimitive('ellipsoid', { radii: [1, 1.6, 0.55] });
+  const open = { ...graph, indices: graph.indices.slice(3) };
+  const openTopology = validateSurfaceTopology(open, { minimumVertices: 0, maximumVertices: 10_000 });
+  assert.equal(openTopology.eligible, false, 'a missing face must fail the topology gate');
+  assert.ok(openTopology.reasons.includes('surface-boundary'));
+
+  const overbound = { ...graph, indices: [...graph.indices, ...graph.indices.slice(0, 3)] };
+  const overboundTopology = validateSurfaceTopology(overbound, { minimumVertices: 0, maximumVertices: 10_000 });
+  assert.equal(overboundTopology.eligible, false, 'a duplicated face must fail the topology gate');
+  assert.ok(overboundTopology.reasons.includes('non-manifold-edges'));
+
+  const debris = {
+    ...graph,
+    nodes: [...graph.nodes, { id: 10_001, x: 8, y: 8, z: 8 }, { id: 10_002, x: 9, y: 8, z: 8 }],
+  };
+  const debrisTopology = validateSurfaceTopology(debris, { minimumVertices: 0, maximumVertices: 10_000 });
+  assert.equal(debrisTopology.eligible, false, 'unreferenced vertices must fail surface coverage');
+  assert.ok(debrisTopology.reasons.includes('surface-debris'));
+}
+
+{
+  const graph = generatePrimitive('ellipsoid', { radii: [1, 1.2, 0.8] });
+  for (const node of graph.nodes) {
+    const radial = 0.25 + ((node.id * 73) % 101) / 35;
+    node.x *= radial;
+    node.y *= 0.5 + ((node.id * 31) % 97) / 60;
+    node.z *= 0.3 + ((node.id * 47) % 89) / 45;
+  }
+  const mesh = buildSurfaceMesh(graph);
+  const fit = fitPrimitivePart(mesh, wholeSurfacePart(mesh));
+  assert.equal(fit.accepted, false, 'a rough, proportionally similar surface must use the unknown fallback');
+  assert.equal(fit.family, 'unknown');
+}
+
+{
+  const graph = generatePrimitive('ellipsoid', { radii: [1, 1.6, 0.55] });
+  const morphology = analyzeMorphology(graph, {
+    minimumVertices: 0,
+    maximumVertices: 10_000,
+    geometryValidation: false,
+    segmentation: { minimumRegionFaces: 4, minimumBandFaces: 1 },
+  });
+  assert.equal(morphology.integrity.hardEligible, true);
+  assert.equal(morphology.niche.bodyFamily, 'ellipsoid');
+  assert.ok(morphology.scores.quality > 0);
+  assert.ok(morphology.symmetry.mappingCoverage >= 0.75);
+  assert.equal(morphology.overlay.topologySignature, topologySignature(graph));
+  assert.equal(morphology.overlay.facePartIds.length, graph.indices.length / 3);
+
+  const configHash = evolutionConfigHash({ evaluatorVersion: 10, test: true });
+  assert.equal(configHash, evolutionConfigHash({ test: true, evaluatorVersion: 10 }), 'config hashes must ignore object key order');
+  const archive = new MapElitesArchive(configHash);
+  const elite = {
+    id: 'ellipsoid',
+    genotypeHex: '00',
+    contextSource: [],
+    score: morphology.scores.quality,
+    verified: true,
+    morphology,
+  };
+  assert.equal(archive.insert(elite), true);
+  assert.equal(archive.size, 1);
+  assert.equal(archive.champion(), elite);
+  assert.equal(archive.entries()[0].nicheKey, morphologyNicheKey(morphology));
+  assert.equal(archive.insert({ ...elite, id: 'weaker', score: elite.score - 1 }), false);
+  assert.equal(archive.insert({ ...elite, id: 'provisional', verified: false, score: elite.score + 1 }), false);
+}
+
+{
+  const lanes = Array.from({ length: 100 }, (_, index) => mutationLane(index, 100));
+  assert.equal(lanes.filter((lane) => lane === 'local').length, 45);
+  assert.equal(lanes.filter((lane) => lane === 'medium').length, 25);
+  assert.equal(lanes.filter((lane) => lane === 'broad').length, 15);
+  assert.equal(lanes.filter((lane) => lane === 'fresh').length, 15);
+}
+
+console.log('primitive evolution invariants passed');

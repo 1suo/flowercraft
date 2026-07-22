@@ -9,17 +9,12 @@ function evolutionControlPlugin() {
   const controlPath = resolve("public/evolution/control.json");
   const lockPath = resolve(".tmp/evolution.pid");
   let evaluatorProcess = null;
-  const fitnessOptions = {
-    fitnessBandsWeight: { arg: "fitness-bands", default: 2.2, min: 0, max: 3 },
-    fitnessLobesWeight: { arg: "fitness-lobes", default: 1.5, min: 0, max: 3 },
-    fitnessOrderWeight: { arg: "fitness-order", default: 2, min: 0, max: 3 },
-    fitnessDevelopmentWeight: { arg: "fitness-development", default: 1.4, min: 0, max: 3 },
-    fitnessColorGradientWeight: { arg: "fitness-color-gradient", default: 0.8, min: 0, max: 3 },
-    bandCountTarget: { arg: "band-count", default: 10, min: 3, max: 24 },
-    bandSizeDirection: { arg: "band-size-direction", default: 0.25, min: -1, max: 1 },
-    bandSizeChangeRate: { arg: "band-size-change-rate", default: 0.18, min: 0, max: 0.8 },
-    lobeCountTarget: { arg: "lobe-count", default: 5, min: 1, max: 12 },
-    colorGradientTarget: { arg: "color-gradient-target", default: 0.35, min: 0, max: 1 },
+  const criteriaOptions = {
+    targetVertices: { arg: "target-vertices", default: 800, min: 500, max: 1000 },
+    maxAge: { arg: "max-age", default: 300, min: 50, max: 600 },
+    convergenceWeight: { arg: "convergence-weight", default: 0.25, min: 0, max: 1 },
+    symmetryWeight: { arg: "symmetry-weight", default: 0.30, min: 0, max: 1 },
+    repetitionWeight: { arg: "repetition-weight", default: 0.20, min: 0, max: 1 },
   };
 
   const writeJson = (path, data) => {
@@ -85,16 +80,16 @@ function evolutionControlPlugin() {
     req.on("error", reject);
   });
 
-  const sanitizeFitness = (source = {}) => Object.fromEntries(
-    Object.entries(fitnessOptions).map(([key, spec]) => {
+  const sanitizeCriteria = (source = {}) => Object.fromEntries(
+    Object.entries(criteriaOptions).map(([key, spec]) => {
       const raw = Number.isFinite(Number(source[key])) ? Number(source[key]) : spec.default;
       const value = Math.max(spec.min, Math.min(spec.max, raw));
       return [key, value];
     }),
   );
 
-  const fitnessArgs = (fitness = {}) => Object.entries(sanitizeFitness(fitness))
-    .flatMap(([key, value]) => [`--${fitnessOptions[key].arg}=${value}`]);
+  const criteriaArgs = (criteria = {}) => Object.entries(sanitizeCriteria(criteria))
+    .flatMap(([key, value]) => [`--${criteriaOptions[key].arg}=${value}`]);
 
   return {
     name: "edenica-evolution-control",
@@ -122,12 +117,12 @@ function evolutionControlPlugin() {
           }
 
           if (action === "run") {
-            const fitness = sanitizeFitness(body.fitness);
-            writeJson(controlPath, { command: "run", fitness, updatedAt: new Date().toISOString() });
+            const criteria = sanitizeCriteria(body.criteria || body.fitness);
+            writeJson(controlPath, { command: "run", criteria, updatedAt: new Date().toISOString() });
             const existingPid = clearDeadLock();
             if (!existingPid) {
               mkdirSync(dirname(lockPath), { recursive: true });
-              evaluatorProcess = spawn(process.execPath, ["scripts/evaluate-topology.mjs", ...fitnessArgs(fitness)], {
+              evaluatorProcess = spawn(process.execPath, ["scripts/evaluate-topology.mjs", ...criteriaArgs(criteria)], {
                 cwd: process.cwd(),
                 stdio: "inherit",
               });
