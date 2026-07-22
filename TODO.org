@@ -1007,7 +1007,7 @@
      Status: WAITING
 
 ** Evolution Selection Criteria [WAITING]
-   Select orderly closed meshes through integrity gates and configurable banded morphology.
+   Select mature closed meshes through hard topology/geometry gates, connected parametric-part canonicality, symmetry, repetition, and MAP-Elites diversity.
 
 *** Agent Notes
      [2026-07-07] Implemented lobed-body topology and chemistry selection
@@ -1021,6 +1021,13 @@
      Files changed: scripts/evaluate-topology.mjs, scripts/core-invariants.mjs, src/components/evolution/EvolutionTab.vue, vite.config.js
      Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), src/components/evolution/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), TODO.org
      Notes: Added hard integrity eligibility, saturating size, root-distance band profiles with configurable count/direction/change rate, connected terminal lobes with target count and branch localization, topology order, sparse-snapshot development, and band-coherent color gradients. Removed runtime execution of saturated beauty/chemistry/context criteria and per-step cell instrumentation. Evaluation remains biological-graph-only: no renderer, XPBD, coordinate relaxation, or collision scoring participates.
+     Status: WAITING
+
+*** Agent Notes
+     [2026-07-23] Replaced band targets with primitive-guided topology evolution
+     Files changed: .gitignore, package.json, scripts/core-invariants.mjs, scripts/evaluate-topology.mjs, scripts/evolution/{mesh-analysis,primitive-library,primitive-fit,map-elites}.mjs, scripts/primitive-evolution-invariants.mjs, src/components/FlowerRenderer.vue, src/components/evolution/EvolutionTab.vue, vite.config.js
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), scripts/evolution/README.md (CODE level), src/components/README.md (COMPONENT level), src/components/evolution/README.md (COMPONENT level), src/data/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), TODO.org
+     Notes: Added 800-vertex maturity with 500-vertex fallback, sparse handoff/CPU-XPBD embeddings, closed-manifold and nonlocal-intersection hard gates, persistent geodesic body/terminal regions, band DP, ten parametric primitive families with unknown fallback, symmetry/repeated-part scoring, full-verification promotion, and configuration-hashed MAP-Elites checkpoints. Mutation still changes only genotype/context. Evolution controls now expose maturity and convergence/symmetry/repetition weights; public best records include a signature-guarded selectable part overlay while bundled examples stay compact. Focused primitive invariants and Vue typechecking pass; the broader core suite reaches an unrelated pre-existing topology-context assertion after its evolution contracts pass.
      Status: WAITING
 
 ** Flower Renderer Visual Grounding [WAITING]
