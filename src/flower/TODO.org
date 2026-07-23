@@ -284,6 +284,13 @@
     Status: WAITING
 
 *** Agent Notes
+    [2026-07-23] Completed merge-tree cuts and source-guided clean remeshing
+    Files changed: scripts/evaluate-topology.mjs, scripts/evolution/mesh-analysis.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/primitive-library.mjs, scripts/primitive-evolution-invariants.mjs
+    Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Budgeted persistent simplification now retains at most 16 strongest tips for the 32-part limit, reserves leaf cuts before ancestors, chooses each subtree cut by supported root-side width expansion, and prunes undersized exclusive regions. Selected references retain independent triangle-first connectivity but are re-embedded from exact source cut-loop centers/radii plus graph-farthest tip or fixed-root anchors. The 507-vertex scratch candidate produced a complete valid 13-node/depth-3 tree with no regions below 23 faces; all remesh openings matched source loop centers. Topology fit remains geometry-, density-, and symmetry-independent. Code commit: 1832e35. Focused topology invariants, all 309 MVP tests, and Vue typechecking pass; the broad core suite still stops at its pre-existing topology-context neighbor-count assertion.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-19] Published renderer-consistent thumbnails through Supabase
     Files changed: .env.production.example, .env.staging.example, api/_utils/ipfs.ts, api/_utils/mintPending.ts, api/_utils/previews.ts, api/_utils/tonCatalog.ts, api/lineages.ts, api/previews.ts, src/components/FlowerRenderer.vue, src/components/lab/LineageTreeDialog.vue, src/components/lab/PhylogeneticTree.vue, src/components/lab/PhytoLab.vue, src/components/market/DnaItem.vue, src/components/market/LineageGraph.vue, src/components/ui/FlowerThumbnail.vue, src/contracts/preview.js, src/store/devSession.js, src/store/flowerStore.js, src/store/index.js, src/store/lineageStore.js, src/store/previewStore.js, tests/e2e/chainCopyJourney.spec.ts, tests/mvp/devSession.spec.ts, tests/mvp/ipfs.spec.ts, tests/mvp/mintPending.spec.ts, tests/mvp/previewClient.spec.ts, tests/mvp/previews.spec.ts, tests/mvp/tonCatalogContracts.spec.ts
     Docs updated: README.md, api/README.md, api/_utils/README.md, src/components/README.md, src/components/lab/README.md, src/components/market/README.md, src/contracts/README.md, src/contracts/SPEC.md, src/store/README.md, supabase/README.md, src/flower/TODO.org
