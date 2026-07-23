@@ -456,6 +456,34 @@ export const useLineageStore = defineStore('lineage', () => {
     return local;
   };
 
+  const commitMutationCandidate = async ({
+    parent,
+    flower,
+    contextOverrideSource = null,
+    requestId,
+    batchId,
+    candidateId,
+    nodeId,
+  }) => {
+    if (!parent?.id || !flower?.genotype) throw new Error('The mutation candidate is unavailable.');
+    const selectedContextId = String(parent.selectedContextId || parent.effectiveContextId || '');
+    if (!selectedContextId && !contextOverrideSource?.length) {
+      throw new Error('The parent selected context is unavailable.');
+    }
+    const result = await mainStore.lineageAction('commitMutationCandidate', {
+      requestId,
+      batchId,
+      candidateId,
+      nodeId,
+      parentNodeId: parent.id,
+      genotypeHex: flower.genotype.toHexString(),
+      selectedContextId,
+      contextSource: contextOverrideSource?.length ? clone(contextOverrideSource) : null,
+    });
+    const contextSource = contextOverrideSource?.length ? contextOverrideSource : parent.contextSource;
+    return storeNode(result.node, flower, contextSource);
+  };
+
   const relinkContext = async (node, contextSource, options = {}) => {
     if (!node) throw new Error('Select a genotype before changing its context.');
     node = await ensurePersisted(node.id);
@@ -808,6 +836,7 @@ export const useLineageStore = defineStore('lineage', () => {
     commitRootDraft,
     createRoot,
     createChild,
+    commitMutationCandidate,
     relinkContext,
     clearContext,
     removeContextVariant,

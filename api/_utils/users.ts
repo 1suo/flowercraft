@@ -1,9 +1,14 @@
 import crypto from 'node:crypto';
 import { TelegramUser } from './auth.js';
-import { ECONOMY, TASKS, growthRefillCost, leagueForPollen, nextUtcDay, resourceLimits, utcDayKey } from './economy.js';
+import { ECONOMY, growthRefillCost, leagueForPollen, nextUtcDay, resourceLimits, utcDayKey } from './economy.js';
 import { Database, Transaction } from './database.js';
 import { canonicalTonAddress } from '../../src/contracts/tonAddress.js';
-import { projectTaskState } from '../../src/contracts/progression.js';
+import {
+  LAUNCH_TASK_VERSION,
+  claimedTaskIds,
+  projectTaskState,
+} from '../../src/contracts/progression.js';
+import { normalizeOnboardingRecord, projectOnboardingState } from '../../src/contracts/onboarding.js';
 
 export type UserRecord = Record<string, any>;
 
@@ -70,8 +75,16 @@ export function createUserRecord(user: TelegramUser, now = Date.now()): UserReco
     qualifiedReferralCount: 0,
     acceptedGenerations: 0,
     mintedLineages: 0,
-    taskIndex: 0,
-    taskProgress: { maxAge: 0, maxCells: 0, mintedLineages: 0, acceptedGenerations: 0 },
+    taskVersion: LAUNCH_TASK_VERSION,
+    claimedTaskIds: [],
+    taskProgress: {
+      maxAge: 0,
+      maxCells: 0,
+      mintedLineages: 0,
+      acceptedGenerations: 0,
+      gardenPlacements: 0,
+    },
+    onboarding: normalizeOnboardingRecord({}, {}, now),
     unreadNotifications: 0,
     walletAddress: null,
     gardenSpotCount: 1,
@@ -124,13 +137,24 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
     qualifiedReferralCount: nonNegativeInteger(source.qualifiedReferralCount),
     acceptedGenerations: nonNegativeInteger(source.acceptedGenerations),
     mintedLineages: nonNegativeInteger(source.mintedLineages),
-    taskIndex: nonNegativeInteger(source.taskIndex, TASKS.length),
+    taskVersion: LAUNCH_TASK_VERSION,
+    claimedTaskIds: claimedTaskIds(
+      Array.isArray(source.claimedTaskIds) ? source.claimedTaskIds : source.taskIndex,
+    ),
     taskProgress: {
       maxAge: nonNegativeInteger(source.taskProgress?.maxAge),
       maxCells: nonNegativeInteger(source.taskProgress?.maxCells),
-      mintedLineages: nonNegativeInteger(source.taskProgress?.mintedLineages),
-      acceptedGenerations: nonNegativeInteger(source.taskProgress?.acceptedGenerations),
+      mintedLineages: Math.max(
+        nonNegativeInteger(source.taskProgress?.mintedLineages),
+        nonNegativeInteger(source.mintedLineages),
+      ),
+      acceptedGenerations: Math.max(
+        nonNegativeInteger(source.taskProgress?.acceptedGenerations),
+        nonNegativeInteger(source.acceptedGenerations),
+      ),
+      gardenPlacements: nonNegativeInteger(source.taskProgress?.gardenPlacements),
     },
+    onboarding: {},
     unreadNotifications: nonNegativeInteger(source.unreadNotifications),
     walletAddress: canonicalTonAddress(source.walletAddress) || null,
     // Accounts created before Garden spots were normalized receive one recovery spot.
@@ -143,6 +167,10 @@ export function rollUserRecord(source: UserRecord, now = Date.now()) {
   growth.reservedCells = Math.min(growth.reservedCells, Math.max(0, limits.growthCells - growth.usedCells));
   seeds.used = Math.min(seeds.used, limits.seeds);
   user.qualifiedReferralCount = Math.min(user.referralCount, user.qualifiedReferralCount);
+  user.onboarding = normalizeOnboardingRecord(source.onboarding, {
+    ...user.taskProgress,
+    acceptedGenerations: user.acceptedGenerations,
+  }, now);
   return user;
 }
 
@@ -159,7 +187,7 @@ export function bumpUserRevision(user: UserRecord) {
 }
 
 export function taskSnapshot(user: UserRecord) {
-  return projectTaskState(user.taskIndex, user.taskProgress);
+  return projectTaskState(user.claimedTaskIds, user.taskProgress);
 }
 
 export function userSnapshot(user: UserRecord, now = Date.now()) {
@@ -205,7 +233,98 @@ export function userSnapshot(user: UserRecord, now = Date.now()) {
     unreadNotifications: rolled.unreadNotifications,
     league,
     task: taskSnapshot(rolled),
+    onboarding: projectOnboardingState(rolled.onboarding, {
+      ...rolled.taskProgress,
+      acceptedGenerations: rolled.acceptedGenerations,
+    }, now),
   };
+}
+
+export type PendingNotification = {
+  userId: string;
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+};
+
+export function applyAcceptedGeneration(
+  user: UserRecord,
+  userId: string,
+  referrerSource: UserRecord | null,
+  now = Date.now(),
+) {
+  const limits = resourceLimits(Boolean(user.license?.active));
+  if (user.seeds.used >= limits.seeds) {
+    throw new Error('No mutation seeds remain today');
+  }
+  user.seeds.used += 1;
+  user.acceptedGenerations += 1;
+  user.taskProgress.acceptedGenerations = user.acceptedGenerations;
+  user.onboarding = normalizeOnboardingRecord(user.onboarding, user.taskProgress, now);
+
+  const notifications: PendingNotification[] = [];
+  let rewardCoins = 0;
+  let referrer: UserRecord | null = null;
+
+  if (user.acceptedGenerations % ECONOMY.generationMilestoneEvery === 0) {
+    rewardCoins += ECONOMY.generationMilestoneCoins;
+    notifications.push({
+      userId,
+      id: `generation-${user.acceptedGenerations}`,
+      type: 'generation',
+      title: 'Generation milestone',
+      message: `Generation ${user.acceptedGenerations} awarded ${ECONOMY.generationMilestoneCoins} coins.`,
+    });
+  }
+
+  if (referrerSource) {
+    referrer = rollUserRecord(referrerSource, now);
+    if (!user.referralRewarded) {
+      user.referralRewarded = true;
+      referrer.coins += ECONOMY.referralCoins;
+      referrer.unreadNotifications += 1;
+      rewardCoins += ECONOMY.referralCoins;
+      notifications.push({
+        userId,
+        id: `referral-reward-${user.acceptedGenerations}`,
+        type: 'referral',
+        title: 'Referral reward',
+        message: `You and your inviter received ${ECONOMY.referralCoins} coins.`,
+      });
+      notifications.push({
+        userId: String(referrer.id),
+        id: `referral-active-${userId}`,
+        type: 'referral',
+        title: 'Referral active',
+        message: `${user.name} accepted a generation. You both received ${ECONOMY.referralCoins} coins.`,
+      });
+    }
+    if (user.acceptedGenerations === ECONOMY.qualifiedReferralGenerations) {
+      referrer.qualifiedReferralCount = Math.max(0, Number(referrer.qualifiedReferralCount) || 0) + 1;
+      referrer.unreadNotifications += 1;
+      notifications.push({
+        userId: String(referrer.id),
+        id: `referral-qualified-${userId}`,
+        type: 'referral',
+        title: 'Referral qualified',
+        message: `${user.name} reached ${ECONOMY.qualifiedReferralGenerations} generations.`,
+      });
+      if (referrer.qualifiedReferralCount >= ECONOMY.licenseReferralCount && !referrer.license?.active) {
+        referrer.license = { active: true, source: 'qualified-referrals', grantedAt: now };
+        notifications.push({
+          userId: String(referrer.id),
+          id: 'license-qualified-referrals',
+          type: 'license',
+          title: 'License unlocked',
+          message: `${ECONOMY.licenseReferralCount} qualified referrals unlocked the Edenica License.`,
+        });
+      }
+    }
+  }
+
+  user.coins += rewardCoins;
+  return { user, referrer, rewardCoins, notifications };
 }
 
 export function sameUserSnapshotContent(left: Record<string, any>, right: Record<string, any>) {

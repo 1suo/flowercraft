@@ -100,6 +100,13 @@ export const useStore = defineStore('main', () => {
     link: referralLink.value,
   }));
   const task = computed(() => snapshot.value?.task || { complete: false, current: null, upcoming: [] });
+  const onboarding = computed(() => snapshot.value?.onboarding || {
+    version: 1,
+    status: 'active',
+    stage: 'grow',
+    dismissedTipIds: [],
+    completedAt: null,
+  });
   const league = computed(() => snapshot.value?.league || POLLEN_LEAGUES[0]);
   const authenticated = computed(() => authStatus.value === 'ready' && Boolean(snapshot.value));
   const paymentsAvailable = computed(() => authenticated.value && openInvoice.isAvailable());
@@ -532,6 +539,21 @@ export const useStore = defineStore('main', () => {
     shareURL(referral.value.link, 'Grow a chemical flower with me in Edenica.');
   };
 
+  const trackProductEvent = async (name, properties = {}, eventId = '') => {
+    if (!authenticated.value) return false;
+    if (usingDevelopmentSession.value) return true;
+    const id = String(eventId || `${name}_${globalThis.crypto.randomUUID()}`);
+    try {
+      await apiFetch('/api/events', {
+        method: 'POST',
+        body: JSON.stringify({ name, eventId: id, properties }),
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   return {
     snapshot,
     authStatus,
@@ -553,6 +575,7 @@ export const useStore = defineStore('main', () => {
     tonWalletProofStatus,
     tonWalletProofError,
     task,
+    onboarding,
     league,
     leaderboard,
     leaderboardLoading,
@@ -579,5 +602,6 @@ export const useStore = defineStore('main', () => {
     markNotificationsRead,
     purchaseProduct,
     shareReferral,
+    trackProductEvent,
   };
 });

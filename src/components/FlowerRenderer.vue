@@ -1,6 +1,10 @@
 <template>
   <div class="relative w-full h-full">
     <div ref="rendererContainer" class="w-full h-full"></div>
+    <div v-if="renderFailure && !sharedRenderSurface" class="renderer-failure" role="status">
+      <strong>Graphics unavailable</strong>
+      <span>{{ renderFailure }}</span>
+    </div>
     
     <LabPanel 
       v-if="showControls"
@@ -42,6 +46,7 @@ import {
 } from "../contracts/preview.js";
 import { useFlowerStore } from "../store/flowerStore.js";
 import { useUiStore } from "../store/uiStore";
+import { acquireMutationPreviewPermit } from "../flower/mutationPreviewScheduler.js";
 import LabPanel from "./lab/LabPanel.vue";
 
 const legacyPhysicsBackend = config.physics?.backend;
@@ -133,6 +138,18 @@ const props = defineProps({
     type: Boolean,
     default: true,
   },
+  sharedRenderSurface: {
+    type: Object,
+    default: null,
+  },
+  renderSurfaceId: {
+    type: String,
+    default: '',
+  },
+  mutationPreviewPriority: {
+    type: Number,
+    default: 0,
+  },
   morphologyOverlay: {
     type: Object,
     default: null,
@@ -143,7 +160,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "toggle-panel", "regrow-flower", "open-garden", "specimen-change", "camera-change"]);
+const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "toggle-panel", "regrow-flower", "open-garden", "specimen-change", "camera-change", "lifecycle-change"]);
 
 const rendererContainer = ref(null);
 const flowerStore = useFlowerStore();
@@ -184,6 +201,10 @@ const gpuDebugInfo = ref({
   appliedDelta: 0,
 });
 const gpuError = ref(null);
+let mutationPreviewPermitRelease = null;
+let mutationPreviewPermitTimer = 0;
+let componentDisposed = false;
+const renderFailure = ref('');
 
 const flowerStats = computed(() => {
   if (!flower.value) return { cellCount: 0, age: 0, geneExecPercent: 0 };
@@ -223,6 +244,70 @@ const gpuStatus = computed(() => ({
   error: gpuError.value
 }));
 
+const lifecycleState = computed(() => {
+  const unavailable = String(physicsBackend.value || '').includes('unavailable');
+  if (unavailable && stopped.value) {
+    return { status: 'failed', age: flowerStats.value.age, error: gpuError.value || 'Flower relaxation is unavailable.' };
+  }
+  if (isGrowing.value) return { status: 'growing', age: flowerStats.value.age, error: '' };
+  if (!graphData.value?.nodes?.length) return { status: 'preparing', age: flowerStats.value.age, error: '' };
+  const alpha = Number(gpuDebugInfo.value.alpha);
+  if (stopped.value || (Number.isFinite(alpha) && alpha <= GPU_ALPHA_MIN)) {
+    return { status: 'ready', age: flowerStats.value.age, error: '' };
+  }
+  return { status: 'relaxing', age: flowerStats.value.age, error: '' };
+});
+
+function releaseMutationPreviewPermit() {
+  window.clearTimeout(mutationPreviewPermitTimer);
+  mutationPreviewPermitTimer = 0;
+  mutationPreviewPermitRelease?.();
+  mutationPreviewPermitRelease = null;
+}
+
+function holdMutationPreviewPermit(release) {
+  mutationPreviewPermitRelease = release;
+  mutationPreviewPermitTimer = window.setTimeout(releaseMutationPreviewPermit, 20_000);
+}
+
+function releaseSettledMutationPhysics() {
+  if (!props.sharedRenderSurface || !USE_XPBD_GPU) return;
+  stopped.value = true;
+  xpbdLoopGeneration++;
+  if (xpbdGpuRafId !== null) {
+    cancelAnimationFrame(xpbdGpuRafId);
+    xpbdGpuRafId = null;
+  }
+  if (xpbdGpuUpdateTimer !== null) {
+    clearTimeout(xpbdGpuUpdateTimer);
+    xpbdGpuUpdateTimer = null;
+  }
+  xpbdGpuGraphsByVersion.clear();
+  xpbdGpuPendingGraph = null;
+  xpbdGpuTopologyDirty = false;
+  if (xpbdGpuWorker) {
+    const settledWorker = xpbdGpuWorker;
+    xpbdGpuWorker = null;
+    xpbdGpuWorkerReady = false;
+    xpbdGpuWorkerInitializing = false;
+    settledWorker.onmessage = null;
+    settledWorker.onerror = null;
+    try { settledWorker.postMessage({ type: 'dispose' }); } catch {}
+    window.setTimeout(() => settledWorker.terminate(), 50);
+  }
+  if (physicsXPBDGPU) {
+    physicsXPBDGPU.dispose();
+    physicsXPBDGPU = null;
+    xpbdGpuMainRunning = false;
+    xpbdGpuMainPendingSyncAlpha = null;
+  }
+  if (xpbdGpuDevice) {
+    xpbdGpuDevice.destroy?.();
+    xpbdGpuDevice = null;
+  }
+  physicsBackend.value = 'GPU XPBD settled';
+}
+
 const derivedGenomeLength = computed(() => (
   props.flower?.genotype?.getLinearLength?.()
   || flower.value.genotype?.getLinearLength?.()
@@ -243,11 +328,20 @@ let applyingSharedCamera = false;
 let framingCamera = false;
 let compactFrameDistance = 0;
 let webglContextLost = false;
+let sharedSurfaceUnregister = null;
 let gpuLoopGeneration = 0;
 let xpbdLoopGeneration = 0;
 let THROTTLE = 0;
 const transferBlinks = new Map();
 let particleFrameStartMs = performance.now();
+
+watch(lifecycleState, (state) => {
+  emit('lifecycle-change', state);
+  if (props.sharedRenderSurface && (state.status === 'ready' || state.status === 'failed')) {
+    releaseMutationPreviewPermit();
+    if (state.status === 'ready') releaseSettledMutationPhysics();
+  }
+}, { deep: true, immediate: true });
 
 function normalizeGrowSteps(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -262,8 +356,16 @@ function initialGrowAge() {
     ?? 0;
 }
 
-function handleGrow(amount, maxNewCells = null) {
+async function handleGrow(amount, maxNewCells = null) {
   if (!bioWorker.value || isGrowing.value) return Promise.resolve({ ...flowerStats.value, actualCells: 0 });
+  if (props.sharedRenderSurface && !mutationPreviewPermitRelease) {
+    const release = await acquireMutationPreviewPermit(props.mutationPreviewPriority);
+    if (componentDisposed) {
+      release();
+      return { ...flowerStats.value, actualCells: 0 };
+    }
+    holdMutationPreviewPermit(release);
+  }
   const steps = normalizeGrowSteps(amount) ?? normalizeGrowSteps(flowerStore.mutationAutoGrowAge) ?? 1;
   if (steps <= 0) return Promise.resolve({ ...flowerStats.value, actualCells: 0 });
   isGrowing.value = true;
@@ -456,6 +558,7 @@ function markRenderDirty() {
 function handleWebGLContextLost(event) {
   event.preventDefault();
   webglContextLost = true;
+  renderFailure.value = 'The graphics context was interrupted.';
   stopped.value = true;
   if (props.publishStatus) {
     uiStore.updateSimulationStatus({
@@ -469,6 +572,7 @@ function handleWebGLContextLost(event) {
 
 function handleWebGLContextRestored() {
   webglContextLost = false;
+  renderFailure.value = '';
   markRenderDirty();
 }
 
@@ -481,6 +585,19 @@ function disposeRendererContext() {
   renderer.forceContextLoss?.();
   canvas?.parentNode?.removeChild(canvas);
   renderer = null;
+}
+
+function disposeSceneResources() {
+  scene?.traverse?.((object) => {
+    object.geometry?.dispose?.();
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    materials.filter(Boolean).forEach((material) => {
+      for (const value of Object.values(material)) {
+        if (value?.isTexture) value.dispose?.();
+      }
+      material.dispose?.();
+    });
+  });
 }
 
 function analyzeRootComponent(nodes = [], links = []) {
@@ -786,7 +903,7 @@ function currentCameraSyncState() {
 }
 
 function applySharedCameraState(state) {
-  if (props.cameraSyncActive) return;
+  if (props.cameraSyncActive && !props.sharedRenderSurface) return;
   if (!camera || !controls || !state) return;
   const direction = finiteVector(state.direction);
   const zoom = Number(state.zoom);
@@ -833,6 +950,17 @@ function frameCameraToGraph({ force = false } = {}) {
     sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov * 0.5)) * padding,
   );
   compactFrameDistance = distance;
+  if (props.sharedRenderSurface) {
+    framingCamera = true;
+    controls.target.copy(sphere.center);
+    applySharedCameraState(props.sharedCameraState || {
+      direction: { x: 1, y: 0.72, z: 1 },
+      zoom: 1,
+      distance,
+    });
+    framingCamera = false;
+    return;
+  }
   if (cameraUserControlled && !force) return;
   framingCamera = true;
   controls.target.copy(sphere.center);
@@ -1830,21 +1958,36 @@ onMounted(async () => {
   const wantsWorker = USE_WORKER;
   const gpuOk = wantsXPBD || wantsWorker ? false : await initGPU();
   
-  renderer = new THREE.WebGLRenderer({
-    antialias: !props.compactFrame,
-    alpha: props.transparent,
-    powerPreference: props.compactFrame ? 'low-power' : 'high-performance',
-  });
-  renderer.domElement.addEventListener('webglcontextlost', handleWebGLContextLost, false);
-  renderer.domElement.addEventListener('webglcontextrestored', handleWebGLContextRestored, false);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, props.compactFrame ? 1.25 : 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1;
-  renderer.shadowMap.enabled = false;
-  rendererContainer.value.appendChild(renderer.domElement);
+  try {
+    renderer = props.sharedRenderSurface
+      ? props.sharedRenderSurface.getRenderer()
+      : new THREE.WebGLRenderer({
+        antialias: !props.compactFrame,
+        alpha: props.transparent,
+        powerPreference: props.compactFrame ? 'low-power' : 'high-performance',
+      });
+  } catch {
+    renderer = null;
+  }
+  if (!renderer) {
+    renderFailure.value = 'WebGL could not be initialized on this device.';
+    gpuError.value = renderFailure.value;
+    physicsBackend.value = 'Renderer unavailable';
+    stopped.value = true;
+    return;
+  }
+  if (!props.sharedRenderSurface) {
+    renderer.domElement.addEventListener('webglcontextlost', handleWebGLContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', handleWebGLContextRestored, false);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, props.compactFrame ? 1.25 : 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1;
+    renderer.shadowMap.enabled = false;
+    rendererContainer.value.appendChild(renderer.domElement);
+  }
   const initialSize = getRendererSize();
-  renderer.setSize(initialSize.width, initialSize.height);
+  if (!props.sharedRenderSurface) renderer.setSize(initialSize.width, initialSize.height);
 
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(
@@ -1859,9 +2002,24 @@ onMounted(async () => {
   addFlowerStudioLights(scene, camera);
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
+  controls.enabled = !props.sharedRenderSurface;
   controls.addEventListener('change', handleControlsChange);
+  if (props.sharedRenderSurface) {
+    sharedSurfaceUnregister = props.sharedRenderSurface.register(
+      props.renderSurfaceId || String(props.flower?.id || ''),
+      { scene, camera, element: rendererContainer.value },
+    );
+  }
 
   initBloomPipeline(initialSize);
+  if (props.sharedRenderSurface) {
+    const release = await acquireMutationPreviewPermit(props.mutationPreviewPriority);
+    if (componentDisposed) {
+      release();
+      return;
+    }
+    holdMutationPreviewPermit(release);
+  }
   initBioWorker();
 
   if (USE_XPBD_GPU) {
@@ -1954,14 +2112,17 @@ const onMouseClick = (event) => {
 function handleResize() {
   if (!renderer || !camera || !rendererContainer.value) return;
   const size = getRendererSize();
-  renderer.setSize(size.width, size.height);
+  if (!props.sharedRenderSurface) renderer.setSize(size.width, size.height);
   camera.aspect = size.width / size.height;
   camera.updateProjectionMatrix();
-  resizeBloomPipeline(size);
+  if (!props.sharedRenderSurface) resizeBloomPipeline(size);
+  else props.sharedRenderSurface.requestRender();
   markRenderDirty();
 }
 
 onUnmounted(() => {
+  componentDisposed = true;
+  releaseMutationPreviewPermit();
   stopped.value = true;
   gpuLoopGeneration++;
   xpbdLoopGeneration++;
@@ -2033,8 +2194,12 @@ onUnmounted(() => {
     controls.dispose();
     controls = null;
   }
+  disposeSceneResources();
   scene?.clear();
-  disposeRendererContext();
+  sharedSurfaceUnregister?.();
+  sharedSurfaceUnregister = null;
+  if (!props.sharedRenderSurface) disposeRendererContext();
+  else renderer = null;
 });
 
 watch(
@@ -3204,6 +3369,7 @@ defineExpose({
   getSpecimenSnapshot,
   captureThumbnail,
   isGrowing,
+  getLifecycleState: () => ({ ...lifecycleState.value }),
 });
 
 function animate() {
@@ -3219,8 +3385,24 @@ function animate() {
   renderDirty = false;
   if (composer) {
     composer.render();
+  } else if (props.sharedRenderSurface) {
+    props.sharedRenderSurface.requestRender();
   } else {
     renderer.render(scene, camera);
   }
 }
 </script>
+
+<style scoped>
+.renderer-failure {
+  @apply pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 bg-dark-950 px-5 text-center;
+}
+
+.renderer-failure strong {
+  @apply font-mono text-[10px] uppercase text-white/80;
+}
+
+.renderer-failure span {
+  @apply text-[9px] text-white/40;
+}
+</style>

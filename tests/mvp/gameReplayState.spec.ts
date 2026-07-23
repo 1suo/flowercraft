@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import gameApiSource from '../../api/game.ts?raw';
+import usersSource from '../../api/_utils/users.ts?raw';
 
 describe('game event replay state', () => {
   it('revisions and persists visible rollover before returning an idempotent result', () => {
@@ -12,6 +13,7 @@ describe('game event replay state', () => {
   });
 
   it('revisions an inviter only when their visible state changes', () => {
-    expect(gameApiSource).toMatch(/referrerSource = referrerDoc\.data\(\)[\s\S]*hasVisibleUserChange\(referrerSource, referrer, now\)[\s\S]*bumpUserRevision\(referrer\)[\s\S]*tx\.set\(referrerDoc\.ref, referrer\)/);
+    expect(usersSource).toMatch(/if \(referrerSource\)[\s\S]*referrer = rollUserRecord\(referrerSource, now\)/);
+    expect(gameApiSource).toMatch(/hasVisibleUserChange\(referrerSource \|\| \{\}, accepted\.referrer, now\)[\s\S]*bumpUserRevision\(accepted\.referrer\)[\s\S]*tx\.set\(referrerDoc\.ref, accepted\.referrer\)/);
   });
 });

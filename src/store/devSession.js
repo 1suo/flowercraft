@@ -1,4 +1,12 @@
-import { POLLEN_LEAGUES, projectTaskState } from '../contracts/progression.js';
+import {
+  POLLEN_LEAGUES,
+  claimedTaskIds,
+  projectTaskState,
+} from '../contracts/progression.js';
+import {
+  ONBOARDING_TIP_IDS,
+  normalizeOnboardingRecord,
+} from '../contracts/onboarding.js';
 import { sha256_sync } from '@ton/crypto';
 import { ECONOMY, growthRefillCost, nextUtcDay, resourceLimits, utcDayKey } from '../contracts/economy.js';
 import {
@@ -48,8 +56,14 @@ const DEVELOPMENT_SESSION_VERSION = 2;
 const DEVELOPMENT_SESSION_KEY = 'edenica:development-session:v2';
 
 export function createDevelopmentSession(now = Date.now(), options = {}) {
-  let developmentTaskIndex = 0;
-  let developmentTaskProgress = { maxAge: 0, maxCells: 0, mintedLineages: 0, acceptedGenerations: 0 };
+  let developmentClaimedTaskIds = [];
+  let developmentTaskProgress = {
+    maxAge: 0,
+    maxCells: 0,
+    mintedLineages: 0,
+    acceptedGenerations: 0,
+    gardenPlacements: 0,
+  };
   const defaultSnapshot = {
     id: 'dev-gardener',
     name: 'Development Garden',
@@ -68,7 +82,8 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     walletAddress: null,
     unreadNotifications: 0,
     league: { ...POLLEN_LEAGUES[0] },
-    task: projectTaskState(developmentTaskIndex, developmentTaskProgress),
+    task: projectTaskState(developmentClaimedTaskIds, developmentTaskProgress),
+    onboarding: normalizeOnboardingRecord({}, developmentTaskProgress, now),
   };
   const snapshot = clone(defaultSnapshot);
   const metadata = { referralLink: null };
@@ -78,8 +93,14 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     Object.assign(snapshot, clone(defaultSnapshot));
     metadata.referralLink = null;
     dailyBonusDay = null;
-    developmentTaskIndex = 0;
-    developmentTaskProgress = { maxAge: 0, maxCells: 0, mintedLineages: 0, acceptedGenerations: 0 };
+    developmentClaimedTaskIds = [];
+    developmentTaskProgress = {
+      maxAge: 0,
+      maxCells: 0,
+      mintedLineages: 0,
+      acceptedGenerations: 0,
+      gardenPlacements: 0,
+    };
   };
   const contexts = new Map();
   const nodes = new Map();
@@ -164,17 +185,35 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       sequence = Math.max(0, Number(saved.sequence) || 0);
       gardenSpotCount = Math.max(1, Number(saved.gardenSpotCount) || 1);
       gardenPlacementRevision = Math.max(0, Math.floor(Number(saved.gardenPlacementRevision) || 0));
-      developmentTaskIndex = Math.max(0, Math.floor(Number(saved.developmentTaskIndex ?? snapshot.task?.index) || 0));
+      developmentClaimedTaskIds = claimedTaskIds(
+        saved.developmentClaimedTaskIds
+          || snapshot.task?.claimedTaskIds
+          || saved.developmentTaskIndex
+          || snapshot.task?.index,
+      );
       developmentTaskProgress = {
         ...developmentTaskProgress,
         ...(saved.developmentTaskProgress || {}),
-        mintedLineages: Math.max(0, Number(saved.developmentTaskProgress?.mintedLineages ?? snapshot.mintedLineages) || 0),
-        acceptedGenerations: Math.max(0, Number(saved.developmentTaskProgress?.acceptedGenerations ?? snapshot.acceptedGenerations) || 0),
+        mintedLineages: Math.max(
+          0,
+          Number(saved.developmentTaskProgress?.mintedLineages) || 0,
+          Number(snapshot.mintedLineages) || 0,
+        ),
+        acceptedGenerations: Math.max(
+          0,
+          Number(saved.developmentTaskProgress?.acceptedGenerations) || 0,
+          Number(snapshot.acceptedGenerations) || 0,
+        ),
       };
       if (!saved.developmentTaskProgress && snapshot.task?.current?.metric) {
         developmentTaskProgress[snapshot.task.current.metric] = Math.max(0, Number(snapshot.task.current.progress) || 0);
       }
-      snapshot.task = projectTaskState(developmentTaskIndex, developmentTaskProgress);
+      snapshot.task = projectTaskState(developmentClaimedTaskIds, developmentTaskProgress);
+      snapshot.onboarding = normalizeOnboardingRecord(
+        snapshot.onboarding,
+        developmentTaskProgress,
+        now,
+      );
       rollResourceWindows();
       if (!isCompleteUserSnapshot(snapshot)) resetUserState();
     }
@@ -203,7 +242,7 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         sequence,
         gardenSpotCount,
         gardenPlacementRevision,
-        developmentTaskIndex,
+        developmentClaimedTaskIds,
         developmentTaskProgress,
       });
       if (options.storageKey) storage?.setItem(storageKey, serialized);
@@ -226,7 +265,20 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
     snapshot.growth.remaining = Math.max(0, snapshot.growth.limit - snapshot.growth.used - snapshot.growth.reserved);
     snapshot.growth.refillCost = growthRefillCost(snapshot.growth.used);
   };
-  const refreshTask = () => { snapshot.task = projectTaskState(developmentTaskIndex, developmentTaskProgress); };
+  const refreshOnboarding = () => {
+    snapshot.onboarding = normalizeOnboardingRecord(
+      snapshot.onboarding,
+      {
+        ...developmentTaskProgress,
+        acceptedGenerations: snapshot.acceptedGenerations,
+      },
+      now,
+    );
+  };
+  const refreshTask = () => {
+    snapshot.task = projectTaskState(developmentClaimedTaskIds, developmentTaskProgress);
+    refreshOnboarding();
+  };
   const updateTask = ({ age = 0, cellCount = 0 } = {}) => {
     developmentTaskProgress.maxAge = Math.max(developmentTaskProgress.maxAge, Number(age) || 0);
     developmentTaskProgress.maxCells = Math.max(developmentTaskProgress.maxCells, Number(cellCount) || 0);
@@ -336,6 +388,27 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       refreshTask();
       return complete({ acceptedGenerations: snapshot.acceptedGenerations });
     }
+    if (action === 'updateOnboarding') {
+      const current = normalizeOnboardingRecord(snapshot.onboarding, developmentTaskProgress, now);
+      if (payload.operation === 'skip') {
+        snapshot.onboarding = current.stage === 'complete' ? current : { ...current, status: 'skipped' };
+      } else if (payload.operation === 'dismiss') {
+        if (!ONBOARDING_TIP_IDS.includes(payload.tipId)) throw new Error('Onboarding tip is invalid.');
+        snapshot.onboarding = {
+          ...current,
+          dismissedTipIds: [...new Set([...current.dismissedTipIds, payload.tipId])],
+        };
+      } else if (payload.operation === 'replay') {
+        snapshot.onboarding = {
+          ...current,
+          status: current.stage === 'complete' ? 'complete' : 'active',
+          dismissedTipIds: [],
+        };
+      } else {
+        throw new Error('Onboarding operation is invalid.');
+      }
+      return complete({ operation: payload.operation });
+    }
     if (action === 'collectGarden') {
       const item = exactGardenItem(payload);
       const pollen = item.tonDnaId == null ? 0 : Math.max(0, Number(item.pendingPollen) || 0);
@@ -368,7 +441,10 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       if (payload.taskId !== snapshot.task.current.id) throw new Error('The active task changed; refresh before claiming.');
       const rewardCoins = snapshot.task.current.rewardCoins;
       snapshot.coins += rewardCoins;
-      developmentTaskIndex += 1;
+      developmentClaimedTaskIds = [...new Set([
+        ...developmentClaimedTaskIds,
+        snapshot.task.current.id,
+      ])];
       refreshTask();
       return complete({ rewardCoins });
     }
@@ -470,6 +546,121 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
         updatedAt: Date.now(),
       }));
       return { preview: clone(preview) };
+    }
+
+    if (action === 'commitMutationCandidate') {
+      const requestId = String(payload.requestId || '');
+      const batchId = String(payload.batchId || '');
+      const candidateId = String(payload.candidateId || '');
+      const nodeId = String(payload.nodeId || '');
+      const parentNodeId = String(payload.parentNodeId || '');
+      const genotypeHex = String(payload.genotypeHex || '');
+      if (!requestId || !batchId || !candidateId || !nodeId || !parentNodeId || !genotypeHex) {
+        throw new Error('The development mutation request is incomplete.');
+      }
+      const explicitSource = Array.isArray(payload.contextSource) && payload.contextSource.length
+        ? canonicalize(clone(payload.contextSource))
+        : null;
+      const contextData = explicitSource ? JSON.stringify(explicitSource) : null;
+      const selectedContextId = explicitSource
+        ? sha256Hex(contextData)
+        : String(payload.selectedContextId || '');
+      const fingerprint = sha256Hex(JSON.stringify({
+        batchId,
+        candidateId,
+        nodeId,
+        parentNodeId,
+        genotypeHex,
+        selectedContextId,
+      }));
+      const eventKey = `mutation:${requestId}`;
+      if (gameEvents.has(eventKey)) {
+        const repeated = gameEvents.get(eventKey);
+        if (repeated.fingerprint !== fingerprint) {
+          throw new Error('This mutation request id belongs to another candidate.');
+        }
+        return clone(repeated.result);
+      }
+      if (!snapshot.seeds.remaining) throw new Error('No mutation seeds remain.');
+      if (nodes.has(nodeId) || lineageObjects.has(nodeId)) {
+        throw new Error('The mutation node identity is already in use.');
+      }
+      const parent = ownedNode(parentNodeId);
+      if (!explicitSource && parent.object.selectedContextId !== selectedContextId) {
+        throw new Error('The parent selected another context; regenerate this mutation batch.');
+      }
+      if (explicitSource) {
+        const createdAt = Date.now();
+        contexts.set(selectedContextId, {
+          id: selectedContextId,
+          hash: selectedContextId,
+          name: `Generation ${Math.max(0, Number(parent.node.generation) || 0) + 1} context`,
+          source: explicitSource,
+          contextData,
+          stats: null,
+          createdAt,
+        });
+        contextObjects.set(selectedContextId, createContextObject({
+          contextId: selectedContextId,
+          ownerUserId: snapshot.id,
+          origin: CONTEXT_OBJECT_ORIGIN.LOCAL_ORIGINAL,
+          createdAt,
+          updatedAt: createdAt,
+        }));
+      } else {
+        ownedContext(selectedContextId);
+      }
+      const createdAt = Date.now();
+      const candidate = {
+        id: nodeId,
+        genotypeHex,
+        parentNodeIds: [parentNodeId],
+        primaryParentNodeId: parentNodeId,
+        rootNodeId: parent.node.rootNodeId || parentNodeId,
+        generation: Math.max(0, Number(parent.node.generation) || 0) + 1,
+        source: 'mutation',
+        createdAt,
+      };
+      const object = createLineageObject({
+        nodeId,
+        ownerUserId: snapshot.id,
+        origin: LINEAGE_OBJECT_ORIGIN.LOCAL_ORIGINAL,
+        selectedContextId,
+        contextLinks: [{
+          contextId: selectedContextId,
+          kind: explicitSource ? CONTEXT_LINK_KIND.EXPLICIT : CONTEXT_LINK_KIND.INHERITED,
+          parentNodeId: explicitSource ? null : parentNodeId,
+          linkedAt: createdAt,
+        }],
+        createdAt,
+        updatedAt: createdAt,
+      });
+      nodes.set(nodeId, candidate);
+      lineageObjects.set(nodeId, object);
+      lineageObjects.set(parentNodeId, createLineageObject({
+        ...parent.object,
+        updatedAt: createdAt,
+      }));
+      snapshot.seeds.used += 1;
+      snapshot.seeds.remaining -= 1;
+      snapshot.acceptedGenerations += 1;
+      developmentTaskProgress.acceptedGenerations = snapshot.acceptedGenerations;
+      let rewardCoins = 0;
+      if (snapshot.acceptedGenerations % ECONOMY.generationMilestoneEvery === 0) {
+        rewardCoins = ECONOMY.generationMilestoneCoins;
+        snapshot.coins += rewardCoins;
+      }
+      snapshot.stateRevision += 1;
+      refreshTask();
+      const result = {
+        node: clone(nodeForUser(candidate)),
+        batchId,
+        candidateId,
+        generation: snapshot.acceptedGenerations,
+        rewardCoins,
+      };
+      gameEvents.set(eventKey, { fingerprint, result: clone(result) });
+      return result;
     }
 
     if (action === 'saveNode') {
@@ -908,6 +1099,11 @@ export function createDevelopmentSession(now = Date.now(), options = {}) {
       item.lastGrowthAt = payload.slotIndex === null ? null : (item.lastGrowthAt || Date.now());
       item.updatedAt = Date.now();
       gardenPlacementRevision += 1;
+      if (payload.slotIndex !== null) {
+        developmentTaskProgress.gardenPlacements = Math.max(1, developmentTaskProgress.gardenPlacements);
+        snapshot.stateRevision += 1;
+        refreshTask();
+      }
       return {
         nodeId: item.nodeId,
         contextId: item.contextId,

@@ -1,6 +1,6 @@
 <template>
   <nav class="bottom-navigation">
-    <button v-for="item in navItems" :key="item.id" type="button" class="nav-item" :class="{ active: activeId === item.id }" :aria-current="activeId === item.id ? 'page' : undefined" @click="$emit('navigate', item.id)">
+    <button v-for="item in navItems" :key="item.id" type="button" class="nav-item" :class="{ active: activeId === item.id }" :data-onboarding-target="item.id === 'garden' ? 'garden-next' : undefined" :aria-current="activeId === item.id ? 'page' : undefined" @click="$emit('navigate', item.id)">
       <span class="nav-icon"><img v-if="item.brand" :src="designTokens.logo" alt="" aria-hidden="true" /><component :is="item.icon" v-else :size="18" /><LockKeyhole v-if="item.locked" class="lock" :size="9" /></span>
       <span class="nav-label">{{ item.label }}</span>
     </button>

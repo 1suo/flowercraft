@@ -16,7 +16,8 @@ import {
 } from '../../src/contracts/lineage.js';
 import { acceptUserSnapshot, isCompleteUserSnapshot, sameUserSnapshotContent, userSnapshotParts } from '../../src/contracts/userState.js';
 import { canonicalTonAddress, sameTonAddress, tonMessageAddress } from '../../src/contracts/tonAddress.js';
-import { projectTaskState } from '../../src/contracts/progression.js';
+import { LAUNCH_TASKS, projectTaskState } from '../../src/contracts/progression.js';
+import { projectOnboardingState } from '../../src/contracts/onboarding.js';
 import { Hypergraph } from '../../src/flower/hypergraph.js';
 import { Address } from '@ton/core';
 
@@ -29,7 +30,8 @@ const snapshot = (overrides = {}) => ({
   referral: { code: 'CODE', count: 0, qualifiedCount: 0, licenseTarget: 5, referredBy: null, vip: false },
   acceptedGenerations: 0, mintedLineages: 0, walletAddress: null, unreadNotifications: 0,
   league: { id: 'sprout', name: 'Sprout', min: 0, max: 499 },
-  task: { complete: true, index: 4, current: null, upcoming: [] },
+  task: projectTaskState(LAUNCH_TASKS.map((task) => task.id), {}),
+  onboarding: projectOnboardingState({}, { acceptedGenerations: 0, maxAge: 0 }, 1),
   ...overrides,
 });
 
@@ -149,6 +151,8 @@ describe('application data contracts', () => {
     expect(isCompleteUserSnapshot(snapshot({ points: 0 }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ license: { ...current.license, premium: false } }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ referral: { ...current.referral, code: '' } }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ onboarding: { ...current.onboarding, stage: 'complete' } }))).toBe(false);
+    expect(isCompleteUserSnapshot(snapshot({ onboarding: { ...current.onboarding, stage: 'generation-2' } }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ walletAddress: Address.parse(`0:${'0'.repeat(64)}`).toString() }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ walletAddress: `0:${'0'.repeat(64)}` }))).toBe(true);
     const parts = userSnapshotParts(snapshot({ acquiredNodeIds: ['n1', 'n1'], referral: { ...current.referral, link: 'https://t.me/example' } }));

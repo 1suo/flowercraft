@@ -8,6 +8,7 @@ import referralSource from '../../src/components/social/ReferralProgram.vue?raw'
 import dailyTasksSource from '../../src/components/social/DailyTasks.vue?raw';
 import leaderboardSource from '../../src/components/social/Leaderboard.vue?raw';
 import gameSource from '../../api/game.ts?raw';
+import usersSource from '../../api/_utils/users.ts?raw';
 
 describe('MVP economy', () => {
   it('uses the launch free and licensed limits', () => {
@@ -42,8 +43,21 @@ describe('MVP economy', () => {
     expect(TASKS).toBe(LAUNCH_TASKS);
     expect(LEAGUES).toBe(POLLEN_LEAGUES);
     expect(leagueForPollen).toBe(sharedLeagueForPollen);
-    expect(projectTaskState(1, { maxCells: 100 })).toMatchObject({ index: 1, current: { id: 'cells-100', claimable: true } });
-    expect(projectTaskState(LAUNCH_TASKS.length, {})).toEqual({ complete: true, index: 4, current: null, upcoming: [] });
+    expect(projectTaskState(['age-10'], { acceptedGenerations: 1 })).toMatchObject({
+      version: 2,
+      index: 1,
+      claimedTaskIds: ['age-10'],
+      current: { id: 'accept-1', claimable: true },
+    });
+    const allTaskIds = LAUNCH_TASKS.map((task) => task.id);
+    expect(projectTaskState(allTaskIds, {})).toEqual({
+      version: 2,
+      complete: true,
+      index: LAUNCH_TASKS.length,
+      claimedTaskIds: allTaskIds,
+      current: null,
+      upcoming: [],
+    });
     expect(LAUNCH_TASKS.every(Object.isFrozen)).toBe(true);
     expect(POLLEN_LEAGUES.every(Object.isFrozen)).toBe(true);
   });
@@ -69,7 +83,7 @@ describe('MVP economy', () => {
     expect(referralSource).not.toMatch(/ten accepted generations|100 coins on first activity/);
     expect(dailyTasksSource).toMatch(/LAUNCH_TASKS\.length/);
     expect(dailyTasksSource).not.toMatch(/store\.task\.index \+ 1 \}\/4/);
-    expect(gameSource).toMatch(/`\$\{ECONOMY\.licenseReferralCount\} qualified referrals unlocked/);
+    expect(usersSource).toMatch(/`\$\{ECONOMY\.licenseReferralCount\} qualified referrals unlocked/);
     expect(leaderboardSource).toMatch(/activeLeague\.min[\s\S]*maxLabel \}\} POLLEN/);
     expect(leaderboardSource).not.toMatch(/\bPTS\b|\?\? 499/);
   });

@@ -28,6 +28,11 @@
           :chemistry-locked="!store.license.active"
           @navigate="handleNavigation"
         />
+        <OnboardingCoachMark
+          :onboarding="store.onboarding"
+          :current-page="currentPage"
+          @navigate="handleNavigation"
+        />
         <ChemicalModal />
       </template>
     </div>
@@ -50,6 +55,7 @@ import LicenseGate from './components/layout/LicenseGate.vue';
 import ChemicalModal from './components/ui/ChemicalModal.vue';
 import ToastHost from './components/ui/ToastHost.vue';
 import AppHeader from './components/layout/AppHeader.vue';
+import OnboardingCoachMark from './components/layout/OnboardingCoachMark.vue';
 import { useStore } from './store/index.js';
 import { useLineageStore } from './store/lineageStore.js';
 import { useGardenStore } from './store/gardenStore.js';
@@ -99,6 +105,13 @@ const handleNavigation = async (page: string) => {
 
 const openGarden = () => {
   currentPage.value = 'garden';
+  if (store.onboarding.stage === 'complete') {
+    void store.trackProductEvent(
+      'garden_opened_after_onboarding',
+      { acceptedGenerations: Number(store.snapshot?.acceptedGenerations) || 0 },
+      'garden-opened-after-onboarding-v1',
+    );
+  }
   void Promise.resolve(labRef.value?.prepareGarden?.()).catch((error) => {
     uiStore.addToast({
       type: 'error',

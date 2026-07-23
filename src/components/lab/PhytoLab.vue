@@ -22,6 +22,8 @@
         :busy="actionBusy"
         :choosing-mutation-id="choosingMutationId"
         :mutation-select-state="labActionStates.keep"
+        :onboarding-active="onboardingGuidanceActive"
+        :onboarding-accepted-generations="mainStore.snapshot?.acceptedGenerations || 0"
         @close-panel="closePanel"
         @toggle-panel="togglePanel"
         @regrow-flower="handleRegrowCurrent"
@@ -31,7 +33,7 @@
         @specimen-change="scheduleActiveSpecimenSave"
       />
       <PhylogeneticTree
-        v-if="visibleLineageNodes.length && (!hasDraft || labMode === 'new-lineage')"
+        v-if="showLineageControls && visibleLineageNodes.length && (!hasDraft || labMode === 'new-lineage')"
         class="lineage-under-panel"
         dropdown-top="var(--lab-lineage-tree-dropdown-top, 13.25rem)"
         :lineage="visibleLineageNodes"
@@ -62,6 +64,7 @@
         :seeds-remaining="mainStore.seeds.remaining"
         :refill-cost="effectiveRefillCost"
         :panel-open="isPanelOpen"
+        :show-advanced-controls="showAdvancedLabControls"
         :states="labActionStates"
         @mutate="handleMutate"
         @draft-again="handleDraftAgain"
@@ -165,6 +168,15 @@ const activeFlower = computed(() => draftFlower.value || parentFlower.value);
 const hasDraft = computed(() => Boolean(draftFlower.value));
 const tonConnection = computed(() => flowerStore.tonConnectionState(tonConnectUI?.account));
 const growthUnavailable = computed(() => mainStore.growth.remaining <= 0 || growthCapacityBlocked.value);
+const onboardingGuidanceActive = computed(() => (
+  mainStore.onboarding.status === 'active'
+  && Number(mainStore.snapshot?.acceptedGenerations || 0) < 3
+));
+const showAdvancedLabControls = computed(() => !onboardingGuidanceActive.value);
+const showLineageControls = computed(() => (
+  !onboardingGuidanceActive.value
+  || Number(mainStore.snapshot?.acceptedGenerations || 0) >= 1
+));
 const effectiveRefillCost = computed(() => growthRefillCost(mainStore.growth.used + mainStore.growth.reserved));
 const labActionStates = computed(() => projectLabActions({
   busy: actionBusy.value || minting.value || deletionBusy.value,
@@ -392,7 +404,7 @@ const createRegrownFlower = (sourceFlower) => {
   return flower;
 };
 
-const createMutationParentPreview = (parentNode = activeNode.value, sourceFlower = parentFlower.value) => {
+const createMutationParentPreview = (parentNode = activeNode.value, sourceFlower = parentFlower.value, batchId = '') => {
   if (!sourceFlower?.genotype) return null;
   const genotype = sourceFlower.genotype.mutate?.(0, 0) || sourceFlower.genotype;
   const flower: any = flowerStore.createFlower(genotype, { contextSource: parentNode?.contextSource || contextSource() });
@@ -406,6 +418,7 @@ const createMutationParentPreview = (parentNode = activeNode.value, sourceFlower
   };
   return {
     id: `parent-${Date.now()}-${flower.id}`,
+    batchId,
     flower,
     parent: true,
   };
@@ -498,7 +511,7 @@ onMounted(async () => {
   }
 });
 
-const createMutationCandidate = (index = 0, parentNode = activeNode.value, sourceFlower = parentFlower.value) => {
+const createMutationCandidate = (index = 0, parentNode = activeNode.value, sourceFlower = parentFlower.value, batchId = '') => {
   if (!sourceFlower?.genotype) return;
   const settings = flowerStore.getMutationSettings(sourceFlower.genotype.getLinearLength());
   const genotype = sourceFlower.genotype.mutate(settings.geneRate, settings.opcodeRate, settings);
@@ -515,17 +528,34 @@ const createMutationCandidate = (index = 0, parentNode = activeNode.value, sourc
   };
   return {
     id: `${Date.now()}-${index}-${flower.id || flower.mutationParams.dna}`,
+    batchId,
+    commitRequestId: `mutation_${globalThis.crypto.randomUUID()}`,
+    nodeId: globalThis.crypto.randomUUID(),
     flower,
     contextOverrideSource,
   };
 };
 
 const createMutationBatch = (parentNode = activeNode.value, sourceFlower = parentFlower.value) => {
-  const children = Array.from({ length: 8 }, (_, index) => createMutationCandidate(index, parentNode, sourceFlower)).filter(Boolean);
-  const parent = createMutationParentPreview(parentNode, sourceFlower);
+  const batchId = globalThis.crypto.randomUUID();
+  const children = Array.from(
+    { length: 8 },
+    (_, index) => createMutationCandidate(index, parentNode, sourceFlower, batchId),
+  ).filter(Boolean);
+  const parent = createMutationParentPreview(parentNode, sourceFlower, batchId);
   return parent
     ? [...children.slice(0, 4), parent, ...children.slice(4, 8)]
     : children;
+};
+
+const trackMutationBatchOpened = (candidates: any[], parentNode: any) => {
+  const batchId = candidates[0]?.batchId;
+  if (!batchId) return;
+  void mainStore.trackProductEvent('mutation_opened', {
+    batchId,
+    parentNodeId: parentNode?.id || '',
+    generation: Number(parentNode?.generation) || 0,
+  }, `mutation-opened-${batchId}`);
 };
 
 const waitForRendererContextRelease = async () => {
@@ -549,6 +579,7 @@ const createMutationDraft = async () => {
   const candidates = createMutationBatch(parentNode, sourceFlower);
   mutationCandidates.value = candidates;
   draftFlower.value = candidates.find((candidate: any) => !candidate.parent)?.flower || null;
+  trackMutationBatchOpened(candidates, parentNode);
 };
 
 const handleMutate = () => {
@@ -563,8 +594,14 @@ const handleKeepDraft = async () => {
     const specimen = await plantEvolutionRef.value?.getSpecimenSnapshot?.();
     let savedNode: any = null;
     if (labMode.value === 'mutation') {
-      await mainStore.gameAction('acceptMutation', { parentNodeId: activeNode.value.id });
-      savedNode = await lineageStore.createChild(activeNode.value, draftFlower.value, null, 'mutation');
+      savedNode = await lineageStore.commitMutationCandidate({
+        parent: activeNode.value,
+        flower: draftFlower.value,
+        requestId: `mutation_${globalThis.crypto.randomUUID()}`,
+        batchId: globalThis.crypto.randomUUID(),
+        candidateId: String(draftFlower.value.id || 'legacy-draft'),
+        nodeId: globalThis.crypto.randomUUID(),
+      });
     } else if (labMode.value === 'new-lineage') {
       savedNode = await lineageStore.commitRootDraft(draftLineageNode.value, draftFlower.value, contextSource(), 'generated');
     } else if (labMode.value === 'chemical-context') {
@@ -603,15 +640,33 @@ const handleMutationCandidateSelect = async (selection: any) => {
     const parentNode = activeNode.value;
     const renderer = selection.renderer || null;
     const specimen = await renderer?.getSpecimenSnapshot?.().catch?.(() => null);
-    await mainStore.gameAction('acceptMutation', { parentNodeId: parentNode.id });
-    const savedNode = await lineageStore.createChild(parentNode, selection.flower, selection.contextOverrideSource || null, 'mutation');
-    if (specimen) await lineageStore.persistSpecimen(savedNode.id, specimen);
-    const persistedNode = await lineageStore.ensurePersisted(savedNode.id);
-    if (renderer) {
-      await capturePreviewWithRenderer(persistedNode, renderer, String(specimen?.savedAt || Date.now()));
-    } else {
-      await capturePreview(persistedNode, String(specimen?.savedAt || Date.now()));
-    }
+    const savedNode = await lineageStore.commitMutationCandidate({
+      parent: parentNode,
+      flower: selection.flower,
+      contextOverrideSource: selection.contextOverrideSource || null,
+      requestId: selection.commitRequestId,
+      batchId: selection.batchId,
+      candidateId: selection.id,
+      nodeId: selection.nodeId,
+    });
+    void mainStore.trackProductEvent('mutation_candidate_committed', {
+      batchId: selection.batchId,
+      candidateId: selection.id,
+      nodeId: savedNode.id,
+      generation: Number(savedNode.generation) || 0,
+    }, `mutation-committed-${savedNode.id}`);
+    if (specimen) await lineageStore.persistSpecimen(savedNode.id, specimen).catch(() => {});
+    const persistedNode = savedNode;
+    const capture = renderer
+      ? capturePreviewWithRenderer(persistedNode, renderer, String(specimen?.savedAt || Date.now()))
+      : capturePreview(persistedNode, String(specimen?.savedAt || Date.now()));
+    void capture.catch((error) => {
+      uiStore.addToast({
+        type: 'warning',
+        title: 'Preview pending',
+        message: error instanceof Error ? error.message : 'The flower was saved without a preview.',
+      });
+    });
 
     const remainingSeeds = Number(mainStore.seeds.remaining) || 0;
     uiStore.addToast({ type: 'success', title: 'Generation accepted', message: `G${savedNode.generation} saved; ${remainingSeeds} seeds remain.` });
@@ -620,6 +675,7 @@ const handleMutationCandidateSelect = async (selection: any) => {
       mutationCandidates.value = candidates;
       draftFlower.value = candidates.find((candidate: any) => !candidate.parent)?.flower || null;
       labMode.value = 'mutation';
+      trackMutationBatchOpened(candidates, persistedNode);
     } else {
       mutationCandidates.value = [];
       draftFlower.value = null;

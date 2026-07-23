@@ -34,6 +34,17 @@ import auditProjectionsSource from '../../scripts/audit-projections.mjs?raw';
 const componentVueFiles = import.meta.glob('../../src/components/**/*.vue', { query: '?raw', import: 'default' });
 
 describe('non-destructive lineage and Garden persistence', () => {
+  it('commits mutation identity, child, context, seed, and rewards in one transaction', () => {
+    const start = lineageApiSource.indexOf("if (action === 'commitMutationCandidate')");
+    const end = lineageApiSource.indexOf("if (action === 'saveContext')", start);
+    const mutationCommit = lineageApiSource.slice(start, end);
+    expect(start).toBeGreaterThan(-1);
+    expect(mutationCommit).toMatch(/fingerprint[\s\S]*eventRef[\s\S]*runTransaction/);
+    expect(mutationCommit).toMatch(/applyAcceptedGeneration[\s\S]*tx\.create\(nodeRef[\s\S]*tx\.create\(objectRef[\s\S]*tx\.set\(userRef[\s\S]*tx\.create\(eventRef/);
+    expect(mutationCommit.indexOf('await tx.get(referrerRef)')).toBeLessThan(mutationCommit.indexOf('tx.create(contextRef'));
+    expect(lineageStoreSource).toMatch(/lineageAction\('commitMutationCandidate'[\s\S]*storeNode\(result\.node/);
+  });
+
   it('keeps one persistent TonConnect header outside tab lifecycles', () => {
     expect(appSource.match(/<AppHeader\b/g)).toHaveLength(1);
     expect(appSource).toMatch(/<template v-else>[\s\S]*<AppHeader\b[\s\S]*<main class="main-content">/);
@@ -309,7 +320,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phylogeneticTreeSource).toMatch(/class="generation-thumbnail"/);
     expect(lineageTreeDialogSource).toMatch(/nodeTitle/);
     expect(phylogeneticTreeSource).toMatch(/class="generation-ribbon[\s\S]*class="generation-card/);
-    expect(phytoLabSource).toMatch(/v-if="visibleLineageNodes\.length && \(!hasDraft \|\| labMode === 'new-lineage'\)"[\s\S]*class="lineage-under-panel"/);
+    expect(phytoLabSource).toMatch(/v-if="showLineageControls && visibleLineageNodes\.length && \(!hasDraft \|\| labMode === 'new-lineage'\)"[\s\S]*class="lineage-under-panel"/);
     expect(phytoLabSource).not.toMatch(/!hasDraft && !isPanelOpen/);
     expect(phytoLabSource).toMatch(/class="lab-content" :class="\{ 'lab-mode-active': hasDraft \}"/);
     expect(phytoLabSource).toMatch(/handleMutate[\s\S]*labMode\.value = 'mutation'[\s\S]*isPanelOpen\.value = false/);
@@ -424,7 +435,8 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(phytoLabSource).toMatch(/\.modal-overlay \{ @apply fixed inset-0 z-\[1000\] flex items-center justify-center/);
     expect(phytoLabSource).not.toMatch(/\.modal-overlay \{ @apply[^}]*items-end/);
     expect(phytoLabSource).toMatch(/labMode = ref<'normal' \| 'mutation' \| 'new-lineage' \| 'chemical-context'>/);
-    expect(phytoLabSource).toMatch(/labMode\.value === 'mutation'[\s\S]*gameAction\('acceptMutation'[\s\S]*createChild[\s\S]*labMode\.value === 'new-lineage'[\s\S]*commitRootDraft[\s\S]*labMode\.value === 'chemical-context'[\s\S]*relinkContext/);
+    expect(phytoLabSource).toMatch(/labMode\.value === 'mutation'[\s\S]*commitMutationCandidate[\s\S]*labMode\.value === 'new-lineage'[\s\S]*commitRootDraft[\s\S]*labMode\.value === 'chemical-context'[\s\S]*relinkContext/);
+    expect(phytoLabSource).not.toMatch(/gameAction\('acceptMutation'[\s\S]*createChild/);
     expect(lineageStoreSource).toMatch(/const context = await persistContext\(contextSource, options\.name \|\| `Generation \$\{node\.generation\} context`\)/);
     expect(lineageStoreSource).not.toMatch(/reusableContextId/);
     expect(lineageStoreSource).toMatch(/lineageAction\('setContext', \{ nodeId: node\.id, contextId: context\.contextId \}\)[\s\S]*for \(const updated of result\.nodes \|\| \[\]\)[\s\S]*attachContextLibraryEntry[\s\S]*discardSpecimen\(updated\.id\)/);

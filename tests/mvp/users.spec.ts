@@ -130,7 +130,20 @@ describe('MVP user state', () => {
     const user = createUserRecord(telegram, 1);
     user.taskProgress.maxAge = 10;
     expect(taskSnapshot(user).current.claimable).toBe(true);
-    expect(taskSnapshot(user).upcoming[0].id).toBe('cells-100');
+    expect(taskSnapshot(user).upcoming[0].id).toBe('accept-1');
+  });
+
+  it('migrates accepted and minted totals into launch task progress', () => {
+    const legacy: any = createUserRecord(telegram, 1);
+    legacy.acceptedGenerations = 3;
+    legacy.mintedLineages = 1;
+    legacy.taskProgress.acceptedGenerations = 0;
+    legacy.taskProgress.mintedLineages = 0;
+
+    const rolled = rollUserRecord(legacy, 2);
+
+    expect(rolled.taskProgress.acceptedGenerations).toBe(3);
+    expect(rolled.taskProgress.mintedLineages).toBe(1);
   });
 
   it('drops unknown and bounds oversized persisted user fields', () => {

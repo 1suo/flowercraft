@@ -1,6 +1,12 @@
 import { canonicalTonAddress } from './tonAddress.js';
 import { ECONOMY, growthRefillCost, resourceLimits } from './economy.js';
-import { LAUNCH_TASKS, leagueForPollen, projectTaskState } from './progression.js';
+import {
+  LAUNCH_TASKS,
+  LAUNCH_TASK_VERSION,
+  leagueForPollen,
+  projectTaskState,
+} from './progression.js';
+import { ONBOARDING_TIP_IDS, ONBOARDING_VERSION } from './onboarding.js';
 
 export function snapshotRevision(snapshot) {
   const revision = Number(snapshot?.stateRevision);
@@ -22,16 +28,47 @@ const currentTask = (value) => taskEntry(value)
   && numericFields(value, ['target', 'rewardCoins', 'progress'])
   && typeof value.claimable === 'boolean';
 const validTaskState = (task) => {
-  if (!record(task) || typeof task.complete !== 'boolean' || !integer(task.index) || !Array.isArray(task.upcoming)) return false;
-  if (task.complete) return task.index === LAUNCH_TASKS.length && task.current === null && task.upcoming.length === 0;
+  if (!exactFields(task, ['version', 'complete', 'index', 'claimedTaskIds', 'current', 'upcoming'])
+    || task.version !== LAUNCH_TASK_VERSION
+    || typeof task.complete !== 'boolean'
+    || !integer(task.index)
+    || !Array.isArray(task.claimedTaskIds)
+    || !Array.isArray(task.upcoming)) return false;
+  const projected = projectTaskState(
+    task.claimedTaskIds,
+    task.current ? { [task.current.metric]: task.current.progress } : {},
+  );
+  if (task.complete) return sameUserSnapshotContent(task, projected);
   if (!currentTask(task.current)) return false;
-  return sameUserSnapshotContent(task, projectTaskState(task.index, { [task.current.metric]: task.current.progress }));
+  return sameUserSnapshotContent(task, projected);
+};
+
+const validOnboardingState = (onboarding, acceptedGenerations) => {
+  const allowedStages = ['grow', 'mutate', 'generation-2', 'generation-3', 'complete'];
+  const allowedStatuses = ['active', 'skipped', 'complete'];
+  if (!exactFields(onboarding, ['version', 'status', 'stage', 'dismissedTipIds', 'completedAt'])
+    || onboarding.version !== ONBOARDING_VERSION
+    || !allowedStatuses.includes(onboarding.status)
+    || !allowedStages.includes(onboarding.stage)
+    || !Array.isArray(onboarding.dismissedTipIds)
+    || new Set(onboarding.dismissedTipIds).size !== onboarding.dismissedTipIds.length
+    || onboarding.dismissedTipIds.some((id) => !ONBOARDING_TIP_IDS.includes(id))
+    || !(onboarding.completedAt === null || integer(onboarding.completedAt))) return false;
+  const accepted = Math.max(0, Number(acceptedGenerations) || 0);
+  const expectedStage = accepted >= 3
+    ? 'complete'
+    : accepted === 2 ? 'generation-3' : accepted === 1 ? 'generation-2' : null;
+  if ((expectedStage && onboarding.stage !== expectedStage)
+    || (!expectedStage && !['grow', 'mutate'].includes(onboarding.stage))) return false;
+  return onboarding.stage === 'complete'
+    ? onboarding.status === 'complete' && onboarding.completedAt > 0
+    : onboarding.status !== 'complete' && onboarding.completedAt === null;
 };
 
 /** Validate the complete, revisioned server-owned user state. */
 export function isCompleteUserSnapshot(snapshot) {
   const limits = resourceLimits(Boolean(snapshot?.license?.active));
-  if (!exactFields(snapshot, ['id', 'name', 'username', 'photoUrl', 'stateRevision', 'license', 'coins', 'pollen', 'growth', 'seeds', 'dailyBonus', 'referral', 'acceptedGenerations', 'mintedLineages', 'walletAddress', 'unreadNotifications', 'league', 'task'])
+  if (!exactFields(snapshot, ['id', 'name', 'username', 'photoUrl', 'stateRevision', 'license', 'coins', 'pollen', 'growth', 'seeds', 'dailyBonus', 'referral', 'acceptedGenerations', 'mintedLineages', 'walletAddress', 'unreadNotifications', 'league', 'task', 'onboarding'])
     || typeof snapshot.id !== 'string' || !snapshot.id
     || typeof snapshot.name !== 'string' || !snapshot.name
     || !nullableString(snapshot.username)
@@ -61,7 +98,8 @@ export function isCompleteUserSnapshot(snapshot) {
     || !nullableString(snapshot.walletAddress)
     || (snapshot.walletAddress !== null && canonicalTonAddress(snapshot.walletAddress) !== snapshot.walletAddress)
     || !record(snapshot.league) || !sameUserSnapshotContent(snapshot.league, leagueForPollen(snapshot.pollen))
-    || !validTaskState(snapshot.task)) return false;
+    || !validTaskState(snapshot.task)
+    || !validOnboardingState(snapshot.onboarding, snapshot.acceptedGenerations)) return false;
   return true;
 }
 

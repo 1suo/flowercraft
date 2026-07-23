@@ -29,6 +29,7 @@
       <button
         class="action-button fc-control fc-control-accent action-bottom-left action-mutate"
         type="button"
+        :data-onboarding-target="draftMode === 'mutation' ? 'mutate-first' : undefined"
         :title="stateTitle('draftAgain', draftAgainLabel)"
         :aria-label="draftAgainLabel"
         :disabled="!state('draftAgain').enabled"
@@ -51,7 +52,7 @@
         <Check :size="22" aria-hidden="true" />
       </button>
       <button
-        v-if="!panelOpen"
+        v-if="!panelOpen && showAdvancedControls"
         class="action-button fc-control action-bottom-center action-settings"
         type="button"
         :title="stateTitle('settings', 'Mode settings')"
@@ -62,6 +63,7 @@
         <SlidersHorizontal :size="21" aria-hidden="true" />
       </button>
       <button
+        v-if="showAdvancedControls"
         class="action-button fc-control action-bottom-right-secondary action-regrow"
         type="button"
         :title="stateTitle('regrow', 'Regrow current flower')"
@@ -75,6 +77,7 @@
         v-if="hasDraft || !growthEmpty || busy"
         class="action-button fc-control fc-control-growth action-bottom-right action-grow-ten"
         type="button"
+        data-onboarding-target="grow-first"
         :title="stateTitle('grow', 'Grow 10 steps')"
         aria-label="Grow 10 steps"
         :disabled="!state('grow').enabled"
@@ -91,6 +94,7 @@
       <button
         class="action-button fc-control fc-control-accent action-bottom-left action-mutate"
         type="button"
+        data-onboarding-target="mutate-first"
         :title="stateTitle('mutate', 'Mutate')"
         aria-label="Mutate"
         :disabled="!state('mutate').enabled"
@@ -100,6 +104,7 @@
         <span class="action-count">{{ seedsRemaining }}</span>
       </button>
       <button
+        v-if="showAdvancedControls"
         class="action-button fc-control action-bottom-right-secondary action-regrow"
         type="button"
         :title="stateTitle('regrow', 'Regrow current flower')"
@@ -113,6 +118,7 @@
         v-if="!growthEmpty || busy"
         class="action-button fc-control fc-control-growth action-bottom-right action-grow-ten"
         type="button"
+        data-onboarding-target="grow-first"
         :title="stateTitle('grow', 'Grow 10 steps')"
         aria-label="Grow 10 steps"
         :disabled="!state('grow').enabled"
@@ -141,6 +147,7 @@ const props = withDefaults(defineProps<{
   seedsRemaining?: number
   refillCost?: number
   panelOpen?: boolean
+  showAdvancedControls?: boolean
   states?: Record<string, { enabled: boolean, reason?: string }>
 }>(), {
   hasDraft: false,
@@ -151,6 +158,7 @@ const props = withDefaults(defineProps<{
   seedsRemaining: 0,
   refillCost: 0,
   panelOpen: false,
+  showAdvancedControls: true,
   states: () => ({}),
 });
 

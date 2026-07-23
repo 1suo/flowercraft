@@ -15,7 +15,7 @@ import {
 import { DnaStore } from '../src/store/DnaStore_DnaStore.js';
 import { createGardenSeedSnapshot, toServerSpecimenRecord } from '../src/flower/specimenSnapshot.js';
 import { Genotype } from '../src/flower/genotype.js';
-import { ECONOMY } from './_utils/economy.js';
+import { ECONOMY, resourceLimits } from './_utils/economy.js';
 import { publishWorkspacePreview, withPreviewUrls } from './_utils/previews.js';
 import { ensureTonProjection } from './_utils/tonCatalog.js';
 import { requireProvedWallet } from './_utils/tonProof.js';
@@ -47,7 +47,15 @@ import {
   selectedContextLink,
 } from '../src/contracts/lineage.js';
 import { canonicalTonAddress } from '../src/contracts/tonAddress.js';
-import { bumpUserRevision, hasVisibleUserChange, rollUserRecord, userSnapshot } from './_utils/users.js';
+import {
+  applyAcceptedGeneration,
+  bumpUserRevision,
+  hasVisibleUserChange,
+  notificationWrite,
+  PendingNotification,
+  rollUserRecord,
+  userSnapshot,
+} from './_utils/users.js';
 import {
   acquiredContextObject,
   acquiredLineageObject,
@@ -546,8 +554,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const occupants = slotIndex === null ? null : await userRef.collection('garden').where('slotIndex', '==', slotIndex).limit(2).get();
       let lastGrowthAt: number | null = null;
       let placementRevision = 0;
+      let placementUser: any = null;
       await db.runTransaction(async (tx) => {
         const [userDoc, stateDoc, gardenDoc] = await Promise.all([tx.get(userRef), tx.get(stateRef), tx.get(gardenRef)]);
+        if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
         if (!gardenDoc.exists) throw new ApiError(404, 'garden_flower_not_found', 'Stored flower not found');
         if (String(gardenDoc.data()?.contextId || '') !== contextId) {
           throw new ApiError(409, 'garden_composition_changed', 'The Garden placement now references another chemical context');
@@ -570,8 +580,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           updatedAt: now,
         });
         tx.set(stateRef, { spotCount, slots, placementRevision, updatedAt: now }, { merge: true });
+        if (slotIndex !== null) {
+          const source = userDoc.data() || {};
+          const user = rollUserRecord(source, now);
+          user.taskProgress.gardenPlacements = Math.max(1, Number(user.taskProgress.gardenPlacements) || 0);
+          if (hasVisibleUserChange(source, user, now)) {
+            bumpUserRevision(user);
+            tx.set(userRef, user);
+          }
+          placementUser = user;
+        }
       });
-      return res.status(200).json({ nodeId, contextId, slotIndex, lastGrowthAt, placementRevision, updatedAt: now });
+      return res.status(200).json({
+        nodeId,
+        contextId,
+        slotIndex,
+        lastGrowthAt,
+        placementRevision,
+        updatedAt: now,
+        ...(placementUser ? { user: userSnapshot(placementUser, now) } : {}),
+      });
     }
 
     if (action === 'saveGarden') {
@@ -907,6 +935,211 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }, { merge: true });
       });
       return res.status(200).json({ nodeId, contextId, placementDeleted: true, placementRevision });
+    }
+
+    if (action === 'commitMutationCandidate') {
+      const requestId = asString(payload.requestId, 'request_id', 80).replace(/[^a-zA-Z0-9_-]/g, '_');
+      const batchId = asString(payload.batchId, 'batch_id', 120);
+      const candidateId = asString(payload.candidateId, 'candidate_id', 160);
+      const parentNodeId = canonicalNodeId(payload.parentNodeId);
+      const nodeId = canonicalNodeId(payload.nodeId);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(nodeId)) {
+        throw new ApiError(400, 'invalid_node_id', 'Mutation node id must be a UUID v4');
+      }
+      const genotypeHex = canonicalGenotypeHex(payload.genotypeHex);
+      const explicitContext = Array.isArray(payload.contextSource) && payload.contextSource.length
+        ? validateContextSource(payload.contextSource)
+        : null;
+      const contextData = explicitContext ? serializeContextSource(explicitContext) : null;
+      const selectedContextId = explicitContext
+        ? contextDataHash(contextData!)
+        : canonicalContextId(payload.selectedContextId);
+      const linkKind = explicitContext ? CONTEXT_LINK_KIND.EXPLICIT : CONTEXT_LINK_KIND.INHERITED;
+      const fingerprint = crypto.createHash('sha256').update(JSON.stringify({
+        batchId,
+        candidateId,
+        parentNodeId,
+        nodeId,
+        genotypeHex,
+        selectedContextId,
+      })).digest('hex');
+      const userRef = db.collection('users').doc(userId);
+      const eventRef = db.collection('gameEvents').doc(`${userId}_mutation-${requestId}`);
+      const nodeRef = db.collection('lineageNodes').doc(nodeId);
+      const objectRef = lineageObjectRef(db, userId, nodeId);
+      const parentRef = db.collection('lineageNodes').doc(parentNodeId);
+      const parentObjectRef = lineageObjectRef(db, userId, parentNodeId);
+      const contextRef = db.collection('chemicalContexts').doc(selectedContextId);
+      const selectedContextObjectRef = contextObjectRef(db, userId, selectedContextId);
+
+      const committed = await db.runTransaction(async (tx) => {
+        const [
+          eventDoc,
+          userDoc,
+          existingNode,
+          existingObject,
+          parentDoc,
+          parentObjectDoc,
+          contextDoc,
+          contextObjectDoc,
+        ] = await Promise.all([
+          tx.get(eventRef),
+          tx.get(userRef),
+          tx.get(nodeRef),
+          tx.get(objectRef),
+          tx.get(parentRef),
+          tx.get(parentObjectRef),
+          tx.get(contextRef),
+          tx.get(selectedContextObjectRef),
+        ]);
+        if (!userDoc.exists) throw new ApiError(409, 'session_required', 'Sync the Telegram session first');
+        const source = userDoc.data() || {};
+        const user = rollUserRecord(source, now);
+        if (eventDoc.exists) {
+          if (eventDoc.data()?.fingerprint !== fingerprint) {
+            throw new ApiError(409, 'mutation_request_conflict', 'This mutation request id belongs to another candidate');
+          }
+          if (hasVisibleUserChange(source, user, now)) {
+            bumpUserRevision(user);
+            tx.set(userRef, user);
+          }
+          return { user, result: eventDoc.data()?.result };
+        }
+        if (!parentDoc.exists) throw new ApiError(404, 'parent_not_found', 'Parent lineage genotype not found');
+        if (!parentObjectDoc.exists || !ownsLineageObject(parentObjectDoc.data(), userId, parentNodeId)) {
+          throw new ApiError(403, 'workspace_parent_required', 'The parent genotype must be in the authenticated workspace');
+        }
+        if (String(parentObjectDoc.data()?.selectedContextId || '') !== selectedContextId && !explicitContext) {
+          throw new ApiError(409, 'inherited_context_changed', 'The parent selected another context; regenerate this mutation batch');
+        }
+        if (existingNode.exists || existingObject.exists) {
+          throw new ApiError(409, 'mutation_node_conflict', 'The mutation node identity is already in use');
+        }
+
+        let selectedContextObject: any = contextObjectDoc.exists
+          ? normalizedContextObject(contextObjectDoc.data(), selectedContextId, userId, undefined, now)
+          : null;
+        let contextToCreate: Record<string, any> | null = null;
+        if (explicitContext) {
+          if (contextDoc.exists) {
+            let existingHash = '';
+            try {
+              existingHash = contextDataHash(serializeContextSource(contextDoc.data()?.source));
+            } catch {}
+            if (String(contextDoc.data()?.hash || '') !== selectedContextId || existingHash !== selectedContextId) {
+              throw new ApiError(409, 'immutable_context_conflict', 'The canonical context identity is already bound to different chemistry');
+            }
+          } else {
+            contextToCreate = {
+              id: selectedContextId,
+              hash: selectedContextId,
+              name: `Generation ${Math.max(0, Number(parentDoc.data()?.generation) || 0) + 1} context`,
+              source: explicitContext,
+              contextData,
+              stats: null,
+              createdByUserId: userId,
+              createdAt: now,
+            };
+          }
+          if (!selectedContextObject) {
+            selectedContextObject = localContextObject(selectedContextId, userId, now);
+          }
+        } else if (!contextDoc.exists || !selectedContextObject) {
+          throw new ApiError(409, 'workspace_context_required', 'The inherited parent context is unavailable');
+        }
+
+        const parent: any = parentDoc.data() || {};
+        const generation = Math.max(0, Number(parent.generation) || 0) + 1;
+        const node = {
+          id: nodeId,
+          genotypeHex,
+          genotypeHash: crypto.createHash('sha256').update(genotypeHex).digest('hex'),
+          parentNodeIds: [parentNodeId],
+          primaryParentNodeId: parentNodeId,
+          rootNodeId: String(parent.rootNodeId || parentNodeId),
+          generation,
+          createdByUserId: userId,
+          source: 'mutation',
+          createdAt: now,
+        };
+        const lineageObject = createLineageObject({
+          nodeId,
+          ownerUserId: userId,
+          origin: LINEAGE_OBJECT_ORIGIN.LOCAL_ORIGINAL,
+          selectedContextId,
+          contextLinks: [contextLink(
+            selectedContextId,
+            linkKind,
+            explicitContext ? null : parentNodeId,
+            now,
+          )],
+          createdAt: now,
+          updatedAt: now,
+        });
+
+        const limits = resourceLimits(Boolean(user.license?.active));
+        if (user.seeds.used >= limits.seeds) {
+          throw new ApiError(409, 'seeds_empty', 'No mutation seeds remain today');
+        }
+        const referrerRef = user.referredBy
+          ? db.collection('users').doc(String(user.referredBy))
+          : null;
+        const referrerDoc = referrerRef ? await tx.get(referrerRef) : null;
+        const referrerSource = referrerDoc?.exists ? referrerDoc.data() || {} : null;
+        const accepted = applyAcceptedGeneration(user, userId, referrerSource, now);
+        const notifications: PendingNotification[] = accepted.notifications;
+
+        const projectedNode = projectWorkspaceNode(
+          node,
+          userId,
+          lineageObject,
+          new Map([[selectedContextId, selectedContextObject]]),
+        );
+        const result = {
+          node: projectedNode,
+          batchId,
+          candidateId,
+          generation: user.acceptedGenerations,
+          rewardCoins: accepted.rewardCoins,
+        };
+        if (contextToCreate) tx.create(contextRef, contextToCreate);
+        tx.create(nodeRef, node);
+        tx.create(objectRef, lineageObject);
+        tx.set(selectedContextObjectRef, {
+          ...selectedContextObject,
+          updatedAt: Math.max(now, Number(selectedContextObject.updatedAt || 0)),
+        });
+        tx.update(parentObjectRef, {
+          updatedAt: Math.max(now, Number(parentObjectDoc.data()?.updatedAt || 0) + 1),
+        });
+        if (accepted.referrer && referrerDoc?.exists
+          && hasVisibleUserChange(referrerSource || {}, accepted.referrer, now)) {
+          bumpUserRevision(accepted.referrer);
+          tx.set(referrerDoc.ref, accepted.referrer);
+        }
+        user.unreadNotifications += notifications.filter((item) => item.userId === userId).length;
+        bumpUserRevision(user);
+        tx.set(userRef, user);
+        notifications.forEach((notification) => {
+          notificationWrite(tx, db, notification.userId, notification.id, notification, now);
+        });
+        tx.create(eventRef, {
+          userId,
+          action,
+          requestId,
+          fingerprint,
+          result,
+          createdAt: now,
+        });
+        return { user, result };
+      });
+      if (!committed.result?.node) {
+        throw new ApiError(409, 'mutation_result_missing', 'The committed mutation could not be restored');
+      }
+      return res.status(200).json({
+        ...committed.result,
+        user: userSnapshot(committed.user, now),
+      });
     }
 
     if (action === 'saveContext') {

@@ -3,31 +3,37 @@
     <div
       v-if="mutationGridActive"
       class="mutation-grid"
+      @wheel.prevent="zoomMutationCamera"
       @pointerdown="handleRendererPointerDown"
       @pointermove="handleRendererPointerMove"
       @pointerup="handleRendererPointerUp"
       @pointercancel="cancelRendererTap"
       @pointerleave="cancelRendererTap"
     >
+      <canvas
+        :key="mutationCanvasKey"
+        :ref="setMutationCanvas"
+        class="mutation-grid-canvas"
+        aria-hidden="true"
+      />
       <button
         v-for="tile in mutationTiles"
         :key="tile.renderKey"
         type="button"
         class="mutation-tile"
+        :data-onboarding-target="tile.childIndex === 0 ? 'choose-child' : undefined"
         :class="{ 'mutation-tile-parent': tile.parent, 'mutation-tile-disabled': !mutationSelectReady || tile.parent, 'mutation-tile-loading': choosingMutationId === tile.id }"
-        :disabled="!tile.parent && !mutationSelectReady"
         :aria-disabled="tile.parent || !mutationSelectReady"
         :title="tile.parent ? 'Current parent' : mutationSelectTitle"
         :aria-label="tile.parent ? 'Current parent' : mutationSelectTitle"
         @pointerdown.stop="startMutationTileTap(tile, $event)"
         @pointermove.stop="moveMutationTileTap(tile, $event)"
         @pointerup.stop="finishMutationTileTap(tile, $event)"
-        @pointercancel.stop="cancelMutationTileTap"
-        @pointerleave.stop="cancelMutationTileTap"
+        @pointercancel.stop="cancelMutationPointer(tile, $event)"
       >
         <FlowerRenderer
           :ref="(el) => setMutationRendererRef(tile.id, el)"
-          :key="tile.renderKey"
+          :key="`${tile.renderKey}-${mutationCanvasKey}`"
           :flower="tile.flower"
           :bg="'#000000'"
           :transparent="true"
@@ -41,13 +47,31 @@
           :publish-status="false"
           :compact-frame="true"
           :shared-camera-state="mutationCameraState"
-          :camera-sync-active="activeCameraTileId === tile.id"
-          @camera-change="syncMutationCamera(tile.id, $event)"
+          :camera-sync-active="false"
+          :shared-render-surface="mutationRenderSurface"
+          :render-surface-id="tile.id"
+          :mutation-preview-priority="tile.parent ? 1 : 0"
+          @lifecycle-change="setMutationLifecycle(tile.id, $event)"
           @specimen-change="$emit('specimen-change')"
+        />
+        <img
+          v-if="mutationSurfaceState !== 'ready' && mutationFallbacks[tile.id]"
+          class="mutation-tile-fallback"
+          :src="mutationFallbacks[tile.id]"
+          alt=""
+          aria-hidden="true"
         />
         <span v-if="tile.parent" class="mutation-parent-label">Parent</span>
         <span v-else-if="choosingMutationId === tile.id" class="mutation-choice-loading" aria-hidden="true" />
       </button>
+      <span v-if="onboardingActive" class="mutation-onboarding-progress">
+        {{ Math.min(3, onboardingAcceptedGenerations) }}/3 selected
+      </span>
+      <div v-if="mutationBatchStatus !== 'ready'" class="mutation-batch-state" role="status" aria-live="polite">
+        <span v-if="mutationBatchStatus !== 'failed'" class="mutation-batch-spinner" aria-hidden="true" />
+        <strong>{{ mutationBatchLabel }}</strong>
+        <button v-if="mutationSurfaceState === 'failed'" type="button" class="fc-control" @click.stop="retryMutationSurface">Retry graphics</button>
+      </div>
     </div>
     <LabPanel
       v-if="mutationGridActive"
@@ -132,7 +156,9 @@
 <script setup lang="ts">
 import FlowerRenderer from '../FlowerRenderer.vue';
 import LabPanel from './LabPanel.vue';
-import { computed, ref, watch } from 'vue';
+import { computed, markRaw, onBeforeUnmount, ref, watch } from 'vue';
+import { createSharedMutationRenderSurface } from '../../flower/sharedMutationRenderSurface.js';
+import { useStore } from '../../store/index.js';
 
 const props = defineProps({
   flower: { type: Object, default: null },
@@ -149,29 +175,100 @@ const props = defineProps({
   busy: { type: Boolean, default: false },
   choosingMutationId: { type: String, default: '' },
   mutationSelectState: { type: Object, default: () => ({ enabled: true, reason: '' }) },
+  onboardingActive: { type: Boolean, default: false },
+  onboardingAcceptedGenerations: { type: Number, default: 0 },
 });
 
 const emit = defineEmits(['renderer-ready', 'close-panel', 'toggle-panel', 'regrow-flower', 'renderer-tap', 'open-garden', 'specimen-change', 'mutation-select']);
+const mainStore = useStore();
 
 const baseRendererRef = ref<any>(null);
 const draftRendererRef = ref<any>(null);
-const mutationCameraState = ref<any>(null);
+const defaultMutationCamera = () => ({
+  direction: { x: 0.633, y: 0.456, z: 0.633 },
+  zoom: 1,
+  distance: 1,
+});
+const mutationCameraState = ref<any>(defaultMutationCamera());
 const mutationRendererRefs = new Map<string, any>();
+const mutationPointerPositions = new Map<number, { x: number; y: number }>();
 const tapStart = ref<{ pointerId: number; x: number; y: number; time: number } | null>(null);
 const mutationTapStart = ref<{ id: string; pointerId: number; x: number; y: number; time: number } | null>(null);
-const activeCameraTileId = ref('');
+const mutationLifecycle = ref<Record<string, any>>({});
+const mutationSurfaceState = ref('idle');
+const mutationSurfaceError = ref('');
+const mutationFallbacks = ref<Record<string, string>>({});
+const mutationCanvasKey = ref(0);
+let lastPinchDistance = 0;
+let mutationRecoveryTimer = 0;
+let automaticRecoveryUsed = false;
+let previousMutationSurfaceState = 'idle';
+const mutationRenderSurface = markRaw(createSharedMutationRenderSurface({
+  onStateChange: ({ status, error }) => {
+    mutationSurfaceState.value = status;
+    mutationSurfaceError.value = error || '';
+    const batchId = mutationTiles.value[0]?.batchId || '';
+    if (batchId && (status === 'recovering' || status === 'failed')) {
+      void mainStore.trackProductEvent('mutation_context_lost', {
+        batchId,
+        status,
+      }, `mutation-context-lost-${batchId}-${status}`);
+    } else if (batchId && status === 'ready' && ['recovering', 'failed'].includes(previousMutationSurfaceState)) {
+      void mainStore.trackProductEvent('mutation_context_recovered', {
+        batchId,
+      }, `mutation-context-recovered-${batchId}`);
+    }
+    if (!(status === 'idle' && ['recovering', 'failed'].includes(previousMutationSurfaceState))) {
+      previousMutationSurfaceState = status;
+    }
+  },
+}));
 
 const mutationTiles = computed(() => {
   if (!(props.mutationMode && props.mutationCandidates.length)) return [];
-  return props.mutationCandidates.slice(0, 9).map((candidate: any, index: number) => ({
-    id: String(candidate.id || candidate.flower?.id || `candidate-${index}`),
-    renderKey: String(candidate.id || candidate.flower?.id || `candidate-${index}`),
-    flower: candidate.flower || candidate,
-    parent: Boolean(candidate.parent),
-  }));
+  let childIndex = 0;
+  return props.mutationCandidates.slice(0, 9).map((candidate: any, index: number) => {
+    const parent = Boolean(candidate.parent);
+    const tile = {
+      id: String(candidate.id || candidate.flower?.id || `candidate-${index}`),
+      renderKey: String(candidate.id || candidate.flower?.id || `candidate-${index}`),
+      batchId: String(candidate.batchId || ''),
+      commitRequestId: String(candidate.commitRequestId || ''),
+      nodeId: String(candidate.nodeId || ''),
+      flower: candidate.flower || candidate,
+      contextOverrideSource: candidate.contextOverrideSource || null,
+      parent,
+      childIndex: parent ? -1 : childIndex,
+    };
+    if (!parent) childIndex += 1;
+    return tile;
+  });
 });
 const mutationGridActive = computed(() => mutationTiles.value.length > 0);
-const mutationSelectReady = computed(() => Boolean(props.mutationSelectState?.enabled) && !props.busy && !props.choosingMutationId);
+const mutationBatchStatus = computed(() => {
+  if (mutationSurfaceState.value === 'failed') return 'failed';
+  if (mutationSurfaceState.value === 'recovering' || mutationSurfaceState.value === 'idle') return 'recovering';
+  const states = mutationTiles.value.map((tile) => mutationLifecycle.value[tile.id]?.status || 'preparing');
+  if (states.some((state) => state === 'failed')) return 'failed';
+  if (states.some((state) => state === 'preparing' || state === 'growing')) return 'growing';
+  if (states.some((state) => state === 'relaxing')) return 'relaxing';
+  return states.length === mutationTiles.value.length && states.every((state) => state === 'ready')
+    ? 'ready'
+    : 'preparing';
+});
+const mutationBatchLabel = computed(() => {
+  if (mutationSurfaceState.value === 'failed') return mutationSurfaceError.value || 'Graphics unavailable';
+  if (mutationSurfaceState.value === 'recovering') return 'Recovering graphics';
+  if (mutationBatchStatus.value === 'relaxing') return 'Settling shapes';
+  if (mutationBatchStatus.value === 'failed') return 'A flower could not be prepared';
+  return 'Growing variants';
+});
+const mutationSelectReady = computed(() => (
+  mutationBatchStatus.value === 'ready'
+  && Boolean(props.mutationSelectState?.enabled)
+  && !props.busy
+  && !props.choosingMutationId
+));
 const mutationSelectTitle = computed(() => props.mutationSelectState?.enabled
   ? 'Choose mutation candidate'
   : props.mutationSelectState?.reason || 'Mutation selection is unavailable.');
@@ -181,8 +278,37 @@ watch(mutationTiles, (tiles) => {
   for (const id of mutationRendererRefs.keys()) {
     if (!ids.has(id)) mutationRendererRefs.delete(id);
   }
-  mutationCameraState.value = null;
-  activeCameraTileId.value = '';
+  mutationLifecycle.value = {};
+  mutationFallbacks.value = {};
+  mutationCameraState.value = defaultMutationCamera();
+  mutationPointerPositions.clear();
+  lastPinchDistance = 0;
+  automaticRecoveryUsed = false;
+});
+
+watch(mutationSurfaceState, (state) => {
+  window.clearTimeout(mutationRecoveryTimer);
+  mutationRecoveryTimer = 0;
+  if (state !== 'recovering' || automaticRecoveryUsed) return;
+  mutationRecoveryTimer = window.setTimeout(() => {
+    if (mutationSurfaceState.value !== 'recovering' || automaticRecoveryUsed) return;
+    automaticRecoveryUsed = true;
+    mutationCanvasKey.value += 1;
+  }, 1_200);
+});
+
+watch(mutationBatchStatus, (status) => {
+  if (status !== 'ready') return;
+  const batchId = mutationTiles.value[0]?.batchId || '';
+  if (batchId) {
+    void mainStore.trackProductEvent('mutation_batch_ready', {
+      batchId,
+      tileCount: mutationTiles.value.length,
+    }, `mutation-batch-ready-${batchId}`);
+  }
+  requestAnimationFrame(() => {
+    mutationFallbacks.value = mutationRenderSurface.captureTiles();
+  });
 });
 
 const setMutationRendererRef = (id: string, el: any) => {
@@ -190,12 +316,14 @@ const setMutationRendererRef = (id: string, el: any) => {
   else mutationRendererRefs.delete(id);
 };
 
-const syncMutationCamera = (tileId: string, state: any) => {
-  if (!mutationGridActive.value || !state || activeCameraTileId.value !== tileId) return;
-  mutationCameraState.value = {
-    direction: { ...state.direction },
-    distance: Number(state.distance),
-    zoom: Number(state.zoom),
+const setMutationCanvas = (canvas: any) => {
+  mutationRenderSurface.attachCanvas(canvas || null);
+};
+
+const setMutationLifecycle = (id: string, state: any) => {
+  mutationLifecycle.value = {
+    ...mutationLifecycle.value,
+    [id]: state,
   };
 };
 
@@ -205,6 +333,34 @@ const cancelRendererTap = () => {
 
 const cancelMutationTileTap = () => {
   mutationTapStart.value = null;
+};
+
+const rotateMutationCamera = (dx: number, dy: number) => {
+  const direction = mutationCameraState.value?.direction || defaultMutationCamera().direction;
+  const radius = Math.hypot(direction.x, direction.y, direction.z) || 1;
+  let theta = Math.atan2(direction.x, direction.z);
+  let phi = Math.acos(Math.max(-1, Math.min(1, direction.y / radius)));
+  theta -= dx * 0.008;
+  phi = Math.max(0.18, Math.min(Math.PI - 0.18, phi + dy * 0.008));
+  mutationCameraState.value = {
+    ...mutationCameraState.value,
+    direction: {
+      x: Math.sin(phi) * Math.sin(theta),
+      y: Math.cos(phi),
+      z: Math.sin(phi) * Math.cos(theta),
+    },
+  };
+};
+
+const setMutationZoom = (zoom: number) => {
+  mutationCameraState.value = {
+    ...mutationCameraState.value,
+    zoom: Math.max(0.45, Math.min(3.2, zoom)),
+  };
+};
+
+const zoomMutationCamera = (event: WheelEvent) => {
+  setMutationZoom(Number(mutationCameraState.value?.zoom || 1) * Math.exp(event.deltaY * 0.0015));
 };
 
 const handleRendererPointerDown = (event: PointerEvent) => {
@@ -269,27 +425,46 @@ function selectMutationTile(tile: any) {
   if (!tile || tile.parent || !mutationSelectReady.value) return;
   emit('mutation-select', {
     id: tile.id,
+    batchId: tile.batchId,
+    commitRequestId: tile.commitRequestId,
+    nodeId: tile.nodeId,
     flower: tile.flower,
+    contextOverrideSource: tile.contextOverrideSource,
     renderer: mutationRendererRefs.get(tile.id) || null,
   });
 }
 
 function startMutationTileTap(tile: any, event: PointerEvent) {
-  if (tile?.id) activeCameraTileId.value = tile.id;
-  if (!tile || tile.parent || !mutationSelectReady.value || event.button !== 0) {
-    cancelMutationTileTap();
-    return;
+  if (!tile || (event.pointerType === 'mouse' && event.button !== 0)) return;
+  (event.currentTarget as HTMLElement)?.setPointerCapture?.(event.pointerId);
+  mutationPointerPositions.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (mutationPointerPositions.size === 2) {
+    const points = [...mutationPointerPositions.values()];
+    lastPinchDistance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
   }
-  mutationTapStart.value = {
+  mutationTapStart.value = !tile.parent && mutationSelectReady.value ? {
     id: tile.id,
     pointerId: event.pointerId,
     x: event.clientX,
     y: event.clientY,
     time: performance.now(),
-  };
+  } : null;
 }
 
 function moveMutationTileTap(tile: any, event: PointerEvent) {
+  const previous = mutationPointerPositions.get(event.pointerId);
+  if (!previous) return;
+  mutationPointerPositions.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (mutationPointerPositions.size === 1) {
+    rotateMutationCamera(event.clientX - previous.x, event.clientY - previous.y);
+  } else if (mutationPointerPositions.size === 2) {
+    const points = [...mutationPointerPositions.values()];
+    const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+    if (lastPinchDistance > 0 && distance > 0) {
+      setMutationZoom(Number(mutationCameraState.value?.zoom || 1) * (lastPinchDistance / distance));
+    }
+    lastPinchDistance = distance;
+  }
   const start = mutationTapStart.value;
   if (!start || start.id !== tile?.id || start.pointerId !== event.pointerId) return;
   if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6) cancelMutationTileTap();
@@ -298,11 +473,31 @@ function moveMutationTileTap(tile: any, event: PointerEvent) {
 function finishMutationTileTap(tile: any, event: PointerEvent) {
   const start = mutationTapStart.value;
   cancelMutationTileTap();
+  mutationPointerPositions.delete(event.pointerId);
+  if (mutationPointerPositions.size < 2) lastPinchDistance = 0;
   if (!start || start.id !== tile?.id || start.pointerId !== event.pointerId) return;
   const movement = Math.hypot(event.clientX - start.x, event.clientY - start.y);
   const duration = performance.now() - start.time;
   if (movement <= 6 && duration <= 450) selectMutationTile(tile);
 }
+
+function cancelMutationPointer(_tile: any, event: PointerEvent) {
+  mutationPointerPositions.delete(event.pointerId);
+  if (mutationPointerPositions.size < 2) lastPinchDistance = 0;
+  cancelMutationTileTap();
+}
+
+function retryMutationSurface() {
+  window.clearTimeout(mutationRecoveryTimer);
+  mutationRenderSurface.resetFailures();
+  automaticRecoveryUsed = false;
+  mutationCanvasKey.value += 1;
+}
+
+onBeforeUnmount(() => {
+  window.clearTimeout(mutationRecoveryTimer);
+  mutationRenderSurface.dispose();
+});
 
 defineExpose({
   growActive,
@@ -332,7 +527,7 @@ defineExpose({
 }
 
 .mutation-grid {
-  @apply absolute grid gap-1.5 p-2;
+  @apply absolute grid gap-1 p-1;
   top: 0;
   left: 0;
   right: 0;
@@ -343,9 +538,21 @@ defineExpose({
   overscroll-behavior: none;
 }
 
+.mutation-grid-canvas {
+  @apply pointer-events-none absolute z-0;
+  inset: 0.25rem;
+  width: calc(100% - 0.5rem);
+  height: calc(100% - 0.5rem);
+}
+
 .mutation-tile {
-  @apply relative min-h-0 overflow-hidden rounded-lg border border-white/10 bg-black p-0 shadow-surface transition;
+  @apply relative z-10 min-h-0 overflow-hidden rounded-lg border border-white/10 bg-transparent p-0 shadow-surface transition;
   touch-action: none;
+}
+
+.mutation-tile :deep(> div),
+.mutation-tile :deep(> div > div) {
+  @apply pointer-events-none;
 }
 
 .mutation-tile:not(:disabled):active {
@@ -369,8 +576,29 @@ defineExpose({
   animation: mutation-spin 0.75s linear infinite;
 }
 
+.mutation-tile-fallback {
+  @apply pointer-events-none absolute inset-0 h-full w-full object-cover;
+}
+
 .mutation-parent-label {
   @apply pointer-events-none absolute left-2 top-2 rounded bg-black/65 px-1.5 py-0.5 font-mono text-[8px] uppercase text-primary-200;
+}
+
+.mutation-batch-state {
+  @apply pointer-events-none absolute left-1/2 top-2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-md border border-white/10 bg-black/80 px-2.5 py-1.5 font-mono text-[8px] uppercase text-white/80 shadow-surface;
+}
+
+.mutation-onboarding-progress {
+  @apply pointer-events-none absolute left-2 top-2 z-30 rounded-md border border-primary-400/30 bg-black/80 px-2 py-1 font-mono text-[8px] uppercase text-primary-200 shadow-surface;
+}
+
+.mutation-batch-state button {
+  @apply pointer-events-auto min-h-7 px-2 text-[8px];
+}
+
+.mutation-batch-spinner {
+  @apply h-3 w-3 rounded-full border border-white/20 border-t-primary-300;
+  animation: mutation-spin 0.75s linear infinite;
 }
 
 @keyframes mutation-spin {

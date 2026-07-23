@@ -67,6 +67,50 @@ describe('development Telegram session fallback', () => {
     expect(session.lineageAction('listUserLineages').nodes.map((node) => node.id)).toEqual([root.node.id, child.node.id]);
   });
 
+  it('commits a mutation child and seed spend as one idempotent action', () => {
+    const storage = memoryStorage();
+    const session = createDevelopmentSession(1_000, { storage });
+    const { contextId } = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
+    const root = session.lineageAction('saveNode', {
+      nodeId: 'atomic-root',
+      genotypeHex: 'aa',
+      parentNodeIds: [],
+      selectedContextId: contextId,
+      contextLinkKind: 'explicit',
+    });
+    const payload = {
+      requestId: 'atomic-request',
+      batchId: 'batch-1',
+      candidateId: 'candidate-1',
+      nodeId: 'atomic-child',
+      parentNodeId: root.node.id,
+      genotypeHex: 'bb',
+      selectedContextId: contextId,
+    };
+    const seedsBefore = session.snapshot.seeds.remaining;
+    const committed = session.lineageAction('commitMutationCandidate', payload);
+
+    expect(committed.node).toMatchObject({
+      id: 'atomic-child',
+      primaryParentNodeId: root.node.id,
+      effectiveContextId: contextId,
+      generation: 1,
+    });
+    expect(session.snapshot.seeds.remaining).toBe(seedsBefore - 1);
+    expect(session.snapshot.acceptedGenerations).toBe(1);
+    expect(session.lineageAction('commitMutationCandidate', payload)).toEqual(committed);
+    expect(session.snapshot.seeds.remaining).toBe(seedsBefore - 1);
+    expect(session.lineageAction('listUserLineages').nodes.filter((node) => node.id === 'atomic-child')).toHaveLength(1);
+    expect(() => session.lineageAction('commitMutationCandidate', {
+      ...payload,
+      candidateId: 'candidate-2',
+    })).toThrow('another candidate');
+
+    const reloaded = createDevelopmentSession(2_000, { storage });
+    expect(reloaded.lineageAction('commitMutationCandidate', payload)).toEqual(committed);
+    expect(reloaded.snapshot.seeds.remaining).toBe(seedsBefore - 1);
+  });
+
   it('relinks a genotype context without creating a generation', () => {
     const session = createDevelopmentSession(1_000);
     const first = session.lineageAction('saveContext', { source: [{ atom: 'H' }] });
@@ -397,14 +441,25 @@ describe('development Telegram session fallback', () => {
     const storage = memoryStorage();
     const session = createDevelopmentSession(1_000, { storage });
     expect(session.snapshot.task).toMatchObject({ index: 0, current: { id: 'age-10' } });
-    expect(session.snapshot.task.upcoming.map((task) => task.id)).toEqual(['cells-100', 'mint-lineage', 'accept-3']);
+    expect(session.snapshot.task.upcoming.map((task) => task.id)).toEqual([
+      'accept-1',
+      'accept-3',
+      'place-garden',
+      'cells-100',
+      'mint-lineage',
+    ]);
     const reservation = session.gameAction('reserveGrowth', { requestedCells: 100 });
     session.gameAction('commitGrowth', { reservationId: reservation.reservationId, actualCells: 100, age: 10, cellCount: 100 });
     session.gameAction('claimTask', { taskId: 'age-10' });
-    expect(session.snapshot.task).toMatchObject({ index: 1, current: { id: 'cells-100', progress: 100, claimable: true } });
-    session.gameAction('claimTask', { taskId: 'cells-100' });
-    expect(session.snapshot.task).toMatchObject({ index: 2, current: { id: 'mint-lineage' } });
+    expect(session.snapshot.task).toMatchObject({ index: 1, current: { id: 'accept-1', progress: 0, claimable: false } });
+    session.gameAction('acceptMutation');
+    session.gameAction('claimTask', { taskId: 'accept-1' });
+    expect(session.snapshot.task).toMatchObject({ index: 2, current: { id: 'accept-3', progress: 1, claimable: false } });
+    session.gameAction('acceptMutation');
+    session.gameAction('acceptMutation');
+    session.gameAction('claimTask', { taskId: 'accept-3' });
+    expect(session.snapshot.task).toMatchObject({ index: 3, current: { id: 'place-garden' } });
     const reloaded = createDevelopmentSession(2_000, { storage });
-    expect(reloaded.snapshot.task).toMatchObject({ index: 2, current: { id: 'mint-lineage' } });
+    expect(reloaded.snapshot.task).toMatchObject({ index: 3, current: { id: 'place-garden' } });
   });
 });

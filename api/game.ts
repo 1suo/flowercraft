@@ -1,11 +1,20 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db, DocumentSnapshot } from './_utils/database.js';
-import { ECONOMY, TASKS, growthRefillCost, resourceLimits, utcDayKey } from './_utils/economy.js';
+import { ECONOMY, growthRefillCost, resourceLimits, utcDayKey } from './_utils/economy.js';
 import { ApiError, asInteger, asString, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
-import { bumpUserRevision, hasVisibleUserChange, notificationWrite, rollUserRecord, spendCoins, userSnapshot } from './_utils/users.js';
+import {
+  applyAcceptedGeneration,
+  bumpUserRevision,
+  hasVisibleUserChange,
+  notificationWrite,
+  PendingNotification,
+  rollUserRecord,
+  spendCoins,
+  taskSnapshot,
+  userSnapshot,
+} from './_utils/users.js';
 import { compositionChainLink, ownsLineageObject } from '../src/contracts/lineage.js';
-
-type PendingNotification = { userId: string; id: string; type: string; title: string; message: string };
+import { ONBOARDING_TIP_IDS, normalizeOnboardingRecord } from '../src/contracts/onboarding.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
@@ -146,73 +155,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
         case 'acceptMutation': {
           if (user.seeds.used >= limits.seeds) throw new ApiError(409, 'seeds_empty', 'No mutation seeds remain today');
-          user.seeds.used += 1;
-          user.acceptedGenerations += 1;
-          user.taskProgress.acceptedGenerations = user.acceptedGenerations;
-          let rewardCoins = 0;
-
-          if (user.acceptedGenerations % ECONOMY.generationMilestoneEvery === 0) {
-            rewardCoins += ECONOMY.generationMilestoneCoins;
-            notifications.push({
-              userId,
-              id: `generation-${user.acceptedGenerations}`,
-              type: 'generation',
-              title: 'Generation milestone',
-              message: `Generation ${user.acceptedGenerations} awarded ${ECONOMY.generationMilestoneCoins} coins.`,
-            });
+          const referrerSource = referrerDoc?.exists ? referrerDoc.data() || {} : null;
+          const accepted = applyAcceptedGeneration(user, userId, referrerSource, now);
+          notifications.push(...accepted.notifications);
+          if (accepted.referrer && referrerDoc?.exists
+            && hasVisibleUserChange(referrerSource || {}, accepted.referrer, now)) {
+            bumpUserRevision(accepted.referrer);
+            tx.set(referrerDoc.ref, accepted.referrer);
           }
-
-          if (referrerDoc?.exists) {
-            const referrerSource = referrerDoc.data() || {};
-            const referrer = rollUserRecord(referrerSource, now);
-            if (!user.referralRewarded) {
-              user.referralRewarded = true;
-              referrer.coins += ECONOMY.referralCoins;
-              referrer.unreadNotifications += 1;
-              rewardCoins += ECONOMY.referralCoins;
-              notifications.push({
-                userId,
-                id: `referral-reward-${user.acceptedGenerations}`,
-                type: 'referral',
-                title: 'Referral reward',
-                message: `You and your inviter received ${ECONOMY.referralCoins} coins.`,
-              });
-              notifications.push({
-                userId: referrerDoc.id,
-                id: `referral-active-${userId}`,
-                type: 'referral',
-                title: 'Referral active',
-                message: `${user.name} accepted a generation. You both received ${ECONOMY.referralCoins} coins.`,
-              });
-            }
-            if (user.acceptedGenerations === ECONOMY.qualifiedReferralGenerations) {
-              referrer.qualifiedReferralCount = Math.max(0, Number(referrer.qualifiedReferralCount) || 0) + 1;
-              referrer.unreadNotifications += 1;
-              notifications.push({
-                userId: referrerDoc.id,
-                id: `referral-qualified-${userId}`,
-                type: 'referral',
-                title: 'Referral qualified',
-                message: `${user.name} reached ${ECONOMY.qualifiedReferralGenerations} generations.`,
-              });
-              if (referrer.qualifiedReferralCount >= ECONOMY.licenseReferralCount && !referrer.license?.active) {
-                referrer.license = { active: true, source: 'qualified-referrals', grantedAt: now };
-                notifications.push({
-                  userId: referrerDoc.id,
-                  id: 'license-qualified-referrals',
-                  type: 'license',
-                  title: 'License unlocked',
-                  message: `${ECONOMY.licenseReferralCount} qualified referrals unlocked the Edenica License.`,
-                });
-              }
-            }
-            if (hasVisibleUserChange(referrerSource, referrer, now)) {
-              bumpUserRevision(referrer);
-              tx.set(referrerDoc.ref, referrer);
-            }
-          }
-          user.coins += rewardCoins;
-          actionResult = { generation: user.acceptedGenerations, rewardCoins };
+          actionResult = { generation: user.acceptedGenerations, rewardCoins: accepted.rewardCoins };
           break;
         }
         case 'collectGarden': {
@@ -264,13 +215,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           break;
         }
         case 'claimTask': {
-          const task = TASKS[user.taskIndex];
+          const task = taskSnapshot(user).current;
           if (!task) throw new ApiError(409, 'tasks_complete', 'All launch tasks are complete');
           if (task.id !== claimedTaskId) throw new ApiError(409, 'task_changed', 'The active task changed; refresh before claiming');
           const progress = Math.max(0, Number(user.taskProgress?.[task.metric]) || 0);
           if (progress < task.target) throw new ApiError(409, 'task_incomplete', 'Current task is not complete');
           user.coins += task.rewardCoins;
-          user.taskIndex += 1;
+          user.claimedTaskIds = [...new Set([...(user.claimedTaskIds || []), task.id])];
           notifications.push({
             userId,
             id: `task-${task.id}`,
@@ -279,6 +230,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             message: `${task.title}: +${task.rewardCoins} coins.`,
           });
           actionResult = { taskId: task.id, rewardCoins: task.rewardCoins };
+          break;
+        }
+        case 'updateOnboarding': {
+          const operation = asString(payload.operation, 'operation', 16);
+          const current = normalizeOnboardingRecord(user.onboarding, user.taskProgress, now);
+          if (operation === 'skip') {
+            user.onboarding = current.stage === 'complete' ? current : { ...current, status: 'skipped' };
+          } else if (operation === 'dismiss') {
+            const tipId = asString(payload.tipId, 'tip_id', 40);
+            if (!ONBOARDING_TIP_IDS.includes(tipId)) {
+              throw new ApiError(400, 'invalid_onboarding_tip', 'Onboarding tip is invalid');
+            }
+            user.onboarding = {
+              ...current,
+              dismissedTipIds: [...new Set([...current.dismissedTipIds, tipId])],
+            };
+          } else if (operation === 'replay') {
+            user.onboarding = {
+              ...current,
+              status: current.stage === 'complete' ? 'complete' : 'active',
+              dismissedTipIds: [],
+            };
+          } else {
+            throw new ApiError(400, 'invalid_onboarding_operation', 'Onboarding operation is invalid');
+          }
+          actionResult = { operation };
           break;
         }
         default:
