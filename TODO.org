@@ -1030,6 +1030,13 @@
      Notes: Added 800-vertex maturity with 500-vertex fallback, sparse handoff/CPU-XPBD embeddings, closed-manifold and nonlocal-intersection hard gates, persistent geodesic body/terminal regions, band DP, ten parametric primitive families with unknown fallback, symmetry/repeated-part scoring, full-verification promotion, and configuration-hashed MAP-Elites checkpoints. Mutation still changes only genotype/context. Evolution controls now expose maturity and convergence/symmetry/repetition weights; public best records include a signature-guarded selectable part overlay while bundled examples stay compact. Focused primitive invariants and Vue typechecking pass; the broader core suite reaches an unrelated pre-existing topology-context assertion after its evolution contracts pass.
      Status: WAITING
 
+*** Agent Notes
+     [2026-07-23] Exposed live evaluator state in compact evolution controls
+     Files changed: src/components/evolution/EvolutionTab.vue, tests/mvp/uiDesignContracts.spec.ts
+     Docs updated: src/components/evolution/README.md (COMPONENT level), TODO.org
+     Notes: The primary control now renders Running with an active spinner while evaluation is live, Resume while paused, and Stopping while shutdown is pending. Pause is enabled only during active evaluation, while Stop remains available for active or paused processes. Added a mobile UI source contract covering these states.
+     Status: WAITING
+
 ** Flower Renderer Visual Grounding [WAITING]
    Add flower-colored ambient glow and a restrained digital root marker so the rendered plant has visual ambience and a pot-like base.
 

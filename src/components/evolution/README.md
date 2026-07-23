@@ -4,12 +4,12 @@
 This directory contains the live background-evolution monitor. It is separate from the lab lineage controls: selecting a candidate here only changes the read-only preview in this tab.
 
 ## Core Files
-- `EvolutionTab.vue`: Polls `/evolution/status.json` and `/evolution/best.json`, shows archive/run progress, provides Run/Pause/Stop plus maturity and convergence/symmetry/repetition controls, lists archive elites by niche, and renders the selected genotype with `FlowerRenderer`. Its Chemistry/Parts segmented control can display the evaluator's detected parts and select one part for emphasis.
+- `EvolutionTab.vue`: Polls `/evolution/status.json` and `/evolution/best.json`, shows archive/run progress, provides stateful Run/Running/Resume/Stopping controls plus maturity and convergence/symmetry/repetition settings, lists archive elites by niche, and renders the selected genotype with `FlowerRenderer`. Its Chemistry/Parts segmented control can display the evaluator's detected parts and select one part for emphasis.
 
 ## Data Flow
 1. `scripts/evaluate-topology.mjs` writes compact live status and heavier fully verified archive elites into `public/evolution/`. Candidate `morphology` payloads contain maturity, integrity, aggregate scores, niche, symmetry, repetition, and fitted parts. Public best records additionally contain canonical-face-ordered part ids and a topology signature; bundled examples omit that overlay.
 2. `vite.config.js` exposes a dev-only `/evolution/control` middleware. Run validates and forwards target vertices, maximum age, and convergence/symmetry/repetition weights as CLI options; pause/stop remain cooperative. The middleware and evaluator share `.tmp/evolution.pid`, so Run does not spawn a second writer.
-3. `EvolutionTab.vue` polls status, best, and control state with `cache: no-store` and a timestamp query so updates appear during local development or static hosting that serves changed public files.
+3. `EvolutionTab.vue` polls status, best, and control state with `cache: no-store` and a timestamp query so updates appear during local development or static hosting that serves changed public files. The Run control itself displays active, paused, and stopping state because the larger process-detail panel is hidden on compact viewports.
 4. The selected candidate's `genotypeHex` is decoded with `Genotype.fromHexString()`.
 5. A local `Flower` object is created for rendering only. If the candidate includes `contextSource`, it is copied to `flower.creationContextSource`.
 6. `FlowerRenderer` initializes its worker from that creation context and does not publish physics status, so the preview does not overwrite the lab status line.
