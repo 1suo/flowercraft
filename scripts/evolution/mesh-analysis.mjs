@@ -270,8 +270,9 @@ export function geodesicDistances(mesh, start = mesh.rootIndex) {
   return distances;
 }
 
-function plateauMaxima(mesh, distances) {
-  const unvisited = new Set(mesh.nodes.map((_, index) => index).filter((index) => Number.isFinite(distances[index])));
+function plateauMaxima(mesh, distances, allowedVertices = null) {
+  const allowed = allowedVertices || new Set(mesh.nodes.map((_, index) => index));
+  const unvisited = new Set([...allowed].filter((index) => Number.isFinite(distances[index])));
   const maxima = [];
   while (unvisited.size) {
     const seed = unvisited.values().next().value;
@@ -282,6 +283,7 @@ function plateauMaxima(mesh, distances) {
     let hasHigherNeighbor = false;
     for (let cursor = 0; cursor < queue.length; cursor++) {
       for (const next of mesh.adjacency[queue[cursor]]) {
+        if (!allowed.has(next)) continue;
         if (distances[next] > level) hasHigherNeighbor = true;
         if (distances[next] !== level || !unvisited.has(next)) continue;
         unvisited.delete(next);
@@ -298,54 +300,383 @@ function plateauMaxima(mesh, distances) {
   return maxima.sort((a, b) => b.level - a.level || a.id - b.id);
 }
 
-function assignTerminalBasins(mesh, distances, maxima) {
-  const owner = Array(mesh.nodes.length).fill(-1);
-  for (let index = 0; index < maxima.length; index++) {
-    for (const vertex of maxima[index].vertices) owner[vertex] = index;
+function rankedDevelopmentField(mesh, distances) {
+  for (const source of ['birthAge', 'generation']) {
+    const raw = mesh.nodes.map((node) => Number(node?.[source]));
+    const finiteValues = raw.filter(Number.isFinite);
+    if (finiteValues.length < mesh.nodes.length * 0.9) continue;
+    const unique = [...new Set(finiteValues)].sort((a, b) => a - b);
+    if (unique.length < 3) continue;
+    const ranks = new Map(unique.map((value, index) => [value, index]));
+    let developmentRanks = raw.map((value) => ranks.get(value) ?? 0);
+    if (developmentRanks[mesh.rootIndex] > quantile(developmentRanks, 0.5)) {
+      const maximum = unique.length - 1;
+      developmentRanks = developmentRanks.map((value) => maximum - value);
+    }
+    const maximumRank = Math.max(1, unique.length - 1);
+    const levels = distances.map((rootDistance, index) => (
+      (Number.isFinite(rootDistance) ? rootDistance : 0) * 4
+      + Math.round(developmentRanks[index] / maximumRank * 3)
+    ));
+    return { source: `${source}+rootGeodesic`, levels };
   }
-  const ordered = mesh.nodes.map((_, index) => index)
-    .filter((index) => Number.isFinite(distances[index]))
-    .sort((a, b) => distances[b] - distances[a] || a - b);
-  for (const vertex of ordered) {
-    if (owner[vertex] >= 0) continue;
-    const choices = [...mesh.adjacency[vertex]]
-      .filter((next) => distances[next] > distances[vertex] && owner[next] >= 0)
-      .sort((a, b) => maxima[owner[b]].level - maxima[owner[a]].level || owner[a] - owner[b]);
-    if (choices.length) owner[vertex] = owner[choices[0]];
-  }
-  for (const vertex of ordered) {
-    if (owner[vertex] >= 0) continue;
-    const choices = [...mesh.adjacency[vertex]].filter((next) => owner[next] >= 0);
-    if (choices.length) owner[vertex] = owner[choices[0]];
-  }
-  return owner;
+  return { source: 'rootGeodesic', levels: distances };
 }
 
-function basinSaddles(mesh, distances, owner, count) {
-  const saddle = Array(count).fill(0);
-  const rivals = Array.from({ length: count }, () => new Map());
-  for (const [key] of mesh.edgeFaces) {
+function sampledThresholds(values, maximumLevels) {
+  const ordered = [...new Set(values.filter(Number.isFinite).map((value) => round(value, 6)))]
+    .sort((left, right) => right - left);
+  if (ordered.length <= maximumLevels) return ordered;
+  const sampled = new Set();
+  for (let index = 0; index < maximumLevels; index++) {
+    sampled.add(ordered[Math.round(index * (ordered.length - 1) / Math.max(1, maximumLevels - 1))]);
+  }
+  return [...sampled].sort((left, right) => right - left);
+}
+
+function connectedFaceComponents(mesh, allowedFaces) {
+  const remaining = new Set(allowedFaces);
+  const components = [];
+  while (remaining.size) {
+    const seed = remaining.values().next().value;
+    const component = [seed];
+    remaining.delete(seed);
+    for (let cursor = 0; cursor < component.length; cursor++) {
+      for (const next of mesh.faceAdjacency[component[cursor]] || []) {
+        if (!remaining.has(next)) continue;
+        remaining.delete(next);
+        component.push(next);
+      }
+    }
+    components.push(component.sort((left, right) => left - right));
+  }
+  return components.sort((left, right) => right.length - left.length || left[0] - right[0]);
+}
+
+function patchTopology(mesh, faceIndices) {
+  const faceSet = new Set(faceIndices);
+  const vertexSet = new Set();
+  const edgeSet = new Set();
+  for (const faceIndex of faceIndices) {
+    const face = mesh.faces[faceIndex];
+    for (const vertex of face) vertexSet.add(vertex);
+    for (let edge = 0; edge < 3; edge++) edgeSet.add(pairKey(face[edge], face[(edge + 1) % 3]));
+  }
+  const boundaryEdges = [...edgeSet].filter((key) => (
+    (mesh.edgeFaces.get(key) || []).filter((incident) => faceSet.has(incident.face)).length === 1
+  ));
+  const boundaryAdjacency = new Map();
+  const edgeLengths = [];
+  for (const key of boundaryEdges) {
     const [a, b] = key.split(':').map(Number);
-    if (owner[a] < 0 || owner[b] < 0 || owner[a] === owner[b]) continue;
-    const level = Math.min(distances[a], distances[b]);
-    rivals[owner[a]].set(owner[b], Math.max(rivals[owner[a]].get(owner[b]) || 0, level));
-    rivals[owner[b]].set(owner[a], Math.max(rivals[owner[b]].get(owner[a]) || 0, level));
+    if (!boundaryAdjacency.has(a)) boundaryAdjacency.set(a, new Set());
+    if (!boundaryAdjacency.has(b)) boundaryAdjacency.set(b, new Set());
+    boundaryAdjacency.get(a).add(b);
+    boundaryAdjacency.get(b).add(a);
+    edgeLengths.push(distance(mesh.nodes[a], mesh.nodes[b]));
   }
-  for (let index = 0; index < count; index++) {
-    saddle[index] = Math.max(0, ...rivals[index].values());
+  const remaining = new Set(boundaryAdjacency.keys());
+  const loops = [];
+  while (remaining.size) {
+    const seed = remaining.values().next().value;
+    const vertices = [seed];
+    remaining.delete(seed);
+    for (let cursor = 0; cursor < vertices.length; cursor++) {
+      for (const next of boundaryAdjacency.get(vertices[cursor]) || []) {
+        if (!remaining.has(next)) continue;
+        remaining.delete(next);
+        vertices.push(next);
+      }
+    }
+    const vertexSetForLoop = new Set(vertices);
+    const loopEdges = boundaryEdges.filter((key) => {
+      const [a, b] = key.split(':').map(Number);
+      return vertexSetForLoop.has(a) && vertexSetForLoop.has(b);
+    });
+    loops.push({
+      edgeCount: loopEdges.length,
+      vertexCount: vertices.length,
+      simple: vertices.every((vertex) => boundaryAdjacency.get(vertex)?.size === 2)
+        && loopEdges.length === vertices.length,
+      perimeter: loopEdges.reduce((sum, key) => {
+        const [a, b] = key.split(':').map(Number);
+        return sum + distance(mesh.nodes[a], mesh.nodes[b]);
+      }, 0),
+    });
   }
-  return saddle;
+  const averageEdge = mean(edgeLengths);
+  const edgeDeviation = Math.sqrt(mean(edgeLengths.map((value) => (value - averageEdge) ** 2)));
+  return {
+    connectedComponents: connectedFaceComponents(mesh, faceSet).length,
+    boundaryEdges,
+    boundaryEdgeCount: boundaryEdges.length,
+    loopCount: loops.length,
+    loops,
+    simpleBoundary: loops.every((loop) => loop.simple),
+    perimeter: edgeLengths.reduce((sum, value) => sum + value, 0),
+    edgeVariation: averageEdge > EPSILON ? edgeDeviation / averageEdge : 0,
+    eulerCharacteristic: vertexSet.size - edgeSet.size + faceIndices.length,
+  };
 }
 
-function faceOwner(face, owner, distances, saddle, retained) {
-  const counts = new Map();
-  for (const vertex of face) {
-    const candidate = owner[vertex];
-    if (!retained.has(candidate) || distances[vertex] <= saddle[candidate]) continue;
-    counts.set(candidate, (counts.get(candidate) || 0) + 1);
+function buildContourSweep(mesh, levels, options) {
+  const faceLevels = mesh.faces.map((face) => mean(face.map((vertex) => levels[vertex])));
+  const thresholds = sampledThresholds(faceLevels, options.maximumContourLevels ?? 48);
+  const sweep = thresholds.map((threshold, levelIndex) => {
+    const active = new Set(faceLevels
+      .map((value, face) => ({ value, face }))
+      .filter((entry) => entry.value >= threshold)
+      .map((entry) => entry.face));
+    const faceRecord = Array(mesh.faces.length).fill(null);
+    const records = connectedFaceComponents(mesh, active).map((faceIndices, componentIndex) => {
+      const topology = patchTopology(mesh, faceIndices);
+      const record = {
+        id: `${levelIndex}:${componentIndex}`,
+        levelIndex,
+        threshold,
+        faceIndices,
+        faceSet: new Set(faceIndices),
+        faceCount: faceIndices.length,
+        topology,
+        parent: null,
+        children: [],
+      };
+      for (const face of faceIndices) faceRecord[face] = record;
+      return record;
+    });
+    return { threshold, records, faceRecord };
+  });
+  for (let level = 0; level + 1 < sweep.length; level++) {
+    for (const record of sweep[level].records) {
+      const parent = sweep[level + 1].faceRecord[record.faceIndices[0]];
+      if (!parent) continue;
+      record.parent = parent;
+      parent.children.push(record);
+    }
   }
-  const winner = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
-  return winner?.[1] >= 2 ? winner[0] : -1;
+  return {
+    thresholds,
+    records: sweep.flatMap((level) => level.records),
+    levels,
+  };
+}
+
+function nearbyContourRecords(record, direction, maximumDepth) {
+  const found = [];
+  let frontier = direction === 'parent' ? [record.parent].filter(Boolean) : [...record.children];
+  for (let depth = 0; depth < maximumDepth && frontier.length; depth++) {
+    const next = [];
+    for (const candidate of frontier) {
+      if (!candidate || found.includes(candidate)) continue;
+      found.push(candidate);
+      if (direction === 'parent') {
+        if (candidate.parent) next.push(candidate.parent);
+      } else {
+        next.push(...candidate.children);
+      }
+    }
+    frontier = next;
+  }
+  return found.filter((candidate) => candidate.faceCount !== record.faceCount);
+}
+
+function contourCutCandidates(mesh, sweep, options) {
+  const minimumPartFaces = Math.max(
+    options.minimumRegionFaces ?? 48,
+    Math.ceil(mesh.faces.length * (options.minimumPartFaceRatio ?? 0.06)),
+  );
+  const minimumRootFaces = Math.max(
+    minimumPartFaces,
+    Math.ceil(mesh.faces.length * (options.minimumRootFaceRatio ?? 0.20)),
+  );
+  const maximumLoopEdgeVariation = options.maximumLoopEdgeVariation ?? 0.60;
+  const minimumRootExpansion = options.minimumRootExpansion ?? 1.35;
+  const minimumTipBulge = options.minimumTipBulge ?? 1.25;
+  const minimumAbruptExpansion = options.minimumAbruptExpansion ?? 1.70;
+  const maximumPartTips = options.maximumPartTips ?? 1;
+  const contourWindow = options.contourWindow ?? 5;
+  const candidates = [];
+  let simpleLoopContours = 0;
+  let branchyContoursRejected = 0;
+  for (const record of sweep.records) {
+    const topology = record.topology;
+    if (record.faceCount < minimumPartFaces || mesh.faces.length - record.faceCount < minimumRootFaces) continue;
+    if (topology.connectedComponents !== 1
+      || topology.loopCount !== 1
+      || !topology.simpleBoundary
+      || topology.eulerCharacteristic !== 1
+      || topology.edgeVariation > maximumLoopEdgeVariation
+      || topology.perimeter <= EPSILON) continue;
+    simpleLoopContours += 1;
+    const patchVertices = new Set(record.faceIndices.flatMap((face) => mesh.faces[face]));
+    const tipCount = plateauMaxima(mesh, sweep.levels, patchVertices).length;
+    if (tipCount > maximumPartTips) {
+      branchyContoursRejected += 1;
+      continue;
+    }
+    const older = nearbyContourRecords(record, 'parent', contourWindow)
+      .filter((entry) => entry.topology.perimeter > EPSILON);
+    const younger = nearbyContourRecords(record, 'children', contourWindow)
+      .filter((entry) => entry.topology.perimeter > EPSILON);
+    if (!older.length) continue;
+    const immediateOlder = older[0];
+    const olderPerimeter = immediateOlder.topology.perimeter;
+    const olderEdges = immediateOlder.topology.boundaryEdgeCount;
+    const rootPeakExpansionRatio = Math.max(...older.map((entry) => (
+      Math.max(
+        entry.topology.perimeter / topology.perimeter,
+        entry.topology.boundaryEdgeCount / Math.max(1, topology.boundaryEdgeCount),
+      )
+    )));
+    const youngerPerimeter = younger.length
+      ? Math.max(...younger.map((entry) => entry.topology.perimeter))
+      : topology.perimeter;
+    const rootPerimeterRatio = olderPerimeter / topology.perimeter;
+    const rootEdgeRatio = olderEdges / Math.max(1, topology.boundaryEdgeCount);
+    const rootExpansionRatio = Math.max(rootPerimeterRatio, rootEdgeRatio);
+    const tipBulgeRatio = youngerPerimeter / topology.perimeter;
+    const localNeck = rootExpansionRatio >= minimumRootExpansion && tipBulgeRatio >= minimumTipBulge;
+    const abruptAttachment = rootExpansionRatio >= minimumAbruptExpansion;
+    if (!localNeck && !abruptAttachment) continue;
+    const balance = Math.min(record.faceCount, mesh.faces.length - record.faceCount)
+      / Math.max(record.faceCount, mesh.faces.length - record.faceCount);
+    const score = Math.log2(Math.max(1, rootExpansionRatio)) * 0.60
+      + Math.log2(Math.max(1, tipBulgeRatio)) * 0.25
+      + balance * 0.15;
+    candidates.push({
+      ...record,
+      score,
+      separation: {
+        threshold: round(record.threshold),
+        loopCount: topology.loopCount,
+        boundaryEdgeCount: topology.boundaryEdgeCount,
+        perimeter: round(topology.perimeter),
+        patchEulerCharacteristic: topology.eulerCharacteristic,
+        tipCount,
+        loopEdgeVariation: round(topology.edgeVariation),
+        rootExpansionRatio: round(rootExpansionRatio),
+        rootPeakExpansionRatio: round(rootPeakExpansionRatio),
+        rootPerimeterRatio: round(rootPerimeterRatio),
+        rootEdgeRatio: round(rootEdgeRatio),
+        tipBulgeRatio: round(tipBulgeRatio),
+        neckScore: round(score),
+      },
+    });
+  }
+  return {
+    candidates,
+    minimumPartFaces,
+    minimumRootFaces,
+    simpleLoopContours,
+    branchyContoursRejected,
+  };
+}
+
+function setIntersectionSize(left, right) {
+  const [small, large] = left.size <= right.size ? [left, right] : [right, left];
+  let count = 0;
+  for (const value of small) if (large.has(value)) count += 1;
+  return count;
+}
+
+function setContains(outer, inner) {
+  if (outer.size < inner.size) return false;
+  for (const value of inner) if (!outer.has(value)) return false;
+  return true;
+}
+
+function selectContourCuts(candidates, minimumPartFaces, options) {
+  const selected = [];
+  const maximumCuts = Math.max(0, (options.maximumParts ?? 12) - 1);
+  if (maximumCuts === 0) return selected;
+  for (const candidate of [...candidates].sort((left, right) => (
+    right.score - left.score || left.faceCount - right.faceCount || left.id.localeCompare(right.id)
+  ))) {
+    let compatible = true;
+    for (const existing of selected) {
+      const overlap = setIntersectionSize(candidate.faceSet, existing.faceSet);
+      if (overlap === 0) continue;
+      const smaller = Math.min(candidate.faceCount, existing.faceCount);
+      if (overlap !== smaller || Math.abs(candidate.faceCount - existing.faceCount) < minimumPartFaces) {
+        compatible = false;
+        break;
+      }
+    }
+    if (!compatible) continue;
+    selected.push(candidate);
+    if (selected.length >= maximumCuts) break;
+  }
+  return selected;
+}
+
+function materializeContourRegions(mesh, levels, selectedCuts, options) {
+  const orderedCuts = [...selectedCuts].sort((left, right) => (
+    right.faceCount - left.faceCount || right.score - left.score || left.id.localeCompare(right.id)
+  ));
+  const parentCut = new Map();
+  const children = new Map(orderedCuts.map((cut) => [cut, []]));
+  for (const cut of orderedCuts) {
+    const parent = orderedCuts
+      .filter((candidate) => candidate !== cut && candidate.faceCount > cut.faceCount && setContains(candidate.faceSet, cut.faceSet))
+      .sort((left, right) => left.faceCount - right.faceCount || right.score - left.score)[0] || null;
+    parentCut.set(cut, parent);
+    if (parent) children.get(parent).push(cut);
+  }
+  const cutIds = new Map(orderedCuts.map((cut, index) => [cut, index + 1]));
+  const topLevel = orderedCuts.filter((cut) => !parentCut.get(cut));
+  const bodyFaces = new Set(mesh.faces.map((_, index) => index));
+  for (const cut of topLevel) for (const face of cut.faceSet) bodyFaces.delete(face);
+  const rawRegions = [{
+    id: 0,
+    kind: 'body',
+    parentId: null,
+    terminal: null,
+    separation: null,
+    faceIndices: [...bodyFaces].sort((left, right) => left - right),
+  }];
+  for (const cut of orderedCuts) {
+    const ownFaces = new Set(cut.faceIndices);
+    for (const child of children.get(cut)) for (const face of child.faceSet) ownFaces.delete(face);
+    rawRegions.push({
+      id: cutIds.get(cut),
+      kind: children.get(cut).length ? 'branch' : 'terminal',
+      parentId: parentCut.get(cut) ? cutIds.get(parentCut.get(cut)) : 0,
+      terminal: null,
+      separation: cut.separation,
+      faceIndices: [...ownFaces].sort((left, right) => left - right),
+    });
+  }
+  return rawRegions.map((region) => {
+    const vertexIndices = [...new Set(region.faceIndices.flatMap((index) => mesh.faces[index]))];
+    const topology = patchTopology(mesh, region.faceIndices);
+    const tipCount = plateauMaxima(mesh, levels, new Set(vertexIndices)).length;
+    return {
+      ...region,
+      vertexIndices,
+      geodesicStart: Math.min(...vertexIndices.map((vertex) => levels[vertex])),
+      geodesicEnd: Math.max(...vertexIndices.map((vertex) => levels[vertex])),
+      topology: {
+        connectedComponents: topology.connectedComponents,
+        boundaryEdgeCount: topology.boundaryEdgeCount,
+        boundaryLoopCount: topology.loopCount,
+        simpleBoundary: topology.simpleBoundary,
+        tipCount,
+        eulerCharacteristic: topology.eulerCharacteristic,
+        expectedEulerCharacteristic: 2 - topology.loopCount,
+        valid: topology.connectedComponents === 1
+          && topology.simpleBoundary
+          && topology.eulerCharacteristic === 2 - topology.loopCount,
+      },
+      bands: bandsForRegion(
+        mesh,
+        region.faceIndices,
+        levels,
+        options.minimumBands ?? 6,
+        options.maximumBands ?? 24,
+        options.minimumBandFaces ?? 12,
+      ),
+    };
+  });
 }
 
 function mergeSmallBands(bands, minimumFaces) {
@@ -387,77 +718,50 @@ export function segmentSurfaceParts(graph, options = {}) {
   const mesh = graph?.faces ? graph : buildSurfaceMesh(graph);
   const distances = geodesicDistances(mesh);
   const maximumDistance = Math.max(0, ...distances.filter(Number.isFinite));
-  const persistenceThreshold = Math.max(
-    options.minimumPersistenceShells ?? 4,
-    maximumDistance * (options.minimumPersistenceRatio ?? 0.08),
-  );
-  const maxima = plateauMaxima(mesh, distances);
-  const owner = assignTerminalBasins(mesh, distances, maxima);
-  const saddle = basinSaddles(mesh, distances, owner, maxima.length);
-  const retained = new Set(maxima
-    .map((tip, index) => ({ index, persistence: tip.level - saddle[index] }))
-    .filter((tip) => tip.persistence >= persistenceThreshold)
-    .map((tip) => tip.index));
-  if (!retained.size && maxima.length) retained.add(0);
-
-  const ownerFaces = Array.from({ length: maxima.length }, () => []);
-  const bodyFaces = [];
-  for (let faceIndex = 0; faceIndex < mesh.faces.length; faceIndex++) {
-    const candidate = faceOwner(mesh.faces[faceIndex], owner, distances, saddle, retained);
-    if (candidate < 0) bodyFaces.push(faceIndex);
-    else ownerFaces[candidate].push(faceIndex);
+  const development = rankedDevelopmentField(mesh, distances);
+  const developmentSpan = Math.max(0, ...development.levels.filter(Number.isFinite));
+  const maxima = plateauMaxima(mesh, development.levels);
+  const sweep = buildContourSweep(mesh, development.levels, options);
+  const {
+    candidates,
+    minimumPartFaces,
+    minimumRootFaces,
+    simpleLoopContours,
+    branchyContoursRejected,
+  } = contourCutCandidates(mesh, sweep, options);
+  let selectedCuts = selectContourCuts(candidates, minimumPartFaces, options);
+  let regions = materializeContourRegions(mesh, development.levels, selectedCuts, options);
+  const maximumPrunePasses = selectedCuts.length;
+  for (let pass = 0; pass < maximumPrunePasses; pass++) {
+    const invalid = regions.find((region) => (
+      region.faceIndices.length < (region.kind === 'body' ? minimumRootFaces : minimumPartFaces)
+      || !region.topology.valid
+    ));
+    if (!invalid) break;
+    const cut = invalid.kind === 'body'
+      ? selectedCuts.filter((candidate) => !selectedCuts.some((other) => (
+        other !== candidate && other.faceCount > candidate.faceCount && setContains(other.faceSet, candidate.faceSet)
+      ))).sort((left, right) => left.score - right.score)[0]
+      : selectedCuts.find((candidate) => candidate.separation === invalid.separation);
+    if (!cut) break;
+    selectedCuts = selectedCuts.filter((candidate) => candidate !== cut);
+    regions = materializeContourRegions(mesh, development.levels, selectedCuts, options);
   }
-  const minimumRegionFaces = options.minimumRegionFaces ?? 48;
-  for (const terminal of [...retained]) {
-    if (ownerFaces[terminal].length >= minimumRegionFaces) continue;
-    bodyFaces.push(...ownerFaces[terminal]);
-    ownerFaces[terminal] = [];
-    retained.delete(terminal);
-  }
-  if (!bodyFaces.length && retained.size === 1) {
-    const only = retained.values().next().value;
-    bodyFaces.push(...ownerFaces[only]);
-    ownerFaces[only] = [];
-    retained.delete(only);
-  }
-
-  const regions = [];
-  const addRegion = (kind, terminal, faceIndices) => {
-    if (!faceIndices.length) return;
-    const vertexIndices = [...new Set(faceIndices.flatMap((index) => mesh.faces[index]))];
-    regions.push({
-      id: regions.length,
-      kind,
-      terminal,
-      parentId: kind === 'terminal' ? 0 : null,
-      faceIndices: [...new Set(faceIndices)].sort((a, b) => a - b),
-      vertexIndices,
-      geodesicStart: Math.min(...vertexIndices.map((vertex) => distances[vertex])),
-      geodesicEnd: Math.max(...vertexIndices.map((vertex) => distances[vertex])),
-      bands: bandsForRegion(
-        mesh,
-        faceIndices,
-        distances,
-        options.minimumBands ?? 6,
-        options.maximumBands ?? 24,
-        options.minimumBandFaces ?? 12,
-      ),
-    });
-  };
-  addRegion('body', null, bodyFaces);
-  for (const terminal of [...retained].sort((a, b) => maxima[a].id - maxima[b].id)) {
-    addRegion('terminal', maxima[terminal].id, ownerFaces[terminal]);
-  }
-  if (!regions.length) addRegion('body', null, mesh.faces.map((_, index) => index));
-  if (regions[0]?.kind !== 'body') regions[0].kind = 'body';
-  for (let index = 1; index < regions.length; index++) regions[index].parentId = regions[0].id;
 
   return {
     mesh,
     distances,
     maximumDistance,
-    persistenceThreshold: round(persistenceThreshold),
+    developmentSource: development.source,
+    developmentSpan,
     terminalCandidates: maxima.length,
+    contoursTested: sweep.records.length,
+    simpleLoopContours,
+    branchyContoursRejected,
+    neckCandidates: candidates.length,
+    acceptedNecks: selectedCuts.length,
+    minimumPartFaces,
+    minimumRootFaces,
     retainedTerminals: regions.filter((region) => region.kind === 'terminal').length,
     regions,
   };

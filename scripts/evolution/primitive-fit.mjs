@@ -18,7 +18,6 @@ import {
 } from './primitive-library.mjs';
 
 const EPSILON = 1e-9;
-const PROFILE_FAMILIES = ['ellipsoid', 'cone', 'cylinder', 'capsule', 'petal', 'platonic'];
 const PARAMETER_COUNTS = {
   ellipsoid: 3,
   cone: 3,
@@ -319,6 +318,7 @@ function expectedNormalClusters(family) {
 
 function profileModelResidual(family, profile, flatness) {
   const values = normalizedProfile(profile);
+  if (PLATONIC_FAMILIES.has(family)) return 0.18;
   const target = values.map(({ t }) => {
     if (family === 'ellipsoid') return Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2));
     if (family === 'cone') return 1 - t * 0.82;
@@ -329,11 +329,10 @@ function profileModelResidual(family, profile, flatness) {
         ? Math.sqrt(Math.max(0, 1 - ((t - 0.8) / 0.2) ** 2))
         : 1;
     if (family === 'petal') return Math.sin(Math.PI * t) ** 0.8;
-    return values[Math.max(0, Math.min(values.length - 1, Math.round(t * (values.length - 1))))].radius;
+    return 0;
   });
   let residual = mean(values.map((value, index) => Math.abs(value.radius - target[index])));
   if (family === 'petal') residual = residual * 0.75 + Math.min(1, flatness / 0.35) * 0.25;
-  if (PLATONIC_FAMILIES.has(family)) residual *= 0.6;
   return clamp01(residual);
 }
 
@@ -364,7 +363,11 @@ function fitFamily(mesh, faceIndices, points, family, options = {}) {
   const normalClusters = faceNormalClusters(mesh, faceIndices, frame);
   const expectedClusters = expectedNormalClusters(family);
   const normalResidual = PLATONIC_FAMILIES.has(family)
-    ? clamp01(Math.abs(normalClusters.count - expectedClusters) / Math.max(3, expectedClusters) + (1 - normalClusters.coverage) * 0.35)
+    ? clamp01(
+        Math.abs(normalClusters.count - expectedClusters) / Math.max(3, expectedClusters) * 0.60
+        + (1 - normalClusters.coverage) * 0.15
+        + (1 - normalClusters.roughness) * 0.45
+      )
     : normalClusters.roughness;
   const centerResidual = centerlineResidual(profile, Math.max(frame.extents[1], frame.extents[2]));
   const freeParameterPenalty = (PARAMETER_COUNTS[family] || 1) * 0.01;
@@ -439,86 +442,6 @@ export function fitPrimitivePart(meshOrGraph, part, options = {}) {
       residual: candidate.residual,
     })),
   };
-}
-
-function bandWidth(mesh, band, axisFrame) {
-  const points = band.vertexIndices.map((index) => mesh.nodes[index]).map((node) => [node.x, node.y, node.z]);
-  if (!points.length) return { radius: 0, flatness: 1 };
-  const local = points.map((point) => axisFrame.axes.map((axis) => dot(sub(point, axisFrame.center), axis)));
-  const radius = Math.sqrt(mean(local.map((point) => point[1] ** 2 + point[2] ** 2)));
-  const width = Math.sqrt(mean(local.map((point) => point[1] ** 2)));
-  const thickness = Math.sqrt(mean(local.map((point) => point[2] ** 2)));
-  return { radius, flatness: thickness / Math.max(EPSILON, width) };
-}
-
-function cheapIntervalFit(descriptors, start, end) {
-  const interval = descriptors.slice(start, end);
-  const maximum = Math.max(EPSILON, ...interval.map((item) => item.radius));
-  const profile = interval.map((item, index) => ({
-    t: (index + 0.5) / interval.length,
-    radius: item.radius / maximum,
-  }));
-  const flatness = mean(interval.map((item) => item.flatness));
-  return PROFILE_FAMILIES.map((family) => {
-    const residual = family === 'platonic'
-      ? clamp01(mean(profile.slice(1).map((item, index) => Math.abs(item.radius - profile[index].radius))) * 0.55 + 0.18)
-      : profileModelResidual(family, profile, flatness);
-    return { family, residual };
-  }).sort((left, right) => left.residual - right.residual)[0];
-}
-
-function splitRegionWithDynamicProgramming(mesh, region, options = {}) {
-  const bands = region.bands || [];
-  if (bands.length < (options.minimumSegmentBands ?? 3)) return [{ ...region }];
-  const points = region.vertexIndices.map((index) => mesh.nodes[index]).map((node) => [node.x, node.y, node.z]);
-  const frame = principalFrame(points);
-  const descriptors = bands.map((band) => bandWidth(mesh, band, frame));
-  const minimumBands = options.minimumSegmentBands ?? 3;
-  const maximumParts = Math.min(options.maximumSegmentsPerArc ?? 4, Math.floor(bands.length / minimumBands));
-  const penalty = options.segmentPenalty ?? 0.08;
-  const unknownResidual = options.unknownResidual ?? 0.60;
-  const intervalCache = new Map();
-  const interval = (start, end) => {
-    const key = `${start}:${end}`;
-    if (!intervalCache.has(key)) {
-      const fit = cheapIntervalFit(descriptors, start, end);
-      intervalCache.set(key, fit.residual <= unknownResidual ? fit : { family: 'unknown', residual: unknownResidual });
-    }
-    return intervalCache.get(key);
-  };
-  const dp = Array.from({ length: maximumParts + 1 }, () => Array(bands.length + 1).fill(null));
-  dp[0][0] = { cost: 0, cuts: [] };
-  for (let parts = 1; parts <= maximumParts; parts++) {
-    for (let end = parts * minimumBands; end <= bands.length; end++) {
-      for (let start = (parts - 1) * minimumBands; start <= end - minimumBands; start++) {
-        const previous = dp[parts - 1][start];
-        if (!previous) continue;
-        const fit = interval(start, end);
-        const cost = previous.cost + fit.residual + (parts > 1 ? penalty : 0);
-        if (!dp[parts][end] || cost < dp[parts][end].cost) {
-          dp[parts][end] = { cost, cuts: [...previous.cuts, { start, end, family: fit.family }] };
-        }
-      }
-    }
-  }
-  const best = Array.from({ length: maximumParts }, (_, index) => dp[index + 1][bands.length])
-    .filter(Boolean)
-    .sort((left, right) => left.cost - right.cost)[0];
-  if (!best) return [{ ...region }];
-  return best.cuts.map((segment, index) => {
-    const segmentBands = bands.slice(segment.start, segment.end);
-    const faceIndices = [...new Set(segmentBands.flatMap((band) => band.faceIndices))];
-    return {
-      ...region,
-      id: `${region.id}.${index}`,
-      regionId: region.id,
-      segmentIndex: index,
-      profileFamily: segment.family,
-      bands: segmentBands,
-      faceIndices,
-      vertexIndices: [...new Set(faceIndices.flatMap((face) => mesh.faces[face]))],
-    };
-  });
 }
 
 function triangleArea(mesh, faceIndex) {
@@ -650,6 +573,7 @@ function publicPart(part) {
     familyGroup: part.familyGroup,
     nearestFamily: part.nearestFamily,
     accepted: part.accepted,
+    topologyRejected: part.topologyRejected === true,
     fitScore: part.fitScore,
     margin: part.margin,
     residual: part.residual,
@@ -658,6 +582,8 @@ function publicPart(part) {
     area: round(part.area),
     faceCount: part.faceIndices.length,
     vertexCount: part.vertexIndices.length,
+    topology: part.topology,
+    separation: part.separation,
     frame: part.frame,
     candidates: part.candidates,
   };
@@ -678,19 +604,30 @@ export function analyzeMorphology(graph, options = {}) {
       maximumEdgeRatio: options.maximumEdgeRatio,
     });
   const decomposition = segmentSurfaceParts(mesh, options.segmentation);
-  const segmented = decomposition.regions.flatMap((region) => splitRegionWithDynamicProgramming(mesh, region, options.segmentation));
-  const parts = segmented.map((part) => {
-    const fit = fitPrimitivePart(mesh, part, options.fit);
+  const parts = decomposition.regions.map((part) => {
+    const primitiveFit = fitPrimitivePart(mesh, part, options.fit);
+    const maximumTips = part.kind === 'body'
+      ? Math.max(1, part.topology?.boundaryLoopCount || 0)
+      : 1;
+    const topologyValid = part.topology?.valid !== false
+      && part.topology?.tipCount <= maximumTips
+      && !(part.kind === 'branch' && part.topology?.boundaryLoopCount > 2);
+    const fit = primitiveFit.accepted && !topologyValid
+      ? {
+          ...primitiveFit,
+          family: 'unknown',
+          familyGroup: 'unknown',
+          parameters: {},
+          accepted: false,
+          topologyRejected: true,
+        }
+      : primitiveFit;
     return {
       ...part,
       ...fit,
       area: part.faceIndices.reduce((sum, face) => sum + triangleArea(mesh, face), 0),
     };
   });
-  const bodyPart = parts.find((part) => part.kind === 'body');
-  if (bodyPart) {
-    for (const part of parts) if (part.kind === 'terminal') part.parentId = bodyPart.id;
-  }
   const totalArea = parts.reduce((sum, part) => sum + part.area, 0);
   const classified = parts.filter((part) => part.accepted);
   const classifiedArea = classified.reduce((sum, part) => sum + part.area, 0);
@@ -700,6 +637,15 @@ export function analyzeMorphology(graph, options = {}) {
     : 0;
   const lowerQuartile = quantile(classified.map((part) => part.fitScore), 0.25);
   const canonicality = clamp01(classifiedAreaRatio * (0.7 * weightedFit + 0.3 * lowerQuartile));
+  const potentialCanonicality = parts.reduce((sum, part) => {
+    const allowedTips = part.kind === 'body'
+      ? Math.max(1, part.topology?.boundaryLoopCount || 0)
+      : 1;
+    const tipCoherence = Math.min(1, allowedTips / Math.max(1, part.topology?.tipCount || 1));
+    const topologyCoherence = part.topology?.valid === false ? 0 : tipCoherence;
+    const fitPotential = clamp01((part.fitScore - 0.30) / 0.35);
+    return sum + fitPotential * topologyCoherence * part.area;
+  }, 0) / Math.max(EPSILON, totalArea);
   const wholeFrame = principalFrame(mesh.nodes.map((node) => [node.x, node.y, node.z]));
   const symmetry = detectSymmetry(mesh, parts, wholeFrame);
   const repetition = repetitionScore(parts);
@@ -709,6 +655,11 @@ export function analyzeMorphology(graph, options = {}) {
   const symmetryWeight = clamp01(options.symmetryWeight ?? 0.30);
   const repetitionWeight = clamp01(options.repetitionWeight ?? 0.20);
   const quality = 100 * canonicality
+    * (0.75 + 0.25 * interfaces)
+    * (1 - convergenceWeight + convergenceWeight * convergence)
+    * (1 - symmetryWeight + symmetryWeight * symmetry.score)
+    * (repetition.evidence ? 1 - repetitionWeight + repetitionWeight * repetition.score : 1);
+  const selectionQuality = 100 * potentialCanonicality
     * (0.75 + 0.25 * interfaces)
     * (1 - convergenceWeight + convergenceWeight * convergence)
     * (1 - symmetryWeight + symmetryWeight * symmetry.score)
@@ -728,18 +679,35 @@ export function analyzeMorphology(graph, options = {}) {
   parts.forEach((part, partIndex) => part.faceIndices.forEach((face) => { facePart[face] = partIndex; }));
   const orderedFacePartIds = canonicalFaceOrder(mesh).map(({ index }) => facePart[index]);
   const hardEligible = integrity.eligible && (geometry?.eligible ?? true);
+  const minimumPromotionArea = options.minimumPromotionClassifiedAreaRatio ?? 0.08;
+  const minimumArchiveArea = options.minimumArchiveClassifiedAreaRatio ?? 0.35;
+  const minimumArchiveCanonicality = options.minimumArchiveCanonicality ?? 0.20;
+  const promotionEligible = hardEligible
+    && classified.length > 0
+    && classifiedAreaRatio >= minimumPromotionArea;
+  const archiveEligible = promotionEligible
+    && classifiedAreaRatio >= minimumArchiveArea
+    && canonicality >= minimumArchiveCanonicality;
+  const morphologyReasons = [];
+  if (!classified.length) morphologyReasons.push('no-canonical-parts');
+  else if (classifiedAreaRatio < minimumArchiveArea) morphologyReasons.push('insufficient-canonical-area');
+  if (classified.length && canonicality < minimumArchiveCanonicality) morphologyReasons.push('weak-canonical-fit');
   return {
-    version: 1,
+    version: 2,
     integrity: {
       ...integrity,
       mesh: undefined,
       geometry,
       hardEligible,
-      reasons: [...integrity.reasons, ...(geometry?.reasons || [])],
+      promotionEligible,
+      archiveEligible,
+      reasons: [...integrity.reasons, ...(geometry?.reasons || []), ...morphologyReasons],
     },
     scores: {
       quality: round(hardEligible ? quality : 0),
+      selectionQuality: round(hardEligible ? selectionQuality : 0),
       canonicality: round(canonicality),
+      potentialCanonicality: round(potentialCanonicality),
       classifiedAreaRatio: round(classifiedAreaRatio),
       areaWeightedFit: round(weightedFit),
       lowerQuartileFit: round(lowerQuartile),
@@ -753,8 +721,16 @@ export function analyzeMorphology(graph, options = {}) {
     repetition,
     decomposition: {
       maximumDistance: decomposition.maximumDistance,
-      persistenceThreshold: decomposition.persistenceThreshold,
+      developmentSource: decomposition.developmentSource,
+      developmentSpan: decomposition.developmentSpan,
       terminalCandidates: decomposition.terminalCandidates,
+      contoursTested: decomposition.contoursTested,
+      simpleLoopContours: decomposition.simpleLoopContours,
+      branchyContoursRejected: decomposition.branchyContoursRejected,
+      neckCandidates: decomposition.neckCandidates,
+      acceptedNecks: decomposition.acceptedNecks,
+      minimumPartFaces: decomposition.minimumPartFaces,
+      minimumRootFaces: decomposition.minimumRootFaces,
       retainedTerminals: decomposition.retainedTerminals,
       partCount: parts.length,
     },

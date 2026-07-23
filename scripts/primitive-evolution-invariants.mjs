@@ -86,6 +86,54 @@ function branchedSphereFixture(levels = 12) {
   return { nodes, links: [], indices: orientTriangleIndices(nodes, faces.flat()) };
 }
 
+function neckedRevolutionFixture(radialSegments = 18) {
+  const profile = [
+    { z: 0.25, radius: 0.55 },
+    { z: 0.55, radius: 1.10 },
+    { z: 0.85, radius: 1.45 },
+    { z: 1.15, radius: 1.20 },
+    { z: 1.40, radius: 0.42 },
+    { z: 1.62, radius: 1.10 },
+    { z: 1.92, radius: 1.55 },
+    { z: 2.22, radius: 1.30 },
+    { z: 2.48, radius: 0.62 },
+  ];
+  const nodes = [{ id: 0, x: 0, y: 0, z: 0, birthAge: 0, generation: 0 }];
+  const rings = profile.map((entry, level) => Array.from({ length: radialSegments }, (_, segment) => {
+    const angle = Math.PI * 2 * segment / radialSegments;
+    const id = nodes.length;
+    nodes.push({
+      id,
+      x: Math.cos(angle) * entry.radius,
+      y: Math.sin(angle) * entry.radius,
+      z: entry.z,
+      birthAge: level + 1,
+      generation: level + 1,
+    });
+    return id;
+  }));
+  const tip = nodes.length;
+  nodes.push({
+    id: tip,
+    x: 0,
+    y: 0,
+    z: 2.70,
+    birthAge: profile.length + 1,
+    generation: profile.length + 1,
+  });
+  const faces = [];
+  for (let segment = 0; segment < radialSegments; segment++) {
+    const next = (segment + 1) % radialSegments;
+    faces.push([0, rings[0][segment], rings[0][next]]);
+    for (let level = 0; level < rings.length - 1; level++) {
+      faces.push([rings[level][segment], rings[level + 1][segment], rings[level + 1][next]]);
+      faces.push([rings[level][segment], rings[level + 1][next], rings[level][next]]);
+    }
+    faces.push([rings.at(-1)[segment], tip, rings.at(-1)[next]]);
+  }
+  return { nodes, links: [], indices: orientTriangleIndices(nodes, faces.flat()) };
+}
+
 for (const family of PRIMITIVE_FAMILIES) {
   const graph = generatePrimitive(family, referenceParameters(family));
   const topology = validateSurfaceTopology(graph, { minimumVertices: 0, maximumVertices: 10_000 });
@@ -107,12 +155,58 @@ for (const family of PRIMITIVE_FAMILIES) {
   assert.equal(topology.eligible, true, `branched fixture must remain one closed sphere-like surface: ${topology.reasons}`);
   const decomposition = segmentSurfaceParts(graph);
   assert.ok(decomposition.terminalCandidates >= 4, 'contour-tree plateaus should detect the four graph-separated tips');
-  assert.ok(decomposition.retainedTerminals >= 3, 'persistent terminal basins should survive body/tip pruning');
+  assert.ok(decomposition.retainedTerminals >= 3, 'clear branch necks should survive minimum-part pruning');
   const body = decomposition.regions.find((region) => region.kind === 'body');
   assert.ok(body?.faceIndices.length, 'branch decomposition should retain an explicit connected core region');
   assert.equal(body.geodesicStart, 0, 'the body region should contain the root contour');
+  for (const terminal of decomposition.regions.filter((region) => region.kind === 'terminal')) {
+    assert.equal(terminal.topology.valid, true, 'terminal cuts must leave a connected genus-zero patch');
+    assert.equal(terminal.topology.tipCount, 1, 'one primitive terminal may contain only one structural tip');
+    assert.equal(terminal.separation.loopCount, 1, 'every terminal must attach through one simple loop');
+  }
   const assignedFaces = decomposition.regions.flatMap((region) => region.faceIndices);
   assert.equal(new Set(assignedFaces).size, graph.indices.length / 3, 'body and terminal regions must partition the connected surface');
+}
+
+{
+  const graph = neckedRevolutionFixture();
+  const topology = validateSurfaceTopology(graph, { minimumVertices: 0, maximumVertices: 10_000 });
+  assert.equal(topology.eligible, true, `necked revolution must remain a closed sphere-like surface: ${topology.reasons}`);
+  const decomposition = segmentSurfaceParts(graph);
+  assert.equal(
+    decomposition.developmentSource,
+    'birthAge+rootGeodesic',
+    'birth age should order cells inside a root-monotone youngest-to-root sweep',
+  );
+  assert.equal(decomposition.acceptedNecks, 1, 'one strong closed-loop neck should produce one cut');
+  assert.equal(decomposition.regions.length, 2, 'one neck should partition the surface into body and terminal parts');
+  const terminal = decomposition.regions.find((region) => region.kind === 'terminal');
+  assert.ok(terminal, 'the young side of the neck should be a terminal part');
+  assert.equal(terminal.separation.loopCount, 1);
+  assert.equal(terminal.separation.patchEulerCharacteristic, 1);
+  assert.equal(terminal.separation.tipCount, 1);
+  assert.equal(terminal.topology.tipCount, 1);
+  assert.ok(terminal.separation.rootExpansionRatio >= 1.5, 'the cut should precede a rapid root-side width expansion');
+  const assignedFaces = decomposition.regions.flatMap((region) => region.faceIndices);
+  assert.equal(assignedFaces.length, graph.indices.length / 3);
+  assert.equal(new Set(assignedFaces).size, graph.indices.length / 3, 'neck parts must be a non-overlapping face partition');
+  const morphology = analyzeMorphology(graph, {
+    minimumVertices: 0,
+    maximumVertices: 10_000,
+    geometryValidation: false,
+    segmentation: { minimumRegionFaces: 48, minimumBandFaces: 1 },
+  });
+  assert.equal(morphology.decomposition.partCount, 2);
+  assert.ok(
+    morphology.parts.some((part) => part.accepted && part.familyGroup !== 'platonic'),
+    'a smooth connected lobe should retain non-platonic primitive evidence',
+  );
+  assert.ok(
+    morphology.parts.every((part) => !part.accepted || part.familyGroup !== 'platonic'),
+    'smooth ring normals must not masquerade as Platonic face clusters',
+  );
+  assert.equal(morphology.integrity.archiveEligible, true);
+  assert.ok(morphology.scores.selectionQuality >= morphology.scores.quality);
 }
 
 {
@@ -158,15 +252,20 @@ for (const family of PRIMITIVE_FAMILIES) {
     geometryValidation: false,
     segmentation: { minimumRegionFaces: 4, minimumBandFaces: 1 },
   });
+  assert.equal(morphology.decomposition.acceptedNecks, 0, 'a smooth primitive should not invent an internal part boundary');
+  assert.equal(morphology.decomposition.partCount, 1, 'a smooth primitive should remain one part');
   assert.equal(morphology.integrity.hardEligible, true);
+  assert.equal(morphology.integrity.promotionEligible, true);
+  assert.equal(morphology.integrity.archiveEligible, true);
   assert.equal(morphology.niche.bodyFamily, 'ellipsoid');
   assert.ok(morphology.scores.quality > 0);
+  assert.ok(morphology.scores.selectionQuality >= morphology.scores.quality);
   assert.ok(morphology.symmetry.mappingCoverage >= 0.75);
   assert.equal(morphology.overlay.topologySignature, topologySignature(graph));
   assert.equal(morphology.overlay.facePartIds.length, graph.indices.length / 3);
 
-  const configHash = evolutionConfigHash({ evaluatorVersion: 10, test: true });
-  assert.equal(configHash, evolutionConfigHash({ test: true, evaluatorVersion: 10 }), 'config hashes must ignore object key order');
+  const configHash = evolutionConfigHash({ evaluatorVersion: 11, test: true });
+  assert.equal(configHash, evolutionConfigHash({ test: true, evaluatorVersion: 11 }), 'config hashes must ignore object key order');
   const archive = new MapElitesArchive(configHash);
   const elite = {
     id: 'ellipsoid',
@@ -182,6 +281,15 @@ for (const family of PRIMITIVE_FAMILIES) {
   assert.equal(archive.entries()[0].nicheKey, morphologyNicheKey(morphology));
   assert.equal(archive.insert({ ...elite, id: 'weaker', score: elite.score - 1 }), false);
   assert.equal(archive.insert({ ...elite, id: 'provisional', verified: false, score: elite.score + 1 }), false);
+  assert.equal(archive.insert({
+    ...elite,
+    id: 'uncanonical',
+    score: elite.score + 1,
+    morphology: {
+      ...morphology,
+      integrity: { ...morphology.integrity, archiveEligible: false },
+    },
+  }), false);
 }
 
 {

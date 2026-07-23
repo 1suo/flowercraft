@@ -56,7 +56,7 @@ export class MapElitesArchive {
   }
 
   insert(entry) {
-    if (!entry?.verified || !entry?.morphology?.integrity?.hardEligible) return false;
+    if (!entry?.verified || !entry?.morphology?.integrity?.archiveEligible) return false;
     const key = morphologyNicheKey(entry.morphology);
     const incumbent = this.cells.get(key);
     if (incumbent && incumbent.score >= entry.score) return false;

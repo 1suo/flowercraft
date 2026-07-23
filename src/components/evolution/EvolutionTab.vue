@@ -182,20 +182,24 @@
             @click="selectedPartIndex = null"
           >
             <span class="part-swatch all"></span>
-            <span><strong>All parts</strong><small>{{ selectedParts.length }} detected</small></span>
+            <span><strong>All regions</strong><small>{{ selectedParts.length }} {{ selectedParts.length === 1 ? 'region' : 'regions' }}</small></span>
           </button>
           <button
             v-for="(part, index) in selectedParts"
             :key="part.id"
             type="button"
             class="part-row focus-ring"
-            :class="{ active: selectedPartIndex === index, terminal: part.kind === 'terminal' }"
+            :class="{ active: selectedPartIndex === index }"
             @click="selectedPartIndex = index"
           >
             <span class="part-swatch" :style="{ '--part-color': partColor(index) }"></span>
             <span>
               <strong>{{ partLabel(part) }}</strong>
-              <small>{{ part.kind }} · {{ formatPercent(part.fitScore) }} · {{ part.faceCount }} faces</small>
+              <small>{{ part.kind }} · {{ part.faceCount }} faces · {{ partFitSummary(part) }}</small>
+              <small v-if="part.separation">
+                neck {{ formatRatio(part.separation.rootExpansionRatio) }} · {{ part.separation.boundaryEdgeCount }}-edge loop
+              </small>
+              <small v-if="part.topology?.tipCount > 1">{{ part.topology.tipCount }} structural tips · branchy</small>
             </span>
           </button>
         </aside>
@@ -222,8 +226,8 @@
             <strong>{{ formatScore(selectedMorphology?.scores?.interface) }}</strong>
           </div>
           <div>
-            <span class="metric-label">Integrity</span>
-            <strong>{{ selectedMorphology?.integrity?.hardEligible ? 'pass' : 'fail' }}</strong>
+            <span class="metric-label">Archive</span>
+            <strong>{{ archiveEligibilityLabel(selectedMorphology) }}</strong>
           </div>
           <div>
             <span class="metric-label">Vertices</span>
@@ -377,8 +381,22 @@ function nicheLabel(candidate: any) {
 }
 
 function partLabel(part: any) {
-  if (part?.accepted) return part.family;
-  return part?.nearestFamily ? `unknown · ${part.nearestFamily}` : 'unknown';
+  return part?.accepted ? part.family : 'unclassified';
+}
+
+function partFitSummary(part: any) {
+  const fit = formatPercent(part?.fitScore);
+  return part?.accepted ? `fit ${fit}` : `nearest ${part?.nearestFamily || 'none'} ${fit}`;
+}
+
+function formatRatio(value: unknown) {
+  const number = Number(value);
+  return Number.isFinite(number) ? `${number.toFixed(2)}×` : '0.00×';
+}
+
+function archiveEligibilityLabel(morphology: any) {
+  if (morphology?.integrity?.archiveEligible) return 'eligible';
+  return morphology?.integrity?.hardEligible ? 'fit gate' : 'topology';
 }
 
 function partColor(index: number) {
@@ -658,7 +676,6 @@ onUnmounted(() => {
   @apply grid w-full grid-cols-[12px_1fr] items-center gap-2 px-2 py-1.5 text-left transition-colors;
 }
 
-.part-row.terminal { @apply pl-4; }
 .part-row.active { @apply bg-white/15; }
 .part-row > span:last-child { @apply min-w-0; }
 .part-row strong { @apply block truncate text-[10px] font-normal text-white; }

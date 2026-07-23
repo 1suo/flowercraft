@@ -1891,6 +1891,19 @@ function copyGraph(graph) {
   };
 }
 
+function developmentalGraph(flower) {
+  const graph = flower.getGraphData();
+  for (const node of graph.nodes || []) {
+    const cell = flower.cellsById.get(node.id);
+    if (!cell) continue;
+    const cellAge = Math.max(0, Number(cell.metrics?.age) || 0);
+    node.birthAge = Math.max(0, flower.age - cellAge);
+    node.cellAge = cellAge;
+    node.generation = Math.max(0, Number(cell.generation) || 0);
+  }
+  return graph;
+}
+
 function maturityMilestones(targetVertices) {
   return [...new Set([128, 256, 512, targetVertices]
     .map((value) => Math.max(4, Math.round(value)))
@@ -1937,6 +1950,9 @@ function morphologyOptions(options, { full = false, convergence = 1, development
     convergenceWeight: options.convergenceWeight,
     symmetryWeight: options.symmetryWeight,
     repetitionWeight: options.repetitionWeight,
+    minimumPromotionClassifiedAreaRatio: 0.08,
+    minimumArchiveClassifiedAreaRatio: 0.35,
+    minimumArchiveCanonicality: 0.20,
     checkIntersections: full && !developmental,
     geometryValidation: !developmental,
     fit: {
@@ -1947,16 +1963,20 @@ function morphologyOptions(options, { full = false, convergence = 1, development
       referenceSegments: full ? 20 : 12,
     },
     segmentation: {
-      minimumPersistenceShells: 4,
-      minimumPersistenceRatio: 0.08,
       minimumRegionFaces: 48,
+      minimumPartFaceRatio: 0.06,
+      minimumRootFaceRatio: 0.20,
+      maximumContourLevels: 48,
+      contourWindow: 5,
+      maximumPartTips: 1,
+      maximumLoopEdgeVariation: 0.60,
+      minimumRootExpansion: 1.35,
+      minimumTipBulge: 1.25,
+      minimumAbruptExpansion: 1.70,
+      maximumParts: 12,
       minimumBands: 6,
       maximumBands: 24,
       minimumBandFaces: 12,
-      minimumSegmentBands: 3,
-      maximumSegmentsPerArc: 4,
-      segmentPenalty: 0.08,
-      unknownResidual: 0.60,
     },
   };
 }
@@ -1999,14 +2019,14 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
     await flower.grow({ maxNewCells: remaining });
     for (const milestone of milestones) {
       if (captured.has(milestone) || flower.cells.length < milestone) continue;
-      rawSnapshots.push({ age: flower.age, milestone, graph: copyGraph(flower.getGraphData()) });
+      rawSnapshots.push({ age: flower.age, milestone, graph: copyGraph(developmentalGraph(flower)) });
       captured.add(milestone);
     }
     if (flower.cells.length >= targetVertices) break;
   }
 
   if (!rawSnapshots.length || rawSnapshots.at(-1).age !== flower.age) {
-    rawSnapshots.push({ age: flower.age, milestone: 'final', graph: copyGraph(flower.getGraphData()) });
+    rawSnapshots.push({ age: flower.age, milestone: 'final', graph: copyGraph(developmentalGraph(flower)) });
   }
   const relaxed = relaxGrowthSnapshots(rawSnapshots, false);
   const analysis = analyzeRelaxedGrowth(relaxed, options, false);
@@ -2027,13 +2047,14 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
   };
   const morphology = compactMorphology({ ...analysis.morphology, maturity }, true);
   morphology.maturity = maturity;
+  const provisionalScore = morphology.scores.selectionQuality;
   const entry = {
     id,
     genotype,
     genotypeHex: genotype.toHexString(),
     contextSource: cloneContextSource(evaluationContextSource),
-    score: morphology.scores.quality,
-    provisionalScore: morphology.scores.quality,
+    score: provisionalScore,
+    provisionalScore,
     verified: false,
     verification: 'provisional',
     maturity,
@@ -2064,7 +2085,7 @@ function verifyCandidate(entry, options) {
   entry.morphology = morphology;
   entry.score = morphology.scores.quality;
   entry.verified = true;
-  entry.verification = morphology.integrity.hardEligible ? 'full' : 'rejected';
+  entry.verification = morphology.integrity.archiveEligible ? 'full' : 'rejected';
   entry.topology = {
     vertices: morphology.integrity.vertices,
     faces: morphology.integrity.faces,
@@ -2438,7 +2459,7 @@ function buildEvaluationResult(options, archive, allEvaluated, run) {
   const winners = archive.diverse(options.winners);
   return {
     generatedAt: new Date().toISOString(),
-    evaluatorVersion: 10,
+    evaluatorVersion: 11,
     genotypeDefaults: {
       geneCount: config.genotype.defaults.geneCount,
       geneLength: config.genotype.defaults.geneLength,
@@ -2460,7 +2481,7 @@ function checkpointExamples(options, archive, allEvaluated, run) {
 
 function promotionCandidates(entries, limit) {
   const eligible = entries
-    .filter((entry) => !entry.verified && entry.morphology?.integrity?.hardEligible)
+    .filter((entry) => !entry.verified && entry.morphology?.integrity?.promotionEligible)
     .sort((left, right) => right.provisionalScore - left.provisionalScore);
   const selected = [];
   const niches = new Set();
@@ -2521,7 +2542,7 @@ async function runEvaluation(options) {
       steps: maxAge,
     };
     const configHash = evolutionConfigHash({
-      evaluatorVersion: 10,
+      evaluatorVersion: 11,
       minimumVertices,
       targetVertices,
       capCells,
@@ -2529,8 +2550,11 @@ async function runEvaluation(options) {
       convergenceWeight: options.convergenceWeight,
       symmetryWeight: options.symmetryWeight,
       repetitionWeight: options.repetitionWeight,
-      primitiveFit: 'reference-v1',
-      segmentation: 'contour-band-dp-v1',
+      minimumPromotionClassifiedAreaRatio: 0.08,
+      minimumArchiveClassifiedAreaRatio: 0.35,
+      minimumArchiveCanonicality: 0.20,
+      primitiveFit: 'reference-v2-faceted-gate',
+      segmentation: 'developmental-neck-sweep-v2',
     });
     const archive = new MapElitesArchive(configHash);
     const checkpoint = readArchiveCheckpoint(options.archiveOut, configHash);

@@ -95,6 +95,12 @@ describe('mobile UI design contracts', () => {
     expect(evolutionTabSource).toMatch(/Archive Elites · \{\{ archiveStatus\.occupiedNiches/);
     expect(evolutionTabSource).toMatch(/const livePreviewCandidate = computed[\s\S]*status\.value\?\.champion[\s\S]*status\.value\?\.current/);
     expect(evolutionTabSource).toContain("if (status.value) return Array.isArray(liveBest) ? liveBest : []");
+    expect(evolutionTabSource).toMatch(/unclassified[\s\S]*nearest \$\{part\?\.nearestFamily/);
+    expect(evolutionTabSource).toMatch(/All regions[\s\S]*selectedParts\.length === 1 \? 'region' : 'regions'/);
+    expect(evolutionTabSource).toMatch(/neck \{\{ formatRatio\(part\.separation\.rootExpansionRatio\)/);
+    expect(evolutionTabSource).toMatch(/part\.topology\?\.tipCount > 1[\s\S]*structural tips · branchy/);
+    expect(evolutionTabSource).toMatch(/archiveEligible[\s\S]*hardEligible \? 'fit gate' : 'topology'/);
+    expect(evolutionTabSource).not.toMatch(/\.part-row\.terminal\s*\{[^}]*pl-4/);
   });
 
   it('lets the shell own vertical safe areas and page height', () => {
