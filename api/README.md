@@ -67,6 +67,8 @@ Vercel serverless functions provide the authenticated boundary for Telegram iden
 - `IPFS_GATEWAY_URL` is optional and used only to recover legacy CID-addressed thumbnails. The current mint path does not require an IPFS API or token.
 - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are required for private capture and public digest-addressed preview bytes. Deploy/configure DNA Store v5 and apply the Storage/catalog migrations before enabling staging mint actions; missing Storage configuration intentionally fails before TonConnect.
 
+Run `npm run test:api-types` before deployment. It uses [`tsconfig.api.json`](../tsconfig.api.json) to reproduce Vercel's strict serverless-function type pass, including inferred declarations from shared JavaScript contracts.
+
 ## Related Components
 - `./_utils/README.md`
 - `../src/store/README.md`

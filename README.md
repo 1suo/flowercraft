@@ -111,6 +111,7 @@ The authenticated application keeps the Lab component mounted while other tabs a
 6. `npm run test:xpbd-realmesh` grows the saved app champion until it reaches a nontrivial mesh, incrementally applies the CPU XPBD reference solver, and gates lower-tail/recent edge quality, nonlocal crossings, residual jiggle, and root-frame spin.
 7. `npm run test:xpbd-gpu-browser` runs the active worker-owned WebGPU solver in headless Brave. `npm run test:mutation-webgl-browser` runs the production shared mutation surface at 390x844 and verifies nine rendered tiles, one live context, fallback capture, context restoration, and canvas remount.
 8. `npm run test:staging-readiness -- https://edenica-staging.vercel.app` checks the deployed app shell, TonConnect manifest, database/schema/preview buckets, client/server TON configuration parity, and the live DNA Store v5 protocol getter.
+9. `npm run test:api-types` applies Vercel-compatible strict TypeScript checking to every serverless function and its imported shared JavaScript contracts.
 
 ### 4. Field Guide Publishing
 1. Guide source content lives in `src/guide/content.js`.
