@@ -1044,6 +1044,13 @@
      Notes: Restored the summary Eval counter that primitive evolution had replaced with archive size, moved verified niche count into the Archive Elites heading, and made an empty-archive run preview its live status candidate. The Parts switch now uses provisional morphology overlays before the first fully verified archive admission, and stale best output is not mixed into a live empty archive.
      Status: WAITING
 
+*** Agent Notes
+     [2026-07-23] Replaced primitive over-segmentation with developmental neck detection
+     Files changed: scripts/evaluate-topology.mjs, scripts/evolution/{mesh-analysis,primitive-fit,map-elites}.mjs, scripts/primitive-evolution-invariants.mjs, src/components/evolution/EvolutionTab.vue, tests/mvp/uiDesignContracts.spec.ts
+     Docs updated: README.md (SYSTEM level), scripts/README.md (COMPONENT level), scripts/evolution/README.md (CODE level), src/flower/README.md (COMPONENT level), src/components/evolution/README.md (COMPONENT level), TODO.org
+     Notes: Cell birth age now orders root-geodesic contour shells from tips toward the root. Parts are cut only at one-loop disk necks with one structural tip, minimum part/root sizes, and rapid loop-width expansion; every residual region must remain a connected genus-zero patch. Removed radial-band dynamic-programmed splitting, topology-gated primitive labels, required faceted evidence for Platonic fits, separated branch-penalized provisional pressure from canonical archive quality, and made the UI label nearest-family matches as unclassified diagnostics. Exact replay of the reported 810-vertex / 1,616-face chaotic candidate now yields one unclassified body with 102 structural tips, zero accepted necks, and no archive admission. Code commit: 838b02a. Primitive invariants, all 309 MVP tests, UI contracts, and Vue typechecking pass; the broader core suite still stops at the unrelated pre-existing topology-context neighbor-count assertion.
+     Status: WAITING
+
 ** Flower Renderer Visual Grounding [WAITING]
    Add flower-colored ambient glow and a restrained digital root marker so the rendered plant has visual ambience and a pot-like base.
 
