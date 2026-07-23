@@ -5,7 +5,7 @@ This directory contains the live background-evolution monitor. It is separate fr
 
 ## Core Files
 - `EvolutionTab.vue`: Polls `/evolution/status.json` and `/evolution/best.json`, shows evaluated-genotype and archive progress, provides Run/Pause/Stop plus maturity controls, lists topology niches, renders the selected genotype, and inspects its region tree.
-- `TopologyPrimitivePreview.vue`: Renders the selected region's density-matched canonical reference with orbit controls. It reports reference versus detected-part face counts; amber loops are inlets and cyan loops are outlets.
+- `TopologyPrimitivePreview.vue`: Renders the selected region's triangle-first density-matched canonical reference with orbit controls. It reports reference versus detected-part triangle counts; amber loops are inlets and cyan loops are outlets.
 
 ## Data Flow
 1. `scripts/evaluate-topology.mjs` writes live status and fully verified archive elites into `public/evolution/`. Every final candidate part contains its tree ancestry, attachment loops, topology fit, unscored geometric diagnostic, and generated topology reference. The overlay uses canonical-face-ordered part ids plus a topology signature.
