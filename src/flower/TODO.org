@@ -277,6 +277,13 @@
      its result cannot retroactively select among chemistry candidates that passed here.
 
 *** Agent Notes
+    [2026-07-23] Balanced detected regions and removed split-quad references
+    Files changed: scripts/evaluate-topology.mjs, scripts/evolution/mesh-analysis.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/primitive-library.mjs, scripts/evolution/topology-objective.mjs, scripts/primitive-evolution-invariants.mjs, src/components/evolution/EvolutionTab.vue, tests/mvp/uiDesignContracts.spec.ts, vite.config.js
+    Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Replaced one-cut-per-tip-signature selection with supported terminal-first hierarchical cuts and exact serial balancing above a configurable 30% part share. Every added cut is trial-materialized and must preserve manifold/genus/Euler/tree-loop/opening support; smooth one-tip surfaces remain whole. Replaced concentric cap/tube cycle strips with compact exact face-disk holes on isotropic geodesic triangle shells. Tubes retain two holes in one shell instead of constructing a layered annulus, then use boundary-fixed cylindrical intrinsic smoothing that accepts only local triangle-quality improvements; an 18/18-opening regression guards the high-resolution case. Crowded junctions record deterministic canonical direction relaxation. Archive coverage now requires 75%. A fresh 507-cell scratch candidate produced 11 valid mapped parts, a 22.28% largest part, no oversized regions, and no reference errors. Primitive invariants, all 324 MVP tests, Vue typechecking, syntax checks, and desktop/mobile nonblank-canvas/layout checks pass.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-23] Constructed supported topology-objective evolution
     Files changed: scripts/evaluate-topology.mjs, scripts/evolution/mesh-analysis.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/primitive-library.mjs, scripts/evolution/topology-objective.mjs, scripts/primitive-evolution-invariants.mjs, src/components/evolution/EvolutionTab.vue, src/components/evolution/TopologyPrimitivePreview.vue, tests/mvp/uiDesignContracts.spec.ts, vite.config.js
     Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
