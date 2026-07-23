@@ -134,6 +134,26 @@ function neckedRevolutionFixture(radialSegments = 18) {
   return { nodes, links: [], indices: orientTriangleIndices(nodes, faces.flat()) };
 }
 
+function triangularBipyramidFixture() {
+  const height = Math.sqrt(2 / 3) * 2;
+  const nodes = [
+    { id: 0, x: 0, y: 0, z: -height },
+    { id: 1, x: 1, y: 0, z: 0 },
+    { id: 2, x: -0.5, y: Math.sqrt(3) / 2, z: 0 },
+    { id: 3, x: -0.5, y: -Math.sqrt(3) / 2, z: 0 },
+    { id: 4, x: 0, y: 0, z: height },
+  ];
+  const faces = [
+    [0, 2, 1],
+    [0, 3, 2],
+    [0, 1, 3],
+    [4, 1, 2],
+    [4, 2, 3],
+    [4, 3, 1],
+  ];
+  return { nodes, links: [], indices: orientTriangleIndices(nodes, faces.flat()) };
+}
+
 for (const family of PRIMITIVE_FAMILIES) {
   const graph = generatePrimitive(family, referenceParameters(family));
   const topology = validateSurfaceTopology(graph, { minimumVertices: 0, maximumVertices: 10_000 });
@@ -146,7 +166,24 @@ for (const family of PRIMITIVE_FAMILIES) {
   assert.equal(fit.family, family, `${family} reference should classify as itself, got ${fit.family}`);
   assert.ok(fit.fitScore >= 0.55, `${family} reference fit is below the canonical threshold`);
   assert.ok(fit.margin >= 0.03, `${family} reference is not separated from its nearest alternative`);
-  if (PLATONIC_FAMILIES.has(family)) assert.equal(fit.familyGroup, 'platonic');
+  if (PLATONIC_FAMILIES.has(family)) {
+    assert.equal(fit.familyGroup, 'platonic');
+    assert.ok(fit.residuals.facet <= 0.05, `${family} reference should retain coherent facet patches`);
+    assert.ok(fit.residuals.convexity >= 0.95, `${family} reference should remain convex`);
+  }
+}
+
+{
+  const graph = triangularBipyramidFixture();
+  const mesh = buildSurfaceMesh(graph);
+  const fit = fitPrimitivePart(mesh, {
+    faceIndices: [3, 4, 5],
+    vertexIndices: [1, 2, 3, 4],
+  });
+  assert.equal(fit.accepted, true, 'an attached open tetrahedral lobe should remain classifiable');
+  assert.equal(fit.family, 'tetrahedron');
+  assert.ok(fit.residuals.facet <= 0.05);
+  assert.ok(fit.residuals.convexity >= 0.95);
 }
 
 {
@@ -176,7 +213,7 @@ for (const family of PRIMITIVE_FAMILIES) {
   assert.equal(
     decomposition.developmentSource,
     'birthAge+rootGeodesic',
-    'birth age should order cells inside a root-monotone youngest-to-root sweep',
+    'birth age should order equal-distance branches without geometrically perturbing rootward contour loops',
   );
   assert.equal(decomposition.acceptedNecks, 1, 'one strong closed-loop neck should produce one cut');
   assert.equal(decomposition.regions.length, 2, 'one neck should partition the surface into body and terminal parts');
@@ -237,11 +274,54 @@ for (const family of PRIMITIVE_FAMILIES) {
     node.x *= radial;
     node.y *= 0.5 + ((node.id * 31) % 97) / 60;
     node.z *= 0.3 + ((node.id * 47) % 89) / 45;
+    node.birthAge = (node.id * 37) % 113;
   }
   const mesh = buildSurfaceMesh(graph);
   const fit = fitPrimitivePart(mesh, wholeSurfacePart(mesh));
   assert.equal(fit.accepted, false, 'a rough, proportionally similar surface must use the unknown fallback');
   assert.equal(fit.family, 'unknown');
+  const morphology = analyzeMorphology(graph, {
+    minimumVertices: 0,
+    maximumVertices: 10_000,
+    geometryValidation: false,
+    segmentation: {
+      minimumRegionFaces: 12,
+      minimumPartFaceRatio: 0.025,
+      minimumTipFaces: 4,
+      minimumBandFaces: 1,
+    },
+  });
+  assert.ok(
+    morphology.parts.every((part) => !part.accepted),
+    'rough contour regions must not become false primitive classifications',
+  );
+}
+
+{
+  const graph = generatePrimitive('ellipsoid', { radii: [1, 1.6, 0.55] });
+  const segmentationOptions = {
+    minimumRegionFaces: 4,
+    minimumPartFaceRatio: 0,
+    minimumTipFaces: 1,
+    minimumTipFaceRatio: 0,
+    minimumBandFaces: 1,
+  };
+  const baseline = segmentSurfaceParts(graph, segmentationOptions);
+  for (const node of graph.nodes) {
+    node.birthAge = (node.id * 37) % 113;
+    node.generation = (node.id * 19) % 67;
+  }
+  const decomposition = segmentSurfaceParts(graph, segmentationOptions);
+  assert.ok(
+    decomposition.rawTerminalCandidates >= decomposition.terminalCandidates,
+    'persistent simplification cannot create structural tips absent from the root-geodesic field',
+  );
+  assert.equal(decomposition.terminalCandidates, 1, 'one smooth primitive should retain one persistent structural tip');
+  assert.equal(
+    decomposition.acceptedNecks,
+    baseline.acceptedNecks,
+    'birth-age metadata must not perturb the geometric contour shells',
+  );
 }
 
 {
@@ -264,8 +344,8 @@ for (const family of PRIMITIVE_FAMILIES) {
   assert.equal(morphology.overlay.topologySignature, topologySignature(graph));
   assert.equal(morphology.overlay.facePartIds.length, graph.indices.length / 3);
 
-  const configHash = evolutionConfigHash({ evaluatorVersion: 11, test: true });
-  assert.equal(configHash, evolutionConfigHash({ test: true, evaluatorVersion: 11 }), 'config hashes must ignore object key order');
+  const configHash = evolutionConfigHash({ evaluatorVersion: 12, test: true });
+  assert.equal(configHash, evolutionConfigHash({ test: true, evaluatorVersion: 12 }), 'config hashes must ignore object key order');
   const archive = new MapElitesArchive(configHash);
   const elite = {
     id: 'ellipsoid',

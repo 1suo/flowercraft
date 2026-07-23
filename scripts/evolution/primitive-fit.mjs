@@ -316,6 +316,93 @@ function expectedNormalClusters(family) {
   return ({ tetrahedron: 4, cube: 6, octahedron: 8, dodecahedron: 12, icosahedron: 20 })[family] || 0;
 }
 
+function facetPatchSignature(mesh, faceIndices, maximumSmoothAngle = Math.PI / 10) {
+  const faceSet = new Set(faceIndices);
+  const normals = new Map();
+  const areas = new Map();
+  for (const faceIndex of faceIndices) {
+    const [a, b, c] = mesh.faces[faceIndex].map((vertex) => mesh.nodes[vertex]).map((node) => [node.x, node.y, node.z]);
+    normals.set(faceIndex, normalize(cross(sub(b, a), sub(c, a))));
+    areas.set(faceIndex, magnitude(cross(sub(b, a), sub(c, a))) * 0.5);
+  }
+  const minimumSmoothDot = Math.cos(maximumSmoothAngle);
+  const remaining = new Set(faceIndices);
+  const patches = [];
+  const patchByFace = new Map();
+  while (remaining.size) {
+    const seed = remaining.values().next().value;
+    const faces = [seed];
+    remaining.delete(seed);
+    for (let cursor = 0; cursor < faces.length; cursor++) {
+      const face = faces[cursor];
+      for (const next of mesh.faceAdjacency[face] || []) {
+        if (!remaining.has(next) || !faceSet.has(next)) continue;
+        if (dot(normals.get(face), normals.get(next)) < minimumSmoothDot) continue;
+        remaining.delete(next);
+        faces.push(next);
+      }
+    }
+    const patch = {
+      id: patches.length,
+      area: faces.reduce((sum, face) => sum + (areas.get(face) || 0), 0),
+      faceCount: faces.length,
+    };
+    patches.push(patch);
+    for (const face of faces) patchByFace.set(face, patch.id);
+  }
+  const creaseAngles = [];
+  for (const incidents of mesh.edgeFaces.values()) {
+    if (incidents.length !== 2) continue;
+    const left = incidents[0].face;
+    const right = incidents[1].face;
+    if (!faceSet.has(left) || !faceSet.has(right) || patchByFace.get(left) === patchByFace.get(right)) continue;
+    creaseAngles.push(Math.acos(Math.max(-1, Math.min(1, dot(normals.get(left), normals.get(right))))));
+  }
+  const totalArea = patches.reduce((sum, patch) => sum + patch.area, 0);
+  const averageArea = mean(patches.map((patch) => patch.area));
+  const areaDeviation = Math.sqrt(mean(patches.map((patch) => (patch.area - averageArea) ** 2)));
+  const averageCrease = mean(creaseAngles);
+  const creaseDeviation = Math.sqrt(mean(creaseAngles.map((angle) => (angle - averageCrease) ** 2)));
+  return {
+    count: patches.length,
+    areaVariation: averageArea > EPSILON ? areaDeviation / averageArea : 0,
+    largestAreaRatio: totalArea > EPSILON ? Math.max(0, ...patches.map((patch) => patch.area)) / totalArea : 0,
+    creaseVariation: averageCrease > EPSILON ? creaseDeviation / averageCrease : 0,
+  };
+}
+
+function facetSignatureResidual(actual, reference) {
+  const countTargets = [reference.count, Math.max(1, reference.count - 1)];
+  const countResidual = Math.min(...countTargets.map((target) => (
+    Math.abs(actual.count - target) / Math.max(3, reference.count)
+  )));
+  const areaResidual = Math.abs(actual.areaVariation - reference.areaVariation) / 0.75;
+  const largestResidual = Math.abs(actual.largestAreaRatio - reference.largestAreaRatio)
+    * Math.max(1, reference.count * 0.5);
+  const creaseResidual = Math.abs(actual.creaseVariation - reference.creaseVariation) / 0.75;
+  return clamp01(
+    clamp01(countResidual) * 0.50
+    + clamp01(areaResidual) * 0.20
+    + clamp01(largestResidual) * 0.15
+    + clamp01(creaseResidual) * 0.15
+  );
+}
+
+function convexityCoverage(mesh, faceIndices, points, scaleValue) {
+  const center = centroid(points);
+  const tolerance = Math.max(EPSILON, scaleValue * 0.025);
+  const scores = sampleEvenly(faceIndices, 96).map((faceIndex) => {
+    const [a, b, c] = mesh.faces[faceIndex].map((vertex) => mesh.nodes[vertex]).map((node) => [node.x, node.y, node.z]);
+    const faceCenter = scale(add(add(a, b), c), 1 / 3);
+    let normal = normalize(cross(sub(b, a), sub(c, a)));
+    if (dot(sub(center, faceCenter), normal) > 0) normal = scale(normal, -1);
+    const outside = points.filter((point) => dot(sub(point, faceCenter), normal) > tolerance).length
+      / Math.max(1, points.length);
+    return clamp01(1 - outside / 0.15);
+  });
+  return clamp01(mean(scores));
+}
+
 function profileModelResidual(family, profile, flatness) {
   const values = normalizedProfile(profile);
   if (PLATONIC_FAMILIES.has(family)) return 0.18;
@@ -362,11 +449,23 @@ function fitFamily(mesh, faceIndices, points, family, options = {}) {
   const modelResidual = profileModelResidual(family, profile, flatness);
   const normalClusters = faceNormalClusters(mesh, faceIndices, frame);
   const expectedClusters = expectedNormalClusters(family);
+  const referenceMesh = buildSurfaceMesh(reference);
+  const facetResidual = PLATONIC_FAMILIES.has(family)
+    ? facetSignatureResidual(
+        facetPatchSignature(mesh, faceIndices),
+        facetPatchSignature(referenceMesh, referenceMesh.faces.map((_, index) => index)),
+      )
+    : 0;
+  const convexity = PLATONIC_FAMILIES.has(family)
+    ? convexityCoverage(mesh, faceIndices, points, diagonal)
+    : 1;
   const normalResidual = PLATONIC_FAMILIES.has(family)
     ? clamp01(
-        Math.abs(normalClusters.count - expectedClusters) / Math.max(3, expectedClusters) * 0.60
-        + (1 - normalClusters.coverage) * 0.15
-        + (1 - normalClusters.roughness) * 0.45
+        Math.abs(normalClusters.count - expectedClusters) / Math.max(3, expectedClusters) * 0.20
+        + (1 - normalClusters.coverage) * 0.10
+        + (1 - normalClusters.roughness) * 0.15
+        + facetResidual * 0.45
+        + (1 - convexity) * 0.10
       )
     : normalClusters.roughness;
   const centerResidual = centerlineResidual(profile, Math.max(frame.extents[1], frame.extents[2]));
@@ -398,6 +497,8 @@ function fitFamily(mesh, faceIndices, points, family, options = {}) {
       profile: round(profileResidual * 0.55 + modelResidual * 0.45),
       surface: round(surfaceResidual),
       normal: round(normalResidual),
+      facet: round(facetResidual),
+      convexity: round(convexity),
       centerline: round(centerResidual),
       parameterPenalty: round(freeParameterPenalty),
     },
@@ -606,11 +707,13 @@ export function analyzeMorphology(graph, options = {}) {
   const decomposition = segmentSurfaceParts(mesh, options.segmentation);
   const parts = decomposition.regions.map((part) => {
     const primitiveFit = fitPrimitivePart(mesh, part, options.fit);
+    const tipCount = part.topology?.tipCount || 0;
     const maximumTips = part.kind === 'body'
       ? Math.max(1, part.topology?.boundaryLoopCount || 0)
       : 1;
     const topologyValid = part.topology?.valid !== false
-      && part.topology?.tipCount <= maximumTips
+      && tipCount <= maximumTips
+      && !(part.kind === 'terminal' && tipCount !== 1)
       && !(part.kind === 'branch' && part.topology?.boundaryLoopCount > 2);
     const fit = primitiveFit.accepted && !topologyValid
       ? {
@@ -638,10 +741,12 @@ export function analyzeMorphology(graph, options = {}) {
   const lowerQuartile = quantile(classified.map((part) => part.fitScore), 0.25);
   const canonicality = clamp01(classifiedAreaRatio * (0.7 * weightedFit + 0.3 * lowerQuartile));
   const potentialCanonicality = parts.reduce((sum, part) => {
+    const tipCount = part.topology?.tipCount || 0;
     const allowedTips = part.kind === 'body'
       ? Math.max(1, part.topology?.boundaryLoopCount || 0)
       : 1;
-    const tipCoherence = Math.min(1, allowedTips / Math.max(1, part.topology?.tipCount || 1));
+    const terminalCoherence = part.kind === 'terminal' && tipCount !== 1 ? 0 : 1;
+    const tipCoherence = terminalCoherence * Math.min(1, allowedTips / Math.max(1, tipCount));
     const topologyCoherence = part.topology?.valid === false ? 0 : tipCoherence;
     const fitPotential = clamp01((part.fitScore - 0.30) / 0.35);
     return sum + fitPotential * topologyCoherence * part.area;
@@ -693,7 +798,7 @@ export function analyzeMorphology(graph, options = {}) {
   else if (classifiedAreaRatio < minimumArchiveArea) morphologyReasons.push('insufficient-canonical-area');
   if (classified.length && canonicality < minimumArchiveCanonicality) morphologyReasons.push('weak-canonical-fit');
   return {
-    version: 2,
+    version: 3,
     integrity: {
       ...integrity,
       mesh: undefined,
@@ -724,9 +829,13 @@ export function analyzeMorphology(graph, options = {}) {
       developmentSource: decomposition.developmentSource,
       developmentSpan: decomposition.developmentSpan,
       terminalCandidates: decomposition.terminalCandidates,
+      rawTerminalCandidates: decomposition.rawTerminalCandidates,
+      minimumTipPersistence: decomposition.minimumTipPersistence,
+      minimumTipFaces: decomposition.minimumTipFaces,
       contoursTested: decomposition.contoursTested,
       simpleLoopContours: decomposition.simpleLoopContours,
       branchyContoursRejected: decomposition.branchyContoursRejected,
+      tiplessContoursRejected: decomposition.tiplessContoursRejected,
       neckCandidates: decomposition.neckCandidates,
       acceptedNecks: decomposition.acceptedNecks,
       minimumPartFaces: decomposition.minimumPartFaces,

@@ -1964,11 +1964,15 @@ function morphologyOptions(options, { full = false, convergence = 1, development
     },
     segmentation: {
       minimumRegionFaces: 48,
-      minimumPartFaceRatio: 0.06,
+      minimumPartFaceRatio: 0.025,
       minimumRootFaceRatio: 0.20,
       maximumContourLevels: 48,
       contourWindow: 5,
-      maximumPartTips: 1,
+      minimumTipPersistenceLevels: 2,
+      minimumTipPersistenceRatio: 0.08,
+      minimumTipFaces: 12,
+      minimumTipFaceRatio: 0.015,
+      requiredPartTips: 1,
       maximumLoopEdgeVariation: 0.60,
       minimumRootExpansion: 1.35,
       minimumTipBulge: 1.25,
@@ -2459,7 +2463,7 @@ function buildEvaluationResult(options, archive, allEvaluated, run) {
   const winners = archive.diverse(options.winners);
   return {
     generatedAt: new Date().toISOString(),
-    evaluatorVersion: 11,
+    evaluatorVersion: 12,
     genotypeDefaults: {
       geneCount: config.genotype.defaults.geneCount,
       geneLength: config.genotype.defaults.geneLength,
@@ -2542,7 +2546,7 @@ async function runEvaluation(options) {
       steps: maxAge,
     };
     const configHash = evolutionConfigHash({
-      evaluatorVersion: 11,
+      evaluatorVersion: 12,
       minimumVertices,
       targetVertices,
       capCells,
@@ -2553,8 +2557,8 @@ async function runEvaluation(options) {
       minimumPromotionClassifiedAreaRatio: 0.08,
       minimumArchiveClassifiedAreaRatio: 0.35,
       minimumArchiveCanonicality: 0.20,
-      primitiveFit: 'reference-v2-faceted-gate',
-      segmentation: 'developmental-neck-sweep-v2',
+      primitiveFit: 'reference-v3-facet-patches',
+      segmentation: 'developmental-neck-sweep-v3',
     });
     const archive = new MapElitesArchive(configHash);
     const checkpoint = readArchiveCheckpoint(options.archiveOut, configHash);

@@ -196,10 +196,14 @@
             <span>
               <strong>{{ partLabel(part) }}</strong>
               <small>{{ part.kind }} · {{ part.faceCount }} faces · {{ partFitSummary(part) }}</small>
+              <small v-if="partEvidenceSummary(part)">{{ partEvidenceSummary(part) }}</small>
               <small v-if="part.separation">
                 neck {{ formatRatio(part.separation.rootExpansionRatio) }} · {{ part.separation.boundaryEdgeCount }}-edge loop
               </small>
-              <small v-if="part.topology?.tipCount > 1">{{ part.topology.tipCount }} structural tips · branchy</small>
+              <small v-if="part.topology?.rawTipCount > 1 || part.topology?.tipCount > 1">
+                {{ part.topology.tipCount }} persistent / {{ part.topology.rawTipCount }} raw tips
+                <template v-if="part.topology.tipCount > 1"> · branchy</template>
+              </small>
             </span>
           </button>
         </aside>
@@ -387,6 +391,12 @@ function partLabel(part: any) {
 function partFitSummary(part: any) {
   const fit = formatPercent(part?.fitScore);
   return part?.accepted ? `fit ${fit}` : `nearest ${part?.nearestFamily || 'none'} ${fit}`;
+}
+
+function partEvidenceSummary(part: any) {
+  const family = part?.accepted ? part.family : part?.nearestFamily;
+  if (!['tetrahedron', 'cube', 'octahedron', 'dodecahedron', 'icosahedron'].includes(family)) return '';
+  return `facet ${formatPercent(1 - Number(part?.residuals?.facet || 0))} · convex ${formatPercent(part?.residuals?.convexity)}`;
 }
 
 function formatRatio(value: unknown) {

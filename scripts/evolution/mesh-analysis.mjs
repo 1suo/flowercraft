@@ -308,19 +308,24 @@ function rankedDevelopmentField(mesh, distances) {
     const unique = [...new Set(finiteValues)].sort((a, b) => a - b);
     if (unique.length < 3) continue;
     const ranks = new Map(unique.map((value, index) => [value, index]));
-    let developmentRanks = raw.map((value) => ranks.get(value) ?? 0);
-    if (developmentRanks[mesh.rootIndex] > quantile(developmentRanks, 0.5)) {
+    let order = raw.map((value) => ranks.get(value) ?? 0);
+    if (order[mesh.rootIndex] > quantile(order, 0.5)) {
       const maximum = unique.length - 1;
-      developmentRanks = developmentRanks.map((value) => maximum - value);
+      order = order.map((value) => maximum - value);
     }
     const maximumRank = Math.max(1, unique.length - 1);
-    const levels = distances.map((rootDistance, index) => (
-      (Number.isFinite(rootDistance) ? rootDistance : 0) * 4
-      + Math.round(developmentRanks[index] / maximumRank * 3)
-    ));
-    return { source: `${source}+rootGeodesic`, levels };
+    return {
+      source: `${source}+rootGeodesic`,
+      levels: distances,
+      order: order.map((value) => value / maximumRank),
+    };
   }
-  return { source: 'rootGeodesic', levels: distances };
+  const maximumDistance = Math.max(1, ...distances.filter(Number.isFinite));
+  return {
+    source: 'rootGeodesic',
+    levels: distances,
+    order: distances.map((value) => Number.isFinite(value) ? value / maximumDistance : 0),
+  };
 }
 
 function sampledThresholds(values, maximumLevels) {
@@ -419,8 +424,10 @@ function patchTopology(mesh, faceIndices) {
   };
 }
 
-function buildContourSweep(mesh, levels, options) {
+function buildContourSweep(mesh, development, options) {
+  const { levels, order } = development;
   const faceLevels = mesh.faces.map((face) => mean(face.map((vertex) => levels[vertex])));
+  const faceOrder = mesh.faces.map((face) => mean(face.map((vertex) => order[vertex])));
   const thresholds = sampledThresholds(faceLevels, options.maximumContourLevels ?? 48);
   const sweep = thresholds.map((threshold, levelIndex) => {
     const active = new Set(faceLevels
@@ -437,6 +444,7 @@ function buildContourSweep(mesh, levels, options) {
         faceIndices,
         faceSet: new Set(faceIndices),
         faceCount: faceIndices.length,
+        developmentOrder: mean(faceIndices.map((face) => faceOrder[face])),
         topology,
         parent: null,
         children: [],
@@ -454,10 +462,93 @@ function buildContourSweep(mesh, levels, options) {
       parent.children.push(record);
     }
   }
+  const records = sweep.flatMap((level) => level.records);
+  const persistentTipAnalysis = analyzePersistentTips(records, mesh.faces.length, options);
   return {
     thresholds,
-    records: sweep.flatMap((level) => level.records),
+    records,
     levels,
+    ...persistentTipAnalysis,
+  };
+}
+
+function analyzePersistentTips(records, faceCount, options) {
+  const thresholds = records.map((record) => record.threshold);
+  const levelSpan = Math.max(0, ...thresholds) - Math.min(...thresholds);
+  const minimumPersistence = Math.max(
+    options.minimumTipPersistenceLevels ?? 2,
+    levelSpan * (options.minimumTipPersistenceRatio ?? 0.08),
+  );
+  const minimumSupportFaces = Math.max(
+    options.minimumTipFaces ?? 12,
+    Math.ceil(faceCount * (options.minimumTipFaceRatio ?? 0.015)),
+  );
+  const features = [];
+  const ordered = [...records].sort((left, right) => (
+    left.levelIndex - right.levelIndex || left.id.localeCompare(right.id)
+  ));
+  for (const record of ordered) {
+    const branches = new Map();
+    for (const child of record.children) {
+      const feature = child.survivingTip;
+      if (!feature) continue;
+      branches.set(feature, Math.max(branches.get(feature) || 0, child.faceCount));
+    }
+    if (!branches.size) {
+      const feature = {
+        id: `tip:${record.id}`,
+        birthRecord: record,
+        birthThreshold: record.threshold,
+        birthOrder: record.developmentOrder,
+        mergeThreshold: null,
+        supportFaceCount: 0,
+        persistence: 0,
+      };
+      features.push(feature);
+      record.survivingTip = feature;
+      continue;
+    }
+    const ranked = [...branches].sort(([left], [right]) => (
+      right.birthThreshold - left.birthThreshold
+      || right.birthOrder - left.birthOrder
+      || left.id.localeCompare(right.id)
+    ));
+    record.survivingTip = ranked[0][0];
+    for (const [feature, supportFaceCount] of ranked.slice(1)) {
+      if (feature.mergeThreshold !== null) continue;
+      feature.mergeThreshold = record.threshold;
+      feature.supportFaceCount = supportFaceCount;
+      feature.persistence = Math.max(0, feature.birthThreshold - record.threshold);
+    }
+  }
+  for (const root of records.filter((record) => !record.parent)) {
+    const feature = root.survivingTip;
+    if (!feature || feature.mergeThreshold !== null) continue;
+    feature.mergeThreshold = root.threshold;
+    feature.supportFaceCount = root.faceCount;
+    feature.persistence = Math.max(0, feature.birthThreshold - root.threshold);
+  }
+  const persistentTips = features.filter((feature) => (
+    feature.persistence >= minimumPersistence
+    && feature.supportFaceCount >= minimumSupportFaces
+  ));
+  for (const record of records) record.persistentTips = [];
+  for (const feature of persistentTips) {
+    for (let record = feature.birthRecord; record; record = record.parent) {
+      record.persistentTips.push(feature);
+    }
+  }
+  for (const record of records) {
+    record.persistentTips.sort((left, right) => (
+      right.persistence - left.persistence
+      || right.supportFaceCount - left.supportFaceCount
+      || left.id.localeCompare(right.id)
+    ));
+  }
+  return {
+    persistentTips,
+    minimumTipPersistence: round(minimumPersistence),
+    minimumTipFaces: minimumSupportFaces,
   };
 }
 
@@ -493,11 +584,12 @@ function contourCutCandidates(mesh, sweep, options) {
   const minimumRootExpansion = options.minimumRootExpansion ?? 1.35;
   const minimumTipBulge = options.minimumTipBulge ?? 1.25;
   const minimumAbruptExpansion = options.minimumAbruptExpansion ?? 1.70;
-  const maximumPartTips = options.maximumPartTips ?? 1;
+  const requiredPartTips = options.requiredPartTips ?? 1;
   const contourWindow = options.contourWindow ?? 5;
   const candidates = [];
   let simpleLoopContours = 0;
   let branchyContoursRejected = 0;
+  let tiplessContoursRejected = 0;
   for (const record of sweep.records) {
     const topology = record.topology;
     if (record.faceCount < minimumPartFaces || mesh.faces.length - record.faceCount < minimumRootFaces) continue;
@@ -508,12 +600,16 @@ function contourCutCandidates(mesh, sweep, options) {
       || topology.edgeVariation > maximumLoopEdgeVariation
       || topology.perimeter <= EPSILON) continue;
     simpleLoopContours += 1;
-    const patchVertices = new Set(record.faceIndices.flatMap((face) => mesh.faces[face]));
-    const tipCount = plateauMaxima(mesh, sweep.levels, patchVertices).length;
-    if (tipCount > maximumPartTips) {
+    const tipCount = record.persistentTips.length;
+    if (tipCount > requiredPartTips) {
       branchyContoursRejected += 1;
       continue;
     }
+    if (tipCount < requiredPartTips) {
+      tiplessContoursRejected += 1;
+      continue;
+    }
+    const tip = record.persistentTips[0];
     const older = nearbyContourRecords(record, 'parent', contourWindow)
       .filter((entry) => entry.topology.perimeter > EPSILON);
     const younger = nearbyContourRecords(record, 'children', contourWindow)
@@ -553,6 +649,8 @@ function contourCutCandidates(mesh, sweep, options) {
         perimeter: round(topology.perimeter),
         patchEulerCharacteristic: topology.eulerCharacteristic,
         tipCount,
+        tipPersistence: round(tip.persistence),
+        tipSupportFaces: tip.supportFaceCount,
         loopEdgeVariation: round(topology.edgeVariation),
         rootExpansionRatio: round(rootExpansionRatio),
         rootPeakExpansionRatio: round(rootPeakExpansionRatio),
@@ -569,6 +667,7 @@ function contourCutCandidates(mesh, sweep, options) {
     minimumRootFaces,
     simpleLoopContours,
     branchyContoursRejected,
+    tiplessContoursRejected,
   };
 }
 
@@ -609,7 +708,7 @@ function selectContourCuts(candidates, minimumPartFaces, options) {
   return selected;
 }
 
-function materializeContourRegions(mesh, levels, selectedCuts, options) {
+function materializeContourRegions(mesh, levels, sweep, selectedCuts, options) {
   const orderedCuts = [...selectedCuts].sort((left, right) => (
     right.faceCount - left.faceCount || right.score - left.score || left.id.localeCompare(right.id)
   ));
@@ -648,8 +747,12 @@ function materializeContourRegions(mesh, levels, selectedCuts, options) {
   }
   return rawRegions.map((region) => {
     const vertexIndices = [...new Set(region.faceIndices.flatMap((index) => mesh.faces[index]))];
+    const faceSet = new Set(region.faceIndices);
     const topology = patchTopology(mesh, region.faceIndices);
-    const tipCount = plateauMaxima(mesh, levels, new Set(vertexIndices)).length;
+    const persistentTips = sweep.persistentTips.filter((feature) => (
+      feature.birthRecord.faceIndices.some((face) => faceSet.has(face))
+    ));
+    const rawTipCount = plateauMaxima(mesh, levels, new Set(vertexIndices)).length;
     return {
       ...region,
       vertexIndices,
@@ -660,7 +763,8 @@ function materializeContourRegions(mesh, levels, selectedCuts, options) {
         boundaryEdgeCount: topology.boundaryEdgeCount,
         boundaryLoopCount: topology.loopCount,
         simpleBoundary: topology.simpleBoundary,
-        tipCount,
+        tipCount: persistentTips.length,
+        rawTipCount,
         eulerCharacteristic: topology.eulerCharacteristic,
         expectedEulerCharacteristic: 2 - topology.loopCount,
         valid: topology.connectedComponents === 1
@@ -721,16 +825,17 @@ export function segmentSurfaceParts(graph, options = {}) {
   const development = rankedDevelopmentField(mesh, distances);
   const developmentSpan = Math.max(0, ...development.levels.filter(Number.isFinite));
   const maxima = plateauMaxima(mesh, development.levels);
-  const sweep = buildContourSweep(mesh, development.levels, options);
+  const sweep = buildContourSweep(mesh, development, options);
   const {
     candidates,
     minimumPartFaces,
     minimumRootFaces,
     simpleLoopContours,
     branchyContoursRejected,
+    tiplessContoursRejected,
   } = contourCutCandidates(mesh, sweep, options);
   let selectedCuts = selectContourCuts(candidates, minimumPartFaces, options);
-  let regions = materializeContourRegions(mesh, development.levels, selectedCuts, options);
+  let regions = materializeContourRegions(mesh, development.levels, sweep, selectedCuts, options);
   const maximumPrunePasses = selectedCuts.length;
   for (let pass = 0; pass < maximumPrunePasses; pass++) {
     const invalid = regions.find((region) => (
@@ -745,7 +850,7 @@ export function segmentSurfaceParts(graph, options = {}) {
       : selectedCuts.find((candidate) => candidate.separation === invalid.separation);
     if (!cut) break;
     selectedCuts = selectedCuts.filter((candidate) => candidate !== cut);
-    regions = materializeContourRegions(mesh, development.levels, selectedCuts, options);
+    regions = materializeContourRegions(mesh, development.levels, sweep, selectedCuts, options);
   }
 
   return {
@@ -754,10 +859,14 @@ export function segmentSurfaceParts(graph, options = {}) {
     maximumDistance,
     developmentSource: development.source,
     developmentSpan,
-    terminalCandidates: maxima.length,
+    terminalCandidates: sweep.persistentTips.length,
+    rawTerminalCandidates: maxima.length,
+    minimumTipPersistence: sweep.minimumTipPersistence,
+    minimumTipFaces: sweep.minimumTipFaces,
     contoursTested: sweep.records.length,
     simpleLoopContours,
     branchyContoursRejected,
+    tiplessContoursRejected,
     neckCandidates: candidates.length,
     acceptedNecks: selectedCuts.length,
     minimumPartFaces,
