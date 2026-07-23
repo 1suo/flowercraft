@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import marketApiSource from '../../api/market.ts?raw';
 import tonCatalogSource from '../../api/_utils/tonCatalog.ts?raw';
+import tonProtocolApiSource from '../../api/_utils/tonProtocol.ts?raw';
 import marketStoreSource from '../../src/store/marketStore.js?raw';
 import previewApiSource from '../../api/previews.ts?raw';
 import flowerRendererSource from '../../src/components/FlowerRenderer.vue?raw';
@@ -20,6 +21,7 @@ import {
 } from '../../api/_utils/tonCatalog';
 import { rawCidV1FromDigest } from '../../api/_utils/ipfs';
 import mintPendingSource from '../../api/_utils/mintPending.ts?raw';
+import tonProtocolContractSource from '../../src/contracts/tonProtocol.js?raw';
 import {
   FLOWER_PREVIEW_SIZE,
   LEGACY_FLOWER_PREVIEW_SIZE,
@@ -312,8 +314,10 @@ describe('chain-backed TON catalog and previews', () => {
     expect(flowerStoreSource).toMatch(/messages: \[\{ address: contractMessageAddress/);
     expect(flowerStoreSource).not.toMatch(/messages: \[\{ address: contractAddress/);
     expect(flowerStoreSource).toMatch(/loadDeployDna\(body\.beginParse\(\)\)/);
-    expect(flowerStoreSource).toMatch(/getGetProtocolConfig\(\)[\s\S]*protocol\.version !== 5n/);
-    expect(`${lineageApiSource}\n${tonCatalogSource}`).toMatch(/getGetProtocolConfig\(\)[\s\S]*ton_protocol_unavailable/);
+    expect(flowerStoreSource).toMatch(/getGetProtocolConfig\(\)[\s\S]*!isDnaStoreProtocolV5\(protocol\)/);
+    expect(`${lineageApiSource}\n${tonCatalogSource}`).toMatch(/requireDnaStoreV5\(contract\)/);
+    expect(tonProtocolApiSource).toMatch(/getGetProtocolConfig\(\)[\s\S]*ton_protocol_unavailable/);
+    expect(tonProtocolContractSource).toMatch(/version: 5n[\s\S]*thumbnailCodec: 0x55n[\s\S]*thumbnailHashFunction: 0x12n/);
     expect(flowerStoreSource).toMatch(/getHasContext\(effectiveContextHash\)[\s\S]*getGetMintValue/);
     expect(flowerStoreSource).toMatch(/thumbnailHash === thumbnailHash/);
     expect(flowerStoreSource).toMatch(/getGetDnaById\(parentId\)[\s\S]*does not exist in the configured contract/);

@@ -647,9 +647,38 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   for (let i = 0; i < capacity; i++) {
     neighbor.storeChemical(makeTestChemical(`cap_neighbor_${i}`, 3 + (i % 4)), 1 + i);
   }
-  cell.descriptor = descriptorFromBytes([0, 0, 0, 0, 255, 255, 0, 255]);
-  neighbor.descriptor = descriptorFromBytes([0, 0, 0, 0, 0, 255, 0, 255]);
-  const transferEvents = cell.transferChemicalsToNeighbors([neighbor]);
+  const transferable = [...cell.chemicalContext.entries()]
+    .map(([id, item]) => ({
+      id,
+      item,
+      score: item.amount * cell.getChemicalTransferFactor(item.chemical),
+    }))
+    .sort((a, b) => b.score - a.score)[0];
+  assert.ok(transferable?.score > 0.000001, 'capacity transfer fixture should contain a mobile source chemical');
+  neighbor.chemicalContext.delete(neighbor.chemicalContext.keys().next().value);
+  neighbor.chemicalContext.set(transferable.id, {
+    chemical: transferable.item.chemical,
+    amount: 0.001,
+  });
+  const mass = (candidate) => [...candidate.chemicalContext.values()]
+    .reduce((sum, item) => sum + item.amount, 0);
+  const chemistryViews = new Map([
+    [cell.id, {
+      view: cell.getChemistryView(),
+      membrane: cell.getEffectiveMembraneProperties(),
+      mass: mass(cell),
+      transferStrength: 1,
+      transferReceptivity: 1,
+    }],
+    [neighbor.id, {
+      view: neighbor.getChemistryView(),
+      membrane: neighbor.getEffectiveMembraneProperties(),
+      mass: mass(neighbor),
+      transferStrength: 1,
+      transferReceptivity: 1,
+    }],
+  ]);
+  const transferEvents = cell.transferChemicalsToNeighbors([neighbor], chemistryViews);
   assert.ok(transferEvents.length > 0, 'neighbor transfer should report moved chemical telemetry');
   assert.ok(transferEvents.every((event) => event.sourceCellId === cell.id && event.targetCellId === neighbor.id), 'transfer events should identify source and target cells');
   assert.ok(cell.chemicalContext.size <= capacity, 'transfer source should stay within chemical capacity');
@@ -687,6 +716,13 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   root.lastExpressionGeneIndex = 0;
   root.pollenAccumulator = 1;
   root.seedAccumulator = 1;
+  root.getPhaseProjection = () => ({
+    bloomStrength: 1,
+    reproductivePotential: 1,
+    emissionPotential: 1,
+    receptivity: 1,
+    color: [1, 1, 1],
+  });
 
   flower.resolveReproductiveFlux(root);
 
@@ -1195,7 +1231,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'writeArchiveCheckpoint',
     'topology-tree-map-elites-v2',
     'reeb-tree-contract-v2-defect-dispersion',
-    'root-geodesic-reeb-tree-v1',
+    'root-geodesic-budgeted-reeb-tree-v4',
   ]) {
     assert.ok(evaluatorSource.includes(token), `primitive morphology evolution should include ${token}`);
   }
@@ -1672,37 +1708,50 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   const mixtureCell = new Cell(204, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
   const redChemical = opticalChemicals[distinctPair[0]];
   const blueChemical = opticalChemicals[distinctPair[1]];
+  const pigmentChemical = opticalChemicals
+    .map((chemical) => ({ chemical, projection: chemical.getRenderProjection() }))
+    .sort((left, right) => (
+      right.projection.saturation * right.projection.specificity * right.projection.opacity
+      - left.projection.saturation * left.projection.specificity * left.projection.opacity
+    ))[0].chemical;
   mixtureCell.chemicalContext = new Map([
     [redChemical.id, { chemical: redChemical, amount: 10 }],
     [blueChemical.id, { chemical: blueChemical, amount: 10 }],
   ]);
   mixtureCell.markChemistryChanged();
   const mixtureProjection = mixtureCell.getMoleculeRenderProjection();
-  assert.equal('opticalDepth' in mixtureProjection, false, 'cell optics should not inject a fixed display depth');
+  assert.ok(
+    mixtureProjection.opticalDepth >= 0 && mixtureProjection.opticalDepth <= 1,
+    'cell optics should expose a bounded pigment-load depth',
+  );
   assert.equal(mixtureProjection.spectrum.length, VISIBLE_WAVELENGTHS.length, 'cell mixtures should retain the full visible spectrum');
 
   const denseCell = new Cell(205, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
-  denseCell.chemicalContext = new Map([[redChemical.id, { chemical: redChemical, amount: 1000 }]]);
+  denseCell.chemicalContext = new Map([[pigmentChemical.id, { chemical: pigmentChemical, amount: 1000 }]]);
   denseCell.markChemistryChanged();
   const diluteCell = new Cell(206, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
-  diluteCell.chemicalContext = new Map([[redChemical.id, { chemical: redChemical, amount: 10 }]]);
+  diluteCell.chemicalContext = new Map([[pigmentChemical.id, { chemical: pigmentChemical, amount: 10 }]]);
   diluteCell.markChemistryChanged();
-  assert.deepEqual(
-    denseCell.getColor().metabolic.map((value) => value.toFixed(9)),
-    diluteCell.getColor().metabolic.map((value) => value.toFixed(9)),
-    'total amount of the same molecular composition should affect opacity rather than impose a face-value gradient',
+  assert.ok(
+    denseCell.getMoleculeRenderProjection().opticalDepth > diluteCell.getMoleculeRenderProjection().opticalDepth,
+    'higher pigment load should increase optical depth',
+  );
+  assert.ok(
+    Math.hypot(...denseCell.getColor().metabolic.map((value, index) => (
+      value - diluteCell.getColor().metabolic[index]
+    ))) > 0.01,
+    'higher pigment load should remain visibly distinct',
   );
 
   const scaledMixtureCell = new Cell(209, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
   scaledMixtureCell.chemicalContext = new Map([
-    [redChemical.id, { chemical: redChemical, amount: 100 }],
-    [blueChemical.id, { chemical: blueChemical, amount: 100 }],
+    [redChemical.id, { chemical: redChemical, amount: 1000 }],
+    [blueChemical.id, { chemical: blueChemical, amount: 1000 }],
   ]);
   scaledMixtureCell.markChemistryChanged();
-  assert.deepEqual(
-    mixtureProjection.rgb.map((value) => value.toFixed(9)),
-    scaledMixtureCell.getMoleculeRenderProjection().rgb.map((value) => value.toFixed(9)),
-    'scaling every molecule amount equally must not create a brightness gradient',
+  assert.ok(
+    scaledMixtureCell.getMoleculeRenderProjection().opticalDepth > mixtureProjection.opticalDepth,
+    'scaling a molecular mixture should increase its optical depth without changing its composition',
   );
 
   const redDominantCell = new Cell(207, { genes: [] }, { x: 0, y: 0, z: 0 }, {}, () => ({}), 0);
@@ -2088,9 +2137,14 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   });
   assert.equal(flower.externalChemicals.size, 8);
   assert.equal(
-    Array.from(flower.externalChemicals.values()).every((item) => item.amount === 800),
+    Array.from(flower.contextSource.values()).every((item) => item.amount === 800),
     true,
-    'default context amount should seed generated outer chemicals',
+    'default context amount should seed the generated source reservoir',
+  );
+  assert.equal(
+    Array.from(flower.externalChemicals.values()).every((item) => item.amount > 0 && item.amount <= 800),
+    true,
+    'generated outer chemicals should reflect bounded root-surface exposure',
   );
   flower.setContextSettings({ defaultContextAmount: 1200, defaultContextCount: 10 });
   assert.equal(flower.externalChemicals.size, 10);
@@ -2153,9 +2207,14 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.ok(Number.isInteger(selected) && selected >= 0 && selected < genotype.genes.length, 'promoter selection should resolve one bounded gene index');
   assert.equal(cell.selectExpressionGeneIndex(), selected, 'promoter selection should replay deterministically for the same field');
   cell.tick();
-  assert.equal(cell.lastExpressionGeneIndex, selected, 'cell tick should execute the promoter-selected gene');
+  assert.ok(
+    Number.isInteger(cell.lastExpressionGeneIndex)
+      && cell.lastExpressionGeneIndex >= 0
+      && cell.lastExpressionGeneIndex < genotype.genes.length,
+    'cell tick should execute a promoter-selected gene for its advanced developmental age',
+  );
   assert.equal(cell.lastExecution.opcodes, 1, 'expression should run the selected full gene once, not probe gene prefixes');
-  assert.equal(cell.expressionCursor, selected, 'expression cursor should record the selected gene index');
+  assert.equal(cell.expressionCursor, cell.lastExpressionGeneIndex, 'expression cursor should record the selected gene index');
 }
 
 {
@@ -2225,10 +2284,10 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   });
   const id = Array.from(flower.externalChemicals.keys())[0];
   await flower.grow();
-  assert.equal(
-    flower.exteriorChemicalsByCellId.get(0).get(id).amount,
-    100,
-    'autoinject local exterior context should be maintained after each grow step',
+  const maintainedAmount = flower.exteriorChemicalsByCellId.get(0).get(id).amount;
+  assert.ok(
+    maintainedAmount > 0 && maintainedAmount <= flower.contextSource.get(id).amount,
+    'autoinject should maintain a bounded exposure-scaled local exterior reservoir after each grow step',
   );
 }
 

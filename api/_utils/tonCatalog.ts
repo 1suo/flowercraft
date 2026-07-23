@@ -12,6 +12,7 @@ import {
 } from './ipfs.js';
 import { fetchVerifiedPublicPreview, publicPreviewUrl } from './previews.js';
 import { createServerTonClient } from './tonRpc.js';
+import { requireDnaStoreV5, tonRuntimeIdentity, type TonRuntimeIdentity } from './tonProtocol.js';
 import {
   FLOWER_PREVIEW_MAX_BYTES,
   FLOWER_PREVIEW_SIZE,
@@ -38,17 +39,6 @@ export class CatalogEntryInvalidError extends Error {
     this.code = code;
     this.cause = cause;
   }
-}
-
-function config() {
-  const contractAddress = process.env.DNA_CONTRACT_ADDRESS;
-  const endpoint = process.env.TON_RPC_URL;
-  if (!contractAddress || !endpoint) throw new ApiError(503, 'ton_unconfigured', 'TON catalog is not configured');
-  return {
-    contractAddress: Address.parse(contractAddress).toString(),
-    endpoint,
-    network: process.env.TON_NETWORK === 'mainnet' ? 'mainnet' : 'testnet',
-  };
 }
 
 function catalogKey(contractAddress: string, dnaId: number) {
@@ -184,20 +174,6 @@ export async function scanCatalogRefreshIds<T>(
   return records as T[];
 }
 
-async function requireV5(contract: any) {
-  let protocol: any;
-  try {
-    protocol = await contract.getGetProtocolConfig();
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    console.error('TON protocol config lookup failed', error);
-    throw new ApiError(502, 'ton_protocol_unavailable', 'TON DNA Store protocol could not be verified');
-  }
-  if (protocol.version !== 5n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
-    throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v5');
-  }
-}
-
 async function incompleteProjectionIds(records: any[]) {
   const projected = records.filter(isVerifiedTonCatalogRecord);
   if (!projected.length) return new Set<number>();
@@ -219,7 +195,7 @@ async function incompleteProjectionIds(records: any[]) {
 async function normalizeEntry(
   entry: any,
   expectedTonDnaId: number,
-  identity: ReturnType<typeof config>,
+  identity: TonRuntimeIdentity,
   contract: any,
   projections: Map<number, Promise<any>>,
   cachedById: Map<number, any>,
@@ -528,7 +504,7 @@ async function normalizeEntry(
 
 async function quarantineTonDna(
   dnaId: number,
-  identity: ReturnType<typeof config>,
+  identity: TonRuntimeIdentity,
   error: CatalogEntryInvalidError,
 ) {
   const quarantinedAt = Date.now();
@@ -566,7 +542,7 @@ function quarantineError(record: any) {
 
 async function projectDna(
   dnaId: number,
-  identity: ReturnType<typeof config>,
+  identity: TonRuntimeIdentity,
   contract: any,
   projections: Map<number, Promise<any>>,
   cachedById: Map<number, any> = new Map(),
@@ -593,7 +569,7 @@ async function projectDna(
 
 export async function ensureTonProjection(dnaId: number) {
   if (!Number.isSafeInteger(dnaId) || dnaId < 0) throw new ApiError(400, 'invalid_ton_dna_id', 'TON DNA identity is invalid');
-  const identity = config();
+  const identity = tonRuntimeIdentity();
   const cached = await db.collection('tonDna').doc(catalogKey(identity.contractAddress, dnaId)).get();
   if (cached.exists
     && cached.data()?.network === identity.network
@@ -603,7 +579,7 @@ export async function ensureTonProjection(dnaId: number) {
   }
   const client = createServerTonClient(identity.endpoint);
   const contract = client.open(DnaStore.fromAddress(Address.parse(identity.contractAddress)));
-  await requireV5(contract);
+  await requireDnaStoreV5(contract);
   const nextId = Number(await contract.getGetNextDnaId());
   if (dnaId >= nextId) throw new ApiError(404, 'ton_dna_not_found', 'TON DNA was not found');
   try {
@@ -616,10 +592,10 @@ export async function ensureTonProjection(dnaId: number) {
 }
 
 export async function syncTonCatalog() {
-  const identity = config();
+  const identity = tonRuntimeIdentity();
   const client = createServerTonClient(identity.endpoint);
   const contract = client.open(DnaStore.fromAddress(Address.parse(identity.contractAddress)));
-  await requireV5(contract);
+  await requireDnaStoreV5(contract);
   const nextId = Number(await contract.getGetNextDnaId());
   const cached = await db.collection('tonDna')
     .where('network', '==', identity.network)
@@ -661,7 +637,7 @@ function present(record: any, childCounts: Map<number, number>) {
 }
 
 export async function tonCatalog() {
-  const identity = config();
+  const identity = tonRuntimeIdentity();
   let synced: Awaited<ReturnType<typeof syncTonCatalog>> | { records: any[]; progress: null };
   try {
     synced = await syncTonCatalog();

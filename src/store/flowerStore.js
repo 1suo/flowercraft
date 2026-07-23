@@ -25,6 +25,7 @@ import {
 } from "./DnaStore_DnaStore.ts";
 import { tonMessageAddress } from "../contracts/tonAddress.js";
 import { MAX_CHAIN_GENOTYPE_BYTES, nodeIdFromUint128, nodeIdToUint128 } from "../contracts/lineage.js";
+import { isDnaStoreProtocolV5 } from "../contracts/tonProtocol.js";
 import { paceTonClientGetters, TonRpcRateLimitError } from "../contracts/tonRpc.js";
 
 class DefinitiveTonFailure extends Error {}
@@ -584,7 +585,7 @@ export const useFlowerStore = defineStore("flower", () => {
       throw new Error("The explicit chemical context does not match the selected composition.");
     }
     const protocol = await contract.getGetProtocolConfig();
-    if (protocol.version !== 5n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
+    if (!isDnaStoreProtocolV5(protocol)) {
       throw new Error(`The configured DNA contract uses unsupported protocol v${protocol.version}.`);
     }
     if (await contract.getHasNode(nodeId)) {

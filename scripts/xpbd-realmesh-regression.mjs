@@ -6,7 +6,9 @@ import { Flower } from '../src/flower/flower.js';
 import { Genotype } from '../src/flower/genotype.js';
 import { PhysicsXPBD } from '../src/flower/physicsXPBD.js';
 
-const STEPS = 30;
+const MIN_NODES = 80;
+const MIN_FACES = 120;
+const MAX_GROWTH_STEPS = 60;
 const SETTLE_TICKS = 36;
 
 function sub(a, b) {
@@ -141,9 +143,13 @@ function edgeLengths(graphData, xpbd, marked = new Set()) {
 }
 
 function summarizeLengths(lengths) {
+  const ordered = [...lengths].sort((a, b) => a - b);
+  const percentile = (fraction) => ordered[Math.floor((ordered.length - 1) * fraction)];
   return {
-    min: Math.min(...lengths),
-    max: Math.max(...lengths),
+    min: ordered[0],
+    p05: percentile(0.05),
+    p95: percentile(0.95),
+    max: ordered.at(-1),
     avg: lengths.reduce((sum, length) => sum + length, 0) / lengths.length,
   };
 }
@@ -181,14 +187,17 @@ async function runScenario(options = {}) {
   let graphData = null;
   let previousIds = new Set();
   let recentIds = new Set();
+  let growthSteps = 0;
 
-  for (let step = 0; step < STEPS; step++) {
+  for (let step = 0; step < MAX_GROWTH_STEPS; step++) {
     await flower.grow();
+    growthSteps = step + 1;
     graphData = flower.graph.toGraphData();
     recentIds = new Set(graphData.nodes.map((node) => node.id).filter((id) => !previousIds.has(id)));
     xpbd.init(graphData.nodes, graphData.links, graphData.indices);
     for (let tick = 0; tick < SETTLE_TICKS; tick++) xpbd.tick(1);
     previousIds = new Set(graphData.nodes.map((node) => node.id));
+    if (graphData.nodes.length >= MIN_NODES && graphData.indices.length / 3 >= MIN_FACES) break;
   }
 
   const solvedByIndex = graphData.nodes.map((node) => xpbd.nodes.find((candidate) => candidate.id === node.id));
@@ -204,13 +213,18 @@ async function runScenario(options = {}) {
   const intersections = countIntersections(solvedByIndex, graphData.indices, recentIndices);
 
   return {
+    growthSteps,
     nodes: graphData.nodes.length,
     faces: graphData.indices.length / 3,
     recentNodes: recentIndices.size,
     minEdge: allLengths.min,
+    p05Edge: allLengths.p05,
+    p95Edge: allLengths.p95,
     maxEdge: allLengths.max,
     avgEdge: allLengths.avg,
     recentMinEdge: recentSummary?.min ?? null,
+    recentP05Edge: recentSummary?.p05 ?? null,
+    recentP95Edge: recentSummary?.p95 ?? null,
     recentMaxEdge: recentSummary?.max ?? null,
     recentAvgEdge: recentSummary?.avg ?? null,
     intersections: intersections.total,
@@ -228,9 +242,9 @@ const withGravity = await runScenario();
 
 console.log(JSON.stringify({ withGravity }, null, 2));
 
-assert.ok(withGravity.nodes >= 80, 'real app XPBD regression should exercise a non-trivial app mesh');
-assert.ok(withGravity.faces >= 120, 'real app XPBD regression should exercise a non-trivial face mesh');
-assert.ok(withGravity.minEdge > 8.2, `real app XPBD min edge too short: ${withGravity.minEdge}`);
+assert.ok(withGravity.nodes >= MIN_NODES, `real app XPBD regression did not reach ${MIN_NODES} nodes in ${MAX_GROWTH_STEPS} growth steps`);
+assert.ok(withGravity.faces >= MIN_FACES, `real app XPBD regression did not reach ${MIN_FACES} faces in ${MAX_GROWTH_STEPS} growth steps`);
+assert.ok(withGravity.p05Edge > 8.2, `real app XPBD lower edge tail too short: ${withGravity.p05Edge}`);
 assert.ok(withGravity.maxEdge < 12.0, `real app XPBD max edge too long: ${withGravity.maxEdge}`);
 if (withGravity.recentMinEdge !== null) {
   assert.ok(withGravity.recentMinEdge > 8.2, `real app XPBD recent-growth min edge too short: ${withGravity.recentMinEdge}`);

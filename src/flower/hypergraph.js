@@ -15,6 +15,7 @@ export class Hypergraph {
     this.facesByPair = new Map();
     this._surfaceFaceKeysSorted = [];
     this._surfaceFaceKeysDirty = true;
+    this.topologyRevision = 0;
     this.maxVertexId = 0;
     this.rootFrameVertexIds = [0];
     this._transaction = null;
@@ -52,6 +53,7 @@ export class Hypergraph {
     }
     this.updateVertexInfo(normalized, 1);
     this.indexEdge(normalized, 1);
+    this.topologyRevision += 1;
     return true;
   }
 
@@ -65,6 +67,7 @@ export class Hypergraph {
       }
       this.updateVertexInfo(existing, 0);
       this.indexEdge(existing, -1);
+      this.topologyRevision += 1;
       return true;
     }
     return false;
@@ -77,6 +80,7 @@ export class Hypergraph {
   restore(snapshot) {
     this.edges = new Set(snapshot.map((edge) => this.normalizeEdge(edge)));
     this.rebuildIndexes();
+    this.topologyRevision += 1;
   }
 
   allocateVertex() {

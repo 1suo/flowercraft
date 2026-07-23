@@ -20,6 +20,7 @@ import { publishWorkspacePreview, withPreviewUrls } from './_utils/previews.js';
 import { ensureTonProjection } from './_utils/tonCatalog.js';
 import { requireProvedWallet } from './_utils/tonProof.js';
 import { createServerTonClient } from './_utils/tonRpc.js';
+import { requireDnaStoreV5 } from './_utils/tonProtocol.js';
 import {
   hasExactMintPendingPayload,
   MINT_TRANSACTION_TTL_SECONDS,
@@ -213,21 +214,6 @@ async function workspaceContextMap(userId: string, contextIds: string[]) {
   const ids = [...new Set(contextIds.filter(Boolean).map(String))];
   const docs = ids.length ? await db.getAll(...ids.map((id) => contextObjectRef(db, userId, id))) : [];
   return new Map(docs.filter((doc) => doc.exists && ownsContextObject(doc.data(), userId, doc.id)).map((doc) => [doc.id, doc.data()]));
-}
-
-async function requireDnaStoreV5(contract: any) {
-  let protocol: any;
-  try {
-    protocol = await contract.getGetProtocolConfig();
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    console.error('TON protocol config lookup failed', error);
-    throw new ApiError(502, 'ton_protocol_unavailable', 'TON DNA Store protocol could not be verified');
-  }
-  if (protocol.version !== 5n || protocol.thumbnailCodec !== 0x55n || protocol.thumbnailHashFunction !== 0x12n) {
-    throw new ApiError(409, 'ton_protocol_mismatch', 'The configured DNA contract is not Edenica DNA Store v5');
-  }
-  return protocol;
 }
 
 function comparableGenotypeHex(value: unknown) {
@@ -1610,8 +1596,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const requestedStartDnaId = action === 'markMintPending'
         ? asInteger(payload.startDnaId, 0, Number.MAX_SAFE_INTEGER)
         : null;
-      const requestedParentTonDnaIds = action === 'markMintPending'
-        ? [...new Set((Array.isArray(payload.parentTonDnaIds) ? payload.parentTonDnaIds : [])
+      const requestedParentTonDnaIds: number[] = action === 'markMintPending'
+        ? [...new Set<number>((Array.isArray(payload.parentTonDnaIds) ? payload.parentTonDnaIds : [])
             .map((id: unknown) => asInteger(id, 0, Number.MAX_SAFE_INTEGER)))].sort((left, right) => left - right)
         : [];
       if (requestedParentTonDnaIds.length > 2) throw new ApiError(400, 'invalid_parent_count', 'DNA supports at most two parents');

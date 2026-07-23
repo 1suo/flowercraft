@@ -173,6 +173,7 @@ export class Flower {
     this.usesGeneratedDefaultContext = false;
     this.expressedGeneIndices = new Set();
     this.topologyContextCache = new Map();
+    this.topologyContextRevision = this.graph.topologyRevision;
     this.particles = [];
     this.seeds = [];
     this.transferEvents = [];
@@ -594,6 +595,10 @@ export class Flower {
   }
 
   getTopologyContextBytes(cellId) {
+    if (this.topologyContextRevision !== this.graph.topologyRevision) {
+      this.topologyContextCache.clear();
+      this.topologyContextRevision = this.graph.topologyRevision;
+    }
     if (this.topologyContextCache.has(cellId)) {
       return this.topologyContextCache.get(cellId);
     }
@@ -677,6 +682,7 @@ export class Flower {
       }
 
       this.topologyContextCache.clear();
+      this.topologyContextRevision = this.graph.topologyRevision;
 
       return result;
     }

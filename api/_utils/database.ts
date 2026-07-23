@@ -241,4 +241,18 @@ export class Database {
   }
 }
 
+export async function pingDatabase() {
+  const rows = await getClient().unsafe(
+    `select
+       to_regclass('public.edenica_documents') is not null as documents_ready,
+       exists(select 1 from storage.buckets where id = 'flower-previews' and public = false) as private_previews_ready,
+       exists(select 1 from storage.buckets where id = 'minted-flower-previews' and public = true) as public_previews_ready`,
+    [],
+  );
+  const status = rows?.[0];
+  if (!status?.documents_ready || !status?.private_previews_ready || !status?.public_previews_ready) {
+    throw new ApiError(503, 'database_schema_unready', 'Database or preview Storage migrations are incomplete');
+  }
+}
+
 export const db = new Database();
