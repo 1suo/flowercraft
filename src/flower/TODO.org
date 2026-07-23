@@ -277,6 +277,13 @@
      its result cannot retroactively select among chemistry candidates that passed here.
 
 *** Agent Notes
+    [2026-07-23] Constructed supported topology-objective evolution
+    Files changed: scripts/evaluate-topology.mjs, scripts/evolution/mesh-analysis.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/primitive-library.mjs, scripts/evolution/topology-objective.mjs, scripts/primitive-evolution-invariants.mjs, src/components/evolution/EvolutionTab.vue, src/components/evolution/TopologyPrimitivePreview.vue, tests/mvp/uiDesignContracts.spec.ts, vite.config.js
+    Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Added a frozen segmentation/matching/fitness constructor and exposed its consequential launch controls with fresh start as the UI default. Merge-tree cuts now require persistence, size/area, confidence, and opening-boundary support. Canonical matching uses exact mapped rings, Euler-relative excess valence charge, tolerant normalized graph paths, and persistent branches while ignoring shallow raw tips. Selection smoothly combines all-part fit, lower-quartile robustness, classified coverage, and tree mapping; geometry and symmetry remain diagnostics. References now use exact connected triangle-disk openings, native triangular cap/annulus templates, canonical charge-preserving edge flips, and a deterministic evaluation graph independent of fitted display geometry. A scratch 507-vertex v19 evaluation completed with 11 supported parts, no reference errors, and reference minimum triangle quality 0.435-0.845. Primitive invariants, all 324 MVP tests, Vue typechecking, and desktop/mobile nonblank-canvas/layout checks pass.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-23] Replaced rejected part remeshes with fitted parametric references
     Files changed: scripts/evaluate-topology.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/primitive-library.mjs, scripts/primitive-evolution-invariants.mjs, src/components/evolution/EvolutionTab.vue, src/components/evolution/TopologyPrimitivePreview.vue, tests/mvp/uiDesignContracts.spec.ts
     Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
