@@ -388,7 +388,10 @@ function partLabel(part: any) {
 }
 
 function partReferenceLabel(part: any) {
-  return part?.topologyReference?.family || part?.nearestFamily || partLabel(part);
+  const reference = part?.topologyReference;
+  const shape = reference?.shapeFamily || part?.referenceFit?.family;
+  const topology = reference?.family || part?.nearestFamily;
+  return shape && topology ? `${shape} · ${topology}` : (shape || topology || partLabel(part));
 }
 
 function partFitSummary(part: any) {
@@ -397,9 +400,9 @@ function partFitSummary(part: any) {
 }
 
 function partEvidenceSummary(part: any) {
-  const fit = part?.geometryFit;
+  const fit = part?.referenceFit;
   if (!fit) return '';
-  return `shape nearest ${fit.nearestFamily || 'none'} ${formatPercent(fit.fitScore)} · diagnostic`;
+  return `reference ${fit.family || 'none'} ${formatPercent(fit.fitScore)} · ${fit.evidence || 'profile fit'}`;
 }
 
 function archiveEligibilityLabel(morphology: any) {

@@ -27,9 +27,14 @@ type TopologyOpening = {
 
 type TopologyReference = {
   family: string;
+  shapeFamily?: string;
   sourceFaceCount?: number;
   sourceVertexCount?: number;
   densityRatio?: number;
+  shapeFit?: {
+    fitScore?: number;
+    evidence?: string;
+  };
   nodes: number[][];
   indices: number[];
   openings: TopologyOpening[];
@@ -50,9 +55,11 @@ const openingSummary = computed(() => {
   const faces = Math.floor((props.reference?.indices?.length || 0) / 3);
   const sourceFaces = Math.max(0, Math.round(props.reference?.sourceFaceCount || 0));
   const density = sourceFaces && sourceFaces !== faces
-    ? `${faces} ref / ${sourceFaces} part triangles`
-    : `${faces} triangles`;
-  return `${density} · ${inputs} in · ${outputs} out`;
+    ? `${faces}/${sourceFaces} tri`
+    : `${faces} tri`;
+  const fitScore = Number(props.reference?.shapeFit?.fitScore);
+  const fit = Number.isFinite(fitScore) ? ` · ${Math.round(fitScore * 100)}% shape` : '';
+  return `${density} · ${inputs} in · ${outputs} out${fit}`;
 });
 
 let renderer: THREE.WebGLRenderer | null = null;
@@ -112,7 +119,7 @@ function rebuildPrimitive() {
 
   const edges = new THREE.LineSegments(
     new THREE.WireframeGeometry(geometry),
-    new THREE.LineBasicMaterial({ color: 0x31544f, transparent: true, opacity: 0.52 }),
+    new THREE.LineBasicMaterial({ color: 0x31544f, transparent: true, opacity: 0.34 }),
   );
   primitiveGroup.add(edges);
 
@@ -217,7 +224,7 @@ onUnmounted(() => {
 }
 
 .preview-heading {
-  @apply grid grid-cols-[auto_1fr_auto] items-baseline gap-2 px-2 py-1.5;
+  @apply grid grid-cols-[auto_1fr] items-baseline gap-x-2 gap-y-0.5 px-2 py-1.5;
 }
 
 .preview-heading span {
@@ -229,7 +236,7 @@ onUnmounted(() => {
 }
 
 .preview-heading small {
-  @apply text-[9px] text-dark-400;
+  @apply col-span-2 min-w-0 truncate text-[9px] text-dark-400;
 }
 
 .preview-viewport {

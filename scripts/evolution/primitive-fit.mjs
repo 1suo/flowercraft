@@ -519,9 +519,15 @@ export function fitPrimitivePart(meshOrGraph, part, options = {}) {
   if (points.length < 4 || faceIndices.length < 2) {
     return { family: 'unknown', familyGroup: 'unknown', accepted: false, fitScore: 0, margin: 0, candidates: [] };
   }
-  const candidates = PRIMITIVE_FAMILIES.map((family) => fitFamily(mesh, faceIndices, points, family, options))
+  const families = Array.isArray(options.families) && options.families.length
+    ? options.families.filter((family) => PRIMITIVE_FAMILIES.includes(family))
+    : PRIMITIVE_FAMILIES;
+  const candidates = families.map((family) => fitFamily(mesh, faceIndices, points, family, options))
     .sort((left, right) => right.fitScore - left.fitScore || left.family.localeCompare(right.family));
   const best = candidates[0];
+  if (!best) {
+    return { family: 'unknown', familyGroup: 'unknown', accepted: false, fitScore: 0, margin: 0, candidates: [] };
+  }
   const margin = best.fitScore - (candidates[1]?.fitScore || 0);
   const accepted = best.fitScore >= (options.minimumFitScore ?? 0.55)
     && margin >= (options.minimumFitMargin ?? 0.03);
@@ -529,7 +535,7 @@ export function fitPrimitivePart(meshOrGraph, part, options = {}) {
     ...(accepted ? best : {
       family: 'unknown',
       familyGroup: 'unknown',
-      parameters: {},
+      parameters: best.parameters,
       residual: best.residual,
       fitScore: best.fitScore,
       residuals: best.residuals,
@@ -543,6 +549,499 @@ export function fitPrimitivePart(meshOrGraph, part, options = {}) {
       fitScore: candidate.fitScore,
       residual: candidate.residual,
     })),
+  };
+}
+
+function finiteVector(value) {
+  return Array.isArray(value)
+    && value.length >= 3
+    && value.slice(0, 3).every(Number.isFinite);
+}
+
+function attachmentCenter(attachment) {
+  return finiteVector(attachment?.loop?.center)
+    ? attachment.loop.center.slice(0, 3).map(Number)
+    : null;
+}
+
+function projectedAxis(axis, normal) {
+  const projected = sub(axis, scale(normal, dot(axis, normal)));
+  return magnitude(projected) > 1e-6 ? normalize(projected) : null;
+}
+
+function referenceFitFrame(mesh, part, topologyFamily) {
+  const vertexIndices = part.vertexIndices?.length
+    ? part.vertexIndices
+    : [...new Set((part.faceIndices || []).flatMap((face) => mesh.faces[face] || []))];
+  const points = vertexIndices
+    .filter((vertex) => mesh.nodes[vertex])
+    .map((vertex) => {
+      const node = mesh.nodes[vertex];
+      return [node.x, node.y, node.z];
+    });
+  const pca = principalFrame(points);
+  const inlet = (part.attachments || []).find((attachment) => attachment.role === 'inlet');
+  const outlets = (part.attachments || []).filter((attachment) => attachment.role === 'outlet');
+  const inletCenter = attachmentCenter(inlet);
+  const outletCenters = outlets.map(attachmentCenter).filter(Boolean);
+  let primary = null;
+
+  if (topologyFamily === 'terminal-cap' && inletCenter) {
+    const tip = points.reduce((best, point) => (
+      pointDistanceSquared(point, inletCenter) > pointDistanceSquared(best, inletCenter) ? point : best
+    ), points[0]);
+    primary = sub(tip, inletCenter);
+  } else if (topologyFamily === 'tube-segment' && inletCenter && outletCenters[0]) {
+    primary = sub(outletCenters[0], inletCenter);
+  } else if (topologyFamily === 'root-junction' && outletCenters.length === 1) {
+    const opening = outletCenters[0];
+    const closedEnd = points.reduce((best, point) => (
+      pointDistanceSquared(point, opening) > pointDistanceSquared(best, opening) ? point : best
+    ), points[0]);
+    primary = sub(opening, closedEnd);
+  } else if (finiteVector(part.orientation?.axes?.[0])) {
+    primary = part.orientation.axes[0];
+  }
+  if (!primary || magnitude(primary) <= 1e-6) primary = pca.axes[0];
+  primary = normalize(primary);
+
+  const secondaryCandidates = [
+    ...(part.orientation?.axes || []),
+    ...pca.axes,
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ].filter(finiteVector).map((axis) => projectedAxis(axis, primary)).filter(Boolean);
+  const preliminaryCenter = centroid(points);
+  const variance = (axis) => mean(points.map((point) => dot(sub(point, preliminaryCenter), axis) ** 2));
+  let secondary = secondaryCandidates.sort((left, right) => variance(right) - variance(left))[0];
+  if (!secondary) secondary = normalize(cross(primary, Math.abs(primary[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0]));
+  let tertiary = normalize(cross(primary, secondary));
+  secondary = normalize(cross(tertiary, primary));
+
+  const axes = [primary, secondary, tertiary];
+  const preliminaryLocal = points.map((point) => axes.map((axis) => dot(sub(point, preliminaryCenter), axis)));
+  const bounds = axes.map((_, index) => {
+    const values = preliminaryLocal.map((point) => point[index]);
+    return [quantile(values, 0.025), quantile(values, 0.975)];
+  });
+  const localOffset = bounds.map(([minimum, maximum]) => (minimum + maximum) / 2);
+  const center = add(
+    preliminaryCenter,
+    axes.reduce((sum, axis, index) => add(sum, scale(axis, localOffset[index])), vector()),
+  );
+  const local = points.map((point) => axes.map((axis) => dot(sub(point, center), axis)));
+  const extents = bounds.map(([minimum, maximum]) => Math.max(EPSILON, maximum - minimum));
+  return { center, axes, extents, local };
+}
+
+function fillProfileGaps(profile) {
+  return profile.map((bin, index) => {
+    if (bin.points) return bin;
+    let nearest = null;
+    for (let distance = 1; distance < profile.length && !nearest; distance++) {
+      nearest = profile[index - distance]?.points
+        ? profile[index - distance]
+        : profile[index + distance]?.points
+          ? profile[index + distance]
+          : null;
+    }
+    return nearest ? { ...nearest, t: bin.t, points: 0 } : bin;
+  });
+}
+
+function referenceFitProfile(points, bins = 11) {
+  const axisValues = points.map((point) => point[0]);
+  const minimum = quantile(axisValues, 0.025);
+  const maximum = quantile(axisValues, 0.975);
+  const profile = Array.from({ length: bins }, (_, index) => ({
+    t: (index + 0.5) / bins,
+    widths: [],
+    thicknesses: [],
+    centers: [],
+    points: 0,
+  }));
+  for (const point of points) {
+    const t = clamp01((point[0] - minimum) / Math.max(EPSILON, maximum - minimum));
+    const bin = profile[Math.min(bins - 1, Math.floor(t * bins))];
+    bin.widths.push(point[1]);
+    bin.thicknesses.push(point[2]);
+    bin.points += 1;
+  }
+  for (const bin of profile) {
+    const widthCenter = quantile(bin.widths, 0.5);
+    const thicknessCenter = quantile(bin.thicknesses, 0.5);
+    bin.width = quantile(bin.widths.map((value) => Math.abs(value - widthCenter)), 0.88);
+    bin.thickness = quantile(bin.thicknesses.map((value) => Math.abs(value - thicknessCenter)), 0.88);
+    bin.centerOffset = Math.hypot(widthCenter, thicknessCenter);
+    delete bin.widths;
+    delete bin.thicknesses;
+    delete bin.centers;
+  }
+  return fillProfileGaps(profile);
+}
+
+function normalizedReferenceProfile(profile, reverse = false) {
+  const ordered = reverse ? [...profile].reverse() : [...profile];
+  const maximumWidth = Math.max(EPSILON, ...ordered.map((bin) => bin.width || 0));
+  const maximumThickness = Math.max(EPSILON, ...ordered.map((bin) => bin.thickness || 0));
+  const maximumRadius = Math.max(maximumWidth, maximumThickness);
+  return ordered.map((bin, index) => ({
+    ...bin,
+    t: (index + 0.5) / ordered.length,
+    width: (bin.width || 0) / maximumWidth,
+    thickness: (bin.thickness || 0) / maximumThickness,
+    centerOffset: (bin.centerOffset || 0) / maximumRadius,
+  }));
+}
+
+function smoothRise(value) {
+  const t = clamp01(value);
+  return t * t * (3 - 2 * t);
+}
+
+function oneEndedProfile(family, parameters) {
+  return (t) => {
+    if (family === 'cone') return Math.max(0.02, (1 - t) ** parameters.taper);
+    if (family === 'capsule') {
+      if (t <= parameters.capStart) return 1;
+      const capT = (t - parameters.capStart) / Math.max(EPSILON, 1 - parameters.capStart);
+      return Math.sqrt(Math.max(0.001, 1 - capT ** 2));
+    }
+    if (family === 'petal') {
+      const rise = parameters.baseRatio * (1 - t)
+        + (1 - parameters.baseRatio) * smoothRise(t / Math.max(EPSILON, parameters.peak));
+      const fall = t <= parameters.peak
+        ? 1
+        : ((1 - t) / Math.max(EPSILON, 1 - parameters.peak)) ** parameters.taper;
+      return Math.max(0.015, rise * fall);
+    }
+    const rise = parameters.baseRatio
+      + (1 - parameters.baseRatio) * smoothRise(t / Math.max(EPSILON, parameters.peak));
+    if (t <= parameters.peak) return rise;
+    const capT = (t - parameters.peak) / Math.max(EPSILON, 1 - parameters.peak);
+    return Math.sqrt(Math.max(0.001, 1 - capT ** 2));
+  };
+}
+
+function closedProfile(family, parameters) {
+  return (t) => {
+    if (family === 'capsule') {
+      const edge = Math.min(t, 1 - t);
+      if (edge >= parameters.capFraction) return 1;
+      const capT = 1 - edge / Math.max(EPSILON, parameters.capFraction);
+      return Math.sqrt(Math.max(0.001, 1 - capT ** 2));
+    }
+    if (family === 'petal') {
+      return Math.max(0.015, Math.sin(Math.PI * t) ** parameters.taper
+        * (parameters.asymmetry + (1 - parameters.asymmetry) * t));
+    }
+    return Math.sqrt(Math.max(0.001, 1 - (2 * t - 1) ** 2));
+  };
+}
+
+function fitProfileCandidate(profile, predictor, penalty = 0) {
+  const deviations = profile.flatMap((bin) => {
+    const expected = predictor(bin.t);
+    return [
+      Math.abs(bin.width - expected),
+      Math.abs(bin.thickness - expected),
+    ];
+  });
+  const profileResidual = mean(deviations);
+  const centerlineScale = Math.max(
+    EPSILON,
+    ...profile.map((bin) => Math.max(bin.width || 0, bin.thickness || 0)),
+  );
+  const centerlineResidual = clamp01(mean(profile.map((bin) => bin.centerOffset || 0)) / centerlineScale);
+  const residual = clamp01(profileResidual * 0.82 + centerlineResidual * 0.08 + penalty);
+  return {
+    residual,
+    fitScore: Math.exp(-4 * residual),
+    residuals: {
+      profile: profileResidual,
+      centerline: centerlineResidual,
+      prior: penalty,
+    },
+  };
+}
+
+function roundedReferenceParameters(parameters) {
+  return Object.fromEntries(Object.entries(parameters).map(([key, value]) => [
+    key,
+    Array.isArray(value) ? value.map((item) => round(item)) : round(value),
+  ]));
+}
+
+function referenceShapeCandidates(frame, profile, topologyFamily, geometryFit) {
+  const [lengthExtent, widthExtent, thicknessExtent] = frame.extents;
+  const halfLength = Math.max(EPSILON, lengthExtent / 2);
+  const halfWidth = Math.max(halfLength / 3.2, Math.min(halfLength * 1.2, widthExtent / 2));
+  const halfThickness = Math.min(
+    halfWidth,
+    Math.max(halfWidth * 0.34, halfLength / 4.4, thicknessExtent / 2),
+  );
+  const flatness = halfThickness / Math.max(EPSILON, halfWidth);
+  const openingAtPositiveEnd = topologyFamily === 'root-junction'
+    && (geometryFit?.topology?.outputEdgeCount || 0) === 1;
+  const oneEnded = topologyFamily === 'terminal-cap'
+    || (topologyFamily === 'root-junction' && (geometryFit?.topology?.outputEdgeCount || 0) === 1);
+  const measured = normalizedReferenceProfile(profile, openingAtPositiveEnd);
+  const peakIndex = measured.reduce((best, bin, index) => (
+    bin.width + bin.thickness > measured[best].width + measured[best].thickness ? index : best
+  ), 0);
+  const peak = Math.max(0.18, Math.min(0.62, measured[peakIndex].t));
+  const baseRatio = Math.max(0.18, Math.min(0.92, mean(measured.slice(0, 2).map((bin) => (
+    (bin.width + bin.thickness) / 2
+  )))));
+  const candidates = [];
+  const addCandidate = (family, parameters, predictor, penalty = 0) => {
+    const fitted = fitProfileCandidate(measured, predictor, penalty);
+    candidates.push({
+      family,
+      parameters: roundedReferenceParameters(parameters),
+      residual: round(fitted.residual),
+      fitScore: round(fitted.fitScore),
+      residuals: Object.fromEntries(Object.entries(fitted.residuals).map(([key, value]) => [key, round(value)])),
+    });
+  };
+
+  if (topologyFamily === 'branched-tube'
+    || (topologyFamily === 'root-junction' && (geometryFit?.topology?.outputEdgeCount || 0) > 1)) {
+    const parameters = { radii: [halfLength, halfWidth, halfThickness] };
+    addCandidate('branch-junction', parameters, closedProfile('ellipsoid', parameters), 0.015);
+  } else if (topologyFamily === 'tube-segment') {
+    const start = Math.max(0.2, mean(measured.slice(0, 3).map((bin) => (bin.width + bin.thickness) / 2)));
+    const end = Math.max(0.2, mean(measured.slice(-3).map((bin) => (bin.width + bin.thickness) / 2)));
+    const cylinderParameters = {
+      length: halfLength * 2,
+      radiusStart: halfWidth,
+      radiusEnd: halfWidth,
+      thicknessRatio: halfThickness / halfWidth,
+    };
+    addCandidate('cylinder', cylinderParameters, () => 1);
+    const coneParameters = {
+      length: halfLength * 2,
+      radiusStart: halfWidth * start,
+      radiusEnd: halfWidth * end,
+      thicknessRatio: halfThickness / halfWidth,
+    };
+    addCandidate(
+      'cone',
+      coneParameters,
+      (t) => start * (1 - t) + end * t,
+      Math.abs(start - end) < 0.16 ? 0.035 : 0.012,
+    );
+  } else if (oneEnded) {
+    const coneParameters = {
+      length: halfLength * 2,
+      radiusStart: halfWidth,
+      radiusEnd: 0,
+      thicknessRatio: halfThickness / halfWidth,
+      taper: 0.9,
+      openingSign: openingAtPositiveEnd ? 1 : -1,
+    };
+    addCandidate('cone', coneParameters, oneEndedProfile('cone', coneParameters), 0.018);
+
+    const capsuleParameters = {
+      length: halfLength * 2,
+      radius: halfWidth,
+      thicknessRatio: halfThickness / halfWidth,
+      capStart: Math.max(0.38, Math.min(0.72, peak)),
+      openingSign: openingAtPositiveEnd ? 1 : -1,
+    };
+    addCandidate(
+      'capsule',
+      capsuleParameters,
+      oneEndedProfile('capsule', capsuleParameters),
+      halfLength / halfWidth < 1.15 ? 0.025 : 0.012,
+    );
+
+    const ellipsoidParameters = {
+      radii: [halfLength, halfWidth, halfThickness],
+      baseRatio,
+      peak,
+      openingSign: openingAtPositiveEnd ? 1 : -1,
+    };
+    addCandidate('ellipsoid', ellipsoidParameters, oneEndedProfile('ellipsoid', ellipsoidParameters), 0.01);
+
+    const petalParameters = {
+      length: halfLength * 2,
+      width: halfWidth,
+      thickness: halfThickness,
+      baseRatio,
+      peak,
+      taper: 0.72,
+      openingSign: openingAtPositiveEnd ? 1 : -1,
+    };
+    addCandidate(
+      'petal',
+      petalParameters,
+      oneEndedProfile('petal', petalParameters),
+      flatness > 0.58 ? 0.09 : 0.005,
+    );
+  } else {
+    const ellipsoidParameters = { radii: [halfLength, halfWidth, halfThickness] };
+    addCandidate('ellipsoid', ellipsoidParameters, closedProfile('ellipsoid', ellipsoidParameters), 0.005);
+    const capsuleParameters = {
+      length: halfLength * 2,
+      radius: halfWidth,
+      thicknessRatio: halfThickness / halfWidth,
+      capFraction: Math.max(0.18, Math.min(0.42, halfWidth / Math.max(EPSILON, halfLength * 2))),
+    };
+    addCandidate(
+      'capsule',
+      capsuleParameters,
+      closedProfile('capsule', capsuleParameters),
+      halfLength / halfWidth < 1.3 ? 0.05 : 0.012,
+    );
+    const petalParameters = {
+      length: halfLength * 2,
+      width: halfWidth,
+      thickness: halfThickness,
+      taper: 0.8,
+      asymmetry: 0.72,
+    };
+    addCandidate(
+      'petal',
+      petalParameters,
+      closedProfile('petal', petalParameters),
+      flatness > 0.58 ? 0.10 : 0.01,
+    );
+  }
+
+  const confirmedFamily = geometryFit?.nearestFamily;
+  const eligibleConfirmedFamilies = topologyFamily === 'tube-segment'
+    ? new Set(['cone', 'cylinder', 'capsule'])
+    : topologyFamily === 'terminal-cap'
+      || (topologyFamily === 'root-junction' && (geometryFit?.topology?.outputEdgeCount || 0) === 1)
+      ? new Set(['ellipsoid', 'cone', 'capsule', 'petal', ...PLATONIC_FAMILIES])
+      : topologyFamily === 'closed-shell'
+        ? new Set(PRIMITIVE_FAMILIES)
+        : new Set();
+  const strongPlatonicEvidence = PLATONIC_FAMILIES.has(confirmedFamily)
+    && geometryFit.accepted
+    && geometryFit.fitScore >= 0.56
+    && geometryFit.margin >= 0.05
+    && (geometryFit.residuals?.facet ?? 1) <= 0.08
+    && (geometryFit.residuals?.convexity ?? 0) >= 0.95;
+  const strongSmoothEvidence = !PLATONIC_FAMILIES.has(confirmedFamily)
+    && geometryFit?.accepted
+    && geometryFit.fitScore >= 0.55
+    && geometryFit.margin >= 0.03;
+  if (eligibleConfirmedFamilies.has(confirmedFamily)
+    && (strongPlatonicEvidence || strongSmoothEvidence)) {
+    const existing = candidates.find((candidate) => candidate.family === confirmedFamily);
+    const confirmedParameters = existing?.parameters || roundedReferenceParameters(
+      PLATONIC_FAMILIES.has(confirmedFamily)
+        ? { scale: [halfLength, halfWidth, halfThickness] }
+        : confirmedFamily === 'cone'
+          ? {
+              length: halfLength * 2,
+              radiusStart: halfWidth,
+              radiusEnd: Math.max(halfWidth * 0.08, geometryFit.parameters?.radiusEnd || 0),
+              thicknessRatio: halfThickness / halfWidth,
+              capShoulder: 0.78,
+            }
+          : confirmedFamily === 'cylinder'
+            ? {
+                length: halfLength * 2,
+                radiusStart: halfWidth,
+                radiusEnd: halfWidth,
+                thicknessRatio: halfThickness / halfWidth,
+                capShoulder: 0.78,
+              }
+            : confirmedFamily === 'capsule'
+              ? {
+                  length: halfLength * 2,
+                  radius: halfWidth,
+                  thicknessRatio: halfThickness / halfWidth,
+                  capFraction: 0.28,
+                }
+              : confirmedFamily === 'petal'
+                ? {
+                    length: halfLength * 2,
+                    width: halfWidth,
+                    thickness: halfThickness,
+                    taper: 0.8,
+                    asymmetry: 0.72,
+                  }
+                : { radii: [halfLength, halfWidth, halfThickness] },
+    );
+    const confirmed = {
+      family: confirmedFamily,
+      parameters: confirmedParameters,
+      residual: geometryFit.residual,
+      fitScore: geometryFit.fitScore,
+      residuals: {
+        profile: geometryFit.residuals?.profile ?? 1,
+        facet: geometryFit.residuals?.facet ?? 0,
+        convexity: geometryFit.residuals?.convexity ?? 1,
+        prior: 0,
+      },
+      evidence: PLATONIC_FAMILIES.has(confirmedFamily)
+        ? 'facet-confirmed'
+        : 'surface-confirmed',
+    };
+    if (existing) Object.assign(existing, confirmed);
+    else candidates.push(confirmed);
+  }
+  return candidates.sort((left, right) => right.fitScore - left.fitScore || left.family.localeCompare(right.family));
+}
+
+/**
+ * Fits only the visual reference primitive. Tree role constrains the candidate
+ * set; this result is deliberately excluded from evolution fitness.
+ */
+export function fitReferencePrimitivePart(meshOrGraph, part, topologyFit, geometryFit = null, options = {}) {
+  const mesh = meshOrGraph?.faces ? meshOrGraph : buildSurfaceMesh(meshOrGraph);
+  const topologyFamily = topologyFit?.nearestFamily || topologyFit?.family || 'unknown';
+  const points = samplePartSurface(
+    mesh,
+    part.faceIndices || [],
+    Math.max(96, Math.min(options.samples ?? 256, (part.faceIndices || []).length * 2)),
+  );
+  if (points.length < 4 || topologyFamily === 'unknown') {
+    return {
+      family: 'ellipsoid',
+      accepted: false,
+      fitScore: 0,
+      margin: 0,
+      residual: 1,
+      parameters: { radii: [1, 1, 1] },
+      candidates: [],
+      evidence: 'insufficient-part',
+    };
+  }
+  const frame = referenceFitFrame(mesh, part, topologyFamily);
+  const localSamples = points.map((point) => frame.axes.map((axis) => dot(sub(point, frame.center), axis)));
+  const profile = referenceFitProfile(localSamples, options.profileBins ?? 11);
+  const fitContext = {
+    ...geometryFit,
+    topology: part.topology,
+  };
+  const candidates = referenceShapeCandidates(frame, profile, topologyFamily, fitContext);
+  const best = candidates[0];
+  const margin = best.fitScore - (candidates[1]?.fitScore || 0);
+  return {
+    ...best,
+    accepted: best.fitScore >= (options.minimumFitScore ?? 0.50),
+    margin: round(margin),
+    frame: {
+      center: frame.center.map((value) => round(value)),
+      axes: frame.axes.map((axis) => axis.map((value) => round(value))),
+      extents: frame.extents.map((value) => round(value)),
+    },
+    candidates: candidates.slice(0, 4).map((candidate) => ({
+      family: candidate.family,
+      fitScore: candidate.fitScore,
+      residual: candidate.residual,
+    })),
+    evidence: best.evidence || (
+      topologyFamily.includes('junction') || topologyFamily === 'branched-tube'
+        ? 'tree-role+opening-layout'
+        : 'tree-role+robust-profile'
+    ),
   };
 }
 
@@ -823,6 +1322,7 @@ function publicPart(part) {
     frame: part.frame,
     candidates: part.candidates,
     geometryFit: part.geometryFit,
+    referenceFit: part.referenceFit,
     topologyReference: part.topologyReference,
   };
 }
@@ -839,6 +1339,9 @@ function compactTopologyReference(reference) {
     canonicalForm: reference.canonicalForm,
     embeddingSource: reference.embeddingSource,
     anchorMethod: reference.anchorMethod,
+    shapeFamily: reference.shapeFamily,
+    shapeParameters: reference.shapeParameters,
+    shapeFit: reference.shapeFit,
     nodes: reference.nodes.map((node) => [
       round(node.x),
       round(node.y),
@@ -877,6 +1380,13 @@ export function analyzeMorphology(graph, options = {}) {
       ? null
       : fitPrimitivePart(mesh, part, options.fit);
     const topologyFit = fitTopologyPrimitivePart(mesh, part, options.topologyFit);
+    const referenceFit = fitReferencePrimitivePart(
+      mesh,
+      part,
+      topologyFit,
+      geometryFit,
+      options.referenceFit,
+    );
     const topologyReference = options.includeTopologyReference === false
       ? null
       : compactTopologyReference(generateTopologyPartReference(
@@ -884,11 +1394,13 @@ export function analyzeMorphology(graph, options = {}) {
           part,
           topologyFit.nearestFamily,
           topologyFit.parameters,
+          referenceFit,
         ));
     return {
       ...part,
       ...topologyFit,
       topologyReference,
+      referenceFit,
       geometryFit: geometryFit ? {
         family: geometryFit.family,
         familyGroup: geometryFit.familyGroup,
@@ -975,7 +1487,7 @@ export function analyzeMorphology(graph, options = {}) {
   else if (classifiedAreaRatio < minimumArchiveArea) morphologyReasons.push('insufficient-canonical-topology-area');
   if (classified.length && canonicality < minimumArchiveCanonicality) morphologyReasons.push('weak-topology-fit');
   return {
-    version: 6,
+    version: 7,
     integrity: {
       ...integrity,
       mesh: undefined,

@@ -112,7 +112,7 @@ describe('mobile UI design contracts', () => {
     expect(evolutionTabSource).toMatch(/const livePreviewCandidate = computed[\s\S]*status\.value\?\.champion[\s\S]*status\.value\?\.current/);
     expect(evolutionTabSource).toContain("if (status.value) return Array.isArray(liveBest) ? liveBest : []");
     expect(evolutionTabSource).toMatch(/unclassified[\s\S]*nearest \$\{part\?\.nearestFamily/);
-    expect(evolutionTabSource).toMatch(/shape nearest \$\{fit\.nearestFamily[\s\S]*diagnostic/);
+    expect(evolutionTabSource).toMatch(/reference \$\{fit\.family[\s\S]*fit\.evidence/);
     expect(evolutionTabSource).toMatch(/All regions[\s\S]*selectedParts\.length === 1 \? 'region' : 'regions'/);
     expect(evolutionTabSource).toMatch(/part\.separation\.evidence[\s\S]*mapped loop/);
     expect(evolutionTabSource).toMatch(/rawTipCount > 1[\s\S]*persistent \/ \{\{ part\.topology\.rawTipCount \}\} raw tips[\s\S]*branchy/);
@@ -122,7 +122,8 @@ describe('mobile UI design contracts', () => {
     expect(topologyPrimitivePreviewSource).toContain('new THREE.Mesh');
     expect(topologyPrimitivePreviewSource).toContain('new THREE.WireframeGeometry');
     expect(topologyPrimitivePreviewSource).toContain('opening.role === \'inlet\'');
-    expect(topologyPrimitivePreviewSource).toContain('part triangles');
+    expect(topologyPrimitivePreviewSource).toContain('`${faces}/${sourceFaces} tri`');
+    expect(topologyPrimitivePreviewSource).toContain('% shape');
     expect(topologyPrimitivePreviewSource).toContain('OrbitControls');
     expect(topologyPrimitivePreviewSource).toMatch(/reference\.nodes[\s\S]*reference\.indices/);
     expect(flowerRendererSource).toMatch(/morphologyTreeLines[\s\S]*morphologyTreeNodes/);

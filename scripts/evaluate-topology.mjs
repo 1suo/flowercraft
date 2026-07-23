@@ -2442,7 +2442,7 @@ function buildEvaluationResult(options, archive, allEvaluated, run) {
   const winners = archive.diverse(options.winners);
   return {
     generatedAt: new Date().toISOString(),
-    evaluatorVersion: 17,
+    evaluatorVersion: 18,
     genotypeDefaults: {
       geneCount: config.genotype.defaults.geneCount,
       geneLength: config.genotype.defaults.geneLength,
@@ -2525,7 +2525,7 @@ async function runEvaluation(options) {
       steps: maxAge,
     };
     const configHash = evolutionConfigHash({
-      evaluatorVersion: 17,
+      evaluatorVersion: 18,
       minimumVertices,
       targetVertices,
       capCells,
@@ -2535,6 +2535,7 @@ async function runEvaluation(options) {
       minimumArchiveCanonicality: 0.20,
       topologyFit: 'reeb-tree-contract-v2-defect-dispersion',
       segmentation: 'root-geodesic-budgeted-reeb-tree-v4',
+      referencePrimitive: 'role-constrained-parametric-v1',
     });
     const archive = new MapElitesArchive(configHash);
     const checkpoint = readArchiveCheckpoint(options.archiveOut, configHash);

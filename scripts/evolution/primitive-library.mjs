@@ -493,7 +493,7 @@ function topologyAttachmentDirections(params, options = {}) {
   return result;
 }
 
-function referenceAttachments(part, params) {
+function referenceAttachments(part, params, shapeFit = null, topologyFamily = null) {
   const directionRecords = topologyAttachmentDirections(params, { canonical: true });
   const directionsByEdge = new Map(directionRecords
     .filter((entry) => entry.edgeId !== null)
@@ -503,15 +503,38 @@ function referenceAttachments(part, params) {
     outlet: directionRecords.filter((entry) => entry.role === 'outlet'),
   };
   const roleOffsets = { inlet: 0, outlet: 0 };
-  return (part.attachments || []).map((attachment) => {
+  const attachments = part.attachments || [];
+  const outputCount = attachments.filter((attachment) => attachment.role === 'outlet').length;
+  const fitAxes = shapeFit?.frame?.axes;
+  const toLocalDirection = (direction) => (
+    Array.isArray(fitAxes) && fitAxes.length === 3
+      ? normalize(fitAxes.map((axis) => dot(direction, axis)))
+      : normalize(direction)
+  );
+  let outletIndex = 0;
+  return attachments.map((attachment) => {
     const mapped = directionsByEdge.get(String(attachment.edgeId))
       || directionQueues[attachment.role]?.[roleOffsets[attachment.role]++];
+    let direction = mapped?.direction || [1, 0, 0];
+    if (topologyFamily === 'terminal-cap') {
+      direction = [-1, 0, 0];
+    } else if (topologyFamily === 'tube-segment') {
+      direction = attachment.role === 'inlet' ? [-1, 0, 0] : [1, 0, 0];
+    } else if (topologyFamily === 'root-junction' && outputCount === 1) {
+      direction = [1, 0, 0];
+    } else if (attachment.role === 'inlet' && finitePoint(part.orientation?.inletDirection)) {
+      direction = toLocalDirection(scale(part.orientation.inletDirection, -1));
+    } else if (attachment.role === 'outlet'
+      && finitePoint(part.orientation?.outletDirections?.[outletIndex])) {
+      direction = toLocalDirection(part.orientation.outletDirections[outletIndex]);
+    }
+    if (attachment.role === 'outlet') outletIndex += 1;
     return {
       role: attachment.role,
       edgeId: attachment.edgeId,
       loopKey: attachment.loopKey,
       sourceVertexCount: Math.max(3, Math.round(attachment.loop?.vertexCount || 3)),
-      direction: normalize(mapped?.direction || [1, 0, 0]),
+      direction: normalize(direction),
       sourceCenter: Array.isArray(attachment.loop?.center)
         ? attachment.loop.center.slice(0, 3).map(Number)
         : null,
@@ -1043,14 +1066,28 @@ function cleanPartRemesh(mesh, part, family, reference, openings) {
   };
 }
 
-function triangleFirstSphere(targetFaces) {
+function triangleFirstPrimitiveMesh(targetFaces, family = 'ellipsoid', metricMapper = (point) => point) {
   const requestedFaces = Math.max(4, Math.round(targetFaces));
-  const seed = requestedFaces < 8
-    ? platonicData('tetrahedron')
-    : requestedFaces < 20
-      ? platonicData('octahedron')
-      : platonicData('icosahedron');
-  const vertices = seed.vertices.map((point) => normalize(point));
+  const preserveFacets = PLATONIC_FAMILIES.has(family);
+  const seed = preserveFacets
+    ? platonicData(family)
+    : requestedFaces < 8
+      ? platonicData('tetrahedron')
+      : requestedFaces < 20
+        ? platonicData('octahedron')
+        : platonicData('icosahedron');
+  const pole = normalize(seed.vertices[0]);
+  const secondarySeed = Math.abs(pole[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1];
+  const tertiary = normalize(cross(pole, secondarySeed));
+  const secondary = normalize(cross(tertiary, pole));
+  const vertices = seed.vertices.map((source) => {
+    const point = preserveFacets ? source : normalize(source);
+    return [
+      dot(point, pole),
+      dot(point, secondary),
+      dot(point, tertiary),
+    ];
+  });
   let faces = seed.faces.map((face) => [...face]);
   const desiredFaces = Math.max(faces.length, Math.round(requestedFaces / 2) * 2);
   while (faces.length + 2 <= desiredFaces) {
@@ -1069,14 +1106,15 @@ function triangleFirstSphere(targetFaces) {
     for (const [key, incidents] of edgeFaces) {
       if (incidents.length !== 2) continue;
       const [left, right] = key.split(':').map(Number);
-      const length = Math.hypot(...sub(vertices[left], vertices[right]));
+      const length = Math.hypot(...sub(metricMapper(vertices[left]), metricMapper(vertices[right])));
       if (!selected || length > selected.length || (length === selected.length && key < selected.key)) {
         selected = { key, left, right, incidents, length };
       }
     }
     if (!selected) break;
     const midpoint = vertices.length;
-    vertices.push(normalize(center([vertices[selected.left], vertices[selected.right]])));
+    const edgeMidpoint = center([vertices[selected.left], vertices[selected.right]]);
+    vertices.push(preserveFacets ? edgeMidpoint : normalize(edgeMidpoint));
     const replaced = new Set(selected.incidents);
     const splitFaces = selected.incidents.flatMap((faceIndex) => {
       const face = faces[faceIndex];
@@ -1247,26 +1285,423 @@ function addTriangleOpeningCollars(graph) {
   };
 }
 
-function triangleFirstReference(targetFaces, openings) {
-  if (!openings.length) return { ...triangleFirstSphere(targetFaces), openings: [] };
+function defaultReferenceShapeFit(topologyFamily, params) {
+  const outputs = Math.max(0, Math.round(params.outputs || 0));
+  if (topologyFamily === 'tube-segment') {
+    return {
+      family: 'cylinder',
+      parameters: { length: 2.4, radiusStart: 0.7, radiusEnd: 0.7, thicknessRatio: 0.9 },
+    };
+  }
+  if (topologyFamily === 'terminal-cap' || (topologyFamily === 'root-junction' && outputs === 1)) {
+    return {
+      family: 'capsule',
+      parameters: {
+        length: 2.4,
+        radius: 0.72,
+        thicknessRatio: 0.86,
+        capStart: 0.48,
+        openingSign: topologyFamily === 'root-junction' ? 1 : -1,
+      },
+    };
+  }
+  if (topologyFamily === 'branched-tube' || (topologyFamily === 'root-junction' && outputs > 1)) {
+    return {
+      family: 'branch-junction',
+      parameters: { radii: [1, 0.88, 0.76] },
+    };
+  }
+  return {
+    family: 'ellipsoid',
+    parameters: { radii: [1, 0.84, 0.72] },
+  };
+}
+
+function referenceFrame(shapeFit) {
+  const frame = shapeFit?.frame;
+  if (!finitePoint(frame?.center)
+    || !Array.isArray(frame?.axes)
+    || frame.axes.length !== 3
+    || !frame.axes.every(finitePoint)) {
+    return {
+      center: [0, 0, 0],
+      axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+    };
+  }
+  const primary = normalize(frame.axes[0]);
+  let secondary = sub(frame.axes[1], scale(primary, dot(frame.axes[1], primary)));
+  if (Math.hypot(...secondary) <= 1e-8) secondary = perpendicularDirection(frame.axes[1], primary);
+  secondary = normalize(secondary);
+  const tertiary = normalize(cross(primary, secondary));
+  return {
+    center: frame.center.slice(0, 3).map(Number),
+    axes: [primary, secondary, tertiary],
+  };
+}
+
+function primitiveDimensions(shapeFit) {
+  const parameters = shapeFit.parameters || {};
+  if (PLATONIC_FAMILIES.has(shapeFit.family)) {
+    const values = parameters.scale || [1, 1, 1];
+    return {
+      halfLength: Math.max(1e-4, values[0] || 1),
+      halfWidth: Math.max(1e-4, values[1] || 1),
+      halfThickness: Math.max(1e-4, values[2] || 1),
+    };
+  }
+  if (Array.isArray(parameters.radii)) {
+    return {
+      halfLength: Math.max(1e-4, parameters.radii[0] || 1),
+      halfWidth: Math.max(1e-4, parameters.radii[1] || 1),
+      halfThickness: Math.max(1e-4, parameters.radii[2] || 1),
+    };
+  }
+  const halfWidth = Math.max(1e-4, parameters.width || parameters.radius || parameters.radiusStart || 0.7);
+  return {
+    halfLength: Math.max(1e-4, (parameters.length || 2) / 2),
+    halfWidth,
+    halfThickness: Math.max(
+      halfWidth * 0.18,
+      parameters.thickness || halfWidth * (parameters.thicknessRatio || 1),
+    ),
+  };
+}
+
+function oneEndedPrimitiveEnvelope(family, parameters, t) {
+  if (family === 'cone') return Math.max(0, (1 - t) ** (parameters.taper || 1));
+  if (family === 'capsule') {
+    const capStart = parameters.capStart ?? 0.5;
+    if (t <= capStart) return 1;
+    const capT = (t - capStart) / Math.max(1e-6, 1 - capStart);
+    return Math.sqrt(Math.max(0, 1 - capT ** 2));
+  }
+  if (family === 'petal') {
+    const peak = parameters.peak ?? 0.45;
+    const baseRatio = parameters.baseRatio ?? 0.3;
+    const rise = baseRatio * (1 - t)
+      + (1 - baseRatio) * smoothStep(t / Math.max(1e-6, peak));
+    const fall = t <= peak
+      ? 1
+      : ((1 - t) / Math.max(1e-6, 1 - peak)) ** (parameters.taper || 0.8);
+    return Math.max(0, rise * fall);
+  }
+  const peak = parameters.peak ?? 0.35;
+  const baseRatio = parameters.baseRatio ?? 0.72;
+  if (t <= peak) {
+    return baseRatio + (1 - baseRatio) * smoothStep(t / Math.max(1e-6, peak));
+  }
+  const capT = (t - peak) / Math.max(1e-6, 1 - peak);
+  return Math.sqrt(Math.max(0, 1 - capT ** 2));
+}
+
+function closedPrimitiveEnvelope(family, parameters, t) {
+  if (family === 'capsule') {
+    const capFraction = parameters.capFraction ?? 0.3;
+    const edge = Math.min(t, 1 - t);
+    if (edge >= capFraction) return 1;
+    const capT = 1 - edge / Math.max(1e-6, capFraction);
+    return Math.sqrt(Math.max(0, 1 - capT ** 2));
+  }
+  if (family === 'petal') {
+    return Math.max(0, Math.sin(Math.PI * t) ** (parameters.taper || 0.8)
+      * ((parameters.asymmetry ?? 0.72) + (1 - (parameters.asymmetry ?? 0.72)) * t));
+  }
+  return Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2));
+}
+
+function primitiveDomain(reference, topologyFamily, shapeFit) {
+  const parameters = shapeFit.parameters || {};
+  if (topologyFamily === 'tube-segment' && reference.openings.length === 2) {
+    const projections = reference.nodes.map((node) => node.x);
+    return {
+      low: Math.min(...projections),
+      high: Math.max(...projections),
+    };
+  }
+  if (reference.openings.length === 1) {
+    const openingSign = parameters.openingSign
+      ?? (reference.openings[0].role === 'inlet' ? -1 : 1);
+    const projections = reference.nodes.map((node) => node.x * openingSign);
+    return {
+      openingSign,
+      openingProjection: Math.max(...projections),
+      closedProjection: Math.min(...projections),
+    };
+  }
+  return {};
+}
+
+function canonicalPrimitivePoint(point, topologyFamily, shapeFit, domain = {}) {
+  const family = shapeFit.family;
+  const parameters = shapeFit.parameters || {};
+  const dimensions = primitiveDimensions(shapeFit);
+  if (PLATONIC_FAMILIES.has(family)) {
+    return [
+      point[0] * dimensions.halfLength,
+      point[1] * dimensions.halfWidth,
+      point[2] * dimensions.halfThickness,
+    ];
+  }
+
+  const radialMagnitude = Math.hypot(point[1], point[2]);
+  const radial = radialMagnitude > 1e-8
+    ? [point[1] / radialMagnitude, point[2] / radialMagnitude]
+    : [1, 0];
+  const oneEnded = topologyFamily === 'terminal-cap'
+    || (topologyFamily === 'root-junction' && (parameters.openingSign === 1));
+  if (topologyFamily === 'tube-segment') {
+    const low = domain.low ?? -1;
+    const high = domain.high ?? 1;
+    const t = clamp((point[0] - low) / Math.max(1e-6, high - low));
+    const radiusStart = parameters.radiusStart ?? parameters.radius ?? dimensions.halfWidth;
+    const radiusEnd = parameters.radiusEnd ?? parameters.radius ?? dimensions.halfWidth;
+    const radius = radiusStart * (1 - t) + radiusEnd * t;
+    const thickness = radius * (parameters.thicknessRatio || 1);
+    return [
+      (t - 0.5) * dimensions.halfLength * 2,
+      radial[0] * radius,
+      radial[1] * thickness,
+    ];
+  }
+  if (oneEnded) {
+    const openingSign = domain.openingSign ?? parameters.openingSign ?? -1;
+    const openingProjection = domain.openingProjection ?? 1;
+    const closedProjection = domain.closedProjection ?? -1;
+    const signedProjection = point[0] * openingSign;
+    const t = clamp(
+      (openingProjection - signedProjection)
+        / Math.max(1e-6, openingProjection - closedProjection),
+    );
+    const envelope = oneEndedPrimitiveEnvelope(family, parameters, t);
+    return [
+      openingSign * dimensions.halfLength * (1 - 2 * t),
+      radial[0] * dimensions.halfWidth * envelope,
+      radial[1] * dimensions.halfThickness * envelope,
+    ];
+  }
+  if (family === 'ellipsoid' || family === 'branch-junction') {
+    return [
+      point[0] * dimensions.halfLength,
+      point[1] * dimensions.halfWidth,
+      point[2] * dimensions.halfThickness,
+    ];
+  }
+  if (family === 'cone' || family === 'cylinder') {
+    const shoulder = clamp(parameters.capShoulder ?? 0.78, 0.55, 0.92);
+    const absoluteProjection = Math.abs(point[0]);
+    const sideT = clamp((point[0] / shoulder + 1) / 2);
+    const radiusStart = parameters.radiusStart ?? parameters.radius ?? dimensions.halfWidth;
+    const radiusEnd = parameters.radiusEnd ?? parameters.radius ?? dimensions.halfWidth;
+    const sideRadius = radiusStart * (1 - sideT) + radiusEnd * sideT;
+    const capScale = absoluteProjection <= shoulder
+      ? 1
+      : (1 - absoluteProjection) / Math.max(1e-6, 1 - shoulder);
+    const axial = absoluteProjection <= shoulder
+      ? (sideT - 0.5) * dimensions.halfLength * 2
+      : Math.sign(point[0]) * dimensions.halfLength;
+    return [
+      axial,
+      radial[0] * sideRadius * capScale,
+      radial[1] * sideRadius * (parameters.thicknessRatio || 1) * capScale,
+    ];
+  }
+  const t = clamp((point[0] + 1) / 2);
+  const envelope = closedPrimitiveEnvelope(family, parameters, t);
+  return [
+    (t - 0.5) * dimensions.halfLength * 2,
+    radial[0] * dimensions.halfWidth * envelope,
+    radial[1] * dimensions.halfThickness * envelope,
+  ];
+}
+
+function metricMapper(topologyFamily, shapeFit) {
+  if (topologyFamily === 'terminal-cap'
+    || topologyFamily === 'tube-segment'
+    || (topologyFamily === 'root-junction' && shapeFit.parameters?.openingSign === 1)) {
+    const dimensions = primitiveDimensions(shapeFit);
+    return (point) => [
+      point[0] * dimensions.halfLength,
+      point[1] * dimensions.halfWidth,
+      point[2] * dimensions.halfThickness,
+    ];
+  }
+  return (point) => canonicalPrimitivePoint(point, topologyFamily, shapeFit);
+}
+
+function localTriangleQuality(nodes, face) {
+  const points = face.map((vertex) => nodes[vertex]);
+  const edgeLengths = [[0, 1], [1, 2], [2, 0]].map(([left, right]) => (
+    distance(points[left], points[right])
+  ));
+  const semiperimeter = edgeLengths.reduce((sum, length) => sum + length, 0) / 2;
+  const area = Math.sqrt(Math.max(
+    0,
+    semiperimeter
+      * (semiperimeter - edgeLengths[0])
+      * (semiperimeter - edgeLengths[1])
+      * (semiperimeter - edgeLengths[2]),
+  ));
+  return 4 * Math.sqrt(3) * area
+    / Math.max(1e-12, edgeLengths.reduce((sum, length) => sum + length ** 2, 0));
+}
+
+function optimizeParametricSampling(reference, topologyFamily, shapeFit, domain, initialNodes) {
+  if (PLATONIC_FAMILIES.has(shapeFit.family)) return initialNodes;
+  const parameters = reference.nodes.map((node) => normalize([node.x, node.y, node.z]));
+  const nodes = initialNodes.map((point) => [...point]);
+  const fixed = new Set(reference.openings.flatMap((opening) => opening.vertexIndices));
+  parameters.forEach((point, index) => {
+    if (Math.abs(point[0]) >= 0.999999) fixed.add(index);
+  });
+  const neighbors = Array.from({ length: nodes.length }, () => new Set());
+  const incidents = Array.from({ length: nodes.length }, () => []);
+  const faces = [];
+  for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
+    const face = reference.indices.slice(offset, offset + 3);
+    const faceIndex = faces.length;
+    faces.push(face);
+    for (let edge = 0; edge < 3; edge++) {
+      const left = face[edge];
+      const right = face[(edge + 1) % 3];
+      neighbors[left].add(right);
+      neighbors[right].add(left);
+      incidents[left].push(faceIndex);
+    }
+  }
+  for (let iteration = 0; iteration < 16; iteration++) {
+    let improved = false;
+    for (let index = 0; index < nodes.length; index++) {
+      if (fixed.has(index) || neighbors[index].size < 3) continue;
+      const average = center([...neighbors[index]].map((neighbor) => parameters[neighbor]));
+      const candidateParameter = normalize([
+        parameters[index][0] * 0.72 + average[0] * 0.28,
+        parameters[index][1] * 0.72 + average[1] * 0.28,
+        parameters[index][2] * 0.72 + average[2] * 0.28,
+      ]);
+      const candidate = canonicalPrimitivePoint(
+        candidateParameter,
+        topologyFamily,
+        shapeFit,
+        domain,
+      );
+      const before = Math.min(...incidents[index].map((face) => localTriangleQuality(nodes, faces[face])));
+      const previous = nodes[index];
+      nodes[index] = candidate;
+      const after = Math.min(...incidents[index].map((face) => localTriangleQuality(nodes, faces[face])));
+      if (after > before + 1e-6) {
+        parameters[index] = candidateParameter;
+        improved = true;
+      } else {
+        nodes[index] = previous;
+      }
+    }
+    if (!improved) break;
+  }
+  return nodes;
+}
+
+function fitParametricReference(reference, topologyFamily, shapeFit) {
+  const frame = referenceFrame(shapeFit);
+  const domain = primitiveDomain(reference, topologyFamily, shapeFit);
+  let localNodes = reference.nodes.map((node) => (
+    canonicalPrimitivePoint([node.x, node.y, node.z], topologyFamily, shapeFit, domain)
+  ));
+  const dimensions = primitiveDimensions(shapeFit);
+  if (reference.openings.length > 1 && topologyFamily !== 'tube-segment') {
+    for (const opening of reference.openings) {
+      const direction = normalize(opening.direction);
+      for (const vertex of opening.vertexIndices) {
+        const node = reference.nodes[vertex];
+        const sourceDirection = normalize([node.x, node.y, node.z]);
+        const contractedDirection = normalize([
+          sourceDirection[0] * 0.88 + direction[0] * 0.12,
+          sourceDirection[1] * 0.88 + direction[1] * 0.12,
+          sourceDirection[2] * 0.88 + direction[2] * 0.12,
+        ]);
+        localNodes[vertex] = canonicalPrimitivePoint(
+          contractedDirection,
+          topologyFamily,
+          shapeFit,
+          domain,
+        );
+      }
+    }
+  } else if (topologyFamily === 'tube-segment') {
+    for (const opening of reference.openings) {
+      const x = opening.role === 'inlet' ? -dimensions.halfLength : dimensions.halfLength;
+      for (const vertex of opening.vertexIndices) localNodes[vertex][0] = x;
+    }
+  } else if (reference.openings.length === 1
+    && (topologyFamily === 'terminal-cap' || topologyFamily === 'root-junction')) {
+    const openingSign = shapeFit.parameters?.openingSign
+      ?? (reference.openings[0].role === 'inlet' ? -1 : 1);
+    for (const vertex of reference.openings[0].vertexIndices) {
+      localNodes[vertex][0] = openingSign * dimensions.halfLength;
+    }
+  }
+  localNodes = optimizeParametricSampling(
+    reference,
+    topologyFamily,
+    shapeFit,
+    domain,
+    localNodes,
+  );
+  const nodes = localNodes.map((point, id) => {
+    const mapped = mapVector(point, frame.axes);
+    return {
+      id,
+      x: mapped[0] + frame.center[0],
+      y: mapped[1] + frame.center[1],
+      z: mapped[2] + frame.center[2],
+    };
+  });
+  const openings = reference.openings.map((opening) => ({
+    ...opening,
+    direction: normalize(mapVector(opening.direction, frame.axes)),
+  }));
+  const canonicalForm = topologyFamily === 'tube-segment'
+    ? 'open-tube'
+    : openings.length === 0
+      ? 'closed-shell'
+      : openings.length === 1
+        ? 'tapered-cap'
+        : 'integrated-junction';
+  return {
+    ...reference,
+    nodes,
+    openings,
+    canonicalForm,
+    embeddingSource: shapeFit.frame ? 'fitted-parametric-primitive' : 'canonical-parametric-primitive',
+    anchorMethod: shapeFit.frame ? 'role-constrained-fit+cut-loop-directions' : 'canonical-axes',
+  };
+}
+
+function triangleFirstReference(targetFaces, openings, topologyFamily, shapeFit) {
+  const shapeFamily = shapeFit.family;
+  const mapMetric = metricMapper(topologyFamily, shapeFit);
+  if (!openings.length) {
+    return {
+      ...triangleFirstPrimitiveMesh(targetFaces, shapeFamily, mapMetric),
+      openings: [],
+    };
+  }
   const estimatedBaseFaces = Math.max(
-    openings.length * 12 + 8,
-    targetFaces - openings.length * 6,
+    openings.length * 10 + 8,
+    targetFaces + openings.length * 6,
   );
   const maximumGrowth = Math.max(120, openings.length * 24);
   let best = null;
   let validCandidates = 0;
   for (let growth = 0; growth <= maximumGrowth; growth += 2) {
     const punctured = punctureSphere(
-      triangleFirstSphere(estimatedBaseFaces + growth),
+      triangleFirstPrimitiveMesh(estimatedBaseFaces + growth, shapeFamily, mapMetric),
       openings,
     );
     if (!punctured) continue;
-    const collared = addTriangleOpeningCollars(punctured);
     validCandidates += 1;
-    const faceCount = collared.indices.length / 3;
+    const faceCount = punctured.indices.length / 3;
     const error = Math.abs(faceCount - targetFaces);
-    if (!best || error < best.error) best = { reference: collared, error };
+    if (!best || error < best.error) best = { reference: punctured, error };
     if (error === 0 || (validCandidates >= 8 && faceCount >= targetFaces)) break;
   }
   if (!best) throw new Error(`Unable to generate ${openings.length}-opening topology reference`);
@@ -1274,25 +1709,35 @@ function triangleFirstReference(targetFaces, openings) {
 }
 
 /**
- * Builds an independently connected clean remesh for a detected region.
- * Sampling follows source density; cut loops and graph-farthest endpoints
- * place the canonical topology without copying the source connectivity.
+ * Builds an independently connected fitted primitive for a detected region.
+ * Sampling follows source density and mapped cut loops define its openings
+ * without copying source connectivity or irregular boundary geometry.
  */
-export function generateTopologyPartReference(mesh, part, family, params = {}) {
+export function generateTopologyPartReference(mesh, part, family, params = {}, fittedShape = null) {
   const sourceFaceCount = Math.max(1, part.faceIndices?.length || 0);
   const sourceVertexCount = Math.max(1, part.vertexIndices?.length || 0);
-  const sourceOpenings = referenceAttachments(part, params);
-  const topologyReference = triangleFirstReference(sourceFaceCount, sourceOpenings);
-  const reference = mesh
-    ? cleanPartRemesh(mesh, part, family, topologyReference, sourceOpenings)
-    : fallbackReferenceEmbedding(topologyReference, family, topologyReference.openings);
+  const shapeFit = fittedShape || defaultReferenceShapeFit(family, params);
+  const sourceOpenings = referenceAttachments(part, params, shapeFit, family);
+  const topologyReference = triangleFirstReference(sourceFaceCount, sourceOpenings, family, shapeFit);
+  const reference = fitParametricReference(topologyReference, family, shapeFit);
   return {
     ...reference,
     family,
+    shapeFamily: shapeFit.family,
+    shapeParameters: { ...shapeFit.parameters },
+    shapeFit: {
+      accepted: shapeFit.accepted ?? false,
+      fitScore: shapeFit.fitScore ?? 0,
+      margin: shapeFit.margin ?? 0,
+      residual: shapeFit.residual ?? 1,
+      residuals: shapeFit.residuals || {},
+      candidates: shapeFit.candidates || [],
+      evidence: shapeFit.evidence || 'canonical-default',
+    },
     params: { ...params },
     samplingTopology: 'triangle-first',
-    refinementScheme: 'longest-edge-bisection',
-    boundaryScheme: sourceOpenings.length ? 'staggered-triangle-collar' : 'none',
+    refinementScheme: 'physical-longest-edge-bisection',
+    boundaryScheme: sourceOpenings.length ? 'vertex-star-openings' : 'none',
     sourceFaceCount,
     sourceVertexCount,
     densityRatio: reference.indices.length / (sourceFaceCount * 3),

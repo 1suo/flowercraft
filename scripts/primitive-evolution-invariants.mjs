@@ -308,11 +308,13 @@ for (const contract of [
   assert.equal(reference.sourceFaceCount, sourceFaceCount);
   assert.equal(reference.sourceVertexCount, sourceVertexCount);
   assert.equal(reference.samplingTopology, 'triangle-first');
-  assert.equal(reference.refinementScheme, 'longest-edge-bisection');
+  assert.equal(reference.refinementScheme, 'physical-longest-edge-bisection');
   assert.equal(reference.boundaryScheme, attachments.length
-    ? 'staggered-triangle-collar'
+    ? 'vertex-star-openings'
     : 'none');
-  assert.equal(reference.embeddingSource, 'canonical-fallback');
+  assert.equal(reference.embeddingSource, 'canonical-parametric-primitive');
+  assert.ok(reference.shapeFamily);
+  assert.equal(reference.shapeFit.evidence, 'canonical-default');
   assert.equal(reference.canonicalForm, topologyReferenceForm(contract.family, attachments.length));
   assert.equal(reference.openings.length, attachments.length);
   assert.equal(topology.connectedComponents, 1);
@@ -374,6 +376,27 @@ for (const family of PRIMITIVE_FAMILIES) {
     assert.ok(fit.residuals.facet <= 0.05, `${family} reference should retain coherent facet patches`);
     assert.ok(fit.residuals.convexity >= 0.95, `${family} reference should remain convex`);
   }
+  const morphology = analyzeMorphology(graph, {
+    minimumVertices: 0,
+    maximumVertices: 10_000,
+    geometryValidation: false,
+    segmentation: {
+      maximumParts: 1,
+      minimumRegionFaces: 4,
+      minimumPartFaceRatio: 0,
+      minimumTipFaces: 1,
+      minimumTipFaceRatio: 0,
+      minimumTipAreaRatio: 0,
+      minimumBandFaces: 1,
+    },
+  });
+  assert.equal(
+    morphology.parts[0].referenceFit.family,
+    family,
+    `${family} should select the same thoroughly fitted inspector primitive`,
+  );
+  assert.equal(morphology.parts[0].topologyReference.shapeFamily, family);
+  assert.ok(['surface-confirmed', 'facet-confirmed'].includes(morphology.parts[0].referenceFit.evidence));
 }
 
 {
@@ -536,16 +559,18 @@ for (const family of PRIMITIVE_FAMILIES) {
     assert.equal(reference.sourceFaceCount, part.faceCount);
     assert.equal(reference.sourceVertexCount, part.vertexCount);
     assert.equal(reference.samplingTopology, 'triangle-first');
-    assert.equal(reference.refinementScheme, 'longest-edge-bisection');
+    assert.equal(reference.refinementScheme, 'physical-longest-edge-bisection');
     assert.equal(reference.boundaryScheme, part.attachments.length
-      ? 'staggered-triangle-collar'
+      ? 'vertex-star-openings'
       : 'none');
-    assert.equal(reference.embeddingSource, 'part-clean-remesh');
+    assert.equal(reference.embeddingSource, 'fitted-parametric-primitive');
+    assert.equal(reference.shapeFamily, part.referenceFit.family);
+    assert.equal(reference.shapeFit.evidence, part.referenceFit.evidence);
     assert.equal(
       reference.canonicalForm,
       topologyReferenceForm(part.nearestFamily, part.attachments.length),
     );
-    assert.equal(reference.anchorMethod, 'cut-loop-frame+graph-endpoints');
+    assert.equal(reference.anchorMethod, 'role-constrained-fit+cut-loop-directions');
     assert.ok(
       reference.densityRatio >= 0.65 && reference.densityRatio <= 1.45,
       `canonical reference density must track its region: ${reference.densityRatio}`,
