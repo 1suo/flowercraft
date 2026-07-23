@@ -835,6 +835,7 @@ function compactTopologyReference(reference) {
     densityRatio: round(reference.densityRatio),
     samplingTopology: reference.samplingTopology,
     refinementScheme: reference.refinementScheme,
+    boundaryScheme: reference.boundaryScheme,
     canonicalForm: reference.canonicalForm,
     embeddingSource: reference.embeddingSource,
     anchorMethod: reference.anchorMethod,
@@ -974,7 +975,7 @@ export function analyzeMorphology(graph, options = {}) {
   else if (classifiedAreaRatio < minimumArchiveArea) morphologyReasons.push('insufficient-canonical-topology-area');
   if (classified.length && canonicality < minimumArchiveCanonicality) morphologyReasons.push('weak-topology-fit');
   return {
-    version: 5,
+    version: 6,
     integrity: {
       ...integrity,
       mesh: undefined,

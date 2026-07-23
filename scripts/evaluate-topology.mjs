@@ -2442,7 +2442,7 @@ function buildEvaluationResult(options, archive, allEvaluated, run) {
   const winners = archive.diverse(options.winners);
   return {
     generatedAt: new Date().toISOString(),
-    evaluatorVersion: 13,
+    evaluatorVersion: 17,
     genotypeDefaults: {
       geneCount: config.genotype.defaults.geneCount,
       geneLength: config.genotype.defaults.geneLength,
@@ -2525,7 +2525,7 @@ async function runEvaluation(options) {
       steps: maxAge,
     };
     const configHash = evolutionConfigHash({
-      evaluatorVersion: 16,
+      evaluatorVersion: 17,
       minimumVertices,
       targetVertices,
       capCells,

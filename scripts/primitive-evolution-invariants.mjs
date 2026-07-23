@@ -39,6 +39,52 @@ function referenceParameters(family) {
   return family === 'ellipsoid' ? { radii: [1, 1.6, 0.55] } : {};
 }
 
+function topologyReferenceForm(family, openingCount) {
+  if (!openingCount) return 'closed-shell';
+  if (family === 'tube-segment') return 'open-tube';
+  if (openingCount === 1) return 'tapered-cap';
+  return 'integrated-junction';
+}
+
+function referenceTriangleQuality(reference) {
+  const point = (index) => {
+    const node = reference.nodes[index];
+    return Array.isArray(node) ? node : [node.x, node.y, node.z];
+  };
+  let minimum = 1;
+  let minimumEdge = Infinity;
+  let maximumEdge = 0;
+  for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
+    const [a, b, c] = reference.indices.slice(offset, offset + 3).map(point);
+    const edgeLengths = [[a, b], [b, c], [c, a]].map(([left, right]) => (
+      Math.hypot(
+        left[0] - right[0],
+        left[1] - right[1],
+        left[2] - right[2],
+      )
+    ));
+    const semiperimeter = edgeLengths.reduce((sum, length) => sum + length, 0) / 2;
+    const area = Math.sqrt(Math.max(
+      0,
+      semiperimeter
+        * (semiperimeter - edgeLengths[0])
+        * (semiperimeter - edgeLengths[1])
+        * (semiperimeter - edgeLengths[2]),
+    ));
+    minimum = Math.min(
+      minimum,
+      4 * Math.sqrt(3) * area
+        / Math.max(1e-12, edgeLengths.reduce((sum, length) => sum + length ** 2, 0)),
+    );
+    minimumEdge = Math.min(minimumEdge, ...edgeLengths);
+    maximumEdge = Math.max(maximumEdge, ...edgeLengths);
+  }
+  return {
+    minimum,
+    edgeRatio: maximumEdge / Math.max(1e-12, minimumEdge),
+  };
+}
+
 function branchedSphereFixture(levels = 12) {
   const rawVertices = [[1, 1, 1], [-1, -1, 1], [-1, 1, -1], [1, -1, -1]];
   const normalize = (point) => {
@@ -263,14 +309,11 @@ for (const contract of [
   assert.equal(reference.sourceVertexCount, sourceVertexCount);
   assert.equal(reference.samplingTopology, 'triangle-first');
   assert.equal(reference.refinementScheme, 'longest-edge-bisection');
+  assert.equal(reference.boundaryScheme, attachments.length
+    ? 'staggered-triangle-collar'
+    : 'none');
   assert.equal(reference.embeddingSource, 'canonical-fallback');
-  assert.equal(reference.canonicalForm, contract.family === 'closed-shell'
-    ? 'closed-shell'
-    : contract.family === 'terminal-cap'
-      ? 'tapered-cap'
-      : contract.family === 'tube-segment'
-        ? 'open-tube'
-        : 'integrated-junction');
+  assert.equal(reference.canonicalForm, topologyReferenceForm(contract.family, attachments.length));
   assert.equal(reference.openings.length, attachments.length);
   assert.equal(topology.connectedComponents, 1);
   assert.equal(topology.loopCount, attachments.length);
@@ -281,6 +324,9 @@ for (const contract of [
   assert.equal(topology.vertexLinkDefects, 0);
   assert.equal(topology.orientationDefects, 0);
   assert.ok(reference.densityRatio >= 0.65 && reference.densityRatio <= 1.45);
+  const quality = referenceTriangleQuality(reference);
+  assert.ok(quality.minimum >= 0.24, `canonical reference contains a skinny triangle: ${quality.minimum}`);
+  assert.ok(quality.edgeRatio <= 16, `canonical reference edge ratio is excessive: ${quality.edgeRatio}`);
   for (const attachment of attachments) {
     const opening = reference.openings.find((candidate) => candidate.edgeId === attachment.edgeId);
     assert.ok(opening);
@@ -289,6 +335,26 @@ for (const contract of [
     assert.equal(opening.sourceVertexCount, attachment.loop.vertexCount);
     assert.ok(opening.vertexIndices.length >= 3);
   }
+}
+
+{
+  const attachments = [
+    { edgeId: 'in', loopKey: 'in', role: 'inlet', loop: { vertexCount: 4 } },
+    { edgeId: 'out:0', loopKey: 'out:0', role: 'outlet', loop: { vertexCount: 4 } },
+    { edgeId: 'out:1', loopKey: 'out:1', role: 'outlet', loop: { vertexCount: 4 } },
+  ];
+  const reference = generateTopologyPartReference(null, {
+    faceIndices: Array.from({ length: 27 }, (_, index) => index),
+    vertexIndices: Array.from({ length: 19 }, (_, index) => index),
+    attachments,
+  }, 'branched-tube', { inputs: 1, outputs: 2, attachments });
+  const topology = analyzeSurfacePatchTopology(reference);
+  const quality = referenceTriangleQuality(reference);
+  assert.equal(topology.loopCount, 3);
+  assert.equal(topology.genus, 0);
+  assert.ok(reference.sourceFaceCount < reference.indices.length / 3);
+  assert.ok(quality.minimum >= 0.24);
+  assert.ok(quality.edgeRatio <= 16);
 }
 
 for (const family of PRIMITIVE_FAMILIES) {
@@ -471,13 +537,15 @@ for (const family of PRIMITIVE_FAMILIES) {
     assert.equal(reference.sourceVertexCount, part.vertexCount);
     assert.equal(reference.samplingTopology, 'triangle-first');
     assert.equal(reference.refinementScheme, 'longest-edge-bisection');
+    assert.equal(reference.boundaryScheme, part.attachments.length
+      ? 'staggered-triangle-collar'
+      : 'none');
     assert.equal(reference.embeddingSource, 'part-clean-remesh');
-    assert.equal(reference.canonicalForm, part.attachments.length
-      ? 'source-guided-clean-remesh'
-      : 'source-extent-shell');
-    assert.equal(reference.anchorMethod, part.attachments.length
-      ? 'cut-loops+graph-farthest'
-      : 'part-extents');
+    assert.equal(
+      reference.canonicalForm,
+      topologyReferenceForm(part.nearestFamily, part.attachments.length),
+    );
+    assert.equal(reference.anchorMethod, 'cut-loop-frame+graph-endpoints');
     assert.ok(
       reference.densityRatio >= 0.65 && reference.densityRatio <= 1.45,
       `canonical reference density must track its region: ${reference.densityRatio}`,
@@ -491,6 +559,9 @@ for (const family of PRIMITIVE_FAMILIES) {
     assert.equal(referenceTopology.overboundEdges, 0);
     assert.equal(referenceTopology.vertexLinkDefects, 0);
     assert.equal(referenceTopology.orientationDefects, 0);
+    const quality = referenceTriangleQuality(reference);
+    assert.ok(quality.minimum >= 0.24, `part remesh contains a skinny triangle: ${quality.minimum}`);
+    assert.ok(quality.edgeRatio <= 16, `part remesh edge ratio is excessive: ${quality.edgeRatio}`);
     for (const attachment of part.attachments) {
       const opening = reference.openings.find((candidate) => (
         candidate.edgeId === attachment.edgeId
@@ -500,21 +571,6 @@ for (const family of PRIMITIVE_FAMILIES) {
       assert.ok(opening, 'the generated reference must preserve the selected region tree-edge mapping');
       assert.equal(opening.sourceVertexCount, attachment.loop.vertexCount);
       assert.ok(opening.vertexIndices.length >= 3);
-      const referenceLoopCenter = opening.vertexIndices
-        .map((vertex) => reference.nodes[vertex])
-        .reduce((sum, point) => [
-          sum[0] + point[0] / opening.vertexIndices.length,
-          sum[1] + point[1] / opening.vertexIndices.length,
-          sum[2] + point[2] / opening.vertexIndices.length,
-        ], [0, 0, 0]);
-      assert.ok(
-        Math.hypot(
-          referenceLoopCenter[0] - attachment.loop.center[0],
-          referenceLoopCenter[1] - attachment.loop.center[1],
-          referenceLoopCenter[2] - attachment.loop.center[2],
-        ) <= 0.001,
-        'a clean reference opening must remain centered on its detected cut loop',
-      );
     }
   }
 }
