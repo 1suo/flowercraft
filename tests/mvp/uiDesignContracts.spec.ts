@@ -5,6 +5,7 @@ import guideHtmlSource from '../../guide.html?raw';
 import logoSource from '../../public/logo.svg?raw';
 import baseCssSource from '../../src/assets/base.css?raw';
 import chemicalRendererSource from '../../src/components/ChemicalRenderer.vue?raw';
+import evolutionTabSource from '../../src/components/evolution/EvolutionTab.vue?raw';
 import gardenSource from '../../src/components/GardenTab.vue?raw';
 import actionButtonsSource from '../../src/components/lab/ActionButtons.vue?raw';
 import genotypeViewerSource from '../../src/components/lab/GenotypeViewer.vue?raw';
@@ -82,6 +83,14 @@ describe('mobile UI design contracts', () => {
     expect(phytoLabSource).toMatch(/mutationCandidates\.value = \[\][\s\S]*await waitForRendererContextRelease\(\)[\s\S]*createMutationBatch/);
     expect(leaderboardSource).toMatch(/class="fc-control"[\s\S]*>Retry</);
     expect(notificationsSource).toMatch(/class="fc-control"[\s\S]*>Retry</);
+  });
+
+  it('surfaces live evolution state in the controls at every viewport', () => {
+    expect(evolutionTabSource).toContain(":class=\"{ active: evaluatorRunning, pending: evaluatorStopping }\"");
+    expect(evolutionTabSource).toContain(":disabled=\"controlBusy || evaluatorRunning || evaluatorStopping\"");
+    expect(evolutionTabSource).toContain(":disabled=\"controlBusy || !evaluatorRunning\"");
+    expect(evolutionTabSource).toMatch(/if \(evaluatorRunning\.value\) return 'Running'/);
+    expect(evolutionTabSource).toMatch(/if \(evaluatorPaused\.value\) return 'Resume'/);
   });
 
   it('lets the shell own vertical safe areas and page height', () => {

@@ -21,18 +21,20 @@
           <button
             type="button"
             class="control-button run focus-ring"
-            :disabled="controlBusy"
-            title="Run evolution"
-            aria-label="Run evolution"
+            :class="{ active: evaluatorRunning, pending: evaluatorStopping }"
+            :disabled="controlBusy || evaluatorRunning || evaluatorStopping"
+            :title="runControlTitle"
+            :aria-label="runControlTitle"
             @click="sendEvolutionAction('run')"
           >
-            <Play :size="15" />
-            <span>Run</span>
+            <LoaderCircle v-if="evaluatorRunning || evaluatorStopping" :size="15" class="running-indicator" />
+            <Play v-else :size="15" />
+            <span>{{ runControlLabel }}</span>
           </button>
           <button
             type="button"
             class="control-button pause focus-ring"
-            :disabled="controlBusy || !controlRunning"
+            :disabled="controlBusy || !evaluatorRunning"
             title="Pause evolution"
             aria-label="Pause evolution"
             @click="sendEvolutionAction('pause')"
@@ -43,7 +45,7 @@
           <button
             type="button"
             class="control-button stop focus-ring"
-            :disabled="controlBusy || !controlRunning"
+            :disabled="controlBusy || !controlRunning || evaluatorStopping"
             title="Stop evolution"
             aria-label="Stop evolution"
             @click="sendEvolutionAction('stop')"
@@ -239,7 +241,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { Activity, CircleDot, Layers3, Pause, Play, Square, Waves } from 'lucide-vue-next';
+import { Activity, CircleDot, Layers3, LoaderCircle, Pause, Play, Square, Waves } from 'lucide-vue-next';
 import FlowerRenderer from '../FlowerRenderer.vue';
 import { Genotype } from '../../flower/genotype';
 import { Flower } from '../../flower/flower';
@@ -307,6 +309,22 @@ const archiveStatus = computed(() => status.value?.archive || bestPayload.value?
 const currentProcess = computed(() => status.value?.champion || status.value?.current || null);
 const evaluatingProcess = computed(() => status.value?.evaluating || null);
 const controlRunning = computed(() => Boolean(controlStatus.value?.running || ['running', 'paused'].includes(status.value?.status)));
+const requestedCommand = computed(() => controlStatus.value?.control?.command || '');
+const evaluatorPaused = computed(() => requestedCommand.value === 'pause' || status.value?.status === 'paused');
+const evaluatorStopping = computed(() => controlRunning.value && requestedCommand.value === 'stop');
+const evaluatorRunning = computed(() => controlRunning.value && !evaluatorPaused.value && !evaluatorStopping.value);
+const runControlLabel = computed(() => {
+  if (evaluatorStopping.value) return 'Stopping';
+  if (evaluatorRunning.value) return 'Running';
+  if (evaluatorPaused.value) return 'Resume';
+  return 'Run';
+});
+const runControlTitle = computed(() => {
+  if (evaluatorStopping.value) return 'Evolution stopping';
+  if (evaluatorRunning.value) return 'Evolution running';
+  if (evaluatorPaused.value) return 'Resume evolution';
+  return 'Run evolution';
+});
 const selectedMorphology = computed(() => selectedCandidate.value?.morphology || null);
 const selectedOverlay = computed(() => selectedMorphology.value?.overlay || null);
 const selectedParts = computed(() => selectedMorphology.value?.parts || []);
@@ -551,6 +569,13 @@ onUnmounted(() => {
 .control-button.run:not(:disabled) { @apply text-emerald-300 hover:border-emerald-400/50 hover:bg-emerald-400/10; }
 .control-button.pause:not(:disabled) { @apply text-amber-300 hover:border-amber-400/50 hover:bg-amber-400/10; }
 .control-button.stop:not(:disabled) { @apply text-red-300 hover:border-red-400/50 hover:bg-red-400/10; }
+.control-button.run.active:disabled {
+  @apply cursor-default border-emerald-400/50 bg-emerald-400/10 text-emerald-300 opacity-100;
+}
+.control-button.run.pending:disabled {
+  @apply cursor-default border-amber-400/40 bg-amber-400/10 text-amber-300 opacity-100;
+}
+.running-indicator { @apply animate-spin; }
 
 .progress-shell {
   @apply h-1 rounded-full bg-white/10 overflow-hidden;
