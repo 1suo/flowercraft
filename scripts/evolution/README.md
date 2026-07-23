@@ -1,27 +1,31 @@
-# Primitive Evolution Analysis (CODE Level)
+# Topology Evolution Analysis (CODE Level)
 
 ## Scope
-This directory owns deterministic mesh interpretation used by `scripts/evaluate-topology.mjs`. It has no genotype mutation or biology logic: input is an embedded triangular graph, and output is integrity, connected parts, primitive fits, symmetry, quality, and an archive niche.
+This directory interprets a relaxed triangular surface for `scripts/evaluate-topology.mjs`. It owns surface validation, Reeb/merge-tree region extraction, topology-reference generation and fitting, archive niches, and live overlay payloads. Genotype mutation and biological growth remain outside this component.
 
 ## Files
-- `mesh-analysis.mjs`: Normalizes surface graphs; validates connectivity, edge incidence, vertex links, winding, Euler characteristic, area, edge percentiles, and nonlocal intersections; computes the developmental contour sweep and simple-loop neck evidence; materializes disjoint body/branch/terminal regions; and produces canonical face order/signatures.
-- `primitive-library.mjs`: Generates closed parametric ellipsoid, cone/frustum, cylinder, capsule, petal-lens, and five Platonic reference meshes. It also provides deterministic area-weighted surface samples.
-- `primitive-fit.mjs`: Computes PCA frames, robust symmetric surface distance, radial profiles, normal roughness/clusters, and centerline residuals for topology-separated regions. It topology-gates accepted fits, measures interfaces/repetition/symmetry/convergence, separates provisional selection pressure from canonical archive quality, and emits niche plus overlay data.
-- `map-elites.mjs`: Owns one fully verified, archive-eligible elite per niche, parent sampling, lane proportions, deterministic configuration hashing, diverse export order, and atomic `.tmp` checkpoint I/O.
+- `mesh-analysis.mjs`: Builds indexed surface adjacency, validates manifold/winding/Euler contracts, extracts the root-geodesic contour merge tree, materializes disjoint hierarchical regions, maps attachment loops, and emits canonical face signatures.
+- `primitive-library.mjs`: Generates geometric diagnostic families and recursive topology fixtures, performs density-only triangle subdivision, and builds clean density-matched cap, tube, closed-shell, and punctured-junction references.
+- `primitive-fit.mjs`: Fits topology contracts and combinatorial cleanliness, keeps geometric/symmetry/repetition measures diagnostic, creates compact reference payloads, and emits topology-only quality/niches.
+- `map-elites.mjs`: Owns verified elites, topology niche keys, parent sampling, deterministic configuration hashes, and atomic checkpoints.
 
 ## Analysis Flow
-1. Validate the relaxed graph as one root-connected orientable triangular sphere-like manifold. Full verification additionally rejects crossings whose endpoint/face graph distance is greater than two.
-2. Preserve each cell's birth age and generation before relaxation. Root geodesic alone defines monotonic geometric shells; birth age, or generation as fallback, only breaks ties between equal-distance branch births. It never offsets a contour level or changes an edge loop.
-3. Build the superlevel-set merge tree across at most `48` contour levels. At each merge the older/higher branch survives and the others receive persistence and support measurements. A structural tip must persist for `max(2 shells, 8% depth)` and support at least `max(12 faces, 1.5% of mesh faces)`; unsimplified maxima remain available as raw-tip diagnostics.
-4. A cut candidate must be a connected Euler-`1` disk bounded by exactly one simple loop, contain exactly one structural tip, and have loop edge-length variation at most `0.60`. Reject candidates below `max(48 faces, 2.5% of mesh faces)` or leaving less than `max(the part minimum, 20% of faces)` at the root. Require immediate root-side perimeter or edge-loop expansion of at least `1.35` together with a `1.25` young-side bulge, or an abrupt root-side expansion of at least `1.70`.
-5. Select only disjoint or strictly laminar cuts, then prune cuts until every residual body/branch/terminal region is large enough, connected, and genus zero with the expected boundary-loop count. Region bands remain fit descriptors; they do not create additional parts.
-6. Fit all ten reference families. Residual weights are `0.35` profile, `0.35` symmetric surface distance, `0.15` normal behavior, and `0.15` centerline/cross-section, plus `0.01` per free parameter. `exp(-4 * residual)` is accepted only at `>=0.55` and a `>=0.03` runner-up margin. Platonic normal behavior compares connected facet-patch count/balance, crease distribution, normal clusters, and convexity against the reference; one missing attachment facet is allowed so an open connected lobe can still classify.
-7. Canonicality is classified area times `0.7 * area-weighted fit + 0.3 * lower-quartile fit`. A separate branch-penalized nearest-fit potential supplies a nonzero provisional gradient but never contributes to archive quality. Interface, convergence, symmetry, and sibling repetition apply bounded multiplicative factors; topology failure forces both scores to zero.
-8. Hard eligibility covers manifold and geometry checks. Promotion additionally requires an accepted family over at least `8%` of area. Archive admission requires full verification, at least `35%` classified area, and canonicality `>=0.20`.
-9. The niche key is body family / modal terminal family / terminal count / symmetry class / aspect class. Only archive-eligible full-verification entries can enter `MapElitesArchive`.
+1. Require one root-connected orientable closed triangular 2-manifold with Euler characteristic `2`. Full verification may additionally reject nonlocal intersections.
+2. Use root geodesic as the scalar function. Birth age/generation only break equal-distance branch ties.
+3. Sweep superlevel components across at most `48` contours. Persistence, face support, and area support remove shallow critical-point noise.
+4. Detect structural merge attachments and optional two-sided narrow bands. Structural cuts are offset by at least three contour shells so sibling loops do not share critical vertices.
+5. Select compatible laminar cuts. Their set-containment relation becomes a rooted region tree; regions are the non-overlapping face differences between each cut and its children.
+6. Map every tree edge to one stable boundary `loopKey` occurring exactly once on the parent outlet and once on the child inlet. A valid region has connected manifold links, coherent winding, genus `0`, Euler characteristic `2 - boundaryLoops`, and no unresolved persistent tips.
+7. Classify by topology only: `closed-shell` (`0/0`), `root-junction` (`0/n`), `terminal-cap` (`1/0`), `tube-segment` (`1/1`), or `branched-tube` (`1/n`).
+8. Score exact contract residual plus combinatorial defect dispersion. Negative valence defects may occupy a bounded number of singular vertices determined by the family/branch degree; additional distributed defects lower fit. Uniform triangle subdivision preserves this measure. Face count, physical scale, bending angles, geometric family, symmetry, repetition, convergence, and interface shape do not affect fitness.
+9. Promotion requires accepted topology over `8%` of area. Archive admission requires `35%` accepted area and topology canonicality `>= 0.20`. Niches are body family / terminal family / terminal count / tree depth / maximum branch degree.
 
-## Overlay Contract
-`overlay.facePartIds` follows lexicographically sorted canonical numeric face triples, not raw index-buffer order. Regions partition that face set without overlap; `parentId` records attachment ancestry rather than nested faces. `overlay.topologySignature` hashes node ids and that face set. `FlowerRenderer` must validate both length and signature before applying part colors; a mismatch is a normal replay outcome and disables the overlay.
+For the current globally genus-zero surface contract, the rooted merge tree is the tree-valued Reeb descriptor needed by the evaluator. A future surface contract allowing handles must replace it with a full cyclic Reeb graph; handles are currently rejected rather than encoded. See [Biasotti et al., *Reeb graphs for shape analysis and applications*](https://doi.org/10.1016/j.tcs.2007.10.018).
+
+## Reference Payload
+Each final region gets an independently triangulated canonical reference. Closed regions use a sampled sphere, one-opening regions use a cap, two-opening regions use a tube, and higher-degree regions remove disjoint vertex stars from a sphere to produce a clean punctured junction. Sampling is chosen from the detected part's face count and source boundary-loop counts; references are not made by attaching collars to a low-poly shell or by re-embedding the candidate's dirty connectivity. The compact payload reports reference/source density and retains each opening's role, tree edge id, loop key, source loop count, and canonical direction.
+
+`overlay.facePartIds` follows lexicographically sorted canonical face triples. `overlay.treeEdges` maps parent/child part indexes through the shared loop's stable vertex ids. `FlowerRenderer` validates the face count and `overlay.topologySignature` before applying colors or drawing center-to-loop-to-center tree segments. Region ancestry never implies overlapping faces.
 
 ## Verification
-Run `npm run test:evolution-primitives` after changing any threshold, generator, residual, segmentation rule, niche key, or overlay ordering.
+Run `npm run test:evolution-primitives` after changing topology thresholds, critical-point simplification, tree mapping, reference generation, fit residuals, niche keys, or overlay ordering.
