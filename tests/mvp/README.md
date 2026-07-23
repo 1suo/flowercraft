@@ -8,6 +8,7 @@ This Vitest component suite covers shared application contracts, API/store wirin
 - Wiring tests import source files with Vite's `?raw` query when the boundary depends on framework or server integration that is not available in the test process.
 - Persistence regressions must assert the authority record being used; creator, Garden, Market, and browser metadata are not ownership substitutes.
 - Keep focused fixtures deterministic and avoid network, wallet, Supabase, or browser dependencies.
+- Deployment-readiness unit tests inject database and TON probes; live environment verification belongs to `npm run test:staging-readiness -- <origin>`.
 
 ## Execution
 - `npx vitest run tests/mvp/<file>.spec.ts` runs a focused contract.

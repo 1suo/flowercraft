@@ -1,5 +1,15 @@
 * Edenica Project TODO
 
+** WAITING Close beta launch regressions and staging gates [WAITING]
+   Keep graph execution context current, make physics/browser gates representative, and verify deployed infrastructure before admitting beta users.
+
+*** Agent Notes
+    [2026-07-23] Fixed topology context invalidation and added beta deployment regressions.
+    Files changed: api/_utils/{database,readiness,tonCatalog,tonProtocol}.ts, api/{lineages,readiness}.ts, package.json, scripts/{browser-smoke-runner,core-invariants,run-gpu-xpbd-browser-smoke,run-mutation-webgl-browser-smoke,staging-readiness,xpbd-realmesh-regression}.mjs, scripts/mutation-webgl-browser-smoke.html, src/contracts/tonProtocol.js, src/flower/{flower,hypergraph}.js, src/store/flowerStore.js, tests/mvp/{readiness,tonCatalogContracts}.spec.ts
+    Docs updated: README.md (SYSTEM level), api/README.md (CONTAINER level), api/_utils/README.md (CODE level), scripts/README.md (COMPONENT level), src/contracts/README.md (COMPONENT level), src/flower/README.md (COMPONENT level), tests/mvp/README.md (COMPONENT level), TODO.org
+    Notes: Hypergraph mutations now advance a monotonic revision that invalidates Flower topology-context bytes before genotype execution and daughter placement. The real-mesh CPU XPBD oracle grows to an explicit 80-node/120-face maturity target and gates its lower edge tail while retaining strict recent-growth, crossing, jiggle, and spin checks. DNA Store v5 validation is shared by browser/server paths; `/api/readiness` verifies non-secret app, Telegram, Postgres/schema/preview bucket, Storage, client/server TON, and live protocol state. Added a deployed staging smoke and a production-module 390x844 mutation WebGL smoke covering nine tile pixels/captures, forced restoration, remount, and a one-live-context peak. Verification: core invariants, 322 MVP tests, 3 E2E journeys, Vue/API typechecks, primitive evolution, real-mesh XPBD, worker WebGPU XPBD, and mutation WebGL pass locally.
+    Status: WAITING
+
 ** WAITING Show mutation choices as an auto-growing grid [WAITING]
    Mutation mode should keep the player in mutation selection, show the current parent among multiple grown children, and let a tapped child become the next generation while seeds remain.
 
