@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { collectRuntimeReadiness, READINESS_VERSION } from '../../api/_utils/readiness';
+import {
+  collectRuntimeReadiness,
+  createRuntimeReadinessCache,
+  READINESS_VERSION,
+} from '../../api/_utils/readiness';
 import { ApiError } from '../../api/_utils/http';
+import manifestApiSource from '../../api/tonconnect-manifest.ts?raw';
+import vercelConfigSource from '../../vercel.json?raw';
 import {
   DNA_STORE_PROTOCOL,
   dnaStoreProtocolTelemetry,
@@ -61,6 +67,32 @@ describe('deployed runtime readiness', () => {
     });
     expect(databaseProbe).toHaveBeenCalledOnce();
     expect(tonProbe).toHaveBeenCalledOnce();
+  });
+
+  it('coalesces concurrent probes and refreshes after the readiness TTL', async () => {
+    let now = 1_000;
+    const collector = vi.fn(async () => ({ ready: true, sequence: collector.mock.calls.length }));
+    const current = createRuntimeReadinessCache(collector, 30_000, () => now);
+
+    const [first, concurrent] = await Promise.all([current(), current()]);
+    expect(first).toBe(concurrent);
+    expect(collector).toHaveBeenCalledOnce();
+    expect(await current()).toBe(first);
+    expect(collector).toHaveBeenCalledOnce();
+
+    now += 30_001;
+    expect(await current()).not.toBe(first);
+    expect(collector).toHaveBeenCalledTimes(2);
+  });
+
+  it('routes public readiness through the existing manifest lambda', () => {
+    const config = JSON.parse(vercelConfigSource);
+    expect(config.rewrites).toContainEqual({
+      source: '/api/readiness',
+      destination: '/api/tonconnect-manifest?readiness=1',
+    });
+    expect(manifestApiSource).toMatch(/req\.query\.readiness === '1'/);
+    expect(manifestApiSource).toMatch(/currentRuntimeReadiness\(\)/);
   });
 
   it('fails closed before probing mismatched client and server TON settings', async () => {

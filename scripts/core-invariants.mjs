@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { DoubleSide } from 'three';
 
 import { Hypergraph } from '../src/flower/hypergraph.js';
@@ -426,6 +426,15 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
   assert.match(evaluatorSource, /analyzeMorphology/, 'automated evolution should score fitted primitive parts');
   assert.match(evaluatorSource, /MapElitesArchive/, 'automated evolution should preserve morphology niches');
   assert.equal(/FlowerRenderer/.test(evaluatorSource), false, 'automated evolution must not import the UI renderer');
+}
+
+{
+  const serverlessFunctions = readdirSync(new URL('../api/', import.meta.url), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'));
+  assert.ok(
+    serverlessFunctions.length <= 12,
+    `Vercel Hobby deployments support at most 12 serverless functions, found ${serverlessFunctions.length}`,
+  );
 }
 
 {

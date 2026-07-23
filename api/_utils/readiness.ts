@@ -129,3 +129,29 @@ export async function collectRuntimeReadiness(dependencies: ReadinessDependencie
     checks,
   };
 }
+
+export function createRuntimeReadinessCache<T>(
+  collector: () => Promise<T>,
+  ttlMs = 30_000,
+  now = Date.now,
+) {
+  let cached: { expiresAt: number; report: T } | null = null;
+  let pending: Promise<T> | null = null;
+  return async () => {
+    const currentTime = now();
+    if (cached && cached.expiresAt > currentTime) return cached.report;
+    if (!pending) {
+      pending = collector()
+        .then((report) => {
+          cached = { expiresAt: now() + ttlMs, report };
+          return report;
+        })
+        .finally(() => {
+          pending = null;
+        });
+    }
+    return pending;
+  };
+}
+
+export const currentRuntimeReadiness = createRuntimeReadinessCache(collectRuntimeReadiness);
