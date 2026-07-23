@@ -512,8 +512,314 @@ function referenceAttachments(part, params) {
       loopKey: attachment.loopKey,
       sourceVertexCount: Math.max(3, Math.round(attachment.loop?.vertexCount || 3)),
       direction: normalize(mapped?.direction || [1, 0, 0]),
+      sourceCenter: Array.isArray(attachment.loop?.center)
+        ? attachment.loop.center.slice(0, 3).map(Number)
+        : null,
+      sourceNormal: Array.isArray(attachment.loop?.normal)
+        ? attachment.loop.normal.slice(0, 3).map(Number)
+        : null,
+      sourceRadius: Math.max(0, Number(attachment.loop?.equivalentRadius) || 0),
+      sourceVertexIds: Array.isArray(attachment.loop?.vertexIds)
+        ? attachment.loop.vertexIds.map(String)
+        : [],
     };
   });
+}
+
+function finitePoint(point) {
+  return Array.isArray(point)
+    && point.length >= 3
+    && point.slice(0, 3).every(Number.isFinite);
+}
+
+function nodePoint(node) {
+  return [Number(node?.x) || 0, Number(node?.y) || 0, Number(node?.z) || 0];
+}
+
+function distance(left, right) {
+  return Math.hypot(...sub(left, right));
+}
+
+function median(values) {
+  if (!values.length) return 0;
+  const ordered = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(ordered.length / 2);
+  return ordered.length % 2
+    ? ordered[middle]
+    : (ordered[middle - 1] + ordered[middle]) / 2;
+}
+
+function partGeodesicDistances(mesh, part, sourceVertexIds) {
+  const allowed = new Set(part.vertexIndices || []);
+  const sourceIds = new Set(sourceVertexIds.map(String));
+  const distances = new Map([...allowed].map((vertex) => [vertex, Infinity]));
+  const remaining = new Set(allowed);
+  for (const vertex of allowed) {
+    if (sourceIds.has(String(mesh.nodes[vertex]?.id ?? vertex))) distances.set(vertex, 0);
+  }
+  while (remaining.size) {
+    let current = null;
+    let currentDistance = Infinity;
+    for (const vertex of remaining) {
+      const candidate = distances.get(vertex);
+      if (candidate < currentDistance) {
+        current = vertex;
+        currentDistance = candidate;
+      }
+    }
+    if (current === null || !Number.isFinite(currentDistance)) break;
+    remaining.delete(current);
+    for (const neighbor of mesh.adjacency[current] || []) {
+      if (!remaining.has(neighbor)) continue;
+      const nextDistance = currentDistance
+        + distance(nodePoint(mesh.nodes[current]), nodePoint(mesh.nodes[neighbor]));
+      if (nextDistance < distances.get(neighbor)) distances.set(neighbor, nextDistance);
+    }
+  }
+  return distances;
+}
+
+function farthestPartPoint(mesh, part, openings) {
+  const sourceVertexIds = openings.flatMap((opening) => opening.sourceVertexIds);
+  if (!sourceVertexIds.length) return null;
+  const distances = partGeodesicDistances(mesh, part, sourceVertexIds);
+  const farthest = [...distances].filter(([, value]) => Number.isFinite(value))
+    .sort((left, right) => right[1] - left[1] || left[0] - right[0])[0];
+  return farthest ? nodePoint(mesh.nodes[farthest[0]]) : null;
+}
+
+function referenceAxes(part) {
+  const axes = part.orientation?.axes;
+  return Array.isArray(axes)
+    && axes.length === 3
+    && axes.every(finitePoint)
+    ? axes.map(normalize)
+    : [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+}
+
+function mapDirection(point, axes) {
+  return normalize([
+    axes[0][0] * point[0] + axes[1][0] * point[1] + axes[2][0] * point[2],
+    axes[0][1] * point[0] + axes[1][1] * point[1] + axes[2][1] * point[2],
+    axes[0][2] * point[0] + axes[1][2] * point[1] + axes[2][2] * point[2],
+  ]);
+}
+
+function ringBasis(direction, preferredNormal) {
+  let normal = finitePoint(preferredNormal) ? normalize(preferredNormal) : direction;
+  if (Math.abs(dot(normal, direction)) < 0.35) normal = direction;
+  if (dot(normal, direction) < 0) normal = scale(normal, -1);
+  const tangentSeed = Math.abs(normal[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0];
+  const tangent = normalize(cross(normal, tangentSeed));
+  return { tangent, bitangent: normalize(cross(normal, tangent)) };
+}
+
+function fallbackReferenceEmbedding(reference, family, openings) {
+  if (!openings.length) return {
+    ...reference,
+    canonicalForm: 'closed-shell',
+    embeddingSource: 'canonical-fallback',
+  };
+  const axis = openings.length === 2
+    ? normalize(sub(openings[1].direction, openings[0].direction))
+    : normalize(scale(openings[0].direction, -1));
+  const nodes = reference.nodes.map((node) => {
+    const point = [node.x, node.y, node.z];
+    const axial = dot(point, axis);
+    const radial = sub(point, scale(axis, axial));
+    const radialLength = Math.hypot(...radial);
+    if (family === 'tube-segment' && radialLength > 1e-8) {
+      const radius = 0.62 + 0.08 * (1 - axial * axial);
+      const mapped = [
+        axis[0] * axial * 1.45 + radial[0] * radius / radialLength,
+        axis[1] * axial * 1.45 + radial[1] * radius / radialLength,
+        axis[2] * axial * 1.45 + radial[2] * radius / radialLength,
+      ];
+      return { ...node, x: mapped[0], y: mapped[1], z: mapped[2] };
+    }
+    if (openings.length === 1) {
+      const radialScale = 0.78 - 0.20 * ((axial + 1) / 2);
+      const mapped = [
+        axis[0] * axial * 1.4 + radial[0] * radialScale,
+        axis[1] * axial * 1.4 + radial[1] * radialScale,
+        axis[2] * axial * 1.4 + radial[2] * radialScale,
+      ];
+      return { ...node, x: mapped[0], y: mapped[1], z: mapped[2] };
+    }
+    const nearestOpening = Math.max(...openings.map((opening) => dot(point, opening.direction)));
+    const influence = Math.max(0, Math.min(1, (nearestOpening - 0.25) / 0.65)) ** 2;
+    const mapped = scale(point, 0.68 + influence * 0.82);
+    return { ...node, x: mapped[0], y: mapped[1], z: mapped[2] };
+  });
+  return {
+    ...reference,
+    nodes,
+    canonicalForm: family === 'tube-segment'
+      ? 'open-tube'
+      : openings.length === 1
+        ? 'tapered-cap'
+        : 'integrated-junction',
+    embeddingSource: 'canonical-fallback',
+  };
+}
+
+function cleanPartRemesh(mesh, part, family, reference, openings) {
+  const partVertices = (part.vertexIndices || [])
+    .filter((vertex) => mesh?.nodes?.[vertex])
+    .map((vertex) => nodePoint(mesh.nodes[vertex]));
+  if (partVertices.length < 4) return fallbackReferenceEmbedding(reference, family, openings);
+
+  const sourceCenter = center(partVertices);
+  const axes = referenceAxes(part);
+  if (!openings.length) {
+    const extents = axes.map((axis) => Math.max(
+      1e-4,
+      ...partVertices.map((point) => Math.abs(dot(sub(point, sourceCenter), axis))),
+    ));
+    return {
+      ...reference,
+      nodes: reference.nodes.map((node) => {
+        const point = [node.x, node.y, node.z];
+        const mapped = [
+          sourceCenter[0] + axes[0][0] * point[0] * extents[0]
+            + axes[1][0] * point[1] * extents[1] + axes[2][0] * point[2] * extents[2],
+          sourceCenter[1] + axes[0][1] * point[0] * extents[0]
+            + axes[1][1] * point[1] * extents[1] + axes[2][1] * point[2] * extents[2],
+          sourceCenter[2] + axes[0][2] * point[0] * extents[0]
+            + axes[1][2] * point[1] * extents[1] + axes[2][2] * point[2] * extents[2],
+        ];
+        return { ...node, x: mapped[0], y: mapped[1], z: mapped[2] };
+      }),
+      canonicalForm: 'source-extent-shell',
+      embeddingSource: 'part-clean-remesh',
+      anchorMethod: 'part-extents',
+    };
+  }
+
+  const sourceScale = Math.max(1e-4, median(partVertices.map((point) => distance(point, sourceCenter))));
+  const openingCenters = openings.map((opening) => (
+    finitePoint(opening.sourceCenter)
+      ? opening.sourceCenter
+      : [
+          sourceCenter[0] + opening.direction[0] * sourceScale,
+          sourceCenter[1] + opening.direction[1] * sourceScale,
+          sourceCenter[2] + opening.direction[2] * sourceScale,
+        ]
+  ));
+  let closedAnchor = null;
+  if (family === 'terminal-cap') {
+    closedAnchor = farthestPartPoint(mesh, part, openings);
+  } else if (family === 'root-junction') {
+    const rootVertex = (part.vertexIndices || []).includes(0) ? nodePoint(mesh.nodes[0]) : null;
+    closedAnchor = rootVertex || farthestPartPoint(mesh, part, openings);
+  }
+  const hubPoints = [...openingCenters, sourceCenter];
+  if (closedAnchor && openingCenters.length === 1) hubPoints.push(closedAnchor);
+  const hub = center(hubPoints);
+  const openingRadii = openings.map((opening) => opening.sourceRadius).filter((value) => value > 0);
+  const anchorLengths = openingCenters.map((point) => distance(point, hub));
+  if (closedAnchor) anchorLengths.push(distance(closedAnchor, hub));
+  const typicalLength = Math.max(sourceScale * 0.25, median(anchorLengths.filter((value) => value > 1e-6)));
+  const baseRadius = Math.max(
+    sourceScale * 0.08,
+    Math.min(
+      sourceScale * 0.55,
+      openingRadii.length ? median(openingRadii) * 0.9 : typicalLength * 0.28,
+    ),
+  );
+  const anchors = openings.map((opening, index) => ({
+    canonicalDirection: opening.direction,
+    targetPoint: openingCenters[index],
+  }));
+  if (closedAnchor) {
+    const openingMean = normalize(openings.reduce((sum, opening) => [
+      sum[0] + opening.direction[0],
+      sum[1] + opening.direction[1],
+      sum[2] + opening.direction[2],
+    ], [0, 0, 0]));
+    anchors.push({
+      canonicalDirection: normalize(scale(openingMean, -1)),
+      targetPoint: closedAnchor,
+    });
+  }
+  const preparedAnchors = anchors.map((anchor) => {
+    const targetVector = sub(anchor.targetPoint, hub);
+    return {
+      ...anchor,
+      baseDirection: mapDirection(anchor.canonicalDirection, axes),
+      targetDirection: normalize(targetVector),
+      targetLength: Math.max(baseRadius, Math.hypot(...targetVector)),
+    };
+  });
+  const influenceThreshold = preparedAnchors.length > 6 ? 0.62 : 0.20;
+  const nodes = reference.nodes.map((node) => {
+    const point = normalize([node.x, node.y, node.z]);
+    const baseDirection = mapDirection(point, axes);
+    let directionOffset = [0, 0, 0];
+    let weightedLength = 0;
+    let totalWeight = 0;
+    let maximumWeight = 0;
+    for (const anchor of preparedAnchors) {
+      const alignment = dot(point, anchor.canonicalDirection);
+      const weight = Math.max(0, Math.min(
+        1,
+        (alignment - influenceThreshold) / Math.max(1e-6, 1 - influenceThreshold),
+      )) ** 2;
+      if (!weight) continue;
+      directionOffset = [
+        directionOffset[0] + (anchor.targetDirection[0] - anchor.baseDirection[0]) * weight,
+        directionOffset[1] + (anchor.targetDirection[1] - anchor.baseDirection[1]) * weight,
+        directionOffset[2] + (anchor.targetDirection[2] - anchor.baseDirection[2]) * weight,
+      ];
+      weightedLength += anchor.targetLength * weight;
+      totalWeight += weight;
+      maximumWeight = Math.max(maximumWeight, weight);
+    }
+    const mappedDirection = normalize([
+      baseDirection[0] + directionOffset[0],
+      baseDirection[1] + directionOffset[1],
+      baseDirection[2] + directionOffset[2],
+    ]);
+    const anchorLength = totalWeight > 0 ? weightedLength / totalWeight : baseRadius;
+    const radius = baseRadius * (1 - maximumWeight) + anchorLength * maximumWeight;
+    const mapped = [
+      hub[0] + mappedDirection[0] * radius,
+      hub[1] + mappedDirection[1] * radius,
+      hub[2] + mappedDirection[2] * radius,
+    ];
+    return { ...node, x: mapped[0], y: mapped[1], z: mapped[2] };
+  });
+  const embeddedOpenings = reference.openings.map((opening, openingIndex) => {
+    const source = openings[openingIndex];
+    const loopCenter = openingCenters[openingIndex];
+    const outward = normalize(sub(loopCenter, hub));
+    const { tangent, bitangent } = ringBasis(outward, source.sourceNormal);
+    const loopRadius = Math.max(
+      baseRadius * 0.25,
+      Math.min(source.sourceRadius || baseRadius * 0.7, Math.max(baseRadius * 1.8, anchorLengths[openingIndex] * 0.65)),
+    );
+    opening.vertexIndices.forEach((vertex, index) => {
+      const angle = TAU * index / opening.vertexIndices.length;
+      const mapped = [
+        loopCenter[0] + tangent[0] * Math.cos(angle) * loopRadius
+          + bitangent[0] * Math.sin(angle) * loopRadius,
+        loopCenter[1] + tangent[1] * Math.cos(angle) * loopRadius
+          + bitangent[1] * Math.sin(angle) * loopRadius,
+        loopCenter[2] + tangent[2] * Math.cos(angle) * loopRadius
+          + bitangent[2] * Math.sin(angle) * loopRadius,
+      ];
+      nodes[vertex] = { ...nodes[vertex], x: mapped[0], y: mapped[1], z: mapped[2] };
+    });
+    return { ...opening, direction: outward };
+  });
+  return {
+    ...reference,
+    nodes,
+    openings: embeddedOpenings,
+    canonicalForm: 'source-guided-clean-remesh',
+    embeddingSource: 'part-clean-remesh',
+    anchorMethod: 'cut-loops+graph-farthest',
+  };
 }
 
 function triangleFirstSphere(targetFaces) {
@@ -695,35 +1001,22 @@ function triangleFirstReference(targetFaces, openings) {
     if (error === 0 || (validCandidates >= 6 && faceCount >= targetFaces)) break;
   }
   if (!best) throw new Error(`Unable to generate ${openings.length}-opening topology reference`);
-  const reference = best.reference;
-  if (openings.length !== 2) return reference;
-  const axis = normalize(sub(openings[1].direction, openings[0].direction));
-  return {
-    ...reference,
-    nodes: reference.nodes.map((node) => {
-      const point = [node.x, node.y, node.z];
-      const axial = dot(point, axis);
-      const radial = sub(point, scale(axis, axial));
-      const stretched = [
-        axis[0] * axial * 1.35 + radial[0] * 0.78,
-        axis[1] * axial * 1.35 + radial[1] * 0.78,
-        axis[2] * axial * 1.35 + radial[2] * 0.78,
-      ];
-      return { ...node, x: stretched[0], y: stretched[1], z: stretched[2] };
-    }),
-  };
+  return best.reference;
 }
 
 /**
- * Builds a clean canonical mesh for a detected region's topology family.
- * Sampling follows the selected part's face and boundary-loop density, while
- * connectivity comes from the canonical cap, tube, or punctured-shell mesh.
+ * Builds an independently connected clean remesh for a detected region.
+ * Sampling follows source density; cut loops and graph-farthest endpoints
+ * place the canonical topology without copying the source connectivity.
  */
-export function generateTopologyPartReference(_mesh, part, family, params = {}) {
+export function generateTopologyPartReference(mesh, part, family, params = {}) {
   const sourceFaceCount = Math.max(1, part.faceIndices?.length || 0);
   const sourceVertexCount = Math.max(1, part.vertexIndices?.length || 0);
   const sourceOpenings = referenceAttachments(part, params);
-  const reference = triangleFirstReference(sourceFaceCount, sourceOpenings);
+  const topologyReference = triangleFirstReference(sourceFaceCount, sourceOpenings);
+  const reference = mesh
+    ? cleanPartRemesh(mesh, part, family, topologyReference, sourceOpenings)
+    : fallbackReferenceEmbedding(topologyReference, family, sourceOpenings);
   return {
     ...reference,
     family,
@@ -736,6 +1029,10 @@ export function generateTopologyPartReference(_mesh, part, family, params = {}) 
     openings: reference.openings.map((opening) => ({
       ...opening,
       direction: opening.direction.map((value) => +value.toFixed(6)),
+      sourceCenter: undefined,
+      sourceNormal: undefined,
+      sourceRadius: undefined,
+      sourceVertexIds: undefined,
     })),
   };
 }

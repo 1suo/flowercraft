@@ -704,11 +704,26 @@ function analyzePersistentTips(records, mesh, options) {
     feature.supportArea = root.area;
     feature.persistence = Math.max(0, feature.birthThreshold - root.threshold);
   }
-  const persistentTips = features.filter((feature) => (
+  const qualifiedTips = features.filter((feature) => (
     feature.persistence >= minimumPersistence
     && feature.supportFaceCount >= minimumSupportFaces
     && feature.supportArea >= minimumSupportArea
   ));
+  const maximumParts = Math.max(1, Math.round(options.maximumParts ?? 32));
+  const completeTreeTipBudget = maximumParts <= 1 ? 1 : Math.floor(maximumParts / 2);
+  const maximumPersistentTips = Math.max(
+    1,
+    Math.min(
+      completeTreeTipBudget,
+      Math.round(options.maximumPersistentTips ?? completeTreeTipBudget),
+    ),
+  );
+  const persistentTips = [...qualifiedTips].sort((left, right) => (
+    right.persistence - left.persistence
+    || right.supportArea - left.supportArea
+    || right.supportFaceCount - left.supportFaceCount
+    || left.id.localeCompare(right.id)
+  )).slice(0, maximumPersistentTips);
   for (const record of records) record.persistentTips = [];
   for (const feature of persistentTips) {
     for (let record = feature.birthRecord; record; record = record.parent) {
@@ -724,6 +739,9 @@ function analyzePersistentTips(records, mesh, options) {
   }
   return {
     persistentTips,
+    persistentTipCandidates: qualifiedTips.length,
+    prunedPersistentTips: Math.max(0, qualifiedTips.length - persistentTips.length),
+    maximumPersistentTips,
     minimumTipPersistence: round(minimumPersistence),
     minimumTipFaces: minimumSupportFaces,
     minimumTipArea: round(minimumSupportArea),
@@ -784,6 +802,7 @@ function contourCutCandidates(mesh, sweep, options) {
   const maximumLoopEdgeVariation = options.maximumLoopEdgeVariation ?? 0.60;
   const minimumRootExpansion = options.minimumRootExpansion ?? 1.35;
   const minimumTipBulge = options.minimumTipBulge ?? 1.25;
+  const minimumStructuralExpansion = options.minimumStructuralExpansion ?? 1.15;
   const contourWindow = options.contourWindow ?? 5;
   const minimumAttachmentSteps = options.minimumAttachmentSteps ?? 3;
   const candidates = [];
@@ -810,7 +829,7 @@ function contourCutCandidates(mesh, sweep, options) {
       continue;
     }
     const attachment = structuralAttachment(record);
-    const structural = attachment
+    const structuralEvent = attachment
       && attachment.steps >= minimumAttachmentSteps
       && attachment.steps <= contourWindow;
     const older = nearbyContourRecords(record, 'parent', contourWindow)
@@ -835,6 +854,8 @@ function contourCutCandidates(mesh, sweep, options) {
     const rootEdgeRatio = olderEdges / Math.max(1, topology.boundaryEdgeCount);
     const rootExpansionRatio = Math.max(rootPerimeterRatio, rootEdgeRatio);
     const tipBulgeRatio = youngerPerimeter / topology.perimeter;
+    const structural = structuralEvent
+      && rootPeakExpansionRatio >= minimumStructuralExpansion;
     const loopRegularEnough = topology.edgeVariation <= maximumLoopEdgeVariation;
     const localNeck = loopRegularEnough
       && rootExpansionRatio >= minimumRootExpansion
@@ -843,10 +864,11 @@ function contourCutCandidates(mesh, sweep, options) {
     if (tipCount > 1) branchyContoursAccepted += 1;
     const balance = Math.min(record.area, mesh.totalArea - record.area)
       / Math.max(record.area, mesh.totalArea - record.area);
-    const score = (structural ? 0.65 / Math.max(1, attachment.steps) : 0)
-      + Math.log2(Math.max(1, rootExpansionRatio)) * 0.20
+    const score = (structural ? 0.45 : 0)
+      + Math.log2(Math.max(1, rootPeakExpansionRatio)) * 0.35
       + Math.log2(Math.max(1, tipBulgeRatio)) * 0.25
-      + balance * 0.10;
+      + balance * 0.10
+      - topology.edgeVariation * 0.10;
     const persistence = record.persistentTips.map((tip) => tip.persistence);
     const supportFaces = record.persistentTips.map((tip) => tip.supportFaceCount);
     candidates.push({
@@ -910,16 +932,20 @@ function selectContourCuts(candidates, minimumPartFaces, minimumPartArea, option
   for (const candidate of candidates) {
     const current = grouped.get(candidate.branchKey);
     const better = !current
-      || Number(candidate.structuralAttachment) > Number(current.structuralAttachment)
-      || (candidate.structuralAttachment === current.structuralAttachment
-        && (candidate.attachmentSteps ?? Infinity) < (current.attachmentSteps ?? Infinity))
-      || (candidate.structuralAttachment === current.structuralAttachment
-        && candidate.attachmentSteps === current.attachmentSteps
-        && candidate.score > current.score);
+      || candidate.score > current.score
+      || (candidate.score === current.score
+        && Number(candidate.structuralAttachment) > Number(current.structuralAttachment))
+      || (candidate.score === current.score
+        && candidate.structuralAttachment === current.structuralAttachment
+        && (candidate.attachmentSteps ?? Infinity) < (current.attachmentSteps ?? Infinity));
     if (better) grouped.set(candidate.branchKey, candidate);
   }
   for (const candidate of [...grouped.values()].sort((left, right) => (
-    right.score - left.score || left.area - right.area || left.id.localeCompare(right.id)
+    Number(left.persistentTips.length !== 1) - Number(right.persistentTips.length !== 1)
+    || left.persistentTips.length - right.persistentTips.length
+    || right.score - left.score
+    || left.area - right.area
+    || left.id.localeCompare(right.id)
   ))) {
     let compatible = true;
     for (const existing of selected) {
@@ -1300,6 +1326,9 @@ export function segmentSurfaceParts(graph, options = {}) {
     developmentSource: development.source,
     developmentSpan,
     terminalCandidates: sweep.persistentTips.length,
+    persistentTipCandidates: sweep.persistentTipCandidates,
+    prunedPersistentTips: sweep.prunedPersistentTips,
+    maximumPersistentTips: sweep.maximumPersistentTips,
     rawTerminalCandidates: maxima.length,
     minimumTipPersistence: sweep.minimumTipPersistence,
     minimumTipFaces: sweep.minimumTipFaces,

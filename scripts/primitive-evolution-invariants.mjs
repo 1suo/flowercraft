@@ -263,6 +263,14 @@ for (const contract of [
   assert.equal(reference.sourceVertexCount, sourceVertexCount);
   assert.equal(reference.samplingTopology, 'triangle-first');
   assert.equal(reference.refinementScheme, 'longest-edge-bisection');
+  assert.equal(reference.embeddingSource, 'canonical-fallback');
+  assert.equal(reference.canonicalForm, contract.family === 'closed-shell'
+    ? 'closed-shell'
+    : contract.family === 'terminal-cap'
+      ? 'tapered-cap'
+      : contract.family === 'tube-segment'
+        ? 'open-tube'
+        : 'integrated-junction');
   assert.equal(reference.openings.length, attachments.length);
   assert.equal(topology.connectedComponents, 1);
   assert.equal(topology.loopCount, attachments.length);
@@ -335,6 +343,23 @@ for (const family of PRIMITIVE_FAMILIES) {
 }
 
 {
+  const graph = branchedSphereFixture();
+  const decomposition = segmentSurfaceParts(graph, {
+    ...topologyTreeOptions(),
+    maximumParts: 4,
+  });
+  assert.equal(decomposition.persistentTipCandidates, 4);
+  assert.equal(decomposition.maximumPersistentTips, 2);
+  assert.equal(decomposition.terminalCandidates, 2);
+  assert.equal(decomposition.prunedPersistentTips, 2);
+  assert.ok(decomposition.regions.length <= 4, 'the retained merge tree must respect its part budget');
+  assert.equal(decomposition.tree.valid, true, 'tip budgeting must leave a complete rather than truncated part tree');
+  for (const terminal of decomposition.regions.filter((region) => region.kind === 'terminal')) {
+    assert.equal(terminal.topology.unresolvedTipCount, 0);
+  }
+}
+
+{
   const specification = {
     children: [
       {
@@ -361,6 +386,12 @@ for (const family of PRIMITIVE_FAMILIES) {
     decomposition.regions.some((region) => region.parentId !== null && region.topology.outputEdgeCount >= 2),
     'a nested non-root branched-tube region must be materialized',
   );
+  for (const region of decomposition.regions.filter((entry) => entry.separation?.evidence === 'tree-merge')) {
+    assert.ok(
+      region.separation.rootPeakExpansionRatio >= 1.15,
+      'structural merge-tree cuts must sit on a supported root-side width expansion',
+    );
+  }
 
   for (const region of decomposition.regions) {
     const expectedLoops = region.topology.inputEdgeCount + region.topology.outputEdgeCount;
@@ -424,6 +455,13 @@ for (const family of PRIMITIVE_FAMILIES) {
     assert.equal(reference.sourceVertexCount, part.vertexCount);
     assert.equal(reference.samplingTopology, 'triangle-first');
     assert.equal(reference.refinementScheme, 'longest-edge-bisection');
+    assert.equal(reference.embeddingSource, 'part-clean-remesh');
+    assert.equal(reference.canonicalForm, part.attachments.length
+      ? 'source-guided-clean-remesh'
+      : 'source-extent-shell');
+    assert.equal(reference.anchorMethod, part.attachments.length
+      ? 'cut-loops+graph-farthest'
+      : 'part-extents');
     assert.ok(
       reference.densityRatio >= 0.65 && reference.densityRatio <= 1.45,
       `canonical reference density must track its region: ${reference.densityRatio}`,
@@ -446,6 +484,21 @@ for (const family of PRIMITIVE_FAMILIES) {
       assert.ok(opening, 'the generated reference must preserve the selected region tree-edge mapping');
       assert.equal(opening.sourceVertexCount, attachment.loop.vertexCount);
       assert.ok(opening.vertexIndices.length >= 3);
+      const referenceLoopCenter = opening.vertexIndices
+        .map((vertex) => reference.nodes[vertex])
+        .reduce((sum, point) => [
+          sum[0] + point[0] / opening.vertexIndices.length,
+          sum[1] + point[1] / opening.vertexIndices.length,
+          sum[2] + point[2] / opening.vertexIndices.length,
+        ], [0, 0, 0]);
+      assert.ok(
+        Math.hypot(
+          referenceLoopCenter[0] - attachment.loop.center[0],
+          referenceLoopCenter[1] - attachment.loop.center[1],
+          referenceLoopCenter[2] - attachment.loop.center[2],
+        ) <= 0.001,
+        'a clean reference opening must remain centered on its detected cut loop',
+      );
     }
   }
 }

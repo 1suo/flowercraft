@@ -1972,7 +1972,9 @@ function morphologyOptions(options, { full = false, convergence = 1, development
       minimumTipFaces: 4,
       minimumTipFaceRatio: 0,
       minimumTipAreaRatio: 0.01,
+      maximumPersistentTips: 16,
       maximumLoopEdgeVariation: 0.60,
+      minimumStructuralExpansion: 1.15,
       minimumRootExpansion: 1.35,
       minimumTipBulge: 1.25,
       maximumParts: 32,
@@ -2523,7 +2525,7 @@ async function runEvaluation(options) {
       steps: maxAge,
     };
     const configHash = evolutionConfigHash({
-      evaluatorVersion: 13,
+      evaluatorVersion: 14,
       minimumVertices,
       targetVertices,
       capCells,
@@ -2532,7 +2534,7 @@ async function runEvaluation(options) {
       minimumArchiveClassifiedAreaRatio: 0.35,
       minimumArchiveCanonicality: 0.20,
       topologyFit: 'reeb-tree-contract-v2-defect-dispersion',
-      segmentation: 'root-geodesic-reeb-tree-v1',
+      segmentation: 'root-geodesic-budgeted-reeb-tree-v2',
     });
     const archive = new MapElitesArchive(configHash);
     const checkpoint = readArchiveCheckpoint(options.archiveOut, configHash);
