@@ -91,6 +91,10 @@ describe('mobile UI design contracts', () => {
     expect(evolutionTabSource).toContain(":disabled=\"controlBusy || !evaluatorRunning\"");
     expect(evolutionTabSource).toMatch(/if \(evaluatorRunning\.value\) return 'Running'/);
     expect(evolutionTabSource).toMatch(/if \(evaluatorPaused\.value\) return 'Resume'/);
+    expect(evolutionTabSource).toMatch(/metric-label">Eval[\s\S]*progress\.evaluated/);
+    expect(evolutionTabSource).toMatch(/Archive Elites · \{\{ archiveStatus\.occupiedNiches/);
+    expect(evolutionTabSource).toMatch(/const livePreviewCandidate = computed[\s\S]*status\.value\?\.champion[\s\S]*status\.value\?\.current/);
+    expect(evolutionTabSource).toContain("if (status.value) return Array.isArray(liveBest) ? liveBest : []");
   });
 
   it('lets the shell own vertical safe areas and page height', () => {

@@ -8,8 +8,8 @@
             <strong>{{ progress.round || 0 }} / {{ progress.infinite ? '∞' : (progress.rounds || 0) }}</strong>
           </div>
           <div>
-            <span class="metric-label">Archive</span>
-            <strong>{{ archiveStatus.occupiedNiches || 0 }}</strong>
+            <span class="metric-label">Eval</span>
+            <strong>{{ progress.evaluated || 0 }}</strong>
           </div>
           <div>
             <span class="metric-label">Rate</span>
@@ -105,7 +105,7 @@
         </div>
 
         <div class="section-block best-block">
-          <h2>Archive Elites</h2>
+          <h2>Archive Elites · {{ archiveStatus.occupiedNiches || 0 }}</h2>
           <div class="best-list">
             <button
               v-for="candidate in bestCandidates"
@@ -337,11 +337,18 @@ const processLabel = computed(() => {
 });
 const bestCandidates = computed(() => {
   const liveBest = status.value?.best;
-  if (Array.isArray(liveBest) && liveBest.length) return liveBest;
+  if (status.value) return Array.isArray(liveBest) ? liveBest : [];
   const examples = bestPayload.value?.examples;
   if (!Array.isArray(examples)) return [];
   return examples.map((entry: any, index: number) => ({ ...entry, rank: index + 1 }));
 });
+const livePreviewCandidate = computed(() => (
+  bestCandidates.value[0]
+  || status.value?.champion
+  || status.value?.current
+  || status.value?.evaluating
+  || null
+));
 
 function formatScore(value: unknown) {
   const number = Number(value);
@@ -493,18 +500,22 @@ async function pollEvolution() {
     bestPayload.value = nextBest;
     syncCriteriaFromGoals(nextStatus?.goals || nextBest?.goals);
     lastError.value = '';
-    const currentBest = bestCandidates.value[0];
-    if ((followBest.value || !selectedKey.value) && currentBest) selectCandidate(currentBest, { follow: true });
+    const currentPreview = livePreviewCandidate.value;
+    if ((followBest.value || !selectedKey.value || bestCandidates.value.length === 0) && currentPreview) {
+      selectCandidate(currentPreview, { follow: true });
+    }
   } catch {
     lastError.value = 'No live evolution status yet';
   }
   await refreshControlStatus();
 }
 
-watch(bestCandidates, (candidates) => {
-  if (!candidates.length) return;
-  const stillPresent = candidates.find((candidate: any) => candidateKey(candidate) === selectedKey.value);
-  if (followBest.value || !stillPresent) selectCandidate(candidates[0], { follow: true });
+watch(livePreviewCandidate, (candidate) => {
+  if (!candidate) return;
+  const stillPresent = bestCandidates.value.find((entry: any) => candidateKey(entry) === selectedKey.value);
+  if (followBest.value || (bestCandidates.value.length > 0 && !stillPresent) || !selectedFlower.value) {
+    selectCandidate(candidate, { follow: true });
+  }
 });
 
 watch(selectedOverlay, (overlay) => {
