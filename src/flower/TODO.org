@@ -277,6 +277,13 @@
      its result cannot retroactively select among chemistry candidates that passed here.
 
 *** Agent Notes
+    [2026-07-23] Rebuilt topology reference geometry with clean integrated collars
+    Files changed: scripts/evaluate-topology.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/primitive-library.mjs, scripts/primitive-evolution-invariants.mjs
+    Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Replaced literal source cut-loop center/radius snapping with source-frame orientation and canonical closed-shell, cap, tube, and integrated-junction embeddings. Every opening now has one connected stagger-triangulated collar budgeted into the clean reference; quality-monotone relaxation cannot lower any incident triangle minimum. Tiny many-opening parts may exceed source face density when the source count cannot represent valid collars. Cut-loop roles/tree ids and graph-farthest/root endpoint direction remain mapped, while dirty geometry still cannot affect topology fitness. Desktop and mobile Three.js renders were nonblank and correctly framed. Evaluator version 17 restarted from an empty archive as PID 687230; by evaluation 2 its 828-cell current candidate had 20 connected references, zero invalid reference topologies, minimum triangle quality 0.257, maximum edge ratio 14.5, and only part-clean-remesh/staggered-triangle-collar payloads. Code commit: 88f739d. Focused topology invariants, Vue typechecking, and all 3 end-to-end tests pass. The broad core suite retains its topology-context neighbor-count failure; the concurrently modified MVP suite currently has five unrelated onboarding/progression contract failures (304/309 passing).
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-23] Added hierarchical topology primitive evolution and selected-part references
     Files changed: scripts/core-invariants.mjs, scripts/evaluate-topology.mjs, scripts/evolution/mesh-analysis.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/primitive-library.mjs, scripts/primitive-evolution-invariants.mjs, src/components/FlowerRenderer.vue, src/components/evolution/EvolutionTab.vue, src/components/evolution/TopologyPrimitivePreview.vue, tests/mvp/uiDesignContracts.spec.ts, vite.config.js
     Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
