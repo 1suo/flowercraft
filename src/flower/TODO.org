@@ -277,6 +277,13 @@
      its result cannot retroactively select among chemistry candidates that passed here.
 
 *** Agent Notes
+    [2026-07-23] Replaced rejected part remeshes with fitted parametric references
+    Files changed: scripts/evaluate-topology.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/primitive-library.mjs, scripts/primitive-evolution-invariants.mjs, src/components/evolution/EvolutionTab.vue, src/components/evolution/TopologyPrimitivePreview.vue, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Added a separate unscored reference fitter constrained by each region's tree role, with robust attachment/PCA frames, trimmed extents, width/thickness profiles, explicit parameters/residuals/candidates, and strict facet-plus-convexity evidence before Platonic selection. Inspector references now use independently refined triangular seeds, physical longest-edge bisection, vertex-star openings, analytic family deformation, and quality-monotone parameter-space redistribution; collars, attached tubes, logical quads, and copied source connectivity are absent. Exact fixtures recover all ten smooth/petal/Platonic families. A fresh 507-vertex v18 diagnostic produced 13 parts with branch-junction, ellipsoid, cone, and petal references, source/reference density ratios 0.97-1.22, valid genus-zero opening topology, and no weak Platonic selections. Evolution fitness and niches remain topology-only. Focused primitive invariants, all 316 MVP tests, and Vue typechecking pass; the broad core suite retains its existing topology-context neighbor-count failure. Evaluator v18 uses a new checkpoint hash and is restarted from scratch after the code/documentation commits.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-23] Rebuilt topology reference geometry with clean integrated collars
     Files changed: scripts/evaluate-topology.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/primitive-library.mjs, scripts/primitive-evolution-invariants.mjs
     Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
