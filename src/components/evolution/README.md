@@ -4,7 +4,7 @@
 This directory contains the live background-evolution monitor. It is separate from the lab lineage controls: selecting a candidate here only changes the read-only preview in this tab.
 
 ## Core Files
-- `EvolutionTab.vue`: Polls `/evolution/status.json` and `/evolution/best.json`, shows archive/run progress, provides stateful Run/Running/Resume/Stopping controls plus maturity and convergence/symmetry/repetition settings, lists archive elites by niche, and renders the selected genotype with `FlowerRenderer`. Its Chemistry/Parts segmented control can display the evaluator's detected parts and select one part for emphasis.
+- `EvolutionTab.vue`: Polls `/evolution/status.json` and `/evolution/best.json`, shows evaluated-genotype count, archive/run progress, provides stateful Run/Running/Resume/Stopping controls plus maturity and convergence/symmetry/repetition settings, lists archive elites by niche, and renders the selected genotype with `FlowerRenderer`. Its Chemistry/Parts segmented control can display the evaluator's detected parts and select one part for emphasis.
 
 ## Data Flow
 1. `scripts/evaluate-topology.mjs` writes compact live status and heavier fully verified archive elites into `public/evolution/`. Candidate `morphology` payloads contain maturity, integrity, aggregate scores, niche, symmetry, repetition, and fitted parts. Public best records additionally contain canonical-face-ordered part ids and a topology signature; bundled examples omit that overlay.
@@ -13,7 +13,7 @@ This directory contains the live background-evolution monitor. It is separate fr
 4. The selected candidate's `genotypeHex` is decoded with `Genotype.fromHexString()`.
 5. A local `Flower` object is created for rendering only. If the candidate includes `contextSource`, it is copied to `flower.creationContextSource`.
 6. `FlowerRenderer` initializes its worker from that creation context and does not publish physics status, so the preview does not overwrite the lab status line.
-7. The preview follows rank 1 by default. Selecting another elite turns off follow mode. `status.evaluating` may be provisional or in full verification, while the Best list contains only archive elites.
+7. The preview follows rank 1 by default. Before the first archive admission, it follows the live champion/current/evaluating status candidate so provisional part overlays remain inspectable; a stale `best.json` is not presented as part of the current run. Selecting another elite turns off follow mode. The Archive Elites list and its count contain only verified archive entries, while the summary `Eval` metric reports all evaluated genotypes.
 8. Polling keeps the preview stable across unrelated status churn. Candidate identity is genotype plus evolved context, so the flower rebuilds only when that identity changes and grows once to the recorded evaluation age.
 9. Parts mode is fail-closed. `FlowerRenderer` recomputes the canonical topology signature before applying face-part votes; if replayed growth does not exactly match the evaluated face set, it keeps chemistry coloring instead of mislabeling geometry. Selecting a part brightens its dominant vertices and dims other parts.
 
