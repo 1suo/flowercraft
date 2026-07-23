@@ -803,11 +803,14 @@ function contourCutCandidates(mesh, sweep, options) {
   const minimumRootExpansion = options.minimumRootExpansion ?? 1.35;
   const minimumTipBulge = options.minimumTipBulge ?? 1.25;
   const minimumStructuralExpansion = options.minimumStructuralExpansion ?? 1.15;
+  const minimumFacesPerBoundaryEdge = options.minimumFacesPerBoundaryEdge ?? 2.25;
   const contourWindow = options.contourWindow ?? 5;
   const minimumAttachmentSteps = options.minimumAttachmentSteps ?? 3;
   const minimumCutConfidence = options.minimumCutConfidence ?? 0.30;
   const candidates = [];
+  const supportedCandidates = [];
   let simpleLoopContours = 0;
+  let unsupportedLoopContours = 0;
   let branchyContoursAccepted = 0;
   let branchyContoursRejected = 0;
   let tiplessContoursRejected = 0;
@@ -828,6 +831,14 @@ function contourCutCandidates(mesh, sweep, options) {
     const tipCount = record.persistentTips.length;
     if (tipCount < 1) {
       tiplessContoursRejected += 1;
+      continue;
+    }
+    const minimumReferenceFaces = Math.ceil(
+      topology.boundaryEdgeCount * minimumFacesPerBoundaryEdge,
+    );
+    if (record.faceCount < minimumReferenceFaces
+      || mesh.faces.length - record.faceCount < minimumReferenceFaces) {
+      unsupportedLoopContours += 1;
       continue;
     }
     const attachment = structuralAttachment(record);
@@ -862,7 +873,6 @@ function contourCutCandidates(mesh, sweep, options) {
     const localNeck = loopRegularEnough
       && rootExpansionRatio >= minimumRootExpansion
       && tipBulgeRatio >= minimumTipBulge;
-    if (!structural && !localNeck) continue;
     const balance = Math.min(record.area, mesh.totalArea - record.area)
       / Math.max(record.area, mesh.totalArea - record.area);
     const persistence = record.persistentTips.map((tip) => tip.persistence);
@@ -891,20 +901,22 @@ function contourCutCandidates(mesh, sweep, options) {
       + supportEvidence * 0.07
       + Math.sqrt(balance) * 0.05,
     );
-    if (score < minimumCutConfidence) {
-      if (tipCount > 1) branchyContoursRejected += 1;
-      continue;
-    }
-    if (tipCount > 1) branchyContoursAccepted += 1;
-    candidates.push({
+    const balanceScore = clamp01(
+      loopEvidence * 0.30
+      + persistenceEvidence * 0.20
+      + supportEvidence * 0.20
+      + Math.sqrt(balance) * 0.30,
+    );
+    const candidate = {
       ...record,
       score,
+      balanceScore,
       branchKey: persistentTipSignature(record),
       structuralAttachment: Boolean(structural),
       attachmentSteps: attachment?.steps ?? null,
       separation: {
         threshold: round(record.threshold),
-        evidence: structural ? 'tree-merge' : 'neck',
+        evidence: structural ? 'tree-merge' : localNeck ? 'neck' : 'supported-contour',
         attachmentSteps: attachment?.steps ?? null,
         loopKey: topology.loops[0]?.loopKey || null,
         loopCount: topology.loopCount,
@@ -922,16 +934,26 @@ function contourCutCandidates(mesh, sweep, options) {
         tipBulgeRatio: round(tipBulgeRatio),
         neckScore: round(score),
       },
-    });
+    };
+    supportedCandidates.push(candidate);
+    if (!structural && !localNeck) continue;
+    if (score < minimumCutConfidence) {
+      if (tipCount > 1) branchyContoursRejected += 1;
+      continue;
+    }
+    if (tipCount > 1) branchyContoursAccepted += 1;
+    candidates.push(candidate);
   }
   return {
     candidates,
+    supportedCandidates,
     minimumPartFaces,
     minimumRootFaces,
     minimumPartArea,
     minimumRootArea,
     minimumCutConfidence,
     simpleLoopContours,
+    unsupportedLoopContours,
     branchyContoursAccepted,
     branchyContoursRejected,
     tiplessContoursRejected,
@@ -951,12 +973,75 @@ function setContains(outer, inner) {
   return true;
 }
 
-function selectContourCuts(candidates, minimumPartFaces, minimumPartArea, options) {
+function cutCompatibleWithSelection(
+  candidate,
+  selected,
+  minimumPartFaces,
+  minimumPartArea,
+) {
+  for (const existing of selected) {
+    const overlap = setIntersectionSize(candidate.faceSet, existing.faceSet);
+    if (overlap === 0) continue;
+    const smallerFaces = Math.min(candidate.faceCount, existing.faceCount);
+    if (overlap !== smallerFaces
+      || Math.abs(candidate.faceCount - existing.faceCount) < minimumPartFaces
+      || Math.abs(candidate.area - existing.area) < minimumPartArea) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function selectContourCuts(
+  candidates,
+  supportedCandidates,
+  minimumPartFaces,
+  minimumPartArea,
+  options,
+) {
   const selected = [];
   const maximumCuts = Math.max(0, (options.maximumParts ?? 24) - 1);
   if (maximumCuts === 0) return selected;
+  const primary = new Set(candidates);
+  const singletonGroups = new Map();
+  for (const candidate of supportedCandidates.filter((entry) => entry.persistentTips.length === 1)) {
+    const tipId = candidate.persistentTips[0].id;
+    if (!singletonGroups.has(tipId)) singletonGroups.set(tipId, []);
+    singletonGroups.get(tipId).push(candidate);
+  }
+  const singletonOrder = [...singletonGroups.entries()].sort(([, left], [, right]) => {
+    const leftTip = left[0].persistentTips[0];
+    const rightTip = right[0].persistentTips[0];
+    return rightTip.persistence - leftTip.persistence
+      || rightTip.supportArea - leftTip.supportArea
+      || rightTip.supportFaceCount - leftTip.supportFaceCount
+      || leftTip.id.localeCompare(rightTip.id);
+  });
+  for (const [, tipCandidates] of singletonOrder) {
+    const eligibleCandidates = tipCandidates.some((candidate) => primary.has(candidate))
+      ? tipCandidates.filter((candidate) => primary.has(candidate))
+      : singletonGroups.size > 1
+        ? tipCandidates
+        : [];
+    const candidate = [...eligibleCandidates].sort((left, right) => (
+      Number(primary.has(right)) - Number(primary.has(left))
+      || Number(right.structuralAttachment) - Number(left.structuralAttachment)
+      || right.score - left.score
+      || right.balanceScore - left.balanceScore
+      || right.area - left.area
+      || left.id.localeCompare(right.id)
+    )).find((entry) => cutCompatibleWithSelection(
+      entry,
+      selected,
+      minimumPartFaces,
+      minimumPartArea,
+    ));
+    if (!candidate) continue;
+    selected.push(candidate);
+    if (selected.length >= maximumCuts) return selected;
+  }
   const grouped = new Map();
-  for (const candidate of candidates) {
+  for (const candidate of candidates.filter((entry) => entry.persistentTips.length > 1)) {
     const current = grouped.get(candidate.branchKey);
     const better = !current
       || candidate.score > current.score
@@ -968,25 +1053,17 @@ function selectContourCuts(candidates, minimumPartFaces, minimumPartArea, option
     if (better) grouped.set(candidate.branchKey, candidate);
   }
   for (const candidate of [...grouped.values()].sort((left, right) => (
-    Number(left.persistentTips.length !== 1) - Number(right.persistentTips.length !== 1)
-    || left.persistentTips.length - right.persistentTips.length
+    left.persistentTips.length - right.persistentTips.length
     || right.score - left.score
     || left.area - right.area
     || left.id.localeCompare(right.id)
   ))) {
-    let compatible = true;
-    for (const existing of selected) {
-      const overlap = setIntersectionSize(candidate.faceSet, existing.faceSet);
-      if (overlap === 0) continue;
-      const smallerFaces = Math.min(candidate.faceCount, existing.faceCount);
-      if (overlap !== smallerFaces
-        || Math.abs(candidate.faceCount - existing.faceCount) < minimumPartFaces
-        || Math.abs(candidate.area - existing.area) < minimumPartArea) {
-        compatible = false;
-        break;
-      }
-    }
-    if (!compatible) continue;
+    if (!cutCompatibleWithSelection(
+      candidate,
+      selected,
+      minimumPartFaces,
+      minimumPartArea,
+    )) continue;
     selected.push(candidate);
     if (selected.length >= maximumCuts) break;
   }
@@ -1314,6 +1391,177 @@ function bandsForRegion(mesh, faceIndices, distances, minimumBands, maximumBands
   return mergeSmallBands(bands, minimumBandFaces);
 }
 
+function regionArea(mesh, region) {
+  return region.faceIndices.reduce((sum, face) => sum + (mesh.faceAreas[face] || 0), 0);
+}
+
+function partitionPressure(mesh, regions, options) {
+  const maximumFaceRatio = Math.max(
+    options.minimumPartFaceRatio ?? 0,
+    options.maximumPartFaceRatio ?? 0.30,
+  );
+  const maximumAreaRatio = Math.max(
+    options.minimumPartAreaRatio ?? 0,
+    options.maximumPartAreaRatio ?? 0.35,
+  );
+  const entries = regions.map((region) => {
+    const faceRatio = region.faceIndices.length / Math.max(1, mesh.faces.length);
+    const areaRatio = regionArea(mesh, region) / Math.max(EPSILON, mesh.totalArea);
+    const pressure = Math.max(
+      faceRatio / Math.max(EPSILON, maximumFaceRatio),
+      areaRatio / Math.max(EPSILON, maximumAreaRatio),
+    );
+    return { region, faceRatio, areaRatio, pressure };
+  });
+  return {
+    entries,
+    unresolvedTips: regions.reduce(
+      (sum, region) => sum + region.topology.unresolvedTipCount,
+      0,
+    ),
+    oversizedParts: entries.filter((entry) => entry.pressure > 1 + 1e-9).length,
+    excess: entries.reduce((sum, entry) => sum + Math.max(0, entry.pressure - 1), 0),
+    maximum: Math.max(0, ...entries.map((entry) => entry.pressure)),
+    largestFaceRatio: Math.max(0, ...entries.map((entry) => entry.faceRatio)),
+    largestAreaRatio: Math.max(0, ...entries.map((entry) => entry.areaRatio)),
+  };
+}
+
+function pressureComparison(left, right) {
+  return left.unresolvedTips - right.unresolvedTips
+    || left.oversizedParts - right.oversizedParts
+    || left.excess - right.excess
+    || left.maximum - right.maximum;
+}
+
+function candidateExclusiveFaces(candidate, selectedCuts) {
+  const faces = new Set(candidate.faceIndices);
+  for (const selected of selectedCuts) {
+    if (!setContains(candidate.faceSet, selected.faceSet)) continue;
+    for (const face of selected.faceSet) faces.delete(face);
+  }
+  return faces;
+}
+
+function candidateSplitEstimate(
+  mesh,
+  materialized,
+  candidate,
+  selectedCuts,
+  minimumPartFaces,
+  minimumPartArea,
+) {
+  const exclusiveFaces = candidateExclusiveFaces(candidate, selectedCuts);
+  if (exclusiveFaces.size < minimumPartFaces) return null;
+  const firstFace = exclusiveFaces.values().next().value;
+  const target = materialized.regions.find((region) => region.faceIndices.includes(firstFace));
+  if (!target) return null;
+  const targetFaces = new Set(target.faceIndices);
+  if ([...exclusiveFaces].some((face) => !targetFaces.has(face))) return null;
+  const remainderFaces = target.faceIndices.length - exclusiveFaces.size;
+  if (remainderFaces < minimumPartFaces) return null;
+  let exclusiveArea = 0;
+  for (const face of exclusiveFaces) exclusiveArea += mesh.faceAreas[face] || 0;
+  const targetArea = regionArea(mesh, target);
+  if (exclusiveArea < minimumPartArea || targetArea - exclusiveArea < minimumPartArea) return null;
+  const faceBalance = Math.min(exclusiveFaces.size, remainderFaces)
+    / Math.max(exclusiveFaces.size, remainderFaces);
+  const areaBalance = Math.min(exclusiveArea, targetArea - exclusiveArea)
+    / Math.max(exclusiveArea, targetArea - exclusiveArea);
+  return {
+    target,
+    balance: Math.min(faceBalance, areaBalance),
+  };
+}
+
+function refineSupportedRegions(
+  mesh,
+  levels,
+  sweep,
+  selectedCuts,
+  supportedCandidates,
+  minimumPartFaces,
+  minimumPartArea,
+  options,
+) {
+  let cuts = [...selectedCuts];
+  let materialized = materializeContourRegions(mesh, levels, sweep, cuts, options);
+  const maximumCuts = Math.max(0, (options.maximumParts ?? 24) - 1);
+  const activeTree = cuts.length > 0 || sweep.persistentTips.length > 1;
+  if (!activeTree || cuts.length >= maximumCuts) {
+    return { cuts, materialized };
+  }
+  while (cuts.length < maximumCuts) {
+    const currentPressure = partitionPressure(mesh, materialized.regions, options);
+    if (currentPressure.unresolvedTips === 0 && currentPressure.oversizedParts === 0) break;
+    const ranked = [];
+    for (const candidate of supportedCandidates) {
+      if (cuts.includes(candidate)
+        || !cutCompatibleWithSelection(
+          candidate,
+          cuts,
+          minimumPartFaces,
+          minimumPartArea,
+        )) continue;
+      const estimate = candidateSplitEstimate(
+        mesh,
+        materialized,
+        candidate,
+        cuts,
+        minimumPartFaces,
+        minimumPartArea,
+      );
+      if (!estimate) continue;
+      const pressureEntry = currentPressure.entries.find(
+        (entry) => entry.region === estimate.target,
+      );
+      if (!pressureEntry) continue;
+      const singletonUnresolved = candidate.persistentTips.length === 1
+        && estimate.target.topology.unresolvedTipCount > 0;
+      if (!singletonUnresolved && pressureEntry.pressure <= 1 + 1e-9) continue;
+      ranked.push({
+        candidate,
+        singletonUnresolved,
+        targetPressure: pressureEntry.pressure,
+        balance: estimate.balance,
+      });
+    }
+    ranked.sort((left, right) => (
+      Number(right.singletonUnresolved) - Number(left.singletonUnresolved)
+      || right.targetPressure - left.targetPressure
+      || right.balance - left.balance
+      || Number(right.candidate.structuralAttachment)
+        - Number(left.candidate.structuralAttachment)
+      || right.candidate.balanceScore - left.candidate.balanceScore
+      || right.candidate.score - left.candidate.score
+      || left.candidate.id.localeCompare(right.candidate.id)
+    ));
+    let best = null;
+    for (const entry of ranked.slice(0, 16)) {
+      const trialCuts = [...cuts, entry.candidate];
+      const trial = materializeContourRegions(mesh, levels, sweep, trialCuts, options);
+      const supported = trial.regions.every((region) => (
+        region.faceIndices.length >= minimumPartFaces
+        && regionArea(mesh, region) >= minimumPartArea
+        && region.topology.partitionValid
+      ));
+      if (!supported) continue;
+      const pressure = partitionPressure(mesh, trial.regions, options);
+      if (pressureComparison(pressure, currentPressure) >= -1e-9) continue;
+      if (!best
+        || pressureComparison(pressure, best.pressure) < -1e-9
+        || (Math.abs(pressureComparison(pressure, best.pressure)) <= 1e-9
+          && entry.balance > best.entry.balance)) {
+        best = { entry, trialCuts, trial, pressure };
+      }
+    }
+    if (!best) break;
+    cuts = best.trialCuts;
+    materialized = best.trial;
+  }
+  return { cuts, materialized };
+}
+
 export function segmentSurfaceParts(graph, options = {}) {
   const mesh = graph?.faces ? graph : buildSurfaceMesh(graph);
   const distances = geodesicDistances(mesh);
@@ -1325,7 +1573,7 @@ export function segmentSurfaceParts(graph, options = {}) {
   let cutAnalysis = contourCutCandidates(mesh, sweep, options);
   let unsupportedPersistentTips = 0;
   for (let pass = 0; pass < sweep.persistentTips.length; pass++) {
-    const supportedTipIds = new Set(cutAnalysis.candidates
+    const supportedTipIds = new Set(cutAnalysis.supportedCandidates
       .filter((candidate) => candidate.persistentTips.length === 1)
       .map((candidate) => candidate.persistentTips[0].id));
     const unsupported = sweep.persistentTips.filter((tip) => !supportedTipIds.has(tip.id));
@@ -1345,17 +1593,25 @@ export function segmentSurfaceParts(graph, options = {}) {
   }
   const {
     candidates,
+    supportedCandidates,
     minimumPartFaces,
     minimumRootFaces,
     minimumPartArea,
     minimumRootArea,
     minimumCutConfidence,
     simpleLoopContours,
+    unsupportedLoopContours,
     branchyContoursAccepted,
     branchyContoursRejected,
     tiplessContoursRejected,
   } = cutAnalysis;
-  let selectedCuts = selectContourCuts(candidates, minimumPartFaces, minimumPartArea, options);
+  let selectedCuts = selectContourCuts(
+    candidates,
+    supportedCandidates,
+    minimumPartFaces,
+    minimumPartArea,
+    options,
+  );
   const initiallySelectedNecks = selectedCuts.length;
   let materialized = materializeContourRegions(mesh, development.levels, sweep, selectedCuts, options);
   let { regions, tree } = materialized;
@@ -1378,6 +1634,55 @@ export function segmentSurfaceParts(graph, options = {}) {
     materialized = materializeContourRegions(mesh, development.levels, sweep, selectedCuts, options);
     ({ regions, tree } = materialized);
   }
+  const refinement = refineSupportedRegions(
+    mesh,
+    development.levels,
+    sweep,
+    selectedCuts,
+    supportedCandidates,
+    minimumPartFaces,
+    minimumPartArea,
+    options,
+  );
+  selectedCuts = refinement.cuts;
+  materialized = refinement.materialized;
+  ({ regions, tree } = materialized);
+
+  const representedTipIds = new Set(selectedCuts
+    .filter((candidate) => candidate.persistentTips.length === 1)
+    .map((candidate) => candidate.persistentTips[0].id));
+  if (!representedTipIds.size && sweep.persistentTips.length) {
+    selectedCuts = [];
+    representedTipIds.add(sweep.persistentTips[0].id);
+  }
+  const postSelectionUnsupported = sweep.persistentTips.filter(
+    (tip) => !representedTipIds.has(tip.id),
+  );
+  if (postSelectionUnsupported.length) {
+    const removedIds = new Set(postSelectionUnsupported.map((tip) => tip.id));
+    sweep.persistentTips = sweep.persistentTips.filter((tip) => !removedIds.has(tip.id));
+    for (const record of sweep.records) {
+      record.persistentTips = record.persistentTips.filter((tip) => !removedIds.has(tip.id));
+    }
+    selectedCuts = selectedCuts.filter((candidate) => (
+      candidate.persistentTips.some((tip) => representedTipIds.has(tip.id))
+    ));
+    unsupportedPersistentTips += removedIds.size;
+    sweep.prunedPersistentTips += removedIds.size;
+    materialized = materializeContourRegions(
+      mesh,
+      development.levels,
+      sweep,
+      selectedCuts,
+      options,
+    );
+    ({ regions, tree } = materialized);
+  }
+  const finalPressure = partitionPressure(mesh, regions, options);
+  const acceptedStructuralCuts = selectedCuts.filter(
+    (candidate) => candidate.separation.evidence !== 'supported-contour',
+  ).length;
+  const acceptedBalancingCuts = selectedCuts.length - acceptedStructuralCuts;
 
   return {
     mesh,
@@ -1396,18 +1701,27 @@ export function segmentSurfaceParts(graph, options = {}) {
     minimumTipArea: sweep.minimumTipArea,
     contoursTested: sweep.records.length,
     simpleLoopContours,
+    unsupportedLoopContours,
     branchyContoursAccepted,
     branchyContoursRejected,
     tiplessContoursRejected,
     neckCandidates: candidates.length,
+    balancingCandidates: supportedCandidates.length,
     contourBranches: new Set(candidates.map((candidate) => candidate.branchKey)).size,
     initiallySelectedNecks,
-    acceptedNecks: selectedCuts.length,
+    acceptedNecks: acceptedStructuralCuts,
+    balancingCuts: acceptedBalancingCuts,
+    acceptedCuts: selectedCuts.length,
     minimumPartFaces,
     minimumRootFaces,
     minimumPartArea: round(minimumPartArea),
     minimumRootArea: round(minimumRootArea),
     minimumCutConfidence: round(minimumCutConfidence),
+    maximumPartFaceRatio: round(options.maximumPartFaceRatio ?? 0.30),
+    maximumPartAreaRatio: round(options.maximumPartAreaRatio ?? 0.35),
+    largestPartFaceRatio: round(finalPressure.largestFaceRatio),
+    largestPartAreaRatio: round(finalPressure.largestAreaRatio),
+    oversizedParts: finalPressure.oversizedParts,
     retainedTerminals: regions.filter((region) => region.kind === 'terminal').length,
     tree,
     regions,

@@ -1625,6 +1625,8 @@ function compactTopologyReference(reference) {
     samplingTopology: reference.samplingTopology,
     refinementScheme: reference.refinementScheme,
     boundaryScheme: reference.boundaryScheme,
+    connectivitySource: reference.connectivitySource,
+    openingDirectionCanonicalBlend: reference.openingDirectionCanonicalBlend,
     connectivityOptimization: reference.connectivityOptimization,
     topologyQuality: reference.topologyQuality,
     evaluationTopologyQuality: reference.evaluationTopologyQuality,
@@ -1821,7 +1823,7 @@ export function analyzeMorphology(graph, options = {}) {
     ?? 0.10;
   const minimumArchiveArea = options.fitness?.minimumArchiveClassifiedAreaRatio
     ?? options.minimumArchiveClassifiedAreaRatio
-    ?? 0.30;
+    ?? 0.75;
   const minimumArchiveCanonicality = options.fitness?.minimumArchiveCanonicality
     ?? options.minimumArchiveCanonicality
     ?? 0.18;
@@ -1836,7 +1838,7 @@ export function analyzeMorphology(graph, options = {}) {
   else if (classifiedAreaRatio < minimumArchiveArea) morphologyReasons.push('insufficient-canonical-topology-area');
   if (classified.length && canonicality < minimumArchiveCanonicality) morphologyReasons.push('weak-topology-fit');
   return {
-    version: 8,
+    version: 9,
     integrity: {
       ...integrity,
       mesh: undefined,
@@ -1883,18 +1885,27 @@ export function analyzeMorphology(graph, options = {}) {
       minimumTipArea: decomposition.minimumTipArea,
       contoursTested: decomposition.contoursTested,
       simpleLoopContours: decomposition.simpleLoopContours,
+      unsupportedLoopContours: decomposition.unsupportedLoopContours,
       branchyContoursAccepted: decomposition.branchyContoursAccepted,
       branchyContoursRejected: decomposition.branchyContoursRejected,
       tiplessContoursRejected: decomposition.tiplessContoursRejected,
       neckCandidates: decomposition.neckCandidates,
+      balancingCandidates: decomposition.balancingCandidates,
       contourBranches: decomposition.contourBranches,
       initiallySelectedNecks: decomposition.initiallySelectedNecks,
       acceptedNecks: decomposition.acceptedNecks,
+      balancingCuts: decomposition.balancingCuts,
+      acceptedCuts: decomposition.acceptedCuts,
       minimumPartFaces: decomposition.minimumPartFaces,
       minimumRootFaces: decomposition.minimumRootFaces,
       minimumPartArea: decomposition.minimumPartArea,
       minimumRootArea: decomposition.minimumRootArea,
       minimumCutConfidence: decomposition.minimumCutConfidence,
+      maximumPartFaceRatio: decomposition.maximumPartFaceRatio,
+      maximumPartAreaRatio: decomposition.maximumPartAreaRatio,
+      largestPartFaceRatio: decomposition.largestPartFaceRatio,
+      largestPartAreaRatio: decomposition.largestPartAreaRatio,
+      oversizedParts: decomposition.oversizedParts,
       retainedTerminals: decomposition.retainedTerminals,
       partCount: parts.length,
       tree: decomposition.tree,

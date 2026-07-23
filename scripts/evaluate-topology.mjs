@@ -56,6 +56,7 @@ const DEFAULT_OPTIONS = {
   minimumPartFaces: 40,
   minimumPartPercent: 2.5,
   minimumPartAreaPercent: 1.5,
+  maximumPartPercent: 30,
   minimumFacesPerBoundaryEdge: 2.25,
   maximumParts: 24,
   minimumTipFaces: 24,
@@ -72,7 +73,7 @@ const DEFAULT_OPTIONS = {
   fitnessCoverageWeight: 0.20,
   fitnessTreeWeight: 0.10,
   minimumPromotionAreaPercent: 10,
-  minimumArchiveAreaPercent: 30,
+  minimumArchiveAreaPercent: 75,
   minimumArchiveCanonicality: 0.18,
 };
 
@@ -105,6 +106,7 @@ const OPTION_ALIASES = {
   'minimum-part-faces': 'minimumPartFaces',
   'minimum-part-percent': 'minimumPartPercent',
   'minimum-part-area-percent': 'minimumPartAreaPercent',
+  'maximum-part-percent': 'maximumPartPercent',
   'minimum-faces-per-boundary-edge': 'minimumFacesPerBoundaryEdge',
   'maximum-parts': 'maximumParts',
   'minimum-tip-faces': 'minimumTipFaces',
@@ -1987,6 +1989,8 @@ function topologyObjectiveFromOptions(options) {
       minimumRegionFaces: options.minimumPartFaces,
       minimumPartFaceRatio: options.minimumPartPercent / 100,
       minimumPartAreaRatio: options.minimumPartAreaPercent / 100,
+      maximumPartFaceRatio: options.maximumPartPercent / 100,
+      maximumPartAreaRatio: options.maximumPartPercent / 100,
       minimumFacesPerBoundaryEdge: options.minimumFacesPerBoundaryEdge,
       minimumRootFaceRatio: options.minimumPartPercent / 100,
       minimumTipFaces: options.minimumTipFaces,
@@ -2430,6 +2434,13 @@ function goalSummary(options = DEFAULT_OPTIONS) {
       metrics: ['parts.topology.referenceSupported'],
     },
     {
+      id: 'maximumPartPercent',
+      label: 'Maximum supported part percent',
+      weight: options.maximumPartPercent,
+      option: 'maximumPartPercent',
+      metrics: ['decomposition.largestPartFaceRatio', 'decomposition.oversizedParts'],
+    },
+    {
       id: 'maximumParts',
       label: 'Maximum parts',
       weight: options.maximumParts,
@@ -2558,7 +2569,7 @@ function buildEvaluationResult(options, archive, allEvaluated, run) {
   const winners = archive.diverse(options.winners);
   return {
     generatedAt: new Date().toISOString(),
-    evaluatorVersion: 19,
+    evaluatorVersion: 20,
     genotypeDefaults: {
       geneCount: config.genotype.defaults.geneCount,
       geneLength: config.genotype.defaults.geneLength,
@@ -2643,15 +2654,15 @@ async function runEvaluation(options) {
       topologyObjective,
     };
     const configHash = evolutionConfigHash({
-      evaluatorVersion: 19,
+      evaluatorVersion: 20,
       minimumVertices,
       targetVertices,
       capCells,
       maxAge,
       topologyObjective,
       topologyFit: 'reference-ring-key-path-branch-v3',
-      segmentation: 'persistent-supported-reeb-tree-v5',
-      referencePrimitive: 'exact-loop-geodesic-parametric-v2',
+      segmentation: 'persistent-balanced-reeb-tree-v6',
+      referencePrimitive: 'isotropic-exact-loop-parametric-v3',
     });
     const archive = new MapElitesArchive(configHash);
     const checkpoint = options.freshStart

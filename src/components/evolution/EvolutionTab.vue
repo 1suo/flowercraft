@@ -214,7 +214,7 @@
             <span>
               <strong>{{ partLabel(part) }}</strong>
               <small>{{ part.kind }} · in {{ part.topology?.inputEdgeCount || 0 }} / out {{ part.topology?.outputEdgeCount || 0 }} · genus {{ part.topology?.genus || 0 }}</small>
-              <small>{{ part.faceCount }} faces · {{ partFitSummary(part) }}</small>
+              <small>{{ part.faceCount }} faces / {{ formatPercent(partFaceShare(part)) }} · {{ partFitSummary(part) }}</small>
               <small v-if="partTopologySummary(part)">{{ partTopologySummary(part) }}</small>
               <small v-if="partEvidenceSummary(part)">{{ partEvidenceSummary(part) }}</small>
               <small v-if="part.separation">
@@ -296,6 +296,7 @@ type CriteriaKey = 'targetVertices'
   | 'maxAge'
   | 'minimumPartFaces'
   | 'minimumPartPercent'
+  | 'maximumPartPercent'
   | 'minimumFacesPerBoundaryEdge'
   | 'maximumParts'
   | 'minimumTipPersistencePercent'
@@ -329,6 +330,7 @@ const criteriaGroups: Array<{ id: string; label: string; controls: CriteriaContr
     controls: [
       { key: 'minimumPartFaces', label: 'Min faces', description: 'Absolute face floor for a detected region.', icon: Layers3, min: 24, max: 128, step: 4, decimals: 0 },
       { key: 'minimumPartPercent', label: 'Min share', description: 'Density-relative surface share required for each region.', icon: Percent, min: 1, max: 8, step: 0.5, decimals: 1, unit: '%' },
+      { key: 'maximumPartPercent', label: 'Max share', description: 'Largest supported region share before exact contour subdivision is requested.', icon: Percent, min: 15, max: 60, step: 1, decimals: 0, unit: '%' },
       { key: 'minimumFacesPerBoundaryEdge', label: 'Ring support', description: 'Minimum region faces per mapped opening-ring edge.', icon: Route, min: 1.5, max: 4, step: 0.25, decimals: 2 },
       { key: 'maximumParts', label: 'Max parts', description: 'Maximum nodes retained in the persistent region tree.', icon: GitFork, min: 6, max: 32, step: 2, decimals: 0 },
       { key: 'minimumTipPersistencePercent', label: 'Persistence', description: 'Minimum root-geodesic persistence for structural tips.', icon: Route, min: 5, max: 25, step: 1, decimals: 0, unit: '%' },
@@ -340,7 +342,7 @@ const criteriaGroups: Array<{ id: string; label: string; controls: CriteriaContr
     controls: [
       { key: 'minimumTopologyFitScore', label: 'Fit gate', description: 'Minimum topology-only primitive similarity for a classified region.', icon: Gauge, min: 0.45, max: 0.80, step: 0.01, decimals: 2 },
       { key: 'minimumPromotionAreaPercent', label: 'Promote area', description: 'Minimum classified surface coverage before full verification.', icon: Percent, min: 5, max: 40, step: 1, decimals: 0, unit: '%' },
-      { key: 'minimumArchiveAreaPercent', label: 'Archive area', description: 'Minimum classified surface coverage for archive admission.', icon: ShieldCheck, min: 15, max: 60, step: 1, decimals: 0, unit: '%' },
+      { key: 'minimumArchiveAreaPercent', label: 'Archive area', description: 'Minimum classified surface coverage for archive admission.', icon: ShieldCheck, min: 15, max: 90, step: 1, decimals: 0, unit: '%' },
     ],
   },
 ];
@@ -364,12 +366,13 @@ const criteriaSettings = ref<Record<CriteriaKey, number>>({
   maxAge: 300,
   minimumPartFaces: 40,
   minimumPartPercent: 2.5,
+  maximumPartPercent: 30,
   minimumFacesPerBoundaryEdge: 2.25,
   maximumParts: 24,
   minimumTipPersistencePercent: 10,
   minimumTopologyFitScore: 0.58,
   minimumPromotionAreaPercent: 10,
-  minimumArchiveAreaPercent: 30,
+  minimumArchiveAreaPercent: 75,
 });
 let pollTimer: number | null = null;
 
@@ -462,6 +465,11 @@ function partReferenceLabel(part: any) {
 function partFitSummary(part: any) {
   const fit = formatPercent(part?.fitScore);
   return part?.accepted ? `fit ${fit}` : `nearest ${part?.nearestFamily || 'none'} ${fit}`;
+}
+
+function partFaceShare(part: any) {
+  return (Number(part?.faceCount) || 0)
+    / Math.max(1, Number(selectedMorphology.value?.integrity?.faces) || 0);
 }
 
 function partTopologySummary(part: any) {

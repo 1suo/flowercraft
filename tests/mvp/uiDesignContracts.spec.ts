@@ -110,6 +110,7 @@ describe('mobile UI design contracts', () => {
     expect(evolutionTabSource).toMatch(/metric-label">Eval[\s\S]*progress\.evaluated/);
     expect(evolutionTabSource).toMatch(/Archive Elites · \{\{ archiveStatus\.occupiedNiches/);
     expect(evolutionTabSource).toMatch(/v-model="freshStart"[\s\S]*Fresh start/);
+    expect(evolutionTabSource).toContain("key: 'maximumPartPercent'");
     expect(evolutionTabSource).toContain("key: 'minimumFacesPerBoundaryEdge'");
     expect(evolutionTabSource).toContain("key: 'minimumTopologyFitScore'");
     expect(evolutionTabSource).toContain("key: 'minimumArchiveAreaPercent'");
@@ -119,6 +120,7 @@ describe('mobile UI design contracts', () => {
     expect(evolutionTabSource).toMatch(/reference \$\{fit\.family[\s\S]*fit\.evidence/);
     expect(evolutionTabSource).toMatch(/All regions[\s\S]*selectedParts\.length === 1 \? 'region' : 'regions'/);
     expect(evolutionTabSource).toMatch(/part\.separation\.evidence[\s\S]*mapped loop/);
+    expect(evolutionTabSource).toMatch(/part\.faceCount[\s\S]*partFaceShare\(part\)/);
     expect(evolutionTabSource).toMatch(/rawTipCount > 1[\s\S]*persistent \/ \{\{ part\.topology\.rawTipCount \}\} raw tips[\s\S]*branchy/);
     expect(evolutionTabSource).toMatch(/archiveEligible[\s\S]*hardEligible \? 'fit gate' : 'topology'/);
     expect(evolutionTabSource).toContain('<TopologyPrimitivePreview');

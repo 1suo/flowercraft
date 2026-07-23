@@ -14,6 +14,7 @@ function evolutionControlPlugin() {
     maxAge: { arg: "max-age", default: 300, min: 50, max: 600 },
     minimumPartFaces: { arg: "minimum-part-faces", default: 40, min: 24, max: 128 },
     minimumPartPercent: { arg: "minimum-part-percent", default: 2.5, min: 1, max: 8 },
+    maximumPartPercent: { arg: "maximum-part-percent", default: 30, min: 15, max: 60 },
     minimumFacesPerBoundaryEdge: {
       arg: "minimum-faces-per-boundary-edge",
       default: 2.25,
@@ -41,9 +42,9 @@ function evolutionControlPlugin() {
     },
     minimumArchiveAreaPercent: {
       arg: "minimum-archive-area-percent",
-      default: 30,
+      default: 75,
       min: 15,
-      max: 60,
+      max: 90,
     },
   };
 

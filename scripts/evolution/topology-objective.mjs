@@ -2,6 +2,8 @@ const DEFAULT_SEGMENTATION = {
   minimumRegionFaces: 40,
   minimumPartFaceRatio: 0.025,
   minimumPartAreaRatio: 0.015,
+  maximumPartFaceRatio: 0.30,
+  maximumPartAreaRatio: 0.35,
   minimumFacesPerBoundaryEdge: 2.25,
   minimumRootFaceRatio: 0.025,
   minimumRootAreaRatio: 0.03,
@@ -39,7 +41,7 @@ const DEFAULT_MATCHING = {
 
 const DEFAULT_FITNESS = {
   minimumPromotionClassifiedAreaRatio: 0.10,
-  minimumArchiveClassifiedAreaRatio: 0.30,
+  minimumArchiveClassifiedAreaRatio: 0.75,
   minimumArchiveCanonicality: 0.18,
   weights: {
     partSimilarity: 0.50,
@@ -84,6 +86,18 @@ export class TopologyEvolutionObjective {
     const segmentation = input.segmentation || {};
     const matching = input.matching || {};
     const fitness = input.fitness || {};
+    const minimumPartFaceRatio = clamp(
+      segmentation.minimumPartFaceRatio,
+      0,
+      0.25,
+      DEFAULT_SEGMENTATION.minimumPartFaceRatio,
+    );
+    const minimumPartAreaRatio = clamp(
+      segmentation.minimumPartAreaRatio,
+      0,
+      0.25,
+      DEFAULT_SEGMENTATION.minimumPartAreaRatio,
+    );
     const minimumBands = integer(
       segmentation.minimumBands,
       2,
@@ -108,17 +122,25 @@ export class TopologyEvolutionObjective {
         512,
         DEFAULT_SEGMENTATION.minimumRegionFaces,
       ),
-      minimumPartFaceRatio: clamp(
-        segmentation.minimumPartFaceRatio,
-        0,
-        0.25,
-        DEFAULT_SEGMENTATION.minimumPartFaceRatio,
+      minimumPartFaceRatio,
+      minimumPartAreaRatio,
+      maximumPartFaceRatio: Math.max(
+        minimumPartFaceRatio,
+        clamp(
+          segmentation.maximumPartFaceRatio,
+          0.10,
+          1,
+          DEFAULT_SEGMENTATION.maximumPartFaceRatio,
+        ),
       ),
-      minimumPartAreaRatio: clamp(
-        segmentation.minimumPartAreaRatio,
-        0,
-        0.25,
-        DEFAULT_SEGMENTATION.minimumPartAreaRatio,
+      maximumPartAreaRatio: Math.max(
+        minimumPartAreaRatio,
+        clamp(
+          segmentation.maximumPartAreaRatio,
+          0.10,
+          1,
+          DEFAULT_SEGMENTATION.maximumPartAreaRatio,
+        ),
       ),
       minimumFacesPerBoundaryEdge: clamp(
         segmentation.minimumFacesPerBoundaryEdge,

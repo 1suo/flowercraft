@@ -1115,11 +1115,17 @@ function geodesicIcosahedronData(frequency) {
   return { vertices, faces };
 }
 
-function triangleFirstPrimitiveMesh(targetFaces, family = 'ellipsoid', metricMapper = (point) => point) {
+function triangleFirstPrimitiveMesh(
+  targetFaces,
+  family = 'ellipsoid',
+  metricMapper = (point) => point,
+  preferLowerFrequency = false,
+) {
   const requestedFaces = Math.max(4, Math.round(targetFaces));
   const preserveFacets = PLATONIC_FAMILIES.has(family);
   const geodesicFrequency = (() => {
     const lower = Math.max(1, Math.floor(Math.sqrt(requestedFaces / 20)));
+    if (preferLowerFrequency) return lower;
     const upper = lower + 1;
     return Math.abs(20 * upper ** 2 - requestedFaces) < Math.abs(20 * lower ** 2 - requestedFaces)
       ? upper
@@ -1233,7 +1239,7 @@ function edgeFaceIncidence(faces) {
   return incidence;
 }
 
-function openingDiskChargePenalty(faces, removedFaces, boundaryCycle) {
+function openingSetChargePenalty(faces, removedFaces, boundaryCycles) {
   const remainingFaces = faces.filter((_, faceIndex) => !removedFaces.has(faceIndex));
   const vertices = new Set(remainingFaces.flat());
   const edges = new Set();
@@ -1249,7 +1255,7 @@ function openingDiskChargePenalty(faces, removedFaces, boundaryCycle) {
       degrees.set(right, degrees.get(right) + 1);
     }
   }
-  const boundary = new Set(boundaryCycle);
+  const boundary = new Set(boundaryCycles.flat());
   const absoluteCharge = [...vertices].reduce((sum, vertex) => (
     sum + Math.abs((boundary.has(vertex) ? 4 : 6) - degrees.get(vertex))
   ), 0);
@@ -1257,83 +1263,117 @@ function openingDiskChargePenalty(faces, removedFaces, boundaryCycle) {
   return Math.max(0, absoluteCharge - Math.abs(6 * eulerCharacteristic));
 }
 
+function openingDiskChargePenalty(faces, removedFaces, boundaryCycle) {
+  return openingSetChargePenalty(faces, removedFaces, [boundaryCycle]);
+}
+
+function selectedFaceDisk(faces, edgeFaces, selectedFaces) {
+  const boundaryEdges = [];
+  const vertices = new Set();
+  const edges = new Set();
+  for (const faceIndex of selectedFaces) {
+    const face = faces[faceIndex];
+    for (const vertex of face) vertices.add(vertex);
+    for (let edge = 0; edge < 3; edge++) {
+      const left = face[edge];
+      const right = face[(edge + 1) % 3];
+      const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+      edges.add(key);
+      const selectedIncidents = (edgeFaces.get(key) || [])
+        .filter((candidate) => selectedFaces.has(candidate));
+      if (selectedIncidents.length === 1) boundaryEdges.push([left, right]);
+    }
+  }
+  const cycle = orderedEdgeCycle(boundaryEdges);
+  const eulerCharacteristic = vertices.size - edges.size + selectedFaces.size;
+  if (!cycle.length
+    || cycle.length !== boundaryEdges.length
+    || eulerCharacteristic !== 1) return null;
+  return { cycle, vertices };
+}
+
 function openingDiskCandidate(vertices, faces, edgeFaces, seedFace, opening) {
   const targetVertices = Math.max(3, Math.round(opening.sourceVertexCount || 3));
   const selectedFaces = new Set([seedFace]);
-  const selectedVertices = new Set(faces[seedFace]);
-  let cycle = [...faces[seedFace]];
+  const matches = [];
+  const maximumFaces = Math.min(
+    faces.length - 4,
+    Math.max(targetVertices + 24, targetVertices * 4),
+  );
 
-  while (cycle.length < targetVertices) {
-    const boundaryEdges = [];
-    for (let index = 0; index < cycle.length; index++) {
-      const left = cycle[index];
-      const right = cycle[(index + 1) % cycle.length];
-      const key = left < right ? `${left}:${right}` : `${right}:${left}`;
-      boundaryEdges.push({ left, right, key });
+  while (selectedFaces.size <= maximumFaces) {
+    const disk = selectedFaceDisk(faces, edgeFaces, selectedFaces);
+    if (!disk) break;
+    if (disk.cycle.length === targetVertices) {
+      const meanAlignment = [...selectedFaces].reduce((sum, faceIndex) => {
+        const direction = normalize(center(faces[faceIndex].map((vertex) => vertices[vertex])));
+        return sum + dot(direction, opening.direction);
+      }, 0) / selectedFaces.size;
+      matches.push({
+        opening,
+        removedFaces: new Set(selectedFaces),
+        closure: new Set(disk.vertices),
+        cycle: [...disk.cycle],
+        templateDirection: normalize(center(disk.cycle.map((vertex) => vertices[vertex]))),
+        score: meanAlignment,
+        topologyPenalty: openingDiskChargePenalty(faces, selectedFaces, disk.cycle),
+        interiorVertexCount: disk.vertices.size - disk.cycle.length,
+      });
     }
+    if (selectedFaces.size === maximumFaces) break;
     const expansions = [];
-    for (const boundary of boundaryEdges) {
-      for (const faceIndex of edgeFaces.get(boundary.key) || []) {
+    const seenFaces = new Set();
+    const boundaryEdgeKeys = new Set(disk.cycle.map((left, index) => {
+      const right = disk.cycle[(index + 1) % disk.cycle.length];
+      return left < right ? `${left}:${right}` : `${right}:${left}`;
+    }));
+    for (let index = 0; index < disk.cycle.length; index++) {
+      const left = disk.cycle[index];
+      const right = disk.cycle[(index + 1) % disk.cycle.length];
+      const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+      for (const faceIndex of edgeFaces.get(key) || []) {
         if (selectedFaces.has(faceIndex)) continue;
+        if (seenFaces.has(faceIndex)) continue;
+        seenFaces.add(faceIndex);
         const face = faces[faceIndex];
-        const shared = face.filter((vertex) => selectedVertices.has(vertex));
-        if (shared.length !== 2
-          || !shared.includes(boundary.left)
-          || !shared.includes(boundary.right)) continue;
-        const introduced = face.find((vertex) => !selectedVertices.has(vertex));
-        if (!Number.isInteger(introduced)) continue;
+        const sharedBoundaryEdges = face.reduce((count, vertex, edge) => {
+          const next = face[(edge + 1) % 3];
+          const edgeKey = vertex < next ? `${vertex}:${next}` : `${next}:${vertex}`;
+          return count + Number(boundaryEdgeKeys.has(edgeKey));
+        }, 0);
+        const introducedVertices = face.filter((vertex) => !disk.vertices.has(vertex)).length;
+        const topologyPreserving = (sharedBoundaryEdges === 1 && introducedVertices === 1)
+          || (sharedBoundaryEdges === 2 && introducedVertices === 0);
+        if (!topologyPreserving) continue;
         const faceDirection = normalize(center(face.map((vertex) => vertices[vertex])));
         const alignment = dot(faceDirection, opening.direction);
-        const spread = 1 - dot(normalize(vertices[introduced]), opening.direction);
+        const nextBoundarySize = disk.cycle.length + (sharedBoundaryEdges === 1 ? 1 : -1);
+        const boundaryDistance = Math.abs(nextBoundarySize - targetVertices);
         expansions.push({
           faceIndex,
-          introduced,
           alignment,
-          spread,
-          key: boundary.key,
+          sharedBoundaryEdges,
+          boundaryDistance,
+          key,
         });
       }
     }
     expansions.sort((left, right) => (
-      right.alignment - left.alignment
-      || left.spread - right.spread
+      right.sharedBoundaryEdges - left.sharedBoundaryEdges
+      || right.alignment - left.alignment
+      || left.boundaryDistance - right.boundaryDistance
       || left.key.localeCompare(right.key)
       || left.faceIndex - right.faceIndex
     ));
     const expansion = expansions[0];
-    if (!expansion) return null;
+    if (!expansion) break;
     selectedFaces.add(expansion.faceIndex);
-    selectedVertices.add(expansion.introduced);
-
-    const selectedBoundaryEdges = [];
-    for (const faceIndex of selectedFaces) {
-      const face = faces[faceIndex];
-      for (let edge = 0; edge < 3; edge++) {
-        const left = face[edge];
-        const right = face[(edge + 1) % 3];
-        const key = left < right ? `${left}:${right}` : `${right}:${left}`;
-        const selectedIncidents = (edgeFaces.get(key) || [])
-          .filter((candidate) => selectedFaces.has(candidate));
-        if (selectedIncidents.length === 1) selectedBoundaryEdges.push([left, right]);
-      }
-    }
-    cycle = orderedEdgeCycle(selectedBoundaryEdges);
-    if (cycle.length !== selectedFaces.size + 2) return null;
   }
-
-  const meanAlignment = [...selectedFaces].reduce((sum, faceIndex) => {
-    const direction = normalize(center(faces[faceIndex].map((vertex) => vertices[vertex])));
-    return sum + dot(direction, opening.direction);
-  }, 0) / selectedFaces.size;
-  return {
-    opening,
-    removedFaces: selectedFaces,
-    closure: selectedVertices,
-    cycle,
-    templateDirection: normalize(center(cycle.map((vertex) => vertices[vertex]))),
-    score: meanAlignment,
-    topologyPenalty: openingDiskChargePenalty(faces, selectedFaces, cycle),
-  };
+  return matches.sort((left, right) => (
+    left.topologyPenalty - right.topologyPenalty
+    || right.interiorVertexCount - left.interiorVertexCount
+    || right.score - left.score
+  ))[0] || null;
 }
 
 function punctureSphere(graph, sourceOpenings) {
@@ -1346,8 +1386,16 @@ function punctureSphere(graph, sourceOpenings) {
   const faceDirections = faces.map((face) => (
     normalize(center(face.map((vertex) => vertices[vertex])))
   ));
-  const candidateLimit = Math.max(36, sourceOpenings.length * 10);
   const rankedByOpening = sourceOpenings.map((opening) => {
+    const candidateLimit = Math.max(
+      6,
+      Math.min(
+        24,
+        Math.round(opening.sourceVertexCount || 3) >= 12
+          ? 24
+          : sourceOpenings.length + 5,
+      ),
+    );
     const candidates = [];
     const signatures = new Set();
     const rankedSeeds = faceDirections.map((direction, faceIndex) => ({
@@ -1388,22 +1436,50 @@ function punctureSphere(graph, sourceOpenings) {
   ));
   let searchSteps = 0;
   const maximumSearchSteps = 20_000;
+  let bestAssignment = null;
+  let stopSearch = false;
   const assignDisks = (orderIndex) => {
-    if (orderIndex >= assignmentOrder.length) return true;
+    if (stopSearch || searchSteps > maximumSearchSteps) return;
+    if (orderIndex >= assignmentOrder.length) {
+      const chosen = selectedDisks.filter(Boolean);
+      const removedFaces = new Set(chosen.flatMap((candidate) => [...candidate.removedFaces]));
+      const topologyPenalty = openingSetChargePenalty(
+        faces,
+        removedFaces,
+        chosen.map((candidate) => candidate.cycle),
+      );
+      const alignment = chosen.reduce((sum, candidate) => sum + candidate.score, 0);
+      if (!bestAssignment
+        || topologyPenalty < bestAssignment.topologyPenalty
+        || (topologyPenalty === bestAssignment.topologyPenalty
+          && alignment > bestAssignment.alignment)) {
+        bestAssignment = {
+          disks: selectedDisks.map((candidate) => candidate),
+          topologyPenalty,
+          alignment,
+        };
+      }
+      if (sourceOpenings.length >= 5) stopSearch = true;
+      return;
+    }
     const openingIndex = assignmentOrder[orderIndex];
     for (const candidate of rankedByOpening[openingIndex]) {
       searchSteps += 1;
-      if (searchSteps > maximumSearchSteps) return false;
+      if (searchSteps > maximumSearchSteps) return;
       if ([...candidate.closure].some((vertex) => blockedClosure.has(vertex))) continue;
       selectedDisks[openingIndex] = candidate;
       for (const vertex of candidate.closure) blockedClosure.add(vertex);
-      if (assignDisks(orderIndex + 1)) return true;
+      assignDisks(orderIndex + 1);
       for (const vertex of candidate.closure) blockedClosure.delete(vertex);
       selectedDisks[openingIndex] = null;
+      if (stopSearch) return;
     }
-    return false;
   };
-  if (!assignDisks(0)) return null;
+  assignDisks(0);
+  if (!bestAssignment) return null;
+  for (let index = 0; index < selectedDisks.length; index++) {
+    selectedDisks[index] = bestAssignment.disks[index];
+  }
   const removedFaces = new Set(selectedDisks.flatMap((candidate) => [...candidate.removedFaces]));
   const remainingFaces = faces.filter((_, faceIndex) => !removedFaces.has(faceIndex));
   const usedVertices = [...new Set(remainingFaces.flat())].sort((left, right) => left - right);
@@ -1761,7 +1837,7 @@ function regularizeOpeningPhase(reference, nodes, opening, pointsAtPhase) {
   }
   let best = null;
   for (let sample = 0; sample < 32; sample++) {
-    const phase = sample / (32 * opening.vertexIndices.length);
+    const phase = sample / 32;
     for (const candidatePoints of pointsAtPhase(phase)) {
       const previous = opening.vertexIndices.map((vertex) => nodes[vertex]);
       opening.vertexIndices.forEach((vertex, index) => { nodes[vertex] = candidatePoints[index]; });
@@ -1956,10 +2032,117 @@ function optimizeParametricSampling(reference, topologyFamily, shapeFit, domain,
   return nodes;
 }
 
+function optimizeTubeSampling(reference, shapeFit, initialNodes) {
+  const nodes = initialNodes.map((point) => [...point]);
+  const fixed = new Set(reference.openings.flatMap((opening) => opening.vertexIndices));
+  const neighbors = Array.from({ length: nodes.length }, () => new Set());
+  const incidents = Array.from({ length: nodes.length }, () => []);
+  const faces = [];
+  for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
+    const face = reference.indices.slice(offset, offset + 3);
+    const faceIndex = faces.length;
+    faces.push(face);
+    for (let edge = 0; edge < 3; edge++) {
+      const left = face[edge];
+      const right = face[(edge + 1) % 3];
+      neighbors[left].add(right);
+      neighbors[right].add(left);
+      incidents[left].push(faceIndex);
+    }
+  }
+  const dimensions = primitiveDimensions(shapeFit);
+  const radiusStart = shapeFit.parameters?.radiusStart
+    ?? shapeFit.parameters?.radius
+    ?? dimensions.halfWidth;
+  const radiusEnd = shapeFit.parameters?.radiusEnd
+    ?? shapeFit.parameters?.radius
+    ?? dimensions.halfWidth;
+  const thicknessRatio = shapeFit.parameters?.thicknessRatio || 1;
+  const project = (point) => {
+    const x = clamp(
+      point[0],
+      -dimensions.halfLength,
+      dimensions.halfLength,
+    );
+    const t = (x + dimensions.halfLength)
+      / Math.max(1e-8, dimensions.halfLength * 2);
+    const radius = radiusStart * (1 - t) + radiusEnd * t;
+    const angle = Math.atan2(point[2] / thicknessRatio, point[1]);
+    return [
+      x,
+      Math.cos(angle) * radius,
+      Math.sin(angle) * radius * thicknessRatio,
+    ];
+  };
+  for (let iteration = 0; iteration < 64; iteration++) {
+    let improved = false;
+    for (let vertex = 0; vertex < nodes.length; vertex++) {
+      if (fixed.has(vertex) || neighbors[vertex].size < 3) continue;
+      const before = Math.min(...incidents[vertex].map((face) => (
+        localTriangleQuality(nodes, faces[face])
+      )));
+      const average = center([...neighbors[vertex]].map((neighbor) => nodes[neighbor]));
+      let best = null;
+      for (const blend of [0.25, 0.50, 0.75, 1]) {
+        const current = nodes[vertex];
+        const candidate = project([
+          current[0] * (1 - blend) + average[0] * blend,
+          current[1] * (1 - blend) + average[1] * blend,
+          current[2] * (1 - blend) + average[2] * blend,
+        ]);
+        nodes[vertex] = candidate;
+        const after = Math.min(...incidents[vertex].map((face) => (
+          localTriangleQuality(nodes, faces[face])
+        )));
+        nodes[vertex] = current;
+        if (after > before + 1e-6 && (!best || after > best.quality)) {
+          best = { candidate, quality: after };
+        }
+      }
+      if (!best) continue;
+      nodes[vertex] = best.candidate;
+      improved = true;
+    }
+    if (!improved) break;
+  }
+  return nodes;
+}
+
+function parameterReference(reference, topologyFamily) {
+  if (topologyFamily !== 'tube-segment' || reference.openings.length !== 2) return reference;
+  const inlet = reference.openings.find((opening) => opening.role === 'inlet')
+    || reference.openings[0];
+  const outlet = reference.openings.find((opening) => opening.role === 'outlet')
+    || reference.openings.find((opening) => opening !== inlet);
+  const primary = normalize(sub(
+    openingTemplateDirection(reference, outlet),
+    openingTemplateDirection(reference, inlet),
+  ));
+  const seedNode = reference.nodes[inlet.vertexIndices[0]];
+  const secondary = perpendicularDirection(
+    [seedNode.x, seedNode.y, seedNode.z],
+    primary,
+  );
+  const tertiary = normalize(cross(primary, secondary));
+  return {
+    ...reference,
+    nodes: reference.nodes.map((node) => {
+      const point = [node.x, node.y, node.z];
+      return {
+        ...node,
+        x: dot(point, primary),
+        y: dot(point, secondary),
+        z: dot(point, tertiary),
+      };
+    }),
+  };
+}
+
 function fitParametricReference(reference, topologyFamily, shapeFit) {
   const frame = referenceFrame(shapeFit);
-  const domain = primitiveDomain(reference, topologyFamily, shapeFit);
-  let localNodes = reference.nodes.map((node) => (
+  const parameterized = parameterReference(reference, topologyFamily);
+  const domain = primitiveDomain(parameterized, topologyFamily, shapeFit);
+  let localNodes = parameterized.nodes.map((node) => (
     canonicalPrimitivePoint([node.x, node.y, node.z], topologyFamily, shapeFit, domain)
   ));
   const dimensions = primitiveDimensions(shapeFit);
@@ -1983,12 +2166,19 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
       }
     }
   } else if (topologyFamily === 'tube-segment') {
+    const phaseShifts = [];
     for (const opening of reference.openings) {
       const x = opening.role === 'inlet' ? -dimensions.halfLength : dimensions.halfLength;
       const radius = opening.role === 'inlet'
         ? shapeFit.parameters?.radiusStart ?? shapeFit.parameters?.radius ?? dimensions.halfWidth
         : shapeFit.parameters?.radiusEnd ?? shapeFit.parameters?.radius ?? dimensions.halfWidth;
       const thickness = radius * (shapeFit.parameters?.thicknessRatio || 1);
+      const thicknessRatio = thickness / Math.max(1e-8, radius);
+      const phaseVertex = opening.vertexIndices[0];
+      const phaseBefore = Math.atan2(
+        localNodes[phaseVertex][2] / thicknessRatio,
+        localNodes[phaseVertex][1],
+      );
       const winding = Math.sign(opening.vertexIndices.reduce((sum, vertex, index) => {
         const next = opening.vertexIndices[(index + 1) % opening.vertexIndices.length];
         return sum + localNodes[vertex][1] * localNodes[next][2]
@@ -2003,7 +2193,44 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
           ellipseRingPoints(x, radius, thickness, opening.vertexIndices.length, phase, winding),
         ],
       );
+      const phaseAfter = Math.atan2(
+        localNodes[phaseVertex][2] / thicknessRatio,
+        localNodes[phaseVertex][1],
+      );
+      phaseShifts.push({
+        opening,
+        shift: Math.atan2(
+          Math.sin(phaseAfter - phaseBefore),
+          Math.cos(phaseAfter - phaseBefore),
+        ),
+      });
     }
+    const inletShift = phaseShifts.find(({ opening }) => opening.role === 'inlet')?.shift
+      ?? phaseShifts[0]?.shift
+      ?? 0;
+    const outletShift = phaseShifts.find(({ opening }) => opening.role === 'outlet')?.shift
+      ?? phaseShifts.at(-1)?.shift
+      ?? inletShift;
+    const shiftSpan = Math.atan2(
+      Math.sin(outletShift - inletShift),
+      Math.cos(outletShift - inletShift),
+    );
+    const boundaryVertices = new Set(
+      reference.openings.flatMap((opening) => opening.vertexIndices),
+    );
+    const thicknessRatio = shapeFit.parameters?.thicknessRatio || 1;
+    localNodes.forEach((point, vertex) => {
+      if (boundaryVertices.has(vertex)) return;
+      const t = clamp(
+        (point[0] + dimensions.halfLength)
+          / Math.max(1e-8, dimensions.halfLength * 2),
+      );
+      const shift = inletShift + shiftSpan * t;
+      const radius = Math.hypot(point[1], point[2] / thicknessRatio);
+      const angle = Math.atan2(point[2] / thicknessRatio, point[1]) + shift;
+      point[1] = Math.cos(angle) * radius;
+      point[2] = Math.sin(angle) * radius * thicknessRatio;
+    });
   } else if (reference.openings.length === 1
     && (topologyFamily === 'terminal-cap' || topologyFamily === 'root-junction')) {
     const openingSign = shapeFit.parameters?.openingSign
@@ -2038,13 +2265,17 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
       ],
     );
   }
-  localNodes = optimizeParametricSampling(
-    reference,
-    topologyFamily,
-    shapeFit,
-    domain,
-    localNodes,
-  );
+  if (topologyFamily === 'tube-segment') {
+    localNodes = optimizeTubeSampling(reference, shapeFit, localNodes);
+  } else {
+    localNodes = optimizeParametricSampling(
+      parameterized,
+      topologyFamily,
+      shapeFit,
+      domain,
+      localNodes,
+    );
+  }
   const connectivity = PLATONIC_FAMILIES.has(shapeFit.family)
     ? {
         indices: [...reference.indices],
@@ -2115,206 +2346,34 @@ function canonicalizeReferenceConnectivity(reference, shapeFamily) {
   };
 }
 
-function adjustedTriangleFaceTarget(targetFaces, boundaryEdges, minimumFaces) {
-  let result = Math.max(Math.round(targetFaces), Math.round(minimumFaces));
-  if (Math.abs(result - boundaryEdges) % 2 !== 0) result += 1;
-  return result;
-}
-
-function distributeRingVertexCounts(total, ringCount, startCount, endCount) {
-  if (ringCount <= 0) return [];
-  const counts = Array.from({ length: ringCount }, (_, index) => {
-    const t = (index + 1) / (ringCount + 1);
-    return Math.max(3, Math.round(startCount * (1 - t) + endCount * t));
-  });
-  let difference = total - counts.reduce((sum, count) => sum + count, 0);
-  for (let cursor = 0; difference !== 0; cursor++) {
-    const index = cursor % counts.length;
-    if (difference > 0) {
-      counts[index] += 1;
-      difference -= 1;
-    } else if (counts[index] > 3) {
-      counts[index] -= 1;
-      difference += 1;
-    }
-  }
-  return counts;
-}
-
-function stitchTriangleCycles(left, right) {
-  const faces = [];
-  let leftStep = 0;
-  let rightStep = 0;
-  while (leftStep < left.length || rightStep < right.length) {
-    const nextLeft = leftStep < left.length
-      ? (leftStep + 1) / left.length
-      : Infinity;
-    const nextRight = rightStep < right.length
-      ? (rightStep + 1) / right.length
-      : Infinity;
-    if (nextLeft <= nextRight) {
-      faces.push([
-        left[leftStep % left.length],
-        left[(leftStep + 1) % left.length],
-        right[rightStep % right.length],
-      ]);
-      leftStep += 1;
-    } else {
-      faces.push([
-        left[leftStep % left.length],
-        right[(rightStep + 1) % right.length],
-        right[rightStep % right.length],
-      ]);
-      rightStep += 1;
-    }
-  }
-  return faces;
-}
-
-function cycleRing(nodes, count, axial, radius) {
-  return Array.from({ length: count }, (_, index) => {
-    const angle = TAU * index / count;
-    const vertex = nodes.length;
-    nodes.push([axial, Math.cos(angle) * radius, Math.sin(angle) * radius]);
-    return vertex;
-  });
-}
-
-function triangleDiskReference(targetFaces, opening, shapeFamily) {
-  const boundaryCount = Math.max(3, Math.round(opening.sourceVertexCount || 3));
-  const faceTarget = adjustedTriangleFaceTarget(
-    targetFaces,
-    boundaryCount,
-    boundaryCount + 12,
-  );
-  const interiorVertexBudget = (faceTarget - boundaryCount) / 2;
-  const linearRingCount = Math.round(
-    2 * interiorVertexBudget / Math.max(6, boundaryCount + 6),
-  );
-  const ringCount = Math.max(
-    1,
-    Math.min(
-      Math.floor(interiorVertexBudget / 3),
-      linearRingCount,
-      Math.round(Math.sqrt(interiorVertexBudget)),
-    ),
-  );
-  const interiorCounts = distributeRingVertexCounts(
-    interiorVertexBudget,
-    ringCount,
-    boundaryCount,
-    6,
-  );
-  const nodes = [];
-  const rings = [boundaryCount, ...interiorCounts].map((count, index, counts) => {
-    const t = index / counts.length;
-    const axial = -0.55 + 1.45 * t;
-    const radius = Math.max(0.18, Math.sqrt(Math.max(0, 1 - axial ** 2)));
-    return cycleRing(nodes, count, axial, radius);
-  });
-  const faces = [];
-  for (let index = 0; index + 1 < rings.length; index++) {
-    faces.push(...stitchTriangleCycles(rings[index], rings[index + 1]));
-  }
-  const tip = nodes.length;
-  nodes.push([1, 0, 0]);
-  const inner = rings.at(-1);
-  for (let index = 0; index < inner.length; index++) {
-    faces.push([inner[index], tip, inner[(index + 1) % inner.length]]);
-  }
-  return canonicalizeReferenceConnectivity({
-    ...topologyGraph(nodes, faces),
-    openings: [{
-      ...opening,
-      templateDirection: normalize(opening.direction),
-      vertexIndices: rings[0],
-    }],
-  }, shapeFamily);
-}
-
-function triangleAnnulusReference(targetFaces, sourceOpenings, shapeFamily) {
-  const orderedOpenings = [
-    sourceOpenings.find((opening) => opening.role === 'inlet') || sourceOpenings[0],
-    sourceOpenings.find((opening) => opening.role === 'outlet')
-      || sourceOpenings.find((opening) => opening !== sourceOpenings[0]),
-  ];
-  const startCount = Math.max(3, Math.round(orderedOpenings[0].sourceVertexCount || 3));
-  const endCount = Math.max(3, Math.round(orderedOpenings[1].sourceVertexCount || 3));
-  const boundaryCount = startCount + endCount;
-  const faceTarget = adjustedTriangleFaceTarget(
-    targetFaces,
-    boundaryCount,
-    boundaryCount + 6,
-  );
-  const interiorVertexBudget = (faceTarget - boundaryCount) / 2;
-  const averageBoundaryCount = (startCount + endCount) / 2;
-  const linearRingCount = Math.round(
-    interiorVertexBudget / Math.max(3, averageBoundaryCount),
-  );
-  const ringCount = Math.max(
-    1,
-    Math.min(
-      Math.floor(interiorVertexBudget / 3),
-      linearRingCount,
-      Math.round(Math.sqrt(interiorVertexBudget)),
-    ),
-  );
-  const interiorCounts = distributeRingVertexCounts(
-    interiorVertexBudget,
-    ringCount,
-    startCount,
-    endCount,
-  );
-  const nodes = [];
-  const counts = [startCount, ...interiorCounts, endCount];
-  const rings = counts.map((count, index) => (
-    cycleRing(nodes, count, -1 + 2 * index / Math.max(1, counts.length - 1), 1)
-  ));
-  const faces = [];
-  for (let index = 0; index + 1 < rings.length; index++) {
-    faces.push(...stitchTriangleCycles(rings[index], rings[index + 1]));
-  }
-  const openingRings = new Map([
-    [orderedOpenings[0], rings[0]],
-    [orderedOpenings[1], rings.at(-1)],
-  ]);
-  return canonicalizeReferenceConnectivity({
-    ...topologyGraph(nodes, faces),
-    openings: sourceOpenings.map((opening) => ({
-      ...opening,
-      templateDirection: normalize(opening.direction),
-      vertexIndices: openingRings.get(opening),
-    })),
-  }, shapeFamily);
-}
-
 function triangleFirstReference(targetFaces, openings, topologyFamily, shapeFit) {
   const shapeFamily = shapeFit.family;
   const mapMetric = (point) => point;
-  if (openings.length === 1
-    && (topologyFamily === 'terminal-cap' || topologyFamily === 'root-junction')) {
-    return triangleDiskReference(targetFaces, openings[0], shapeFamily);
-  }
-  if (openings.length === 2 && topologyFamily === 'tube-segment') {
-    return triangleAnnulusReference(targetFaces, openings, shapeFamily);
-  }
   if (!openings.length) {
     return canonicalizeReferenceConnectivity({
       ...triangleFirstPrimitiveMesh(targetFaces, shapeFamily, mapMetric),
       openings: [],
+      connectivitySource: 'geodesic-triangle-shell',
     }, shapeFamily);
   }
   const removedDiskFaces = openings.reduce((sum, opening) => (
-    sum + Math.max(1, Math.round(opening.sourceVertexCount || 3) - 2)
+    sum + Math.max(
+      1,
+      Math.round(opening.sourceVertexCount || 3) - 2,
+      Math.round((opening.sourceVertexCount || 3) ** 2 / 6),
+    )
   ), 0);
   const boundaryVertexCount = openings.reduce((sum, opening) => (
     sum + Math.max(3, Math.round(opening.sourceVertexCount || 3))
   ), 0);
+  const referenceTargetFaces = topologyFamily === 'tube-segment'
+    ? Math.max(targetFaces, boundaryVertexCount * 4)
+    : targetFaces;
   const boundaryPackingFactor = openings.length >= 5
-    && targetFaces / Math.max(1, boundaryVertexCount) < 2.25 ? 5 : 3;
+    && referenceTargetFaces / Math.max(1, boundaryVertexCount) < 2.25 ? 5 : 3;
   const estimatedBaseFaces = Math.max(
     openings.length * 12 + removedDiskFaces,
-    targetFaces + removedDiskFaces,
+    referenceTargetFaces + removedDiskFaces,
     boundaryVertexCount * boundaryPackingFactor,
   );
   const maximumGrowth = Math.max(160, openings.length * 32);
@@ -2323,18 +2382,26 @@ function triangleFirstReference(targetFaces, openings, topologyFamily, shapeFit)
   let validCandidates = 0;
   for (let growth = 0; growth <= maximumGrowth; growth += growthStep) {
     const punctured = punctureSphere(
-      triangleFirstPrimitiveMesh(estimatedBaseFaces + growth, shapeFamily, mapMetric),
+      triangleFirstPrimitiveMesh(
+        estimatedBaseFaces + growth,
+        shapeFamily,
+        mapMetric,
+        topologyFamily === 'tube-segment',
+      ),
       openings,
     );
     if (!punctured) continue;
     validCandidates += 1;
     const faceCount = punctured.indices.length / 3;
-    const error = Math.abs(faceCount - targetFaces);
+    const error = Math.abs(faceCount - referenceTargetFaces);
     if (!best || error < best.error) best = { reference: punctured, error };
-    if (error === 0 || (validCandidates >= 8 && faceCount >= targetFaces)) break;
+    if (error === 0 || (validCandidates >= 8 && faceCount >= referenceTargetFaces)) break;
   }
   if (!best) throw new Error(`Unable to generate ${openings.length}-opening topology reference`);
-  return canonicalizeReferenceConnectivity(best.reference, shapeFamily);
+  return canonicalizeReferenceConnectivity({
+    ...best.reference,
+    connectivitySource: 'punctured-geodesic-triangle-shell',
+  }, shapeFamily);
 }
 
 function referenceMeshQuality(reference) {
@@ -2382,6 +2449,39 @@ function referenceMeshQuality(reference) {
   };
 }
 
+function referenceWithFeasibleOpeningDirections(
+  targetFaces,
+  sourceOpenings,
+  canonicalOpenings,
+  family,
+  shapeFit,
+) {
+  let lastError = null;
+  const blends = sourceOpenings.length >= 5 ? [1] : [0, 0.50, 1];
+  for (const canonicalBlend of blends) {
+    const openings = sourceOpenings.map((opening, index) => ({
+      ...opening,
+      direction: normalize([
+        opening.direction[0] * (1 - canonicalBlend)
+          + (canonicalOpenings[index]?.direction?.[0] ?? opening.direction[0]) * canonicalBlend,
+        opening.direction[1] * (1 - canonicalBlend)
+          + (canonicalOpenings[index]?.direction?.[1] ?? opening.direction[1]) * canonicalBlend,
+        opening.direction[2] * (1 - canonicalBlend)
+          + (canonicalOpenings[index]?.direction?.[2] ?? opening.direction[2]) * canonicalBlend,
+      ]),
+    }));
+    try {
+      return {
+        reference: triangleFirstReference(targetFaces, openings, family, shapeFit),
+        canonicalBlend,
+      };
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error(`Unable to generate ${sourceOpenings.length}-opening topology reference`);
+}
+
 /**
  * Builds an independently connected fitted primitive for a detected region.
  * Sampling follows source density and mapped cut loops define its openings
@@ -2398,12 +2498,20 @@ export function generateTopologyPartReference(mesh, part, family, params = {}, f
     null,
     family,
   );
-  const topologyReference = triangleFirstReference(sourceFaceCount, sourceOpenings, family, shapeFit);
+  const topologyGeneration = referenceWithFeasibleOpeningDirections(
+    sourceFaceCount,
+    sourceOpenings,
+    canonicalOpenings,
+    family,
+    shapeFit,
+  );
+  const topologyReference = topologyGeneration.reference;
   const reference = fitParametricReference(topologyReference, family, shapeFit);
-  const displayTopologyIsCanonical = !PLATONIC_FAMILIES.has(shapeFit.family)
+  const displayTopologyIsCanonical = topologyGeneration.canonicalBlend === 1
+    || (!PLATONIC_FAMILIES.has(shapeFit.family)
     && sourceOpenings.every((opening, index) => (
       dot(opening.direction, canonicalOpenings[index]?.direction || opening.direction) > 0.999999
-    ));
+    )));
   const evaluationTopology = displayTopologyIsCanonical
     ? topologyReference
     : triangleFirstReference(
@@ -2431,8 +2539,11 @@ export function generateTopologyPartReference(mesh, part, family, params = {}, f
     },
     params: { ...params },
     samplingTopology: 'triangle-first',
-    refinementScheme: 'adaptive-longest-edge-bisection+intrinsic-edge-flips',
-    boundaryScheme: sourceOpenings.length ? 'exact-triangle-disk-openings' : 'none',
+    refinementScheme: 'isotropic-triangle-remesh+intrinsic-edge-flips',
+    boundaryScheme: sourceOpenings.length
+      ? 'exact-connected-triangle-disk-openings'
+      : 'none',
+    openingDirectionCanonicalBlend: topologyGeneration.canonicalBlend,
     topologyQuality,
     evaluationTopologyQuality,
     sourceFaceCount,

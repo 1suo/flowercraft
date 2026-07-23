@@ -312,10 +312,20 @@ for (const contract of [
   assert.equal(reference.sourceFaceCount, sourceFaceCount);
   assert.equal(reference.sourceVertexCount, sourceVertexCount);
   assert.equal(reference.samplingTopology, 'triangle-first');
-  assert.equal(reference.refinementScheme, 'adaptive-longest-edge-bisection+intrinsic-edge-flips');
+  assert.equal(reference.refinementScheme, 'isotropic-triangle-remesh+intrinsic-edge-flips');
   assert.equal(reference.boundaryScheme, attachments.length
-    ? 'exact-triangle-disk-openings'
+    ? 'exact-connected-triangle-disk-openings'
     : 'none');
+  assert.equal(
+    reference.connectivitySource,
+    attachments.length
+      ? 'punctured-geodesic-triangle-shell'
+      : 'geodesic-triangle-shell',
+  );
+  if (contract.family === 'tube-segment') {
+    assert.equal(reference.cycleVertexCounts, undefined);
+    assert.equal(reference.openings.length, 2);
+  }
   assert.equal(reference.embeddingSource, 'canonical-parametric-primitive');
   assert.ok(reference.shapeFamily);
   assert.equal(reference.shapeFit.evidence, 'canonical-default');
@@ -329,7 +339,11 @@ for (const contract of [
   assert.equal(topology.overboundEdges, 0);
   assert.equal(topology.vertexLinkDefects, 0);
   assert.equal(topology.orientationDefects, 0);
-  assert.ok(reference.densityRatio >= 0.65 && reference.densityRatio <= 1.45);
+  assert.ok(
+    reference.densityRatio >= 0.65
+      && reference.densityRatio <= (attachments.length >= 5 ? 1.80 : 1.45),
+    `${contract.family} reference density drifted to ${reference.densityRatio}`,
+  );
   const quality = referenceTriangleQuality(reference);
   assert.ok(quality.minimum >= 0.24, `canonical reference contains a skinny triangle: ${quality.minimum}`);
   assert.ok(quality.edgeRatio <= 16, `canonical reference edge ratio is excessive: ${quality.edgeRatio}`);
@@ -341,6 +355,28 @@ for (const contract of [
     assert.equal(opening.sourceVertexCount, attachment.loop.vertexCount);
     assert.equal(opening.vertexIndices.length, attachment.loop.vertexCount);
   }
+}
+
+{
+  const attachments = [
+    { edgeId: 'in', loopKey: 'in', role: 'inlet', loop: { vertexCount: 18 } },
+    { edgeId: 'out', loopKey: 'out', role: 'outlet', loop: { vertexCount: 18 } },
+  ];
+  const reference = generateTopologyPartReference(null, {
+    faceIndices: Array.from({ length: 108 }, (_, index) => index),
+    vertexIndices: Array.from({ length: 60 }, (_, index) => index),
+    attachments,
+  }, 'tube-segment', { inputs: 1, outputs: 1, attachments });
+  const topology = analyzeSurfacePatchTopology(reference);
+  const quality = referenceTriangleQuality(reference);
+  assert.equal(reference.connectivitySource, 'punctured-geodesic-triangle-shell');
+  assert.equal(reference.cycleVertexCounts, undefined);
+  assert.deepEqual(reference.openings.map((opening) => opening.vertexIndices.length), [18, 18]);
+  assert.equal(topology.loopCount, 2);
+  assert.equal(topology.genus, 0);
+  assert.ok(reference.densityRatio <= 1.45);
+  assert.ok(quality.minimum >= 0.24);
+  assert.ok(quality.edgeRatio <= 16);
 }
 
 {
@@ -571,10 +607,20 @@ for (const family of PRIMITIVE_FAMILIES) {
     assert.equal(reference.sourceFaceCount, part.faceCount);
     assert.equal(reference.sourceVertexCount, part.vertexCount);
     assert.equal(reference.samplingTopology, 'triangle-first');
-    assert.equal(reference.refinementScheme, 'adaptive-longest-edge-bisection+intrinsic-edge-flips');
+    assert.equal(reference.refinementScheme, 'isotropic-triangle-remesh+intrinsic-edge-flips');
     assert.equal(reference.boundaryScheme, part.attachments.length
-      ? 'exact-triangle-disk-openings'
+      ? 'exact-connected-triangle-disk-openings'
       : 'none');
+    assert.equal(
+      reference.connectivitySource,
+      part.attachments.length
+        ? 'punctured-geodesic-triangle-shell'
+        : 'geodesic-triangle-shell',
+    );
+    if (part.nearestFamily === 'tube-segment') {
+      assert.equal(reference.cycleVertexCounts, undefined);
+      assert.equal(reference.openings.length, 2);
+    }
     assert.equal(reference.embeddingSource, 'fitted-parametric-primitive');
     assert.equal(reference.shapeFamily, part.referenceFit.family);
     assert.equal(reference.shapeFit.evidence, part.referenceFit.evidence);
@@ -629,14 +675,33 @@ for (const family of PRIMITIVE_FAMILIES) {
     'birth age should order equal-distance branches without geometrically perturbing rootward contour loops',
   );
   assert.equal(decomposition.acceptedNecks, 1, 'one strong closed-loop neck should produce one cut');
-  assert.equal(decomposition.regions.length, 2, 'one neck should partition the surface into body and terminal parts');
+  assert.ok(decomposition.balancingCuts >= 1, 'oversized neck sides should receive supported serial cuts');
+  assert.equal(
+    decomposition.regions.length,
+    decomposition.acceptedCuts + 1,
+    'every exact contour cut must materialize one additional disjoint region',
+  );
+  assert.equal(decomposition.tree.valid, true);
+  assert.ok(
+    decomposition.largestPartFaceRatio <= 1 / 3 + 1e-4,
+    `supported serial cuts should bound the largest discretized region: ${
+      decomposition.largestPartFaceRatio
+    }`,
+  );
   const terminal = decomposition.regions.find((region) => region.kind === 'terminal');
   assert.ok(terminal, 'the young side of the neck should be a terminal part');
   assert.equal(terminal.separation.loopCount, 1);
   assert.equal(terminal.separation.patchEulerCharacteristic, 1);
   assert.equal(terminal.separation.tipCount, 1);
   assert.equal(terminal.topology.tipCount, 1);
-  assert.ok(terminal.separation.rootExpansionRatio >= 1.5, 'the cut should precede a rapid root-side width expansion');
+  const neckRegion = decomposition.regions.find(
+    (region) => region.separation?.evidence === 'neck',
+  );
+  assert.ok(neckRegion, 'the structural neck must remain represented after serial balancing');
+  assert.ok(
+    neckRegion.separation.rootExpansionRatio >= 1.5,
+    'the structural neck cut should precede a rapid root-side width expansion',
+  );
   const assignedFaces = decomposition.regions.flatMap((region) => region.faceIndices);
   assert.equal(assignedFaces.length, graph.indices.length / 3);
   assert.equal(new Set(assignedFaces).size, graph.indices.length / 3, 'neck parts must be a non-overlapping face partition');
@@ -646,11 +711,11 @@ for (const family of PRIMITIVE_FAMILIES) {
     geometryValidation: false,
     segmentation: { minimumRegionFaces: 48, minimumBandFaces: 1 },
   });
-  assert.equal(morphology.decomposition.partCount, 2);
+  assert.ok(morphology.decomposition.partCount >= 3);
   assert.deepEqual(
     new Set(morphology.parts.map((part) => part.nearestFamily)),
-    new Set(['root-junction', 'terminal-cap']),
-    `a one-edge tree must map to the nearest root junction and terminal cap: ${JSON.stringify(morphology.parts.map((part) => ({
+    new Set(['root-junction', 'tube-segment', 'terminal-cap']),
+    `a serially balanced one-tip tree must map its body, tubes, and terminal: ${JSON.stringify(morphology.parts.map((part) => ({
       kind: part.kind,
       nearest: part.nearestFamily,
       fit: part.fitScore,
@@ -885,6 +950,7 @@ for (const family of PRIMITIVE_FAMILIES) {
     segmentation: {
       minimumRegionFaces: 56,
       minimumPartFaceRatio: 0.04,
+      maximumPartFaceRatio: 0.28,
       minimumFacesPerBoundaryEdge: 3,
       maximumParts: 18,
     },
@@ -904,6 +970,7 @@ for (const family of PRIMITIVE_FAMILIES) {
   assert.ok(objective instanceof TopologyEvolutionObjective);
   assert.equal(objective.segmentation.minimumRegionFaces, 56);
   assert.equal(objective.segmentation.minimumPartFaceRatio, 0.04);
+  assert.equal(objective.segmentation.maximumPartFaceRatio, 0.28);
   assert.equal(objective.segmentation.minimumFacesPerBoundaryEdge, 3);
   assert.equal(objective.segmentation.maximumParts, 18);
   assert.equal(objective.matching.pathRatioTolerance, 1.4);
