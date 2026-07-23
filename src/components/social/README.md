@@ -6,7 +6,8 @@ The Social hub renders server-owned pollen-league rankings, sequential tasks, no
 ## Progression
 - Pollen leagues: Sprout `0..499`, Bud `500..1999`, Bloom `2000..9999`, Eden `10000+`.
 - Leaderboard ranks users by authoritative pollen descending. The top five are returned once as the highlighted block; 20-user pages begin at rank 6 so the first page never duplicates that block.
-- Tasks unlock sequentially: reach age 10, reach 100 cells, mint a lineage, then accept three generations. Definitions and task projection live in the shared progression contract used by backend and development state. The client submits the displayed task id; claims are idempotent by that stable id, so retrying a lost response cannot claim the next task.
+- Launch v2 tasks unlock sequentially: reach age 10, accept generations 1 and 3, place a flower in Garden, reach 100 cells, then mint a lineage. Definitions, stable claimed ids, legacy index migration, and projection live in the shared progression contract used by backend and development state. The client submits the displayed task id; claims are idempotent by that stable id, so retrying a lost response cannot claim the next task.
+- `DailyTasks.vue` exposes Replay guidance as a quiet account action. It clears dismissed onboarding tips server-side and starts a local Grow/Mutate/Garden walkthrough without changing age, generations, resources, task claims, or completion.
 
 ## Referrals and Notifications
 - Telegram bot `?start=<code>` links start the recipient's bot chat before its Play button opens the Mini App with the same referral code. Sync binds a direct inviter once; self-referral and rebinding are rejected.
