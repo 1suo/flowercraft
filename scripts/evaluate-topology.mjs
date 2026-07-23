@@ -2525,7 +2525,7 @@ async function runEvaluation(options) {
       steps: maxAge,
     };
     const configHash = evolutionConfigHash({
-      evaluatorVersion: 15,
+      evaluatorVersion: 16,
       minimumVertices,
       targetVertices,
       capCells,
@@ -2534,7 +2534,7 @@ async function runEvaluation(options) {
       minimumArchiveClassifiedAreaRatio: 0.35,
       minimumArchiveCanonicality: 0.20,
       topologyFit: 'reeb-tree-contract-v2-defect-dispersion',
-      segmentation: 'root-geodesic-budgeted-reeb-tree-v3',
+      segmentation: 'root-geodesic-budgeted-reeb-tree-v4',
     });
     const archive = new MapElitesArchive(configHash);
     const checkpoint = readArchiveCheckpoint(options.archiveOut, configHash);

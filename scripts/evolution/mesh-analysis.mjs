@@ -1285,6 +1285,27 @@ export function segmentSurfaceParts(graph, options = {}) {
   const developmentSpan = Math.max(0, ...development.levels.filter(Number.isFinite));
   const maxima = plateauMaxima(mesh, development.levels);
   const sweep = buildContourSweep(mesh, development, options);
+  let cutAnalysis = contourCutCandidates(mesh, sweep, options);
+  let unsupportedPersistentTips = 0;
+  for (let pass = 0; pass < sweep.persistentTips.length; pass++) {
+    const supportedTipIds = new Set(cutAnalysis.candidates
+      .filter((candidate) => candidate.persistentTips.length === 1)
+      .map((candidate) => candidate.persistentTips[0].id));
+    const unsupported = sweep.persistentTips.filter((tip) => !supportedTipIds.has(tip.id));
+    if (!unsupported.length || sweep.persistentTips.length <= 1) break;
+    const retainedFallback = supportedTipIds.size ? null : sweep.persistentTips[0];
+    const removedIds = new Set(unsupported
+      .filter((tip) => tip !== retainedFallback)
+      .map((tip) => tip.id));
+    if (!removedIds.size) break;
+    sweep.persistentTips = sweep.persistentTips.filter((tip) => !removedIds.has(tip.id));
+    for (const record of sweep.records) {
+      record.persistentTips = record.persistentTips.filter((tip) => !removedIds.has(tip.id));
+    }
+    unsupportedPersistentTips += removedIds.size;
+    sweep.prunedPersistentTips += removedIds.size;
+    cutAnalysis = contourCutCandidates(mesh, sweep, options);
+  }
   const {
     candidates,
     minimumPartFaces,
@@ -1294,7 +1315,7 @@ export function segmentSurfaceParts(graph, options = {}) {
     simpleLoopContours,
     branchyContoursAccepted,
     tiplessContoursRejected,
-  } = contourCutCandidates(mesh, sweep, options);
+  } = cutAnalysis;
   let selectedCuts = selectContourCuts(candidates, minimumPartFaces, minimumPartArea, options);
   const initiallySelectedNecks = selectedCuts.length;
   let materialized = materializeContourRegions(mesh, development.levels, sweep, selectedCuts, options);
@@ -1328,6 +1349,7 @@ export function segmentSurfaceParts(graph, options = {}) {
     terminalCandidates: sweep.persistentTips.length,
     persistentTipCandidates: sweep.persistentTipCandidates,
     prunedPersistentTips: sweep.prunedPersistentTips,
+    unsupportedPersistentTips,
     maximumPersistentTips: sweep.maximumPersistentTips,
     rawTerminalCandidates: maxima.length,
     minimumTipPersistence: sweep.minimumTipPersistence,

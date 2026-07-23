@@ -1011,6 +1011,7 @@ export function analyzeMorphology(graph, options = {}) {
       terminalCandidates: decomposition.terminalCandidates,
       persistentTipCandidates: decomposition.persistentTipCandidates,
       prunedPersistentTips: decomposition.prunedPersistentTips,
+      unsupportedPersistentTips: decomposition.unsupportedPersistentTips,
       maximumPersistentTips: decomposition.maximumPersistentTips,
       rawTerminalCandidates: decomposition.rawTerminalCandidates,
       minimumTipPersistence: decomposition.minimumTipPersistence,

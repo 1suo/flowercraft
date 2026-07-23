@@ -360,6 +360,22 @@ for (const family of PRIMITIVE_FAMILIES) {
 }
 
 {
+  const graph = branchedSphereFixture();
+  const decomposition = segmentSurfaceParts(graph, {
+    ...topologyTreeOptions(),
+    minimumRegionFaces: 65,
+  });
+  assert.ok(decomposition.unsupportedPersistentTips > 0);
+  assert.ok(decomposition.terminalCandidates < decomposition.persistentTipCandidates);
+  assert.equal(
+    decomposition.prunedPersistentTips,
+    decomposition.persistentTipCandidates - decomposition.terminalCandidates,
+  );
+  assert.equal(decomposition.tree.valid, true, 'unsupported leaf cuts must simplify before tree materialization');
+  assert.ok(decomposition.regions.every((region) => region.topology.unresolvedTipCount === 0));
+}
+
+{
   const specification = {
     children: [
       {
