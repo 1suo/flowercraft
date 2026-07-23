@@ -1,3 +1,5 @@
+import { orientTriangleIndices } from '../../src/flower/triangleOrientation.js';
+
 const TAU = Math.PI * 2;
 
 export const PRIMITIVE_FAMILIES = Object.freeze([
@@ -19,6 +21,14 @@ export const PLATONIC_FAMILIES = new Set([
   'octahedron',
   'dodecahedron',
   'icosahedron',
+]);
+
+export const TOPOLOGY_PRIMITIVE_FAMILIES = Object.freeze([
+  'closed-shell',
+  'root-junction',
+  'terminal-cap',
+  'tube-segment',
+  'branched-tube',
 ]);
 
 function normalize(point) {
@@ -310,6 +320,505 @@ export function generatePrimitive(family, params = {}, options = {}) {
     throw new Error(`Unknown primitive family: ${family}`);
   }
   return { ...graph, family: family === 'sphere' ? 'ellipsoid' : family, params: { ...params } };
+}
+
+function topologyGraph(nodes, faces) {
+  const normalizedNodes = nodes.map((node, id) => Array.isArray(node)
+    ? { id, x: node[0], y: node[1], z: node[2] }
+    : { ...node, id });
+  const indices = orientTriangleIndices(normalizedNodes, faces.flat());
+  const edges = new Map();
+  for (let offset = 0; offset + 2 < indices.length; offset += 3) {
+    const face = indices.slice(offset, offset + 3);
+    for (let index = 0; index < 3; index++) {
+      const a = face[index];
+      const b = face[(index + 1) % 3];
+      const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+      if (!edges.has(key)) edges.set(key, { source: Math.min(a, b), target: Math.max(a, b) });
+    }
+  }
+  return {
+    nodes: normalizedNodes,
+    links: [...edges.values()],
+    indices,
+  };
+}
+
+function outwardFaceNormal(vertices, face) {
+  const points = face.map((index) => vertices[index]);
+  let normal = normalize(cross(sub(points[1], points[0]), sub(points[2], points[0])));
+  const faceCenter = center(points);
+  if (dot(normal, faceCenter) < 0) normal = scale(normal, -1);
+  return normal;
+}
+
+/**
+ * Builds a closed tree-shaped reference by replacing triangular faces with
+ * recursively extruded tubes. The tree controls only attachment topology;
+ * branch length and ring count are sampling parameters, not fitness targets.
+ */
+export function generateTopologyTreePrimitive(specification = {}, options = {}) {
+  const base = platonicData('tetrahedron');
+  const vertices = base.vertices.map((point) => [...point]);
+  const vertexDepth = vertices.map(() => 0);
+  const faces = base.faces.map((face) => [...face]);
+  const branchLength = Math.max(2, Math.round(options.branchLength ?? 4));
+  const branchStep = Math.max(0.25, Number(options.branchStep) || 0.7);
+  const radiusScale = Math.max(0.35, Math.min(0.95, Number(options.radiusScale) || 0.72));
+  const hubLength = Math.max(0.2, Number(options.hubLength) || 0.55);
+
+  const addVertex = (point, depth) => {
+    const id = vertices.length;
+    vertices.push(point);
+    vertexDepth.push(depth);
+    return id;
+  };
+
+  const addTube = (baseFace, nodeSpec, depth) => {
+    const basePoints = baseFace.map((index) => vertices[index]);
+    const baseCenter = center(basePoints);
+    const direction = outwardFaceNormal(vertices, baseFace);
+    let previous = [...baseFace];
+    let previousCenter = baseCenter;
+    for (let ringIndex = 1; ringIndex <= branchLength; ringIndex++) {
+      const ringCenter = [
+        baseCenter[0] + direction[0] * branchStep * ringIndex,
+        baseCenter[1] + direction[1] * branchStep * ringIndex,
+        baseCenter[2] + direction[2] * branchStep * ringIndex,
+      ];
+      const taper = radiusScale ** (ringIndex / branchLength);
+      const ring = basePoints.map((point) => addVertex([
+        ringCenter[0] + (point[0] - baseCenter[0]) * taper,
+        ringCenter[1] + (point[1] - baseCenter[1]) * taper,
+        ringCenter[2] + (point[2] - baseCenter[2]) * taper,
+      ], depth * (branchLength + 1) + ringIndex));
+      for (let index = 0; index < 3; index++) {
+        const next = (index + 1) % 3;
+        faces.push([previous[index], previous[next], ring[next]]);
+        faces.push([previous[index], ring[next], ring[index]]);
+      }
+      previous = ring;
+      previousCenter = ringCenter;
+    }
+
+    const children = Array.isArray(nodeSpec?.children) ? nodeSpec.children.slice(0, 3) : [];
+    if (!children.length) {
+      const tip = addVertex([
+        previousCenter[0] + direction[0] * hubLength,
+        previousCenter[1] + direction[1] * hubLength,
+        previousCenter[2] + direction[2] * hubLength,
+      ], (depth + 1) * (branchLength + 1));
+      for (let index = 0; index < 3; index++) {
+        faces.push([previous[index], previous[(index + 1) % 3], tip]);
+      }
+      return;
+    }
+
+    const apex = addVertex([
+      previousCenter[0] + direction[0] * hubLength,
+      previousCenter[1] + direction[1] * hubLength,
+      previousCenter[2] + direction[2] * hubLength,
+    ], (depth + 1) * (branchLength + 1));
+    const hubFaces = [
+      [previous[0], previous[1], apex],
+      [previous[1], previous[2], apex],
+      [previous[2], previous[0], apex],
+    ];
+    for (let index = children.length; index < hubFaces.length; index++) faces.push(hubFaces[index]);
+    children.forEach((child, index) => addTube(hubFaces[index], child, depth + 1));
+  };
+
+  const rootFaceIndex = faces.findIndex((face) => !face.includes(0));
+  const [rootFace] = faces.splice(rootFaceIndex, 1);
+  addTube(rootFace, specification, 0);
+  const graph = topologyGraph(vertices, faces);
+  graph.nodes = graph.nodes.map((node, index) => ({
+    ...node,
+    birthAge: vertexDepth[index],
+    generation: Math.floor(vertexDepth[index] / (branchLength + 1)),
+  }));
+  return {
+    ...graph,
+    family: 'topology-tree',
+    params: { branchLength, specification },
+  };
+}
+
+function defaultAttachmentDirections(inputs, outputs) {
+  const result = [];
+  if (inputs > 0) result.push({ role: 'inlet', direction: [-1, 0, 0] });
+  if (outputs === 1) result.push({ role: 'outlet', direction: [1, 0, 0] });
+  if (outputs > 1) {
+    for (let index = 0; index < outputs; index++) {
+      const angle = TAU * index / outputs;
+      result.push({
+        role: 'outlet',
+        direction: normalize([0.58, Math.cos(angle) * 0.82, Math.sin(angle) * 0.82]),
+      });
+    }
+  }
+  return result;
+}
+
+function topologyAttachmentDirections(params, options = {}) {
+  const inputs = Math.max(0, Math.round(params.inputs || 0));
+  const outputs = Math.max(0, Math.round(params.outputs || 0));
+  const fallback = defaultAttachmentDirections(inputs, outputs);
+  const orientation = options.canonical ? {} : (params.orientation || {});
+  const mappedAttachments = Array.isArray(params.attachments) ? params.attachments : [];
+  const mappedInlet = mappedAttachments.find((attachment) => attachment.role === 'inlet');
+  const mappedOutlets = mappedAttachments.filter((attachment) => attachment.role === 'outlet');
+  const result = [];
+  if (inputs > 0) {
+    const inlet = Array.isArray(orientation.inletDirection)
+      ? scale(orientation.inletDirection, -1)
+      : fallback.find((entry) => entry.role === 'inlet')?.direction;
+    result.push({
+      role: 'inlet',
+      edgeId: mappedInlet?.edgeId ?? null,
+      loopKey: mappedInlet?.loopKey ?? null,
+      direction: normalize(inlet || [-1, 0, 0]),
+    });
+  }
+  const fallbackOutlets = fallback.filter((entry) => entry.role === 'outlet');
+  for (let index = 0; index < outputs; index++) {
+    const direction = orientation.outletDirections?.[index] || fallbackOutlets[index]?.direction || [1, 0, 0];
+    result.push({
+      role: 'outlet',
+      edgeId: mappedOutlets[index]?.edgeId ?? null,
+      loopKey: mappedOutlets[index]?.loopKey ?? null,
+      direction: normalize(direction),
+    });
+  }
+  return result;
+}
+
+function circleFrame(direction) {
+  const reference = Math.abs(direction[2]) < 0.85 ? [0, 0, 1] : [0, 1, 0];
+  const first = normalize(cross(direction, reference));
+  return [first, normalize(cross(direction, first))];
+}
+
+function referenceAttachments(part, params) {
+  const directionRecords = topologyAttachmentDirections(params, { canonical: true });
+  const directionsByEdge = new Map(directionRecords
+    .filter((entry) => entry.edgeId !== null)
+    .map((entry) => [String(entry.edgeId), entry]));
+  const directionQueues = {
+    inlet: directionRecords.filter((entry) => entry.role === 'inlet'),
+    outlet: directionRecords.filter((entry) => entry.role === 'outlet'),
+  };
+  const roleOffsets = { inlet: 0, outlet: 0 };
+  return (part.attachments || []).map((attachment) => {
+    const mapped = directionsByEdge.get(String(attachment.edgeId))
+      || directionQueues[attachment.role]?.[roleOffsets[attachment.role]++];
+    return {
+      role: attachment.role,
+      edgeId: attachment.edgeId,
+      loopKey: attachment.loopKey,
+      sourceVertexCount: Math.max(3, Math.round(attachment.loop?.vertexCount || 3)),
+      direction: normalize(mapped?.direction || [1, 0, 0]),
+    };
+  });
+}
+
+function bestSphereSampling(targetFaces, removedFaces = 0) {
+  const targetBaseFaces = Math.max(12, targetFaces + removedFaces);
+  let best = { rings: 4, segments: 8, score: Infinity };
+  const maximumRings = Math.min(32, Math.max(8, Math.ceil(Math.sqrt(targetBaseFaces)) + 6));
+  const maximumSegments = Math.min(64, Math.max(12, Math.ceil(Math.sqrt(targetBaseFaces * 2)) + 10));
+  for (let rings = 3; rings <= maximumRings; rings++) {
+    for (let segments = 6; segments <= maximumSegments; segments++) {
+      const faces = 2 * segments * (rings - 1);
+      const densityError = Math.abs(faces - targetBaseFaces) / targetBaseFaces;
+      const aspectError = Math.abs(Math.log(segments / (2 * rings)));
+      const score = densityError + aspectError * 0.08;
+      if (score < best.score) best = { rings, segments, score };
+    }
+  }
+  return best;
+}
+
+function closedShellReference(targetFaces) {
+  const { rings, segments } = bestSphereSampling(targetFaces);
+  return generatePrimitive('sphere', { radii: [1, 1, 1] }, { rings, segments });
+}
+
+function capReference(targetFaces, opening) {
+  const segments = Math.max(3, opening.sourceVertexCount);
+  const rings = Math.max(1, Math.round((targetFaces / segments + 1) / 2));
+  const [first, second] = circleFrame(opening.direction);
+  const vertices = [];
+  const faces = [];
+  for (let ring = 0; ring < rings; ring++) {
+    const t = ring / rings;
+    const radius = 0.72 * Math.cos(Math.PI * t * 0.5);
+    const axial = 0.85 - 1.7 * t;
+    for (let segment = 0; segment < segments; segment++) {
+      const angle = TAU * segment / segments;
+      vertices.push([
+        opening.direction[0] * axial
+          + first[0] * radius * Math.cos(angle) + second[0] * radius * Math.sin(angle),
+        opening.direction[1] * axial
+          + first[1] * radius * Math.cos(angle) + second[1] * radius * Math.sin(angle),
+        opening.direction[2] * axial
+          + first[2] * radius * Math.cos(angle) + second[2] * radius * Math.sin(angle),
+      ]);
+    }
+  }
+  for (let ring = 0; ring < rings - 1; ring++) {
+    const current = ring * segments;
+    const next = current + segments;
+    for (let segment = 0; segment < segments; segment++) {
+      const after = (segment + 1) % segments;
+      faces.push([current + segment, current + after, next + after]);
+      faces.push([current + segment, next + after, next + segment]);
+    }
+  }
+  const tip = vertices.length;
+  vertices.push(scale(opening.direction, -0.85));
+  const lastRing = (rings - 1) * segments;
+  for (let segment = 0; segment < segments; segment++) {
+    faces.push([lastRing + segment, lastRing + (segment + 1) % segments, tip]);
+  }
+  return {
+    ...topologyGraph(vertices, faces),
+    openings: [{ ...opening, vertexIndices: Array.from({ length: segments }, (_, index) => index) }],
+  };
+}
+
+function tubeReference(targetFaces, sourceOpenings) {
+  const openings = [...sourceOpenings].sort((left, right) => (
+    (left.role === 'inlet' ? 0 : 1) - (right.role === 'inlet' ? 0 : 1)
+  ));
+  const segments = Math.max(3, Math.round(
+    openings.reduce((sum, opening) => sum + opening.sourceVertexCount, 0) / openings.length,
+  ));
+  const intervals = Math.max(1, Math.round(targetFaces / (2 * segments)));
+  const vertices = [];
+  const faces = [];
+  for (let ring = 0; ring <= intervals; ring++) {
+    const axial = -1 + 2 * ring / intervals;
+    for (let segment = 0; segment < segments; segment++) {
+      const angle = TAU * segment / segments;
+      vertices.push([axial, Math.cos(angle) * 0.68, Math.sin(angle) * 0.68]);
+    }
+  }
+  for (let ring = 0; ring < intervals; ring++) {
+    const current = ring * segments;
+    const next = current + segments;
+    for (let segment = 0; segment < segments; segment++) {
+      const after = (segment + 1) % segments;
+      faces.push([current + segment, current + after, next + after]);
+      faces.push([current + segment, next + after, next + segment]);
+    }
+  }
+  return {
+    ...topologyGraph(vertices, faces),
+    openings: [
+      { ...openings[0], vertexIndices: Array.from({ length: segments }, (_, index) => index) },
+      {
+        ...openings[1],
+        vertexIndices: Array.from(
+          { length: segments },
+          (_, index) => intervals * segments + segments - 1 - index,
+        ),
+      },
+    ],
+  };
+}
+
+function orderedEdgeCycle(edges) {
+  const adjacency = new Map();
+  for (const [left, right] of edges) {
+    if (!adjacency.has(left)) adjacency.set(left, new Set());
+    if (!adjacency.has(right)) adjacency.set(right, new Set());
+    adjacency.get(left).add(right);
+    adjacency.get(right).add(left);
+  }
+  if ([...adjacency.values()].some((neighbors) => neighbors.size !== 2)) return [];
+  const start = Math.min(...adjacency.keys());
+  const result = [start];
+  let previous = null;
+  let current = start;
+  while (result.length < adjacency.size) {
+    const next = [...adjacency.get(current)]
+      .sort((left, right) => left - right)
+      .find((candidate) => candidate !== previous);
+    if (!Number.isInteger(next) || next === start || result.includes(next)) return [];
+    result.push(next);
+    previous = current;
+    current = next;
+  }
+  return adjacency.get(current).has(start) ? result : [];
+}
+
+function punctureSphere(graph, sourceOpenings) {
+  const vertices = graph.nodes.map((node) => [node.x, node.y, node.z]);
+  const faces = [];
+  for (let offset = 0; offset + 2 < graph.indices.length; offset += 3) {
+    faces.push(graph.indices.slice(offset, offset + 3));
+  }
+  const incidentFaces = Array.from({ length: vertices.length }, () => []);
+  const neighbors = Array.from({ length: vertices.length }, () => new Set());
+  faces.forEach((face, faceIndex) => {
+    for (let edge = 0; edge < 3; edge++) {
+      const left = face[edge];
+      const right = face[(edge + 1) % 3];
+      incidentFaces[left].push(faceIndex);
+      neighbors[left].add(right);
+      neighbors[right].add(left);
+    }
+  });
+  const blockedClosure = new Set();
+  const selected = [];
+  for (const opening of sourceOpenings) {
+    const ranked = vertices.map((vertex, index) => ({
+      index,
+      alignment: dot(vertex, opening.direction),
+      closure: new Set([index, ...neighbors[index]]),
+    })).filter((candidate) => (
+      incidentFaces[candidate.index].length >= 4
+      && incidentFaces[candidate.index].length <= 8
+      && [...candidate.closure].every((vertex) => !blockedClosure.has(vertex))
+    )).sort((left, right) => right.alignment - left.alignment || left.index - right.index);
+    const choice = ranked[0];
+    if (!choice) return null;
+    const boundaryEdges = incidentFaces[choice.index].map((faceIndex) => (
+      faces[faceIndex].filter((vertex) => vertex !== choice.index)
+    ));
+    const cycle = orderedEdgeCycle(boundaryEdges);
+    if (cycle.length < 3) return null;
+    selected.push({ opening, center: choice.index, cycle });
+    for (const vertex of choice.closure) blockedClosure.add(vertex);
+  }
+  const removedFaces = new Set(selected.flatMap(({ center: holeCenter }) => incidentFaces[holeCenter]));
+  const remainingFaces = faces.filter((_, faceIndex) => !removedFaces.has(faceIndex));
+  const usedVertices = [...new Set(remainingFaces.flat())].sort((left, right) => left - right);
+  const compactIndex = new Map(usedVertices.map((vertex, index) => [vertex, index]));
+  const compactVertices = usedVertices.map((vertex) => vertices[vertex]);
+  const compactFaces = remainingFaces.map((face) => face.map((vertex) => compactIndex.get(vertex)));
+  const openings = selected.map(({ opening, cycle }) => ({
+    ...opening,
+    vertexIndices: cycle.map((vertex) => compactIndex.get(vertex)),
+  }));
+  if (openings.some((opening) => opening.vertexIndices.some((vertex) => !Number.isInteger(vertex)))) return null;
+  return {
+    ...topologyGraph(compactVertices, compactFaces),
+    openings,
+  };
+}
+
+function junctionReference(targetFaces, openings) {
+  const candidates = [];
+  const desiredBaseFaces = targetFaces + openings.length * 6;
+  const maximumRings = Math.min(32, Math.max(8, Math.ceil(Math.sqrt(desiredBaseFaces)) + 8));
+  const maximumSegments = Math.min(64, Math.max(12, Math.ceil(Math.sqrt(desiredBaseFaces * 2)) + 12));
+  for (let rings = 3; rings <= maximumRings; rings++) {
+    for (let segments = 6; segments <= maximumSegments; segments++) {
+      const baseFaces = 2 * segments * (rings - 1);
+      const estimatedFaces = baseFaces - openings.length * 6;
+      const densityError = Math.abs(estimatedFaces - targetFaces) / Math.max(1, targetFaces);
+      const aspectError = Math.abs(Math.log(segments / (2 * rings)));
+      candidates.push({ rings, segments, score: densityError + aspectError * 0.06 });
+    }
+  }
+  candidates.sort((left, right) => left.score - right.score
+    || left.rings - right.rings || left.segments - right.segments);
+  for (const candidate of candidates.slice(0, 80)) {
+    const sphere = generatePrimitive(
+      'sphere',
+      { radii: [1, 1, 1] },
+      { rings: candidate.rings, segments: candidate.segments },
+    );
+    const punctured = punctureSphere(sphere, openings);
+    if (punctured) return punctured;
+  }
+  for (let scaleFactor = 3; scaleFactor <= 8; scaleFactor++) {
+    const segments = Math.min(128, Math.max(12, openings.length * scaleFactor));
+    const rings = Math.min(64, Math.max(6, Math.ceil(segments / 2)));
+    const sphere = generatePrimitive('sphere', { radii: [1, 1, 1] }, { rings, segments });
+    const punctured = punctureSphere(sphere, openings);
+    if (punctured) return punctured;
+  }
+  throw new Error(`Unable to generate ${openings.length}-opening topology reference`);
+}
+
+/**
+ * Builds a clean canonical mesh for a detected region's topology family.
+ * Sampling follows the selected part's face and boundary-loop density, while
+ * connectivity comes from the canonical cap, tube, or punctured-shell mesh.
+ */
+export function generateTopologyPartReference(_mesh, part, family, params = {}) {
+  const sourceFaceCount = Math.max(1, part.faceIndices?.length || 0);
+  const sourceVertexCount = Math.max(1, part.vertexIndices?.length || 0);
+  const sourceOpenings = referenceAttachments(part, params);
+  let reference;
+  if (!sourceOpenings.length) {
+    reference = { ...closedShellReference(sourceFaceCount), openings: [] };
+  } else if (sourceOpenings.length === 1) {
+    reference = capReference(sourceFaceCount, sourceOpenings[0]);
+  } else if (sourceOpenings.length === 2) {
+    reference = tubeReference(sourceFaceCount, sourceOpenings);
+  } else {
+    reference = junctionReference(sourceFaceCount, sourceOpenings);
+  }
+  return {
+    ...reference,
+    family,
+    params: { ...params },
+    sourceFaceCount,
+    sourceVertexCount,
+    densityRatio: reference.indices.length / (sourceFaceCount * 3),
+    openings: reference.openings.map((opening) => ({
+      ...opening,
+      direction: opening.direction.map((value) => +value.toFixed(6)),
+    })),
+  };
+}
+
+export function subdividePrimitiveTopology(graph, levels = 1) {
+  let nodes = (graph.nodes || []).map((node, id) => ({ ...node, id }));
+  let faces = [];
+  for (let offset = 0; offset + 2 < (graph.indices || []).length; offset += 3) {
+    faces.push(graph.indices.slice(offset, offset + 3));
+  }
+  for (let level = 0; level < Math.max(0, Math.round(levels)); level++) {
+    const midpointByEdge = new Map();
+    const midpoint = (left, right) => {
+      const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+      if (midpointByEdge.has(key)) return midpointByEdge.get(key);
+      const a = nodes[left];
+      const b = nodes[right];
+      const id = nodes.length;
+      nodes.push({
+        id,
+        x: (a.x + b.x) / 2,
+        y: (a.y + b.y) / 2,
+        z: (a.z + b.z) / 2,
+        birthAge: ((Number(a.birthAge) || 0) + (Number(b.birthAge) || 0)) / 2,
+        generation: ((Number(a.generation) || 0) + (Number(b.generation) || 0)) / 2,
+      });
+      midpointByEdge.set(key, id);
+      return id;
+    };
+    faces = faces.flatMap(([a, b, c]) => {
+      const ab = midpoint(a, b);
+      const bc = midpoint(b, c);
+      const ca = midpoint(c, a);
+      return [
+        [a, ab, ca],
+        [ab, b, bc],
+        [ca, bc, c],
+        [ab, bc, ca],
+      ];
+    });
+  }
+  return {
+    ...topologyGraph(nodes, faces),
+    family: graph.family,
+    params: graph.params,
+  };
 }
 
 function triangleArea(a, b, c) {

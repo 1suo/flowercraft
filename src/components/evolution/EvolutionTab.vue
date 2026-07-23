@@ -123,8 +123,8 @@
               <span class="best-niche">{{ nicheLabel(candidate) }}</span>
               <span class="best-scores">
                 <small>Fit {{ formatScore(candidate.morphology?.scores?.canonicality) }}</small>
-                <small>Sym {{ formatScore(candidate.morphology?.scores?.symmetry) }}</small>
-                <small>Repeat {{ formatScore(candidate.morphology?.scores?.repetition) }}</small>
+                <small>Map {{ formatScore(candidate.morphology?.scores?.treeMapping) }}</small>
+                <small>Area {{ formatScore(candidate.morphology?.scores?.classifiedAreaRatio) }}</small>
                 <small>{{ candidate.morphology?.decomposition?.partCount || 0 }} parts</small>
               </span>
             </button>
@@ -184,21 +184,28 @@
             <span class="part-swatch all"></span>
             <span><strong>All regions</strong><small>{{ selectedParts.length }} {{ selectedParts.length === 1 ? 'region' : 'regions' }}</small></span>
           </button>
+          <TopologyPrimitivePreview
+            v-if="selectedPart?.topologyReference"
+            :reference="selectedPart.topologyReference"
+            :label="partReferenceLabel(selectedPart)"
+          />
           <button
             v-for="(part, index) in selectedParts"
             :key="part.id"
             type="button"
             class="part-row focus-ring"
             :class="{ active: selectedPartIndex === index }"
+            :style="{ '--part-depth': String(partDepth(part)) }"
             @click="selectedPartIndex = index"
           >
             <span class="part-swatch" :style="{ '--part-color': partColor(index) }"></span>
             <span>
               <strong>{{ partLabel(part) }}</strong>
-              <small>{{ part.kind }} · {{ part.faceCount }} faces · {{ partFitSummary(part) }}</small>
+              <small>{{ part.kind }} · in {{ part.topology?.inputEdgeCount || 0 }} / out {{ part.topology?.outputEdgeCount || 0 }} · genus {{ part.topology?.genus || 0 }}</small>
+              <small>{{ part.faceCount }} faces · {{ partFitSummary(part) }}</small>
               <small v-if="partEvidenceSummary(part)">{{ partEvidenceSummary(part) }}</small>
               <small v-if="part.separation">
-                neck {{ formatRatio(part.separation.rootExpansionRatio) }} · {{ part.separation.boundaryEdgeCount }}-edge loop
+                {{ part.separation.evidence }} · {{ part.separation.boundaryEdgeCount }}-edge mapped loop
               </small>
               <small v-if="part.topology?.rawTipCount > 1 || part.topology?.tipCount > 1">
                 {{ part.topology.tipCount }} persistent / {{ part.topology.rawTipCount }} raw tips
@@ -214,20 +221,20 @@
             <strong>{{ formatScore(selectedCandidate.score) }}</strong>
           </div>
           <div>
-            <span class="metric-label">Canonical</span>
-            <strong>{{ formatScore(selectedMorphology?.scores?.canonicality) }}</strong>
+            <span class="metric-label">Topology</span>
+            <strong>{{ formatScore(selectedMorphology?.scores?.topologyCanonicality) }}</strong>
           </div>
           <div>
-            <span class="metric-label">Symmetry</span>
-            <strong>{{ selectedMorphology?.symmetry?.class || 'none' }}</strong>
+            <span class="metric-label">Area</span>
+            <strong>{{ formatPercent(selectedMorphology?.scores?.classifiedAreaRatio) }}</strong>
           </div>
           <div>
-            <span class="metric-label">Repeat</span>
-            <strong>{{ formatScore(selectedMorphology?.scores?.repetition) }}</strong>
+            <span class="metric-label">Tree</span>
+            <strong>{{ selectedMorphology?.decomposition?.tree?.valid ? 'mapped' : 'invalid' }}</strong>
           </div>
           <div>
-            <span class="metric-label">Interface</span>
-            <strong>{{ formatScore(selectedMorphology?.scores?.interface) }}</strong>
+            <span class="metric-label">Depth</span>
+            <strong>{{ selectedMorphology?.decomposition?.tree?.maximumDepth || 0 }}</strong>
           </div>
           <div>
             <span class="metric-label">Archive</span>
@@ -249,8 +256,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { Activity, CircleDot, Layers3, LoaderCircle, Pause, Play, Square, Waves } from 'lucide-vue-next';
+import { Activity, Layers3, LoaderCircle, Pause, Play, Square } from 'lucide-vue-next';
 import FlowerRenderer from '../FlowerRenderer.vue';
+import TopologyPrimitivePreview from './TopologyPrimitivePreview.vue';
 import { Genotype } from '../../flower/genotype';
 import { Flower } from '../../flower/flower';
 import { useUiStore } from '../../store/uiStore';
@@ -258,7 +266,7 @@ import { useUiStore } from '../../store/uiStore';
 const POLL_MS = 2000;
 const PART_COLORS = ['#29c7b3', '#f5ad33', '#ef5950', '#4d8ff5', '#c965d1', '#8cd13f', '#ef78ad', '#3dc2e8'];
 
-type CriteriaKey = 'targetVertices' | 'maxAge' | 'convergenceWeight' | 'symmetryWeight' | 'repetitionWeight';
+type CriteriaKey = 'targetVertices' | 'maxAge';
 type CriteriaControl = {
   key: CriteriaKey;
   label: string;
@@ -275,17 +283,8 @@ const criteriaGroups: Array<{ id: string; label: string; controls: CriteriaContr
     id: 'maturity',
     label: 'Maturity',
     controls: [
-      { key: 'targetVertices', label: 'Vertices', description: 'Preferred evaluation size before geometric verification.', icon: Layers3, min: 500, max: 1000, step: 25, decimals: 0 },
+      { key: 'targetVertices', label: 'Vertices', description: 'Preferred evaluation size before topology verification.', icon: Layers3, min: 500, max: 1000, step: 25, decimals: 0 },
       { key: 'maxAge', label: 'Max age', description: 'Maximum biological growth age before evaluating a mature fallback.', icon: Activity, min: 50, max: 600, step: 25, decimals: 0 },
-    ],
-  },
-  {
-    id: 'selection',
-    label: 'Selection',
-    controls: [
-      { key: 'convergenceWeight', label: 'Converge', description: 'Influence of stable improvement across sparse maturity snapshots.', icon: Waves, min: 0, max: 1, step: 0.05, decimals: 2 },
-      { key: 'symmetryWeight', label: 'Symmetry', description: 'Influence of reflected and rotational geometric correspondence.', icon: CircleDot, min: 0, max: 1, step: 0.05, decimals: 2 },
-      { key: 'repetitionWeight', label: 'Repeat', description: 'Influence of similarity among terminal primitive parts when siblings exist.', icon: Layers3, min: 0, max: 1, step: 0.05, decimals: 2 },
     ],
   },
 ];
@@ -306,9 +305,6 @@ const criteriaTouched = ref(false);
 const criteriaSettings = ref<Record<CriteriaKey, number>>({
   targetVertices: 800,
   maxAge: 300,
-  convergenceWeight: 0.25,
-  symmetryWeight: 0.30,
-  repetitionWeight: 0.20,
 });
 let pollTimer: number | null = null;
 
@@ -336,6 +332,9 @@ const runControlTitle = computed(() => {
 const selectedMorphology = computed(() => selectedCandidate.value?.morphology || null);
 const selectedOverlay = computed(() => selectedMorphology.value?.overlay || null);
 const selectedParts = computed(() => selectedMorphology.value?.parts || []);
+const selectedPart = computed(() => (
+  selectedPartIndex.value === null ? null : selectedParts.value[selectedPartIndex.value] || null
+));
 const selectedRenderKey = computed(() => selectedKey.value);
 const statusLabel = computed(() => lastError.value ? 'offline' : (status.value?.status || 'waiting'));
 const emptyMessage = computed(() => lastError.value || 'Waiting for evolution data');
@@ -381,11 +380,15 @@ function processState(candidate: any) {
 function nicheLabel(candidate: any) {
   const niche = candidate?.morphology?.niche;
   if (!niche) return 'unclassified';
-  return `${niche.bodyFamily} / ${niche.terminalFamily} · ${niche.symmetry}`;
+  return `${niche.bodyFamily} / ${niche.terminalFamily} · depth ${niche.treeDepth} · ${niche.branching}`;
 }
 
 function partLabel(part: any) {
   return part?.accepted ? part.family : 'unclassified';
+}
+
+function partReferenceLabel(part: any) {
+  return part?.topologyReference?.family || part?.nearestFamily || partLabel(part);
 }
 
 function partFitSummary(part: any) {
@@ -394,14 +397,9 @@ function partFitSummary(part: any) {
 }
 
 function partEvidenceSummary(part: any) {
-  const family = part?.accepted ? part.family : part?.nearestFamily;
-  if (!['tetrahedron', 'cube', 'octahedron', 'dodecahedron', 'icosahedron'].includes(family)) return '';
-  return `facet ${formatPercent(1 - Number(part?.residuals?.facet || 0))} · convex ${formatPercent(part?.residuals?.convexity)}`;
-}
-
-function formatRatio(value: unknown) {
-  const number = Number(value);
-  return Number.isFinite(number) ? `${number.toFixed(2)}×` : '0.00×';
+  const fit = part?.geometryFit;
+  if (!fit) return '';
+  return `shape nearest ${fit.nearestFamily || 'none'} ${formatPercent(fit.fitScore)} · diagnostic`;
 }
 
 function archiveEligibilityLabel(morphology: any) {
@@ -411,6 +409,22 @@ function archiveEligibilityLabel(morphology: any) {
 
 function partColor(index: number) {
   return PART_COLORS[index % PART_COLORS.length];
+}
+
+function partDepth(part: any) {
+  const byId = new Map<string, any>();
+  for (const candidate of selectedParts.value) byId.set(String(candidate.id), candidate);
+  let depth = 0;
+  let parentId = part?.parentId;
+  const visited = new Set<string>();
+  while (parentId !== null && parentId !== undefined && byId.has(String(parentId))) {
+    const key = String(parentId);
+    if (visited.has(key)) break;
+    visited.add(key);
+    depth += 1;
+    parentId = byId.get(key)?.parentId;
+  }
+  return depth;
 }
 
 function activeCriteriaPayload() {
@@ -679,11 +693,12 @@ onUnmounted(() => {
 .view-switch button.active { @apply rounded bg-white/15 text-white; }
 
 .part-panel {
-  @apply absolute right-2 top-12 z-20 max-h-[42%] w-[210px] overflow-y-auto border-y border-white/15 bg-black/75 py-1;
+  @apply absolute right-2 top-12 z-20 max-h-[68%] w-[250px] overflow-y-auto border-y border-white/15 bg-black/75 py-1;
 }
 
 .part-row {
   @apply grid w-full grid-cols-[12px_1fr] items-center gap-2 px-2 py-1.5 text-left transition-colors;
+  padding-left: calc(0.5rem + var(--part-depth, 0) * 0.65rem);
 }
 
 .part-row.active { @apply bg-white/15; }
@@ -700,6 +715,6 @@ onUnmounted(() => {
 .inspector-strip > div:nth-child(n+4) { @apply hidden sm:block; }
 
 @media (max-width: 1023px) {
-  .part-panel { @apply left-2 right-auto top-12 max-h-[32%]; }
+  .part-panel { @apply left-2 right-auto top-12 max-h-[46%] w-[220px]; }
 }
 </style>

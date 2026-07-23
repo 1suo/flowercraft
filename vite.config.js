@@ -12,9 +12,6 @@ function evolutionControlPlugin() {
   const criteriaOptions = {
     targetVertices: { arg: "target-vertices", default: 800, min: 500, max: 1000 },
     maxAge: { arg: "max-age", default: 300, min: 50, max: 600 },
-    convergenceWeight: { arg: "convergence-weight", default: 0.25, min: 0, max: 1 },
-    symmetryWeight: { arg: "symmetry-weight", default: 0.30, min: 0, max: 1 },
-    repetitionWeight: { arg: "repetition-weight", default: 0.20, min: 0, max: 1 },
   };
 
   const writeJson = (path, data) => {

@@ -229,7 +229,7 @@ const derivedGenomeLength = computed(() => (
   || 0
 ));
 
-let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPass, mesh, graph, rootIndicator, bloomPoints, pollenPoints, seedPoints;
+let scene, camera, controls, renderer, composer, renderPass, bloomPass, outputPass, mesh, graph, rootIndicator, morphologyTreeLines, morphologyTreeNodes, bloomPoints, pollenPoints, seedPoints;
 let rootIndicatorFrame = null;
 let gpuRafId = null;
 let xpbdRafId = null;
@@ -621,7 +621,7 @@ function createPointMaterial({ additive = true, depthTest = true, falloffPower =
   });
 }
 
-function createLineMaterial({ additive = false } = {}) {
+function createLineMaterial({ additive = false, depthTest = true } = {}) {
   return new THREE.ShaderMaterial({
     vertexShader: `
       attribute float alpha;
@@ -644,7 +644,7 @@ function createLineMaterial({ additive = false } = {}) {
     `,
     vertexColors: true,
     transparent: true,
-    depthTest: true,
+    depthTest,
     depthWrite: false,
     blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
@@ -2123,6 +2123,22 @@ function createMesh() {
   graph.renderOrder = 2;
   scene.add(graph);
 
+  morphologyTreeLines = new THREE.LineSegments(
+    new THREE.BufferGeometry(),
+    createLineMaterial({ additive: true, depthTest: false }),
+  );
+  morphologyTreeLines.renderOrder = 4;
+  morphologyTreeLines.frustumCulled = false;
+  scene.add(morphologyTreeLines);
+
+  morphologyTreeNodes = new THREE.Points(
+    new THREE.BufferGeometry(),
+    createPointMaterial({ additive: true, depthTest: false, falloffPower: 1.1 }),
+  );
+  morphologyTreeNodes.renderOrder = 5;
+  morphologyTreeNodes.frustumCulled = false;
+  scene.add(morphologyTreeNodes);
+
   bloomPoints = new THREE.Points(new THREE.BufferGeometry(), createPointMaterial({ additive: true }));
   bloomPoints.renderOrder = 3;
   scene.add(bloomPoints);
@@ -2579,6 +2595,96 @@ function applyMorphologyOverlay(nodes, indices, meshColors, alphas) {
   return true;
 }
 
+function updateMorphologyTree(nodes, indices) {
+  const overlay = props.morphologyOverlay;
+  const clear = () => {
+    replaceLineGeometry(morphologyTreeLines, [], [], []);
+    replacePointGeometry(morphologyTreeNodes, [], [], [], []);
+  };
+  if (!overlay || !Array.isArray(overlay.facePartIds) || !Array.isArray(overlay.treeEdges)) {
+    clear();
+    return;
+  }
+  const orderedFaces = morphologyFaceOrder(nodes, indices || []);
+  if (overlay.facePartIds.length !== orderedFaces.length
+    || overlay.topologySignature !== morphologyTopologySignature(nodes, orderedFaces)) {
+    clear();
+    return;
+  }
+
+  const verticesByPart = new Map();
+  orderedFaces.forEach((face, orderIndex) => {
+    const partIndex = Number(overlay.facePartIds[orderIndex]);
+    if (!Number.isInteger(partIndex) || partIndex < 0) return;
+    if (!verticesByPart.has(partIndex)) verticesByPart.set(partIndex, new Set());
+    for (const vertex of face.vertices) verticesByPart.get(partIndex).add(vertex);
+  });
+  const centerOf = (vertexIndices) => {
+    const valid = [...vertexIndices].filter((index) => nodes[index]);
+    if (!valid.length) return null;
+    const center = valid.reduce((sum, index) => ({
+      x: sum.x + finiteOr(nodes[index].x),
+      y: sum.y + finiteOr(nodes[index].y),
+      z: sum.z + finiteOr(nodes[index].z),
+    }), { x: 0, y: 0, z: 0 });
+    return {
+      x: center.x / valid.length,
+      y: center.y / valid.length,
+      z: center.z / valid.length,
+    };
+  };
+  const centers = new Map(
+    [...verticesByPart].map(([partIndex, vertexIndices]) => [partIndex, centerOf(vertexIndices)]),
+  );
+  const nodeIndexById = new Map(nodes.map((node, index) => [String(node?.id ?? index), index]));
+  const selected = Number.isInteger(props.selectedPartIndex) ? props.selectedPartIndex : null;
+  const linePositions = [];
+  const lineColors = [];
+  const lineAlphas = [];
+  const pointPositions = [];
+  const pointColors = [];
+  const pointSizes = [];
+  const pointAlphas = [];
+
+  for (const [partIndex, center] of centers) {
+    if (!center) continue;
+    const color = MORPHOLOGY_PART_COLORS[partIndex % MORPHOLOGY_PART_COLORS.length];
+    const highlighted = selected === null || selected === partIndex;
+    pointPositions.push(center.x, center.y, center.z);
+    pointColors.push(...color);
+    pointSizes.push(selected === partIndex ? 16 : 10);
+    pointAlphas.push(highlighted ? 1 : 0.42);
+  }
+
+  for (const edge of overlay.treeEdges) {
+    const parentIndex = Number(edge.parentPartIndex);
+    const childIndex = Number(edge.childPartIndex);
+    const parent = centers.get(parentIndex);
+    const child = centers.get(childIndex);
+    if (!parent || !child) continue;
+    const loopIndices = (edge.loopVertexIds || [])
+      .map((id) => nodeIndexById.get(String(id)))
+      .filter(Number.isInteger);
+    const loopCenter = centerOf(loopIndices) || {
+      x: (parent.x + child.x) * 0.5,
+      y: (parent.y + child.y) * 0.5,
+      z: (parent.z + child.z) * 0.5,
+    };
+    const highlighted = selected === null || selected === parentIndex || selected === childIndex;
+    const color = highlighted ? [0.72, 1, 0.84] : [0.32, 0.55, 0.46];
+    const alpha = highlighted ? 0.95 : 0.28;
+    addLineSegment(linePositions, lineColors, lineAlphas, parent, loopCenter, color, alpha);
+    addLineSegment(linePositions, lineColors, lineAlphas, loopCenter, child, color, alpha);
+    pointPositions.push(loopCenter.x, loopCenter.y, loopCenter.z);
+    pointColors.push(1, 0.72, 0.22);
+    pointSizes.push(highlighted ? 7 : 5);
+    pointAlphas.push(highlighted ? 0.95 : 0.28);
+  }
+
+  replaceLineGeometry(morphologyTreeLines, linePositions, lineColors, lineAlphas);
+  replacePointGeometry(morphologyTreeNodes, pointPositions, pointColors, pointSizes, pointAlphas);
+}
+
 function resolveFlowerTint(meshColors, alphas) {
   if (!meshColors.length) return [0.35, 0.7, 0.62];
 
@@ -2940,6 +3046,7 @@ function updateMeshAppearance() {
   const topology = updateMeshTopologyStats(nodes, links);
   const { meshColors, edgeColors, alphas, edgeAlphas, nodeIndexMap } = collectNodeRenderData(nodes);
   applyMorphologyOverlay(nodes, graphData.value.indices || [], meshColors, alphas);
+  updateMorphologyTree(nodes, graphData.value.indices || []);
   const colorAttribute = mesh.geometry.attributes.color;
   const alphaAttribute = mesh.geometry.attributes.alpha;
   if (colorAttribute.array.length !== meshColors.length || alphaAttribute.array.length !== alphas.length) {
@@ -2964,6 +3071,7 @@ function updateMesh() {
   const { vertices, meshColors, edgeColors, alphas, edgeAlphas, nodeIndexMap } = collectNodeRenderData(nodes);
   const orientedIndices = orientTriangleIndices(nodes, indices || []);
   applyMorphologyOverlay(nodes, orientedIndices, meshColors, alphas);
+  updateMorphologyTree(nodes, orientedIndices);
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
@@ -3021,6 +3129,7 @@ function ticked() {
   const topology = updateMeshTopologyStats(nodes, links);
   const { meshColors, edgeColors, alphas, edgeAlphas, nodeIndexMap } = collectNodeRenderData(nodes);
   applyMorphologyOverlay(nodes, graphData.value.indices || [], meshColors, alphas);
+  updateMorphologyTree(nodes, graphData.value.indices || []);
   updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
   updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphas, mesh.geometry.attributes.normal?.array);
   updateReproductiveGeometry(nodes);

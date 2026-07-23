@@ -14,6 +14,7 @@ import {
   PLATONIC_FAMILIES,
   PRIMITIVE_FAMILIES,
   generatePrimitive,
+  generateTopologyPartReference,
   samplePrimitiveSurface,
 } from './primitive-library.mjs';
 
@@ -545,6 +546,137 @@ export function fitPrimitivePart(meshOrGraph, part, options = {}) {
   };
 }
 
+function topologyPrimitiveFamily(inputEdges, outputEdges) {
+  if (inputEdges === 0 && outputEdges === 0) return 'closed-shell';
+  if (inputEdges === 0) return 'root-junction';
+  if (inputEdges === 1 && outputEdges === 0) return 'terminal-cap';
+  if (inputEdges === 1 && outputEdges === 1) return 'tube-segment';
+  if (inputEdges === 1 && outputEdges >= 2) return 'branched-tube';
+  return 'unknown';
+}
+
+function expectedInteriorCharges(inputEdges, outputEdges) {
+  if (inputEdges === 0 && outputEdges === 0) return { positive: 12, negative: 0 };
+  return {
+    positive: inputEdges === 0 || outputEdges === 0 ? 6 : 0,
+    negative: Math.max(0, outputEdges - 1) * 6,
+  };
+}
+
+function allowedNegativeDefectVertices(inputEdges, outputEdges) {
+  if (inputEdges === 0 && outputEdges === 0) return 2;
+  if (inputEdges === 0) return Math.max(2, outputEdges * 2);
+  if (inputEdges === 1 && outputEdges >= 1) return Math.max(2, outputEdges * 2);
+  return 1;
+}
+
+export function fitTopologyPrimitivePart(meshOrGraph, part, options = {}) {
+  const topology = part?.topology;
+  if (!topology) {
+    return {
+      family: 'unknown',
+      familyGroup: 'unknown',
+      nearestFamily: 'unknown',
+      accepted: false,
+      topologyRejected: true,
+      fitScore: 0,
+      margin: 0,
+      residual: 1,
+      residuals: { contract: 1, tree: 1, manifold: 1, genus: 1, tips: 1, valence: 1 },
+      parameters: {},
+      candidates: [],
+    };
+  }
+  const inputEdges = Math.max(0, Math.round(topology.inputEdgeCount || 0));
+  const outputEdges = Math.max(0, Math.round(topology.outputEdgeCount || 0));
+  const family = topologyPrimitiveFamily(inputEdges, outputEdges);
+  const expectedLoops = inputEdges + outputEdges;
+  const expectedEuler = 2 - expectedLoops;
+  const manifoldDefects = (topology.overboundEdges || 0)
+    + (topology.vertexLinkDefects || 0)
+    + (topology.orientationDefects || 0)
+    + (topology.curvatureChargeError || 0);
+  const manifoldResidual = clamp01(manifoldDefects / 3
+    + (topology.connectedComponents === 1 ? 0 : 1)
+    + (topology.simpleBoundary ? 0 : 1));
+  const treeResidual = topology.treeMapped
+    && topology.boundaryLoopCount === expectedLoops
+    && topology.expectedBoundaryLoopCount === expectedLoops ? 0 : 1;
+  const genusResidual = clamp01(Math.abs(topology.genus || 0));
+  const eulerResidual = clamp01(Math.abs((topology.eulerCharacteristic || 0) - expectedEuler) / 2);
+  const tipResidual = clamp01((topology.unresolvedTipCount || 0) / 2);
+  const familyResidual = family === 'unknown' ? 1 : 0;
+  const contractResidual = clamp01(
+    manifoldResidual * 0.30
+    + treeResidual * 0.25
+    + genusResidual * 0.15
+    + eulerResidual * 0.15
+    + tipResidual * 0.10
+    + familyResidual * 0.05
+  );
+  const expectedCharges = expectedInteriorCharges(inputEdges, outputEdges);
+  const positiveCharge = Math.max(0, topology.positiveInteriorCharge || 0);
+  const negativeCharge = Math.max(0, topology.negativeInteriorCharge || 0);
+  const positiveExcess = Math.max(0, positiveCharge - expectedCharges.positive);
+  const negativeExcess = Math.max(0, negativeCharge - expectedCharges.negative);
+  const topologyExcessCharge = 2 * Math.min(positiveExcess, negativeExcess);
+  const allowedNegativeDefects = allowedNegativeDefectVertices(inputEdges, outputEdges);
+  const negativeDefectExcess = Math.max(
+    0,
+    (topology.negativeInteriorDefectCount || 0) - allowedNegativeDefects,
+  );
+  const combinatorialCleanliness = Math.exp(
+    -negativeDefectExcess / Math.max(1, options.defectVertexTolerance ?? 4),
+  );
+  const valenceResidual = clamp01(1 - combinatorialCleanliness);
+  const residual = clamp01(contractResidual * 0.75 + valenceResidual * 0.25);
+  const fitScore = round(Math.exp(-4 * residual));
+  const accepted = family !== 'unknown'
+    && contractResidual === 0
+    && fitScore >= (options.minimumTopologyFitScore ?? 0.70);
+  const parameters = {
+    inputs: inputEdges,
+    outputs: outputEdges,
+    boundaryLoops: expectedLoops,
+    genus: 0,
+    eulerCharacteristic: expectedEuler,
+    expectedPositiveCharge: expectedCharges.positive,
+    expectedNegativeCharge: expectedCharges.negative,
+    orientation: part.orientation || null,
+    attachments: (part.attachments || []).map((attachment) => ({
+      edgeId: attachment.edgeId,
+      role: attachment.role,
+      loopKey: attachment.loopKey,
+    })),
+  };
+  return {
+    family: accepted ? family : 'unknown',
+    familyGroup: accepted ? family : 'unknown',
+    nearestFamily: family,
+    accepted,
+    topologyRejected: contractResidual > 0,
+    fitScore,
+    margin: family === 'unknown' ? 0 : 1,
+    residual: round(residual),
+    residuals: {
+      contract: round(contractResidual),
+      tree: round(treeResidual),
+      manifold: round(manifoldResidual),
+      genus: round(genusResidual),
+      euler: round(eulerResidual),
+      tips: round(tipResidual),
+      valence: round(valenceResidual),
+      topologyExcessCharge: round(topologyExcessCharge),
+      allowedNegativeDefects,
+      negativeDefectExcess,
+      combinatorialCleanliness: round(combinatorialCleanliness),
+    },
+    parameters,
+    frame: part.orientation || null,
+    candidates: family === 'unknown' ? [] : [{ family, fitScore, residual: round(residual) }],
+  };
+}
+
 function triangleArea(mesh, faceIndex) {
   const [a, b, c] = mesh.faces[faceIndex].map((index) => mesh.nodes[index]).map((node) => [node.x, node.y, node.z]);
   return magnitude(cross(sub(b, a), sub(c, a))) * 0.5;
@@ -668,6 +800,7 @@ function publicPart(part) {
     id: String(part.id),
     regionId: part.regionId ?? part.id,
     parentId: part.parentId === null ? null : String(part.parentId),
+    childIds: (part.childIds || []).map(String),
     kind: part.kind,
     segmentIndex: part.segmentIndex ?? 0,
     family: part.family,
@@ -684,9 +817,37 @@ function publicPart(part) {
     faceCount: part.faceIndices.length,
     vertexCount: part.vertexIndices.length,
     topology: part.topology,
+    attachments: part.attachments,
+    orientation: part.orientation,
     separation: part.separation,
     frame: part.frame,
     candidates: part.candidates,
+    geometryFit: part.geometryFit,
+    topologyReference: part.topologyReference,
+  };
+}
+
+function compactTopologyReference(reference) {
+  return {
+    family: reference.family,
+    sourceFaceCount: reference.sourceFaceCount,
+    sourceVertexCount: reference.sourceVertexCount,
+    densityRatio: round(reference.densityRatio),
+    nodes: reference.nodes.map((node) => [
+      round(node.x),
+      round(node.y),
+      round(node.z),
+    ]),
+    indices: reference.indices,
+    openings: reference.openings.map((opening, index) => ({
+      id: `${opening.role}-${index}`,
+      role: opening.role,
+      edgeId: opening.edgeId,
+      loopKey: opening.loopKey,
+      sourceVertexCount: opening.sourceVertexCount,
+      vertexIndices: opening.vertexIndices,
+      direction: opening.direction,
+    })),
   };
 }
 
@@ -706,28 +867,33 @@ export function analyzeMorphology(graph, options = {}) {
     });
   const decomposition = segmentSurfaceParts(mesh, options.segmentation);
   const parts = decomposition.regions.map((part) => {
-    const primitiveFit = fitPrimitivePart(mesh, part, options.fit);
-    const tipCount = part.topology?.tipCount || 0;
-    const maximumTips = part.kind === 'body'
-      ? Math.max(1, part.topology?.boundaryLoopCount || 0)
-      : 1;
-    const topologyValid = part.topology?.valid !== false
-      && tipCount <= maximumTips
-      && !(part.kind === 'terminal' && tipCount !== 1)
-      && !(part.kind === 'branch' && part.topology?.boundaryLoopCount > 2);
-    const fit = primitiveFit.accepted && !topologyValid
-      ? {
-          ...primitiveFit,
-          family: 'unknown',
-          familyGroup: 'unknown',
-          parameters: {},
-          accepted: false,
-          topologyRejected: true,
-        }
-      : primitiveFit;
+    const geometryFit = options.geometryDiagnostics === false
+      ? null
+      : fitPrimitivePart(mesh, part, options.fit);
+    const topologyFit = fitTopologyPrimitivePart(mesh, part, options.topologyFit);
+    const topologyReference = options.includeTopologyReference === false
+      ? null
+      : compactTopologyReference(generateTopologyPartReference(
+          mesh,
+          part,
+          topologyFit.nearestFamily,
+          topologyFit.parameters,
+        ));
     return {
       ...part,
-      ...fit,
+      ...topologyFit,
+      topologyReference,
+      geometryFit: geometryFit ? {
+        family: geometryFit.family,
+        familyGroup: geometryFit.familyGroup,
+        nearestFamily: geometryFit.nearestFamily,
+        accepted: geometryFit.accepted,
+        fitScore: geometryFit.fitScore,
+        margin: geometryFit.margin,
+        residual: geometryFit.residual,
+        residuals: geometryFit.residuals,
+        parameters: geometryFit.parameters,
+      } : null,
       area: part.faceIndices.reduce((sum, face) => sum + triangleArea(mesh, face), 0),
     };
   });
@@ -740,50 +906,55 @@ export function analyzeMorphology(graph, options = {}) {
     : 0;
   const lowerQuartile = quantile(classified.map((part) => part.fitScore), 0.25);
   const canonicality = clamp01(classifiedAreaRatio * (0.7 * weightedFit + 0.3 * lowerQuartile));
-  const potentialCanonicality = parts.reduce((sum, part) => {
-    const tipCount = part.topology?.tipCount || 0;
-    const allowedTips = part.kind === 'body'
-      ? Math.max(1, part.topology?.boundaryLoopCount || 0)
-      : 1;
-    const terminalCoherence = part.kind === 'terminal' && tipCount !== 1 ? 0 : 1;
-    const tipCoherence = terminalCoherence * Math.min(1, allowedTips / Math.max(1, tipCount));
-    const topologyCoherence = part.topology?.valid === false ? 0 : tipCoherence;
-    const fitPotential = clamp01((part.fitScore - 0.30) / 0.35);
-    return sum + fitPotential * topologyCoherence * part.area;
-  }, 0) / Math.max(EPSILON, totalArea);
+  const potentialCanonicality = parts.reduce((sum, part) => (
+    sum + part.fitScore * part.area
+  ), 0) / Math.max(EPSILON, totalArea);
+  const treeMapping = parts.reduce((sum, part) => (
+    sum + (part.topology?.treeMapped ? 1 : 0) * part.area
+  ), 0) / Math.max(EPSILON, totalArea);
+  const valenceCleanliness = parts.reduce((sum, part) => (
+    sum + (part.residuals?.combinatorialCleanliness || 0) * part.area
+  ), 0) / Math.max(EPSILON, totalArea);
   const wholeFrame = principalFrame(mesh.nodes.map((node) => [node.x, node.y, node.z]));
   const symmetry = detectSymmetry(mesh, parts, wholeFrame);
   const repetition = repetitionScore(parts);
   const interfaces = interfaceScore(mesh, parts);
   const convergence = clamp01(options.convergence ?? 1);
-  const convergenceWeight = clamp01(options.convergenceWeight ?? 0.25);
-  const symmetryWeight = clamp01(options.symmetryWeight ?? 0.30);
-  const repetitionWeight = clamp01(options.repetitionWeight ?? 0.20);
-  const quality = 100 * canonicality
-    * (0.75 + 0.25 * interfaces)
-    * (1 - convergenceWeight + convergenceWeight * convergence)
-    * (1 - symmetryWeight + symmetryWeight * symmetry.score)
-    * (repetition.evidence ? 1 - repetitionWeight + repetitionWeight * repetition.score : 1);
-  const selectionQuality = 100 * potentialCanonicality
-    * (0.75 + 0.25 * interfaces)
-    * (1 - convergenceWeight + convergenceWeight * convergence)
-    * (1 - symmetryWeight + symmetryWeight * symmetry.score)
-    * (repetition.evidence ? 1 - repetitionWeight + repetitionWeight * repetition.score : 1);
+  const quality = 100 * canonicality;
+  const selectionQuality = 100 * potentialCanonicality;
   const terminalCount = decomposition.retainedTerminals;
   const terminalBucket = terminalCount >= 9 ? '9+' : String(terminalCount);
   const bodyFamily = modalFamily(parts, 'body');
   const terminalFamily = modalFamily(parts, 'terminal');
+  const maximumOutputDegree = Math.max(0, ...parts.map((part) => part.topology?.outputEdgeCount || 0));
   const niche = {
     bodyFamily,
     terminalFamily,
     terminalCount: terminalBucket,
-    symmetry: symmetry.class,
-    aspect: aspectClass(wholeFrame),
+    treeDepth: decomposition.tree.maximumDepth >= 5 ? '5+' : String(decomposition.tree.maximumDepth),
+    branching: maximumOutputDegree >= 4 ? '4+'
+      : maximumOutputDegree === 3 ? 'ternary'
+        : maximumOutputDegree === 2 ? 'binary'
+          : 'linear',
   };
   const facePart = Array(mesh.faces.length).fill(-1);
   parts.forEach((part, partIndex) => part.faceIndices.forEach((face) => { facePart[face] = partIndex; }));
   const orderedFacePartIds = canonicalFaceOrder(mesh).map(({ index }) => facePart[index]);
-  const hardEligible = integrity.eligible && (geometry?.eligible ?? true);
+  const partIndexById = new Map(parts.map((part, index) => [String(part.id), index]));
+  const overlayTreeEdges = decomposition.tree.edges.map((edge) => {
+    const parentPartIndex = partIndexById.get(String(edge.parentId));
+    const childPartIndex = partIndexById.get(String(edge.childId));
+    const parent = parts[parentPartIndex];
+    const attachment = parent?.attachments.find((candidate) => candidate.edgeId === edge.id);
+    return {
+      id: edge.id,
+      parentPartIndex,
+      childPartIndex,
+      loopKey: edge.loopKey,
+      loopVertexIds: attachment?.loop?.vertexIds || [],
+    };
+  }).filter((edge) => Number.isInteger(edge.parentPartIndex) && Number.isInteger(edge.childPartIndex));
+  const hardEligible = integrity.eligible;
   const minimumPromotionArea = options.minimumPromotionClassifiedAreaRatio ?? 0.08;
   const minimumArchiveArea = options.minimumArchiveClassifiedAreaRatio ?? 0.35;
   const minimumArchiveCanonicality = options.minimumArchiveCanonicality ?? 0.20;
@@ -794,11 +965,11 @@ export function analyzeMorphology(graph, options = {}) {
     && classifiedAreaRatio >= minimumArchiveArea
     && canonicality >= minimumArchiveCanonicality;
   const morphologyReasons = [];
-  if (!classified.length) morphologyReasons.push('no-canonical-parts');
-  else if (classifiedAreaRatio < minimumArchiveArea) morphologyReasons.push('insufficient-canonical-area');
-  if (classified.length && canonicality < minimumArchiveCanonicality) morphologyReasons.push('weak-canonical-fit');
+  if (!classified.length) morphologyReasons.push('no-canonical-topology-parts');
+  else if (classifiedAreaRatio < minimumArchiveArea) morphologyReasons.push('insufficient-canonical-topology-area');
+  if (classified.length && canonicality < minimumArchiveCanonicality) morphologyReasons.push('weak-topology-fit');
   return {
-    version: 3,
+    version: 5,
     integrity: {
       ...integrity,
       mesh: undefined,
@@ -806,16 +977,20 @@ export function analyzeMorphology(graph, options = {}) {
       hardEligible,
       promotionEligible,
       archiveEligible,
-      reasons: [...integrity.reasons, ...(geometry?.reasons || []), ...morphologyReasons],
+      reasons: [...integrity.reasons, ...morphologyReasons],
     },
     scores: {
       quality: round(hardEligible ? quality : 0),
       selectionQuality: round(hardEligible ? selectionQuality : 0),
       canonicality: round(canonicality),
+      topologyCanonicality: round(canonicality),
       potentialCanonicality: round(potentialCanonicality),
       classifiedAreaRatio: round(classifiedAreaRatio),
       areaWeightedFit: round(weightedFit),
       lowerQuartileFit: round(lowerQuartile),
+      treeMapping: round(treeMapping),
+      valenceCleanliness: round(valenceCleanliness),
+      combinatorialCleanliness: round(valenceCleanliness),
       interface: interfaces,
       convergence: round(convergence),
       symmetry: symmetry.score,
@@ -832,21 +1007,29 @@ export function analyzeMorphology(graph, options = {}) {
       rawTerminalCandidates: decomposition.rawTerminalCandidates,
       minimumTipPersistence: decomposition.minimumTipPersistence,
       minimumTipFaces: decomposition.minimumTipFaces,
+      minimumTipArea: decomposition.minimumTipArea,
       contoursTested: decomposition.contoursTested,
       simpleLoopContours: decomposition.simpleLoopContours,
+      branchyContoursAccepted: decomposition.branchyContoursAccepted,
       branchyContoursRejected: decomposition.branchyContoursRejected,
       tiplessContoursRejected: decomposition.tiplessContoursRejected,
       neckCandidates: decomposition.neckCandidates,
+      contourBranches: decomposition.contourBranches,
+      initiallySelectedNecks: decomposition.initiallySelectedNecks,
       acceptedNecks: decomposition.acceptedNecks,
       minimumPartFaces: decomposition.minimumPartFaces,
       minimumRootFaces: decomposition.minimumRootFaces,
+      minimumPartArea: decomposition.minimumPartArea,
+      minimumRootArea: decomposition.minimumRootArea,
       retainedTerminals: decomposition.retainedTerminals,
       partCount: parts.length,
+      tree: decomposition.tree,
     },
     parts: parts.map(publicPart),
     overlay: {
       topologySignature: topologySignature(mesh),
       facePartIds: orderedFacePartIds,
+      treeEdges: overlayTreeEdges,
     },
     _parts: parts,
     _frame: wholeFrame,
@@ -870,7 +1053,7 @@ export function developmentalConvergence(analyses) {
 
 export function morphologyNicheKey(morphology) {
   const niche = morphology?.niche || {};
-  return [niche.bodyFamily, niche.terminalFamily, niche.terminalCount, niche.symmetry, niche.aspect].join('/');
+  return [niche.bodyFamily, niche.terminalFamily, niche.terminalCount, niche.treeDepth, niche.branching].join('/');
 }
 
 export function compactMorphology(morphology, includeOverlay = false) {

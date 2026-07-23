@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {
+  analyzeSurfacePatchTopology,
   buildSurfaceMesh,
   segmentSurfaceParts,
   topologySignature,
@@ -10,10 +11,14 @@ import {
   PLATONIC_FAMILIES,
   PRIMITIVE_FAMILIES,
   generatePrimitive,
+  generateTopologyPartReference,
+  generateTopologyTreePrimitive,
+  subdividePrimitiveTopology,
 } from './evolution/primitive-library.mjs';
 import {
   analyzeMorphology,
   fitPrimitivePart,
+  fitTopologyPrimitivePart,
   morphologyNicheKey,
 } from './evolution/primitive-fit.mjs';
 import {
@@ -154,6 +159,128 @@ function triangularBipyramidFixture() {
   return { nodes, links: [], indices: orientTriangleIndices(nodes, faces.flat()) };
 }
 
+function edgeFlippedFixture(graph, flips = 12) {
+  const faces = [];
+  for (let offset = 0; offset + 2 < graph.indices.length; offset += 3) {
+    faces.push(graph.indices.slice(offset, offset + 3));
+  }
+  const edgeKey = (left, right) => left < right ? `${left}:${right}` : `${right}:${left}`;
+  const blocked = new Set();
+  for (let flip = 0; flip < flips; flip++) {
+    const incidents = new Map();
+    for (let faceIndex = 0; faceIndex < faces.length; faceIndex++) {
+      for (let edge = 0; edge < 3; edge++) {
+        const key = edgeKey(faces[faceIndex][edge], faces[faceIndex][(edge + 1) % 3]);
+        if (!incidents.has(key)) incidents.set(key, []);
+        incidents.get(key).push(faceIndex);
+      }
+    }
+    for (const [key, adjacentFaces] of incidents) {
+      if (adjacentFaces.length !== 2
+        || blocked.has(key)
+        || adjacentFaces.some((face) => blocked.has(`face:${face}`))) continue;
+      const [left, right] = key.split(':').map(Number);
+      const oppositeLeft = faces[adjacentFaces[0]].find((vertex) => vertex !== left && vertex !== right);
+      const oppositeRight = faces[adjacentFaces[1]].find((vertex) => vertex !== left && vertex !== right);
+      const replacement = edgeKey(oppositeLeft, oppositeRight);
+      if (oppositeLeft === oppositeRight || incidents.has(replacement)) continue;
+      faces[adjacentFaces[0]] = [oppositeLeft, oppositeRight, left];
+      faces[adjacentFaces[1]] = [oppositeRight, oppositeLeft, right];
+      blocked.add(replacement);
+      blocked.add(`face:${adjacentFaces[0]}`);
+      blocked.add(`face:${adjacentFaces[1]}`);
+      break;
+    }
+  }
+  return {
+    ...graph,
+    indices: orientTriangleIndices(graph.nodes, faces.flat()),
+  };
+}
+
+function topologyTreeOptions() {
+  return {
+    minimumRegionFaces: 4,
+    minimumPartFaceRatio: 0,
+    minimumPartAreaRatio: 0,
+    minimumRootFaceRatio: 0,
+    minimumRootAreaRatio: 0,
+    minimumTipFaces: 2,
+    minimumTipFaceRatio: 0,
+    minimumTipAreaRatio: 0,
+    minimumTipPersistenceLevels: 1,
+    minimumTipPersistenceRatio: 0,
+    maximumParts: 32,
+    minimumBandFaces: 1,
+  };
+}
+
+function topologyFamilyHistogram(decomposition) {
+  const counts = new Map();
+  for (const region of decomposition.regions) {
+    const family = fitTopologyPrimitivePart(decomposition.mesh, region).family;
+    counts.set(family, (counts.get(family) || 0) + 1);
+  }
+  return Object.fromEntries([...counts].sort(([left], [right]) => left.localeCompare(right)));
+}
+
+for (const contract of [
+  { family: 'closed-shell', inputs: 0, outputs: 0 },
+  { family: 'root-junction', inputs: 0, outputs: 2 },
+  { family: 'terminal-cap', inputs: 1, outputs: 0 },
+  { family: 'tube-segment', inputs: 1, outputs: 1 },
+  { family: 'branched-tube', inputs: 1, outputs: 3 },
+  { family: 'branched-tube', inputs: 1, outputs: 8 },
+]) {
+  const attachments = [
+    ...Array.from({ length: contract.inputs }, (_, index) => ({
+      edgeId: `in:${index}`,
+      loopKey: `in-loop:${index}`,
+      role: 'inlet',
+      loop: { vertexCount: 6 + index },
+    })),
+    ...Array.from({ length: contract.outputs }, (_, index) => ({
+      edgeId: `out:${index}`,
+      loopKey: `out-loop:${index}`,
+      role: 'outlet',
+      loop: { vertexCount: 5 + index % 3 },
+    })),
+  ];
+  const sourceFaceCount = Math.max(64, attachments.length * 18);
+  const sourceVertexCount = Math.max(34, Math.round(sourceFaceCount * 0.6));
+  const reference = generateTopologyPartReference(null, {
+    faceIndices: Array.from({ length: sourceFaceCount }, (_, index) => index),
+    vertexIndices: Array.from({ length: sourceVertexCount }, (_, index) => index),
+    attachments,
+  }, contract.family, {
+    inputs: contract.inputs,
+    outputs: contract.outputs,
+    attachments,
+  });
+  const topology = analyzeSurfacePatchTopology(reference);
+  assert.equal(reference.family, contract.family);
+  assert.equal(reference.sourceFaceCount, sourceFaceCount);
+  assert.equal(reference.sourceVertexCount, sourceVertexCount);
+  assert.equal(reference.openings.length, attachments.length);
+  assert.equal(topology.connectedComponents, 1);
+  assert.equal(topology.loopCount, attachments.length);
+  assert.equal(topology.eulerCharacteristic, 2 - attachments.length);
+  assert.equal(topology.genus, 0);
+  assert.equal(topology.simpleBoundary, true);
+  assert.equal(topology.overboundEdges, 0);
+  assert.equal(topology.vertexLinkDefects, 0);
+  assert.equal(topology.orientationDefects, 0);
+  assert.ok(reference.densityRatio >= 0.65 && reference.densityRatio <= 1.45);
+  for (const attachment of attachments) {
+    const opening = reference.openings.find((candidate) => candidate.edgeId === attachment.edgeId);
+    assert.ok(opening);
+    assert.equal(opening.loopKey, attachment.loopKey);
+    assert.equal(opening.role, attachment.role);
+    assert.equal(opening.sourceVertexCount, attachment.loop.vertexCount);
+    assert.ok(opening.vertexIndices.length >= 3);
+  }
+}
+
 for (const family of PRIMITIVE_FAMILIES) {
   const graph = generatePrimitive(family, referenceParameters(family));
   const topology = validateSurfaceTopology(graph, { minimumVertices: 0, maximumVertices: 10_000 });
@@ -206,6 +333,120 @@ for (const family of PRIMITIVE_FAMILIES) {
 }
 
 {
+  const specification = {
+    children: [
+      {
+        children: [
+          {},
+          {
+            children: [{}, {}],
+          },
+        ],
+      },
+      {},
+    ],
+  };
+  const graph = generateTopologyTreePrimitive(specification, { branchLength: 5 });
+  const topology = validateSurfaceTopology(graph, { minimumVertices: 0, maximumVertices: 10_000 });
+  assert.equal(topology.eligible, true, `tree primitive must remain one closed sphere-like surface: ${topology.reasons}`);
+
+  const decomposition = segmentSurfaceParts(graph, topologyTreeOptions());
+  assert.equal(decomposition.tree.valid, true, 'nested branch regions must form one valid rooted tree');
+  assert.ok(decomposition.tree.maximumDepth >= 3, 'recursive branches must survive as multiple tree levels');
+  assert.ok(decomposition.tree.branchNodes >= 2, 'recursive fixture must retain more than one junction node');
+  assert.equal(decomposition.tree.edgeCount, decomposition.regions.length - 1);
+  assert.ok(
+    decomposition.regions.some((region) => region.parentId !== null && region.topology.outputEdgeCount >= 2),
+    'a nested non-root branched-tube region must be materialized',
+  );
+
+  for (const region of decomposition.regions) {
+    const expectedLoops = region.topology.inputEdgeCount + region.topology.outputEdgeCount;
+    assert.equal(region.topology.boundaryLoopCount, expectedLoops, 'every tree edge must map to one region boundary loop');
+    assert.equal(region.topology.eulerCharacteristic, 2 - expectedLoops, 'region Euler characteristic must match its tree degree');
+    assert.equal(region.topology.genus, 0, 'canonical tree regions cannot contain handles');
+    assert.equal(region.topology.treeMapped, true, 'region attachment loops must map bijectively to tree edges');
+    const fit = fitTopologyPrimitivePart(decomposition.mesh, region);
+    assert.equal(fit.accepted, true, `${region.kind} should match its topology primitive`);
+    if (region.topology.inputEdgeCount === 1 && region.topology.outputEdgeCount >= 2) {
+      assert.equal(fit.family, 'branched-tube');
+      assert.equal(fit.parameters.outputs, region.topology.outputEdgeCount);
+    }
+  }
+
+  for (const edge of decomposition.tree.edges) {
+    const parent = decomposition.regions.find((region) => String(region.id) === String(edge.parentId));
+    const child = decomposition.regions.find((region) => String(region.id) === String(edge.childId));
+    assert.ok(parent.attachments.some((attachment) => attachment.edgeId === edge.id && attachment.loopKey === edge.loopKey));
+    assert.ok(child.attachments.some((attachment) => attachment.edgeId === edge.id && attachment.loopKey === edge.loopKey));
+  }
+
+  const dense = subdividePrimitiveTopology(graph, 1);
+  const denseDecomposition = segmentSurfaceParts(dense, topologyTreeOptions());
+  assert.equal(denseDecomposition.tree.valid, true);
+  assert.deepEqual(
+    topologyFamilyHistogram(denseDecomposition),
+    topologyFamilyHistogram(decomposition),
+    'triangle subdivision must not change topology primitive classification',
+  );
+  const morphologyOptions = {
+    minimumVertices: 0,
+    maximumVertices: 10_000,
+    geometryValidation: false,
+    segmentation: topologyTreeOptions(),
+  };
+  const morphology = analyzeMorphology(graph, morphologyOptions);
+  const denseMorphology = analyzeMorphology(dense, morphologyOptions);
+  assert.equal(
+    morphology.overlay.treeEdges.length,
+    morphology.decomposition.tree.edgeCount,
+    'the renderer overlay must expose every region-tree edge',
+  );
+  for (const edge of morphology.overlay.treeEdges) {
+    assert.ok(edge.loopVertexIds.length >= 3, 'tree overlays must retain the mapped attachment-loop vertices');
+  }
+  assert.equal(
+    denseMorphology.scores.topologyCanonicality,
+    morphology.scores.topologyCanonicality,
+    'triangle density cannot affect topology-only canonicality',
+  );
+  for (const part of morphology.parts) {
+    const reference = part.topologyReference;
+    const referenceTopology = analyzeSurfacePatchTopology({
+      nodes: reference.nodes.map(([x, y, z], id) => ({ id, x, y, z })),
+      links: [],
+      indices: reference.indices,
+    });
+    assert.equal(reference.family, part.nearestFamily);
+    assert.equal(reference.sourceFaceCount, part.faceCount);
+    assert.equal(reference.sourceVertexCount, part.vertexCount);
+    assert.ok(
+      reference.densityRatio >= 0.65 && reference.densityRatio <= 1.45,
+      `canonical reference density must track its region: ${reference.densityRatio}`,
+    );
+    assert.equal(reference.openings.length, part.attachments.length);
+    assert.equal(referenceTopology.connectedComponents, 1);
+    assert.equal(referenceTopology.loopCount, part.attachments.length);
+    assert.equal(referenceTopology.eulerCharacteristic, 2 - part.attachments.length);
+    assert.equal(referenceTopology.genus, 0);
+    assert.equal(referenceTopology.simpleBoundary, true);
+    assert.equal(referenceTopology.overboundEdges, 0);
+    assert.equal(referenceTopology.vertexLinkDefects, 0);
+    assert.equal(referenceTopology.orientationDefects, 0);
+    for (const attachment of part.attachments) {
+      const opening = reference.openings.find((candidate) => (
+        candidate.edgeId === attachment.edgeId
+        && candidate.loopKey === attachment.loopKey
+        && candidate.role === attachment.role
+      ));
+      assert.ok(opening, 'the generated reference must preserve the selected region tree-edge mapping');
+      assert.equal(opening.sourceVertexCount, attachment.loop.vertexCount);
+      assert.ok(opening.vertexIndices.length >= 3);
+    }
+  }
+}
+
+{
   const graph = neckedRevolutionFixture();
   const topology = validateSurfaceTopology(graph, { minimumVertices: 0, maximumVertices: 10_000 });
   assert.equal(topology.eligible, true, `necked revolution must remain a closed sphere-like surface: ${topology.reasons}`);
@@ -234,13 +475,16 @@ for (const family of PRIMITIVE_FAMILIES) {
     segmentation: { minimumRegionFaces: 48, minimumBandFaces: 1 },
   });
   assert.equal(morphology.decomposition.partCount, 2);
-  assert.ok(
-    morphology.parts.some((part) => part.accepted && part.familyGroup !== 'platonic'),
-    'a smooth connected lobe should retain non-platonic primitive evidence',
-  );
-  assert.ok(
-    morphology.parts.every((part) => !part.accepted || part.familyGroup !== 'platonic'),
-    'smooth ring normals must not masquerade as Platonic face clusters',
+  assert.deepEqual(
+    new Set(morphology.parts.map((part) => part.family)),
+    new Set(['root-junction', 'terminal-cap']),
+    `a one-edge tree must map to a root junction and terminal cap: ${JSON.stringify(morphology.parts.map((part) => ({
+      kind: part.kind,
+      nearest: part.nearestFamily,
+      fit: part.fitScore,
+      residuals: part.residuals,
+      topology: part.topology,
+    })))}`,
   );
   assert.equal(morphology.integrity.archiveEligible, true);
   assert.ok(morphology.scores.selectionQuality >= morphology.scores.quality);
@@ -285,15 +529,49 @@ for (const family of PRIMITIVE_FAMILIES) {
     maximumVertices: 10_000,
     geometryValidation: false,
     segmentation: {
-      minimumRegionFaces: 12,
-      minimumPartFaceRatio: 0.025,
-      minimumTipFaces: 4,
+      maximumParts: 1,
       minimumBandFaces: 1,
     },
   });
+  assert.equal(morphology.parts.length, 1);
+  assert.equal(morphology.parts[0].accepted, true, 'geometry distortion cannot reject a clean closed-shell topology');
+  assert.equal(morphology.parts[0].family, 'closed-shell');
+  assert.equal(morphology.parts[0].geometryFit.accepted, false, 'geometric family fit remains diagnostic');
+}
+
+{
+  const graph = generatePrimitive('ellipsoid', { radii: [1, 1.6, 0.55] });
+  const irregular = edgeFlippedFixture(graph);
+  const options = {
+    minimumVertices: 0,
+    maximumVertices: 10_000,
+    geometryValidation: false,
+    geometryDiagnostics: false,
+    includeTopologyReference: false,
+    segmentation: {
+      maximumParts: 1,
+      minimumRegionFaces: 4,
+      minimumPartFaceRatio: 0,
+      minimumTipFaces: 1,
+      minimumTipFaceRatio: 0,
+      minimumTipAreaRatio: 0,
+      minimumBandFaces: 1,
+    },
+  };
+  const canonical = analyzeMorphology(graph, options);
+  const disturbed = analyzeMorphology(irregular, options);
+  const subdivided = analyzeMorphology(subdividePrimitiveTopology(irregular, 1), options);
+  assert.equal(canonical.parts[0].fitScore, 1, 'regular sampling singularities belong to the canonical reference');
+  assert.equal(disturbed.integrity.hardEligible, true, 'legal edge flips must preserve global surface topology');
+  assert.equal(disturbed.parts[0].nearestFamily, 'closed-shell');
   assert.ok(
-    morphology.parts.every((part) => !part.accepted),
-    'rough contour regions must not become false primitive classifications',
+    disturbed.parts[0].fitScore < canonical.parts[0].fitScore,
+    'distributed combinatorial defects must reduce topology primitive closeness',
+  );
+  assert.equal(
+    subdivided.parts[0].fitScore,
+    disturbed.parts[0].fitScore,
+    'uniform face subdivision cannot change combinatorial topology cleanliness',
   );
 }
 
@@ -337,15 +615,20 @@ for (const family of PRIMITIVE_FAMILIES) {
   assert.equal(morphology.integrity.hardEligible, true);
   assert.equal(morphology.integrity.promotionEligible, true);
   assert.equal(morphology.integrity.archiveEligible, true);
-  assert.equal(morphology.niche.bodyFamily, 'ellipsoid');
+  assert.equal(morphology.niche.bodyFamily, 'closed-shell');
+  assert.equal(morphology.parts[0].topologyReference.sourceFaceCount, graph.indices.length / 3);
+  assert.equal(morphology.parts[0].topologyReference.sourceVertexCount, graph.nodes.length);
+  assert.ok(morphology.parts[0].topologyReference.densityRatio >= 0.65);
+  assert.ok(morphology.parts[0].topologyReference.densityRatio <= 1.45);
+  assert.equal(morphology.parts[0].topologyReference.openings.length, 0);
   assert.ok(morphology.scores.quality > 0);
   assert.ok(morphology.scores.selectionQuality >= morphology.scores.quality);
   assert.ok(morphology.symmetry.mappingCoverage >= 0.75);
   assert.equal(morphology.overlay.topologySignature, topologySignature(graph));
   assert.equal(morphology.overlay.facePartIds.length, graph.indices.length / 3);
 
-  const configHash = evolutionConfigHash({ evaluatorVersion: 12, test: true });
-  assert.equal(configHash, evolutionConfigHash({ test: true, evaluatorVersion: 12 }), 'config hashes must ignore object key order');
+  const configHash = evolutionConfigHash({ evaluatorVersion: 13, test: true });
+  assert.equal(configHash, evolutionConfigHash({ test: true, evaluatorVersion: 13 }), 'config hashes must ignore object key order');
   const archive = new MapElitesArchive(configHash);
   const elite = {
     id: 'ellipsoid',

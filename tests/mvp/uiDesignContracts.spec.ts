@@ -5,7 +5,9 @@ import guideHtmlSource from '../../guide.html?raw';
 import logoSource from '../../public/logo.svg?raw';
 import baseCssSource from '../../src/assets/base.css?raw';
 import chemicalRendererSource from '../../src/components/ChemicalRenderer.vue?raw';
+import flowerRendererSource from '../../src/components/FlowerRenderer.vue?raw';
 import evolutionTabSource from '../../src/components/evolution/EvolutionTab.vue?raw';
+import topologyPrimitivePreviewSource from '../../src/components/evolution/TopologyPrimitivePreview.vue?raw';
 import gardenSource from '../../src/components/GardenTab.vue?raw';
 import actionButtonsSource from '../../src/components/lab/ActionButtons.vue?raw';
 import genotypeViewerSource from '../../src/components/lab/GenotypeViewer.vue?raw';
@@ -96,12 +98,21 @@ describe('mobile UI design contracts', () => {
     expect(evolutionTabSource).toMatch(/const livePreviewCandidate = computed[\s\S]*status\.value\?\.champion[\s\S]*status\.value\?\.current/);
     expect(evolutionTabSource).toContain("if (status.value) return Array.isArray(liveBest) ? liveBest : []");
     expect(evolutionTabSource).toMatch(/unclassified[\s\S]*nearest \$\{part\?\.nearestFamily/);
-    expect(evolutionTabSource).toMatch(/facet \$\{formatPercent\(1 - Number\(part\?\.residuals\?\.facet/);
+    expect(evolutionTabSource).toMatch(/shape nearest \$\{fit\.nearestFamily[\s\S]*diagnostic/);
     expect(evolutionTabSource).toMatch(/All regions[\s\S]*selectedParts\.length === 1 \? 'region' : 'regions'/);
-    expect(evolutionTabSource).toMatch(/neck \{\{ formatRatio\(part\.separation\.rootExpansionRatio\)/);
+    expect(evolutionTabSource).toMatch(/part\.separation\.evidence[\s\S]*mapped loop/);
     expect(evolutionTabSource).toMatch(/rawTipCount > 1[\s\S]*persistent \/ \{\{ part\.topology\.rawTipCount \}\} raw tips[\s\S]*branchy/);
     expect(evolutionTabSource).toMatch(/archiveEligible[\s\S]*hardEligible \? 'fit gate' : 'topology'/);
-    expect(evolutionTabSource).not.toMatch(/\.part-row\.terminal\s*\{[^}]*pl-4/);
+    expect(evolutionTabSource).toContain('<TopologyPrimitivePreview');
+    expect(evolutionTabSource).toMatch(/--part-depth[\s\S]*partDepth\(part\)/);
+    expect(topologyPrimitivePreviewSource).toContain('new THREE.Mesh');
+    expect(topologyPrimitivePreviewSource).toContain('new THREE.WireframeGeometry');
+    expect(topologyPrimitivePreviewSource).toContain('opening.role === \'inlet\'');
+    expect(topologyPrimitivePreviewSource).toContain('OrbitControls');
+    expect(topologyPrimitivePreviewSource).toMatch(/reference\.nodes[\s\S]*reference\.indices/);
+    expect(flowerRendererSource).toMatch(/morphologyTreeLines[\s\S]*morphologyTreeNodes/);
+    expect(flowerRendererSource).toMatch(/overlay\.treeEdges[\s\S]*edge\.loopVertexIds/);
+    expect(flowerRendererSource).toMatch(/parent, loopCenter[\s\S]*loopCenter, child/);
   });
 
   it('lets the shell own vertical safe areas and page height', () => {

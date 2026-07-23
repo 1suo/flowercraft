@@ -1193,7 +1193,9 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'minimumFitMargin: 0.03',
     'promotionCandidates',
     'writeArchiveCheckpoint',
-    'primitive-map-elites-v1',
+    'topology-tree-map-elites-v2',
+    'reeb-tree-contract-v2-defect-dispersion',
+    'root-geodesic-reeb-tree-v1',
   ]) {
     assert.ok(evaluatorSource.includes(token), `primitive morphology evolution should include ${token}`);
   }
@@ -1208,14 +1210,14 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'criteriaArgs',
     'target-vertices',
     'max-age',
-    'symmetry-weight',
-    'repetition-weight',
   ]) {
     assert.ok(viteConfigSource.includes(token), `evolution control primitive criteria should include ${token}`);
   }
   const evolutionTabSource = readFileSync(new URL('../src/components/evolution/EvolutionTab.vue', import.meta.url), 'utf8');
   assert.ok(evolutionTabSource.includes("viewMode === 'parts'"), 'Evolution tab should expose part coloring');
   assert.ok(evolutionTabSource.includes(':selected-part-index'), 'Evolution tab should pass selected part highlighting to the renderer');
+  assert.ok(evolutionTabSource.includes('<TopologyPrimitivePreview'), 'Evolution tab should render the selected topology primitive');
+  assert.ok(!evolutionTabSource.includes('symmetryWeight'), 'geometry symmetry cannot be an evolution control');
 }
 
 {
