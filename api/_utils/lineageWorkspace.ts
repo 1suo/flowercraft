@@ -29,7 +29,12 @@ export function chainCompositionRef(db: any, nodeId: string, contextId: string) 
   return db.collection(CHAIN_COMPOSITION_COLLECTION).doc(compositionId(nodeId, contextId));
 }
 
-export function contextLink(contextId: string, kind = CONTEXT_LINK_KIND.EXPLICIT, parentNodeId: string | null = null, linkedAt = Date.now()) {
+export function contextLink(
+  contextId: string,
+  kind: 'explicit' | 'inherited' = CONTEXT_LINK_KIND.EXPLICIT,
+  parentNodeId: string | null = null,
+  linkedAt = Date.now(),
+) {
   return {
     contextId: String(contextId),
     kind,

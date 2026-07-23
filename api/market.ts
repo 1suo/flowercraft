@@ -53,7 +53,7 @@ function sortNodes(nodes: any[], sort: string) {
 function marketNodeForUser(node: any, userId: string, genotype: any, lineageObject: any, contextObject: any) {
   const contextId = String(node.contextId || node.effectiveContextId || '');
   const linked = compositionChainLink(lineageObject, contextId);
-  let exactObject = null;
+  let exactObject: any = null;
   if (linked?.tonDnaId === Number(node.tonDnaId)
     && normalizeContextLinks(lineageObject?.contextLinks).some((link) => link.contextId === contextId)) {
     try { exactObject = createLineageObject({ ...lineageObject, selectedContextId: contextId }); }

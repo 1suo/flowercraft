@@ -672,7 +672,7 @@ export async function tonGraphScope(centerDnaId: number) {
   }
   let frontier = [centerDnaId];
   for (let depth = 0; depth < 2; depth += 1) {
-    const next = [];
+    const next: number[] = [];
     for (const record of records) {
       if (!(record.parentTonDnaIds || []).some((id: number) => frontier.includes(Number(id)))) continue;
       selected.set(Number(record.tonDnaId), record);

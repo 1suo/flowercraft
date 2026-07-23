@@ -100,6 +100,11 @@ export function normalizeChainLinks(value) {
   return [...byContext.values()];
 }
 
+/**
+ * @param {any} value
+ * @param {any} [selectedContextId]
+ * @param {any} [legacyPreview]
+ */
 function normalizePreviewsByContext(value, selectedContextId = '', legacyPreview = null) {
   const previews = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   const normalized = {};
@@ -113,6 +118,7 @@ function normalizePreviewsByContext(value, selectedContextId = '', legacyPreview
   return normalized;
 }
 
+/** @param {Record<string, any>} [options] */
 export function createLineageObject({
   nodeId,
   ownerUserId,
@@ -151,6 +157,10 @@ export function createLineageObject({
   };
 }
 
+/**
+ * @param {any} lineageObject
+ * @param {any} [contextId]
+ */
 export function compositionPreview(lineageObject, contextId = lineageObject?.selectedContextId) {
   const selected = normalizedId(contextId);
   if (!selected) return null;
@@ -158,6 +168,7 @@ export function compositionPreview(lineageObject, contextId = lineageObject?.sel
   return clone(previews[selected] || null);
 }
 
+/** @param {Record<string, any>} [options] */
 export function createContextObject({
   contextId,
   ownerUserId,
@@ -180,6 +191,7 @@ export function createContextObject({
   };
 }
 
+/** @param {Record<string, any>} [options] */
 export function createLineageDraft({
   draftId,
   nodeId,
@@ -209,6 +221,11 @@ export function createLineageDraft({
   };
 }
 
+/**
+ * @param {any} lineageObject
+ * @param {any} userId
+ * @param {any} [nodeId]
+ */
 export function ownsLineageObject(lineageObject, userId, nodeId = null) {
   return Boolean(
     lineageObject
@@ -217,6 +234,11 @@ export function ownsLineageObject(lineageObject, userId, nodeId = null) {
   );
 }
 
+/**
+ * @param {any} contextObject
+ * @param {any} userId
+ * @param {any} [contextId]
+ */
 export function ownsContextObject(contextObject, userId, contextId = null) {
   return Boolean(
     contextObject
@@ -230,6 +252,10 @@ export function selectedContextLink(lineageObject) {
   return normalizeContextLinks(lineageObject?.contextLinks).find((link) => link.contextId === selected) || null;
 }
 
+/**
+ * @param {any} lineageObject
+ * @param {any} [contextId]
+ */
 export function compositionChainLink(lineageObject, contextId = lineageObject?.selectedContextId) {
   const selected = normalizedId(contextId);
   return normalizeChainLinks(lineageObject?.chainLinks).find((link) => link.contextId === selected) || null;
@@ -239,6 +265,10 @@ export function compositionChainLink(lineageObject, contextId = lineageObject?.s
  * App authorization is derived only from explicit user workspace records.
  * Canonical creator/minter metadata, Garden rows, browser keys, and Market visibility
  * are deliberately ignored.
+ * @param {any} node
+ * @param {any} userId
+ * @param {any} [lineageObject]
+ * @param {any} [contextObject]
  */
 export function lineageOwnership(node, userId, lineageObject = null, contextObject = null) {
   const owned = ownsLineageObject(lineageObject, userId, node?.id || node?.nodeId);
@@ -269,6 +299,12 @@ export function lineageOwnership(node, userId, lineageObject = null, contextObje
   });
 }
 
+/**
+ * @param {any} node
+ * @param {any} userId
+ * @param {any} [lineageObject]
+ * @param {any} [contextObject]
+ */
 export function lineageNodeForUser(node, userId, lineageObject = null, contextObject = null) {
   const ownership = lineageOwnership(node, userId, lineageObject, contextObject);
   const selected = ownership.selectedContextId;

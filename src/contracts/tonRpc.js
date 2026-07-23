@@ -55,6 +55,10 @@ export function createTonRpcGate({
 
 const anonymousTonRpcGate = createTonRpcGate();
 
+/**
+ * @param {any} client
+ * @param {Record<string, any>} [options]
+ */
 export function paceTonClientGetters(client, { apiKey, gate = anonymousTonRpcGate, onRateLimitExhausted } = {}) {
   if (String(apiKey || "").trim()) return client;
   const runMethod = client.runMethod.bind(client);
