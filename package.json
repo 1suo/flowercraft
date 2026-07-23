@@ -19,7 +19,7 @@
     "test:evolution-primitives": "node scripts/primitive-evolution-invariants.mjs",
     "test:xpbd-gpu-browser": "node scripts/run-gpu-xpbd-browser-smoke.mjs",
     "test:mutation-webgl-browser": "node scripts/run-mutation-webgl-browser-smoke.mjs",
-    "test:staging-readiness": "node scripts/staging-readiness.mjs",
+    "test:staging-readiness": "node --use-env-proxy scripts/staging-readiness.mjs",
     "evaluate:topology": "node scripts/evaluate-topology.mjs",
     "profile:chemistry": "node scripts/profile-chemistry.mjs",
     "preview:motifs": "node scripts/preview-chemical-motifs.mjs",
