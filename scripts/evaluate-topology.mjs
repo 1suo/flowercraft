@@ -19,6 +19,7 @@ import {
   readArchiveCheckpoint,
   writeArchiveCheckpoint,
 } from './evolution/map-elites.mjs';
+import { createTopologyEvolutionObjective } from './evolution/topology-objective.mjs';
 
 const DEFAULT_OPTIONS = {
   seed: 20260530,
@@ -49,8 +50,30 @@ const DEFAULT_OPTIONS = {
   controlIn: 'public/evolution/control.json',
   lockOut: '.tmp/evolution.pid',
   archiveOut: '.tmp/evolution-archive.json',
+  freshStart: false,
   fromCurrentWinner: false,
   winnerIn: 'src/data/exampleGenotypes.json',
+  minimumPartFaces: 40,
+  minimumPartPercent: 2.5,
+  minimumPartAreaPercent: 1.5,
+  minimumFacesPerBoundaryEdge: 2.25,
+  maximumParts: 24,
+  minimumTipFaces: 24,
+  minimumTipPercent: 1.5,
+  minimumTipPersistencePercent: 10,
+  minimumTopologyFitScore: 0.58,
+  pathRatioTolerance: 1.25,
+  ringWeight: 0.20,
+  keyVertexWeight: 0.35,
+  pathWeight: 0.25,
+  branchWeight: 0.20,
+  fitnessPartWeight: 0.50,
+  fitnessWeakWeight: 0.20,
+  fitnessCoverageWeight: 0.20,
+  fitnessTreeWeight: 0.10,
+  minimumPromotionAreaPercent: 10,
+  minimumArchiveAreaPercent: 30,
+  minimumArchiveCanonicality: 0.18,
 };
 
 const OPTION_ALIASES = {
@@ -76,8 +99,30 @@ const OPTION_ALIASES = {
   'control-in': 'controlIn',
   'lock-out': 'lockOut',
   'archive-out': 'archiveOut',
+  'fresh-start': 'freshStart',
   'from-current-winner': 'fromCurrentWinner',
   'winner-in': 'winnerIn',
+  'minimum-part-faces': 'minimumPartFaces',
+  'minimum-part-percent': 'minimumPartPercent',
+  'minimum-part-area-percent': 'minimumPartAreaPercent',
+  'minimum-faces-per-boundary-edge': 'minimumFacesPerBoundaryEdge',
+  'maximum-parts': 'maximumParts',
+  'minimum-tip-faces': 'minimumTipFaces',
+  'minimum-tip-percent': 'minimumTipPercent',
+  'minimum-tip-persistence-percent': 'minimumTipPersistencePercent',
+  'minimum-topology-fit-score': 'minimumTopologyFitScore',
+  'path-ratio-tolerance': 'pathRatioTolerance',
+  'ring-weight': 'ringWeight',
+  'key-vertex-weight': 'keyVertexWeight',
+  'path-weight': 'pathWeight',
+  'branch-weight': 'branchWeight',
+  'fitness-part-weight': 'fitnessPartWeight',
+  'fitness-weak-weight': 'fitnessWeakWeight',
+  'fitness-coverage-weight': 'fitnessCoverageWeight',
+  'fitness-tree-weight': 'fitnessTreeWeight',
+  'minimum-promotion-area-percent': 'minimumPromotionAreaPercent',
+  'minimum-archive-area-percent': 'minimumArchiveAreaPercent',
+  'minimum-archive-canonicality': 'minimumArchiveCanonicality',
 };
 
 class EvolutionStopSignal extends Error {
@@ -1936,21 +1981,57 @@ function relaxGrowthSnapshots(rawSnapshots, full = false) {
   return relaxed;
 }
 
+function topologyObjectiveFromOptions(options) {
+  return createTopologyEvolutionObjective({
+    segmentation: {
+      minimumRegionFaces: options.minimumPartFaces,
+      minimumPartFaceRatio: options.minimumPartPercent / 100,
+      minimumPartAreaRatio: options.minimumPartAreaPercent / 100,
+      minimumFacesPerBoundaryEdge: options.minimumFacesPerBoundaryEdge,
+      minimumRootFaceRatio: options.minimumPartPercent / 100,
+      minimumTipFaces: options.minimumTipFaces,
+      minimumTipFaceRatio: options.minimumTipPercent / 100,
+      minimumTipAreaRatio: options.minimumTipPercent / 100,
+      minimumTipPersistenceRatio: options.minimumTipPersistencePercent / 100,
+      maximumParts: options.maximumParts,
+      maximumPersistentTips: Math.max(1, Math.floor(options.maximumParts / 2)),
+    },
+    matching: {
+      minimumTopologyFitScore: options.minimumTopologyFitScore,
+      pathRatioTolerance: options.pathRatioTolerance,
+      weights: {
+        rings: options.ringWeight,
+        keyVertices: options.keyVertexWeight,
+        paths: options.pathWeight,
+        branches: options.branchWeight,
+      },
+    },
+    fitness: {
+      minimumPromotionClassifiedAreaRatio: options.minimumPromotionAreaPercent / 100,
+      minimumArchiveClassifiedAreaRatio: options.minimumArchiveAreaPercent / 100,
+      minimumArchiveCanonicality: options.minimumArchiveCanonicality,
+      weights: {
+        partSimilarity: options.fitnessPartWeight,
+        weakPartRobustness: options.fitnessWeakWeight,
+        classifiedCoverage: options.fitnessCoverageWeight,
+        treeMapping: options.fitnessTreeWeight,
+      },
+    },
+  });
+}
+
 function morphologyOptions(options, { full = false, convergence = 1, developmental = false } = {}) {
+  const topologyObjective = options.topologyObjective || topologyObjectiveFromOptions(options);
   return {
     minimumVertices: developmental ? 0 : options.minimumVertices,
     maximumVertices: developmental ? Infinity : options.capCells,
     convergence,
-    minimumPromotionClassifiedAreaRatio: 0.08,
-    minimumArchiveClassifiedAreaRatio: 0.35,
-    minimumArchiveCanonicality: 0.20,
+    fitness: topologyObjective.fitness,
     checkIntersections: full && !developmental,
     geometryValidation: !developmental,
     geometryDiagnostics: !developmental,
     includeTopologyReference: !developmental,
-    topologyFit: {
-      minimumTopologyFitScore: 0.70,
-    },
+    topologyFit: topologyObjective.matching,
     fit: {
       minimumFitScore: 0.55,
       minimumFitMargin: 0.03,
@@ -1958,30 +2039,7 @@ function morphologyOptions(options, { full = false, convergence = 1, development
       referenceRings: full ? 14 : 9,
       referenceSegments: full ? 20 : 12,
     },
-    segmentation: {
-      minimumRegionFaces: 8,
-      minimumPartFaceRatio: 0.0125,
-      minimumPartAreaRatio: 0.005,
-      minimumRootFaceRatio: 0,
-      minimumRootAreaRatio: 0.03,
-      maximumContourLevels: 48,
-      contourWindow: 6,
-      minimumAttachmentSteps: 3,
-      minimumTipPersistenceLevels: 2,
-      minimumTipPersistenceRatio: 0.08,
-      minimumTipFaces: 4,
-      minimumTipFaceRatio: 0,
-      minimumTipAreaRatio: 0.01,
-      maximumPersistentTips: 16,
-      maximumLoopEdgeVariation: 0.60,
-      minimumStructuralExpansion: 1.15,
-      minimumRootExpansion: 1.35,
-      minimumTipBulge: 1.25,
-      maximumParts: 32,
-      minimumBands: 6,
-      maximumBands: 24,
-      minimumBandFaces: 4,
-    },
+    segmentation: topologyObjective.segmentation,
   };
 }
 
@@ -2351,9 +2409,65 @@ function goalSummary(options = DEFAULT_OPTIONS) {
       metrics: ['maturity.stoppedBy'],
     },
     {
+      id: 'minimumPartFaces',
+      label: 'Minimum part faces',
+      weight: options.minimumPartFaces,
+      option: 'minimumPartFaces',
+      metrics: ['decomposition.minimumPartFaces'],
+    },
+    {
+      id: 'minimumPartPercent',
+      label: 'Minimum part percent',
+      weight: options.minimumPartPercent,
+      option: 'minimumPartPercent',
+      metrics: ['decomposition.minimumPartFaces'],
+    },
+    {
+      id: 'minimumFacesPerBoundaryEdge',
+      label: 'Opening ring support',
+      weight: options.minimumFacesPerBoundaryEdge,
+      option: 'minimumFacesPerBoundaryEdge',
+      metrics: ['parts.topology.referenceSupported'],
+    },
+    {
+      id: 'maximumParts',
+      label: 'Maximum parts',
+      weight: options.maximumParts,
+      option: 'maximumParts',
+      metrics: ['decomposition.partCount'],
+    },
+    {
+      id: 'minimumTipPersistencePercent',
+      label: 'Tip persistence',
+      weight: options.minimumTipPersistencePercent,
+      option: 'minimumTipPersistencePercent',
+      metrics: ['decomposition.minimumTipPersistence'],
+    },
+    {
+      id: 'minimumTopologyFitScore',
+      label: 'Topology fit gate',
+      weight: options.minimumTopologyFitScore,
+      option: 'minimumTopologyFitScore',
+      metrics: ['parts.fitScore'],
+    },
+    {
+      id: 'minimumPromotionAreaPercent',
+      label: 'Promotion area',
+      weight: options.minimumPromotionAreaPercent,
+      option: 'minimumPromotionAreaPercent',
+      metrics: ['classifiedAreaRatio'],
+    },
+    {
+      id: 'minimumArchiveAreaPercent',
+      label: 'Archive area',
+      weight: options.minimumArchiveAreaPercent,
+      option: 'minimumArchiveAreaPercent',
+      metrics: ['classifiedAreaRatio'],
+    },
+    {
       id: 'canonicality',
       label: 'Topology primitive fit',
-      metrics: ['topologyCanonicality', 'classifiedAreaRatio', 'areaWeightedFit'],
+      metrics: ['topologyCanonicality', 'classifiedAreaRatio', 'areaWeightedFit', 'weakPartRobustness'],
     },
     {
       id: 'treeMapping',
@@ -2388,8 +2502,9 @@ function writeEvolutionStatus(options, state) {
     generatedAt: new Date().toISOString(),
     status: state.status,
     seed: options.seed,
-    algorithm: 'topology-tree-map-elites-v2',
+    algorithm: 'topology-tree-map-elites-v3',
     goals: goalSummary(options),
+    objective: options.topologyObjective || topologyObjectiveFromOptions(options),
     progress: {
       phase: state.phase,
       round: state.round,
@@ -2420,6 +2535,7 @@ function writeEvolutionBest(options, archive) {
   writeJson(options.bestOut, {
     generatedAt: new Date().toISOString(),
     goals: goalSummary(options),
+    objective: options.topologyObjective || topologyObjectiveFromOptions(options),
     archive: { occupiedNiches: archive.size },
     examples: best.map((entry, index) => toExample(entry, index, options, true)),
   });
@@ -2442,7 +2558,7 @@ function buildEvaluationResult(options, archive, allEvaluated, run) {
   const winners = archive.diverse(options.winners);
   return {
     generatedAt: new Date().toISOString(),
-    evaluatorVersion: 18,
+    evaluatorVersion: 19,
     genotypeDefaults: {
       geneCount: config.genotype.defaults.geneCount,
       geneLength: config.genotype.defaults.geneLength,
@@ -2513,6 +2629,7 @@ async function runEvaluation(options) {
     const targetVertices = Math.max(minimumVertices, Math.round(options.targetVertices));
     const capCells = Math.max(targetVertices, Math.round(options.capCells));
     const maxAge = Math.max(1, Math.round(options.maxAge));
+    const topologyObjective = topologyObjectiveFromOptions(options);
     options = {
       ...options,
       population: initialPopulation,
@@ -2523,22 +2640,23 @@ async function runEvaluation(options) {
       capCells,
       maxAge,
       steps: maxAge,
+      topologyObjective,
     };
     const configHash = evolutionConfigHash({
-      evaluatorVersion: 18,
+      evaluatorVersion: 19,
       minimumVertices,
       targetVertices,
       capCells,
       maxAge,
-      minimumPromotionClassifiedAreaRatio: 0.08,
-      minimumArchiveClassifiedAreaRatio: 0.35,
-      minimumArchiveCanonicality: 0.20,
-      topologyFit: 'reeb-tree-contract-v2-defect-dispersion',
-      segmentation: 'root-geodesic-budgeted-reeb-tree-v4',
-      referencePrimitive: 'role-constrained-parametric-v1',
+      topologyObjective,
+      topologyFit: 'reference-ring-key-path-branch-v3',
+      segmentation: 'persistent-supported-reeb-tree-v5',
+      referencePrimitive: 'exact-loop-geodesic-parametric-v2',
     });
     const archive = new MapElitesArchive(configHash);
-    const checkpoint = readArchiveCheckpoint(options.archiveOut, configHash);
+    const checkpoint = options.freshStart
+      ? { compatible: false, seeds: [] }
+      : readArchiveCheckpoint(options.archiveOut, configHash);
     const population = generateInitialCandidates(options, initialPopulation);
     const allEvaluated = [];
     if (checkpoint.compatible) {
@@ -2575,7 +2693,7 @@ async function runEvaluation(options) {
     const mutation = normalizeMutationOptions(options);
     const buildRunMetadata = () => ({
       seed: options.seed,
-      algorithm: 'topology-tree-map-elites-v2',
+      algorithm: 'topology-tree-map-elites-v3',
       configHash,
       infinite,
       initialPopulation,
@@ -2601,8 +2719,10 @@ async function runEvaluation(options) {
       contextMinCount: Math.max(1, Math.round(options.contextMinCount)),
       contextMaxCount: Math.max(1, Math.round(options.contextMaxCount)),
       candidateArchiveLimit: Math.max(32, Math.round(options.candidateArchiveLimit || 4096)),
+      freshStart: options.freshStart === true,
       fromCurrentWinner: options.fromCurrentWinner === true,
       winnerIn: options.fromCurrentWinner === true ? options.winnerIn : null,
+      topologyObjective,
     });
     const updateCandidateCounts = () => {
       runState.provisionalCount = allEvaluated.filter((entry) => !entry.verified).length;

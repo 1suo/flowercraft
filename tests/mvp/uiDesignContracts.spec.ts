@@ -109,6 +109,10 @@ describe('mobile UI design contracts', () => {
     expect(evolutionTabSource).toMatch(/if \(evaluatorPaused\.value\) return 'Resume'/);
     expect(evolutionTabSource).toMatch(/metric-label">Eval[\s\S]*progress\.evaluated/);
     expect(evolutionTabSource).toMatch(/Archive Elites · \{\{ archiveStatus\.occupiedNiches/);
+    expect(evolutionTabSource).toMatch(/v-model="freshStart"[\s\S]*Fresh start/);
+    expect(evolutionTabSource).toContain("key: 'minimumFacesPerBoundaryEdge'");
+    expect(evolutionTabSource).toContain("key: 'minimumTopologyFitScore'");
+    expect(evolutionTabSource).toContain("key: 'minimumArchiveAreaPercent'");
     expect(evolutionTabSource).toMatch(/const livePreviewCandidate = computed[\s\S]*status\.value\?\.champion[\s\S]*status\.value\?\.current/);
     expect(evolutionTabSource).toContain("if (status.value) return Array.isArray(liveBest) ? liveBest : []");
     expect(evolutionTabSource).toMatch(/unclassified[\s\S]*nearest \$\{part\?\.nearestFamily/);
@@ -123,6 +127,9 @@ describe('mobile UI design contracts', () => {
     expect(topologyPrimitivePreviewSource).toContain('new THREE.WireframeGeometry');
     expect(topologyPrimitivePreviewSource).toContain('opening.role === \'inlet\'');
     expect(topologyPrimitivePreviewSource).toContain('`${faces}/${sourceFaces} tri`');
+    expect(topologyPrimitivePreviewSource).toContain('sourceVertexCount');
+    expect(topologyPrimitivePreviewSource).toContain('qmin');
+    expect(topologyPrimitivePreviewSource).toContain('excessAbsoluteCharge');
     expect(topologyPrimitivePreviewSource).toContain('% shape');
     expect(topologyPrimitivePreviewSource).toContain('OrbitControls');
     expect(topologyPrimitivePreviewSource).toMatch(/reference\.nodes[\s\S]*reference\.indices/);

@@ -1066,16 +1066,72 @@ function cleanPartRemesh(mesh, part, family, reference, openings) {
   };
 }
 
+function geodesicIcosahedronData(frequency) {
+  const divisions = Math.max(1, Math.round(frequency));
+  if (divisions === 1) return icosahedronData();
+  const source = icosahedronData();
+  const vertices = [];
+  const vertexByPosition = new Map();
+  const vertexAt = (point) => {
+    const normalized = normalize(point);
+    const key = normalized.map((value) => value.toFixed(10)).join(':');
+    if (vertexByPosition.has(key)) return vertexByPosition.get(key);
+    const index = vertices.length;
+    vertices.push(normalized);
+    vertexByPosition.set(key, index);
+    return index;
+  };
+  const faces = [];
+  for (const sourceFace of source.faces) {
+    const [a, b, c] = sourceFace.map((vertex) => source.vertices[vertex]);
+    const grid = new Map();
+    for (let j = 0; j <= divisions; j++) {
+      for (let i = 0; i <= divisions - j; i++) {
+        const aWeight = divisions - i - j;
+        const point = [
+          (a[0] * aWeight + b[0] * i + c[0] * j) / divisions,
+          (a[1] * aWeight + b[1] * i + c[1] * j) / divisions,
+          (a[2] * aWeight + b[2] * i + c[2] * j) / divisions,
+        ];
+        grid.set(`${i}:${j}`, vertexAt(point));
+      }
+    }
+    for (let j = 0; j < divisions; j++) {
+      for (let i = 0; i < divisions - j; i++) {
+        faces.push([
+          grid.get(`${i}:${j}`),
+          grid.get(`${i + 1}:${j}`),
+          grid.get(`${i}:${j + 1}`),
+        ]);
+        if (i + j >= divisions - 1) continue;
+        faces.push([
+          grid.get(`${i + 1}:${j}`),
+          grid.get(`${i + 1}:${j + 1}`),
+          grid.get(`${i}:${j + 1}`),
+        ]);
+      }
+    }
+  }
+  return { vertices, faces };
+}
+
 function triangleFirstPrimitiveMesh(targetFaces, family = 'ellipsoid', metricMapper = (point) => point) {
   const requestedFaces = Math.max(4, Math.round(targetFaces));
   const preserveFacets = PLATONIC_FAMILIES.has(family);
+  const geodesicFrequency = (() => {
+    const lower = Math.max(1, Math.floor(Math.sqrt(requestedFaces / 20)));
+    const upper = lower + 1;
+    return Math.abs(20 * upper ** 2 - requestedFaces) < Math.abs(20 * lower ** 2 - requestedFaces)
+      ? upper
+      : lower;
+  })();
   const seed = preserveFacets
     ? platonicData(family)
     : requestedFaces < 8
       ? platonicData('tetrahedron')
       : requestedFaces < 20
         ? platonicData('octahedron')
-        : platonicData('icosahedron');
+        : geodesicIcosahedronData(geodesicFrequency);
   const pole = normalize(seed.vertices[0]);
   const secondarySeed = Math.abs(pole[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1];
   const tertiary = normalize(cross(pole, secondarySeed));
@@ -1162,77 +1218,201 @@ function orderedEdgeCycle(edges) {
   return adjacency.get(current).has(start) ? result : [];
 }
 
+function edgeFaceIncidence(faces) {
+  const incidence = new Map();
+  for (let faceIndex = 0; faceIndex < faces.length; faceIndex++) {
+    const face = faces[faceIndex];
+    for (let edge = 0; edge < 3; edge++) {
+      const left = face[edge];
+      const right = face[(edge + 1) % 3];
+      const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+      if (!incidence.has(key)) incidence.set(key, []);
+      incidence.get(key).push(faceIndex);
+    }
+  }
+  return incidence;
+}
+
+function openingDiskChargePenalty(faces, removedFaces, boundaryCycle) {
+  const remainingFaces = faces.filter((_, faceIndex) => !removedFaces.has(faceIndex));
+  const vertices = new Set(remainingFaces.flat());
+  const edges = new Set();
+  const degrees = new Map([...vertices].map((vertex) => [vertex, 0]));
+  for (const face of remainingFaces) {
+    for (let edge = 0; edge < 3; edge++) {
+      const left = face[edge];
+      const right = face[(edge + 1) % 3];
+      const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+      if (edges.has(key)) continue;
+      edges.add(key);
+      degrees.set(left, degrees.get(left) + 1);
+      degrees.set(right, degrees.get(right) + 1);
+    }
+  }
+  const boundary = new Set(boundaryCycle);
+  const absoluteCharge = [...vertices].reduce((sum, vertex) => (
+    sum + Math.abs((boundary.has(vertex) ? 4 : 6) - degrees.get(vertex))
+  ), 0);
+  const eulerCharacteristic = vertices.size - edges.size + remainingFaces.length;
+  return Math.max(0, absoluteCharge - Math.abs(6 * eulerCharacteristic));
+}
+
+function openingDiskCandidate(vertices, faces, edgeFaces, seedFace, opening) {
+  const targetVertices = Math.max(3, Math.round(opening.sourceVertexCount || 3));
+  const selectedFaces = new Set([seedFace]);
+  const selectedVertices = new Set(faces[seedFace]);
+  let cycle = [...faces[seedFace]];
+
+  while (cycle.length < targetVertices) {
+    const boundaryEdges = [];
+    for (let index = 0; index < cycle.length; index++) {
+      const left = cycle[index];
+      const right = cycle[(index + 1) % cycle.length];
+      const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+      boundaryEdges.push({ left, right, key });
+    }
+    const expansions = [];
+    for (const boundary of boundaryEdges) {
+      for (const faceIndex of edgeFaces.get(boundary.key) || []) {
+        if (selectedFaces.has(faceIndex)) continue;
+        const face = faces[faceIndex];
+        const shared = face.filter((vertex) => selectedVertices.has(vertex));
+        if (shared.length !== 2
+          || !shared.includes(boundary.left)
+          || !shared.includes(boundary.right)) continue;
+        const introduced = face.find((vertex) => !selectedVertices.has(vertex));
+        if (!Number.isInteger(introduced)) continue;
+        const faceDirection = normalize(center(face.map((vertex) => vertices[vertex])));
+        const alignment = dot(faceDirection, opening.direction);
+        const spread = 1 - dot(normalize(vertices[introduced]), opening.direction);
+        expansions.push({
+          faceIndex,
+          introduced,
+          alignment,
+          spread,
+          key: boundary.key,
+        });
+      }
+    }
+    expansions.sort((left, right) => (
+      right.alignment - left.alignment
+      || left.spread - right.spread
+      || left.key.localeCompare(right.key)
+      || left.faceIndex - right.faceIndex
+    ));
+    const expansion = expansions[0];
+    if (!expansion) return null;
+    selectedFaces.add(expansion.faceIndex);
+    selectedVertices.add(expansion.introduced);
+
+    const selectedBoundaryEdges = [];
+    for (const faceIndex of selectedFaces) {
+      const face = faces[faceIndex];
+      for (let edge = 0; edge < 3; edge++) {
+        const left = face[edge];
+        const right = face[(edge + 1) % 3];
+        const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+        const selectedIncidents = (edgeFaces.get(key) || [])
+          .filter((candidate) => selectedFaces.has(candidate));
+        if (selectedIncidents.length === 1) selectedBoundaryEdges.push([left, right]);
+      }
+    }
+    cycle = orderedEdgeCycle(selectedBoundaryEdges);
+    if (cycle.length !== selectedFaces.size + 2) return null;
+  }
+
+  const meanAlignment = [...selectedFaces].reduce((sum, faceIndex) => {
+    const direction = normalize(center(faces[faceIndex].map((vertex) => vertices[vertex])));
+    return sum + dot(direction, opening.direction);
+  }, 0) / selectedFaces.size;
+  return {
+    opening,
+    removedFaces: selectedFaces,
+    closure: selectedVertices,
+    cycle,
+    templateDirection: normalize(center(cycle.map((vertex) => vertices[vertex]))),
+    score: meanAlignment,
+    topologyPenalty: openingDiskChargePenalty(faces, selectedFaces, cycle),
+  };
+}
+
 function punctureSphere(graph, sourceOpenings) {
   const vertices = graph.nodes.map((node) => [node.x, node.y, node.z]);
   const faces = [];
   for (let offset = 0; offset + 2 < graph.indices.length; offset += 3) {
     faces.push(graph.indices.slice(offset, offset + 3));
   }
-  const incidentFaces = Array.from({ length: vertices.length }, () => []);
-  const neighbors = Array.from({ length: vertices.length }, () => new Set());
-  faces.forEach((face, faceIndex) => {
-    for (let edge = 0; edge < 3; edge++) {
-      const left = face[edge];
-      const right = face[(edge + 1) % 3];
-      incidentFaces[left].push(faceIndex);
-      neighbors[left].add(right);
-      neighbors[right].add(left);
-    }
-  });
-  const vertexCandidates = vertices.map((vertex, index) => ({
-    index,
-    vertex,
-    closure: new Set([index, ...neighbors[index]]),
-  })).filter((candidate) => (
-    incidentFaces[candidate.index].length >= 3
-    && incidentFaces[candidate.index].length <= 10
+  const edgeFaces = edgeFaceIncidence(faces);
+  const faceDirections = faces.map((face) => (
+    normalize(center(face.map((vertex) => vertices[vertex])))
   ));
-  const candidateLimit = Math.max(24, sourceOpenings.length * 5);
-  const rankedByOpening = sourceOpenings.map((opening) => vertexCandidates
-    .map((candidate) => ({
-      ...candidate,
-      alignment: dot(candidate.vertex, opening.direction),
-    }))
-    .sort((left, right) => right.alignment - left.alignment || left.index - right.index)
-    .slice(0, candidateLimit));
+  const candidateLimit = Math.max(36, sourceOpenings.length * 10);
+  const rankedByOpening = sourceOpenings.map((opening) => {
+    const candidates = [];
+    const signatures = new Set();
+    const rankedSeeds = faceDirections.map((direction, faceIndex) => ({
+      faceIndex,
+      alignment: dot(direction, opening.direction),
+    })).sort((left, right) => (
+      right.alignment - left.alignment || left.faceIndex - right.faceIndex
+    ));
+    for (const seed of rankedSeeds) {
+      const candidate = openingDiskCandidate(
+        vertices,
+        faces,
+        edgeFaces,
+        seed.faceIndex,
+        opening,
+      );
+      if (!candidate) continue;
+      const signature = [...candidate.removedFaces].sort((left, right) => left - right).join(':');
+      if (signatures.has(signature)) continue;
+      signatures.add(signature);
+      candidates.push(candidate);
+      if (candidates.length >= candidateLimit) break;
+    }
+    return candidates.sort((left, right) => (
+      left.topologyPenalty - right.topologyPenalty
+      || right.score - left.score
+      || Math.min(...left.removedFaces) - Math.min(...right.removedFaces)
+    ));
+  });
+  if (rankedByOpening.some((candidates) => candidates.length === 0)) return null;
   const blockedClosure = new Set();
-  const selectedCenters = Array(sourceOpenings.length).fill(null);
+  const selectedDisks = Array(sourceOpenings.length).fill(null);
+  const assignmentOrder = sourceOpenings.map((_, index) => index).sort((left, right) => (
+    (sourceOpenings[right].sourceVertexCount || 0)
+      - (sourceOpenings[left].sourceVertexCount || 0)
+    || rankedByOpening[left].length - rankedByOpening[right].length
+    || left - right
+  ));
   let searchSteps = 0;
-  const assignCenters = (openingIndex) => {
-    if (openingIndex >= sourceOpenings.length) return true;
+  const maximumSearchSteps = 20_000;
+  const assignDisks = (orderIndex) => {
+    if (orderIndex >= assignmentOrder.length) return true;
+    const openingIndex = assignmentOrder[orderIndex];
     for (const candidate of rankedByOpening[openingIndex]) {
       searchSteps += 1;
-      if (searchSteps > 200_000
-        || [...candidate.closure].some((vertex) => blockedClosure.has(vertex))) continue;
-      selectedCenters[openingIndex] = candidate;
+      if (searchSteps > maximumSearchSteps) return false;
+      if ([...candidate.closure].some((vertex) => blockedClosure.has(vertex))) continue;
+      selectedDisks[openingIndex] = candidate;
       for (const vertex of candidate.closure) blockedClosure.add(vertex);
-      if (assignCenters(openingIndex + 1)) return true;
+      if (assignDisks(orderIndex + 1)) return true;
       for (const vertex of candidate.closure) blockedClosure.delete(vertex);
-      selectedCenters[openingIndex] = null;
+      selectedDisks[openingIndex] = null;
     }
     return false;
   };
-  if (!assignCenters(0)) return null;
-  const selected = [];
-  for (let openingIndex = 0; openingIndex < sourceOpenings.length; openingIndex++) {
-    const opening = sourceOpenings[openingIndex];
-    const choice = selectedCenters[openingIndex];
-    const boundaryEdges = incidentFaces[choice.index].map((faceIndex) => (
-      faces[faceIndex].filter((vertex) => vertex !== choice.index)
-    ));
-    const cycle = orderedEdgeCycle(boundaryEdges);
-    if (cycle.length < 3) return null;
-    selected.push({ opening, center: choice.index, cycle });
-  }
-  const removedFaces = new Set(selected.flatMap(({ center: holeCenter }) => incidentFaces[holeCenter]));
+  if (!assignDisks(0)) return null;
+  const removedFaces = new Set(selectedDisks.flatMap((candidate) => [...candidate.removedFaces]));
   const remainingFaces = faces.filter((_, faceIndex) => !removedFaces.has(faceIndex));
   const usedVertices = [...new Set(remainingFaces.flat())].sort((left, right) => left - right);
   const compactIndex = new Map(usedVertices.map((vertex, index) => [vertex, index]));
   const compactVertices = usedVertices.map((vertex) => vertices[vertex]);
   const compactFaces = remainingFaces.map((face) => face.map((vertex) => compactIndex.get(vertex)));
-  const openings = selected.map(({ opening, center: holeCenter, cycle }) => ({
+  const openings = selectedDisks.map(({ opening, templateDirection, cycle }) => ({
     ...opening,
-    templateDirection: normalize(vertices[holeCenter]),
+    templateDirection,
     vertexIndices: cycle.map((vertex) => compactIndex.get(vertex)),
   }));
   if (openings.some((opening) => opening.vertexIndices.some((vertex) => !Number.isInteger(vertex)))) return null;
@@ -1514,20 +1694,6 @@ function canonicalPrimitivePoint(point, topologyFamily, shapeFit, domain = {}) {
   ];
 }
 
-function metricMapper(topologyFamily, shapeFit) {
-  if (topologyFamily === 'terminal-cap'
-    || topologyFamily === 'tube-segment'
-    || (topologyFamily === 'root-junction' && shapeFit.parameters?.openingSign === 1)) {
-    const dimensions = primitiveDimensions(shapeFit);
-    return (point) => [
-      point[0] * dimensions.halfLength,
-      point[1] * dimensions.halfWidth,
-      point[2] * dimensions.halfThickness,
-    ];
-  }
-  return (point) => canonicalPrimitivePoint(point, topologyFamily, shapeFit);
-}
-
 function localTriangleQuality(nodes, face) {
   const points = face.map((vertex) => nodes[vertex]);
   const edgeLengths = [[0, 1], [1, 2], [2, 0]].map(([left, right]) => (
@@ -1543,6 +1709,191 @@ function localTriangleQuality(nodes, face) {
   ));
   return 4 * Math.sqrt(3) * area
     / Math.max(1e-12, edgeLengths.reduce((sum, length) => sum + length ** 2, 0));
+}
+
+function ellipseRingPoints(x, radiusY, radiusZ, count, phaseFraction, winding = 1) {
+  const samples = 512;
+  const points = Array.from({ length: samples + 1 }, (_, index) => {
+    const angle = TAU * index / samples;
+    return [Math.cos(angle) * radiusY, Math.sin(angle) * radiusZ];
+  });
+  const cumulative = [0];
+  for (let index = 1; index < points.length; index++) {
+    cumulative.push(cumulative.at(-1) + Math.hypot(
+      points[index][0] - points[index - 1][0],
+      points[index][1] - points[index - 1][1],
+    ));
+  }
+  const perimeter = cumulative.at(-1);
+  return Array.from({ length: count }, (_, index) => {
+    const fraction = ((winding * index / count + phaseFraction) % 1 + 1) % 1;
+    const target = fraction * perimeter;
+    let right = 1;
+    while (right < cumulative.length && cumulative[right] < target) right += 1;
+    const left = Math.max(0, right - 1);
+    const span = Math.max(1e-9, cumulative[right] - cumulative[left]);
+    const t = (target - cumulative[left]) / span;
+    return [
+      x,
+      points[left][0] * (1 - t) + points[right][0] * t,
+      points[left][1] * (1 - t) + points[right][1] * t,
+    ];
+  });
+}
+
+function angularRingPoints(x, radiusY, radiusZ, count, phaseFraction, winding = 1) {
+  return Array.from({ length: count }, (_, index) => {
+    const angle = TAU * (winding * index / count + phaseFraction);
+    return [
+      x,
+      Math.cos(angle) * radiusY,
+      Math.sin(angle) * radiusZ,
+    ];
+  });
+}
+
+function regularizeOpeningPhase(reference, nodes, opening, pointsAtPhase) {
+  const openingVertices = new Set(opening.vertexIndices);
+  const incidentFaces = [];
+  for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
+    const face = reference.indices.slice(offset, offset + 3);
+    if (face.some((vertex) => openingVertices.has(vertex))) incidentFaces.push(face);
+  }
+  let best = null;
+  for (let sample = 0; sample < 32; sample++) {
+    const phase = sample / (32 * opening.vertexIndices.length);
+    for (const candidatePoints of pointsAtPhase(phase)) {
+      const previous = opening.vertexIndices.map((vertex) => nodes[vertex]);
+      opening.vertexIndices.forEach((vertex, index) => { nodes[vertex] = candidatePoints[index]; });
+      const qualities = incidentFaces.map((face) => localTriangleQuality(nodes, face));
+      const score = Math.min(...qualities) + median(qualities) * 0.08;
+      opening.vertexIndices.forEach((vertex, index) => { nodes[vertex] = previous[index]; });
+      if (!best || score > best.score) best = { score, candidatePoints };
+    }
+  }
+  if (!best) return;
+  opening.vertexIndices.forEach((vertex, index) => { nodes[vertex] = best.candidatePoints[index]; });
+}
+
+function optimizeReferenceConnectivity(reference, nodes) {
+  const faces = [];
+  for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
+    faces.push(reference.indices.slice(offset, offset + 3));
+  }
+  const boundaryVertices = new Set(
+    reference.openings.flatMap((opening) => opening.vertexIndices),
+  );
+  const degrees = Array(nodes.length).fill(0);
+  const initialEdges = new Set();
+  for (const face of faces) {
+    for (let edge = 0; edge < 3; edge++) {
+      const left = face[edge];
+      const right = face[(edge + 1) % 3];
+      const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+      if (initialEdges.has(key)) continue;
+      initialEdges.add(key);
+      degrees[left] += 1;
+      degrees[right] += 1;
+    }
+  }
+
+  let flipCount = 0;
+  for (let pass = 0; pass < 12; pass++) {
+    const incidence = new Map();
+    for (let faceIndex = 0; faceIndex < faces.length; faceIndex++) {
+      const face = faces[faceIndex];
+      for (let edge = 0; edge < 3; edge++) {
+        const left = face[edge];
+        const right = face[(edge + 1) % 3];
+        const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+        if (!incidence.has(key)) incidence.set(key, []);
+        incidence.get(key).push({ faceIndex, edge, left, right });
+      }
+    }
+    const edgeKeys = new Set(incidence.keys());
+    const blockedFaces = new Set();
+    let changed = false;
+    for (const [key, records] of [...incidence].sort(([left], [right]) => left.localeCompare(right))) {
+      if (records.length !== 2
+        || blockedFaces.has(records[0].faceIndex)
+        || blockedFaces.has(records[1].faceIndex)) continue;
+      const first = records[0];
+      const second = records.find((record) => (
+        record.left === first.right && record.right === first.left
+      ));
+      if (!second) continue;
+      const a = first.left;
+      const b = first.right;
+      const c = faces[first.faceIndex][(first.edge + 2) % 3];
+      const d = faces[second.faceIndex][(second.edge + 2) % 3];
+      if (new Set([a, b, c, d]).size !== 4) continue;
+      const replacementKey = c < d ? `${c}:${d}` : `${d}:${c}`;
+      if (edgeKeys.has(replacementKey)
+        || (boundaryVertices.has(c) && boundaryVertices.has(d))) continue;
+
+      const beforeFaces = [faces[first.faceIndex], faces[second.faceIndex]];
+      const afterFaces = [[c, d, b], [d, c, a]];
+      const beforeQuality = Math.min(...beforeFaces.map((face) => localTriangleQuality(nodes, face)));
+      const afterQuality = Math.min(...afterFaces.map((face) => localTriangleQuality(nodes, face)));
+      const firstNormal = cross(sub(nodes[b], nodes[a]), sub(nodes[c], nodes[a]));
+      const secondNormal = cross(sub(nodes[a], nodes[b]), sub(nodes[d], nodes[b]));
+      const averageNormal = normalize([
+        firstNormal[0] + secondNormal[0],
+        firstNormal[1] + secondNormal[1],
+        firstNormal[2] + secondNormal[2],
+      ]);
+      const orientationValid = afterFaces.every(([left, right, opposite]) => (
+        dot(
+          normalize(cross(
+            sub(nodes[right], nodes[left]),
+            sub(nodes[opposite], nodes[left]),
+          )),
+          averageNormal,
+        ) > 0.05
+      ));
+      if (!orientationValid) continue;
+
+      const targetDegree = (vertex) => boundaryVertices.has(vertex) ? 4 : 6;
+      const beforeValenceEnergy = [a, b, c, d]
+        .reduce((sum, vertex) => sum + (degrees[vertex] - targetDegree(vertex)) ** 2, 0);
+      const afterDegrees = new Map([
+        [a, degrees[a] - 1],
+        [b, degrees[b] - 1],
+        [c, degrees[c] + 1],
+        [d, degrees[d] + 1],
+      ]);
+      const afterValenceEnergy = [...afterDegrees]
+        .reduce((sum, [vertex, degree]) => (
+          sum + (degree - targetDegree(vertex)) ** 2
+        ), 0);
+      const beforeAbsoluteCharge = [a, b, c, d]
+        .reduce((sum, vertex) => sum + Math.abs(targetDegree(vertex) - degrees[vertex]), 0);
+      const afterAbsoluteCharge = [...afterDegrees]
+        .reduce((sum, [vertex, degree]) => (
+          sum + Math.abs(targetDegree(vertex) - degree)
+        ), 0);
+      const valenceGain = beforeValenceEnergy - afterValenceEnergy;
+      const qualityGain = afterQuality - beforeQuality;
+      const combinedGain = qualityGain + valenceGain * 0.018;
+      if (afterQuality < 0.24 || combinedGain <= 0.003) continue;
+      if (valenceGain < 0 || afterAbsoluteCharge > beforeAbsoluteCharge) continue;
+
+      faces[first.faceIndex] = afterFaces[0];
+      faces[second.faceIndex] = afterFaces[1];
+      edgeKeys.delete(key);
+      edgeKeys.add(replacementKey);
+      for (const [vertex, degree] of afterDegrees) degrees[vertex] = degree;
+      blockedFaces.add(first.faceIndex);
+      blockedFaces.add(second.faceIndex);
+      flipCount += 1;
+      changed = true;
+    }
+    if (!changed) break;
+  }
+  return {
+    indices: faces.flat(),
+    flipCount,
+  };
 }
 
 function optimizeParametricSampling(reference, topologyFamily, shapeFit, domain, initialNodes) {
@@ -1568,32 +1919,37 @@ function optimizeParametricSampling(reference, topologyFamily, shapeFit, domain,
       incidents[left].push(faceIndex);
     }
   }
-  for (let iteration = 0; iteration < 16; iteration++) {
+  for (let iteration = 0; iteration < 48; iteration++) {
     let improved = false;
     for (let index = 0; index < nodes.length; index++) {
       if (fixed.has(index) || neighbors[index].size < 3) continue;
       const average = center([...neighbors[index]].map((neighbor) => parameters[neighbor]));
-      const candidateParameter = normalize([
-        parameters[index][0] * 0.72 + average[0] * 0.28,
-        parameters[index][1] * 0.72 + average[1] * 0.28,
-        parameters[index][2] * 0.72 + average[2] * 0.28,
-      ]);
-      const candidate = canonicalPrimitivePoint(
-        candidateParameter,
-        topologyFamily,
-        shapeFit,
-        domain,
-      );
       const before = Math.min(...incidents[index].map((face) => localTriangleQuality(nodes, faces[face])));
-      const previous = nodes[index];
-      nodes[index] = candidate;
-      const after = Math.min(...incidents[index].map((face) => localTriangleQuality(nodes, faces[face])));
-      if (after > before + 1e-6) {
-        parameters[index] = candidateParameter;
-        improved = true;
-      } else {
+      let best = null;
+      for (const blend of [0.14, 0.28, 0.46, 0.64]) {
+        const candidateParameter = normalize([
+          parameters[index][0] * (1 - blend) + average[0] * blend,
+          parameters[index][1] * (1 - blend) + average[1] * blend,
+          parameters[index][2] * (1 - blend) + average[2] * blend,
+        ]);
+        const candidate = canonicalPrimitivePoint(
+          candidateParameter,
+          topologyFamily,
+          shapeFit,
+          domain,
+        );
+        const previous = nodes[index];
+        nodes[index] = candidate;
+        const after = Math.min(...incidents[index].map((face) => localTriangleQuality(nodes, faces[face])));
         nodes[index] = previous;
+        if (after > before + 1e-6 && (!best || after > best.quality)) {
+          best = { candidate, candidateParameter, quality: after };
+        }
       }
+      if (!best) continue;
+      nodes[index] = best.candidate;
+      parameters[index] = best.candidateParameter;
+      improved = true;
     }
     if (!improved) break;
   }
@@ -1629,15 +1985,58 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
   } else if (topologyFamily === 'tube-segment') {
     for (const opening of reference.openings) {
       const x = opening.role === 'inlet' ? -dimensions.halfLength : dimensions.halfLength;
-      for (const vertex of opening.vertexIndices) localNodes[vertex][0] = x;
+      const radius = opening.role === 'inlet'
+        ? shapeFit.parameters?.radiusStart ?? shapeFit.parameters?.radius ?? dimensions.halfWidth
+        : shapeFit.parameters?.radiusEnd ?? shapeFit.parameters?.radius ?? dimensions.halfWidth;
+      const thickness = radius * (shapeFit.parameters?.thicknessRatio || 1);
+      const winding = Math.sign(opening.vertexIndices.reduce((sum, vertex, index) => {
+        const next = opening.vertexIndices[(index + 1) % opening.vertexIndices.length];
+        return sum + localNodes[vertex][1] * localNodes[next][2]
+          - localNodes[vertex][2] * localNodes[next][1];
+      }, 0)) || 1;
+      regularizeOpeningPhase(
+        reference,
+        localNodes,
+        opening,
+        (phase) => [
+          angularRingPoints(x, radius, thickness, opening.vertexIndices.length, phase, winding),
+          ellipseRingPoints(x, radius, thickness, opening.vertexIndices.length, phase, winding),
+        ],
+      );
     }
   } else if (reference.openings.length === 1
     && (topologyFamily === 'terminal-cap' || topologyFamily === 'root-junction')) {
     const openingSign = shapeFit.parameters?.openingSign
       ?? (reference.openings[0].role === 'inlet' ? -1 : 1);
-    for (const vertex of reference.openings[0].vertexIndices) {
-      localNodes[vertex][0] = openingSign * dimensions.halfLength;
-    }
+    const opening = reference.openings[0];
+    const winding = Math.sign(opening.vertexIndices.reduce((sum, vertex, index) => {
+      const next = opening.vertexIndices[(index + 1) % opening.vertexIndices.length];
+      return sum + localNodes[vertex][1] * localNodes[next][2]
+        - localNodes[vertex][2] * localNodes[next][1];
+    }, 0)) || 1;
+    regularizeOpeningPhase(
+      reference,
+      localNodes,
+      opening,
+      (phase) => [
+        angularRingPoints(
+          openingSign * dimensions.halfLength,
+          dimensions.halfWidth,
+          dimensions.halfThickness,
+          opening.vertexIndices.length,
+          phase,
+          winding,
+        ),
+        ellipseRingPoints(
+          openingSign * dimensions.halfLength,
+          dimensions.halfWidth,
+          dimensions.halfThickness,
+          opening.vertexIndices.length,
+          phase,
+          winding,
+        ),
+      ],
+    );
   }
   localNodes = optimizeParametricSampling(
     reference,
@@ -1646,6 +2045,16 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
     domain,
     localNodes,
   );
+  const connectivity = PLATONIC_FAMILIES.has(shapeFit.family)
+    ? {
+        indices: [...reference.indices],
+        flipCount: 0,
+        scheme: 'facet-preserving',
+      }
+    : {
+        ...optimizeReferenceConnectivity(reference, localNodes),
+        scheme: 'intrinsic-valence-edge-flips',
+      };
   const nodes = localNodes.map((point, id) => {
     const mapped = mapVector(point, frame.axes);
     return {
@@ -1669,30 +2078,250 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
   return {
     ...reference,
     nodes,
+    indices: connectivity.indices,
+    evaluationIndices: [...reference.indices],
     openings,
     canonicalForm,
     embeddingSource: shapeFit.frame ? 'fitted-parametric-primitive' : 'canonical-parametric-primitive',
     anchorMethod: shapeFit.frame ? 'role-constrained-fit+cut-loop-directions' : 'canonical-axes',
+    connectivityOptimization: {
+      scheme: connectivity.scheme,
+      canonicalFlips: reference.connectivityOptimization?.flips || 0,
+      fittedFlips: connectivity.flipCount,
+      flips: (reference.connectivityOptimization?.flips || 0) + connectivity.flipCount,
+    },
   };
+}
+
+function canonicalizeReferenceConnectivity(reference, shapeFamily) {
+  if (PLATONIC_FAMILIES.has(shapeFamily)) {
+    return {
+      ...reference,
+      connectivityOptimization: {
+        scheme: 'facet-preserving',
+        flips: 0,
+      },
+    };
+  }
+  const nodes = reference.nodes.map((node) => [node.x, node.y, node.z]);
+  const connectivity = optimizeReferenceConnectivity(reference, nodes);
+  return {
+    ...reference,
+    indices: connectivity.indices,
+    connectivityOptimization: {
+      scheme: 'canonical-valence-edge-flips',
+      flips: connectivity.flipCount,
+    },
+  };
+}
+
+function adjustedTriangleFaceTarget(targetFaces, boundaryEdges, minimumFaces) {
+  let result = Math.max(Math.round(targetFaces), Math.round(minimumFaces));
+  if (Math.abs(result - boundaryEdges) % 2 !== 0) result += 1;
+  return result;
+}
+
+function distributeRingVertexCounts(total, ringCount, startCount, endCount) {
+  if (ringCount <= 0) return [];
+  const counts = Array.from({ length: ringCount }, (_, index) => {
+    const t = (index + 1) / (ringCount + 1);
+    return Math.max(3, Math.round(startCount * (1 - t) + endCount * t));
+  });
+  let difference = total - counts.reduce((sum, count) => sum + count, 0);
+  for (let cursor = 0; difference !== 0; cursor++) {
+    const index = cursor % counts.length;
+    if (difference > 0) {
+      counts[index] += 1;
+      difference -= 1;
+    } else if (counts[index] > 3) {
+      counts[index] -= 1;
+      difference += 1;
+    }
+  }
+  return counts;
+}
+
+function stitchTriangleCycles(left, right) {
+  const faces = [];
+  let leftStep = 0;
+  let rightStep = 0;
+  while (leftStep < left.length || rightStep < right.length) {
+    const nextLeft = leftStep < left.length
+      ? (leftStep + 1) / left.length
+      : Infinity;
+    const nextRight = rightStep < right.length
+      ? (rightStep + 1) / right.length
+      : Infinity;
+    if (nextLeft <= nextRight) {
+      faces.push([
+        left[leftStep % left.length],
+        left[(leftStep + 1) % left.length],
+        right[rightStep % right.length],
+      ]);
+      leftStep += 1;
+    } else {
+      faces.push([
+        left[leftStep % left.length],
+        right[(rightStep + 1) % right.length],
+        right[rightStep % right.length],
+      ]);
+      rightStep += 1;
+    }
+  }
+  return faces;
+}
+
+function cycleRing(nodes, count, axial, radius) {
+  return Array.from({ length: count }, (_, index) => {
+    const angle = TAU * index / count;
+    const vertex = nodes.length;
+    nodes.push([axial, Math.cos(angle) * radius, Math.sin(angle) * radius]);
+    return vertex;
+  });
+}
+
+function triangleDiskReference(targetFaces, opening, shapeFamily) {
+  const boundaryCount = Math.max(3, Math.round(opening.sourceVertexCount || 3));
+  const faceTarget = adjustedTriangleFaceTarget(
+    targetFaces,
+    boundaryCount,
+    boundaryCount + 12,
+  );
+  const interiorVertexBudget = (faceTarget - boundaryCount) / 2;
+  const linearRingCount = Math.round(
+    2 * interiorVertexBudget / Math.max(6, boundaryCount + 6),
+  );
+  const ringCount = Math.max(
+    1,
+    Math.min(
+      Math.floor(interiorVertexBudget / 3),
+      linearRingCount,
+      Math.round(Math.sqrt(interiorVertexBudget)),
+    ),
+  );
+  const interiorCounts = distributeRingVertexCounts(
+    interiorVertexBudget,
+    ringCount,
+    boundaryCount,
+    6,
+  );
+  const nodes = [];
+  const rings = [boundaryCount, ...interiorCounts].map((count, index, counts) => {
+    const t = index / counts.length;
+    const axial = -0.55 + 1.45 * t;
+    const radius = Math.max(0.18, Math.sqrt(Math.max(0, 1 - axial ** 2)));
+    return cycleRing(nodes, count, axial, radius);
+  });
+  const faces = [];
+  for (let index = 0; index + 1 < rings.length; index++) {
+    faces.push(...stitchTriangleCycles(rings[index], rings[index + 1]));
+  }
+  const tip = nodes.length;
+  nodes.push([1, 0, 0]);
+  const inner = rings.at(-1);
+  for (let index = 0; index < inner.length; index++) {
+    faces.push([inner[index], tip, inner[(index + 1) % inner.length]]);
+  }
+  return canonicalizeReferenceConnectivity({
+    ...topologyGraph(nodes, faces),
+    openings: [{
+      ...opening,
+      templateDirection: normalize(opening.direction),
+      vertexIndices: rings[0],
+    }],
+  }, shapeFamily);
+}
+
+function triangleAnnulusReference(targetFaces, sourceOpenings, shapeFamily) {
+  const orderedOpenings = [
+    sourceOpenings.find((opening) => opening.role === 'inlet') || sourceOpenings[0],
+    sourceOpenings.find((opening) => opening.role === 'outlet')
+      || sourceOpenings.find((opening) => opening !== sourceOpenings[0]),
+  ];
+  const startCount = Math.max(3, Math.round(orderedOpenings[0].sourceVertexCount || 3));
+  const endCount = Math.max(3, Math.round(orderedOpenings[1].sourceVertexCount || 3));
+  const boundaryCount = startCount + endCount;
+  const faceTarget = adjustedTriangleFaceTarget(
+    targetFaces,
+    boundaryCount,
+    boundaryCount + 6,
+  );
+  const interiorVertexBudget = (faceTarget - boundaryCount) / 2;
+  const averageBoundaryCount = (startCount + endCount) / 2;
+  const linearRingCount = Math.round(
+    interiorVertexBudget / Math.max(3, averageBoundaryCount),
+  );
+  const ringCount = Math.max(
+    1,
+    Math.min(
+      Math.floor(interiorVertexBudget / 3),
+      linearRingCount,
+      Math.round(Math.sqrt(interiorVertexBudget)),
+    ),
+  );
+  const interiorCounts = distributeRingVertexCounts(
+    interiorVertexBudget,
+    ringCount,
+    startCount,
+    endCount,
+  );
+  const nodes = [];
+  const counts = [startCount, ...interiorCounts, endCount];
+  const rings = counts.map((count, index) => (
+    cycleRing(nodes, count, -1 + 2 * index / Math.max(1, counts.length - 1), 1)
+  ));
+  const faces = [];
+  for (let index = 0; index + 1 < rings.length; index++) {
+    faces.push(...stitchTriangleCycles(rings[index], rings[index + 1]));
+  }
+  const openingRings = new Map([
+    [orderedOpenings[0], rings[0]],
+    [orderedOpenings[1], rings.at(-1)],
+  ]);
+  return canonicalizeReferenceConnectivity({
+    ...topologyGraph(nodes, faces),
+    openings: sourceOpenings.map((opening) => ({
+      ...opening,
+      templateDirection: normalize(opening.direction),
+      vertexIndices: openingRings.get(opening),
+    })),
+  }, shapeFamily);
 }
 
 function triangleFirstReference(targetFaces, openings, topologyFamily, shapeFit) {
   const shapeFamily = shapeFit.family;
-  const mapMetric = metricMapper(topologyFamily, shapeFit);
+  const mapMetric = (point) => point;
+  if (openings.length === 1
+    && (topologyFamily === 'terminal-cap' || topologyFamily === 'root-junction')) {
+    return triangleDiskReference(targetFaces, openings[0], shapeFamily);
+  }
+  if (openings.length === 2 && topologyFamily === 'tube-segment') {
+    return triangleAnnulusReference(targetFaces, openings, shapeFamily);
+  }
   if (!openings.length) {
-    return {
+    return canonicalizeReferenceConnectivity({
       ...triangleFirstPrimitiveMesh(targetFaces, shapeFamily, mapMetric),
       openings: [],
-    };
+    }, shapeFamily);
   }
+  const removedDiskFaces = openings.reduce((sum, opening) => (
+    sum + Math.max(1, Math.round(opening.sourceVertexCount || 3) - 2)
+  ), 0);
+  const boundaryVertexCount = openings.reduce((sum, opening) => (
+    sum + Math.max(3, Math.round(opening.sourceVertexCount || 3))
+  ), 0);
+  const boundaryPackingFactor = openings.length >= 5
+    && targetFaces / Math.max(1, boundaryVertexCount) < 2.25 ? 5 : 3;
   const estimatedBaseFaces = Math.max(
-    openings.length * 10 + 8,
-    targetFaces + openings.length * 6,
+    openings.length * 12 + removedDiskFaces,
+    targetFaces + removedDiskFaces,
+    boundaryVertexCount * boundaryPackingFactor,
   );
-  const maximumGrowth = Math.max(120, openings.length * 24);
+  const maximumGrowth = Math.max(160, openings.length * 32);
+  const growthStep = openings.length >= 5 ? Math.max(8, openings.length * 2) : 2;
   let best = null;
   let validCandidates = 0;
-  for (let growth = 0; growth <= maximumGrowth; growth += 2) {
+  for (let growth = 0; growth <= maximumGrowth; growth += growthStep) {
     const punctured = punctureSphere(
       triangleFirstPrimitiveMesh(estimatedBaseFaces + growth, shapeFamily, mapMetric),
       openings,
@@ -1705,7 +2334,52 @@ function triangleFirstReference(targetFaces, openings, topologyFamily, shapeFit)
     if (error === 0 || (validCandidates >= 8 && faceCount >= targetFaces)) break;
   }
   if (!best) throw new Error(`Unable to generate ${openings.length}-opening topology reference`);
-  return best.reference;
+  return canonicalizeReferenceConnectivity(best.reference, shapeFamily);
+}
+
+function referenceMeshQuality(reference) {
+  const nodes = reference.nodes.map((node) => [node.x, node.y, node.z]);
+  const faces = [];
+  const edges = new Set();
+  const degrees = Array(nodes.length).fill(0);
+  const edgeLengths = [];
+  for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
+    const face = reference.indices.slice(offset, offset + 3);
+    faces.push(face);
+    for (let edge = 0; edge < 3; edge++) {
+      const left = face[edge];
+      const right = face[(edge + 1) % 3];
+      const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+      if (edges.has(key)) continue;
+      edges.add(key);
+      degrees[left] += 1;
+      degrees[right] += 1;
+      edgeLengths.push(distance(nodes[left], nodes[right]));
+    }
+  }
+  const boundaryVertices = new Set(
+    reference.openings.flatMap((opening) => opening.vertexIndices),
+  );
+  const charges = degrees.map((degree, vertex) => (
+    (boundaryVertices.has(vertex) ? 4 : 6) - degree
+  ));
+  const interiorCharges = charges.filter((_, vertex) => !boundaryVertices.has(vertex));
+  const requiredCharge = 6 * (nodes.length - edges.size + faces.length);
+  const absoluteCharge = charges.reduce((sum, charge) => sum + Math.abs(charge), 0);
+  const qualities = faces.map((face) => localTriangleQuality(nodes, face));
+  const minimumEdge = Math.min(...edgeLengths);
+  const maximumEdge = Math.max(...edgeLengths);
+  return {
+    minimumTriangleQuality: +(Math.min(...qualities) || 0).toFixed(6),
+    medianTriangleQuality: +(median(qualities) || 0).toFixed(6),
+    edgeLengthRatio: +(maximumEdge / Math.max(1e-12, minimumEdge)).toFixed(6),
+    positiveInteriorDefects: interiorCharges.filter((charge) => charge > 0).length,
+    negativeInteriorDefects: interiorCharges.filter((charge) => charge < 0).length,
+    absoluteInteriorCharge: interiorCharges.reduce((sum, charge) => sum + Math.abs(charge), 0),
+    requiredCharge,
+    absoluteCharge,
+    excessAbsoluteCharge: Math.max(0, absoluteCharge - Math.abs(requiredCharge)),
+  };
 }
 
 /**
@@ -1718,10 +2392,31 @@ export function generateTopologyPartReference(mesh, part, family, params = {}, f
   const sourceVertexCount = Math.max(1, part.vertexIndices?.length || 0);
   const shapeFit = fittedShape || defaultReferenceShapeFit(family, params);
   const sourceOpenings = referenceAttachments(part, params, shapeFit, family);
+  const canonicalOpenings = referenceAttachments(
+    { ...part, orientation: null },
+    { ...params, orientation: null },
+    null,
+    family,
+  );
   const topologyReference = triangleFirstReference(sourceFaceCount, sourceOpenings, family, shapeFit);
   const reference = fitParametricReference(topologyReference, family, shapeFit);
+  const displayTopologyIsCanonical = !PLATONIC_FAMILIES.has(shapeFit.family)
+    && sourceOpenings.every((opening, index) => (
+      dot(opening.direction, canonicalOpenings[index]?.direction || opening.direction) > 0.999999
+    ));
+  const evaluationTopology = displayTopologyIsCanonical
+    ? topologyReference
+    : triangleFirstReference(
+        sourceFaceCount,
+        canonicalOpenings,
+        family,
+        { family: 'ellipsoid', parameters: { radii: [1, 1, 1] } },
+      );
+  const topologyQuality = referenceMeshQuality(reference);
+  const evaluationTopologyQuality = referenceMeshQuality(evaluationTopology || topologyReference);
   return {
     ...reference,
+    evaluationTopology,
     family,
     shapeFamily: shapeFit.family,
     shapeParameters: { ...shapeFit.parameters },
@@ -1736,8 +2431,10 @@ export function generateTopologyPartReference(mesh, part, family, params = {}, f
     },
     params: { ...params },
     samplingTopology: 'triangle-first',
-    refinementScheme: 'physical-longest-edge-bisection',
-    boundaryScheme: sourceOpenings.length ? 'vertex-star-openings' : 'none',
+    refinementScheme: 'adaptive-longest-edge-bisection+intrinsic-edge-flips',
+    boundaryScheme: sourceOpenings.length ? 'exact-triangle-disk-openings' : 'none',
+    topologyQuality,
+    evaluationTopologyQuality,
     sourceFaceCount,
     sourceVertexCount,
     densityRatio: reference.indices.length / (sourceFaceCount * 3),

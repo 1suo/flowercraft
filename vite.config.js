@@ -12,6 +12,39 @@ function evolutionControlPlugin() {
   const criteriaOptions = {
     targetVertices: { arg: "target-vertices", default: 800, min: 500, max: 1000 },
     maxAge: { arg: "max-age", default: 300, min: 50, max: 600 },
+    minimumPartFaces: { arg: "minimum-part-faces", default: 40, min: 24, max: 128 },
+    minimumPartPercent: { arg: "minimum-part-percent", default: 2.5, min: 1, max: 8 },
+    minimumFacesPerBoundaryEdge: {
+      arg: "minimum-faces-per-boundary-edge",
+      default: 2.25,
+      min: 1.5,
+      max: 4,
+    },
+    maximumParts: { arg: "maximum-parts", default: 24, min: 6, max: 32 },
+    minimumTipPersistencePercent: {
+      arg: "minimum-tip-persistence-percent",
+      default: 10,
+      min: 5,
+      max: 25,
+    },
+    minimumTopologyFitScore: {
+      arg: "minimum-topology-fit-score",
+      default: 0.58,
+      min: 0.45,
+      max: 0.8,
+    },
+    minimumPromotionAreaPercent: {
+      arg: "minimum-promotion-area-percent",
+      default: 10,
+      min: 5,
+      max: 40,
+    },
+    minimumArchiveAreaPercent: {
+      arg: "minimum-archive-area-percent",
+      default: 30,
+      min: 15,
+      max: 60,
+    },
   };
 
   const writeJson = (path, data) => {
@@ -115,11 +148,21 @@ function evolutionControlPlugin() {
 
           if (action === "run") {
             const criteria = sanitizeCriteria(body.criteria || body.fitness);
-            writeJson(controlPath, { command: "run", criteria, updatedAt: new Date().toISOString() });
+            const freshStart = body.freshStart !== false;
+            writeJson(controlPath, {
+              command: "run",
+              criteria,
+              freshStart,
+              updatedAt: new Date().toISOString(),
+            });
             const existingPid = clearDeadLock();
             if (!existingPid) {
               mkdirSync(dirname(lockPath), { recursive: true });
-              evaluatorProcess = spawn(process.execPath, ["scripts/evaluate-topology.mjs", ...criteriaArgs(criteria)], {
+              evaluatorProcess = spawn(process.execPath, [
+                "scripts/evaluate-topology.mjs",
+                `--fresh-start=${freshStart}`,
+                ...criteriaArgs(criteria),
+              ], {
                 cwd: process.cwd(),
                 stdio: "inherit",
               });

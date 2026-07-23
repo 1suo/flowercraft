@@ -645,11 +645,11 @@ function analyzePersistentTips(records, mesh, options) {
   const levelSpan = Math.max(0, ...thresholds) - Math.min(...thresholds);
   const minimumPersistence = Math.max(
     options.minimumTipPersistenceLevels ?? 2,
-    levelSpan * (options.minimumTipPersistenceRatio ?? 0.08),
+    levelSpan * (options.minimumTipPersistenceRatio ?? 0.10),
   );
   const minimumSupportFaces = Math.max(
-    options.minimumTipFaces ?? 4,
-    Math.ceil(mesh.faces.length * (options.minimumTipFaceRatio ?? 0)),
+    options.minimumTipFaces ?? 12,
+    Math.ceil(mesh.faces.length * (options.minimumTipFaceRatio ?? 0.01)),
   );
   const minimumSupportArea = mesh.totalArea * (options.minimumTipAreaRatio ?? 0.01);
   const features = [];
@@ -709,7 +709,7 @@ function analyzePersistentTips(records, mesh, options) {
     && feature.supportFaceCount >= minimumSupportFaces
     && feature.supportArea >= minimumSupportArea
   ));
-  const maximumParts = Math.max(1, Math.round(options.maximumParts ?? 32));
+  const maximumParts = Math.max(1, Math.round(options.maximumParts ?? 24));
   const completeTreeTipBudget = maximumParts <= 1 ? 1 : Math.floor(maximumParts / 2);
   const maximumPersistentTips = Math.max(
     1,
@@ -790,14 +790,14 @@ function structuralAttachment(record) {
 
 function contourCutCandidates(mesh, sweep, options) {
   const minimumPartFaces = Math.max(
-    options.minimumRegionFaces ?? 8,
-    Math.ceil(mesh.faces.length * (options.minimumPartFaceRatio ?? 0)),
+    options.minimumRegionFaces ?? 32,
+    Math.ceil(mesh.faces.length * (options.minimumPartFaceRatio ?? 0.02)),
   );
   const minimumRootFaces = Math.max(
     minimumPartFaces,
-    Math.ceil(mesh.faces.length * (options.minimumRootFaceRatio ?? 0)),
+    Math.ceil(mesh.faces.length * (options.minimumRootFaceRatio ?? 0.02)),
   );
-  const minimumPartArea = mesh.totalArea * (options.minimumPartAreaRatio ?? 0.005);
+  const minimumPartArea = mesh.totalArea * (options.minimumPartAreaRatio ?? 0.01);
   const minimumRootArea = mesh.totalArea * (options.minimumRootAreaRatio ?? 0.03);
   const maximumLoopEdgeVariation = options.maximumLoopEdgeVariation ?? 0.60;
   const minimumRootExpansion = options.minimumRootExpansion ?? 1.35;
@@ -805,9 +805,11 @@ function contourCutCandidates(mesh, sweep, options) {
   const minimumStructuralExpansion = options.minimumStructuralExpansion ?? 1.15;
   const contourWindow = options.contourWindow ?? 5;
   const minimumAttachmentSteps = options.minimumAttachmentSteps ?? 3;
+  const minimumCutConfidence = options.minimumCutConfidence ?? 0.30;
   const candidates = [];
   let simpleLoopContours = 0;
   let branchyContoursAccepted = 0;
+  let branchyContoursRejected = 0;
   let tiplessContoursRejected = 0;
   for (const record of sweep.records) {
     const topology = record.topology;
@@ -861,16 +863,39 @@ function contourCutCandidates(mesh, sweep, options) {
       && rootExpansionRatio >= minimumRootExpansion
       && tipBulgeRatio >= minimumTipBulge;
     if (!structural && !localNeck) continue;
-    if (tipCount > 1) branchyContoursAccepted += 1;
     const balance = Math.min(record.area, mesh.totalArea - record.area)
       / Math.max(record.area, mesh.totalArea - record.area);
-    const score = (structural ? 0.45 : 0)
-      + Math.log2(Math.max(1, rootPeakExpansionRatio)) * 0.35
-      + Math.log2(Math.max(1, tipBulgeRatio)) * 0.25
-      + balance * 0.10
-      - topology.edgeVariation * 0.10;
     const persistence = record.persistentTips.map((tip) => tip.persistence);
     const supportFaces = record.persistentTips.map((tip) => tip.supportFaceCount);
+    const supportAreas = record.persistentTips.map((tip) => tip.supportArea);
+    const rootEvidence = clamp01(
+      (rootPeakExpansionRatio - 1) / Math.max(0.15, minimumStructuralExpansion - 1),
+    );
+    const tipEvidence = clamp01(
+      (tipBulgeRatio - 1) / Math.max(0.15, minimumTipBulge - 1),
+    );
+    const loopEvidence = clamp01(1 - topology.edgeVariation / Math.max(EPSILON, maximumLoopEdgeVariation));
+    const persistenceEvidence = clamp01(
+      Math.min(...persistence) / Math.max(EPSILON, sweep.minimumTipPersistence * 2),
+    );
+    const supportEvidence = clamp01(Math.min(
+      Math.min(...supportFaces) / Math.max(1, sweep.minimumTipFaces * 2),
+      Math.min(...supportAreas) / Math.max(EPSILON, sweep.minimumTipArea * 2),
+    ));
+    const score = clamp01(
+      (structural ? 0.32 : 0)
+      + rootEvidence * 0.18
+      + tipEvidence * 0.14
+      + loopEvidence * 0.12
+      + persistenceEvidence * 0.12
+      + supportEvidence * 0.07
+      + Math.sqrt(balance) * 0.05,
+    );
+    if (score < minimumCutConfidence) {
+      if (tipCount > 1) branchyContoursRejected += 1;
+      continue;
+    }
+    if (tipCount > 1) branchyContoursAccepted += 1;
     candidates.push({
       ...record,
       score,
@@ -905,8 +930,10 @@ function contourCutCandidates(mesh, sweep, options) {
     minimumRootFaces,
     minimumPartArea,
     minimumRootArea,
+    minimumCutConfidence,
     simpleLoopContours,
     branchyContoursAccepted,
+    branchyContoursRejected,
     tiplessContoursRejected,
   };
 }
@@ -926,7 +953,7 @@ function setContains(outer, inner) {
 
 function selectContourCuts(candidates, minimumPartFaces, minimumPartArea, options) {
   const selected = [];
-  const maximumCuts = Math.max(0, (options.maximumParts ?? 32) - 1);
+  const maximumCuts = Math.max(0, (options.maximumParts ?? 24) - 1);
   if (maximumCuts === 0) return selected;
   const grouped = new Map();
   for (const candidate of candidates) {
@@ -973,6 +1000,7 @@ function vectorArray(value) {
 function publicLoopDescriptor(mesh, loop) {
   return {
     loopKey: loop.loopKey,
+    vertexIndices: [...loop.vertices],
     vertexIds: loop.vertices.map((vertex) => String(mesh.nodes[vertex]?.id ?? vertex)),
     edgeCount: loop.edgeCount,
     vertexCount: loop.vertexCount,
@@ -1133,6 +1161,11 @@ function materializeContourRegions(mesh, levels, sweep, selectedCuts, options) {
       || left.edgeId.localeCompare(right.edgeId)
     ));
     const expectedBoundaryLoopCount = region._inputEdgeCount + region._outputEdgeCount;
+    const minimumReferenceFaces = Math.ceil(
+      patch.boundaryEdgeCount * (options.minimumFacesPerBoundaryEdge ?? 2.25),
+    );
+    const referenceSupported = patch.boundaryEdgeCount === 0
+      || region.faceIndices.length >= minimumReferenceFaces;
     const mappedLoopKeys = new Set(attachments.map((attachment) => attachment.loopKey));
     const treeMapped = attachments.length === expectedBoundaryLoopCount
       && patch.loops.length === expectedBoundaryLoopCount
@@ -1148,7 +1181,8 @@ function materializeContourRegions(mesh, levels, sweep, selectedCuts, options) {
       && patch.genus === 0
       && patch.loopCount === expectedBoundaryLoopCount
       && patch.eulerCharacteristic === 2 - expectedBoundaryLoopCount
-      && treeMapped;
+      && treeMapped
+      && referenceSupported;
     const topologyValid = partitionValid && unresolvedTipCount === 0;
     const orientation = orientationForRegion(patch, attachments);
     return {
@@ -1176,6 +1210,7 @@ function materializeContourRegions(mesh, levels, sweep, selectedCuts, options) {
         expectedTipCount: region._expectedTipCount,
         unresolvedTipCount,
         rawTipCount: region._rawTipCount,
+        ignoredMicroTipCount: Math.max(0, region._rawTipCount - region._persistentTipCount),
         eulerCharacteristic: patch.eulerCharacteristic,
         expectedEulerCharacteristic: 2 - expectedBoundaryLoopCount,
         genus: round(patch.genus),
@@ -1192,6 +1227,8 @@ function materializeContourRegions(mesh, levels, sweep, selectedCuts, options) {
         negativeInteriorDefectCount: patch.negativeInteriorDefectCount,
         excessCurvatureCharge: patch.excessCurvatureCharge,
         curvatureCleanliness: patch.curvatureCleanliness,
+        minimumReferenceFaces,
+        referenceSupported,
         partitionValid,
         valid: topologyValid,
       },
@@ -1312,8 +1349,10 @@ export function segmentSurfaceParts(graph, options = {}) {
     minimumRootFaces,
     minimumPartArea,
     minimumRootArea,
+    minimumCutConfidence,
     simpleLoopContours,
     branchyContoursAccepted,
+    branchyContoursRejected,
     tiplessContoursRejected,
   } = cutAnalysis;
   let selectedCuts = selectContourCuts(candidates, minimumPartFaces, minimumPartArea, options);
@@ -1358,7 +1397,7 @@ export function segmentSurfaceParts(graph, options = {}) {
     contoursTested: sweep.records.length,
     simpleLoopContours,
     branchyContoursAccepted,
-    branchyContoursRejected: 0,
+    branchyContoursRejected,
     tiplessContoursRejected,
     neckCandidates: candidates.length,
     contourBranches: new Set(candidates.map((candidate) => candidate.branchKey)).size,
@@ -1368,6 +1407,7 @@ export function segmentSurfaceParts(graph, options = {}) {
     minimumRootFaces,
     minimumPartArea: round(minimumPartArea),
     minimumRootArea: round(minimumRootArea),
+    minimumCutConfidence: round(minimumCutConfidence),
     retainedTerminals: regions.filter((region) => region.kind === 'terminal').length,
     tree,
     regions,

@@ -3,7 +3,7 @@
     <div class="preview-heading">
       <span>Reference</span>
       <strong>{{ label }}</strong>
-      <small>{{ openingSummary }}</small>
+      <small :title="openingSummary">{{ openingSummary }}</small>
     </div>
     <div ref="viewport" class="preview-viewport">
       <canvas ref="canvas"></canvas>
@@ -22,6 +22,7 @@ type TopologyOpening = {
   role: 'inlet' | 'outlet';
   edgeId?: string | null;
   loopKey?: string | null;
+  sourceVertexCount?: number;
   vertexIndices: number[];
 };
 
@@ -34,6 +35,10 @@ type TopologyReference = {
   shapeFit?: {
     fitScore?: number;
     evidence?: string;
+  };
+  topologyQuality?: {
+    minimumTriangleQuality?: number;
+    excessAbsoluteCharge?: number;
   };
   nodes: number[][];
   indices: number[];
@@ -59,7 +64,20 @@ const openingSummary = computed(() => {
     : `${faces} tri`;
   const fitScore = Number(props.reference?.shapeFit?.fitScore);
   const fit = Number.isFinite(fitScore) ? ` · ${Math.round(fitScore * 100)}% shape` : '';
-  return `${density} · ${inputs} in · ${outputs} out${fit}`;
+  const ringContract = openings.length
+    ? ` · rings ${openings.map((opening) => (
+        `${opening.vertexIndices.length}/${opening.sourceVertexCount || opening.vertexIndices.length}`
+      )).join(',')}`
+    : '';
+  const minimumQuality = Number(props.reference?.topologyQuality?.minimumTriangleQuality);
+  const quality = Number.isFinite(minimumQuality)
+    ? ` · qmin ${minimumQuality.toFixed(2)}`
+    : '';
+  const excessCharge = Number(props.reference?.topologyQuality?.excessAbsoluteCharge);
+  const defects = Number.isFinite(excessCharge)
+    ? ` · excess ${Math.round(excessCharge)}`
+    : '';
+  return `${density} · ${inputs} in · ${outputs} out${ringContract}${quality}${defects}${fit}`;
 });
 
 let renderer: THREE.WebGLRenderer | null = null;

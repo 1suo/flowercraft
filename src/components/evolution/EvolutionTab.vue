@@ -54,6 +54,18 @@
             <span>Stop</span>
           </button>
         </div>
+        <label
+          class="fresh-control"
+          title="Start without archive or winner seeds"
+        >
+          <input
+            v-model="freshStart"
+            type="checkbox"
+            :disabled="controlRunning || controlBusy"
+          />
+          <RefreshCw :size="12" aria-hidden="true" />
+          <span>Fresh start</span>
+        </label>
 
         <div class="progress-shell">
           <div class="progress-bar" :style="{ width: `${progress.percent || 0}%` }"></div>
@@ -203,6 +215,7 @@
               <strong>{{ partLabel(part) }}</strong>
               <small>{{ part.kind }} · in {{ part.topology?.inputEdgeCount || 0 }} / out {{ part.topology?.outputEdgeCount || 0 }} · genus {{ part.topology?.genus || 0 }}</small>
               <small>{{ part.faceCount }} faces · {{ partFitSummary(part) }}</small>
+              <small v-if="partTopologySummary(part)">{{ partTopologySummary(part) }}</small>
               <small v-if="partEvidenceSummary(part)">{{ partEvidenceSummary(part) }}</small>
               <small v-if="part.separation">
                 {{ part.separation.evidence }} · {{ part.separation.boundaryEdgeCount }}-edge mapped loop
@@ -256,7 +269,20 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { Activity, Layers3, LoaderCircle, Pause, Play, Square } from 'lucide-vue-next';
+import {
+  Activity,
+  Gauge,
+  GitFork,
+  Layers3,
+  LoaderCircle,
+  Pause,
+  Percent,
+  Play,
+  RefreshCw,
+  Route,
+  ShieldCheck,
+  Square,
+} from 'lucide-vue-next';
 import FlowerRenderer from '../FlowerRenderer.vue';
 import TopologyPrimitivePreview from './TopologyPrimitivePreview.vue';
 import { Genotype } from '../../flower/genotype';
@@ -266,7 +292,16 @@ import { useUiStore } from '../../store/uiStore';
 const POLL_MS = 2000;
 const PART_COLORS = ['#29c7b3', '#f5ad33', '#ef5950', '#4d8ff5', '#c965d1', '#8cd13f', '#ef78ad', '#3dc2e8'];
 
-type CriteriaKey = 'targetVertices' | 'maxAge';
+type CriteriaKey = 'targetVertices'
+  | 'maxAge'
+  | 'minimumPartFaces'
+  | 'minimumPartPercent'
+  | 'minimumFacesPerBoundaryEdge'
+  | 'maximumParts'
+  | 'minimumTipPersistencePercent'
+  | 'minimumTopologyFitScore'
+  | 'minimumPromotionAreaPercent'
+  | 'minimumArchiveAreaPercent';
 type CriteriaControl = {
   key: CriteriaKey;
   label: string;
@@ -276,6 +311,7 @@ type CriteriaControl = {
   max: number;
   step: number;
   decimals: number;
+  unit?: string;
 };
 
 const criteriaGroups: Array<{ id: string; label: string; controls: CriteriaControl[] }> = [
@@ -285,6 +321,26 @@ const criteriaGroups: Array<{ id: string; label: string; controls: CriteriaContr
     controls: [
       { key: 'targetVertices', label: 'Vertices', description: 'Preferred evaluation size before topology verification.', icon: Layers3, min: 500, max: 1000, step: 25, decimals: 0 },
       { key: 'maxAge', label: 'Max age', description: 'Maximum biological growth age before evaluating a mature fallback.', icon: Activity, min: 50, max: 600, step: 25, decimals: 0 },
+    ],
+  },
+  {
+    id: 'segmentation',
+    label: 'Parts',
+    controls: [
+      { key: 'minimumPartFaces', label: 'Min faces', description: 'Absolute face floor for a detected region.', icon: Layers3, min: 24, max: 128, step: 4, decimals: 0 },
+      { key: 'minimumPartPercent', label: 'Min share', description: 'Density-relative surface share required for each region.', icon: Percent, min: 1, max: 8, step: 0.5, decimals: 1, unit: '%' },
+      { key: 'minimumFacesPerBoundaryEdge', label: 'Ring support', description: 'Minimum region faces per mapped opening-ring edge.', icon: Route, min: 1.5, max: 4, step: 0.25, decimals: 2 },
+      { key: 'maximumParts', label: 'Max parts', description: 'Maximum nodes retained in the persistent region tree.', icon: GitFork, min: 6, max: 32, step: 2, decimals: 0 },
+      { key: 'minimumTipPersistencePercent', label: 'Persistence', description: 'Minimum root-geodesic persistence for structural tips.', icon: Route, min: 5, max: 25, step: 1, decimals: 0, unit: '%' },
+    ],
+  },
+  {
+    id: 'objective',
+    label: 'Objective',
+    controls: [
+      { key: 'minimumTopologyFitScore', label: 'Fit gate', description: 'Minimum topology-only primitive similarity for a classified region.', icon: Gauge, min: 0.45, max: 0.80, step: 0.01, decimals: 2 },
+      { key: 'minimumPromotionAreaPercent', label: 'Promote area', description: 'Minimum classified surface coverage before full verification.', icon: Percent, min: 5, max: 40, step: 1, decimals: 0, unit: '%' },
+      { key: 'minimumArchiveAreaPercent', label: 'Archive area', description: 'Minimum classified surface coverage for archive admission.', icon: ShieldCheck, min: 15, max: 60, step: 1, decimals: 0, unit: '%' },
     ],
   },
 ];
@@ -302,9 +358,18 @@ const viewMode = ref<'chemistry' | 'parts'>('chemistry');
 const followBest = ref(true);
 const lastError = ref('');
 const criteriaTouched = ref(false);
+const freshStart = ref(true);
 const criteriaSettings = ref<Record<CriteriaKey, number>>({
   targetVertices: 800,
   maxAge: 300,
+  minimumPartFaces: 40,
+  minimumPartPercent: 2.5,
+  minimumFacesPerBoundaryEdge: 2.25,
+  maximumParts: 24,
+  minimumTipPersistencePercent: 10,
+  minimumTopologyFitScore: 0.58,
+  minimumPromotionAreaPercent: 10,
+  minimumArchiveAreaPercent: 30,
 });
 let pollTimer: number | null = null;
 
@@ -369,7 +434,7 @@ function formatPercent(value: unknown) {
 
 function formatControlValue(control: CriteriaControl, value: unknown) {
   const number = Number(value);
-  return Number.isFinite(number) ? number.toFixed(control.decimals) : '0';
+  return Number.isFinite(number) ? `${number.toFixed(control.decimals)}${control.unit || ''}` : '0';
 }
 
 function processState(candidate: any) {
@@ -397,6 +462,14 @@ function partReferenceLabel(part: any) {
 function partFitSummary(part: any) {
   const fit = formatPercent(part?.fitScore);
   return part?.accepted ? `fit ${fit}` : `nearest ${part?.nearestFamily || 'none'} ${fit}`;
+}
+
+function partTopologySummary(part: any) {
+  const residuals = part?.residuals;
+  if (!residuals) return '';
+  const similarity = (value: unknown) => formatPercent(1 - Math.max(0, Math.min(1, Number(value) || 0)));
+  const ignored = Number(part?.topology?.ignoredMicroTipCount) || 0;
+  return `rings ${similarity(residuals.rings)} · keys ${similarity(residuals.keyVertices)} · paths ${similarity(residuals.paths)}${ignored ? ` · ${ignored} micro ignored` : ''}`;
 }
 
 function partEvidenceSummary(part: any) {
@@ -516,7 +589,11 @@ async function sendEvolutionAction(action: 'run' | 'pause' | 'stop') {
     const response = await fetch('/evolution/control', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ action, criteria: activeCriteriaPayload() }),
+      body: JSON.stringify({
+        action,
+        criteria: activeCriteriaPayload(),
+        freshStart: freshStart.value,
+      }),
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload?.error || `Evolution control ${response.status}`);
@@ -631,6 +708,15 @@ onUnmounted(() => {
 .control-button.run.pending:disabled {
   @apply cursor-default border-amber-400/40 bg-amber-400/10 text-amber-300 opacity-100;
 }
+.fresh-control {
+  @apply inline-flex items-center gap-1.5 text-[10px] text-dark-300;
+}
+.fresh-control input {
+  @apply size-3 accent-primary-500;
+}
+.fresh-control:has(input:disabled) {
+  @apply opacity-45;
+}
 .running-indicator { @apply animate-spin; }
 
 .progress-shell {
@@ -718,6 +804,18 @@ onUnmounted(() => {
 .inspector-strip > div:nth-child(n+4) { @apply hidden sm:block; }
 
 @media (max-width: 1023px) {
-  .part-panel { @apply left-2 right-auto top-12 max-h-[46%] w-[220px]; }
+  .part-panel {
+    left: 0.5rem;
+    right: auto;
+    top: 3rem;
+    bottom: 4rem;
+    width: min(250px, calc(100% - 1rem));
+    max-height: none;
+    background: rgba(0, 0, 0, 0.96);
+  }
+
+  .inspector-strip {
+    @apply left-2 right-2 top-auto bottom-2;
+  }
 }
 </style>
