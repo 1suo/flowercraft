@@ -50,8 +50,8 @@ const openingSummary = computed(() => {
   const faces = Math.floor((props.reference?.indices?.length || 0) / 3);
   const sourceFaces = Math.max(0, Math.round(props.reference?.sourceFaceCount || 0));
   const density = sourceFaces && sourceFaces !== faces
-    ? `${faces} ref / ${sourceFaces} part`
-    : `${faces} faces`;
+    ? `${faces} ref / ${sourceFaces} part triangles`
+    : `${faces} triangles`;
   return `${density} · ${inputs} in · ${outputs} out`;
 });
 

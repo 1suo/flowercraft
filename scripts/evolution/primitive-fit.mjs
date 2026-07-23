@@ -833,6 +833,8 @@ function compactTopologyReference(reference) {
     sourceFaceCount: reference.sourceFaceCount,
     sourceVertexCount: reference.sourceVertexCount,
     densityRatio: round(reference.densityRatio),
+    samplingTopology: reference.samplingTopology,
+    refinementScheme: reference.refinementScheme,
     nodes: reference.nodes.map((node) => [
       round(node.x),
       round(node.y),

@@ -493,12 +493,6 @@ function topologyAttachmentDirections(params, options = {}) {
   return result;
 }
 
-function circleFrame(direction) {
-  const reference = Math.abs(direction[2]) < 0.85 ? [0, 0, 1] : [0, 1, 0];
-  const first = normalize(cross(direction, reference));
-  return [first, normalize(cross(direction, first))];
-}
-
 function referenceAttachments(part, params) {
   const directionRecords = topologyAttachmentDirections(params, { canonical: true });
   const directionsByEdge = new Map(directionRecords
@@ -522,110 +516,60 @@ function referenceAttachments(part, params) {
   });
 }
 
-function bestSphereSampling(targetFaces, removedFaces = 0) {
-  const targetBaseFaces = Math.max(12, targetFaces + removedFaces);
-  let best = { rings: 4, segments: 8, score: Infinity };
-  const maximumRings = Math.min(32, Math.max(8, Math.ceil(Math.sqrt(targetBaseFaces)) + 6));
-  const maximumSegments = Math.min(64, Math.max(12, Math.ceil(Math.sqrt(targetBaseFaces * 2)) + 10));
-  for (let rings = 3; rings <= maximumRings; rings++) {
-    for (let segments = 6; segments <= maximumSegments; segments++) {
-      const faces = 2 * segments * (rings - 1);
-      const densityError = Math.abs(faces - targetBaseFaces) / targetBaseFaces;
-      const aspectError = Math.abs(Math.log(segments / (2 * rings)));
-      const score = densityError + aspectError * 0.08;
-      if (score < best.score) best = { rings, segments, score };
+function triangleFirstSphere(targetFaces) {
+  const requestedFaces = Math.max(4, Math.round(targetFaces));
+  const seed = requestedFaces < 8
+    ? platonicData('tetrahedron')
+    : requestedFaces < 20
+      ? platonicData('octahedron')
+      : platonicData('icosahedron');
+  const vertices = seed.vertices.map((point) => normalize(point));
+  let faces = seed.faces.map((face) => [...face]);
+  const desiredFaces = Math.max(faces.length, Math.round(requestedFaces / 2) * 2);
+  while (faces.length + 2 <= desiredFaces) {
+    const edgeFaces = new Map();
+    for (let faceIndex = 0; faceIndex < faces.length; faceIndex++) {
+      const face = faces[faceIndex];
+      for (let edge = 0; edge < 3; edge++) {
+        const left = face[edge];
+        const right = face[(edge + 1) % 3];
+        const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+        if (!edgeFaces.has(key)) edgeFaces.set(key, []);
+        edgeFaces.get(key).push(faceIndex);
+      }
     }
-  }
-  return best;
-}
-
-function closedShellReference(targetFaces) {
-  const { rings, segments } = bestSphereSampling(targetFaces);
-  return generatePrimitive('sphere', { radii: [1, 1, 1] }, { rings, segments });
-}
-
-function capReference(targetFaces, opening) {
-  const segments = Math.max(3, opening.sourceVertexCount);
-  const rings = Math.max(1, Math.round((targetFaces / segments + 1) / 2));
-  const [first, second] = circleFrame(opening.direction);
-  const vertices = [];
-  const faces = [];
-  for (let ring = 0; ring < rings; ring++) {
-    const t = ring / rings;
-    const radius = 0.72 * Math.cos(Math.PI * t * 0.5);
-    const axial = 0.85 - 1.7 * t;
-    for (let segment = 0; segment < segments; segment++) {
-      const angle = TAU * segment / segments;
-      vertices.push([
-        opening.direction[0] * axial
-          + first[0] * radius * Math.cos(angle) + second[0] * radius * Math.sin(angle),
-        opening.direction[1] * axial
-          + first[1] * radius * Math.cos(angle) + second[1] * radius * Math.sin(angle),
-        opening.direction[2] * axial
-          + first[2] * radius * Math.cos(angle) + second[2] * radius * Math.sin(angle),
-      ]);
+    let selected = null;
+    for (const [key, incidents] of edgeFaces) {
+      if (incidents.length !== 2) continue;
+      const [left, right] = key.split(':').map(Number);
+      const length = Math.hypot(...sub(vertices[left], vertices[right]));
+      if (!selected || length > selected.length || (length === selected.length && key < selected.key)) {
+        selected = { key, left, right, incidents, length };
+      }
     }
+    if (!selected) break;
+    const midpoint = vertices.length;
+    vertices.push(normalize(center([vertices[selected.left], vertices[selected.right]])));
+    const replaced = new Set(selected.incidents);
+    const splitFaces = selected.incidents.flatMap((faceIndex) => {
+      const face = faces[faceIndex];
+      for (let edge = 0; edge < 3; edge++) {
+        const left = face[edge];
+        const right = face[(edge + 1) % 3];
+        if (!((left === selected.left && right === selected.right)
+          || (left === selected.right && right === selected.left))) continue;
+        const opposite = face[(edge + 2) % 3];
+        return [
+          [left, midpoint, opposite],
+          [midpoint, right, opposite],
+        ];
+      }
+      return [];
+    });
+    faces = faces.filter((_, faceIndex) => !replaced.has(faceIndex));
+    faces.push(...splitFaces);
   }
-  for (let ring = 0; ring < rings - 1; ring++) {
-    const current = ring * segments;
-    const next = current + segments;
-    for (let segment = 0; segment < segments; segment++) {
-      const after = (segment + 1) % segments;
-      faces.push([current + segment, current + after, next + after]);
-      faces.push([current + segment, next + after, next + segment]);
-    }
-  }
-  const tip = vertices.length;
-  vertices.push(scale(opening.direction, -0.85));
-  const lastRing = (rings - 1) * segments;
-  for (let segment = 0; segment < segments; segment++) {
-    faces.push([lastRing + segment, lastRing + (segment + 1) % segments, tip]);
-  }
-  return {
-    ...topologyGraph(vertices, faces),
-    openings: [{ ...opening, vertexIndices: Array.from({ length: segments }, (_, index) => index) }],
-  };
-}
-
-function tubeReference(targetFaces, sourceOpenings) {
-  const openings = [...sourceOpenings].sort((left, right) => (
-    (left.role === 'inlet' ? 0 : 1) - (right.role === 'inlet' ? 0 : 1)
-  ));
-  const segments = Math.max(3, Math.round(
-    openings.reduce((sum, opening) => sum + opening.sourceVertexCount, 0) / openings.length,
-  ));
-  const intervals = Math.max(1, Math.round(targetFaces / (2 * segments)));
-  const vertices = [];
-  const faces = [];
-  for (let ring = 0; ring <= intervals; ring++) {
-    const axial = -1 + 2 * ring / intervals;
-    for (let segment = 0; segment < segments; segment++) {
-      const angle = TAU * segment / segments;
-      vertices.push([axial, Math.cos(angle) * 0.68, Math.sin(angle) * 0.68]);
-    }
-  }
-  for (let ring = 0; ring < intervals; ring++) {
-    const current = ring * segments;
-    const next = current + segments;
-    for (let segment = 0; segment < segments; segment++) {
-      const after = (segment + 1) % segments;
-      faces.push([current + segment, current + after, next + after]);
-      faces.push([current + segment, next + after, next + segment]);
-    }
-  }
-  return {
-    ...topologyGraph(vertices, faces),
-    openings: [
-      { ...openings[0], vertexIndices: Array.from({ length: segments }, (_, index) => index) },
-      {
-        ...openings[1],
-        vertexIndices: Array.from(
-          { length: segments },
-          (_, index) => intervals * segments + segments - 1 - index,
-        ),
-      },
-    ],
-  };
+  return topologyGraph(vertices, faces);
 }
 
 function orderedEdgeCycle(edges) {
@@ -670,27 +614,50 @@ function punctureSphere(graph, sourceOpenings) {
       neighbors[right].add(left);
     }
   });
+  const vertexCandidates = vertices.map((vertex, index) => ({
+    index,
+    vertex,
+    closure: new Set([index, ...neighbors[index]]),
+  })).filter((candidate) => (
+    incidentFaces[candidate.index].length >= 3
+    && incidentFaces[candidate.index].length <= 10
+  ));
+  const candidateLimit = Math.max(24, sourceOpenings.length * 5);
+  const rankedByOpening = sourceOpenings.map((opening) => vertexCandidates
+    .map((candidate) => ({
+      ...candidate,
+      alignment: dot(candidate.vertex, opening.direction),
+    }))
+    .sort((left, right) => right.alignment - left.alignment || left.index - right.index)
+    .slice(0, candidateLimit));
   const blockedClosure = new Set();
+  const selectedCenters = Array(sourceOpenings.length).fill(null);
+  let searchSteps = 0;
+  const assignCenters = (openingIndex) => {
+    if (openingIndex >= sourceOpenings.length) return true;
+    for (const candidate of rankedByOpening[openingIndex]) {
+      searchSteps += 1;
+      if (searchSteps > 200_000
+        || [...candidate.closure].some((vertex) => blockedClosure.has(vertex))) continue;
+      selectedCenters[openingIndex] = candidate;
+      for (const vertex of candidate.closure) blockedClosure.add(vertex);
+      if (assignCenters(openingIndex + 1)) return true;
+      for (const vertex of candidate.closure) blockedClosure.delete(vertex);
+      selectedCenters[openingIndex] = null;
+    }
+    return false;
+  };
+  if (!assignCenters(0)) return null;
   const selected = [];
-  for (const opening of sourceOpenings) {
-    const ranked = vertices.map((vertex, index) => ({
-      index,
-      alignment: dot(vertex, opening.direction),
-      closure: new Set([index, ...neighbors[index]]),
-    })).filter((candidate) => (
-      incidentFaces[candidate.index].length >= 4
-      && incidentFaces[candidate.index].length <= 8
-      && [...candidate.closure].every((vertex) => !blockedClosure.has(vertex))
-    )).sort((left, right) => right.alignment - left.alignment || left.index - right.index);
-    const choice = ranked[0];
-    if (!choice) return null;
+  for (let openingIndex = 0; openingIndex < sourceOpenings.length; openingIndex++) {
+    const opening = sourceOpenings[openingIndex];
+    const choice = selectedCenters[openingIndex];
     const boundaryEdges = incidentFaces[choice.index].map((faceIndex) => (
       faces[faceIndex].filter((vertex) => vertex !== choice.index)
     ));
     const cycle = orderedEdgeCycle(boundaryEdges);
     if (cycle.length < 3) return null;
     selected.push({ opening, center: choice.index, cycle });
-    for (const vertex of choice.closure) blockedClosure.add(vertex);
   }
   const removedFaces = new Set(selected.flatMap(({ center: holeCenter }) => incidentFaces[holeCenter]));
   const remainingFaces = faces.filter((_, faceIndex) => !removedFaces.has(faceIndex));
@@ -709,39 +676,42 @@ function punctureSphere(graph, sourceOpenings) {
   };
 }
 
-function junctionReference(targetFaces, openings) {
-  const candidates = [];
-  const desiredBaseFaces = targetFaces + openings.length * 6;
-  const maximumRings = Math.min(32, Math.max(8, Math.ceil(Math.sqrt(desiredBaseFaces)) + 8));
-  const maximumSegments = Math.min(64, Math.max(12, Math.ceil(Math.sqrt(desiredBaseFaces * 2)) + 12));
-  for (let rings = 3; rings <= maximumRings; rings++) {
-    for (let segments = 6; segments <= maximumSegments; segments++) {
-      const baseFaces = 2 * segments * (rings - 1);
-      const estimatedFaces = baseFaces - openings.length * 6;
-      const densityError = Math.abs(estimatedFaces - targetFaces) / Math.max(1, targetFaces);
-      const aspectError = Math.abs(Math.log(segments / (2 * rings)));
-      candidates.push({ rings, segments, score: densityError + aspectError * 0.06 });
-    }
-  }
-  candidates.sort((left, right) => left.score - right.score
-    || left.rings - right.rings || left.segments - right.segments);
-  for (const candidate of candidates.slice(0, 80)) {
-    const sphere = generatePrimitive(
-      'sphere',
-      { radii: [1, 1, 1] },
-      { rings: candidate.rings, segments: candidate.segments },
+function triangleFirstReference(targetFaces, openings) {
+  if (!openings.length) return { ...triangleFirstSphere(targetFaces), openings: [] };
+  const estimatedBaseFaces = targetFaces + openings.length * 6;
+  const maximumGrowth = Math.max(80, openings.length * 24);
+  let best = null;
+  let validCandidates = 0;
+  for (let growth = 0; growth <= maximumGrowth; growth += 2) {
+    const punctured = punctureSphere(
+      triangleFirstSphere(estimatedBaseFaces + growth),
+      openings,
     );
-    const punctured = punctureSphere(sphere, openings);
-    if (punctured) return punctured;
+    if (!punctured) continue;
+    validCandidates += 1;
+    const faceCount = punctured.indices.length / 3;
+    const error = Math.abs(faceCount - targetFaces);
+    if (!best || error < best.error) best = { reference: punctured, error };
+    if (error === 0 || (validCandidates >= 6 && faceCount >= targetFaces)) break;
   }
-  for (let scaleFactor = 3; scaleFactor <= 8; scaleFactor++) {
-    const segments = Math.min(128, Math.max(12, openings.length * scaleFactor));
-    const rings = Math.min(64, Math.max(6, Math.ceil(segments / 2)));
-    const sphere = generatePrimitive('sphere', { radii: [1, 1, 1] }, { rings, segments });
-    const punctured = punctureSphere(sphere, openings);
-    if (punctured) return punctured;
-  }
-  throw new Error(`Unable to generate ${openings.length}-opening topology reference`);
+  if (!best) throw new Error(`Unable to generate ${openings.length}-opening topology reference`);
+  const reference = best.reference;
+  if (openings.length !== 2) return reference;
+  const axis = normalize(sub(openings[1].direction, openings[0].direction));
+  return {
+    ...reference,
+    nodes: reference.nodes.map((node) => {
+      const point = [node.x, node.y, node.z];
+      const axial = dot(point, axis);
+      const radial = sub(point, scale(axis, axial));
+      const stretched = [
+        axis[0] * axial * 1.35 + radial[0] * 0.78,
+        axis[1] * axial * 1.35 + radial[1] * 0.78,
+        axis[2] * axial * 1.35 + radial[2] * 0.78,
+      ];
+      return { ...node, x: stretched[0], y: stretched[1], z: stretched[2] };
+    }),
+  };
 }
 
 /**
@@ -753,20 +723,13 @@ export function generateTopologyPartReference(_mesh, part, family, params = {}) 
   const sourceFaceCount = Math.max(1, part.faceIndices?.length || 0);
   const sourceVertexCount = Math.max(1, part.vertexIndices?.length || 0);
   const sourceOpenings = referenceAttachments(part, params);
-  let reference;
-  if (!sourceOpenings.length) {
-    reference = { ...closedShellReference(sourceFaceCount), openings: [] };
-  } else if (sourceOpenings.length === 1) {
-    reference = capReference(sourceFaceCount, sourceOpenings[0]);
-  } else if (sourceOpenings.length === 2) {
-    reference = tubeReference(sourceFaceCount, sourceOpenings);
-  } else {
-    reference = junctionReference(sourceFaceCount, sourceOpenings);
-  }
+  const reference = triangleFirstReference(sourceFaceCount, sourceOpenings);
   return {
     ...reference,
     family,
     params: { ...params },
+    samplingTopology: 'triangle-first',
+    refinementScheme: 'longest-edge-bisection',
     sourceFaceCount,
     sourceVertexCount,
     densityRatio: reference.indices.length / (sourceFaceCount * 3),

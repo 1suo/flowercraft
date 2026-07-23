@@ -108,6 +108,7 @@ describe('mobile UI design contracts', () => {
     expect(topologyPrimitivePreviewSource).toContain('new THREE.Mesh');
     expect(topologyPrimitivePreviewSource).toContain('new THREE.WireframeGeometry');
     expect(topologyPrimitivePreviewSource).toContain('opening.role === \'inlet\'');
+    expect(topologyPrimitivePreviewSource).toContain('part triangles');
     expect(topologyPrimitivePreviewSource).toContain('OrbitControls');
     expect(topologyPrimitivePreviewSource).toMatch(/reference\.nodes[\s\S]*reference\.indices/);
     expect(flowerRendererSource).toMatch(/morphologyTreeLines[\s\S]*morphologyTreeNodes/);

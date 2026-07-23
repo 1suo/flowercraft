@@ -261,6 +261,8 @@ for (const contract of [
   assert.equal(reference.family, contract.family);
   assert.equal(reference.sourceFaceCount, sourceFaceCount);
   assert.equal(reference.sourceVertexCount, sourceVertexCount);
+  assert.equal(reference.samplingTopology, 'triangle-first');
+  assert.equal(reference.refinementScheme, 'longest-edge-bisection');
   assert.equal(reference.openings.length, attachments.length);
   assert.equal(topology.connectedComponents, 1);
   assert.equal(topology.loopCount, attachments.length);
@@ -420,6 +422,8 @@ for (const family of PRIMITIVE_FAMILIES) {
     assert.equal(reference.family, part.nearestFamily);
     assert.equal(reference.sourceFaceCount, part.faceCount);
     assert.equal(reference.sourceVertexCount, part.vertexCount);
+    assert.equal(reference.samplingTopology, 'triangle-first');
+    assert.equal(reference.refinementScheme, 'longest-edge-bisection');
     assert.ok(
       reference.densityRatio >= 0.65 && reference.densityRatio <= 1.45,
       `canonical reference density must track its region: ${reference.densityRatio}`,
@@ -513,6 +517,7 @@ for (const family of PRIMITIVE_FAMILIES) {
 
 {
   const graph = generatePrimitive('ellipsoid', { radii: [1, 1.2, 0.8] });
+  const undistorted = structuredClone(graph);
   for (const node of graph.nodes) {
     const radial = 0.25 + ((node.id * 73) % 101) / 35;
     node.x *= radial;
@@ -524,7 +529,7 @@ for (const family of PRIMITIVE_FAMILIES) {
   const fit = fitPrimitivePart(mesh, wholeSurfacePart(mesh));
   assert.equal(fit.accepted, false, 'a rough, proportionally similar surface must use the unknown fallback');
   assert.equal(fit.family, 'unknown');
-  const morphology = analyzeMorphology(graph, {
+  const morphologyOptions = {
     minimumVertices: 0,
     maximumVertices: 10_000,
     geometryValidation: false,
@@ -532,11 +537,23 @@ for (const family of PRIMITIVE_FAMILIES) {
       maximumParts: 1,
       minimumBandFaces: 1,
     },
-  });
+  };
+  const morphology = analyzeMorphology(graph, morphologyOptions);
+  const undistortedMorphology = analyzeMorphology(undistorted, morphologyOptions);
   assert.equal(morphology.parts.length, 1);
   assert.equal(morphology.parts[0].accepted, true, 'geometry distortion cannot reject a clean closed-shell topology');
   assert.equal(morphology.parts[0].family, 'closed-shell');
   assert.equal(morphology.parts[0].geometryFit.accepted, false, 'geometric family fit remains diagnostic');
+  assert.equal(
+    morphology.scores.selectionQuality,
+    undistortedMorphology.scores.selectionQuality,
+    'symmetry and geometric deformation cannot participate in topology selection',
+  );
+  assert.equal(
+    morphologyNicheKey(morphology),
+    morphologyNicheKey(undistortedMorphology),
+    'symmetry and geometric deformation cannot change topology niches',
+  );
 }
 
 {
