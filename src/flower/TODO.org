@@ -277,6 +277,13 @@
      its result cannot retroactively select among chemistry candidates that passed here.
 
 *** Agent Notes
+    [2026-07-24] Generated role-shaped, density-bounded topology references
+    Files changed: scripts/core-invariants.mjs, scripts/evaluate-topology.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/primitive-library.mjs, scripts/primitive-evolution-invariants.mjs, src/components/evolution/EvolutionTab.vue, src/components/evolution/TopologyPrimitivePreview.vue, tests/mvp/uiDesignContracts.spec.ts
+    Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: Evaluator v23/reference profile v6 replaces punctured ellipsoid branch previews with one connected triangle shell deformed into a central body and integrated tubular arms; terminals are restricted to one-ended cone/capsule/petal candidates with petal as the canonical default. Exact face-disk cuts now prefer compactness before charge, keep boundary cycles vertex/edge-separated, use sphere-relaxed high-valence directions, retry density-infeasible fitted directions canonically, and stop shell growth at the first feasible source-density crossing. Boundary-fixed quality-monotone smoothing adds targeted short-edge repair, and junction arm length backs off only until the 0.24 quality floor is met. The observed 125-face/nine-opening regression now produces 159 faces at 1.272 density, minimum quality 0.338, and full arm scale instead of 479 faces. The selected primitive viewport is pinned above the independently scrolling part list and uses FlowerRenderer's shared surface material, studio lights, sRGB output, ACES tone mapping, and exposure. Primitive/core invariants, all 325 MVP tests, Vue typechecking, and diff checks pass; no build or dev server was started. Code commits: 14d7e5c, 8b40972. A fresh infinite run with no checkpoint or current-winner seed is active as PID 999143; after 143.3 seconds it had screened 13 genotypes at 5.44/min with two workers, round 0, and an expected empty verified archive.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-24] Retained rapid serial necks in density-relative topology parts
     Files changed: scripts/core-invariants.mjs, scripts/evaluate-topology.mjs, scripts/evolution/mesh-analysis.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/topology-objective.mjs, scripts/primitive-evolution-invariants.mjs, src/components/evolution/EvolutionTab.vue, vite.config.js
     Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
