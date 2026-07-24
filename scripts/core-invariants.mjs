@@ -1239,7 +1239,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'promotionCandidates',
     'writeArchiveCheckpoint',
     'topology-tree-map-elites-v3',
-    'persistent-balanced-reeb-tree-v6',
+    'persistent-balanced-reeb-tree-v7',
     'isotropic-exact-loop-parametric-v4',
     'screeningVertices',
     'topology-evaluation-worker.mjs',

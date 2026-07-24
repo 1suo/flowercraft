@@ -1,5 +1,5 @@
 const DEFAULT_SEGMENTATION = {
-  minimumRegionFaces: 40,
+  minimumRegionFaces: 24,
   minimumPartFaceRatio: 0.025,
   minimumPartAreaRatio: 0.015,
   maximumPartFaceRatio: 0.30,
@@ -9,6 +9,7 @@ const DEFAULT_SEGMENTATION = {
   minimumRootAreaRatio: 0.03,
   maximumContourLevels: 48,
   contourWindow: 6,
+  neckContourWindow: 2,
   minimumAttachmentSteps: 3,
   minimumTipPersistenceLevels: 2,
   minimumTipPersistenceRatio: 0.10,
@@ -20,6 +21,7 @@ const DEFAULT_SEGMENTATION = {
   minimumStructuralExpansion: 1.15,
   minimumRootExpansion: 1.35,
   minimumTipBulge: 1.25,
+  minimumSerialNeckProminence: 1.25,
   minimumCutConfidence: 0.30,
   maximumParts: 24,
   minimumBands: 6,
@@ -114,7 +116,7 @@ export class TopologyEvolutionObjective {
       ),
     );
 
-    this.version = 1;
+    this.version = 2;
     this.segmentation = frozenRecord({
       minimumRegionFaces: integer(
         segmentation.minimumRegionFaces,
@@ -171,6 +173,12 @@ export class TopologyEvolutionObjective {
         2,
         16,
         DEFAULT_SEGMENTATION.contourWindow,
+      ),
+      neckContourWindow: integer(
+        segmentation.neckContourWindow,
+        1,
+        6,
+        DEFAULT_SEGMENTATION.neckContourWindow,
       ),
       minimumAttachmentSteps: integer(
         segmentation.minimumAttachmentSteps,
@@ -237,6 +245,12 @@ export class TopologyEvolutionObjective {
         1,
         4,
         DEFAULT_SEGMENTATION.minimumTipBulge,
+      ),
+      minimumSerialNeckProminence: clamp(
+        segmentation.minimumSerialNeckProminence,
+        1,
+        4,
+        DEFAULT_SEGMENTATION.minimumSerialNeckProminence,
       ),
       minimumCutConfidence: clamp(
         segmentation.minimumCutConfidence,

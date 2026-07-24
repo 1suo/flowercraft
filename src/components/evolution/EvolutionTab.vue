@@ -371,7 +371,7 @@ const criteriaSettings = ref<Record<CriteriaKey, number>>({
   screeningVertices: 500,
   workers: 2,
   maxAge: 300,
-  minimumPartFaces: 40,
+  minimumPartFaces: 24,
   minimumPartPercent: 2.5,
   maximumPartPercent: 30,
   minimumFacesPerBoundaryEdge: 2.25,

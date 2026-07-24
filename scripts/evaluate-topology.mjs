@@ -57,7 +57,7 @@ const DEFAULT_OPTIONS = {
   freshStart: false,
   fromCurrentWinner: false,
   winnerIn: 'src/data/exampleGenotypes.json',
-  minimumPartFaces: 40,
+  minimumPartFaces: 24,
   minimumPartPercent: 2.5,
   minimumPartAreaPercent: 1.5,
   maximumPartPercent: 30,
@@ -2704,7 +2704,7 @@ function buildEvaluationResult(options, archive, allEvaluated, run) {
   const winners = archive.diverse(options.winners);
   return {
     generatedAt: new Date().toISOString(),
-    evaluatorVersion: 21,
+    evaluatorVersion: 22,
     genotypeDefaults: {
       geneCount: config.genotype.defaults.geneCount,
       geneLength: config.genotype.defaults.geneLength,
@@ -2801,7 +2801,7 @@ async function runEvaluation(options) {
       targetVertices: screeningVertices,
     };
     const configHash = evolutionConfigHash({
-      evaluatorVersion: 21,
+      evaluatorVersion: 22,
       minimumVertices,
       targetVertices,
       screeningVertices,
@@ -2809,7 +2809,7 @@ async function runEvaluation(options) {
       maxAge,
       topologyObjective,
       topologyFit: 'reference-ring-key-path-branch-v3',
-      segmentation: 'persistent-balanced-reeb-tree-v6',
+      segmentation: 'persistent-balanced-reeb-tree-v7',
       referencePrimitive: 'isotropic-exact-loop-parametric-v4',
     });
     const archive = new MapElitesArchive(configHash);

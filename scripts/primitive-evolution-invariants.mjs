@@ -141,18 +141,17 @@ function branchedSphereFixture(levels = 12) {
   return { nodes, links: [], indices: orientTriangleIndices(nodes, faces.flat()) };
 }
 
-function neckedRevolutionFixture(radialSegments = 18) {
-  const profile = [
-    { z: 0.25, radius: 0.55 },
-    { z: 0.55, radius: 1.10 },
-    { z: 0.85, radius: 1.45 },
-    { z: 1.15, radius: 1.20 },
-    { z: 1.40, radius: 0.42 },
-    { z: 1.62, radius: 1.10 },
-    { z: 1.92, radius: 1.55 },
-    { z: 2.22, radius: 1.30 },
-    { z: 2.48, radius: 0.62 },
-  ];
+function neckedRevolutionFixture(radialSegments = 18, profile = [
+  { z: 0.25, radius: 0.55 },
+  { z: 0.55, radius: 1.10 },
+  { z: 0.85, radius: 1.45 },
+  { z: 1.15, radius: 1.20 },
+  { z: 1.40, radius: 0.42 },
+  { z: 1.62, radius: 1.10 },
+  { z: 1.92, radius: 1.55 },
+  { z: 2.22, radius: 1.30 },
+  { z: 2.48, radius: 0.62 },
+]) {
   const nodes = [{ id: 0, x: 0, y: 0, z: 0, birthAge: 0, generation: 0 }];
   const rings = profile.map((entry, level) => Array.from({ length: radialSegments }, (_, segment) => {
     const angle = Math.PI * 2 * segment / radialSegments;
@@ -732,6 +731,43 @@ for (const family of PRIMITIVE_FAMILIES) {
 }
 
 {
+  const graph = neckedRevolutionFixture(18, [
+    { z: 0.25, radius: 0.55 },
+    { z: 0.50, radius: 1.05 },
+    { z: 0.75, radius: 1.45 },
+    { z: 1.00, radius: 1.20 },
+    { z: 1.25, radius: 0.40 },
+    { z: 1.50, radius: 1.10 },
+    { z: 1.75, radius: 1.50 },
+    { z: 2.00, radius: 1.20 },
+    { z: 2.25, radius: 0.38 },
+    { z: 2.50, radius: 1.05 },
+    { z: 2.75, radius: 1.40 },
+    { z: 3.00, radius: 1.10 },
+    { z: 3.25, radius: 0.58 },
+  ]);
+  const decomposition = segmentSurfaceParts(graph, {
+    maximumPartFaceRatio: 1,
+    maximumPartAreaRatio: 1,
+  });
+  assert.ok(
+    decomposition.serialNeckCandidates >= 1,
+    'a second strong constriction on the same terminal path must remain a serial-neck candidate',
+  );
+  assert.ok(
+    decomposition.acceptedSerialNecks >= 1,
+    'serial necks must split a valid branch even when no part-size pressure is active',
+  );
+  assert.ok(
+    decomposition.acceptedNecks >= 2,
+    'both strong constrictions should remain represented in the region tree',
+  );
+  assert.equal(decomposition.balancingCuts, 0);
+  assert.equal(decomposition.tree.valid, true);
+  assert.ok(decomposition.regions.every((region) => region.topology.valid));
+}
+
+{
   const graph = generatePrimitive('ellipsoid', { radii: [1, 1.6, 0.55] });
   const open = { ...graph, indices: graph.indices.slice(3) };
   const openTopology = validateSurfaceTopology(open, { minimumVertices: 0, maximumVertices: 10_000 });
@@ -946,12 +982,18 @@ for (const family of PRIMITIVE_FAMILIES) {
 }
 
 {
+  const defaults = createTopologyEvolutionObjective();
+  assert.equal(defaults.segmentation.minimumRegionFaces, 24);
+  assert.equal(defaults.segmentation.minimumPartFaceRatio, 0.025);
+
   const objective = createTopologyEvolutionObjective({
     segmentation: {
       minimumRegionFaces: 56,
       minimumPartFaceRatio: 0.04,
       maximumPartFaceRatio: 0.28,
       minimumFacesPerBoundaryEdge: 3,
+      neckContourWindow: 3,
+      minimumSerialNeckProminence: 1.4,
       maximumParts: 18,
     },
     matching: {
@@ -968,10 +1010,13 @@ for (const family of PRIMITIVE_FAMILIES) {
     },
   });
   assert.ok(objective instanceof TopologyEvolutionObjective);
+  assert.equal(objective.version, 2);
   assert.equal(objective.segmentation.minimumRegionFaces, 56);
   assert.equal(objective.segmentation.minimumPartFaceRatio, 0.04);
   assert.equal(objective.segmentation.maximumPartFaceRatio, 0.28);
   assert.equal(objective.segmentation.minimumFacesPerBoundaryEdge, 3);
+  assert.equal(objective.segmentation.neckContourWindow, 3);
+  assert.equal(objective.segmentation.minimumSerialNeckProminence, 1.4);
   assert.equal(objective.segmentation.maximumParts, 18);
   assert.equal(objective.matching.pathRatioTolerance, 1.4);
   assert.equal(objective.matching.weights.rings, 0.25);

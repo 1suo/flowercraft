@@ -14,7 +14,7 @@ function evolutionControlPlugin() {
     screeningVertices: { arg: "screening-vertices", default: 500, min: 500, max: 1000 },
     workers: { arg: "workers", default: 2, min: 1, max: 4 },
     maxAge: { arg: "max-age", default: 300, min: 50, max: 600 },
-    minimumPartFaces: { arg: "minimum-part-faces", default: 40, min: 24, max: 128 },
+    minimumPartFaces: { arg: "minimum-part-faces", default: 24, min: 24, max: 128 },
     minimumPartPercent: { arg: "minimum-part-percent", default: 2.5, min: 1, max: 8 },
     maximumPartPercent: { arg: "maximum-part-percent", default: 30, min: 15, max: 60 },
     minimumFacesPerBoundaryEdge: {

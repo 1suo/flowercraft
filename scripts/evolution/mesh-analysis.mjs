@@ -790,7 +790,7 @@ function structuralAttachment(record) {
 
 function contourCutCandidates(mesh, sweep, options) {
   const minimumPartFaces = Math.max(
-    options.minimumRegionFaces ?? 32,
+    options.minimumRegionFaces ?? 24,
     Math.ceil(mesh.faces.length * (options.minimumPartFaceRatio ?? 0.02)),
   );
   const minimumRootFaces = Math.max(
@@ -805,6 +805,7 @@ function contourCutCandidates(mesh, sweep, options) {
   const minimumStructuralExpansion = options.minimumStructuralExpansion ?? 1.15;
   const minimumFacesPerBoundaryEdge = options.minimumFacesPerBoundaryEdge ?? 2.25;
   const contourWindow = options.contourWindow ?? 5;
+  const neckContourWindow = options.neckContourWindow ?? 2;
   const minimumAttachmentSteps = options.minimumAttachmentSteps ?? 3;
   const minimumCutConfidence = options.minimumCutConfidence ?? 0.30;
   const candidates = [];
@@ -849,6 +850,10 @@ function contourCutCandidates(mesh, sweep, options) {
       .filter((entry) => entry.topology.perimeter > EPSILON);
     const younger = nearbyContourRecords(record, 'children', contourWindow)
       .filter((entry) => entry.topology.perimeter > EPSILON);
+    const localOlder = nearbyContourRecords(record, 'parent', neckContourWindow)
+      .filter((entry) => entry.topology.perimeter > EPSILON);
+    const localYounger = nearbyContourRecords(record, 'children', neckContourWindow)
+      .filter((entry) => entry.topology.perimeter > EPSILON);
     const immediateOlder = older[0];
     const olderPerimeter = immediateOlder?.topology.perimeter || topology.perimeter;
     const olderEdges = immediateOlder?.topology.boundaryEdgeCount || topology.boundaryEdgeCount;
@@ -863,16 +868,30 @@ function contourCutCandidates(mesh, sweep, options) {
     const youngerPerimeter = younger.length
       ? Math.max(...younger.map((entry) => entry.topology.perimeter))
       : topology.perimeter;
+    const youngerEdges = younger.length
+      ? Math.max(...younger.map((entry) => entry.topology.boundaryEdgeCount))
+      : topology.boundaryEdgeCount;
     const rootPerimeterRatio = olderPerimeter / topology.perimeter;
     const rootEdgeRatio = olderEdges / Math.max(1, topology.boundaryEdgeCount);
     const rootExpansionRatio = Math.max(rootPerimeterRatio, rootEdgeRatio);
-    const tipBulgeRatio = youngerPerimeter / topology.perimeter;
+    const tipPerimeterRatio = youngerPerimeter / topology.perimeter;
+    const tipEdgeRatio = youngerEdges / Math.max(1, topology.boundaryEdgeCount);
+    const tipBulgeRatio = Math.max(tipPerimeterRatio, tipEdgeRatio);
+    const localExpansionRatio = (entries) => entries.length
+      ? Math.max(...entries.flatMap((entry) => [
+          entry.topology.perimeter / topology.perimeter,
+          entry.topology.boundaryEdgeCount / Math.max(1, topology.boundaryEdgeCount),
+        ]))
+      : 1;
+    const rootLocalExpansionRatio = localExpansionRatio(localOlder);
+    const tipLocalExpansionRatio = localExpansionRatio(localYounger);
+    const neckProminence = Math.min(rootLocalExpansionRatio, tipLocalExpansionRatio);
     const structural = structuralEvent
       && rootPeakExpansionRatio >= minimumStructuralExpansion;
     const loopRegularEnough = topology.edgeVariation <= maximumLoopEdgeVariation;
     const localNeck = loopRegularEnough
-      && rootExpansionRatio >= minimumRootExpansion
-      && tipBulgeRatio >= minimumTipBulge;
+      && rootLocalExpansionRatio >= minimumRootExpansion
+      && tipLocalExpansionRatio >= minimumTipBulge;
     const balance = Math.min(record.area, mesh.totalArea - record.area)
       / Math.max(record.area, mesh.totalArea - record.area);
     const persistence = record.persistentTips.map((tip) => tip.persistence);
@@ -917,6 +936,7 @@ function contourCutCandidates(mesh, sweep, options) {
       separation: {
         threshold: round(record.threshold),
         evidence: structural ? 'tree-merge' : localNeck ? 'neck' : 'supported-contour',
+        localNeck,
         attachmentSteps: attachment?.steps ?? null,
         loopKey: topology.loops[0]?.loopKey || null,
         loopCount: topology.loopCount,
@@ -931,7 +951,12 @@ function contourCutCandidates(mesh, sweep, options) {
         rootPeakExpansionRatio: round(rootPeakExpansionRatio),
         rootPerimeterRatio: round(rootPerimeterRatio),
         rootEdgeRatio: round(rootEdgeRatio),
+        rootLocalExpansionRatio: round(rootLocalExpansionRatio),
+        tipPerimeterRatio: round(tipPerimeterRatio),
+        tipEdgeRatio: round(tipEdgeRatio),
         tipBulgeRatio: round(tipBulgeRatio),
+        tipLocalExpansionRatio: round(tipLocalExpansionRatio),
+        neckProminence: round(neckProminence),
         neckScore: round(score),
       },
     };
@@ -1562,6 +1587,117 @@ function refineSupportedRegions(
   return { cuts, materialized };
 }
 
+function refineSerialNeckRegions(
+  mesh,
+  levels,
+  sweep,
+  selectedCuts,
+  materialized,
+  candidates,
+  minimumPartFaces,
+  minimumRootFaces,
+  minimumPartArea,
+  minimumRootArea,
+  options,
+) {
+  const maximumCuts = Math.max(0, (options.maximumParts ?? 24) - 1);
+  const minimumProminence = options.minimumSerialNeckProminence
+    ?? Math.min(
+      options.minimumRootExpansion ?? 1.35,
+      options.minimumTipBulge ?? 1.25,
+    );
+  const activeTipIds = new Set(sweep.persistentTips.map((tip) => tip.id));
+  const eligible = candidates.filter((candidate) => (
+    candidate.separation.localNeck
+    && candidate.separation.neckProminence >= minimumProminence
+    && candidate.persistentTips.length > 0
+    && candidate.persistentTips.every((tip) => activeTipIds.has(tip.id))
+  ));
+  const unselected = eligible.filter((candidate) => !selectedCuts.includes(candidate));
+  if (!materialized.tree.valid || selectedCuts.length >= maximumCuts) {
+    return {
+      cuts: selectedCuts,
+      materialized,
+      candidates: unselected.length,
+      supportedCandidates: 0,
+      compatibleCandidates: 0,
+      accepted: new Set(),
+    };
+  }
+
+  const accepted = new Set();
+  let compatibleCandidates = 0;
+  let cuts = [...selectedCuts];
+  let current = materialized;
+  const validPartition = (trial) => (
+    trial.tree.valid
+    && trial.regions.every((region) => (
+      region.faceIndices.length >= (
+        region.kind === 'body' ? minimumRootFaces : minimumPartFaces
+      )
+      && regionArea(mesh, region) >= (
+        region.kind === 'body' ? minimumRootArea : minimumPartArea
+      )
+      && region.topology.valid
+    ))
+  );
+  const ranked = unselected
+    .map((candidate) => ({
+      candidate,
+      estimate: candidateSplitEstimate(
+        mesh,
+        materialized,
+        candidate,
+        selectedCuts,
+        minimumPartFaces,
+        minimumPartArea,
+      ),
+    }))
+    .filter((entry) => entry.estimate)
+    .sort((left, right) => (
+      right.candidate.separation.neckProminence
+        - left.candidate.separation.neckProminence
+      || right.estimate.balance - left.estimate.balance
+      || right.candidate.score - left.candidate.score
+      || right.candidate.balanceScore - left.candidate.balanceScore
+      || right.candidate.area - left.candidate.area
+      || left.candidate.id.localeCompare(right.candidate.id)
+    ));
+  for (const entry of ranked) {
+    if (cuts.length >= maximumCuts) break;
+    if (!cutCompatibleWithSelection(
+      entry.candidate,
+      cuts,
+      minimumPartFaces,
+      minimumPartArea,
+    )) continue;
+    const estimate = candidateSplitEstimate(
+      mesh,
+      current,
+      entry.candidate,
+      cuts,
+      minimumPartFaces,
+      minimumPartArea,
+    );
+    if (!estimate) continue;
+    compatibleCandidates += 1;
+    const trialCuts = [...cuts, entry.candidate];
+    const trial = materializeContourRegions(mesh, levels, sweep, trialCuts, options);
+    if (!validPartition(trial)) continue;
+    cuts = trialCuts;
+    current = trial;
+    accepted.add(entry.candidate);
+  }
+  return {
+    cuts,
+    materialized: current,
+    candidates: unselected.length,
+    supportedCandidates: ranked.length,
+    compatibleCandidates,
+    accepted,
+  };
+}
+
 export function segmentSurfaceParts(graph, options = {}) {
   const mesh = graph?.faces ? graph : buildSurfaceMesh(graph);
   const distances = geodesicDistances(mesh);
@@ -1678,6 +1814,22 @@ export function segmentSurfaceParts(graph, options = {}) {
     );
     ({ regions, tree } = materialized);
   }
+  const serialNeckRefinement = refineSerialNeckRegions(
+    mesh,
+    development.levels,
+    sweep,
+    selectedCuts,
+    materialized,
+    candidates,
+    minimumPartFaces,
+    minimumRootFaces,
+    minimumPartArea,
+    minimumRootArea,
+    options,
+  );
+  selectedCuts = serialNeckRefinement.cuts;
+  materialized = serialNeckRefinement.materialized;
+  ({ regions, tree } = materialized);
   const finalPressure = partitionPressure(mesh, regions, options);
   const acceptedStructuralCuts = selectedCuts.filter(
     (candidate) => candidate.separation.evidence !== 'supported-contour',
@@ -1710,6 +1862,14 @@ export function segmentSurfaceParts(graph, options = {}) {
     contourBranches: new Set(candidates.map((candidate) => candidate.branchKey)).size,
     initiallySelectedNecks,
     acceptedNecks: acceptedStructuralCuts,
+    serialNeckCandidates: serialNeckRefinement.candidates,
+    supportedSerialNecks: serialNeckRefinement.supportedCandidates,
+    compatibleSerialNecks: serialNeckRefinement.compatibleCandidates,
+    acceptedSerialNecks: serialNeckRefinement.accepted.size,
+    rejectedSerialNecks: Math.max(
+      0,
+      serialNeckRefinement.candidates - serialNeckRefinement.accepted.size,
+    ),
     balancingCuts: acceptedBalancingCuts,
     acceptedCuts: selectedCuts.length,
     minimumPartFaces,
