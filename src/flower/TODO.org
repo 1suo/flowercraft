@@ -277,6 +277,13 @@
      its result cannot retroactively select among chemistry candidates that passed here.
 
 *** Agent Notes
+    [2026-07-24] Retained rapid serial necks in density-relative topology parts
+    Files changed: scripts/core-invariants.mjs, scripts/evaluate-topology.mjs, scripts/evolution/mesh-analysis.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/topology-objective.mjs, scripts/primitive-evolution-invariants.mjs, src/components/evolution/EvolutionTab.vue, vite.config.js
+    Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: The displayed 521-cell mesh had 75 supported loops and 33 neck/merge candidates, but refinement stopped after all tips were represented and no region exceeded 30%. Evaluator v22 now measures rapid necks from both perimeter and boundary-edge expansion over a two-contour neighborhood, then independently considers unselected neck minima along the same root-to-tip path. Each added cut must preserve the complete size-supported manifold tree, Euler/genus contract, terminal assignment, and exact parent/child loop mapping; a two-neck regression verifies this works with part-size balancing disabled, while the smooth-primitive guard remains unsplit. The absolute floor is 24 faces and the 2.5% relative floor remains authoritative, giving 26 faces at the representative 512-vertex screen and 42 at its 834-vertex full replay. That replay changed from 11 old parts to 15 screen/16 full parts, from three to five branch nodes, and from a 22.0% to a 17.8% largest screen part without admitting sub-floor regions. The identical two-candidate fresh benchmark improved from the stale UI's 0.52/min to 2.38/min; the final fresh infinite run started without checkpoint/winner seeds as PID 955274 and reached 9 screens in 48.6 seconds (11.11/min) with two workers. Primitive/core invariants, all 324 MVP tests, Vue typechecking, syntax checks, and diff checks pass. Code commit: e3d0e19.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-24] Restored sustained topology-evolution throughput
     Files changed: scripts/core-invariants.mjs, scripts/evaluate-topology.mjs, scripts/evolution/primitive-library.mjs, scripts/evolution/topology-evaluation-worker.mjs, src/components/evolution/EvolutionTab.vue, src/flower/hypergraph.js, vite.config.js
     Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
