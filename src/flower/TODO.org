@@ -277,6 +277,13 @@
      its result cannot retroactively select among chemistry candidates that passed here.
 
 *** Agent Notes
+    [2026-07-24] Restored sustained topology-evolution throughput
+    Files changed: scripts/core-invariants.mjs, scripts/evaluate-topology.mjs, scripts/evolution/primitive-library.mjs, scripts/evolution/topology-evaluation-worker.mjs, src/components/evolution/EvolutionTab.vue, src/flower/hypergraph.js, vite.config.js
+    Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: The v20 run stopped without cleanup after 546 evaluations at 1.31/min because every provisional candidate retained all full developmental graphs and the pool allowed 4096 entries. Evaluator v21 keeps at most 128 compact provisional entries, discards raw graphs inside each worker after scoring, and uses two seeded isolated workers by default; four workers improved a fixed full-target batch only from 1.85 to 1.99/min while raising peak RSS from 685 MiB to 1.23 GiB, so the safer two-worker default is retained. Every genotype now receives a 500-vertex provisional topology screen, while only promotion-eligible candidates are deterministically regrown with the same seed/context and full solver to the 800-vertex archive target. The constructor exposes both sizes and 1-4 workers. Exact local Euler/charge deltas replaced whole-reference recomputation, opening disks maintain their boundary incrementally, and hot unary/binary/triangle hypergraph keys avoid copied-array sorting. A representative optimized 500-cell screen completed in 16.6 seconds; core invariants, primitive invariants, all 324 MVP tests, Vue typechecking, syntax checks, and worker promotion integration pass. Code commit: f99910c. A fresh empty-archive run will be recorded after commits.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-23] Balanced detected regions and removed split-quad references
     Files changed: scripts/evaluate-topology.mjs, scripts/evolution/mesh-analysis.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/primitive-library.mjs, scripts/evolution/topology-objective.mjs, scripts/primitive-evolution-invariants.mjs, src/components/evolution/EvolutionTab.vue, tests/mvp/uiDesignContracts.spec.ts, vite.config.js
     Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
