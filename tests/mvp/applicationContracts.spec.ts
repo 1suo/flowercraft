@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ACTION_STATUS, actionState, projectAccountActions, projectGardenActions, projectLabActions, projectMarketActions } from '../../src/contracts/actionState.js';
-import { acceptsGardenListing, gardenGeometryCacheIdentity, gardenGeometryCacheKey, reconcileGardenItems } from '../../src/contracts/gardenState.js';
+import { acceptsGardenListing, gardenGeometryCacheIdentity, gardenGeometryCacheKey, newestGardenTarget, reconcileGardenItems } from '../../src/contracts/gardenState.js';
 import {
   CHAIN_LINK_SOURCE,
   CONTEXT_LINK_KIND,
@@ -155,10 +155,24 @@ describe('application data contracts', () => {
     expect(isCompleteUserSnapshot(snapshot({ onboarding: { ...current.onboarding, stage: 'generation-2' } }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ walletAddress: Address.parse(`0:${'0'.repeat(64)}`).toString() }))).toBe(false);
     expect(isCompleteUserSnapshot(snapshot({ walletAddress: `0:${'0'.repeat(64)}` }))).toBe(true);
-    const parts = userSnapshotParts(snapshot({ acquiredNodeIds: ['n1', 'n1'], referral: { ...current.referral, link: 'https://t.me/example' } }));
+    const parts = userSnapshotParts(snapshot({
+      acquiredNodeIds: ['n1', 'n1'],
+      referral: { ...current.referral, link: 'https://t.me/example' },
+      referralInvites: [
+        { id: '8', name: 'Invitee', username: 'invitee', photoUrl: null, acceptedGenerations: 10, qualified: true },
+        { id: '', name: 'Invalid', acceptedGenerations: -1 },
+      ],
+    }));
     expect(parts.user).not.toHaveProperty('acquiredNodeIds');
+    expect(parts.user).not.toHaveProperty('referralInvites');
     expect(parts.user.referral).not.toHaveProperty('link');
-    expect(parts.metadata).toEqual({ acquiredNodeIds: ['n1'], referralLink: 'https://t.me/example' });
+    expect(parts.metadata).toEqual({
+      acquiredNodeIds: ['n1'],
+      referralLink: 'https://t.me/example',
+      referralInvites: [
+        { id: '8', name: 'Invitee', username: 'invitee', photoUrl: null, acceptedGenerations: 10, qualified: true },
+      ],
+    });
     expect(isCompleteUserSnapshot(parts.user)).toBe(true);
   });
 
@@ -225,6 +239,22 @@ describe('application data contracts', () => {
     expect(acceptsGardenListing(9, 9)).toBe(true);
     expect(acceptsGardenListing(9, 10)).toBe(true);
     expect(reconcileGardenItems([{ nodeId: 'kept', serverSynced: true }], [{ slotIndex: 1 }])).toEqual([]);
+  });
+
+  it('keeps the newest retained Garden target while an older listing finishes', () => {
+    const targetAt = (age: number) => ({ version: 1, biology: { age } });
+    expect(newestGardenTarget(
+      { targetAge: 8, targetSpecimen: targetAt(8) },
+      { targetAge: 3, targetSpecimen: targetAt(3) },
+    )).toEqual({ targetAge: 8, targetSpecimen: targetAt(8) });
+    expect(newestGardenTarget(
+      { targetAge: 8, targetSpecimen: null },
+      { targetAge: 8, targetSpecimen: targetAt(8) },
+    )).toEqual({ targetAge: 8, targetSpecimen: targetAt(8) });
+    expect(newestGardenTarget(
+      { targetAge: 8, targetSpecimen: null },
+      { targetAge: 3, targetSpecimen: targetAt(3) },
+    )).toEqual({ targetAge: 8, targetSpecimen: targetAt(3) });
   });
 
   it('keys disposable Garden geometry by exact composition, age, topology, and implementation versions', () => {

@@ -614,38 +614,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const placementObject = { ...bundle.lineageObject, selectedContextId: contextId };
       const ownership = lineageOwnership(node, userId, placementObject, contextDoc.data());
       if (!ownership.permissions.place) throw new ApiError(403, 'workspace_object_required', 'This composition is outside the authenticated workspace');
-      const existingGardenDoc = await gardenRef.get();
-      const existingRecord = serverGardenRecord(existingGardenDoc.data() || {});
-      const sameComposition = existingGardenDoc.exists && String(existingGardenDoc.data()?.contextId || '') === contextId;
-      const chainLink = compositionChainLink(bundle.lineageObject, contextId);
+      const requestedTargetAge = Math.max(0, Math.floor(Number(payload.age) || specimen?.biology?.age || 0));
+      const requestedCellCount = Math.max(0, Math.floor(Number(payload.cellCount) || specimen?.biology?.cells?.length || 0));
       let placementRevision = 0;
-      let record: any = {
-        nodeId,
-        contextId,
-        compositionId: compositionId(nodeId, contextId),
-        rootNodeId: String(node.rootNodeId || node.id || nodeId),
-        primaryParentNodeId: node.primaryParentNodeId || null,
-        generation: Math.max(0, Number(node.generation) || 0),
-        genotypeHash: String(node.genotypeHash || ''),
-        tonDnaId: chainLink?.tonDnaId ?? null,
-        origin: bundle.lineageObject.origin,
-        status: 'active',
-        age: sameComposition ? existingRecord.gardenAge : 0,
-        cellCount: Math.max(0, Math.floor(Number(payload.cellCount) || specimen?.biology?.cells?.length || 0)),
-        targetAge: Math.max(0, Math.floor(Number(payload.age) || specimen?.biology?.age || 0)),
-        gardenAge: sameComposition ? existingRecord.gardenAge : 0,
-        targetSpecimen: specimen || existingRecord.targetSpecimen,
-        gardenSpecimen: sameComposition ? existingRecord.gardenSpecimen : null,
-        growthInitialized: sameComposition ? existingRecord.growthInitialized : false,
-        growthRevision: sameComposition ? existingRecord.growthRevision : existingRecord.growthRevision + 1,
-        pendingPollen: sameComposition ? existingRecord.pendingPollen : 0,
-        pendingSeeds: sameComposition ? existingRecord.pendingSeeds : 0,
-        preview: compositionPreview(bundle.lineageObject, contextId) || existingRecord.preview || null,
-        lastGrowthAt: sameComposition ? existingGardenDoc.data()?.lastGrowthAt || null : null,
-        slotIndex: existingGardenDoc.data()?.slotIndex ?? null,
-        createdAt: now,
-        updatedAt: now,
-      };
+      let record: any = null;
       await db.runTransaction(async (tx) => {
         const [existing, stateDoc, freshObject, freshContext] = await Promise.all([
           tx.get(gardenRef),
@@ -658,8 +630,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           || !normalizeContextLinks(freshObject.data()?.contextLinks).some((link) => link.contextId === contextId)) {
           throw new ApiError(409, 'workspace_changed', 'The Garden composition left this workspace before it was saved');
         }
+        const existingData = existing.data() || {};
+        const existingRecord = serverGardenRecord(existingData);
+        const sameComposition = existing.exists && String(existingData.contextId || '') === contextId;
+        const targetAge = sameComposition
+          ? Math.max(existingRecord.targetAge, requestedTargetAge)
+          : requestedTargetAge;
+        const keepExistingTarget = sameComposition
+          && existingRecord.targetAge > requestedTargetAge
+          && Boolean(existingRecord.targetSpecimen?.biology);
+        const freshLineageObject = freshObject.data() || {};
+        const chainLink = compositionChainLink(freshLineageObject, contextId);
         placementRevision = Math.max(0, Math.floor(Number(stateDoc.data()?.placementRevision) || 0));
-        let inheritedSlot = existing.data()?.slotIndex ?? null;
+        let inheritedSlot = existingData.slotIndex ?? null;
         if (node.primaryParentNodeId) {
           const parentGardenRef = db.collection('users').doc(userId).collection('garden').doc(String(node.primaryParentNodeId));
           const parentGarden = await tx.get(parentGardenRef);
@@ -668,7 +651,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             tx.update(parentGardenRef, { status: 'superseded', slotIndex: null, updatedAt: now });
           }
         }
-        record = { ...record, slotIndex: inheritedSlot, createdAt: existing.data()?.createdAt || now };
+        record = {
+          nodeId,
+          contextId,
+          compositionId: compositionId(nodeId, contextId),
+          rootNodeId: String(node.rootNodeId || node.id || nodeId),
+          primaryParentNodeId: node.primaryParentNodeId || null,
+          generation: Math.max(0, Number(node.generation) || 0),
+          genotypeHash: String(node.genotypeHash || ''),
+          tonDnaId: chainLink?.tonDnaId ?? null,
+          origin: freshLineageObject.origin,
+          status: 'active',
+          age: sameComposition ? existingRecord.gardenAge : 0,
+          cellCount: sameComposition && existingRecord.growthInitialized
+            ? existingRecord.cellCount
+            : requestedCellCount,
+          targetAge,
+          gardenAge: sameComposition ? existingRecord.gardenAge : 0,
+          targetSpecimen: keepExistingTarget
+            ? existingRecord.targetSpecimen
+            : specimen || existingRecord.targetSpecimen,
+          gardenSpecimen: sameComposition ? existingRecord.gardenSpecimen : null,
+          growthInitialized: sameComposition ? existingRecord.growthInitialized : false,
+          growthRevision: sameComposition ? existingRecord.growthRevision : existingRecord.growthRevision + 1,
+          pendingPollen: sameComposition ? existingRecord.pendingPollen : 0,
+          pendingSeeds: sameComposition ? existingRecord.pendingSeeds : 0,
+          preview: compositionPreview(freshLineageObject, contextId) || existingRecord.preview || null,
+          lastGrowthAt: sameComposition ? existingData.lastGrowthAt || null : null,
+          slotIndex: inheritedSlot,
+          createdAt: existingData.createdAt || now,
+          updatedAt: now,
+        };
         tx.set(gardenRef, record);
         if (inheritedSlot !== null) {
           const slots: Record<string, string> = { ...(stateDoc.data()?.slots || {}) };
@@ -1070,9 +1083,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const referrerRef = user.referredBy
           ? db.collection('users').doc(String(user.referredBy))
           : null;
-        const referrerDoc = referrerRef ? await tx.get(referrerRef) : null;
+        const [referrerDoc, referralQualificationDoc] = referrerRef
+          ? await Promise.all([
+            tx.get(referrerRef),
+            tx.get(referrerRef.collection('notifications').doc(`referral-qualified-${userId}`)),
+          ])
+          : [null, null];
         const referrerSource = referrerDoc?.exists ? referrerDoc.data() || {} : null;
-        const accepted = applyAcceptedGeneration(user, userId, referrerSource, now);
+        const accepted = applyAcceptedGeneration(user, userId, referrerSource, now, {
+          referralAlreadyQualified: Boolean(referralQualificationDoc?.exists),
+        });
         const notifications: PendingNotification[] = accepted.notifications;
 
         const projectedNode = projectWorkspaceNode(

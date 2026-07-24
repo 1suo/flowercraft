@@ -25,6 +25,26 @@ export function reconcileGardenItems(localItems = [], serverItems = []) {
   return [...merged.values()];
 }
 
+export function newestGardenTarget(...candidates) {
+  let targetAge = 0;
+  let targetSpecimen = null;
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== 'object') continue;
+    const specimen = candidate.biology ? candidate : candidate.targetSpecimen;
+    const age = Math.max(
+      0,
+      Math.floor(Number(candidate.targetAge ?? specimen?.biology?.age) || 0),
+    );
+    if (age > targetAge) {
+      targetAge = age;
+      targetSpecimen = specimen?.biology ? specimen : null;
+    } else if (!targetSpecimen && specimen?.biology) {
+      targetSpecimen = specimen;
+    }
+  }
+  return { targetAge, targetSpecimen };
+}
+
 export const GARDEN_GEOMETRY_CACHE_VERSION = 2;
 export const GARDEN_RELAXATION_VERSION = 'xpbd-cpu-1';
 export const GARDEN_RENDERER_VERSION = 'baked-mesh-1';

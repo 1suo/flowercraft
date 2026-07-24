@@ -22,6 +22,7 @@ describe('session sync revision contract', () => {
     expect(mainStoreSource).toMatch(/await apiFetch\('\/api\/sync'[\s\S]*revision !== syncReadRevision[\s\S]*applySnapshot\(incoming\)/);
     expect(mainStoreSource).toMatch(/catch \(cause\) \{[\s\S]*revision !== syncReadRevision[\s\S]*authStatus\.value = 'error'[\s\S]*clearSessionState\(\)/);
     expect(mainStoreSource).toMatch(/usingDevelopmentSession\.value = false;[\s\S]*await apiFetch\('\/api\/sync'/);
+    expect(mainStoreSource).toMatch(/const refreshSession = async[\s\S]*await apiFetch\('\/api\/sync'[\s\S]*applySnapshot\(incoming\)/);
   });
 
   it('starts the recipient bot before opening a referral session', () => {
@@ -31,5 +32,6 @@ describe('session sync revision contract', () => {
     expect(mainStoreSource).toMatch(/queryReferral[\s\S]*referralCode: launch\.startParam \|\| queryReferral/);
     expect(syncApiSource).toMatch(/!user\.referredBy && referrerRef && referrerRef\.id !== userId/);
     expect(syncApiSource).not.toMatch(/isNew && referrerRef/);
+    expect(syncApiSource).toMatch(/where\('referredBy', '==', userId\)[\s\S]*referralInvites/);
   });
 });

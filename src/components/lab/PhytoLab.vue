@@ -231,12 +231,23 @@ const startComparison = () => {
 };
 const stopComparison = () => { isComparingDraft.value = false; };
 
-const settleGrowthReservation = (reservation: any, result: any = null) => mainStore.gameAction('commitGrowth', {
-  reservationId: reservation.reservationId,
-  actualCells: result?.actualCells || 0,
-  age: result?.age || 0,
-  cellCount: result?.rootCellCount || result?.cellCount || 0,
-}, `commit-${reservation.reservationId}`);
+const settleGrowthReservation = async (reservation: any, result: any = null) => {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await mainStore.gameAction('commitGrowth', {
+        reservationId: reservation.reservationId,
+        actualCells: result?.actualCells || 0,
+        age: result?.age || 0,
+        cellCount: result?.rootCellCount || result?.cellCount || 0,
+      }, `commit-${reservation.reservationId}`);
+    } catch (error) {
+      lastError = error;
+      if (attempt < 2) await new Promise((resolve) => window.setTimeout(resolve, 150 * (attempt + 1)));
+    }
+  }
+  throw lastError;
+};
 
 const capturePreview = async (node: any, revision = String(Date.now()), { required = false } = {}) => {
   if (!node?.id || !node?.selectedContextId) {
@@ -758,21 +769,17 @@ const handleGrow = async (steps = 10) => {
     // Commit charges only actual cells; a small per-step cap can make a legal
     // multi-cell topology rewrite permanently impossible.
     const localCellCap = Math.max(1, mainStore.growth.remaining);
-    const [reservationOutcome, growthOutcome] = await Promise.allSettled([
-      mainStore.gameAction('reserveGrowth', { requestedCells: localCellCap }),
-      plantEvolutionRef.value?.growActive?.(paidSteps, localCellCap),
-    ]);
-    if (reservationOutcome.status === 'fulfilled') reservation = reservationOutcome.value;
-    if (growthOutcome.status === 'fulfilled') growthResult = growthOutcome.value;
-    if (reservation) {
+    reservation = await mainStore.gameAction('reserveGrowth', { requestedCells: localCellCap });
+    try {
+      growthResult = await plantEvolutionRef.value?.growActive?.(paidSteps, localCellCap);
+    } catch (error) {
       await settleGrowthReservation(reservation, growthResult);
       reservation = null;
+      throw error;
     }
-    if (growthOutcome.status === 'fulfilled') {
-      growthCapacityBlocked.value = Number(growthOutcome.value?.capacityBlockedRequired) > 0;
-    }
-    if (reservationOutcome.status === 'rejected') throw reservationOutcome.reason;
-    if (growthOutcome.status === 'rejected') throw growthOutcome.reason;
+    await settleGrowthReservation(reservation, growthResult);
+    reservation = null;
+    growthCapacityBlocked.value = Number(growthResult?.capacityBlockedRequired) > 0;
   } catch (error) {
     if (reservation) {
       await settleGrowthReservation(reservation, growthResult).catch(() => {});

@@ -40,8 +40,9 @@ describe('non-destructive lineage and Garden persistence', () => {
     const mutationCommit = lineageApiSource.slice(start, end);
     expect(start).toBeGreaterThan(-1);
     expect(mutationCommit).toMatch(/fingerprint[\s\S]*eventRef[\s\S]*runTransaction/);
+    expect(mutationCommit).toMatch(/referral-qualified-\$\{userId\}[\s\S]*referralAlreadyQualified/);
     expect(mutationCommit).toMatch(/applyAcceptedGeneration[\s\S]*tx\.create\(nodeRef[\s\S]*tx\.create\(objectRef[\s\S]*tx\.set\(userRef[\s\S]*tx\.create\(eventRef/);
-    expect(mutationCommit.indexOf('await tx.get(referrerRef)')).toBeLessThan(mutationCommit.indexOf('tx.create(contextRef'));
+    expect(mutationCommit.indexOf('tx.get(referrerRef)')).toBeLessThan(mutationCommit.indexOf('tx.create(contextRef'));
     expect(lineageStoreSource).toMatch(/lineageAction\('commitMutationCandidate'[\s\S]*storeNode\(result\.node/);
   });
 
@@ -206,7 +207,8 @@ describe('non-destructive lineage and Garden persistence', () => {
 
   it('treats Garden mesh data as client cache while biology remains the placement target', () => {
     expect(gardenStoreSource).toMatch(/targetSpecimen: specimen/);
-    expect(gardenStoreSource.match(/targetSpecimen: specimen/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(gardenStoreSource.match(/targetSpecimen: specimen/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(gardenStoreSource).toMatch(/newestGardenTarget\([\s\S]*targetAge:[\s\S]*targetSpecimen: specimen/);
     expect(gardenStoreSource).toMatch(/const growthBiology = \(item, initialize\) => initialize[\s\S]*item\.targetSpecimen\?\.biology/);
     expect(gardenStoreSource).toMatch(/const initializeGrowth = async[\s\S]*runGrowth\(item, 0, true\)[\s\S]*initializeGardenGrowth/);
     expect(gardenStoreSource).toMatch(/const advanceDue = async[\s\S]*!item\.growthInitialized[\s\S]*initializeGrowth\(item\)/);
@@ -217,7 +219,7 @@ describe('non-destructive lineage and Garden persistence', () => {
     expect(gardenStoreSource).not.toMatch(/bakedMesh: initialized\.specimen\.bakedMesh \|\| targetBakedMesh/);
     expect(gardenStoreSource).toMatch(/currentAge = gardenLocalSpecimen[\s\S]*gardenAge: currentAge,[\s\S]*age: currentAge/);
     expect(gardenStoreSource).toMatch(/preserveLocalGrowth = Boolean[\s\S]*existing\?\.gardenLocalSpecimen\?\.biology[\s\S]*syncedAge[\s\S]*gardenAge: syncedAge,[\s\S]*age: syncedAge/);
-    expect(gardenStoreSource).toMatch(/const bakeSelected = async[\s\S]*currentSpecimen[\s\S]*bakedMesh: currentMesh,[\s\S]*targetSpecimen: specimen/);
+    expect(gardenStoreSource).toMatch(/const bakeSelected = async[\s\S]*currentSpecimen[\s\S]*newestGardenTarget[\s\S]*bakedMesh: currentMesh,[\s\S]*targetSpecimen: target\.targetSpecimen \|\| specimen/);
     expect(gardenStoreSource).toMatch(/lineageAction\('saveGarden'[\s\S]*age: optimistic\.targetAge/);
     expect(gardenTabSource).toMatch(/if \(!item\.bakedMesh\)[\s\S]*new THREE\.SphereGeometry[\s\S]*seed\.userData\.isFlower = true/);
   });
@@ -245,7 +247,8 @@ describe('non-destructive lineage and Garden persistence', () => {
 
   it('settles growth reservations before exposing another Lab action', () => {
     expect(phytoLabSource).toMatch(/settleGrowthReservation[\s\S]*`commit-\$\{reservation\.reservationId\}`/);
-    expect(phytoLabSource).toMatch(/Promise\.allSettled\(\[[\s\S]*reserveGrowth[\s\S]*growActive[\s\S]*await settleGrowthReservation\(reservation, growthResult\)/);
+    expect(phytoLabSource).toMatch(/reservation = await mainStore\.gameAction\('reserveGrowth'[\s\S]*growthResult = await plantEvolutionRef\.value\?\.growActive[\s\S]*await settleGrowthReservation\(reservation, growthResult\)/);
+    expect(phytoLabSource).not.toMatch(/Promise\.allSettled\(\[[\s\S]*reserveGrowth[\s\S]*growActive/);
     expect(phytoLabSource).not.toMatch(/void mainStore\.gameAction\('commitGrowth'/);
     expect(actionButtonsSource).toMatch(/v-if="hasDraft \|\| !growthEmpty \|\| busy"/);
     expect(actionButtonsSource).toMatch(/v-if="!growthEmpty \|\| busy"/);

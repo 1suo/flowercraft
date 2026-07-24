@@ -198,6 +198,35 @@ describe('lineage and Garden customer journeys', () => {
     });
     expect(grown.item).toMatchObject({ gardenAge: 1, targetAge: 3, slotIndex: 1 });
 
+    const extended = await ok('saveGarden', {
+      nodeId: ROOT_ID,
+      contextId: first.contextId,
+      age: 8,
+      cellCount: 1,
+      specimen: specimen(ROOT_GENOTYPE, 8),
+    });
+    expect(extended.item).toMatchObject({
+      gardenAge: 1,
+      targetAge: 8,
+      growthInitialized: true,
+      growthRevision: grown.item.growthRevision,
+      slotIndex: 1,
+    });
+
+    const staleTarget = await ok('saveGarden', {
+      nodeId: ROOT_ID,
+      contextId: first.contextId,
+      age: 4,
+      cellCount: 1,
+      specimen: specimen(ROOT_GENOTYPE, 4),
+    });
+    expect(staleTarget.item).toMatchObject({
+      gardenAge: 1,
+      targetAge: 8,
+      growthRevision: grown.item.growthRevision,
+      targetSpecimen: { biology: { age: 8 } },
+    });
+
     await ok('setContext', { nodeId: ROOT_ID, contextId: second.contextId });
     expect((await ok('listGarden')).items[0]).toMatchObject({ contextId: first.contextId, gardenAge: 1 });
 
@@ -260,7 +289,7 @@ describe('lineage and Garden customer journeys', () => {
       compositionId: compositionId(ROOT_ID, first.contextId),
       slotIndex: null,
       gardenAge: 0,
-      targetAge: 3,
+      targetAge: 8,
       growthInitialized: true,
       pendingPollen: 0,
       pendingSeeds: 0,
@@ -272,7 +301,7 @@ describe('lineage and Garden customer journeys', () => {
     });
 
     const reloaded = await ok('listGarden');
-    expect(reloaded).toMatchObject({ spotCount: 2, items: [{ slotIndex: null, gardenAge: 0, targetAge: 3 }] });
+    expect(reloaded).toMatchObject({ spotCount: 2, items: [{ slotIndex: null, gardenAge: 0, targetAge: 8 }] });
     expect((await ok('loadNode', { nodeId: ROOT_ID })).node).toMatchObject({
       selectedContextId: second.contextId,
       canManage: true,

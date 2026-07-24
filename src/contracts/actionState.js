@@ -247,6 +247,7 @@ export function projectAccountActions(input = {}) {
     }),
     markNotifications: server({ available: Number(unreadCount) > 0, reason: 'There are no unread notifications.' }),
     loadLeaderboard: server(),
+    refreshSession: server(),
     previousLeaderboard: server({ available: Number(leaderboardPage) > 1, reason: 'This is the first leaderboard page.' }),
     nextLeaderboard: server({ available: leaderboardHasMore, reason: 'There are no more leaderboard entries.' }),
     loadNotifications: server(),

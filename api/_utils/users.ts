@@ -253,6 +253,7 @@ export function applyAcceptedGeneration(
   userId: string,
   referrerSource: UserRecord | null,
   now = Date.now(),
+  { referralAlreadyQualified = false } = {},
 ) {
   const limits = resourceLimits(Boolean(user.license?.active));
   if (user.seeds.used >= limits.seeds) {
@@ -300,7 +301,7 @@ export function applyAcceptedGeneration(
         message: `${user.name} accepted a generation. You both received ${ECONOMY.referralCoins} coins.`,
       });
     }
-    if (user.acceptedGenerations === ECONOMY.qualifiedReferralGenerations) {
+    if (user.acceptedGenerations >= ECONOMY.qualifiedReferralGenerations && !referralAlreadyQualified) {
       referrer.qualifiedReferralCount = Math.max(0, Number(referrer.qualifiedReferralCount) || 0) + 1;
       referrer.unreadNotifications += 1;
       notifications.push({

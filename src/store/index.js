@@ -32,6 +32,7 @@ export const useStore = defineStore('main', () => {
   const notificationsError = ref('');
   const acquiredNodeIds = ref(/** @type {string[]} */ ([]));
   const referralLink = ref(/** @type {string|null} */ (null));
+  const referralInvites = ref(/** @type {any[]} */ ([]));
   const gardenPlacementRevision = ref(0);
   const tonWalletProof = ref(/** @type {any} */ (null));
   const tonWalletProofStatus = ref('idle');
@@ -76,6 +77,7 @@ export const useStore = defineStore('main', () => {
     snapshot.value = null;
     acquiredNodeIds.value = [];
     referralLink.value = null;
+    referralInvites.value = [];
     gardenPlacementRevision.value = 0;
     clearTonWalletMemory();
     tonWalletSessionContext = '';
@@ -136,6 +138,7 @@ export const useStore = defineStore('main', () => {
       if (snapshot.value && String(snapshot.value.id) !== String(user.id)) clearSessionState();
       if (metadata.acquiredNodeIds) acquiredNodeIds.value = metadata.acquiredNodeIds;
       if (Object.prototype.hasOwnProperty.call(metadata, 'referralLink')) referralLink.value = metadata.referralLink;
+      if (metadata.referralInvites) referralInvites.value = metadata.referralInvites;
     }
     snapshot.value = accepted;
     return snapshot.value;
@@ -205,6 +208,24 @@ export const useStore = defineStore('main', () => {
       clearSessionState();
       return null;
     }
+  };
+
+  const refreshSession = async () => {
+    if (!authenticated.value) return snapshot.value;
+    if (usingDevelopmentSession.value) {
+      applySnapshot(developmentSession.userSnapshot());
+      return snapshot.value;
+    }
+    const revision = ++syncReadRevision;
+    const launch = launchData();
+    const queryReferral = new URLSearchParams(window.location.search).get('ref') || '';
+    const incoming = await apiFetch('/api/sync', {
+      method: 'POST',
+      body: JSON.stringify({ referralCode: launch.startParam || queryReferral }),
+    });
+    if (revision !== syncReadRevision) return null;
+    applySnapshot(incoming);
+    return snapshot.value;
   };
 
   const requestTonProofChallenge = async () => {
@@ -568,6 +589,7 @@ export const useStore = defineStore('main', () => {
     growth,
     seeds,
     referral,
+    referralInvites,
     acquiredNodeIds,
     usingDevelopmentSession,
     gardenPlacementRevision,
@@ -585,6 +607,7 @@ export const useStore = defineStore('main', () => {
     notificationsError,
     applySnapshot,
     syncData,
+    refreshSession,
     requestTonProofChallenge,
     beginTonWalletSessionContext,
     setTonWalletProofStatus,

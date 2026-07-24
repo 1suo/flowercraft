@@ -10,6 +10,7 @@ import {
   GARDEN_GEOMETRY_CACHE_VERSION,
   gardenGeometryCacheIdentity,
   gardenGeometryCacheKey,
+  newestGardenTarget,
   placementRevision as normalizePlacementRevision,
   reconcileGardenItems,
 } from '../contracts/gardenState.js';
@@ -416,7 +417,8 @@ export const useGardenStore = defineStore('garden', () => {
       const serverItems = Array.isArray(result?.items) ? result.items : [];
       const merged = new Map(locallyStored.map((item) => [item.nodeId, item]));
       for (const item of serverItems) {
-        const cached = merged.get(item.nodeId) || items.value.find((candidate) => candidate.nodeId === item.nodeId);
+        const cached = items.value.find((candidate) => candidate.nodeId === item.nodeId)
+          || merged.get(item.nodeId);
         const localNode = lineageStore.nodes[item.nodeId];
         const localSpecimen = localNode?.selectedContextId === item.contextId ? localNode.specimen : null;
         const savedGardenSpecimen = await loadGardenSpecimen(
@@ -429,7 +431,15 @@ export const useGardenStore = defineStore('garden', () => {
         const expectedLocalAge = Number(item.gardenAge) + localSteps;
         const gardenLocalSpecimen = Number(savedGardenSpecimen?.biology?.age) === expectedLocalAge ? savedGardenSpecimen : null;
         const currentSpecimen = gardenLocalSpecimen || item.gardenSpecimen || item.specimen;
-        const targetSpecimen = item.targetSpecimen || localSpecimen || item.specimen;
+        const sameCachedComposition = cached?.contextId === item.contextId;
+        const target = newestGardenTarget(
+          sameCachedComposition ? cached : null,
+          item,
+          localSpecimen ? {
+            targetAge: localSpecimen.biology?.age,
+            targetSpecimen: localSpecimen,
+          } : null,
+        );
         const currentAge = gardenLocalSpecimen
           ? Math.max(0, Number(gardenLocalSpecimen.biology?.age) || 0)
           : Math.max(0, Number(item.gardenAge) || 0);
@@ -437,7 +447,8 @@ export const useGardenStore = defineStore('garden', () => {
           ...cached,
           ...item,
           specimen: currentSpecimen,
-          targetSpecimen,
+          targetAge: target.targetAge,
+          targetSpecimen: target.targetSpecimen || item.targetSpecimen || localSpecimen || item.specimen,
           gardenSpecimen: currentSpecimen,
           gardenLocalSpecimen,
           gardenAge: currentAge,
@@ -546,7 +557,16 @@ export const useGardenStore = defineStore('garden', () => {
     const existing = items.value.find((candidate) => candidate.nodeId === node.id);
     const currentSpecimen = existing?.gardenLocalSpecimen || existing?.gardenSpecimen || null;
     const currentMesh = currentSpecimen ? cachedMesh({ ...existing, specimen: currentSpecimen }) : null;
-    const targetAge = Number(stats.age) || durableSpecimen.biology?.age || 0;
+    const target = newestGardenTarget(
+      {
+        targetAge: Number(stats.age) || durableSpecimen.biology?.age || 0,
+        targetSpecimen: specimen,
+      },
+      existing?.contextId === node.selectedContextId ? existing : null,
+    );
+    const targetMesh = target.targetSpecimen === specimen
+      ? bakedMesh
+      : cachedTargetMesh(existing);
     const optimistic = {
       ...existing,
       nodeId: node.id,
@@ -560,11 +580,11 @@ export const useGardenStore = defineStore('garden', () => {
       status: 'active',
       age: Math.max(0, Number(existing?.gardenAge ?? existing?.age) || 0),
       gardenAge: Math.max(0, Number(existing?.gardenAge ?? existing?.age) || 0),
-      targetAge,
+      targetAge: target.targetAge,
       cellCount: stats.rootCellCount || stats.cellCount || bakedMesh.vertexCount,
       bakedMesh: currentMesh,
       specimen: currentSpecimen,
-      targetSpecimen: specimen,
+      targetSpecimen: target.targetSpecimen || specimen,
       gardenSpecimen: existing?.gardenSpecimen || currentSpecimen,
       gardenLocalSpecimen: existing?.gardenLocalSpecimen || null,
       preview: node.preview || existing?.preview || null,
@@ -575,7 +595,7 @@ export const useGardenStore = defineStore('garden', () => {
       syncState: 'pending',
       serverSynced: false,
     };
-    cacheMesh(optimistic, { node, contextSource: node.contextSource || [] }, bakedMesh);
+    cacheMesh(optimistic, { node, contextSource: node.contextSource || [] }, targetMesh);
     items.value = [optimistic, ...items.value.filter((candidate) => candidate.nodeId !== optimistic.nodeId && candidate.nodeId !== optimistic.primaryParentNodeId)];
     persistLocalState();
     let syncedItem;
@@ -598,12 +618,14 @@ export const useGardenStore = defineStore('garden', () => {
       const syncedAge = preserveLocalGrowth
         ? Math.max(0, Number(syncedCurrentSpecimen.biology.age) || 0)
         : Math.max(0, Number(result.item.gardenAge) || 0);
+      const syncedTarget = newestGardenTarget(optimistic, result.item);
       syncedItem = {
         ...optimistic,
         ...result.item,
         bakedMesh: preserveLocalGrowth ? currentMesh : null,
         specimen: syncedCurrentSpecimen,
-        targetSpecimen: specimen,
+        targetAge: syncedTarget.targetAge,
+        targetSpecimen: syncedTarget.targetSpecimen || optimistic.targetSpecimen,
         gardenSpecimen: result.item.gardenSpecimen || null,
         gardenLocalSpecimen: preserveLocalGrowth ? existing.gardenLocalSpecimen : null,
         gardenAge: syncedAge,
@@ -615,7 +637,7 @@ export const useGardenStore = defineStore('garden', () => {
         thumbnailUrl: result.item.thumbnailUrl || optimistic.thumbnailUrl,
         serverSynced: true,
       };
-      cacheMesh(syncedItem, { node, contextSource: node.contextSource || [] }, bakedMesh);
+      cacheMesh(syncedItem, { node, contextSource: node.contextSource || [] }, targetMesh);
       items.value = [syncedItem, ...items.value.filter((candidate) => candidate.nodeId !== syncedItem.nodeId)];
       persistLocalState();
     } catch (error) {

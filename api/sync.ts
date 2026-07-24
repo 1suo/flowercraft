@@ -2,8 +2,10 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { db } from './_utils/database.js';
 import { ApiError, bodyObject, requireMethod, requireTelegramUser, sendError } from './_utils/http.js';
 import { bumpUserRevision, createUserRecord, hasVisibleUserChange, normalizePhotoUrl, normalizeUsername, notificationWrite, rollUserRecord, sameUserSnapshotContent, userSnapshot } from './_utils/users.js';
-import { VIP_USERNAMES } from './_utils/economy.js';
+import { ECONOMY, VIP_USERNAMES } from './_utils/economy.js';
 import { LINEAGE_OBJECT_ORIGIN, ownsLineageObject } from '../src/contracts/lineage.js';
+
+const REFERRAL_INVITE_LIMIT = 100;
 
 async function releaseExpiredReservations(userId: string, now: number) {
   const userRef = db.collection('users').doc(userId);
@@ -49,6 +51,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ? db.collection('system').doc('vipInviters').collection('bindings').doc(verifiedUsername)
       : null;
     await releaseExpiredReservations(userId, now);
+    const referralInviteQuery = await db.collection('users')
+      .where('referredBy', '==', userId)
+      .limit(REFERRAL_INVITE_LIMIT + 1)
+      .get();
+    const referralInviteDocs = referralInviteQuery.docs.slice(0, REFERRAL_INVITE_LIMIT);
+    const observedReferralCount = referralInviteQuery.docs.length;
+    const observedQualifiedReferralCount = referralInviteQuery.docs.filter(
+      (doc) => Number(doc.data()?.acceptedGenerations) >= ECONOMY.qualifiedReferralGenerations,
+    ).length;
+    const qualifiedInviteDocs = referralInviteQuery.docs.filter(
+      (doc) => Number(doc.data()?.acceptedGenerations) >= ECONOMY.qualifiedReferralGenerations,
+    );
+    const qualificationRefs = qualifiedInviteDocs.map((doc) => (
+      userRef.collection('notifications').doc(`referral-qualified-${doc.id}`)
+    ));
 
     const requestedReferral = String(body.referralCode || '').trim().toUpperCase().slice(0, 32);
     const referrerQuery = requestedReferral
@@ -57,8 +74,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const referrerRef = referrerQuery && !referrerQuery.empty ? referrerQuery.docs[0].ref : null;
 
     const stored = await db.runTransaction(async (tx) => {
-      const existingDoc = await tx.get(userRef);
-      const vipBindingDoc = vipBindingRef ? await tx.get(vipBindingRef) : null;
+      const [existingDoc, vipBindingDoc, qualificationDocs] = await Promise.all([
+        tx.get(userRef),
+        vipBindingRef ? tx.get(vipBindingRef) : Promise.resolve(null),
+        Promise.all(qualificationRefs.map((ref) => tx.get(ref))),
+      ]);
       const isNew = !existingDoc.exists;
       const existing = existingDoc.data() || {};
       const previousSyncAt = Number.isFinite(Number(existing.lastSync)) ? Number(existing.lastSync) : now;
@@ -70,6 +90,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       user.name = String(telegram.username || [telegram.first_name, telegram.last_name].filter(Boolean).join(' ') || user.name || 'Anonymous').slice(0, 64);
       user.username = username;
       user.photoUrl = normalizePhotoUrl(telegram.photo_url) || user.photoUrl || null;
+      user.referralCount = Math.max(user.referralCount, observedReferralCount);
+      user.qualifiedReferralCount = Math.max(user.qualifiedReferralCount, observedQualifiedReferralCount);
+      qualificationDocs.forEach((qualificationDoc, index) => {
+        if (qualificationDoc.exists) return;
+        const invite = rollUserRecord(qualifiedInviteDocs[index].data() || {}, now);
+        user.unreadNotifications += 1;
+        notificationWrite(tx, db, userId, qualificationRefs[index].id, {
+          type: 'referral',
+          title: 'Referral qualified',
+          message: `${invite.name} reached ${ECONOMY.qualifiedReferralGenerations} generations.`,
+        }, now);
+      });
+      if (user.qualifiedReferralCount >= ECONOMY.licenseReferralCount && !user.license?.active) {
+        user.license = { active: true, source: 'qualified-referrals', grantedAt: now };
+        user.unreadNotifications += 1;
+        notificationWrite(tx, db, userId, 'license-qualified-referrals', {
+          type: 'license',
+          title: 'License unlocked',
+          message: `${ECONOMY.licenseReferralCount} qualified referrals unlocked the Edenica License.`,
+        }, now);
+      }
 
       const vipAuthorized = Boolean(vipBindingRef && (!vipBindingDoc?.exists || vipBindingDoc.data()?.userId === userId));
       if (vipAuthorized) {
@@ -121,6 +162,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       acquiredNodeIds: lineageObjects.docs
         .filter((doc) => ownsLineageObject(doc.data(), userId, doc.id))
         .map((doc) => doc.id),
+      referralInvites: referralInviteDocs.map((doc) => {
+        const invite = rollUserRecord(doc.data() || {}, now);
+        return {
+          id: doc.id,
+          name: invite.name,
+          username: invite.username || null,
+          photoUrl: invite.photoUrl,
+          acceptedGenerations: invite.acceptedGenerations,
+          qualified: invite.acceptedGenerations >= ECONOMY.qualifiedReferralGenerations,
+        };
+      }),
       referral: { ...snapshot.referral, link: referralLink(snapshot.referral.code) },
     });
   } catch (error) {

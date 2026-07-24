@@ -61,6 +61,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       let reservationDoc: DocumentSnapshot | null = null;
       let referrerDoc: DocumentSnapshot | null = null;
+      let referralQualificationDoc: DocumentSnapshot | null = null;
       let gardenDoc: DocumentSnapshot | null = null;
       let mintedObjectDoc: DocumentSnapshot | null = null;
       let refillReservationDocs: DocumentSnapshot[] = [];
@@ -72,7 +73,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         refillReservationDocs = await Promise.all(refillReservationCandidates.map((reservation) => tx.get(reservation.ref)));
       }
       if (action === 'acceptMutation' && user.referredBy) {
-        referrerDoc = await tx.get(db.collection('users').doc(String(user.referredBy)));
+        const referrerRef = db.collection('users').doc(String(user.referredBy));
+        [referrerDoc, referralQualificationDoc] = await Promise.all([
+          tx.get(referrerRef),
+          tx.get(referrerRef.collection('notifications').doc(`referral-qualified-${userId}`)),
+        ]);
       }
       if (action === 'collectGarden') {
         const nodeId = asString(payload.nodeId, 'node_id', 80);
@@ -156,7 +161,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         case 'acceptMutation': {
           if (user.seeds.used >= limits.seeds) throw new ApiError(409, 'seeds_empty', 'No mutation seeds remain today');
           const referrerSource = referrerDoc?.exists ? referrerDoc.data() || {} : null;
-          const accepted = applyAcceptedGeneration(user, userId, referrerSource, now);
+          const accepted = applyAcceptedGeneration(user, userId, referrerSource, now, {
+            referralAlreadyQualified: Boolean(referralQualificationDoc?.exists),
+          });
           notifications.push(...accepted.notifications);
           if (accepted.referrer && referrerDoc?.exists
             && hasVisibleUserChange(referrerSource || {}, accepted.referrer, now)) {

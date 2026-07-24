@@ -113,7 +113,27 @@ export function userSnapshotParts(snapshot) {
   if (Object.prototype.hasOwnProperty.call(user.referral, 'link')) {
     metadata.referralLink = typeof user.referral.link === 'string' ? user.referral.link : null;
   }
+  if (Array.isArray(user.referralInvites)) {
+    metadata.referralInvites = user.referralInvites
+      .slice(0, 100)
+      .filter((invite) => record(invite)
+        && typeof invite.id === 'string' && Boolean(invite.id)
+        && typeof invite.name === 'string' && Boolean(invite.name)
+        && nullableString(invite.username)
+        && nullableString(invite.photoUrl)
+        && integer(invite.acceptedGenerations)
+        && typeof invite.qualified === 'boolean')
+      .map((invite) => ({
+        id: invite.id,
+        name: invite.name,
+        username: invite.username,
+        photoUrl: invite.photoUrl,
+        acceptedGenerations: invite.acceptedGenerations,
+        qualified: invite.qualified,
+      }));
+  }
   delete user.acquiredNodeIds;
+  delete user.referralInvites;
   delete user.referral.link;
   return { user, metadata };
 }
