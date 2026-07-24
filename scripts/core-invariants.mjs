@@ -1238,9 +1238,12 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'minimumFitMargin: 0.03',
     'promotionCandidates',
     'writeArchiveCheckpoint',
-    'topology-tree-map-elites-v2',
-    'reeb-tree-contract-v2-defect-dispersion',
-    'root-geodesic-budgeted-reeb-tree-v4',
+    'topology-tree-map-elites-v3',
+    'persistent-balanced-reeb-tree-v6',
+    'isotropic-exact-loop-parametric-v4',
+    'screeningVertices',
+    'topology-evaluation-worker.mjs',
+    'evaluationWorkerCount',
   ]) {
     assert.ok(evaluatorSource.includes(token), `primitive morphology evolution should include ${token}`);
   }
@@ -1254,6 +1257,8 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'sanitizeCriteria',
     'criteriaArgs',
     'target-vertices',
+    'screening-vertices',
+    'workers',
     'max-age',
   ]) {
     assert.ok(viteConfigSource.includes(token), `evolution control primitive criteria should include ${token}`);

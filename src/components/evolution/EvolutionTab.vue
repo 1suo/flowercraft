@@ -271,6 +271,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import {
   Activity,
+  Cpu,
   Gauge,
   GitFork,
   Layers3,
@@ -293,6 +294,8 @@ const POLL_MS = 2000;
 const PART_COLORS = ['#29c7b3', '#f5ad33', '#ef5950', '#4d8ff5', '#c965d1', '#8cd13f', '#ef78ad', '#3dc2e8'];
 
 type CriteriaKey = 'targetVertices'
+  | 'screeningVertices'
+  | 'workers'
   | 'maxAge'
   | 'minimumPartFaces'
   | 'minimumPartPercent'
@@ -320,7 +323,9 @@ const criteriaGroups: Array<{ id: string; label: string; controls: CriteriaContr
     id: 'maturity',
     label: 'Maturity',
     controls: [
-      { key: 'targetVertices', label: 'Vertices', description: 'Preferred evaluation size before topology verification.', icon: Layers3, min: 500, max: 1000, step: 25, decimals: 0 },
+      { key: 'targetVertices', label: 'Vertices', description: 'Full archive-verification size.', icon: Layers3, min: 500, max: 1000, step: 25, decimals: 0 },
+      { key: 'screeningVertices', label: 'Screen', description: 'Provisional size used before promotion to full verification.', icon: Layers3, min: 500, max: 1000, step: 25, decimals: 0 },
+      { key: 'workers', label: 'Workers', description: 'Isolated candidate evaluations run concurrently.', icon: Cpu, min: 1, max: 4, step: 1, decimals: 0 },
       { key: 'maxAge', label: 'Max age', description: 'Maximum biological growth age before evaluating a mature fallback.', icon: Activity, min: 50, max: 600, step: 25, decimals: 0 },
     ],
   },
@@ -363,6 +368,8 @@ const criteriaTouched = ref(false);
 const freshStart = ref(true);
 const criteriaSettings = ref<Record<CriteriaKey, number>>({
   targetVertices: 800,
+  screeningVertices: 500,
+  workers: 2,
   maxAge: 300,
   minimumPartFaces: 40,
   minimumPartPercent: 2.5,

@@ -37,7 +37,15 @@ export class Hypergraph {
   }
 
   edgeKey(edge) {
-    return this.edgeArray(edge).slice().sort((a, b) => a - b).join("-");
+    const vertices = this.edgeArray(edge);
+    if (vertices.length === 1) return String(vertices[0]);
+    if (vertices.length === 2) return pairKeyFromVertices(vertices[0], vertices[1]);
+    if (vertices.length === 3) {
+      const minimum = Math.min(vertices[0], vertices[1], vertices[2]);
+      const maximum = Math.max(vertices[0], vertices[1], vertices[2]);
+      return `${minimum}-${vertices[0] + vertices[1] + vertices[2] - minimum - maximum}-${maximum}`;
+    }
+    return vertices.slice().sort((a, b) => a - b).join("-");
   }
 
   addEdge(edge) {
@@ -917,7 +925,9 @@ export class Hypergraph {
       if (!frontier.length) break;
     }
 
-    const localFaces = [...selected.values()].sort((a, b) => this.edgeKey(a).localeCompare(this.edgeKey(b)));
+    const localFaces = [...selected.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([, face]) => face);
     const vertices = new Set(localFaces.flat());
     return {
       faces: localFaces,
@@ -1193,6 +1203,13 @@ export class Hypergraph {
 
   edgePairKeys(edge) {
     const vertices = this.edgeArray(edge);
+    if (vertices.length === 3) {
+      return [
+        pairKeyFromVertices(vertices[0], vertices[1]),
+        pairKeyFromVertices(vertices[0], vertices[2]),
+        pairKeyFromVertices(vertices[1], vertices[2]),
+      ];
+    }
     const pairs = [];
     for (let i = 0; i < vertices.length; i++) {
       for (let j = i + 1; j < vertices.length; j++) {

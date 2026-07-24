@@ -1239,32 +1239,81 @@ function edgeFaceIncidence(faces) {
   return incidence;
 }
 
-function openingSetChargePenalty(faces, removedFaces, boundaryCycles) {
-  const remainingFaces = faces.filter((_, faceIndex) => !removedFaces.has(faceIndex));
-  const vertices = new Set(remainingFaces.flat());
-  const edges = new Set();
-  const degrees = new Map([...vertices].map((vertex) => [vertex, 0]));
-  for (const face of remainingFaces) {
+function openingChargeContext(faces, edgeFaces) {
+  const vertexFaceCounts = [];
+  for (const face of faces) {
+    for (const vertex of face) {
+      vertexFaceCounts[vertex] = (vertexFaceCounts[vertex] || 0) + 1;
+    }
+  }
+  const degrees = Array(vertexFaceCounts.length).fill(0);
+  for (const key of edgeFaces.keys()) {
+    const [left, right] = key.split(':').map(Number);
+    degrees[left] += 1;
+    degrees[right] += 1;
+  }
+  const vertexCount = vertexFaceCounts.reduce(
+    (count, faceCount) => count + Number(faceCount > 0),
+    0,
+  );
+  return {
+    edgeFaces,
+    vertexFaceCounts,
+    degrees,
+    baseAbsoluteCharge: degrees.reduce((sum, degree, vertex) => (
+      vertexFaceCounts[vertex] ? sum + Math.abs(6 - degree) : sum
+    ), 0),
+    baseEulerCharacteristic: vertexCount - edgeFaces.size + faces.length,
+  };
+}
+
+function openingSetChargePenalty(faces, removedFaces, boundaryCycles, context) {
+  const selectedFaceCounts = new Map();
+  const removedEdgeCounts = new Map();
+  const removedEdges = new Set();
+  const affectedVertices = new Set();
+  for (const faceIndex of removedFaces) {
+    const face = faces[faceIndex];
+    for (const vertex of face) {
+      affectedVertices.add(vertex);
+      selectedFaceCounts.set(vertex, (selectedFaceCounts.get(vertex) || 0) + 1);
+    }
     for (let edge = 0; edge < 3; edge++) {
       const left = face[edge];
       const right = face[(edge + 1) % 3];
       const key = left < right ? `${left}:${right}` : `${right}:${left}`;
-      if (edges.has(key)) continue;
-      edges.add(key);
-      degrees.set(left, degrees.get(left) + 1);
-      degrees.set(right, degrees.get(right) + 1);
+      if (removedEdges.has(key)) continue;
+      const incidents = context.edgeFaces.get(key) || [];
+      if (!incidents.length || incidents.some((candidate) => !removedFaces.has(candidate))) continue;
+      removedEdges.add(key);
+      removedEdgeCounts.set(left, (removedEdgeCounts.get(left) || 0) + 1);
+      removedEdgeCounts.set(right, (removedEdgeCounts.get(right) || 0) + 1);
     }
   }
   const boundary = new Set(boundaryCycles.flat());
-  const absoluteCharge = [...vertices].reduce((sum, vertex) => (
-    sum + Math.abs((boundary.has(vertex) ? 4 : 6) - degrees.get(vertex))
-  ), 0);
-  const eulerCharacteristic = vertices.size - edges.size + remainingFaces.length;
+  let absoluteCharge = context.baseAbsoluteCharge;
+  let removedVertices = 0;
+  for (const vertex of affectedVertices) {
+    const degree = context.degrees[vertex] || 0;
+    absoluteCharge -= Math.abs(6 - degree);
+    const fullyRemoved = selectedFaceCounts.get(vertex)
+      === context.vertexFaceCounts[vertex];
+    if (fullyRemoved) {
+      removedVertices += 1;
+      continue;
+    }
+    const remainingDegree = degree - (removedEdgeCounts.get(vertex) || 0);
+    absoluteCharge += Math.abs((boundary.has(vertex) ? 4 : 6) - remainingDegree);
+  }
+  const eulerCharacteristic = context.baseEulerCharacteristic
+    - removedVertices
+    + removedEdges.size
+    - removedFaces.size;
   return Math.max(0, absoluteCharge - Math.abs(6 * eulerCharacteristic));
 }
 
-function openingDiskChargePenalty(faces, removedFaces, boundaryCycle) {
-  return openingSetChargePenalty(faces, removedFaces, [boundaryCycle]);
+function openingDiskChargePenalty(faces, removedFaces, boundaryCycle, context) {
+  return openingSetChargePenalty(faces, removedFaces, [boundaryCycle], context);
 }
 
 function selectedFaceDisk(faces, edgeFaces, selectedFaces) {
@@ -1292,18 +1341,23 @@ function selectedFaceDisk(faces, edgeFaces, selectedFaces) {
   return { cycle, vertices };
 }
 
-function openingDiskCandidate(vertices, faces, edgeFaces, seedFace, opening) {
+function openingDiskCandidate(vertices, faces, edgeFaces, chargeContext, seedFace, opening) {
   const targetVertices = Math.max(3, Math.round(opening.sourceVertexCount || 3));
   const selectedFaces = new Set([seedFace]);
   const matches = [];
+  let disk = selectedFaceDisk(faces, edgeFaces, selectedFaces);
+  if (!disk) return null;
+  const boundaryEdges = new Map(disk.cycle.map((left, index) => {
+    const right = disk.cycle[(index + 1) % disk.cycle.length];
+    const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+    return [key, [left, right]];
+  }));
   const maximumFaces = Math.min(
     faces.length - 4,
     Math.max(targetVertices + 24, targetVertices * 4),
   );
 
   while (selectedFaces.size <= maximumFaces) {
-    const disk = selectedFaceDisk(faces, edgeFaces, selectedFaces);
-    if (!disk) break;
     if (disk.cycle.length === targetVertices) {
       const meanAlignment = [...selectedFaces].reduce((sum, faceIndex) => {
         const direction = normalize(center(faces[faceIndex].map((vertex) => vertices[vertex])));
@@ -1316,17 +1370,19 @@ function openingDiskCandidate(vertices, faces, edgeFaces, seedFace, opening) {
         cycle: [...disk.cycle],
         templateDirection: normalize(center(disk.cycle.map((vertex) => vertices[vertex]))),
         score: meanAlignment,
-        topologyPenalty: openingDiskChargePenalty(faces, selectedFaces, disk.cycle),
+        topologyPenalty: openingDiskChargePenalty(
+          faces,
+          selectedFaces,
+          disk.cycle,
+          chargeContext,
+        ),
         interiorVertexCount: disk.vertices.size - disk.cycle.length,
       });
     }
     if (selectedFaces.size === maximumFaces) break;
     const expansions = [];
     const seenFaces = new Set();
-    const boundaryEdgeKeys = new Set(disk.cycle.map((left, index) => {
-      const right = disk.cycle[(index + 1) % disk.cycle.length];
-      return left < right ? `${left}:${right}` : `${right}:${left}`;
-    }));
+    const boundaryEdgeKeys = new Set(boundaryEdges.keys());
     for (let index = 0; index < disk.cycle.length; index++) {
       const left = disk.cycle[index];
       const right = disk.cycle[(index + 1) % disk.cycle.length];
@@ -1368,6 +1424,18 @@ function openingDiskCandidate(vertices, faces, edgeFaces, seedFace, opening) {
     const expansion = expansions[0];
     if (!expansion) break;
     selectedFaces.add(expansion.faceIndex);
+    const addedFace = faces[expansion.faceIndex];
+    for (const vertex of addedFace) disk.vertices.add(vertex);
+    for (let edge = 0; edge < 3; edge++) {
+      const left = addedFace[edge];
+      const right = addedFace[(edge + 1) % 3];
+      const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+      if (boundaryEdges.has(key)) boundaryEdges.delete(key);
+      else boundaryEdges.set(key, [left, right]);
+    }
+    const cycle = orderedEdgeCycle([...boundaryEdges.values()]);
+    if (!cycle.length || cycle.length !== boundaryEdges.size) break;
+    disk = { cycle, vertices: disk.vertices };
   }
   return matches.sort((left, right) => (
     left.topologyPenalty - right.topologyPenalty
@@ -1383,18 +1451,20 @@ function punctureSphere(graph, sourceOpenings) {
     faces.push(graph.indices.slice(offset, offset + 3));
   }
   const edgeFaces = edgeFaceIncidence(faces);
+  const chargeContext = openingChargeContext(faces, edgeFaces);
   const faceDirections = faces.map((face) => (
     normalize(center(face.map((vertex) => vertices[vertex])))
   ));
   const rankedByOpening = sourceOpenings.map((opening) => {
-    const candidateLimit = Math.max(
-      6,
-      Math.min(
-        24,
-        Math.round(opening.sourceVertexCount || 3) >= 12
-          ? 24
-          : sourceOpenings.length + 5,
-      ),
+    const sourceVertexCount = Math.round(opening.sourceVertexCount || 3);
+    const baseCandidateLimit = sourceOpenings.length === 1
+      ? 4
+      : sourceOpenings.length >= 5
+        ? Math.min(12, sourceOpenings.length + 3)
+        : 6;
+    const candidateLimit = Math.min(
+      sourceOpenings.length >= 5 ? 12 : 8,
+      baseCandidateLimit + Number(sourceVertexCount >= 12) * 2,
     );
     const candidates = [];
     const signatures = new Set();
@@ -1409,6 +1479,7 @@ function punctureSphere(graph, sourceOpenings) {
         vertices,
         faces,
         edgeFaces,
+        chargeContext,
         seed.faceIndex,
         opening,
       );
@@ -1447,6 +1518,7 @@ function punctureSphere(graph, sourceOpenings) {
         faces,
         removedFaces,
         chosen.map((candidate) => candidate.cycle),
+        chargeContext,
       );
       const alignment = chosen.reduce((sum, candidate) => sum + candidate.score, 0);
       if (!bestAssignment

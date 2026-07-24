@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 
 import { config } from '../src/config.js';
 import { Chemical, ChemicalRegistry } from '../src/flower/chemical.js';
@@ -29,6 +31,7 @@ const DEFAULT_OPTIONS = {
   steps: 300,
   capCells: 850,
   targetVertices: 800,
+  screeningVertices: 500,
   minimumVertices: 500,
   maxAge: 300,
   promotionLimit: 12,
@@ -43,7 +46,8 @@ const DEFAULT_OPTIONS = {
   contextAmountJitter: 0.70,
   contextMinCount: 6,
   contextMaxCount: 18,
-  candidateArchiveLimit: 4096,
+  candidateArchiveLimit: 128,
+  workers: 2,
   out: 'src/data/exampleGenotypes.json',
   statusOut: 'public/evolution/status.json',
   bestOut: 'public/evolution/best.json',
@@ -81,6 +85,7 @@ const OPTION_ALIASES = {
   generations: 'rounds',
   'max-cells': 'capCells',
   'target-vertices': 'targetVertices',
+  'screening-vertices': 'screeningVertices',
   'minimum-vertices': 'minimumVertices',
   'max-age': 'maxAge',
   'promotion-limit': 'promotionLimit',
@@ -95,6 +100,7 @@ const OPTION_ALIASES = {
   'context-min-count': 'contextMinCount',
   'context-max-count': 'contextMaxCount',
   'candidate-archive-limit': 'candidateArchiveLimit',
+  'evaluation-workers': 'workers',
   'status-out': 'statusOut',
   'best-out': 'bestOut',
   'control-in': 'controlIn',
@@ -165,7 +171,7 @@ function seededRandom(seed) {
   };
 }
 
-async function withSeed(seed, fn) {
+export async function withSeed(seed, fn) {
   const originalRandom = Math.random;
   Math.random = seededRandom(seed);
   ChemicalRegistry.clear();
@@ -2061,7 +2067,14 @@ function analyzeRelaxedGrowth(relaxed, options, full) {
   return { morphology, convergence };
 }
 
-async function evaluateGenotype(genotype, options, id, contextSource = null, runState = null) {
+export async function evaluateGenotype(
+  genotype,
+  options,
+  id,
+  contextSource = null,
+  runState = null,
+  { full = false } = {},
+) {
   ChemicalRegistry.clear();
   const evaluationContextSource = cloneContextSource(contextSource?.length ? contextSource : generateContextSource(options));
   const flower = new Flower(genotype, {
@@ -2094,8 +2107,8 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
   if (!rawSnapshots.length || rawSnapshots.at(-1).age !== flower.age) {
     rawSnapshots.push({ age: flower.age, milestone: 'final', graph: copyGraph(developmentalGraph(flower)) });
   }
-  const relaxed = relaxGrowthSnapshots(rawSnapshots, false);
-  const analysis = analyzeRelaxedGrowth(relaxed, options, false);
+  const relaxed = relaxGrowthSnapshots(rawSnapshots, full);
+  const analysis = analyzeRelaxedGrowth(relaxed, options, full);
   const targetReached = flower.cells.length >= targetVertices;
   const maturity = {
     targetVertices,
@@ -2114,15 +2127,18 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
   const morphology = compactMorphology({ ...analysis.morphology, maturity }, true);
   morphology.maturity = maturity;
   const provisionalScore = morphology.scores.selectionQuality;
+  const score = full ? morphology.scores.quality : provisionalScore;
   const entry = {
     id,
     genotype,
     genotypeHex: genotype.toHexString(),
     contextSource: cloneContextSource(evaluationContextSource),
-    score: provisionalScore,
+    score,
     provisionalScore,
-    verified: false,
-    verification: 'provisional',
+    verified: full,
+    verification: full
+      ? morphology.integrity.archiveEligible ? 'full' : 'rejected'
+      : 'provisional',
     maturity,
     morphology,
     capped: flower.cells.length >= maximumVertices,
@@ -2139,26 +2155,121 @@ async function evaluateGenotype(genotype, options, id, contextSource = null, run
     },
     trajectory: maturity.milestones,
   };
-  Object.defineProperty(entry, '_rawSnapshots', { value: rawSnapshots, enumerable: false });
   return entry;
 }
 
-function verifyCandidate(entry, options) {
-  const relaxed = relaxGrowthSnapshots(entry._rawSnapshots, true);
-  const analysis = analyzeRelaxedGrowth(relaxed, options, true);
-  const morphology = compactMorphology({ ...analysis.morphology, maturity: entry.maturity }, true);
-  morphology.maturity = entry.maturity;
-  entry.morphology = morphology;
-  entry.score = morphology.scores.quality;
-  entry.verified = true;
-  entry.verification = morphology.integrity.archiveEligible ? 'full' : 'rejected';
-  entry.topology = {
-    vertices: morphology.integrity.vertices,
-    faces: morphology.integrity.faces,
-    edges: morphology.integrity.edges,
-    maxDistance: morphology.decomposition.maximumDistance,
+const EVALUATION_WORKER_URL = new URL('./evolution/topology-evaluation-worker.mjs', import.meta.url);
+
+function evaluationWorkerCount(options) {
+  return Math.max(1, Math.min(4, Math.round(Number(options.workers) || 1)));
+}
+
+function evaluateGenotypeInWorker(specification, options, activeWorkers) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(EVALUATION_WORKER_URL, {
+      workerData: {
+        genotypeHex: specification.candidate.genotype.toHexString(),
+        contextSource: specification.contextSource,
+        evaluationSeed: specification.evaluationSeed,
+        full: specification.full === true,
+        id: specification.id,
+        options,
+      },
+    });
+    activeWorkers.add(worker);
+    let settled = false;
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      activeWorkers.delete(worker);
+      void worker.terminate();
+      callback(value);
+    };
+    worker.once('message', (message) => {
+      if (message?.error) {
+        const error = message.error.name === 'EvolutionStopSignal'
+          ? new EvolutionStopSignal()
+          : new Error(message.error.message || 'Topology evaluation worker failed');
+        if (message.error.stack) error.stack = message.error.stack;
+        finish(reject, error);
+        return;
+      }
+      if (!message?.entry) {
+        finish(reject, new Error('Topology evaluation worker returned no candidate'));
+        return;
+      }
+      const entry = {
+        ...message.entry,
+        genotype: specification.candidate.genotype,
+      };
+      finish(resolve, entry);
+    });
+    worker.once('error', (error) => finish(reject, error));
+    worker.once('exit', (code) => {
+      activeWorkers.delete(worker);
+      if (!settled) {
+        finish(reject, new Error(
+          code === 0
+            ? 'Topology evaluation worker exited without a result'
+            : `Topology evaluation worker exited with code ${code}`,
+        ));
+      }
+    });
+  });
+}
+
+async function evaluateCandidateBatch(
+  specifications,
+  options,
+  runState,
+  onEvaluated,
+  statusOptions = options,
+) {
+  const workerCount = Math.min(evaluationWorkerCount(options), specifications.length);
+  const activeWorkers = new Set();
+  let nextIndex = 0;
+  const evaluateNext = async () => {
+    while (nextIndex < specifications.length) {
+      await obeyEvolutionControl(statusOptions, runState);
+      const specification = specifications[nextIndex++];
+      runState.activeEvaluations += 1;
+      writeEvolutionStatus(statusOptions, runState);
+      const startedAt = Date.now();
+      let entry;
+      try {
+        entry = workerCount === 1
+          ? await withSeed(
+            specification.evaluationSeed,
+            () => evaluateGenotype(
+              specification.candidate.genotype,
+              options,
+              specification.id,
+              specification.contextSource,
+              runState,
+              { full: specification.full === true },
+            ),
+          )
+          : await evaluateGenotypeInWorker(specification, options, activeWorkers);
+      } finally {
+        runState.activeEvaluations -= 1;
+      }
+      entry.evaluationSeed = specification.evaluationSeed;
+      entry.evaluationDurationMs = Date.now() - startedAt;
+      if (specification.full === true) {
+        entry.verificationDurationMs = entry.evaluationDurationMs;
+      } else {
+        entry.screeningDurationMs = entry.evaluationDurationMs;
+      }
+      await onEvaluated(entry, specification);
+    }
   };
-  return entry;
+
+  try {
+    await Promise.all(Array.from({ length: workerCount }, () => evaluateNext()));
+  } catch (error) {
+    await Promise.allSettled([...activeWorkers].map((worker) => worker.terminate()));
+    throw error;
+  }
 }
 
 function generateInitialPopulation(size) {
@@ -2359,6 +2470,10 @@ function toExample(entry, index, options, includeOverlay = false) {
     sourcePath: entry.sourcePath,
     sourceId: entry.sourceId,
     sourceScore: entry.sourceScore,
+    evaluationSeed: entry.evaluationSeed,
+    evaluationDurationMs: entry.evaluationDurationMs,
+    screeningDurationMs: entry.screeningDurationMs,
+    verificationDurationMs: entry.verificationDurationMs,
     cells: entry.cells,
     age: entry.age,
     seeds: entry.seeds,
@@ -2380,6 +2495,10 @@ function compactCandidate(entry, rank = null) {
     sourcePath: entry.sourcePath,
     sourceId: entry.sourceId,
     sourceScore: entry.sourceScore,
+    evaluationSeed: entry.evaluationSeed,
+    evaluationDurationMs: entry.evaluationDurationMs,
+    screeningDurationMs: entry.screeningDurationMs,
+    verificationDurationMs: entry.verificationDurationMs,
     index: entry.index,
     score: entry.score,
     provisionalScore: entry.provisionalScore,
@@ -2404,6 +2523,20 @@ function goalSummary(options = DEFAULT_OPTIONS) {
       weight: options.targetVertices,
       option: 'targetVertices',
       metrics: ['maturity.targetReached'],
+    },
+    {
+      id: 'screeningVertices',
+      label: 'Screening vertices',
+      weight: options.screeningVertices,
+      option: 'screeningVertices',
+      metrics: ['maturity.targetVertices'],
+    },
+    {
+      id: 'workers',
+      label: 'Evaluation workers',
+      weight: options.workers,
+      option: 'workers',
+      metrics: ['progress.workers'],
     },
     {
       id: 'maxAge',
@@ -2526,6 +2659,8 @@ function writeEvolutionStatus(options, state) {
       percent: infinite ? null : round(evaluated / totalPlanned * 100, 1),
       elapsedMs,
       evaluationsPerMinute: round(evaluated / Math.max(1, elapsedMs) * 60000, 2),
+      workers: state.workerCount || 1,
+      activeEvaluations: state.activeEvaluations || 0,
     },
     current: state.current ? compactCandidate(state.current) : null,
     evaluating: state.evaluating ? compactCandidate(state.evaluating) : null,
@@ -2553,7 +2688,7 @@ function writeEvolutionBest(options, archive) {
 }
 
 function pruneCandidateArchive(entries, options, champion) {
-  const limit = Math.max(Math.max(32, options.winners * 8), Math.round(options.candidateArchiveLimit || 4096));
+  const limit = Math.max(Math.max(32, options.winners * 8), Math.round(options.candidateArchiveLimit || 128));
   if (entries.length <= limit) return entries;
   entries.sort((a, b) => b.score - a.score);
   const kept = entries.slice(0, limit);
@@ -2569,7 +2704,7 @@ function buildEvaluationResult(options, archive, allEvaluated, run) {
   const winners = archive.diverse(options.winners);
   return {
     generatedAt: new Date().toISOString(),
-    evaluatorVersion: 20,
+    evaluatorVersion: 21,
     genotypeDefaults: {
       geneCount: config.genotype.defaults.geneCount,
       geneLength: config.genotype.defaults.geneLength,
@@ -2638,8 +2773,13 @@ async function runEvaluation(options) {
     const winnersRequested = Math.max(1, Math.round(options.winners));
     const minimumVertices = Math.max(4, Math.round(options.minimumVertices));
     const targetVertices = Math.max(minimumVertices, Math.round(options.targetVertices));
+    const screeningVertices = Math.min(
+      targetVertices,
+      Math.max(4, Math.round(options.screeningVertices)),
+    );
     const capCells = Math.max(targetVertices, Math.round(options.capCells));
     const maxAge = Math.max(1, Math.round(options.maxAge));
+    const workers = evaluationWorkerCount(options);
     const topologyObjective = topologyObjectiveFromOptions(options);
     options = {
       ...options,
@@ -2648,21 +2788,29 @@ async function runEvaluation(options) {
       winners: winnersRequested,
       minimumVertices,
       targetVertices,
+      screeningVertices,
       capCells,
       maxAge,
+      workers,
       steps: maxAge,
       topologyObjective,
     };
+    const screeningOptions = {
+      ...options,
+      minimumVertices: Math.min(minimumVertices, screeningVertices),
+      targetVertices: screeningVertices,
+    };
     const configHash = evolutionConfigHash({
-      evaluatorVersion: 20,
+      evaluatorVersion: 21,
       minimumVertices,
       targetVertices,
+      screeningVertices,
       capCells,
       maxAge,
       topologyObjective,
       topologyFit: 'reference-ring-key-path-branch-v3',
       segmentation: 'persistent-balanced-reeb-tree-v6',
-      referencePrimitive: 'isotropic-exact-loop-parametric-v3',
+      referencePrimitive: 'isotropic-exact-loop-parametric-v4',
     });
     const archive = new MapElitesArchive(configHash);
     const checkpoint = options.freshStart
@@ -2700,6 +2848,8 @@ async function runEvaluation(options) {
       evaluating: null,
       provisionalCount: 0,
       promotionQueue: 0,
+      workerCount: workers,
+      activeEvaluations: 0,
     };
     const mutation = normalizeMutationOptions(options);
     const buildRunMetadata = () => ({
@@ -2712,6 +2862,7 @@ async function runEvaluation(options) {
       roundsCompleted: runState.round,
       rounds: infinite ? null : rounds,
       maturity: { minimumVertices, targetVertices, maximumVertices: capCells, maxAge },
+      screening: { targetVertices: screeningVertices },
       promotionLimit: Math.max(1, Math.round(options.promotionLimit)),
       archiveNiches: archive.size,
       archiveRestored: checkpoint.compatible ? checkpoint.seeds.length : 0,
@@ -2729,7 +2880,8 @@ async function runEvaluation(options) {
       contextAmountJitter: clamp01(Number(options.contextAmountJitter)),
       contextMinCount: Math.max(1, Math.round(options.contextMinCount)),
       contextMaxCount: Math.max(1, Math.round(options.contextMaxCount)),
-      candidateArchiveLimit: Math.max(32, Math.round(options.candidateArchiveLimit || 4096)),
+      candidateArchiveLimit: Math.max(32, Math.round(options.candidateArchiveLimit || 128)),
+      evaluationWorkers: workers,
       freshStart: options.freshStart === true,
       fromCurrentWinner: options.fromCurrentWinner === true,
       winnerIn: options.fromCurrentWinner === true ? options.winnerIn : null,
@@ -2745,15 +2897,34 @@ async function runEvaluation(options) {
       runState.promotionQueue = queue.length;
       runState.phase = 'verification';
       writeEvolutionStatus(options, runState);
-      for (const entry of queue) {
-        await obeyEvolutionControl(options, runState);
-        runState.evaluating = entry;
-        verifyCandidate(entry, options);
-        archive.insert(entry);
-        runState.promotionQueue -= 1;
-        updateCandidateCounts();
-        writeEvolutionStatus(options, runState);
-      }
+      const verificationSpecifications = queue.map((entry) => ({
+        candidate: { genotype: entry.genotype },
+        contextSource: entry.contextSource,
+        evaluationSeed: entry.evaluationSeed,
+        full: true,
+        id: entry.id,
+        sourceEntry: entry,
+      }));
+      await evaluateCandidateBatch(
+        verificationSpecifications,
+        options,
+        runState,
+        (verifiedEntry, specification) => {
+          const entry = specification.sourceEntry;
+          const provisionalScore = entry.provisionalScore;
+          const screeningDurationMs = entry.evaluationDurationMs;
+          Object.assign(entry, verifiedEntry);
+          entry.provisionalScore = provisionalScore;
+          entry.screeningDurationMs = screeningDurationMs;
+          entry.verificationDurationMs = verifiedEntry.evaluationDurationMs;
+          entry.evaluationDurationMs = screeningDurationMs + verifiedEntry.evaluationDurationMs;
+          archive.insert(entry);
+          runState.promotionQueue -= 1;
+          runState.evaluating = entry;
+          updateCandidateCounts();
+          writeEvolutionStatus(options, runState);
+        },
+      );
       runState.phase = runState.round === 0 ? 'initial' : 'rounds';
       updateCandidateCounts();
     };
@@ -2761,27 +2932,40 @@ async function runEvaluation(options) {
 
     try {
       const initialEvaluated = [];
-      for (let index = 0; index < population.length; index++) {
-        await obeyEvolutionControl(options, runState);
-        const candidate = population[index];
-        const contextSource = candidate.contextSource?.length ? candidate.contextSource : generateContextSource(options);
-        const entry = await evaluateGenotype(candidate.genotype, options, `initial:${index}`, contextSource, runState);
-        Object.assign(entry, {
-          generation: 0,
-          round: 0,
-          index,
-          role: candidate.role || 'initial',
-          sourcePath: candidate.sourcePath,
-          sourceId: candidate.sourceId,
-          sourceScore: candidate.sourceScore,
-        });
-        initialEvaluated.push(entry);
-        allEvaluated.push(entry);
-        runState.evaluatedTotal += 1;
-        runState.evaluating = entry;
-        updateCandidateCounts();
-        writeEvolutionStatus(options, runState);
-      }
+      const initialSpecifications = population.map((candidate, index) => ({
+        candidate,
+        index,
+        id: `initial:${index}`,
+        contextSource: candidate.contextSource?.length
+          ? candidate.contextSource
+          : generateContextSource(options),
+        evaluationSeed: Math.floor(Math.random() * 0x100000000),
+      }));
+      await evaluateCandidateBatch(
+        initialSpecifications,
+        screeningOptions,
+        runState,
+        (entry, specification) => {
+          const { candidate, index } = specification;
+          Object.assign(entry, {
+            generation: 0,
+            round: 0,
+            index,
+            role: candidate.role || 'initial',
+            sourcePath: candidate.sourcePath,
+            sourceId: candidate.sourceId,
+            sourceScore: candidate.sourceScore,
+          });
+          initialEvaluated.push(entry);
+          allEvaluated.push(entry);
+          pruneCandidateArchive(allEvaluated, options, runState.champion);
+          runState.evaluatedTotal += 1;
+          runState.evaluating = entry;
+          updateCandidateCounts();
+          writeEvolutionStatus(options, runState);
+        },
+        options,
+      );
       await promote(initialEvaluated);
       let champion = archive.champion() || topEntries(initialEvaluated, 1)[0];
       runState.champion = champion;
@@ -2798,25 +2982,40 @@ async function runEvaluation(options) {
       for (let roundIndex = 1; infinite || roundIndex <= rounds; roundIndex++) {
         runState.round = roundIndex;
         const evaluatedChildren = [];
-        for (let index = 0; index < childCount; index++) {
-          await obeyEvolutionControl(options, runState);
+        const childSpecifications = Array.from({ length: childCount }, (_, index) => {
           const childOptions = mutationLaneOptions(options, index, childCount);
           const child = createChildCandidate(champion, archive, childOptions);
-          const entry = await evaluateGenotype(child.genotype, options, `${roundIndex}:${index}`, child.contextSource, runState);
-          Object.assign(entry, {
-            generation: roundIndex,
-            round: roundIndex,
+          return {
+            candidate: child,
             index,
-            role: 'child',
-            mutation: child.mutation,
-          });
-          evaluatedChildren.push(entry);
-          allEvaluated.push(entry);
-          runState.evaluatedTotal += 1;
-          runState.evaluating = entry;
-          updateCandidateCounts();
-          writeEvolutionStatus(options, runState);
-        }
+            id: `${roundIndex}:${index}`,
+            contextSource: child.contextSource,
+            evaluationSeed: Math.floor(Math.random() * 0x100000000),
+          };
+        });
+        await evaluateCandidateBatch(
+          childSpecifications,
+          screeningOptions,
+          runState,
+          (entry, specification) => {
+            const { candidate: child, index } = specification;
+            Object.assign(entry, {
+              generation: roundIndex,
+              round: roundIndex,
+              index,
+              role: 'child',
+              mutation: child.mutation,
+            });
+            evaluatedChildren.push(entry);
+            allEvaluated.push(entry);
+            pruneCandidateArchive(allEvaluated, options, runState.champion);
+            runState.evaluatedTotal += 1;
+            runState.evaluating = entry;
+            updateCandidateCounts();
+            writeEvolutionStatus(options, runState);
+          },
+          options,
+        );
         const previousChampion = archive.champion();
         await promote(evaluatedChildren);
         champion = archive.champion() || topEntries(allEvaluated, 1)[0];
@@ -2864,16 +3063,18 @@ async function runEvaluation(options) {
   });
 }
 
-const options = parseArgs(process.argv.slice(2));
-const releaseLock = acquireRunLock(options.lockOut);
-try {
-  const result = await runEvaluation(options);
-  if (result?.examples?.length) {
-    writeJson(options.out, result);
-    console.log(`saved ${result.examples.length} morphology examples to ${options.out}`);
-  } else if (result) {
-    console.log('no fully verified morphology reached an archive niche; existing examples were preserved');
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const options = parseArgs(process.argv.slice(2));
+  const releaseLock = acquireRunLock(options.lockOut);
+  try {
+    const result = await runEvaluation(options);
+    if (result?.examples?.length) {
+      writeJson(options.out, result);
+      console.log(`saved ${result.examples.length} morphology examples to ${options.out}`);
+    } else if (result) {
+      console.log('no fully verified morphology reached an archive niche; existing examples were preserved');
+    }
+  } finally {
+    releaseLock();
   }
-} finally {
-  releaseLock();
 }
