@@ -277,6 +277,13 @@
      its result cannot retroactively select among chemistry candidates that passed here.
 
 *** Agent Notes
+    [2026-07-24] Replaced quality-only primitive smoothing with constrained isotropic relaxation
+    Files changed: scripts/core-invariants.mjs, scripts/evaluate-topology.mjs, scripts/evolution/primitive-library.mjs, scripts/primitive-evolution-invariants.mjs
+    Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/TODO.org
+    Notes: Reference profile v8 fixes the observed terminal opening expansion by applying the fitted one-ended base envelope instead of the part's full width. All smooth display families now minimize physical edge-length and triangle-area variation with repair-first triangle quality, fitted-shape anchoring where needed, and an incident-face orientation barrier; tube and junction references receive a short post-connectivity pass. Low-order cuts derive an inward cycle from independent reference connectivity without adding ring-strip faces. Measured cut centers and equivalent radii are authoritative for real junction arms and tube endpoints, so branches retain full tubular extent and tube openings no longer form oversized triangular flanges. Reference payloads report edge/area coefficients of variation, and invariants now bound both across canonical families plus the exact 91-face/3-edge petal regression. The live petal replay reached qmin 0.562, edge CV 0.232, and area CV 0.205; representative measured tubes reached qmin 0.547-0.617 with area CV 0.184-0.259. Primitive and core invariants pass, and headless Three.js inspection covered terminal, tube, and five-opening junction views. Code commit: 3f9e5fb. A fresh infinite run with no checkpoint or current-winner seed is active as PID 1074113; after 37.5 seconds it had screened 5 generation-zero candidates at 8.01/min with four active workers, round 0, and an expected empty verified archive.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-24] Restored directional topology evolution and post-fit primitive relaxation
     Files changed: scripts/core-invariants.mjs, scripts/evaluate-topology.mjs, scripts/evolution/map-elites.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/primitive-library.mjs, scripts/evolution/topology-objective.mjs, scripts/primitive-evolution-invariants.mjs
     Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
