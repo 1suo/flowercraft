@@ -18,7 +18,9 @@ import {
   MapElitesArchive,
   evolutionConfigHash,
   mutationLane,
+  retainProvisionalCandidates,
   readArchiveCheckpoint,
+  selectProvisionalParent,
   writeArchiveCheckpoint,
 } from './evolution/map-elites.mjs';
 import { createTopologyEvolutionObjective } from './evolution/topology-objective.mjs';
@@ -68,10 +70,10 @@ const DEFAULT_OPTIONS = {
   minimumTipPersistencePercent: 10,
   minimumTopologyFitScore: 0.58,
   pathRatioTolerance: 1.25,
-  ringWeight: 0.20,
-  keyVertexWeight: 0.35,
+  ringWeight: 0.05,
+  keyVertexWeight: 0.55,
   pathWeight: 0.25,
-  branchWeight: 0.20,
+  branchWeight: 0.15,
   fitnessPartWeight: 0.50,
   fitnessWeakWeight: 0.20,
   fitnessCoverageWeight: 0.20,
@@ -2423,7 +2425,7 @@ function mutationLaneOptions(options, index, childCount) {
   return { ...options, mutationLane: 'fresh' };
 }
 
-function createChildCandidate(champion, archive, childOptions) {
+function createChildCandidate(champion, archive, provisionalEntries, childOptions) {
   if (childOptions.mutationLane === 'fresh') {
     return {
       genotype: new Genotype(),
@@ -2440,7 +2442,18 @@ function createChildCandidate(champion, archive, childOptions) {
     };
   }
 
-  const parent = archive.selectParent(childOptions.mutationLane) || champion;
+  const archiveParent = archive.selectParent(childOptions.mutationLane);
+  const provisionalParent = selectProvisionalParent(
+    provisionalEntries,
+    childOptions.mutationLane,
+  );
+  const parent = archiveParent
+    ? (childOptions.mutationLane === 'local'
+      || !provisionalParent
+      || Math.random() < 0.65
+        ? archiveParent
+        : provisionalParent)
+    : provisionalParent || champion;
   const child = mutateChampion(parent.genotype, parent.contextSource, childOptions);
   return {
     ...child,
@@ -2646,7 +2659,7 @@ function writeEvolutionStatus(options, state) {
     generatedAt: new Date().toISOString(),
     status: state.status,
     seed: options.seed,
-    algorithm: 'topology-tree-map-elites-v3',
+    algorithm: 'topology-tree-map-elites-v4',
     goals: goalSummary(options),
     objective: options.topologyObjective || topologyObjectiveFromOptions(options),
     progress: {
@@ -2690,11 +2703,7 @@ function writeEvolutionBest(options, archive) {
 function pruneCandidateArchive(entries, options, champion) {
   const limit = Math.max(Math.max(32, options.winners * 8), Math.round(options.candidateArchiveLimit || 128));
   if (entries.length <= limit) return entries;
-  entries.sort((a, b) => b.score - a.score);
-  const kept = entries.slice(0, limit);
-  if (champion && !kept.some((entry) => entry.genotypeHex === champion.genotypeHex)) {
-    kept[kept.length - 1] = champion;
-  }
+  const kept = retainProvisionalCandidates(entries, limit, champion);
   entries.length = 0;
   entries.push(...kept);
   return entries;
@@ -2704,7 +2713,7 @@ function buildEvaluationResult(options, archive, allEvaluated, run) {
   const winners = archive.diverse(options.winners);
   return {
     generatedAt: new Date().toISOString(),
-    evaluatorVersion: 23,
+    evaluatorVersion: 24,
     genotypeDefaults: {
       geneCount: config.genotype.defaults.geneCount,
       geneLength: config.genotype.defaults.geneLength,
@@ -2801,16 +2810,16 @@ async function runEvaluation(options) {
       targetVertices: screeningVertices,
     };
     const configHash = evolutionConfigHash({
-      evaluatorVersion: 23,
+      evaluatorVersion: 24,
       minimumVertices,
       targetVertices,
       screeningVertices,
       capCells,
       maxAge,
       topologyObjective,
-      topologyFit: 'reference-ring-key-path-branch-v3',
+      topologyFit: 'reference-ring-key-path-branch-v4',
       segmentation: 'persistent-balanced-reeb-tree-v7',
-      referencePrimitive: 'isotropic-exact-loop-parametric-v6',
+      referencePrimitive: 'isotropic-exact-loop-parametric-v7',
     });
     const archive = new MapElitesArchive(configHash);
     const checkpoint = options.freshStart
@@ -2854,7 +2863,7 @@ async function runEvaluation(options) {
     const mutation = normalizeMutationOptions(options);
     const buildRunMetadata = () => ({
       seed: options.seed,
-      algorithm: 'topology-tree-map-elites-v3',
+      algorithm: 'topology-tree-map-elites-v4',
       configHash,
       infinite,
       initialPopulation,
@@ -2984,7 +2993,7 @@ async function runEvaluation(options) {
         const evaluatedChildren = [];
         const childSpecifications = Array.from({ length: childCount }, (_, index) => {
           const childOptions = mutationLaneOptions(options, index, childCount);
-          const child = createChildCandidate(champion, archive, childOptions);
+          const child = createChildCandidate(champion, archive, allEvaluated, childOptions);
           return {
             candidate: child,
             index,

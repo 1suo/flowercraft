@@ -34,10 +34,10 @@ const DEFAULT_MATCHING = {
   defectVertexTolerance: 4,
   pathRatioTolerance: 1.25,
   weights: {
-    rings: 0.20,
-    keyVertices: 0.35,
+    rings: 0.05,
+    keyVertices: 0.55,
     paths: 0.25,
-    branches: 0.20,
+    branches: 0.15,
   },
 };
 
@@ -116,7 +116,7 @@ export class TopologyEvolutionObjective {
       ),
     );
 
-    this.version = 2;
+    this.version = 3;
     this.segmentation = frozenRecord({
       minimumRegionFaces: integer(
         segmentation.minimumRegionFaces,

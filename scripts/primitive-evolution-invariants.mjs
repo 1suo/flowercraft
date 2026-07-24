@@ -25,6 +25,8 @@ import {
   MapElitesArchive,
   evolutionConfigHash,
   mutationLane,
+  retainProvisionalCandidates,
+  selectProvisionalParent,
 } from './evolution/map-elites.mjs';
 import {
   TopologyEvolutionObjective,
@@ -517,6 +519,93 @@ for (const contract of [
   assert.ok(quality.edgeRatio <= 16);
 }
 
+{
+  const attachment = {
+    edgeId: 'in',
+    loopKey: 'in',
+    role: 'inlet',
+    loop: { vertexCount: 7 },
+  };
+  const reference = generateTopologyPartReference(null, {
+    faceIndices: Array.from({ length: 33 }, (_, index) => index),
+    vertexIndices: Array.from({ length: 21 }, (_, index) => index),
+    attachments: [attachment],
+  }, 'terminal-cap', {
+    inputs: 1,
+    outputs: 0,
+    attachments: [attachment],
+  }, {
+    family: 'petal',
+    parameters: {
+      length: 20.4171,
+      width: 7.1104,
+      thickness: 6.1084,
+      baseRatio: 0.617,
+      peak: 0.62,
+      taper: 0.72,
+      openingSign: -1,
+    },
+    frame: {
+      center: [6.5254, 1.4152, 28.8874],
+      axes: [
+        [0.6491, 0.5669, -0.5072],
+        [0.1985, -0.7699, -0.6065],
+        [-0.7344, 0.293, -0.6122],
+      ],
+      extents: [20.4171, 14.2209, 12.2169],
+    },
+    evidence: 'tree-role+robust-profile',
+  });
+  const quality = referenceTriangleQuality(reference);
+  assert.equal(reference.embeddingProfile, 'one-ended-petal');
+  assert.deepEqual(reference.openings.map((opening) => opening.vertexIndices.length), [7]);
+  assert.ok(quality.minimum >= 0.45, `fitted petal remained under-relaxed: ${quality.minimum}`);
+  assert.ok(quality.edgeRatio <= 6, `fitted petal sampling remained uneven: ${quality.edgeRatio}`);
+}
+
+{
+  const attachment = {
+    edgeId: 'in',
+    loopKey: 'in',
+    role: 'inlet',
+    loop: { vertexCount: 4 },
+  };
+  const reference = generateTopologyPartReference(null, {
+    faceIndices: Array.from({ length: 34 }, (_, index) => index),
+    vertexIndices: Array.from({ length: 20 }, (_, index) => index),
+    attachments: [attachment],
+  }, 'terminal-cap', {
+    inputs: 1,
+    outputs: 0,
+    attachments: [attachment],
+  }, {
+    family: 'cone',
+    parameters: {
+      length: 23.1941,
+      radiusStart: 9.4979,
+      radiusEnd: 0,
+      thicknessRatio: 0.8756,
+      taper: 0.9,
+      openingSign: -1,
+    },
+    frame: {
+      center: [-2.3521, -19.042, 9.1419],
+      axes: [
+        [-0.6018, -0.7923, -0.1005],
+        [-0.5679, 0.5129, -0.6437],
+        [0.5616, -0.3303, -0.7586],
+      ],
+      extents: [23.1941, 18.9957, 16.6334],
+    },
+    evidence: 'tree-role+robust-profile',
+  });
+  const quality = referenceTriangleQuality(reference);
+  assert.equal(reference.embeddingProfile, 'one-ended-tapered-cap');
+  assert.deepEqual(reference.openings.map((opening) => opening.vertexIndices.length), [4]);
+  assert.ok(quality.minimum >= 0.45, `fitted cone remained under-relaxed: ${quality.minimum}`);
+  assert.ok(quality.edgeRatio <= 6, `fitted cone sampling remained uneven: ${quality.edgeRatio}`);
+}
+
 for (const family of PRIMITIVE_FAMILIES) {
   const graph = generatePrimitive(family, referenceParameters(family));
   const topology = validateSurfaceTopology(graph, { minimumVertices: 0, maximumVertices: 10_000 });
@@ -868,7 +957,17 @@ for (const family of PRIMITIVE_FAMILIES) {
   assert.equal(
     morphology.integrity.archiveEligible,
     false,
-    'a triangulated-quad revolution with concentrated pole defects must not enter the topology archive',
+    `a triangulated-quad revolution with concentrated pole defects must not enter the topology archive: ${
+      JSON.stringify({
+        scores: morphology.scores,
+        parts: morphology.parts.map((part) => ({
+          family: part.nearestFamily,
+          fit: part.fitScore,
+          accepted: part.accepted,
+          residuals: part.residuals,
+        })),
+      })
+    }`,
   );
   assert.ok(morphology.scores.selectionQuality >= morphology.scores.quality);
 }
@@ -1000,7 +1099,9 @@ for (const family of PRIMITIVE_FAMILIES) {
     },
   };
   const canonical = analyzeMorphology(graph, options);
+  const mildlyDisturbed = analyzeMorphology(edgeFlippedFixture(graph, 4), options);
   const disturbed = analyzeMorphology(irregular, options);
+  const severelyDisturbed = analyzeMorphology(edgeFlippedFixture(graph, 20), options);
   const subdivided = analyzeMorphology(subdividePrimitiveTopology(irregular, 1), options);
   assert.equal(canonical.parts[0].fitScore, 1, 'regular sampling singularities belong to the canonical reference');
   assert.equal(disturbed.integrity.hardEligible, true, 'legal edge flips must preserve global surface topology');
@@ -1008,6 +1109,13 @@ for (const family of PRIMITIVE_FAMILIES) {
   assert.ok(
     disturbed.parts[0].fitScore < canonical.parts[0].fitScore,
     'distributed combinatorial defects must reduce topology primitive closeness',
+  );
+  assert.ok(
+    mildlyDisturbed.parts[0].fitScore > disturbed.parts[0].fitScore
+      && disturbed.parts[0].fitScore > severelyDisturbed.parts[0].fitScore,
+    `topology score must remain directional across defect counts: ${
+      mildlyDisturbed.parts[0].fitScore
+    } > ${disturbed.parts[0].fitScore} > ${severelyDisturbed.parts[0].fitScore}`,
   );
   assert.equal(
     subdivided.parts[0].fitScore,
@@ -1125,9 +1233,53 @@ for (const family of PRIMITIVE_FAMILIES) {
 }
 
 {
+  const candidate = (id, score, cleanliness, coverage) => ({
+    id,
+    score,
+    genotype: { id },
+    morphology: {
+      integrity: { hardEligible: true },
+      niche: {
+        bodyFamily: 'branched-tube',
+        terminalFamily: 'terminal-cap',
+        terminalCount: '4',
+        treeDepth: '2',
+        branching: 'binary',
+      },
+      scores: {
+        combinatorialCleanliness: cleanliness,
+        selectionCoverage: coverage,
+        weakPartRobustness: score / 100,
+      },
+      decomposition: { partCount: 8 },
+    },
+  });
+  const entries = [
+    candidate('leader', 100, 0.2, 0.2),
+    candidate('same:1', 99, 0.2, 0.2),
+    candidate('same:2', 98, 0.2, 0.2),
+    candidate('same:3', 97, 0.2, 0.2),
+    candidate('frontier', 80, 0.8, 0.8),
+  ];
+  const retained = retainProvisionalCandidates(entries, 4, entries[0]);
+  assert.ok(retained.includes(entries[0]));
+  assert.ok(retained.includes(entries[4]), 'the provisional pool must retain topology-diverse stepping stones');
+  assert.equal(selectProvisionalParent(entries, 'local', () => 0), entries[0]);
+  assert.equal(
+    selectProvisionalParent(entries, 'medium', () => 0.999),
+    entries[4],
+    'medium mutation must be able to leave the single-champion lineage',
+  );
+  assert.equal(selectProvisionalParent(entries, 'fresh', () => 0), null);
+}
+
+{
   const defaults = createTopologyEvolutionObjective();
+  assert.equal(defaults.version, 3);
   assert.equal(defaults.segmentation.minimumRegionFaces, 24);
   assert.equal(defaults.segmentation.minimumPartFaceRatio, 0.025);
+  assert.equal(defaults.matching.weights.keyVertices, 0.55);
+  assert.equal(defaults.matching.weights.rings, 0.05);
 
   const objective = createTopologyEvolutionObjective({
     segmentation: {
@@ -1153,7 +1305,7 @@ for (const family of PRIMITIVE_FAMILIES) {
     },
   });
   assert.ok(objective instanceof TopologyEvolutionObjective);
-  assert.equal(objective.version, 2);
+  assert.equal(objective.version, 3);
   assert.equal(objective.segmentation.minimumRegionFaces, 56);
   assert.equal(objective.segmentation.minimumPartFaceRatio, 0.04);
   assert.equal(objective.segmentation.maximumPartFaceRatio, 0.28);

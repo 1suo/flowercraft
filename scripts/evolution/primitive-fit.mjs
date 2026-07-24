@@ -1250,21 +1250,65 @@ function topologyDescriptorResiduals(
   tolerance = 4,
   pathRatioTolerance = 1.25,
 ) {
+  const defectResiduals = (target = null) => {
+    const sourceKeyVertices = source.keyVertices;
+    const requiredCharge = sourceKeyVertices.requiredCharge || 0;
+    const targetKeyVertices = target?.keyVertices || {
+      excessAbsoluteCharge: 0,
+      interior: {
+        positiveCount: requiredCharge > 0 ? Math.abs(requiredCharge) : 0,
+        negativeCount: requiredCharge < 0 ? Math.abs(requiredCharge) : 0,
+      },
+      boundary: {},
+    };
+    const summaryValue = (descriptor, key) => (
+      (descriptor.interior?.[key] || 0) + (descriptor.boundary?.[key] || 0)
+    );
+    const excessChargeDelta = Math.max(
+      0,
+      sourceKeyVertices.excessAbsoluteCharge || 0,
+    );
+    const defectVertexDelta = Math.max(
+      0,
+      summaryValue(sourceKeyVertices, 'positiveCount')
+        + summaryValue(sourceKeyVertices, 'negativeCount')
+        - summaryValue(targetKeyVertices, 'positiveCount')
+        - summaryValue(targetKeyVertices, 'negativeCount'),
+    );
+    const largeDefectDelta = Math.max(
+      0,
+      summaryValue(sourceKeyVertices, 'largeDefectCount')
+        - summaryValue(targetKeyVertices, 'largeDefectCount'),
+    );
+    const bounded = (value, scaleValue) => (
+      value / Math.max(1e-8, value + scaleValue)
+    );
+    return {
+      keyVertices: clamp01(
+        bounded(excessChargeDelta, Math.max(3, tolerance * 3)) * 0.70
+          + bounded(defectVertexDelta, Math.max(4, tolerance * 4)) * 0.20
+          + bounded(largeDefectDelta, Math.max(2, tolerance * 2)) * 0.10,
+      ),
+      excessChargeDelta,
+      defectVertexDelta,
+      largeDefectDelta,
+    };
+  };
   if (!source) {
     return {
       rings: 0,
       keyVertices: null,
       paths: 0,
+      excessChargeDelta: 0,
+      defectVertexDelta: 0,
+      largeDefectDelta: 0,
     };
   }
-  const sourceExcessCharge = Math.max(0, source.keyVertices.excessAbsoluteCharge || 0);
-  const keyVertexResidual = clamp01(
-    1 - Math.exp(-sourceExcessCharge / Math.max(5, tolerance * 5)),
-  );
+  const keyVertexComparison = defectResiduals(reference);
   if (!reference) {
     return {
       rings: 0,
-      keyVertices: keyVertexResidual,
+      ...keyVertexComparison,
       paths: 0,
     };
   }
@@ -1291,7 +1335,7 @@ function topologyDescriptorResiduals(
   if (source.paths.length !== reference.paths.length) pathResiduals.push(1);
   return {
     rings: mean(ringDifferences),
-    keyVertices: keyVertexResidual,
+    ...keyVertexComparison,
     paths: mean(pathResiduals),
   };
 }
@@ -1385,6 +1429,12 @@ export function fitTopologyPrimitivePart(meshOrGraph, part, options = {}) {
   const keyVertexResidual = Number.isFinite(descriptorResiduals.keyVertices)
     ? descriptorResiduals.keyVertices
     : fallbackKeyVertexResidual;
+  const matchedExcessCharge = Number.isFinite(descriptorResiduals.excessChargeDelta)
+    ? descriptorResiduals.excessChargeDelta
+    : topologyExcessCharge;
+  const matchedDefectVertexExcess = Number.isFinite(descriptorResiduals.defectVertexDelta)
+    ? descriptorResiduals.defectVertexDelta
+    : negativeDefectExcess;
   const ringResidual = referenceDescriptor ? descriptorResiduals.rings : treeResidual;
   const pathResidual = referenceDescriptor ? descriptorResiduals.paths : 0;
   const branchResidual = clamp01(
@@ -1395,10 +1445,10 @@ export function fitTopologyPrimitivePart(meshOrGraph, part, options = {}) {
     Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : fallback
   );
   const requestedWeights = {
-    rings: matchWeight(options.weights?.rings, 0.20),
-    keyVertices: matchWeight(options.weights?.keyVertices, 0.35),
+    rings: matchWeight(options.weights?.rings, 0.05),
+    keyVertices: matchWeight(options.weights?.keyVertices, 0.55),
     paths: matchWeight(options.weights?.paths, 0.25),
-    branches: matchWeight(options.weights?.branches, 0.20),
+    branches: matchWeight(options.weights?.branches, 0.15),
   };
   const weightTotal = Object.values(requestedWeights).reduce((sum, value) => sum + value, 0) || 1;
   const matchResidual = clamp01(
@@ -1452,9 +1502,12 @@ export function fitTopologyPrimitivePart(meshOrGraph, part, options = {}) {
       keyVertices: round(keyVertexResidual),
       paths: round(pathResidual),
       branches: round(branchResidual),
-      topologyExcessCharge: round(topologyExcessCharge),
+      topologyExcessCharge: round(matchedExcessCharge),
+      sourceExcessCharge: round(sourceDescriptor?.keyVertices?.excessAbsoluteCharge || 0),
+      referenceExcessCharge: round(referenceDescriptor?.keyVertices?.excessAbsoluteCharge || 0),
       allowedNegativeDefects,
-      negativeDefectExcess,
+      negativeDefectExcess: matchedDefectVertexExcess,
+      largeDefectExcess: descriptorResiduals.largeDefectDelta || 0,
       combinatorialCleanliness: round(combinatorialCleanliness),
     },
     descriptor: sourceDescriptor,
@@ -1771,6 +1824,16 @@ export function analyzeMorphology(graph, options = {}) {
     parts.map((part) => ({ value: part.fitScore, weight: part.area })),
     0.25,
   );
+  const minimumPartFit = options.topologyFit?.minimumTopologyFitScore ?? 0.58;
+  const softCoverageStart = Math.max(0, minimumPartFit - 0.25);
+  const selectionCoverage = parts.reduce((sum, part) => {
+    const linear = clamp01(
+      (part.fitScore - softCoverageStart)
+        / Math.max(EPSILON, minimumPartFit - softCoverageStart),
+    );
+    const smooth = linear * linear * (3 - 2 * linear);
+    return sum + smooth * part.area;
+  }, 0) / Math.max(EPSILON, totalArea);
   const fitnessWeight = (value, fallback) => (
     Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : fallback
   );
@@ -1785,7 +1848,7 @@ export function analyzeMorphology(graph, options = {}) {
   const topologyFitness = clamp01(
     potentialCanonicality * requestedFitnessWeights.partSimilarity / fitnessWeightTotal
     + weakPartRobustness * requestedFitnessWeights.weakPartRobustness / fitnessWeightTotal
-    + classifiedAreaRatio * requestedFitnessWeights.classifiedCoverage / fitnessWeightTotal
+    + selectionCoverage * requestedFitnessWeights.classifiedCoverage / fitnessWeightTotal
     + treeMapping * requestedFitnessWeights.treeMapping / fitnessWeightTotal,
   );
   const quality = 100 * topologyFitness;
@@ -1843,7 +1906,7 @@ export function analyzeMorphology(graph, options = {}) {
   else if (classifiedAreaRatio < minimumArchiveArea) morphologyReasons.push('insufficient-canonical-topology-area');
   if (classified.length && canonicality < minimumArchiveCanonicality) morphologyReasons.push('weak-topology-fit');
   return {
-    version: 9,
+    version: 10,
     integrity: {
       ...integrity,
       mesh: undefined,
@@ -1861,6 +1924,7 @@ export function analyzeMorphology(graph, options = {}) {
       topologyCanonicality: round(canonicality),
       potentialCanonicality: round(potentialCanonicality),
       classifiedAreaRatio: round(classifiedAreaRatio),
+      selectionCoverage: round(selectionCoverage),
       areaWeightedFit: round(weightedFit),
       lowerQuartileFit: round(lowerQuartile),
       weakPartRobustness: round(weakPartRobustness),

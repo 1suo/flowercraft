@@ -2101,7 +2101,7 @@ function regularizeOpeningPhase(reference, nodes, opening, pointsAtPhase) {
   opening.vertexIndices.forEach((vertex, index) => { nodes[vertex] = best.candidatePoints[index]; });
 }
 
-function optimizeReferenceConnectivity(reference, nodes) {
+function optimizeReferenceConnectivity(reference, nodes, options = {}) {
   const faces = [];
   for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
     faces.push(reference.indices.slice(offset, offset + 3));
@@ -2124,7 +2124,7 @@ function optimizeReferenceConnectivity(reference, nodes) {
   }
 
   let flipCount = 0;
-  for (let pass = 0; pass < 12; pass++) {
+  for (let pass = 0; pass < 32; pass++) {
     const incidence = new Map();
     for (let faceIndex = 0; faceIndex < faces.length; faceIndex++) {
       const face = faces[faceIndex];
@@ -2198,11 +2198,18 @@ function optimizeReferenceConnectivity(reference, nodes) {
         .reduce((sum, [vertex, degree]) => (
           sum + Math.abs(targetDegree(vertex) - degree)
         ), 0);
-      const valenceGain = beforeValenceEnergy - afterValenceEnergy;
-      const qualityGain = afterQuality - beforeQuality;
-      const combinedGain = qualityGain + valenceGain * 0.018;
-      if (afterQuality < 0.24 || combinedGain <= 0.003) continue;
-      if (valenceGain < 0 || afterAbsoluteCharge > beforeAbsoluteCharge) continue;
+      const topologyImproved = afterAbsoluteCharge < beforeAbsoluteCharge
+        || (afterAbsoluteCharge === beforeAbsoluteCharge
+          && afterValenceEnergy < beforeValenceEnergy);
+      const qualityImproved = afterAbsoluteCharge === beforeAbsoluteCharge
+        && afterValenceEnergy === beforeValenceEnergy
+        && afterQuality > beforeQuality + 0.01;
+      const displayQualityImproved = options.geometryPriority === true
+        && afterAbsoluteCharge <= beforeAbsoluteCharge
+        && afterValenceEnergy <= beforeValenceEnergy + 2
+        && afterQuality > beforeQuality + 0.04;
+      if (afterQuality < 0.08
+        || (!topologyImproved && !qualityImproved && !displayQualityImproved)) continue;
 
       faces[first.faceIndex] = afterFaces[0];
       faces[second.faceIndex] = afterFaces[1];
@@ -2222,9 +2229,23 @@ function optimizeReferenceConnectivity(reference, nodes) {
   };
 }
 
-function optimizeParametricSampling(reference, topologyFamily, shapeFit, domain, initialNodes) {
-  if (PLATONIC_FAMILIES.has(shapeFit.family)) return initialNodes;
-  const parameters = reference.nodes.map((node) => normalize([node.x, node.y, node.z]));
+function optimizeParametricSampling(
+  reference,
+  topologyFamily,
+  shapeFit,
+  domain,
+  initialNodes,
+  initialParameters = null,
+) {
+  const parameters = initialParameters
+    ? initialParameters.map((point) => [...point])
+    : reference.nodes.map((node) => normalize([node.x, node.y, node.z]));
+  if (PLATONIC_FAMILIES.has(shapeFit.family)) {
+    return {
+      nodes: initialNodes,
+      parameters,
+    };
+  }
   const nodes = initialNodes.map((point) => [...point]);
   const fixed = new Set(reference.openings.flatMap((opening) => opening.vertexIndices));
   parameters.forEach((point, index) => {
@@ -2245,19 +2266,29 @@ function optimizeParametricSampling(reference, topologyFamily, shapeFit, domain,
       incidents[left].push(faceIndex);
     }
   }
-  for (let iteration = 0; iteration < 48; iteration++) {
+  const localState = (index) => {
+    const qualities = incidents[index].map((face) => localTriangleQuality(nodes, faces[face]));
+    const edgeLengths = [...neighbors[index]].map((neighbor) => (
+      distance(nodes[index], nodes[neighbor])
+    ));
+    const minimumQuality = Math.min(...qualities);
+    const edgeRatio = Math.max(...edgeLengths)
+      / Math.max(1e-8, Math.min(...edgeLengths));
+    return {
+      minimumQuality,
+      score: minimumQuality + median(qualities) * 0.04 - Math.log(edgeRatio) * 0.018,
+      edgeLengths,
+      edgeRatio,
+    };
+  };
+  for (let iteration = 0; iteration < 64; iteration++) {
     let improved = false;
     for (let index = 0; index < nodes.length; index++) {
       if (fixed.has(index) || neighbors[index].size < 3) continue;
       const average = center([...neighbors[index]].map((neighbor) => parameters[neighbor]));
-      const before = Math.min(...incidents[index].map((face) => localTriangleQuality(nodes, faces[face])));
+      const before = localState(index);
       let best = null;
-      for (const blend of [0.14, 0.28, 0.46, 0.64]) {
-        const candidateParameter = normalize([
-          parameters[index][0] * (1 - blend) + average[0] * blend,
-          parameters[index][1] * (1 - blend) + average[1] * blend,
-          parameters[index][2] * (1 - blend) + average[2] * blend,
-        ]);
+      const considerParameter = (candidateParameter) => {
         const candidate = canonicalPrimitivePoint(
           candidateParameter,
           topologyFamily,
@@ -2266,10 +2297,56 @@ function optimizeParametricSampling(reference, topologyFamily, shapeFit, domain,
         );
         const previous = nodes[index];
         nodes[index] = candidate;
-        const after = Math.min(...incidents[index].map((face) => localTriangleQuality(nodes, faces[face])));
+        const after = localState(index);
         nodes[index] = previous;
-        if (after > before + 1e-6 && (!best || after > best.quality)) {
-          best = { candidate, candidateParameter, quality: after };
+        if (after.minimumQuality + 1e-6 < before.minimumQuality) return;
+        if (after.score <= before.score + 1e-6) return;
+        if (!best || after.score > best.state.score) {
+          best = { candidate, candidateParameter, state: after };
+        }
+      };
+      for (const blend of [0.035, 0.07, 0.14, 0.28, 0.46, 0.64]) {
+        considerParameter(normalize([
+          parameters[index][0] * (1 - blend) + average[0] * blend,
+          parameters[index][1] * (1 - blend) + average[1] * blend,
+          parameters[index][2] * (1 - blend) + average[2] * blend,
+        ]));
+      }
+      const neighborMeasurements = [...neighbors[index]].map((neighbor) => ({
+        neighbor,
+        length: distance(nodes[index], nodes[neighbor]),
+      })).sort((left, right) => left.length - right.length);
+      const localEdgeScale = median(neighborMeasurements.map((entry) => entry.length));
+      if (neighborMeasurements[0]?.length < localEdgeScale * 0.78) {
+        const away = normalize(sub(
+          parameters[index],
+          parameters[neighborMeasurements[0].neighbor],
+        ));
+        for (const fraction of [0.025, 0.05, 0.09, 0.14]) {
+          considerParameter(normalize([
+            parameters[index][0] + away[0] * fraction,
+            parameters[index][1] + away[1] * fraction,
+            parameters[index][2] + away[2] * fraction,
+          ]));
+        }
+      }
+      if (before.minimumQuality < 0.36 || before.edgeRatio > 2.8) {
+        const tangent = perpendicularDirection([1, 0, 0], parameters[index]);
+        const bitangent = normalize(cross(parameters[index], tangent));
+        for (const angularStep of [0.035, 0.075, 0.14]) {
+          for (let directionIndex = 0; directionIndex < 8; directionIndex++) {
+            const angle = TAU * directionIndex / 8;
+            const direction = [
+              tangent[0] * Math.cos(angle) + bitangent[0] * Math.sin(angle),
+              tangent[1] * Math.cos(angle) + bitangent[1] * Math.sin(angle),
+              tangent[2] * Math.cos(angle) + bitangent[2] * Math.sin(angle),
+            ];
+            considerParameter(normalize([
+              parameters[index][0] * Math.cos(angularStep) + direction[0] * Math.sin(angularStep),
+              parameters[index][1] * Math.cos(angularStep) + direction[1] * Math.sin(angularStep),
+              parameters[index][2] * Math.cos(angularStep) + direction[2] * Math.sin(angularStep),
+            ]));
+          }
         }
       }
       if (!best) continue;
@@ -2279,7 +2356,10 @@ function optimizeParametricSampling(reference, topologyFamily, shapeFit, domain,
     }
     if (!improved) break;
   }
-  return nodes;
+  return {
+    nodes,
+    parameters,
+  };
 }
 
 function optimizeTubeSampling(reference, shapeFit, initialNodes) {
@@ -2521,16 +2601,19 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
       ],
     );
   }
+  let parametricParameters = null;
   if (topologyFamily === 'tube-segment') {
     localNodes = optimizeTubeSampling(reference, shapeFit, localNodes);
   } else if (!integratedJunction) {
-    localNodes = optimizeParametricSampling(
+    const optimized = optimizeParametricSampling(
       parameterized,
       topologyFamily,
       shapeFit,
       domain,
       localNodes,
     );
+    localNodes = optimized.nodes;
+    parametricParameters = optimized.parameters;
   }
   const connectivity = PLATONIC_FAMILIES.has(shapeFit.family)
     ? {
@@ -2539,9 +2622,23 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
         scheme: 'facet-preserving',
       }
     : {
-        ...optimizeReferenceConnectivity(reference, localNodes),
+        ...optimizeReferenceConnectivity(reference, localNodes, { geometryPriority: true }),
         scheme: 'intrinsic-valence-edge-flips',
       };
+  if (parametricParameters) {
+    const optimized = optimizeParametricSampling(
+      {
+        ...parameterized,
+        indices: connectivity.indices,
+      },
+      topologyFamily,
+      shapeFit,
+      domain,
+      localNodes,
+      parametricParameters,
+    );
+    localNodes = optimized.nodes;
+  }
   const nodes = localNodes.map((point, id) => {
     const mapped = mapVector(point, frame.axes);
     return {
