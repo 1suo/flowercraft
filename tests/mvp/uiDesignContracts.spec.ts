@@ -124,9 +124,16 @@ describe('mobile UI design contracts', () => {
     expect(evolutionTabSource).toMatch(/rawTipCount > 1[\s\S]*persistent \/ \{\{ part\.topology\.rawTipCount \}\} raw tips[\s\S]*branchy/);
     expect(evolutionTabSource).toMatch(/archiveEligible[\s\S]*hardEligible \? 'fit gate' : 'topology'/);
     expect(evolutionTabSource).toContain('<TopologyPrimitivePreview');
+    expect(evolutionTabSource).toContain('class="part-list custom-scrollbar"');
+    expect(evolutionTabSource).toMatch(/\.part-panel[\s\S]*flex[\s\S]*overflow-hidden/);
+    expect(evolutionTabSource).toMatch(/\.part-list[\s\S]*overflow-y-auto/);
     expect(evolutionTabSource).toMatch(/--part-depth[\s\S]*partDepth\(part\)/);
     expect(topologyPrimitivePreviewSource).toContain('new THREE.Mesh');
     expect(topologyPrimitivePreviewSource).toContain('new THREE.WireframeGeometry');
+    expect(topologyPrimitivePreviewSource).toContain('createFlowerSurfaceMaterial');
+    expect(topologyPrimitivePreviewSource).toContain('addFlowerStudioLights');
+    expect(topologyPrimitivePreviewSource).toContain('renderer.outputColorSpace = THREE.SRGBColorSpace');
+    expect(topologyPrimitivePreviewSource).toContain('renderer.toneMapping = THREE.ACESFilmicToneMapping');
     expect(topologyPrimitivePreviewSource).toContain('opening.role === \'inlet\'');
     expect(topologyPrimitivePreviewSource).toContain('`${faces}/${sourceFaces} tri`');
     expect(topologyPrimitivePreviewSource).toContain('sourceVertexCount');

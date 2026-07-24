@@ -754,21 +754,29 @@ function relaxReferenceEmbedding(reference, embeddedNodes, iterations = 24, addi
         return [adjacent.x, adjacent.y, adjacent.z];
       }));
       const target = targets[index];
-      const candidate = {
-        ...node,
-        x: node.x * 0.55 + average[0] * 0.40 + target[0] * 0.05,
-        y: node.y * 0.55 + average[1] * 0.40 + target[1] * 0.05,
-        z: node.z * 0.55 + average[2] * 0.40 + target[2] * 0.05,
-      };
       const before = Math.min(...incidentFaces[index].map((face) => (
         embeddedTriangleQuality(nodes, faces[face])
       )));
-      nodes[index] = candidate;
-      const after = Math.min(...incidentFaces[index].map((face) => (
-        embeddedTriangleQuality(nodes, faces[face])
-      )));
-      if (after > before + 1e-6) improved = true;
-      else nodes[index] = node;
+      let best = null;
+      for (const blend of [0.12, 0.24, 0.40, 0.58]) {
+        const candidate = {
+          ...node,
+          x: (node.x * (1 - blend) + average[0] * blend) * 0.94 + target[0] * 0.06,
+          y: (node.y * (1 - blend) + average[1] * blend) * 0.94 + target[1] * 0.06,
+          z: (node.z * (1 - blend) + average[2] * blend) * 0.94 + target[2] * 0.06,
+        };
+        nodes[index] = candidate;
+        const after = Math.min(...incidentFaces[index].map((face) => (
+          embeddedTriangleQuality(nodes, faces[face])
+        )));
+        nodes[index] = node;
+        if (after > before + 1e-6 && (!best || after > best.quality)) {
+          best = { candidate, quality: after };
+        }
+      }
+      if (!best) continue;
+      nodes[index] = best.candidate;
+      improved = true;
     }
     if (!improved) break;
   }
@@ -887,12 +895,31 @@ function tubeReferenceEmbedding(reference, openings) {
   );
 }
 
-function junctionReferenceEmbedding(reference, openings) {
+function junctionReferenceEmbedding(reference, openings, shapeFit = null) {
   const sourceNodes = reference.nodes;
-  const bodyRadius = 0.72;
-  const branchLength = 1.30;
+  const dimensions = shapeFit
+    ? primitiveDimensions(shapeFit)
+    : { halfLength: 1.30, halfWidth: 1.15, halfThickness: 1 };
+  const extents = [
+    dimensions.halfLength,
+    dimensions.halfWidth,
+    dimensions.halfThickness,
+  ];
+  const largestExtent = Math.max(...extents);
+  const middleExtent = median(extents);
+  const bodyRadius = Math.max(
+    largestExtent * 0.18,
+    Math.min(largestExtent * 0.46, middleExtent * 0.64),
+  );
+  const directionalExtent = (direction) => 1 / Math.sqrt(
+    direction.reduce((sum, component, axis) => (
+      sum + (component / Math.max(1e-6, extents[axis])) ** 2
+    ), 0),
+  );
   const branches = openings.map((opening, openingIndex) => {
-    const direction = openingTemplateDirection(reference, opening);
+    const direction = finitePoint(opening.direction)
+      ? normalize(opening.direction)
+      : openingTemplateDirection(reference, opening);
     const boundaryAngles = opening.vertexIndices.map((vertex) => {
       const node = sourceNodes[vertex];
       return Math.acos(clamp(dot(normalize([node.x, node.y, node.z]), direction), -1, 1));
@@ -918,9 +945,24 @@ function junctionReferenceEmbedding(reference, openings) {
       direction,
       holeAngle,
       outerAngle,
-      radius: clamp(bodyRadius * Math.sin(holeAngle) * 0.92, 0.18, 0.36),
+      radius: clamp(
+        bodyRadius * Math.sin(holeAngle) * 0.96,
+        bodyRadius * 0.28,
+        bodyRadius * 0.52,
+      ),
     };
-  });
+  }).map((branch) => ({
+    ...branch,
+    length: clamp(
+      directionalExtent(branch.direction),
+      bodyRadius + branch.radius * 2.0,
+      bodyRadius + branch.radius * clamp(
+        branch.opening.vertexIndices.length * 0.65,
+        2.6,
+        4.6,
+      ),
+    ),
+  }));
   const nodes = sourceNodes.map((node) => {
     const point = normalize([node.x, node.y, node.z]);
     const branch = branches
@@ -939,7 +981,7 @@ function junctionReferenceEmbedding(reference, openings) {
     );
     const outerAxial = bodyRadius * Math.cos(branch.outerAngle);
     const outerRadial = bodyRadius * Math.sin(branch.outerAngle);
-    const axial = outerAxial * (1 - blend) + branchLength * blend;
+    const axial = outerAxial * (1 - blend) + branch.length * blend;
     const radialLength = outerRadial * (1 - blend) + branch.radius * blend;
     const radial = perpendicularDirection(point, branch.direction);
     const mapped = [
@@ -955,7 +997,7 @@ function junctionReferenceEmbedding(reference, openings) {
       sourceNodes,
       branch.opening,
       branch.direction,
-      scale(branch.direction, branchLength),
+      scale(branch.direction, branch.length),
       branch.radius,
     );
   }
@@ -1621,7 +1663,21 @@ function defaultReferenceShapeFit(topologyFamily, params) {
       parameters: { length: 2.4, radiusStart: 0.7, radiusEnd: 0.7, thicknessRatio: 0.9 },
     };
   }
-  if (topologyFamily === 'terminal-cap' || (topologyFamily === 'root-junction' && outputs === 1)) {
+  if (topologyFamily === 'terminal-cap') {
+    return {
+      family: 'petal',
+      parameters: {
+        length: 2.6,
+        width: 0.82,
+        thickness: 0.40,
+        baseRatio: 0.34,
+        peak: 0.44,
+        taper: 0.72,
+        openingSign: -1,
+      },
+    };
+  }
+  if (topologyFamily === 'root-junction' && outputs === 1) {
     return {
       family: 'capsule',
       parameters: {
@@ -1800,7 +1856,10 @@ function canonicalPrimitivePoint(point, topologyFamily, shapeFit, domain = {}) {
       (openingProjection - signedProjection)
         / Math.max(1e-6, openingProjection - closedProjection),
     );
-    const envelope = oneEndedPrimitiveEnvelope(family, parameters, t);
+    const analyticEnvelope = oneEndedPrimitiveEnvelope(family, parameters, t);
+    const envelope = t >= 1 - 1e-8
+      ? 0
+      : Math.max(parameters.minimumSampledEnvelope ?? 0.28, analyticEnvelope);
     return [
       openingSign * dimensions.halfLength * (1 - 2 * t),
       radial[0] * dimensions.halfWidth * envelope,
@@ -2214,30 +2273,16 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
   const frame = referenceFrame(shapeFit);
   const parameterized = parameterReference(reference, topologyFamily);
   const domain = primitiveDomain(parameterized, topologyFamily, shapeFit);
-  let localNodes = parameterized.nodes.map((node) => (
-    canonicalPrimitivePoint([node.x, node.y, node.z], topologyFamily, shapeFit, domain)
-  ));
+  const integratedJunction = reference.openings.length > 1
+    && topologyFamily !== 'tube-segment';
+  let localNodes = integratedJunction
+    ? junctionReferenceEmbedding(parameterized, parameterized.openings, shapeFit)
+      .map((node) => [node.x, node.y, node.z])
+    : parameterized.nodes.map((node) => (
+        canonicalPrimitivePoint([node.x, node.y, node.z], topologyFamily, shapeFit, domain)
+      ));
   const dimensions = primitiveDimensions(shapeFit);
-  if (reference.openings.length > 1 && topologyFamily !== 'tube-segment') {
-    for (const opening of reference.openings) {
-      const direction = normalize(opening.direction);
-      for (const vertex of opening.vertexIndices) {
-        const node = reference.nodes[vertex];
-        const sourceDirection = normalize([node.x, node.y, node.z]);
-        const contractedDirection = normalize([
-          sourceDirection[0] * 0.88 + direction[0] * 0.12,
-          sourceDirection[1] * 0.88 + direction[1] * 0.12,
-          sourceDirection[2] * 0.88 + direction[2] * 0.12,
-        ]);
-        localNodes[vertex] = canonicalPrimitivePoint(
-          contractedDirection,
-          topologyFamily,
-          shapeFit,
-          domain,
-        );
-      }
-    }
-  } else if (topologyFamily === 'tube-segment') {
+  if (topologyFamily === 'tube-segment') {
     const phaseShifts = [];
     for (const opening of reference.openings) {
       const x = opening.role === 'inlet' ? -dimensions.halfLength : dimensions.halfLength;
@@ -2339,7 +2384,7 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
   }
   if (topologyFamily === 'tube-segment') {
     localNodes = optimizeTubeSampling(reference, shapeFit, localNodes);
-  } else {
+  } else if (!integratedJunction) {
     localNodes = optimizeParametricSampling(
       parameterized,
       topologyFamily,
@@ -2385,6 +2430,15 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
     evaluationIndices: [...reference.indices],
     openings,
     canonicalForm,
+    embeddingProfile: integratedJunction
+      ? 'integrated-tubular-junction'
+      : openings.length === 1
+        ? shapeFit.family === 'petal'
+          ? 'one-ended-petal'
+          : 'one-ended-tapered-cap'
+        : topologyFamily === 'tube-segment'
+          ? 'boundary-fixed-tube'
+          : 'closed-parametric-shell',
     embeddingSource: shapeFit.frame ? 'fitted-parametric-primitive' : 'canonical-parametric-primitive',
     anchorMethod: shapeFit.frame ? 'role-constrained-fit+cut-loop-directions' : 'canonical-axes',
     connectivityOptimization: {

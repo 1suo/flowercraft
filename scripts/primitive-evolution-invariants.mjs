@@ -89,6 +89,46 @@ function referenceTriangleQuality(reference) {
   };
 }
 
+function referenceOpeningThroatRatios(reference) {
+  const point = (index) => {
+    const node = reference.nodes[index];
+    return Array.isArray(node) ? node : [node.x, node.y, node.z];
+  };
+  const adjacency = Array.from({ length: reference.nodes.length }, () => new Set());
+  for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
+    const face = reference.indices.slice(offset, offset + 3);
+    for (let edge = 0; edge < 3; edge++) {
+      const left = face[edge];
+      const right = face[(edge + 1) % 3];
+      adjacency[left].add(right);
+      adjacency[right].add(left);
+    }
+  }
+  const average = (vertices) => vertices.reduce((sum, vertex) => {
+    const current = point(vertex);
+    return sum.map((value, axis) => value + current[axis] / vertices.length);
+  }, [0, 0, 0]);
+  const dot = (left, right) => left.reduce((sum, value, axis) => sum + value * right[axis], 0);
+  return reference.openings.map((opening) => {
+    const boundary = new Set(opening.vertexIndices);
+    const inwardVertices = [...new Set(opening.vertexIndices.flatMap((vertex) => (
+      [...adjacency[vertex]].filter((neighbor) => !boundary.has(neighbor))
+    )))];
+    const openingCenter = average(opening.vertexIndices);
+    const inwardCenter = average(inwardVertices);
+    const radius = opening.vertexIndices.reduce((sum, vertex) => {
+      const radial = point(vertex).map((value, axis) => value - openingCenter[axis]);
+      const axial = dot(radial, opening.direction);
+      return sum + Math.sqrt(Math.max(0, dot(radial, radial) - axial ** 2));
+    }, 0) / opening.vertexIndices.length;
+    const depth = dot(
+      openingCenter.map((value, axis) => value - inwardCenter[axis]),
+      opening.direction,
+    );
+    return depth / Math.max(1e-8, radius);
+  });
+}
+
 function branchedSphereFixture(levels = 12) {
   const rawVertices = [[1, 1, 1], [-1, -1, 1], [-1, 1, -1], [1, -1, -1]];
   const normalize = (point) => {
@@ -329,6 +369,28 @@ for (const contract of [
   assert.ok(reference.shapeFamily);
   assert.equal(reference.shapeFit.evidence, 'canonical-default');
   assert.equal(reference.canonicalForm, topologyReferenceForm(contract.family, attachments.length));
+  assert.equal(
+    reference.embeddingProfile,
+    contract.family === 'tube-segment'
+      ? 'boundary-fixed-tube'
+      : attachments.length > 1
+        ? 'integrated-tubular-junction'
+        : contract.family === 'terminal-cap'
+          ? 'one-ended-petal'
+          : attachments.length === 1
+            ? 'one-ended-tapered-cap'
+            : 'closed-parametric-shell',
+  );
+  if (contract.family === 'terminal-cap') {
+    assert.equal(reference.shapeFamily, 'petal', 'terminal defaults must be one-ended petals');
+  }
+  if (reference.embeddingProfile === 'integrated-tubular-junction') {
+    const throatRatios = referenceOpeningThroatRatios(reference).sort((left, right) => left - right);
+    assert.ok(
+      throatRatios[Math.floor(throatRatios.length / 2)] >= 1,
+      `junction openings must extend through tubular throats: ${throatRatios}`,
+    );
+  }
   assert.equal(reference.openings.length, attachments.length);
   assert.equal(topology.connectedComponents, 1);
   assert.equal(topology.loopCount, attachments.length);
@@ -623,6 +685,26 @@ for (const family of PRIMITIVE_FAMILIES) {
     assert.equal(reference.embeddingSource, 'fitted-parametric-primitive');
     assert.equal(reference.shapeFamily, part.referenceFit.family);
     assert.equal(reference.shapeFit.evidence, part.referenceFit.evidence);
+    if (part.nearestFamily === 'terminal-cap') {
+      assert.ok(
+        ['cone', 'capsule', 'petal'].includes(reference.shapeFamily),
+        `terminal references cannot use punctured closed shells: ${reference.shapeFamily}`,
+      );
+      assert.ok(
+        part.referenceFit.candidates.every((candidate) => (
+          ['cone', 'capsule', 'petal'].includes(candidate.family)
+        )),
+        'terminal shape candidates must remain one-ended',
+      );
+    }
+    if (part.nearestFamily === 'branched-tube') {
+      assert.equal(reference.embeddingProfile, 'integrated-tubular-junction');
+      const throatRatios = referenceOpeningThroatRatios(reference).sort((left, right) => left - right);
+      assert.ok(
+        throatRatios[Math.floor(throatRatios.length / 2)] >= 1,
+        `fitted branch openings must retain tubular throats: ${throatRatios}`,
+      );
+    }
     assert.equal(
       reference.canonicalForm,
       topologyReferenceForm(part.nearestFamily, part.attachments.length),

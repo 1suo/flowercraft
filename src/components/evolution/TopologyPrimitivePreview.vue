@@ -16,6 +16,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
+import { addFlowerStudioLights } from '../../flower/flowerRenderProfile.js';
+import { createFlowerSurfaceMaterial } from '../../flower/flowerSurfaceMaterial.js';
 
 type TopologyOpening = {
   id?: string;
@@ -120,19 +122,23 @@ function rebuildPrimitive() {
   ]);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const color = new THREE.Color(0x8fd8c7);
+  geometry.setAttribute(
+    'color',
+    new THREE.Float32BufferAttribute(
+      Array.from({ length: reference.nodes.length }, () => color.toArray()).flat(),
+      3,
+    ),
+  );
+  geometry.setAttribute(
+    'alpha',
+    new THREE.Float32BufferAttribute(Array(reference.nodes.length).fill(1), 1),
+  );
   geometry.setIndex(reference.indices);
   geometry.computeVertexNormals();
 
   primitiveGroup = new THREE.Group();
-  const surface = new THREE.Mesh(
-    geometry,
-    new THREE.MeshStandardMaterial({
-      color: 0x8fd8c7,
-      roughness: 0.72,
-      metalness: 0.04,
-      side: THREE.DoubleSide,
-    }),
-  );
+  const surface = new THREE.Mesh(geometry, createFlowerSurfaceMaterial());
   primitiveGroup.add(surface);
 
   const edges = new THREE.LineSegments(
@@ -199,13 +205,14 @@ onMounted(() => {
       powerPreference: 'low-power',
     });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1;
+    renderer.shadowMap.enabled = false;
     renderer.setClearColor(0x000000, 0);
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera(34, 1, 0.01, 100);
-    scene.add(new THREE.HemisphereLight(0xe8fff9, 0x15211f, 1.6));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
-    keyLight.position.set(3, 4, 5);
-    scene.add(keyLight);
+    addFlowerStudioLights(scene, camera);
     controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.enablePan = false;

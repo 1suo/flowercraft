@@ -848,18 +848,25 @@ function referenceShapeCandidates(frame, profile, topologyFamily, geometryFit) {
       Math.abs(start - end) < 0.16 ? 0.035 : 0.012,
     );
   } else if (oneEnded) {
+    const terminal = topologyFamily === 'terminal-cap';
+    const fittedHalfLength = Math.min(halfLength, halfWidth * 1.8);
     const coneParameters = {
-      length: halfLength * 2,
+      length: fittedHalfLength * 2,
       radiusStart: halfWidth,
       radiusEnd: 0,
       thicknessRatio: halfThickness / halfWidth,
       taper: 0.9,
       openingSign: openingAtPositiveEnd ? 1 : -1,
     };
-    addCandidate('cone', coneParameters, oneEndedProfile('cone', coneParameters), 0.018);
+    addCandidate(
+      'cone',
+      coneParameters,
+      oneEndedProfile('cone', coneParameters),
+      terminal ? 0.025 : 0.018,
+    );
 
     const capsuleParameters = {
-      length: halfLength * 2,
+      length: fittedHalfLength * 2,
       radius: halfWidth,
       thicknessRatio: halfThickness / halfWidth,
       capStart: Math.max(0.38, Math.min(0.72, peak)),
@@ -869,19 +876,13 @@ function referenceShapeCandidates(frame, profile, topologyFamily, geometryFit) {
       'capsule',
       capsuleParameters,
       oneEndedProfile('capsule', capsuleParameters),
-      halfLength / halfWidth < 1.15 ? 0.025 : 0.012,
+      terminal
+        ? (halfLength / halfWidth < 1.15 ? 0.055 : 0.040)
+        : (halfLength / halfWidth < 1.15 ? 0.025 : 0.012),
     );
 
-    const ellipsoidParameters = {
-      radii: [halfLength, halfWidth, halfThickness],
-      baseRatio,
-      peak,
-      openingSign: openingAtPositiveEnd ? 1 : -1,
-    };
-    addCandidate('ellipsoid', ellipsoidParameters, oneEndedProfile('ellipsoid', ellipsoidParameters), 0.01);
-
     const petalParameters = {
-      length: halfLength * 2,
+      length: fittedHalfLength * 2,
       width: halfWidth,
       thickness: halfThickness,
       baseRatio,
@@ -893,7 +894,9 @@ function referenceShapeCandidates(frame, profile, topologyFamily, geometryFit) {
       'petal',
       petalParameters,
       oneEndedProfile('petal', petalParameters),
-      flatness > 0.58 ? 0.09 : 0.005,
+      terminal
+        ? (flatness > 0.74 ? 0.025 : 0)
+        : (flatness > 0.58 ? 0.09 : 0.02),
     );
   } else {
     const ellipsoidParameters = { radii: [halfLength, halfWidth, halfThickness] };
@@ -930,7 +933,7 @@ function referenceShapeCandidates(frame, profile, topologyFamily, geometryFit) {
     ? new Set(['cone', 'cylinder', 'capsule'])
     : topologyFamily === 'terminal-cap'
       || (topologyFamily === 'root-junction' && (geometryFit?.topology?.outputEdgeCount || 0) === 1)
-      ? new Set(['ellipsoid', 'cone', 'capsule', 'petal', ...PLATONIC_FAMILIES])
+      ? new Set(['cone', 'capsule', 'petal'])
       : topologyFamily === 'closed-shell'
         ? new Set(PRIMITIVE_FAMILIES)
         : new Set();
@@ -1631,6 +1634,7 @@ function compactTopologyReference(reference) {
     topologyQuality: reference.topologyQuality,
     evaluationTopologyQuality: reference.evaluationTopologyQuality,
     canonicalForm: reference.canonicalForm,
+    embeddingProfile: reference.embeddingProfile,
     embeddingSource: reference.embeddingSource,
     anchorMethod: reference.anchorMethod,
     shapeFamily: reference.shapeFamily,

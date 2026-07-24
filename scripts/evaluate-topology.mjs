@@ -2704,7 +2704,7 @@ function buildEvaluationResult(options, archive, allEvaluated, run) {
   const winners = archive.diverse(options.winners);
   return {
     generatedAt: new Date().toISOString(),
-    evaluatorVersion: 22,
+    evaluatorVersion: 23,
     genotypeDefaults: {
       geneCount: config.genotype.defaults.geneCount,
       geneLength: config.genotype.defaults.geneLength,
@@ -2801,7 +2801,7 @@ async function runEvaluation(options) {
       targetVertices: screeningVertices,
     };
     const configHash = evolutionConfigHash({
-      evaluatorVersion: 22,
+      evaluatorVersion: 23,
       minimumVertices,
       targetVertices,
       screeningVertices,
@@ -2810,7 +2810,7 @@ async function runEvaluation(options) {
       topologyObjective,
       topologyFit: 'reference-ring-key-path-branch-v3',
       segmentation: 'persistent-balanced-reeb-tree-v7',
-      referencePrimitive: 'isotropic-exact-loop-parametric-v4',
+      referencePrimitive: 'isotropic-exact-loop-parametric-v5',
     });
     const archive = new MapElitesArchive(configHash);
     const checkpoint = options.freshStart

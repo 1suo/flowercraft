@@ -186,46 +186,48 @@
           <span>{{ emptyMessage }}</span>
         </div>
 
-        <aside v-if="viewMode === 'parts' && selectedParts.length" class="part-panel custom-scrollbar">
-          <button
-            type="button"
-            class="part-row focus-ring"
-            :class="{ active: selectedPartIndex === null }"
-            @click="selectedPartIndex = null"
-          >
-            <span class="part-swatch all"></span>
-            <span><strong>All regions</strong><small>{{ selectedParts.length }} {{ selectedParts.length === 1 ? 'region' : 'regions' }}</small></span>
-          </button>
+        <aside v-if="viewMode === 'parts' && selectedParts.length" class="part-panel">
           <TopologyPrimitivePreview
             v-if="selectedPart?.topologyReference"
             :reference="selectedPart.topologyReference"
             :label="partReferenceLabel(selectedPart)"
           />
-          <button
-            v-for="(part, index) in selectedParts"
-            :key="part.id"
-            type="button"
-            class="part-row focus-ring"
-            :class="{ active: selectedPartIndex === index }"
-            :style="{ '--part-depth': String(partDepth(part)) }"
-            @click="selectedPartIndex = index"
-          >
-            <span class="part-swatch" :style="{ '--part-color': partColor(index) }"></span>
-            <span>
-              <strong>{{ partLabel(part) }}</strong>
-              <small>{{ part.kind }} · in {{ part.topology?.inputEdgeCount || 0 }} / out {{ part.topology?.outputEdgeCount || 0 }} · genus {{ part.topology?.genus || 0 }}</small>
-              <small>{{ part.faceCount }} faces / {{ formatPercent(partFaceShare(part)) }} · {{ partFitSummary(part) }}</small>
-              <small v-if="partTopologySummary(part)">{{ partTopologySummary(part) }}</small>
-              <small v-if="partEvidenceSummary(part)">{{ partEvidenceSummary(part) }}</small>
-              <small v-if="part.separation">
-                {{ part.separation.evidence }} · {{ part.separation.boundaryEdgeCount }}-edge mapped loop
-              </small>
-              <small v-if="part.topology?.rawTipCount > 1 || part.topology?.tipCount > 1">
-                {{ part.topology.tipCount }} persistent / {{ part.topology.rawTipCount }} raw tips
-                <template v-if="part.topology.tipCount > 1"> · branchy</template>
-              </small>
-            </span>
-          </button>
+          <div class="part-list custom-scrollbar">
+            <button
+              type="button"
+              class="part-row focus-ring"
+              :class="{ active: selectedPartIndex === null }"
+              @click="selectedPartIndex = null"
+            >
+              <span class="part-swatch all"></span>
+              <span><strong>All regions</strong><small>{{ selectedParts.length }} {{ selectedParts.length === 1 ? 'region' : 'regions' }}</small></span>
+            </button>
+            <button
+              v-for="(part, index) in selectedParts"
+              :key="part.id"
+              type="button"
+              class="part-row focus-ring"
+              :class="{ active: selectedPartIndex === index }"
+              :style="{ '--part-depth': String(partDepth(part)) }"
+              @click="selectedPartIndex = index"
+            >
+              <span class="part-swatch" :style="{ '--part-color': partColor(index) }"></span>
+              <span>
+                <strong>{{ partLabel(part) }}</strong>
+                <small>{{ part.kind }} · in {{ part.topology?.inputEdgeCount || 0 }} / out {{ part.topology?.outputEdgeCount || 0 }} · genus {{ part.topology?.genus || 0 }}</small>
+                <small>{{ part.faceCount }} faces / {{ formatPercent(partFaceShare(part)) }} · {{ partFitSummary(part) }}</small>
+                <small v-if="partTopologySummary(part)">{{ partTopologySummary(part) }}</small>
+                <small v-if="partEvidenceSummary(part)">{{ partEvidenceSummary(part) }}</small>
+                <small v-if="part.separation">
+                  {{ part.separation.evidence }} · {{ part.separation.boundaryEdgeCount }}-edge mapped loop
+                </small>
+                <small v-if="part.topology?.rawTipCount > 1 || part.topology?.tipCount > 1">
+                  {{ part.topology.tipCount }} persistent / {{ part.topology.rawTipCount }} raw tips
+                  <template v-if="part.topology.tipCount > 1"> · branchy</template>
+                </small>
+              </span>
+            </button>
+          </div>
         </aside>
 
         <div v-if="selectedCandidate" class="inspector-strip">
@@ -797,8 +799,10 @@ onUnmounted(() => {
 .view-switch button.active { @apply rounded bg-white/15 text-white; }
 
 .part-panel {
-  @apply absolute right-2 top-12 z-20 max-h-[68%] w-[250px] overflow-y-auto border-y border-white/15 bg-black/75 py-1;
+  @apply absolute right-2 top-12 z-20 flex max-h-[68%] w-[250px] flex-col overflow-hidden border-y border-white/15 bg-black/75;
 }
+
+.part-list { @apply min-h-0 overflow-y-auto py-1; }
 
 .part-row {
   @apply grid w-full grid-cols-[12px_1fr] items-center gap-2 px-2 py-1.5 text-left transition-colors;
