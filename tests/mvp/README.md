@@ -1,7 +1,7 @@
 # MVP Contract Tests
 
 ## Scope
-This Vitest component suite covers shared application contracts, API/store wiring, persistence boundaries, chemistry invariants, Garden state, TON payload/recovery behavior, and authenticated user-state handling.
+This Vitest component suite covers shared application contracts, API/store wiring, persistence boundaries, chemistry invariants, Garden target/current reconciliation, referral/session metadata, task progression, TON payload/recovery behavior, and authenticated user-state handling.
 
 ## Conventions
 - Pure behavior tests import executable modules directly.

@@ -8,9 +8,11 @@ Covered journeys:
 
 - Create immutable local context and genotype originals, branch with inherited chemistry, relink chemistry, and retain explicit workspace ownership.
 - Reject cross-account workspace access and immutable-identity replay.
-- Save an exact composition to Garden, place it, initialize age-zero growth, checkpoint, reload, and remove it without deleting the retained lineage or Lab target.
+- Save an exact composition to Garden, place it, initialize age-zero growth, checkpoint, extend its retained Lab target without resetting current growth, reject a stale lower target, reload, and remove it without deleting the retained lineage or Lab target.
 - Repair legacy Garden identity rows, discard server-side geometry caches, and distinguish composition changes from optimistic growth-revision conflicts.
 - Preserve an app original after mint linkage and materialize an acquired app copy that can branch and enter Garden.
+- Bind and list a direct referral, qualify an account attached after the generation threshold exactly once, repair old counters/markers on sync, and retain idempotency on later activity.
+- Reserve and commit Lab growth telemetry, replay a lost-response commit without double charging, refresh task progress, and claim only the displayed sequential task.
 
 ## Harness
 

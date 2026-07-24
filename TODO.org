@@ -140,6 +140,11 @@
    4. Button states across app need to be defined by simple state machines, for each including connection check, resource availability etc (where and what needed). You can use xstate or write own. Probably need to use states in other places as well.
 
 *** Agent Notes
+     [2026-07-24] Hardened referral, Garden target, and task progression workflows
+     Files changed: api/_utils/users.ts, api/game.ts, api/lineages.ts, api/sync.ts, src/components/lab/PhytoLab.vue, src/components/social/DailyTasks.vue, src/components/social/ReferralProgram.vue, src/contracts/actionState.js, src/contracts/gardenState.js, src/contracts/userState.js, src/store/gardenStore.js, src/store/index.js, supabase/migrations/202607240001_referral_invites_index.sql, tests/e2e/lineageGardenJourney.spec.ts, tests/e2e/progressionReliabilityJourney.spec.ts, tests/mvp/applicationContracts.spec.ts, tests/mvp/persistenceContracts.spec.ts, tests/mvp/syncRevision.spec.ts
+     Docs updated: README.md (SYSTEM), api/README.md (CONTAINER), api/_utils/README.md (CODE), src/components/lab/README.md (COMPONENT), src/components/social/README.md (COMPONENT), src/contracts/README.md (COMPONENT), src/store/README.md (COMPONENT), supabase/README.md (COMPONENT), tests/e2e/README.md (COMPONENT), tests/mvp/README.md (COMPONENT), TODO.org
+     Notes: Sync now returns a bounded direct-invite roster, repairs referral counters from invitee records, and persists stable qualification markers before license projection. Late-bound invitees qualify at or above the threshold exactly once. Paid Lab growth obtains capacity before local advancement and retries idempotent settlement with age/cell task metrics. Garden target saves are monotonic and transaction-fresh while current Garden growth, placement, revision, and output remain independent; client reconciliation keeps a newer Lab target across stale listing races. Code commit: 087c774. Verification: 325 MVP tests, 6 E2E journey tests, core invariants, API TypeScript, Vue typechecking, and diff checks pass. Status: WAITING.
+
      [2026-07-19] Removed local Garden biology as a placement-removal blocker.
      Files changed: src/store/gardenStore.js, tests/mvp/persistenceContracts.spec.ts
      Docs updated: src/store/README.md (COMPONENT), TODO.org

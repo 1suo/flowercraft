@@ -27,7 +27,7 @@ Single deployable web application.
 - **TonConnect** (`src/tonconnect/`): Vue provider/button adapter around the official TonConnect UI client; DNA transaction validation and execution remain in the state layer.
 - **Application Contracts** (`src/contracts/`): Environment-neutral ownership, snapshot revision, Garden reconciliation, onboarding/task progression, and UI action-state projections shared by the frontend and API.
 - **UI Components** (`src/components/`) ...
-- **Garden** (`src/components/GardenTab.vue`, `src/store/gardenStore.js`): A top-level passive-growth view backed server-side by target/current biological state and authoritative purchased layout capacity. Placement initializes independent age-zero biology; only an exact current-age browser mesh may render, while the retained Lab mesh remains separate. Removing a flower resets Garden growth/output without deleting its lineage.
+- **Garden** (`src/components/GardenTab.vue`, `src/store/gardenStore.js`): A top-level passive-growth view backed server-side by target/current biological state and authoritative purchased layout capacity. Placement initializes independent age-zero biology; only an exact current-age browser mesh may render, while the retained Lab mesh remains separate. Further Lab growth raises the retained target without resetting Garden-current age, revision, placement, or output. Removing a flower resets Garden growth/output without deleting its lineage.
 - **Field Guide** (`src/guide/`): Shared static guide content rendered as an in-app tab and as a standalone static entry.
 - **Generated Data** (`src/data/`) ...
 
@@ -35,7 +35,7 @@ Single deployable web application.
 Vercel Serverless Functions providing server-side logic and persistence.
 - **Deployment topology:** One Vercel project, `edenica`, owns both environments. Automated Git deployments are limited to `staging` and `main`; commits remain on `local` until they are merged into an environment branch. The production branch uses `edenica.vercel.app`; the staging branch uses `edenica-staging.vercel.app` with Preview-scoped environment values. The test and production Telegram bots use their matching branch URL and credentials.
 - **Telegram Bot** (`api/bot.ts`): grammY-based bot for user onboarding and web app entry.
-- **Sync API** (`api/sync.ts`): Secure user data persistence via Telegram auth and Supabase Postgres.
+- **Sync API** (`api/sync.ts`): Secure user data persistence, referral binding/repair, and bounded direct-invite metadata via Telegram auth and Supabase Postgres.
 - **Leaderboard API** (`api/leaderboard.ts`): League-filtered rankings from indexed Postgres documents.
 - **Utilities** (`api/_utils/`): Authentication, transactional persistence, lineage validation, mint recovery, TonConnect proof verification, preview publication, legacy IPFS recovery, and TON catalog projection. See `api/_utils/README.md`.
 
@@ -54,6 +54,7 @@ Tracked Supabase Postgres schema and indexes. See `supabase/README.md`.
 - Supabase Postgres stores Telegram-authenticated user resources, lineage/context projections, acquired lineage access, tasks, notifications, payments, and off-chain auctions in an indexed JSONB document table. Pollen is the sole ranking score and is harvestable only from confirmed on-chain Garden flowers; seeds remain available to local flowers. There is no Firebase data migration; the Supabase database starts empty.
 - The server is authoritative for coins, pollen, licenses, growth capacity, seeds, referral rewards, task claims, and payment delivery. Client event requests are bounded and idempotent.
 - Every authoritative user mutation advances `stateRevision`; the client replaces economy/task/resource state only with a complete snapshot whose revision is not older than the current one. This prevents late concurrent responses from restoring spent resources or hiding rewards.
+- Paid Lab growth reserves server capacity before advancing local biology, then commits exact age/cell telemetry under a stable retry key. Task and Invite views perform a non-destructive session refresh when opened, so another session's accepted progress does not remain hidden.
 - Mutation choice is one idempotent lineage transaction: canonical child/context records, one daily seed, accepted-generation rewards/referrals, onboarding progress, and the complete user snapshot either commit together or not at all.
 - Wallet-exclusive API actions require a short-lived TonConnect `ton_proof` session cryptographically bound to the authenticated Telegram account, configured app domain, TON network, and connected wallet. Request bodies and URL parameters are never wallet-ownership evidence.
 - A global lineage is an immutable genotype ancestry DAG with at most two parents per node and one designated primary parent. A descendant normally inherits the primary parent's selected context, or selects an explicit override. The first mint using a context stores its exact canonical serialized molecule graph once in TON's shared context registry under the matching 256-bit hash.
