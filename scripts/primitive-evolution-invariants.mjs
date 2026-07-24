@@ -60,8 +60,11 @@ function referenceTriangleQuality(reference) {
   let minimum = 1;
   let minimumEdge = Infinity;
   let maximumEdge = 0;
+  const uniqueEdges = new Map();
+  const triangleAreas = [];
   for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
-    const [a, b, c] = reference.indices.slice(offset, offset + 3).map(point);
+    const face = reference.indices.slice(offset, offset + 3);
+    const [a, b, c] = face.map(point);
     const edgeLengths = [[a, b], [b, c], [c, a]].map(([left, right]) => (
       Math.hypot(
         left[0] - right[0],
@@ -77,6 +80,7 @@ function referenceTriangleQuality(reference) {
         * (semiperimeter - edgeLengths[1])
         * (semiperimeter - edgeLengths[2]),
     ));
+    triangleAreas.push(area);
     minimum = Math.min(
       minimum,
       4 * Math.sqrt(3) * area
@@ -84,10 +88,26 @@ function referenceTriangleQuality(reference) {
     );
     minimumEdge = Math.min(minimumEdge, ...edgeLengths);
     maximumEdge = Math.max(maximumEdge, ...edgeLengths);
+    for (let edge = 0; edge < 3; edge++) {
+      const left = face[edge];
+      const right = face[(edge + 1) % 3];
+      const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+      if (!uniqueEdges.has(key)) uniqueEdges.set(key, edgeLengths[edge]);
+    }
   }
+  const coefficientOfVariation = (values) => {
+    const average = values.reduce((sum, value) => sum + value, 0)
+      / Math.max(1, values.length);
+    const variance = values.reduce((sum, value) => (
+      sum + (value - average) ** 2
+    ), 0) / Math.max(1, values.length);
+    return Math.sqrt(variance) / Math.max(1e-12, average);
+  };
   return {
     minimum,
     edgeRatio: maximumEdge / Math.max(1e-12, minimumEdge),
+    edgeCv: coefficientOfVariation([...uniqueEdges.values()]),
+    areaCv: coefficientOfVariation(triangleAreas),
   };
 }
 
@@ -437,6 +457,8 @@ for (const contract of [
   const quality = referenceTriangleQuality(reference);
   assert.ok(quality.minimum >= 0.24, `canonical reference contains a skinny triangle: ${quality.minimum}`);
   assert.ok(quality.edgeRatio <= 16, `canonical reference edge ratio is excessive: ${quality.edgeRatio}`);
+  assert.ok(quality.edgeCv <= 0.40, `canonical reference edge sampling is uneven: ${quality.edgeCv}`);
+  assert.ok(quality.areaCv <= 0.40, `canonical reference face areas are uneven: ${quality.areaCv}`);
   for (const attachment of attachments) {
     const opening = reference.openings.find((candidate) => candidate.edgeId === attachment.edgeId);
     assert.ok(opening);
@@ -561,6 +583,52 @@ for (const contract of [
   assert.deepEqual(reference.openings.map((opening) => opening.vertexIndices.length), [7]);
   assert.ok(quality.minimum >= 0.45, `fitted petal remained under-relaxed: ${quality.minimum}`);
   assert.ok(quality.edgeRatio <= 6, `fitted petal sampling remained uneven: ${quality.edgeRatio}`);
+  assert.ok(quality.edgeCv <= 0.36, `fitted petal edge CV remained high: ${quality.edgeCv}`);
+  assert.ok(quality.areaCv <= 0.30, `fitted petal area CV remained high: ${quality.areaCv}`);
+}
+
+{
+  const attachment = {
+    edgeId: 'in',
+    loopKey: 'in',
+    role: 'inlet',
+    loop: { vertexCount: 3 },
+  };
+  const reference = generateTopologyPartReference(null, {
+    faceIndices: Array.from({ length: 91 }, (_, index) => index),
+    vertexIndices: Array.from({ length: 48 }, (_, index) => index),
+    attachments: [attachment],
+  }, 'terminal-cap', {
+    inputs: 1,
+    outputs: 0,
+    attachments: [attachment],
+  }, {
+    family: 'petal',
+    parameters: {
+      length: 30.6329,
+      width: 11.3636,
+      thickness: 10.6505,
+      baseRatio: 0.4229,
+      peak: 0.2273,
+      taper: 0.72,
+      openingSign: -1,
+    },
+    frame: {
+      center: [-9.9609, 18.6702, 10.5536],
+      axes: [
+        [-0.52, 0.54, -0.6618],
+        [0.8542, 0.3287, -0.4029],
+        [0, -0.7748, -0.6322],
+      ],
+      extents: [30.6329, 22.7273, 21.3011],
+    },
+    evidence: 'tree-role+robust-profile',
+  });
+  const quality = referenceTriangleQuality(reference);
+  assert.deepEqual(reference.openings.map((opening) => opening.vertexIndices.length), [3]);
+  assert.ok(quality.minimum >= 0.50, `three-ring petal remained under-relaxed: ${quality.minimum}`);
+  assert.ok(quality.edgeCv <= 0.28, `three-ring petal edge CV remained high: ${quality.edgeCv}`);
+  assert.ok(quality.areaCv <= 0.26, `three-ring petal area CV remained high: ${quality.areaCv}`);
 }
 
 {
@@ -604,6 +672,8 @@ for (const contract of [
   assert.deepEqual(reference.openings.map((opening) => opening.vertexIndices.length), [4]);
   assert.ok(quality.minimum >= 0.45, `fitted cone remained under-relaxed: ${quality.minimum}`);
   assert.ok(quality.edgeRatio <= 6, `fitted cone sampling remained uneven: ${quality.edgeRatio}`);
+  assert.ok(quality.edgeCv <= 0.36, `fitted cone edge CV remained high: ${quality.edgeCv}`);
+  assert.ok(quality.areaCv <= 0.35, `fitted cone area CV remained high: ${quality.areaCv}`);
 }
 
 for (const family of PRIMITIVE_FAMILIES) {

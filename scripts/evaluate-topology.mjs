@@ -2819,7 +2819,7 @@ async function runEvaluation(options) {
       topologyObjective,
       topologyFit: 'reference-ring-key-path-branch-v4',
       segmentation: 'persistent-balanced-reeb-tree-v7',
-      referencePrimitive: 'isotropic-exact-loop-parametric-v7',
+      referencePrimitive: 'isotropic-exact-loop-parametric-v8',
     });
     const archive = new MapElitesArchive(configHash);
     const checkpoint = options.freshStart

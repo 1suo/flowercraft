@@ -1240,7 +1240,7 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'writeArchiveCheckpoint',
     'topology-tree-map-elites-v4',
     'persistent-balanced-reeb-tree-v7',
-    'isotropic-exact-loop-parametric-v7',
+    'isotropic-exact-loop-parametric-v8',
     'screeningVertices',
     'topology-evaluation-worker.mjs',
     'evaluationWorkerCount',

@@ -599,6 +599,11 @@ function referenceAttachments(part, params, shapeFit = null, topologyFamily = nu
       sourceCenter: Array.isArray(attachment.loop?.center)
         ? attachment.loop.center.slice(0, 3).map(Number)
         : null,
+      sourceRadius: attachment.loop?.equivalentRadius !== null
+        && attachment.loop?.equivalentRadius !== undefined
+        && Number.isFinite(Number(attachment.loop.equivalentRadius))
+        ? Math.max(1e-6, Number(attachment.loop.equivalentRadius))
+        : null,
       sourceVertexIds: Array.isArray(attachment.loop?.vertexIds)
         ? attachment.loop.vertexIds.map(String)
         : [],
@@ -761,104 +766,88 @@ function placeCircularOpening(
   });
 }
 
-function embeddedTriangleQuality(nodes, face) {
-  const points = face.map((vertex) => {
-    const node = nodes[vertex];
-    return [node.x, node.y, node.z];
-  });
-  const edgeLengths = [[0, 1], [1, 2], [2, 0]].map(([left, right]) => (
-    distance(points[left], points[right])
-  ));
-  const semiperimeter = edgeLengths.reduce((sum, length) => sum + length, 0) / 2;
-  const area = Math.sqrt(Math.max(
-    0,
-    semiperimeter
-      * (semiperimeter - edgeLengths[0])
-      * (semiperimeter - edgeLengths[1])
-      * (semiperimeter - edgeLengths[2]),
-  ));
-  return 4 * Math.sqrt(3) * area
-    / Math.max(1e-12, edgeLengths.reduce((sum, length) => sum + length ** 2, 0));
-}
-
 function relaxReferenceEmbedding(reference, embeddedNodes, iterations = 24, additionalFixed = []) {
   const fixed = new Set([
     ...reference.openings.flatMap((opening) => opening.vertexIndices),
     ...additionalFixed,
   ]);
-  const neighbors = Array.from({ length: embeddedNodes.length }, () => new Set());
-  const incidentFaces = Array.from({ length: embeddedNodes.length }, () => []);
-  for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
-    const face = reference.indices.slice(offset, offset + 3);
-    const faceIndex = offset / 3;
-    face.forEach((vertex) => incidentFaces[vertex].push(faceIndex));
-    for (let edge = 0; edge < 3; edge++) {
-      const left = face[edge];
-      const right = face[(edge + 1) % 3];
-      neighbors[left].add(right);
-      neighbors[right].add(left);
-    }
-  }
-  const targets = embeddedNodes.map((node) => [node.x, node.y, node.z]);
-  const faces = Array.from(
-    { length: reference.indices.length / 3 },
-    (_, index) => reference.indices.slice(index * 3, index * 3 + 3),
-  );
-  const nodes = embeddedNodes.map((node) => ({ ...node }));
+  const anchorTargets = embeddedNodes.map((node) => [node.x, node.y, node.z]);
+  const nodes = anchorTargets.map((point) => [...point]);
+  const topology = buildRelaxationTopology(reference, nodes.length);
+  const orientationNormals = meshRelaxationOrientationNormals(nodes, topology);
+  const relaxationOptions = {
+    anchorTargets,
+    anchorWeight: 0.18,
+    areaWeight: 0.65,
+    qualityTarget: 0.58,
+    qualityWeight: 14,
+    repairTarget: 0.36,
+    minimumQuality: 0.30,
+  };
   for (let iteration = 0; iteration < iterations; iteration++) {
+    const targets = meshRelaxationTargets(nodes, topology);
     let improved = false;
     for (let index = 0; index < nodes.length; index++) {
-      if (fixed.has(index) || !neighbors[index].size) continue;
+      if (fixed.has(index) || topology.neighbors[index].size < 3) continue;
       const node = nodes[index];
-      const average = center([...neighbors[index]].map((neighbor) => {
-        const adjacent = nodes[neighbor];
-        return [adjacent.x, adjacent.y, adjacent.z];
-      }));
-      const target = targets[index];
-      const before = Math.min(...incidentFaces[index].map((face) => (
-        embeddedTriangleQuality(nodes, faces[face])
-      )));
+      const average = center(
+        [...topology.neighbors[index]].map((neighbor) => nodes[neighbor]),
+      );
+      const anchor = anchorTargets[index];
+      const before = localMeshRelaxationState(
+        nodes,
+        index,
+        topology,
+        targets,
+        relaxationOptions,
+      );
       let best = null;
       const considerCandidate = (candidate) => {
+        const previous = nodes[index];
         nodes[index] = candidate;
-        const after = Math.min(...incidentFaces[index].map((face) => (
-          embeddedTriangleQuality(nodes, faces[face])
-        )));
-        nodes[index] = node;
-        if (after > before + 1e-6 && (!best || after > best.quality)) {
-          best = { candidate, quality: after };
+        if (!meshRelaxationPreservesOrientation(
+          nodes,
+          index,
+          topology,
+          orientationNormals,
+        )) {
+          nodes[index] = previous;
+          return;
+        }
+        const after = localMeshRelaxationState(
+          nodes,
+          index,
+          topology,
+          targets,
+          relaxationOptions,
+        );
+        nodes[index] = previous;
+        if (meshRelaxationCandidateImproves(
+          before,
+          after,
+          best?.state,
+          relaxationOptions,
+        )) {
+          best = { candidate, state: after };
         }
       };
-      for (const blend of [0.025, 0.05, 0.09, 0.16, 0.28, 0.44, 0.62]) {
-        considerCandidate({
-          ...node,
-          x: (node.x * (1 - blend) + average[0] * blend) * 0.94 + target[0] * 0.06,
-          y: (node.y * (1 - blend) + average[1] * blend) * 0.94 + target[1] * 0.06,
-          z: (node.z * (1 - blend) + average[2] * blend) * 0.94 + target[2] * 0.06,
-        });
+      for (const blend of [0.05, 0.11, 0.22, 0.38, 0.56]) {
+        considerCandidate(node.map((value, axis) => (
+          (value * (1 - blend) + average[axis] * blend) * 0.92
+            + anchor[axis] * 0.08
+        )));
       }
-      const neighborDistances = [...neighbors[index]].map((neighbor) => ({
+      const neighborDistances = [...topology.neighbors[index]].map((neighbor) => ({
         neighbor,
-        length: distance(
-          [node.x, node.y, node.z],
-          [nodes[neighbor].x, nodes[neighbor].y, nodes[neighbor].z],
-        ),
+        length: distance(node, nodes[neighbor]),
       })).sort((left, right) => left.length - right.length);
       const localScale = median(neighborDistances.map((entry) => entry.length));
       if (neighborDistances[0]?.length < localScale * 0.72) {
-        const adjacent = nodes[neighborDistances[0].neighbor];
-        const away = normalize([
-          node.x - adjacent.x,
-          node.y - adjacent.y,
-          node.z - adjacent.z,
-        ]);
-        for (const fraction of [0.025, 0.05, 0.09, 0.14]) {
-          considerCandidate({
-            ...node,
-            x: node.x + away[0] * localScale * fraction,
-            y: node.y + away[1] * localScale * fraction,
-            z: node.z + away[2] * localScale * fraction,
-          });
+        const away = normalize(sub(node, nodes[neighborDistances[0].neighbor]));
+        for (const fraction of [0.04, 0.08, 0.14]) {
+          considerCandidate(node.map((value, axis) => (
+            value + away[axis] * localScale * fraction
+          )));
         }
       }
       if (!best) continue;
@@ -867,7 +856,12 @@ function relaxReferenceEmbedding(reference, embeddedNodes, iterations = 24, addi
     }
     if (!improved) break;
   }
-  return nodes;
+  return nodes.map((point, index) => ({
+    ...embeddedNodes[index],
+    x: point[0],
+    y: point[1],
+    z: point[2],
+  }));
 }
 
 function capReferenceEmbedding(reference, opening) {
@@ -982,11 +976,18 @@ function tubeReferenceEmbedding(reference, openings) {
   );
 }
 
-function junctionReferenceEmbedding(reference, openings, shapeFit = null, armScale = 1) {
+function junctionReferenceEmbedding(
+  reference,
+  openings,
+  shapeFit = null,
+  armScale = 1,
+  relaxationIterations = 24,
+) {
   const sourceNodes = reference.nodes;
   const dimensions = shapeFit
     ? primitiveDimensions(shapeFit)
     : { halfLength: 1.30, halfWidth: 1.15, halfThickness: 1 };
+  const fitFrame = referenceFrame(shapeFit);
   const extents = [
     dimensions.halfLength,
     dimensions.halfWidth,
@@ -1027,31 +1028,50 @@ function junctionReferenceEmbedding(reference, openings, shapeFit = null, armSca
       1.05,
       Math.max(holeAngle + 0.10, Math.min(holeAngle * 2.4, separationLimit)),
     );
+    const hasSourceRadius = opening.sourceRadius !== null
+      && opening.sourceRadius !== undefined
+      && Number.isFinite(Number(opening.sourceRadius));
     return {
       opening,
       direction,
       holeAngle,
       outerAngle,
+      measuredCut: hasSourceRadius && finitePoint(opening.sourceCenter),
       radius: clamp(
-        bodyRadius * Math.sin(holeAngle) * 0.96,
+        hasSourceRadius
+          ? Number(opening.sourceRadius)
+          : bodyRadius * Math.sin(holeAngle) * 0.96,
         bodyRadius * 0.28,
-        bodyRadius * 0.52,
+        bodyRadius * (hasSourceRadius ? 0.70 : 0.52),
       ),
     };
   }).map((branch) => {
+    const sourceLocalCenter = finitePoint(branch.opening.sourceCenter)
+      ? fitFrame.axes.map((axis) => dot(
+          sub(branch.opening.sourceCenter, fitFrame.center),
+          axis,
+        ))
+      : null;
+    const sourceAxialLength = sourceLocalCenter
+      ? dot(sourceLocalCenter, branch.direction)
+      : null;
+    const preferredLength = Number.isFinite(sourceAxialLength)
+      && sourceAxialLength > bodyRadius
+      ? sourceAxialLength
+      : directionalExtent(branch.direction);
     const sampledLength = clamp(
-      directionalExtent(branch.direction),
-      bodyRadius + branch.radius * 2.0,
+      preferredLength,
+      bodyRadius + branch.radius * (branch.measuredCut ? 1.6 : 2.0),
       bodyRadius + branch.radius * clamp(
         branch.opening.vertexIndices.length * 0.65,
-        2.6,
+        2.2,
         4.6,
       ),
     );
     return {
       ...branch,
       length: bodyRadius + Math.max(
-        branch.radius * 1.1,
+        branch.radius * (branch.measuredCut ? 1.6 : 1.1),
         (sampledLength - bodyRadius) * armScale,
       ),
     };
@@ -1085,6 +1105,29 @@ function junctionReferenceEmbedding(reference, openings, shapeFit = null, armSca
     return { ...node, x: mapped[0], y: mapped[1], z: mapped[2] };
   });
   for (const branch of branches) {
+    if (branch.opening.collarInnerVertexIndices?.length) {
+      branch.opening.collarInnerVertexIndices.forEach((vertex) => {
+        const source = sourceNodes[vertex];
+        const radial = perpendicularDirection(
+          [source.x, source.y, source.z],
+          branch.direction,
+        );
+        const mapped = [
+          branch.direction[0] * (branch.length - branch.radius * 1.18)
+            + radial[0] * branch.radius * 1.03,
+          branch.direction[1] * (branch.length - branch.radius * 1.18)
+            + radial[1] * branch.radius * 1.03,
+          branch.direction[2] * (branch.length - branch.radius * 1.18)
+            + radial[2] * branch.radius * 1.03,
+        ];
+        nodes[vertex] = {
+          ...nodes[vertex],
+          x: mapped[0],
+          y: mapped[1],
+          z: mapped[2],
+        };
+      });
+    }
     placeCircularOpening(
       nodes,
       sourceNodes,
@@ -1094,7 +1137,11 @@ function junctionReferenceEmbedding(reference, openings, shapeFit = null, armSca
       branch.radius,
     );
   }
-  return relaxReferenceEmbedding(reference, nodes);
+  return relaxReferenceEmbedding(
+    reference,
+    nodes,
+    relaxationIterations,
+  );
 }
 
 function fallbackReferenceEmbedding(reference, family, openings) {
@@ -1579,6 +1626,33 @@ function openingDiskCandidate(vertices, faces, edgeFaces, chargeContext, seedFac
   ))[0] || null;
 }
 
+function openingInnerCycle(faces, openingCycle, allOpeningVertices) {
+  const openingVertices = new Set(openingCycle);
+  const ringFaces = faces.filter((face) => (
+    face.some((vertex) => openingVertices.has(vertex))
+  ));
+  const edgeCounts = new Map();
+  for (const face of ringFaces) {
+    for (let edge = 0; edge < 3; edge++) {
+      const left = face[edge];
+      const right = face[(edge + 1) % 3];
+      const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+      const record = edgeCounts.get(key) || { edge: [left, right], count: 0 };
+      record.count += 1;
+      edgeCounts.set(key, record);
+    }
+  }
+  const outerEdges = [...edgeCounts.values()]
+    .filter(({ edge, count }) => (
+      count === 1
+        && edge.every((vertex) => !openingVertices.has(vertex))
+        && edge.every((vertex) => !allOpeningVertices.has(vertex))
+    ))
+    .map(({ edge }) => edge);
+  const cycle = orderedEdgeCycle(outerEdges);
+  return cycle.length === outerEdges.length && cycle.length >= 3 ? cycle : [];
+}
+
 function punctureSphere(graph, sourceOpenings) {
   const vertices = graph.nodes.map((node) => [node.x, node.y, node.z]);
   const faces = [];
@@ -1719,11 +1793,25 @@ function punctureSphere(graph, sourceOpenings) {
   const compactIndex = new Map(usedVertices.map((vertex, index) => [vertex, index]));
   const compactVertices = usedVertices.map((vertex) => vertices[vertex]);
   const compactFaces = remainingFaces.map((face) => face.map((vertex) => compactIndex.get(vertex)));
-  const openings = selectedDisks.map(({ opening, templateDirection, cycle }) => ({
-    ...opening,
-    templateDirection,
-    vertexIndices: cycle.map((vertex) => compactIndex.get(vertex)),
-  }));
+  const openingCycles = selectedDisks.map(({ cycle }) => (
+    cycle.map((vertex) => compactIndex.get(vertex))
+  ));
+  const allOpeningVertices = new Set(openingCycles.flat());
+  const openings = selectedDisks.map(({ opening, templateDirection }, openingIndex) => {
+    const vertexIndices = openingCycles[openingIndex];
+    const collarInnerVertexIndices = sourceOpenings.length <= 5
+      && vertexIndices.length <= 4
+      ? openingInnerCycle(compactFaces, vertexIndices, allOpeningVertices)
+      : [];
+    return {
+      ...opening,
+      templateDirection,
+      vertexIndices,
+      collarInnerVertexIndices: collarInnerVertexIndices.length
+        ? collarInnerVertexIndices
+        : undefined,
+    };
+  });
   if (openings.some((opening) => opening.vertexIndices.some((vertex) => !Number.isInteger(vertex)))) return null;
   return {
     ...topologyGraph(compactVertices, compactFaces),
@@ -2037,6 +2125,133 @@ function localTriangleQuality(nodes, face) {
     / Math.max(1e-12, edgeLengths.reduce((sum, length) => sum + length ** 2, 0));
 }
 
+function localTriangleArea(nodes, face) {
+  const [a, b, c] = face.map((vertex) => nodes[vertex]);
+  return Math.hypot(...cross(sub(b, a), sub(c, a))) * 0.5;
+}
+
+function buildRelaxationTopology(reference, vertexCount) {
+  const neighbors = Array.from({ length: vertexCount }, () => new Set());
+  const incidents = Array.from({ length: vertexCount }, () => []);
+  const faces = [];
+  const edges = [];
+  const edgeKeys = new Set();
+  for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
+    const face = reference.indices.slice(offset, offset + 3);
+    const faceIndex = faces.length;
+    faces.push(face);
+    face.forEach((vertex) => incidents[vertex].push(faceIndex));
+    for (let edge = 0; edge < 3; edge++) {
+      const left = face[edge];
+      const right = face[(edge + 1) % 3];
+      neighbors[left].add(right);
+      neighbors[right].add(left);
+      const key = left < right ? `${left}:${right}` : `${right}:${left}`;
+      if (edgeKeys.has(key)) continue;
+      edgeKeys.add(key);
+      edges.push([left, right]);
+    }
+  }
+  return { neighbors, incidents, faces, edges };
+}
+
+function meshRelaxationTargets(nodes, topology) {
+  return {
+    edge: Math.max(1e-8, median(topology.edges.map(([left, right]) => (
+      distance(nodes[left], nodes[right])
+    )))),
+    area: Math.max(1e-8, median(topology.faces.map((face) => (
+      localTriangleArea(nodes, face)
+    )))),
+  };
+}
+
+function meshRelaxationOrientationNormals(nodes, topology) {
+  return topology.faces.map((face) => {
+    const [a, b, c] = face.map((vertex) => nodes[vertex]);
+    const normal = cross(sub(b, a), sub(c, a));
+    const magnitude = Math.hypot(...normal);
+    return magnitude > 1e-10 ? scale(normal, 1 / magnitude) : null;
+  });
+}
+
+function meshRelaxationPreservesOrientation(
+  nodes,
+  vertex,
+  topology,
+  orientationNormals,
+) {
+  return topology.incidents[vertex].every((faceIndex) => {
+    const [a, b, c] = topology.faces[faceIndex].map((faceVertex) => nodes[faceVertex]);
+    const normal = cross(sub(b, a), sub(c, a));
+    const magnitude = Math.hypot(...normal);
+    if (magnitude <= 1e-10) return false;
+    const referenceNormal = orientationNormals[faceIndex];
+    return referenceNormal === null
+      || dot(scale(normal, 1 / magnitude), referenceNormal) > 0.08;
+  });
+}
+
+function localMeshRelaxationState(
+  nodes,
+  vertex,
+  topology,
+  targets,
+  options = {},
+) {
+  const qualities = topology.incidents[vertex].map((face) => (
+    localTriangleQuality(nodes, topology.faces[face])
+  ));
+  const edgeLengths = [...topology.neighbors[vertex]].map((neighbor) => (
+    distance(nodes[vertex], nodes[neighbor])
+  ));
+  const areas = topology.incidents[vertex].map((face) => (
+    localTriangleArea(nodes, topology.faces[face])
+  ));
+  const minimumQuality = Math.min(...qualities);
+  const edgeRatio = Math.max(...edgeLengths)
+    / Math.max(1e-8, Math.min(...edgeLengths));
+  const edgeEnergy = edgeLengths.reduce((sum, length) => (
+    sum + Math.log(Math.max(1e-8, length) / targets.edge) ** 2
+  ), 0);
+  const areaEnergy = areas.reduce((sum, area) => (
+    sum + Math.log(Math.max(1e-8, area) / targets.area) ** 2
+  ), 0);
+  const qualityTarget = options.qualityTarget ?? 0.62;
+  const qualityEnergy = qualities.reduce((sum, quality) => (
+    sum + Math.max(0, qualityTarget - quality) ** 2
+  ), 0);
+  const anchor = options.anchorTargets?.[vertex];
+  const anchorEnergy = anchor
+    ? (distance(nodes[vertex], anchor) / targets.edge) ** 2
+      * (options.anchorWeight ?? 0.16)
+    : 0;
+  return {
+    minimumQuality,
+    energy: edgeEnergy
+      + areaEnergy * (options.areaWeight ?? 0.70)
+      + qualityEnergy * (options.qualityWeight ?? 14)
+      + anchorEnergy,
+    edgeLengths,
+    edgeRatio,
+  };
+}
+
+function meshRelaxationCandidateImproves(before, after, best, options = {}) {
+  const repairTarget = options.repairTarget ?? 0.48;
+  const minimumQuality = options.minimumQuality ?? 0.45;
+  if (before.minimumQuality < repairTarget) {
+    if (after.minimumQuality <= before.minimumQuality + 1e-5) return false;
+    return !best
+      || after.minimumQuality > best.minimumQuality + 1e-5
+      || (Math.abs(after.minimumQuality - best.minimumQuality) <= 1e-5
+        && after.energy < best.energy);
+  }
+  if (after.minimumQuality < minimumQuality
+    || after.energy >= before.energy - 1e-5) return false;
+  return !best || after.energy < best.energy;
+}
+
 function ellipseRingPoints(x, radiusY, radiusZ, count, phaseFraction, winding = 1) {
   const samples = 512;
   const points = Array.from({ length: samples + 1 }, (_, index) => {
@@ -2236,6 +2451,7 @@ function optimizeParametricSampling(
   domain,
   initialNodes,
   initialParameters = null,
+  maximumIterations = 24,
 ) {
   const parameters = initialParameters
     ? initialParameters.map((point) => [...point])
@@ -2251,42 +2467,29 @@ function optimizeParametricSampling(
   parameters.forEach((point, index) => {
     if (Math.abs(point[0]) >= 0.999999) fixed.add(index);
   });
-  const neighbors = Array.from({ length: nodes.length }, () => new Set());
-  const incidents = Array.from({ length: nodes.length }, () => []);
-  const faces = [];
-  for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
-    const face = reference.indices.slice(offset, offset + 3);
-    const faceIndex = faces.length;
-    faces.push(face);
-    for (let edge = 0; edge < 3; edge++) {
-      const left = face[edge];
-      const right = face[(edge + 1) % 3];
-      neighbors[left].add(right);
-      neighbors[right].add(left);
-      incidents[left].push(faceIndex);
-    }
-  }
-  const localState = (index) => {
-    const qualities = incidents[index].map((face) => localTriangleQuality(nodes, faces[face]));
-    const edgeLengths = [...neighbors[index]].map((neighbor) => (
-      distance(nodes[index], nodes[neighbor])
-    ));
-    const minimumQuality = Math.min(...qualities);
-    const edgeRatio = Math.max(...edgeLengths)
-      / Math.max(1e-8, Math.min(...edgeLengths));
-    return {
-      minimumQuality,
-      score: minimumQuality + median(qualities) * 0.04 - Math.log(edgeRatio) * 0.018,
-      edgeLengths,
-      edgeRatio,
-    };
+  const topology = buildRelaxationTopology(reference, nodes.length);
+  const orientationNormals = meshRelaxationOrientationNormals(nodes, topology);
+  const relaxationOptions = {
+    repairTarget: 0.50,
+    minimumQuality: 0.46,
+    qualityTarget: 0.64,
+    qualityWeight: 16,
   };
-  for (let iteration = 0; iteration < 64; iteration++) {
+  for (let iteration = 0; iteration < maximumIterations; iteration++) {
+    const targets = meshRelaxationTargets(nodes, topology);
     let improved = false;
     for (let index = 0; index < nodes.length; index++) {
-      if (fixed.has(index) || neighbors[index].size < 3) continue;
-      const average = center([...neighbors[index]].map((neighbor) => parameters[neighbor]));
-      const before = localState(index);
+      if (fixed.has(index) || topology.neighbors[index].size < 3) continue;
+      const average = center(
+        [...topology.neighbors[index]].map((neighbor) => parameters[neighbor]),
+      );
+      const before = localMeshRelaxationState(
+        nodes,
+        index,
+        topology,
+        targets,
+        relaxationOptions,
+      );
       let best = null;
       const considerParameter = (candidateParameter) => {
         const candidate = canonicalPrimitivePoint(
@@ -2297,22 +2500,40 @@ function optimizeParametricSampling(
         );
         const previous = nodes[index];
         nodes[index] = candidate;
-        const after = localState(index);
+        if (!meshRelaxationPreservesOrientation(
+          nodes,
+          index,
+          topology,
+          orientationNormals,
+        )) {
+          nodes[index] = previous;
+          return;
+        }
+        const after = localMeshRelaxationState(
+          nodes,
+          index,
+          topology,
+          targets,
+          relaxationOptions,
+        );
         nodes[index] = previous;
-        if (after.minimumQuality + 1e-6 < before.minimumQuality) return;
-        if (after.score <= before.score + 1e-6) return;
-        if (!best || after.score > best.state.score) {
+        if (meshRelaxationCandidateImproves(
+          before,
+          after,
+          best?.state,
+          relaxationOptions,
+        )) {
           best = { candidate, candidateParameter, state: after };
         }
       };
-      for (const blend of [0.035, 0.07, 0.14, 0.28, 0.46, 0.64]) {
+      for (const blend of [0.05, 0.11, 0.23, 0.42, 0.64]) {
         considerParameter(normalize([
           parameters[index][0] * (1 - blend) + average[0] * blend,
           parameters[index][1] * (1 - blend) + average[1] * blend,
           parameters[index][2] * (1 - blend) + average[2] * blend,
         ]));
       }
-      const neighborMeasurements = [...neighbors[index]].map((neighbor) => ({
+      const neighborMeasurements = [...topology.neighbors[index]].map((neighbor) => ({
         neighbor,
         length: distance(nodes[index], nodes[neighbor]),
       })).sort((left, right) => left.length - right.length);
@@ -2322,7 +2543,7 @@ function optimizeParametricSampling(
           parameters[index],
           parameters[neighborMeasurements[0].neighbor],
         ));
-        for (const fraction of [0.025, 0.05, 0.09, 0.14]) {
+        for (const fraction of [0.04, 0.08, 0.14]) {
           considerParameter(normalize([
             parameters[index][0] + away[0] * fraction,
             parameters[index][1] + away[1] * fraction,
@@ -2330,12 +2551,14 @@ function optimizeParametricSampling(
           ]));
         }
       }
-      if (before.minimumQuality < 0.36 || before.edgeRatio > 2.8) {
+      if (before.minimumQuality < 0.52
+        || before.edgeRatio > 2
+        || before.energy > 0.60) {
         const tangent = perpendicularDirection([1, 0, 0], parameters[index]);
         const bitangent = normalize(cross(parameters[index], tangent));
         for (const angularStep of [0.035, 0.075, 0.14]) {
-          for (let directionIndex = 0; directionIndex < 8; directionIndex++) {
-            const angle = TAU * directionIndex / 8;
+          for (let directionIndex = 0; directionIndex < 4; directionIndex++) {
+            const angle = TAU * directionIndex / 4;
             const direction = [
               tangent[0] * Math.cos(angle) + bitangent[0] * Math.sin(angle),
               tangent[1] * Math.cos(angle) + bitangent[1] * Math.sin(angle),
@@ -2362,24 +2585,17 @@ function optimizeParametricSampling(
   };
 }
 
-function optimizeTubeSampling(reference, shapeFit, initialNodes) {
+function optimizeTubeSampling(reference, shapeFit, initialNodes, maximumIterations = 24) {
   const nodes = initialNodes.map((point) => [...point]);
   const fixed = new Set(reference.openings.flatMap((opening) => opening.vertexIndices));
-  const neighbors = Array.from({ length: nodes.length }, () => new Set());
-  const incidents = Array.from({ length: nodes.length }, () => []);
-  const faces = [];
-  for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
-    const face = reference.indices.slice(offset, offset + 3);
-    const faceIndex = faces.length;
-    faces.push(face);
-    for (let edge = 0; edge < 3; edge++) {
-      const left = face[edge];
-      const right = face[(edge + 1) % 3];
-      neighbors[left].add(right);
-      neighbors[right].add(left);
-      incidents[left].push(faceIndex);
-    }
-  }
+  const topology = buildRelaxationTopology(reference, nodes.length);
+  const orientationNormals = meshRelaxationOrientationNormals(nodes, topology);
+  const relaxationOptions = {
+    repairTarget: 0.48,
+    minimumQuality: 0.43,
+    qualityTarget: 0.62,
+    qualityWeight: 16,
+  };
   const dimensions = primitiveDimensions(shapeFit);
   const radiusStart = shapeFit.parameters?.radiusStart
     ?? shapeFit.parameters?.radius
@@ -2404,29 +2620,94 @@ function optimizeTubeSampling(reference, shapeFit, initialNodes) {
       Math.sin(angle) * radius * thicknessRatio,
     ];
   };
-  for (let iteration = 0; iteration < 64; iteration++) {
+  for (let iteration = 0; iteration < maximumIterations; iteration++) {
+    const targets = meshRelaxationTargets(nodes, topology);
     let improved = false;
     for (let vertex = 0; vertex < nodes.length; vertex++) {
-      if (fixed.has(vertex) || neighbors[vertex].size < 3) continue;
-      const before = Math.min(...incidents[vertex].map((face) => (
-        localTriangleQuality(nodes, faces[face])
-      )));
-      const average = center([...neighbors[vertex]].map((neighbor) => nodes[neighbor]));
+      if (fixed.has(vertex) || topology.neighbors[vertex].size < 3) continue;
+      const before = localMeshRelaxationState(
+        nodes,
+        vertex,
+        topology,
+        targets,
+        relaxationOptions,
+      );
+      const average = center(
+        [...topology.neighbors[vertex]].map((neighbor) => nodes[neighbor]),
+      );
       let best = null;
-      for (const blend of [0.25, 0.50, 0.75, 1]) {
+      const considerCandidate = (candidate) => {
+        const current = nodes[vertex];
+        nodes[vertex] = candidate;
+        if (!meshRelaxationPreservesOrientation(
+          nodes,
+          vertex,
+          topology,
+          orientationNormals,
+        )) {
+          nodes[vertex] = current;
+          return;
+        }
+        const after = localMeshRelaxationState(
+          nodes,
+          vertex,
+          topology,
+          targets,
+          relaxationOptions,
+        );
+        nodes[vertex] = current;
+        if (meshRelaxationCandidateImproves(
+          before,
+          after,
+          best?.state,
+          relaxationOptions,
+        )) {
+          best = { candidate, state: after };
+        }
+      };
+      for (const blend of [0.05, 0.11, 0.23, 0.42, 0.64]) {
         const current = nodes[vertex];
         const candidate = project([
           current[0] * (1 - blend) + average[0] * blend,
           current[1] * (1 - blend) + average[1] * blend,
           current[2] * (1 - blend) + average[2] * blend,
         ]);
-        nodes[vertex] = candidate;
-        const after = Math.min(...incidents[vertex].map((face) => (
-          localTriangleQuality(nodes, faces[face])
-        )));
-        nodes[vertex] = current;
-        if (after > before + 1e-6 && (!best || after > best.quality)) {
-          best = { candidate, quality: after };
+        considerCandidate(candidate);
+      }
+      const neighborDistances = [...topology.neighbors[vertex]].map((neighbor) => ({
+        neighbor,
+        length: distance(nodes[vertex], nodes[neighbor]),
+      })).sort((left, right) => left.length - right.length);
+      const localScale = median(neighborDistances.map((entry) => entry.length));
+      if (neighborDistances[0]?.length < localScale * 0.76) {
+        const away = normalize(sub(nodes[vertex], nodes[neighborDistances[0].neighbor]));
+        for (const fraction of [0.04, 0.08, 0.14]) {
+          considerCandidate(project(nodes[vertex].map((value, axis) => (
+            value + away[axis] * localScale * fraction
+          ))));
+        }
+      }
+      if (before.minimumQuality < 0.54
+        || before.edgeRatio > 1.9
+        || before.energy > 0.60) {
+        const current = nodes[vertex];
+        const radius = Math.max(
+          1e-8,
+          Math.hypot(current[1], current[2] / thicknessRatio),
+        );
+        const angle = Math.atan2(current[2] / thicknessRatio, current[1]);
+        for (const fraction of [0.07, 0.14]) {
+          const axialStep = targets.edge * fraction;
+          considerCandidate(project([current[0] - axialStep, current[1], current[2]]));
+          considerCandidate(project([current[0] + axialStep, current[1], current[2]]));
+          const angleStep = targets.edge * fraction / radius;
+          for (const sign of [-1, 1]) {
+            considerCandidate(project([
+              current[0],
+              Math.cos(angle + angleStep * sign) * radius,
+              Math.sin(angle + angleStep * sign) * radius * thicknessRatio,
+            ]));
+          }
         }
       }
       if (!best) continue;
@@ -2470,6 +2751,41 @@ function parameterReference(reference, topologyFamily) {
 
 function fitParametricReference(reference, topologyFamily, shapeFit) {
   const frame = referenceFrame(shapeFit);
+  if (topologyFamily === 'tube-segment') {
+    const dimensions = primitiveDimensions(shapeFit);
+    const thicknessRatio = shapeFit.parameters?.thicknessRatio || 1;
+    const equivalentToMajorRadius = (opening, fallback) => (
+      opening?.sourceRadius !== null
+        && opening?.sourceRadius !== undefined
+        && Number.isFinite(Number(opening.sourceRadius))
+        ? Number(opening.sourceRadius) / Math.sqrt(thicknessRatio)
+        : fallback
+    );
+    const inlet = reference.openings.find((opening) => opening.role === 'inlet')
+      || reference.openings[0];
+    const outlet = reference.openings.find((opening) => opening.role === 'outlet')
+      || reference.openings.at(-1);
+    shapeFit = {
+      ...shapeFit,
+      parameters: {
+        ...shapeFit.parameters,
+        width: dimensions.halfWidth,
+        thickness: dimensions.halfThickness,
+        radiusStart: equivalentToMajorRadius(
+          inlet,
+          shapeFit.parameters?.radiusStart
+            ?? shapeFit.parameters?.radius
+            ?? dimensions.halfWidth,
+        ),
+        radiusEnd: equivalentToMajorRadius(
+          outlet,
+          shapeFit.parameters?.radiusEnd
+            ?? shapeFit.parameters?.radius
+            ?? dimensions.halfWidth,
+        ),
+      },
+    };
+  }
   const parameterized = parameterReference(reference, topologyFamily);
   const domain = primitiveDomain(parameterized, topologyFamily, shapeFit);
   const integratedJunction = reference.openings.length > 1
@@ -2478,12 +2794,20 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
   let localNodes;
   if (integratedJunction) {
     let best = null;
-    for (const armScale of [1, 0.84, 0.70, 0.58, 0.48, 0.40, 0.34]) {
+    const hasMeasuredCuts = parameterized.openings.every((opening) => (
+      finitePoint(opening.sourceCenter)
+        && opening.sourceRadius !== null
+        && opening.sourceRadius !== undefined
+        && Number.isFinite(Number(opening.sourceRadius))
+    ));
+    const armScales = hasMeasuredCuts ? [1] : [1, 0.90, 0.80, 0.70];
+    for (const armScale of armScales) {
       const nodes = junctionReferenceEmbedding(
         parameterized,
         parameterized.openings,
         shapeFit,
         armScale,
+        2,
       );
       const quality = referenceMeshQuality({ ...parameterized, nodes })
         .minimumTriangleQuality;
@@ -2493,7 +2817,8 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
         break;
       }
     }
-    localNodes = best.nodes.map((node) => [node.x, node.y, node.z]);
+    localNodes = relaxReferenceEmbedding(parameterized, best.nodes, 4)
+      .map((node) => [node.x, node.y, node.z]);
     junctionArmScale = best.armScale;
   } else {
     localNodes = parameterized.nodes.map((node) => (
@@ -2567,10 +2892,56 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
       point[1] = Math.cos(angle) * radius;
       point[2] = Math.sin(angle) * radius * thicknessRatio;
     });
+    for (const opening of reference.openings) {
+      const collar = opening.collarInnerVertexIndices;
+      if (!collar?.length) continue;
+      const side = opening.role === 'inlet' ? -1 : 1;
+      const openingRadius = opening.role === 'inlet'
+        ? shapeFit.parameters?.radiusStart
+          ?? shapeFit.parameters?.radius
+          ?? dimensions.halfWidth
+        : shapeFit.parameters?.radiusEnd
+          ?? shapeFit.parameters?.radius
+          ?? dimensions.halfWidth;
+      const depth = Math.min(
+        dimensions.halfLength * 0.45,
+        Math.max(dimensions.halfLength * 0.10, openingRadius * 0.90),
+      );
+      const x = side * (dimensions.halfLength - depth);
+      const t = (x + dimensions.halfLength)
+        / Math.max(1e-8, dimensions.halfLength * 2);
+      const radiusStart = shapeFit.parameters?.radiusStart
+        ?? shapeFit.parameters?.radius
+        ?? dimensions.halfWidth;
+      const radiusEnd = shapeFit.parameters?.radiusEnd
+        ?? shapeFit.parameters?.radius
+        ?? dimensions.halfWidth;
+      const radius = radiusStart * (1 - t) + radiusEnd * t;
+      const thickness = radius * thicknessRatio;
+      const winding = Math.sign(collar.reduce((sum, vertex, index) => {
+        const next = collar[(index + 1) % collar.length];
+        return sum + localNodes[vertex][1] * localNodes[next][2]
+          - localNodes[vertex][2] * localNodes[next][1];
+      }, 0)) || 1;
+      regularizeOpeningPhase(
+        reference,
+        localNodes,
+        { ...opening, vertexIndices: collar },
+        (phase) => [
+          angularRingPoints(x, radius, thickness, collar.length, phase, winding),
+          ellipseRingPoints(x, radius, thickness, collar.length, phase, winding),
+        ],
+      );
+    }
   } else if (reference.openings.length === 1
     && (topologyFamily === 'terminal-cap' || topologyFamily === 'root-junction')) {
     const openingSign = shapeFit.parameters?.openingSign
       ?? (reference.openings[0].role === 'inlet' ? -1 : 1);
+    const openingEnvelope = oneEndedPrimitiveEnvelope(
+      shapeFit.family,
+      shapeFit.parameters || {},
+      0,
+    );
     const opening = reference.openings[0];
     const winding = Math.sign(opening.vertexIndices.reduce((sum, vertex, index) => {
       const next = opening.vertexIndices[(index + 1) % opening.vertexIndices.length];
@@ -2584,16 +2955,16 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
       (phase) => [
         angularRingPoints(
           openingSign * dimensions.halfLength,
-          dimensions.halfWidth,
-          dimensions.halfThickness,
+          dimensions.halfWidth * openingEnvelope,
+          dimensions.halfThickness * openingEnvelope,
           opening.vertexIndices.length,
           phase,
           winding,
         ),
         ellipseRingPoints(
           openingSign * dimensions.halfLength,
-          dimensions.halfWidth,
-          dimensions.halfThickness,
+          dimensions.halfWidth * openingEnvelope,
+          dimensions.halfThickness * openingEnvelope,
           opening.vertexIndices.length,
           phase,
           winding,
@@ -2636,8 +3007,33 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
       domain,
       localNodes,
       parametricParameters,
+      12,
     );
     localNodes = optimized.nodes;
+  } else if (topologyFamily === 'tube-segment') {
+    localNodes = optimizeTubeSampling(
+      {
+        ...reference,
+        indices: connectivity.indices,
+      },
+      shapeFit,
+      localNodes,
+      12,
+    );
+  } else if (integratedJunction) {
+    localNodes = relaxReferenceEmbedding(
+      {
+        ...parameterized,
+        indices: connectivity.indices,
+      },
+      localNodes.map((point, id) => ({
+        id,
+        x: point[0],
+        y: point[1],
+        z: point[2],
+      })),
+      3,
+    ).map((node) => [node.x, node.y, node.z]);
   }
   const nodes = localNodes.map((point, id) => {
     const mapped = mapVector(point, frame.axes);
@@ -2795,12 +3191,23 @@ function referenceMeshQuality(reference) {
   const requiredCharge = 6 * (nodes.length - edges.size + faces.length);
   const absoluteCharge = charges.reduce((sum, charge) => sum + Math.abs(charge), 0);
   const qualities = faces.map((face) => localTriangleQuality(nodes, face));
+  const triangleAreas = faces.map((face) => localTriangleArea(nodes, face));
   const minimumEdge = Math.min(...edgeLengths);
   const maximumEdge = Math.max(...edgeLengths);
+  const coefficientOfVariation = (values) => {
+    const average = values.reduce((sum, value) => sum + value, 0)
+      / Math.max(1, values.length);
+    const variance = values.reduce((sum, value) => (
+      sum + (value - average) ** 2
+    ), 0) / Math.max(1, values.length);
+    return Math.sqrt(variance) / Math.max(1e-12, average);
+  };
   return {
     minimumTriangleQuality: +(Math.min(...qualities) || 0).toFixed(6),
     medianTriangleQuality: +(median(qualities) || 0).toFixed(6),
     edgeLengthRatio: +(maximumEdge / Math.max(1e-12, minimumEdge)).toFixed(6),
+    edgeLengthCv: +coefficientOfVariation(edgeLengths).toFixed(6),
+    triangleAreaCv: +coefficientOfVariation(triangleAreas).toFixed(6),
     positiveInteriorDefects: interiorCharges.filter((charge) => charge > 0).length,
     negativeInteriorDefects: interiorCharges.filter((charge) => charge < 0).length,
     absoluteInteriorCharge: interiorCharges.reduce((sum, charge) => sum + Math.abs(charge), 0),
