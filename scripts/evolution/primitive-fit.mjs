@@ -1635,6 +1635,7 @@ function compactTopologyReference(reference) {
     evaluationTopologyQuality: reference.evaluationTopologyQuality,
     canonicalForm: reference.canonicalForm,
     embeddingProfile: reference.embeddingProfile,
+    junctionArmScale: reference.junctionArmScale,
     embeddingSource: reference.embeddingSource,
     anchorMethod: reference.anchorMethod,
     shapeFamily: reference.shapeFamily,

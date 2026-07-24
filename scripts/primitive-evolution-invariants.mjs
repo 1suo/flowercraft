@@ -129,6 +129,28 @@ function referenceOpeningThroatRatios(reference) {
   });
 }
 
+function referenceOpeningSeparationDefects(reference) {
+  const openingByVertex = new Map();
+  reference.openings.forEach((opening, openingIndex) => {
+    opening.vertexIndices.forEach((vertex) => {
+      if (!openingByVertex.has(vertex)) openingByVertex.set(vertex, new Set());
+      openingByVertex.get(vertex).add(openingIndex);
+    });
+  });
+  let sharedVertices = 0;
+  for (const openings of openingByVertex.values()) {
+    if (openings.size > 1) sharedVertices += 1;
+  }
+  let bridgingFaces = 0;
+  for (let offset = 0; offset + 2 < reference.indices.length; offset += 3) {
+    const openingIndices = new Set(reference.indices
+      .slice(offset, offset + 3)
+      .flatMap((vertex) => [...(openingByVertex.get(vertex) || [])]));
+    if (openingIndices.size > 1) bridgingFaces += 1;
+  }
+  return { sharedVertices, bridgingFaces };
+}
+
 function branchedSphereFixture(levels = 12) {
   const rawVertices = [[1, 1, 1], [-1, -1, 1], [-1, 1, -1], [1, -1, -1]];
   const normalize = (point) => {
@@ -390,6 +412,11 @@ for (const contract of [
       throatRatios[Math.floor(throatRatios.length / 2)] >= 1,
       `junction openings must extend through tubular throats: ${throatRatios}`,
     );
+    assert.deepEqual(
+      referenceOpeningSeparationDefects(reference),
+      { sharedVertices: 0, bridgingFaces: 0 },
+      'junction openings must retain at least one body edge between boundary cycles',
+    );
   }
   assert.equal(reference.openings.length, attachments.length);
   assert.equal(topology.connectedComponents, 1);
@@ -416,6 +443,36 @@ for (const contract of [
     assert.equal(opening.sourceVertexCount, attachment.loop.vertexCount);
     assert.equal(opening.vertexIndices.length, attachment.loop.vertexCount);
   }
+}
+
+{
+  const loopVertexCounts = [5, 3, 3, 3, 4, 7, 5, 3, 6];
+  const attachments = loopVertexCounts.map((vertexCount, index) => ({
+    edgeId: `out:${index}`,
+    loopKey: `out:${index}`,
+    role: 'outlet',
+    loop: { vertexCount },
+  }));
+  const reference = generateTopologyPartReference(null, {
+    faceIndices: Array.from({ length: 125 }, (_, index) => index),
+    vertexIndices: Array.from({ length: 77 }, (_, index) => index),
+    attachments,
+  }, 'root-junction', { inputs: 0, outputs: attachments.length, attachments });
+  const topology = analyzeSurfacePatchTopology(reference);
+  const quality = referenceTriangleQuality(reference);
+  const throatRatios = referenceOpeningThroatRatios(reference).sort((left, right) => left - right);
+  assert.deepEqual(reference.openings.map((opening) => opening.vertexIndices.length), loopVertexCounts);
+  assert.deepEqual(
+    referenceOpeningSeparationDefects(reference),
+    { sharedVertices: 0, bridgingFaces: 0 },
+  );
+  assert.equal(topology.loopCount, attachments.length);
+  assert.equal(topology.eulerCharacteristic, 2 - attachments.length);
+  assert.ok(reference.densityRatio <= 1.80, `crowded root density drifted to ${reference.densityRatio}`);
+  assert.ok(reference.junctionArmScale >= 0.48);
+  assert.ok(throatRatios[Math.floor(throatRatios.length / 2)] >= 1);
+  assert.ok(quality.minimum >= 0.24);
+  assert.ok(quality.edgeRatio <= 16);
 }
 
 {
@@ -712,7 +769,11 @@ for (const family of PRIMITIVE_FAMILIES) {
     assert.equal(reference.anchorMethod, 'role-constrained-fit+cut-loop-directions');
     assert.ok(
       reference.densityRatio >= 0.65 && reference.densityRatio <= 1.45,
-      `canonical reference density must track its region: ${reference.densityRatio}`,
+      `canonical reference density must track its region: ${reference.densityRatio}; ${
+        part.nearestFamily
+      }; ${part.faceCount} faces; loops ${part.attachments.map((attachment) => (
+        attachment.loop.vertexCount
+      )).join(',')}`,
     );
     assert.equal(reference.openings.length, part.attachments.length);
     assert.equal(referenceTopology.connectedComponents, 1);

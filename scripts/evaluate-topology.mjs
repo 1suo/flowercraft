@@ -2810,7 +2810,7 @@ async function runEvaluation(options) {
       topologyObjective,
       topologyFit: 'reference-ring-key-path-branch-v3',
       segmentation: 'persistent-balanced-reeb-tree-v7',
-      referencePrimitive: 'isotropic-exact-loop-parametric-v5',
+      referencePrimitive: 'isotropic-exact-loop-parametric-v6',
     });
     const archive = new MapElitesArchive(configHash);
     const checkpoint = options.freshStart

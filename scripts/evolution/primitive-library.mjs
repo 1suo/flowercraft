@@ -444,20 +444,81 @@ export function generateTopologyTreePrimitive(specification = {}, options = {}) 
   };
 }
 
-function defaultAttachmentDirections(inputs, outputs) {
-  const result = [];
-  if (inputs > 0) result.push({ role: 'inlet', direction: [-1, 0, 0] });
-  if (outputs === 1) result.push({ role: 'outlet', direction: [1, 0, 0] });
-  if (outputs > 1) {
-    for (let index = 0; index < outputs; index++) {
-      const angle = TAU * index / outputs;
-      result.push({
-        role: 'outlet',
-        direction: normalize([0.58, Math.cos(angle) * 0.82, Math.sin(angle) * 0.82]),
-      });
-    }
+const attachmentDirectionCache = new Map();
+
+function relaxedAttachmentDirections(count, fixedInlet) {
+  const cacheKey = `${count}:${Number(fixedInlet)}`;
+  if (attachmentDirectionCache.has(cacheKey)) {
+    return attachmentDirectionCache.get(cacheKey).map((direction) => [...direction]);
   }
-  return result;
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  let directions = Array.from({ length: count }, (_, index) => {
+    const axial = 1 - 2 * (index + 0.5) / count;
+    const radial = Math.sqrt(Math.max(0, 1 - axial ** 2));
+    const angle = index * goldenAngle;
+    return [axial, Math.cos(angle) * radial, Math.sin(angle) * radial];
+  });
+  if (fixedInlet) directions[0] = [-1, 0, 0];
+  for (let iteration = 0; iteration < 128; iteration++) {
+    const step = 0.045 / (1 + iteration * 0.015);
+    directions = directions.map((direction, index) => {
+      if (fixedInlet && index === 0) return direction;
+      const force = [0, 0, 0];
+      for (let otherIndex = 0; otherIndex < directions.length; otherIndex++) {
+        if (otherIndex === index) continue;
+        const delta = sub(direction, directions[otherIndex]);
+        const separation = Math.max(0.05, Math.hypot(...delta));
+        const weight = 1 / separation ** 3;
+        force[0] += delta[0] * weight;
+        force[1] += delta[1] * weight;
+        force[2] += delta[2] * weight;
+      }
+      const radialForce = dot(force, direction);
+      return normalize(direction.map((value, axis) => (
+        value + step * (force[axis] - radialForce * value)
+      )));
+    });
+  }
+  attachmentDirectionCache.set(cacheKey, directions);
+  return directions.map((direction) => [...direction]);
+}
+
+function defaultAttachmentDirections(inputs, outputs) {
+  if (outputs === 0) {
+    return inputs > 0 ? [{ role: 'inlet', direction: [-1, 0, 0] }] : [];
+  }
+  if (outputs === 1) {
+    return [
+      ...(inputs > 0 ? [{ role: 'inlet', direction: [-1, 0, 0] }] : []),
+      { role: 'outlet', direction: [1, 0, 0] },
+    ];
+  }
+  if (outputs <= 3) {
+    return [
+      ...(inputs > 0 ? [{ role: 'inlet', direction: [-1, 0, 0] }] : []),
+      ...Array.from({ length: outputs }, (_, index) => {
+        const angle = inputs === 0
+          ? index * Math.PI * (3 - Math.sqrt(5))
+          : TAU * index / outputs;
+        const axial = inputs === 0
+          ? 0.12 + 0.78 * (index + 0.5) / outputs
+          : 0.58;
+        const radial = Math.sqrt(Math.max(0, 1 - axial ** 2));
+        return {
+          role: 'outlet',
+          direction: normalize([axial, Math.cos(angle) * radial, Math.sin(angle) * radial]),
+        };
+      }),
+    ];
+  }
+  const directions = relaxedAttachmentDirections(outputs + Number(inputs > 0), inputs > 0);
+  return [
+    ...(inputs > 0 ? [{ role: 'inlet', direction: directions[0] }] : []),
+    ...directions.slice(Number(inputs > 0)).map((direction) => ({
+      role: 'outlet',
+      direction,
+    })),
+  ];
 }
 
 function topologyAttachmentDirections(params, options = {}) {
@@ -758,13 +819,7 @@ function relaxReferenceEmbedding(reference, embeddedNodes, iterations = 24, addi
         embeddedTriangleQuality(nodes, faces[face])
       )));
       let best = null;
-      for (const blend of [0.12, 0.24, 0.40, 0.58]) {
-        const candidate = {
-          ...node,
-          x: (node.x * (1 - blend) + average[0] * blend) * 0.94 + target[0] * 0.06,
-          y: (node.y * (1 - blend) + average[1] * blend) * 0.94 + target[1] * 0.06,
-          z: (node.z * (1 - blend) + average[2] * blend) * 0.94 + target[2] * 0.06,
-        };
+      const considerCandidate = (candidate) => {
         nodes[index] = candidate;
         const after = Math.min(...incidentFaces[index].map((face) => (
           embeddedTriangleQuality(nodes, faces[face])
@@ -772,6 +827,38 @@ function relaxReferenceEmbedding(reference, embeddedNodes, iterations = 24, addi
         nodes[index] = node;
         if (after > before + 1e-6 && (!best || after > best.quality)) {
           best = { candidate, quality: after };
+        }
+      };
+      for (const blend of [0.025, 0.05, 0.09, 0.16, 0.28, 0.44, 0.62]) {
+        considerCandidate({
+          ...node,
+          x: (node.x * (1 - blend) + average[0] * blend) * 0.94 + target[0] * 0.06,
+          y: (node.y * (1 - blend) + average[1] * blend) * 0.94 + target[1] * 0.06,
+          z: (node.z * (1 - blend) + average[2] * blend) * 0.94 + target[2] * 0.06,
+        });
+      }
+      const neighborDistances = [...neighbors[index]].map((neighbor) => ({
+        neighbor,
+        length: distance(
+          [node.x, node.y, node.z],
+          [nodes[neighbor].x, nodes[neighbor].y, nodes[neighbor].z],
+        ),
+      })).sort((left, right) => left.length - right.length);
+      const localScale = median(neighborDistances.map((entry) => entry.length));
+      if (neighborDistances[0]?.length < localScale * 0.72) {
+        const adjacent = nodes[neighborDistances[0].neighbor];
+        const away = normalize([
+          node.x - adjacent.x,
+          node.y - adjacent.y,
+          node.z - adjacent.z,
+        ]);
+        for (const fraction of [0.025, 0.05, 0.09, 0.14]) {
+          considerCandidate({
+            ...node,
+            x: node.x + away[0] * localScale * fraction,
+            y: node.y + away[1] * localScale * fraction,
+            z: node.z + away[2] * localScale * fraction,
+          });
         }
       }
       if (!best) continue;
@@ -895,7 +982,7 @@ function tubeReferenceEmbedding(reference, openings) {
   );
 }
 
-function junctionReferenceEmbedding(reference, openings, shapeFit = null) {
+function junctionReferenceEmbedding(reference, openings, shapeFit = null, armScale = 1) {
   const sourceNodes = reference.nodes;
   const dimensions = shapeFit
     ? primitiveDimensions(shapeFit)
@@ -951,9 +1038,8 @@ function junctionReferenceEmbedding(reference, openings, shapeFit = null) {
         bodyRadius * 0.52,
       ),
     };
-  }).map((branch) => ({
-    ...branch,
-    length: clamp(
+  }).map((branch) => {
+    const sampledLength = clamp(
       directionalExtent(branch.direction),
       bodyRadius + branch.radius * 2.0,
       bodyRadius + branch.radius * clamp(
@@ -961,8 +1047,15 @@ function junctionReferenceEmbedding(reference, openings, shapeFit = null) {
         2.6,
         4.6,
       ),
-    ),
-  }));
+    );
+    return {
+      ...branch,
+      length: bodyRadius + Math.max(
+        branch.radius * 1.1,
+        (sampledLength - bodyRadius) * armScale,
+      ),
+    };
+  });
   const nodes = sourceNodes.map((node) => {
     const point = normalize([node.x, node.y, node.z]);
     const branch = branches
@@ -1480,8 +1573,8 @@ function openingDiskCandidate(vertices, faces, edgeFaces, chargeContext, seedFac
     disk = { cycle, vertices: disk.vertices };
   }
   return matches.sort((left, right) => (
-    left.topologyPenalty - right.topologyPenalty
-    || right.interiorVertexCount - left.interiorVertexCount
+    left.interiorVertexCount - right.interiorVertexCount
+    || left.topologyPenalty - right.topologyPenalty
     || right.score - left.score
   ))[0] || null;
 }
@@ -1493,6 +1586,15 @@ function punctureSphere(graph, sourceOpenings) {
     faces.push(graph.indices.slice(offset, offset + 3));
   }
   const edgeFaces = edgeFaceIncidence(faces);
+  const vertexNeighbors = Array.from({ length: vertices.length }, () => new Set());
+  for (const face of faces) {
+    for (let edge = 0; edge < 3; edge++) {
+      const left = face[edge];
+      const right = face[(edge + 1) % 3];
+      vertexNeighbors[left].add(right);
+      vertexNeighbors[right].add(left);
+    }
+  }
   const chargeContext = openingChargeContext(faces, edgeFaces);
   const faceDirections = faces.map((face) => (
     normalize(center(face.map((vertex) => vertices[vertex])))
@@ -1502,8 +1604,10 @@ function punctureSphere(graph, sourceOpenings) {
     const baseCandidateLimit = sourceOpenings.length === 1
       ? 4
       : sourceOpenings.length >= 5
-        ? Math.min(12, sourceOpenings.length + 3)
-        : 6;
+        ? 12
+        : sourceOpenings.length >= 3
+          ? 8
+          : 6;
     const candidateLimit = Math.min(
       sourceOpenings.length >= 5 ? 12 : 8,
       baseCandidateLimit + Number(sourceVertexCount >= 12) * 2,
@@ -1529,6 +1633,10 @@ function punctureSphere(graph, sourceOpenings) {
       const signature = [...candidate.removedFaces].sort((left, right) => left - right).join(':');
       if (signatures.has(signature)) continue;
       signatures.add(signature);
+      candidate.cycleBuffer = new Set([
+        ...candidate.cycle,
+        ...candidate.cycle.flatMap((vertex) => [...vertexNeighbors[vertex]]),
+      ]);
       candidates.push(candidate);
       if (candidates.length >= candidateLimit) break;
     }
@@ -1539,7 +1647,15 @@ function punctureSphere(graph, sourceOpenings) {
     ));
   });
   if (rankedByOpening.some((candidates) => candidates.length === 0)) return null;
-  const blockedClosure = new Set();
+  const blockedClosures = new Set();
+  const blockedCycleBuffer = new Map();
+  const updateBlockedCycleBuffer = (verticesToUpdate, increment) => {
+    for (const vertex of verticesToUpdate) {
+      const count = (blockedCycleBuffer.get(vertex) || 0) + increment;
+      if (count > 0) blockedCycleBuffer.set(vertex, count);
+      else blockedCycleBuffer.delete(vertex);
+    }
+  };
   const selectedDisks = Array(sourceOpenings.length).fill(null);
   const assignmentOrder = sourceOpenings.map((_, index) => index).sort((left, right) => (
     (sourceOpenings[right].sourceVertexCount || 0)
@@ -1580,11 +1696,14 @@ function punctureSphere(graph, sourceOpenings) {
     for (const candidate of rankedByOpening[openingIndex]) {
       searchSteps += 1;
       if (searchSteps > maximumSearchSteps) return;
-      if ([...candidate.closure].some((vertex) => blockedClosure.has(vertex))) continue;
+      if ([...candidate.closure].some((vertex) => blockedClosures.has(vertex))) continue;
+      if (candidate.cycle.some((vertex) => blockedCycleBuffer.has(vertex))) continue;
       selectedDisks[openingIndex] = candidate;
-      for (const vertex of candidate.closure) blockedClosure.add(vertex);
+      for (const vertex of candidate.closure) blockedClosures.add(vertex);
+      updateBlockedCycleBuffer(candidate.cycleBuffer, 1);
       assignDisks(orderIndex + 1);
-      for (const vertex of candidate.closure) blockedClosure.delete(vertex);
+      updateBlockedCycleBuffer(candidate.cycleBuffer, -1);
+      for (const vertex of candidate.closure) blockedClosures.delete(vertex);
       selectedDisks[openingIndex] = null;
       if (stopSearch) return;
     }
@@ -2275,12 +2394,32 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
   const domain = primitiveDomain(parameterized, topologyFamily, shapeFit);
   const integratedJunction = reference.openings.length > 1
     && topologyFamily !== 'tube-segment';
-  let localNodes = integratedJunction
-    ? junctionReferenceEmbedding(parameterized, parameterized.openings, shapeFit)
-      .map((node) => [node.x, node.y, node.z])
-    : parameterized.nodes.map((node) => (
-        canonicalPrimitivePoint([node.x, node.y, node.z], topologyFamily, shapeFit, domain)
-      ));
+  let junctionArmScale = null;
+  let localNodes;
+  if (integratedJunction) {
+    let best = null;
+    for (const armScale of [1, 0.84, 0.70, 0.58, 0.48, 0.40, 0.34]) {
+      const nodes = junctionReferenceEmbedding(
+        parameterized,
+        parameterized.openings,
+        shapeFit,
+        armScale,
+      );
+      const quality = referenceMeshQuality({ ...parameterized, nodes })
+        .minimumTriangleQuality;
+      if (!best || quality > best.quality) best = { nodes, quality, armScale };
+      if (quality >= 0.24) {
+        best = { nodes, quality, armScale };
+        break;
+      }
+    }
+    localNodes = best.nodes.map((node) => [node.x, node.y, node.z]);
+    junctionArmScale = best.armScale;
+  } else {
+    localNodes = parameterized.nodes.map((node) => (
+      canonicalPrimitivePoint([node.x, node.y, node.z], topologyFamily, shapeFit, domain)
+    ));
+  }
   const dimensions = primitiveDimensions(shapeFit);
   if (topologyFamily === 'tube-segment') {
     const phaseShifts = [];
@@ -2430,6 +2569,7 @@ function fitParametricReference(reference, topologyFamily, shapeFit) {
     evaluationIndices: [...reference.indices],
     openings,
     canonicalForm,
+    junctionArmScale,
     embeddingProfile: integratedJunction
       ? 'integrated-tubular-junction'
       : openings.length === 1
@@ -2505,7 +2645,6 @@ function triangleFirstReference(targetFaces, openings, topologyFamily, shapeFit)
   const maximumGrowth = Math.max(160, openings.length * 32);
   const growthStep = openings.length >= 5 ? Math.max(8, openings.length * 2) : 2;
   let best = null;
-  let validCandidates = 0;
   for (let growth = 0; growth <= maximumGrowth; growth += growthStep) {
     const punctured = punctureSphere(
       triangleFirstPrimitiveMesh(
@@ -2517,11 +2656,10 @@ function triangleFirstReference(targetFaces, openings, topologyFamily, shapeFit)
       openings,
     );
     if (!punctured) continue;
-    validCandidates += 1;
     const faceCount = punctured.indices.length / 3;
     const error = Math.abs(faceCount - referenceTargetFaces);
     if (!best || error < best.error) best = { reference: punctured, error };
-    if (error === 0 || (validCandidates >= 8 && faceCount >= referenceTargetFaces)) break;
+    if (faceCount >= referenceTargetFaces) break;
   }
   if (!best) throw new Error(`Unable to generate ${openings.length}-opening topology reference`);
   return canonicalizeReferenceConnectivity({
@@ -2583,6 +2721,7 @@ function referenceWithFeasibleOpeningDirections(
   shapeFit,
 ) {
   let lastError = null;
+  let best = null;
   const blends = sourceOpenings.length >= 5 ? [1] : [0, 0.50, 1];
   for (const canonicalBlend of blends) {
     const openings = sourceOpenings.map((opening, index) => ({
@@ -2597,14 +2736,22 @@ function referenceWithFeasibleOpeningDirections(
       ]),
     }));
     try {
-      return {
-        reference: triangleFirstReference(targetFaces, openings, family, shapeFit),
+      const reference = triangleFirstReference(targetFaces, openings, family, shapeFit);
+      const faceCount = reference.indices.length / 3;
+      const densityError = Math.abs(faceCount - targetFaces);
+      const candidate = {
+        reference,
         canonicalBlend,
       };
+      if (!best || densityError < best.densityError) best = { ...candidate, densityError };
+      if (faceCount >= targetFaces * 0.65 && faceCount <= targetFaces * 1.45) {
+        return candidate;
+      }
     } catch (error) {
       lastError = error;
     }
   }
+  if (best) return { reference: best.reference, canonicalBlend: best.canonicalBlend };
   throw lastError || new Error(`Unable to generate ${sourceOpenings.length}-opening topology reference`);
 }
 
