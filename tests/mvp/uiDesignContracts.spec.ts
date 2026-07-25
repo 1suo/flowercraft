@@ -113,7 +113,12 @@ describe('mobile UI design contracts', () => {
     expect(evolutionTabSource).toContain("key: 'maximumPartPercent'");
     expect(evolutionTabSource).toContain("key: 'minimumFacesPerBoundaryEdge'");
     expect(evolutionTabSource).toContain("key: 'minimumTopologyFitScore'");
+    expect(evolutionTabSource).toContain("key: 'branchingHalfScore'");
+    expect(evolutionTabSource).toContain("key: 'minimumCutRingDiameter'");
+    expect(evolutionTabSource).toContain("key: 'targetCutRingDiameter'");
     expect(evolutionTabSource).toContain("key: 'minimumArchiveAreaPercent'");
+    expect(evolutionTabSource).toContain('scores?.branchingSimplicity');
+    expect(evolutionTabSource).toContain('scores?.cutRingThickness');
     expect(evolutionTabSource).toMatch(/const livePreviewCandidate = computed[\s\S]*status\.value\?\.champion[\s\S]*status\.value\?\.current/);
     expect(evolutionTabSource).toContain("if (status.value) return Array.isArray(liveBest) ? liveBest : []");
     expect(evolutionTabSource).toMatch(/unclassified[\s\S]*nearest \$\{part\?\.nearestFamily/);

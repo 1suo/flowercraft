@@ -43,6 +43,8 @@ export function provisionalTopologyNicheKey(entry) {
     cleanliness: bucket(scores.combinatorialCleanliness),
     coverage: bucket(scores.selectionCoverage ?? scores.classifiedAreaRatio),
     weakFit: bucket(scores.weakPartRobustness),
+    branching: bucket(scores.branchingSimplicity),
+    rings: bucket(scores.cutRingThickness),
     parts: Math.min(5, Math.floor(partCount / 4)),
   });
 }

@@ -17,9 +17,11 @@ import {
 } from './evolution/primitive-library.mjs';
 import {
   analyzeMorphology,
+  cutRingDiameterMetrics,
   fitPrimitivePart,
   fitTopologyPrimitivePart,
   morphologyNicheKey,
+  persistentBranchingMetrics,
 } from './evolution/primitive-fit.mjs';
 import {
   MapElitesArchive,
@@ -355,6 +357,58 @@ function topologyFamilyHistogram(decomposition) {
     counts.set(family, (counts.get(family) || 0) + 1);
   }
   return Object.fromEntries([...counts].sort(([left], [right]) => left.localeCompare(right)));
+}
+
+{
+  const unbranched = persistentBranchingMetrics({ persistentTipCandidates: 1 });
+  const halfScore = persistentBranchingMetrics(
+    { persistentTipCandidates: 3, terminalCandidates: 2 },
+    { branchingHalfScore: 2 },
+  );
+  const crowded = persistentBranchingMetrics(
+    { persistentTipCandidates: 15, terminalCandidates: 12 },
+    { branchingHalfScore: 2 },
+  );
+  assert.equal(unbranched.excessBranches, 0);
+  assert.equal(unbranched.score, 1);
+  assert.equal(halfScore.excessBranches, 2);
+  assert.equal(halfScore.score, 0.5);
+  assert.equal(crowded.excessBranches, 14, 'branch pressure must include qualified tips hidden by the part cap');
+  assert.equal(crowded.score, 0.125);
+}
+
+{
+  const attachment = (edgeId, edgeCount, circularity, equivalentRadius = 5) => ({
+    edgeId,
+    loopKey: `loop:${edgeId}`,
+    loop: { edgeCount, equivalentRadius, circularity },
+  });
+  const surfaceArea = Math.PI * 150 ** 2;
+  const thin = cutRingDiameterMetrics([
+    { area: surfaceArea / 2, attachments: [attachment('thin', 3, 0.604)] },
+    { area: surfaceArea / 2, attachments: [attachment('thin', 3, 0.604)] },
+  ]);
+  const thick = cutRingDiameterMetrics([
+    { area: surfaceArea, attachments: [attachment('thick', 8, 0.9, 20)] },
+  ]);
+  const folded = cutRingDiameterMetrics([
+    { area: surfaceArea, attachments: [attachment('folded', 8, 0.04, 20)] },
+  ]);
+  const dense = cutRingDiameterMetrics([
+    { area: surfaceArea, attachments: [attachment('dense', 16, 0.9, 20)] },
+  ]);
+  assert.equal(thin.count, 1, 'a shared parent/child cut ring must be scored once');
+  assert.ok(thin.mean < 0.06);
+  assert.equal(thin.score, 0);
+  assert.ok(thick.mean > 0.18);
+  assert.equal(thick.score, 1);
+  assert.equal(dense.mean, thick.mean, 'cut diameter must not reward boundary sampling density');
+  assert.equal(dense.score, thick.score);
+  assert.ok(
+    folded.score < thick.score,
+    'projected area must prevent a long folded perimeter from masquerading as a thick cut',
+  );
+  assert.equal(cutRingDiameterMetrics([]).score, 1, 'a surface without cuts has no thin-ring defect');
 }
 
 for (const contract of [
@@ -1262,6 +1316,8 @@ for (const family of PRIMITIVE_FAMILIES) {
   assert.equal(morphology.parts[0].topologyReference.openings.length, 0);
   assert.ok(morphology.scores.quality > 0);
   assert.ok(morphology.scores.selectionQuality >= morphology.scores.quality);
+  assert.equal(morphology.scores.branchingSimplicity, 1);
+  assert.equal(morphology.scores.cutRingThickness, 1);
   assert.ok(morphology.symmetry.mappingCoverage >= 0.75);
   assert.equal(morphology.overlay.topologySignature, topologySignature(graph));
   assert.equal(morphology.overlay.facePartIds.length, graph.indices.length / 3);
@@ -1345,11 +1401,16 @@ for (const family of PRIMITIVE_FAMILIES) {
 
 {
   const defaults = createTopologyEvolutionObjective();
-  assert.equal(defaults.version, 3);
+  assert.equal(defaults.version, 4);
   assert.equal(defaults.segmentation.minimumRegionFaces, 24);
   assert.equal(defaults.segmentation.minimumPartFaceRatio, 0.025);
   assert.equal(defaults.matching.weights.keyVertices, 0.55);
   assert.equal(defaults.matching.weights.rings, 0.05);
+  assert.equal(defaults.fitness.branchingHalfScore, 2);
+  assert.equal(defaults.fitness.minimumCutRingDiameter, 0.06);
+  assert.equal(defaults.fitness.targetCutRingDiameter, 0.18);
+  assert.equal(defaults.fitness.weights.branchingSimplicity, 0.2);
+  assert.equal(defaults.fitness.weights.cutRingThickness, 0.2);
 
   const objective = createTopologyEvolutionObjective({
     segmentation: {
@@ -1366,16 +1427,21 @@ for (const family of PRIMITIVE_FAMILIES) {
       weights: { rings: 1, keyVertices: 2, paths: 1, branches: 0 },
     },
     fitness: {
+      branchingHalfScore: 3,
+      minimumCutRingDiameter: 0.08,
+      targetCutRingDiameter: 0.24,
       weights: {
         partSimilarity: 4,
         weakPartRobustness: 2,
         classifiedCoverage: 1,
         treeMapping: 1,
+        branchingSimplicity: 1,
+        cutRingThickness: 1,
       },
     },
   });
   assert.ok(objective instanceof TopologyEvolutionObjective);
-  assert.equal(objective.version, 3);
+  assert.equal(objective.version, 4);
   assert.equal(objective.segmentation.minimumRegionFaces, 56);
   assert.equal(objective.segmentation.minimumPartFaceRatio, 0.04);
   assert.equal(objective.segmentation.maximumPartFaceRatio, 0.28);
@@ -1387,8 +1453,13 @@ for (const family of PRIMITIVE_FAMILIES) {
   assert.equal(objective.matching.weights.rings, 0.25);
   assert.equal(objective.matching.weights.keyVertices, 0.5);
   assert.equal(objective.matching.weights.branches, 0);
-  assert.equal(objective.fitness.weights.partSimilarity, 0.5);
-  assert.equal(objective.fitness.weights.treeMapping, 0.125);
+  assert.equal(objective.fitness.branchingHalfScore, 3);
+  assert.equal(objective.fitness.minimumCutRingDiameter, 0.08);
+  assert.equal(objective.fitness.targetCutRingDiameter, 0.24);
+  assert.equal(objective.fitness.weights.partSimilarity, 0.4);
+  assert.equal(objective.fitness.weights.treeMapping, 0.1);
+  assert.equal(objective.fitness.weights.branchingSimplicity, 0.1);
+  assert.equal(objective.fitness.weights.cutRingThickness, 0.1);
   assert.equal(Object.isFrozen(objective), true);
   assert.equal(Object.isFrozen(objective.segmentation), true);
 }

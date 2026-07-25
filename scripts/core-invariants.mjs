@@ -1238,9 +1238,13 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'minimumFitMargin: 0.03',
     'promotionCandidates',
     'writeArchiveCheckpoint',
-    'topology-tree-map-elites-v4',
+    'topology-tree-map-elites-v5',
     'persistent-balanced-reeb-tree-v7',
     'isotropic-exact-loop-parametric-v8',
+    'persistent-branch-cut-ring-v1',
+    'branchingHalfScore',
+    'minimumCutRingDiameter',
+    'targetCutRingDiameter',
     'screeningVertices',
     'topology-evaluation-worker.mjs',
     'evaluationWorkerCount',
@@ -1260,6 +1264,9 @@ async function growDeterministicSignature(genotypeHex, serializedContext, steps)
     'screening-vertices',
     'workers',
     'max-age',
+    'branching-half-score',
+    'minimum-cut-ring-diameter',
+    'target-cut-ring-diameter',
   ]) {
     assert.ok(viteConfigSource.includes(token), `evolution control primitive criteria should include ${token}`);
   }

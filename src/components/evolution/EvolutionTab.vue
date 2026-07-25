@@ -135,9 +135,9 @@
               <span class="best-niche">{{ nicheLabel(candidate) }}</span>
               <span class="best-scores">
                 <small>Fit {{ formatScore(candidate.morphology?.scores?.canonicality) }}</small>
-                <small>Map {{ formatScore(candidate.morphology?.scores?.treeMapping) }}</small>
+                <small>Branch {{ formatScore(candidate.morphology?.scores?.branchingSimplicity) }}</small>
+                <small>Rings {{ formatScore(candidate.morphology?.scores?.cutRingThickness) }}</small>
                 <small>Area {{ formatScore(candidate.morphology?.scores?.classifiedAreaRatio) }}</small>
-                <small>{{ candidate.morphology?.decomposition?.partCount || 0 }} parts</small>
               </span>
             </button>
           </div>
@@ -248,16 +248,16 @@
             <strong>{{ selectedMorphology?.decomposition?.tree?.valid ? 'mapped' : 'invalid' }}</strong>
           </div>
           <div>
-            <span class="metric-label">Depth</span>
-            <strong>{{ selectedMorphology?.decomposition?.tree?.maximumDepth || 0 }}</strong>
+            <span class="metric-label">Branch</span>
+            <strong>{{ formatPercent(selectedMorphology?.scores?.branchingSimplicity) }} / {{ selectedMorphology?.scores?.excessBranchCount || 0 }}</strong>
+          </div>
+          <div>
+            <span class="metric-label">Rings</span>
+            <strong>{{ formatPercent(selectedMorphology?.scores?.cutRingThickness) }} / {{ formatPercent(selectedMorphology?.scores?.lowerQuartileCutRingDiameter) }}</strong>
           </div>
           <div>
             <span class="metric-label">Archive</span>
             <strong>{{ archiveEligibilityLabel(selectedMorphology) }}</strong>
-          </div>
-          <div>
-            <span class="metric-label">Vertices</span>
-            <strong>{{ selectedMorphology?.integrity?.vertices || selectedCandidate.cells || 0 }}</strong>
           </div>
           <div>
             <span class="metric-label">Parts</span>
@@ -306,6 +306,9 @@ type CriteriaKey = 'targetVertices'
   | 'maximumParts'
   | 'minimumTipPersistencePercent'
   | 'minimumTopologyFitScore'
+  | 'branchingHalfScore'
+  | 'minimumCutRingDiameter'
+  | 'targetCutRingDiameter'
   | 'minimumPromotionAreaPercent'
   | 'minimumArchiveAreaPercent';
 type CriteriaControl = {
@@ -348,6 +351,9 @@ const criteriaGroups: Array<{ id: string; label: string; controls: CriteriaContr
     label: 'Objective',
     controls: [
       { key: 'minimumTopologyFitScore', label: 'Fit gate', description: 'Minimum topology-only primitive similarity for a classified region.', icon: Gauge, min: 0.45, max: 0.80, step: 0.01, decimals: 2 },
+      { key: 'branchingHalfScore', label: 'Branch half', description: 'Extra persistent branches at which branch fitness falls to one half.', icon: GitFork, min: 0.5, max: 8, step: 0.5, decimals: 1 },
+      { key: 'minimumCutRingDiameter', label: 'Ring floor', description: 'Cut diameter as a whole-surface diameter fraction that starts earning fitness.', icon: Route, min: 0.02, max: 0.15, step: 0.01, decimals: 2 },
+      { key: 'targetCutRingDiameter', label: 'Ring target', description: 'Cut diameter as a whole-surface diameter fraction that earns full fitness.', icon: Route, min: 0.08, max: 0.35, step: 0.01, decimals: 2 },
       { key: 'minimumPromotionAreaPercent', label: 'Promote area', description: 'Minimum classified surface coverage before full verification.', icon: Percent, min: 5, max: 40, step: 1, decimals: 0, unit: '%' },
       { key: 'minimumArchiveAreaPercent', label: 'Archive area', description: 'Minimum classified surface coverage for archive admission.', icon: ShieldCheck, min: 15, max: 90, step: 1, decimals: 0, unit: '%' },
     ],
@@ -380,6 +386,9 @@ const criteriaSettings = ref<Record<CriteriaKey, number>>({
   maximumParts: 24,
   minimumTipPersistencePercent: 10,
   minimumTopologyFitScore: 0.58,
+  branchingHalfScore: 2,
+  minimumCutRingDiameter: 0.06,
+  targetCutRingDiameter: 0.18,
   minimumPromotionAreaPercent: 10,
   minimumArchiveAreaPercent: 75,
 });

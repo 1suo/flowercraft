@@ -36,6 +36,24 @@ function evolutionControlPlugin() {
       min: 0.45,
       max: 0.8,
     },
+    branchingHalfScore: {
+      arg: "branching-half-score",
+      default: 2,
+      min: 0.5,
+      max: 8,
+    },
+    minimumCutRingDiameter: {
+      arg: "minimum-cut-ring-diameter",
+      default: 0.06,
+      min: 0.02,
+      max: 0.15,
+    },
+    targetCutRingDiameter: {
+      arg: "target-cut-ring-diameter",
+      default: 0.18,
+      min: 0.08,
+      max: 0.35,
+    },
     minimumPromotionAreaPercent: {
       arg: "minimum-promotion-area-percent",
       default: 10,
@@ -113,13 +131,18 @@ function evolutionControlPlugin() {
     req.on("error", reject);
   });
 
-  const sanitizeCriteria = (source = {}) => Object.fromEntries(
-    Object.entries(criteriaOptions).map(([key, spec]) => {
+  const sanitizeCriteria = (source = {}) => {
+    const sanitized = Object.fromEntries(Object.entries(criteriaOptions).map(([key, spec]) => {
       const raw = Number.isFinite(Number(source[key])) ? Number(source[key]) : spec.default;
       const value = Math.max(spec.min, Math.min(spec.max, raw));
       return [key, value];
-    }),
-  );
+    }));
+    sanitized.targetCutRingDiameter = Math.max(
+      sanitized.minimumCutRingDiameter + 0.01,
+      sanitized.targetCutRingDiameter,
+    );
+    return sanitized;
+  };
 
   const criteriaArgs = (criteria = {}) => Object.entries(sanitizeCriteria(criteria))
     .flatMap(([key, value]) => [`--${criteriaOptions[key].arg}=${value}`]);

@@ -89,6 +89,100 @@ function weightedQuantile(entries, ratio) {
   return usable.at(-1).value;
 }
 
+function smoothstep01(value) {
+  const clamped = clamp01(value);
+  return clamped * clamped * (3 - 2 * clamped);
+}
+
+export function persistentBranchingMetrics(decomposition, options = {}) {
+  const qualifiedTips = Math.max(
+    0,
+    Math.round(
+      decomposition?.persistentTipCandidates
+        ?? decomposition?.terminalCandidates
+        ?? decomposition?.tree?.leaves
+        ?? 0,
+    ),
+  );
+  const excessBranches = Math.max(0, qualifiedTips - 1);
+  const halfScore = Math.max(0.25, Number(options.branchingHalfScore) || 2);
+  return {
+    qualifiedTips,
+    excessBranches,
+    halfScore,
+    score: halfScore / (halfScore + excessBranches),
+  };
+}
+
+export function cutRingDiameterMetrics(parts, options = {}) {
+  const requestedMinimum = Number(options.minimumCutRingDiameter);
+  const requestedTarget = Number(options.targetCutRingDiameter);
+  const minimumDiameter = Math.max(
+    0,
+    Number.isFinite(requestedMinimum) ? requestedMinimum : 0.06,
+  );
+  const targetDiameter = Math.max(
+    minimumDiameter + 0.01,
+    Number.isFinite(requestedTarget) ? requestedTarget : 0.18,
+  );
+  const totalArea = (parts || []).reduce(
+    (sum, part) => sum + Math.max(0, Number(part?.area) || 0),
+    0,
+  );
+  const surfaceDiameter = Math.sqrt(totalArea / Math.PI);
+  const uniqueRings = new Map();
+  for (const part of parts || []) {
+    for (const attachment of part?.attachments || []) {
+      const loop = attachment?.loop;
+      const edgeCount = Math.max(0, Math.round(loop?.edgeCount || loop?.vertexCount || 0));
+      const equivalentRadius = Math.max(0, Number(loop?.equivalentRadius) || 0);
+      const circularity = clamp01(Number(loop?.circularity) || 0);
+      if (edgeCount < 3 || equivalentRadius <= EPSILON) continue;
+      const areaEquivalentDiameter = 2 * equivalentRadius * Math.sqrt(circularity);
+      const diameter = surfaceDiameter > EPSILON ? areaEquivalentDiameter / surfaceDiameter : 0;
+      const key = String(attachment.edgeId || attachment.loopKey || loop.loopKey || '');
+      if (!key || uniqueRings.has(key)) continue;
+      uniqueRings.set(key, {
+        edgeId: attachment.edgeId || null,
+        loopKey: attachment.loopKey || loop.loopKey || null,
+        edgeCount,
+        diameter,
+        score: smoothstep01(
+          (diameter - minimumDiameter) / Math.max(EPSILON, targetDiameter - minimumDiameter),
+        ),
+      });
+    }
+  }
+  const rings = [...uniqueRings.values()];
+  if (!rings.length) {
+    return {
+      count: 0,
+      minimumDiameter,
+      targetDiameter,
+      surfaceDiameter,
+      minimum: 0,
+      lowerQuartile: 0,
+      mean: 0,
+      score: 1,
+      rings,
+    };
+  }
+  const diameters = rings.map((ring) => ring.diameter);
+  const ringScores = rings.map((ring) => ring.score);
+  const lowerQuartileScore = quantile(ringScores, 0.25);
+  return {
+    count: rings.length,
+    minimumDiameter,
+    targetDiameter,
+    surfaceDiameter,
+    minimum: Math.min(...diameters),
+    lowerQuartile: quantile(diameters, 0.25),
+    mean: mean(diameters),
+    score: clamp01(lowerQuartileScore * 0.70 + mean(ringScores) * 0.30),
+    rings,
+  };
+}
+
 function covariance(points, center) {
   const matrix = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   for (const point of points) {
@@ -1812,6 +1906,8 @@ export function analyzeMorphology(graph, options = {}) {
   const treeMapping = parts.reduce((sum, part) => (
     sum + (part.topology?.treeMapped ? 1 : 0) * part.area
   ), 0) / Math.max(EPSILON, totalArea);
+  const branching = persistentBranchingMetrics(decomposition, options.fitness);
+  const cutRings = cutRingDiameterMetrics(parts, options.fitness);
   const valenceCleanliness = parts.reduce((sum, part) => (
     sum + (part.residuals?.combinatorialCleanliness || 0) * part.area
   ), 0) / Math.max(EPSILON, totalArea);
@@ -1831,17 +1927,18 @@ export function analyzeMorphology(graph, options = {}) {
       (part.fitScore - softCoverageStart)
         / Math.max(EPSILON, minimumPartFit - softCoverageStart),
     );
-    const smooth = linear * linear * (3 - 2 * linear);
-    return sum + smooth * part.area;
+    return sum + smoothstep01(linear) * part.area;
   }, 0) / Math.max(EPSILON, totalArea);
   const fitnessWeight = (value, fallback) => (
     Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : fallback
   );
   const requestedFitnessWeights = {
-    partSimilarity: fitnessWeight(options.fitness?.weights?.partSimilarity, 0.50),
-    weakPartRobustness: fitnessWeight(options.fitness?.weights?.weakPartRobustness, 0.20),
-    classifiedCoverage: fitnessWeight(options.fitness?.weights?.classifiedCoverage, 0.20),
+    partSimilarity: fitnessWeight(options.fitness?.weights?.partSimilarity, 0.30),
+    weakPartRobustness: fitnessWeight(options.fitness?.weights?.weakPartRobustness, 0.10),
+    classifiedCoverage: fitnessWeight(options.fitness?.weights?.classifiedCoverage, 0.10),
     treeMapping: fitnessWeight(options.fitness?.weights?.treeMapping, 0.10),
+    branchingSimplicity: fitnessWeight(options.fitness?.weights?.branchingSimplicity, 0.20),
+    cutRingThickness: fitnessWeight(options.fitness?.weights?.cutRingThickness, 0.20),
   };
   const fitnessWeightTotal = Object.values(requestedFitnessWeights)
     .reduce((sum, value) => sum + value, 0) || 1;
@@ -1849,7 +1946,9 @@ export function analyzeMorphology(graph, options = {}) {
     potentialCanonicality * requestedFitnessWeights.partSimilarity / fitnessWeightTotal
     + weakPartRobustness * requestedFitnessWeights.weakPartRobustness / fitnessWeightTotal
     + selectionCoverage * requestedFitnessWeights.classifiedCoverage / fitnessWeightTotal
-    + treeMapping * requestedFitnessWeights.treeMapping / fitnessWeightTotal,
+    + treeMapping * requestedFitnessWeights.treeMapping / fitnessWeightTotal
+    + branching.score * requestedFitnessWeights.branchingSimplicity / fitnessWeightTotal
+    + cutRings.score * requestedFitnessWeights.cutRingThickness / fitnessWeightTotal,
   );
   const quality = 100 * topologyFitness;
   const selectionQuality = quality;
@@ -1906,7 +2005,7 @@ export function analyzeMorphology(graph, options = {}) {
   else if (classifiedAreaRatio < minimumArchiveArea) morphologyReasons.push('insufficient-canonical-topology-area');
   if (classified.length && canonicality < minimumArchiveCanonicality) morphologyReasons.push('weak-topology-fit');
   return {
-    version: 10,
+    version: 11,
     integrity: {
       ...integrity,
       mesh: undefined,
@@ -1929,6 +2028,14 @@ export function analyzeMorphology(graph, options = {}) {
       lowerQuartileFit: round(lowerQuartile),
       weakPartRobustness: round(weakPartRobustness),
       treeMapping: round(treeMapping),
+      branchingSimplicity: round(branching.score),
+      qualifiedTipCount: branching.qualifiedTips,
+      excessBranchCount: branching.excessBranches,
+      cutRingThickness: round(cutRings.score),
+      cutRingCount: cutRings.count,
+      minimumCutRingDiameter: round(cutRings.minimum),
+      lowerQuartileCutRingDiameter: round(cutRings.lowerQuartile),
+      meanCutRingDiameter: round(cutRings.mean),
       valenceCleanliness: round(valenceCleanliness),
       combinatorialCleanliness: round(valenceCleanliness),
       interface: interfaces,

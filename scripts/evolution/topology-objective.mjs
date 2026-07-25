@@ -45,11 +45,16 @@ const DEFAULT_FITNESS = {
   minimumPromotionClassifiedAreaRatio: 0.10,
   minimumArchiveClassifiedAreaRatio: 0.75,
   minimumArchiveCanonicality: 0.18,
+  branchingHalfScore: 2,
+  minimumCutRingDiameter: 0.06,
+  targetCutRingDiameter: 0.18,
   weights: {
-    partSimilarity: 0.50,
-    weakPartRobustness: 0.20,
-    classifiedCoverage: 0.20,
+    partSimilarity: 0.30,
+    weakPartRobustness: 0.10,
+    classifiedCoverage: 0.10,
     treeMapping: 0.10,
+    branchingSimplicity: 0.20,
+    cutRingThickness: 0.20,
   },
 };
 
@@ -116,7 +121,7 @@ export class TopologyEvolutionObjective {
       ),
     );
 
-    this.version = 3;
+    this.version = 4;
     this.segmentation = frozenRecord({
       minimumRegionFaces: integer(
         segmentation.minimumRegionFaces,
@@ -294,6 +299,12 @@ export class TopologyEvolutionObjective {
       ),
       weights: normalizedWeights(matching.weights, DEFAULT_MATCHING.weights),
     });
+    const minimumCutRingDiameter = clamp(
+      fitness.minimumCutRingDiameter,
+      0,
+      1,
+      DEFAULT_FITNESS.minimumCutRingDiameter,
+    );
     this.fitness = Object.freeze({
       minimumPromotionClassifiedAreaRatio: clamp(
         fitness.minimumPromotionClassifiedAreaRatio,
@@ -312,6 +323,22 @@ export class TopologyEvolutionObjective {
         0,
         1,
         DEFAULT_FITNESS.minimumArchiveCanonicality,
+      ),
+      branchingHalfScore: clamp(
+        fitness.branchingHalfScore,
+        0.25,
+        32,
+        DEFAULT_FITNESS.branchingHalfScore,
+      ),
+      minimumCutRingDiameter,
+      targetCutRingDiameter: Math.max(
+        minimumCutRingDiameter + 0.05,
+        clamp(
+          fitness.targetCutRingDiameter,
+          0.01,
+          1,
+          DEFAULT_FITNESS.targetCutRingDiameter,
+        ),
       ),
       weights: normalizedWeights(fitness.weights, DEFAULT_FITNESS.weights),
     });
