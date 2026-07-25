@@ -277,6 +277,13 @@
      its result cannot retroactively select among chemistry candidates that passed here.
 
 *** Agent Notes
+    [2026-07-25] Added persistent-branch and relative cut-thickness evolution pressure
+    Files changed: scripts/core-invariants.mjs, scripts/evaluate-topology.mjs, scripts/evolution/map-elites.mjs, scripts/evolution/primitive-fit.mjs, scripts/evolution/topology-objective.mjs, scripts/primitive-evolution-invariants.mjs, src/components/evolution/EvolutionTab.vue, tests/mvp/uiDesignContracts.spec.ts, vite.config.js
+    Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/README.md, src/flower/TODO.org
+    Notes: The closeness audit found that part fit is intentionally combinatorial rather than visual: generated references preserve source opening counts, valid part tip counts are derived from the same detected tree, and the dominant key-vertex term measures triangulation defects, so silhouette, proportions, branch abundance, and neck width could disagree strongly with the score. Evaluator v25/objective v4/morphology v11 adds separate aggregate pressure without changing hard part contracts. Persistence-qualified tips are counted before the part-budget cap; excess over the one-tip baseline scores `halfScore / (halfScore + excess)` with default half-score 2. Each shared cut is scored once using projected-area-equivalent diameter divided by the same-area sphere diameter; smoothstep fitness spans 0.06..0.18 and combines 70% lower quartile with 30% mean, remaining invariant to global scale and boundary sampling density. Default aggregate weights are part/weak/coverage/tree/branch/ring `0.30/0.10/0.10/0.10/0.20/0.20`. The prior displayed champion (15 qualified tips, 21 cuts) re-scores from 42.8651 to 31.4286; its branch and ring terms are 0.125 and 0.0234. Primitive/core invariants, all 325 MVP tests, Vue typechecking, and diff checks pass; no build or dev server was started. Code commit: ab8ffcd. The old v24 run stopped cleanly at 10,732 screens. A fresh no-seed v25 run is active under the existing Vite process as PID 1218862; after 38.3 seconds it had screened 6 generation-zero candidates at 9.39/min with four workers, round 0, and an expected empty verified archive.
+    Status: WAITING
+
+*** Agent Notes
     [2026-07-24] Replaced quality-only primitive smoothing with constrained isotropic relaxation
     Files changed: scripts/core-invariants.mjs, scripts/evaluate-topology.mjs, scripts/evolution/primitive-library.mjs, scripts/primitive-evolution-invariants.mjs
     Docs updated: README.md, scripts/README.md, scripts/evolution/README.md, src/components/evolution/README.md, src/flower/TODO.org
