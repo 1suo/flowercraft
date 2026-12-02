@@ -3181,32 +3181,39 @@ function animateRootIndicator() {
   rootIndicator.scale.set(pulse, 1, pulse);
 }
 
+let cachedRenderState = null;
+let cachedEdgePairs = null;
+let cachedEdgeIsSingleSegment = false;
+let tickedFrameCounter = 0;
+
 function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphaByNode, vertexNormals = null) {
   const positions = [];
   const colors = [];
   const edgeAlphas = [];
+  const pairs = new Int32Array(links.length * 2);
+  let pairCursor = 0;
+  let allSingleSegment = true;
 
   const now = performance.now();
-  links.forEach(({ source, target }) => {
+  for (let li = 0; li < links.length; li++) {
+    const { source, target } = links[li];
     const i1 = nodeIndexMap.get(source);
     const i2 = nodeIndexMap.get(target);
-    if (i1 === undefined || i2 === undefined) return;
+    if (i1 === undefined || i2 === undefined) continue;
 
-    const n1x = finiteOr(vertexNormals?.[i1 * 3], 0);
-    const n1y = finiteOr(vertexNormals?.[i1 * 3 + 1], 0);
-    const n1z = finiteOr(vertexNormals?.[i1 * 3 + 2], 0);
-    const n2x = finiteOr(vertexNormals?.[i2 * 3], 0);
-    const n2y = finiteOr(vertexNormals?.[i2 * 3 + 1], 0);
-    const n2z = finiteOr(vertexNormals?.[i2 * 3 + 2], 0);
-    const edgeLift = 0;
-    const ax = finiteOr(nodes[i1].x) + n1x * edgeLift;
-    const ay = finiteOr(nodes[i1].y) + n1y * edgeLift;
-    const az = finiteOr(nodes[i1].z) + n1z * edgeLift;
-    const bx = finiteOr(nodes[i2].x) + n2x * edgeLift;
-    const by = finiteOr(nodes[i2].y) + n2y * edgeLift;
-    const bz = finiteOr(nodes[i2].z) + n2z * edgeLift;
+    const ax = finiteOr(nodes[i1].x);
+    const ay = finiteOr(nodes[i1].y);
+    const az = finiteOr(nodes[i1].z);
+    const bx = finiteOr(nodes[i2].x);
+    const by = finiteOr(nodes[i2].y);
+    const bz = finiteOr(nodes[i2].z);
     const length = Math.hypot(ax - bx, ay - by, az - bz);
     const segments = Math.max(1, Math.ceil(length / RENDER_EDGE_CAP));
+    if (segments !== 1) allSingleSegment = false;
+    else {
+      pairs[pairCursor++] = i1;
+      pairs[pairCursor++] = i2;
+    }
     const transferBlink = transferBlinkIntensity(source, target, now);
 
     for (let segment = 0; segment < segments; segment++) {
@@ -3236,7 +3243,10 @@ function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphaByN
         edgeAlphas.push(Math.min(1, baseAlpha + transferBlink * 0.65));
       }
     }
-  });
+  }
+
+  cachedEdgeIsSingleSegment = allSingleSegment && pairCursor > 0;
+  cachedEdgePairs = cachedEdgeIsSingleSegment ? pairs.subarray(0, pairCursor) : null;
 
   const graphGeometry = new THREE.BufferGeometry();
   graphGeometry.setAttribute(
@@ -3254,6 +3264,40 @@ function updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphaByN
 
   graph.geometry.dispose();
   graph.geometry = graphGeometry;
+}
+
+function updateEdgePositionsInPlace(nodes) {
+  if (!cachedEdgeIsSingleSegment || !cachedEdgePairs || transferBlinks.size > 0) return false;
+  const posAttr = graph?.geometry?.attributes?.position;
+  if (!posAttr) return false;
+  const edgeCount = cachedEdgePairs.length / 2;
+  if (posAttr.array.length !== edgeCount * 6) return false;
+  const arr = posAttr.array;
+  const capSq = RENDER_EDGE_CAP * RENDER_EDGE_CAP * 1.44;
+  for (let e = 0; e < edgeCount; e++) {
+    const n1 = nodes[cachedEdgePairs[e * 2]];
+    const n2 = nodes[cachedEdgePairs[e * 2 + 1]];
+    if (!n1 || !n2) return false;
+    const ax = finiteOr(n1.x);
+    const ay = finiteOr(n1.y);
+    const az = finiteOr(n1.z);
+    const bx = finiteOr(n2.x);
+    const by = finiteOr(n2.y);
+    const bz = finiteOr(n2.z);
+    const dx = ax - bx;
+    const dy = ay - by;
+    const dz = az - bz;
+    if (dx * dx + dy * dy + dz * dz > capSq) return false;
+    const base = e * 6;
+    arr[base] = ax;
+    arr[base + 1] = ay;
+    arr[base + 2] = az;
+    arr[base + 3] = bx;
+    arr[base + 4] = by;
+    arr[base + 5] = bz;
+  }
+  posAttr.needsUpdate = true;
+  return true;
 }
 
 function updateReproductiveGeometry(nodes, now = performance.now()) {
@@ -3345,6 +3389,22 @@ function updateMeshAppearance() {
   alphaAttribute.array.set(alphas);
   colorAttribute.needsUpdate = true;
   alphaAttribute.needsUpdate = true;
+  const hasBloom = nodes.some((node) => {
+    const cell = flower.value.cellsById.get(node.id);
+    const bloom = cell?.color?.bloom || cell?.getColor?.().bloom;
+    return (Number(bloom?.bloomStrength) || 0) >= 0.24;
+  });
+  cachedRenderState = {
+    nodeCount: nodes.length,
+    linkCount: links.length,
+    topology,
+    meshColors,
+    edgeColors,
+    alphas,
+    edgeAlphas,
+    nodeIndexMap,
+    hasBloom,
+  };
   updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
   updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphas, mesh.geometry.attributes.normal?.array);
   updateReproductiveGeometry(nodes);
@@ -3383,6 +3443,23 @@ function updateMesh() {
   mesh.geometry = geometry;
   oldGeometry.dispose();
 
+  const hasBloom = nodes.some((node) => {
+    const cell = flower.value.cellsById.get(node.id);
+    const bloom = cell?.color?.bloom || cell?.getColor?.().bloom;
+    return (Number(bloom?.bloomStrength) || 0) >= 0.24;
+  });
+  cachedRenderState = {
+    nodeCount: nodes.length,
+    linkCount: links.length,
+    topology,
+    meshColors,
+    edgeColors,
+    alphas,
+    edgeAlphas,
+    nodeIndexMap,
+    hasBloom,
+  };
+
   updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
   updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphas, geometry.attributes.normal?.array);
   updateReproductiveGeometry(nodes);
@@ -3399,45 +3476,71 @@ function updateMesh() {
 function ticked() {
   if (!mesh || !graph || !graphData.value || !mesh.geometry.attributes.position || !graph.geometry.attributes.position) return;
   stopped.value = false;
+  tickedFrameCounter++;
 
+  const { nodes, links } = graphData.value;
   const positions = mesh.geometry.attributes.position.array;
-
-  graphData.value.nodes.forEach((node, i) => {
+  const nodeCount = nodes.length;
+  for (let i = 0; i < nodeCount; i++) {
+    const node = nodes[i];
     const index = i * 3;
     positions[index] = node.x;
     positions[index + 1] = node.y;
     positions[index + 2] = node.z || 0;
-  });
+  }
 
   mesh.geometry.attributes.position.needsUpdate = true;
-  mesh.geometry.computeVertexNormals();
-  mesh.geometry.computeBoundingSphere();
-  mesh.geometry.computeBoundingBox();
-  const { nodes, links } = graphData.value;
-  const topology = updateMeshTopologyStats(nodes, links);
-  const { meshColors, edgeColors, alphas, edgeAlphas, nodeIndexMap } = collectNodeRenderData(nodes);
-  applyMorphologyOverlay(nodes, graphData.value.indices || [], meshColors, alphas);
-  updateMorphologyTree(nodes, graphData.value.indices || []);
-  updateRootIndicatorFromRenderData(nodes, meshColors, alphas, topology.rootIds);
-  updateEdgeGeometry(nodes, links, nodeIndexMap, edgeColors, edgeAlphas, mesh.geometry.attributes.normal?.array);
-  updateReproductiveGeometry(nodes);
+  // Flat-shaded MeshPhongMaterial computes face normals in the fragment shader,
+  // so skipping CPU computeVertexNormals() on position-only ticks saves significant main-thread time.
+  const canReuseState = Boolean(
+    cachedRenderState
+    && cachedRenderState.nodeCount === nodeCount
+    && cachedRenderState.linkCount === links.length
+  );
+  const topology = canReuseState ? cachedRenderState.topology : updateMeshTopologyStats(nodes, links);
+  const renderData = canReuseState
+    ? cachedRenderState
+    : collectNodeRenderData(nodes);
 
-  const focusNodes = topology.rootIds.size
-    ? nodes.filter(node => topology.rootIds.has(node.id))
-    : nodes;
-  const box = buildNodeBounds(focusNodes);
-  const center = new THREE.Vector3();
-  box?.getCenter(center);
-  if (Number.isFinite(center.x) && Number.isFinite(center.y) && Number.isFinite(center.z)) {
-    if (props.compactFrame) {
-      const offset = camera.position.clone().sub(controls.target);
-      controls.target.copy(center);
-      camera.position.copy(center).add(offset);
-    } else {
-      controls.target.lerp(center, 0.08);
-    }
+  if (props.morphologyOverlay) {
+    applyMorphologyOverlay(nodes, graphData.value.indices || [], renderData.meshColors, renderData.alphas);
+    updateMorphologyTree(nodes, graphData.value.indices || []);
   }
-  frameCameraToGraph();
+
+  if (!updateEdgePositionsInPlace(nodes)) {
+    updateEdgeGeometry(nodes, links, renderData.nodeIndexMap, renderData.edgeColors, renderData.edgeAlphas, null);
+  }
+
+  const hasReproductive = Boolean(
+    renderData.hasBloom
+    || (flower.value.seeds && flower.value.seeds.length > 0)
+    || (flower.value.particles && flower.value.particles.length > 0)
+  );
+  if (hasReproductive) {
+    updateReproductiveGeometry(nodes);
+  }
+
+  if (tickedFrameCounter % 4 === 0 || props.compactFrame) {
+    mesh.geometry.computeBoundingSphere();
+    mesh.geometry.computeBoundingBox();
+    updateRootIndicatorFromRenderData(nodes, renderData.meshColors, renderData.alphas, topology.rootIds);
+    const focusNodes = topology.rootIds.size
+      ? nodes.filter(node => topology.rootIds.has(node.id))
+      : nodes;
+    const box = buildNodeBounds(focusNodes);
+    const center = new THREE.Vector3();
+    box?.getCenter(center);
+    if (Number.isFinite(center.x) && Number.isFinite(center.y) && Number.isFinite(center.z)) {
+      if (props.compactFrame) {
+        const offset = camera.position.clone().sub(controls.target);
+        controls.target.copy(center);
+        camera.position.copy(center).add(offset);
+      } else {
+        controls.target.lerp(center, 0.08);
+      }
+    }
+    frameCameraToGraph();
+  }
   markRenderDirty();
 }
 

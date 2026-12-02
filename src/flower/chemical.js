@@ -32,6 +32,25 @@ const SCHEMES = {
 const SCHEME_NAME = "A";
 export const ACTIVE_SCHEME = SCHEMES[SCHEME_NAME];
 
+const TRANSITION_CACHE_LIMIT = 4096;
+const _ENUMERATE_TRANSITION_CACHE = new Map();
+const _MATERIALIZE_TRANSITION_CACHE = new Map();
+
+function _setBoundedCache(cache, key, value) {
+  if (cache.size >= TRANSITION_CACHE_LIMIT) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, value);
+}
+
+function _reactionEnvCacheKey(env) {
+  const p = Math.round((Number(env?.pressure) || 0) * 100);
+  const f = Math.round((Number(env?.fieldAlignment) || 0) * 100);
+  const c = Math.round((Number(env?.catalyticHelp) || 0) * 100);
+  return `${p}:${f}:${c}`;
+}
+
 const PHYS = {
   kB: 0.001987,
   VALENCE_WEIGHT: 0.5,
@@ -1527,21 +1546,57 @@ export class Chemical {
     };
   }
 
-  evaluateTransitionCandidate(candidate, other, env = {}) {
-    const reactionEnv = this._normalizeReactionEnvironment(env);
+  _getCachedMaterializedTransition(candidate, other) {
+    const canCache = Boolean(candidate?.tieKey && this.nodes?.length);
+    const cacheKey = canCache
+      ? `${this.getStructuralKey()}|${other ? other.getStructuralKey() : ""}|${candidate.tieKey}`
+      : null;
+    if (cacheKey && _MATERIALIZE_TRANSITION_CACHE.has(cacheKey)) {
+      return _MATERIALIZE_TRANSITION_CACHE.get(cacheKey);
+    }
     const materialized = this._materializeTransition(candidate, other);
-    if (!materialized) return null;
-    const initialAtoms = this.nodes.length + (other?.nodes?.length || 0);
-    const initialCharge = this._formalChargeTotal() + (other?._formalChargeTotal?.() || 0);
+    if (!materialized) {
+      if (cacheKey) _setBoundedCache(_MATERIALIZE_TRANSITION_CACHE, cacheKey, null);
+      return null;
+    }
     const productAtoms = materialized.products.reduce((sum, product) => sum + product.nodes.length, 0);
     const productCharge = materialized.products.reduce((sum, product) => sum + product._formalChargeTotal(), 0);
-    if (productAtoms !== initialAtoms || productCharge !== initialCharge) return null;
+    const entry = {
+      materialized,
+      productAtoms,
+      productCharge,
+      splitProducts: null,
+    };
+    if (cacheKey) _setBoundedCache(_MATERIALIZE_TRANSITION_CACHE, cacheKey, entry);
+    return entry;
+  }
+
+  getCachedSplitProducts(entry) {
+    if (!entry?.materialized) return null;
+    if (!entry.splitProducts) {
+      const fragments = entry.materialized.products
+        .flatMap((product) => product.splitIntoFragments())
+        .map((product) => ChemicalRegistry.register(product));
+      fragments.sort((a, b) => a.getStructuralKey().localeCompare(b.getStructuralKey()));
+      entry.splitProducts = fragments;
+    }
+    return entry.splitProducts;
+  }
+
+  evaluateTransitionCandidate(candidate, other, env = {}) {
+    const reactionEnv = this._normalizeReactionEnvironment(env);
+    const entry = this._getCachedMaterializedTransition(candidate, other);
+    if (!entry) return null;
+    const materialized = entry.materialized;
+    const initialAtoms = this.nodes.length + (other?.nodes?.length || 0);
+    const initialCharge = this._formalChargeTotal() + (other?._formalChargeTotal?.() || 0);
+    if (entry.productAtoms !== initialAtoms || entry.productCharge !== initialCharge) return null;
     const reactantEnergy = this._formalEnergy(reactionEnv) + (other?._formalEnergy?.(reactionEnv) || 0);
     const productEnergy = materialized.products.reduce((sum, product) => sum + product._formalEnergy(reactionEnv), 0);
     const deltaE = clampSigned(productEnergy - reactantEnergy);
     const activation = clamp01(candidate.barrier + Math.max(0, deltaE) - (reactionEnv.catalyticDrive || reactionEnv.catalyticHelp || 0));
     if (activation > reactionEnv.availableEnergy) return null;
-    return { ...candidate, deltaE, activation };
+    return { ...candidate, deltaE, activation, _cachedEntry: entry };
   }
 
   interactionWith(other, env = {}) {
@@ -1584,6 +1639,14 @@ export class Chemical {
   }
 
   _enumerateInteractionCandidates(other, env) {
+    const canCache = Boolean(this.nodes?.length);
+    const cacheKey = canCache
+      ? `${this.getStructuralKey()}|${other ? other.getStructuralKey() : ""}|${_reactionEnvCacheKey(env)}`
+      : null;
+    if (cacheKey && _ENUMERATE_TRANSITION_CACHE.has(cacheKey)) {
+      return _ENUMERATE_TRANSITION_CACHE.get(cacheKey).slice();
+    }
+
     const candidates = [];
     const selfFields = this._computeFormalFields();
     const selfSites = this.getSiteDescriptors(SITE_DESCRIPTOR_LIMIT);
@@ -1754,6 +1817,10 @@ export class Chemical {
       }
     }
 
+    if (cacheKey) {
+      _setBoundedCache(_ENUMERATE_TRANSITION_CACHE, cacheKey, candidates);
+      return candidates.slice();
+    }
     return candidates;
   }
 

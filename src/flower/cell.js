@@ -1638,7 +1638,9 @@ export class Cell {
     const selected = evaluated[0];
     if (!selected) return null;
     const isHomodimer = Boolean(selected.right && selected.left.id === selected.right.id);
-    const result = selected.left.item.chemical._materializeTransition(selected.transition, selected.right?.item?.chemical || null);
+    const cachedEntry = selected.transition._cachedEntry || null;
+    const result = cachedEntry?.materialized
+      || selected.left.item.chemical._materializeTransition(selected.transition, selected.right?.item?.chemical || null);
     if (!result || (!result.bondsFormed && !result.bondsBroken && !result.chargeTransferred)) return null;
 
     const maxExtent = 0.25 + clamp01(request?.catalyticDrive ?? 0.25) * 0.75;
@@ -1656,9 +1658,18 @@ export class Cell {
       if (selected.right && selected.right.item.amount < 0.000001) this.chemicalContext.delete(selected.right.id);
     }
     this.markChemistryChanged();
-    const products = result.products.flatMap((product) => product.splitIntoFragments())
-      .sort((a, b) => structuralKeyOf(a).localeCompare(structuralKeyOf(b)));
-    for (const product of products) this.storeChemical(product, extent, null, { deferChange: true });
+    const cachedProducts = cachedEntry
+      ? selected.left.item.chemical.getCachedSplitProducts(cachedEntry)
+      : null;
+    if (cachedProducts) {
+      for (const product of cachedProducts) {
+        this.storeChemical(product, extent, null, { deferChange: true, registeredChemical: product });
+      }
+    } else {
+      const products = result.products.flatMap((product) => product.splitIntoFragments())
+        .sort((a, b) => structuralKeyOf(a).localeCompare(structuralKeyOf(b)));
+      for (const product of products) this.storeChemical(product, extent, null, { deferChange: true });
+    }
     this.enforceChemicalCapacity();
     this.lastReaction = {
       operator: selected.transition.operator,

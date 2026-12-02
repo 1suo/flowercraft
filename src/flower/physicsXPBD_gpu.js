@@ -1833,11 +1833,10 @@ export class PhysicsXPBDGPU {
       pass.setPipeline(this.integratePipeline);
       pass.dispatchWorkgroups(workgroups);
 
-      if (activeRelaxation && step === 0) {
-        this.dispatchPingPong(pass, this.solveVolumePipeline, workgroups);
-      }
-
       for (let i = 0; i < iterations; i++) {
+        if (activeRelaxation && step === 0 && i === 0) {
+          this.dispatchPingPong(pass, this.solveVolumePipeline, workgroups);
+        }
         this.dispatchPingPong(pass, this.solveConstraintsPipeline, workgroups);
         for (let edgePass = 0; edgePass < finalEdgeIterations; edgePass++) {
           this.dispatchPingPong(pass, this.solveEdgesPipeline, workgroups);
