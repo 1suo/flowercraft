@@ -1,6 +1,6 @@
 const coarsePointer = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 const lowConcurrency = typeof navigator !== 'undefined' && Number(navigator.hardwareConcurrency) <= 4;
-const limit = coarsePointer || lowConcurrency ? 2 : 4;
+const limit = coarsePointer || lowConcurrency ? 2 : 3;
 let active = 0;
 const waiting = [];
 let nextOrder = 0;

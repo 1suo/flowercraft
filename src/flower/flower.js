@@ -1052,6 +1052,7 @@ export class Flower {
     const transferEventPhase = this.age % transferEventStride;
     const transferEventLimit = (cell) => cell.id % transferEventStride === transferEventPhase ? 2 : 0;
     this.diffuseChemicals(currentCells, transferChemistryViews, transferEventLimit);
+    this.updateMeristemField(currentCells);
 
     // Phase 3: Full Update (VM + Reactions + Descriptor Sync)
     if (this.chemistryGPU) {
@@ -1081,6 +1082,93 @@ export class Flower {
       this.graph.MAX_VERTICES = originalMaxVertices;
     }
     return { capacityBlockedRequired: this.graph.capacityBlockedRequired };
+  }
+
+  updateMeristemField(currentCells = this.cells) {
+    const count = currentCells.length;
+    if (count < 10) {
+      for (let i = 0; i < count; i++) {
+        currentCells[i].meristemInhibition = 0;
+        currentCells[i].isMeristemPeak = false;
+      }
+      return;
+    }
+
+    const ramp = clamp01((count - 8) / 14);
+    const drives = new Map();
+    for (let i = 0; i < count; i++) {
+      const cell = currentCells[i];
+      const epi = cell.epigenetic;
+      const epiAct = epi ? (epi[0] || 0) : 0;
+      const epiInh = epi ? (epi[1] || 0) : 0;
+      const epiApex = epi ? (epi[2] || 0) : 0;
+      const canopy = cell.boundaryExposure?.canopy ?? 0.5;
+      const morph = cell.morphogenesis;
+      const morphDrive = morph
+        ? Math.abs(morph.curvature || 0) * 0.45
+          + Math.abs(morph.anisotropy || 0) * 0.35
+          + ((morph.restScale ?? 1) - 1) * 0.40
+        : 0;
+      const spatialCue = (canopy - 0.5) * (0.45 + epiApex * 0.75);
+      const energy = cell.getDescriptorByte(3) / 255;
+      drives.set(cell.id, epiAct * 0.55 - epiInh * 0.30 + spatialCue + morphDrive * 0.50 + energy * 0.25);
+    }
+
+    const max1HopDrive = new Map();
+    for (let i = 0; i < count; i++) {
+      const cell = currentCells[i];
+      let best = drives.get(cell.id) || 0;
+      const neighbors = cell._neighborCache || [];
+      for (let j = 0; j < neighbors.length; j++) {
+        const nd = drives.get(neighbors[j].id);
+        if (nd !== undefined && nd > best) best = nd;
+      }
+      max1HopDrive.set(cell.id, best);
+    }
+
+    for (let i = 0; i < count; i++) {
+      const cell = currentCells[i];
+      const selfDrive = drives.get(cell.id) || 0;
+      const neighbors = cell._neighborCache || [];
+      let strongerNeighbors = 0;
+      let stronger2Hop = 0;
+      let recentDividerNeighbors = 0;
+      for (let j = 0; j < neighbors.length; j++) {
+        const neighbor = neighbors[j];
+        const neighborDrive = drives.get(neighbor.id);
+        if (neighborDrive !== undefined && neighborDrive > selfDrive + 0.03) {
+          strongerNeighbors++;
+        }
+        const hop2Drive = max1HopDrive.get(neighbor.id);
+        if (hop2Drive !== undefined && hop2Drive > selfDrive + 0.08) {
+          stronger2Hop++;
+        }
+        const nAge = neighbor.metrics?.age || 0;
+        if (nAge - (neighbor.lastGrowthAge ?? -Infinity) <= 3) {
+          recentDividerNeighbors++;
+        }
+      }
+
+      const epiInh = cell.epigenetic ? (cell.epigenetic[1] || 0) : 0;
+      const longRangeInhibition = clamp01(0.35 + epiInh * 0.65);
+      const suppressedBy2Hop = stronger2Hop > 0 && longRangeInhibition > 0.42;
+
+      if (strongerNeighbors === 0 && !suppressedBy2Hop) {
+        cell.isMeristemPeak = true;
+        cell.meristemInhibition = 0;
+      } else {
+        cell.isMeristemPeak = false;
+        const inhibitionStrength = clamp01(0.50 + epiInh * 0.35);
+        cell.meristemInhibition = clamp01(
+          ramp * inhibitionStrength * (
+            0.36
+            + 0.24 * Math.min(3, strongerNeighbors)
+            + 0.16 * longRangeInhibition * Math.min(2, stronger2Hop)
+            + 0.20 * Math.min(2, recentDividerNeighbors)
+          ),
+        );
+      }
+    }
   }
 
   diffuseChemicals(currentCells = this.cells, chemistryViews = null, transferEventLimit = null) {

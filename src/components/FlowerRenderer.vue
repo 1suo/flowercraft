@@ -317,6 +317,10 @@ function releaseSettledMutationPhysics() {
     xpbdGpuDevice = null;
   }
   physicsXPBD = null;
+  if (props.flower?.previewSpecimenSnapshot?.biology && bioWorker.value) {
+    bioWorker.value.terminate();
+    bioWorker.value = null;
+  }
   physicsBackend.value = wasCpuXpbd ? 'CPU XPBD settled' : 'GPU XPBD settled';
 }
 
@@ -2592,7 +2596,15 @@ function initBioWorker(skipInitialGrowth = false) {
 }
 
 function requestBiologySnapshot() {
-  if (!bioWorker.value) return Promise.resolve(null);
+  if (!bioWorker.value) {
+    if (props.flower?.previewSpecimenSnapshot?.biology && graphData.value?.nodes?.length) {
+      return Promise.resolve({
+        biology: JSON.parse(JSON.stringify(props.flower.previewSpecimenSnapshot.biology)),
+        graphData: graphData.value,
+      });
+    }
+    return Promise.resolve(null);
+  }
   const requestId = ++snapshotRequestId;
   return new Promise((resolve) => {
     const timeout = window.setTimeout(() => {

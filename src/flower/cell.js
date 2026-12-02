@@ -301,6 +301,8 @@ export class Cell {
     this.membraneGate = 1;
     this.polarTransportBias = 0;
     this.boundaryExposure = { root: 1, canopy: 0.5, surface: 0.5 };
+    this.meristemInhibition = 0;
+    this.isMeristemPeak = false;
     this.morphogenesis = {
       restScale: 1,
       anisotropy: 0,
@@ -1224,7 +1226,10 @@ export class Cell {
   quoteGrowthPayment(action = "") {
     const cost = this.getTopologyActionCost(action);
     const age = this.metrics.age || 0;
-    const growthCooldown = 4;
+    const inhibition = clamp01(this.meristemInhibition || 0);
+    const growthCooldown = this.isMeristemPeak
+      ? 3
+      : Math.round(4 + inhibition * 10);
     if (age < 2 || age - (this.lastGrowthAge ?? -Infinity) < growthCooldown) {
       return { cost, required: Infinity, entries: [], affordable: false, quotedAtAge: this.metrics.age };
     }
@@ -1306,7 +1311,9 @@ export class Cell {
       const localDegree = this.getTopologyByte(0) / 24;
       const quote = this.quoteGrowthPayment(data.args?.action);
       const potential = this.getGrowthPotential(localDegree);
-      if (!quote.affordable || potential < quote.cost * 0.52) {
+      const inhibition = clamp01(this.meristemInhibition || 0);
+      const gateFactor = this.isMeristemPeak ? 0.48 : (0.52 + inhibition * 0.22);
+      if (!quote.affordable || potential < quote.cost * gateFactor) {
         return { added: [], removed: [], gated: true, growthPotential: potential, growthCost: quote.cost, resourceRequired: quote.required };
       }
       data.args.growthPayment = quote;
