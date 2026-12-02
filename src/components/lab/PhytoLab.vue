@@ -14,6 +14,7 @@
         :auto-grow-to-age="parentFlower?.previewAutoGrowAge ?? flowerStore.mutationAutoGrowAge"
         :draft-auto-grow-to-age="draftFlower?.mutationParams?.previewAge ?? flowerStore.mutationAutoGrowAge"
         :mutation-mode="labMode === 'mutation'"
+        :screening="mutationScreening"
         :workflow-mode="labMode"
         :mutation-params="draftFlower?.mutationParams || null"
         :genome-length="genomeLength"
@@ -35,30 +36,12 @@
         @breeding-change="handleBreedingChange"
       />
       <div
-        v-if="labMode === 'normal' && showAdvancedLabControls && partnerSelectableNodeIds.length > 0"
-        class="cross-pollinate-dock"
+        v-if="labMode === 'normal' || labMode === 'mutation'"
+        class="breeding-bar fc-surface"
+        :class="{ 'breeding-bar-normal': labMode === 'normal' }"
+        role="toolbar"
+        aria-label="Breeding controls"
       >
-        <button
-          type="button"
-          class="cross-pollinate-btn fc-control"
-          :class="{ active: Boolean(secondaryParentNode) }"
-          :title="secondaryParentNode ? `Cross-pollinate with G${secondaryParentNode.generation}` : 'Pick Parent B for cross-pollination'"
-          @click="openPartnerPicker"
-        >
-          <span>× {{ secondaryParentNode ? `G${secondaryParentNode.generation ?? 0} · ${String(secondaryParentNode.genotypeHex || '').slice(0, 6)}` : 'Cross-Pollinate' }}</span>
-        </button>
-        <button
-          v-if="secondaryParentNode"
-          type="button"
-          class="cross-pollinate-clear fc-icon-button"
-          aria-label="Clear cross-pollination partner"
-          title="Clear Parent B"
-          @click="clearSecondaryParent"
-        >
-          <X :size="12" aria-hidden="true" />
-        </button>
-      </div>
-      <div v-if="labMode === 'mutation'" class="breeding-bar fc-surface" role="toolbar" aria-label="Breeding controls">
         <div class="breeding-stride" role="group" aria-label="Mutation stride">
           <button
             v-for="option in strideOptions"
@@ -98,7 +81,7 @@
           type="button"
           class="breeding-chip breeding-partner-chip"
           :class="{ active: Boolean(secondaryParentNode) }"
-          :title="secondaryParentNode ? `Parent B: G${secondaryParentNode.generation}` : 'Cross-Pollinate (Pick Parent B)'"
+          :title="secondaryParentNode ? `Cross-pollinate with G${secondaryParentNode.generation ?? 0}` : 'Cross-Pollinate (Pick Parent B)'"
           @click="openPartnerPicker"
         >
           <span>× {{ secondaryParentNode ? `G${secondaryParentNode.generation ?? 0}` : 'Cross' }}</span>
@@ -235,6 +218,7 @@ const emit = defineEmits<{ (event: 'open-garden'): void }>();
 const [tonConnectUI] = useTonConnectUI();
 const draftFlower = ref<any>(null);
 const mutationCandidates = ref<any[]>([]);
+const mutationScreening = ref(false);
 const draftLineageNode = ref<any>(null);
 const labMode = ref<'normal' | 'mutation' | 'new-lineage' | 'chemical-context'>('normal');
 const isComparingDraft = ref(false);
@@ -259,7 +243,7 @@ const startupFlower = ref<any>(lineageStore.selectedNode
 const activeNode = computed<any>(() => lineageStore.selectedNode);
 const parentFlower = computed(() => activeNode.value?.flower || startupFlower.value);
 const activeFlower = computed(() => draftFlower.value || parentFlower.value);
-const hasDraft = computed(() => Boolean(draftFlower.value));
+const hasDraft = computed(() => Boolean(draftFlower.value || mutationScreening.value));
 const tonConnection = computed(() => flowerStore.tonConnectionState(tonConnectUI?.account));
 const growthUnavailable = computed(() => mainStore.growth.remaining <= 0 || growthCapacityBlocked.value);
 const onboardingGuidanceActive = computed(() => (
@@ -326,6 +310,14 @@ const togglePanel = () => {
 };
 const openPartnerPicker = () => {
   closeLineageOverlays();
+  if (partnerSelectableNodeIds.value.length === 0) {
+    uiStore.addToast({
+      type: 'info',
+      title: 'Cross-Pollination',
+      message: 'Breed or acquire a second flower in your Lineage Vault to cross-pollinate two parents.',
+    });
+    return;
+  }
   partnerPickerOpen.value = true;
 };
 const selectSecondaryParent = (node: any) => {
@@ -555,12 +547,27 @@ const createRegrownFlower = (sourceFlower) => {
   return flower;
 };
 
-const createMutationParentPreview = (parentNode = activeNode.value, sourceFlower = parentFlower.value, batchId = '') => {
+const createMutationParentPreview = (
+  parentNode = activeNode.value,
+  sourceFlower = parentFlower.value,
+  batchId = '',
+  parentSnapshot: any = null,
+  parentFormLabel = '',
+) => {
   if (!sourceFlower?.genotype) return null;
   const genotype = sourceFlower.genotype.mutate?.(0, 0) || sourceFlower.genotype;
   const flower: any = flowerStore.createFlower(genotype, { contextSource: parentNode?.contextSource || contextSource() });
   flower.genotype = genotype;
-  flower.previewAutoGrowAge = flowerStore.mutationAutoGrowAge;
+  const resolvedSnapshot = parentSnapshot
+    ? { version: 1, biology: parentSnapshot }
+    : (sourceFlower?.previewSpecimenSnapshot?.biology
+      && Number(sourceFlower.previewSpecimenSnapshot.biology.age) >= flowerStore.mutationAutoGrowAge
+      && Number(sourceFlower.previewSpecimenSnapshot.biology.morphogenesisVersion) >= 2
+      ? sourceFlower.previewSpecimenSnapshot
+      : null);
+  flower.previewSpecimenSnapshot = resolvedSnapshot;
+  flower.formLabel = parentFormLabel || sourceFlower?.formLabel || '';
+  flower.previewAutoGrowAge = resolvedSnapshot?.biology?.age ?? flowerStore.mutationAutoGrowAge;
   flower.mutationParams = {
     previewAge: flowerStore.mutationAutoGrowAge,
     parentGeneration: Number(parentNode?.generation) || 0,
@@ -701,7 +708,13 @@ const createMutationBatch = async (parentNode = activeNode.value, sourceFlower =
       { length: 8 },
       (_, index) => createMutationCandidate(index, parentNode, sourceFlower, batchId),
     ).filter(Boolean));
-  const parent = createMutationParentPreview(parentNode, sourceFlower, batchId);
+  const parent = createMutationParentPreview(
+    parentNode,
+    sourceFlower,
+    batchId,
+    (screened as any)?.parentSnapshot || null,
+    (screened as any)?.parentFormLabel || '',
+  );
   return parent
     ? [...children.slice(0, 4), parent, ...children.slice(4, 8)]
     : children;
@@ -730,16 +743,21 @@ const createMutationDraft = async () => {
   closeLineageOverlays();
   mutationCandidates.value = [];
   draftFlower.value = null;
+  mutationScreening.value = true;
   labMode.value = 'mutation';
   isComparingDraft.value = false;
   isPanelOpen.value = false;
-  await waitForRendererContextRelease();
-  if (serial !== mutationDraftSerial || labMode.value !== 'mutation') return;
-  const candidates = await createMutationBatch(parentNode, sourceFlower);
-  if (serial !== mutationDraftSerial || labMode.value !== 'mutation') return;
-  mutationCandidates.value = candidates;
-  draftFlower.value = candidates.find((candidate: any) => !candidate.parent)?.flower || null;
-  trackMutationBatchOpened(candidates, parentNode);
+  try {
+    await waitForRendererContextRelease();
+    if (serial !== mutationDraftSerial || labMode.value !== 'mutation') return;
+    const candidates = await createMutationBatch(parentNode, sourceFlower);
+    if (serial !== mutationDraftSerial || labMode.value !== 'mutation') return;
+    mutationCandidates.value = candidates;
+    draftFlower.value = candidates.find((candidate: any) => !candidate.parent)?.flower || null;
+    trackMutationBatchOpened(candidates, parentNode);
+  } finally {
+    if (serial === mutationDraftSerial) mutationScreening.value = false;
+  }
 };
 
 const handleMutate = () => {
@@ -832,12 +850,21 @@ const handleMutationCandidateSelect = async (selection: any) => {
     const remainingSeeds = Number(mainStore.seeds.remaining) || 0;
     uiStore.addToast({ type: 'success', title: 'Generation accepted', message: `G${savedNode.generation} saved; ${remainingSeeds} seeds remain.` });
     if (remainingSeeds > 0) {
-      const candidates = await createMutationBatch(persistedNode, selection.flower);
-      mutationCandidates.value = candidates;
-      draftFlower.value = candidates.find((candidate: any) => !candidate.parent)?.flower || null;
-      labMode.value = 'mutation';
-      trackMutationBatchOpened(candidates, persistedNode);
+      mutationCandidates.value = [];
+      mutationScreening.value = true;
+      const serial = ++mutationDraftSerial;
+      try {
+        const candidates = await createMutationBatch(persistedNode, selection.flower);
+        if (serial !== mutationDraftSerial || labMode.value !== 'mutation') return;
+        mutationCandidates.value = candidates;
+        draftFlower.value = candidates.find((candidate: any) => !candidate.parent)?.flower || null;
+        labMode.value = 'mutation';
+        trackMutationBatchOpened(candidates, persistedNode);
+      } finally {
+        if (serial === mutationDraftSerial) mutationScreening.value = false;
+      }
     } else {
+      mutationScreening.value = false;
       mutationCandidates.value = [];
       draftFlower.value = null;
       labMode.value = 'normal';
@@ -846,6 +873,7 @@ const handleMutationCandidateSelect = async (selection: any) => {
     isComparingDraft.value = false;
     isPanelOpen.value = false;
   } catch (error) {
+    mutationScreening.value = false;
     uiStore.addToast({ type: 'error', title: 'Mutation not saved', message: error instanceof Error ? error.message : 'Could not save the selected mutation.' });
   } finally {
     actionBusy.value = false;
@@ -855,6 +883,9 @@ const handleMutationCandidateSelect = async (selection: any) => {
 
 const handleDiscardDraft = () => {
   if (!labActionStates.value.discard.enabled) return;
+  mutationDraftSerial += 1;
+  flowerStore.cancelMutationSelection?.();
+  mutationScreening.value = false;
   if ((labMode.value === 'chemical-context' || labMode.value === 'new-lineage') && activeNode.value?.contextSource?.length) {
     flowerStore.setEnvironmentContextSource(activeNode.value.contextSource, activeNode.value.contextOverrideId ? 'lineage-override' : 'lineage-inherited');
   }
@@ -1081,6 +1112,9 @@ const handleSelectContext = async (context: any) => {
 
 const restoreNode = async (nodeId) => {
   if (!labActionStates.value.restore.enabled) return;
+  mutationDraftSerial += 1;
+  flowerStore.cancelMutationSelection?.();
+  mutationScreening.value = false;
   await persistActiveSpecimenNow();
   draftFlower.value = null;
   mutationCandidates.value = [];
@@ -1128,6 +1162,7 @@ defineExpose({ prepareGarden: bakeActiveToGarden });
 
 onBeforeUnmount(() => {
   window.clearTimeout(specimenSaveTimer);
+  flowerStore.cancelMutationSelection?.();
   if (!hasDraft.value && activeNode.value?.id) {
     void plantEvolutionRef.value?.getSpecimenSnapshot?.().then((specimen) => specimen && lineageStore.persistSpecimen(activeNode.value.id, specimen)).catch(() => {});
   }
@@ -1161,11 +1196,15 @@ onBeforeUnmount(() => {
 .lab-loading small { @apply text-[10px] text-white/35; }
 .lab-loading-mark { @apply h-8 w-8 rounded-full border border-white/15 border-t-primary-400 animate-spin; }
 .lineage-under-panel { @apply absolute pointer-events-auto z-[55]; top: var(--lab-lineage-top); left: calc(.5rem + env(safe-area-inset-left)); right: calc(.5rem + env(safe-area-inset-right)); height: var(--lab-lineage-height); }
-.cross-pollinate-dock { @apply pointer-events-auto absolute z-[65] flex items-center gap-1; left: calc(var(--lab-bottom-action-edge, 1rem) + env(safe-area-inset-left)); bottom: var(--lab-stats-bottom); }
-.cross-pollinate-btn { @apply flex h-8 items-center gap-1.5 px-2.5 font-mono text-[9px] uppercase; }
-.cross-pollinate-btn.active { @apply border-pink-400/50 bg-pink-500/15 text-pink-200; }
-.cross-pollinate-clear { @apply h-8 w-8; }
 .breeding-bar { @apply pointer-events-auto absolute left-1/2 z-[75] flex max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center gap-1 overflow-x-auto px-1.5 py-1 font-mono; bottom: calc(var(--lab-bottom-action-inset, 1rem) + var(--lab-bottom-action-size, 3.5rem) + 0.35rem); }
+.breeding-bar-normal {
+  left: calc(var(--lab-bottom-action-edge, 1rem) + env(safe-area-inset-left));
+  bottom: var(--lab-stats-bottom);
+  transform: none;
+  max-width: calc(100vw - (var(--lab-bottom-action-size) * 2) - var(--lab-bottom-action-gap, 0.75rem) - (var(--lab-bottom-action-edge, 1rem) * 2) - 0.5rem);
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
 .breeding-stride { @apply flex shrink-0 items-center gap-0.5 rounded-md bg-black/40 p-0.5; }
 .breeding-chip { @apply flex h-7 shrink-0 items-center gap-1 rounded px-2 font-mono text-[8px] uppercase text-dark-300 transition-colors; }
 .breeding-chip.active { @apply bg-primary-500/20 text-primary-200; }

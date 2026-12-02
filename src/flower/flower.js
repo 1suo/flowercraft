@@ -372,7 +372,7 @@ export class Flower {
     const topoDist = rootDistances.has(cell.id)
       ? rootDistances.get(cell.id)
       : (this._rootDistanceMax || 0);
-    const rootProximity = 1 / (1 + topoDist * 0.55);
+    const rootProximity = 1 / (1 + topoDist * 0.95);
 
     const neighborCount = topology[0] / 24;
     const lowNeighborSurface = clamp01(1 - Math.max(0, neighborCount - 3) / 6);
@@ -393,12 +393,14 @@ export class Flower {
     }
 
     return clamp01(
-      0.04
-      + 0.34 * permeability
-      + 0.14 * transfer
-      + 0.14 * (view.transportAffinity || 0)
-      + 0.12 * localConnectivity
-      + 0.22 * rootProximity
+      (0.06 + 0.94 * rootProximity) * (
+        0.04
+        + 0.36 * permeability
+        + 0.16 * transfer
+        + 0.16 * (view.transportAffinity || 0)
+        + 0.14 * localConnectivity
+        + 0.14 * rootProximity
+      )
     );
   }
 
@@ -1033,7 +1035,7 @@ export class Flower {
 
     // Phase 1: Absorption (all cells, cheap operation)
     const absorptionPlan = this._orderedExteriorChemicals();
-    this.absorbExternalChemistry(0.1, preAbsorptionChemistry, {
+    this.absorbExternalChemistry(0.22, preAbsorptionChemistry, {
       deferSync: deferExteriorSync,
       orderedChemicals: absorptionPlan.entries,
       orderedChemicalIds: absorptionPlan.ids,

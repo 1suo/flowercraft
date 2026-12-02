@@ -423,19 +423,82 @@ export class GeneVM {
     const epi1 = cell.epigenetic?.[1] ?? 0;
     const epi2 = cell.epigenetic?.[2] ?? 0;
     const epi3 = cell.epigenetic?.[3] ?? 0;
+    const epi4 = cell.epigenetic?.[4] ?? 0;
+    const epi5 = cell.epigenetic?.[5] ?? 0;
+    const epi6 = cell.epigenetic?.[6] ?? 0;
+    const epi7 = cell.epigenetic?.[7] ?? 0;
 
     if (cell.morphogenesis && typeof cell.morphogenesis === 'object') {
+      const boundary = cell.boundaryExposure || { root: 1, canopy: 0.5, surface: 0.5 };
+      const root = clamp01(boundary.root ?? 1);
+      const canopy = clamp01(boundary.canopy ?? 0.5);
+      const surface = clamp01(boundary.surface ?? 0.5);
+      const neighborCount = (cell.getTopologyByte ? cell.getTopologyByte(0) : 0) / 24;
+      const valenceDelta = clampRange((neighborCount - 5.5) / 3.5, -1, 1);
+
       const sizeMass = chemView?.sizeMass ?? (cellByte(cell, 7) / 255);
       const rigidity = chemView?.rigidity ?? (cellByte(cell, 0) / 255);
+      const mobility = chemView?.mobility ?? (cellByte(cell, 1) / 255);
+      const energy = chemView?.energy ?? (cellByte(cell, 3) / 255);
       const sitePolarity = chemView?.sitePolarity ?? 0.5;
       const strain = chemView?.strain ?? 0.35;
       const field = chemView?.field ?? 0.5;
+      const permeability = chemView?.permeability ?? (cellByte(cell, 5) / 255);
+      const opticalDensity = chemView?.opticalDensity ?? 0.3;
+
+      const axisContrast = canopy - root;
+      const expansionDrive =
+        axisContrast * 1.95
+        + (sizeMass - 0.35) * 0.85
+        + (permeability - 0.35) * 0.65
+        - (rigidity - 0.40) * 0.75
+        + (opticalDensity - 0.20) * 0.75
+        + (rVal - 0.35) * 1.15
+        + (xVal - 0.35) * 0.65
+        + (epi0 - epi4) * 1.45
+        + (surface - 0.50) * 0.55
+        + valenceDelta * 0.35;
+      const expansionFate = Math.tanh(expansionDrive * 1.85);
+      const restScale = clampRange(
+        1.16 + expansionFate * 0.58 + (epi5 - 0.35) * 0.18 + (energy - 0.40) * 0.14,
+        0.50,
+        1.90,
+      );
+
+      const anisoDrive =
+        (rVal - 0.35) * 1.35
+        + (sitePolarity - 0.45) * 1.25
+        + (epi1 - epi2) * 1.50
+        + (root - canopy) * 1.05
+        + (fVal ? 0.50 : -0.25)
+        + (mobility - rigidity) * 0.65;
+      const anisoFate = Math.tanh(anisoDrive * 1.65);
+      const anisotropy = clampRange(
+        0.05 + anisoFate * 0.70 + (epi6 - epi7) * 0.14,
+        -0.75,
+        0.85,
+      );
+
+      const regionalBellVsMargin = Math.sin(axisContrast * Math.PI * 1.45) * 1.65 - (surface - 0.52) * 1.55;
+      const geneCurvatureBias =
+        (rVal - 0.30) * 1.10
+        + (xVal - 0.35) * 0.90
+        + (fVal ? 0.55 : 0)
+        + (epi2 - epi3) * 2.10
+        + (epi6 - 0.25) * 0.55;
+      const chemCurvatureBias =
+        (strain - 0.22) * 1.35
+        + (opticalDensity - 0.20) * 0.85
+        - (rigidity - 0.40) * 0.65
+        + valenceDelta * 0.85;
+      const curvatureDrive = regionalBellVsMargin + geneCurvatureBias + chemCurvatureBias;
+      const curvature = clampRange(Math.tanh(curvatureDrive * 1.75) * 0.88, -0.90, 0.90);
 
       cell.morphogenesis = {
-        restScale: clampRange(0.84 + 0.34 * sizeMass + 0.24 * rVal - 0.16 * rigidity + 0.14 * epi0, 0.65, 1.55),
-        anisotropy: clampRange((rVal - 0.5) * 0.46 + (sitePolarity - 0.5) * 0.28 + (epi1 - 0.5) * 0.24, -0.45, 0.45),
-        curvature: clampRange((strain - 0.35) * 0.58 + (fVal ? 0.22 : -0.14) + (epi2 - 0.5) * 0.34, -0.65, 0.65),
-        divisionAngle: ((xVal * 0.5 + epi3 * 0.3 + field * 0.2) * Math.PI * 2) % (Math.PI * 2),
+        restScale,
+        anisotropy,
+        curvature,
+        divisionAngle: ((xVal * 0.45 + epi3 * 0.30 + field * 0.15 + canopy * 0.10) * Math.PI * 2) % (Math.PI * 2),
       };
     }
 

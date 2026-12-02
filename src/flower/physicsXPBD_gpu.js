@@ -4,6 +4,7 @@ import {
   computeMorphogeneticEdgeRestLength,
   computeMorphogeneticHingeRest,
   computeMorphogeneticTriangleRestArea,
+  computeMorphogeneticVolumeRelief,
 } from './topologyHandoff.js';
 
 function edgeKey(a, b) {
@@ -217,6 +218,7 @@ export class PhysicsXPBDGPU {
     this.referenceTriangles = [];
     this.triangleIndexes = new Map();
     this.nodeCount = 0;
+    this.morphogeneticVolumeRelief = 0;
     this.restVolume = 0;
     this.currentVolume = 0;
     this.graphDistances = [];
@@ -570,7 +572,8 @@ export class PhysicsXPBDGPU {
             let n0 = safeNormalize(cross(pe1 - pe0, pa - pe0), f32(a + e0 + e1));
             let n1 = safeNormalize(cross(pe0 - pe1, pb - pe1) * hingeMeta.w, f32(b + e0 + e1));
             let nAvg = safeNormalize(n0 + n1, n0);
-            let bias = clamp(curvature, -1.5, 1.5) * params.linkDistance * 0.012 * params.hingeStrength * mobility / max(1.0, f32(count));
+            let boundedStiffness = clamp(params.hingeStrength, 0.0, 1.0);
+            let bias = clamp(curvature, -1.5, 1.5) * params.linkDistance * 0.0336 * boundedStiffness * mobility / max(1.0, f32(count));
             correction += nAvg * bias;
           }
         }
@@ -765,6 +768,7 @@ export class PhysicsXPBDGPU {
     this.triangleIndexes = new Map(this.triangles.map((tri, index) => [tri, index]));
     this.hinges = this.buildHinges();
     this.graphDistances = this.buildGraphDistances(2);
+    this.morphogeneticVolumeRelief = computeMorphogeneticVolumeRelief(this.nodes);
     this.currentVolume = this.computeSignedVolume();
 
     if (this.bindGroup && this.topologySignature === nextSignature) {
@@ -1454,9 +1458,14 @@ export class PhysicsXPBDGPU {
     f32[22] = center.z;
     f32[24] = this.restVolume;
     f32[25] = this.currentVolume;
-    f32[26] = this.options.gpuVolumeEnabled === true && this.nodeCount <= Math.max(0, this.options.gpuVolumeMaxNodes ?? this.nodeCount)
+    const morphogeneticVolumeRelief = Math.max(
+      0,
+      Math.min(0.80, this.morphogeneticVolumeRelief ?? computeMorphogeneticVolumeRelief(this.nodes)),
+    );
+    const baseVolumeStrength = this.options.gpuVolumeEnabled === true && this.nodeCount <= Math.max(0, this.options.gpuVolumeMaxNodes ?? this.nodeCount)
       ? Math.max(0, Math.min(1, finite(this.options.gpuVolumeStrength, 0)))
       : 0;
+    f32[26] = baseVolumeStrength * Math.max(0.2, 1 - morphogeneticVolumeRelief);
     f32[27] = Math.max(0, Math.min(1, finite(this.options.gpuLiveCollisionStrength, this.options.gpuCollisionStrength ?? 0)));
     f32[28] = this.tickCount;
     f32[29] = Math.max(1, finite(this.options.growthEdgeMaturationTicks, 60));

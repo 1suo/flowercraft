@@ -184,9 +184,24 @@ export const useLineageStore = defineStore('lineage', () => {
     return true;
   };
 
+  const isCurrentSpecimenVersion = (specimen) => Number(specimen?.biology?.morphogenesisVersion) >= 2;
+
+  const clearStaleNodeSpecimen = (node) => {
+    if (!node) return;
+    delete node.specimen;
+    if (node.flower) {
+      delete node.flower.previewSpecimenSnapshot;
+      delete node.flower.previewBakedMesh;
+      delete node.flower.previewAutoGrowAge;
+    }
+  };
+
   const attachStoredSpecimen = async (node) => {
     const specimen = node.specimen || await loadSpecimen(userId(), node.id).catch(() => null);
-    if (!specimen) return node;
+    if (!specimen || !isCurrentSpecimenVersion(specimen)) {
+      clearStaleNodeSpecimen(node);
+      return node;
+    }
     node.specimen = specimen;
     node.flower.previewSpecimenSnapshot = specimen;
     node.flower.previewBakedMesh = specimen.bakedMesh || null;
@@ -219,10 +234,11 @@ export const useLineageStore = defineStore('lineage', () => {
       const normalizedLineage = normalizeNode(lineage);
       if (!normalizedLineage.ownership.owned) continue;
       const flower = flowerStore.createFlower(flowerStore.genotypeFromHexString(lineage.genotypeHex));
+      const validSpecimen = isCurrentSpecimenVersion(record.specimen) ? record.specimen : null;
       nodes.value[lineage.id] = {
         ...normalizedLineage,
         flower,
-        specimen: record.specimen,
+        ...(validSpecimen ? { specimen: validSpecimen } : {}),
         contextSource: clone(lineage.contextSource || []),
         contextLibrary: attachContextLibraryEntry(lineage, lineage.contextSource || []),
         syncState: 'local',

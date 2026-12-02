@@ -5,6 +5,8 @@ import {
   computeMorphogeneticEdgeRestLength,
   computeMorphogeneticHingeRest,
   computeMorphogeneticTriangleRestArea,
+  computeMorphogeneticVolumeRelief,
+  hasActiveMorphogenesis,
   readNodeMorphogenesis,
 } from './topologyHandoff.js';
 
@@ -250,6 +252,7 @@ export class PhysicsXPBD {
     this.triangles = [];
     this.hinges = [];
     this.hingeRestDistances = [];
+    this.morphogeneticVolumeRelief = 0;
     this.restVolume = 0;
     this.anchorCenter = vec(0, 0, 0);
     this.growthLockTicksRemaining = 0;
@@ -279,6 +282,7 @@ export class PhysicsXPBD {
     this.anchorCenter = hadPreviousState ? this.anchorCenter : this.currentCenter();
     this.hinges = this.buildHinges();
     this.hingeRestDistances = this.hinges.map((hinge) => hinge.restLength);
+    this.morphogeneticVolumeRelief = computeMorphogeneticVolumeRelief(this.nodes);
     this.updateRestVolume();
     if (hadPreviousState) {
       this.preRelaxGrowthPatch();
@@ -317,7 +321,11 @@ export class PhysicsXPBD {
   updateRestVolume() {
     const signedRestVolume = signedVolume(this.nodes, this.triangles);
     const targetArea = this.triangles.reduce((sum, tri) => sum + tri.restArea, 0);
-    const minimumVolume = targetVolumeFromArea(targetArea);
+    const morphogeneticVolumeRelief = Math.max(
+      0,
+      Math.min(0.80, this.morphogeneticVolumeRelief ?? computeMorphogeneticVolumeRelief(this.nodes)),
+    );
+    const minimumVolume = targetVolumeFromArea(targetArea) * (1 - morphogeneticVolumeRelief);
     const sign = signedRestVolume < 0 ? -1 : 1;
     this.restVolume = sign * Math.max(Math.abs(signedRestVolume), minimumVolume);
   }
@@ -438,7 +446,17 @@ export class PhysicsXPBD {
       if (dot(normal, outward) < 0) normal = mul(normal, -1);
       if (length(outward) > 1e-6) normal = normalize(add(normal, mul(normalize(outward), 0.35)));
 
-      const targetEdgeDistance = PHYSICS_CONFIG.linkDistance * readNodeMorphogenesis(node).restScale;
+      let seedScale = 1;
+      if (hasActiveMorphogenesis(node)) {
+        const morph = readNodeMorphogenesis(node);
+        seedScale = Math.min(1.65, Math.max(0.55, finiteOr(node?.morphogenesis?.restScale, morph.restScale)));
+        const polarityLength = length(morph.polarity);
+        if (polarityLength > 1e-6 && Math.abs(morph.anisotropy) > 1e-3) {
+          const polarityUnit = mul(morph.polarity, 1 / polarityLength);
+          normal = normalize(add(normal, mul(polarityUnit, morph.anisotropy * 0.28)));
+        }
+      }
+      const targetEdgeDistance = PHYSICS_CONFIG.linkDistance * seedScale;
       let offset = targetEdgeDistance * (fanNeighborIndices.size >= 3 ? 0.6 : 0.9);
       if (fanNeighborIndices.size >= 3) {
         const radiusToNeighbors = neighbors.reduce((sum, neighbor) => sum + length(sub(neighbor, centroid)), 0) / neighbors.length;
@@ -600,6 +618,8 @@ export class PhysicsXPBD {
       hinge.curvature = curvature;
     }
     this.hingeRestDistances = this.hinges.map((hinge) => hinge.restLength);
+    this.morphogeneticVolumeRelief = computeMorphogeneticVolumeRelief(this.nodes);
+    this.updateRestVolume();
   }
 
   buildGraphDistances(maxDepth = 2) {
@@ -1001,7 +1021,8 @@ export class PhysicsXPBD {
           if (length(nSum) > 1e-9) {
             const nAvg = normalize(nSum);
             const clampedCurv = Math.max(-1.5, Math.min(1.5, hinge.curvature));
-            const bias = clampedCurv * PHYSICS_CONFIG.linkDistance * 0.012 * this.options.bendingStiffness;
+            const boundedStiffness = Math.max(0, Math.min(1, this.options.bendingStiffness ?? 0.75));
+            const bias = clampedCurv * PHYSICS_CONFIG.linkDistance * 0.0336 * boundedStiffness;
             const wa = inverseMass(a, this.options);
             const wb = inverseMass(b, this.options);
             const w0 = inverseMass(e0, this.options);
@@ -1027,6 +1048,12 @@ export class PhysicsXPBD {
 
   solveVolume() {
     if (this.triangles.length === 0 || Math.abs(this.restVolume) < 1e-9) return 0;
+    const morphogeneticVolumeRelief = Math.max(
+      0,
+      Math.min(0.80, this.morphogeneticVolumeRelief ?? computeMorphogeneticVolumeRelief(this.nodes)),
+    );
+    const effectiveVolumeStiffness = this.options.volumeStiffness * Math.max(0.2, 1 - morphogeneticVolumeRelief);
+    if (effectiveVolumeStiffness <= 1e-9) return 0;
     const gradients = this.nodes.map(() => vec(0, 0, 0));
     for (const tri of this.triangles) {
       const a = this.nodes[tri.a];
@@ -1043,7 +1070,7 @@ export class PhysicsXPBD {
       signedVolume(this.nodes, this.triangles) - this.restVolume,
       this.options.volumeCompliance,
       this.options.dt,
-      this.options.volumeStiffness,
+      effectiveVolumeStiffness,
       this.volumeLambda || 0,
     );
     this.volumeLambda = result.lambda;

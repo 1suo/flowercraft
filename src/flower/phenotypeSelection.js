@@ -2,6 +2,7 @@ import { Chemical, ChemicalRegistry } from './chemical.js';
 import { DeterministicRng } from './determinism.js';
 import { Flower } from './flower.js';
 import { Genotype } from './genotype.js';
+import { exportFlowerSnapshot } from './specimenSnapshot.js';
 
 const FEATURE_COUNT = 32;
 
@@ -167,8 +168,8 @@ export function extractPhenotypeFeatureVector(flower) {
   for (let byteIdx = 0; byteIdx < 8; byteIdx++) {
     vector[18 + byteIdx] = clamp01(descSums[byteIdx] * invN);
   }
-  vector[26] = clamp01(((sumRestScale * invN) - 0.65) / 0.9);
-  vector[27] = clamp01((meanCurvature + 0.65) / 1.3);
+  vector[26] = clamp01(((sumRestScale * invN) - 0.50) / 1.40);
+  vector[27] = clamp01((meanCurvature + 0.90) / 1.80);
   vector[28] = clamp01(stdCurvature * 2);
   vector[29] = clamp01(uniqueChems.size / 32);
   vector[30] = clamp01((flower.getExpressionProgress?.() || 0) / 100);
@@ -259,12 +260,105 @@ function selectFarthestPointKMedoids(pool, k, rng) {
   });
 }
 
+function classifyFormLabel(features) {
+  const restScale = 0.50 + clamp01(features?.[26] ?? 0.357) * 1.40;
+  const curvature = clamp01(features?.[27] ?? 0.5) * 1.80 - 0.90;
+  const curvStd = (features?.[28] ?? 0) * 0.5;
+
+  const curvScore = Math.abs(curvature);
+  const scaleScore = Math.abs(restScale - 1.08) * 1.2;
+
+  if (curvScore >= 0.32 && curvScore >= scaleScore) {
+    return curvature > 0 ? 'Cupped Bell' : 'Ruffled Margin';
+  }
+  if (restScale >= 1.24) return 'Flared Corolla';
+  if (restScale <= 0.85) return 'Compact Rosette';
+  if (curvature >= 0.22) return 'Cupped Bell';
+  if (curvature <= -0.22 || (curvStd >= 0.30 && curvature < 0)) return 'Ruffled Margin';
+  if (curvStd >= 0.26) return 'Sculpted Bloom';
+  return 'Balanced Form';
+}
+
+export function describePhenotypeDelta(parentFeatures, childFeatures, { isHybrid = false, cellCount = 0 } = {}) {
+  const p = parentFeatures || new Float32Array(FEATURE_COUNT);
+  const c = childFeatures || new Float32Array(FEATURE_COUNT);
+
+  const formLabel = classifyFormLabel(c);
+  const dist = featureDistance(p, c);
+  const noveltyPercent = Math.max(0, Math.min(99, Math.round((1 - Math.exp(-dist * 1.55)) * 100)));
+
+  const childRestScale = 0.50 + clamp01(c[26] ?? 0.357) * 1.40;
+  const parentRestScale = 0.50 + clamp01(p[26] ?? 0.357) * 1.40;
+  const childCurvature = clamp01(c[27] ?? 0.5) * 1.80 - 0.90;
+  const parentCurvature = clamp01(p[27] ?? 0.5) * 1.80 - 0.90;
+
+  const childRgb = [c[8] ?? 0.5, c[9] ?? 0.5, c[10] ?? 0.5];
+  const parentRgb = [p[8] ?? 0.5, p[9] ?? 0.5, p[10] ?? 0.5];
+  const rgbShift = Math.hypot(
+    childRgb[0] - parentRgb[0],
+    childRgb[1] - parentRgb[1],
+    childRgb[2] - parentRgb[2],
+  );
+  const childSpread = (Math.max(...childRgb) - Math.min(...childRgb))
+    + ((c[11] ?? 0) + (c[12] ?? 0) + (c[13] ?? 0)) * 0.14;
+  const parentSpread = (Math.max(...parentRgb) - Math.min(...parentRgb))
+    + ((p[11] ?? 0) + (p[12] ?? 0) + (p[13] ?? 0)) * 0.14;
+
+  const parentApproxCells = Math.expm1((p[0] ?? 0) * Math.log1p(256));
+  const resolvedCells = Number.isFinite(cellCount) && cellCount > 0
+    ? cellCount
+    : Math.round(Math.expm1((c[0] ?? 0) * Math.log1p(256)));
+
+  const scoredTags = [];
+  if (isHybrid) scoredTags.push({ tag: '× Hybrid', priority: 10 });
+
+  if (childRestScale >= 1.24 && childRestScale - parentRestScale > 0.08) {
+    scoredTags.push({ tag: 'Flared Corolla', priority: 4 + (childRestScale - 1.2) });
+  } else if (childRestScale <= 0.85 && parentRestScale - childRestScale > 0.08) {
+    scoredTags.push({ tag: 'Compact Rosette', priority: 4 + (0.9 - childRestScale) });
+  }
+
+  if (childCurvature >= 0.22 && childCurvature - parentCurvature > 0.08) {
+    scoredTags.push({ tag: 'Cupped Bell', priority: 4.2 + childCurvature });
+  } else if (childCurvature <= -0.22 && parentCurvature - childCurvature > 0.08) {
+    scoredTags.push({ tag: 'Ruffled Margin', priority: 4.2 + Math.abs(childCurvature) });
+  }
+
+  if (rgbShift >= 0.09) {
+    scoredTags.push({ tag: 'Hue Shift', priority: 3.5 + rgbShift * 4 });
+  }
+  if (childSpread - parentSpread >= 0.05) {
+    scoredTags.push({ tag: '+Vivid', priority: 3.3 + (childSpread - parentSpread) * 4 });
+  }
+  if (resolvedCells >= Math.max(12, parentApproxCells * 1.2)) {
+    scoredTags.push({ tag: '+Cells', priority: 3.0 + (resolvedCells - parentApproxCells) / Math.max(10, parentApproxCells) });
+  }
+
+  if (scoredTags.length === 0 && formLabel !== 'Balanced Form') {
+    scoredTags.push({ tag: formLabel, priority: 1 });
+  }
+
+  scoredTags.sort((a, b) => b.priority - a.priority);
+  const traitBadges = [];
+  for (const entry of scoredTags) {
+    if (traitBadges.includes(entry.tag)) continue;
+    traitBadges.push(entry.tag);
+    if (traitBadges.length >= 2) break;
+  }
+
+  return {
+    traitBadges,
+    noveltyPercent,
+    formLabel,
+  };
+}
+
 export async function screenDiverseMutationBatch({
   parentFlower,
   secondaryParentFlower = null,
   count = 8,
-  screenPoolSize = 20,
-  previewAge = 10,
+  screenPoolSize = 16,
+  previewAge = 24,
   stride = 'explore',
   lockShape = false,
   lockColor = false,
@@ -274,8 +368,10 @@ export async function screenDiverseMutationBatch({
   seed = 1,
 } = {}) {
   const targetCount = Math.max(1, Math.round(Number(count) || 8));
-  const poolSize = Math.max(targetCount, Math.round(Number(screenPoolSize) || 20));
-  const steps = Math.max(1, Math.round(Number(previewAge) || 10));
+  const poolSize = Math.max(targetCount, Math.round(Number(screenPoolSize) || 16));
+  const steps = Math.max(1, Math.round(Number(previewAge) || 24));
+  const stage1Steps = Math.min(10, steps);
+  const finalistCount = Math.max(targetCount, Math.min(poolSize, targetCount + 4));
   const strideKey = String(stride || 'explore').toLowerCase();
   const rates = STRIDE_MUTATION_RATES[strideKey] || STRIDE_MUTATION_RATES.explore;
 
@@ -285,6 +381,7 @@ export async function screenDiverseMutationBatch({
   const secondaryGenotype = secondaryParentFlower?.genotype instanceof Genotype
     ? secondaryParentFlower.genotype
     : (secondaryParentFlower?.genotypeHex ? Genotype.fromHexString(secondaryParentFlower.genotypeHex) : null);
+  const isHybrid = Boolean(secondaryGenotype);
 
   const expressedGeneIndices = parentFlower?.expressedGeneIndices || null;
   const baseContextSource = normalizeContextItems(
@@ -293,9 +390,10 @@ export async function screenDiverseMutationBatch({
 
   const rng = new DeterministicRng(`screen:${seed}:${parentFlower?.identityKey || ''}:${strideKey}`);
 
-  let parentFeatures = extractPhenotypeFeatureVector(parentFlower);
-  if ((parentFlower?.cells?.length || 0) < 4) {
-    const baseline = new Flower(parentGenotype, {
+  const hasExportableParent = typeof parentFlower?.graph?.snapshot === 'function' && (parentFlower?.cells?.length || 0) >= 4;
+  let baselineParent = hasExportableParent ? parentFlower : null;
+  if (!baselineParent) {
+    baselineParent = new Flower(parentGenotype, {
       contextMode: parentFlower?.contextMode,
       contextFluxRate: parentFlower?.contextFluxRate,
       defaultContextAmount: parentFlower?.defaultContextAmount,
@@ -303,12 +401,17 @@ export async function screenDiverseMutationBatch({
       contextSource: normalizeContextItems(baseContextSource),
     });
     for (let step = 0; step < steps; step++) {
-      await baseline.grow();
+      await baselineParent.grow();
     }
-    parentFeatures = extractPhenotypeFeatureVector(baseline);
   }
+  const parentFeatures = (parentFlower?.cells?.length || 0) >= 4
+    ? extractPhenotypeFeatureVector(parentFlower)
+    : extractPhenotypeFeatureVector(baselineParent);
+  const parentSnapshot = exportFlowerSnapshot(baselineParent);
+  const parentFormLabel = classifyFormLabel(parentFeatures);
 
-  const candidates = [];
+  // Stage 1: fast screening of all poolSize candidates up to min(10, steps)
+  const stage1Candidates = [];
   for (let i = 0; i < poolSize; i++) {
     const candSeed = Math.floor(rng.next() * 0xffffffff);
     const candRng = new DeterministicRng(`cand:${seed}:${i}:${candSeed}`);
@@ -327,7 +430,8 @@ export async function screenDiverseMutationBatch({
     const rawContext = mutateContext && typeof createContextForIndex === 'function'
       ? createContextForIndex(i, candRng, baseContextSource)
       : baseContextSource;
-    const candidateContext = normalizeContextItems(rawContext);
+    const resolvedRawContext = rawContext?.length ? rawContext : baseContextSource;
+    const candidateContext = normalizeContextItems(resolvedRawContext);
 
     const candidateFlower = new Flower(candidateGenotype, {
       contextMode: parentFlower?.contextMode,
@@ -337,28 +441,62 @@ export async function screenDiverseMutationBatch({
       contextSource: candidateContext,
     });
 
-    for (let step = 0; step < steps; step++) {
+    for (let step = 0; step < stage1Steps; step++) {
       await candidateFlower.grow();
     }
 
-    const features = extractPhenotypeFeatureVector(candidateFlower);
-    const parentDistance = featureDistance(features, parentFeatures);
-    candidates.push({
+    const stage1Features = extractPhenotypeFeatureVector(candidateFlower);
+    const stage1Distance = featureDistance(stage1Features, parentFeatures);
+    const stage1Cells = candidateFlower.cells.length;
+    const stage1Viability = (stage1Cells >= 10 ? 2.0 : stage1Cells >= 5 ? 1.0 : 0)
+      + Math.min(1.0, stage1Cells / 16);
+    stage1Candidates.push({
       index: i,
       flower: candidateFlower,
       genotype: candidateGenotype,
       genotypeHex: candidateGenotype.toHexString(),
       contextSource: candidateContext,
-      features,
-      cellCount: candidateFlower.cells.length,
-      parentDistance,
+      features: stage1Features,
+      cellCount: stage1Cells,
+      parentDistance: stage1Distance,
+      stage1Score: stage1Viability * 0.65 + stage1Distance * 1.2,
     });
   }
 
-  const viable = candidates.filter((candidate) => candidate.cellCount >= 4);
-  const viablePool = viable.length > 0
-    ? viable
-    : [...candidates].sort((a, b) => b.cellCount - a.cellCount || b.parentDistance - a.parentDistance);
+  const finalists = [...stage1Candidates]
+    .sort((a, b) => b.stage1Score - a.stage1Score || b.cellCount - a.cellCount || a.index - b.index)
+    .slice(0, finalistCount);
+
+  // Stage 2: grow finalists to full previewAge plus up to 6 catch-up steps for sub-12-cell genotypes
+  for (const candidate of finalists) {
+    for (let step = stage1Steps; step < steps; step++) {
+      await candidate.flower.grow();
+    }
+    let catchupSteps = 0;
+    while (candidate.flower.cells.length < 12 && catchupSteps < 6) {
+      await candidate.flower.grow();
+      catchupSteps++;
+    }
+    candidate.features = extractPhenotypeFeatureVector(candidate.flower);
+    candidate.cellCount = candidate.flower.cells.length;
+    candidate.parentDistance = featureDistance(candidate.features, parentFeatures);
+  }
+
+  const mature12 = finalists.filter((candidate) => candidate.cellCount >= 12);
+  const mature10 = finalists.filter((candidate) => candidate.cellCount >= 10);
+  const viable = finalists.filter((candidate) => candidate.cellCount >= 4);
+  let viablePool;
+  if (mature12.length >= targetCount) {
+    viablePool = mature12;
+  } else if (mature10.length >= targetCount) {
+    viablePool = mature10;
+  } else {
+    const matureSet = new Set(mature10);
+    const supplemental = (viable.length > 0 ? viable : finalists)
+      .filter((candidate) => !matureSet.has(candidate))
+      .sort((a, b) => b.cellCount - a.cellCount || b.parentDistance - a.parentDistance || a.index - b.index);
+    viablePool = [...mature10, ...supplemental];
+  }
 
   // Filter near-clones of the parent and pairwise near-clones
   const distinctPool = [];
@@ -374,22 +512,54 @@ export async function screenDiverseMutationBatch({
   }
 
   const samplingPool = [...distinctPool];
+  const inPool = new Set(samplingPool);
   if (samplingPool.length < targetCount) {
-    nearClones.sort((a, b) => b.parentDistance - a.parentDistance);
+    nearClones.sort((a, b) => (
+      (b.cellCount >= 10 ? 1 : 0) - (a.cellCount >= 10 ? 1 : 0)
+      || b.cellCount - a.cellCount
+      || b.parentDistance - a.parentDistance
+    ));
     for (const candidate of nearClones) {
       if (samplingPool.length >= targetCount) break;
+      if (inPool.has(candidate)) continue;
       samplingPool.push(candidate);
+      inPool.add(candidate);
+    }
+  }
+  if (samplingPool.length < targetCount) {
+    const remaining = [...finalists]
+      .filter((candidate) => !inPool.has(candidate))
+      .sort((a, b) => b.cellCount - a.cellCount || b.parentDistance - a.parentDistance || a.index - b.index);
+    for (const candidate of remaining) {
+      if (samplingPool.length >= targetCount) break;
+      samplingPool.push(candidate);
+      inPool.add(candidate);
     }
   }
 
-  const selected = selectFarthestPointKMedoids(samplingPool, targetCount, rng);
+  const selected = selectFarthestPointKMedoids(samplingPool, Math.min(targetCount, samplingPool.length), rng)
+    .map((candidate) => {
+      const delta = describePhenotypeDelta(parentFeatures, candidate.features, {
+        isHybrid,
+        cellCount: candidate.cellCount,
+      });
+      return {
+        ...candidate,
+        snapshot: exportFlowerSnapshot(candidate.flower),
+        traitBadges: delta.traitBadges,
+        noveltyPercent: delta.noveltyPercent,
+        formLabel: delta.formLabel,
+      };
+    });
 
   return {
     selected,
-    candidates,
-    poolSize: candidates.length,
+    candidates: finalists,
+    poolSize: stage1Candidates.length,
     viableCount: viable.length,
     filteredNearClones: nearClones.length,
     parentFeatures,
+    parentSnapshot,
+    parentFormLabel,
   };
 }

@@ -17,6 +17,7 @@ vi.mock('../../api/_utils/http.js', async (importOriginal) => {
 import botHandler from '../../api/bot';
 import gameHandler from '../../api/game';
 import syncHandler from '../../api/sync';
+import flowerRendererSource from '../../src/components/FlowerRenderer.vue?raw';
 import { CHAIN_LINK_SOURCE, deriveLineagePermissions } from '../../src/contracts/lineage.js';
 import { MINTED_FLOWER_PREVIEW_BUCKET, flowerPreviewStoragePath } from '../../src/contracts/preview.js';
 import { isCompleteUserSnapshot, userSnapshotParts } from '../../src/contracts/userState.js';
@@ -26,6 +27,7 @@ import { Flower } from '../../src/flower/flower.js';
 import { Gene, Genotype } from '../../src/flower/genotype.js';
 import { screenDiverseMutationBatch } from '../../src/flower/phenotypeSelection.js';
 import { PhysicsXPBD } from '../../src/flower/physicsXPBD.js';
+import { MORPHOGENESIS_ENGINE_VERSION, exportFlowerSnapshot } from '../../src/flower/specimenSnapshot.js';
 import { createDevelopmentSession } from '../../src/store/devSession.js';
 
 async function invokeJson(
@@ -344,5 +346,43 @@ describe('V2 morphogenesis, selection, security & economy regressions', () => {
     });
     expect(attached.bankedPollen).toBe(0);
     expect(session.auxState().bankedPollen).toBe(0);
+  });
+
+  it('stamps morphogenesisVersion 2, emits 8 mature trait-tagged candidates, and wires streamUpdates in FlowerRenderer', async () => {
+    expect(MORPHOGENESIS_ENGINE_VERSION).toBe(2);
+    expect(flowerRendererSource).toMatch(/streamUpdates:\s*\{\s*type:\s*Boolean,\s*default:\s*true/);
+    expect(flowerRendererSource).toMatch(/streamUpdates:\s*props\.streamUpdates\s*!==\s*false\s*&&\s*initialGrowSteps\s*<=\s*2/);
+    expect(flowerRendererSource).toMatch(/const streamUpdates = options\?\.streamUpdates !== false && props\.streamUpdates !== false && steps <= 2/);
+
+    ChemicalRegistry.clear();
+    const parent = new Flower(new Genotype([
+      new Gene(8, 'TGTGGAGG'),
+      new Gene(8, 'TGGAGAGG'),
+      new Gene(8, 'AAATGAGG'),
+      new Gene(8, 'GGTGGAGA'),
+      new Gene(8, 'CCATGGGA'),
+      new Gene(8, 'GTACGTGG'),
+    ]));
+    for (let i = 0; i < 10; i++) await parent.grow();
+    const exported = exportFlowerSnapshot(parent);
+    expect(exported.morphogenesisVersion).toBe(2);
+
+    const screened = await screenDiverseMutationBatch({
+      parentFlower: parent,
+      count: 8,
+      screenPoolSize: 12,
+      previewAge: 16,
+      stride: 'explore',
+      seed: 31,
+    });
+    expect(screened.selected.length).toBe(8);
+    expect(screened.parentSnapshot?.morphogenesisVersion).toBe(2);
+    for (const item of screened.selected) {
+      expect(item.cellCount).toBeGreaterThanOrEqual(4);
+      expect(Array.isArray(item.traitBadges)).toBe(true);
+      expect(item.traitBadges.length).toBeGreaterThanOrEqual(1);
+      expect(typeof item.noveltyPercent).toBe('number');
+      expect(item.snapshot?.morphogenesisVersion).toBe(2);
+    }
   });
 });

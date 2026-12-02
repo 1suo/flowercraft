@@ -46,8 +46,8 @@ export function newestGardenTarget(...candidates) {
 }
 
 export const GARDEN_GEOMETRY_CACHE_VERSION = 2;
-export const GARDEN_RELAXATION_VERSION = 'xpbd-cpu-1';
-export const GARDEN_RENDERER_VERSION = 'baked-mesh-1';
+export const GARDEN_RELAXATION_VERSION = 'xpbd-morph-v2';
+export const GARDEN_RENDERER_VERSION = 'baked-mesh-v2';
 
 const digest = (value) => {
   let left = 0x811c9dc5;

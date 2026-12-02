@@ -4,6 +4,7 @@ import { Flower } from './flower.js';
 import { Genotype } from './genotype.js';
 
 export const SPECIMEN_SNAPSHOT_VERSION = 1;
+export const MORPHOGENESIS_ENGINE_VERSION = 2;
 const MAX_CELLS = 30_000;
 const MAX_EDGES = 60_000;
 const MAX_MOLECULES = 120_000;
@@ -142,6 +143,7 @@ export function exportFlowerSnapshot(flower) {
   });
   return validateSpecimenSnapshot({
     version: SPECIMEN_SNAPSHOT_VERSION,
+    morphogenesisVersion: MORPHOGENESIS_ENGINE_VERSION,
     genotypeHex: flower.genotype.toHexString(),
     age: flower.age,
     contextMode: flower.contextMode,

@@ -19,7 +19,8 @@ const REACTION_MOLECULE_LIMIT = 4;
 const REACTION_TRANSITION_LIMIT = 4;
 const REACTION_INTERACTION_LIMIT = 3;
 const REACTION_COOLDOWN_TICKS = 6;
-const GROWTH_COOLDOWN_TICKS = 4;
+const EARLY_GROWTH_COOLDOWN_TICKS = 2;
+const MATURE_GROWTH_COOLDOWN_TICKS = 3;
 const CHEMICAL_TRACE_AMOUNT = 0.001;
 const MIN_HOMODIMER_AMOUNT = 0.05;
 const MOTIF_PALETTE_FEATURE_LIMIT = 24;
@@ -51,6 +52,17 @@ function clamp01(value) {
 function clampRange(value, min, max) {
   if (!Number.isFinite(value)) return min;
   return Math.max(min, Math.min(max, value));
+}
+
+function normalizeMorphogenesis(morphogenesis = null) {
+  const restScale = clampRange(Number.isFinite(morphogenesis?.restScale) ? morphogenesis.restScale : 1, 0.50, 1.90);
+  const anisotropy = clampRange(Number.isFinite(morphogenesis?.anisotropy) ? morphogenesis.anisotropy : 0, -0.75, 0.85);
+  const curvature = clampRange(Number.isFinite(morphogenesis?.curvature) ? morphogenesis.curvature : 0, -0.90, 0.90);
+  const rawAngle = Number(morphogenesis?.divisionAngle);
+  const divisionAngle = Number.isFinite(rawAngle)
+    ? ((rawAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
+    : 0;
+  return { restScale, anisotropy, curvature, divisionAngle };
 }
 
 function normalizePolarity(vector) {
@@ -1211,21 +1223,23 @@ export class Cell {
 
   quoteGrowthPayment(action = "") {
     const cost = this.getTopologyActionCost(action);
-    if ((this.metrics.age || 0) < 2 || (this.metrics.age || 0) - (this.lastGrowthAge ?? -Infinity) < GROWTH_COOLDOWN_TICKS) {
+    const age = this.metrics.age || 0;
+    const growthCooldown = age < 12 ? EARLY_GROWTH_COOLDOWN_TICKS : MATURE_GROWTH_COOLDOWN_TICKS;
+    if (age < 1 || age - (this.lastGrowthAge ?? -Infinity) < growthCooldown) {
       return { cost, required: Infinity, entries: [], affordable: false, quotedAtAge: this.metrics.age };
     }
     const encoded = String(action).startsWith("R4R")
       ? String(action).slice(3).split("").map((char) => Number.parseInt(char || "0", 36) || 0)
       : [];
     const allocationHint = 1 + ((encoded[3] || 0) % 3);
-    const required = 0.2 + cost * (0.8 + allocationHint * 0.35);
+    const required = 0.015 + cost * (0.07 + allocationHint * 0.03);
     const resources = [];
     for (const [id, item] of this.chemicalContext.entries()) {
       const traits = item.chemical?.getTraitVector?.() || traitVectorFromDescriptor(item.chemical?.getDescriptor?.() || 0n);
       const quality = clamp01(0.34 * traits[0] + 0.24 * traits[3] + 0.18 * traits[7] + 0.24 * traits[15]);
       const reserve = this.getGrowthReserveAmount(item.chemical, item.amount);
       const spendableAmount = Math.max(0, item.amount - reserve);
-      resources.push({ id, item, quality, reserve, spendableAmount, contribution: spendableAmount * Math.max(0.05, quality) });
+      resources.push({ id, item, quality, reserve, spendableAmount, contribution: spendableAmount * Math.max(0.24, quality) });
     }
     resources.sort((a, b) => b.contribution - a.contribution
       || structuralKeyOf(a.item.chemical).localeCompare(structuralKeyOf(b.item.chemical))
@@ -1234,7 +1248,7 @@ export class Cell {
     let remaining = required;
     for (const resource of resources) {
       if (remaining <= 0.000001) break;
-      const unit = Math.max(0.05, resource.quality);
+      const unit = Math.max(0.24, resource.quality);
       const amount = Math.min(resource.spendableAmount, remaining / unit);
       if (amount <= 0) continue;
       entries.push({ id: resource.id, amount, structuralKey: structuralKeyOf(resource.item.chemical) });
@@ -1292,7 +1306,7 @@ export class Cell {
       const localDegree = this.getTopologyByte(0) / 24;
       const quote = this.quoteGrowthPayment(data.args?.action);
       const potential = this.getGrowthPotential(localDegree);
-      if (!quote.affordable || potential < quote.cost * 0.60) {
+      if (!quote.affordable || potential < quote.cost * 0.52) {
         return { added: [], removed: [], gated: true, growthPotential: potential, growthCost: quote.cost, resourceRequired: quote.required };
       }
       data.args.growthPayment = quote;
@@ -1391,10 +1405,13 @@ export class Cell {
       this.lastExecution = this.vm.run(gene, this.currentGeneContract);
       this.expressionCursor = geneIndex;
     }
+    this.morphogenesis = normalizeMorphogenesis(this.morphogenesis);
 
     // 2. REACT: Deterministic background reactions
     const reactivity = this._tickDescriptorCache[2] / 255;
-    if (reactivity > 0.1 && (this.metrics.age + this.id) % 8 === 0 && this.lastReactionAge !== this.metrics.age) {
+    const canopyExposure = clamp01(this.boundaryExposure?.canopy ?? 0.5);
+    const reactionPeriod = canopyExposure > 0.55 ? 4 : 8;
+    if (reactivity > 0.08 && (this.metrics.age + this.id) % reactionPeriod === 0 && this.lastReactionAge !== this.metrics.age) {
       this.reactInternal();
     }
 
@@ -1450,14 +1467,19 @@ export class Cell {
   getReactionEnvironment(request = null) {
     const temperatureC = Number.isFinite(this.environment?.temperature) ? this.environment.temperature : 25;
     const canopy = clamp01(this.boundaryExposure?.canopy ?? 0.5);
+    const root = clamp01(this.boundaryExposure?.root ?? 1);
     const lightDrive = clamp01(this.environment?.light ?? (0.25 + 0.75 * canopy));
+    const photoDrive = clamp01(0.55 * lightDrive + 0.45 * canopy);
+    const basePhotoCatalysis = 0.08 + 0.48 * Math.pow(photoDrive, 1.35) * (1 - 0.45 * root);
     const view = this.getChemistryView();
     return {
-      temperatureK: temperatureC + 273.15 + (canopy - 0.5) * 8,
-      catalyticDrive: clamp01((request?.catalyticDrive || 0) * (0.75 + 0.25 * lightDrive)),
+      temperatureK: temperatureC + 273.15 + (canopy - 0.5) * 28,
+      catalyticDrive: clamp01((request?.catalyticDrive || 0) * (0.65 + 0.35 * lightDrive) + basePhotoCatalysis),
+      catalyticHelp: basePhotoCatalysis * 0.6,
+      availableEnergy: clamp01(0.28 + 0.52 * photoDrive + (request?.catalyticDrive || 0) * 0.18),
       fieldAlignment: view.field,
       pressure: view.saturationPressure,
-      strainTolerance: 0.18,
+      strainTolerance: 0.18 + 0.14 * photoDrive,
     };
   }
 
@@ -1491,12 +1513,18 @@ export class Cell {
 
   requestReaction(request = null) {
     if (this.chemicalContext.size === 0) return null;
-    if ((this.metrics.age || 0) - (this.lastReactionAttemptAge ?? -Infinity) < REACTION_COOLDOWN_TICKS) return null;
+    const canopy = clamp01(this.boundaryExposure?.canopy ?? 0.5);
+    const root = clamp01(this.boundaryExposure?.root ?? 1);
+    const lightDrive = clamp01(this.environment?.light ?? (0.25 + 0.75 * canopy));
+    const reactionCooldown = canopy > 0.55 ? 3 : REACTION_COOLDOWN_TICKS;
+    if ((this.metrics.age || 0) - (this.lastReactionAttemptAge ?? -Infinity) < reactionCooldown) return null;
     if (request?.contract && this.evaluateChemicalReceptor(request.contract, request.lobeIndex) < 0.16) return null;
     this.lastReactionAttemptAge = this.metrics.age;
     const molecules = this.getReactionMoleculeCandidates(request);
     if (molecules.length === 0) return null;
     const env = this.getReactionEnvironment(request);
+    const canopyDrive = clamp01((canopy * 0.6 + lightDrive * 0.4 - 0.35) / 0.65);
+    const rootDrive = clamp01((root - 0.45) / 0.55);
     const unaryCandidates = [];
     const bimolecularCandidates = [];
     const collect = (left, right = null, targetList, bimolecularOnly = false) => {
@@ -1511,6 +1539,20 @@ export class Cell {
         const order = (transition.bondType || 0) + 1;
         const direction = transition.operator === "BOND_FORM" || transition.operator === "SYNTHESIS" ? 1
           : transition.operator === "BOND_BREAK" || transition.operator === "FRAGMENTATION" ? -1 : 0;
+        const isCyclization = transition.operator === "BOND_FORM";
+        const isChargeShift = transition.operator === "CHARGE_TRANSFER";
+        const photoBiosynthesisBias = canopyDrive * (
+          direction === 1
+            ? (0.28 + (isCyclization ? 0.14 : 0) + (order - 1) * 0.16)
+            : isChargeShift
+              ? 0.14
+              : direction === -1
+                ? -0.14
+                : 0
+        );
+        const rootCatabolismBias = rootDrive * (
+          direction === -1 ? 0.22 : direction === 1 ? -0.08 : 0.04
+        );
         const bias = request ? 1 - Math.abs(direction - (request.bondDeltaBias || 0)) * 0.18 : 1;
         const orderBias = request ? 1 - Math.abs(order - (request.bondOrderPreference || 1)) * 0.08 : 1;
         const propensity = right
@@ -1526,7 +1568,9 @@ export class Cell {
             + (right?.affinity || left.affinity) * 0.10
             + bias * 0.08
             + orderBias * 0.04
-            + propensity,
+            + propensity
+            + photoBiosynthesisBias
+            + rootCatabolismBias,
         });
       }
     };
@@ -1882,7 +1926,7 @@ export class Cell {
       }
       if (targetTotal <= 0) continue;
 
-      const totalToTransfer = Math.min(item.amount, item.amount * transferStrength * transferability * 0.14);
+      const totalToTransfer = Math.min(item.amount, item.amount * transferStrength * transferability * 0.24);
       if (totalToTransfer <= 0.000001) continue;
       const registeredChemical = ChemicalRegistry.isCanonical(item.chemical) ? item.chemical : null;
       let moved = 0;
@@ -2025,7 +2069,7 @@ export class Cell {
     daughter.membraneGate = clampRange(this.membraneGate ?? 1, 0.15, 2.0);
     daughter.polarTransportBias = clampRange(this.polarTransportBias ?? 0, -0.65, 0.65);
     daughter.boundaryExposure = { ...(this.boundaryExposure || { root: 1, canopy: 0.5, surface: 0.5 }) };
-    daughter.morphogenesis = { ...(this.morphogenesis || { restScale: 1, anisotropy: 0, curvature: 0, divisionAngle: 0 }) };
+    daughter.morphogenesis = normalizeMorphogenesis(this.morphogenesis);
     this.updateDescriptor();
     
     daughter._neighborCacheValid = false;

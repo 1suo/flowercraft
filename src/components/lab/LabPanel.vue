@@ -2,6 +2,7 @@
   <div class="lab-panel-container absolute inset-0 pointer-events-none font-mono text-white select-none overflow-hidden">
     <div v-if="workflowMode !== 'normal'" class="workflow-indicator"><Sparkles v-if="workflowMode === 'mutation'" :size="12" /><Dices v-else-if="workflowMode === 'new-lineage'" :size="12" /><FlaskConical v-else :size="12" />{{ workflowTitle }}</div>
     <div v-if="showStats" class="lab-stats-panels">
+      <div v-if="formSummary" class="morphology-chip fc-stat">{{ formSummary }}</div>
       <div class="stat-card fc-stat stat-number">
         <span>CELLS</span>
         <strong>{{ stats.rootCellCount ?? stats.cellCount }}</strong>
@@ -374,6 +375,98 @@ function percent(value) {
 }
 
 const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore.mutationRangeEnd));
+
+function describeEmergentForm(cells = [], stats = {}) {
+  const list = Array.isArray(cells) ? cells : [];
+  if (list.length > 0) {
+    let sumCurvature = 0;
+    let sumScale = 0;
+    let sumAniso = 0;
+    let morphCount = 0;
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let colorCount = 0;
+    for (const cell of list) {
+      const morph = cell?.morphogenesis;
+      if (morph && typeof morph === 'object') {
+        sumCurvature += Number(morph.curvature) || 0;
+        sumScale += Number.isFinite(Number(morph.restScale)) ? Number(morph.restScale) : 1;
+        sumAniso += Number(morph.anisotropy) || 0;
+        morphCount += 1;
+      }
+      const c = cell?.color?.metabolic || cell?.metabolicColor;
+      if (Array.isArray(c) && c.length >= 3) {
+        sumR += Number(c[0]) || 0;
+        sumG += Number(c[1]) || 0;
+        sumB += Number(c[2]) || 0;
+        colorCount += 1;
+      }
+    }
+    const parts = [];
+    if (morphCount > 0) {
+      const meanCurv = sumCurvature / morphCount;
+      const meanScale = sumScale / morphCount;
+      const meanAniso = sumAniso / morphCount;
+      const shapeWord = meanCurv > 0.11 ? 'Cupped'
+        : meanCurv < -0.11 ? 'Flared'
+        : Math.abs(meanAniso) > 0.14 ? 'Elongated'
+        : meanScale > 1.08 ? 'Broad'
+        : meanScale < 0.92 ? 'Compact'
+        : 'Planar';
+      parts.push(shapeWord);
+    }
+    if (colorCount > 0) {
+      const r = sumR / colorCount;
+      const g = sumG / colorCount;
+      const b = sumB / colorCount;
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      const chroma = maxC - minC;
+      let tone = '';
+      if (chroma < 0.08) tone = maxC > 0.65 ? 'Ivory' : 'Slate';
+      else if (r >= g && r >= b) tone = g > b + 0.12 ? 'Amber' : b > g + 0.08 ? 'Rose' : 'Crimson';
+      else if (g >= r && g >= b) tone = b > r + 0.1 ? 'Teal' : r > b + 0.12 ? 'Lime' : 'Emerald';
+      else tone = r > g + 0.08 ? 'Violet' : 'Cobalt';
+      parts.push(tone);
+    }
+    if (parts.length) return parts.join(' · ');
+  }
+  const morphStats = stats?.morphogenesis;
+  if (morphStats && typeof morphStats === 'object') {
+    const curv = Number(morphStats.curvature) || 0;
+    const scale = Number.isFinite(Number(morphStats.restScale)) ? Number(morphStats.restScale) : 1;
+    const aniso = Number(morphStats.anisotropy) || 0;
+    const shapeWord = curv > 0.11 ? 'Cupped'
+      : curv < -0.11 ? 'Flared'
+      : Math.abs(aniso) > 0.14 ? 'Elongated'
+      : scale > 1.08 ? 'Broad'
+      : scale < 0.92 ? 'Compact'
+      : 'Planar';
+    return stats?.colorLabel ? `${shapeWord} · ${stats.colorLabel}` : shapeWord;
+  }
+  return '';
+}
+
+const formSummary = computed(() => {
+  if (!props.showStats) return '';
+  if (props.stats?.formSummary) return String(props.stats.formSummary);
+  if (flowerStore.activeFormSummary) return String(flowerStore.activeFormSummary);
+  const node = lineageStore.selectedNode;
+  const flower = node?.flower;
+  if (props.workflowMode === 'normal' && flower?.formLabel) return String(flower.formLabel);
+  const cells = node?.specimen?.biology?.cells
+    || flower?.previewSpecimenSnapshot?.biology?.cells
+    || flower?.cells
+    || [];
+  const summary = describeEmergentForm(cells, props.stats);
+  if (summary) return summary;
+  const count = Number(props.stats?.rootCellCount ?? props.stats?.cellCount ?? 0);
+  const age = Number(props.stats?.age ?? 0);
+  if (count > 0 && count < 4) return 'Seedling';
+  if (count >= 4 && age > 0) return `Form · ${count}c`;
+  return '';
+});
 </script>
 
 <style scoped>
@@ -388,6 +481,7 @@ const rangeMax = computed(() => Math.max(1, props.genomeLength || 0, flowerStore
 .workflow-indicator { @apply pointer-events-none absolute left-1/2 z-[70] flex -translate-x-1/2 items-center gap-1 rounded-full border border-primary-500/25 bg-dark-950 px-3 py-1.5 font-mono text-[8px] uppercase tracking-wider text-primary-200 shadow-surface; top: var(--lab-mode-control-top, 13.25rem); }
 
 .stat-card { @apply pointer-events-auto flex h-10 min-w-0 flex-col justify-center px-2 py-1; }
+.morphology-chip { @apply pointer-events-auto col-span-2 flex h-6 w-full min-w-0 items-center truncate px-2 font-mono text-[8px] uppercase tracking-wider text-primary-200/90; }
 .stat-number { @apply w-full; }
 .stat-card > span,.stat-heading span { @apply truncate text-[7px] tracking-wide text-dark-500; }
 .stat-card > strong { @apply mt-0.5 truncate text-sm font-normal leading-none text-white; }

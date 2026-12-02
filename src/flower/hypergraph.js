@@ -647,10 +647,16 @@ export class Hypergraph {
       const c = pool[(spec.bytes.action[(index + 5) % spec.bytes.action.length] + index * 3 + 2) % pool.length];
       triangles.push([a, b, c]);
     }
+    const usedSlots = new Set();
+    for (const tri of triangles) {
+      for (const item of tri) {
+        if (typeof item === "string") usedSlots.add(item);
+      }
+    }
     return [{
       kind: `${binding.kind}:generic`,
       removeFaces: binding.removeFaces,
-      allocations,
+      allocations: allocations.filter((slot) => usedSlots.has(slot)),
       triangles,
     }];
   }
@@ -781,12 +787,19 @@ export class Hypergraph {
 
   prevalidateRewriteCandidate(candidate) {
     if (!candidate) return false;
-    if (this.vertexInfo.size + candidate.allocations.length > this.MAX_VERTICES) {
-      this.capacityBlockedRequired = Math.max(this.capacityBlockedRequired, candidate.allocations.length);
+    const usedSlots = new Set();
+    for (const rawTri of candidate.triangles || []) {
+      for (const item of rawTri) {
+        if (typeof item === "string") usedSlots.add(item);
+      }
+    }
+    const activeAllocations = (candidate.allocations || []).filter((slot) => usedSlots.has(slot));
+    if (this.vertexInfo.size + activeAllocations.length > this.MAX_VERTICES) {
+      this.capacityBlockedRequired = Math.max(this.capacityBlockedRequired, activeAllocations.length);
       return false;
     }
 
-    const allocated = new Map(candidate.allocations.map((slot, index) => [slot, this.maxVertexId + index + 1]));
+    const allocated = new Map(activeAllocations.map((slot, index) => [slot, this.maxVertexId + index + 1]));
     const resolve = (item) => (typeof item === "string" ? allocated.get(item) : item);
     const triangles = [];
     for (const rawTri of candidate.triangles || []) {
@@ -894,6 +907,10 @@ export class Hypergraph {
     const added = result.added?.length || 0;
     const removedFaces = candidate.removeFaces?.length || 0;
     const rhsFaces = result.rhsFaces || candidate.triangles?.length || 0;
+    const targetCurvature = Number(context?.targetCurvature ?? context?.rewriteDescriptor?.targetCurvature);
+    const idealValence = Number.isFinite(targetCurvature) && Math.abs(targetCurvature) > 0.15
+      ? Math.max(4.5, Math.min(7.8, 6 - targetCurvature * 2.4))
+      : 6;
     let valenceScore = 0;
     let valenceCount = 0;
     let overboundPenalty = 0;
@@ -901,7 +918,7 @@ export class Hypergraph {
     for (const vertex of affected) {
       const info = this.getVertexInfo(vertex);
       if (!info) continue;
-      valenceScore += Math.max(0, 1 - Math.abs(info.neighbors.size - 6) / 6);
+      valenceScore += Math.max(0, 1 - Math.abs(info.neighbors.size - idealValence) / 6);
       valenceCount++;
       for (const [pairKey, count] of pairCounts.entries()) {
         if (count <= 2) continue;
@@ -925,16 +942,23 @@ export class Hypergraph {
         : (spec?.rhs?.allocated || added);
     const allocationPenalty = Math.abs(added - expectedAdded) * 0.45;
 
-    const targetCurvature = Number(context?.targetCurvature ?? context?.rewriteDescriptor?.targetCurvature);
     const curvatureSteering = Number.isFinite(targetCurvature) && targetCurvature !== 0
       ? targetCurvature * (added > 0 ? 0.16 : -0.14) * ((kind.includes("face") || kind.includes("disk")) ? 1 : -0.75)
       : 0;
+    const anisotropy = Number(context?.anisotropy ?? context?.rewriteDescriptor?.anisotropy);
+    const anisoStrength = Number.isFinite(anisotropy) ? Math.min(1, Math.abs(anisotropy)) : 0;
+    const isDirectionalSplit = kind.includes("face") || kind.includes("pair");
     const divisionAngle = context?.divisionAngle ?? context?.rewriteDescriptor?.divisionAngle;
+    const directionalPhase = (spec?.rhs?.rotation || 0) * 2.0943951
+      + (spec?.lhs?.faceSelector || 0) * 0.1745329
+      + rhsFaces * 0.5235988
+      + removedFaces * 0.3490658;
+    const angleCos = Number.isFinite(divisionAngle) ? Math.cos(divisionAngle - directionalPhase) : 0;
     const angleSteering = Number.isFinite(divisionAngle)
-      ? 0.05 * Math.cos(
-        divisionAngle
-        - ((spec?.rhs?.rotation || 0) * 2.0943951 + (spec?.lhs?.faceSelector || 0) * 0.1745329 + rhsFaces * 0.5235988),
-      )
+      ? (0.05 + (isDirectionalSplit ? anisoStrength * 0.14 : anisoStrength * 0.04)) * angleCos
+      : 0;
+    const anisotropySplitBoost = isDirectionalSplit && anisoStrength > 0.1
+      ? anisoStrength * (0.08 + Math.max(0, angleCos) * 0.10)
       : 0;
 
     return (
@@ -945,6 +969,7 @@ export class Hypergraph {
       + requestedBias
       + curvatureSteering
       + angleSteering
+      + anisotropySplitBoost
       - spikePenalty
       - allocationPenalty
       - Math.min(0.25, overboundPenalty * 0.04)
@@ -975,12 +1000,19 @@ export class Hypergraph {
   }
 
   applyRewriteCandidate(candidate) {
-    if (this.vertexInfo.size + candidate.allocations.length > this.MAX_VERTICES) {
-      this.capacityBlockedRequired = Math.max(this.capacityBlockedRequired, candidate.allocations.length);
+    const usedSlots = new Set();
+    for (const tri of candidate.triangles || []) {
+      for (const item of tri) {
+        if (typeof item === "string") usedSlots.add(item);
+      }
+    }
+    const activeAllocations = (candidate.allocations || []).filter((slot) => usedSlots.has(slot));
+    if (this.vertexInfo.size + activeAllocations.length > this.MAX_VERTICES) {
+      this.capacityBlockedRequired = Math.max(this.capacityBlockedRequired, activeAllocations.length);
       return { added: [], removed: [] };
     }
 
-    const allocated = new Map(candidate.allocations.map((slot, index) => [slot, this.maxVertexId + index + 1]));
+    const allocated = new Map(activeAllocations.map((slot, index) => [slot, this.maxVertexId + index + 1]));
     const resolve = (item) => typeof item === "string" ? allocated.get(item) : item;
     const triangles = candidate.triangles.map((triangle) => triangle.map(resolve));
     if (triangles.some((triangle) => new Set(triangle).size !== 3)) return { added: [], removed: [] };

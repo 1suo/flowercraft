@@ -369,6 +369,7 @@ export class Chemical {
     this._descriptor = null; // BigUint64 bit-packed properties
     this._structuralKey = null;
     this._ecologySummary = null;
+    this._serializedCache = null;
     this.position = { x: 0, y: 0, z: 0 };
   }
 
@@ -635,6 +636,7 @@ export class Chemical {
     this._descriptor = null; 
     this._structuralKey = null;
     this._ecologySummary = null;
+    this._serializedCache = null;
   }
 
   initTopology() {
@@ -3239,22 +3241,30 @@ export class Chemical {
     };
   }
   serialize() {
+    if (!this._serializedCache) {
+      this._serializedCache = {
+        notation: this.generateRationalNotation(2),
+        nodes: this.nodes.map((n) => ({
+          atomId: n.atomId,
+          id: n.id,
+          type: n.type,
+          charge: n.charge || 0,
+          x: n.x || 0,
+          y: n.y || 0,
+          z: n.z || 0,
+          chirality: n.chirality || 0,
+        })),
+        edges: this.edges.map((e) => ({ a: e[0], b: e[1], type: e[2] || 0 })),
+      };
+    }
+    const cached = this._serializedCache;
     return {
       id: this.id,
       name: this.name,
-      notation: this.generateRationalNotation(2),
+      notation: cached.notation,
       position: { ...this.position },
-      nodes: this.nodes.map((n) => ({
-        atomId: n.atomId,
-        id: n.id,
-        type: n.type,
-        charge: n.charge || 0,
-        x: n.x || 0,
-        y: n.y || 0,
-        z: n.z || 0,
-        chirality: n.chirality || 0,
-      })),
-      edges: this.edges.map((e) => ({ a: e[0], b: e[1], type: e[2] || 0 })),
+      nodes: cached.nodes.map((n) => ({ ...n })),
+      edges: cached.edges.map((e) => ({ ...e })),
     };
   }
   setPosition(pos) {

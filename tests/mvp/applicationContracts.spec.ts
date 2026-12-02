@@ -266,7 +266,7 @@ describe('application data contracts', () => {
     const input = { userId: '7', nodeId: 'n1', contextId: 'c1', age: 4, biology };
     const identity = gardenGeometryCacheIdentity(input);
     const key = gardenGeometryCacheKey(input);
-    expect(identity).toMatchObject({ cacheVersion: 2, userId: '7', nodeId: 'n1', contextId: 'c1', age: 4, topologyId: expect.any(String), relaxationVersion: 'xpbd-cpu-1', rendererVersion: 'baked-mesh-1' });
+    expect(identity).toMatchObject({ cacheVersion: 2, userId: '7', nodeId: 'n1', contextId: 'c1', age: 4, topologyId: expect.any(String), relaxationVersion: 'xpbd-morph-v2', rendererVersion: 'baked-mesh-v2' });
     expect(gardenGeometryCacheKey({ ...input, biology: { ...biology, graph: { ...biology.graph, edges: [[0, 1, 2]] } } })).toBe(key);
     expect(gardenGeometryCacheKey({ ...input, contextId: 'c2' })).not.toBe(key);
     expect(gardenGeometryCacheKey({ ...input, age: 5 })).not.toBe(key);

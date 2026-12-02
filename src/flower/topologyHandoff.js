@@ -10,6 +10,17 @@ function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 
+export function hasActiveMorphogenesis(node) {
+  const morph = node?.morphogenesis;
+  if (!morph || typeof morph !== 'object') return false;
+  const restScale = Number.isFinite(morph.restScale) ? morph.restScale : 1;
+  const anisotropy = Number.isFinite(morph.anisotropy) ? morph.anisotropy : 0;
+  const curvature = Number.isFinite(morph.curvature) ? morph.curvature : 0;
+  return Math.abs(restScale - 1) > 1e-3
+    || Math.abs(anisotropy) > 1e-3
+    || Math.abs(curvature) > 1e-3;
+}
+
 export function readNodeMorphogenesis(node) {
   const morph = node?.morphogenesis;
   const pol = node?.polarity;
@@ -18,7 +29,7 @@ export function readNodeMorphogenesis(node) {
     y: finiteOr(pol?.y, 0),
     z: finiteOr(pol?.z, 0),
   };
-  if (!morph || typeof morph !== 'object') {
+  if (!hasActiveMorphogenesis(node)) {
     return {
       active: false,
       restScale: 1,
@@ -28,16 +39,12 @@ export function readNodeMorphogenesis(node) {
       polarity,
     };
   }
-  const restScale = Number.isFinite(morph.restScale) ? clamp(morph.restScale, 0.62, 1.55) : 1;
+  const restScale = Number.isFinite(morph.restScale) ? clamp(morph.restScale, 0.48, 1.92) : 1;
   const anisotropy = Number.isFinite(morph.anisotropy) ? clamp(morph.anisotropy, -1, 1) : 0;
   const curvature = Number.isFinite(morph.curvature) ? clamp(morph.curvature, -1.5, 1.5) : 0;
   const divisionAngle = Number.isFinite(morph.divisionAngle) ? morph.divisionAngle : 0;
-  const active = Math.abs(restScale - 1) > 1e-6
-    || Math.abs(anisotropy) > 1e-6
-    || Math.abs(curvature) > 1e-6
-    || Math.abs(divisionAngle) > 1e-6;
   return {
-    active,
+    active: true,
     restScale,
     anisotropy,
     curvature,
@@ -46,7 +53,52 @@ export function readNodeMorphogenesis(node) {
   };
 }
 
+export function computeMorphogeneticVolumeRelief(nodes = []) {
+  if (!Array.isArray(nodes) || nodes.length === 0) return 0;
+  let activeCount = 0;
+  let sumScale = 0;
+  let sumCurvature = 0;
+  let sumScaleDev2 = 0;
+  let sumCurv2 = 0;
+  let sumAniso2 = 0;
+  const scales = [];
+  const curvatures = [];
+
+  for (const node of nodes) {
+    const m = readNodeMorphogenesis(node);
+    if (m.active) activeCount++;
+    scales.push(m.restScale);
+    curvatures.push(m.curvature);
+    sumScale += m.restScale;
+    sumCurvature += m.curvature;
+    sumScaleDev2 += (m.restScale - 1) ** 2;
+    sumCurv2 += m.curvature ** 2;
+    sumAniso2 += m.anisotropy ** 2;
+  }
+
+  if (activeCount === 0) return 0;
+
+  const n = nodes.length;
+  const meanScale = sumScale / n;
+  const meanCurvature = sumCurvature / n;
+  let scaleVar = 0;
+  let curvVar = 0;
+  for (let i = 0; i < n; i++) {
+    scaleVar += (scales[i] - meanScale) ** 2;
+    curvVar += (curvatures[i] - meanCurvature) ** 2;
+  }
+  const scaleStd = Math.sqrt(scaleVar / n);
+  const curvStd = Math.sqrt(curvVar / n);
+  const scaleMag = Math.sqrt(sumScaleDev2 / n);
+  const curvMag = Math.sqrt(sumCurv2 / n);
+  const anisoMag = Math.sqrt(sumAniso2 / n);
+
+  const signal = scaleMag * 0.65 + scaleStd * 0.95 + curvMag * 0.60 + curvStd * 0.85 + anisoMag * 0.35;
+  return clamp(signal * 0.80, 0, 0.80);
+}
+
 export function computeMorphogeneticEdgeRestLength(nodeA, nodeB, linkDistance = PHYSICS_CONFIG.linkDistance) {
+  if (!hasActiveMorphogenesis(nodeA) && !hasActiveMorphogenesis(nodeB)) return linkDistance;
   const ma = readNodeMorphogenesis(nodeA);
   const mb = readNodeMorphogenesis(nodeB);
   if (!ma.active && !mb.active) return linkDistance;
@@ -55,7 +107,7 @@ export function computeMorphogeneticEdgeRestLength(nodeA, nodeB, linkDistance = 
   const meanAnisotropy = (ma.anisotropy + mb.anisotropy) * 0.5;
   let directionalAnisotropyFactor = 1;
 
-  if (Math.abs(meanAnisotropy) > 1e-6) {
+  if (Math.abs(meanAnisotropy) > 1e-3) {
     const dx = finiteOr(nodeB?.x) - finiteOr(nodeA?.x);
     const dy = finiteOr(nodeB?.y) - finiteOr(nodeA?.y);
     const dz = finiteOr(nodeB?.z) - finiteOr(nodeA?.z);
@@ -78,22 +130,25 @@ export function computeMorphogeneticEdgeRestLength(nodeA, nodeB, linkDistance = 
       }
       const cosTheta = Math.min(1, Math.abs((dx * axis.x + dy * axis.y + dz * axis.z) / edgeLength));
       const alignment = 2 * cosTheta * cosTheta - 1;
-      directionalAnisotropyFactor = clamp(1 + meanAnisotropy * 0.35 * alignment, 0.62, 1.55);
+      directionalAnisotropyFactor = clamp(1 + meanAnisotropy * 0.68 * alignment, 0.55, 1.65);
     }
   }
 
-  return linkDistance * clamp(meanRestScale * directionalAnisotropyFactor, 0.62, 1.55);
+  return linkDistance * clamp(meanRestScale * directionalAnisotropyFactor, 0.48, 1.92);
 }
 
 export function computeMorphogeneticTriangleRestArea(nodeA, nodeB, nodeC, linkDistance = PHYSICS_CONFIG.linkDistance) {
   const baseArea = (Math.sqrt(3) / 4) * linkDistance * linkDistance;
+  if (!hasActiveMorphogenesis(nodeA) && !hasActiveMorphogenesis(nodeB) && !hasActiveMorphogenesis(nodeC)) {
+    return baseArea;
+  }
   const ma = readNodeMorphogenesis(nodeA);
   const mb = readNodeMorphogenesis(nodeB);
   const mc = readNodeMorphogenesis(nodeC);
   if (!ma.active && !mb.active && !mc.active) return baseArea;
 
   const meanScale = (ma.restScale + mb.restScale + mc.restScale) / 3;
-  const areaScale = clamp(meanScale * meanScale, 0.3844, 2.4025);
+  const areaScale = clamp(meanScale * meanScale, 0.24, 3.65);
   return baseArea * areaScale;
 }
 
@@ -105,6 +160,17 @@ export function computeMorphogeneticHingeRest(
   linkedOpposites,
   linkDistance = PHYSICS_CONFIG.linkDistance,
 ) {
+  if (
+    !hasActiveMorphogenesis(nodeA)
+    && !hasActiveMorphogenesis(nodeB)
+    && !hasActiveMorphogenesis(nodeE0)
+    && !hasActiveMorphogenesis(nodeE1)
+  ) {
+    return {
+      restLength: linkedOpposites ? linkDistance : Math.sqrt(3) * linkDistance,
+      curvature: 0,
+    };
+  }
   const ma = readNodeMorphogenesis(nodeA);
   const mb = readNodeMorphogenesis(nodeB);
   const m0 = readNodeMorphogenesis(nodeE0);
@@ -115,12 +181,13 @@ export function computeMorphogeneticHingeRest(
       curvature: 0,
     };
   }
-  const meanScale = clamp((ma.restScale + mb.restScale + m0.restScale + m1.restScale) * 0.25, 0.62, 1.55);
+  const meanScale = clamp((ma.restScale + mb.restScale + m0.restScale + m1.restScale) * 0.25, 0.48, 1.92);
   const meanCurvature = clamp((ma.curvature + mb.curvature + m0.curvature + m1.curvature) * 0.25, -1.5, 1.5);
+  const absCurvature = Math.abs(meanCurvature);
   const flatDistance = linkedOpposites
     ? computeMorphogeneticEdgeRestLength(nodeA, nodeB, linkDistance)
     : Math.sqrt(3) * linkDistance * meanScale;
-  const modulation = clamp(1 - 0.28 * Math.abs(meanCurvature), 0.68, 1.04);
+  const modulation = clamp(1 - 0.42 * absCurvature, 0.52, 1.06);
   return {
     restLength: flatDistance * modulation,
     curvature: meanCurvature,
@@ -374,6 +441,19 @@ function markGrowthPatch(graph, previousGraph, neighborDepth = 2) {
   });
 }
 
+function applyMorphogeneticSeedBias(node, baseDir) {
+  if (!hasActiveMorphogenesis(node)) return { dir: baseDir, scale: 1 };
+  const morph = readNodeMorphogenesis(node);
+  const scale = clamp(finiteOr(node?.morphogenesis?.restScale, morph.restScale), 0.55, 1.65);
+  let dir = baseDir;
+  const polarityLength = vecLength(morph.polarity);
+  if (polarityLength > 1e-6 && Math.abs(morph.anisotropy) > 1e-3) {
+    const polarityUnit = vecScale(morph.polarity, 1 / polarityLength);
+    dir = vecNormalize(vecAdd(baseDir, vecScale(polarityUnit, morph.anisotropy * 0.28)), baseDir);
+  }
+  return { dir, scale };
+}
+
 function seedMissingGraphPositions(graph) {
   const adjacency = new Map(graph.nodes.map((node) => [node.id, new Set()]));
   for (const link of graph.links || []) {
@@ -402,10 +482,11 @@ function seedMissingGraphPositions(graph) {
       const center = positionedCenter(graph.nodes);
       const faceNormal = orientedIncidentNormal(node.id, nodeById, graph.indices || [], center, indexToId);
       const radial = vecNormalize(vecSub(centroid, center), deterministicUnitVector(node.id));
-      const dir = faceNormal
+      const baseDir = faceNormal
         ? vecNormalize(vecAdd(faceNormal, vecScale(radial, 0.35)), faceNormal)
         : deterministicUnitVector(node.id);
-      const offset = PHYSICS_CONFIG.linkDistance * readNodeMorphogenesis(node).restScale * (neighbors.length >= 3 ? 0.58 : 0.9);
+      const { dir, scale } = applyMorphogeneticSeedBias(node, baseDir);
+      const offset = PHYSICS_CONFIG.linkDistance * scale * (neighbors.length >= 3 ? 0.58 : 0.9);
       node.x = centroid.x + dir.x * offset;
       node.y = centroid.y + dir.y * offset;
       node.z = centroid.z + dir.z * offset;
@@ -507,10 +588,11 @@ function applyGraphContinuity(graph, previousGraph) {
       }), { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 })
       : nearestPreservedNode(center, oldNodes);
     const radial = vecNormalize(vecSub(anchor, center), deterministicUnitVector(newNode.id));
-    const dir = faceNormal
+    const baseDir = faceNormal
       ? vecNormalize(vecAdd(faceNormal, vecScale(radial, 0.35)), faceNormal)
       : vecNormalize(deterministicOffset(newNode.id, anchor?.id || 0), radial);
-    const distance = PHYSICS_CONFIG.linkDistance * readNodeMorphogenesis(newNode).restScale * (connectedOldNodes.length >= 2 ? 0.62 : 0.9);
+    const { dir, scale } = applyMorphogeneticSeedBias(newNode, baseDir);
+    const distance = PHYSICS_CONFIG.linkDistance * scale * (connectedOldNodes.length >= 2 ? 0.62 : 0.9);
     newNode.x = finiteOr(anchor?.x) + dir.x * distance;
     newNode.y = finiteOr(anchor?.y) + dir.y * distance;
     newNode.z = finiteOr(anchor?.z) + dir.z * distance;
@@ -555,10 +637,10 @@ export function prepareTopologyHandoff(payload = {}, previousGraph = null) {
     maxScale = Math.max(maxScale, m.restScale);
   }
   const edgeMinLength = anyMorphogenesis
-    ? PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMinLength * Math.max(0.62, minScale * 0.75)
+    ? PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMinLength * Math.max(0.48, minScale * 0.72)
     : PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMinLength;
   const edgeMaxLength = anyMorphogenesis
-    ? PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMaxLength * Math.min(1.55, maxScale * 1.25)
+    ? PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMaxLength * Math.min(1.92, maxScale * 1.35)
     : PHYSICS_CONFIG.xpbd.gpuCollisionEdgeMaxLength;
 
   graph.indices = orientTriangleIndices(graph.nodes, graph.indices || []);

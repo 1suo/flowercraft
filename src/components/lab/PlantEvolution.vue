@@ -63,8 +63,25 @@
           aria-hidden="true"
         />
         <span v-if="tile.parent" class="mutation-parent-label">Parent</span>
-        <span v-else-if="choosingMutationId === tile.id" class="mutation-choice-loading" aria-hidden="true" />
+        <template v-else>
+          <div v-if="tileTraitBadges(tile).length" class="mutation-tile-badges" aria-hidden="true">
+            <span v-for="badge in tileTraitBadges(tile)" :key="badge" class="mutation-trait-chip">{{ badge }}</span>
+          </div>
+          <span v-if="tileNoveltyPercent(tile) > 0" class="mutation-novelty-badge" aria-hidden="true">+{{ tileNoveltyPercent(tile) }}%</span>
+          <span v-if="choosingMutationId === tile.id" class="mutation-choice-loading" aria-hidden="true" />
+        </template>
       </button>
+      <template v-if="screening && !mutationTiles.length">
+        <div
+          v-for="slot in 9"
+          :key="`screening-${slot}`"
+          class="mutation-tile mutation-tile-screening"
+          :class="{ 'mutation-tile-parent': slot === 5 }"
+          aria-hidden="true"
+        >
+          <span v-if="slot === 5" class="mutation-parent-label">Parent</span>
+        </div>
+      </template>
       <span v-if="onboardingActive" class="mutation-onboarding-progress">
         {{ Math.min(3, onboardingAcceptedGenerations) }}/3 selected
       </span>
@@ -170,6 +187,7 @@ const props = defineProps({
   autoGrowToAge: { type: Number, default: null },
   draftAutoGrowToAge: { type: Number, default: null },
   mutationMode: { type: Boolean, default: false },
+  screening: { type: Boolean, default: false },
   workflowMode: { type: String, default: 'normal' },
   mutationParams: { type: Object, default: null },
   genomeLength: { type: Number, default: 0 },
@@ -248,8 +266,17 @@ const mutationTiles = computed(() => {
     return tile;
   });
 });
-const mutationGridActive = computed(() => mutationTiles.value.length > 0);
+const mutationGridActive = computed(() => Boolean(props.mutationMode && (props.screening || mutationTiles.value.length > 0)));
+const tileTraitBadges = (tile: any): string[] => {
+  const badges = tile?.flower?.traitBadges;
+  return Array.isArray(badges) ? badges.filter(Boolean).slice(0, 2).map(String) : [];
+};
+const tileNoveltyPercent = (tile: any): number => {
+  const value = Number(tile?.flower?.noveltyPercent);
+  return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+};
 const mutationBatchStatus = computed(() => {
+  if (props.screening && !mutationTiles.value.length) return 'screening';
   if (mutationSurfaceState.value === 'failed') return 'failed';
   if (mutationSurfaceState.value === 'recovering' || mutationSurfaceState.value === 'idle') return 'recovering';
   const states = mutationTiles.value.map((tile) => mutationLifecycle.value[tile.id]?.status || 'preparing');
@@ -261,6 +288,7 @@ const mutationBatchStatus = computed(() => {
     : 'preparing';
 });
 const mutationBatchLabel = computed(() => {
+  if (props.screening && !mutationTiles.value.length) return 'Screening diverse phenotypes…';
   if (mutationSurfaceState.value === 'failed') return mutationSurfaceError.value || 'Graphics unavailable';
   if (mutationSurfaceState.value === 'recovering') return 'Recovering graphics';
   if (mutationBatchStatus.value === 'relaxing') return 'Settling shapes';
@@ -587,6 +615,22 @@ defineExpose({
 
 .mutation-parent-label {
   @apply pointer-events-none absolute left-2 top-2 rounded bg-black/65 px-1.5 py-0.5 font-mono text-[8px] uppercase text-primary-200;
+}
+
+.mutation-tile-screening {
+  @apply animate-pulse bg-white/[0.02];
+}
+
+.mutation-tile-badges {
+  @apply pointer-events-none absolute left-1 top-1 z-20 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-0.5;
+}
+
+.mutation-trait-chip {
+  @apply rounded border border-white/10 bg-black/70 px-1 py-[1px] font-mono text-[7px] uppercase leading-tight tracking-tight text-white/90;
+}
+
+.mutation-novelty-badge {
+  @apply pointer-events-none absolute bottom-1 right-1 z-20 rounded border border-primary-400/35 bg-primary-500/20 px-1 py-[1px] font-mono text-[7px] leading-tight text-primary-200;
 }
 
 .mutation-batch-state {

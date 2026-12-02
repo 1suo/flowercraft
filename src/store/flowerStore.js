@@ -121,7 +121,7 @@ export const useFlowerStore = defineStore("flower", () => {
   const customChemicals = ref([]);
   const contextMode = ref("autoinject");
   const contextFluxRate = ref(0.08);
-  const mutationAutoGrowAge = ref(10);
+  const mutationAutoGrowAge = ref(24);
   const mutationGeneRate = ref(0.35);
   const mutationOpcodeRate = ref(0.2);
   const mutationContextEnabled = ref(false);
@@ -129,6 +129,7 @@ export const useFlowerStore = defineStore("flower", () => {
   const lockShape = ref(false);
   const lockColor = ref(false);
   const secondaryParentNodeId = ref(null);
+  const activeFormSummary = ref("");
   const mutationRangeStart = ref(0);
   const mutationRangeEnd = ref(config.genotype.defaults.geneCount * config.genotype.defaults.geneLength);
   const contextMultiplier = ref(1);
@@ -386,6 +387,10 @@ export const useFlowerStore = defineStore("flower", () => {
     secondaryParentNodeId.value = nodeId ? String(nodeId) : null;
   };
 
+  const setActiveFormSummary = (summary) => {
+    activeFormSummary.value = typeof summary === "string" ? summary : "";
+  };
+
   const createMutatedContextSource = (baseSource, variantIndex = 0, options = {}) => {
     const rawBase = Array.isArray(baseSource) && baseSource.length
       ? baseSource
@@ -550,13 +555,104 @@ export const useFlowerStore = defineStore("flower", () => {
     return lastResult;
   };
 
+  let activeSelectionWorker = null;
+  let activeSelectionCancel = null;
+  let selectionWorkerSerial = 0;
+
+  const cancelMutationSelection = () => {
+    selectionWorkerSerial += 1;
+    if (activeSelectionWorker) {
+      try { activeSelectionWorker.terminate(); } catch {}
+      activeSelectionWorker = null;
+    }
+    if (activeSelectionCancel) {
+      const cancel = activeSelectionCancel;
+      activeSelectionCancel = null;
+      cancel();
+    }
+  };
+
+  const runSelectionInWorker = (payload) => {
+    if (typeof Worker === "undefined") return Promise.resolve(null);
+    return new Promise((resolve, reject) => {
+      let worker = null;
+      let settled = false;
+      const cleanup = () => {
+        if (activeSelectionWorker === worker) activeSelectionWorker = null;
+        if (activeSelectionCancel === cancel) activeSelectionCancel = null;
+        if (worker) {
+          worker.onmessage = null;
+          worker.onerror = null;
+          try { worker.terminate(); } catch {}
+          worker = null;
+        }
+      };
+      const cancel = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        const err = new Error("Mutation selection cancelled.");
+        err.name = "AbortError";
+        reject(err);
+      };
+      try {
+        worker = new Worker(
+          new URL("../flower/phenotypeSelectionWorker.js", import.meta.url),
+          { type: "module" },
+        );
+      } catch (error) {
+        reject(error);
+        return;
+      }
+      activeSelectionWorker = worker;
+      activeSelectionCancel = cancel;
+      worker.onmessage = (event) => {
+        const data = event?.data || {};
+        if (data.requestId != null && data.requestId !== payload.requestId) return;
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (data.error) {
+          reject(new Error(data.error));
+          return;
+        }
+        resolve(data.result ?? data);
+      };
+      worker.onerror = (event) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new Error(event?.message || "Phenotype selection worker failed."));
+      };
+      worker.postMessage(payload);
+    });
+  };
+
+  const attachSelectionMetadata = (list, parentSnapshot = null, parentFormLabel = "") => {
+    Object.defineProperty(list, "parentSnapshot", {
+      value: parentSnapshot || null,
+      enumerable: false,
+      configurable: true,
+    });
+    Object.defineProperty(list, "parentFormLabel", {
+      value: typeof parentFormLabel === "string" ? parentFormLabel : "",
+      enumerable: false,
+      configurable: true,
+    });
+    return list;
+  };
+
   const openMutationSelection = async (options = {}) => {
     const parentNode = options.parentNode || null;
     const parentFlower = options.parentFlower || parentNode?.flower || null;
     const parentGenotype = parentFlower?.genotype || null;
-    if (!parentGenotype) return [];
+    if (!parentGenotype) return attachSelectionMetadata([]);
+
+    cancelMutationSelection();
+    const currentSerial = selectionWorkerSerial;
 
     const count = Math.max(1, Math.min(16, Math.round(Number(options.count) || 8)));
+    const poolSize = Math.max(count, 16);
     const batchId = String(options.batchId || globalThis.crypto?.randomUUID?.() || Date.now());
     const lineageNodes = options.lineageNodes || {};
     const partnerId = options.secondaryParentNodeId ?? secondaryParentNodeId.value;
@@ -614,54 +710,112 @@ export const useFlowerStore = defineStore("flower", () => {
     const settings = getMutationSettings(parentGenotype.getLinearLength());
     const shapeLocked = options.lockShape ?? lockShape.value;
     const colorLocked = options.lockColor ?? lockColor.value;
+    const selectionSeed = `${batchId}:${parentNode?.id || "root"}`;
+    const resolvedPreviewAge = mutationAutoGrowAge.value;
+    const plainParentContextSource = cloneContextSource(baseContextSource) || [];
+    const childContextSources = mutateContext
+      ? Array.from({ length: poolSize }, (_, variantIndex) => cloneContextSource(createContextForIndex(variantIndex)) || [])
+      : null;
 
-    let screened = [];
-    try {
-      const loader = phenotypeSelectionModules["../flower/phenotypeSelection.js"];
-      const selectionModule = loader ? await loader() : null;
-      if (typeof selectionModule?.screenDiverseMutationBatch === "function") {
-        const screenParentFlower = {
-          genotype: parentGenotype,
-          genotypeHex: parentGenotype.toHexString(),
-          cells: parentFlower?.getCells?.() || parentFlower?.cells || [],
-          expressedGeneIndices: expressedSet.size ? expressedSet : (parentFlower?.expressedGeneIndices || null),
-          contextSource: baseContextSource,
+    let selectionResult = null;
+    let workerCancelled = false;
+    if (typeof Worker !== "undefined") {
+      try {
+        const workerPayload = {
+          requestId: `${batchId}:${currentSerial}`,
+          parentGenotypeHex: parentGenotype.toHexString(),
+          secondaryGenotypeHex: secondaryGenotype
+            ? (partnerNode?.genotypeHex || secondaryGenotype.toHexString())
+            : null,
+          parentContextSource: plainParentContextSource,
           contextMode: parentFlower?.contextMode || contextMode.value,
           contextFluxRate: parentFlower?.contextFluxRate ?? contextFluxRate.value,
           defaultContextAmount: parentFlower?.defaultContextAmount ?? defaultContextAmount.value,
           defaultContextCount: parentFlower?.defaultContextCount ?? defaultContextCount.value,
-          identityKey: parentFlower?.identityKey || parentNode?.id || "",
-        };
-        const screenSecondaryFlower = secondaryGenotype
-          ? {
-            ...(partnerNode?.flower || {}),
-            genotype: secondaryGenotype,
-            genotypeHex: partnerNode?.genotypeHex || secondaryGenotype.toHexString(),
-          }
-          : null;
-        const result = await selectionModule.screenDiverseMutationBatch({
-          parentFlower: screenParentFlower,
-          secondaryParentFlower: screenSecondaryFlower,
+          expressedGeneIndices: expressedSet.size
+            ? [...expressedSet]
+            : (parentFlower?.expressedGeneIndices ? [...parentFlower.expressedGeneIndices] : null),
           count,
-          previewAge: mutationAutoGrowAge.value,
+          screenPoolSize: poolSize,
+          previewAge: resolvedPreviewAge,
           stride: selectionStride,
           lockShape: shapeLocked,
           lockColor: colorLocked,
           mutateContext,
-          parentContextSource: baseContextSource,
-          createContextForIndex,
-          seed: `${batchId}:${parentNode?.id || "root"}`,
-        });
-        screened = Array.isArray(result)
-          ? result
-          : (Array.isArray(result?.selected) ? result.selected : (result?.candidates || []));
+          childContextSources,
+          seed: selectionSeed,
+        };
+        selectionResult = await runSelectionInWorker(workerPayload);
+      } catch (error) {
+        if (error?.name === "AbortError" || currentSerial !== selectionWorkerSerial) {
+          workerCancelled = true;
+        } else {
+          selectionResult = null;
+        }
       }
-    } catch {
-      screened = [];
     }
 
+    if (workerCancelled || currentSerial !== selectionWorkerSerial) {
+      return attachSelectionMetadata([]);
+    }
+
+    if (!selectionResult) {
+      try {
+        const loader = phenotypeSelectionModules["../flower/phenotypeSelection.js"];
+        const selectionModule = loader ? await loader() : null;
+        if (typeof selectionModule?.screenDiverseMutationBatch === "function") {
+          const screenParentFlower = {
+            genotype: parentGenotype,
+            genotypeHex: parentGenotype.toHexString(),
+            cells: parentFlower?.getCells?.() || parentFlower?.cells || [],
+            expressedGeneIndices: expressedSet.size ? expressedSet : (parentFlower?.expressedGeneIndices || null),
+            contextSource: baseContextSource,
+            contextMode: parentFlower?.contextMode || contextMode.value,
+            contextFluxRate: parentFlower?.contextFluxRate ?? contextFluxRate.value,
+            defaultContextAmount: parentFlower?.defaultContextAmount ?? defaultContextAmount.value,
+            defaultContextCount: parentFlower?.defaultContextCount ?? defaultContextCount.value,
+            identityKey: parentFlower?.identityKey || parentNode?.id || "",
+          };
+          const screenSecondaryFlower = secondaryGenotype
+            ? {
+              ...(partnerNode?.flower || {}),
+              genotype: secondaryGenotype,
+              genotypeHex: partnerNode?.genotypeHex || secondaryGenotype.toHexString(),
+            }
+            : null;
+          selectionResult = await selectionModule.screenDiverseMutationBatch({
+            parentFlower: screenParentFlower,
+            secondaryParentFlower: screenSecondaryFlower,
+            count,
+            previewAge: resolvedPreviewAge,
+            stride: selectionStride,
+            lockShape: shapeLocked,
+            lockColor: colorLocked,
+            mutateContext,
+            parentContextSource: baseContextSource,
+            createContextForIndex,
+            seed: selectionSeed,
+          });
+        }
+      } catch {
+        selectionResult = null;
+      }
+    }
+
+    if (currentSerial !== selectionWorkerSerial) {
+      return attachSelectionMetadata([]);
+    }
+
+    const screened = Array.isArray(selectionResult)
+      ? selectionResult
+      : (Array.isArray(selectionResult?.selected) ? selectionResult.selected : (selectionResult?.candidates || []));
+    const parentSnapshot = selectionResult?.parentSnapshot || null;
+    const parentFormLabel = typeof selectionResult?.parentFormLabel === "string"
+      ? selectionResult.parentFormLabel
+      : "";
+
     if (Array.isArray(screened) && screened.length > 0) {
-      return screened.slice(0, count).map((entry, index) => {
+      const hydrated = screened.slice(0, count).map((entry, index) => {
         const genotype = entry?.genotype
           || entry?.flower?.genotype
           || (entry?.genotypeHex ? genotypeFromHexString(entry.genotypeHex) : null)
@@ -669,6 +823,7 @@ export const useFlowerStore = defineStore("flower", () => {
         const contextOverrideSource = mutateContext
           ? (serializedContextByIndex.get(entry?.index ?? index)
             || entry?.contextOverrideSource
+            || (Array.isArray(entry?.contextSource) && entry.contextSource.length ? entry.contextSource : null)
             || createContextForIndex(entry?.index ?? index))
           : null;
         const flower = entry?.flower || createFlower(
@@ -677,6 +832,17 @@ export const useFlowerStore = defineStore("flower", () => {
         );
         if (contextOverrideSource && !flower.creationContextSource?.length) {
           flower.creationContextSource = cloneContextSource(contextOverrideSource) || [];
+        }
+        flower.previewSpecimenSnapshot = entry?.snapshot
+          ? { version: 1, biology: entry.snapshot }
+          : (flower.previewSpecimenSnapshot || null);
+        flower.traitBadges = Array.isArray(entry?.traitBadges) ? [...entry.traitBadges] : [];
+        flower.noveltyPercent = Number.isFinite(Number(entry?.noveltyPercent))
+          ? Math.max(0, Math.round(Number(entry.noveltyPercent)))
+          : 0;
+        flower.formLabel = typeof entry?.formLabel === "string" ? entry.formLabel : "";
+        if (entry?.snapshot?.age != null) {
+          flower.previewAutoGrowAge = entry.snapshot.age;
         }
         return {
           genotype,
@@ -689,6 +855,7 @@ export const useFlowerStore = defineStore("flower", () => {
           secondaryParentNodeId: partnerNode?.id || null,
         };
       });
+      return attachSelectionMetadata(hydrated, parentSnapshot, parentFormLabel);
     }
 
     const strideScale = stride === "refine" ? 0.45 : stride === "wild" ? 1.75 : 1.0;
@@ -712,6 +879,9 @@ export const useFlowerStore = defineStore("flower", () => {
         genotype,
         contextOverrideSource ? { contextSource: contextOverrideSource } : {},
       );
+      flower.traitBadges = [];
+      flower.noveltyPercent = 0;
+      flower.formLabel = "";
       fallbackCandidates.push({
         genotype,
         contextOverrideSource,
@@ -720,7 +890,7 @@ export const useFlowerStore = defineStore("flower", () => {
         secondaryParentNodeId: partnerNode?.id || null,
       });
     }
-    return fallbackCandidates;
+    return attachSelectionMetadata(fallbackCandidates, null, "");
   };
 
   const setMutationRangeStart = (start) => {
@@ -1168,6 +1338,7 @@ export const useFlowerStore = defineStore("flower", () => {
     lockShape: computed(() => lockShape.value),
     lockColor: computed(() => lockColor.value),
     secondaryParentNodeId: computed(() => secondaryParentNodeId.value),
+    activeFormSummary: computed(() => activeFormSummary.value),
     mutationRangeStart: computed(() => mutationRangeStart.value),
     mutationRangeEnd: computed(() => mutationRangeEnd.value),
     contextMultiplier: computed(() => contextMultiplier.value),
@@ -1194,9 +1365,11 @@ export const useFlowerStore = defineStore("flower", () => {
     setLockShape,
     setLockColor,
     setSecondaryParentNodeId,
+    setActiveFormSummary,
     validateContextChemistry,
     createMutatedContextSource,
     openMutationSelection,
+    cancelMutationSelection,
     growFlower,
     setMutationRangeStart,
     setMutationRangeEnd,

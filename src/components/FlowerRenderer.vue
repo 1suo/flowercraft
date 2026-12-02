@@ -160,6 +160,10 @@ const props = defineProps({
     type: Number,
     default: null,
   },
+  streamUpdates: {
+    type: Boolean,
+    default: true,
+  },
 });
 
 const emit = defineEmits(["select", "cell-selected", "cell-data", "close-panel", "toggle-panel", "regrow-flower", "open-garden", "specimen-change", "camera-change", "lifecycle-change"]);
@@ -364,7 +368,7 @@ function initialGrowAge() {
     ?? 0;
 }
 
-async function handleGrow(amount, maxNewCells = null) {
+async function handleGrow(amount, maxNewCells = null, options = {}) {
   if (!bioWorker.value || isGrowing.value) return Promise.resolve({ ...flowerStats.value, actualCells: 0 });
   if (props.sharedRenderSurface && !mutationPreviewPermitRelease) {
     const release = await acquireMutationPreviewPermit(props.mutationPreviewPriority);
@@ -378,9 +382,10 @@ async function handleGrow(amount, maxNewCells = null) {
   if (steps <= 0) return Promise.resolve({ ...flowerStats.value, actualCells: 0 });
   isGrowing.value = true;
   pendingGrowTargetAge.value = (flower.value.age || 0) + steps;
+  const streamUpdates = options?.streamUpdates !== false && props.streamUpdates !== false && steps <= 2;
   bioWorker.value.postMessage({
     type: "grow",
-    data: { steps, maxNewCells }
+    data: { steps, maxNewCells, streamUpdates }
   });
   return new Promise((resolve) => {
     pendingGrowResolve = resolve;
@@ -2560,6 +2565,7 @@ function initBioWorker(skipInitialGrowth = false) {
         defaultContextCount: settings.defaultContextCount,
         contextSource,
         initialGrowSteps,
+        streamUpdates: props.streamUpdates !== false && initialGrowSteps <= 2,
       },
     });
   } else if (flower.value.genotype) {
@@ -2579,6 +2585,7 @@ function initBioWorker(skipInitialGrowth = false) {
         defaultContextCount: settings.defaultContextCount,
         contextSource,
         initialGrowSteps,
+        streamUpdates: props.streamUpdates !== false && initialGrowSteps <= 2,
       }
     });
   }
